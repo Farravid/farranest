@@ -420,7 +420,7 @@ func (f *Fleet) attach(ctx context.Context, id int64, p Peer, inv agentproto.Inv
 	f.ensureMonitor(ctx, id)
 	f.Hub.Publish("machine", map[string]any{"id": id})
 	if p != nil {
-		go f.syncTasksOnConnect(context.WithoutCancel(ctx), id)
+		f.connectSyncs.Go(func() { f.syncTasksOnConnect(context.WithoutCancel(ctx), id) })
 	}
 }
 
