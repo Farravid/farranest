@@ -3,10 +3,9 @@ import { ArrowLeft, ArrowRight, Package } from 'lucide-react'
 import { useQuery } from '../api/store'
 import type { AptRun, MachinePackages, MachinePackagesDetail, Status } from '../api/types'
 import { EmptyState, ErrorState, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
-import { useI18n, type Fmt, type Key, type T } from '../i18n'
+import { useI18n, type Key, type T } from '../i18n'
 import { Link } from '../lib/router'
 import { AgentErrors, JobList, jobTitle } from './Backups'
-import { Kpi } from './Machines'
 
 /**
  * A machine's dot: red when its automatic update failed, amber when security
@@ -33,77 +32,28 @@ function aptCounts(t: T, r: AptRun) {
     .join(' · ') || t('sys.nothing')
 }
 
-function pendingLine(t: T, fmt: Fmt, m: MachinePackages) {
-  if (!m.reported) return t('sys.noReport')
-  const parts = [m.pending ? t(m.pending === 1 ? 'sys.pending1' : 'sys.pending', { n: m.pending }) : t('sys.upToDate')]
-  if (m.security) parts.push(t('sys.security', { n: m.security }))
-  if (m.listsAt) parts.push(t('sys.listsAt', { when: fmt.rel(m.listsAt) }))
-  return parts.join(' · ')
-}
-
-function SystemRow({ m }: { m: MachinePackages }) {
-  const { t, fmt } = useI18n()
-  const st = machineStatus(m)
+/** The page sub-line: how many machines, and only the counts that ask for something. */
+export function SystemFigures() {
+  const { t } = useI18n()
+  const q = useQuery<MachinePackages[]>('/packages')
+  if (!q.data) return null
+  const pending = q.data.filter((m) => m.pending > 0).length
+  const security = q.data.filter((m) => m.security > 0).length
+  const reboot = q.data.filter((m) => m.rebootRequired).length
+  const failed = q.data.filter((m) => m.updateJobs.some((j) => j.status === 'down')).length
   return (
-    <div className="srow" data-status={st}>
-      <div className="jrow__main">
-        <StatusDot status={st} />
-        <div style={{ minWidth: 0 }}>
-          <Link to={`/updates/system/${m.machineId}`} className="jrow__name">
-            {m.machineName}
-          </Link>
-          <div className="jrow__meta">{m.osVersion}</div>
-          <div className="jrow__line">{pendingLine(t, fmt, m)}</div>
-        </div>
-      </div>
-      <div className="srow__cell">
-        {m.reported ? (
-          m.rebootRequired ? (
-            <>
-              <span className="badge" data-status="degraded">
-                {t('sys.reboot')}
-              </span>
-              <span className="faint mono truncate">
-                {m.kernel.running} → {m.kernel.newest}
-              </span>
-            </>
-          ) : (
-            <span className="faint mono truncate">{m.kernel.running}</span>
-          )
-        ) : (
-          <span className="faint">—</span>
-        )}
-      </div>
-      <div className="srow__cell">
-        {m.lastRun ? (
-          <>
-            <span>{t('sys.lastChange', { when: fmt.rel(m.lastRun.start) })}</span>
-            <span className="faint truncate">
-              {aptCounts(t, m.lastRun)} · {aptWho(t, m.lastRun)}
-            </span>
-          </>
-        ) : (
-          <span className="faint">{m.reported ? t('sys.noHistory') : '—'}</span>
-        )}
-      </div>
-      <div className="srow__cell">
-        {m.updateJobs.length === 0 ? (
-          <span className="faint">{m.reported ? t('sys.noAutoJob') : ''}</span>
-        ) : (
-          m.updateJobs.map((j) => (
-            <Link key={j.id} to={`/jobs/${j.id}`} className="srow__job">
-              <StatusDot status={j.status} />
-              <span className="truncate">{jobTitle(j)}</span>
-            </Link>
-          ))
-        )}
-      </div>
-    </div>
+    <span className="figures">
+      <span>{t('sysx.fig.machines', { n: q.data.length })}</span>
+      {failed > 0 && <span data-tone="down">{t('sysx.fig.failed', { n: failed })}</span>}
+      {security > 0 && <span data-tone="warn">{t('sysx.fig.security', { n: security })}</span>}
+      {reboot > 0 && <span data-tone="warn">{t('sysx.fig.reboot', { n: reboot })}</span>}
+      <span>{pending ? t('sysx.fig.pending', { n: pending }) : t('sys.upToDate')}</span>
+    </span>
   )
 }
 
 export function SystemUpdates() {
-  const { t } = useI18n()
+  const { t, fmt } = useI18n()
   const q = useQuery<MachinePackages[]>('/packages')
   if (q.error) return <ErrorState error={q.error} onRetry={q.reload} />
   if (!q.data) return <Skeleton h={240} r={14} />
@@ -114,22 +64,86 @@ export function SystemUpdates() {
       </div>
     )
   return (
-    <>
-      <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: '0 0 var(--s-3)' }}>
-        {t('sys.intro')}
-      </p>
-      <div className="panel">
-        <div className="list__head srow srow--head" aria-hidden="true">
-          <span>{t('sys.col.machine')}</span>
-          <span>{t('sys.col.kernel')}</span>
-          <span>{t('sys.col.last')}</span>
-          <span>{t('sys.col.auto')}</span>
-        </div>
-        {q.data.map((m) => (
-          <SystemRow key={m.machineId} m={m} />
-        ))}
-      </div>
-    </>
+    <div className="table-wrap">
+      <table className="table sys-table">
+        <thead>
+          <tr>
+            <th>{t('sys.col.machine')}</th>
+            <th data-align="end">{t('sys.k.pending')}</th>
+            <th className="ctr-hide-sm">{t('sys.col.kernel')}</th>
+            <th className="ctr-hide-sm">{t('sys.col.last')}</th>
+            <th className="ctr-hide-sm">{t('sys.col.auto')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {q.data.map((m) => {
+            const st = machineStatus(m)
+            return (
+              <tr key={m.machineId}>
+                <td>
+                  <span className="ctr-name">
+                    <StatusDot status={st} />
+                    <Link to={`/containers/system/${m.machineId}`} className="cell-name truncate">
+                      {m.machineName}
+                    </Link>
+                    <span className="faint truncate">{m.osVersion}</span>
+                  </span>
+                </td>
+                <td data-align="end" className="sys-pending">
+                  {!m.reported ? (
+                    <span className="faint">{t('sysx.noReport')}</span>
+                  ) : (
+                    <>
+                      {m.security > 0 && <span className="sys-sec">{t('sys.security', { n: m.security })}</span>}
+                      <span className="mono">{m.pending}</span>
+                    </>
+                  )}
+                </td>
+                <td className="ctr-hide-sm">
+                  {m.reported && (
+                    <span className="ctr-version mono">
+                      {m.rebootRequired ? (
+                        <>
+                          {m.kernel.running} <ArrowRight size={12} aria-hidden="true" /> <strong>{m.kernel.newest}</strong>
+                          <span className="badge" data-status="degraded">
+                            {t('sys.reboot')}
+                          </span>
+                        </>
+                      ) : (
+                        m.kernel.running
+                      )}
+                    </span>
+                  )}
+                </td>
+                <td className="ctr-hide-sm">
+                  {m.lastRun ? (
+                    <span className="sys-last">
+                      {fmt.rel(m.lastRun.start)} <span className="faint">· {aptCounts(t, m.lastRun)}</span>
+                    </span>
+                  ) : (
+                    <span className="faint">{m.reported ? t('sys.noHistory') : ''}</span>
+                  )}
+                </td>
+                <td className="ctr-hide-sm">
+                  {m.updateJobs.length === 0 ? (
+                    <span className="faint">{m.reported ? t('sys.noAutoJob') : ''}</span>
+                  ) : (
+                    <span className="sys-jobs">
+                      {m.updateJobs.map((j) => (
+                        <Link key={j.id} to={`/automation/tasks/${j.id}`} className="srow__job">
+                          <StatusDot status={j.status} />
+                          <span className="truncate">{jobTitle(j)}</span>
+                        </Link>
+                      ))}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
@@ -142,7 +156,7 @@ export function MachinePackagesPage({ id }: { id: number }) {
   const [more, setMore] = useState(false)
   const pkgs = useMemo(() => (q.data?.pendingPkgs ?? []).filter((p) => filter === 'all' || p.security).sort((a, b) => Number(b.security) - Number(a.security) || a.name.localeCompare(b.name)), [q.data, filter])
   const back = (
-    <Link to="/updates?v=system" className="back-link">
+    <Link to="/containers/system" className="back-link">
       <ArrowLeft /> {t('sys.title')}
     </Link>
   )
@@ -159,9 +173,28 @@ export function MachinePackagesPage({ id }: { id: number }) {
     )
   const history = more ? m.history : m.history.slice(0, 15)
   return (
-    <div className="page" style={{ maxWidth: 1080 }}>
-      {back}
-      <PageHeader title={m.machineName} sub={`${m.osVersion}${m.manager ? ` · ${m.manager}` : ''}`} />
+    <div className="page">
+      <PageHeader
+        back={back}
+        title={m.machineName}
+        sub={
+          <span className="figures">
+            <span>
+              {m.osVersion}
+              {m.manager ? ` · ${m.manager}` : ''}
+            </span>
+            {m.reported && (
+              <>
+                <span>{m.pending ? t(m.pending === 1 ? 'sys.pending1' : 'sys.pending', { n: m.pending }) : t('sys.upToDate')}</span>
+                {m.security > 0 && <span data-tone="warn">{t('sys.security', { n: m.security })}</span>}
+                {m.rebootRequired && <span data-tone="warn">{t('sys.k.rebootTo', { v: m.kernel.newest })}</span>}
+                {m.lastRun && <span>{t('sys.lastChange', { when: fmt.rel(m.lastRun.start) })}</span>}
+                {m.listsAt && <span>{t('sys.listsAt', { when: fmt.rel(m.listsAt) })}</span>}
+              </>
+            )}
+          </span>
+        }
+      />
       {m.errors.length > 0 && <AgentErrors errors={{ [m.machineName]: m.errors }} />}
       {!m.reported ? (
         <div className="panel">
@@ -169,12 +202,6 @@ export function MachinePackagesPage({ id }: { id: number }) {
         </div>
       ) : (
         <>
-          <div className="kpis">
-            <Kpi label={t('sys.k.pending')} value={String(m.pending)} sub={m.security ? t('sys.security', { n: m.security }) : t('sys.k.noSecurity')} />
-            <Kpi label={t('sys.k.kernel')} value={m.kernel.running || '—'} sub={m.rebootRequired ? t('sys.k.rebootTo', { v: m.kernel.newest }) : t('sys.k.newest')} />
-            <Kpi label={t('sys.k.last')} value={m.lastRun ? fmt.rel(m.lastRun.start) : '—'} sub={m.lastRun ? aptCounts(t, m.lastRun) : t('sys.noHistory')} />
-            <Kpi label={t('sys.k.lists')} value={m.listsAt ? fmt.rel(m.listsAt) : '—'} sub={t('sys.k.listsSub')} />
-          </div>
           {m.updateJobs.length > 0 && <JobList jobs={m.updateJobs} byMachine={false} />}
           <section className="panel table-wrap" style={{ marginBottom: 'var(--s-4)' }}>
             <div className="panel__header">
