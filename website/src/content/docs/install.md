@@ -14,11 +14,10 @@ description: Run Farranest with Docker Compose, add machines with the agent, and
 git clone https://github.com/Farravid/farranest.git
 cd farranest
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
-chmod 600 secrets/farranest_secret_key.txt
 docker compose up -d --build
 ```
 
-The key encrypts the secrets Farranest stores (ntfy tokens, AI keys, TOTP seeds). Keep a copy of it: without it the stored secrets cannot be read.
+The key encrypts the secrets Farranest stores (ntfy tokens, AI keys, TOTP seeds). Keep a copy of it: without it the stored secrets cannot be read. The container runs as user 65532 and reads the file through a bind mount, so leave it world-readable (the default); a `chmod 600` makes Farranest fail to start. The `secrets/` folder is not served anywhere.
 
 The compose file publishes Farranest on `127.0.0.1:8080` only. It starts the hub, three small socket proxies (read, container actions, prune) and the network scanner, all with dropped capabilities and read-only filesystems.
 
