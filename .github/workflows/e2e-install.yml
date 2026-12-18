@@ -21,9 +21,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Add caddy, traefik and npm when their proxy adapters exist; each one
-        # brings .github/e2e/proxy/<name>.sh (see .github/e2e/install.sh).
-        proxy: [none]
+        # Each proxy but none brings .github/e2e/proxy/<name>.sh: «up» puts
+        # it in front of Farranest and a whoami, «check» configures discovery
+        # through the API and waits for the route, its card and its check
+        # (see .github/e2e/install.sh). Adapters covered: caddy → caddyfile,
+        # caddy-labels; traefik → traefik-labels, traefik-api; npm → npm.
+        proxy: [none, caddy, traefik, npm]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
