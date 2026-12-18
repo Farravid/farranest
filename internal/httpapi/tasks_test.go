@@ -137,3 +137,45 @@ func TestLineDiff(t *testing.T) {
 		t.Fatalf("new script: %q", d)
 	}
 }
+
+// A key that shrinks the retention of an existing plan, or moves it to
+// another repository or tag, waits for a person: the next forget would delete
+// backups for good. The comparison used to see the plan against itself.
+func TestKeyShrinksExistingPlanWaits(t *testing.T) {
+	c, _, local := newFleetServer(t)
+	c.setup()
+	ctx := context.Background()
+	c.srv.Fleet.AttachPeer(ctx, local, &tasksPeer{})
+	var repos []int64
+	for _, n := range []string{"a", "b"} {
+		res, err := c.srv.Store.DB.ExecContext(ctx, `INSERT INTO backup_repos(machine_id,name,url,password_file,options,lock,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+			local, n, "sftp:u@192.0.2.10:/repo-"+n, "/root/.restic/p", "[]", "", "t", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		repos = append(repos, id)
+	}
+	plan := func(repo int64, tag string, daily int) *agentproto.BackupPlan {
+		return &agentproto.BackupPlan{Repo: repo, Tag: tag, Paths: []string{"/etc"}, Keep: agentproto.BackupKeep{Daily: daily}}
+	}
+	tk, err := c.srv.Fleet.CreateTask(ctx, local, agentproto.TaskDef{Name: "backup-etc", Title: "Backup etc", Kind: "backup",
+		Schedule: "*-*-* 01:25", Enabled: true, Plan: plan(repos[0], "etc", 30)}, "sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := c.newKey("hermes", []string{"read", "admin"}, false)
+	path := fmt.Sprintf("/api/v1/tasks/%d/script", tk.ID)
+	for name, p := range map[string]*agentproto.BackupPlan{
+		"fewer dailies":      plan(repos[0], "etc", 1),
+		"another repository": plan(repos[1], "etc", 30),
+		"another tag":        plan(repos[0], "other", 30),
+	} {
+		if st, out := c.bearer(tok, "PUT", path, map[string]any{"plan": p}); st != 202 {
+			t.Errorf("%s: %d %v", name, st, out)
+		}
+	}
+	if st, out := c.bearer(tok, "PUT", path, map[string]any{"plan": plan(repos[0], "etc", 60)}); st != 200 {
+		t.Fatalf("keeping more is direct: %d %v", st, out)
+	}
+}

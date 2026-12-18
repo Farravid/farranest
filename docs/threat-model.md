@@ -253,7 +253,9 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 - **Tasks without approval (accepted risk).** A key with
   `admin` creates and changes tasks directly, and its script runs as root on
   machines with `--tasks`: that key is root on them. Only deletion and a backup plan that can delete backups
-  wait for a person. Mitigation:
+  (keeping fewer snapshots, or another repository or tag) wait for a person.
+  The plan check protects tasks built from a plan; the same key can still
+  rewrite a raw script that runs `restic forget`. Mitigation:
   each save is a restorable version and is in the audit log, and
   Farranest's AI agents cannot touch tasks (their only effects are
   `run_runbook` and `restart_unit`).
