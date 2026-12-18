@@ -1,21 +1,11 @@
-package discovery
+package proxy
 
 import (
-	"github.com/farravid/farranest/internal/catalog"
 	"context"
 	"fmt"
 	"net"
-	"os"
 	"strings"
 )
-
-// CaddySite is one routable host found in a Caddyfile.
-type CaddySite struct {
-	Host      string
-	Scheme    string // https unless the address says http:// or :80
-	Upstream  string // first reverse_proxy target, as written
-	Protected bool   // forward_auth (Authelia…) in front of it
-}
 
 type cfNode struct {
 	tokens   []string
@@ -161,7 +151,7 @@ func firstUpstream(toks []string) string {
 // ParseCaddyfile lists the hosts a Caddyfile serves, with their upstream and
 // whether forward_auth guards them. Global options, snippets and imports of
 // other files are skipped; imports of local snippets are followed for forward_auth.
-func ParseCaddyfile(src string) []CaddySite {
+func ParseCaddyfile(src string) []Route {
 	top := parseCaddyTree(src)
 	authSnippets := map[string]bool{}
 	for _, n := range top {
@@ -169,14 +159,14 @@ func ParseCaddyfile(src string) []CaddySite {
 			authSnippets[strings.Trim(n.tokens[0], "()")] = hasDirective(n.children, "forward_auth")
 		}
 	}
-	var out []CaddySite
+	var out []Route
 	seen := map[string]bool{}
 	add := func(host, scheme string, sc cfScope) {
 		if host == "" || strings.Contains(host, "*") || seen[host] {
 			return
 		}
 		seen[host] = true
-		out = append(out, CaddySite{Host: host, Scheme: scheme, Upstream: sc.upstream, Protected: sc.protected})
+		out = append(out, Route{Host: host, Scheme: scheme, Upstream: sc.upstream, Protected: sc.protected})
 	}
 	for _, n := range top {
 		if len(n.tokens) == 0 || strings.HasPrefix(n.tokens[0], "(") || n.tokens[0] == "import" || n.tokens[0] == "&(" {
@@ -292,32 +282,16 @@ func UpstreamURL(up string) string {
 	return "http://" + up
 }
 
-// Caddyfile reads a Caddyfile mounted read-only into the container.
-type Caddyfile struct {
-	Path string
-	last []ProxyRoute
+// caddyfile reads a Caddyfile mounted read-only into the container.
+type caddyfile struct {
+	path     string
+	readFile func(string) ([]byte, error)
 }
 
-func (c *Caddyfile) Kind() string { return "caddyfile" }
-
-func (c *Caddyfile) Discover(ctx context.Context) ([]Candidate, error) {
-	b, err := os.ReadFile(c.Path)
+func (c caddyfile) Routes(context.Context) ([]Route, error) {
+	b, err := c.readFile(c.path)
 	if err != nil {
-		return nil, fmt.Errorf("no puedo leer %s (¿está montado en solo lectura?): %w", c.Path, err)
+		return nil, fmt.Errorf("cannot read %s (is it mounted read-only?): %w", c.path, err)
 	}
-	var out []Candidate
-	c.last = nil
-	for _, s := range ParseCaddyfile(string(b)) {
-		c.last = append(c.last, ProxyRoute{Host: s.Host, Upstream: s.Upstream, Protected: s.Protected, Source: "caddyfile"})
-		label := s.Host
-		if i := strings.IndexAny(label, ".:"); i > 0 {
-			label = label[:i]
-		}
-		icon, group := proxyIcon(label, s.Host)
-		out = append(out, Candidate{
-			Name: catalog.Name(titleCase(label)), URL: s.Scheme + "://" + s.Host, Icon: icon, Group: group,
-			Source: "caddyfile", SourceRef: s.Host, CheckURL: UpstreamURL(s.Upstream), Protected: s.Protected,
-		})
-	}
-	return out, nil
+	return ParseCaddyfile(string(b)), nil
 }
