@@ -201,9 +201,12 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 	m.Agents = d.agents
 	// The person's own Forgejo is a destination they configured, not an
 	// optional one: airgap mode doesn't cut it.
-	git := gitops.New(gitops.Options{HTTP: gated(d.out, "forgejo", false, 30*time.Second),
-		BaseURL: func() string { return set.Get().Updates.Forgejo.URL },
-		Token:   func() string { return set.Reveal(set.Get().Updates.Forgejo.Token) },
+	gitHTTP := gated(d.out, "forgejo", false, 30*time.Second)
+	git := gitops.New(gitops.Options{
+		Forge: func() (gitops.Forge, error) {
+			f := set.Get().Updates.Forgejo
+			return gitops.NewGitea(f.URL, set.Reveal(f.Token), gitHTTP), nil
+		},
 		Repos: func() []gitops.RepoMap {
 			var out []gitops.RepoMap
 			for _, r := range set.Get().Updates.Forgejo.Repos {

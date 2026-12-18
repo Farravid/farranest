@@ -2,12 +2,14 @@ package gitops
 
 import (
 	"context"
+	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -15,12 +17,12 @@ import (
 	"github.com/farravid/farranest/internal/upd"
 )
 
-// fakeForgejo is the slice of the Forgejo API Farranest uses, in memory.
-type fakeForgejo struct {
+// fakeGitea is the slice of the Forgejo/Gitea API Farranest uses, in memory.
+type fakeGitea struct {
 	mu        sync.Mutex
 	files     map[string]map[string]string // branch → path → content
 	commits   map[string]string            // sha → diff
-	pulls     map[int]*pull
+	pulls     map[int]*giteaPull
 	prHead    map[int]string
 	seq       int
 	mergeable bool
@@ -29,12 +31,15 @@ type fakeForgejo struct {
 	snaps     map[string]map[string]string // commit id → files (branch heads handed out)
 }
 
-func newFake() *fakeForgejo {
-	return &fakeForgejo{files: map[string]map[string]string{"main": {}}, commits: map[string]string{}, pulls: map[int]*pull{}, prHead: map[int]string{}, mergeable: true}
+func newFake() *fakeGitea {
+	return &fakeGitea{files: map[string]map[string]string{"main": {}}, commits: map[string]string{}, pulls: map[int]*giteaPull{}, prHead: map[int]string{}, mergeable: true}
 }
 
+// Any repo: the fake keeps one store.
+var repoPrefix = regexp.MustCompile(`^/api/v1/repos/[^/]+/[^/]+`)
+
 func blobSHA(s string) string {
-	return fmt.Sprintf("blob%d", len(s)) + fmt.Sprint(strings.Count(s, ":"))
+	return fmt.Sprintf("blob%x", sha1.Sum([]byte(s)))[:16]
 }
 
 func lineDiff(path, old, new string) string {
@@ -49,7 +54,7 @@ func lineDiff(path, old, new string) string {
 	return d.String()
 }
 
-func (f *fakeForgejo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (f *fakeGitea) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, r.Method+" "+r.URL.Path)
@@ -57,7 +62,7 @@ func (f *fakeForgejo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
-	p := strings.TrimPrefix(r.URL.Path, "/api/v1/repos/alex/homelab")
+	p := repoPrefix.ReplaceAllString(r.URL.Path, "")
 	js := func(code int, v any) { w.WriteHeader(code); json.NewEncoder(w).Encode(v) }
 	var body map[string]any
 	json.NewDecoder(r.Body).Decode(&body)
@@ -84,12 +89,15 @@ func (f *fakeForgejo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var diffs strings.Builder
 		for _, raw := range body["files"].([]any) {
 			op := raw.(map[string]any)
-			file := op["path"].(string)
-			old := f.files[br][file]
-			if op["sha"] != blobSHA(old) {
-				js(409, map[string]string{"message": "sha does not match " + file})
+			if file := op["path"].(string); op["sha"] != blobSHA(f.files[br][file]) {
+				js(422, map[string]string{"message": "sha does not match " + file})
 				return
 			}
+		}
+		for _, raw := range body["files"].([]any) {
+			op := raw.(map[string]any)
+			file := op["path"].(string)
+			old := f.files[br][file]
 			c, _ := base64.StdEncoding.DecodeString(op["content"].(string))
 			f.files[br][file] = string(c)
 			diffs.WriteString(lineDiff(file, old, string(c)))
@@ -116,7 +124,7 @@ func (f *fakeForgejo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		br := body["branch"].(string)
 		old := f.files[br][file]
 		if body["sha"] != blobSHA(old) {
-			js(409, map[string]string{"message": "sha does not match"})
+			js(422, map[string]string{"message": "sha does not match"})
 			return
 		}
 		raw, _ := base64.StdEncoding.DecodeString(body["content"].(string))
@@ -139,7 +147,7 @@ func (f *fakeForgejo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		js(201, map[string]string{"name": n})
 	case p == "/pulls" && r.Method == "POST":
 		f.seq++
-		pr := &pull{Number: f.seq, HTMLURL: fmt.Sprintf("https://git.home.arpa/alex/homelab/pulls/%d", f.seq), State: "open"}
+		pr := &giteaPull{Number: f.seq, HTMLURL: fmt.Sprintf("https://git.home.arpa/alex/homelab/pulls/%d", f.seq), State: "open"}
 		f.pulls[pr.Number] = pr
 		f.prHead[pr.Number] = body["head"].(string)
 		js(201, pr)
@@ -153,6 +161,9 @@ func (f *fakeForgejo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		pr := f.pulls[n]
 		f.files["main"] = f.files[f.prHead[n]]
 		pr.Merged, pr.State, pr.MergeCommitSHA = true, "closed", "merge01"
+		if body["delete_branch_after_merge"] == true {
+			delete(f.files, f.prHead[n])
+		}
 		w.WriteHeader(200)
 	case strings.HasPrefix(p, "/pulls/") && r.Method == "GET":
 		var n int
@@ -167,14 +178,14 @@ func (f *fakeForgejo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func setup(t *testing.T) (*fakeForgejo, *Client) {
+func setup(t *testing.T) (*fakeGitea, *Client) {
 	f := newFake()
 	f.token = "tok"
 	f.files["main"]["stacks/fotos/compose.yml"] = stack
 	f.files["main"]["stacks/media/compose.yaml"] = "services:\n  jellyfin:\n    image: jellyfin/jellyfin:10.11.2\n"
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	c := New(Options{HTTP: srv.Client(), BaseURL: func() string { return srv.URL }, Token: func() string { return "tok" },
+	c := New(Options{Forge: func() (Forge, error) { return NewGitea(srv.URL, "tok", srv.Client()), nil },
 		Repos: func() []RepoMap {
 			return []RepoMap{
 				{Repo: "alex/other", Branch: "main", HostPath: "/srv", RepoPath: "x"},
@@ -312,7 +323,7 @@ func TestPullRequestModes(t *testing.T) {
 }
 
 func TestMissingBaseURLAndBadMode(t *testing.T) {
-	c := New(Options{BaseURL: func() string { return "" }})
+	c := New(Options{Forge: func() (Forge, error) { return NewGitea("", "", nil), nil }})
 	if _, err := c.ChangeImage(context.Background(), upd.Location{Repo: "a/b"}, upd.ImageRef{}, upd.ImageRef{}, "", "commit"); err == nil || !strings.Contains(err.Error(), "Forgejo") {
 		t.Fatal(err)
 	}
