@@ -135,7 +135,7 @@ export function UptimeList({ query }: { query: URLSearchParams }) {
   return (
     <div className="page">
       <PageHeader
-        title={t('nav.uptime')}
+        title={t('nav.monitors')}
         sub={t('uptime.sub')}
         actions={
           <>

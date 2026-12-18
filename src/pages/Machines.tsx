@@ -385,9 +385,9 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
           </div>
         </div>
       )}
-      <div className="filter-tabs" role="tablist" aria-label={m.name} style={{ marginBottom: 'var(--s-4)' }}>
+      <div className="tabs" role="tablist" aria-label={m.name} style={{ marginBottom: 'var(--s-4)' }}>
         {tabs.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} aria-pressed={tab === k} onClick={() => setTab(k)}>
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
             {t(label)}
           </button>
         ))}

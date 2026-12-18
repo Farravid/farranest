@@ -313,20 +313,6 @@ function inFilter(it: UpdateItem, f: Filter) {
   }
 }
 
-/** Containers and system packages are two views of one page: both answer «what is out of date». */
-function UpdatesViews({ view }: { view: 'containers' | 'system' }) {
-  const { t } = useI18n()
-  return (
-    <div className="filter-tabs" role="tablist" aria-label={t('nav.updates')} style={{ marginBottom: 'var(--s-4)' }}>
-      {(['containers', 'system'] as const).map((v) => (
-        <button key={v} role="tab" aria-selected={view === v} aria-pressed={view === v} onClick={() => navigate(v === 'system' ? '/updates?v=system' : '/updates', true)}>
-          {t(v === 'system' ? 'sys.tab' : 'upd.tabContainers')}
-        </button>
-      ))}
-    </div>
-  )
-}
-
 export function Updates({ query }: { query: URLSearchParams }) {
   if (query.get('v') === 'system') return <SystemUpdatesView />
   return <ContainerUpdates query={query} />
@@ -337,7 +323,6 @@ function SystemUpdatesView() {
   return (
     <div className="page">
       <PageHeader title={t('nav.updates')} sub={t('sys.sub')} />
-      <UpdatesViews view="system" />
       <SystemUpdates />
     </div>
   )
@@ -435,7 +420,6 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
           )
         }
       />
-      <UpdatesViews view="containers" />
       {(disabled || airgap) && <DisabledBanner airgap={airgap} />}
       <div className="toolbar">
         <div className="filter-tabs" role="group" aria-label={t('uptime.filter')}>

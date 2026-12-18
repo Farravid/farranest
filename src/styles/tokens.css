@@ -1,82 +1,91 @@
-/* Farranest design tokens — see DESIGN.md. Dark theme first. */
+/* Farranest design tokens. Source of truth: DESIGN.md § Tokens.
+   Light is the default palette; the app follows the system theme unless the user picks one (src/lib/theme.ts). */
 :root,
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --bg: oklch(0.165 0.012 255);
-  --bg-sunken: oklch(0.145 0.012 255);
-  --surface: oklch(0.2 0.013 255);
-  --surface-2: oklch(0.235 0.014 255);
-  --surface-3: oklch(0.27 0.015 255);
-  --line: oklch(0.28 0.014 255);
-  --line-strong: oklch(0.36 0.016 255);
-  --text: oklch(0.95 0.005 255);
-  --text-2: oklch(0.75 0.012 255);
-  --text-3: oklch(0.62 0.014 255);
-  --accent: oklch(0.72 0.13 235);
-  --accent-strong: oklch(0.7 0.13 236);
-  --accent-soft: oklch(0.72 0.13 235 / 0.14);
-  --on-accent: oklch(0.16 0.03 240);
-
-  --ok: oklch(0.74 0.15 152);
-  --warn: oklch(0.8 0.14 78);
-  --down: oklch(0.68 0.19 25);
-  --unknown: oklch(0.6 0.015 255);
-  --maint: oklch(0.7 0.08 290);
-  --ok-soft: oklch(0.74 0.15 152 / 0.13);
-  --warn-soft: oklch(0.8 0.14 78 / 0.13);
-  --down-soft: oklch(0.68 0.19 25 / 0.14);
-  --unknown-soft: oklch(0.6 0.015 255 / 0.14);
-  --maint-soft: oklch(0.7 0.08 290 / 0.14);
-
-  --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.28);
-  --shadow-raise: 0 1px 2px rgb(0 0 0 / 0.3);
-  --scrim: oklch(0.1 0.01 255 / 0.6);
-}
-
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg: oklch(0.985 0.003 255);
-  --bg-sunken: oklch(0.965 0.005 255);
-  --surface: oklch(1 0 0);
-  --surface-2: oklch(0.955 0.006 255);
-  --surface-3: oklch(0.93 0.008 255);
-  --line: oklch(0.91 0.008 255);
-  --line-strong: oklch(0.84 0.01 255);
-  --text: oklch(0.2 0.015 255);
-  --text-2: oklch(0.42 0.015 255);
-  --text-3: oklch(0.52 0.015 255);
-  --accent: oklch(0.52 0.15 240);
-  --accent-strong: oklch(0.5 0.16 242);
-  --accent-soft: oklch(0.52 0.15 240 / 0.1);
-  --on-accent: oklch(0.99 0 0);
+  --bg: #f1f3f0; /* sage page background, sidebar and top bar sit on it */
+  --bg-sunken: #e9ece7; /* inputs, wells, table headers */
+  --surface: #fafbf9; /* the content sheet and panels */
+  --surface-2: #e4e8e2; /* hover, selected row, quiet fills */
+  --surface-3: #d9dfd6; /* pressed, skeleton highlight */
+  --line: #d5dbd2;
+  --line-strong: #b3bdaf;
+  --branch: #9aa696; /* tree and trunk connectors only */
+  --text: #1a1f1a;
+  --text-2: #454e44;
+  --text-3: #58625a;
+  --accent: #7a3a65; /* plum: primary action, selection, focus */
+  --accent-strong: #7a3a65;
+  --accent-hover: #682f56;
+  --accent-soft: rgb(122 58 101 / 0.1);
+  --on-accent: #ffffff;
+  --on-down: #ffffff;
 
-  --ok: oklch(0.52 0.14 152);
-  --warn: oklch(0.58 0.13 70);
-  --down: oklch(0.54 0.2 27);
-  --unknown: oklch(0.6 0.015 255);
-  --maint: oklch(0.5 0.1 290);
-  --ok-soft: oklch(0.52 0.14 152 / 0.1);
-  --warn-soft: oklch(0.58 0.13 70 / 0.12);
-  --down-soft: oklch(0.54 0.2 27 / 0.1);
-  --unknown-soft: oklch(0.6 0.015 255 / 0.12);
-  --maint-soft: oklch(0.5 0.1 290 / 0.1);
+  --ok: #2a7330;
+  --warn: #835600;
+  --down: #b3261e;
+  --maint: #3e58a6;
+  --unknown: #58625a;
+  --ok-soft: rgb(42 115 48 / 0.1);
+  --warn-soft: rgb(131 86 0 / 0.1);
+  --down-soft: rgb(179 38 30 / 0.09);
+  --unknown-soft: rgb(88 98 90 / 0.1);
+  --maint-soft: rgb(62 88 166 / 0.1);
 
-  --shadow-pop: 0 12px 32px -8px rgb(20 30 50 / 0.22), 0 2px 6px rgb(20 30 50 / 0.1);
-  --shadow-raise: 0 1px 2px rgb(20 30 50 / 0.08);
-  --scrim: oklch(0.3 0.02 255 / 0.35);
+  --shadow-pop: 0 12px 32px -8px rgb(26 31 26 / 0.2), 0 2px 6px rgb(26 31 26 / 0.08);
+  --shadow-raise: 0 1px 2px rgb(26 31 26 / 0.06), 0 0 0 1px var(--line);
+  --scrim: rgb(26 31 26 / 0.32);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #121512;
+  --bg-sunken: #0e110e;
+  --surface: #191d19;
+  --surface-2: #222822;
+  --surface-3: #2b322b;
+  --line: #2b322b;
+  --line-strong: #3f4a3f;
+  --branch: #566354;
+  --text: #e8ece6;
+  --text-2: #aab4a8;
+  --text-3: #8a9588;
+  --accent: #e5a9d1;
+  --accent-strong: #e5a9d1;
+  --accent-hover: #efc1e0;
+  --accent-soft: rgb(229 169 209 / 0.12);
+  --on-accent: #121512;
+  --on-down: #121512;
+
+  --ok: #6ccb74;
+  --warn: #e2b04a;
+  --down: #ff7366;
+  --maint: #a0b3ff;
+  --unknown: #8a9588;
+  --ok-soft: rgb(108 203 116 / 0.12);
+  --warn-soft: rgb(226 176 74 / 0.12);
+  --down-soft: rgb(255 115 102 / 0.13);
+  --unknown-soft: rgb(138 149 136 / 0.14);
+  --maint-soft: rgb(160 179 255 / 0.13);
+
+  --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.3);
+  --shadow-raise: 0 0 0 1px var(--line);
+  --scrim: rgb(0 0 0 / 0.55);
 }
 
 :root {
-  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --font-sans: 'Atkinson Hyperlegible Next', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
 
+  /* type scale: 12 / 13 / 14 / 16 / 17 / 20 / 28 */
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
   --text-base: 0.875rem;
   --text-md: 1rem;
+  --text-h2: 1.0625rem;
   --text-lg: 1.25rem;
-  --text-xl: 1.5rem;
-  --text-2xl: 1.875rem;
+  --text-xl: 1.75rem;
+  --text-2xl: 1.75rem;
 
   --s-1: 4px;
   --s-2: 8px;
@@ -88,16 +97,23 @@
   --s-10: 40px;
   --s-12: 48px;
 
-  --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 14px;
-  --r-full: 999px;
+  --r-sm: 6px; /* inputs, badges, kbd */
+  --r-md: 10px; /* nav items, menus, icon buttons */
+  --r-lg: 16px; /* panels, the content sheet, dialogs */
+  --r-full: 999px; /* buttons, pills, segmented controls */
+
+  /* density (from directions A and C): table rows and list items */
+  --row-h: 32px;
+  --row-h-compact: 28px;
+  --control-h: 32px;
+  --control-h-sm: 28px;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-1: 120ms;
   --dur-2: 200ms;
   --dur-3: 320ms;
 
-  --sidebar-w: 240px;
+  --sidebar-w: 232px;
   --topbar-h: 56px;
+  --chat-w: 400px;
 }

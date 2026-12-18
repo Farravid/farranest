@@ -108,7 +108,7 @@ export function Home({ query }: { query: URLSearchParams }) {
   return (
     <div className="page">
       <PageHeader
-        title={t('nav.home')}
+        title={t('nav.overview')}
         sub={
           services.data
             ? attention.length
