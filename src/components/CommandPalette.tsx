@@ -156,7 +156,7 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
       ['/settings/outbound', Globe, t('settings.outbound'), 'airgap aislado'],
       ['/settings/account', Settings, t('settings.account'), 'totp password contraseña'],
       ['/settings/audit', Settings, t('settings.audit'), 'log registro'],
-      ['/settings/discovery', Radar, t('settings.discovery'), 'docker caddyfile systemd'],
+      ['/settings/discovery', Radar, t('settings.discovery'), 'docker systemd proxy caddy traefik nginx'],
       ['/settings/apikeys', Settings, t('settings.apikeys'), 'api key token hermes n8n agente agent'],
       ['/settings/api', Settings, t('settings.api'), 'openapi mcp api docs herramientas tools'],
       ['/settings/approvals', Settings, t('settings.approvals'), 'aprobar approve destructive borrar prune'],

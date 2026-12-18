@@ -14,6 +14,7 @@ import (
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 )
@@ -95,7 +96,7 @@ farranest.home.arpa {
 	c.srv.Store.DB.Exec(`UPDATE services SET name='Web', grp='karakeep', icon='karakeep' WHERE source_ref='karakeep/web'`)
 	// Then the proxy's routes appear.
 	c.srv.Settings.Update(ctx, func(a *settings.All) error {
-		a.Discovery.Caddyfile = settings.ProviderConf{Enabled: true, Endpoint: caddyfile}
+		a.Discovery.Proxies = []settings.ProxyConf{{Kind: string(proxy.Caddyfile), Enabled: true, Endpoint: caddyfile}}
 		return nil
 	})
 	pass()

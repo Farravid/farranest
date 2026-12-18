@@ -42,7 +42,7 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 		host := strings.ToLower(rt.Host)
 		var candID int64
 		var candState, candURL string
-		err := s.Store.DB.QueryRowContext(ctx, `SELECT id,state,url FROM discovered WHERE source=? AND source_ref=?`, rt.Source, rt.Host).Scan(&candID, &candState, &candURL)
+		err := s.Store.DB.QueryRowContext(ctx, `SELECT id,state,url FROM discovered WHERE source=? AND source_ref=?`, discovery.ProxySource, rt.Host).Scan(&candID, &candState, &candURL)
 		if err != nil {
 			continue // not scanned yet
 		}
@@ -54,10 +54,10 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 			continue
 		}
 		label, _, _ := strings.Cut(host, ".")
-		c := routeContainer(rt.Upstream, label, cs)
+		c := linkedContainer(rt, label, cs)
 		owner := s.containerService(ctx, c)
 		switch {
-		case owner != 0 && !s.serviceFrom(ctx, owner, rt.Source, rt.Host):
+		case owner != 0 && !s.serviceFrom(ctx, owner, discovery.ProxySource, rt.Host):
 			// The container already has its card: it takes the public link.
 			if s.linkService(ctx, owner, candURL, label) {
 				changed = true
@@ -102,7 +102,7 @@ func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
 		return
 	}
 	var sid int64
-	if s.Store.DB.QueryRowContext(ctx, `SELECT id FROM services WHERE source=? AND source_ref=?`, rt.Source, rt.Host).Scan(&sid) != nil {
+	if s.Store.DB.QueryRowContext(ctx, `SELECT id FROM services WHERE source=? AND source_ref=?`, discovery.ProxySource, rt.Host).Scan(&sid) != nil {
 		return
 	}
 	machine, _ := s.Engine.View(mid)
@@ -124,7 +124,7 @@ func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
 // unmerge puts back in the tray a route an earlier pass merged into a card
 // that is gone.
 func (s *Server) unmerge(ctx context.Context, id int64, state string, rt discovery.ProxyRoute) {
-	if state != "accepted" || s.serviceFrom(ctx, 0, rt.Source, rt.Host) {
+	if state != "accepted" || s.serviceFrom(ctx, 0, discovery.ProxySource, rt.Host) {
 		return
 	}
 	s.setCandidateState(ctx, id, state, "pending")
@@ -288,6 +288,27 @@ func (s *Server) regroupServices(ctx context.Context) bool {
 		changed = true
 	}
 	return changed
+}
+
+// linkedContainer is the container behind a route: the one the adapter
+// names (Traefik's @docker service, a label adapter), else routeContainer's
+// guess from the upstream. Traefik names a compose container's service after
+// the compose service, alone or as «service-project», not after the
+// container, so those count too.
+func linkedContainer(rt discovery.ProxyRoute, label string, cs []fleet.ContainerView) *fleet.ContainerView {
+	if n := rt.Container; n != "" {
+		for i := range cs {
+			if cs[i].Name == n {
+				return &cs[i]
+			}
+		}
+		for i := range cs {
+			if svc := cs[i].ComposeService; svc != nil && (*svc == n || cs[i].ComposeProject != nil && *svc+"-"+*cs[i].ComposeProject == n) {
+				return &cs[i]
+			}
+		}
+	}
+	return routeContainer(rt.Upstream, label, cs)
 }
 
 // routeContainer finds the container a reverse_proxy upstream reaches on the

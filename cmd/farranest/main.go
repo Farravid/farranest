@@ -33,6 +33,7 @@ import (
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/proxycheck"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/runbooks"
@@ -251,7 +252,8 @@ func serve() error {
 	}
 	out.AddSource(engine.Destinations)
 
-	disc := &discovery.Runner{DB: st.DB, Hub: hub, Settings: set, Docker: docker, Out: out, Log: log, Demo: cfg.Demo}
+	disc := &discovery.Runner{DB: st.DB, Hub: hub, Settings: set, Docker: docker, Out: out, Log: log, Demo: cfg.Demo,
+		ProxyDeps: proxy.Deps{HTTP: gated(out, "discovery:proxy", false, 15*time.Second)}}
 	out.AddSource(disc.Destinations)
 	weather := &widgets.Weather{Settings: set, Out: out}
 	machines := &widgets.Machines{}

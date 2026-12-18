@@ -16,6 +16,7 @@ import (
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/auth"
 	"github.com/farravid/farranest/internal/discovery"
+	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/uptime"
 	"github.com/farravid/farranest/internal/widgets"
@@ -100,7 +101,7 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 		a.General.PublicURL = "https://farranest.home.arpa"
 		a.Weather = settings.Weather{Enabled: true, Latitude: 38.72, Longitude: -9.14, Label: "Lisboa", Units: "metric"}
 		a.Notifications.Ntfy = settings.Ntfy{Enabled: true, Server: "https://ntfy.home.arpa", Topic: "farranest-avisos", Token: tok}
-		a.Discovery.Caddyfile = settings.ProviderConf{Enabled: true, Endpoint: "/host/caddy/Caddyfile"}
+		a.Discovery.Proxies = []settings.ProxyConf{{Kind: string(proxy.Caddyfile), Enabled: true, Endpoint: "/host/caddy/Caddyfile"}}
 		a.Discovery.Systemd = settings.ProviderConf{Enabled: true, Endpoint: "/host/farranest/hostscan.json"}
 		a.Notifications.Webhook = settings.Webhook{Enabled: true, URL: "http://n8n:5678/webhook/farranest", IncludeLogs: true, LogLines: 30}
 		chat, _ := st.Seal("telegram://123456:DEMOTOKENabcdefghijklmnopqrstuvwxyz012@telegram?chats=-1001")
@@ -262,8 +263,8 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 	}{
 		{"Ollama", "http://atlas.home.arpa:11434", "ia", "ollama", "docker", "ia/ollama", "ollama/ollama:latest", `["11434/tcp"]`, "", "", "ollama", false},
 		{"Stirling PDF", "http://atlas.home.arpa:8080", "herramientas", "stirling-pdf", "docker", "herramientas/stirling-pdf", "stirlingtools/stirling-pdf:latest", `["8080/tcp"]`, "", "", "stirling-pdf", false},
-		{"Uptime test", "https://test.home.arpa", "", "test", "caddyfile", "test.home.arpa", "", `[]`, "", "", "", false},
-		{"Wiki", "https://wiki.home.arpa", "", "bookstack", "caddyfile", "wiki.home.arpa", "", `[]`, "http://bookstack:80", "", "", true},
+		{"Uptime test", "https://test.home.arpa", "", "test", discovery.ProxySource, "test.home.arpa", "", `[]`, "", "", "", false},
+		{"Wiki", "https://wiki.home.arpa", "", "bookstack", discovery.ProxySource, "wiki.home.arpa", "", `[]`, "http://bookstack:80", "", "", true},
 		{"Samba", "http://farranest.home.arpa:445", "", "smbd", "systemd", "smbd.service", "", `["139/tcp","445/tcp"]`, "tcp://host.docker.internal:445", "smbd.service", "", false},
 		{"Cockpit", "http://farranest.home.arpa:9090", "", "cockpit", "systemd", "cockpit.service", "", `["9090/tcp"]`, "tcp://host.docker.internal:9090", "cockpit.service", "", false},
 	} {
@@ -501,6 +502,6 @@ func Weather() widgets.WeatherData {
 func ProviderStatus(r *discovery.Runner) {
 	now := time.Now().Add(-90 * time.Second)
 	r.SetStatus(discovery.ProviderStatus{Kind: "docker", Status: "ok", LastRun: &now, Found: 24})
-	r.SetStatus(discovery.ProviderStatus{Kind: "caddyfile", Status: "ok", LastRun: &now, Found: 21})
+	r.SetStatus(discovery.ProviderStatus{Kind: string(proxy.Caddyfile), Status: "ok", LastRun: &now, Found: 21})
 	r.SetStatus(discovery.ProviderStatus{Kind: "systemd", Status: "ok", LastRun: &now, Found: 4})
 }

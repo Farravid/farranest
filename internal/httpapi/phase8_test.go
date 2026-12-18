@@ -260,7 +260,7 @@ func TestAutoIncorporateAsksThePilot(t *testing.T) {
 			})
 			c.setup()
 			ctx := context.Background()
-			if _, err := c.srv.Store.DB.ExecContext(ctx, `INSERT INTO discovered(name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container) VALUES('Wiki','https://wiki.home.arpa','','','caddyfile','wiki.home.arpa','','[]',1,1,'',0,'','')`); err != nil {
+			if _, err := c.srv.Store.DB.ExecContext(ctx, `INSERT INTO discovered(name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container) VALUES('Wiki','https://wiki.home.arpa','','','proxy','wiki.home.arpa','','[]',1,1,'',0,'','')`); err != nil {
 				t.Fatal(err)
 			}
 			_, pending := c.doList("GET", "/api/v1/discovered")

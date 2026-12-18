@@ -29,7 +29,7 @@ export interface Bootstrap {
   authMethods: { password: boolean; oidc: boolean; proxy: boolean }
 }
 
-export type Source = 'manual' | 'docker' | 'caddyfile' | 'systemd'
+export type Source = 'manual' | 'docker' | 'proxy' | 'systemd'
 
 export interface Service {
   id: number
@@ -73,14 +73,19 @@ export interface Discovered {
 }
 
 export interface DiscoveryProvider {
-  kind: 'docker' | 'caddyfile' | 'systemd'
+  kind: 'docker' | 'systemd' | ProxyKind
   enabled: boolean
   endpoint: string
   status: 'ok' | 'error' | 'off'
   lastRun: string | null
   error?: string
   found: number
+  user?: string
+  hasSecret?: boolean
 }
+
+export type ProxyKind = 'caddyfile' | 'caddy-labels' | 'traefik-api' | 'traefik-labels' | 'npm'
+export const proxyKinds: ProxyKind[] = ['caddyfile', 'caddy-labels', 'traefik-api', 'traefik-labels', 'npm']
 
 export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'docker' | 'tls' | 'push'
 

@@ -772,13 +772,13 @@ func (b *builder) routes(ms []*mfacts) {
 		id := "route:" + strings.ToLower(rt.Host)
 		props := map[string]any{"host": rt.Host, "upstream": rt.Upstream, "protected": rt.Protected}
 		n := b.node(Node{ID: id, Kind: "route", Layer: "route", Label: rt.Host, Sublabel: strp(rt.Upstream), Props: props,
-			Sources: []Source{b.src(rt.Source, rt.Host)}})
+			Sources: []Source{b.src(discovery.ProxySource, rt.Host)}})
 		if px != nil {
-			b.edge("proxies", px.id, id, "", b.src(rt.Source, rt.Host))
+			b.edge("proxies", px.id, id, "", b.src(discovery.ProxySource, rt.Host))
 		}
 		target, why := b.resolve(rt.Upstream, px, ms)
 		if target != "" {
-			b.edge("routes_to", id, target, upstreamPort(rt.Upstream), b.src(rt.Source, rt.Host+" → "+rt.Upstream))
+			b.edge("routes_to", id, target, upstreamPort(rt.Upstream), b.src(discovery.ProxySource, rt.Host+" → "+rt.Upstream))
 			n.Status, n.StatusText = b.nodes[target].Status, nil
 		} else {
 			n.StatusText = strp(why)
@@ -911,7 +911,7 @@ func (b *builder) services(ms []*mfacts) {
 		if u != nil {
 			host = strings.ToLower(u.Hostname())
 		}
-		if target == "" && s.Source == "caddyfile" {
+		if target == "" && s.Source == discovery.ProxySource {
 			if id := "route:" + strings.ToLower(s.SourceRef); b.nodes[id] != nil {
 				target = id
 			}

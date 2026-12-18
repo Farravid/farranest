@@ -22,6 +22,7 @@ import (
 	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/outbound"
+	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/settings"
 )
 
@@ -66,13 +67,15 @@ type Discovered struct {
 }
 
 type ProviderStatus struct {
-	Kind     string     `json:"kind"`
-	Enabled  bool       `json:"enabled"`
-	Endpoint string     `json:"endpoint"`
-	Status   string     `json:"status"` // ok | error | off
-	LastRun  *time.Time `json:"lastRun"`
-	Error    string     `json:"error,omitempty"`
-	Found    int        `json:"found"`
+	Kind      string     `json:"kind"`
+	Enabled   bool       `json:"enabled"`
+	Endpoint  string     `json:"endpoint"`
+	Status    string     `json:"status"` // ok | error | off
+	LastRun   *time.Time `json:"lastRun"`
+	Error     string     `json:"error,omitempty"`
+	Found     int        `json:"found"`
+	User      string     `json:"user,omitempty"`      // proxies that log in (npm)
+	HasSecret bool       `json:"hasSecret,omitempty"` // the secret itself never leaves the server
 }
 
 // --- Docker ---
@@ -324,13 +327,16 @@ type Runner struct {
 	Out      *outbound.Registry
 	Log      *slog.Logger
 	Demo     bool
+	// ProxyDeps is what the proxy adapters use: HTTP comes from outbound,
+	// and tests pass ReadFile.
+	ProxyDeps proxy.Deps
 	// After runs once each scan is done: the hub incorporates what is new
 	// (principle «Farranest configures itself»).
 	After func(ctx context.Context)
 
 	mu     sync.Mutex
 	status map[string]ProviderStatus
-	routes map[string][]ProxyRoute // last routes per proxy provider (homelab map)
+	routes map[proxy.Kind][]ProxyRoute // last routes per proxy (homelab map)
 	kick   chan struct{}
 }
 
@@ -346,25 +352,43 @@ func (r *Runner) providers() []Provider {
 	if s.Discovery.Docker.Enabled {
 		out = append(out, &Docker{Client: r.Docker, HostName: host})
 	}
-	if r.enabled("caddyfile", s.Discovery.Caddyfile) {
-		out = append(out, &Caddyfile{Path: s.Discovery.Caddyfile.Endpoint})
+	for _, k := range proxy.Kinds {
+		c := r.proxyConf(s.Discovery, k)
+		if !r.enabled(string(k), c.Enabled, c.Endpoint) {
+			continue
+		}
+		pc := proxy.Conf{Kind: k, Endpoint: c.Endpoint, User: c.User}
+		pc.Secret = r.Settings.Reveal(c.Secret)
+		src, err := proxy.New(pc, r.ProxyDeps)
+		out = append(out, &proxyProvider{kind: k, src: src, err: err})
 	}
-	if r.enabled("systemd", s.Discovery.Systemd) {
+	if r.enabled("systemd", s.Discovery.Systemd.Enabled, s.Discovery.Systemd.Endpoint) {
 		out = append(out, &Systemd{Path: s.Discovery.Systemd.Endpoint, HostName: host})
 	}
 	return out
 }
 
+// proxyConf is one proxy's settings, with the image's default endpoint.
+func (r *Runner) proxyConf(d settings.Discovery, k proxy.Kind) settings.ProxyConf {
+	c := d.Proxy(string(k))
+	if c.Endpoint == "" {
+		c.Endpoint = defaultEndpoint[k]
+	}
+	return c
+}
+
 // enabled: a provider a person switched on, or a file-based one whose file is
-// mounted, unless a person switched it off (remembered as ignored).
-func (r *Runner) enabled(kind string, c settings.ProviderConf) bool {
-	if c.Enabled {
+// mounted, unless a person switched it off (remembered as ignored). Proxies
+// reached over HTTP need a person to give the address, so they never switch
+// on alone.
+func (r *Runner) enabled(kind string, on bool, endpoint string) bool {
+	if on {
 		return true
 	}
-	if kind != "caddyfile" && kind != "systemd" || c.Endpoint == "" {
+	if kind != string(proxy.Caddyfile) && kind != "systemd" || endpoint == "" {
 		return false
 	}
-	if _, err := os.Stat(c.Endpoint); err != nil {
+	if _, err := os.Stat(endpoint); err != nil {
 		return false
 	}
 	var n int
@@ -374,9 +398,15 @@ func (r *Runner) enabled(kind string, c settings.ProviderConf) bool {
 
 func (r *Runner) Destinations() []outbound.Destination {
 	d := r.Settings.Get().Discovery
-	return []outbound.Destination{
+	out := []outbound.Destination{
 		{ID: "discovery:docker", Destination: outbound.Host(strings.Replace(d.Docker.Endpoint, "tcp://", "http://", 1)), Purpose: "Leer los contenedores de Docker (solo lectura, vía proxy de socket)", Module: "home", Enabled: d.Docker.Enabled},
 	}
+	for _, k := range []proxy.Kind{proxy.TraefikAPI, proxy.NPM} {
+		if c := d.Proxy(string(k)); c.Endpoint != "" {
+			out = append(out, outbound.Destination{ID: "discovery:" + string(k), Destination: outbound.Host(c.Endpoint), Purpose: "Leer las rutas del proxy inverso (" + string(k) + ")", Module: "home", Enabled: c.Enabled})
+		}
+	}
+	return out
 }
 
 func (r *Runner) Run(ctx context.Context) {
@@ -438,7 +468,7 @@ func (r *Runner) Scan(ctx context.Context) {
 		r.status[p.Kind()] = st
 		r.mu.Unlock()
 		if rs, ok := p.(routeSource); ok && err == nil {
-			r.SetRoutes(p.Kind(), rs.Routes())
+			r.SetRoutes(proxy.Kind(p.Kind()), rs.Routes())
 		}
 		for _, cand := range cands {
 			if r.upsert(ctx, cand, now) {
@@ -477,11 +507,26 @@ func (r *Runner) upsert(ctx context.Context, c Candidate, now time.Time) bool {
 	return first == now.UnixMilli()
 }
 
-var ProviderKinds = []string{"docker", "caddyfile", "systemd"}
+// ProviderKinds is Docker, systemd and every proxy kind: one card each.
+var ProviderKinds = providerKinds()
+
+func providerKinds() []string {
+	out := []string{"docker", "systemd"}
+	for _, k := range proxy.Kinds {
+		out = append(out, string(k))
+	}
+	return out
+}
 
 func (r *Runner) Status() []ProviderStatus {
 	s := r.Settings.Get().Discovery
-	conf := map[string]settings.ProviderConf{"docker": s.Docker, "caddyfile": s.Caddyfile, "systemd": s.Systemd}
+	conf := map[string]settings.ProxyConf{
+		"docker":  {Enabled: s.Docker.Enabled, Endpoint: s.Docker.Endpoint},
+		"systemd": {Enabled: s.Systemd.Enabled, Endpoint: s.Systemd.Endpoint},
+	}
+	for _, k := range proxy.Kinds {
+		conf[string(k)] = r.proxyConf(s, k)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []ProviderStatus
@@ -490,7 +535,8 @@ func (r *Runner) Status() []ProviderStatus {
 		if !ok {
 			st = ProviderStatus{Kind: k}
 		}
-		st.Enabled, st.Endpoint = r.enabled(k, conf[k]), conf[k].Endpoint
+		c := conf[k]
+		st.Enabled, st.Endpoint, st.User, st.HasSecret = r.enabled(k, c.Enabled, c.Endpoint), c.Endpoint, c.User, c.Secret != ""
 		if !st.Enabled {
 			st.Status = "off"
 		} else if st.Status == "" {

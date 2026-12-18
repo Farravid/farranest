@@ -18,7 +18,7 @@ func TestLoginWallChecksHandTheCardToTheContainer(t *testing.T) {
 	ctx := context.Background()
 	eng := c.srv.Engine
 	card := func(name string, edited bool) (svc, ctr, web int64) {
-		res, err := c.srv.Store.DB.Exec(`INSERT INTO services(name,url,source,source_ref,created_at) VALUES(?,?,?,?,?)`, name, "https://"+name+".home.arpa", "caddyfile", name+".home.arpa", time.Now().UnixMilli())
+		res, err := c.srv.Store.DB.Exec(`INSERT INTO services(name,url,source,source_ref,created_at) VALUES(?,?,?,?,?)`, name, "https://"+name+".home.arpa", "proxy", name+".home.arpa", time.Now().UnixMilli())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +63,7 @@ func TestLoginWallChecksRespectThePersonAndSurviveErrors(t *testing.T) {
 	c.setup()
 	ctx := context.Background()
 	eng := c.srv.Engine
-	res, _ := c.srv.Store.DB.Exec(`INSERT INTO services(name,url,source,source_ref,created_at) VALUES('bazarr','https://bazarr.home.arpa','caddyfile','bazarr.home.arpa',?)`, time.Now().UnixMilli())
+	res, _ := c.srv.Store.DB.Exec(`INSERT INTO services(name,url,source,source_ref,created_at) VALUES('bazarr','https://bazarr.home.arpa','proxy','bazarr.home.arpa',?)`, time.Now().UnixMilli())
 	svc, _ := res.LastInsertId()
 	d, _ := eng.Create(ctx, uptime.Config{Name: "bazarr (contenedor)", Type: "docker", Target: "bazarr", ServiceID: &svc})
 	h, _ := eng.Create(ctx, uptime.Config{Name: "bazarr", Type: "http", Target: "https://bazarr.home.arpa", AllowLoginPage: true, ExpectedStatus: "200-499", ParentIDs: []int64{d.ID}, ServiceID: &svc})

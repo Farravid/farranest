@@ -5,6 +5,7 @@ package settings
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -180,10 +181,29 @@ type ProviderConf struct {
 	Endpoint string `json:"endpoint"`
 }
 
+// ProxyConf is one reverse proxy the routes are read from, at most one per Kind.
+type ProxyConf struct {
+	Kind     string `json:"kind"` // a proxy.Kind
+	Enabled  bool   `json:"enabled"`
+	Endpoint string `json:"endpoint"`
+	User     string `json:"user,omitempty"`
+	Secret   string `json:"secret,omitempty"` // sealed
+}
+
 type Discovery struct {
-	Docker    ProviderConf `json:"docker"`
-	Caddyfile ProviderConf `json:"caddyfile"` // endpoint: path of the read-only mounted Caddyfile
-	Systemd   ProviderConf `json:"systemd"`   // endpoint: path of hostscan.json
+	Docker  ProviderConf `json:"docker"`
+	Proxies []ProxyConf  `json:"proxies"`
+	Systemd ProviderConf `json:"systemd"` // endpoint: path of hostscan.json
+}
+
+// Proxy is the configuration of one proxy kind; zero when it has none.
+func (d Discovery) Proxy(kind string) ProxyConf {
+	for _, p := range d.Proxies {
+		if p.Kind == kind {
+			return p
+		}
+	}
+	return ProxyConf{Kind: kind}
 }
 
 // Network is phase 4: what farranest-scanner sweeps and when Farranest alerts.
@@ -344,9 +364,8 @@ func Defaults(dockerHost string) All {
 		Updates:       DefaultUpdates(),
 		Pilot:         DefaultPilot(),
 		Discovery: Discovery{
-			Docker:    ProviderConf{Enabled: true, Endpoint: dockerHost},
-			Caddyfile: ProviderConf{Endpoint: "/host/caddy/Caddyfile"},
-			Systemd:   ProviderConf{Endpoint: "/host/farranest/hostscan.json"},
+			Docker:  ProviderConf{Enabled: true, Endpoint: dockerHost},
+			Systemd: ProviderConf{Endpoint: "/host/farranest/hostscan.json"},
 		},
 	}
 }
@@ -403,6 +422,7 @@ func (s *Service) Update(ctx context.Context, fn func(*All) error) (prev All, er
 	next.Updates = s.cur.Updates.Clone()
 	next.Pilot = s.cur.Pilot.Clone()
 	next.AI = s.cur.AI.Clone()
+	next.Discovery.Proxies = slices.Clone(s.cur.Discovery.Proxies)
 	if err = fn(&next); err != nil {
 		s.mu.Unlock()
 		return prev, err

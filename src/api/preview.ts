@@ -167,7 +167,7 @@ defs.forEach((d, i) => {
     group: d.group,
     icon: d.icon,
     description: d.description ?? '',
-    source: i % 4 === 3 ? 'caddyfile' : i === 12 ? 'manual' : 'docker',
+    source: i % 4 === 3 ? 'proxy' : i === 12 ? 'manual' : 'docker',
     sourceRef: d.icon,
     monitorId: id,
     status,
@@ -273,8 +273,8 @@ beats.set(
 let discovered: Discovered[] = [
   { id: 1, name: 'Ollama', url: 'http://atlas.home.arpa:11434', group: 'IA', icon: 'ollama', source: 'docker', sourceRef: 'ollama', image: 'ollama/ollama:0.12', ports: ['11434/tcp'], firstSeen: iso(now() - 2 * HOUR) },
   { id: 2, name: 'Stirling PDF', url: 'http://atlas.home.arpa:8080', group: 'Fotos y archivos', icon: 'stirling', source: 'docker', sourceRef: 'stirling-pdf', image: 'frooodle/s-pdf:latest', ports: ['8080/tcp'], firstSeen: iso(now() - 26 * HOUR) },
-  { id: 3, name: 'Uptime test', url: 'https://test.home.arpa', group: '', icon: '', source: 'caddyfile', sourceRef: 'test.home.arpa', ports: [], firstSeen: iso(now() - 3 * DAY) },
-  { id: 4, name: 'Actual Budget', url: 'https://cuentas.home.arpa', checkUrl: 'http://actual:5006', protected: true, group: '', icon: '', source: 'caddyfile', sourceRef: 'cuentas.home.arpa', ports: [], firstSeen: iso(now() - 50 * MIN) },
+  { id: 3, name: 'Uptime test', url: 'https://test.home.arpa', group: '', icon: '', source: 'proxy', sourceRef: 'test.home.arpa', ports: [], firstSeen: iso(now() - 3 * DAY) },
+  { id: 4, name: 'Actual Budget', url: 'https://cuentas.home.arpa', checkUrl: 'http://actual:5006', protected: true, group: '', icon: '', source: 'proxy', sourceRef: 'cuentas.home.arpa', ports: [], firstSeen: iso(now() - 50 * MIN) },
   { id: 5, name: 'Samba', url: 'smb://atlas.home.arpa', group: 'Fotos y archivos', icon: '', source: 'systemd', sourceRef: 'smbd.service', unit: 'smbd.service', ports: ['445/tcp'], firstSeen: iso(now() - 5 * HOUR) },
   { id: 6, name: 'Cockpit', url: 'https://atlas.home.arpa:9090', group: 'Infraestructura', icon: '', source: 'systemd', sourceRef: 'cockpit.service', unit: 'cockpit.service', ports: ['9090/tcp'], firstSeen: iso(now() - 5 * HOUR) },
 ]
@@ -283,6 +283,10 @@ const providers: DiscoveryProvider[] = [
   { kind: 'docker', enabled: true, endpoint: 'tcp://socket-proxy:2375', status: 'ok', lastRun: iso(now() - 3 * MIN), found: 24 },
   { kind: 'caddyfile', enabled: true, endpoint: '/host/caddy/Caddyfile', status: 'ok', lastRun: iso(now() - 3 * MIN), found: 18 },
   { kind: 'systemd', enabled: true, endpoint: '/host/farranest/hostscan.json', status: 'ok', lastRun: iso(now() - 4 * MIN), found: 6 },
+  { kind: 'caddy-labels', enabled: false, endpoint: '', status: 'off', lastRun: null, found: 0 },
+  { kind: 'traefik-api', enabled: false, endpoint: '', status: 'off', lastRun: null, found: 0 },
+  { kind: 'traefik-labels', enabled: false, endpoint: '', status: 'off', lastRun: null, found: 0 },
+  { kind: 'npm', enabled: false, endpoint: '', status: 'off', lastRun: null, found: 0 },
 ]
 
 const incidents: Incident[] = [
@@ -559,7 +563,8 @@ on('POST', '/discovery/scan', () => {
 on('GET', '/discovery/providers', () => providers)
 on('PUT', '/discovery/providers/{kind}', (m, b) => {
   const p = providers.find((x) => x.kind === m[1]) ?? fail(404, 'not_found')
-  Object.assign(p, b, { status: b.enabled ? 'ok' : 'off' })
+  const { secret, ...rest } = b
+  Object.assign(p, rest, { status: b.enabled ? 'ok' : 'off', hasSecret: secret ? true : p.hasSecret })
   return p
 })
 
