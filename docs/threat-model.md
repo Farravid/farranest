@@ -142,7 +142,12 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 - **Docker is never mounted into `farranest`.** Reading goes through a socket proxy on
   an internal network with no outbound access, with `POST=0`: it can only list containers,
   images, networks (for the map), events and read logs
-  (`GET /containers/{id}/logs`, `logs` permission).
+  (`GET /containers/{id}/logs`, `logs` permission). `CONTAINERS=1` also opens
+  `GET /containers/{id}/json`, which carries every container's environment
+  (passwords): that is why HTTP, TCP and TLS monitors cannot connect to any
+  Docker proxy (the address is checked when connecting, also after a redirect
+  or a DNS change), and a failing JSON check says what it expected, never the
+  value it read.
 - **Container actions go through a second proxy** (`socket-proxy-ops`):
   `ALLOW_START`, `ALLOW_STOP` and `ALLOW_RESTARTS` with `CONTAINERS=0` (and `POST=1`,
   because the tecnativa template denies all POST before looking at the `ALLOW_*`). It cannot create,
@@ -258,13 +263,18 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   if it would change the data with no way back. The notes are third-party text and
   can tilt that verdict. Mitigation: the usual verification and rollback,
   the nightly backup of the data, and a key still cannot
-  apply a major that the AI did not consider safe. The automatic "fix" remains
-  limited to environment variables: a `command`, a volume or a capability
-  written from those notes could delete or leak data.
+  apply a major that the AI did not consider safe. The AI's "fix" after a
+  failure never applies on its own, not even when it only adds environment
+  variables (`DOCKER_MODS`, `LD_PRELOAD` or `NODE_OPTIONS` run code): a person
+  applies it.
 - **ntfy buttons.** Each button is a single-use link (random token,
   stored as SHA-256, compared in constant time, deleted when decided).
   Accepted risk: whoever can read the ntfy topic can approve. Mitigation: private
-  topic with token, 24 h expiry and an audit entry "approved by ntfy".
+  topic with token, 24 h expiry and an audit entry "approved by ntfy". Reading
+  the notification settings (with the topic) is for people only, so a key
+  can't subscribe and press its own button. An approval with a detail to read
+  (a root script, an AI fix as a diff) gets no buttons, only the link to the
+  web.
 - **Prune.** A third socket proxy only allows pruning dangling images and the
   build cache. Volumes are never pruned from Farranest.
 - **Bounded self-fix loop.** Only reversible actions count; at most
@@ -339,7 +349,12 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 - **Update fixes**: the compose and the `.env` files reach the AI with
   secrets masked; its response is validated (each change must match exactly
   once, without touching masked lines or reintroducing `‹oculto›`, only new
-  variables) and is applied only as a PR that a person merges.
+  variables). With the compose in git it is opened as a PR that a person
+  merges; with the compose on the host a person applies it: the automatic fix
+  after a failure only proposes and notifies, an API key that asks to
+  apply it gets a pending approval that shows the diff, and the chat can't
+  apply it (its card shows a title, not the diff): the person applies it from
+  the update page.
 - **Autodetection**: Farranest only enables an AI on your network by itself; using an
   external provider requires entering its key. Air-gapped mode cuts internet AI, not the
   local one.

@@ -4,12 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path"
-	"reflect"
 	"strings"
 	"time"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/farravid/farranest/internal/gitops"
 	"github.com/farravid/farranest/internal/notify"
@@ -21,8 +17,8 @@ import (
 // would do there, through the machine's agent: change the tag in the image:
 // line, docker compose pull and up -d for that service, verify, and put the
 // file and the previous image back if it fails. If it failed, the AI proposes
-// a change of the compose or .env and Farranest applies it alone, once, with the
-// same verification.
+// a change of the compose or .env, and a person applies it, with the same
+// verification.
 
 func (m *Manager) host() upd.HostCompose {
 	if m.Host == nil {
@@ -294,35 +290,11 @@ func (m *Manager) rebuildHostFix(ctx context.Context, h upd.HostCompose, d *fixD
 	return applyAnswer(files, *d.Answer, d.Host.Path, d.Host.Service, from, to)
 }
 
-// onlyEnvChanges reports whether a compose changed only in the environment of
-// its services (the tag change is checked apart by applyAnswer). The AI read
-// untrusted text (logs, release notes): a fix Farranest applies without a person
-// may set variables, never a mount, a capability, the network or an env_file.
-func onlyEnvChanges(before, after, service string) bool {
-	var a, b map[string]any
-	if yaml.Unmarshal([]byte(before), &a) != nil || yaml.Unmarshal([]byte(after), &b) != nil {
-		return false
-	}
-	strip := func(doc map[string]any) {
-		svcs, _ := doc["services"].(map[string]any)
-		for name, v := range svcs {
-			if s, ok := v.(map[string]any); ok {
-				delete(s, "environment")
-				if name == service {
-					delete(s, "image")
-				}
-			}
-		}
-	}
-	strip(a)
-	strip(b)
-	return reflect.DeepEqual(a, b)
-}
-
 // autoFix: after a compose update failed and was reverted, the AI proposes a
-// fix and Farranest applies it alone, once: a fix run that fails
-// is reverted and left for a person. A fix that changes more than variables
-// waits for a person.
+// fix and Farranest tells the person, who reviews and applies it. The AI read
+// untrusted text (logs, release notes): even a new variable can run code in
+// the container (DOCKER_MODS, LD_PRELOAD, NODE_OPTIONS…), so nothing it
+// proposes is applied without a person.
 func (m *Manager) autoFix(ctx context.Context, runID int64) {
 	if m.Fixer == nil || m.ReadOnly {
 		return
@@ -339,48 +311,11 @@ func (m *Manager) autoFix(ctx context.Context, runID int64) {
 		}
 		return
 	}
-	if msg := m.needsReview(ctx, f.ID); msg != "" {
-		if m.Notify != nil {
-			m.Notify(notify.Notification{Kind: "update.fix", Title: fmt.Sprintf("Fix to review: %s", f.ContainerID),
-				Message:  msg,
-				Severity: notify.SeverityWarning, Priority: 3, Tags: []string{"package", "wrench"}})
-		}
-		return
+	if m.Notify != nil {
+		m.Notify(notify.Notification{Kind: "update.fix", Title: fmt.Sprintf("Fix to review: %s", f.ContainerID),
+			Message:  "The AI proposes a fix. Farranest never applies what the AI proposes by itself: review it and apply it from the update.",
+			Severity: notify.SeverityWarning, Priority: 3, Tags: []string{"package", "wrench"}})
 	}
-	if _, err := m.OpenFixPR(ctx, f.ID, actor, true); err != nil {
-		m.log().Warn("automatic fix: could not apply", "run", runID, "fix", f.ID, "err", err)
-	}
-}
-
-// needsReview is the notice that says why a host fix can't be applied without
-// a person ("" = it only sets variables).
-func (m *Manager) needsReview(ctx context.Context, fixID int64) string {
-	d, err := m.loadFix(ctx, `WHERE id=?`, fixID)
-	h := m.host()
-	if err != nil || h == nil || d.Host == nil {
-		return "The AI proposes a fix that could not be checked. Farranest does not apply it by itself: review it and apply it from the update."
-	}
-	files, err := m.rebuildHostFix(ctx, h, d)
-	if err != nil {
-		return fmt.Sprintf("The AI proposes a fix that could not be checked (%s). Farranest does not apply it by itself: review it and apply it from the update.", err)
-	}
-	for _, f := range files {
-		if f.Kind == "compose" && !onlyEnvChanges(f.Real, f.NewReal, d.Host.Service) {
-			return fmt.Sprintf("The AI proposes a fix that changes %s beyond the environment variables. Farranest does not apply it by itself: review it and apply it from the update.", f.Path)
-		}
-		if f.Kind == "env" && substitutes(f.Path, *d.Host) {
-			// UPLOAD_LOCATION=/ here changes a volume of the compose without
-			// changing the compose.
-			return fmt.Sprintf("The AI proposes a fix that changes %s, from which docker compose takes the ${VARIABLES} of the compose file (volumes, ports, image…). Farranest does not apply it by itself: review it and apply it from the update.", f.Path)
-		}
-	}
-	return ""
-}
-
-// substitutes: p is the .env docker compose reads to fill ${VAR} in the
-// compose (the one in the project folder), not just an env_file.
-func substitutes(p string, loc upd.HostLocation) bool {
-	return p == path.Join(loc.WorkingDir, ".env") || p == path.Join(path.Dir(loc.Path), ".env")
 }
 
 // startAutoFix runs autoFix outside the queue: asking the AI takes minutes.

@@ -191,7 +191,11 @@ func serve() error {
 	auditLog := audit.New(st.DB, hub)
 	authMgr := auth.NewManager(st.DB, box, cfg.CookieSecure, cfg.SecretKey)
 
-	probe := uptime.NewChecker(docker).Probe
+	checker := uptime.NewChecker(docker)
+	checker.Forbidden = func() []string {
+		return []string{set.Get().Docker.Endpoint, cfg.DockerHost, cfg.DockerOpsHost, cfg.DockerPruneHost, cfg.DockerUpdaterHost}
+	}
+	probe := checker.Probe
 	if cfg.Demo {
 		probe = demo.Prober()
 	}

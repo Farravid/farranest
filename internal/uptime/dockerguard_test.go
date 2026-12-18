@@ -1,0 +1,79 @@
+package uptime
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// A JSON check that fails says what was expected, never the value it read:
+// pointed at an inspect-like endpoint, the value is a list of passwords.
+func TestHTTPJSONMismatchDoesNotEchoValue(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"Config":{"Env":["POSTGRES_PASSWORD=hunter2-example"]}}`))
+	}))
+	defer srv.Close()
+	cfg := httpCfg(srv.URL)
+	cfg.JSONPath, cfg.JSONExpected = "Config.Env", "x"
+	o := probe(t, cfg)
+	if o.Outcome != OutcomeFail || strings.Contains(o.Message, "hunter2") {
+		t.Fatalf("%+v", o)
+	}
+}
+
+// The read proxy answers GET /containers/{id}/json with every container's
+// environment: HTTP, TCP and TLS monitors can't connect to any Docker API
+// endpoint, by IP, by name or through a redirect.
+func TestMonitorCannotReachDockerProxy(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"Config":{"Env":["POSTGRES_PASSWORD=hunter2-example"]}}`))
+	}))
+	defer proxy.Close()
+	pu, _ := url.Parse(proxy.URL)
+	redirect := httptest.NewServer(http.RedirectHandler(proxy.URL+"/containers/db/json", http.StatusFound))
+	defer redirect.Close()
+	ru, _ := url.Parse(redirect.URL)
+
+	for _, ep := range []string{"tcp://" + pu.Host, "tcp://localhost:" + pu.Port()} {
+		c := NewChecker(nil)
+		c.Forbidden = func() []string { return []string{"unix:///var/run/docker.sock", "", ep} }
+		for _, cfg := range []Config{
+			httpCfg(proxy.URL + "/containers/db/json"),
+			httpCfg("http://localhost:" + pu.Port() + "/containers/db/json"),
+			httpCfg("http://localhost:" + ru.Port()),
+			{Name: "t", Type: "tcp", Target: pu.Host},
+			{Name: "t", Type: "tls", Target: pu.Host},
+		} {
+			cfg.ApplyDefaults()
+			o := c.Probe(context.Background(), cfg)
+			// localhost may be tried on ::1 first, where nothing listens:
+			// the error then says «refused», and the check still fails.
+			if o.Outcome != OutcomeFail || strings.Contains(o.Message, "hunter2") {
+				t.Errorf("%s via %s: %+v", cfg.Target, ep, o)
+			}
+			if cfg.Target == pu.Host && !strings.Contains(o.Message, "Docker") {
+				t.Errorf("%s via %s doesn't say why: %+v", cfg.Target, ep, o)
+			}
+		}
+	}
+
+	// Other ports on the same address still work.
+	c := NewChecker(nil)
+	c.Forbidden = func() []string { return []string{"tcp://127.0.0.1:1"} }
+	if o := c.Probe(context.Background(), httpCfg(proxy.URL)); o.Outcome != OutcomeOK {
+		t.Fatalf("an allowed target: %+v", o)
+	}
+}
+
+// An endpoint written as http://host has port 80, not Docker's 2375.
+func TestForbiddenAddrDefaultPorts(t *testing.T) {
+	if !forbiddenAddr("127.0.0.1:80", []string{"http://127.0.0.1"}) || !forbiddenAddr("127.0.0.1:2375", []string{"tcp://127.0.0.1"}) {
+		t.Fatal("default ports")
+	}
+	if forbiddenAddr("127.0.0.1:2375", []string{"http://127.0.0.1"}) {
+		t.Fatal("http:// is port 80")
+	}
+}

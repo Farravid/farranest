@@ -3,9 +3,11 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/updates"
 )
 
 // A person acting through the in-panel chat keeps their own scopes and the
@@ -40,5 +42,24 @@ func TestChatViaActorAndPersonOnlyCSRF(t *testing.T) {
 	}
 	if resp, _ := c.do("POST", "/api/v1/chat/probe", nil, true); resp.StatusCode != 200 {
 		t.Fatalf("with CSRF: %d", resp.StatusCode)
+	}
+}
+
+// The chat's card shows a title, not the diff, and a host fix is written and
+// brought up at once: confirming it in the chat does not apply it.
+func TestChatCannotApplyHostFix(t *testing.T) {
+	c := newServerWith(t, func(ctx context.Context, s *Server) {
+		s.Updates = &updates.Manager{DB: s.Store.DB}
+	})
+	c.setup()
+	ctx := context.Background()
+	if _, err := c.srv.Store.DB.ExecContext(ctx, `INSERT INTO update_fixes(id,run_id,container_id,state,created_at,data) VALUES(5,1,'1:app','proposed',1,?)`,
+		`{"hostLocation":{"machineId":1,"path":"/opt/appdata/app/compose.yaml","service":"app"}}`); err != nil {
+		t.Fatal(err)
+	}
+	sam := caller.Caller{Kind: "user", UserID: 1, Via: "chat"}
+	st, body, err := c.srv.Do(ctx, sam, "POST", "/api/v1/updates/fixes/5/pr", nil, nil)
+	if err != nil || st != 409 || !strings.Contains(string(body), "apply_from_update") {
+		t.Fatalf("chat applying a host fix: %d %s %v", st, body, err)
 	}
 }

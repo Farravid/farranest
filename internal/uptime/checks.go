@@ -29,17 +29,22 @@ type Checker struct {
 	Transport *http.Transport
 	Docker    *dockerapi.Client
 	Restarts  RestartTracker
+	// Forbidden lists the Docker API endpoints (tcp://host:port) that HTTP,
+	// TCP and TLS monitors may never connect to.
+	Forbidden func() []string
 }
 
 func NewChecker(docker *dockerapi.Client) *Checker {
-	tr := &http.Transport{
+	c := &Checker{Docker: docker}
+	c.Transport = &http.Transport{
 		Proxy:               nil,
+		DialContext:         c.dialer().DialContext,
 		MaxIdleConnsPerHost: 1,
 		IdleConnTimeout:     30 * time.Second,
 		TLSHandshakeTimeout: 10 * time.Second,
 		DisableKeepAlives:   true, // every check measures a full connection, like a visitor would
 	}
-	return &Checker{Transport: tr, Docker: docker}
+	return c
 }
 
 func ms(d time.Duration) *float64 {
@@ -56,7 +61,7 @@ func (c *Checker) Probe(ctx context.Context, cfg Config) Observation {
 	case "http":
 		o = c.HTTP(ctx, cfg)
 	case "tcp":
-		o = TCP(ctx, cfg)
+		o = c.TCP(ctx, cfg)
 	case "ping":
 		o = Ping(ctx, cfg)
 	case "dns":
@@ -64,7 +69,7 @@ func (c *Checker) Probe(ctx context.Context, cfg Config) Observation {
 	case "docker":
 		o = c.DockerHealth(ctx, cfg)
 	case "tls":
-		o = TLS(ctx, cfg)
+		o = c.TLS(ctx, cfg)
 	default:
 		o = Observation{Outcome: OutcomeInconclusive, Message: "Unknown check type"}
 	}
@@ -79,6 +84,8 @@ func netFailure(err error, timeout int) Observation {
 	var unk x509.UnknownAuthorityError
 	var host x509.HostnameError
 	switch {
+	case errors.Is(err, errDockerAPI):
+		return Observation{Outcome: OutcomeFail, Message: "Farranest does not check its own Docker proxies: they would give this check the environment (passwords) of the containers"}
 	case errors.As(err, &certErr), errors.As(err, &unk), errors.As(err, &host):
 		return Observation{Outcome: OutcomeFail, Message: "The TLS certificate is not valid: " + shortErr(err)}
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
@@ -240,7 +247,9 @@ func (c *Checker) HTTP(ctx context.Context, cfg Config) Observation {
 		}
 		if cfg.JSONExpected != "" && fmt.Sprint(v) != cfg.JSONExpected {
 			o.Outcome = OutcomeFail
-			o.Message = fmt.Sprintf("%s is '%v'; expected '%s'", cfg.JSONPath, v, cfg.JSONExpected)
+			// The value itself stays out: whatever the response holds
+			// (a token, a password) would reach every viewer of the history.
+			o.Message = fmt.Sprintf("%s is not '%s'", cfg.JSONPath, cfg.JSONExpected)
 			return o
 		}
 	}
@@ -295,8 +304,8 @@ func JSONLookup(doc any, path string) (any, bool) {
 	return cur, true
 }
 
-func TCP(ctx context.Context, cfg Config) Observation {
-	var d net.Dialer
+func (c *Checker) TCP(ctx context.Context, cfg Config) Observation {
+	d := c.dialer()
 	start := time.Now()
 	conn, err := d.DialContext(ctx, "tcp", cfg.Target)
 	if err != nil {
@@ -451,7 +460,7 @@ func certValidMsg(days int) string {
 	return fmt.Sprintf("Certificate valid for %d more days", days)
 }
 
-func TLS(ctx context.Context, cfg Config) Observation {
+func (c *Checker) TLS(ctx context.Context, cfg Config) Observation {
 	target := cfg.Target
 	if u, err := url.Parse(target); err == nil && u.Host != "" {
 		target = u.Host
@@ -462,7 +471,7 @@ func TLS(ctx context.Context, cfg Config) Observation {
 	} else {
 		target = net.JoinHostPort(target, "443")
 	}
-	d := &tls.Dialer{Config: &tls.Config{ServerName: host}}
+	d := &tls.Dialer{NetDialer: c.dialer(), Config: &tls.Config{ServerName: host}}
 	start := time.Now()
 	conn, err := d.DialContext(ctx, "tcp", target)
 	if err != nil {

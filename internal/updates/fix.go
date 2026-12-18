@@ -463,6 +463,12 @@ func (m *Manager) OpenFixPR(ctx context.Context, fixID int64, actor Actor, perso
 	if !person && actor.Kind != "system" && keyNeedsPerson(run.Assessment, change) {
 		return Fix{}, &ApplyError{"approval_required", fmt.Sprintf("This change (%s, %s) needs a person's approval", changeWord(change), riskWord(run.Assessment))}
 	}
+	// A git fix is a PR that a person merges. A host fix is written into the
+	// compose on the machine and brought up at once, and the AI that wrote it
+	// read untrusted text: a key can only ask for it.
+	if d.Host != nil && !person {
+		return Fix{}, &ApplyError{"approval_required", "Applying an AI fix to the compose on the host needs a person's approval"}
+	}
 	pr, err := m.start(ctx, it, run.To, run.Assessment, run.NotesURL, change, actor, nil, d.ID)
 	if err != nil {
 		return Fix{}, err
@@ -479,6 +485,12 @@ func (m *Manager) OpenFixPR(ctx context.Context, fixID int64, actor Actor, perso
 	}
 	m.audit(ctx, actor.Name, "update.fix.pr", fmt.Sprintf("update_fix:%d", d.ID), what)
 	return m.GetFix(ctx, d.ID)
+}
+
+// FixOnHost: the proposal changes a compose on a machine (not a git repo).
+func (m *Manager) FixOnHost(ctx context.Context, fixID int64) bool {
+	d, err := m.loadFix(ctx, `WHERE id=?`, fixID)
+	return err == nil && d.Host != nil
 }
 
 // DiscardFix drops a pending proposal.

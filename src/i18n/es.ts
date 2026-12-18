@@ -1095,7 +1095,7 @@ export const es = {
   'upd.confirm.compose': "Farranest cambiará solo la línea de la imagen de {name} en {path} (en su máquina) y hará docker compose pull y up -d de ese servicio para pasar a {tag}. Guarda una copia del fichero para volver atrás.",
   'upd.confirm.verifyGit': "Después vigila durante {d}: si el contenedor no está sano, un monitor cae o aparecen errores nuevos en los logs, hace un commit que deshace el cambio y te avisa",
   'upd.confirm.verifyInplace': "Después vigila durante {d}: si algo falla, vuelve solo a la imagen anterior y te avisa",
-  'upd.confirm.verifyCompose': "Después vigila durante {d}: si algo falla, deja el compose como estaba, vuelve a la versión anterior y te avisa. Después la IA intenta un arreglo y Farranest lo aplica solo, una vez, si solo cambia variables de entorno.",
+  'upd.confirm.verifyCompose': "Después vigila durante {d}: si algo falla, deja el compose como estaba, vuelve a la versión anterior y te avisa. Después la IA propone un arreglo para que lo revises.",
   'upd.confirm.risk': "Evaluación: {risk}. Lee el resumen antes de seguir.",
   'upd.beyondTitle': "Fuera de la regla: {tag}",
   'upd.beyondBody': "Hay una {tag} en el registro, pero la regla de este contenedor no la ofrece ni la instala sola.",

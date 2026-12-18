@@ -29,6 +29,8 @@ Every variable also accepts the form `NAME_FILE=/path`, which reads the value fr
 | `FARRANEST_DOCKER_PRUNE_HOST` | `tcp://socket-proxy-prune:2375` | Proxy that allows only pruning images and build cache. Set but empty: pruning is unavailable. |
 | `FARRANEST_DOCKER_UPDATER_HOST` | `tcp://socket-proxy-updater:2375` | Proxy for in-place updates (compose profile `updater`, off by default). Set but empty: no in-place updates. |
 
+The read proxy also answers `GET /containers/{id}/json`, which includes each container's environment variables, passwords among them. HTTP, TCP and TLS monitors therefore cannot connect to any of these four addresses: such a check fails and says why.
+
 ### Agent and scanner
 
 | Variable | Default | What it does |

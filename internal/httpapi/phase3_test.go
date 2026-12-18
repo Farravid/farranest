@@ -517,3 +517,32 @@ func TestRemediationResolvedOrEscalated(t *testing.T) {
 		}
 	}
 }
+
+// An approval with a detail (a root script, an AI fix as a diff) has to be
+// read before deciding: its notice carries only the link to the web, not the
+// one-tap approve button that anyone reading the topic could press.
+func TestApprovalWithDetailHasNoButtons(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	cap := &captured{}
+	c.srv.Notify.Decorate = cap.hook
+	c.do("PUT", "/api/v1/settings/general", map[string]any{"publicUrl": "https://farranest.home.arpa", "timezone": "Europe/Berlin"}, true)
+	c.srv.notifyApproval(Approval{ID: 7, RequestedBy: "key:hermes", Summary: "apply a fix", Detail: "+ privileged: true\n"}, "ok", "no")
+	n := cap.find("approval")
+	if n == nil || len(n.Actions) != 1 || n.Actions[0].Action != "view" {
+		t.Fatalf("only the link expected: %+v", n)
+	}
+}
+
+// The ntfy topic receives the approve buttons: a key can't read it.
+func TestNotificationSettingsArePersonOnly(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	tok := c.newKey("hermes", []string{"read", "admin"}, false)
+	if st, out := c.bearer(tok, "GET", "/api/v1/settings/notifications", nil); st != 403 {
+		t.Fatalf("a key reading the ntfy topic: %d %v", st, out)
+	}
+	if resp, _ := c.do("GET", "/api/v1/settings/notifications", nil, false); resp.StatusCode != 200 {
+		t.Fatalf("a person: %d", resp.StatusCode)
+	}
+}
