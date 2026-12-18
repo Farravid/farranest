@@ -43,6 +43,58 @@ func TestMasking(t *testing.T) {
 	}
 }
 
+func TestMaskComposeValues(t *testing.T) {
+	comp := strings.Join([]string{
+		"services:",
+		"  app:",
+		"    image: acme/app:1.2.3",
+		"    environment:",
+		"      REDIS_URL: redis://:leak1@redis:6379/0",
+		"      CELERY_BROKER_URL: amqp://guest:leak2@rabbit//",
+		"      - GIT_REMOTE=https://leak3@git.example.com/repo.git",
+		"      MONGO_URI: mongodb://db.home.arpa/app",
+		"      SMTP_PWD: leak4",
+		"      ADMIN_PW: leak5",
+		"      ALERT_WEBHOOK: https://hooks.example.com/leak6",
+		"      SESSION_COOKIE: leak7",
+		"      MODE: prod",
+		"      PUBLIC_URL: https://app.example.com",
+		`    command: ["--db-pass","leak8", "--port", "8080"]`,
+		"    entrypoint: server --api-token=leak9 --verbose",
+		"    healthcheck:",
+		`      test: ["CMD", "curl", "-fsS", "-u", "admin:leak10", "http://localhost:8080/health"]`,
+		"    labels:",
+		"      - --password",
+		"      - leak11",
+		"      - --debug",
+		"",
+	}, "\n")
+	m := maskCompose(comp)
+	for i := 1; i <= 11; i++ {
+		if leak := fmt.Sprintf("leak%d", i); strings.Contains(m, leak) {
+			t.Errorf("leaked %s:\n%s", leak, m)
+		}
+	}
+	for _, keep := range []string{"image: acme/app:1.2.3", "MODE: prod", "PUBLIC_URL: https://app.example.com", "redis://" + upd.Masked + "@redis:6379/0",
+		`"--port", "8080"`, "--verbose", `"-fsS"`, "http://localhost:8080/health", "- --debug"} {
+		if !strings.Contains(m, keep) {
+			t.Errorf("lost %q:\n%s", keep, m)
+		}
+	}
+	if strings.Count(m, "\n") != strings.Count(comp, "\n") {
+		t.Fatal("masking must keep the lines")
+	}
+	// A line with a value hidden this way can't be edited either.
+	f := &fixFile{Path: "compose.yaml", Kind: "compose", Real: comp, Masked: m}
+	f.NewReal, f.NewShown = f.Real, f.Masked
+	if err := f.applyEdit(`["--db-pass",`, `["--db-pass","x", "--other",`); err == nil {
+		t.Fatal("edited a line with a hidden flag argument")
+	}
+	if err := f.applyEdit("MODE: prod", "MODE: dev"); err != nil {
+		t.Fatalf("plain line: %v", err)
+	}
+}
+
 func TestEnvFiles(t *testing.T) {
 	c := []byte("services:\n  app:\n    env_file:\n      - app.env\n      - path: ./common/shared.env\n        required: false\n      - /etc/abs.env\n      - ../../../escape.env\n  db:\n    env_file: db.env\n")
 	got := envFiles("stacks/app/compose.yaml", c, "app")

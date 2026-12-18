@@ -376,7 +376,10 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 - **History**: in Farranest's database, per user; it only goes out to the
   configured AI provider during the conversation.
 - **Update fixes**: the compose and the `.env` files reach the AI with
-  secrets masked; its response is validated (each change must match exactly
+  secrets masked: every `.env` value; in the compose, variables whose name
+  looks secret, URL credentials (`redis://:pw@host`) and the argument after a
+  flag such as `--db-pass` or curl's `-u`. A value under any other name or
+  shape still goes out. Its response is validated (each change must match exactly
   once, without touching masked lines or reintroducing `‹oculto›`, only new
   variables). With the compose in git it is opened as a PR that a person
   merges; with the compose on the host a person applies it: the automatic fix
