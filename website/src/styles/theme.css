@@ -1,0 +1,100 @@
+/* Direction G palette and type: Atkinson Hyperlegible Next and Mono (OFL),
+   self-hosted through @fontsource. Dark is Starlight's default scheme. */
+:root {
+  --sl-font: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  --sl-font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+
+  --sl-color-white: #e8ece6;
+  --sl-color-gray-1: #d3dad1;
+  --sl-color-gray-2: #aab4a8;
+  --sl-color-gray-3: #8a9588;
+  --sl-color-gray-4: #4f5a4e;
+  --sl-color-gray-5: #2b312b;
+  --sl-color-gray-6: #191d19;
+  --sl-color-gray-7: #151915;
+  --sl-color-black: #121512;
+
+  --sl-color-accent-low: #3b2434;
+  --sl-color-accent: #e5a9d1;
+  --sl-color-accent-high: #f2cfe4;
+
+  --sl-color-green-low: #17301a;
+  --sl-color-green: #6ccb74;
+  --sl-color-green-high: #a6e3ab;
+  --sl-color-orange-low: #3a2d10;
+  --sl-color-orange: #e2b04a;
+  --sl-color-orange-high: #f0cf8c;
+  --sl-color-red-low: #3f1b17;
+  --sl-color-red: #ff7366;
+  --sl-color-red-high: #ffb0a8;
+
+  --sl-color-bg-sidebar: var(--sl-color-gray-6);
+  --sl-color-bg-nav: var(--sl-color-gray-6);
+  --sl-content-width: 46rem;
+}
+
+:root[data-theme='light'] {
+  --sl-color-white: #1a1f1a;
+  --sl-color-gray-1: #2a312a;
+  --sl-color-gray-2: #454e44;
+  --sl-color-gray-3: #58625a;
+  --sl-color-gray-4: #9aa696;
+  --sl-color-gray-5: #d3dad0;
+  --sl-color-gray-6: #fafbf9;
+  --sl-color-gray-7: #e6ebe3;
+  --sl-color-black: #f1f3f0;
+
+  --sl-color-accent-low: #ecdde7;
+  --sl-color-accent: #7a3a65;
+  --sl-color-accent-high: #582548;
+
+  --sl-color-green-low: #dcebdc;
+  --sl-color-green: #2a7330;
+  --sl-color-green-high: #1b4d20;
+  --sl-color-orange-low: #f1e5c9;
+  --sl-color-orange: #835600;
+  --sl-color-orange-high: #5c3b00;
+  --sl-color-red-low: #f4d9d6;
+  --sl-color-red: #b3261e;
+  --sl-color-red-high: #7a1913;
+}
+
+/* Rounded panels and pill buttons, as in the app. */
+.sl-link-button {
+  border-radius: 999px;
+}
+.sl-markdown-content pre,
+.expressive-code .frame {
+  border-radius: 0.75rem;
+}
+.starlight-aside {
+  border-radius: 0.75rem;
+}
+.sl-markdown-content table {
+  border-radius: 0.75rem;
+}
+
+/* Landing: tighter hero, quiet hairline cards on the 4px grid. */
+[data-has-hero] .hero {
+  padding-block: 3rem 2rem;
+}
+[data-has-hero] .hero h1 {
+  font-size: clamp(2.5rem, 6vw, 3.5rem);
+  font-weight: 600;
+}
+[data-has-hero] .hero .tagline {
+  max-width: 36rem;
+}
+.card {
+  border: 1px solid color-mix(in srgb, var(--sl-color-white) 12%, transparent);
+  border-radius: 0.75rem;
+  background: var(--sl-color-gray-6);
+  padding: 1.25rem 1.5rem;
+}
+.card .title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.card .title::before {
+  content: none;
+}

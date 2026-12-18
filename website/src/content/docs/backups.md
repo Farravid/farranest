@@ -1,0 +1,57 @@
+---
+title: Backups with restic
+description: See your backup jobs, plan restic backups and restore from a repository.
+---
+
+Farranest does not run a backup service of its own. It shows what your machines already do, and with the agent's `--tasks` option it can also schedule restic backups for you. Backup tasks need that option because they run as root.
+
+## Backups it finds on its own
+
+The **Backups** filter on the Tasks page lists each machine's backups and whether they succeed: a strip of the last 35 days (a day without a backup is a gap), how long each takes, how much each restic run adds to its repositories, and for Proxmox Backup Server the usage, deduplication and groups.
+
+Farranest finds them without touching your scripts:
+
+- systemd timers whose service mentions restic, borg, backup, snapshot, vzdump, kopia or rclone in its name or description;
+- Proxmox VE `vzdump` jobs and PBS cleanup, prune and verify jobs.
+
+Every job gets a monitor that alerts when it fails, when it does not run on time, when it ends much earlier than usual, or when it hangs. To add or remove jobs, or to enable the **Run now** button (off by default), edit `/etc/farranest/agent.yml` on the machine:
+
+```yaml
+jobs:
+  backup: [nightly.service]            # in addition to the detected ones
+  ignore: [restic-test*.service]
+  runnable: [restic-photos.service]    # allow Run now
+```
+
+After changing `runnable`, regenerate the polkit rule and restart the agent. `farranest-agent jobs` prints what the agent would report.
+
+```sh
+farranest-agent polkit > /etc/polkit-1/rules.d/50-farranest-agent.rules
+```
+
+Backups that are not systemd timers can report with a [push check](../configuration/#watch-a-cron-job-or-a-backup).
+
+## Restic plans
+
+A plan runs restic on a machine's schedule. It covers:
+
+- paths and exclusions;
+- consistent copies of live SQLite databases;
+- retention (daily, weekly, monthly and yearly) with `forget` and `prune`;
+- `check`, optionally reading part of the data;
+- a hook that runs before the backup;
+- any repository restic supports: S3, B2, Azure, GCS, SFTP, or rclone.
+
+Farranest does not create repositories. Run `restic init` yourself first.
+
+## Existing restic repositories
+
+In the Backups filter, **Add repository** takes the repository URL and the path to its password file on that machine. The password never leaves the machine. From there you can:
+
+- list the snapshots and see how much space the repository uses;
+- check it (**Doctor**);
+- restore files into a new folder on that machine (`/var/lib/farranest/restores`). Restores never overwrite what is already there.
+
+## Backing up Farranest itself
+
+Farranest does not back up its own database. Back up the `farranest-data` volume and `secrets/farranest_secret_key.txt`. Stop the container before copying, so the SQLite files are consistent.
