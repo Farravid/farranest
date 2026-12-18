@@ -1,0 +1,119 @@
+import { X } from 'lucide-react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { api, ApiError } from '../api/client'
+import { invalidate } from '../api/store'
+import type { AuditEntry } from '../api/types'
+import { useI18n } from '../i18n'
+
+interface ConfirmOpts {
+  title: string
+  body: ReactNode
+  action: string
+  danger?: boolean
+}
+interface ToastOpts {
+  text: string
+  tone?: 'info' | 'error'
+  /** Offer "Undo": reverts the newest undoable audit entry with this action (the one just made). */
+  undo?: { action: string; target: string }
+}
+interface Ctx {
+  confirm: (o: ConfirmOpts) => Promise<boolean>
+  toast: (o: ToastOpts) => void
+}
+const FeedbackCtx = createContext<Ctx | null>(null)
+
+interface ToastItem extends ToastOpts {
+  id: number
+}
+
+export function FeedbackProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [opts, setOpts] = useState<ConfirmOpts | null>(null)
+  const resolver = useRef<(v: boolean) => void>(undefined)
+  const [toasts, setToasts] = useState<ToastItem[]>([])
+  const seq = useRef(0)
+
+  const confirm = useCallback((o: ConfirmOpts) => {
+    setOpts(o)
+    return new Promise<boolean>((res) => (resolver.current = res))
+  }, [])
+
+  useEffect(() => {
+    if (opts && !dialog.current?.open) dialog.current?.showModal()
+  }, [opts])
+
+  const close = (v: boolean) => {
+    dialog.current?.close()
+    resolver.current?.(v)
+    setOpts(null)
+  }
+
+  const dismiss = (id: number) => setToasts((ts) => ts.filter((x) => x.id !== id))
+
+  const toast = useCallback((o: ToastOpts) => {
+    const id = ++seq.current
+    setToasts((ts) => [...ts.slice(-2), { ...o, id }])
+    window.setTimeout(() => dismiss(id), o.undo ? 8000 : 5000)
+  }, [])
+
+  const undo = async (item: ToastItem) => {
+    dismiss(item.id)
+    try {
+      const entries = await api.get<AuditEntry[]>('/audit?limit=20')
+      const hit = entries.find((e) => e.undoable && !e.undoneAt && e.action === item.undo!.action)
+      if (!hit) throw new Error('none')
+      await api.post(`/audit/${hit.id}/undo`)
+      ;['/services', '/monitors', '/discovered', '/maintenance', '/settings', '/audit', '/uptime'].forEach((k) => invalidate(k))
+      toast({ text: t('toast.undone') })
+    } catch (err) {
+      toast({ text: err instanceof ApiError && err.code === 'superseded' ? err.message : t('toast.undoFailed'), tone: 'error' })
+    }
+  }
+
+  return (
+    <FeedbackCtx.Provider value={{ confirm, toast }}>
+      {children}
+      <dialog ref={dialog} className="dialog" onCancel={(e) => (e.preventDefault(), close(false))} aria-labelledby="confirm-title">
+        {opts && (
+          <>
+            <div className="dialog__body">
+              <h2 id="confirm-title">{opts.title}</h2>
+              <div className="dialog__text">{opts.body}</div>
+            </div>
+            <div className="dialog__foot">
+              <button className="btn btn--ghost" onClick={() => close(false)}>
+                {t('action.cancel')}
+              </button>
+              <button className={`btn ${opts.danger ? 'btn--danger' : 'btn--primary'}`} onClick={() => close(true)} autoFocus>
+                {opts.action}
+              </button>
+            </div>
+          </>
+        )}
+      </dialog>
+      <div className="toasts" aria-live="polite">
+        {toasts.map((item) => (
+          <div key={item.id} className="toast" data-tone={item.tone} role={item.tone === 'error' ? 'alert' : 'status'}>
+            <span className="toast__text">{item.text}</span>
+            {item.undo && (
+              <button className="btn btn--sm" onClick={() => undo(item)}>
+                {t('action.undo')}
+              </button>
+            )}
+            <button className="icon-btn" aria-label={t('action.close')} onClick={() => dismiss(item.id)}>
+              <X />
+            </button>
+          </div>
+        ))}
+      </div>
+    </FeedbackCtx.Provider>
+  )
+}
+
+export function useFeedback() {
+  const c = useContext(FeedbackCtx)
+  if (!c) throw new Error('FeedbackProvider missing')
+  return c
+}

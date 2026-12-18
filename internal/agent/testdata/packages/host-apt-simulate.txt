@@ -1,0 +1,173 @@
+NOTE: This is only a simulation!
+      apt-get needs root privileges for real execution.
+      Keep also in mind that locking is deactivated,
+      so don't depend on the relevance to the real current situation!
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following NEW packages will be installed:
+  libnvme1t64 multipath-tools nvme-cli proxmox-kernel-7.0.14-31-pve-signed
+  pve-notify-worker sg3-utils-udev uuid-runtime
+The following packages will be upgraded:
+  base-files dhcpcd-base libc-bin libc-l10n libc6 libefiboot1t64 libefivar1t64
+  libfreetype6 libisns0t64 libnet-dns-perl libnghttp2-14 libnutscan2
+  libproxmox-rs-perl libpve-access-control libpve-cluster-api-perl
+  libpve-cluster-perl libpve-common-perl libpve-guest-common-perl
+  libpve-network-api-perl libpve-network-perl libpve-notify-perl
+  libpve-rs-perl libpve-storage-perl librrd8t64 librrds-perl libsgutils2-1.48
+  libssl3t64 libtemplate-perl libupsclient6t64 libwww-perl locales novnc-pve
+  nut-client nut-server openssl openssl-provider-legacy patch pbs-i18n
+  proxmox-archive-keyring proxmox-backup-client proxmox-backup-docs
+  proxmox-backup-file-restore proxmox-backup-server proxmox-firewall
+  proxmox-kernel-7.0 proxmox-kernel-helper proxmox-mail-forward proxmox-ve
+  proxmox-widget-toolkit pve-cluster pve-container pve-docs pve-firewall
+  pve-ha-manager pve-i18n pve-manager pve-qemu-kvm pve-yew-mobile-i18n
+  qemu-server rrdcached rsync sg3-utils sudo swtpm swtpm-libs swtpm-tools
+66 upgraded, 7 newly installed, 0 to remove and 0 not upgraded.
+Inst libc6 [2.41-12+deb13u4] (2.41-12+deb13u5 Debian:13.8/stable [amd64])
+Conf libc6 (2.41-12+deb13u5 Debian:13.8/stable [amd64])
+Inst base-files [13.8+deb13u7] (13.8+deb13u8 Debian:13.8/stable [amd64])
+Conf base-files (13.8+deb13u8 Debian:13.8/stable [amd64])
+Inst libc-bin [2.41-12+deb13u4] (2.41-12+deb13u5 Debian:13.8/stable [amd64])
+Conf libc-bin (2.41-12+deb13u5 Debian:13.8/stable [amd64])
+Inst nut-server [2.8.1-5] (2.8.1-5+deb13u1 Debian:13.8/stable [amd64]) []
+Inst libnutscan2 [2.8.1-5] (2.8.1-5+deb13u1 Debian:13.8/stable [amd64]) []
+Inst libupsclient6t64 [2.8.1-5] (2.8.1-5+deb13u1 Debian:13.8/stable [amd64]) []
+Inst nut-client [2.8.1-5] (2.8.1-5+deb13u1 Debian:13.8/stable [amd64])
+Inst openssl-provider-legacy [3.5.7-1~deb13u3] (3.5.9-1~deb13u1 Debian:13.8/stable [amd64])
+Conf openssl-provider-legacy (3.5.9-1~deb13u1 Debian:13.8/stable [amd64])
+Inst libssl3t64 [3.5.7-1~deb13u3] (3.5.9-1~deb13u1 Debian:13.8/stable [amd64])
+Conf libssl3t64 (3.5.9-1~deb13u1 Debian:13.8/stable [amd64])
+Inst rsync [3.5.0+ds1-0+deb13u1] (3.5.0+ds1-0+deb13u2 Debian:13.8/stable [amd64])
+Inst sudo [1.9.16p2-3+deb13u2] (1.9.16p2-3+deb13u5 Debian:13.8/stable [amd64])
+Inst uuid-runtime (2.41.5-0+deb13u1 Debian:13.8/stable, Debian-Security:13/stable-security [amd64])
+Inst dhcpcd-base [1:10.1.0-11+deb13u4] (1:10.1.0-11+deb13u5 Debian:13.8/stable [amd64])
+Inst libc-l10n [2.41-12+deb13u4] (2.41-12+deb13u5 Debian:13.8/stable [all])
+Inst locales [2.41-12+deb13u4] (2.41-12+deb13u5 Debian:13.8/stable [all])
+Inst libefivar1t64 [38-3.1+b1] (38-3.1+deb13u1 Debian:13.8/stable [amd64])
+Inst libefiboot1t64 [38-3.1+b1] (38-3.1+deb13u1 Debian:13.8/stable [amd64])
+Inst libfreetype6 [2.13.3+dfsg-1+deb13u1] (2.13.3+dfsg-1+deb13u2 Debian:13.8/stable [amd64])
+Inst libisns0t64 [0.101-1+b1] (0.101-1+deb13u1 Debian:13.8/stable [amd64])
+Inst libnet-dns-perl [1.56-0+deb13u1] (1.57-0+deb13u1 Debian:13.8/stable [all])
+Inst libnghttp2-14 [1.64.0-1.1+deb13u1] (1.64.0-1.1+deb13u2 Debian:13.8/stable [amd64])
+Inst libnvme1t64 (1.13-2 Debian:13.8/stable [amd64])
+Inst pve-qemu-kvm [11.1.3-1] (11.1.3-4 Proxmox Debian Repository:stable [amd64])
+Inst swtpm-tools [0.10.2+pve1] (0.10.2+pve3 Proxmox Debian Repository:stable [amd64]) []
+Inst openssl [3.5.7-1~deb13u3] (3.5.9-1~deb13u1 Debian:13.8/stable [amd64]) []
+Inst swtpm [0.10.2+pve1] (0.10.2+pve3 Proxmox Debian Repository:stable [amd64]) []
+Inst swtpm-libs [0.10.2+pve1] (0.10.2+pve3 Proxmox Debian Repository:stable [amd64])
+Inst proxmox-firewall [1.2.5] (1.2.7 Proxmox Debian Repository:stable [amd64])
+Inst pve-container [6.1.20] (6.1.29 Proxmox Debian Repository:stable [all]) []
+Inst pve-manager [9.2.27] (9.3.1 Proxmox Debian Repository:stable [all]) []
+Inst qemu-server [9.2.15] (9.2.24 Proxmox Debian Repository:stable [amd64]) []
+Inst libpve-storage-perl [9.1.15] (9.1.26 Proxmox Debian Repository:stable [all]) []
+Inst libpve-common-perl [9.2.9] (9.2.15 Proxmox Debian Repository:stable [all]) []
+Inst libpve-guest-common-perl [6.0.8] (6.0.15 Proxmox Debian Repository:stable [all]) []
+Inst libpve-access-control [9.2.0] (9.2.4 Proxmox Debian Repository:stable [all]) []
+Inst libpve-network-api-perl [1.6.9] (1.6.15 Proxmox Debian Repository:stable [all]) []
+Inst libpve-network-perl [1.6.9] (1.6.15 Proxmox Debian Repository:stable [all]) []
+Inst libpve-rs-perl [0.16.0] (0.16.8 Proxmox Debian Repository:stable [amd64]) []
+Inst libproxmox-rs-perl [0.4.2] (0.4.4 Proxmox Debian Repository:stable [all]) []
+Inst libpve-notify-perl [9.1.9] (9.1.17 Proxmox Debian Repository:stable [all]) []
+Inst libpve-cluster-api-perl [9.1.9] (9.1.17 Proxmox Debian Repository:stable [all]) []
+Inst libpve-cluster-perl [9.1.9] (9.1.17 Proxmox Debian Repository:stable [all]) []
+Inst pve-cluster [9.1.9] (9.1.17 Proxmox Debian Repository:stable [amd64]) []
+Inst pve-ha-manager [5.2.5] (5.2.8 Proxmox Debian Repository:stable [amd64]) []
+Inst proxmox-backup-client [4.2.11-1] (4.2.14-1 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [amd64]) []
+Inst proxmox-backup-file-restore [4.2.10-1] (4.2.14-1 Proxmox Debian Repository:stable [amd64]) []
+Inst libwww-perl [6.78-1] (6.78-1+deb13u1 Debian:13.8/stable [all]) []
+Inst pve-notify-worker (1.2.1 Proxmox Debian Repository:stable [amd64]) []
+Inst librrd8t64 [1.7.2-4.2+pve4] (1.7.2-4.2+pve5 Proxmox Debian Repository:stable [amd64]) []
+Inst librrds-perl [1.7.2-4.2+pve4] (1.7.2-4.2+pve5 Proxmox Debian Repository:stable [amd64]) []
+Inst rrdcached [1.7.2-4.2+pve4] (1.7.2-4.2+pve5 Proxmox Debian Repository:stable [amd64]) []
+Inst pve-firewall [6.0.7] (6.0.9 Proxmox Debian Repository:stable [amd64]) []
+Inst libtemplate-perl [2.27-1+b8] (2.27-1+deb13u1 Debian:13.8/stable [amd64]) []
+Inst novnc-pve [1.7.0-2] (1.7.0-3 Proxmox Debian Repository:stable [all]) []
+Inst libsgutils2-1.48 [1.48-3~deb13u1] (1.48-3+pmx3 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [amd64]) []
+Inst pbs-i18n [3.11.0] (3.12.1 Proxmox Backup System Debian Repository:stable [all]) []
+Inst proxmox-backup-docs [4.2.11-1] (4.2.14-1 Proxmox Backup System Debian Repository:stable [all]) []
+Inst proxmox-widget-toolkit [5.2.13] (5.2.23 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [all]) []
+Inst sg3-utils [1.48-3~deb13u1] (1.48-3+pmx3 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [amd64]) []
+Inst proxmox-backup-server [4.2.11-1] (4.2.14-1 Proxmox Backup System Debian Repository:stable [amd64]) []
+Inst proxmox-mail-forward [1.1.0] (1.2.1 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [amd64]) []
+Inst pve-docs [9.2.14] (9.3.1 Proxmox Debian Repository:stable [all])
+Inst pve-i18n [3.11.0] (3.12.1 Proxmox Debian Repository:stable [all])
+Inst sg3-utils-udev (1.48-3+pmx3 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [all])
+Inst multipath-tools (0.11.1-2 Debian:13.8/stable [amd64])
+Inst nvme-cli (2.13-2 Debian:13.8/stable [amd64])
+Inst patch [2.8-2] (2.8-2+deb13u1 Debian:13.8/stable [amd64])
+Inst proxmox-archive-keyring [4.0] (4.1 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [all])
+Inst proxmox-kernel-7.0.14-31-pve-signed (7.0.14-31 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [amd64])
+Inst proxmox-kernel-7.0 [7.0.14-29] (7.0.14-31 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [amd64])
+Inst proxmox-kernel-helper [9.2.1] (9.2.2 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [all])
+Inst proxmox-ve [9.2.0] (9.3.0 Proxmox Debian Repository:stable [all])
+Inst pve-yew-mobile-i18n [3.11.0] (3.12.1 Proxmox Debian Repository:stable [all])
+Conf nut-server (2.8.1-5+deb13u1 Debian:13.8/stable [amd64])
+Conf libnutscan2 (2.8.1-5+deb13u1 Debian:13.8/stable [amd64])
+Conf libupsclient6t64 (2.8.1-5+deb13u1 Debian:13.8/stable [amd64])
+Conf nut-client (2.8.1-5+deb13u1 Debian:13.8/stable [amd64])
+Conf rsync (3.5.0+ds1-0+deb13u2 Debian:13.8/stable [amd64])
+Conf sudo (1.9.16p2-3+deb13u5 Debian:13.8/stable [amd64])
+Conf uuid-runtime (2.41.5-0+deb13u1 Debian:13.8/stable, Debian-Security:13/stable-security [amd64])
+Conf dhcpcd-base (1:10.1.0-11+deb13u5 Debian:13.8/stable [amd64])
+Conf libc-l10n (2.41-12+deb13u5 Debian:13.8/stable [all])
+Conf locales (2.41-12+deb13u5 Debian:13.8/stable [all])
+Conf libefivar1t64 (38-3.1+deb13u1 Debian:13.8/stable [amd64])
+Conf libefiboot1t64 (38-3.1+deb13u1 Debian:13.8/stable [amd64])
+Conf libfreetype6 (2.13.3+dfsg-1+deb13u2 Debian:13.8/stable [amd64])
+Conf libisns0t64 (0.101-1+deb13u1 Debian:13.8/stable [amd64])
+Conf libnet-dns-perl (1.57-0+deb13u1 Debian:13.8/stable [all])
+Conf libnghttp2-14 (1.64.0-1.1+deb13u2 Debian:13.8/stable [amd64])
+Conf libnvme1t64 (1.13-2 Debian:13.8/stable [amd64])
+Conf pve-qemu-kvm (11.1.3-4 Proxmox Debian Repository:stable [amd64])
+Conf swtpm-tools (0.10.2+pve3 Proxmox Debian Repository:stable [amd64])
+Conf openssl (3.5.9-1~deb13u1 Debian:13.8/stable [amd64])
+Conf swtpm (0.10.2+pve3 Proxmox Debian Repository:stable [amd64])
+Conf swtpm-libs (0.10.2+pve3 Proxmox Debian Repository:stable [amd64])
+Conf proxmox-firewall (1.2.7 Proxmox Debian Repository:stable [amd64])
+Conf pve-container (6.1.29 Proxmox Debian Repository:stable [all])
+Conf pve-manager (9.3.1 Proxmox Debian Repository:stable [all])
+Conf qemu-server (9.2.24 Proxmox Debian Repository:stable [amd64])
+Conf libpve-storage-perl (9.1.26 Proxmox Debian Repository:stable [all])
+Conf libpve-common-perl (9.2.15 Proxmox Debian Repository:stable [all])
+Conf libpve-guest-common-perl (6.0.15 Proxmox Debian Repository:stable [all])
+Conf libpve-access-control (9.2.4 Proxmox Debian Repository:stable [all])
+Conf libpve-network-api-perl (1.6.15 Proxmox Debian Repository:stable [all])
+Conf libpve-network-perl (1.6.15 Proxmox Debian Repository:stable [all])
+Conf libpve-rs-perl (0.16.8 Proxmox Debian Repository:stable [amd64])
+Conf libproxmox-rs-perl (0.4.4 Proxmox Debian Repository:stable [all])
+Conf libpve-notify-perl (9.1.17 Proxmox Debian Repository:stable [all])
+Conf libpve-cluster-api-perl (9.1.17 Proxmox Debian Repository:stable [all])
+Conf libpve-cluster-perl (9.1.17 Proxmox Debian Repository:stable [all])
+Conf pve-cluster (9.1.17 Proxmox Debian Repository:stable [amd64])
+Conf pve-ha-manager (5.2.8 Proxmox Debian Repository:stable [amd64])
+Conf proxmox-backup-client (4.2.14-1 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [amd64])
+Conf proxmox-backup-file-restore (4.2.14-1 Proxmox Debian Repository:stable [amd64])
+Conf libwww-perl (6.78-1+deb13u1 Debian:13.8/stable [all])
+Conf pve-notify-worker (1.2.1 Proxmox Debian Repository:stable [amd64])
+Conf librrd8t64 (1.7.2-4.2+pve5 Proxmox Debian Repository:stable [amd64])
+Conf librrds-perl (1.7.2-4.2+pve5 Proxmox Debian Repository:stable [amd64])
+Conf rrdcached (1.7.2-4.2+pve5 Proxmox Debian Repository:stable [amd64])
+Conf pve-firewall (6.0.9 Proxmox Debian Repository:stable [amd64])
+Conf libtemplate-perl (2.27-1+deb13u1 Debian:13.8/stable [amd64])
+Conf novnc-pve (1.7.0-3 Proxmox Debian Repository:stable [all])
+Conf libsgutils2-1.48 (1.48-3+pmx3 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [amd64])
+Conf pbs-i18n (3.12.1 Proxmox Backup System Debian Repository:stable [all])
+Conf proxmox-backup-docs (4.2.14-1 Proxmox Backup System Debian Repository:stable [all])
+Conf proxmox-widget-toolkit (5.2.23 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [all])
+Conf sg3-utils (1.48-3+pmx3 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [amd64])
+Conf proxmox-backup-server (4.2.14-1 Proxmox Backup System Debian Repository:stable [amd64])
+Conf proxmox-mail-forward (1.2.1 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [amd64])
+Conf pve-docs (9.3.1 Proxmox Debian Repository:stable [all])
+Conf pve-i18n (3.12.1 Proxmox Debian Repository:stable [all])
+Conf sg3-utils-udev (1.48-3+pmx3 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [all])
+Conf multipath-tools (0.11.1-2 Debian:13.8/stable [amd64])
+Conf nvme-cli (2.13-2 Debian:13.8/stable [amd64])
+Conf patch (2.8-2+deb13u1 Debian:13.8/stable [amd64])
+Conf proxmox-archive-keyring (4.1 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [all])
+Conf proxmox-kernel-7.0.14-31-pve-signed (7.0.14-31 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [amd64])
+Conf proxmox-kernel-7.0 (7.0.14-31 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [amd64])
+Conf proxmox-kernel-helper (9.2.2 Proxmox Backup System Debian Repository:stable, Proxmox Debian Repository:stable [all])
+Conf proxmox-ve (9.3.0 Proxmox Debian Repository:stable [all])
+Conf pve-yew-mobile-i18n (3.12.1 Proxmox Debian Repository:stable [all])

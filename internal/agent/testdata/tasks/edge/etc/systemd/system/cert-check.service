@@ -1,0 +1,6 @@
+[Unit]
+Description=Warns when a TLS certificate is about to expire
+After=network-online.target unbound.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cert-check.sh

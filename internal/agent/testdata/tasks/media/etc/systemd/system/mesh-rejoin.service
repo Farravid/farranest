@@ -1,0 +1,13 @@
+[Unit]
+Description=Recreate mesh-node after boot (it comes up without the tunnel)
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/stacks/mesh
+ExecStartPre=/bin/sleep 20
+ExecStart=/usr/bin/docker compose up -d --force-recreate mesh-node
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

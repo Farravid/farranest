@@ -1,0 +1,1205 @@
+package uptime
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	mrand "math/rand/v2"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/outbound"
+)
+
+type Prober func(ctx context.Context, cfg Config) Observation
+
+type Notifier interface{ Send(n notify.Notification) }
+
+// View is a monitor as the API returns it: configuration plus live state.
+type View struct {
+	Config
+	PushURL       string     `json:"pushUrl,omitempty"`
+	Status        Status     `json:"status"`
+	StatusSince   *time.Time `json:"statusSince"`
+	LastCheck     *time.Time `json:"lastCheck"`
+	LastMessage   string     `json:"lastMessage"`
+	LatencyMs     *float64   `json:"latencyMs"`
+	Uptime24h     *float64   `json:"uptime24h"`
+	Uptime30d     *float64   `json:"uptime30d"`
+	Flapping      bool       `json:"flapping"`
+	SuppressedBy  *int64     `json:"suppressedBy"`
+	CertExpiresAt *time.Time `json:"certExpiresAt,omitempty"`
+}
+
+type Heartbeat struct {
+	MonitorID int64    `json:"monitorId,omitempty"`
+	T         int64    `json:"t"` // epoch milliseconds
+	Status    Status   `json:"status"`
+	Latency   *float64 `json:"latency"`
+	Message   string   `json:"message"`
+}
+
+type Incident struct {
+	ID           int64      `json:"id"`
+	MonitorID    int64      `json:"monitorId"`
+	MonitorName  string     `json:"monitorName"`
+	Status       Status     `json:"status"`
+	StartedAt    time.Time  `json:"startedAt"`
+	EndedAt      *time.Time `json:"endedAt"`
+	Cause        string     `json:"cause"`
+	Kind         string     `json:"kind"`
+	Message      string     `json:"message"`
+	Notified     bool       `json:"notified"`
+	SuppressedBy *int64     `json:"suppressedBy"`
+	// EndReason is set when Farranest closed the incident because the monitor
+	// stopped being watched, not because the service recovered.
+	EndReason string `json:"endReason,omitempty"`
+}
+
+type runner struct {
+	cfg       Config
+	state     State
+	pushToken string
+	lastPush  time.Time
+	created   time.Time
+	cancel    context.CancelFunc
+	wake      chan struct{}
+	// openIncident / closedIncident link notices to incidents (the webhook's alertId).
+	openIncident   int64
+	closedIncident int64
+}
+
+type Engine struct {
+	DB        *sql.DB
+	Hub       *events.Hub
+	Notifier  Notifier
+	Probe     Prober
+	Self      *SelfCheck
+	PublicURL func() string
+	Log       *slog.Logger
+	// HostPower says, for a machine monitor's machine, "off" (switched off on
+	// purpose), "quiet" (an intermittent machine whose agent has missed a
+	// report: it may be shutting down) or "" (anything else). Set before Start.
+	HostPower func(machineID int64) string
+
+	mu      sync.Mutex
+	ctx     context.Context
+	mons    map[int64]*runner
+	windows []Window
+
+	selfDown      bool
+	selfDownSince time.Time
+
+	upMu  sync.Mutex // guards the shared uptime reading; see uptimes
+	upAll map[int64]uptimes
+	upAt  time.Time
+}
+
+func (e *Engine) Start(ctx context.Context) error {
+	e.ctx = ctx
+	e.mons = map[int64]*runner{}
+	if err := e.loadWindows(ctx); err != nil {
+		return err
+	}
+	rows, err := e.DB.QueryContext(ctx, `SELECT id, config, state, coalesce(push_token,''), created_at FROM monitors WHERE deleted_at IS NULL`)
+	if err != nil {
+		return err
+	}
+	var ids []int64
+	for rows.Next() {
+		r, err := scanRunner(rows)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		e.mons[r.cfg.ID] = r
+		ids = append(ids, r.cfg.ID)
+	}
+	rows.Close()
+	e.mu.Lock()
+	for _, id := range ids {
+		e.sweepOrphanIncidentsLocked(ctx, e.mons[id])
+		e.startLocked(id)
+	}
+	e.mu.Unlock()
+	// Deleted monitors are not loaded: close what they left open.
+	e.DB.ExecContext(ctx, `UPDATE incidents SET ended_at=?, end_reason=? WHERE ended_at IS NULL AND monitor_id IN (SELECT id FROM monitors WHERE deleted_at IS NOT NULL)`,
+		time.Now().UnixMilli(), reasonDeleted)
+	go e.compactLoop(ctx)
+	return nil
+}
+
+func scanRunner(rows interface{ Scan(...any) error }) (*runner, error) {
+	var id, created int64
+	var cfgJSON, stateJSON, token string
+	if err := rows.Scan(&id, &cfgJSON, &stateJSON, &token, &created); err != nil {
+		return nil, err
+	}
+	r := &runner{state: NewState(), pushToken: token, created: time.UnixMilli(created)}
+	if err := json.Unmarshal([]byte(cfgJSON), &r.cfg); err != nil {
+		return nil, err
+	}
+	r.cfg.ID = id
+	r.cfg.ApplyDefaults()
+	json.Unmarshal([]byte(stateJSON), &r.state)
+	if r.state.Status == "" {
+		r.state.Status = StatusUnknown
+	}
+	return r, nil
+}
+
+func (e *Engine) startLocked(id int64) {
+	r := e.mons[id]
+	if r == nil || r.cfg.Inactive() || r.cancel != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(e.ctx)
+	r.cancel = cancel
+	r.wake = make(chan struct{}, 1)
+	go e.loop(ctx, id, r.wake)
+}
+
+func (e *Engine) stopLocked(id int64) {
+	if r := e.mons[id]; r != nil && r.cancel != nil {
+		r.cancel()
+		r.cancel = nil
+	}
+}
+
+func (e *Engine) loop(ctx context.Context, id int64, wake chan struct{}) {
+	e.mu.Lock()
+	r := e.mons[id]
+	if r == nil {
+		e.mu.Unlock()
+		return
+	}
+	first := time.Duration(mrand.Int64N(int64(min(time.Duration(r.cfg.Interval)*time.Second, 20*time.Second)) + 1))
+	e.mu.Unlock()
+	t := time.NewTimer(first)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-wake:
+		}
+		next := e.tick(ctx, id)
+		if next <= 0 {
+			return
+		}
+		if !t.Stop() {
+			select {
+			case <-t.C:
+			default:
+			}
+		}
+		t.Reset(next)
+	}
+}
+
+// tick runs one check and returns the delay before the next one.
+func (e *Engine) tick(ctx context.Context, id int64) time.Duration {
+	e.mu.Lock()
+	r := e.mons[id]
+	if r == nil || r.cfg.Inactive() {
+		e.mu.Unlock()
+		return 0
+	}
+	cfg := r.cfg
+	lastPush, created := r.lastPush, r.created
+	e.mu.Unlock()
+
+	var obs Observation
+	if cfg.Type == "push" {
+		interval := time.Duration(cfg.Interval) * time.Second
+		grace := time.Duration(cfg.Grace) * time.Second
+		o, due := PushObservation(lastPush, created, interval, grace, time.Now())
+		if !due {
+			ref := lastPush
+			if ref.IsZero() {
+				ref = created
+			}
+			return time.Until(ref.Add(interval+grace)) + time.Second
+		}
+		obs = o
+	} else {
+		obs = e.Probe(ctx, cfg)
+	}
+	if ctx.Err() != nil {
+		return 0
+	}
+	if obs.Outcome == OutcomeFail && obs.NetError && e.Self != nil {
+		if !e.Self.OK(ctx) {
+			obs.Outcome = OutcomeInconclusive
+			obs.Message = "Farranest no tiene red ahora mismo; esta comprobación no cuenta"
+			e.markSelf(false)
+		} else {
+			e.markSelf(true)
+		}
+	} else if obs.Outcome == OutcomeOK {
+		e.markSelf(true)
+	}
+	_, next := e.Apply(id, obs)
+	return next
+}
+
+func (e *Engine) markSelf(ok bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	switch {
+	case !ok && !e.selfDown:
+		e.selfDown, e.selfDownSince = true, time.Now()
+		e.Log.Warn("Farranest lost its own network; failures are not counted")
+		e.Notifier.Send(notify.Notification{Kind: "self-network", Title: "Farranest se ha quedado sin red", Message: "Las comprobaciones que fallen mientras tanto no cuentan como caídas.", Severity: notify.SeverityWarning, Tags: []string{"warning"}})
+	case ok && e.selfDown:
+		e.selfDown = false
+		e.Notifier.Send(notify.Notification{Kind: "self-network", Title: "Farranest vuelve a tener red", Message: "Ha estado sin red " + HumanDuration(time.Since(e.selfDownSince)) + ".", Severity: notify.SeverityInfo, Tags: []string{"white_check_mark"}})
+	}
+}
+
+func (e *Engine) inMaintenanceLocked(id int64, now time.Time) bool {
+	for _, w := range e.windows {
+		if w.Covers(id) && w.ActiveAt(now) {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) envLocked(r *runner, now time.Time) Env {
+	env := Env{InMaintenance: e.inMaintenanceLocked(r.cfg.ID, now)}
+	for _, p := range r.cfg.ParentIDs {
+		pr := e.mons[p]
+		if pr == nil || pr.cfg.Inactive() {
+			continue
+		}
+		if pr.state.Status == StatusDown && env.DownParent == 0 {
+			env.DownParent = p
+		}
+		if pr.state.Status == StatusRetired && env.RetiredParent == 0 {
+			env.RetiredParent = p
+		}
+		if pr.state.FailCount > 0 && pr.state.Suspect == StatusDown {
+			env.ParentSuspect = true
+		}
+		if pr.cfg.Type == "machine" && e.HostPower != nil {
+			switch e.HostPower(pr.cfg.MachineID) {
+			case "off":
+				if env.HostOff == 0 {
+					env.HostOff = p
+				}
+			case "quiet":
+				// Its services stop before the agent goes quiet for good:
+				// wait for the machine to count as off before blaming them.
+				env.ParentSuspect = true
+			}
+		}
+	}
+	return env
+}
+
+// Apply folds an observation into monitor id, persists it and runs effects.
+func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.mons[id]
+	if r == nil || r.cfg.ArchivedAt != nil {
+		return Heartbeat{}, 0
+	}
+	if obs.At.IsZero() {
+		obs.At = time.Now()
+	}
+	prev := r.state
+	env := e.envLocked(r, obs.At)
+	if r.cfg.loadMetric() && (obs.Outcome == OutcomeFail || obs.Outcome == OutcomeDegraded) && !prev.Status.Bad() {
+		since := obs.At // the gap that counts is from the last incident to where this failure began
+		if prev.FailCount > 0 && !prev.FailSince.IsZero() {
+			since = prev.FailSince
+		}
+		e.DB.QueryRow(`SELECT id FROM incidents WHERE monitor_id=? AND ended_at>=? AND end_reason='' AND notified=1 AND suppressed_by IS NULL AND id=(SELECT max(id) FROM incidents WHERE monitor_id=?)`,
+			id, since.Add(-loadReopenIn).UnixMilli(), id).Scan(&env.ReopenID)
+	}
+	if env.RetiredParent != 0 && (obs.Outcome == OutcomeFail || obs.Outcome == OutcomeDegraded) {
+		// Its container is gone: of course it fails, and nobody needs telling.
+		obs.Outcome = OutcomeGone
+		obs.Message = fmt.Sprintf("«%s» ya no existe (%s)", e.mons[env.RetiredParent].cfg.Name, obs.Message)
+	} else if env.HostOff != 0 && (obs.Outcome == OutcomeFail || obs.Outcome == OutcomeDegraded) {
+		obs.Outcome = OutcomeHostOff
+		obs.Message = fmt.Sprintf("«%s» está apagada (%s)", e.mons[env.HostOff].cfg.Name, obs.Message)
+	}
+	st, effs, next := Step(r.state, obs, r.cfg.Policy(), env)
+	if st.Status == StatusRetired && prev.Status != StatusRetired && obs.Kind == KindContainerGone {
+		st.Since = e.containerGoneSinceLocked(id, obs.At)
+	}
+	r.state = st
+
+	hbStatus := obs.status()
+	if st.InMaintenance {
+		hbStatus = StatusMaintenance
+	}
+	hb := Heartbeat{MonitorID: id, T: obs.At.UnixMilli(), Status: hbStatus, Latency: obs.LatencyMs, Message: obs.Message}
+	if obs.Outcome != OutcomeOK && st.FailCount > 0 {
+		hb.Message = fmt.Sprintf("%s (fallo %d de %d, se reintenta)", obs.Message, st.FailCount, r.cfg.Retries)
+		if r.cfg.loadMetric() {
+			hb.Message = fmt.Sprintf("%s (falla desde hace %s, se confirma a los %s)", obs.Message, HumanDuration(obs.At.Sub(st.FailSince)), HumanDuration(loadConfirm))
+		}
+	}
+	ctx := context.Background()
+	if _, err := e.DB.ExecContext(ctx, `INSERT INTO heartbeats(monitor_id,t,status,latency,message) VALUES(?,?,?,?,?)`, id, hb.T, string(hb.Status), hb.Latency, hb.Message); err != nil {
+		e.Log.Error("store heartbeat", "err", err)
+	}
+	stateJSON, _ := json.Marshal(st)
+	e.DB.ExecContext(ctx, `UPDATE monitors SET state=? WHERE id=?`, string(stateJSON), id)
+
+	for _, ef := range effs {
+		e.runEffectLocked(ctx, r, ef, obs.At)
+	}
+	if prev.Status.Bad() && st.Status == StatusUp {
+		e.releaseChildrenLocked(r)
+	}
+	if (obs.Outcome == OutcomeFail || obs.Outcome == OutcomeDegraded) && (st.FailCount > 0 || st.Status != prev.Status) {
+		e.wakeContainersLocked(r)
+	}
+	e.Hub.Publish("heartbeat", hb)
+	e.Hub.Publish("monitor", e.viewLocked(r, nil))
+	return hb, next
+}
+
+// containerGoneSinceLocked is when a container monitor first saw its
+// container missing: the start of the unbroken run of heartbeats saying so
+// (versions before StatusRetired counted it as a failure, so after an upgrade
+// that run can be hours long), or now. Called before this observation's
+// heartbeat is stored.
+func (e *Engine) containerGoneSinceLocked(id int64, now time.Time) time.Time {
+	const gone = "El contenedor%no existe%"
+	var first sql.NullInt64
+	e.DB.QueryRow(`SELECT min(t) FROM heartbeats WHERE monitor_id=? AND message LIKE ?
+		AND t > coalesce((SELECT max(t) FROM heartbeats WHERE monitor_id=? AND message NOT LIKE ?), 0)`, id, gone, id, gone).Scan(&first)
+	if first.Valid && first.Int64 < now.UnixMilli() {
+		return time.UnixMilli(first.Int64)
+	}
+	return now
+}
+
+// wakeContainersLocked checks a failing monitor's container right away: if
+// the container was removed, it is retired before this monitor confirms an
+// outage, so a removed service sends no alert at all.
+func (e *Engine) wakeContainersLocked(r *runner) {
+	for _, p := range r.cfg.ParentIDs {
+		if pr := e.mons[p]; pr != nil && pr.cfg.Type == "docker" && pr.state.Status != StatusRetired && pr.state.Status != StatusDown && pr.state.FailCount == 0 {
+			e.wakeLocked(pr)
+		}
+	}
+}
+
+func (e *Engine) childrenLocked(parent int64) []*runner {
+	var out []*runner
+	for _, r := range e.mons {
+		for _, p := range r.cfg.ParentIDs {
+			if p == parent {
+				out = append(out, r)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].cfg.Name < out[j].cfg.Name })
+	return out
+}
+
+func (e *Engine) releaseChildrenLocked(parent *runner) {
+	kids := e.childrenLocked(parent.cfg.ID)
+	var cs []Child
+	byID := map[int64]*runner{}
+	for _, k := range kids {
+		if k.cfg.ArchivedAt != nil {
+			continue // an archived service is gone: never part of an alert
+		}
+		cs = append(cs, Child{ID: k.cfg.ID, State: &k.state})
+		byID[k.cfg.ID] = k
+	}
+	released := ReleaseChildren(parent.cfg.ID, cs)
+	var names []string
+	var alerts []int64
+	for _, id := range released {
+		k := byID[id]
+		stateJSON, _ := json.Marshal(k.state)
+		e.DB.Exec(`UPDATE monitors SET state=? WHERE id=?`, string(stateJSON), id)
+		e.DB.Exec(`UPDATE incidents SET notified=1 WHERE monitor_id=? AND ended_at IS NULL`, id)
+		if k.cfg.Notify {
+			names = append(names, k.cfg.Name)
+			if iid := e.openIncidentLocked(context.Background(), k); iid != 0 {
+				alerts = append(alerts, iid)
+			}
+		}
+	}
+	if len(names) > 0 {
+		e.Notifier.Send(notify.Notification{
+			Kind:      "dependency",
+			Title:     fmt.Sprintf("Siguen caídos tras volver %s", parent.cfg.Name),
+			Message:   fmt.Sprintf("%s ya responde, pero estos servicios que dependen de él siguen sin funcionar: %s.", parent.cfg.Name, strings.Join(names, ", ")),
+			Severity:  notify.SeverityCritical,
+			Tags:      []string{"red_circle"},
+			MonitorID: parent.cfg.ID,
+			Event:     "alert.opened",
+			AlertIDs:  alerts,
+		})
+	}
+}
+
+func (e *Engine) runEffectLocked(ctx context.Context, r *runner, ef Effect, at time.Time) {
+	id := r.cfg.ID
+	switch ef.Kind {
+	case EffectOpenIncident:
+		var sup any
+		if ef.SuppressedBy != 0 {
+			sup = ef.SuppressedBy
+		}
+		kind := ef.IncidentKind
+		if kind == "" {
+			kind = string(ef.Status)
+		}
+		if ef.ReopenID != 0 {
+			if _, err := e.DB.ExecContext(ctx, `UPDATE incidents SET ended_at=NULL, status=?, message=? WHERE id=?`, string(ef.Status), ef.Message, ef.ReopenID); err == nil {
+				r.openIncident = ef.ReopenID
+				e.Hub.Publish("incident", map[string]any{"id": ef.ReopenID, "monitorId": id})
+			}
+			return
+		}
+		res, err := e.DB.ExecContext(ctx, `INSERT INTO incidents(monitor_id,status,started_at,cause,kind,message,notified,suppressed_by) VALUES(?,?,?,?,?,?,?,?)`,
+			id, string(ef.Status), at.UnixMilli(), ef.Cause, kind, ef.Message, ef.Notified, sup)
+		if err == nil {
+			iid, _ := res.LastInsertId()
+			r.openIncident = iid
+			e.Hub.Publish("incident", map[string]any{"id": iid, "monitorId": id})
+		}
+	case EffectCloseIncident:
+		r.closedIncident = e.openIncidentLocked(ctx, r)
+		r.openIncident = 0
+		e.DB.ExecContext(ctx, `UPDATE incidents SET ended_at=? WHERE monitor_id=? AND ended_at IS NULL`, at.UnixMilli(), id)
+		e.Hub.Publish("incident", map[string]any{"id": r.closedIncident, "monitorId": id})
+	case EffectNotify:
+		e.Notifier.Send(e.message(r, ef))
+	}
+}
+
+// openIncidentLocked returns the monitor's open incident (after a restart the
+// runner no longer remembers it).
+func (e *Engine) openIncidentLocked(ctx context.Context, r *runner) int64 {
+	if r.openIncident != 0 {
+		return r.openIncident
+	}
+	var id int64
+	e.DB.QueryRowContext(ctx, `SELECT id FROM incidents WHERE monitor_id=? AND ended_at IS NULL ORDER BY id DESC LIMIT 1`, r.cfg.ID).Scan(&id)
+	return id
+}
+
+func (e *Engine) message(r *runner, ef Effect) notify.Notification {
+	name := r.cfg.Name
+	n := notify.Notification{Kind: string(ef.Notify), MonitorID: r.cfg.ID, Message: ef.Message}
+	ctx := context.Background()
+	switch {
+	case ef.Notify == NotifyRecovered && r.closedIncident != 0:
+		n.Event, n.AlertIDs = "alert.resolved", []int64{r.closedIncident}
+	case ef.Notify == NotifyDown || ef.Notify == NotifyDegraded || ef.Status.Bad():
+		if id := e.openIncidentLocked(ctx, r); id != 0 {
+			n.Event, n.AlertIDs = "alert.opened", []int64{id}
+		}
+	}
+	down, degraded, recovered := "Caído: ", "Degradado: ", "Recuperado: "
+	switch r.cfg.Type {
+	case "threshold":
+		down, degraded, recovered = "Umbral crítico: ", "Umbral superado: ", "Vuelve a la normalidad: "
+	case "machine":
+		down, recovered = "Sin respuesta: ", "Vuelve a responder: "
+	case "smart":
+		down, degraded, recovered = "Disco con fallos: ", "Disco: ", "Disco sin novedades: "
+	case "job":
+		down, degraded, recovered = "Tarea fallida: ", "Tarea con avisos: ", "Tarea al día: "
+	case "units":
+		down, recovered = "Unidad fallida: ", "Sin unidades fallidas: "
+	case "proxies":
+		down, recovered = "Un proxy de Docker niega rutas: ", "Proxies de Docker en orden: "
+	}
+	switch ef.Notify {
+	case NotifyDown:
+		n.Title, n.Severity, n.Tags = down+name, notify.SeverityCritical, []string{"red_circle"}
+		if kids := e.childrenLocked(r.cfg.ID); len(kids) > 0 {
+			n.Message += fmt.Sprintf(". Se silencian los avisos de %d servicios que dependen de él.", len(kids))
+		}
+	case NotifyDegraded:
+		n.Title, n.Severity, n.Tags = degraded+name, notify.SeverityWarning, []string{"large_orange_diamond"}
+	case NotifyRecovered:
+		n.Title, n.Severity, n.Tags = recovered+name, notify.SeverityInfo, []string{"white_check_mark"}
+		n.Message = "Ha estado sin funcionar " + HumanDuration(ef.Duration) + "."
+		if r.cfg.Type == "smart" || r.cfg.Type == "job" || r.cfg.Type == "units" || r.cfg.Type == "proxies" { // the disk kept working: what ended is the warning
+			n.Message = "El aviso duró " + HumanDuration(ef.Duration) + ". " + ef.Message
+		}
+	case NotifyFlapping:
+		n.Title, n.Severity, n.Tags = "Inestable: "+name, notify.SeverityWarning, []string{"warning"}
+		n.Message = "Cambia de estado una y otra vez. No se enviarán más avisos de este servicio hasta que se estabilice. Último resultado: " + ef.Message
+	case NotifyStable:
+		n.Title, n.Severity, n.Tags = "Estable de nuevo: "+name, notify.SeverityInfo, []string{"white_check_mark"}
+		if ef.Status.Bad() {
+			n.Title, n.Severity, n.Tags = "Se ha quedado caído: "+name, notify.SeverityCritical, []string{"red_circle"}
+		}
+		n.Message = "Lleva 30 minutos sin cambiar de estado."
+	}
+	return n
+}
+
+// --- maintenance windows ---
+
+func (e *Engine) loadWindows(ctx context.Context) error {
+	ws, err := ListWindows(ctx, e.DB, time.Now())
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	e.windows = ws
+	e.mu.Unlock()
+	return nil
+}
+
+// ReloadWindows re-reads maintenance windows and wakes affected monitors.
+func (e *Engine) ReloadWindows(ctx context.Context) error {
+	if err := e.loadWindows(ctx); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := time.Now()
+	for _, r := range e.mons {
+		in := e.inMaintenanceLocked(r.cfg.ID, now)
+		if in != r.state.InMaintenance {
+			r.state.InMaintenance = in
+			if !in {
+				// let the state machine see the window close on the next check
+				r.state.InMaintenance = true
+				e.wakeLocked(r)
+			}
+			e.Hub.Publish("monitor", e.viewLocked(r, nil))
+		}
+	}
+	return nil
+}
+
+func (e *Engine) wakeLocked(r *runner) {
+	if r.wake != nil {
+		select {
+		case r.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func ListWindows(ctx context.Context, db *sql.DB, now time.Time) ([]Window, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by FROM maintenance ORDER BY starts_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Window{}
+	for rows.Next() {
+		var w Window
+		var ids string
+		var s, en int64
+		if err := rows.Scan(&w.ID, &w.Name, &ids, &s, &en, &w.Recurrence, &w.Reason, &w.CreatedBy); err != nil {
+			return nil, err
+		}
+		json.Unmarshal([]byte(ids), &w.MonitorIDs)
+		if w.MonitorIDs == nil {
+			w.MonitorIDs = []int64{}
+		}
+		w.StartsAt, w.EndsAt = time.UnixMilli(s), time.UnixMilli(en)
+		w.Active = w.ActiveAt(now)
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// OpenWindow creates a maintenance window (also used by the updater in phase 4).
+func (e *Engine) OpenWindow(ctx context.Context, w Window) (int64, error) {
+	if w.Recurrence == "" {
+		w.Recurrence = "none"
+	}
+	if w.MonitorIDs == nil {
+		w.MonitorIDs = []int64{}
+	}
+	if !w.EndsAt.After(w.StartsAt) {
+		return 0, errors.New("invalid_window")
+	}
+	ids, _ := json.Marshal(w.MonitorIDs)
+	q := `INSERT INTO maintenance(name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`
+	args := []any{w.Name, string(ids), w.StartsAt.UnixMilli(), w.EndsAt.UnixMilli(), w.Recurrence, w.Reason, w.CreatedBy, time.Now().UnixMilli()}
+	if w.ID != 0 {
+		q = `INSERT INTO maintenance(id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)`
+		args = append([]any{w.ID}, args...)
+	}
+	res, err := e.DB.ExecContext(ctx, q, args...)
+	if err != nil {
+		return 0, err
+	}
+	id, _ := res.LastInsertId()
+	return id, e.ReloadWindows(ctx)
+}
+
+func (e *Engine) CloseWindow(ctx context.Context, id int64) (Window, error) {
+	ws, err := ListWindows(ctx, e.DB, time.Now())
+	if err != nil {
+		return Window{}, err
+	}
+	var found *Window
+	for i := range ws {
+		if ws[i].ID == id {
+			found = &ws[i]
+		}
+	}
+	if found == nil {
+		return Window{}, sql.ErrNoRows
+	}
+	if _, err := e.DB.ExecContext(ctx, `DELETE FROM maintenance WHERE id=?`, id); err != nil {
+		return Window{}, err
+	}
+	return *found, e.ReloadWindows(ctx)
+}
+
+// --- monitor CRUD ---
+
+func newToken() string {
+	b := make([]byte, 18)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func (e *Engine) Create(ctx context.Context, cfg Config) (View, error) {
+	cfg.ID = 0
+	cfg.ApplyDefaults()
+	if err := cfg.Validate(); err != nil {
+		return View{}, err
+	}
+	return e.insert(ctx, cfg, "", NewState())
+}
+
+func (e *Engine) insert(ctx context.Context, cfg Config, token string, st State) (View, error) {
+	if cfg.Type == "push" && token == "" {
+		token = newToken()
+	}
+	var tok any
+	if token != "" {
+		tok = token
+	}
+	cfgJSON, _ := json.Marshal(cfg)
+	stJSON, _ := json.Marshal(st)
+	now := time.Now()
+	var id int64
+	if cfg.ID != 0 {
+		_, err := e.DB.ExecContext(ctx, `INSERT INTO monitors(id,config,state,push_token,created_at) VALUES(?,?,?,?,?)
+			ON CONFLICT(id) DO UPDATE SET config=excluded.config, push_token=excluded.push_token, deleted_at=NULL`, cfg.ID, string(cfgJSON), string(stJSON), tok, now.UnixMilli())
+		if err != nil {
+			return View{}, err
+		}
+		id = cfg.ID
+	} else {
+		res, err := e.DB.ExecContext(ctx, `INSERT INTO monitors(config,state,push_token,created_at) VALUES(?,?,?,?)`, string(cfgJSON), string(stJSON), tok, now.UnixMilli())
+		if err != nil {
+			return View{}, err
+		}
+		id, _ = res.LastInsertId()
+	}
+	cfg.ID = id
+	cfgJSON, _ = json.Marshal(cfg)
+	e.DB.ExecContext(ctx, `UPDATE monitors SET config=? WHERE id=?`, string(cfgJSON), id)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.stopLocked(id)
+	e.mons[id] = &runner{cfg: cfg, state: st, pushToken: token, created: now}
+	e.startLocked(id)
+	v := e.viewLocked(e.mons[id], nil)
+	e.Hub.Publish("monitor", v)
+	return v, nil
+}
+
+// Snapshot returns a monitor's configuration and push token (for audit undo).
+func (e *Engine) Snapshot(id int64) (Config, string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.mons[id]
+	if r == nil {
+		return Config{}, "", false
+	}
+	return r.cfg, r.pushToken, true
+}
+
+// Restore brings a monitor back to a snapshot (undo of an update or delete).
+func (e *Engine) Restore(ctx context.Context, cfg Config, token string) error {
+	e.mu.Lock()
+	st := NewState()
+	if r := e.mons[cfg.ID]; r != nil {
+		st = r.state
+	} else {
+		var stJSON string
+		if e.DB.QueryRowContext(ctx, `SELECT state FROM monitors WHERE id=?`, cfg.ID).Scan(&stJSON) == nil {
+			json.Unmarshal([]byte(stJSON), &st)
+		}
+	}
+	e.mu.Unlock()
+	_, err := e.insert(ctx, cfg, token, st)
+	return err
+}
+
+func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {
+	cfg.ApplyDefaults()
+	if err := cfg.Validate(); err != nil {
+		return View{}, err
+	}
+	e.mu.Lock()
+	r := e.mons[cfg.ID]
+	if r == nil {
+		e.mu.Unlock()
+		return View{}, sql.ErrNoRows
+	}
+	if err := e.cycleCheckLocked(cfg.ID, cfg.ParentIDs); err != nil {
+		e.mu.Unlock()
+		return View{}, err
+	}
+	token, st := r.pushToken, r.state
+	// Archiving changes only through SetArchived (or an undo's Restore).
+	cfg.ArchivedAt = r.cfg.ArchivedAt
+	closeReason := ""
+	if cfg.Paused && !r.cfg.Paused {
+		// A paused monitor never checks, so it would never leave «down».
+		closeReason = reasonPaused
+		if st.Status.Bad() {
+			st = NewState()
+		}
+	} else if cfg.Type != r.cfg.Type || cfg.Target != r.cfg.Target {
+		// What was down is no longer watched: its incident ends here, or it
+		// would stay open (the fresh state never transitions out of «down»).
+		if st.Status.Bad() {
+			closeReason = reasonRetargeted
+		}
+		st = NewState()
+	}
+	e.mu.Unlock()
+	if closeReason != "" {
+		e.closeIncidents(ctx, cfg.ID, closeReason)
+	}
+	return e.insert(ctx, cfg, token, st)
+}
+
+const (
+	reasonPaused     = "cerrada: el monitor se puso en pausa"
+	reasonArchived   = "cerrada: el monitor se archivó"
+	reasonDeleted    = "cerrada: el monitor se eliminó"
+	reasonRetargeted = "cerrada: el monitor cambió de destino"
+)
+
+// closeIncidents ends a monitor's open incidents without a notice, recording
+// why. It never sends the «resuelta» message: the service did not recover, it
+// just stopped being watched.
+func (e *Engine) closeIncidents(ctx context.Context, id int64, reason string) {
+	res, err := e.DB.ExecContext(ctx, `UPDATE incidents SET ended_at=?, end_reason=? WHERE monitor_id=? AND ended_at IS NULL`, time.Now().UnixMilli(), reason, id)
+	if err != nil {
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		e.Hub.Publish("incident", map[string]any{"monitorId": id})
+	}
+}
+
+// sweepOrphanIncidentsLocked closes incidents left open by a monitor that is
+// already paused or archived (from before these closed them on the spot).
+func (e *Engine) sweepOrphanIncidentsLocked(ctx context.Context, r *runner) {
+	var reason string
+	switch {
+	case r.cfg.ArchivedAt != nil:
+		reason = reasonArchived
+	case r.cfg.Paused:
+		reason = reasonPaused
+	default:
+		return
+	}
+	e.closeIncidents(ctx, r.cfg.ID, reason)
+	if r.state.Status.Bad() {
+		// Otherwise resuming would «recover» an incident that no longer exists.
+		r.state = NewState()
+		b, _ := json.Marshal(r.state)
+		e.DB.ExecContext(ctx, `UPDATE monitors SET state=? WHERE id=?`, string(b), r.cfg.ID)
+	}
+}
+
+func (e *Engine) cycleCheckLocked(id int64, parents []int64) error {
+	seen := map[int64]bool{}
+	var walk func(int64) bool
+	walk = func(p int64) bool {
+		if p == id {
+			return true
+		}
+		if seen[p] {
+			return false
+		}
+		seen[p] = true
+		if r := e.mons[p]; r != nil {
+			for _, pp := range r.cfg.ParentIDs {
+				if walk(pp) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, p := range parents {
+		if walk(p) {
+			return errors.New("dependency_cycle")
+		}
+	}
+	return nil
+}
+
+func (e *Engine) Delete(ctx context.Context, id int64) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.mons[id] == nil {
+		return sql.ErrNoRows
+	}
+	e.stopLocked(id)
+	e.closeIncidents(ctx, id, reasonDeleted)
+	delete(e.mons, id)
+	_, err := e.DB.ExecContext(ctx, `UPDATE monitors SET deleted_at=? WHERE id=?`, time.Now().UnixMilli(), id)
+	e.Hub.Publish("monitor", map[string]any{"id": id, "deleted": true})
+	return err
+}
+
+func (e *Engine) SetPaused(ctx context.Context, id int64, paused bool) (View, error) {
+	cfg, token, ok := e.Snapshot(id)
+	if !ok {
+		return View{}, sql.ErrNoRows
+	}
+	cfg.Paused = paused
+	e.mu.Lock()
+	st := e.mons[id].state
+	e.mu.Unlock()
+	if paused {
+		e.closeIncidents(ctx, id, reasonPaused)
+		if st.Status.Bad() {
+			st = NewState()
+		}
+	}
+	return e.insert(ctx, cfg, token, st)
+}
+
+// SetArchived archives or restores a monitor. Archiving stops its checks and
+// closes an open incident without a notice: the service is gone, nobody needs
+// to be told it is down.
+func (e *Engine) SetArchived(ctx context.Context, id int64, archived bool) (View, error) {
+	cfg, token, ok := e.Snapshot(id)
+	if !ok {
+		return View{}, sql.ErrNoRows
+	}
+	if archived == (cfg.ArchivedAt != nil) {
+		v, _ := e.View(id)
+		return v, nil
+	}
+	cfg.ArchivedAt = nil
+	if archived {
+		now := time.Now().UTC().Truncate(time.Second)
+		cfg.ArchivedAt = &now
+	}
+	e.mu.Lock()
+	st := e.mons[id].state
+	e.mu.Unlock()
+	if archived {
+		e.closeIncidents(ctx, id, reasonArchived)
+		if st.Status.Bad() {
+			// Its incident is closed: back from the archive it starts afresh,
+			// so a failure is a new outage and a pass needs no recovery notice.
+			st = NewState()
+		}
+	} else if st.Status == StatusRetired {
+		// Retired from now until its next check says otherwise, so the
+		// pilot's margin starts again instead of archiving it straight back.
+		st.Since = time.Now()
+	}
+	return e.insert(ctx, cfg, token, st)
+}
+
+// CheckNow runs a check immediately (for the «comprobar ahora» button).
+func (e *Engine) CheckNow(ctx context.Context, id int64) (Heartbeat, error) {
+	cfg, _, ok := e.Snapshot(id)
+	if !ok {
+		return Heartbeat{}, sql.ErrNoRows
+	}
+	if cfg.Type == "push" {
+		return Heartbeat{}, errors.New("push_cannot_check")
+	}
+	if cfg.ArchivedAt != nil {
+		return Heartbeat{}, errors.New("archived")
+	}
+	obs := e.Probe(ctx, cfg)
+	hb, _ := e.Apply(id, obs)
+	return hb, nil
+}
+
+var ErrUnknownToken = errors.New("unknown push token")
+
+// Push records a heartbeat sent by the service itself.
+func (e *Engine) Push(token, status, msg string, ping *float64) error {
+	e.mu.Lock()
+	var id int64
+	for mid, r := range e.mons {
+		if r.pushToken != "" && r.pushToken == token {
+			id = mid
+			r.lastPush = time.Now()
+		}
+	}
+	e.mu.Unlock()
+	if id == 0 {
+		return ErrUnknownToken
+	}
+	o := Observation{At: time.Now(), Outcome: OutcomeOK, LatencyMs: ping, Message: "Aviso push recibido"}
+	if strings.EqualFold(status, "down") {
+		o.Outcome, o.Message = OutcomeFail, "El servicio informa de un fallo"
+	}
+	if msg != "" {
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+		o.Message = msg
+	}
+	e.Apply(id, o)
+	return nil
+}
+
+// --- views ---
+
+func (e *Engine) pushURL(token string) string {
+	base := ""
+	if e.PublicURL != nil {
+		base = strings.TrimRight(e.PublicURL(), "/")
+	}
+	return base + "/api/v1/push/" + token
+}
+
+type uptimes struct{ d1, d30 *float64 }
+
+func (e *Engine) viewLocked(r *runner, u map[int64]uptimes) View {
+	v := View{Config: r.cfg, Status: r.state.Visible(r.cfg.Inactive()), LastMessage: r.state.LastMessage, LatencyMs: r.state.LatencyMs, Flapping: r.state.Flapping, CertExpiresAt: r.state.CertExpiresAt}
+	if r.pushToken != "" {
+		v.PushURL = e.pushURL(r.pushToken)
+	}
+	if !r.state.Since.IsZero() {
+		t := r.state.Since
+		v.StatusSince = &t
+	}
+	if !r.state.LastCheck.IsZero() {
+		t := r.state.LastCheck
+		v.LastCheck = &t
+	}
+	if r.state.SuppressedBy != 0 {
+		s := r.state.SuppressedBy
+		v.SuppressedBy = &s
+	}
+	if u == nil {
+		u = e.uptimes([]int64{r.cfg.ID})
+	}
+	v.Uptime24h, v.Uptime30d = u[r.cfg.ID].d1, u[r.cfg.ID].d30
+	return v
+}
+
+// uptimeTTL is how long the uptime of every monitor is reused. Computing it
+// scans a day of heartbeats (~0,5 s with 160 monitors), and Views() runs on
+// almost every page and several times per machine on /machines: without the
+// cache an open browser kept two cores busy. A 24 h or 30 d
+// percentage does not move in 30 s.
+const uptimeTTL = 30 * time.Second
+
+// uptimes returns the 24 h and 30 d uptime of ids. A single monitor is
+// queried on its own (cheap, by index); a list is served from a shared
+// reading of all monitors, at most uptimeTTL old and computed by one caller
+// at a time.
+func (e *Engine) uptimes(ids []int64) map[int64]uptimes {
+	if len(ids) == 1 {
+		return withFallback(e.queryUptimes(ids), ids)
+	}
+	e.upMu.Lock()
+	defer e.upMu.Unlock()
+	if e.upAll == nil || time.Since(e.upAt) > uptimeTTL {
+		e.upAll, e.upAt = e.queryUptimes(nil), time.Now()
+	}
+	return withFallback(e.upAll, ids)
+}
+
+// withFallback copies ids out of all, using the 24 h uptime as the 30 d one
+// of a monitor too young to have rollups.
+func withFallback(all map[int64]uptimes, ids []int64) map[int64]uptimes {
+	out := make(map[int64]uptimes, len(ids))
+	for _, id := range ids {
+		x, ok := all[id]
+		if !ok {
+			continue
+		}
+		if x.d30 == nil && x.d1 != nil {
+			x.d30 = x.d1
+		}
+		out[id] = x
+	}
+	return out
+}
+
+// queryUptimes reads the uptimes of one monitor (len(ids) == 1) or of all.
+func (e *Engine) queryUptimes(ids []int64) map[int64]uptimes {
+	out := map[int64]uptimes{}
+	now := time.Now()
+	filter, extra := "", []any{}
+	if len(ids) == 1 {
+		filter, extra = " AND monitor_id=?", []any{ids[0]}
+	}
+	q := func(sqlq string, since int64, set func(id int64, v float64)) {
+		rows, err := e.DB.Query(sqlq, append([]any{since}, extra...)...)
+		if err != nil {
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			var good, total float64
+			if rows.Scan(&id, &good, &total) == nil && total > 0 {
+				set(id, 100*good/total)
+			}
+		}
+	}
+	q(`SELECT monitor_id, sum(status IN ('up','degraded')), sum(status IN ('up','degraded','down')) FROM heartbeats WHERE t>=?`+filter+` GROUP BY monitor_id`,
+		now.Add(-24*time.Hour).UnixMilli(), func(id int64, v float64) { x := out[id]; x.d1 = &v; out[id] = x })
+	q(`SELECT monitor_id, sum(up_n+degraded_n), sum(up_n+degraded_n+down_n) FROM rollups WHERE res=900 AND t>=?`+filter+` GROUP BY monitor_id`,
+		now.Add(-30*24*time.Hour).UnixMilli(), func(id int64, v float64) { x := out[id]; x.d30 = &v; out[id] = x })
+	return out
+}
+
+func (e *Engine) Views() []View {
+	e.mu.Lock()
+	ids := make([]int64, 0, len(e.mons))
+	for id := range e.mons {
+		ids = append(ids, id)
+	}
+	e.mu.Unlock()
+	u := e.uptimes(ids)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]View, 0, len(e.mons))
+	for _, r := range e.mons {
+		out = append(out, e.viewLocked(r, u))
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out
+}
+
+func (e *Engine) View(id int64) (View, bool) {
+	u := e.uptimes([]int64{id})
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.mons[id]
+	if r == nil {
+		return View{}, false
+	}
+	return e.viewLocked(r, u), true
+}
+
+type Summary struct {
+	Total         int      `json:"total"`
+	Up            int      `json:"up"`
+	Degraded      int      `json:"degraded"`
+	Down          int      `json:"down"`
+	Unknown       int      `json:"unknown"`
+	Maintenance   int      `json:"maintenance"`
+	Paused        int      `json:"paused"`
+	Retired       int      `json:"retired"`
+	Off           int      `json:"off"`
+	Uptime24h     *float64 `json:"uptime24h"`
+	IncidentsOpen int      `json:"incidentsOpen"`
+}
+
+func (e *Engine) Summary(ctx context.Context) Summary {
+	var s Summary
+	e.mu.Lock()
+	for _, r := range e.mons {
+		if r.cfg.IsSystem() || r.cfg.ArchivedAt != nil {
+			continue
+		}
+		s.Total++
+		switch r.state.Visible(r.cfg.Paused) {
+		case StatusUp:
+			s.Up++
+		case StatusDegraded:
+			s.Degraded++
+		case StatusDown:
+			s.Down++
+		case StatusMaintenance:
+			s.Maintenance++
+		case StatusPaused:
+			s.Paused++
+		case StatusRetired:
+			s.Retired++
+		case StatusOff:
+			s.Off++
+		default:
+			s.Unknown++
+		}
+	}
+	e.mu.Unlock()
+	var good, total sql.NullFloat64
+	e.DB.QueryRowContext(ctx, `SELECT sum(status IN ('up','degraded')), sum(status IN ('up','degraded','down')) FROM heartbeats h JOIN monitors m ON m.id=h.monitor_id WHERE m.deleted_at IS NULL AND json_extract(m.config,'$.archivedAt') IS NULL AND h.t>=?`, time.Now().Add(-24*time.Hour).UnixMilli()).Scan(&good, &total)
+	if total.Valid && total.Float64 > 0 {
+		v := 100 * good.Float64 / total.Float64
+		s.Uptime24h = &v
+	}
+	e.DB.QueryRowContext(ctx, `SELECT count(*) FROM incidents i JOIN monitors m ON m.id=i.monitor_id WHERE m.deleted_at IS NULL AND json_extract(m.config,'$.archivedAt') IS NULL AND i.ended_at IS NULL`).Scan(&s.IncidentsOpen)
+	return s
+}
+
+// Latencies returns the last n latencies of a monitor, oldest first (sparklines).
+func (e *Engine) Latencies(ctx context.Context, id int64, n int) []float64 {
+	rows, err := e.DB.QueryContext(ctx, `SELECT coalesce(latency,0) FROM heartbeats WHERE monitor_id=? ORDER BY t DESC LIMIT ?`, id, n)
+	out := []float64{}
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v float64
+		rows.Scan(&v)
+		out = append(out, v)
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
+}
+
+// Destinations lists monitor targets for the outbound page.
+func (e *Engine) Destinations() []outbound.Destination {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	byHost := map[string][]string{}
+	for _, r := range e.mons {
+		if r.cfg.Type == "push" || r.cfg.Type == "docker" || r.cfg.IsSystem() {
+			continue
+		}
+		h := outbound.Host(r.cfg.Target)
+		byHost[h] = append(byHost[h], r.cfg.Name)
+	}
+	var out []outbound.Destination
+	for h, names := range byHost {
+		sort.Strings(names)
+		out = append(out, outbound.Destination{ID: "uptime:" + h, Destination: h, Purpose: "Comprobar " + strings.Join(names, ", "), Module: "uptime", Enabled: true})
+	}
+	return out
+}

@@ -1,0 +1,17 @@
+// /etc/polkit-1/rules.d/50-farranest-agent.rules
+//
+// Plantilla. No la edites a mano: genérala desde agent.yml para que coincida
+// exactamente con units.restartable, que el agente también comprueba:
+//
+//   farranest-agent polkit -config /etc/farranest/agent.yml > /etc/polkit-1/rules.d/50-farranest-agent.rules
+//
+// Vuelve a generarla cada vez que cambies units.restartable. Con la lista
+// vacía (como aquí) el agente no puede reiniciar nada: polkit responde
+// NOT_HANDLED y systemd lo deniega por defecto.
+polkit.addRule(function(action, subject) {
+  if (action.id !== "org.freedesktop.systemd1.manage-units" || subject.user !== "farranest-agent") return polkit.Result.NOT_HANDLED;
+  if (action.lookup("verb") !== "restart") return polkit.Result.NOT_HANDLED;
+  var allowed = [];
+  if (allowed.indexOf(action.lookup("unit")) >= 0) return polkit.Result.YES;
+  return polkit.Result.NOT_HANDLED;
+});

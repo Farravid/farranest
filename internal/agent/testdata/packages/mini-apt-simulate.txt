@@ -1,0 +1,13 @@
+NOTE: This is only a simulation!
+      apt-get needs root privileges for real execution.
+      Keep also in mind that locking is deactivated,
+      so don't depend on the relevance to the real current situation!
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following packages will be upgraded:
+  docker-compose-plugin
+1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+Inst docker-compose-plugin [5.8.0-1~debian.13~trixie] (5.8.1-1~debian.13~trixie Docker CE:trixie [amd64])
+Conf docker-compose-plugin (5.8.1-1~debian.13~trixie Docker CE:trixie [amd64])

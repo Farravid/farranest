@@ -1,0 +1,9 @@
+[Unit]
+Description=Exports the wiki for the offline copy
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/wiki-export.sh markdown
+TimeoutStartSec=2h

@@ -1,0 +1,115 @@
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { es } from './es'
+import { en } from './en'
+
+export type Lang = 'es' | 'en'
+export type Key = keyof typeof es
+const dicts: Record<Lang, Record<Key, string>> = { es, en }
+
+function initialLang(): Lang {
+  const v = localStorage.getItem('farranest.lang') ?? navigator.language.slice(0, 2)
+  return v === 'en' ? 'en' : 'es'
+}
+
+export type T = (key: Key, vars?: Record<string, string | number>) => string
+
+function makeFmt(lang: Lang) {
+  const locale = lang === 'es' ? 'es-ES' : 'en-GB'
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' })
+  const nf1 = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
+  const nf2 = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const nf0 = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
+  const dtf = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })
+  const tf = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' })
+  const tfs = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const df = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' })
+  const wd = new Intl.DateTimeFormat(locale, { weekday: 'short' })
+  const dur = (ms: number) => {
+    const s = Math.max(0, Math.round(ms / 1000))
+    if (s < 60) return `${s} s`
+    const m = Math.floor(s / 60)
+    if (m < 60) return `${m} min`
+    const h = Math.floor(m / 60)
+    if (h < 24) return m % 60 ? `${h} h ${m % 60} min` : `${h} h`
+    const d = Math.floor(h / 24)
+    return h % 24 ? `${d} d ${h % 24} h` : `${d} d`
+  }
+  return {
+    rel(iso: string | number | null | undefined) {
+      if (!iso) return '—'
+      const diff = (new Date(iso).getTime() - Date.now()) / 1000
+      const a = Math.abs(diff)
+      if (a < 45) return lang === 'es' ? 'ahora' : 'now'
+      if (a < 3600) return rtf.format(Math.round(diff / 60), 'minute')
+      if (a < 86400) return rtf.format(Math.round(diff / 3600), 'hour')
+      return rtf.format(Math.round(diff / 86400), 'day')
+    },
+    since: (iso: string | number | null | undefined) => (iso ? dur(Date.now() - new Date(iso).getTime()) : '—'),
+    dur,
+    pct: (v: number | null | undefined, digits = 2) =>
+      v == null ? '—' : `${digits === 2 ? nf2.format(v) : nf1.format(v)} %`,
+    ms: (v: number | null | undefined) => (v == null ? '—' : `${nf0.format(v)} ms`),
+    num: (v: number) => nf1.format(v),
+    int: (v: number) => nf0.format(v),
+    dateTime: (iso: string | number) => dtf.format(new Date(iso)),
+    time: (iso: string | number, seconds = false) => (seconds ? tfs : tf).format(new Date(iso)),
+    day: (iso: string | number) => df.format(new Date(iso)),
+    weekday: (iso: string | number) => wd.format(new Date(iso)),
+    bytes(n: number | null | undefined) {
+      if (n == null) return '—'
+      const u = ['B', 'KB', 'MB', 'GB', 'TB']
+      let i = 0
+      let v = n
+      while (v >= 1024 && i < u.length - 1) {
+        v /= 1024
+        i++
+      }
+      return `${v >= 100 || i === 0 ? nf0.format(v) : nf1.format(v)} ${u[i]}`
+    },
+    rate(bps: number | null | undefined) {
+      if (bps == null) return '—'
+      const u = ['B/s', 'KB/s', 'MB/s', 'GB/s']
+      let i = 0
+      let v = bps
+      while (v >= 1024 && i < u.length - 1) {
+        v /= 1024
+        i++
+      }
+      return `${v >= 100 || i === 0 ? nf0.format(v) : nf1.format(v)} ${u[i]}`
+    },
+  }
+}
+export type Fmt = ReturnType<typeof makeFmt>
+
+interface Ctx {
+  lang: Lang
+  setLang: (l: Lang) => void
+  t: T
+  fmt: Fmt
+}
+const I18nCtx = createContext<Ctx | null>(null)
+
+export function I18nProvider({ children }: { children: ReactNode }) {
+  const [lang, setLangState] = useState<Lang>(initialLang)
+  const setLang = useCallback((l: Lang) => {
+    localStorage.setItem('farranest.lang', l)
+    document.documentElement.lang = l
+    setLangState(l)
+  }, [])
+  const value = useMemo<Ctx>(() => {
+    const d = dicts[lang]
+    const t: T = (key, vars) => {
+      let s = d[key] ?? es[key] ?? key
+      if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v))
+      return s
+    }
+    return { lang, setLang, t, fmt: makeFmt(lang) }
+  }, [lang, setLang])
+  return <I18nCtx.Provider value={value}>{children}</I18nCtx.Provider>
+}
+
+export function useI18n() {
+  const c = useContext(I18nCtx)
+  if (!c) throw new Error('I18nProvider missing')
+  return c
+}

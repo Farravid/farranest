@@ -1,0 +1,7873 @@
+{
+  "Object": {
+    "type": "object",
+    "additionalProperties": true,
+    "description": "Objeto JSON libre."
+  },
+  "Error": {
+    "type": "object",
+    "properties": {
+      "error": {
+        "type": "string",
+        "description": "Código estable"
+      },
+      "message": {
+        "type": "string"
+      },
+      "required": {
+        "type": "string",
+        "description": "Permiso que falta (403)"
+      },
+      "retryAfter": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "error"
+    ]
+  },
+  "User": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "username": {
+        "type": "string"
+      },
+      "role": {
+        "type": "string",
+        "enum": [
+          "admin",
+          "viewer"
+        ]
+      },
+      "scopes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "read",
+            "logs",
+            "restart",
+            "update",
+            "destructive",
+            "admin"
+          ]
+        }
+      },
+      "totp": {
+        "type": "boolean"
+      },
+      "language": {
+        "type": "string"
+      },
+      "theme": {
+        "type": "string"
+      }
+    }
+  },
+  "Bootstrap": {
+    "type": "object",
+    "properties": {
+      "setupRequired": {
+        "type": "boolean"
+      },
+      "setupCompleted": {
+        "type": "boolean"
+      },
+      "authenticated": {
+        "type": "boolean"
+      },
+      "user": {
+        "$ref": "#/components/schemas/User"
+      },
+      "csrf": {
+        "type": "string"
+      },
+      "demo": {
+        "type": "boolean"
+      },
+      "airgap": {
+        "type": "boolean"
+      },
+      "version": {
+        "type": "string"
+      },
+      "cookieWarning": {
+        "type": "boolean"
+      },
+      "readOnly": {
+        "type": "boolean",
+        "description": "FARRANEST_READ_ONLY: Farranest no reinicia, para, actualiza, poda ni ejecuta runbooks de verdad"
+      },
+      "authMethods": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "boolean"
+          },
+          "oidc": {
+            "type": "boolean"
+          },
+          "proxy": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  },
+  "SetupAdmin": {
+    "type": "object",
+    "properties": {
+      "username": {
+        "type": "string"
+      },
+      "password": {
+        "type": "string",
+        "minLength": 10
+      },
+      "language": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "username",
+      "password"
+    ]
+  },
+  "LoginRequest": {
+    "type": "object",
+    "properties": {
+      "username": {
+        "type": "string"
+      },
+      "password": {
+        "type": "string"
+      },
+      "totp": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "username",
+      "password"
+    ]
+  },
+  "Login": {
+    "type": "object",
+    "properties": {
+      "user": {
+        "$ref": "#/components/schemas/User"
+      },
+      "csrf": {
+        "type": "string"
+      }
+    }
+  },
+  "AccountPatch": {
+    "type": "object",
+    "properties": {
+      "language": {
+        "type": "string"
+      },
+      "theme": {
+        "type": "string"
+      }
+    }
+  },
+  "PasswordChange": {
+    "type": "object",
+    "properties": {
+      "current": {
+        "type": "string"
+      },
+      "next": {
+        "type": "string",
+        "minLength": 10
+      }
+    },
+    "required": [
+      "current",
+      "next"
+    ]
+  },
+  "PasswordOnly": {
+    "type": "object",
+    "properties": {
+      "password": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "password"
+    ]
+  },
+  "TOTPBegin": {
+    "type": "object",
+    "properties": {
+      "secret": {
+        "type": "string"
+      },
+      "uri": {
+        "type": "string"
+      }
+    }
+  },
+  "TOTPCode": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string",
+        "pattern": "^[0-9]{6}$"
+      }
+    },
+    "required": [
+      "code"
+    ]
+  },
+  "Session": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "lastSeen": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "ip": {
+        "type": "string"
+      },
+      "userAgent": {
+        "type": "string"
+      },
+      "current": {
+        "type": "boolean"
+      }
+    }
+  },
+  "UserCreate": {
+    "type": "object",
+    "properties": {
+      "username": {
+        "type": "string"
+      },
+      "password": {
+        "type": "string"
+      },
+      "role": {
+        "type": "string"
+      },
+      "scopes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "read",
+            "logs",
+            "restart",
+            "update",
+            "destructive",
+            "admin"
+          ]
+        }
+      },
+      "allowRestartWithDestructive": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "username",
+      "password"
+    ]
+  },
+  "ApiKey": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "prefix": {
+        "type": "string"
+      },
+      "scopes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "read",
+            "logs",
+            "restart",
+            "update",
+            "destructive",
+            "admin"
+          ]
+        }
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "createdBy": {
+        "type": "string"
+      },
+      "lastUsedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "expiresAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    }
+  },
+  "ApiKeyCreate": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "scopes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "read",
+            "logs",
+            "restart",
+            "update",
+            "destructive",
+            "admin"
+          ]
+        }
+      },
+      "expiresAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "allowRestartWithDestructive": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "name",
+      "scopes"
+    ]
+  },
+  "ApiKeyCreated": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "$ref": "#/components/schemas/ApiKey"
+      },
+      "token": {
+        "type": "string",
+        "description": "farranest_<prefijo>_<secreto>; solo se muestra aquí"
+      }
+    }
+  },
+  "Service": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "group": {
+        "type": "string"
+      },
+      "icon": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "docker",
+          "caddyfile",
+          "systemd"
+        ]
+      },
+      "sourceRef": {
+        "type": "string"
+      },
+      "monitorId": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "up",
+          "degraded",
+          "down",
+          "unknown",
+          "maintenance",
+          "paused",
+          "off",
+          "pending",
+          "retired"
+        ]
+      },
+      "uptime24h": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "latency": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "order": {
+        "type": "integer"
+      },
+      "createdAt": {
+        "type": "integer",
+        "description": "epoch ms"
+      },
+      "update": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": [
+              "tag",
+              "change",
+              "state"
+            ],
+            "properties": {
+              "tag": {
+                "type": "string"
+              },
+              "change": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Versión nueva pendiente de su contenedor (fase 5)"
+      },
+      "archived": {
+        "type": "boolean"
+      }
+    }
+  },
+  "ServiceInput": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "group": {
+        "type": "string"
+      },
+      "icon": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "createMonitor": {
+        "type": "boolean"
+      }
+    }
+  },
+  "Discovered": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "group": {
+        "type": "string"
+      },
+      "icon": {
+        "type": "string"
+      },
+      "source": {
+        "type": "string"
+      },
+      "sourceRef": {
+        "type": "string"
+      },
+      "image": {
+        "type": "string"
+      },
+      "ports": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "firstSeen": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "checkUrl": {
+        "type": "string"
+      },
+      "protected": {
+        "type": "boolean"
+      },
+      "unit": {
+        "type": "string"
+      },
+      "container": {
+        "type": "string"
+      }
+    }
+  },
+  "DiscoveryProvider": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "docker",
+          "caddyfile",
+          "systemd"
+        ]
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "endpoint": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "error",
+          "off"
+        ]
+      },
+      "lastRun": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "error": {
+        "type": "string"
+      },
+      "found": {
+        "type": "integer"
+      }
+    }
+  },
+  "DiscoveryProviderInput": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "endpoint": {
+        "type": "string"
+      }
+    }
+  },
+  "MonitorInput": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "http",
+          "tcp",
+          "ping",
+          "dns",
+          "docker",
+          "tls",
+          "push",
+          "machine",
+          "threshold"
+        ]
+      },
+      "target": {
+        "type": "string"
+      },
+      "interval": {
+        "type": "integer"
+      },
+      "timeout": {
+        "type": "integer"
+      },
+      "retries": {
+        "type": "integer"
+      },
+      "retryInterval": {
+        "type": "integer"
+      },
+      "expectedStatus": {
+        "type": "string"
+      },
+      "degradedCodes": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      },
+      "keyword": {
+        "type": "string"
+      },
+      "keywordMode": {
+        "type": "string",
+        "enum": [
+          "present",
+          "absent"
+        ]
+      },
+      "jsonPath": {
+        "type": "string"
+      },
+      "jsonExpected": {
+        "type": "string"
+      },
+      "dnsRecordType": {
+        "type": "string"
+      },
+      "dnsServer": {
+        "type": "string"
+      },
+      "dnsExpected": {
+        "type": "string"
+      },
+      "tlsWarnDays": {
+        "type": "integer"
+      },
+      "grace": {
+        "type": "integer",
+        "description": "push: segundos de margen"
+      },
+      "ignoreTls": {
+        "type": "boolean"
+      },
+      "allowLoginPage": {
+        "type": "boolean"
+      },
+      "parentIds": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      },
+      "serviceId": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "paused": {
+        "type": "boolean"
+      },
+      "notify": {
+        "type": "boolean"
+      },
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "name",
+      "type"
+    ]
+  },
+  "Monitor": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "http",
+          "tcp",
+          "ping",
+          "dns",
+          "docker",
+          "tls",
+          "push",
+          "machine",
+          "threshold"
+        ]
+      },
+      "target": {
+        "type": "string"
+      },
+      "interval": {
+        "type": "integer"
+      },
+      "timeout": {
+        "type": "integer"
+      },
+      "retries": {
+        "type": "integer"
+      },
+      "retryInterval": {
+        "type": "integer"
+      },
+      "expectedStatus": {
+        "type": "string"
+      },
+      "degradedCodes": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      },
+      "keyword": {
+        "type": "string"
+      },
+      "keywordMode": {
+        "type": "string",
+        "enum": [
+          "present",
+          "absent"
+        ]
+      },
+      "jsonPath": {
+        "type": "string"
+      },
+      "jsonExpected": {
+        "type": "string"
+      },
+      "dnsRecordType": {
+        "type": "string"
+      },
+      "dnsServer": {
+        "type": "string"
+      },
+      "dnsExpected": {
+        "type": "string"
+      },
+      "tlsWarnDays": {
+        "type": "integer"
+      },
+      "grace": {
+        "type": "integer",
+        "description": "push: segundos de margen"
+      },
+      "ignoreTls": {
+        "type": "boolean"
+      },
+      "allowLoginPage": {
+        "type": "boolean"
+      },
+      "parentIds": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      },
+      "serviceId": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "paused": {
+        "type": "boolean"
+      },
+      "notify": {
+        "type": "boolean"
+      },
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "up",
+          "degraded",
+          "down",
+          "unknown",
+          "maintenance",
+          "paused",
+          "off",
+          "pending",
+          "retired"
+        ]
+      },
+      "statusSince": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "lastCheck": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "lastMessage": {
+        "type": "string",
+        "description": "no confiable"
+      },
+      "latencyMs": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "uptime24h": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "uptime30d": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "flapping": {
+        "type": "boolean"
+      },
+      "suppressedBy": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "certExpiresAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "pushUrl": {
+        "type": "string"
+      },
+      "machineId": {
+        "type": "integer"
+      },
+      "archivedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "place": {
+        "type": "object",
+        "description": "Dónde vive lo vigilado (por su contenedor); solo lectura",
+        "properties": {
+          "machineId": {
+            "type": "integer"
+          },
+          "app": {
+            "type": "string",
+            "description": "proyecto compose, etiqueta farranest.group o grupo por prefijo"
+          }
+        }
+      }
+    }
+  },
+  "PauseInput": {
+    "type": "object",
+    "properties": {
+      "paused": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "paused"
+    ]
+  },
+  "Heartbeat": {
+    "type": "object",
+    "properties": {
+      "t": {
+        "type": "integer",
+        "description": "epoch ms"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "up",
+          "degraded",
+          "down",
+          "unknown",
+          "maintenance",
+          "paused",
+          "off",
+          "pending",
+          "retired"
+        ]
+      },
+      "latency": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "message": {
+        "type": "string",
+        "description": "no confiable"
+      }
+    }
+  },
+  "History": {
+    "type": "object",
+    "properties": {
+      "resolution": {
+        "type": "string",
+        "enum": [
+          "1m",
+          "15m",
+          "1h",
+          "1d"
+        ]
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "t": {
+              "type": "integer"
+            },
+            "latency": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "min": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "max": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "up": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "up",
+                "degraded",
+                "down",
+                "unknown",
+                "maintenance",
+                "paused",
+                "off",
+                "pending",
+                "retired"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "UptimeSummary": {
+    "type": "object",
+    "properties": {
+      "total": {
+        "type": "integer"
+      },
+      "up": {
+        "type": "integer"
+      },
+      "degraded": {
+        "type": "integer"
+      },
+      "down": {
+        "type": "integer"
+      },
+      "unknown": {
+        "type": "integer"
+      },
+      "maintenance": {
+        "type": "integer"
+      },
+      "retired": {
+        "type": "integer"
+      },
+      "paused": {
+        "type": "integer"
+      },
+      "uptime24h": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "incidentsOpen": {
+        "type": "integer"
+      }
+    }
+  },
+  "Remediation": {
+    "type": "object",
+    "properties": {
+      "at": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "actor": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string"
+      },
+      "runId": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "outcome": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "resolved",
+          "unresolved"
+        ]
+      }
+    }
+  },
+  "Incident": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "monitorId": {
+        "type": "integer"
+      },
+      "monitorName": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "down",
+          "degraded"
+        ]
+      },
+      "startedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "endedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "cause": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "down",
+          "degraded",
+          "container_stopped",
+          "restart_loop",
+          "oom",
+          "push_missing",
+          "cert_expiring",
+          "flapping",
+          "threshold",
+          "machine_offline"
+        ]
+      },
+      "message": {
+        "type": "string",
+        "description": "no confiable"
+      },
+      "notified": {
+        "type": "boolean"
+      },
+      "suppressedBy": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "remediations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Remediation"
+        }
+      },
+      "escalated": {
+        "type": "boolean"
+      }
+    }
+  },
+  "IncidentDetail": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "monitorId": {
+        "type": "integer"
+      },
+      "monitorName": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "down",
+          "degraded"
+        ]
+      },
+      "startedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "endedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "cause": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "down",
+          "degraded",
+          "container_stopped",
+          "restart_loop",
+          "oom",
+          "push_missing",
+          "cert_expiring",
+          "flapping",
+          "threshold",
+          "machine_offline"
+        ]
+      },
+      "message": {
+        "type": "string",
+        "description": "no confiable"
+      },
+      "notified": {
+        "type": "boolean"
+      },
+      "suppressedBy": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "remediations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Remediation"
+        }
+      },
+      "escalated": {
+        "type": "boolean"
+      },
+      "monitor": {
+        "$ref": "#/components/schemas/Object"
+      },
+      "service": {
+        "$ref": "#/components/schemas/Object"
+      },
+      "lastChecks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Heartbeat"
+        }
+      },
+      "logTail": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "untrusted": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "links": {
+        "type": "object",
+        "properties": {
+          "alert": {
+            "type": "string"
+          },
+          "monitor": {
+            "type": "string"
+          },
+          "heartbeats": {
+            "type": "string"
+          },
+          "logs": {
+            "type": "string"
+          },
+          "ui": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "Maintenance": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "monitorIds": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      },
+      "startsAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "endsAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "recurrence": {
+        "type": "string",
+        "enum": [
+          "none",
+          "daily",
+          "weekly"
+        ]
+      },
+      "reason": {
+        "type": "string"
+      },
+      "active": {
+        "type": "boolean"
+      },
+      "createdBy": {
+        "type": "string"
+      }
+    }
+  },
+  "MaintenanceInput": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "monitorIds": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      },
+      "startsAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "endsAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "recurrence": {
+        "type": "string",
+        "enum": [
+          "none",
+          "daily",
+          "weekly"
+        ]
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "monitorIds",
+      "startsAt",
+      "endsAt"
+    ]
+  },
+  "Settings": {
+    "type": "object",
+    "properties": {
+      "general": {
+        "type": "object",
+        "properties": {
+          "publicUrl": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "selfCheckTarget": {
+            "type": "string"
+          }
+        }
+      },
+      "airgap": {
+        "type": "boolean"
+      },
+      "weather": {
+        "$ref": "#/components/schemas/Object"
+      },
+      "ai": {
+        "$ref": "#/components/schemas/Object"
+      },
+      "auth": {
+        "$ref": "#/components/schemas/Object"
+      },
+      "docker": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          }
+        }
+      },
+      "network": {
+        "$ref": "#/components/schemas/NetworkSettings"
+      }
+    },
+    "description": "Sin secretos: solo hasX."
+  },
+  "NotificationSettings": {
+    "type": "object",
+    "properties": {
+      "ntfy": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "server": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          },
+          "hasToken": {
+            "type": "boolean"
+          },
+          "token": {
+            "type": "string",
+            "description": "solo escritura"
+          },
+          "clickBaseUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "webhook": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          },
+          "hasSecret": {
+            "type": "boolean"
+          },
+          "secret": {
+            "type": "string",
+            "description": "solo escritura"
+          },
+          "includeLogs": {
+            "type": "boolean"
+          },
+          "logLines": {
+            "type": "integer"
+          }
+        }
+      },
+      "heartbeat": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          },
+          "interval": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  },
+  "Outbound": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "destination": {
+        "type": "string"
+      },
+      "purpose": {
+        "type": "string"
+      },
+      "module": {
+        "type": "string"
+      },
+      "optional": {
+        "type": "boolean"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "blockedByAirgap": {
+        "type": "boolean"
+      },
+      "lastContact": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "proxy": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    }
+  },
+  "LogLine": {
+    "type": "object",
+    "properties": {
+      "t": {
+        "type": "integer"
+      },
+      "stream": {
+        "type": "string",
+        "enum": [
+          "stdout",
+          "stderr",
+          "journal"
+        ]
+      },
+      "line": {
+        "type": "string"
+      }
+    }
+  },
+  "LogLines": {
+    "type": "object",
+    "properties": {
+      "container": {
+        "type": "string"
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LogLine"
+        }
+      },
+      "untrusted": {
+        "type": "boolean"
+      }
+    }
+  },
+  "AuditEntry": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "at": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "actor": {
+        "type": "string"
+      },
+      "actorKind": {
+        "type": "string",
+        "enum": [
+          "user",
+          "apikey",
+          "system"
+        ]
+      },
+      "action": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "undoable": {
+        "type": "boolean"
+      },
+      "undoneAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    }
+  },
+  "Machine": {
+    "type": "object",
+    "properties": {
+      "smart": { "type": "array", "description": "Discos con SMART; la lectura completa está en /machines/{id}/smart", "items": { "type": "object", "properties": { "id": { "type": "string" }, "device": { "type": "string" }, "model": { "type": "string" }, "health": { "type": "string" }, "tempC": { "anyOf": [{ "type": "number" }, { "type": "null" }] }, "status": { "type": "string" }, "warnings": { "type": "array", "items": { "type": "string" } } } } },
+      "id": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "hostname": {
+        "type": "string"
+      },
+      "os": {
+        "type": "string",
+        "enum": [
+          "linux",
+          "windows"
+        ]
+      },
+      "osVersion": {
+        "type": "string"
+      },
+      "chassis": {
+        "type": "string"
+      },
+      "arch": {
+        "type": "string"
+      },
+      "agentVersion": {
+        "type": "string"
+      },
+      "power": {
+        "type": "string",
+        "enum": [
+          "always",
+          "intermittent"
+        ]
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "up",
+          "off",
+          "down",
+          "degraded",
+          "pending"
+        ]
+      },
+      "statusSince": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "lastSeen": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "uptimeSeconds": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "local": {
+        "type": "boolean"
+      },
+      "fingerprint": {
+        "type": "string"
+      },
+      "cpu": {
+        "type": "object",
+        "properties": {
+          "pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "load1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cores": {
+            "type": "integer"
+          },
+          "tempC": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "mem": {
+        "$ref": "#/components/schemas/Object"
+      },
+      "swap": {
+        "$ref": "#/components/schemas/Object"
+      },
+      "disks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Object"
+        }
+      },
+      "net": {
+        "$ref": "#/components/schemas/Object"
+      },
+      "gpus": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "index": {
+              "type": "integer"
+            },
+            "vendor": {
+              "type": "string",
+              "enum": [
+                "amd",
+                "nvidia"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "busyPct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "vramUsed": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "vramTotal": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "gttUsed": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "gttTotal": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "powerW": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tempC": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stale": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "series": {
+        "type": "object",
+        "properties": {
+          "cpu": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "mem": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "alerts": {
+        "type": "integer"
+      }
+    }
+  },
+  "MachinePatch": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "power": {
+        "type": "string",
+        "enum": [
+          "always",
+          "intermittent"
+        ]
+      }
+    }
+  },
+  "MetricSeries": {
+    "type": "object",
+    "properties": {
+      "resolution": {
+        "type": "string"
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "t": {
+              "type": "integer"
+            },
+            "v": {
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "Threshold": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "metric": {
+        "type": "string",
+        "enum": [
+          "cpu",
+          "mem",
+          "swap",
+          "disk",
+          "cpuTemp",
+          "gpuTemp",
+          "gpuMem",
+          "gpuBusy"
+        ]
+      },
+      "target": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "above": {
+        "type": "number"
+      },
+      "window": {
+        "type": "integer",
+        "description": "minutos"
+      },
+      "severity": {
+        "type": "string",
+        "enum": [
+          "warning",
+          "critical"
+        ]
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "up",
+          "degraded",
+          "down",
+          "unknown",
+          "maintenance",
+          "paused",
+          "off",
+          "pending",
+          "retired"
+        ]
+      }
+    }
+  },
+  "Unit": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "activeState": {
+        "type": "string"
+      },
+      "subState": {
+        "type": "string"
+      },
+      "since": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "restarts": {
+        "type": "integer"
+      },
+      "mainPid": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "ports": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      },
+      "restartable": {
+        "type": "boolean"
+      }
+    }
+  },
+  "Container": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "<machineId>:<name>"
+      },
+      "machineId": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "image": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "running",
+          "exited",
+          "restarting",
+          "paused",
+          "created",
+          "dead"
+        ]
+      },
+      "health": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "restartCount": {
+        "type": "integer"
+      },
+      "startedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "ports": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "composeProject": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "composeService": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "serviceId": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "monitorId": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "cpuPct": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "memBytes": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "memLimitBytes": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "netRxBps": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "netTxBps": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    }
+  },
+  "ContainerActionResult": {
+    "type": "object",
+    "properties": {
+      "container": {
+        "$ref": "#/components/schemas/Container"
+      },
+      "verified": {
+        "type": "boolean"
+      },
+      "message": {
+        "type": "string"
+      }
+    }
+  },
+  "PruneInput": {
+    "type": "object",
+    "properties": {
+      "what": {
+        "type": "string",
+        "enum": [
+          "images",
+          "builder"
+        ]
+      }
+    },
+    "required": [
+      "what"
+    ]
+  },
+  "PruneResult": {
+    "type": "object",
+    "properties": {
+      "what": {
+        "type": "string"
+      },
+      "deleted": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "spaceReclaimed": {
+        "type": "integer",
+        "description": "bytes"
+      }
+    }
+  },
+  "Enrollment": {
+    "type": "object",
+    "properties": {
+      "token": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "hubKey": {
+        "type": "string"
+      },
+      "commands": {
+        "type": "object",
+        "properties": {
+          "linux": {
+            "type": "string"
+          },
+          "windows": {
+            "type": "string"
+          },
+          "compose": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "ReviewItem": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "added",
+          "approval"
+        ]
+      },
+      "resource": {
+        "type": "string"
+      },
+      "resourceId": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "actorKind": {
+        "type": "string"
+      },
+      "undoable": {
+        "type": "boolean"
+      },
+      "state": {
+        "type": "string"
+      }
+    }
+  },
+  "Approval": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "action": {
+        "type": "string",
+        "description": "MÉTODO /ruta"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "detail": {
+        "type": "string",
+        "description": "Lo que hay que ver para decidir, como el diff del script de una tarea"
+      },
+      "requestedBy": {
+        "type": "string"
+      },
+      "requestedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "expiresAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "expired",
+          "failed"
+        ]
+      },
+      "decidedBy": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "decidedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "integer"
+              },
+              "body": {
+                "$ref": "#/components/schemas/Object"
+              }
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    }
+  },
+  "ApprovalPending": {
+    "type": "object",
+    "properties": {
+      "approval": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending"
+            ]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "summary": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "description": "Respuesta 202 cuando una clave pide algo destructivo."
+  },
+  "RunbookStep": {
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "enum": [
+          "maintenance",
+          "container",
+          "wait_container",
+          "verify"
+        ]
+      },
+      "summary": {
+        "type": "string"
+      }
+    }
+  },
+  "Runbook": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "scope": {
+        "type": "string",
+        "enum": [
+          "read",
+          "logs",
+          "restart",
+          "update",
+          "destructive",
+          "admin"
+        ]
+      },
+      "steps": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/RunbookStep"
+        }
+      },
+      "lastRun": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RunbookRun"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "target": {
+        "type": "string",
+        "description": "«container» si el runbook necesita target al ejecutarlo."
+      }
+    }
+  },
+  "RunbookRun": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "runbookId": {
+        "type": "string"
+      },
+      "runbookName": {
+        "type": "string"
+      },
+      "actor": {
+        "type": "string"
+      },
+      "actorKind": {
+        "type": "string"
+      },
+      "dryRun": {
+        "type": "boolean"
+      },
+      "incidentId": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "running",
+          "succeeded",
+          "failed"
+        ]
+      },
+      "startedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "endedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "steps": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "index": {
+              "type": "integer"
+            },
+            "type": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "running",
+                "ok",
+                "failed",
+                "skipped"
+              ]
+            },
+            "startedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "endedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "RunbookRunInput": {
+    "type": "object",
+    "properties": {
+      "dryRun": {
+        "type": "boolean"
+      },
+      "incidentId": {
+        "type": "integer"
+      },
+      "target": {
+        "type": "string",
+        "description": "Solo para «reiniciar»: el contenedor, «<machineId>:<nombre>» o su nombre si solo hay uno."
+      }
+    }
+  },
+  "McpTool": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "scopes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "read",
+            "logs",
+            "restart",
+            "update",
+            "destructive",
+            "admin"
+          ]
+        }
+      },
+      "readOnly": {
+        "type": "boolean"
+      },
+      "destructive": {
+        "type": "boolean"
+      }
+    }
+  },
+  "RunbookSecret": {
+    "type": "object",
+    "required": [
+      "name",
+      "updatedAt"
+    ],
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "description": "Un secreto de runbooks: solo el nombre; el valor nunca se devuelve."
+  },
+  "RunbookSecretInput": {
+    "type": "object",
+    "required": [
+      "value"
+    ],
+    "properties": {
+      "value": {
+        "type": "string",
+        "writeOnly": true
+      }
+    },
+    "additionalProperties": false
+  },
+  "RunbookRunRequest": {
+    "$ref": "#/components/schemas/RunbookRunInput"
+  },
+  "IPSeen": {
+    "type": "object",
+    "required": [
+      "ip",
+      "firstSeen",
+      "lastSeen"
+    ],
+    "properties": {
+      "ip": {
+        "type": "string"
+      },
+      "firstSeen": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "lastSeen": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  },
+  "DeviceNames": {
+    "type": "object",
+    "description": "Nombres que anuncia el propio dispositivo: datos no confiables.",
+    "properties": {
+      "mdns": {
+        "type": "string"
+      },
+      "netbios": {
+        "type": "string"
+      },
+      "dns": {
+        "type": "string"
+      }
+    }
+  },
+  "Device": {
+    "type": "object",
+    "required": [
+      "mac",
+      "ip",
+      "ips",
+      "vendor",
+      "random",
+      "hostname",
+      "names",
+      "name",
+      "notes",
+      "group",
+      "known",
+      "muted",
+      "online",
+      "firstSeen",
+      "lastSeen",
+      "rttMs",
+      "via",
+      "new"
+    ],
+    "properties": {
+      "mac": {
+        "type": "string",
+        "example": "b8:27:eb:12:34:56"
+      },
+      "ip": {
+        "type": "string"
+      },
+      "ips": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/IPSeen"
+        }
+      },
+      "vendor": {
+        "type": "string",
+        "description": "De la base OUI empaquetada; vacío si se desconoce"
+      },
+      "random": {
+        "type": "boolean",
+        "description": "MAC aleatoria (bit de administración local)"
+      },
+      "hostname": {
+        "type": "string",
+        "description": "Best name found: mDNS > NetBIOS > DNS"
+      },
+      "names": {
+        "$ref": "#/components/schemas/DeviceNames"
+      },
+      "name": {
+        "type": "string",
+        "description": "Nombre propio puesto por una persona"
+      },
+      "notes": {
+        "type": "string"
+      },
+      "group": {
+        "type": "string"
+      },
+      "known": {
+        "type": "boolean"
+      },
+      "muted": {
+        "type": "boolean"
+      },
+      "online": {
+        "type": "boolean",
+        "description": "Visto en los dos últimos barridos"
+      },
+      "firstSeen": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "lastSeen": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "rttMs": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "via": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "arp",
+            "ping",
+            "neighbor",
+            "mdns",
+            "netbios"
+          ]
+        }
+      },
+      "new": {
+        "type": "boolean",
+        "description": "Visto por primera vez hace menos de 7 días"
+      }
+    }
+  },
+  "DevicePatch": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "type": "string",
+        "maxLength": 80
+      },
+      "notes": {
+        "type": "string",
+        "maxLength": 2000
+      },
+      "group": {
+        "type": "string",
+        "maxLength": 60
+      },
+      "known": {
+        "type": "boolean"
+      },
+      "muted": {
+        "type": "boolean"
+      }
+    }
+  },
+  "NetworkSettings": {
+    "type": "object",
+    "required": [
+      "subnets",
+      "interval",
+      "dnsServer",
+      "alertUnknown",
+      "alertRandom"
+    ],
+    "properties": {
+      "subnets": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "example": "192.168.1.0/24"
+        },
+        "description": "Vacío: las redes privadas del host del escáner"
+      },
+      "interval": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "dnsServer": {
+        "type": "string",
+        "description": "IP para DNS inverso; vacío = la del sistema"
+      },
+      "alertUnknown": {
+        "type": "boolean"
+      },
+      "alertRandom": {
+        "type": "boolean"
+      }
+    }
+  },
+  "ScannerStatus": {
+    "type": "object",
+    "required": [
+      "connected",
+      "version",
+      "lastScan",
+      "subnets",
+      "interfaces",
+      "interval"
+    ],
+    "properties": {
+      "connected": {
+        "type": "boolean"
+      },
+      "version": {
+        "type": "string"
+      },
+      "lastScan": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "devices": {
+            "type": "integer"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "subnets": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "interfaces": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "cidr": {
+              "type": "string"
+            },
+            "mac": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "interval": {
+        "type": "integer"
+      },
+      "message": {
+        "type": "string"
+      }
+    }
+  },
+  "DevicesWidget": {
+    "type": "object",
+    "required": [
+      "total",
+      "online",
+      "unknown",
+      "new"
+    ],
+    "properties": {
+      "total": {
+        "type": "integer"
+      },
+      "online": {
+        "type": "integer"
+      },
+      "unknown": {
+        "type": "integer"
+      },
+      "new": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Device"
+        }
+      }
+    }
+  },
+  "UpdateStrategy": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "digest",
+          "semver",
+          "pattern",
+          "pinned"
+        ]
+      },
+      "constraint": {
+        "type": "string"
+      },
+      "pattern": {
+        "type": "string"
+      },
+      "auto": {
+        "type": "string",
+        "enum": [
+          "none",
+          "digest",
+          "patch",
+          "minor",
+          "major"
+        ]
+      },
+      "minAgeDays": {
+        "type": "integer"
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "inferred",
+          "label",
+          "person"
+        ]
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "kind",
+      "auto",
+      "minAgeDays",
+      "source"
+    ]
+  },
+  "UpdateAssessment": {
+    "type": "object",
+    "properties": {
+      "summary": {
+        "type": "string",
+        "description": "Resumen de las notas de versión; texto no fiable, nunca HTML"
+      },
+      "risk": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      "breaking": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "migrations": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "newEnv": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "by": {
+        "type": "string",
+        "enum": [
+          "heuristic",
+          "ai"
+        ]
+      }
+    },
+    "required": [
+      "summary",
+      "risk",
+      "by"
+    ]
+  },
+  "UpdateItem": {
+    "type": "object",
+    "properties": {
+      "containerId": {
+        "type": "string",
+        "example": "1:immich-server"
+      },
+      "name": {
+        "type": "string"
+      },
+      "machineId": {
+        "type": "integer"
+      },
+      "image": {
+        "type": "string"
+      },
+      "currentTag": {
+        "type": "string"
+      },
+      "currentDigest": {
+        "type": "string"
+      },
+      "service": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "strategy": {
+        "$ref": "#/components/schemas/UpdateStrategy"
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "gitops",
+          "inplace"
+        ]
+      },
+      "repo": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "commit",
+                  "pr",
+                  "pr_automerge"
+                ]
+              }
+            },
+            "required": [
+              "repo",
+              "branch",
+              "path",
+              "mode"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "available": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "tag": {
+                "type": "string"
+              },
+              "digest": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ageDays": {
+                "type": "number"
+              },
+              "change": {
+                "type": "string",
+                "enum": [
+                  "digest",
+                  "patch",
+                  "minor",
+                  "major",
+                  "other"
+                ]
+              }
+            },
+            "required": [
+              "tag",
+              "digest",
+              "created",
+              "ageDays",
+              "change"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "eligibleAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "assessment": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/UpdateAssessment"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "notesUrl": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "up_to_date",
+          "available",
+          "waiting_age",
+          "awaiting_approval",
+          "scheduled",
+          "in_progress",
+          "failed",
+          "pinned",
+          "rate_limited",
+          "error",
+          "disabled"
+        ]
+      },
+      "lastCheck": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "retryAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "error": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "runId": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "verifySeconds": {
+        "type": "integer"
+      },
+      "skippedTag": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "containerId",
+      "name",
+      "machineId",
+      "image",
+      "currentTag",
+      "currentDigest",
+      "service",
+      "strategy",
+      "source",
+      "repo",
+      "available",
+      "eligibleAt",
+      "assessment",
+      "notesUrl",
+      "state",
+      "lastCheck",
+      "retryAt",
+      "error",
+      "runId"
+    ]
+  },
+  "UpdateRun": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "containerId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "from": {
+        "type": "object",
+        "properties": {
+          "tag": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "digest"
+        ]
+      },
+      "to": {
+        "type": "object",
+        "properties": {
+          "tag": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "digest"
+        ]
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "commit",
+          "pr",
+          "pr_automerge",
+          "inplace"
+        ]
+      },
+      "actor": {
+        "type": "string"
+      },
+      "actorKind": {
+        "type": "string",
+        "enum": [
+          "user",
+          "apikey",
+          "system"
+        ]
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "planned",
+          "awaiting_approval",
+          "hook",
+          "applying",
+          "pr_open",
+          "deploying",
+          "verifying",
+          "succeeded",
+          "failed",
+          "reverted",
+          "revert_failed"
+        ]
+      },
+      "startedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "endedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "assessment": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/UpdateAssessment"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "notesUrl": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "commit": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "sha": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha",
+              "url"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "pr": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "number": {
+                "type": "integer"
+              },
+              "url": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "merged",
+                  "closed"
+                ]
+              }
+            },
+            "required": [
+              "number",
+              "url",
+              "state"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "revertCommit": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "sha": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha",
+              "url"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "steps": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "enum": [
+                "hook",
+                "maintenance",
+                "apply",
+                "merge",
+                "deploy",
+                "verify",
+                "finish"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "running",
+                "ok",
+                "failed",
+                "skipped"
+              ]
+            },
+            "at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "status",
+            "at",
+            "message"
+          ]
+        }
+      },
+      "diagnosis": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "revertOf": {
+        "type": "integer"
+      },
+      "verifySeconds": {
+        "type": "integer"
+      },
+      "fix": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "state"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "containerId",
+      "name",
+      "from",
+      "to",
+      "mode",
+      "actor",
+      "actorKind",
+      "state",
+      "startedAt",
+      "endedAt",
+      "assessment",
+      "notesUrl",
+      "commit",
+      "pr",
+      "revertCommit",
+      "steps",
+      "diagnosis"
+    ]
+  },
+  "UpdateDetail": {
+    "type": "object",
+    "properties": {
+      "containerId": {
+        "type": "string",
+        "example": "1:immich-server"
+      },
+      "name": {
+        "type": "string"
+      },
+      "machineId": {
+        "type": "integer"
+      },
+      "image": {
+        "type": "string"
+      },
+      "currentTag": {
+        "type": "string"
+      },
+      "currentDigest": {
+        "type": "string"
+      },
+      "service": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "strategy": {
+        "$ref": "#/components/schemas/UpdateStrategy"
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "gitops",
+          "inplace"
+        ]
+      },
+      "repo": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "commit",
+                  "pr",
+                  "pr_automerge"
+                ]
+              }
+            },
+            "required": [
+              "repo",
+              "branch",
+              "path",
+              "mode"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "available": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "tag": {
+                "type": "string"
+              },
+              "digest": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ageDays": {
+                "type": "number"
+              },
+              "change": {
+                "type": "string",
+                "enum": [
+                  "digest",
+                  "patch",
+                  "minor",
+                  "major",
+                  "other"
+                ]
+              }
+            },
+            "required": [
+              "tag",
+              "digest",
+              "created",
+              "ageDays",
+              "change"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "eligibleAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "assessment": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/UpdateAssessment"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "notesUrl": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "up_to_date",
+          "available",
+          "waiting_age",
+          "awaiting_approval",
+          "scheduled",
+          "in_progress",
+          "failed",
+          "pinned",
+          "rate_limited",
+          "error",
+          "disabled"
+        ]
+      },
+      "lastCheck": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "retryAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "error": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "runId": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "verifySeconds": {
+        "type": "integer"
+      },
+      "skippedTag": {
+        "type": "string"
+      },
+      "history": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/UpdateRun"
+        }
+      }
+    },
+    "required": [
+      "containerId",
+      "name",
+      "machineId",
+      "image",
+      "currentTag",
+      "currentDigest",
+      "service",
+      "strategy",
+      "source",
+      "repo",
+      "available",
+      "eligibleAt",
+      "assessment",
+      "notesUrl",
+      "state",
+      "lastCheck",
+      "retryAt",
+      "error",
+      "runId",
+      "history"
+    ]
+  },
+  "UpdatePolicyInput": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "digest",
+          "semver",
+          "pattern",
+          "pinned"
+        ]
+      },
+      "constraint": {
+        "type": "string",
+        "example": "^1.4"
+      },
+      "pattern": {
+        "type": "string",
+        "description": "Expresión regular que debe cumplir el tag entero",
+        "example": "^\\d+\\.\\d+\\.\\d+-alpine$"
+      },
+      "auto": {
+        "type": "string",
+        "enum": [
+          "none",
+          "digest",
+          "patch",
+          "minor",
+          "major"
+        ]
+      },
+      "minAgeDays": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 90
+      },
+      "verifySeconds": {
+        "type": "integer",
+        "description": "0 = el de los ajustes; si no, de 60 a 7200"
+      },
+      "reset": {
+        "type": "boolean",
+        "description": "Vuelve a la estrategia deducida"
+      }
+    },
+    "required": []
+  },
+  "UpdateApplyInput": {
+    "type": "object",
+    "properties": {
+      "tag": {
+        "type": "string",
+        "description": "Vacío: la versión disponible"
+      }
+    },
+    "required": []
+  },
+  "UpdateSkipInput": {
+    "type": "object",
+    "properties": {
+      "tag": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "tag"
+    ]
+  },
+  "UpdatesSettings": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "checkEveryMinutes": {
+        "type": "integer",
+        "minimum": 15,
+        "maximum": 10080
+      },
+      "windows": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "days": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 7
+              }
+            },
+            "from": {
+              "type": "string",
+              "example": "03:00"
+            },
+            "to": {
+              "type": "string",
+              "example": "06:00"
+            }
+          },
+          "required": [
+            "days",
+            "from",
+            "to"
+          ]
+        }
+      },
+      "minAgeDays": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 90
+      },
+      "verifySeconds": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 7200
+      },
+      "deployTimeoutSeconds": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 7200
+      },
+      "defaultMode": {
+        "type": "string",
+        "enum": [
+          "commit",
+          "pr",
+          "pr_automerge"
+        ]
+      },
+      "forgejo": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "hasToken": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "token": {
+            "type": "string",
+            "writeOnly": true,
+            "description": "Solo escritura: ausente lo deja como está, vacío lo borra"
+          },
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "example": "alex/homelab"
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "hostPath": {
+                  "type": "string",
+                  "example": "/srv/stacks"
+                },
+                "repoPath": {
+                  "type": "string",
+                  "example": "stacks"
+                }
+              },
+              "required": [
+                "repo",
+                "branch",
+                "hostPath",
+                "repoPath"
+              ]
+            }
+          }
+        },
+        "required": [
+          "url",
+          "repos"
+        ]
+      },
+      "registries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "username": {
+              "type": "string"
+            },
+            "hasPassword": {
+              "type": "boolean",
+              "readOnly": true
+            },
+            "password": {
+              "type": "string",
+              "writeOnly": true,
+              "description": "Solo escritura: ausente lo deja como está, vacío lo borra"
+            }
+          },
+          "required": [
+            "host",
+            "username"
+          ]
+        }
+      },
+      "releaseNotes": {
+        "type": "object",
+        "properties": {
+          "github": {
+            "type": "boolean"
+          },
+          "hasGithubToken": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "githubToken": {
+            "type": "string",
+            "writeOnly": true,
+            "description": "Solo escritura: ausente lo deja como está, vacío lo borra"
+          }
+        },
+        "required": [
+          "github"
+        ]
+      },
+      "inPlace": {
+        "type": "boolean",
+        "description": "Permite actualizar en el sitio contenedores sin repo, a través de socket-proxy-updater"
+      }
+    },
+    "required": [
+      "enabled",
+      "checkEveryMinutes",
+      "windows",
+      "minAgeDays",
+      "verifySeconds",
+      "deployTimeoutSeconds",
+      "defaultMode",
+      "forgejo",
+      "registries",
+      "releaseNotes",
+      "inPlace"
+    ]
+  },
+  "UpdatesWidget": {
+    "type": "object",
+    "properties": {
+      "available": {
+        "type": "integer"
+      },
+      "awaiting": {
+        "type": "integer"
+      },
+      "inProgress": {
+        "type": "integer"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/UpdateItem"
+        }
+      }
+    },
+    "required": [
+      "available",
+      "awaiting",
+      "inProgress",
+      "items"
+    ]
+  },
+  "AiServerStats": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "model": { "type": "string" },
+          "loading": { "type": "boolean" },
+          "busy": { "type": "integer", "description": "Respuestas generándose ahora, la tuya incluida" },
+          "slots": { "type": "integer", "description": "Respuestas que genera a la vez" },
+          "tokensPerSec": { "type": "number", "description": "Velocidad de la última respuesta" },
+          "prefillMs": { "type": "number", "description": "Lo que tardó en leer la última petición" },
+          "cachedPct": { "type": "number", "description": "Parte de la última petición que ya tenía en caché" },
+          "vramUsed": { "type": "integer" },
+          "vramTotal": { "type": "integer" },
+          "device": { "type": "string" }
+        },
+        "required": ["model", "loading", "busy", "slots", "tokensPerSec", "prefillMs", "cachedPct", "vramUsed", "vramTotal", "device"]
+      },
+      { "type": "null" }
+    ]
+  },
+  "ChatStatus": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "provider": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "openai",
+              "anthropic",
+              "demo"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "model": {
+        "type": "string"
+      },
+      "endpoint": {
+        "type": "string",
+        "description": "Solo el host"
+      },
+      "source": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "person",
+              "auto"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reason": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "disabled",
+              "not_configured",
+              "airgap"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "tools": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "effect": {
+              "type": "boolean"
+            },
+            "destructive": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "title",
+            "effect",
+            "destructive"
+          ]
+        }
+      }
+    },
+    "required": [
+      "enabled",
+      "provider",
+      "model",
+      "endpoint",
+      "source",
+      "reason",
+      "tools"
+    ]
+  },
+  "ChatConversation": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "title": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "pending": {
+        "type": "integer",
+        "description": "Tarjetas de confirmación sin decidir"
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "createdAt",
+      "updatedAt",
+      "pending"
+    ]
+  },
+  "ChatAction": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "description": {
+        "type": "string",
+        "description": "La redacta Farranest a partir de la herramienta y sus argumentos"
+      },
+      "tainted": {
+        "type": "boolean",
+        "description": "El turno ya había leído datos no confiables"
+      },
+      "decidedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "description",
+      "tainted",
+      "decidedAt",
+      "result"
+    ]
+  },
+  "ChatToolCall": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "args": {
+        "type": "object"
+      },
+      "effect": {
+        "type": "boolean"
+      },
+      "destructive": {
+        "type": "boolean"
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "running",
+          "ran",
+          "failed",
+          "pending",
+          "confirmed",
+          "rejected",
+          "expired",
+          "approval"
+        ]
+      },
+      "summary": {
+        "type": "string"
+      },
+      "untrusted": {
+        "type": "boolean"
+      },
+      "action": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ChatAction"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "name",
+      "title",
+      "args",
+      "effect",
+      "destructive",
+      "state",
+      "summary",
+      "untrusted",
+      "action"
+    ]
+  },
+  "ChatMessage": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "role": {
+        "type": "string",
+        "enum": [
+          "user",
+          "assistant"
+        ]
+      },
+      "text": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "tools": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ChatToolCall"
+        }
+      },
+      "error": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "role",
+      "text",
+      "createdAt",
+      "tools",
+      "error"
+    ]
+  },
+  "ChatConversationDetail": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "title": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "pending": {
+        "type": "integer",
+        "description": "Tarjetas de confirmación sin decidir"
+      },
+      "messages": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ChatMessage"
+        }
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "createdAt",
+      "updatedAt",
+      "pending",
+      "messages"
+    ]
+  },
+  "ChatConversationInput": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "maxLength": 120
+      }
+    },
+    "required": []
+  },
+  "ChatSend": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      }
+    },
+    "required": [
+      "text"
+    ]
+  },
+  "ChatDecision": {
+    "type": "object",
+    "properties": {
+      "confirm": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "confirm"
+    ]
+  },
+  "AiTestResult": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "model": {
+        "type": "string"
+      },
+      "latencyMs": {
+        "type": "integer"
+      },
+      "tools": {
+        "type": "boolean",
+        "description": "El modelo usó una herramienta de prueba"
+      },
+      "at": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "error": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "ok",
+      "model",
+      "latencyMs",
+      "tools"
+    ]
+  },
+  "AiConnection": {
+    "type": "object",
+    "description": "Una conexión de IA de Ajustes › IA. La clave nunca sale: solo hasKey.",
+    "properties": {
+      "id": { "type": "string" },
+      "name": { "type": "string", "description": "Nombre que eligió una persona («Local», «Claude»)" },
+      "provider": { "type": "string", "enum": ["openai", "anthropic", "claude-code"] },
+      "baseUrl": { "type": "string", "description": "Vacía con anthropic (su API) y con claude-code" },
+      "model": { "type": "string" },
+      "hasKey": { "type": "boolean" },
+      "default": { "type": "boolean", "description": "La usan los agentes que no eligieron otra" },
+      "test": { "anyOf": [{ "$ref": "#/components/schemas/AiTestResult" }, { "type": "null" }], "description": "La última prueba; se borra al cambiar el servidor, el modelo o la clave" },
+      "agents": { "type": "array", "items": { "type": "string" }, "description": "Ids de los agentes que la eligieron (solo en /settings/ai/connections)" }
+    },
+    "required": ["id", "name", "provider", "baseUrl", "model", "hasKey", "default", "test"]
+  },
+  "AiConnectionInput": {
+    "type": "object",
+    "description": "Lo que no se manda no cambia. Solo con la sesión de una persona.",
+    "properties": {
+      "name": { "type": "string" },
+      "provider": { "type": "string", "enum": ["openai", "anthropic", "claude-code"] },
+      "baseUrl": { "type": "string", "description": "http(s)://…; vacía con anthropic y claude-code" },
+      "model": { "type": "string", "description": "Con claude-code, un alias (sonnet, opus, haiku) o un nombre completo" },
+      "key": { "type": "string", "description": "Clave de API, o con claude-code el token de `claude setup-token`. Sin mandar: se queda la guardada (solo en el mismo servidor y con el mismo tipo de clave); vacía: la quita" },
+      "default": { "type": "boolean", "description": "Pasa a ser la predeterminada (la primera lo es siempre)" }
+    }
+  },
+  "UpdateFix": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "runId": {
+        "type": "integer"
+      },
+      "containerId": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "proposed",
+          "pr_open",
+          "merged",
+          "closed",
+          "discarded",
+          "failed"
+        ]
+      },
+      "explanation": {
+        "type": "string"
+      },
+      "confidence": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      "model": {
+        "type": "string"
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "compose",
+                "env"
+              ]
+            },
+            "diff": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      " ",
+                      "-",
+                      "+"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "text"
+                ]
+              }
+            }
+          },
+          "required": [
+            "path",
+            "kind",
+            "diff"
+          ]
+        }
+      },
+      "pr": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "number": {
+                "type": "integer"
+              },
+              "url": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "number",
+              "url",
+              "state"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "error": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "runId",
+      "containerId",
+      "state",
+      "explanation",
+      "confidence",
+      "model",
+      "files",
+      "pr",
+      "createdAt",
+      "error"
+    ]
+  },
+  "HomelabSource": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "scan",
+          "agent",
+          "docker",
+          "caddyfile",
+          "uptime",
+          "inicio",
+          "rule",
+          "ai",
+          "person"
+        ]
+      },
+      "ref": {
+        "type": "string"
+      },
+      "at": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "kind",
+      "ref",
+      "at"
+    ]
+  },
+  "HomelabNode": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "internet",
+          "router",
+          "network",
+          "vpn",
+          "machine",
+          "container",
+          "unit",
+          "route",
+          "device",
+          "service"
+        ]
+      },
+      "layer": {
+        "type": "string",
+        "enum": [
+          "internet",
+          "network",
+          "machine",
+          "workload",
+          "route",
+          "device"
+        ]
+      },
+      "label": {
+        "type": "string"
+      },
+      "sublabel": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "aiLabel": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "machineId": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "zone": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "up",
+          "down",
+          "degraded",
+          "paused",
+          "off",
+          "unknown"
+        ]
+      },
+      "statusText": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "props": {
+        "type": "object"
+      },
+      "sources": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HomelabSource"
+        }
+      },
+      "link": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "pinned": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "changedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "layer",
+      "label",
+      "sublabel",
+      "aiLabel",
+      "machineId",
+      "zone",
+      "status",
+      "statusText",
+      "props",
+      "sources",
+      "link",
+      "pinned",
+      "changedAt"
+    ]
+  },
+  "HomelabEdge": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "uplink",
+          "member",
+          "hosts",
+          "runs",
+          "publishes",
+          "routes_to",
+          "proxies",
+          "depends_on",
+          "network_of",
+          "vpn",
+          "references",
+          "uses"
+        ]
+      },
+      "label": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "inferred": {
+        "type": "boolean"
+      },
+      "confidence": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "why": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "sources": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HomelabSource"
+        }
+      }
+    },
+    "required": [
+      "id",
+      "from",
+      "to",
+      "kind",
+      "label",
+      "inferred",
+      "confidence",
+      "why",
+      "sources"
+    ]
+  },
+  "HomelabZone": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "nodeIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "fact",
+          "ai"
+        ]
+      },
+      "confidence": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "why": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "name",
+      "description",
+      "nodeIds",
+      "source",
+      "confidence",
+      "why"
+    ]
+  },
+  "HomelabGraph": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "integer"
+      },
+      "builtAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "summary": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "text",
+              "model",
+              "at"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "ai": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "off",
+              "idle",
+              "running",
+              "error"
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "model",
+          "at",
+          "error"
+        ]
+      },
+      "zones": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HomelabZone"
+        }
+      },
+      "nodes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HomelabNode"
+        }
+      },
+      "edges": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HomelabEdge"
+        }
+      }
+    },
+    "required": [
+      "version",
+      "builtAt",
+      "summary",
+      "ai",
+      "zones",
+      "nodes",
+      "edges"
+    ]
+  },
+  "HomelabChange": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "at": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "node_added",
+          "node_removed",
+          "status_changed",
+          "label_changed",
+          "edge_added",
+          "edge_removed"
+        ]
+      },
+      "nodeId": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "edgeId": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "label": {
+        "type": "string"
+      },
+      "from": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "to": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "summary": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "at",
+      "kind",
+      "nodeId",
+      "edgeId",
+      "label",
+      "from",
+      "to",
+      "summary"
+    ]
+  },
+  "HomelabDiff": {
+    "type": "object",
+    "properties": {
+      "since": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "until": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "added": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HomelabNode"
+        }
+      },
+      "removed": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HomelabNode"
+        }
+      },
+      "changed": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "node": {
+              "$ref": "#/components/schemas/HomelabNode"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "node",
+            "from",
+            "to"
+          ]
+        }
+      },
+      "edgesAdded": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HomelabEdge"
+        }
+      },
+      "edgesRemoved": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HomelabEdge"
+        }
+      }
+    },
+    "required": [
+      "since",
+      "until",
+      "added",
+      "removed",
+      "changed",
+      "edgesAdded",
+      "edgesRemoved"
+    ]
+  },
+  "HomelabNodeDetail": {
+    "type": "object",
+    "properties": {
+      "node": {
+        "$ref": "#/components/schemas/HomelabNode"
+      },
+      "edges": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HomelabEdge"
+        }
+      },
+      "neighbors": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HomelabNode"
+        }
+      },
+      "impact": {
+        "type": "object",
+        "properties": {
+          "nodeIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nodeIds",
+          "text"
+        ]
+      },
+      "changes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HomelabChange"
+        }
+      }
+    },
+    "required": [
+      "node",
+      "edges",
+      "neighbors",
+      "impact",
+      "changes"
+    ]
+  },
+  "HomelabPositions": {
+    "type": "object",
+    "properties": {
+      "positions": {
+        "type": "object",
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "required": [
+      "positions"
+    ]
+  },
+  "HomelabHosts": {
+    "type": "object",
+    "properties": {
+      "hosts": {
+        "type": "object",
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "parent": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "parent"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "required": [
+      "hosts"
+    ]
+  },
+  "PilotPolicy": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "ask",
+          "never"
+        ]
+      },
+      "default": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "ask",
+          "never"
+        ]
+      },
+      "locked": {
+        "type": "boolean"
+      },
+      "lockedReason": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reversible": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "description",
+      "mode",
+      "default",
+      "locked",
+      "lockedReason",
+      "reversible"
+    ]
+  },
+  "PilotStatus": {
+    "type": "object",
+    "properties": {
+      "paused": {
+        "type": "boolean"
+      },
+      "maxPerHour": {
+        "type": "integer"
+      },
+      "usedThisHour": {
+        "type": "integer"
+      },
+      "useAI": {
+        "type": "boolean"
+      },
+      "allowExternalAI": {
+        "type": "boolean"
+      },
+      "ai": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "local": {
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "local",
+          "model"
+        ]
+      },
+      "policies": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PilotPolicy"
+        }
+      },
+      "digest": {
+        "type": "object",
+        "properties": {
+          "daily": {
+            "type": "boolean"
+          },
+          "weekly": {
+            "type": "boolean"
+          },
+          "at": {
+            "type": "string"
+          },
+          "weekday": {
+            "type": "integer"
+          },
+          "lastDailyAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastWeeklyAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "daily",
+          "weekly",
+          "at",
+          "weekday",
+          "lastDailyAt",
+          "lastWeeklyAt"
+        ]
+      },
+      "counts": {
+        "type": "object",
+        "properties": {
+          "today": {
+            "type": "integer"
+          },
+          "week": {
+            "type": "integer"
+          },
+          "awaiting": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "today",
+          "week",
+          "awaiting",
+          "failed"
+        ]
+      }
+    },
+    "required": [
+      "paused",
+      "maxPerHour",
+      "usedThisHour",
+      "useAI",
+      "allowExternalAI",
+      "ai",
+      "policies",
+      "digest",
+      "counts"
+    ]
+  },
+  "PilotSettingsInput": {
+    "type": "object",
+    "properties": {
+      "paused": {
+        "type": "boolean"
+      },
+      "maxPerHour": {
+        "type": "integer"
+      },
+      "useAI": {
+        "type": "boolean"
+      },
+      "allowExternalAI": {
+        "type": "boolean"
+      },
+      "policies": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "ask",
+            "never"
+          ]
+        }
+      },
+      "digest": {
+        "type": "object",
+        "properties": {
+          "daily": {
+            "type": "boolean"
+          },
+          "weekly": {
+            "type": "boolean"
+          },
+          "at": {
+            "type": "string"
+          },
+          "weekday": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      }
+    },
+    "required": []
+  },
+  "PilotAction": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "action": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "rule",
+          "ai"
+        ]
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "ask"
+        ]
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "applying",
+          "verifying",
+          "done",
+          "failed",
+          "undone",
+          "awaiting",
+          "rejected",
+          "skipped"
+        ]
+      },
+      "note": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "appliedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "verifiedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "undoable": {
+        "type": "boolean"
+      },
+      "reviewId": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "link": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "action",
+      "target",
+      "title",
+      "reason",
+      "source",
+      "mode",
+      "state",
+      "note",
+      "createdAt",
+      "appliedAt",
+      "verifiedAt",
+      "result",
+      "undoable",
+      "reviewId",
+      "link"
+    ]
+  },
+  "PilotDigest": {
+    "type": "object",
+    "properties": {
+      "period": {
+        "type": "string",
+        "enum": [
+          "day",
+          "week"
+        ]
+      },
+      "from": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "to": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "text": {
+        "type": "string"
+      },
+      "empty": {
+        "type": "boolean"
+      },
+      "changes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "summary": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "at",
+            "summary"
+          ]
+        }
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PilotAction"
+        }
+      },
+      "awaiting": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "title"
+          ]
+        }
+      },
+      "incidents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "monitorName": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "endedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "monitorName",
+            "startedAt",
+            "endedAt"
+          ]
+        }
+      }
+    },
+    "required": [
+      "period",
+      "from",
+      "to",
+      "text",
+      "empty",
+      "changes",
+      "actions",
+      "awaiting",
+      "incidents"
+    ]
+  },
+  "SmartView": {
+    "type": "object",
+    "description": "Salud de los discos de una máquina. Los avisos los da el monitor «smart» de cada disco.",
+    "properties": {
+      "disks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "device": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "sat",
+                "scsi",
+                "nvme",
+                "mmc"
+              ]
+            },
+            "model": {
+              "type": "string"
+            },
+            "serial": {
+              "type": "string"
+            },
+            "firmware": {
+              "type": "string"
+            },
+            "capacityBytes": {
+              "type": "integer"
+            },
+            "rotationRpm": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "health": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "failed"
+              ]
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "tempC": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "powerOnHours": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "powerCycles": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "counters": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer"
+              }
+            },
+            "selfTest": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "result": {
+                  "type": "string"
+                },
+                "passed": {
+                  "type": "boolean"
+                },
+                "hours": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "attributes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "integer"
+                  },
+                  "worst": {
+                    "type": "integer"
+                  },
+                  "thresh": {
+                    "type": "integer"
+                  },
+                  "raw": {
+                    "type": "string"
+                  },
+                  "failing": {
+                    "type": "string"
+                  },
+                  "prefail": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "updatedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "monitorId": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "history": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "t": {
+                    "type": "integer"
+                  },
+                  "tempC": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "counters": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "Job": {
+    "type": "object",
+    "description": "Tarea programada de copia o de actualización, leída de systemd, PVE o PBS sin tocarla. Su monitor «job» avisa si falla, si se atrasa más de su periodo y medio, o si tarda mucho más o mucho menos de lo normal.",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "machineId": {
+        "type": "integer"
+      },
+      "machineName": {
+        "type": "string"
+      },
+      "machineStatus": {
+        "type": "string"
+      },
+      "jobId": {
+        "type": "string",
+        "description": "systemd:<unidad>, vzdump:<vmid> o pbs:<tipo>:<datastore>"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "backup",
+          "update"
+        ]
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "systemd",
+          "pve",
+          "pbs"
+        ]
+      },
+      "tool": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "unit": {
+        "type": "string"
+      },
+      "schedule": {
+        "type": "string"
+      },
+      "next": {
+        "type": "integer",
+        "description": "Próxima ejecución, ms Unix; ausente si no se sabe"
+      },
+      "runnable": {
+        "type": "boolean"
+      },
+      "periodSec": {
+        "type": "integer",
+        "description": "Cada cuánto suele ejecutarse; 0 si no se sabe"
+      },
+      "usualSec": {
+        "type": "integer",
+        "description": "Duración habitual (mediana de las últimas buenas)"
+      },
+      "seenAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "monitorId": {
+        "type": "integer"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "up",
+          "degraded",
+          "down",
+          "maintenance",
+          "paused",
+          "unknown",
+          "off"
+        ]
+      },
+      "message": {
+        "type": "string"
+      },
+      "last": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Id de invocación de systemd o UPID de la tarea"
+              },
+              "start": {
+                "type": "integer",
+                "description": "Inicio, ms Unix"
+              },
+              "end": {
+                "type": "integer",
+                "description": "Fin, ms Unix; ausente mientras corre"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "warning",
+                  "failed",
+                  "running"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "description": "Por qué falló o avisó, con la última línea del registro (dato no confiable)"
+              },
+              "restic": {
+                "type": "object",
+                "properties": {
+                  "snapshots": {
+                    "type": "integer"
+                  },
+                  "files": {
+                    "type": "integer"
+                  },
+                  "processedBytes": {
+                    "type": "integer"
+                  },
+                  "addedBytes": {
+                    "type": "integer"
+                  },
+                  "storedBytes": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "required": [
+              "id",
+              "start",
+              "result"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "lastOk": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Id de invocación de systemd o UPID de la tarea"
+              },
+              "start": {
+                "type": "integer",
+                "description": "Inicio, ms Unix"
+              },
+              "end": {
+                "type": "integer",
+                "description": "Fin, ms Unix; ausente mientras corre"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "warning",
+                  "failed",
+                  "running"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "description": "Por qué falló o avisó, con la última línea del registro (dato no confiable)"
+              },
+              "restic": {
+                "type": "object",
+                "properties": {
+                  "snapshots": {
+                    "type": "integer"
+                  },
+                  "files": {
+                    "type": "integer"
+                  },
+                  "processedBytes": {
+                    "type": "integer"
+                  },
+                  "addedBytes": {
+                    "type": "integer"
+                  },
+                  "storedBytes": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "required": [
+              "id",
+              "start",
+              "result"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "runs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id de invocación de systemd o UPID de la tarea"
+            },
+            "start": {
+              "type": "integer",
+              "description": "Inicio, ms Unix"
+            },
+            "end": {
+              "type": "integer",
+              "description": "Fin, ms Unix; ausente mientras corre"
+            },
+            "result": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "warning",
+                "failed",
+                "running"
+              ]
+            },
+            "message": {
+              "type": "string",
+              "description": "Por qué falló o avisó, con la última línea del registro (dato no confiable)"
+            },
+            "restic": {
+              "type": "object",
+              "properties": {
+                "snapshots": {
+                  "type": "integer"
+                },
+                "files": {
+                  "type": "integer"
+                },
+                "processedBytes": {
+                  "type": "integer"
+                },
+                "addedBytes": {
+                  "type": "integer"
+                },
+                "storedBytes": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "required": [
+            "id",
+            "start",
+            "result"
+          ]
+        }
+      }
+    },
+    "required": [
+      "id",
+      "machineId",
+      "jobId",
+      "kind",
+      "title",
+      "status",
+      "runs"
+    ]
+  },
+  "BackupsView": {
+    "type": "object",
+    "description": "Página Copias: tareas de copia y almacenes de Proxmox Backup Server.",
+    "properties": {
+      "jobs": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Job"
+        }
+      },
+      "stores": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "pbs"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "totalBytes": {
+              "type": "integer"
+            },
+            "usedBytes": {
+              "type": "integer"
+            },
+            "gc": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "integer"
+                },
+                "indexBytes": {
+                  "type": "integer"
+                },
+                "diskBytes": {
+                  "type": "integer"
+                },
+                "removedBytes": {
+                  "type": "integer"
+                },
+                "pendingBytes": {
+                  "type": "integer"
+                },
+                "stillBad": {
+                  "type": "integer"
+                }
+              }
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ns": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "vm",
+                      "ct",
+                      "host"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer"
+                  },
+                  "first": {
+                    "type": "integer"
+                  },
+                  "last": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "machineId": {
+              "type": "integer"
+            },
+            "machineName": {
+              "type": "string"
+            },
+            "updatedAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        }
+      },
+      "errors": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": "Lo que el agente de cada máquina no pudo leer"
+      }
+    },
+    "required": [
+      "jobs",
+      "stores"
+    ]
+  },
+  "MachinePackages": {
+    "type": "object",
+    "description": "Paquetes del sistema de una máquina. Farranest solo los lee: instalar lo hacen las tareas de actualización de la propia máquina.",
+    "properties": {
+      "machineId": {
+        "type": "integer"
+      },
+      "machineName": {
+        "type": "string"
+      },
+      "machineStatus": {
+        "type": "string"
+      },
+      "os": {
+        "type": "string"
+      },
+      "osVersion": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "reported": {
+        "type": "boolean"
+      },
+      "manager": {
+        "type": "string"
+      },
+      "listsAt": {
+        "type": "integer",
+        "description": "Última actualización de las listas de paquetes, ms Unix"
+      },
+      "pending": {
+        "type": "integer"
+      },
+      "security": {
+        "type": "integer"
+      },
+      "rebootRequired": {
+        "type": "boolean"
+      },
+      "kernel": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "string"
+          },
+          "newest": {
+            "type": "string"
+          }
+        }
+      },
+      "lastRun": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "integer"
+              },
+              "end": {
+                "type": "integer"
+              },
+              "command": {
+                "type": "string"
+              },
+              "requestedBy": {
+                "type": "string"
+              },
+              "upgraded": {
+                "type": "integer"
+              },
+              "installed": {
+                "type": "integer"
+              },
+              "removed": {
+                "type": "integer"
+              },
+              "packages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "error": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "updateJobs": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Job"
+        }
+      }
+    },
+    "required": [
+      "machineId",
+      "reported",
+      "pending",
+      "security",
+      "rebootRequired"
+    ]
+  },
+  "MachinePackagesDetail": {
+    "type": "object",
+    "description": "Paquetes pendientes de una máquina y su historial de apt de un año (lo más nuevo primero).",
+    "properties": {
+      "machineId": {
+        "type": "integer"
+      },
+      "machineName": {
+        "type": "string"
+      },
+      "machineStatus": {
+        "type": "string"
+      },
+      "os": {
+        "type": "string"
+      },
+      "osVersion": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "reported": {
+        "type": "boolean"
+      },
+      "manager": {
+        "type": "string"
+      },
+      "listsAt": {
+        "type": "integer",
+        "description": "Última actualización de las listas de paquetes, ms Unix"
+      },
+      "pending": {
+        "type": "integer"
+      },
+      "security": {
+        "type": "integer"
+      },
+      "rebootRequired": {
+        "type": "boolean"
+      },
+      "kernel": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "string"
+          },
+          "newest": {
+            "type": "string"
+          }
+        }
+      },
+      "lastRun": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "integer"
+              },
+              "end": {
+                "type": "integer"
+              },
+              "command": {
+                "type": "string"
+              },
+              "requestedBy": {
+                "type": "string"
+              },
+              "upgraded": {
+                "type": "integer"
+              },
+              "installed": {
+                "type": "integer"
+              },
+              "removed": {
+                "type": "integer"
+              },
+              "packages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "error": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "updateJobs": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Job"
+        }
+      },
+      "pendingPkgs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            },
+            "origin": {
+              "type": "string"
+            },
+            "security": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "rebootPkgs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "history": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "integer"
+            },
+            "end": {
+              "type": "integer"
+            },
+            "command": {
+              "type": "string"
+            },
+            "requestedBy": {
+              "type": "string"
+            },
+            "upgraded": {
+              "type": "integer"
+            },
+            "installed": {
+              "type": "integer"
+            },
+            "removed": {
+              "type": "integer"
+            },
+            "packages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "machineId",
+      "reported",
+      "pending",
+      "security",
+      "rebootRequired"
+    ]
+  },
+  "Task": {
+    "type": "object",
+    "description": "Tarea de Farranest: un script que systemd ejecuta como root con un horario, en una máquina. Sus ejecuciones salen como un Job con task=<name>.",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "machineId": {
+        "type": "integer"
+      },
+      "machineName": {
+        "type": "string"
+      },
+      "machineStatus": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string",
+        "description": "Minúsculas, cifras y guiones; las unidades son farranest-task-<name>.*"
+      },
+      "title": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "backup",
+          "update",
+          "task"
+        ]
+      },
+      "schedule": {
+        "type": "string",
+        "description": "Calendario de systemd («*-*-* 05:00:00»), «every 5m» (desde cada inicio), «after 30m» (desde cada fin), «boot» (una vez al arrancar; aplicarla no la ejecuta), «path /carpeta» (cuando la carpeta tenga algo) o «manual» (solo al lanzarla)"
+      },
+      "persistent": {
+        "type": "boolean"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "timeout": {
+        "type": "string",
+        "description": "TimeoutStartSec: «4h», «infinity»; por defecto 6h"
+      },
+      "requires": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "requiresMounts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Rutas cuyos montajes necesita (RequiresMountsFor=), como /mnt/storage"
+      },
+      "script": {
+        "type": "string",
+        "description": "bash, se ejecuta como root"
+      },
+      "replaces": {
+        "type": "string",
+        "description": "Unidad .service hecha a mano que sustituye: lo que la arrancaba (su timer, su .path o el arranque) se para al aplicar la tarea"
+      },
+      "plan": {
+        "$ref": "#/components/schemas/BackupPlan"
+      },
+      "version": {
+        "type": "integer"
+      },
+      "applied": {
+        "type": "boolean"
+      },
+      "applyError": {
+        "type": "string"
+      },
+      "updatedBy": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "jobId": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "id",
+      "machineId",
+      "name",
+      "title",
+      "kind",
+      "schedule",
+      "enabled",
+      "version",
+      "applied"
+    ]
+  },
+  "TaskDetail": {
+    "type": "object",
+    "properties": {
+      "task": {
+        "$ref": "#/components/schemas/Task"
+      },
+      "versions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "type": "integer"
+            },
+            "by": {
+              "type": "string"
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        }
+      }
+    },
+    "required": [
+      "task",
+      "versions"
+    ]
+  },
+  "TaskInput": {
+    "type": "object",
+    "description": "machineId solo al crear; el nombre no cambia después.",
+    "properties": {
+      "machineId": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string",
+        "description": "Minúsculas, cifras y guiones; las unidades son farranest-task-<name>.*"
+      },
+      "title": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "backup",
+          "update",
+          "task"
+        ]
+      },
+      "schedule": {
+        "type": "string",
+        "description": "Calendario de systemd («*-*-* 05:00:00»), «every 5m» (desde cada inicio), «after 30m» (desde cada fin), «boot» (una vez al arrancar; aplicarla no la ejecuta), «path /carpeta» (cuando la carpeta tenga algo) o «manual» (solo al lanzarla)"
+      },
+      "persistent": {
+        "type": "boolean"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "timeout": {
+        "type": "string",
+        "description": "TimeoutStartSec: «4h», «infinity»; por defecto 6h"
+      },
+      "requires": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "requiresMounts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Rutas cuyos montajes necesita (RequiresMountsFor=), como /mnt/storage"
+      },
+      "script": {
+        "type": "string",
+        "description": "bash, se ejecuta como root; con plan lo escribe Farranest y el que se envíe se ignora"
+      },
+      "replaces": {
+        "type": "string",
+        "description": "Unidad .service hecha a mano que sustituye: lo que la arrancaba (su timer, su .path o el arranque) se para al aplicar la tarea"
+      },
+      "plan": {
+        "$ref": "#/components/schemas/BackupPlan"
+      }
+    },
+    "required": [
+      "name",
+      "title",
+      "kind",
+      "schedule"
+    ]
+  },
+  "BackupPlan": {
+    "type": "object",
+    "description": "Copia de restic definida por lo que guarda: Farranest escribe el script de la tarea a partir del plan.",
+    "properties": {
+      "repo": {
+        "type": "integer",
+        "description": "Id del repositorio de Farranest (de la misma máquina) adonde va la copia"
+      },
+      "tag": {
+        "type": "string",
+        "description": "Etiqueta de sus instantáneas (minúsculas, cifras y guiones): la usan la retención y las comprobaciones"
+      },
+      "paths": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Rutas absolutas que copiar"
+      },
+      "exclude": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Patrones de restic --exclude"
+      },
+      "sqlite": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Bases SQLite en uso: se copian con su API de backup, se comprueban y se guarda la copia"
+      },
+      "required": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Ficheros que tienen que estar en cada instantánea nueva, o la copia falla"
+      },
+      "keep": {
+        "type": "object",
+        "description": "Retención (restic forget); todo a 0 guarda todas",
+        "properties": {
+          "daily": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "weekly": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "monthly": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "yearly": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          }
+        }
+      },
+      "readDataOn": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 7,
+        "description": "Día (1 lunes … 7 domingo) en que la comprobación lee todos los datos; 0 = ninguno"
+      },
+      "waitLock": {
+        "type": "string",
+        "description": "Cerrojo bajo /run/lock que la copia espera (hasta 50 min), p. ej. el de las actualizaciones"
+      }
+    },
+    "required": [
+      "repo",
+      "tag",
+      "paths",
+      "keep"
+    ]
+  },
+  "Repo": {
+    "type": "object",
+    "description": "Repositorio de restic que Farranest lee por el agente de su máquina. La contraseña no sale de la máquina: Farranest solo guarda la ruta del fichero.",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "machineId": {
+        "type": "integer"
+      },
+      "machineName": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "passwordFile": {
+        "type": "string"
+      },
+      "options": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "lock": {
+        "type": "string"
+      },
+      "stats": {
+        "type": "object",
+        "properties": {
+          "totalSize": {
+            "type": "integer"
+          },
+          "totalUncompressedSize": {
+            "type": "integer"
+          },
+          "compressionRatio": {
+            "type": "number"
+          },
+          "snapshots": {
+            "type": "integer"
+          }
+        }
+      },
+      "snapshots": {
+        "type": "integer"
+      },
+      "lastSnapshot": {
+        "type": "object"
+      },
+      "readAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "readError": {
+        "type": "string"
+      },
+      "check": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "done",
+              "failed"
+            ]
+          },
+          "started": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "check": {
+            "type": "object"
+          },
+          "restore": {
+            "type": "object"
+          },
+          "args": {
+            "type": "object"
+          }
+        }
+      },
+      "restores": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "running",
+                "done",
+                "failed"
+              ]
+            },
+            "started": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "ended": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "error": {
+              "type": "string"
+            },
+            "by": {
+              "type": "string"
+            },
+            "check": {
+              "type": "object"
+            },
+            "restore": {
+              "type": "object"
+            },
+            "args": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "refreshing": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "machineId",
+      "name",
+      "url",
+      "snapshots",
+      "restores"
+    ]
+  },
+  "RepoInput": {
+    "type": "object",
+    "properties": {
+      "machineId": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string",
+        "description": "rclone:<remoto>:<ruta>, sftp:<usuario>@<host>:/<ruta> o una ruta absoluta"
+      },
+      "passwordFile": {
+        "type": "string",
+        "description": "Ruta del fichero con la contraseña, en la máquina"
+      },
+      "options": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "rclone.connections=1..8"
+        }
+      },
+      "lock": {
+        "type": "string",
+        "description": "Fichero bajo /run/lock que se bloquea mientras restic usa el repositorio"
+      }
+    },
+    "required": [
+      "machineId",
+      "name",
+      "url",
+      "passwordFile"
+    ]
+  },
+  "Agent": {
+    "type": "object",
+    "description": "Un agente de IA de Farranest (internal/perfiles).",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "actualizaciones, inventario o asistente (los de antes del 3 dic 2026 dan 404 diciendo dónde están)"
+      },
+      "title": {
+        "type": "string"
+      },
+      "purpose": {
+        "type": "string"
+      },
+      "toolsNote": {
+        "type": "string",
+        "description": "Qué herramientas tiene"
+      },
+      "tools": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Nombres de sus herramientas; las del chat son las MCP de quien pregunta"
+      },
+      "modes": {
+        "type": "array",
+        "description": "Sus tareas. Cada llamada es de un modo, con su contrato fijo.",
+        "items": {
+          "$ref": "#/components/schemas/AgentMode"
+        }
+      },
+      "model": {
+        "type": "object",
+        "description": "La conexión de Ajustes › IA que usa el agente: la que eligió o la predeterminada. La clave nunca sale.",
+        "properties": {
+          "connection": { "anyOf": [{ "type": "string" }, { "type": "null" }], "description": "Id de la conexión; null: no hay ninguna" },
+          "connectionName": { "type": "string" },
+          "chosen": { "type": "boolean", "description": "El agente la eligió; si no, sigue a la predeterminada" },
+          "default": { "type": "boolean", "description": "Es la conexión predeterminada de Farranest" },
+          "ownModel": { "type": "boolean", "description": "Usa otro modelo en esa conexión" },
+          "enabled": {
+            "type": "boolean",
+            "description": "Ajustes › IA está activada: el interruptor es para todos los agentes"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "hasKey": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connection",
+          "connectionName",
+          "chosen",
+          "default",
+          "ownModel",
+          "enabled",
+          "provider",
+          "baseUrl",
+          "model",
+          "hasKey"
+        ]
+      },
+      "autonomy": {
+        "type": "string",
+        "enum": [
+          "propone",
+          "automatico"
+        ],
+        "description": "Hasta dónde puede llegar. Hoy solo existe «propone»: «automatico» se guarda con la versión pero nada actúa solo todavía."
+      },
+      "modified": {
+        "type": "boolean",
+        "description": "Su criterio no es el original"
+      },
+      "version": {
+        "type": "integer",
+        "description": "0: nunca cambiado"
+      },
+      "updatedBy": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "updatedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "activity": {
+        "type": "object",
+        "description": "Resumen de su actividad",
+        "properties": {
+          "today": {
+            "type": "integer",
+            "description": "Llamadas de hoy (hora local)"
+          },
+          "week": {
+            "type": "integer",
+            "description": "Llamadas en los últimos 7 días"
+          },
+          "errors": {
+            "type": "integer",
+            "description": "Llamadas con error en los últimos 7 días"
+          },
+          "corrections": {
+            "type": "integer",
+            "description": "Correcciones de personas en los últimos 7 días"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentActivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "today",
+          "week",
+          "errors",
+          "corrections",
+          "last"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "purpose",
+      "toolsNote",
+      "tools",
+      "modes",
+      "model",
+      "autonomy",
+      "modified",
+      "version",
+      "activity"
+    ]
+  },
+  "AgentMode": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "when": {
+        "type": "string",
+        "description": "Cuándo actúa"
+      },
+      "output": {
+        "type": "string",
+        "description": "Adónde va lo que contesta"
+      },
+      "maxTokens": {
+        "type": "integer",
+        "description": "Tope de la respuesta"
+      },
+      "contract": {
+        "type": "string",
+        "description": "Parte fija del prompt de este modo: qué modo es, forma de la respuesta y reglas sobre los datos no confiables. Va al final."
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "when",
+      "output",
+      "maxTokens",
+      "contract"
+    ]
+  },
+  "AgentCall": {
+    "type": "object",
+    "description": "Lo que dijo y leyó una llamada de un agente. Datos no confiables.",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "description": "Id de la actividad"
+      },
+      "agent": {
+        "type": "string"
+      },
+      "mode": {
+        "type": "string"
+      },
+      "at": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "model": {
+        "type": "string"
+      },
+      "verdict": {
+        "type": "string"
+      },
+      "error": {
+        "type": "string"
+      },
+      "input": {
+        "type": "string",
+        "description": "Mensaje de entrada, sin el prompt de sistema"
+      },
+      "steps": {
+        "type": "array",
+        "description": "Herramientas usadas, en orden",
+        "items": {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "type": "string"
+            },
+            "args": {
+              "type": "string"
+            },
+            "result": {
+              "type": "string",
+              "description": "Recortado a 4000 caracteres"
+            }
+          },
+          "required": [
+            "tool",
+            "args",
+            "result"
+          ]
+        }
+      },
+      "output": {
+        "type": "string",
+        "description": "Respuesta final"
+      }
+    },
+    "required": [
+      "id",
+      "agent",
+      "mode",
+      "at",
+      "model",
+      "verdict",
+      "error",
+      "input",
+      "steps",
+      "output"
+    ]
+  },
+  "AgentActivity": {
+    "type": "object",
+    "description": "Una llamada de un agente (type call) o una corrección de una persona (type correction).",
+    "properties": {
+      "type": {
+        "type": "string",
+        "enum": [
+          "call",
+          "correction"
+        ]
+      },
+      "id": {
+        "type": "integer"
+      },
+      "at": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "mode": {
+        "type": "string"
+      },
+      "subject": {
+        "type": "string",
+        "description": "Sobre qué, para una persona; en una corrección, qué hizo la persona"
+      },
+      "link": {
+        "type": "string",
+        "description": "Ruta de la web del objeto ('' si no hay)"
+      },
+      "model": {
+        "type": "string",
+        "description": "Modelo usado; «reglas»: decidieron las reglas de Farranest sin IA"
+      },
+      "durationMs": {
+        "type": "integer"
+      },
+      "verdict": {
+        "type": "string"
+      },
+      "error": {
+        "type": "string"
+      },
+      "corrected": {
+        "type": "boolean",
+        "description": "Una persona corrigió esta llamada"
+      },
+      "by": {
+        "type": "string",
+        "description": "Corrección: quién"
+      },
+      "kind": {
+        "type": "string",
+        "description": "Corrección: aplicada_en_espera | arreglo_descartado"
+      },
+      "activityId": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Corrección: la llamada corregida"
+      }
+    },
+    "required": [
+      "type",
+      "id",
+      "at",
+      "mode",
+      "subject",
+      "link",
+      "model",
+      "durationMs",
+      "verdict",
+      "error",
+      "corrected",
+      "by",
+      "kind",
+      "activityId"
+    ]
+  },
+  "AgentDetail": {
+    "allOf": [
+      {
+        "$ref": "#/components/schemas/Agent"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "criterio": {
+            "type": "string",
+            "description": "Parte editable del prompt (el original si no se ha cambiado)"
+          },
+          "originalCriterio": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer"
+                },
+                "by": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "original": {
+                  "type": "boolean",
+                  "description": "Con el criterio original"
+                },
+                "model": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "Conexión elegida («Claude» · opus); null: la predeterminada"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "autonomy": {
+                  "type": "string",
+                  "enum": [
+                    "propone",
+                    "automatico"
+                  ]
+                }
+              }
+            },
+            "description": "Versiones guardadas, la más nueva primero"
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentActivity"
+            },
+            "description": "Las 20 últimas llamadas y correcciones, la más nueva primero"
+          }
+        },
+        "required": [
+          "criterio",
+          "originalCriterio",
+          "versions",
+          "recent"
+        ]
+      }
+    ]
+  },
+  "AgentVersion": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "integer"
+      },
+      "by": {
+        "type": "string"
+      },
+      "at": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "note": {
+        "type": "string"
+      },
+      "original": {
+        "type": "boolean"
+      },
+      "criterio": {
+        "type": "string"
+      },
+      "model": {
+        "anyOf": [
+          {
+            "type": "object",
+            "description": "La conexión que eligió esa versión; null: la predeterminada",
+            "properties": {
+              "connection": {
+                "type": "string"
+              },
+              "connectionName": {
+                "type": "string",
+                "description": "Vacío si la conexión ya no existe"
+              },
+              "model": {
+                "type": "string",
+                "description": "Otro modelo en esa conexión; vacío: el de la conexión"
+              }
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "autonomy": {
+        "type": "string",
+        "enum": [
+          "propone",
+          "automatico"
+        ]
+      }
+    },
+    "required": [
+      "version",
+      "by",
+      "note",
+      "original",
+      "criterio"
+    ]
+  },
+  "AgentInput": {
+    "type": "object",
+    "description": "Lo que no se manda no cambia. Con una clave de API espera la aprobación de una persona, que ve el diff.",
+    "properties": {
+      "criterio": {
+        "type": "string",
+        "description": "Criterio nuevo (no vacío, hasta 32 KB)"
+      },
+      "original": {
+        "type": "boolean",
+        "description": "El criterio vuelve al original de Farranest"
+      },
+      "model": {
+        "anyOf": [
+          {
+            "type": "object",
+            "description": "Una conexión de Ajustes › IA que ya existe; null: la predeterminada. Sin servidor ni clave: son de la conexión.",
+            "additionalProperties": false,
+            "properties": {
+              "connection": {
+                "type": "string",
+                "description": "Id de la conexión (de /settings/ai/connections)"
+              },
+              "model": {
+                "type": "string",
+                "description": "Otro modelo en esa conexión; vacío: el de la conexión"
+              }
+            },
+            "required": [
+              "connection"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "autonomy": {
+        "type": "string",
+        "enum": [
+          "propone",
+          "automatico"
+        ],
+        "description": "Hoy solo actúa «propone». Con una clave, como todo cambio, espera aprobación."
+      },
+      "note": {
+        "type": "string",
+        "description": "Por qué (sale en las versiones y en la aprobación)"
+      }
+    }
+  }
+}

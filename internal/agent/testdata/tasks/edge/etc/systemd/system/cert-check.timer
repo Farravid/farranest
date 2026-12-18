@@ -1,0 +1,8 @@
+[Unit]
+Description=Certificate check every six hours
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=6h
+AccuracySec=1min
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,882 @@
+// Package pilot is Farranest's autopilot (ARCHITECTURE.md, «Fase 8: Piloto
+// automático»): it watches what happens, proposes reversible actions, applies
+// them when the person's policy allows, verifies them, writes its reasoning
+// to the audit and undoes what didn't work. It acts only through caller.Doer,
+// like any API client, and nothing it does is destructive or leaves home.
+package pilot
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/pilotgate"
+	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/settings"
+)
+
+// Actor is the audit actor of the pilot's reasoning entries.
+const Actor = "piloto"
+
+// Pilot is the engine. It implements pilotgate.Gate.
+type Pilot struct {
+	DB       *sql.DB
+	Doer     caller.Doer
+	Settings func() settings.Pilot
+	// Update changes the pilot's settings (people only, from the web) and
+	// returns the previous configuration for the audit's undo.
+	Update   func(ctx context.Context, fn func(*settings.Pilot) error) (prev any, err error)
+	Review   *review.Store
+	Audit    *audit.Log
+	Notify   func(notify.Notification)
+	Publish  func(typ string, data any)
+	Log      *slog.Logger
+	Now      func() time.Time
+	Location func() *time.Location
+	// Labels returns a container's labels ("1:sonarr"), for farranest.pilot=off.
+	Labels func(containerID string) map[string]string
+	// AI returns the suggester when the pilot may use the AI, and what to say
+	// about it in the status.
+	AI func() (Suggester, AIInfo)
+	// PublicURL is used for the ntfy «abrir» button.
+	PublicURL func() string
+	// ProxyHosts are the hosts the proxy serves now (Caddy, Caddyfile), to
+	// see routes that went away.
+	ProxyHosts func() map[string]bool
+	// Composes: where the compose files of the containers running now live,
+	// by container id «<machineId>:<name>» (from their com.docker.compose.*
+	// labels).
+	Composes func() map[string]ComposeLoc
+	// LocalMachine is the hub's own machine: a container monitor without a
+	// machine watches a container there.
+	LocalMachine func() int64
+	// ComposeKept: whether one of loc's files is still on its machine; known
+	// is false when it can't tell (agent offline, outside compose.roots).
+	ComposeKept func(ctx context.Context, loc ComposeLoc) (kept, known bool)
+	// Subscribe follows the hub's events, to react when something changes.
+	Subscribe func() (<-chan events.Event, func())
+	// Changes are the homelab map's changes since a moment, for the digest.
+	Changes func(ctx context.Context, since time.Time) []DigestChange
+	// Defer says an AI agent has this incident in hand (the vigilante, with
+	// the AI on): runbooks.on_alert leaves it to the agent's decision, which
+	// comes through the same action. Nil: the rule always decides.
+	Defer func(ctx context.Context, incidentID int64) bool
+	// Overridden hears a person reject or undo an action; for those an AI
+	// agent asked for, it is a correction of that agent.
+	Overridden func(ctx context.Context, a *Action, kind, by string)
+	// OnBrake hears that an agent's brake engaged (source «agente:<id>»), to
+	// write it in the agent's activity.
+	OnBrake func(ctx context.Context, source, reason string)
+	// ReadOnly (FARRANEST_READ_ONLY): never update containers or run runbooks;
+	// the rest (adding checks, names, thresholds) only changes Farranest itself.
+	ReadOnly bool
+
+	mu        sync.Mutex
+	restoreMu sync.Mutex // RestoreReturned runs from the detectors and from discovery
+	// goneWaiting: detectGone saw something missing for less than GoneAfter.
+	goneWaiting atomic.Bool
+	handlers    map[string]*Handler
+	kick        chan struct{}
+}
+
+type AIInfo struct {
+	Available bool    `json:"available"`
+	Local     bool    `json:"local"`
+	Model     *string `json:"model"`
+}
+
+// Handler is how one kind of action is applied, verified and undone.
+type Handler struct {
+	ID, Title, Description string
+	Reversible             bool
+	// Locked, when set, says why the mode can't be «auto».
+	Locked string
+	// Once: any earlier record for the same target blocks a new one (a
+	// runbook runs once per incident).
+	Once bool
+	// Apply makes the change and returns what Undo needs and a link for the web.
+	Apply func(ctx context.Context, p *Pilot, a *Action) (undo any, link string, err error)
+	// AfterDone fills undo and link for actions a flow applied itself (Auto
+	// through the gate).
+	AfterDone   func(ctx context.Context, p *Pilot, a *Action) (undo any, link string)
+	VerifyAfter time.Duration
+	// Verify: pending true → look again in 30 s; err → the action failed.
+	Verify func(ctx context.Context, p *Pilot, a *Action) (pending bool, result string, err error)
+	Undo   func(ctx context.Context, p *Pilot, a *Action) error
+}
+
+func (p *Pilot) now() time.Time {
+	if p.Now != nil {
+		return p.Now()
+	}
+	return time.Now()
+}
+
+func (p *Pilot) loc() *time.Location {
+	if p.Location != nil {
+		if l := p.Location(); l != nil {
+			return l
+		}
+	}
+	return time.Local
+}
+
+func (p *Pilot) log() *slog.Logger {
+	if p.Log != nil {
+		return p.Log
+	}
+	return slog.Default()
+}
+
+func (p *Pilot) publish(data any) {
+	if p.Publish != nil {
+		p.Publish("pilot", data)
+	}
+}
+
+func (p *Pilot) notify(n notify.Notification) {
+	if p.Notify == nil {
+		return
+	}
+	if n.At.IsZero() {
+		n.At = p.now()
+	}
+	if n.Severity == "" {
+		n.Severity = notify.SeverityInfo
+	}
+	if p.PublicURL != nil {
+		if u := strings.TrimRight(p.PublicURL(), "/"); u != "" && n.Click == "" {
+			n.Click = u + "/#/agents"
+		}
+	}
+	p.Notify(n)
+}
+
+// Register adds an action kind. Init registers the built-in ones.
+func (p *Pilot) Register(h *Handler) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.handlers == nil {
+		p.handlers = map[string]*Handler{}
+	}
+	p.handlers[h.ID] = h
+}
+
+func (p *Pilot) handler(id string) *Handler {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.handlers[id]
+}
+
+// Init registers the built-in actions and the review and audit handlers.
+// Call it once, before Start.
+func (p *Pilot) Init() {
+	for _, h := range builtins() {
+		p.Register(h)
+	}
+	if p.Review != nil {
+		p.Review.HandleApprove("pilot.approve", func(ctx context.Context, data json.RawMessage) error {
+			var d struct {
+				ID int64 `json:"id"`
+			}
+			json.Unmarshal(data, &d)
+			return p.approve(ctx, d.ID, review.DecidedBy(ctx))
+		})
+		p.Review.HandleReject("pilot.approve", func(ctx context.Context, data json.RawMessage) error {
+			var d struct {
+				ID int64 `json:"id"`
+			}
+			json.Unmarshal(data, &d)
+			by := orSomeone(review.DecidedBy(ctx))
+			p.setState(ctx, d.ID, "rejected", "Rechazado por "+by, nil)
+			if a, ok := p.get(ctx, d.ID); ok && p.Overridden != nil {
+				p.Overridden(ctx, a, "rechazada", by)
+			}
+			return nil
+		})
+	}
+	if p.Audit != nil {
+		// «Deshacer» on the audit page reverses the pilot's action.
+		p.Audit.Handle("pilot.undo", func(ctx context.Context, data json.RawMessage) error {
+			var d struct {
+				ID int64 `json:"id"`
+			}
+			json.Unmarshal(data, &d)
+			who := audit.UndoneBy(ctx)
+			if who == "" {
+				who = "una persona desde la auditoría"
+			}
+			return p.undo(ctx, d.ID, who, false)
+		})
+	}
+}
+
+func orSomeone(s string) string {
+	if s == "" {
+		return "una persona"
+	}
+	return s
+}
+
+// sys is the pilot's caller for one action. Its scopes are what the action's
+// API calls need; never more.
+func sys(scopes ...string) caller.Caller { return caller.System(scopes...) }
+
+// --- the gate ---
+
+// Decide applies the policy, the pause switch, the hourly limit and the
+// farranest.pilot=off label to an action a flow wants to take.
+func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decision {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	h := p.handlers[r.Action]
+	if h == nil {
+		return pilotgate.Decision{Mode: pilotgate.Never, Note: "acción desconocida para el piloto"}
+	}
+	if p.ReadOnly && (r.Action == pilotgate.UpdatesPatch || r.Action == pilotgate.RunbooksOnAlert) {
+		return pilotgate.Decision{Mode: pilotgate.Never, Note: "Farranest está en modo solo lectura"}
+	}
+	set := p.settings()
+	mode := pilotgate.Mode(set.Mode(r.Action))
+	if h.Locked != "" && mode == pilotgate.Auto {
+		mode = pilotgate.Ask
+	}
+	if mode == pilotgate.Never {
+		return pilotgate.Decision{Mode: pilotgate.Never, Note: "la política de esta acción es «nunca»"}
+	}
+	escalated := ""
+	if blocked, byPerson, note := p.blockedLocked(ctx, h, r); blocked {
+		if byPerson || !r.Escalate {
+			return pilotgate.Decision{Mode: pilotgate.Never, Note: note}
+		}
+		escalated = note + ": decide una persona"
+	}
+	if id, state := p.openLocked(ctx, r.Action, r.Target); id != 0 {
+		if state == "awaiting" {
+			return pilotgate.Decision{Mode: pilotgate.Ask, ID: id, Note: "ya espera aprobación"}
+		}
+		return pilotgate.Decision{Mode: pilotgate.Never, ID: id, Note: "ya está en curso"}
+	}
+	if c := containerOf(r); c != "" && p.Labels != nil {
+		if strings.EqualFold(p.Labels(c)["farranest.pilot"], "off") {
+			return pilotgate.Decision{Mode: pilotgate.Never, Note: "el contenedor tiene farranest.pilot=off"}
+		}
+	}
+	note := ""
+	if mode == pilotgate.Ask && h.Locked != "" {
+		note = h.Locked
+	}
+	if escalated != "" {
+		mode, note = pilotgate.Ask, escalated
+	}
+	if mode == pilotgate.Auto && p.brakedLocked(ctx, r.Source) != nil {
+		mode, note = pilotgate.Ask, brakeNote
+	}
+	if mode == pilotgate.Auto && set.Paused {
+		mode, note = pilotgate.Ask, "piloto en pausa"
+	}
+	if mode == pilotgate.Auto {
+		max := set.MaxPerHour
+		if max <= 0 {
+			max = 10
+		}
+		// At the limit the pilot stops and says so once; the detectors and
+		// the flows ask again later, so nothing is lost and nothing piles up
+		// as approvals. An agent doesn't ask again: its action waits for a
+		// person instead.
+		if p.usedLocked(ctx) >= max {
+			p.capReachedLocked(ctx, max)
+			if !r.Escalate {
+				return pilotgate.Decision{Mode: pilotgate.Never, Note: fmt.Sprintf("límite de %d acciones por hora: lo haré más tarde", max)}
+			}
+			mode, note = pilotgate.Ask, fmt.Sprintf("límite de %d acciones por hora: espera a una persona", max)
+		}
+	}
+	state := "applying"
+	if mode == pilotgate.Ask {
+		state = "awaiting"
+	}
+	if r.Source == "" {
+		r.Source = "rule"
+	}
+	id := p.insertLocked(ctx, r, string(mode), state, note)
+	if id == 0 {
+		return pilotgate.Decision{Mode: pilotgate.Never, Note: "no pude anotar la acción"}
+	}
+	if mode == pilotgate.Ask && p.Review != nil {
+		summary := r.Reason
+		if note != "" {
+			summary = strings.TrimSpace(summary + " (" + note + ")")
+		}
+		rid := p.Review.NeedsApproval(ctx, "pilot", id, r.Title, summary, review.NewAction("pilot.approve", map[string]int64{"id": id}))
+		if rid != 0 {
+			p.DB.ExecContext(ctx, `UPDATE pilot_actions SET review_id=? WHERE id=?`, rid, id)
+		}
+		p.askNotify(ctx, id, r, summary)
+	}
+	p.publish(map[string]any{"id": id})
+	return pilotgate.Decision{Mode: mode, ID: id, Note: note}
+}
+
+// askNotify tells the person an agent's action waits for them, with ntfy
+// buttons that approve or reject it from the phone. They carry one-time
+// tokens (only their hashes are kept) that httpapi checks, as for the
+// approvals of API keys; they last as long as ApprovalTTL.
+func (p *Pilot) askNotify(ctx context.Context, id int64, r pilotgate.Request, summary string) {
+	agent, ok := strings.CutPrefix(r.Source, "agente:")
+	if !ok {
+		return
+	}
+	n := notify.Notification{Kind: "pilot.ask", Title: "El agente «" + agent + "» propone: " + r.Title, Message: summary,
+		Severity: notify.SeverityWarning, Tags: []string{"raised_hand"}}
+	if p.PublicURL != nil {
+		if base := strings.TrimRight(p.PublicURL(), "/"); base != "" {
+			okTok, okHash := token()
+			noTok, noHash := token()
+			p.DB.ExecContext(ctx, `UPDATE pilot_actions SET approve_token=?, reject_token=? WHERE id=?`, okHash, noHash, id)
+			u := fmt.Sprintf("%s/api/v1/approvals/pilot/%d", base, id)
+			n.Actions = []notify.Action{
+				{Action: "http", Label: "Aprobar", URL: u + "/approve?t=" + okTok, Method: "POST", Clear: true},
+				{Action: "http", Label: "Rechazar", URL: u + "/reject?t=" + noTok, Method: "POST", Clear: true},
+			}
+		}
+	}
+	p.notify(n)
+}
+
+// ApprovalTTL is how long the buttons of askNotify work.
+const ApprovalTTL = 24 * time.Hour
+
+func token() (plain string, hash []byte) {
+	b := make([]byte, 32)
+	rand.Read(b)
+	plain = base64.RawURLEncoding.EncodeToString(b)
+	h := sha256.Sum256([]byte(plain))
+	return plain, h[:]
+}
+
+// Done records how an Auto action a flow applied itself ended. It also hears
+// about actions the pilot applied itself through a flow that reports back
+// (an approved update): those it leaves to their own verification.
+func (p *Pilot) Done(ctx context.Context, id int64, err error) {
+	a, ok := p.get(ctx, id)
+	if !ok {
+		return
+	}
+	switch a.State {
+	case "done", "failed", "undone", "rejected", "skipped":
+		return
+	}
+	h := p.handler(a.Action)
+	now := p.now()
+	if errors.Is(err, pilotgate.ErrSkipped) {
+		p.skipped(ctx, a, err)
+		return
+	}
+	if err != nil {
+		res := err.Error()
+		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='failed', applied_at=coalesce(applied_at,?), verified_at=?, result=? WHERE id=?`, now.UnixMilli(), now.UnixMilli(), res, id)
+		a.State = "failed"
+		p.auditReason(ctx, a, "falló: "+res, false)
+		p.publish(map[string]any{"id": id})
+		return
+	}
+	if a.State == "verifying" {
+		p.wake()
+		return
+	}
+	var undo any
+	link := ""
+	if h != nil && h.AfterDone != nil {
+		undo, link = h.AfterDone(ctx, p, a)
+	}
+	state := "done"
+	if h != nil && h.Verify != nil {
+		state = "verifying"
+	}
+	p.markApplied(ctx, a, undo, link, state, "")
+	if state == "verifying" {
+		p.wake()
+	}
+}
+
+// --- running actions ---
+
+// Submit is the path for the pilot's own detectors: decide, then apply when Auto.
+func (p *Pilot) Submit(ctx context.Context, r pilotgate.Request) pilotgate.Decision {
+	d := p.Decide(ctx, r)
+	if d.Mode == pilotgate.Auto && d.ID != 0 {
+		p.run(ctx, d.ID)
+	}
+	return d
+}
+
+func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
+	a, ok := p.get(ctx, id)
+	if !ok {
+		return sql.ErrNoRows
+	}
+	if a.State != "awaiting" {
+		return fmt.Errorf("esta propuesta ya no espera aprobación (%s)", a.State)
+	}
+	// The incident closed while the proposal waited for a person.
+	var in runbookParams
+	var ended sql.NullInt64
+	if a.Action == pilotgate.RunbooksOnAlert && a.param(&in) == nil && in.IncidentID != 0 &&
+		p.DB.QueryRowContext(ctx, `SELECT ended_at FROM incidents WHERE id=?`, in.IncidentID).Scan(&ended) == nil && ended.Valid {
+		p.skipped(ctx, a, errors.New("el aviso ya se cerró"))
+		return nil
+	}
+	p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='applying', note=? WHERE id=?`, "Aprobado por "+orSomeone(by), id)
+	if err := p.run(ctx, id); err != nil {
+		return err
+	}
+	return nil
+}
+
+// run applies a recorded action through its handler.
+func (p *Pilot) run(ctx context.Context, id int64) error {
+	a, ok := p.get(ctx, id)
+	if !ok {
+		return sql.ErrNoRows
+	}
+	h := p.handler(a.Action)
+	if h == nil || h.Apply == nil {
+		p.setState(ctx, id, "skipped", "Esta acción no se aplica desde el piloto", nil)
+		return errors.New("sin aplicador")
+	}
+	undo, link, err := h.Apply(ctx, p, a)
+	if err != nil {
+		res := err.Error()
+		now := p.now()
+		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='failed', applied_at=?, verified_at=?, result=? WHERE id=?`, now.UnixMilli(), now.UnixMilli(), res, id)
+		p.auditReason(ctx, a, "no se pudo aplicar: "+res, false)
+		p.log().Info("piloto: acción fallida", "action", a.Action, "target", a.Target, "err", err)
+		p.publish(map[string]any{"id": id})
+		p.checkBrake(ctx, a)
+		return err
+	}
+	state := "done"
+	if h.Verify != nil {
+		state = "verifying"
+	}
+	p.markApplied(ctx, a, undo, link, state, "")
+	if state == "verifying" {
+		p.wake()
+	}
+	return nil
+}
+
+func (p *Pilot) markApplied(ctx context.Context, a *Action, undo any, link, state, result string) {
+	now := p.now()
+	var u any
+	if undo != nil {
+		b, _ := json.Marshal(undo)
+		if string(b) != "null" {
+			u = string(b)
+			a.undo = b
+		}
+	}
+	var l any
+	if link != "" {
+		l = link
+	}
+	var verifyAt any
+	h := p.handler(a.Action)
+	if state == "verifying" && h != nil {
+		verifyAt = now.Add(h.VerifyAfter).UnixMilli()
+	}
+	var res any
+	if result != "" {
+		res = result
+	}
+	var verified any
+	if state == "done" {
+		verified = now.UnixMilli()
+	}
+	p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state=?, applied_at=?, undo=coalesce(?,undo), link=coalesce(?,link), verify_at=?, verified_at=?, result=coalesce(?,result) WHERE id=?`,
+		state, now.UnixMilli(), u, l, verifyAt, verified, res, a.ID)
+	a.State = state
+	p.auditReason(ctx, a, "", h != nil && h.Undo != nil && u != nil)
+	p.publish(map[string]any{"id": a.ID})
+}
+
+// auditReason writes the pilot's own audit entry: what it did and why. The
+// API call it made is in the audit too, as «sistema».
+func (p *Pilot) auditReason(ctx context.Context, a *Action, outcome string, undoable bool) {
+	if p.Audit == nil {
+		return
+	}
+	summary := a.Title
+	if a.Reason != "" {
+		summary += ". Por qué: " + a.Reason
+	}
+	if a.Source == "ai" {
+		summary += " (sugerido por la IA)"
+	} else if ag, ok := strings.CutPrefix(a.Source, "agente:"); ok {
+		summary += " (lo pidió el agente «" + ag + "»)"
+	}
+	if outcome != "" {
+		summary += ". Resultado: " + outcome
+	}
+	var undo *audit.Undo
+	if undoable {
+		undo = audit.NewUndo("pilot.undo", map[string]int64{"id": a.ID})
+	}
+	aid := p.Audit.Record(ctx, Actor, "pilot."+a.Action, a.Target, summary, undo)
+	if undoable && aid != 0 {
+		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET audit_id=? WHERE id=?`, aid, a.ID)
+	}
+}
+
+// --- verification ---
+
+func (p *Pilot) wake() {
+	if p.kick == nil {
+		return
+	}
+	select {
+	case p.kick <- struct{}{}:
+	default:
+	}
+}
+
+// verifyDue checks every action whose verification is due. Pending
+// verifications live in the table, so a restart picks them up.
+func (p *Pilot) verifyDue(ctx context.Context) {
+	rows, err := p.DB.QueryContext(ctx, `SELECT id FROM pilot_actions WHERE state='verifying' AND verify_at<=? ORDER BY verify_at`, p.now().UnixMilli())
+	if err != nil {
+		return
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	rows.Close()
+	for _, id := range ids {
+		p.verifyOne(ctx, id)
+	}
+}
+
+func (p *Pilot) verifyOne(ctx context.Context, id int64) {
+	a, ok := p.get(ctx, id)
+	if !ok || a.State != "verifying" {
+		return
+	}
+	h := p.handler(a.Action)
+	if h == nil || h.Verify == nil {
+		p.setState(ctx, id, "done", "", nil)
+		return
+	}
+	pending, result, err := h.Verify(ctx, p, a)
+	now := p.now()
+	switch {
+	case pending:
+		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET verify_at=? WHERE id=?`, now.Add(30*time.Second).UnixMilli(), id)
+		return
+	case err == nil:
+		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='done', verified_at=?, result=? WHERE id=?`, now.UnixMilli(), nullable(result), id)
+		p.publish(map[string]any{"id": id})
+		return
+	case errors.Is(err, pilotgate.ErrSkipped):
+		p.skipped(ctx, a, err)
+		return
+	}
+	res := err.Error()
+	p.DB.ExecContext(ctx, `UPDATE pilot_actions SET verified_at=?, result=? WHERE id=?`, now.UnixMilli(), res, id)
+	a.Result = &res
+	if h.Undo != nil && len(a.undo) > 0 {
+		if uerr := p.undo(ctx, id, "el piloto, porque la verificación falló", true); uerr == nil {
+			p.notify(notify.Notification{Kind: "pilot.undone", Title: "El piloto deshizo un cambio",
+				Message: a.Title + ". La verificación falló: " + res + ". Lo he deshecho.", Severity: notify.SeverityWarning, Tags: []string{"leftwards_arrow_with_hook"}})
+			return
+		}
+	}
+	p.setState(ctx, id, "failed", "", &res)
+	p.auditReason(ctx, a, "la verificación falló: "+res, false)
+	p.notify(notify.Notification{Kind: "pilot.failed", Title: "El piloto no lo arregló",
+		Message: a.Title + ". " + res, Severity: notify.SeverityWarning, Tags: []string{"warning"}})
+	p.checkBrake(ctx, a)
+}
+
+// UndoAction is the web's «Deshacer»: through the audit entry when there is
+// one, so the audit shows it as undone too.
+func (p *Pilot) UndoAction(ctx context.Context, id int64, actor string) error {
+	a, ok := p.get(ctx, id)
+	if !ok {
+		return sql.ErrNoRows
+	}
+	if !a.Undoable {
+		return ErrNotUndoable
+	}
+	if a.auditID != 0 && p.Audit != nil {
+		if err := p.Audit.Undo(ctx, a.auditID, actor); err == nil {
+			p.DB.ExecContext(ctx, `UPDATE pilot_actions SET note=? WHERE id=?`, "Deshecho por "+actor, id)
+			return nil
+		} else if !errors.Is(err, audit.ErrNotUndoable) {
+			return err
+		}
+	}
+	return p.undo(ctx, id, actor, false)
+}
+
+var ErrNotUndoable = errors.New("not_undoable")
+
+func (p *Pilot) undo(ctx context.Context, id int64, who string, automatic bool) error {
+	a, ok := p.get(ctx, id)
+	if !ok {
+		return sql.ErrNoRows
+	}
+	// A skipped action changed nothing, so there is nothing to undo. A failed
+	// one still can be: its automatic undo may have failed and a person retries.
+	h := p.handler(a.Action)
+	if h == nil || h.Undo == nil || len(a.undo) == 0 || a.State == "undone" || a.State == "skipped" {
+		return ErrNotUndoable
+	}
+	if err := h.Undo(ctx, p, a); err != nil {
+		return err
+	}
+	note := "Deshecho por " + who
+	p.setState(ctx, id, "undone", note, nil)
+	if automatic {
+		p.auditReason(ctx, a, "la verificación falló y lo he deshecho", false)
+	} else if p.Overridden != nil {
+		p.Overridden(ctx, a, "deshecha", who)
+	}
+	return nil
+}
+
+// --- storage helpers ---
+
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func (p *Pilot) settings() settings.Pilot {
+	if p.Settings == nil {
+		return settings.DefaultPilot()
+	}
+	return p.Settings()
+}
+
+// skipped records an action that ended without changing anything and without
+// anything being wrong (pilotgate.ErrSkipped): no notice, outside the limit.
+func (p *Pilot) skipped(ctx context.Context, a *Action, err error) {
+	res := err.Error()
+	p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='skipped', verified_at=?, result=? WHERE id=?`, p.now().UnixMilli(), res, a.ID)
+	a.State = "skipped"
+	p.auditReason(ctx, a, res, false)
+	p.publish(map[string]any{"id": a.ID})
+}
+
+func (p *Pilot) setState(ctx context.Context, id int64, state, note string, result *string) {
+	var n, r any
+	if note != "" {
+		n = note
+	}
+	if result != nil {
+		r = *result
+	}
+	p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state=?, note=coalesce(?,note), result=coalesce(?,result) WHERE id=?`, state, n, r, id)
+	p.publish(map[string]any{"id": id})
+}
+
+func (p *Pilot) insertLocked(ctx context.Context, r pilotgate.Request, mode, state, note string) int64 {
+	var params any
+	if len(r.Params) > 0 {
+		params = string(r.Params)
+	}
+	res, err := p.DB.ExecContext(ctx, `INSERT INTO pilot_actions(action,target,title,reason,source,mode,state,note,params,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		r.Action, r.Target, r.Title, r.Reason, r.Source, mode, state, nullable(note), params, p.now().UnixMilli())
+	if err != nil {
+		p.log().Warn("piloto: no pude anotar la acción", "err", err)
+		return 0
+	}
+	id, _ := res.LastInsertId()
+	return id
+}
+
+// openLocked finds an action on the same target still waiting or running.
+func (p *Pilot) openLocked(ctx context.Context, action, target string) (int64, string) {
+	var id int64
+	var state string
+	p.DB.QueryRowContext(ctx, `SELECT id, state FROM pilot_actions WHERE action=? AND target=? AND state IN ('awaiting','applying','verifying') ORDER BY id DESC LIMIT 1`, action, target).Scan(&id, &state)
+	return id, state
+}
+
+// blockedLocked: a person rejected or undid this before (byPerson), or it
+// already ran once and the action only runs once per target.
+func (p *Pilot) blockedLocked(ctx context.Context, h *Handler, r pilotgate.Request) (blocked, byPerson bool, note string) {
+	var state string
+	err := p.DB.QueryRowContext(ctx, `SELECT state FROM pilot_actions WHERE action=? AND target=? AND state IN ('rejected','undone') ORDER BY id DESC LIMIT 1`, r.Action, r.Target).Scan(&state)
+	if err == nil {
+		if state == "rejected" {
+			return true, true, "rechazado antes: no lo vuelvo a proponer"
+		}
+		return true, true, "deshecho antes: no lo vuelvo a hacer"
+	}
+	if h.Once {
+		var n int
+		p.DB.QueryRowContext(ctx, `SELECT count(*) FROM pilot_actions WHERE action=? AND target=?`, r.Action, r.Target).Scan(&n)
+		if n > 0 {
+			return true, false, "ya se intentó una vez"
+		}
+	}
+	return false, false, ""
+}
+
+// usedLocked counts the automatic actions of the last hour. Purges of old
+// archives (archive rows without params) have their own budget, purgePerHour.
+func (p *Pilot) usedLocked(ctx context.Context) int {
+	var n int
+	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM pilot_actions WHERE mode='auto' AND created_at>? AND state NOT IN ('skipped','awaiting','rejected')
+		AND NOT (action=? AND params IS NULL)`, p.now().Add(-time.Hour).UnixMilli(), pilotgate.MonitorsArchive).Scan(&n)
+	return n
+}
+
+// UsedThisHour is for the status.
+func (p *Pilot) UsedThisHour(ctx context.Context) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.usedLocked(ctx)
+}
+
+// --- the agents' brake ---
+
+// BrakeAfter is how many automatic actions of one agent in a row, on any
+// target, may fail their verification before it only proposes.
+const BrakeAfter = 3
+
+const brakeNote = "sus últimas acciones automáticas no arreglaron nada: propone hasta que una persona lo vuelva a poner en automático"
+
+// brakedLocked says since when source (an agent) is braked; nil: it isn't.
+func (p *Pilot) brakedLocked(ctx context.Context, source string) *time.Time {
+	if !strings.HasPrefix(source, "agente:") {
+		return nil
+	}
+	return p.stateTime(ctx, "brake:"+source)
+}
+
+// Braked is brakedLocked for the API.
+func (p *Pilot) Braked(ctx context.Context, source string) *time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.brakedLocked(ctx, source)
+}
+
+// Release lets a braked agent act on its own again: a person put it back in
+// «automatico».
+func (p *Pilot) Release(ctx context.Context, source, by string) {
+	p.mu.Lock()
+	res, _ := p.DB.ExecContext(ctx, `DELETE FROM pilot_state WHERE key=?`, "brake:"+source)
+	p.mu.Unlock()
+	if n, _ := res.RowsAffected(); n > 0 && p.Audit != nil {
+		p.Audit.Record(ctx, by, "pilot.brake.release", source, "Vuelve a actuar solo: "+source, nil)
+	}
+}
+
+// checkBrake runs after an automatic action of an agent failed: with its
+// last BrakeAfter automatic actions failed, the agent only proposes from now
+// on, and the person hears it once.
+func (p *Pilot) checkBrake(ctx context.Context, a *Action) {
+	if !strings.HasPrefix(a.Source, "agente:") || a.Mode != string(pilotgate.Auto) {
+		return
+	}
+	p.mu.Lock()
+	rows, err := p.DB.QueryContext(ctx, `SELECT state FROM pilot_actions WHERE source=? AND mode='auto' AND state IN ('done','failed','undone') ORDER BY id DESC LIMIT ?`, a.Source, BrakeAfter)
+	failed := 0
+	if err == nil {
+		for rows.Next() {
+			var st string
+			rows.Scan(&st)
+			if st == "failed" {
+				failed++
+			}
+		}
+		rows.Close()
+	}
+	trip := failed >= BrakeAfter && p.brakedLocked(ctx, a.Source) == nil
+	if trip {
+		p.putState(ctx, "brake:"+a.Source, p.now().Format(time.RFC3339))
+	}
+	p.mu.Unlock()
+	if !trip {
+		return
+	}
+	agent := strings.TrimPrefix(a.Source, "agente:")
+	reason := fmt.Sprintf("Sus últimas %d acciones automáticas no arreglaron nada (la última: %s). Desde ahora propone y decide una persona; para que vuelva a actuar solo, ponlo en «automático» en Agentes.", BrakeAfter, a.Title)
+	if p.Audit != nil {
+		p.Audit.Record(ctx, Actor, "pilot.brake", a.Source, "El agente «"+agent+"» pasa a proponer. "+reason, nil)
+	}
+	if p.OnBrake != nil {
+		p.OnBrake(ctx, a.Source, reason)
+	}
+	p.notify(notify.Notification{Kind: "pilot.brake", Title: "El agente «" + agent + "» pasa a proponer",
+		Message: reason, Severity: notify.SeverityWarning, Tags: []string{"stop_sign"}})
+}
+
+// capReachedLocked tells the person once per hour that the limit was reached.
+func (p *Pilot) capReachedLocked(ctx context.Context, max int) {
+	last := p.stateTime(ctx, "cap_notified")
+	if last != nil && p.now().Sub(*last) < time.Hour {
+		return
+	}
+	p.putState(ctx, "cap_notified", p.now().Format(time.RFC3339))
+	p.notify(notify.Notification{Kind: "pilot.limit", Title: "El piloto ha llegado a su límite",
+		Message:  fmt.Sprintf("Ya ha hecho %d cosas en la última hora. Para y sigue con lo demás cuando pase la hora (o sube el tope en Piloto).", max),
+		Severity: notify.SeverityWarning, Tags: []string{"stop_sign"}})
+}
+
+func (p *Pilot) stateTime(ctx context.Context, key string) *time.Time {
+	var v string
+	if err := p.DB.QueryRowContext(ctx, `SELECT value FROM pilot_state WHERE key=?`, key).Scan(&v); err != nil {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return nil
+	}
+	return &t
+}
+
+func (p *Pilot) putState(ctx context.Context, key, value string) {
+	p.DB.ExecContext(ctx, `INSERT INTO pilot_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+}
+
+// containerOf finds the container a request is about, for farranest.pilot=off.
+func containerOf(r pilotgate.Request) string {
+	var p struct {
+		ContainerID string `json:"containerId"`
+	}
+	if len(r.Params) > 0 {
+		json.Unmarshal(r.Params, &p)
+	}
+	if p.ContainerID != "" {
+		return p.ContainerID
+	}
+	for _, pre := range []string{"update:", "container:", "ctr:"} {
+		if strings.HasPrefix(r.Target, pre) {
+			return strings.TrimPrefix(r.Target, pre)
+		}
+	}
+	return ""
+}

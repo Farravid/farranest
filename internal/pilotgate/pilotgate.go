@@ -1,0 +1,71 @@
+// Package pilotgate is the contract between the autopilot (internal/pilot)
+// and the flows that already act on their own (incorporating detected
+// services, patch updates). Before acting, a flow asks the gate; the pilot
+// applies the policy, the pause switch and the hourly limit (ARCHITECTURE.md,
+// «Fase 8: Piloto automático»).
+package pilotgate
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+)
+
+// ErrSkipped, wrapped in the error given to Done, says the action ended
+// without changing anything and without anything being wrong (an update whose
+// tag moved to another image): the pilot records it as skipped, with no
+// failure notice, and it doesn't count towards the hourly limit.
+var ErrSkipped = errors.New("sin aplicar")
+
+// Action ids: one policy each.
+const (
+	ServicesAccept   = "services.accept"   // add detected services with their checks
+	ServicesClassify = "services.classify" // icon and group
+	DevicesName      = "devices.name"      // name LAN devices from mDNS/NetBIOS/DNS and vendor
+	ThresholdsTune   = "thresholds.tune"   // relax thresholds and retries that give false alarms
+	UpdatesPatch     = "updates.patch"     // patch and digest updates, with revert
+	RunbooksOnAlert  = "runbooks.on_alert" // run the container's/unit's runbook when an alert opens
+	MonitorsArchive  = "monitors.archive"  // archive (never delete) checks of services that are gone
+)
+
+type Mode string
+
+const (
+	Auto  Mode = "auto"
+	Ask   Mode = "ask"
+	Never Mode = "never"
+)
+
+// Request is an action a flow wants to take on its own.
+type Request struct {
+	Action string `json:"action"`
+	Target string `json:"target"` // "discovered:12", "update:1:sonarr", "monitor:40"…
+	Title  string `json:"title"`  // what will happen, in plain words
+	Reason string `json:"reason"` // why: the rule or the AI's reasoning
+	Source string `json:"source"` // rule | ai | agente:<id>
+	// Params let the pilot apply it later when a person approves (Ask).
+	Params json.RawMessage `json:"params,omitempty"`
+	// Escalate: the caller won't ask again (an agent's diagnosis runs once).
+	// Where the pilot would not act on its own and would leave it for later
+	// or for good (its hourly backstop, the action already tried on that
+	// target, the agent's brake after failing in a row), the action waits
+	// for a person instead. A person's «no» (rejected or undone before) is
+	// still Never.
+	Escalate bool `json:"escalate,omitempty"`
+}
+
+// Decision: Auto → the caller acts now and reports with Done. Ask → the
+// pilot has queued an approval and will apply Params itself if a person
+// approves; the caller must not act. Never → the caller leaves it for a
+// person to do by hand.
+type Decision struct {
+	Mode Mode   `json:"mode"`
+	ID   int64  `json:"id"`   // the pilot's action id (0 for Never)
+	Note string `json:"note"` // why it isn't Auto: «piloto en pausa», «límite de 10 por hora»…
+}
+
+type Gate interface {
+	Decide(ctx context.Context, r Request) Decision
+	// Done reports how an Auto action ended (err nil: applied and verified).
+	Done(ctx context.Context, id int64, err error)
+}

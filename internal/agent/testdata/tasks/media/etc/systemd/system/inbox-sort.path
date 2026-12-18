@@ -1,0 +1,5 @@
+[Path]
+DirectoryNotEmpty=/srv/drop/incoming
+Unit=inbox-sort.service
+[Install]
+WantedBy=multi-user.target

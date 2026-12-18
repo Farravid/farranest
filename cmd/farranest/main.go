@@ -1,0 +1,430 @@
+// Command farranest runs the Farranest hub: web UI, API, scheduler and notifications.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/farravid/farranest"
+	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/auth"
+	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/config"
+	"github.com/farravid/farranest/internal/demo"
+	"github.com/farravid/farranest/internal/discovery"
+	"github.com/farravid/farranest/internal/dockerapi"
+	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/hostscan"
+	"github.com/farravid/farranest/internal/httpapi"
+	"github.com/farravid/farranest/internal/mcp"
+	"github.com/farravid/farranest/internal/network"
+	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/outbound"
+	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/proxycheck"
+	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/runbooks"
+	"github.com/farravid/farranest/internal/secrets"
+	"github.com/farravid/farranest/internal/settings"
+	"github.com/farravid/farranest/internal/store"
+	"github.com/farravid/farranest/internal/uptime"
+	"github.com/farravid/farranest/internal/widgets"
+)
+
+var version = "0.1.0-dev"
+
+func main() {
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	switch cmd {
+	case "serve":
+		if err := serve(); err != nil {
+			fmt.Fprintln(os.Stderr, "farranest:", err)
+			os.Exit(1)
+		}
+	case "healthcheck":
+		os.Exit(healthcheck())
+	case "hash-password":
+		fmt.Fprint(os.Stderr, "Contraseña: ")
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		h, err := auth.HashPassword(strings.TrimRight(line, "\r\n"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(h)
+	case "hostscan":
+		os.Exit(runHostscan(os.Args[2:]))
+	case "scanner":
+		fmt.Fprintln(os.Stderr, "El escáner de red es un binario aparte: farranest-scanner (servicio farranest-scanner del compose).")
+		os.Exit(2)
+	case "agent":
+		fmt.Fprintln(os.Stderr, "El agente es un binario aparte: farranest-agent (deploy/agent/install.sh).")
+		os.Exit(2)
+	case "version", "--version":
+		fmt.Println(version)
+	default:
+		fmt.Fprintf(os.Stderr, "uso: farranest [serve|healthcheck|hash-password|hostscan --out RUTA|version]\n")
+		os.Exit(2)
+	}
+}
+
+// runHostscan runs on the host (systemd timer, as root) and writes the list of
+// systemd services listening on a port for the systemd discovery provider.
+func runHostscan(args []string) int {
+	fs := flag.NewFlagSet("hostscan", flag.ContinueOnError)
+	out := fs.String("out", "/var/lib/farranest/hostscan.json", "dónde escribir el informe")
+	proc := fs.String("proc", "/proc", "raíz de /proc")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	rep, err := hostscan.Scan(*proc)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "farranest hostscan:", err)
+		return 1
+	}
+	if err := hostscan.WriteAtomic(*out, rep); err != nil {
+		fmt.Fprintln(os.Stderr, "farranest hostscan:", err)
+		return 1
+	}
+	fmt.Printf("%d servicios con puertos en escucha → %s\n", len(rep.Units), *out)
+	return 0
+}
+
+// healthcheck lets the distroless image run a Docker HEALTHCHECK without a shell.
+func healthcheck() int {
+	addr := os.Getenv("FARRANEST_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8080"
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 1
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	c := &http.Client{Timeout: 3 * time.Second}
+	resp, err := c.Get("http://" + net.JoinHostPort(host, port) + "/api/v1/healthz")
+	if err != nil {
+		return 1
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return 1
+	}
+	return 0
+}
+
+func serve() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	slog.SetDefault(log)
+	if cfg.EphemeralKey {
+		log.Warn("demo mode without FARRANEST_SECRET_KEY: using a temporary key; stored secrets will not survive a restart")
+	}
+	if !cfg.CookieSecure {
+		log.Warn("FARRANEST_COOKIE_SECURE=false: session cookies travel over plain HTTP; use only for local testing")
+	}
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	st, err := store.Open(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	box, err := secrets.New(cfg.SecretKey)
+	if err != nil {
+		return err
+	}
+	set, err := settings.Load(ctx, st, box, cfg.DockerHost)
+	if err != nil {
+		return err
+	}
+	// The AI agents' profiles: their prompts and connections (page «Agentes»).
+	prof := &perfiles.Store{DB: st.DB}
+	if err := prof.Load(ctx); err != nil {
+		return fmt.Errorf("perfiles de agentes: %w", err)
+	}
+	if err := prof.MigrateModels(ctx, set); err != nil {
+		return fmt.Errorf("modelos propios de los agentes a conexiones: %w", err)
+	}
+	hub := events.NewHub()
+	out := outbound.New()
+	out.SetAirgap(set.Get().Airgap)
+	set.OnChange(func(a settings.All) { out.SetAirgap(a.Airgap) })
+
+	if cfg.Demo {
+		seeded, err := demo.Seed(ctx, st.DB, set, time.Now())
+		if err != nil {
+			return fmt.Errorf("demo seed: %w", err)
+		}
+		if seeded {
+			log.Info("demo data created")
+		} else {
+			log.Info("demo mode: keeping existing data")
+		}
+	}
+
+	docker := dockerapi.New(set.Get().Docker.Endpoint)
+	set.OnChange(func(a settings.All) { docker.SetEndpoint(a.Docker.Endpoint) })
+	disp := notify.NewDispatcher(set, out, cfg.Demo, log)
+	auditLog := audit.New(st.DB, hub)
+	authMgr := auth.NewManager(st.DB, box, cfg.CookieSecure, cfg.SecretKey)
+
+	probe := uptime.NewChecker(docker).Probe
+	if cfg.Demo {
+		probe = demo.Prober()
+	}
+	// The proxy self-check needs no wiring when there are no proxies (demo, unix socket).
+	proxies := proxycheck.Endpoints{
+		Read:    func() string { return set.Get().Docker.Endpoint },
+		Ops:     func() string { return cfg.DockerOpsHost },
+		Prune:   func() string { return cfg.DockerPruneHost },
+		Updater: func() string { return cfg.DockerUpdaterHost },
+	}
+	base := probe
+	probe = func(ctx context.Context, c uptime.Config) uptime.Observation {
+		if c.Type == "proxies" {
+			ctx, cancel := context.WithTimeout(ctx, time.Minute)
+			defer cancel()
+			o := proxycheck.Observe(ctx, proxies)
+			o.At = time.Now()
+			return o
+		}
+		return base(ctx, c)
+	}
+	rev := review.New(st.DB, hub)
+	agents := newAgents(set, prof, out)
+	fl := &fleet.Fleet{DB: st.DB, Hub: hub, Audit: auditLog, Review: rev, Settings: set, Box: box, Log: log, Demo: cfg.Demo, Agents: agents}
+	engine := &uptime.Engine{
+		DB: st.DB, Hub: hub, Notifier: disp, Probe: fl.Prober(probe), Log: log,
+		Self:      &uptime.SelfCheck{Target: func() string { return set.Get().General.SelfCheckTarget }},
+		PublicURL: func() string { return set.Get().General.PublicURL },
+		HostPower: fl.HostPower,
+	}
+	if cfg.Demo {
+		engine.Self = nil
+	}
+	if err := engine.Start(ctx); err != nil {
+		return err
+	}
+	fl.Engine = engine
+	if !cfg.Demo && proxycheck.Configured(proxies) {
+		ensureProxyMonitor(ctx, engine, log)
+	}
+	if !cfg.Demo {
+		var ops *dockerapi.Client
+		if cfg.DockerOpsHost != "" {
+			ops = dockerapi.New(cfg.DockerOpsHost)
+		}
+		fl.Host = fleet.NewHostDocker(docker, ops)
+	}
+	if err := fl.Start(ctx); err != nil {
+		return err
+	}
+	if cfg.Demo {
+		if err := demo.SeedFleet(ctx, fl, time.Now()); err != nil {
+			return fmt.Errorf("demo machines: %w", err)
+		}
+	}
+	if err := fl.ListenUnix(ctx, cfg.AgentSocket); err != nil {
+		log.Warn("socket del agente local no disponible; el agente de este host tendrá que entrar por /api/v1/agent/ws", "path", cfg.AgentSocket, "err", err)
+	}
+	out.AddSource(engine.Destinations)
+
+	disc := &discovery.Runner{DB: st.DB, Hub: hub, Settings: set, Docker: docker, Out: out, Log: log, Demo: cfg.Demo}
+	out.AddSource(disc.Destinations)
+	weather := &widgets.Weather{Settings: set, Out: out}
+	machines := &widgets.Machines{}
+	out.AddSource(weather.Outbound)
+	out.AddSource(func() []outbound.Destination {
+		a := set.Get()
+		d := aiDestinations(set)
+		if a.Auth.OIDC.Enabled {
+			d = append(d, outbound.Destination{ID: "oidc", Destination: outbound.Host(a.Auth.OIDC.Issuer), Purpose: "Inicio de sesión con OIDC", Module: "auth", Enabled: true})
+		}
+		return d
+	})
+	if cfg.Demo {
+		weather.Demo = demo.Weather
+		machines.Demo = demo.Machines()
+		demo.ProviderStatus(disc)
+		go demo.RunPushes(ctx, engine)
+	}
+
+	srv := &httpapi.Server{
+		Cfg: cfg, Store: st, Settings: set, Auth: authMgr, Audit: auditLog, Hub: hub, Engine: engine,
+		Discovery: disc, Notify: disp, Out: out, Weather: weather, Machines: machines, Docker: docker, Fleet: fl, Review: rev,
+		Dist: farranest.Dist(), AgentScript: farranest.AgentScript, Version: version, Log: log,
+	}
+	disp.Payloads = srv.AlertPayloads
+	if !cfg.Demo && cfg.DockerPruneHost != "" {
+		srv.Prune = dockerapi.New(cfg.DockerPruneHost)
+	}
+	disc.After = func(ctx context.Context) {
+		srv.FixDockerChecks(ctx)
+		srv.FixLoginChecks(ctx)
+		srv.LinkProxyRoutes(ctx)
+		srv.AutoIncorporate(ctx)
+	}
+
+	// Phase 5: updates. Registries are only asked once the person turns it on.
+	upds := newUpdates(ctx, updatesDeps{cfg: cfg, set: set, agents: agents, out: out, fl: fl, engine: engine, doer: srv, disp: disp, hub: hub, audit: auditLog, rev: rev, log: log})
+	srv.Updates = upds
+
+	// Phase 4: devices on the LAN, fed by farranest-scanner over its own socket.
+	netw := &network.Service{DB: st.DB, Hub: hub, Notify: disp, Review: rev, Audit: auditLog, Settings: set, Log: log,
+		PublicURL: func() string { return set.Get().General.PublicURL }}
+	if err := netw.Start(ctx); err != nil {
+		return err
+	}
+	if cfg.Demo {
+		demo.RunNetwork(ctx, netw)
+	} else if err := netw.ListenUnix(ctx, cfg.ScannerSocket); err != nil {
+		log.Warn("socket de farranest-scanner no disponible: la red no se actualizará", "path", cfg.ScannerSocket, "err", err)
+	}
+	srv.Network = netw
+
+	// Phase 3: runbooks and MCP act only through srv.Do (ARCHITECTURE.md, «Una sola puerta»).
+	rn := &runbooks.Runner{DB: st.DB, Doer: srv, Log: log,
+		Publish: hub.Publish,
+		Audit: func(ctx context.Context, actor, action, target, summary string) {
+			auditLog.Record(ctx, actor, action, target, summary, nil)
+		}}
+	rn.ReadOnly = cfg.ReadOnly
+	mcpSrv := &mcp.Server{Doer: srv, Version: version, PublicURL: func() string { return set.Get().General.PublicURL }}
+	srv.Agents = prof
+	// The chat agent's tools are the MCP tools of whoever asks.
+	srv.AgentTools = func(c caller.Caller) []string {
+		var names []string
+		for _, d := range mcpSrv.Defs(c) {
+			names = append(names, d.Name)
+		}
+		return names
+	}
+	var extra []httpapi.Route
+	for _, r := range rn.Routes() {
+		extra = append(extra, httpapi.Route{Method: r.Method, Path: r.Path, Scopes: r.Scopes, Tag: "Runbooks", Summary: r.Summary,
+			OperationID: r.OperationID, Request: arraySchema(r.Request), Response: arraySchema(r.Response), Handle: r.Handler})
+	}
+	// MCP is a stream of JSON-RPC: it can't be re-entered through Do.
+	for _, m := range []string{"POST", "GET", "DELETE"} {
+		extra = append(extra, httpapi.Route{Method: m, Path: "/api/v1/mcp", Scopes: []string{"read"}, Tag: "MCP", Stream: true,
+			Summary:     "Servidor MCP (HTTP streamable): las herramientas visibles dependen de los permisos de la clave",
+			OperationID: "mcp" + strings.ToUpper(m[:1]) + strings.ToLower(m[1:]), Response: "Object", Handle: mcpSrv.ServeHTTP})
+	}
+	extra = append(extra, httpapi.Route{Method: "GET", Path: "/api/v1/mcp/tools", Scopes: []string{"read"}, Tag: "MCP",
+		Summary: "Herramientas MCP que ve quien pregunta", OperationID: "mcpTools", Response: "[]McpTool", Handle: mcpSrv.ServeTools})
+	// Phase 6: the in-panel chat uses the same MCP tools as the person chatting.
+	cd := chatDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, doer: srv, mcp: mcpSrv, hub: hub, audit: auditLog, rev: rev, log: log}
+	extra = append(extra, newChat(ctx, cd)...)
+	srv.TestAI = aiTester(cd)
+	// Phase 7: the homelab map.
+	hlRoutes, hlStart, hl := newHomelab(homelabDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, log: log})
+	extra = append(extra, hlRoutes...)
+	// Phase 8: the autopilot. Flows that act on their own ask it first.
+	pl := newPilot(ctx, pilotDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, disp: disp, homelab: hl, log: log})
+	srv.Pilot = pl
+	upds.Gate = pl
+	vig := newVigilante(st, srv, agents, prof, mcpSrv, pl, fl, hub, log)
+	fixDocker := disc.After
+	disc.After = func(ctx context.Context) {
+		fixDocker(ctx)
+		pl.RestoreReturned(ctx)
+	}
+	extra = append(extra, pilotRoutes(pl)...)
+	srv.AddRoutes(extra...)
+	// Everything that calls srv.Do starts after the last AddRoutes: the first
+	// call builds the route table, and routes added later would never be served.
+	rn.Start(ctx)
+	hlStart(ctx)
+	pl.Start(ctx)
+	vig.Start(ctx)
+
+	go disp.Run(ctx)
+	go disp.RunHeartbeat(ctx)
+	go disc.Run(ctx)
+
+	hs := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+		// No WriteTimeout: the SSE stream stays open.
+	}
+	upds.Start(ctx)
+	if cfg.Demo {
+		// The demo's first check as soon as atlas's containers are in.
+		go func() {
+			for i := 0; i < 40 && len(fl.Containers(0)) == 0; i++ {
+				time.Sleep(250 * time.Millisecond)
+			}
+			upds.CheckNow()
+		}()
+	}
+	errc := make(chan error, 1)
+	go func() {
+		log.Info("farranest listening", "addr", cfg.Addr, "demo", cfg.Demo, "readOnly", cfg.ReadOnly, "version", version)
+		errc <- hs.ListenAndServe()
+	}()
+	select {
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	hs.Shutdown(sctx)
+	return nil
+}
+
+// arraySchema turns the runbooks package's "X[]" into the registry's "[]X".
+func arraySchema(name string) string {
+	if strings.HasSuffix(name, "[]") {
+		return "[]" + strings.TrimSuffix(name, "[]")
+	}
+	return name
+}
+
+// ensureProxyMonitor creates the monitor that probes the Docker socket proxies
+// (internal/proxycheck): 30 minutes apart, confirmed by a second reading.
+func ensureProxyMonitor(ctx context.Context, engine *uptime.Engine, log *slog.Logger) {
+	for _, v := range engine.Views() {
+		if v.Type == "proxies" {
+			return
+		}
+	}
+	_, err := engine.Create(ctx, uptime.Config{
+		Name: "Permisos de los proxies de Docker", Type: "proxies", Target: "docker", System: true, Notify: true,
+		Interval: 1800, Retries: 2, RetryInterval: 60,
+	})
+	if err != nil {
+		log.Warn("monitor de proxies de Docker", "err", err)
+	}
+}

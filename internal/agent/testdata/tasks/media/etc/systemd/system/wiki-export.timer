@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly wiki export
+
+[Timer]
+OnCalendar=*-*-* 04:10:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

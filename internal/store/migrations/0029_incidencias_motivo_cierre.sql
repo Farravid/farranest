@@ -1,0 +1,1 @@
+ALTER TABLE incidents ADD COLUMN end_reason TEXT NOT NULL DEFAULT '';

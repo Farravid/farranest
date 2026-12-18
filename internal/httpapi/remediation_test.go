@@ -1,0 +1,109 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"testing"
+	"time"
+)
+
+// keyCall is an API key's request with extra headers; it returns the status.
+func (c *client) keyCall(token, method, path string, body any, headers map[string]string) int {
+	c.t.Helper()
+	b, _ := json.Marshal(body)
+	req, _ := http.NewRequest(method, c.base+path, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+// containerIncident opens an incident on the «web» container's own monitor.
+func containerIncident(t *testing.T, c *client, local int64) (monitor, incident int64) {
+	t.Helper()
+	for _, ct := range c.srv.Fleet.Containers(local) {
+		if ct.Name == "web" && ct.MonitorID != nil {
+			monitor = *ct.MonitorID
+		}
+	}
+	if monitor == 0 {
+		t.Fatal("setup: the web container has no monitor")
+	}
+	res, err := c.srv.Store.DB.Exec(`INSERT INTO incidents(monitor_id,status,started_at,cause,message) VALUES(?,?,?,?,?)`, monitor, "down", time.Now().UnixMilli(), "check", "caído")
+	if err != nil {
+		t.Fatal(err)
+	}
+	incident, _ = res.LastInsertId()
+	return monitor, incident
+}
+
+// «reiniciar» opens a maintenance window and then restarts: two acting calls,
+// one attempt. Three runs fit in the 3 attempts; the fourth is refused.
+func TestRunbookRunIsOneAttempt(t *testing.T) {
+	c, _, local := newFleetServer(t)
+	c.setup()
+	c.srv.after = func(time.Duration, func()) {}
+	tok := c.newKey("hermes", []string{"read", "restart"}, false)
+	mon, inc := containerIncident(t, c, local)
+	runs := 0
+	run := func() (maint, restart int) {
+		// The second run was approved by a person: its actor carries that.
+		actor := "key:hermes"
+		if runs++; runs == 2 {
+			actor = "key:hermes, aprobado por admin"
+		}
+		res, err := c.srv.Store.DB.Exec(`INSERT INTO runbook_runs(runbook_id,runbook_name,actor,actor_kind,incident_id,status,started_at) VALUES('reiniciar','Reiniciar web',?,'apikey',?,'running',?)`, actor, inc, time.Now().UnixMilli())
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		h := map[string]string{"X-Farranest-Incident": strconv.FormatInt(inc, 10), "X-Farranest-Runbook-Run": strconv.FormatInt(id, 10)}
+		now := time.Now()
+		maint = c.keyCall(tok, "POST", "/api/v1/maintenance", map[string]any{"name": "Runbook", "monitorIds": []int64{mon}, "startsAt": now, "endsAt": now.Add(3 * time.Minute), "recurrence": "none"}, h)
+		restart = c.keyCall(tok, "POST", fmt.Sprintf("/api/v1/containers/%d:web/restart", local), map[string]any{}, h)
+		return
+	}
+	for i := 1; i <= 3; i++ {
+		if m, r := run(); m != 201 && m != 200 || r != 200 {
+			t.Fatalf("run %d: maintenance %d, restart %d", i, m, r)
+		}
+	}
+	if m, _ := run(); m != 429 {
+		t.Fatalf("a 4th run must be refused at its first step, got %d", m)
+	}
+}
+
+// An API key that leaves out X-Farranest-Incident is still held to 3 attempts on
+// the open incident of the container it restarts.
+func TestKeyWithoutIncidentHeaderStillCapped(t *testing.T) {
+	c, host, local := newFleetServer(t)
+	c.setup()
+	c.srv.after = func(time.Duration, func()) {}
+	tok := c.newKey("hermes", []string{"read", "restart"}, false)
+	_, inc := containerIncident(t, c, local)
+	path := fmt.Sprintf("/api/v1/containers/%d:web/restart", local)
+	for i := 1; i <= 3; i++ {
+		if st := c.keyCall(tok, "POST", path, map[string]any{}, nil); st != 200 {
+			t.Fatalf("restart %d: %d", i, st)
+		}
+	}
+	before := len(host.actions)
+	if st := c.keyCall(tok, "POST", path, map[string]any{}, nil); st != 429 || len(host.actions) != before {
+		t.Fatalf("4th restart without the header: %d", st)
+	}
+	var n int
+	c.srv.Store.DB.QueryRow(`SELECT count(*) FROM incident_remediations WHERE incident_id=?`, inc).Scan(&n)
+	if n != 3 {
+		t.Fatalf("attempts recorded on the container's incident: %d, want 3", n)
+	}
+}

@@ -1,0 +1,6 @@
+[Unit]
+OnFailure=notify-failure@%n.service
+RequiresMountsFor=/srv/media
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/media-scrub.sh

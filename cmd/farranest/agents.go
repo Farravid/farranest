@@ -1,0 +1,86 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/farravid/farranest/internal/agentes"
+	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/mcp"
+	"github.com/farravid/farranest/internal/outbound"
+	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/pilot"
+	"github.com/farravid/farranest/internal/settings"
+	"github.com/farravid/farranest/internal/store"
+	"github.com/farravid/farranest/internal/vigilante"
+)
+
+// newAgents is the runner every AI agent calls through (ARCHITECTURE.md,
+// «Agentes y perfiles»): the connection of Ajustes › IA it chose, behind
+// the AI gate (airgap and «Conexiones salientes»), and its activity.
+func newAgents(set *settings.Service, prof *perfiles.Store, out *outbound.Registry) *agentes.Runner {
+	return &agentes.Runner{Store: prof, Reveal: set.Reveal,
+		AI:   func() settings.AI { return set.Get().AI },
+		HTTP: func(timeout time.Duration) *http.Client { return gatedAI(out, timeout) }}
+}
+
+// aiDestinations lists, for «Conexiones salientes», the servers of the
+// connections of Settings › AI: the default one as "ai", the others under
+// "ai:<host:port>", where the AI gate counts their last contact.
+func aiDestinations(set *settings.Service) []outbound.Destination {
+	a := set.Get().AI
+	def, _ := a.Conn(a.Default)
+	base := perfiles.Dest(def.Provider, def.BaseURL)
+	seen := map[string]bool{}
+	var out []outbound.Destination
+	if base != "" {
+		seen[outbound.Host(base)] = true
+		out = append(out, outbound.Destination{ID: "ai", Destination: outbound.Host(base), Purpose: "IA: conexión «" + def.Name + "» (la predeterminada)",
+			Module: "ai", Optional: !outbound.IsLocal(urlHost(base)), Enabled: a.Enabled})
+	}
+	for _, c := range a.Conns {
+		dest := perfiles.Dest(c.Provider, c.BaseURL)
+		host := outbound.Host(dest)
+		if dest == "" || seen[host] {
+			continue
+		}
+		seen[host] = true
+		out = append(out, outbound.Destination{ID: "ai:" + host, Destination: host, Purpose: "IA: conexión «" + c.Name + "»",
+			Module: "ai", Optional: !outbound.IsLocal(urlHost(dest)), Enabled: a.Enabled})
+	}
+	return out
+}
+
+// newVigilante gives the agents their tools (the MCP server to read, the
+// pilot to act) and wires the vigilante to the pilot (ARCHITECTURE.md,
+// «Herramientas de los agentes» and «Vigilante»): while it has an incident
+// in hand the pilot's rule waits; a person's «no» to an action an agent
+// asked for is a correction of that agent; the brake goes to its activity.
+func newVigilante(st *store.Store, doer caller.Doer, agents *agentes.Runner, prof *perfiles.Store, tools *mcp.Server, pl *pilot.Pilot,
+	fl *fleet.Fleet, hub *events.Hub, log *slog.Logger) *vigilante.Vigilante {
+	agents.Tools, agents.Pilot = tools, pl
+	v := &vigilante.Vigilante{DB: st.DB, Doer: doer, Agents: agents, Subscribe: hub.Subscribe, Publish: hub.Publish,
+		LocalMachine: fl.LocalID, Log: log,
+		On: func() bool { e := agents.Endpoint(vigilante.Agent); return e.Enabled && e.Model != "" }}
+	pl.Defer = v.Defer
+	pl.Overridden = func(ctx context.Context, a *pilot.Action, kind, by string) {
+		verb := map[string]string{"rechazada": "Rechazó", "deshecha": "Deshizo"}[kind]
+		prof.CorrectAction(ctx, a.ID, "accion_"+kind, by, verb+" «"+a.Title+"»", "/agents")
+	}
+	pl.OnBrake = func(ctx context.Context, source, _ string) {
+		id := strings.TrimPrefix(source, "agente:")
+		p, ok := perfiles.Get(id)
+		if !ok {
+			return
+		}
+		prof.Record(ctx, perfiles.Activity{Agent: id, Mode: p.Modes[0].ID, Link: "/agents/" + id, Model: perfiles.ByRules, Verdict: "pasa a proponer",
+			Subject: fmt.Sprintf("Freno: sus últimas %d acciones automáticas no arreglaron nada", pilot.BrakeAfter)})
+	}
+	return v
+}

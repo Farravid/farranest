@@ -1,0 +1,461 @@
+// Package settings stores Farranest's configuration sections in the kv table.
+// Secret fields are sealed with the secrets box and never leave in API output.
+package settings
+
+import (
+	"context"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/farravid/farranest/internal/outbound"
+	"github.com/farravid/farranest/internal/secrets"
+	"github.com/farravid/farranest/internal/store"
+)
+
+type General struct {
+	PublicURL       string `json:"publicUrl"`
+	Timezone        string `json:"timezone"`
+	SelfCheckTarget string `json:"selfCheckTarget"` // host:port Farranest dials to tell its own network failure from a service failure
+}
+
+type Weather struct {
+	Enabled   bool    `json:"enabled"`
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+	Label     string  `json:"label"`
+	Units     string  `json:"units"` // metric | imperial
+}
+
+// AI is Ajustes › IA: the switch for all of it, and the named connections
+// the agents choose from (ARCHITECTURE.md, «Conexiones de IA»).
+type AI struct {
+	Enabled bool     `json:"enabled"`
+	Default string   `json:"default"` // id of the connection every agent uses unless it chose another
+	Conns   []AIConn `json:"connections"`
+	// Source: "person" (set in Ajustes) or "auto" (Farranest found a server on
+	// the network: the default connection); AutoFrom says where («Ollama
+	// en torre»).
+	Source   string `json:"source,omitempty"`
+	AutoFrom string `json:"autoFrom,omitempty"`
+
+	// The single endpoint of before connections (3 dic 2026); Load turns
+	// it into the default connection.
+	Provider string `json:"provider,omitempty"`
+	BaseURL  string `json:"baseUrl,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Key      string `json:"key,omitempty"`
+}
+
+// AIConn is one AI server Farranest can call, with a name a person chose.
+type AIConn struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	Provider string  `json:"provider"` // openai | anthropic | claude-code
+	BaseURL  string  `json:"baseUrl"`  // "" for anthropic (its API) and claude-code
+	Model    string  `json:"model"`
+	Key      string  `json:"key,omitempty"` // sealed; for claude-code, the token of `claude setup-token`
+	Test     *AITest `json:"test,omitempty"`
+}
+
+// AITest is the last «Probar» of a connection.
+type AITest struct {
+	OK        bool      `json:"ok"`
+	At        time.Time `json:"at"`
+	Model     string    `json:"model"`
+	LatencyMs int64     `json:"latencyMs"`
+	Tools     bool      `json:"tools"`
+	Error     string    `json:"error,omitempty"`
+}
+
+// Conn finds a connection by id.
+func (a AI) Conn(id string) (AIConn, bool) {
+	for _, c := range a.Conns {
+		if c.ID == id {
+			return c, true
+		}
+	}
+	return AIConn{}, false
+}
+
+// NewConnID is an id no connection has.
+func (a AI) NewConnID() string {
+	for n := len(a.Conns) + 1; ; n++ {
+		id := "c" + strconv.Itoa(n)
+		if _, ok := a.Conn(id); !ok {
+			return id
+		}
+	}
+}
+
+// ConnName is what a person would call a server: «Local» at home, else
+// the provider; with a number when the name is taken.
+func (a AI) ConnName(provider, baseURL string) string {
+	name := map[string]string{"anthropic": "Anthropic", "claude-code": "Claude"}[provider]
+	if name == "" {
+		name = "OpenAI"
+		if u, err := url.Parse(baseURL); err == nil && outbound.IsLocal(u.Hostname()) {
+			name = "Local"
+		}
+	}
+	taken := func(n string) bool {
+		for _, c := range a.Conns {
+			if strings.EqualFold(c.Name, n) {
+				return true
+			}
+		}
+		return false
+	}
+	out := name
+	for i := 2; taken(out); i++ {
+		out = name + " " + strconv.Itoa(i)
+	}
+	return out
+}
+
+// migrate turns the single endpoint of before connections into the
+// default connection; it says whether it changed anything.
+func (a *AI) migrate() bool {
+	if a.Provider == "" && a.BaseURL == "" && a.Model == "" && a.Key == "" {
+		return false
+	}
+	if len(a.Conns) == 0 && (a.BaseURL != "" || a.Model != "" || a.Key != "") {
+		provider := a.Provider
+		if provider == "" {
+			provider = "openai"
+		}
+		c := AIConn{ID: a.NewConnID(), Name: a.ConnName(provider, a.BaseURL), Provider: provider, BaseURL: a.BaseURL, Model: a.Model, Key: a.Key}
+		a.Conns, a.Default = []AIConn{c}, c.ID
+	}
+	a.Provider, a.BaseURL, a.Model, a.Key = "", "", "", ""
+	return true
+}
+
+// Clone copies the connections so an edited copy never aliases the stored ones.
+func (a AI) Clone() AI {
+	c := a
+	c.Conns = append([]AIConn{}, a.Conns...)
+	return c
+}
+
+type OIDC struct {
+	Enabled  bool   `json:"enabled"`
+	Issuer   string `json:"issuer"`
+	ClientID string `json:"clientId"`
+	Secret   string `json:"secret,omitempty"` // sealed
+}
+
+type Proxy struct {
+	Enabled   bool   `json:"enabled"`
+	Header    string `json:"header"`
+	TrustedIP string `json:"trustedIp"`
+}
+
+type Auth struct {
+	OIDC  OIDC  `json:"oidc"`
+	Proxy Proxy `json:"proxy"`
+}
+
+type Docker struct {
+	Endpoint string `json:"endpoint"`
+}
+
+type Ntfy struct {
+	Enabled      bool   `json:"enabled"`
+	Server       string `json:"server"`
+	Topic        string `json:"topic"`
+	Token        string `json:"token,omitempty"` // sealed
+	ClickBaseURL string `json:"clickBaseUrl"`
+}
+
+type Webhook struct {
+	Enabled     bool   `json:"enabled"`
+	URL         string `json:"url"`
+	Secret      string `json:"secret,omitempty"` // sealed
+	IncludeLogs bool   `json:"includeLogs"`      // add the container's last log lines to alert.opened
+	LogLines    int    `json:"logLines"`         // 1..200
+}
+
+type Heartbeat struct {
+	Enabled  bool   `json:"enabled"`
+	URL      string `json:"url"`
+	Interval int    `json:"interval"` // seconds
+}
+
+type Notifications struct {
+	Ntfy      Ntfy      `json:"ntfy"`
+	Webhook   Webhook   `json:"webhook"`
+	Heartbeat Heartbeat `json:"heartbeat"`
+}
+
+type ProviderConf struct {
+	Enabled  bool   `json:"enabled"`
+	Endpoint string `json:"endpoint"`
+}
+
+type Discovery struct {
+	Docker    ProviderConf `json:"docker"`
+	Caddyfile ProviderConf `json:"caddyfile"` // endpoint: path of the read-only mounted Caddyfile
+	Systemd   ProviderConf `json:"systemd"`   // endpoint: path of hostscan.json
+}
+
+// Network is phase 4: what farranest-scanner sweeps and when Farranest alerts.
+type Network struct {
+	Subnets      []string `json:"subnets"`   // CIDRs; empty = the scanner's own private networks
+	Interval     int      `json:"interval"`  // seconds, 60..3600
+	DNSServer    string   `json:"dnsServer"` // for reverse DNS; "" = system resolver
+	AlertUnknown bool     `json:"alertUnknown"`
+	AlertRandom  bool     `json:"alertRandom"` // also alert for devices with a random MAC
+}
+
+// UpdateWindow is when automatic updates may run: days 1 (Monday)..7 (Sunday),
+// from/to "HH:MM" local time; to < from crosses midnight.
+type UpdateWindow struct {
+	Days []int  `json:"days"`
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// UpdateRepo maps a folder on the host (compose working dirs) to a repo path.
+type UpdateRepo struct {
+	Repo     string `json:"repo"`     // owner/name in Forgejo
+	Branch   string `json:"branch"`   // main
+	HostPath string `json:"hostPath"` // /srv/stacks
+	RepoPath string `json:"repoPath"` // stacks
+}
+
+type RegistryCred struct {
+	Host     string `json:"host"`
+	Username string `json:"username"`
+	Password string `json:"password,omitempty"` // sealed
+}
+
+type Forgejo struct {
+	URL   string       `json:"url"`
+	Token string       `json:"token,omitempty"` // sealed
+	Repos []UpdateRepo `json:"repos"`
+}
+
+type ReleaseNotesConf struct {
+	GitHub      bool   `json:"github"`
+	GitHubToken string `json:"githubToken,omitempty"` // sealed
+}
+
+// Updates is phase 5 (ARCHITECTURE.md, «Fase 5: Actualizaciones»). Off by
+// default: checking registries is an outbound connection a person turns on.
+type Updates struct {
+	Enabled              bool             `json:"enabled"`
+	CheckEveryMinutes    int              `json:"checkEveryMinutes"`
+	Windows              []UpdateWindow   `json:"windows"`
+	MinAgeDays           int              `json:"minAgeDays"`
+	VerifySeconds        int              `json:"verifySeconds"`
+	DeployTimeoutSeconds int              `json:"deployTimeoutSeconds"`
+	DefaultMode          string           `json:"defaultMode"` // commit | pr | pr_automerge
+	Forgejo              Forgejo          `json:"forgejo"`
+	Registries           []RegistryCred   `json:"registries"`
+	ReleaseNotes         ReleaseNotesConf `json:"releaseNotes"`
+	InPlace              bool             `json:"inPlace"` // the updater socket proxy is set up
+}
+
+func DefaultUpdates() Updates {
+	return Updates{CheckEveryMinutes: 360, Windows: []UpdateWindow{{Days: []int{1, 2, 3, 4, 5, 6, 7}, From: "03:00", To: "06:00"}},
+		MinAgeDays: 3, VerifySeconds: 600, DeployTimeoutSeconds: 900, DefaultMode: "commit",
+		Forgejo: Forgejo{Repos: []UpdateRepo{}}, Registries: []RegistryCred{}, ReleaseNotes: ReleaseNotesConf{GitHub: true}}
+}
+
+// Clone copies the slices so an edited copy never aliases the stored one.
+func (u Updates) Clone() Updates {
+	c := u
+	c.Windows = make([]UpdateWindow, len(u.Windows))
+	for i, w := range u.Windows {
+		w.Days = append([]int{}, w.Days...)
+		c.Windows[i] = w
+	}
+	c.Forgejo.Repos = append([]UpdateRepo{}, u.Forgejo.Repos...)
+	c.Registries = append([]RegistryCred{}, u.Registries...)
+	return c
+}
+
+type Setup struct {
+	Completed bool `json:"completed"`
+}
+
+// Pilot is the autopilot's policy (ARCHITECTURE.md, «Fase 8: Piloto
+// automático»). Only a person changes it, from the web.
+type Pilot struct {
+	Paused          bool              `json:"paused"`
+	MaxPerHour      int               `json:"maxPerHour"`
+	Policies        map[string]string `json:"policies"` // action id → auto | ask | never
+	UseAI           bool              `json:"useAI"`
+	AllowExternalAI bool              `json:"allowExternalAI"`
+	Digest          PilotDigest       `json:"digest"`
+}
+
+type PilotDigest struct {
+	Daily   bool   `json:"daily"`
+	Weekly  bool   `json:"weekly"`
+	At      string `json:"at"`      // local time, "08:00"
+	Weekday int    `json:"weekday"` // weekly digest: 1 (Monday) .. 7 (Sunday)
+}
+
+// PilotActions are the autopilot's action ids, in the order the web lists them.
+var PilotActions = []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "monitors.archive"}
+
+func DefaultPilot() Pilot {
+	p := Pilot{MaxPerHour: 10, Policies: map[string]string{}, UseAI: true, Digest: PilotDigest{Daily: true, Weekly: true, At: "08:00", Weekday: 1}}
+	for _, a := range PilotActions {
+		p.Policies[a] = "auto"
+	}
+	return p
+}
+
+// Clone copies the policy map so an edited copy never aliases the stored one.
+func (p Pilot) Clone() Pilot {
+	c := p
+	c.Policies = make(map[string]string, len(p.Policies))
+	for k, v := range p.Policies {
+		c.Policies[k] = v
+	}
+	return c
+}
+
+// Mode is the policy for one action; a missing entry is the default (auto).
+func (p Pilot) Mode(action string) string {
+	if m := p.Policies[action]; m != "" {
+		return m
+	}
+	return "auto"
+}
+
+// All is the full configuration. Secrets inside are sealed.
+type All struct {
+	General       General       `json:"general"`
+	Airgap        bool          `json:"airgap"`
+	Weather       Weather       `json:"weather"`
+	AI            AI            `json:"ai"`
+	Auth          Auth          `json:"auth"`
+	Docker        Docker        `json:"docker"`
+	Notifications Notifications `json:"notifications"`
+	Discovery     Discovery     `json:"discovery"`
+	Network       Network       `json:"network"`
+	Updates       Updates       `json:"updates"`
+	Pilot         Pilot         `json:"pilot"`
+	Setup         Setup         `json:"setup"`
+}
+
+func Defaults(dockerHost string) All {
+	return All{
+		General:       General{Timezone: "Europe/Berlin"},
+		Weather:       Weather{Units: "metric"},
+		AI:            AI{Conns: []AIConn{}},
+		Auth:          Auth{Proxy: Proxy{Header: "Remote-User"}},
+		Docker:        Docker{Endpoint: dockerHost},
+		Notifications: Notifications{Ntfy: Ntfy{Server: "https://ntfy.sh"}, Webhook: Webhook{IncludeLogs: true, LogLines: 30}, Heartbeat: Heartbeat{Interval: 60}},
+		Network:       Network{Subnets: []string{}, Interval: 300, AlertUnknown: true, AlertRandom: true},
+		Updates:       DefaultUpdates(),
+		Pilot:         DefaultPilot(),
+		Discovery: Discovery{
+			Docker:    ProviderConf{Enabled: true, Endpoint: dockerHost},
+			Caddyfile: ProviderConf{Endpoint: "/host/caddy/Caddyfile"},
+			Systemd:   ProviderConf{Endpoint: "/host/farranest/hostscan.json"},
+		},
+	}
+}
+
+// Service caches the settings in memory; writes go through Update.
+type Service struct {
+	st  *store.Store
+	Box *secrets.Box
+	mu  sync.RWMutex
+	cur All
+	sub []func(All)
+}
+
+const key = "settings"
+
+func Load(ctx context.Context, st *store.Store, box *secrets.Box, dockerHost string) (*Service, error) {
+	s := &Service{st: st, Box: box, cur: Defaults(dockerHost)}
+	if _, err := st.GetJSON(ctx, key, &s.cur); err != nil {
+		return nil, err
+	}
+	if s.cur.Network.Interval == 0 { // stored before phase 4
+		s.cur.Network = Defaults(dockerHost).Network
+	}
+	if s.cur.Network.Subnets == nil {
+		s.cur.Network.Subnets = []string{}
+	}
+	if s.cur.Updates.CheckEveryMinutes == 0 { // stored before phase 5
+		s.cur.Updates = DefaultUpdates()
+	}
+	s.cur.Updates = s.cur.Updates.Clone()
+	if s.cur.Pilot.MaxPerHour == 0 { // stored before phase 8
+		s.cur.Pilot = DefaultPilot()
+	}
+	s.cur.Pilot = s.cur.Pilot.Clone()
+	if s.cur.AI.migrate() {
+		// Written now, before the agents' own models are matched against
+		// the connections (perfiles.MigrateModels).
+		if err := st.PutJSON(ctx, key, s.cur); err != nil {
+			return nil, err
+		}
+	}
+	s.cur.AI = s.cur.AI.Clone()
+	return s, nil
+}
+
+func (s *Service) Get() All {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cur
+}
+
+// OnChange registers a callback run after every successful update.
+func (s *Service) OnChange(f func(All)) { s.mu.Lock(); s.sub = append(s.sub, f); s.mu.Unlock() }
+
+// Update applies fn to a copy and persists it. It returns the previous value for undo.
+func (s *Service) Update(ctx context.Context, fn func(*All) error) (prev All, err error) {
+	s.mu.Lock()
+	prev = s.cur
+	next := s.cur
+	next.Network.Subnets = append([]string{}, s.cur.Network.Subnets...)
+	next.Updates = s.cur.Updates.Clone()
+	next.Pilot = s.cur.Pilot.Clone()
+	next.AI = s.cur.AI.Clone()
+	if err = fn(&next); err != nil {
+		s.mu.Unlock()
+		return prev, err
+	}
+	if err = s.st.PutJSON(ctx, key, next); err != nil {
+		s.mu.Unlock()
+		return prev, err
+	}
+	s.cur = next
+	subs := append([]func(All){}, s.sub...)
+	s.mu.Unlock()
+	for _, f := range subs {
+		f(next)
+	}
+	return prev, nil
+}
+
+// Replace overwrites the whole configuration (used by undo).
+func (s *Service) Replace(ctx context.Context, a All) error {
+	_, err := s.Update(ctx, func(x *All) error { *x = a; return nil })
+	return err
+}
+
+// Reveal decrypts a sealed field; errors yield "".
+func (s *Service) Reveal(sealed string) string {
+	v, err := s.Box.Open(sealed)
+	if err != nil {
+		return ""
+	}
+	// Keys saved before Seal trimmed may carry the newline copied with them.
+	return strings.TrimSpace(v)
+}
+
+// Seal trims first: a key copied from `cat` brings its newline, and the
+// server then answers 401.
+func (s *Service) Seal(plain string) (string, error) { return s.Box.Seal(strings.TrimSpace(plain)) }

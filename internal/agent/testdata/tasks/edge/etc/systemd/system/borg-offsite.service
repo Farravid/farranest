@@ -1,0 +1,11 @@
+[Unit]
+After=network-online.target mnt-archive.mount
+Wants=network-online.target
+RequiresMountsFor=/mnt/archive
+OnFailure=notify-failure@%n.service
+[Service]
+Type=oneshot
+TimeoutStartSec=5h
+ExecStart=/etc/borg/offsite.sh
+Nice=15
+IOSchedulingClass=idle

@@ -1,0 +1,1364 @@
+// Mirrors the contract in ARCHITECTURE.md ("API HTTP (v1)").
+export type Status = 'up' | 'degraded' | 'down' | 'unknown' | 'maintenance' | 'paused' | 'off' | 'pending' | 'retired'
+export type Role = 'admin' | 'viewer'
+export const SCOPES = ['read', 'logs', 'restart', 'update', 'destructive', 'admin'] as const
+export type Scope = (typeof SCOPES)[number]
+
+export interface User {
+  id: number
+  username: string
+  role: Role
+  scopes: Scope[]
+  totp: boolean
+  language: string
+}
+
+export interface Bootstrap {
+  setupRequired: boolean
+  authenticated: boolean
+  user?: User
+  csrf?: string
+  setupCompleted?: boolean
+  /** Secure cookies requested over plain HTTP: the browser will drop the session cookie. */
+  cookieWarning?: boolean
+  demo: boolean
+  airgap: boolean
+  /** FARRANEST_READ_ONLY: the server refuses restarts, stops, updates, prunes and real runbook runs. */
+  readOnly?: boolean
+  version: string
+  authMethods: { password: boolean; oidc: boolean; proxy: boolean }
+}
+
+export type Source = 'manual' | 'docker' | 'caddyfile' | 'systemd'
+
+export interface Service {
+  id: number
+  name: string
+  url: string
+  group: string
+  icon: string
+  description: string
+  source: Source
+  sourceRef: string
+  monitorId: number | null
+  status: Status
+  uptime24h: number | null
+  latency: number[]
+  order: number
+  /** Pending update for this service's container (phase 5); null when up to date. */
+  update?: { tag: string; change: UpdateChange; state: UpdateState } | null
+  /** Phase 8: hidden from Inicio unless asked for with ?archived=1. */
+  archived?: boolean
+  /** What its containers use now (its own plus its project's helpers); null without containers. */
+  usage?: { cpuPct: number | null; memBytes: number | null; containers: string[] } | null
+}
+
+export interface Discovered {
+  id: number
+  name: string
+  url: string
+  group: string
+  icon: string
+  source: Source
+  sourceRef: string
+  image?: string
+  ports: string[]
+  firstSeen: string
+  /** Internal URL to check (Caddy upstream) when the public one sits behind forward_auth. */
+  checkUrl?: string
+  /** Why there is no HTTP check: a Docker port published only on the host's loopback. */
+  noCheck?: string
+  protected?: boolean
+  unit?: string
+}
+
+export interface DiscoveryProvider {
+  kind: 'docker' | 'caddyfile' | 'systemd'
+  enabled: boolean
+  endpoint: string
+  status: 'ok' | 'error' | 'off'
+  lastRun: string | null
+  error?: string
+  found: number
+}
+
+export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'docker' | 'tls' | 'push'
+
+export interface Monitor {
+  id: number
+  name: string
+  type: MonitorType
+  target: string
+  interval: number
+  timeout: number
+  retries: number
+  retryInterval: number
+  expectedStatus: string
+  degradedCodes: number[]
+  keyword?: string
+  keywordMode?: 'present' | 'absent'
+  jsonPath?: string
+  jsonExpected?: string
+  dnsRecordType?: string
+  dnsServer?: string
+  dnsExpected?: string
+  tlsWarnDays?: number
+  /** Push: extra seconds after `interval` before a missing signal counts as a failure. */
+  grace?: number
+  ignoreTls?: boolean
+  allowLoginPage?: boolean
+  pushUrl?: string
+  parentIds: number[]
+  serviceId: number | null
+  paused: boolean
+  notify: boolean
+  tags: string[]
+  status: Status
+  statusSince: string
+  lastCheck: string | null
+  lastMessage: string
+  latencyMs: number | null
+  uptime24h: number | null
+  uptime30d: number | null
+  flapping: boolean
+  suppressedBy: number | null
+  certExpiresAt?: string
+  /** Phase 8: archived monitors aren't checked, don't alert and only list with ?archived=1. */
+  archivedAt?: string | null
+  /** Where the watched thing lives (through its container); read only. */
+  place?: { machineId?: number; app?: string }
+}
+
+export type MonitorInput = Omit<
+  Monitor,
+  | 'id'
+  | 'status'
+  | 'statusSince'
+  | 'lastCheck'
+  | 'lastMessage'
+  | 'latencyMs'
+  | 'uptime24h'
+  | 'uptime30d'
+  | 'flapping'
+  | 'suppressedBy'
+  | 'certExpiresAt'
+  | 'pushUrl'
+  | 'place'
+>
+
+export interface Heartbeat {
+  /** Epoch ms from the server; ISO accepted too. */
+  t: string | number
+  status: Status
+  latency: number | null
+  message: string
+}
+
+export type Range = '24h' | '7d' | '30d' | '1y'
+export interface HistoryPoint {
+  t: string | number
+  latency: number | null
+  min: number | null
+  max: number | null
+  up: number
+  status: Status
+}
+export interface History {
+  resolution: '1m' | '15m' | '1h' | '1d'
+  points: HistoryPoint[]
+}
+
+export type IncidentKind = 'down' | 'degraded' | 'container_stopped' | 'restart_loop' | 'oom' | 'push_missing' | 'cert_expiring' | 'flapping'
+
+export interface Incident {
+  id: number
+  kind?: IncidentKind
+  monitorId: number
+  monitorName: string
+  status: 'down' | 'degraded'
+  startedAt: string
+  endedAt: string | null
+  cause: 'check' | 'dependency' | 'self-network' | 'flapping'
+  message: string
+  notified: boolean
+  suppressedBy: number | null
+  remediations?: Remediation[]
+  escalated?: boolean
+  /** The vigilante agent's diagnosis, and its follow-up when its action didn't fix it. */
+  diagnoses?: IncidentDiagnosis[]
+}
+
+export interface IncidentDiagnosis {
+  kind: 'diagnostico' | 'seguimiento'
+  state: 'pending' | 'done' | 'failed'
+  at: string
+  summary: string
+  cause: string
+  confidence: string
+  evidence: string[]
+  recommendation: string
+  /** What became of the action it asked for, in Farranest's words ('' = none). */
+  action: string
+  actionId: number | null
+  model: string
+  error: string
+}
+
+export interface Remediation {
+  at: string
+  actor: string
+  action: string
+  runId: number | null
+  outcome: 'pending' | 'resolved' | 'unresolved'
+}
+
+export interface Maintenance {
+  id: number
+  name: string
+  monitorIds: number[]
+  startsAt: string
+  endsAt: string
+  recurrence: 'none' | 'daily' | 'weekly'
+  reason: string
+  active?: boolean
+}
+
+export interface UptimeSummary {
+  total: number
+  up: number
+  degraded: number
+  down: number
+  unknown: number
+  maintenance: number
+  paused: number
+  retired: number
+  off: number
+  uptime24h: number | null
+  incidentsOpen: number
+}
+
+export interface NotificationSettings {
+  ntfy: { enabled: boolean; server: string; topic: string; hasToken: boolean; token?: string; clickBaseUrl: string }
+  webhook: { enabled: boolean; url: string; hasSecret: boolean; secret?: string; includeLogs?: boolean; logLines?: number }
+  heartbeat: { enabled: boolean; url: string; interval: number }
+}
+
+export interface Settings {
+  general: { publicUrl: string; timezone: string; selfCheckTarget?: string }
+  airgap: boolean
+  weather: { enabled: boolean; latitude: number; longitude: number; label: string; units: 'metric' | 'imperial' }
+  ai: { enabled: boolean; default: string | null; connections: AiConnection[]; source?: 'person' | 'auto' | null; autoFrom?: string | null }
+  auth: {
+    oidc: { enabled: boolean; issuer: string; clientId: string; hasSecret: boolean; secret?: string }
+    proxy: { enabled: boolean; header: string; trustedIp: string }
+  }
+  docker: { endpoint: string }
+}
+
+export interface Outbound {
+  id: string
+  destination: string
+  purpose: string
+  module: string
+  optional: boolean
+  enabled: boolean
+  blockedByAirgap: boolean
+  lastContact: string | null
+  /** Proxy chosen from HTTP(S)_PROXY/NO_PROXY for this destination; null when direct. */
+  proxy?: string | null
+}
+
+export interface WeatherWidget {
+  available: boolean
+  reason?: 'disabled' | 'airgap' | 'error'
+  label: string
+  units: 'metric' | 'imperial'
+  current?: { temp: number; code: number; wind: number; humidity: number }
+  daily?: { date: string; min: number; max: number; code: number }[]
+}
+
+export interface MachineSummary {
+  id: number
+  name: string
+  status: Status
+  cpu: number
+  mem: number
+  disk: number
+  cpuSeries: number[]
+}
+export interface MachinesWidget {
+  available: boolean
+  machines: MachineSummary[]
+}
+
+export interface AuditEntry {
+  id: number
+  at: string
+  actor: string
+  actorKind?: 'user' | 'apikey' | 'system'
+  action: string
+  target: string
+  summary: string
+  undoable: boolean
+  undoneAt: string | null
+}
+
+export interface ApiKey {
+  id: number
+  name: string
+  prefix: string
+  scopes: Scope[]
+  createdAt: string
+  createdBy: string
+  lastUsedAt: string | null
+  expiresAt: string | null
+}
+
+export interface SessionInfo {
+  id: string
+  createdAt: string
+  lastSeen: string
+  ip: string
+  userAgent: string
+  current: boolean
+}
+
+export interface ApiErrorBody {
+  error: string
+  required?: string
+  message?: string
+  retryAfter?: number
+}
+
+// ---------- Phase 2: machines and containers (ARCHITECTURE.md, «Machines and farranest-agent») ----------
+export type MachineStatus = 'up' | 'off' | 'down' | 'degraded' | 'pending'
+export type Power = 'always' | 'intermittent'
+
+export interface Gpu {
+  index: number
+  vendor: 'amd' | 'nvidia'
+  name: string
+  busyPct: number | null
+  vramUsed: number | null
+  vramTotal: number | null
+  gttUsed: number | null
+  gttTotal: number | null
+  powerW: number | null
+  tempC: number | null
+  stale: boolean
+}
+
+export interface Machine {
+  id: number
+  name: string
+  hostname: string
+  os: string
+  osVersion: string
+  chassis: string
+  arch: string
+  agentVersion: string
+  power: Power
+  status: MachineStatus
+  statusSince: string
+  lastSeen: string | null
+  uptimeSeconds: number | null
+  local: boolean
+  fingerprint: string
+  cpu: { pct: number | null; load1: number | null; cores: number; tempC: number | null }
+  mem: { usedBytes: number; totalBytes: number; pct: number | null }
+  swap: { usedBytes: number; totalBytes: number; pct: number | null }
+  disks: { mount: string; usedBytes: number; totalBytes: number; pct: number; readBps: number | null; writeBps: number | null }[]
+  net: { rxBps: number | null; txBps: number | null }
+  gpus: Gpu[]
+  series: { cpu: number[]; mem: number[] }
+  alerts: number
+  // Disks with SMART; the full reading is at /machines/{id}/smart.
+  smart?: SmartSummary[]
+}
+
+export interface SmartSummary {
+  id: string
+  device: string
+  model: string
+  health: 'ok' | 'failed'
+  tempC: number | null
+  status: Status
+  warnings?: string[]
+}
+
+export interface SmartAttr {
+  id?: number
+  name: string
+  value?: number
+  worst?: number
+  thresh?: number
+  raw: string
+  failing?: 'now' | 'past'
+  prefail?: boolean
+}
+
+export interface SmartDisk {
+  id: string
+  device: string
+  type: 'sat' | 'scsi' | 'nvme' | 'mmc'
+  model: string
+  serial: string
+  firmware: string
+  capacityBytes: number
+  rotationRpm: number | null
+  health: 'ok' | 'failed'
+  warnings?: string[]
+  tempC: number | null
+  powerOnHours: number | null
+  powerCycles: number | null
+  counters: Record<string, number>
+  selfTest?: { type: string; result: string; passed: boolean; hours: number | null }
+  attributes: SmartAttr[]
+  updatedAt: string
+  monitorId?: number
+  status: Status
+  message: string
+  history: { t: number; tempC: number | null; counters: Record<string, number> | null }[]
+}
+
+export interface SmartView {
+  disks: SmartDisk[]
+  errors: string[]
+}
+
+export interface Container {
+  id: string
+  machineId: number
+  name: string
+  image: string
+  state: 'running' | 'exited' | 'restarting' | 'paused' | 'created' | 'dead'
+  health: 'healthy' | 'unhealthy' | 'starting' | null
+  restartCount: number
+  startedAt: string | null
+  ports: string[]
+  composeProject: string | null
+  composeService: string | null
+  serviceId: number | null
+  monitorId: number | null
+  cpuPct: number | null
+  memBytes: number | null
+  memLimitBytes: number | null
+  netRxBps: number | null
+  netTxBps: number | null
+}
+
+export interface Unit {
+  name: string
+  description: string
+  activeState: 'active' | 'inactive' | 'failed' | 'activating' | 'deactivating' | 'reloading'
+  subState: string
+  since: string | null
+  restarts: number
+  mainPid: number | null
+  ports: number[]
+  restartable: boolean
+}
+
+export interface Threshold {
+  id: number
+  metric: string
+  target: string | null
+  above: number
+  window: number
+  severity: 'warning' | 'critical'
+  enabled: boolean
+  status: Status
+}
+
+export interface ReviewItem {
+  id: number
+  kind: 'added' | 'approval'
+  resource: 'service' | 'monitor' | 'machine' | 'container' | 'unit' | 'route' | 'device' | 'action' | 'pilot'
+  resourceId: number | string
+  title: string
+  summary: string
+  createdAt: string
+  actorKind: 'system'
+  undoable: boolean
+}
+
+export interface MetricSeries {
+  resolution: string
+  points: { t: string | number; v: Record<string, number | null> }[]
+}
+
+export interface Enrollment {
+  token: string
+  expiresAt: string
+  commands: { linux: string; compose: string }
+}
+
+// ---------- Phase 3: API, MCP, runbooks, approvals (ARCHITECTURE.md, «API») ----------
+export interface OpenApiOperation {
+  operationId?: string
+  summary?: string
+  description?: string
+  tags?: string[]
+  'x-farranest-scopes'?: string[]
+}
+export interface OpenApiDoc {
+  openapi: string
+  info: { title: string; version: string; description?: string }
+  tags?: { name: string; description?: string }[]
+  paths: Record<string, Partial<Record<'get' | 'post' | 'put' | 'patch' | 'delete', OpenApiOperation>>>
+}
+
+export interface McpTool {
+  name: string
+  title: string
+  description: string
+  scopes: string[]
+  readOnly: boolean
+  destructive: boolean
+}
+
+export type RunStatus = 'running' | 'succeeded' | 'failed'
+export type StepStatus = 'pending' | 'running' | 'ok' | 'failed' | 'skipped'
+
+export interface RunStep {
+  index: number
+  type: string
+  summary: string
+  status: StepStatus
+  startedAt: string | null
+  endedAt: string | null
+  message: string
+}
+
+export interface Run {
+  id: number
+  runbookId: string
+  runbookName: string
+  actor: string
+  actorKind: 'user' | 'apikey' | 'system'
+  dryRun: boolean
+  incidentId: number | null
+  status: RunStatus
+  startedAt: string
+  endedAt: string | null
+  steps: RunStep[]
+}
+
+export interface Approval {
+  id: number
+  action: string
+  summary: string
+  /** What to look at before deciding, like a task's script diff. */
+  detail?: string
+  requestedBy: string
+  requestedAt: string
+  expiresAt: string
+  status: 'pending' | 'approved' | 'rejected' | 'expired' | 'failed'
+  decidedBy: string | null
+  decidedAt: string | null
+  result: string | null
+}
+
+// ---------- Phase 4: network devices (ARCHITECTURE.md, «Network scanner») ----------
+export interface DeviceIp {
+  ip: string
+  firstSeen: string
+  lastSeen: string
+}
+
+export interface Device {
+  mac: string
+  ip: string
+  ips: DeviceIp[]
+  vendor: string
+  random: boolean
+  hostname: string
+  names: { mdns?: string; netbios?: string; dns?: string }
+  name: string
+  notes: string
+  group: string
+  known: boolean
+  muted: boolean
+  online: boolean
+  firstSeen: string
+  lastSeen: string
+  rttMs: number | null
+  via: string[]
+  new: boolean
+}
+
+export interface ScannerStatus {
+  connected: boolean
+  version: string
+  lastScan: { startedAt: string; endedAt: string; devices: number; errors: string[] } | null
+  subnets: string[]
+  interfaces: { name: string; cidr: string; mac: string }[]
+  interval: number
+}
+
+export interface NetworkSettings {
+  subnets: string[]
+  interval: number
+  dnsServer: string
+  alertUnknown: boolean
+  alertRandom: boolean
+}
+
+export interface DevicesWidget {
+  total: number
+  online: number
+  unknown: number
+  new: Device[]
+}
+
+// ---------- Phase 5: updates (ARCHITECTURE.md, «Container updates») ----------
+export type UpdateChange = 'digest' | 'patch' | 'minor' | 'major' | 'other'
+export type UpdateState =
+  | 'up_to_date'
+  | 'available'
+  | 'waiting_age'
+  | 'skipped'
+  | 'awaiting_approval'
+  | 'scheduled'
+  | 'in_progress'
+  | 'failed'
+  | 'pinned'
+  | 'rate_limited'
+  | 'error'
+  | 'disabled'
+export type UpdateMode = 'commit' | 'pr' | 'pr_automerge'
+export type AutoLevel = 'none' | 'digest' | 'patch' | 'minor' | 'major'
+
+export interface UpdateStrategy {
+  kind: 'digest' | 'semver' | 'pattern' | 'pinned'
+  constraint?: string
+  pattern?: string
+  auto: AutoLevel
+  minAgeDays: number
+  source: 'inferred' | 'label' | 'person'
+  reason?: string
+}
+
+export interface Assessment {
+  summary: string
+  risk: 'low' | 'medium' | 'high'
+  breaking: string[]
+  migrations: string[]
+  newEnv: string[]
+  by: 'heuristic' | 'ai'
+}
+
+export interface UpdateItem {
+  containerId: string
+  name: string
+  machineId: number
+  image: string
+  currentTag: string
+  currentDigest: string
+  service: { id: number; name: string } | null
+  strategy: UpdateStrategy
+  source: 'gitops' | 'compose' | 'inplace'
+  repo: { repo: string; branch: string; path: string; mode: UpdateMode } | null
+  /** Third-party app: the compose file on its machine that Farranest changes. */
+  compose?: { path: string; service: string; line: number } | null
+  available: { tag: string; digest: string; created: string; ageDays: number; change: UpdateChange } | null
+  /** Newest version in the registry that its strategy keeps out (a 0.x minor, a major): shown, applied only by a person. */
+  /** held: why a major waits for a person while the current major's versions go on. */
+  beyond?: { tag: string; change: UpdateChange; held?: string } | null
+  eligibleAt: string | null
+  assessment: Assessment | null
+  notesUrl: string | null
+  state: UpdateState
+  lastCheck: string | null
+  retryAt: string | null
+  error: string | null
+  runId: number | null
+  /** Policy extras (optional in the item; edited through PUT …/policy). */
+  verifySeconds?: number | null
+}
+
+export type UpdateRunState =
+  | 'planned'
+  | 'awaiting_approval'
+  | 'hook'
+  | 'applying'
+  | 'pr_open'
+  | 'deploying'
+  | 'verifying'
+  | 'succeeded'
+  | 'failed'
+  | 'reverted'
+  | 'revert_failed'
+
+export interface UpdateRun {
+  id: number
+  containerId: string
+  name: string
+  from: { tag: string; digest: string }
+  to: { tag: string; digest: string }
+  mode: UpdateMode | 'inplace' | 'compose'
+  actor: string
+  actorKind: 'user' | 'apikey' | 'system'
+  state: UpdateRunState
+  startedAt: string
+  endedAt: string | null
+  assessment: Assessment | null
+  notesUrl: string | null
+  commit: { sha: string; url: string } | null
+  pr: { number: number; url: string; state: string } | null
+  revertCommit: { sha: string; url: string } | null
+  steps: { name: string; status: 'pending' | 'running' | 'ok' | 'failed' | 'skipped'; at: string | null; message: string }[]
+  diagnosis: string | null
+  /** Seconds of the verification window, when known (for the countdown). */
+  verifySeconds?: number
+  /** The AI fix proposal for a failed run, if any (phase 6). */
+  fix?: { id: number; state: UpdateFixState } | null
+  /** Set on the run that carries a fix's PR. */
+  fixId?: number
+  /** Ended without changing anything: the tag moved to another image after the check. */
+  superseded?: boolean
+}
+
+export interface UpdateDetail extends UpdateItem {
+  history: UpdateRun[]
+}
+
+export interface UpdateWindow {
+  days: number[]
+  from: string
+  to: string
+}
+
+export interface UpdateSettings {
+  enabled: boolean
+  checkEveryMinutes: number
+  windows: UpdateWindow[]
+  minAgeDays: number
+  verifySeconds: number
+  deployTimeoutSeconds: number
+  defaultMode: UpdateMode
+  forgejo: { url: string; hasToken: boolean; token?: string; repos: { repo: string; branch: string; hostPath: string; repoPath: string }[] }
+  registries: { host: string; username: string; hasPassword: boolean; password?: string }[]
+  releaseNotes: { github: boolean; hasGithubToken: boolean; githubToken?: string }
+  inPlace: boolean
+}
+
+export interface UpdatesWidget {
+  available: number
+  awaiting: number
+  inProgress: number
+  items: UpdateItem[]
+}
+
+// ---------- Phase 6: chat with AI (ARCHITECTURE.md, «Chat») ----------
+
+export interface ChatStatus {
+  enabled: boolean
+  provider: 'openai' | 'anthropic' | 'claude-code' | 'demo' | null
+  model: string
+  /** Host only. */
+  endpoint: string
+  source: 'person' | 'auto' | null
+  reason: null | 'disabled' | 'not_configured' | 'airgap'
+  /** The tools this user can use. */
+  tools: { name: string; title: string; effect: boolean; destructive: boolean }[]
+}
+
+/** What the AI server is doing now (only RustingStrata says; otherwise null). */
+export interface AiServerStats {
+  model: string
+  loading: boolean
+  /** Replies being generated, ours included. */
+  busy: number
+  slots: number
+  tokensPerSec: number
+  prefillMs: number
+  cachedPct: number
+  vramUsed: number
+  vramTotal: number
+  device: string
+}
+
+export interface ChatConversation {
+  id: number
+  title: string
+  createdAt: string
+  updatedAt: string
+  /** Confirmation cards not decided yet. */
+  pending: number
+}
+
+export interface ChatAction {
+  id: number
+  /** Written by Farranest from the tool and its arguments, never by the model. */
+  description: string
+  /** The turn had already read untrusted data (logs, names…). */
+  tainted: boolean
+  decidedAt: string | null
+  result: string | null
+}
+
+export type ChatToolState = 'running' | 'ran' | 'failed' | 'pending' | 'confirmed' | 'rejected' | 'expired' | 'approval'
+
+export interface ChatToolCall {
+  id: string
+  name: string
+  title: string
+  args: Record<string, unknown>
+  effect: boolean
+  destructive: boolean
+  state: ChatToolState
+  /** Written by Farranest: «12 servicios», «Error 403: …». */
+  summary: string
+  untrusted: boolean
+  action: ChatAction | null
+}
+
+export interface ChatMessage {
+  id: number
+  role: 'user' | 'assistant'
+  text: string
+  createdAt: string
+  tools: ChatToolCall[]
+  error: string | null
+}
+
+export interface ChatConversationDetail extends ChatConversation {
+  messages: ChatMessage[]
+}
+
+export type ChatEvent =
+  | { event: 'message'; data: { message: ChatMessage } }
+  | { event: 'delta'; data: { messageId: number; text: string } }
+  | { event: 'tool'; data: { messageId: number; call: ChatToolCall } }
+  | { event: 'confirm'; data: { messageId: number; call: ChatToolCall } }
+  | { event: 'error'; data: { message: string } }
+  | { event: 'done'; data: { conversation: ChatConversation; awaiting: boolean } }
+
+export interface AiTestResult {
+  ok: boolean
+  model: string
+  latencyMs: number
+  tools: boolean
+  at?: string
+  error?: string
+}
+
+export type AiProvider = 'openai' | 'anthropic' | 'claude-code'
+
+/** A connection of Settings › AI. Its key never comes back: only hasKey. */
+export interface AiConnection {
+  id: string
+  name: string
+  provider: AiProvider
+  baseUrl: string
+  model: string
+  hasKey: boolean
+  /** The agents that didn't choose another use it. */
+  default: boolean
+  /** The last «Probar»; null after a change. */
+  test: AiTestResult | null
+  /** Ids of the agents that chose it (only in /settings/ai/connections). */
+  agents?: string[]
+}
+
+export type UpdateFixState = 'proposed' | 'pr_open' | 'merged' | 'closed' | 'discarded' | 'failed' | 'applying' | 'applied'
+
+export interface UpdateFix {
+  id: number
+  runId: number
+  containerId: string
+  state: UpdateFixState
+  explanation: string
+  confidence: 'low' | 'medium' | 'high'
+  model: string
+  files: { path: string; kind: 'compose' | 'env'; diff: { op: ' ' | '-' | '+'; text: string }[] }[]
+  pr: { number: number; url: string; state: string } | null
+  /** The run that opens the PR and deploys and verifies it once merged. */
+  prRunId: number | null
+  createdAt: string
+  error: string | null
+}
+
+// ---------- Phase 8: autopilot ----------
+export type PilotMode = 'auto' | 'ask' | 'never'
+export const PILOT_ACTIONS = ['services.accept', 'services.classify', 'devices.name', 'thresholds.tune', 'updates.patch', 'runbooks.on_alert', 'monitors.archive'] as const
+export type PilotActionId = (typeof PILOT_ACTIONS)[number]
+
+export interface PilotPolicy {
+  id: string
+  title: string
+  description: string
+  mode: PilotMode
+  default: PilotMode
+  locked: boolean
+  lockedReason: string | null
+  reversible: boolean
+}
+
+export interface PilotDigestSettings {
+  daily: boolean
+  weekly: boolean
+  /** "08:00", local time */
+  at: string
+  /** 1 (Monday) … 7 (Sunday) */
+  weekday: number
+}
+
+export interface PilotStatus {
+  paused: boolean
+  maxPerHour: number
+  usedThisHour: number
+  useAI: boolean
+  allowExternalAI: boolean
+  ai: { available: boolean; local: boolean; model: string | null }
+  policies: PilotPolicy[]
+  digest: PilotDigestSettings & { lastDailyAt: string | null; lastWeeklyAt: string | null }
+  counts: { today: number; week: number; awaiting: number; failed: number }
+}
+
+export interface PilotSettingsInput {
+  paused?: boolean
+  maxPerHour?: number
+  useAI?: boolean
+  allowExternalAI?: boolean
+  policies?: Record<string, PilotMode>
+  digest?: Partial<PilotDigestSettings>
+}
+
+export type PilotActionState = 'applying' | 'verifying' | 'done' | 'failed' | 'undone' | 'awaiting' | 'rejected' | 'skipped'
+
+export interface PilotAction {
+  id: number
+  action: string
+  target: string
+  title: string
+  reason: string
+  /** rule; ai: a rule with the AI's suggestion; agente:<id>: an agent asked for it. */
+  source: 'rule' | 'ai' | `agente:${string}`
+  mode: 'auto' | 'ask'
+  state: PilotActionState
+  note: string | null
+  createdAt: string
+  appliedAt: string | null
+  verifiedAt: string | null
+  result: string | null
+  undoable: boolean
+  reviewId: number | null
+  /** Path inside the web app ("/uptime/12"). */
+  link: string | null
+}
+
+export interface PilotDigest {
+  period: 'day' | 'week'
+  from: string
+  to: string
+  text: string
+  empty: boolean
+  changes: { at: string; summary: string }[]
+  actions: PilotAction[]
+  awaiting: { id: number; title: string }[]
+  incidents: { id: number; monitorName: string; startedAt: string; endedAt: string | null }[]
+}
+
+// ---------- backups and system packages ----------
+
+export type JobResult = 'ok' | 'warning' | 'failed' | 'running'
+
+export interface ResticStats {
+  snapshots: number
+  files: number
+  processedBytes: number
+  addedBytes: number
+  storedBytes: number
+}
+
+export interface JobRun {
+  id: string
+  start: number
+  end?: number
+  result: JobResult
+  /** From the job's own log: untrusted. */
+  message?: string
+  restic?: ResticStats
+}
+
+export interface Job {
+  id: number
+  machineId: number
+  machineName: string
+  machineStatus: string
+  jobId: string
+  kind: 'backup' | 'update' | 'task'
+  source: 'systemd' | 'pve' | 'pbs' | 'farranest'
+  tool: string
+  title: string
+  unit?: string
+  schedule?: string
+  next?: number
+  runnable: boolean
+  /** The Farranest task this job runs; absent for jobs Farranest only reads. */
+  task?: string
+  taskId?: number
+  periodSec: number
+  usualSec: number
+  seenAt: string
+  monitorId?: number
+  status: Status
+  message: string
+  last: JobRun | null
+  lastOk: JobRun | null
+  runs: JobRun[]
+  /** Update jobs: the reviewer's newest «antes» and «despues» (detail only). */
+  reviews?: UpdateReview[]
+}
+
+export interface UpdateReview {
+  runId: string
+  phase: 'antes' | 'despues'
+  verdict: 'ok' | 'revisar' | 'problema'
+  text: string
+  by: 'ia' | 'reglas'
+  at: string
+}
+
+export interface BackupGroup {
+  ns?: string
+  type: 'vm' | 'ct' | 'host'
+  id: string
+  count: number
+  first: number
+  last: number
+}
+
+export interface BackupStore {
+  kind: 'pbs'
+  name: string
+  path: string
+  totalBytes: number
+  usedBytes: number
+  gc?: { at: number; indexBytes: number; diskBytes: number; removedBytes: number; pendingBytes: number; stillBad: number }
+  groups: BackupGroup[]
+  machineId: number
+  machineName: string
+  updatedAt: string
+}
+
+export interface BackupsView {
+  jobs: Job[]
+  stores: BackupStore[]
+  errors: Record<string, string[]>
+}
+
+export interface AptRun {
+  start: number
+  end?: number
+  command: string
+  requestedBy?: string
+  upgraded: number
+  installed: number
+  removed: number
+  packages: string[] | null
+  error?: string
+}
+
+export interface PendingPkg {
+  name: string
+  from?: string
+  to: string
+  origin: string
+  security: boolean
+}
+
+export interface MachinePackages {
+  machineId: number
+  machineName: string
+  machineStatus: string
+  os: string
+  osVersion: string
+  updatedAt: string
+  reported: boolean
+  manager?: string
+  listsAt?: number
+  pending: number
+  security: number
+  rebootRequired: boolean
+  kernel: { running: string; newest: string }
+  lastRun: AptRun | null
+  updateJobs: Job[]
+}
+
+export interface MachinePackagesDetail extends MachinePackages {
+  pendingPkgs: PendingPkg[]
+  rebootPkgs: string[]
+  history: AptRun[]
+  errors: string[]
+}
+
+export type TaskKind = 'backup' | 'update' | 'task'
+
+export interface TaskDef {
+  name: string
+  title: string
+  kind: TaskKind
+  schedule: string
+  persistent?: boolean
+  enabled: boolean
+  timeout?: string
+  requires?: string[]
+  /** Paths whose mounts must be up (RequiresMountsFor=). */
+  requiresMounts?: string[]
+  script: string
+  /** Hand-made .service this task takes over: what started it (timer, .path, boot) stops when the task is applied. */
+  replaces?: string
+  /** A backup defined by what it saves: Farranest writes the script from it. */
+  plan?: BackupPlan | null
+}
+
+export interface BackupPlan {
+  repo: number
+  tag: string
+  paths: string[]
+  exclude?: string[]
+  /** Live SQLite databases: copied with SQLite's backup API and checked; the copy is saved. */
+  sqlite?: string[]
+  /** Files every new snapshot must have. */
+  required?: string[]
+  keep: { daily?: number; weekly?: number; monthly?: number; yearly?: number }
+  /** ISO weekday (1–7) when the check reads all the data; 0 never. */
+  readDataOn?: number
+  /** Share (1–99 %) read back that day; 0 all of it. */
+  readDataPct?: number
+  /** ISO weekday (1–7) when forget also prunes; 0 every run. */
+  pruneOn?: number
+  waitLock?: string
+  /** Bash run as root before the copy. */
+  before?: string
+}
+
+export interface Task extends TaskDef {
+  id: number
+  machineId: number
+  machineName: string
+  machineStatus: string
+  version: number
+  applied: boolean
+  applyError?: string
+  updatedBy: string
+  updatedAt: string
+  jobId?: number
+}
+
+export interface TaskVersion {
+  version: number
+  by: string
+  at: string
+  def?: TaskDef
+}
+
+export interface TaskDetail {
+  task: Task
+  versions: TaskVersion[]
+}
+
+
+// ---------- restic repositories ----------
+
+export interface ResticSnapshot {
+  id: string
+  shortId: string
+  time: number
+  hostname: string
+  tags?: string[]
+  paths: string[]
+  summary?: { filesNew: number; filesChanged: number; totalFiles: number; totalBytes: number; dataAdded: number; dataAddedPacked: number; durationMs: number }
+}
+
+export interface ResticNode {
+  name: string
+  type: string
+  path: string
+  size: number
+  mtime: number
+}
+
+export interface RepoOp {
+  id: string
+  state: 'running' | 'done' | 'failed'
+  started: string
+  ended?: string
+  error?: string
+  by: string
+  check?: { ok: boolean; unlocked?: boolean; output: string }
+  restore?: { target: string; files: number; bytes: number }
+  args?: { snapshot?: string; include?: string[] }
+}
+
+export interface Repo {
+  id: number
+  machineId: number
+  machineName: string
+  name: string
+  url: string
+  passwordFile: string
+  options: string[]
+  lock?: string
+  stats: { totalSize: number; totalUncompressedSize: number; compressionRatio: number; snapshots: number } | null
+  snapshots: number
+  lastSnapshot: ResticSnapshot | null
+  readAt: string | null
+  readError?: string
+  check: RepoOp | null
+  restores: RepoOp[]
+  refreshing: boolean
+}
+
+// ---------- AI agents and their profiles ----------
+
+/** The connection of Settings › AI an agent uses. */
+export interface AgentModel {
+  /** Settings › AI is on (the switch applies to every agent). */
+  enabled: boolean
+  /** Its id; null: there is no connection yet. */
+  connection: string | null
+  connectionName: string
+  /** The agent chose it; otherwise it follows the default. */
+  chosen: boolean
+  /** It is Farranest's default connection. */
+  default: boolean
+  /** Another model on that connection. */
+  ownModel: boolean
+  provider: string
+  baseUrl: string
+  model: string
+  hasKey: boolean
+}
+
+export interface AgentMode {
+  id: string
+  title: string
+  when: string
+  output: string
+  maxTokens: number
+  /** Fixed part of the prompt of this mode: which mode, shape of the answer, untrusted-data rules. */
+  contract: string
+  /** Tools it reads with during the call (as «agente:<id>», with its profile's permissions). */
+  tools: string[]
+  /** Effect tools it may ask for: they become the pilot's action, never run directly. */
+  effects: string[]
+}
+
+/** A tool an agent's call used; note says why it was refused or failed ('' = fine). */
+export interface AgentToolUse {
+  tool: string
+  note?: string
+}
+
+/** One call of an agent, or a person's correction of one. */
+export interface AgentActivity {
+  type: 'call' | 'correction'
+  id: number
+  at: string
+  mode: string
+  /** What it was about; for a correction, what the person did. */
+  subject: string
+  /** Route of the web ('' = none). */
+  link: string
+  /** Model used; «reglas» when Farranest's rules decided without the AI. */
+  model: string
+  durationMs: number
+  verdict: string
+  error: string
+  tools: AgentToolUse[]
+  /** The action it asked the pilot for, in Farranest's words ('' = none). */
+  action: string
+  /** The pilot's action (journal and approval), null = none or refused. */
+  actionId: number | null
+  /** Tokens the call spent, as the API counted them (0 = not told). */
+  tokens: number
+  /** They count towards the monthly budget (a paid model). */
+  paid: boolean
+  /** A person corrected this call later. */
+  corrected: boolean
+  by: string
+  kind: string
+  activityId: number | null
+}
+
+export interface AgentActivityCounts {
+  today: number
+  week: number
+  errors: number
+  corrections: number
+  /** Calls today that asked the pilot for an action. */
+  actions: number
+  last: AgentActivity | null
+}
+
+/** The pilot's policy of the agent's actions, in the agent's words. */
+export type AgentAutonomy = 'propone' | 'automatico' | 'nunca'
+
+export interface AgentActs {
+  /** The pilot's action ids its effects become (e.g. runbooks.on_alert). */
+  actions: string[]
+  /** Its last automatic actions failed in a row: it proposes until a person puts it back in «automatico». */
+  brakedSince: string | null
+}
+
+export interface AgentBudget {
+  /** Tokens a month on a paid model; 0 = no limit. */
+  tokens: number
+  /** Spent this month on paid models. */
+  spent: number
+  /** The model it uses now is paid (Anthropic, or a server outside home). */
+  paid: boolean
+}
+
+export interface AgentSummary {
+  id: string
+  title: string
+  purpose: string
+  toolsNote: string
+  tools: string[]
+  modes: AgentMode[]
+  model: AgentModel
+  /** null: the agent doesn't act. */
+  autonomy: AgentAutonomy | null
+  acts: AgentActs | null
+  budget: AgentBudget
+  modified: boolean
+  version: number
+  updatedBy: string | null
+  updatedAt: string | null
+  activity: AgentActivityCounts
+}
+
+export interface AgentVersion {
+  version: number
+  by: string
+  at: string
+  note: string
+  original: boolean
+  /** Short label of the connection of that version; null = the default. */
+  model: string | null
+  budget: number
+}
+
+export interface AgentDetail extends AgentSummary {
+  criterio: string
+  originalCriterio: string
+  versions: AgentVersion[]
+  /** Latest calls and corrections, newest first. */
+  recent: AgentActivity[]
+}
+
+export interface AgentVersionDetail {
+  version: number
+  by: string
+  at: string
+  note: string
+  original: boolean
+  criterio: string
+  budget: number
+  model: { connection: string; connectionName: string; model: string } | null
+}

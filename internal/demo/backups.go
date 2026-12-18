@@ -1,0 +1,127 @@
+package demo
+
+import (
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/farravid/farranest/internal/agentproto"
+)
+
+// atlasJobs: what atlas's agent would report about its backups and updates.
+// The nightly restic copy failed nine days ago (B2 answered 503) and didn't
+// run seventeen days ago (atlas was off), so the 35-day strip shows both.
+func atlasJobs(now time.Time) agentproto.JobsReport {
+	day := func(i, h, m int) time.Time {
+		return time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, now.Location()).AddDate(0, 0, -i)
+	}
+	var restic, zfs, gc, apt, sync, kuma []agentproto.JobRun
+	for i := 89; i >= 0; i-- {
+		start := day(i, 3, 0).Add(time.Duration(i*37%240) * time.Second)
+		if !start.After(now) && i != 17 {
+			took := time.Duration(33+(i*7)%19) * time.Minute
+			added := int64(300+(i*733)%2200) << 20
+			r := agentproto.JobRun{ID: fmt.Sprintf("r%02d", i), Start: start.UnixMilli(), End: start.Add(took).UnixMilli(), Result: "ok",
+				Restic: &agentproto.ResticStats{Snapshots: 2, Files: 413_000 + int64(i*41), ProcessedBytes: 612 << 30, AddedBytes: added, StoredBytes: added * 9 / 10}}
+			if i == 9 {
+				r.End, r.Result, r.Restic = start.Add(4*time.Minute).UnixMilli(), "failed", nil
+				r.Message = "exit-code: Fatal: unable to open repository at b2:copias-atlas: 503 Service Unavailable"
+			}
+			restic = append(restic, r)
+		}
+		if s := day(i, 2, 0); s.Before(now) {
+			zfs = append(zfs, agentproto.JobRun{ID: fmt.Sprintf("z%02d", i), Start: s.UnixMilli(), End: s.Add(4 * time.Second).UnixMilli(), Result: "ok"})
+		}
+		if s := day(i, 4, 30); s.Before(now) {
+			gc = append(gc, agentproto.JobRun{ID: fmt.Sprintf("g%02d", i), Start: s.UnixMilli(), End: s.Add(time.Duration(90+i%40) * time.Second).UnixMilli(), Result: "ok"})
+		}
+		if i < 3 {
+			// Every 5 and every minute: the last three days are plenty.
+			for m := 0; m < 24*60; m += 5 {
+				if s := day(i, 0, 0).Add(time.Duration(m) * time.Minute); s.Before(now) {
+					r := agentproto.JobRun{ID: fmt.Sprintf("s%d-%d", i, m), Start: s.UnixMilli(), End: s.Add(3 * time.Second).UnixMilli(), Result: "ok"}
+					sync = append(sync, r)
+					kuma = append(kuma, agentproto.JobRun{ID: fmt.Sprintf("k%d-%d", i, m), Start: s.UnixMilli(), End: s.Add(time.Second).UnixMilli(), Result: "ok"})
+				}
+			}
+		}
+		if s := day(i, 6, 10+i%45); s.Before(now) {
+			apt = append(apt, agentproto.JobRun{ID: fmt.Sprintf("a%02d", i), Start: s.UnixMilli(), End: s.Add(time.Duration(20+i%90) * time.Second).UnixMilli(), Result: "ok"})
+		}
+	}
+	next := func(h, m int) int64 {
+		t := day(0, h, m)
+		if t.Before(now) {
+			t = t.AddDate(0, 0, 1)
+		}
+		return t.UnixMilli()
+	}
+	vol := uint64(8) << 40 // atlas's /srv, where the datastore lives
+	return agentproto.JobsReport{At: now.UnixMilli(), Jobs: []agentproto.Job{
+		{ID: "systemd:restic-backup.service", Kind: "backup", Source: "systemd", Tool: "restic", Title: "Copia nocturna con restic (fotos y documentos a B2 y al disco USB)",
+			Unit: "restic-backup.service", Schedule: "*-*-* 03:00:00", Next: next(3, 0), Runnable: true, Runs: restic},
+		{ID: "systemd:zfs-snapshot.service", Kind: "backup", Source: "systemd", Tool: "snapshot", Title: "Instantánea diaria de tank/datos",
+			Unit: "zfs-snapshot.service", Schedule: "*-*-* 02:00:00", Next: next(2, 0), Runs: zfs},
+		{ID: "pbs:garbage_collection:almacen", Kind: "backup", Source: "pbs", Tool: "pbs", Title: "PBS: limpieza de almacen (GC)",
+			Schedule: "04:30", Runs: gc},
+		{ID: "task:fotos-a-nas", Kind: "task", Source: "farranest", Tool: "script", Title: "Copia las fotos nuevas del móvil a la carpeta del NAS",
+			Unit: "farranest-task-fotos-a-nas.service", Schedule: "every 5m", Runnable: true, Task: "fotos-a-nas", Runs: sync},
+		{ID: "systemd:kuma-push.service", Kind: "task", Source: "systemd", Tool: "script", Title: "Latidos push a Uptime Kuma",
+			Unit: "kuma-push.service", Schedule: "*:0/5", Runs: kuma},
+		{ID: "systemd:apt-daily-upgrade.service", Kind: "update", Source: "systemd", Tool: "apt", Title: "unattended-upgrades (parches de seguridad)",
+			Unit: "apt-daily-upgrade.service", Schedule: "*-*-* 6:00", Next: next(6, 25), Runs: apt},
+	}, Stores: []agentproto.BackupStore{{Kind: "pbs", Name: "almacen", Path: "/srv/pbs", TotalBytes: vol, UsedBytes: vol * 91 / 100,
+		GC: &agentproto.PBSGC{At: day(0, 4, 30).UnixMilli(), IndexBytes: 31 << 40, DiskBytes: 7 << 40, RemovedBytes: 41 << 30},
+		Groups: []agentproto.BackupGroup{
+			{Type: "ct", ID: "104", Count: 14, First: day(89, 1, 0).UnixMilli(), Last: day(0, 1, 0).UnixMilli()},
+			{Type: "host", ID: "atlas", Count: 21, First: day(120, 1, 30).UnixMilli(), Last: day(0, 1, 30).UnixMilli()},
+			{Type: "vm", ID: "201", Count: 9, First: day(60, 1, 15).UnixMilli(), Last: day(3, 1, 15).UnixMilli()},
+		}}}}
+}
+
+// atlasPackages: Ubuntu with three security fixes waiting and a kernel
+// installed but not yet booted.
+func atlasPackages(now time.Time) agentproto.PackagesReport {
+	upd, sec := "Ubuntu:24.04/noble-updates", "Ubuntu:24.04/noble-security"
+	r := agentproto.PackagesReport{At: now.UnixMilli(), Manager: "apt", ListsAt: now.Add(-3 * time.Hour).UnixMilli(), RebootRequired: true,
+		RebootPkgs: []string{"linux-image-6.8.0-51-generic"},
+		Pending: []agentproto.PendingPkg{
+			{Name: "openssl", From: "3.0.13-0ubuntu3.4", To: "3.0.13-0ubuntu3.5", Origin: sec, Security: true},
+			{Name: "libssl3t64", From: "3.0.13-0ubuntu3.4", To: "3.0.13-0ubuntu3.5", Origin: sec, Security: true},
+			{Name: "curl", From: "8.5.0-2ubuntu10.5", To: "8.5.0-2ubuntu10.6", Origin: sec, Security: true},
+			{Name: "docker-ce", From: "5:27.4.1-1~ubuntu.24.04~noble", To: "5:27.5.0-1~ubuntu.24.04~noble", Origin: "Docker CE:noble"},
+			{Name: "docker-ce-cli", From: "5:27.4.1-1~ubuntu.24.04~noble", To: "5:27.5.0-1~ubuntu.24.04~noble", Origin: "Docker CE:noble"},
+			{Name: "containerd.io", From: "1.7.24-1", To: "1.7.25-1", Origin: "Docker CE:noble"},
+			{Name: "systemd", From: "255.4-1ubuntu8.4", To: "255.4-1ubuntu8.5", Origin: upd},
+			{Name: "libsystemd0", From: "255.4-1ubuntu8.4", To: "255.4-1ubuntu8.5", Origin: upd},
+			{Name: "python3-urllib3", From: "2.0.7-1ubuntu0.1", To: "2.0.7-1ubuntu0.2", Origin: upd},
+			{Name: "tzdata", From: "2024a-3ubuntu1.1", To: "2025a-0ubuntu0.24.04", Origin: upd},
+			{Name: "ubuntu-drivers-common", From: "1:0.9.7.6ubuntu3.1", To: "1:0.9.7.6ubuntu3.2", Origin: upd},
+			{Name: "rocm-smi-lib", To: "6.3.1.60301-48", Origin: "ROCm:noble"},
+		}}
+	r.Kernel.Running, r.Kernel.Newest = "6.8.0-49-generic", "6.8.0-51-generic"
+	for i := 170; i >= 0; i -= 3 {
+		s := time.Date(now.Year(), now.Month(), now.Day(), 6, 14, 0, 0, now.Location()).AddDate(0, 0, -i)
+		if s.After(now) {
+			continue
+		}
+		n := 1 + i%5
+		run := agentproto.AptRun{Start: s.UnixMilli(), End: s.Add(time.Duration(20+n*9) * time.Second).UnixMilli(), Command: "/usr/bin/unattended-upgrade", Upgraded: n}
+		for k := 0; k < n; k++ {
+			run.Packages = append(run.Packages, []string{"libc6 2.39-0ubuntu8.3 → 2.39-0ubuntu8.4", "openssh-server 1:9.6p1-3ubuntu13.5 → 1:9.6p1-3ubuntu13.7", "libxml2 2.9.14+dfsg-1.3ubuntu3 → 2.9.14+dfsg-1.3ubuntu3.1", "python3.12 3.12.3-1ubuntu0.3 → 3.12.3-1ubuntu0.4", "sudo 1.9.15p5-3ubuntu5 → 1.9.15p5-3ubuntu5.24.04.1"}[k])
+		}
+		r.History = append(r.History, run)
+	}
+	manual := now.AddDate(0, 0, -12).Add(-5 * time.Hour)
+	r.History = append(r.History, agentproto.AptRun{Start: manual.UnixMilli(), End: manual.Add(4 * time.Minute).UnixMilli(), Command: "apt full-upgrade",
+		RequestedBy: "sam (1000)", Upgraded: 41, Installed: 2, Packages: []string{"linux-image-6.8.0-51-generic 6.8.0-51.52", "linux-modules-6.8.0-51-generic 6.8.0-51.52", "docker-ce 5:27.3.1-1 → 5:27.4.1-1", "mesa-vulkan-drivers 24.0.9 → 24.2.8"}})
+	sort.Slice(r.History, func(i, j int) bool { return r.History[i].Start < r.History[j].Start })
+	return r
+}
+
+// atlasTasks: the Farranest tasks atlas's demo jobs belong to.
+func atlasTasks() []agentproto.TaskDef {
+	return []agentproto.TaskDef{{Name: "fotos-a-nas", Title: "Copia las fotos nuevas del móvil a la carpeta del NAS", Kind: "task",
+		Schedule: "every 5m", Enabled: true, Timeout: "30min",
+		Script: "#!/bin/bash\n# Fotos nuevas de la carpeta de subida del móvil a /srv/nas/fotos\nset -euo pipefail\nrsync -a --ignore-existing /srv/subidas/telefono/ /srv/nas/fotos/\n"}}
+}

@@ -1,0 +1,726 @@
+// Package fleet is the hub side of phase 2: machines and their agents,
+// metrics, thresholds, containers and systemd units (ARCHITECTURE.md, «Fase 2»).
+package fleet
+
+import (
+	"context"
+	"crypto/ed25519"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/secrets"
+	"github.com/farravid/farranest/internal/settings"
+	"github.com/farravid/farranest/internal/uptime"
+)
+
+// Peer is a connected agent seen from the hub: it answers the closed command
+// set. Real agents speak over the encrypted channel; the demo plugs in its own.
+type Peer interface {
+	Call(ctx context.Context, name string, args any) (json.RawMessage, error)
+	Stream(ctx context.Context, name string, args any, fn func(agentproto.LogLine)) error
+}
+
+// HostDocker is Docker on the hub's own host: read through the socket proxy,
+// actions through socket-proxy-ops.
+type HostDocker interface {
+	Snapshot(ctx context.Context) ([]agentproto.Container, error)
+	Action(ctx context.Context, id, action string) error
+	Logs(ctx context.Context, id string, n int) ([]agentproto.LogLine, error)
+	Follow(ctx context.Context, id string, tail int, since int64, fn func(agentproto.LogLine)) error
+}
+
+type Fleet struct {
+	DB       *sql.DB
+	Hub      *events.Hub
+	Engine   *uptime.Engine
+	Audit    *audit.Log
+	Review   *review.Store
+	Settings *settings.Service
+	Box      *secrets.Box
+	Host     HostDocker // nil: no Docker on this host
+	Log      *slog.Logger
+	Demo     bool
+	// Interval is how often agents report (default 30 s).
+	Interval time.Duration
+	// Agents asks the update agent in its system modes (internal/agentes);
+	// nil or an error means a review by rules.
+	Agents perfiles.Runner
+
+	key ed25519.PrivateKey
+	mu  sync.Mutex
+	ms  map[int64]*mstate
+	// restarts tracks crash loops of remote containers between snapshots.
+	restarts uptime.RestartTracker
+	now      func() time.Time
+	// refusedUID may not use the local agent socket: 0, root. The native
+	// agent never runs as root, and farranest-scanner (root without capabilities)
+	// shares /run/farranest and could otherwise present itself as this host.
+	refusedUID int
+	// hostPower is what HostPower answers, renewed by refreshStatuses.
+	hostPower atomic.Pointer[map[int64]string]
+}
+
+type sample struct {
+	t time.Time
+	v map[string]float64
+}
+
+type mstate struct {
+	id                                                    int64
+	name, hostname, os, osVersion, chassis, arch, version string
+	power                                                 string
+	powerSet, local                                       bool
+	nameSet                                               bool // a person named it: the agent's hostname doesn't rename it
+	fingerprint                                           string
+	pub                                                   []byte
+	approval                                              string
+	status                                                string
+	statusSince                                           time.Time
+	lastSeen, byeAt                                       time.Time
+	monitorID                                             int64
+	latest                                                *agentproto.Metrics
+	samples                                               []sample
+	minute                                                minuteAcc
+	containers                                            []agentproto.Container
+	units                                                 []agentproto.Unit
+	addrs                                                 []agentproto.Addr
+	interval                                              time.Duration // the agent's, if it said
+	gateway                                               string
+	features                                              []string // what the agent said in its last hello
+	peer                                                  Peer
+	createdAt                                             time.Time
+	smart                                                 []smartDisk // last reading of each disk, by device
+	smartErrors                                           []string    // what the agent could not read
+	jobs                                                  []*jobState // backup and update jobs (jobs.go)
+	stores                                                []agentproto.BackupStore
+	jobErrors                                             []string
+	jobsAt                                                time.Time
+	jobsGen                                               int                        // reports received since the hub started (jobs.go)
+	pkgs                                                  *agentproto.PackagesReport // without history (packages.go)
+	pkgsAt                                                time.Time
+	lastApt                                               *agentproto.AptRun
+}
+
+func (f *Fleet) clock() time.Time {
+	if f.now != nil {
+		return f.now()
+	}
+	return time.Now()
+}
+
+func (f *Fleet) interval() time.Duration {
+	if f.Interval > 0 {
+		return f.Interval
+	}
+	return 30 * time.Second
+}
+
+// Start loads machines and the hub identity, and runs the status, host
+// Docker and compaction loops.
+func (f *Fleet) Start(ctx context.Context) error {
+	if f.ms == nil {
+		f.ms = map[int64]*mstate{}
+	}
+	if err := f.loadKey(ctx); err != nil {
+		return err
+	}
+	if err := f.load(ctx); err != nil {
+		return err
+	}
+	if err := f.loadSmart(ctx); err != nil {
+		return err
+	}
+	if err := f.loadJobs(ctx); err != nil {
+		return err
+	}
+	if err := f.loadPackages(ctx); err != nil {
+		return err
+	}
+	go f.statusLoop(ctx)
+	go f.compactLoop(ctx)
+	go f.reviewLoop(ctx)
+	go f.repoLoop(ctx)
+	if f.Host != nil {
+		go f.hostLoop(ctx)
+	}
+	return nil
+}
+
+const keyKV = "agent_hub_key"
+
+// loadKey reads (or creates) the hub's ed25519 identity, sealed at rest.
+func (f *Fleet) loadKey(ctx context.Context) error {
+	var sealed string
+	err := f.DB.QueryRowContext(ctx, `SELECT value FROM kv WHERE key=?`, keyKV).Scan(&sealed)
+	if err == nil {
+		var s string
+		if json.Unmarshal([]byte(sealed), &s) == nil {
+			if seed, err := f.Box.Open(s); err == nil && len(seed) == ed25519.SeedSize {
+				f.key = ed25519.NewKeyFromSeed([]byte(seed))
+				return nil
+			}
+		}
+		f.Log.Warn("la clave del hub para agentes no se pudo abrir (¿cambió FARRANEST_SECRET_KEY?); se genera otra y los agentes tendrán que darse de alta de nuevo")
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	_, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		return err
+	}
+	s, err := f.Box.Seal(string(priv.Seed()))
+	if err != nil {
+		return err
+	}
+	b, _ := json.Marshal(s)
+	if _, err := f.DB.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, keyKV, string(b)); err != nil {
+		return err
+	}
+	f.key = priv
+	return nil
+}
+
+func (f *Fleet) PublicKey() ed25519.PublicKey { return f.key.Public().(ed25519.PublicKey) }
+
+func (f *Fleet) load(ctx context.Context) error {
+	rows, err := f.DB.QueryContext(ctx, `SELECT id,name,hostname,os,os_version,chassis,arch,agent_version,power,power_set,name_set,local,fingerprint,pubkey,approval,status,status_since,coalesce(last_seen,0),coalesce(bye_at,0),coalesce(monitor_id,0),coalesce(latest,''),containers,units,created_at,addrs,gateway FROM machines`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for rows.Next() {
+		m := &mstate{}
+		var since, seen, bye, created int64
+		var latest, cts, units, addrs string
+		if err := rows.Scan(&m.id, &m.name, &m.hostname, &m.os, &m.osVersion, &m.chassis, &m.arch, &m.version, &m.power, &m.powerSet, &m.nameSet, &m.local, &m.fingerprint, &m.pub, &m.approval, &m.status, &since, &seen, &bye, &m.monitorID, &latest, &cts, &units, &created, &addrs, &m.gateway); err != nil {
+			return err
+		}
+		m.statusSince, m.createdAt = time.UnixMilli(since), time.UnixMilli(created)
+		if seen > 0 {
+			m.lastSeen = time.UnixMilli(seen)
+		}
+		if bye > 0 {
+			m.byeAt = time.UnixMilli(bye)
+		}
+		if latest != "" {
+			var lm agentproto.Metrics
+			if json.Unmarshal([]byte(latest), &lm) == nil {
+				m.latest = &lm
+			}
+		}
+		json.Unmarshal([]byte(cts), &m.containers)
+		json.Unmarshal([]byte(units), &m.units)
+		json.Unmarshal([]byte(addrs), &m.addrs)
+		f.ms[m.id] = m
+	}
+	return rows.Err()
+}
+
+// --- power semantics ---
+
+// RawStatus decides a machine's state from what the agent last did
+// (ARCHITECTURE.md, «Apagado no es caída»):
+//   - talking: up
+//   - said goodbye (shutdown, suspend, service stop): off, never an outage
+//   - silent for 3 intervals: off when intermittent, down when always
+func RawStatus(approval, power string, connected bool, lastSeen, byeAt, now time.Time, interval time.Duration) string {
+	if approval != "approved" {
+		return "pending"
+	}
+	silent := lastSeen.IsZero() || now.Sub(lastSeen) > 3*interval
+	if !byeAt.IsZero() && !byeAt.Before(lastSeen) && !connected {
+		return "off"
+	}
+	if connected && !silent {
+		return "up"
+	}
+	if !silent {
+		return "up" // just dropped: give it the same 3 intervals
+	}
+	if lastSeen.IsZero() && byeAt.IsZero() {
+		return "off" // never reported yet
+	}
+	if power == "intermittent" {
+		return "off"
+	}
+	return "down"
+}
+
+func (f *Fleet) rawLocked(m *mstate, now time.Time) string {
+	return RawStatus(m.approval, m.power, m.peer != nil, m.lastSeen, m.byeAt, now, max(f.interval(), m.interval))
+}
+
+// statusLoop refreshes visible statuses and publishes changes.
+func (f *Fleet) statusLoop(ctx context.Context) {
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		f.refreshStatuses(ctx)
+	}
+}
+
+func (f *Fleet) refreshStatuses(ctx context.Context) {
+	f.mu.Lock()
+	ids := make([]int64, 0, len(f.ms))
+	power := map[int64]string{}
+	now := f.clock()
+	for id, m := range f.ms {
+		ids = append(ids, id)
+		power[id] = hostPower(m.power, f.rawLocked(m, now), m.lastSeen, now, max(f.interval(), m.interval))
+	}
+	f.mu.Unlock()
+	f.hostPower.Store(&power)
+	for _, id := range ids {
+		st := f.visibleStatus(id)
+		f.mu.Lock()
+		m := f.ms[id]
+		changed := m != nil && m.status != st
+		if changed {
+			m.status, m.statusSince = st, f.clock()
+		}
+		f.mu.Unlock()
+		if changed {
+			f.DB.ExecContext(ctx, `UPDATE machines SET status=?, status_since=? WHERE id=?`, st, f.clock().UnixMilli(), id)
+			f.Hub.Publish("machine", map[string]any{"id": id, "status": st})
+		}
+	}
+}
+
+// MachineMonitorAt is the monitor of the remote machine with that IP among its
+// addresses (0: none), for what the proxy sends there to depend on.
+func (f *Fleet) MachineMonitorAt(ctx context.Context, ip string) int64 {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return 0
+	}
+	f.mu.Lock()
+	var id int64
+	for mid, m := range f.ms {
+		if m.local || m.approval != "approved" {
+			continue
+		}
+		for _, a := range m.addrs {
+			if p, err := netip.ParsePrefix(a.CIDR); err == nil && p.Addr() == addr {
+				id = mid
+			}
+		}
+	}
+	f.mu.Unlock()
+	if id == 0 {
+		return 0
+	}
+	return f.ensureMonitor(ctx, id)
+}
+
+// HostPower is uptime.Engine.HostPower. It reads the snapshot refreshStatuses
+// leaves, without f.mu: the engine asks with its own lock held, and the fleet
+// calls the engine with f.mu held.
+func (f *Fleet) HostPower(id int64) string {
+	if p := f.hostPower.Load(); p != nil {
+		return (*p)[id]
+	}
+	return ""
+}
+
+// hostPower: "off" when the machine is switched off on purpose (RawStatus);
+// "quiet" when an intermittent machine's agent is late with its report: when
+// it shuts down, its services stop before the silence makes it off.
+func hostPower(power, raw string, lastSeen, now time.Time, interval time.Duration) string {
+	switch {
+	case raw == "off":
+		return "off"
+	case raw == "up" && power == "intermittent" && now.Sub(lastSeen) > interval*3/2:
+		return "quiet"
+	}
+	return ""
+}
+
+// visibleStatus adds what the monitors know: a silent always-on machine is
+// «degraded» until the confirmation makes it «down»; a firing threshold makes
+// a running machine «degraded».
+func (f *Fleet) visibleStatus(id int64) string {
+	f.mu.Lock()
+	m := f.ms[id]
+	if m == nil {
+		f.mu.Unlock()
+		return "off"
+	}
+	raw := f.rawLocked(m, f.clock())
+	mon := m.monitorID
+	f.mu.Unlock()
+	switch raw {
+	case "down":
+		if v, ok := f.Engine.View(mon); ok && v.Status == uptime.StatusDown {
+			return "down"
+		}
+		return "degraded"
+	case "up":
+		if f.firingThresholds(id) > 0 {
+			return "degraded"
+		}
+	}
+	return raw
+}
+
+func (f *Fleet) firingThresholds(id int64) int {
+	n := 0
+	for _, v := range f.Engine.Views() {
+		if (v.Type == "threshold" || v.Type == "smart") && v.MachineID == id && !v.Paused && v.Status.Bad() {
+			n++
+		}
+	}
+	return n
+}
+
+// --- views ---
+
+type Series struct {
+	CPU []float64 `json:"cpu"`
+	Mem []float64 `json:"mem"`
+}
+
+// Machine is the API view (ARCHITECTURE.md, «API de la fase 2»).
+type Machine struct {
+	ID            int64             `json:"id"`
+	Name          string            `json:"name"`
+	Hostname      string            `json:"hostname"`
+	OS            string            `json:"os"`
+	OSVersion     string            `json:"osVersion"`
+	Chassis       string            `json:"chassis"`
+	Arch          string            `json:"arch"`
+	AgentVersion  string            `json:"agentVersion"`
+	Power         string            `json:"power"`
+	Status        string            `json:"status"`
+	StatusSince   time.Time         `json:"statusSince"`
+	LastSeen      *time.Time        `json:"lastSeen"`
+	UptimeSeconds *int64            `json:"uptimeSeconds"`
+	Local         bool              `json:"local"`
+	Fingerprint   string            `json:"fingerprint"`
+	CPU           agentproto.CPU    `json:"cpu"`
+	Mem           agentproto.Mem    `json:"mem"`
+	Swap          agentproto.Mem    `json:"swap"`
+	Disks         []agentproto.Disk `json:"disks"`
+	Net           agentproto.Net    `json:"net"`
+	GPUs          []agentproto.GPU  `json:"gpus"`
+	Series        Series            `json:"series"`
+	Alerts        int               `json:"alerts"`
+	MonitorID     int64             `json:"monitorId,omitempty"`
+	// Phase 7: addresses and default gateway the agent reports.
+	Addrs   []agentproto.Addr `json:"addrs"`
+	Gateway string            `json:"gateway,omitempty"`
+	// Disk health: the full reading is at /machines/{id}/smart.
+	Smart []SmartSummary `json:"smart"`
+}
+
+func (f *Fleet) view(m *mstate, status string, alerts int, smartMons map[string]uptime.View) Machine {
+	v := Machine{ID: m.id, Name: m.name, Hostname: m.hostname, OS: m.os, OSVersion: m.osVersion, Chassis: m.chassis, Arch: m.arch, AgentVersion: m.version,
+		Power: m.power, Status: status, StatusSince: m.statusSince, Local: m.local, Fingerprint: m.fingerprint, Alerts: alerts, MonitorID: m.monitorID,
+		Disks: []agentproto.Disk{}, GPUs: []agentproto.GPU{}, Series: Series{CPU: []float64{}, Mem: []float64{}},
+		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons)}
+	if !m.lastSeen.IsZero() {
+		t := m.lastSeen
+		v.LastSeen = &t
+	}
+	if l := m.latest; l != nil {
+		v.UptimeSeconds, v.CPU, v.Mem, v.Swap, v.Net = l.UptimeSeconds, l.CPU, l.Mem, l.Swap, l.Net
+		if l.Disks != nil {
+			v.Disks = l.Disks
+		}
+		if l.GPUs != nil {
+			v.GPUs = l.GPUs
+		}
+		if status == "off" || status == "down" {
+			// Last known values stay visible but are not «now».
+			v.UptimeSeconds, v.CPU.Pct, v.Net = nil, nil, agentproto.Net{}
+		}
+	}
+	from := len(m.samples) - 30
+	for _, s := range m.samples[max(from, 0):] {
+		v.Series.CPU = append(v.Series.CPU, s.v["cpu"])
+		v.Series.Mem = append(v.Series.Mem, s.v["mem"])
+	}
+	return v
+}
+
+func (f *Fleet) Machines() []Machine {
+	f.mu.Lock()
+	ids := make([]int64, 0, len(f.ms))
+	for id := range f.ms {
+		ids = append(ids, id)
+	}
+	f.mu.Unlock()
+	out := make([]Machine, 0, len(ids))
+	for _, id := range ids {
+		f.mu.Lock()
+		rejected := f.ms[id] != nil && f.ms[id].approval == "rejected"
+		f.mu.Unlock()
+		if rejected {
+			continue
+		}
+		if v, ok := f.Machine(id); ok {
+			out = append(out, v)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Local != out[j].Local {
+			return out[i].Local
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+func (f *Fleet) Machine(id int64) (Machine, bool) {
+	st := f.visibleStatus(id)
+	alerts := f.alerts(id)
+	mons := f.smartMonitors(id)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m := f.ms[id]
+	if m == nil {
+		return Machine{}, false
+	}
+	return f.view(m, st, alerts, mons), true
+}
+
+// alerts counts the machine's monitors that are bad now: itself, thresholds
+// and its containers.
+func (f *Fleet) alerts(id int64) int {
+	n := 0
+	for _, v := range f.Engine.Views() {
+		if v.MachineID == id && !v.Paused && v.Status.Bad() {
+			n++
+		}
+	}
+	return n
+}
+
+// --- persistence helpers ---
+
+func (f *Fleet) saveLocked(ctx context.Context, m *mstate) {
+	var latest any
+	if m.latest != nil {
+		b, _ := json.Marshal(m.latest)
+		latest = string(b)
+	}
+	cts, _ := json.Marshal(nonNil(m.containers))
+	units, _ := json.Marshal(nonNilU(m.units))
+	addrs, _ := json.Marshal(nonNilA(m.addrs))
+	var seen, bye any
+	if !m.lastSeen.IsZero() {
+		seen = m.lastSeen.UnixMilli()
+	}
+	if !m.byeAt.IsZero() {
+		bye = m.byeAt.UnixMilli()
+	}
+	var mon any
+	if m.monitorID != 0 {
+		mon = m.monitorID
+	}
+	f.DB.ExecContext(ctx, `UPDATE machines SET name=?,hostname=?,os=?,os_version=?,chassis=?,arch=?,agent_version=?,power=?,power_set=?,name_set=?,local=?,fingerprint=?,pubkey=?,approval=?,
+		status=?,status_since=?,last_seen=?,bye_at=?,monitor_id=?,latest=?,containers=?,units=?,addrs=?,gateway=? WHERE id=?`,
+		m.name, m.hostname, m.os, m.osVersion, m.chassis, m.arch, m.version, m.power, m.powerSet, m.nameSet, m.local, m.fingerprint, m.pub, m.approval,
+		m.status, m.statusSince.UnixMilli(), seen, bye, mon, latest, string(cts), string(units), string(addrs), m.gateway, m.id)
+}
+
+func nonNil(c []agentproto.Container) []agentproto.Container {
+	if c == nil {
+		return []agentproto.Container{}
+	}
+	return c
+}
+
+func nonNilA(a []agentproto.Addr) []agentproto.Addr {
+	if a == nil {
+		return []agentproto.Addr{}
+	}
+	return a
+}
+
+func nonNilU(u []agentproto.Unit) []agentproto.Unit {
+	if u == nil {
+		return []agentproto.Unit{}
+	}
+	return u
+}
+
+// create inserts a machine and returns its state (not yet in the map).
+func (f *Fleet) create(ctx context.Context, m *mstate) error {
+	now := f.clock()
+	m.createdAt, m.statusSince = now, now
+	if m.status == "" {
+		m.status = "off"
+	}
+	res, err := f.DB.ExecContext(ctx, `INSERT INTO machines(name,hostname,os,os_version,chassis,arch,agent_version,power,local,fingerprint,pubkey,approval,status,status_since,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		m.name, m.hostname, m.os, m.osVersion, m.chassis, m.arch, m.version, m.power, m.local, m.fingerprint, m.pub, m.approval, m.status, now.UnixMilli(), now.UnixMilli())
+	if err != nil {
+		return err
+	}
+	m.id, _ = res.LastInsertId()
+	return nil
+}
+
+// ensureMonitor creates the machine's own (hidden) reachability monitor.
+func (f *Fleet) ensureMonitor(ctx context.Context, id int64) int64 {
+	f.mu.Lock()
+	m := f.ms[id]
+	if m == nil {
+		f.mu.Unlock()
+		return 0
+	}
+	if m.monitorID != 0 {
+		if _, ok := f.Engine.View(m.monitorID); ok {
+			mid := m.monitorID
+			f.mu.Unlock()
+			return mid
+		}
+	}
+	name := m.name
+	f.mu.Unlock()
+	v, err := f.Engine.Create(ctx, uptime.Config{Name: name, Type: "machine", Target: strconv.FormatInt(id, 10), MachineID: id,
+		Interval: 30, Retries: 3, RetryInterval: 20, Notify: true, System: true})
+	if err != nil {
+		f.Log.Warn("monitor de máquina", "err", err)
+		return 0
+	}
+	f.mu.Lock()
+	if m := f.ms[id]; m != nil {
+		m.monitorID = v.ID
+		f.saveLocked(ctx, m)
+	}
+	f.mu.Unlock()
+	return v.ID
+}
+
+// SetPower changes always/intermittent by a person's choice.
+func (f *Fleet) Patch(ctx context.Context, id int64, name *string, power *string) (Machine, error) {
+	f.mu.Lock()
+	m := f.ms[id]
+	if m == nil {
+		f.mu.Unlock()
+		return Machine{}, sql.ErrNoRows
+	}
+	old := m.name
+	if name != nil && *name != "" {
+		m.name, m.nameSet = *name, true
+	}
+	if power != nil {
+		if *power != "always" && *power != "intermittent" {
+			f.mu.Unlock()
+			return Machine{}, errors.New("invalid_power")
+		}
+		m.power, m.powerSet = *power, true
+	}
+	f.saveLocked(ctx, m)
+	newName := m.name
+	f.mu.Unlock()
+	f.renameMonitors(ctx, id, old, newName)
+	f.Hub.Publish("machine", map[string]any{"id": id})
+	v, _ := f.Machine(id)
+	return v, nil
+}
+
+// renameMonitors carries a machine's new name to its own monitor, to its
+// thresholds («<machine> · <metric> > <limit>») and to its disks
+// («<machine> · disco <model> (<device>)»).
+func (f *Fleet) renameMonitors(ctx context.Context, id int64, old, name string) {
+	if old == name {
+		return
+	}
+	for _, v := range f.Engine.Views() {
+		if v.MachineID != id {
+			continue
+		}
+		cfg := v.Config
+		switch {
+		case v.Type == "machine":
+			cfg.Name = name
+		case (v.Type == "threshold" || v.Type == "smart" || v.Type == "job" || v.Type == "units") && strings.HasPrefix(v.Name, old+" · "):
+			cfg.Name = name + strings.TrimPrefix(v.Name, old)
+		default:
+			continue
+		}
+		f.Engine.Update(ctx, cfg)
+	}
+}
+
+// Forget removes a machine, its monitors and its data (undo of an addition,
+// or rejecting a pending agent).
+func (f *Fleet) Forget(ctx context.Context, id int64) error {
+	f.mu.Lock()
+	m := f.ms[id]
+	delete(f.ms, id)
+	f.mu.Unlock()
+	if m == nil {
+		return sql.ErrNoRows
+	}
+	for _, v := range f.Engine.Views() {
+		if v.MachineID == id {
+			f.Engine.Delete(ctx, v.ID)
+		}
+	}
+	f.DB.ExecContext(ctx, `DELETE FROM smart_disks WHERE machine_id=?`, id)
+	f.DB.ExecContext(ctx, `DELETE FROM smart_history WHERE machine_id=?`, id)
+	f.forgetJobs(ctx, id)
+	f.forgetTasks(ctx, id)
+	f.forgetRepos(ctx, id)
+	_, err := f.DB.ExecContext(ctx, `DELETE FROM machines WHERE id=?`, id)
+	f.Hub.Publish("machine", map[string]any{"id": id, "deleted": true})
+	return err
+}
+
+func (f *Fleet) peer(id int64) (Peer, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m := f.ms[id]
+	if m == nil {
+		return nil, sql.ErrNoRows
+	}
+	if m.peer == nil {
+		return nil, fmt.Errorf("%s no está conectada ahora mismo", m.name)
+	}
+	return m.peer, nil
+}
+
+// Call sends one command of the closed set to a machine's agent.
+func (f *Fleet) Call(ctx context.Context, machineID int64, name string, args any) (json.RawMessage, error) {
+	p, err := f.peer(machineID)
+	if err != nil {
+		return nil, err
+	}
+	return p.Call(ctx, name, args)
+}
+
+// LocalID is the hub's own host, if it has a machine record.
+func (f *Fleet) LocalID() int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, m := range f.ms {
+		if m.local {
+			return id
+		}
+	}
+	return 0
+}

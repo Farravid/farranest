@@ -1,0 +1,335 @@
+// Package httpapi exposes Farranest's JSON API, the SSE stream and the embedded UI.
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/farravid/farranest/internal/pilotgate"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/auth"
+	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/config"
+	"github.com/farravid/farranest/internal/discovery"
+	"github.com/farravid/farranest/internal/dockerapi"
+	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/network"
+	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/outbound"
+	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/settings"
+	"github.com/farravid/farranest/internal/store"
+	"github.com/farravid/farranest/internal/updates"
+	"github.com/farravid/farranest/internal/uptime"
+	"github.com/farravid/farranest/internal/widgets"
+)
+
+type Server struct {
+	Cfg       *config.Config
+	Store     *store.Store
+	Settings  *settings.Service
+	Auth      *auth.Manager
+	Audit     *audit.Log
+	Hub       *events.Hub
+	Engine    *uptime.Engine
+	Discovery *discovery.Runner
+	Notify    *notify.Dispatcher
+	Out       *outbound.Registry
+	Weather   *widgets.Weather
+	Machines  *widgets.Machines
+	Docker    *dockerapi.Client
+	// Prune is the prune-only socket proxy (nil: prune unavailable).
+	Prune *dockerapi.Client
+	Fleet *fleet.Fleet
+	// Network is phase 4 (devices and farranest-scanner); nil hides its routes.
+	Network *network.Service
+	// Updates is phase 5; nil hides its routes.
+	Updates *updates.Manager
+	// Agents are the AI agents' profiles; nil hides their routes.
+	// AgentTools lists the MCP tools a caller can use (the chat agent's).
+	Agents     *perfiles.Store
+	AgentTools func(caller.Caller) []string
+	// TestAI makes the short call of «Probar» to a connection of Ajustes ›
+	// IA, through the AI gate (nil: the route answers that it can't).
+	TestAI func(ctx context.Context, c settings.AIConn) settings.AITest
+	Review *review.Store
+	// Pilot is the autopilot's gate (phase 8): flows that act on their own
+	// ask it first. Nil: they act as before.
+	Pilot pilotgate.Gate
+	Dist  fs.FS
+	// AgentScript returns the embedded install.sh.
+	AgentScript func(name string) ([]byte, error)
+	Version     string
+	Log         *slog.Logger
+
+	hasUsers atomic.Bool
+
+	extra     []Route
+	mounted   []Route
+	buildOnce sync.Once
+	handler   http.Handler
+	mux       *http.ServeMux
+	// Remediation verification: after is time.AfterFunc unless a test sets it.
+	after func(d time.Duration, fn func())
+	now   func() time.Time
+}
+
+// req carries the authenticated caller: a person (session or trusted header) or an API key.
+type req struct {
+	User *auth.User
+	Key  *auth.APIKey
+	// Sys is Farranest itself acting (runbooks, incorporation) with these scopes.
+	Sys []string
+	// Agent: Farranest's AI agent of that name reading with Sys («agente:<name>»).
+	Agent string
+	// approved: this key's destructive request was approved by a person
+	// (approvedBy), so it runs once and the audit names both.
+	approved   bool
+	approvedBy string
+	SessionID  int64
+	CSRF       string
+	IP         string
+	// Via: "chat" when a person acts through the in-panel AI chat.
+	Via string
+}
+
+func (c *req) actor() string {
+	switch {
+	case c == nil:
+		return "sistema"
+	case c.Key != nil && c.approvedBy != "":
+		return "key:" + c.Key.Name + ", aprobado por " + c.approvedBy
+	case c.Key != nil:
+		return "key:" + c.Key.Name
+	case c.Agent != "":
+		return "agente:" + c.Agent
+	case c.User != nil && c.Via == "chat":
+		return c.User.Username + " (chat IA)"
+	case c.User != nil:
+		return c.User.Username
+	}
+	return "sistema"
+}
+
+func (c *req) has(scope string) bool {
+	switch {
+	case c.Key != nil:
+		return c.Key.Has(scope)
+	case c.User != nil:
+		return c.User.Has(scope)
+	}
+	return slices.Contains(c.Sys, scope)
+}
+
+type handler func(w http.ResponseWriter, r *http.Request, c *req)
+
+const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+
+// Handler builds the mux once; later calls return the same handler.
+func (s *Server) Handler() http.Handler {
+	s.buildOnce.Do(func() {
+		s.registerUndo()
+		if s.Fleet != nil && s.Review != nil {
+			s.registerReview()
+		}
+		if s.Review != nil {
+			s.registerApprovalReview()
+		}
+		s.wireNetwork()
+		s.wireUpdates()
+		mux := http.NewServeMux()
+		s.routes(mux)
+		mux.HandleFunc("/", s.static)
+		s.mux = mux
+		s.handler = s.headers(mux)
+		if s.Notify != nil && s.Notify.Decorate == nil {
+			s.Notify.Decorate = s.decorate
+		}
+		s.resumeRemediations()
+	})
+	return s.handler
+}
+
+func (s *Server) headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", csp)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(self), payment=(), usb=()")
+		if s.Cfg.CookieSecure {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// --- helpers ---
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"error": code, "message": msg})
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, "bad_request", "El cuerpo de la petición no es JSON válido")
+		return false
+	}
+	return true
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if !s.trusted(host) {
+		return host
+	}
+	parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		ip := strings.TrimSpace(parts[i])
+		if ip != "" && !s.trusted(ip) {
+			return ip
+		}
+	}
+	return host
+}
+
+func (s *Server) trusted(ip string) bool {
+	parsed := net.ParseIP(ip)
+	for _, t := range s.Cfg.TrustedProxies {
+		if t == ip {
+			return true
+		}
+		if _, n, err := net.ParseCIDR(t); err == nil && parsed != nil && n.Contains(parsed) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) setupDone(ctx context.Context) bool {
+	if s.hasUsers.Load() {
+		return true
+	}
+	n, err := s.Auth.UserCount(ctx)
+	if err == nil && n > 0 {
+		s.hasUsers.Store(true)
+		return true
+	}
+	return false
+}
+
+// identify resolves the caller from a Bearer API key, the session cookie or a trusted proxy header.
+func (s *Server) identify(r *http.Request) *req {
+	c := &req{IP: s.clientIP(r)}
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		if k, err := s.Auth.LookupKey(r.Context(), strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))); err == nil {
+			c.Key = k
+		}
+		return c // a bad key never falls back to a cookie
+	}
+	if sess, err := s.Auth.Lookup(r.Context(), r); err == nil {
+		c.User, c.SessionID, c.CSRF = sess.User, sess.ID, sess.CSRF
+		return c
+	}
+	p := s.Settings.Get().Auth.Proxy
+	if p.Enabled && p.TrustedIP != "" && p.Header != "" {
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		if host == p.TrustedIP {
+			if name := strings.TrimSpace(r.Header.Get(p.Header)); name != "" {
+				if u, err := s.Auth.EnsureExternalUser(r.Context(), name, ""); err == nil {
+					c.User, c.CSRF = u, s.Auth.ProxyCSRF(u.Username)
+				}
+			}
+		}
+	}
+	return c
+}
+
+func mutating(r *http.Request) bool {
+	return r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
+}
+
+// --- static UI ---
+
+func (s *Server) static(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		writeErr(w, http.StatusNotFound, "not_found", "Esta ruta de la API no existe")
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeErr(w, http.StatusMethodNotAllowed, "method_not_allowed", "")
+		return
+	}
+	p := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+	if p == "" || p == "status" {
+		p = "index.html"
+	}
+	f, err := s.Dist.Open(p)
+	if err != nil {
+		p = "index.html"
+		if f, err = s.Dist.Open(p); err != nil {
+			http.Error(w, "UI not built", http.StatusNotFound)
+			return
+		}
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
+		f.Close()
+		if f, err = s.Dist.Open("index.html"); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		p = "index.html"
+		st, _ = f.Stat()
+	}
+	switch {
+	case strings.HasPrefix(p, "assets/"):
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	case p == "sw.js" || p == "index.html":
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	switch path.Ext(p) {
+	case ".webmanifest":
+		w.Header().Set("Content-Type", "application/manifest+json")
+	case ".js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	}
+	rs, ok := f.(io.ReadSeeker)
+	if !ok {
+		b, _ := io.ReadAll(f)
+		w.Write(b)
+		return
+	}
+	http.ServeContent(w, r, p, st.ModTime(), rs)
+}

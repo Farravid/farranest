@@ -1,0 +1,223 @@
+package agent
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/farravid/farranest/internal/agentproto"
+)
+
+func composeFixture(t *testing.T) (*Compose, string, *[][]string) {
+	t.Helper()
+	base := t.TempDir()
+	root := filepath.Join(base, "appdata")
+	app := filepath.Join(root, "nextcloud")
+	if err := os.MkdirAll(app, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(app, "docker-compose.yml"), []byte("services:\n  app:\n    image: nextcloud:35.0.1-apache\n"), 0o640)
+	os.WriteFile(filepath.Join(app, ".env"), []byte("DB=nc\n"), 0o600)
+	os.WriteFile(filepath.Join(base, "secreto"), []byte("x"), 0o600)
+	var calls [][]string
+	c := &Compose{Roots: []string{root}, StateDir: filepath.Join(base, "state"), Docker: "docker",
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			calls = append(calls, append([]string{name}, args...))
+			return []byte("ok\n"), nil
+		}}
+	return c, app, &calls
+}
+
+func TestComposeOnlyInsideRoots(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	base := filepath.Dir(filepath.Dir(app))
+	os.Symlink(filepath.Join(base, "secreto"), filepath.Join(app, "escape.yml"))
+	for _, p := range []string{
+		filepath.Join(base, "secreto"),            // outside
+		filepath.Join(app, "escape.yml"),          // a symlink that leaves the root
+		filepath.Join(app, "..", "..", "secreto"), // not clean
+		"docker-compose.yml",                      // relative
+		app,                                       // a folder, not a file
+	} {
+		if _, err := c.Read(p); err == nil {
+			t.Errorf("read %s should fail", p)
+		}
+	}
+	if f, err := c.Read(filepath.Join(app, "docker-compose.yml")); err != nil || f.SHA != sum(f.Content) {
+		t.Fatalf("read inside the root: %v", err)
+	}
+	off := &Compose{StateDir: t.TempDir()}
+	if _, err := off.Read(filepath.Join(app, "docker-compose.yml")); err != errComposeOff {
+		t.Errorf("without roots: %v", err)
+	}
+}
+
+func TestComposeWriteRestore(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	yml, env := filepath.Join(app, "docker-compose.yml"), filepath.Join(app, ".env")
+	y, _ := c.Read(yml)
+	e, _ := c.Read(env)
+	newY := []byte(strings.Replace(string(y.Content), "35.0.3", "35.0.4", 1))
+	newE := []byte("DB=nc\nNUEVA=1\n")
+
+	if _, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-1", Files: []agentproto.ComposeFile{{Path: yml, Content: newY, SHA: "other"}}}); err == nil {
+		t.Fatal("a stale sha must be refused")
+	}
+	after, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-1", Files: []agentproto.ComposeFile{
+		{Path: yml, Content: newY, SHA: y.SHA}, {Path: env, Content: newE, SHA: e.SHA}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(yml); string(got) != string(newY) {
+		t.Fatalf("not written: %s", got)
+	}
+	if st, _ := os.Stat(env); st.Mode().Perm() != 0o600 {
+		t.Errorf("mode changed: %v", st.Mode())
+	}
+	if _, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-1", Files: []agentproto.ComposeFile{{Path: yml, Content: y.Content, SHA: after[yml]}}}); err == nil {
+		t.Error("the same id twice must be refused (it would lose the first copy)")
+	}
+	if err := c.Restore(agentproto.ComposeRestoreArgs{ID: "run-1", After: after}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(yml); string(got) != string(y.Content) {
+		t.Fatalf("not restored: %s", got)
+	}
+	if got, _ := os.ReadFile(env); string(got) != string(e.Content) {
+		t.Fatalf("env not restored: %s", got)
+	}
+	// Restoring again is harmless: the files are already as they were.
+	if err := c.Restore(agentproto.ComposeRestoreArgs{ID: "run-1", After: after}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Forget("run-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Restore(agentproto.ComposeRestoreArgs{ID: "run-1", After: after}); err == nil {
+		t.Error("restore after forget must fail")
+	}
+}
+
+func TestComposeRestoreKeepsEditsByAPerson(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	yml := filepath.Join(app, "docker-compose.yml")
+	y, _ := c.Read(yml)
+	after, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-2", Files: []agentproto.ComposeFile{{Path: yml, Content: []byte("services: {}\n"), SHA: y.SHA}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(yml, []byte("services: {}  # hand edit\n"), 0o640)
+	if err := c.Restore(agentproto.ComposeRestoreArgs{ID: "run-2", After: after}); err == nil {
+		t.Fatal("must not overwrite a file someone changed")
+	}
+	if got, _ := os.ReadFile(yml); !strings.Contains(string(got), "hand edit") {
+		t.Error("the person's edit was lost")
+	}
+}
+
+func TestComposeUp(t *testing.T) {
+	c, app, calls := composeFixture(t)
+	yml := filepath.Join(app, "docker-compose.yml")
+	args := agentproto.ComposeUpArgs{Project: "nextcloud", WorkingDir: app, Files: []string{yml}, Service: "app"}
+	if _, err := c.Up(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"docker compose -p nextcloud --project-directory " + app + " -f " + yml + " pull --quiet app",
+		"docker compose -p nextcloud --project-directory " + app + " -f " + yml + " up -d --no-deps app",
+	}
+	if len(*calls) != 2 || strings.Join((*calls)[0], " ") != want[0] || strings.Join((*calls)[1], " ") != want[1] {
+		t.Fatalf("calls: %v", *calls)
+	}
+
+	*calls = nil
+	d := "sha256:" + strings.Repeat("a", 64)
+	args.Retag = &agentproto.ComposeRetag{From: "nextcloud@" + d, To: "nextcloud:35.0.1-apache"}
+	if _, err := c.Up(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join((*calls)[0], " ") != "docker image tag nextcloud@"+d+" nextcloud:35.0.1-apache" || len(*calls) != 2 {
+		t.Fatalf("retag calls: %v", *calls)
+	}
+	for _, bad := range []agentproto.ComposeUpArgs{
+		{Project: "nextcloud", WorkingDir: app, Files: []string{yml}, Service: "app", Retag: &agentproto.ComposeRetag{From: "other@" + d, To: "nextcloud:1"}},
+		{Project: "Next cloud", WorkingDir: app, Files: []string{yml}, Service: "app"},
+		{Project: "nextcloud", WorkingDir: app, Files: []string{yml}, Service: "-app"},
+		{Project: "nextcloud", WorkingDir: "/etc", Files: []string{yml}, Service: "app"},
+		{Project: "nextcloud", WorkingDir: app, Service: "app"},
+	} {
+		*calls = nil
+		if _, err := c.Up(context.Background(), bad); err == nil || len(*calls) != 0 {
+			t.Errorf("%+v: err=%v calls=%v", bad, err, *calls)
+		}
+	}
+}
+
+// The roots also hold every app's data and keys: only compose and env files
+// can be read or written, whatever the hub asks.
+func TestComposeOnlyComposeAndEnvFiles(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	for _, n := range []string{"docker-compose.prod.yml", "compose.yaml", ".env.example", "sync.env", "worker.env", "secret_key", "config.php", "compose.yml.bak"} {
+		os.WriteFile(filepath.Join(app, n), []byte("x"), 0o600)
+	}
+	os.Symlink(filepath.Join(app, "secret_key"), filepath.Join(app, "compose.yml"))
+	for _, n := range []string{"docker-compose.yml", "docker-compose.prod.yml", "compose.yaml", ".env", ".env.example", "sync.env", "worker.env"} {
+		if _, err := c.Read(filepath.Join(app, n)); err != nil {
+			t.Errorf("%s: %v", n, err)
+		}
+	}
+	for _, n := range []string{"secret_key", "config.php", "compose.yml.bak", "compose.yml"} {
+		if _, err := c.Read(filepath.Join(app, n)); err == nil {
+			t.Errorf("%s was readable", n)
+		}
+		if _, err := c.Write(agentproto.ComposeWriteArgs{ID: "w", Files: []agentproto.ComposeFile{{Path: filepath.Join(app, n), Content: []byte("y"), SHA: sum([]byte("x"))}}}); err == nil {
+			t.Errorf("%s was writable", n)
+		}
+	}
+}
+
+// writeInPlace truncates before writing: if the agent dies in between, the
+// file holds part of the new content and Restore must still put the old one back.
+func TestComposeRestoreAfterWriteCutShort(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	yml := filepath.Join(app, "docker-compose.yml")
+	y, _ := c.Read(yml)
+	newY := []byte(strings.Replace(string(y.Content), "35.0.3", "35.0.4", 1))
+	after, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-3", Files: []agentproto.ComposeFile{{Path: yml, Content: newY, SHA: y.SHA}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cut := range [][]byte{nil, newY[:len(newY)/2], y.Content[:5]} {
+		os.WriteFile(yml, cut, 0o640)
+		if err := c.Restore(agentproto.ComposeRestoreArgs{ID: "run-3", After: after}); err != nil {
+			t.Fatalf("restore over %q: %v", cut, err)
+		}
+		if got, _ := os.ReadFile(yml); string(got) != string(y.Content) {
+			t.Fatalf("not restored: %s", got)
+		}
+	}
+}
+
+// Copies the hub never forgot (it died mid-update) don't pile up forever.
+func TestComposePruneOldCopies(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	yml := filepath.Join(app, "docker-compose.yml")
+	for _, id := range []string{"old", "new"} {
+		y, _ := c.Read(yml)
+		if _, err := c.Write(agentproto.ComposeWriteArgs{ID: id, Files: []agentproto.ComposeFile{{Path: yml, Content: y.Content, SHA: y.SHA}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	os.Chtimes(filepath.Join(c.StateDir, "compose", "old"), old, old)
+	c.Prune(time.Now())
+	if _, err := os.Stat(filepath.Join(c.StateDir, "compose", "old")); !os.IsNotExist(err) {
+		t.Error("an 8-day-old copy was kept")
+	}
+	if _, err := os.Stat(filepath.Join(c.StateDir, "compose", "new")); err != nil {
+		t.Errorf("a fresh copy was dropped: %v", err)
+	}
+}

@@ -1,0 +1,1478 @@
+package updates
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/gitops"
+	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/settings"
+	"github.com/farravid/farranest/internal/upd"
+
+	"github.com/farravid/farranest/internal/pilotgate"
+)
+
+// --- persistence ---
+
+func (m *Manager) saveRun(ctx context.Context, r *Run) error {
+	if finished(r.State) && r.EndedAt == nil {
+		now := m.now()
+		r.EndedAt = &now
+	}
+	b, _ := json.Marshal(r)
+	if r.ID == 0 {
+		res, err := m.DB.ExecContext(ctx, `INSERT INTO update_runs(container_id,state,started_at,data) VALUES(?,?,?,?)`, r.ContainerID, r.State, r.StartedAt.UnixMilli(), string(b))
+		if err != nil {
+			return err
+		}
+		r.ID, _ = res.LastInsertId()
+		b, _ = json.Marshal(r)
+	}
+	_, err := m.DB.ExecContext(ctx, `UPDATE update_runs SET state=?, data=? WHERE id=?`, r.State, string(b), r.ID)
+	m.publish("update", map[string]any{"containerId": r.ContainerID, "runId": r.ID, "state": r.State})
+	return err
+}
+
+func (m *Manager) queryRuns(ctx context.Context, where string, args ...any) []Run {
+	rows, err := m.DB.QueryContext(ctx, `SELECT data FROM update_runs `+where, args...)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		var raw string
+		var r Run
+		if rows.Scan(&raw) == nil && json.Unmarshal([]byte(raw), &r) == nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Runs lists runs, newest first (containerID "" = all).
+func (m *Manager) Runs(ctx context.Context, containerID string, limit int) ([]Run, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 50
+	}
+	var runs []Run
+	if containerID == "" {
+		runs = m.queryRuns(ctx, `ORDER BY started_at DESC, id DESC LIMIT ?`, limit)
+	} else {
+		runs = m.queryRuns(ctx, `WHERE container_id=? ORDER BY started_at DESC, id DESC LIMIT ?`, containerID, limit)
+	}
+	if runs == nil {
+		runs = []Run{}
+	}
+	m.attachFixes(ctx, runs)
+	return runs, nil
+}
+
+// Run is one run by id.
+func (m *Manager) Run(ctx context.Context, id int64) (Run, error) {
+	runs := m.queryRuns(ctx, `WHERE id=?`, id)
+	if len(runs) == 0 {
+		return Run{}, ErrNotFound
+	}
+	m.attachFixes(ctx, runs)
+	return runs[0], nil
+}
+
+// activeRunFor: a run that is doing something now (not finished, not waiting for a person).
+func (m *Manager) activeRunFor(ctx context.Context, id string) *Run {
+	runs := m.queryRuns(ctx, `WHERE container_id=? AND state NOT IN ('succeeded','failed','reverted','revert_failed','awaiting_approval') ORDER BY id DESC LIMIT 1`, id)
+	if len(runs) == 0 {
+		return nil
+	}
+	return &runs[0]
+}
+
+func (m *Manager) awaitingRunFor(ctx context.Context, id string) *Run {
+	runs := m.queryRuns(ctx, `WHERE container_id=? AND state='awaiting_approval' ORDER BY id DESC LIMIT 1`, id)
+	if len(runs) == 0 {
+		return nil
+	}
+	return &runs[0]
+}
+
+func (m *Manager) lastRunFor(ctx context.Context, id string) *Run {
+	runs := m.queryRuns(ctx, `WHERE container_id=? AND state IN ('succeeded','failed','reverted','revert_failed') ORDER BY id DESC LIMIT 1`, id)
+	if len(runs) == 0 {
+		return nil
+	}
+	return &runs[0]
+}
+
+// lastFailedFor: the latest finished run, if it failed. A version that failed
+// once isn't applied again by itself.
+func (m *Manager) lastFailedFor(ctx context.Context, id string) *Run {
+	r := m.lastRunFor(ctx, id)
+	if r == nil || r.State == RSucceeded || r.Superseded {
+		return nil
+	}
+	if r.Transient && m.transientTries(ctx, r) < maxTransientTries {
+		return nil
+	}
+	return r
+}
+
+// maxTransientTries bounds the retries of a version whose pull keeps failing.
+const maxTransientTries = 3
+
+// transientTries counts the latest consecutive runs of the same version that
+// failed on a transient pull error (r included).
+func (m *Manager) transientTries(ctx context.Context, r *Run) int {
+	runs := m.queryRuns(ctx, `WHERE container_id=? AND state IN ('succeeded','failed','reverted','revert_failed') ORDER BY id DESC LIMIT ?`, r.ContainerID, maxTransientTries)
+	n := 0
+	for _, p := range runs {
+		if !p.Transient || p.To.Tag != r.To.Tag || p.To.Digest != r.To.Digest {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// --- windows ---
+
+func parseHM(s string) (int, bool) {
+	var h, mi int
+	if _, err := fmt.Sscanf(s, "%d:%d", &h, &mi); err != nil || h < 0 || h > 23 || mi < 0 || mi > 59 {
+		return 0, false
+	}
+	return h*60 + mi, true
+}
+
+func weekday(t time.Time) int {
+	d := int(t.Weekday())
+	if d == 0 {
+		return 7
+	}
+	return d
+}
+
+// inWindow: now is inside one of the windows (no windows = always).
+func inWindow(ws []settings.UpdateWindow, now time.Time) bool {
+	if len(ws) == 0 {
+		return true
+	}
+	now = now.In(time.Local)
+	minute := now.Hour()*60 + now.Minute()
+	for _, w := range ws {
+		from, ok1 := parseHM(w.From)
+		to, ok2 := parseHM(w.To)
+		if !ok1 || !ok2 {
+			continue
+		}
+		day := weekday(now)
+		has := func(d int) bool {
+			for _, x := range w.Days {
+				if x == d {
+					return true
+				}
+			}
+			return len(w.Days) == 0
+		}
+		if from <= to {
+			if has(day) && minute >= from && minute < to {
+				return true
+			}
+			continue
+		}
+		// Crosses midnight: the evening part belongs to today, the morning part to yesterday.
+		yday := day - 1
+		if yday == 0 {
+			yday = 7
+		}
+		if (has(day) && minute >= from) || (has(yday) && minute < to) {
+			return true
+		}
+	}
+	return false
+}
+
+// nextWindow is now when inside a window, else the next window start (zero if none).
+func nextWindow(ws []settings.UpdateWindow, now time.Time) time.Time {
+	if len(ws) == 0 || inWindow(ws, now) {
+		return now
+	}
+	t := now.In(time.Local).Truncate(time.Minute)
+	for i := 0; i < 8*24*60; i += 5 {
+		c := t.Add(time.Duration(i) * time.Minute)
+		if inWindow(ws, c) {
+			return c
+		}
+	}
+	return time.Time{}
+}
+
+func checkPattern(p string) error {
+	if strings.TrimSpace(p) == "" {
+		return errors.New("vacío")
+	}
+	_, err := regexp.Compile("^(?:" + p + ")$")
+	return err
+}
+
+// --- applying ---
+
+// Apply starts an update of one container to tag ("" = the available one).
+// person: a person (or the review panel) asked; otherwise the gate applies:
+// a key asking for a major the AI didn't clear, «other», a pinned image or a
+// database above a patch gets ApplyError{Code: "approval_required"} (the
+// API answers 202 with an approval).
+func (m *Manager) Apply(ctx context.Context, id, tag string, actor Actor, person bool) (Run, error) {
+	it := m.cached(id)
+	if it == nil {
+		return Run{}, ErrNotFound
+	}
+	if !m.Settings().Enabled || m.airgapped() {
+		return Run{}, &ApplyError{"disabled", "La búsqueda de actualizaciones está apagada (Ajustes → Actualizaciones)"}
+	}
+	if it.Strategy.Kind == "pinned" && person == false && actor.Kind == "system" {
+		return Run{}, &ApplyError{"pinned", "Esta imagen está fijada: Farranest no la toca sola"}
+	}
+	if r := m.activeRunFor(ctx, id); r != nil {
+		return *r, nil
+	}
+	var to Version
+	var a *upd.Assessment
+	var notes *string
+	change := ""
+	switch {
+	case it.Available != nil && (tag == "" || tag == it.Available.Tag):
+		to = Version{Tag: it.Available.Tag, Digest: it.Available.Digest}
+		a, notes, change = it.Assessment, it.NotesURL, it.Available.Change
+	case tag != "":
+		ref, err := upd.ParseImageRef(it.Image)
+		if err != nil {
+			return Run{}, &ApplyError{"bad_image", err.Error()}
+		}
+		r := ref
+		r.Tag, r.Digest = tag, ""
+		mf, err := m.Registry.Resolve(ctx, r)
+		if err != nil {
+			return Run{}, &ApplyError{"registry", "No se pudo leer esa versión del registro: " + err.Error()}
+		}
+		to = Version{Tag: tag, Digest: mf.Digest}
+		change = m.Classify(ref.Tag, tag)
+	default:
+		return Run{}, &ApplyError{"nothing_to_apply", "No hay ninguna versión nueva que aplicar"}
+	}
+	if !person && actor.Kind != "system" {
+		// A key gets no more than Farranest alone: a pinned image and a database
+		// above a patch wait for a person too.
+		ref, _ := upd.ParseImageRef(it.Image)
+		switch {
+		case it.Strategy.Kind == "pinned":
+			return Run{}, &ApplyError{"approval_required", "Esta imagen está fijada: cambiarla necesita que lo apruebe una persona"}
+		case m.isDB(ref) && change != "digest" && change != "patch":
+			return Run{}, &ApplyError{"approval_required", "Es una base de datos: un cambio " + change + " necesita que lo apruebe una persona"}
+		case keyNeedsPerson(a, change):
+			return Run{}, &ApplyError{"approval_required", "Este cambio (" + change + ", riesgo " + riskWord(a) + ") necesita que lo apruebe una persona"}
+		}
+	}
+	run, err := m.start(ctx, it, to, a, notes, change, actor, nil, 0)
+	if err == nil && actor.Kind != "system" {
+		m.correctHeld(ctx, it, to.Tag, actor, run.ID)
+	}
+	return run, err
+}
+
+// correctHeld: a person (or a key they approved) applies a version the
+// update agent said to wait for. That is a correction of the agent.
+func (m *Manager) correctHeld(ctx context.Context, it *Item, tag string, actor Actor, runID int64) {
+	r := m.savedReview(ctx, it.ContainerID, tag)
+	if m.Agents == nil || r == nil || r.Verdict != "esperar" || r.By != "ia" {
+		return
+	}
+	m.Agents.Correct(ctx, perfiles.Correction{Agent: "actualizaciones", Mode: "antes", Ref: updateRef(it.ContainerID, tag),
+		By: actor.Name, Kind: "aplicada_en_espera", Link: fmt.Sprintf("/updates/runs/%d", runID),
+		Summary: fmt.Sprintf("%s aplicó %s %s aunque el agente pedía esperar", actor.Name, it.Name, tag)})
+}
+
+func riskWord(a *upd.Assessment) string {
+	if a == nil {
+		return "desconocido"
+	}
+	return map[string]string{"low": "bajo", "medium": "medio", "high": "alto"}[a.Risk]
+}
+
+// Revert starts a new run back to the version a past run started from
+// («Revertir a esta versión»), by the same path (commit or in place).
+func (m *Manager) Revert(ctx context.Context, runID int64, actor Actor) (Run, error) {
+	old, err := m.Run(ctx, runID)
+	if err != nil {
+		return Run{}, err
+	}
+	it := m.cached(old.ContainerID)
+	if it == nil {
+		return Run{}, ErrNotFound
+	}
+	if r := m.activeRunFor(ctx, it.ContainerID); r != nil {
+		return Run{}, &ApplyError{"busy", "Ya hay una actualización en curso para este contenedor"}
+	}
+	if old.From.Tag == it.CurrentTag && (old.From.Digest == "" || old.From.Digest == it.CurrentDigest) {
+		return Run{}, &ApplyError{"same_version", "El contenedor ya está en " + old.From.Tag}
+	}
+	change := "digest"
+	if old.From.Tag != it.CurrentTag {
+		change = m.Classify(it.CurrentTag, old.From.Tag)
+	}
+	if change != "digest" {
+		// Going back on purpose: don't bring the version left behind again by itself.
+		m.DB.ExecContext(ctx, `INSERT INTO update_policies(container_id,skip_tag) VALUES(?,?) ON CONFLICT(container_id) DO UPDATE SET skip_tag=excluded.skip_tag`, it.ContainerID, it.CurrentTag)
+	}
+	return m.start(ctx, it, old.From, nil, nil, change, actor, &old.ID, 0)
+}
+
+// start plans a run. fixID: the run opens a PR with that fix proposal
+// (always «pr», whatever the default mode).
+func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assessment, notes *string, change string, actor Actor, revertOf *int64, fixID int64) (Run, error) {
+	if m.ReadOnly {
+		return Run{}, errReadOnly
+	}
+	set := m.Settings()
+	t, err := m.target(ctx, it.ContainerID)
+	if err != nil {
+		return Run{}, err
+	}
+	mode := ""
+	switch {
+	case it.Source == "compose":
+		// A third-party app: its compose on the host says the version, and
+		// the agent changes it (also a same-tag update: pull + up).
+		mode = "compose"
+	case fixID != 0:
+		mode = "pr"
+	case change == "digest":
+		mode = "inplace"
+	case it.Repo != nil:
+		mode = set.DefaultMode
+		if mode == "" {
+			mode = "commit"
+		}
+	default:
+		mode = "inplace"
+	}
+	if mode == "compose" && m.host() == nil {
+		return Run{}, &ApplyError{"compose_off", "Farranest no puede cambiar composes en esta máquina"}
+	}
+	if mode == "inplace" {
+		if isSelf(t) {
+			return Run{}, &ApplyError{"self", "Es parte de Farranest: recrearlo en el sitio lo dejaría parado a mitad; se actualiza con el despliegue de Farranest"}
+		}
+		if change != "digest" {
+			loc, hl, why, unsure := m.where(ctx, t)
+			switch {
+			case why != "":
+				return Run{}, &ApplyError{"manual", "Farranest no puede cambiar el compose de este contenedor (" + why + "): cámbialo a mano; en el sitio el compose seguiría diciendo la versión de antes"}
+			case unsure != nil:
+				return Run{}, &ApplyError{"unsure", "No se pudo comprobar dónde está su compose (" + unsure.Error() + "): se vuelve a intentar más tarde; en el sitio el compose podría seguir diciendo la versión de antes"}
+			case loc != nil || hl != nil:
+				// Evaluated while Forgejo or the agent didn't answer: now the
+				// compose can be changed, so that is the way.
+				m.recheck(ctx, it.ContainerID)
+				return Run{}, &ApplyError{"stale", "Su compose ya se puede cambiar: se ha vuelto a comprobar el contenedor; aplícala otra vez"}
+			}
+		}
+		if !t.Local {
+			return Run{}, &ApplyError{"no_path", "Este contenedor no está en el host de Farranest y su compose no está en un repo de Forgejo: actualízalo en su máquina"}
+		}
+		if !set.InPlace || m.InPlace == nil || m.InPlace() == nil {
+			return Run{}, &ApplyError{"inplace_off", "La actualización en el sitio está desactivada (Ajustes → Actualizaciones; necesita el proxy socket-proxy-updater)"}
+		}
+	}
+	now := m.now()
+	run := &Run{ContainerID: it.ContainerID, Name: it.Name, From: Version{Tag: it.CurrentTag, Digest: it.CurrentDigest}, To: to, Mode: mode,
+		Actor: actor.Name, ActorKind: actor.Kind, State: RPlanned, StartedAt: now, Assessment: a, NotesURL: notes, RevertOf: revertOf, FixID: fixID,
+		PilotID: actor.PilotID, ChangeKind: change}
+	pol := m.policy(ctx, it.ContainerID)
+	run.VerifySeconds = int(m.verifyWindow(pol, set) / m.unit())
+	agent := revertOf == nil && fixID == 0 && m.Agents != nil
+	if pre := m.savedReview(ctx, it.ContainerID, to.Tag); agent && pre != nil && to.Tag != it.CurrentTag {
+		at := pre.At
+		msg := map[string]string{"seguir": "Adelante", "esperar": "Pidió que lo mirara una persona"}[pre.Verdict] + ": " + pre.Text
+		run.Steps = append(run.Steps, Step{Name: stepReview, Status: "ok", At: &at, Message: msg})
+	}
+	run.Steps = append(run.Steps, Step{Name: "maintenance", Status: "pending"})
+	switch mode {
+	case "compose":
+		what := "Cambiar la línea image: en " + it.Compose.Path
+		switch {
+		case fixID != 0:
+			what = "Aplicar el arreglo propuesto por la IA en el compose y el .env"
+		case to.Tag == it.CurrentTag && revertOf == nil:
+			what = "El compose no cambia: el tag " + to.Tag + " es el mismo"
+		}
+		if wantsSnapshot(mode, change, it.CurrentTag, to.Tag, revertOf) {
+			run.Steps = append(run.Steps, Step{Name: stepBackup, Status: "pending", Message: "Copiar los datos de la app antes de cambiar de versión"})
+		}
+		run.Steps = append(run.Steps, Step{Name: "compose", Status: "pending", Message: what},
+			Step{Name: "deploy", Status: "pending", Message: "docker compose pull y up -d del servicio " + it.Compose.Service})
+	case "inplace":
+		run.Steps = append(run.Steps, Step{Name: "pull", Status: "pending", Message: "Descargar " + to.Tag},
+			Step{Name: "recreate", Status: "pending", Message: "Recrear el contenedor con la misma configuración"})
+	case "commit":
+		run.Steps = append(run.Steps, Step{Name: "commit", Status: "pending", Message: "Cambiar la línea image: en " + it.Repo.Path},
+			Step{Name: "deploy", Status: "pending", Message: "Esperar a que el push despliegue la imagen nueva"})
+	default:
+		what := "Abrir un pull request con el arreglo propuesto por la IA"
+		if fixID == 0 {
+			what = "Abrir un pull request que cambia " + it.Repo.Path
+		}
+		run.Steps = append(run.Steps, Step{Name: "pr", Status: "pending", Message: what})
+		if mode == "pr" {
+			run.Steps = append(run.Steps, Step{Name: "merge", Status: "pending", Message: "Esperar a que alguien fusione el PR"})
+		}
+		run.Steps = append(run.Steps, Step{Name: "deploy", Status: "pending", Message: "Esperar a que el push despliegue la imagen nueva"})
+	}
+	run.Steps = append(run.Steps, Step{Name: "verify", Status: "pending"})
+	if agent {
+		run.Steps = append(run.Steps, Step{Name: stepReviewAfter, Status: "pending", Message: "El agente mira la app al terminar la verificación"})
+	}
+	run.Steps = append(run.Steps, Step{Name: "notify", Status: "pending"})
+	if agent {
+		run.Steps = append(run.Steps, Step{Name: stepReviewDay, Status: "pending", Message: "El agente vuelve a mirarla un día después"})
+	}
+	// Callers look for an active run first, but two of them (the check and
+	// the window loop, or a person and the loop) can both find none.
+	m.startMu.Lock()
+	if r := m.activeRunFor(ctx, it.ContainerID); r != nil {
+		m.startMu.Unlock()
+		return Run{}, &ApplyError{"busy", "Ya hay una actualización en curso para este contenedor"}
+	}
+	err = m.saveRun(ctx, run)
+	m.startMu.Unlock()
+	if err != nil {
+		return Run{}, err
+	}
+	what := fmt.Sprintf("Actualiza «%s» de %s a %s (%s)", it.Name, it.CurrentTag, to.Tag, modeWord(mode))
+	if fixID != 0 {
+		what = fmt.Sprintf("Actualiza «%s» a %s con el arreglo propuesto por la IA (%s)", it.Name, to.Tag, map[bool]string{true: "en el compose del host", false: "pull request en Forgejo"}[mode == "compose"])
+	}
+	if revertOf != nil {
+		what = fmt.Sprintf("Vuelve «%s» a %s (%s)", it.Name, to.Tag, modeWord(mode))
+	}
+	m.audit(ctx, actor.Name, "update.apply", fmt.Sprintf("update_run:%d", run.ID), what)
+	m.enqueue(run.ID)
+	return *run, nil
+}
+
+func modeWord(mode string) string {
+	return map[string]string{"commit": "commit en Forgejo", "pr": "pull request en Forgejo", "pr_automerge": "pull request fusionado por Farranest", "inplace": "en el sitio", "compose": "compose del host"}[mode]
+}
+
+func (m *Manager) target(ctx context.Context, id string) (Target, error) {
+	ts, err := m.Inventory.Targets(ctx)
+	if err != nil {
+		return Target{}, err
+	}
+	for _, t := range ts {
+		if t.ID == id {
+			return t, nil
+		}
+	}
+	return Target{}, ErrNotFound
+}
+
+// --- the queue: updates of different compose projects run side by side ---
+
+// maxParallel caps how many updates run at once: each one pulls an image and
+// restarts an app, and the verification window is what takes the time.
+const maxParallel = 3
+
+// exclusiveKey: a container that lends its network to others (gluetun) is
+// updated alone, because recreating it cuts them off whatever project they're in.
+const exclusiveKey = "*"
+
+// groupKey says which updates must not overlap: the same compose project on
+// the same machine (an app and its database are verified together), or
+// everything while a network is being recreated.
+func groupKey(t Target) string {
+	if len(t.NetworkFor) > 0 {
+		return exclusiveKey
+	}
+	if p := t.Labels["com.docker.compose.project"]; p != "" {
+		return fmt.Sprintf("%d:%s", t.MachineID, p)
+	}
+	return t.ID
+}
+
+// pickRunnable returns the first queued run that may start now, and its index.
+// Runs of a busy group wait while later ones of other groups go ahead, except
+// behind a waiting exclusive one, which would otherwise never get its turn.
+func pickRunnable(queue []int64, keys map[int64]string, running map[int64]string) (int64, int) {
+	if len(running) >= maxParallel {
+		return 0, -1
+	}
+	busy := map[string]bool{}
+	for _, k := range running {
+		busy[k] = true
+	}
+	if busy[exclusiveKey] {
+		return 0, -1
+	}
+	for i, id := range queue {
+		k := keys[id]
+		if k == exclusiveKey {
+			if len(running) == 0 {
+				return id, i
+			}
+			return 0, -1
+		}
+		if !busy[k] {
+			return id, i
+		}
+	}
+	return 0, -1
+}
+
+func (m *Manager) enqueue(id int64) {
+	m.mu.Lock()
+	m.init()
+	for _, q := range m.queue {
+		if q == id {
+			m.mu.Unlock()
+			return
+		}
+	}
+	_, active := m.running[id]
+	if !active {
+		m.queue = append(m.queue, id)
+	}
+	m.mu.Unlock()
+	if !active {
+		go m.drain()
+	}
+}
+
+func (m *Manager) ctx() context.Context {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.base != nil {
+		return m.base
+	}
+	return context.Background()
+}
+
+// keyFor reads the run's container from the inventory; a run whose container
+// is gone fails at once in execute, so its own id is a fine group.
+func (m *Manager) keyFor(ctx context.Context, id int64) string {
+	if run, err := m.Run(ctx, id); err == nil {
+		if t, err := m.target(ctx, run.ContainerID); err == nil {
+			return groupKey(t)
+		}
+		return run.ContainerID
+	}
+	return fmt.Sprintf("run:%d", id)
+}
+
+// drain starts every queued run that may start now; each one calls drain
+// again when it ends.
+func (m *Manager) drain() {
+	ctx := m.ctx()
+	for {
+		m.mu.Lock()
+		var missing []int64
+		for _, id := range m.queue {
+			if _, ok := m.keys[id]; !ok {
+				missing = append(missing, id)
+			}
+		}
+		m.mu.Unlock()
+		for _, id := range missing {
+			k := m.keyFor(ctx, id)
+			m.mu.Lock()
+			m.keys[id] = k
+			m.mu.Unlock()
+		}
+		m.mu.Lock()
+		id, i := pickRunnable(m.queue, m.keys, m.running)
+		if i < 0 {
+			m.mu.Unlock()
+			return
+		}
+		m.queue = append(m.queue[:i:i], m.queue[i+1:]...)
+		m.running[id] = m.keys[id]
+		delete(m.keys, id)
+		m.mu.Unlock()
+		go func() {
+			m.execute(ctx, id)
+			m.mu.Lock()
+			delete(m.running, id)
+			m.mu.Unlock()
+			m.drain()
+		}()
+	}
+}
+
+// Idle reports whether nothing is running or queued (tests).
+func (m *Manager) Idle() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.running) == 0 && len(m.queue) == 0
+}
+
+// --- the pipeline ---
+
+type exec struct {
+	m   *Manager
+	run *Run
+	it  Item
+	t   Target
+	set settings.Updates
+	pol Policy
+	ref upd.ImageRef
+	to  upd.ImageRef
+	// errors per minute in the logs before applying
+	baseline float64
+	deployed time.Time
+	// noAutoFix: the run failed but the app is up (only new errors in the
+	// logs): a person looks, the AI doesn't change a working app.
+	noAutoFix bool
+	// afterNote: what the agent asked to look at after a run that works.
+	afterNote string
+}
+
+func (x *exec) step(name, status, msg string) {
+	now := x.m.now()
+	for i := range x.run.Steps {
+		if x.run.Steps[i].Name == name {
+			x.run.Steps[i].Status, x.run.Steps[i].At = status, &now
+			if msg != "" {
+				x.run.Steps[i].Message = msg
+			}
+		}
+	}
+	x.m.saveRun(context.Background(), x.run)
+}
+
+// addStep sets a step, adding it before «notify» when the run didn't plan it
+// (revert only exists when something failed).
+func (x *exec) addStep(name, status, msg string) {
+	for _, st := range x.run.Steps {
+		if st.Name == name {
+			x.step(name, status, msg)
+			return
+		}
+	}
+	now := x.m.now()
+	st := Step{Name: name, Status: status, At: &now, Message: msg}
+	i := slices.IndexFunc(x.run.Steps, func(s Step) bool { return s.Name == "notify" })
+	if i < 0 {
+		i = len(x.run.Steps)
+	}
+	x.run.Steps = slices.Insert(x.run.Steps, i, st)
+	x.m.saveRun(context.Background(), x.run)
+}
+
+func (x *exec) state(s string) {
+	x.run.State = s
+	x.m.saveRun(context.Background(), x.run)
+}
+
+func (x *exec) skipRest() {
+	for i := range x.run.Steps {
+		if x.run.Steps[i].Status == "pending" || x.run.Steps[i].Status == "running" {
+			x.run.Steps[i].Status = "skipped"
+		}
+	}
+}
+
+func (m *Manager) sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+func (m *Manager) execute(ctx context.Context, id int64) {
+	if m.ReadOnly {
+		return // a run left from before stays parked until read-only is lifted
+	}
+	run, err := m.Run(ctx, id)
+	if err != nil || finished(run.State) || run.State == RAwaiting {
+		return
+	}
+	it := m.cached(run.ContainerID)
+	t, terr := m.target(ctx, run.ContainerID)
+	if it == nil || terr != nil {
+		run.State = RFailed
+		msg := "El contenedor ya no existe"
+		run.Diagnosis = &msg
+		end := m.now()
+		run.EndedAt = &end
+		m.saveRun(ctx, &run)
+		return
+	}
+	x := &exec{m: m, run: &run, it: *it, t: t, set: m.Settings(), pol: m.policy(ctx, run.ContainerID)}
+	x.ref, _ = upd.ParseImageRef(t.Image)
+	x.to = x.ref
+	x.to.Tag, x.to.Digest = run.To.Tag, ""
+	x.baseline, _ = m.errorRate(ctx, run.ContainerID, m.now().Add(-m.verifyWindow(x.pol, x.set)), m.now())
+
+	switch run.State {
+	case RPlanned:
+		run.ErrorBaseline = x.baseline
+		if !x.maintenance(ctx) || !x.apply(ctx) {
+			x.end(ctx)
+			return
+		}
+	case RHook, RApplying:
+		// Interrupted by a restart before or while changing anything.
+		if run.Mode == "compose" && run.HostLoc != nil {
+			why := "Farranest se reinició a mitad de la actualización"
+			cur, _ := upd.ParseImageRef(t.Image)
+			switch {
+			case run.To.Tag != run.From.Tag && cur.Tag == run.To.Tag:
+				// The new version already ran and may have migrated its
+				// data: it stays, as after a failed verification.
+				x.rollback(ctx, why)
+			case run.To.Tag != run.From.Tag && run.HostEdit == nil:
+				x.forgetSnapshot(ctx)
+				x.fail(ctx, why+" antes de cambiar el compose")
+			default:
+				// The compose may say the new version while the old one
+				// runs: the next docker compose up would bring it unverified.
+				x.revertCompose(ctx, why)
+			}
+			x.end(ctx)
+			return
+		}
+		if run.Change == nil && run.NewID == "" {
+			x.fail(ctx, "Farranest se reinició a mitad de la actualización antes de cambiar nada")
+			x.end(ctx)
+			return
+		}
+	}
+	switch run.State {
+	case RPROpen:
+		if merged, _ := x.checkMerge(ctx); !merged {
+			x.end(ctx)
+			return
+		}
+		x.maintenance(ctx)
+		if !x.deployStep(ctx) {
+			x.end(ctx)
+			return
+		}
+	case RDeploying:
+		if !x.waitDeploy(ctx, x.to, "deploy") {
+			x.revertGit(ctx, "La imagen nueva no llegó a desplegarse en "+(time.Duration(x.set.DeployTimeoutSeconds)*m.unit()).String())
+			x.end(ctx)
+			return
+		}
+	}
+	if !x.verify(ctx) || !x.reviewAfter(ctx) {
+		x.end(ctx)
+		return
+	}
+	x.succeed(ctx)
+	x.end(ctx)
+}
+
+func (m *Manager) verifyWindow(p Policy, set settings.Updates) time.Duration {
+	s := p.VerifySeconds
+	if s == 0 {
+		s = set.VerifySeconds
+	}
+	if s == 0 {
+		s = 600
+	}
+	return time.Duration(s) * m.unit()
+}
+
+func (x *exec) systemCaller() caller.Caller { return caller.System("read", "restart") }
+
+func apiMessage(resp json.RawMessage, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	var e struct {
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	json.Unmarshal(resp, &e)
+	if e.Message != "" {
+		return e.Message
+	}
+	return e.Error
+}
+
+func (x *exec) monitors() []int64 {
+	if x.t.MonitorID != nil {
+		return []int64{*x.t.MonitorID}
+	}
+	return nil
+}
+
+func (x *exec) maintenance(ctx context.Context) bool {
+	ids := x.monitors()
+	if len(ids) == 0 || x.m.Doer == nil {
+		x.step("maintenance", "skipped", "Sin monitores que silenciar")
+		return true
+	}
+	x.step("maintenance", "running", "")
+	total := time.Duration(x.set.DeployTimeoutSeconds)*x.m.unit() + 15*time.Minute
+	now := x.m.now()
+	st, resp, err := x.m.Doer.Do(ctx, x.systemCaller(), "POST", "/api/v1/maintenance", map[string]any{
+		"name": "Actualización de " + x.it.Name, "monitorIds": ids, "startsAt": now, "endsAt": now.Add(total), "recurrence": "none",
+		"reason": fmt.Sprintf("%s → %s", x.run.From.Tag, x.run.To.Tag),
+	}, nil)
+	if err != nil || st >= 300 {
+		// Not fatal: the update can go on; alerts may fire during the restart.
+		x.step("maintenance", "failed", "No se pudo abrir: "+apiMessage(resp, err))
+		return true
+	}
+	var w struct {
+		ID int64 `json:"id"`
+	}
+	json.Unmarshal(resp, &w)
+	x.run.Maintenance = w.ID
+	x.step("maintenance", "ok", fmt.Sprintf("Ventana %d abierta", w.ID))
+	return true
+}
+
+func (x *exec) closeMaintenance(ctx context.Context) {
+	if x.run.Maintenance == 0 || x.m.Doer == nil {
+		return
+	}
+	x.m.Doer.Do(ctx, x.systemCaller(), "DELETE", fmt.Sprintf("/api/v1/maintenance/%d", x.run.Maintenance), nil, nil)
+	x.run.Maintenance = 0
+	x.m.saveRun(ctx, x.run)
+}
+
+func (x *exec) apply(ctx context.Context) bool {
+	x.state(RApplying)
+	if x.run.Mode == "compose" {
+		return x.applyCompose(ctx)
+	}
+	if x.run.Mode == "inplace" {
+		ip := x.m.InPlace()
+		x.step("pull", "running", "")
+		if ip == nil {
+			x.step("pull", "failed", "La actualización en el sitio no está disponible")
+			x.fail(ctx, "La actualización en el sitio está desactivada")
+			return false
+		}
+		// The image that was assessed and is old enough, not whatever the tag
+		// points to now (or, going back, the old digest of the same tag).
+		pull := x.to
+		pull.Digest = x.run.To.Digest
+		if _, err := ip.Pull(ctx, pull); err != nil {
+			x.step("pull", "failed", "No se pudo descargar: "+err.Error())
+			x.run.Transient = upd.Transient(err)
+			x.fail(ctx, "No se pudo descargar la imagen nueva: "+err.Error())
+			return false
+		}
+		x.step("pull", "ok", "Descargada "+pull.String())
+		x.step("recreate", "running", "")
+		newID, oldImage, err := ip.Recreate(ctx, x.t.Name, x.to)
+		if err != nil {
+			x.step("recreate", "failed", err.Error())
+			x.run.Transient = upd.Transient(err)
+			x.fail(ctx, "No se pudo recrear el contenedor (se ha dejado como estaba): "+err.Error())
+			return false
+		}
+		x.run.NewID, x.run.OldImageID = newID, oldImage
+		x.step("recreate", "ok", "Contenedor recreado; la imagen anterior se guarda hasta verificar")
+		x.deployed = x.m.now()
+		return true
+	}
+	if x.run.FixID != 0 {
+		return x.openFix(ctx)
+	}
+	name := "commit"
+	if x.run.Mode != "commit" {
+		name = "pr"
+	}
+	x.step(name, "running", "")
+	g := x.m.gitops()
+	if g == nil {
+		x.step(name, "failed", "Forgejo no está configurado")
+		x.fail(ctx, "No se puede cambiar el compose: Forgejo no está configurado")
+		return false
+	}
+	loc, lerr := x.m.locate(ctx, x.t)
+	if loc == nil || loc.Line == 0 {
+		x.step(name, "failed", "No se encontró la línea image: en el compose")
+		x.run.Transient = upd.Transient(lerr)
+		x.fail(ctx, "No se encontró dónde cambiar la imagen en el repo: actualízalo a mano")
+		return false
+	}
+	msg := fmt.Sprintf("farranest: %s %s → %s", x.it.Name, x.run.From.Tag, x.run.To.Tag)
+	if x.run.RevertOf != nil {
+		msg = fmt.Sprintf("farranest: vuelve %s a %s", x.it.Name, x.run.To.Tag)
+	}
+	ch, err := g.ChangeImage(ctx, *loc, x.ref, x.to, msg, x.run.Mode)
+	if errors.Is(err, gitops.ErrNotMergeable) && ch.PRNumber != 0 {
+		// Forgejo didn't let Farranest merge it (protected branch, conflict): the
+		// PR is open all the same, so it waits for a person like a «pr» and
+		// is deployed, verified and reverted when merged.
+		x.run.Change = &ch
+		x.run.PR = &PR{Number: ch.PRNumber, URL: ch.PRURL, State: "open"}
+		x.step(name, "ok", fmt.Sprintf("Pull request #%d abierto (%s:%d); Forgejo no deja que Farranest lo fusione: %v", ch.PRNumber, loc.Path, loc.Line, err))
+		for i, st := range x.run.Steps {
+			if st.Name == name && !slices.ContainsFunc(x.run.Steps, func(s Step) bool { return s.Name == "merge" }) {
+				x.run.Steps = slices.Insert(x.run.Steps, i+1, Step{Name: "merge", Status: "pending"})
+				break
+			}
+		}
+		x.step("merge", "running", "Esperando a que alguien revise y fusione el PR")
+		x.state(RPROpen)
+		x.closeMaintenance(ctx)
+		return false
+	}
+	if err != nil {
+		x.step(name, "failed", err.Error())
+		// With a PR already open the state in Forgejo is half-done: a person decides.
+		x.run.Transient = ch.PRNumber == 0 && upd.Transient(err)
+		x.fail(ctx, "No se pudo cambiar el compose en Forgejo: "+err.Error())
+		return false
+	}
+	x.run.Change = &ch
+	if ch.CommitSHA != "" {
+		x.run.Commit = &Commit{SHA: ch.CommitSHA, URL: ch.CommitURL}
+	}
+	if ch.PRNumber != 0 {
+		x.run.PR = &PR{Number: ch.PRNumber, URL: ch.PRURL, State: "open"}
+	}
+	where := fmt.Sprintf("%s:%d", loc.Path, loc.Line)
+	switch {
+	case ch.CommitSHA == "" && ch.PRNumber != 0:
+		// Parked: a PR may wait days for a person. It doesn't hold the queue;
+		// watchPRs picks it up again once it's merged or closed.
+		x.step(name, "ok", fmt.Sprintf("Pull request #%d abierto (%s)", ch.PRNumber, where))
+		x.step("merge", "running", "Esperando a que alguien fusione el PR")
+		x.state(RPROpen)
+		x.closeMaintenance(ctx)
+		return false
+	case ch.PRNumber != 0:
+		x.run.PR.State = "merged"
+		x.step(name, "ok", fmt.Sprintf("Pull request #%d fusionado por Farranest (commit %s, %s)", ch.PRNumber, short(ch.CommitSHA), where))
+	default:
+		x.step(name, "ok", fmt.Sprintf("Commit %s en %s (%s)", short(ch.CommitSHA), ch.Branch, where))
+	}
+	return x.deployStep(ctx)
+}
+
+func short(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}
+
+func (x *exec) deployStep(ctx context.Context) bool {
+	x.state(RDeploying)
+	if !x.waitDeploy(ctx, x.to, "deploy") {
+		x.revertGit(ctx, "La imagen nueva no llegó a desplegarse en "+(time.Duration(x.set.DeployTimeoutSeconds)*x.m.unit()).String()+": se revierte el commit para que git siga diciendo la verdad")
+		return false
+	}
+	return true
+}
+
+// checkMerge looks at a parked PR once: merged (go on), closed (fail) or
+// still open (stay parked).
+func (x *exec) checkMerge(ctx context.Context) (merged, done bool) {
+	g := x.m.gitops()
+	if g == nil || x.run.Change == nil {
+		return false, false
+	}
+	st, err := g.Status(ctx, *x.run.Change)
+	if err != nil {
+		return false, false
+	}
+	switch {
+	case st.Merged:
+		if x.run.PR != nil {
+			x.run.PR.State = "merged"
+		}
+		if st.CommitSHA != "" {
+			x.run.Change.CommitSHA = st.CommitSHA
+			x.run.Commit = &Commit{SHA: st.CommitSHA}
+		}
+		x.step("merge", "ok", "Fusionado")
+		return true, true
+	case st.Closed:
+		if x.run.PR != nil {
+			x.run.PR.State = "closed"
+		}
+		x.step("merge", "failed", "El PR se cerró sin fusionar")
+		x.fail(ctx, "El pull request se cerró sin fusionar: no se ha cambiado nada")
+		return false, true
+	}
+	return false, false
+}
+
+// waitDeploy waits until the container runs ref (its configured image tag,
+// and the digest when known) and is running.
+func (x *exec) waitDeploy(ctx context.Context, ref upd.ImageRef, step string) bool {
+	x.step(step, "running", "")
+	timeout := time.Duration(x.set.DeployTimeoutSeconds) * x.m.unit()
+	if timeout <= 0 {
+		timeout = 900 * x.m.unit()
+	}
+	deadline := x.m.now().Add(timeout)
+	for {
+		if t, err := x.m.target(ctx, x.run.ContainerID); err == nil {
+			cur, _ := upd.ParseImageRef(t.Image)
+			if cur.Tag == ref.Tag && t.State == "running" {
+				x.t = t
+				x.deployed = x.m.now()
+				x.step(step, "ok", "En marcha con "+ref.Tag)
+				return true
+			}
+		}
+		if x.m.now().After(deadline) || !x.m.sleep(ctx, x.m.poll()) {
+			x.step(step, "failed", "No llegó a desplegarse")
+			return false
+		}
+	}
+}
+
+// verify watches health, monitors and new errors in the logs.
+func (x *exec) verify(ctx context.Context) bool {
+	x.state(RVerifying)
+	x.closeMaintenance(ctx) // a monitor in maintenance shows «maintenance», not its real state
+	win := x.m.verifyWindow(x.pol, x.set)
+	x.step("verify", "running", fmt.Sprintf("Vigilando %s", win))
+	if x.deployed.IsZero() {
+		x.deployed = x.m.now()
+	}
+	end := x.m.now().Add(win)
+	for {
+		if reason := x.problem(ctx); reason != "" {
+			x.step("verify", "failed", reason)
+			x.rollback(ctx, reason)
+			return false
+		}
+		if !x.m.now().Before(end) {
+			break
+		}
+		if !x.m.sleep(ctx, x.m.poll()) {
+			return false
+		}
+	}
+	after, err := x.m.errorRate(ctx, x.run.ContainerID, x.deployed, x.m.now())
+	if err != nil {
+		// Unreadable logs are not a failure of the new version, but saying
+		// «sin errores» here hid a 403 from the socket proxy for days.
+		x.step("verify", "ok", "Sano y monitores en marcha; los logs no se pudieron leer: "+err.Error())
+		return true
+	}
+	limit := max(3.0, 2*x.baseline)
+	if after > limit {
+		reason := fmt.Sprintf("Errores nuevos en los logs: %.1f por minuto (antes %.1f)", after, x.baseline)
+		x.step("verify", "failed", reason)
+		x.rollback(ctx, reason)
+		return false
+	}
+	x.step("verify", "ok", "Sano, monitores en marcha y sin errores nuevos en los logs")
+	return true
+}
+
+func (x *exec) problem(ctx context.Context) string {
+	t, err := x.m.target(ctx, x.run.ContainerID)
+	if err != nil {
+		return "El contenedor ha desaparecido"
+	}
+	x.t = t
+	switch {
+	case t.State != "running":
+		return "El contenedor no está en marcha (" + t.State + ")"
+	case t.Health == "unhealthy":
+		return "El healthcheck del contenedor dice que no está sano"
+	}
+	if x.m.MonitorStatus != nil {
+		for _, id := range x.monitors() {
+			if st, ok := x.m.MonitorStatus(id); ok && st == "down" {
+				return "Su monitor de Disponibilidad está caído"
+			}
+		}
+	}
+	return ""
+}
+
+var errLine = regexp.MustCompile(`(?i)\b(error|fatal|panic|exception)\b`)
+
+// errorRate is error lines per minute between from and to. The error says the
+// logs could not be read, so callers don't take 0 for «no errors».
+func (m *Manager) errorRate(ctx context.Context, id string, from, to time.Time) (float64, error) {
+	if m.Inventory == nil || !to.After(from) {
+		return 0, nil
+	}
+	lines, err := m.Inventory.Logs(ctx, id, 500)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, l := range lines {
+		if (l.T.IsZero() || (!l.T.Before(from) && !l.T.After(to))) && errLine.MatchString(l.Line) {
+			n++
+		}
+	}
+	mins := to.Sub(from).Minutes() / m.unit().Seconds() // in «real» minutes when Unit is scaled
+	if mins < 1 {
+		mins = 1
+	}
+	return float64(n) / mins, nil
+}
+
+// rollback undoes the change after a failed verification.
+func (x *exec) rollback(ctx context.Context, reason string) {
+	if x.run.Mode == "compose" {
+		if x.run.From.Tag != x.run.To.Tag && x.run.RevertOf == nil && x.run.FixID == 0 && x.run.Snapshot == nil {
+			x.keepNew(ctx, reason)
+			return
+		}
+		x.revertCompose(ctx, reason)
+		return
+	}
+	if x.run.Mode == "inplace" {
+		ip := x.m.InPlace()
+		if ip == nil || x.run.OldImageID == "" {
+			x.revertFailed(ctx, reason, "no hay imagen anterior a la que volver")
+			return
+		}
+		x.addStep("revert", "running", "Volver a la imagen anterior")
+		if _, err := ip.Rollback(ctx, x.t.Name, x.run.OldImageID); err != nil {
+			x.revertFailed(ctx, reason, err.Error())
+			return
+		}
+		x.reverted(ctx, reason+". Se ha vuelto a la imagen anterior.")
+		return
+	}
+	x.revertGit(ctx, reason)
+}
+
+func (x *exec) revertGit(ctx context.Context, reason string) {
+	if x.run.FixID != 0 {
+		x.revertFix(ctx, reason)
+		return
+	}
+	g := x.m.gitops()
+	if g == nil || x.run.Change == nil {
+		x.revertFailed(ctx, reason, "no se puede deshacer el commit: Forgejo no está disponible")
+		return
+	}
+	ch, err := g.Revert(ctx, *x.run.Change, fmt.Sprintf("Revert: farranest: %s %s → %s (%s)", x.it.Name, x.run.From.Tag, x.run.To.Tag, reason))
+	if err != nil {
+		x.revertFailed(ctx, reason, err.Error())
+		return
+	}
+	x.run.RevertCommit = &Commit{SHA: ch.CommitSHA, URL: ch.CommitURL}
+	if ch.CommitSHA == "" && ch.PRURL != "" {
+		// Mode «pr»: the way back is a PR too, and nothing goes back until
+		// someone merges it.
+		x.run.RevertCommit = &Commit{URL: ch.PRURL}
+		x.m.saveRun(ctx, x.run)
+		x.revertFailed(ctx, reason, "se ha abierto un PR que lo deshace ("+ch.PRURL+"), pero hasta que alguien lo fusione sigue en "+x.run.To.Tag)
+		return
+	}
+	x.m.saveRun(ctx, x.run)
+	back := x.ref
+	back.Tag, back.Digest = x.run.From.Tag, ""
+	x.addStep("revert", "running", "Commit "+short(ch.CommitSHA)+" que deshace el cambio")
+	if ch.CommitSHA != "" && !x.waitDeploy(ctx, back, "revert") {
+		x.revertFailed(ctx, reason, "se hizo el commit que deshace el cambio, pero la versión anterior no ha vuelto a desplegarse")
+		return
+	}
+	x.reverted(ctx, reason+". Se ha hecho un commit que deshace el cambio ("+short(ch.CommitSHA)+").")
+}
+
+func (x *exec) notified() {
+	if x.m.Notify != nil {
+		x.step("notify", "ok", "Aviso enviado por los canales de notificación")
+	} else {
+		x.step("notify", "skipped", "No hay canales de aviso")
+	}
+}
+
+// supersede ends a run whose version was replaced before anything changed
+// (the tag moved: a :latest rebuilt every week). Quietly: no alert, no
+// webhook, and lastFailedFor doesn't count it; the next check evaluates the
+// new image with its minimum age.
+func (x *exec) supersede(ctx context.Context, why string) {
+	x.run.State = RFailed
+	x.run.Superseded = true
+	x.run.Diagnosis = &why
+	x.skipRest()
+	x.m.saveRun(ctx, x.run)
+}
+
+func (x *exec) fail(ctx context.Context, diagnosis string) {
+	x.run.State = RFailed
+	x.run.Diagnosis = &diagnosis
+	x.notified()
+	x.skipRest()
+	x.m.saveRun(ctx, x.run)
+	x.notifyFailure(diagnosis, false)
+}
+
+func (x *exec) reverted(ctx context.Context, diagnosis string) {
+	x.run.State = RReverted
+	x.run.Diagnosis = &diagnosis
+	x.addStep("revert", "ok", "Vuelve a "+x.run.From.Tag)
+	x.notified()
+	x.skipRest()
+	x.m.saveRun(ctx, x.run)
+	x.notifyFailure(diagnosis, true)
+}
+
+func (x *exec) revertFailed(ctx context.Context, reason, why string) {
+	d := reason + ". No se pudo revertir: " + why + ". Revísalo a mano."
+	// The machine is left in an unknown state: never retried on its own.
+	x.run.Transient = false
+	x.run.State = RRevertFailed
+	x.run.Diagnosis = &d
+	x.addStep("revert", "failed", why)
+	x.notified()
+	x.skipRest()
+	x.m.saveRun(ctx, x.run)
+	x.notifyFailure(d, false)
+}
+
+func (x *exec) succeed(ctx context.Context) {
+	x.forgetHostEdit(ctx)
+	if x.run.Mode == "inplace" {
+		if c, ok := x.m.InPlace().(interface {
+			Cleanup(ctx context.Context, containerID string) error
+		}); ok {
+			c.Cleanup(ctx, x.t.Name)
+		}
+	}
+	x.run.State = RSucceeded
+	x.notified()
+	x.m.saveRun(ctx, x.run)
+	if x.m.Notify != nil {
+		x.m.Notify(notify.Notification{Kind: "update.succeeded", Title: "Actualizado: " + x.it.Name,
+			Message:  fmt.Sprintf("%s pasa de %s a %s (%s) y sigue sano.", x.it.Name, x.run.From.Tag, x.run.To.Tag, modeWord(x.run.Mode)) + x.afterNoteText(),
+			Severity: notify.SeverityInfo, Priority: 2, Tags: []string{"package"}, Click: x.click(),
+			Webhook: x.webhook("update.succeeded")})
+	}
+}
+
+func (x *exec) notifyFailure(diagnosis string, reverted bool) {
+	if x.m.Notify == nil {
+		return
+	}
+	title := "Actualización fallida: " + x.it.Name
+	if reverted {
+		title = "Actualización revertida: " + x.it.Name
+	}
+	msg := fmt.Sprintf("%s → %s: %s", x.run.From.Tag, x.run.To.Tag, diagnosis)
+	if x.run.Transient {
+		if x.m.transientTries(x.m.ctx(), x.run) < maxTransientTries {
+			msg += " Fallo pasajero (registro, red, Forgejo o el agente de la máquina), no de la versión: se reintentará en la próxima ventana de actualizaciones."
+		} else {
+			msg += fmt.Sprintf(" Ya van %d intentos con fallo pasajero: Farranest no lo reintenta más solo.", maxTransientTries)
+		}
+	}
+	x.m.Notify(notify.Notification{Kind: "update.failed", Title: title,
+		Message:  msg,
+		Severity: notify.SeverityWarning, Priority: 4, Tags: []string{"package", "warning"}, Click: x.click(),
+		Webhook: x.webhook("update.failed")})
+}
+
+func (x *exec) click() string {
+	if x.m.PublicURL == nil || x.m.PublicURL() == "" {
+		return ""
+	}
+	return strings.TrimRight(x.m.PublicURL(), "/") + fmt.Sprintf("/#/updates/runs/%d", x.run.ID)
+}
+
+func (x *exec) webhook(event string) *notify.WebhookEvent {
+	body := map[string]any{"version": 1, "event": event, "run": x.run, "container": map[string]any{"id": x.it.ContainerID, "name": x.it.Name, "image": x.it.Image}}
+	if base := x.click(); base != "" {
+		api := strings.TrimRight(x.m.PublicURL(), "/") + fmt.Sprintf("/api/v1/updates/runs/%d", x.run.ID)
+		body["links"] = map[string]string{"run": api, "ui": base}
+	}
+	b, _ := json.Marshal(body)
+	return &notify.WebhookEvent{ID: fmt.Sprintf("update-%d-%s", x.run.ID, x.run.State), Body: b}
+}
+
+func (x *exec) end(ctx context.Context) {
+	x.closeMaintenance(ctx)
+	if !finished(x.run.State) {
+		return
+	}
+	word := map[string]string{RSucceeded: "correcta", RFailed: "fallida", RReverted: "revertida", RRevertFailed: "fallida sin poder revertir"}[x.run.State]
+	if x.run.Superseded {
+		word = "sin aplicar: el tag apunta ya a otra imagen"
+	}
+	x.m.audit(ctx, "sistema", "update."+x.run.State, fmt.Sprintf("update_run:%d", x.run.ID), fmt.Sprintf("Actualización de «%s» a %s %s", x.it.Name, x.run.To.Tag, word))
+	if x.run.PilotID != 0 && x.m.Gate != nil {
+		var err error
+		// A superseded run didn't fail: nothing changed and nothing is wrong.
+		if x.run.Superseded {
+			err = fmt.Errorf("%w: el tag apunta ya a otra imagen", pilotgate.ErrSkipped)
+		} else if x.run.State != RSucceeded {
+			why := "actualización " + word
+			if x.run.Diagnosis != nil && *x.run.Diagnosis != "" {
+				why += ": " + *x.run.Diagnosis
+			}
+			err = errors.New(why)
+		}
+		x.m.Gate.Done(ctx, x.run.PilotID, err)
+	}
+	x.m.recheck(ctx, x.run.ContainerID)
+	x.startAutoFix()
+}
+
+func (m *Manager) gitops() upd.GitOps {
+	if m.GitOps == nil {
+		return nil
+	}
+	return m.GitOps()
+}
+
+// resumeRuns finishes what a restart interrupted.
+func (m *Manager) resumeRuns(ctx context.Context) {
+	for _, r := range m.queryRuns(ctx, `WHERE state NOT IN ('succeeded','failed','reverted','revert_failed','awaiting_approval') ORDER BY id`) {
+		m.enqueue(r.ID)
+	}
+}
+
+// watchPRs re-queues parked PRs so their state is looked at again.
+func (m *Manager) watchPRs(ctx context.Context) {
+	every := m.poll() * 6
+	for m.sleep(ctx, every) {
+		if m.GitOps == nil {
+			continue
+		}
+		for _, r := range m.queryRuns(ctx, `WHERE state='pr_open' ORDER BY id`) {
+			m.enqueue(r.ID)
+		}
+	}
+}
+
+// windowLoop starts scheduled updates when a window opens between two
+// registry checks (checks are hours apart; windows can be shorter).
+func (m *Manager) windowLoop(ctx context.Context) {
+	every := 5 * time.Minute
+	if m.Unit > 0 && m.Unit < time.Second {
+		every = m.poll() * 10
+	}
+	for m.sleep(ctx, every) {
+		set := m.Settings()
+		if !set.Enabled || m.airgapped() || !inWindow(set.Windows, m.now()) {
+			continue
+		}
+		if targets, err := m.Inventory.Targets(ctx); err == nil {
+			m.autoApply(ctx, targets)
+		}
+	}
+}
+
+// autoApply starts what the policy allows alone, inside a window; the queue
+// runs different projects side by side and one project at a time. It only
+// starts what can run now: a queued run would start whenever its turn came,
+// after the window had closed. windowLoop starts the rest every 5 minutes
+// while the window is open; what doesn't fit waits for the next night.
+func (m *Manager) autoApply(ctx context.Context, targets []Target) {
+	set := m.Settings()
+	if !inWindow(set.Windows, m.now()) {
+		return
+	}
+	m.mu.Lock()
+	m.init()
+	free := maxParallel - len(m.running) - len(m.queue)
+	busy := map[string]bool{}
+	for _, k := range m.running {
+		busy[k] = true
+	}
+	m.mu.Unlock()
+	for _, t := range targets {
+		if free <= 0 {
+			return
+		}
+		it := m.cached(t.ID)
+		if it == nil || it.State != StScheduled || it.Available == nil {
+			continue
+		}
+		if m.activeRunFor(ctx, t.ID) != nil {
+			continue
+		}
+		k := groupKey(t)
+		if busy[k] || busy[exclusiveKey] || k == exclusiveKey && len(busy) > 0 {
+			continue
+		}
+		if it.Source == "inplace" && it.Available.Change != "digest" {
+			// What start will check: asked before the pilot, so a refusal
+			// doesn't spend one of its actions.
+			loc, hl, why, unsure := m.where(ctx, t)
+			switch {
+			case loc != nil || hl != nil:
+				m.recheck(ctx, t.ID) // its compose can be changed now: that way, next pass
+				continue
+			case why != "":
+				m.unschedule(ctx, t.ID, why)
+				continue
+			case unsure != nil:
+				m.unschedule(ctx, t.ID, unsure.Error())
+				continue
+			}
+		}
+		// A major always passes the «antes» review: without the agent it waits.
+		if m.Agents != nil && it.Available.Change != "digest" || it.Available.Change == "major" {
+			rv := m.reviewBefore(ctx, it, t)
+			if rv == nil || rv.Verdict == "esperar" {
+				continue
+			}
+		}
+		actor := System
+		if m.Gate != nil {
+			dec := m.Gate.Decide(ctx, pilotRequest(it))
+			if dec.Mode != pilotgate.Auto {
+				continue // Ask: the pilot queued an approval and applies it if approved; Never: a person does it
+			}
+			actor = Actor{Name: "piloto", Kind: "system", PilotID: dec.ID}
+		}
+		if _, err := m.Apply(ctx, t.ID, it.Available.Tag, actor, false); err != nil {
+			m.log().Info("actualización automática no lanzada", "container", t.ID, "err", err)
+			if actor.PilotID != 0 {
+				m.Gate.Done(ctx, actor.PilotID, err)
+			}
+			m.unschedule(ctx, t.ID, err.Error())
+			continue
+		}
+		free--
+		busy[k] = true
+	}
+}
+
+// pilotRequest describes an update Farranest would start on its own, for the
+// autopilot's gate: what, and why it is allowed without a person.
+func pilotRequest(it *Item) pilotgate.Request {
+	av := it.Available
+	reason := fmt.Sprintf("Cambio %s con la estrategia %s", av.Change, it.Strategy.Kind)
+	if it.Strategy.Constraint != "" {
+		reason += " " + it.Strategy.Constraint
+	}
+	reason += fmt.Sprintf("; la versión tiene %.1f días", av.AgeDays)
+	if a := it.Assessment; a != nil {
+		reason += "; riesgo " + riskWord(a)
+		if a.Summary != "" {
+			reason += ": " + a.Summary
+		}
+	}
+	reason += ". Se verifica y se revierte sola si falla."
+	params, _ := json.Marshal(map[string]string{"containerId": it.ContainerID, "tag": av.Tag})
+	return pilotgate.Request{Action: pilotgate.UpdatesPatch, Target: "update:" + it.ContainerID,
+		Title:  fmt.Sprintf("Actualizar %s de %s a %s", it.Name, it.CurrentTag, av.Tag),
+		Reason: reason, Source: "rule", Params: params}
+}

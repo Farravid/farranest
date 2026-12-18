@@ -1,0 +1,175 @@
+// Package hostcompose updates third-party apps the way they were installed:
+// it changes the compose file on their machine through its agent and runs
+// docker compose pull/up for the one service (upd.HostCompose). Farranest's own
+// apps go through Forgejo instead (internal/gitops).
+package hostcompose
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path"
+	"strings"
+
+	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/gitops"
+	"github.com/farravid/farranest/internal/upd"
+)
+
+type Client struct {
+	// Call sends one command to a machine's agent (fleet.Fleet.Call).
+	Call func(ctx context.Context, machineID int64, name string, args any) (json.RawMessage, error)
+}
+
+var composeNames = []string{"compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"}
+
+func (c *Client) read(ctx context.Context, machineID int64, p string) (*agentproto.ComposeFile, error) {
+	raw, err := c.Call(ctx, machineID, "compose.read", agentproto.ComposeReadArgs{Path: p})
+	if err != nil {
+		return nil, err
+	}
+	var f agentproto.ComposeFile
+	return &f, json.Unmarshal(raw, &f)
+}
+
+// Exists says whether the file p is on the machine. The agent answers a
+// missing file with the os error text, the only sign it gives: any other
+// error (agent offline, outside compose.roots) is returned as one.
+func (c *Client) Exists(ctx context.Context, machineID int64, p string) (bool, error) {
+	_, err := c.read(ctx, machineID, p)
+	switch {
+	case err == nil:
+		return true, nil
+	case strings.Contains(err.Error(), "no such file or directory"):
+		return false, nil
+	}
+	return false, err
+}
+
+func (c *Client) Locate(ctx context.Context, machineID int64, project, workingDir string, configFiles []string, service, image string) (*upd.HostLocation, error) {
+	if project == "" || workingDir == "" || service == "" {
+		return nil, nil
+	}
+	var files []string
+	for _, f := range configFiles {
+		if !path.IsAbs(f) {
+			f = path.Join(workingDir, f)
+		}
+		files = append(files, f)
+	}
+	// Compose takes a service's image from the last file of the stack that
+	// sets it (docker-compose.prod.yml over docker-compose.yml): look from the
+	// last one back. The default names are alternatives, tried in order.
+	candidates := make([]string, 0, len(files))
+	for i := len(files) - 1; i >= 0; i-- {
+		candidates = append(candidates, files[i])
+	}
+	if len(candidates) == 0 {
+		for _, n := range composeNames {
+			candidates = append(candidates, path.Join(workingDir, n))
+		}
+	}
+	var lastErr, refusedErr error
+	var refused *upd.HostLocation
+	for _, f := range candidates {
+		cf, err := c.read(ctx, machineID, f)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if len(files) == 0 {
+			files = []string{f}
+		}
+		loc := &upd.HostLocation{MachineID: machineID, Project: project, WorkingDir: workingDir, Files: files, Path: f, Service: service}
+		line, err := gitops.ImageLine(cf.Content, service, image)
+		if gitops.IsNoImageLine(err) {
+			// This file doesn't set the image (an override with only its
+			// environment): an earlier one may. A person only if none does.
+			if refused == nil {
+				refused, refusedErr = loc, err
+			}
+			continue
+		}
+		if gitops.IsNeedsPerson(err) {
+			return loc, err // this file's image line is the one that counts
+		}
+		if err != nil {
+			lastErr = err
+			continue // the service may be in another of the compose files
+		}
+		loc.Line = line
+		return loc, nil
+	}
+	if refused != nil {
+		return refused, refusedErr
+	}
+	if lastErr != nil && strings.Contains(lastErr.Error(), "compose.roots") {
+		return nil, nil // this machine doesn't let Farranest change composes
+	}
+	return nil, lastErr
+}
+
+func (c *Client) ReadFile(ctx context.Context, machineID int64, p string) (*upd.RepoFile, error) {
+	f, err := c.read(ctx, machineID, p)
+	if err != nil {
+		return nil, err
+	}
+	return &upd.RepoFile{Path: p, Content: f.Content, SHA: f.SHA}, nil
+}
+
+func (c *Client) WriteFiles(ctx context.Context, machineID int64, id string, files []upd.RepoFile) (upd.HostEdit, error) {
+	args := agentproto.ComposeWriteArgs{ID: id}
+	for _, f := range files {
+		args.Files = append(args.Files, agentproto.ComposeFile{Path: f.Path, Content: f.Content, SHA: f.SHA})
+	}
+	raw, err := c.Call(ctx, machineID, "compose.write", args)
+	if err != nil {
+		return upd.HostEdit{}, err
+	}
+	e := upd.HostEdit{ID: id, MachineID: machineID}
+	if err := json.Unmarshal(raw, &e.After); err != nil || len(e.After) != len(files) {
+		return e, fmt.Errorf("el agente no confirmó lo que escribió")
+	}
+	return e, nil
+}
+
+func (c *Client) Restore(ctx context.Context, e upd.HostEdit) error {
+	_, err := c.Call(ctx, e.MachineID, "compose.restore", agentproto.ComposeRestoreArgs{ID: e.ID, After: e.After})
+	return err
+}
+
+func (c *Client) Forget(ctx context.Context, e upd.HostEdit) error {
+	_, err := c.Call(ctx, e.MachineID, "compose.forget", agentproto.ComposeForgetArgs{ID: e.ID})
+	return err
+}
+
+func (c *Client) Up(ctx context.Context, loc upd.HostLocation, retagFrom, retagTo string) error {
+	args := agentproto.ComposeUpArgs{Project: loc.Project, WorkingDir: loc.WorkingDir, Files: loc.Files, Service: loc.Service}
+	if retagFrom != "" {
+		args.Retag = &agentproto.ComposeRetag{From: retagFrom, To: retagTo}
+	}
+	_, err := c.Call(ctx, loc.MachineID, "compose.up", args)
+	return err
+}
+
+func (c *Client) Snapshot(ctx context.Context, loc upd.HostLocation, id string, max int64) (upd.Snapshot, error) {
+	raw, err := c.Call(ctx, loc.MachineID, "compose.snapshot", agentproto.ComposeSnapshotArgs{ID: id, Project: loc.Project, Service: loc.Service, MaxBytes: max})
+	if err != nil {
+		return upd.Snapshot{}, err
+	}
+	var s agentproto.ComposeSnapshot
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return upd.Snapshot{}, err
+	}
+	return upd.Snapshot{ID: id, MachineID: loc.MachineID, Paths: s.Paths, Bytes: s.Bytes}, nil
+}
+
+func (c *Client) RestoreSnapshot(ctx context.Context, loc upd.HostLocation, s upd.Snapshot) error {
+	_, err := c.Call(ctx, s.MachineID, "compose.snapshot.restore", agentproto.ComposeSnapshotArgs{ID: s.ID, Project: loc.Project, Service: loc.Service})
+	return err
+}
+
+func (c *Client) ForgetSnapshot(ctx context.Context, s upd.Snapshot) error {
+	_, err := c.Call(ctx, s.MachineID, "compose.snapshot.forget", agentproto.ComposeForgetArgs{ID: s.ID})
+	return err
+}

@@ -1,0 +1,14 @@
+{
+  "cause": "check",
+  "endedAt": null,
+  "id": 301,
+  "kind": "job_failed",
+  "message": "Failed 2 days ago: It did not finish: the machine was turned off or rebooted midway",
+  "monitorId": 17,
+  "monitorName": "edge · Weekly kernel and package update with a snapshot first",
+  "remediations": [],
+  "startedAt": "2026-10-07T08:12:44.120Z",
+  "status": "down",
+  "suppressedBy": null,
+  "lastChecks": null
+}

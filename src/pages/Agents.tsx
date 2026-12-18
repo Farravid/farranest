@@ -1,0 +1,641 @@
+import { useMemo, useState, type FormEvent } from 'react'
+import { AlertTriangle, ArrowLeft, Bot, ChevronRight, OctagonPause, RotateCcw } from 'lucide-react'
+import { act, api, ApiError } from '../api/client'
+import { invalidate, useQuery } from '../api/store'
+import type { AgentActivity, AgentActivityCounts, AgentAutonomy, AgentDetail, AgentMode, AgentModel, AgentSummary, AgentVersionDetail, AiConnection, PilotStatus } from '../api/types'
+import { useFeedback } from '../components/feedback'
+import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton } from '../components/ui'
+import { useI18n, type T } from '../i18n'
+import { Link } from '../lib/router'
+import { useSession } from '../session'
+import { Journal, PausedNote, PauseButton, PilotSettings, Rules } from './Pilot'
+import { claudeModels } from './AiConnections'
+import { RecentRuns } from './Runbooks'
+
+/** The AI off, or the connection when it isn't the default (with its model if the agent changed it). */
+function ModelBadge({ m }: { m: AgentModel }) {
+  const { t } = useI18n()
+  if (!m.enabled) return <span className="badge" data-status="off">{t('ag.aiOff')}</span>
+  return (
+    <span className="badge badge--accent" title={`${m.provider} · ${m.model}`}>
+      {m.ownModel ? `${m.connectionName} · ${m.model}` : m.connectionName}
+    </span>
+  )
+}
+
+/** What a call ended in, in a word or two: the verdict, or «error». */
+function outcome(t: T, e: AgentActivity) {
+  if (e.error) return e.verdict ? `${e.verdict} (${t('ag.act.error')})` : t('ag.act.error')
+  return e.verdict
+}
+
+/** The card's single activity line: «hoy 3 veces · último: immich 2.4, esperar · 1 corrección esta semana». */
+function activityLine(t: T, rel: (iso: string) => string, c: AgentActivityCounts) {
+  if (!c.last) return t('ag.act.none')
+  const parts: string[] = []
+  const last = { subject: c.last.subject, outcome: outcome(t, c.last) }
+  if (c.today > 0) parts.push(c.today === 1 ? t('ag.act.today1') : t('ag.act.todayN', { n: c.today }))
+  else if (c.week > 0) parts.push(c.week === 1 ? t('ag.act.week1') : t('ag.act.weekN', { n: c.week }))
+  parts.push(c.today > 0 || c.week > 0 ? t('ag.act.last', last) : t('ag.act.lastAgo', { ...last, when: rel(c.last.at) }))
+  if (c.actions > 0) parts.push(c.actions === 1 ? t('ag.act.actions1') : t('ag.act.actionsN', { n: c.actions }))
+  if (c.errors > 0) parts.push(c.errors === 1 ? t('ag.act.err1') : t('ag.act.errN', { n: c.errors }))
+  if (c.corrections > 0) parts.push(c.corrections === 1 ? t('ag.act.corr1') : t('ag.act.corrN', { n: c.corrections }))
+  return parts.join(' · ')
+}
+
+/** The card says only what differs from the usual: a connection other than the default or the AI off, and how it acts if it does. */
+function AgentCard({ a }: { a: AgentSummary }) {
+  const { t, fmt } = useI18n()
+  const braked = !!a.acts?.brakedSince
+  return (
+    <Link to={`/agents/${a.id}`} className="tcard">
+      <div className="tcard__head">
+        <Bot size={16} className="muted" style={{ marginTop: 3, flex: 'none' }} aria-hidden="true" />
+        <span className="tcard__title" style={{ flex: 1 }}>
+          {a.title}
+        </span>
+        {(!a.model.enabled || (a.model.connection && (!a.model.default || a.model.ownModel))) && <ModelBadge m={a.model} />}
+        {a.autonomy &&
+          (braked ? (
+            <span className="badge" data-status="degraded">
+              {t('ag.card.braked')}
+            </span>
+          ) : (
+            <span className="badge">{t(`ag.card.${a.autonomy}`)}</span>
+          ))}
+      </div>
+      <div className="muted" style={{ fontSize: 'var(--text-sm)' }}>
+        {a.purpose}
+      </div>
+      <div className="tcard__note">{activityLine(t, fmt.rel, a.activity)}</div>
+    </Link>
+  )
+}
+
+/** Agentes: what Farranest does on its own. The AI agents, the pilot's rules without AI and the journal of both. */
+export function AgentsPage() {
+  const { t } = useI18n()
+  const { isAdmin } = useSession()
+  const q = useQuery<AgentSummary[]>('/agents')
+  const pilot = useQuery<PilotStatus>('/pilot')
+  const st = pilot.data
+  const names = useMemo(() => Object.fromEntries((q.data ?? []).map((a) => [a.id, a.title])), [q.data])
+  return (
+    <div className="page" style={{ maxWidth: 960 }}>
+      <PageHeader title={t('nav.agents')} sub={t('ag.sub')} actions={isAdmin && st && <PauseButton st={st} />} />
+      {st?.paused && <PausedNote />}
+      <section className="tgroup" aria-labelledby="ag-list">
+        <h2 className="tgroup__title" id="ag-list">
+          {t('ag.list')}
+        </h2>
+        {q.error ? (
+          <ErrorState error={q.error} onRetry={q.reload} />
+        ) : !q.data ? (
+          <div className="tgrid tgrid--2" aria-busy="true">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} h={128} r={14} />
+            ))}
+          </div>
+        ) : q.data.length === 0 ? (
+          <div className="panel">
+            <EmptyState icon={<Bot />} title={t('ag.emptyTitle')} body={t('ag.emptyBody')} />
+          </div>
+        ) : (
+          <div className="tgrid tgrid--2">
+            {q.data.map((a) => (
+              <AgentCard key={a.id} a={a} />
+            ))}
+          </div>
+        )}
+      </section>
+      {pilot.error && <ErrorState error={pilot.error} onRetry={pilot.reload} />}
+      {!st && !pilot.error && <Skeleton h={240} r={14} />}
+      {st && (
+        <>
+          <Rules st={st} />
+          <Journal agents={names} />
+          <RecentRuns />
+          <PilotSettings st={st} />
+        </>
+      )}
+    </div>
+  )
+}
+
+/** Line diff of two texts (LCS), as «  », «- » and «+ » lines. */
+export function lineDiff(a: string, b: string): string[] {
+  const x = a.split('\n')
+  const y = b.split('\n')
+  if (x.length * y.length > 4_000_000) return [...x.map((l) => '- ' + l), ...y.map((l) => '+ ' + l)]
+  const n = x.length
+  const m = y.length
+  const L: Uint32Array[] = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1))
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1])
+  const out: string[] = []
+  let i = 0
+  let j = 0
+  while (i < n && j < m) {
+    if (x[i] === y[j]) {
+      out.push('  ' + x[i])
+      i++
+      j++
+    } else if (L[i + 1][j] >= L[i][j + 1]) out.push('- ' + x[i++])
+    else out.push('+ ' + y[j++])
+  }
+  while (i < n) out.push('- ' + x[i++])
+  while (j < m) out.push('+ ' + y[j++])
+  return out
+}
+
+function Diff({ lines }: { lines: string[] }) {
+  return (
+    <pre className="code-block diff">
+      {lines.map((l, i) => (
+        <span key={i} data-op={l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : undefined}>
+          {l}
+          {'\n'}
+        </span>
+      ))}
+    </pre>
+  )
+}
+
+/** Under a call with tools: «3 lookups · asked for: …», opening to each tool and why one was refused. */
+function ToolsLine({ e, effects }: { e: AgentActivity; effects: Set<string> }) {
+  const { t, fmt } = useI18n()
+  const reads = e.tools.filter((u) => !effects.has(u.tool)).length
+  const summary = [
+    reads ? (reads === 1 ? t('ag.act.reads1') : t('ag.act.readsN', { n: reads })) : '',
+    e.action ? t('ag.act.asked', { action: e.action }) : '',
+    e.tokens ? t('ag.act.tokens', { n: fmt.int(e.tokens) }) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  if (!summary) return null
+  return (
+    <details className="arow__more">
+      <summary className="truncate">{summary}</summary>
+      <ul>
+        {e.tools.map((u, i) => (
+          <li key={i}>
+            <span className="mono">{u.tool}</span>
+            {u.note && <span className="faint"> · {u.note}</span>}
+          </li>
+        ))}
+      </ul>
+      {e.actionId != null && <Link to="/agents">{t('ag.act.toPilot')}</Link>}
+    </details>
+  )
+}
+
+/** One line of the activity: when, mode, what about (a link to it) and how it ended. Corrections are marked. */
+function ActivityRow({ e, modes, effects }: { e: AgentActivity; modes: Record<string, string>; effects: Set<string> }) {
+  const { t, fmt } = useI18n()
+  const subject = e.link ? (
+    <Link to={e.link} className="truncate">
+      {e.subject}
+    </Link>
+  ) : (
+    <span className="truncate">{e.subject}</span>
+  )
+  const detail = e.type === 'call' ? [e.model === 'reglas' ? t('ag.byRules') : e.model, e.durationMs ? fmt.dur(e.durationMs) : '', e.error].filter(Boolean).join(' · ') : e.by
+  return (
+    <div className="arow" title={detail}>
+      <span className="faint num">{fmt.rel(e.at)}</span>
+      <span className="muted truncate">{modes[e.mode] ?? e.mode}</span>
+      {subject}
+      {e.type === 'correction' ? (
+        <span className="badge">{t('ag.correction')}</span>
+      ) : (
+        <span className="row" style={{ gap: 'var(--s-2)', justifyContent: 'flex-end', minWidth: 0 }}>
+          {e.corrected && <span className="faint">{t('ag.corrected')}</span>}
+          <span className="truncate" style={e.error ? { color: 'var(--down)' } : undefined}>
+            {outcome(t, e)}
+          </span>
+        </span>
+      )}
+      {e.type === 'call' && <ToolsLine e={e} effects={effects} />}
+    </div>
+  )
+}
+
+function ModeContract({ m }: { m: AgentMode }) {
+  const { t } = useI18n()
+  return (
+    <details className="pscript">
+      <summary>{t('ag.modeContract', { mode: m.title })}</summary>
+      <dl className="kv kv--text" style={{ marginTop: 'var(--s-2)' }}>
+        <dt>{t('ag.when')}</dt>
+        <dd>{m.when}</dd>
+        <dt>{t('ag.output')}</dt>
+        <dd>{m.output}</dd>
+      </dl>
+      {(m.tools.length > 0 || m.effects.length > 0) && (
+        <p className="faint" style={{ margin: 'var(--s-2) 0', fontSize: 'var(--text-sm)' }}>
+          {m.tools.length > 0 && t('ag.modeTools', { list: m.tools.join(', ') })}
+          {m.tools.length > 0 && m.effects.length > 0 && <br />}
+          {m.effects.length > 0 && t('ag.modeEffects', { list: m.effects.join(', ') })}
+        </p>
+      )}
+      <pre className="code-block" style={{ whiteSpace: 'pre-wrap' }}>
+        {m.contract}
+      </pre>
+    </details>
+  )
+}
+
+/** The agent's choice: a connection id ('' = the default) and another model on it ('' = the connection's). */
+interface ModelDraft {
+  connection: string
+  model: string
+}
+
+function modelDraft(m: AgentModel): ModelDraft {
+  return { connection: m.chosen && m.connection ? m.connection : '', model: m.ownModel ? m.model : '' }
+}
+
+type Saved = AgentDetail | { approval: { id: number } }
+
+export function AgentDetailPage({ id }: { id: string }) {
+  const { t, fmt } = useI18n()
+  const { can } = useSession()
+  const { confirm, toast } = useFeedback()
+  const q = useQuery<AgentDetail>(`/agents/${encodeURIComponent(id)}`)
+  const conns = useQuery<AiConnection[]>('/settings/ai/connections')
+  const [criterio, setCriterio] = useState<string | null>(null)
+  const [model, setModel] = useState<ModelDraft | null>(null)
+  const [autonomy, setAutonomy] = useState<AgentAutonomy | null>(null)
+  const [budget, setBudget] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [shown, setShown] = useState<AgentVersionDetail | null>(null)
+  const [more, setMore] = useState<AgentActivity[] | null>(null)
+  const readOnly = !can('admin')
+
+  const back = (
+    <Link to="/agents" className="back-link">
+      <ArrowLeft /> {t('nav.agents')}
+    </Link>
+  )
+  if (q.error)
+    return (
+      <div className="page">
+        {back}
+        <ErrorState error={q.error} onRetry={q.reload} />
+      </div>
+    )
+  const a = q.data
+  if (!a)
+    return (
+      <div className="page" aria-busy="true">
+        {back}
+        <Skeleton h={420} r={14} />
+      </div>
+    )
+
+  const modes = Object.fromEntries(a.modes.map((m) => [m.id, m.title]))
+  const effects = new Set(a.modes.flatMap((m) => m.effects))
+  const activity = more ?? a.recent
+  const c = criterio ?? a.criterio
+  const md = model ?? modelDraft(a.model)
+  const au = autonomy ?? a.autonomy
+  const bu = budget ?? String(a.budget.tokens)
+  const buN = Number(bu)
+  const budgetOk = bu.trim() !== '' && Number.isInteger(buN) && buN >= 0 && buN <= 1e9
+  const setM = (p: Partial<ModelDraft>) => setModel({ ...md, ...p })
+  const connList = conns.data ?? []
+  const def = connList.find((x) => x.default)
+  const chosen = connList.find((x) => x.id === md.connection)
+  const criterioDirty = c !== a.criterio
+  const base = modelDraft(a.model)
+  const modelDirty = md.connection !== base.connection || md.model !== base.model
+  const budgetDirty = budgetOk && buN !== a.budget.tokens
+  const dirty = criterioDirty || modelDirty || au !== a.autonomy || budgetDirty
+
+  const after = (res: Saved, ok: string) => {
+    invalidate('/agents')
+    setCriterio(null)
+    setModel(null)
+    setAutonomy(null)
+    setBudget(null)
+    setNote('')
+    setShown(null)
+    q.reload()
+    toast({ text: 'approval' in res ? t('upd.awaitsApproval') : ok })
+  }
+  const fail = (x: unknown) => setErr(x instanceof ApiError ? x.message : String(x))
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    setErr('')
+    if (!c.trim()) return setErr(t('ag.criterioEmpty'))
+    const body: Record<string, unknown> = { note: note.trim() }
+    if (criterioDirty) body.criterio = c
+    if (au !== a.autonomy) body.autonomy = au
+    if (budgetDirty) body.budget = buN
+    if (modelDirty) body.model = md.connection ? { connection: md.connection, model: md.model.trim() } : null
+    setBusy(true)
+    try {
+      after(await api.put<Saved>(`/agents/${a.id}`, body), t('ag.saved'))
+    } catch (x) {
+      fail(x)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const release = async () => {
+    setErr('')
+    try {
+      after(await api.put<Saved>(`/agents/${a.id}`, { autonomy: 'automatico' }), t('ag.released'))
+    } catch (x) {
+      fail(x)
+    }
+  }
+  const original = async () => {
+    if (!(await confirm({ title: t('ag.originalTitle'), body: t('ag.originalBody'), action: t('ag.original') }))) return
+    setErr('')
+    try {
+      after(await api.put<Saved>(`/agents/${a.id}`, { original: true, note: note.trim() }), t('ag.saved'))
+    } catch (x) {
+      fail(x)
+    }
+  }
+  const restore = async (v: number) => {
+    if (!(await confirm({ title: t('ag.restoreTitle', { v }), body: t('ag.restoreBody'), action: t('ag.restore') }))) return
+    try {
+      after(await act<Saved>(`/agents/${a.id}/versions/${v}/restore`, { note: note.trim() }), t('ag.restored', { v }))
+    } catch (x) {
+      toast({ text: x instanceof ApiError ? x.message : t('error.generic.title'), tone: 'error' })
+    }
+  }
+  const show = async (v: number) => {
+    if (shown?.version === v) return setShown(null)
+    try {
+      setShown(await api.get<AgentVersionDetail>(`/agents/${a.id}/versions/${v}`))
+    } catch (x) {
+      toast({ text: x instanceof ApiError ? x.message : t('error.generic.title'), tone: 'error' })
+    }
+  }
+  const loadMore = async () => {
+    try {
+      setMore(await api.get<AgentActivity[]>(`/agents/${a.id}/activity?limit=200`))
+    } catch (x) {
+      toast({ text: x instanceof ApiError ? x.message : t('error.generic.title'), tone: 'error' })
+    }
+  }
+
+  return (
+    <div className="page" style={{ maxWidth: 960 }}>
+      {back}
+      <PageHeader title={a.title} sub={a.purpose} />
+      {!a.model.enabled && (
+        <div className="explain" data-status="off">
+          <AlertTriangle />
+          <div>
+            {t('ag.aiOffBody')} <Link to="/settings/ai">{t('settings.ai')}</Link>
+          </div>
+        </div>
+      )}
+
+      <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
+        <div className="panel__header">
+          <h2 className="panel__title">{t('ag.activity')}</h2>
+        </div>
+        {activity.length === 0 ? (
+          <div className="panel__body faint" style={{ fontSize: 'var(--text-sm)' }}>
+            {t('ag.activityEmpty')}
+          </div>
+        ) : (
+          <div className="jlist">
+            {activity.map((e) => (
+              <ActivityRow key={`${e.type}${e.id}`} e={e} modes={modes} effects={effects} />
+            ))}
+          </div>
+        )}
+        {!more && a.recent.length >= 20 && (
+          <div className="panel__body" style={{ paddingTop: 0 }}>
+            <button type="button" className="btn btn--sm btn--ghost" onClick={loadMore}>
+              {t('ag.more')}
+            </button>
+          </div>
+        )}
+      </section>
+
+      <form onSubmit={save}>
+        <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
+          <div className="panel__header">
+            <h2 className="panel__title">{t('ag.model')}</h2>
+          </div>
+          <div className="panel__body form-grid">
+            <Field label={t('ag.conn')}>
+              {(fid) => (
+                <select id={fid} className="select" value={md.connection} onChange={(e) => setM({ connection: e.target.value, model: '' })} disabled={readOnly}>
+                  <option value="">{t('ag.connDefault', { name: def?.name ?? (a.model.chosen ? '—' : a.model.connectionName || '—') })}</option>
+                  {connList.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                  {md.connection && !chosen && <option value={md.connection}>{a.model.connectionName || md.connection}</option>}
+                </select>
+              )}
+            </Field>
+            {chosen && (
+              <Field label={t('ai.model')}>
+                {(fid) =>
+                  chosen.provider === 'claude-code' ? (
+                    <select id={fid} className="select" value={md.model} onChange={(e) => setM({ model: e.target.value })} disabled={readOnly}>
+                      <option value="">{t('ag.connModelSame', { model: chosen.model })}</option>
+                      {[...claudeModels, md.model]
+                        .filter((m, i, all) => m && m !== chosen.model && all.indexOf(m) === i)
+                        .map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                    </select>
+                  ) : (
+                    <input id={fid} className="input mono" value={md.model} placeholder={chosen.model} onChange={(e) => setM({ model: e.target.value })} readOnly={readOnly} />
+                  )
+                }
+              </Field>
+            )}
+            <p className="faint span-2" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
+              {a.model.connection ? t('ag.effective', { conn: a.model.connectionName, model: a.model.model || '—' }) : t('ag.noConn')}{' '}
+              {a.model.provider === 'claude-code' && !a.model.hasKey && `${t('ai.ccNoToken')} `}
+              {can('admin') && <Link to="/settings/ai">{t('ag.manageConns')}</Link>}
+            </p>
+            <Field label={t('ag.budget')} className="span-2" hint={t('ag.budgetHint')}>
+              {(fid, h) => (
+                <input id={fid} aria-describedby={h} className="input num" type="number" min={0} max={1e9} step={1000} value={bu} onChange={(e) => setBudget(e.target.value)} aria-invalid={!budgetOk} readOnly={readOnly} style={{ maxWidth: 200 }} />
+              )}
+            </Field>
+            <p className="faint span-2" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
+              {a.budget.tokens ? t('ag.spentOf', { n: fmt.int(a.budget.spent), max: fmt.int(a.budget.tokens) }) : t('ag.spent', { n: fmt.int(a.budget.spent) })}{' '}
+              {!a.budget.paid && t(a.model.provider === 'claude-code' ? 'ag.notPaidSub' : 'ag.notPaid')}
+            </p>
+          </div>
+        </section>
+
+        {au && a.acts && (
+          <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
+            <div className="panel__header">
+              <h2 className="panel__title">{t('ag.autonomy')}</h2>
+            </div>
+            <div className="panel__body stack">
+              {a.acts.brakedSince && (
+                <div className="explain" data-status="degraded">
+                  <OctagonPause />
+                  <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--s-2)', flex: 1 }}>
+                    <span>{t('ag.braked', { when: fmt.rel(a.acts.brakedSince) })}</span>
+                    {!readOnly && (
+                      <button type="button" className="btn btn--sm" onClick={release} disabled={busy}>
+                        {t('ag.release')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+              <div className="field">
+                <Segmented<AgentAutonomy>
+                  label={t('ag.autonomy')}
+                  value={au}
+                  onChange={(v) => !readOnly && setAutonomy(v)}
+                  options={[
+                    { value: 'nunca', label: t('ag.autonomy.nunca') },
+                    { value: 'propone', label: t('ag.autonomy.propone') },
+                    { value: 'automatico', label: t('ag.autonomy.automatico') },
+                  ]}
+                />
+                <span className="field__hint">
+                  {t(`ag.autonomyHint.${au}`)} {t('ag.autonomyPolicy', { actions: a.acts.actions.join(', ') })}
+                </span>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
+          <div className="panel__header">
+            <h2 className="panel__title">{t('ag.criterio')}</h2>
+            {a.modified && <span className="badge badge--accent">{t('ag.modified')}</span>}
+          </div>
+          <div className="panel__body stack">
+            <p className="faint" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
+              {t('ag.promptIntro')}
+            </p>
+            <Field label={t('ag.criterio')} hint={t('ag.criterioHint')}>
+              {(fid, h) => (
+                <textarea id={fid} aria-describedby={h} className="input mono tscript" value={c} onChange={(e) => setCriterio(e.target.value)} spellCheck={false} rows={16} readOnly={readOnly} maxLength={32 * 1024} />
+              )}
+            </Field>
+            {c !== a.originalCriterio && (
+              <details className="pscript">
+                <summary>{t('ag.diff')}</summary>
+                <Diff lines={lineDiff(a.originalCriterio, c)} />
+              </details>
+            )}
+            {a.modes.length === 1 ? (
+              <ModeContract m={a.modes[0]} />
+            ) : (
+              <details className="pscript">
+                <summary>{t('ag.modesN', { n: a.modes.length })}</summary>
+                <div className="stack" style={{ margin: 'var(--s-2) 0 0 var(--s-4)' }}>
+                  {a.modes.map((m) => (
+                    <ModeContract key={m.id} m={m} />
+                  ))}
+                </div>
+              </details>
+            )}
+            <details className="pscript">
+              <summary>{a.tools.length ? t('ag.toolsN', { n: a.tools.length }) : t('ag.tools')}</summary>
+              <p style={{ margin: 'var(--s-2) 0 0', fontSize: 'var(--text-sm)' }}>{a.toolsNote}</p>
+              {a.id === 'asistente' && <p className="faint" style={{ margin: 'var(--s-1) 0 0', fontSize: 'var(--text-sm)' }}>{t('ag.toolsChat')}</p>}
+              {a.tools.length > 0 && (
+                <div className="row" style={{ flexWrap: 'wrap', gap: 'var(--s-1)', marginTop: 'var(--s-2)' }}>
+                  {a.tools.map((n) => (
+                    <span key={n} className="badge mono">
+                      {n}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </details>
+            {!readOnly && (
+              <Field label={t('ag.note')} hint={t('ag.noteHint')}>
+                {(fid, h) => <input id={fid} aria-describedby={h} className="input" value={note} onChange={(e) => setNote(e.target.value.replace(/[\r\n]/g, ' '))} maxLength={200} />}
+              </Field>
+            )}
+            {err && (
+              <div className="field__error" role="alert">
+                {err}
+              </div>
+            )}
+            {!readOnly && (
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <button type="button" className="btn btn--ghost" onClick={original} disabled={!a.modified || busy}>
+                  <RotateCcw /> {t('ag.original')}
+                </button>
+                <button type="submit" className="btn btn--primary" disabled={busy || !dirty} aria-busy={busy}>
+                  {t('ag.save')}
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+      </form>
+
+      <details className="panel fold" style={{ marginBottom: 'var(--s-4)' }}>
+        <summary className="panel__header">
+          <h2 className="panel__title row" style={{ gap: 'var(--s-2)' }}>
+            <ChevronRight size={16} className="fold__icon" aria-hidden="true" />
+            {t('ag.versionsN', { n: a.versions.length })}
+          </h2>
+          <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
+            {a.version ? t('ag.versionSub', { v: a.version }) : t('ag.originalSub')}
+          </span>
+        </summary>
+        {a.versions.length === 0 ? (
+          <div className="panel__body faint" style={{ fontSize: 'var(--text-sm)' }}>
+            {t('ag.noVersions')}
+          </div>
+        ) : (
+          <div className="jlist">
+            {a.versions.map((v) => (
+              <div key={v.version}>
+                <div className="vrow">
+                  <span className="num">{t('ag.version', { v: v.version })}</span>
+                  <span className="truncate">
+                    <span className="faint">
+                      {fmt.dateTime(v.at)} · {v.by}
+                    </span>
+                    {v.original && <span className="badge" style={{ marginLeft: 'var(--s-2)' }}>{t('ag.isOriginal')}</span>}
+                    {v.model && <span className="badge badge--accent" style={{ marginLeft: 'var(--s-2)' }}>{v.model}</span>}
+                    {v.budget > 0 && <span className="badge num" style={{ marginLeft: 'var(--s-2)' }}>{t('ag.act.tokens', { n: fmt.int(v.budget) })}</span>}
+                    {v.note && <span className="muted"> · {v.note}</span>}
+                  </span>
+                  <span className="row" style={{ gap: 'var(--s-2)', justifyContent: 'flex-end' }}>
+                    <button className="btn btn--sm btn--ghost" onClick={() => show(v.version)} aria-expanded={shown?.version === v.version}>
+                      {t('ag.view')}
+                    </button>
+                    {!readOnly && v.version !== a.version && (
+                      <button className="btn btn--sm" onClick={() => restore(v.version)}>
+                        {t('ag.restore')}
+                      </button>
+                    )}
+                  </span>
+                </div>
+                {shown?.version === v.version && (
+                  <pre className="code-block" style={{ margin: '0 var(--s-4) var(--s-3)', whiteSpace: 'pre-wrap' }}>
+                    {`${t('ag.conn')}: ${shown.model ? [shown.model.connectionName || shown.model.connection, shown.model.model].filter(Boolean).join(' · ') : t('ag.connDefaultShort')}\n${t('ag.budget')}: ${shown.budget ? fmt.int(shown.budget) : '0'}\n\n${shown.criterio}`}
+                  </pre>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </details>
+    </div>
+  )
+}

@@ -1,0 +1,9 @@
+[Unit]
+Description=Database maintenance twice a week
+
+[Timer]
+OnCalendar=Mon,Thu *-*-* 03:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

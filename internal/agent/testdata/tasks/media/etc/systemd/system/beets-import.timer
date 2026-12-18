@@ -1,0 +1,9 @@
+[Unit]
+Description=Looks for new albums two hours after the last import
+
+[Timer]
+OnBootSec=15min
+OnUnitInactiveSec=2h
+
+[Install]
+WantedBy=timers.target

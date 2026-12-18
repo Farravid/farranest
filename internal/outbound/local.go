@@ -1,0 +1,49 @@
+package outbound
+
+import (
+	"context"
+	"net"
+	"net/netip"
+	"strings"
+	"time"
+)
+
+// IsLocal reports whether host is on the person's own network: a private,
+// loopback or link-local address, a single-label name (a container on the
+// same Docker network), a home suffix, or a name that only resolves to such
+// addresses. Talking to it isn't an outbound connection, so airgap mode
+// doesn't cut it (a local AI server, for instance).
+func IsLocal(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if host == "" {
+		return false
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return localAddr(ip)
+	}
+	if !strings.Contains(host, ".") {
+		return true
+	}
+	for _, s := range []string{".local", ".lan", ".home.arpa", ".internal", ".localhost"} {
+		if strings.HasSuffix(host, s) {
+			return true
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil || len(addrs) == 0 {
+		return false
+	}
+	for _, a := range addrs {
+		if !localAddr(a) {
+			return false
+		}
+	}
+	return true
+}
+
+func localAddr(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()
+}

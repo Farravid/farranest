@@ -1,0 +1,5 @@
+# /etc/tmpfiles.d/farranest-agent.conf
+# Carpeta del socket local entre Farranest (contenedor, uid 65532) y farranest-agent.
+# setgid (2xxx): el socket que crea Farranest hereda el grupo farranest-agent, así que
+# solo esos dos pueden abrirlo. Quien lo abre se trata como «este host».
+d /run/farranest 2770 65532 farranest-agent -

@@ -1,0 +1,73 @@
+# farranest-agent nativo en un host Linux (en el host de Farranest se empareja solo por
+# /run/farranest/agent.sock). Instálalo con deploy/agent/install.sh o a mano:
+#   install -m0755 farranest-agent /usr/local/bin/
+#   cp farranest-agent.sysusers /etc/sysusers.d/farranest-agent.conf && systemd-sysusers
+#   cp farranest-agent.tmpfiles /etc/tmpfiles.d/farranest-agent.conf && systemd-tmpfiles --create
+#   cp farranest-agent.service /etc/systemd/system/ && systemctl enable --now farranest-agent
+#
+# Qué puede hacer y qué no:
+#   - Lee /proc y /sys (métricas, GPU AMD por sysfs, NVIDIA por NVML).
+#   - Lee el estado de las unidades por D-Bus y sus logs con journalctl
+#     (grupo systemd-journal).
+#   - Reinicia unidades solo si están en units.restartable de agent.yml y la
+#     regla de polkit (deploy/polkit) lo permite. Las dos listas salen del
+#     mismo fichero: `farranest-agent polkit` genera la regla.
+#   - No está en el grupo docker. En otra máquina con Docker, el agente lee por
+#     un proxy de socket publicado solo en 127.0.0.1 (ver agent.example.yml).
+[Unit]
+Description=Farranest: agente de métricas, contenedores y systemd
+Documentation=file:///usr/share/doc/farranest/README.md
+Wants=network-online.target
+After=network-online.target dbus.service
+
+[Service]
+Type=simple
+User=farranest-agent
+Group=farranest-agent
+SupplementaryGroups=systemd-journal
+ExecStart=/usr/local/bin/farranest-agent run -config /etc/farranest/agent.yml
+Restart=always
+RestartSec=10s
+# Al parar (apagado, reinicio del host) el agente se despide del hub: la
+# máquina aparece «apagada» y no se avisa de una caída.
+TimeoutStopSec=10s
+
+StateDirectory=farranest-agent
+StateDirectoryMode=0700
+ConfigurationDirectoryMode=0750
+ConfigurationDirectory=farranest
+
+# Saber qué unidad escucha en cada puerto exige leer /proc/<pid>/fd de otros
+# usuarios. Son las dos únicas capacidades, y ptrace queda prohibido como
+# llamada al sistema: el kernel las usa para mostrar /proc, nada más.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+AmbientCapabilities=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+SystemCallFilter=@system-service
+SystemCallFilter=~ptrace process_vm_readv process_vm_writev
+SystemCallArchitectures=native
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# AF_UNIX: D-Bus y el socket de Farranest. AF_INET/6: el hub remoto por WebSocket.
+# AF_NETLINK: leer las direcciones de las interfaces; sin ellas el mapa no
+# puede juntar la máquina con su tarjeta de red y la pinta dos veces.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Sin PrivateDevices: NVML necesita /dev/nvidia*. Sin PrivateNetwork: las
+# métricas de red y /proc/net deben ser las del host.
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

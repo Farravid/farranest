@@ -1,0 +1,5 @@
+
+Start-Date: 2026-11-18  06:12:40
+Commandline: apt-get -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef dist-upgrade
+Upgrade: docker-compose-plugin:amd64 (5.7.2-1~debian.13~trixie, 5.7.3-1~debian.13~trixie), docker-ce-cli:amd64 (5:29.9.1-1~debian.13~trixie, 5:29.9.2-1~debian.13~trixie), docker-ce:amd64 (5:29.9.1-1~debian.13~trixie, 5:29.9.2-1~debian.13~trixie), docker-ce-rootless-extras:amd64 (5:29.9.1-1~debian.13~trixie, 5:29.9.2-1~debian.13~trixie)
+End-Date: 2026-11-18  06:13:24

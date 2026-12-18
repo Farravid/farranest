@@ -1,0 +1,461 @@
+package httpapi
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/url"
+	"strings"
+
+	"github.com/farravid/farranest/internal/catalog"
+	"github.com/farravid/farranest/internal/discovery"
+	"github.com/farravid/farranest/internal/fleet"
+)
+
+// LinkProxyRoutes joins what the reverse proxy publishes with the containers
+// behind it, after each scan and before AutoIncorporate:
+//   - a Docker service gets the route's public address as its link
+//     (https://nc.home.arpa, not localhost:8282, which only works on
+//     the server itself);
+//   - the route is then not a second card: its candidate is marked accepted;
+//   - a route to a container without a card (an app inside gluetun's network,
+//     or on the host network) keeps its candidate, tied to that container so
+//     the card gets the container's monitor and usage.
+//
+// Farranest's own route never becomes a card. Links and names a person edited are
+// left alone.
+func (s *Server) LinkProxyRoutes(ctx context.Context) {
+	if s.Discovery == nil || s.Fleet == nil {
+		return
+	}
+	routes := s.Discovery.Routes()
+	if len(routes) == 0 {
+		return
+	}
+	cs := s.Fleet.Containers(s.Fleet.LocalID())
+	self := ""
+	if u, err := url.Parse(s.Settings.Get().General.PublicURL); err == nil {
+		self = strings.ToLower(u.Hostname())
+	}
+	changed := false
+	for _, rt := range routes {
+		host := strings.ToLower(rt.Host)
+		var candID int64
+		var candState, candURL string
+		err := s.Store.DB.QueryRowContext(ctx, `SELECT id,state,url FROM discovered WHERE source=? AND source_ref=?`, rt.Source, rt.Host).Scan(&candID, &candState, &candURL)
+		if err != nil {
+			continue // not scanned yet
+		}
+		if candURL == "" {
+			candURL = "https://" + rt.Host
+		}
+		if host == self {
+			s.setCandidateState(ctx, candID, candState, "accepted")
+			continue
+		}
+		label, _, _ := strings.Cut(host, ".")
+		c := routeContainer(rt.Upstream, label, cs)
+		owner := s.containerService(ctx, c)
+		switch {
+		case owner != 0 && !s.serviceFrom(ctx, owner, rt.Source, rt.Host):
+			// The container already has its card: it takes the public link.
+			if s.linkService(ctx, owner, candURL, label) {
+				changed = true
+			}
+			s.setCandidateState(ctx, candID, candState, "accepted")
+		case c != nil && s.linkPendingDocker(ctx, c.Name, candURL, label):
+			s.setCandidateState(ctx, candID, candState, "accepted")
+		case c != nil:
+			// A card of its own, watched through its container.
+			s.Store.DB.ExecContext(ctx, `UPDATE discovered SET container=? WHERE id=?`, c.Name, candID)
+			s.unmerge(ctx, candID, candState, rt)
+		default:
+			s.unmerge(ctx, candID, candState, rt)
+			s.dependOnMachine(ctx, rt)
+		}
+	}
+	if s.regroupServices(ctx) {
+		changed = true
+	}
+	if changed {
+		s.Hub.Publish("services", map[string]any{})
+	}
+}
+
+// upstreamMachine is the monitor of the machine with an agent a route sends
+// to by IP (llm → 192.168.1.30:8000, orion), or 0.
+func (s *Server) upstreamMachine(ctx context.Context, upstream string) int64 {
+	u, err := url.Parse(discovery.UpstreamURL(upstream))
+	if err != nil || u.Hostname() == "" || s.Fleet == nil {
+		return 0
+	}
+	return s.Fleet.MachineMonitorAt(ctx, u.Hostname())
+}
+
+// dependOnMachine makes the checks of a route's card depend on the machine
+// behind it, for those made before monitorsForDiscovered did it: switched off
+// on purpose, its services are off, not down. Checks a person created,
+// edited or gave a parent are left alone.
+func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
+	mid := s.upstreamMachine(ctx, rt.Upstream)
+	if mid == 0 {
+		return
+	}
+	var sid int64
+	if s.Store.DB.QueryRowContext(ctx, `SELECT id FROM services WHERE source=? AND source_ref=?`, rt.Source, rt.Host).Scan(&sid) != nil {
+		return
+	}
+	machine, _ := s.Engine.View(mid)
+	for _, v := range s.Engine.Views() {
+		if v.Type != "http" || v.ServiceID == nil || *v.ServiceID != sid || v.ArchivedAt != nil || len(v.ParentIDs) > 0 || s.editedByPerson(ctx, v.ID) {
+			continue
+		}
+		cfg := v.Config
+		cfg.ParentIDs = []int64{mid}
+		if _, err := s.Engine.Update(ctx, cfg); err != nil {
+			s.Log.Warn("depender de la máquina", "name", v.Name, "err", err)
+			continue
+		}
+		s.Audit.Record(ctx, "sistema", "monitor.update", fmt.Sprintf("monitor:%d", v.ID),
+			fmt.Sprintf("«%s» depende ahora de «%s»: la ruta lleva a esa máquina, y apagada no es una caída", v.Name, machine.Name), nil)
+	}
+}
+
+// unmerge puts back in the tray a route an earlier pass merged into a card
+// that is gone.
+func (s *Server) unmerge(ctx context.Context, id int64, state string, rt discovery.ProxyRoute) {
+	if state != "accepted" || s.serviceFrom(ctx, 0, rt.Source, rt.Host) {
+		return
+	}
+	s.setCandidateState(ctx, id, state, "pending")
+}
+
+func (s *Server) setCandidateState(ctx context.Context, id int64, from, to string) {
+	if from == to || from == "dismissed" {
+		return
+	}
+	s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state=? WHERE id=?`, to, id)
+}
+
+// serviceFrom says whether a service (id, or any when 0) comes from that source.
+func (s *Server) serviceFrom(ctx context.Context, id int64, source, ref string) bool {
+	var n int
+	s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM services WHERE source=? AND source_ref=? AND (?=0 OR id=?)`, source, ref, id, id).Scan(&n)
+	return n > 0
+}
+
+// containerService is the card of a container: through its monitor, or the
+// Docker card discovered from it.
+func (s *Server) containerService(ctx context.Context, c *fleet.ContainerView) int64 {
+	if c == nil {
+		return 0
+	}
+	if c.ServiceID != nil {
+		return *c.ServiceID
+	}
+	var id int64
+	s.Store.DB.QueryRowContext(ctx, `SELECT sv.id FROM services sv JOIN discovered d ON d.source=sv.source AND d.source_ref=sv.source_ref
+		WHERE sv.source='docker' AND d.container=? ORDER BY sv.id LIMIT 1`, c.Name).Scan(&id)
+	return id
+}
+
+// linkService gives a card the route's address, unless a person chose its
+// link or it already has a public one. A name that says nothing («Web»,
+// «App») takes the route's.
+func (s *Server) linkService(ctx context.Context, id int64, link, label string) bool {
+	row, err := s.loadService(ctx, id)
+	if err != nil || s.serviceEditedByPerson(ctx, id) {
+		return false
+	}
+	var why []string
+	if row.URL != link && autoLink(row.URL) {
+		why = append(why, fmt.Sprintf("enlace de %s a %s", row.URL, link))
+		row.URL = link
+	}
+	if name := trimGeneric(row.Name); name != row.Name {
+		why = append(why, fmt.Sprintf("nombre de «%s» a «%s»", row.Name, name))
+		row.Name = name
+	} else if genericName(row.Name) {
+		name := prettyLabel(label)
+		why = append(why, fmt.Sprintf("nombre de «%s» a «%s»", row.Name, name))
+		row.Name = name
+	}
+	if len(why) == 0 {
+		return false
+	}
+	if _, err := s.saveService(ctx, &row); err != nil {
+		return false
+	}
+	s.Audit.Record(ctx, "sistema", "service.link", fmt.Sprintf("service:%d", id), "«"+row.Name+"»: "+strings.Join(why, "; ")+" (ruta del proxy)", nil)
+	return true
+}
+
+// linkPendingDocker does the same for a Docker candidate still in the tray,
+// so it is incorporated with the public link.
+func (s *Server) linkPendingDocker(ctx context.Context, container, link, label string) bool {
+	var id int64
+	var name string
+	if err := s.Store.DB.QueryRowContext(ctx, `SELECT id,name FROM discovered WHERE source='docker' AND container=? AND state='pending'`, container).Scan(&id, &name); err != nil {
+		return false
+	}
+	if genericName(name) {
+		name = prettyLabel(label)
+	}
+	s.Store.DB.ExecContext(ctx, `UPDATE discovered SET url=?, name=? WHERE id=?`, link, name, id)
+	return true
+}
+
+// autoLink: a link Farranest made from a published port (http://host:8282), which
+// a route's public address replaces.
+func autoLink(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Port() != "" && (u.Path == "" || u.Path == "/")
+}
+
+var generic = map[string]bool{"web": true, "app": true, "server": true, "frontend": true, "backend": true, "main": true, "ui": true, "api": true}
+
+func genericName(n string) bool { return generic[strings.ToLower(strings.TrimSpace(n))] }
+
+// trimGeneric drops a last word that says nothing: «Dawarich App» → «Dawarich».
+func trimGeneric(n string) string {
+	f := strings.Fields(n)
+	if len(f) > 1 && generic[strings.ToLower(f[len(f)-1])] {
+		return strings.Join(f[:len(f)-1], " ")
+	}
+	return n
+}
+
+func prettyLabel(label string) string {
+	words := strings.FieldsFunc(label, func(r rune) bool { return r == '-' || r == '_' })
+	for i, w := range words {
+		words[i] = strings.ToUpper(w[:1]) + w[1:]
+	}
+	return strings.Join(words, " ")
+}
+
+// regroupServices tidies the cards earlier versions made, unless a person
+// edited them: a Docker card leaves the group of its compose project
+// («wud», «n8n») for the group of what it does (catalog); names Farranest made up
+// take the app's spelling («Qbittorrent» → «qBittorrent»); and the icon
+// follows the name first («Photon», not the «docker» in photon-docker).
+func (s *Server) regroupServices(ctx context.Context) bool {
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT `+serviceCols+` FROM services WHERE source<>'manual'`)
+	if err != nil {
+		return false
+	}
+	var list []serviceRow
+	for rows.Next() {
+		if r, err := scanService(rows); err == nil {
+			list = append(list, r)
+		}
+	}
+	rows.Close()
+	changed := false
+	for _, r := range list {
+		var image string
+		s.Store.DB.QueryRowContext(ctx, `SELECT image FROM discovered WHERE source=? AND source_ref=?`, r.Source, r.SourceRef).Scan(&image)
+		project, svc, _ := strings.Cut(r.SourceRef, "/")
+		name := r.Name
+		if r.Source == "docker" && genericName(name) && svc != "" {
+			name = prettyLabel(project)
+		}
+		name = catalog.Name(name)
+		icon, group, ok := catalog.Classify(name, r.SourceRef, discovery.IconSlug(image))
+		if !ok {
+			icon, group = r.Icon, r.Group
+		}
+		if r.Source != "docker" || r.Group != project && r.Group != r.SourceRef {
+			group = r.Group // only the compose project's group was Farranest's guess
+		}
+		if name == r.Name && group == r.Group && icon == r.Icon || s.serviceEditedByPerson(ctx, r.ID) {
+			continue
+		}
+		var why []string
+		if name != r.Name {
+			why = append(why, fmt.Sprintf("nombre de «%s»", r.Name))
+		}
+		if group != r.Group {
+			why = append(why, fmt.Sprintf("grupo de «%s» a «%s»", r.Group, group))
+		}
+		if icon != r.Icon {
+			why = append(why, fmt.Sprintf("icono de «%s» a «%s»", r.Icon, icon))
+		}
+		r.Name, r.Group, r.Icon = name, group, icon
+		if _, err := s.saveService(ctx, &r); err != nil {
+			continue
+		}
+		s.Audit.Record(ctx, "sistema", "service.regroup", fmt.Sprintf("service:%d", r.ID), "«"+name+"»: "+strings.Join(why, ", "), nil)
+		changed = true
+	}
+	return changed
+}
+
+// routeContainer finds the container a reverse_proxy upstream reaches on the
+// proxy's own host. label is the route's first DNS label («sonarr»).
+//   - A port on the host (127.0.0.1:8989): the container that publishes it.
+//     When that container lends its network to others (gluetun), the one
+//     among them that exposes the port, or that the route is named after.
+//   - Not published: a host-network container that exposes it or is named
+//     like the route (homeassistant, chat-bot).
+//   - A name (immich_server:2283): that container or compose service.
+func routeContainer(up, label string, cs []fleet.ContainerView) *fleet.ContainerView {
+	raw := strings.TrimSpace(up)
+	if raw == "" {
+		return nil
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return nil
+	}
+	host, port := strings.ToLower(u.Hostname()), u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	}
+	p := port + "/tcp"
+	if hostLoopback(host) {
+		for i := range cs {
+			if !hasItem(cs[i].Ports, p) {
+				continue
+			}
+			var guests []*fleet.ContainerView
+			for j := range cs {
+				if cs[j].NetworkMode == "container:"+cs[i].Name {
+					guests = append(guests, &cs[j])
+				}
+			}
+			// The route's name first: images declare ports they don't use
+			// (searxng exposes 8080, like qbittorrent).
+			for _, g := range guests {
+				if sameName(g.Name, label) {
+					return g
+				}
+			}
+			for _, g := range guests {
+				if hasItem(g.ExposedPorts, p) {
+					return g
+				}
+			}
+			return &cs[i]
+		}
+		for i := range cs {
+			if cs[i].NetworkMode == "host" && hasItem(cs[i].ExposedPorts, p) {
+				return &cs[i]
+			}
+		}
+		for i := range cs {
+			if cs[i].NetworkMode == "host" && sameName(cs[i].Name, label) {
+				return &cs[i]
+			}
+		}
+		return nil
+	}
+	for i := range cs {
+		if cs[i].Name == host || cs[i].ComposeService != nil && *cs[i].ComposeService == host {
+			return &cs[i]
+		}
+	}
+	return nil
+}
+
+func hostLoopback(h string) bool {
+	if h == "localhost" || h == "host.docker.internal" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+func hasItem(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func sameName(a, b string) bool {
+	norm := strings.NewReplacer("-", "", "_", "", ".", "").Replace
+	return a != "" && b != "" && norm(strings.ToLower(a)) == norm(strings.ToLower(b))
+}
+
+// usageByService adds up the CPU and memory of each card's containers. A
+// container belongs to the card its monitor names. The other containers of
+// its compose project, on the same machine and with no card of their own,
+// count for the card whose container is named like the project (nextcloud,
+// paperless), or for the only card in the project.
+func usageByService(cs []fleet.ContainerView) map[int64]*serviceUsage {
+	type key struct {
+		m int64
+		p string
+	}
+	project := func(c fleet.ContainerView) string {
+		if c.ComposeProject != nil {
+			return *c.ComposeProject
+		}
+		return ""
+	}
+	cards := map[key]map[int64]bool{}
+	named := map[key]int64{}
+	for _, c := range cs {
+		if c.ServiceID == nil || project(c) == "" {
+			continue
+		}
+		k := key{c.MachineID, project(c)}
+		if cards[k] == nil {
+			cards[k] = map[int64]bool{}
+		}
+		cards[k][*c.ServiceID] = true
+		if c.Name == k.p {
+			named[k] = *c.ServiceID
+		}
+	}
+	out := map[int64]*serviceUsage{}
+	for _, c := range cs {
+		if c.State != "running" {
+			continue
+		}
+		var id int64
+		switch k := (key{c.MachineID, project(c)}); {
+		case c.ServiceID != nil:
+			id = *c.ServiceID
+		case k.p == "":
+			continue
+		case named[k] != 0:
+			id = named[k]
+		case len(cards[k]) == 1:
+			for only := range cards[k] {
+				id = only
+			}
+		default:
+			continue
+		}
+		u := out[id]
+		if u == nil {
+			u = &serviceUsage{}
+			out[id] = u
+		}
+		u.Containers = append(u.Containers, c.Name)
+		if c.CPUPct != nil {
+			v := *c.CPUPct
+			if u.CPUPct != nil {
+				v += *u.CPUPct
+			}
+			u.CPUPct = &v
+		}
+		if c.MemBytes != nil {
+			v := *c.MemBytes
+			if u.MemBytes != nil {
+				v += *u.MemBytes
+			}
+			u.MemBytes = &v
+		}
+	}
+	return out
+}

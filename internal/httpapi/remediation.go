@@ -1,0 +1,360 @@
+package httpapi
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/uptime"
+	"github.com/farravid/farranest/internal/vigilante"
+)
+
+// Self-healing loop (ARCHITECTURE.md, «Bucle de autoarreglo»): an agent's fix
+// attempt carries X-Farranest-Incident; after the verification window Farranest checks
+// whether the incident closed and, if not, tells the person.
+
+const (
+	defaultVerify = 5 * time.Minute
+	maxAttempts   = 3
+	minVerifySecs = 30
+	maxVerifySecs = 1800
+)
+
+// Remediation is one fix attempt on an incident.
+type Remediation struct {
+	At      time.Time `json:"at"`
+	Actor   string    `json:"actor"`
+	Action  string    `json:"action"`
+	RunID   *int64    `json:"runId"`
+	Outcome string    `json:"outcome"`
+}
+
+func (s *Server) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return timeNow()
+}
+
+func (s *Server) schedule(d time.Duration, fn func()) {
+	if s.after != nil {
+		s.after(d, fn)
+		return
+	}
+	time.AfterFunc(d, fn)
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(c int) {
+	if w.status == 0 {
+		w.status = c
+	}
+	w.ResponseWriter.WriteHeader(c)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = 200
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// withRemediation runs an effectful route asked by an agent for an incident:
+// at most 3 attempts per incident and actor, and each successful one is
+// checked after the window.
+func (s *Server) withRemediation(w http.ResponseWriter, r *http.Request, c *req, rt Route, h handler) {
+	ctx := r.Context()
+	incID, err := strconv.ParseInt(r.Header.Get("X-Farranest-Incident"), 10, 64)
+	if err != nil {
+		writeErr(w, 400, "bad_incident", "X-Farranest-Incident debe ser el id de una incidencia")
+		return
+	}
+	var ended sql.NullInt64
+	if err := s.Store.DB.QueryRowContext(ctx, `SELECT ended_at FROM incidents WHERE id=?`, incID).Scan(&ended); err != nil {
+		writeErr(w, 404, "not_found", "Esa incidencia no existe")
+		return
+	}
+	if ended.Valid { // already over: act, nothing to verify
+		h(w, r, c)
+		return
+	}
+	actor := c.actor()
+	var run any
+	if v, err := strconv.ParseInt(r.Header.Get("X-Farranest-Runbook-Run"), 10, 64); err == nil {
+		// A runbook run is one attempt, however many of its steps act
+		// («reiniciar» opens a window and then restarts). Only a run of this
+		// caller still going counts as one, so the header can't be borrowed.
+		// A run a person approved for a key is «key:x, aprobado por y»; its
+		// steps come as the key alone.
+		var one int
+		var runActor string
+		if s.Store.DB.QueryRowContext(ctx, `SELECT actor FROM runbook_runs WHERE id=? AND status='running'`, v).Scan(&runActor) == nil &&
+			(runActor == actor || strings.HasPrefix(runActor, actor+", aprobado por ")) {
+			run = v
+			if s.Store.DB.QueryRowContext(ctx, `SELECT 1 FROM incident_remediations WHERE incident_id=? AND run_id=?`, incID, v).Scan(&one) == nil {
+				h(w, r, c)
+				return
+			}
+		}
+	}
+	var n int
+	// Attempts, not rows: rows from before one run was one row count per run.
+	s.Store.DB.QueryRowContext(ctx, `SELECT count(DISTINCT coalesce(run_id, -id)) FROM incident_remediations WHERE incident_id=? AND actor=?`, incID, actor).Scan(&n)
+	if n >= maxAttempts {
+		s.escalate(context.WithoutCancel(ctx), incID, fmt.Sprintf("%s llegó al límite de %d intentos sin resolverla", actor, maxAttempts))
+		w.Header().Set("Retry-After", "3600")
+		writeErr(w, http.StatusTooManyRequests, "too_many_attempts", fmt.Sprintf("Ya hubo %d intentos de arreglo para esta incidencia; se ha avisado a una persona", maxAttempts))
+		return
+	}
+	sw := &statusWriter{ResponseWriter: w}
+	h(sw, r, c)
+	if sw.status < 200 || sw.status >= 300 {
+		return
+	}
+	window := defaultVerify
+	if v, err := strconv.Atoi(r.Header.Get("X-Farranest-Verify-Seconds")); err == nil {
+		window = time.Duration(min(max(v, minVerifySecs), maxVerifySecs)) * time.Second
+	}
+	now := s.clock()
+	res, err := s.Store.DB.ExecContext(ctx, `INSERT INTO incident_remediations(incident_id,actor,action,run_id,at,check_at) VALUES(?,?,?,?,?,?)`,
+		incID, actor, actionName(rt, r), run, now.UnixMilli(), now.Add(window).UnixMilli())
+	if err != nil {
+		return
+	}
+	id, _ := res.LastInsertId()
+	s.Hub.Publish("incident", map[string]any{"id": incID})
+	s.schedule(window, func() { s.verifyRemediation(context.Background(), id) })
+}
+
+// targetIncident is the open incident of what a remediation route acts on,
+// or 0: a container and the monitors that depend on it, a systemd unit's
+// service, or the monitors of a maintenance window (not one for all). An API
+// key that leaves out X-Farranest-Incident is held to the same 3 attempts.
+func (s *Server) targetIncident(r *http.Request, rt Route) int64 {
+	ctx := r.Context()
+	if run := r.Header.Get("X-Farranest-Runbook-Run"); run != "" {
+		// A later step of a run already counted: the same incident.
+		var id int64
+		if s.Store.DB.QueryRowContext(ctx, `SELECT incident_id FROM incident_remediations WHERE run_id=? ORDER BY id LIMIT 1`, run).Scan(&id) == nil {
+			return id
+		}
+	}
+	var mons []int64
+	switch rt.OperationID {
+	case "containerAction":
+		if s.Fleet == nil {
+			return 0
+		}
+		mid, name := s.Fleet.ParseContainerID(r.PathValue("id"))
+		var ctr int64
+		for _, c := range s.Fleet.Containers(mid) {
+			if c.Name == name && c.MonitorID != nil {
+				ctr = *c.MonitorID
+			}
+		}
+		if ctr == 0 {
+			return 0
+		}
+		mons = append(mons, ctr)
+		for _, v := range s.Engine.Views() {
+			if slices.Contains(v.ParentIDs, ctr) {
+				mons = append(mons, v.ID)
+			}
+		}
+	case "unitRestart":
+		var id int64
+		s.Store.DB.QueryRowContext(ctx, `SELECT i.id FROM incidents i JOIN monitors m ON m.id=i.monitor_id
+			WHERE i.ended_at IS NULL AND json_extract(m.config,'$.serviceId') IN (SELECT id FROM services WHERE source='systemd' AND source_ref=?)
+			ORDER BY i.id DESC LIMIT 1`, r.PathValue("unit")).Scan(&id)
+		return id
+	case "maintenanceCreate":
+		var body struct {
+			MonitorIDs []int64 `json:"monitorIds"`
+		}
+		json.Unmarshal(readBody(r), &body)
+		mons = body.MonitorIDs
+	}
+	if len(mons) == 0 {
+		return 0
+	}
+	args := make([]any, len(mons))
+	for i, m := range mons {
+		args[i] = m
+	}
+	var id int64
+	s.Store.DB.QueryRowContext(ctx, `SELECT id FROM incidents WHERE ended_at IS NULL AND monitor_id IN (?`+strings.Repeat(",?", len(mons)-1)+`) ORDER BY id DESC LIMIT 1`, args...).Scan(&id)
+	return id
+}
+
+func actionName(rt Route, r *http.Request) string {
+	switch rt.OperationID {
+	case "containerAction":
+		return r.PathValue("action") + " contenedor " + r.PathValue("id")
+	case "unitRestart":
+		return "restart unidad " + r.PathValue("unit")
+	case "maintenanceCreate":
+		return "abrir mantenimiento"
+	}
+	return rt.Method + " " + r.URL.Path
+}
+
+// verifyRemediation decides an attempt once its window is over.
+func (s *Server) verifyRemediation(ctx context.Context, id int64) {
+	var incID int64
+	var outcome, actor, action string
+	if err := s.Store.DB.QueryRowContext(ctx, `SELECT incident_id,outcome,actor,action FROM incident_remediations WHERE id=?`, id).Scan(&incID, &outcome, &actor, &action); err != nil || outcome != "pending" {
+		return
+	}
+	var ended sql.NullInt64
+	s.Store.DB.QueryRowContext(ctx, `SELECT ended_at FROM incidents WHERE id=?`, incID).Scan(&ended)
+	if ended.Valid {
+		s.Store.DB.ExecContext(ctx, `UPDATE incident_remediations SET outcome='resolved' WHERE id=?`, id)
+		s.Audit.Record(ctx, "sistema", "remediation.resolved", fmt.Sprintf("incident:%d", incID), "Resuelto tras «"+action+"» de "+actor, nil)
+	} else {
+		s.Store.DB.ExecContext(ctx, `UPDATE incident_remediations SET outcome='unresolved' WHERE id=?`, id)
+		s.escalate(ctx, incID, fmt.Sprintf("«%s» de %s no lo resolvió", action, actor))
+	}
+	s.Hub.Publish("incident", map[string]any{"id": incID})
+}
+
+// escalate tells the person, once per incident, that the agent couldn't fix it.
+func (s *Server) escalate(ctx context.Context, incID int64, reason string) {
+	res, err := s.Store.DB.ExecContext(ctx, `INSERT OR IGNORE INTO incident_escalations(incident_id,at,reason) VALUES(?,?,?)`, incID, s.clock().UnixMilli(), reason)
+	if err != nil {
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return
+	}
+	in, _ := s.incidentByID(ctx, incID)
+	rem := s.remediations(ctx, incID)
+	var tried []string
+	for _, x := range rem {
+		tried = append(tried, x.Action+" ("+x.Actor+")")
+	}
+	s.Audit.Record(ctx, "sistema", "incident.escalate", fmt.Sprintf("incident:%d", incID), "Aviso a una persona: "+reason, nil)
+	s.Hub.Publish("incident", map[string]any{"id": incID, "escalated": true})
+	if s.Notify == nil {
+		return
+	}
+	name := fmt.Sprintf("incidencia %d", incID)
+	if in != nil {
+		name = in.MonitorName
+	}
+	msg := "Sigue sin resolverse: " + reason + "."
+	if len(tried) > 0 {
+		msg += "\nSe intentó: " + strings.Join(tried, "; ") + "."
+	}
+	// The vigilante's line, if it has one: this notice exists anyway, so it
+	// costs no extra message.
+	for _, d := range vigilante.For(ctx, s.Store.DB, incID) {
+		if d.State == "done" && d.Kind == "diagnostico" && d.Summary != "" {
+			msg += "\nVigilante (IA): " + d.Summary
+		}
+	}
+	base := strings.TrimRight(s.Settings.Get().General.PublicURL, "/")
+	b, _ := json.Marshal(map[string]any{
+		"version": 1, "event": "alert.escalated", "alertId": incID, "reason": reason, "remediations": rem,
+		"links": map[string]string{"alert": fmt.Sprintf("%s/api/v1/incidents/%d", base, incID)},
+	})
+	n := notify.Notification{Kind: "escalated", Title: "Farranest: " + name + " necesita a una persona", Message: msg,
+		Severity: notify.SeverityCritical, Tags: []string{"rotating_light"},
+		Webhook: &notify.WebhookEvent{ID: fmt.Sprintf("%d-escalated", incID), Body: b}}
+	if in != nil {
+		n.MonitorID = in.MonitorID
+	}
+	s.Notify.Send(n)
+}
+
+func (s *Server) incidentByID(ctx context.Context, id int64) (*uptime.Incident, error) {
+	d, err := s.alertDetail(ctx, id, 0)
+	if err != nil {
+		return nil, err
+	}
+	return &d.Incident, nil
+}
+
+func (s *Server) remediations(ctx context.Context, incID int64) []Remediation {
+	out := []Remediation{}
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT at,actor,action,run_id,outcome FROM incident_remediations WHERE incident_id=? ORDER BY id`, incID)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var x Remediation
+		var at int64
+		var run sql.NullInt64
+		rows.Scan(&at, &x.Actor, &x.Action, &run, &x.Outcome)
+		x.At = time.UnixMilli(at)
+		if run.Valid {
+			v := run.Int64
+			x.RunID = &v
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+func (s *Server) escalated(ctx context.Context, incID int64) bool {
+	var one int
+	return s.Store.DB.QueryRowContext(ctx, `SELECT 1 FROM incident_escalations WHERE incident_id=?`, incID).Scan(&one) == nil
+}
+
+// resumeRemediations reschedules checks that were pending when Farranest stopped.
+func (s *Server) resumeRemediations() {
+	rows, err := s.Store.DB.Query(`SELECT id,check_at FROM incident_remediations WHERE outcome='pending'`)
+	if err != nil {
+		return
+	}
+	type p struct{ id, at int64 }
+	var list []p
+	for rows.Next() {
+		var x p
+		rows.Scan(&x.id, &x.at)
+		list = append(list, x)
+	}
+	rows.Close()
+	now := s.clock()
+	for _, x := range list {
+		id := x.id
+		s.schedule(max(time.UnixMilli(x.at).Sub(now), 0), func() { s.verifyRemediation(context.Background(), id) })
+	}
+}
+
+// decorate adds who tried to fix an incident to its recovery notice.
+func (s *Server) decorate(n *notify.Notification) {
+	if n.Event != "alert.resolved" {
+		return
+	}
+	ctx := context.Background()
+	var parts []string
+	for _, id := range n.AlertIDs {
+		for _, x := range s.remediations(ctx, id) {
+			parts = append(parts, x.Action+" ("+x.Actor+")")
+		}
+	}
+	if len(parts) > 0 {
+		n.Message += "\nTras: " + strings.Join(parts, "; ") + "."
+	}
+}
+
+// incidentView adds the self-healing fields to an incident.
+type incidentView struct {
+	uptime.Incident
+	Remediations []Remediation `json:"remediations"`
+	Escalated    bool          `json:"escalated"`
+	// Diagnoses are the vigilante's (written by an AI from untrusted data).
+	Diagnoses []vigilante.View `json:"diagnoses"`
+}

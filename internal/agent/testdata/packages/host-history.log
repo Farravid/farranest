@@ -1,0 +1,6 @@
+
+Start-Date: 2026-12-01  09:42:10
+Commandline: apt-get purge -y telegraf
+Requested-By: admin (1000)
+Purge: telegraf:amd64 (1.36.2-1)
+End-Date: 2026-12-01  09:42:11

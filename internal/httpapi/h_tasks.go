@@ -1,0 +1,418 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/fleet"
+)
+
+// Farranest's own tasks (ARCHITECTURE.md, «Tareas»). What runs as root on a
+// machine (creating a task, changing its script, restoring a version,
+// deleting it) waits for a person when an API key asks; schedule, title and
+// on/off don't.
+
+func (s *Server) taskRoutes() []Route {
+	return []Route{
+		r("GET", "/tasks", "Tareas", "tasksList", "Tareas de Farranest de todas las máquinas (sin el script; machine= filtra)", "read").with(s.tasksList).io("", "[]Task"),
+		r("GET", "/tasks/{id}", "Tareas", "tasksGet", "Una tarea con su script y sus versiones", "admin").with(s.tasksGet).io("", "TaskDetail"),
+		r("GET", "/tasks/{id}/versions/{version}", "Tareas", "tasksVersion", "Una versión guardada de una tarea, con su script", "admin").with(s.tasksVersion).io("", "Object"),
+		r("POST", "/tasks", "Tareas", "tasksCreate", "Crea una tarea en una máquina (con una clave, espera aprobación solo si su plan de copia puede borrar copias)", "admin").acts().destructiveWhen(s.losesBackups("tasksCreate")).with(s.tasksCreate).io("TaskInput", "Task"),
+		r("PUT", "/tasks/{id}", "Tareas", "tasksUpdate", "Cambia título, tipo, horario, tiempo límite, dependencias o si está activa (el script no cambia)", "admin").acts().with(s.tasksUpdate).io("TaskInput", "Task"),
+		r("PUT", "/tasks/{id}/script", "Tareas", "tasksScript", "Cambia la tarea entera, script o plan de copia incluidos (con una clave, espera aprobación solo si el plan puede borrar copias)", "admin").acts().destructiveWhen(s.losesBackups("tasksScript")).with(s.tasksScript).io("TaskInput", "Task"),
+		r("POST", "/tasks/{id}/versions/{version}/restore", "Tareas", "tasksRestore", "Vuelve a una versión guardada (con una clave, espera aprobación solo si su plan puede borrar copias)", "admin").acts().destructiveWhen(s.losesBackups("tasksRestore")).with(s.tasksRestore).io("", "Task"),
+		r("DELETE", "/tasks/{id}", "Tareas", "tasksDelete", "Borra una tarea: el agente la para y borra sus ficheros (con una clave, espera aprobación)", "admin").acts().destructive().with(s.tasksDelete).io("", "Object"),
+		r("POST", "/tasks/{id}/run", "Tareas", "tasksRun", "Lanza una tarea ahora", "restart").acts().with(s.tasksRun).io("", "Object"),
+		r("GET", "/jobs/{id}/adopt", "Tareas", "jobsAdopt", "Propuesta de tarea de Farranest que sustituiría a una unidad hecha a mano: con timer, con .path o al arrancar (solo lee; créala con POST /tasks)", "admin").with(s.jobsAdopt).io("", "TaskInput"),
+	}
+}
+
+type taskInput struct {
+	MachineID int64 `json:"machineId"`
+	agentproto.TaskDef
+}
+
+func (s *Server) taskErr(w http.ResponseWriter, err error) {
+	var inv fleet.ErrTaskInvalid
+	switch {
+	case errors.As(err, &inv):
+		writeErr(w, 400, "invalid_task", inv.Msg)
+	case errors.Is(err, fleet.ErrTaskExists):
+		writeErr(w, 409, "task_exists", "Esa máquina ya tiene una tarea con ese nombre")
+	default:
+		s.fleetErr(w, err)
+	}
+}
+
+func taskID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, 400, "bad_id", "")
+		return 0, false
+	}
+	return id, true
+}
+
+func (s *Server) tasksList(w http.ResponseWriter, r *http.Request, c *req) {
+	var machine int64
+	if v := r.URL.Query().Get("machine"); v != "" {
+		machine, _ = strconv.ParseInt(v, 10, 64)
+	}
+	list, err := s.Fleet.Tasks(r.Context(), machine)
+	if err != nil {
+		s.taskErr(w, err)
+		return
+	}
+	for i := range list {
+		list[i].Script = ""
+	}
+	writeJSON(w, 200, list)
+}
+
+func (s *Server) tasksGet(w http.ResponseWriter, r *http.Request, c *req) {
+	id, ok := taskID(w, r)
+	if !ok {
+		return
+	}
+	t, vs, err := s.Fleet.Task(r.Context(), id)
+	if err != nil {
+		s.taskErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"task": t, "versions": vs})
+}
+
+func (s *Server) tasksVersion(w http.ResponseWriter, r *http.Request, c *req) {
+	id, ok := taskID(w, r)
+	if !ok {
+		return
+	}
+	v, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil {
+		writeErr(w, 400, "bad_version", "")
+		return
+	}
+	out, err := s.Fleet.TaskVersionDef(r.Context(), id, v)
+	if err != nil {
+		s.taskErr(w, err)
+		return
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) tasksCreate(w http.ResponseWriter, r *http.Request, c *req) {
+	var in taskInput
+	if !decode(w, r, &in) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	t, err := s.Fleet.CreateTask(ctx, in.MachineID, in.TaskDef, c.actor())
+	if err != nil {
+		s.taskErr(w, err)
+		return
+	}
+	writeJSON(w, 201, t)
+}
+
+func (s *Server) tasksUpdate(w http.ResponseWriter, r *http.Request, c *req) {
+	s.taskSave(w, r, c, true)
+}
+
+func (s *Server) tasksScript(w http.ResponseWriter, r *http.Request, c *req) {
+	s.taskSave(w, r, c, false)
+}
+
+func (s *Server) taskSave(w http.ResponseWriter, r *http.Request, c *req, keepScript bool) {
+	id, ok := taskID(w, r)
+	if !ok {
+		return
+	}
+	cur, _, err := s.Fleet.Task(r.Context(), id)
+	if err != nil {
+		s.taskErr(w, err)
+		return
+	}
+	// Fields left out keep their value: an agent can send just the schedule.
+	in := taskInput{TaskDef: cur.TaskDef}
+	if !decode(w, r, &in) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	t, err := s.Fleet.UpdateTask(ctx, id, in.TaskDef, keepScript, c.actor())
+	if err != nil {
+		s.taskErr(w, err)
+		return
+	}
+	writeJSON(w, 200, t)
+}
+
+func (s *Server) tasksRestore(w http.ResponseWriter, r *http.Request, c *req) {
+	id, ok := taskID(w, r)
+	if !ok {
+		return
+	}
+	n, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil {
+		writeErr(w, 400, "bad_version", "")
+		return
+	}
+	v, err := s.Fleet.TaskVersionDef(r.Context(), id, n)
+	if err != nil {
+		s.taskErr(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	t, err := s.Fleet.UpdateTask(ctx, id, *v.Def, false, c.actor())
+	if err != nil {
+		s.taskErr(w, err)
+		return
+	}
+	writeJSON(w, 200, t)
+}
+
+func (s *Server) tasksDelete(w http.ResponseWriter, r *http.Request, c *req) {
+	id, ok := taskID(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	if err := s.Fleet.DeleteTask(ctx, id, c.actor()); err != nil {
+		s.taskErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"deleted": true})
+}
+
+func (s *Server) jobsAdopt(w http.ResponseWriter, r *http.Request, c *req) {
+	id, ok := jobID(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	mid, d, err := s.Fleet.AdoptProposal(ctx, id)
+	if err != nil {
+		s.taskErr(w, err)
+		return
+	}
+	writeJSON(w, 200, taskInput{MachineID: mid, TaskDef: d})
+}
+
+func (s *Server) tasksRun(w http.ResponseWriter, r *http.Request, c *req) {
+	id, ok := taskID(w, r)
+	if !ok {
+		return
+	}
+	s.idempotent(w, r, c, func() (int, any) {
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		if err := s.Fleet.RunTask(ctx, id, c.actor()); err != nil {
+			return errorBody(s, err)
+		}
+		return 202, map[string]any{"started": true}
+	})
+}
+
+// --- approvals: what the person approving sees ---
+
+// losesBackups: with a key, creating or changing a task is direct (each save
+// is a version that can be restored) unless its plan can delete backups for
+// good: forget keeping less than before, or starting on a repository or tag
+// whose snapshots it did not manage (Farranest acts alone
+// except on irreversible data loss).
+func (s *Server) losesBackups(op string) func(*http.Request) bool {
+	return func(r *http.Request) bool {
+		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		want, now := s.requestedTask(r.Context(), op, id, r, readBody(r))
+		if want == nil {
+			return true // unreadable: the stricter reading
+		}
+		var cur *agentproto.BackupPlan
+		if now != nil {
+			cur = now.Plan
+		}
+		return planLosesBackups(cur, want.Plan)
+	}
+}
+
+func planLosesBackups(cur, want *agentproto.BackupPlan) bool {
+	if want == nil {
+		return false
+	}
+	k := want.Keep
+	if k.Daily+k.Weekly+k.Monthly+k.Yearly == 0 {
+		return false // no forget
+	}
+	if cur == nil || cur.Repo != want.Repo || cur.Tag != want.Tag {
+		return true
+	}
+	o := cur.Keep
+	return o.Daily+o.Weekly+o.Monthly+o.Yearly == 0 ||
+		k.Daily < o.Daily || k.Weekly < o.Weekly || k.Monthly < o.Monthly || k.Yearly < o.Yearly
+}
+
+// requestedTask is the definition a pending request would leave, and the
+// one there is now (nil when creating).
+func (s *Server) requestedTask(ctx context.Context, op string, id int64, r *http.Request, body []byte) (want *taskInput, now *fleet.Task) {
+	if id != 0 {
+		if t, _, err := s.Fleet.Task(ctx, id); err == nil {
+			now = &t
+		}
+	}
+	switch op {
+	case "tasksCreate", "tasksScript":
+		var in taskInput
+		if now != nil {
+			in.TaskDef = now.TaskDef
+		}
+		if json.Unmarshal(body, &in) == nil {
+			want = &in
+		}
+	case "tasksRestore":
+		n, _ := strconv.Atoi(r.PathValue("version"))
+		if v, err := s.Fleet.TaskVersionDef(ctx, id, n); err == nil {
+			want = &taskInput{TaskDef: *v.Def}
+		}
+	}
+	// A plan's script is the one Farranest will write from it.
+	if want != nil && want.Plan != nil {
+		m := want.MachineID
+		if now != nil {
+			m = now.MachineID
+		}
+		if sc, err := s.Fleet.PlanScript(ctx, m, want.Plan); err == nil {
+			want.Script = sc
+		} else {
+			want.Script = "# El plan no vale: " + err.Error()
+		}
+	}
+	return want, now
+}
+
+func (s *Server) describeTask(ctx context.Context, op string, id int64, r *http.Request, body []byte) string {
+	want, now := s.requestedTask(ctx, op, id, r, body)
+	switch {
+	case op == "tasksCreate" && want != nil:
+		name := fmt.Sprintf("la máquina %d", want.MachineID)
+		if m, ok := s.Fleet.Machine(want.MachineID); ok {
+			name = m.Name
+		}
+		if want.Replaces != "" {
+			return fmt.Sprintf("pasar a Farranest «%s» en %s: la tarea sustituye a %s, cuyo timer se para (%s)", want.Title, name, want.Replaces, want.Schedule)
+		}
+		return fmt.Sprintf("crear en %s la tarea «%s», que ejecuta un script como root (%s)", name, want.Title, want.Schedule)
+	case op == "tasksDelete" && now != nil:
+		return fmt.Sprintf("borrar la tarea «%s» de %s", now.Title, now.MachineName)
+	case op == "tasksRestore" && now != nil:
+		return fmt.Sprintf("devolver la tarea «%s» de %s a la versión %s, script incluido", now.Title, now.MachineName, r.PathValue("version"))
+	case now != nil:
+		return fmt.Sprintf("cambiar la tarea «%s» de %s, script incluido (corre como root)", now.Title, now.MachineName)
+	}
+	return ""
+}
+
+// approvalDetail is the script a task request would run, as a diff against
+// the one it has now.
+func (s *Server) approvalDetail(ctx context.Context, rt Route, r *http.Request, body []byte) string {
+	switch rt.OperationID {
+	case "agentsUpdate", "agentsRestore":
+		return s.agentApprovalDetail(ctx, rt.OperationID, r, body)
+	case "tasksCreate", "tasksScript", "tasksRestore":
+	default:
+		return ""
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	want, now := s.requestedTask(ctx, rt.OperationID, id, r, body)
+	if want == nil {
+		return ""
+	}
+	old := ""
+	if now != nil {
+		old = now.Script
+	}
+	head := fmt.Sprintf("Horario: %s · tipo: %s · activa: %v\n", want.Schedule, want.Kind, want.Enabled)
+	return head + LineDiff(old, want.Script)
+}
+
+// LineDiff is a line diff of two texts: «- » removed, «+ » added, «  » kept,
+// with long unchanged stretches folded to «  …». Texts over 3000 lines are
+// shown whole, as additions.
+func LineDiff(a, b string) string {
+	x, y := strings.Split(a, "\n"), strings.Split(b, "\n")
+	if a == "" {
+		x = nil
+	}
+	if len(x) > 3000 || len(y) > 3000 {
+		x = nil
+	}
+	// lcs[i][j]: longest common subsequence of x[i:] and y[j:].
+	lcs := make([][]int, len(x)+1)
+	for i := range lcs {
+		lcs[i] = make([]int, len(y)+1)
+	}
+	for i := len(x) - 1; i >= 0; i-- {
+		for j := len(y) - 1; j >= 0; j-- {
+			if x[i] == y[j] {
+				lcs[i][j] = lcs[i+1][j+1] + 1
+			} else {
+				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
+			}
+		}
+	}
+	type line struct {
+		op   byte
+		text string
+	}
+	var out []line
+	i, j := 0, 0
+	for i < len(x) || j < len(y) {
+		switch {
+		case i < len(x) && j < len(y) && x[i] == y[j]:
+			out = append(out, line{' ', x[i]})
+			i, j = i+1, j+1
+		case i < len(x) && (j == len(y) || lcs[i+1][j] >= lcs[i][j+1]):
+			out = append(out, line{'-', x[i]})
+			i++
+		default:
+			out = append(out, line{'+', y[j]})
+			j++
+		}
+	}
+	const ctx = 2
+	near := func(k int) bool {
+		for d := -ctx; d <= ctx; d++ {
+			if k+d >= 0 && k+d < len(out) && out[k+d].op != ' ' {
+				return true
+			}
+		}
+		return false
+	}
+	var b2 strings.Builder
+	folded := false
+	for k, l := range out {
+		if l.op == ' ' && !near(k) {
+			if !folded {
+				b2.WriteString("  …\n")
+				folded = true
+			}
+			continue
+		}
+		folded = false
+		b2.WriteByte(l.op)
+		b2.WriteByte(' ')
+		b2.WriteString(l.text)
+		b2.WriteByte('\n')
+	}
+	return b2.String()
+}

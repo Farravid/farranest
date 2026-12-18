@@ -1,0 +1,376 @@
+package fleet
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/containers"
+	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/uptime"
+)
+
+// Template is a threshold Farranest creates on its own (ARCHITECTURE.md, «Umbrales»).
+type Template struct {
+	Metric   string
+	Above    float64
+	Window   int // minutes
+	Severity string
+}
+
+var (
+	machineTemplates = []Template{
+		{"cpu", 90, 5, "warning"},
+		{"mem", 92, 10, "warning"},
+		{"swap", 50, 15, "warning"},
+	}
+	diskTemplates = []Template{{"disk", 90, 15, "warning"}, {"disk", 97, 15, "critical"}}
+	tempTemplate  = Template{"cpuTemp", 90, 3, "critical"}
+	gpuTemplates  = []Template{{"gpuTemp", 90, 3, "critical"}, {"gpuMem", 95, 10, "warning"}}
+)
+
+// Key is the metric series a threshold watches.
+func Key(metric, target string) string {
+	switch metric {
+	case "disk":
+		return "disk:" + target
+	case "gpuTemp":
+		return "gpu" + target + ".temp"
+	case "gpuMem":
+		return "gpu" + target + ".mem"
+	case "gpuBusy":
+		return "gpu" + target + ".busy"
+	}
+	return metric
+}
+
+func label(metric, target string) string {
+	switch metric {
+	case "cpu":
+		return "CPU"
+	case "mem":
+		return "RAM"
+	case "swap":
+		return "swap"
+	case "disk":
+		return "disco " + target
+	case "cpuTemp":
+		return "temperatura de la CPU"
+	case "gpuTemp":
+		return "temperatura de la GPU " + target
+	case "gpuMem":
+		return "memoria de la GPU " + target
+	case "gpuBusy":
+		return "uso de la GPU " + target
+	}
+	return metric
+}
+
+func unit(metric string) string {
+	if strings.HasSuffix(metric, "Temp") {
+		return " °C"
+	}
+	return " %"
+}
+
+func thresholdRef(machine int64, metric, target, severity string) string {
+	return fmt.Sprintf("%d:%s:%s:%s", machine, metric, target, severity)
+}
+
+// ensureThresholds creates the templates this machine is missing: per disk,
+// per GPU, and the CPU temperature when the machine reports one. A threshold
+// a person removed is remembered and not created again.
+func (f *Fleet) ensureThresholds(ctx context.Context, id int64, disks []agentproto.Disk, gpus []agentproto.GPU, temp bool) {
+	f.mu.Lock()
+	m := f.ms[id]
+	if m == nil || m.approval != "approved" {
+		f.mu.Unlock()
+		return
+	}
+	name := m.name
+	f.mu.Unlock()
+	parent := f.ensureMonitor(ctx, id)
+	if parent == 0 {
+		return
+	}
+	type want struct {
+		Template
+		target string
+	}
+	var ws []want
+	for _, t := range machineTemplates {
+		ws = append(ws, want{t, ""})
+	}
+	if temp {
+		ws = append(ws, want{tempTemplate, ""})
+	}
+	for _, d := range disks {
+		if d.TotalBytes < 1<<30 { // /boot and tiny partitions: not worth an alert
+			continue
+		}
+		for _, t := range diskTemplates {
+			ws = append(ws, want{t, d.Mount})
+		}
+	}
+	for _, g := range gpus {
+		for _, t := range gpuTemplates {
+			ws = append(ws, want{t, strconv.Itoa(g.Index)})
+		}
+	}
+	have := map[string]bool{}
+	for _, v := range f.Engine.Views() {
+		if v.Type == "threshold" && v.MachineID == id {
+			have[thresholdRef(id, v.Metric, thresholdTarget(v.Config), v.Severity)] = true
+		}
+	}
+	for _, w := range ws {
+		ref := thresholdRef(id, w.Metric, w.target, w.Severity)
+		if have[ref] || review.Ignored(ctx, f.DB, "threshold", ref) {
+			continue
+		}
+		f.createThreshold(ctx, id, name, parent, w.Template, w.target)
+	}
+}
+
+func thresholdTarget(c uptime.Config) string {
+	if c.Target == c.Metric {
+		return ""
+	}
+	return c.Target
+}
+
+func (f *Fleet) createThreshold(ctx context.Context, id int64, machine string, parent int64, t Template, target string) (uptime.View, error) {
+	tg := target
+	if tg == "" {
+		tg = t.Metric
+	}
+	return f.Engine.Create(ctx, uptime.Config{
+		Name: fmt.Sprintf("%s · %s > %g%s", machine, label(t.Metric, target), t.Above, unit(t.Metric)),
+		Type: "threshold", Target: tg, MachineID: id, Metric: t.Metric, Above: t.Above, Window: t.Window, Severity: t.Severity,
+		Interval: 60, Retries: 2, RetryInterval: 30, Notify: true, System: true, ParentIDs: []int64{parent},
+	})
+}
+
+// --- probes for machine, threshold and remote container monitors ---
+
+// Prober wraps the normal checker: machine, threshold and remote container
+// monitors are answered from what the agents report.
+func (f *Fleet) Prober(base uptime.Prober) uptime.Prober {
+	return func(ctx context.Context, cfg uptime.Config) uptime.Observation {
+		switch cfg.Type {
+		case "machine":
+			return f.probeMachine(cfg)
+		case "threshold":
+			return f.probeThreshold(cfg)
+		case "smart":
+			return f.probeSmart(ctx, cfg)
+		case "job":
+			return f.probeJob(cfg)
+		case "units":
+			return f.probeUnits(cfg)
+		case "docker":
+			// Remote containers, and in the demo the host too, are judged from the
+			// last snapshot; the real host is inspected directly by the checker.
+			if cfg.MachineID != 0 && (cfg.MachineID != f.LocalID() || f.Demo) {
+				return f.probeRemoteContainer(cfg)
+			}
+		}
+		return base(ctx, cfg)
+	}
+}
+
+func (f *Fleet) probeMachine(cfg uptime.Config) uptime.Observation {
+	now := f.clock()
+	f.mu.Lock()
+	m := f.ms[cfg.MachineID]
+	if m == nil {
+		f.mu.Unlock()
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "La máquina ya no existe"}
+	}
+	raw := f.rawLocked(m, now)
+	seen := m.lastSeen
+	f.mu.Unlock()
+	switch raw {
+	case "down":
+		msg := "No ha informado nunca"
+		if !seen.IsZero() {
+			msg = "Sin noticias del agente desde hace " + uptime.HumanDuration(now.Sub(seen))
+		}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeFail, Kind: "machine_offline", Message: msg}
+	case "pending":
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "Pendiente de aprobación"}
+	case "off":
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeOK, Message: "Apagada: es normal en esta máquina"}
+	}
+	return uptime.Observation{At: now, Outcome: uptime.OutcomeOK, Message: "El agente informa con normalidad"}
+}
+
+// ThresholdObservation judges a window average (pure, for tests).
+func ThresholdObservation(cfg uptime.Config, avg, coverage float64, ok bool, now time.Time) uptime.Observation {
+	o := uptime.Observation{At: now}
+	name := label(cfg.Metric, thresholdTarget(cfg))
+	if !ok || coverage < 0.5 {
+		o.Outcome, o.Message = uptime.OutcomeInconclusive, "Aún no hay datos suficientes de los últimos "+strconv.Itoa(cfg.Window)+" min"
+		return o
+	}
+	u := unit(cfg.Metric)
+	o.Message = fmt.Sprintf("%s: %.0f%s de media en %d min (umbral %g%s)", strings.ToUpper(name[:1])+name[1:], avg, u, cfg.Window, cfg.Above, u)
+	if avg > cfg.Above {
+		o.Outcome, o.Kind = uptime.OutcomeDegraded, "threshold"
+		if cfg.Severity == "critical" {
+			o.Outcome = uptime.OutcomeFail
+		}
+		return o
+	}
+	o.Outcome = uptime.OutcomeOK
+	return o
+}
+
+func (f *Fleet) probeThreshold(cfg uptime.Config) uptime.Observation {
+	now := f.clock()
+	f.mu.Lock()
+	m := f.ms[cfg.MachineID]
+	raw := ""
+	if m != nil {
+		raw = f.rawLocked(m, now)
+	}
+	f.mu.Unlock()
+	if raw != "up" {
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "La máquina no está informando ahora"}
+	}
+	avg, cov, ok := f.Average(cfg.MachineID, Key(cfg.Metric, thresholdTarget(cfg)), time.Duration(cfg.Window)*time.Minute)
+	return ThresholdObservation(cfg, avg, cov, ok, now)
+}
+
+func (f *Fleet) probeRemoteContainer(cfg uptime.Config) uptime.Observation {
+	now := f.clock()
+	f.mu.Lock()
+	m := f.ms[cfg.MachineID]
+	var ct *agentproto.Container
+	raw, listed := "", 0
+	if m != nil {
+		raw, listed = f.rawLocked(m, now), len(m.containers)
+		for i := range m.containers {
+			if m.containers[i].Name == cfg.Target {
+				c := m.containers[i]
+				ct = &c
+			}
+		}
+	}
+	f.mu.Unlock()
+	if raw != "up" {
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "La máquina no está informando ahora"}
+	}
+	if ct == nil && listed == 0 {
+		// An empty list is more likely Docker unreachable on the agent than every container removed.
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "La máquina no informa de ningún contenedor"}
+	}
+	if ct == nil {
+		return uptime.ContainerGone(now, "en la máquina")
+	}
+	return uptime.ContainerObservation(containers.AsInspect(*ct), &f.restarts, cfg.ID, now)
+}
+
+// --- API ---
+
+type Threshold struct {
+	ID       int64         `json:"id"`
+	Metric   string        `json:"metric"`
+	Target   *string       `json:"target"`
+	Above    float64       `json:"above"`
+	Window   int           `json:"window"`
+	Severity string        `json:"severity"`
+	Enabled  bool          `json:"enabled"`
+	Status   uptime.Status `json:"status"`
+	Name     string        `json:"name,omitempty"`
+	Message  string        `json:"message,omitempty"`
+}
+
+func (f *Fleet) Thresholds(id int64) []Threshold {
+	out := []Threshold{}
+	for _, v := range f.Engine.Views() {
+		if v.Type != "threshold" || v.MachineID != id {
+			continue
+		}
+		t := Threshold{ID: v.ID, Metric: v.Metric, Above: v.Above, Window: v.Window, Severity: v.Severity, Enabled: !v.Paused, Status: v.Status, Name: v.Name, Message: v.LastMessage}
+		if tg := thresholdTarget(v.Config); tg != "" {
+			t.Target = &tg
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+var metrics = map[string]bool{"cpu": true, "mem": true, "swap": true, "disk": true, "cpuTemp": true, "gpuTemp": true, "gpuMem": true, "gpuBusy": true}
+
+// PutThresholds replaces the machine's list: entries with an id are updated,
+// new ones created, missing ones deleted (and remembered, so the template
+// does not bring them back).
+func (f *Fleet) PutThresholds(ctx context.Context, id int64, list []Threshold) ([]Threshold, error) {
+	f.mu.Lock()
+	m := f.ms[id]
+	f.mu.Unlock()
+	if m == nil {
+		return nil, sql.ErrNoRows
+	}
+	parent := f.ensureMonitor(ctx, id)
+	cur := map[int64]uptime.Config{}
+	for _, v := range f.Engine.Views() {
+		if v.Type == "threshold" && v.MachineID == id {
+			cur[v.ID] = v.Config
+		}
+	}
+	keep := map[int64]bool{}
+	for _, t := range list {
+		if !metrics[t.Metric] || t.Above <= 0 || t.Window < 1 || t.Window > 240 || (t.Severity != "warning" && t.Severity != "critical") {
+			return nil, fmt.Errorf("invalid_threshold")
+		}
+		target := ""
+		if t.Target != nil {
+			target = *t.Target
+		}
+		if t.ID != 0 {
+			cfg, ok := cur[t.ID]
+			if !ok {
+				return nil, fmt.Errorf("invalid_threshold")
+			}
+			keep[t.ID] = true
+			cfg.Above, cfg.Window, cfg.Severity = t.Above, t.Window, t.Severity
+			cfg.Name = fmt.Sprintf("%s · %s > %g%s", m.name, label(cfg.Metric, thresholdTarget(cfg)), t.Above, unit(cfg.Metric))
+			if _, err := f.Engine.Update(ctx, cfg); err != nil {
+				return nil, err
+			}
+			if cfg.Paused == t.Enabled {
+				f.Engine.SetPaused(ctx, t.ID, !t.Enabled)
+			}
+			continue
+		}
+		v, err := f.createThreshold(ctx, id, m.name, parent, Template{t.Metric, t.Above, t.Window, t.Severity}, target)
+		if err != nil {
+			return nil, err
+		}
+		keep[v.ID] = true
+		if !t.Enabled {
+			f.Engine.SetPaused(ctx, v.ID, true)
+		}
+	}
+	for tid, cfg := range cur {
+		if !keep[tid] {
+			review.Ignore(ctx, f.DB, "threshold", thresholdRef(id, cfg.Metric, thresholdTarget(cfg), cfg.Severity))
+			f.Engine.Delete(ctx, tid)
+		}
+	}
+	f.Hub.Publish("machine", map[string]any{"id": id})
+	return f.Thresholds(id), nil
+}
+
+// ThresholdValue is the current window average of a threshold monitor (for
+// the agent webhook).
+func (f *Fleet) ThresholdValue(cfg uptime.Config) (float64, bool) {
+	v, _, ok := f.Average(cfg.MachineID, Key(cfg.Metric, thresholdTarget(cfg)), time.Duration(cfg.Window)*time.Minute)
+	return v, ok
+}

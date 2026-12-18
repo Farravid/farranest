@@ -1,0 +1,28 @@
+# Lista los servicios systemd que escuchan en un puerto y deja el informe en
+# /var/lib/farranest/hostscan.json, que el contenedor de Farranest lee en solo lectura.
+# Corre como root solo para leer /proc/*/fd de otros procesos; no escribe nada
+# más ni abre conexiones.
+[Unit]
+Description=Farranest: inventario de servicios systemd con puertos
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/farranest hostscan --out /var/lib/farranest/hostscan.json
+StateDirectory=farranest
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/farranest
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+# Sin PrivateNetwork: /proc/net debe mostrar los sockets del host.
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+AmbientCapabilities=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native

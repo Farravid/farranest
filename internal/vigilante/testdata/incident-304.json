@@ -1,0 +1,14 @@
+{
+  "cause": "check",
+  "endedAt": null,
+  "id": 304,
+  "kind": "down",
+  "message": "Its healthcheck fails (unhealthy)",
+  "monitorId": 9,
+  "monitorName": "wg-client (container)",
+  "remediations": [],
+  "startedAt": "2026-10-08T19:02:11.317Z",
+  "status": "down",
+  "suppressedBy": null,
+  "lastChecks": null
+}

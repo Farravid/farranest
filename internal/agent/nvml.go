@@ -1,0 +1,94 @@
+package agent
+
+import (
+	"sync"
+
+	"github.com/farravid/farranest/internal/agentproto"
+)
+
+// nvmlAPI is the handful of NVML calls Farranest makes. The library is loaded at
+// run time without CGO: absent library means no NVIDIA GPU, not an error.
+type nvmlAPI struct {
+	init        func() int32
+	count       func(*uint32) int32
+	handle      func(uint32, *uintptr) int32
+	name        func(uintptr, *byte, uint32) int32
+	utilization func(uintptr, *nvmlUtilization) int32
+	memory      func(uintptr, *nvmlMemory) int32
+	power       func(uintptr, *uint32) int32
+	temperature func(uintptr, uint32, *uint32) int32
+}
+
+type nvmlUtilization struct{ GPU, Memory uint32 }
+type nvmlMemory struct{ Total, Free, Used uint64 }
+
+// NVIDIA samples every GPU NVML reports.
+type NVIDIA struct {
+	once sync.Once
+	api  *nvmlAPI
+}
+
+func (n *NVIDIA) load() *nvmlAPI {
+	n.once.Do(func() {
+		api, err := loadNVML()
+		if err != nil || api == nil {
+			return
+		}
+		if api.init() != 0 {
+			return
+		}
+		n.api = api
+	})
+	return n.api
+}
+
+func (n *NVIDIA) Sample(first int) []agentproto.GPU {
+	api := n.load()
+	if api == nil {
+		return nil
+	}
+	var c uint32
+	if api.count(&c) != 0 {
+		return nil
+	}
+	var out []agentproto.GPU
+	for i := uint32(0); i < c; i++ {
+		var h uintptr
+		if api.handle(i, &h) != 0 {
+			continue
+		}
+		g := agentproto.GPU{Index: first + int(i), Vendor: "nvidia", Name: "NVIDIA GPU"}
+		buf := make([]byte, 96)
+		if api.name(h, &buf[0], uint32(len(buf))) == 0 {
+			for j, b := range buf {
+				if b == 0 {
+					buf = buf[:j]
+					break
+				}
+			}
+			g.Name = string(buf)
+		}
+		var u nvmlUtilization
+		if api.utilization(h, &u) == 0 {
+			v := float64(u.GPU)
+			g.BusyPct = &v
+		}
+		var m nvmlMemory
+		if api.memory(h, &m) == 0 {
+			used, total := m.Used, m.Total
+			g.VRAMUsed, g.VRAMTotal = &used, &total
+		}
+		var mw uint32
+		if api.power(h, &mw) == 0 {
+			w := float64(mw) / 1000
+			g.PowerW = &w
+		}
+		var t uint32
+		if api.temperature(h, 0, &t) == 0 { // NVML_TEMPERATURE_GPU
+			v := float64(t)
+			g.TempC = &v
+		}
+		out = append(out, g)
+	}
+	return out
+}

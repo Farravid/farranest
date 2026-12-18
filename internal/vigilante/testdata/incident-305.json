@@ -1,0 +1,14 @@
+{
+  "cause": "check",
+  "endedAt": null,
+  "id": 305,
+  "kind": "down",
+  "message": "Answers 504 (Gateway Timeout); expected 200-399",
+  "monitorId": 22,
+  "monitorName": "Recipes",
+  "remediations": [],
+  "startedAt": "2026-10-08T19:04:52.664Z",
+  "status": "down",
+  "suppressedBy": null,
+  "lastChecks": null
+}

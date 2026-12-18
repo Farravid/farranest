@@ -1,0 +1,104 @@
+# /etc/farranest/agent.yml
+# Lo decide el dueño de esta máquina; Farranest (el hub) no puede cambiarlo.
+# Todas las claves son opcionales salvo hub/token en una máquina remota.
+
+# Dirección de Farranest. En el host de Farranest no hace falta: el agente usa el
+# socket local y se empareja solo.
+hub: https://farranest.home.arpa
+
+# Socket local del hub (Linux). Si existe, gana a «hub».
+# socket: /run/farranest/agent.sock
+
+# Huella de la clave del hub («ed25519:…»). La escribe el script de
+# instalación si se la das; si no, se fija la que se ve en el primer contacto
+# (solo junto a un token de alta o por el socket local).
+# hubKey: ed25519:...
+
+# Token de alta de un solo uso (Farranest → Máquinas → Añadir máquina). Caduca en
+# 24 h. Sin token, la máquina queda pendiente hasta que la apruebes en Farranest.
+token: farranestenr_...
+
+# Nombre que verá Farranest (por defecto, el hostname).
+# name: torre
+
+# auto (por defecto): portátil o escritorio → «a ratos» (apagado es normal);
+# servidor → «siempre» (callarse avisa). O fuérzalo: always | intermittent.
+power: auto
+
+# Carpeta de la identidad del agente (clave ed25519 y clave del hub fijada).
+# stateDir: /var/lib/farranest-agent
+
+# Salud de los discos (SMART): no tiene clave. El agente la lee cada 5 min
+# si puede: instala smartmontools y repite install.sh con --smart (da a
+# smartctl CAP_SYS_RAWIO y CAP_SYS_ADMIN). Los eMMC se leen sin nada.
+
+# Segundos entre informes (por defecto 30).
+# interval: 30
+
+docker:
+  # Lectura de Docker en ESTA máquina (no en el host de Farranest, donde Farranest ya lee
+  # Docker por su proxy). Recomendado: un proxy de socket de solo lectura
+  # publicado solo en loopback, en vez de dar al agente el grupo docker:
+  #   docker run -d --name farranest-dsp --restart unless-stopped \
+  #     -p 127.0.0.1:2375:2375 -e CONTAINERS=1 -e POST=0 \
+  #     -v /var/run/docker.sock:/var/run/docker.sock:ro tecnativa/docker-socket-proxy
+  # endpoint: tcp://127.0.0.1:2375
+  #
+  # Arrancar/parar/reiniciar contenedores desde Farranest. Vacío: rechazado aquí.
+  # Un segundo proxy con ALLOW_START=1 ALLOW_STOP=1 ALLOW_RESTARTS=1 POST=0,
+  # publicado en 127.0.0.1:2376:
+  # actions: tcp://127.0.0.1:2376
+
+units:
+  # Qué unidades de systemd vigilar (patrones glob). «auto» (por defecto):
+  # las que escuchan en un puerto y las que estén en estado failed.
+  match:
+    - auto
+    # - ollama.service
+    # - "*-backup.service"
+  # Lista cerrada de unidades que Farranest puede reiniciar. Solo nombres exactos
+  # .service. Nada más se puede reiniciar, pida lo que pida el hub. Tras
+  # cambiarla, regenera la regla de polkit:
+  #   farranest-agent polkit > /etc/polkit-1/rules.d/50-farranest-agent.rules
+  restartable: []
+  #  - ollama.service
+  #  - smbd.service
+
+jobs:
+  # Copias y actualizaciones automáticas: Farranest las lee sin tocarlas. Se
+  # reconocen solas las de systemd (un .timer cuyo servicio se llama o se
+  # describe con restic, borg, backup, snapshot, vzdump, kopia, rclone,
+  # «copia de seguridad»… o actualiz/upgrade), las copias vzdump de Proxmox VE y la
+  # limpieza, poda y verificación de Proxmox Backup Server. Aquí puedes
+  # añadir o quitar servicios (patrones glob):
+  backup: []
+  #  - nocturno.service
+  update: []
+  ignore: []
+  #  - restic-prueba*.service
+  # Lista cerrada de servicios que Farranest puede lanzar ahora («Lanzar ahora»).
+  # Solo nombres exactos .service. Vacío (por defecto): ninguno. Tras
+  # cambiarla, regenera la regla de polkit:
+  #   farranest-agent polkit > /etc/polkit-1/rules.d/50-farranest-agent.rules
+  runnable: []
+  #  - backup-photos.service
+
+tasks:
+  # Farranest crea, cambia y borra aquí sus propias tareas: scripts que systemd
+  # ejecuta como root, con su horario (/etc/farranest/tasks, unidades
+  # farranest-task-*). Equivale a dar root a Farranest en esta máquina: además de
+  # escribir scripts que corre root, polkit le deja gestionar cualquier
+  # unidad (manage-unit-files lo implica), así que units.restartable y
+  # jobs.runnable dejan de limitarlo. Por eso está apagado. Se activa con
+  # install.sh --tasks (necesita polkitd), que además deja escribir esa
+  # carpeta al agente y regenera la regla de polkit.
+  enabled: false
+
+compose:
+  # Carpetas cuyos compose y .env Farranest puede cambiar para actualizar apps de
+  # terceros (la línea image: y los arreglos de la IA), y donde puede ejecutar
+  # docker compose pull/up de un servicio. Vacío (por defecto): rechazado aquí.
+  # Necesita que el agente pueda usar Docker (grupo docker), que equivale a root.
+  roots: []
+  #  - /opt/appdata
+  # docker: /usr/bin/docker

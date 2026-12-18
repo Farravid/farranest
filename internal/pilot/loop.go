@@ -1,0 +1,303 @@
+package pilot
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/farravid/farranest/internal/notify"
+)
+
+// events that can give the pilot something to do.
+var watched = map[string]bool{"discovered": true, "services": true, "device": true, "incident": true, "monitor": true, "container": true, "update": true}
+
+// Start runs the loop: due verifications every 15 s, the detectors every 10
+// min and shortly after something changes, the digests at their time. While
+// something is missing but not yet for GoneAfter, detectGone runs every 15 s
+// too, so a removed app is archived soon after the margin.
+func (p *Pilot) Start(ctx context.Context) {
+	p.mu.Lock()
+	if p.kick == nil {
+		p.kick = make(chan struct{}, 1)
+	}
+	p.mu.Unlock()
+	var evs <-chan struct{}
+	if p.Subscribe != nil {
+		ch, cancel := p.Subscribe()
+		relay := make(chan struct{}, 1)
+		evs = relay
+		go func() {
+			defer cancel()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case e, ok := <-ch:
+					if !ok {
+						return
+					}
+					// «monitor» fires on every check: only status changes matter,
+					// and incidents bring those.
+					if watched[e.Type] && e.Type != "monitor" {
+						select {
+						case relay <- struct{}{}:
+						default:
+						}
+					}
+				}
+			}
+		}()
+	}
+	go func() {
+		verify := time.NewTicker(15 * time.Second)
+		detect := time.NewTicker(10 * time.Minute)
+		digest := time.NewTicker(time.Minute)
+		defer verify.Stop()
+		defer detect.Stop()
+		defer digest.Stop()
+		var debounce <-chan time.Time
+		first := time.After(20 * time.Second)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-verify.C:
+				p.verifyDue(ctx)
+				if p.goneWaiting.Load() {
+					p.DetectGone(ctx)
+				}
+			case <-p.kick:
+				p.verifyDue(ctx)
+			case <-evs:
+				if debounce == nil {
+					debounce = time.After(5 * time.Second)
+				}
+			case <-debounce:
+				debounce = nil
+				p.Detect(ctx)
+			case <-first:
+				p.Detect(ctx)
+			case <-detect.C:
+				p.Detect(ctx)
+			case <-digest.C:
+				p.digestDue(ctx)
+			}
+		}
+	}()
+}
+
+// --- digest ---
+
+// DigestChange is one line of «qué ha cambiado».
+type DigestChange struct {
+	At      time.Time `json:"at"`
+	Summary string    `json:"summary"`
+}
+
+type Digest struct {
+	Period    string           `json:"period"`
+	From      time.Time        `json:"from"`
+	To        time.Time        `json:"to"`
+	Text      string           `json:"text"`
+	Empty     bool             `json:"empty"`
+	Changes   []DigestChange   `json:"changes"`
+	Actions   []*Action        `json:"actions"`
+	Awaiting  []Awaiting       `json:"awaiting"`
+	Incidents []DigestIncident `json:"incidents"`
+}
+
+type Awaiting struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+}
+
+type DigestIncident struct {
+	ID          int64      `json:"id"`
+	MonitorName string     `json:"monitorName"`
+	StartedAt   time.Time  `json:"startedAt"`
+	EndedAt     *time.Time `json:"endedAt"`
+}
+
+// BuildDigest gathers a day's or a week's summary.
+func (p *Pilot) BuildDigest(ctx context.Context, period string) Digest {
+	to := p.now()
+	from := to.Add(-24 * time.Hour)
+	if period == "week" {
+		from = to.Add(-7 * 24 * time.Hour)
+	} else {
+		period = "day"
+	}
+	d := Digest{Period: period, From: from, To: to, Changes: []DigestChange{}, Actions: []*Action{}, Awaiting: []Awaiting{}, Incidents: []DigestIncident{}}
+	if p.Changes != nil {
+		d.Changes = append(d.Changes, p.Changes(ctx, from)...)
+	}
+	if acts, err := p.query(ctx, `SELECT `+actionCols+` FROM pilot_actions WHERE created_at>=? AND state NOT IN ('skipped') ORDER BY id DESC LIMIT 200`, from.UnixMilli()); err == nil {
+		d.Actions = acts
+	}
+	if p.Review != nil {
+		if items, err := p.Review.List(ctx, false); err == nil {
+			for _, it := range items {
+				if it.Kind == "approval" && it.State == "open" {
+					d.Awaiting = append(d.Awaiting, Awaiting{ID: it.ID, Title: it.Title})
+				}
+			}
+		}
+	}
+	var incs []Incident
+	if p.read(ctx, "/api/v1/incidents", &incs) == nil {
+		for _, in := range incs {
+			if in.StartedAt.After(from) && in.SuppressedBy == nil {
+				d.Incidents = append(d.Incidents, DigestIncident{ID: in.ID, MonitorName: in.MonitorName, StartedAt: in.StartedAt, EndedAt: in.EndedAt})
+			}
+		}
+	}
+	d.Empty = len(d.Changes) == 0 && len(d.Actions) == 0 && len(d.Awaiting) == 0 && len(d.Incidents) == 0
+	d.Text = digestText(d)
+	return d
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return fmt.Sprintf("1 %s", one)
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+func digestText(d Digest) string {
+	when := "Hoy"
+	if d.Period == "week" {
+		when = "Esta semana"
+	}
+	if d.Empty {
+		return when + " no ha pasado nada que contar."
+	}
+	var b strings.Builder
+	done, failed, undone := 0, 0, 0
+	for _, a := range d.Actions {
+		switch a.State {
+		case "done", "verifying":
+			done++
+		case "failed":
+			failed++
+		case "undone":
+			undone++
+		}
+	}
+	open := 0
+	for _, in := range d.Incidents {
+		if in.EndedAt == nil {
+			open++
+		}
+	}
+	fmt.Fprintf(&b, "%s: %s en el homelab, %s y %s del piloto.", when,
+		plural(len(d.Changes), "cambio", "cambios"), plural(len(d.Incidents), "aviso", "avisos"), plural(done, "acción hecha", "acciones hechas"))
+	if failed+undone > 0 {
+		fmt.Fprintf(&b, " %s.", plural(failed+undone, "acción fallida o deshecha", "acciones fallidas o deshechas"))
+	}
+	if open > 0 {
+		if open == 1 {
+			b.WriteString(" 1 aviso sigue abierto.")
+		} else {
+			fmt.Fprintf(&b, " %d avisos siguen abiertos.", open)
+		}
+	}
+	lines := 0
+	for _, a := range d.Actions {
+		if lines == 5 {
+			break
+		}
+		if a.State == "done" || a.State == "verifying" || a.State == "undone" || a.State == "failed" {
+			mark := "✓"
+			if a.State == "undone" || a.State == "failed" {
+				mark = "↩"
+			}
+			fmt.Fprintf(&b, "\n%s %s", mark, a.Title)
+			lines++
+		}
+	}
+	for i, c := range d.Changes {
+		if i == 3 {
+			break
+		}
+		fmt.Fprintf(&b, "\n· %s", c.Summary)
+	}
+	if n := len(d.Awaiting); n > 0 {
+		fmt.Fprintf(&b, "\nEspera tu aprobación: %s.", plural(n, "cosa", "cosas"))
+		for i, a := range d.Awaiting {
+			if i == 3 {
+				break
+			}
+			fmt.Fprintf(&b, "\n? %s", a.Title)
+		}
+	}
+	return b.String()
+}
+
+// SendDigest builds and sends one digest; it says whether it sent anything.
+func (p *Pilot) SendDigest(ctx context.Context, period string, force bool) bool {
+	d := p.BuildDigest(ctx, period)
+	if d.Empty && !force {
+		return false
+	}
+	title := "Farranest: resumen del día"
+	if d.Period == "week" {
+		title = "Farranest: resumen de la semana"
+	}
+	p.notify(notify.Notification{Kind: "pilot.digest", Title: title, Message: d.Text, Tags: []string{"lighthouse"}})
+	key := "last_daily"
+	if d.Period == "week" {
+		key = "last_weekly"
+	}
+	p.putState(ctx, key, p.now().Format(time.RFC3339))
+	return true
+}
+
+// digestDue sends the digests whose time has come, once per period.
+func (p *Pilot) digestDue(ctx context.Context) {
+	set := p.settings().Digest
+	at, err := time.Parse("15:04", set.At)
+	if err != nil {
+		return
+	}
+	now := p.now().In(p.loc())
+	due := time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, now.Location())
+	if now.Before(due) {
+		return
+	}
+	if set.Daily {
+		if last := p.stateTime(ctx, "last_daily"); last == nil || last.Before(due) {
+			if !p.SendDigest(ctx, "day", false) {
+				p.putState(ctx, "last_daily", p.now().Format(time.RFC3339))
+			}
+		}
+	}
+	wd := int(now.Weekday())
+	if wd == 0 {
+		wd = 7
+	}
+	if set.Weekly && wd == set.Weekday {
+		if last := p.stateTime(ctx, "last_weekly"); last == nil || last.Before(due) {
+			if !p.SendDigest(ctx, "week", false) {
+				p.putState(ctx, "last_weekly", p.now().Format(time.RFC3339))
+			}
+		}
+	}
+}
+
+// counts for the status.
+func (p *Pilot) counts(ctx context.Context) map[string]int {
+	now := p.now().In(p.loc())
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	out := map[string]int{}
+	q := func(sql string, args ...any) int {
+		var n int
+		p.DB.QueryRowContext(ctx, sql, args...).Scan(&n)
+		return n
+	}
+	out["today"] = q(`SELECT count(*) FROM pilot_actions WHERE applied_at>=? AND state IN ('done','verifying')`, day.UnixMilli())
+	out["week"] = q(`SELECT count(*) FROM pilot_actions WHERE applied_at>=? AND state IN ('done','verifying')`, now.Add(-7*24*time.Hour).UnixMilli())
+	out["awaiting"] = q(`SELECT count(*) FROM pilot_actions WHERE state='awaiting'`)
+	out["failed"] = q(`SELECT count(*) FROM pilot_actions WHERE state IN ('failed','undone') AND created_at>=?`, now.Add(-7*24*time.Hour).UnixMilli())
+	return out
+}
