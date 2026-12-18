@@ -184,10 +184,20 @@ type Heartbeat struct {
 	Interval int    `json:"interval"` // seconds
 }
 
+// ShoutrrrConf is one shoutrrr channel; URL is sealed because it carries the
+// service's credentials.
+type ShoutrrrConf struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	URL     string `json:"url"` // sealed
+	Enabled bool   `json:"enabled"`
+}
+
 type Notifications struct {
-	Ntfy      Ntfy      `json:"ntfy"`
-	Webhook   Webhook   `json:"webhook"`
-	Heartbeat Heartbeat `json:"heartbeat"`
+	Ntfy      Ntfy           `json:"ntfy"`
+	Webhook   Webhook        `json:"webhook"`
+	Heartbeat Heartbeat      `json:"heartbeat"`
+	Shoutrrr  []ShoutrrrConf `json:"shoutrrr,omitempty"`
 }
 
 type ProviderConf struct {

@@ -250,3 +250,41 @@ func TestPushAndSecretsNeverReturned(t *testing.T) {
 }
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
+
+func TestNotificationTestShoutrrr(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	const secret = "SECRETTOKEN123abcdefghijklmnopqrstu"
+	resp, m := c.do("PUT", "/api/v1/settings/notifications", map[string]any{"shoutrrr": []map[string]any{
+		{"name": "Chat", "url": "telegram://123456:" + secret + "@telegram?chats=42", "enabled": true},
+	}}, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("save: %d %v", resp.StatusCode, m)
+	}
+	raw, _ := json.Marshal(m)
+	if strings.Contains(string(raw), secret) {
+		t.Fatalf("response leaks the URL: %s", raw)
+	}
+	list := m["shoutrrr"].([]any)
+	id := list[0].(map[string]any)["id"].(string)
+	if id == "" || list[0].(map[string]any)["scheme"] != "telegram" {
+		t.Fatalf("entry: %v", list[0])
+	}
+	if resp, m := c.do("POST", "/api/v1/settings/notifications/test", map[string]any{"channel": "shoutrrr:" + id}, true); resp.StatusCode != 200 {
+		t.Fatalf("test configured: %d %v", resp.StatusCode, m)
+	}
+	resp, m = c.do("POST", "/api/v1/settings/notifications/test", map[string]any{"channel": "shoutrrr:nope"}, true)
+	if resp.StatusCode != 400 || m["error"] != "not_configured" && m["code"] != "not_configured" {
+		t.Fatalf("unknown id: %d %v", resp.StatusCode, m)
+	}
+	// A bad URL is a 400, and an update without url keeps the stored one.
+	if resp, _ := c.do("PUT", "/api/v1/settings/notifications", map[string]any{"shoutrrr": []map[string]any{{"name": "x", "url": "nosuch://x", "enabled": true}}}, true); resp.StatusCode != 400 {
+		t.Fatalf("bad url: %d", resp.StatusCode)
+	}
+	if resp, _ := c.do("PUT", "/api/v1/settings/notifications", map[string]any{"shoutrrr": []map[string]any{{"id": id, "name": "Renamed", "enabled": true}}}, true); resp.StatusCode != 200 {
+		t.Fatalf("keep url: %d", resp.StatusCode)
+	}
+	if resp, _ := c.do("POST", "/api/v1/settings/notifications/test", map[string]any{"channel": "shoutrrr:" + id}, true); resp.StatusCode != 200 {
+		t.Fatalf("url lost after rename: %d", resp.StatusCode)
+	}
+}

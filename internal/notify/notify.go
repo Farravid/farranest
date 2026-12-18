@@ -1,4 +1,4 @@
-// Package notify delivers alerts through ntfy and a generic webhook, and sends
+// Package notify delivers alerts through ntfy, a generic webhook and shoutrrr URLs, and sends
 // Farranest's own heartbeat to an external push URL.
 package notify
 
@@ -225,6 +225,9 @@ func (d *Dispatcher) destinations() []outbound.Destination {
 	if n.Heartbeat.URL != "" {
 		out = append(out, outbound.Destination{ID: "heartbeat", Destination: outbound.Host(n.Heartbeat.URL), Purpose: "Latido de Farranest para saber si deja de funcionar", Module: "uptime", Optional: true, Enabled: n.Heartbeat.Enabled, URL: n.Heartbeat.URL})
 	}
+	for _, sh := range n.Shoutrrr {
+		out = append(out, outbound.Destination{ID: "shoutrrr:" + sh.ID, Destination: ShoutrrrScheme(d.Settings.Reveal(sh.URL)), Purpose: "Enviar avisos por " + sh.Name, Module: "uptime", Enabled: sh.Enabled})
+	}
 	return out
 }
 
@@ -236,6 +239,11 @@ func (d *Dispatcher) channels(only string) []Channel {
 	}
 	if (only == "" && cfg.Webhook.Enabled || only == "webhook") && cfg.Webhook.URL != "" {
 		out = append(out, &Webhook{URL: cfg.Webhook.URL, Secret: d.Settings.Reveal(cfg.Webhook.Secret), Out: d.Out, Build: d.Payloads})
+	}
+	for _, sh := range cfg.Shoutrrr {
+		if only == "" && sh.Enabled || only == "shoutrrr:"+sh.ID {
+			out = append(out, &Shoutrrr{ID: sh.ID, URL: d.Settings.Reveal(sh.URL), Out: d.Out})
+		}
 	}
 	return out
 }
