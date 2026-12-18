@@ -287,6 +287,7 @@ func init() {
 		"the user no longer exists":                                      "el usuario ya no existe",
 		"the webhook":                                                    "el webhook",
 		"this route is a live stream; it cannot be called from inside":                  "esta ruta es un flujo en vivo; no se puede llamar desde dentro",
+		"revert \"%s\" from %s to %s":                                                   "revertir «%s» de %s a %s",
 		"update \"%s\" from %s to %s":                                                   "actualizar «%s» de %s a %s",
 		"update \"%s\" from %s to %s (%s)":                                              "actualizar «%s» de %s a %s (%s)",
 		"update \"%s\" from %s to %s (%s, high risk)":                                   "actualizar «%s» de %s a %s (%s, riesgo alto)",

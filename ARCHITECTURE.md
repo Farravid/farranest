@@ -1319,11 +1319,11 @@ el commit para que git siga diciendo la verdad.
 | GET | `/api/v1/updates?state=` → `UpdateItem[]` | `read` |
 | GET | `/api/v1/updates/{containerId}` → `UpdateItem + {history: UpdateRun[]}` | `read` |
 | PUT | `/api/v1/updates/{containerId}/policy` `{kind, constraint, pattern, auto, minAgeDays, verifySeconds}` | `admin`, solo sesión de persona |
-| POST | `/api/v1/updates/{containerId}/apply` `{tag?}` → `UpdateRun` (202 aprobación si es de alto riesgo o major pedido por una clave) | `update` |
+| POST | `/api/v1/updates/{containerId}/apply` `{tag?}` → `UpdateRun` (202 aprobación si es de alto riesgo o major pedido por una clave; sin tag, la aprobación guarda el que vio la persona) | `update` |
 | POST | `/api/v1/updates/{containerId}/skip` `{tag}` | `admin` |
 | POST | `/api/v1/updates/check` | `admin` |
 | GET | `/api/v1/updates/runs?container=&limit=` · `/updates/runs/{id}` | `read` |
-| POST | `/api/v1/updates/runs/{id}/revert` → `UpdateRun` | `update` |
+| POST | `/api/v1/updates/runs/{id}/revert` → `UpdateRun` (202 aprobación con el mismo filtro que `apply` si lo pide una clave) | `update` |
 | GET/PUT | `/api/v1/settings/updates` | `read` / `admin` (PUT solo con sesión de persona) |
 | GET | `/api/v1/widgets/updates` → `{available, awaiting, inProgress, items: UpdateItem[]}` | `read` |
 

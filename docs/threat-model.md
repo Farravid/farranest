@@ -338,7 +338,9 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   the prompt is fixed, the response is validated against a schema and the AI can only
   raise the risk. No AI output triggers an action.
 - **A person approves what is risky**: majors and medium or high risk requested
-  by a key stay pending, like anything destructive.
+  by a key stay pending, like anything destructive. The same gate applies when
+  a key reverts an update (going back is a version change too), and an approval
+  asked without a tag stores the version the person is shown.
 - **Registries**: querying them is an outgoing connection that the person turns on;
   credentials are encrypted; a 429 is not an alert.
 

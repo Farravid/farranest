@@ -695,7 +695,7 @@ var Tools = []tool{
 			return call{Method: "POST", Path: "/api/v1/updates/" + url.PathEscape(a.str("container")) + "/apply", Body: map[string]any{"tag": a.str("tag")}}
 		}},
 	{Name: "revert_update", Title: "Revert update", Scopes: update, Effect: true,
-		Description: "Returns a container to the version an earlier update started from, by the same path (a new commit in Git, or in place). The version it leaves behind is not applied again on its own.",
+		Description: "Returns a container to the version an earlier update started from, by the same path (a new commit in Git, or in place). The version it leaves behind is not applied again on its own. Going back over a major, a pinned image or a database beyond a patch returns 202 with an approval pending from a person.",
 		Params:      []param{{Name: "runId", Type: "integer", Desc: "Update id (from get_update or list_updates).", Required: true, Min: 1}},
 		Build: func(a args) call {
 			return call{Method: "POST", Path: "/api/v1/updates/runs/" + id(a, "runId") + "/revert"}

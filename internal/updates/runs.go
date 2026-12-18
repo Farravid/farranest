@@ -268,16 +268,8 @@ func (m *Manager) Apply(ctx context.Context, id, tag string, actor Actor, person
 		return Run{}, &ApplyError{"nothing_to_apply", "There is no new version to apply"}
 	}
 	if !person && actor.Kind != "system" {
-		// A key gets no more than Farranest alone: a pinned image and a database
-		// above a patch wait for a person too.
-		ref, _ := upd.ParseImageRef(it.Image)
-		switch {
-		case it.Strategy.Kind == "pinned":
-			return Run{}, &ApplyError{"approval_required", "This image is pinned: changing it needs a person's approval"}
-		case m.isDB(ref) && change != "digest" && change != "patch":
-			return Run{}, &ApplyError{"approval_required", fmt.Sprintf("This is a database: a %s needs a person's approval", changeWord(change))}
-		case keyNeedsPerson(a, change):
-			return Run{}, &ApplyError{"approval_required", fmt.Sprintf("This change (%s, %s) needs a person's approval", changeWord(change), riskWord(a))}
+		if err := m.keyGate(it, change, a); err != nil {
+			return Run{}, err
 		}
 	}
 	run, err := m.start(ctx, it, to, a, notes, change, actor, nil, 0)
@@ -285,6 +277,21 @@ func (m *Manager) Apply(ctx context.Context, id, tag string, actor Actor, person
 		m.correctHeld(ctx, it, to.Tag, actor, run.ID)
 	}
 	return run, err
+}
+
+// keyGate: a key gets no more than Farranest alone: a pinned image and a
+// database above a patch wait for a person too.
+func (m *Manager) keyGate(it *Item, change string, a *upd.Assessment) error {
+	ref, _ := upd.ParseImageRef(it.Image)
+	switch {
+	case it.Strategy.Kind == "pinned":
+		return &ApplyError{"approval_required", "This image is pinned: changing it needs a person's approval"}
+	case m.isDB(ref) && change != "digest" && change != "patch":
+		return &ApplyError{"approval_required", fmt.Sprintf("This is a database: a %s needs a person's approval", changeWord(change))}
+	case keyNeedsPerson(a, change):
+		return &ApplyError{"approval_required", fmt.Sprintf("This change (%s, %s) needs a person's approval", changeWord(change), riskWord(a))}
+	}
+	return nil
 }
 
 // correctHeld: a person (or a key they approved) applies a version the
@@ -316,7 +323,10 @@ func changeWord(change string) string {
 
 // Revert starts a new run back to the version a past run started from
 // ("Revert to this version"), by the same path (commit or in place).
-func (m *Manager) Revert(ctx context.Context, runID int64, actor Actor) (Run, error) {
+// person: as in Apply. Going back is a version change like any other (the
+// old version on data the new one migrated can break it), so a key gets the
+// same gate.
+func (m *Manager) Revert(ctx context.Context, runID int64, actor Actor, person bool) (Run, error) {
 	old, err := m.Run(ctx, runID)
 	if err != nil {
 		return Run{}, err
@@ -334,6 +344,11 @@ func (m *Manager) Revert(ctx context.Context, runID int64, actor Actor) (Run, er
 	change := "digest"
 	if old.From.Tag != it.CurrentTag {
 		change = m.Classify(it.CurrentTag, old.From.Tag)
+	}
+	if !person && actor.Kind != "system" {
+		if err := m.keyGate(it, change, nil); err != nil {
+			return Run{}, err
+		}
 	}
 	if change != "digest" {
 		// Going back on purpose: don't bring the version left behind again by itself.

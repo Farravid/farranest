@@ -407,7 +407,7 @@ func TestComposeSameTagPullsAndRevertRetags(t *testing.T) {
 	if runs[0].Mode != "compose" || runs[0].State != RSucceeded {
 		t.Fatalf("%+v", runs[0])
 	}
-	if _, err := m.Revert(ctx, runs[0].ID, Actor{Name: "sam", Kind: "user"}); err != nil {
+	if _, err := m.Revert(ctx, runs[0].ID, Actor{Name: "sam", Kind: "user"}, true); err != nil {
 		t.Fatal(err)
 	}
 	runs = runsOf(t, m, 2)
