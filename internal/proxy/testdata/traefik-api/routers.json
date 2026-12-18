@@ -2,7 +2,7 @@
   {
     "entryPoints": ["websecure"],
     "middlewares": ["authelia@docker"],
-    "service": "grafana@docker",
+    "service": "grafana",
     "rule": "Host(`grafana.apps.home.arpa`)",
     "tls": {"options": "default"},
     "status": "enabled",
@@ -12,7 +12,7 @@
   },
   {
     "entryPoints": ["websecure"],
-    "service": "jellyfin@docker",
+    "service": "jellyfin",
     "rule": "Host(`jellyfin.home.arpa`) || Host(`cine.home.arpa`)",
     "tls": {"options": "default"},
     "status": "enabled",
