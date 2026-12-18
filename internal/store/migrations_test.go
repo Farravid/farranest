@@ -1,35 +1,163 @@
 package store
 
-import "testing"
+import (
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"testing"
+)
 
-// 0015 on a database from before: a machine a person edited keeps its name,
-// one only Farranest touched takes the agent's hostname from now on.
-func TestNameSetFromAudit(t *testing.T) {
-	dir := t.TempDir()
-	s, err := Open(dir)
+// Differences 0001_base.sql has on purpose against the 32 legacy migrations
+// (testdata/legacy), as "table.column": columns no query reads or writes.
+var removedOnPurpose = map[string]bool{
+	"update_policies.pre_runbook": true,
+}
+
+var (
+	reComment = regexp.MustCompile(`--[^\n]*`)
+	reSpace   = regexp.MustCompile(`\s+`)
+	reCheck   = regexp.MustCompile(`CHECK\s*\([^()]*(?:\([^()]*\)[^()]*)*\)`)
+)
+
+func norm(s string) string {
+	return strings.TrimSpace(reSpace.ReplaceAllString(reComment.ReplaceAllString(s, ""), " "))
+}
+
+// describe reduces a schema to a set of facts that does not depend on column
+// order, whitespace, comments or how a column got there (CREATE or ALTER).
+func describe(t *testing.T, db *sql.DB) map[string]bool {
+	t.Helper()
+	facts := map[string]bool{}
+	rows, err := db.Query(`SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND sql IS NOT NULL`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{
-		`ALTER TABLE machines DROP COLUMN name_set`,
-		`DELETE FROM schema_migrations WHERE name='0015_machines_name_set.sql'`,
-		`INSERT INTO machines(id,name,status_since,created_at) VALUES(1,'63edecb62933',0,0),(2,'Servidor',0,0)`,
-		`INSERT INTO audit(at,actor,actor_kind,action,target) VALUES(0,'sistema','system','machine.update','machine:1'),(0,'sam','user','machine.update','machine:2')`,
-	} {
-		if _, err := s.DB.Exec(q); err != nil {
-			t.Fatalf("%s: %v", q, err)
+	type obj struct{ typ, name, tbl, sql string }
+	var objs []obj
+	for rows.Next() {
+		var o obj
+		if err := rows.Scan(&o.typ, &o.name, &o.tbl, &o.sql); err != nil {
+			t.Fatal(err)
+		}
+		objs = append(objs, o)
+	}
+	rows.Close()
+	for _, o := range objs {
+		switch o.typ {
+		case "index":
+			facts["index "+o.name+": "+norm(o.sql)] = true
+		case "table":
+			facts["table "+o.name] = true
+			for _, c := range reCheck.FindAllString(norm(o.sql), -1) {
+				facts["check "+o.name+": "+c] = true
+			}
+			if strings.Contains(strings.ToUpper(o.sql), "WITHOUT ROWID") {
+				facts["without rowid "+o.name] = true
+			}
+			cols, err := db.Query(fmt.Sprintf(`SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info('%s')`, o.name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for cols.Next() {
+				var n, typ string
+				var nn, pk int
+				var d sql.NullString
+				if err := cols.Scan(&n, &typ, &nn, &d, &pk); err != nil {
+					t.Fatal(err)
+				}
+				facts[fmt.Sprintf("column %s.%s %s notnull=%d default=%q pk=%d", o.name, n, typ, nn, d.String, pk)] = true
+			}
+			cols.Close()
+			fks, err := db.Query(fmt.Sprintf(`SELECT "from", "table", "to", on_delete FROM pragma_foreign_key_list('%s')`, o.name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for fks.Next() {
+				var a, b, c, d string
+				if err := fks.Scan(&a, &b, &c, &d); err != nil {
+					t.Fatal(err)
+				}
+				facts[fmt.Sprintf("fk %s.%s -> %s.%s on delete %s", o.name, a, b, c, d)] = true
+			}
+			fks.Close()
 		}
 	}
-	s.Close()
-	if s, err = Open(dir); err != nil {
+	return facts
+}
+
+func openRaw(t *testing.T) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+// The squashed base must be the schema the 32 legacy migrations produced, minus
+// what removedOnPurpose lists.
+func TestBaseSchemaMatchesLegacy(t *testing.T) {
+	legacy := openRaw(t)
+	files, err := filepath.Glob("testdata/legacy/*.sql")
+	if err != nil || len(files) != 32 {
+		t.Fatalf("want 32 legacy migrations, got %d (%v)", len(files), err)
+	}
+	sort.Strings(files)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := legacy.Exec(string(b)); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+	}
+	base := openRaw(t)
+	b, err := os.ReadFile("migrations/0001_base.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := base.Exec(string(b)); err != nil {
+		t.Fatal(err)
+	}
+
+	want, got := describe(t, legacy), describe(t, base)
+	for f := range want {
+		if got[f] {
+			continue
+		}
+		// a removed column takes its column fact and the indexes' text with it
+		allowed := false
+		for r := range removedOnPurpose {
+			if strings.HasPrefix(f, "column "+r+" ") {
+				allowed = true
+			}
+		}
+		if !allowed {
+			t.Errorf("missing in base: %s", f)
+		}
+	}
+	for f := range got {
+		if !want[f] {
+			t.Errorf("extra in base: %s", f)
+		}
+	}
+}
+
+func TestOpenAppliesBase(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	for id, want := range map[int]bool{1: false, 2: true} {
-		var set bool
-		if err := s.DB.QueryRow(`SELECT name_set FROM machines WHERE id=?`, id).Scan(&set); err != nil || set != want {
-			t.Fatalf("machine %d: name_set %v (%v)", id, set, err)
-		}
+	var n int
+	if err := s.DB.QueryRow(`SELECT count(*) FROM schema_migrations WHERE name='0001_base.sql'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("0001_base.sql not recorded: %d %v", n, err)
 	}
 }
 

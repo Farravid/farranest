@@ -6,7 +6,7 @@ CREATE TABLE agent_versions (
   agent    TEXT NOT NULL,             -- perfiles.Profile.ID
   version  INTEGER NOT NULL,
   criterio TEXT NOT NULL DEFAULT '',  -- '' = the original from the binary
-  model    TEXT NOT NULL DEFAULT '',  -- JSON perfiles.Model (key sealed); '' = Ajustes › IA
+  model    TEXT NOT NULL DEFAULT '',  -- JSON perfiles.Model (key sealed); '' = Settings › AI
   by       TEXT NOT NULL,
   at       INTEGER NOT NULL,
   note     TEXT NOT NULL DEFAULT '',

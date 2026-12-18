@@ -24,7 +24,7 @@ CREATE INDEX incident_diagnoses_at ON incident_diagnoses(at);
 
 -- Spend on paid models (Anthropic, or a server outside home): the tokens each
 -- call took as the server reports them, and a monthly budget per agent
--- (0 = no limit). Over the budget, the agent uses Ajustes › IA if that is at
+-- (0 = no limit). Over the budget, the agent uses Settings › AI if that is at
 -- home, or Farranest's rules.
 ALTER TABLE agent_activity ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE agent_activity ADD COLUMN paid INTEGER NOT NULL DEFAULT 0;

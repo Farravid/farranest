@@ -1,4 +1,4 @@
--- Phase 6: the in-panel AI chat (ARCHITECTURE.md, «Fase 6: Chat con IA»).
+-- Phase 6: the in-panel AI chat (ARCHITECTURE.md, «Chat»).
 -- Conversations belong to one person; nobody else reads them.
 CREATE TABLE chat_conversations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

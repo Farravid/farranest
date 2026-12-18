@@ -1,4 +1,4 @@
--- Phase 7: the homelab map (ARCHITECTURE.md, «Fase 7: Mapa del homelab»).
+-- Phase 7: the homelab map (ARCHITECTURE.md, «Homelab map diagrams»).
 -- The last map, so a restart doesn't count everything as new.
 CREATE TABLE homelab_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -7,7 +7,7 @@ CREATE TABLE homelab_state (
   built_at INTEGER NOT NULL
 );
 
--- What changed, for «qué ha cambiado desde ayer» (30 days).
+-- What changed, for «what changed since yesterday» (30 days).
 CREATE TABLE homelab_changes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at INTEGER NOT NULL,

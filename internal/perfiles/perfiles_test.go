@@ -212,42 +212,6 @@ func TestStore(t *testing.T) {
 	}
 }
 
-// Migration 0027: the chat's versions are the asistente's; those of the
-// merged agents are kept aside, out of the merged ones.
-func TestMigrationOfOldAgents(t *testing.T) {
-	dir := t.TempDir()
-	st, err := store.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	st.DB.Exec(`DELETE FROM schema_migrations WHERE name='0027_agentes_actividad.sql'`)
-	for _, q := range []string{`DROP TABLE agent_activity`, `DROP TABLE agent_corrections`, `ALTER TABLE agent_versions DROP COLUMN autonomy`,
-		`INSERT INTO agent_versions(agent,version,criterio,by,at) VALUES('chat',1,'Habla poco.','alex',1),('riesgo',1,'Todo es high.','alex',1),('actualizaciones',1,'Siempre esperar.','alex',1)`} {
-		if _, err := st.DB.Exec(q); err != nil {
-			t.Fatal(q, err)
-		}
-	}
-	st.Close()
-	st, err = store.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &Store{DB: st.DB}
-	if err := s.Load(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if c := s.Current("asistente"); c.Criterio != "Habla poco." || c.Autonomy != Propone {
-		t.Fatalf("asistente: %+v", c)
-	}
-	if c := s.Current("actualizaciones"); c.Version != 0 || s.System("actualizaciones", "riesgo") != Default("actualizaciones", "riesgo") {
-		t.Fatalf("actualizaciones: %+v", c)
-	}
-	if c := s.Current("retirado:riesgo"); c.Criterio != "Todo es high." {
-		t.Fatalf("kept aside: %+v", c)
-	}
-}
-
 func TestActivity(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)

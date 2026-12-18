@@ -1,4 +1,4 @@
--- Phase 5: container updates (ARCHITECTURE.md, «Fase 5: Actualizaciones»).
+-- Phase 5: container updates (ARCHITECTURE.md, «Container updates»).
 
 -- A person's choices per container: strategy override, hook, verification,
 -- skipped tag. Absent row = everything inferred.
@@ -8,7 +8,7 @@ CREATE TABLE update_policies (
   pre_runbook TEXT NOT NULL DEFAULT '',
   verify_seconds INTEGER NOT NULL DEFAULT 0, -- 0 = settings default
   skip_tag TEXT NOT NULL DEFAULT '',
-  review_id INTEGER,                   -- open «¿Aplicar?» review item, if any
+  review_id INTEGER,                   -- open «Apply?» review item, if any
   review_tag TEXT NOT NULL DEFAULT ''
 );
 
