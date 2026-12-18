@@ -77,9 +77,10 @@ services:
       farranest.self: "true"
 
   # Docker reading. Farranest never mounts docker.sock.
-  # Read-only (containers, images, events). CONTAINERS=1 also allows
-  # GET /containers/{id}/logs, which the "logs" permission and the agents webhook use,
-  # and GET /containers/{id}/json, which carries every container's environment
+  # Read-only (containers, images, events). ALLOW_LOGS=1 opens
+  # GET /containers/{id}/logs, which the "logs" permission and the agents webhook use
+  # (without it linuxserver's proxy answers 403 even with CONTAINERS=1).
+  # CONTAINERS=1 also opens GET /containers/{id}/json, which carries every container's environment
   # (passwords): Farranest's HTTP, TCP and TLS monitors can't connect to any of
   # these proxies.
   socket-proxy:
@@ -89,6 +90,7 @@ services:
     tmpfs: [/run]
     environment:
       CONTAINERS: 1
+      ALLOW_LOGS: 1
       IMAGES: 1
       EVENTS: 1
       INFO: 1
