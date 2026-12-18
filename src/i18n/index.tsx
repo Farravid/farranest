@@ -8,7 +8,14 @@ const dicts: Record<Lang, Record<Key, string>> = { es, en }
 
 function initialLang(): Lang {
   const v = localStorage.getItem('farranest.lang') ?? navigator.language.slice(0, 2)
-  return v === 'en' ? 'en' : 'es'
+  const l: Lang = v === 'es' ? 'es' : 'en'
+  setLangCookie(l)
+  return l
+}
+
+// The server reads this cookie to translate the messages it generates.
+function setLangCookie(l: Lang) {
+  document.cookie = `farranest_lang=${l}; path=/; max-age=31536000; SameSite=Strict`
 }
 
 export type T = (key: Key, vars?: Record<string, string | number>) => string
@@ -93,13 +100,14 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(initialLang)
   const setLang = useCallback((l: Lang) => {
     localStorage.setItem('farranest.lang', l)
+    setLangCookie(l)
     document.documentElement.lang = l
     setLangState(l)
   }, [])
   const value = useMemo<Ctx>(() => {
     const d = dicts[lang]
     const t: T = (key, vars) => {
-      let s = d[key] ?? es[key] ?? key
+      let s = d[key] ?? en[key] ?? key
       if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v))
       return s
     }

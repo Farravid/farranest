@@ -1772,7 +1772,7 @@ export const es = {
   "rp.restoreN": "Restaurar {n} seleccionados",
   "rp.restore": "Restaurar",
   "rp.restoreTitle": "¿Restaurar {n} rutas?",
-  "rp.restoreBody": "Se restauran en una carpeta nueva de /var/lib/farranest/restores en {machine}, nunca encima de los originales. Desde ahí las copias tú donde haga falta.",
+  "rp.restoreBody": "Se restauran en una carpeta nueva de /var/restores en {machine}, nunca encima de los originales. Desde ahí las copias tú donde haga falta.",
   "rp.restoreStarted": "Restaurando en segundo plano",
   "rp.restores": "Restauraciones",
   "rp.restoredTo": "En {target}: {n} ficheros, {b}",
@@ -2195,4 +2195,8 @@ export const es = {
   'nf.body': 'No hay nada en',
   'nf.goSection': 'Ir a {section}',
   'nf.back': 'Volver atrás',
+  // Server-generated texts (branch textos-servidor)
+  'review.addedOne': "Farranest ha añadido 1 cosa",
+  'settings.serverLanguage': 'Idioma de los avisos',
+  'settings.serverLanguageHint': 'Los avisos, resúmenes y respuestas de la IA que salen de la web usan este idioma. La web sigue la elección de cada persona.',
 }

@@ -1774,7 +1774,7 @@ export const en: Record<keyof typeof es, string> = {
   "rp.restoreN": "Restore {n} selected",
   "rp.restore": "Restore",
   "rp.restoreTitle": "Restore {n} paths?",
-  "rp.restoreBody": "They are restored into a new folder in /var/lib/farranest/restores on {machine}, never over the originals. From there you copy them wherever needed.",
+  "rp.restoreBody": "They are restored into a new folder in /var/restores on {machine}, never over the originals. From there you copy them wherever needed.",
   "rp.restoreStarted": "Restoring in the background",
   "rp.restores": "Restores",
   "rp.restoredTo": "In {target}: {n} files, {b}",
@@ -2197,4 +2197,8 @@ export const en: Record<keyof typeof es, string> = {
   'nf.body': 'Nothing lives at',
   'nf.goSection': 'Go to {section}',
   'nf.back': 'Go back',
+  // Server-generated texts (branch textos-servidor)
+  'review.addedOne': "Farranest added 1 thing",
+  'settings.serverLanguage': 'Language of notices',
+  'settings.serverLanguageHint': 'Notices, digests and AI answers that leave the web use this language. The web follows each person’s own choice.',
 }

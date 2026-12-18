@@ -20,6 +20,17 @@ type General struct {
 	PublicURL       string `json:"publicUrl"`
 	Timezone        string `json:"timezone"`
 	SelfCheckTarget string `json:"selfCheckTarget"` // host:port Farranest dials to tell its own network failure from a service failure
+	// Language of what Farranest writes outside the web (notices, digests,
+	// AI answers): "en" or "es". The web follows each person's own choice.
+	Language string `json:"language"`
+}
+
+// Lang is Language with the default applied: English unless set to Spanish.
+func (g General) Lang() string {
+	if g.Language == "es" {
+		return "es"
+	}
+	return "en"
 }
 
 type Weather struct {
@@ -258,7 +269,7 @@ type ReleaseNotesConf struct {
 	GitHubToken string `json:"githubToken,omitempty"` // sealed
 }
 
-// Updates is phase 5 (ARCHITECTURE.md, «Fase 5: Actualizaciones»). Off by
+// Updates is phase 5 (ARCHITECTURE.md, "Phase 5: Updates"). Off by
 // default: checking registries is an outbound connection a person turns on.
 type Updates struct {
 	Enabled              bool             `json:"enabled"`
@@ -297,8 +308,8 @@ type Setup struct {
 	Completed bool `json:"completed"`
 }
 
-// Pilot is the autopilot's policy (ARCHITECTURE.md, «Fase 8: Piloto
-// automático»). Only a person changes it, from the web.
+// Pilot is the autopilot's policy (ARCHITECTURE.md, "Phase 8: Autopilot").
+// Only a person changes it, from the web.
 type Pilot struct {
 	Paused          bool              `json:"paused"`
 	MaxPerHour      int               `json:"maxPerHour"`
@@ -364,7 +375,7 @@ type All struct {
 
 func Defaults(dockerHost string) All {
 	return All{
-		General:       General{Timezone: "Europe/Berlin"},
+		General:       General{Timezone: "Europe/Berlin", Language: "en"},
 		Weather:       Weather{Units: "metric"},
 		AI:            AI{Conns: []AIConn{}},
 		Auth:          Auth{Proxy: Proxy{Header: "Remote-User"}},

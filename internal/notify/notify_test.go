@@ -2,10 +2,12 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -45,7 +47,7 @@ func TestChannelDownDoesNotDelayTheOthers(t *testing.T) {
 	})
 	d := NewDispatcher(set, outbound.New(), false, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	go d.Run(ctx)
-	for _, title := range []string{"Caído: ntfy", "Caído: AdGuard", "Caído: Kuma"} {
+	for _, title := range []string{"Down: ntfy", "Down: AdGuard", "Down: Kuma"} {
 		d.Send(Notification{Kind: "down", Title: title, Severity: SeverityCritical})
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -54,5 +56,44 @@ func TestChannelDownDoesNotDelayTheOthers(t *testing.T) {
 	}
 	if n := got.Load(); n != 3 {
 		t.Fatalf("webhook got %d of 3 notices while ntfy was down", n)
+	}
+}
+
+func TestSendUsesNoticeLanguage(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	titles := make(chan string, 1)
+	ntfy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m struct{ Title string }
+		json.NewDecoder(r.Body).Decode(&m)
+		titles <- m.Title
+	}))
+	defer ntfy.Close()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var key [32]byte
+	box, _ := secrets.New(key)
+	set, err := settings.Load(ctx, st, box, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set.Update(ctx, func(a *settings.All) error {
+		a.General.Language = "es"
+		a.Notifications.Ntfy = settings.Ntfy{Enabled: true, Server: ntfy.URL, Topic: "farranest"}
+		return nil
+	})
+	d := NewDispatcher(set, outbound.New(), false, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	go d.Run(ctx)
+	d.Send(Notification{Kind: "down", Title: "Down: web", Severity: SeverityCritical})
+	select {
+	case got := <-titles:
+		if !strings.Contains(got, "web") || strings.HasPrefix(got, "Down") {
+			t.Errorf("ntfy title = %q, want it in Spanish", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("ntfy got nothing")
 	}
 }

@@ -587,6 +587,14 @@ function Alerts() {
               </>
             )}
           </Field>
+          <Field label={t('settings.serverLanguage')} hint={t('settings.serverLanguageHint')}>
+            {(id, h) => (
+              <select id={id} aria-describedby={h} className="select" value={g.language === 'es' ? 'es' : 'en'} onChange={(e) => gen.setDraft({ ...g, language: e.target.value as Lang })}>
+                <option value="en">English</option>
+                <option value="es">Español</option>
+              </select>
+            )}
+          </Field>
           <Field label={t('settings.selfCheck')} hint={t('set.selfCheckHint')} className="span-2">
             {(id, h) => <input id={id} aria-describedby={h} className="input mono" placeholder="192.0.2.1:53" value={g.selfCheckTarget ?? ''} onChange={(e) => gen.setDraft({ ...g, selfCheckTarget: e.target.value })} />}
           </Field>
