@@ -1,65 +1,64 @@
-import {
-  Activity,
-  ArrowUpCircle,
-  Bot,
-  CalendarClock,
-  House,
-  Info,
-  Lock,
-  LogOut,
-  Menu as MenuIcon,
-  Monitor as MonitorIcon,
-  Moon,
-  Network,
-  Pause,
-  Search,
-  Settings as SettingsIcon,
-  MessageSquare,
-  Sun,
-} from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Activity, Boxes, Ellipsis, Info, LayoutGrid, Lock, LogOut, MessageSquare, Moon, Pause, Search, Server, Settings as SettingsIcon, Sun, User as UserIcon, Workflow, type LucideIcon } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isPreview } from '../api/client'
-import { onLiveEvent, useQuery } from '../api/store'
-import type { PilotStatus, UptimeSummary } from '../api/types'
+import { useQuery } from '../api/store'
+import type { Incident, Monitor, PilotStatus, ReviewItem } from '../api/types'
 import { useI18n } from '../i18n'
+import { openChat } from '../lib/chat'
 import { FarranestMark } from '../lib/icons'
 import { Link } from '../lib/router'
+import { SECTIONS, sectionOf, viewOf, type SectionId } from '../lib/routes'
 import { applyTheme, getThemePref, resolveTheme } from '../lib/theme'
 import { READ_ONLY_NOTE, useSession } from '../session'
 import { ChatDrawer, useChatStatus } from './Chat'
 import { CommandPalette } from './CommandPalette'
-import { openChat } from '../lib/chat'
-import { StatusDot } from './ui'
+import { Menu, StatusDot } from './ui'
 
-const NAV = [
-  { to: '/', icon: House, key: 'nav.home' },
-  { to: '/uptime', icon: Activity, key: 'nav.uptime' },
-  { to: '/machines', icon: MonitorIcon, key: 'nav.machines' },
-  { to: '/updates', icon: ArrowUpCircle, key: 'nav.updates' },
-  { to: '/tasks', icon: CalendarClock, key: 'nav.tasks' },
-  { to: '/agents', icon: Bot, key: 'nav.agents' },
-] as const
+const ICONS: Record<SectionId, LucideIcon> = {
+  overview: LayoutGrid,
+  monitors: Activity,
+  infrastructure: Server,
+  containers: Boxes,
+  automation: Workflow,
+  settings: SettingsIcon,
+}
 
-// Pages to look things up, not to act: below, with Ajustes (4 Dec 2026).
-const NAV_FOOT = [
-  { to: '/network', icon: Network, key: 'nav.network' },
-  { to: '/settings', icon: SettingsIcon, key: 'nav.settings' },
-] as const
-
-function isActive(to: string, path: string) {
-  return to === '/' ? path === '/' : path === to || path.startsWith(to + '/')
+/**
+ * «Need attention» has one definition everywhere (navegacion.md, problem 2): an open incident that no other
+ * incident explains. Incidents on a monitor count under Monitors; the rest (machine thresholds, disks) under
+ * Infrastructure. The top bar shows the sum, so it always equals the two badges added up.
+ */
+export function useAttention() {
+  const incidents = useQuery<Incident[]>('/incidents', 30000)
+  const monitors = useQuery<Monitor[]>('/monitors', 30000)
+  return useMemo(() => {
+    if (!incidents.data || !monitors.data) return null
+    const ids = new Set(monitors.data.map((m) => m.id))
+    const open = incidents.data.filter((i) => !i.endedAt && i.suppressedBy == null)
+    const onMonitors = open.filter((i) => ids.has(i.monitorId))
+    return {
+      total: open.length,
+      monitors: onMonitors.length,
+      infrastructure: open.length - onMonitors.length,
+      down: open.some((i) => i.status === 'down'),
+    }
+  }, [incidents.data, monitors.data])
 }
 
 export function Shell({ path, children }: { path: string; children: ReactNode }) {
   const { t } = useI18n()
   const { boot, user, logout } = useSession()
   const [palette, setPalette] = useState(false)
+  const [more, setMore] = useState(false)
   const [theme, setTheme] = useState(() => resolveTheme(getThemePref()))
-  const { data: sum, reload } = useQuery<UptimeSummary>('/uptime/summary')
+  const attention = useAttention()
+  const review = useQuery<ReviewItem[]>('/review', 30000)
   const { data: pilot } = useQuery<PilotStatus>('/pilot')
-  const [announce, setAnnounce] = useState('')
   const chat = useChatStatus()
-  const onChat = path === '/chat' || path.startsWith('/chat/')
+  const [announce, setAnnounce] = useState('')
+  const section = sectionOf(path)
+  const view = viewOf(section, path)
+  const decisions = review.data?.filter((r) => r.kind === 'approval').length ?? 0
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -73,11 +72,26 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // Announce outages to screen readers as they happen.
-  useEffect(() => onLiveEvent((type) => type === 'incident' && reload()), [reload])
+  // With no saved choice the theme follows the system, also when the system changes while the app is open.
   useEffect(() => {
-    if (sum) setAnnounce(sum.down ? t('global.down', { n: sum.down }) : '')
-  }, [sum?.down]) // eslint-disable-line react-hooks/exhaustive-deps
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const on = () => {
+      if (getThemePref() !== 'system') return
+      applyTheme('system')
+      setTheme(resolveTheme('system'))
+    }
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+
+  useEffect(() => setMore(false), [path])
+
+  // Screen readers hear the count change as it happens.
+  useEffect(() => {
+    if (attention) setAnnounce(attention.total ? countText(attention.total) : '')
+  }, [attention?.total]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const countText = (n: number) => (n === 1 ? t('attention.count1') : t('attention.count', { n }))
 
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark'
@@ -85,15 +99,36 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
     setTheme(next)
   }
 
-  const problems = (sum?.down ?? 0) + (sum?.degraded ?? 0)
-  const globalStatus = !sum ? 'unknown' : sum.down ? 'down' : sum.degraded ? 'degraded' : 'up'
-  const globalText = !sum
-    ? '…'
-    : sum.down
-      ? t(sum.down === 1 ? 'global.down1' : 'global.down', { n: sum.down })
-      : sum.degraded
-        ? t('global.degraded', { n: sum.degraded })
-        : t('global.ok')
+  const badge = (id: SectionId) => (id === 'monitors' ? attention?.monitors : id === 'infrastructure' ? attention?.infrastructure : 0) ?? 0
+  const tone = !attention ? 'unknown' : attention.down ? 'down' : attention.total ? 'degraded' : 'up'
+  const statusText = !attention ? t('attention.checking') : attention.total ? countText(attention.total) : t('attention.none')
+  const isActive = (id: SectionId) => section.id === id
+
+  const navItem = (s: (typeof SECTIONS)[number], cls: string, short = false) => {
+    const I = ICONS[s.id]
+    const n = badge(s.id)
+    return (
+      <Link key={s.id} to={s.to} className={cls} aria-current={isActive(s.id) ? 'page' : undefined}>
+        <I aria-hidden="true" />
+        <span>{t(short ? (`${s.key}Short` as typeof s.key) : s.key)}</span>
+        {n > 0 && (
+          <em className="nav__count" data-tone="alert" aria-label={countText(n)}>
+            {n}
+          </em>
+        )}
+        {s.id === 'overview' && decisions > 0 && (
+          <em className="nav__count" aria-label={t('attention.decisions', { n: decisions })}>
+            {decisions}
+          </em>
+        )}
+        {s.id === 'automation' && pilot?.paused && (
+          <em className="nav__count nav__count--icon" aria-label={t('pilot.paused')} title={t('pilot.paused')}>
+            <Pause size={12} aria-hidden="true" />
+          </em>
+        )}
+      </Link>
+    )
+  }
 
   return (
     <>
@@ -103,114 +138,104 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
       <div className="app">
         <aside className="sidebar" aria-label={t('a11y.mainNav')}>
           <div className="sidebar__inner">
-          <Link to="/" className="brand">
-            <FarranestMark />
-            <span>Farranest</span>
-          </Link>
-          <nav className="nav">
-            {NAV.map((n) => (
-              <Link key={n.to} to={n.to} className="nav__item" aria-current={isActive(n.to, path) ? 'page' : undefined} title={t(n.key)}>
-                <n.icon />
-                <span>{t(n.key)}</span>
-                {n.to === '/uptime' && problems > 0 ? (
-                  <em className="nav__count" aria-label={t('global.problems', { n: problems })}>
-                    {problems}
-                  </em>
-                ) : null}
-                {n.to === '/agents' && pilot?.paused ? (
-                  <em className="nav__count nav__count--paused" aria-label={t('pilot.paused')} title={t('pilot.paused')}>
-                    <Pause size={12} aria-hidden="true" />
-                  </em>
-                ) : null}
-              </Link>
-            ))}
-          </nav>
-          <div className="sidebar__foot">
-            {NAV_FOOT.map((n) => (
-              <Link key={n.to} to={n.to} className="nav__item" aria-current={isActive(n.to, path) ? 'page' : undefined} title={t(n.key)}>
-                <n.icon />
-                <span>{t(n.key)}</span>
-              </Link>
-            ))}
-            <div className="user-chip">
-              <span className="avatar" aria-hidden="true">
-                {user.username.slice(0, 2)}
-              </span>
-              <span className="truncate" style={{ flex: 1 }}>
-                {user.username}
-              </span>
-              <button className="icon-btn" onClick={logout} aria-label={t('action.logout')} title={t('action.logout')}>
-                <LogOut />
-              </button>
-            </div>
-          </div>
+            <Link to="/" className="brand">
+              <FarranestMark />
+              <span>Farranest</span>
+            </Link>
+            <nav className="nav">{SECTIONS.map((s) => navItem(s, 'nav__item'))}</nav>
+            <p className="sidebar__foot num">
+              {boot.demo ? `${t('shell.demo')} · ` : ''}
+              {boot.version}
+            </p>
           </div>
         </aside>
+
+        <header className="topbar">
+          <Link to="/" className="brand topbar__brand" aria-label="Farranest">
+            <FarranestMark />
+          </Link>
+          <button type="button" className="search-trigger" onClick={() => setPalette(true)}>
+            <Search aria-hidden="true" />
+            <span>{t('palette.trigger')}</span>
+            <kbd className="kbd">{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
+          </button>
+          <span className="spacer" />
+          <Link to={attention && attention.monitors === 0 && attention.infrastructure > 0 ? '/infrastructure/machines' : '/monitors?f=problems'} className="global-status" data-tone={tone}>
+            <StatusDot status={tone} />
+            <span>{statusText}</span>
+          </Link>
+          <button type="button" className="icon-btn topbar__search" onClick={() => setPalette(true)} aria-label={t('nav.search')}>
+            <Search />
+          </button>
+          {chat.data?.enabled && (
+            <button type="button" className="icon-btn" onClick={() => openChat()} aria-label={t('chat.open')} title={t('chat.open')}>
+              <MessageSquare />
+            </button>
+          )}
+          <button type="button" className="icon-btn topbar__theme" onClick={toggleTheme} aria-label={theme === 'dark' ? t('theme.toLight') : t('theme.toDark')} title={theme === 'dark' ? t('theme.toLight') : t('theme.toDark')}>
+            {theme === 'dark' ? <Sun /> : <Moon />}
+          </button>
+          <Menu
+            label={t('shell.userMenu', { name: user.username })}
+            triggerClass="avatar-btn"
+            trigger={<span aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</span>}
+            items={[
+              { label: user.username, icon: <UserIcon />, href: '#/settings/account' },
+              { label: t('settings.general'), icon: <SettingsIcon />, href: '#/settings/appearance' },
+              { separator: true, label: '' },
+              { label: t('action.logout'), icon: <LogOut />, onSelect: logout },
+            ]}
+          />
+        </header>
+
         <div className="main">
           {isPreview() && (
-            <div className="preview-banner">
+            <div className="banner">
               <Info />
               <span>{t('preview.banner')}</span>
             </div>
           )}
           {boot.readOnly && (
-            <div className="preview-banner preview-banner--quiet" id={READ_ONLY_NOTE}>
+            <div className="banner banner--quiet" id={READ_ONLY_NOTE}>
               <Lock />
               <span>{t('readOnly.note')}</span>
             </div>
           )}
-          <header className="topbar">
-            <Link to="/" className="brand topbar__brand" aria-label="Farranest">
-              <FarranestMark />
-            </Link>
-            <button className="search-trigger" onClick={() => setPalette(true)}>
-              <Search />
-              <span>{t('palette.trigger')}</span>
-              <span className="kbd">{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}</span>
-              <span className="kbd">K</span>
-            </button>
-            <span className="spacer" />
-            {chat.data?.enabled && !onChat && (
-              <button className="icon-btn" onClick={() => openChat()} aria-label={t('chat.open')} title={t('chat.open')}>
-                <MessageSquare />
-              </button>
-            )}
-            <Link to="/uptime" className="global-status">
-              <StatusDot status={globalStatus} />
-              <span>{globalText}</span>
-            </Link>
-            <button className="icon-btn" onClick={toggleTheme} aria-label={theme === 'dark' ? t('theme.toLight') : t('theme.toDark')}>
-              {theme === 'dark' ? <Sun /> : <Moon />}
-            </button>
-          </header>
+          {section.views && (
+            <nav className="subnav" aria-label={t(section.key)}>
+              {section.views.map((v) => (
+                <Link key={v.to} to={v.to} className="subnav__item" aria-current={view?.to === v.to ? 'page' : undefined}>
+                  {t(v.key)}
+                </Link>
+              ))}
+            </nav>
+          )}
           <main id="main" tabIndex={-1}>
             {children}
           </main>
         </div>
       </div>
+
       <nav className="mobile-nav" aria-label={t('a11y.mainNav')}>
-        <Link to="/" aria-current={path === '/' ? 'page' : undefined}>
-          <House />
-          {t('nav.home')}
-        </Link>
-        <Link to="/uptime" aria-current={isActive('/uptime', path) ? 'page' : undefined}>
-          <Activity />
-          {t('nav.uptimeShort')}
-          {problems > 0 && <em className="nav__count">{problems}</em>}
-        </Link>
-        <button onClick={() => setPalette(true)}>
-          <Search />
-          {t('nav.search')}
+        {SECTIONS.slice(0, 4).map((s) => navItem(s, 'mobile-nav__item', true))}
+        <button type="button" className="mobile-nav__item" aria-expanded={more} aria-current={isActive('automation') || isActive('settings') ? 'page' : undefined} onClick={() => setMore((m) => !m)}>
+          <Ellipsis aria-hidden="true" />
+          <span>{t('nav.more')}</span>
         </button>
-        <Link to="/more" aria-current={['/more', '/settings', '/machines', '/network', '/updates', '/tasks', '/agents'].some((p) => isActive(p, path)) ? 'page' : undefined}>
-          <MenuIcon />
-          {t('nav.more')}
-        </Link>
       </nav>
+      {more && (
+        <>
+          <div className="sheet-scrim" onClick={() => setMore(false)} />
+          <nav className="sheet" aria-label={t('nav.more')}>
+            {SECTIONS.slice(4).map((s) => navItem(s, 'nav__item'))}
+          </nav>
+        </>
+      )}
+
       <div className="sr-only" aria-live="assertive">
         {announce}
       </div>
-      {!onChat && chat.data?.enabled && <ChatDrawer />}
+      {chat.data?.enabled && <ChatDrawer />}
       {palette && <CommandPalette onClose={() => setPalette(false)} onToggleTheme={toggleTheme} />}
     </>
   )

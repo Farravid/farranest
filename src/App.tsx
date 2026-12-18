@@ -8,11 +8,11 @@ import { useI18n } from './i18n'
 import { FarranestMark } from './lib/icons'
 import { match, navigate, usePath } from './lib/router'
 import { Login, Setup } from './pages/Auth'
-import { ChatPage } from './pages/Chat'
+import { openChat, setDrawerConversation } from './lib/chat'
 import { AgentDetailPage, AgentsPage } from './pages/Agents'
 import { Home } from './pages/Home'
 import { Maintenance } from './pages/Maintenance'
-import { More, NotFound } from './pages/Misc'
+import { NotFound } from './pages/Misc'
 import { UpdateDetailPage, UpdateRunPage, Updates } from './pages/Updates'
 import { JobDetailPage } from './pages/Backups'
 import { TaskEditorPage, TasksPage } from './pages/Tasks'
@@ -45,8 +45,13 @@ function Splash() {
   )
 }
 
-function Redirect({ to }: { to: string }) {
-  useEffect(() => navigate(to, true), [to])
+/** Chat is a side panel, not a page: /chat and /chat/:id open it over Overview. */
+function OpenChat({ id }: { id: number | null }) {
+  useEffect(() => {
+    if (id != null) setDrawerConversation(id)
+    openChat()
+    navigate('/', true)
+  }, [id])
   return null
 }
 
@@ -55,43 +60,45 @@ function Routes({ path }: { path: string }) {
   const query = useMemo(() => new URLSearchParams(qs ?? ''), [qs])
   let m: Record<string, string> | null
   if (p === '/') return <Home query={query} />
-  if (p === '/uptime') return <UptimeList key={qs} query={query} />
-  if (p === '/uptime/new') return <MonitorEditor query={query} />
-  if (p === '/uptime/maintenance') return <Maintenance query={query} />
-  if (p === '/uptime/incidents') return <Incidents />
-  if ((m = match('/uptime/:id/edit', p))) return <MonitorEditor key={m.id} id={Number(m.id)} query={query} />
-  if ((m = match('/uptime/:id', p))) return <MonitorDetail key={m.id} id={Number(m.id)} />
-  if ((m = match('/settings/:section?', p))) return <Settings section={m.section} />
-  if (p === '/machines') return <Machines />
-  // Piloto and Agentes are one page since 3 Dec 2026; old links and ntfy clicks keep working.
-  if (p === '/pilot') return <Redirect to="/agents" />
-  if (p === '/agents') return <AgentsPage />
-  if ((m = match('/agents/:id', p))) return <AgentDetailPage key={m.id} id={m.id} />
-  // The runbooks page went into Agentes on 4 Dec 2026; a run keeps its page (incidents link to it).
-  if (p === '/runbooks') return <Redirect to="/agents" />
-  if ((m = match('/runbooks/runs/:id', p))) return <RunDetail key={m.id} id={Number(m.id)} />
-  if ((m = match('/machines/:id', p))) return <MachineDetail key={m.id} id={Number(m.id)} query={query} />
+
+  if (p === '/monitors') return <UptimeList key={qs} query={query} />
+  if (p === '/monitors/new') return <MonitorEditor query={query} />
+  if (p === '/monitors/maintenance') return <Maintenance query={query} />
+  if (p === '/monitors/incidents') return <Incidents />
+  if ((m = match('/monitors/:id/edit', p))) return <MonitorEditor key={m.id} id={Number(m.id)} query={query} />
+  if ((m = match('/monitors/:id', p))) return <MonitorDetail key={m.id} id={Number(m.id)} />
+
+  if (p === '/infrastructure/machines') return <Machines />
+  if ((m = match('/infrastructure/machines/:id', p))) return <MachineDetail key={m.id} id={Number(m.id)} query={query} />
+  if (p === '/infrastructure/network') return <NetworkPage key={qs} query={query} />
+  if ((m = match('/infrastructure/network/:mac', p))) return <DeviceDetail key={m.mac} id={m.mac} />
+
+  if (p === '/containers') return <Updates key={qs} query={query} />
+  if (p === '/containers/system') return <Updates key="system" query={SYSTEM_VIEW} />
+  if ((m = match('/containers/system/:id', p))) return <MachinePackagesPage key={m.id} id={Number(m.id)} />
+  if ((m = match('/containers/runs/:id', p))) return <UpdateRunPage key={m.id} id={Number(m.id)} />
+  if ((m = match('/containers/:id/update', p))) return <UpdateDetailPage key={m.id} id={m.id} />
   if ((m = match('/containers/:id', p))) return <ContainerDetail key={m.id} id={m.id} />
-  if (p === '/network') return <NetworkPage key={qs} query={query} />
-  if ((m = match('/network/:mac', p))) return <DeviceDetail key={m.mac} id={m.mac} />
-  if (p === '/updates') return <Updates key={qs} query={query} />
-  if ((m = match('/updates/runs/:id', p))) return <UpdateRunPage key={m.id} id={Number(m.id)} />
-  if ((m = match('/updates/system/:id', p))) return <MachinePackagesPage key={m.id} id={Number(m.id)} />
-  // Copias is the «Copias» filter of Tareas; old links keep working.
-  if (p === '/backups') return <TasksPage key="backup" filter="backup" />
-  if (p === '/tasks') return <TasksPage key={qs} filter={query.get('f')} />
-  if (p === '/tasks/new') return <TaskEditorPage key={qs} plan={query.get('plan') === '1'} />
-  if ((m = match('/tasks/:id/edit', p))) return <TaskEditorPage key={m.id} id={Number(m.id)} />
-  if ((m = match('/jobs/:id', p))) return <JobDetailPage key={m.id} id={Number(m.id)} />
-  if (p === '/repos/new') return <RepoNewPage />
-  if ((m = match('/repos/:id', p))) return <RepoPage key={m.id} id={Number(m.id)} />
-  if ((m = match('/backups/:id', p))) return <JobDetailPage key={m.id} id={Number(m.id)} />
-  if ((m = match('/updates/:id', p))) return <UpdateDetailPage key={m.id} id={m.id} />
-  if (p === '/chat') return <ChatPage id={null} />
-  if ((m = match('/chat/:id', p))) return <ChatPage id={Number(m.id)} />
-  if (p === '/more') return <More />
+
+  if (p === '/automation/tasks') return <TasksPage key={qs} filter={query.get('f')} />
+  if (p === '/automation/tasks/new') return <TaskEditorPage key="new" />
+  if ((m = match('/automation/tasks/:id/edit', p))) return <TaskEditorPage key={m.id} id={Number(m.id)} />
+  if ((m = match('/automation/tasks/:id', p))) return <JobDetailPage key={m.id} id={Number(m.id)} />
+  if (p === '/automation/backups') return <TasksPage key="backup" filter="backup" />
+  if (p === '/automation/backups/new') return <TaskEditorPage key="plan" plan />
+  if (p === '/automation/backups/repos/new') return <RepoNewPage />
+  if ((m = match('/automation/backups/repos/:id', p))) return <RepoPage key={m.id} id={Number(m.id)} />
+  if (p === '/automation/pilot') return <AgentsPage />
+  if ((m = match('/automation/pilot/:id', p))) return <AgentDetailPage key={m.id} id={m.id} />
+  if ((m = match('/automation/activity/runs/:id', p))) return <RunDetail key={m.id} id={Number(m.id)} />
+
+  if ((m = match('/settings/:section?', p))) return <Settings section={m.section} />
+  if (p === '/chat') return <OpenChat id={null} />
+  if ((m = match('/chat/:id', p))) return <OpenChat id={Number(m.id)} />
   return <NotFound />
 }
+
+const SYSTEM_VIEW = new URLSearchParams('v=system')
 
 export function App() {
   const { setLang } = useI18n()

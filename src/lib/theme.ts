@@ -8,7 +8,7 @@ export function getThemePref(): ThemePref {
 
 export function resolveTheme(pref: ThemePref): 'dark' | 'light' {
   if (pref !== 'system') return pref
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
 export function applyTheme(pref: ThemePref) {
@@ -16,5 +16,5 @@ export function applyTheme(pref: ThemePref) {
   else localStorage.setItem(KEY, pref)
   const t = resolveTheme(pref)
   document.documentElement.dataset.theme = t
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#14171d' : '#fafbfc')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#121512' : '#f1f3f0')
 }

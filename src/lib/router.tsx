@@ -1,4 +1,5 @@
 import { useEffect, useState, type AnchorHTMLAttributes } from 'react'
+import { canonical } from './routes'
 
 function current() {
   const h = window.location.hash.replace(/^#/, '')
@@ -6,15 +7,28 @@ function current() {
 }
 
 export function navigate(to: string, replace = false) {
-  if (replace) window.location.replace('#' + to)
-  else window.location.hash = to
+  const target = canonical(to)
+  if (replace) window.location.replace('#' + target)
+  else window.location.hash = target
 }
 
+/** The current path; a legacy URL (bookmark, ntfy click) is replaced by its new route before anything renders. */
 export function usePath() {
-  const [path, setPath] = useState(current)
+  const [path, setPath] = useState(() => {
+    const c = current()
+    const n = canonical(c)
+    if (n !== c) window.location.replace('#' + n)
+    return n
+  })
   useEffect(() => {
     const on = () => {
-      setPath(current())
+      const c = current()
+      const n = canonical(c)
+      if (n !== c) {
+        window.location.replace('#' + n)
+        return
+      }
+      setPath(c)
       window.scrollTo(0, 0)
     }
     window.addEventListener('hashchange', on)
@@ -23,7 +37,7 @@ export function usePath() {
   return path
 }
 
-/** Match "/uptime/:id/edit" against a path; returns params or null. */
+/** Match "/monitors/:id/edit" against a path; returns params or null. */
 export function match(pattern: string, path: string): Record<string, string> | null {
   const p = pattern.split('/').filter(Boolean)
   const a = path.split('?')[0].split('/').filter(Boolean)
@@ -40,5 +54,5 @@ export function match(pattern: string, path: string): Record<string, string> | n
 }
 
 export function Link({ to, ...rest }: { to: string } & AnchorHTMLAttributes<HTMLAnchorElement>) {
-  return <a href={'#' + to} {...rest} />
+  return <a href={'#' + canonical(to)} {...rest} />
 }

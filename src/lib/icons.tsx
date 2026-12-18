@@ -175,16 +175,13 @@ export function ServiceIcon({ icon, name, size = 'md' }: { icon: string; name: s
   )
 }
 
-/** Farranest mark: a lighthouse lantern with two beams. Geometry only. */
+/** The bowl: the nest as two curves, with a dot inside for what is being looked after. */
 export function FarranestMark() {
   return (
-    <svg viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="8" fill="var(--accent-strong)" />
-      <path d="M16 11.5 3.5 7.5v8z" fill="var(--on-accent)" opacity=".35" />
-      <path d="M16 11.5 28.5 7.5v8z" fill="var(--on-accent)" opacity=".35" />
-      <path d="M13.2 9.6h5.6v3.8h-5.6z" fill="var(--on-accent)" />
-      <path d="M13.6 14.4h4.8l1.6 11.1h-8z" fill="var(--on-accent)" />
-      <path d="M12.4 6.6 16 4.5l3.6 2.1v2h-7.2z" fill="var(--on-accent)" />
+    <svg viewBox="0 0 32 32" aria-hidden="true" className="mark-logo">
+      <path d="M3 13c0 8 5.8 14 13 14s13-6 13-14" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" />
+      <path d="M8.5 14.5c0 5 3.3 8.5 7.5 8.5s7.5-3.5 7.5-8.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" opacity="0.55" />
+      <circle cx="16" cy="12" r="4.2" fill="var(--accent)" />
     </svg>
   )
 }

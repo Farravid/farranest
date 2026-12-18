@@ -135,30 +135,33 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
     for (const u of updates ?? [])
       out.push(
         u.available && ['available', 'awaiting_approval', 'scheduled', 'waiting_age'].includes(u.state)
-          ? { id: `u${u.containerId}`, group: t('nav.updates'), label: t('palette.updateTo', { name: u.name, tag: u.available.tag }), hint: t(`upd.change.${u.available.change}`), keywords: `${u.image} update actualizar`, icon: <Ico I={ArrowUpCircle} />, run: go(`/updates/${encodeURIComponent(u.containerId)}`) }
-          : { id: `u${u.containerId}`, group: t('nav.updates'), label: u.name, hint: t(`upd.state.${u.state}`), keywords: `${u.image} ${u.currentTag} versión version`, icon: <Ico I={ArrowUpCircle} />, run: go(`/updates/${encodeURIComponent(u.containerId)}`) },
+          ? { id: `u${u.containerId}`, group: t('nav.containers'), label: t('palette.updateTo', { name: u.name, tag: u.available.tag }), hint: t(`upd.change.${u.available.change}`), keywords: `${u.image} update actualizar`, icon: <Ico I={ArrowUpCircle} />, run: go(`/updates/${encodeURIComponent(u.containerId)}`) }
+          : { id: `u${u.containerId}`, group: t('nav.containers'), label: u.name, hint: t(`upd.state.${u.state}`), keywords: `${u.image} ${u.currentTag} versión version`, icon: <Ico I={ArrowUpCircle} />, run: go(`/updates/${encodeURIComponent(u.containerId)}`) },
       )
     const pages: [string, LucideIcon, string, string?][] = [
-      ['/', House, t('nav.home')],
-      ['/uptime', Activity, t('nav.uptime')],
-      ['/uptime/incidents', Activity, t('uptime.incidents')],
-      ['/uptime/maintenance', CalendarClock, t('uptime.maintenance')],
-      ['/machines', MonitorIcon, t('nav.machines')],
-      ['/network', Network, t('nav.network'), 'lan red dispositivos devices'],
-      ['/settings/network', Network, t('settings.network'), 'subredes subnets scanner'],
-      ['/updates', ArrowUpCircle, t('nav.updates')],
-      ['/updates?v=system', ArrowUpCircle, t('sys.title'), 'apt paquetes packages kernel reinicio reboot unattended'],
-      ['/tasks?f=backup', DatabaseBackup, t('nav.backups'), 'copias backup restic pbs proxmox vzdump snapshot'],
-      ['/tasks', CalendarClock, t('nav.tasks'), 'tareas timers systemd cron programado script'],
-      ['/tasks/new', CalendarClock, t('tk.new'), 'crear tarea script timer'],
-      ['/agents', Bot, t('nav.agents'), `agentes agents ia ai prompt perfil criterio modelo model llm reglas diario ${t('pilot.palette')}`],
-      ['/settings/notifications', Settings, t('settings.notifications'), 'ntfy webhook'],
-      ['/settings/outbound', Globe, t('settings.outbound'), 'airgap aislado'],
+      ['/', House, t('nav.overview'), 'home inicio'],
+      ['/monitors', Activity, t('nav.monitors'), 'uptime disponibilidad'],
+      ['/monitors/incidents', Activity, t('sub.monitors.incidents')],
+      ['/monitors/maintenance', CalendarClock, t('sub.monitors.maintenance')],
+      ['/infrastructure/machines', MonitorIcon, t('sub.infra.machines'), 'máquinas hosts'],
+      ['/infrastructure/network', Network, t('sub.infra.network'), 'lan red dispositivos devices'],
+      ['/containers', Box, t('nav.containers'), 'updates actualizaciones docker'],
+      ['/containers/system', ArrowUpCircle, t('sub.containers.system'), 'apt paquetes packages kernel reinicio reboot unattended'],
+      ['/automation/tasks', CalendarClock, t('sub.automation.tasks'), 'tareas timers systemd cron programado script'],
+      ['/automation/backups', DatabaseBackup, t('sub.automation.backups'), 'copias backup restic pbs proxmox vzdump snapshot'],
+      ['/automation/tasks/new', CalendarClock, t('tk.new'), 'crear tarea script timer'],
+      ['/automation/pilot', Bot, t('sub.automation.pilot'), `agentes agents ia ai prompt perfil criterio modelo model llm reglas diario ${t('pilot.palette')}`],
+      ['/settings/appearance', Settings, t('settings.general'), 'tema theme idioma language'],
       ['/settings/account', Settings, t('settings.account'), 'totp password contraseña'],
-      ['/settings/audit', Settings, t('settings.audit'), 'log registro'],
+      ['/settings/alerts', Settings, t('settings.notifications'), 'ntfy webhook'],
       ['/settings/discovery', Radar, t('settings.discovery'), 'docker systemd proxy caddy traefik nginx'],
-      ['/settings/apikeys', Settings, t('settings.apikeys'), 'api key token hermes n8n agente agent'],
-      ['/settings/api', Settings, t('settings.api'), 'openapi mcp api docs herramientas tools'],
+      ['/settings/scanner', Network, t('settings.network'), 'subredes subnets scanner'],
+      ['/settings/update-policy', Settings, t('settings.updates'), 'git forgejo ventana window'],
+      ['/settings/users', Settings, t('settings.access'), 'oidc usuarios users proxy'],
+      ['/settings/outbound', Globe, t('settings.outbound'), 'airgap aislado'],
+      ['/settings/audit', Settings, t('settings.audit'), 'log registro'],
+      ['/settings/api-keys', Settings, t('settings.apikeys'), 'api key token hermes n8n agente agent'],
+      ['/settings/developers', Settings, t('settings.api'), 'openapi mcp api docs herramientas tools'],
       ['/settings/approvals', Settings, t('settings.approvals'), 'aprobar approve destructive borrar prune'],
     ]
     for (const [to, I, label, kw] of pages)

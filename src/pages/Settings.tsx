@@ -37,42 +37,47 @@ import { UpdatesSettingsSection } from './Updates'
 import { ApiAndMcp, Approvals, McpSnippets } from './SettingsApi'
 import { AiSection } from './AiConnections'
 
-const SECTIONS: { id: string; icon: typeof Bell; key: Key; admin?: boolean }[] = [
-  { id: 'general', icon: Palette, key: 'settings.general' },
-  { id: 'account', icon: UserIcon, key: 'settings.account' },
-  { id: 'notifications', icon: Bell, key: 'settings.notifications', admin: true },
-  { id: 'discovery', icon: Radar, key: 'settings.discovery', admin: true },
-  { id: 'network', icon: Network, key: 'settings.network', admin: true },
-  { id: 'updates', icon: ArrowUpCircle, key: 'settings.updates', admin: true },
-  { id: 'widgets', icon: LayoutGrid, key: 'settings.widgets', admin: true },
-  { id: 'access', icon: ShieldCheck, key: 'settings.access', admin: true },
-  { id: 'outbound', icon: Globe, key: 'settings.outbound' },
-  { id: 'ai', icon: Bot, key: 'settings.ai', admin: true },
-  { id: 'apikeys', icon: KeySquare, key: 'settings.apikeys', admin: true },
-  { id: 'approvals', icon: ShieldAlert, key: 'settings.approvals', admin: true },
-  { id: 'api', icon: Braces, key: 'settings.api' },
-  { id: 'audit', icon: History, key: 'settings.audit' },
+type Group = 'personal' | 'monitoring' | 'security' | 'developers'
+const GROUPS: Group[] = ['personal', 'monitoring', 'security', 'developers']
+
+const SECTIONS: { id: string; group: Group; icon: typeof Bell; key: Key; admin?: boolean }[] = [
+  { id: 'appearance', group: 'personal', icon: Palette, key: 'settings.general' },
+  { id: 'account', group: 'personal', icon: UserIcon, key: 'settings.account' },
+  // Weather lives here until the configurable Overview replaces it (navegacion.md drops the page).
+  { id: 'widgets', group: 'personal', icon: LayoutGrid, key: 'settings.widgets', admin: true },
+  { id: 'alerts', group: 'monitoring', icon: Bell, key: 'settings.notifications', admin: true },
+  { id: 'discovery', group: 'monitoring', icon: Radar, key: 'settings.discovery', admin: true },
+  { id: 'scanner', group: 'monitoring', icon: Network, key: 'settings.network', admin: true },
+  { id: 'update-policy', group: 'monitoring', icon: ArrowUpCircle, key: 'settings.updates', admin: true },
+  { id: 'ai', group: 'monitoring', icon: Bot, key: 'settings.ai', admin: true },
+  { id: 'users', group: 'security', icon: ShieldCheck, key: 'settings.access', admin: true },
+  { id: 'outbound', group: 'security', icon: Globe, key: 'settings.outbound' },
+  // Pending approvals move to the Overview inbox; until it exists they stay reachable here.
+  { id: 'approvals', group: 'security', icon: ShieldAlert, key: 'settings.approvals', admin: true },
+  { id: 'audit', group: 'security', icon: History, key: 'settings.audit' },
+  { id: 'api-keys', group: 'developers', icon: KeySquare, key: 'settings.apikeys', admin: true },
+  { id: 'developers', group: 'developers', icon: Braces, key: 'settings.api' },
 ]
 
-export function Settings({ section = 'general' }: { section?: string }) {
+export function Settings({ section = 'appearance' }: { section?: string }) {
   const { t } = useI18n()
   const { isAdmin } = useSession()
   const visible = SECTIONS.filter((s) => isAdmin || !s.admin)
   const cur = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0]
   const body: Record<string, ReactNode> = {
-    general: <General />,
+    appearance: <General />,
     account: <Account />,
-    notifications: <Notifications />,
+    alerts: <Notifications />,
     discovery: <Discovery />,
-    network: <NetworkSettingsSection />,
-    updates: <UpdatesSettingsSection />,
+    scanner: <NetworkSettingsSection />,
+    'update-policy': <UpdatesSettingsSection />,
     widgets: <Widgets />,
-    access: <Access />,
+    users: <Access />,
     outbound: <OutboundSection />,
     ai: <AiSection />,
-    apikeys: <ApiKeys />,
+    'api-keys': <ApiKeys />,
     approvals: <Approvals />,
-    api: <ApiAndMcp />,
+    developers: <ApiAndMcp />,
     audit: <Audit />,
   }
   return (
@@ -80,12 +85,21 @@ export function Settings({ section = 'general' }: { section?: string }) {
       <PageHeader title={t('nav.settings')} />
       <div className="settings">
         <nav className="settings-nav" aria-label={t('nav.settings')}>
-          {visible.map((s) => (
-            <Link key={s.id} to={`/settings/${s.id}`} aria-current={s.id === cur.id ? 'page' : undefined}>
-              <s.icon />
-              {t(s.key)}
-            </Link>
-          ))}
+          {GROUPS.map((g) => {
+            const items = visible.filter((s) => s.group === g)
+            if (!items.length) return null
+            return (
+              <div key={g} className="settings-nav__group">
+                <h2 className="settings-nav__label">{t(`settings.group.${g}`)}</h2>
+                {items.map((s) => (
+                  <Link key={s.id} to={`/settings/${s.id}`} aria-current={s.id === cur.id ? 'page' : undefined}>
+                    <s.icon />
+                    {t(s.key)}
+                  </Link>
+                ))}
+              </div>
+            )
+          })}
         </nav>
         <div style={{ minWidth: 0 }}>{cur.admin && !isAdmin ? <Forbidden /> : body[cur.id]}</div>
       </div>
