@@ -542,7 +542,7 @@ func TestPausedMonitorOfRemovedContainer(t *testing.T) {
 	}
 }
 
-// An app found by its Cosmos route is its container: removing the container
+// An app found by its proxy route is its container: removing the container
 // archives it after the margin even while the route is still there. A route
 // that leaves the Caddyfile is archived after the same margin, and comes back
 // on its own when the route does (as fast as a container).

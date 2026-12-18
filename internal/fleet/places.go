@@ -118,7 +118,7 @@ func firstWord(s string) string {
 //     gitea): it goes under the shorter one.
 //
 // Only single-container keys are merged by first word, so a multi-container
-// project like stack-photos never swallows an unrelated stack-mongo.
+// project like stack-immich never swallows an unrelated stack-mongo.
 func groupApps(keys map[string]int) map[string]string {
 	out := make(map[string]string, len(keys))
 	words := map[string][]string{}

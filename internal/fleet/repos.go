@@ -30,12 +30,7 @@ var (
 	repoSnap   = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 )
 
-const (
-	repoStale = 24 * time.Hour
-	// Farranest doesn't read repositories while the backups run (02:00–07:00):
-	// Proton closes a session when two use it at once.
-	repoQuietFrom, repoQuietTo = 2, 7
-)
+const repoStale = 24 * time.Hour
 
 // Repo is a repository as the API shows it.
 type Repo struct {
@@ -229,8 +224,7 @@ func (f *Fleet) RefreshRepo(ctx context.Context, id int64) error {
 	return nil
 }
 
-// repoLoop refreshes what is a day old, one repository at a time and never
-// in the backup hours.
+// repoLoop refreshes what is a day old, one repository at a time.
 func (f *Fleet) repoLoop(ctx context.Context) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
@@ -240,25 +234,27 @@ func (f *Fleet) repoLoop(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		if h := f.clock().Hour(); h >= repoQuietFrom && h < repoQuietTo {
-			continue
+		f.refreshStale(ctx)
+	}
+}
+
+// refreshStale reads the repositories whose last read is over a day old.
+func (f *Fleet) refreshStale(ctx context.Context) {
+	rows, err := f.DB.QueryContext(ctx, `SELECT r.id FROM backup_repos r LEFT JOIN repo_cache c ON c.repo=r.id AND c.what='stats' WHERE c.at IS NULL OR c.at<?`,
+		f.clock().Add(-repoStale).UnixMilli())
+	if err != nil {
+		return
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
 		}
-		rows, err := f.DB.QueryContext(ctx, `SELECT r.id FROM backup_repos r LEFT JOIN repo_cache c ON c.repo=r.id AND c.what='stats' WHERE c.at IS NULL OR c.at<?`,
-			f.clock().Add(-repoStale).UnixMilli())
-		if err != nil {
-			continue
-		}
-		var ids []int64
-		for rows.Next() {
-			var id int64
-			if rows.Scan(&id) == nil {
-				ids = append(ids, id)
-			}
-		}
-		rows.Close()
-		for _, id := range ids {
-			f.RefreshRepo(ctx, id)
-		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		f.RefreshRepo(ctx, id)
 	}
 }
 

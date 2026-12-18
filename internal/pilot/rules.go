@@ -149,7 +149,7 @@ func FalseAlarms(list []Incident, monitorID int64, since time.Time) int {
 // GoneAfter is how long something stays missing from its source (a container
 // Docker no longer has, a route the Caddyfile no longer has) before the pilot
 // archives it. Removing an app should take it off Farranest about as fast as
-// adding one puts it there, as in Cosmos. The margin
+// adding one puts it there. The margin
 // only covers a recreate: docker compose up after a pull removes the
 // container for seconds, and its monitor (checked every 60 s) has to see it
 // back before the pilot looks again. Longer absences are archived and come

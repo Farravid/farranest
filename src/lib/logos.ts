@@ -94,7 +94,7 @@ export const LOGOS: Record<string, Logo> = {
   zigbee2mqtt: svg('zigbee2mqtt'),
 }
 
-// Names Farranest stores (image names, compose services, Cosmos routes) that differ
+// Names Farranest stores (image names, compose services, proxy routes) that differ
 // from the logo's slug.
 const ALIASES: Record<string, string> = {
   adguard: 'adguard-home',

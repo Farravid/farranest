@@ -8,7 +8,7 @@ import (
 
 func ptr[T any](v T) *T { return &v }
 
-// The containers the Cosmos routes point at.
+// The containers the proxy routes point at.
 var lab = []fleet.ContainerView{
 	{Name: "vpn", Ports: []string{"5000/tcp", "8080/tcp", "9091/tcp", "9117/tcp", "51413/tcp"}},
 	{Name: "transmission", NetworkMode: "container:vpn", ExposedPorts: []string{"9091/tcp", "51413/tcp"}},

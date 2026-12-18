@@ -78,7 +78,7 @@ func TestReposReadCheckRestore(t *testing.T) {
 	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "pve", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "re", LastSeen: c.now()})
 	p := &resticPeer{}
 	f.AttachPeer(ctx, id, p)
-	r, err := f.CreateRepo(ctx, RepoInput{MachineID: id, Name: "Config del host (nube)", URL: "rclone:remote:backups/host-repo",
+	r, err := f.CreateRepo(ctx, RepoInput{MachineID: id, Name: "Host config", URL: "rclone:remote:backups/host",
 		PasswordFile: "/root/.restic/pass", Lock: "/run/lock/restic-cloud.lock"}, "sam")
 	if err != nil {
 		t.Fatal(err)
@@ -135,5 +135,42 @@ func TestReposReadCheckRestore(t *testing.T) {
 	}
 	if l, _ := f.Repos(ctx); len(l) != 0 {
 		t.Fatalf("deleted: %+v", l)
+	}
+}
+
+// A stale repository is read at any hour: with no Lock, restic's own
+// non-exclusive locks cover concurrent reads.
+func TestReposReadAnyHour(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "host", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "qh", LastSeen: c.now()})
+	p := &resticPeer{}
+	f.AttachPeer(ctx, id, p)
+	r, err := f.CreateRepo(ctx, RepoInput{MachineID: id, Name: "Host config", URL: "rclone:remote:backups/host", PasswordFile: "/root/.restic/pass"}, "sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 150; i++ {
+		if r, _ = f.Repo(ctx, r.ID); r.ReadAt != nil && r.Stats != nil && !r.Refreshing {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if r.ReadAt == nil {
+		t.Fatal("first read never finished")
+	}
+	p.mu.Lock()
+	before := len(p.calls)
+	p.mu.Unlock()
+	// Move the fake clock to 03:00 on a day when the read is a day old.
+	now := c.now()
+	target := time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, now.Location()).Add(48 * time.Hour)
+	c.add(target.Sub(now))
+	f.refreshStale(ctx)
+	p.mu.Lock()
+	after := len(p.calls)
+	p.mu.Unlock()
+	if after <= before {
+		t.Fatalf("stale repository not read at 03:00: %d calls before, %d after", before, after)
 	}
 }

@@ -119,10 +119,6 @@ var loginPortals = []struct{ name, needle string }{
 	{"Pomerium", "pomerium"},
 	{"Keycloak", "kc-form-login"},
 	{"Tinyauth", "tinyauth"},
-	// A route with AuthEnabled sends to https://<domain>/cosmos-ui/openid?…
-	// then to Cosmos's login.
-	{"Cosmos", "/cosmos-ui/openid"},
-	{"Cosmos", "/cosmos-ui/login"},
 }
 
 // detectPortal looks at every address the redirects went through (a portal
@@ -188,14 +184,6 @@ func (c *Checker) HTTP(ctx context.Context, cfg Config) Observation {
 	portal := detectPortal(append(visited, final), body)
 	if portal != "" && strings.Contains(strings.ToLower(cfg.Target), strings.ToLower(portal)) {
 		portal = "" // the check watches the portal itself
-	}
-	// Cosmos sends a route whose app it can't reach (no backend, container
-	// gone) to its own bare /cosmos-ui/ page, with a 307 and then 200 or 400:
-	// never the app, also for a check that accepts a login page.
-	if portal == "" && strings.TrimSuffix(final.Path, "/") == "/cosmos-ui" && !strings.HasPrefix(orig.Path, "/cosmos-ui") {
-		o.Outcome = OutcomeFail
-		o.Message = fmt.Sprintf("Cosmos no llega a la app de esta ruta: responde su propia página (/cosmos-ui/, %d)", code)
-		return o
 	}
 	for _, d := range cfg.DegradedCodes {
 		if d == code {

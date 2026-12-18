@@ -44,11 +44,11 @@ karakeep.home.arpa {
 	reverse_proxy http://127.0.0.1:3110
 }
 sonarr.home.arpa {
-	forward_auth cosmos
+	forward_auth authelia
 	reverse_proxy http://127.0.0.1:8989
 }
 farranest.home.arpa {
-	forward_auth cosmos
+	forward_auth authelia
 	reverse_proxy http://127.0.0.1:8180
 }
 `), 0o644)

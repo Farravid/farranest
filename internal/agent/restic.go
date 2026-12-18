@@ -134,9 +134,7 @@ func (rs *Restic) run(ctx context.Context, repo agentproto.ResticRepo, timeout t
 	id := fmt.Sprintf("%d", time.Now().UnixNano())
 	r := resticRun{Lock: repo.Lock, Timeout: timeout,
 		Out: filepath.Join(rs.Dir, id+".out"), Err: filepath.Join(rs.Dir, id+".err"),
-		Env: []string{"RESTIC_REPOSITORY=" + repo.URL, "RESTIC_PASSWORD_FILE=" + repo.PasswordFile, "HOME=/root",
-			// Proton keeps drafts of cut uploads; without this, rclone fails on them.
-			"RCLONE_PROTONDRIVE_REPLACE_EXISTING_DRAFT=true"}}
+		Env: []string{"RESTIC_REPOSITORY=" + repo.URL, "RESTIC_PASSWORD_FILE=" + repo.PasswordFile, "HOME=/root"}}
 	for _, o := range repo.Options {
 		r.Args = append(r.Args, "-o", o)
 	}
