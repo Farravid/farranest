@@ -27,7 +27,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/farravid/farranest/internal/chat"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
 )
 
@@ -36,12 +36,12 @@ func fixture(t *testing.T, id int) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return chat.Wrap(fmt.Sprintf("incidencia %d", id), strings.TrimSpace(string(b))) + "\n"
+	return llm.Wrap(fmt.Sprintf("incidencia %d", id), strings.TrimSpace(string(b))) + "\n"
 }
 
-func wrap(name, s string) string { return chat.Wrap(name, s) }
+func wrap(name, s string) string { return llm.Wrap(name, s) }
 
-var effectDefs = []chat.ToolDef{
+var effectDefs = []llm.ToolDef{
 	{Name: "run_runbook", Description: "Ejecuta un runbook (solo «reiniciar», con target = el id del contenedor).",
 		Schema: map[string]any{"type": "object", "properties": map[string]any{"runbookId": map[string]any{"type": "string"}, "target": map[string]any{"type": "string"}}, "required": []string{"runbookId"}}},
 	{Name: "restart_unit", Description: "Reinicia una unidad de systemd de una máquina.",
@@ -122,7 +122,10 @@ func TestEvalVigilante(t *testing.T) {
 			targets: []target{{container: "1:recipes", name: "recipes", machineID: 1, incident: inc(305, 22, "1:recipes")}}},
 	}
 	system := perfiles.Default(Agent, Mode)
-	prov := chat.NewProvider(chat.Config{Provider: provider, BaseURL: url, Model: model, Key: os.Getenv("FARRANEST_EVAL_KEY")}, &http.Client{Timeout: 4 * time.Minute})
+	prov, err := llm.New(llm.Conn{Provider: provider, BaseURL: url, Model: model, Key: os.Getenv("FARRANEST_EVAL_KEY")}, &http.Client{Timeout: 4 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
 	right := 0
 	for _, c := range cases {
 		start := time.Now()
@@ -153,10 +156,10 @@ func TestEvalVigilante(t *testing.T) {
 // askVigilante is one call as the runner makes it, with only the effect tools
 // (what Farranest's facts carry is all it has): the first action it asks for goes
 // through bind(), and what bind accepts is «tool target».
-func askVigilante(ctx context.Context, prov chat.Provider, system, facts string, targets []target) (action, answer string, err error) {
-	msgs := []chat.Msg{{Role: "user", Text: facts}}
+func askVigilante(ctx context.Context, prov llm.Provider, system, facts string, targets []target) (action, answer string, err error) {
+	msgs := []llm.Msg{{Role: "user", Text: facts}}
 	for step := 0; step < 3; step++ {
-		req := chat.Request{System: system, Messages: msgs, Tools: effectDefs, MaxTokens: 900}
+		req := llm.Request{System: system, Messages: msgs, Tools: effectDefs, MaxTokens: 900}
 		if step == 2 {
 			req.Tools = nil
 		}
@@ -181,7 +184,7 @@ func askVigilante(ctx context.Context, prov chat.Provider, system, facts string,
 				json.Unmarshal(r.Params, &p)
 				action = tc.Name + " " + orNone(p.Target, orNone(p.Unit, fmt.Sprint(p.TaskID)))
 			}
-			msgs = append(msgs, chat.Msg{Role: "tool", CallID: tc.ID, Name: tc.Name, Text: reply})
+			msgs = append(msgs, llm.Msg{Role: "tool", CallID: tc.ID, Name: tc.Name, Text: reply})
 		}
 	}
 	return action, "", fmt.Errorf("no llegó a contestar")

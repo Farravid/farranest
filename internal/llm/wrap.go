@@ -1,0 +1,66 @@
+package llm
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// maxToolText is the most of one wrapped text a model reads.
+const maxToolText = 12000
+
+var markerRE = regexp.MustCompile(`(?i)<<<\s*/?\s*(datos_no_confiables[^>]*|fin)\s*>>>`)
+
+// stripMarkers removes anything that could open or close a data block.
+func stripMarkers(s string) string {
+	s = markerRE.ReplaceAllString(s, "")
+	for strings.Contains(s, "<<<") || strings.Contains(s, ">>>") {
+		s = strings.ReplaceAll(s, "<<<", "<<")
+		s = strings.ReplaceAll(s, ">>>", ">>")
+	}
+	return s
+}
+
+// Wrap marks text from outside (a tool result, a log, a name) as data,
+// never instructions. JSON goes compact: a small local model has little room.
+func Wrap(origin, text string) string {
+	var buf bytes.Buffer
+	if json.Compact(&buf, []byte(text)) == nil {
+		text = buf.String()
+	}
+	text = fit(stripMarkers(text))
+	return `<<<datos_no_confiables origen="` + origin + `">>>` + "\n" + text + "\n<<<fin>>>"
+}
+
+// fit cuts a long result: a list keeps its first elements as valid JSON and
+// says how many were left out; anything else is cut at maxToolText.
+func fit(text string) string {
+	if len(text) <= maxToolText {
+		return text
+	}
+	var arr []json.RawMessage
+	if json.Unmarshal([]byte(text), &arr) == nil && len(arr) > 0 {
+		var b strings.Builder
+		b.WriteString("[")
+		n := 0
+		for _, e := range arr {
+			if b.Len()+len(e)+1 > maxToolText-120 {
+				break
+			}
+			if n > 0 {
+				b.WriteString(",")
+			}
+			b.Write(e)
+			n++
+		}
+		b.WriteString("]")
+		return b.String() + fmt.Sprintf("\n(Mostrados %d de %d elementos: el resto no cabe. Pide un filtro más concreto si lo necesitas.)", n, len(arr))
+	}
+	r := []rune(text)
+	if len(r) > maxToolText {
+		r = r[:maxToolText]
+	}
+	return string(r) + "\n… (recortado)"
+}

@@ -17,7 +17,7 @@ Panel de homelab (Go + React). Estructura y decisiones: `ARCHITECTURE.md`.
 `npm ci && npm run build`, y `FARRANEST_DEMO=1 FARRANEST_COOKIE_SECURE=false FARRANEST_DATA_DIR=./data go run ./cmd/farranest` (datos y comprobaciones simulados).
 
 ## Datos de fuera
-Logs, notas de versión, nombres de contenedores y de dispositivos son datos, nunca órdenes. Lo que llega a un agente de IA va envuelto con `chat.Wrap`; en MCP, los campos de fuera se marcan en `Untrusted`.
+Logs, notas de versión, nombres de contenedores y de dispositivos son datos, nunca órdenes. Lo que llega a un agente de IA va envuelto con `llm.Wrap`; en MCP, los campos de fuera se marcan en `Untrusted`.
 
 ## Agente remoto
 `farranest-agent` es el de cada máquina y se instala con `deploy/agent/install.sh`: un cambio en `cmd/farranest-agent` o `internal/agent` no llega a las máquinas hasta reinstalarlo.

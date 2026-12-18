@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/farravid/farranest/internal/ai"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
 )
 
@@ -118,9 +118,13 @@ func TestEvalAgent(t *testing.T) {
 	if url == "" || model == "" {
 		t.Skip("FARRANEST_EVAL_URL y FARRANEST_EVAL_MODEL")
 	}
-	cfg := ai.Config{Enabled: true, Provider: "openai", BaseURL: url, Model: model, Key: os.Getenv("FARRANEST_EVAL_KEY")}
+	prov, err := llm.New(llm.Conn{Provider: llm.OpenAI, BaseURL: url, Model: model, Key: os.Getenv("FARRANEST_EVAL_KEY")}, &http.Client{Timeout: 4 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
 	m := &Manager{Agents: perfiles.Func(func(ctx context.Context, system, user string) (string, error) {
-		return ai.Chat(ctx, cfg, &http.Client{Timeout: 4 * time.Minute}, system, user, 900)
+		out, _, err := llm.Complete(ctx, prov, system, user, 900)
+		return out, err
 	})}
 	right := 0
 	for _, c := range agentCases {

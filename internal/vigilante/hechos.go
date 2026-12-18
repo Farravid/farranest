@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/farravid/farranest/internal/chat"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
 )
 
@@ -81,7 +81,7 @@ func (v *Vigilante) jobDetail(ctx context.Context, in *incident) string {
 	if l := j.Last; l != nil {
 		fmt.Fprintf(&b, "  Última ejecución: empezó %s, resultado %s", at(l.Start), l.Result)
 		if l.Result != "ok" && l.Message != "" {
-			b.WriteString(", motivo: " + chat.Wrap("motivo", clip(l.Message, 300)))
+			b.WriteString(", motivo: " + llm.Wrap("motivo", clip(l.Message, 300)))
 		}
 		b.WriteString(".\n")
 	}
@@ -98,7 +98,7 @@ func (v *Vigilante) jobDetail(ctx context.Context, in *incident) string {
 		for _, l := range logs.Lines {
 			ls = append(ls, clip(l.Line, 300))
 		}
-		b.WriteString("  Cola del registro de la tarea:\n" + chat.Wrap("registro de la tarea", strings.Join(ls, "\n")) + "\n")
+		b.WriteString("  Cola del registro de la tarea:\n" + llm.Wrap("registro de la tarea", strings.Join(ls, "\n")) + "\n")
 	}
 	return b.String()
 }
@@ -200,7 +200,7 @@ func (v *Vigilante) history(ctx context.Context, in *incident) string {
 	if len(ls) == 0 {
 		return ""
 	}
-	return "  Las últimas incidencias de este monitor, de la más reciente a la más antigua:\n" + chat.Wrap("historial del monitor", strings.Join(ls, "\n")) + "\n"
+	return "  Las últimas incidencias de este monitor, de la más reciente a la más antigua:\n" + llm.Wrap("historial del monitor", strings.Join(ls, "\n")) + "\n"
 }
 
 func orNone(s, none string) string {

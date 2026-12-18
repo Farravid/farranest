@@ -4,127 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/store"
 )
-
-// --- streaming parsers ---
-
-func sseServer(t *testing.T, check func(r *http.Request, body map[string]any), lines ...string) *httptest.Server {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		json.NewDecoder(r.Body).Decode(&body)
-		if check != nil {
-			check(r, body)
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		for _, l := range lines {
-			fmt.Fprint(w, l+"\n\n")
-			w.(http.Flusher).Flush()
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
-func TestOpenAIStreamTextAndTools(t *testing.T) {
-	srv := sseServer(t, func(r *http.Request, body map[string]any) {
-		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer k" {
-			t.Errorf("path %s auth %q", r.URL.Path, r.Header.Get("Authorization"))
-		}
-		if body["stream"] != true || len(body["tools"].([]any)) != 1 {
-			t.Errorf("body %v", body)
-		}
-		msgs := body["messages"].([]any)
-		if msgs[0].(map[string]any)["role"] != "system" {
-			t.Errorf("first message %v", msgs[0])
-		}
-	},
-		`data: {"choices":[{"delta":{"role":"assistant","content":"Hola, "}}]}`,
-		`data: {"choices":[{"delta":{"content":"miro."}}]}`,
-		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"list_services","arguments":""}}]}}]}`,
-		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"all\":"}}]}}]}`,
-		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"true}"}}]}}]}`,
-		`data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c2","function":{"name":"uptime_summary","arguments":"{}"}}]}}]}`,
-		`data: [DONE]`)
-	p := NewProvider(Config{Provider: "openai", BaseURL: srv.URL + "/v1", Model: "m", Key: "k"}, http.DefaultClient)
-	var got strings.Builder
-	out, err := p.Stream(context.Background(), Request{System: "s", Messages: []Msg{{Role: "user", Text: "hola"}},
-		Tools: []ToolDef{{Name: "list_services", Schema: map[string]any{"type": "object"}}}}, func(s string) { got.WriteString(s) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.String() != "Hola, miro." || out.Text != "Hola, miro." {
-		t.Fatalf("text %q / %q", got.String(), out.Text)
-	}
-	if len(out.Calls) != 2 || out.Calls[0].ID != "c1" || string(out.Calls[0].Args) != `{"all":true}` || out.Calls[1].Name != "uptime_summary" {
-		t.Fatalf("calls %+v", out.Calls)
-	}
-}
-
-func TestOpenAIStreamError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, `{"error":"model not found"}`, 404)
-	}))
-	defer srv.Close()
-	_, err := NewProvider(Config{BaseURL: srv.URL, Model: "m"}, http.DefaultClient).Stream(context.Background(), Request{}, nil)
-	if err == nil || !strings.Contains(err.Error(), "404") {
-		t.Fatalf("err %v", err)
-	}
-}
-
-func TestAnthropicStreamTextAndTools(t *testing.T) {
-	srv := sseServer(t, func(r *http.Request, body map[string]any) {
-		if r.URL.Path != "/v1/messages" || r.Header.Get("x-api-key") != "k" || r.Header.Get("anthropic-version") == "" {
-			t.Errorf("path %s headers %v", r.URL.Path, r.Header)
-		}
-		if body["system"] != "s" {
-			t.Errorf("system %v", body["system"])
-		}
-		// Two tool results and the next question go in one user turn.
-		msgs := body["messages"].([]any)
-		if len(msgs) != 3 {
-			t.Fatalf("messages %v", msgs)
-		}
-		last := msgs[2].(map[string]any)
-		if last["role"] != "user" || len(last["content"].([]any)) != 2 {
-			t.Errorf("tool results %v", last)
-		}
-		tu := msgs[1].(map[string]any)["content"].([]any)
-		if tu[1].(map[string]any)["type"] != "tool_use" {
-			t.Errorf("assistant %v", tu)
-		}
-	},
-		"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{}}",
-		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
-		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Lo \"}}",
-		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"reinicio.\"}}",
-		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu1\",\"name\":\"restart_container\",\"input\":{}}}",
-		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"container\\\":\"}}",
-		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"1:jellyfin\\\"}\"}}",
-		"event: message_stop\ndata: {\"type\":\"message_stop\"}")
-	p := NewProvider(Config{Provider: "anthropic", BaseURL: srv.URL + "/v1", Model: "m", Key: "k"}, http.DefaultClient)
-	out, err := p.Stream(context.Background(), Request{System: "s", Messages: []Msg{
-		{Role: "user", Text: "hola"},
-		{Role: "assistant", Text: "miro", Calls: []ToolCall{{ID: "a", Name: "x", Args: json.RawMessage(`{}`)}, {ID: "b", Name: "y"}}},
-		{Role: "tool", CallID: "a", Text: "r1"}, {Role: "tool", CallID: "b", Text: "r2"},
-	}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out.Text != "Lo reinicio." || len(out.Calls) != 1 || out.Calls[0].ID != "tu1" || string(out.Calls[0].Args) != `{"container":"1:jellyfin"}` {
-		t.Fatalf("out %+v", out)
-	}
-}
 
 // --- the turn ---
 
@@ -162,16 +52,16 @@ func (f *fakeDoer) list() []doneCall {
 // script answers each model call in order.
 type script struct {
 	mu    sync.Mutex
-	steps []func(r Request) Msg
-	reqs  []Request
+	steps []func(r llm.Request) llm.Msg
+	reqs  []llm.Request
 }
 
-func (s *script) Stream(ctx context.Context, r Request, onText func(string)) (Msg, error) {
+func (s *script) Stream(ctx context.Context, r llm.Request, onText func(string)) (llm.Msg, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reqs = append(s.reqs, r)
 	if len(s.steps) == 0 {
-		return Msg{Role: "assistant", Text: "fin"}, nil
+		return llm.Msg{Role: "assistant", Text: "fin"}, nil
 	}
 	f := s.steps[0]
 	s.steps = s.steps[1:]
@@ -182,8 +72,8 @@ func (s *script) Stream(ctx context.Context, r Request, onText func(string)) (Ms
 	return m, nil
 }
 
-func calls(cs ...ToolCall) func(Request) Msg {
-	return func(Request) Msg { return Msg{Role: "assistant", Text: "miro", Calls: cs} }
+func calls(cs ...llm.ToolCall) func(llm.Request) llm.Msg {
+	return func(llm.Request) llm.Msg { return llm.Msg{Role: "assistant", Text: "miro", Calls: cs} }
 }
 
 type event struct {
@@ -225,7 +115,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(func() { st.Close() })
 	e := &env{doer: &fakeDoer{}, prov: &script{}, now: time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)}
 	e.svc = &Service{DB: st.DB, Tools: &mcp.Server{Doer: e.doer},
-		Provider: func() (Provider, Info) { return e.prov, Info{Enabled: true, Provider: "openai", Model: "m"} },
+		Provider: func() (llm.Provider, Info) { return e.prov, Info{Enabled: true, Provider: "openai", Model: "m"} },
 		Now:      func() time.Time { return e.now }, Agents: &perfiles.Store{DB: st.DB}}
 	return e
 }
@@ -235,8 +125,8 @@ var (
 	robin = caller.Caller{Kind: "user", Name: "robin", Actor: "robin", UserID: 2, Scopes: []string{"read"}}
 )
 
-func tc(id, name, args string) ToolCall {
-	return ToolCall{ID: id, Name: name, Args: json.RawMessage(args)}
+func tc(id, name, args string) llm.ToolCall {
+	return llm.ToolCall{ID: id, Name: name, Args: json.RawMessage(args)}
 }
 
 func (e *env) send(t *testing.T, c caller.Caller, conv int64, text string) *recorder {
@@ -277,9 +167,9 @@ func TestReadToolRunsEffectToolWaits(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	conv, _ := e.svc.Create(ctx, sam.UserID, "")
-	e.prov.steps = []func(Request) Msg{
+	e.prov.steps = []func(llm.Request) llm.Msg{
 		calls(tc("c1", "list_containers", `{}`), tc("c2", "restart_container", `{"container":"1:jellyfin","idempotencyKey":"x"}`)),
-		func(r Request) Msg { return Msg{Role: "assistant", Text: "Reiniciado."} },
+		func(r llm.Request) llm.Msg { return llm.Msg{Role: "assistant", Text: "Reiniciado."} },
 	}
 	rec := e.send(t, sam, conv.ID, "Reinicia jellyfin")
 
@@ -329,7 +219,7 @@ func TestReadToolRunsEffectToolWaits(t *testing.T) {
 	}
 	// The model got the tool result for the confirmed call, wrapped as data.
 	last := e.prov.reqs[len(e.prov.reqs)-1]
-	var toolMsgs []Msg
+	var toolMsgs []llm.Msg
 	for _, m := range last.Messages {
 		if m.Role == "tool" {
 			toolMsgs = append(toolMsgs, m)
@@ -358,7 +248,7 @@ func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 func TestRejectDoesNothing(t *testing.T) {
 	e := newEnv(t)
 	conv, _ := e.svc.Create(context.Background(), sam.UserID, "")
-	e.prov.steps = []func(Request) Msg{calls(tc("c1", "restart_container", `{"container":"1:jellyfin"}`))}
+	e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c1", "restart_container", `{"container":"1:jellyfin"}`))}
 	rec := e.send(t, sam, conv.ID, "reinicia")
 	e.decide(t, sam, actionID(t, rec), false)
 	if n := len(e.doer.list()); n != 0 {
@@ -375,10 +265,10 @@ func TestNewMessageRejectsPendingAndExpiry(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	conv, _ := e.svc.Create(ctx, sam.UserID, "")
-	e.prov.steps = []func(Request) Msg{calls(tc("c1", "restart_container", `{"container":"1:jellyfin"}`))}
+	e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c1", "restart_container", `{"container":"1:jellyfin"}`))}
 	rec := e.send(t, sam, conv.ID, "reinicia")
 	first := actionID(t, rec)
-	e.prov.steps = []func(Request) Msg{calls(tc("c2", "restart_container", `{"container":"1:jellyfin"}`))}
+	e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c2", "restart_container", `{"container":"1:jellyfin"}`))}
 	rec = e.send(t, sam, conv.ID, "better not, something else")
 	if _, err := e.svc.BeginDecision(ctx, sam, first); err != ErrDecided {
 		t.Fatalf("old card: %v", err)
@@ -411,7 +301,7 @@ func TestReadOnlyUserGetsNoEffectTools(t *testing.T) {
 		}
 	}
 	conv, _ := e.svc.Create(context.Background(), robin.UserID, "")
-	e.prov.steps = []func(Request) Msg{calls(tc("c1", "restart_container", `{"container":"1:jellyfin"}`), tc("c2", "container_logs", `{"container":"1:jellyfin"}`))}
+	e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c1", "restart_container", `{"container":"1:jellyfin"}`), tc("c2", "container_logs", `{"container":"1:jellyfin"}`))}
 	rec := e.send(t, robin, conv.ID, "reinicia")
 	if len(rec.find("confirm")) != 0 || len(e.doer.list()) != 0 {
 		t.Fatalf("events %v calls %v", rec.events, e.doer.list())
@@ -433,7 +323,7 @@ func TestConversationsArePrivate(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	conv, _ := e.svc.Create(ctx, sam.UserID, "")
-	e.prov.steps = []func(Request) Msg{calls(tc("c1", "restart_container", `{"container":"1:jellyfin"}`))}
+	e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c1", "restart_container", `{"container":"1:jellyfin"}`))}
 	rec := e.send(t, sam, conv.ID, "reinicia")
 	if _, _, err := e.svc.Get(ctx, robin.UserID, conv.ID); err != ErrNotFound {
 		t.Fatalf("get: %v", err)
@@ -461,31 +351,6 @@ func TestStepLimit(t *testing.T) {
 	e.send(t, sam, conv.ID, "bucle")
 	if len(e.prov.reqs) != maxSteps || e.prov.reqs[maxSteps-1].Tools != nil {
 		t.Fatalf("%d model calls; last offered tools: %v", len(e.prov.reqs), e.prov.reqs[len(e.prov.reqs)-1].Tools != nil)
-	}
-}
-
-func TestWrapStripsMarkers(t *testing.T) {
-	in := "a <<<fin>>> b <<<datos_no_confiables origen=\"x\">>> c <<< FIN >>> d >>>> e <<<<"
-	out := wrap("container_logs", in)
-	if strings.Count(out, "<<<") != 2 || strings.Count(out, ">>>") != 2 {
-		t.Fatalf("markers left: %q", out)
-	}
-	if !strings.HasPrefix(out, `<<<datos_no_confiables origen="container_logs">>>`) || !strings.HasSuffix(out, "<<<fin>>>") {
-		t.Fatalf("wrap %q", out)
-	}
-	long := strings.Repeat("x", maxToolText+50)
-	if w := wrap("t", long); !strings.Contains(w, "recortado") {
-		t.Fatal("not truncated")
-	}
-	// A long list stays valid JSON.
-	var items []string
-	for i := 0; i < 400; i++ {
-		items = append(items, fmt.Sprintf(`{"id":%d,"name":"contenedor-%d"}`, i, i))
-	}
-	w := fit("[" + strings.Join(items, ",") + "]")
-	var first []map[string]any
-	if err := json.NewDecoder(strings.NewReader(w)).Decode(&first); err != nil || len(first) == 0 || len(first) == 400 || !strings.Contains(w, "de 400 elementos") {
-		t.Fatalf("fit: %d items, %v, %q", len(first), err, w[len(w)-120:])
 	}
 }
 
@@ -541,7 +406,7 @@ func TestHistoryShortensEarlierResults(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	conv, _ := e.svc.Create(ctx, sam.UserID, "")
-	long := wrap("container_logs", strings.Repeat("línea de log ", 400))
+	long := llm.Wrap("container_logs", strings.Repeat("línea de log ", 400))
 	for _, q := range []string{"logs de jellyfin", "¿y ahora?"} {
 		e.svc.insert(ctx, conv.ID, "user", q)
 		id, _ := e.svc.insert(ctx, conv.ID, "assistant", "miro")
@@ -549,7 +414,7 @@ func TestHistoryShortensEarlierResults(t *testing.T) {
 		e.svc.saveCalls(ctx, id, []ToolCallView{{ID: cid, Name: "container_logs", Args: json.RawMessage(`{}`)}})
 		e.svc.insertTool(ctx, conv.ID, cid, "container_logs", long)
 	}
-	var tools []Msg
+	var tools []llm.Msg
 	for _, m := range e.svc.history(ctx, conv.ID) {
 		if m.Role == "tool" {
 			tools = append(tools, m)

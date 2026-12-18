@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -34,7 +35,8 @@ func setup(t *testing.T, answer string) (*Runner, *settings.AI, *atomic.Value, *
 		b, _ := io.ReadAll(r.Body)
 		json.Unmarshal(b, &body)
 		system.Store(body.Messages[0].Content)
-		json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"message": map[string]string{"content": answer}}}})
+		chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": answer}}}})
+		fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
 	}))
 	t.Cleanup(srv.Close)
 	st, err := store.Open(t.TempDir())

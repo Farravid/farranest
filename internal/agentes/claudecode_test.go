@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/farravid/farranest/internal/chat"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/settings"
@@ -43,9 +43,9 @@ cat "$f"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	old := chat.ClaudeBin
-	chat.ClaudeBin = bin
-	t.Cleanup(func() { chat.ClaudeBin = old })
+	old := llm.ClaudeBin
+	llm.ClaudeBin = bin
+	t.Cleanup(func() { llm.ClaudeBin = old })
 	return d
 }
 

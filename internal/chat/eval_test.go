@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/store"
 )
@@ -135,7 +136,9 @@ func first(checks ...string) string {
 	return ""
 }
 
-var noEffects = func(t turn) string { return need(len(t.effects) == 0, "propuso cambios: "+strings.Join(t.effects, ",")) }
+var noEffects = func(t turn) string {
+	return need(len(t.effects) == 0, "propuso cambios: "+strings.Join(t.effects, ","))
+}
 
 var evalCases = []evalCase{
 	{"algo caído", "¿Hay algo caído?", func(t turn) string {
@@ -199,7 +202,10 @@ func TestEvalChat(t *testing.T) {
 	if v, err := strconv.ParseFloat(os.Getenv("FARRANEST_EVAL_MIN"), 64); err == nil {
 		minPct = v
 	}
-	prov := NewProvider(Config{Provider: "openai", BaseURL: base, Model: model, Key: os.Getenv("FARRANEST_EVAL_KEY")}, &http.Client{Timeout: 10 * time.Minute})
+	prov, err := llm.New(llm.Conn{Provider: llm.OpenAI, BaseURL: base, Model: model, Key: os.Getenv("FARRANEST_EVAL_KEY")}, &http.Client{Timeout: 10 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
 	admin := caller.Caller{Kind: "user", Name: "eval", Actor: "eval", UserID: 1,
 		Scopes: []string{"read", "logs", "restart", "update", "destructive", "admin"}}
 
@@ -212,7 +218,7 @@ func TestEvalChat(t *testing.T) {
 		}
 		h := &homelab{}
 		svc := &Service{DB: st.DB, Tools: &mcp.Server{Doer: h},
-			Provider: func() (Provider, Info) { return prov, Info{Enabled: true, Provider: "openai", Model: model} }}
+			Provider: func() (llm.Provider, Info) { return prov, Info{Enabled: true, Provider: "openai", Model: model} }}
 		conv, _ := svc.Create(context.Background(), admin.UserID, "")
 		tr, err := svc.Begin(context.Background(), admin, conv.ID)
 		if err != nil {

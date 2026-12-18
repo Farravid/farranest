@@ -25,9 +25,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/farravid/farranest/internal/ai"
 	"github.com/farravid/farranest/internal/caller"
-	"github.com/farravid/farranest/internal/chat"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
@@ -60,8 +59,8 @@ type Runner struct {
 	Tools Tools
 	// Pilot takes the agents' actions (nil: no effect tool is offered).
 	Pilot Pilot
-	// Provider makes the client of a loop (nil: chat.NewProvider).
-	Provider func(cfg chat.Config, c *http.Client) chat.Provider
+	// Provider makes the model's client (nil: llm.New).
+	Provider func(c llm.Conn, hc *http.Client) (llm.Provider, error)
 }
 
 func (r *Runner) now() time.Time {
@@ -77,10 +76,9 @@ func (r *Runner) Endpoint(agent string) perfiles.Endpoint {
 	return r.Store.Endpoint(agent, r.AI())
 }
 
-// Config is Endpoint as the client's config, key revealed.
-func (r *Runner) Config(agent string) ai.Config {
-	e := r.Endpoint(agent)
-	return ai.Config{Enabled: e.Enabled, Provider: e.Provider, BaseURL: e.BaseURL, Model: e.Model, Key: r.Reveal(e.Key)}
+// conn is e as the client's connection, key revealed.
+func (r *Runner) conn(e perfiles.Endpoint) llm.Conn {
+	return llm.Conn{Provider: e.Provider, BaseURL: e.BaseURL, Model: e.Model, Key: r.Reveal(e.Key)}
 }
 
 // Run makes one call. With the AI off it asks nobody and returns
@@ -105,14 +103,15 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 		r.Store.Record(ctx, act)
 		return perfiles.Reply{Text: c.Reused, Model: perfiles.Reused}, nil
 	}
-	cfg := r.Config(c.Agent)
-	if !cfg.Enabled || cfg.Model == "" {
+	e := r.Endpoint(c.Agent)
+	if !e.Enabled || e.Model == "" {
 		if c.Fallback != nil {
 			act.Model, act.Verdict = perfiles.ByRules, c.Fallback()
 			r.Store.Record(ctx, act)
 		}
 		return perfiles.Reply{}, perfiles.ErrOff
 	}
+	cfg := r.conn(e)
 	act.Paid = Paid(cfg.Provider, cfg.BaseURL)
 	budgetNote := ""
 	if b := r.Store.Current(c.Agent).Budget; b > 0 && act.Paid {
@@ -120,8 +119,8 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 			// Over the month's budget: the default connection when the
 			// agent chose another and the default is at home; else the rules.
 			base := perfiles.Resolve(r.AI(), nil)
-			if r.Endpoint(c.Agent).Conn != base.Conn && base.Enabled && base.Model != "" && !Paid(base.Provider, base.BaseURL) {
-				cfg = ai.Config{Enabled: true, Provider: base.Provider, BaseURL: base.BaseURL, Model: base.Model, Key: r.Reveal(base.Key)}
+			if e.Conn != base.Conn && base.Enabled && base.Model != "" && !Paid(base.Provider, base.BaseURL) {
+				cfg = r.conn(base)
 				act.Paid, budgetNote = false, "presupuesto del mes agotado: usó la conexión predeterminada"
 			} else {
 				act.Model, act.Error = perfiles.ByRules, fmt.Sprintf("presupuesto del mes agotado (%d de %d tokens)", spent, b)
@@ -145,20 +144,18 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	defer cancel()
 	system := r.Store.System(c.Agent, c.Mode)
 	var out string
-	var err error
 	var lp *loop
-	if r.Tools != nil && len(mode.Tools)+len(mode.Effects) > 0 {
-		lp = r.newLoop(p, mode, c, cfg, act.Paid, timeout)
+	cfg.Usage = act.Paid
+	prov, err := r.provider(cfg, timeout)
+	switch {
+	case err != nil:
+	case r.Tools != nil && len(mode.Tools)+len(mode.Effects) > 0:
+		lp = r.newLoop(p, mode, c, prov)
 		out, err = lp.run(cctx, system, c.User, max)
 		act.Tools, act.Tokens = lp.uses, lp.tokens
-	} else if cfg.Provider == perfiles.ClaudeCode {
-		// The CLI has no plain call: one answer without tools.
-		var m chat.Msg
-		m, err = r.provider(cfg, false, timeout).Stream(cctx, chat.Request{System: system, Messages: []chat.Msg{{Role: "user", Text: c.User}}, MaxTokens: max}, nil)
-		out, act.Tokens = m.Text, m.InTokens+m.OutTokens
-	} else {
-		var u ai.Usage
-		out, u, err = ai.ChatUsage(cctx, cfg, r.HTTP(timeout), system, c.User, max)
+	default:
+		var u llm.Usage
+		out, u, err = llm.Complete(cctx, prov, system, c.User, max)
 		act.Tokens = u.In + u.Out
 	}
 	act.Model, act.Duration = cfg.Model, r.now().Sub(act.At)
@@ -246,10 +243,10 @@ func clip(s string, n int) string {
 type loop struct {
 	r       *Runner
 	who     caller.Caller
-	prov    chat.Provider
+	prov    llm.Provider
 	reads   map[string]bool
 	effects map[string]bool
-	defs    []chat.ToolDef
+	defs    []llm.ToolDef
 	act     func(tool string, args map[string]any) (pilotgate.Request, error)
 	check   func(answer string, toolsUsed []string) string
 	uses    []perfiles.ToolUse
@@ -258,12 +255,12 @@ type loop struct {
 	tokens  int
 }
 
-func (r *Runner) newLoop(p perfiles.Profile, mode perfiles.Mode, c perfiles.Call, cfg ai.Config, paid bool, timeout time.Duration) *loop {
-	l := &loop{r: r, who: caller.Agent(p.ID, p.Scopes...), reads: map[string]bool{}, effects: map[string]bool{}, act: c.Act, check: c.Check, prov: r.provider(cfg, paid, timeout)}
+func (r *Runner) newLoop(p perfiles.Profile, mode perfiles.Mode, c perfiles.Call, prov llm.Provider) *loop {
+	l := &loop{r: r, who: caller.Agent(p.ID, p.Scopes...), reads: map[string]bool{}, effects: map[string]bool{}, act: c.Act, check: c.Check, prov: prov}
 	for _, d := range r.Tools.Defs(l.who) {
 		if slices.Contains(mode.Tools, d.Name) && !d.Effect {
 			l.reads[d.Name] = true
-			l.defs = append(l.defs, chat.ToolDef{Name: d.Name, Description: d.Description, Schema: schema(d.Schema)})
+			l.defs = append(l.defs, llm.ToolDef{Name: d.Name, Description: d.Description, Schema: schema(d.Schema)})
 		}
 	}
 	if c.Act != nil && r.Pilot != nil && len(mode.Effects) > 0 {
@@ -272,19 +269,18 @@ func (r *Runner) newLoop(p perfiles.Profile, mode perfiles.Mode, c perfiles.Call
 		for _, d := range r.Tools.Defs(caller.System("read", "restart", "update", "admin")) {
 			if slices.Contains(mode.Effects, d.Name) && d.Effect && !d.Destructive {
 				l.effects[d.Name] = true
-				l.defs = append(l.defs, chat.ToolDef{Name: d.Name, Description: d.Description, Schema: schema(d.Schema)})
+				l.defs = append(l.defs, llm.ToolDef{Name: d.Name, Description: d.Description, Schema: schema(d.Schema)})
 			}
 		}
 	}
 	return l
 }
 
-func (r *Runner) provider(cfg ai.Config, paid bool, timeout time.Duration) chat.Provider {
-	newProv := r.Provider
-	if newProv == nil {
-		newProv = chat.NewProvider
+func (r *Runner) provider(c llm.Conn, timeout time.Duration) (llm.Provider, error) {
+	if r.Provider != nil {
+		return r.Provider(c, r.HTTP(timeout))
 	}
-	return newProv(chat.Config{Provider: cfg.Provider, BaseURL: cfg.BaseURL, Model: cfg.Model, Key: cfg.Key, Usage: paid}, r.HTTP(timeout))
+	return llm.New(c, r.HTTP(timeout))
 }
 
 // schema drops what Farranest fills in itself: the idempotency key and the
@@ -310,10 +306,10 @@ func schema(in map[string]any) map[string]any {
 }
 
 func (l *loop) run(ctx context.Context, system, user string, max int) (string, error) {
-	msgs := []chat.Msg{{Role: "user", Text: user}}
+	msgs := []llm.Msg{{Role: "user", Text: user}}
 	checked := false
 	for step := 0; step < perfiles.MaxSteps; step++ {
-		req := chat.Request{System: system, Messages: msgs, Tools: l.defs, MaxTokens: max}
+		req := llm.Request{System: system, Messages: msgs, Tools: l.defs, MaxTokens: max}
 		if step == perfiles.MaxSteps-1 {
 			req.Tools = nil // the last step must give the answer
 		}
@@ -331,7 +327,7 @@ func (l *loop) run(ctx context.Context, system, user string, max int) (string, e
 			}
 			if again := l.check(out.Text, used); again != "" {
 				l.use("comprobación", "pidió mirar antes de contestar")
-				msgs = append(msgs, out, chat.Msg{Role: "user", Text: again})
+				msgs = append(msgs, out, llm.Msg{Role: "user", Text: again})
 				continue
 			}
 		}
@@ -342,14 +338,14 @@ func (l *loop) run(ctx context.Context, system, user string, max int) (string, e
 		for _, tc := range out.Calls {
 			res := l.call(ctx, tc)
 			l.steps = append(l.steps, perfiles.Step{Tool: tc.Name, Args: string(tc.Args), Result: res})
-			msgs = append(msgs, chat.Msg{Role: "tool", CallID: tc.ID, Name: tc.Name, Text: res})
+			msgs = append(msgs, llm.Msg{Role: "tool", CallID: tc.ID, Name: tc.Name, Text: res})
 		}
 	}
 	return "", errors.New("la IA no llegó a contestar")
 }
 
 // call runs one tool and returns what the model reads.
-func (l *loop) call(ctx context.Context, tc chat.ToolCall) string {
+func (l *loop) call(ctx context.Context, tc llm.ToolCall) string {
 	var args map[string]any
 	if len(tc.Args) > 0 && json.Unmarshal(tc.Args, &args) != nil {
 		l.use(tc.Name, "error: argumentos que no son JSON")
@@ -367,7 +363,7 @@ func (l *loop) call(ctx context.Context, tc chat.ToolCall) string {
 			return res.Text
 		}
 		l.use(tc.Name, "")
-		return chat.Wrap(tc.Name, res.Text)
+		return llm.Wrap(tc.Name, res.Text)
 	case l.effects[tc.Name]:
 		if l.pending != nil {
 			l.use(tc.Name, "rechazada: solo una acción por llamada")

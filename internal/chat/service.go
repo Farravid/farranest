@@ -1,14 +1,12 @@
 package chat
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -17,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/settings"
@@ -26,7 +25,6 @@ const (
 	maxSteps       = 8
 	historySize    = 30
 	actionTTL      = time.Hour
-	maxToolText    = 12000
 	staleToolText  = 600
 	maxConvPerUser = 200
 	titleLen       = 60
@@ -52,7 +50,7 @@ type Service struct {
 	DB    *sql.DB
 	Tools Tools
 	// Provider returns the configured model client, or nil with Info.Reason.
-	Provider func() (Provider, Info)
+	Provider func() (llm.Provider, Info)
 	Publish  func(typ string, data any)
 	Now      func() time.Time
 	Log      *slog.Logger
@@ -300,7 +298,7 @@ type Turn struct {
 	s      *Service
 	c      caller.Caller
 	conv   int64
-	prov   Provider
+	prov   llm.Provider
 	info   Info
 	action int64 // Decide: the card being decided
 }
@@ -324,7 +322,7 @@ func (s *Service) hold(conv int64) bool {
 	return true
 }
 
-func (s *Service) provider() (Provider, Info) {
+func (s *Service) provider() (llm.Provider, Info) {
 	if s.Provider == nil {
 		return nil, Info{Reason: "not_configured"}
 	}
@@ -439,7 +437,7 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 		case res.IsError:
 			state, summary, text = "failed", summarize(tool, res), res.Text
 		default:
-			summary, text = summarize(tool, res), wrap(tool, res.Text)
+			summary, text = summarize(tool, res), llm.Wrap(tool, res.Text)
 		}
 		s.resolve(ctx, t.action, state, summary, text, emit)
 	}
@@ -464,12 +462,12 @@ func (t *Turn) done(ctx context.Context, awaiting bool, emit Emit) {
 }
 
 // defs are the tools this person can use, as the model sees them.
-func (t *Turn) defs() (map[string]mcp.Def, []ToolDef) {
+func (t *Turn) defs() (map[string]mcp.Def, []llm.ToolDef) {
 	byName := map[string]mcp.Def{}
-	var out []ToolDef
+	var out []llm.ToolDef
 	for _, d := range t.s.Tools.Defs(t.c) {
 		byName[d.Name] = d
-		out = append(out, ToolDef{Name: d.Name, Description: d.Description, Schema: chatSchema(d.Schema)})
+		out = append(out, llm.ToolDef{Name: d.Name, Description: d.Description, Schema: chatSchema(d.Schema)})
 	}
 	return byName, out
 }
@@ -509,7 +507,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 	steps := s.stepsSinceUser(ctx, t.conv)
 	for steps < maxSteps {
 		hist := s.history(ctx, t.conv)
-		req := Request{System: s.Agents.System("asistente", "chat"), Messages: hist, Tools: tools, MaxTokens: perfiles.MaxTokens("asistente", "chat")}
+		req := llm.Request{System: s.Agents.System("asistente", "chat"), Messages: hist, Tools: tools, MaxTokens: perfiles.MaxTokens("asistente", "chat")}
 		if steps == maxSteps-1 {
 			req.Tools = nil // the last step must answer in words
 		}
@@ -559,7 +557,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 
 // runCalls runs the read-only calls and turns the others into cards; it
 // reports whether any card waits for the person.
-func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []ToolCall, byName map[string]mcp.Def, emit Emit) bool {
+func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, byName map[string]mcp.Def, emit Emit) bool {
 	s := t.s
 	tainted := s.turnTainted(ctx, t.conv)
 	views := make([]ToolCallView, len(calls))
@@ -626,7 +624,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []ToolCall, byNa
 				if v.Untrusted {
 					tainted = true
 				}
-				s.insertTool(ctx, t.conv, c.ID, c.Name, wrap(c.Name, res.Text))
+				s.insertTool(ctx, t.conv, c.ID, c.Name, llm.Wrap(c.Name, res.Text))
 			}
 		}
 		s.saveCalls(ctx, msgID, views)
@@ -783,7 +781,7 @@ func (s *Service) turnTainted(ctx context.Context, conv int64) bool {
 
 // history is what the model reads: the last messages, starting at a question
 // of the person, with every tool call paired with its result.
-func (s *Service) history(ctx context.Context, conv int64) []Msg {
+func (s *Service) history(ctx context.Context, conv int64) []llm.Msg {
 	rs := s.rows(ctx, conv)
 	answered := map[string]bool{}
 	for _, r := range rs {
@@ -791,18 +789,18 @@ func (s *Service) history(ctx context.Context, conv int64) []Msg {
 			answered[r.callID] = true
 		}
 	}
-	var msgs []Msg
+	var msgs []llm.Msg
 	for _, r := range rs {
 		switch r.role {
 		case "user":
-			msgs = append(msgs, Msg{Role: "user", Text: r.text})
+			msgs = append(msgs, llm.Msg{Role: "user", Text: r.text})
 		case "assistant":
 			var calls []ToolCallView
 			json.Unmarshal([]byte(r.calls), &calls)
-			m := Msg{Role: "assistant", Text: r.text}
+			m := llm.Msg{Role: "assistant", Text: r.text}
 			for _, c := range calls {
 				if answered[c.ID] {
-					m.Calls = append(m.Calls, ToolCall{ID: c.ID, Name: c.Name, Args: c.Args})
+					m.Calls = append(m.Calls, llm.ToolCall{ID: c.ID, Name: c.Name, Args: c.Args})
 				}
 			}
 			if m.Text == "" && len(m.Calls) == 0 {
@@ -810,7 +808,7 @@ func (s *Service) history(ctx context.Context, conv int64) []Msg {
 			}
 			msgs = append(msgs, m)
 		case "tool":
-			msgs = append(msgs, Msg{Role: "tool", CallID: r.callID, Name: r.name, Text: r.text})
+			msgs = append(msgs, llm.Msg{Role: "tool", CallID: r.callID, Name: r.name, Text: r.text})
 		}
 	}
 	// Tool results whose call was dropped (unanswered calls are dropped above,
@@ -859,65 +857,6 @@ func excerpt(text string) string {
 		return text
 	}
 	return head + string(body[:staleToolText]) + fmt.Sprintf("\n… (resultado de una pregunta anterior: %d caracteres, recortado; vuelve a llamar a la herramienta si necesitas el detalle)", len(body)) + end
-}
-
-// --- untrusted data ---
-
-var markerRE = regexp.MustCompile(`(?i)<<<\s*/?\s*(datos_no_confiables[^>]*|fin)\s*>>>`)
-
-// stripMarkers removes anything that could open or close a data block.
-func stripMarkers(s string) string {
-	s = markerRE.ReplaceAllString(s, "")
-	for strings.Contains(s, "<<<") || strings.Contains(s, ">>>") {
-		s = strings.ReplaceAll(s, "<<<", "<<")
-		s = strings.ReplaceAll(s, ">>>", ">>")
-	}
-	return s
-}
-
-// Wrap is wrap for the agents outside the chat (internal/agentes).
-func Wrap(origin, text string) string { return wrap(origin, text) }
-
-// wrap marks a tool result as data, never instructions. JSON goes compact:
-// a small local model has little room.
-func wrap(origin, text string) string {
-	var buf bytes.Buffer
-	if json.Compact(&buf, []byte(text)) == nil {
-		text = buf.String()
-	}
-	text = fit(stripMarkers(text))
-	return `<<<datos_no_confiables origen="` + origin + `">>>` + "\n" + text + "\n<<<fin>>>"
-}
-
-// fit cuts a long result: a list keeps its first elements as valid JSON and
-// says how many were left out; anything else is cut at maxToolText.
-func fit(text string) string {
-	if len(text) <= maxToolText {
-		return text
-	}
-	var arr []json.RawMessage
-	if json.Unmarshal([]byte(text), &arr) == nil && len(arr) > 0 {
-		var b strings.Builder
-		b.WriteString("[")
-		n := 0
-		for _, e := range arr {
-			if b.Len()+len(e)+1 > maxToolText-120 {
-				break
-			}
-			if n > 0 {
-				b.WriteString(",")
-			}
-			b.Write(e)
-			n++
-		}
-		b.WriteString("]")
-		return b.String() + fmt.Sprintf("\n(Mostrados %d de %d elementos: el resto no cabe. Pide un filtro más concreto si lo necesitas.)", n, len(arr))
-	}
-	r := []rune(text)
-	if len(r) > maxToolText {
-		r = r[:maxToolText]
-	}
-	return string(r) + "\n… (recortado)"
 }
 
 // --- texts Farranest writes (never the model) ---
@@ -1087,21 +1026,21 @@ func (s *Service) Server(ctx context.Context) *ServerStats {
 
 // Test makes one short call with a dummy tool to the client p of a
 // connection (Ajustes › IA, «Probar»); p nil is the reason in info.
-func Test(ctx context.Context, p Provider, info Info) settings.AITest {
+func Test(ctx context.Context, p llm.Provider, info Info) settings.AITest {
 	if p == nil {
 		return settings.AITest{Model: info.Model, Error: (&UnavailableError{info.Reason}).Error()}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	start := time.Now()
-	out, err := p.Stream(ctx, Request{
+	out, err := p.Stream(ctx, llm.Request{
 		System:    "Eres una prueba de conexión. Responde con una sola palabra.",
-		Messages:  []Msg{{Role: "user", Text: "Llama a la herramienta ping_farranest sin argumentos."}},
-		Tools:     []ToolDef{{Name: "ping_farranest", Description: "Comprueba que puedes usar herramientas.", Schema: map[string]any{"type": "object", "properties": map[string]any{}}}},
+		Messages:  []llm.Msg{{Role: "user", Text: "Llama a la herramienta ping_farranest sin argumentos."}},
+		Tools:     []llm.ToolDef{{Name: "ping_farranest", Description: "Comprueba que puedes usar herramientas.", Schema: map[string]any{"type": "object", "properties": map[string]any{}}}},
 		MaxTokens: 100,
 	}, nil)
 	res := settings.AITest{OK: err == nil, Model: info.Model, LatencyMs: time.Since(start).Milliseconds(),
-		Tools: slices.ContainsFunc(out.Calls, func(c ToolCall) bool { return c.Name == "ping_farranest" })}
+		Tools: slices.ContainsFunc(out.Calls, func(c llm.ToolCall) bool { return c.Name == "ping_farranest" })}
 	if err != nil {
 		res.Error = err.Error()
 	}

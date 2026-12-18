@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/settings"
 )
 
@@ -22,9 +23,9 @@ type Model struct {
 }
 
 // ClaudeCode is the provider that runs the Claude Code CLI with the
-// person's subscription (internal/chat, claudecode.go). Its key is the
+// person's subscription (internal/llm, claudecode.go). Its key is the
 // token of `claude setup-token`, not an API key, and it has no base URL.
-const ClaudeCode = "claude-code"
+const ClaudeCode = llm.ClaudeCode
 
 // Dest is the server a provider and base URL point to: an empty base URL
 // means the provider's own API.
@@ -120,7 +121,7 @@ func CheckConn(c settings.AIConn) error {
 	if strings.TrimSpace(c.Name) == "" || len(c.Name) > 60 {
 		return ErrInvalid{"La conexión necesita un nombre (hasta 60 caracteres)"}
 	}
-	if c.Provider != "openai" && c.Provider != "anthropic" && c.Provider != ClaudeCode {
+	if c.Provider != llm.OpenAI && c.Provider != llm.Anthropic && c.Provider != ClaudeCode {
 		return ErrInvalid{"El proveedor debe ser openai (compatible con OpenAI), anthropic o claude-code"}
 	}
 	if err := checkModelName(c.Provider, c.Model); err != nil {
