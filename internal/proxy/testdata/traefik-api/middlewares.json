@@ -1,0 +1,21 @@
+[
+  {
+    "forwardAuth": {
+      "address": "http://authelia:9091/api/authz/forward-auth",
+      "trustForwardHeader": true
+    },
+    "status": "enabled",
+    "usedBy": ["grafana@docker"],
+    "name": "authelia@docker",
+    "provider": "docker",
+    "type": "forwardauth"
+  },
+  {
+    "headers": {"frameDeny": true},
+    "status": "enabled",
+    "usedBy": ["wiki@file"],
+    "name": "headers@file",
+    "provider": "file",
+    "type": "headers"
+  }
+]

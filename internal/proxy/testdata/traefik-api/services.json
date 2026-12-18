@@ -1,0 +1,43 @@
+[
+  {
+    "loadBalancer": {
+      "servers": [{"url": "http://172.18.0.5:3000"}],
+      "passHostHeader": true
+    },
+    "status": "enabled",
+    "usedBy": ["grafana@docker"],
+    "serverStatus": {"http://172.18.0.5:3000": "UP"},
+    "name": "grafana@docker",
+    "provider": "docker",
+    "type": "loadbalancer"
+  },
+  {
+    "loadBalancer": {
+      "servers": [{"url": "http://172.18.0.6:8096"}, {"url": "http://172.18.0.7:8096"}],
+      "passHostHeader": true
+    },
+    "status": "enabled",
+    "usedBy": ["jellyfin@docker"],
+    "name": "jellyfin@docker",
+    "provider": "docker",
+    "type": "loadbalancer"
+  },
+  {
+    "loadBalancer": {
+      "servers": [{"url": "http://192.0.2.20:8080"}],
+      "passHostHeader": true
+    },
+    "status": "enabled",
+    "usedBy": ["wiki@file"],
+    "name": "wiki@file",
+    "provider": "file",
+    "type": "loadbalancer"
+  },
+  {
+    "status": "enabled",
+    "usedBy": ["api@internal"],
+    "name": "api@internal",
+    "provider": "internal",
+    "type": "api"
+  }
+]
