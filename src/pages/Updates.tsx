@@ -25,6 +25,7 @@ import type {
   Assessment,
   Settings as SettingsT,
   Status,
+  GitProvider,
   UpdateChange,
   UpdateDetail,
   UpdateFix,
@@ -1412,7 +1413,7 @@ export function UpdatesSettingsSection() {
     e?.preventDefault()
     const badWin = d.windows.find((w) => !/^\d{2}:\d{2}$/.test(w.from) || !/^\d{2}:\d{2}$/.test(w.to) || w.days.length === 0)
     if (badWin) return setErr(t('updset.err.window'))
-    if (d.forgejo.url && !/^https?:\/\//.test(d.forgejo.url)) return setErr(t('form.invalidUrl'))
+    if (d.git.url && !/^https?:\/\//.test(d.git.url)) return setErr(t('form.invalidUrl'))
     setErr('')
     setBusy(true)
     try {
@@ -1428,8 +1429,8 @@ export function UpdatesSettingsSection() {
       setBusy(false)
     }
   }
-  const setRepo = (i: number, patch: Partial<UpdateSettings['forgejo']['repos'][number]>) =>
-    setD({ ...d, forgejo: { ...d.forgejo, repos: d.forgejo.repos.map((r, k) => (k === i ? { ...r, ...patch } : r)) } })
+  const setRepo = (i: number, patch: Partial<UpdateSettings['git']['repos'][number]>) =>
+    setD({ ...d, git: { ...d.git, repos: d.git.repos.map((r, k) => (k === i ? { ...r, ...patch } : r)) } })
   const setReg = (i: number, patch: Partial<UpdateSettings['registries'][number]>) =>
     setD({ ...d, registries: d.registries.map((r, k) => (k === i ? { ...r, ...patch } : r)) })
   const setWin = (i: number, patch: Partial<UpdateSettings['windows'][number]>) =>
@@ -1529,12 +1530,20 @@ export function UpdatesSettingsSection() {
               </div>
             </div>
             <div className="form-grid">
-              <Field label={t('updset.forgejoUrl')}>
-                {(fid) => <input id={fid} className="input mono" placeholder="https://git.home.arpa" value={d.forgejo.url} onChange={(e) => setD({ ...d, forgejo: { ...d.forgejo, url: e.target.value } })} />}
+              <Field label={t('updset.provider')}>
+                {(fid) => (
+                  <select id={fid} className="select" value={d.git.provider} onChange={(e) => setD({ ...d, git: { ...d.git, provider: e.target.value as GitProvider, url: '', token: undefined } })}>
+                    <option value="gitea">{t('updset.provider.gitea')}</option>
+                    <option value="github">{t('updset.provider.github')}</option>
+                  </select>
+                )}
               </Field>
-              <Field label={t('updset.forgejoToken')} hint={d.forgejo.hasToken ? t('notif.tokenSaved') : t('updset.forgejoTokenHint')}>
+              <Field label={t('updset.gitUrl')} hint={d.git.provider === 'github' ? t('updset.gitUrlGithubHint') : undefined}>
+                {(fid) => <input id={fid} className="input mono" placeholder={d.git.provider === 'github' ? 'https://api.github.com' : 'https://git.home.arpa'} value={d.git.url} onChange={(e) => setD({ ...d, git: { ...d.git, url: e.target.value } })} />}
+              </Field>
+              <Field label={t('updset.gitToken')} hint={d.git.hasToken ? t('notif.tokenSaved') : t('updset.gitTokenHint')}>
                 {(fid, h) => (
-                  <input id={fid} aria-describedby={h} type="password" autoComplete="off" className="input mono" placeholder={d.forgejo.hasToken ? '••••••••' : ''} value={d.forgejo.token ?? ''} onChange={(e) => setD({ ...d, forgejo: { ...d.forgejo, token: e.target.value } })} />
+                  <input id={fid} aria-describedby={h} type="password" autoComplete="off" className="input mono" placeholder={d.git.hasToken ? '••••••••' : ''} value={d.git.token ?? ''} onChange={(e) => setD({ ...d, git: { ...d.git, token: e.target.value } })} />
                 )}
               </Field>
             </div>
@@ -1551,7 +1560,7 @@ export function UpdatesSettingsSection() {
                 </tr>
               </thead>
               <tbody>
-                {d.forgejo.repos.map((r, i) => (
+                {d.git.repos.map((r, i) => (
                   <tr key={i}>
                     <td>
                       <input className="input mono" aria-label={t('updset.repo')} placeholder="alex/homelab" value={r.repo} onChange={(e) => setRepo(i, { repo: e.target.value })} />
@@ -1566,7 +1575,7 @@ export function UpdatesSettingsSection() {
                       <input className="input mono" aria-label={t('updset.repoPath')} placeholder="stacks" value={r.repoPath} onChange={(e) => setRepo(i, { repoPath: e.target.value })} />
                     </td>
                     <td>
-                      <button type="button" className="icon-btn" aria-label={t('updset.removeRepo')} onClick={() => setD({ ...d, forgejo: { ...d.forgejo, repos: d.forgejo.repos.filter((_, k) => k !== i) } })}>
+                      <button type="button" className="icon-btn" aria-label={t('updset.removeRepo')} onClick={() => setD({ ...d, git: { ...d.git, repos: d.git.repos.filter((_, k) => k !== i) } })}>
                         <Trash2 />
                       </button>
                     </td>
@@ -1579,7 +1588,7 @@ export function UpdatesSettingsSection() {
             <span className="faint" style={{ flex: 1, fontSize: 'var(--text-sm)' }}>
               {t('updset.repoHint')}
             </span>
-            <button type="button" className="btn btn--sm" onClick={() => setD({ ...d, forgejo: { ...d.forgejo, repos: [...d.forgejo.repos, { repo: '', branch: 'main', hostPath: '', repoPath: '' }] } })}>
+            <button type="button" className="btn btn--sm" onClick={() => setD({ ...d, git: { ...d.git, repos: [...d.git.repos, { repo: '', branch: 'main', hostPath: '', repoPath: '' }] } })}>
               <Plus /> {t('updset.addRepo')}
             </button>
           </div>
