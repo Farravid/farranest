@@ -15,8 +15,8 @@ import (
 	"github.com/farravid/farranest/internal/fleet"
 )
 
-// Phase 2 demo: atlas (the host, an AMD APU), torre (Linux PC with
-// an RTX 4080, switched off) and portatil-sam (waiting for approval).
+// Phase 2 demo: atlas (the host, an AMD APU), tower (Linux PC with
+// an RTX 4080, switched off) and sam-laptop (waiting for approval).
 
 const (
 	gib = 1 << 30
@@ -75,7 +75,7 @@ func atlasMetrics(t time.Time) (agentproto.Metrics, bool) {
 }
 
 // atlasSmart: an NVMe in good shape and the /srv hard disk, whose SATA cable
-// started giving CRC errors three hours ago (a «Disco:» warning in the demo).
+// started giving CRC errors three hours ago (a "Disk:" warning in the demo).
 func atlasSmart(now time.Time) func(t time.Time) agentproto.SmartReport {
 	return func(t time.Time) agentproto.SmartReport {
 		hours := func(base int64) *int64 { return i64(base + int64(t.Sub(now.Add(-365*24*time.Hour)).Hours())) }
@@ -110,8 +110,8 @@ func atlasSmart(now time.Time) func(t time.Time) agentproto.SmartReport {
 	}
 }
 
-// torreMetrics: the PC is on a few hours a day; today it was switched off 7 h ago.
-func torreMetrics(off time.Time) func(t time.Time) (agentproto.Metrics, bool) {
+// towerMetrics: the PC is on a few hours a day; today it was switched off 7 h ago.
+func towerMetrics(off time.Time) func(t time.Time) (agentproto.Metrics, bool) {
 	return func(t time.Time) (agentproto.Metrics, bool) {
 		// On for the 5 hours before it was switched off, every day.
 		if t.After(off) || off.Sub(t)%(24*time.Hour) > 5*time.Hour {
@@ -163,30 +163,30 @@ func newHost(now time.Time) *host {
 		mem, cpu                     float64
 		port                         string
 	}{
-		{"jellyfin", "jellyfin/jellyfin:latest", "multimedia", "", 2.1, 6, "8096/tcp"},
-		{"sonarr", "lscr.io/linuxserver/sonarr:4.0.16", "multimedia", "", 0.4, 0.8, "8989/tcp"},
-		{"radarr", "lscr.io/linuxserver/radarr:6.0.4", "multimedia", "", 0.5, 0.9, "7878/tcp"},
-		{"prowlarr", "lscr.io/linuxserver/prowlarr:2.1.5", "multimedia", "", 0.2, 0.3, "9696/tcp"},
-		{"qbittorrent", "lscr.io/linuxserver/qbittorrent:5.1.2", "multimedia", "", 0.9, 3.5, ""},
-		{"gluetun", "qmcgaw/gluetun:v3.40", "multimedia", "healthy", 0.05, 0.3, "8080/tcp"},
-		{"navidrome", "deluan/navidrome:0.58.0", "multimedia", "", 0.15, 0.2, "4533/tcp"},
-		{"immich-server", "ghcr.io/immich-app/immich-server:v2.2.3", "fotos", "healthy", 1.6, 2, "2283/tcp"},
-		{"immich-machine-learning", "ghcr.io/immich-app/immich-machine-learning:v2.2.3", "fotos", "healthy", 3.2, 1, ""},
-		{"immich-postgres", "postgres:16.4", "fotos", "healthy", 0.4, 0.5, ""},
-		{"immich-redis", "redis:7.4@" + demoDigest("redis-pin"), "fotos", "", 0.03, 0.1, ""},
-		{"nextcloud", "nextcloud:32.0.1-apache", "archivos", "", 0.8, 1.2, "8081/tcp"},
-		{"paperless", "ghcr.io/paperless-ngx/paperless-ngx:2.19", "archivos", "healthy", 0.7, 0.9, "8000/tcp"},
-		{"syncthing", "syncthing/syncthing:2.0", "archivos", "", 0.1, 0.4, "8384/tcp"},
-		{"adguardhome", "adguard/adguardhome:v0.107.69", "red", "", 0.12, 0.3, "3000/tcp"},
-		{"caddy", "caddy:2.10", "red", "", 0.08, 0.2, "443/tcp"},
-		{"homeassistant", "ghcr.io/home-assistant/home-assistant:2026.11", "domotica", "", 0.9, 1.5, "8123/tcp"},
-		{"zigbee2mqtt", "koenkk/zigbee2mqtt:2.7", "domotica", "", 0.2, 0.3, "8085/tcp"},
-		{"mosquitto", "eclipse-mosquitto:2.0", "domotica", "", 0.02, 0.1, "1883/tcp"},
+		{"jellyfin", "jellyfin/jellyfin:latest", "media", "", 2.1, 6, "8096/tcp"},
+		{"sonarr", "lscr.io/linuxserver/sonarr:4.0.16", "media", "", 0.4, 0.8, "8989/tcp"},
+		{"radarr", "lscr.io/linuxserver/radarr:6.0.4", "media", "", 0.5, 0.9, "7878/tcp"},
+		{"prowlarr", "lscr.io/linuxserver/prowlarr:2.1.5", "media", "", 0.2, 0.3, "9696/tcp"},
+		{"qbittorrent", "lscr.io/linuxserver/qbittorrent:5.1.2", "media", "", 0.9, 3.5, ""},
+		{"gluetun", "qmcgaw/gluetun:v3.40", "media", "healthy", 0.05, 0.3, "8080/tcp"},
+		{"navidrome", "deluan/navidrome:0.58.0", "media", "", 0.15, 0.2, "4533/tcp"},
+		{"immich-server", "ghcr.io/immich-app/immich-server:v2.2.3", "photos", "healthy", 1.6, 2, "2283/tcp"},
+		{"immich-machine-learning", "ghcr.io/immich-app/immich-machine-learning:v2.2.3", "photos", "healthy", 3.2, 1, ""},
+		{"immich-postgres", "postgres:16.4", "photos", "healthy", 0.4, 0.5, ""},
+		{"immich-redis", "redis:7.4@" + demoDigest("redis-pin"), "photos", "", 0.03, 0.1, ""},
+		{"nextcloud", "nextcloud:32.0.1-apache", "files", "", 0.8, 1.2, "8081/tcp"},
+		{"paperless", "ghcr.io/paperless-ngx/paperless-ngx:2.19", "files", "healthy", 0.7, 0.9, "8000/tcp"},
+		{"syncthing", "syncthing/syncthing:2.0", "files", "", 0.1, 0.4, "8384/tcp"},
+		{"adguardhome", "adguard/adguardhome:v0.107.69", "network", "", 0.12, 0.3, "3000/tcp"},
+		{"caddy", "caddy:2.10", "network", "", 0.08, 0.2, "443/tcp"},
+		{"homeassistant", "ghcr.io/home-assistant/home-assistant:2026.11", "home", "", 0.9, 1.5, "8123/tcp"},
+		{"zigbee2mqtt", "koenkk/zigbee2mqtt:2.7", "home", "", 0.2, 0.3, "8085/tcp"},
+		{"mosquitto", "eclipse-mosquitto:2.0", "home", "", 0.02, 0.1, "1883/tcp"},
 		{"forgejo", "codeberg.org/forgejo/forgejo:13", "infra", "", 0.3, 0.5, "3001/tcp"},
 		{"vaultwarden", "vaultwarden/server:1.34.3", "infra", "", 0.05, 0.1, "8222/tcp"},
 		{"grafana", "grafana/grafana:12.3", "infra", "", 0.25, 0.6, "3002/tcp"},
-		{"stirling-pdf", "stirlingtools/stirling-pdf:1.5", "herramientas", "", 0.6, 0.2, "8090/tcp"},
-		{"speedtest-tracker", "lscr.io/linuxserver/speedtest-tracker:1.6", "herramientas", "", 0, 0, ""},
+		{"stirling-pdf", "stirlingtools/stirling-pdf:1.5", "tools", "", 0.6, 0.2, "8090/tcp"},
+		{"speedtest-tracker", "lscr.io/linuxserver/speedtest-tracker:1.6", "tools", "", 0, 0, ""},
 	}
 	h := &host{rng: rand.New(rand.NewPCG(21, 4))}
 	for i, d := range defs {
@@ -194,7 +194,7 @@ func newHost(now time.Time) *host {
 			startedAt: now.Add(-time.Duration(3+i%5) * 24 * time.Hour), digest: imageDigest(d.image)}
 		switch d.name {
 		case "jellyfin":
-			c.digest = demoDigest("jellyfin-old") // «latest» has moved on since it was pulled
+			c.digest = demoDigest("jellyfin-old") // "latest" has moved on since it was pulled
 		case "immich-postgres":
 			// Postgres numbers majors with one number: 16.x is the same major.
 			c.labels = map[string]string{"farranest.update.constraint": "~16"}
@@ -221,10 +221,10 @@ var demoNets = []struct {
 	members      []string
 }{
 	{"proxy", "172.20", []string{"caddy", "adguardhome", "immich-server", "nextcloud", "paperless", "jellyfin", "forgejo", "vaultwarden", "grafana", "sonarr", "radarr", "prowlarr", "navidrome", "syncthing", "stirling-pdf", "gluetun"}},
-	{"fotos_default", "172.21", []string{"immich-server", "immich-machine-learning", "immich-postgres", "immich-redis"}},
-	{"multimedia_default", "172.22", []string{"sonarr", "radarr", "prowlarr", "gluetun", "navidrome"}},
-	{"domotica_default", "172.23", []string{"zigbee2mqtt", "mosquitto"}},
-	{"archivos_default", "172.24", []string{"nextcloud", "paperless", "syncthing"}},
+	{"photos_default", "172.21", []string{"immich-server", "immich-machine-learning", "immich-postgres", "immich-redis"}},
+	{"media_default", "172.22", []string{"sonarr", "radarr", "prowlarr", "gluetun", "navidrome"}},
+	{"home_default", "172.23", []string{"zigbee2mqtt", "mosquitto"}},
+	{"files_default", "172.24", []string{"nextcloud", "paperless", "syncthing"}},
 }
 
 var demoExposed = map[string][]string{
@@ -368,10 +368,10 @@ func (h *host) Action(ctx context.Context, name, action string) error {
 }
 
 var logTemplates = map[string][]string{
-	"jellyfin":    {"[INF] Playback started: user \"livingroom\" item \"Película de ejemplo\"", "[INF] Transcoding with VAAPI on /dev/dri/renderD128: h264 → hevc 1080p", "[INF] ScheduledTask \"Scan media library\" completed after 0 minute(s) and 41 seconds"},
-	"paperless":   {"[INFO] [paperless.consumer] Consuming factura-2026-11.pdf", "[INFO] [paperless.tasks] Document 1482 created", "[WARNING] [paperless.auth] Request without session redirected to the login page"},
+	"jellyfin":    {"[INF] Playback started: user \"living-room\" item \"Sample Movie\"", "[INF] Transcoding with VAAPI on /dev/dri/renderD128: h264 → hevc 1080p", "[INF] ScheduledTask \"Scan media library\" completed after 0 minute(s) and 41 seconds"},
+	"paperless":   {"[INFO] [paperless.consumer] Consuming invoice-2026-11.pdf", "[INFO] [paperless.tasks] Document 1482 created", "[WARNING] [paperless.auth] Request without session redirected to the login page"},
 	"vaultwarden": {"[INFO] Rocket has launched from http://0.0.0.0:80", "[INFO] GET /api/sync 200", "[WARN] Websocket connection closed by client"},
-	"caddy":       {`{"level":"info","logger":"http.log.access","msg":"handled request","status":200,"host":"fotos.home.arpa"}`, `{"level":"info","logger":"tls","msg":"certificate is valid","identifiers":["*.home.arpa"]}`},
+	"caddy":       {`{"level":"info","logger":"http.log.access","msg":"handled request","status":200,"host":"photos.home.arpa"}`, `{"level":"info","logger":"tls","msg":"certificate is valid","identifiers":["*.home.arpa"]}`},
 }
 
 func (h *host) line(name string, t time.Time) agentproto.LogLine {
@@ -441,12 +441,12 @@ func pid(n int) *int            { return &n }
 
 func newAgent(now time.Time) *agent {
 	return &agent{units: []agentproto.Unit{
-		{Name: "ollama.service", Description: "Ollama (modelos locales en la GPU)", ActiveState: "active", SubState: "running", Since: since(now.Add(-48 * time.Hour)), Restarts: 1, MainPID: pid(2214), Ports: []int{11434}, Restartable: true},
+		{Name: "ollama.service", Description: "Ollama (local models on the GPU)", ActiveState: "active", SubState: "running", Since: since(now.Add(-48 * time.Hour)), Restarts: 1, MainPID: pid(2214), Ports: []int{11434}, Restartable: true},
 		{Name: "smbd.service", Description: "Samba SMB Daemon", ActiveState: "active", SubState: "running", Since: since(now.Add(-12 * 24 * time.Hour)), MainPID: pid(1408), Ports: []int{139, 445}, Restartable: true},
 		{Name: "cockpit.service", Description: "Cockpit Web Service", ActiveState: "active", SubState: "running", Since: since(now.Add(-3 * time.Hour)), MainPID: pid(90211), Ports: []int{9090}},
 		{Name: "ssh.service", Description: "OpenBSD Secure Shell server", ActiveState: "active", SubState: "running", Since: since(now.Add(-12 * 24 * time.Hour)), MainPID: pid(1201), Ports: []int{22}},
-		{Name: "restic-backup.service", Description: "Copia nocturna con restic", ActiveState: "inactive", SubState: "dead", Since: since(now.Add(-6 * time.Hour)), Ports: []int{}},
-		{Name: "farranest-agent.service", Description: "Agente de Farranest", ActiveState: "active", SubState: "running", Since: since(now.Add(-12 * 24 * time.Hour)), MainPID: pid(1022), Ports: []int{}},
+		{Name: "restic-backup.service", Description: "Nightly restic backup", ActiveState: "inactive", SubState: "dead", Since: since(now.Add(-6 * time.Hour)), Ports: []int{}},
+		{Name: "farranest-agent.service", Description: "Farranest agent", ActiveState: "active", SubState: "running", Since: since(now.Add(-12 * 24 * time.Hour)), MainPID: pid(1022), Ports: []int{}},
 	}}
 }
 
@@ -467,7 +467,7 @@ func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessag
 		for i := range a.units {
 			if a.units[i].Name == u.Unit {
 				if !a.units[i].Restartable {
-					return nil, errors.New("esta unidad no está en units.restartable")
+					return nil, errors.New("this unit is not in units.restartable")
 				}
 				a.units[i].Restarts++
 				a.units[i].Since = since(time.Now())
@@ -475,7 +475,7 @@ func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessag
 				return nil, nil
 			}
 		}
-		return nil, errors.New("unidad desconocida")
+		return nil, errors.New("unknown unit")
 	case "jobs.run", "tasks.apply":
 		return json.Marshal(agentproto.TasksApplyResult{})
 	case "restic.snapshots":
@@ -487,7 +487,7 @@ func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessag
 				continue
 			}
 			id := fmt.Sprintf("%08x%056x", 0x4f9c1a2e+i*7919, i)
-			out = append(out, agentproto.ResticSnapshot{ID: id, ShortID: id[:8], Time: t.UnixMilli(), Hostname: "atlas", Tags: []string{"nocturna"}, Paths: []string{"/srv/fotos", "/srv/documentos"},
+			out = append(out, agentproto.ResticSnapshot{ID: id, ShortID: id[:8], Time: t.UnixMilli(), Hostname: "atlas", Tags: []string{"nightly"}, Paths: []string{"/srv/photos", "/srv/documents"},
 				Summary: &agentproto.ResticSummary{TotalFiles: 413000 + int64(i*41), TotalBytes: 612 << 30, DataAdded: int64(300+(i*733)%2200) << 20, DurationMs: int64(33+(i*7)%19) * 60_000}})
 		}
 		return json.Marshal(out)
@@ -502,20 +502,20 @@ func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessag
 			return json.Marshal([]agentproto.ResticNode{{Name: "srv", Type: "dir", Path: "/srv"}})
 		}
 		if a.Path == "/srv" {
-			return json.Marshal([]agentproto.ResticNode{{Name: "documentos", Type: "dir", Path: "/srv/documentos"}, {Name: "fotos", Type: "dir", Path: "/srv/fotos"}})
+			return json.Marshal([]agentproto.ResticNode{{Name: "documents", Type: "dir", Path: "/srv/documents"}, {Name: "photos", Type: "dir", Path: "/srv/photos"}})
 		}
 		return json.Marshal([]agentproto.ResticNode{
 			{Name: "2026", Type: "dir", Path: a.Path + "/2026", Mtime: time.Now().Add(-24 * time.Hour).UnixMilli()},
-			{Name: "invoice-2025-03.pdf", Type: "file", Path: a.Path + "/invoice-2025-03.pdf", Size: 812_331, Mtime: time.Now().AddDate(0, -5, 0).UnixMilli()},
-			{Name: "contrato-alquiler.pdf", Type: "file", Path: a.Path + "/contrato-alquiler.pdf", Size: 2_331_004, Mtime: time.Now().AddDate(-1, 0, 0).UnixMilli()},
+			{Name: "tax-return-2025.pdf", Type: "file", Path: a.Path + "/tax-return-2025.pdf", Size: 812_331, Mtime: time.Now().AddDate(0, -5, 0).UnixMilli()},
+			{Name: "lease-agreement.pdf", Type: "file", Path: a.Path + "/lease-agreement.pdf", Size: 2_331_004, Mtime: time.Now().AddDate(-1, 0, 0).UnixMilli()},
 		})
 	case "restic.check":
 		return json.Marshal(agentproto.ResticCheck{OK: true, Unlocked: false, Output: "no errors were found"})
 	case "restic.restore":
-		return json.Marshal(agentproto.ResticRestore{Target: "/var/lib/farranest/restores/" + time.Now().Format("20060102-1504") + "-4f9c1a2e", Files: 3, Bytes: 3_143_335})
+		return json.Marshal(agentproto.ResticRestore{Target: "/var/restores/" + time.Now().Format("20060102-1504") + "-4f9c1a2e", Files: 3, Bytes: 3_143_335})
 	case "tasks.inspect":
-		return json.Marshal(agentproto.TaskDef{Name: "kuma-push", Title: "Latidos push a Uptime Kuma", Kind: "task", Schedule: "every 1min", Enabled: true,
-			Script:   "#!/bin/bash\n# Antes: /usr/local/bin/kuma-push (unidad kuma-push.service)\nset -euo pipefail\nwhile read -r tipo destino token; do\n  curl -fsS -m 5 \"$destino\" >/dev/null && estado=up || estado=down\n  curl -fsS -m 5 \"https://kuma.home.arpa/api/push/$token?status=$estado\" >/dev/null\ndone < /etc/kuma-push/checks\n",
+		return json.Marshal(agentproto.TaskDef{Name: "kuma-push", Title: "Push heartbeats to Uptime Kuma", Kind: "task", Schedule: "every 1min", Enabled: true,
+			Script:   "#!/bin/bash\n# Before: /usr/local/bin/kuma-push (unit kuma-push.service)\nset -euo pipefail\nwhile read -r kind target token; do\n  curl -fsS -m 5 \"$target\" >/dev/null && state=up || state=down\n  curl -fsS -m 5 \"https://kuma.home.arpa/api/push/$token?status=$state\" >/dev/null\ndone < /etc/kuma-push/checks\n",
 			Replaces: "kuma-push.service"})
 	case "units.logs":
 		n := min(max(u.Lines, 1), 300)
@@ -531,7 +531,7 @@ func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessag
 		}
 		return json.Marshal(out)
 	}
-	return nil, errors.New("esta máquina no informa de contenedores por el agente")
+	return nil, errors.New("this machine does not report containers through the agent")
 }
 
 func (a *agent) Stream(ctx context.Context, name string, args any, fn func(agentproto.LogLine)) error {
@@ -544,9 +544,9 @@ func (a *agent) Stream(ctx context.Context, name string, args any, fn func(agent
 var demoHost *host
 
 var demoAddrs = map[string][]agentproto.Addr{
-	"atlas":        {{Iface: "eth0", CIDR: "192.168.1.10/24", MAC: "9c:6b:00:31:5a:10"}, {Iface: "tailscale0", CIDR: "100.64.12.10/32"}},
-	"torre":        {{Iface: "Ethernet", CIDR: "192.168.1.20/24", MAC: "04:42:1a:88:3d:20"}},
-	"portatil-sam": {{Iface: "tailscale0", CIDR: "100.64.12.21/32"}, {Iface: "wlp0s20f3", CIDR: "192.168.1.21/24", MAC: "a4:c3:f0:62:91:aa"}},
+	"atlas":      {{Iface: "eth0", CIDR: "192.168.1.10/24", MAC: "9c:6b:00:31:5a:10"}, {Iface: "tailscale0", CIDR: "100.64.12.10/32"}},
+	"tower":      {{Iface: "Ethernet", CIDR: "192.168.1.20/24", MAC: "04:42:1a:88:3d:20"}},
+	"sam-laptop": {{Iface: "tailscale0", CIDR: "100.64.12.21/32"}, {Iface: "wlp0s20f3", CIDR: "192.168.1.21/24", MAC: "a4:c3:f0:62:91:aa"}},
 }
 
 func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
@@ -574,18 +574,18 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 			return err
 		}
 		off := now.Add(-7 * time.Hour)
-		last, _ := torreMetrics(off)(off.Add(-time.Minute))
-		torre, err := f.PutDemoMachine(ctx, fleet.DemoMachine{Name: "torre", Hostname: "TORRE", OS: "linux", OSVersion: "Ubuntu 24.04 LTS", Chassis: "desktop", Arch: "amd64",
+		last, _ := towerMetrics(off)(off.Add(-time.Minute))
+		tower, err := f.PutDemoMachine(ctx, fleet.DemoMachine{Name: "tower", Hostname: "TOWER", OS: "linux", OSVersion: "Ubuntu 24.04 LTS", Chassis: "desktop", Arch: "amd64",
 			Power: "intermittent", Approval: "approved", AgentVersion: "0.2.0", Fingerprint: "SHA256:Lm0pdemotorre7Qe2", LastSeen: off, ByeAt: off, Latest: &last})
 		if err != nil {
 			return err
 		}
-		if err := f.BackfillMetrics(ctx, torre, now, torreMetrics(off)); err != nil {
+		if err := f.BackfillMetrics(ctx, tower, now, towerMetrics(off)); err != nil {
 			return err
 		}
 		sam, _ := atlasMetrics(now)
 		sam.GPUs, sam.Disks = nil, []agentproto.Disk{{Mount: "/", UsedBytes: 210 * gib, TotalBytes: 512 * gib, Pct: 41}}
-		if _, err := f.PutDemoMachine(ctx, fleet.DemoMachine{Name: "portatil-sam", Hostname: "portatil-sam", OS: "linux", OSVersion: "Fedora 43", Chassis: "laptop", Arch: "amd64",
+		if _, err := f.PutDemoMachine(ctx, fleet.DemoMachine{Name: "sam-laptop", Hostname: "sam-laptop", OS: "linux", OSVersion: "Fedora 43", Chassis: "laptop", Arch: "amd64",
 			Power: "intermittent", Approval: "pending", AgentVersion: "0.2.0", Fingerprint: "SHA256:9cRzdemoanakT40", LastSeen: now.Add(-30 * time.Second), Latest: &sam}); err != nil {
 			return err
 		}
@@ -603,7 +603,7 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 	for _, d := range atlasTasks() {
 		f.CreateTask(ctx, atlas, d, "demo") // already there after the first run: ErrTaskExists
 	}
-	f.CreateRepo(ctx, fleet.RepoInput{MachineID: atlas, Name: "Fotos y documentos (B2)", URL: "rclone:b2:copias-atlas", PasswordFile: "/root/.restic/pass"}, "demo") // already there after the first run
+	f.CreateRepo(ctx, fleet.RepoInput{MachineID: atlas, Name: "Photos and documents (B2)", URL: "rclone:b2:atlas-backups", PasswordFile: "/root/.restic/pass"}, "demo") // already there after the first run
 	f.IngestJobs(ctx, atlas, atlasJobs(now))
 	f.IngestPackages(ctx, atlas, atlasPackages(now))
 	f.StartHost(ctx)

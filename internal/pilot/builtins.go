@@ -16,30 +16,30 @@ import (
 
 func builtins() []*Handler {
 	return []*Handler{
-		{ID: pilotgate.ServicesAccept, Title: "Aceptar servicios detectados",
-			Description: "Añade a Inicio los servicios que Farranest detecta (Docker, el proxy inverso, systemd) con una comprobación de Disponibilidad con valores sensatos.",
+		{ID: pilotgate.ServicesAccept, Title: "Accept detected services",
+			Description: "Adds the services Farranest detects (Docker, the reverse proxy, systemd) to Home, each with a monitor with sensible settings.",
 			Reversible:  true, Apply: applyAccept, AfterDone: afterAccept, Undo: undoAccept,
 			VerifyAfter: 2 * time.Minute, Verify: verifyService},
-		{ID: pilotgate.ServicesClassify, Title: "Poner icono y grupo",
-			Description: "Elige el icono y el grupo de los servicios que no tienen, por su nombre y su origen.",
+		{ID: pilotgate.ServicesClassify, Title: "Set icon and group",
+			Description: "Picks the icon and group of services that have none, from their name and source.",
 			Reversible:  true, Apply: applyClassify, Undo: undoClassify},
-		{ID: pilotgate.DevicesName, Title: "Nombrar dispositivos de la red",
-			Description: "Pone nombre a los dispositivos sin nombre a partir de su nombre mDNS, NetBIOS o DNS y, si no anuncian ninguno, de su fabricante.",
+		{ID: pilotgate.DevicesName, Title: "Name network devices",
+			Description: "Names unnamed devices from their mDNS, NetBIOS or DNS name and, when they announce none, from their maker.",
 			Reversible:  true, Apply: applyName, Undo: undoName},
-		{ID: pilotgate.ThresholdsTune, Title: "Ajustar umbrales con avisos falsos",
-			Description: "Si un umbral o una comprobación avisa a menudo de cosas que se arreglan solas en minutos, lo relaja un paso (con tope) y lo deshace si sigue avisando.",
+		{ID: pilotgate.ThresholdsTune, Title: "Tune thresholds that give false alarms",
+			Description: "When a threshold or a check often alerts about things that fix themselves within minutes, loosens it one step (up to a limit) and undoes that if it keeps alerting.",
 			Reversible:  true, Apply: applyTune, Undo: undoTune,
 			VerifyAfter: 24 * time.Hour, Verify: verifyTune},
-		{ID: pilotgate.UpdatesPatch, Title: "Actualizar parches",
-			Description: "Aplica parches y cambios de digest de riesgo bajo dentro de la ventana, con la verificación y la vuelta atrás automática de Actualizaciones.",
+		{ID: pilotgate.UpdatesPatch, Title: "Apply patch updates",
+			Description: "Applies low-risk patch and digest updates within the window, with the verification and automatic rollback of Updates.",
 			Reversible:  true, Apply: applyUpdate, AfterDone: afterUpdate,
 			VerifyAfter: time.Minute, Verify: verifyUpdate},
-		{ID: pilotgate.RunbooksOnAlert, Title: "Ejecutar runbooks ante un aviso",
-			Description: "Cuando un contenedor da un aviso y tiene runbook (por ejemplo, reiniciarlo), lo ejecuta una vez y comprueba que el aviso se cierra. Con la IA encendida lo decide el agente vigilante después de diagnosticar (puede elegir la causa común, o no tocar nada); si la IA falla, la regla.",
+		{ID: pilotgate.RunbooksOnAlert, Title: "Run runbooks on an alert",
+			Description: "When a container raises an alert and has a runbook (for example, restarting it), runs it once and checks that the alert closes. With the AI on, the Vigilante agent decides after its diagnosis (it may pick the usual cause, or leave things alone); if the AI fails, the rule decides.",
 			Reversible:  true, Once: true, Apply: applyRunbook,
 			VerifyAfter: 5 * time.Minute, Verify: verifyRunbook},
-		{ID: pilotgate.MonitorsArchive, Title: "Archivar comprobaciones de servicios que ya no existen",
-			Description: "Si un contenedor ya no existe desde hace 15 min, o una ruta desaparece del proxy durante 24 h, archiva el servicio y sus comprobaciones. No borra nada.",
+		{ID: pilotgate.MonitorsArchive, Title: "Archive checks of services that no longer exist",
+			Description: "When a container or a proxy route has been gone for 2 minutes, archives the service and its checks. Nothing is deleted.",
 			Reversible:  true, Apply: applyArchive, Undo: undoArchive},
 	}
 }
@@ -64,7 +64,7 @@ const allMonitors = "/api/v1/monitors?all=1&archived=1"
 func applyAccept(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
 	var in acceptParams
 	if err := a.param(&in); err != nil || in.DiscoveredID == 0 {
-		return nil, "", errors.New("falta el servicio detectado")
+		return nil, "", errors.New("the detected service is missing")
 	}
 	var before []monRow
 	if err := p.read(ctx, allMonitors, &before); err != nil {
@@ -96,8 +96,8 @@ func applyAccept(ctx context.Context, p *Pilot, a *Action) (any, string, error) 
 	return ref, "/", nil
 }
 
-// afterAccept: Inicio incorporated it itself; its own «Farranest añadió» item in
-// the summary is how a person undoes it.
+// afterAccept: Home incorporated it itself; its own "Farranest added"
+// item in the summary is how a person undoes it.
 func afterAccept(ctx context.Context, p *Pilot, a *Action) (any, string) { return nil, "/" }
 
 func verifyService(ctx context.Context, p *Pilot, a *Action) (bool, string, error) {
@@ -111,10 +111,10 @@ func verifyService(ctx context.Context, p *Pilot, a *Action) (bool, string, erro
 	}
 	for _, s := range svcs {
 		if s.ID == ref.ServiceID {
-			return false, "El servicio está en Inicio con su comprobación", nil
+			return false, "The service is on Home with its monitor", nil
 		}
 	}
-	return false, "", errors.New("el servicio ya no está en Inicio")
+	return false, "", errors.New("the service is no longer on Home")
 }
 
 func undoAccept(ctx context.Context, p *Pilot, a *Action) error {
@@ -197,7 +197,7 @@ func applyClassify(ctx context.Context, p *Pilot, a *Action) (any, string, error
 		body["group"], prev.Group = *in.Group, &cur.Group
 	}
 	if len(body) == 0 {
-		return nil, "", errors.New("ya tiene icono y grupo")
+		return nil, "", errors.New("it already has an icon and a group")
 	}
 	if err := p.call(ctx, []string{"admin"}, "PATCH", fmt.Sprintf("/api/v1/services/%d", in.ServiceID), body, nil, nil); err != nil {
 		return nil, "", err
@@ -231,7 +231,7 @@ func (p *Pilot) findService(ctx context.Context, id int64, out *svcRow) error {
 			return nil
 		}
 	}
-	return errors.New("el servicio ya no existe")
+	return errors.New("the service no longer exists")
 }
 
 func (p *Pilot) detectClassify(ctx context.Context) []pilotgate.Request {
@@ -250,7 +250,7 @@ func (p *Pilot) detectClassify(ctx context.Context) []pilotgate.Request {
 			unknown = append(unknown, s)
 			continue
 		}
-		out = append(out, classifyRequest(s, icon, group, "rule", fmt.Sprintf("«%s» coincide con %s", s.Name, icon)))
+		out = append(out, classifyRequest(s, icon, group, "rule", fmt.Sprintf("'%s' matches %s", s.Name, icon)))
 	}
 	if sug := p.suggester(); sug != nil && len(unknown) > 0 {
 		items := make([]map[string]string, 0, len(unknown))
@@ -274,7 +274,7 @@ func (p *Pilot) detectClassify(ctx context.Context) []pilotgate.Request {
 				if len([]rune(why)) > 160 {
 					why = string([]rune(why)[:160])
 				}
-				out = append(out, classifyRequest(s, icon, group, "ai", strings.TrimSpace("La IA lo sugiere. "+why)))
+				out = append(out, classifyRequest(s, icon, group, "ai", strings.TrimSpace("The AI suggests it. "+why)))
 			}
 		}
 	}
@@ -283,18 +283,24 @@ func (p *Pilot) detectClassify(ctx context.Context) []pilotgate.Request {
 
 func classifyRequest(s svcRow, icon, group, source, why string) pilotgate.Request {
 	in := classifyParams{ServiceID: s.ID}
-	var parts []string
 	if s.Icon == "" && icon != "" {
 		in.Icon = &icon
-		parts = append(parts, "icono «"+icon+"»")
 	}
 	if s.Group == "" && group != "" {
 		in.Group = &group
-		parts = append(parts, "grupo «"+group+"»")
+	}
+	var title string
+	switch {
+	case in.Icon != nil && in.Group != nil:
+		title = fmt.Sprintf("Give %s the icon '%s' and the group '%s'", s.Name, icon, group)
+	case in.Icon != nil:
+		title = fmt.Sprintf("Give %s the icon '%s'", s.Name, icon)
+	default:
+		title = fmt.Sprintf("Give %s the group '%s'", s.Name, group)
 	}
 	b, _ := json.Marshal(in)
 	return pilotgate.Request{Action: pilotgate.ServicesClassify, Target: fmt.Sprintf("service:%d", s.ID),
-		Title: fmt.Sprintf("Poner a %s %s", s.Name, strings.Join(parts, " y ")), Reason: why, Source: source, Params: b}
+		Title: title, Reason: why, Source: source, Params: b}
 }
 
 // --- devices.name ---
@@ -321,14 +327,14 @@ type nameParams struct {
 func applyName(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
 	var in nameParams
 	if err := a.param(&in); err != nil || in.MAC == "" || in.Name == "" {
-		return nil, "", errors.New("faltan el dispositivo o el nombre")
+		return nil, "", errors.New("the device or the name is missing")
 	}
 	var cur devRow
 	if err := p.read(ctx, "/api/v1/devices/"+esc(in.MAC), &cur); err != nil {
 		return nil, "", err
 	}
 	if cur.Name != "" {
-		return nil, "", errors.New("ya tiene nombre: " + cur.Name)
+		return nil, "", errors.New("it already has a name: " + cur.Name)
 	}
 	if err := p.call(ctx, []string{"admin"}, "PATCH", "/api/v1/devices/"+esc(in.MAC), map[string]any{"name": in.Name}, nil, nil); err != nil {
 		return nil, "", err
@@ -364,10 +370,14 @@ func (p *Pilot) detectNames(ctx context.Context) []pilotgate.Request {
 		case d.Names.DNS != "":
 			from, src = d.Names.DNS, "DNS"
 		case d.Hostname != "":
-			from, src = d.Hostname, "nombre de equipo"
+			from = d.Hostname
 		}
 		if n := PrettyName(from); n != "" {
-			out = append(out, nameRequest(d, n, "rule", fmt.Sprintf("Se anuncia como «%s» por %s", from, src)))
+			why := fmt.Sprintf("Announces itself as '%s' over %s", from, src)
+			if src == "" {
+				why = fmt.Sprintf("Its hostname is '%s'", from)
+			}
+			out = append(out, nameRequest(d, n, "rule", why))
 			continue
 		}
 		if d.Vendor != "" && !d.Random {
@@ -387,7 +397,7 @@ func (p *Pilot) detectNames(ctx context.Context) []pilotgate.Request {
 					continue
 				}
 				suggested[d.MAC] = true
-				out = append(out, nameRequest(d, n, "ai", "La IA lo deduce del fabricante («"+d.Vendor+"») y su dirección"))
+				out = append(out, nameRequest(d, n, "ai", "The AI infers it from the maker ('"+d.Vendor+"') and the address"))
 			}
 		}
 	}
@@ -396,7 +406,7 @@ func (p *Pilot) detectNames(ctx context.Context) []pilotgate.Request {
 			continue
 		}
 		if n := VendorName(d.Vendor, d.IP); n != "" {
-			out = append(out, nameRequest(d, n, "rule", "No anuncia nombre; uso su fabricante («"+d.Vendor+"») y su IP"))
+			out = append(out, nameRequest(d, n, "rule", "Announces no name; using its maker ('"+d.Vendor+"') and its IP"))
 		}
 	}
 	return out
@@ -419,7 +429,7 @@ func nameRequest(d devRow, name, source, why string) pilotgate.Request {
 		label = d.MAC
 	}
 	return pilotgate.Request{Action: pilotgate.DevicesName, Target: "device:" + d.MAC,
-		Title: fmt.Sprintf("Llamar «%s» al dispositivo %s", name, label), Reason: why, Source: source, Params: b}
+		Title: fmt.Sprintf("Name device %s '%s'", label, name), Reason: why, Source: source, Params: b}
 }
 
 // --- thresholds.tune ---
@@ -450,7 +460,7 @@ type tuneParams struct {
 func applyTune(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
 	var in tuneParams
 	if err := a.param(&in); err != nil || in.MonitorID == 0 {
-		return nil, "", errors.New("falta la comprobación")
+		return nil, "", errors.New("the check is missing")
 	}
 	if err := p.patchMonitor(ctx, in.MonitorID, in.Field, in.To); err != nil {
 		return nil, "", err
@@ -485,9 +495,9 @@ func verifyTune(ctx context.Context, p *Pilot, a *Action) (bool, string, error) 
 		return true, "", nil
 	}
 	if n := FalseAlarms(list, in.MonitorID, *a.AppliedAt); n >= 2 {
-		return false, "", fmt.Errorf("siguió dando %d avisos falsos en 24 h", n)
+		return false, "", fmt.Errorf("kept giving %d false alarms in 24 h", n)
 	}
-	return false, "Sin avisos falsos en las últimas 24 h", nil
+	return false, "No false alarms in the last 24 h", nil
 }
 
 func (p *Pilot) detectTune(ctx context.Context) []pilotgate.Request {
@@ -521,8 +531,8 @@ func (p *Pilot) detectTune(ctx context.Context) []pilotgate.Request {
 		}
 		b, _ := json.Marshal(tuneParams{MonitorID: m.ID, Name: m.Name, Tune: t})
 		out = append(out, pilotgate.Request{Action: pilotgate.ThresholdsTune, Target: target,
-			Title:  fmt.Sprintf("Ajustar «%s»: %s", m.Name, t.Reason),
-			Reason: fmt.Sprintf("%d avisos en 7 días que duraron menos de 10 min y se cerraron solos, sin que nadie hiciera nada", n),
+			Title:  fmt.Sprintf("Tune '%s': %s", m.Name, t.Reason),
+			Reason: fmt.Sprintf("%d alerts in 7 days that lasted under 10 min and closed on their own, without anyone doing anything", n),
 			Source: "rule", Params: b})
 	}
 	return out
@@ -551,7 +561,7 @@ type runRef struct {
 func applyUpdate(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
 	var in updateParams
 	if err := a.param(&in); err != nil || in.ContainerID == "" {
-		return nil, "", errors.New("falta el contenedor")
+		return nil, "", errors.New("the container is missing")
 	}
 	var run struct {
 		ID int64 `json:"id"`
@@ -588,15 +598,15 @@ func verifyUpdate(ctx context.Context, p *Pilot, a *Action) (bool, string, error
 		return true, "", nil
 	}
 	if run.Superseded {
-		return false, "", fmt.Errorf("%w: el tag apunta ya a otra imagen", pilotgate.ErrSkipped)
+		return false, "", fmt.Errorf("%w: the tag already points to another image", pilotgate.ErrSkipped)
 	}
 	switch run.State {
 	case "succeeded":
-		return false, "Actualizado y verificado", nil
+		return false, "Updated and verified", nil
 	case "failed", "reverted", "revert_failed":
-		msg := "la actualización falló y volvió a la versión anterior"
+		msg := "the update failed and went back to the previous version"
 		if run.State == "revert_failed" {
-			msg = "la actualización falló y no pudo volver atrás"
+			msg = "the update failed and could not go back"
 		}
 		if run.Diagnosis != nil && *run.Diagnosis != "" {
 			msg += ": " + *run.Diagnosis
@@ -610,7 +620,7 @@ func verifyUpdate(ctx context.Context, p *Pilot, a *Action) (bool, string, error
 
 type runbookParams struct {
 	RunbookID string `json:"runbookId,omitempty"`
-	Target    string `json:"target,omitempty"` // container id for «reiniciar»
+	Target    string `json:"target,omitempty"` // container id for the restart runbook
 	// ContainerID is the alert's container, so Decide can honour its
 	// farranest.pilot=off label.
 	ContainerID string `json:"containerId,omitempty"`
@@ -631,7 +641,7 @@ type runbookParams struct {
 func applyRunbook(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
 	var in runbookParams
 	if err := a.param(&in); err != nil || in.RunbookID == "" && in.Unit == "" && in.TaskID == 0 {
-		return nil, "", errors.New("falta el runbook")
+		return nil, "", errors.New("the runbook is missing")
 	}
 	var run struct {
 		ID int64 `json:"id"`
@@ -654,7 +664,7 @@ func applyRunbook(ctx context.Context, p *Pilot, a *Action) (any, string, error)
 	if in.Target != "" {
 		body["target"] = in.Target
 	}
-	// «read» as well: the route and Runner.Run ask for it on top of the steps.
+	// "read" as well: the route and Runner.Run ask for it on top of the steps.
 	if err := p.call(ctx, []string{"read", "restart"}, "POST", "/api/v1/runbooks/"+esc(in.RunbookID)+"/run", body, h, &run); err != nil {
 		return nil, "", err
 	}
@@ -676,9 +686,9 @@ func verifyRunbook(ctx context.Context, p *Pilot, a *Action) (bool, string, erro
 	for _, x := range list {
 		if x.ID == in.IncidentID {
 			if x.EndedAt != nil {
-				return false, "El aviso se cerró", nil
+				return false, "The alert closed", nil
 			}
-			return false, "", errors.New("el aviso sigue abierto 5 minutos después")
+			return false, "", errors.New("the alert is still open 5 minutes later")
 		}
 	}
 	return false, "", nil
@@ -721,15 +731,15 @@ func verifyRemedy(ctx context.Context, p *Pilot, a *Action, in runbookParams) (b
 		}
 		switch r.Result {
 		case "ok":
-			return false, "El remedio terminó bien (código 0). El aviso de la tarea se cierra en su próxima ejecución", nil
+			return false, "The remedy ended fine (code 0). The task's alert closes on its next run", nil
 		case "running":
 		default:
-			return false, "", fmt.Errorf("el remedio terminó mal (%s): %s", r.Result, r.Message)
+			return false, "", fmt.Errorf("the remedy ended badly (%s): %s", r.Result, r.Message)
 		}
 		break
 	}
 	if p.now().Sub(start) > remedyDeadline {
-		return false, "", errors.New("el remedio no terminó bien en 30 minutos")
+		return false, "", errors.New("the remedy did not end well within 30 minutes")
 	}
 	return true, "", nil
 }
@@ -770,10 +780,10 @@ func (p *Pilot) detectRunbooks(ctx context.Context) []pilotgate.Request {
 			if c.MonitorID == nil || *c.MonitorID != in.MonitorID {
 				continue
 			}
-			b, _ := json.Marshal(runbookParams{RunbookID: "reiniciar", Target: c.ID, ContainerID: c.ID, IncidentID: in.ID, MonitorID: in.MonitorID})
+			b, _ := json.Marshal(runbookParams{RunbookID: "reiniciar", Target: c.ID, ContainerID: c.ID, IncidentID: in.ID, MonitorID: in.MonitorID}) // spanish:ok built-in runbook id
 			out = append(out, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: fmt.Sprintf("incident:%d", in.ID),
-				Title:  fmt.Sprintf("Reiniciar %s por el aviso de %s", c.Name, in.MonitorName),
-				Reason: fmt.Sprintf("«%s» está caído desde %s y su contenedor es %s", in.MonitorName, in.StartedAt.In(p.loc()).Format("15:04"), c.Name),
+				Title:  fmt.Sprintf("Restart %s because of the alert on %s", c.Name, in.MonitorName),
+				Reason: fmt.Sprintf("'%s' has been down since %s and its container is %s", in.MonitorName, in.StartedAt.In(p.loc()).Format("15:04"), c.Name),
 				Source: "rule", Params: b})
 		}
 	}
@@ -804,7 +814,7 @@ func (in archiveParams) path(verb string) string {
 func applyArchive(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
 	var in archiveParams
 	if err := a.param(&in); err != nil || in.ServiceID == 0 && in.MonitorID == 0 {
-		return nil, "", errors.New("falta el servicio")
+		return nil, "", errors.New("the service is missing")
 	}
 	if err := p.call(ctx, []string{"admin"}, "POST", in.path("archive"), nil, nil, nil); err != nil {
 		return nil, "", err
@@ -863,7 +873,11 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 	propose := func(params archiveParams, target, title, reason string) {
 		b, _ := json.Marshal(params)
 		out = append(out, pilotgate.Request{Action: pilotgate.MonitorsArchive, Target: target, Title: title,
-			Reason: reason + ". Se archiva, no se borra: se puede desarchivar", Source: "rule", Params: b})
+			Reason: reason, Source: "rule", Params: b})
+	}
+	ctrReason := func(m monRow, since time.Time) string {
+		return fmt.Sprintf("Container '%s' has been gone since %s (%s ago). It is archived, not deleted: it can be unarchived",
+			m.Target, since.In(p.loc()).Format(stamp), humanSince(now.Sub(since)))
 	}
 	for _, s := range svcs {
 		key := fmt.Sprintf("missing:%d", s.ID)
@@ -872,8 +886,8 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 			since, gone, wait := p.containerGone(ctx, m, names, now)
 			waiting = waiting || wait
 			if gone && !p.stopped(ctx, m) {
-				propose(archiveParams{ServiceID: s.ID, Name: s.Name, Ref: m.Target}, fmt.Sprintf("service:%d", s.ID), fmt.Sprintf("Archivar %s y sus comprobaciones", s.Name),
-					fmt.Sprintf("El contenedor «%s» ya no existe desde %s", m.Target, since))
+				propose(archiveParams{ServiceID: s.ID, Name: s.Name, Ref: m.Target}, fmt.Sprintf("service:%d", s.ID), fmt.Sprintf("Archive %s and its checks", s.Name),
+					ctrReason(m, since))
 			}
 			continue
 		}
@@ -901,9 +915,12 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 			waiting = true
 			continue
 		}
-		where := map[string]string{"docker": "Docker ya no tiene el contenedor", discovery.ProxySource: "el proxy ya no tiene la ruta"}[s.Source]
-		propose(archiveParams{ServiceID: s.ID, Name: s.Name, Ref: s.SourceRef}, fmt.Sprintf("service:%d", s.ID), fmt.Sprintf("Archivar %s y sus comprobaciones", s.Name),
-			fmt.Sprintf("%s «%s» desde %s", where, s.SourceRef, first.In(p.loc()).Format("02/01 15:04")))
+		reason := "Docker has not listed container '%s' since %s. It is archived, not deleted: it can be unarchived"
+		if s.Source == discovery.ProxySource {
+			reason = "The proxy has not had route '%s' since %s. It is archived, not deleted: it can be unarchived"
+		}
+		propose(archiveParams{ServiceID: s.ID, Name: s.Name, Ref: s.SourceRef}, fmt.Sprintf("service:%d", s.ID), fmt.Sprintf("Archive %s and its checks", s.Name),
+			fmt.Sprintf(reason, s.SourceRef, first.In(p.loc()).Format(stamp)))
 	}
 	// Container monitors Farranest added on its own, without a service.
 	for _, m := range mons {
@@ -913,8 +930,8 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 		since, gone, wait := p.containerGone(ctx, m, names, now)
 		waiting = waiting || wait
 		if gone && !p.stopped(ctx, m) {
-			propose(archiveParams{MonitorID: m.ID, Name: m.Name, Ref: m.Target}, fmt.Sprintf("monitor:%d", m.ID), fmt.Sprintf("Archivar %s", m.Name),
-				fmt.Sprintf("El contenedor «%s» ya no existe desde %s", m.Target, since))
+			propose(archiveParams{MonitorID: m.ID, Name: m.Name, Ref: m.Target}, fmt.Sprintf("monitor:%d", m.ID), fmt.Sprintf("Archive %s", m.Name),
+				ctrReason(m, since))
 		}
 	}
 	p.goneWaiting.Store(waiting)
@@ -984,12 +1001,12 @@ func (p *Pilot) RestoreReturned(ctx context.Context) {
 			continue
 		}
 		if err := p.call(ctx, []string{"admin"}, "POST", a.in.path("unarchive"), nil, nil, nil); err != nil {
-			p.log().Warn("piloto: no pude desarchivar lo que volvió", "target", a.target, "err", err)
+			p.log().Warn("pilot: could not unarchive what came back", "target", a.target, "err", err)
 			continue
 		}
-		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET note=? WHERE id=?`, "Desarchivado solo: ha vuelto", a.id)
+		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET note=? WHERE id=?`, "Unarchived on its own: it came back", a.id)
 		if p.Audit != nil {
-			p.Audit.Record(ctx, "sistema", "pilot.restore", a.target, fmt.Sprintf("«%s» desarchivado: «%s» ha vuelto. El piloto lo había archivado porque ya no existía", a.in.Name, a.in.Ref), nil)
+			p.Audit.Record(ctx, "sistema", "pilot.restore", a.target, fmt.Sprintf("'%s' unarchived: '%s' came back. The pilot had archived it because it no longer existed", a.in.Name, a.in.Ref), nil) // spanish:ok audit actor "sistema" is stored and compared
 		}
 		p.publish(map[string]any{"id": a.id})
 	}
@@ -1000,47 +1017,49 @@ func (p *Pilot) RestoreReturned(ctx context.Context) {
 func (p *Pilot) lastArchivedByFarranest(ctx context.Context, target string) bool {
 	var actor, action string
 	p.DB.QueryRowContext(ctx, `SELECT actor, action FROM audit WHERE target=? AND action IN ('service.archive','service.unarchive','monitor.archive','monitor.unarchive') ORDER BY id DESC LIMIT 1`, target).Scan(&actor, &action)
-	return actor == "sistema" && strings.HasSuffix(action, ".archive")
+	return actor == "sistema" && strings.HasSuffix(action, ".archive") // spanish:ok stored audit actor
 }
 
 // containerGone says a container monitor's container has been gone long
-// enough to archive (GoneAfter), and since when, for the reason; waiting
+// enough to archive (GoneAfter), and since when; waiting
 // says it is gone but not for long enough yet. Gone is retired;
 // a paused monitor is never checked and never retires, so for it gone is
 // missing from Docker's list (names), counted from the first time the pilot
 // saw it so (kept in pilot_state, it survives a restart). A container that
 // exists, even stopped, is left alone, and so is the pause.
-func (p *Pilot) containerGone(ctx context.Context, m monRow, names map[string]bool, now time.Time) (reason string, gone, waiting bool) {
+func (p *Pilot) containerGone(ctx context.Context, m monRow, names map[string]bool, now time.Time) (since time.Time, gone, waiting bool) {
 	if m.ArchivedAt != nil {
-		return "", false, false
+		return since, false, false
 	}
-	var since time.Time
 	switch {
 	case len(names) > 0 && names[m.Target]:
 		// Docker has it again; its monitor says so at its next check.
-		return "", false, false
+		return since, false, false
 	case m.Status == "retired" && m.StatusSince != nil:
 		since = *m.StatusSince
 	case m.Paused && len(names) > 0:
 		key := fmt.Sprintf("paused-missing:%d", m.ID)
 		if names[m.Target] {
 			p.DB.ExecContext(ctx, `DELETE FROM pilot_state WHERE key=?`, key)
-			return "", false, false
+			return since, false, false
 		}
 		first := p.stateTime(ctx, key)
 		if first == nil {
 			p.putState(ctx, key, now.Format(time.RFC3339))
-			return "", false, true
+			return since, false, true
 		}
 		since = *first
 	default:
-		return "", false, false
+		return since, false, false
 	}
 	if !Gone(since, now) {
-		return "", false, true
+		return since, false, true
 	}
-	return fmt.Sprintf("%s (hace %s)", since.In(p.loc()).Format("02/01 15:04"), humanSince(now.Sub(since))), true, false
+	return since, true, false
 }
+
+// stamp is how the pilot's reasons write a moment: the same in both languages.
+const stamp = "2006-01-02 15:04"
 
 func humanSince(d time.Duration) string {
 	if d < time.Hour {
@@ -1049,7 +1068,7 @@ func humanSince(d time.Duration) string {
 	if d < 48*time.Hour {
 		return fmt.Sprintf("%d h", int(d.Hours()))
 	}
-	return fmt.Sprintf("%d días", int(d.Hours()/24))
+	return fmt.Sprintf("%d days", int(d.Hours()/24))
 }
 
 // DetectGone is Detect for detectGone alone, for the loop's quick pass.

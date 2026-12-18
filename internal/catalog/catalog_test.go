@@ -7,7 +7,7 @@ func TestClassify(t *testing.T) {
 		texts       []string
 		icon, group string
 	}{
-		{[]string{"Photon", "photon/photon", "photon-docker"}, "photon", Infra}, // the name decides, not the image's «docker»
+		{[]string{"Photon", "photon/photon", "photon-docker"}, "photon", Infra}, // the name decides, not the image's "docker"
 		{[]string{"Notify Push", "nextcloud/notify_push"}, "nextcloud", Files},
 		{[]string{"Wyoming Stt", "wyoming-stt/wyoming-stt"}, "wyoming", AI},
 		{[]string{"Llm", "llm.home.arpa"}, "llm", AI},
@@ -18,7 +18,7 @@ func TestClassify(t *testing.T) {
 			t.Errorf("%v: %s %s %v", tc.texts, icon, group, ok)
 		}
 	}
-	if _, _, ok := Classify("Mi app rara", "x/y"); ok {
+	if _, _, ok := Classify("My odd app", "x/y"); ok {
 		t.Error("unknown app classified")
 	}
 }

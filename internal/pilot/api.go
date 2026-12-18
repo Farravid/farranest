@@ -15,7 +15,7 @@ import (
 // answer into out. Any status outside 2xx is an error with the API's message.
 func (p *Pilot) call(ctx context.Context, scopes []string, method, path string, body any, headers map[string]string, out any) error {
 	if p.Doer == nil {
-		return errors.New("el piloto no tiene acceso a la API")
+		return errors.New("the pilot has no access to the API")
 	}
 	st, raw, err := p.Doer.Do(ctx, caller.System(scopes...), method, path, body, headers)
 	if err != nil {
@@ -46,7 +46,7 @@ type apiError struct {
 	Msg    string
 }
 
-func (e *apiError) Error() string { return fmt.Sprintf("la API respondió %d: %s", e.Status, e.Msg) }
+func (e *apiError) Error() string { return fmt.Sprintf("the API answered %d: %s", e.Status, e.Msg) }
 
 func isNotFound(err error) bool {
 	var ae *apiError

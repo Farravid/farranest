@@ -51,7 +51,7 @@ func TestPurgeForgetsOnlyWhatTheSourceDropped(t *testing.T) {
 	}
 }
 
-// The purge deletes: paused, or with «archivar» not on auto, it does nothing;
+// The purge deletes: paused, or with monitors.archive not on auto, it does nothing;
 // when it acts it leaves a journal line, and that line stops RestoreReturned
 // from unarchiving what no longer exists.
 func TestPurgeFollowsThePolicyAndIsJournaled(t *testing.T) {
@@ -66,13 +66,13 @@ func TestPurgeFollowsThePolicyAndIsJournaled(t *testing.T) {
 	w.set.Policies[pilotgate.MonitorsArchive] = "ask"
 	w.p.purgeArchived(ctx)
 	if w.doer.called("DELETE /api/v1/services/1") {
-		t.Fatal("paused or on «ask»: nothing is deleted")
+		t.Fatal("paused or on \"ask\": nothing is deleted")
 	}
 
 	// The pilot archived it because its container went; the container is
 	// back now (same name), but the service was deleted in between.
 	w.p.DB.Exec(`INSERT INTO pilot_actions(action,target,title,reason,source,mode,state,params,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-		pilotgate.MonitorsArchive, "service:1", "Archivar", "", "rule", "auto", "done", `{"serviceId":1,"name":"App","ref":"media/app"}`, w.now.Add(-ArchivedKeep-2*time.Hour).UnixMilli())
+		pilotgate.MonitorsArchive, "service:1", "Archive", "", "rule", "auto", "done", `{"serviceId":1,"name":"App","ref":"media/app"}`, w.now.Add(-ArchivedKeep-2*time.Hour).UnixMilli())
 	w.p.DB.Exec(`INSERT INTO audit(at,actor,actor_kind,action,target,summary) VALUES(?,?,?,?,?,?)`, w.now.UnixMilli(), "sistema", "system", "service.archive", "service:1", "")
 	w.set.Policies[pilotgate.MonitorsArchive] = "auto"
 	w.p.purgeArchived(ctx)

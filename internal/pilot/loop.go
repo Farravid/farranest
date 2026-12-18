@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/notify"
 )
 
@@ -37,7 +38,7 @@ func (p *Pilot) Start(ctx context.Context) {
 					if !ok {
 						return
 					}
-					// «monitor» fires on every check: only status changes matter,
+					// "monitor" fires on every check: only status changes matter,
 					// and incidents bring those.
 					if watched[e.Type] && e.Type != "monitor" {
 						select {
@@ -89,7 +90,7 @@ func (p *Pilot) Start(ctx context.Context) {
 
 // --- digest ---
 
-// DigestChange is one line of «qué ha cambiado».
+// DigestChange is one line of "what changed".
 type DigestChange struct {
 	At      time.Time `json:"at"`
 	Summary string    `json:"summary"`
@@ -119,8 +120,8 @@ type DigestIncident struct {
 	EndedAt     *time.Time `json:"endedAt"`
 }
 
-// BuildDigest gathers a day's or a week's summary.
-func (p *Pilot) BuildDigest(ctx context.Context, period string) Digest {
+// BuildDigest gathers a day's or a week's summary, its text in lang.
+func (p *Pilot) BuildDigest(ctx context.Context, period, lang string) Digest {
 	to := p.now()
 	from := to.Add(-24 * time.Hour)
 	if period == "week" {
@@ -153,24 +154,32 @@ func (p *Pilot) BuildDigest(ctx context.Context, period string) Digest {
 		}
 	}
 	d.Empty = len(d.Changes) == 0 && len(d.Actions) == 0 && len(d.Awaiting) == 0 && len(d.Incidents) == 0
-	d.Text = digestText(d)
+	d.Text = digestText(d, lang)
 	return d
 }
 
+// plural picks the format for n: one is used as is for 1, many takes n.
 func plural(n int, one, many string) string {
 	if n == 1 {
-		return fmt.Sprintf("1 %s", one)
+		return one
 	}
-	return fmt.Sprintf("%d %s", n, many)
+	return fmt.Sprintf(many, n)
 }
 
-func digestText(d Digest) string {
-	when := "Hoy"
-	if d.Period == "week" {
-		when = "Esta semana"
-	}
+// digestText writes the digest in lang. It is several lines, and l10n
+// translates a message as a whole, so each line is translated here.
+func digestText(d Digest, lang string) string {
+	tr := func(s string) string { return l10n.Translate(lang, s) }
+	week := d.Period == "week"
 	if d.Empty {
-		return when + " no ha pasado nada que contar."
+		if week {
+			return tr("Nothing worth telling happened this week.")
+		}
+		return tr("Nothing worth telling happened today.")
+	}
+	when := "Today"
+	if week {
+		when = "This week"
 	}
 	var b strings.Builder
 	done, failed, undone := 0, 0, 0
@@ -190,17 +199,13 @@ func digestText(d Digest) string {
 			open++
 		}
 	}
-	fmt.Fprintf(&b, "%s: %s en el homelab, %s y %s del piloto.", when,
-		plural(len(d.Changes), "cambio", "cambios"), plural(len(d.Incidents), "aviso", "avisos"), plural(done, "acción hecha", "acciones hechas"))
-	if failed+undone > 0 {
-		fmt.Fprintf(&b, " %s.", plural(failed+undone, "acción fallida o deshecha", "acciones fallidas o deshechas"))
+	b.WriteString(tr(fmt.Sprintf("%s: %s in the homelab, %s and %s by the pilot.", when,
+		plural(len(d.Changes), "1 change", "%d changes"), plural(len(d.Incidents), "1 alert", "%d alerts"), plural(done, "1 action done", "%d actions done"))))
+	if n := failed + undone; n > 0 {
+		b.WriteString("\n" + tr(plural(n, "1 action failed or was undone.", "%d actions failed or were undone.")))
 	}
 	if open > 0 {
-		if open == 1 {
-			b.WriteString(" 1 aviso sigue abierto.")
-		} else {
-			fmt.Fprintf(&b, " %d avisos siguen abiertos.", open)
-		}
+		b.WriteString("\n" + tr(plural(open, "1 alert is still open.", "%d alerts are still open.")))
 	}
 	lines := 0
 	for _, a := range d.Actions {
@@ -212,7 +217,7 @@ func digestText(d Digest) string {
 			if a.State == "undone" || a.State == "failed" {
 				mark = "↩"
 			}
-			fmt.Fprintf(&b, "\n%s %s", mark, a.Title)
+			fmt.Fprintf(&b, "\n%s %s", mark, tr(a.Title))
 			lines++
 		}
 	}
@@ -220,15 +225,15 @@ func digestText(d Digest) string {
 		if i == 3 {
 			break
 		}
-		fmt.Fprintf(&b, "\n· %s", c.Summary)
+		fmt.Fprintf(&b, "\n· %s", tr(c.Summary))
 	}
 	if n := len(d.Awaiting); n > 0 {
-		fmt.Fprintf(&b, "\nEspera tu aprobación: %s.", plural(n, "cosa", "cosas"))
+		b.WriteString("\n" + tr(plural(n, "1 thing awaits your approval.", "%d things await your approval.")))
 		for i, a := range d.Awaiting {
 			if i == 3 {
 				break
 			}
-			fmt.Fprintf(&b, "\n? %s", a.Title)
+			fmt.Fprintf(&b, "\n? %s", tr(a.Title))
 		}
 	}
 	return b.String()
@@ -236,13 +241,13 @@ func digestText(d Digest) string {
 
 // SendDigest builds and sends one digest; it says whether it sent anything.
 func (p *Pilot) SendDigest(ctx context.Context, period string, force bool) bool {
-	d := p.BuildDigest(ctx, period)
+	d := p.BuildDigest(ctx, period, p.lang())
 	if d.Empty && !force {
 		return false
 	}
-	title := "Farranest: resumen del día"
+	title := "Farranest: daily summary"
 	if d.Period == "week" {
-		title = "Farranest: resumen de la semana"
+		title = "Farranest: weekly summary"
 	}
 	p.notify(notify.Notification{Kind: "pilot.digest", Title: title, Message: d.Text, Tags: []string{"lighthouse"}})
 	key := "last_daily"

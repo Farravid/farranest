@@ -26,7 +26,7 @@ func (p *Pilot) suggester() Suggester {
 	return s
 }
 
-// AISuggester asks the inventory agent in its «piloto» mode
+// AISuggester asks the inventory agent in its pilot mode
 // (internal/agentes: its prompt, its model and its activity).
 type AISuggester struct {
 	Agents perfiles.Runner
@@ -44,16 +44,19 @@ func (s AISuggester) Suggest(ctx context.Context, kind string, items []map[strin
 	var ask string
 	switch kind {
 	case "service":
-		ask = `Para cada servicio, sugiere "icon" (uno de: ` + strings.Join(iconList(), ", ") + `), "group" (uno de: ` + strings.Join(Groups, ", ") + `) y "why" (una frase corta en castellano).`
+		ask = `For each service, suggest "icon" (one of: ` + strings.Join(iconList(), ", ") + `), "group" (one of: ` + strings.Join(Groups, ", ") + `) and "why" (one short sentence in English).`
 	case "device":
-		ask = `Para cada dispositivo de la red, sugiere "name": un nombre corto en castellano (máximo 40 caracteres) a partir de su fabricante, como «Enchufe Shelly» o «Altavoz Sonos». Solo si el fabricante lo deja claro.`
+		ask = `For each network device, suggest "name": a short English name (40 characters at most) from its maker, like "Shelly plug" or "Sonos speaker". Only when the maker makes it clear.`
 	default:
-		return nil, errors.New("tipo desconocido")
+		return nil, errors.New("unknown kind")
 	}
-	what := map[string]string{"service": "servicios", "device": "dispositivos"}[kind]
+	subject := fmt.Sprintf("%d unnamed services", len(items))
+	if kind == "device" {
+		subject = fmt.Sprintf("%d unnamed devices", len(items))
+	}
 	var ans map[string]map[string]string
-	_, err := s.Agents.Run(ctx, perfiles.Call{Agent: "inventario", Mode: "piloto", User: ask + "\n<<<datos>>>\n" + clean + "\n<<<fin>>>",
-		Subject: fmt.Sprintf("%d %s sin nombre", len(items), what), Link: "/agents",
+	_, err := s.Agents.Run(ctx, perfiles.Call{Agent: "inventario", Mode: "piloto", User: ask + "\n<<<datos>>>\n" + clean + "\n<<<fin>>>", // spanish:ok agent and mode ids, delimiters the contract names
+		Subject: subject, Link: "/agents",
 		Outcome: func(out string) (string, error) {
 			out = strings.TrimSpace(out)
 			if i := strings.IndexByte(out, '{'); i > 0 {
@@ -63,9 +66,9 @@ func (s AISuggester) Suggest(ctx context.Context, kind string, items []map[strin
 				out = out[:i+1]
 			}
 			if err := json.Unmarshal([]byte(out), &ans); err != nil {
-				return "", errors.New("la IA no respondió JSON válido")
+				return "", errors.New("the AI did not answer valid JSON")
 			}
-			return fmt.Sprintf("%d sugerencias", len(ans)), nil
+			return fmt.Sprintf("%d suggestions", len(ans)), nil
 		}})
 	if err != nil {
 		return nil, err

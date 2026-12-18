@@ -134,7 +134,7 @@ func (w *UpdatesWorld) Resolve(_ context.Context, ref upd.ImageRef) (upd.Manifes
 			return upd.Manifest{Digest: d, Created: w.start.Add(-t.age), Labels: map[string]string{"org.opencontainers.image.source": "https://github.com/" + strings.TrimPrefix(ref.Name(), "ghcr.io/")}}, nil
 		}
 	}
-	return upd.Manifest{}, fmt.Errorf("%s: el registro no tiene el tag %s", ref.Name(), ref.Tag)
+	return upd.Manifest{}, fmt.Errorf("%s: the registry has no tag %s", ref.Name(), ref.Tag)
 }
 
 var demoNotes = map[string]upd.ReleaseNotes{
@@ -158,17 +158,17 @@ func (w *UpdatesWorld) Notes(_ context.Context, _, tag string) (*upd.ReleaseNote
 func (w *UpdatesWorld) Assess(_ context.Context, image string, from, to upd.Candidate, notes *upd.ReleaseNotes) (upd.Assessment, error) {
 	switch {
 	case strings.Contains(image, "immich-server") && to.Tag == "v2.3.1":
-		return upd.Assessment{Summary: "Mejora la búsqueda inteligente y el visor de vídeo. Incluye una migración de base de datos que se ejecuta sola al arrancar (puede tardar unos minutos con bibliotecas grandes).",
-			Risk: "medium", Breaking: []string{}, Migrations: []string{"Reindexado de la tabla de búsqueda (automático al arrancar)"}, NewEnv: []string{"IMMICH_SEARCH_LIMIT"}, By: "ai"}, nil
+		return upd.Assessment{Summary: "Improves smart search and the video player. Includes a database migration that runs by itself on start (it can take a few minutes with large libraries).",
+			Risk: "medium", Breaking: []string{}, Migrations: []string{"Reindex of the search table (automatic on start)"}, NewEnv: []string{"IMMICH_SEARCH_LIMIT"}, By: "ai"}, nil
 	case strings.Contains(image, "paperless") && to.Tag == "3.0.0":
-		return upd.Assessment{Summary: "Versión mayor: cambia el formato de la configuración de correo y elimina la API v1 de documentos. Requiere revisar las reglas de correo después de actualizar.",
-			Risk: "high", Breaking: []string{"Se elimina la API v1 (/api/documents/ sin versión)", "Las reglas de correo pasan a un formato nuevo"},
-			Migrations: []string{"Migración de la base de datos de 2.19 a 3.0"}, NewEnv: []string{"PAPERLESS_EMAIL_TASK_CRON"}, By: "ai"}, nil
+		return upd.Assessment{Summary: "Major version: changes the format of the mail settings and removes the v1 documents API. The mail rules need a review after updating.",
+			Risk: "high", Breaking: []string{"The v1 API is removed (/api/documents/ without a version)", "Mail rules move to a new format"},
+			Migrations: []string{"Database migration from 2.19 to 3.0"}, NewEnv: []string{"PAPERLESS_EMAIL_TASK_CRON"}, By: "ai"}, nil
 	case strings.Contains(image, "radarr") && to.Tag == "6.0.5":
-		return upd.Assessment{Summary: "Arregla la importación de listas y un fallo con indexadores lentos.", Risk: "low", Breaking: []string{}, Migrations: []string{}, NewEnv: []string{}, By: "ai"}, nil
+		return upd.Assessment{Summary: "Fixes list imports and a failure with slow indexers.", Risk: "low", Breaking: []string{}, Migrations: []string{}, NewEnv: []string{}, By: "ai"}, nil
 	case strings.Contains(image, "postgres") && to.Tag == "16.6":
 		a := ai.Heuristic(image, from, to, nil)
-		a.Summary = "16.4 → 16.6: versiones de mantenimiento de PostgreSQL 16 (correcciones de seguridad y estabilidad, mismo formato de datos). Es una base de datos: Farranest no la actualiza sola por encima de un parche."
+		a.Summary = "16.4 → 16.6: maintenance releases of PostgreSQL 16 (security and stability fixes, same data format). It is a database: Farranest does not update it by itself beyond a patch."
 		return a, nil
 	}
 	return ai.Heuristic(image, from, to, notes), nil
@@ -284,7 +284,7 @@ func (w *UpdatesWorld) Revert(_ context.Context, ch upd.Change, msg string) (upd
 	defer w.mu.Unlock()
 	c, ok := w.changes[ch.CommitSHA]
 	if !ok {
-		return upd.Change{}, fmt.Errorf("no se encuentra el commit %s", ch.CommitSHA)
+		return upd.Change{}, fmt.Errorf("commit %s not found", ch.CommitSHA)
 	}
 	sha := commitSHA("revert " + ch.CommitSHA)
 	w.retag(c.path, c.container, c.from)
@@ -309,14 +309,14 @@ func (w *UpdatesWorld) Pull(ctx context.Context, ref upd.ImageRef) (string, erro
 func (w *UpdatesWorld) Recreate(_ context.Context, name string, ref upd.ImageRef) (string, string, error) {
 	h := demoHost
 	if h == nil {
-		return "", "", fmt.Errorf("no hay Docker de demo")
+		return "", "", fmt.Errorf("no demo Docker")
 	}
 	d, _ := w.digestFor(ref)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	c := h.find(name)
 	if c == nil {
-		return "", "", fmt.Errorf("no existe el contenedor %s", name)
+		return "", "", fmt.Errorf("container %s does not exist", name)
 	}
 	old := c.digest
 	if d == "" {
@@ -330,7 +330,7 @@ func (w *UpdatesWorld) Recreate(_ context.Context, name string, ref upd.ImageRef
 func (w *UpdatesWorld) Rollback(_ context.Context, name, oldImageID string) (string, error) {
 	h := demoHost
 	if h == nil {
-		return "", fmt.Errorf("no hay Docker de demo")
+		return "", fmt.Errorf("no demo Docker")
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -369,31 +369,31 @@ func SeedUpdates(ctx context.Context, db *sql.DB, atlas int64, now time.Time) er
 			"name": "vaultwarden", "from": map[string]string{"tag": "1.34.2", "digest": demoDigest("vaultwarden/server:1.34.2")},
 			"to": map[string]string{"tag": "1.34.3", "digest": demoDigest("vaultwarden/server:1.34.3")}, "mode": "commit", "actor": "sistema", "actorKind": "system",
 			"endedAt": at(48*time.Hour - 13*time.Minute), "notesUrl": "https://github.com/dani-garcia/vaultwarden/releases/tag/1.34.3",
-			"assessment": map[string]any{"summary": "Corrige el inicio de sesión con passkeys en Firefox.", "risk": "low", "breaking": []string{}, "migrations": []string{}, "newEnv": []string{}, "by": "ai"},
+			"assessment": map[string]any{"summary": "Fixes passkey sign-in on Firefox.", "risk": "low", "breaking": []string{}, "migrations": []string{}, "newEnv": []string{}, "by": "ai"},
 			"commit":     map[string]string{"sha": vwSHA, "url": gitRepo + "/commit/" + vwSHA}, "verifySeconds": 600,
 			"steps": []map[string]any{
-				{"name": "maintenance", "status": "ok", "at": at(48 * time.Hour), "message": "Ventana 31 abierta"},
-				{"name": "commit", "status": "ok", "at": at(48*time.Hour - 3*time.Second), "message": "Commit 5c27e90 en main (stacks/infra/compose.yaml:12)"},
-				{"name": "deploy", "status": "ok", "at": at(48*time.Hour - 70*time.Second), "message": "En marcha con 1.34.3"},
-				{"name": "verify", "status": "ok", "at": at(48*time.Hour - 11*time.Minute), "message": "Sano, monitores en marcha y sin errores nuevos en los logs"},
-				{"name": "notify", "status": "ok", "at": at(48*time.Hour - 13*time.Minute), "message": "Aviso enviado por los canales de notificación"},
+				{"name": "maintenance", "status": "ok", "at": at(48 * time.Hour), "message": "Window 31 opened"},
+				{"name": "commit", "status": "ok", "at": at(48*time.Hour - 3*time.Second), "message": "Commit 5c27e90 on main (stacks/infra/compose.yaml:12)"},
+				{"name": "deploy", "status": "ok", "at": at(48*time.Hour - 70*time.Second), "message": "Running with 1.34.3"},
+				{"name": "verify", "status": "ok", "at": at(48*time.Hour - 11*time.Minute), "message": "Healthy, monitors running and no new errors in the logs"},
+				{"name": "notify", "status": "ok", "at": at(48*time.Hour - 13*time.Minute), "message": "Notice sent through the notification channels"},
 			}}},
 		{"nextcloud", "reverted", 20 * time.Hour, map[string]any{
 			"name": "nextcloud", "from": map[string]string{"tag": "32.0.1-apache", "digest": demoDigest("nextcloud:32.0.1-apache")},
 			"to": map[string]string{"tag": "32.0.2-apache", "digest": demoDigest("nextcloud:32.0.2-apache")}, "mode": "commit", "actor": "sistema", "actorKind": "system",
 			"endedAt":    at(20*time.Hour - 24*time.Minute),
-			"assessment": map[string]any{"summary": "Parche de seguridad para el editor de texto y correcciones del cliente de escritorio.", "risk": "low", "breaking": []string{}, "migrations": []string{}, "newEnv": []string{}, "by": "heuristic"},
+			"assessment": map[string]any{"summary": "Security patch for the text editor and fixes for the desktop client.", "risk": "low", "breaking": []string{}, "migrations": []string{}, "newEnv": []string{}, "by": "heuristic"},
 			"commit":     map[string]string{"sha": ncSHA, "url": gitRepo + "/commit/" + ncSHA}, "revertCommit": map[string]string{"sha": ncRev, "url": gitRepo + "/commit/" + ncRev},
 			"verifySeconds": 600,
 			"steps": []map[string]any{
-				{"name": "maintenance", "status": "ok", "at": at(20 * time.Hour), "message": "Ventana 32 abierta"},
-				{"name": "commit", "status": "ok", "at": at(20*time.Hour - 4*time.Second), "message": "Commit a3f9c1e en main (stacks/archivos/compose.yaml:9)"},
-				{"name": "deploy", "status": "ok", "at": at(20*time.Hour - 95*time.Second), "message": "En marcha con 32.0.2-apache"},
-				{"name": "verify", "status": "failed", "at": at(20*time.Hour - 18*time.Minute), "message": "Errores nuevos en los logs: 3.8 por minuto (antes 0.1)"},
-				{"name": "revert", "status": "ok", "at": at(20*time.Hour - 21*time.Minute), "message": "Vuelve a 32.0.1-apache"},
-				{"name": "notify", "status": "ok", "at": at(20*time.Hour - 24*time.Minute), "message": "Aviso enviado por los canales de notificación"},
+				{"name": "maintenance", "status": "ok", "at": at(20 * time.Hour), "message": "Window 32 opened"},
+				{"name": "commit", "status": "ok", "at": at(20*time.Hour - 4*time.Second), "message": "Commit a3f9c1e on main (stacks/files/compose.yaml:9)"},
+				{"name": "deploy", "status": "ok", "at": at(20*time.Hour - 95*time.Second), "message": "Running with 32.0.2-apache"},
+				{"name": "verify", "status": "failed", "at": at(20*time.Hour - 18*time.Minute), "message": "New errors in the logs: 3.8 per minute (before 0.1)"},
+				{"name": "revert", "status": "ok", "at": at(20*time.Hour - 21*time.Minute), "message": "Back to 32.0.1-apache"},
+				{"name": "notify", "status": "ok", "at": at(20*time.Hour - 24*time.Minute), "message": "Notice sent through the notification channels"},
 			},
-			"diagnosis": "Errores nuevos en los logs: 3.8 por minuto (antes 0.1). «PHP Fatal error: Class OCA\\Text\\… not found». Se ha hecho un commit que deshace el cambio (e81d0b4)."}},
+			"diagnosis": "New errors in the logs: 3.8 per minute (before 0.1). 'PHP Fatal error: Class OCA\\Text\\… not found'. A commit that undoes the change was made (e81d0b4)."}},
 	}
 	for _, r := range runs {
 		r.data["containerId"] = id(r.container)
@@ -440,7 +440,7 @@ func (w *UpdatesWorld) retag(p, service, tag string) {
 }
 
 // demoFiles are the files of alex/homelab the demo knows: each project's
-// compose (rendered from atlas's containers) and the .env of «archivos».
+// compose (rendered from atlas's containers) and the .env of "files".
 type demoContainer struct{ name, image, port string }
 
 func projectContainers(project string) []demoContainer {
@@ -465,12 +465,12 @@ func projectContainers(project string) []demoContainer {
 
 func renderCompose(project string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Pila «%s»: se despliega con cada push a main.\nservices:\n", project)
+	fmt.Fprintf(&b, "# Stack %q: deployed on every push to main.\nservices:\n", project)
 	for _, c := range projectContainers(project) {
 		fmt.Fprintf(&b, "  %s:\n    image: %s\n    container_name: %s\n    restart: unless-stopped\n", c.name, c.image, c.name)
 		if c.name == "nextcloud" {
 			b.WriteString("    env_file: .env\n    environment:\n      POSTGRES_HOST: db.home.arpa\n      POSTGRES_DB: nextcloud\n" +
-				"      POSTGRES_PASSWORD: ${NEXTCLOUD_DB_PASSWORD}\n      NEXTCLOUD_TRUSTED_DOMAINS: nube.home.arpa\n      OVERWRITEPROTOCOL: https\n" +
+				"      POSTGRES_PASSWORD: ${NEXTCLOUD_DB_PASSWORD}\n      NEXTCLOUD_TRUSTED_DOMAINS: cloud.home.arpa\n      OVERWRITEPROTOCOL: https\n" +
 				"    volumes:\n      - /srv/data/nextcloud:/var/www/html\n    ports:\n      - \"8081:80\"\n" +
 				"    healthcheck:\n      test: [\"CMD\", \"curl\", \"-fsS\", \"http://localhost/status.php\"]\n      interval: 30s\n      start_period: 30s\n")
 			continue
@@ -484,7 +484,7 @@ func renderCompose(project string) string {
 }
 
 // Pretend secrets: they must show up as ‹oculto› everywhere outside Farranest.
-const archivosEnv = "# Secretos de la pila «archivos» (repo privado)\nNEXTCLOUD_DB_PASSWORD=Tromba-Azul-1977\nNEXTCLOUD_ADMIN_USER=alex\n" +
+const filesEnv = "# Secrets of the \"files\" stack (private repo)\nNEXTCLOUD_DB_PASSWORD=Tromba-Azul-1977\nNEXTCLOUD_ADMIN_USER=alex\n" +
 	"NEXTCLOUD_ADMIN_PASSWORD=Farranest-demo-2026\nPAPERLESS_SECRET_KEY=8f2c1e9a7b3d4f60a1c2e3d4b5a69788\nPHP_MEMORY_LIMIT=512M\n"
 
 // fileNow is a file as it is on main now: what a merged fix left, or the
@@ -496,8 +496,8 @@ func (w *UpdatesWorld) fileNow(p string) (string, bool) {
 	if ok {
 		return c, true
 	}
-	if p == "stacks/archivos/.env" {
-		return archivosEnv, true
+	if p == "stacks/files/.env" {
+		return filesEnv, true
 	}
 	if rest, ok := strings.CutPrefix(p, "stacks/"); ok {
 		if proj, ok := strings.CutSuffix(rest, "/compose.yaml"); ok && !strings.Contains(proj, "/") && len(projectContainers(proj)) > 0 {
@@ -564,7 +564,7 @@ func (w *UpdatesWorld) ProposeFiles(_ context.Context, repo, base, hint string, 
 	for _, f := range files {
 		c, _ := w.fileNow(f.Path)
 		if blobOf(c) != f.SHA {
-			return upd.Change{}, fmt.Errorf("El servidor git respondió 409: %s ha cambiado", f.Path)
+			return upd.Change{}, fmt.Errorf("The git server answered 409: %s has changed", f.Path)
 		}
 		before[f.Path] = c
 		if strings.HasSuffix(f.Path, "compose.yaml") {
@@ -605,7 +605,7 @@ func (w *UpdatesWorld) RestoreFiles(_ context.Context, ch upd.Change, expect map
 	defer w.mu.Unlock()
 	before, ok := w.history[ch.CommitSHA]
 	if !ok {
-		return upd.Change{}, fmt.Errorf("no se encuentra el commit %s", ch.CommitSHA)
+		return upd.Change{}, fmt.Errorf("commit %s not found", ch.CommitSHA)
 	}
 	for p := range expect {
 		if b, ok := before[p]; ok {
@@ -630,16 +630,16 @@ func (w *UpdatesWorld) ProposeFix(ctx context.Context, r upd.FixRequest) (upd.Fi
 	case <-time.After(2 * time.Second):
 	}
 	if r.Service != "nextcloud" {
-		return upd.FixAnswer{Explanation: "En los logs y en el compose no veo una causa clara del fallo: no propongo cambios. Revisa los logs del contenedor alrededor de la hora de la actualización.",
+		return upd.FixAnswer{Explanation: "I see no clear cause of the failure in the logs or in the compose file: I propose no changes. Check the container's logs around the time of the update.",
 			Confidence: "low", Edits: []upd.FixEdit{}, Env: []upd.FixEnv{}, Model: "qwen2.5:14b"}, nil
 	}
 	return upd.FixAnswer{
-		Explanation: "Nextcloud 32.0.2 trae una versión nueva de la app Text, pero el volumen conserva la anterior y PHP no encuentra sus clases («Class OCA\\Text\\… not found»). " +
-			"La imagen oficial actualiza las apps incluidas y ejecuta la migración al arrancar si se lo pides con NEXTCLOUD_UPDATE=1. " +
-			"La migración tarda más que el periodo de gracia del healthcheck, así que también se alarga start_period a 5 minutos para que no lo den por caído mientras migra.",
+		Explanation: "Nextcloud 32.0.2 ships a new version of the Text app, but the volume keeps the old one and PHP can't find its classes ('Class OCA\\Text\\… not found'). " +
+			"The official image updates the bundled apps and runs the migration on start if you ask for it with NEXTCLOUD_UPDATE=1. " +
+			"The migration takes longer than the healthcheck's grace period, so start_period also goes up to 5 minutes, so that it isn't taken for down while it migrates.",
 		Confidence: "medium",
-		Edits:      []upd.FixEdit{{File: "stacks/archivos/compose.yaml", Find: "      start_period: 30s", Replace: "      start_period: 5m"}},
-		Env:        []upd.FixEnv{{File: "stacks/archivos/.env", Key: "NEXTCLOUD_UPDATE", Value: "1"}},
+		Edits:      []upd.FixEdit{{File: "stacks/files/compose.yaml", Find: "      start_period: 30s", Replace: "      start_period: 5m"}},
+		Env:        []upd.FixEnv{{File: "stacks/files/.env", Key: "NEXTCLOUD_UPDATE", Value: "1"}},
 		Model:      "qwen2.5:14b",
 	}, nil
 }

@@ -24,8 +24,8 @@ func Classify(name, ref string) (icon, group string, ok bool) { return catalog.C
 
 var hostSuffix = regexp.MustCompile(`(?i)\.(local|lan|home|home\.arpa|internal|localdomain|fritz\.box|casa\.lan)$`)
 
-// PrettyName turns a network name into a device name: «Sonos-LivingRoom.local» →
-// «Sonos LivingRoom», «shellyplug-s-1230.local» → «Shellyplug S 1230».
+// PrettyName turns a network name into a device name: "Sonos-Kitchen.local" →
+// "Sonos Kitchen", "shellyplug-s-1230.local" → "Shellyplug S 1230".
 func PrettyName(host string) string {
 	h := strings.TrimSpace(host)
 	for {
@@ -54,8 +54,8 @@ func PrettyName(host string) string {
 var vendorNoise = regexp.MustCompile(`(?i)[,.]?\s+(inc|incorporated|ltd|limited|llc|gmbh|co|corp|corporation|b\.?v|eood|s\.?a|ag|oy|kk|trading|technologies|technology|electronics|international|computer|computersysteme|audiovisuelles)\b.*$`)
 
 // VendorName is a device name from its maker and the last part of its IP,
-// for devices that don't say their own name: «Espressif Inc.», 192.168.1.48 →
-// «Espressif 48».
+// for devices that don't say their own name: "Espressif Inc.", 192.168.1.48 →
+// "Espressif 48".
 func VendorName(vendor, ip string) string {
 	v := strings.TrimSpace(vendorNoise.ReplaceAllString(vendor, ""))
 	if v == "" {
@@ -97,7 +97,7 @@ func TuneFor(typ, metric string, above float64, window, retries int) (Tune, bool
 			if to > 95 {
 				to = 95
 			}
-			return Tune{Field: "above", From: above, To: to, Reason: fmt.Sprintf("subir el límite de %g %% a %g %%", above, to)}, true
+			return Tune{Field: "above", From: above, To: to, Reason: fmt.Sprintf("raise the limit from %g %% to %g %%", above, to)}, true
 		}
 		if window <= 0 {
 			window = 5
@@ -109,12 +109,12 @@ func TuneFor(typ, metric string, above float64, window, retries int) (Tune, bool
 		if to > 30 {
 			to = 30
 		}
-		return Tune{Field: "window", From: float64(window), To: float64(to), Reason: fmt.Sprintf("promediar %d min en vez de %d", to, window)}, true
+		return Tune{Field: "window", From: float64(window), To: float64(to), Reason: fmt.Sprintf("average over %d min instead of %d", to, window)}, true
 	}
 	if retries >= 5 {
 		return Tune{}, false
 	}
-	return Tune{Field: "retries", From: float64(retries), To: float64(retries + 1), Reason: fmt.Sprintf("esperar %d fallos seguidos en vez de %d", retries+1, max(retries, 1))}, true
+	return Tune{Field: "retries", From: float64(retries), To: float64(retries + 1), Reason: fmt.Sprintf("wait for %d failures in a row instead of %d", retries+1, max(retries, 1))}, true
 }
 
 // Incident is what the rules need of one.

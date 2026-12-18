@@ -13,12 +13,12 @@ import (
 )
 
 func agentReq(action, target string) pilotgate.Request {
-	return pilotgate.Request{Action: action, Target: target, Title: "Probar " + target, Reason: "el vigilante", Source: "agente:vigilante", Escalate: true}
+	return pilotgate.Request{Action: action, Target: target, Title: "Try " + target, Reason: "the vigilante", Source: "agente:vigilante", Escalate: true}
 }
 
 // What the pilot would leave for later or for good (already tried once on
 // the target, its hourly backstop) waits for a person when an agent asks; a
-// person's «no» stays a no.
+// person's "no" stays a no.
 func TestEscalate(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
@@ -36,17 +36,17 @@ func TestEscalate(t *testing.T) {
 	}
 	rule := agentReq("test.once", "incident:1")
 	rule.Escalate, rule.Source = false, "rule"
-	if d := w.p.Decide(ctx, rule); d.Mode != pilotgate.Never || !strings.Contains(d.Note, "ya se intentó") {
+	if d := w.p.Decide(ctx, rule); d.Mode != pilotgate.Never || !strings.Contains(d.Note, "already tried") {
 		t.Fatalf("the rule doesn't try twice: %+v", d)
 	}
 	d := w.p.Decide(ctx, agentReq("test.once", "incident:1"))
-	if d.Mode != pilotgate.Ask || !strings.Contains(d.Note, "decide una persona") {
+	if d.Mode != pilotgate.Ask || !strings.Contains(d.Note, "a person decides") {
 		t.Fatalf("the agent's second try goes to a person: %+v", d)
 	}
 	var rid int64
 	w.p.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&rid)
 	w.p.Review.Decide(ctx, rid, "reject", "sam")
-	if d := w.p.Decide(ctx, agentReq("test.once", "incident:1")); d.Mode != pilotgate.Never || !strings.Contains(d.Note, "rechazado") {
+	if d := w.p.Decide(ctx, agentReq("test.once", "incident:1")); d.Mode != pilotgate.Never || !strings.Contains(d.Note, "rejected before") {
 		t.Fatalf("rejected by a person: %+v", d)
 	}
 
@@ -54,7 +54,7 @@ func TestEscalate(t *testing.T) {
 	if d := w.p.Decide(ctx, req("y")); d.Mode != pilotgate.Never {
 		t.Fatalf("the rule at the backstop: %+v", d)
 	}
-	if d := w.p.Decide(ctx, agentReq("test.act", "z")); d.Mode != pilotgate.Ask || !strings.Contains(d.Note, "espera a una persona") {
+	if d := w.p.Decide(ctx, agentReq("test.act", "z")); d.Mode != pilotgate.Ask || !strings.Contains(d.Note, "waiting for a person") {
 		t.Fatalf("the agent at the backstop: %+v", d)
 	}
 }
@@ -128,7 +128,7 @@ func TestOverridden(t *testing.T) {
 	d = w.p.Submit(ctx, agentReq("test.act", "bad3"))
 	w.now = w.now.Add(2 * time.Minute)
 	w.p.verifyDue(ctx)
-	if strings.Join(got, "|") != "p1 rechazada sam|p2 deshecha sam" {
+	if strings.Join(got, "|") != "p1 rechazada sam|p2 deshecha sam" { // spanish:ok outcome kinds cmd/farranest compares
 		t.Fatalf("%q", got)
 	}
 }
@@ -144,7 +144,7 @@ func TestRunbookRuleWaitsAndUnits(t *testing.T) {
 			{"id":4,"monitorId":7,"monitorName":"Immich","startedAt":"` + started + `"}]`,
 		"GET /api/v1/containers": `[{"id":"1:jellyfin","machineId":1,"name":"jellyfin","monitorId":5},
 			{"id":"1:immich-server","machineId":1,"name":"immich-server","monitorId":7}]`,
-		"GET /api/v1/runbooks": `[{"id":"reiniciar"}]`,
+		"GET /api/v1/runbooks": `[{"id":"reiniciar"}]`, // spanish:ok built-in runbook id
 	}
 	w.p.Defer = func(ctx context.Context, id int64) bool { return id == 3 }
 	reqs := w.p.detectRunbooks(ctx)
