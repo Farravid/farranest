@@ -11,7 +11,9 @@
 #   --token TOKEN    token de alta de un solo uso (sin él la máquina queda pendiente de aprobación)
 #   --hub-key KEY    clave del hub («ed25519:…») para fijarla desde el principio
 #   --name NOMBRE    nombre que verá Farranest (por defecto, el hostname)
-#   --binary RUTA    binario farranest-agent ya descargado; si no, se pide a --hub
+#   --binary RUTA    binario farranest-agent ya descargado
+#   --version VER    release to download (v1.2.3); default: the latest release
+#   --from-hub       download the binary from --hub instead of the GitHub release
 #   --local          host de Farranest: sin hub ni token, por el socket local
 #   --smart          leer la salud de los discos físicos (SMART): da al agente
 #                    CAP_SYS_RAWIO (SATA) y CAP_SYS_ADMIN (NVMe) en un drop-in
@@ -23,12 +25,14 @@
 #                    tasks.enabled en agent.yml y un drop-in aparte; se queda
 #                    aunque repitas el script sin --tasks.
 #
-# Solo contacta con la URL de --hub, y solo para bajar el binario si no le das
-# --binary. No toca nada fuera de /usr/local/bin/farranest-agent, /etc/farranest,
+# Without --binary it downloads farranest-agent and checksums.txt from the
+# GitHub release and checks the SHA-256 (with --from-hub, from --hub instead).
+# The agent then talks only to --hub. No toca nada fuera de /usr/local/bin/farranest-agent, /etc/farranest,
 # /var/lib/farranest-agent y los ficheros de systemd/polkit del agente.
 set -eu
 
-HUB="" TOKEN="" HUBKEY="" NAME="" BINARY="" LOCAL=0 SMART=0 TASKS=0
+HUB="" TOKEN="" HUBKEY="" NAME="" BINARY="" VERSION=latest FROM_HUB=0 LOCAL=0 SMART=0 TASKS=0
+REPO=farravid/farranest
 while [ $# -gt 0 ]; do
   case "$1" in
     --hub) HUB=$2; shift 2 ;;
@@ -36,6 +40,8 @@ while [ $# -gt 0 ]; do
     --hub-key) HUBKEY=$2; shift 2 ;;
     --name) NAME=$2; shift 2 ;;
     --binary) BINARY=$2; shift 2 ;;
+    --version) VERSION=$2; shift 2 ;;
+    --from-hub) FROM_HUB=1; shift ;;
     --local) LOCAL=1; shift ;;
     --smart) SMART=1; shift ;;
     --tasks) TASKS=1; shift ;;
@@ -64,12 +70,25 @@ esac
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-if [ -z "$BINARY" ]; then
-  [ -n "$HUB" ] || fail "con --local hay que dar --binary"
+FILE="farranest-agent-linux-$ARCH"
+if [ -z "$BINARY" ] && [ "$FROM_HUB" -eq 1 ]; then
+  [ -n "$HUB" ] || fail "--from-hub needs --hub"
   URL="${HUB%/}/api/v1/agent/download/linux-$ARCH"
-  echo "Descargando $URL"
-  curl -fsSL "$URL" -o "$TMP/farranest-agent" || fail "no se pudo descargar el binario; descárgalo a mano y usa --binary"
-  BINARY="$TMP/farranest-agent"
+  echo "Downloading $URL"
+  curl -fsSL "$URL" -o "$TMP/$FILE" || fail "could not download the binary; download it by hand and use --binary"
+  BINARY="$TMP/$FILE"
+elif [ -z "$BINARY" ]; then
+  case "$VERSION" in
+    latest) BASE="https://github.com/$REPO/releases/latest/download" ;;
+    v*) BASE="https://github.com/$REPO/releases/download/$VERSION" ;;
+    *) BASE="https://github.com/$REPO/releases/download/v$VERSION" ;;
+  esac
+  echo "Downloading $BASE/$FILE"
+  { curl -fsSL "$BASE/$FILE" -o "$TMP/$FILE" && curl -fsSL "$BASE/checksums.txt" -o "$TMP/checksums.txt"; } ||
+    fail "could not download the release; use --from-hub or --binary"
+  # checksums.txt is signed with cosign (keyless); README explains how to verify it.
+  (cd "$TMP" && grep "  $FILE\$" checksums.txt | sha256sum -c --status -) || fail "SHA-256 of $FILE does not match checksums.txt"
+  BINARY="$TMP/$FILE"
 fi
 install -m 0755 "$BINARY" /usr/local/bin/farranest-agent
 

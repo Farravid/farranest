@@ -396,8 +396,8 @@ Va **nativo** (no en contenedor) para ver systemd y el journal. Se empareja
 solo por el socket `/run/farranest/agent.sock`, que comparten Farranest y el agente:
 
 ```sh
-# binario: compílalo (CGO_ENABLED=0 go build ./cmd/farranest-agent) o cópialo de la imagen
-sudo sh deploy/agent/install.sh --local --binary ./farranest-agent
+# downloads the binary from the latest GitHub release and checks its SHA-256
+sudo sh deploy/agent/install.sh --local
 ```
 
 El script crea el usuario `farranest-agent`, la carpeta `/run/farranest` (dueño 65532
@@ -420,12 +420,23 @@ En Farranest, *Máquinas → Añadir máquina* da un token de alta de un solo us
 curl -fsSL https://farranest.home.arpa/api/v1/agent/install.sh | sudo sh -s -- --hub https://farranest.home.arpa --hub-key ed25519:… --token farranestenr_…
 ```
 
-El hub sirve el script (`/api/v1/agent/install.sh`) y el binario para la
-arquitectura de la máquina (`/api/v1/agent/download/linux-amd64` o
-`linux-arm64`; la imagen del hub los trae todos). El comando también fija la
-clave del hub (`--hub-key`), así que el agente no confía en nadie más desde el
-primer contacto. Si el hub no tiene binarios (lo compilaste fuera de la
-imagen), copia uno y añade `--binary ./farranest-agent`.
+The hub serves the script (`/api/v1/agent/install.sh`); the script downloads
+`farranest-agent-linux-<arch>` and `checksums.txt` from the latest GitHub
+release and checks the SHA-256 (`--version v1.2.3` for a given release). The
+command also pins the hub key (`--hub-key`), so the agent trusts nobody else
+from the first contact. Without Internet access, `--from-hub` downloads the
+binary from the hub instead (the hub image ships both architectures), and
+`--binary ./farranest-agent` uses one you already have.
+
+`checksums.txt` is signed with cosign (keyless, from the release workflow). To
+check it by hand:
+
+```sh
+cosign verify-blob --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/farravid/farranest/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+```
 
 Si quieres actuar sobre sus contenedores, publica en esa máquina dos proxies
 de socket solo en loopback (uno de lectura en `127.0.0.1:2375`, otro con
@@ -926,7 +937,7 @@ dejaba pasar el razonamiento a la respuesta, así que Farranest no lo enciende.
 
 ## Compilar desde el código
 
-Requisitos: Go 1.25 y Node 22.
+Requisitos: Go 1.27 y Node 22.
 
 ```sh
 npm ci && npm run build                 # interfaz → dist/
