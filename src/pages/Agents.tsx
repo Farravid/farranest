@@ -464,6 +464,7 @@ export function AgentDetailPage({ id }: { id: string }) {
             <p className="faint span-2" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
               {a.model.connection ? t('ag.effective', { conn: a.model.connectionName, model: a.model.model || '—' }) : t('ag.noConn')}{' '}
               {a.model.provider === 'claude-code' && !a.model.hasKey && `${t('ai.ccNoToken')} `}
+              {a.model.noBinary && `${t('ai.ccNoBinary')} `}
               {can('admin') && <Link to="/settings/ai">{t('ag.manageConns')}</Link>}
             </p>
             <Field label={t('ag.budget')} className="span-2" hint={t('ag.budgetHint')}>

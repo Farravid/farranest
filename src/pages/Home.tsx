@@ -54,6 +54,7 @@ export function Home({ query }: { query: URLSearchParams }) {
   const { t } = useI18n()
   const { isAdmin } = useSession()
   const services = useQuery<Service[]>('/services')
+  const chat = useChatStatus()
   const [editing, setEditing] = useState<Service | 'new' | null>(query.get('add') ? 'new' : null)
   const { confirm, toast } = useFeedback()
 
@@ -117,9 +118,11 @@ export function Home({ query }: { query: URLSearchParams }) {
         }
         actions={
           <>
-            <button className="btn" onClick={() => openChat()}>
-              <MessageSquare /> {t('chat.title')}
-            </button>
+            {chat.data?.enabled && (
+              <button className="btn" onClick={() => openChat()}>
+                <MessageSquare /> {t('chat.title')}
+              </button>
+            )}
             {isAdmin && (
               <button className="btn btn--primary" onClick={() => setEditing('new')}>
                 <Plus /> {t('home.addService')}

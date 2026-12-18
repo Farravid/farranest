@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/settings"
 )
@@ -29,12 +30,15 @@ func (s *Server) aiConnRoutes() []Route {
 }
 
 type aiConnView struct {
-	ID       string           `json:"id"`
-	Name     string           `json:"name"`
-	Provider string           `json:"provider"`
-	BaseURL  string           `json:"baseUrl"`
-	Model    string           `json:"model"`
-	HasKey   bool             `json:"hasKey"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Provider string `json:"provider"`
+	BaseURL  string `json:"baseUrl"`
+	Model    string `json:"model"`
+	HasKey   bool   `json:"hasKey"`
+	// NoBinary: a claude-code connection and the CLI isn't on the server
+	// (Farranest never ships it).
+	NoBinary bool             `json:"noBinary"`
 	Default  bool             `json:"default"`
 	Test     *settings.AITest `json:"test"`
 	// Agents are the ids of the agents that chose it (the default is also
@@ -43,7 +47,7 @@ type aiConnView struct {
 }
 
 func (s *Server) connView(a settings.AI, c settings.AIConn) aiConnView {
-	v := aiConnView{ID: c.ID, Name: c.Name, Provider: c.Provider, BaseURL: c.BaseURL, Model: c.Model, HasKey: c.Key != "", Default: c.ID == a.Default, Test: c.Test, Agents: []string{}}
+	v := aiConnView{ID: c.ID, Name: c.Name, Provider: c.Provider, BaseURL: c.BaseURL, Model: c.Model, HasKey: c.Key != "", NoBinary: noClaude(c.Provider), Default: c.ID == a.Default, Test: c.Test, Agents: []string{}}
 	if s.Agents != nil {
 		for _, p := range s.Agents.Using(c.ID) {
 			v.Agents = append(v.Agents, p.ID)
@@ -52,11 +56,20 @@ func (s *Server) connView(a settings.AI, c settings.AIConn) aiConnView {
 	return v
 }
 
+// noClaude says a connection is claude-code and the CLI isn't installed.
+func noClaude(provider string) bool {
+	if provider != perfiles.ClaudeCode {
+		return false
+	}
+	_, err := llm.ClaudePath()
+	return err != nil
+}
+
 // publicConns is the connections without their keys.
 func publicConns(a settings.AI) []aiConnView {
 	out := make([]aiConnView, 0, len(a.Conns))
 	for _, c := range a.Conns {
-		out = append(out, aiConnView{ID: c.ID, Name: c.Name, Provider: c.Provider, BaseURL: c.BaseURL, Model: c.Model, HasKey: c.Key != "", Default: c.ID == a.Default, Test: c.Test})
+		out = append(out, aiConnView{ID: c.ID, Name: c.Name, Provider: c.Provider, BaseURL: c.BaseURL, Model: c.Model, HasKey: c.Key != "", NoBinary: noClaude(c.Provider), Default: c.ID == a.Default, Test: c.Test})
 	}
 	return out
 }

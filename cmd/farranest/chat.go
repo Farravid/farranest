@@ -213,36 +213,20 @@ func aiTester(d chatDeps) func(context.Context, settings.AIConn) settings.AITest
 	}
 }
 
-// chatProvider is the chat's client for endpoint a (key sealed), or nil with
-// the reason: off, not configured, or outside the network in airgap mode.
+// chatProvider is the chat's client for endpoint a (key sealed), or nil
+// with the reason (chat.Open).
 func chatProvider(d chatDeps, a perfiles.Endpoint) (llm.Provider, chat.Info) {
-	info := chat.Info{Provider: a.Provider, Model: a.Model}
+	p, info := chat.Open(a, d.set.Get().Airgap, d.set.Reveal, func(c llm.Conn) (llm.Provider, error) {
+		if d.cfg.Demo {
+			return demo.ChatProvider{}, nil
+		}
+		return llm.New(c, gatedAI(d.out, perfiles.Timeout("asistente", "chat")))
+	})
 	if a.Default {
 		info.Source = d.set.Get().AI.Source
 	}
-	base := perfiles.Dest(a.Provider, a.BaseURL)
-	info.Endpoint = outbound.Host(base)
-	switch {
-	case !a.Enabled:
-		info.Reason = "disabled"
-		return nil, info
-	case a.Model == "" || base == "":
-		info.Reason = "not_configured"
-		return nil, info
-	case d.set.Get().Airgap && !outbound.IsLocal(urlHost(base)):
-		info.Reason = "airgap"
-		return nil, info
+	if d.cfg.Demo && p != nil {
+		info.Provider = "demo"
 	}
-	if d.cfg.Demo {
-		info.Enabled, info.Provider = true, "demo"
-		return demo.ChatProvider{}, info
-	}
-	p, err := llm.New(llm.Conn{Provider: a.Provider, BaseURL: a.BaseURL, Model: a.Model, Key: d.set.Reveal(a.Key)},
-		gatedAI(d.out, perfiles.Timeout("asistente", "chat")))
-	if err != nil {
-		info.Reason = "not_configured"
-		return nil, info
-	}
-	info.Enabled = true
 	return p, info
 }

@@ -186,7 +186,7 @@ func (d containersDoer) Do(ctx context.Context, c caller.Caller, method, path st
 // restartPilot is a new pilot on the same database, as after Farranest restarts.
 func (w *retiredWorld) restartPilot() {
 	w.pilot = &pilot.Pilot{DB: w.c.srv.Store.DB, Doer: containersDoer{w.c.srv, w.host}, Audit: w.c.srv.Audit, Log: w.c.srv.Log, ReadOnly: true,
-		Settings: settings.DefaultPilot, Now: func() time.Time { return time.Now().Add(w.offset) }}
+		Settings: runningPilot, Now: func() time.Time { return time.Now().Add(w.offset) }}
 	w.pilot.Init()
 }
 
@@ -704,4 +704,14 @@ func TestArchivedIsDeletedAfterAMonth(t *testing.T) {
 	if _, all = w.c.doList("GET", "/api/v1/services?archived=1"); slices.ContainsFunc(all, func(s map[string]any) bool { return s["name"] == "Shop Web" }) {
 		t.Fatal("the next scan must not add it back")
 	}
+}
+
+// runningPilot is a pilot a person turned on, every rule automatic.
+func runningPilot() settings.Pilot {
+	p := settings.DefaultPilot()
+	p.Paused = false
+	for k := range p.Policies {
+		p.Policies[k] = "auto"
+	}
+	return p
 }

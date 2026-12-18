@@ -167,9 +167,6 @@ func serve() error {
 	if err := prof.Load(ctx); err != nil {
 		return fmt.Errorf("perfiles de agentes: %w", err)
 	}
-	if err := prof.MigrateModels(ctx, set); err != nil {
-		return fmt.Errorf("modelos propios de los agentes a conexiones: %w", err)
-	}
 	hub := events.NewHub()
 	out := outbound.New()
 	out.SetAirgap(set.Get().Airgap)
