@@ -411,3 +411,30 @@ func TestSaveFixNeverLeavesAnEmptyRow(t *testing.T) {
 		t.Fatalf("%+v %v", f, err)
 	}
 }
+
+// OpenFixPR saves the copy of the fix it read before starting the run, while
+// that run writes which files it changed. When OpenFixPR saved last, the
+// revert found no files to restore ("no se sabe qué ficheros cambió").
+func TestLateFixSaveKeepsChangedFiles(t *testing.T) {
+	m, _, _, failed := failedRun(t)
+	ctx := context.Background()
+	user := Actor{Name: "sam", Kind: "user"}
+	fix, err := m.ProposeFix(ctx, failed.ID, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := m.loadFix(ctx, `WHERE id=?`, fix.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fix, _ = m.OpenFixPR(ctx, fix.ID, user, true)
+	waitRun(t, m, *fix.PRRunID)
+	stale.PRRunID, stale.State = fix.PRRunID, FixPROpen
+	if err := m.saveFix(ctx, stale); err != nil {
+		t.Fatal(err)
+	}
+	d, err := m.loadFix(ctx, `WHERE id=?`, fix.ID)
+	if err != nil || len(d.After) != 2 {
+		t.Fatalf("changed files after a late save: %v %v", d.After, err)
+	}
+}
