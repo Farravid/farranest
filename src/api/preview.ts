@@ -322,8 +322,8 @@ let settings: Settings = {
     enabled: true,
     default: 'c1',
     connections: [
-      { id: 'c1', name: 'Local', provider: 'openai', baseUrl: 'http://192.168.1.20:8080/v1', model: 'mistral-small-3.2-24b', hasKey: true, default: true, test: { ok: true, model: 'mistral-small-3.2-24b', latencyMs: 820, tools: true, at: iso(now() - 2 * HOUR) } },
-      { id: 'c2', name: 'Claude', provider: 'claude-code', baseUrl: '', model: 'sonnet', hasKey: true, default: false, test: null },
+      { id: 'c1', name: 'Local', provider: 'openai', baseUrl: 'http://192.168.1.20:8080/v1', model: 'mistral-small-3.2-24b', hasKey: true, noBinary: false, default: true, test: { ok: true, model: 'mistral-small-3.2-24b', latencyMs: 820, tools: true, at: iso(now() - 2 * HOUR) } },
+      { id: 'c2', name: 'Claude', provider: 'claude-code', baseUrl: '', model: 'sonnet', hasKey: true, noBinary: false, default: false, test: null },
     ],
     source: null,
     autoFrom: null,
@@ -722,7 +722,7 @@ const setConns = (connections: AiConnection[], def = settings.ai.default) => {
 }
 const connInput = (b: Record<string, string>, c?: AiConnection): AiConnection => {
   const next: AiConnection = { id: c?.id ?? `c${Math.max(0, ...settings.ai.connections.map((x) => +x.id.slice(1))) + 1}`, name: (b.name ?? c?.name ?? '').trim(), provider: (b.provider ?? c?.provider ?? 'openai') as AiConnection['provider'],
-    baseUrl: (b.baseUrl ?? c?.baseUrl ?? '').trim().replace(/\/+$/, ''), model: (b.model ?? c?.model ?? '').trim(), hasKey: b.key !== undefined ? !!b.key : !!c?.hasKey, default: false, test: null }
+    baseUrl: (b.baseUrl ?? c?.baseUrl ?? '').trim().replace(/\/+$/, ''), model: (b.model ?? c?.model ?? '').trim(), hasKey: b.key !== undefined ? !!b.key : !!c?.hasKey, noBinary: false, default: false, test: null }
   if (!next.name) fail(400, 'invalid_connection', 'La conexión necesita un nombre')
   if (settings.ai.connections.some((x) => x.id !== next.id && x.name.toLowerCase() === next.name.toLowerCase())) fail(400, 'invalid_connection', `Ya hay una conexión que se llama «${next.name}»`)
   if (!next.model) fail(400, 'invalid_connection', 'Falta el nombre del modelo')
@@ -1152,7 +1152,7 @@ const agentModel = (choice: Choice): AgentModel => {
   const chosen = settings.ai.connections.find((c) => c.id === choice?.connection)
   const c = chosen ?? settings.ai.connections.find((x) => x.default)
   return { enabled: settings.ai.enabled, connection: c?.id ?? null, connectionName: c?.name ?? '', chosen: !!chosen, default: !!c?.default, ownModel: !!chosen && !!choice?.model,
-    provider: c?.provider ?? '', baseUrl: c?.baseUrl ?? '', model: (chosen && choice?.model) || c?.model || '', hasKey: !!c?.hasKey }
+    provider: c?.provider ?? '', baseUrl: c?.baseUrl ?? '', model: (chosen && choice?.model) || c?.model || '', hasKey: !!c?.hasKey, noBinary: false }
 }
 const choiceLabel = (ch: Choice) => {
   const c = settings.ai.connections.find((x) => x.id === ch?.connection)

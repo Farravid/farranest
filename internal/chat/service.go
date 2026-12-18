@@ -43,7 +43,7 @@ type Info struct {
 	Model    string
 	Endpoint string
 	Source   string
-	Reason   string // disabled | not_configured | airgap
+	Reason   string // disabled | not_configured | airgap | no_binary
 }
 
 type Service struct {
@@ -355,6 +355,8 @@ func (e *UnavailableError) Error() string {
 		return "El modo aislado corta la conexión con la IA"
 	case "disabled":
 		return "El chat con IA está desactivado en Ajustes → IA"
+	case "no_binary":
+		return llm.ErrNoBinary.Error()
 	}
 	return "Falta configurar la IA en Ajustes → IA"
 }

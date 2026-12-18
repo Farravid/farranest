@@ -102,7 +102,7 @@ func claudeOut(text string, calls ...[2]string) string {
 }
 
 func claudeProvider(key string, c *http.Client) Provider {
-	return &claudeCode{Conn{Provider: ClaudeCode, Model: "sonnet", Key: key}, c}
+	return &claudeCode{Conn{Provider: ClaudeCode, Model: "sonnet", Key: key}, c, ClaudeBin}
 }
 
 func TestClaudeCodeText(t *testing.T) {
@@ -323,4 +323,25 @@ func TestClaudeCodeErrors(t *testing.T) {
 			t.Fatalf("%v after %v", err, time.Since(start))
 		}
 	})
+}
+
+// Farranest never ships Claude Code: without the CLI on PATH (or at
+// FARRANEST_CLAUDE_BIN), a claude-code connection can't be built.
+func TestClaudeCodeNoBinary(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("FARRANEST_CLAUDE_BIN", "")
+	c := Conn{Provider: ClaudeCode, Model: "sonnet", Key: "tok"}
+	if _, err := New(c, nil); !errors.Is(err, ErrNoBinary) {
+		t.Fatalf("no CLI: %v", err)
+	}
+	t.Setenv("FARRANEST_CLAUDE_BIN", filepath.Join(t.TempDir(), "claude"))
+	if _, err := New(c, nil); !errors.Is(err, ErrNoBinary) {
+		t.Fatalf("FARRANEST_CLAUDE_BIN to nothing: %v", err)
+	}
+	d := fakeClaude(t)
+	t.Setenv("FARRANEST_CLAUDE_BIN", filepath.Join(d, "claude"))
+	ClaudeBin = "claude" // not on PATH: only the variable finds it
+	if _, err := New(c, nil); err != nil {
+		t.Fatalf("FARRANEST_CLAUDE_BIN: %v", err)
+	}
 }

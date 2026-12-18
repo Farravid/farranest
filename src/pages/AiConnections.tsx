@@ -246,6 +246,7 @@ function ConnectionRow({ c, editing, onEdit, onDone }: { c: AiConnection; editin
           {c.provider === 'claude-code' && !c.hasKey && (
             <span style={{ display: 'block', color: 'var(--warn)' }}>{t('ai.ccNoToken')}</span>
           )}
+          {c.noBinary && <span style={{ display: 'block', color: 'var(--warn)' }}>{t('ai.ccNoBinary')}</span>}
           {c.test && !c.test.ok && c.test.error && (
             <span className="ai-conn__error" title={c.test.error}>
               {c.test.error}

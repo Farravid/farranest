@@ -53,6 +53,7 @@ type agentModelView struct {
 	BaseURL  string `json:"baseUrl"`
 	Model    string `json:"model"`
 	HasKey   bool   `json:"hasKey"`
+	NoBinary bool   `json:"noBinary"` // claude-code without the CLI on the server
 }
 
 type agentModeView struct {
@@ -185,7 +186,7 @@ func (s *Server) agentView(ctx context.Context, p perfiles.Profile, c *req) agen
 		Modified: cur.Criterio != "", Version: cur.Version, Activity: s.Agents.Count(ctx, p.ID),
 		Budget: agentBudgetView{Tokens: cur.Budget, Spent: s.Agents.Spent(ctx, p.ID), Paid: e.Enabled && e.Model != "" && agentes.Paid(e.Provider, e.BaseURL)},
 		Model: agentModelView{Enabled: e.Enabled, ConnectionName: e.ConnName, Chosen: !e.Default, Default: e.Conn != "" && e.Conn == ai.Default,
-			OwnModel: !e.Default && cur.Model.Model != "", Provider: e.Provider, BaseURL: e.BaseURL, Model: e.Model, HasKey: e.Key != ""}}
+			OwnModel: !e.Default && cur.Model.Model != "", Provider: e.Provider, BaseURL: e.BaseURL, Model: e.Model, HasKey: e.Key != "", NoBinary: noClaude(e.Provider)}}
 	if e.Conn != "" {
 		v.Model.Connection = &e.Conn
 	}

@@ -759,7 +759,7 @@ export interface ChatStatus {
   /** Host only. */
   endpoint: string
   source: 'person' | 'auto' | null
-  reason: null | 'disabled' | 'not_configured' | 'airgap'
+  reason: null | 'disabled' | 'not_configured' | 'airgap' | 'no_binary'
   /** The tools this user can use. */
   tools: { name: string; title: string; effect: boolean; destructive: boolean }[]
 }
@@ -854,6 +854,8 @@ export interface AiConnection {
   baseUrl: string
   model: string
   hasKey: boolean
+  /** claude-code and the CLI isn't on the server: Farranest never ships it. */
+  noBinary: boolean
   /** The agents that didn't choose another use it. */
   default: boolean
   /** The last «Probar»; null after a change. */
@@ -1232,6 +1234,8 @@ export interface AgentModel {
   baseUrl: string
   model: string
   hasKey: boolean
+  /** claude-code and the CLI isn't on the server. */
+  noBinary: boolean
 }
 
 export interface AgentMode {

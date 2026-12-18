@@ -325,7 +325,8 @@ function Capabilities({ status }: { status: ChatStatus }) {
 function Disabled({ status }: { status: ChatStatus }) {
   const { t } = useI18n()
   const { isAdmin } = useSession()
-  const key: Key = status.reason === 'airgap' ? 'chat.off.airgap' : status.reason === 'disabled' ? 'chat.off.disabled' : 'chat.off.notConfigured'
+  const key: Key =
+    status.reason === 'airgap' ? 'chat.off.airgap' : status.reason === 'disabled' ? 'chat.off.disabled' : status.reason === 'no_binary' ? 'chat.off.noBinary' : 'chat.off.notConfigured'
   return (
     <EmptyState
       icon={<Bot />}

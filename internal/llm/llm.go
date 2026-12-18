@@ -95,7 +95,11 @@ func New(c Conn, hc *http.Client) (Provider, error) {
 	case Anthropic:
 		return &anthropic{c, hc}, nil
 	case ClaudeCode:
-		return &claudeCode{c, hc}, nil
+		bin, err := ClaudePath()
+		if err != nil {
+			return nil, err
+		}
+		return &claudeCode{c, hc, bin}, nil
 	}
 	return nil, fmt.Errorf("%w: %q", ErrUnknownProvider, c.Provider)
 }

@@ -20,8 +20,25 @@ import (
 	"time"
 )
 
-// ClaudeBin is the Claude Code CLI, looked up in PATH. The image does not ship it.
+// ClaudeBin is the Claude Code CLI, looked up in PATH unless
+// FARRANEST_CLAUDE_BIN says where it is. Farranest never ships it: the person
+// installs it and accepts Anthropic's terms.
 var ClaudeBin = "claude"
+
+var ErrNoBinary = errors.New("no está el CLI de Claude Code: Farranest no lo incluye; instálalo tú en el servidor (o di dónde está con FARRANEST_CLAUDE_BIN)")
+
+// ClaudePath is where the Claude Code CLI is, or ErrNoBinary.
+func ClaudePath() (string, error) {
+	bin := ClaudeBin
+	if env := os.Getenv("FARRANEST_CLAUDE_BIN"); env != "" {
+		bin = env
+	}
+	p, err := exec.LookPath(bin)
+	if err != nil {
+		return "", ErrNoBinary
+	}
+	return p, nil
+}
 
 // Gate is the AI gate for a client that makes its own connections: the CLI
 // doesn't use Farranest's HTTP client, so Farranest asks before starting it (airgap
@@ -55,6 +72,7 @@ var (
 type claudeCode struct {
 	cfg Conn
 	c   *http.Client
+	bin string
 }
 
 func (p *claudeCode) Stream(ctx context.Context, r Request, onText func(string)) (Msg, error) {
@@ -111,7 +129,7 @@ func (p *claudeCode) Stream(ctx context.Context, r Request, onText func(string))
 
 	run, stop := context.WithCancel(ctx)
 	defer stop()
-	cmd := exec.CommandContext(run, ClaudeBin, args...)
+	cmd := exec.CommandContext(run, p.bin, args...)
 	cmd.Dir = work
 	cmd.Env = p.env(home, dir)
 	cmd.Stdin = strings.NewReader(transcript(r.Messages))

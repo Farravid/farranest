@@ -122,6 +122,7 @@ fichero (Docker secrets).
 | `FARRANEST_COOKIE_SECURE` | `true` | `false` solo para probar por HTTP en la LAN. |
 | `FARRANEST_TRUSTED_PROXIES` | — | IPs o redes (CIDR) de tus proxies, separadas por comas. |
 | `FARRANEST_DEMO` | `0` | `1` carga los datos de demostración y simula las comprobaciones. |
+| `FARRANEST_CLAUDE_BIN` | `claude` en el `PATH` | Dónde está el CLI de Claude Code, para las conexiones de IA «Claude Code». Farranest no lo incluye: es software de Anthropic con licencia propia (https://code.claude.com/docs/en/legal-and-compliance); si lo quieres, instálalo tú y acepta sus términos. |
 | `FARRANEST_LOG_LEVEL` | `info` | `debug`, `info`, `warn` o `error`. |
 | `HTTPS_PROXY` / `HTTP_PROXY` | — | Proxy (por ejemplo, el de un contenedor VPN) para las conexiones salientes: ntfy, webhook, latido, tiempo, IA. |
 | `NO_PROXY` | — | Destinos que van directos, separados por comas (`localhost,.home.arpa,10.0.0.0/8`). Las comprobaciones a tus servicios siempre van directas. |
