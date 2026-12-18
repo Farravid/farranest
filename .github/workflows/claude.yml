@@ -2,7 +2,9 @@ name: Claude mentions
 
 # Answers or implements when an owner, member or collaborator writes @claude in
 # an issue comment, PR comment or PR review. The action skips PRs from forks. It
-# can push branches and open PRs, never merge.
+# can push branches named claude/* and open PRs, never push to other branches or
+# merge: what it reads can include text from outsiders, and the tests it runs
+# execute with a write token.
 
 on:
   issue_comment:
@@ -80,5 +82,5 @@ jobs:
           token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           claude_args: >-
             --max-turns 30
-            --allowedTools "Read,Glob,Grep,Edit,Write,MultiEdit,Bash(go build:*),Bash(go vet:*),Bash(go test:*),Bash(gofmt:*),Bash(npm ci:*),Bash(npm run build:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git fetch:*),Bash(git switch:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr create:*)"
+            --allowedTools "Read,Glob,Grep,Edit,Write,MultiEdit,Bash(go build:*),Bash(go vet:*),Bash(go test:*),Bash(gofmt:*),Bash(npm ci:*),Bash(npm run build:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git fetch:*),Bash(git switch:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin claude/*),Bash(git push -u origin claude/*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr create:*)"
             --disallowedTools "WebFetch,WebSearch"
