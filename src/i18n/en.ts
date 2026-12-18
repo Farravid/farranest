@@ -1917,6 +1917,7 @@ export const en: Record<keyof typeof es, string> = {
   'ctr.col.action': "Action",
 
   // --- ui2: automation ---
+  "pilot.active": "Active",
   "ax.col.tags": "Tags",
   "ax.fig.runsFailed24": "failed runs in 24 h",
   "sub.automation.activity": "Activity",

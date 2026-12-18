@@ -1915,6 +1915,7 @@ export const es = {
   'ctr.col.action': "Acción",
 
   // --- ui2: automation ---
+  "pilot.active": "Activo",
   "ax.col.tags": "Etiquetas",
   "ax.fig.runsFailed24": "ejecuciones fallidas en 24 h",
   "sub.automation.activity": "Actividad",

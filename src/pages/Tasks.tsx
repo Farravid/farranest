@@ -1,14 +1,14 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRightLeft, CalendarClock, Plus, Trash2 } from 'lucide-react'
 import { act, api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
-import type { BackupPlan, Job, Machine, Repo, Task, TaskDef, TaskDetail, TaskKind, TaskVersion } from '../api/types'
+import type { BackupPlan, BackupsView, Job, Machine, Repo, Task, TaskDef, TaskDetail, TaskKind, TaskVersion } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
-import { ADOPT_KEY, BackupsFoot, BackupsHead, jobTitle, RunStrip, toolLabel } from './Backups'
+import { ADOPT_KEY, BackupsErrors, BackupsFoot, jobTitle, periodLabel, RunStrip } from './Backups'
 
 const DAYS: Record<string, Key> = { mon: 'tk.day.mon', tue: 'tk.day.tue', wed: 'tk.day.wed', thu: 'tk.day.thu', fri: 'tk.day.fri', sat: 'tk.day.sat', sun: 'tk.day.sun' }
 
@@ -36,135 +36,246 @@ export function scheduleLabel(t: T, fmt: Fmt, s?: string) {
   return s
 }
 
-type Filter = 'all' | 'backup' | 'update' | 'task' | 'farranest' | 'proxmox' | 'manual'
+type Kind = 'all' | 'backup' | 'update' | 'task'
+type Origin = 'all' | 'farranest' | 'proxmox' | 'manual'
+const KINDS: Kind[] = ['all', 'backup', 'update', 'task']
+const ORIGINS: Origin[] = ['all', 'farranest', 'proxmox', 'manual']
 
 // Who keeps the job: Farranest (its task), Proxmox/PBS (their own jobs, edited there) or a person by hand.
-const origin = (j: Job): 'farranest' | 'proxmox' | 'manual' => (j.task ? 'farranest' : j.source === 'pve' || j.source === 'pbs' ? 'proxmox' : 'manual')
-const matches = (j: Job, f: Filter) => f === 'all' || (f === 'farranest' || f === 'proxmox' || f === 'manual' ? origin(j) === f : j.kind === f)
+const origin = (j: Job): Exclude<Origin, 'all'> => (j.task ? 'farranest' : j.source === 'pve' || j.source === 'pbs' ? 'proxmox' : 'manual')
+const KIND_KEY: Record<Job['kind'], Key> = { backup: 'tk.k.backup', update: 'tk.k.update', task: 'tk.k.task' }
+const ORIGIN_KEY: Record<Exclude<Origin, 'all'>, Key> = { farranest: 'ax.origin.farranest', proxmox: 'ax.origin.proxmox', manual: 'ax.origin.manual' }
 
-function TaskCard({ j }: { j: Job }) {
-  const { t, fmt } = useI18n()
-  const last = j.last
+/** The page's figures, as one line under the title: «6 tasks · 1 failing · 14 runs in 24 h». */
+export function Figs({ items }: { items: (ReactNode | false | null | undefined)[] }) {
   return (
-    <Link to={`/jobs/${j.id}`} className="tcard" data-status={j.status}>
-      <div className="tcard__head">
+    <span className="figs">
+      {items.filter(Boolean).map((x, i) => (
+        <span key={i}>{x}</span>
+      ))}
+    </span>
+  )
+}
+
+function lastCell(t: T, fmt: Fmt, j: Job) {
+  const last = j.last
+  if (!last) return <span className="faint">{t('bk.neverRan')}</span>
+  if (last.result === 'running') return t('bk.runningNow')
+  return (
+    <>
+      {fmt.rel(last.start)}
+      {last.result !== 'ok' && (
+        <span data-tone={last.result === 'failed' ? 'down' : 'degraded'}> · {t(`bk.result.${last.result}` as Key)}</span>
+      )}
+    </>
+  )
+}
+
+function JobTr({ j, showKind }: { j: Job; showKind: boolean }) {
+  const { t, fmt } = useI18n()
+  const problem = (j.status === 'down' || j.status === 'degraded') && j.message
+  return (
+    <tr data-status={j.status}>
+      <td className="ax-name">
         <StatusDot status={j.status} />
-        <span className="tcard__title">{jobTitle(j)}</span>
-      </div>
-      <div className="tcard__meta">
-        {toolLabel(t, j.tool)} · {t(`tk.${origin(j)}`)}
-      </div>
-      <dl className="tcard__kv">
-        <dt>{t('tk.schedule')}</dt>
-        <dd>{scheduleLabel(t, fmt, j.schedule) || '—'}</dd>
-        <dt>{t('tk.last')}</dt>
-        <dd>{last ? (last.result === 'running' ? t('bk.runningNow') : `${fmt.rel(last.start)} · ${t(`bk.result.${last.result}` as Key)}`) : t('bk.neverRan')}</dd>
-        <dt>{t('tk.next')}</dt>
-        <dd>{j.next ? fmt.rel(j.next) : '—'}</dd>
-      </dl>
-      <RunStrip runs={j.runs} periodSec={j.periodSec} days={14} />
-    </Link>
+        <Link to={`/automation/tasks/${j.id}`} className="truncate">
+          {jobTitle(j)}
+        </Link>
+        {problem && (
+          <span className="ax-reason truncate" data-tone={j.status} title={j.message}>
+            {j.message}
+          </span>
+        )}
+      </td>
+      {showKind && <td className="muted ax-hide-sm">{t(KIND_KEY[j.kind])}</td>}
+      <td className="muted ax-hide-sm">{t(ORIGIN_KEY[origin(j)])}</td>
+      <td className="ax-hide-sm">{scheduleLabel(t, fmt, j.schedule) || (j.periodSec ? periodLabel(t, fmt, j.periodSec) : '—')}</td>
+      <td className="ax-nowrap">{lastCell(t, fmt, j)}</td>
+      <td className="ax-nowrap ax-hide-sm">{j.next ? fmt.rel(j.next) : '—'}</td>
+      <td className="ax-strip ax-hide-sm">
+        <RunStrip runs={j.runs} periodSec={j.periodSec} days={14} />
+      </td>
+    </tr>
   )
 }
 
 /** A Farranest task the agent hasn't reported yet (just created, or refused). */
-function PendingCard({ tk }: { tk: Task }) {
+function PendingTr({ tk, showKind }: { tk: Task; showKind: boolean }) {
   const { t, fmt } = useI18n()
+  const st = tk.applyError ? 'down' : 'pending'
   return (
-    <Link to={`/tasks/${tk.id}/edit`} className="tcard" data-status={tk.applyError ? 'down' : 'unknown'}>
-      <div className="tcard__head">
-        <StatusDot status={tk.applyError ? 'down' : 'unknown'} />
-        <span className="tcard__title">{tk.title}</span>
-      </div>
-      <div className="tcard__meta">{t('tk.farranest')}</div>
-      <dl className="tcard__kv">
-        <dt>{t('tk.schedule')}</dt>
-        <dd>{scheduleLabel(t, fmt, tk.schedule)}</dd>
-      </dl>
-      <div className="tcard__note">{tk.applyError ? t('tk.refused', { e: tk.applyError }) : t('tk.notYet')}</div>
-    </Link>
+    <tr data-status={st}>
+      <td className="ax-name">
+        <StatusDot status={st} />
+        <Link to={`/automation/tasks/${tk.id}/edit`} className="truncate">
+          {tk.title}
+        </Link>
+        <span className="ax-reason truncate" data-tone={tk.applyError ? 'down' : undefined}>
+          {tk.applyError ? t('tk.refused', { e: tk.applyError }) : t('ax.notApplied')}
+        </span>
+      </td>
+      {showKind && <td className="muted ax-hide-sm">{t(KIND_KEY[tk.kind])}</td>}
+      <td className="muted ax-hide-sm">{t('ax.origin.farranest')}</td>
+      <td className="ax-hide-sm">{scheduleLabel(t, fmt, tk.schedule)}</td>
+      <td className="faint">—</td>
+      <td className="faint ax-hide-sm">—</td>
+      <td className="ax-hide-sm" />
+    </tr>
   )
 }
 
-const FILTERS: Filter[] = ['all', 'backup', 'update', 'task', 'farranest', 'proxmox', 'manual']
+function TasksFigures({ jobs, backups }: { jobs: Job[]; backups: boolean }) {
+  const { t, fmt } = useI18n()
+  const view = useQuery<BackupsView>(backups ? '/backups' : null)
+  const now = Date.now()
+  const bad = jobs.filter((j) => j.status === 'down' || j.status === 'degraded').length
+  const day = jobs.flatMap((j) => j.runs).filter((r) => r.start >= now - 86_400_000 && r.result !== 'running')
+  const failed = day.filter((r) => r.result === 'failed').length
+  const added = jobs.flatMap((j) => j.runs).filter((r) => r.start >= now - 7 * 86_400_000).reduce((a, r) => a + (r.restic?.addedBytes ?? 0), 0)
+  const store = view.data?.stores[0]
+  return (
+    <Figs
+      items={[
+        <>
+          <strong className="num">{jobs.length}</strong> {t(backups ? 'ax.fig.backups' : 'ax.fig.tasks')}
+        </>,
+        bad > 0 ? (
+          <span data-tone="down">
+            <strong className="num">{bad}</strong> {t('ax.fig.failing')}
+          </span>
+        ) : (
+          jobs.length > 0 && t('ax.fig.allOk')
+        ),
+        failed > 0 && (
+          <span data-tone="down">
+            <strong className="num">{failed}</strong> {t('ax.fig.runsFailed24')}
+          </span>
+        ),
+        backups && added > 0 && (
+          <>
+            <strong className="num">{fmt.bytes(added)}</strong> {t('ax.fig.added7d')}
+          </>
+        ),
+        backups && store && (
+          <>
+            {t('ax.fig.store', { name: store.name })} <strong className="num">{fmt.pct((store.usedBytes / Math.max(1, store.totalBytes)) * 100, 0)}</strong>
+          </>
+        ),
+      ]}
+    />
+  )
+}
 
 export function TasksPage({ filter: initial }: { filter?: string | null }) {
   const { t } = useI18n()
   const { can } = useSession()
   const jobs = useQuery<Job[]>('/jobs')
   const tasks = useQuery<Task[]>('/tasks')
-  const [filter, setFilter] = useState<Filter>(FILTERS.includes(initial as Filter) ? (initial as Filter) : 'all')
-  const inFilter = (j: Job) => matches(j, filter)
+  const backups = initial === 'backup'
+  const [kind, setKind] = useState<Kind>(backups ? 'backup' : KINDS.includes(initial as Kind) ? (initial as Kind) : 'all')
+  const [org, setOrg] = useState<Origin>(ORIGINS.includes(initial as Origin) ? (initial as Origin) : 'all')
+  const ofKind = (j: { kind: Job['kind'] }) => kind === 'all' || j.kind === kind
+  const ofOrigin = (j: Job) => org === 'all' || origin(j) === org
+  const all = jobs.data ?? []
   const groups = useMemo(() => {
     const g = new Map<string, { machineId: number; jobs: Job[]; pending: Task[] }>()
     const add = (name: string, machineId: number) => g.get(name) ?? (g.set(name, { machineId, jobs: [], pending: [] }), g.get(name)!)
-    for (const j of jobs.data ?? []) if (inFilter(j)) add(j.machineName, j.machineId).jobs.push(j)
-    if (filter === 'all' || filter === 'farranest')
-      for (const tk of tasks.data ?? []) if (!tk.jobId) add(tk.machineName, tk.machineId).pending.push(tk)
+    for (const j of all) if (ofKind(j) && ofOrigin(j)) add(j.machineName, j.machineId).jobs.push(j)
+    if (org === 'all' || org === 'farranest') for (const tk of tasks.data ?? []) if (!tk.jobId && ofKind(tk)) add(tk.machineName, tk.machineId).pending.push(tk)
     return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-  }, [jobs.data, tasks.data, filter]) // eslint-disable-line react-hooks/exhaustive-deps
-  const count = (f: Filter) => (jobs.data ?? []).filter((j) => matches(j, f)).length
-  const filters: [Filter, Key][] = [
-    ['all', 'uptime.f.all'],
-    ['backup', 'tk.f.backup'],
-    ['update', 'tk.f.update'],
-    ['task', 'tk.f.task'],
-    ['farranest', 'tk.f.farranest'],
-    ['proxmox', 'tk.f.proxmox'],
-    ['manual', 'tk.f.manual'],
-  ]
+  }, [jobs.data, tasks.data, kind, org]) // eslint-disable-line react-hooks/exhaustive-deps
+  const kindCount = (k: Kind) => all.filter((j) => (k === 'all' || j.kind === k) && ofOrigin(j)).length
+  const showKind = kind === 'all'
+  const cols = showKind ? 7 : 6
   return (
     <div className="page">
       <PageHeader
-        title={t('nav.tasks')}
-        sub={t('tk.sub')}
+        title={backups ? t('nav.backups') : t('nav.tasks')}
+        sub={jobs.data ? <TasksFigures jobs={all.filter(ofKind)} backups={backups} /> : t(backups ? 'ax.backupsSub' : 'ax.tasksSub')}
         actions={
           can('admin') && (
-            <Link to={filter === 'backup' ? '/tasks/new?plan=1' : '/tasks/new'} className="btn btn--primary">
-              <Plus /> {filter === 'backup' ? t('pl.new') : t('tk.new')}
-            </Link>
+            <>
+              {backups && (
+                <Link to="/automation/backups/repos/new" className="btn">
+                  <Plus /> {t('rp.add')}
+                </Link>
+              )}
+              <Link to={backups ? '/automation/backups/new' : '/automation/tasks/new'} className="btn btn--primary">
+                <Plus /> {backups ? t('pl.new') : t('tk.new')}
+              </Link>
+            </>
           )
         }
       />
-      <div className="filter-tabs" role="group" aria-label={t('uptime.filter')} style={{ marginBottom: 'var(--s-4)' }}>
-        {filters.map(([f, k]) => (
-          <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-            {t(k)} <span className="count">{jobs.data ? count(f) : ''}</span>
-          </button>
-        ))}
+      <div className="toolbar">
+        {!backups && (
+          <div className="filter-tabs" role="group" aria-label={t('ax.filterKind')}>
+            {KINDS.map((k) => (
+              <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>
+                {t(k === 'all' ? 'uptime.f.all' : (`tk.f.${k}` as Key))} <span className="count">{jobs.data ? kindCount(k) : ''}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="toolbar__end">
+          <Segmented<Origin>
+            label={t('ax.filterOrigin')}
+            value={org}
+            onChange={setOrg}
+            options={ORIGINS.map((o) => ({ value: o, label: t(o === 'all' ? 'ax.origin.any' : ORIGIN_KEY[o]) }))}
+          />
+        </div>
       </div>
-      {filter === 'backup' && <BackupsHead />}
+      {backups && <BackupsErrors />}
       {jobs.error ? (
         <ErrorState error={jobs.error} onRetry={jobs.reload} />
       ) : !jobs.data ? (
-        <div className="tgrid" aria-busy="true">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <Skeleton key={i} h={190} r={14} />
+        <div className="stack" aria-busy="true">
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <Skeleton key={i} h={24} />
           ))}
         </div>
       ) : groups.length === 0 ? (
         <div className="panel">
-          <EmptyState icon={<CalendarClock />} title={t('tk.emptyTitle')} body={t('tk.emptyBody')} />
+          <EmptyState
+            icon={<CalendarClock />}
+            title={t(kind === 'all' && org === 'all' ? 'tk.emptyTitle' : 'ax.emptyFiltered')}
+            body={kind === 'all' && org === 'all' ? t('tk.emptyBody') : ''}
+          />
         </div>
       ) : (
-        groups.map(([name, g]) => (
-          <section key={name} className="tgroup" aria-label={name}>
-            <h2 className="tgroup__title">
-              <Link to={`/machines/${g.machineId}`}>{name}</Link>
-              <span className="faint">{t(g.jobs.length + g.pending.length === 1 ? 'tk.n1' : 'tk.n', { n: g.jobs.length + g.pending.length })}</span>
-            </h2>
-            <div className="tgrid">
-              {g.pending.map((tk) => (
-                <PendingCard key={`p${tk.id}`} tk={tk} />
-              ))}
-              {g.jobs.map((j) => (
-                <TaskCard key={j.id} j={j} />
-              ))}
-            </div>
-          </section>
-        ))
+        <div className="table-wrap">
+          <table className="table ax-table">
+            <thead>
+              <tr>
+                <th>{t(backups ? 'ax.col.backup' : 'ax.col.task')}</th>
+                {showKind && <th className="ax-hide-sm">{t('tk.kind')}</th>}
+                <th className="ax-hide-sm">{t('ax.col.keptBy')}</th>
+                <th className="ax-hide-sm">{t('tk.schedule')}</th>
+                <th>{t('ax.col.last')}</th>
+                <th className="ax-hide-sm">{t('tk.next')}</th>
+                <th className="ax-hide-sm">{t('ax.col.days14')}</th>
+              </tr>
+            </thead>
+            {groups.map(([name, g]) => (
+              <tbody key={name}>
+                <tr className="table__group">
+                  <td colSpan={cols}>
+                    <Link to={`/infrastructure/machines/${g.machineId}`}>{name}</Link>
+                  </td>
+                </tr>
+                {g.pending.map((tk) => (
+                  <PendingTr key={`p${tk.id}`} tk={tk} showKind={showKind} />
+                ))}
+                {g.jobs.map((j) => (
+                  <JobTr key={j.id} j={j} showKind={showKind} />
+                ))}
+              </tbody>
+            ))}
+          </table>
+        </div>
       )}
-      {filter === 'backup' && <BackupsFoot />}
+      {backups && <BackupsFoot />}
     </div>
   )
 }
@@ -251,7 +362,7 @@ function PlanFields({ plan, set, repos, machineId, readOnly }: { plan: BackupPla
             </select>
           ) : (
             <span id={fid} className="muted pnorepo">
-              {t('pl.noRepo')} <Link to="/repos/new">{t('pl.addRepo')}</Link>
+              {t('pl.noRepo')} <Link to="/automation/backups/repos/new">{t('pl.addRepo')}</Link>
             </span>
           )
         }
@@ -380,8 +491,8 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
           ? { ...EMPTY, kind: 'backup' as const, script: '', machineId: first, plan: newPlan(repos.data ?? [], first, '') }
           : { ...EMPTY, machineId: first })
   const back = (
-    <Link to={loaded?.jobId ? `/jobs/${loaded.jobId}` : '/tasks'} className="back-link">
-      <ArrowLeft /> {loaded?.jobId ? loaded.title : t('nav.tasks')}
+    <Link to={loaded?.jobId ? `/automation/tasks/${loaded.jobId}` : asPlan ? '/automation/backups' : '/automation/tasks'} className="back-link">
+      <ArrowLeft /> {loaded?.jobId ? loaded.title : asPlan ? t('nav.backups') : t('nav.tasks')}
     </Link>
   )
   if (id && q.error) return <div className="page">{back}<ErrorState error={q.error} onRetry={q.reload} /></div>
@@ -424,7 +535,7 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
       toast({ text: loaded ? t('tk.saved', { v: out.version }) : t('tk.created') })
       if (!loaded) {
         sessionStorage.removeItem(ADOPT_KEY)
-        navigate(`/tasks/${out.id}/edit`)
+        navigate(`/automation/tasks/${out.id}/edit`)
       }
       else {
         setForm(null)
@@ -443,7 +554,7 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
       invalidate('/tasks')
       invalidate('/jobs')
       toast({ text: t('tk.deleted') })
-      navigate('/tasks')
+      navigate(f.kind === 'backup' ? '/automation/backups' : '/automation/tasks')
     } catch (x) {
       toast({ text: x instanceof ApiError ? x.message : t('error.generic.title'), tone: 'error' })
     }
@@ -466,7 +577,7 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
   }
 
   return (
-    <div className="page" style={{ maxWidth: 960 }}>
+    <div className="page ax-narrow">
       {back}
       <PageHeader
         title={loaded ? loaded.title : f.replaces ? t('tk.adoptTitle') : f.plan ? t('pl.new') : t('tk.new')}

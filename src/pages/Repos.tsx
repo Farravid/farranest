@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { AlertTriangle, ArrowLeft, Database, Folder, FileText, Plus, RefreshCw, Stethoscope, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Database, Folder, FileText, RefreshCw, Stethoscope, Trash2 } from 'lucide-react'
 import { act, api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Machine, Repo, RepoOp, ResticNode, ResticSnapshot } from '../api/types'
@@ -8,7 +8,6 @@ import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot } from '
 import { useI18n, type Fmt, type T } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
-import { Kpi } from './Machines'
 
 function checkStatus(op: RepoOp | null) {
   if (!op) return 'unknown' as const
@@ -21,53 +20,70 @@ function checkLine(t: T, fmt: Fmt, op: RepoOp | null) {
   return op.state === 'done' ? t('rp.checkOk', { when: fmt.rel(op.ended ?? op.started) }) : t('rp.checkFail', { when: fmt.rel(op.ended ?? op.started) })
 }
 
-/** The repositories, in the «Copias» filter of Tareas. */
+/** The restic repositories, under the Backups list. */
 export function ReposPanel() {
   const { t, fmt } = useI18n()
-  const { can } = useSession()
   const q = useQuery<Repo[]>('/backups/repos')
   if (q.error || !q.data) return null
   return (
-    <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
-      <div className="panel__header">
-        <h2 className="panel__title">{t('rp.title')}</h2>
-        <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-          {t('rp.sub')}
-        </span>
-        {can('admin') && (
-          <Link to="/repos/new" className="btn btn--sm" style={{ marginLeft: 'auto' }}>
-            <Plus /> {t('rp.add')}
-          </Link>
-        )}
+    <section className="ax-section" aria-labelledby="ax-repos">
+      <div className="ax-section__head">
+        <h2 className="ax-section__title" id="ax-repos">
+          {t('rp.title')}
+        </h2>
+        <span className="faint">{t('rp.sub')}</span>
       </div>
       {q.data.length === 0 ? (
-        <EmptyState icon={<Database />} title={t('rp.emptyTitle')} body={t('rp.emptyBody')} />
+        <div className="panel">
+          <EmptyState icon={<Database />} title={t('rp.emptyTitle')} body={t('rp.emptyBody')} />
+        </div>
       ) : (
-        <div className="jlist">
-          {q.data.map((r) => (
-            <div key={r.id} className="jrow" data-status={r.readError ? 'down' : checkStatus(r.check)}>
-              <div className="jrow__main">
-                <StatusDot status={r.readError ? 'down' : r.readAt ? checkStatus(r.check) : 'unknown'} />
-                <div style={{ minWidth: 0 }}>
-                  <Link to={`/repos/${r.id}`} className="jrow__name">
-                    {r.name}
-                  </Link>
-                  <div className="jrow__meta">
-                    {r.machineName} · <span className="mono">{r.url}</span>
-                  </div>
-                  <div className="jrow__line">{r.readError ? t('rp.readError', { e: r.readError }) : checkLine(t, fmt, r.check)}</div>
-                </div>
-              </div>
-              <div className="jrow__last" style={{ alignItems: 'flex-start', textAlign: 'left' }}>
-                <span>{r.lastSnapshot ? t('rp.lastSnap', { when: fmt.rel(r.lastSnapshot.time) }) : r.refreshing ? t('rp.reading') : '—'}</span>
-                <span className="faint">{t('rp.nSnaps', { n: r.snapshots })}</span>
-              </div>
-              <div className="jrow__last">
-                <span>{r.stats ? fmt.bytes(r.stats.totalSize) : '—'}</span>
-                <span className="faint">{r.stats ? t('rp.ratio', { x: fmt.num(r.stats.compressionRatio) }) : ''}</span>
-              </div>
-            </div>
-          ))}
+        <div className="table-wrap">
+          <table className="table ax-table">
+            <thead>
+              <tr>
+                <th>{t('ax.col.repo')}</th>
+                <th className="ax-hide-sm">{t('tk.machine')}</th>
+                <th className="ax-hide-sm">{t('ax.col.where')}</th>
+                <th>{t('ax.col.lastSnap')}</th>
+                <th data-align="end">{t('rp.k.snaps')}</th>
+                <th data-align="end" className="ax-hide-sm">{t('rp.k.size')}</th>
+                <th className="ax-hide-sm">{t('rp.k.check')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {q.data.map((r) => {
+                const st = r.readError ? 'down' : r.readAt ? checkStatus(r.check) : 'unknown'
+                return (
+                  <tr key={r.id} data-status={st}>
+                    <td className="ax-name">
+                      <StatusDot status={st} />
+                      <Link to={`/automation/backups/repos/${r.id}`} className="truncate">
+                        {r.name}
+                      </Link>
+                      {r.readError && (
+                        <span className="ax-reason truncate" data-tone="down" title={r.readError}>
+                          {r.readError}
+                        </span>
+                      )}
+                    </td>
+                    <td className="muted ax-hide-sm">{r.machineName}</td>
+                    <td className="ax-hide-sm ax-url">
+                      <span className="mono truncate" title={r.url}>
+                        {r.url}
+                      </span>
+                    </td>
+                    <td className="ax-nowrap">{r.lastSnapshot ? fmt.rel(r.lastSnapshot.time) : r.refreshing ? t('rp.reading') : '—'}</td>
+                    <td className="num">{r.snapshots}</td>
+                    <td className="num ax-hide-sm">{r.stats ? fmt.bytes(r.stats.totalSize) : '—'}</td>
+                    <td className="ax-nowrap ax-hide-sm" data-tone={r.check?.state === 'failed' ? 'down' : undefined}>
+                      {checkLine(t, fmt, r.check)}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </section>
@@ -156,7 +172,7 @@ export function RepoPage({ id }: { id: number }) {
   const [open, setOpen] = useState<ResticSnapshot | null>(null)
   const [all, setAll] = useState(false)
   const back = (
-    <Link to="/tasks?f=backup" className="back-link">
+    <Link to="/automation/backups" className="back-link">
       <ArrowLeft /> {t('nav.backups')}
     </Link>
   )
@@ -183,13 +199,13 @@ export function RepoPage({ id }: { id: number }) {
     if (!(await confirm({ title: t('rp.removeTitle', { name: r.name }), body: t('rp.removeBody'), action: t('rp.remove'), danger: true }))) return
     await api.del(`/backups/repos/${r.id}`)
     invalidate('/backups/repos')
-    navigate('/tasks?f=backup')
+    navigate('/automation/backups')
   }
   const list = snaps.data ?? []
   const shown = all ? list : list.slice(0, 15)
   const st = r.stats
   return (
-    <div className="page" style={{ maxWidth: 1080 }}>
+    <div className="page">
       {back}
       <PageHeader
         title={r.name}
@@ -217,24 +233,33 @@ export function RepoPage({ id }: { id: number }) {
           <div>{t('rp.readError', { e: r.readError })}</div>
         </div>
       )}
-      <div className="kpis">
-        <Kpi label={t('rp.k.snaps')} value={String(r.snapshots)} sub={r.lastSnapshot ? t('rp.lastSnap', { when: fmt.rel(r.lastSnapshot.time) }) : '—'} />
-        <Kpi label={t('rp.k.size')} value={st ? fmt.bytes(st.totalSize) : '—'} sub={t('rp.k.sizeSub')} />
-        <Kpi label={t('rp.k.ratio')} value={st ? `${fmt.num(st.compressionRatio)}×` : '—'} sub={st ? t('rp.k.ratioSub', { b: fmt.bytes(st.totalUncompressedSize) }) : ''} />
-        <Kpi label={t('rp.k.check')} value={r.check ? t(`rp.state.${r.check.state}` as 'rp.state.done') : '—'} sub={checkLine(t, fmt, r.check)} />
-      </div>
-      {st && st.totalUncompressedSize > 0 && (
-        <section className="panel panel__body" style={{ marginBottom: 'var(--s-4)' }}>
-          <div style={{ fontSize: 'var(--text-sm)', marginBottom: 'var(--s-2)' }}>{t('rp.barText', { data: fmt.bytes(st.totalUncompressedSize), n: r.snapshots })}</div>
-          <div className="cbar" role="img" aria-label={t('rp.barAria', { disk: fmt.bytes(st.totalSize), data: fmt.bytes(st.totalUncompressedSize) })}>
-            <div className="cbar__fill" style={{ transform: `scaleX(${Math.min(1, st.totalSize / st.totalUncompressedSize)})` }} />
+      <dl className="ax-facts">
+        <div>
+          <dt>{t('rp.k.snaps')}</dt>
+          <dd>
+            <span className="num">{r.snapshots}</span>
+            {r.lastSnapshot && <span className="faint"> · {t('rp.lastSnap', { when: fmt.rel(r.lastSnapshot.time) })}</span>}
+          </dd>
+        </div>
+        <div>
+          <dt>{t('rp.k.size')}</dt>
+          <dd className="num">{st ? fmt.bytes(st.totalSize) : '—'}</dd>
+        </div>
+        <div>
+          <dt>{t('rp.k.ratio')}</dt>
+          <dd className="num">{st ? `${fmt.num(st.compressionRatio)}×` : '—'}</dd>
+        </div>
+        <div>
+          <dt>{t('rp.k.check')}</dt>
+          <dd data-tone={r.check?.state === 'failed' ? 'down' : undefined}>{checkLine(t, fmt, r.check)}</dd>
+        </div>
+        {r.readAt && (
+          <div>
+            <dt>{t('ax.readAt')}</dt>
+            <dd>{fmt.rel(r.readAt)}</dd>
           </div>
-          <div className="row faint num" style={{ justifyContent: 'space-between', fontSize: 'var(--text-xs)', marginTop: 'var(--s-1)' }}>
-            <span>{t('rp.onDisk', { b: fmt.bytes(st.totalSize) })}</span>
-            <span>{t('rp.saved', { b: fmt.bytes(Math.max(0, st.totalUncompressedSize - st.totalSize)) })}</span>
-          </div>
-        </section>
-      )}
+        )}
+      </dl>
       {r.check?.state === 'failed' && (
         <div className="explain" data-status="down">
           <AlertTriangle />
@@ -245,66 +270,68 @@ export function RepoPage({ id }: { id: number }) {
         </div>
       )}
       {open && <Browser key={open.id} repo={r} snap={open} />}
-      <section className="panel table-wrap" style={{ marginBottom: 'var(--s-4)' }}>
-        <div className="panel__header">
-          <h2 className="panel__title">{t('rp.snapsTitle')}</h2>
-          {r.readAt && (
-            <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-              {t('rp.readAt', { when: fmt.rel(r.readAt) })}
-            </span>
-          )}
+      <section className="ax-section" aria-labelledby="ax-snaps">
+        <div className="ax-section__head">
+          <h2 className="ax-section__title" id="ax-snaps">
+            {t('rp.snapsTitle')}
+          </h2>
+          {snaps.data && <span className="faint num">{list.length}</span>}
         </div>
-        {snaps.data && list.length === 0 ? (
-          <EmptyState icon={<Database />} title={r.refreshing ? t('rp.reading') : t('rp.noSnaps')} body="" />
+        {snaps.error ? (
+          <ErrorState error={snaps.error} onRetry={snaps.reload} />
+        ) : !snaps.data ? (
+          <Skeleton h={160} r={10} />
+        ) : list.length === 0 ? (
+          <div className="panel">
+            <EmptyState icon={<Database />} title={r.refreshing ? t('rp.reading') : t('rp.noSnaps')} body="" />
+          </div>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{t('rp.col.when')}</th>
-                <th>{t('rp.col.what')}</th>
-                <th style={{ textAlign: 'right' }}>{t('rp.col.files')}</th>
-                <th style={{ textAlign: 'right' }}>{t('rp.col.added')}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((s) => (
-                <tr key={s.id}>
-                  <td className="num" style={{ whiteSpace: 'nowrap' }}>
-                    {fmt.dateTime(s.time)}
-                    <div className="faint mono" style={{ fontSize: 'var(--text-xs)' }}>
-                      {s.shortId} · {s.hostname}
-                    </div>
-                  </td>
-                  <td style={{ overflowWrap: 'anywhere' }}>
-                    <span className="mono" style={{ fontSize: 'var(--text-xs)' }}>
-                      {s.paths.join(' ')}
-                    </span>
-                    {s.tags && s.tags.length > 0 && <div className="faint" style={{ fontSize: 'var(--text-xs)' }}>{s.tags.join(', ')}</div>}
-                  </td>
-                  <td className="num" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {s.summary ? fmt.int(s.summary.totalFiles) : '—'}
-                  </td>
-                  <td className="num" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {s.summary ? fmt.bytes(s.summary.dataAdded) : '—'}
-                  </td>
-                  <td style={{ textAlign: 'right' }}>
-                    {can('admin') && (
-                      <button className="btn btn--sm btn--ghost" onClick={() => setOpen(open?.id === s.id ? null : s)} aria-expanded={open?.id === s.id}>
-                        {t('rp.explore')}
-                      </button>
-                    )}
-                  </td>
+          <div className="table-wrap">
+            <table className="table ax-table">
+              <thead>
+                <tr>
+                  <th>{t('rp.col.when')}</th>
+                  <th className="ax-hide-sm">{t('ax.col.id')}</th>
+                  <th className="ax-hide-sm">{t('ax.col.host')}</th>
+                  <th>{t('rp.col.what')}</th>
+                  <th className="ax-hide-sm">{t('ax.col.tags')}</th>
+                  <th data-align="end" className="ax-hide-sm">{t('rp.col.files')}</th>
+                  <th data-align="end">{t('rp.col.added')}</th>
+                  {can('admin') && <th />}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {list.length > shown.length && (
-          <div className="panel__foot">
-            <button className="btn btn--sm btn--ghost" onClick={() => setAll(true)}>
-              {t('bk.showAll', { n: list.length })}
-            </button>
+              </thead>
+              <tbody>
+                {shown.map((s) => (
+                  <tr key={s.id} aria-selected={open?.id === s.id || undefined}>
+                    <td className="mono ax-nowrap ax-small">{fmt.dateTime(s.time)}</td>
+                    <td className="mono faint ax-hide-sm">{s.shortId}</td>
+                    <td className="muted ax-hide-sm">{s.hostname}</td>
+                    <td className="ax-url">
+                      <span className="mono truncate" title={s.paths.join(' ')}>
+                        {s.paths.join(' ')}
+                      </span>
+                    </td>
+                    <td className="muted ax-hide-sm">{(s.tags ?? []).join(', ')}</td>
+                    <td className="num ax-hide-sm">{s.summary ? fmt.int(s.summary.totalFiles) : '—'}</td>
+                    <td className="num">{s.summary ? fmt.bytes(s.summary.dataAdded) : '—'}</td>
+                    {can('admin') && (
+                      <td data-align="end">
+                        <button className="btn btn--sm btn--ghost" onClick={() => setOpen(open?.id === s.id ? null : s)} aria-expanded={open?.id === s.id}>
+                          {t('rp.explore')}
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {list.length > shown.length && (
+              <div className="ax-more">
+                <button className="btn btn--sm btn--ghost" onClick={() => setAll(true)}>
+                  {t('bk.showAll', { n: list.length })}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -358,14 +385,14 @@ export function RepoNewPage() {
       const r = await api.post<Repo>('/backups/repos', { ...f, machineId: mid, options: f.options.split(/\n|,(?=\s*(?:rclone|sftp)\.)/).map((s) => s.trim()).filter(Boolean) })
       invalidate('/backups/repos')
       toast({ text: t('rp.added') })
-      navigate(`/repos/${r.id}`)
+      navigate(`/automation/backups/repos/${r.id}`)
     } catch (x) {
       setErr(x instanceof ApiError ? x.message : String(x))
     }
   }
   return (
-    <div className="page" style={{ maxWidth: 760 }}>
-      <Link to="/tasks?f=backup" className="back-link">
+    <div className="page ax-narrow">
+      <Link to="/automation/backups" className="back-link">
         <ArrowLeft /> {t('nav.backups')}
       </Link>
       <PageHeader title={t('rp.add')} sub={t('rp.addSub')} />
