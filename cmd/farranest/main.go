@@ -74,7 +74,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "The network scanner is a separate binary: farranest-scanner (the farranest-scanner service in the compose file).")
 		os.Exit(2)
 	case "agent":
-		fmt.Fprintln(os.Stderr, "El agente es un binario aparte: farranest-agent (deploy/agent/install.sh).")
+		fmt.Fprintln(os.Stderr, "The agent is a separate binary: farranest-agent (deploy/agent/install.sh).")
 		os.Exit(2)
 	case "version", "--version":
 		fmt.Println(version)
@@ -338,7 +338,8 @@ func serve() error {
 		Summary: "MCP tools the caller can see", OperationID: "mcpTools", Response: "[]McpTool", Handle: mcpSrv.ServeTools})
 	// Phase 6: the in-panel chat uses the same MCP tools as the person chatting.
 	cd := chatDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, doer: srv, mcp: mcpSrv, hub: hub, audit: auditLog, rev: rev, log: log}
-	extra = append(extra, newChat(ctx, cd)...)
+	chatRoutes, chatStart := newChat(ctx, cd)
+	extra = append(extra, chatRoutes...)
 	srv.TestAI = aiTester(cd)
 	// Phase 7: the homelab map.
 	hlRoutes, hlStart, hl := newHomelab(homelabDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, log: log})
@@ -358,6 +359,7 @@ func serve() error {
 	// Everything that calls srv.Do starts after the last AddRoutes: the first
 	// call builds the route table, and routes added later would never be served.
 	rn.Start(ctx)
+	chatStart(ctx)
 	hlStart(ctx)
 	pl.Start(ctx)
 	vig.Start(ctx)

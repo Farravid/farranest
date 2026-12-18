@@ -46,7 +46,9 @@ type chatDeps struct {
 
 // newChat wires phase 6 (ARCHITECTURE.md, «Chat») and returns
 // its API routes.
-func newChat(ctx context.Context, d chatDeps) []httpapi.Route {
+// newChat returns the chat's routes and a start func that looks for an AI on
+// the network; it calls the API, so it runs after the last AddRoutes.
+func newChat(ctx context.Context, d chatDeps) ([]httpapi.Route, func(context.Context)) {
 	set := d.set
 	svc := &chat.Service{DB: d.st.DB, Tools: d.mcp, Publish: d.hub.Publish, Log: d.log, Agents: d.agents.Store}
 	// The chat uses the asistente's connection.
@@ -114,7 +116,6 @@ func newChat(ctx context.Context, d chatDeps) []httpapi.Route {
 	if d.cfg.Demo {
 		disc.Probe = demo.ProbeAI
 	}
-	go disc.Run(ctx)
 
 	var routes []httpapi.Route
 	for _, r := range svc.Routes() {
@@ -128,7 +129,7 @@ func newChat(ctx context.Context, d chatDeps) []httpapi.Route {
 		}
 		routes = append(routes, rt)
 	}
-	return routes
+	return routes, func(ctx context.Context) { go disc.Run(ctx) }
 }
 
 // aiCandidates lists the servers on the network that may be an AI endpoint:
