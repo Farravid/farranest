@@ -96,7 +96,7 @@ func (p *Pilot) Status(ctx context.Context) Status {
 		if h == nil {
 			continue
 		}
-		v := policyView{ID: id, Title: h.Title, Description: h.Description, Mode: set.Mode(id), Default: "auto", Reversible: h.Reversible}
+		v := policyView{ID: id, Title: h.Title, Description: h.Description, Mode: set.Mode(id), Default: "ask", Reversible: h.Reversible}
 		if h.Locked != "" {
 			v.Locked, v.LockedReason, v.Default = true, &h.Locked, "ask"
 		}

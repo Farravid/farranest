@@ -77,7 +77,7 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(func() { st.Close() })
 	hub := events.NewHub()
-	w := &world{doer: &fakeDoer{fail: map[string]int{}}, set: settings.DefaultPilot(), now: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)}
+	w := &world{doer: &fakeDoer{fail: map[string]int{}}, set: running(), now: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)}
 	w.p = &Pilot{DB: st.DB, Doer: w.doer, Review: review.New(st.DB, hub), Audit: audit.New(st.DB, hub),
 		Settings: func() settings.Pilot { return w.set },
 		Notify:   func(n notify.Notification) { w.notified = append(w.notified, n) },
@@ -596,4 +596,15 @@ func TestApproveSkipsAClosedIncident(t *testing.T) {
 	if a.State != "skipped" || a.Result == nil || !strings.Contains(*a.Result, "el aviso ya se cerró") || w.doer.called("POST /api/v1/runbooks/reiniciar/run") {
 		t.Fatalf("%+v %v", a, w.doer.calls)
 	}
+}
+
+// running is a pilot a person turned on, every rule automatic (a new
+// install starts paused, every rule asking).
+func running() settings.Pilot {
+	p := settings.DefaultPilot()
+	p.Paused = false
+	for k := range p.Policies {
+		p.Policies[k] = "auto"
+	}
+	return p
 }

@@ -40,13 +40,6 @@ type AI struct {
 	// en torre»).
 	Source   string `json:"source,omitempty"`
 	AutoFrom string `json:"autoFrom,omitempty"`
-
-	// The single endpoint of before connections (3 dic 2026); Load turns
-	// it into the default connection.
-	Provider string `json:"provider,omitempty"`
-	BaseURL  string `json:"baseUrl,omitempty"`
-	Model    string `json:"model,omitempty"`
-	Key      string `json:"key,omitempty"`
 }
 
 // AIConn is one AI server Farranest can call, with a name a person chose.
@@ -113,24 +106,6 @@ func (a AI) ConnName(provider, baseURL string) string {
 		out = name + " " + strconv.Itoa(i)
 	}
 	return out
-}
-
-// migrate turns the single endpoint of before connections into the
-// default connection; it says whether it changed anything.
-func (a *AI) migrate() bool {
-	if a.Provider == "" && a.BaseURL == "" && a.Model == "" && a.Key == "" {
-		return false
-	}
-	if len(a.Conns) == 0 && (a.BaseURL != "" || a.Model != "" || a.Key != "") {
-		provider := a.Provider
-		if provider == "" {
-			provider = "openai"
-		}
-		c := AIConn{ID: a.NewConnID(), Name: a.ConnName(provider, a.BaseURL), Provider: provider, BaseURL: a.BaseURL, Model: a.Model, Key: a.Key}
-		a.Conns, a.Default = []AIConn{c}, c.ID
-	}
-	a.Provider, a.BaseURL, a.Model, a.Key = "", "", "", ""
-	return true
 }
 
 // Clone copies the connections so an edited copy never aliases the stored ones.
@@ -304,9 +279,11 @@ type PilotDigest struct {
 var PilotActions = []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "monitors.archive"}
 
 func DefaultPilot() Pilot {
-	p := Pilot{MaxPerHour: 10, Policies: map[string]string{}, UseAI: true, Digest: PilotDigest{Daily: true, Weekly: true, At: "08:00", Weekday: 1}}
+	// A new install does nothing on its own: paused, and every rule asks
+	// until a person turns it to automatic.
+	p := Pilot{Paused: true, MaxPerHour: 10, Policies: map[string]string{}, UseAI: true, Digest: PilotDigest{Daily: true, Weekly: true, At: "08:00", Weekday: 1}}
 	for _, a := range PilotActions {
-		p.Policies[a] = "auto"
+		p.Policies[a] = "ask"
 	}
 	return p
 }
@@ -394,13 +371,6 @@ func Load(ctx context.Context, st *store.Store, box *secrets.Box, dockerHost str
 		s.cur.Pilot = DefaultPilot()
 	}
 	s.cur.Pilot = s.cur.Pilot.Clone()
-	if s.cur.AI.migrate() {
-		// Written now, before the agents' own models are matched against
-		// the connections (perfiles.MigrateModels).
-		if err := st.PutJSON(ctx, key, s.cur); err != nil {
-			return nil, err
-		}
-	}
 	s.cur.AI = s.cur.AI.Clone()
 	return s, nil
 }
