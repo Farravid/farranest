@@ -277,8 +277,14 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   can't subscribe and press its own button. An approval with a detail to read
   (a root script, an AI fix as a diff) gets no buttons, only the link to the
   web.
-- **Prune.** A third socket proxy only allows pruning dangling images and the
-  build cache. Volumes are never pruned from Farranest.
+- **Prune.** A third socket proxy is used only to prune dangling images and
+  the build cache. Volumes are never pruned from Farranest. Known gap: the
+  tecnativa template behind `IMAGES=1`, `BUILD=1` and `POST=1` lets that proxy
+  also pull, tag, load, delete and build images; Farranest never sends those
+  requests, but code already running inside the `farranest` container could,
+  and a retagged image would run on the next `docker compose up`. Narrowing it
+  to the two prune routes needs a custom proxy configuration (planned for
+  1.0.0). If you don't need pruning from the UI, remove `socket-proxy-prune`.
 - **Bounded self-fix loop.** Only reversible actions count; at most
   3 attempts per incident and actor (a runbook run counts as one);
   if it is not resolved, it escalates to the person. A key that does not name the incident
