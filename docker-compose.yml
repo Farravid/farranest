@@ -78,7 +78,10 @@ services:
 
   # Docker reading. Farranest never mounts docker.sock.
   # Read-only (containers, images, events). CONTAINERS=1 also allows
-  # GET /containers/{id}/logs, which the "logs" permission and the agents webhook use.
+  # GET /containers/{id}/logs, which the "logs" permission and the agents webhook use,
+  # and GET /containers/{id}/json, which carries every container's environment
+  # (passwords): Farranest's HTTP, TCP and TLS monitors can't connect to any of
+  # these proxies.
   socket-proxy:
     image: lscr.io/linuxserver/socket-proxy:latest
     restart: unless-stopped
