@@ -107,3 +107,33 @@ func TestKeyWithoutIncidentHeaderStillCapped(t *testing.T) {
 		t.Fatalf("attempts recorded on the container's incident: %d, want 3", n)
 	}
 }
+
+// A key with restart could silence every alert for good (empty list = all
+// monitors, a window to year 9999, weekly). It gets one bounded window over
+// named monitors, as through MCP; a person can schedule any window.
+func TestKeyMaintenanceIsBounded(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	_, m := c.do("POST", "/api/v1/monitors", map[string]any{"name": "Web", "type": "http", "target": "https://web.home.arpa"}, true)
+	mon := int64(m["id"].(float64))
+	tok := c.newKey("hermes", []string{"read", "restart"}, false)
+	now := time.Now().UTC()
+	win := func(ids []int64, d time.Duration, rec string) map[string]any {
+		return map[string]any{"name": "x", "monitorIds": ids, "startsAt": now, "endsAt": now.Add(d), "recurrence": rec}
+	}
+	for name, body := range map[string]map[string]any{
+		"every monitor": win([]int64{}, time.Hour, "none"),
+		"30 days":       win([]int64{mon}, 30*24*time.Hour, "none"),
+		"weekly":        win([]int64{mon}, time.Hour, "weekly"),
+	} {
+		if st, out := c.bearer(tok, "POST", "/api/v1/maintenance", body); st != 400 {
+			t.Errorf("key, %s: %d %v", name, st, out)
+		}
+	}
+	if st, out := c.bearer(tok, "POST", "/api/v1/maintenance", win([]int64{mon}, time.Hour, "none")); st != 201 {
+		t.Fatalf("key, bounded window: %d %v", st, out)
+	}
+	if resp, out := c.do("POST", "/api/v1/maintenance", win([]int64{}, 30*24*time.Hour, "weekly"), true); resp.StatusCode != 201 {
+		t.Fatalf("a person schedules any window: %d %v", resp.StatusCode, out)
+	}
+}

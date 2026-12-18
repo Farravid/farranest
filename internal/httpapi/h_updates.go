@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -143,6 +144,13 @@ func (s *Server) updatesApply(w http.ResponseWriter, r *http.Request, c *req) {
 	run, err := s.Updates.Apply(r.Context(), r.PathValue("containerId"), in.Tag, actor, person)
 	var ae *updates.ApplyError
 	if errors.As(err, &ae) && ae.Code == "approval_required" && c.Key != nil {
+		if in.Tag == "" {
+			// The approval stores the version the person sees, not "whatever
+			// is available" when they approve: a newer one may appear meanwhile.
+			if it, _, err := s.Updates.Item(r.Context(), r.PathValue("containerId")); err == nil && it.Available != nil {
+				body, _ = json.Marshal(map[string]string{"tag": it.Available.Tag})
+			}
+		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		s.requestApproval(w, r, c, s.routeByOp("updatesApply"))
 		return
@@ -212,7 +220,12 @@ func (s *Server) updateRunsGet(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) updateRunsRevert(w http.ResponseWriter, r *http.Request, c *req) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	run, err := s.Updates.Revert(r.Context(), id, updActor(c))
+	run, err := s.Updates.Revert(r.Context(), id, updActor(c), c.User != nil || c.approved)
+	var ae *updates.ApplyError
+	if errors.As(err, &ae) && ae.Code == "approval_required" && c.Key != nil {
+		s.requestApproval(w, r, c, s.routeByOp("updateRunsRevert"))
+		return
+	}
 	if err != nil {
 		s.updatesErr(w, err)
 		return

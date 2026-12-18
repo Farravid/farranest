@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -98,15 +97,13 @@ func (m *Manager) OIDCCallback(w http.ResponseWriter, r *http.Request, c OIDCCon
 	}
 	var claims struct {
 		PreferredUsername string `json:"preferred_username"`
-		Email             string `json:"email"`
 	}
 	idt.Claims(&claims)
+	// Not the email's local part: with a shared provider such as Google,
+	// bob@anywhere would sign in as the local "bob".
 	name := claims.PreferredUsername
 	if name == "" {
-		name, _, _ = strings.Cut(claims.Email, "@")
-	}
-	if name == "" {
-		return nil, errors.New("oidc_no_username")
+		name = idt.Subject
 	}
 	return m.EnsureExternalUser(ctx, name, c.Issuer+"|"+idt.Subject)
 }

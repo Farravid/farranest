@@ -302,7 +302,8 @@ type HostCompose interface {
 	// WriteFiles writes files whose SHA is still the one they were read with.
 	WriteFiles(ctx context.Context, machineID int64, id string, files []RepoFile) (HostEdit, error)
 	// Restore puts the files of e back as they were; it refuses a file
-	// someone changed after Farranest wrote it.
+	// someone changed after Farranest wrote it. An edit the agent never
+	// wrote is nothing to put back: nil.
 	Restore(ctx context.Context, e HostEdit) error
 	Forget(ctx context.Context, e HostEdit) error
 	// Up pulls and recreates the service. retagFrom (name@sha256:…), when

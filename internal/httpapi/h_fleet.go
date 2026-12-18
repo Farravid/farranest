@@ -511,6 +511,14 @@ func (s *Server) reviewDecide(w http.ResponseWriter, r *http.Request, c *req) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "session", "message": "Only a person can approve or reject"})
 		return
 	}
+	// Undoing "machine added" deletes the machine's tasks, versions and
+	// repositories for good: only a person.
+	if verb == "undo" && c.User == nil {
+		if _, act, err := s.Review.Get(r.Context(), id); err == nil && act != nil && act.Kind == "machine.forget" {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "session", "message": "Only a person can remove a machine"})
+			return
+		}
+	}
 	ctx := context.WithValue(r.Context(), deciderKey{}, c.actor())
 	it, err := s.Review.Decide(ctx, id, verb, c.actor())
 	switch {

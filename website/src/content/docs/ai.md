@@ -38,7 +38,7 @@ With a model at home, nothing. With a hosted model (Anthropic, OpenRouter or Cla
 On Home, "Ask Farranest" opens a chat about your homelab: how is everything, why is this service failing, what is the risk of updating that one.
 
 - It uses the same tools as the [MCP server](../mcp/), with **your** permissions. If your user can only read, the chat can only look.
-- Reading is done without asking. Anything that changes something (restart, update, revert, open maintenance, run a runbook, delete) appears as a card that Farranest writes, not the model, and only happens when you press **Confirm**. The audit log records it as `you (AI chat)`.
+- Reading is done without asking. Anything that changes something (restart, update, revert, open maintenance, run a runbook, delete) appears as a card that Farranest writes, not the model, and only happens when you press **Confirm**. A script, backup plan or agent criteria on the card is shown in full with its line breaks. The audit log records it as `you (AI chat)`.
 - Logs, names and release notes reach the model marked as data. If it proposes something after reading them, the card warns you.
 - Conversations are stored in your Farranest, and each person sees only their own.
 - Temperature is 0 for tool use and the agent loop, so decisions repeat.
@@ -46,7 +46,7 @@ On Home, "Ask Farranest" opens a chat about your homelab: how is everything, why
 ## Update assistant
 
 - **Ask the AI** on an update opens the chat with a question about its risk. The model reads the release notes.
-- When an update **fails and is reverted**, **Propose a fix** asks the model for a change to the compose file or `.env` in your repository. Secret values are masked before they go out, and the model can only add new variables, not change ones it has not seen. When the compose file is in a repository, the fix is opened as a **pull request**, which you merge. When the compose file lives on the host, the fix waits for you to apply it from the update page; an API key that asks to apply it gets a pending approval that shows the diff. Farranest never applies a fix from the model on its own, even one that only adds environment variables, because a variable such as `DOCKER_MODS` or `LD_PRELOAD` can run code in the container. After you merge or apply it, Farranest deploys, verifies and reverts if needed, like any update.
+- When an update **fails and is reverted**, **Propose a fix** asks the model for a change to the compose file or `.env` in your repository. Secret values are masked before they go out: every value in an `.env` file, and in the compose file the variables whose name looks secret, passwords in URLs and the value after a flag like `--db-pass` or `-u`. A secret written any other way is not recognised, so keep secrets in `.env` files. The model can only add new variables, not change ones it has not seen. When the compose file is in a repository, the fix is opened as a **pull request**, which you merge. When the compose file lives on the host, the fix waits for you to apply it from the update page; an API key that asks to apply it gets a pending approval that shows the diff. Farranest never applies a fix from the model on its own, even one that only adds environment variables, because a variable such as `DOCKER_MODS` or `LD_PRELOAD` can run code in the container. After you merge or apply it, Farranest deploys, verifies and reverts if needed, like any update.
 
 ## Test your model
 

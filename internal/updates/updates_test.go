@@ -944,7 +944,7 @@ func TestInPlaceDigestAndRollbackOnErrors(t *testing.T) {
 	for !m.Idle() { // the run's end re-checks the container
 		time.Sleep(3 * time.Millisecond)
 	}
-	back, err := m.Revert(ctx, run.ID, Actor{Name: "sam", Kind: "user"})
+	back, err := m.Revert(ctx, run.ID, Actor{Name: "sam", Kind: "user"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1044,7 +1044,7 @@ func TestRevertToVersion(t *testing.T) {
 	m.Check(ctx)
 	first := waitRun(t, m, mustRuns(t, m)[0].ID)
 	m.Check(ctx)
-	back, err := m.Revert(ctx, first.ID, Actor{Name: "sam", Kind: "user"})
+	back, err := m.Revert(ctx, first.ID, Actor{Name: "sam", Kind: "user"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

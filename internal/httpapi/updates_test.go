@@ -169,6 +169,13 @@ func TestUpdatesApplyGateForKeys(t *testing.T) {
 	if runs, _ := m.Runs(ctx, "", 10); len(runs) != 0 || !strings.HasSuffix(host.image, ":2.19") {
 		t.Fatal("nothing may run before a person approves")
 	}
+	// Asked without a tag, the approval keeps the version the person sees,
+	// not whatever is available when they approve.
+	var stored string
+	c.srv.Store.DB.QueryRow(`SELECT body FROM approvals WHERE id=?`, int64(ap["id"].(float64))).Scan(&stored)
+	if !strings.Contains(stored, `"tag":"3.0.0"`) {
+		t.Fatalf("stored body %q", stored)
+	}
 	resp, got := c.do("POST", fmt.Sprintf("/api/v1/approvals/%d/approve", int64(ap["id"].(float64))), nil, true)
 	if resp.StatusCode != 200 {
 		t.Fatalf("approve: %d %v", resp.StatusCode, got)
@@ -192,10 +199,23 @@ func TestUpdatesApplyGateForKeys(t *testing.T) {
 	if resp, w := c.do("GET", "/api/v1/widgets/updates", nil, false); resp.StatusCode != 200 || w["items"] == nil {
 		t.Fatalf("widget: %d %v", resp.StatusCode, w)
 	}
-	// Revert to the version it came from: a key with update may.
+	// Going back over a major is a version change like the way there: a key
+	// gets an approval, and nothing runs until a person approves it.
 	m.Check(ctx)
-	if st, out := c.bearer(tok, "POST", fmt.Sprintf("/api/v1/updates/runs/%d/revert", run.ID), nil); st != 200 || out["to"].(map[string]any)["tag"] != "2.19" {
-		t.Fatalf("revert: %d %v", st, out)
+	st, out = c.bearer(tok, "POST", fmt.Sprintf("/api/v1/updates/runs/%d/revert", run.ID), nil)
+	if st != 202 || out["approval"] == nil {
+		t.Fatalf("revert by a key: %d %v", st, out)
+	}
+	ap = out["approval"].(map[string]any)
+	if s := ap["summary"].(string); !strings.Contains(s, "paperless") || !strings.Contains(s, "2.19") {
+		t.Fatalf("revert summary %q", s)
+	}
+	if runs, _ := m.Runs(ctx, "", 10); len(runs) != 1 || !strings.HasSuffix(host.image, ":3.0.0") {
+		t.Fatalf("a revert ran before approval: %d runs, %s", len(runs), host.image)
+	}
+	resp, got = c.do("POST", fmt.Sprintf("/api/v1/approvals/%d/approve", int64(ap["id"].(float64))), nil, true)
+	if resp.StatusCode != 200 || got["result"].(map[string]any)["status"] != float64(200) {
+		t.Fatalf("approve revert: %d %v", resp.StatusCode, got)
 	}
 
 	r2, _ := http.Get(c.base + "/api/v1/openapi.json")

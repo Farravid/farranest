@@ -67,15 +67,19 @@ func trimPrefix(s, p string) string {
 	return s
 }
 
-// ClientHello is sent in clear by the agent. Token is only present the first
-// time (enrollment); Inventory lets the hub name a pending machine.
+// ClientHello is sent in clear by the agent; Inventory lets the hub name a
+// pending machine. The enrollment token is not in it: TokenFollows says it
+// comes as the first encrypted frame, so someone reading a ws:// connection
+// cannot take it. Token is what Accept hands the caller, from that frame or,
+// from agents built before TokenFollows existed, from the hello itself.
 type ClientHello struct {
-	Proto     string    `json:"proto"`
-	Key       []byte    `json:"key"` // ed25519 public key
-	Eph       []byte    `json:"eph"` // X25519 ephemeral public key
-	Nonce     []byte    `json:"nonce"`
-	Token     string    `json:"token,omitempty"`
-	Inventory Inventory `json:"inventory"`
+	Proto        string    `json:"proto"`
+	Key          []byte    `json:"key"` // ed25519 public key
+	Eph          []byte    `json:"eph"` // X25519 ephemeral public key
+	Nonce        []byte    `json:"nonce"`
+	Token        string    `json:"token,omitempty"`
+	TokenFollows bool      `json:"tokenFollows,omitempty"`
+	Inventory    Inventory `json:"inventory"`
 }
 
 type ServerHello struct {
@@ -161,13 +165,14 @@ func readJSON(t Transport, v any) ([]byte, error) {
 // Dial runs the agent side. hubKey is the pinned hub key; nil means "pin
 // whatever the hub presents" (trust on first use, only for the local Unix
 // socket, which the filesystem already protects). It returns the hub key so
-// the caller can pin it.
+// the caller can pin it. A token is sent only after the hub has proved its
+// key, encrypted.
 func Dial(t Transport, priv ed25519.PrivateKey, hubKey ed25519.PublicKey, token string, inv Inventory) (*Session, error) {
 	eph, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
 	}
-	ch := ClientHello{Proto: proto, Key: priv.Public().(ed25519.PublicKey), Eph: eph.PublicKey().Bytes(), Nonce: randBytes(32), Token: token, Inventory: inv}
+	ch := ClientHello{Proto: proto, Key: priv.Public().(ed25519.PublicKey), Eph: eph.PublicKey().Bytes(), Nonce: randBytes(32), TokenFollows: token != "", Inventory: inv}
 	chBytes, _ := json.Marshal(ch)
 	if err := t.WriteMessage(chBytes); err != nil {
 		return nil, err
@@ -198,7 +203,13 @@ func Dial(t Transport, priv ed25519.PrivateKey, hubKey ed25519.PublicKey, token 
 		return nil, err
 	}
 	c2s, s2c := deriveKeys(shared, ch.Nonce, sh.Nonce)
-	return &Session{T: t, PeerKey: ed25519.PublicKey(sh.Key), send: newCipher(c2s), recv: newCipher(s2c)}, nil
+	s := &Session{T: t, PeerKey: ed25519.PublicKey(sh.Key), send: newCipher(c2s), recv: newCipher(s2c)}
+	if token != "" {
+		if err := s.Send([]byte(token)); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
 }
 
 // Accept runs the hub side. It returns the session once both signatures
@@ -238,7 +249,15 @@ func Accept(t Transport, priv ed25519.PrivateKey) (*Session, error) {
 		return nil, err
 	}
 	c2s, s2c := deriveKeys(shared, ch.Nonce, sh.Nonce)
-	return &Session{T: t, PeerKey: ed25519.PublicKey(ch.Key), Hello: ch, send: newCipher(s2c), recv: newCipher(c2s)}, nil
+	s := &Session{T: t, PeerKey: ed25519.PublicKey(ch.Key), Hello: ch, send: newCipher(s2c), recv: newCipher(c2s)}
+	if ch.TokenFollows {
+		tok, err := s.Recv()
+		if err != nil {
+			return nil, err
+		}
+		s.Hello.Token = string(tok)
+	}
+	return s, nil
 }
 
 func nonceFor(n uint64) []byte {

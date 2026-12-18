@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -600,7 +601,10 @@ type Enrollment struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expiresAt"`
 	HubKey    string    `json:"hubKey"`
-	Commands  struct {
+	// Insecure: the public URL is http://, so Commands.Linux runs a script
+	// the person downloaded by hand instead of piping it from the hub.
+	Insecure bool `json:"insecure,omitempty"`
+	Commands struct {
 		Linux   string `json:"linux"`
 		Compose string `json:"compose"`
 	} `json:"commands"`
@@ -624,7 +628,15 @@ func (f *Fleet) Enroll(ctx context.Context, actor, publicURL string) (Enrollment
 	}
 	// The scripts are served by the hub itself (GET /api/v1/agent/install.sh)
 	// and pin the hub key from the first contact.
-	e.Commands.Linux = fmt.Sprintf("curl -fsSL %s/api/v1/agent/install.sh | sudo sh -s -- --hub %s --hub-key %s --token %s", hub, hub, e.HubKey, tok)
+	if strings.HasPrefix(hub, "http://") {
+		// Over plain http:// anyone on the path could hand out their own
+		// install.sh, which runs as root: no pipe, the person fetches the
+		// script by a trusted route (the UI says how).
+		e.Insecure = true
+		e.Commands.Linux = fmt.Sprintf("sudo sh install.sh --hub %s --hub-key %s --token %s", hub, e.HubKey, tok)
+	} else {
+		e.Commands.Linux = fmt.Sprintf("curl -fsSL %s/api/v1/agent/install.sh | sudo sh -s -- --hub %s --hub-key %s --token %s", hub, hub, e.HubKey, tok)
+	}
 	e.Commands.Compose = fmt.Sprintf(`services:
   farranest-agent:
     image: ghcr.io/farravid/farranest-agent:latest

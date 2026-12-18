@@ -19,6 +19,7 @@ import (
 	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
+	"github.com/farravid/farranest/internal/uptime"
 	"github.com/farravid/farranest/internal/widgets"
 )
 
@@ -34,11 +35,23 @@ func publicSettings(a settings.All) map[string]any {
 		},
 		"auth": map[string]any{
 			"oidc":  map[string]any{"enabled": a.Auth.OIDC.Enabled, "issuer": a.Auth.OIDC.Issuer, "clientId": a.Auth.OIDC.ClientID, "hasSecret": a.Auth.OIDC.Secret != ""},
-			"proxy": a.Auth.Proxy,
+			"proxy": map[string]any{"enabled": a.Auth.Proxy.Enabled, "header": a.Auth.Proxy.Header, "trustedIp": a.Auth.Proxy.TrustedIP, "sameHost": proxyOnSameHost(a.Auth.Proxy.TrustedIP)},
 		},
 		"docker":  a.Docker,
 		"network": a.Network,
 	}
+}
+
+// proxyOnSameHost says whether the trusted IP is this host: loopback, or, in a
+// container, the default gateway (Docker's bridge), which is where connections
+// from the host arrive. Then any local process can send the header as well.
+func proxyOnSameHost(ip string) bool {
+	p := net.ParseIP(ip)
+	if p == nil {
+		return false
+	}
+	gw := uptime.DefaultGateway()
+	return p.IsLoopback() || gw != nil && gw.Equal(p)
 }
 
 func publicNotifications(s *settings.Service, n settings.Notifications) map[string]any {

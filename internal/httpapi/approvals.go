@@ -149,6 +149,14 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 				}
 			}
 		}
+	case "updateRunsRevert":
+		if s.Updates != nil {
+			if run, err := s.Updates.Run(ctx, id); err == nil {
+				if it, _, err := s.Updates.Item(ctx, run.ContainerID); err == nil {
+					who = fmt.Sprintf("revert \"%s\" from %s to %s", it.Name, it.CurrentTag, run.From.Tag)
+				}
+			}
+		}
 	case "tasksCreate", "tasksScript", "tasksDelete", "tasksRestore":
 		who = s.describeTask(ctx, rt.OperationID, id, r, body)
 	case "agentsUpdate", "agentsRestore":

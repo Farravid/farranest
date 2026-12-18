@@ -197,6 +197,7 @@ var (
 	ErrInvalidCredentials = errors.New("invalid_credentials")
 	ErrTOTPRequired       = errors.New("totp_required")
 	ErrExternalNameTaken  = errors.New("external_name_taken")
+	ErrExternalAccount    = errors.New("external_account")
 )
 
 type RateLimitError struct{ RetryAfter time.Duration }
@@ -351,12 +352,17 @@ func (m *Manager) ProxyCSRF(username string) string {
 }
 
 // ChangePassword verifies the current password and revokes other sessions.
+// An account without a password signs in through the IdP or the proxy: a
+// password set from that session would outlive its removal from the IdP.
 func (m *Manager) ChangePassword(ctx context.Context, userID, keepSession int64, current, next string) error {
 	var hash, name string
 	if err := m.DB.QueryRowContext(ctx, `SELECT password_hash, username FROM users WHERE id=?`, userID).Scan(&hash, &name); err != nil {
 		return err
 	}
-	if hash != "" && !VerifyPassword(current, hash) {
+	if hash == "" {
+		return ErrExternalAccount
+	}
+	if !VerifyPassword(current, hash) {
 		return ErrInvalidCredentials
 	}
 	if err := CheckPasswordPolicy(next, name); err != nil {
@@ -443,7 +449,19 @@ func (m *Manager) EnsureExternalUser(ctx context.Context, username, subject stri
 	if err != nil {
 		return nil, err
 	}
-	if subject != "" {
+	if subject == "" {
+		// The header is trusted from the proxy's IP, which with the proxy on
+		// the same host is any local process: it may only sign in accounts
+		// made for external sign-in, never one with a local password (the
+		// first admin always has one).
+		var local bool
+		if err := m.DB.QueryRowContext(ctx, `SELECT password_hash<>'' FROM users WHERE id=?`, u.ID).Scan(&local); err != nil {
+			return nil, err
+		}
+		if local {
+			return nil, ErrExternalNameTaken
+		}
+	} else {
 		// preferred_username is chosen by whoever controls the IdP account:
 		// it may only claim an account made for external sign-in (no
 		// password) that no other subject owns yet, never the local admin.

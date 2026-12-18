@@ -1827,6 +1827,16 @@ mark {
 .chat-args dd {
   margin: 0;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.chat-args dd.chat-args__block {
+  grid-column: 1 / -1;
+  max-height: 24rem;
+  overflow: auto;
+  padding: var(--s-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
 }
 .chat-confirm {
   border: 1px solid color-mix(in oklch, var(--accent) 45%, var(--line));

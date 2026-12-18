@@ -219,3 +219,27 @@ func TestReadOnlyRefusesActions(t *testing.T) {
 		t.Fatalf("docker was asked to act: %v", host.actions)
 	}
 }
+
+// Undoing "machine added" deletes its tasks and their versions for good: a
+// key (even an admin one) can't do it; a person can.
+func TestKeyCannotUndoMachineAdded(t *testing.T) {
+	c, _, _ := newFleetServer(t)
+	c.setup()
+	ctx := context.Background()
+	id, err := c.srv.Fleet.PutDemoMachine(ctx, fleet.DemoMachine{Name: "nas", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "nas-fp", LastSeen: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rid := c.srv.Review.Added(ctx, "machine", id, "nas added", "x", review.NewAction("machine.forget", map[string]any{"machineId": id}))
+	tok := c.newKey("hermes", []string{"read", "admin"}, false)
+	path := "/api/v1/review/" + strconv.FormatInt(rid, 10) + "/undo"
+	if st, out := c.bearer(tok, "POST", path, nil); st != 403 {
+		t.Fatalf("a key undoing a machine: %d %v", st, out)
+	}
+	if _, ok := c.srv.Fleet.Machine(id); !ok {
+		t.Fatal("the machine must stay")
+	}
+	if resp, out := c.do("POST", path, nil, true); resp.StatusCode != 200 {
+		t.Fatalf("a person undoes: %d %v", resp.StatusCode, out)
+	}
+}

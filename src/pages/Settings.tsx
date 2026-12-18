@@ -272,7 +272,7 @@ function Account() {
       setPwErr('')
       toast({ text: t('account.pwChanged') })
     } catch (err) {
-      setPwErr(err instanceof ApiError && err.code === 'invalid_password' ? t('account.pwWrong') : t('error.generic.title'))
+      setPwErr(err instanceof ApiError && err.code === 'invalid_credentials' ? t('account.pwWrong') : errText(err, t))
     } finally {
       setPwBusy(false)
     }
@@ -1069,6 +1069,8 @@ function SignInMethods({ s, publicUrl }: { s: ReturnType<typeof useSettingsSecti
   const { toast } = useFeedback()
   const a = s.draft!
   const proxyUnsafe = a.proxy.enabled && !a.proxy.trustedIp.trim()
+  const saved = s.q.data?.auth.proxy
+  const sameHost = !!saved?.sameHost && saved.trustedIp === a.proxy.trustedIp
   const callback = publicUrl ? `${publicUrl.replace(/\/+$/, '')}/api/v1/auth/oidc/callback` : ''
   const setOidc = (p: Partial<typeof a.oidc>) => s.setDraft({ ...a, oidc: { ...a.oidc, ...p } })
   const setProxy = (p: Partial<typeof a.proxy>) => s.setDraft({ ...a, proxy: { ...a.proxy, ...p } })
@@ -1110,7 +1112,7 @@ function SignInMethods({ s, publicUrl }: { s: ReturnType<typeof useSettingsSecti
             <Field label={t('access.header')}>
               {(id) => <input id={id} className="input mono" placeholder="Remote-User" value={a.proxy.header} onChange={(e) => setProxy({ header: e.target.value })} />}
             </Field>
-            <Field label={t('access.trustedIp')} hint={t('access.trustedIpHint')} error={proxyUnsafe ? t('access.trustedIpMissing') : undefined}>
+            <Field label={t('access.trustedIp')} hint={sameHost ? t('access.trustedIpSameHost') : t('access.trustedIpHint')} error={proxyUnsafe ? t('access.trustedIpMissing') : undefined}>
               {(id, h) => <input id={id} aria-describedby={h} aria-invalid={proxyUnsafe || undefined} className="input mono" placeholder="192.0.2.10" value={a.proxy.trustedIp} onChange={(e) => setProxy({ trustedIp: e.target.value })} />}
             </Field>
           </div>
@@ -1134,7 +1136,7 @@ function Users() {
   const add = async (e: FormEvent) => {
     e.preventDefault()
     if (!nu.username.trim()) return setErr(t('form.required'))
-    if (nu.pass.length < 10) return setErr(t('setup.pwShort'))
+    if (nu.pass && nu.pass.length < 10) return setErr(t('setup.pwShort'))
     setBusy(true)
     setErr('')
     try {
@@ -1180,8 +1182,8 @@ function Users() {
             <Field label={t('login.user')}>
               {(id) => <input id={id} className="input" autoComplete="off" autoFocus value={nu.username} onChange={(e) => setNu({ ...nu, username: e.target.value })} />}
             </Field>
-            <Field label={t('login.password')}>
-              {(id) => <input id={id} className="input" type="password" autoComplete="new-password" value={nu.pass} onChange={(e) => setNu({ ...nu, pass: e.target.value })} />}
+            <Field label={t('login.password')} hint={t('access.passwordExternal')}>
+              {(id, h) => <input id={id} aria-describedby={h} className="input" type="password" autoComplete="new-password" value={nu.pass} onChange={(e) => setNu({ ...nu, pass: e.target.value })} />}
             </Field>
             <Field label={t('access.role')}>
               {(id) => (

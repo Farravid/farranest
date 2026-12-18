@@ -275,6 +275,15 @@ func (s *Server) requestedTask(ctx context.Context, op string, id int64, r *http
 		var in taskInput
 		if now != nil {
 			in.TaskDef = now.TaskDef
+			// Decoding writes into the plan: a shared pointer would make the
+			// request's plan and the current one the same object, and
+			// planLosesBackups would compare the plan with itself.
+			if now.Plan != nil {
+				var p agentproto.BackupPlan
+				b, _ := json.Marshal(now.Plan)
+				json.Unmarshal(b, &p)
+				in.Plan = &p
+			}
 		}
 		if json.Unmarshal(body, &in) == nil {
 			want = &in

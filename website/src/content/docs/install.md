@@ -65,7 +65,11 @@ curl -fsSL https://farranest.example.com/api/v1/agent/install.sh | sudo sh -s --
   --hub https://farranest.example.com --hub-key ed25519:... --token ...
 ```
 
-The script downloads `farranest-agent-linux-<arch>` and `checksums.txt` from the GitHub release and checks the SHA-256. `--hub-key` pins the hub's key so the agent trusts nobody else from the first contact. Other options:
+The script downloads `farranest-agent-linux-<arch>` and `checksums.txt` from the GitHub release and checks the SHA-256. `--hub-key` pins the hub's key so the agent trusts nobody else from the first contact. It is required: without it the script stops, and an agent with no pinned key does not connect over the network. The enrollment token travels encrypted, only after the hub has proved that key.
+
+If the Farranest address in Settings starts with `http://`, Add machine does not offer the `curl … | sudo sh` command, because anyone on your network could swap the script for their own. Fetch `deploy/agent/install.sh` from the GitHub repository over https, or copy it from the hub's host, and run the `sudo sh install.sh …` command it shows in the folder where you saved it.
+
+Other options:
 
 | Option | Effect |
 |---|---|
@@ -86,7 +90,7 @@ cosign verify-blob --bundle checksums.txt.sigstore.json \
 
 An agent that arrives without a token waits as *pending* with its fingerprint. Approve it only if the fingerprint matches what `sudo -u farranest-agent farranest-agent fingerprint` prints on that machine.
 
-To act on that machine's containers, run two socket proxies bound to loopback there (read-only on `127.0.0.1:2375`, and one with `ALLOW_START`, `ALLOW_STOP` and `ALLOW_RESTARTS` on `127.0.0.1:2376`) and set them as `docker.endpoint` and `docker.actions` in `agent.yml`. The agent is never in the `docker` group. The [agent options](../configuration/#agentyml) are listed on the configuration page.
+To see and act on that machine's containers, run two `lscr.io/linuxserver/socket-proxy` proxies bound to loopback there (read-only with `CONTAINERS=1`, `NETWORKS=1`, `ALLOW_LOGS=1` and `POST=0` on `127.0.0.1:2375`, and one with only `ALLOW_START`, `ALLOW_STOP` and `ALLOW_RESTARTS` on `127.0.0.1:2376`) and set them as `docker.endpoint` and `docker.actions` in `agent.yml`. `agent.example.yml` has the full command. Any user on the machine can reach those ports, so use linuxserver's proxy rather than tecnativa's: with `CONTAINERS=1`, tecnativa's also lets anyone copy files out of any container through `/archive` and `/export`. The agent is never in the `docker` group. The [agent options](../configuration/#agentyml) are listed on the configuration page.
 
 There is also a compose profile that runs the agent in a container (`docker compose --profile agent up -d`). A containerized agent cannot see or restart systemd units or read the journal.
 
@@ -139,6 +143,10 @@ Farranest can read the routes your proxy serves and offer them as services: a Ca
 ### Single sign-on
 
 *Settings → Users & sign-in* lists the users, adds and deletes them, and accepts OIDC (Authentik, Authelia, Keycloak, Pocket ID and others; the redirect URI is `https://<your-farranest>/api/v1/auth/oidc/callback`) or a trusted header such as `Remote-User`, accepted only from the exact IP of your proxy. With OIDC on, the page shows the redirect URI to copy into your provider.
+
+Accounts that sign in through OIDC or the header have no password in Farranest, and they cannot set one: removing someone from your provider removes their access. The first sign-in creates the account as a viewer. To give someone more than that, add their account here before they first sign in, with their username in your provider and the password left empty. With OIDC the username is the provider's `preferred_username`, or its subject ID if it sends none; Farranest does not use the email address. Make sure your provider does not let people pick or change their own `preferred_username`, and limit which of its users may open Farranest, because anyone who can sign in to the provider's Farranest app gets at least a viewer account.
+
+The header never signs in an account that has a password, such as the admin you created during setup. If your proxy runs on the same host as Farranest, its IP is `127.0.0.1` or the Docker network gateway, and any program on that host can send the header from there too; the page warns about it. In that case, keep admin accounts on a password, or run the proxy in Docker with a fixed IP on Farranest's network.
 
 ## Update Farranest
 

@@ -407,3 +407,23 @@ func TestContainersIncorporatedAndUndoRemembered(t *testing.T) {
 		t.Fatalf("undone item came back: %+v", items)
 	}
 }
+
+// With a plain http:// public URL, the command must not pipe a script that
+// anyone on the path could replace into sudo sh.
+func TestEnrollCommandRefusesPipeOverHTTP(t *testing.T) {
+	f, _ := newFleet(t)
+	e, err := f.Enroll(context.Background(), "sam", "http://farranest.home.arpa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !e.Insecure || strings.Contains(e.Commands.Linux, "curl") || strings.Contains(e.Commands.Linux, "|") {
+		t.Fatalf("http:// enrollment: insecure=%v linux=%q", e.Insecure, e.Commands.Linux)
+	}
+	if !strings.Contains(e.Commands.Linux, "--hub-key "+e.HubKey) || !strings.Contains(e.Commands.Linux, "--hub http://farranest.home.arpa") {
+		t.Fatalf("manual command lost its flags: %q", e.Commands.Linux)
+	}
+	e, _ = f.Enroll(context.Background(), "sam", "https://farranest.home.arpa")
+	if e.Insecure || !strings.Contains(e.Commands.Linux, "| sudo sh -s --") {
+		t.Fatalf("https:// enrollment: insecure=%v linux=%q", e.Insecure, e.Commands.Linux)
+	}
+}

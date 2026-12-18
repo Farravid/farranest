@@ -68,6 +68,8 @@ Run it from the API (`POST /api/v1/runbooks/reiniciar/run`, with `dryRun` to sim
 
 If a **key** asks for something `destructive` (deleting a service or monitor, pruning images or the build cache), Farranest does not do it. It answers `202` with a pending approval and sends you an ntfy notification with **Approve** and **Reject** buttons. You can also decide under *Waiting for you* on Overview, where the request shows what it would change and when it expires; decided approvals are in the audit log. An approval expires after 24 hours. When approved, Farranest runs it as the key that asked, and the audit log says "key:agent, approved by alex". Volumes are never pruned.
 
+Risky updates wait for a person the same way. A key that applies or reverts an update gets a pending approval when the change is a major the AI did not consider safe, the image is pinned, or it is a database moving beyond a patch. An approval for "the available version" records the version you see, so a newer release that appears before you approve is not the one that gets applied.
+
 Use a private ntfy topic: [the buttons approve without a login](../notifications/#ntfy).
 
 ## Self-healing loop

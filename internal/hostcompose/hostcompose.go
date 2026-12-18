@@ -135,6 +135,11 @@ func (c *Client) WriteFiles(ctx context.Context, machineID int64, id string, fil
 
 func (c *Client) Restore(ctx context.Context, e upd.HostEdit) error {
 	_, err := c.Call(ctx, e.MachineID, "compose.restore", agentproto.ComposeRestoreArgs{ID: e.ID, After: e.After})
+	if err != nil && strings.Contains(err.Error(), "there is no saved copy with id") {
+		// The agent saves the copy before touching any file and drops it if
+		// the write fails: no copy means the files were never changed.
+		return nil
+	}
 	return err
 }
 

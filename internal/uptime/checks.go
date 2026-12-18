@@ -534,7 +534,7 @@ func (s *SelfCheck) probe(ctx context.Context) bool {
 			return true
 		}
 	}
-	gw := defaultGateway()
+	gw := DefaultGateway()
 	if gw == nil {
 		return true // nothing to compare against: never hide a real failure
 	}
@@ -542,7 +542,8 @@ func (s *SelfCheck) probe(ctx context.Context) bool {
 	return o.Outcome != OutcomeFail
 }
 
-func defaultGateway() net.IP {
+// DefaultGateway is the IPv4 default route, nil if there is none.
+func DefaultGateway() net.IP {
 	b, err := os.ReadFile("/proc/net/route")
 	if err != nil {
 		return nil

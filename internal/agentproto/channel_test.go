@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"sync"
 	"testing"
 	"time"
 )
@@ -52,7 +53,7 @@ func handshake(t *testing.T, tA, tH Transport, agentKey, hubKey ed25519.PrivateK
 	t.Helper()
 	ch := make(chan dialRes, 1)
 	go func() {
-		s, err := Dial(tA, agentKey, pin, "tok", Inventory{Hostname: "atlas", OS: "linux"})
+		s, err := Dial(tA, agentKey, pin, "farranestenr_test", Inventory{Hostname: "atlas", OS: "linux"})
 		if err != nil {
 			tA.Close()
 		}
@@ -79,7 +80,7 @@ func TestHandshakeOverPipeRoundTrip(t *testing.T) {
 	if !bytes.Equal(hs.PeerKey, ak.Public().(ed25519.PublicKey)) || !bytes.Equal(as.PeerKey, hk.Public().(ed25519.PublicKey)) {
 		t.Fatal("peer keys not exchanged")
 	}
-	if hs.Hello.Token != "tok" || hs.Hello.Inventory.Hostname != "atlas" {
+	if hs.Hello.Token != "farranestenr_test" || hs.Hello.Inventory.Hostname != "atlas" {
 		t.Fatalf("hub did not get the hello: %+v", hs.Hello)
 	}
 	// Both directions, several frames each (counters advance).
@@ -239,5 +240,81 @@ func TestKeyEncoding(t *testing.T) {
 	}
 	if _, err := DecodeKey("ed25519:short"); err == nil {
 		t.Fatal("short key accepted")
+	}
+}
+
+// recT keeps a copy of everything written through it.
+type recT struct {
+	Transport
+	mu    sync.Mutex
+	wrote [][]byte
+}
+
+func (r *recT) WriteMessage(b []byte) error {
+	r.mu.Lock()
+	r.wrote = append(r.wrote, append([]byte(nil), b...))
+	r.mu.Unlock()
+	return r.Transport.WriteMessage(b)
+}
+
+func (r *recT) sawToken() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, b := range r.wrote {
+		if bytes.Contains(b, []byte("farranestenr_test")) {
+			return true
+		}
+	}
+	return false
+}
+
+// The enrollment token never crosses the wire in clear, and a hub that does
+// not hold the pinned key never gets it at all.
+func TestTokenNotSentBeforePinnedHubVerified(t *testing.T) {
+	ak, hk, other := key(t), key(t), key(t)
+
+	ca, ch := net.Pipe()
+	tA := &recT{Transport: &StreamTransport{RW: ca}}
+	_, hs, aerr, herr := handshake(t, tA, &StreamTransport{RW: ch}, ak, hk, hk.Public().(ed25519.PublicKey))
+	if aerr != nil || herr != nil {
+		t.Fatalf("handshake: agent=%v hub=%v", aerr, herr)
+	}
+	if hs.Hello.Token != "farranestenr_test" {
+		t.Fatalf("hub did not get the token: %q", hs.Hello.Token)
+	}
+	if tA.sawToken() {
+		t.Fatal("the token went over the wire in clear")
+	}
+
+	ca, ch = net.Pipe()
+	tA = &recT{Transport: &StreamTransport{RW: ca}}
+	_, _, aerr, _ = handshake(t, tA, &StreamTransport{RW: ch}, ak, hk, other.Public().(ed25519.PublicKey))
+	if !errors.Is(aerr, ErrUnknownPeer) {
+		t.Fatalf("agent should refuse a hub with another key, got %v", aerr)
+	}
+	tA.mu.Lock()
+	n := len(tA.wrote)
+	tA.mu.Unlock()
+	if n != 1 || tA.sawToken() {
+		t.Fatalf("agent wrote %d messages to an unverified hub (token seen: %v)", n, tA.sawToken())
+	}
+}
+
+// Agents built before TokenFollows send the token in the hello; the hub
+// still reads it there.
+func TestAcceptReadsTokenFromOldHello(t *testing.T) {
+	tA, tH := chanPair()
+	ak, hk := key(t), key(t)
+	eph, _ := ecdh.X25519().GenerateKey(rand.Reader)
+	hello, _ := json.Marshal(ClientHello{Proto: proto, Key: ak.Public().(ed25519.PublicKey), Eph: eph.PublicKey().Bytes(), Nonce: randBytes(32), Token: "old"})
+	go func() {
+		tA.WriteMessage(hello)
+		var sh ServerHello
+		readJSON(tA, &sh)
+		writeJSON(tA, ClientFinish{Sig: ed25519.Sign(ak, transcript("client", hello, sh.Key, sh.Eph, sh.Nonce))})
+	}()
+	hs, err := Accept(tH, hk)
+	if err != nil || hs.Hello.Token != "old" {
+		t.Fatalf("Accept: %v, token %q", err, hs.Hello.Token)
 	}
 }

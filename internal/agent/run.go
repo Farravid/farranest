@@ -132,7 +132,7 @@ type pendingErr struct{ msg string }
 
 func (p pendingErr) Error() string { return "pending approval: " + p.msg }
 
-func (a *Agent) transport(ctx context.Context) (agentproto.Transport, bool, error) {
+func (a *Agent) transport(ctx context.Context, pinned bool) (agentproto.Transport, bool, error) {
 	if a.Cfg.Socket != "" {
 		if _, err := os.Stat(a.Cfg.Socket); err == nil {
 			var d net.Dialer
@@ -148,6 +148,11 @@ func (a *Agent) transport(ctx context.Context) (agentproto.Transport, bool, erro
 	if a.Cfg.Hub == "" {
 		return nil, false, errors.New("agent.yml does not say where the hub is (hub:) and there is no local socket")
 	}
+	if !pinned {
+		// Pinning whatever answers would let anyone in the path between this
+		// machine and the hub become its hub the first time it connects.
+		return nil, false, errors.New("agent.yml has no hubKey: copy it from the command in Machines → Add machine (--hub-key) so the agent only trusts your Farranest")
+	}
 	u := strings.TrimRight(a.Cfg.Hub, "/") + "/api/v1/agent/ws"
 	u = strings.Replace(strings.Replace(u, "https://", "wss://", 1), "http://", "ws://", 1)
 	c, _, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPClient: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}}})
@@ -159,11 +164,6 @@ func (a *Agent) transport(ctx context.Context) (agentproto.Transport, bool, erro
 
 // once runs one session; accepted says whether the hub let it in.
 func (a *Agent) once(ctx context.Context) (accepted bool, err error) {
-	t, local, err := a.transport(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer t.Close()
 	var pin ed25519.PublicKey
 	for _, k := range []string{a.State.HubKey, a.Cfg.HubKey} {
 		if k != "" {
@@ -173,12 +173,14 @@ func (a *Agent) once(ctx context.Context) (accepted bool, err error) {
 			break
 		}
 	}
+	t, local, err := a.transport(ctx, pin != nil)
+	if err != nil {
+		return false, err
+	}
+	defer t.Close()
 	token := ""
 	if !a.State.Enrolled {
 		token = a.Cfg.Token
-	}
-	if pin == nil && !local && token == "" {
-		return false, errors.New("no pinned hub key or enrolment token: reinstall with the command Farranest gives you")
 	}
 	inv := a.inventory()
 	inv.Local = local

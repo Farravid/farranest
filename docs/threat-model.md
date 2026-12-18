@@ -109,10 +109,23 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   `actorKind` (`user`, `apikey`, `system`).
 - **OIDC** (optional): code flow with PKCE (S256), `state` and `nonce`
   stored in a 10-minute encrypted cookie; the ID token signature is verified.
-  New users join as `viewer`.
+  New users join as `viewer`. The username is `preferred_username`, else the
+  subject; never the email's local part (with a shared provider anyone has
+  `bob@somewhere`). A first sign-in can only take an account without a
+  password and without a subject (one an admin prepared for that person);
+  whoever controls `preferred_username` in the IdP decides who gets it, and
+  any IdP account that may open the client gets `viewer`: restrict both in the
+  IdP. Allow-lists and person-confirmed linking are not implemented.
 - **Trusted header** (Authelia/Authentik): only accepted if the connection
   comes from the exact configured proxy IP. Any other source that sends the
-  header is ignored.
+  header is ignored. It never signs in an account with a local password (the
+  first admin always has one). With the proxy on the same host the trusted IP
+  is loopback or the Docker gateway, and every local process can send the
+  header from it: the settings response flags this (`sameHost`) and the page
+  warns. Accounts without a password stay reachable that way; a shared secret
+  between proxy and Farranest is not implemented.
+- **External accounts have no password**: an OIDC or header account cannot
+  set one (`external_account`), so removing it from the IdP removes access.
 
 ### Secrets at rest
 - AES-256-GCM with a random nonce per value. The key arrives through
@@ -174,7 +187,12 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   internet (homelab map, "Internet egress"); the `ptrace` call and `process_vm_readv/writev` are
   forbidden by a syscall filter. Group `systemd-journal` to read logs.
   It is **not** in the `docker` group: on other machines it reads Docker through a proxy
-  published only on `127.0.0.1`.
+  published only on `127.0.0.1`. Every local user and every container with
+  `network_mode: host` reaches that proxy, so `agent.example.yml` recommends
+  linuxserver's `socket-proxy` (`CONTAINERS=1`, `NETWORKS=1`, `ALLOW_LOGS=1`,
+  `POST=0`), which refuses `GET /containers/{id}/archive` and `/export`. With
+  tecnativa's proxy and `CONTAINERS=1`, anyone on the machine could copy files out
+  of any container.
 
 ### Agents (phase 2)
 - **Identity**: each agent generates its **ed25519** pair and stores it with mode
@@ -183,12 +201,25 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   key is rejected by the agent, and to the hub an agent with a different key is
   a different machine, which stays pending approval (it does not inherit the
   trust of the previous one).
+- **No trust on first use over the network**: an agent that reaches the hub by
+  network refuses to connect without a pinned hub key (`hubKey` in `agent.yml`,
+  `--hub-key` in `install.sh`, which the generated commands always include;
+  `install.sh --hub` refuses to run without it). Otherwise whoever answered first
+  at the hub's address would become that machine's hub for good. Only the local
+  socket pins the key it sees, because the file system vouches for the other end.
 - **Channel**: **ephemeral X25519 exchange signed** with ed25519 by both
   sides, session keys with HKDF-SHA256 and **ChaCha20-Poly1305** frames with a
   counter: a tampered, replayed or out-of-order frame is a session error. It is
   encrypted even though Caddy already provides TLS, so an intermediate proxy cannot read logs.
 - **Enrollment**: a **single-use token** that expires in 24 h (its
-  SHA-256 is stored). Without a token, the agent stays **pending** with its fingerprint and cannot
+  SHA-256 is stored). The agent sends it as the first encrypted frame, after
+  the hub has proved the pinned key, never in the clear hello: someone reading a
+  `ws://` connection cannot take it, and a hub with another key never gets it.
+  The hub still reads a token from the hello of agents built before this
+  change. When the Farranest address is `http://`, Add machine does not offer
+  `curl … | sudo sh` (anyone on the path could serve their own script, which runs
+  as root): it shows a warning and a command that runs an `install.sh` fetched by
+  another route. Without a token, the agent stays **pending** with its fingerprint and cannot
   send data or receive commands until a person approves it. Trusting
   a machine is one of the few things that asks for approval (principle "Farranest
   configures itself").
@@ -253,7 +284,9 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 - **Tasks without approval (accepted risk).** A key with
   `admin` creates and changes tasks directly, and its script runs as root on
   machines with `--tasks`: that key is root on them. Only deletion and a backup plan that can delete backups
-  wait for a person. Mitigation:
+  (keeping fewer snapshots, or another repository or tag) wait for a person.
+  The plan check protects tasks built from a plan; the same key can still
+  rewrite a raw script that runs `restic forget`. Mitigation:
   each save is a restorable version and is in the audit log, and
   Farranest's AI agents cannot touch tasks (their only effects are
   `run_runbook` and `restart_unit`).
@@ -275,13 +308,23 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   can't subscribe and press its own button. An approval with a detail to read
   (a root script, an AI fix as a diff) gets no buttons, only the link to the
   web.
-- **Prune.** A third socket proxy only allows pruning dangling images and the
-  build cache. Volumes are never pruned from Farranest.
+- **Prune.** A third socket proxy is used only to prune dangling images and
+  the build cache. Volumes are never pruned from Farranest. Known gap: the
+  tecnativa template behind `IMAGES=1`, `BUILD=1` and `POST=1` lets that proxy
+  also pull, tag, load, delete and build images; Farranest never sends those
+  requests, but code already running inside the `farranest` container could,
+  and a retagged image would run on the next `docker compose up`. Narrowing it
+  to the two prune routes needs a custom proxy configuration (planned for
+  1.0.0). If you don't need pruning from the UI, remove `socket-proxy-prune`.
 - **Bounded self-fix loop.** Only reversible actions count; at most
   3 attempts per incident and actor (a runbook run counts as one);
   if it is not resolved, it escalates to the person. A key that does not name the incident
   counts against the open one it affects. Actions by people do not count
   as attempts.
+- **Maintenance windows from a key are bounded.** A window silences alerts.
+  A key with `restart` opens one window of up to 4 hours over 1 to 50 named
+  monitors, without repeating (the same limits as the MCP tool); an empty
+  list (every monitor), a longer or a recurring window is for a person.
 - **OpenAPI is public.** It describes the API, it does not give access: all operations
   except the usual public ones (status, push, agent scripts) require
   a session or key.
@@ -326,7 +369,9 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   the prompt is fixed, the response is validated against a schema and the AI can only
   raise the risk. No AI output triggers an action.
 - **A person approves what is risky**: majors and medium or high risk requested
-  by a key stay pending, like anything destructive.
+  by a key stay pending, like anything destructive. The same gate applies when
+  a key reverts an update (going back is a version change too), and an approval
+  asked without a tag stores the version the person is shown.
 - **Registries**: querying them is an outgoing connection that the person turns on;
   credentials are encrypted; a 429 is not an alert.
 
@@ -339,7 +384,9 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   for person sessions with CSRF; an API key uses the MCP.
 - **Nothing with effect without the person**: the AI only proposes; Farranest writes the
   card from the tool and its arguments (not from the AI's text) and
-  runs only on confirmation. The audit log says `sam (AI chat)`.
+  runs only on confirmation. Scripts, backup plans and agent criteria are
+  shown whole, with their line breaks, so a comment line cannot hide the
+  rest. The audit log says `sam (AI chat)`.
 - **Prompt injection**: the system message is fixed and carries no outside data;
   tool results go in `<<<datos_no_confiables>>>` blocks from which Farranest strips any identical
   marker; the card warns if the proposal comes after reading untrusted data. The
@@ -347,7 +394,10 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 - **History**: in Farranest's database, per user; it only goes out to the
   configured AI provider during the conversation.
 - **Update fixes**: the compose and the `.env` files reach the AI with
-  secrets masked; its response is validated (each change must match exactly
+  secrets masked: every `.env` value; in the compose, variables whose name
+  looks secret, URL credentials (`redis://:pw@host`) and the argument after a
+  flag such as `--db-pass` or curl's `-u`. A value under any other name or
+  shape still goes out. Its response is validated (each change must match exactly
   once, without touching masked lines or reintroducing `‹oculto›`, only new
   variables). With the compose in git it is opened as a PR that a person
   merges; with the compose on the host a person applies it: the automatic fix
@@ -446,7 +496,8 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   only once even if pressed twice. Settings store the whole snapshot,
   so they are undone from the last change to the first: undoing one with
   more recent settings changes returns 409 `superseded` instead of
-  overwriting them. Undoing is only for a person with a session.
+  overwriting them. Undoing is only for a person with a session, and so is undoing "machine
+  added" in Review, which deletes the machine's tasks and repositories.
 - Deleting a check is a soft delete for 30 days, so
   undoing it also recovers its history.
 
