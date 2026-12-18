@@ -19,22 +19,37 @@ import {
   Copy,
   Trash2,
   Plus,
+  UserPlus,
 } from 'lucide-react'
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { encode } from 'uqr'
 import { api, ApiError } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
-import { SCOPES, proxyKinds, type ApiKey, type AuditEntry, type DiscoveryProvider, type NotificationSettings, type Outbound, type Scope, type SessionInfo, type Settings as SettingsT, type User } from '../api/types'
+import {
+  SCOPES,
+  proxyKinds,
+  type ApiKey,
+  type AuditEntry,
+  type DiscoveryProvider,
+  type NetworkSettings,
+  type NotificationSettings,
+  type Outbound,
+  type ScannerStatus,
+  type Scope,
+  type SessionInfo,
+  type Settings as SettingsT,
+  type User,
+} from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, Forbidden, PageHeader, Segmented, Skeleton, Switch } from '../components/ui'
-import { useI18n, type Key, type Lang } from '../i18n'
+import { useI18n, type Key, type Lang, type T } from '../i18n'
 import { Link } from '../lib/router'
 import { applyTheme, getThemePref, type ThemePref } from '../lib/theme'
 import { useSession } from '../session'
-import { NetworkSettingsSection } from './Network'
 import { UpdatesSettingsSection } from './SettingsUpdatePolicy'
 import { ApiAndMcp, McpSnippets } from './SettingsApi'
 import { AiSection } from './AiConnections'
+import { Block, FormSkeleton, Row, SaveFoot, SectionHead, UnitInput, same } from './settingsKit'
 
 type Group = 'personal' | 'monitoring' | 'security' | 'developers'
 const GROUPS: Group[] = ['personal', 'monitoring', 'security', 'developers']
@@ -42,6 +57,7 @@ const GROUPS: Group[] = ['personal', 'monitoring', 'security', 'developers']
 const SECTIONS: { id: string; group: Group; icon: typeof Bell; key: Key; admin?: boolean }[] = [
   { id: 'appearance', group: 'personal', icon: Palette, key: 'settings.general' },
   { id: 'account', group: 'personal', icon: UserIcon, key: 'settings.account' },
+  // Weather lives here until the configurable Overview replaces it (navegacion.md drops the page).
   // Shared by everyone; whether a person sees it is their Overview choice (section «weather»).
   { id: 'weather', group: 'personal', icon: CloudSun, key: 'settings.widgets', admin: true },
   { id: 'alerts', group: 'monitoring', icon: Bell, key: 'settings.notifications', admin: true },
@@ -62,11 +78,11 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
   const visible = SECTIONS.filter((s) => isAdmin || !s.admin)
   const cur = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0]
   const body: Record<string, ReactNode> = {
-    appearance: <General />,
+    appearance: <Appearance />,
     account: <Account />,
-    alerts: <Notifications />,
+    alerts: <Alerts />,
     discovery: <Discovery />,
-    scanner: <NetworkSettingsSection />,
+    scanner: <Scanner />,
     'update-policy': <UpdatesSettingsSection />,
     weather: <WeatherSettings />,
     users: <Access />,
@@ -97,12 +113,13 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
             )
           })}
         </nav>
-        <div style={{ minWidth: 0 }}>{cur.admin && !isAdmin ? <Forbidden /> : body[cur.id]}</div>
+        <div className="set-body">{cur.admin && !isAdmin ? <Forbidden /> : body[cur.id]}</div>
       </div>
     </div>
   )
 }
 
+// Section and SaveBar serve the weather section (left as main has it).
 function Section({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
   return (
     <section className="section">
@@ -124,18 +141,8 @@ function SaveBar({ busy, dirty = true }: { busy: boolean; dirty?: boolean }) {
   )
 }
 
-function FormSkeleton() {
-  return (
-    <div className="panel">
-      <div className="panel__body stack">
-        <Skeleton w="30%" />
-        <Skeleton h={36} />
-        <Skeleton w="30%" />
-        <Skeleton h={36} />
-      </div>
-    </div>
-  )
-}
+/** The server explains validation problems in plain words (e.g. a proxy header without its IP). */
+const errText = (err: unknown, t: T) => (err instanceof ApiError && err.message && err.message !== err.code ? err.message : t('error.generic.title'))
 
 /** Load /settings, edit one section locally, PUT it back. */
 function useSettingsSection<K extends keyof SettingsT>(key: K) {
@@ -158,97 +165,88 @@ function useSettingsSection<K extends keyof SettingsT>(key: K) {
       invalidate('/widgets')
       toast({ text: t('settings.saved'), undo: { action: `settings.${key}`, target: key } })
     } catch (err) {
-      // The server explains validation problems in plain words (e.g. a proxy header without its IP).
-      toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(err, t), tone: 'error' })
     } finally {
       setBusy(false)
     }
   }
-  return { q, draft, setDraft, save, busy }
+  const dirty = !!q.data && draft !== null && !same(draft, q.data[key])
+  return { q, draft, setDraft, save, busy, dirty }
 }
 
-function General() {
+const copyText = async (text: string, toast: ReturnType<typeof useFeedback>['toast'], t: T) => {
+  await navigator.clipboard?.writeText(text)
+  toast({ text: t('action.copied') })
+}
+
+/* ---------- Personal › Appearance ---------- */
+
+function Appearance() {
   const { t, lang, setLang } = useI18n()
-  const { isAdmin } = useSession()
   const [theme, setTheme] = useState<ThemePref>(getThemePref)
-  const s = useSettingsSection('general')
   return (
     <>
-      <Section title={t('settings.appearance')} intro={t('settings.appearanceIntro')}>
-        <div className="panel">
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t('settings.theme')}</strong>
-            </div>
-            <Segmented<ThemePref>
-              label={t('settings.theme')}
-              value={theme}
-              onChange={(v) => {
-                applyTheme(v)
-                setTheme(v)
-              }}
-              options={[
-                { value: 'system', label: t('theme.system') },
-                { value: 'dark', label: t('theme.dark') },
-                { value: 'light', label: t('theme.light') },
-              ]}
-            />
-          </div>
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t('settings.language')}</strong>
-            </div>
-            <Segmented<Lang>
-              label={t('settings.language')}
-              value={lang}
-              onChange={(v) => {
-                setLang(v)
-                void api.patch('/account', { language: v }).catch(() => {})
-              }}
-              options={[
-                { value: 'es', label: 'Español' },
-                { value: 'en', label: 'English' },
-              ]}
-            />
-          </div>
-        </div>
-      </Section>
-      {isAdmin && (
-        <Section title={t('settings.server')} intro={t('settings.serverIntro')}>
-          {!s.draft ? (
-            s.q.error ? <ErrorState error={s.q.error} onRetry={s.q.reload} /> : <FormSkeleton />
-          ) : (
-            <form className="panel" onSubmit={s.save}>
-              <div className="panel__body form-grid">
-                <Field label={t('settings.publicUrl')} hint={t('settings.publicUrlHint')}>
-                  {(id, d) => <input id={id} aria-describedby={d} className="input mono" value={s.draft!.publicUrl} onChange={(e) => s.setDraft({ ...s.draft!, publicUrl: e.target.value })} />}
-                </Field>
-                <Field label={t('settings.timezone')}>
-                  {(id) => <input id={id} className="input" value={s.draft!.timezone} onChange={(e) => s.setDraft({ ...s.draft!, timezone: e.target.value })} />}
-                </Field>
-                <Field label={t('settings.selfCheck')} hint={t('settings.selfCheckHint')} className="span-2">
-                  {(id, d) => <input id={id} aria-describedby={d} className="input mono" placeholder="192.168.1.1:53" value={s.draft!.selfCheckTarget ?? ''} onChange={(e) => s.setDraft({ ...s.draft!, selfCheckTarget: e.target.value })} />}
-                </Field>
-              </div>
-              <SaveBar busy={s.busy} />
-            </form>
-          )}
-        </Section>
-      )}
+      <SectionHead title={t('settings.general')} intro={t('set.appearanceIntro')} />
+      <div className="panel">
+        <Row label={t('settings.theme')} hint={t('set.themeHint')}>
+          <Segmented<ThemePref>
+            label={t('settings.theme')}
+            value={theme}
+            onChange={(v) => {
+              applyTheme(v)
+              setTheme(v)
+            }}
+            options={[
+              { value: 'system', label: t('theme.system') },
+              { value: 'light', label: t('theme.light') },
+              { value: 'dark', label: t('theme.dark') },
+            ]}
+          />
+        </Row>
+        <Row label={t('settings.language')} hint={t('set.languageHint')}>
+          <Segmented<Lang>
+            label={t('settings.language')}
+            value={lang}
+            onChange={(v) => {
+              setLang(v)
+              void api.patch('/account', { language: v }).catch(() => {})
+            }}
+            options={[
+              { value: 'en', label: 'English' },
+              { value: 'es', label: 'Español' },
+            ]}
+          />
+        </Row>
+      </div>
     </>
   )
 }
+
+/* ---------- Personal › Account ---------- */
 
 function Qr({ text }: { text: string }) {
   const { data, size } = encode(text, { border: 2, ecc: 'M' })
   let d = ''
   data.forEach((row, y) => row.forEach((on, x) => on && (d += `M${x},${y}h1v1h-1z`)))
   return (
-    <svg viewBox={`0 0 ${size} ${size}`} width={176} height={176} role="img" aria-label="QR" style={{ background: '#fff', borderRadius: 8 }}>
+    // A QR code needs black on white to scan, whatever the theme.
+    <svg className="qr" viewBox={`0 0 ${size} ${size}`} width={168} height={168} role="img" aria-label="QR">
       <path d={d} fill="#000" shapeRendering="crispEdges" />
     </svg>
   )
 }
+
+/** «Firefox on Linux» from a user agent; the raw string when it is something else (curl, an app). */
+function deviceName(ua: string, t: T) {
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : ''
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : ''
+  if (browser && os) return t('set.browserOn', { browser, os })
+  return browser || os || ua || '—'
+}
+
+const SESSIONS_SHOWN = 8
+
+type TotpStart = { secret: string; uri: string }
 
 function Account() {
   const { t, fmt } = useI18n()
@@ -257,7 +255,8 @@ function Account() {
   const sessions = useQuery<SessionInfo[]>('/account/sessions')
   const [pw, setPw] = useState({ current: '', next: '' })
   const [pwErr, setPwErr] = useState('')
-  const [totp, setTotp] = useState<{ secret: string; uri: string } | null>(null)
+  const [pwBusy, setPwBusy] = useState(false)
+  const [totp, setTotp] = useState<TotpStart | null>(null)
   const [code, setCode] = useState('')
   const [codeErr, setCodeErr] = useState('')
   const [offPw, setOffPw] = useState<string | null>(null)
@@ -266,6 +265,7 @@ function Account() {
   const changePw = async (e: FormEvent) => {
     e.preventDefault()
     if (pw.next.length < 10) return setPwErr(t('setup.pwShort'))
+    setPwBusy(true)
     try {
       await api.post('/account/password', pw)
       setPw({ current: '', next: '' })
@@ -273,6 +273,15 @@ function Account() {
       toast({ text: t('account.pwChanged') })
     } catch (err) {
       setPwErr(err instanceof ApiError && err.code === 'invalid_password' ? t('account.pwWrong') : t('error.generic.title'))
+    } finally {
+      setPwBusy(false)
+    }
+  }
+  const beginTotp = async () => {
+    try {
+      setTotp(await api.post<TotpStart>('/account/totp/begin'))
+    } catch (err) {
+      toast({ text: errText(err, t), tone: 'error' })
     }
   }
   const confirmTotp = async (e: FormEvent) => {
@@ -281,6 +290,7 @@ function Account() {
       await api.post('/account/totp/confirm', { code })
       setTotp(null)
       setCode('')
+      setCodeErr('')
       await refresh()
       toast({ text: t('account.totpOn') })
     } catch {
@@ -300,109 +310,159 @@ function Account() {
     }
   }
   const revoke = async (s: SessionInfo) => {
-    await api.del(`/account/sessions/${s.id}`)
-    sessions.reload()
-    toast({ text: t('account.sessionClosed') })
+    try {
+      await api.del(`/account/sessions/${s.id}`)
+      sessions.reload()
+      toast({ text: t('account.sessionClosed') })
+    } catch (err) {
+      toast({ text: errText(err, t), tone: 'error' })
+    }
   }
+  const others = (sessions.data ?? []).filter((s) => !s.current)
+  const revokeOthers = async () => {
+    try {
+      await Promise.all(others.map((s) => api.del(`/account/sessions/${s.id}`)))
+      toast({ text: t('set.othersClosed', { n: others.length }) })
+    } catch (err) {
+      toast({ text: errText(err, t), tone: 'error' })
+    } finally {
+      sessions.reload()
+    }
+  }
+  const [allSessions, setAllSessions] = useState(false)
+  const shown = allSessions ? sessions.data ?? [] : (sessions.data ?? []).slice(0, SESSIONS_SHOWN)
 
   return (
     <>
-      <Section title={t('account.password')}>
-        <form className="panel" onSubmit={changePw}>
-          <div className="panel__body form-grid">
-            <input type="text" autoComplete="username" value={user.username} readOnly hidden />
-            <Field label={t('account.current')}>
-              {(id) => <input id={id} type="password" autoComplete="current-password" className="input" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />}
-            </Field>
-            <Field label={t('account.new')} hint={t('setup.pwHint')} error={pwErr}>
-              {(id, d) => <input id={id} aria-describedby={d} type="password" autoComplete="new-password" className="input" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />}
-            </Field>
+      <SectionHead title={t('settings.account')} intro={t('set.accountIntro', { name: user.username })} />
+
+      <form className="panel set-block" onSubmit={changePw}>
+        <div className="set-block__head">
+          <div className="set-block__title">
+            <h3>{t('account.password')}</h3>
+            <p>{t('set.passwordHint')}</p>
           </div>
-          <SaveBar busy={false} dirty={!!pw.current && !!pw.next} />
-        </form>
-      </Section>
-      <Section title={t('account.totp')} intro={t('account.totpIntro')}>
-        <div className="panel">
-          {!totp ? (
-            <>
-              <div className="setting-row">
-                <div className="setting-row__text">
-                  <strong>{user.totp ? t('account.totpActive') : t('account.totpInactive')}</strong>
-                </div>
-                {user.totp ? (
-                  offPw === null && (
-                    <button className="btn" onClick={() => setOffPw('')}>
-                      {t('account.totpOff')}
-                    </button>
-                  )
+        </div>
+        <div className="set-block__body form-grid">
+          <input type="text" autoComplete="username" value={user.username} readOnly hidden />
+          <Field label={t('account.current')}>
+            {(id) => <input id={id} type="password" autoComplete="current-password" className="input" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />}
+          </Field>
+          <Field label={t('account.new')} hint={t('setup.pwHint')} error={pwErr}>
+            {(id, d) => <input id={id} aria-describedby={d} aria-invalid={!!pwErr || undefined} type="password" autoComplete="new-password" className="input" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />}
+          </Field>
+        </div>
+        <SaveFoot dirty={!!pw.current && !!pw.next} busy={pwBusy} label={t('set.changePassword')} note={<span />} />
+      </form>
+
+      <Block
+        title={t('account.totp')}
+        hint={t('account.totpIntro')}
+        control={
+          !totp && (
+            <span className="row" style={{ gap: 'var(--s-3)' }}>
+              {user.totp ? (
+                <span className="badge" data-status="up">
+                  {t('account.totpActive')}
+                </span>
+              ) : (
+                <span className="badge">{t('account.totpInactive')}</span>
+              )}
+              {offPw === null &&
+                (user.totp ? (
+                  <button type="button" className="btn btn--sm" onClick={() => setOffPw('')}>
+                    {t('account.totpOff')}
+                  </button>
                 ) : (
-                  <button className="btn btn--primary" onClick={async () => setTotp(await api.post('/account/totp/begin'))}>
+                  <button type="button" className="btn btn--sm" onClick={beginTotp}>
                     <KeyRound /> {t('account.totpSetup')}
                   </button>
-                )}
+                ))}
+            </span>
+          )
+        }
+      >
+        {user.totp && offPw !== null && !totp && (
+          <form className="set-block__body set-inline-form" onSubmit={disableTotp}>
+            <Field label={t('account.current')} hint={t('account.totpOffBody')} error={offErr}>
+              {(id, d) => <input id={id} aria-describedby={d} type="password" autoComplete="current-password" className="input" autoFocus value={offPw} onChange={(e) => setOffPw(e.target.value)} />}
+            </Field>
+            <div className="row">
+              <button type="button" className="btn btn--ghost" onClick={() => (setOffPw(null), setOffErr(''))}>
+                {t('action.cancel')}
+              </button>
+              <button className="btn btn--danger" disabled={!offPw}>
+                {t('account.totpOff')}
+              </button>
+            </div>
+          </form>
+        )}
+        {totp && (
+          <form className="set-block__body set-totp" onSubmit={confirmTotp}>
+            <Qr text={totp.uri} />
+            <div className="stack" style={{ flex: 1, minWidth: 220, gap: 'var(--s-3)' }}>
+              <p className="muted">{t('account.totpScan')}</p>
+              <code className="set-secret">{totp.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
+              <Field label={t('account.totpCode')} error={codeErr}>
+                {(id, d) => <input id={id} aria-describedby={d} className="input num" style={{ maxWidth: 160 }} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}
+              </Field>
+              <div className="row">
+                <button type="button" className="btn btn--ghost" onClick={() => setTotp(null)}>
+                  {t('action.cancel')}
+                </button>
+                <button className="btn btn--primary" disabled={code.length !== 6}>
+                  {t('account.totpEnable')}
+                </button>
               </div>
-              {user.totp && offPw !== null && (
-                <form className="panel__body stack" onSubmit={disableTotp}>
-                  <p className="muted">{t('account.totpOffBody')}</p>
-                  <Field label={t('account.current')} error={offErr}>
-                    {(id, d) => <input id={id} aria-describedby={d} type="password" autoComplete="current-password" className="input" autoFocus value={offPw} onChange={(e) => setOffPw(e.target.value)} />}
-                  </Field>
-                  <div className="row">
-                    <button type="button" className="btn btn--ghost" onClick={() => (setOffPw(null), setOffErr(''))}>
-                      {t('action.cancel')}
-                    </button>
-                    <button className="btn btn--danger" disabled={!offPw}>
-                      {t('account.totpOff')}
-                    </button>
-                  </div>
-                </form>
-              )}
-            </>
-          ) : (
-            <form className="panel__body row" style={{ alignItems: 'flex-start', gap: 'var(--s-6)', flexWrap: 'wrap' }} onSubmit={confirmTotp}>
-              <Qr text={totp.uri} />
-              <div className="stack" style={{ flex: 1, minWidth: 220 }}>
-                <p className="muted">{t('account.totpScan')}</p>
-                <div className="code-block">{totp.secret.replace(/(.{4})/g, '$1 ').trim()}</div>
-                <Field label={t('account.totpCode')} error={codeErr}>
-                  {(id, d) => <input id={id} aria-describedby={d} className="input num" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}
-                </Field>
-                <div className="row">
-                  <button type="button" className="btn btn--ghost" onClick={() => setTotp(null)}>
-                    {t('action.cancel')}
-                  </button>
-                  <button className="btn btn--primary" disabled={code.length !== 6}>
-                    {t('account.totpEnable')}
-                  </button>
-                </div>
-              </div>
-            </form>
-          )}
-        </div>
-      </Section>
-      <Section title={t('account.sessions')} intro={t('account.sessionsIntro')}>
-        <div className="panel table-wrap">
-          {sessions.error ? (
-            <ErrorState error={sessions.error} onRetry={sessions.reload} />
-          ) : (
+            </div>
+          </form>
+        )}
+      </Block>
+
+      <Block
+        title={t('account.sessions')}
+        hint={t('account.sessionsIntro')}
+        control={
+          others.length > 0 && (
+            <button type="button" className="btn btn--sm" onClick={revokeOthers}>
+              {t('set.signOutOthers', { n: others.length })}
+            </button>
+          )
+        }
+        foot={
+          !allSessions &&
+          (sessions.data?.length ?? 0) > SESSIONS_SHOWN && (
+            <button type="button" className="btn btn--sm btn--ghost" onClick={() => setAllSessions(true)}>
+              {t('set.showAll', { n: sessions.data!.length })}
+            </button>
+          )
+        }
+      >
+        {sessions.error ? (
+          <ErrorState error={sessions.error} onRetry={sessions.reload} />
+        ) : (
+          <div className="table-wrap set-table">
             <table className="table">
               <thead>
                 <tr>
                   <th>{t('account.device')}</th>
-                  <th>IP</th>
-                  <th>{t('account.lastSeen')}</th>
-                  <th />
+                  <th>{t('set.ip')}</th>
+                  <th data-align="end">{t('account.lastSeen')}</th>
+                  <th aria-label={t('set.actions')} />
                 </tr>
               </thead>
               <tbody>
-                {(sessions.data ?? []).map((s) => (
+                {shown.map((s) => (
                   <tr key={s.id}>
-                    <td>
-                      {s.userAgent} {s.current && <span className="badge badge--accent">{t('account.thisDevice')}</span>}
+                    <td title={s.userAgent}>
+                      {deviceName(s.userAgent, t)}
+                      {s.current && <span className="badge badge--accent set-tag">{t('account.thisDevice')}</span>}
                     </td>
                     <td className="mono">{s.ip}</td>
-                    <td className="num">{fmt.rel(s.lastSeen)}</td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td className="num" data-align="end">
+                      {s.current ? t('set.now') : fmt.rel(s.lastSeen)}
+                    </td>
+                    <td data-align="end">
                       {!s.current && (
                         <button className="btn btn--sm btn--ghost" onClick={() => revoke(s)}>
                           {t('account.closeSession')}
@@ -421,37 +481,69 @@ function Account() {
                   ))}
               </tbody>
             </table>
-          )}
-        </div>
-      </Section>
+          </div>
+        )}
+      </Block>
     </>
   )
 }
 
-function Notifications() {
+/* ---------- Monitoring › Alerts ---------- */
+
+const timeZones: string[] = (() => {
+  try {
+    return (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('timeZone')
+  } catch {
+    return []
+  }
+})()
+
+function Alerts() {
   const { t } = useI18n()
   const { toast } = useFeedback()
   const q = useQuery<NotificationSettings>('/settings/notifications')
+  const gen = useSettingsSection('general')
   const [d, setD] = useState<NotificationSettings | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (q.data && !d) setD(q.data)
   }, [q.data, d])
-  if (q.error) return <ErrorState error={q.error} onRetry={q.reload} />
-  if (!d) return <FormSkeleton />
+  const err = q.error ?? gen.q.error
+  if (err) return <ErrorState error={err} onRetry={() => (q.reload(), gen.q.reload())} />
+  if (!d || !gen.draft) {
+    return (
+      <>
+        <SectionHead title={t('settings.notifications')} intro={t('set.alertsIntro')} />
+        <FormSkeleton rows={4} />
+      </>
+    )
+  }
+  const g = gen.draft
+  const notifDirty = !!q.data && !same(d, q.data)
+  const dirty = notifDirty || gen.dirty
 
+  // One form, two endpoints: the server part lives in /settings/general.
   const save = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true)
     try {
-      const next = await api.put<NotificationSettings>('/settings/notifications', d)
-      setQueryData('/settings/notifications', next)
-      setD(next)
-      invalidate('/outbound')
-      toast({ text: t('settings.saved'), undo: { action: 'settings.notifications', target: 'avisos' } })
-    } catch (err) {
+      if (gen.dirty) {
+        const next = await api.put<SettingsT>('/settings/general', g)
+        setQueryData('/settings', next)
+        gen.setDraft(next.general)
+      }
+      if (notifDirty) {
+        const next = await api.put<NotificationSettings>('/settings/notifications', d)
+        setQueryData('/settings/notifications', next)
+        setD(next)
+        invalidate('/outbound')
+      }
+      // Undo reverts one audit entry; offer it only when one part changed.
+      const undo = gen.dirty !== notifDirty ? (notifDirty ? { action: 'settings.notifications', target: 'avisos' } : { action: 'settings.general', target: 'general' }) : undefined
+      toast({ text: t('settings.saved'), undo })
+    } catch (er) {
       // E.g. a new ntfy server without retyping its token.
-      toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(er, t), tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -460,217 +552,270 @@ function Notifications() {
     try {
       await api.post('/settings/notifications/test', { channel })
       toast({ text: t('notif.testSent') })
-    } catch (err) {
-      toast({ text: t('notif.testFailed', { why: err instanceof ApiError ? err.message : '' }), tone: 'error' })
+    } catch (er) {
+      toast({ text: t('notif.testFailed', { why: er instanceof ApiError ? er.message : '' }), tone: 'error' })
     }
   }
+  // A test uses what the server holds, so unsaved edits would test the old values.
+  const testBtn = (channel: string, savedOn: boolean) => (
+    <button type="button" className="btn btn--sm" disabled={notifDirty || !savedOn} title={notifDirty || !savedOn ? t('notif.shoutrrrSaveFirst') : undefined} onClick={() => test(channel)}>
+      <Send /> {t('notif.test')}
+    </button>
+  )
+  const setNtfy = (p: Partial<NotificationSettings['ntfy']>) => setD({ ...d, ntfy: { ...d.ntfy, ...p } })
+  const setHook = (p: Partial<NotificationSettings['webhook']>) => setD({ ...d, webhook: { ...d.webhook, ...p } })
+  const setBeat = (p: Partial<NotificationSettings['heartbeat']>) => setD({ ...d, heartbeat: { ...d.heartbeat, ...p } })
 
   return (
-    <form onSubmit={save}>
-      <Section title="ntfy" intro={t('notif.ntfyIntro')}>
-        <div className="panel">
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t('notif.ntfyEnable')}</strong>
-              <span>{t('notif.ntfyEnableHint')}</span>
+    <form onSubmit={save} noValidate>
+      <SectionHead title={t('settings.notifications')} intro={t('set.alertsIntro')} />
+
+      <Block title={t('set.server')} hint={t('set.serverHint')}>
+        <div className="set-block__body form-grid">
+          <Field label={t('settings.publicUrl')} hint={t('set.publicUrlHint')}>
+            {(id, h) => <input id={id} aria-describedby={h} className="input mono" placeholder="https://farranest.home.arpa" value={g.publicUrl} onChange={(e) => gen.setDraft({ ...g, publicUrl: e.target.value })} />}
+          </Field>
+          <Field label={t('settings.timezone')} hint={t('set.timezoneHint')}>
+            {(id, h) => (
+              <>
+                <input id={id} aria-describedby={h} className="input" list={`${id}-tz`} placeholder="Etc/UTC" value={g.timezone} onChange={(e) => gen.setDraft({ ...g, timezone: e.target.value })} />
+                <datalist id={`${id}-tz`}>
+                  {timeZones.map((z) => (
+                    <option key={z} value={z} />
+                  ))}
+                </datalist>
+              </>
+            )}
+          </Field>
+          <Field label={t('settings.selfCheck')} hint={t('set.selfCheckHint')} className="span-2">
+            {(id, h) => <input id={id} aria-describedby={h} className="input mono" placeholder="192.0.2.1:53" value={g.selfCheckTarget ?? ''} onChange={(e) => gen.setDraft({ ...g, selfCheckTarget: e.target.value })} />}
+          </Field>
+        </div>
+      </Block>
+
+      <Block
+        title="ntfy"
+        hint={t('set.ntfyHint')}
+        control={<Switch checked={d.ntfy.enabled} onChange={(v) => setNtfy({ enabled: v })} label={t('notif.ntfyEnable')} />}
+        foot={
+          d.ntfy.enabled && (
+            <div className="row">
+              <span className="set-note">{t('notif.priorities')}</span>
+              {testBtn('ntfy', !!q.data?.ntfy.enabled)}
             </div>
-            <Switch checked={d.ntfy.enabled} onChange={(v) => setD({ ...d, ntfy: { ...d.ntfy, enabled: v } })} label={t('notif.ntfyEnable')} />
-          </div>
-          <div className="panel__body form-grid" style={{ borderTop: '1px solid var(--line)' }}>
+          )
+        }
+      >
+        {d.ntfy.enabled && (
+          <div className="set-block__body form-grid">
             <Field label={t('notif.server')} hint={t('notif.serverHint')}>
-              {(id, h) => <input id={id} aria-describedby={h} className="input mono" value={d.ntfy.server} onChange={(e) => setD({ ...d, ntfy: { ...d.ntfy, server: e.target.value } })} />}
+              {(id, h) => <input id={id} aria-describedby={h} className="input mono" value={d.ntfy.server} onChange={(e) => setNtfy({ server: e.target.value })} />}
             </Field>
             <Field label={t('notif.topic')} hint={t('notif.topicHint')}>
-              {(id, h) => <input id={id} aria-describedby={h} className="input mono" value={d.ntfy.topic} onChange={(e) => setD({ ...d, ntfy: { ...d.ntfy, topic: e.target.value } })} />}
+              {(id, h) => <input id={id} aria-describedby={h} className="input mono" value={d.ntfy.topic} onChange={(e) => setNtfy({ topic: e.target.value })} />}
             </Field>
             <Field label={t('notif.token')} hint={d.ntfy.hasToken ? t('notif.tokenSaved') : t('notif.tokenHint')}>
-              {(id, h) => (
-                <input id={id} aria-describedby={h} type="password" autoComplete="off" className="input mono" placeholder={d.ntfy.hasToken ? '••••••••' : 'tk_…'} value={d.ntfy.token ?? ''} onChange={(e) => setD({ ...d, ntfy: { ...d.ntfy, token: e.target.value } })} />
+              {(id, h) => <input id={id} aria-describedby={h} type="password" autoComplete="off" className="input mono" placeholder={d.ntfy.hasToken ? '••••••••' : 'tk_…'} value={d.ntfy.token ?? ''} onChange={(e) => setNtfy({ token: e.target.value })} />}
+            </Field>
+            <Field label={t('notif.click')} hint={t('set.clickHint')}>
+              {(id, h) => <input id={id} aria-describedby={h} className="input mono" placeholder={g.publicUrl || 'https://farranest.home.arpa'} value={d.ntfy.clickBaseUrl} onChange={(e) => setNtfy({ clickBaseUrl: e.target.value })} />}
+            </Field>
+          </div>
+        )}
+      </Block>
+
+      <Block
+        title={t('notif.webhook')}
+        hint={t('set.webhookHint')}
+        control={<Switch checked={d.webhook.enabled} onChange={(v) => setHook({ enabled: v })} label={t('notif.webhookEnable')} />}
+        foot={
+          d.webhook.enabled && (
+            <div className="row">
+              <a className="set-note" href="https://farravid.github.io/farranest/notifications/#webhook-for-agents" target="_blank" rel="noopener">
+                {t('set.webhookDocs')}
+              </a>
+              {testBtn('webhook', !!q.data?.webhook.enabled)}
+            </div>
+          )
+        }
+      >
+        {d.webhook.enabled && (
+          <>
+            <div className="set-block__body form-grid">
+              <Field label={t('set.webhookUrl')}>
+                {(id) => <input id={id} className="input mono" value={d.webhook.url} onChange={(e) => setHook({ url: e.target.value })} placeholder="https://n8n.home.arpa/webhook/farranest" />}
+              </Field>
+              <Field label={t('notif.secret')} hint={d.webhook.hasSecret ? t('notif.tokenSaved') : t('notif.secretHint')}>
+                {(id, h) => <input id={id} aria-describedby={h} type="password" autoComplete="off" className="input mono" placeholder={d.webhook.hasSecret ? '••••••••' : undefined} value={d.webhook.secret ?? ''} onChange={(e) => setHook({ secret: e.target.value })} />}
+              </Field>
+            </div>
+            <Row label={t('notif.includeLogs')} hint={t('notif.includeLogsHint')}>
+              {(d.webhook.includeLogs ?? true) && (
+                <UnitInput unit={t('set.unitLines')} min={0} max={200} aria-label={t('notif.logLines')} value={d.webhook.logLines ?? 30} onChange={(e) => setHook({ logLines: Number(e.target.value) })} />
               )}
-            </Field>
-            <Field label={t('notif.click')} hint={t('notif.clickHint')}>
-              {(id, h) => <input id={id} aria-describedby={h} className="input mono" value={d.ntfy.clickBaseUrl} onChange={(e) => setD({ ...d, ntfy: { ...d.ntfy, clickBaseUrl: e.target.value } })} />}
-            </Field>
+              <Switch checked={d.webhook.includeLogs ?? true} onChange={(v) => setHook({ includeLogs: v })} label={t('notif.includeLogs')} />
+            </Row>
+          </>
+        )}
+      </Block>
+
+      <Block
+        title={t('set.otherChannels')}
+        hint={t('set.shoutrrrHint')}
+        control={
+          <button type="button" className="btn btn--sm" onClick={() => setD({ ...d, shoutrrr: [...d.shoutrrr, { id: '', name: '', enabled: true }] })}>
+            <Plus /> {t('notif.shoutrrrAdd')}
+          </button>
+        }
+      >
+        {d.shoutrrr.length > 0 && (
+          <div className="table-wrap set-table">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th style={{ width: '28%' }}>{t('notif.shoutrrrName')}</th>
+                  <th>{t('notif.shoutrrrUrl')}</th>
+                  <th style={{ width: 72 }}>{t('set.on')}</th>
+                  <th style={{ width: 120 }} aria-label={t('set.actions')} />
+                </tr>
+              </thead>
+              <tbody>
+                {d.shoutrrr.map((c, i) => {
+                  const set = (patch: Partial<typeof c>) => setD({ ...d, shoutrrr: d.shoutrrr.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
+                  return (
+                    <tr key={c.id || `new-${i}`}>
+                      <td>
+                        <input className="input" aria-label={t('notif.shoutrrrName')} placeholder="Telegram" value={c.name} onChange={(e) => set({ name: e.target.value })} />
+                      </td>
+                      <td>
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          className="input mono"
+                          aria-label={t('notif.shoutrrrUrl')}
+                          title={c.id ? t('notif.shoutrrrUrlSaved', { scheme: c.scheme ?? '' }) : t('notif.shoutrrrUrlHint')}
+                          placeholder={c.id ? t('set.savedScheme', { scheme: c.scheme ?? '' }) : 'telegram://token@telegram?chats=…'}
+                          value={c.url ?? ''}
+                          onChange={(e) => set({ url: e.target.value })}
+                        />
+                      </td>
+                      <td>
+                        <Switch checked={c.enabled} onChange={(v) => set({ enabled: v })} label={t('notif.shoutrrrEnable')} />
+                      </td>
+                      <td data-align="end">
+                        <span className="row" style={{ gap: 'var(--s-1)', justifyContent: 'flex-end' }}>
+                          <button type="button" className="btn btn--sm btn--ghost" disabled={!c.id || notifDirty} title={!c.id || notifDirty ? t('notif.shoutrrrSaveFirst') : undefined} onClick={() => test(`shoutrrr:${c.id}`)}>
+                            {t('notif.test')}
+                          </button>
+                          <button type="button" className="icon-btn" aria-label={t('set.removeChannel', { name: c.name || t('set.unnamed') })} onClick={() => setD({ ...d, shoutrrr: d.shoutrrr.filter((_, j) => j !== i) })}>
+                            <Trash2 />
+                          </button>
+                        </span>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
-          <div className="panel__foot row">
-            <span className="faint" style={{ fontSize: 'var(--text-sm)', flex: 1 }}>
-              {t('notif.priorities')}
-            </span>
-            <button type="button" className="btn btn--sm" onClick={() => test('ntfy')}>
-              <Send /> {t('notif.test')}
-            </button>
-          </div>
-        </div>
-      </Section>
-      <Section title={t('notif.webhook')} intro={t('notif.webhookIntro')}>
-        <div className="panel">
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t('notif.webhookEnable')}</strong>
-            </div>
-            <Switch checked={d.webhook.enabled} onChange={(v) => setD({ ...d, webhook: { ...d.webhook, enabled: v } })} label={t('notif.webhookEnable')} />
-          </div>
-          <div className="panel__body form-grid" style={{ borderTop: '1px solid var(--line)' }}>
-            <Field label="URL">
-              {(id) => <input id={id} className="input mono" value={d.webhook.url} onChange={(e) => setD({ ...d, webhook: { ...d.webhook, url: e.target.value } })} placeholder="https://" />}
-            </Field>
-            <Field label={t('notif.secret')} hint={d.webhook.hasSecret ? t('notif.tokenSaved') : t('notif.secretHint')}>
-              {(id, h) => <input id={id} aria-describedby={h} type="password" autoComplete="off" className="input mono" value={d.webhook.secret ?? ''} onChange={(e) => setD({ ...d, webhook: { ...d.webhook, secret: e.target.value } })} />}
-            </Field>
-          </div>
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t('notif.includeLogs')}</strong>
-              <span>{t('notif.includeLogsHint')}</span>
-            </div>
-            <input
-              type="number"
-              min={0}
-              max={200}
-              className="input num"
-              style={{ width: 88 }}
-              aria-label={t('notif.logLines')}
-              value={d.webhook.logLines ?? 30}
-              onChange={(e) => setD({ ...d, webhook: { ...d.webhook, logLines: Number(e.target.value) } })}
-            />
-            <Switch checked={d.webhook.includeLogs ?? true} onChange={(v) => setD({ ...d, webhook: { ...d.webhook, includeLogs: v } })} label={t('notif.includeLogs')} />
-          </div>
-          <details className="panel__body" style={{ borderTop: '1px solid var(--line)' }}>
-            <summary className="muted" style={{ cursor: 'pointer' }}>{t('notif.payloadExample')}</summary>
-            <pre className="code-block" style={{ marginTop: 'var(--s-3)' }}>{WEBHOOK_EXAMPLE}</pre>
-          </details>
-          <div className="panel__foot row" style={{ justifyContent: 'flex-end' }}>
-            <button type="button" className="btn btn--sm" onClick={() => test('webhook')}>
-              <Send /> {t('notif.test')}
-            </button>
-          </div>
-        </div>
-      </Section>
-      <Section title={t('notif.shoutrrr')} intro={t('notif.shoutrrrIntro')}>
-        <div className="panel">
-          {d.shoutrrr.length === 0 && (
-            <div className="panel__body">
-              <span className="muted">{t('notif.shoutrrrEmpty')}</span>
-            </div>
-          )}
-          {d.shoutrrr.map((c, i) => {
-            const set = (patch: Partial<typeof c>) => setD({ ...d, shoutrrr: d.shoutrrr.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
-            return (
-              <div key={c.id || `new-${i}`} className="panel__body form-grid" style={i ? { borderTop: '1px solid var(--line)' } : undefined}>
-                <Field label={t('notif.shoutrrrName')}>
-                  {(id) => <input id={id} className="input" value={c.name} onChange={(e) => set({ name: e.target.value })} />}
-                </Field>
-                <Field label={t('notif.shoutrrrUrl')} hint={c.id ? t('notif.shoutrrrUrlSaved', { scheme: c.scheme ?? '' }) : t('notif.shoutrrrUrlHint')}>
-                  {(id, h) => (
-                    <input
-                      id={id}
-                      aria-describedby={h}
-                      type="password"
-                      autoComplete="off"
-                      className="input mono"
-                      placeholder={c.id ? '••••••••' : 'telegram://token@telegram?chats=…'}
-                      value={c.url ?? ''}
-                      onChange={(e) => set({ url: e.target.value })}
-                    />
-                  )}
-                </Field>
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <div className="row">
-                    <Switch checked={c.enabled} onChange={(v) => set({ enabled: v })} label={t('notif.shoutrrrEnable')} />
-                    <span style={{ whiteSpace: 'nowrap' }}>{t('notif.shoutrrrEnable')}</span>
-                  </div>
-                  <div className="row">
-                    <button type="button" className="btn btn--sm" disabled={!c.id} title={c.id ? undefined : t('notif.shoutrrrSaveFirst')} onClick={() => test(`shoutrrr:${c.id}`)}>
-                      <Send /> {t('notif.test')}
-                    </button>
-                    <button type="button" className="btn btn--sm" onClick={() => setD({ ...d, shoutrrr: d.shoutrrr.filter((_, j) => j !== i) })}>
-                      <Trash2 /> {t('notif.shoutrrrRemove')}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-          <div className="panel__body" style={d.shoutrrr.length ? { borderTop: '1px solid var(--line)' } : undefined}>
-            <button type="button" className="btn btn--sm" onClick={() => setD({ ...d, shoutrrr: [...d.shoutrrr, { id: '', name: '', enabled: true }] })}>
-              <Plus /> {t('notif.shoutrrrAdd')}
-            </button>
-          </div>
-        </div>
-      </Section>
-      <Section title={t('notif.heartbeat')} intro={t('notif.heartbeatIntro')}>
-        <div className="panel">
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t('notif.heartbeatEnable')}</strong>
-            </div>
-            <Switch checked={d.heartbeat.enabled} onChange={(v) => setD({ ...d, heartbeat: { ...d.heartbeat, enabled: v } })} label={t('notif.heartbeatEnable')} />
-          </div>
-          <div className="panel__body form-grid" style={{ borderTop: '1px solid var(--line)' }}>
+        )}
+      </Block>
+
+      <Block title={t('notif.heartbeat')} hint={t('notif.heartbeatIntro')} control={<Switch checked={d.heartbeat.enabled} onChange={(v) => setBeat({ enabled: v })} label={t('notif.heartbeatEnable')} />}>
+        {d.heartbeat.enabled && (
+          <div className="set-block__body form-grid">
             <Field label={t('notif.heartbeatUrl')}>
-              {(id) => <input id={id} className="input mono" value={d.heartbeat.url} onChange={(e) => setD({ ...d, heartbeat: { ...d.heartbeat, url: e.target.value } })} />}
+              {(id) => <input id={id} className="input mono" placeholder="https://hc-ping.com/…" value={d.heartbeat.url} onChange={(e) => setBeat({ url: e.target.value })} />}
             </Field>
-            <Field label={t('monitor.f.interval')} hint={t('unit.secondsHint')}>
-              {(id, h) => <input id={id} aria-describedby={h} type="number" min={30} className="input num" value={d.heartbeat.interval} onChange={(e) => setD({ ...d, heartbeat: { ...d.heartbeat, interval: Number(e.target.value) } })} />}
+            <Field label={t('set.every')}>
+              {(id) => <UnitInput id={id} unit={t('set.unitSeconds')} min={30} value={d.heartbeat.interval} onChange={(e) => setBeat({ interval: Number(e.target.value) })} />}
             </Field>
           </div>
-        </div>
-      </Section>
-      <div className="row" style={{ justifyContent: 'flex-end' }}>
-        <button className="btn btn--primary" disabled={busy} aria-busy={busy}>
-          {t('action.save')}
-        </button>
-      </div>
+        )}
+      </Block>
+
+      <SaveFoot dirty={dirty} busy={busy} />
     </form>
   )
 }
+
+/* ---------- Monitoring › Discovery ---------- */
 
 function Discovery() {
   const { t, fmt } = useI18n()
   const { toast } = useFeedback()
   const q = useQuery<DiscoveryProvider[]>('/discovery/providers')
+  const [scanning, setScanning] = useState(false)
   const update = async (p: DiscoveryProvider, patch: ProviderPatch) => {
     try {
       await api.put(`/discovery/providers/${p.kind}`, { enabled: p.enabled, endpoint: p.endpoint, ...patch })
       q.reload()
       toast({ text: t('settings.saved') })
-    } catch {
-      toast({ text: t('error.generic.title'), tone: 'error' })
+    } catch (err) {
+      toast({ text: errText(err, t), tone: 'error' })
+    }
+  }
+  const scan = async () => {
+    setScanning(true)
+    try {
+      await api.post('/discovery/scan')
+      invalidate('/discovered')
+      q.reload()
+      toast({ text: t('discovery.scanStarted') })
+    } catch (err) {
+      toast({ text: errText(err, t), tone: 'error' })
+    } finally {
+      setScanning(false)
     }
   }
   const isProxy = (p: DiscoveryProvider) => (proxyKinds as string[]).includes(p.kind)
-  const rows = (list: DiscoveryProvider[]) => (
-    <div className="panel">
-      {list.map((p) => (
-        <ProviderRow key={p.kind} p={p} onSave={(patch) => update(p, patch)} fmtRel={fmt.rel} />
-      ))}
-    </div>
-  )
-  const body = (pick: (p: DiscoveryProvider) => boolean) =>
-    q.error ? <ErrorState error={q.error} onRetry={q.reload} /> : !q.data ? <FormSkeleton /> : rows(q.data.filter(pick))
+  const table = (pick: (p: DiscoveryProvider) => boolean) =>
+    q.error ? (
+      <ErrorState error={q.error} onRetry={q.reload} />
+    ) : (
+      <div className="table-wrap set-table">
+        <table className="table">
+          <thead>
+            <tr>
+              <th style={{ width: '34%' }}>{t('set.source')}</th>
+              <th>{t('set.address')}</th>
+              <th style={{ width: 72 }}>{t('set.on')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {q.data
+              ? q.data.filter(pick).map((p) => <ProviderRow key={`${p.kind}:${p.endpoint}:${p.enabled}`} p={p} onSave={(patch) => update(p, patch)} fmtRel={fmt.rel} />)
+              : [0, 1].map((i) => (
+                  <tr key={i}>
+                    <td colSpan={3}>
+                      <Skeleton />
+                    </td>
+                  </tr>
+                ))}
+          </tbody>
+        </table>
+      </div>
+    )
   return (
     <>
-      <Section title={t('settings.discovery')} intro={t('discovery.intro')}>
-        {body((p) => !isProxy(p))}
-        <div className="row" style={{ marginTop: 'var(--s-3)' }}>
-          <button
-            className="btn"
-            onClick={async () => {
-              await api.post('/discovery/scan')
-              invalidate('/discovered')
-              q.reload()
-              toast({ text: t('discovery.scanStarted') })
-            }}
-          >
+      <SectionHead
+        title={t('settings.discovery')}
+        intro={t('set.discoveryIntro')}
+        actions={
+          <button className="btn btn--sm" onClick={scan} disabled={scanning} aria-busy={scanning}>
             <Radar /> {t('discovery.scanNow')}
           </button>
-        </div>
-      </Section>
-      <Section title={t('discovery.proxies')} intro={t('discovery.proxiesIntro')}>
-        {body(isProxy)}
-      </Section>
-      <Section title={t('discovery.labels')} intro={t('discovery.labelsIntro')}>
-        <pre className="code-block">{`services:
+        }
+      />
+      <Block title={t('set.containersAndUnits')} hint={t('set.autosave')}>
+        {table((p) => !isProxy(p))}
+      </Block>
+      <Block title={t('discovery.proxies')} hint={t('discovery.proxiesIntro')}>
+        {table(isProxy)}
+      </Block>
+      <Block title={t('discovery.labels')} hint={t('discovery.labelsIntro')}>
+        <div className="set-block__body">
+          <pre className="code-block">{`services:
   jellyfin:
     image: jellyfin/jellyfin
     labels:
@@ -679,7 +824,8 @@ function Discovery() {
       farranest.icon: "jellyfin"
       farranest.url: "https://jellyfin.home.arpa"
       # farranest.enable: "false"  → ${t('discovery.labelsIgnore')}`}</pre>
-      </Section>
+        </div>
+      </Block>
     </>
   )
 }
@@ -689,66 +835,171 @@ type ProviderPatch = Partial<Pick<DiscoveryProvider, 'enabled' | 'endpoint' | 'u
 // Label adapters read Docker, so they have no address of their own.
 const fromLabels = (kind: string) => kind === 'caddy-labels' || kind === 'traefik-labels'
 
+const PROVIDER_STATUS = { ok: 'up', error: 'down', off: 'unknown' } as const
+
 function ProviderRow({ p, onSave, fmtRel }: { p: DiscoveryProvider; onSave: (patch: ProviderPatch) => void; fmtRel: (s: string | null) => string }) {
   const { t } = useI18n()
   const [endpoint, setEndpoint] = useState(p.endpoint)
   const [user, setUser] = useState(p.user ?? '')
-  const [secret, setSecret] = useState('')
+  const [cred, setCred] = useState('')
   const fixed: Record<string, string> = { docker: 'Docker', systemd: 'systemd', caddyfile: 'Caddyfile', npm: 'Nginx Proxy Manager' }
   const name = fixed[p.kind] ?? t(`discovery.kind.${p.kind}` as Key)
+  const state = p.status === 'off' ? t('discovery.off') : p.status === 'error' ? p.error ?? t('discovery.error') : t('discovery.ok', { n: p.found, when: fmtRel(p.lastRun) })
   return (
-    <div className="setting-row" style={{ flexWrap: 'wrap' }}>
-      <div className="setting-row__text" style={{ minWidth: 200 }}>
-        <strong className="row">
-          <span className="dot" data-status={p.status === 'ok' ? 'up' : p.status === 'error' ? 'down' : 'unknown'} aria-hidden="true" />
-          {name}
-        </strong>
-        <span>
-          {p.status === 'off'
-            ? fromLabels(p.kind)
-              ? t('discovery.fromLabels')
-              : t('discovery.off')
-            : p.status === 'error'
-              ? p.error ?? t('discovery.error')
-              : t('discovery.ok', { n: p.found, when: fmtRel(p.lastRun) })}
+    <tr>
+      <td>
+        <span className="set-source">
+          <span className="dot" data-status={PROVIDER_STATUS[p.status]} aria-hidden="true" />
+          <span className="set-source__name">{name}</span>
+          <span className="set-source__state" data-tone={p.status === 'error' ? 'down' : undefined} title={state}>
+            {state}
+          </span>
         </span>
-      </div>
-      {!fromLabels(p.kind) && (
-        <input
-          className="input mono"
-          style={{ width: 240, flex: '0 1 240px' }}
-          value={endpoint}
-          placeholder={p.kind === 'traefik-api' ? 'http://traefik:8080' : p.kind === 'npm' ? 'http://npm:81' : undefined}
-          aria-label={t('discovery.endpoint', { name })}
-          onChange={(e) => setEndpoint(e.target.value)}
-          onBlur={() => endpoint !== p.endpoint && onSave({ endpoint })}
-        />
-      )}
-      {p.kind === 'npm' && (
-        <>
-          <input className="input" style={{ width: 180, flex: '0 1 180px' }} value={user} autoComplete="off" aria-label={t('discovery.user', { name })} placeholder="admin@example.com" onChange={(e) => setUser(e.target.value)} onBlur={() => user !== (p.user ?? '') && onSave({ endpoint, user })} />
-          <input
-            className="input"
-            type="password"
-            style={{ width: 180, flex: '0 1 180px' }}
-            value={secret}
-            autoComplete="new-password"
-            aria-label={t('discovery.secret', { name })}
-            placeholder={p.hasSecret ? t('discovery.secretKept') : '••••••••'}
-            onChange={(e) => setSecret(e.target.value)}
-            onBlur={() => {
-              if (secret) {
-                onSave({ endpoint, secret })
-                setSecret('')
-              }
-            }}
-          />
-        </>
-      )}
-      <Switch checked={p.enabled} onChange={(v) => onSave({ enabled: v, endpoint })} label={t('discovery.enable', { name })} />
-    </div>
+      </td>
+      <td>
+        {fromLabels(p.kind) ? (
+          <span className="faint">{t('discovery.fromLabels')}</span>
+        ) : (
+          <span className="set-provider-fields">
+            <input
+              className="input mono"
+              value={endpoint}
+              placeholder={p.kind === 'traefik-api' ? 'http://traefik:8080' : p.kind === 'npm' ? 'http://npm:81' : p.kind === 'docker' ? 'tcp://socket-proxy:2375' : undefined}
+              aria-label={t('discovery.endpoint', { name })}
+              onChange={(e) => setEndpoint(e.target.value)}
+              onBlur={() => endpoint !== p.endpoint && onSave({ endpoint })}
+            />
+            {p.kind === 'npm' && (
+              <>
+                <input className="input" value={user} autoComplete="off" aria-label={t('discovery.user', { name })} placeholder="admin@example.com" onChange={(e) => setUser(e.target.value)} onBlur={() => user !== (p.user ?? '') && onSave({ endpoint, user })} />
+                <input
+                  className="input"
+                  type="password"
+                  value={cred}
+                  autoComplete="new-password"
+                  aria-label={t('discovery.secret', { name })}
+                  placeholder={p.hasSecret ? t('discovery.secretKept') : t('login.password')}
+                  onChange={(e) => setCred(e.target.value)}
+                  onBlur={() => {
+                    if (cred) {
+                      onSave({ endpoint, secret: cred })
+                      setCred('')
+                    }
+                  }}
+                />
+              </>
+            )}
+          </span>
+        )}
+      </td>
+      <td>
+        <Switch checked={p.enabled} onChange={(v) => onSave({ enabled: v, endpoint })} label={t('discovery.enable', { name })} />
+      </td>
+    </tr>
   )
 }
+
+/* ---------- Monitoring › Network scanner ---------- */
+
+function Scanner() {
+  const { t, fmt } = useI18n()
+  const { toast } = useFeedback()
+  const q = useQuery<NetworkSettings>('/settings/network')
+  const scanner = useQuery<ScannerStatus>('/network/scanner')
+  const [d, setD] = useState<(NetworkSettings & { subnetsText: string }) | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<{ subnets?: string; interval?: string }>({})
+  useEffect(() => {
+    if (q.data && !d) setD({ ...q.data, subnetsText: q.data.subnets.join('\n') })
+  }, [q.data, d])
+  const head = <SectionHead title={t('settings.network')} intro={t('netset.intro')} />
+  if (q.error) return <ErrorState error={q.error} onRetry={q.reload} />
+  if (!d)
+    return (
+      <>
+        {head}
+        <FormSkeleton rows={3} />
+      </>
+    )
+
+  const subnets = d.subnetsText
+    .split(/[\n,]+/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+  const body: NetworkSettings = { subnets, interval: d.interval, dnsServer: d.dnsServer, alertUnknown: d.alertUnknown, alertRandom: d.alertRandom }
+  const dirty = !!q.data && !same(body, { subnets: q.data.subnets, interval: q.data.interval, dnsServer: q.data.dnsServer, alertUnknown: q.data.alertUnknown, alertRandom: q.data.alertRandom })
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    const bad = subnets.find((s) => !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(s))
+    const next = { subnets: bad ? t('netset.badSubnet', { s: bad }) : undefined, interval: d.interval < 60 || d.interval > 3600 ? t('netset.badInterval') : undefined }
+    setErr(next)
+    if (next.subnets || next.interval) return
+    setBusy(true)
+    try {
+      const saved = await api.put<NetworkSettings>('/settings/network', body)
+      setQueryData('/settings/network', saved)
+      setD({ ...saved, subnetsText: saved.subnets.join('\n') })
+      invalidate('/network/scanner')
+      toast({ text: t('settings.saved'), undo: { action: 'settings.network', target: 'network' } })
+    } catch (er) {
+      toast({ text: errText(er, t), tone: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const s = scanner.data
+  const detected = s?.interfaces ?? []
+  return (
+    <form onSubmit={save} noValidate>
+      {head}
+      <div className="set-status" role="status">
+        <span className="dot" data-status={!s ? 'unknown' : s.connected ? 'up' : 'down'} aria-hidden="true" />
+        {!s ? (
+          <Skeleton w={240} />
+        ) : s.connected ? (
+          <span>
+            {t('set.scannerOn', { v: s.version })}
+            {s.lastScan && <span className="faint"> · {t('set.scannerLast', { when: fmt.rel(s.lastScan.endedAt), n: s.lastScan.devices })}</span>}
+          </span>
+        ) : (
+          <span>{t('set.scannerOff')}</span>
+        )}
+      </div>
+      <Block>
+        <div className="set-block__body form-grid">
+          <Field
+            label={t('netset.subnets')}
+            className="span-2"
+            error={err.subnets}
+            hint={detected.length ? t('netset.subnetsAuto', { list: detected.map((i) => `${i.cidr} (${i.name})`).join(', ') }) : t('netset.subnetsHint')}
+          >
+            {(fid, h) => (
+              <textarea id={fid} aria-describedby={h} aria-invalid={!!err.subnets || undefined} className="textarea mono" rows={3} placeholder={detected.map((i) => i.cidr).join('\n') || '192.0.2.0/24'} value={d.subnetsText} onChange={(e) => setD({ ...d, subnetsText: e.target.value })} />
+            )}
+          </Field>
+          <Field label={t('set.scanEvery')} hint={t('set.scanEveryHint')} error={err.interval}>
+            {(fid, h) => <UnitInput id={fid} aria-describedby={h} aria-invalid={!!err.interval || undefined} unit={t('set.unitSeconds')} min={60} max={3600} value={d.interval} onChange={(e) => setD({ ...d, interval: Number(e.target.value) })} />}
+          </Field>
+          <Field label={t('netset.dns')} hint={t('netset.dnsHint')}>
+            {(fid, h) => <input id={fid} aria-describedby={h} className="input mono" placeholder="192.0.2.1" value={d.dnsServer} onChange={(e) => setD({ ...d, dnsServer: e.target.value })} />}
+          </Field>
+        </div>
+      </Block>
+      <Block title={t('set.newDevices')}>
+        <Row label={t('netset.alertUnknown')} hint={t('netset.alertUnknownHint')}>
+          <Switch checked={d.alertUnknown} onChange={(v) => setD({ ...d, alertUnknown: v })} label={t('netset.alertUnknown')} />
+        </Row>
+        <Row label={t('netset.alertRandom')} hint={t('netset.alertRandomHint')}>
+          <Switch checked={d.alertRandom} disabled={!d.alertUnknown} onChange={(v) => setD({ ...d, alertRandom: v })} label={t('netset.alertRandom')} />
+        </Row>
+      </Block>
+      <SaveFoot dirty={dirty} busy={busy} />
+    </form>
+  )
+}
+
+/* ---------- Personal › Weather ---------- */
 
 function WeatherSettings() {
   const { t } = useI18n()
@@ -791,95 +1042,212 @@ function WeatherSettings() {
   )
 }
 
+/* ---------- Security › Users & sign-in ---------- */
+
 function Access() {
   const { t } = useI18n()
   const s = useSettingsSection('auth')
-  const users = useQuery<User[]>('/users')
-  if (s.q.error) return <ErrorState error={s.q.error} onRetry={s.q.reload} />
-  if (!s.draft) return <FormSkeleton />
-  const a = s.draft
   return (
-    <form onSubmit={s.save}>
-      <Section title="OIDC" intro={t('access.oidcIntro')}>
-        <div className="panel">
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t('access.oidcEnable')}</strong>
-            </div>
-            <Switch checked={a.oidc.enabled} onChange={(v) => s.setDraft({ ...a, oidc: { ...a.oidc, enabled: v } })} label={t('access.oidcEnable')} />
-          </div>
-          <div className="panel__body form-grid" style={{ borderTop: '1px solid var(--line)' }}>
+    <>
+      <SectionHead title={t('settings.access')} intro={t('set.accessIntro')} />
+      <Users />
+      {s.q.error ? <ErrorState error={s.q.error} onRetry={s.q.reload} /> : !s.draft || !s.q.data ? <FormSkeleton rows={3} /> : <SignInMethods s={s} publicUrl={s.q.data.general.publicUrl} />}
+    </>
+  )
+}
+
+function SignInMethods({ s, publicUrl }: { s: ReturnType<typeof useSettingsSection<'auth'>>; publicUrl: string }) {
+  const { t } = useI18n()
+  const { toast } = useFeedback()
+  const a = s.draft!
+  const proxyUnsafe = a.proxy.enabled && !a.proxy.trustedIp.trim()
+  const callback = publicUrl ? `${publicUrl.replace(/\/+$/, '')}/api/v1/auth/oidc/callback` : ''
+  const setOidc = (p: Partial<typeof a.oidc>) => s.setDraft({ ...a, oidc: { ...a.oidc, ...p } })
+  const setProxy = (p: Partial<typeof a.proxy>) => s.setDraft({ ...a, proxy: { ...a.proxy, ...p } })
+  return (
+    <form onSubmit={s.save} noValidate>
+      <Block title={t('set.oidc')} hint={t('access.oidcIntro')} control={<Switch checked={a.oidc.enabled} onChange={(v) => setOidc({ enabled: v })} label={t('access.oidcEnable')} />}>
+        {a.oidc.enabled && (
+          <div className="set-block__body form-grid">
             <Field label={t('access.issuer')} className="span-2">
-              {(id) => <input id={id} className="input mono" placeholder="https://auth.home.arpa/application/o/farranest/" value={a.oidc.issuer} onChange={(e) => s.setDraft({ ...a, oidc: { ...a.oidc, issuer: e.target.value } })} />}
+              {(id) => <input id={id} className="input mono" placeholder="https://auth.home.arpa/application/o/farranest/" value={a.oidc.issuer} onChange={(e) => setOidc({ issuer: e.target.value })} />}
             </Field>
-            <Field label="Client ID">
-              {(id) => <input id={id} className="input mono" value={a.oidc.clientId} onChange={(e) => s.setDraft({ ...a, oidc: { ...a.oidc, clientId: e.target.value } })} />}
+            <Field label={t('set.clientId')}>
+              {(id) => <input id={id} className="input mono" value={a.oidc.clientId} onChange={(e) => setOidc({ clientId: e.target.value })} />}
             </Field>
-            <Field label="Client secret" hint={a.oidc.hasSecret ? t('notif.tokenSaved') : undefined}>
-              {(id, h) => <input id={id} aria-describedby={h} type="password" autoComplete="off" className="input mono" value={a.oidc.secret ?? ''} onChange={(e) => s.setDraft({ ...a, oidc: { ...a.oidc, secret: e.target.value } })} />}
+            <Field label={t('set.clientSecret')} hint={a.oidc.hasSecret ? t('notif.tokenSaved') : undefined}>
+              {(id, h) => <input id={id} aria-describedby={h} type="password" autoComplete="off" className="input mono" placeholder={a.oidc.hasSecret ? '••••••••' : undefined} value={a.oidc.secret ?? ''} onChange={(e) => setOidc({ secret: e.target.value })} />}
             </Field>
-          </div>
-        </div>
-      </Section>
-      <Section title={t('access.proxy')} intro={t('access.proxyIntro')}>
-        <div className="panel">
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t('access.proxyEnable')}</strong>
+            <div className="field span-2">
+              <span className="field__label">{t('set.redirectUrl')}</span>
+              {callback ? (
+                <span className="set-copy">
+                  <code>{callback}</code>
+                  <button type="button" className="icon-btn" aria-label={t('action.copy')} onClick={() => copyText(callback, toast, t)}>
+                    <Copy />
+                  </button>
+                </span>
+              ) : (
+                <span className="field__error">
+                  {t('set.redirectNeedsUrl')} <Link to="/settings/alerts">{t('settings.notifications')}</Link>
+                </span>
+              )}
             </div>
-            <Switch checked={a.proxy.enabled} onChange={(v) => s.setDraft({ ...a, proxy: { ...a.proxy, enabled: v } })} label={t('access.proxyEnable')} />
           </div>
-          <div className="panel__body form-grid" style={{ borderTop: '1px solid var(--line)' }}>
+        )}
+      </Block>
+      <Block title={t('access.proxy')} hint={t('access.proxyIntro')} control={<Switch checked={a.proxy.enabled} onChange={(v) => setProxy({ enabled: v })} label={t('access.proxyEnable')} />}>
+        {a.proxy.enabled && (
+          <div className="set-block__body form-grid">
             <Field label={t('access.header')}>
-              {(id) => <input id={id} className="input mono" value={a.proxy.header} onChange={(e) => s.setDraft({ ...a, proxy: { ...a.proxy, header: e.target.value } })} />}
+              {(id) => <input id={id} className="input mono" placeholder="Remote-User" value={a.proxy.header} onChange={(e) => setProxy({ header: e.target.value })} />}
             </Field>
-            <Field label={t('access.trustedIp')} hint={t('access.trustedIpHint')}>
-              {(id, h) => <input id={id} aria-describedby={h} className="input mono" placeholder="172.20.0.2" value={a.proxy.trustedIp} onChange={(e) => s.setDraft({ ...a, proxy: { ...a.proxy, trustedIp: e.target.value } })} />}
+            <Field label={t('access.trustedIp')} hint={t('access.trustedIpHint')} error={proxyUnsafe ? t('access.trustedIpMissing') : undefined}>
+              {(id, h) => <input id={id} aria-describedby={h} aria-invalid={proxyUnsafe || undefined} className="input mono" placeholder="192.0.2.10" value={a.proxy.trustedIp} onChange={(e) => setProxy({ trustedIp: e.target.value })} />}
             </Field>
           </div>
-          {a.proxy.enabled && !a.proxy.trustedIp && (
-            <div className="panel__foot">
-              <div className="callout" data-tone="error">
-                <AlertTriangle /> {t('access.trustedIpMissing')}
-              </div>
-            </div>
+        )}
+      </Block>
+      <SaveFoot dirty={s.dirty} busy={s.busy} disabled={proxyUnsafe} label={t('set.saveSignIn')} />
+    </form>
+  )
+}
+
+function Users() {
+  const { t } = useI18n()
+  const { user: me } = useSession()
+  const { confirm, toast } = useFeedback()
+  const users = useQuery<User[]>('/users')
+  const [adding, setAdding] = useState(false)
+  const [nu, setNu] = useState({ username: '', pass: '', role: 'viewer' as 'admin' | 'viewer' })
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!nu.username.trim()) return setErr(t('form.required'))
+    if (nu.pass.length < 10) return setErr(t('setup.pwShort'))
+    setBusy(true)
+    setErr('')
+    try {
+      await api.post('/users', { username: nu.username.trim(), password: nu.pass, role: nu.role })
+      users.reload()
+      invalidate('/audit')
+      setAdding(false)
+      setNu({ username: '', pass: '', role: 'viewer' })
+      toast({ text: t('set.userAdded') })
+    } catch (er) {
+      setErr(er instanceof ApiError && er.code === 'weak_password' ? t('set.pwWeak') : errText(er, t))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const remove = async (u: User) => {
+    if (!(await confirm({ title: t('set.deleteUserTitle', { name: u.username }), body: t('set.deleteUserBody'), action: t('set.deleteUser'), danger: true }))) return
+    try {
+      await api.del(`/users/${u.id}`)
+      users.reload()
+      invalidate('/audit')
+      toast({ text: t('set.userDeleted', { name: u.username }) })
+    } catch (er) {
+      toast({ text: er instanceof ApiError && er.code === 'last_admin' ? t('set.lastAdmin') : errText(er, t), tone: 'error' })
+    }
+  }
+
+  return (
+    <Block
+      title={t('access.users')}
+      hint={t('access.usersIntro')}
+      control={
+        !adding && (
+          <button type="button" className="btn btn--sm" onClick={() => setAdding(true)}>
+            <UserPlus /> {t('set.addUser')}
+          </button>
+        )
+      }
+    >
+      {adding && (
+        <form className="set-block__body set-add" onSubmit={add} noValidate>
+          <div className="set-add__fields">
+            <Field label={t('login.user')}>
+              {(id) => <input id={id} className="input" autoComplete="off" autoFocus value={nu.username} onChange={(e) => setNu({ ...nu, username: e.target.value })} />}
+            </Field>
+            <Field label={t('login.password')}>
+              {(id) => <input id={id} className="input" type="password" autoComplete="new-password" value={nu.pass} onChange={(e) => setNu({ ...nu, pass: e.target.value })} />}
+            </Field>
+            <Field label={t('access.role')}>
+              {(id) => (
+                <select id={id} className="select" value={nu.role} onChange={(e) => setNu({ ...nu, role: e.target.value as 'admin' | 'viewer' })}>
+                  <option value="viewer">{t('role.viewer')}</option>
+                  <option value="admin">{t('role.admin')}</option>
+                </select>
+              )}
+            </Field>
+          </div>
+          {err && (
+            <p className="field__error" role="alert">
+              {err}
+            </p>
           )}
-        </div>
-      </Section>
-      <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 'var(--s-6)' }}>
-        <button className="btn btn--primary" disabled={s.busy || (a.proxy.enabled && !a.proxy.trustedIp)}>
-          {t('action.save')}
-        </button>
-      </div>
-      <Section title={t('access.users')} intro={t('access.usersIntro')}>
-        <div className="panel table-wrap">
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn--ghost" onClick={() => (setAdding(false), setErr(''))}>
+              {t('action.cancel')}
+            </button>
+            <button className="btn" disabled={busy} aria-busy={busy}>
+              {t('set.addUser')}
+            </button>
+          </div>
+        </form>
+      )}
+      {users.error ? (
+        <ErrorState error={users.error} onRetry={users.reload} />
+      ) : (
+        <div className="table-wrap set-table">
           <table className="table">
             <thead>
               <tr>
                 <th>{t('access.user')}</th>
                 <th>{t('access.role')}</th>
                 <th>{t('apikeys.scopes')}</th>
-                <th>TOTP</th>
+                <th>{t('set.twoStep')}</th>
+                <th aria-label={t('set.actions')} />
               </tr>
             </thead>
             <tbody>
               {(users.data ?? []).map((u) => (
                 <tr key={u.id}>
-                  <td>{u.username}</td>
-                  <td>{u.role === 'admin' ? t('role.admin') : t('role.viewer')}</td>
                   <td>
-                    <ScopeList scopes={u.scopes ?? (u.role === 'admin' ? [...SCOPES] : ['read'])} />
+                    {u.username}
+                    {u.id === me.id && <span className="badge badge--accent set-tag">{t('set.you')}</span>}
                   </td>
-                  <td>{u.totp ? t('common.on') : t('common.off')}</td>
+                  <td>{u.role === 'admin' ? t('role.admin') : t('role.viewer')}</td>
+                  <td>{u.role === 'admin' ? <span className="faint">{t('set.allScopes')}</span> : <ScopeList scopes={u.scopes ?? ['read']} />}</td>
+                  <td>{u.totp ? t('common.on') : <span className="faint">{t('common.off')}</span>}</td>
+                  <td data-align="end">
+                    {u.id !== me.id && (
+                      <button type="button" className="icon-btn" aria-label={t('set.deleteUserTitle', { name: u.username })} onClick={() => remove(u)}>
+                        <Trash2 />
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
+              {!users.data && (
+                <tr>
+                  <td colSpan={5}>
+                    <Skeleton />
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
-      </Section>
-    </form>
+      )}
+    </Block>
   )
 }
+
+/* ---------- Security › Outgoing connections ---------- */
 
 function OutboundSection() {
   const { t, fmt } = useI18n()
@@ -895,24 +1263,22 @@ function OutboundSection() {
     s.setDraft(v)
     await s.save(undefined, v)
   }
+  const active = (q.data ?? []).filter((o) => o.enabled && !o.blockedByAirgap).length
   return (
     <>
-      <Section title={t('settings.outbound')} intro={t('outbound.intro')}>
-        <div className="panel" style={{ marginBottom: 'var(--s-4)' }}>
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t('outbound.airgap')}</strong>
-              <span>{t('outbound.airgapHint')}</span>
-            </div>
-            {s.draft !== null && <Switch checked={!!s.draft} disabled={!isAdmin || s.busy} onChange={toggle} label={t('outbound.airgap')} />}
-          </div>
-        </div>
-        <div className="panel table-wrap">
-          {q.error ? (
-            <ErrorState error={q.error} onRetry={q.reload} />
-          ) : q.data?.length === 0 ? (
-            <EmptyState icon={<Globe />} title={t('outbound.emptyTitle')} body={t('outbound.emptyBody')} />
-          ) : (
+      <SectionHead title={t('settings.outbound')} intro={t('outbound.intro')} />
+      <div className="panel set-gap">
+        <Row label={t('outbound.airgap')} hint={t('outbound.airgapHint')}>
+          {s.draft !== null ? <Switch checked={!!s.draft} disabled={!isAdmin || s.busy} onChange={toggle} label={t('outbound.airgap')} /> : <Skeleton w={40} h={22} />}
+        </Row>
+      </div>
+      <Block title={t('set.destinations')} hint={q.data ? t('set.destCount', { n: q.data.length, active }) : undefined} foot={<span className="set-note">{t('outbound.proxyNote')} {t('outbound.footer')}</span>}>
+        {q.error ? (
+          <ErrorState error={q.error} onRetry={q.reload} />
+        ) : q.data?.length === 0 ? (
+          <EmptyState icon={<Globe />} title={t('outbound.emptyTitle')} body={t('outbound.emptyBody')} />
+        ) : (
+          <div className="table-wrap set-table">
             <table className="table">
               <thead>
                 <tr>
@@ -920,30 +1286,29 @@ function OutboundSection() {
                   <th>{t('outbound.purpose')}</th>
                   <th>{t('outbound.route')}</th>
                   <th>{t('outbound.state')}</th>
-                  <th>{t('outbound.last')}</th>
+                  <th data-align="end">{t('outbound.last')}</th>
                 </tr>
               </thead>
               <tbody>
                 {(q.data ?? []).map((o) => (
                   <tr key={o.id}>
                     <td className="mono">{o.destination}</td>
-                    <td>
-                      {o.purpose}
-                      <div className="faint">
-                        {o.module} · {o.optional ? t('outbound.optional') : t('outbound.required')}
-                      </div>
-                    </td>
+                    <td>{o.purpose}</td>
                     <td className="mono">{o.proxy ? t('outbound.viaProxy', { p: o.proxy }) : t('outbound.direct')}</td>
                     <td>
                       {o.blockedByAirgap && o.enabled ? (
-                        <span className="badge">{t('outbound.blocked')}</span>
+                        <span className="badge" data-status="paused">
+                          {t('outbound.blocked')}
+                        </span>
                       ) : o.enabled ? (
-                        <span className="badge badge--accent">{t('outbound.active')}</span>
+                        <span className="muted">{t('outbound.active')}</span>
                       ) : (
-                        <span className="badge">{t('common.off')}</span>
+                        <span className="faint">{t('common.off')}</span>
                       )}
                     </td>
-                    <td className="num">{o.lastContact ? fmt.rel(o.lastContact) : t('outbound.never')}</td>
+                    <td className="num" data-align="end">
+                      {o.lastContact ? fmt.rel(o.lastContact) : <span className="faint">{t('outbound.never')}</span>}
+                    </td>
                   </tr>
                 ))}
                 {!q.data &&
@@ -956,21 +1321,32 @@ function OutboundSection() {
                   ))}
               </tbody>
             </table>
-          )}
-        </div>
-        <p className="faint" style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--s-3)' }}>
-          {t('outbound.proxyNote')} {t('outbound.footer')}
-        </p>
-      </Section>
+          </div>
+        )}
+      </Block>
     </>
   )
 }
+
+/* ---------- Security › Audit log ---------- */
+
+type Who = 'all' | 'user' | 'apikey' | 'system'
+const whoOf = (e: AuditEntry): Exclude<Who, 'all'> => (e.actorKind === 'apikey' || e.actor.startsWith('key:') ? 'apikey' : e.actorKind === 'system' ? 'system' : 'user')
 
 function Audit() {
   const { t, fmt } = useI18n()
   const { isAdmin } = useSession()
   const { confirm, toast } = useFeedback()
   const q = useQuery<AuditEntry[]>('/audit?limit=100')
+  const [who, setWho] = useState<Who>('all')
+  const counts = useMemo(() => {
+    const c = { all: 0, user: 0, apikey: 0, system: 0 }
+    for (const e of q.data ?? []) {
+      c.all++
+      c[whoOf(e)]++
+    }
+    return c
+  }, [q.data])
   const undo = async (e: AuditEntry) => {
     const ok = await confirm({ title: t('audit.undoTitle'), body: t('audit.undoBody', { what: e.summary }), action: t('action.undo') })
     if (!ok) return
@@ -983,72 +1359,82 @@ function Audit() {
       toast({ text: err instanceof ApiError && err.code === 'superseded' ? err.message : t('toast.undoFailed'), tone: 'error' })
     }
   }
+  const rows = (q.data ?? []).filter((e) => who === 'all' || whoOf(e) === who)
+  const whoLabel: Record<Who, string> = { all: t('set.whoAll'), user: t('set.whoPeople'), apikey: t('set.whoKeys'), system: t('set.whoFarranest') }
   return (
-    <Section title={t('settings.audit')} intro={t('audit.intro')}>
-      <div className="panel">
+    <>
+      <SectionHead title={t('settings.audit')} intro={t('set.auditIntro')} />
+      {q.data && q.data.length > 0 && (
+        <div className="filter-tabs set-gap" role="group" aria-label={t('set.filterWho')}>
+          {(['all', 'user', 'apikey', 'system'] as Who[])
+            .filter((w) => w === 'all' || counts[w] > 0)
+            .map((w) => (
+              <button key={w} type="button" aria-pressed={who === w} onClick={() => setWho(w)}>
+                {whoLabel[w]} <span className="count">{counts[w]}</span>
+              </button>
+            ))}
+        </div>
+      )}
+      <Block>
         {q.error ? (
           <ErrorState error={q.error} onRetry={q.reload} />
-        ) : !q.data ? (
-          <div className="panel__body stack">
-            <Skeleton />
-            <Skeleton />
-            <Skeleton />
-          </div>
-        ) : q.data.length === 0 ? (
+        ) : q.data?.length === 0 ? (
           <EmptyState icon={<History />} title={t('audit.emptyTitle')} body={t('audit.emptyBody')} />
         ) : (
-          <ul className="events">
-            {q.data.map((e) => (
-              <li key={e.id} style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ textDecoration: e.undoneAt ? 'line-through' : undefined }}>
-                    <strong style={{ fontWeight: 500 }}>{e.actor.replace(/^key:/, '')}</strong>{' '}
-                    {(e.actorKind === 'apikey' || e.actor.startsWith('key:')) && <span className="badge badge--accent">{t('audit.viaKey')}</span>} · {e.summary}
-                  </div>
-                  <div className="faint">
-                    <span className="mono">{e.action}</span> · {fmt.dateTime(e.at)}
-                    {e.undoneAt && ` · ${t('audit.undone', { when: fmt.rel(e.undoneAt) })}`}
-                  </div>
-                </div>
-                {isAdmin && e.undoable && !e.undoneAt && (
-                  <button className="btn btn--sm btn--ghost" onClick={() => undo(e)}>
-                    <RotateCcw /> {t('action.undo')}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+          <div className="table-wrap set-table">
+            <table className="table table--compact">
+              <thead>
+                <tr>
+                  <th style={{ width: 168 }}>{t('set.when')}</th>
+                  <th style={{ width: 160 }}>{t('set.who')}</th>
+                  <th>{t('set.what')}</th>
+                  <th aria-label={t('set.actions')} style={{ width: 96 }} />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((e) => (
+                  <tr key={e.id} data-undone={e.undoneAt ? '' : undefined}>
+                    <td className="mono set-when">{fmt.dateTime(e.at)}</td>
+                    <td className="truncate">
+                      {e.actor.replace(/^key:/, '')}
+                      {whoOf(e) === 'apikey' && <span className="faint"> · {t('audit.viaKey')}</span>}
+                    </td>
+                    <td title={e.action}>
+                      <span className="set-audit__what">{e.summary}</span>
+                      {e.undoneAt && <span className="faint"> · {t('audit.undone', { when: fmt.rel(e.undoneAt) })}</span>}
+                    </td>
+                    <td data-align="end">
+                      {isAdmin && e.undoable && !e.undoneAt && (
+                        <button className="btn btn--sm btn--ghost" onClick={() => undo(e)}>
+                          <RotateCcw /> {t('action.undo')}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {!q.data &&
+                  [0, 1, 2, 3].map((i) => (
+                    <tr key={i}>
+                      <td colSpan={4}>
+                        <Skeleton />
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
         )}
-      </div>
-    </Section>
+      </Block>
+    </>
   )
 }
 
-const WEBHOOK_EXAMPLE = `{
-  "version": 1,
-  "event": "alert.opened",
-  "alertId": 42,
-  "kind": "restart_loop",
-  "severity": "critical",
-  "status": "down",
-  "since": "2026-11-27T18:02:11Z",
-  "service": { "id": 9, "name": "Paperless-ngx", "url": "https://papeles.home.arpa" },
-  "monitor": { "id": 31, "name": "Paperless-ngx (contenedor)", "type": "docker", "target": "paperless" },
-  "summary": "El contenedor se ha reiniciado 4 veces en 10 minutos",
-  "lastChecks": [{ "t": 1764266531000, "status": "down", "latency": null, "message": "restarting" }],
-  "logTail": ["…"],
-  "untrusted": ["logTail", "lastChecks[].message", "service.name", "monitor.target"],
-  "links": {
-    "alert": "https://farranest.home.arpa/api/v1/incidents/42",
-    "logs": "https://farranest.home.arpa/api/v1/containers/paperless/logs?lines=200",
-    "ui": "https://farranest.home.arpa/#/uptime/31"
-  }
-}`
+/* ---------- Developers › API keys ---------- */
 
 function ScopeList({ scopes }: { scopes: Scope[] }) {
   const { t } = useI18n()
   return (
-    <span className="row" style={{ flexWrap: 'wrap', gap: 4 }}>
+    <span className="set-scopes">
       {scopes.map((sc) => (
         <span key={sc} className={`badge${sc === 'destructive' || sc === 'admin' ? ' badge--accent' : ''}`} title={t(`scope.${sc}.hint`)}>
           {t(`scope.${sc}`)}
@@ -1065,6 +1451,8 @@ const PRESETS: { key: 'apikeys.preset.reader' | 'apikeys.preset.operator' | 'api
   { key: 'apikeys.preset.updater', scopes: ['read', 'logs', 'update'] },
 ]
 
+type NewKey = { key: ApiKey; token: string }
+
 function ApiKeys() {
   const { t, fmt } = useI18n()
   const { confirm, toast } = useFeedback()
@@ -1076,7 +1464,7 @@ function ApiKeys() {
   const [both, setBoth] = useState(false)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const [token, setToken] = useState<{ name: string; token: string } | null>(null)
+  const [fresh, setFresh] = useState<NewKey | null>(null)
   const conflict = scopes.includes('restart') && scopes.includes('destructive')
 
   const toggle = (sc: Scope) => setScopes((cur) => (cur.includes(sc) ? cur.filter((x) => x !== sc) : SCOPES.filter((x) => x === sc || cur.includes(x))))
@@ -1089,13 +1477,13 @@ function ApiKeys() {
     setBusy(true)
     setErr('')
     try {
-      const res = await api.post<{ key: ApiKey; token: string }>('/apikeys', {
+      const res = await api.post<NewKey>('/apikeys', {
         name: name.trim(),
         scopes,
         expiresAt: expires ? new Date(expires).toISOString() : undefined,
         allowRestartWithDestructive: conflict ? true : undefined,
       })
-      setToken({ name: res.key.name, token: res.token })
+      setFresh(res)
       setCreating(false)
       setName('')
       setScopes(['read', 'logs'])
@@ -1104,7 +1492,7 @@ function ApiKeys() {
       q.reload()
       invalidate('/audit')
     } catch (er) {
-      setErr(er instanceof ApiError && er.message !== er.code ? er.message : t('error.generic.title'))
+      setErr(errText(er, t))
     } finally {
       setBusy(false)
     }
@@ -1117,143 +1505,154 @@ function ApiKeys() {
       await api.del(`/apikeys/${k.id}`)
       q.reload()
       toast({ text: t('apikeys.revoked', { name: k.name }) })
-    } catch {
-      toast({ text: t('error.generic.title'), tone: 'error' })
+    } catch (er) {
+      toast({ text: errText(er, t), tone: 'error' })
     }
   }
 
-  const copy = async (text: string) => {
-    await navigator.clipboard?.writeText(text)
-    toast({ text: t('action.copied') })
-  }
+  const expired = (k: ApiKey) => !!k.expiresAt && new Date(k.expiresAt).getTime() < Date.now()
 
   return (
     <>
-      <Section title={t('settings.apikeys')} intro={t('apikeys.intro')}>
-        {token && (
-          <div className="panel" style={{ marginBottom: 'var(--s-4)', borderColor: 'var(--accent)' }}>
-            <div className="panel__body stack" style={{ gap: 'var(--s-3)' }}>
-              <strong>{t('apikeys.tokenTitle', { name: token.name })}</strong>
-              <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
-                {t('apikeys.tokenOnce')}
-              </p>
-              <div className="code-block">{token.token}</div>
-              <div className="row">
-                <button className="btn btn--sm" onClick={() => copy(token.token)}>
-                  <Copy /> {t('action.copy')}
-                </button>
-                <button className="btn btn--sm btn--ghost" onClick={() => setToken(null)}>
-                  {t('apikeys.tokenSaved')}
-                </button>
-              </div>
-              <pre className="code-block">{`curl -H "Authorization: Bearer ${token.token.slice(0, 14)}…" \\\n  ${window.location.origin}/api/v1/uptime/summary`}</pre>
-              <strong style={{ marginTop: 'var(--s-2)' }}>{t('mcp.connectWithKey')}</strong>
-              <McpSnippets token={token.token} />
-            </div>
-          </div>
-        )}
-        {creating ? (
-          <form className="panel" style={{ marginBottom: 'var(--s-4)' }} onSubmit={create} noValidate>
-            <div className="panel__header">
-              <h3 className="panel__title">{t('apikeys.new')}</h3>
-            </div>
-            <div className="panel__body stack">
-              <div className="form-grid">
-                <Field label={t('form.name')} hint={t('apikeys.nameHint')}>
-                  {(id, d) => <input id={id} aria-describedby={d} className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus placeholder="hermes" />}
-                </Field>
-                <Field label={t('apikeys.expires')} hint={t('apikeys.expiresHint')}>
-                  {(id, d) => <input id={id} aria-describedby={d} type="date" className="input num" value={expires} onChange={(e) => setExpires(e.target.value)} />}
-                </Field>
-              </div>
-              <div className="field">
-                <span className="field__label">{t('apikeys.presets')}</span>
-                <div className="row" style={{ flexWrap: 'wrap' }}>
-                  {PRESETS.map((p) => (
-                    <button type="button" key={p.key} className="btn btn--sm" onClick={() => setScopes(p.scopes)}>
-                      {t(p.key)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
-                <legend className="field__label" style={{ marginBottom: 6 }}>
-                  {t('apikeys.scopes')}
-                </legend>
-                <div className="form-grid">
-                  {SCOPES.map((sc) => (
-                    <label key={sc} className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
-                      <input type="checkbox" checked={scopes.includes(sc)} onChange={() => toggle(sc)} style={{ marginTop: 3 }} />
-                      <span>
-                        <span className="mono">{sc}</span> · {t(`scope.${sc}`)}
-                        <span className="field__hint" style={{ display: 'block' }}>
-                          {t(`scope.${sc}.hint`)}
-                        </span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              {conflict && (
-                <label className="callout" data-tone="error" style={{ alignItems: 'flex-start' }}>
-                  <input type="checkbox" checked={both} onChange={(e) => setBoth(e.target.checked)} style={{ marginTop: 2 }} />
-                  <span>{t('apikeys.conflict')}</span>
-                </label>
-              )}
-              {err && (
-                <div className="callout" data-tone="error" role="alert">
-                  <AlertTriangle /> {err}
-                </div>
-              )}
-            </div>
-            <div className="panel__foot row" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className="btn btn--ghost" onClick={() => setCreating(false)}>
-                {t('action.cancel')}
-              </button>
-              <button className="btn btn--primary" disabled={busy || (conflict && !both)} aria-busy={busy}>
-                {t('apikeys.create')}
-              </button>
-            </div>
-          </form>
-        ) : (
-          <div className="row" style={{ marginBottom: 'var(--s-4)' }}>
-            <button className="btn btn--primary" onClick={() => setCreating(true)}>
+      <SectionHead
+        title={t('settings.apikeys')}
+        intro={t('apikeys.intro')}
+        actions={
+          !creating && (
+            <button className="btn btn--primary" onClick={() => (setCreating(true), setFresh(null))}>
               <Plus /> {t('apikeys.new')}
             </button>
+          )
+        }
+      />
+      {fresh && (
+        <Block
+          className="set-token"
+          title={t('apikeys.tokenTitle', { name: fresh.key.name })}
+          hint={t('apikeys.tokenOnce')}
+          control={
+            <button className="btn btn--sm btn--ghost" onClick={() => setFresh(null)}>
+              {t('apikeys.tokenSaved')}
+            </button>
+          }
+        >
+          <div className="set-block__body stack" style={{ gap: 'var(--s-4)' }}>
+            <span className="set-copy">
+              <code>{fresh.token}</code>
+              <button type="button" className="btn btn--sm" onClick={() => copyText(fresh.token, toast, t)}>
+                <Copy /> {t('action.copy')}
+              </button>
+            </span>
+            <div className="stack" style={{ gap: 'var(--s-2)' }}>
+              <span className="field__label">{t('mcp.connectWithKey')}</span>
+              <McpSnippets token={fresh.token} />
+            </div>
           </div>
-        )}
-        <div className="panel table-wrap">
-          {q.error ? (
-            <ErrorState error={q.error} onRetry={q.reload} />
-          ) : q.data?.length === 0 ? (
-            <EmptyState icon={<KeySquare />} title={t('apikeys.emptyTitle')} body={t('apikeys.emptyBody')} />
-          ) : (
+        </Block>
+      )}
+      {creating && (
+        <form className="panel set-block" onSubmit={create} noValidate>
+          <div className="set-block__head">
+            <div className="set-block__title">
+              <h3>{t('apikeys.new')}</h3>
+            </div>
+          </div>
+          <div className="set-block__body stack" style={{ gap: 'var(--s-5)' }}>
+            <div className="form-grid">
+              <Field label={t('form.name')} hint={t('apikeys.nameHint')}>
+                {(id, d) => <input id={id} aria-describedby={d} className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus placeholder="n8n" />}
+              </Field>
+              <Field label={t('apikeys.expires')} hint={t('apikeys.expiresHint')}>
+                {(id, d) => <input id={id} aria-describedby={d} type="date" className="input num" value={expires} onChange={(e) => setExpires(e.target.value)} />}
+              </Field>
+            </div>
+            <fieldset className="set-fieldset">
+              <legend className="field__label">{t('apikeys.scopes')}</legend>
+              <div className="row set-presets">
+                <span className="faint">{t('apikeys.presets')}</span>
+                {PRESETS.map((p) => (
+                  <button type="button" key={p.key} className="btn btn--sm btn--ghost" aria-pressed={same(p.scopes, scopes)} onClick={() => setScopes(p.scopes)}>
+                    {t(p.key)}
+                  </button>
+                ))}
+              </div>
+              <div className="set-scope-grid">
+                {SCOPES.map((sc) => (
+                  <label key={sc} className="set-scope">
+                    <input type="checkbox" checked={scopes.includes(sc)} onChange={() => toggle(sc)} />
+                    <span>
+                      <strong>{t(`scope.${sc}`)}</strong>
+                      <span className="field__hint">{t(`scope.${sc}.hint`)}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {conflict && (
+              <label className="callout" data-tone="error" style={{ alignItems: 'flex-start' }}>
+                <input type="checkbox" checked={both} onChange={(e) => setBoth(e.target.checked)} style={{ marginTop: 2 }} />
+                <span>{t('apikeys.conflict')}</span>
+              </label>
+            )}
+            {err && (
+              <div className="callout" data-tone="error" role="alert">
+                <AlertTriangle /> {err}
+              </div>
+            )}
+          </div>
+          <div className="set-block__foot row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn--ghost" onClick={() => (setCreating(false), setErr(''))}>
+              {t('action.cancel')}
+            </button>
+            <button className="btn btn--primary" disabled={busy || (conflict && !both)} aria-busy={busy}>
+              {t('apikeys.create')}
+            </button>
+          </div>
+        </form>
+      )}
+      <Block>
+        {q.error ? (
+          <ErrorState error={q.error} onRetry={q.reload} />
+        ) : q.data?.length === 0 ? (
+          <EmptyState icon={<KeySquare />} title={t('apikeys.emptyTitle')} body={t('apikeys.emptyBody')} />
+        ) : (
+          <div className="table-wrap set-table">
             <table className="table">
               <thead>
                 <tr>
                   <th>{t('form.name')}</th>
                   <th>{t('apikeys.scopes')}</th>
-                  <th>{t('apikeys.lastUsed')}</th>
-                  <th />
+                  <th data-align="end">{t('apikeys.lastUsed')}</th>
+                  <th data-align="end">{t('set.expiresCol')}</th>
+                  <th aria-label={t('set.actions')} />
                 </tr>
               </thead>
               <tbody>
                 {(q.data ?? []).map((k) => (
                   <tr key={k.id}>
                     <td>
-                      {k.name}
-                      <div className="faint mono">farranest_{k.prefix}_…</div>
+                      {k.name} <span className="faint mono set-prefix">farranest_{k.prefix}_…</span>
                     </td>
                     <td>
                       <ScopeList scopes={k.scopes} />
                     </td>
-                    <td className="num">
-                      {k.lastUsedAt ? fmt.rel(k.lastUsedAt) : t('outbound.never')}
-                      {k.expiresAt && <div className="faint">{t('apikeys.expiresOn', { d: fmt.day(k.expiresAt) })}</div>}
+                    <td className="num" data-align="end">
+                      {k.lastUsedAt ? fmt.rel(k.lastUsedAt) : <span className="faint">{t('outbound.never')}</span>}
                     </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <button className="btn btn--sm btn--ghost" onClick={() => revoke(k)}>
-                        <Trash2 /> {t('apikeys.revoke')}
+                    <td className="num" data-align="end">
+                      {!k.expiresAt ? (
+                        <span className="faint">{t('set.noExpiry')}</span>
+                      ) : expired(k) ? (
+                        <span className="badge" data-status="down">
+                          {t('set.expired')}
+                        </span>
+                      ) : (
+                        fmt.day(k.expiresAt)
+                      )}
+                    </td>
+                    <td data-align="end">
+                      <button className="icon-btn" aria-label={t('apikeys.revokeTitle', { name: k.name })} title={t('apikeys.revoke')} onClick={() => revoke(k)}>
+                        <Trash2 />
                       </button>
                     </td>
                   </tr>
@@ -1261,32 +1660,16 @@ function ApiKeys() {
                 {!q.data &&
                   [0, 1].map((i) => (
                     <tr key={i}>
-                      <td colSpan={4}>
+                      <td colSpan={5}>
                         <Skeleton />
                       </td>
                     </tr>
                   ))}
               </tbody>
             </table>
-          )}
-        </div>
-      </Section>
-      <Section title={t('apikeys.modelTitle')} intro={t('apikeys.modelIntro')}>
-        <div className="panel table-wrap">
-          <table className="table">
-            <tbody>
-              {SCOPES.map((sc) => (
-                <tr key={sc}>
-                  <td className="mono" style={{ width: 120 }}>
-                    {sc}
-                  </td>
-                  <td>{t(`scope.${sc}.hint`)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Section>
+          </div>
+        )}
+      </Block>
     </>
   )
 }
