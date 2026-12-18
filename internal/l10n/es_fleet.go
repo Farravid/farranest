@@ -49,6 +49,15 @@ func init() {
 		"GPU memory %s":      "Memoria de la GPU %s",
 		"GPU usage %s":       "Uso de la GPU %s",
 
+		// Monitor names: "<machine> · <piece>"; each piece translates on its own.
+		"disk %s > %s":            "disco %s > %s",
+		"CPU temperature > %s":    "temperatura de la CPU > %s",
+		"GPU temperature %s > %s": "temperatura de la GPU %s > %s",
+		"GPU memory %s > %s":      "memoria de la GPU %s > %s",
+		"GPU usage %s > %s":       "uso de la GPU %s > %s",
+		"disk %s (%s)":            "disco %s (%s)",
+		"systemd units":           "unidades de systemd",
+
 		// Jobs
 		"The agent is not reporting this job right now": "El agente no informa de esta tarea ahora",
 		"Has not run yet":                                                   "Aún no se ha ejecutado",

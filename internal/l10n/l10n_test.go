@@ -155,3 +155,15 @@ func TestLang(t *testing.T) {
 func TestDefaultCatalog(t *testing.T) {
 	Default()
 }
+
+func TestMonitorNames(t *testing.T) {
+	for in, want := range map[string]string{
+		"atlas · disk /srv > 90 %":                "atlas · disco /srv > 90 %",
+		"atlas · disk WDC WD80EFZZ-68BTXN0 (sda)": "atlas · disco WDC WD80EFZZ-68BTXN0 (sda)",
+		"atlas · systemd units":                   "atlas · unidades de systemd",
+	} {
+		if got := Translate(ES, in); got != want {
+			t.Errorf("Translate(es, %q) = %q, want %q", in, got, want)
+		}
+	}
+}
