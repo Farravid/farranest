@@ -3420,3 +3420,16 @@ details.fold[open] .fold__icon {
   max-width: 320px;
   vertical-align: middle;
 }
+.gpu-block {
+  margin-top: var(--s-6);
+}
+.gpu-block__head {
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+}
+.gpu-block__head .mono {
+  font-size: var(--text-xs);
+}
+.gpu-block .figure-row {
+  margin-bottom: var(--s-4);
+}

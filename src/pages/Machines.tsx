@@ -523,12 +523,75 @@ function Bar({ value, level, label }: { value: number | null; level?: string; la
   )
 }
 
+const shared = (g: Gpu) => g.vendor === 'amd' && g.gttTotal != null
+
+/** Current readings and history of one GPU; only rendered for machines that report one. */
+function GpuBlock({ m, g, live, ths, cards }: { m: Machine; g: Gpu; live: boolean; ths: Threshold[] | undefined; cards: React.ReactNode[] | null }) {
+  const { t, fmt } = useI18n()
+  const fresh = live && !g.stale
+  const idx = String(g.index)
+  const vram = g.vramTotal ? ((g.vramUsed ?? 0) / g.vramTotal) * 100 : null
+  const gtt = g.gttTotal ? ((g.gttUsed ?? 0) / g.gttTotal) * 100 : null
+  const tempAlert = alertAt(ths, 'gpuTemp', idx)
+  return (
+    <section className="gpu-block" aria-labelledby={`gpu-${g.index}`}>
+      <div className="row gpu-block__head">
+        <h3 className="section-title" id={`gpu-${g.index}`}>
+          {m.gpus.length > 1 ? `GPU ${g.index} · ` : 'GPU · '}
+          {g.name}
+        </h3>
+        <span className="faint mono">{g.vendor === 'amd' ? 'amdgpu · sysfs' : 'NVML'}</span>
+        {live && g.stale && (
+          <span className="badge" data-status="degraded" title={t('machine.staleHint')}>
+            {t('machine.stale')}
+          </span>
+        )}
+      </div>
+      <dl className="figure-row figure-row--meters">
+        <div>
+          <dt>{t('machine.gpuUse')}</dt>
+          <dd className="num">{fresh ? pct(g.busyPct) : '—'}</dd>
+          <Bar value={fresh ? g.busyPct : null} level={levelOf(ths, 'gpuBusy', idx, g.busyPct)} label={t('machine.gpuUse')} />
+        </div>
+        <div>
+          <dt>{t('machine.vram')}</dt>
+          <dd className="num">{fresh ? pct(vram) : '—'}</dd>
+          <Bar value={fresh ? vram : null} level={shared(g) ? undefined : levelOf(ths, 'gpuMem', idx, vram)} label={t('machine.vram')} />
+          <span className="figure-row__sub">{t('machine.ofTotal', { used: fmt.bytes(g.vramUsed), total: fmt.bytes(g.vramTotal) })}</span>
+        </div>
+        {shared(g) && (
+          <div>
+            <dt>{t('machine.gtt')}</dt>
+            <dd className="num">{fresh ? pct(gtt) : '—'}</dd>
+            <Bar value={fresh ? gtt : null} label={t('machine.gtt')} />
+            <span className="figure-row__sub">{t('machine.ofTotal', { used: fmt.bytes(g.gttUsed), total: fmt.bytes(g.gttTotal) })}</span>
+          </div>
+        )}
+        {g.tempC != null && (
+          <div>
+            <dt>{t('machine.temp')}</dt>
+            <dd className="num">{fresh ? `${Math.round(g.tempC)} °C` : '—'}</dd>
+            <span className="figure-row__sub">{tempAlert != null ? t('chart.alertAt', { v: `${tempAlert} °C` }) : t('machine.noAlertSet')}</span>
+          </div>
+        )}
+        {g.powerW != null && (
+          <div>
+            <dt>{t('machine.power.w')}</dt>
+            <dd className="num">{fresh ? `${Math.round(g.powerW)} W` : '—'}</dd>
+          </div>
+        )}
+      </dl>
+      <div className="chart-grid chart-grid--2">{cards ?? [0, 1].map((i) => <Skeleton key={i} h={180} r={8} />)}</div>
+    </section>
+  )
+}
+
 function Overview({ m }: { m: Machine }) {
   const { t, fmt } = useI18n()
   const [range, setRange] = useState<Range>('24h')
   const incidents = useQuery<Incident[]>('/incidents')
   const ths = useQuery<Threshold[]>(`/machines/${m.id}/thresholds`).data
-  const keys = ['cpu', 'mem', 'cpuTemp', ...m.gpus.map((g) => `gpu${g.index}.busy`)]
+  const keys = ['cpu', 'mem', 'cpuTemp', ...m.gpus.flatMap((g) => ['busy', 'mem', 'temp', 'power'].map((k) => `gpu${g.index}.${k}`))]
   const series = useQuery<MetricSeries>(`/machines/${m.id}/metrics?range=${range}&metrics=${keys.join(',')}`)
   const pick = (k: string) => (series.data?.points ?? []).map((p) => ({ t: p.t, v: p.v[k] ?? null }))
   const live = m.status === 'up' || m.status === 'degraded'
@@ -561,14 +624,6 @@ function Overview({ m }: { m: Machine }) {
       alert: alertAt(ths, 'mem'),
       now: m.mem.pct,
     },
-    ...m.gpus.map((g) => ({
-      key: `gpu${g.index}.busy`,
-      label: m.gpus.length > 1 ? t('machine.gpuBusy', { name: g.name }) : t('machine.gpuBusyOne'),
-      format: p,
-      max: 100,
-      alert: alertAt(ths, 'gpuBusy', String(g.index)),
-      now: g.stale ? null : g.busyPct,
-    })),
     {
       key: 'cpuTemp',
       label: t('machine.cpuTemp'),
@@ -577,6 +632,30 @@ function Overview({ m }: { m: Machine }) {
       now: m.cpu.tempC,
     },
   ]
+
+  const gpuCharts = (g: Gpu) => {
+    const name = m.gpus.length > 1 ? `GPU ${g.index}` : 'GPU'
+    const fresh = live && !g.stale
+    return [
+      { key: `gpu${g.index}.busy`, label: t('machine.gpuBusy', { name }), format: p, max: 100, alert: alertAt(ths, 'gpuBusy', String(g.index)), now: fresh ? g.busyPct : null },
+      { key: `gpu${g.index}.mem`, label: t(shared(g) ? 'machine.gpuMemShared' : 'machine.gpuMem', { name }), format: p, max: 100, alert: alertAt(ths, 'gpuMem', String(g.index)), now: fresh ? gpuMemPct(g) : null },
+      { key: `gpu${g.index}.temp`, label: t('machine.gpuTemp', { name }), format: deg, alert: alertAt(ths, 'gpuTemp', String(g.index)), now: fresh ? g.tempC : null },
+      { key: `gpu${g.index}.power`, label: t('machine.gpuPower', { name }), format: (v: number) => `${Math.round(v)} W`, now: fresh ? g.powerW : null },
+    ]
+  }
+  // A series with no points in the range is left out rather than drawn empty.
+  const chartCards = (list: typeof charts) =>
+    list
+      .filter((c) => pick(c.key).some((x) => x.v != null))
+      .map((c) => (
+        <div key={c.key} className="panel chart-card">
+          <div className="chart-card__head">
+            <span>{c.label}</span>
+            <span className="num">{live && c.now != null ? c.format(c.now) : '—'}</span>
+          </div>
+          <SeriesChart points={pick(c.key)} format={c.format} max={c.max} label={c.label} range={range} height={150} threshold={c.alert} />
+        </div>
+      ))
 
   return (
     <>
@@ -642,23 +721,6 @@ function Overview({ m }: { m: Machine }) {
             </span>
           </div>
         )}
-        {m.gpus.map((g) => {
-          const mem = gpuMemPct(g)
-          return (
-            <div key={g.index} title={g.name}>
-              <dt>{m.gpus.length > 1 ? `GPU ${g.index}` : 'GPU'}</dt>
-              <dd className="num">{live && !g.stale ? pct(g.busyPct) : '—'}</dd>
-              <Bar value={live && !g.stale ? g.busyPct : null} label={g.name} />
-              <span className="figure-row__sub" data-tone={live && g.stale ? 'warn' : undefined} title={live && g.stale ? t('machine.staleHint') : undefined}>
-                {live && g.stale
-                  ? t('machine.stale')
-                  : [mem != null && `${t('machine.vram')} ${pct(mem)}`, g.powerW != null && `${Math.round(g.powerW)} W`, g.tempC != null && deg(g.tempC)]
-                      .filter(Boolean)
-                      .join(' · ') || g.name}
-              </span>
-            </div>
-          )
-        })}
         <div>
           <dt>{t('machine.cpuTemp')}</dt>
           <dd className="num">{live && m.cpu.tempC != null ? deg(m.cpu.tempC) : '—'}</dd>
@@ -697,19 +759,12 @@ function Overview({ m }: { m: Machine }) {
           ) : !series.data ? (
             [0, 1, 2, 3].map((i) => <Skeleton key={i} h={180} r={8} />)
           ) : (
-            charts
-              .filter((c) => pick(c.key).some((x) => x.v != null))
-              .map((c) => (
-                <div key={c.key} className="panel chart-card">
-                  <div className="chart-card__head">
-                    <span>{c.label}</span>
-                    <span className="num">{live && c.now != null ? c.format(c.now) : '—'}</span>
-                  </div>
-                  <SeriesChart points={pick(c.key)} format={c.format} max={c.max} label={c.label} range={range} height={150} threshold={c.alert} />
-                </div>
-              ))
+            chartCards(charts)
           )}
         </div>
+        {m.gpus.map((g) => (
+          <GpuBlock key={g.index} m={m} g={g} live={live} ths={ths} cards={series.data ? chartCards(gpuCharts(g)) : null} />
+        ))}
       </section>
 
       <section className="panel" aria-labelledby="fs-title">
