@@ -6,3 +6,4 @@ dist
 secrets
 .git
 tsconfig.tsbuildinfo
+release-dist

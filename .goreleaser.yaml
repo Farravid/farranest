@@ -1,0 +1,47 @@
+# Agent binaries for GitHub releases. release-please creates the tag, the
+# release and its notes; this only attaches the files (release.yml).
+version: 2
+project_name: farranest
+# dist/ is the web UI that go:embed needs; --clean would wipe it.
+dist: release-dist
+
+builds:
+  - id: farranest-agent
+    main: ./cmd/farranest-agent
+    binary: farranest-agent
+    # purego loads NVML at run time, so no cgo: arm64 cross-compiles anywhere.
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  # Bare binaries with fixed names: install.sh fetches
+  # releases/latest/download/farranest-agent-linux-<arch>.
+  - formats: [binary]
+    name_template: "farranest-agent-{{ .Os }}-{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+sboms:
+  - artifacts: binary
+    documents: ["farranest-agent-{{ .Os }}-{{ .Arch }}.sbom.json"]
+
+# Keyless (GitHub OIDC): signing checksums.txt covers every file it lists.
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--bundle=${signature}", "${artifact}", "--yes"]
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+changelog:
+  disable: true
+
+release:
+  mode: keep-existing

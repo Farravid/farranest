@@ -13,3 +13,4 @@ tsconfig.tsbuildinfo
 /farranest-agent
 /farranest-scanner
 *.local.json
+/release-dist/
