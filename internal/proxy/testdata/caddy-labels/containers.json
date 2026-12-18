@@ -1,0 +1,49 @@
+[
+  {
+    "Id": "a1", "Names": ["/grafana"], "Image": "grafana/grafana", "State": "running",
+    "Labels": {
+      "caddy_0": "grafana.example.com",
+      "caddy_0.forward_auth": "authelia:9091",
+      "caddy_0.reverse_proxy": "{{upstreams 3000}}",
+      "caddy_1": "metrics.example.com",
+      "caddy_1.reverse_proxy": "{{upstreams https 9443}}"
+    }
+  },
+  {
+    "Id": "a2", "Names": ["/whoami"], "Image": "traefik/whoami", "State": "running",
+    "Labels": {
+      "caddy": "whoami.example.com",
+      "caddy.reverse_proxy": "{{upstreams 80}}",
+      "caddy.tls": "internal"
+    }
+  },
+  {
+    "Id": "a3", "Names": ["/multi"], "Image": "example/multi", "State": "running",
+    "Labels": {
+      "caddy": "a.example.com, b.example.com",
+      "caddy.reverse_proxy": "{{upstreams}}"
+    }
+  },
+  {
+    "Id": "a4", "Names": ["/snip"], "Image": "example/snip", "State": "running",
+    "Labels": {
+      "caddy_0": "(auth)",
+      "caddy_0.forward_auth": "authelia:9091",
+      "caddy_1": "app.example.com",
+      "caddy_1.import": "auth",
+      "caddy_1.reverse_proxy": "192.0.2.5:8080"
+    }
+  },
+  {
+    "Id": "a5", "Names": ["/globals"], "Image": "example/globals", "State": "running",
+    "Labels": {"caddy": "", "caddy.email": "admin@example.com"}
+  },
+  {
+    "Id": "a6", "Names": ["/stopped"], "Image": "example/stopped", "State": "exited",
+    "Labels": {"caddy": "old.example.com", "caddy.reverse_proxy": "{{upstreams 80}}"}
+  },
+  {
+    "Id": "a7", "Names": ["/plain"], "Image": "example/plain", "State": "running",
+    "Labels": {"com.docker.compose.project": "stacks"}
+  }
+]

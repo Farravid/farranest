@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/proxy"
@@ -116,5 +117,40 @@ func TestStatusListsEveryProxyKind(t *testing.T) {
 	}
 	if !kinds["docker"] || !kinds["systemd"] {
 		t.Fatalf("%v", kinds)
+	}
+}
+
+// The label adapters switch on by themselves when a container carries their
+// labels, unless a person switched the provider off.
+func TestAutoEnableLabelAdapters(t *testing.T) {
+	r := newRunner(t)
+	labels := map[string]string{}
+	r.ProxyDeps.Containers = func(context.Context) ([]dockerapi.Container, error) {
+		return []dockerapi.Container{{Names: []string{"/app"}, State: "running", Labels: labels}}, nil
+	}
+	on := func(k proxy.Kind) bool {
+		for _, st := range r.Status() {
+			if st.Kind == string(k) {
+				return st.Enabled
+			}
+		}
+		t.Fatalf("no card for %s", k)
+		return false
+	}
+	if on(proxy.CaddyLabels) || on(proxy.TraefikLabels) {
+		t.Fatal("no labels: both stay off")
+	}
+	labels["caddy_0"] = "app.example.com"
+	labels["traefik.http.routers.app.rule"] = "Host(`app.example.com`)"
+	if !on(proxy.CaddyLabels) || !on(proxy.TraefikLabels) {
+		t.Fatal("labels seen: both switch on")
+	}
+	for _, k := range []proxy.Kind{proxy.CaddyLabels, proxy.TraefikLabels} {
+		if _, err := r.DB.Exec(`INSERT INTO ignored(resource,ref,at) VALUES('provider',?,0)`, string(k)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if on(proxy.CaddyLabels) || on(proxy.TraefikLabels) {
+		t.Fatal("ignored providers stay off")
 	}
 }

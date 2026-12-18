@@ -55,9 +55,16 @@ func New(c Conf, d Deps) (Source, error) {
 	if d.ReadFile == nil {
 		d.ReadFile = os.ReadFile
 	}
+	if (c.Kind == CaddyLabels || c.Kind == TraefikLabels) && d.Containers == nil {
+		return nil, fmt.Errorf("proxy: %s needs Docker access", c.Kind)
+	}
 	switch c.Kind {
 	case Caddyfile:
 		return caddyfile{path: c.Endpoint, readFile: d.ReadFile}, nil
+	case CaddyLabels:
+		return caddyLabels{containers: d.Containers}, nil
+	case TraefikLabels:
+		return traefikLabels{containers: d.Containers}, nil
 	case TraefikAPI:
 		return traefikAPI{base: strings.TrimRight(c.Endpoint, "/"), http: d.HTTP}, nil
 	case NPM:

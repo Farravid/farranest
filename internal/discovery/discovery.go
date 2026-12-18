@@ -359,7 +359,7 @@ func (r *Runner) providers() []Provider {
 		}
 		pc := proxy.Conf{Kind: k, Endpoint: c.Endpoint, User: c.User}
 		pc.Secret = r.Settings.Reveal(c.Secret)
-		src, err := proxy.New(pc, r.ProxyDeps)
+		src, err := proxy.New(pc, r.proxyDeps())
 		out = append(out, &proxyProvider{kind: k, src: src, err: err})
 	}
 	if r.enabled("systemd", s.Discovery.Systemd.Enabled, s.Discovery.Systemd.Endpoint) {
@@ -377,18 +377,49 @@ func (r *Runner) proxyConf(d settings.Discovery, k proxy.Kind) settings.ProxyCon
 	return c
 }
 
-// enabled: a provider a person switched on, or a file-based one whose file is
-// mounted, unless a person switched it off (remembered as ignored). Proxies
+// proxyDeps is ProxyDeps with Docker as the default source of labels.
+func (r *Runner) proxyDeps() proxy.Deps {
+	d := r.ProxyDeps
+	if d.Containers == nil && r.Docker != nil {
+		d.Containers = r.Docker.Containers
+	}
+	return d
+}
+
+// seesLabels: some running container carries labels the label adapter of kind reads.
+func (r *Runner) seesLabels(kind string) bool {
+	list := r.proxyDeps().Containers
+	if list == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cs, err := list(ctx)
+	return err == nil && proxy.HasLabels(proxy.Kind(kind), cs)
+}
+
+// enabled: a provider a person switched on, or one that finds its input by
+// itself (a mounted Caddyfile or systemd directory, proxy labels on a
+// container), unless a person switched it off (remembered as ignored). Proxies
 // reached over HTTP need a person to give the address, so they never switch
 // on alone.
 func (r *Runner) enabled(kind string, on bool, endpoint string) bool {
 	if on {
 		return true
 	}
-	if kind != string(proxy.Caddyfile) && kind != "systemd" || endpoint == "" {
-		return false
-	}
-	if _, err := os.Stat(endpoint); err != nil {
+	switch kind {
+	case string(proxy.Caddyfile), "systemd":
+		if endpoint == "" {
+			return false
+		}
+		if _, err := os.Stat(endpoint); err != nil {
+			return false
+		}
+	case string(proxy.CaddyLabels), string(proxy.TraefikLabels):
+		if !r.seesLabels(kind) {
+			return false
+		}
+	default:
 		return false
 	}
 	var n int
