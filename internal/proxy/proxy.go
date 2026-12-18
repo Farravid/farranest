@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/farravid/farranest/internal/dockerapi"
 )
@@ -57,6 +58,10 @@ func New(c Conf, d Deps) (Source, error) {
 	switch c.Kind {
 	case Caddyfile:
 		return caddyfile{path: c.Endpoint, readFile: d.ReadFile}, nil
+	case TraefikAPI:
+		return traefikAPI{base: strings.TrimRight(c.Endpoint, "/"), http: d.HTTP}, nil
+	case NPM:
+		return &npm{base: strings.TrimRight(c.Endpoint, "/"), user: c.User, secret: c.Secret, http: d.HTTP}, nil
 	}
 	return nil, fmt.Errorf("proxy: unknown kind %q", c.Kind)
 }

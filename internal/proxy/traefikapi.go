@@ -1,0 +1,160 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// traefikAPI reads Traefik v3's runtime configuration from its API.
+//
+// Schema, from Traefik's source (v3.1):
+//   - routers:     https://github.com/traefik/traefik/blob/v3.1/pkg/api/handler_http.go
+//     and pkg/config/dynamic/http_config.go: name, provider, status, rule,
+//     service, middlewares, tls
+//   - services:    loadBalancer.servers[].url, name
+//   - middlewares: name, type (lower-cased: "forwardauth")
+//
+// Lists are paginated (per_page, page); the X-Next-Page response header is 1
+// on the last page (pkg/api/criterion.go, func pagination).
+// API overview: https://doc.traefik.io/traefik/operations/api/
+type traefikAPI struct {
+	base string
+	http *http.Client
+}
+
+type traefikRouter struct {
+	Name        string          `json:"name"`
+	Rule        string          `json:"rule"`
+	Service     string          `json:"service"`
+	Middlewares []string        `json:"middlewares"`
+	Status      string          `json:"status"`
+	TLS         json.RawMessage `json:"tls"`
+}
+
+type traefikService struct {
+	Name         string `json:"name"`
+	LoadBalancer struct {
+		Servers []struct {
+			URL string `json:"url"`
+		} `json:"servers"`
+	} `json:"loadBalancer"`
+}
+
+type traefikMiddleware struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+const traefikPerPage = 100
+
+var traefikHostRule = regexp.MustCompile("Host\\(([^)]*)\\)")
+var traefikQuoted = regexp.MustCompile("[`\"]([^`\"]+)[`\"]")
+
+func (t traefikAPI) Routes(ctx context.Context) ([]Route, error) {
+	var routers []traefikRouter
+	var services []traefikService
+	var middlewares []traefikMiddleware
+	for path, dst := range map[string]any{
+		"/api/http/routers":     &routers,
+		"/api/http/services":    &services,
+		"/api/http/middlewares": &middlewares,
+	} {
+		if err := t.list(ctx, path, dst); err != nil {
+			return nil, err
+		}
+	}
+	upstream := map[string]string{}
+	for _, s := range services {
+		if len(s.LoadBalancer.Servers) > 0 {
+			upstream[s.Name] = s.LoadBalancer.Servers[0].URL
+		}
+	}
+	auth := map[string]bool{}
+	for _, m := range middlewares {
+		auth[m.Name] = strings.EqualFold(m.Type, "forwardauth")
+	}
+
+	var out []Route
+	seen := map[string]bool{}
+	for _, r := range routers {
+		if r.Status == "disabled" {
+			continue
+		}
+		rt := Route{Scheme: "http", Upstream: upstream[r.Service]}
+		if len(r.TLS) > 0 && string(r.TLS) != "null" {
+			rt.Scheme = "https"
+		}
+		for _, m := range r.Middlewares {
+			if auth[m] || auth[m+"@"+providerOf(r.Name)] {
+				rt.Protected = true
+			}
+		}
+		if name, ok := strings.CutSuffix(r.Service, "@docker"); ok && rt.Upstream != "" {
+			rt.Container = name
+		}
+		for _, host := range traefikHosts(r.Rule) {
+			if seen[host] {
+				continue
+			}
+			seen[host] = true
+			rt.Host = host
+			out = append(out, rt)
+		}
+	}
+	return out, nil
+}
+
+func providerOf(qualified string) string {
+	_, p, _ := strings.Cut(qualified, "@")
+	return p
+}
+
+// traefikHosts returns the hosts of every Host(`a`, `b`) in a router rule.
+func traefikHosts(rule string) []string {
+	var hosts []string
+	for _, m := range traefikHostRule.FindAllStringSubmatch(rule, -1) {
+		for _, q := range traefikQuoted.FindAllStringSubmatch(m[1], -1) {
+			if !strings.Contains(q[1], "*") {
+				hosts = append(hosts, q[1])
+			}
+		}
+	}
+	return hosts
+}
+
+// list appends every page of path to dst, a pointer to a slice.
+func (t traefikAPI) list(ctx context.Context, path string, dst any) error {
+	var all []json.RawMessage
+	for page := 1; page <= 100; page++ {
+		q := url.Values{"page": {strconv.Itoa(page)}, "per_page": {strconv.Itoa(traefikPerPage)}}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, t.base+path+"?"+q.Encode(), nil)
+		if err != nil {
+			return err
+		}
+		resp, err := t.http.Do(req)
+		if err != nil {
+			return fmt.Errorf("traefik %s: %w", path, err)
+		}
+		var items []json.RawMessage
+		err = json.NewDecoder(resp.Body).Decode(&items)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("traefik %s: %s", path, resp.Status)
+		}
+		if err != nil {
+			return fmt.Errorf("traefik %s: %w", path, err)
+		}
+		all = append(all, items...)
+		if resp.Header.Get("X-Next-Page") == "1" || resp.Header.Get("X-Next-Page") == "" {
+			b, _ := json.Marshal(all)
+			return json.Unmarshal(b, dst)
+		}
+	}
+	return fmt.Errorf("traefik %s: more than 100 pages", path)
+}

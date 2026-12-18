@@ -1,0 +1,60 @@
+[
+  {
+    "entryPoints": ["websecure"],
+    "middlewares": ["authelia@docker"],
+    "service": "grafana@docker",
+    "rule": "Host(`grafana.apps.home.arpa`)",
+    "tls": {"options": "default"},
+    "status": "enabled",
+    "using": ["websecure"],
+    "name": "grafana@docker",
+    "provider": "docker"
+  },
+  {
+    "entryPoints": ["websecure"],
+    "service": "jellyfin@docker",
+    "rule": "Host(`jellyfin.home.arpa`) || Host(`cine.home.arpa`)",
+    "tls": {"options": "default"},
+    "status": "enabled",
+    "using": ["websecure"],
+    "name": "jellyfin@docker",
+    "provider": "docker"
+  },
+  {
+    "entryPoints": ["web"],
+    "middlewares": ["headers@file"],
+    "service": "wiki@file",
+    "rule": "Host(`wiki.home.arpa`)",
+    "status": "enabled",
+    "using": ["web"],
+    "name": "wiki@file",
+    "provider": "file"
+  },
+  {
+    "entryPoints": ["web"],
+    "rule": "Host(`orphan.home.arpa`)",
+    "status": "enabled",
+    "using": ["web"],
+    "name": "orphan@file",
+    "provider": "file"
+  },
+  {
+    "entryPoints": ["web"],
+    "service": "old@docker",
+    "rule": "Host(`old.home.arpa`)",
+    "error": ["the service \"old@docker\" does not exist"],
+    "status": "disabled",
+    "name": "old@docker",
+    "provider": "docker"
+  },
+  {
+    "entryPoints": ["traefik"],
+    "service": "api@internal",
+    "rule": "PathPrefix(`/api`)",
+    "priority": 2147483646,
+    "status": "enabled",
+    "using": ["traefik"],
+    "name": "api@internal",
+    "provider": "internal"
+  }
+]
