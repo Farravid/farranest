@@ -23,8 +23,8 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/caller"
-	"github.com/farravid/farranest/internal/chat"
 	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilotgate"
 )
@@ -515,7 +515,7 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 		case t.container != "":
 			can = append(can, "el contenedor "+t.container+" (run_runbook «reiniciar» con target)")
 		case t.task != "":
-			can = append(can, fmt.Sprintf("el remedio «%s» de la máquina %d, taskId %d: %s (run_task; es un script hecho para esto, y no repara nada más)", t.task, t.machineID, t.taskID, chat.Wrap("título del remedio", t.name)))
+			can = append(can, fmt.Sprintf("el remedio «%s» de la máquina %d, taskId %d: %s (run_task; es un script hecho para esto, y no repara nada más)", t.task, t.machineID, t.taskID, llm.Wrap("título del remedio", t.name)))
 		default:
 			can = append(can, fmt.Sprintf("la unidad %s de la máquina %d (restart_unit)", t.unit, t.machineID))
 		}
@@ -545,7 +545,7 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 	}
 	b.WriteString("\nCada incidencia como la da get_incident (con las últimas líneas de log):\n")
 	for _, in := range incs {
-		b.WriteString(chat.Wrap(fmt.Sprintf("incidencia %d", in.ID), string(in.raw)) + "\n")
+		b.WriteString(llm.Wrap(fmt.Sprintf("incidencia %d", in.ID), string(in.raw)) + "\n")
 	}
 	return b.String()
 }

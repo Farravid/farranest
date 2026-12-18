@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/chat"
+	"github.com/farravid/farranest/internal/llm"
 )
 
 // ChatProvider is the demo's scripted model: it picks tools by keywords in
@@ -35,7 +36,7 @@ func ProbeAI(_ context.Context, base string) ([]string, error) {
 	return nil, errors.New("connection refused")
 }
 
-func (ChatProvider) Stream(ctx context.Context, r chat.Request, onText func(string)) (chat.Msg, error) {
+func (ChatProvider) Stream(ctx context.Context, r llm.Request, onText func(string)) (llm.Msg, error) {
 	q, results := lastTurn(r.Messages)
 	avail := map[string]bool{}
 	for _, t := range r.Tools {
@@ -43,7 +44,7 @@ func (ChatProvider) Stream(ctx context.Context, r chat.Request, onText func(stri
 	}
 	text, calls := chatPlan(q, results, avail, r.Tools == nil)
 	if avail["ping_farranest"] { // Ajustes → IA, «Probar»
-		text, calls = "Prueba.", []chat.ToolCall{newCall("ping_farranest", map[string]any{})}
+		text, calls = "Prueba.", []llm.ToolCall{newCall("ping_farranest", map[string]any{})}
 	}
 	words := strings.SplitAfter(text, " ")
 	for i, w := range words {
@@ -53,15 +54,15 @@ func (ChatProvider) Stream(ctx context.Context, r chat.Request, onText func(stri
 		if i < len(words)-1 {
 			select {
 			case <-ctx.Done():
-				return chat.Msg{Role: "assistant", Text: strings.Join(words[:i+1], "")}, ctx.Err()
+				return llm.Msg{Role: "assistant", Text: strings.Join(words[:i+1], "")}, ctx.Err()
 			case <-time.After(time.Duration(20+(i*7)%20) * time.Millisecond):
 			}
 		}
 	}
-	return chat.Msg{Role: "assistant", Text: text, Calls: calls}, nil
+	return llm.Msg{Role: "assistant", Text: text, Calls: calls}, nil
 }
 
-func lastTurn(msgs []chat.Msg) (string, []chatResult) {
+func lastTurn(msgs []llm.Msg) (string, []chatResult) {
 	start := -1
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if msgs[i].Role == "user" {
@@ -102,9 +103,9 @@ func hasAny(s string, words ...string) bool {
 	return false
 }
 
-func newCall(name string, args map[string]any) chat.ToolCall {
+func newCall(name string, args map[string]any) llm.ToolCall {
 	b, _ := json.Marshal(args)
-	return chat.ToolCall{ID: fmt.Sprintf("demo_%d", callSeq.Add(1)), Name: name, Args: b}
+	return llm.ToolCall{ID: fmt.Sprintf("demo_%d", callSeq.Add(1)), Name: name, Args: b}
 }
 
 func findResult(rs []chatResult, name string) *chatResult {
@@ -121,7 +122,7 @@ func noPermission(what string) string {
 }
 
 // plan decides the next step of the scripted conversation.
-func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool) (string, []chat.ToolCall) {
+func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool) (string, []llm.ToolCall) {
 	q := normQ(question)
 	need := func(names ...string) bool {
 		for _, n := range names {
@@ -145,9 +146,9 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 				return noPermission("reiniciar contenedores"), nil
 			}
 			return "He encontrado " + name + ". Te propongo reiniciarlo; Farranest abre antes una ventana de mantenimiento corta y comprueba después que queda sano. Confírmalo en la tarjeta.",
-				[]chat.ToolCall{newCall("restart_container", map[string]any{"container": id})}
+				[]llm.ToolCall{newCall("restart_container", map[string]any{"container": id})}
 		}
-		return "Busco ese contenedor…", []chat.ToolCall{newCall("list_containers", map[string]any{})}
+		return "Busco ese contenedor…", []llm.ToolCall{newCall("list_containers", map[string]any{})}
 
 	case hasAny(q, "log"):
 		if r := findResult(rs, "container_logs"); r != nil || last {
@@ -164,9 +165,9 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 			if !need("container_logs") {
 				return noPermission("leer logs"), nil
 			}
-			return "Leo las últimas líneas de " + name + "…", []chat.ToolCall{newCall("container_logs", map[string]any{"container": id, "lines": 50})}
+			return "Leo las últimas líneas de " + name + "…", []llm.ToolCall{newCall("container_logs", map[string]any{"container": id, "lines": 50})}
 		}
-		return "Busco el contenedor…", []chat.ToolCall{newCall("list_containers", map[string]any{})}
+		return "Busco el contenedor…", []llm.ToolCall{newCall("list_containers", map[string]any{})}
 
 	case hasAny(q, "actualiz", "version", "riesgo", "update"):
 		if r := findResult(rs, "get_update"); r != nil {
@@ -177,7 +178,7 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 		}
 		if r := findResult(rs, "list_containers"); r != nil {
 			if id, name := matchContainer(q, r.data); id != "" && !last {
-				return "Miro los detalles de la actualización de " + name + "…", []chat.ToolCall{newCall("get_update", map[string]any{"container": id})}
+				return "Miro los detalles de la actualización de " + name + "…", []llm.ToolCall{newCall("get_update", map[string]any{"container": id})}
 			}
 			return "No encuentro ese contenedor. Dime su nombre tal como aparece en Actualizaciones.", nil
 		}
@@ -185,27 +186,27 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 			return "No he podido consultar las actualizaciones.", nil
 		}
 		if hasAny(q, "riesgo", "explica", "seguro", "que cambia") {
-			return "Busco ese contenedor…", []chat.ToolCall{newCall("list_containers", map[string]any{})}
+			return "Busco ese contenedor…", []llm.ToolCall{newCall("list_containers", map[string]any{})}
 		}
-		return "Miro qué actualizaciones hay…", []chat.ToolCall{newCall("list_updates", map[string]any{})}
+		return "Miro qué actualizaciones hay…", []llm.ToolCall{newCall("list_updates", map[string]any{})}
 
 	case hasAny(q, "maquina", "gpu", "cpu", "temperatura", "memoria", "ram", "disco", "torre", "atlas", "portatil"):
 		if r := findResult(rs, "list_machines"); r != nil || last {
 			return machinesAnswer(r), nil
 		}
-		return "Miro tus máquinas…", []chat.ToolCall{newCall("list_machines", map[string]any{})}
+		return "Miro tus máquinas…", []llm.ToolCall{newCall("list_machines", map[string]any{})}
 
 	case hasAny(q, "incidencia", "caido", "cae", "falla", "fallo", "alerta", "problema", "roto", "error"):
 		if r := findResult(rs, "list_incidents"); r != nil || last {
 			return incidentsAnswer(r), nil
 		}
-		return "Miro las incidencias abiertas…", []chat.ToolCall{newCall("list_incidents", map[string]any{})}
+		return "Miro las incidencias abiertas…", []llm.ToolCall{newCall("list_incidents", map[string]any{})}
 
 	case hasAny(q, "estado", "servicio", "como va", "como esta", "resumen", "todo bien", "funciona", "hola"):
 		if s := findResult(rs, "uptime_summary"); s != nil || last {
 			return statusAnswer(s, findResult(rs, "list_services")), nil
 		}
-		return "Echo un vistazo a tus servicios…", []chat.ToolCall{newCall("uptime_summary", map[string]any{}), newCall("list_services", map[string]any{})}
+		return "Echo un vistazo a tus servicios…", []llm.ToolCall{newCall("uptime_summary", map[string]any{}), newCall("list_services", map[string]any{})}
 	}
 	return "Soy el asistente de Farranest (modo demo). Puedo:\n" +
 		"- contarte cómo están tus servicios y las incidencias abiertas;\n" +

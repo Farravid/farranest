@@ -68,7 +68,7 @@ func (g aiGate) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // Allow is the same gate for a client that makes its own connections, asked
-// before it starts (the Claude Code CLI, chat.Gate).
+// before it starts (the Claude Code CLI, llm.Gate).
 func (g aiGate) Allow(rawURL string) error {
 	u, err := url.Parse(rawURL)
 	if err != nil {

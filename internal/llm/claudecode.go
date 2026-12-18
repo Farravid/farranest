@@ -1,4 +1,4 @@
-package chat
+package llm
 
 import (
 	"bufio"
@@ -25,7 +25,7 @@ var ClaudeBin = "claude"
 
 // Gate is the AI gate for a client that makes its own connections: the CLI
 // doesn't use Farranest's HTTP client, so Farranest asks before starting it (airgap
-// mode and «Conexiones salientes»).
+// mode and «Outgoing connections»).
 type Gate interface{ Allow(rawURL string) error }
 
 const claudeAPI = "https://api.anthropic.com"
@@ -53,7 +53,7 @@ var (
 // The CLI has no history of messages: an answer after tool results gets
 // the conversation as one delimited text.
 type claudeCode struct {
-	cfg Config
+	cfg Conn
 	c   *http.Client
 }
 

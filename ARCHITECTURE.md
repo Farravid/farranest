@@ -2492,7 +2492,7 @@ así que el modelo tiene que contestar.
   actor `agente:<id>` (en la auditoría cuenta como sistema) y solo los permisos
   del perfil (`Profile.Scopes`: `read`, más `logs` en actualizaciones y
   vigilante). Lo leído llega al modelo envuelto como dato no confiable
-  (`chat.Wrap`).
+  (`llm.Wrap`).
 - **Comprobación.** `Call.Check(respuesta, herramientas usadas)` revisa la
   respuesta final antes de aceptarla: si devuelve texto, se le manda al modelo
   como un paso más, una sola vez y solo si quedan pasos con herramientas (la
@@ -2709,7 +2709,7 @@ Claude de la persona en vez de una clave de la consola. La «clave» es el token
 (dura un año); no lleva URL base y el modelo es un alias del CLI (`sonnet` por
 defecto en la página, `opus`, `haiku`) o un nombre completo.
 
-Es un `chat.Provider` más (`internal/chat/claudecode.go`), así que sirve a los
+Es un `llm.Provider` más (`internal/llm/claudecode.go`), así que sirve a los
 tres caminos sin tocarlos: los modos sin herramientas (una respuesta sin
 herramientas), el bucle de los agentes y el chat del asistente. Cada `Stream` es
 **una respuesta del modelo**, como con los otros proveedores:

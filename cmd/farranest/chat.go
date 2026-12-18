@@ -20,6 +20,7 @@ import (
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/httpapi"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
@@ -29,18 +30,18 @@ import (
 )
 
 type chatDeps struct {
-	cfg   *config.Config
-	st    *store.Store
-	set   *settings.Service
+	cfg    *config.Config
+	st     *store.Store
+	set    *settings.Service
 	agents *agentes.Runner
-	out   *outbound.Registry
-	fl    *fleet.Fleet
-	doer  caller.Doer
-	mcp   *mcp.Server
-	hub   *events.Hub
-	audit *audit.Log
-	rev   *review.Store
-	log   *slog.Logger
+	out    *outbound.Registry
+	fl     *fleet.Fleet
+	doer   caller.Doer
+	mcp    *mcp.Server
+	hub    *events.Hub
+	audit  *audit.Log
+	rev    *review.Store
+	log    *slog.Logger
 }
 
 // newChat wires phase 6 (ARCHITECTURE.md, «Chat») and returns
@@ -49,7 +50,7 @@ func newChat(ctx context.Context, d chatDeps) []httpapi.Route {
 	set := d.set
 	svc := &chat.Service{DB: d.st.DB, Tools: d.mcp, Publish: d.hub.Publish, Log: d.log, Agents: d.agents.Store}
 	// The chat uses the asistente's connection.
-	svc.Provider = func() (chat.Provider, chat.Info) { return chatProvider(d, d.agents.Endpoint("asistente")) }
+	svc.Provider = func() (llm.Provider, chat.Info) { return chatProvider(d, d.agents.Endpoint("asistente")) }
 
 	stats := &chat.StatsReader{Client: gatedAI(d.out, 5*time.Second)}
 	svc.Stats = func(ctx context.Context) *chat.ServerStats {
@@ -214,7 +215,7 @@ func aiTester(d chatDeps) func(context.Context, settings.AIConn) settings.AITest
 
 // chatProvider is the chat's client for endpoint a (key sealed), or nil with
 // the reason: off, not configured, or outside the network in airgap mode.
-func chatProvider(d chatDeps, a perfiles.Endpoint) (chat.Provider, chat.Info) {
+func chatProvider(d chatDeps, a perfiles.Endpoint) (llm.Provider, chat.Info) {
 	info := chat.Info{Provider: a.Provider, Model: a.Model}
 	if a.Default {
 		info.Source = d.set.Get().AI.Source
@@ -232,11 +233,16 @@ func chatProvider(d chatDeps, a perfiles.Endpoint) (chat.Provider, chat.Info) {
 		info.Reason = "airgap"
 		return nil, info
 	}
-	info.Enabled = true
 	if d.cfg.Demo {
-		info.Provider = "demo"
+		info.Enabled, info.Provider = true, "demo"
 		return demo.ChatProvider{}, info
 	}
-	return chat.NewProvider(chat.Config{Provider: a.Provider, BaseURL: a.BaseURL, Model: a.Model, Key: d.set.Reveal(a.Key)},
-		gatedAI(d.out, perfiles.Timeout("asistente", "chat"))), info
+	p, err := llm.New(llm.Conn{Provider: a.Provider, BaseURL: a.BaseURL, Model: a.Model, Key: d.set.Reveal(a.Key)},
+		gatedAI(d.out, perfiles.Timeout("asistente", "chat")))
+	if err != nil {
+		info.Reason = "not_configured"
+		return nil, info
+	}
+	info.Enabled = true
+	return p, info
 }
