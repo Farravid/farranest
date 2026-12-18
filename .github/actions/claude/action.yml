@@ -1,0 +1,37 @@
+name: Run Claude
+description: >
+  The only place that knows which AI provider runs the maintenance workflows.
+  To change provider (for example a local model), change this file and the
+  token input the callers pass; the workflows themselves stay as they are.
+
+inputs:
+  token:
+    description: Provider credential (today, CLAUDE_CODE_OAUTH_TOKEN).
+    required: true
+  prompt:
+    description: Instructions for the agent. Leave empty for @claude mention mode.
+    default: ""
+  claude_args:
+    description: Extra CLI arguments, mainly --allowedTools and --max-turns.
+    default: ""
+  github_token:
+    description: Token the agent uses for the GitHub API and git.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Git identity
+      shell: bash
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+    - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+      with:
+        claude_code_oauth_token: ${{ inputs.token }}
+        github_token: ${{ inputs.github_token }}
+        prompt: ${{ inputs.prompt }}
+        claude_args: ${{ inputs.claude_args }}
+        display_report: "false"

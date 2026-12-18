@@ -1,0 +1,76 @@
+name: Bug report
+description: Something in Farranest does not work as it should.
+labels: ["bug", "triage:needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the open issues first. Do not paste secrets: remove API keys, tokens, cookies and passwords from anything you attach.
+  - type: input
+    id: version
+    attributes:
+      label: Farranest version
+      description: Footer of the web UI, or `farranest --version`. For `:edge` images, give the `sha-` tag.
+      placeholder: v0.3.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - Docker Compose (from the README)
+        - docker run
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: proxy
+    attributes:
+      label: Reverse proxy in front of it
+      options:
+        - None (direct port)
+        - Caddy
+        - Traefik
+        - Nginx Proxy Manager
+        - Nginx
+        - Cloudflare Tunnel or similar
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Host OS and architecture
+      placeholder: Debian 13, arm64
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Output of `docker compose logs farranest`, and of `journalctl -u farranest-agent` if an agent is involved. Remove secrets first.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and found no duplicate.
+          required: true
+        - label: I removed secrets from everything I pasted.
+          required: true
