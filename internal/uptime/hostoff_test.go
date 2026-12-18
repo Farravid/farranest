@@ -34,7 +34,7 @@ func newMachinePair(t *testing.T, te *testEngine, power *string) (machine, web i
 }
 
 func badGateway() Observation {
-	return Observation{At: time.Now(), Outcome: OutcomeFail, Message: "Responde 502 (Bad Gateway); se esperaba 200-499"}
+	return Observation{At: time.Now(), Outcome: OutcomeFail, Message: "Answers 502 (Bad Gateway); expected 200-499"}
 }
 
 // orion shuts down: llama-server stops before the agent's silence makes the

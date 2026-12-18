@@ -133,7 +133,7 @@ TimeoutStartSec=infinity
 WantedBy=multi-user.target
 `
 	if svc != wantSvc || trig != "" || ext != "" {
-		t.Errorf("al arrancar: %q %q\n%s", trig, ext, svc)
+		t.Errorf("at boot: %q %q\n%s", trig, ext, svc)
 	}
 
 	d.Schedule = "path /srv/drop/incoming"
@@ -394,7 +394,7 @@ func TestTasksApplyLifecycle(t *testing.T) {
 	}
 	for _, f := range []string{"beets-import.sh", "beets-import.json", "farranest-task-beets-import.service", "farranest-task-beets-import.timer"} {
 		if _, err := os.Stat(filepath.Join(ts.Dir, f)); err != nil {
-			t.Errorf("falta %s", f)
+			t.Errorf("missing %s", f)
 		}
 	}
 	if fi, _ := os.Stat(filepath.Join(ts.Dir, "beets-import.sh")); fi.Mode().Perm() != 0o750 {
@@ -506,7 +506,7 @@ func TestPolkitWithTasks(t *testing.T) {
 	on := PolkitRules(cfg, "farranest-agent")
 	for _, want := range []string{`"org.freedesktop.systemd1.manage-unit-files"`, `"org.freedesktop.systemd1.reload-daemon"`, "implies manage-units"} {
 		if !strings.Contains(on, want) {
-			t.Errorf("falta %q en:\n%s", want, on)
+			t.Errorf("missing %q in:\n%s", want, on)
 		}
 	}
 }
@@ -568,7 +568,7 @@ func TestJobsReportsTasksAndHandTimers(t *testing.T) {
 func TestJobsReportsPathBootAndManual(t *testing.T) {
 	ts, _ := newTestTasks(t)
 	man := sampleTask()
-	man.Name, man.Title, man.Schedule = "rotar-clave", "Rotar la clave de restic", "manual"
+	man.Name, man.Title, man.Schedule = "rotate-key", "Rotate the restic key", "manual"
 	apply(t, ts, man)
 	var started string
 	j := &Jobs{Cfg: ts.Cfg, Root: t.TempDir(), Now: nowFixed, Tasks: ts.ByService,
@@ -596,7 +596,7 @@ func TestJobsReportsPathBootAndManual(t *testing.T) {
 		t.Errorf("folder: %+v", p)
 	}
 	if b := got["systemd:mesh-rejoin.service"]; b.Kind != "task" || b.Schedule != "boot" || b.Title != "Recreate mesh-node" {
-		t.Errorf("al arrancar: %+v", b)
+		t.Errorf("at boot: %+v", b)
 	}
 	if m := got["task:rotate-key"]; m.Schedule != "manual" || !m.Runnable || m.Next != 0 {
 		t.Errorf("a mano: %+v", m)

@@ -373,7 +373,7 @@ func TestCheck(t *testing.T) {
 	}{
 		{`{"resumen":"x","causa":"desconocida","confianza":"alta"}`, nil, true},
 		{`{"resumen":"x","causa":"Desconocida.","confianza":"baja"}`, nil, true},
-		{`{"resumen":"x","causa":"disco lleno","confianza":"baja"}`, nil, true},
+		{`{"resumen":"x","causa":"disk full","confianza":"baja"}`, nil, true},
 		{`{"resumen":"x","causa":"desconocida","confianza":"baja"}`, []string{"container_logs"}, false},
 		{`{"resumen":"x","causa":"gluetun","confianza":"alta"}`, nil, false},
 		{`no es JSON`, nil, false},
@@ -442,7 +442,7 @@ func TestFollowUpActs(t *testing.T) {
 			r, err := c.Act("run_runbook", map[string]any{"runbookId": "reiniciar", "target": target}) // spanish:ok runbook id
 			reqs, errs = append(reqs, r), append(errs, err)
 		}
-		return perfiles.Reply{Model: "qwen", Text: `{"resumen":"sigue sin red","causa":"vpn","confianza":"media"}`}
+		return perfiles.Reply{Model: "qwen", Text: `{"resumen":"still no network","causa":"vpn","confianza":"media"}`}
 	})
 	v.Opened(ctx, 1)
 	v.Flush(ctx)

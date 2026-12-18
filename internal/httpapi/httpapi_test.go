@@ -105,7 +105,7 @@ func (c *client) do(method, path string, body any, withCSRF bool) (*http.Respons
 
 func (c *client) setup() {
 	c.t.Helper()
-	resp, out := c.do("POST", "/api/v1/setup/admin", map[string]string{"username": "sam", "password": "una frase bastante larga", "language": "es"}, false)
+	resp, out := c.do("POST", "/api/v1/setup/admin", map[string]string{"username": "sam", "password": "a fairly long phrase", "language": "es"}, false)
 	if resp.StatusCode != 201 {
 		c.t.Fatalf("setup: %d %v", resp.StatusCode, out)
 	}
@@ -128,7 +128,7 @@ func TestSetupGateAndSecurityHeaders(t *testing.T) {
 		t.Fatalf("weak password: %d %v", resp.StatusCode, out)
 	}
 	c.setup()
-	if resp, _ := c.do("POST", "/api/v1/setup/admin", map[string]string{"username": "otro", "password": "una frase bastante larga"}, false); resp.StatusCode != 409 {
+	if resp, _ := c.do("POST", "/api/v1/setup/admin", map[string]string{"username": "other", "password": "a fairly long phrase"}, false); resp.StatusCode != 409 {
 		t.Fatalf("second setup must be refused: %d", resp.StatusCode)
 	}
 	_, out = c.do("GET", "/api/v1/bootstrap", nil, false)
@@ -173,7 +173,7 @@ func TestLoginRateLimit(t *testing.T) {
 			t.Fatalf("attempt %d: %d %v", i, resp.StatusCode, out)
 		}
 	}
-	resp, out := c.do("POST", "/api/v1/auth/login", map[string]string{"username": "sam", "password": "una frase bastante larga"}, false)
+	resp, out := c.do("POST", "/api/v1/auth/login", map[string]string{"username": "sam", "password": "a fairly long phrase"}, false)
 	if resp.StatusCode != 429 || out["retryAfter"] == nil {
 		t.Fatalf("locked account must answer 429 even with the right password: %d %v", resp.StatusCode, out)
 	}

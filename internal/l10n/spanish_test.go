@@ -35,7 +35,7 @@ var spanishAllowed = []string{
 var (
 	accentRe = regexp.MustCompile(`[áéíóúñÁÉÍÓÚÑ¿¡]`)
 	// Words that alone give Spanish away (no accent to catch them).
-	strongRe = regexp.MustCompile(`(?i)\b(fusionado|fallaron|fallo|contenedor(es)?|servicios?|copias?|fotos|archivos|comprobaci[oó]n(es)?|avisos?|propuestas?|archivar|archivado|m[aá]quinas?|desconocidos?|reinicia[rd]?o?|guardad[oa]s?|borrad[oa]s?|actualizaci[oó]n(es)?|multimedia|dom[oó]tica|vigilados?|ninguno|ninguna|sin monitores|restauraciones|piloto|tarea|tareas)\b`)
+	strongRe = regexp.MustCompile(`(?i)\b(fusionado|fallaron|fallo|disco|discos|contenedor(es)?|servicios?|copias?|fotos|archivos|comprobaci[oó]n(es)?|avisos?|propuestas?|archivar|archivado|m[aá]quinas?|desconocidos?|reinicia[rd]?o?|guardad[oa]s?|borrad[oa]s?|actualizaci[oó]n(es)?|multimedia|dom[oó]tica|vigilados?|ninguno|ninguna|sin monitores|restauraciones|piloto|tarea|tareas)\b`)
 	wordRe   = regexp.MustCompile(`(?i)\b(el|la|los|las|del|que|una|unos|por|para|con|sin|ya|hay|está|están|pero|cuando|este|esta|esto|sus|se|al|lo|nada|todo|tiene|puede|falta|si|no hay|desde|hasta)\b`)
 )
 
@@ -55,7 +55,7 @@ func spanish(s string) bool {
 	for _, m := range wordRe.FindAllString(s, -1) {
 		seen[strings.ToLower(m)] = true
 	}
-	return len(seen) >= 3
+	return len(seen) >= 2
 }
 
 func TestNoSpanishOutsideCatalog(t *testing.T) {

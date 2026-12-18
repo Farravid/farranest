@@ -67,7 +67,7 @@ func (d *Discoverer) Once(ctx context.Context) bool {
 		}
 		if err := d.Apply(ctx, c, m); err != nil {
 			if d.Log != nil {
-				d.Log.Warn("no se pudo activar la IA encontrada", "base", c.Base, "err", err)
+				d.Log.Warn("could not turn on the AI that was found", "base", c.Base, "err", err)
 			}
 			return false
 		}

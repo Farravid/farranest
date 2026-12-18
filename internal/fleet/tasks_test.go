@@ -131,11 +131,11 @@ func TestTasksNeedAgentWithTriggers(t *testing.T) {
 	f.applyInventoryLocked(f.ms[id], agentproto.Inventory{OS: "linux", Features: []string{agentproto.FeatureTaskTriggers}})
 	for _, d := range []agentproto.TaskDef{mounts, boot} {
 		if _, err := f.CreateTask(ctx, id, d, "sam"); err != nil {
-			t.Errorf("%s con un agente nuevo: %v", d.Name, err)
+			t.Errorf("%s with a new agent: %v", d.Name, err)
 		}
 	}
 	if got := p.last(); len(got) != 3 || got[1].RequiresMounts[0] != "/mnt/storage" {
-		t.Fatalf("el agente recibe los montajes: %+v", got)
+		t.Fatalf("the agent receives the mounts: %+v", got)
 	}
 }
 

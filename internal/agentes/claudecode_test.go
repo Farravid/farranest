@@ -73,7 +73,7 @@ func claudeOut(s step) []byte {
 func claudeRunner(t *testing.T, d pilotgate.Decision) (*Runner, *fakeTools, *fakePilot) {
 	r, tools, pl, base := loopRunner(t, "openai", "http://127.0.0.1:1", d)
 	base.Conns = append(base.Conns, settings.AIConn{ID: "c2", Name: "Claude", Provider: perfiles.ClaudeCode, Model: "sonnet", Key: "tok"},
-		settings.AIConn{ID: "c3", Name: "Claude sin token", Provider: perfiles.ClaudeCode, Model: "sonnet"})
+		settings.AIConn{ID: "c3", Name: "Claude without token", Provider: perfiles.ClaudeCode, Model: "sonnet"})
 	if _, err := r.Store.Save(context.Background(), "vigilante", "", &perfiles.Model{Conn: "c2"}, perfiles.Propone, 0, "alex", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -155,8 +155,8 @@ func (airgap) Allow(string) error { return errors.New("outbound: blocked by airg
 func TestClaudeCodeRefused(t *testing.T) {
 	ctx := context.Background()
 	call := diagnose()
-	call.Fallback = func() string { return "por reglas" }
-	t.Run("sin token", func(t *testing.T) {
+	call.Fallback = func() string { return "by rules" }
+	t.Run("no token", func(t *testing.T) {
 		d := fakeClaude(t, []step{{text: answer}})
 		r, _, _ := claudeRunner(t, pilotgate.Decision{})
 		r.Store.Save(ctx, "vigilante", "", &perfiles.Model{Conn: "c3"}, perfiles.Propone, 0, "alex", "")
@@ -168,11 +168,11 @@ func TestClaudeCodeRefused(t *testing.T) {
 			t.Fatal("the CLI ran")
 		}
 		es, _ := r.Store.Activity(ctx, "vigilante", 1)
-		if es[0].Verdict != "por reglas" || !strings.Contains(es[0].Error, "token") {
+		if es[0].Verdict != "by rules" || !strings.Contains(es[0].Error, "token") {
 			t.Fatalf("%+v", es[0])
 		}
 	})
-	t.Run("modo aislado", func(t *testing.T) {
+	t.Run("airgap mode", func(t *testing.T) {
 		d := fakeClaude(t, []step{{text: answer}})
 		r, _, _ := claudeRunner(t, pilotgate.Decision{})
 		r.HTTP = func(time.Duration) *http.Client { return &http.Client{Transport: airgap{}} }

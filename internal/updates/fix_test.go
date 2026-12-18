@@ -74,7 +74,7 @@ func refs(t *testing.T) (upd.ImageRef, upd.ImageRef) {
 	return from, to
 }
 
-var goodAnswer = upd.FixAnswer{Explanation: "La 1.2.4 necesita CACHE_DIR.", Confidence: "medium",
+var goodAnswer = upd.FixAnswer{Explanation: "1.2.4 needs CACHE_DIR.", Confidence: "medium",
 	Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "      MODE: prod", Replace: "      MODE: prod\n      CACHE_DIR: /data/cache"}},
 	Env:   []upd.FixEnv{{File: "stacks/app/app.env", Key: "NEW_FLAG", Value: "1"}}}
 
@@ -209,7 +209,7 @@ func failedRun(t *testing.T) (*Manager, *fixWorld, *fakeFixer, Run) {
 	w := newWorld()
 	w.unhealthy = true
 	w.add(gitTarget("1:app", "acme/app:1.2.3"))
-	w.logs["1:app"] = []LogLine{{Line: "INFO arrancando"}, {Line: "ERROR falta CACHE_DIR"}}
+	w.logs["1:app"] = []LogLine{{Line: "INFO starting"}, {Line: "ERROR CACHE_DIR is missing"}}
 	fw := &fixWorld{world: w, files: map[string]string{"stacks/app/compose.yaml": testCompose, "stacks/app/app.env": testEnv}, shas: map[string]int{}}
 	m, _ := setup(t, w, func(s *settings.Updates) { s.MinAgeDays = 0 })
 	m.GitOps = func() upd.GitOps { return fw }

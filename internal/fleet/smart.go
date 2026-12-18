@@ -115,7 +115,7 @@ func sortSmart(ds []smartDisk) {
 func smartRef(machine int64, disk string) string { return fmt.Sprintf("%d:%s", machine, disk) }
 
 func diskLabel(d agentproto.SmartDisk) string {
-	return fmt.Sprintf("disco %s (%s)", d.Model, strings.TrimPrefix(d.Device, "/dev/"))
+	return fmt.Sprintf("disk %s (%s)", d.Model, strings.TrimPrefix(d.Device, "/dev/"))
 }
 
 // ensureSmartMonitors gives each disk a monitor under the machine's. One a

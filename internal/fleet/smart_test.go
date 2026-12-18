@@ -94,7 +94,7 @@ func TestSmartIngestMonitorAndProbe(t *testing.T) {
 			mon = v
 		}
 	}
-	if mon.ID == 0 || mon.Target != "Generic_SATA_SSD_1TB-S1" || mon.Name != "pve · disco Generic SATA SSD 1TB (sda)" {
+	if mon.ID == 0 || mon.Target != "Generic_SATA_SSD_1TB-S1" || mon.Name != "pve · disk Generic SATA SSD 1TB (sda)" {
 		t.Fatalf("monitor %+v", mon)
 	}
 	if p := mon.ParentIDs; len(p) != 1 || p[0] != f.ms[id].monitorID {

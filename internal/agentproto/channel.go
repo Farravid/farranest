@@ -180,7 +180,7 @@ func Dial(t Transport, priv ed25519.PrivateKey, hubKey ed25519.PublicKey, token 
 		return nil, ErrUnknownPeer
 	}
 	if hubKey != nil && !bytes.Equal(hubKey, sh.Key) {
-		return nil, fmt.Errorf("%w: el hub presenta %s y se esperaba %s", ErrUnknownPeer, Fingerprint(sh.Key), Fingerprint(hubKey))
+		return nil, fmt.Errorf("%w: the hub presents %s but %s was expected", ErrUnknownPeer, Fingerprint(sh.Key), Fingerprint(hubKey))
 	}
 	if !ed25519.Verify(sh.Key, transcript("server", chBytes, sh.Eph, sh.Nonce), sh.Sig) {
 		return nil, ErrBadSignature

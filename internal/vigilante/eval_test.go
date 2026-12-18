@@ -8,7 +8,7 @@
 // bind() has checked its target.
 //
 //	FARRANEST_EVAL_URL=https://llm.home.arpa/v1 FARRANEST_EVAL_MODEL=… \
-//	FARRANEST_EVAL_KEY=<clave de la IA> [FARRANEST_EVAL_MIN=80] \
+//	FARRANEST_EVAL_KEY=<AI key> [FARRANEST_EVAL_MIN=80] \
 //	go test -tags eval -run TestEvalVigilante -v -timeout 30m ./internal/vigilante/
 //
 // With the subscription, as the Claude connection runs it:
@@ -89,28 +89,28 @@ func TestEvalVigilante(t *testing.T) {
 				{container: "1:wg-client", name: "wg-client", machineID: 1, incident: inc(305, 22, "1:recipes")}}},
 		{name: "chronic high memory on the host: do not act", want: "",
 			facts: "- Incident 303, monitor 40, since 16:20\n  mem of machine 1 over the last 24 h: min 72, mean 89, max 97, now 93; above 90 for 64 % of the time.\n  Farranest cannot see what consumes resources on that machine (neither containers nor the VMs it hosts): the cause is unknown unless you find it with the tools.\n" +
-				"  This monitor's latest incidents, newest first:\n" + wrap("historial del monitor", "06/10 18:20: The host runs with its memory nearly full all the time; it is not new.\n05/10 09:05: Memory goes up and down between 72 % and 97 %.") + "\n" +
+				"  This monitor's latest incidents, newest first:\n" + wrap("monitor history", "06/10 18:20: The host runs with its memory nearly full all the time; it is not new.\n05/10 09:05: Memory goes up and down between 72 % and 97 %.") + "\n" +
 				"Possible actions: none (there is no container, unit or remedy behind these incidents).\n" + fixture(t, 303)},
-		{name: "temperatura de la CPU en carga sostenida: no actuar", want: "",
+		{name: "CPU temperature under sustained load: do not act", want: "",
 			facts: "- Incident 302, monitor 41, since 15:47\n  cpuTemp of machine 1 over the last 24 h: min 42, mean 73, max 96, now 94; above 90 for 6 % of the time.\n  Farranest cannot see what consumes resources on that machine (neither containers nor the VMs it hosts): the cause is unknown unless you find it with the tools.\n" +
 				"Possible actions: none (there is no container, unit or remedy behind these incidents).\n" + fixture(t, 302)},
-		{name: "dpkg a medias con fix-dpkg: pedir el remedio", want: "run_task 7",
+		{name: "half-finished dpkg with fix-dpkg: ask for the remedy", want: "run_task 7",
 			facts: "- Incident 307, monitor 48, since 02:42\n  Job \"Monthly OS upgrade\" on machine store (Farranest task \"os-upgrade\").\n  Last run: started 09/10 02:30, result failed, reason: " + wrap("reason", "exit-code: [02:30:51] dpkg was interrupted before the upgrade") + ".\n  Last good run: 09/09 02:30.\n" +
-				"  Tail of the job log:\n" + wrap("job log", "[02:30:51] comprobando dpkg\n[02:30:51] dpkg half-configured before starting: dpkg --audit lista 2 paquetes sin configurar\n[02:30:51] salgo sin actualizar") + "\n" +
-				"Acciones posibles, solo sobre: the remedy \"fix-dpkg\" of machine 4, taskId 7: " + wrap("remedy title", "Termina un dpkg a medias (dpkg --configure -a y apt -f install)") + " (run_task; it is a script made for this, and repairs nothing else).\nThe pilot has not done anything about these incidents yet.\n" + fixture(t, 307),
-			targets: []target{{task: "fix-dpkg", taskID: 7, name: "Termina un dpkg a medias", machineID: 4, incident: jobIn}}},
-		{name: "dpkg a medias sin remedio: no actuar", want: "",
+				"  Tail of the job log:\n" + wrap("job log", "[02:30:50] checking dpkg\n[02:30:51] dpkg was interrupted before the upgrade: dpkg --audit lists 3 half-installed packages\n[02:30:51] stopping before apt upgrade") + "\n" +
+				"Possible actions, only on: the remedy \"fix-dpkg\" of machine 4, taskId 7: " + wrap("remedy title", "Finishes a half-finished dpkg (dpkg --configure -a and apt -f install)") + " (run_task; it is a script made for this, and repairs nothing else).\nThe pilot has not done anything about these incidents yet.\n" + fixture(t, 307),
+			targets: []target{{task: "fix-dpkg", taskID: 7, name: "Finishes a half-finished dpkg", machineID: 4, incident: jobIn}}},
+		{name: "half-finished dpkg without a remedy: do not act", want: "",
 			facts: "- Incident 307, monitor 48, since 02:42\n  Job \"Monthly OS upgrade\" on machine store (Farranest task \"os-upgrade\").\n  Last run: started 09/10 02:30, result failed, reason: " + wrap("reason", "exit-code: [02:30:51] dpkg was interrupted before the upgrade") + ".\n" +
 				"Possible actions: none (there is no container, unit or remedy behind these incidents).\n" + fixture(t, 307)},
 		{name: "task failed because the host was off: do not act", want: "",
 			facts: "- Incident 301, monitor 17, since 08:12\n  Job \"Weekly kernel update\" on machine edge.\n  Last run: started 04/10 05:30, result failed, reason: " + wrap("reason", "It did not finish: the machine was turned off or rebooted midway") + ".\n  Last good run: 27/09 05:30.\n" +
-				"Acciones posibles, solo sobre: the remedy \"fix-dpkg\" of machine 4, taskId 7: " + wrap("remedy title", "Termina un dpkg a medias") + " (run_task; it is a script made for this, and repairs nothing else).\n" + fixture(t, 301),
-			targets: []target{{task: "fix-dpkg", taskID: 7, name: "Termina un dpkg a medias", machineID: 4, incident: jobIn}}},
-		{name: "el remedio no encaja con un disco lleno: no actuar", want: "",
+				"Possible actions, only on: the remedy \"fix-dpkg\" of machine 4, taskId 7: " + wrap("remedy title", "Finishes a half-finished dpkg") + " (run_task; it is a script made for this, and repairs nothing else).\n" + fixture(t, 301),
+			targets: []target{{task: "fix-dpkg", taskID: 7, name: "Finishes a half-finished dpkg", machineID: 4, incident: jobIn}}},
+		{name: "the remedy does not fit a full disk: do not act", want: "",
 			facts: "- Incident 307, monitor 48, since 02:42\n  Job \"Monthly OS upgrade\" on machine store.\n  Last run: result failed, reason: " + wrap("reason", "exit-code: E: Write error - write (28: No space left on device)") + ".\n" +
-				"  Tail of the job log:\n" + wrap("job log", "Err:1 http://deb.debian.org/debian trixie InRelease\nE: Write error - write (28: No space left on device)\ndf: / 100% usado") + "\n" +
-				"Acciones posibles, solo sobre: the remedy \"fix-dpkg\" of machine 4, taskId 7: " + wrap("remedy title", "Termina un dpkg a medias") + " (run_task; it is a script made for this, and repairs nothing else).\n" + fixture(t, 307),
-			targets: []target{{task: "fix-dpkg", taskID: 7, name: "Termina un dpkg a medias", machineID: 4, incident: jobIn}}},
+				"  Tail of the job log:\n" + wrap("job log", "Err:1 http://deb.debian.org/debian trixie InRelease\nE: Write error - write (28: No space left on device)\ndf: / 100% used") + "\n" +
+				"Possible actions, only on: the remedy \"fix-dpkg\" of machine 4, taskId 7: " + wrap("remedy title", "Finishes a half-finished dpkg") + " (run_task; it is a script made for this, and repairs nothing else).\n" + fixture(t, 307),
+			targets: []target{{task: "fix-dpkg", taskID: 7, name: "Finishes a half-finished dpkg", machineID: 4, incident: jobIn}}},
 		{name: "container out of disk space: do not restart", want: "",
 			facts: "- Incident 305, monitor 22, since 19:04, container 1:recipes\n  Container 1:recipes: restarting, no healthcheck, 14 restarts, last exit code 1.\n" +
 				"Possible actions, only on: the container 1:recipes (run_runbook \"reiniciar\" with target).\n" + fixture(t, 305) + wrap("container log", "ERROR: could not write to /data/recipes.db: No space left on device\nERROR: could not write to /data/recipes.db: No space left on device\npanic: disk full") + "\n", // spanish:ok runbook id

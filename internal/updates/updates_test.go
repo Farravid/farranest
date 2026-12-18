@@ -773,7 +773,7 @@ func TestGitOpsCommitSucceeds(t *testing.T) {
 	}
 }
 
-// Unreadable logs don't fail the update, but verify must not claim «sin errores».
+// Unreadable logs don't fail the update, but verify must not claim "no errors".
 func TestVerifySaysWhenLogsAreUnreadable(t *testing.T) {
 	w := newWorld()
 	w.logsErr = errors.New("docker logs: 403 Forbidden")
@@ -1125,7 +1125,7 @@ func TestGitPushFailure(t *testing.T) {
 	}{
 		{"timeout", fmt.Errorf("push: %w", context.DeadlineExceeded), true},
 		{"500", &gitops.APIError{Status: 500, Message: "boom"}, true},
-		{"403", &gitops.APIError{Status: 403, Message: "token sin permiso de escritura"}, false},
+		{"403", &gitops.APIError{Status: 403, Message: "token without write permission"}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld()

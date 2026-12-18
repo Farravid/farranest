@@ -358,7 +358,7 @@ func (e *UnavailableError) Error() string {
 	case "no_binary":
 		return llm.ErrNoBinary.Error()
 	}
-	return "Falta configurar la IA en Ajustes → IA"
+	return "The AI is not set up: configure it in Settings → AI"
 }
 
 // Send stores the person's message and runs the turn.
@@ -373,7 +373,7 @@ func (t *Turn) Send(ctx context.Context, text string, emit Emit) {
 	}
 	id, err := s.insert(ctx, t.conv, "user", text)
 	if err != nil {
-		emit("error", map[string]any{"message": "No se pudo guardar el mensaje"})
+		emit("error", map[string]any{"message": "Could not save the message"})
 		t.done(ctx, false, emit)
 		return
 	}
@@ -515,7 +515,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		}
 		msgID, err := s.insert(ctx, t.conv, "assistant", "")
 		if err != nil {
-			emit("error", map[string]any{"message": "No se pudo guardar la respuesta"})
+			emit("error", map[string]any{"message": "Could not save the answer"})
 			break
 		}
 		if m, err := s.message(ctx, msgID); err == nil {
@@ -535,9 +535,9 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		steps++
 		if err != nil {
 			// Keep what arrived; a cancelled page is not the AI's fault.
-			msg := "La IA no ha respondido: " + err.Error()
+			msg := "The AI did not answer: " + err.Error()
 			if ctx.Err() != nil {
-				msg = "Respuesta interrumpida"
+				msg = "Answer interrupted"
 			}
 			s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE chat_messages SET text=?, error=? WHERE id=?`, text, msg, msgID)
 			emit("error", map[string]any{"message": msg})

@@ -67,7 +67,7 @@ func TestResolveNetworkMode(t *testing.T) {
 		"container:ffffffffffff":         "container:ffffffffffff",
 		"host":                           "host",
 		"bridge":                         "bridge",
-		"photos_default":                  "photos_default",
+		"photos_default":                 "photos_default",
 	} {
 		if got := ResolveNetworkMode(in, names); got != want {
 			t.Errorf("%s → %s, want %s", in, got, want)
@@ -82,7 +82,7 @@ func TestApplyFacts(t *testing.T) {
 	in.Config.Env = []string{"DB_HOSTNAME=immich-postgres", "DB_PASSWORD=x"}
 	in.NetworkSettings.Networks = map[string]dockerapi.EndpointSettings{
 		"photos_default": {NetworkID: "n1", IPAddress: "172.21.0.3", IPPrefixLen: 16, Gateway: "172.21.0.1", Aliases: []string{"immich-server", "abc123def456", "server"}},
-		"proxy":         {NetworkID: "n2", IPAddress: "172.20.0.9", IPPrefixLen: 16},
+		"proxy":          {NetworkID: "n2", IPAddress: "172.20.0.9", IPPrefixLen: 16},
 	}
 	nets := map[string]dockerapi.Network{"n1": {Name: "photos_default", ID: "n1", Driver: "bridge"}}
 	nets["n1"] = func(n dockerapi.Network) dockerapi.Network {

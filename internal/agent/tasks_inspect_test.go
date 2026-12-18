@@ -50,7 +50,7 @@ func TestInspectUnits(t *testing.T) {
 			}
 			for _, h := range c.has {
 				if !strings.Contains(d.Script, h) {
-					t.Errorf("falta %q", h)
+					t.Errorf("missing %q", h)
 				}
 			}
 			// The original body is all there, once.
@@ -98,7 +98,7 @@ func TestInspectMountsBootAndPath(t *testing.T) {
 			}
 			for _, h := range c.has {
 				if !strings.Contains(d.Script, h) {
-					t.Errorf("falta %q en:\n%s", h, d.Script)
+					t.Errorf("missing %q in:\n%s", h, d.Script)
 				}
 			}
 			svc, _, _ := unitText(d)
@@ -147,7 +147,7 @@ func writeUnits(t *testing.T, files map[string]string) string {
 
 func TestInspectWrapsWhatTheTaskCantHold(t *testing.T) {
 	root := writeUnits(t, map[string]string{
-		"etc/systemd/system/backup.service": "[Unit]\nDescription=Backup 100%% to USB\n[Service]\nType=oneshot\nUser=alex\nEnvironment=\"MODE=fast and good\" LEVEL=2\nEnvironmentFile=-/etc/backup.env\nWorkingDirectory=/srv/backups\nNice=10\nExecStart=/usr/bin/rsync -a \"/srv/con espacios\" /mnt/usb\n",
+		"etc/systemd/system/backup.service": "[Unit]\nDescription=Backup 100%% to USB\n[Service]\nType=oneshot\nUser=alex\nEnvironment=\"MODE=fast and good\" LEVEL=2\nEnvironmentFile=-/etc/backup.env\nWorkingDirectory=/srv/backups\nNice=10\nExecStart=/usr/bin/rsync -a \"/srv/with spaces\" /mnt/usb\n",
 		"etc/systemd/system/backup.timer":   "[Timer]\nOnCalendar=daily\nOnCalendar=Sat 12:00\nPersistent=yes\n",
 	})
 	d, err := Inspect(&Config{}, root, "backup.service")
@@ -163,7 +163,7 @@ if [ -r /etc/backup.env ]; then set -a; . /etc/backup.env; set +a; fi
 cd /srv/backups || exit 1
 renice -n 10 -p $$ >/dev/null
 runuser -u alex -- /bin/bash -s <<'FARRANEST_TASK_END'
-exec /usr/bin/rsync -a '/srv/con espacios' /mnt/usb
+exec /usr/bin/rsync -a '/srv/with spaces' /mnt/usb
 FARRANEST_TASK_END
 `
 	if d.Script != want {

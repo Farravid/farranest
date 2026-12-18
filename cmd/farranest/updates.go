@@ -231,7 +231,7 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 	// machine's owner allows it with compose.roots in agent.yml.
 	hc := &hostcompose.Client{Call: d.fl.Call}
 	m.Host = func() upd.HostCompose { return hc }
-	// The updater proxy is only contacted once the person turns «en el sitio» on.
+	// The updater proxy is only contacted once the person turns "in place" on.
 	var once sync.Once
 	var ip *inplace.Client
 	m.InPlace = func() upd.InPlace {

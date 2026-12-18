@@ -196,7 +196,7 @@ func (h *hostWorld) ForgetSnapshot(_ context.Context, s upd.Snapshot) error {
 	return nil
 }
 
-var hostAnswer = upd.FixAnswer{Explanation: "La 1.2.4 necesita CACHE_DIR.", Confidence: "medium",
+var hostAnswer = upd.FixAnswer{Explanation: "1.2.4 needs CACHE_DIR.", Confidence: "medium",
 	Edits: []upd.FixEdit{{File: hostCompose, Find: "      MODE: prod", Replace: "      MODE: prod\n      CACHE_DIR: /data/cache"}},
 	Env:   []upd.FixEnv{{File: "/opt/appdata/app/app.env", Key: "NEW_FLAG", Value: "1"}}}
 
@@ -473,7 +473,7 @@ func TestComposeDigestMovedSinceTheCheck(t *testing.T) {
 }
 
 // A compose Farranest can't change (the tag comes from a ${VARIABLE}) never falls
-// back to an update «en el sitio»: the file would keep the old version and
+// back to an update "in place": the file would keep the old version and
 // the next docker compose up would go back to it.
 func TestUneditableComposeNeverGoesInPlace(t *testing.T) {
 	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
@@ -498,7 +498,7 @@ func TestUneditableComposeNeverGoesInPlace(t *testing.T) {
 }
 
 // The agent not answering for a while is nobody's job: the update is not
-// marked as an error nor goes «en el sitio»; it just waits for the next
+// marked as an error nor goes "in place"; it just waits for the next
 // pass, which finds the compose again.
 func TestAgentOfflineSkipsThePass(t *testing.T) {
 	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))

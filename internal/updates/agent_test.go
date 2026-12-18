@@ -156,7 +156,7 @@ func TestAgentWaitHoldsTheUpdate(t *testing.T) {
 
 func TestAgentBrokenAfterFailsTheRun(t *testing.T) {
 	a := &fakeAgent{answers: map[string]string{
-		"antes":   `{"verdict":"seguir","text":"Nada raro.","checks":[]}`,
+		"antes":   `{"verdict":"seguir","text":"Nothing odd.","checks":[]}`,
 		"despues": `{"verdict":"roto","text":"The database migration failed."}`,
 	}}
 	m, _ := agentSetup(t, a)
@@ -203,7 +203,7 @@ func TestWithoutAgentPatchGoesMajorWaits(t *testing.T) {
 
 func TestAgentLooksAgainADayLater(t *testing.T) {
 	a := &fakeAgent{answers: map[string]string{
-		"antes":   `{"verdict":"seguir","text":"Nada raro.","checks":[]}`,
+		"antes":   `{"verdict":"seguir","text":"Nothing odd.","checks":[]}`,
 		"despues": `{"verdict":"ok","text":"Bien."}`,
 		"24h":     `{"verdict":"roto","text":"The worker has not processed the queue since last night."}`,
 	}}

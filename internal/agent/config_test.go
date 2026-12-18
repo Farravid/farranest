@@ -101,7 +101,7 @@ func TestJobsConfigAndPolkit(t *testing.T) {
 	rules := PolkitRules(c, "farranest-agent")
 	for _, want := range []string{`verb === "restart" ? ["ollama.service"]`, `verb === "start" ? ["backup-photos.service"]`, `: [];`} {
 		if !strings.Contains(rules, want) {
-			t.Errorf("falta %q en:\n%s", want, rules)
+			t.Errorf("missing %q in:\n%s", want, rules)
 		}
 	}
 	os.WriteFile(p, []byte("jobs:\n  runnable: [\"restic-*\"]\n"), 0o600)

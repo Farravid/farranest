@@ -2,7 +2,7 @@
   "Object": {
     "type": "object",
     "additionalProperties": true,
-    "description": "Objeto JSON libre."
+    "description": "Free-form JSON object."
   },
   "Error": {
     "type": "object",
@@ -16,7 +16,7 @@
       },
       "required": {
         "type": "string",
-        "description": "Permiso que falta (403)"
+        "description": "Missing permission (403)"
       },
       "retryAfter": {
         "type": "integer"
@@ -7073,7 +7073,7 @@
         "items": {
           "type": "string"
         },
-        "description": "Rutas absolutas que copiar"
+        "description": "Absolute paths to copy"
       },
       "exclude": {
         "type": "array",
@@ -7918,7 +7918,7 @@
       },
       "custom": {
         "type": "boolean",
-        "description": "false mientras use las de por defecto"
+        "description": "false while it uses the defaults"
       }
     }
   },

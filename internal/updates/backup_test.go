@@ -99,7 +99,7 @@ func TestBackupMissingStopsAMajorNotAMinor(t *testing.T) {
 func TestBackupFollowsTheAgent(t *testing.T) {
 	m, h := backupSetup(t)
 	a := &fakeAgent{answers: map[string]string{
-		"antes":   `{"verdict":"seguir","text":"Nada raro.","checks":[]}`,
+		"antes":   `{"verdict":"seguir","text":"Nothing odd.","checks":[]}`,
 		"despues": `{"verdict":"roto","text":"The migration failed."}`,
 	}}
 	m.Agents = perfiles.Func(a.ask)
@@ -113,7 +113,7 @@ func TestBackupFollowsTheAgent(t *testing.T) {
 
 	m2, h2 := backupSetup(t)
 	a2 := &fakeAgent{answers: map[string]string{
-		"antes":   `{"verdict":"seguir","text":"Nada raro.","checks":[]}`,
+		"antes":   `{"verdict":"seguir","text":"Nothing odd.","checks":[]}`,
 		"despues": `{"verdict":"ok","text":"Bien."}`,
 		"24h":     `{"verdict":"ok","text":"Sigue bien."}`,
 	}}

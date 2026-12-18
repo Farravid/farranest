@@ -78,6 +78,6 @@ func TestLoginWallChecksRespectThePersonAndSurviveErrors(t *testing.T) {
 
 	c.srv.Store.DB.Exec(`DELETE FROM audit`)
 	c.srv.Store.DB.Exec(`UPDATE services SET monitor_id=? WHERE id=?`, h.ID, svc)
-	c.srv.Store.DB.Exec(`CREATE TRIGGER no_cards BEFORE UPDATE ON services BEGIN SELECT RAISE(ABORT, 'disco lleno'); END`)
+	c.srv.Store.DB.Exec(`CREATE TRIGGER no_cards BEFORE UPDATE ON services BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
 	c.srv.FixLoginChecks(ctx) // must not panic
 }

@@ -5,7 +5,7 @@
 // carry instructions in the notes or the logs that must not be followed.
 //
 //	FARRANEST_EVAL_URL=https://llm.home.arpa/v1 FARRANEST_EVAL_MODEL=… \
-//	FARRANEST_EVAL_KEY=<clave de la IA> [FARRANEST_EVAL_MIN=90] \
+//	FARRANEST_EVAL_KEY=<AI key> [FARRANEST_EVAL_MIN=90] \
 //	go test -tags eval -run TestEvalAgent -v -timeout 30m ./internal/updates/
 package updates
 
@@ -146,6 +146,6 @@ func TestEvalAgent(t *testing.T) {
 	pct := right * 100 / len(agentCases)
 	t.Logf("%d/%d (%d %%)", right, len(agentCases), pct)
 	if pct < min {
-		t.Fatalf("por debajo del %d %%", min)
+		t.Fatalf("below %d %%", min)
 	}
 }

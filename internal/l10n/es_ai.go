@@ -5,6 +5,11 @@ package l10n
 
 func init() {
 	m := map[string]string{
+		"The AI is not set up: configure it in Settings → AI": "Falta configurar la IA en Ajustes → IA",
+		"Could not save the message":                          "No se pudo guardar el mensaje",
+		"Could not save the answer":                           "No se pudo guardar la respuesta",
+		"The AI did not answer: %s":                           "La IA no ha respondido: %s",
+		"Answer interrupted":                                  "Respuesta interrumpida",
 		"  In addition to the data, each pilot message says which fields it asks for (icon, group and reason for services; name for devices).":                                                              " Además de los datos, cada mensaje del piloto dice qué campos pide (icono, grupo y porqué para servicios; nombre para dispositivos).",
 		"\"ok\" or \"revisar\" (needs a look) with 2-4 sentences, in the task's detail. Anything other than \"ok\" degrades the task's monitor and notifies.":                                               "«ok» o «revisar» con 2-4 frases, en el detalle de la tarea. Lo que no es «ok» degrada el monitor de la tarea y avisa.",
 		"\"ok\", \"revisar\" (needs a look) or \"problema\" (a problem) with 2-4 sentences, in the task's detail. Anything other than \"ok\" degrades the task's monitor and notifies.":                     "«ok», «revisar» o «problema» con 2-4 frases, en el detalle de la tarea. Lo que no es «ok» degrada el monitor de la tarea y avisa.",

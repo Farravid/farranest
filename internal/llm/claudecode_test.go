@@ -107,19 +107,19 @@ func claudeProvider(key string, c *http.Client) Provider {
 
 func TestClaudeCodeText(t *testing.T) {
 	d := fakeClaude(t)
-	writeFile(t, filepath.Join(d, "out"), claudeOut("Todo en orden."))
+	writeFile(t, filepath.Join(d, "out"), claudeOut("All in order."))
 	t.Setenv("FARRANEST_SECRET_KEY", "no-debe-salir")
 	t.Setenv("HTTPS_PROXY", "http://vpn-proxy:8888")
 	var deltas []string
-	m, err := claudeProvider("tok-123", nil).Stream(context.Background(), Request{System: "Eres el vigilante.", Messages: []Msg{{Role: "user", Text: "What is wrong?"}}},
+	m, err := claudeProvider("tok-123", nil).Stream(context.Background(), Request{System: "You are the watchdog.", Messages: []Msg{{Role: "user", Text: "What is wrong?"}}},
 		func(s string) { deltas = append(deltas, s) })
-	if err != nil || m.Text != "Todo en orden." || len(m.Calls) != 0 || m.InTokens != 100 || m.OutTokens != 20 || len(deltas) != 3 {
+	if err != nil || m.Text != "All in order." || len(m.Calls) != 0 || m.InTokens != 100 || m.OutTokens != 20 || len(deltas) != 3 {
 		t.Fatalf("%+v %v %q", m, err, deltas)
 	}
 	args := strings.Split(readFile(t, filepath.Join(d, "args.1")), "\n")
 	joined := strings.Join(args, " ")
 	for _, want := range []string{"-p", "--output-format stream-json", "--include-partial-messages", "--model=sonnet", "--tools  --strict-mcp-config",
-		"--permission-mode dontAsk", "--no-session-persistence", "--system-prompt Eres el vigilante."} {
+		"--permission-mode dontAsk", "--no-session-persistence", "--system-prompt You are the watchdog."} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("args lack %q: %q", want, joined)
 		}
@@ -257,7 +257,7 @@ func (refuse) Allow(string) error { return errors.New("modo aislado") }
 func TestClaudeCodeErrors(t *testing.T) {
 	ctx := context.Background()
 	req := Request{System: "s", Messages: []Msg{{Role: "user", Text: "x"}}}
-	t.Run("sin token", func(t *testing.T) {
+	t.Run("no token", func(t *testing.T) {
 		d := fakeClaude(t)
 		if _, err := claudeProvider("", nil).Stream(ctx, req, nil); !errors.Is(err, errNoToken) {
 			t.Fatal(err)
@@ -283,7 +283,7 @@ func TestClaudeCodeErrors(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	t.Run("token que no vale", func(t *testing.T) {
+	t.Run("invalid token", func(t *testing.T) {
 		// The CLI would retry the 401 ten times: the first one is enough.
 		d := fakeClaude(t)
 		writeFile(t, filepath.Join(d, "out"), `{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"error_status":401,"error":"authentication_failed"}`+"\n")
@@ -296,7 +296,7 @@ func TestClaudeCodeErrors(t *testing.T) {
 			t.Fatal("the CLI's own words")
 		}
 	})
-	t.Run("falla sin resultado", func(t *testing.T) {
+	t.Run("fails without a result", func(t *testing.T) {
 		d := fakeClaude(t)
 		writeFile(t, filepath.Join(d, "stderr"), "something broke")
 		writeFile(t, filepath.Join(d, "fail"), "")

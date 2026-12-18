@@ -14,7 +14,7 @@ import (
 // restart a container (stream-json; the llm package tests it in full).
 const claudeCard = `{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":1}}}}
 {"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
-{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Lo reinicio."}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"I will restart it."}}}
 {"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_0","name":"mcp__farranest__restart_container","input":{}}}}
 {"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"container\":\"1:jellyfin\"}"}}}
 {"type":"stream_event","event":{"type":"message_stop"}}

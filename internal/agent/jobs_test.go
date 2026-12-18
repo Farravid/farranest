@@ -29,11 +29,11 @@ func TestClassifyJob(t *testing.T) {
 	cfg := &Config{}
 	for _, c := range []struct{ svc, desc, kind, tool string }{
 		{"backup-photos.service", "Restic backup of the photo library", "backup", "restic"},
-		{"snapshot-atlas.service", "Snapshot diario de atlas", "backup", "snapshot"},
-		{"host-settings-backup.service", "Config del host a PBS", "backup", "script"},
+		{"snapshot-atlas.service", "Daily snapshot of atlas", "backup", "snapshot"},
+		{"host-settings-backup.service", "Host settings to the backup server", "backup", "script"},
 		// The name says update even though the description says snapshot.
-		{"upgrade-vm@201.service", "Actualizar VM 201 con snapshot y vuelta atras", "update", "script"},
-		{"upgrade-nas.service", "Actualizar el mini PC", "update", "script"},
+		{"upgrade-vm@201.service", "Update VM 201 with snapshot and rollback", "update", "script"},
+		{"upgrade-nas.service", "Upgrade the NAS", "update", "script"},
 		{"apt-daily-upgrade.service", "Daily apt upgrade and clean activities", "update", "apt"},
 		{"apt-daily.service", "Daily apt download activities", "", ""},
 		{"dpkg-db-backup.service", "Daily dpkg database backup service", "", ""},
@@ -336,7 +336,7 @@ func TestFailureReasonSkipsCleanup(t *testing.T) {
 	for _, id := range []string{"a", "b"} {
 		line(id, `"MESSAGE_ID":"7d4958e842da4a758f6c1cdc7b36dcc5","_PID":"1"`)
 	}
-	script("a", "[2026-09-29 04:37:26] NO PASA: apt_ok=si, fallos: seafile.home.arpa(307)")
+	script("a", "[2026-09-29 04:37:26] FAILED: apt_ok=yes, failures: seafile.home.arpa(307)")
 	script("a", "  WARNING: You have not turned on protection against thin pools running out of space.")
 	script("a", "<root@pam> end task UPID:atlas:001D4F7D:0C160172:6ABB2469:qmstart:201:root@pam: OK")
 	script("b", "rc=3")
@@ -350,7 +350,7 @@ func TestFailureReasonSkipsCleanup(t *testing.T) {
 	for _, r := range runs {
 		msgs[r.ID] = r.Message
 	}
-	if msgs["a"] != "exit-code: [2026-09-29 04:37:26] NO PASA: apt_ok=si, fallos: seafile.home.arpa(307)" || msgs["b"] != "exit-code: rc=3" {
+	if msgs["a"] != "exit-code: [2026-09-29 04:37:26] FAILED: apt_ok=yes, failures: seafile.home.arpa(307)" || msgs["b"] != "exit-code: rc=3" {
 		t.Errorf("%q", msgs)
 	}
 }

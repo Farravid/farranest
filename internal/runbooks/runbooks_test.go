@@ -99,7 +99,7 @@ func TestRestartAnyContainer(t *testing.T) {
 		case method == "POST" && path == "/api/v1/maintenance":
 			return 201, map[string]any{"id": 9}
 		case method == "POST" && strings.HasSuffix(path, "/restart"):
-			return 200, map[string]any{"verified": true, "message": "en marcha"}
+			return 200, map[string]any{"verified": true, "message": "running"}
 		case method == "GET" && (path == "/api/v1/containers/1:jellyfin" || path == "/api/v1/containers/1:speedtest"):
 			return 200, map[string]any{"state": "running"}
 		case method == "DELETE" && path == "/api/v1/maintenance/9":
@@ -220,9 +220,9 @@ func immichDoer(restartStatus int) *fakeDoer {
 			return 201, map[string]any{"id": 33}
 		case method == "POST" && path == "/api/v1/containers/1:immich-server/restart":
 			if restartStatus != 200 {
-				return restartStatus, map[string]string{"error": "docker", "message": "el proxy no responde"}
+				return restartStatus, map[string]string{"error": "docker", "message": "the proxy does not answer"}
 			}
-			return 200, map[string]any{"verified": true, "message": "en marcha"}
+			return 200, map[string]any{"verified": true, "message": "running"}
 		case method == "GET" && path == "/api/v1/containers/1:immich-server":
 			polls++
 			if polls == 1 {
@@ -306,7 +306,7 @@ func TestStopsAtFirstFailure(t *testing.T) {
 	if !slices.Equal(got, []string{"ok", "failed", "skipped", "skipped"}) {
 		t.Fatalf("steps %v", got)
 	}
-	if !strings.Contains(run.Steps[1].Message, "el proxy no responde") {
+	if !strings.Contains(run.Steps[1].Message, "the proxy does not answer") {
 		t.Errorf("message %q", run.Steps[1].Message)
 	}
 	eff := d.effectful()

@@ -84,7 +84,7 @@ func TestLimiterLocksAndDoubles(t *testing.T) {
 }
 
 func TestPasswordPolicy(t *testing.T) {
-	if CheckPasswordPolicy("short", "a") == nil || CheckPasswordPolicy("administrador", "administrador") == nil || CheckPasswordPolicy("una frase larga", "admin") != nil {
+	if CheckPasswordPolicy("short", "a") == nil || CheckPasswordPolicy("administrador", "administrador") == nil || CheckPasswordPolicy("a long phrase", "admin") != nil {
 		t.Fatal("policy")
 	}
 }

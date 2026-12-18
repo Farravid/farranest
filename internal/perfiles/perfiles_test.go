@@ -157,7 +157,7 @@ func TestProfiles(t *testing.T) {
 	}
 	var s *Store
 	if s.System("actualizaciones", "riesgo") != Default("actualizaciones", "riesgo") {
-		t.Fatal("sin store, el original")
+		t.Fatal("no store, the original")
 	}
 }
 
@@ -178,7 +178,7 @@ func TestStore(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
 	if c := s.Current("inventario"); c.Version != 0 || c.Autonomy != Propone || s.System("inventario", "piloto") != Default("inventario", "piloto") || s.Model("inventario") != nil {
-		t.Fatal("sin versiones: el original")
+		t.Fatal("no versions: the original")
 	}
 	m := &Model{Conn: "c2", Model: "opus"}
 	if _, err := s.Save(ctx, "inventario", "Icons only.", m, Automatico, 5000, "alex", "test"); err != nil {
@@ -189,7 +189,7 @@ func TestStore(t *testing.T) {
 	}
 	p, _ := Get("inventario")
 	if v, _ := s.Save(ctx, "inventario", p.Criterio+"\n", nil, "", 0, "alex", ""); v.Version != 2 || v.Criterio != "" || v.Autonomy != Propone {
-		t.Fatalf("el texto original se guarda como original: %+v", v)
+		t.Fatalf("the original text is stored as the original: %+v", v)
 	}
 	if _, err := s.Save(ctx, "nadie", "x", nil, "", 0, "alex", ""); err != ErrUnknown {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestActivity(t *testing.T) {
 		s.Record(ctx, Activity{Agent: "actualizaciones", Mode: "24h", Subject: "jellyfin", Model: "qwen", Error: "timeout"})
 	}
 	s.Correct(ctx, Correction{Agent: "actualizaciones", Mode: "antes", Ref: "update:1:immich@2.4", By: "alex", Kind: "aplicada_en_espera", Summary: "alex applied immich 2.4"})
-	s.Correct(ctx, Correction{Agent: "actualizaciones", Mode: "arreglo", Ref: "run:9", By: "alex", Kind: "arreglo_descartado", Summary: "sin llamada"})
+	s.Correct(ctx, Correction{Agent: "actualizaciones", Mode: "arreglo", Ref: "run:9", By: "alex", Kind: "arreglo_descartado", Summary: "no call"})
 
 	c := s.Count(ctx, "actualizaciones")
 	if c.Today != 2 || c.Week != 3 || c.Errors != 1 || c.Corrections != 2 || c.Last == nil || c.Last.Mode != "24h" {
