@@ -48,7 +48,7 @@ func TestUpdateFixRoutes(t *testing.T) {
 	ctx := context.Background()
 	c.raw("PUT", "/api/v1/settings/updates", map[string]any{"enabled": true, "checkEveryMinutes": 360, "windows": []any{}, "minAgeDays": 90,
 		"verifySeconds": 600, "deployTimeoutSeconds": 900, "defaultMode": "commit", "inPlace": false,
-		"forgejo": map[string]any{"url": "", "repos": []any{}}, "registries": []any{}, "releaseNotes": map[string]any{"github": false}})
+		"git": map[string]any{"url": "", "repos": []any{}}, "registries": []any{}, "releaseNotes": map[string]any{"github": false}})
 	m.Check(ctx)
 	var nc updates.Run
 	runs, _ := m.Runs(ctx, "", 20)

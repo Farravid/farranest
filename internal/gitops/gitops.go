@@ -47,7 +47,7 @@ var _ upd.GitOps = (*Client)(nil)
 
 func (c *Client) forge() (Forge, error) {
 	if c.o.Forge == nil {
-		return nil, errors.New("falta la dirección de Forgejo en Ajustes → Actualizaciones")
+		return nil, errors.New("falta la dirección del servidor git en Ajustes → Actualizaciones")
 	}
 	return c.o.Forge()
 }

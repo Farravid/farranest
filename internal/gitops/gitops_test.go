@@ -34,7 +34,7 @@ func newStore() *store {
 	return &store{files: map[string]map[string]string{"main": {}}, commits: map[string]string{}, pulls: map[int]*giteaPull{}, prHead: map[int]string{}, mergeable: true}
 }
 
-// fakeGitea is the slice of the Forgejo/Gitea API Farranest uses.
+// fakeGitea is the slice of the Gitea API Farranest uses.
 type fakeGitea struct {
 	*store
 	calls []string
@@ -370,7 +370,7 @@ func TestPullRequestModes(t *testing.T) {
 
 func TestMissingBaseURLAndBadMode(t *testing.T) {
 	c := New(Options{Forge: func() (Forge, error) { return NewGitea("", "", nil), nil }})
-	if _, err := c.ChangeImage(context.Background(), upd.Location{Repo: "a/b"}, upd.ImageRef{}, upd.ImageRef{}, "", "commit"); err == nil || !strings.Contains(err.Error(), "Forgejo") {
+	if _, err := c.ChangeImage(context.Background(), upd.Location{Repo: "a/b"}, upd.ImageRef{}, upd.ImageRef{}, "", "commit"); err == nil || !strings.Contains(err.Error(), "servidor git") {
 		t.Fatal(err)
 	}
 	eachForge(t, func(t *testing.T, _ *store, c2 *Client) {

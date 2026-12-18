@@ -189,9 +189,12 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 		}})
 	m.Notes = notesGate{releasenotes.New(releasenotes.Options{HTTP: gated(d.out, "releasenotes", true, 20*time.Second),
 		GitHubToken: func() string { return set.Reveal(set.Get().Updates.ReleaseNotes.GitHubToken) },
-		Forgejo: func() (string, string) {
-			f := set.Get().Updates.Forgejo
-			return f.URL, set.Reveal(f.Token)
+		SelfHosted: func() (string, string) {
+			g := set.Get().Updates.Git
+			if g.Provider == settings.GitProviderGitHub {
+				return "", ""
+			}
+			return g.URL, set.Reveal(g.Token)
 		}}), set}
 	// The update agent (internal/perfiles/actualizaciones.md) in its modes:
 	// the risk of a version, the reviews before and after, and the fix
@@ -199,24 +202,27 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 	m.Assessor = ai.NewAssessor(ai.Options{Agents: d.agents, Log: d.log})
 	m.Fixer = ai.NewFixer(ai.Options{Agents: d.agents, Log: d.log})
 	m.Agents = d.agents
-	// The person's own Forgejo is a destination they configured, not an
+	// The person's own git host is a destination they configured, not an
 	// optional one: airgap mode doesn't cut it.
-	gitHTTP := gated(d.out, "forgejo", false, 30*time.Second)
+	gitHTTP := gated(d.out, "git", false, 30*time.Second)
 	git := gitops.New(gitops.Options{
 		Forge: func() (gitops.Forge, error) {
-			f := set.Get().Updates.Forgejo
-			return gitops.NewGitea(f.URL, set.Reveal(f.Token), gitHTTP), nil
+			g := set.Get().Updates.Git
+			if g.Provider == settings.GitProviderGitHub {
+				return gitops.NewGitHub(g.URL, set.Reveal(g.Token), gitHTTP), nil
+			}
+			return gitops.NewGitea(g.URL, set.Reveal(g.Token), gitHTTP), nil
 		},
 		Repos: func() []gitops.RepoMap {
 			var out []gitops.RepoMap
-			for _, r := range set.Get().Updates.Forgejo.Repos {
+			for _, r := range set.Get().Updates.Git.Repos {
 				out = append(out, gitops.RepoMap{Repo: r.Repo, Branch: r.Branch, HostPath: r.HostPath, RepoPath: r.RepoPath})
 			}
 			return out
 		}})
 	m.GitOps = func() upd.GitOps {
-		f := set.Get().Updates.Forgejo
-		if f.URL == "" || f.Token == "" || len(f.Repos) == 0 {
+		g := set.Get().Updates.Git
+		if g.URL == "" || g.Token == "" || len(g.Repos) == 0 {
 			return nil
 		}
 		return git
@@ -244,8 +250,8 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 		if u.ReleaseNotes.GitHub {
 			dst = append(dst, outbound.Destination{ID: "releasenotes", Destination: "api.github.com", Purpose: "Leer las notas de versión", Module: "updates", Optional: true, Enabled: true, URL: "https://api.github.com"})
 		}
-		if u.Forgejo.URL != "" {
-			dst = append(dst, outbound.Destination{ID: "forgejo", Destination: outbound.Host(u.Forgejo.URL), Purpose: "Commits y PR que cambian el tag en el compose", Module: "updates", Enabled: true, URL: u.Forgejo.URL})
+		if u.Git.URL != "" {
+			dst = append(dst, outbound.Destination{ID: "git", Destination: outbound.Host(u.Git.URL), Purpose: "Commits y PR que cambian el tag en el compose", Module: "updates", Enabled: true, URL: u.Git.URL})
 		}
 		return dst
 	})

@@ -681,14 +681,14 @@ var Tools = []tool{
 			return call{Method: "GET", Path: withQuery("/api/v1/updates", q)}
 		}},
 	{Name: "get_update", Title: "Una actualización", Scopes: read, ReadOnly: true, Idempotent: true,
-		Description: "Un contenedor con su estrategia (y por qué), la versión nueva, la evaluación de riesgo (cambios incompatibles, migraciones, variables nuevas), de dónde sale su compose (repo de Forgejo o el host) y su historial de actualizaciones.",
+		Description: "Un contenedor con su estrategia (y por qué), la versión nueva, la evaluación de riesgo (cambios incompatibles, migraciones, variables nuevas), de dónde sale su compose (repo git o el host) y su historial de actualizaciones.",
 		Params:      []param{pContainer()},
 		Untrusted:   []string{"$.assessment", "$.error", "$.history[*].assessment", "$.history[*].diagnosis"},
 		Build: func(a args) call {
 			return call{Method: "GET", Path: "/api/v1/updates/" + url.PathEscape(a.str("container"))}
 		}},
 	{Name: "apply_update", Title: "Aplicar actualización", Scopes: update, Effect: true,
-		Description: "Aplica la versión nueva de un contenedor: si su compose está en Forgejo, con un commit (o PR) que cambia el tag; si no, en el sitio. Farranest hace la copia previa si hay runbook, verifica y revierte solo si algo falla. Un cambio mayor que la IA no da por seguro no se aplica: devuelve 202 con una aprobación pendiente de una persona. Farranest aplica hasta 3 a la vez, una por proyecto compose.",
+		Description: "Aplica la versión nueva de un contenedor: si su compose está en un repositorio git, con un commit (o PR) que cambia el tag; si no, en el sitio. Farranest hace la copia previa si hay runbook, verifica y revierte solo si algo falla. Un cambio mayor que la IA no da por seguro no se aplica: devuelve 202 con una aprobación pendiente de una persona. Farranest aplica hasta 3 a la vez, una por proyecto compose.",
 		Params:      []param{pContainer(), {Name: "tag", Type: "string", Desc: "Versión concreta; vacío: la disponible."}},
 		Untrusted:   []string{"$.assessment", "$.diagnosis"},
 		Build: func(a args) call {
@@ -701,14 +701,14 @@ var Tools = []tool{
 			return call{Method: "POST", Path: "/api/v1/updates/runs/" + id(a, "runId") + "/revert"}
 		}},
 	{Name: "propose_update_fix", Title: "Proponer arreglo de una actualización", Scopes: update, Effect: true,
-		Description: "Para una actualización que falló y se deshizo (estado failed o reverted, compose en Forgejo): la IA de Farranest propone un cambio del compose o del .env con su explicación. No cambia nada: deja una propuesta con su diff (los valores secretos aparecen como ‹oculto›) que se abre como PR con open_fix_pr. Puede tardar un minuto.",
+		Description: "Para una actualización que falló y se deshizo (estado failed o reverted, compose en un repositorio git): la IA de Farranest propone un cambio del compose o del .env con su explicación. No cambia nada: deja una propuesta con su diff (los valores secretos aparecen como ‹oculto›) que se abre como PR con open_fix_pr. Puede tardar un minuto.",
 		Params:      []param{{Name: "runId", Type: "integer", Desc: "Id de la actualización fallida (de get_update o list_updates).", Required: true, Min: 1}},
 		Untrusted:   []string{"$.files[*].diff[*].text", "$.error"},
 		Build: func(a args) call {
 			return call{Method: "POST", Path: "/api/v1/updates/runs/" + id(a, "runId") + "/fix"}
 		}},
 	{Name: "open_fix_pr", Title: "Abrir el arreglo como PR", Scopes: update, Effect: true,
-		Description: "Abre en Forgejo un pull request con una propuesta de arreglo (de propose_update_fix): nunca un commit directo ni una fusión; la fusiona una persona. Al fusionarse, Farranest lo despliega, lo verifica y lo deshace si vuelve a fallar. Si la versión es mayor y la IA no la da por segura, devuelve 202 con una aprobación pendiente de una persona.",
+		Description: "Abre en el repositorio git un pull request con una propuesta de arreglo (de propose_update_fix): nunca un commit directo ni una fusión; la fusiona una persona. Al fusionarse, Farranest lo despliega, lo verifica y lo deshace si vuelve a fallar. Si la versión es mayor y la IA no la da por segura, devuelve 202 con una aprobación pendiente de una persona.",
 		Params:      []param{{Name: "fixId", Type: "integer", Desc: "Id de la propuesta.", Required: true, Min: 1}},
 		Untrusted:   []string{"$.files[*].diff[*].text", "$.error"},
 		Build: func(a args) call {

@@ -47,7 +47,7 @@ var (
 // ErrNotMergeable: the pull request exists but the forge refused to merge it
 // (conflict, failing checks, protected branch). It stays open for a person;
 // the returned Change still describes it.
-var ErrNotMergeable = errors.New("Forgejo no deja fusionar el PR: queda abierto para que lo revise una persona")
+var ErrNotMergeable = errors.New("El servidor git no deja fusionar el PR: queda abierto para que lo revise una persona")
 
 // APIError is a non-2xx answer from the forge.
 type APIError struct {
@@ -56,7 +56,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("Forgejo respondió %d: %s", e.Status, e.Message)
+	return fmt.Sprintf("El servidor git respondió %d: %s", e.Status, e.Message)
 }
 
 // HTTPStatus lets upd.Transient tell a 5xx/429 from a refusal.

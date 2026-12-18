@@ -18,7 +18,7 @@ import (
 	"github.com/farravid/farranest/internal/upd"
 )
 
-// Phase 5 demo: a registry, release notes, a Forgejo with alex/homelab
+// Phase 5 demo: a registry, release notes, a git host with alex/homelab
 // (/srv/stacks → stacks/) and the in-place updater, all pretended. A commit
 // "deploys" a few seconds later by changing atlas's container, like a push
 // would. Nothing leaves the machine.
@@ -174,7 +174,7 @@ func (w *UpdatesWorld) Assess(_ context.Context, image string, from, to upd.Cand
 	return ai.Heuristic(image, from, to, notes), nil
 }
 
-// --- Forgejo ---
+// --- Git host ---
 
 func demoLine(service string) int { return 4 + int(demoDigest(service)[8])%30 }
 
@@ -191,7 +191,7 @@ func commitSHA(seed string) string {
 	return strings.TrimPrefix(demoDigest(seed+time.Now().String()), "sha256:")[:40]
 }
 
-const forgejoRepo = "https://git.home.arpa/alex/homelab"
+const gitRepo = "https://git.home.arpa/alex/homelab"
 
 // ChangeImage implements upd.GitOps: a commit (or PR) that the pretend CI
 // deploys DeployDelay later.
@@ -202,17 +202,17 @@ func (w *UpdatesWorld) ChangeImage(_ context.Context, loc upd.Location, from, to
 	ch := upd.Change{Mode: mode, Repo: loc.Repo, Branch: loc.Branch}
 	if mode == "pr" {
 		ch.PRNumber = w.nextPR
-		ch.PRURL = fmt.Sprintf("%s/pulls/%d", forgejoRepo, ch.PRNumber)
+		ch.PRURL = fmt.Sprintf("%s/pulls/%d", gitRepo, ch.PRNumber)
 		w.nextPR++
 		w.prs[ch.PRNumber] = time.Now().Add(45 * time.Second)
 		w.changes[fmt.Sprint(ch.PRNumber)] = demoChange{loc.Service, from.Tag, to.Tag, loc.Path}
 		return ch, nil
 	}
 	ch.CommitSHA = commitSHA(msg)
-	ch.CommitURL = forgejoRepo + "/commit/" + ch.CommitSHA
+	ch.CommitURL = gitRepo + "/commit/" + ch.CommitSHA
 	if mode == "pr_automerge" {
 		ch.PRNumber = w.nextPR
-		ch.PRURL = fmt.Sprintf("%s/pulls/%d", forgejoRepo, ch.PRNumber)
+		ch.PRURL = fmt.Sprintf("%s/pulls/%d", gitRepo, ch.PRNumber)
 		w.nextPR++
 	}
 	w.changes[ch.CommitSHA] = demoChange{loc.Service, from.Tag, to.Tag, loc.Path}
@@ -290,7 +290,7 @@ func (w *UpdatesWorld) Revert(_ context.Context, ch upd.Change, msg string) (upd
 	w.retag(c.path, c.container, c.from)
 	w.changes[sha] = demoChange{c.container, c.to, c.from, c.path}
 	w.deploy(c.container, c.from)
-	return upd.Change{Mode: "commit", Repo: ch.Repo, Branch: ch.Branch, CommitSHA: sha, CommitURL: forgejoRepo + "/commit/" + sha}, nil
+	return upd.Change{Mode: "commit", Repo: ch.Repo, Branch: ch.Branch, CommitSHA: sha, CommitURL: gitRepo + "/commit/" + sha}, nil
 }
 
 // --- in place (the updater socket proxy) ---
@@ -370,7 +370,7 @@ func SeedUpdates(ctx context.Context, db *sql.DB, atlas int64, now time.Time) er
 			"to": map[string]string{"tag": "1.34.3", "digest": demoDigest("vaultwarden/server:1.34.3")}, "mode": "commit", "actor": "sistema", "actorKind": "system",
 			"endedAt": at(48*time.Hour - 13*time.Minute), "notesUrl": "https://github.com/dani-garcia/vaultwarden/releases/tag/1.34.3",
 			"assessment": map[string]any{"summary": "Corrige el inicio de sesión con passkeys en Firefox.", "risk": "low", "breaking": []string{}, "migrations": []string{}, "newEnv": []string{}, "by": "ai"},
-			"commit":     map[string]string{"sha": vwSHA, "url": forgejoRepo + "/commit/" + vwSHA}, "verifySeconds": 600,
+			"commit":     map[string]string{"sha": vwSHA, "url": gitRepo + "/commit/" + vwSHA}, "verifySeconds": 600,
 			"steps": []map[string]any{
 				{"name": "maintenance", "status": "ok", "at": at(48 * time.Hour), "message": "Ventana 31 abierta"},
 				{"name": "commit", "status": "ok", "at": at(48*time.Hour - 3*time.Second), "message": "Commit 5c27e90 en main (stacks/infra/compose.yaml:12)"},
@@ -383,7 +383,7 @@ func SeedUpdates(ctx context.Context, db *sql.DB, atlas int64, now time.Time) er
 			"to": map[string]string{"tag": "32.0.2-apache", "digest": demoDigest("nextcloud:32.0.2-apache")}, "mode": "commit", "actor": "sistema", "actorKind": "system",
 			"endedAt":    at(20*time.Hour - 24*time.Minute),
 			"assessment": map[string]any{"summary": "Parche de seguridad para el editor de texto y correcciones del cliente de escritorio.", "risk": "low", "breaking": []string{}, "migrations": []string{}, "newEnv": []string{}, "by": "heuristic"},
-			"commit":     map[string]string{"sha": ncSHA, "url": forgejoRepo + "/commit/" + ncSHA}, "revertCommit": map[string]string{"sha": ncRev, "url": forgejoRepo + "/commit/" + ncRev},
+			"commit":     map[string]string{"sha": ncSHA, "url": gitRepo + "/commit/" + ncSHA}, "revertCommit": map[string]string{"sha": ncRev, "url": gitRepo + "/commit/" + ncRev},
 			"verifySeconds": 600,
 			"steps": []map[string]any{
 				{"name": "maintenance", "status": "ok", "at": at(20 * time.Hour), "message": "Ventana 32 abierta"},
@@ -564,7 +564,7 @@ func (w *UpdatesWorld) ProposeFiles(_ context.Context, repo, base, hint string, 
 	for _, f := range files {
 		c, _ := w.fileNow(f.Path)
 		if blobOf(c) != f.SHA {
-			return upd.Change{}, fmt.Errorf("Forgejo respondió 409: %s ha cambiado", f.Path)
+			return upd.Change{}, fmt.Errorf("El servidor git respondió 409: %s ha cambiado", f.Path)
 		}
 		before[f.Path] = c
 		if strings.HasSuffix(f.Path, "compose.yaml") {
@@ -582,7 +582,7 @@ func (w *UpdatesWorld) ProposeFiles(_ context.Context, repo, base, hint string, 
 	w.changes[fmt.Sprint(n)] = ch
 	w.prFiles[n] = files
 	w.prBefore[n] = before
-	return upd.Change{Mode: "pr", Repo: repo, Branch: base, PRNumber: n, PRURL: fmt.Sprintf("%s/pulls/%d", forgejoRepo, n), BaseSHA: commitSHA("base " + hint)}, nil
+	return upd.Change{Mode: "pr", Repo: repo, Branch: base, PRNumber: n, PRURL: fmt.Sprintf("%s/pulls/%d", gitRepo, n), BaseSHA: commitSHA("base " + hint)}, nil
 }
 
 // mergeFiles is a fix PR reaching main (called by Status with w.mu held).
@@ -617,7 +617,7 @@ func (w *UpdatesWorld) RestoreFiles(_ context.Context, ch upd.Change, expect map
 		w.changes[sha] = demoChange{c.container, c.to, c.from, c.path}
 		w.deploy(c.container, c.from)
 	}
-	return upd.Change{Mode: "commit", Repo: ch.Repo, Branch: ch.Branch, CommitSHA: sha, CommitURL: forgejoRepo + "/commit/" + sha}, nil
+	return upd.Change{Mode: "commit", Repo: ch.Repo, Branch: ch.Branch, CommitSHA: sha, CommitURL: gitRepo + "/commit/" + sha}, nil
 }
 
 // ProposeFix implements upd.Fixer: what a local model would answer for

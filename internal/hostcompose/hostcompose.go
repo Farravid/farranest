@@ -1,7 +1,7 @@
 // Package hostcompose updates third-party apps the way they were installed:
 // it changes the compose file on their machine through its agent and runs
 // docker compose pull/up for the one service (upd.HostCompose). Farranest's own
-// apps go through Forgejo instead (internal/gitops).
+// apps go through a git repo instead (internal/gitops).
 package hostcompose
 
 import (

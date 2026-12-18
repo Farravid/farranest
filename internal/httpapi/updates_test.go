@@ -68,34 +68,34 @@ func TestUpdatesSettingsSecretsAreWriteOnly(t *testing.T) {
 	}
 	in := map[string]any{"enabled": true, "checkEveryMinutes": 360, "windows": []map[string]any{{"days": []int{1, 2}, "from": "23:00", "to": "02:00"}},
 		"minAgeDays": 3, "verifySeconds": 600, "deployTimeoutSeconds": 900, "defaultMode": "pr", "inPlace": false,
-		"forgejo":      map[string]any{"url": "https://git.home.arpa", "token": "forgejo-secret-1", "repos": []map[string]any{{"repo": "alex/homelab", "hostPath": "/srv/stacks", "repoPath": "stacks"}}},
+		"git":          map[string]any{"url": "https://git.home.arpa", "token": "git-secret-1", "repos": []map[string]any{{"repo": "alex/homelab", "hostPath": "/srv/stacks", "repoPath": "stacks"}}},
 		"registries":   []map[string]any{{"host": "ghcr.io", "username": "alex", "password": "ghcr-secret-2"}},
 		"releaseNotes": map[string]any{"github": true, "githubToken": "gh-secret-3"}}
 	raw := c.raw("PUT", "/api/v1/settings/updates", in)
-	for _, s := range []string{"forgejo-secret-1", "ghcr-secret-2", "gh-secret-3"} {
+	for _, s := range []string{"git-secret-1", "ghcr-secret-2", "gh-secret-3"} {
 		if strings.Contains(raw, s) {
 			t.Fatalf("secret %s returned: %s", s, raw)
 		}
 	}
 	var out map[string]any
 	json.Unmarshal([]byte(raw), &out)
-	if out["forgejo"].(map[string]any)["hasToken"] != true || out["registries"].([]any)[0].(map[string]any)["hasPassword"] != true ||
+	if out["git"].(map[string]any)["hasToken"] != true || out["registries"].([]any)[0].(map[string]any)["hasPassword"] != true ||
 		out["releaseNotes"].(map[string]any)["hasGithubToken"] != true {
 		t.Fatalf("has*: %s", raw)
 	}
-	if b := out["forgejo"].(map[string]any)["repos"].([]any)[0].(map[string]any)["branch"]; b != "main" {
+	if b := out["git"].(map[string]any)["repos"].([]any)[0].(map[string]any)["branch"]; b != "main" {
 		t.Fatalf("branch default: %v", b)
 	}
 	stored := c.srv.Settings.Get().Updates
-	if stored.Forgejo.Token == "forgejo-secret-1" || c.srv.Settings.Reveal(stored.Forgejo.Token) != "forgejo-secret-1" {
+	if stored.Git.Token == "git-secret-1" || c.srv.Settings.Reveal(stored.Git.Token) != "git-secret-1" {
 		t.Fatal("the token must be sealed at rest")
 	}
 	// Absent keeps; "" clears.
-	delete(in["forgejo"].(map[string]any), "token")
+	delete(in["git"].(map[string]any), "token")
 	in["registries"] = []map[string]any{{"host": "ghcr.io", "username": "alex"}}
 	in["releaseNotes"] = map[string]any{"github": true, "githubToken": ""}
 	json.Unmarshal([]byte(c.raw("PUT", "/api/v1/settings/updates", in)), &out)
-	if out["forgejo"].(map[string]any)["hasToken"] != true || out["registries"].([]any)[0].(map[string]any)["hasPassword"] != true ||
+	if out["git"].(map[string]any)["hasToken"] != true || out["registries"].([]any)[0].(map[string]any)["hasPassword"] != true ||
 		out["releaseNotes"].(map[string]any)["hasGithubToken"] != false {
 		t.Fatalf("keep/clear: %v", out)
 	}
@@ -103,7 +103,7 @@ func TestUpdatesSettingsSecretsAreWriteOnly(t *testing.T) {
 		{"windows": []map[string]any{{"days": []int{8}, "from": "03:00", "to": "06:00"}}},
 		{"defaultMode": "push"},
 		{"verifySeconds": 5},
-		{"forgejo": map[string]any{"url": "https://u:p@git.home.arpa", "repos": []any{}}},
+		{"git": map[string]any{"url": "https://u:p@git.home.arpa", "repos": []any{}}},
 	} {
 		b := map[string]any{}
 		for k, v := range in {
@@ -141,7 +141,7 @@ func TestUpdatesApplyGateForKeys(t *testing.T) {
 	ctx := context.Background()
 	c.raw("PUT", "/api/v1/settings/updates", map[string]any{"enabled": true, "checkEveryMinutes": 360, "windows": []any{}, "minAgeDays": 0,
 		"verifySeconds": 60, "deployTimeoutSeconds": 60, "defaultMode": "commit", "inPlace": true,
-		"forgejo": map[string]any{"url": "", "repos": []any{}}, "registries": []any{}, "releaseNotes": map[string]any{"github": false}})
+		"git": map[string]any{"url": "", "repos": []any{}}, "registries": []any{}, "releaseNotes": map[string]any{"github": false}})
 	m.Check(ctx)
 	// ^2.19 doesn't reach 3.0.0: a person widens it. Read by the AI, the major
 	// no longer waits for a person on its own, but «auto: patch» doesn't take it.
@@ -228,5 +228,38 @@ func TestUpdateToolsFollowScopes(t *testing.T) {
 	}
 	if !names("admin")["check_updates"] {
 		t.Fatal("admin must see check_updates")
+	}
+}
+
+func TestGitSettingsGitHubDefaultURL(t *testing.T) {
+	c, _, _ := newUpdatesServer(t)
+	put := func(git map[string]any) (int, map[string]any) {
+		resp, out := c.do("PUT", "/api/v1/settings/updates", map[string]any{"enabled": true, "checkEveryMinutes": 360, "windows": []any{}, "minAgeDays": 0,
+			"verifySeconds": 60, "deployTimeoutSeconds": 60, "defaultMode": "pr", "git": git, "registries": []any{}, "releaseNotes": map[string]any{"github": false}}, true)
+		return resp.StatusCode, out
+	}
+	repos := []map[string]any{{"repo": "alex/homelab", "hostPath": "/srv/stacks", "repoPath": "stacks"}}
+
+	if code, out := put(map[string]any{"provider": "github", "url": "", "token": "gh-pat", "repos": repos}); code != 200 ||
+		out["git"].(map[string]any)["provider"] != "github" || out["git"].(map[string]any)["url"] != "https://api.github.com" {
+		t.Fatalf("github without url: %d %v", code, out)
+	}
+	if got := c.srv.Settings.Get().Updates.Git.URL; got != "https://api.github.com" {
+		t.Fatalf("stored url %q", got)
+	}
+	if code, _ := put(map[string]any{"provider": "github", "url": "https://u:pw@ghe.home.arpa/api/v3", "repos": repos}); code != 400 {
+		t.Fatalf("credentials in the url: %d", code)
+	}
+	if code, _ := put(map[string]any{"provider": "gitlab", "url": "https://gl.home.arpa", "repos": repos}); code != 400 {
+		t.Fatalf("unknown provider: %d", code)
+	}
+	// The stored GitHub token must not be sent to a Gitea host by only
+	// switching the provider: the address (and so the destination) changes.
+	if code, out := put(map[string]any{"provider": "gitea", "url": "https://git.home.arpa", "repos": repos}); code != 400 || out["error"] != "secret_needed" {
+		t.Fatalf("provider switch without token: %d %v", code, out)
+	}
+	// Even with the address left as is.
+	if code, out := put(map[string]any{"provider": "gitea", "url": "https://api.github.com", "repos": repos}); code != 400 || out["error"] != "secret_needed" {
+		t.Fatalf("provider switch, same url: %d %v", code, out)
 	}
 }

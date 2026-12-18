@@ -38,7 +38,7 @@ type Manager struct {
 	// corrections a person makes to it (internal/agentes). nil or an error:
 	// the rules alone decide.
 	Agents perfiles.Runner
-	// GitOps and InPlace may be nil (Forgejo not configured / updater proxy off).
+	// GitOps and InPlace may be nil (git host not configured / updater proxy off).
 	GitOps  func() upd.GitOps
 	InPlace func() upd.InPlace
 	// Host changes the compose of third-party apps on their machine (nil: off).
@@ -439,7 +439,7 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 	case !m.AllowedWithoutApproval(it.Strategy, cand.Change, m.isDB(ref)):
 		it.State = StAvailable
 	case unsure != nil && cand.Change != "digest":
-		// Forgejo or the agent didn't answer: nobody knows where the version
+		// the git host or the agent didn't answer: nobody knows where the version
 		// is written, so it doesn't go alone this time (start would refuse
 		// it on every pass of the window); the next check looks again.
 		msg := "No se pudo leer el compose ahora (" + unsure.Error() + "); se reintenta en la próxima comprobación"
@@ -736,7 +736,7 @@ func (m *Manager) locate(ctx context.Context, t Target) (*upd.Location, error) {
 // line it can't change (a ${VARIABLE}, a digest written by hand, another
 // version): then a version change can't go «en el sitio», the file would
 // keep saying the old one and the next docker compose up would go back to
-// it. unsure is Forgejo or the agent not answering: nobody knows yet, so
+// it. unsure is the git host or the agent not answering: nobody knows yet, so
 // nothing goes in place this time either, but it isn't the person's job.
 func (m *Manager) where(ctx context.Context, t Target) (loc *upd.Location, hl *upd.HostLocation, manual string, unsure error) {
 	loc, gerr := m.locate(ctx, t)

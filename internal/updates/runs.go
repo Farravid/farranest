@@ -378,14 +378,14 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 			case unsure != nil:
 				return Run{}, &ApplyError{"unsure", "No se pudo comprobar dónde está su compose (" + unsure.Error() + "): se vuelve a intentar más tarde; en el sitio el compose podría seguir diciendo la versión de antes"}
 			case loc != nil || hl != nil:
-				// Evaluated while Forgejo or the agent didn't answer: now the
+				// Evaluated while the git host or the agent didn't answer: now the
 				// compose can be changed, so that is the way.
 				m.recheck(ctx, it.ContainerID)
 				return Run{}, &ApplyError{"stale", "Su compose ya se puede cambiar: se ha vuelto a comprobar el contenedor; aplícala otra vez"}
 			}
 		}
 		if !t.Local {
-			return Run{}, &ApplyError{"no_path", "Este contenedor no está en el host de Farranest y su compose no está en un repo de Forgejo: actualízalo en su máquina"}
+			return Run{}, &ApplyError{"no_path", "Este contenedor no está en el host de Farranest y su compose no está en un repo git: actualízalo en su máquina"}
 		}
 		if !set.InPlace || m.InPlace == nil || m.InPlace() == nil {
 			return Run{}, &ApplyError{"inplace_off", "La actualización en el sitio está desactivada (Ajustes → Actualizaciones; necesita el proxy socket-proxy-updater)"}
@@ -457,7 +457,7 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 	}
 	what := fmt.Sprintf("Actualiza «%s» de %s a %s (%s)", it.Name, it.CurrentTag, to.Tag, modeWord(mode))
 	if fixID != 0 {
-		what = fmt.Sprintf("Actualiza «%s» a %s con el arreglo propuesto por la IA (%s)", it.Name, to.Tag, map[bool]string{true: "en el compose del host", false: "pull request en Forgejo"}[mode == "compose"])
+		what = fmt.Sprintf("Actualiza «%s» a %s con el arreglo propuesto por la IA (%s)", it.Name, to.Tag, map[bool]string{true: "en el compose del host", false: "pull request en el repositorio git"}[mode == "compose"])
 	}
 	if revertOf != nil {
 		what = fmt.Sprintf("Vuelve «%s» a %s (%s)", it.Name, to.Tag, modeWord(mode))
@@ -468,7 +468,7 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 }
 
 func modeWord(mode string) string {
-	return map[string]string{"commit": "commit en Forgejo", "pr": "pull request en Forgejo", "pr_automerge": "pull request fusionado por Farranest", "inplace": "en el sitio", "compose": "compose del host"}[mode]
+	return map[string]string{"commit": "commit en el repositorio git", "pr": "pull request en el repositorio git", "pr_automerge": "pull request fusionado por Farranest", "inplace": "en el sitio", "compose": "compose del host"}[mode]
 }
 
 func (m *Manager) target(ctx context.Context, id string) (Target, error) {
@@ -902,8 +902,8 @@ func (x *exec) apply(ctx context.Context) bool {
 	x.step(name, "running", "")
 	g := x.m.gitops()
 	if g == nil {
-		x.step(name, "failed", "Forgejo no está configurado")
-		x.fail(ctx, "No se puede cambiar el compose: Forgejo no está configurado")
+		x.step(name, "failed", "el repositorio git no está configurado")
+		x.fail(ctx, "No se puede cambiar el compose: el repositorio git no está configurado")
 		return false
 	}
 	loc, lerr := x.m.locate(ctx, x.t)
@@ -919,12 +919,12 @@ func (x *exec) apply(ctx context.Context) bool {
 	}
 	ch, err := g.ChangeImage(ctx, *loc, x.ref, x.to, msg, x.run.Mode)
 	if errors.Is(err, gitops.ErrNotMergeable) && ch.PRNumber != 0 {
-		// Forgejo didn't let Farranest merge it (protected branch, conflict): the
+		// the git host didn't let Farranest merge it (protected branch, conflict): the
 		// PR is open all the same, so it waits for a person like a «pr» and
 		// is deployed, verified and reverted when merged.
 		x.run.Change = &ch
 		x.run.PR = &PR{Number: ch.PRNumber, URL: ch.PRURL, State: "open"}
-		x.step(name, "ok", fmt.Sprintf("Pull request #%d abierto (%s:%d); Forgejo no deja que Farranest lo fusione: %v", ch.PRNumber, loc.Path, loc.Line, err))
+		x.step(name, "ok", fmt.Sprintf("Pull request #%d abierto (%s:%d); el servidor git no deja que Farranest lo fusione: %v", ch.PRNumber, loc.Path, loc.Line, err))
 		for i, st := range x.run.Steps {
 			if st.Name == name && !slices.ContainsFunc(x.run.Steps, func(s Step) bool { return s.Name == "merge" }) {
 				x.run.Steps = slices.Insert(x.run.Steps, i+1, Step{Name: "merge", Status: "pending"})
@@ -938,9 +938,9 @@ func (x *exec) apply(ctx context.Context) bool {
 	}
 	if err != nil {
 		x.step(name, "failed", err.Error())
-		// With a PR already open the state in Forgejo is half-done: a person decides.
+		// With a PR already open the state on the git host is half-done: a person decides.
 		x.run.Transient = ch.PRNumber == 0 && upd.Transient(err)
-		x.fail(ctx, "No se pudo cambiar el compose en Forgejo: "+err.Error())
+		x.fail(ctx, "No se pudo cambiar el compose en el repositorio git: "+err.Error())
 		return false
 	}
 	x.run.Change = &ch
@@ -1166,7 +1166,7 @@ func (x *exec) revertGit(ctx context.Context, reason string) {
 	}
 	g := x.m.gitops()
 	if g == nil || x.run.Change == nil {
-		x.revertFailed(ctx, reason, "no se puede deshacer el commit: Forgejo no está disponible")
+		x.revertFailed(ctx, reason, "no se puede deshacer el commit: el servidor git no está disponible")
 		return
 	}
 	ch, err := g.Revert(ctx, *x.run.Change, fmt.Sprintf("Revert: farranest: %s %s → %s (%s)", x.it.Name, x.run.From.Tag, x.run.To.Tag, reason))
@@ -1277,7 +1277,7 @@ func (x *exec) notifyFailure(diagnosis string, reverted bool) {
 	msg := fmt.Sprintf("%s → %s: %s", x.run.From.Tag, x.run.To.Tag, diagnosis)
 	if x.run.Transient {
 		if x.m.transientTries(x.m.ctx(), x.run) < maxTransientTries {
-			msg += " Fallo pasajero (registro, red, Forgejo o el agente de la máquina), no de la versión: se reintentará en la próxima ventana de actualizaciones."
+			msg += " Fallo pasajero (registro, red, servidor git o el agente de la máquina), no de la versión: se reintentará en la próxima ventana de actualizaciones."
 		} else {
 			msg += fmt.Sprintf(" Ya van %d intentos con fallo pasajero: Farranest no lo reintenta más solo.", maxTransientTries)
 		}

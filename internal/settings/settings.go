@@ -225,7 +225,7 @@ type UpdateWindow struct {
 
 // UpdateRepo maps a folder on the host (compose working dirs) to a repo path.
 type UpdateRepo struct {
-	Repo     string `json:"repo"`     // owner/name in Forgejo
+	Repo     string `json:"repo"`     // owner/name on the git host
 	Branch   string `json:"branch"`   // main
 	HostPath string `json:"hostPath"` // /srv/stacks
 	RepoPath string `json:"repoPath"` // stacks
@@ -237,10 +237,20 @@ type RegistryCred struct {
 	Password string `json:"password,omitempty"` // sealed
 }
 
-type Forgejo struct {
-	URL   string       `json:"url"`
-	Token string       `json:"token,omitempty"` // sealed
-	Repos []UpdateRepo `json:"repos"`
+// GitProviders are the values of Git.Provider: "gitea" is any Gitea-compatible host.
+const (
+	GitProviderGitea  = "gitea"
+	GitProviderGitHub = "github"
+)
+
+// GitHubAPI is the URL used when the provider is GitHub and none is set.
+const GitHubAPI = "https://api.github.com"
+
+type Git struct {
+	Provider string       `json:"provider"`        // gitea | github
+	URL      string       `json:"url"`             // API root for github (empty: api.github.com)
+	Token    string       `json:"token,omitempty"` // sealed
+	Repos    []UpdateRepo `json:"repos"`
 }
 
 type ReleaseNotesConf struct {
@@ -258,7 +268,7 @@ type Updates struct {
 	VerifySeconds        int              `json:"verifySeconds"`
 	DeployTimeoutSeconds int              `json:"deployTimeoutSeconds"`
 	DefaultMode          string           `json:"defaultMode"` // commit | pr | pr_automerge
-	Forgejo              Forgejo          `json:"forgejo"`
+	Git                  Git              `json:"git"`
 	Registries           []RegistryCred   `json:"registries"`
 	ReleaseNotes         ReleaseNotesConf `json:"releaseNotes"`
 	InPlace              bool             `json:"inPlace"` // the updater socket proxy is set up
@@ -267,7 +277,7 @@ type Updates struct {
 func DefaultUpdates() Updates {
 	return Updates{CheckEveryMinutes: 360, Windows: []UpdateWindow{{Days: []int{1, 2, 3, 4, 5, 6, 7}, From: "03:00", To: "06:00"}},
 		MinAgeDays: 3, VerifySeconds: 600, DeployTimeoutSeconds: 900, DefaultMode: "commit",
-		Forgejo: Forgejo{Repos: []UpdateRepo{}}, Registries: []RegistryCred{}, ReleaseNotes: ReleaseNotesConf{GitHub: true}}
+		Git: Git{Provider: GitProviderGitea, Repos: []UpdateRepo{}}, Registries: []RegistryCred{}, ReleaseNotes: ReleaseNotesConf{GitHub: true}}
 }
 
 // Clone copies the slices so an edited copy never aliases the stored one.
@@ -278,7 +288,7 @@ func (u Updates) Clone() Updates {
 		w.Days = append([]int{}, w.Days...)
 		c.Windows[i] = w
 	}
-	c.Forgejo.Repos = append([]UpdateRepo{}, u.Forgejo.Repos...)
+	c.Git.Repos = append([]UpdateRepo{}, u.Git.Repos...)
 	c.Registries = append([]RegistryCred{}, u.Registries...)
 	return c
 }
