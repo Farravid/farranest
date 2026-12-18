@@ -3168,16 +3168,27 @@ details.fold[open] .fold__icon {
   padding-top: 3px;
   padding-bottom: 3px;
 }
+/* The machine table has more columns than fit beside the sidebar below ~1440px. */
+@media (max-width: 1439px) {
+  .hide-lg {
+    display: none;
+  }
+}
 @media (max-width: 1179px) {
   .hide-md {
     display: none;
+  }
+  .maint-table .cell-when {
+    white-space: normal;
   }
 }
 @media (max-width: 639px) {
   .hide-sm {
     display: none;
   }
-  .mon-table .state-cell__word {
+  .mon-table .state-cell__word,
+  .inc-table .state-cell__word,
+  .maint-table .state-cell__word {
     display: none;
   }
 }
@@ -3239,6 +3250,11 @@ details.fold[open] .fold__icon {
 }
 .mon-table .cell-reason {
   max-width: 48ch;
+}
+@media (max-width: 1179px) {
+  .mon-table td.mon-table__name {
+    min-width: 0;
+  }
 }
 /* A long list of checkboxes in a short scrolling box (monitor dependencies). */
 .check-list {
@@ -3305,7 +3321,7 @@ details.fold[open] .fold__icon {
 }
 .pct-meter {
   display: inline-grid;
-  grid-template-columns: 4ch 64px;
+  grid-template-columns: 4ch 48px;
   align-items: center;
   gap: var(--s-2);
 }
@@ -3383,7 +3399,7 @@ details.fold[open] .fold__icon {
 }
 .cell-gpu {
   display: inline-block;
-  max-width: 160px;
+  max-width: 120px;
   vertical-align: middle;
 }
 .figure-row--plain {

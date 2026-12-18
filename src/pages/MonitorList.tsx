@@ -309,13 +309,13 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
               <tr>
                 <th className="mon-table__state">{t('monitors.col.state')}</th>
                 <th>{t('monitors.col.name')}</th>
-                <th className="hide-md">{t('monitors.col.type')}</th>
+                <th className="hide-lg">{t('monitors.col.type')}</th>
                 <th className="hide-md">{t('monitors.col.target')}</th>
                 <th data-align="end" className="hide-sm">
                   {t('monitors.col.latency')}
                 </th>
                 <th data-align="end">24 h</th>
-                <th data-align="end" className="hide-md">
+                <th data-align="end" className="hide-lg">
                   30 d
                 </th>
                 <th className="hide-sm mon-table__beats">{t('monitors.col.checks', { n: BEATS })}</th>
@@ -444,11 +444,11 @@ function MonitorRow({ r }: { r: MonitorRowData }) {
           </span>
         )}
       </td>
-      <td className="hide-md muted">{typeOf(r, t)}</td>
+      <td className="hide-lg muted">{typeOf(r, t)}</td>
       <td className="hide-md mono cell-target truncate">{targetOf(m)}</td>
       <td className="num hide-sm">{m.type === 'docker' || m.type === 'push' ? '—' : fmt.ms(m.latencyMs)}</td>
       <td className="num">{fmt.pct(m.uptime24h, 2)}</td>
-      <td className="num hide-md">{fmt.pct(m.uptime30d, 2)}</td>
+      <td className="num hide-lg">{fmt.pct(m.uptime30d, 2)}</td>
       <td className="hide-sm mon-table__beats">{beats.data ? <HeartbeatBar beats={beats.data} count={BEATS} /> : <Skeleton h={16} />}</td>
       <td className="mon-table__menu">
         {isAdmin && (
@@ -507,11 +507,11 @@ function ArchivedRow({ m }: { m: Monitor }) {
           {monitorLabel(m)}
         </Link>
       </td>
-      <td className="hide-md muted">{t(`monitors.type.${m.type}` as Key)}</td>
+      <td className="hide-lg muted">{t(`monitors.type.${m.type}` as Key)}</td>
       <td className="hide-md mono cell-target truncate">{targetOf(m)}</td>
       <td className="hide-sm" />
       <td />
-      <td className="hide-md" />
+      <td className="hide-lg" />
       <td className="hide-sm" />
       <td className="mon-table__menu">
         {isAdmin && (

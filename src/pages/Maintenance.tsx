@@ -121,8 +121,8 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
                     </td>
                     <td className="mon-table__menu">
                       {canManage && (
-                        <button className="btn btn--sm btn--ghost" onClick={() => cancel(w)}>
-                          <Trash2 /> {t('maint.cancel')}
+                        <button className="btn btn--sm btn--ghost" onClick={() => cancel(w)} aria-label={t('maint.cancel')}>
+                          <Trash2 /> <span className="hide-md">{t('maint.cancel')}</span>
                         </button>
                       )}
                     </td>

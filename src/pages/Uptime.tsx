@@ -631,8 +631,8 @@ export function IncidentList({ items, monitors }: { items?: Incident[]; monitors
             {showMonitor && <th>{t('incidents.col.what')}</th>}
             <th>{t('incidents.col.reason')}</th>
             <th className="hide-md">{t('incidents.col.alert')}</th>
-            <th data-align="end">{t('incidents.col.started')}</th>
-            <th data-align="end" className="hide-sm">
+            <th data-align="end" className="hide-sm">{t('incidents.col.started')}</th>
+            <th data-align="end">
               {t('incidents.col.duration')}
             </th>
           </tr>
@@ -661,11 +661,10 @@ export function IncidentList({ items, monitors }: { items?: Incident[]; monitors
                     {i.message}
                   </span>
                   <span className="faint inc-table__meta">
-                    {kind && `${kind} · `}
-                    {i.cause !== 'check' && t(`cause.${i.cause}`)}
+                    {[kind, i.cause !== 'check' && t(`cause.${i.cause}`)].filter(Boolean).join(' · ')}
                     {i.escalated && (
                       <>
-                        {' · '}
+                        {' '}
                         <span className="badge" data-status="down">
                           {t('incidents.escalated')}
                         </span>
@@ -675,10 +674,10 @@ export function IncidentList({ items, monitors }: { items?: Incident[]; monitors
                   <IncidentTrail i={i} />
                 </td>
                 <td className="hide-md muted">{i.notified ? t('incidents.notified') : t('incidents.notNotified')}</td>
-                <td className="num" title={fmt.dateTime(i.startedAt)}>
+                <td className="num hide-sm" title={fmt.dateTime(i.startedAt)}>
                   {fmt.dateTime(i.startedAt)}
                 </td>
-                <td className="num hide-sm">{fmt.dur(duration(i))}</td>
+                <td className="num" title={fmt.dateTime(i.startedAt)}>{fmt.dur(duration(i))}</td>
               </tr>
             )
           })}

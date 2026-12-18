@@ -150,11 +150,11 @@ export function Machines() {
               <tr>
                 <th>{t('monitors.col.state')}</th>
                 <th>{t('monitors.col.name')}</th>
-                <th className="hide-md">{t('machines.col.system')}</th>
+                <th className="hide-lg">{t('machines.col.system')}</th>
                 <th className="hide-sm">CPU</th>
-                <th className="hide-sm">RAM</th>
+                <th className="hide-md">RAM</th>
                 <th className="hide-sm">{t('machines.col.disk')}</th>
-                <th className="hide-md">GPU</th>
+                <th className="hide-lg">GPU</th>
                 <th data-align="end" className="hide-md">
                   {t('machine.uptime')}
                 </th>
@@ -246,9 +246,9 @@ function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
           </span>
         )}
       </td>
-      <td className="hide-md muted">{m.osVersion}</td>
+      <td className="hide-lg muted">{m.osVersion}</td>
       <td className="hide-sm">{live ? <PctMeter value={m.cpu.pct} label="CPU" /> : <span className="faint">—</span>}</td>
-      <td className="hide-sm">{live ? <PctMeter value={m.mem.pct} label="RAM" /> : <span className="faint">—</span>}</td>
+      <td className="hide-md">{live ? <PctMeter value={m.mem.pct} label="RAM" /> : <span className="faint">—</span>}</td>
       <td className="hide-sm">
         {live && disk ? (
           <span className="row" style={{ gap: 'var(--s-2)' }}>
@@ -259,7 +259,7 @@ function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
           <span className="faint">—</span>
         )}
       </td>
-      <td className="hide-md">
+      <td className="hide-lg">
         {m.gpus.length === 0 ? (
           <span className="faint">—</span>
         ) : live ? (

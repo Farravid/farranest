@@ -1159,6 +1159,13 @@ main:focus {
   border-top: 1px solid var(--line);
   vertical-align: middle;
 }
+@media (max-width: 639px) {
+  .table th,
+  .table td {
+    padding-left: var(--s-2);
+    padding-right: var(--s-2);
+  }
+}
 .table tr:first-child td {
   border-top: 0;
 }
