@@ -49,7 +49,13 @@ func (g *gitea) api(ctx context.Context, method, p string, body, out any) error 
 	if g.token != "" {
 		req.Header.Set("Authorization", "token "+g.token)
 	}
-	resp, err := g.hc.Do(req)
+	return send(g.hc, req, out)
+}
+
+// send runs req and decodes a JSON answer into out (or a string if out is
+// *string); a non-2xx answer is an *APIError. Shared by every adapter.
+func send(hc *http.Client, req *http.Request, out any) error {
+	resp, err := hc.Do(req)
 	if err != nil {
 		return err
 	}

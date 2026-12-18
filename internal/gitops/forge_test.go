@@ -3,7 +3,6 @@ package gitops
 import (
 	"context"
 	"errors"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -17,25 +16,21 @@ type forgeFixture struct {
 	refuseMerge func()
 }
 
-// forges is every adapter the contract runs against; E5 adds github.
-var forges = []struct {
+type forgeCase struct {
 	name string
 	mk   func(t *testing.T, files map[string]string) forgeFixture
-}{
-	{"gitea", func(t *testing.T, files map[string]string) forgeFixture {
-		f := newFake()
-		f.token = "contract-token"
-		for p, c := range files {
-			f.files["main"][p] = c
-		}
-		srv := httptest.NewServer(f)
-		t.Cleanup(srv.Close)
-		return forgeFixture{
-			forge:       NewGitea(srv.URL, "contract-token", srv.Client()),
-			refuseMerge: func() { f.mu.Lock(); f.mergeable = false; f.mu.Unlock() },
-		}
-	}},
 }
+
+// forges is every adapter the contract runs against.
+var forges = func() (out []forgeCase) {
+	for _, k := range hostKinds {
+		out = append(out, forgeCase{k.name, func(t *testing.T, files map[string]string) forgeFixture {
+			st, forge := k.mk(t, files)
+			return forgeFixture{forge: forge, refuseMerge: func() { st.mu.Lock(); st.mergeable = false; st.mu.Unlock() }}
+		}})
+	}
+	return
+}()
 
 func TestForgeContract(t *testing.T) {
 	for _, fg := range forges {
