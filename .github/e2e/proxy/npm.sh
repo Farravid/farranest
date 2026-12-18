@@ -13,6 +13,7 @@ case $1 in
 up)
   docker run -d --name whoami --network "$NET" traefik/whoami:v1.12.0 >/dev/null
   docker run -d --name npm --network "$NET" -p 80:80 -p 127.0.0.1:81:81 \
+    -v npm-data:/data -v npm-letsencrypt:/etc/letsencrypt \
     -e INITIAL_ADMIN_EMAIL="$NPM_USER" -e INITIAL_ADMIN_PASSWORD="$NPM_PASS" \
     jc21/nginx-proxy-manager:2.17.1 >/dev/null
   for _ in $(seq 90); do
