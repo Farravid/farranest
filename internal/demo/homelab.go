@@ -2,11 +2,12 @@ package demo
 
 import (
 	"github.com/farravid/farranest/internal/discovery"
+	"github.com/farravid/farranest/internal/proxy"
 )
 
 // Phase 7 demo: the routes the demo's Caddy serves, matching the hosts of the
 // demo services so each route gets its monitor.
-var demoRoutes = []discovery.ProxyRoute{
+var demoRoutes = []proxy.Route{
 	{Host: "jellyfin.home.arpa", Upstream: "jellyfin:8096"},
 	{Host: "sonarr.home.arpa", Upstream: "sonarr:8989"},
 	{Host: "radarr.home.arpa", Upstream: "radarr:7878"},
@@ -33,8 +34,8 @@ var demoRoutes = []discovery.ProxyRoute{
 func SeedRoutes(r *discovery.Runner) {
 	var file []discovery.ProxyRoute
 	for _, rt := range demoRoutes {
-		rt.Source = "caddyfile"
-		file = append(file, rt)
+		rt.Scheme = "https"
+		file = append(file, discovery.ProxyRoute{Route: rt, Kind: proxy.Caddyfile})
 	}
-	r.SetRoutes("caddyfile", file)
+	r.SetRoutes(proxy.Caddyfile, file)
 }

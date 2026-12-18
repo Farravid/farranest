@@ -13,11 +13,11 @@ import (
 
 // Route is one host the reverse proxy serves, as its own configuration says.
 type Route struct {
-	Host      string // "app.example.com" or "app.example.com:8443"
-	Scheme    string // "https" | "http"
-	Upstream  string // as the proxy writes it: "app:80", "http://192.0.2.5:8080"; "" if not a reverse proxy
-	Protected bool   // forward auth / access list in front of it
-	Container string // container that declares the route (label adapters, Traefik @docker); "" if unknown
+	Host      string `json:"host"`                // "app.example.com" or "app.example.com:8443"
+	Scheme    string `json:"scheme"`              // "https" | "http"
+	Upstream  string `json:"upstream"`            // as the proxy writes it: "app:80", "http://192.0.2.5:8080"; "" if not a reverse proxy
+	Protected bool   `json:"protected"`           // forward auth / access list in front of it
+	Container string `json:"container,omitempty"` // container that declares the route (label adapters, Traefik @docker); "" if unknown
 }
 
 // Source reads the routes of one reverse proxy. Routes never returns a

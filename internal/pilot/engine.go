@@ -54,7 +54,7 @@ type Pilot struct {
 	AI func() (Suggester, AIInfo)
 	// PublicURL is used for the ntfy «abrir» button.
 	PublicURL func() string
-	// ProxyHosts are the hosts the proxy serves now (Caddy, Caddyfile), to
+	// ProxyHosts are the hosts the proxy serves now (any proxy kind), to
 	// see routes that went away.
 	ProxyHosts func() map[string]bool
 	// Composes: where the compose files of the containers running now live,

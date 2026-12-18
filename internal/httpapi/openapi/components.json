@@ -414,7 +414,7 @@
         "enum": [
           "manual",
           "docker",
-          "caddyfile",
+          "proxy",
           "systemd"
         ]
       },
@@ -581,8 +581,12 @@
         "type": "string",
         "enum": [
           "docker",
+          "systemd",
           "caddyfile",
-          "systemd"
+          "caddy-labels",
+          "traefik-api",
+          "traefik-labels",
+          "npm"
         ]
       },
       "enabled": {
@@ -615,6 +619,12 @@
       },
       "found": {
         "type": "integer"
+      },
+      "user": {
+        "type": "string"
+      },
+      "hasSecret": {
+        "type": "boolean"
       }
     }
   },
@@ -4767,7 +4777,7 @@
           "scan",
           "agent",
           "docker",
-          "caddyfile",
+          "proxy",
           "uptime",
           "inicio",
           "rule",

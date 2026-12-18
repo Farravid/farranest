@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/pilotgate"
 )
 
@@ -256,12 +257,12 @@ func (p *Pilot) purgeArchived(ctx context.Context) {
 }
 
 // sourceDropped: the service's source has been looked at and no longer has
-// it. Unknown (Docker or Caddy reporting nothing) counts as still there.
+// it. Unknown (Docker or the proxy reporting nothing) counts as still there.
 func (p *Pilot) sourceDropped(ctx context.Context, source, ref string, names, hosts map[string]bool) bool {
 	switch source {
 	case "docker":
 		return len(names) > 0 && !names[ref]
-	case "caddyfile":
+	case discovery.ProxySource:
 		return len(hosts) > 0 && !hosts[strings.ToLower(ref)]
 	}
 	// Other sources: discovery refreshes last_seen on every scan (2 min).

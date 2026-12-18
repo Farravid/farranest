@@ -9,11 +9,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/widgets"
@@ -379,8 +381,18 @@ func (s *Server) notificationsTest(w http.ResponseWriter, r *http.Request, c *re
 
 func (s *Server) providersPut(w http.ResponseWriter, r *http.Request, c *req) {
 	kind := r.PathValue("kind")
-	var in settings.ProviderConf
+	var in struct {
+		Enabled  bool    `json:"enabled"`
+		Endpoint string  `json:"endpoint"`
+		User     *string `json:"user"`
+		Secret   *string `json:"secret"` // nil keeps it, "" clears it
+	}
 	if !decode(w, r, &in) {
+		return
+	}
+	isProxy := slices.Contains(proxy.Kinds, proxy.Kind(kind))
+	if !isProxy && kind != "docker" && kind != "systemd" {
+		writeErr(w, 400, "unknown_provider", "Proveedor desconocido")
 		return
 	}
 	// A person's choice wins over auto-enabling file-based providers.
@@ -390,21 +402,17 @@ func (s *Server) providersPut(w http.ResponseWriter, r *http.Request, c *req) {
 		review.Ignore(r.Context(), s.Store.DB, "provider", kind)
 	}
 	prev, err := s.Settings.Update(r.Context(), func(a *settings.All) error {
-		var dst *settings.ProviderConf
-		switch kind {
-		case "docker":
-			dst = &a.Discovery.Docker
-		case "caddyfile":
-			dst = &a.Discovery.Caddyfile
-		case "systemd":
+		if isProxy {
+			return s.putProxy(&a.Discovery, proxy.Kind(kind), in.Enabled, strings.TrimSpace(in.Endpoint), in.User, in.Secret)
+		}
+		dst := &a.Discovery.Docker
+		if kind == "systemd" {
 			dst = &a.Discovery.Systemd
-		default:
-			return &fieldErr{"unknown_provider", "Proveedor desconocido"}
 		}
 		if in.Endpoint == "" {
 			in.Endpoint = dst.Endpoint
 		}
-		*dst = in
+		*dst = settings.ProviderConf{Enabled: in.Enabled, Endpoint: in.Endpoint}
 		if kind == "docker" {
 			a.Docker.Endpoint = in.Endpoint
 		}
@@ -422,6 +430,36 @@ func (s *Server) providersPut(w http.ResponseWriter, r *http.Request, c *req) {
 	s.Audit.Record(r.Context(), c.actor(), "discovery.provider", "provider:"+kind, "Descubrimiento con "+kind+": cambios guardados", audit.NewUndo("settings.restore", prev))
 	s.Discovery.Trigger()
 	writeJSON(w, 200, s.Discovery.Status())
+}
+
+// putProxy saves one proxy's settings; there is at most one entry per kind.
+func (s *Server) putProxy(d *settings.Discovery, kind proxy.Kind, enabled bool, endpoint string, user, secret *string) error {
+	cur := d.Proxy(string(kind))
+	if endpoint == "" {
+		endpoint = cur.Endpoint
+	}
+	if (kind == proxy.TraefikAPI || kind == proxy.NPM) && !httpURL(endpoint, !enabled) {
+		return &fieldErr{"invalid_endpoint", "Este proxy necesita una dirección http:// o https://"}
+	}
+	if err := keepSecret(cur.Secret, secret, cur.Endpoint, endpoint, string(kind), "la contraseña"); err != nil {
+		return err
+	}
+	next := settings.ProxyConf{Kind: string(kind), Enabled: enabled, Endpoint: endpoint, User: cur.User}
+	next.Secret = cur.Secret
+	if user != nil {
+		next.User = strings.TrimSpace(*user)
+	}
+	if err := s.sealInto(&next.Secret, secret); err != nil {
+		return err
+	}
+	out := []settings.ProxyConf{}
+	for _, p := range d.Proxies {
+		if p.Kind != string(kind) {
+			out = append(out, p)
+		}
+	}
+	d.Proxies = append(out, next)
+	return nil
 }
 
 func (s *Server) outboundList(w http.ResponseWriter, r *http.Request, c *req) {

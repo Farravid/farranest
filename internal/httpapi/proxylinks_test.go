@@ -3,7 +3,9 @@ package httpapi
 import (
 	"testing"
 
+	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/proxy"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -68,5 +70,39 @@ func TestUsageByService(t *testing.T) {
 	// media has several cards and none named like the project: flaresolverr counts for none.
 	if got := u[10]; got == nil || *got.MemBytes != 100 || got.CPUPct != nil {
 		t.Fatalf("jellyfin: %+v", got)
+	}
+}
+
+// An adapter that already knows the container (Traefik's @docker service, a
+// label adapter) wins over the guess from the upstream.
+func TestRouteContainerFromAdapter(t *testing.T) {
+	for _, tc := range []struct{ container, up, label, want string }{
+		{"drawio", "http://192.0.2.9:80", "draw", "drawio"}, // the upstream alone finds nothing
+		{"wikijs", "http://photoprism:2342", "wiki", "wikijs"},
+		{"gone", "http://127.0.0.1:3000", "wiki", "wikijs"}, // unknown name: the guess
+		{"", "http://127.0.0.1:3000", "wiki", "wikijs"},
+	} {
+		rt := discovery.ProxyRoute{Route: proxy.Route{Host: tc.label + ".home.arpa", Upstream: tc.up, Container: tc.container}}
+		got := ""
+		if c := linkedContainer(rt, tc.label, lab); c != nil {
+			got = c.Name
+		}
+		if got != tc.want {
+			t.Errorf("%q %s: got %q, want %q", tc.container, tc.up, got, tc.want)
+		}
+	}
+}
+
+// Traefik names a compose container's service after the compose service
+// («web», or «web-shop» with the project), not after the container
+// («shop-web-1»): the compose labels find it.
+func TestRouteContainerFromComposeService(t *testing.T) {
+	cs := append(append([]fleet.ContainerView{}, lab...),
+		fleet.ContainerView{Name: "shop-web-1", ComposeProject: ptr("shop"), ComposeService: ptr("web")})
+	for _, name := range []string{"web", "web-shop", "shop-web-1"} {
+		rt := discovery.ProxyRoute{Route: proxy.Route{Host: "shop.home.arpa", Upstream: "http://192.0.2.7:80", Container: name}}
+		if c := linkedContainer(rt, "shop", cs); c == nil || c.Name != "shop-web-1" {
+			t.Errorf("%s: got %+v", name, c)
+		}
 	}
 }

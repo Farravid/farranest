@@ -544,7 +544,7 @@ func TestPausedMonitorOfRemovedContainer(t *testing.T) {
 
 // An app found by its proxy route is its container: removing the container
 // archives it after the margin even while the route is still there. A route
-// that leaves the Caddyfile is archived after the same margin, and comes back
+// that leaves the proxy is archived after the same margin, and comes back
 // on its own when the route does (as fast as a container).
 func TestRouteAppsLeaveAsFastAsContainers(t *testing.T) {
 	w := newRetiredWorld(t)
@@ -564,10 +564,10 @@ func TestRouteAppsLeaveAsFastAsContainers(t *testing.T) {
 		return out
 	}
 	db := w.c.srv.Store.DB
-	if _, err := db.Exec(`UPDATE services SET source='caddyfile', source_ref='web.home.arpa' WHERE name='Shop Web'`); err != nil {
+	if _, err := db.Exec(`UPDATE services SET source='proxy', source_ref='web.home.arpa' WHERE name='Shop Web'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO services(name,url,grp,icon,description,source,source_ref,ord,created_at) VALUES('WatchYourLAN','https://wyl.home.arpa','','','','caddyfile','wyl.home.arpa',0,0)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO services(name,url,grp,icon,description,source,source_ref,ord,created_at) VALUES('WatchYourLAN','https://wyl.home.arpa','','','','proxy','wyl.home.arpa',0,0)`); err != nil {
 		t.Fatal(err)
 	}
 

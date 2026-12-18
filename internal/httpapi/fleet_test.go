@@ -155,7 +155,7 @@ func TestDiscoveredServicesIncorporatedAndUndoRemembered(t *testing.T) {
 	ctx := context.Background()
 	db := c.srv.Store.DB
 	insert := func() {
-		db.ExecContext(ctx, `INSERT INTO discovered(name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container) VALUES('Wiki','https://wiki.home.arpa','','','caddyfile','wiki.home.arpa','','[]',1,1,'http://bookstack:80',1,'','')
+		db.ExecContext(ctx, `INSERT INTO discovered(name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container) VALUES('Wiki','https://wiki.home.arpa','','','proxy','wiki.home.arpa','','[]',1,1,'http://bookstack:80',1,'','')
 			ON CONFLICT(source,source_ref) DO UPDATE SET state='pending'`)
 	}
 	insert()

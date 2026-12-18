@@ -25,7 +25,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { encode } from 'uqr'
 import { api, ApiError } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
-import { SCOPES, type ApiKey, type AuditEntry, type DiscoveryProvider, type NotificationSettings, type Outbound, type Scope, type SessionInfo, type Settings as SettingsT, type User } from '../api/types'
+import { SCOPES, proxyKinds, type ApiKey, type AuditEntry, type DiscoveryProvider, type NotificationSettings, type Outbound, type Scope, type SessionInfo, type Settings as SettingsT, type User } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, Forbidden, PageHeader, Segmented, Skeleton, Switch } from '../components/ui'
 import { useI18n, type Key, type Lang } from '../i18n'
@@ -619,7 +619,7 @@ function Discovery() {
   const { t, fmt } = useI18n()
   const { toast } = useFeedback()
   const q = useQuery<DiscoveryProvider[]>('/discovery/providers')
-  const update = async (p: DiscoveryProvider, patch: Partial<DiscoveryProvider>) => {
+  const update = async (p: DiscoveryProvider, patch: ProviderPatch) => {
     try {
       await api.put(`/discovery/providers/${p.kind}`, { enabled: p.enabled, endpoint: p.endpoint, ...patch })
       q.reload()
@@ -628,20 +628,20 @@ function Discovery() {
       toast({ text: t('error.generic.title'), tone: 'error' })
     }
   }
+  const isProxy = (p: DiscoveryProvider) => (proxyKinds as string[]).includes(p.kind)
+  const rows = (list: DiscoveryProvider[]) => (
+    <div className="panel">
+      {list.map((p) => (
+        <ProviderRow key={p.kind} p={p} onSave={(patch) => update(p, patch)} fmtRel={fmt.rel} />
+      ))}
+    </div>
+  )
+  const body = (pick: (p: DiscoveryProvider) => boolean) =>
+    q.error ? <ErrorState error={q.error} onRetry={q.reload} /> : !q.data ? <FormSkeleton /> : rows(q.data.filter(pick))
   return (
     <>
       <Section title={t('settings.discovery')} intro={t('discovery.intro')}>
-        {q.error ? (
-          <ErrorState error={q.error} onRetry={q.reload} />
-        ) : !q.data ? (
-          <FormSkeleton />
-        ) : (
-          <div className="panel">
-            {q.data.map((p) => (
-              <ProviderRow key={p.kind} p={p} onSave={(patch) => update(p, patch)} fmtRel={fmt.rel} />
-            ))}
-          </div>
-        )}
+        {body((p) => !isProxy(p))}
         <div className="row" style={{ marginTop: 'var(--s-3)' }}>
           <button
             className="btn"
@@ -655,6 +655,9 @@ function Discovery() {
             <Radar /> {t('discovery.scanNow')}
           </button>
         </div>
+      </Section>
+      <Section title={t('discovery.proxies')} intro={t('discovery.proxiesIntro')}>
+        {body(isProxy)}
       </Section>
       <Section title={t('discovery.labels')} intro={t('discovery.labelsIntro')}>
         <pre className="code-block">{`services:
@@ -671,10 +674,18 @@ function Discovery() {
   )
 }
 
-function ProviderRow({ p, onSave, fmtRel }: { p: DiscoveryProvider; onSave: (patch: Partial<DiscoveryProvider>) => void; fmtRel: (s: string | null) => string }) {
+type ProviderPatch = Partial<Pick<DiscoveryProvider, 'enabled' | 'endpoint' | 'user'>> & { secret?: string }
+
+// Label adapters read Docker, so they have no address of their own.
+const fromLabels = (kind: string) => kind === 'caddy-labels' || kind === 'traefik-labels'
+
+function ProviderRow({ p, onSave, fmtRel }: { p: DiscoveryProvider; onSave: (patch: ProviderPatch) => void; fmtRel: (s: string | null) => string }) {
   const { t } = useI18n()
   const [endpoint, setEndpoint] = useState(p.endpoint)
-  const name = { docker: 'Docker', caddyfile: 'Caddyfile', systemd: 'systemd' }[p.kind]
+  const [user, setUser] = useState(p.user ?? '')
+  const [secret, setSecret] = useState('')
+  const fixed: Record<string, string> = { docker: 'Docker', systemd: 'systemd', caddyfile: 'Caddyfile', npm: 'Nginx Proxy Manager' }
+  const name = fixed[p.kind] ?? t(`discovery.kind.${p.kind}` as Key)
   return (
     <div className="setting-row" style={{ flexWrap: 'wrap' }}>
       <div className="setting-row__text" style={{ minWidth: 200 }}>
@@ -684,13 +695,46 @@ function ProviderRow({ p, onSave, fmtRel }: { p: DiscoveryProvider; onSave: (pat
         </strong>
         <span>
           {p.status === 'off'
-            ? t('discovery.off')
+            ? fromLabels(p.kind)
+              ? t('discovery.fromLabels')
+              : t('discovery.off')
             : p.status === 'error'
               ? p.error ?? t('discovery.error')
               : t('discovery.ok', { n: p.found, when: fmtRel(p.lastRun) })}
         </span>
       </div>
-      <input className="input mono" style={{ width: 240, flex: '0 1 240px' }} value={endpoint} aria-label={t('discovery.endpoint', { name })} onChange={(e) => setEndpoint(e.target.value)} onBlur={() => endpoint !== p.endpoint && onSave({ endpoint })} />
+      {!fromLabels(p.kind) && (
+        <input
+          className="input mono"
+          style={{ width: 240, flex: '0 1 240px' }}
+          value={endpoint}
+          placeholder={p.kind === 'traefik-api' ? 'http://traefik:8080' : p.kind === 'npm' ? 'http://npm:81' : undefined}
+          aria-label={t('discovery.endpoint', { name })}
+          onChange={(e) => setEndpoint(e.target.value)}
+          onBlur={() => endpoint !== p.endpoint && onSave({ endpoint })}
+        />
+      )}
+      {p.kind === 'npm' && (
+        <>
+          <input className="input" style={{ width: 180, flex: '0 1 180px' }} value={user} autoComplete="off" aria-label={t('discovery.user', { name })} placeholder="admin@example.com" onChange={(e) => setUser(e.target.value)} onBlur={() => user !== (p.user ?? '') && onSave({ endpoint, user })} />
+          <input
+            className="input"
+            type="password"
+            style={{ width: 180, flex: '0 1 180px' }}
+            value={secret}
+            autoComplete="new-password"
+            aria-label={t('discovery.secret', { name })}
+            placeholder={p.hasSecret ? t('discovery.secretKept') : '••••••••'}
+            onChange={(e) => setSecret(e.target.value)}
+            onBlur={() => {
+              if (secret) {
+                onSave({ endpoint, secret })
+                setSecret('')
+              }
+            }}
+          />
+        </>
+      )}
       <Switch checked={p.enabled} onChange={(v) => onSave({ enabled: v, endpoint })} label={t('discovery.enable', { name })} />
     </div>
   )

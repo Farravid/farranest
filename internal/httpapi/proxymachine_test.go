@@ -10,6 +10,7 @@ import (
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 )
@@ -47,7 +48,7 @@ git.home.arpa {
 		s.Fleet = f
 		s.Settings.Update(ctx, func(a *settings.All) error {
 			a.General.PublicURL = "https://farranest.home.arpa"
-			a.Discovery.Caddyfile = settings.ProviderConf{Enabled: true, Endpoint: caddyfile}
+			a.Discovery.Proxies = []settings.ProxyConf{{Kind: string(proxy.Caddyfile), Enabled: true, Endpoint: caddyfile}}
 			return nil
 		})
 	})

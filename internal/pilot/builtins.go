@@ -10,13 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/pilotgate"
 )
 
 func builtins() []*Handler {
 	return []*Handler{
 		{ID: pilotgate.ServicesAccept, Title: "Aceptar servicios detectados",
-			Description: "Añade a Inicio los servicios que Farranest detecta (Docker, Caddy, systemd) con una comprobación de Disponibilidad con valores sensatos.",
+			Description: "Añade a Inicio los servicios que Farranest detecta (Docker, el proxy inverso, systemd) con una comprobación de Disponibilidad con valores sensatos.",
 			Reversible:  true, Apply: applyAccept, AfterDone: afterAccept, Undo: undoAccept,
 			VerifyAfter: 2 * time.Minute, Verify: verifyService},
 		{ID: pilotgate.ServicesClassify, Title: "Poner icono y grupo",
@@ -830,9 +831,9 @@ func undoArchive(ctx context.Context, p *Pilot, a *Action) error {
 //     compose file is still on its machine is only stopped (docker compose
 //     down): it stays, retired and quiet, until it comes back or its compose
 //     goes.
-//   - A route gone from Caddy, or a Docker service without a container
+//   - A route gone from the proxy, or a Docker service without a container
 //     monitor: archived once its source stopped reporting it. A source that
-//     reports nothing at all (Docker unreachable, Caddy down) is skipped:
+//     reports nothing at all (Docker unreachable, proxy down) is skipped:
 //     that's an outage, not services that left.
 //
 // Everything archived here keeps in Ref what has to come back for
@@ -880,7 +881,7 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 		switch s.Source {
 		case "docker":
 			known, present = len(names) > 0, names[s.SourceRef]
-		case "caddyfile":
+		case discovery.ProxySource:
 			known, present = len(hosts) > 0, hosts[strings.ToLower(s.SourceRef)]
 		}
 		if !known {
@@ -900,7 +901,7 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 			waiting = true
 			continue
 		}
-		where := map[string]string{"docker": "Docker ya no tiene el contenedor", "caddyfile": "el Caddyfile ya no tiene la ruta"}[s.Source]
+		where := map[string]string{"docker": "Docker ya no tiene el contenedor", discovery.ProxySource: "el proxy ya no tiene la ruta"}[s.Source]
 		propose(archiveParams{ServiceID: s.ID, Name: s.Name, Ref: s.SourceRef}, fmt.Sprintf("service:%d", s.ID), fmt.Sprintf("Archivar %s y sus comprobaciones", s.Name),
 			fmt.Sprintf("%s «%s» desde %s", where, s.SourceRef, first.In(p.loc()).Format("02/01 15:04")))
 	}

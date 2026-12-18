@@ -14,6 +14,7 @@ import (
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/store"
 )
 
@@ -67,16 +68,16 @@ func fixture() Facts {
 		},
 		Subnets: []string{"192.168.1.0/24"},
 		Routes: []discovery.ProxyRoute{
-			{Host: "fotos.home.arpa", Upstream: "immich-server:2283", Source: "caddyfile"},
-			{Host: "qbit.home.arpa", Upstream: "gluetun:8080", Source: "caddyfile"},
-			{Host: "ha.home.arpa", Upstream: "192.168.1.10:8123", Source: "caddyfile"},
-			{Host: "ollama.home.arpa", Upstream: "host.docker.internal:11434", Source: "caddyfile"},
-			{Host: "nas.home.arpa", Upstream: "https://192.168.1.11:443", Source: "caddyfile"},
-			{Host: "wiki.home.arpa", Upstream: "http://bookstack:80", Source: "caddyfile"},
-			{Host: "db.home.arpa", Upstream: "database:5432", Source: "caddyfile"},
+			{Route: proxy.Route{Host: "fotos.home.arpa", Upstream: "immich-server:2283"}, Kind: proxy.Caddyfile},
+			{Route: proxy.Route{Host: "qbit.home.arpa", Upstream: "gluetun:8080"}, Kind: proxy.Caddyfile},
+			{Route: proxy.Route{Host: "ha.home.arpa", Upstream: "192.168.1.10:8123"}, Kind: proxy.Caddyfile},
+			{Route: proxy.Route{Host: "ollama.home.arpa", Upstream: "host.docker.internal:11434"}, Kind: proxy.Caddyfile},
+			{Route: proxy.Route{Host: "nas.home.arpa", Upstream: "https://192.168.1.11:443"}, Kind: proxy.Caddyfile},
+			{Route: proxy.Route{Host: "wiki.home.arpa", Upstream: "http://bookstack:80"}, Kind: proxy.Caddyfile},
+			{Route: proxy.Route{Host: "db.home.arpa", Upstream: "database:5432"}, Kind: proxy.Caddyfile},
 		},
 		Services: []InicioService{
-			{ID: 1, Name: "Immich", URL: "https://fotos.home.arpa", Source: "caddyfile", SourceRef: "fotos.home.arpa", MonitorID: ip(20)},
+			{ID: 1, Name: "Immich", URL: "https://fotos.home.arpa", Source: discovery.ProxySource, SourceRef: "fotos.home.arpa", MonitorID: ip(20)},
 			{ID: 2, Name: "UniFi", URL: "https://unifi.home.arpa:8443", Source: "manual", MonitorID: ip(21)},
 		},
 		Monitors: map[int64]Monitor{10: {ID: 10, Status: "up"}, 11: {ID: 11, Status: "down", Message: "conexión rechazada"}, 20: {ID: 20, Status: "degraded"}, 21: {ID: 21, Status: "up"}},
