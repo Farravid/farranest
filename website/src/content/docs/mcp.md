@@ -66,7 +66,7 @@ Run it from the API (`POST /api/v1/runbooks/reiniciar/run`, with `dryRun` to sim
 
 ## Destructive actions need a person
 
-If a **key** asks for something `destructive` (deleting a service or monitor, pruning images or the build cache), Farranest does not do it. It answers `202` with a pending approval and sends you an ntfy notification with **Approve** and **Reject** buttons. You can also decide under *Settings → Approvals* or on Home. An approval expires after 24 hours. When approved, Farranest runs it as the key that asked, and the audit log says "key:agent, approved by alex". Volumes are never pruned.
+If a **key** asks for something `destructive` (deleting a service or monitor, pruning images or the build cache), Farranest does not do it. It answers `202` with a pending approval and sends you an ntfy notification with **Approve** and **Reject** buttons. You can also decide under *Waiting for you* on Overview, where the request shows what it would change and when it expires; decided approvals are in the audit log. An approval expires after 24 hours. When approved, Farranest runs it as the key that asked, and the audit log says "key:agent, approved by alex". Volumes are never pruned.
 
 Use a private ntfy topic: [the buttons approve without a login](../notifications/#ntfy).
 
