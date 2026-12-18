@@ -1,5 +1,5 @@
 // Package agentproto is the hub ↔ farranest-agent channel (ARCHITECTURE.md,
-// «Canal hub ↔ agente»): a signed X25519 handshake with pinned ed25519
+// "Hub ↔ agent channel"): a signed X25519 handshake with pinned ed25519
 // identities, HKDF-SHA256 session keys and ChaCha20-Poly1305 frames with a
 // strict counter, so a replayed, reordered or altered frame ends the session.
 package agentproto
@@ -36,9 +36,9 @@ const (
 )
 
 var (
-	ErrBadSignature = errors.New("agentproto: firma no válida")
-	ErrUnknownPeer  = errors.New("agentproto: clave del otro extremo no reconocida")
-	ErrFrame        = errors.New("agentproto: trama alterada, repetida o fuera de orden")
+	ErrBadSignature = errors.New("agentproto: invalid signature")
+	ErrUnknownPeer  = errors.New("agentproto: peer key not recognised")
+	ErrFrame        = errors.New("agentproto: frame altered, repeated or out of order")
 )
 
 // Fingerprint is how a key is shown to people: "ed25519:" + base64 of SHA-256, first 16 bytes.
@@ -55,7 +55,7 @@ func EncodeKey(pub ed25519.PublicKey) string {
 func DecodeKey(s string) (ed25519.PublicKey, error) {
 	b, err := base64.RawURLEncoding.DecodeString(trimPrefix(s, "ed25519:"))
 	if err != nil || len(b) != ed25519.PublicKeySize {
-		return nil, errors.New("agentproto: clave pública no válida")
+		return nil, errors.New("agentproto: invalid public key")
 	}
 	return ed25519.PublicKey(b), nil
 }
@@ -153,7 +153,7 @@ func readJSON(t Transport, v any) ([]byte, error) {
 		return nil, err
 	}
 	if len(b) > maxMessage {
-		return nil, errors.New("agentproto: mensaje demasiado grande")
+		return nil, errors.New("agentproto: message too large")
 	}
 	return b, json.Unmarshal(b, v)
 }
@@ -211,7 +211,7 @@ func Accept(t Transport, priv ed25519.PrivateKey) (*Session, error) {
 	}
 	var ch ClientHello
 	if err := json.Unmarshal(chBytes, &ch); err != nil || ch.Proto != proto || len(ch.Key) != ed25519.PublicKeySize {
-		return nil, errors.New("agentproto: saludo no válido")
+		return nil, errors.New("agentproto: invalid handshake")
 	}
 	eph, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
@@ -320,7 +320,7 @@ func (t *StreamTransport) ReadMessage() ([]byte, error) {
 	}
 	n := binary.BigEndian.Uint32(h[:])
 	if n > maxMessage {
-		return nil, errors.New("agentproto: mensaje demasiado grande")
+		return nil, errors.New("agentproto: message too large")
 	}
 	b := make([]byte, n)
 	_, err := io.ReadFull(t.RW, b)

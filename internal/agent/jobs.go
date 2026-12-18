@@ -36,7 +36,7 @@ const JobsMaxRuns = 400
 // Jobs reads what the machine's backups and automatic updates did without
 // touching them: systemd timers and their journal, the Proxmox VE and Proxmox
 // Backup Server task logs, and the PBS datastores (ARCHITECTURE.md,
-// «Copias y paquetes»).
+// "Backups and packages").
 type Jobs struct {
 	Cfg *Config
 	// Timers lists the systemd timers with their service (D-Bus on Linux).
@@ -198,10 +198,10 @@ func (j *Jobs) Collect(ctx context.Context) agentproto.JobsReport {
 // --- which timers are backups or updates ---
 
 var (
-	jobUpdateWords = regexp.MustCompile(`actualiz|upgrade`)
-	// «copia» alone is any copy in Spanish («Copias 1080p de las pelis»):
-	// only «copia(s) de seguridad» means a backup.
-	jobBackupWords = regexp.MustCompile(`restic|borg|backup|snapshot|vzdump|kopia|rsnapshot|duplicati|rclone|copias?[-_ ]?(de[-_ ])?seguridad`)
+	jobUpdateWords = regexp.MustCompile(`actualiz|upgrade`) // spanish:ok matches units named in Spanish
+	// Units named in Spanish match too. A bare word for "copy" is not enough
+	// (it also names media transcodes), only the full "backup" phrase is.
+	jobBackupWords = regexp.MustCompile(`restic|borg|backup|snapshot|vzdump|kopia|rsnapshot|duplicati|rclone|copias?[-_ ]?(de[-_ ])?seguridad`) // spanish:ok matches units named in Spanish
 	// Timers of the system that match the words but are not backups or
 	// updates: dpkg's own database copy, apt's list refresh, PVE and PBS's
 	// daily subscription and list checks, housekeeping.
@@ -513,7 +513,7 @@ func (u *unitJournal) runs(t timerInfo) []agentproto.JobRun {
 			r.Result = "running"
 		default:
 			r.Result = "failed"
-			r.Message = "No llegó a terminar: la máquina se apagó o se reinició a mitad"
+			r.Message = "It did not finish: the machine shut down or rebooted midway"
 		}
 		if in.resticSeen {
 			s := in.restic
@@ -634,13 +634,13 @@ func parseSize(s string) int64 {
 // --- jobs.run ---
 
 // ErrNotRunnable: the job's unit is not in jobs.runnable of agent.yml.
-var ErrNotRunnable = fmt.Errorf("esta tarea no está en jobs.runnable de agent.yml")
+var ErrNotRunnable = fmt.Errorf("this task is not in jobs.runnable in agent.yml")
 
 // Start runs the job now, only if agent.yml allows it.
 func (j *Jobs) Start(ctx context.Context, id string) error {
 	jb, ok := j.Find(id)
 	if !ok {
-		return fmt.Errorf("el agente no conoce la tarea «%s»", id)
+		return fmt.Errorf("the agent does not know the task '%s'", id)
 	}
 	// Farranest's own tasks need no jobs.runnable: Farranest wrote them.
 	farranest := jb.Task != "" && taskName.MatchString(jb.Task) && jb.Unit == TaskUnit(jb.Task)+".service"

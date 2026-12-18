@@ -18,7 +18,7 @@ func (s *Server) dockerPrune(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if id != s.Fleet.LocalID() {
-		writeErr(w, 400, "host_only", "Solo se puede podar Docker en el host de Farranest")
+		writeErr(w, 400, "host_only", "Docker can only be pruned on Farranest's host")
 		return
 	}
 	var in struct {
@@ -28,7 +28,7 @@ func (s *Server) dockerPrune(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if in.What != "images" && in.What != "builder" {
-		writeErr(w, 400, "bad_what", "what debe ser «images» o «builder»; los volúmenes no se podan desde Farranest")
+		writeErr(w, 400, "bad_what", "what must be \"images\" or \"builder\"; volumes are not pruned from Farranest")
 		return
 	}
 	var res *dockerapi.PruneResult
@@ -36,7 +36,7 @@ func (s *Server) dockerPrune(w http.ResponseWriter, r *http.Request, c *req) {
 	case s.Cfg.Demo:
 		res = &dockerapi.PruneResult{What: in.What, Deleted: []string{"sha256:3f1c…", "sha256:9ab0…"}, SpaceReclaimed: 3_221_225_472}
 	case s.Prune == nil:
-		writeErr(w, 503, "prune_unavailable", "No hay proxy de socket para podar (FARRANEST_DOCKER_PRUNE_HOST)")
+		writeErr(w, 503, "prune_unavailable", "There is no socket proxy to prune with (FARRANEST_DOCKER_PRUNE_HOST)")
 		return
 	default:
 		res, err = s.Prune.Prune(r.Context(), in.What)
@@ -46,6 +46,13 @@ func (s *Server) dockerPrune(w http.ResponseWriter, r *http.Request, c *req) {
 		}
 	}
 	s.Audit.Record(r.Context(), c.actor(), "docker.prune", fmt.Sprintf("machine:%d", id),
-		fmt.Sprintf("Podó %s: %d elementos, %.1f GB liberados", map[string]string{"images": "imágenes sin uso", "builder": "la caché de build"}[in.What], len(res.Deleted), float64(res.SpaceReclaimed)/1e9), nil)
+		pruneAudit(in.What, len(res.Deleted), float64(res.SpaceReclaimed)/1e9), nil)
 	writeJSON(w, 200, res)
+}
+
+func pruneAudit(what string, items int, gb float64) string {
+	if what == "images" {
+		return fmt.Sprintf("Pruned unused images: %d items, %.1f GB freed", items, gb)
+	}
+	return fmt.Sprintf("Pruned the build cache: %d items, %.1f GB freed", items, gb)
 }

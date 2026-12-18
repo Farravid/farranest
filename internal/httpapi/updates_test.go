@@ -144,7 +144,7 @@ func TestUpdatesApplyGateForKeys(t *testing.T) {
 		"git": map[string]any{"url": "", "repos": []any{}}, "registries": []any{}, "releaseNotes": map[string]any{"github": false}})
 	m.Check(ctx)
 	// ^2.19 doesn't reach 3.0.0: a person widens it. Read by the AI, the major
-	// no longer waits for a person on its own, but «auto: patch» doesn't take it.
+	// no longer waits for a person on its own, but "auto: patch" doesn't take it.
 	if resp, out := c.do("PUT", "/api/v1/updates/1:paperless/policy", map[string]any{"kind": "semver", "constraint": ">=2.19", "auto": "patch", "minAgeDays": 0}, true); resp.StatusCode != 200 ||
 		out["state"] != "available" || out["available"].(map[string]any)["tag"] != "3.0.0" || out["history"] == nil {
 		t.Fatalf("policy: %d %v", resp.StatusCode, out)
@@ -163,7 +163,7 @@ func TestUpdatesApplyGateForKeys(t *testing.T) {
 		t.Fatalf("major by a key: %d %v", st, out)
 	}
 	ap := out["approval"].(map[string]any)
-	if s := ap["summary"].(string); !strings.Contains(s, "paperless") || !strings.Contains(s, "3.0.0") || !strings.Contains(s, "riesgo alto") {
+	if s := ap["summary"].(string); !strings.Contains(s, "paperless") || !strings.Contains(s, "3.0.0") || !strings.Contains(s, "high risk") {
 		t.Fatalf("summary %q", s)
 	}
 	if runs, _ := m.Runs(ctx, "", 10); len(runs) != 0 || !strings.HasSuffix(host.image, ":2.19") {
@@ -183,7 +183,7 @@ func TestUpdatesApplyGateForKeys(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if run.State != updates.RSucceeded || run.ActorKind != "apikey" || !strings.Contains(run.Actor, "aprobado por sam") || !strings.HasSuffix(host.image, ":3.0.0") {
+	if run.State != updates.RSucceeded || run.ActorKind != "apikey" || !strings.Contains(run.Actor, "approved by sam") || !strings.HasSuffix(host.image, ":3.0.0") {
 		t.Fatalf("after approval: %+v %s", run, host.image)
 	}
 	if st, list := c.doList("GET", "/api/v1/updates/runs?container=1:paperless"); st != 200 || len(list) != 1 || list[0]["mode"] != "inplace" {

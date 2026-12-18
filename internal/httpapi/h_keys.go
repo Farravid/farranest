@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -29,22 +30,22 @@ func (s *Server) keysCreate(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if body.ExpiresAt != nil && body.ExpiresAt.Before(time.Now()) {
-		writeErr(w, 400, "invalid_expiry", "La fecha de caducidad ya ha pasado")
+		writeErr(w, 400, "invalid_expiry", "The expiry date has already passed")
 		return
 	}
 	k, token, err := s.Auth.CreateKey(r.Context(), body.Name, body.Scopes, body.AllowRestartWithDestructive, body.ExpiresAt, c.actor())
 	switch {
 	case errors.Is(err, auth.ErrKeyName):
-		writeErr(w, 400, "invalid_name", "Ponle un nombre a la clave (por ejemplo, hermes)")
+		writeErr(w, 400, "invalid_name", "Give the key a name (for example, hermes)")
 		return
 	case errors.Is(err, auth.ErrKeyTaken):
-		writeErr(w, 409, "name_taken", "Ya hay una clave con ese nombre")
+		writeErr(w, 409, "name_taken", "A key with that name already exists")
 		return
 	case err != nil:
 		writeErr(w, 400, err.Error(), scopeErrMessage(err))
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "apikey.create", "apikey:"+k.Name, "Clave de API «"+k.Name+"» creada ("+strings.Join(k.Scopes, ", ")+")", nil)
+	s.Audit.Record(r.Context(), c.actor(), "apikey.create", "apikey:"+k.Name, fmt.Sprintf("API key \"%s\" created (%s)", k.Name, strings.Join(k.Scopes, ", ")), nil)
 	writeJSON(w, 201, map[string]any{"key": k, "token": token})
 }
 
@@ -56,10 +57,10 @@ func (s *Server) keysDelete(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	k, err := s.Auth.KeyByID(r.Context(), id)
 	if err != nil {
-		writeErr(w, 404, "not_found", "Esa clave no existe")
+		writeErr(w, 404, "not_found", "That key does not exist")
 		return
 	}
 	s.Auth.DeleteKey(r.Context(), id)
-	s.Audit.Record(r.Context(), c.actor(), "apikey.delete", "apikey:"+k.Name, "Clave de API «"+k.Name+"» revocada", nil)
+	s.Audit.Record(r.Context(), c.actor(), "apikey.delete", "apikey:"+k.Name, fmt.Sprintf("API key \"%s\" revoked", k.Name), nil)
 	w.WriteHeader(204)
 }

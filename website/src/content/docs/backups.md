@@ -50,7 +50,7 @@ In the Backups filter, **Add repository** takes the repository URL and the path 
 
 - list the snapshots and see how much space the repository uses;
 - check it (**Doctor**);
-- restore files into a new folder on that machine (`/var/lib/farranest/restores`). Restores never overwrite what is already there.
+- restore files into a new folder on that machine (`/var/restores`). Restores never overwrite what is already there.
 
 ## Backing up Farranest itself
 

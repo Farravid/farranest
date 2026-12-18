@@ -42,13 +42,13 @@ func proxies(e Endpoints) []proxy {
 		return probe{method: "POST", path: p, route: "POST " + strings.SplitN(p, "?", 2)[0]}
 	}
 	return []proxy{
-		{label: "de lectura", get: e.Read, probes: []probe{
+		{label: "read", get: e.Read, probes: []probe{
 			{method: "GET", path: "/containers/json?limit=1", route: "GET /containers/json"},
 			// The logs probe needs a real container; Run fills {id} in or skips it.
 			{method: "GET", path: "/containers/{id}/logs?stdout=1&stderr=1&tail=1", route: "GET /containers/{id}/logs"},
 			{method: "GET", path: "/images/json?limit=1", route: "GET /images/json"},
 		}},
-		{label: "de acciones", get: e.Ops, probes: []probe{
+		{label: "actions", get: e.Ops, probes: []probe{
 			post("/containers/" + ghost + "/start"),
 			post("/containers/" + ghost + "/stop"),
 			post("/containers/" + ghost + "/restart"),
@@ -56,10 +56,10 @@ func proxies(e Endpoints) []proxy {
 		// Pruning itself changes things, so it is not probed. Tagging a missing
 		// image is gated by the same proxy rule (IMAGES + POST) and changes
 		// nothing. /build/prune has no such harmless twin and is not covered.
-		{label: "de poda", get: e.Prune, probes: []probe{
+		{label: "prune", get: e.Prune, probes: []probe{
 			{method: "POST", path: "/images/" + ghost + "/tag?repo=" + ghost, route: "POST /images/{name}/tag"},
 		}},
-		{label: "del actualizador", get: e.Updater, probes: []probe{
+		{label: "updater", get: e.Updater, probes: []probe{
 			{method: "GET", path: "/containers/json?limit=1", route: "GET /containers/json"},
 			{method: "GET", path: "/images/" + ghost + "/json", route: "GET /images/{name}/json"},
 			// An image that doesn't exist makes create fail with 404 before it creates anything.
@@ -117,7 +117,7 @@ func Run(ctx context.Context, e Endpoints) Result {
 			}
 		}
 		if len(denied) > 0 {
-			r.Denied = append(r.Denied, fmt.Sprintf("El proxy %s niega %s (403): revisa sus variables ALLOW_* / CONTAINERS en el compose", p.label, strings.Join(denied, ", ")))
+			r.Denied = append(r.Denied, fmt.Sprintf("The %s proxy denies %s (403): check its ALLOW_* / CONTAINERS variables in the compose", p.label, strings.Join(denied, ", ")))
 		} else if down {
 			r.Unreachable = append(r.Unreachable, p.label)
 		}
@@ -132,9 +132,9 @@ func Observe(ctx context.Context, e Endpoints) uptime.Observation {
 	case len(r.Denied) > 0:
 		return uptime.Observation{Outcome: uptime.OutcomeFail, Kind: "proxy_denied", Message: strings.Join(r.Denied, " · ")}
 	case len(r.Unreachable) > 0:
-		return uptime.Observation{Outcome: uptime.OutcomeInconclusive, Message: "No responde el proxy " + strings.Join(r.Unreachable, ", ") + ": no se pudo comprobar"}
+		return uptime.Observation{Outcome: uptime.OutcomeInconclusive, Message: fmt.Sprintf("The %s proxy does not respond: could not check", strings.Join(r.Unreachable, ", "))}
 	}
-	return uptime.Observation{Outcome: uptime.OutcomeOK, Message: "Los proxies de Docker permiten lo que Farranest necesita"}
+	return uptime.Observation{Outcome: uptime.OutcomeOK, Message: "The Docker proxies allow what Farranest needs"}
 }
 
 // Configured reports whether any proxy would be probed.

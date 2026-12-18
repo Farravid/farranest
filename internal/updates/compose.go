@@ -2,6 +2,7 @@ package updates
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"reflect"
@@ -15,8 +16,8 @@ import (
 	"github.com/farravid/farranest/internal/upd"
 )
 
-// Third-party apps (ARCHITECTURE.md, «Apps de terceros: el compose del
-// host»): their compose lives only on the host, so Farranest does what the person
+// Third-party apps (ARCHITECTURE.md, "Third-party apps: the compose file of the
+// host"): their compose lives only on the host, so Farranest does what the person
 // would do there, through the machine's agent: change the tag in the image:
 // line, docker compose pull and up -d for that service, verify, and put the
 // file and the previous image back if it fails. If it failed, the AI proposes
@@ -51,7 +52,7 @@ func (m *Manager) hostLocate(ctx context.Context, t Target) (*upd.HostLocation, 
 	loc, err := h.Locate(ctx, t.MachineID, l["com.docker.compose.project"], l["com.docker.compose.project.working_dir"],
 		splitFiles(l["com.docker.compose.project.config_files"]), l["com.docker.compose.service"], t.Image)
 	if err != nil {
-		m.log().Debug("compose del host: no se puede cambiar", "container", t.ID, "err", err)
+		m.log().Debug("host compose: cannot be changed", "container", t.ID, "err", err)
 	}
 	return loc, err
 }
@@ -66,20 +67,20 @@ func shortDigest(d string) string {
 
 func (x *exec) editID() string { return fmt.Sprintf("run-%d", x.run.ID) }
 
-// applyCompose is the «compose» and «deploy» steps of a compose run.
+// applyCompose is the "compose" and "deploy" steps of a compose run.
 func (x *exec) applyCompose(ctx context.Context) bool {
 	h := x.m.host()
 	x.step("compose", "running", "")
 	if h == nil {
-		x.step("compose", "failed", "Farranest no puede cambiar composes en esta máquina")
-		x.fail(ctx, "No se puede cambiar el compose: el agente de la máquina no lo permite")
+		x.step("compose", "failed", "Farranest cannot change compose files on this machine")
+		x.fail(ctx, "Cannot change the compose file: the machine's agent does not allow it")
 		return false
 	}
 	loc, lerr := x.m.hostLocate(ctx, x.t)
 	if loc == nil || loc.Line == 0 {
-		x.step("compose", "failed", "No se encontró la línea image: en el compose del host")
+		x.step("compose", "failed", "The image: line was not found in the host's compose file")
 		x.run.Transient = upd.Transient(lerr)
-		x.fail(ctx, "No se encontró dónde cambiar la imagen en el compose: actualízalo a mano")
+		x.fail(ctx, "Could not find where to change the image in the compose file: update it by hand")
 		return false
 	}
 	if x.run.RevertOf == nil && x.run.To.Digest != "" && x.m.Registry != nil {
@@ -87,8 +88,8 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 		// can't pull a digest. A tag that moved since the check would bring
 		// an image nobody assessed and that isn't old enough yet.
 		if mf, err := x.m.Registry.Resolve(ctx, x.to); err == nil && mf.Digest != "" && mf.Digest != x.run.To.Digest {
-			x.step("compose", "skipped", "El tag "+x.to.Tag+" apunta ya a otra imagen")
-			x.supersede(ctx, fmt.Sprintf("El tag %s apunta ya a otra imagen (%s) que la evaluada (%s): no se ha cambiado nada; la próxima comprobación evalúa la nueva", x.to.Tag, shortDigest(mf.Digest), shortDigest(x.run.To.Digest)))
+			x.step("compose", "skipped", fmt.Sprintf("Tag %s already points to another image", x.to.Tag))
+			x.supersede(ctx, fmt.Sprintf("Tag %s already points to another image (%s) than the assessed one (%s): nothing was changed; the next check assesses the new one", x.to.Tag, shortDigest(mf.Digest), shortDigest(x.run.To.Digest)))
 			return false
 		}
 	}
@@ -103,14 +104,14 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 	if x.run.FixID != 0 {
 		d, err := x.m.loadFix(ctx, `WHERE id=?`, x.run.FixID)
 		if err != nil {
-			x.step("compose", "failed", "No se encuentra la propuesta")
-			x.fail(ctx, "No se encuentra la propuesta de arreglo")
+			x.step("compose", "failed", "The proposal was not found")
+			x.fail(ctx, "The fix proposal was not found")
 			return false
 		}
 		fs, err := x.m.rebuildHostFix(ctx, h, d)
 		if err != nil {
 			x.step("compose", "failed", err.Error())
-			x.fail(ctx, "No se pudo preparar el arreglo: "+err.Error())
+			x.fail(ctx, fmt.Sprintf("Could not prepare the fix: %s", err))
 			return false
 		}
 		var names []string
@@ -118,24 +119,24 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 			files = append(files, upd.RepoFile{Path: f.Path, Content: []byte(f.NewReal), SHA: f.SHA})
 			names = append(names, f.Path)
 		}
-		msg = "Arreglo de la IA escrito en " + strings.Join(names, ", ")
+		msg = fmt.Sprintf("AI fix written to %s", strings.Join(names, ", "))
 	} else if x.run.To.Tag != x.ref.Tag {
 		f, err := h.ReadFile(ctx, loc.MachineID, loc.Path)
 		if err != nil || f == nil {
-			x.step("compose", "failed", fmt.Sprintf("No se pudo leer %s: %v", loc.Path, err))
+			x.step("compose", "failed", fmt.Sprintf("Could not read %s: %v", loc.Path, err))
 			x.run.Transient = upd.Transient(err)
 			x.forgetSnapshot(ctx)
-			x.fail(ctx, "No se pudo leer el compose del host")
+			x.fail(ctx, "Could not read the host's compose file")
 			return false
 		}
 		out, line, err := gitops.EditImageLine(f.Content, loc.Service, x.ref, x.to)
 		if err != nil {
 			x.step("compose", "failed", err.Error())
-			x.fail(ctx, "No se puede cambiar la línea image: "+err.Error())
+			x.fail(ctx, fmt.Sprintf("Cannot change the image: line: %s", err))
 			return false
 		}
 		files = []upd.RepoFile{{Path: loc.Path, Content: out, SHA: f.SHA}}
-		msg = fmt.Sprintf("%s:%d dice ahora %s", loc.Path, line, x.run.To.Tag)
+		msg = fmt.Sprintf("%s:%d now says %s", loc.Path, line, x.run.To.Tag)
 	}
 	if len(files) > 0 {
 		e, err := h.WriteFiles(ctx, loc.MachineID, x.editID(), files)
@@ -143,7 +144,7 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 			x.step("compose", "failed", err.Error())
 			x.run.Transient = upd.Transient(err)
 			x.forgetSnapshot(ctx)
-			x.fail(ctx, "No se pudo escribir el compose (no se ha cambiado nada): "+err.Error())
+			x.fail(ctx, fmt.Sprintf("Could not write the compose file (nothing was changed): %s", err))
 			return false
 		}
 		x.run.HostEdit = &e
@@ -152,7 +153,7 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 		x.step("compose", "skipped", "")
 	}
 
-	// The state stays «applying» until verify: a restart in between goes back.
+	// The state stays "applying" until verify: a restart in between goes back.
 	x.step("deploy", "running", "")
 	var from, to string
 	if x.run.RevertOf != nil && x.run.To.Tag == x.ref.Tag && x.run.To.Digest != "" {
@@ -166,11 +167,11 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 		x.step("deploy", "failed", err.Error())
 		x.run.Transient = upd.Transient(err)
 		x.forgetSnapshot(ctx)
-		x.revertCompose(ctx, "docker compose no pudo levantar la versión nueva: "+err.Error())
+		x.revertCompose(ctx, fmt.Sprintf("docker compose could not bring up the new version: %s", err))
 		return false
 	}
 	if !x.waitDeploy(ctx, x.to, "deploy") {
-		x.rollback(ctx, "La versión nueva no llegó a arrancar")
+		x.rollback(ctx, "The new version did not start")
 		return false
 	}
 	return true
@@ -185,9 +186,8 @@ func (x *exec) keepNew(ctx context.Context, reason string) {
 		x.noAutoFix = true
 	}
 	x.run.KeptNew = true
-	x.addStep("revert", "skipped", "No se vuelve a "+x.run.From.Tag+": la versión nueva puede haber migrado sus datos")
-	x.fail(ctx, reason+". Sigue en "+x.run.To.Tag+": volver a "+x.run.From.Tag+" sobre datos ya migrados puede romperla. "+
-		"La versión anterior está en el snapshot de esta noche de la máquina y en la copia del compose que guarda el agente ("+x.editID()+").")
+	x.addStep("revert", "skipped", fmt.Sprintf("Not going back to %s: the new version may have migrated its data", x.run.From.Tag))
+	x.fail(ctx, fmt.Sprintf("%s. It stays on %s: going back to %s on already migrated data may break it. The previous version is in tonight's snapshot of the machine and in the copy of the compose file the agent keeps (%s).", reason, x.run.To.Tag, x.run.From.Tag, x.editID()))
 }
 
 // revertCompose puts the compose (and any .env the fix changed) back and
@@ -195,25 +195,25 @@ func (x *exec) keepNew(ctx context.Context, reason string) {
 func (x *exec) revertCompose(ctx context.Context, reason string) {
 	h := x.m.host()
 	if h == nil || x.run.HostLoc == nil {
-		x.revertFailed(ctx, reason, "Farranest ya no puede cambiar el compose de esta máquina")
+		x.revertFailed(ctx, reason, "Farranest can no longer change the compose file of this machine")
 		return
 	}
-	x.addStep("revert", "running", "Volver el compose y la imagen a "+x.run.From.Tag)
+	x.addStep("revert", "running", fmt.Sprintf("Put the compose file and the image back to %s", x.run.From.Tag))
 	if e := x.run.HostEdit; e != nil {
 		if err := h.Restore(ctx, *e); err != nil {
-			x.revertFailed(ctx, reason, "no se pudo restaurar el compose: "+err.Error())
+			x.revertFailed(ctx, reason, fmt.Sprintf("could not restore the compose file: %s", err))
 			return
 		}
 	}
-	data := ""
+	data := false
 	if s := x.run.Snapshot; s != nil && x.run.From.Tag != x.run.To.Tag {
 		// The new version ran and may have migrated the data: the old one
 		// goes back onto the copy taken before.
 		if err := h.RestoreSnapshot(ctx, *x.run.HostLoc, *s); err != nil {
-			x.revertFailed(ctx, reason, "el compose ya está como antes, pero no se pudieron devolver sus datos a la copia ("+err.Error()+"); la app queda parada y la copia sigue en la máquina ("+s.ID+")")
+			x.revertFailed(ctx, reason, fmt.Sprintf("the compose file is back as before, but its data could not be put back from the backup (%s); the app stays stopped and the backup is still on the machine (%s)", err, s.ID))
 			return
 		}
-		data = " y sus datos como estaban antes de actualizar"
+		data = true
 	}
 	var from, to string
 	if x.run.From.Tag == x.ref.Tag && x.run.From.Digest != "" {
@@ -221,18 +221,22 @@ func (x *exec) revertCompose(ctx context.Context, reason string) {
 		from, to = x.ref.Name()+"@"+x.run.From.Digest, x.ref.Name()+":"+x.run.From.Tag
 	}
 	if err := h.Up(ctx, *x.run.HostLoc, from, to); err != nil {
-		x.revertFailed(ctx, reason, "el compose ya está como antes, pero docker compose no pudo levantar la versión anterior: "+err.Error())
+		x.revertFailed(ctx, reason, fmt.Sprintf("the compose file is back as before, but docker compose could not bring up the previous version: %s", err))
 		return
 	}
 	back := x.ref
 	back.Tag, back.Digest = x.run.From.Tag, ""
 	if !x.waitDeploy(ctx, back, "revert") {
-		x.revertFailed(ctx, reason, "el compose ya está como antes, pero la versión anterior no ha vuelto a arrancar")
+		x.revertFailed(ctx, reason, "the compose file is back as before, but the previous version did not start again")
 		return
 	}
 	x.forgetHostEdit(ctx)
 	x.forgetSnapshot(ctx)
-	x.reverted(ctx, reason+". Se ha vuelto a "+x.run.From.Tag+" con el compose como estaba"+data+".")
+	if data {
+		x.reverted(ctx, fmt.Sprintf("%s. Went back to %s with the compose file as it was and its data as they were before updating.", reason, x.run.From.Tag))
+		return
+	}
+	x.reverted(ctx, fmt.Sprintf("%s. Went back to %s with the compose file as it was.", reason, x.run.From.Tag))
 }
 
 func (x *exec) forgetHostEdit(ctx context.Context) {
@@ -241,7 +245,7 @@ func (x *exec) forgetHostEdit(ctx context.Context) {
 	}
 	if h := x.m.host(); h != nil {
 		if err := h.Forget(ctx, *x.run.HostEdit); err != nil {
-			x.m.log().Warn("no se borró la copia del compose", "run", x.run.ID, "err", err)
+			x.m.log().Warn("the compose copy was not deleted", "run", x.run.ID, "err", err)
 		}
 	}
 }
@@ -250,7 +254,7 @@ func (x *exec) forgetHostEdit(ctx context.Context) {
 func (m *Manager) readHostFixFiles(ctx context.Context, h upd.HostCompose, loc upd.HostLocation) ([]*fixFile, error) {
 	comp, err := h.ReadFile(ctx, loc.MachineID, loc.Path)
 	if err != nil || comp == nil {
-		return nil, fmt.Errorf("no se pudo leer %s: %v", loc.Path, err)
+		return nil, fmt.Errorf("could not read %s: %v", loc.Path, err)
 	}
 	files := []*fixFile{{Path: loc.Path, Kind: "compose", SHA: comp.SHA, Real: string(comp.Content)}}
 	for _, p := range envFiles(loc.Path, comp.Content, loc.Service) {
@@ -260,7 +264,7 @@ func (m *Manager) readHostFixFiles(ctx context.Context, h upd.HostCompose, loc u
 	}
 	for _, f := range files {
 		if len(f.Real) > maxFixFile {
-			return nil, fmt.Errorf("%s es demasiado grande para proponer un arreglo", f.Path)
+			return nil, fmt.Errorf("%s is too big to propose a fix", f.Path)
 		}
 		f.Masked = maskFor(f.Kind, f.Real)
 	}
@@ -269,18 +273,18 @@ func (m *Manager) readHostFixFiles(ctx context.Context, h upd.HostCompose, loc u
 
 func (m *Manager) rebuildHostFix(ctx context.Context, h upd.HostCompose, d *fixData) ([]*fixFile, error) {
 	if d.Answer == nil || d.Host == nil {
-		return nil, fmt.Errorf("la propuesta está incompleta")
+		return nil, errors.New("the proposal is incomplete")
 	}
 	files, err := m.readHostFixFiles(ctx, h, *d.Host)
 	if err != nil {
 		return nil, err
 	}
 	if len(files) != len(d.Sources) {
-		return nil, fmt.Errorf("los ficheros del servicio han cambiado desde la propuesta")
+		return nil, errors.New("the service files changed since the proposal")
 	}
 	for _, f := range files {
 		if d.Sources[f.Path] != f.SHA {
-			return nil, fmt.Errorf("%s ha cambiado desde la propuesta", f.Path)
+			return nil, fmt.Errorf("%s changed since the proposal", f.Path)
 		}
 	}
 	from, to, err := fixRefs(d.Image, d.ToTag)
@@ -326,48 +330,48 @@ func (m *Manager) autoFix(ctx context.Context, runID int64) {
 	actor := Actor{Name: "Farranest (IA)", Kind: "system"}
 	f, err := m.ProposeFix(ctx, runID, actor)
 	if err != nil {
-		m.log().Info("arreglo automático: sin propuesta", "run", runID, "err", err)
+		m.log().Info("automatic fix: no proposal", "run", runID, "err", err)
 		return
 	}
 	if f.State != FixProposed {
 		if f.Error != nil {
-			m.log().Info("arreglo automático: la IA no propuso nada aplicable", "run", runID, "why", *f.Error)
+			m.log().Info("automatic fix: the AI proposed nothing applicable", "run", runID, "why", *f.Error)
 		}
 		return
 	}
-	if why := m.needsReview(ctx, f.ID); why != "" {
+	if msg := m.needsReview(ctx, f.ID); msg != "" {
 		if m.Notify != nil {
-			m.Notify(notify.Notification{Kind: "update.fix", Title: "Arreglo para revisar: " + f.ContainerID,
-				Message:  "La IA propone un arreglo que " + why + ". Farranest no lo aplica solo: revísalo y aplícalo desde la actualización.",
+			m.Notify(notify.Notification{Kind: "update.fix", Title: fmt.Sprintf("Fix to review: %s", f.ContainerID),
+				Message:  msg,
 				Severity: notify.SeverityWarning, Priority: 3, Tags: []string{"package", "wrench"}})
 		}
 		return
 	}
 	if _, err := m.OpenFixPR(ctx, f.ID, actor, true); err != nil {
-		m.log().Warn("arreglo automático: no se pudo aplicar", "run", runID, "fix", f.ID, "err", err)
+		m.log().Warn("automatic fix: could not apply", "run", runID, "fix", f.ID, "err", err)
 	}
 }
 
-// needsReview says why a host fix can't be applied without a person ("" =
-// it only sets variables).
+// needsReview is the notice that says why a host fix can't be applied without
+// a person ("" = it only sets variables).
 func (m *Manager) needsReview(ctx context.Context, fixID int64) string {
 	d, err := m.loadFix(ctx, `WHERE id=?`, fixID)
 	h := m.host()
 	if err != nil || h == nil || d.Host == nil {
-		return "no se pudo comprobar"
+		return "The AI proposes a fix that could not be checked. Farranest does not apply it by itself: review it and apply it from the update."
 	}
 	files, err := m.rebuildHostFix(ctx, h, d)
 	if err != nil {
-		return "no se pudo comprobar (" + err.Error() + ")"
+		return fmt.Sprintf("The AI proposes a fix that could not be checked (%s). Farranest does not apply it by itself: review it and apply it from the update.", err)
 	}
 	for _, f := range files {
 		if f.Kind == "compose" && !onlyEnvChanges(f.Real, f.NewReal, d.Host.Service) {
-			return "cambia " + f.Path + " más allá de las variables de entorno"
+			return fmt.Sprintf("The AI proposes a fix that changes %s beyond the environment variables. Farranest does not apply it by itself: review it and apply it from the update.", f.Path)
 		}
 		if f.Kind == "env" && substitutes(f.Path, *d.Host) {
 			// UPLOAD_LOCATION=/ here changes a volume of the compose without
 			// changing the compose.
-			return "cambia " + f.Path + ", del que docker compose saca las ${VARIABLES} del compose (volúmenes, puertos, imagen…)"
+			return fmt.Sprintf("The AI proposes a fix that changes %s, from which docker compose takes the ${VARIABLES} of the compose file (volumes, ports, image…). Farranest does not apply it by itself: review it and apply it from the update.", f.Path)
 		}
 	}
 	return ""

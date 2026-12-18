@@ -56,8 +56,8 @@ var Commands = map[string]bool{
 	"tasks.inspect": true,
 	// restic.* read a restic repository (ResticArgs) as root, through a
 	// one-off systemd unit with fixed arguments (only with tasks.enabled).
-	// restore writes only under /var/lib/farranest/restores; check may also unlock
-	// stale locks («Doctor»).
+	// restore writes only under /var/restores; check may also unlock
+	// stale locks ("Doctor").
 	"restic.snapshots": true,
 	"restic.stats":     true,
 	"restic.ls":        true,
@@ -244,7 +244,7 @@ type EgressFlow struct {
 type SmartReport struct {
 	At    int64       `json:"at"` // unix ms
 	Disks []SmartDisk `json:"disks"`
-	// Errors: what could not be read («/dev/nvme0n1: permiso denegado»).
+	// Errors: what could not be read ("/dev/nvme0n1: permission denied").
 	Errors []string `json:"errors,omitempty"`
 }
 
@@ -309,7 +309,7 @@ type JobsReport struct {
 	At     int64         `json:"at"` // unix ms
 	Jobs   []Job         `json:"jobs"`
 	Stores []BackupStore `json:"stores"`
-	// Errors: what could not be read («journalctl: …»).
+	// Errors: what could not be read ("journalctl: …").
 	Errors []string `json:"errors,omitempty"`
 }
 
@@ -343,7 +343,7 @@ type Job struct {
 // by systemd on a schedule. The agent writes /etc/farranest/tasks/<name>.sh and
 // the units farranest-task-<name>.service and farranest-task-<name>.timer, links them
 // into systemd and starts the timer. systemd does the scheduling and the
-// running. The «farranest-task-» prefix keeps a task from colliding with Farranest's
+// running. The "farranest-task-" prefix keeps a task from colliding with Farranest's
 // own units (farranest-agent, farranest-hostscan…) and is what polkit allows.
 type TaskDef struct {
 	// Name: [a-z0-9][a-z0-9-]{0,39}; the units are farranest-task-<name>.*.
@@ -358,7 +358,7 @@ type TaskDef struct {
 	//     runs once per boot, never when it is applied;
 	//   "path <dir>" ("path /srv/alertas") → farranest-task-<name>.path with
 	//     DirectoryNotEmpty=<dir>: it runs whenever the folder has something;
-	//   "manual" → only the service: it runs when started («Lanzar ahora»,
+	//   "manual" → only the service: it runs when started ("Run now",
 	//     systemctl start farranest-task-<name>).
 	// The two intervals start 2 min after boot.
 	Schedule string `json:"schedule"`
@@ -640,7 +640,7 @@ type LogLine struct {
 	Stream string `json:"stream,omitempty"` // stdout | stderr | journal
 }
 
-// --- Phase 4: farranest-scanner (ARCHITECTURE.md, «Fase 4: Red») ---
+// --- Phase 4: farranest-scanner (ARCHITECTURE.md, "Phase 4: Network") ---
 //
 // Scanner → hub: hello (Inventory.Role "scanner"), interfaces, scan.
 // Hub → scanner: config, cmd "scan.now" (the only scanner command).
@@ -685,7 +685,7 @@ type ScanResult struct {
 	Errors     []string     `json:"errors"`
 }
 
-// --- Phase «copias como planes»: restic repositories read from Farranest ---
+// --- Phase "backups as plans": restic repositories read from Farranest ---
 
 // ResticRepo says how to open a repository on the agent's machine. The
 // password never leaves the machine: Farranest only knows the file.
@@ -758,7 +758,7 @@ type ResticCheck struct {
 }
 
 // ResticRestore is where a restore went: always a new folder under
-// /var/lib/farranest/restores, never over the original files.
+// /var/restores, never over the original files.
 type ResticRestore struct {
 	Target string `json:"target"`
 	Files  int64  `json:"files"`

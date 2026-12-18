@@ -87,15 +87,15 @@ func (s *Service) parents(ctx context.Context, g *Graph, f Facts) {
 		}
 		st, _, err := s.Doer.Do(ctx, caller.System("admin"), "PATCH", fmt.Sprintf("/api/v1/monitors/%d", child), map[string]any{"parentIds": ps}, nil)
 		if err != nil || st >= 300 {
-			s.log().Warn("mapa del homelab: no pude añadir la dependencia de Disponibilidad", "monitor", child, "status", st, "err", err)
+			s.log().Warn("homelab map: could not add the dependency to Uptime", "monitor", child, "status", st, "err", err)
 			continue
 		}
 		for _, p := range ps {
 			s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO homelab_parents(child,parent,state,at) VALUES(?,?,?,?)`, child, p, "added", s.now().UnixMilli())
 		}
 		if s.Review != nil {
-			s.Review.Added(ctx, "monitor", child, fmt.Sprintf("%s depende de %s", names[child], strings.Join(pn, " y ")),
-				fmt.Sprintf("Según su configuración de Docker, %s necesita %s. Si %s cae, Farranest manda un solo aviso en vez de uno por cada servicio.", names[child], strings.Join(pn, " y "), strings.Join(pn, " o ")),
+			s.Review.Added(ctx, "monitor", child, fmt.Sprintf("%s depends on %s", names[child], strings.Join(pn, ", ")),
+				fmt.Sprintf("According to its Docker configuration, %s needs: %s. If one of those goes down, Farranest sends a single notice instead of one per service.", names[child], strings.Join(pn, ", ")),
 				review.NewAction("homelab.parents", parentsAction{Child: child, Parents: ps, Previous: []int64{}}))
 		}
 	}
@@ -116,7 +116,7 @@ func (s *Service) UndoParents(ctx context.Context, data json.RawMessage) error {
 		return err
 	}
 	if st >= 300 && st != 404 {
-		return fmt.Errorf("no pude restaurar las dependencias del monitor %d (HTTP %d)", a.Child, st)
+		return fmt.Errorf("could not restore the dependencies of monitor %d (HTTP %d)", a.Child, st)
 	}
 	for _, p := range a.Parents {
 		s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO homelab_parents(child,parent,state,at) VALUES(?,?,?,?)`, a.Child, p, "undone", s.now().UnixMilli())

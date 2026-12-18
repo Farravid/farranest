@@ -17,25 +17,25 @@ import (
 )
 
 var monitorErrors = map[string]string{
-	"name_required":           "Escribe un nombre",
-	"invalid_type":            "Elige un tipo de comprobación",
-	"target_required":         "Indica qué hay que comprobar",
-	"invalid_url":             "La dirección debe empezar por http:// o https://",
-	"invalid_interval":        "El intervalo debe estar entre 10 s y 24 h",
-	"invalid_timeout":         "El tiempo de espera debe estar entre 1 y 120 s",
-	"invalid_retries":         "Los fallos seguidos antes de avisar deben estar entre 1 y 20",
-	"invalid_retry_interval":  "Los reintentos necesitan al menos 5 s",
-	"invalid_expected_status": "Los códigos esperados tienen la forma 200-299,301",
-	"self_dependency":         "Un servicio no puede depender de sí mismo",
-	"dependency_cycle":        "Esa dependencia crearía un círculo",
-	"archived":                "Esta comprobación está archivada: desarchívala para comprobarla",
-	"machine_required":        "Falta la máquina",
-	"invalid_threshold":       "El umbral necesita métrica, valor, ventana (1–240 min) y gravedad",
+	"name_required":           "Enter a name",
+	"invalid_type":            "Choose a monitor type",
+	"target_required":         "Say what to check",
+	"invalid_url":             "The address must start with http:// or https://",
+	"invalid_interval":        "The interval must be between 10 s and 24 h",
+	"invalid_timeout":         "The timeout must be between 1 and 120 s",
+	"invalid_retries":         "The consecutive failures before alerting must be between 1 and 20",
+	"invalid_retry_interval":  "Retries need at least 5 s",
+	"invalid_expected_status": "The expected codes look like 200-299,301",
+	"self_dependency":         "A service cannot depend on itself",
+	"dependency_cycle":        "That dependency would create a loop",
+	"archived":                "This monitor is archived: unarchive it to check it",
+	"machine_required":        "The machine is missing",
+	"invalid_threshold":       "The threshold needs a metric, value, window (1–240 min) and severity",
 }
 
 func monitorErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, sql.ErrNoRows) {
-		writeErr(w, 404, "not_found", "Esa comprobación ya no existe")
+		writeErr(w, 404, "not_found", "That monitor no longer exists")
 		return
 	}
 	if msg, ok := monitorErrors[err.Error()]; ok {
@@ -113,7 +113,7 @@ func (s *Server) monitorsCreate(w http.ResponseWriter, r *http.Request, c *req) 
 		monitorErr(w, err)
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "monitor.create", fmt.Sprintf("monitor:%d", v.ID), "Comprobación «"+v.Name+"» creada",
+	s.Audit.Record(r.Context(), c.actor(), "monitor.create", fmt.Sprintf("monitor:%d", v.ID), fmt.Sprintf("Monitor \"%s\" created", v.Name),
 		audit.NewUndo("monitor.remove", map[string]int64{"id": v.ID}))
 	writeJSON(w, 201, v)
 }
@@ -129,7 +129,7 @@ func (s *Server) monitorsPatch(w http.ResponseWriter, r *http.Request, c *req) {
 	// Partial update: the body overwrites only the fields it carries.
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(&next); err != nil {
-		writeErr(w, 400, "bad_request", "El cuerpo de la petición no es JSON válido")
+		writeErr(w, 400, "bad_request", "The request body is not valid JSON")
 		return
 	}
 	next.ID = id
@@ -138,7 +138,7 @@ func (s *Server) monitorsPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		monitorErr(w, err)
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "monitor.update", fmt.Sprintf("monitor:%d", id), "Comprobación «"+v.Name+"» editada",
+	s.Audit.Record(r.Context(), c.actor(), "monitor.update", fmt.Sprintf("monitor:%d", id), fmt.Sprintf("Monitor \"%s\" edited", v.Name),
 		audit.NewUndo("monitor.restore", monitorSnap{prev, tok}))
 	writeJSON(w, 200, v)
 }
@@ -155,7 +155,7 @@ func (s *Server) monitorsDelete(w http.ResponseWriter, r *http.Request, c *req) 
 		return
 	}
 	s.Store.DB.ExecContext(r.Context(), `UPDATE services SET monitor_id=NULL WHERE monitor_id=?`, id)
-	s.Audit.Record(r.Context(), c.actor(), "monitor.delete", fmt.Sprintf("monitor:%d", id), "Comprobación «"+prev.Name+"» borrada",
+	s.Audit.Record(r.Context(), c.actor(), "monitor.delete", fmt.Sprintf("monitor:%d", id), fmt.Sprintf("Monitor \"%s\" deleted", prev.Name),
 		audit.NewUndo("monitor.restore", monitorSnap{prev, tok}))
 	s.Hub.Publish("services", map[string]int64{"monitorId": id})
 	w.WriteHeader(204)
@@ -179,11 +179,11 @@ func (s *Server) monitorsPause(w http.ResponseWriter, r *http.Request, c *req) {
 		monitorErr(w, err)
 		return
 	}
-	verb := "reanudada"
+	msg := fmt.Sprintf("Monitor \"%s\" resumed", v.Name)
 	if body.Paused {
-		verb = "en pausa"
+		msg = fmt.Sprintf("Monitor \"%s\" paused", v.Name)
 	}
-	s.Audit.Record(r.Context(), c.actor(), "monitor.pause", fmt.Sprintf("monitor:%d", id), "Comprobación «"+v.Name+"» "+verb,
+	s.Audit.Record(r.Context(), c.actor(), "monitor.pause", fmt.Sprintf("monitor:%d", id), msg,
 		audit.NewUndo("monitor.restore", monitorSnap{prev, tok}))
 	writeJSON(w, 200, v)
 }
@@ -209,11 +209,12 @@ func (s *Server) monitorArchiveRoute(w http.ResponseWriter, r *http.Request, c *
 		return
 	}
 	if (prev.ArchivedAt != nil) != archived {
-		action, verb := "monitor.archive", "archivada (no se comprueba ni avisa; su historial se conserva)"
+		action := "monitor.archive"
+		msg := fmt.Sprintf("Monitor \"%s\" archived (not checked and no alerts; its history is kept)", v.Name)
 		if !archived {
-			action, verb = "monitor.unarchive", "desarchivada"
+			action, msg = "monitor.unarchive", fmt.Sprintf("Monitor \"%s\" unarchived", v.Name)
 		}
-		s.Audit.Record(r.Context(), c.actor(), action, fmt.Sprintf("monitor:%d", id), "Comprobación «"+v.Name+"» "+verb,
+		s.Audit.Record(r.Context(), c.actor(), action, fmt.Sprintf("monitor:%d", id), msg,
 			audit.NewUndo("monitor.restore", monitorSnap{prev, tok}))
 	}
 	writeJSON(w, 200, v)
@@ -224,7 +225,7 @@ func (s *Server) monitorsCheck(w http.ResponseWriter, r *http.Request, c *req) {
 	hb, err := s.Engine.CheckNow(r.Context(), id)
 	if err != nil {
 		if err.Error() == "push_cannot_check" {
-			writeErr(w, 400, "push_cannot_check", "Las comprobaciones push esperan a que el servicio llame; no se pueden lanzar a mano")
+			writeErr(w, 400, "push_cannot_check", "Push monitors wait for the service to call in; they cannot be run by hand")
 			return
 		}
 		monitorErr(w, err)
@@ -297,16 +298,16 @@ func (s *Server) maintenanceCreate(w http.ResponseWriter, r *http.Request, c *re
 	switch win.Recurrence {
 	case "none", "daily", "weekly":
 	default:
-		writeErr(w, 400, "invalid_recurrence", "La repetición debe ser ninguna, diaria o semanal")
+		writeErr(w, 400, "invalid_recurrence", "Repeat must be none, daily or weekly")
 		return
 	}
 	id, err := s.Engine.OpenWindow(r.Context(), win)
 	if err != nil {
-		writeErr(w, 400, "invalid_window", "El final debe ser posterior al inicio")
+		writeErr(w, 400, "invalid_window", "The end must be after the start")
 		return
 	}
 	win.ID = id
-	s.Audit.Record(r.Context(), c.actor(), "maintenance.create", fmt.Sprintf("maintenance:%d", id), "Ventana de mantenimiento «"+win.Name+"» programada",
+	s.Audit.Record(r.Context(), c.actor(), "maintenance.create", fmt.Sprintf("maintenance:%d", id), fmt.Sprintf("Maintenance window \"%s\" scheduled", win.Name),
 		audit.NewUndo("maintenance.remove", map[string]int64{"id": id}))
 	s.Hub.Publish("monitor", map[string]any{"maintenance": id})
 	writeJSON(w, 201, win)
@@ -316,10 +317,10 @@ func (s *Server) maintenanceDelete(w http.ResponseWriter, r *http.Request, c *re
 	id, _ := pathID(r)
 	prev, err := s.Engine.CloseWindow(r.Context(), id)
 	if err != nil {
-		writeErr(w, 404, "not_found", "Esa ventana ya no existe")
+		writeErr(w, 404, "not_found", "That window no longer exists")
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "maintenance.delete", fmt.Sprintf("maintenance:%d", id), "Ventana de mantenimiento «"+prev.Name+"» quitada",
+	s.Audit.Record(r.Context(), c.actor(), "maintenance.delete", fmt.Sprintf("maintenance:%d", id), fmt.Sprintf("Maintenance window \"%s\" removed", prev.Name),
 		audit.NewUndo("maintenance.restore", prev))
 	w.WriteHeader(204)
 }
@@ -331,7 +332,7 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) {
 		ping = &v
 	}
 	if err := s.Engine.Push(r.PathValue("token"), q.Get("status"), q.Get("msg"), ping); err != nil {
-		writeErr(w, 404, "unknown_token", "Ese enlace push no existe")
+		writeErr(w, 404, "unknown_token", "That push link does not exist")
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})

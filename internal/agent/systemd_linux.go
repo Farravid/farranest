@@ -146,7 +146,7 @@ func (s *Systemd) Restart(ctx context.Context, unit string) error {
 // against a strict pattern and must be one this agent watches.
 func (s *Systemd) Logs(ctx context.Context, unit string, lines int, follow bool, fn func(agentproto.LogLine)) error {
 	if !ValidUnit(unit) {
-		return errors.New("nombre de unidad no válido")
+		return errors.New("invalid unit name")
 	}
 	if lines <= 0 || lines > 2000 {
 		lines = 200

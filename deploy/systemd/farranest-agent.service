@@ -1,21 +1,21 @@
-# farranest-agent nativo en un host Linux (en el host de Farranest se empareja solo por
-# /run/farranest/agent.sock). Instálalo con deploy/agent/install.sh o a mano:
+# Native farranest-agent on a Linux host (on Farranest's own host it pairs by itself through
+# /run/farranest/agent.sock). Install it with deploy/agent/install.sh or by hand:
 #   install -m0755 farranest-agent /usr/local/bin/
 #   cp farranest-agent.sysusers /etc/sysusers.d/farranest-agent.conf && systemd-sysusers
 #   cp farranest-agent.tmpfiles /etc/tmpfiles.d/farranest-agent.conf && systemd-tmpfiles --create
 #   cp farranest-agent.service /etc/systemd/system/ && systemctl enable --now farranest-agent
 #
-# Qué puede hacer y qué no:
-#   - Lee /proc y /sys (métricas, GPU AMD por sysfs, NVIDIA por NVML).
-#   - Lee el estado de las unidades por D-Bus y sus logs con journalctl
-#     (grupo systemd-journal).
-#   - Reinicia unidades solo si están en units.restartable de agent.yml y la
-#     regla de polkit (deploy/polkit) lo permite. Las dos listas salen del
-#     mismo fichero: `farranest-agent polkit` genera la regla.
-#   - No está en el grupo docker. En otra máquina con Docker, el agente lee por
-#     un proxy de socket publicado solo en 127.0.0.1 (ver agent.example.yml).
+# What it can and cannot do:
+#   - Reads /proc and /sys (metrics, AMD GPU through sysfs, NVIDIA through NVML).
+#   - Reads unit state over D-Bus and their logs with journalctl
+#     (systemd-journal group).
+#   - Restarts units only if they are in units.restartable of agent.yml and the
+#     polkit rule (deploy/polkit) allows it. Both lists come from the
+#     same file: `farranest-agent polkit` generates the rule.
+#   - It is not in the docker group. On another machine with Docker, the agent reads through
+#     a socket proxy published on 127.0.0.1 only (see agent.example.yml).
 [Unit]
-Description=Farranest: agente de métricas, contenedores y systemd
+Description=Farranest: metrics, containers and systemd agent
 Documentation=file:///usr/share/doc/farranest/README.md
 Wants=network-online.target
 After=network-online.target dbus.service
@@ -28,8 +28,8 @@ SupplementaryGroups=systemd-journal
 ExecStart=/usr/local/bin/farranest-agent run -config /etc/farranest/agent.yml
 Restart=always
 RestartSec=10s
-# Al parar (apagado, reinicio del host) el agente se despide del hub: la
-# máquina aparece «apagada» y no se avisa de una caída.
+# On stop (shutdown, host reboot) the agent says goodbye to the hub: the
+# machine shows as "off" and no outage alert is raised.
 TimeoutStopSec=10s
 
 StateDirectory=farranest-agent
@@ -37,9 +37,9 @@ StateDirectoryMode=0700
 ConfigurationDirectoryMode=0750
 ConfigurationDirectory=farranest
 
-# Saber qué unidad escucha en cada puerto exige leer /proc/<pid>/fd de otros
-# usuarios. Son las dos únicas capacidades, y ptrace queda prohibido como
-# llamada al sistema: el kernel las usa para mostrar /proc, nada más.
+# Knowing which unit listens on each port requires reading /proc/<pid>/fd of other
+# users. These are the only two capabilities, and ptrace is forbidden as a
+# system call: the kernel uses them to show /proc, nothing more.
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
 AmbientCapabilities=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
 SystemCallFilter=@system-service
@@ -61,12 +61,12 @@ RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-# AF_UNIX: D-Bus y el socket de Farranest. AF_INET/6: el hub remoto por WebSocket.
-# AF_NETLINK: leer las direcciones de las interfaces; sin ellas el mapa no
-# puede juntar la máquina con su tarjeta de red y la pinta dos veces.
+# AF_UNIX: D-Bus and Farranest's socket. AF_INET/6: the remote hub over WebSocket.
+# AF_NETLINK: read the interfaces' addresses; without them the map
+# cannot match the machine with its network card and draws it twice.
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-# Sin PrivateDevices: NVML necesita /dev/nvidia*. Sin PrivateNetwork: las
-# métricas de red y /proc/net deben ser las del host.
+# No PrivateDevices: NVML needs /dev/nvidia*. No PrivateNetwork: the
+# network metrics and /proc/net must be the host's.
 UMask=0077
 
 [Install]

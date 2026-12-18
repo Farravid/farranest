@@ -43,7 +43,7 @@ func TestClaudeCodeChatCard(t *testing.T) {
 		return p, Info{Enabled: true, Provider: "claude-code", Model: "sonnet"}
 	}
 	conv, _ := e.svc.Create(context.Background(), sam.UserID, "")
-	rec := e.send(t, sam, conv.ID, "Reinicia jellyfin")
+	rec := e.send(t, sam, conv.ID, "Restart jellyfin")
 	if len(e.doer.list()) != 0 {
 		t.Fatalf("ran %+v", e.doer.list())
 	}

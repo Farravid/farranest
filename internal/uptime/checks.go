@@ -66,7 +66,7 @@ func (c *Checker) Probe(ctx context.Context, cfg Config) Observation {
 	case "tls":
 		o = TLS(ctx, cfg)
 	default:
-		o = Observation{Outcome: OutcomeInconclusive, Message: "Tipo de comprobación desconocido"}
+		o = Observation{Outcome: OutcomeInconclusive, Message: "Unknown check type"}
 	}
 	o.At = time.Now()
 	return o
@@ -80,17 +80,17 @@ func netFailure(err error, timeout int) Observation {
 	var host x509.HostnameError
 	switch {
 	case errors.As(err, &certErr), errors.As(err, &unk), errors.As(err, &host):
-		return Observation{Outcome: OutcomeFail, Message: "El certificado TLS no es válido: " + shortErr(err)}
+		return Observation{Outcome: OutcomeFail, Message: "The TLS certificate is not valid: " + shortErr(err)}
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
-		return Observation{Outcome: OutcomeFail, NetError: true, Message: "El nombre no existe en DNS"}
+		return Observation{Outcome: OutcomeFail, NetError: true, Message: "The name does not exist in DNS"}
 	case errors.As(err, &dnsErr):
-		return Observation{Outcome: OutcomeFail, NetError: true, Message: "No se pudo resolver el nombre"}
+		return Observation{Outcome: OutcomeFail, NetError: true, Message: "The name could not be resolved"}
 	case errors.Is(err, context.DeadlineExceeded) || isTimeout(err):
-		return Observation{Outcome: OutcomeFail, NetError: true, Message: fmt.Sprintf("No responde en %d s", timeout)}
+		return Observation{Outcome: OutcomeFail, NetError: true, Message: fmt.Sprintf("No response within %d s", timeout)}
 	case strings.Contains(err.Error(), "connection refused"):
-		return Observation{Outcome: OutcomeFail, NetError: true, Message: "Conexión rechazada: el puerto está cerrado"}
+		return Observation{Outcome: OutcomeFail, NetError: true, Message: "Connection refused: the port is closed"}
 	case strings.Contains(err.Error(), "no route to host"), strings.Contains(err.Error(), "network is unreachable"):
-		return Observation{Outcome: OutcomeFail, NetError: true, Message: "No hay ruta hasta la máquina"}
+		return Observation{Outcome: OutcomeFail, NetError: true, Message: "No route to the machine"}
 	}
 	return Observation{Outcome: OutcomeFail, NetError: true, Message: shortErr(err)}
 }
@@ -147,7 +147,7 @@ func sameSite(a, b string) bool {
 func (c *Checker) HTTP(ctx context.Context, cfg Config) Observation {
 	orig, err := url.Parse(cfg.Target)
 	if err != nil {
-		return Observation{Outcome: OutcomeFail, Message: "La URL no es válida"}
+		return Observation{Outcome: OutcomeFail, Message: "The URL is not valid"}
 	}
 	tr := c.Transport
 	if cfg.IgnoreTLS {
@@ -157,7 +157,7 @@ func (c *Checker) HTTP(ctx context.Context, cfg Config) Observation {
 	var visited []*url.URL
 	client := &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
-			return errors.New("demasiadas redirecciones")
+			return errors.New("too many redirects")
 		}
 		visited = append(visited, req.URL)
 		return nil
@@ -188,24 +188,24 @@ func (c *Checker) HTTP(ctx context.Context, cfg Config) Observation {
 	for _, d := range cfg.DegradedCodes {
 		if d == code {
 			o.Outcome = OutcomeDegraded
-			o.Message = fmt.Sprintf("Responde %d (%s): el servicio está, pero limitado", code, http.StatusText(code))
+			o.Message = fmt.Sprintf("Answers %d (%s): the service is up, but limited", code, http.StatusText(code))
 			return o
 		}
 	}
 	if !statusMatches(cfg.ExpectedStatus, code) {
 		o.Outcome = OutcomeFail
-		o.Message = fmt.Sprintf("Responde %d (%s); se esperaba %s", code, http.StatusText(code), cfg.ExpectedStatus)
+		o.Message = fmt.Sprintf("Answers %d (%s); expected %s", code, http.StatusText(code), cfg.ExpectedStatus)
 		return o
 	}
 	login := "" // AllowLoginPage and the login wall answered: say so, the app behind it isn't seen
 	switch {
 	case !cfg.AllowLoginPage && portal != "":
 		o.Outcome = OutcomeFail
-		o.Message = fmt.Sprintf("Responde la página de inicio de sesión de %s en lugar del servicio", portal)
+		o.Message = fmt.Sprintf("Answers with the %s login page instead of the service", portal)
 		return o
 	case !cfg.AllowLoginPage && !sameSite(final.Host, orig.Host):
 		o.Outcome = OutcomeFail
-		o.Message = "Redirige a otro sitio (" + final.Host + "); probablemente una página de inicio de sesión"
+		o.Message = "Redirects to another site (" + final.Host + "); probably a login page"
 		return o
 	case portal != "":
 		login = portal
@@ -216,12 +216,12 @@ func (c *Checker) HTTP(ctx context.Context, cfg Config) Observation {
 		found := bytes.Contains(bytes.ToLower(body), bytes.ToLower([]byte(cfg.Keyword)))
 		if cfg.KeywordMode == "absent" && found {
 			o.Outcome = OutcomeFail
-			o.Message = fmt.Sprintf("La respuesta contiene «%s», que no debería aparecer", cfg.Keyword)
+			o.Message = fmt.Sprintf("The response contains '%s', which should not appear", cfg.Keyword)
 			return o
 		}
 		if cfg.KeywordMode != "absent" && !found {
 			o.Outcome = OutcomeFail
-			o.Message = fmt.Sprintf("Falta «%s» en la respuesta", cfg.Keyword)
+			o.Message = fmt.Sprintf("'%s' is missing from the response", cfg.Keyword)
 			return o
 		}
 	}
@@ -229,18 +229,18 @@ func (c *Checker) HTTP(ctx context.Context, cfg Config) Observation {
 		var doc any
 		if err := json.Unmarshal(body, &doc); err != nil {
 			o.Outcome = OutcomeFail
-			o.Message = "La respuesta no es JSON válido"
+			o.Message = "The response is not valid JSON"
 			return o
 		}
 		v, ok := JSONLookup(doc, cfg.JSONPath)
 		if !ok {
 			o.Outcome = OutcomeFail
-			o.Message = fmt.Sprintf("Falta %s en el JSON", cfg.JSONPath)
+			o.Message = fmt.Sprintf("%s is missing from the JSON", cfg.JSONPath)
 			return o
 		}
 		if cfg.JSONExpected != "" && fmt.Sprint(v) != cfg.JSONExpected {
 			o.Outcome = OutcomeFail
-			o.Message = fmt.Sprintf("%s vale «%v»; se esperaba «%s»", cfg.JSONPath, v, cfg.JSONExpected)
+			o.Message = fmt.Sprintf("%s is '%v'; expected '%s'", cfg.JSONPath, v, cfg.JSONExpected)
 			return o
 		}
 	}
@@ -248,14 +248,14 @@ func (c *Checker) HTTP(ctx context.Context, cfg Config) Observation {
 		if left := time.Until(*o.CertExpiresAt); left < warnBefore {
 			days := left.Hours() / 24
 			o.Outcome = OutcomeDegraded
-			o.Message = fmt.Sprintf("Responde bien, pero el certificado caduca en %d días", int(days))
+			o.Message = answersCertMsg(int(days))
 			return o
 		}
 	}
 	o.Outcome = OutcomeOK
-	o.Message = fmt.Sprintf("Responde %d", code)
+	o.Message = fmt.Sprintf("Answers %d", code)
 	if login != "" {
-		o.Message = fmt.Sprintf("Responde la página de inicio de sesión (%s): la ruta funciona, pero desde aquí no se ve si la app responde", login)
+		o.Message = fmt.Sprintf("Answers with a login page (%s): the route works, but from here the app itself can't be seen", login)
 	}
 	return o
 }
@@ -303,7 +303,7 @@ func TCP(ctx context.Context, cfg Config) Observation {
 		return netFailure(err, cfg.Timeout)
 	}
 	conn.Close()
-	return Observation{Outcome: OutcomeOK, LatencyMs: ms(time.Since(start)), Message: "El puerto acepta conexiones"}
+	return Observation{Outcome: OutcomeOK, LatencyMs: ms(time.Since(start)), Message: "The port accepts connections"}
 }
 
 // Ping uses unprivileged ICMP sockets, so the web container needs no NET_RAW.
@@ -311,13 +311,13 @@ func Ping(ctx context.Context, cfg Config) Observation {
 	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", cfg.Target)
 	if err != nil || len(ips) == 0 {
 		if err == nil {
-			err = errors.New("sin dirección IPv4")
+			err = errors.New("no IPv4 address")
 		}
 		return netFailure(err, cfg.Timeout)
 	}
 	c, err := icmp.ListenPacket("udp4", "0.0.0.0")
 	if err != nil {
-		return Observation{Outcome: OutcomeInconclusive, Message: "Este sistema no permite ping sin privilegios (net.ipv4.ping_group_range)"}
+		return Observation{Outcome: OutcomeInconclusive, Message: "This system does not allow unprivileged ping (net.ipv4.ping_group_range)"}
 	}
 	defer c.Close()
 	msg := icmp.Message{Type: ipv4.ICMPTypeEcho, Body: &icmp.Echo{ID: os.Getpid() & 0xffff, Seq: 1, Data: []byte("farranest-uptime")}}
@@ -334,13 +334,13 @@ func Ping(ctx context.Context, cfg Config) Observation {
 		n, _, err := c.ReadFrom(buf)
 		if err != nil {
 			if isTimeout(err) {
-				return Observation{Outcome: OutcomeFail, NetError: true, Message: fmt.Sprintf("Sin respuesta al ping en %d s", cfg.Timeout)}
+				return Observation{Outcome: OutcomeFail, NetError: true, Message: fmt.Sprintf("No ping reply within %d s", cfg.Timeout)}
 			}
 			return netFailure(err, cfg.Timeout)
 		}
 		rm, err := icmp.ParseMessage(1, buf[:n])
 		if err == nil && rm.Type == ipv4.ICMPTypeEchoReply {
-			return Observation{Outcome: OutcomeOK, LatencyMs: ms(time.Since(start)), Message: "Responde al ping"}
+			return Observation{Outcome: OutcomeOK, LatencyMs: ms(time.Since(start)), Message: "Answers ping"}
 		}
 	}
 }
@@ -404,29 +404,51 @@ func DNS(ctx context.Context, cfg Config) Observation {
 	joined := strings.Join(answers, ", ")
 	if cfg.DNSExpected != "" && !strings.Contains(strings.ToLower(joined), strings.ToLower(cfg.DNSExpected)) {
 		o.Outcome = OutcomeFail
-		o.Message = fmt.Sprintf("Responde %s; se esperaba %s", joined, cfg.DNSExpected)
+		o.Message = fmt.Sprintf("Got %s; expected %s", joined, cfg.DNSExpected)
 		return o
 	}
 	o.Outcome = OutcomeOK
-	o.Message = "Resuelve a " + joined
+	o.Message = "Resolves to " + joined
 	return o
 }
 
 func (c *Checker) DockerHealth(ctx context.Context, cfg Config) Observation {
 	if c.Docker == nil {
-		return Observation{Outcome: OutcomeInconclusive, Message: "Docker no está conectado"}
+		return Observation{Outcome: OutcomeInconclusive, Message: "Docker is not connected"}
 	}
 	start := time.Now()
 	in, err := c.Docker.Inspect(ctx, cfg.Target)
 	if err != nil {
 		if strings.Contains(err.Error(), ": 404") {
-			return ContainerGone(time.Now(), "en Docker")
+			return ContainerGone(time.Now(), "in Docker")
 		}
-		return Observation{Outcome: OutcomeInconclusive, Message: "No se puede consultar Docker: " + shortErr(err)}
+		return Observation{Outcome: OutcomeInconclusive, Message: "Can't query Docker: " + shortErr(err)}
 	}
 	o := ContainerObservation(in, &c.Restarts, cfg.ID, time.Now())
 	o.LatencyMs = ms(time.Since(start))
 	return o
+}
+
+// Plurals: each count gets its own format, and its own catalog entry.
+func certExpiresMsg(days int) string {
+	if days == 1 {
+		return "Certificate expires in 1 day"
+	}
+	return fmt.Sprintf("Certificate expires in %d days", days)
+}
+
+func answersCertMsg(days int) string {
+	if days == 1 {
+		return "Answers fine, but the certificate expires in 1 day"
+	}
+	return fmt.Sprintf("Answers fine, but the certificate expires in %d days", days)
+}
+
+func certValidMsg(days int) string {
+	if days == 1 {
+		return "Certificate valid for 1 more day"
+	}
+	return fmt.Sprintf("Certificate valid for %d more days", days)
 }
 
 func TLS(ctx context.Context, cfg Config) Observation {
@@ -449,7 +471,7 @@ func TLS(ctx context.Context, cfg Config) Observation {
 	defer conn.Close()
 	certs := conn.(*tls.Conn).ConnectionState().PeerCertificates
 	if len(certs) == 0 {
-		return Observation{Outcome: OutcomeFail, Message: "El servidor no presenta certificado"}
+		return Observation{Outcome: OutcomeFail, Message: "The server presents no certificate"}
 	}
 	exp := certs[0].NotAfter
 	o := Observation{LatencyMs: ms(time.Since(start)), CertExpiresAt: &exp}
@@ -461,11 +483,11 @@ func TLS(ctx context.Context, cfg Config) Observation {
 	}
 	switch {
 	case left < 0:
-		o.Outcome, o.Message, o.Kind = OutcomeFail, "El certificado ha caducado", "cert_expiring"
+		o.Outcome, o.Message, o.Kind = OutcomeFail, "The certificate has expired", "cert_expiring"
 	case left < certWarnBefore(certs[0], warn):
-		o.Outcome, o.Message, o.Kind = OutcomeDegraded, fmt.Sprintf("El certificado caduca en %d días", days), "cert_expiring"
+		o.Outcome, o.Message, o.Kind = OutcomeDegraded, certExpiresMsg(days), "cert_expiring"
 	default:
-		o.Outcome, o.Message = OutcomeOK, fmt.Sprintf("Certificado válido %d días más", days)
+		o.Outcome, o.Message = OutcomeOK, certValidMsg(days)
 	}
 	return o
 }

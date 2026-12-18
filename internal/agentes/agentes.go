@@ -1,17 +1,17 @@
 // Package agentes runs every call of Farranest's AI agents (ARCHITECTURE.md,
-// «Agentes y perfiles»): it takes the agent's current prompt for the mode
+// "Agents and profiles"): it takes the agent's current prompt for the mode
 // and its model from the profiles (internal/perfiles), calls the model
-// through the AI gate (airgap and «Conexiones salientes») and writes the
+// through the AI gate (airgap and "Outbound connections") and writes the
 // call in the agent's activity. The chat streams its own calls with the same
 // prompt, model and activity.
 //
 // A mode with tools (perfiles.Mode.Tools) is a loop: the model reads through
-// the MCP server as «agente:<id>», with only its profile's scopes and the
+// the MCP server as "agente:<id>", with only its profile's scopes and the
 // mode's tools; its last step has no tools. An effect tool never runs here:
 // the call's Act binds it to the call's object, and once the final answer
 // is valid it goes to the pilot's gate, which applies the policy (the
 // agent's autonomy), the per-target limit, the agent's brake, the journal
-// and the verification («Herramientas de los agentes»).
+// and the verification ("Agent tools").
 package agentes
 
 import (
@@ -90,7 +90,7 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	}
 	mode, ok := p.Mode(c.Mode)
 	if !ok {
-		return perfiles.Reply{}, errors.New("el agente " + c.Agent + " no tiene el modo " + c.Mode)
+		return perfiles.Reply{}, errors.New("agent " + c.Agent + " has no mode " + c.Mode)
 	}
 	act := perfiles.Activity{Agent: c.Agent, Mode: c.Mode, At: r.now(), Subject: c.Subject, Link: c.Link, Ref: c.Ref}
 	if c.Reused != "" {
@@ -121,9 +121,9 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 			base := perfiles.Resolve(r.AI(), nil)
 			if e.Conn != base.Conn && base.Enabled && base.Model != "" && !Paid(base.Provider, base.BaseURL) {
 				cfg = r.conn(base)
-				act.Paid, budgetNote = false, "presupuesto del mes agotado: usó la conexión predeterminada"
+				act.Paid, budgetNote = false, "monthly budget used up: used the default connection"
 			} else {
-				act.Model, act.Error = perfiles.ByRules, fmt.Sprintf("presupuesto del mes agotado (%d de %d tokens)", spent, b)
+				act.Model, act.Error = perfiles.ByRules, fmt.Sprintf("monthly budget used up (%d of %d tokens)", spent, b)
 				if c.Fallback != nil {
 					act.Verdict = c.Fallback()
 				}
@@ -164,7 +164,7 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	case c.Outcome != nil:
 		act.Verdict, err = c.Outcome(out)
 	default:
-		act.Verdict = "respondió"
+		act.Verdict = "Answered"
 	}
 	rep := perfiles.Reply{Text: out, Model: cfg.Model}
 	if err != nil {
@@ -221,15 +221,15 @@ func (r *Runner) submit(ctx context.Context, c perfiles.Call, req pilotgate.Requ
 	d := r.Pilot.Submit(sctx, req)
 	switch d.Mode {
 	case pilotgate.Auto:
-		return req.Title + ": lo hace el piloto y comprueba si se arregla", d.ID, d.Mode
+		return fmt.Sprintf("%s: the pilot does it and checks whether it gets fixed", req.Title), d.ID, d.Mode
 	case pilotgate.Ask:
-		return req.Title + ": espera a una persona", d.ID, d.Mode
+		return fmt.Sprintf("%s: waits for a person", req.Title), d.ID, d.Mode
 	}
 	why := d.Note
 	if why == "" {
-		why = "el piloto no lo hace"
+		why = "the pilot does not do it"
 	}
-	return req.Title + ": no (" + why + ")", 0, d.Mode
+	return fmt.Sprintf("%s: not done (%s)", req.Title, why), 0, d.Mode
 }
 
 func clip(s string, n int) string {
@@ -328,7 +328,7 @@ func (l *loop) run(ctx context.Context, system, user string, max int) (string, e
 				used = append(used, u.Tool)
 			}
 			if again := l.check(out.Text, used); again != "" {
-				l.use("comprobación", "pidió mirar antes de contestar")
+				l.use("Check", "asked to look before answering")
 				msgs = append(msgs, out, llm.Msg{Role: "user", Text: again})
 				continue
 			}
@@ -343,47 +343,47 @@ func (l *loop) run(ctx context.Context, system, user string, max int) (string, e
 			msgs = append(msgs, llm.Msg{Role: "tool", CallID: tc.ID, Name: tc.Name, Text: res})
 		}
 	}
-	return "", errors.New("la IA no llegó a contestar")
+	return "", errors.New("the AI never answered")
 }
 
 // call runs one tool and returns what the model reads.
 func (l *loop) call(ctx context.Context, tc llm.ToolCall) string {
 	var args map[string]any
 	if len(tc.Args) > 0 && json.Unmarshal(tc.Args, &args) != nil {
-		l.use(tc.Name, "error: argumentos que no son JSON")
-		return "Error: los argumentos no son JSON válido."
+		l.use(tc.Name, "error: arguments are not JSON")
+		return "Error: the arguments are not valid JSON."
 	}
 	switch {
 	case l.reads[tc.Name]:
 		res, err := l.r.Tools.Invoke(ctx, l.who, tc.Name, args)
 		switch {
 		case err != nil:
-			l.use(tc.Name, "error: "+err.Error())
+			l.use(tc.Name, fmt.Sprintf("error: %s", err))
 			return "Error: " + err.Error()
 		case res.IsError:
-			l.use(tc.Name, "error: "+res.Text)
+			l.use(tc.Name, fmt.Sprintf("error: %s", res.Text))
 			return res.Text
 		}
 		l.use(tc.Name, "")
 		return llm.Wrap(tc.Name, res.Text)
 	case l.effects[tc.Name]:
 		if l.pending != nil {
-			l.use(tc.Name, "rechazada: solo una acción por llamada")
-			return "No: ya pediste una acción («" + l.pending.Title + "»). Solo hay una por llamada."
+			l.use(tc.Name, "rejected: only one action per call")
+			return "No: you already asked for an action (\"" + l.pending.Title + "\"). There is only one per call."
 		}
 		delete(args, "idempotencyKey")
 		delete(args, "incidentId")
 		req, err := l.act(tc.Name, args)
 		if err != nil {
-			l.use(tc.Name, "rechazada: "+err.Error())
-			return "No: " + err.Error() + ". No se ha hecho nada."
+			l.use(tc.Name, fmt.Sprintf("rejected: %s", err))
+			return "No: " + err.Error() + ". Nothing was done."
 		}
 		l.pending = &req
 		l.use(tc.Name, "")
-		return "Anotado: «" + req.Title + "». No se hace todavía: cuando contestes, Farranest lo pasa al piloto, que lo hace, lo propone a una persona o lo descarta según su política. Ahora da tu respuesta final."
+		return "Noted: \"" + req.Title + "\". It is not done yet: when you answer, Farranest hands it to the pilot, which does it, proposes it to a person or discards it according to its policy. Now give your final answer."
 	}
-	l.use(tc.Name, "no existe en esta llamada")
-	return "Error: esa herramienta no existe en esta llamada."
+	l.use(tc.Name, "does not exist in this call")
+	return "Error: that tool does not exist in this call."
 }
 
 func (l *loop) use(tool, note string) {

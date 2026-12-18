@@ -1,7 +1,7 @@
 // Package inplace updates a container on the host without Compose files:
 // pull the image and recreate the container with exactly the same
 // configuration, keeping the old one stopped until the verification is over
-// (ARCHITECTURE.md, «Fase 5: Actualizaciones»). It talks to the Docker Engine
+// (ARCHITECTURE.md, "Phase 5: Updates"). It talks to the Docker Engine
 // API through the opt-in socket-proxy-updater.
 package inplace
 
@@ -66,9 +66,9 @@ type DockerError struct {
 
 func (e *DockerError) Error() string {
 	if e.Status == http.StatusForbidden {
-		return "el proxy de actualizaciones no lo permite (¿está activo el perfil updater?): " + e.Message
+		return fmt.Sprintf("the updates proxy does not allow it (is the updater profile active?): %s", e.Message)
 	}
-	return fmt.Sprintf("Docker respondió %d: %s", e.Status, e.Message)
+	return fmt.Sprintf("Docker answered %d: %s", e.Status, e.Message)
 }
 
 func (c *Client) call(ctx context.Context, method, p string, body, out any) error {
@@ -140,7 +140,7 @@ func (c *Client) Pull(ctx context.Context, ref upd.ImageRef) (string, error) {
 			Error string `json:"error"`
 		}
 		if json.Unmarshal(sc.Bytes(), &m) == nil && m.Error != "" {
-			return "", fmt.Errorf("no se pudo descargar %s: %s", ref.String(), m.Error)
+			return "", fmt.Errorf("could not download %s: %s", ref.String(), m.Error)
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -149,7 +149,7 @@ func (c *Client) Pull(ctx context.Context, ref upd.ImageRef) (string, error) {
 	if ref.Digest != "" && ref.Tag != "" {
 		q := url.Values{"repo": {ref.Name()}, "tag": {ref.Tag}}
 		if err := c.call(ctx, "POST", "/images/"+ref.Name()+"@"+ref.Digest+"/tag?"+q.Encode(), nil, nil); err != nil {
-			return "", fmt.Errorf("no se pudo poner el tag %s a %s: %w", ref.Tag, ref.Digest, err)
+			return "", fmt.Errorf("could not tag %s as %s: %w", ref.Tag, ref.Digest, err)
 		}
 	}
 	var img struct {
@@ -334,7 +334,7 @@ func (c *Client) create(ctx context.Context, in *inspect, image, name string) (s
 	}
 	// The container's image can't be removed while the container exists.
 	if err := c.call(ctx, "GET", "/images/"+in.Image+"/json", nil, &old); err != nil {
-		return "", fmt.Errorf("no se pudo leer la imagen de %s: %w", in.Name, err)
+		return "", fmt.Errorf("could not read the image of %s: %w", in.Name, err)
 	}
 	cfg := withoutImageDefaults(in.Config, old.Config)
 	cfg["Image"] = image
@@ -376,7 +376,7 @@ func (c *Client) create(ctx context.Context, in *inspect, image, name string) (s
 		body := map[string]any{"Container": out.ID, "EndpointConfig": endpoint(in.NetworkSettings.Networks[n])}
 		if err := c.call(ctx, "POST", "/networks/"+url.PathEscape(n)+"/connect", body, nil); err != nil {
 			c.remove(context.WithoutCancel(ctx), out.ID)
-			return "", fmt.Errorf("no se pudo conectar a la red %s: %w", n, err)
+			return "", fmt.Errorf("could not connect to network %s: %w", n, err)
 		}
 	}
 	return out.ID, nil
@@ -428,7 +428,7 @@ func (c *Client) swap(ctx context.Context, in *inspect, image string) (string, e
 	bg := context.WithoutCancel(ctx)
 	if err := c.stop(ctx, in.ID, stopTimeout(in.Config)); err != nil {
 		c.remove(bg, newID)
-		return "", fmt.Errorf("no se pudo parar %s: %w", name, err)
+		return "", fmt.Errorf("could not stop %s: %w", name, err)
 	}
 	oldName := name + "-farranest-old-" + ts
 	restore := func(cause error, newRenamed bool) (string, error) {
@@ -439,7 +439,7 @@ func (c *Client) swap(ctx context.Context, in *inspect, image string) (string, e
 		c.rename(bg, in.ID, name)
 		c.start(bg, in.ID)
 		c.remove(bg, newID)
-		return "", fmt.Errorf("%w; se ha vuelto a arrancar el contenedor anterior", cause)
+		return "", fmt.Errorf("%w; the previous container was started again", cause)
 	}
 	if err := c.rename(ctx, in.ID, oldName); err != nil {
 		c.start(bg, in.ID)
@@ -450,7 +450,7 @@ func (c *Client) swap(ctx context.Context, in *inspect, image string) (string, e
 		return restore(err, false)
 	}
 	if err := c.start(ctx, newID); err != nil {
-		return restore(fmt.Errorf("el contenedor nuevo no arranca: %w", err), true)
+		return restore(fmt.Errorf("the new container does not start: %w", err), true)
 	}
 	return newID, nil
 }
@@ -517,7 +517,7 @@ func (c *Client) Rollback(ctx context.Context, containerID, oldImageID string) (
 	}
 	if len(ids) == 0 {
 		if oldImageID == "" {
-			return "", errors.New("no queda el contenedor anterior ni su imagen: no se puede volver atrás")
+			return "", errors.New("the previous container and its image are gone: cannot roll back")
 		}
 		return c.swap(ctx, in, oldImageID)
 	}
@@ -540,10 +540,10 @@ func (c *Client) Rollback(ctx context.Context, containerID, oldImageID string) (
 		c.rename(bg, old, in.Name+"-farranest-old-"+ts)
 		c.rename(bg, in.ID, in.Name)
 		c.start(bg, in.ID)
-		return "", fmt.Errorf("el contenedor anterior no arranca: %w", err)
+		return "", fmt.Errorf("the previous container does not start: %w", err)
 	}
 	if err := c.remove(ctx, in.ID); err != nil {
-		return old, fmt.Errorf("vuelto atrás, pero no se pudo borrar el contenedor fallido: %w", err)
+		return old, fmt.Errorf("rolled back, but the failed container could not be removed: %w", err)
 	}
 	return old, nil
 }

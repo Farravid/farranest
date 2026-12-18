@@ -44,7 +44,7 @@ type Compose struct {
 }
 
 var (
-	errComposeOff  = errors.New("esta máquina no permite cambiar composes (compose.roots vacío en agent.yml)")
+	errComposeOff  = errors.New("this machine does not allow changing composes (compose.roots is empty in agent.yml)")
 	composeID      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 	composeProject = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,99}$`)
 	composeService = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
@@ -83,7 +83,7 @@ func (c *Compose) resolve(p string, dir bool) (string, error) {
 		return "", errComposeOff
 	}
 	if !filepath.IsAbs(p) || filepath.Clean(p) != p {
-		return "", fmt.Errorf("ruta no válida: %q", p)
+		return "", fmt.Errorf("invalid path: %q", p)
 	}
 	real, err := filepath.EvalSymlinks(p)
 	if err != nil {
@@ -101,20 +101,25 @@ func (c *Compose) resolve(p string, dir bool) (string, error) {
 		}
 	}
 	if !inside {
-		return "", fmt.Errorf("%s está fuera de compose.roots", p)
+		return "", fmt.Errorf("%s is outside compose.roots", p)
 	}
 	st, err := os.Stat(real)
 	if err != nil {
 		return "", err
 	}
 	if dir != st.IsDir() || !dir && !st.Mode().IsRegular() {
-		return "", fmt.Errorf("%s no es un %s", p, map[bool]string{true: "directorio", false: "fichero normal"}[dir])
+		return "", func() error {
+			if dir {
+				return fmt.Errorf("%s is not a directory", p)
+			}
+			return fmt.Errorf("%s is not a regular file", p)
+		}()
 	}
 	if !dir && !composeName.MatchString(filepath.Base(real)) {
-		return "", fmt.Errorf("%s no es un compose ni un .env", p)
+		return "", fmt.Errorf("%s is not a compose file or a .env", p)
 	}
 	if !dir && st.Size() > maxComposeFile {
-		return "", fmt.Errorf("%s es demasiado grande", p)
+		return "", fmt.Errorf("%s is too large", p)
 	}
 	return real, nil
 }
@@ -165,7 +170,7 @@ type savedFile struct {
 
 func (c *Compose) saveDir(id string) (string, error) {
 	if !composeID.MatchString(id) {
-		return "", fmt.Errorf("id no válido: %q", id)
+		return "", fmt.Errorf("invalid id: %q", id)
 	}
 	return filepath.Join(c.StateDir, "compose", id), nil
 }
@@ -180,10 +185,10 @@ func (c *Compose) Write(args agentproto.ComposeWriteArgs) (map[string]string, er
 		return nil, err
 	}
 	if len(args.Files) == 0 {
-		return nil, errors.New("no hay ficheros que escribir")
+		return nil, errors.New("there are no files to write")
 	}
 	if _, err := os.Stat(dir); err == nil {
-		return nil, fmt.Errorf("ya hay una copia guardada con el id %s", args.ID)
+		return nil, fmt.Errorf("a saved copy with id %s already exists", args.ID)
 	}
 	type todo struct {
 		real string
@@ -203,10 +208,10 @@ func (c *Compose) Write(args agentproto.ComposeWriteArgs) (map[string]string, er
 			return nil, err
 		}
 		if sum(old) != f.SHA {
-			return nil, fmt.Errorf("%s ha cambiado desde que Farranest lo leyó", f.Path)
+			return nil, fmt.Errorf("%s has changed since Farranest read it", f.Path)
 		}
 		if len(f.Content) > maxComposeFile {
-			return nil, fmt.Errorf("el nuevo %s es demasiado grande", f.Path)
+			return nil, fmt.Errorf("the new %s is too large", f.Path)
 		}
 		list = append(list, todo{real, old, f.Content})
 		saved = append(saved, savedFile{Path: f.Path, Real: real, Before: f.SHA})
@@ -237,7 +242,7 @@ func (c *Compose) Write(args agentproto.ComposeWriteArgs) (map[string]string, er
 				writeInPlace(u.real, u.old)
 			}
 			os.RemoveAll(dir)
-			return nil, fmt.Errorf("no se pudo escribir %s (se ha dejado como estaba): %w", saved[i].Path, err)
+			return nil, fmt.Errorf("could not write %s (left as it was): %w", saved[i].Path, err)
 		}
 	}
 	return after, nil
@@ -254,7 +259,7 @@ func (c *Compose) Restore(args agentproto.ComposeRestoreArgs) error {
 	}
 	man, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
 	if err != nil {
-		return fmt.Errorf("no hay copia guardada con el id %s", args.ID)
+		return fmt.Errorf("there is no saved copy with id %s", args.ID)
 	}
 	var saved []savedFile
 	if err := json.Unmarshal(man, &saved); err != nil {
@@ -272,13 +277,13 @@ func (c *Compose) Restore(args agentproto.ComposeRestoreArgs) error {
 		}
 		written, _ := os.ReadFile(filepath.Join(dir, strconv.Itoa(i)+".new")) // absent in copies made before it was saved
 		if h := sum(cur); h != args.After[s.Path] && h != s.Before && !cutShort(cur, written, old) {
-			return fmt.Errorf("%s ha cambiado después de que Farranest lo escribiera: no se toca", s.Path)
+			return fmt.Errorf("%s has changed since Farranest wrote it: left alone", s.Path)
 		}
 		olds = append(olds, old)
 	}
 	for i, s := range saved {
 		if err := writeInPlace(s.Real, olds[i]); err != nil {
-			return fmt.Errorf("no se pudo restaurar %s: %w", s.Path, err)
+			return fmt.Errorf("could not restore %s: %w", s.Path, err)
 		}
 	}
 	return nil
@@ -330,7 +335,7 @@ func (c *Compose) Forget(id string) error {
 // retagging the previous image when a revert asks for it.
 func (c *Compose) Up(ctx context.Context, args agentproto.ComposeUpArgs) (string, error) {
 	if !composeProject.MatchString(args.Project) || !composeService.MatchString(args.Service) {
-		return "", errors.New("proyecto o servicio de compose no válido")
+		return "", errors.New("invalid compose project or service")
 	}
 	wd, err := c.resolve(args.WorkingDir, true)
 	if err != nil {
@@ -338,7 +343,7 @@ func (c *Compose) Up(ctx context.Context, args agentproto.ComposeUpArgs) (string
 	}
 	base := []string{"compose", "-p", args.Project, "--project-directory", wd}
 	if len(args.Files) == 0 {
-		return "", errors.New("faltan los ficheros de compose")
+		return "", errors.New("the compose files are missing")
 	}
 	for _, f := range args.Files {
 		real, err := c.resolve(f, false)
@@ -360,7 +365,7 @@ func (c *Compose) Up(ctx context.Context, args agentproto.ComposeUpArgs) (string
 		from, err1 := upd.ParseImageRef(r.From)
 		to, err2 := upd.ParseImageRef(r.To)
 		if err1 != nil || err2 != nil || from.Digest == "" || to.Tag == "" || to.Digest != "" || from.Name() != to.Name() {
-			return "", errors.New("retag no válido: se vuelve a poner el tag a un digest de la misma imagen")
+			return "", errors.New("invalid retag: a tag can only be moved to a digest of the same image")
 		}
 		if err := run("image", "tag", r.From, r.To); err != nil {
 			return tail(out.Bytes(), 4000), err

@@ -19,7 +19,7 @@ import (
 	"github.com/farravid/farranest/internal/caller"
 )
 
-// Runner lists runbooks (the built-in «reiniciar») and executes them.
+// Runner lists runbooks (the built-in restart runbook) and executes them.
 type Runner struct {
 	DB   *sql.DB
 	Doer caller.Doer
@@ -42,7 +42,7 @@ type Runner struct {
 type ForbiddenError struct{ Required []string }
 
 func (e *ForbiddenError) Error() string {
-	return "falta el permiso «" + strings.Join(e.Required, "», «") + "» para ejecutar este runbook"
+	return "Missing permission to run this runbook: " + strings.Join(e.Required, ", ")
 }
 
 var ErrNotFound = errors.New("not_found")
@@ -53,7 +53,7 @@ type TargetError struct{ msg string }
 func (e *TargetError) Error() string { return e.msg }
 
 // ErrReadOnly: Farranest runs with FARRANEST_READ_ONLY and a real run would act.
-var ErrReadOnly = errors.New("Farranest está en modo solo lectura (FARRANEST_READ_ONLY): solo se pueden simular runbooks")
+var ErrReadOnly = errors.New("Farranest is in read-only mode (FARRANEST_READ_ONLY): runbooks can only be simulated")
 
 // Options for one execution.
 type Options struct {
@@ -145,24 +145,24 @@ func (r *Runner) log() *slog.Logger {
 // Start sets the context background runs use.
 func (r *Runner) Start(ctx context.Context) { r.base = ctx }
 
-// --- the built-in «reiniciar» ---
+// --- the built-in restart runbook ---
 
 // RestartID is the one runbook: it restarts any container, with the
 // container as its only parameter. Fixed recipes (runbooks.yml) were removed
 // on 4 Dec 2026: none was ever written, Farranest's tasks do fixed steps.
-const RestartID = "reiniciar"
+const RestartID = "reiniciar" // spanish:ok stored in run history, in URLs and in MCP clients
 
-var restartRunbook = Runbook{ID: RestartID, Name: "Reiniciar un servicio", Scope: "restart",
-	Description: "Reinicia un contenedor sin que salten avisos, también los que usan su red (los de gluetun), y comprueba que vuelven bien."}
+var restartRunbook = Runbook{ID: RestartID, Name: "Restart a service", Scope: "restart",
+	Description: "Restarts a container without triggering notices, along with the ones that use its network (the gluetun ones), and checks that they come back fine."}
 
 func (r *Runner) Views(ctx context.Context) []View {
 	v := View{ID: RestartID, Name: restartRunbook.Name, Description: restartRunbook.Description, Scope: "restart", Scopes: []string{"read", "restart"}, Target: "container",
 		Steps: []StepView{
-			{"maintenance", "Abrir mantenimiento de 3 min para sus monitores, si tienen"},
-			{"container", "Reiniciar el contenedor"},
-			{"wait_container", "Esperar a que esté en marcha y sano (hasta 120 s)"},
-			{"container", "Reiniciar los contenedores que usan su red (network_mode), si hay, y esperarlos"},
-			{"verify", "Cerrar el mantenimiento y comprobar que sus monitores responden (hasta 180 s)"},
+			{"maintenance", "Open a 3 min maintenance window for its monitors, if it has any"},
+			{"container", "Restart the container"},
+			{"wait_container", "Wait for it to be running and healthy (up to 120 s)"},
+			{"container", "Restart the containers that use its network (network_mode), if any, and wait for them"},
+			{"verify", "Close the maintenance window and check that its monitors respond (up to 180 s)"},
 		}}
 	if runs, err := r.Runs(ctx, RestartID, 1); err == nil && len(runs) > 0 {
 		v.LastRun = &runs[0]
@@ -170,7 +170,7 @@ func (r *Runner) Views(ctx context.Context) []View {
 	return []View{v}
 }
 
-// restartFor builds the steps of «reiniciar» for one container. target is
+// restartFor builds the steps of the restart runbook for one container. target is
 // «<machineId>:<name>» or a name only one machine has. The containers that
 // use its network (network_mode: container:/service:, as behind gluetun) lose
 // it when it restarts, so they are restarted after it.
@@ -191,13 +191,13 @@ func (r *Runner) restartFor(ctx context.Context, c caller.Caller, target string)
 	}
 	switch {
 	case len(hits) == 0:
-		return Runbook{}, &TargetError{fmt.Sprintf("no hay ningún contenedor %q", target)}
+		return Runbook{}, &TargetError{fmt.Sprintf("there is no container %q", target)}
 	case len(hits) > 1:
 		ids := []string{}
 		for _, h := range hits {
 			ids = append(ids, h.ID)
 		}
-		return Runbook{}, &TargetError{fmt.Sprintf("hay varios contenedores %q; di cuál con su id: %s", target, strings.Join(ids, ", "))}
+		return Runbook{}, &TargetError{fmt.Sprintf("there are several containers %q; say which one by its id: %s", target, strings.Join(ids, ", "))}
 	}
 	ct := hits[0]
 	group := []containerRow{ct}
@@ -217,9 +217,13 @@ func (r *Runner) restartFor(ctx context.Context, c caller.Caller, target string)
 		}
 	}
 	rb := restartRunbook
-	rb.Name = "Reiniciar " + ct.Name
+	rb.Name = "Restart " + ct.Name
 	if len(group) > 1 {
-		rb.Name += fmt.Sprintf(" y %d que usan su red", len(group)-1)
+		if len(group) == 2 {
+			rb.Name += " and 1 that uses its network"
+		} else {
+			rb.Name += fmt.Sprintf(" and %d that use its network", len(group)-1)
+		}
 	}
 	var names []string
 	var ids []int64
@@ -334,7 +338,7 @@ func (x *exec) do(ctx context.Context, step int, method, path string, body any, 
 		return nil, err
 	}
 	if st == http.StatusAccepted && effect {
-		return nil, errors.New("la acción quedó pendiente de aprobación: un runbook no puede esperar a una persona")
+		return nil, errors.New("the action is waiting for approval: a runbook cannot wait for a person")
 	}
 	if st < 200 || st > 299 {
 		return nil, apiError(st, resp)
@@ -353,7 +357,7 @@ func (x *exec) machine(ctx context.Context, name string) (machineRow, error) {
 			return m, nil
 		}
 	}
-	return machineRow{}, fmt.Errorf("no hay ninguna máquina llamada %q", name)
+	return machineRow{}, fmt.Errorf("there is no machine named %q", name)
 }
 
 func (x *exec) containerID(ctx context.Context, machine, name string) (string, error) {
@@ -396,9 +400,9 @@ func (r *Runner) Launch(ctx context.Context, c caller.Caller, id string, opts Op
 		return *x.run, nil
 	}
 	if r.Audit != nil {
-		summary := fmt.Sprintf("Lanzó el runbook «%s»", x.run.RunbookName)
+		summary := fmt.Sprintf("Launched runbook '%s'", x.run.RunbookName)
 		if opts.IncidentID > 0 {
-			summary += fmt.Sprintf(" para la incidencia %d", opts.IncidentID)
+			summary = fmt.Sprintf("Launched runbook '%s' for incident %d", x.run.RunbookName, opts.IncidentID)
 		}
 		r.Audit(ctx, c.Actor, "runbook.run", fmt.Sprintf("runbook_run:%d", x.run.ID), summary)
 	}
@@ -422,7 +426,7 @@ func (r *Runner) prepare(ctx context.Context, c caller.Caller, id string, opts O
 	}
 	rb := restartRunbook
 	if opts.Target == "" {
-		return nil, nil, &TargetError{"falta target: el contenedor que hay que reiniciar (su id o su nombre)"}
+		return nil, nil, &TargetError{"target is missing: the container to restart (its id or its name)"}
 	}
 	if !opts.DryRun && r.ReadOnly {
 		return nil, nil, ErrReadOnly
@@ -514,8 +518,8 @@ func (x *exec) step(ctx context.Context, i int) (string, error) {
 	case s.Maintenance != nil:
 		ids := s.Maintenance.IDs
 		now := x.r.now().UTC()
-		body := map[string]any{"name": "Runbook «" + x.rb.Name + "»", "monitorIds": ids, "startsAt": now, "endsAt": now.Add(time.Duration(s.Maintenance.Minutes) * time.Minute),
-			"recurrence": "none", "reason": fmt.Sprintf("Ejecución %d del runbook %s, lanzada por %s", x.run.ID, x.rb.ID, x.c.Actor)}
+		body := map[string]any{"name": "Runbook '" + x.rb.Name + "'", "monitorIds": ids, "startsAt": now, "endsAt": now.Add(time.Duration(s.Maintenance.Minutes) * time.Minute),
+			"recurrence": "none", "reason": fmt.Sprintf("Run %d of runbook %s, launched by %s", x.run.ID, x.rb.ID, x.c.Actor)}
 		resp, err := x.do(ctx, i, "POST", "/api/v1/maintenance", body, true)
 		if err != nil {
 			return "", err
@@ -527,7 +531,7 @@ func (x *exec) step(ctx context.Context, i int) (string, error) {
 		if w.ID > 0 {
 			x.windows = append(x.windows, w.ID)
 		}
-		return fmt.Sprintf("Ventana %d abierta hasta %s", w.ID, now.Add(time.Duration(s.Maintenance.Minutes)*time.Minute).Format("15:04")), nil
+		return fmt.Sprintf("Window %d open until %s", w.ID, now.Add(time.Duration(s.Maintenance.Minutes)*time.Minute).Format("15:04")), nil
 	case s.Container != nil:
 		cid, err := x.containerID(ctx, s.Container.Machine, s.Container.Name)
 		if err != nil {
@@ -543,7 +547,7 @@ func (x *exec) step(ctx context.Context, i int) (string, error) {
 		}
 		json.Unmarshal(resp, &out)
 		if out.Verified != nil && !*out.Verified && s.Container.Action != "stop" {
-			return "", fmt.Errorf("el contenedor no volvió sano: %s", out.Message)
+			return "", fmt.Errorf("the container did not come back healthy: %s", out.Message)
 		}
 		if out.Message == "" {
 			out.Message = "hecho"
@@ -554,7 +558,7 @@ func (x *exec) step(ctx context.Context, i int) (string, error) {
 	case s.Verify != nil:
 		return x.verify(ctx, i, s.Verify)
 	}
-	return "", errors.New("paso desconocido")
+	return "", errors.New("unknown step")
 }
 
 func (x *exec) waitContainer(ctx context.Context, i int, w *WaitContainerStep) (string, error) {
@@ -584,7 +588,7 @@ func (x *exec) waitContainer(ctx context.Context, i int, w *WaitContainerStep) (
 			last = err.Error()
 		}
 		if !x.r.now().Before(deadline) {
-			return "", fmt.Errorf("%s no quedó sano en %d s: %s", w.Name, w.Timeout, last)
+			return "", fmt.Errorf("%s was not healthy within %d s: %s", w.Name, w.Timeout, last)
 		}
 		if err := x.r.sleep(ctx, x.r.poll()); err != nil {
 			return "", err
@@ -598,7 +602,7 @@ func (x *exec) verify(ctx context.Context, i int, v *VerifyStep) (string, error)
 	ids := v.IDs
 	for _, w := range x.windows {
 		if _, err := x.do(ctx, i, "DELETE", fmt.Sprintf("/api/v1/maintenance/%d", w), nil, true); err != nil {
-			return "", fmt.Errorf("no se pudo cerrar la ventana %d: %w", w, err)
+			return "", fmt.Errorf("could not close window %d: %w", w, err)
 		}
 	}
 	x.windows = nil
@@ -626,7 +630,7 @@ func (x *exec) verify(ctx context.Context, i int, v *VerifyStep) (string, error)
 		}
 		pending = still
 		if len(pending) == 0 {
-			return "Todos responden con normalidad", nil
+			return "All respond normally", nil
 		}
 		if !x.r.now().Before(deadline) {
 			onlyMaint := true
@@ -636,13 +640,13 @@ func (x *exec) verify(ctx context.Context, i int, v *VerifyStep) (string, error)
 				}
 			}
 			if onlyMaint {
-				return "No se pudo comprobar: siguen en otra ventana de mantenimiento", nil
+				return "Could not check: they are in another maintenance window", nil
 			}
 			var bad []string
 			for _, id := range pending {
 				bad = append(bad, fmt.Sprintf("%s: %s", monitorName(v, id), status[id]))
 			}
-			return "", fmt.Errorf("siguen sin responder tras %d s (%s)", v.Timeout, strings.Join(bad, "; "))
+			return "", fmt.Errorf("still not responding after %d s (%s)", v.Timeout, strings.Join(bad, "; "))
 		}
 		if err := x.r.sleep(ctx, x.r.poll()); err != nil {
 			return "", err
@@ -662,7 +666,7 @@ func monitorName(v *VerifyStep, id int64) string {
 func (x *exec) dry(ctx context.Context, i int) (string, error) {
 	s := &x.rb.Steps[i]
 	if sc := s.stepScope(); sc != "" && !x.c.Has(sc) {
-		return "", fmt.Errorf("haría «%s», pero falta el permiso %s", s.Summary(), sc)
+		return "", fmt.Errorf("would do '%s', but the permission %s is missing", s.Summary(), sc)
 	}
 	var err error
 	switch {
@@ -674,7 +678,7 @@ func (x *exec) dry(ctx context.Context, i int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "Haría: " + s.Summary(), nil
+	return "Would do: " + s.Summary(), nil
 }
 
 // --- persistence ---
@@ -706,7 +710,7 @@ func (r *Runner) save(ctx context.Context, run *Run) {
 	}
 	// A cancelled request context must not leave the record «running».
 	if _, err := r.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE runbook_runs SET status=?, ended_at=?, steps=? WHERE id=?`, run.Status, ended, string(steps), run.ID); err != nil {
-		r.log().Warn("runbook: no se pudo guardar la ejecución", "run", run.ID, "err", err)
+		r.log().Warn("runbook: could not save the run", "run", run.ID, "err", err)
 	}
 	r.publish(run)
 }

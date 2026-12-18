@@ -10,9 +10,9 @@ COPY public ./public
 COPY src ./src
 RUN npm run build
 
-# Debian (glibc), no Alpine: farranest-agent carga NVML con purego, así que el
-# binario es dinámico y lleva el cargador del toolchain. Compilado en Alpine
-# pedía /lib/ld-musl-x86_64.so.1 y no arrancaba en Debian ni Ubuntu (203/EXEC).
+# Debian (glibc), not Alpine: farranest-agent loads NVML with purego, so the
+# binary is dynamic and carries the toolchain's loader. Built on Alpine it
+# asked for /lib/ld-musl-x86_64.so.1 and would not start on Debian or Ubuntu (203/EXEC).
 FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS build
 ARG TARGETOS
 ARG TARGETARCH
@@ -44,7 +44,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
         -o /out/agents/farranest-agent-$os-$arch ./cmd/farranest-agent; \
     done
 
-# farranest-agent in a container (compose profile «agent»). Build with --target agent.
+# farranest-agent in a container (compose profile "agent"). Build with --target agent.
 # The native systemd install (deploy/systemd) is preferred on the hub's host.
 # base (not static): the agent loads libnvidia-ml at run time through the
 # system's dynamic loader, so it needs glibc even though it is built without CGO.

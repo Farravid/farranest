@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var errLinuxOnly = errors.New("farranest-scanner solo barre redes en Linux")
+var errLinuxOnly = errors.New("farranest-scanner only sweeps networks on Linux")
 
 func arpSweep(context.Context, *net.Interface, net.IP, []net.IP, time.Duration) (map[string]Hit, error) {
 	return nil, errLinuxOnly

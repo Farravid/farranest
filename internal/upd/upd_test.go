@@ -50,7 +50,7 @@ func TestTransient(t *testing.T) {
 		{"text manifest unknown", errors.New("manifest unknown: manifest unknown"), false},
 		{"text not found", errors.New("Error response from daemon: acme/app:9 not found"), false},
 		{"text 401", errors.New("unauthorized: authentication required"), false},
-		{"text 403", errors.New("El servidor git respondió 403: forbidden"), false},
+		{"text 403", errors.New("The git server answered 403: forbidden"), false},
 		{"text other", errors.New("no space left on device"), false},
 	}
 	for _, c := range cases {

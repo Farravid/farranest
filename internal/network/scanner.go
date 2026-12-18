@@ -78,7 +78,7 @@ func (s *Service) Status() map[string]any {
 	}
 	msg := st.Message
 	if !st.Connected && msg == "" {
-		msg = "farranest-scanner no está conectado: arranca el servicio farranest-scanner del compose. Sin él, la lista de dispositivos no se actualiza."
+		msg = "farranest-scanner is not connected: start the farranest-scanner service of the compose. Without it, the device list is not updated."
 	}
 	return map[string]any{"connected": st.Connected, "version": st.Version, "lastScan": st.Last, "subnets": subnets,
 		"interfaces": ifs, "interval": cfg.Interval, "message": msg}
@@ -96,30 +96,30 @@ func ValidateSettings(n *settings.Network) error {
 		n.Interval = 300
 	}
 	if n.Interval < 60 || n.Interval > 3600 {
-		return errors.New("El intervalo va de 60 a 3600 segundos")
+		return errors.New("The interval must be between 60 and 3600 seconds")
 	}
 	total := 0
 	for i, c := range n.Subnets {
 		p, err := netip.ParsePrefix(c)
 		if err != nil || !p.Addr().Is4() {
-			return fmt.Errorf("«%s» no es una subred IPv4 en formato CIDR (192.168.1.0/24)", c)
+			return fmt.Errorf("'%s' is not an IPv4 subnet in CIDR format (192.168.1.0/24)", c)
 		}
 		p = p.Masked()
 		if !p.Addr().IsPrivate() {
-			return fmt.Errorf("«%s» no es una red privada: Farranest solo barre redes locales", c)
+			return fmt.Errorf("'%s' is not a private network: Farranest only sweeps local networks", c)
 		}
 		if p.Bits() < 16 {
-			return fmt.Errorf("«%s» es demasiado grande (como mucho /16)", c)
+			return fmt.Errorf("'%s' is too large (/16 at most)", c)
 		}
 		total += 1 << (32 - p.Bits())
 		n.Subnets[i] = p.String()
 	}
 	if total > 4096 {
-		return errors.New("Demasiadas direcciones en total (máximo 4096, por ejemplo 16 redes /24)")
+		return errors.New("Too many addresses in total (4096 at most, for example 16 /24 networks)")
 	}
 	if n.DNSServer != "" {
 		if _, err := netip.ParseAddr(n.DNSServer); err != nil {
-			return errors.New("El servidor DNS debe ser una IP")
+			return errors.New("The DNS server must be an IP address")
 		}
 	}
 	return nil
@@ -159,7 +159,7 @@ func (c *scannerConn) send(m agentproto.Message) error {
 	return c.sess.SendMsg(m)
 }
 
-var ErrNoScanner = errors.New("farranest-scanner no está conectado")
+var ErrNoScanner = errors.New("farranest-scanner is not connected")
 
 // ScanNow asks the scanner for a sweep right away (closed command «scan.now»).
 func (s *Service) ScanNow() error {
@@ -231,7 +231,7 @@ func (s *Service) Serve(ctx context.Context, t agentproto.Transport, key ed25519
 	select {
 	case r := <-ch:
 		if r.err != nil {
-			s.logf("escáner: saludo fallido", "err", r.err)
+			s.logf("scanner: handshake failed", "err", r.err)
 			return
 		}
 		sess = r.s
@@ -242,7 +242,7 @@ func (s *Service) Serve(ctx context.Context, t agentproto.Transport, key ed25519
 	}
 	inv := sess.Hello.Inventory
 	if inv.Role != "scanner" {
-		sess.SendMsg(agentproto.Msg("status", agentproto.Status{State: "rejected", Message: "Este socket es solo para farranest-scanner; los agentes usan agent.sock"}))
+		sess.SendMsg(agentproto.Msg("status", agentproto.Status{State: "rejected", Message: "This socket is only for farranest-scanner; agents use agent.sock"}))
 		return
 	}
 	if err := sess.SendMsg(agentproto.Msg("status", agentproto.Status{State: "accepted"})); err != nil {
@@ -258,7 +258,7 @@ func (s *Service) Serve(ctx context.Context, t agentproto.Transport, key ed25519
 		prev.sess.Close() // a newer scanner replaces the old link
 	}
 	if s.Log != nil {
-		s.Log.Info("farranest-scanner conectado (clave del hub fijada para esta sesión de Farranest)", "version", inv.AgentVersion, "host", inv.Hostname)
+		s.Log.Info("farranest-scanner connected (hub key pinned for this Farranest session)", "version", inv.AgentVersion, "host", inv.Hostname)
 	}
 	s.Hub.Publish("scanner", map[string]any{"connected": true})
 	c.send(agentproto.Msg("config", s.config()))
@@ -289,7 +289,7 @@ func (s *Service) Serve(ctx context.Context, t agentproto.Transport, key ed25519
 			var r agentproto.ScanResult
 			if json.Unmarshal(m.Data, &r) == nil {
 				if err := s.Ingest(ctx, r); err != nil {
-					s.logf("escáner: no se pudo guardar el barrido", "err", err)
+					s.logf("scanner: could not save the sweep", "err", err)
 				}
 			}
 		}

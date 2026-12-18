@@ -1,5 +1,5 @@
 // Package agent is farranest-agent: it measures one machine and answers a closed
-// set of commands from the hub (ARCHITECTURE.md, «farranest-agent»).
+// set of commands from the hub (ARCHITECTURE.md, "farranest-agent").
 package agent
 
 import (
@@ -64,7 +64,7 @@ type Config struct {
 		Update []string `yaml:"update"`
 		Ignore []string `yaml:"ignore"`
 		// Runnable: the closed list of services the hub may start now
-		// («Lanzar ahora»). Exact names; nothing else can be started.
+		// ("Run now"). Exact names; nothing else can be started.
 		Runnable []string `yaml:"runnable"`
 	} `yaml:"jobs"`
 	Tasks struct {
@@ -131,21 +131,21 @@ func (c *Config) validate() error {
 	switch c.Power {
 	case "auto", "always", "intermittent":
 	default:
-		return errors.New("agent.yml: power debe ser auto, always o intermittent")
+		return errors.New("agent.yml: power must be auto, always or intermittent")
 	}
 	for _, r := range c.Compose.Roots {
 		if !filepath.IsAbs(r) || filepath.Clean(r) != r || filepath.Dir(r) == r {
-			return errors.New("agent.yml: compose.roots admite carpetas absolutas, sin «..» y distintas de la raíz: " + r)
+			return errors.New("agent.yml: compose.roots takes absolute folders, without '..', other than the root: " + r)
 		}
 	}
 	for _, u := range c.Units.Restartable {
 		if !unitName.MatchString(u) {
-			return errors.New("agent.yml: units.restartable solo admite nombres exactos de unidades .service: " + u)
+			return errors.New("agent.yml: units.restartable only takes exact .service unit names: " + u)
 		}
 	}
 	for _, u := range c.Jobs.Runnable {
 		if !unitName.MatchString(u) {
-			return errors.New("agent.yml: jobs.runnable solo admite nombres exactos de unidades .service: " + u)
+			return errors.New("agent.yml: jobs.runnable only takes exact .service unit names: " + u)
 		}
 	}
 	return nil

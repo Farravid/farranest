@@ -1,5 +1,5 @@
-// Package vigilante diagnoses incidents with the «vigilante» agent
-// (ARCHITECTURE.md, «Vigilante»). When an incident opens it waits a minute,
+// Package vigilante diagnoses incidents with the "vigilante" agent
+// (ARCHITECTURE.md, "Vigilante"). When an incident opens it waits a minute,
 // gathers the incidents that started together, and asks the agent what
 // failed and why. The agent may ask for one action on what failed (or on
 // the common cause of the group, or a remedy of the machine); that action is the pilot's
@@ -39,7 +39,7 @@ const (
 	// fresh: older incidents (Farranest was down when they opened) are not
 	// diagnosed late.
 	fresh = 15 * time.Minute
-	// stale: a «pending» row older than this is a run that died with Farranest;
+	// stale: a "pending" row older than this is a run that died with Farranest;
 	// it no longer holds the pilot's rule back.
 	stale = 10 * time.Minute
 )
@@ -137,7 +137,7 @@ func (v *Vigilante) schedule(ctx context.Context) {
 }
 
 // Opened queues a fresh open incident for a diagnosis and holds the pilot's
-// rule back (a «pending» row). False: nothing to do (closed, silenced,
+// rule back (a "pending" row). False: nothing to do (closed, silenced,
 // already diagnosed, the AI off).
 func (v *Vigilante) Opened(ctx context.Context, id int64) bool {
 	if v.On != nil && !v.On() {
@@ -172,7 +172,7 @@ func (v *Vigilante) Flush(ctx context.Context) {
 		return
 	}
 	if !v.allow() {
-		v.log().Info("vigilante: tope de diagnósticos por hora; decide la regla del piloto", "incidencias", group)
+		v.log().Info("vigilante: hourly diagnosis limit reached; the pilot's rule decides", "incidents", group)
 		v.release(ctx, group, kindFirst)
 		return
 	}
@@ -383,7 +383,7 @@ func subject(incs []*incident) string {
 		names = append(names, in.MonitorName)
 	}
 	if len(names) > 3 {
-		names = append(names[:3], fmt.Sprintf("y %d más", len(incs)-3))
+		names = append(names[:3], fmt.Sprintf("and %d more", len(incs)-3))
 	}
 	return strings.Join(names, ", ")
 }
@@ -487,25 +487,25 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 		v.DB.QueryRowContext(ctx, `SELECT title, coalesce(result,'') FROM pilot_actions WHERE id=?`, *failed).Scan(&title, &result)
 		var prev string
 		v.DB.QueryRowContext(ctx, `SELECT summary FROM incident_diagnoses WHERE incident_id=? AND kind=?`, incs[0].ID, kindFirst).Scan(&prev)
-		fmt.Fprintf(&b, "Seguimiento: el piloto hizo «%s» por tu diagnóstico anterior y la incidencia sigue abierta tras su comprobación (%s). Explica por qué no funcionó y qué debería mirar la persona. Puedes pedir UNA acción distinta de esa, solo si el motivo del fallo la justifica.\n", title, result)
+		fmt.Fprintf(&b, "Follow-up: the pilot did \"%s\" because of your previous diagnosis and the incident is still open after its check (%s). Explain why it didn't work and what the person should look at. You may ask for ONE action different from that one, only if the reason for the failure justifies it.\n", title, result)
 		if prev != "" {
-			fmt.Fprintf(&b, "Tu diagnóstico anterior: %s\n", prev)
+			fmt.Fprintf(&b, "Your previous diagnosis: %s\n", prev)
 		}
 		b.WriteString("\n")
 	}
 	if len(incs) > 1 {
-		fmt.Fprintf(&b, "%d incidencias empezaron a la vez: busca primero una causa común.\n", len(incs))
+		fmt.Fprintf(&b, "%d incidents started at the same time: look for a common cause first.\n", len(incs))
 	}
 	for _, in := range incs {
-		fmt.Fprintf(&b, "- Incidencia %d, monitor %d, desde las %s", in.ID, in.MonitorID, in.StartedAt.In(loc).Format("15:04"))
+		fmt.Fprintf(&b, "- Incident %d, monitor %d, since %s", in.ID, in.MonitorID, in.StartedAt.In(loc).Format("15:04"))
 		switch {
 		case in.container != nil:
-			fmt.Fprintf(&b, ", contenedor %s", in.container.ID)
+			fmt.Fprintf(&b, ", container %s", in.container.ID)
 			if len(in.container.deps) > 0 {
-				fmt.Fprintf(&b, " (depende de %s)", strings.Join(in.container.deps, ", "))
+				fmt.Fprintf(&b, " (depends on %s)", strings.Join(in.container.deps, ", "))
 			}
 		case in.unit != "":
-			fmt.Fprintf(&b, ", unidad %s", in.unit)
+			fmt.Fprintf(&b, ", unit %s", in.unit)
 		}
 		b.WriteString("\n" + v.detail(ctx, in, cts) + v.history(ctx, in))
 	}
@@ -513,17 +513,17 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 	for _, t := range targets {
 		switch {
 		case t.container != "":
-			can = append(can, "el contenedor "+t.container+" (run_runbook «reiniciar» con target)")
+			can = append(can, "the container "+t.container+" (run_runbook \"reiniciar\" with target)") // spanish:ok runbook id
 		case t.task != "":
-			can = append(can, fmt.Sprintf("el remedio «%s» de la máquina %d, taskId %d: %s (run_task; es un script hecho para esto, y no repara nada más)", t.task, t.machineID, t.taskID, llm.Wrap("título del remedio", t.name)))
+			can = append(can, fmt.Sprintf("the remedy \"%s\" of machine %d, taskId %d: %s (run_task; it is a script made for this, and repairs nothing else)", t.task, t.machineID, t.taskID, llm.Wrap("remedy title", t.name)))
 		default:
-			can = append(can, fmt.Sprintf("la unidad %s de la máquina %d (restart_unit)", t.unit, t.machineID))
+			can = append(can, fmt.Sprintf("the unit %s of machine %d (restart_unit)", t.unit, t.machineID))
 		}
 	}
 	if len(can) == 0 {
-		b.WriteString("Acciones posibles: ninguna (no hay contenedor, unidad ni remedio detrás de estas incidencias).\n")
+		b.WriteString("Possible actions: none (there is no container, unit or remedy behind these incidents).\n")
 	} else {
-		b.WriteString("Acciones posibles, solo sobre: " + strings.Join(can, "; ") + ".\n")
+		b.WriteString("Possible actions, only on: " + strings.Join(can, "; ") + ".\n")
 	}
 	// What was already done, in Farranest's words.
 	var done []string
@@ -539,13 +539,13 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 		}
 	}
 	if len(done) > 0 {
-		b.WriteString("Lo que ya hizo o propuso el piloto: " + strings.Join(done, "; ") + ".\n")
+		b.WriteString("What the pilot already did or proposed: " + strings.Join(done, "; ") + ".\n")
 	} else {
-		b.WriteString("El piloto aún no ha hecho nada con estas incidencias.\n")
+		b.WriteString("The pilot has not done anything about these incidents yet.\n")
 	}
-	b.WriteString("\nCada incidencia como la da get_incident (con las últimas líneas de log):\n")
+	b.WriteString("\nEach incident as get_incident gives it (with the last log lines):\n")
 	for _, in := range incs {
-		b.WriteString(llm.Wrap(fmt.Sprintf("incidencia %d", in.ID), string(in.raw)) + "\n")
+		b.WriteString(llm.Wrap(fmt.Sprintf("incident %d", in.ID), string(in.raw)) + "\n")
 	}
 	return b.String()
 }
@@ -565,7 +565,7 @@ type runbookParams struct {
 
 // bind turns an effect tool into the pilot's runbooks.on_alert, only when
 // its target is one of this run's (prompt-injection defence: a log that
-// says «reinicia jellyfin» can't make the vigilante touch jellyfin).
+// says "restart jellyfin" can't make the vigilante touch jellyfin).
 func bind(tool string, args map[string]any, targets []target, failed *runbookParams) (pilotgate.Request, error) {
 	str := func(k string) string { s, _ := args[k].(string); return s }
 	var allowed []string
@@ -574,16 +574,16 @@ func bind(tool string, args map[string]any, targets []target, failed *runbookPar
 	}
 	refuse := func(what string) error {
 		if len(allowed) == 0 {
-			return fmt.Errorf("%s no es lo que ha fallado: en esta llamada no hay nada sobre lo que actuar", what)
+			return fmt.Errorf("%s is not what failed: in this call there is nothing to act on", what)
 		}
-		return fmt.Errorf("%s no es lo que ha fallado ni de lo que depende: solo se puede actuar sobre %s", what, strings.Join(allowed, ", "))
+		return fmt.Errorf("%s is not what failed nor what it depends on: you can only act on %s", what, strings.Join(allowed, ", "))
 	}
 	var p runbookParams
 	var t *target
 	switch tool {
 	case "run_runbook":
 		if args["dryRun"] == true {
-			return pilotgate.Request{}, errors.New("sin simulaciones: pide la acción o no pidas nada")
+			return pilotgate.Request{}, errors.New("no dry runs: ask for the action or ask for nothing")
 		}
 		id, tgt := str("runbookId"), str("target")
 		for i := range targets {
@@ -591,15 +591,15 @@ func bind(tool string, args map[string]any, targets []target, failed *runbookPar
 			if c.container == "" {
 				continue
 			}
-			if id == "reiniciar" && (tgt == c.container || tgt == c.name && !strings.Contains(tgt, ":") && unique(targets, c.name)) {
-				t, p = c, runbookParams{RunbookID: "reiniciar", Target: c.container}
+			if id == "reiniciar" && (tgt == c.container || tgt == c.name && !strings.Contains(tgt, ":") && unique(targets, c.name)) { // spanish:ok runbook id
+				t, p = c, runbookParams{RunbookID: "reiniciar", Target: c.container} // spanish:ok runbook id
 				break
 			}
 		}
 		if t == nil {
-			what := "«" + id + "»"
+			what := "\"" + id + "\""
 			if tgt != "" {
-				what = "«" + tgt + "»"
+				what = "\"" + tgt + "\""
 			}
 			return pilotgate.Request{}, refuse(what)
 		}
@@ -613,7 +613,7 @@ func bind(tool string, args map[string]any, targets []target, failed *runbookPar
 			}
 		}
 		if t == nil {
-			return pilotgate.Request{}, refuse(fmt.Sprintf("la unidad «%s» de la máquina %d", unit, int64(m)))
+			return pilotgate.Request{}, refuse(fmt.Sprintf("the unit \"%s\" of machine %d", unit, int64(m)))
 		}
 	case "run_task":
 		id, _ := args["taskId"].(float64)
@@ -623,31 +623,30 @@ func bind(tool string, args map[string]any, targets []target, failed *runbookPar
 			}
 		}
 		if t == nil {
-			return pilotgate.Request{}, refuse(fmt.Sprintf("la tarea %d", int64(id)))
+			return pilotgate.Request{}, refuse(fmt.Sprintf("the task %d", int64(id)))
 		}
 	default:
-		return pilotgate.Request{}, fmt.Errorf("%s no es una acción del vigilante", tool)
+		return pilotgate.Request{}, fmt.Errorf("%s is not an action of the vigilante", tool)
 	}
 	// A follow-up's action has its own target: the pilot runs an action once
 	// per target and the first one is already in the journal.
 	target := fmt.Sprintf("incident:%d", t.incident.ID)
 	if failed != nil {
 		if p.RunbookID == failed.RunbookID && p.Target == failed.Target && p.Unit == failed.Unit && p.TaskID == failed.TaskID {
-			return pilotgate.Request{}, errors.New("es la misma acción que ya falló: pide otra distinta o no pidas nada")
+			return pilotgate.Request{}, errors.New("that is the same action that already failed: ask for a different one or ask for nothing")
 		}
 		target += "/seguimiento"
 	}
 	p.IncidentID, p.MonitorID = t.incident.ID, t.incident.MonitorID
 	b, _ := json.Marshal(p)
-	what := "Reiniciar " + t.name
+	title := fmt.Sprintf("Restart %s because of the alert on %s", t.name, t.incident.MonitorName)
 	switch {
 	case t.unit != "":
-		what = "Reiniciar la unidad " + t.unit
+		title = fmt.Sprintf("Restart the unit %s because of the alert on %s", t.unit, t.incident.MonitorName)
 	case t.task != "":
-		what = "Lanzar el remedio " + t.task
+		title = fmt.Sprintf("Run the remedy %s because of the alert on %s", t.task, t.incident.MonitorName)
 	}
-	return pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: target,
-		Title: what + " por el aviso de " + t.incident.MonitorName, Params: b}, nil
+	return pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: target, Title: title, Params: b}, nil
 }
 
 func unique(ts []target, name string) bool {
@@ -675,14 +674,14 @@ func parse(answer string) (Diagnosis, error) {
 	var d Diagnosis
 	i, j := strings.Index(answer, "{"), strings.LastIndex(answer, "}")
 	if i < 0 || j <= i {
-		return d, errors.New("la respuesta no es JSON")
+		return d, errors.New("the answer is not JSON")
 	}
 	if err := json.Unmarshal([]byte(answer[i:j+1]), &d); err != nil {
-		return d, errors.New("la respuesta no es el JSON del contrato")
+		return d, errors.New("the answer is not the JSON of the contract")
 	}
 	d.Summary = strings.TrimSpace(d.Summary)
 	if d.Summary == "" {
-		return d, errors.New("falta el resumen")
+		return d, errors.New("the summary is missing")
 	}
 	if len(d.Evidence) > 4 {
 		d.Evidence = d.Evidence[:4]
@@ -691,13 +690,13 @@ func parse(answer string) (Diagnosis, error) {
 }
 
 // check sends the model back to look when it gives up without having looked:
-// «desconocida» or low confidence with no tool used.
+// "desconocida" or low confidence with no tool used.
 func check(answer string, toolsUsed []string) string {
 	d, err := parse(answer)
-	if err != nil || len(toolsUsed) > 0 || !strings.EqualFold(strings.Trim(d.Cause, " .«»"), "desconocida") && !strings.EqualFold(d.Confidence, "baja") {
+	if err != nil || len(toolsUsed) > 0 || !strings.EqualFold(strings.Trim(d.Cause, " .\"«»"), "desconocida") && !strings.EqualFold(d.Confidence, "baja") {
 		return ""
 	}
-	return "Dices que la causa es desconocida o que tu confianza es baja, pero no has usado ninguna herramienta. Mira antes de contestar: el log del contenedor o de la tarea, la máquina, los cambios recientes. Si tras mirar sigue sin estar claro, contesta con lo que sepas, con la misma forma."
+	return "You say the cause is unknown or your confidence is low, but you have not used any tool. Look before answering: the container's or the task's log, the machine, recent changes. If it is still unclear after looking, answer with what you know, in the same shape."
 }
 
 func outcome(answer string) (string, error) {
@@ -706,9 +705,9 @@ func outcome(answer string) (string, error) {
 		return "", err
 	}
 	if d.Cause == "" {
-		return "diagnosticó", nil
+		return "Diagnosed", nil
 	}
-	return "causa: " + clip(d.Cause, 80), nil
+	return fmt.Sprintf("cause: %s", clip(d.Cause, 80)), nil
 }
 
 func clip(s string, n int) string {

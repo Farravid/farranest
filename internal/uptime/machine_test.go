@@ -357,7 +357,7 @@ func TestWindowRecurrenceKeepsLocalTimeAcrossDST(t *testing.T) {
 }
 
 func TestHumanDuration(t *testing.T) {
-	for d, want := range map[time.Duration]string{45 * time.Second: "45 s", 12 * time.Minute: "12 min", 90 * time.Minute: "1 h 30 min", 3 * 24 * time.Hour: "3 días"} {
+	for d, want := range map[time.Duration]string{45 * time.Second: "45 s", 12 * time.Minute: "12 min", 90 * time.Minute: "1 h 30 min", 3 * 24 * time.Hour: "3 days"} {
 		if got := HumanDuration(d); got != want {
 			t.Errorf("%v = %q, want %q", d, got, want)
 		}

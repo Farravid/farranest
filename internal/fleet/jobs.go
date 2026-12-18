@@ -17,9 +17,9 @@ import (
 	"github.com/farravid/farranest/internal/uptime"
 )
 
-// Backups and automatic updates (ARCHITECTURE.md, «Copias y actualizaciones
-// del sistema»). The agent reports its scheduled jobs with every run it can
-// still read; the hub keeps each run for a year and gives each job a «job»
+// Backups and automatic updates (ARCHITECTURE.md, "Backups and system
+// updates"). The agent reports its scheduled jobs with every run it can
+// still read; the hub keeps each run for a year and gives each job a "job"
 // monitor that judges the last run and whether the next one is late.
 const (
 	jobKeep   = 365 * 24 * time.Hour // runs
@@ -63,7 +63,7 @@ type jobState struct {
 // gone: the machine's last report didn't mention the job (its timer was
 // removed, or it no longer counts as a backup). It leaves the views and its
 // monitor stops judging, so a job that stops being reported never shows up
-// as «late»; pruneJobs forgets it after jobForget.
+// as "late"; pruneJobs forgets it after jobForget.
 func (j *jobState) gone(m *mstate) bool { return j.gen != m.jobsGen }
 
 // IngestJobs stores the machine's jobs, their runs and its backup stores.
@@ -94,7 +94,7 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		if err := tx.QueryRowContext(ctx, `INSERT INTO jobs(machine_id,job_id,data,seen_at) VALUES(?,?,?,?)
 			ON CONFLICT(machine_id,job_id) DO UPDATE SET data=excluded.data, seen_at=excluded.seen_at RETURNING id`,
 			id, j.ID, string(b), now.UnixMilli()).Scan(&dbID); err != nil {
-			f.Log.Warn("guardar tarea", "tarea", j.ID, "err", err)
+			f.Log.Warn("saving job", "job", j.ID, "err", err)
 			return
 		}
 		runs := make([]agentproto.JobRun, 0, len(j.Runs))
@@ -207,7 +207,7 @@ func (f *Fleet) ensureJobMonitors(ctx context.Context, id int64, jobs []*jobStat
 			Interval: 300, Retries: 1, RetryInterval: 60, Notify: true, System: true, ParentIDs: []int64{parent},
 		})
 		if err != nil {
-			f.Log.Warn("monitor de tarea", "tarea", j.ID, "err", err)
+			f.Log.Warn("job monitor", "job", j.ID, "err", err)
 		}
 	}
 }
@@ -254,9 +254,9 @@ func (f *Fleet) probeJob(cfg uptime.Config) uptime.Observation {
 	f.mu.Unlock()
 	switch {
 	case raw != "up":
-		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "La máquina no está informando ahora"}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The machine is not reporting right now"}
 	case job == nil:
-		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "El agente no informa de esta tarea ahora"}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The agent is not reporting this job right now"}
 	}
 	o := JobObservation(*job, now, upSince)
 	if job.Kind == "update" {
@@ -270,7 +270,7 @@ func (f *Fleet) probeJob(cfg uptime.Config) uptime.Observation {
 }
 
 // eventJob: EventSchedule, plus a .path written by hand with other
-// conditions (the agent sends them as they are, e.g. «PathChanged /x»).
+// conditions (the agent sends them as they are, e.g. "PathChanged /x").
 func eventJob(s string) bool {
 	s = strings.TrimSpace(s)
 	return EventSchedule(s) || strings.HasPrefix(s, "Path") || strings.HasPrefix(s, "DirectoryNotEmpty ")
@@ -316,8 +316,8 @@ var (
 	weekdays = map[string]bool{"mon": true, "tue": true, "wed": true, "thu": true, "fri": true, "sat": true, "sun": true}
 )
 
-// calendarPeriod: 24 h for «*-*-* 01:35», «03:00» or «daily»; 7 days for
-// «Sun *-*-* 05:10», «sat 05:40» or «weekly»; 0 for anything else.
+// calendarPeriod: 24 h for "*-*-* 01:35", "03:00" or "daily"; 7 days for
+// "Sun *-*-* 05:10", "sat 05:40" or "weekly"; 0 for anything else.
 func calendarPeriod(s string) time.Duration {
 	f := strings.Fields(strings.ToLower(s))
 	switch {
@@ -342,7 +342,7 @@ func calendarPeriod(s string) time.Duration {
 	return 24 * time.Hour
 }
 
-// fullDay turns «sun» into «sunday», so «sun» and «sunday» count and «sunx» doesn't.
+// fullDay turns "sun" into "sunday", so "sun" and "sunday" count and "sunx" doesn't.
 func fullDay(d string) string {
 	return map[string]string{"mon": "monday", "tue": "tuesday", "wed": "wednesday", "thu": "thursday", "fri": "friday", "sat": "saturday", "sun": "sunday"}[d]
 }
@@ -385,13 +385,17 @@ func JobObservation(j agentproto.Job, now, upSince time.Time) uptime.Observation
 	runs := j.Runs
 	if len(runs) == 0 && eventJob(j.Schedule) {
 		// Nothing has asked for it yet: that is no news.
-		o.Message = "Aún no se ha ejecutado"
+		o.Message = "Has not run yet"
 		return o
 	}
 	if len(runs) == 0 {
-		o.Outcome, o.Message = uptime.OutcomeInconclusive, "Aún no consta ninguna ejecución"
+		o.Outcome, o.Message = uptime.OutcomeInconclusive, "No run recorded yet"
 		if j.Next > 0 {
-			o.Message += "; la primera, " + whenFrom(time.UnixMilli(j.Next), now)
+			if next := time.UnixMilli(j.Next); next.Before(now) {
+				o.Message = fmt.Sprintf("No run recorded yet; the first was due %s ago", uptime.HumanDuration(now.Sub(next)))
+			} else {
+				o.Message = fmt.Sprintf("No run recorded yet; the first is in %s", uptime.HumanDuration(next.Sub(now)))
+			}
 		}
 		return o
 	}
@@ -409,25 +413,25 @@ func JobObservation(j agentproto.Job, now, upSince time.Time) uptime.Observation
 
 	if period > 0 && now.Sub(later(time.UnixMilli(last.Start), upSince)) > period+jobGrace(period) {
 		o.Outcome, o.Kind = uptime.OutcomeFail, "job_overdue"
-		o.Message = fmt.Sprintf("No se ejecuta desde hace %s; suele hacerlo cada %s", ago(last.Start), uptime.HumanDuration(period))
+		o.Message = fmt.Sprintf("Has not run for %s; it usually runs every %s", ago(last.Start), uptime.HumanDuration(period))
 		if done != nil && done.Result == "failed" {
-			o.Message += ". La última falló"
+			o.Message = fmt.Sprintf("Has not run for %s; it usually runs every %s. The last run failed", ago(last.Start), uptime.HumanDuration(period))
 		}
 		return o
 	}
 	if last.Result == "running" {
 		running := now.Sub(time.UnixMilli(last.Start))
-		o.Message = "En marcha desde hace " + uptime.HumanDuration(running)
+		o.Message = fmt.Sprintf("Running for %s", uptime.HumanDuration(running))
 		if usual >= jobLongMin && float64(running) > jobLongRatio*float64(usual) {
 			o.Outcome, o.Kind = uptime.OutcomeDegraded, "job_slow"
-			o.Message += "; suele tardar " + uptime.HumanDuration(usual) + ". Puede haberse quedado colgada"
+			o.Message = fmt.Sprintf("Running for %s; it usually takes %s. It may be stuck", uptime.HumanDuration(running), uptime.HumanDuration(usual))
 			return o
 		}
 		// While it runs, the verdict of the run before stands: a failed copy
 		// stays failed until one ends well.
 		if done != nil && done.Result == "failed" {
 			o.Outcome, o.Kind = uptime.OutcomeFail, "job_failed"
-			o.Message += ". La anterior falló: " + runMessage(*done)
+			o.Message = fmt.Sprintf("Running for %s. The previous run failed: %s", uptime.HumanDuration(running), runMessage(*done))
 		}
 		return o
 	}
@@ -435,28 +439,33 @@ func JobObservation(j agentproto.Job, now, upSince time.Time) uptime.Observation
 	// A job that runs every few minutes (every minute) fails now
 	// and then when what it talks to blinks: only a run of failures is news.
 	if last.Result == "failed" && period > 0 && period < jobFrequent && failedInARow(runs) < jobFrequentFails {
-		o.Message = fmt.Sprintf("La última falló (%s), pero no %d seguidas: %s", ago(last.Start), jobFrequentFails, runMessage(last))
+		o.Message = fmt.Sprintf("The last run failed (%s ago), but not %d in a row: %s", ago(last.Start), jobFrequentFails, runMessage(last))
 		return o
 	}
 	switch last.Result {
 	case "failed":
 		o.Outcome, o.Kind = uptime.OutcomeFail, "job_failed"
-		o.Message = "Falló hace " + ago(last.Start) + ": " + runMessage(last)
+		o.Message = fmt.Sprintf("Failed %s ago: %s", ago(last.Start), runMessage(last))
 	case "warning":
 		o.Outcome, o.Kind = uptime.OutcomeDegraded, "job_warning"
-		o.Message = "Terminó con avisos hace " + ago(last.Start) + ": " + runMessage(last)
+		o.Message = fmt.Sprintf("Finished with warnings %s ago: %s", ago(last.Start), runMessage(last))
 	default:
 		if usual >= jobShortMin && last.End > last.Start && float64(took) < jobShortRatio*float64(usual) {
 			o.Outcome, o.Kind = uptime.OutcomeDegraded, "job_short"
-			o.Message = fmt.Sprintf("Terminó bien hace %s, pero en %s cuando suele tardar %s: puede que no copiara nada", ago(last.Start), uptime.HumanDuration(took), uptime.HumanDuration(usual))
+			o.Message = fmt.Sprintf("Finished well %s ago, but in %s when it usually takes %s: it may have backed up nothing", ago(last.Start), uptime.HumanDuration(took), uptime.HumanDuration(usual))
 			return o
 		}
-		o.Message = "Bien hace " + ago(last.Start)
-		if last.End > last.Start {
-			o.Message += " · tardó " + uptime.HumanDuration(took)
-		}
-		if r := last.Restic; r != nil && r.Snapshots > 0 {
-			o.Message += fmt.Sprintf(" · %s añadidos a sus repositorios", HumanBytes(r.AddedBytes))
+		o.Message = fmt.Sprintf("Fine %s ago", ago(last.Start))
+		hasTime := last.End > last.Start
+		r := last.Restic
+		hasData := r != nil && r.Snapshots > 0
+		switch {
+		case hasTime && hasData:
+			o.Message = fmt.Sprintf("Fine %s ago · took %s · %s added to its repositories", ago(last.Start), uptime.HumanDuration(took), HumanBytes(r.AddedBytes))
+		case hasTime:
+			o.Message = fmt.Sprintf("Fine %s ago · took %s", ago(last.Start), uptime.HumanDuration(took))
+		case hasData:
+			o.Message = fmt.Sprintf("Fine %s ago · %s added to its repositories", ago(last.Start), HumanBytes(r.AddedBytes))
 		}
 	}
 	return o
@@ -464,19 +473,12 @@ func JobObservation(j agentproto.Job, now, upSince time.Time) uptime.Observation
 
 func runMessage(r agentproto.JobRun) string {
 	if r.Message == "" {
-		return "sin detalle"
+		return "no detail"
 	}
 	return r.Message
 }
 
-func whenFrom(t, now time.Time) string {
-	if t.Before(now) {
-		return "hace " + uptime.HumanDuration(now.Sub(t))
-	}
-	return "dentro de " + uptime.HumanDuration(t.Sub(now))
-}
-
-// HumanBytes: «6,5 KB», «1,2 GB» (powers of 1024, written as the web does).
+// HumanBytes: "6.5 KB", "1.2 GB" (powers of 1024).
 func HumanBytes(b int64) string {
 	if b < 1024 {
 		return fmt.Sprintf("%d B", b)
@@ -487,7 +489,7 @@ func HumanBytes(b int64) string {
 		v, i = v/1024, i+1
 	}
 	s := strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64)
-	return strings.Replace(s, ".", ",", 1) + " " + units[i]
+	return s + " " + units[i]
 }
 
 // --- API views ---
@@ -521,7 +523,7 @@ type JobView struct {
 	LastOK    *agentproto.JobRun `json:"lastOk"`
 	// Runs: the overview carries the last 35 days; the detail, its range.
 	Runs []agentproto.JobRun `json:"runs"`
-	// Reviews: the update reviewer's newest «antes» and «despues» (detail only).
+	// Reviews: the update reviewer's newest "antes" and "despues" (detail only).
 	Reviews []UpdateReview `json:"reviews,omitempty"`
 }
 
@@ -740,10 +742,10 @@ func (f *Fleet) RunJob(ctx context.Context, id int64, actor string) error {
 	}
 	target := fmt.Sprintf("job:%d:%s", mid, j.ID)
 	if _, err := p.Call(ctx, "jobs.run", agentproto.JobArgs{ID: j.ID}); err != nil {
-		f.Audit.Record(ctx, actor, "job.run", target, fmt.Sprintf("Falló al lanzar «%s»: %v", jobLabel(j), err), nil)
+		f.Audit.Record(ctx, actor, "job.run", target, fmt.Sprintf("Failed to launch \"%s\": %v", jobLabel(j), err), nil)
 		return err
 	}
-	f.Audit.Record(ctx, actor, "job.run", target, "Lanzó «"+jobLabel(j)+"»", nil)
+	f.Audit.Record(ctx, actor, "job.run", target, fmt.Sprintf("Launched \"%s\"", jobLabel(j)), nil)
 	return nil
 }
 

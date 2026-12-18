@@ -21,7 +21,7 @@ import (
 )
 
 // Destructive requests made with an API key wait here for a person
-// (ARCHITECTURE.md, «Acciones destructive pedidas por una clave»).
+// (ARCHITECTURE.md, "Destructive actions requested by a key").
 
 const approvalTTL = 24 * time.Hour
 
@@ -93,11 +93,11 @@ func (s *Server) requestApproval(w http.ResponseWriter, r *http.Request, c *req,
 	}
 	id, _ := res.LastInsertId()
 	if s.Review != nil {
-		rid := s.Review.NeedsApproval(ctx, "action", id, "¿Permitir que "+c.actor()+" haga esto?", summary,
+		rid := s.Review.NeedsApproval(ctx, "action", id, fmt.Sprintf("Allow %s to do this?", c.actor()), summary,
 			review.NewAction("approval", map[string]int64{"approvalId": id}))
 		s.Store.DB.ExecContext(ctx, `UPDATE approvals SET review_id=? WHERE id=?`, rid, id)
 	}
-	s.Audit.Record(ctx, c.actor(), "approval.request", fmt.Sprintf("approval:%d", id), "Pide aprobación: "+summary, nil)
+	s.Audit.Record(ctx, c.actor(), "approval.request", fmt.Sprintf("approval:%d", id), fmt.Sprintf("Approval requested: %s", summary), nil)
 	a, _ := s.approval(ctx, id)
 	s.notifyApproval(a.Approval, okTok, noTok)
 	s.Hub.Publish("approval", map[string]any{"id": id, "status": "pending"})
@@ -112,16 +112,16 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 	case "servicesDelete":
 		var name string
 		s.Store.DB.QueryRowContext(ctx, `SELECT name FROM services WHERE id=?`, id).Scan(&name)
-		who = "quitar el servicio «" + name + "» de Inicio"
+		who = fmt.Sprintf("remove the service \"%s\" from Home", name)
 	case "monitorsDelete":
 		if v, ok := s.Engine.View(id); ok {
-			who = "borrar el monitor «" + v.Name + "» y su historial"
+			who = fmt.Sprintf("delete the monitor \"%s\" and its history", v.Name)
 		}
 	case "devicesDelete":
 		if s.Network != nil {
 			if d, ok := s.Network.Device(ctx, r.PathValue("mac")); ok {
 				name := firstNonEmptyStr(d.Name, d.Hostname, d.MAC)
-				who = "olvidar el dispositivo «" + name + "» y su historial de IP"
+				who = fmt.Sprintf("forget the device \"%s\" and its IP history", name)
 			}
 		}
 	case "updatesApply":
@@ -135,13 +135,17 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 				if to == "" && it.Available != nil {
 					to = it.Available.Tag
 				}
-				who = "actualizar «" + it.Name + "» de " + it.CurrentTag + " a " + to
-				if it.Available != nil && it.Available.Tag == to {
-					who += " (" + it.Available.Change
-					if it.Assessment != nil {
-						who += ", riesgo " + map[string]string{"low": "bajo", "medium": "medio", "high": "alto"}[it.Assessment.Risk]
-					}
-					who += ")"
+				switch {
+				case it.Available == nil || it.Available.Tag != to:
+					who = fmt.Sprintf("update \"%s\" from %s to %s", it.Name, it.CurrentTag, to)
+				case it.Assessment != nil && it.Assessment.Risk == "low":
+					who = fmt.Sprintf("update \"%s\" from %s to %s (%s, low risk)", it.Name, it.CurrentTag, to, it.Available.Change)
+				case it.Assessment != nil && it.Assessment.Risk == "medium":
+					who = fmt.Sprintf("update \"%s\" from %s to %s (%s, medium risk)", it.Name, it.CurrentTag, to, it.Available.Change)
+				case it.Assessment != nil && it.Assessment.Risk == "high":
+					who = fmt.Sprintf("update \"%s\" from %s to %s (%s, high risk)", it.Name, it.CurrentTag, to, it.Available.Change)
+				default:
+					who = fmt.Sprintf("update \"%s\" from %s to %s (%s)", it.Name, it.CurrentTag, to, it.Available.Change)
 				}
 			}
 		}
@@ -154,12 +158,17 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 			What string `json:"what"`
 		}
 		json.Unmarshal(body, &in)
-		who = map[string]string{"images": "podar las imágenes de Docker sin usar", "builder": "vaciar la caché de build de Docker"}[in.What]
+		switch in.What {
+		case "images":
+			who = fmt.Sprintf("prune unused Docker images")
+		case "builder":
+			who = fmt.Sprintf("clear the Docker build cache")
+		}
 	}
 	if who == "" {
 		who = strings.ToLower(rt.Summary[:1]) + rt.Summary[1:]
 	}
-	return who + " (" + r.Method + " " + r.URL.Path + ")"
+	return fmt.Sprintf("%s (request: %s %s)", who, r.Method, r.URL.Path)
 }
 
 func (s *Server) notifyApproval(a Approval, okTok, noTok string) {
@@ -168,8 +177,8 @@ func (s *Server) notifyApproval(a Approval, okTok, noTok string) {
 	}
 	base := strings.TrimRight(s.Settings.Get().General.PublicURL, "/")
 	n := notify.Notification{
-		Kind: "approval", Title: "Farranest: aprobación pendiente",
-		Message:  fmt.Sprintf("%s quiere %s. Caduca en 24 h.", a.RequestedBy, a.Summary),
+		Kind: "approval", Title: "Farranest: approval pending",
+		Message:  fmt.Sprintf("%s wants to %s. Expires in 24 h.", a.RequestedBy, a.Summary),
 		Severity: notify.SeverityWarning, Tags: []string{"warning", "key"},
 	}
 	if base != "" {
@@ -286,9 +295,9 @@ func (s *Server) closeAppliedTaskApprovals(ctx context.Context) {
 		want, now := s.requestedTask(ctx, "tasksScript", id, nil, []byte(p.body))
 		switch {
 		case n == 0:
-			s.closeApproval(ctx, p.id, p.review, "la tarea ya no existe")
+			s.closeApproval(ctx, p.id, p.review, "The task no longer exists")
 		case want != nil && now != nil && want.Script == now.Script:
-			s.closeApproval(ctx, p.id, p.review, "ya aplicada")
+			s.closeApproval(ctx, p.id, p.review, "Already applied")
 		}
 	}
 }
@@ -339,14 +348,14 @@ func (s *Server) approvalsGet(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	a, err := s.approval(r.Context(), id)
 	if err != nil {
-		writeErr(w, 404, "not_found", "No existe esa aprobación")
+		writeErr(w, 404, "not_found", "That approval does not exist")
 		return
 	}
 	writeJSON(w, 200, a.Approval)
 }
 
 // approvalDecide is public at the router: it accepts either the ntfy button's
-// one-time token (?t=) or a person's session with «admin» (and CSRF).
+// one-time token (?t=) or a person's session with "admin" (and CSRF).
 func (s *Server) approvalDecide(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if !s.setupDone(ctx) {
@@ -374,7 +383,7 @@ func (s *Server) approvalDecide(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err != nil || a.Status != "pending" || len(want) == 0 || subtle.ConstantTimeCompare(h[:], want) != 1 {
-			writeErr(w, http.StatusForbidden, "bad_token", "Este enlace ya no vale: caducó o ya se usó")
+			writeErr(w, http.StatusForbidden, "bad_token", "This link is no longer valid: it expired or was already used")
 			return
 		}
 		by = "ntfy"
@@ -382,13 +391,13 @@ func (s *Server) approvalDecide(w http.ResponseWriter, r *http.Request) {
 		c := s.identify(r)
 		switch {
 		case c.User == nil:
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "session", "message": "Solo una persona puede aprobar o rechazar, desde la web o desde el aviso de ntfy"})
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "session", "message": "Only a person can approve or reject, from the web or from the ntfy notice"})
 			return
 		case c.CSRF == "" || r.Header.Get("X-Farranest-CSRF") != c.CSRF:
-			writeErr(w, http.StatusForbidden, "csrf", "La petición no lleva un token CSRF válido; recarga la página")
+			writeErr(w, http.StatusForbidden, "csrf", "The request has no valid CSRF token; reload the page")
 			return
 		case !c.User.Has("admin"):
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "admin", "message": "Falta el permiso «admin» para hacer esto"})
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "admin", "message": "The \"admin\" permission is needed to do this"})
 			return
 		}
 		by = c.actor()
@@ -396,9 +405,9 @@ func (s *Server) approvalDecide(w http.ResponseWriter, r *http.Request) {
 	a, err := s.decideApproval(ctx, id, verb, by)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		writeErr(w, 404, "not_found", "No existe esa aprobación")
+		writeErr(w, 404, "not_found", "That approval does not exist")
 	case errors.Is(err, errDecided):
-		writeErr(w, 409, "already_decided", "Esta aprobación ya está resuelta")
+		writeErr(w, 409, "already_decided", "This approval was already decided")
 	case err != nil:
 		writeErr(w, 500, "internal", err.Error())
 	default:
@@ -426,7 +435,7 @@ func (s *Server) decideApproval(ctx context.Context, id int64, verb, by string) 
 	}
 	s.closeApprovalReview(ctx, a.reviewID, state, by)
 	if verb == "reject" {
-		s.Audit.Record(ctx, by, "approval.reject", fmt.Sprintf("approval:%d", id), "Rechazado: "+a.Summary+" (lo pidió "+a.RequestedBy+")", nil)
+		s.Audit.Record(ctx, by, "approval.reject", fmt.Sprintf("approval:%d", id), fmt.Sprintf("Rejected: %s (requested by %s)", a.Summary, a.RequestedBy), nil)
 	} else {
 		status, body := s.runApproved(ctx, a, by)
 		final := "approved"
@@ -434,7 +443,7 @@ func (s *Server) decideApproval(ctx context.Context, id int64, verb, by string) 
 			final = "failed"
 		}
 		s.Store.DB.ExecContext(ctx, `UPDATE approvals SET status=?, result_status=?, result_body=? WHERE id=?`, final, status, string(body), id)
-		s.Audit.Record(ctx, by, "approval.approve", fmt.Sprintf("approval:%d", id), "Aprobado: "+a.Summary+" (lo pidió "+a.RequestedBy+")", nil)
+		s.Audit.Record(ctx, by, "approval.approve", fmt.Sprintf("approval:%d", id), fmt.Sprintf("Approved: %s (requested by %s)", a.Summary, a.RequestedBy), nil)
 	}
 	s.Hub.Publish("approval", map[string]any{"id": id})
 	out, err := s.approval(ctx, id)
@@ -445,16 +454,16 @@ func (s *Server) decideApproval(ctx context.Context, id int64, verb, by string) 
 }
 
 // runApproved executes the stored request as the key that asked, once. The
-// key must still exist, not be expired and still hold «destructive».
+// key must still exist, not be expired and still hold "destructive".
 func (s *Server) runApproved(ctx context.Context, a *approvalRow, by string) (int, json.RawMessage) {
 	k, err := s.Auth.KeyByID(ctx, a.keyID)
 	switch {
 	case err != nil:
-		return 0, errBody("La clave que lo pidió ya no existe")
+		return 0, errBody("The key that requested it no longer exists")
 	case k.ExpiresAt != nil && k.ExpiresAt.Before(timeNow()):
-		return 0, errBody("La clave que lo pidió ha caducado")
+		return 0, errBody("The key that requested it has expired")
 	case s.routeDestructive(a.method, a.path) && !k.Has("destructive"):
-		return 0, errBody("La clave que lo pidió ya no tiene el permiso «destructive»")
+		return 0, errBody("The key that requested it no longer has the \"destructive\" permission")
 	}
 	// Other approvals (an update a key asked for that needs a person) re-run
 	// through the guard, which checks the route's own scopes again.
@@ -470,10 +479,10 @@ func (s *Server) runApproved(ctx context.Context, a *approvalRow, by string) (in
 	return status, out
 }
 
-// routeDestructive: the stored request's route asks for the «destructive»
+// routeDestructive: the stored request's route asks for the "destructive"
 // scope (not found counts as destructive, the stricter reading). Routes that
 // wait for a person without that scope (a Farranest task's script: root on its
-// machine, asked for with «admin») re-run through the guard, which checks
+// machine, asked for with "admin") re-run through the guard, which checks
 // their own scopes.
 func (s *Server) routeDestructive(method, path string) bool {
 	if s.mux == nil {

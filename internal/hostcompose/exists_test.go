@@ -13,7 +13,7 @@ func TestExists(t *testing.T) {
 	answer := map[string]error{
 		"/srv/a/compose.yaml": nil,
 		"/srv/b/compose.yaml": errors.New("lstat /srv/b/compose.yaml: no such file or directory"),
-		"/srv/c/compose.yaml": errors.New("/srv/c/compose.yaml está fuera de compose.roots"),
+		"/srv/c/compose.yaml": errors.New("/srv/c/compose.yaml is outside compose.roots"),
 	}
 	c := Client{}
 	c.Call = func(ctx context.Context, machineID int64, name string, args any) (json.RawMessage, error) {

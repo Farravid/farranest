@@ -29,7 +29,7 @@ func fakeDocker(t *testing.T) *dockerapi.Client {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode([]map[string]any{
-			ctr("fotos", "immich", "immich_server", 2283, "127.0.0.1"),
+			ctr("photos", "immich", "immich_server", 2283, "127.0.0.1"),
 			ctr("media", "jellyfin", "jellyfin", 8096, "0.0.0.0", "::"),
 			ctr("media", "sonarr", "sonarr", 8989, "0.0.0.0"),
 			ctr("media", "radarr", "radarr", 7878, "::1"),
@@ -108,7 +108,7 @@ func TestDockerChecksFromFarranestsContainer(t *testing.T) {
 	items, _ := c.srv.Review.List(ctx, false)
 	found := false
 	for _, it := range items {
-		if strings.Contains(it.Summary, "Sin comprobación HTTP") && strings.Contains(it.Summary, "Immich") {
+		if strings.Contains(it.Summary, "No HTTP check") && strings.Contains(it.Summary, "Immich") {
 			found = true
 		}
 	}
@@ -124,7 +124,7 @@ func TestDockerChecksOnLocalhostCorrected(t *testing.T) {
 	ctx := context.Background()
 	db := c.srv.Store.DB
 	for _, d := range []struct{ name, ref, ctr string }{
-		{"Immich", "fotos/immich", "immich_server:2283"},
+		{"Immich", "photos/immich", "immich_server:2283"},
 		{"Jellyfin", "media/jellyfin", "jellyfin:8096"},
 		{"Sonarr", "media/sonarr", "sonarr:8989"},
 	} {

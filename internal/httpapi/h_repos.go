@@ -10,20 +10,20 @@ import (
 	"github.com/farravid/farranest/internal/fleet"
 )
 
-// restic repositories (plan-copias-farranest.md, step 1): Farranest reads them through
+// restic repositories (step 1 of the backup plan): Farranest reads them through
 // the agent of their machine; the password stays there.
 
 func (s *Server) repoRoutes() []Route {
 	return []Route{
-		r("GET", "/backups/repos", "Copias", "reposList", "Repositorios de restic con lo último que Farranest leyó de ellos (instantáneas, tamaño, comprobación, restauraciones)", "read").with(s.reposList).io("", "[]Repo"),
-		r("POST", "/backups/repos", "Copias", "reposCreate", "Añade un repositorio de restic que Farranest leerá por el agente de su máquina (solo rutas: la contraseña no sale de la máquina)", "admin").with(s.reposCreate).io("RepoInput", "Repo"),
-		r("GET", "/backups/repos/{id}", "Copias", "reposGet", "Un repositorio", "read").with(s.reposGet).io("", "Repo"),
-		r("DELETE", "/backups/repos/{id}", "Copias", "reposDelete", "Quita un repositorio de Farranest (el repositorio no se toca)", "admin").with(s.reposDelete).io("", "Object"),
-		r("POST", "/backups/repos/{id}/refresh", "Copias", "reposRefresh", "Vuelve a leer instantáneas y tamaño (en segundo plano)", "admin").acts().with(s.reposRefresh).io("", "Object"),
-		r("GET", "/backups/repos/{id}/snapshots", "Copias", "reposSnapshots", "Instantáneas del repositorio, la más reciente primero (lo último leído)", "read").with(s.reposSnapshots).io("", "[]Object"),
-		r("GET", "/backups/repos/{id}/ls", "Copias", "reposLs", "Contenido de una carpeta de una instantánea (snapshot=, path=)", "admin").with(s.reposLs).io("", "[]Object"),
-		r("POST", "/backups/repos/{id}/check", "Copias", "reposCheck", "«Doctor»: restic check en segundo plano, y con unlock quita antes los cerrojos viejos", "admin").acts().with(s.reposCheck).io("Object", "Object"),
-		r("POST", "/backups/repos/{id}/restore", "Copias", "reposRestore", "Restaura ficheros de una instantánea en una carpeta nueva de /var/lib/farranest/restores de su máquina (nunca encima de los originales)", "admin").acts().with(s.reposRestore).io("Object", "Object"),
+		r("GET", "/backups/repos", "Backups", "reposList", "Restic repositories with the latest Farranest read from them (snapshots, size, check, restores)", "read").with(s.reposList).io("", "[]Repo"),
+		r("POST", "/backups/repos", "Backups", "reposCreate", "Adds a restic repository that Farranest reads through its machine's agent (paths only: the password never leaves the machine)", "admin").with(s.reposCreate).io("RepoInput", "Repo"),
+		r("GET", "/backups/repos/{id}", "Backups", "reposGet", "A repository", "read").with(s.reposGet).io("", "Repo"),
+		r("DELETE", "/backups/repos/{id}", "Backups", "reposDelete", "Removes a repository from Farranest (the repository itself is untouched)", "admin").with(s.reposDelete).io("", "Object"),
+		r("POST", "/backups/repos/{id}/refresh", "Backups", "reposRefresh", "Reads snapshots and size again (in the background)", "admin").acts().with(s.reposRefresh).io("", "Object"),
+		r("GET", "/backups/repos/{id}/snapshots", "Backups", "reposSnapshots", "Snapshots of the repository, newest first (what was last read)", "read").with(s.reposSnapshots).io("", "[]Object"),
+		r("GET", "/backups/repos/{id}/ls", "Backups", "reposLs", "Contents of a folder in a snapshot (snapshot=, path=)", "admin").with(s.reposLs).io("", "[]Object"),
+		r("POST", "/backups/repos/{id}/check", "Backups", "reposCheck", "\"Doctor\": restic check in the background; with unlock it first removes stale locks", "admin").acts().with(s.reposCheck).io("Object", "Object"),
+		r("POST", "/backups/repos/{id}/restore", "Backups", "reposRestore", "Restores files from a snapshot into a new folder under /var/restores on its machine (never over the originals)", "admin").acts().with(s.reposRestore).io("Object", "Object"),
 	}
 }
 

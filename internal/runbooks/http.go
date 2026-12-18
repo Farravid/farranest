@@ -26,15 +26,15 @@ type Route struct {
 	Handler           Handler
 }
 
-// Routes are the runbook endpoints. The literal segment «runs» takes
+// Routes are the runbook endpoints. The literal segment "runs" takes
 // precedence over {id} in the Go 1.22 mux.
 func (rn *Runner) Routes() []Route {
 	return []Route{
-		{"GET", "/api/v1/runbooks", []string{"read"}, "Lista los runbooks: «reiniciar» (cualquier contenedor y los que usan su red)", "listRunbooks", "", "Runbook[]", rn.ServeList},
-		{"GET", "/api/v1/runbooks/runs", []string{"read"}, "Ejecuciones de runbooks, la más reciente primero", "listRunbookRuns", "", "RunbookRun[]", rn.ServeRuns},
-		{"GET", "/api/v1/runbooks/runs/{id}", []string{"read"}, "Una ejecución con el resultado de cada paso", "getRunbookRun", "", "RunbookRun", rn.ServeRun},
+		{"GET", "/api/v1/runbooks", []string{"read"}, "List the runbooks: 'restart' (any container and the ones that use its network)", "listRunbooks", "", "Runbook[]", rn.ServeList},
+		{"GET", "/api/v1/runbooks/runs", []string{"read"}, "Runbook runs, newest first", "listRunbookRuns", "", "RunbookRun[]", rn.ServeRuns},
+		{"GET", "/api/v1/runbooks/runs/{id}", []string{"read"}, "One run with the result of each step", "getRunbookRun", "", "RunbookRun", rn.ServeRun},
 		// read: a dry run only needs read; a real run checks the runbook's own permissions.
-		{"POST", "/api/v1/runbooks/{id}/run", []string{"read"}, "Ejecuta un runbook (o lo simula con dryRun)", "runRunbook", "RunbookRunRequest", "RunbookRun", rn.ServeRunNow},
+		{"POST", "/api/v1/runbooks/{id}/run", []string{"read"}, "Run a runbook (or simulate it with dryRun)", "runRunbook", "RunbookRunRequest", "RunbookRun", rn.ServeRunNow},
 	}
 }
 
@@ -70,7 +70,7 @@ func (rn *Runner) ServeRun(w http.ResponseWriter, r *http.Request, c caller.Call
 	}
 	run, err := rn.GetRun(r.Context(), id)
 	if errors.Is(err, ErrNotFound) {
-		writeErr(w, 404, "not_found", "No hay ninguna ejecución con ese id")
+		writeErr(w, 404, "not_found", "There is no run with that id")
 		return
 	}
 	if err != nil {
@@ -93,7 +93,7 @@ func (rn *Runner) ServeRunNow(w http.ResponseWriter, r *http.Request, c caller.C
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-			writeErr(w, 400, "bad_request", "Cuerpo no válido: {dryRun?, incidentId?, target?}")
+			writeErr(w, 400, "bad_request", "Invalid body: {dryRun?, incidentId?, target?}")
 			return
 		}
 	}
@@ -105,7 +105,7 @@ func (rn *Runner) ServeRunNow(w http.ResponseWriter, r *http.Request, c caller.C
 	var te *TargetError
 	switch {
 	case errors.Is(err, ErrNotFound):
-		writeErr(w, 404, "not_found", "No hay ningún runbook con ese id")
+		writeErr(w, 404, "not_found", "There is no runbook with that id")
 	case errors.As(err, &te):
 		writeErr(w, 400, "bad_target", te.Error())
 	case errors.As(err, &fe):

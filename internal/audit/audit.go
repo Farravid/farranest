@@ -190,6 +190,6 @@ func (l *Log) Undo(ctx context.Context, id int64, actor string) error {
 		l.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE audit SET undone_at=NULL, undone_by=NULL WHERE id=?`, id)
 		return err
 	}
-	l.Record(ctx, actor, "audit.undo", fmt.Sprintf("audit:%d", id), "Deshecho: "+summary, nil)
+	l.Record(ctx, actor, "audit.undo", fmt.Sprintf("audit:%d", id), "Undone: "+summary, nil)
 	return nil
 }

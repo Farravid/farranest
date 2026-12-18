@@ -65,7 +65,7 @@ func TestHTTPForeignRedirectFails(t *testing.T) {
 		http.Redirect(w, r, strings.Replace(sso.URL, "127.0.0.1", "localhost", 1)+"/login", http.StatusFound)
 	}))
 	defer app.Close()
-	if o := probe(t, httpCfg(app.URL)); o.Outcome != OutcomeFail || !strings.Contains(o.Message, "Redirige") {
+	if o := probe(t, httpCfg(app.URL)); o.Outcome != OutcomeFail || !strings.Contains(o.Message, "Redirects") {
 		t.Fatalf("redirect to another host: %+v", o)
 	}
 }
@@ -149,7 +149,7 @@ func TestHTTPChecksThatStayUp(t *testing.T) {
 				http.Redirect(w, r, "/user/login", http.StatusSeeOther)
 				return
 			}
-			w.Write([]byte(`<html><title>Iniciar sesión - Forgejo</title><form action="/user/login" method="post"><a href="/user/oauth2/github">GitHub</a></form></html>`))
+			w.Write([]byte(`<html><title>Sign in - Forgejo</title><form action="/user/login" method="post"><a href="/user/oauth2/github">GitHub</a></form></html>`))
 		},
 	}
 	for name, h := range ok {

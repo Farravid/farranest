@@ -134,7 +134,7 @@ func newRetiredWorld(t *testing.T) *retiredWorld {
 			if w.host.up(w.host.ports[port]) {
 				return uptime.Observation{At: time.Now(), Outcome: uptime.OutcomeOK, Message: "Responde 200"}
 			}
-			return uptime.Observation{At: time.Now(), Outcome: uptime.OutcomeFail, NetError: true, Message: "Conexión rechazada"}
+			return uptime.Observation{At: time.Now(), Outcome: uptime.OutcomeFail, NetError: true, Message: "Connection refused"}
 		}
 		s.Settings.Update(ctx, func(a *settings.All) error {
 			a.Discovery.Docker.Enabled = true
@@ -165,7 +165,7 @@ func (d containersDoer) Do(ctx context.Context, c caller.Caller, method, path st
 		return d.srv.Do(ctx, c, method, path, body, headers)
 	}
 	compose := map[string][2]string{"shop-web-1": {"shop", "web"}, "shop-api-1": {"shop", "api"}, "jellyfin": {"media", "jellyfin"}, "repo-notes-1": {},
-		"batch-worker": {}, "shop-catalog-old": {}, "shop-fotos1024-1": {}}
+		"batch-worker": {}, "shop-catalog-old": {}, "shop-thumbs-1": {}}
 	d.host.mu.Lock()
 	defer d.host.mu.Unlock()
 	var list []map[string]any
@@ -303,7 +303,7 @@ func TestRemovedHoursAgoBeforeTheUpgrade(t *testing.T) {
 	w := newRetiredWorld(t)
 	ctx := context.Background()
 	eng := w.c.srv.Engine
-	orphan, err := eng.Create(ctx, uptime.Config{Name: "repo-notes-1 (contenedor)", Type: "docker", Target: "repo-notes-1", Notify: true})
+	orphan, err := eng.Create(ctx, uptime.Config{Name: "repo-notes-1 (container)", Type: "docker", Target: "repo-notes-1", Notify: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,10 +320,10 @@ func TestRemovedHoursAgoBeforeTheUpgrade(t *testing.T) {
 		}
 	}
 	for _, m := range []map[string]uptime.View{web, api} {
-		old(m["docker"].ID, "El contenedor no existe")
-		old(m["http"].ID, "Conexión rechazada")
+		old(m["docker"].ID, "The container no longer exists")
+		old(m["http"].ID, "Connection refused")
 	}
-	old(orphan.ID, "El contenedor no existe")
+	old(orphan.ID, "The container no longer exists")
 	if v, _ := eng.View(web["docker"].ID); v.Status != uptime.StatusDown {
 		t.Fatalf("setup: down since the old version: %+v", v)
 	}
@@ -366,7 +366,7 @@ func TestReturnedContainerIsWatchedAgain(t *testing.T) {
 	w := newRetiredWorld(t)
 	ctx := context.Background()
 	eng := w.c.srv.Engine
-	orphan, err := eng.Create(ctx, uptime.Config{Name: "repo-notes-1 (contenedor)", Type: "docker", Target: "repo-notes-1", Notify: true})
+	orphan, err := eng.Create(ctx, uptime.Config{Name: "repo-notes-1 (container)", Type: "docker", Target: "repo-notes-1", Notify: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestReturnedContainerIsWatchedAgain(t *testing.T) {
 		}
 	}
 	e := lastAudit(t, w.c, "pilot.restore")
-	if e["actor"] != "sistema" || !strings.Contains(e["summary"].(string), "ha vuelto") {
+	if e["actor"] != "sistema" || !strings.Contains(e["summary"].(string), "came back") {
 		t.Fatalf("the audit says why: %v", e)
 	}
 	if n := len(w.sent.about(web["docker"].ID, web["http"].ID, orphan.ID)); n != before {
@@ -478,7 +478,7 @@ func TestPausedMonitorOfRemovedContainer(t *testing.T) {
 	ctx := context.Background()
 	eng := w.c.srv.Engine
 	paused := func(name string) int64 {
-		v, err := eng.Create(ctx, uptime.Config{Name: name + " (contenedor)", Type: "docker", Target: name, Notify: true})
+		v, err := eng.Create(ctx, uptime.Config{Name: name + " (container)", Type: "docker", Target: name, Notify: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -487,7 +487,7 @@ func TestPausedMonitorOfRemovedContainer(t *testing.T) {
 	}
 	oldCatalog := paused("shop-catalog-old")
 	worker := paused("batch-worker") // stops on purpose: stopped, but it exists
-	fotos, err := eng.Create(ctx, uptime.Config{Name: "shop-fotos1024-1 (contenedor)", Type: "docker", Target: "shop-fotos1024-1", Notify: true})
+	thumbs, err := eng.Create(ctx, uptime.Config{Name: "shop-thumbs-1 (container)", Type: "docker", Target: "shop-thumbs-1", Notify: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -496,7 +496,7 @@ func TestPausedMonitorOfRemovedContainer(t *testing.T) {
 	}
 	w.host.set(w.host.stopped, "batch-worker", true)
 	w.host.set(w.host.removed, "shop-catalog-old", true)
-	w.host.set(w.host.removed, "shop-fotos1024-1", true)
+	w.host.set(w.host.removed, "shop-thumbs-1", true)
 	view := func(id int64) uptime.View { v, _ := eng.View(id); return v }
 
 	w.pilot.Detect(ctx) // first seen missing

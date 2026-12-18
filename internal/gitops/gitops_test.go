@@ -219,7 +219,7 @@ var hostKinds = []hostKind{
 // alex/homelab.
 func eachForge(t *testing.T, fn func(t *testing.T, f *store, c *Client)) {
 	files := map[string]string{
-		"stacks/fotos/compose.yml":  stack,
+		"stacks/photos/compose.yml": stack,
 		"stacks/media/compose.yaml": "services:\n  jellyfin:\n    image: jellyfin/jellyfin:10.11.2\n",
 	}
 	for _, k := range hostKinds {
@@ -240,8 +240,8 @@ func eachForge(t *testing.T, fn func(t *testing.T, f *store, c *Client)) {
 func TestLocate(t *testing.T) {
 	eachForge(t, func(t *testing.T, _ *store, c *Client) {
 		ctx := context.Background()
-		loc, err := c.Locate(ctx, "/srv/stacks/fotos", []string{"/srv/stacks/fotos/compose.yml"}, "immich-server", "ghcr.io/immich-app/immich-server:v2.2.3")
-		if err != nil || loc == nil || loc.Repo != "alex/homelab" || loc.Path != "stacks/fotos/compose.yml" || loc.Line != 10 || loc.Branch != "main" {
+		loc, err := c.Locate(ctx, "/srv/stacks/photos", []string{"/srv/stacks/photos/compose.yml"}, "immich-server", "ghcr.io/immich-app/immich-server:v2.2.3")
+		if err != nil || loc == nil || loc.Repo != "alex/homelab" || loc.Path != "stacks/photos/compose.yml" || loc.Line != 10 || loc.Branch != "main" {
 			t.Fatalf("%+v %v", loc, err)
 		}
 		// No config_files label: the usual names in the working dir.
@@ -254,11 +254,11 @@ func TestLocate(t *testing.T) {
 			t.Fatalf("unmapped: %+v %v", loc, err)
 		}
 		// In git but pinned by hand: a person.
-		loc, err = c.Locate(ctx, "/srv/stacks/fotos", []string{"/srv/stacks/fotos/compose.yml"}, "redis", "redis:7")
+		loc, err = c.Locate(ctx, "/srv/stacks/photos", []string{"/srv/stacks/photos/compose.yml"}, "redis", "redis:7")
 		if loc == nil || loc.Line != 0 || !IsNeedsPerson(err) {
 			t.Fatalf("pinned: %+v %v", loc, err)
 		}
-		loc, err = c.Locate(ctx, "/srv/stacks/fotos", []string{"/srv/stacks/fotos/compose.yml"}, "proxy", "caddy:2.10")
+		loc, err = c.Locate(ctx, "/srv/stacks/photos", []string{"/srv/stacks/photos/compose.yml"}, "proxy", "caddy:2.10")
 		if loc == nil || loc.Line != 0 || !IsNeedsPerson(err) {
 			t.Fatalf("variable: %+v %v", loc, err)
 		}
@@ -299,7 +299,7 @@ func TestLocateStackOverFiles(t *testing.T) {
 func TestCommitStatusAndRevert(t *testing.T) {
 	eachForge(t, func(t *testing.T, f *store, c *Client) {
 		ctx := context.Background()
-		loc := upd.Location{Repo: "alex/homelab", Branch: "main", Path: "stacks/fotos/compose.yml", Service: "database", Line: 16}
+		loc := upd.Location{Repo: "alex/homelab", Branch: "main", Path: "stacks/photos/compose.yml", Service: "database", Line: 16}
 		ch, err := c.ChangeImage(ctx, loc, ref(t, "postgres:16.4"), ref(t, "postgres:16.6"), "Actualiza postgres a 16.6", "commit")
 		if err != nil || ch.Mode != "commit" || ch.CommitSHA == "" || !strings.Contains(ch.CommitURL, ch.CommitSHA) {
 			t.Fatalf("%+v %v", ch, err)
@@ -321,7 +321,7 @@ func TestCommitStatusAndRevert(t *testing.T) {
 		// The line was changed by someone after Farranest's commit: refuse.
 		ch2, _ := c.ChangeImage(ctx, loc, ref(t, "postgres:16.4"), ref(t, "postgres:16.6"), "again", "commit")
 		f.files["main"][loc.Path] = strings.Replace(f.files["main"][loc.Path], "postgres:16.6", "postgres:17.0", 1)
-		if _, err := c.Revert(ctx, ch2, "Revert"); err == nil || !strings.Contains(err.Error(), "alguien la cambió") {
+		if _, err := c.Revert(ctx, ch2, "Revert"); err == nil || !strings.Contains(err.Error(), "someone changed it") {
 			t.Fatalf("expected refusal, got %v", err)
 		}
 	})
@@ -370,7 +370,7 @@ func TestPullRequestModes(t *testing.T) {
 
 func TestMissingBaseURLAndBadMode(t *testing.T) {
 	c := New(Options{Forge: func() (Forge, error) { return NewGitea("", "", nil), nil }})
-	if _, err := c.ChangeImage(context.Background(), upd.Location{Repo: "a/b"}, upd.ImageRef{}, upd.ImageRef{}, "", "commit"); err == nil || !strings.Contains(err.Error(), "servidor git") {
+	if _, err := c.ChangeImage(context.Background(), upd.Location{Repo: "a/b"}, upd.ImageRef{}, upd.ImageRef{}, "", "commit"); err == nil || !strings.Contains(err.Error(), "git server") {
 		t.Fatal(err)
 	}
 	eachForge(t, func(t *testing.T, _ *store, c2 *Client) {

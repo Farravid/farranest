@@ -42,7 +42,7 @@ func TestParseAptSimulateHost(t *testing.T) {
 	}
 	n := pkgs[by["nut-server"]]
 	if n.To != "2.8.1-5+deb13u1" || n.Origin != "Debian:13.8/stable" {
-		t.Errorf("nut-server (con «[]» al final): %+v", n)
+		t.Errorf("nut-server (with '[]' at the end): %+v", n)
 	}
 	b := parseAptSimulate(readFixture(t, "packages/mini-apt-simulate.txt"))
 	if len(b) != 1 || b[0].Name != "docker-compose-plugin" || b[0].Origin != "Docker CE:trixie" {
@@ -95,16 +95,16 @@ func TestPackagesCollect(t *testing.T) {
 	}
 	// history.log.1.gz has 13 runs; history.log one more.
 	if len(r.History) != 14 || r.History[len(r.History)-1].Removed != 1 {
-		t.Errorf("%d entradas en el historial", len(r.History))
+		t.Errorf("%d history entries", len(r.History))
 	}
 	for i := 1; i < len(r.History); i++ {
 		if r.History[i].Start < r.History[i-1].Start {
-			t.Fatal("el historial va del más viejo al más nuevo")
+			t.Fatal("history runs from oldest to newest")
 		}
 	}
 	put("/proc/sys/kernel/osrelease", []byte("7.0.14-29-pve\n"))
 	if r := p.Collect(context.Background()); r.RebootRequired {
-		t.Error("con el kernel más nuevo en marcha no hace falta reiniciar")
+		t.Error("with the newest kernel running no reboot is needed")
 	}
 }
 

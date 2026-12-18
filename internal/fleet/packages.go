@@ -12,7 +12,7 @@ import (
 // System packages (apt): what an upgrade would install, whether a reboot is
 // pending and what was installed. Farranest only reads them; installing is the
 // machine's own job (unattended-upgrades, update scripts), and those jobs
-// show up as «update» jobs.
+// show up as "update" jobs.
 
 // IngestPackages stores the machine's package report and its apt history.
 func (f *Fleet) IngestPackages(ctx context.Context, id int64, r agentproto.PackagesReport) {
@@ -64,7 +64,7 @@ func (f *Fleet) IngestPackages(ctx context.Context, id int64, r agentproto.Packa
 	f.Hub.Publish("packages", map[string]any{"machineId": id})
 }
 
-// PackagesView is one machine on the «System» tab of Updates.
+// PackagesView is one machine on the "System" tab of Updates.
 type PackagesView struct {
 	MachineID     int64     `json:"machineId"`
 	MachineName   string    `json:"machineName"`

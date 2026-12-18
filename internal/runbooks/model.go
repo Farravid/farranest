@@ -104,7 +104,7 @@ func (rb *Runbook) MainScope() string {
 
 func machineText(m string) string {
 	if m == "" {
-		return "el host de Farranest"
+		return "the Farranest host"
 	}
 	return m
 }
@@ -113,17 +113,16 @@ func machineText(m string) string {
 func (s *Step) Summary() string {
 	switch {
 	case s.Maintenance != nil:
-		return fmt.Sprintf("Abrir mantenimiento de %d min para %s", s.Maintenance.Minutes, strings.Join(s.Maintenance.Monitors, ", "))
+		return fmt.Sprintf("Open a %d min maintenance window for %s", s.Maintenance.Minutes, strings.Join(s.Maintenance.Monitors, ", "))
 	case s.Container != nil:
-		return fmt.Sprintf("Reiniciar el contenedor %s en %s", s.Container.Name, machineText(s.Container.Machine))
+		return fmt.Sprintf("Restart container %s on %s", s.Container.Name, machineText(s.Container.Machine))
 	case s.WaitContainer != nil:
-		return fmt.Sprintf("Esperar a que %s esté en marcha y sano (hasta %d s)", s.WaitContainer.Name, s.WaitContainer.Timeout)
+		return fmt.Sprintf("Wait for %s to be running and healthy (up to %d s)", s.WaitContainer.Name, s.WaitContainer.Timeout)
 	case s.Verify != nil:
-		verb := "responde"
 		if len(s.Verify.Monitors) > 1 {
-			verb = "responden"
+			return fmt.Sprintf("Close the maintenance window and check that %s respond (up to %d s)", strings.Join(s.Verify.Monitors, ", "), s.Verify.Timeout)
 		}
-		return fmt.Sprintf("Cerrar el mantenimiento y comprobar que %s %s (hasta %d s)", strings.Join(s.Verify.Monitors, ", "), verb, s.Verify.Timeout)
+		return fmt.Sprintf("Close the maintenance window and check that %s responds (up to %d s)", strings.Join(s.Verify.Monitors, ", "), s.Verify.Timeout)
 	}
 	return ""
 }

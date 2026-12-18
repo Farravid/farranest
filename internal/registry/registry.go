@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -151,7 +150,7 @@ func (c *Client) Tags(ctx context.Context, ref upd.ImageRef) ([]string, error) {
 		next := nextLink(resp.Header.Get("Link"))
 		resp.Body.Close()
 		if err != nil {
-			return nil, fmt.Errorf("%s: respuesta de tags no válida: %w", ref.Registry, err)
+			return nil, fmt.Errorf("%s: invalid tag list response: %w", ref.Registry, err)
 		}
 		all = append(all, body.Tags...)
 		path = next
@@ -264,7 +263,7 @@ func (c *Client) getManifest(ctx context.Context, ref upd.ImageRef, ident string
 	}
 	var doc manifestDoc
 	if err := json.Unmarshal(b, &doc); err != nil {
-		return manifestDoc{}, "", fmt.Errorf("%s: manifiesto no válido: %w", ref.Registry, err)
+		return manifestDoc{}, "", fmt.Errorf("%s: invalid manifest: %w", ref.Registry, err)
 	}
 	if doc.MediaType == "" && resp.Header.Get("Content-Type") != "" {
 		doc.MediaType = strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0])
@@ -322,7 +321,7 @@ func (c *Client) fetch(ctx context.Context, ref upd.ImageRef, ident string) (upd
 		} `json:"config"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&cfg); err != nil {
-		return upd.Manifest{}, fmt.Errorf("%s: config no válida: %w", ref.Registry, err)
+		return upd.Manifest{}, fmt.Errorf("%s: invalid config: %w", ref.Registry, err)
 	}
 	m.Created = cfg.Created
 	for k, v := range cfg.Config.Labels {
@@ -416,7 +415,7 @@ func (c *Client) setBackoff(registry string, at time.Time) {
 		c.backoff[registry] = at
 	}
 	c.mu.Unlock()
-	c.o.Log.Info("registro limitado; se reintenta más tarde", "registry", registry, "retryAt", at.Format(time.RFC3339))
+	c.o.Log.Info("registry rate limited; retrying later", "registry", registry, "retryAt", at.Format(time.RFC3339))
 }
 
 var windowRe = regexp.MustCompile(`w=(\d+)`)
@@ -460,14 +459,14 @@ func (c *Client) authorize(ctx context.Context, ref upd.ImageRef, chal string) (
 	switch scheme {
 	case "basic":
 		if !hasCreds {
-			return "", fmt.Errorf("%s pide usuario y contraseña", ref.Registry)
+			return "", fmt.Errorf("%s asks for a username and password", ref.Registry)
 		}
 		req, _ := http.NewRequest("GET", "/", nil)
 		req.SetBasicAuth(user, pass)
 		return req.Header.Get("Authorization"), nil
 	case "bearer":
 	default:
-		return "", fmt.Errorf("%s: autenticación no soportada (%q)", ref.Registry, chal)
+		return "", fmt.Errorf("%s: unsupported authentication (%q)", ref.Registry, chal)
 	}
 	params := map[string]string{}
 	for _, m := range challengeRe.FindAllStringSubmatch(chal, -1) {
@@ -475,7 +474,7 @@ func (c *Client) authorize(ctx context.Context, ref upd.ImageRef, chal string) (
 	}
 	realm := params["realm"]
 	if realm == "" {
-		return "", fmt.Errorf("%s: desafío sin realm", ref.Registry)
+		return "", fmt.Errorf("%s: challenge without realm", ref.Registry)
 	}
 	q := url.Values{}
 	if s := params["service"]; s != "" {
@@ -516,14 +515,14 @@ func (c *Client) authorize(ctx context.Context, ref upd.ImageRef, chal string) (
 		ExpiresIn   int    `json:"expires_in"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&tb); err != nil {
-		return "", fmt.Errorf("%s: token no válido: %w", ref.Registry, err)
+		return "", fmt.Errorf("%s: invalid token: %w", ref.Registry, err)
 	}
 	tok := tb.Token
 	if tok == "" {
 		tok = tb.AccessToken
 	}
 	if tok == "" {
-		return "", errors.New(ref.Registry + ": el registro no dio token")
+		return "", fmt.Errorf("%s: the registry gave no token", ref.Registry)
 	}
 	ttl := time.Duration(tb.ExpiresIn) * time.Second
 	if ttl <= 0 {
@@ -545,5 +544,5 @@ func statusErr(registry, what string, resp *http.Response) error {
 	case http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden:
 		return &upd.NoAccessError{Registry: registry, What: what, Status: resp.StatusCode}
 	}
-	return fmt.Errorf("%s: %s respondió %d", registry, what, resp.StatusCode)
+	return fmt.Errorf("%s: %s answered %d", registry, what, resp.StatusCode)
 }

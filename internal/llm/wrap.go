@@ -56,11 +56,11 @@ func fit(text string) string {
 			n++
 		}
 		b.WriteString("]")
-		return b.String() + fmt.Sprintf("\n(Mostrados %d de %d elementos: el resto no cabe. Pide un filtro más concreto si lo necesitas.)", n, len(arr))
+		return b.String() + fmt.Sprintf("\n(Showing %d of %d items: the rest does not fit. Ask for a narrower filter if you need it.)", n, len(arr))
 	}
 	r := []rune(text)
 	if len(r) > maxToolText {
 		r = r[:maxToolText]
 	}
-	return string(r) + "\n… (recortado)"
+	return string(r) + "\n… (cut)"
 }

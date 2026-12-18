@@ -1,5 +1,5 @@
 // Package gitops updates compose files in a git host instead of the host
-// (ARCHITECTURE.md, «Fase 5: Actualizaciones»): a commit, a pull request, or a
+// (ARCHITECTURE.md, "Phase 5: Updates"): a commit, a pull request, or a
 // pull request Farranest merges itself. Push to the branch deploys, so git never
 // drifts from what runs. Only the `image:` line changes. The git host itself
 // sits behind Forge.
@@ -47,7 +47,7 @@ var _ upd.GitOps = (*Client)(nil)
 
 func (c *Client) forge() (Forge, error) {
 	if c.o.Forge == nil {
-		return nil, errors.New("falta la dirección del servidor git en Ajustes → Actualizaciones")
+		return nil, errors.New("the git server address is missing in Settings → Updates")
 	}
 	return c.o.Forge()
 }
@@ -95,7 +95,7 @@ func (c *Client) commitOrPR(ctx context.Context, f Forge, repo, base, file, sha 
 		return ch, err
 	case "pr", "pr_automerge":
 	default:
-		return ch, fmt.Errorf("modo desconocido %q (commit, pr o pr_automerge)", mode)
+		return ch, fmt.Errorf("unknown mode %q (commit, pr or pr_automerge)", mode)
 	}
 	head, _, err := c.newBranch(ctx, f, repo, base, branchName)
 	if err != nil {
@@ -111,7 +111,7 @@ func (c *Client) commitOrPR(ctx context.Context, f Forge, repo, base, file, sha 
 		ch.CommitSHA, ch.CommitURL = cm.SHA, cm.URL
 	}
 	title, bodyText, _ := strings.Cut(msg, "\n")
-	pr, err := f.OpenPR(ctx, repo, head, base, title, strings.TrimSpace(bodyText+"\n\nAbierto por Farranest."))
+	pr, err := f.OpenPR(ctx, repo, head, base, title, strings.TrimSpace(bodyText+"\n\nOpened by Farranest."))
 	if err != nil {
 		return ch, err
 	}
@@ -182,7 +182,7 @@ func diffChange(ctx context.Context, f Forge, repo, sha string) (file, removed, 
 		}
 	}
 	if files != 1 || len(rem) != 1 || len(add) != 1 {
-		return "", "", "", fmt.Errorf("el commit %s no es un cambio de una sola línea en un solo fichero: Farranest no lo revierte solo", short(sha))
+		return "", "", "", fmt.Errorf("commit %s is not a one-line change in a single file: Farranest does not revert it by itself", short(sha))
 	}
 	return file, rem[0], add[0], nil
 }
@@ -199,7 +199,7 @@ func short(sha string) string {
 func (c *Client) Revert(ctx context.Context, ch upd.Change, message string) (upd.Change, error) {
 	fail := upd.Change{Mode: ch.Mode, Repo: ch.Repo, Branch: ch.Branch}
 	if ch.CommitSHA == "" {
-		return fail, errors.New("no hay commit que revertir")
+		return fail, errors.New("there is no commit to revert")
 	}
 	f, err := c.forge()
 	if err != nil {
@@ -218,13 +218,13 @@ func (c *Client) Revert(ctx context.Context, ch upd.Change, message string) (upd
 	for i, l := range ls {
 		if l.text == added {
 			if hit >= 0 {
-				return fail, fmt.Errorf("la línea %q aparece varias veces en %s: revierte a mano", strings.TrimSpace(added), file)
+				return fail, fmt.Errorf("the line %q appears several times in %s: revert it by hand", strings.TrimSpace(added), file)
 			}
 			hit = i
 		}
 	}
 	if hit < 0 {
-		return fail, fmt.Errorf("%s ya no dice %q: alguien la cambió después; Farranest no la pisa", file, strings.TrimSpace(added))
+		return fail, fmt.Errorf("%s no longer says %q: someone changed it afterwards; Farranest does not overwrite it", file, strings.TrimSpace(added))
 	}
 	ls[hit].text = removed
 	mode := ch.Mode

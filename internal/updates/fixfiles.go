@@ -14,12 +14,12 @@ import (
 
 // Files of a fix proposal: what the AI sees (secrets masked), how its answer
 // is checked and applied to the real files, and the diff the person reviews
-// (ARCHITECTURE.md, «Asistente de actualizaciones»).
+// (ARCHITECTURE.md, "Update assistant").
 
 var (
 	secretKey = regexp.MustCompile(`(?i)PASS|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|SALT|PRIVATE|DSN|DATABASE_URL`)
 	envLine   = regexp.MustCompile(`^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)(.*)$`)
-	// A compose variable: «KEY: value», «- KEY=value», quoted or not.
+	// A compose variable: "KEY: value", "- KEY=value", quoted or not.
 	composeVar = regexp.MustCompile(`^(\s*(?:-\s*)?["']?)([A-Za-z_][A-Za-z0-9_.-]*)(["']?\s*[:=]\s*)(.*)$`)
 	envKey     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	plainValue = regexp.MustCompile(`^[A-Za-z0-9_./:@,+-]*$`)
@@ -54,7 +54,7 @@ func maskEnv(s string) string {
 }
 
 // maskCompose hides the values of variables whose name looks secret, also
-// a YAML block value: after «DB_PASSWORD: |» the secret is on the lines below.
+// a YAML block value: after "DB_PASSWORD: |" the secret is on the lines below.
 func maskCompose(s string) string {
 	block := -1 // indent of the key whose block value is being hidden
 	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " \t")) }
@@ -164,16 +164,16 @@ func offsetOf(s string, line, col int) int {
 // identical in both, so positions carry over.
 func (f *fixFile) applyEdit(find, replace string) error {
 	if find == "" {
-		return fmt.Errorf("una edición de %s no dice qué texto cambiar", f.Path)
+		return fmt.Errorf("an edit of %s does not say which text to change", f.Path)
 	}
 	if strings.Contains(find, upd.Masked) || strings.Contains(replace, upd.Masked) {
-		return fmt.Errorf("la propuesta toca un valor secreto tapado en %s", f.Path)
+		return fmt.Errorf("the proposal touches a hidden secret value in %s", f.Path)
 	}
 	switch n := strings.Count(f.NewShown, find); {
 	case n == 0:
-		return fmt.Errorf("el texto a cambiar no está en %s", f.Path)
+		return fmt.Errorf("the text to change is not in %s", f.Path)
 	case n > 1:
-		return fmt.Errorf("el texto a cambiar aparece %d veces en %s: no se sabe cuál", n, f.Path)
+		return fmt.Errorf("the text to change appears %d times in %s: it is not known which one", n, f.Path)
 	}
 	from := strings.Index(f.NewShown, find)
 	to := from + len(find)
@@ -181,13 +181,13 @@ func (f *fixFile) applyEdit(find, replace string) error {
 	shown := splitKeep(f.NewShown)
 	for i := l0; i <= l1 && i < len(shown); i++ {
 		if strings.Contains(shown[i], upd.Masked) {
-			return fmt.Errorf("la propuesta cambia una línea con un valor secreto en %s", f.Path)
+			return fmt.Errorf("the proposal changes a line with a secret value in %s", f.Path)
 		}
 	}
 	endCol := to - (strings.LastIndex(f.NewShown[:to], "\n") + 1)
 	rFrom, rTo := offsetOf(f.NewReal, l0, col), offsetOf(f.NewReal, l1, endCol)
 	if f.NewReal[rFrom:rTo] != find {
-		return fmt.Errorf("%s no coincide con lo que vio la IA", f.Path)
+		return fmt.Errorf("%s does not match what the AI saw", f.Path)
 	}
 	f.NewReal = f.NewReal[:rFrom] + replace + f.NewReal[rTo:]
 	f.NewShown = f.NewShown[:from] + replace + f.NewShown[to:]
@@ -205,14 +205,14 @@ func envValue(v string) string {
 // AI never saw) is refused.
 func (f *fixFile) addEnv(key, value string) error {
 	if !envKey.MatchString(key) {
-		return fmt.Errorf("%q no es un nombre de variable válido", key)
+		return fmt.Errorf("%q is not a valid variable name", key)
 	}
 	if strings.Contains(value, upd.Masked) || strings.ContainsAny(value, "\r\n") || len(value) > 1024 {
-		return fmt.Errorf("el valor de %s no es válido", key)
+		return fmt.Errorf("the value of %s is not valid", key)
 	}
 	for _, l := range splitKeep(f.NewReal) {
 		if m := envLine.FindStringSubmatch(strings.TrimSuffix(l, "\r")); m != nil && m[2] == key {
-			return fmt.Errorf("%s ya existe en %s: Farranest no cambia valores que la IA no ha visto", key, f.Path)
+			return fmt.Errorf("%s already exists in %s: Farranest does not change values the AI has not seen", key, f.Path)
 		}
 	}
 	line := key + "=" + envValue(value)
@@ -234,17 +234,17 @@ func applyAnswer(files []*fixFile, a upd.FixAnswer, compose, service string, fro
 		byPath[f.Path] = f
 	}
 	if len(a.Edits) == 0 && len(a.Env) == 0 {
-		return nil, fmt.Errorf("la IA no propone ningún cambio en el compose ni en el .env")
+		return nil, fmt.Errorf("the AI proposes no change to the compose file or the .env")
 	}
 	for _, e := range a.Edits {
 		f := byPath[e.File]
 		if f == nil {
-			return nil, fmt.Errorf("la propuesta cambia %q, que no es el compose ni un .env de este servicio", e.File)
+			return nil, fmt.Errorf("the proposal changes %q, which is neither the compose file nor an .env of this service", e.File)
 		}
 		if f.Kind == "env" {
 			// A free edit could repeat a key whose value the AI never saw,
 			// and the last one wins: in a .env only new variables are added.
-			return nil, fmt.Errorf("la propuesta edita %s a mano: en un .env solo se añaden variables nuevas", e.File)
+			return nil, fmt.Errorf("the proposal edits %s by hand: in an .env only new variables are added", e.File)
 		}
 		if err := f.applyEdit(e.Find, e.Replace); err != nil {
 			return nil, err
@@ -253,7 +253,7 @@ func applyAnswer(files []*fixFile, a upd.FixAnswer, compose, service string, fro
 	for _, e := range a.Env {
 		f := byPath[e.File]
 		if f == nil || f.Kind != "env" {
-			return nil, fmt.Errorf("la propuesta añade %s a %q, que no es un .env de este servicio", e.Key, e.File)
+			return nil, fmt.Errorf("the proposal adds %s to %q, which is not an .env of this service", e.Key, e.File)
 		}
 		if err := f.addEnv(e.Key, e.Value); err != nil {
 			return nil, err
@@ -261,12 +261,12 @@ func applyAnswer(files []*fixFile, a upd.FixAnswer, compose, service string, fro
 	}
 	c := byPath[compose]
 	if c == nil {
-		return nil, fmt.Errorf("falta el compose %s", compose)
+		return nil, fmt.Errorf("the compose file %s is missing", compose)
 	}
 	for _, p := range []*string{&c.NewReal, &c.NewShown} {
 		out, _, err := gitops.EditImageLine([]byte(*p), service, from, to)
 		if err != nil {
-			return nil, fmt.Errorf("no se pudo poner la versión %s en el compose (¿la propuesta cambia la línea image:?): %w", to.Tag, err)
+			return nil, fmt.Errorf("could not set version %s in the compose file (does the proposal change the image: line?): %w", to.Tag, err)
 		}
 		*p = string(out)
 	}

@@ -35,7 +35,7 @@ func LoadState(dir string) (*State, error) {
 	}
 	var st State
 	if err := json.Unmarshal(b, &st); err != nil || len(st.Seed) != ed25519.SeedSize {
-		return nil, errors.New("estado del agente dañado: " + statePath(dir))
+		return nil, errors.New("agent state is corrupted: " + statePath(dir))
 	}
 	return &st, nil
 }

@@ -9,7 +9,7 @@
     "properties": {
       "error": {
         "type": "string",
-        "description": "Código estable"
+        "description": "Stable code"
       },
       "message": {
         "type": "string"
@@ -99,7 +99,7 @@
       },
       "readOnly": {
         "type": "boolean",
-        "description": "FARRANEST_READ_ONLY: Farranest no reinicia, para, actualiza, poda ni ejecuta runbooks de verdad"
+        "description": "FARRANEST_READ_ONLY: Farranest does not really restart, stop, update, prune or run runbooks"
       },
       "authMethods": {
         "type": "object",
@@ -384,7 +384,7 @@
       },
       "token": {
         "type": "string",
-        "description": "farranest_<prefijo>_<secreto>; solo se muestra aquí"
+        "description": "farranest_<prefix>_<secret>; shown only here"
       }
     }
   },
@@ -493,7 +493,7 @@
             "type": "null"
           }
         ],
-        "description": "Versión nueva pendiente de su contenedor (fase 5)"
+        "description": "New version pending for its container (phase 5)"
       },
       "archived": {
         "type": "boolean"
@@ -967,14 +967,14 @@
       },
       "place": {
         "type": "object",
-        "description": "Dónde vive lo vigilado (por su contenedor); solo lectura",
+        "description": "Where the watched thing lives (by its container); read-only",
         "properties": {
           "machineId": {
             "type": "integer"
           },
           "app": {
             "type": "string",
-            "description": "proyecto compose, etiqueta farranest.group o grupo por prefijo"
+            "description": "compose project, farranest.group label or group by prefix"
           }
         }
       }
@@ -1501,7 +1501,7 @@
         "$ref": "#/components/schemas/NetworkSettings"
       }
     },
-    "description": "Sin secretos: solo hasX."
+    "description": "No secrets: only the has* flags."
   },
   "NotificationSettings": {
     "type": "object",
@@ -1523,7 +1523,7 @@
           },
           "token": {
             "type": "string",
-            "description": "solo escritura"
+            "description": "write-only"
           },
           "clickBaseUrl": {
             "type": "string"
@@ -1544,7 +1544,7 @@
           },
           "secret": {
             "type": "string",
-            "description": "solo escritura"
+            "description": "write-only"
           },
           "includeLogs": {
             "type": "boolean"
@@ -1702,7 +1702,7 @@
   "Machine": {
     "type": "object",
     "properties": {
-      "smart": { "type": "array", "description": "Discos con SMART; la lectura completa está en /machines/{id}/smart", "items": { "type": "object", "properties": { "id": { "type": "string" }, "device": { "type": "string" }, "model": { "type": "string" }, "health": { "type": "string" }, "tempC": { "anyOf": [{ "type": "number" }, { "type": "null" }] }, "status": { "type": "string" }, "warnings": { "type": "array", "items": { "type": "string" } } } } },
+      "smart": { "type": "array", "description": "Disks with SMART; the full reading is at /machines/{id}/smart", "items": { "type": "object", "properties": { "id": { "type": "string" }, "device": { "type": "string" }, "model": { "type": "string" }, "health": { "type": "string" }, "tempC": { "anyOf": [{ "type": "number" }, { "type": "null" }] }, "status": { "type": "string" }, "warnings": { "type": "array", "items": { "type": "string" } } } } },
       "id": {
         "type": "integer"
       },
@@ -2380,14 +2380,14 @@
       },
       "action": {
         "type": "string",
-        "description": "MÉTODO /ruta"
+        "description": "METHOD /path"
       },
       "summary": {
         "type": "string"
       },
       "detail": {
         "type": "string",
-        "description": "Lo que hay que ver para decidir, como el diff del script de una tarea"
+        "description": "What needs to be seen to decide, like a task script's diff"
       },
       "requestedBy": {
         "type": "string"
@@ -2476,7 +2476,7 @@
         }
       }
     },
-    "description": "Respuesta 202 cuando una clave pide algo destructivo."
+    "description": "202 response when a key asks for something destructive."
   },
   "RunbookStep": {
     "type": "object",
@@ -2536,7 +2536,7 @@
       },
       "target": {
         "type": "string",
-        "description": "«container» si el runbook necesita target al ejecutarlo."
+        "description": "\"container\" if the runbook needs a target when run."
       }
     }
   },
@@ -2659,7 +2659,7 @@
       },
       "target": {
         "type": "string",
-        "description": "Solo para «reiniciar»: el contenedor, «<machineId>:<nombre>» o su nombre si solo hay uno."
+        "description": "Only for the restart runbook: the container, \"<machineId>:<name>\" or its name if there is only one."
       }
     }
   },
@@ -2712,7 +2712,7 @@
         "format": "date-time"
       }
     },
-    "description": "Un secreto de runbooks: solo el nombre; el valor nunca se devuelve."
+    "description": "A runbook secret: only the name; the value is never returned."
   },
   "RunbookSecretInput": {
     "type": "object",
@@ -2753,7 +2753,7 @@
   },
   "DeviceNames": {
     "type": "object",
-    "description": "Nombres que anuncia el propio dispositivo: datos no confiables.",
+    "description": "Names the device announces itself: untrusted data.",
     "properties": {
       "mdns": {
         "type": "string"
@@ -2804,11 +2804,11 @@
       },
       "vendor": {
         "type": "string",
-        "description": "De la base OUI empaquetada; vacío si se desconoce"
+        "description": "From the bundled OUI database; empty if unknown"
       },
       "random": {
         "type": "boolean",
-        "description": "MAC aleatoria (bit de administración local)"
+        "description": "Random MAC (locally administered bit)"
       },
       "hostname": {
         "type": "string",
@@ -2819,7 +2819,7 @@
       },
       "name": {
         "type": "string",
-        "description": "Nombre propio puesto por una persona"
+        "description": "Own name set by a person"
       },
       "notes": {
         "type": "string"
@@ -2835,7 +2835,7 @@
       },
       "online": {
         "type": "boolean",
-        "description": "Visto en los dos últimos barridos"
+        "description": "Seen in the last two sweeps"
       },
       "firstSeen": {
         "type": "string",
@@ -2866,7 +2866,7 @@
       },
       "new": {
         "type": "boolean",
-        "description": "Visto por primera vez hace menos de 7 días"
+        "description": "First seen less than 7 days ago"
       }
     }
   },
@@ -2910,7 +2910,7 @@
           "type": "string",
           "example": "192.168.1.0/24"
         },
-        "description": "Vacío: las redes privadas del host del escáner"
+        "description": "Empty: the private networks of the scanner's host"
       },
       "interval": {
         "type": "integer",
@@ -2919,7 +2919,7 @@
       },
       "dnsServer": {
         "type": "string",
-        "description": "IP para DNS inverso; vacío = la del sistema"
+        "description": "IP for reverse DNS; empty = the system's"
       },
       "alertUnknown": {
         "type": "boolean"
@@ -3083,7 +3083,7 @@
     "properties": {
       "summary": {
         "type": "string",
-        "description": "Resumen de las notas de versión; texto no fiable, nunca HTML"
+        "description": "Summary of the release notes; untrusted text, never HTML"
       },
       "risk": {
         "type": "string",
@@ -3946,7 +3946,7 @@
       },
       "pattern": {
         "type": "string",
-        "description": "Expresión regular que debe cumplir el tag entero",
+        "description": "Regular expression the whole tag must match",
         "example": "^\\d+\\.\\d+\\.\\d+-alpine$"
       },
       "auto": {
@@ -3966,11 +3966,11 @@
       },
       "verifySeconds": {
         "type": "integer",
-        "description": "0 = el de los ajustes; si no, de 60 a 7200"
+        "description": "0 = the one from the settings; otherwise 60 to 7200"
       },
       "reset": {
         "type": "boolean",
-        "description": "Vuelve a la estrategia deducida"
+        "description": "Goes back to the deduced strategy"
       }
     },
     "required": []
@@ -3980,7 +3980,7 @@
     "properties": {
       "tag": {
         "type": "string",
-        "description": "Vacío: la versión disponible"
+        "description": "Empty: the available version"
       }
     },
     "required": []
@@ -4072,7 +4072,7 @@
           "token": {
             "type": "string",
             "writeOnly": true,
-            "description": "Solo escritura: ausente lo deja como está, vacío lo borra"
+            "description": "Write-only: absent leaves it as is, empty deletes it"
           },
           "repos": {
             "type": "array",
@@ -4127,7 +4127,7 @@
             "password": {
               "type": "string",
               "writeOnly": true,
-              "description": "Solo escritura: ausente lo deja como está, vacío lo borra"
+              "description": "Write-only: absent leaves it as is, empty deletes it"
             }
           },
           "required": [
@@ -4149,7 +4149,7 @@
           "githubToken": {
             "type": "string",
             "writeOnly": true,
-            "description": "Solo escritura: ausente lo deja como está, vacío lo borra"
+            "description": "Write-only: absent leaves it as is, empty deletes it"
           }
         },
         "required": [
@@ -4158,7 +4158,7 @@
       },
       "inPlace": {
         "type": "boolean",
-        "description": "Permite actualizar en el sitio contenedores sin repo, a través de socket-proxy-updater"
+        "description": "Allows updating containers without a repo in place, through socket-proxy-updater"
       }
     },
     "required": [
@@ -4208,11 +4208,11 @@
         "properties": {
           "model": { "type": "string" },
           "loading": { "type": "boolean" },
-          "busy": { "type": "integer", "description": "Respuestas generándose ahora, la tuya incluida" },
-          "slots": { "type": "integer", "description": "Respuestas que genera a la vez" },
-          "tokensPerSec": { "type": "number", "description": "Velocidad de la última respuesta" },
-          "prefillMs": { "type": "number", "description": "Lo que tardó en leer la última petición" },
-          "cachedPct": { "type": "number", "description": "Parte de la última petición que ya tenía en caché" },
+          "busy": { "type": "integer", "description": "Answers being generated now, yours included" },
+          "slots": { "type": "integer", "description": "Answers it generates at once" },
+          "tokensPerSec": { "type": "number", "description": "Speed of the latest answer" },
+          "prefillMs": { "type": "number", "description": "How long it took to read the latest request" },
+          "cachedPct": { "type": "number", "description": "Share of the latest request it already had cached" },
           "vramUsed": { "type": "integer" },
           "vramTotal": { "type": "integer" },
           "device": { "type": "string" }
@@ -4248,7 +4248,7 @@
       },
       "endpoint": {
         "type": "string",
-        "description": "Solo el host"
+        "description": "Host only"
       },
       "source": {
         "anyOf": [
@@ -4335,7 +4335,7 @@
       },
       "pending": {
         "type": "integer",
-        "description": "Tarjetas de confirmación sin decidir"
+        "description": "Confirmation cards not yet decided"
       }
     },
     "required": [
@@ -4354,11 +4354,11 @@
       },
       "description": {
         "type": "string",
-        "description": "La redacta Farranest a partir de la herramienta y sus argumentos"
+        "description": "Farranest writes it from the tool and its arguments"
       },
       "tainted": {
         "type": "boolean",
-        "description": "El turno ya había leído datos no confiables"
+        "description": "The turn had already read untrusted data"
       },
       "decidedAt": {
         "anyOf": [
@@ -4519,7 +4519,7 @@
       },
       "pending": {
         "type": "integer",
-        "description": "Tarjetas de confirmación sin decidir"
+        "description": "Confirmation cards not yet decided"
       },
       "messages": {
         "type": "array",
@@ -4585,7 +4585,7 @@
       },
       "tools": {
         "type": "boolean",
-        "description": "El modelo usó una herramienta de prueba"
+        "description": "The model used a test tool"
       },
       "at": {
         "type": "string",
@@ -4604,30 +4604,30 @@
   },
   "AiConnection": {
     "type": "object",
-    "description": "Una conexión de IA de Ajustes › IA. La clave nunca sale: solo hasKey.",
+    "description": "An AI connection from Settings › AI. The key never leaves: only hasKey.",
     "properties": {
       "id": { "type": "string" },
-      "name": { "type": "string", "description": "Nombre que eligió una persona («Local», «Claude»)" },
+      "name": { "type": "string", "description": "Name a person chose (\"Local\", \"Claude\")" },
       "provider": { "type": "string", "enum": ["openai", "anthropic", "claude-code"] },
-      "baseUrl": { "type": "string", "description": "Vacía con anthropic (su API) y con claude-code" },
+      "baseUrl": { "type": "string", "description": "Empty with anthropic (its API) and with claude-code" },
       "model": { "type": "string" },
       "hasKey": { "type": "boolean" },
-      "default": { "type": "boolean", "description": "La usan los agentes que no eligieron otra" },
-      "test": { "anyOf": [{ "$ref": "#/components/schemas/AiTestResult" }, { "type": "null" }], "description": "La última prueba; se borra al cambiar el servidor, el modelo o la clave" },
-      "agents": { "type": "array", "items": { "type": "string" }, "description": "Ids de los agentes que la eligieron (solo en /settings/ai/connections)" }
+      "default": { "type": "boolean", "description": "Agents that did not choose another one use it" },
+      "test": { "anyOf": [{ "$ref": "#/components/schemas/AiTestResult" }, { "type": "null" }], "description": "The latest test; cleared when the server, model or key changes" },
+      "agents": { "type": "array", "items": { "type": "string" }, "description": "Ids of the agents that chose it (only in /settings/ai/connections)" }
     },
     "required": ["id", "name", "provider", "baseUrl", "model", "hasKey", "default", "test"]
   },
   "AiConnectionInput": {
     "type": "object",
-    "description": "Lo que no se manda no cambia. Solo con la sesión de una persona.",
+    "description": "What is not sent does not change. Only with a person's session.",
     "properties": {
       "name": { "type": "string" },
       "provider": { "type": "string", "enum": ["openai", "anthropic", "claude-code"] },
-      "baseUrl": { "type": "string", "description": "http(s)://…; vacía con anthropic y claude-code" },
-      "model": { "type": "string", "description": "Con claude-code, un alias (sonnet, opus, haiku) o un nombre completo" },
-      "key": { "type": "string", "description": "Clave de API, o con claude-code el token de `claude setup-token`. Sin mandar: se queda la guardada (solo en el mismo servidor y con el mismo tipo de clave); vacía: la quita" },
-      "default": { "type": "boolean", "description": "Pasa a ser la predeterminada (la primera lo es siempre)" }
+      "baseUrl": { "type": "string", "description": "http(s)://…; empty with anthropic and claude-code" },
+      "model": { "type": "string", "description": "With claude-code, an alias (sonnet, opus, haiku) or a full name" },
+      "key": { "type": "string", "description": "API key, or with claude-code the token from `claude setup-token`. Not sent: the saved one stays (only on the same server and with the same kind of key); empty: removes it" },
+      "default": { "type": "boolean", "description": "Becomes the default (the first one always is)" }
     }
   },
   "UpdateFix": {
@@ -5971,7 +5971,7 @@
   },
   "SmartView": {
     "type": "object",
-    "description": "Salud de los discos de una máquina. Los avisos los da el monitor «smart» de cada disco.",
+    "description": "Health of a machine's disks. Alerts come from each disk's \"smart\" monitor.",
     "properties": {
       "disks": {
         "type": "array",
@@ -6173,7 +6173,7 @@
   },
   "Job": {
     "type": "object",
-    "description": "Tarea programada de copia o de actualización, leída de systemd, PVE o PBS sin tocarla. Su monitor «job» avisa si falla, si se atrasa más de su periodo y medio, o si tarda mucho más o mucho menos de lo normal.",
+    "description": "Scheduled backup or update task, read from systemd, PVE or PBS without touching it. Its \"job\" monitor alerts if it fails, if it is late by more than one and a half of its period, or if it takes much longer or much shorter than usual.",
     "properties": {
       "id": {
         "type": "integer"
@@ -6220,18 +6220,18 @@
       },
       "next": {
         "type": "integer",
-        "description": "Próxima ejecución, ms Unix; ausente si no se sabe"
+        "description": "Next run, Unix ms; absent if unknown"
       },
       "runnable": {
         "type": "boolean"
       },
       "periodSec": {
         "type": "integer",
-        "description": "Cada cuánto suele ejecutarse; 0 si no se sabe"
+        "description": "How often it usually runs; 0 if unknown"
       },
       "usualSec": {
         "type": "integer",
-        "description": "Duración habitual (mediana de las últimas buenas)"
+        "description": "Usual duration (median of the latest good runs)"
       },
       "seenAt": {
         "type": "string",
@@ -6262,7 +6262,7 @@
             "properties": {
               "id": {
                 "type": "string",
-                "description": "Id de invocación de systemd o UPID de la tarea"
+                "description": "systemd invocation id or the task's UPID"
               },
               "start": {
                 "type": "integer",
@@ -6283,7 +6283,7 @@
               },
               "message": {
                 "type": "string",
-                "description": "Por qué falló o avisó, con la última línea del registro (dato no confiable)"
+                "description": "Why it failed or alerted, with the last log line (untrusted data)"
               },
               "restic": {
                 "type": "object",
@@ -6324,7 +6324,7 @@
             "properties": {
               "id": {
                 "type": "string",
-                "description": "Id de invocación de systemd o UPID de la tarea"
+                "description": "systemd invocation id or the task's UPID"
               },
               "start": {
                 "type": "integer",
@@ -6345,7 +6345,7 @@
               },
               "message": {
                 "type": "string",
-                "description": "Por qué falló o avisó, con la última línea del registro (dato no confiable)"
+                "description": "Why it failed or alerted, with the last log line (untrusted data)"
               },
               "restic": {
                 "type": "object",
@@ -6386,7 +6386,7 @@
           "properties": {
             "id": {
               "type": "string",
-              "description": "Id de invocación de systemd o UPID de la tarea"
+              "description": "systemd invocation id or the task's UPID"
             },
             "start": {
               "type": "integer",
@@ -6407,7 +6407,7 @@
             },
             "message": {
               "type": "string",
-              "description": "Por qué falló o avisó, con la última línea del registro (dato no confiable)"
+              "description": "Why it failed or alerted, with the last log line (untrusted data)"
             },
             "restic": {
               "type": "object",
@@ -6450,7 +6450,7 @@
   },
   "BackupsView": {
     "type": "object",
-    "description": "Página Copias: tareas de copia y almacenes de Proxmox Backup Server.",
+    "description": "Backups page: backup tasks and Proxmox Backup Server datastores.",
     "properties": {
       "jobs": {
         "type": "array",
@@ -6556,7 +6556,7 @@
             "type": "string"
           }
         },
-        "description": "Lo que el agente de cada máquina no pudo leer"
+        "description": "What each machine's agent could not read"
       }
     },
     "required": [
@@ -6566,7 +6566,7 @@
   },
   "MachinePackages": {
     "type": "object",
-    "description": "Paquetes del sistema de una máquina. Farranest solo los lee: instalar lo hacen las tareas de actualización de la propia máquina.",
+    "description": "System packages of a machine. Farranest only reads them: the machine's own update tasks do the installing.",
     "properties": {
       "machineId": {
         "type": "integer"
@@ -6595,7 +6595,7 @@
       },
       "listsAt": {
         "type": "integer",
-        "description": "Última actualización de las listas de paquetes, ms Unix"
+        "description": "Last update of the package lists, Unix ms"
       },
       "pending": {
         "type": "integer"
@@ -6676,7 +6676,7 @@
   },
   "MachinePackagesDetail": {
     "type": "object",
-    "description": "Paquetes pendientes de una máquina y su historial de apt de un año (lo más nuevo primero).",
+    "description": "A machine's pending packages and its year of apt history (newest first).",
     "properties": {
       "machineId": {
         "type": "integer"
@@ -6705,7 +6705,7 @@
       },
       "listsAt": {
         "type": "integer",
-        "description": "Última actualización de las listas de paquetes, ms Unix"
+        "description": "Last update of the package lists, Unix ms"
       },
       "pending": {
         "type": "integer"
@@ -6859,7 +6859,7 @@
   },
   "Task": {
     "type": "object",
-    "description": "Tarea de Farranest: un script que systemd ejecuta como root con un horario, en una máquina. Sus ejecuciones salen como un Job con task=<name>.",
+    "description": "Farranest task: a script that systemd runs as root on a schedule, on a machine. Its runs appear as a Job with task=<name>.",
     "properties": {
       "id": {
         "type": "integer"
@@ -6875,7 +6875,7 @@
       },
       "name": {
         "type": "string",
-        "description": "Minúsculas, cifras y guiones; las unidades son farranest-task-<name>.*"
+        "description": "Lowercase, digits and dashes; the units are farranest-task-<name>.*"
       },
       "title": {
         "type": "string"
@@ -6890,7 +6890,7 @@
       },
       "schedule": {
         "type": "string",
-        "description": "Calendario de systemd («*-*-* 05:00:00»), «every 5m» (desde cada inicio), «after 30m» (desde cada fin), «boot» (una vez al arrancar; aplicarla no la ejecuta), «path /carpeta» (cuando la carpeta tenga algo) o «manual» (solo al lanzarla)"
+        "description": "systemd calendar (\"*-*-* 05:00:00\"), \"every 5m\" (from each start), \"after 30m\" (from each end), \"boot\" (once at boot; applying it does not run it), \"path /folder\" (when the folder has something) or \"manual\" (only when launched)"
       },
       "persistent": {
         "type": "boolean"
@@ -6900,7 +6900,7 @@
       },
       "timeout": {
         "type": "string",
-        "description": "TimeoutStartSec: «4h», «infinity»; por defecto 6h"
+        "description": "TimeoutStartSec: \"4h\", \"infinity\"; default 6h"
       },
       "requires": {
         "type": "array",
@@ -6917,11 +6917,11 @@
       },
       "script": {
         "type": "string",
-        "description": "bash, se ejecuta como root"
+        "description": "bash, runs as root"
       },
       "replaces": {
         "type": "string",
-        "description": "Unidad .service hecha a mano que sustituye: lo que la arrancaba (su timer, su .path o el arranque) se para al aplicar la tarea"
+        "description": "Hand-made .service unit it replaces: what started it (its timer, its .path or boot) is stopped when the task is applied"
       },
       "plan": {
         "$ref": "#/components/schemas/BackupPlan"
@@ -6990,14 +6990,14 @@
   },
   "TaskInput": {
     "type": "object",
-    "description": "machineId solo al crear; el nombre no cambia después.",
+    "description": "machineId only on create; the name does not change afterwards.",
     "properties": {
       "machineId": {
         "type": "integer"
       },
       "name": {
         "type": "string",
-        "description": "Minúsculas, cifras y guiones; las unidades son farranest-task-<name>.*"
+        "description": "Lowercase, digits and dashes; the units are farranest-task-<name>.*"
       },
       "title": {
         "type": "string"
@@ -7012,7 +7012,7 @@
       },
       "schedule": {
         "type": "string",
-        "description": "Calendario de systemd («*-*-* 05:00:00»), «every 5m» (desde cada inicio), «after 30m» (desde cada fin), «boot» (una vez al arrancar; aplicarla no la ejecuta), «path /carpeta» (cuando la carpeta tenga algo) o «manual» (solo al lanzarla)"
+        "description": "systemd calendar (\"*-*-* 05:00:00\"), \"every 5m\" (from each start), \"after 30m\" (from each end), \"boot\" (once at boot; applying it does not run it), \"path /folder\" (when the folder has something) or \"manual\" (only when launched)"
       },
       "persistent": {
         "type": "boolean"
@@ -7022,7 +7022,7 @@
       },
       "timeout": {
         "type": "string",
-        "description": "TimeoutStartSec: «4h», «infinity»; por defecto 6h"
+        "description": "TimeoutStartSec: \"4h\", \"infinity\"; default 6h"
       },
       "requires": {
         "type": "array",
@@ -7039,11 +7039,11 @@
       },
       "script": {
         "type": "string",
-        "description": "bash, se ejecuta como root; con plan lo escribe Farranest y el que se envíe se ignora"
+        "description": "bash, runs as root; with a plan Farranest writes it and any that is sent is ignored"
       },
       "replaces": {
         "type": "string",
-        "description": "Unidad .service hecha a mano que sustituye: lo que la arrancaba (su timer, su .path o el arranque) se para al aplicar la tarea"
+        "description": "Hand-made .service unit it replaces: what started it (its timer, its .path or boot) is stopped when the task is applied"
       },
       "plan": {
         "$ref": "#/components/schemas/BackupPlan"
@@ -7058,15 +7058,15 @@
   },
   "BackupPlan": {
     "type": "object",
-    "description": "Copia de restic definida por lo que guarda: Farranest escribe el script de la tarea a partir del plan.",
+    "description": "Restic backup defined by what it keeps: Farranest writes the task's script from the plan.",
     "properties": {
       "repo": {
         "type": "integer",
-        "description": "Id del repositorio de Farranest (de la misma máquina) adonde va la copia"
+        "description": "Id of the Farranest repository (on the same machine) the backup goes to"
       },
       "tag": {
         "type": "string",
-        "description": "Etiqueta de sus instantáneas (minúsculas, cifras y guiones): la usan la retención y las comprobaciones"
+        "description": "Tag of its snapshots (lowercase, digits and dashes): retention and checks use it"
       },
       "paths": {
         "type": "array",
@@ -7087,18 +7087,18 @@
         "items": {
           "type": "string"
         },
-        "description": "Bases SQLite en uso: se copian con su API de backup, se comprueban y se guarda la copia"
+        "description": "SQLite databases in use: they are copied with their backup API, checked, and the copy is kept"
       },
       "required": {
         "type": "array",
         "items": {
           "type": "string"
         },
-        "description": "Ficheros que tienen que estar en cada instantánea nueva, o la copia falla"
+        "description": "Files that must be in every new snapshot, or the backup fails"
       },
       "keep": {
         "type": "object",
-        "description": "Retención (restic forget); todo a 0 guarda todas",
+        "description": "Retention (restic forget); all at 0 keeps everything",
         "properties": {
           "daily": {
             "type": "integer",
@@ -7126,11 +7126,11 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 7,
-        "description": "Día (1 lunes … 7 domingo) en que la comprobación lee todos los datos; 0 = ninguno"
+        "description": "Day (1 Monday … 7 Sunday) on which the check reads all the data; 0 = none"
       },
       "waitLock": {
         "type": "string",
-        "description": "Cerrojo bajo /run/lock que la copia espera (hasta 50 min), p. ej. el de las actualizaciones"
+        "description": "Lock under /run/lock that the backup waits for (up to 50 min), e.g. the updates' one"
       }
     },
     "required": [
@@ -7142,7 +7142,7 @@
   },
   "Repo": {
     "type": "object",
-    "description": "Repositorio de restic que Farranest lee por el agente de su máquina. La contraseña no sale de la máquina: Farranest solo guarda la ruta del fichero.",
+    "description": "Restic repository that Farranest reads through its machine's agent. The password never leaves the machine: Farranest only keeps the file's path.",
     "properties": {
       "id": {
         "type": "integer"
@@ -7306,11 +7306,11 @@
       },
       "url": {
         "type": "string",
-        "description": "rclone:<remoto>:<ruta>, sftp:<usuario>@<host>:/<ruta> o una ruta absoluta"
+        "description": "rclone:<remote>:<path>, sftp:<user>@<host>:/<path> or an absolute path"
       },
       "passwordFile": {
         "type": "string",
-        "description": "Ruta del fichero con la contraseña, en la máquina"
+        "description": "Path of the file with the password, on the machine"
       },
       "options": {
         "type": "array",
@@ -7321,7 +7321,7 @@
       },
       "lock": {
         "type": "string",
-        "description": "Fichero bajo /run/lock que se bloquea mientras restic usa el repositorio"
+        "description": "File under /run/lock that is locked while restic uses the repository"
       }
     },
     "required": [
@@ -7337,7 +7337,7 @@
     "properties": {
       "id": {
         "type": "string",
-        "description": "actualizaciones, inventario o asistente (los de antes del 3 dic 2026 dan 404 diciendo dónde están)"
+        "description": "Agent id (see the agents list); ids from before 3 Dec 2026 give 404 saying where they went"
       },
       "title": {
         "type": "string"
@@ -7347,34 +7347,34 @@
       },
       "toolsNote": {
         "type": "string",
-        "description": "Qué herramientas tiene"
+        "description": "Which tools it has"
       },
       "tools": {
         "type": "array",
         "items": {
           "type": "string"
         },
-        "description": "Nombres de sus herramientas; las del chat son las MCP de quien pregunta"
+        "description": "Names of its tools; the chat's are the MCP ones of whoever asks"
       },
       "modes": {
         "type": "array",
-        "description": "Sus tareas. Cada llamada es de un modo, con su contrato fijo.",
+        "description": "Its tasks. Each call belongs to a mode, with its fixed contract.",
         "items": {
           "$ref": "#/components/schemas/AgentMode"
         }
       },
       "model": {
         "type": "object",
-        "description": "La conexión de Ajustes › IA que usa el agente: la que eligió o la predeterminada. La clave nunca sale.",
+        "description": "The Settings › AI connection the agent uses: the one it chose or the default. The key never leaves.",
         "properties": {
-          "connection": { "anyOf": [{ "type": "string" }, { "type": "null" }], "description": "Id de la conexión; null: no hay ninguna" },
+          "connection": { "anyOf": [{ "type": "string" }, { "type": "null" }], "description": "Connection id; null: there is none" },
           "connectionName": { "type": "string" },
-          "chosen": { "type": "boolean", "description": "El agente la eligió; si no, sigue a la predeterminada" },
-          "default": { "type": "boolean", "description": "Es la conexión predeterminada de Farranest" },
-          "ownModel": { "type": "boolean", "description": "Usa otro modelo en esa conexión" },
+          "chosen": { "type": "boolean", "description": "The agent chose it; otherwise it follows the default" },
+          "default": { "type": "boolean", "description": "It is Farranest's default connection" },
+          "ownModel": { "type": "boolean", "description": "Uses another model on that connection" },
           "enabled": {
             "type": "boolean",
-            "description": "Ajustes › IA está activada: el interruptor es para todos los agentes"
+            "description": "Settings › AI is turned on: the switch applies to every agent"
           },
           "provider": {
             "type": "string"
@@ -7408,11 +7408,11 @@
           "propone",
           "automatico"
         ],
-        "description": "Hasta dónde puede llegar. Hoy solo existe «propone»: «automatico» se guarda con la versión pero nada actúa solo todavía."
+        "description": "How far it can go. Today only \"propone\" exists: \"automatico\" is saved with the version but nothing acts on its own yet."
       },
       "modified": {
         "type": "boolean",
-        "description": "Su criterio no es el original"
+        "description": "Its criterion is not the original"
       },
       "version": {
         "type": "integer",
@@ -7449,15 +7449,15 @@
           },
           "week": {
             "type": "integer",
-            "description": "Llamadas en los últimos 7 días"
+            "description": "Calls in the last 7 days"
           },
           "errors": {
             "type": "integer",
-            "description": "Llamadas con error en los últimos 7 días"
+            "description": "Calls with an error in the last 7 days"
           },
           "corrections": {
             "type": "integer",
-            "description": "Correcciones de personas en los últimos 7 días"
+            "description": "People's corrections in the last 7 days"
           },
           "last": {
             "anyOf": [
@@ -7504,19 +7504,19 @@
       },
       "when": {
         "type": "string",
-        "description": "Cuándo actúa"
+        "description": "When it acts"
       },
       "output": {
         "type": "string",
-        "description": "Adónde va lo que contesta"
+        "description": "Where its answer goes"
       },
       "maxTokens": {
         "type": "integer",
-        "description": "Tope de la respuesta"
+        "description": "Answer limit"
       },
       "contract": {
         "type": "string",
-        "description": "Parte fija del prompt de este modo: qué modo es, forma de la respuesta y reglas sobre los datos no confiables. Va al final."
+        "description": "Fixed part of this mode's prompt: which mode it is, the shape of the answer and rules about untrusted data. It goes last."
       }
     },
     "required": [
@@ -7530,11 +7530,11 @@
   },
   "AgentCall": {
     "type": "object",
-    "description": "Lo que dijo y leyó una llamada de un agente. Datos no confiables.",
+    "description": "What an agent call said and read. Untrusted data.",
     "properties": {
       "id": {
         "type": "integer",
-        "description": "Id de la actividad"
+        "description": "Activity id"
       },
       "agent": {
         "type": "string"
@@ -7557,7 +7557,7 @@
       },
       "input": {
         "type": "string",
-        "description": "Mensaje de entrada, sin el prompt de sistema"
+        "description": "Input message, without the system prompt"
       },
       "steps": {
         "type": "array",
@@ -7603,7 +7603,7 @@
   },
   "AgentActivity": {
     "type": "object",
-    "description": "Una llamada de un agente (type call) o una corrección de una persona (type correction).",
+    "description": "An agent call (type call) or a person's correction (type correction).",
     "properties": {
       "type": {
         "type": "string",
@@ -7624,15 +7624,15 @@
       },
       "subject": {
         "type": "string",
-        "description": "Sobre qué, para una persona; en una corrección, qué hizo la persona"
+        "description": "What it was about, for a person; in a correction, what the person did"
       },
       "link": {
         "type": "string",
-        "description": "Ruta de la web del objeto ('' si no hay)"
+        "description": "Web path of the object ('' if none)"
       },
       "model": {
         "type": "string",
-        "description": "Modelo usado; «reglas»: decidieron las reglas de Farranest sin IA"
+        "description": "Model used; \"reglas\": Farranest's rules decided, without AI"
       },
       "durationMs": {
         "type": "integer"
@@ -7645,15 +7645,15 @@
       },
       "corrected": {
         "type": "boolean",
-        "description": "Una persona corrigió esta llamada"
+        "description": "A person corrected this call"
       },
       "by": {
         "type": "string",
-        "description": "Corrección: quién"
+        "description": "Correction: who"
       },
       "kind": {
         "type": "string",
-        "description": "Corrección: aplicada_en_espera | arreglo_descartado"
+        "description": "Correction kind (stored value)"
       },
       "activityId": {
         "anyOf": [
@@ -7664,7 +7664,7 @@
             "type": "null"
           }
         ],
-        "description": "Corrección: la llamada corregida"
+        "description": "Correction: the corrected call"
       }
     },
     "required": [
@@ -7694,7 +7694,7 @@
         "properties": {
           "criterio": {
             "type": "string",
-            "description": "Parte editable del prompt (el original si no se ha cambiado)"
+            "description": "Editable part of the prompt (the original if unchanged)"
           },
           "originalCriterio": {
             "type": "string"
@@ -7719,13 +7719,13 @@
                 },
                 "original": {
                   "type": "boolean",
-                  "description": "Con el criterio original"
+                  "description": "With the original criterion"
                 },
                 "model": {
                   "anyOf": [
                     {
                       "type": "string",
-                      "description": "Conexión elegida («Claude» · opus); null: la predeterminada"
+                      "description": "Chosen connection (\"Claude\" · opus); null: the default"
                     },
                     {
                       "type": "null"
@@ -7741,14 +7741,14 @@
                 }
               }
             },
-            "description": "Versiones guardadas, la más nueva primero"
+            "description": "Saved versions, newest first"
           },
           "recent": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AgentActivity"
             },
-            "description": "Las 20 últimas llamadas y correcciones, la más nueva primero"
+            "description": "The latest 20 calls and corrections, newest first"
           }
         },
         "required": [
@@ -7793,18 +7793,18 @@
         "anyOf": [
           {
             "type": "object",
-            "description": "La conexión que eligió esa versión; null: la predeterminada",
+            "description": "The connection that version chose; null: the default",
             "properties": {
               "connection": {
                 "type": "string"
               },
               "connectionName": {
                 "type": "string",
-                "description": "Vacío si la conexión ya no existe"
+                "description": "Empty if the connection no longer exists"
               },
               "model": {
                 "type": "string",
-                "description": "Otro modelo en esa conexión; vacío: el de la conexión"
+                "description": "Another model on that connection; empty: the connection's"
               }
             }
           },
@@ -7831,30 +7831,30 @@
   },
   "AgentInput": {
     "type": "object",
-    "description": "Lo que no se manda no cambia. Con una clave de API espera la aprobación de una persona, que ve el diff.",
+    "description": "What is not sent does not change. With an API key it waits for a person's approval, who sees the diff.",
     "properties": {
       "criterio": {
         "type": "string",
-        "description": "Criterio nuevo (no vacío, hasta 32 KB)"
+        "description": "New criterion (not empty, up to 32 KB)"
       },
       "original": {
         "type": "boolean",
-        "description": "El criterio vuelve al original de Farranest"
+        "description": "The criterion goes back to Farranest's original"
       },
       "model": {
         "anyOf": [
           {
             "type": "object",
-            "description": "Una conexión de Ajustes › IA que ya existe; null: la predeterminada. Sin servidor ni clave: son de la conexión.",
+            "description": "An existing Settings › AI connection; null: the default. Without server or key: the connection's own.",
             "additionalProperties": false,
             "properties": {
               "connection": {
                 "type": "string",
-                "description": "Id de la conexión (de /settings/ai/connections)"
+                "description": "Connection id (from /settings/ai/connections)"
               },
               "model": {
                 "type": "string",
-                "description": "Otro modelo en esa conexión; vacío: el de la conexión"
+                "description": "Another model on that connection; empty: the connection's"
               }
             },
             "required": [
@@ -7872,11 +7872,11 @@
           "propone",
           "automatico"
         ],
-        "description": "Hoy solo actúa «propone». Con una clave, como todo cambio, espera aprobación."
+        "description": "Today only \"propone\" acts. With a key, like any change, it waits for approval."
       },
       "note": {
         "type": "string",
-        "description": "Por qué (sale en las versiones y en la aprobación)"
+        "description": "Why (it appears in the versions and in the approval)"
       }
     }
   },

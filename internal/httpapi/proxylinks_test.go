@@ -94,8 +94,8 @@ func TestRouteContainerFromAdapter(t *testing.T) {
 }
 
 // Traefik names a compose container's service after the compose service
-// («web», or «web-shop» with the project), not after the container
-// («shop-web-1»): the compose labels find it.
+// ("web", or "web-shop" with the project), not after the container
+// ("shop-web-1"): the compose labels find it.
 func TestRouteContainerFromComposeService(t *testing.T) {
 	cs := append(append([]fleet.ContainerView{}, lab...),
 		fleet.ContainerView{Name: "shop-web-1", ComposeProject: ptr("shop"), ComposeService: ptr("web")})

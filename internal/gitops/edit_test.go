@@ -16,16 +16,16 @@ func ref(t *testing.T, s string) upd.ImageRef {
 	return r
 }
 
-const stack = `# Pila de fotos
+const stack = `# Photo stack
 x-common: &common
-  image: ghcr.io/immich-app/immich-server:v2.2.3 # ancla, no se toca
+  image: ghcr.io/immich-app/immich-server:v2.2.3 # anchor, not touched
   restart: unless-stopped
 
 services:
   immich-server:
     <<: *common
     container_name: immich_server
-    image: ghcr.io/immich-app/immich-server:v2.2.3   # versión fijada por Farranest
+    image: ghcr.io/immich-app/immich-server:v2.2.3   # version pinned by Farranest
     volumes:
       - ./upload:/usr/src/app/upload
   immich-machine-learning:
@@ -53,15 +53,15 @@ func TestEditImageLine(t *testing.T) {
 		person                  bool
 	}{
 		{"unquoted with comment", "immich-server", "ghcr.io/immich-app/immich-server:v2.2.3", "ghcr.io/immich-app/immich-server:v2.3.1", 10,
-			"    image: ghcr.io/immich-app/immich-server:v2.3.1   # versión fijada por Farranest\n", "", false},
+			"    image: ghcr.io/immich-app/immich-server:v2.3.1   # version pinned by Farranest\n", "", false},
 		{"double quoted", "immich-machine-learning", "ghcr.io/immich-app/immich-machine-learning:v2.2.3", "ghcr.io/immich-app/immich-machine-learning:v2.3.1", 14,
 			`    image: "ghcr.io/immich-app/immich-machine-learning:v2.3.1"` + "\n", "", false},
 		{"single quoted short name", "database", "postgres:16.4", "postgres:16.6", 16, "    image: 'postgres:16.6'\n", "", false},
-		{"pinned digest", "redis", "redis:7", "redis:7.4", 0, "", "fijada por digest", true},
+		{"pinned digest", "redis", "redis:7", "redis:7.4", 0, "", "pinned by digest", true},
 		{"variable", "proxy", "caddy:2.10", "caddy:2.11", 0, "", "variable", true},
 		{"name mismatch", "other", "httpd:1.27", "httpd:1.28", 0, "", "nginx", true},
-		{"line changed", "database", "postgres:16.3", "postgres:16.6", 0, "", "alguien la cambió", false},
-		{"missing service", "nope", "nginx:1", "nginx:2", 0, "", "no está", false},
+		{"line changed", "database", "postgres:16.3", "postgres:16.6", 0, "", "someone changed it", false},
+		{"missing service", "nope", "nginx:1", "nginx:2", 0, "", "is not in this compose", false},
 	}
 	for _, c := range cases {
 		out, line, err := EditImageLine([]byte(stack), c.service, ref(t, c.from), ref(t, c.to))
@@ -88,7 +88,7 @@ func TestEditImageLine(t *testing.T) {
 		if diff != 1 || len(a) != len(b) {
 			t.Errorf("%s: %d lines changed", c.name, diff)
 		}
-		if !strings.Contains(string(out), "image: ghcr.io/immich-app/immich-server:v2.2.3 # ancla") {
+		if !strings.Contains(string(out), "image: ghcr.io/immich-app/immich-server:v2.2.3 # anchor") {
 			t.Errorf("%s: anchor touched", c.name)
 		}
 	}

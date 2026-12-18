@@ -125,7 +125,7 @@ func (s *Service) Kick() {
 func (s *Service) Rebuild(ctx context.Context) {
 	f, err := s.Facts(ctx)
 	if err != nil {
-		s.log().Warn("mapa del homelab: no pude reunir los hechos", "err", err)
+		s.log().Warn("homelab map: could not gather the facts", "err", err)
 		return
 	}
 	if f.Now.IsZero() {
@@ -185,10 +185,10 @@ func (s *Service) Graph() *Graph {
 
 // --- changes ---
 
-var kindNames = map[string]string{"internet": "internet", "router": "router", "network": "red", "vpn": "VPN", "machine": "máquina",
-	"container": "contenedor", "unit": "servicio del sistema", "route": "ruta del proxy", "device": "dispositivo", "service": "servicio"}
+var kindNames = map[string]string{"internet": "internet", "router": "router", "network": "network", "vpn": "VPN", "machine": "machine",
+	"container": "container", "unit": "system service", "route": "proxy route", "device": "device", "service": "service"}
 
-var statusNames = map[string]string{"up": "funciona", "down": "caído", "degraded": "con problemas", "paused": "en pausa", "off": "apagado", "unknown": "sin datos"}
+var statusNames = map[string]string{"up": "Working", "down": "Down", "degraded": "Having problems", "paused": "Paused", "off": "Powered off", "unknown": "No data"}
 
 func diffGraphs(prev, next *Graph, at time.Time) []Change {
 	if prev == nil {
@@ -209,20 +209,20 @@ func diffGraphs(prev, next *Graph, at time.Time) []Change {
 		switch {
 		case !ok:
 			out = append(out, Change{At: at, Kind: "node_added", NodeID: ref(n.ID), Label: n.Label,
-				Summary: fmt.Sprintf("Nuevo: %s %s", kindNames[n.Kind], n.Label)})
+				Summary: fmt.Sprintf("New %s: %s", kindNames[n.Kind], n.Label)})
 		case o.Status != n.Status:
 			out = append(out, Change{At: at, Kind: "status_changed", NodeID: ref(n.ID), Label: n.Label, From: ref(o.Status), To: ref(n.Status),
-				Summary: fmt.Sprintf("%s: %s → %s", n.Label, statusNames[o.Status], statusNames[n.Status])})
+				Summary: fmt.Sprintf("Status of %s: %s → %s", n.Label, statusNames[o.Status], statusNames[n.Status])})
 		case o.Label != n.Label:
 			out = append(out, Change{At: at, Kind: "label_changed", NodeID: ref(n.ID), Label: n.Label, From: ref(o.Label), To: ref(n.Label),
-				Summary: fmt.Sprintf("«%s» ahora se llama «%s»", o.Label, n.Label)})
+				Summary: fmt.Sprintf("'%s' is now called '%s'", o.Label, n.Label)})
 		}
 	}
 	for _, o := range prev.Nodes {
 		if _, ok := nn[o.ID]; !ok {
 			b, _ := json.Marshal(o)
 			out = append(out, Change{At: at, Kind: "node_removed", NodeID: ref(o.ID), Label: o.Label,
-				Summary: fmt.Sprintf("Ya no está: %s %s", kindNames[o.Kind], o.Label), payload: b})
+				Summary: fmt.Sprintf("No longer there: %s %s", kindNames[o.Kind], o.Label), payload: b})
 		}
 	}
 	pe := map[string]Edge{}
@@ -246,14 +246,14 @@ func diffGraphs(prev, next *Graph, at time.Time) []Change {
 	for _, e := range next.Edges {
 		if _, ok := pe[e.ID]; !ok && !e.Inferred {
 			out = append(out, Change{At: at, Kind: "edge_added", EdgeID: ref(e.ID), Label: e.Kind,
-				Summary: fmt.Sprintf("Nueva relación: %s → %s (%s)", label(nn, e.From), label(nn, e.To), e.Kind)})
+				Summary: fmt.Sprintf("New relation: %s → %s (%s)", label(nn, e.From), label(nn, e.To), e.Kind)})
 		}
 	}
 	for _, e := range prev.Edges {
 		if _, ok := ne[e.ID]; !ok && !e.Inferred {
 			b, _ := json.Marshal(e)
 			out = append(out, Change{At: at, Kind: "edge_removed", EdgeID: ref(e.ID), Label: e.Kind,
-				Summary: fmt.Sprintf("Ya no hay relación: %s → %s (%s)", label(pn, e.From), label(pn, e.To), e.Kind), payload: b})
+				Summary: fmt.Sprintf("Relation gone: %s → %s (%s)", label(pn, e.From), label(pn, e.To), e.Kind), payload: b})
 		}
 	}
 	return out
@@ -421,15 +421,14 @@ func impactText(g *Graph, id string, ids []string) string {
 	}
 	self := labels[id].Label
 	if len(names) == 0 {
-		return "Si " + self + " cae, nada más depende de él según lo que Farranest sabe."
+		return "If " + self + " goes down, nothing else depends on it as far as Farranest knows."
 	}
 	sort.Strings(names)
-	more := ""
 	if len(names) > 8 {
-		more = fmt.Sprintf(" y %d más", len(names)-8)
-		names = names[:8]
+		extra := len(names) - 8
+		return fmt.Sprintf("If %s goes down, these stop working: %s and %d more.", self, strings.Join(names[:8], ", "), extra)
 	}
-	return fmt.Sprintf("Si %s cae, deja de funcionar: %s%s.", self, strings.Join(names, ", "), more)
+	return fmt.Sprintf("If %s goes down, these stop working: %s.", self, strings.Join(names, ", "))
 }
 
 // Node is one node with its edges, neighbours, impact and recent changes.

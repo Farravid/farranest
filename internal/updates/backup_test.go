@@ -42,7 +42,7 @@ func TestBackupFailedMinorRestoresTheData(t *testing.T) {
 	m, h := backupSetup(t)
 	h.failTag = "1.3.0"
 	run := apply(t, m, "1.3.0")
-	if run.State != RReverted || run.KeptNew || run.Diagnosis == nil || !strings.Contains(*run.Diagnosis, "sus datos como estaban") {
+	if run.State != RReverted || run.KeptNew || run.Diagnosis == nil || !strings.Contains(*run.Diagnosis, "its data as they were") {
 		t.Fatalf("%+v", run)
 	}
 	if s := stepOf(run, stepBackup); s.Status != "ok" || !strings.Contains(s.Message, "/opt/appdata/app/db") {
@@ -76,16 +76,16 @@ func TestBackupOnlyBeyondAPatch(t *testing.T) {
 
 func TestBackupMissingStopsAMajorNotAMinor(t *testing.T) {
 	m, h := backupSetup(t)
-	h.snapErr = errors.New("sus datos ocupan 91.0 GB, más que el límite")
+	h.snapErr = errors.New("its data takes 91.0 GB, more than the limit")
 	run := apply(t, m, "1.3.0")
-	if run.State != RSucceeded || !strings.Contains(stepOf(run, stepBackup).Message, "Sin copia") {
+	if run.State != RSucceeded || !strings.Contains(stepOf(run, stepBackup).Message, "No backup") {
 		t.Fatalf("a minor goes on without a copy: %+v", run)
 	}
 
 	m2, h2 := backupSetup(t)
 	h2.snapErr = h.snapErr
 	run = apply(t, m2, "2.0.0")
-	if run.State != RFailed || run.Diagnosis == nil || !strings.Contains(*run.Diagnosis, "un cambio mayor no se hace sin copia") {
+	if run.State != RFailed || run.Diagnosis == nil || !strings.Contains(*run.Diagnosis, "a major change is not made without a backup") {
 		t.Fatalf("a major without a copy: %+v", run)
 	}
 	h2.mu.Lock()
@@ -100,7 +100,7 @@ func TestBackupFollowsTheAgent(t *testing.T) {
 	m, h := backupSetup(t)
 	a := &fakeAgent{answers: map[string]string{
 		"antes":   `{"verdict":"seguir","text":"Nada raro.","checks":[]}`,
-		"despues": `{"verdict":"roto","text":"La migración falló."}`,
+		"despues": `{"verdict":"roto","text":"The migration failed."}`,
 	}}
 	m.Agents = perfiles.Func(a.ask)
 	run := apply(t, m, "1.3.0")

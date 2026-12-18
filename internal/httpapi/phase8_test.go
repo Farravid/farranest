@@ -302,7 +302,7 @@ func TestAutoIncorporateAsksThePilot(t *testing.T) {
 				if !ok || err != nil || len(g.done) != 1 {
 					t.Fatalf("Done(101, nil) expected: %v", g.done)
 				}
-				if e := lastAudit(t, c, "service.incorporate"); e["actor"] != "piloto" {
+				if e := lastAudit(t, c, "service.incorporate"); e["actor"] != "piloto" { // spanish:ok audit actor name stored in the DB
 					t.Errorf("incorporated by: %v", e["actor"])
 				}
 			} else if len(g.done) != 0 {

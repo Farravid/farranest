@@ -1,104 +1,104 @@
 # /etc/farranest/agent.yml
-# Lo decide el dueño de esta máquina; Farranest (el hub) no puede cambiarlo.
-# Todas las claves son opcionales salvo hub/token en una máquina remota.
+# The owner of this machine decides it; Farranest (the hub) cannot change it.
+# Every key is optional except hub/token on a remote machine.
 
-# Dirección de Farranest. En el host de Farranest no hace falta: el agente usa el
-# socket local y se empareja solo.
+# Farranest address. Not needed on Farranest's own host: the agent uses the
+# local socket and pairs by itself.
 hub: https://farranest.home.arpa
 
-# Socket local del hub (Linux). Si existe, gana a «hub».
+# The hub's local socket (Linux). If it exists, it wins over "hub".
 # socket: /run/farranest/agent.sock
 
-# Huella de la clave del hub («ed25519:…»). La escribe el script de
-# instalación si se la das; si no, se fija la que se ve en el primer contacto
-# (solo junto a un token de alta o por el socket local).
+# Fingerprint of the hub's key ("ed25519:…"). The install script writes it
+# if you give it one; otherwise the one seen on first contact is pinned
+# (only together with a sign-up token or through the local socket).
 # hubKey: ed25519:...
 
-# Token de alta de un solo uso (Farranest → Máquinas → Añadir máquina). Caduca en
-# 24 h. Sin token, la máquina queda pendiente hasta que la apruebes en Farranest.
+# One-time sign-up token (Farranest → Machines → Add machine). It expires in
+# 24 h. Without a token, the machine waits until you approve it in Farranest.
 token: farranestenr_...
 
-# Nombre que verá Farranest (por defecto, el hostname).
+# Name Farranest will show (default: the hostname).
 # name: torre
 
-# auto (por defecto): portátil o escritorio → «a ratos» (apagado es normal);
-# servidor → «siempre» (callarse avisa). O fuérzalo: always | intermittent.
+# auto (default): laptop or desktop → "intermittent" (off is normal);
+# server → "always" (going quiet raises an alert). Or force it: always | intermittent.
 power: auto
 
-# Carpeta de la identidad del agente (clave ed25519 y clave del hub fijada).
+# Folder of the agent's identity (ed25519 key and the pinned hub key).
 # stateDir: /var/lib/farranest-agent
 
-# Salud de los discos (SMART): no tiene clave. El agente la lee cada 5 min
-# si puede: instala smartmontools y repite install.sh con --smart (da a
-# smartctl CAP_SYS_RAWIO y CAP_SYS_ADMIN). Los eMMC se leen sin nada.
+# Disk health (SMART): it has no key. The agent reads it every 5 min
+# if it can: install smartmontools and run install.sh again with --smart (it gives
+# smartctl CAP_SYS_RAWIO and CAP_SYS_ADMIN). eMMC disks are read without anything.
 
-# Segundos entre informes (por defecto 30).
+# Seconds between reports (default 30).
 # interval: 30
 
 docker:
-  # Lectura de Docker en ESTA máquina (no en el host de Farranest, donde Farranest ya lee
-  # Docker por su proxy). Recomendado: un proxy de socket de solo lectura
-  # publicado solo en loopback, en vez de dar al agente el grupo docker:
+  # Reading Docker on THIS machine (not on Farranest's own host, where Farranest already
+  # reads Docker through its proxy). Recommended: a read-only socket proxy
+  # published on loopback only, instead of giving the agent the docker group:
   #   docker run -d --name farranest-dsp --restart unless-stopped \
   #     -p 127.0.0.1:2375:2375 -e CONTAINERS=1 -e POST=0 \
   #     -v /var/run/docker.sock:/var/run/docker.sock:ro tecnativa/docker-socket-proxy
   # endpoint: tcp://127.0.0.1:2375
   #
-  # Arrancar/parar/reiniciar contenedores desde Farranest. Vacío: rechazado aquí.
-  # Un segundo proxy con ALLOW_START=1 ALLOW_STOP=1 ALLOW_RESTARTS=1 POST=0,
-  # publicado en 127.0.0.1:2376:
+  # Start/stop/restart containers from Farranest. Empty: refused here.
+  # A second proxy with ALLOW_START=1 ALLOW_STOP=1 ALLOW_RESTARTS=1 POST=0,
+  # published on 127.0.0.1:2376:
   # actions: tcp://127.0.0.1:2376
 
 units:
-  # Qué unidades de systemd vigilar (patrones glob). «auto» (por defecto):
-  # las que escuchan en un puerto y las que estén en estado failed.
+  # Which systemd units to watch (glob patterns). "auto" (default):
+  # the ones listening on a port and the ones in the failed state.
   match:
     - auto
     # - ollama.service
     # - "*-backup.service"
-  # Lista cerrada de unidades que Farranest puede reiniciar. Solo nombres exactos
-  # .service. Nada más se puede reiniciar, pida lo que pida el hub. Tras
-  # cambiarla, regenera la regla de polkit:
+  # Closed list of units Farranest may restart. Exact .service names only.
+  # Nothing else can be restarted, whatever the hub asks. After changing it,
+  # regenerate the polkit rule:
   #   farranest-agent polkit > /etc/polkit-1/rules.d/50-farranest-agent.rules
   restartable: []
   #  - ollama.service
   #  - smbd.service
 
 jobs:
-  # Copias y actualizaciones automáticas: Farranest las lee sin tocarlas. Se
-  # reconocen solas las de systemd (un .timer cuyo servicio se llama o se
-  # describe con restic, borg, backup, snapshot, vzdump, kopia, rclone,
-  # «copia de seguridad»… o actualiz/upgrade), las copias vzdump de Proxmox VE y la
-  # limpieza, poda y verificación de Proxmox Backup Server. Aquí puedes
-  # añadir o quitar servicios (patrones glob):
+  # Automatic backups and updates: Farranest reads them without touching them.
+  # The systemd ones are recognised by themselves (a .timer whose service is
+  # named or described with restic, borg, backup, snapshot, vzdump, kopia, rclone,
+  # "copia de seguridad"... or actualiz/upgrade), as are Proxmox VE's vzdump backups and # spanish:ok keywords the agent matches
+  # Proxmox Backup Server's garbage collection, prune and verify. Here you can
+  # add or remove services (glob patterns):
   backup: []
-  #  - nocturno.service
+  #  - nightly.service
   update: []
   ignore: []
-  #  - restic-prueba*.service
-  # Lista cerrada de servicios que Farranest puede lanzar ahora («Lanzar ahora»).
-  # Solo nombres exactos .service. Vacío (por defecto): ninguno. Tras
-  # cambiarla, regenera la regla de polkit:
+  #  - restic-test*.service
+  # Closed list of services Farranest may start now ("Run now").
+  # Exact .service names only. Empty (default): none. After changing it,
+  # regenerate the polkit rule:
   #   farranest-agent polkit > /etc/polkit-1/rules.d/50-farranest-agent.rules
   runnable: []
   #  - backup-photos.service
 
 tasks:
-  # Farranest crea, cambia y borra aquí sus propias tareas: scripts que systemd
-  # ejecuta como root, con su horario (/etc/farranest/tasks, unidades
-  # farranest-task-*). Equivale a dar root a Farranest en esta máquina: además de
-  # escribir scripts que corre root, polkit le deja gestionar cualquier
-  # unidad (manage-unit-files lo implica), así que units.restartable y
-  # jobs.runnable dejan de limitarlo. Por eso está apagado. Se activa con
-  # install.sh --tasks (necesita polkitd), que además deja escribir esa
-  # carpeta al agente y regenera la regla de polkit.
+  # Farranest creates, changes and deletes its own tasks here: scripts that systemd
+  # runs as root, on their schedule (/etc/farranest/tasks, units
+  # farranest-task-*). This is the same as giving Farranest root on this machine: besides
+  # writing scripts that root runs, polkit lets it manage any
+  # unit (manage-unit-files implies it), so units.restartable and
+  # jobs.runnable no longer limit it. That is why it is off. It is turned on with
+  # install.sh --tasks (needs polkitd), which also lets the agent write that
+  # folder and regenerates the polkit rule.
   enabled: false
 
 compose:
-  # Carpetas cuyos compose y .env Farranest puede cambiar para actualizar apps de
-  # terceros (la línea image: y los arreglos de la IA), y donde puede ejecutar
-  # docker compose pull/up de un servicio. Vacío (por defecto): rechazado aquí.
-  # Necesita que el agente pueda usar Docker (grupo docker), que equivale a root.
+  # Folders whose compose files and .env Farranest may change to update third-party
+  # apps (the image: line and the AI's fixes), and where it may run
+  # docker compose pull/up of a service. Empty (default): refused here.
+  # The agent needs to be able to use Docker (docker group), which is the same as root.
   roots: []
   #  - /opt/appdata
   # docker: /usr/bin/docker

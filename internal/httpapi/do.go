@@ -14,9 +14,9 @@ import (
 )
 
 var (
-	errKeyGone  = errors.New("la clave de API ya no existe o ha caducado")
-	errUserGone = errors.New("el usuario ya no existe")
-	errStream   = errors.New("esta ruta es un flujo en vivo; no se puede llamar desde dentro")
+	errKeyGone  = errors.New("the API key no longer exists or has expired")
+	errUserGone = errors.New("the user no longer exists")
+	errStream   = errors.New("this route is a live stream; it cannot be called from inside")
 	timeNow     = time.Now
 )
 

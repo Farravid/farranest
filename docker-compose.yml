@@ -1,7 +1,7 @@
-# Farranest — ejemplo listo para usar.
+# Farranest — ready-to-use example.
 #   1. openssl rand -base64 32 > secrets/farranest_secret_key.txt
 #   2. docker compose up -d
-#   3. Abre Farranest a través de tu proxy HTTPS (o mira README.md para probar por http en la LAN).
+#   3. Open Farranest through your HTTPS proxy (or see README.md to try it over http on the LAN).
 name: farranest
 
 services:
@@ -18,67 +18,67 @@ services:
     environment:
       FARRANEST_SECRET_KEY_FILE: /run/secrets/farranest_secret_key
       FARRANEST_DOCKER_HOST: tcp://socket-proxy:2375
-      # Arrancar, parar y reiniciar contenedores (permiso «restart»): solo por
-      # este segundo proxy, que no permite nada más.
+      # Start, stop and restart containers (permission "restart"): only through
+      # this second proxy, which allows nothing else.
       FARRANEST_DOCKER_OPS_HOST: tcp://socket-proxy-ops:2375
-      # Podar imágenes sin usar o la caché de build (permiso «destructive»; con
-      # una clave de API espera tu aprobación): solo por este tercer proxy.
+      # Prune unused images or the build cache (permission "destructive"; with
+      # an API key it waits for your approval): only through this third proxy.
       FARRANEST_DOCKER_PRUNE_HOST: tcp://socket-proxy-prune:2375
-      # Actualizar en el sitio (fase 5), solo si activas el perfil «updater»:
+      # Update in place (phase 5), only if you enable the "updater" profile:
       # FARRANEST_DOCKER_UPDATER_HOST: tcp://socket-proxy-updater:2375
-      # Socket por el que el agente nativo de este host se empareja solo.
+      # Socket through which this host's native agent pairs by itself.
       FARRANEST_AGENT_SOCKET: /run/farranest/agent.sock
-      # farranest-scanner entra por aquí (carpeta compartida /run/farranest).
+      # farranest-scanner connects here (shared folder /run/farranest).
       FARRANEST_SCANNER_SOCKET: /run/farranest/scanner.sock
       TZ: Europe/Berlin
-      # Detrás de un proxy inverso: su IP o red, para leer la IP real del cliente.
+      # Behind a reverse proxy: its IP or network, to read the client's real IP.
       # FARRANEST_TRUSTED_PROXIES: 172.30.0.0/16
-      # Solo para probar por http:// en la LAN, nunca expuesto a Internet:
+      # Only to try it over http:// on the LAN, never exposed to the Internet:
       # FARRANEST_COOKIE_SECURE: "false"
-      # Solo mirar: ni reiniciar, ni parar, ni podar, ni actualizar, ni runbooks
-      # reales (README, «Modo solo lectura»). Quita también los socket-proxy-*
-      # de acciones y su depends_on.
+      # Look only: no restart, stop, prune or update, and no real runbooks
+      # (README, "Read-only mode"). Also remove the action socket-proxy-*
+      # services and their depends_on.
       # FARRANEST_READ_ONLY: "1"
-      # Datos de demostración (todas las pantallas llenas, sin tocar tu red):
+      # Demo data (every screen full, without touching your network):
       # FARRANEST_DEMO: "1"
-      # Conexiones salientes (ntfy, webhook, latido, tiempo, IA) por un proxy o VPN.
-      # Las comprobaciones a tus propios servicios no usan el proxy.
+      # Outgoing connections (ntfy, webhook, heartbeat, weather, AI) through a proxy or VPN.
+      # Checks of your own services do not use the proxy.
       # HTTPS_PROXY: http://gluetun:8888
       # HTTP_PROXY: http://gluetun:8888
       # NO_PROXY: localhost,127.0.0.1,socket-proxy,host.docker.internal,.home.arpa
     secrets: [farranest_secret_key]
-    # Las comprobaciones de servicios systemd llegan al host por este nombre.
+    # Checks of systemd services reach the host through this name.
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - farranest-data:/data
-      # Descubrimiento (Ajustes → Descubrimiento). Se monta la carpeta, no el
-      # fichero, para ver los cambios cuando Forgejo despliega un Caddyfile nuevo.
+      # Discovery (Settings → Discovery). The folder is mounted, not the
+      # file, to see the changes when Forgejo deploys a new Caddyfile.
       - /etc/caddy:/host/caddy:ro
-      # Informe de servicios systemd que escribe el temporizador farranest-hostscan
-      # en el host (deploy/systemd/). El contenedor solo lo lee.
+      # Report of systemd services written by the farranest-hostscan timer
+      # on the host (deploy/systemd/). The container only reads it.
       - /var/lib/farranest:/host/farranest:ro
-      # Carpeta compartida con farranest-agent, que corre nativo en el host
-      # (deploy/systemd). La crea deploy/systemd/farranest-agent.tmpfiles con dueño
-      # 65532 (este contenedor) y grupo farranest-agent, modo 2770: solo Farranest y el
-      # agente pueden abrir el socket. Quien lo abre se trata como «este host».
+      # Folder shared with farranest-agent, which runs natively on the host
+      # (deploy/systemd). deploy/systemd/farranest-agent.tmpfiles creates it with owner
+      # 65532 (this container) and group farranest-agent, mode 2770: only Farranest and the
+      # agent can open the socket. Whoever opens it is treated as "this host".
       - /run/farranest:/run/farranest
-    # Solo en loopback: tu proxy HTTPS entra por la red de Docker (farranest:8080)
-    # o, si corre en el host, por 127.0.0.1:8080. Abrirlo a la LAN deja la
-    # página de primer arranque y el login sin HTTPS al alcance de cualquiera.
+    # Loopback only: your HTTPS proxy comes in through the Docker network (farranest:8080)
+    # or, if it runs on the host, through 127.0.0.1:8080. Opening it to the LAN leaves the
+    # first-run page and the login without HTTPS within anyone's reach.
     ports:
       - "127.0.0.1:8080:8080"
     networks: [default, docker-api]
     depends_on: [socket-proxy, socket-proxy-ops, socket-proxy-prune]
-    # Farranest solo cabe en 256m; cada llamada de un agente con el motor Claude
-    # Code lanza su CLI, que llega a unos 220 MB.
+    # Farranest alone fits in 256m; every call of an agent using the Claude
+    # Code engine launches its CLI, which reaches about 220 MB.
     mem_limit: 1g
     labels:
       farranest.self: "true"
 
-  # Lectura de Docker. Farranest nunca monta docker.sock.
-  # Solo lectura (contenedores, imágenes, eventos). CONTAINERS=1 también permite
-  # GET /containers/{id}/logs, que usan el permiso «logs» y el webhook para agentes.
+  # Docker reading. Farranest never mounts docker.sock.
+  # Read-only (containers, images, events). CONTAINERS=1 also allows
+  # GET /containers/{id}/logs, which the "logs" permission and the agents webhook use.
   socket-proxy:
     image: lscr.io/linuxserver/socket-proxy:latest
     restart: unless-stopped
@@ -89,7 +89,7 @@ services:
       IMAGES: 1
       EVENTS: 1
       INFO: 1
-      # Solo lectura: las redes de Docker para el mapa del homelab.
+      # Read-only: Docker's networks for the homelab map.
       NETWORKS: 1
       PING: 1
       VERSION: 1
@@ -104,13 +104,13 @@ services:
     labels:
       farranest.self: "true"
 
-  # Acciones sobre contenedores: solo arrancar, parar y reiniciar.
-  # ALLOW_* abre exactamente esas tres rutas y CONTAINERS=0 deja fuera crear,
-  # exec y todo lo demás bajo /containers. POST=1 hace falta: la plantilla de
-  # tecnativa niega todo POST con POST=0 antes de mirar ALLOW_* (sin él ningún
-  # reinicio pasa). Farranest no despliega ni edita composes (eso es
-  # push a Forgejo). Para quitar las acciones, borra este servicio y la
-  # variable FARRANEST_DOCKER_OPS_HOST: los botones dirán que no están disponibles.
+  # Actions on containers: only start, stop and restart.
+  # ALLOW_* opens exactly those three routes and CONTAINERS=0 leaves out create,
+  # exec and everything else under /containers. POST=1 is needed: tecnativa's
+  # template denies every POST with POST=0 before looking at ALLOW_* (without it no
+  # restart gets through). Farranest does not deploy or edit composes (that is a
+  # push to Forgejo). To remove the actions, delete this service and the
+  # FARRANEST_DOCKER_OPS_HOST variable: the buttons will say they are not available.
   socket-proxy-ops:
     image: tecnativa/docker-socket-proxy:latest
     restart: unless-stopped
@@ -129,10 +129,10 @@ services:
     labels:
       farranest.self: "true"
 
-  # Poda de Docker (fase 3): solo imágenes y caché de build. POST=1 aquí abre
-  # los POST de esas dos secciones y de nada más (CONTAINERS, VOLUMES, EXEC…
-  # siguen a 0). Los volúmenes nunca se podan desde Farranest. Para quitar la poda,
-  # borra este servicio y FARRANEST_DOCKER_PRUNE_HOST.
+  # Docker prune (phase 3): only images and build cache. POST=1 here opens
+  # the POSTs of those two sections and nothing else (CONTAINERS, VOLUMES, EXEC…
+  # stay at 0). Volumes are never pruned from Farranest. To remove pruning,
+  # delete this service and FARRANEST_DOCKER_PRUNE_HOST.
   socket-proxy-prune:
     image: tecnativa/docker-socket-proxy:latest
     restart: unless-stopped
@@ -153,13 +153,13 @@ services:
     labels:
       farranest.self: "true"
 
-  # Actualizar en el sitio (fase 5): descargar la imagen y recrear el
-  # contenedor con la misma configuración. Solo para contenedores sin repo en
-  # Forgejo y para un digest nuevo con el mismo tag; lo demás va por commit.
-  # VIENE APAGADO a propósito: poder crear contenedores equivale a ser root en
-  # el host. Actívalo solo si lo necesitas:
+  # Update in place (phase 5): pull the image and recreate the
+  # container with the same configuration. Only for containers without a repo in
+  # Forgejo and for a new digest with the same tag; everything else goes by commit.
+  # It is OFF on purpose: being able to create containers is the same as being root on
+  # the host. Turn it on only if you need it:
   #   docker compose --profile updater up -d
-  # y descomenta FARRANEST_DOCKER_UPDATER_HOST en el servicio farranest.
+  # and uncomment FARRANEST_DOCKER_UPDATER_HOST in the farranest service.
   socket-proxy-updater:
     profiles: [updater]
     image: tecnativa/docker-socket-proxy:latest
@@ -184,17 +184,17 @@ services:
     labels:
       farranest.self: "true"
 
-  # Red (fase 4): barrido ARP y ping de la LAN, nombres por mDNS, NetBIOS y
-  # DNS inverso, fabricante con la base OUI empaquetada. Activo por defecto
-  # (principio «Farranest se configura solo»): sin configurar nada barre las redes
-  # privadas de este host.
+  # Network (phase 4): ARP sweep and ping of the LAN, names through mDNS, NetBIOS and
+  # reverse DNS, vendor from the bundled OUI database. On by default
+  # (principle "Farranest sets itself up"): with nothing configured it sweeps the
+  # private networks of this host.
   #
-  # Privilegios: solo NET_RAW (socket AF_PACKET para ARP y ping ICMP crudo);
-  # NET_ADMIN no hace falta. Corre como root DENTRO del contenedor porque las
-  # capacidades de fichero (setcap) no sobreviven de forma fiable a las capas
-  # de la imagen; con cap_drop ALL + NET_RAW y no-new-privileges, ese root no
-  # tiene ningún otro poder. Sin docker.sock, sin base de datos, sin volúmenes
-  # salvo /run/farranest, donde habla con el hub por un socket cifrado.
+  # Privileges: only NET_RAW (AF_PACKET socket for ARP and raw ICMP ping);
+  # NET_ADMIN is not needed. It runs as root INSIDE the container because file
+  # capabilities (setcap) do not reliably survive the image's layers;
+  # with cap_drop ALL + NET_RAW and no-new-privileges, that root has
+  # no other power. No docker.sock, no database, no volumes
+  # except /run/farranest, where it talks to the hub over an encrypted socket.
   farranest-scanner:
     image: ghcr.io/farravid/farranest-scanner:latest
     build:
@@ -212,15 +212,15 @@ services:
     volumes:
       - /run/farranest:/run/farranest
 
-  # farranest-agent en contenedor. En el host Ubuntu de Farranest el agente va NATIVO
-  # (deploy/systemd/farranest-agent.service): así ve systemd, el journal y puede
-  # reiniciar las unidades de su lista cerrada. Usa este perfil solo en otra
-  # máquina Linux donde prefieras no instalar nada:
+  # farranest-agent in a container. On Farranest's Ubuntu host the agent runs NATIVELY
+  # (deploy/systemd/farranest-agent.service): that way it sees systemd, the journal and can
+  # restart the units in its closed list. Use this profile only on another
+  # Linux machine where you prefer to install nothing:
   #   docker compose --profile agent up -d
-  # Necesita deploy/agent/agent.example.yml copiado a ./agent/agent.yml con
-  # hub y token (el agente lee su configuración de ese fichero, no de
-  # variables de entorno). En contenedor NO puede: ver ni reiniciar unidades de
-  # systemd, leer el journal, ni ver qué unidad escucha en cada puerto.
+  # It needs deploy/agent/agent.example.yml copied to ./agent/agent.yml with
+  # hub and token (the agent reads its configuration from that file, not from
+  # environment variables). In a container it CANNOT: see or restart systemd
+  # units, read the journal, or see which unit listens on each port.
   farranest-agent:
     image: ghcr.io/farravid/farranest-agent:latest
     build:
@@ -232,17 +232,17 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    # Red y PID del host: métricas de red, procesos y uptime reales.
+    # Host network and PID: real network metrics, processes and uptime.
     network_mode: host
     pid: host
     volumes:
       - ./agent/agent.yml:/etc/farranest/agent.yml:ro
       - farranest-agent-state:/var/lib/farranest-agent
-    # Con pid: host, /proc ya es el del host; /sys del contenedor es el del
-    # host en solo lectura (incluidos los ficheros de amdgpu).
+    # With pid: host, /proc is already the host's; the container's /sys is the
+    # host's, read-only (including the amdgpu files).
 
 networks:
-  # Red interna: el proxy de socket no es accesible desde fuera ni tiene salida.
+  # Internal network: the socket proxy is not reachable from outside and has no way out.
   docker-api:
     internal: true
 

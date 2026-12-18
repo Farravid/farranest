@@ -128,7 +128,7 @@ func (c *Client) WriteFiles(ctx context.Context, machineID int64, id string, fil
 	}
 	e := upd.HostEdit{ID: id, MachineID: machineID}
 	if err := json.Unmarshal(raw, &e.After); err != nil || len(e.After) != len(files) {
-		return e, fmt.Errorf("el agente no confirmó lo que escribió")
+		return e, fmt.Errorf("the agent did not confirm what it wrote")
 	}
 	return e, nil
 }

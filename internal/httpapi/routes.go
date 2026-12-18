@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -48,7 +49,7 @@ func (s *Server) wrap(rt Route) http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.setupDone(r.Context()) {
-			writeErr(w, http.StatusConflict, "setup_required", "Falta crear la cuenta de administración")
+			writeErr(w, http.StatusConflict, "setup_required", "The admin account has not been created yet")
 			return
 		}
 		c, viaDo := r.Context().Value(doKey{}).(*req)
@@ -56,27 +57,27 @@ func (s *Server) wrap(rt Route) http.HandlerFunc {
 			c = s.identify(r)
 		}
 		if c.User == nil && c.Key == nil && c.Sys == nil {
-			writeErr(w, http.StatusUnauthorized, "unauthorized", "Inicia sesión o usa una clave de API válida")
+			writeErr(w, http.StatusUnauthorized, "unauthorized", "Sign in or use a valid API key")
 			return
 		}
 		if !viaDo && c.Key == nil && mutating(r) && (c.CSRF == "" || r.Header.Get("X-Farranest-CSRF") != c.CSRF) {
-			writeErr(w, http.StatusForbidden, "csrf", "La petición no lleva un token CSRF válido; recarga la página")
+			writeErr(w, http.StatusForbidden, "csrf", "The request has no valid CSRF token; reload the page")
 			return
 		}
 		if rt.PersonOnly && c.User == nil {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "session", "message": "Esta acción es de una cuenta de persona, no de una clave de API"})
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "session", "message": "This action is for a person's account, not an API key"})
 			return
 		}
 		if len(rt.Scopes) > 0 && !slices.ContainsFunc(rt.Scopes, c.has) {
 			writeJSON(w, http.StatusForbidden, map[string]string{
 				"error":    "forbidden",
 				"required": strings.Join(rt.Scopes, "|"),
-				"message":  "Falta el permiso «" + strings.Join(rt.Scopes, "» o «") + "» para hacer esto",
+				"message":  scopesMissing(rt.Scopes),
 			})
 			return
 		}
 		if rt.Acts && s.Cfg.ReadOnly {
-			writeErr(w, http.StatusForbidden, "read_only", "Farranest está en modo solo lectura (FARRANEST_READ_ONLY): no reinicia, para, actualiza ni poda nada")
+			writeErr(w, http.StatusForbidden, "read_only", "Farranest is in read-only mode (FARRANEST_READ_ONLY): it does not restart, stop, update or prune anything")
 			return
 		}
 		if (rt.Destructive || rt.destructiveIf != nil && rt.destructiveIf(r)) && c.Key != nil && !c.approved {
@@ -147,4 +148,15 @@ func readBody(r *http.Request) []byte {
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	r.Body = io.NopCloser(bytes.NewReader(b))
 	return b
+}
+
+// scopesMissing says which permission the route needs.
+func scopesMissing(scopes []string) string {
+	switch len(scopes) {
+	case 1:
+		return fmt.Sprintf("The \"%s\" permission is needed to do this", scopes[0])
+	case 2:
+		return fmt.Sprintf("The \"%s\" or \"%s\" permission is needed to do this", scopes[0], scopes[1])
+	}
+	return fmt.Sprintf("One of these permissions is needed to do this: %s", strings.Join(scopes, ", "))
 }

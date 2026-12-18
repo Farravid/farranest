@@ -113,11 +113,11 @@ func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
 		cfg := v.Config
 		cfg.ParentIDs = []int64{mid}
 		if _, err := s.Engine.Update(ctx, cfg); err != nil {
-			s.Log.Warn("depender de la máquina", "name", v.Name, "err", err)
+			s.Log.Warn("depending on the machine", "name", v.Name, "err", err)
 			continue
 		}
 		s.Audit.Record(ctx, "sistema", "monitor.update", fmt.Sprintf("monitor:%d", v.ID),
-			fmt.Sprintf("«%s» depende ahora de «%s»: la ruta lleva a esa máquina, y apagada no es una caída", v.Name, machine.Name), nil)
+			fmt.Sprintf("\"%s\" now depends on \"%s\": the route leads to that machine, and a machine that is off is not an outage", v.Name, machine.Name), nil)
 	}
 }
 
@@ -160,8 +160,8 @@ func (s *Server) containerService(ctx context.Context, c *fleet.ContainerView) i
 }
 
 // linkService gives a card the route's address, unless a person chose its
-// link or it already has a public one. A name that says nothing («Web»,
-// «App») takes the route's.
+// link or it already has a public one. A name that says nothing ("Web",
+// "App") takes the route's.
 func (s *Server) linkService(ctx context.Context, id int64, link, label string) bool {
 	row, err := s.loadService(ctx, id)
 	if err != nil || s.serviceEditedByPerson(ctx, id) {
@@ -169,15 +169,15 @@ func (s *Server) linkService(ctx context.Context, id int64, link, label string) 
 	}
 	var why []string
 	if row.URL != link && autoLink(row.URL) {
-		why = append(why, fmt.Sprintf("enlace de %s a %s", row.URL, link))
+		why = append(why, fmt.Sprintf("link from %s to %s", row.URL, link))
 		row.URL = link
 	}
 	if name := trimGeneric(row.Name); name != row.Name {
-		why = append(why, fmt.Sprintf("nombre de «%s» a «%s»", row.Name, name))
+		why = append(why, fmt.Sprintf("name from \"%s\" to \"%s\"", row.Name, name))
 		row.Name = name
 	} else if genericName(row.Name) {
 		name := prettyLabel(label)
-		why = append(why, fmt.Sprintf("nombre de «%s» a «%s»", row.Name, name))
+		why = append(why, fmt.Sprintf("name from \"%s\" to \"%s\"", row.Name, name))
 		row.Name = name
 	}
 	if len(why) == 0 {
@@ -186,7 +186,7 @@ func (s *Server) linkService(ctx context.Context, id int64, link, label string) 
 	if _, err := s.saveService(ctx, &row); err != nil {
 		return false
 	}
-	s.Audit.Record(ctx, "sistema", "service.link", fmt.Sprintf("service:%d", id), "«"+row.Name+"»: "+strings.Join(why, "; ")+" (ruta del proxy)", nil)
+	s.Audit.Record(ctx, "sistema", "service.link", fmt.Sprintf("service:%d", id), fmt.Sprintf("\"%s\": %s (proxy route)", row.Name, joinChanges(why)), nil)
 	return true
 }
 
@@ -216,7 +216,7 @@ var generic = map[string]bool{"web": true, "app": true, "server": true, "fronten
 
 func genericName(n string) bool { return generic[strings.ToLower(strings.TrimSpace(n))] }
 
-// trimGeneric drops a last word that says nothing: «Dawarich App» → «Dawarich».
+// trimGeneric drops a last word that says nothing: "Dawarich App" → "Dawarich".
 func trimGeneric(n string) string {
 	f := strings.Fields(n)
 	if len(f) > 1 && generic[strings.ToLower(f[len(f)-1])] {
@@ -235,9 +235,9 @@ func prettyLabel(label string) string {
 
 // regroupServices tidies the cards earlier versions made, unless a person
 // edited them: a Docker card leaves the group of its compose project
-// («wud», «n8n») for the group of what it does (catalog); names Farranest made up
-// take the app's spelling («Qbittorrent» → «qBittorrent»); and the icon
-// follows the name first («Photon», not the «docker» in photon-docker).
+// ("wud", "n8n") for the group of what it does (catalog); names Farranest made up
+// take the app's spelling ("Qbittorrent" → "qBittorrent"); and the icon
+// follows the name first ("Photon", not the "docker" in photon-docker).
 func (s *Server) regroupServices(ctx context.Context) bool {
 	rows, err := s.Store.DB.QueryContext(ctx, `SELECT `+serviceCols+` FROM services WHERE source<>'manual'`)
 	if err != nil {
@@ -272,19 +272,19 @@ func (s *Server) regroupServices(ctx context.Context) bool {
 		}
 		var why []string
 		if name != r.Name {
-			why = append(why, fmt.Sprintf("nombre de «%s»", r.Name))
+			why = append(why, fmt.Sprintf("name was \"%s\"", r.Name))
 		}
 		if group != r.Group {
-			why = append(why, fmt.Sprintf("grupo de «%s» a «%s»", r.Group, group))
+			why = append(why, fmt.Sprintf("group from \"%s\" to \"%s\"", r.Group, group))
 		}
 		if icon != r.Icon {
-			why = append(why, fmt.Sprintf("icono de «%s» a «%s»", r.Icon, icon))
+			why = append(why, fmt.Sprintf("icon from \"%s\" to \"%s\"", r.Icon, icon))
 		}
 		r.Name, r.Group, r.Icon = name, group, icon
 		if _, err := s.saveService(ctx, &r); err != nil {
 			continue
 		}
-		s.Audit.Record(ctx, "sistema", "service.regroup", fmt.Sprintf("service:%d", r.ID), "«"+name+"»: "+strings.Join(why, ", "), nil)
+		s.Audit.Record(ctx, "sistema", "service.regroup", fmt.Sprintf("service:%d", r.ID), fmt.Sprintf("\"%s\" updated: %s", name, joinChanges(why)), nil)
 		changed = true
 	}
 	return changed
@@ -293,7 +293,7 @@ func (s *Server) regroupServices(ctx context.Context) bool {
 // linkedContainer is the container behind a route: the one the adapter
 // names (Traefik's @docker service, a label adapter), else routeContainer's
 // guess from the upstream. Traefik names a compose container's service after
-// the compose service, alone or as «service-project», not after the
+// the compose service, alone or as "service-project", not after the
 // container, so those count too.
 func linkedContainer(rt discovery.ProxyRoute, label string, cs []fleet.ContainerView) *fleet.ContainerView {
 	if n := rt.Container; n != "" {
@@ -312,7 +312,7 @@ func linkedContainer(rt discovery.ProxyRoute, label string, cs []fleet.Container
 }
 
 // routeContainer finds the container a reverse_proxy upstream reaches on the
-// proxy's own host. label is the route's first DNS label («sonarr»).
+// proxy's own host. label is the route's first DNS label ("sonarr").
 //   - A port on the host (127.0.0.1:8989): the container that publishes it.
 //     When that container lends its network to others (gluetun), the one
 //     among them that exposes the port, or that the route is named after.

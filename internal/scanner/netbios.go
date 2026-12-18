@@ -26,10 +26,10 @@ func NetBIOSStatusRequest(id uint16) []byte {
 // node status response.
 func ParseNetBIOSStatus(b []byte, id uint16) (string, error) {
 	if len(b) < 12 || binary.BigEndian.Uint16(b[0:2]) != id || b[2]&0x80 == 0 {
-		return "", errors.New("netbios: respuesta no válida")
+		return "", errors.New("netbios: invalid response")
 	}
 	if binary.BigEndian.Uint16(b[6:8]) == 0 {
-		return "", errors.New("netbios: sin respuestas")
+		return "", errors.New("netbios: no responses")
 	}
 	off := 12
 	// Answer name: a length-prefixed label sequence or a compression pointer.
@@ -65,5 +65,5 @@ func ParseNetBIOSStatus(b []byte, id uint16) (string, error) {
 			return name, nil
 		}
 	}
-	return "", errors.New("netbios: sin nombre de equipo")
+	return "", errors.New("netbios: no host name")
 }

@@ -155,7 +155,7 @@ func (d *Docker) Discover(ctx context.Context) ([]Candidate, error) {
 			// Farranest checks that the port takes connections.
 			u = fmt.Sprintf("http://%s:%d", host, other)
 			if check, noCheck = checkTarget("tcp", other, c.Ports); check != "" {
-				noCheck = fmt.Sprintf("Sin comprobación HTTP: el puerto %d no es de una web. Se comprueba que acepta conexiones (TCP) y lo vigila el monitor del contenedor.", other)
+				noCheck = fmt.Sprintf("No HTTP check: port %d is not a web port. Farranest checks that it accepts connections (TCP) and the container monitor watches it.", other)
 			}
 		}
 		if u == "" && l["farranest.name"] == "" {
@@ -288,7 +288,7 @@ func checkTarget(scheme string, port int, ports []dockerapi.Port) (check, noChec
 	if bound != "" {
 		return fmt.Sprintf("%s://%s", scheme, net.JoinHostPort(bound, strconv.Itoa(port))), ""
 	}
-	return "", fmt.Sprintf("Sin comprobación HTTP: el puerto %d solo está publicado en %s del host y Farranest, desde su contenedor, no llega ahí. Lo vigila el monitor del contenedor (estado, salud, reinicios y memoria).", port, loopback)
+	return "", fmt.Sprintf("No HTTP check: port %d is published only on %s of the host, and Farranest, from its container, cannot reach it there. The container monitor watches it (state, health, restarts and memory).", port, loopback)
 }
 
 func firstOr(s []string, def string) string {
@@ -430,11 +430,11 @@ func (r *Runner) enabled(kind string, on bool, endpoint string) bool {
 func (r *Runner) Destinations() []outbound.Destination {
 	d := r.Settings.Get().Discovery
 	out := []outbound.Destination{
-		{ID: "discovery:docker", Destination: outbound.Host(strings.Replace(d.Docker.Endpoint, "tcp://", "http://", 1)), Purpose: "Leer los contenedores de Docker (solo lectura, vía proxy de socket)", Module: "home", Enabled: d.Docker.Enabled},
+		{ID: "discovery:docker", Destination: outbound.Host(strings.Replace(d.Docker.Endpoint, "tcp://", "http://", 1)), Purpose: "Read Docker containers (read-only, through a socket proxy)", Module: "home", Enabled: d.Docker.Enabled},
 	}
 	for _, k := range []proxy.Kind{proxy.TraefikAPI, proxy.NPM} {
 		if c := d.Proxy(string(k)); c.Endpoint != "" {
-			out = append(out, outbound.Destination{ID: "discovery:" + string(k), Destination: outbound.Host(c.Endpoint), Purpose: "Leer las rutas del proxy inverso (" + string(k) + ")", Module: "home", Enabled: c.Enabled})
+			out = append(out, outbound.Destination{ID: "discovery:" + string(k), Destination: outbound.Host(c.Endpoint), Purpose: fmt.Sprintf("Read the reverse proxy routes (%s)", k), Module: "home", Enabled: c.Enabled})
 		}
 	}
 	return out

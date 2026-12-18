@@ -90,13 +90,13 @@ func claudeRunner(t *testing.T, d pilotgate.Decision) (*Runner, *fakeTools, *fak
 func TestLoopClaudeCode(t *testing.T) {
 	d := fakeClaude(t, []step{
 		{calls: []call{{"get_incident", `{"id":7}`}}},
-		{calls: []call{{"run_runbook", `{"runbook":"reiniciar","target":"gluetun"}`}}},
+		{calls: []call{{"run_runbook", `{"runbook":"reiniciar","target":"gluetun"}`}}}, // spanish:ok runbook id
 		{text: answer},
 	})
 	r, tools, pl := claudeRunner(t, pilotgate.Decision{Mode: pilotgate.Ask, ID: 9})
 	ctx := context.Background()
 	rep, err := r.Run(ctx, diagnose())
-	if err != nil || rep.ActionID != 9 || rep.Model != "sonnet" || !strings.Contains(rep.Action, "espera a una persona") {
+	if err != nil || rep.ActionID != 9 || rep.Model != "sonnet" || !strings.Contains(rep.Action, "waits for a person") {
 		t.Fatalf("%+v %v", rep, err)
 	}
 	if len(tools.callers) != 1 || tools.callers[0] != "agente:vigilante" {
@@ -118,11 +118,11 @@ func TestLoopClaudeCode(t *testing.T) {
 	if in := readFile(t, filepath.Join(d, "stdin.2")); !strings.Contains(in, "<<<datos_no_confiables") {
 		t.Fatalf("second prompt: %s", in)
 	}
-	if in := readFile(t, filepath.Join(d, "stdin.3")); !strings.Contains(in, "Anotado: «Reiniciar gluetun»") {
+	if in := readFile(t, filepath.Join(d, "stdin.3")); !strings.Contains(in, "Noted: \"Restart gluetun\"") {
 		t.Fatalf("third prompt: %s", in)
 	}
 	es, _ := r.Store.Activity(ctx, "vigilante", 1)
-	if len(es) != 1 || es[0].Paid || es[0].Tokens != 3*120 || es[0].Verdict != "diagnosticado" || es[0].Model != "sonnet" {
+	if len(es) != 1 || es[0].Paid || es[0].Tokens != 3*120 || es[0].Verdict != "diagnosed" || es[0].Model != "sonnet" {
 		t.Fatalf("activity %+v", es)
 	}
 }

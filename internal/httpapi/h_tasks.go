@@ -14,23 +14,23 @@ import (
 	"github.com/farravid/farranest/internal/fleet"
 )
 
-// Farranest's own tasks (ARCHITECTURE.md, «Tareas»). What runs as root on a
+// Farranest's own tasks (ARCHITECTURE.md). What runs as root on a
 // machine (creating a task, changing its script, restoring a version,
 // deleting it) waits for a person when an API key asks; schedule, title and
 // on/off don't.
 
 func (s *Server) taskRoutes() []Route {
 	return []Route{
-		r("GET", "/tasks", "Tareas", "tasksList", "Tareas de Farranest de todas las máquinas (sin el script; machine= filtra)", "read").with(s.tasksList).io("", "[]Task"),
-		r("GET", "/tasks/{id}", "Tareas", "tasksGet", "Una tarea con su script y sus versiones", "admin").with(s.tasksGet).io("", "TaskDetail"),
-		r("GET", "/tasks/{id}/versions/{version}", "Tareas", "tasksVersion", "Una versión guardada de una tarea, con su script", "admin").with(s.tasksVersion).io("", "Object"),
-		r("POST", "/tasks", "Tareas", "tasksCreate", "Crea una tarea en una máquina (con una clave, espera aprobación solo si su plan de copia puede borrar copias)", "admin").acts().destructiveWhen(s.losesBackups("tasksCreate")).with(s.tasksCreate).io("TaskInput", "Task"),
-		r("PUT", "/tasks/{id}", "Tareas", "tasksUpdate", "Cambia título, tipo, horario, tiempo límite, dependencias o si está activa (el script no cambia)", "admin").acts().with(s.tasksUpdate).io("TaskInput", "Task"),
-		r("PUT", "/tasks/{id}/script", "Tareas", "tasksScript", "Cambia la tarea entera, script o plan de copia incluidos (con una clave, espera aprobación solo si el plan puede borrar copias)", "admin").acts().destructiveWhen(s.losesBackups("tasksScript")).with(s.tasksScript).io("TaskInput", "Task"),
-		r("POST", "/tasks/{id}/versions/{version}/restore", "Tareas", "tasksRestore", "Vuelve a una versión guardada (con una clave, espera aprobación solo si su plan puede borrar copias)", "admin").acts().destructiveWhen(s.losesBackups("tasksRestore")).with(s.tasksRestore).io("", "Task"),
-		r("DELETE", "/tasks/{id}", "Tareas", "tasksDelete", "Borra una tarea: el agente la para y borra sus ficheros (con una clave, espera aprobación)", "admin").acts().destructive().with(s.tasksDelete).io("", "Object"),
-		r("POST", "/tasks/{id}/run", "Tareas", "tasksRun", "Lanza una tarea ahora", "restart").acts().with(s.tasksRun).io("", "Object"),
-		r("GET", "/jobs/{id}/adopt", "Tareas", "jobsAdopt", "Propuesta de tarea de Farranest que sustituiría a una unidad hecha a mano: con timer, con .path o al arrancar (solo lee; créala con POST /tasks)", "admin").with(s.jobsAdopt).io("", "TaskInput"),
+		r("GET", "/tasks", "Tasks", "tasksList", "Farranest tasks of every machine (without the script; machine= filters)", "read").with(s.tasksList).io("", "[]Task"),
+		r("GET", "/tasks/{id}", "Tasks", "tasksGet", "A task with its script and versions", "admin").with(s.tasksGet).io("", "TaskDetail"),
+		r("GET", "/tasks/{id}/versions/{version}", "Tasks", "tasksVersion", "A saved version of a task, with its script", "admin").with(s.tasksVersion).io("", "Object"),
+		r("POST", "/tasks", "Tasks", "tasksCreate", "Creates a task on a machine (with a key, waits for approval only if its backup plan can delete backups)", "admin").acts().destructiveWhen(s.losesBackups("tasksCreate")).with(s.tasksCreate).io("TaskInput", "Task"),
+		r("PUT", "/tasks/{id}", "Tasks", "tasksUpdate", "Changes title, type, schedule, timeout, dependencies or whether it is enabled (the script does not change)", "admin").acts().with(s.tasksUpdate).io("TaskInput", "Task"),
+		r("PUT", "/tasks/{id}/script", "Tasks", "tasksScript", "Changes the whole task, script or backup plan included (with a key, waits for approval only if the plan can delete backups)", "admin").acts().destructiveWhen(s.losesBackups("tasksScript")).with(s.tasksScript).io("TaskInput", "Task"),
+		r("POST", "/tasks/{id}/versions/{version}/restore", "Tasks", "tasksRestore", "Goes back to a saved version (with a key, waits for approval only if its plan can delete backups)", "admin").acts().destructiveWhen(s.losesBackups("tasksRestore")).with(s.tasksRestore).io("", "Task"),
+		r("DELETE", "/tasks/{id}", "Tasks", "tasksDelete", "Deletes a task: the agent stops it and removes its files (with a key, waits for approval)", "admin").acts().destructive().with(s.tasksDelete).io("", "Object"),
+		r("POST", "/tasks/{id}/run", "Tasks", "tasksRun", "Runs a task now", "restart").acts().with(s.tasksRun).io("", "Object"),
+		r("GET", "/jobs/{id}/adopt", "Tasks", "jobsAdopt", "Proposal of a Farranest task that would replace a hand-made unit: with a timer, a .path or at boot (read-only; create it with POST /tasks)", "admin").with(s.jobsAdopt).io("", "TaskInput"),
 	}
 }
 
@@ -45,7 +45,7 @@ func (s *Server) taskErr(w http.ResponseWriter, err error) {
 	case errors.As(err, &inv):
 		writeErr(w, 400, "invalid_task", inv.Msg)
 	case errors.Is(err, fleet.ErrTaskExists):
-		writeErr(w, 409, "task_exists", "Esa máquina ya tiene una tarea con ese nombre")
+		writeErr(w, 409, "task_exists", "That machine already has a task with that name")
 	default:
 		s.fleetErr(w, err)
 	}
@@ -294,7 +294,7 @@ func (s *Server) requestedTask(ctx context.Context, op string, id int64, r *http
 		if sc, err := s.Fleet.PlanScript(ctx, m, want.Plan); err == nil {
 			want.Script = sc
 		} else {
-			want.Script = "# El plan no vale: " + err.Error()
+			want.Script = "# The plan is not valid: " + err.Error()
 		}
 	}
 	return want, now
@@ -304,20 +304,20 @@ func (s *Server) describeTask(ctx context.Context, op string, id int64, r *http.
 	want, now := s.requestedTask(ctx, op, id, r, body)
 	switch {
 	case op == "tasksCreate" && want != nil:
-		name := fmt.Sprintf("la máquina %d", want.MachineID)
+		name := fmt.Sprintf("machine %d", want.MachineID)
 		if m, ok := s.Fleet.Machine(want.MachineID); ok {
 			name = m.Name
 		}
 		if want.Replaces != "" {
-			return fmt.Sprintf("pasar a Farranest «%s» en %s: la tarea sustituye a %s, cuyo timer se para (%s)", want.Title, name, want.Replaces, want.Schedule)
+			return fmt.Sprintf("move \"%s\" on %s to Farranest: the task replaces %s, whose timer is stopped (%s)", want.Title, name, want.Replaces, want.Schedule)
 		}
-		return fmt.Sprintf("crear en %s la tarea «%s», que ejecuta un script como root (%s)", name, want.Title, want.Schedule)
+		return fmt.Sprintf("create the task \"%s\" on %s, which runs a script as root (%s)", want.Title, name, want.Schedule)
 	case op == "tasksDelete" && now != nil:
-		return fmt.Sprintf("borrar la tarea «%s» de %s", now.Title, now.MachineName)
+		return fmt.Sprintf("delete the task \"%s\" from %s", now.Title, now.MachineName)
 	case op == "tasksRestore" && now != nil:
-		return fmt.Sprintf("devolver la tarea «%s» de %s a la versión %s, script incluido", now.Title, now.MachineName, r.PathValue("version"))
+		return fmt.Sprintf("restore the task \"%s\" from %s to version %s, script included", now.Title, now.MachineName, r.PathValue("version"))
 	case now != nil:
-		return fmt.Sprintf("cambiar la tarea «%s» de %s, script incluido (corre como root)", now.Title, now.MachineName)
+		return fmt.Sprintf("change the task \"%s\" from %s, script included (runs as root)", now.Title, now.MachineName)
 	}
 	return ""
 }
@@ -345,8 +345,8 @@ func (s *Server) approvalDetail(ctx context.Context, rt Route, r *http.Request, 
 	return head + LineDiff(old, want.Script)
 }
 
-// LineDiff is a line diff of two texts: «- » removed, «+ » added, «  » kept,
-// with long unchanged stretches folded to «  …». Texts over 3000 lines are
+// LineDiff is a line diff of two texts: "- " removed, "+ " added, "  " kept,
+// with long unchanged stretches folded to "  …". Texts over 3000 lines are
 // shown whole, as additions.
 func LineDiff(a, b string) string {
 	x, y := strings.Split(a, "\n"), strings.Split(b, "\n")

@@ -110,11 +110,11 @@ func TestReopenedLoadIncidentThatLastsIsAnnouncedAgain(t *testing.T) {
 	l.cool(10)
 	l.hot(6 * 60)
 	got := l.notices()
-	if len(got) != 3 || !strings.HasPrefix(got[2], "Umbral crítico") {
+	if len(got) != 3 || !strings.HasPrefix(got[2], "Critical threshold") {
 		t.Fatalf("a 6 h outage after a short silent reopen must be announced: %v", got)
 	}
 	l.cool(1)
-	if got = l.notices(); len(got) != 4 || !strings.HasPrefix(got[3], "Vuelve") {
+	if got = l.notices(); len(got) != 4 || !strings.HasPrefix(got[3], "Back to normal") {
 		t.Fatalf("and its recovery: %v", got)
 	}
 }

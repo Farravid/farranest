@@ -37,19 +37,19 @@ func fixture() Facts {
 	}
 	caddy := ctr("caddy", "caddy:2.10", "network", proxyNet("172.20.0.2"))
 	caddy.Ports = []string{"443/tcp"}
-	immich := ctr("immich-server", "ghcr.io/immich-app/immich-server:v2.2.3", "fotos", proxyNet("172.20.0.5"),
-		agentproto.ContainerNet{Name: "fotos_default", Driver: "bridge", IP: "172.21.0.2"})
+	immich := ctr("immich-server", "ghcr.io/immich-app/immich-server:v2.2.3", "photos", proxyNet("172.20.0.5"),
+		agentproto.ContainerNet{Name: "photos_default", Driver: "bridge", IP: "172.21.0.2"})
 	immich.Labels = map[string]string{"com.docker.compose.depends_on": "database:service_started:false"}
 	immich.EnvHints = []agentproto.EnvHint{{Key: "DB_HOSTNAME", Value: "immich-postgres"}, {Key: "REDIS_HOSTNAME", Value: "immich-redis:6379"}}
 	immich.MonitorID = ip(10)
-	pg := ctr("immich-postgres", "postgres:16.4", "fotos", agentproto.ContainerNet{Name: "fotos_default", Driver: "bridge", IP: "172.21.0.3", Aliases: []string{"database"}})
+	pg := ctr("immich-postgres", "postgres:16.4", "photos", agentproto.ContainerNet{Name: "photos_default", Driver: "bridge", IP: "172.21.0.3", Aliases: []string{"database"}})
 	pg.MonitorID = ip(11)
-	redis := ctr("immich-redis", "redis:7.4", "fotos", agentproto.ContainerNet{Name: "fotos_default", Driver: "bridge", IP: "172.21.0.4"})
-	gluetun := ctr("gluetun", "qmcgaw/gluetun:v3.40", "multimedia", agentproto.ContainerNet{Name: "multimedia_default", Driver: "bridge"})
+	redis := ctr("immich-redis", "redis:7.4", "photos", agentproto.ContainerNet{Name: "photos_default", Driver: "bridge", IP: "172.21.0.4"})
+	gluetun := ctr("gluetun", "qmcgaw/gluetun:v3.40", "media", agentproto.ContainerNet{Name: "media_default", Driver: "bridge"})
 	gluetun.Ports = []string{"8080/tcp"}
-	qbit := ctr("qbittorrent", "lscr.io/linuxserver/qbittorrent:5.1.2", "multimedia")
+	qbit := ctr("qbittorrent", "lscr.io/linuxserver/qbittorrent:5.1.2", "media")
 	qbit.NetworkMode = "container:gluetun"
-	ha := ctr("homeassistant", "ghcr.io/home-assistant/home-assistant:2026.11", "domotica")
+	ha := ctr("homeassistant", "ghcr.io/home-assistant/home-assistant:2026.11", "automation")
 	ha.NetworkMode = "host"
 	ha.ExposedPorts = []string{"8123/tcp"}
 	stopped := ctr("speedtest", "speedtest:1", "tools", proxyNet("172.20.0.9"))
@@ -64,11 +64,11 @@ func fixture() Facts {
 			{MAC: "3c:a6:2f:41:8e:10", IP: "192.168.1.1", Name: "Router", Vendor: "AVM", Online: true},
 			{MAC: "9c:6b:00:31:5a:10", IP: "192.168.1.10", Hostname: "atlas.local", Online: true},
 			{MAC: "00:11:32:9a:bc:01", IP: "192.168.1.11", Hostname: "nas.local", Vendor: "Synology", Online: true},
-			{MAC: "48:a6:b8:0e:71:30", IP: "192.168.1.30", Name: "Sonos salón", Online: false, LastSeen: t0.Add(-time.Hour), Group: "Multimedia"},
+			{MAC: "48:a6:b8:0e:71:30", IP: "192.168.1.30", Name: "Sonos living room", Online: false, LastSeen: t0.Add(-time.Hour), Group: "Media"},
 		},
 		Subnets: []string{"192.168.1.0/24"},
 		Routes: []discovery.ProxyRoute{
-			{Route: proxy.Route{Host: "fotos.home.arpa", Upstream: "immich-server:2283"}, Kind: proxy.Caddyfile},
+			{Route: proxy.Route{Host: "photos.home.arpa", Upstream: "immich-server:2283"}, Kind: proxy.Caddyfile},
 			{Route: proxy.Route{Host: "qbit.home.arpa", Upstream: "gluetun:8080"}, Kind: proxy.Caddyfile},
 			{Route: proxy.Route{Host: "ha.home.arpa", Upstream: "192.168.1.10:8123"}, Kind: proxy.Caddyfile},
 			{Route: proxy.Route{Host: "ollama.home.arpa", Upstream: "host.docker.internal:11434"}, Kind: proxy.Caddyfile},
@@ -77,10 +77,10 @@ func fixture() Facts {
 			{Route: proxy.Route{Host: "db.home.arpa", Upstream: "database:5432"}, Kind: proxy.Caddyfile},
 		},
 		Services: []InicioService{
-			{ID: 1, Name: "Immich", URL: "https://fotos.home.arpa", Source: discovery.ProxySource, SourceRef: "fotos.home.arpa", MonitorID: ip(20)},
+			{ID: 1, Name: "Immich", URL: "https://photos.home.arpa", Source: discovery.ProxySource, SourceRef: "photos.home.arpa", MonitorID: ip(20)},
 			{ID: 2, Name: "UniFi", URL: "https://unifi.home.arpa:8443", Source: "manual", MonitorID: ip(21)},
 		},
-		Monitors: map[int64]Monitor{10: {ID: 10, Status: "up"}, 11: {ID: 11, Status: "down", Message: "conexión rechazada"}, 20: {ID: 20, Status: "degraded"}, 21: {ID: 21, Status: "up"}},
+		Monitors: map[int64]Monitor{10: {ID: 10, Status: "up"}, 11: {ID: 11, Status: "down", Message: "connection refused"}, 20: {ID: 20, Status: "degraded"}, 21: {ID: 21, Status: "up"}},
 	}
 }
 
@@ -134,7 +134,7 @@ func TestBuild(t *testing.T) {
 	mustEdge("hosts:machine:1>net:1:proxy")
 	mustEdge("member:net:1:proxy>ctr:1:immich-server")
 	// Intermittent machine.
-	if tr := mustNode("machine:2"); tr.Status != "off" || !strings.Contains(*tr.StatusText, "a ratos") {
+	if tr := mustNode("machine:2"); tr.Status != "off" || !strings.Contains(*tr.StatusText, "now and then") {
 		t.Fatalf("torre %+v", tr)
 	}
 	// VPN by network_mode, and the rule edge to internet.
@@ -151,8 +151,8 @@ func TestBuild(t *testing.T) {
 		t.Fatalf("references %+v", ref)
 	}
 	// Routes: by name, by alias, by published port, host network, unit, device, unresolved.
-	mustEdge("proxies:ctr:1:caddy>route:fotos.home.arpa")
-	mustEdge("routes_to:route:fotos.home.arpa>ctr:1:immich-server")
+	mustEdge("proxies:ctr:1:caddy>route:photos.home.arpa")
+	mustEdge("routes_to:route:photos.home.arpa>ctr:1:immich-server")
 	mustEdge("routes_to:route:qbit.home.arpa>ctr:1:gluetun")
 	mustEdge("routes_to:route:ha.home.arpa>ctr:1:homeassistant")
 	mustEdge("routes_to:route:ollama.home.arpa>unit:1:ollama.service")
@@ -165,13 +165,13 @@ func TestBuild(t *testing.T) {
 	if pg := mustNode("ctr:1:immich-postgres"); pg.Status != "down" {
 		t.Fatalf("postgres status %s", pg.Status)
 	}
-	if f := mustNode("route:fotos.home.arpa"); f.Status != "degraded" || f.Props["serviceId"] != int64(1) {
+	if f := mustNode("route:photos.home.arpa"); f.Status != "degraded" || f.Props["serviceId"] != int64(1) {
 		t.Fatalf("route status %+v", f)
 	}
 	if s := mustNode("ctr:1:speedtest"); s.Status != "down" {
 		t.Fatalf("stopped container %s", s.Status)
 	}
-	if d := mustNode("dev:48:a6:b8:0e:71:30"); d.Status != "off" || d.Zone == nil || *d.Zone != "group:Multimedia" {
+	if d := mustNode("dev:48:a6:b8:0e:71:30"); d.Status != "off" || d.Zone == nil || *d.Zone != "group:Media" {
 		t.Fatalf("device %+v", d)
 	}
 	// A service with nothing to attach to gets its own node.
@@ -183,7 +183,7 @@ func TestBuild(t *testing.T) {
 		t.Fatal("unit without ports drawn")
 	}
 	// Fact zones from compose projects.
-	if z := mustNode("ctr:1:immich-redis").Zone; z == nil || *z != "project:1:fotos" {
+	if z := mustNode("ctr:1:immich-redis").Zone; z == nil || *z != "project:1:photos" {
 		t.Fatalf("zone %v", z)
 	}
 	// Every node and edge says where it comes from.
@@ -233,7 +233,7 @@ func keysE(m map[string]Edge) []string {
 func TestImpact(t *testing.T) {
 	g := Build(fixture())
 	got := strings.Join(impact(g, "ctr:1:immich-postgres"), ",")
-	for _, want := range []string{"ctr:1:immich-server", "route:fotos.home.arpa", "route:db.home.arpa"} {
+	for _, want := range []string{"ctr:1:immich-server", "route:photos.home.arpa", "route:db.home.arpa"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("impact of postgres %s lacks %s", got, want)
 		}
@@ -244,7 +244,7 @@ func TestImpact(t *testing.T) {
 	}
 	// A machine takes down everything on it.
 	got = strings.Join(impact(g, "machine:1"), ",")
-	if !strings.Contains(got, "ctr:1:caddy") || !strings.Contains(got, "route:fotos.home.arpa") || !strings.Contains(got, "unit:1:ollama.service") {
+	if !strings.Contains(got, "ctr:1:caddy") || !strings.Contains(got, "route:photos.home.arpa") || !strings.Contains(got, "unit:1:ollama.service") {
 		t.Fatalf("impact of atlas %s", got)
 	}
 	if strings.Contains(got, "internet") {
@@ -361,7 +361,7 @@ func TestRoutesAndSince(t *testing.T) {
 		h := r.Handler
 		mux.HandleFunc(r.Method+" "+r.Path, func(w http.ResponseWriter, req *http.Request) { h(w, req, caller.Caller{Actor: "sam"}) })
 	}
-	for _, id := range []string{"lan:192.168.1.0/24", "ctr:1:immich-postgres", "route:fotos.home.arpa"} {
+	for _, id := range []string{"lan:192.168.1.0/24", "ctr:1:immich-postgres", "route:photos.home.arpa"} {
 		req := httptest.NewRequest("GET", "/api/v1/homelab/nodes/"+strings.ReplaceAll(strings.ReplaceAll(id, ":", "%3A"), "/", "%2F"), nil)
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)

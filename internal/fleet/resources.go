@@ -46,7 +46,7 @@ func (h *hostDocker) Snapshot(ctx context.Context) ([]agentproto.Container, erro
 }
 func (h *hostDocker) Action(ctx context.Context, id, action string) error {
 	if h.ops == nil {
-		return errors.New("este host no tiene proxy de acciones (FARRANEST_DOCKER_OPS_HOST vacío o modo solo lectura)")
+		return errors.New("This host has no actions proxy (FARRANEST_DOCKER_OPS_HOST is empty or read-only mode)")
 	}
 	return h.ops.Action(ctx, id, action)
 }
@@ -75,7 +75,7 @@ func (f *Fleet) hostLoop(ctx context.Context) {
 		list, err := f.Host.Snapshot(c)
 		cancel()
 		if err != nil {
-			f.Log.Debug("docker del host", "err", err)
+			f.Log.Debug("host docker", "err", err)
 		} else if id := f.LocalID(); id != 0 {
 			f.mu.Lock()
 			if m := f.ms[id]; m != nil && m.peer == nil && m.version == "" {
@@ -104,11 +104,11 @@ func (f *Fleet) ensureLocal(ctx context.Context) {
 		host, _ = os.Hostname()
 	}
 	if host == "" {
-		host = "este host"
+		host = "this host"
 	}
 	m := &mstate{name: host, hostname: host, os: "linux", chassis: "server", power: "always", local: true, approval: "approved"}
 	if err := f.create(ctx, m); err != nil {
-		f.Log.Warn("máquina local", "err", err)
+		f.Log.Warn("local machine", "err", err)
 		return
 	}
 	f.mu.Lock()
@@ -179,8 +179,8 @@ type forgetItem struct {
 	MonitorID int64  `json:"monitorId"`
 }
 
-// incorporate gives every new container a monitor (principle «Farranest se
-// configura solo») and records one grouped review item per snapshot. A
+// incorporate gives every new container a monitor (the principle "Farranest
+// sets itself up") and records one grouped review item per snapshot. A
 // container that is already stopped when first seen is most likely a one-shot
 // job: its monitor starts paused, and the summary says so.
 func (f *Fleet) incorporate(ctx context.Context, id int64, machine string, local bool, list []agentproto.Container) {
@@ -204,10 +204,10 @@ func (f *Fleet) incorporate(ctx context.Context, id int64, machine string, local
 				return
 			}
 		}
-		v, err := f.Engine.Create(ctx, uptime.Config{Name: c.Name + " (contenedor)", Type: "docker", Target: c.Name, MachineID: id,
+		v, err := f.Engine.Create(ctx, uptime.Config{Name: c.Name + " (container)", Type: "docker", Target: c.Name, MachineID: id,
 			Interval: 60, Timeout: 10, Retries: 3, RetryInterval: 15, Notify: true, ParentIDs: []int64{parent}})
 		if err != nil {
-			f.Log.Warn("monitor de contenedor", "container", c.Name, "err", err)
+			f.Log.Warn("container monitor", "container", c.Name, "err", err)
 			continue
 		}
 		if c.State != "running" {
@@ -221,19 +221,19 @@ func (f *Fleet) incorporate(ctx context.Context, id int64, machine string, local
 	if len(items) == 0 {
 		return
 	}
-	title := fmt.Sprintf("Contenedor «%s» vigilado", names[0])
+	title := fmt.Sprintf("Container \"%s\" watched", names[0])
 	var rid any = items[0].Ref
 	if len(items) > 1 {
-		title = fmt.Sprintf("%d contenedores vigilados en %s", len(items), machine)
+		title = fmt.Sprintf("%d containers watched on %s", len(items), machine)
 		rid = id
 	}
 	shown := names
 	if len(shown) > 6 {
 		shown = append(append([]string{}, shown[:6]...), "…")
 	}
-	summary := "Avisa si se para, se reinicia en bucle o se queda sin memoria: " + strings.Join(shown, ", ") + "."
+	summary := fmt.Sprintf("Alerts if one stops, restarts in a loop or runs out of memory: %s.", strings.Join(shown, ", "))
 	if len(paused) > 0 {
-		summary += " Ya estaban parados al detectarlos y su monitor empieza en pausa: " + strings.Join(paused, ", ") + "."
+		summary = fmt.Sprintf("Alerts if one stops, restarts in a loop or runs out of memory: %s. These were already stopped when found, so their monitors start paused: %s.", strings.Join(shown, ", "), strings.Join(paused, ", "))
 	}
 	f.Review.Added(ctx, "container", rid, title, summary, review.NewAction("container.forget", map[string]any{"items": items}))
 	f.Audit.Record(ctx, "sistema", "container.incorporate", fmt.Sprintf("machine:%d", id), title, nil)
@@ -476,7 +476,9 @@ func (f *Fleet) linkedMonitors(t target) []int64 {
 	return ids
 }
 
-const stoppedWindow = "parado a mano"
+// stoppedWindowLegacy is the name earlier versions gave the window; windows
+// already stored under it are still closed.
+const stoppedWindowLegacy = "parado a mano" // spanish:ok maintenance window name stored in the DB
 
 // ContainerAction starts, stops or restarts a container, inside a short
 // maintenance window for its monitors, and checks the result afterwards.
@@ -503,8 +505,8 @@ func (f *Fleet) ContainerAction(ctx context.Context, id, action, actor string) (
 	}
 	var window int64
 	if len(mons) > 0 {
-		w := uptime.Window{Name: t.name + ": " + map[string]string{"start": "arranque", "restart": "reinicio", "stop": stoppedWindow}[action],
-			MonitorIDs: mons, StartsAt: now, EndsAt: now.Add(3 * time.Minute), Reason: "Acción de " + actor, CreatedBy: actor}
+		w := uptime.Window{Name: windowName(action, t.name),
+			MonitorIDs: mons, StartsAt: now, EndsAt: now.Add(3 * time.Minute), Reason: fmt.Sprintf("Action by %s", actor), CreatedBy: actor}
 		if action == "stop" {
 			w.EndsAt = now.Add(7 * 24 * time.Hour)
 		}
@@ -519,26 +521,47 @@ func (f *Fleet) ContainerAction(ctx context.Context, id, action, actor string) (
 		if window != 0 {
 			f.Engine.CloseWindow(ctx, window)
 		}
-		f.Audit.Record(ctx, actor, "container."+action, "container:"+containerRef(t.mid, t.name), fmt.Sprintf("Falló al %s «%s»: %v", verb(action), t.name, err), nil)
+		f.Audit.Record(ctx, actor, "container."+action, "container:"+containerRef(t.mid, t.name), failedAction(action, t.name, err), nil)
 		return ActionResult{}, err
 	}
 	res := f.verify(ctx, t, action)
 	if window != 0 && action != "stop" {
 		f.Engine.CloseWindow(ctx, window)
 	}
-	summary := fmt.Sprintf("%s «%s»", strings.ToUpper(verb(action)[:1])+verb(action)[1:], t.name)
-	if res.Verified {
-		summary += ": comprobado"
-	} else {
-		summary += ": " + res.Message
-	}
+	summary := doneAction(action, t.name, res.Message)
 	f.Audit.Record(ctx, actor, "container."+action, "container:"+containerRef(t.mid, t.name), summary, nil)
 	f.Hub.Publish("container", map[string]any{"id": containerRef(t.mid, t.name)})
 	return res, nil
 }
 
-func verb(a string) string {
-	return map[string]string{"start": "arrancar", "stop": "parar", "restart": "reiniciar"}[a]
+func windowName(action, name string) string {
+	switch action {
+	case "start":
+		return fmt.Sprintf("%s: start", name)
+	case "restart":
+		return fmt.Sprintf("%s: restart", name)
+	}
+	return fmt.Sprintf("%s: stopped by hand", name)
+}
+
+func failedAction(action, name string, err error) string {
+	switch action {
+	case "start":
+		return fmt.Sprintf("Failed to start \"%s\": %v", name, err)
+	case "stop":
+		return fmt.Sprintf("Failed to stop \"%s\": %v", name, err)
+	}
+	return fmt.Sprintf("Failed to restart \"%s\": %v", name, err)
+}
+
+func doneAction(action, name, result string) string {
+	switch action {
+	case "start":
+		return fmt.Sprintf("Started \"%s\": %s", name, result)
+	case "stop":
+		return fmt.Sprintf("Stopped \"%s\": %s", name, result)
+	}
+	return fmt.Sprintf("Restarted \"%s\": %s", name, result)
 }
 
 func (f *Fleet) closeStoppedWindows(ctx context.Context, name string) {
@@ -547,7 +570,7 @@ func (f *Fleet) closeStoppedWindows(ctx context.Context, name string) {
 		return
 	}
 	for _, w := range ws {
-		if w.Name == name+": "+stoppedWindow {
+		if w.Name == windowName("stop", name) || w.Name == name+": "+stoppedWindowLegacy {
 			f.Engine.CloseWindow(ctx, w.ID)
 		}
 	}
@@ -570,7 +593,7 @@ func (f *Fleet) snapshot(ctx context.Context, t target) ([]agentproto.Container,
 
 func (f *Fleet) verify(ctx context.Context, t target, action string) ActionResult {
 	deadline := f.clock().Add(VerifyTimeout)
-	res := ActionResult{Message: "no se pudo comprobar el estado"}
+	res := ActionResult{Message: "Could not verify the state"}
 	for {
 		c, cancel := context.WithTimeout(ctx, 15*time.Second)
 		list, err := f.snapshot(c, t)
@@ -591,18 +614,18 @@ func (f *Fleet) verify(ctx context.Context, t target, action string) ActionResul
 				}
 				switch {
 				case action == "stop" && ct.State != "running":
-					res.Verified, res.Message = true, "parado"
+					res.Verified, res.Message = true, "Now stopped"
 					return res
 				case action != "stop" && ct.State == "running" && health != "starting" && health != "unhealthy":
-					res.Verified, res.Message = true, "en marcha"
+					res.Verified, res.Message = true, "Now running"
 					if health == "healthy" {
-						res.Message = "en marcha y sano"
+						res.Message = "Now running and healthy"
 					}
 					return res
 				case action != "stop" && health == "unhealthy":
-					res.Message = "en marcha, pero su healthcheck dice que no está sano"
+					res.Message = "Running, but its healthcheck says it is unhealthy"
 				default:
-					res.Message = "estado " + ct.State
+					res.Message = fmt.Sprintf("State: %s", ct.State)
 				}
 			}
 		}
@@ -678,7 +701,7 @@ func (f *Fleet) UnitRestart(ctx context.Context, id int64, name, actor string) (
 		return u, ErrNotRestartable
 	}
 	if _, err := p.Call(ctx, "units.restart", agentproto.UnitArgs{Unit: name}); err != nil {
-		f.Audit.Record(ctx, actor, "unit.restart", fmt.Sprintf("unit:%d:%s", id, name), fmt.Sprintf("Falló al reiniciar %s: %v", name, err), nil)
+		f.Audit.Record(ctx, actor, "unit.restart", fmt.Sprintf("unit:%d:%s", id, name), fmt.Sprintf("Failed to restart %s: %v", name, err), nil)
 		return u, err
 	}
 	if raw, err := p.Call(ctx, "units.status", nil); err == nil {
@@ -692,6 +715,6 @@ func (f *Fleet) UnitRestart(ctx context.Context, id int64, name, actor string) (
 			}
 		}
 	}
-	f.Audit.Record(ctx, actor, "unit.restart", fmt.Sprintf("unit:%d:%s", id, name), "Reinició "+name, nil)
+	f.Audit.Record(ctx, actor, "unit.restart", fmt.Sprintf("unit:%d:%s", id, name), fmt.Sprintf("Restarted %s", name), nil)
 	return u, nil
 }

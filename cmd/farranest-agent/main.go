@@ -39,7 +39,7 @@ func main() {
 		// of install.sh --smart: systemd-run -p User=farranest-agent … farranest-agent smart
 		s := agent.NewSmart()
 		if s == nil {
-			fmt.Fprintln(os.Stderr, "farranest-agent: SMART solo en Linux")
+			fmt.Fprintln(os.Stderr, "farranest-agent: SMART is Linux only")
 			os.Exit(1)
 		}
 		e := json.NewEncoder(os.Stdout)
@@ -63,7 +63,7 @@ func main() {
 			out = p.Collect(context.Background())
 		}
 		if out == nil {
-			fmt.Fprintln(os.Stderr, "farranest-agent: solo en Linux (paquetes: solo con apt)")
+			fmt.Fprintln(os.Stderr, "farranest-agent: Linux only (packages: apt only)")
 			os.Exit(1)
 		}
 		e := json.NewEncoder(os.Stdout)
@@ -72,7 +72,7 @@ func main() {
 		return
 	case "tasks":
 		// Farranest's tasks without a hub, or to test: farranest-agent tasks list,
-		// farranest-agent tasks apply tareas.json (a TasksApplyArgs: the whole set).
+		// farranest-agent tasks apply tasks.json (a TasksApplyArgs: the whole set).
 		if err := tasksCmd(*cfgPath, fs.Args()); err != nil {
 			fmt.Fprintln(os.Stderr, "farranest-agent:", err)
 			os.Exit(1)
@@ -122,7 +122,7 @@ func tasksCmd(cfgPath string, args []string) error {
 	}
 	t := agent.NewTasks(cfg)
 	if t == nil {
-		return fmt.Errorf("las tareas de Farranest solo existen en Linux")
+		return fmt.Errorf("Farranest tasks only exist on Linux")
 	}
 	e := json.NewEncoder(os.Stdout)
 	e.SetIndent("", "  ")
@@ -156,7 +156,7 @@ func tasksCmd(cfgPath string, args []string) error {
 			return err
 		}
 		if len(out.Errors) > 0 {
-			return fmt.Errorf("%d tareas con errores", len(out.Errors))
+			return fmt.Errorf("%d tasks with errors", len(out.Errors))
 		}
 		return nil
 	}

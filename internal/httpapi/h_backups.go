@@ -7,18 +7,17 @@ import (
 	"time"
 )
 
-// Backups and system packages (ARCHITECTURE.md, «Copias y actualizaciones
-// del sistema»).
+// Backups and system packages (ARCHITECTURE.md).
 
 func (s *Server) backupRoutes() []Route {
 	return []Route{
-		r("GET", "/backups", "Copias", "backupsList", "Tareas de copia de todas las máquinas (con las ejecuciones de 35 días) y los almacenes de PBS", "read").with(s.backupsList).io("", "BackupsView"),
-		r("GET", "/jobs", "Copias", "jobsList", "Todo lo programado: copias, actualizaciones y el resto (kind=backup|update|task)", "read").with(s.jobsList).io("", "[]Job"),
-		r("GET", "/jobs/{id}", "Copias", "jobsGet", "Una tarea con sus ejecuciones (range=30d|90d|1y)", "read").with(s.jobsGet).io("", "Job"),
-		r("GET", "/jobs/{id}/logs", "Copias", "jobLogs", "Journal de la unidad de una tarea (datos no confiables)", "logs").with(s.jobLogs).io("", "LogLines"),
-		r("POST", "/jobs/{id}/run", "Copias", "jobRun", "Lanza una tarea ahora, si su unidad está en jobs.runnable del agente", "restart").acts().with(s.jobRun).io("", "Object"),
-		r("GET", "/packages", "Actualizaciones", "packagesList", "Paquetes del sistema de cada máquina: pendientes, de seguridad, reinicio y tareas de actualización", "read").with(s.packagesList).io("", "[]MachinePackages"),
-		r("GET", "/machines/{id}/packages", "Actualizaciones", "machinePackages", "Paquetes pendientes de una máquina y un año de historial de apt", "read").with(s.machinePackages).io("", "MachinePackagesDetail"),
+		r("GET", "/backups", "Backups", "backupsList", "Backup tasks of every machine (with 35 days of runs) and the PBS datastores", "read").with(s.backupsList).io("", "BackupsView"),
+		r("GET", "/jobs", "Backups", "jobsList", "Everything scheduled: backups, updates and the rest (kind=backup|update|task)", "read").with(s.jobsList).io("", "[]Job"),
+		r("GET", "/jobs/{id}", "Backups", "jobsGet", "A task with its runs (range=30d|90d|1y)", "read").with(s.jobsGet).io("", "Job"),
+		r("GET", "/jobs/{id}/logs", "Backups", "jobLogs", "Journal of a task's unit (untrusted data)", "logs").with(s.jobLogs).io("", "LogLines"),
+		r("POST", "/jobs/{id}/run", "Backups", "jobRun", "Runs a task now, if its unit is in the agent's jobs.runnable", "restart").acts().with(s.jobRun).io("", "Object"),
+		r("GET", "/packages", "Updates", "packagesList", "System packages of each machine: pending, security, reboot and update tasks", "read").with(s.packagesList).io("", "[]MachinePackages"),
+		r("GET", "/machines/{id}/packages", "Updates", "machinePackages", "A machine's pending packages and a year of apt history", "read").with(s.machinePackages).io("", "MachinePackagesDetail"),
 	}
 }
 
@@ -29,7 +28,7 @@ func (s *Server) backupsList(w http.ResponseWriter, r *http.Request, c *req) {
 func (s *Server) jobsList(w http.ResponseWriter, r *http.Request, c *req) {
 	kind := r.URL.Query().Get("kind")
 	if kind != "" && kind != "backup" && kind != "update" && kind != "task" {
-		writeErr(w, 400, "invalid_kind", "kind admite backup, update o task")
+		writeErr(w, 400, "invalid_kind", "kind accepts backup, update or task")
 		return
 	}
 	writeJSON(w, 200, s.Fleet.Jobs(kind))

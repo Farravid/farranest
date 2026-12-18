@@ -66,7 +66,7 @@ func (h *hostWorld) Locate(_ context.Context, machine int64, project, wd string,
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.offline {
-		return nil, fmt.Errorf("el agente de la máquina 1 no está conectado")
+		return nil, fmt.Errorf("the agent of machine 1 is not connected")
 	}
 	c, ok := h.files[files[0]]
 	if !ok {
@@ -98,7 +98,7 @@ func (h *hostWorld) WriteFiles(_ context.Context, machine int64, id string, file
 	old := map[string]string{}
 	for _, f := range files {
 		if hexsum(h.files[f.Path]) != f.SHA {
-			return e, fmt.Errorf("%s ha cambiado", f.Path)
+			return e, fmt.Errorf("%s changed", f.Path)
 		}
 		old[f.Path] = h.files[f.Path]
 	}
@@ -452,7 +452,7 @@ func TestComposeDigestMovedSinceTheCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs := runsOf(t, m, 1)
-	if !runs[0].Superseded || runs[0].Diagnosis == nil || !strings.Contains(*runs[0].Diagnosis, "otra imagen") {
+	if !runs[0].Superseded || runs[0].Diagnosis == nil || !strings.Contains(*runs[0].Diagnosis, "another image") {
 		t.Fatalf("%+v", runs[0])
 	}
 	for !m.Idle() {
@@ -482,7 +482,7 @@ func TestUneditableComposeNeverGoesInPlace(t *testing.T) {
 	m.Check(ctx)
 	time.Sleep(20 * time.Millisecond)
 	it, _, _ := m.Item(ctx, "1:app")
-	if it.State != StError || it.Error == nil || !strings.Contains(*it.Error, "a mano") || it.Available == nil {
+	if it.State != StError || it.Error == nil || !strings.Contains(*it.Error, "by hand") || it.Available == nil {
 		t.Fatalf("%+v", it)
 	}
 	_, err := m.Apply(ctx, "1:app", "1.2.4", Actor{Name: "sam", Kind: "user"}, true)
@@ -596,7 +596,7 @@ func TestDefaultAutoNone(t *testing.T) {
 func TestComposeLogErrorsOnlyNoAutoFix(t *testing.T) {
 	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
 	for i := 0; i < 400; i++ {
-		h.breakLogs = append(h.breakLogs, LogLine{Line: "ERROR migración lenta"})
+		h.breakLogs = append(h.breakLogs, LogLine{Line: "ERROR slow migration"})
 	}
 	fx := &fakeFixer{ans: hostAnswer}
 	m.Fixer = fx
@@ -629,7 +629,7 @@ func TestComposeUpFailureGoesBack(t *testing.T) {
 }
 
 // A skipped version shows as skipped, with its tag, and never applies alone
-// («al día» hid a newer Home Assistant). An empty skip offers
+// ("up to date" hid a newer Home Assistant). An empty skip offers
 // it again.
 func TestSkippedVersionStaysVisible(t *testing.T) {
 	m, _ := setupHost(t, composeTarget("app", "acme/app:1.2.3"))

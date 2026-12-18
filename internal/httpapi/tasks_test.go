@@ -80,7 +80,7 @@ func TestTaskByKeyActsAlone(t *testing.T) {
 		pend = append(pend, n)
 	}
 	_, ap := c.do("GET", fmt.Sprintf("/api/v1/approvals/%d", pend[0]), nil, false)
-	if ap["status"] != "expired" || ap["decidedBy"] != "ya aplicada" {
+	if ap["status"] != "expired" || ap["decidedBy"] != "Already applied" {
 		t.Fatalf("already applied closes: %v", ap)
 	}
 	_, ap = c.do("GET", fmt.Sprintf("/api/v1/approvals/%d", pend[1]), nil, false)

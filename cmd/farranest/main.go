@@ -60,7 +60,7 @@ func main() {
 	case "healthcheck":
 		os.Exit(healthcheck())
 	case "hash-password":
-		fmt.Fprint(os.Stderr, "Contraseña: ")
+		fmt.Fprint(os.Stderr, "Password: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		h, err := auth.HashPassword(strings.TrimRight(line, "\r\n"))
 		if err != nil {
@@ -71,7 +71,7 @@ func main() {
 	case "hostscan":
 		os.Exit(runHostscan(os.Args[2:]))
 	case "scanner":
-		fmt.Fprintln(os.Stderr, "El escáner de red es un binario aparte: farranest-scanner (servicio farranest-scanner del compose).")
+		fmt.Fprintln(os.Stderr, "The network scanner is a separate binary: farranest-scanner (the farranest-scanner service in the compose file).")
 		os.Exit(2)
 	case "agent":
 		fmt.Fprintln(os.Stderr, "El agente es un binario aparte: farranest-agent (deploy/agent/install.sh).")
@@ -88,8 +88,8 @@ func main() {
 // systemd services listening on a port for the systemd discovery provider.
 func runHostscan(args []string) int {
 	fs := flag.NewFlagSet("hostscan", flag.ContinueOnError)
-	out := fs.String("out", "/var/lib/farranest/hostscan.json", "dónde escribir el informe")
-	proc := fs.String("proc", "/proc", "raíz de /proc")
+	out := fs.String("out", "/var/lib/farranest/hostscan.json", "where to write the report")
+	proc := fs.String("proc", "/proc", "root of /proc")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -102,7 +102,7 @@ func runHostscan(args []string) int {
 		fmt.Fprintln(os.Stderr, "farranest hostscan:", err)
 		return 1
 	}
-	fmt.Printf("%d servicios con puertos en escucha → %s\n", len(rep.Units), *out)
+	fmt.Printf("%d services with listening ports → %s\n", len(rep.Units), *out)
 	return 0
 }
 
@@ -163,8 +163,8 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	// The AI agents' profiles: their prompts and connections (page «Agentes»).
-	prof := &perfiles.Store{DB: st.DB}
+	// The AI agents' profiles: their prompts and connections (page "Agentes").
+	prof := &perfiles.Store{DB: st.DB, Lang: func() string { return set.Get().General.Lang() }}
 	if err := prof.Load(ctx); err != nil {
 		return fmt.Errorf("perfiles de agentes: %w", err)
 	}
@@ -248,7 +248,7 @@ func serve() error {
 		}
 	}
 	if err := fl.ListenUnix(ctx, cfg.AgentSocket); err != nil {
-		log.Warn("socket del agente local no disponible; el agente de este host tendrá que entrar por /api/v1/agent/ws", "path", cfg.AgentSocket, "err", err)
+		log.Warn("local agent socket not available; this host's agent will have to connect through /api/v1/agent/ws", "path", cfg.AgentSocket, "err", err)
 	}
 	out.AddSource(engine.Destinations)
 
@@ -262,7 +262,7 @@ func serve() error {
 		a := set.Get()
 		d := aiDestinations(set)
 		if a.Auth.OIDC.Enabled {
-			d = append(d, outbound.Destination{ID: "oidc", Destination: outbound.Host(a.Auth.OIDC.Issuer), Purpose: "Inicio de sesión con OIDC", Module: "auth", Enabled: true})
+			d = append(d, outbound.Destination{ID: "oidc", Destination: outbound.Host(a.Auth.OIDC.Issuer), Purpose: "Sign-in with OIDC", Module: "auth", Enabled: true})
 		}
 		return d
 	})
@@ -302,11 +302,11 @@ func serve() error {
 	if cfg.Demo {
 		demo.RunNetwork(ctx, netw)
 	} else if err := netw.ListenUnix(ctx, cfg.ScannerSocket); err != nil {
-		log.Warn("socket de farranest-scanner no disponible: la red no se actualizará", "path", cfg.ScannerSocket, "err", err)
+		log.Warn("farranest-scanner socket not available: the network will not be updated", "path", cfg.ScannerSocket, "err", err)
 	}
 	srv.Network = netw
 
-	// Phase 3: runbooks and MCP act only through srv.Do (ARCHITECTURE.md, «Una sola puerta»).
+	// Phase 3: runbooks and MCP act only through srv.Do (ARCHITECTURE.md, "Una sola puerta").
 	rn := &runbooks.Runner{DB: st.DB, Doer: srv, Log: log,
 		Publish: hub.Publish,
 		Audit: func(ctx context.Context, actor, action, target, summary string) {
@@ -331,11 +331,11 @@ func serve() error {
 	// MCP is a stream of JSON-RPC: it can't be re-entered through Do.
 	for _, m := range []string{"POST", "GET", "DELETE"} {
 		extra = append(extra, httpapi.Route{Method: m, Path: "/api/v1/mcp", Scopes: []string{"read"}, Tag: "MCP", Stream: true,
-			Summary:     "Servidor MCP (HTTP streamable): las herramientas visibles dependen de los permisos de la clave",
+			Summary:     "MCP server (streamable HTTP): the visible tools depend on the key's permissions",
 			OperationID: "mcp" + strings.ToUpper(m[:1]) + strings.ToLower(m[1:]), Response: "Object", Handle: mcpSrv.ServeHTTP})
 	}
 	extra = append(extra, httpapi.Route{Method: "GET", Path: "/api/v1/mcp/tools", Scopes: []string{"read"}, Tag: "MCP",
-		Summary: "Herramientas MCP que ve quien pregunta", OperationID: "mcpTools", Response: "[]McpTool", Handle: mcpSrv.ServeTools})
+		Summary: "MCP tools the caller can see", OperationID: "mcpTools", Response: "[]McpTool", Handle: mcpSrv.ServeTools})
 	// Phase 6: the in-panel chat uses the same MCP tools as the person chatting.
 	cd := chatDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, doer: srv, mcp: mcpSrv, hub: hub, audit: auditLog, rev: rev, log: log}
 	extra = append(extra, newChat(ctx, cd)...)
@@ -420,7 +420,7 @@ func ensureProxyMonitor(ctx context.Context, engine *uptime.Engine, log *slog.Lo
 		}
 	}
 	_, err := engine.Create(ctx, uptime.Config{
-		Name: "Permisos de los proxies de Docker", Type: "proxies", Target: "docker", System: true, Notify: true,
+		Name: "Docker proxy permissions", Type: "proxies", Target: "docker", System: true, Notify: true,
 		Interval: 1800, Retries: 2, RetryInterval: 60,
 	})
 	if err != nil {

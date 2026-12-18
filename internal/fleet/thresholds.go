@@ -14,7 +14,7 @@ import (
 	"github.com/farravid/farranest/internal/uptime"
 )
 
-// Template is a threshold Farranest creates on its own (ARCHITECTURE.md, «Umbrales»).
+// Template is a threshold Farranest creates on its own (ARCHITECTURE.md, "Umbrales").
 type Template struct {
 	Metric   string
 	Above    float64
@@ -57,15 +57,15 @@ func label(metric, target string) string {
 	case "swap":
 		return "swap"
 	case "disk":
-		return "disco " + target
+		return "disk " + target
 	case "cpuTemp":
-		return "temperatura de la CPU"
+		return "CPU temperature"
 	case "gpuTemp":
-		return "temperatura de la GPU " + target
+		return "GPU temperature " + target
 	case "gpuMem":
-		return "memoria de la GPU " + target
+		return "GPU memory " + target
 	case "gpuBusy":
-		return "uso de la GPU " + target
+		return "GPU usage " + target
 	}
 	return metric
 }
@@ -189,24 +189,24 @@ func (f *Fleet) probeMachine(cfg uptime.Config) uptime.Observation {
 	m := f.ms[cfg.MachineID]
 	if m == nil {
 		f.mu.Unlock()
-		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "La máquina ya no existe"}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The machine no longer exists"}
 	}
 	raw := f.rawLocked(m, now)
 	seen := m.lastSeen
 	f.mu.Unlock()
 	switch raw {
 	case "down":
-		msg := "No ha informado nunca"
+		msg := "Has never reported"
 		if !seen.IsZero() {
-			msg = "Sin noticias del agente desde hace " + uptime.HumanDuration(now.Sub(seen))
+			msg = fmt.Sprintf("No news from the agent for %s", uptime.HumanDuration(now.Sub(seen)))
 		}
 		return uptime.Observation{At: now, Outcome: uptime.OutcomeFail, Kind: "machine_offline", Message: msg}
 	case "pending":
-		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "Pendiente de aprobación"}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "Waiting for approval"}
 	case "off":
-		return uptime.Observation{At: now, Outcome: uptime.OutcomeOK, Message: "Apagada: es normal en esta máquina"}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeOK, Message: "Off: normal for this machine"}
 	}
-	return uptime.Observation{At: now, Outcome: uptime.OutcomeOK, Message: "El agente informa con normalidad"}
+	return uptime.Observation{At: now, Outcome: uptime.OutcomeOK, Message: "The agent is reporting normally"}
 }
 
 // ThresholdObservation judges a window average (pure, for tests).
@@ -214,11 +214,11 @@ func ThresholdObservation(cfg uptime.Config, avg, coverage float64, ok bool, now
 	o := uptime.Observation{At: now}
 	name := label(cfg.Metric, thresholdTarget(cfg))
 	if !ok || coverage < 0.5 {
-		o.Outcome, o.Message = uptime.OutcomeInconclusive, "Aún no hay datos suficientes de los últimos "+strconv.Itoa(cfg.Window)+" min"
+		o.Outcome, o.Message = uptime.OutcomeInconclusive, fmt.Sprintf("Not enough data yet for the last %d min", cfg.Window)
 		return o
 	}
 	u := unit(cfg.Metric)
-	o.Message = fmt.Sprintf("%s: %.0f%s de media en %d min (umbral %g%s)", strings.ToUpper(name[:1])+name[1:], avg, u, cfg.Window, cfg.Above, u)
+	o.Message = fmt.Sprintf("%s: %.0f%s on average over %d min (threshold %g%s)", strings.ToUpper(name[:1])+name[1:], avg, u, cfg.Window, cfg.Above, u)
 	if avg > cfg.Above {
 		o.Outcome, o.Kind = uptime.OutcomeDegraded, "threshold"
 		if cfg.Severity == "critical" {
@@ -240,7 +240,7 @@ func (f *Fleet) probeThreshold(cfg uptime.Config) uptime.Observation {
 	}
 	f.mu.Unlock()
 	if raw != "up" {
-		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "La máquina no está informando ahora"}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The machine is not reporting right now"}
 	}
 	avg, cov, ok := f.Average(cfg.MachineID, Key(cfg.Metric, thresholdTarget(cfg)), time.Duration(cfg.Window)*time.Minute)
 	return ThresholdObservation(cfg, avg, cov, ok, now)
@@ -263,14 +263,14 @@ func (f *Fleet) probeRemoteContainer(cfg uptime.Config) uptime.Observation {
 	}
 	f.mu.Unlock()
 	if raw != "up" {
-		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "La máquina no está informando ahora"}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The machine is not reporting right now"}
 	}
 	if ct == nil && listed == 0 {
 		// An empty list is more likely Docker unreachable on the agent than every container removed.
-		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "La máquina no informa de ningún contenedor"}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The machine reports no containers"}
 	}
 	if ct == nil {
-		return uptime.ContainerGone(now, "en la máquina")
+		return uptime.ContainerGone(now, "on the machine")
 	}
 	return uptime.ContainerObservation(containers.AsInspect(*ct), &f.restarts, cfg.ID, now)
 }

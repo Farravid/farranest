@@ -15,8 +15,8 @@ import (
 )
 
 // Disk health (SMART). The agent reads its disks every 30 min; the hub keeps
-// the last reading of each one and a year of history, and one «smart»
-// monitor per disk judges it (ARCHITECTURE.md, «Salud de los discos»).
+// the last reading of each one and a year of history, and one "smart"
+// monitor per disk judges it (ARCHITECTURE.md, "Disk health").
 const (
 	// SmartStale: an older reading tells nothing about now (a disk asleep is
 	// not read, an agent may be down): the monitor is inconclusive.
@@ -34,13 +34,13 @@ const (
 )
 
 // smartRising are the counters whose rise means damage, with what it means.
-var smartRising = []struct{ key, what, hint string }{
-	{"reallocated", "sectores reasignados", ""},
-	{"pending", "sectores pendientes de reasignar", ""},
-	{"uncorrectable", "sectores irrecuperables", ""},
-	{"reportedUncorrect", "errores de lectura irrecuperables", ""},
-	{"mediaErrors", "errores de integridad del medio", ""},
-	{"crc", "errores CRC de la conexión", " Suele ser el cable SATA o el conector, no el disco."},
+var smartRising = []struct{ key, format string }{
+	{"reallocated", "Reallocated sectors: from %d to %d in the last 24 h"},
+	{"pending", "Sectors pending reallocation: from %d to %d in the last 24 h"},
+	{"uncorrectable", "Uncorrectable sectors: from %d to %d in the last 24 h"},
+	{"reportedUncorrect", "Uncorrectable read errors: from %d to %d in the last 24 h"},
+	{"mediaErrors", "Media integrity errors: from %d to %d in the last 24 h"},
+	{"crc", "CRC errors on the connection: from %d to %d in the last 24 h. It is usually the SATA cable or connector, not the disk"},
 }
 
 type smartDisk struct {
@@ -152,7 +152,7 @@ func (f *Fleet) ensureSmartMonitors(ctx context.Context, id int64, disks []agent
 			Interval: 300, Retries: 1, RetryInterval: 60, Notify: true, System: true, ParentIDs: []int64{parent},
 		})
 		if err != nil {
-			f.Log.Warn("monitor de disco", "disco", d.ID, "err", err)
+			f.Log.Warn("disk monitor", "disk", d.ID, "err", err)
 		}
 	}
 }
@@ -175,12 +175,12 @@ func (f *Fleet) probeSmart(ctx context.Context, cfg uptime.Config) uptime.Observ
 	f.mu.Unlock()
 	switch {
 	case raw != "up":
-		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "La máquina no está informando ahora"}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The machine is not reporting right now"}
 	case disk == nil:
-		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "Aún no hay ninguna lectura SMART de este disco"}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "No SMART reading of this disk yet"}
 	case now.Sub(disk.updated) > SmartStale:
 		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive,
-			Message: "Sin lectura SMART desde hace " + uptime.HumanDuration(now.Sub(disk.updated)) + " (el disco duerme o el agente ya no lo ve)"}
+			Message: fmt.Sprintf("No SMART reading for %s (the disk is asleep or the agent no longer sees it)", uptime.HumanDuration(now.Sub(disk.updated)))}
 	}
 	return SmartObservation(disk.SmartDisk, f.smartWindow(ctx, cfg.MachineID, cfg.Target, now.Add(-SmartRise)), now)
 }
@@ -221,7 +221,7 @@ func SmartObservation(d agentproto.SmartDisk, window []map[string]int64, now tim
 	spare, okS := c["spare"]
 	thr, okT := c["spareThreshold"]
 	if okS && okT && thr > 0 && spare < thr {
-		fail = append(fail, fmt.Sprintf("le queda un %d %% de reserva, por debajo de su mínimo (%d %%)", spare, thr))
+		fail = append(fail, fmt.Sprintf("Only %d %% of spare capacity is left, below its minimum (%d %%)", spare, thr))
 	}
 	for _, r := range smartRising {
 		cur, ok := c[r.key]
@@ -235,7 +235,7 @@ func SmartObservation(d agentproto.SmartDisk, window []map[string]int64, now tim
 			}
 		}
 		if seen && cur > lo {
-			warn = append(warn, fmt.Sprintf("%s: de %d a %d en las últimas 24 h.%s", r.what, lo, cur, r.hint))
+			warn = append(warn, fmt.Sprintf(r.format, lo, cur))
 		}
 	}
 	if okS {
@@ -246,35 +246,35 @@ func SmartObservation(d agentproto.SmartDisk, window []map[string]int64, now tim
 			}
 		}
 		if hi > spare {
-			warn = append(warn, fmt.Sprintf("la reserva bajó del %d %% al %d %% en las últimas 24 h", hi, spare))
+			warn = append(warn, fmt.Sprintf("Spare capacity dropped from %d %% to %d %% in the last 24 h", hi, spare))
 		}
 	}
 	if u, ok := c["percentUsed"]; ok && u >= 90 {
-		warn = append(warn, fmt.Sprintf("ha gastado el %d %% de su vida útil", u))
+		warn = append(warn, fmt.Sprintf("It has used %d %% of its life", u))
 	}
 	for _, k := range []string{"lifeTimeA", "lifeTimeB"} {
 		if v, ok := c[k]; ok && v >= 10 {
-			warn = append(warn, "el eMMC estima que ha gastado más del 90 % de su vida útil")
+			warn = append(warn, "The eMMC estimates it has used over 90 % of its life")
 			break
 		}
 	}
 	for _, w := range d.Warnings {
 		switch w {
 		case "eol_warning":
-			warn = append(warn, "el eMMC avisa de que se acerca al fin de su vida útil")
+			warn = append(warn, "The eMMC warns it is nearing the end of its life")
 		case "selftest_failed":
 			if d.SelfTest != nil {
-				warn = append(warn, "el último autotest falló: "+d.SelfTest.Result)
+				warn = append(warn, fmt.Sprintf("The last self-test failed: %s", d.SelfTest.Result))
 			}
 		}
 	}
 	switch {
 	case len(fail) > 0:
 		o.Outcome, o.Kind = uptime.OutcomeFail, "smart_failed"
-		o.Message = capitalize(strings.Join(append(fail, warn...), "; ")) + ". Haz copia de lo que tenga y plantéate cambiarlo."
+		o.Message = fmt.Sprintf("%s. Back up what it holds and consider replacing it.", strings.Join(append(fail, warn...), "; "))
 	case len(warn) > 0:
 		o.Outcome, o.Kind = uptime.OutcomeDegraded, "smart_warning"
-		o.Message = capitalize(strings.Join(warn, "; "))
+		o.Message = strings.Join(warn, "; ")
 	default:
 		o.Message = smartSummary(d)
 	}
@@ -284,51 +284,43 @@ func SmartObservation(d agentproto.SmartDisk, window []map[string]int64, now tim
 func failedWhy(d agentproto.SmartDisk) string {
 	for _, a := range d.Attributes {
 		if a.Failing == "now" {
-			return fmt.Sprintf("el atributo %s está por debajo de su umbral", a.Name)
+			return fmt.Sprintf("Attribute %s is below its threshold", a.Name)
 		}
 	}
 	if cw, ok := d.Counters["criticalWarning"]; ok && cw != 0 {
 		var bits []string
-		for bit, what := range map[int64]string{0x01: "reserva por debajo del mínimo", 0x04: "fiabilidad degradada", 0x08: "en solo lectura", 0x10: "falla la copia de la memoria volátil"} {
+		for bit, what := range map[int64]string{0x01: "spare below minimum", 0x04: "degraded reliability", 0x08: "read-only mode", 0x10: "volatile memory backup failed"} {
 			if cw&bit != 0 {
 				bits = append(bits, what)
 			}
 		}
 		sort.Strings(bits)
-		return "el disco avisa: " + strings.Join(bits, ", ")
+		return fmt.Sprintf("The disk warns: %s", strings.Join(bits, ", "))
 	}
 	if d.Counters["preEOL"] == 3 {
-		return "el eMMC avisa de fin de vida urgente"
+		return "The eMMC warns of urgent end of life"
 	}
-	return "el propio disco da su autodiagnóstico SMART por fallido"
+	return "The disk itself reports its SMART self-assessment as failed"
 }
 
 func smartSummary(d agentproto.SmartDisk) string {
-	parts := []string{"Sano"}
+	parts := []string{"Healthy"}
 	if d.TempC != nil {
 		parts = append(parts, fmt.Sprintf("%.0f °C", *d.TempC))
 	}
 	if d.PowerOnHours != nil {
-		parts = append(parts, fmt.Sprintf("%d h encendido", *d.PowerOnHours))
+		parts = append(parts, fmt.Sprintf("%d h powered on", *d.PowerOnHours))
 	}
 	if u, ok := d.Counters["percentUsed"]; ok {
-		parts = append(parts, fmt.Sprintf("%d %% de vida gastada", u))
+		parts = append(parts, fmt.Sprintf("%d %% of life used", u))
 	}
 	s := strings.Join(parts, " · ")
 	for _, w := range d.Warnings {
 		if w == "temperature" {
-			s += ". El disco marca un aviso de temperatura; solo no abre aviso: hay firmwares que lo dan con lecturas falsas"
+			s += ". The disk flags a temperature warning; on its own it raises no alert: some firmwares report it with false readings"
 		}
 	}
 	return s
-}
-
-func capitalize(s string) string {
-	if s == "" {
-		return s
-	}
-	r := []rune(s)
-	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
 // --- API views ---

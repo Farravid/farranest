@@ -23,19 +23,19 @@ type fakeAgent struct {
 func (a *fakeAgent) ask(_ context.Context, system, user string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	phase := strings.TrimPrefix(strings.SplitN(user, "\n", 2)[0], "Fase: ")
+	phase := strings.TrimPrefix(strings.SplitN(user, "\n", 2)[0], "Phase: ")
 	if a.calls == nil {
 		a.calls, a.facts = map[string]int{}, map[string]string{}
 	}
 	a.calls[phase]++
 	a.facts[phase] = user
 	if system == "" {
-		return "", errors.New("sin perfil")
+		return "", errors.New("no profile")
 	}
 	if ans, ok := a.answers[phase]; ok {
 		return ans, nil
 	}
-	return "", errors.New("IA apagada")
+	return "", errors.New("AI off")
 }
 
 func (a *fakeAgent) n(phase string) int {
@@ -91,8 +91,8 @@ func stepOf(r Run, name string) Step {
 
 func TestAgentGoesAheadAndReviewsAfter(t *testing.T) {
 	a := &fakeAgent{answers: map[string]string{
-		"antes":   `{"verdict":"seguir","text":"Solo arreglos.","checks":["que arranque el worker"]}`,
-		"despues": `{"verdict":"revisar","text":"Funciona, con un aviso nuevo de caché."}`,
+		"antes":   `{"verdict":"seguir","text":"Only fixes.","checks":["that the worker starts"]}`,
+		"despues": `{"verdict":"revisar","text":"Works, with a new cache warning."}`,
 	}}
 	m, w := agentSetup(t, a)
 	m.Check(context.Background())
@@ -100,26 +100,26 @@ func TestAgentGoesAheadAndReviewsAfter(t *testing.T) {
 	if run.State != RSucceeded {
 		t.Fatalf("%+v", run)
 	}
-	if s := stepOf(run, stepReview); s.Status != "ok" || !strings.Contains(s.Message, "Solo arreglos") {
+	if s := stepOf(run, stepReview); s.Status != "ok" || !strings.Contains(s.Message, "Only fixes") {
 		t.Errorf("review step %+v", s)
 	}
-	if s := stepOf(run, stepReviewAfter); s.Status != "ok" || !strings.Contains(s.Message, "aviso nuevo") {
+	if s := stepOf(run, stepReviewAfter); s.Status != "ok" || !strings.Contains(s.Message, "new cache warning") {
 		t.Errorf("review_after step %+v", s)
 	}
 	if s := stepOf(run, stepReviewDay); s.Status != "pending" {
 		t.Errorf("review_day step %+v", s)
 	}
-	if !strings.Contains(a.facts["despues"], "que arranque el worker") {
-		t.Error("the checks of «antes» must reach «despues»")
+	if !strings.Contains(a.facts["despues"], "that the worker starts") {
+		t.Error("the checks of the antes phase must reach the despues phase")
 	}
-	if got := w.notices(1); len(got) != 1 || !strings.Contains(got[0].Message, "El agente pide revisar") {
+	if got := w.notices(1); len(got) != 1 || !strings.Contains(got[0].Message, "The agent asks to review") {
 		t.Errorf("notified %+v", got)
 	}
 }
 
 func TestAgentWaitHoldsTheUpdate(t *testing.T) {
 	a := &fakeAgent{answers: map[string]string{
-		"antes": `{"verdict":"esperar","text":"Hay que lanzar la migración a mano.","checks":[]}`,
+		"antes": `{"verdict":"esperar","text":"The migration has to be launched by hand.","checks":[]}`,
 	}}
 	m, w := agentSetup(t, a)
 	cr := newCorrecting(a.ask)
@@ -131,7 +131,7 @@ func TestAgentWaitHoldsTheUpdate(t *testing.T) {
 		t.Fatalf("a held update must not start: %+v", rs)
 	}
 	it, _, _ := m.Item(ctx, "1:app")
-	if it.State != StAwaiting || it.Error == nil || !strings.Contains(*it.Error, "migración a mano") {
+	if it.State != StAwaiting || it.Error == nil || !strings.Contains(*it.Error, "migration has to be launched by hand") {
 		t.Fatalf("item %+v", it)
 	}
 	if n := a.n("antes"); n != 1 {
@@ -157,14 +157,14 @@ func TestAgentWaitHoldsTheUpdate(t *testing.T) {
 func TestAgentBrokenAfterFailsTheRun(t *testing.T) {
 	a := &fakeAgent{answers: map[string]string{
 		"antes":   `{"verdict":"seguir","text":"Nada raro.","checks":[]}`,
-		"despues": `{"verdict":"roto","text":"La migración de la base de datos falló."}`,
+		"despues": `{"verdict":"roto","text":"The database migration failed."}`,
 	}}
 	m, _ := agentSetup(t, a)
 	m.Check(context.Background())
 	run := waitRun(t, m, mustRuns(t, m)[0].ID)
 	waitIdle(t, m) // the run is saved as finished before its last steps are closed
 	run, _ = m.Run(context.Background(), run.ID)
-	if run.State != RReverted || run.Diagnosis == nil || !strings.Contains(*run.Diagnosis, "agente de actualizaciones") {
+	if run.State != RReverted || run.Diagnosis == nil || !strings.Contains(*run.Diagnosis, "update agent") {
 		t.Fatalf("%+v", run)
 	}
 	if s := stepOf(run, stepReviewDay); s.Status != "skipped" {
@@ -180,7 +180,7 @@ func TestWithoutAgentPatchGoesMajorWaits(t *testing.T) {
 	if run.State != RSucceeded || run.To.Tag != "1.2.4" {
 		t.Fatalf("a patch goes with the rules alone: %+v", run)
 	}
-	if s := stepOf(run, stepReview); s.Status != "ok" || !strings.Contains(s.Message, "reglas de siempre") {
+	if s := stepOf(run, stepReview); s.Status != "ok" || !strings.Contains(s.Message, "usual rules") {
 		t.Errorf("review step %+v", s)
 	}
 	if s := stepOf(run, stepReviewAfter); s.Status != "skipped" {
@@ -205,7 +205,7 @@ func TestAgentLooksAgainADayLater(t *testing.T) {
 	a := &fakeAgent{answers: map[string]string{
 		"antes":   `{"verdict":"seguir","text":"Nada raro.","checks":[]}`,
 		"despues": `{"verdict":"ok","text":"Bien."}`,
-		"24h":     `{"verdict":"roto","text":"El worker no procesa la cola desde anoche."}`,
+		"24h":     `{"verdict":"roto","text":"The worker has not processed the queue since last night."}`,
 	}}
 	m, w := agentSetup(t, a)
 	ctx := context.Background()
@@ -223,7 +223,7 @@ func TestAgentLooksAgainADayLater(t *testing.T) {
 	m.Now = func() time.Time { return later }
 	m.reviewDay(ctx)
 	r, _ := m.Run(ctx, run.ID)
-	if s := stepOf(r, stepReviewDay); s.Status != "failed" || !strings.Contains(s.Message, "no procesa la cola") {
+	if s := stepOf(r, stepReviewDay); s.Status != "failed" || !strings.Contains(s.Message, "has not processed the queue") {
 		t.Fatalf("review_day %+v", s)
 	}
 	got := w.notices(before + 1)

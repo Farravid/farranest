@@ -21,11 +21,11 @@ type Route struct {
 func (s *Service) Routes() []Route {
 	return []Route{
 		{Method: "GET", Path: "/api/v1/homelab", Scope: "read", OperationID: "homelabGraph", Response: "HomelabGraph",
-			Summary: "Los hechos del homelab: nodos, aristas y zonas; filtros layer, zone y q", Handler: s.hGraph},
+			Summary: "The homelab facts: nodes, edges and zones; filters layer, zone and q", Handler: s.hGraph},
 		{Method: "GET", Path: "/api/v1/homelab/nodes/{id}", Scope: "read", OperationID: "homelabNode", Response: "HomelabNodeDetail",
-			Summary: "Un nodo del mapa con sus relaciones, el radio de impacto y sus cambios", Handler: s.hNode},
+			Summary: "One map node with its relations, blast radius and changes", Handler: s.hNode},
 		{Method: "GET", Path: "/api/v1/homelab/changes", Scope: "read", OperationID: "homelabChanges", Response: "[]HomelabChange",
-			Summary: "Qué ha cambiado en el homelab (since: 24h, 7d o fecha RFC 3339)", Handler: s.hChanges},
+			Summary: "What changed in the homelab (since: 24h, 7d or an RFC 3339 date)", Handler: s.hChanges},
 	}
 }
 
@@ -99,7 +99,7 @@ func (s *Service) hGraph(w http.ResponseWriter, r *http.Request, _ caller.Caller
 func (s *Service) hNode(w http.ResponseWriter, r *http.Request, _ caller.Caller) {
 	d, ok := s.Node(r.Context(), r.PathValue("id"))
 	if !ok {
-		writeErr(w, 404, "not_found", "Ese nodo no está en el mapa")
+		writeErr(w, 404, "not_found", "That node is not on the map")
 		return
 	}
 	writeJSON(w, 200, d)
@@ -128,7 +128,7 @@ func ParseSince(v string, now time.Time) (time.Time, bool) {
 func (s *Service) hChanges(w http.ResponseWriter, r *http.Request, _ caller.Caller) {
 	since, ok := ParseSince(r.URL.Query().Get("since"), s.now())
 	if !ok {
-		writeErr(w, 400, "bad_since", "since debe ser 24h, 7d o una fecha RFC 3339")
+		writeErr(w, 400, "bad_since", "since must be 24h, 7d or an RFC 3339 date")
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))

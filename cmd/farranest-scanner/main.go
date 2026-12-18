@@ -43,7 +43,7 @@ func main() {
 	case "version":
 		fmt.Println(version)
 	default:
-		fmt.Fprintf(os.Stderr, "orden desconocida %q: run, once o version\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q: run, once or version\n", cmd)
 		os.Exit(2)
 	}
 }
@@ -56,10 +56,10 @@ func (s *subnets) Set(v string) error { *s = append(*s, v); return nil }
 func once(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("once", flag.ContinueOnError)
 	var nets subnets
-	fs.Var(&nets, "subnet", "subred a barrer (se puede repetir); por defecto, las de este equipo")
-	asJSON := fs.Bool("json", false, "salida en JSON")
-	dns := fs.String("dns", "", "servidor DNS para los nombres inversos")
-	timeout := fs.Duration("timeout", time.Second, "espera por equipo")
+	fs.Var(&nets, "subnet", "subnet to sweep (can be repeated); defaults to this host's own")
+	asJSON := fs.Bool("json", false, "JSON output")
+	dns := fs.String("dns", "", "DNS server for reverse names")
+	timeout := fs.Duration("timeout", time.Second, "wait per host")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -86,7 +86,7 @@ func once(ctx context.Context, args []string) int {
 		fmt.Printf("  %-15s  %s  %-28.28s  %-24.24s  %s\n", d.IP, d.MAC, vendor, name, strings.Join(d.Via, ","))
 	}
 	for _, e := range res.Errors {
-		fmt.Fprintln(os.Stderr, "aviso:", e)
+		fmt.Fprintln(os.Stderr, "warning:", e)
 	}
 	return 0
 }

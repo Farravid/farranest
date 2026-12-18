@@ -55,8 +55,8 @@ func (p *taskPeer) last() []agentproto.TaskDef {
 }
 
 func okTask(name string) agentproto.TaskDef {
-	return agentproto.TaskDef{Name: name, Title: "Copias 1080p para el móvil", Kind: "task", Schedule: "after 30m", Enabled: true,
-		Timeout: "infinity", Requires: []string{"docker.service"}, Script: "#!/bin/bash\necho hola\n"}
+	return agentproto.TaskDef{Name: name, Title: "1080p copies for the phone", Kind: "task", Schedule: "after 30m", Enabled: true,
+		Timeout: "infinity", Requires: []string{"docker.service"}, Script: "#!/bin/bash\necho hello\n"}
 }
 
 func TestValidateTask(t *testing.T) {
@@ -110,7 +110,7 @@ func TestTasksNeedAgentWithTriggers(t *testing.T) {
 
 	old, err := f.CreateTask(ctx, id, okTask("vieja"), "sam")
 	if err != nil {
-		t.Fatalf("una tarea de siempre vale con cualquier agente: %v", err)
+		t.Fatalf("an old-style task works with any agent: %v", err)
 	}
 	mounts := okTask("backup-photos")
 	mounts.Schedule, mounts.RequiresMounts = "*-*-* 01:50:00", []string{"/mnt/storage"}
@@ -118,14 +118,14 @@ func TestTasksNeedAgentWithTriggers(t *testing.T) {
 	boot.Schedule = "boot"
 	for _, d := range []agentproto.TaskDef{mounts, boot} {
 		var inv ErrTaskInvalid
-		if _, err := f.CreateTask(ctx, id, d, "sam"); !errors.As(err, &inv) || !strings.Contains(inv.Msg, "actualízalo") {
-			t.Errorf("%s con un agente antiguo: %v", d.Name, err)
+		if _, err := f.CreateTask(ctx, id, d, "sam"); !errors.As(err, &inv) || !strings.Contains(inv.Msg, "update it") {
+			t.Errorf("%s with an old agent: %v", d.Name, err)
 		}
 	}
 	d := old.TaskDef
 	d.Schedule = "manual"
 	if _, err := f.UpdateTask(ctx, old.ID, d, true, "sam"); err == nil {
-		t.Error("cambiar a «manual» con un agente antiguo")
+		t.Error("switching to «manual» with an old agent")
 	}
 
 	f.applyInventoryLocked(f.ms[id], agentproto.Inventory{OS: "linux", Features: []string{agentproto.FeatureTaskTriggers}})
@@ -164,7 +164,7 @@ func TestTasksVersionsSyncAndRun(t *testing.T) {
 	d := okTask("other-name")
 	d.Schedule, d.Script = "every 10m", "rm -rf /"
 	tk, err = f.UpdateTask(ctx, tk.ID, d, true, "key:hermes")
-	if err != nil || tk.Version != 2 || tk.Name != "beets-import" || tk.Schedule != "every 10m" || !strings.Contains(tk.Script, "echo hola") {
+	if err != nil || tk.Version != 2 || tk.Name != "beets-import" || tk.Schedule != "every 10m" || !strings.Contains(tk.Script, "echo hello") {
 		t.Fatalf("update keeps name and script: %+v %v", tk, err)
 	}
 	// Saving the same thing again is not a new version.
@@ -172,7 +172,7 @@ func TestTasksVersionsSyncAndRun(t *testing.T) {
 		t.Fatalf("no-op saved a version: %d", tk2.Version)
 	}
 	d = tk.TaskDef
-	d.Script = "#!/bin/bash\necho adiós\n"
+	d.Script = "#!/bin/bash\necho goodbye\n"
 	if tk, err = f.UpdateTask(ctx, tk.ID, d, false, "sam"); err != nil || tk.Version != 3 {
 		t.Fatalf("script: %+v %v", tk, err)
 	}
@@ -180,15 +180,15 @@ func TestTasksVersionsSyncAndRun(t *testing.T) {
 	if len(vs) != 3 || vs[0].Version != 3 {
 		t.Fatalf("versions newest first: %+v", vs)
 	}
-	if v1, err := f.TaskVersionDef(ctx, tk.ID, 1); err != nil || !strings.Contains(v1.Def.Script, "echo hola") {
+	if v1, err := f.TaskVersionDef(ctx, tk.ID, 1); err != nil || !strings.Contains(v1.Def.Script, "echo hello") {
 		t.Fatalf("version 1: %+v %v", v1, err)
 	}
 
 	// What the agent refuses stays visible and the version counts as not applied.
-	p.refuse = map[string]string{"beets-import": "calendario no válido"}
-	d.Title = "Otro título"
+	p.refuse = map[string]string{"beets-import": "invalid calendar"}
+	d.Title = "Another title"
 	tk, _ = f.UpdateTask(ctx, tk.ID, d, true, "sam")
-	if tk.Applied || tk.ApplyError != "calendario no válido" {
+	if tk.Applied || tk.ApplyError != "invalid calendar" {
 		t.Fatalf("refused: %+v", tk)
 	}
 	p.refuse = nil

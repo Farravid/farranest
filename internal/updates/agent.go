@@ -3,6 +3,7 @@ package updates
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -14,7 +15,7 @@ import (
 	"github.com/farravid/farranest/internal/upd"
 )
 
-// The update agent (ARCHITECTURE.md, «Agente de actualizaciones»): a specialised
+// The update agent (ARCHITECTURE.md, "Update agent"): a specialised
 // agent looks at before and after an update, at what may break and what broke.
 // Farranest gathers the
 // facts and the agent only judges them: it has no tools, so release notes or
@@ -22,9 +23,9 @@ import (
 // rules (health, monitors, errors in the logs) still fail an update first.
 //
 //   - antes: automatic updates that change the tag, in the window before they
-//     start. «esperar» leaves the update for a person. Without the AI a major
+//     start. "esperar" leaves the update for a person. Without the AI a major
 //     waits for a night with it; anything smaller goes with the rules alone.
-//   - despues: every update after a passed verification. «roto» fails it.
+//   - despues: every update after a passed verification. "roto" fails it.
 //   - 24h: a day after a successful update; it only warns.
 const (
 	reviewDayAfter  = 24 * time.Hour
@@ -38,10 +39,10 @@ const (
 
 // Review is what the agent said before an update.
 type Review struct {
-	Verdict string    `json:"verdict"` // seguir | esperar
+	Verdict string    `json:"verdict"` // seguir | esperar // spanish:ok verdict values are stored and returned by the agent
 	Text    string    `json:"text"`
 	Checks  []string  `json:"checks"`
-	By      string    `json:"by"` // ia | reglas
+	By      string    `json:"by"` // ia | reglas // spanish:ok stored values
 	At      time.Time `json:"at"`
 }
 
@@ -53,7 +54,7 @@ func (m *Manager) ask(ctx context.Context, phase, facts string, c perfiles.Call)
 	if m.Agents == nil {
 		return "", "", nil, upd.ErrAIOff
 	}
-	c.Agent, c.Mode, c.User = "actualizaciones", phase, "Fase: "+phase+"\n\n"+facts
+	c.Agent, c.Mode, c.User = "actualizaciones", phase, "Phase: "+phase+"\n\n"+facts // spanish:ok agent and phase names are stored identifiers
 	c.Outcome = func(out string) (string, error) {
 		var a struct {
 			Verdict string   `json:"verdict"`
@@ -61,15 +62,15 @@ func (m *Manager) ask(ctx context.Context, phase, facts string, c perfiles.Call)
 			Checks  []string `json:"checks"`
 		}
 		if json.Unmarshal([]byte(agentJSON.FindString(out)), &a) != nil {
-			return "", fmt.Errorf("el agente no devolvió JSON")
+			return "", errors.New("the agent did not return JSON")
 		}
-		valid := map[string]bool{"ok": true, "revisar": true, "roto": true}
+		valid := map[string]bool{"ok": true, "revisar": true, "roto": true} // spanish:ok verdict values
 		if phase == "antes" {
-			valid = map[string]bool{"seguir": true, "esperar": true}
+			valid = map[string]bool{"seguir": true, "esperar": true} // spanish:ok verdict values
 		}
 		a.Text = strings.TrimSpace(a.Text)
 		if !valid[a.Verdict] || a.Text == "" {
-			return "", fmt.Errorf("respuesta del agente no válida: %q", clip(out, 200))
+			return "", fmt.Errorf("invalid agent answer: %q", clip(out, 200))
 		}
 		verdict, text, checks = a.Verdict, clip(a.Text, 800), nil
 		for _, ch := range a.Checks {
@@ -98,7 +99,7 @@ func runAbout(r Run) perfiles.Call {
 // untrusted wraps text so it can't close its block early.
 func untrusted(origin, text string) string {
 	text = strings.NewReplacer("<<<", "‹‹‹", ">>>", "›››").Replace(text)
-	return fmt.Sprintf("<<<datos_no_confiables origen=%q>>>\n%s\n<<<fin>>>", origin, text)
+	return fmt.Sprintf("<<<datos_no_confiables origen=%q>>>\n%s\n<<<fin>>>", origin, text) // spanish:ok delimiter shared with the agent prompt and the other packages
 }
 
 // --- antes ---
@@ -125,7 +126,7 @@ func (m *Manager) saveReview(ctx context.Context, id, tag string, r Review) {
 // held: the agent asked a person to look at this version ("" if not).
 func (m *Manager) held(ctx context.Context, id, tag string) string {
 	if r := m.savedReview(ctx, id, tag); r != nil && r.Verdict == "esperar" {
-		return "El agente de actualizaciones pide que lo mire una persona: " + r.Text
+		return fmt.Sprintf("The update agent asks for a person to look at it: %s", r.Text)
 	}
 	return ""
 }
@@ -134,7 +135,7 @@ func (m *Manager) held(ctx context.Context, id, tag string) string {
 // doesn't start now (a major without the AI waits for a night with it).
 // An AI answer is kept for that version; one by the rules is asked again.
 func (m *Manager) reviewBefore(ctx context.Context, it *Item, t Target) *Review {
-	if r := m.savedReview(ctx, t.ID, it.Available.Tag); r != nil && r.By == "ia" {
+	if r := m.savedReview(ctx, t.ID, it.Available.Tag); r != nil && r.By == "ia" { // spanish:ok stored value
 		return r
 	}
 	major := it.Available.Change == "major"
@@ -143,17 +144,17 @@ func (m *Manager) reviewBefore(ctx context.Context, it *Item, t Target) *Review 
 		Link:    "/updates/" + url.PathEscape(t.ID), Ref: updateRef(t.ID, it.Available.Tag),
 		Fallback: func() string {
 			if major {
-				return "aplazada hasta tener IA"
+				return "postponed until there is an AI"
 			}
-			return "seguir"
+			return "seguir" // spanish:ok verdict value
 		}})
 	if err != nil {
-		m.log().Info("agente de actualizaciones sin respuesta", "container", t.ID, "err", err)
+		m.log().Info("update agent gave no answer", "container", t.ID, "err", err)
 		if major {
 			return nil
 		}
-		r := Review{Verdict: "seguir", By: "reglas", At: m.now(),
-			Text: "Sin el agente esta noche: se actualiza con las reglas de siempre (salud, monitores y errores en los logs)."}
+		r := Review{Verdict: "seguir", By: "reglas", At: m.now(), // spanish:ok stored values
+			Text: "Without the agent tonight: it updates with the usual rules (health, monitors and errors in the logs)."}
 		m.saveReview(ctx, t.ID, it.Available.Tag, r)
 		return &r
 	}
@@ -166,7 +167,7 @@ func (m *Manager) reviewBefore(ctx context.Context, it *Item, t Target) *Review 
 		m.store(ctx, it)
 		m.publish("update", map[string]any{"containerId": t.ID})
 		if m.Notify != nil {
-			m.Notify(notify.Notification{Kind: "update.held", Title: "Espera tu visto bueno: " + it.Name,
+			m.Notify(notify.Notification{Kind: "update.held", Title: fmt.Sprintf("Waiting for your approval: %s", it.Name),
 				Message:  fmt.Sprintf("%s → %s: %s", it.CurrentTag, it.Available.Tag, text),
 				Severity: notify.SeverityWarning, Priority: 3, Tags: []string{"package"}})
 		}
@@ -177,20 +178,20 @@ func (m *Manager) reviewBefore(ctx context.Context, it *Item, t Target) *Review 
 func (m *Manager) factsBefore(ctx context.Context, it *Item, t Target) string {
 	var b strings.Builder
 	av := it.Available
-	fmt.Fprintf(&b, "Contenedor: %s\nImagen: %s\nVersión actual: %s\nVersión nueva: %s (cambio %s, publicada hace %.1f días)\n",
+	fmt.Fprintf(&b, "Container: %s\nImage: %s\nCurrent version: %s\nNew version: %s (%s change, published %.1f days ago)\n",
 		it.Name, it.Image, it.CurrentTag, av.Tag, av.Change, av.AgeDays)
 	if a := it.Assessment; a != nil {
-		fmt.Fprintf(&b, "Evaluación previa (%s): riesgo %s. %s\n", a.By, riskWord(a), a.Summary)
+		fmt.Fprintf(&b, "Earlier assessment (%s): %s. %s\n", a.By, riskWord(a), a.Summary)
 	}
 	if notes := m.runNotes(ctx, it.Image, it.CurrentTag, av.Tag, av.Change); notes != "" {
-		b.WriteString("\nNotas de versión:\n" + untrusted("notas de versión", notes) + "\n")
+		b.WriteString("\nRelease notes:\n" + untrusted("release notes", notes) + "\n")
 	} else {
-		b.WriteString("\nNo hay notas de versión: juzga por el tipo de cambio.\n")
+		b.WriteString("\nThere are no release notes: judge by the kind of change.\n")
 	}
 	if it.Compose != nil && m.host() != nil {
 		if f, err := m.host().ReadFile(ctx, t.MachineID, it.Compose.Path); err == nil {
 			if blk := serviceBlock(string(f.Content), it.Compose.Service); blk != "" {
-				b.WriteString("\nSu servicio en el compose (secretos ocultos):\n" + untrusted(it.Compose.Path, maskCompose(blk)) + "\n")
+				b.WriteString("\nIts service in the compose file (secrets hidden):\n" + untrusted(it.Compose.Path, maskCompose(blk)) + "\n")
 			}
 			var keys []string
 			for _, p := range envFiles(it.Compose.Path, f.Content, it.Compose.Service) {
@@ -199,12 +200,12 @@ func (m *Manager) factsBefore(ctx context.Context, it *Item, t Target) string {
 				}
 			}
 			if len(keys) > 0 {
-				fmt.Fprintf(&b, "Variables de sus ficheros .env (solo los nombres): %s\n", strings.Join(keys, ", "))
+				fmt.Fprintf(&b, "Variables of its .env files (names only): %s\n", strings.Join(keys, ", "))
 			}
 		}
 	}
 	errs, _ := m.errorLines(ctx, t.ID, time.Time{}, 20)
-	fmt.Fprintf(&b, "\nErrores en sus logs recientes, con la versión actual: %d.\n", len(errs))
+	fmt.Fprintf(&b, "\nErrors in its recent logs, with the current version: %d.\n", len(errs))
 	if len(errs) > 0 {
 		b.WriteString(untrusted("logs", strings.Join(errs, "\n")) + "\n")
 	}
@@ -252,7 +253,7 @@ func envKeys(s string) []string {
 }
 
 // serviceBlock is a service's own block of a compose file: its key under
-// «services:» and the lines indented below it.
+// "services:" and the lines indented below it.
 func serviceBlock(s, service string) string {
 	lines := strings.Split(s, "\n")
 	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " \t")) }
@@ -304,17 +305,17 @@ func (x *exec) reviewAfter(ctx context.Context) bool {
 	}
 	x.step(stepReviewAfter, "running", "")
 	about := runAbout(*x.run)
-	about.Fallback = func() string { return "ok (verificación de siempre)" }
-	verdict, text, _, err := x.m.ask(ctx, "despues", x.factsAfter(ctx, x.deployed, "durante la verificación"), about)
+	about.Fallback = func() string { return "ok (the usual verification)" }
+	verdict, text, _, err := x.m.ask(ctx, "despues", x.factsAfter(ctx, x.deployed, "during verification"), about)
 	switch {
 	case err != nil:
-		x.step(stepReviewAfter, "skipped", "Sin el agente: vale la verificación de siempre")
+		x.step(stepReviewAfter, "skipped", "Without the agent: the usual verification applies")
 	case verdict == "roto":
 		x.step(stepReviewAfter, "failed", text)
-		x.rollback(ctx, "El agente de actualizaciones la da por rota: "+text)
+		x.rollback(ctx, fmt.Sprintf("The update agent considers it broken: %s", text))
 		return false
 	default:
-		x.step(stepReviewAfter, "ok", verdictWord(verdict)+": "+text)
+		x.step(stepReviewAfter, "ok", verdictText(verdict, text))
 		if verdict == "revisar" {
 			x.afterNote = text
 		}
@@ -322,8 +323,17 @@ func (x *exec) reviewAfter(ctx context.Context) bool {
 	return true
 }
 
-func verdictWord(v string) string {
-	return map[string]string{"ok": "Bien", "revisar": "Para revisar", "roto": "Rota"}[v]
+// verdictText is the agent's text under its verdict, as the run shows it.
+func verdictText(verdict, text string) string {
+	switch verdict {
+	case "ok":
+		return fmt.Sprintf("Good: %s", text)
+	case "revisar": // spanish:ok verdict value
+		return fmt.Sprintf("To review: %s", text)
+	case "roto": // spanish:ok verdict value
+		return fmt.Sprintf("Broken: %s", text)
+	}
+	return fmt.Sprintf(": %s", text)
 }
 
 func (x *exec) hasStep(name string) bool {
@@ -339,40 +349,40 @@ func (x *exec) hasStep(name string) bool {
 func (x *exec) factsAfter(ctx context.Context, since time.Time, when string) string {
 	var b strings.Builder
 	r := x.run
-	fmt.Fprintf(&b, "Contenedor: %s\nImagen: %s\nDe %s a %s (%s), actualizado el %s.\n", x.it.Name, x.it.Image, r.From.Tag, r.To.Tag, modeWord(r.Mode), since.Format("02/01 15:04"))
+	fmt.Fprintf(&b, "Container: %s\nImage: %s\nFrom %s to %s (%s), updated on %s.\n", x.it.Name, x.it.Image, r.From.Tag, r.To.Tag, modeWord(r.Mode), since.Format("2006-01-02 15:04"))
 	if pre := x.m.savedReview(ctx, r.ContainerID, r.To.Tag); pre != nil {
-		fmt.Fprintf(&b, "Lo que se dijo antes (%s): %s\n", pre.By, pre.Text)
+		fmt.Fprintf(&b, "What was said before (%s): %s\n", pre.By, pre.Text)
 		if len(pre.Checks) > 0 {
-			b.WriteString("Qué comprobar:\n")
+			b.WriteString("What to check:\n")
 			for _, c := range pre.Checks {
 				fmt.Fprintf(&b, "- %s\n", c)
 			}
 		}
 	}
 	if t, err := x.m.target(ctx, r.ContainerID); err == nil {
-		fmt.Fprintf(&b, "Estado ahora: %s", t.State)
+		fmt.Fprintf(&b, "State now: %s", t.State)
 		if t.Health != "" {
 			fmt.Fprintf(&b, ", healthcheck %s", t.Health)
 		}
 		b.WriteString(".\n")
 	} else {
-		b.WriteString("El contenedor ya no existe.\n")
+		b.WriteString("The container no longer exists.\n")
 	}
 	if x.m.MonitorStatus != nil {
 		for _, id := range x.monitors() {
 			if st, ok := x.m.MonitorStatus(id); ok {
-				fmt.Fprintf(&b, "Su monitor de Disponibilidad: %s.\n", st)
+				fmt.Fprintf(&b, "Its Availability monitor: %s.\n", st)
 			}
 		}
 	}
 	now := x.m.now()
 	if rate, err := x.m.errorRate(ctx, r.ContainerID, since, now); err != nil {
-		fmt.Fprintf(&b, "Sus logs no se pueden leer (%s): no hay cuenta de errores.\n", err)
+		fmt.Fprintf(&b, "Its logs cannot be read (%s): there is no error count.\n", err)
 	} else {
-		fmt.Fprintf(&b, "Errores por minuto en sus logs: %.1f antes de actualizar, %.1f %s.\n", r.ErrorBaseline, rate, when)
+		fmt.Fprintf(&b, "Errors per minute in its logs: %.1f before updating, %.1f %s.\n", r.ErrorBaseline, rate, when)
 	}
 	if errs, _ := x.m.errorLines(ctx, r.ContainerID, since, 30); len(errs) > 0 {
-		b.WriteString("Líneas de error desde que se actualizó:\n" + untrusted("logs", strings.Join(errs, "\n")) + "\n")
+		b.WriteString("Error lines since it was updated:\n" + untrusted("logs", strings.Join(errs, "\n")) + "\n")
 	}
 	if x.m.Inventory != nil {
 		if lines, err := x.m.Inventory.Logs(ctx, r.ContainerID, 40); err == nil && len(lines) > 0 {
@@ -380,7 +390,7 @@ func (x *exec) factsAfter(ctx context.Context, since time.Time, when string) str
 			for _, l := range lines {
 				last = append(last, clip(l.Line, 300))
 			}
-			b.WriteString("Últimas líneas de sus logs:\n" + untrusted("logs", strings.Join(last, "\n")) + "\n")
+			b.WriteString("Last lines of its logs:\n" + untrusted("logs", strings.Join(last, "\n")) + "\n")
 		}
 	}
 	return b.String()
@@ -418,34 +428,34 @@ func (m *Manager) reviewDay(ctx context.Context) {
 		case age < time.Duration(float64(reviewDayAfter)*m.scale()):
 			continue
 		case m.newerRun(ctx, run):
-			x.step(stepReviewDay, "skipped", "Hubo otra actualización de este contenedor después")
+			x.step(stepReviewDay, "skipped", "There was another update of this container afterwards")
 			continue
 		case age > time.Duration(float64(reviewDayGiveUp)*m.scale()):
-			x.step(stepReviewDay, "skipped", "El agente no respondió en 48 horas")
+			x.step(stepReviewDay, "skipped", "The agent did not answer within 48 hours")
 			continue
 		}
 		it := m.cached(run.ContainerID)
 		if it == nil {
-			x.step(stepReviewDay, "skipped", "El contenedor ya no existe")
+			x.step(stepReviewDay, "skipped", "The container no longer exists")
 			continue
 		}
 		x.it = *it
-		verdict, text, _, err := m.ask(ctx, "24h", x.factsAfter(ctx, *run.EndedAt, "en las últimas 24 horas"), runAbout(run))
+		verdict, text, _, err := m.ask(ctx, "24h", x.factsAfter(ctx, *run.EndedAt, "in the last 24 hours"), runAbout(run))
 		if err != nil {
 			continue
 		}
-		x.step(stepReviewDay, map[bool]string{true: "failed", false: "ok"}[verdict == "roto"], verdictWord(verdict)+": "+text)
+		x.step(stepReviewDay, map[bool]string{true: "failed", false: "ok"}[verdict == "roto"], verdictText(verdict, text))
 		if verdict == "ok" {
 			x.forgetSnapshot(ctx)
 		}
-		m.audit(ctx, "sistema", "update.review", fmt.Sprintf("update_run:%d", run.ID), fmt.Sprintf("Revisión a las 24 h de «%s» en %s: %s", run.Name, run.To.Tag, verdict))
+		m.audit(ctx, "sistema", "update.review", fmt.Sprintf("update_run:%d", run.ID), fmt.Sprintf("24 h review of \"%s\" on %s: %s", run.Name, run.To.Tag, verdict))
 		if verdict != "ok" && m.Notify != nil {
-			sev, prio, title := notify.SeverityInfo, 3, "Para revisar: "+run.Name
-			if verdict == "roto" {
-				sev, prio, title = notify.SeverityWarning, 4, "Rota tras actualizar: "+run.Name
+			sev, prio, title := notify.SeverityInfo, 3, fmt.Sprintf("To review: %s", run.Name)
+			if verdict == "roto" { // spanish:ok verdict value
+				sev, prio, title = notify.SeverityWarning, 4, fmt.Sprintf("Broken after updating: %s", run.Name)
 			}
 			m.Notify(notify.Notification{Kind: "update.review", Title: title,
-				Message:  fmt.Sprintf("Un día después de pasar de %s a %s: %s", run.From.Tag, run.To.Tag, text) + x.snapshotKept(),
+				Message:  x.dayAfterMessage(text),
 				Severity: sev, Priority: prio, Tags: []string{"package"}, Click: x.click()})
 		}
 	}
@@ -472,9 +482,13 @@ func (m *Manager) scale() float64 {
 	return float64(m.unit()) / float64(time.Second)
 }
 
-func (x *exec) afterNoteText() string {
-	if x.afterNote == "" {
-		return ""
+// dayAfterMessage is the notice of the 24 h review; it says where the backup
+// of the app's data still is, when there is one.
+func (x *exec) dayAfterMessage(text string) string {
+	from, to := x.run.From.Tag, x.run.To.Tag
+	if x.run.Snapshot == nil {
+		return fmt.Sprintf("A day after going from %s to %s: %s", from, to, text)
 	}
-	return " El agente pide revisar: " + x.afterNote
+	until := x.run.StartedAt.Add(keepSnapshot).Local().Format("2006-01-02")
+	return fmt.Sprintf("A day after going from %s to %s: %s The backup of its data from before updating (%s) stays on the machine until %s.", from, to, text, x.run.Snapshot.ID, until)
 }

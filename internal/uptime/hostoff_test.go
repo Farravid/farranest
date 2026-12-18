@@ -56,7 +56,7 @@ func TestServiceOnSwitchedOffMachineIsOff(t *testing.T) {
 	power = "off"
 	te.Apply(web, badGateway())
 	v, _ := te.View(web)
-	if v.Status != StatusOff || !strings.Contains(v.LastMessage, "«orion» está apagada") {
+	if v.Status != StatusOff || !strings.Contains(v.LastMessage, "'orion' is switched off") {
 		t.Fatalf("off with its machine: %+v", v)
 	}
 	if n := len(te.sent.about(web)) + len(te.sent.about(machine)); n != 0 {

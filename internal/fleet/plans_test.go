@@ -36,7 +36,7 @@ func TestPlanScript(t *testing.T) {
 		`R=(restic -o 'sftp.command=ssh -i /root/.ssh/k`,
 		`exec 8>'/run/lock/web-deploy'`,
 		`exec 9>'/run/lock/restic-cloud.lock'`,
-		`copiar_sqlite '/var/lib/uptime-kuma/kuma.db'`,
+		`copy_sqlite '/var/lib/uptime-kuma/kuma.db'`,
 		`--exclude '/var/lib/uptime-kuma/kuma.db-wal'`,
 		`--exclude 'it'\''s'`,
 		`'/var/backups/farranest-sqlite/web/var/lib/uptime-kuma/kuma.db'`,
@@ -96,7 +96,7 @@ exit 0
 	pw := filepath.Join(dir, "pw")
 	os.WriteFile(pw, []byte("x"), 0o600)
 	p := &agentproto.BackupPlan{Repo: 1, Tag: "sys-config", Paths: []string{"/etc"}, Required: []string{"/etc/pve/x.conf"},
-		Keep: agentproto.BackupKeep{Daily: 30}, PruneOn: int(time.Now().Weekday()+6)%7 + 1, Before: "echo antes >>\"$LOG\""}
+		Keep: agentproto.BackupKeep{Daily: 30}, PruneOn: int(time.Now().Weekday()+6)%7 + 1, Before: "echo before >>\"$LOG\""}
 	s := planScript(p, agentproto.ResticRepo{URL: "rclone:remote:backups/r", PasswordFile: pw, Options: []string{"rclone.connections=2"}})
 	f := filepath.Join(dir, "s.sh")
 	os.WriteFile(f, []byte(s), 0o600)
@@ -106,17 +106,17 @@ exit 0
 		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+log, fmt.Sprintf("FREE=%d", free))
 		out, err := cmd.CombinedOutput()
 		b, _ := os.ReadFile(log)
-		return string(b) + "\n--- salida\n" + string(out), err
+		return string(b) + "\n--- output\n" + string(out), err
 	}
 	got, err := run(100)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, got)
 	}
 	for _, want := range []string{
-		"antes\n",
+		"before\n",
 		"rclone deletefile remote:backups/r/data/ab/abcdef12",
 		"restic -o rclone.connections=2 repair index",
-		"3 tras reparar",
+		"3 after repairing",
 		"rclone about remote: --json",
 		"forget --tag sys-config --group-by host,tags --keep-daily 30\n",
 		"restic -o rclone.connections=2 prune",
@@ -151,8 +151,8 @@ func TestPlanTasks(t *testing.T) {
 	}
 	rid, _ := repo.LastInsertId()
 
-	d := agentproto.TaskDef{Name: "backup-web", Title: "Web server backup", Kind: "backup", Schedule: "*-*-* 23:40", Enabled: true, Plan: webPlan(rid), Script: "ignorado"}
-	if _, err := f.CreateTask(ctx, other, d, "sam"); err == nil || !strings.Contains(err.Error(), "no es de esta máquina") {
+	d := agentproto.TaskDef{Name: "backup-web", Title: "Web server backup", Kind: "backup", Schedule: "*-*-* 23:40", Enabled: true, Plan: webPlan(rid), Script: "ignored"}
+	if _, err := f.CreateTask(ctx, other, d, "sam"); err == nil || !strings.Contains(err.Error(), "does not belong to this machine") {
 		t.Fatalf("a repository of another machine: %v", err)
 	}
 	tk, err := f.CreateTask(ctx, id, d, "sam")

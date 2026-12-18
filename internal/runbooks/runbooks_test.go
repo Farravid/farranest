@@ -117,7 +117,7 @@ func TestRestartAnyContainer(t *testing.T) {
 
 	// With a monitor: maintenance and verify by the monitor's id.
 	run, err := r.Run(ctx, operator, RestartID, Options{Target: "jellyfin", IncidentID: 3})
-	if err != nil || run.Status != "succeeded" || run.RunbookID != RestartID || run.RunbookName != "Reiniciar jellyfin" || len(run.Steps) != 4 {
+	if err != nil || run.Status != "succeeded" || run.RunbookID != RestartID || run.RunbookName != "Restart jellyfin" || len(run.Steps) != 4 {
 		t.Fatalf("run %v %+v", err, run)
 	}
 	eff := d.effectful()
@@ -154,7 +154,7 @@ func TestRestartAnyContainer(t *testing.T) {
 		t.Error("a reader must not restart")
 	}
 	if _, err := r.Run(ctx, operator, "other", Options{Target: "jellyfin"}); !errors.Is(err, ErrNotFound) {
-		t.Errorf("only «reiniciar» exists: %v", err)
+		t.Errorf("only the restart runbook exists: %v", err)
 	}
 }
 
@@ -179,7 +179,7 @@ func TestRestartWithDependents(t *testing.T) {
 	}}
 	r := newRunner(t, d)
 	run, err := r.Run(context.Background(), operator, RestartID, Options{Target: "gluetun"})
-	if err != nil || run.Status != "succeeded" || run.RunbookName != "Reiniciar gluetun y 2 que usan su red" {
+	if err != nil || run.Status != "succeeded" || run.RunbookName != "Restart gluetun and 2 that use its network" {
 		t.Fatalf("%v %+v", err, run)
 	}
 	var got []string
@@ -325,7 +325,7 @@ func TestDryRunActsOnNothing(t *testing.T) {
 	if eff := d.effectful(); len(eff) != 0 {
 		t.Fatalf("dry run made effectful calls: %v", eff)
 	}
-	if !strings.HasPrefix(run.Steps[1].Message, "Haría:") {
+	if !strings.HasPrefix(run.Steps[1].Message, "Would do:") {
 		t.Errorf("message %q", run.Steps[1].Message)
 	}
 	// A read-only caller may dry-run, and learns what it would lack.
@@ -391,25 +391,25 @@ func TestRoutesMountAndHandlers(t *testing.T) {
 	if code, _, arr := do("GET", "/api/v1/runbooks", "", nil); code != 200 || len(arr) != 1 {
 		t.Fatalf("list %d %v", code, arr)
 	}
-	if code, obj, _ := do("POST", "/api/v1/runbooks/reiniciar/run", `{"dryRun":true}`, nil); code != 400 || obj["error"] != "bad_target" {
+	if code, obj, _ := do("POST", "/api/v1/runbooks/reiniciar/run", `{"dryRun":true}`, nil); code != 400 || obj["error"] != "bad_target" { // spanish:ok runbook id
 		t.Fatalf("restart without target %d %v", code, obj)
 	}
-	code, obj, _ := do("POST", "/api/v1/runbooks/reiniciar/run", `{"dryRun":true,"target":"immich-server"}`, nil)
+	code, obj, _ := do("POST", "/api/v1/runbooks/reiniciar/run", `{"dryRun":true,"target":"immich-server"}`, nil) // spanish:ok runbook id
 	if code != 200 || obj["dryRun"] != true || obj["status"] != "succeeded" {
 		t.Fatalf("dry run %d %v", code, obj)
 	}
 	who = reader
-	if code, obj, _ := do("POST", "/api/v1/runbooks/reiniciar/run", `{"target":"immich-server"}`, nil); code != 403 || obj["required"] != "restart" {
+	if code, obj, _ := do("POST", "/api/v1/runbooks/reiniciar/run", `{"target":"immich-server"}`, nil); code != 403 || obj["required"] != "restart" { // spanish:ok runbook id
 		t.Fatalf("forbidden %d %v", code, obj)
 	}
 	if code, _, _ := do("POST", "/api/v1/runbooks/nada/run", `{}`, nil); code != 404 {
 		t.Fatalf("unknown runbook %d", code)
 	}
-	if code, _, arr := do("GET", "/api/v1/runbooks/runs?runbook=reiniciar", "", nil); code != 200 || len(arr) != 1 {
+	if code, _, arr := do("GET", "/api/v1/runbooks/runs?runbook=reiniciar", "", nil); code != 200 || len(arr) != 1 { // spanish:ok runbook id
 		t.Fatalf("runs %d %v", code, arr)
 	}
 	code, got, _ := do("GET", "/api/v1/runbooks/runs/1", "", nil)
-	if code != 200 || got["runbookId"] != "reiniciar" {
+	if code != 200 || got["runbookId"] != "reiniciar" { // spanish:ok runbook id
 		t.Fatalf("run get %d %v", code, got)
 	}
 }

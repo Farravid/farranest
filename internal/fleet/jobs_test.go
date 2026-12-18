@@ -61,27 +61,27 @@ func TestJobObservation(t *testing.T) {
 		kind    string
 		message string
 	}{
-		{"healthy", job(dailyRuns(now, 10, 40*time.Minute)), time.Time{}, uptime.OutcomeOK, "", "Bien hace 7 h · tardó 40 min · 6,5 KB añadidos a sus repositorios"},
-		{"failed", job(failed), time.Time{}, uptime.OutcomeFail, "job_failed", "Falló hace 7 h: exit-code: Fatal"},
-		// Ended «well» in seconds when it usually takes 40 minutes.
-		{"too short", job(short), time.Time{}, uptime.OutcomeDegraded, "job_short", "puede que no copiara nada"},
+		{"healthy", job(dailyRuns(now, 10, 40*time.Minute)), time.Time{}, uptime.OutcomeOK, "", "Fine 7 h ago · took 40 min · 6.5 KB added to its repositories"},
+		{"failed", job(failed), time.Time{}, uptime.OutcomeFail, "job_failed", "Failed 7 h ago: exit-code: Fatal"},
+		// Ended "well" in seconds when it usually takes 40 minutes.
+		{"too short", job(short), time.Time{}, uptime.OutcomeDegraded, "job_short", "it may have backed up nothing"},
 		// The failure notifications never show: the copy didn't run at all.
-		{"overdue", job(gap), time.Time{}, uptime.OutcomeFail, "job_overdue", "suele hacerlo cada 24 h"},
-		{"running", job(running), time.Time{}, uptime.OutcomeOK, "", "En marcha"},
-		{"stuck", job(stuck), time.Time{}, uptime.OutcomeDegraded, "job_slow", "colgada"},
+		{"overdue", job(gap), time.Time{}, uptime.OutcomeFail, "job_overdue", "it usually runs every 24 h"},
+		{"running", job(running), time.Time{}, uptime.OutcomeOK, "", "Running for"},
+		{"stuck", job(stuck), time.Time{}, uptime.OutcomeDegraded, "job_slow", "stuck"},
 		// A new run doesn't clear the failure before it ends well.
-		{"running after a failure", job(afterFail), time.Time{}, uptime.OutcomeFail, "job_failed", "La anterior falló"},
+		{"running after a failure", job(afterFail), time.Time{}, uptime.OutcomeFail, "job_failed", "The previous run failed"},
 		{"warning", job(warn), time.Time{}, uptime.OutcomeDegraded, "job_warning", "WARNINGS: 1"},
-		{"daily calendar, runs by hand", agentproto.Job{Schedule: "*-*-* 01:25", Runs: byHand}, time.Time{}, uptime.OutcomeOK, "", "Bien"},
+		{"daily calendar, runs by hand", agentproto.Job{Schedule: "*-*-* 01:25", Runs: byHand}, time.Time{}, uptime.OutcomeOK, "", "Fine"},
 		// orion of 2 dec: off for hours; the hourly timer runs a few minutes after it is back.
-		{"machine was off", agentproto.Job{Runs: hourly}, now.Add(-5 * time.Minute), uptime.OutcomeOK, "", "Bien"},
-		{"machine up long", agentproto.Job{Runs: hourly}, now.Add(-4 * time.Hour), uptime.OutcomeFail, "job_overdue", "cada 1 h"},
-		{"never ran", agentproto.Job{Next: now.Add(2 * time.Hour).UnixMilli()}, time.Time{}, uptime.OutcomeInconclusive, "", "dentro de 2 h"},
+		{"machine was off", agentproto.Job{Runs: hourly}, now.Add(-5 * time.Minute), uptime.OutcomeOK, "", "Fine"},
+		{"machine up long", agentproto.Job{Runs: hourly}, now.Add(-4 * time.Hour), uptime.OutcomeFail, "job_overdue", "every 1 h"},
+		{"never ran", agentproto.Job{Next: now.Add(2 * time.Hour).UnixMilli()}, time.Time{}, uptime.OutcomeInconclusive, "", "in 2 h"},
 		// Run at boot, by a folder or by hand: never late, and not having run is no news.
-		{"boot, days ago", agentproto.Job{Schedule: "boot", Runs: gap}, time.Time{}, uptime.OutcomeOK, "", "Bien"},
-		{"folder, weeks between runs", agentproto.Job{Schedule: "path /srv/drop/incoming", Runs: dailyRuns(now.AddDate(0, 0, -30), 3, time.Second)}, time.Time{}, uptime.OutcomeOK, "", "Bien"},
-		{"by hand, never ran", agentproto.Job{Schedule: "manual"}, time.Time{}, uptime.OutcomeOK, "", "Aún no se ha ejecutado"},
-		{"by hand, failed", agentproto.Job{Schedule: "manual", Runs: failed}, time.Time{}, uptime.OutcomeFail, "job_failed", "Falló"},
+		{"boot, days ago", agentproto.Job{Schedule: "boot", Runs: gap}, time.Time{}, uptime.OutcomeOK, "", "Fine"},
+		{"folder, weeks between runs", agentproto.Job{Schedule: "path /srv/drop/incoming", Runs: dailyRuns(now.AddDate(0, 0, -30), 3, time.Second)}, time.Time{}, uptime.OutcomeOK, "", "Fine"},
+		{"by hand, never ran", agentproto.Job{Schedule: "manual"}, time.Time{}, uptime.OutcomeOK, "", "Has not run yet"},
+		{"by hand, failed", agentproto.Job{Schedule: "manual", Runs: failed}, time.Time{}, uptime.OutcomeFail, "job_failed", "Failed"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -126,7 +126,7 @@ func TestJobPeriod(t *testing.T) {
 }
 
 func TestHumanBytes(t *testing.T) {
-	for in, want := range map[int64]string{512: "512 B", 6635: "6,5 KB", 1 << 30: "1 GB", 3*(1<<40) + (1 << 39): "3,5 TB"} {
+	for in, want := range map[int64]string{512: "512 B", 6635: "6.5 KB", 1 << 30: "1 GB", 3*(1<<40) + (1 << 39): "3.5 TB"} {
 		if got := HumanBytes(in); got != want {
 			t.Fatalf("%d: %q, want %q", in, got, want)
 		}
@@ -142,7 +142,7 @@ func TestJobsIngestMonitorProbeAndHistory(t *testing.T) {
 	runs := dailyRuns(c.now(), 5, 40*time.Minute)
 	report := func(rs []agentproto.JobRun) {
 		f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli(),
-			Jobs: []agentproto.Job{{ID: "systemd:restic-atlas.service", Kind: "backup", Source: "systemd", Tool: "restic", Title: "Copia restic (atlas)", Unit: "restic-atlas.service", Runs: rs},
+			Jobs: []agentproto.Job{{ID: "systemd:restic-atlas.service", Kind: "backup", Source: "systemd", Tool: "restic", Title: "Restic backup (atlas)", Unit: "restic-atlas.service", Runs: rs},
 				{ID: "systemd:apt-daily-upgrade.service", Kind: "update", Source: "systemd", Tool: "apt", Title: "Daily apt upgrade"},
 				{ID: "x", Kind: "other"}},
 			Stores: []agentproto.BackupStore{{Kind: "pbs", Name: "main-store", Groups: []agentproto.BackupGroup{{Type: "vm", ID: "201", Count: 13}}}}})
@@ -158,7 +158,7 @@ func TestJobsIngestMonitorProbeAndHistory(t *testing.T) {
 			}
 		}
 	}
-	if n != 2 || mon.Name != "pve · Copia restic (atlas)" {
+	if n != 2 || mon.Name != "pve · Restic backup (atlas)" {
 		t.Fatalf("a monitor per backup or update job, none for other kinds: %d %+v", n, mon)
 	}
 	if p := mon.ParentIDs; len(p) != 1 || p[0] != f.ms[id].monitorID {

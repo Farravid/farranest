@@ -53,7 +53,7 @@ type Manager struct {
 	Review        *review.Store
 	Log           *slog.Logger
 	PublicURL     func() string
-	// Enable turns settings.updates.enabled on (review «¿Buscar actualizaciones?»).
+	// Enable turns settings.updates.enabled on (review "Check for updates?").
 	Enable func(ctx context.Context, actor string) error
 	// Gate is the autopilot (phase 8): updates Farranest starts on its own ask it
 	// first. Nil: they start as before.
@@ -100,7 +100,7 @@ type ApplyError struct {
 
 func (e *ApplyError) Error() string { return e.Message }
 
-var errReadOnly = &ApplyError{"read_only", "Farranest está en modo solo lectura (FARRANEST_READ_ONLY): no actualiza ni revierte"}
+var errReadOnly = &ApplyError{"read_only", "Farranest is in read-only mode (FARRANEST_READ_ONLY): it does not update or roll back"}
 
 func (m *Manager) now() time.Time {
 	if m.Now != nil {
@@ -205,7 +205,7 @@ func (m *Manager) Check(ctx context.Context) {
 	set := m.Settings()
 	targets, err := m.Inventory.Targets(ctx)
 	if err != nil {
-		m.log().Warn("actualizaciones: no se pudo leer la lista de contenedores", "err", err)
+		m.log().Warn("updates: could not read the container list", "err", err)
 		return
 	}
 	seen := map[string]bool{}
@@ -262,25 +262,25 @@ func (m *Manager) strategy(ref upd.ImageRef, labels map[string]string, p Policy,
 		case s.Source == "inferred":
 			s.Auto = m.DefaultAuto
 			if m.DefaultAuto == "none" {
-				s.Reason += " Sin etiquetas de actualización: solo avisa (FARRANEST_UPDATES_AUTO=none)."
+				s.Reason = fmt.Sprintf("%s Without update labels: it only notifies (FARRANEST_UPDATES_AUTO=none).", s.Reason)
 			}
 			if m.DefaultAuto == "major" && s.Kind == "semver" && !m.isDB(ref) {
-				// Majors too, so the inferred «^x.y.z» would hide them. A
+				// Majors too, so the inferred "^x.y.z" would hide them. A
 				// database keeps its patch-only rule: a major needs a data
 				// migration that recreating the container doesn't do.
 				s.Constraint = "*"
-				s.Reason = "Versión semántica: cualquier versión más nueva; un cambio mayor, solo si la IA lo da por seguro."
+				s.Reason = "Semantic version: any newer version; a major change only if the AI deems it safe."
 			}
 		case autoRank[m.DefaultAuto] > autoRank[s.Auto]:
 			// Carried over from WUD: FARRANEST_UPDATES_AUTO is the floor
 			// (everything alone except majors).
 			s.Auto = m.DefaultAuto
-			s.Reason += fmt.Sprintf(" Por FARRANEST_UPDATES_AUTO, se actualiza sola hasta cambios %s.", m.DefaultAuto)
+			s.Reason = fmt.Sprintf("%s Because of FARRANEST_UPDATES_AUTO, it updates by itself up to %s changes.", s.Reason, m.DefaultAuto)
 		}
 	}
 	if ref.Digest != "" {
 		// A digest written by hand is never touched, whatever else says.
-		s = upd.Strategy{Kind: "pinned", Auto: "none", Source: "inferred", Reason: "La imagen está fijada a un digest (@sha256) en el compose: Farranest no la toca."}
+		s = upd.Strategy{Kind: "pinned", Auto: "none", Source: "inferred", Reason: "The image is pinned to a digest (@sha256) in the compose file: Farranest does not touch it."}
 	}
 	return s
 }
@@ -320,7 +320,7 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 	}
 	ref, err := upd.ParseImageRef(t.Image)
 	if err != nil {
-		msg := "La imagen no tiene un nombre que Farranest entienda: " + t.Image
+		msg := fmt.Sprintf("The image has a name Farranest does not understand: %s", t.Image)
 		it.State, it.Error = StError, &msg
 		return it
 	}
@@ -328,11 +328,11 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 	it.Strategy = m.strategy(ref, t.Labels, pol, set)
 	if isSelf(t) {
 		it.Strategy = upd.Strategy{Kind: "pinned", Auto: "none", Source: "label",
-			Reason: "Es parte de Farranest (farranest.self): no se actualiza a sí mismo; se actualiza con su despliegue."}
+			Reason: "It is part of Farranest (farranest.self): it does not update itself; it is updated with its deployment."}
 	}
 	if len(t.NetworkFor) > 0 && it.Strategy.Auto != "none" && pol.Strategy == nil {
 		it.Strategy.Auto = "none"
-		it.Strategy.Reason += fmt.Sprintf(" No se actualiza sola: %s usan su red y recrearlo los deja sin red.", strings.Join(t.NetworkFor, ", "))
+		it.Strategy.Reason = fmt.Sprintf("%s It does not update by itself: %s use its network and recreating it leaves them without a network.", it.Strategy.Reason, strings.Join(t.NetworkFor, ", "))
 	}
 	loc, hl, manual, unsure := m.where(ctx, t)
 	if loc != nil {
@@ -408,7 +408,7 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 	}
 	it.Available = &Available{Tag: cand.Tag, Digest: cand.Digest, Created: cand.Created, AgeDays: float64(int(age*10)) / 10, Change: cand.Change}
 	if cand.Tag == pol.SkipTag && cand.Change != "digest" {
-		// Skipped, not hidden: «al día» here made a newer version invisible.
+		// Skipped, not hidden: "up to date" here made a newer version invisible.
 		it.State = StSkipped
 		if last := m.lastFailedFor(ctx, t.ID); last != nil && last.To.Tag == cand.Tag {
 			it.State = StFailed
@@ -417,12 +417,12 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 	}
 	if cand.Change == "digest" && it.Source == "gitops" {
 		// Same tag, new digest: the compose in git doesn't change, so it is
-		// applied in place (ARCHITECTURE.md, «Dónde se aplica una actualización»).
+		// applied in place (ARCHITECTURE.md, "Where an update is applied").
 		// A host compose still goes through compose: pull + up keeps it the truth.
 		it.Source = "inplace"
 	}
 	if manual != "" && cand.Change != "digest" {
-		msg := fmt.Sprintf("Hay una versión nueva (%s), pero Farranest no puede cambiar el compose de este contenedor (%s): actualízalo a mano.", cand.Tag, manual)
+		msg := fmt.Sprintf("There is a new version (%s), but Farranest cannot change this container's compose file (%s): update it by hand.", cand.Tag, manual)
 		it.State, it.Error = StError, &msg
 		return it
 	}
@@ -444,7 +444,7 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 		// the git host or the agent didn't answer: nobody knows where the version
 		// is written, so it doesn't go alone this time (start would refuse
 		// it on every pass of the window); the next check looks again.
-		msg := "No se pudo leer el compose ahora (" + unsure.Error() + "); se reintenta en la próxima comprobación"
+		msg := fmt.Sprintf("Could not read the compose file now (%s); it will be retried at the next check", unsure)
 		it.State, it.Error = StAvailable, &msg
 	default:
 		it.State = StScheduled
@@ -466,7 +466,7 @@ func (m *Manager) unschedule(ctx context.Context, id, why string) {
 	if it == nil || it.State != StScheduled {
 		return
 	}
-	msg := "No se pudo lanzar sola: " + why + ". Se vuelve a intentar en la próxima comprobación"
+	msg := fmt.Sprintf("Could not start by itself: %s. It will be retried at the next check", why)
 	it.State, it.Error, it.EligibleAt = StAvailable, &msg, nil
 	m.store(ctx, it)
 	m.publish("update", map[string]any{"containerId": id})
@@ -496,7 +496,7 @@ func hasCred(set settings.Updates, host string) bool {
 // homeBuilt is the strategy of an image no registry has: nothing to compare.
 func homeBuilt(registry string) upd.Strategy {
 	return upd.Strategy{Kind: "pinned", Auto: "none", Source: "inferred",
-		Reason: fmt.Sprintf("Imagen construida en esta máquina: %s no la tiene, así que no hay versiones que comparar y Farranest no la actualiza. Si es privada, añade su credencial en Ajustes → Actualizaciones.", registry)}
+		Reason: fmt.Sprintf("Image built on this machine: %s does not have it, so there are no versions to compare and Farranest does not update it. If it is private, add its credential in Settings → Updates.", registry)}
 }
 
 func (m *Manager) isDB(ref upd.ImageRef) bool {
@@ -505,9 +505,9 @@ func (m *Manager) isDB(ref upd.ImageRef) bool {
 
 // needsPerson: what waits for a person. Farranest acts
 // alone unless it would destroy data irreversibly. A major
-// needs the AI to have read its notes; whether it goes is then the «antes»
+// needs the AI to have read its notes; whether it goes is then the "before"
 // review's call (it sees the compose too), which holds only what reverting
-// the image could not undo. A change between unrelated tags («other») always
+// the image could not undo. A change between unrelated tags ("other") always
 // waits: nobody can tell what it is.
 func needsPerson(a *upd.Assessment, change string) bool {
 	switch change {
@@ -520,7 +520,7 @@ func needsPerson(a *upd.Assessment, change string) bool {
 }
 
 // keyNeedsPerson: what a key may not apply without a person. A key gets no
-// more than Farranest alone, and Farranest's majors pass the «antes» review, which a
+// more than Farranest alone, and Farranest's majors pass the "before" review, which a
 // key's don't: its major goes only if the AI found nothing breaking.
 func keyNeedsPerson(a *upd.Assessment, change string) bool {
 	if change == "major" {
@@ -539,7 +539,7 @@ func (m *Manager) candidate(ctx context.Context, ref upd.ImageRef, localDigest s
 			return nil, nil, "", err
 		}
 		if localDigest == "" {
-			return nil, nil, "", fmt.Errorf("no se conoce el digest de la imagen en marcha; no se puede comparar")
+			return nil, nil, "", errors.New("the digest of the running image is unknown; it cannot be compared")
 		}
 		if mf.Digest == "" || mf.Digest == localDigest {
 			return nil, &mf, "", nil
@@ -597,9 +597,9 @@ func (m *Manager) inMajor(ctx context.Context, ref upd.ImageRef, s upd.Strategy)
 // heldWhy tells a person why a major waits for them.
 func heldWhy(skipped bool) string {
 	if skipped {
-		return "La saltaste."
+		return "You skipped it."
 	}
-	return "La IA aún no ha leído sus notas de versión."
+	return "The AI has not read its release notes yet."
 }
 
 // assess fetches release notes and judges the risk, cached by image and tag.
@@ -639,7 +639,7 @@ func (m *Manager) assess(ctx context.Context, ref upd.ImageRef, from Version, to
 		}
 		n, err := m.Notes.Notes(ctx, src, to.Tag)
 		if err != nil {
-			m.log().Debug("notas de versión", "image", ref.Name(), "err", err)
+			m.log().Debug("release notes", "image", ref.Name(), "err", err)
 		}
 		notes = n
 		if notes != nil && to.Change == "major" {
@@ -654,7 +654,7 @@ func (m *Manager) assess(ctx context.Context, ref upd.ImageRef, from Version, to
 			return nil, nil
 		}
 	} else {
-		a = upd.Assessment{Risk: "low", By: "heuristic", Summary: "Sin evaluación: no hay notas de versión."}
+		a = upd.Assessment{Risk: "low", By: "heuristic", Summary: "Not assessed: there are no release notes."}
 		if to.Change == "major" {
 			a.Risk = "high"
 		}
@@ -693,7 +693,7 @@ func (m *Manager) crossedNotes(ctx context.Context, ref upd.ImageRef, src, to st
 	for _, t := range starts {
 		n, err := m.Notes.Notes(ctx, src, t)
 		if err != nil || n == nil {
-			m.log().Debug("notas de versión: falta un mayor intermedio", "image", ref.Name(), "tag", t, "err", err)
+			m.log().Debug("release notes: an intermediate major is missing", "image", ref.Name(), "tag", t, "err", err)
 			return nil
 		}
 		fmt.Fprintf(&b, "## %s\n%s\n%s\n\n", t, n.Title, n.Body)
@@ -727,7 +727,7 @@ func (m *Manager) locate(ctx context.Context, t Target) (*upd.Location, error) {
 	}
 	loc, err := g.Locate(ctx, wd, files, t.Labels["com.docker.compose.service"], t.Image)
 	if err != nil {
-		m.log().Debug("gitops: no se encontró el compose", "container", t.ID, "err", err)
+		m.log().Debug("gitops: compose file not found", "container", t.ID, "err", err)
 		return nil, err
 	}
 	return loc, nil
@@ -736,7 +736,7 @@ func (m *Manager) locate(ctx context.Context, t Target) (*upd.Location, error) {
 // where says who keeps a container's version: its repo (loc), its host
 // compose (hl), or nobody. manual is why Farranest found a compose whose image
 // line it can't change (a ${VARIABLE}, a digest written by hand, another
-// version): then a version change can't go «en el sitio», the file would
+// version): then a version change can't go "in place", the file would
 // keep saying the old one and the next docker compose up would go back to
 // it. unsure is the git host or the agent not answering: nobody knows yet, so
 // nothing goes in place this time either, but it isn't the person's job.
@@ -755,7 +755,7 @@ func (m *Manager) where(ctx context.Context, t Target) (loc *upd.Location, hl *u
 		}
 	}
 	if loc != nil || hl != nil {
-		return nil, nil, "no se encontró su línea image:", nil
+		return nil, nil, "its image: line was not found", nil
 	}
 	if gerr != nil {
 		return nil, nil, "", gerr
@@ -965,20 +965,20 @@ func (m *Manager) SetPolicy(ctx context.Context, id string, in PolicyInput, acto
 	var strat any
 	if !in.Reset {
 		if !validKinds[in.Kind] {
-			return Item{}, &ApplyError{"invalid_strategy", "Estrategia: digest, semver, pattern o pinned"}
+			return Item{}, &ApplyError{"invalid_strategy", "Strategy: digest, semver, pattern or pinned"}
 		}
 		if in.Auto == "" {
 			in.Auto = "patch"
 		}
 		if !validAuto[in.Auto] {
-			return Item{}, &ApplyError{"invalid_auto", "auto: none, digest, patch, minor o major"}
+			return Item{}, &ApplyError{"invalid_auto", "auto: none, digest, patch, minor or major"}
 		}
 		if in.Kind == "semver" && strings.TrimSpace(in.Constraint) == "" {
-			return Item{}, &ApplyError{"invalid_constraint", "La estrategia semver necesita una restricción (^1.2, ~1.2.3 o un rango)"}
+			return Item{}, &ApplyError{"invalid_constraint", "The semver strategy needs a constraint (^1.2, ~1.2.3 or a range)"}
 		}
 		if in.Kind == "pattern" {
 			if err := checkPattern(in.Pattern); err != nil {
-				return Item{}, &ApplyError{"invalid_pattern", "El patrón no es una expresión regular válida: " + err.Error()}
+				return Item{}, &ApplyError{"invalid_pattern", fmt.Sprintf("The pattern is not a valid regular expression: %s", err)}
 			}
 		}
 		min := 0
@@ -988,13 +988,13 @@ func (m *Manager) SetPolicy(ctx context.Context, id string, in PolicyInput, acto
 			min = m.Settings().MinAgeDays
 		}
 		if min < 0 || min > 90 {
-			return Item{}, &ApplyError{"invalid_min_age", "La antigüedad mínima va de 0 a 90 días"}
+			return Item{}, &ApplyError{"invalid_min_age", "The minimum age goes from 0 to 90 days"}
 		}
 		b, _ := json.Marshal(upd.Strategy{Kind: in.Kind, Constraint: strings.TrimSpace(in.Constraint), Pattern: in.Pattern, Auto: in.Auto, MinAgeDays: min, Source: "person"})
 		strat = string(b)
 	}
 	if in.VerifySeconds != 0 && (in.VerifySeconds < 60 || in.VerifySeconds > 7200) {
-		return Item{}, &ApplyError{"invalid_verify", "La ventana de verificación va de 60 s a 2 h"}
+		return Item{}, &ApplyError{"invalid_verify", "The verification window goes from 60 s to 2 h"}
 	}
 	_, err := m.DB.ExecContext(ctx, `INSERT INTO update_policies(container_id,strategy,verify_seconds) VALUES(?,?,?)
 		ON CONFLICT(container_id) DO UPDATE SET strategy=excluded.strategy, verify_seconds=excluded.verify_seconds`,
@@ -1002,9 +1002,9 @@ func (m *Manager) SetPolicy(ctx context.Context, id string, in PolicyInput, acto
 	if err != nil {
 		return Item{}, err
 	}
-	summary := fmt.Sprintf("Política de actualización de «%s»: %s", it.Name, in.Kind)
+	summary := fmt.Sprintf("Update policy of \"%s\": %s", it.Name, in.Kind)
 	if in.Reset {
-		summary = fmt.Sprintf("Política de actualización de «%s»: vuelve a la deducida", it.Name)
+		summary = fmt.Sprintf("Update policy of \"%s\": back to the inferred one", it.Name)
 	}
 	m.audit(ctx, actor, "update.policy", "container:"+id, summary)
 	m.recheck(ctx, id)
@@ -1019,9 +1019,9 @@ func (m *Manager) Skip(ctx context.Context, id, tag, actor string) (Item, error)
 		return Item{}, ErrNotFound
 	}
 	m.DB.ExecContext(ctx, `INSERT INTO update_policies(container_id,skip_tag) VALUES(?,?) ON CONFLICT(container_id) DO UPDATE SET skip_tag=excluded.skip_tag`, id, tag)
-	what := fmt.Sprintf("Salta la versión %s de «%s»", tag, it.Name)
+	what := fmt.Sprintf("Skips version %s of \"%s\"", tag, it.Name)
 	if tag == "" {
-		what = fmt.Sprintf("Vuelve a ofrecer la versión saltada de «%s»", it.Name)
+		what = fmt.Sprintf("Offers the skipped version of \"%s\" again", it.Name)
 	}
 	m.audit(ctx, actor, "update.skip", "container:"+id, what)
 	m.recheck(ctx, id)
@@ -1043,7 +1043,7 @@ func (m *Manager) recheck(ctx context.Context, id string) {
 	m.publish("update", map[string]any{"containerId": id})
 }
 
-// --- review items: «¿Aplicar?» for what waits for a person ---
+// --- review items: "Apply?" for what waits for a person ---
 
 func (m *Manager) syncReview(ctx context.Context, it *Item) {
 	if m.Review == nil {
@@ -1068,28 +1068,24 @@ func (m *Manager) syncReview(ctx context.Context, it *Item) {
 		tag = to + "@" + digest
 	}
 	if rid.Valid && (!want || rtag != tag) {
-		m.DB.ExecContext(ctx, `UPDATE review_items SET state='acked', decided_at=?, decided_by='sistema' WHERE id=? AND state='open'`, m.now().UnixMilli(), rid.Int64)
+		m.DB.ExecContext(ctx, `UPDATE review_items SET state='acked', decided_at=?, decided_by='sistema' WHERE id=? AND state='open'`, m.now().UnixMilli(), rid.Int64) // spanish:ok decided_by value already stored in review rows
 		m.DB.ExecContext(ctx, `UPDATE update_policies SET review_id=NULL, review_tag='' WHERE container_id=?`, it.ContainerID)
 		rid.Valid = false
 	}
 	if !want || rid.Valid {
 		return
 	}
-	risk := "?"
-	if a != nil {
-		risk = map[string]string{"low": "bajo", "medium": "medio", "high": "alto"}[a.Risk]
-	}
-	summary := fmt.Sprintf("%s: %s → %s (%s, riesgo %s).", it.Name, it.CurrentTag, to, change, risk)
+	summary := fmt.Sprintf("%s: version %s → %s (%s, %s).", it.Name, it.CurrentTag, to, changeWord(change), riskWord(a))
 	if a != nil && a.Summary != "" {
-		summary += " " + a.Summary
+		summary = fmt.Sprintf("%s: version %s → %s (%s, %s). %s", it.Name, it.CurrentTag, to, changeWord(change), riskWord(a), a.Summary)
 	}
-	id := m.Review.NeedsApproval(ctx, "update", it.ContainerID, "¿Actualizar "+it.Name+"?", summary,
+	id := m.Review.NeedsApproval(ctx, "update", it.ContainerID, fmt.Sprintf("Update %s?", it.Name), summary,
 		review.NewAction("update", map[string]string{"containerId": it.ContainerID, "tag": to, "digest": digest}))
 	m.DB.ExecContext(ctx, `INSERT INTO update_policies(container_id,review_id,review_tag) VALUES(?,?,?) ON CONFLICT(container_id) DO UPDATE SET review_id=excluded.review_id, review_tag=excluded.review_tag`, it.ContainerID, id, tag)
 	m.publish("review", map[string]any{"updates": it.ContainerID})
 }
 
-// RegisterReview wires approve/reject of «¿Actualizar X?» items: approve
+// RegisterReview wires approve/reject of "Update X?" items: approve
 // applies as the person who decided; reject skips that version.
 func (m *Manager) RegisterReview() {
 	if m.Review == nil {

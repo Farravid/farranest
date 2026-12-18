@@ -187,7 +187,7 @@ func TestDoUsesScopesAndAuditsTheCaller(t *testing.T) {
 	if list[0]["action"] != "container.restart" || list[0]["actor"] != "key:hermes" || list[0]["actorKind"] != "apikey" {
 		t.Fatalf("audit: %v", list[0])
 	}
-	// A system caller acts as «sistema».
+	// A system caller acts as "sistema".
 	st, _, _ = c.srv.Do(ctx, caller.System("read"), "GET", "/api/v1/services", nil, nil)
 	if st != 200 {
 		t.Fatalf("system read: %d", st)
@@ -267,7 +267,7 @@ func TestDestructiveByKeyWaitsForApproval(t *testing.T) {
 	_, list := c.doList("GET", "/api/v1/audit?limit=20")
 	both := false
 	for _, e := range list {
-		if e["action"] == "service.delete" && e["actor"] == "key:hermes, aprobado por sam" && e["actorKind"] == "apikey" {
+		if e["action"] == "service.delete" && e["actor"] == "key:hermes, approved by sam" && e["actorKind"] == "apikey" {
 			both = true
 		}
 	}
@@ -326,7 +326,7 @@ func TestDestructiveByKeyWaitsForApproval(t *testing.T) {
 		t.Fatalf("an expired approval can't be approved: %d", resp.StatusCode)
 	}
 
-	// 6. The key lost «destructive» before the approval: failed, nothing deleted.
+	// 6. The key lost "destructive" before the approval: failed, nothing deleted.
 	tok2 := c.newKey("efimera", []string{"read", "destructive"}, false)
 	_, out = c.bearer(tok2, "DELETE", fmt.Sprintf("/api/v1/services/%d", id3), nil)
 	ap5 := int64(out["approval"].(map[string]any)["id"].(float64))
@@ -404,7 +404,7 @@ func openIncident(t *testing.T, c *client) int64 {
 		t.Fatalf("monitor: %d %v", resp.StatusCode, out)
 	}
 	mid := int64(out["id"].(float64))
-	res, err := c.srv.Store.DB.Exec(`INSERT INTO incidents(monitor_id,status,started_at,cause,message) VALUES(?,?,?,?,?)`, mid, "down", time.Now().UnixMilli(), "check", "caído")
+	res, err := c.srv.Store.DB.Exec(`INSERT INTO incidents(monitor_id,status,started_at,cause,message) VALUES(?,?,?,?,?)`, mid, "down", time.Now().UnixMilli(), "check", "down")
 	if err != nil {
 		t.Fatal(err)
 	}

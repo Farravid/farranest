@@ -15,7 +15,7 @@ import (
 	"github.com/farravid/farranest/internal/agentproto"
 )
 
-// Farranest's own tasks (ARCHITECTURE.md, «Tareas»): a bash script that systemd
+// Farranest's own tasks (ARCHITECTURE.md, "Tasks"): a bash script that systemd
 // runs as root on a schedule, defined here and applied by the machine's agent
 // (tasks.apply). Every saved definition is kept as a version, so a change can
 // be undone. The agent checks everything again; these checks only give a
@@ -40,7 +40,9 @@ func EventSchedule(s string) bool {
 
 // newTriggers says whether a task needs an agent with
 // agentproto.FeatureTaskTriggers.
-func newTriggers(d agentproto.TaskDef) bool { return EventSchedule(d.Schedule) || len(d.RequiresMounts) > 0 }
+func newTriggers(d agentproto.TaskDef) bool {
+	return EventSchedule(d.Schedule) || len(d.RequiresMounts) > 0
+}
 
 const taskScriptMax = 256 << 10
 
@@ -57,37 +59,37 @@ func ValidateTask(d agentproto.TaskDef) error {
 	bad := func(m string) error { return ErrTaskInvalid{m} }
 	switch {
 	case !taskName.MatchString(d.Name):
-		return bad("El nombre admite minúsculas, cifras y guiones (máximo 40), y empieza por letra o cifra")
+		return bad("The name allows lowercase letters, digits and hyphens (40 at most) and starts with a letter or digit")
 	case strings.TrimSpace(d.Title) == "" || len(d.Title) > 120 || strings.ContainsAny(d.Title, "\r\n\t") || strings.ContainsFunc(d.Title, func(r rune) bool { return r < 0x20 }):
-		return bad("El título es una línea de hasta 120 caracteres")
+		return bad("The title is a single line of up to 120 characters")
 	case d.Kind != "backup" && d.Kind != "update" && d.Kind != "task":
-		return bad("El tipo es backup, update o task")
+		return bad("The type is backup, update or task")
 	case d.Plan != nil && d.Kind != "backup":
-		return bad("Un plan de copia es una tarea de tipo backup")
+		return bad("A backup plan is a task of type backup")
 	case strings.TrimSpace(d.Schedule) == "" || strings.ContainsAny(d.Schedule, "\r\n"):
-		return bad("Falta el horario: un calendario de systemd («*-*-* 05:00»), «every 5m», «after 30m», «boot», «path /carpeta» o «manual»")
+		return bad("The schedule is missing: a systemd calendar (\"*-*-* 05:00\"), \"every 5m\", \"after 30m\", \"boot\", \"path /folder\" or \"manual\"")
 	case (strings.HasPrefix(d.Schedule, "every ") || strings.HasPrefix(d.Schedule, "after ")) && !taskInterval.MatchString(d.Schedule):
-		return bad("Un intervalo se escribe «every 5m» o «after 30m» (s, min, m, h, d)")
+		return bad("An interval is written \"every 5m\" or \"after 30m\" (s, min, m, h, d)")
 	case strings.HasPrefix(d.Schedule, "path ") && (!validTaskPath(strings.TrimSpace(d.Schedule[5:])) || strings.TrimSpace(d.Schedule[5:]) == "/"):
-		return bad("La carpeta se escribe «path /ruta/absoluta», sin espacios ni «%»")
+		return bad("The folder is written \"path /absolute/path\", without spaces or percent signs")
 	case d.Timeout != "" && !taskTimeout.MatchString(d.Timeout):
-		return bad("El tiempo límite se escribe «4h», «30min» o «infinity»")
+		return bad("The time limit is written \"4h\", \"30min\" or \"infinity\"")
 	case strings.TrimSpace(d.Script) == "":
-		return bad("El script está vacío")
+		return bad("The script is empty")
 	case len(d.Script) > taskScriptMax:
-		return bad("El script pasa de 256 KB")
+		return bad("The script is over 256 KB")
 	}
 	if d.Replaces != "" && (!strings.HasSuffix(d.Replaces, ".service") || !taskUnit.MatchString(d.Replaces) || strings.HasPrefix(d.Replaces, "farranest-")) {
-		return bad("«" + d.Replaces + "» no es una unidad .service hecha a mano")
+		return bad(fmt.Sprintf("\"%s\" is not a hand-made .service unit", d.Replaces))
 	}
 	for _, u := range d.Requires {
 		if !taskUnit.MatchString(u) {
-			return bad("«" + u + "» no es un nombre de unidad (.service, .mount, .target o .socket)")
+			return bad(fmt.Sprintf("\"%s\" is not a unit name (.service, .mount, .target or .socket)", u))
 		}
 	}
 	for _, p := range d.RequiresMounts {
 		if !validTaskPath(p) {
-			return bad("«" + p + "» no es una ruta absoluta para un montaje (sin espacios ni «%»)")
+			return bad(fmt.Sprintf("\"%s\" is not an absolute path for a mount (no spaces or percent signs)", p))
 		}
 	}
 	return nil
@@ -237,7 +239,7 @@ func (f *Fleet) needTriggers(machine int64) error {
 	if m != nil {
 		name = m.name
 	}
-	return ErrTaskInvalid{"El agente de " + name + " no conoce los horarios «boot», «path» y «manual» ni los montajes requeridos (es anterior o no se ha conectado desde que arrancó Farranest): actualízalo con install.sh y vuelve a intentarlo"}
+	return ErrTaskInvalid{fmt.Sprintf("The agent of %s does not know the \"boot\", \"path\" and \"manual\" schedules or required mounts (it is older, or has not connected since Farranest started): update it with install.sh and try again", name)}
 }
 
 func (f *Fleet) approvedMachine(id int64) (string, bool) {
@@ -288,7 +290,7 @@ func (f *Fleet) CreateTask(ctx context.Context, machine int64, d agentproto.Task
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
-	f.Audit.Record(ctx, actor, "task.create", fmt.Sprintf("task:%d", id), fmt.Sprintf("Creó la tarea «%s» en %s", d.Title, name), nil)
+	f.Audit.Record(ctx, actor, "task.create", fmt.Sprintf("task:%d", id), fmt.Sprintf("Created the task \"%s\" on %s", d.Title, name), nil)
 	f.SyncTasks(ctx, machine)
 	t, _, err := f.Task(ctx, id)
 	return t, err
@@ -337,11 +339,11 @@ func (f *Fleet) UpdateTask(ctx context.Context, id int64, d agentproto.TaskDef, 
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
-	what := "Cambió la tarea «" + d.Title + "»"
+	what := fmt.Sprintf("Changed the task \"%s\": version %d", d.Title, v)
 	if d.Script != old.def.Script {
-		what += " (también el script)"
+		what = fmt.Sprintf("Changed the task \"%s\" (the script too): version %d", d.Title, v)
 	}
-	f.Audit.Record(ctx, actor, "task.update", fmt.Sprintf("task:%d", id), fmt.Sprintf("%s: versión %d", what, v), nil)
+	f.Audit.Record(ctx, actor, "task.update", fmt.Sprintf("task:%d", id), what, nil)
 	f.SyncTasks(ctx, old.machine)
 	t, _, err := f.Task(ctx, id)
 	return t, err
@@ -360,7 +362,7 @@ func (f *Fleet) DeleteTask(ctx context.Context, id int64, actor string) error {
 	if _, err := f.DB.ExecContext(ctx, `DELETE FROM tasks WHERE id=?`, id); err != nil {
 		return err
 	}
-	f.Audit.Record(ctx, actor, "task.delete", fmt.Sprintf("task:%d", id), "Borró la tarea «"+rows[0].def.Title+"»", nil)
+	f.Audit.Record(ctx, actor, "task.delete", fmt.Sprintf("task:%d", id), fmt.Sprintf("Deleted the task \"%s\"", rows[0].def.Title), nil)
 	f.SyncTasks(ctx, rows[0].machine)
 	return nil
 }
@@ -373,7 +375,7 @@ func (f *Fleet) AdoptProposal(ctx context.Context, jobID int64) (int64, agentpro
 		return 0, agentproto.TaskDef{}, err
 	}
 	if j.Task != "" || j.Source != "systemd" || j.Unit == "" {
-		return 0, agentproto.TaskDef{}, ErrTaskInvalid{"Solo se pasan a Farranest las tareas de systemd hechas a mano"}
+		return 0, agentproto.TaskDef{}, ErrTaskInvalid{"Only hand-made systemd tasks can be handed over to Farranest"}
 	}
 	raw, err := p.Call(ctx, "tasks.inspect", agentproto.UnitArgs{Unit: j.Unit})
 	if err != nil {
@@ -398,10 +400,10 @@ func (f *Fleet) RunTask(ctx context.Context, id int64, actor string) error {
 	}
 	target := fmt.Sprintf("task:%d", id)
 	if _, err := p.Call(ctx, "jobs.run", agentproto.JobArgs{ID: "task:" + rows[0].def.Name}); err != nil {
-		f.Audit.Record(ctx, actor, "task.run", target, fmt.Sprintf("Falló al lanzar «%s»: %v", rows[0].def.Title, err), nil)
+		f.Audit.Record(ctx, actor, "task.run", target, fmt.Sprintf("Failed to launch \"%s\": %v", rows[0].def.Title, err), nil)
 		return err
 	}
-	f.Audit.Record(ctx, actor, "task.run", target, "Lanzó «"+rows[0].def.Title+"»", nil)
+	f.Audit.Record(ctx, actor, "task.run", target, fmt.Sprintf("Launched \"%s\"", rows[0].def.Title), nil)
 	return nil
 }
 
@@ -427,7 +429,7 @@ func (f *Fleet) SyncTasks(ctx context.Context, machine int64) {
 	raw, err := p.Call(c, "tasks.apply", args)
 	if err != nil {
 		for _, r := range rows {
-			f.DB.ExecContext(ctx, `UPDATE tasks SET apply_error=? WHERE id=? AND version=?`, "El agente no las aplicó: "+err.Error(), r.id, r.version)
+			f.DB.ExecContext(ctx, `UPDATE tasks SET apply_error=? WHERE id=? AND version=?`, fmt.Sprintf("The agent did not apply them: %s", err), r.id, r.version)
 		}
 		return
 	}

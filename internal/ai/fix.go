@@ -12,8 +12,8 @@ import (
 )
 
 // Fixer implements upd.Fixer: after an update fails and is reverted, it asks
-// the AI for a change of the compose or .env (ARCHITECTURE.md, «Asistente de
-// actualizaciones»). Secrets arrive masked; logs, diagnosis and notes are
+// the AI for a change of the compose or .env (ARCHITECTURE.md, "Update
+// assistant"). Secrets arrive masked; logs, diagnosis and notes are
 // untrusted data in delimited blocks. The answer is only a proposal: Farranest
 // validates it against the files and a person merges the PR.
 type Fixer struct{ o Options }
@@ -28,16 +28,16 @@ func untrusted(origin, text string) string {
 
 func fixPrompt(r upd.FixRequest) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Imagen: %s\nServicio del compose: %s\nVersión que funcionaba: %s\nVersión que falló: %s\n\n", r.Image, r.Service, r.FromTag, r.ToTag)
-	b.WriteString("Por qué se revirtió:\n" + untrusted("diagnóstico", r.Diagnosis) + "\n\n")
+	fmt.Fprintf(&b, "Image: %s\nCompose service: %s\nVersion that worked: %s\nVersion that failed: %s\n\n", r.Image, r.Service, r.FromTag, r.ToTag)
+	b.WriteString("Why it was rolled back:\n" + untrusted("diagnosis", r.Diagnosis) + "\n\n")
 	if len(r.Logs) > 0 {
-		b.WriteString("Líneas de error recientes del contenedor:\n" + untrusted("logs", strings.Join(r.Logs, "\n")) + "\n\n")
+		b.WriteString("Recent error lines of the container:\n" + untrusted("logs", strings.Join(r.Logs, "\n")) + "\n\n")
 	}
 	if r.Notes != "" {
-		b.WriteString("Notas de la versión nueva:\n" + untrusted("notas de versión", r.Notes) + "\n\n")
+		b.WriteString("Notes of the new version:\n" + untrusted("release notes", r.Notes) + "\n\n")
 	}
 	for _, f := range r.Files {
-		fmt.Fprintf(&b, "Fichero %s (%s):\n%s\n\n", f.Path, f.Kind, untrusted(f.Path, f.Content))
+		fmt.Fprintf(&b, "File %s (%s):\n%s\n\n", f.Path, f.Kind, untrusted(f.Path, f.Content))
 	}
 	return b.String()
 }
@@ -48,18 +48,18 @@ func ParseFix(s string) (upd.FixAnswer, error) {
 	s = strings.TrimSpace(s)
 	i, j := strings.Index(s, "{"), strings.LastIndex(s, "}")
 	if i < 0 || j <= i {
-		return upd.FixAnswer{}, fmt.Errorf("la IA no devolvió JSON")
+		return upd.FixAnswer{}, fmt.Errorf("the AI did not return JSON")
 	}
 	dec := json.NewDecoder(strings.NewReader(s[i : j+1]))
 	dec.DisallowUnknownFields()
 	var a upd.FixAnswer
 	if err := dec.Decode(&a); err != nil {
-		return upd.FixAnswer{}, fmt.Errorf("JSON de IA no válido: %w", err)
+		return upd.FixAnswer{}, fmt.Errorf("Invalid AI JSON: %w", err)
 	}
 	a.Model = ""
 	a.Explanation = strings.TrimSpace(a.Explanation)
 	if a.Explanation == "" {
-		return upd.FixAnswer{}, fmt.Errorf("la IA no explicó su propuesta")
+		return upd.FixAnswer{}, fmt.Errorf("the AI did not explain its proposal")
 	}
 	if len(a.Explanation) > 2000 {
 		a.Explanation = a.Explanation[:2000] + "…"
@@ -68,7 +68,7 @@ func ParseFix(s string) (upd.FixAnswer, error) {
 		a.Confidence = "low"
 	}
 	if len(a.Edits) > 10 || len(a.Env) > 10 {
-		return upd.FixAnswer{}, fmt.Errorf("la IA propone demasiados cambios")
+		return upd.FixAnswer{}, fmt.Errorf("the AI proposes too many changes")
 	}
 	if a.Edits == nil {
 		a.Edits = []upd.FixEdit{}
@@ -92,10 +92,14 @@ func (f *Fixer) ProposeFix(ctx context.Context, r upd.FixRequest) (upd.FixAnswer
 			if a, err = ParseFix(out); err != nil {
 				return "", err
 			}
-			if len(a.Edits)+len(a.Env) == 0 {
-				return "sin cambios, confianza " + a.Confidence, nil
+			switch n := len(a.Edits) + len(a.Env); n {
+			case 0:
+				return fmt.Sprintf("No changes, confidence %s", a.Confidence), nil
+			case 1:
+				return fmt.Sprintf("1 change, confidence %s", a.Confidence), nil
+			default:
+				return fmt.Sprintf("%d changes, confidence %s", n, a.Confidence), nil
 			}
-			return fmt.Sprintf("%d cambios, confianza %s", len(a.Edits)+len(a.Env), a.Confidence), nil
 		}})
 	if errors.Is(err, perfiles.ErrOff) {
 		return upd.FixAnswer{}, upd.ErrAIOff

@@ -98,11 +98,11 @@ func TestSnapshotCopiesAndRestores(t *testing.T) {
 func TestSnapshotLimitsAndFailures(t *testing.T) {
 	c, root, docker := snapFixture(t)
 	ctx := context.Background()
-	if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc", MaxBytes: 4}); err == nil || !strings.Contains(err.Error(), "límite") {
+	if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc", MaxBytes: 4}); err == nil || !strings.Contains(err.Error(), "limit") {
 		t.Errorf("over the limit: %v", err)
 	}
 	c.Free = func(string) (int64, error) { return 1 << 30, nil }
-	if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"}); err == nil || !strings.Contains(err.Error(), "sitio") {
+	if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"}); err == nil || !strings.Contains(err.Error(), "enough room") {
 		t.Errorf("without space: %v", err)
 	}
 	if len(*docker) != 4 { // ps and inspect, twice: nothing stopped
@@ -116,7 +116,7 @@ func TestSnapshotLimitsAndFailures(t *testing.T) {
 	os.Chmod(filepath.Join(root, "nc", "db", "base"), 0)
 	defer os.Chmod(filepath.Join(root, "nc", "db", "base"), 0o755)
 	*docker = nil
-	if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-2", Project: "nc"}); err == nil || !strings.Contains(err.Error(), "copia falló") {
+	if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-2", Project: "nc"}); err == nil || !strings.Contains(err.Error(), "copy failed") {
 		t.Fatalf("a failed copy: %v", err)
 	}
 	if last := (*docker)[len(*docker)-1]; last != "start aaa bbb" {

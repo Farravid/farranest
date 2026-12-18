@@ -1,9 +1,9 @@
-# Lista los servicios systemd que escuchan en un puerto y deja el informe en
-# /var/lib/farranest/hostscan.json, que el contenedor de Farranest lee en solo lectura.
-# Corre como root solo para leer /proc/*/fd de otros procesos; no escribe nada
-# más ni abre conexiones.
+# Lists the systemd services that listen on a port and leaves the report in
+# /var/lib/farranest/hostscan.json, which Farranest's container reads read-only.
+# It runs as root only to read /proc/*/fd of other processes; it writes nothing
+# else and opens no connections.
 [Unit]
-Description=Farranest: inventario de servicios systemd con puertos
+Description=Farranest: inventory of systemd services with ports
 After=network-online.target
 
 [Service]
@@ -19,7 +19,7 @@ PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-# Sin PrivateNetwork: /proc/net debe mostrar los sockets del host.
+# No PrivateNetwork: /proc/net must show the host's sockets.
 RestrictAddressFamilies=AF_UNIX
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
 AmbientCapabilities=

@@ -55,7 +55,7 @@ func TestAllAllowed(t *testing.T) {
 func TestLogsDenied(t *testing.T) {
 	p := fakeProxy(t, "GET /containers/abc123/logs")
 	o := Observe(context.Background(), eps(p.URL, ""))
-	if o.Outcome != uptime.OutcomeFail || !strings.Contains(o.Message, "GET /containers/{id}/logs") || !strings.Contains(o.Message, "de lectura") {
+	if o.Outcome != uptime.OutcomeFail || !strings.Contains(o.Message, "GET /containers/{id}/logs") || !strings.Contains(o.Message, "read proxy") {
 		t.Fatalf("%v: %s", o.Outcome, o.Message)
 	}
 }

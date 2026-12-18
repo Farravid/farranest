@@ -119,7 +119,7 @@ func Load() (*Config, error) {
 	case "", "none", "digest", "patch", "minor", "major":
 		c.UpdatesAuto = v
 	default:
-		return nil, fmt.Errorf("FARRANEST_UPDATES_AUTO: %q no vale (none, digest, patch, minor o major)", v)
+		return nil, fmt.Errorf("FARRANEST_UPDATES_AUTO: %q is not valid (none, digest, patch, minor or major)", v)
 	}
 	c.Demo = boolean(*vals["FARRANEST_DEMO"], false)
 	if c.ReadOnly = boolean(*vals["FARRANEST_READ_ONLY"], false); c.ReadOnly {

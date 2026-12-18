@@ -1,34 +1,34 @@
 #!/bin/sh
-# Instala farranest-agent como servicio de systemd en Linux.
+# Installs farranest-agent as a systemd service on Linux.
 #
-# Uso (es el comando que da Farranest en Máquinas → Añadir máquina):
+# Usage (this is the command Farranest gives under Machines → Add machine):
 #   curl -fsSL https://farranest.home.arpa/api/v1/agent/install.sh | sudo sh -s -- --hub https://farranest.home.arpa --token farranestenr_...
-# En el propio host de Farranest (se empareja solo por /run/farranest/agent.sock):
+# On Farranest's own host (it pairs by itself through /run/farranest/agent.sock):
 #   sudo sh install.sh --local --binary ./farranest-agent
 #
-# Opciones:
-#   --hub URL        dirección de Farranest (obligatoria salvo con --local)
-#   --token TOKEN    token de alta de un solo uso (sin él la máquina queda pendiente de aprobación)
-#   --hub-key KEY    clave del hub («ed25519:…») para fijarla desde el principio
-#   --name NOMBRE    nombre que verá Farranest (por defecto, el hostname)
-#   --binary RUTA    binario farranest-agent ya descargado
+# Options:
+#   --hub URL        Farranest address (required unless --local)
+#   --token TOKEN    one-time sign-up token (without it the machine waits for approval)
+#   --hub-key KEY    hub key ("ed25519:…") to pin it from the start
+#   --name NAME      name Farranest will show (default: the hostname)
+#   --binary PATH    farranest-agent binary already downloaded
 #   --version VER    release to download (v1.2.3); default: the latest release
 #   --from-hub       download the binary from --hub instead of the GitHub release
-#   --local          host de Farranest: sin hub ni token, por el socket local
-#   --smart          leer la salud de los discos físicos (SMART): da al agente
-#                    CAP_SYS_RAWIO (SATA) y CAP_SYS_ADMIN (NVMe) en un drop-in
-#                    aparte, que se queda aunque repitas el script sin --smart.
-#                    Necesita smartmontools. Los eMMC se leen sin esto.
-#   --tasks          dejar que Farranest cree, cambie y borre sus tareas aquí:
-#                    scripts que systemd ejecuta como root (/etc/farranest/tasks).
-#                    Equivale a dar root a Farranest en esta máquina. Pone
-#                    tasks.enabled en agent.yml y un drop-in aparte; se queda
-#                    aunque repitas el script sin --tasks.
+#   --local          Farranest's own host: no hub or token, through the local socket
+#   --smart          read the health of the physical disks (SMART): gives the agent
+#                    CAP_SYS_RAWIO (SATA) and CAP_SYS_ADMIN (NVMe) in a separate
+#                    drop-in that stays even if you run the script again without --smart.
+#                    Needs smartmontools. eMMC disks are read without this.
+#   --tasks          let Farranest create, change and delete its tasks here:
+#                    scripts that systemd runs as root (/etc/farranest/tasks).
+#                    This is the same as giving Farranest root on this machine. It sets
+#                    tasks.enabled in agent.yml and a separate drop-in; both stay
+#                    even if you run the script again without --tasks.
 #
 # Without --binary it downloads farranest-agent and checksums.txt from the
 # GitHub release and checks the SHA-256 (with --from-hub, from --hub instead).
-# The agent then talks only to --hub. No toca nada fuera de /usr/local/bin/farranest-agent, /etc/farranest,
-# /var/lib/farranest-agent y los ficheros de systemd/polkit del agente.
+# The agent then talks only to --hub. It touches nothing outside /usr/local/bin/farranest-agent, /etc/farranest,
+# /var/lib/farranest-agent and the agent's systemd/polkit files.
 set -eu
 
 HUB="" TOKEN="" HUBKEY="" NAME="" BINARY="" VERSION=latest FROM_HUB=0 LOCAL=0 SMART=0 TASKS=0
@@ -45,27 +45,27 @@ while [ $# -gt 0 ]; do
     --local) LOCAL=1; shift ;;
     --smart) SMART=1; shift ;;
     --tasks) TASKS=1; shift ;;
-    *) echo "opción desconocida: $1" >&2; exit 2 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
 
 fail() { echo "farranest-agent: $*" >&2; exit 1; }
-[ "$(id -u)" -eq 0 ] || fail "hay que ejecutarlo como root (sudo)"
-command -v systemctl >/dev/null || fail "este script necesita systemd"
-[ "$LOCAL" -eq 1 ] || [ -n "$HUB" ] || fail "falta --hub (o --local en el host de Farranest)"
-# Las tareas se enlazan, activan y lanzan por D-Bus: sin polkit, systemd solo
-# se lo permite a root.
-[ "$TASKS" -eq 0 ] || [ -d /etc/polkit-1/rules.d ] || fail "--tasks necesita polkit: instala polkitd (apt install polkitd) y repite"
+[ "$(id -u)" -eq 0 ] || fail "run it as root (sudo)"
+command -v systemctl >/dev/null || fail "this script needs systemd"
+[ "$LOCAL" -eq 1 ] || [ -n "$HUB" ] || fail "--hub is missing (or --local on Farranest's own host)"
+# Tasks are linked, enabled and started over D-Bus: without polkit, systemd
+# only allows that to root.
+[ "$TASKS" -eq 0 ] || [ -d /etc/polkit-1/rules.d ] || fail "--tasks needs polkit: install polkitd (apt install polkitd) and run again"
 case "$HUB" in
   ""|https://*) ;;
-  http://*) echo "farranest-agent: AVISO: --hub sin https://, el binario llega sin cifrar y cualquiera en la red podría cambiarlo. Úsalo solo en pruebas." >&2 ;;
-  *) fail "--hub debe empezar por https://" ;;
+  http://*) echo "farranest-agent: WARNING: --hub without https://, the binary arrives unencrypted and anyone on the network could change it. Use it only for tests." >&2 ;;
+  *) fail "--hub must start with https://" ;;
 esac
 
 case "$(uname -m)" in
   x86_64|amd64) ARCH=amd64 ;;
   aarch64|arm64) ARCH=arm64 ;;
-  *) fail "arquitectura no soportada: $(uname -m)" ;;
+  *) fail "unsupported architecture: $(uname -m)" ;;
 esac
 
 TMP=$(mktemp -d)
@@ -92,7 +92,7 @@ elif [ -z "$BINARY" ]; then
 fi
 install -m 0755 "$BINARY" /usr/local/bin/farranest-agent
 
-# Usuario y grupo sin login.
+# User and group without login.
 mkdir -p /etc/sysusers.d /etc/tmpfiles.d
 cat > /etc/sysusers.d/farranest-agent.conf <<'EOF'
 u farranest-agent - "Farranest agent" /var/lib/farranest-agent /usr/sbin/nologin
@@ -106,15 +106,15 @@ EOF
   systemd-tmpfiles --create /etc/tmpfiles.d/farranest-agent.conf
 fi
 
-# Valor YAML entre comillas simples: un nombre como «PC: salón» o «#1» no
-# rompe agent.yml (el agente no arrancaría).
+# YAML value in single quotes: a name like "PC: living room" or "#1" does
+# not break agent.yml (the agent would not start).
 yq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
 
-# Configuración: no se sobrescribe si ya existe (la decide el dueño de la máquina).
+# Configuration: not overwritten if it exists (the machine's owner decides it).
 install -d -m 0750 -o root -g farranest-agent /etc/farranest
 if [ ! -f /etc/farranest/agent.yml ]; then
   {
-    echo "# Generado por install.sh. Referencia: deploy/agent/agent.example.yml"
+    echo "# Generated by install.sh. Reference: deploy/agent/agent.example.yml"
     [ -n "$HUB" ] && echo "hub: $(yq "$HUB")"
     [ -n "$TOKEN" ] && echo "token: $(yq "$TOKEN")"
     [ -n "$HUBKEY" ] && echo "hubKey: $(yq "$HUBKEY")"
@@ -122,40 +122,40 @@ if [ ! -f /etc/farranest/agent.yml ]; then
     echo "power: auto"
     echo "units:"
     echo "  match: [auto]"
-    echo "  # Unidades que Farranest puede reiniciar (lista cerrada). Tras cambiarla:"
+    echo "  # Units Farranest may restart (closed list). After changing it:"
     echo "  #   farranest-agent polkit > /etc/polkit-1/rules.d/50-farranest-agent.rules"
     echo "  restartable: []"
   } > /etc/farranest/agent.yml
   chown root:farranest-agent /etc/farranest/agent.yml
   chmod 0640 /etc/farranest/agent.yml
 else
-  echo "/etc/farranest/agent.yml ya existe: se deja como está"
+  echo "/etc/farranest/agent.yml already exists: left as it is"
 fi
 
-# Tareas de Farranest: su carpeta, tasks.enabled y el drop-in que la deja escribir.
-# Antes de la regla de polkit, que se genera desde agent.yml.
+# Farranest tasks: their folder, tasks.enabled and the drop-in that lets the agent write it.
+# Before the polkit rule, which is generated from agent.yml.
 if [ "$TASKS" -eq 1 ]; then
   install -d -m 0750 -o farranest-agent -g farranest-agent /etc/farranest/tasks
-  grep -q '^tasks:' /etc/farranest/agent.yml || printf '\ntasks:\n  # Farranest crea, cambia y borra aquí sus tareas (install.sh --tasks).\n  enabled: true\n' >> /etc/farranest/agent.yml
+  grep -q '^tasks:' /etc/farranest/agent.yml || printf '\ntasks:\n  # Farranest creates, changes and deletes its tasks here (install.sh --tasks).\n  enabled: true\n' >> /etc/farranest/agent.yml
   mkdir -p /etc/systemd/system/farranest-agent.service.d
   cat > /etc/systemd/system/farranest-agent.service.d/tasks.conf <<'EOF'
-# Escrito por install.sh --tasks: el agente escribe las tareas de Farranest, que
-# systemd ejecuta como root. Bórralo (y daemon-reload) para quitárselo.
+# Written by install.sh --tasks: the agent writes Farranest's tasks, which
+# systemd runs as root. Delete it (and daemon-reload) to take that away.
 [Service]
 ReadWritePaths=-/etc/farranest/tasks
 EOF
 fi
 
-# Regla de polkit generada desde units.restartable (vacía: no reinicia nada).
+# Polkit rule generated from units.restartable (empty: restarts nothing).
 if [ -d /etc/polkit-1/rules.d ]; then
   /usr/local/bin/farranest-agent polkit -config /etc/farranest/agent.yml > /etc/polkit-1/rules.d/50-farranest-agent.rules
   chmod 0644 /etc/polkit-1/rules.d/50-farranest-agent.rules
 fi
 
 cat > /etc/systemd/system/farranest-agent.service <<'EOF'
-# Copia de deploy/systemd/farranest-agent.service (mantener iguales).
+# Copy of deploy/systemd/farranest-agent.service (keep them equal).
 [Unit]
-Description=Farranest: agente de métricas, contenedores y systemd
+Description=Farranest: metrics, containers and systemd agent
 Wants=network-online.target
 After=network-online.target dbus.service
 
@@ -198,20 +198,20 @@ UMask=0077
 [Install]
 WantedBy=multi-user.target
 EOF
-# SMART: smartctl hereda las capacidades del agente. CAP_SYS_ADMIN es amplia;
-# por eso solo con --smart, en las máquinas con discos físicos.
+# SMART: smartctl inherits the agent's capabilities. CAP_SYS_ADMIN is broad,
+# so only with --smart, on machines with physical disks.
 if [ "$SMART" -eq 1 ]; then
   mkdir -p /etc/systemd/system/farranest-agent.service.d
   cat > /etc/systemd/system/farranest-agent.service.d/smart.conf <<'EOF'
-# Escrito por install.sh --smart: leer la salud de los discos (SMART).
-# smartctl hereda estas capacidades: SATA necesita CAP_SYS_RAWIO y NVMe
-# CAP_SYS_ADMIN. Bórralo (y daemon-reload) para quitárselas.
+# Written by install.sh --smart: read the health of the disks (SMART).
+# smartctl inherits these capabilities: SATA needs CAP_SYS_RAWIO and NVMe
+# CAP_SYS_ADMIN. Delete it (and daemon-reload) to take them away.
 [Service]
 CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN
 AmbientCapabilities=CAP_SYS_RAWIO CAP_SYS_ADMIN
 EOF
   [ -x /usr/sbin/smartctl ] || command -v smartctl >/dev/null ||
-    echo "farranest-agent: AVISO: falta smartctl; instala smartmontools para leer el SMART de los discos" >&2
+    echo "farranest-agent: WARNING: smartctl is missing; install smartmontools to read the disks' SMART" >&2
 fi
 
 systemctl daemon-reload
@@ -220,9 +220,9 @@ systemctl enable farranest-agent.service
 systemctl restart farranest-agent.service
 
 echo
-echo "farranest-agent instalado. Huella de esta máquina:"
+echo "farranest-agent installed. Fingerprint of this machine:"
 runuser -u farranest-agent -- /usr/local/bin/farranest-agent fingerprint -config /etc/farranest/agent.yml 2>/dev/null \
-  || echo "(se mostrará en: journalctl -u farranest-agent)"
+  || echo "(it will show in: journalctl -u farranest-agent)"
 if [ -z "$TOKEN" ] && [ "$LOCAL" -eq 0 ]; then
-  echo "Sin token de alta: aprueba la máquina en Farranest comprobando que la huella coincide."
+  echo "No sign-up token: approve the machine in Farranest after checking that the fingerprint matches."
 fi

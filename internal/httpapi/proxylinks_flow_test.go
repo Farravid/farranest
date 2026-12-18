@@ -109,14 +109,14 @@ farranest.home.arpa {
 	if len(svcs) != 3 {
 		t.Fatalf("Nextcloud, Karakeep and Sonarr, no duplicates and no Farranest: %v", svcs)
 	}
-	if s := byName["Nextcloud"]; s == nil || s["url"] != "https://nc.home.arpa" || s["group"] != "Fotos y archivos" {
+	if s := byName["Nextcloud"]; s == nil || s["url"] != "https://nc.home.arpa" || s["group"] != "Photos & files" {
 		t.Fatalf("nextcloud: %v", s)
 	}
-	if s := byName["Karakeep"]; s == nil || s["url"] != "https://karakeep.home.arpa" || s["group"] != "Herramientas" {
-		t.Fatalf("karakeep (was «Web» in group «karakeep»): %v", byName)
+	if s := byName["Karakeep"]; s == nil || s["url"] != "https://karakeep.home.arpa" || s["group"] != "Tools" {
+		t.Fatalf("karakeep (was \"Web\" in group \"karakeep\"): %v", byName)
 	}
 	sonarr, mons := serviceMonitors(c, "Sonarr")
-	if sonarr["url"] != "https://sonarr.home.arpa" || sonarr["group"] != "Multimedia" {
+	if sonarr["url"] != "https://sonarr.home.arpa" || sonarr["group"] != "Media" {
 		t.Fatalf("sonarr: %v", sonarr)
 	}
 	// Its route is behind forward_auth: through it only the login page

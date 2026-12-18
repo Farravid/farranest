@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,13 +39,13 @@ func (f *Fleet) ensureUnitsMonitor(ctx context.Context, id int64) {
 		return
 	}
 	_, err := f.Engine.Create(ctx, uptime.Config{
-		Name: name + " · unidades de systemd", Type: "units", Target: strconv.FormatInt(id, 10), MachineID: id,
+		Name: name + " · systemd units", Type: "units", Target: strconv.FormatInt(id, 10), MachineID: id,
 		// A failed unit stays failed until someone restarts it: two readings a
 		// minute apart are enough to tell it from one restarting on its own.
 		Interval: 60, Retries: 2, RetryInterval: 60, Notify: true, System: true, ParentIDs: []int64{parent},
 	})
 	if err != nil {
-		f.Log.Warn("monitor de unidades", "err", err)
+		f.Log.Warn("units monitor", "err", err)
 	}
 }
 
@@ -66,7 +67,7 @@ func (f *Fleet) probeUnits(cfg uptime.Config) uptime.Observation {
 	}
 	f.mu.Unlock()
 	if raw != "up" {
-		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "La máquina no está informando ahora"}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The machine is not reporting right now"}
 	}
 	return UnitsObservation(units, jobUnits, now)
 }
@@ -80,8 +81,8 @@ func UnitsObservation(units []agentproto.Unit, jobUnits map[string]bool, now tim
 		}
 	}
 	if len(failed) == 0 {
-		return uptime.Observation{At: now, Outcome: uptime.OutcomeOK, Message: "Ninguna unidad fallida"}
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeOK, Message: "No failed units"}
 	}
 	sort.Strings(failed)
-	return uptime.Observation{At: now, Outcome: uptime.OutcomeFail, Kind: "unit_failed", Message: "Fallidas: " + strings.Join(failed, ", ")}
+	return uptime.Observation{At: now, Outcome: uptime.OutcomeFail, Kind: "unit_failed", Message: fmt.Sprintf("Failed: %s", strings.Join(failed, ", "))}
 }

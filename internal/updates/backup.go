@@ -42,18 +42,18 @@ func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocati
 	if err != nil {
 		if bigChange(x.run.ChangeKind) {
 			x.step(stepBackup, "failed", err.Error())
-			x.fail(ctx, "No se pudo copiar sus datos antes de cambiar de versión ("+err.Error()+"): un cambio mayor no se hace sin copia. No se ha tocado nada")
+			x.fail(ctx, fmt.Sprintf("Could not back up its data before changing version (%s): a major change is not made without a backup. Nothing was touched", err))
 			return false
 		}
-		x.step(stepBackup, "failed", "Sin copia ("+err.Error()+"): sigue como antes de que hubiera copias")
+		x.step(stepBackup, "failed", fmt.Sprintf("No backup (%s): it goes on as before there were backups", err))
 		return true
 	}
 	if len(s.Paths) == 0 {
-		x.step(stepBackup, "skipped", "No monta carpetas con datos: no hay nada que copiar")
+		x.step(stepBackup, "skipped", "It mounts no data folders: there is nothing to back up")
 		return true
 	}
 	x.run.Snapshot = &s
-	x.step(stepBackup, "ok", fmt.Sprintf("%s copiados de %s", sizeWord(s.Bytes), strings.Join(s.Paths, ", ")))
+	x.step(stepBackup, "ok", fmt.Sprintf("%s backed up from %s", sizeWord(s.Bytes), strings.Join(s.Paths, ", ")))
 	return true
 }
 
@@ -66,20 +66,11 @@ func (x *exec) forgetSnapshot(ctx context.Context) {
 	}
 	if h := x.m.host(); h != nil {
 		if err := h.ForgetSnapshot(ctx, *s); err != nil {
-			x.m.log().Warn("no se borró la copia de los datos", "run", x.run.ID, "err", err)
+			x.m.log().Warn("the data backup was not deleted", "run", x.run.ID, "err", err)
 		}
 	}
 	x.run.Snapshot = nil
 	x.m.saveRun(ctx, x.run)
-}
-
-// snapshotKept tells a person where the copy still is.
-func (x *exec) snapshotKept() string {
-	if x.run.Snapshot == nil {
-		return ""
-	}
-	until := x.run.StartedAt.Add(keepSnapshot).Local().Format("02/01")
-	return " La copia de sus datos de antes de actualizar (" + x.run.Snapshot.ID + ") sigue en la máquina hasta el " + until + "."
 }
 
 func sizeWord(b int64) string {

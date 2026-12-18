@@ -174,8 +174,8 @@ func (s *Store) Get(ctx context.Context, id int64) (Item, *Action, error) {
 }
 
 var (
-	ErrDecided   = errors.New("ya está resuelto")
-	ErrWrongKind = errors.New("esta acción no aplica a este elemento")
+	ErrDecided   = errors.New("already resolved")
+	ErrWrongKind = errors.New("this action does not apply to this item")
 )
 
 // Decide runs ack, undo, approve or reject on an open item.
@@ -220,7 +220,7 @@ func (s *Store) Decide(ctx context.Context, id int64, verb, actor string) (Item,
 	s.mu.Unlock()
 	if state != "acked" {
 		if h == nil {
-			return it, fmt.Errorf("no hay manejador para %s", act.Kind)
+			return it, fmt.Errorf("no handler for %s", act.Kind)
 		}
 		if err := h(context.WithValue(ctx, decidedByKey{}, actor), act.Data); err != nil {
 			return it, err

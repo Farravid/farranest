@@ -14,11 +14,11 @@ func TestUnitsObservation(t *testing.T) {
 	units := []agentproto.Unit{
 		{Name: "sshd.service", ActiveState: "active"},
 		{Name: "nut-monitor.service", ActiveState: "failed"},
-		{Name: "upgrade-vm@202.service", ActiveState: "failed"},
+		{Name: "update-vm@202.service", ActiveState: "failed"},
 		{Name: "docker.service", ActiveState: "failed"},
 	}
-	o := UnitsObservation(units, map[string]bool{"upgrade-vm@202.service": true}, now)
-	if o.Outcome != uptime.OutcomeFail || o.Message != "Fallidas: docker, nut-monitor" {
+	o := UnitsObservation(units, map[string]bool{"update-vm@202.service": true}, now)
+	if o.Outcome != uptime.OutcomeFail || o.Message != "Failed: docker, nut-monitor" {
 		t.Fatalf("a job's unit is left to its job monitor: %+v", o)
 	}
 	if o := UnitsObservation(units[:1], nil, now); o.Outcome != uptime.OutcomeOK {

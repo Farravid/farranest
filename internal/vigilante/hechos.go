@@ -45,11 +45,11 @@ func (v *Vigilante) detail(ctx context.Context, in *incident, cts []ctr) string 
 	switch {
 	case in.container != nil:
 		c := in.container
-		health := "sin healthcheck"
+		health := "no healthcheck"
 		if c.Health != nil {
 			health = "healthcheck " + *c.Health
 		}
-		return fmt.Sprintf("  Contenedor %s: %s, %s, %d reinicios, último código de salida %d.\n", c.ID, c.State, health, c.RestartCount, c.ExitCode)
+		return fmt.Sprintf("  Container %s: %s, %s, %d restarts, last exit code %d.\n", c.ID, c.State, health, c.RestartCount, c.ExitCode)
 	case in.mon.typ == "job":
 		return v.jobDetail(ctx, in)
 	case in.mon.typ == "threshold" && in.mon.machineID != 0:
@@ -73,22 +73,22 @@ func (v *Vigilante) jobDetail(ctx context.Context, in *incident) string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "  Tarea «%s» de la máquina %s", j.Title, j.MachineName)
+	fmt.Fprintf(&b, "  Job \"%s\" on machine %s", j.Title, j.MachineName)
 	if j.Task != "" {
-		fmt.Fprintf(&b, " (tarea de Farranest «%s»)", j.Task)
+		fmt.Fprintf(&b, " (Farranest task \"%s\")", j.Task)
 	}
 	b.WriteString(".\n")
 	if l := j.Last; l != nil {
-		fmt.Fprintf(&b, "  Última ejecución: empezó %s, resultado %s", at(l.Start), l.Result)
+		fmt.Fprintf(&b, "  Last run: started %s, result %s", at(l.Start), l.Result)
 		if l.Result != "ok" && l.Message != "" {
-			b.WriteString(", motivo: " + llm.Wrap("motivo", clip(l.Message, 300)))
+			b.WriteString(", reason: " + llm.Wrap("reason", clip(l.Message, 300)))
 		}
 		b.WriteString(".\n")
 	}
 	if j.LastOK != nil {
-		fmt.Fprintf(&b, "  Última ejecución buena: %s.\n", at(j.LastOK.Start))
+		fmt.Fprintf(&b, "  Last good run: %s.\n", at(j.LastOK.Start))
 	} else {
-		b.WriteString("  Ninguna ejecución buena en los últimos 30 días.\n")
+		b.WriteString("  No good run in the last 30 days.\n")
 	}
 	var logs struct {
 		Lines []struct{ Line string } `json:"lines"`
@@ -98,7 +98,7 @@ func (v *Vigilante) jobDetail(ctx context.Context, in *incident) string {
 		for _, l := range logs.Lines {
 			ls = append(ls, clip(l.Line, 300))
 		}
-		b.WriteString("  Cola del registro de la tarea:\n" + llm.Wrap("registro de la tarea", strings.Join(ls, "\n")) + "\n")
+		b.WriteString("  Tail of the job log:\n" + llm.Wrap("job log", strings.Join(ls, "\n")) + "\n")
 	}
 	return b.String()
 }
@@ -129,9 +129,9 @@ func (v *Vigilante) machineDetail(ctx context.Context, m monitor, cts []ctr) str
 						over++
 					}
 				}
-				fmt.Fprintf(&b, "  %s de la máquina %d en las últimas 24 h: mín %.0f, media %.0f, máx %.0f, ahora %.0f", key, m.machineID, slices.Min(xs), sum/float64(len(xs)), slices.Max(xs), xs[len(xs)-1])
+				fmt.Fprintf(&b, "  %s of machine %d over the last 24 h: min %.0f, mean %.0f, max %.0f, now %.0f", key, m.machineID, slices.Min(xs), sum/float64(len(xs)), slices.Max(xs), xs[len(xs)-1])
 				if m.above > 0 {
-					fmt.Fprintf(&b, "; por encima de %.0f el %d %% del tiempo", m.above, over*100/len(xs))
+					fmt.Fprintf(&b, "; above %.0f for %d %% of the time", m.above, over*100/len(xs))
 				}
 				b.WriteString(".\n")
 			}
@@ -144,11 +144,11 @@ func (v *Vigilante) machineDetail(ctx context.Context, m monitor, cts []ctr) str
 		}
 	}
 	if len(here) == 0 {
-		b.WriteString("  Farranest no ve qué consume en esa máquina (ni contenedores ni las VMs que aloje): la causa es desconocida salvo que la encuentres con las herramientas.\n")
+		b.WriteString("  Farranest cannot see what consumes resources on that machine (neither containers nor the VMs it hosts): the cause is unknown unless you find it with the tools.\n")
 		return b.String()
 	}
 	slices.SortFunc(here, func(a, b ctr) int { return int(*b.MemBytes>>20) - int(*a.MemBytes>>20) })
-	b.WriteString("  Contenedores que más memoria usan en esa máquina:")
+	b.WriteString("  Containers using the most memory on that machine:")
 	for _, c := range here[:min(len(here), 5)] {
 		fmt.Fprintf(&b, " %s %d MB", c.Name, *c.MemBytes>>20)
 		if c.CPUPct != nil {
@@ -182,14 +182,14 @@ func (v *Vigilante) history(ctx context.Context, in *incident) string {
 		if rows.Scan(&ms, &summary, &action, &state, &result) != nil {
 			continue
 		}
-		l := at(ms) + ": " + orNone(summary, "sin diagnóstico")
+		l := at(ms) + ": " + orNone(summary, "no diagnosis")
 		if action != "" {
-			l += ". Acción: " + action
+			l += ". Action: " + action
 			switch state {
 			case "done":
-				l += " (arregló la incidencia)"
+				l += " (fixed the incident)"
 			case "failed":
-				l += " (no la arregló: " + result + ")"
+				l += " (did not fix it: " + result + ")"
 			case "":
 			default:
 				l += " (" + state + ")"
@@ -200,7 +200,7 @@ func (v *Vigilante) history(ctx context.Context, in *incident) string {
 	if len(ls) == 0 {
 		return ""
 	}
-	return "  Las últimas incidencias de este monitor, de la más reciente a la más antigua:\n" + llm.Wrap("historial del monitor", strings.Join(ls, "\n")) + "\n"
+	return "  This monitor's latest incidents, newest first:\n" + llm.Wrap("monitor history", strings.Join(ls, "\n")) + "\n"
 }
 
 func orNone(s, none string) string {
@@ -245,7 +245,7 @@ func (v *Vigilante) reusable(ctx context.Context, incs []*incident) string {
 		Recommendation string   `json:"recommendation"`
 	}
 	json.Unmarshal([]byte(body), &b)
-	out, _ := json.Marshal(Diagnosis{Summary: fmt.Sprintf("igual que a las %s: %s", time.UnixMilli(at).In(time.Local).Format("15:04"), summary),
+	out, _ := json.Marshal(Diagnosis{Summary: fmt.Sprintf("Same as at %s: %s", time.UnixMilli(at).In(time.Local).Format("15:04"), summary),
 		Cause: b.Cause, Confidence: b.Confidence, Evidence: b.Evidence, Recommendation: b.Recommendation})
 	return string(out)
 }

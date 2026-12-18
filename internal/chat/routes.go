@@ -25,16 +25,16 @@ type Route struct {
 
 func (s *Service) Routes() []Route {
 	return []Route{
-		{Method: "GET", Path: "/api/v1/chat/status", Summary: "Si el chat con IA está disponible y qué herramientas ve tu usuario", OperationID: "chatStatus", Response: "ChatStatus", Handler: s.hStatus},
-		{Method: "GET", Path: "/api/v1/chat/server", Summary: "Qué está haciendo ahora el servidor de IA (solo RustingStrata lo dice; si no, null)", OperationID: "chatServer", Response: "AiServerStats", Handler: s.hServer},
-		{Method: "GET", Path: "/api/v1/chat/conversations", Summary: "Tus conversaciones con la IA", OperationID: "chatList", Response: "[]ChatConversation", Handler: s.hList},
-		{Method: "POST", Path: "/api/v1/chat/conversations", Summary: "Empieza una conversación", OperationID: "chatCreate", Request: "ChatConversationInput", Response: "ChatConversation", Handler: s.hCreate},
-		{Method: "DELETE", Path: "/api/v1/chat/conversations", Summary: "Borra todas tus conversaciones", OperationID: "chatDeleteAll", Response: "Object", Handler: s.hDeleteAll},
-		{Method: "GET", Path: "/api/v1/chat/conversations/{id}", Summary: "Una conversación con sus mensajes", OperationID: "chatGet", Response: "ChatConversationDetail", Handler: s.hGet},
-		{Method: "PATCH", Path: "/api/v1/chat/conversations/{id}", Summary: "Cambia el título de una conversación", OperationID: "chatRename", Request: "ChatConversationInput", Response: "ChatConversation", Handler: s.hRename},
-		{Method: "DELETE", Path: "/api/v1/chat/conversations/{id}", Summary: "Borra una conversación", OperationID: "chatDelete", Response: "Object", Handler: s.hDelete},
-		{Method: "POST", Path: "/api/v1/chat/conversations/{id}/messages", Summary: "Envía un mensaje; la respuesta llega como flujo de eventos (message, delta, tool, confirm, error, done)", OperationID: "chatSend", Request: "ChatSend", Stream: true, Handler: s.hSend},
-		{Method: "POST", Path: "/api/v1/chat/actions/{id}", Summary: "Confirma o cancela una tarjeta del chat; el turno sigue como flujo de eventos", OperationID: "chatDecide", Request: "ChatDecision", Stream: true, Handler: s.hDecide},
+		{Method: "GET", Path: "/api/v1/chat/status", Summary: "Whether AI chat is available and which tools your user sees", OperationID: "chatStatus", Response: "ChatStatus", Handler: s.hStatus},
+		{Method: "GET", Path: "/api/v1/chat/server", Summary: "What the AI server is doing right now (only RustingStrata reports it; otherwise null)", OperationID: "chatServer", Response: "AiServerStats", Handler: s.hServer},
+		{Method: "GET", Path: "/api/v1/chat/conversations", Summary: "Your conversations with the AI", OperationID: "chatList", Response: "[]ChatConversation", Handler: s.hList},
+		{Method: "POST", Path: "/api/v1/chat/conversations", Summary: "Starts a conversation", OperationID: "chatCreate", Request: "ChatConversationInput", Response: "ChatConversation", Handler: s.hCreate},
+		{Method: "DELETE", Path: "/api/v1/chat/conversations", Summary: "Deletes all your conversations", OperationID: "chatDeleteAll", Response: "Object", Handler: s.hDeleteAll},
+		{Method: "GET", Path: "/api/v1/chat/conversations/{id}", Summary: "A conversation with its messages", OperationID: "chatGet", Response: "ChatConversationDetail", Handler: s.hGet},
+		{Method: "PATCH", Path: "/api/v1/chat/conversations/{id}", Summary: "Changes a conversation's title", OperationID: "chatRename", Request: "ChatConversationInput", Response: "ChatConversation", Handler: s.hRename},
+		{Method: "DELETE", Path: "/api/v1/chat/conversations/{id}", Summary: "Deletes a conversation", OperationID: "chatDelete", Response: "Object", Handler: s.hDelete},
+		{Method: "POST", Path: "/api/v1/chat/conversations/{id}/messages", Summary: "Sends a message; the answer arrives as an event stream (message, delta, tool, confirm, error, done)", OperationID: "chatSend", Request: "ChatSend", Stream: true, Handler: s.hSend},
+		{Method: "POST", Path: "/api/v1/chat/actions/{id}", Summary: "Confirms or cancels a chat card; the turn continues as an event stream", OperationID: "chatDecide", Request: "ChatDecision", Stream: true, Handler: s.hDecide},
 	}
 }
 
@@ -51,7 +51,7 @@ func writeErr(w http.ResponseWriter, status int, code, msg string) {
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
-		writeErr(w, http.StatusNotFound, "not_found", "No existe")
+		writeErr(w, http.StatusNotFound, "not_found", "Not found")
 		return 0, false
 	}
 	return id, true
@@ -60,7 +60,7 @@ func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil && !errors.Is(err, io.EOF) {
-		writeErr(w, http.StatusBadRequest, "bad_request", "El cuerpo de la petición no es JSON válido")
+		writeErr(w, http.StatusBadRequest, "bad_request", "The request body is not valid JSON")
 		return false
 	}
 	return true
@@ -70,13 +70,13 @@ func fail(w http.ResponseWriter, err error) {
 	var un *UnavailableError
 	switch {
 	case errors.Is(err, ErrNotFound):
-		writeErr(w, http.StatusNotFound, "not_found", "No existe o no es tuya")
+		writeErr(w, http.StatusNotFound, "not_found", "It does not exist or is not yours")
 	case errors.Is(err, ErrBusy):
-		writeErr(w, http.StatusConflict, "busy", "La IA aún está respondiendo en esta conversación")
+		writeErr(w, http.StatusConflict, "busy", "The AI is still answering in this conversation")
 	case errors.Is(err, ErrDecided):
-		writeErr(w, http.StatusConflict, "decided", "Esta tarjeta ya está decidida")
+		writeErr(w, http.StatusConflict, "decided", "This card is already decided")
 	case errors.Is(err, ErrExpired):
-		writeErr(w, http.StatusConflict, "expired", "Esta tarjeta caducó: pídeselo otra vez a la IA")
+		writeErr(w, http.StatusConflict, "expired", "This card expired: ask the AI again")
 	case errors.As(err, &un):
 		writeErr(w, http.StatusConflict, "ai_"+un.Reason, un.Error())
 	default:
@@ -213,7 +213,7 @@ func (s *Service) hSend(w http.ResponseWriter, r *http.Request, c caller.Caller)
 	}
 	in.Text = strings.TrimSpace(in.Text)
 	if in.Text == "" || utf8.RuneCountInString(in.Text) > 4000 {
-		writeErr(w, http.StatusBadRequest, "invalid_text", "El mensaje debe tener entre 1 y 4000 caracteres")
+		writeErr(w, http.StatusBadRequest, "invalid_text", "The message must be between 1 and 4000 characters")
 		return
 	}
 	t, err := s.Begin(r.Context(), c, id)
@@ -237,7 +237,7 @@ func (s *Service) hDecide(w http.ResponseWriter, r *http.Request, c caller.Calle
 		return
 	}
 	if in.Confirm == nil {
-		writeErr(w, http.StatusBadRequest, "invalid_decision", "Falta confirm: true o false")
+		writeErr(w, http.StatusBadRequest, "invalid_decision", "confirm is missing: true or false")
 		return
 	}
 	t, err := s.BeginDecision(r.Context(), c, id)

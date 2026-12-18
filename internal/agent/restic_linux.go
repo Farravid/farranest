@@ -48,9 +48,9 @@ func failureError(kind string, stderr, stdout []byte) error {
 		t = lastLines(string(stdout), 20)
 	}
 	if t == "" {
-		t = "sin salida"
+		t = "no output"
 	}
-	return fmt.Errorf("%s falló: %s", kind, t)
+	return fmt.Errorf("%s failed: %s", kind, t)
 }
 
 // sweepTransient resets the failed transient units a previous agent run left
@@ -69,7 +69,7 @@ func sweepTransient(ctx context.Context, log *slog.Logger) {
 	for _, u := range all {
 		if u.Active == "failed" && isTransient(u.Name) {
 			if err := mgr.CallWithContext(ctx, sd+".Manager.ResetFailedUnit", 0, u.Name).Err; err == nil {
-				log.Info("unidad transitoria fallida de una ejecución anterior, reseteada", "unit", u.Name)
+				log.Info("failed transient unit from a previous run, reset", "unit", u.Name)
 			}
 		}
 	}
@@ -110,7 +110,7 @@ func runTransient(ctx context.Context, r resticRun) (bool, error) {
 		Name  string
 		Props []unitProp
 	}{}).Store(&job); err != nil {
-		return false, fmt.Errorf("no se pudo lanzar %s como root: %w", kind, err)
+		return false, fmt.Errorf("could not start %s as root: %w", kind, err)
 	}
 	// Not tied to ctx: a cancelled context must not leave the unit failed.
 	defer mgr.Call(sd+".Manager.ResetFailedUnit", 0, name)
@@ -148,7 +148,7 @@ func runTransient(ctx context.Context, r resticRun) (bool, error) {
 		}
 		if time.Now().After(deadline) {
 			mgr.Call(sd+".Manager.StopUnit", 0, name, "replace")
-			return false, fmt.Errorf("%s se pasó de su tiempo (%s)", kind, r.Timeout)
+			return false, fmt.Errorf("%s ran out of time (%s)", kind, r.Timeout)
 		}
 	}
 }

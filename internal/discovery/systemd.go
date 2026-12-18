@@ -26,14 +26,14 @@ const CheckHost = "host.docker.internal"
 func (s *Systemd) Discover(ctx context.Context) ([]Candidate, error) {
 	b, err := os.ReadFile(s.Path)
 	if err != nil {
-		return nil, fmt.Errorf("no puedo leer %s: instala el temporizador farranest-hostscan en el host (ver README): %w", s.Path, err)
+		return nil, fmt.Errorf("cannot read %s: install the farranest-hostscan timer on the host (see the README): %w", s.Path, err)
 	}
 	var rep hostscan.Report
 	if err := json.Unmarshal(b, &rep); err != nil {
-		return nil, fmt.Errorf("%s no es un informe válido: %w", s.Path, err)
+		return nil, fmt.Errorf("%s is not a valid report: %w", s.Path, err)
 	}
 	if time.Since(rep.GeneratedAt) > time.Hour {
-		return nil, fmt.Errorf("%s tiene más de una hora: el temporizador farranest-hostscan no está funcionando", s.Path)
+		return nil, fmt.Errorf("%s is more than an hour old: the farranest-hostscan timer is not running", s.Path)
 	}
 	host := CheckHost
 	if s.HostName != nil && s.HostName() != "" {

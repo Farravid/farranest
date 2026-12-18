@@ -14,10 +14,10 @@ const Keep = 90 * 24 * time.Hour
 const KeepCalls = 30 * 24 * time.Hour
 
 // ByRules is the model of a decision Farranest's rules took without the AI.
-const ByRules = "reglas"
+const ByRules = "reglas" // spanish:ok stored value
 
 // Reused is the model of a call that gave back an earlier answer.
-const Reused = "reutilizado"
+const Reused = "reutilizado" // spanish:ok stored value
 
 // Activity is one call of an agent (agent_activity).
 type Activity struct {
@@ -31,7 +31,7 @@ type Activity struct {
 	Error         string
 	// Tools the call used, in order, and the action it asked the pilot for.
 	Tools    []ToolUse
-	Action   string // Farranest's words: «reiniciar gluetun: espera a una persona»
+	Action   string // Farranest's words: "restart gluetun: waits for a person"
 	ActionID int64  // pilot_actions.id (0: none or refused)
 	// Tokens the server reported, and whether the model is paid (they count
 	// towards the agent's budget).
@@ -66,7 +66,7 @@ type CallLog struct {
 }
 
 // ToolUse is one tool a call used. Note is empty when it went well; else
-// what went wrong («error: …», «rechazada: no es lo que ha fallado»).
+// what went wrong ("error: ...", "rejected: not what failed").
 type ToolUse struct {
 	Tool string `json:"tool"`
 	Note string `json:"note,omitempty"`
