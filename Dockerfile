@@ -13,7 +13,7 @@ RUN npm run build
 # Debian (glibc), no Alpine: farranest-agent carga NVML con purego, así que el
 # binario es dinámico y lleva el cargador del toolchain. Compilado en Alpine
 # pedía /lib/ld-musl-x86_64.so.1 y no arrancaba en Debian ni Ubuntu (203/EXEC).
-FROM --platform=$BUILDPLATFORM golang:1.25-bookworm AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=0.1.0

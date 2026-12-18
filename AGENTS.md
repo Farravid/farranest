@@ -8,8 +8,8 @@ Panel de homelab (Go + React). Estructura y decisiones: `ARCHITECTURE.md`.
 - Las migraciones (`internal/store/migrations`) se numeran en orden y otra rama puede haber cogido el número siguiente: mira `origin/main` y las demás ramas antes de elegirlo.
 
 ## Go
-- `mise x go@1.25.14 -- go …`
-- Tests con techo de memoria: `systemd-run --user --scope -p MemoryMax=5G -p MemorySwapMax=0 mise x go@1.25.14 -- go test ./...`
+- `mise x go@1.27.5 -- go …`
+- Tests con techo de memoria: `systemd-run --user --scope -p MemoryMax=5G -p MemorySwapMax=0 mise x go@1.27.5 -- go test ./...`
 - Binarios compilados en Debian bookworm (glibc), no en Alpine (musl): `farranest-agent` carga NVML con purego y en musl no arranca.
 - `Engine.Views()` consulta la base de datos para todos los monitores: llámalo una vez, nunca por elemento.
 

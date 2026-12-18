@@ -77,7 +77,7 @@ sin privilegios (`SOCK_DGRAM`), que Docker permite por defecto con
 
 ## Stack
 
-- **Go 1.25**, binario estático (`CGO_ENABLED=0`), imágenes `linux/amd64` y
+- **Go 1.27**, binario estático (`CGO_ENABLED=0`), imágenes `linux/amd64` y
   `linux/arm64`. El hub sale de `gcr.io/distroless/base-debian12:nonroot`
   porque lleva el CLI de Claude Code, que necesita glibc («Motor Claude
   Code»); el escáner, de `distroless/static`.
