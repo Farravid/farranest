@@ -1067,7 +1067,8 @@ a.ov-node__name:hover {
 }
 .chart__axis text {
   fill: var(--text-3);
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .chart__grid line {
@@ -1076,17 +1077,17 @@ a.ov-node__name:hover {
 }
 .chart__line {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--text);
   stroke-width: 1.5;
   stroke-linejoin: round;
 }
 .chart__area {
-  fill: var(--accent);
-  opacity: 0.12;
+  fill: var(--text);
+  opacity: 0.06;
 }
 .chart__band {
-  fill: var(--accent);
-  opacity: 0.08;
+  fill: var(--text);
+  opacity: 0.05;
 }
 .chart__down {
   fill: var(--down);
@@ -1101,7 +1102,7 @@ a.ov-node__name:hover {
   stroke-width: 1;
 }
 .chart__point {
-  fill: var(--accent);
+  fill: var(--text);
   stroke: var(--surface);
   stroke-width: 2;
 }
@@ -3072,4 +3073,197 @@ details.fold > summary::-webkit-details-marker {
 }
 details.fold[open] .fold__icon {
   transform: rotate(90deg);
+}
+
+/* ---------- monitors and infrastructure tables ---------- */
+/* Figures strip under a page title: «50 checks · 3 need attention · 99.85 % uptime 24 h». */
+.figures {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-2);
+  font-variant-numeric: tabular-nums;
+}
+.figures > * + *::before {
+  content: '·';
+  margin-right: var(--s-2);
+  color: var(--text-3);
+}
+.figures [data-tone='down'] {
+  color: var(--down);
+  font-weight: 600;
+}
+.figures [data-tone='warn'] {
+  color: var(--warn);
+  font-weight: 600;
+}
+.state-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  white-space: nowrap;
+}
+.state-cell[data-status='down'] .state-cell__word {
+  color: var(--down);
+  font-weight: 600;
+}
+.state-cell[data-status='degraded'] .state-cell__word {
+  color: var(--warn);
+  font-weight: 600;
+}
+.state-cell[data-status='maintenance'] .state-cell__word {
+  color: var(--maint);
+}
+.state-cell[data-status='paused'] .state-cell__word,
+.state-cell[data-status='unknown'] .state-cell__word,
+.state-cell[data-status='off'] .state-cell__word,
+.state-cell[data-status='retired'] .state-cell__word {
+  color: var(--text-3);
+}
+.cell-name {
+  display: block;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+}
+.cell-name:hover {
+  text-decoration: underline;
+}
+.cell-reason {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--text-2);
+  max-width: 60ch;
+}
+.cell-reason[data-status='down'] {
+  color: var(--down);
+}
+.cell-reason[data-status='degraded'] {
+  color: var(--warn);
+}
+.cell-target {
+  max-width: 260px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+.mon-table__state {
+  width: 1%;
+}
+.mon-table__beats {
+  width: 220px;
+}
+.mon-table__beats .hbar {
+  height: 16px;
+  gap: 1px;
+}
+.mon-table__menu {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+}
+.mon-table__menu .icon-btn {
+  width: 28px;
+  height: 24px;
+}
+.mon-table td {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+@media (max-width: 1179px) {
+  .hide-md {
+    display: none;
+  }
+}
+@media (max-width: 639px) {
+  .hide-sm {
+    display: none;
+  }
+  .mon-table .state-cell__word {
+    display: none;
+  }
+}
+/* A row of labelled figures (label above, value below) in place of stat cards. */
+.figure-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-8);
+  margin: 0 0 var(--s-6);
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.figure-row dt {
+  font-size: var(--text-xs);
+  color: var(--text-3);
+}
+.figure-row dd {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+.figure-row dd.num {
+  font-family: var(--font-mono);
+}
+.figure-row dd[data-tone='warn'] {
+  color: var(--warn);
+}
+.figure-row dd[data-tone='down'] {
+  color: var(--down);
+}
+.figure-row .meter {
+  margin-top: 4px;
+}
+.inc-table td {
+  vertical-align: top;
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+.inc-table__meta {
+  display: block;
+  font-size: var(--text-xs);
+}
+.inc-table__reason .diag,
+.inc-table__reason .remediations {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+}
+.panel > .table {
+  border-top: 1px solid var(--line);
+}
+.table td.num,
+.mon-table td {
+  white-space: nowrap;
+}
+.mon-table td.mon-table__name {
+  white-space: normal;
+  min-width: 220px;
+}
+.mon-table .cell-reason {
+  max-width: 48ch;
+}
+/* A long list of checkboxes in a short scrolling box (monitor dependencies). */
+.check-list {
+  max-height: 264px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: var(--s-1) 0;
+}
+.check-list label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: var(--row-h-compact);
+  padding: 0 var(--s-3);
+  font-size: var(--text-sm);
+}
+.check-list label:hover {
+  background: var(--bg);
+}
+.check-list p {
+  padding: var(--s-2) var(--s-3);
+}
+.cell-when {
+  font-size: var(--text-xs);
+  white-space: nowrap;
 }

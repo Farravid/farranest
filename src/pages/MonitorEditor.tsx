@@ -1,5 +1,5 @@
-import { AlertTriangle, ArrowLeft } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { AlertTriangle, ArrowLeft, Search } from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Monitor, MonitorInput, MonitorType, Service } from '../api/types'
@@ -62,8 +62,8 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
 
   if (!isAdmin) return <div className="page"><Forbidden /></div>
   const back = (
-    <Link to={id ? `/uptime/${id}` : '/uptime'} className="back-link">
-      <ArrowLeft /> {id ? existing.data?.name ?? '…' : t('nav.uptime')}
+    <Link to={id ? `/monitors/${id}` : '/monitors'} className="back-link">
+      <ArrowLeft /> {id ? existing.data?.name ?? '…' : t('nav.monitors')}
     </Link>
   )
   if (existing.error) return <div className="page">{back}<ErrorState error={existing.error} onRetry={existing.reload} /></div>
@@ -114,7 +114,7 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
       invalidate('/services')
       invalidate('/uptime')
       toast({ text: id ? t('monitor.saved', { name: form.name }) : t('monitor.created', { name: form.name }), undo: { action: id ? 'monitor.update' : 'monitor.create', target: form.name } })
-      navigate(`/uptime/${saved.id}`)
+      navigate(`/monitors/${saved.id}`)
     } catch {
       setErr({ form: t('error.generic.title') })
     } finally {
@@ -134,9 +134,9 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
   const others = (monitors.data ?? []).filter((m) => m.id !== id)
 
   return (
-    <div className="page" style={{ maxWidth: 880 }}>
+    <div className="page">
       <PageHeader back={back} title={id ? t('monitor.editTitle') : t('uptime.new')} sub={t('monitor.editorSub')} />
-      <form onSubmit={submit} noValidate className="stack" style={{ gap: 'var(--s-6)' }}>
+      <form onSubmit={submit} noValidate className="stack" style={{ gap: 'var(--s-6)', maxWidth: 880 }}>
         <section className="panel">
           <div className="panel__header">
             <h2 className="panel__title">{t('monitor.sec.what')}</h2>
@@ -177,7 +177,7 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
                 </Field>
               )}
               {form.type === 'push' && (
-                <Field label={t('monitor.f.grace')} hint={t('monitor.f.graceHint')}>
+                <Field label={t('monitor.fe.grace')} hint={t('monitor.fe.graceHint')}>
                   {(fid, d) => <input id={fid} aria-describedby={d} type="number" min={0} className="input num" value={form.grace ?? 300} onChange={(e) => set('grace', Number(e.target.value))} />}
                 </Field>
               )}
@@ -264,10 +264,10 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
                 )}
               </Field>
               <Field label={t('monitor.f.dnsServer')} hint={t('monitor.f.dnsServerHint')}>
-                {(fid, d) => <input id={fid} aria-describedby={d} className="input mono" value={form.dnsServer ?? ''} onChange={(e) => set('dnsServer', e.target.value)} placeholder="192.168.1.2" />}
+                {(fid, d) => <input id={fid} aria-describedby={d} className="input mono" value={form.dnsServer ?? ''} onChange={(e) => set('dnsServer', e.target.value)} placeholder="192.0.2.53" />}
               </Field>
               <Field label={t('monitor.f.dnsExpected')} className="span-2">
-                {(fid) => <input id={fid} className="input mono" value={form.dnsExpected ?? ''} onChange={(e) => set('dnsExpected', e.target.value)} placeholder="192.168.1.10" />}
+                {(fid) => <input id={fid} className="input mono" value={form.dnsExpected ?? ''} onChange={(e) => set('dnsExpected', e.target.value)} placeholder="192.0.2.10" />}
               </Field>
             </div>
           </section>
@@ -276,8 +276,8 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
         {form.type === 'tls' && (
           <section className="panel">
             <div className="panel__body form-grid">
-              <Field label={t('monitor.f.tlsWarn')} hint={t('monitor.f.tlsWarnHint')}>
-                {(fid, d) => <input id={fid} aria-describedby={d} type="number" min={1} className="input num" value={form.tlsWarnDays} onChange={(e) => set('tlsWarnDays', Number(e.target.value))} />}
+              <Field label={t('monitor.fe.tlsWarn')}>
+                {(fid) => <input id={fid} type="number" min={1} className="input num" value={form.tlsWarnDays} onChange={(e) => set('tlsWarnDays', Number(e.target.value))} />}
               </Field>
             </div>
           </section>
@@ -292,16 +292,16 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
               {t('monitor.sec.whenHint')}
             </p>
             <div className="form-grid">
-              <Field label={form.type === 'push' ? t('monitor.f.pushEvery') : t('monitor.f.interval')} error={err.interval} hint={t('unit.secondsHint')}>
+              <Field label={form.type === 'push' ? t('monitor.fe.pushEvery') : t('monitor.fe.interval')} error={err.interval}>
                 {(fid, d) => <input id={fid} aria-describedby={d} type="number" min={20} className="input num" value={form.interval} onChange={(e) => set('interval', Number(e.target.value))} aria-invalid={!!err.interval} />}
               </Field>
-              <Field label={t('monitor.f.timeout')} hint={t('unit.secondsHint')}>
-                {(fid, d) => <input id={fid} aria-describedby={d} type="number" min={1} className="input num" value={form.timeout} onChange={(e) => set('timeout', Number(e.target.value))} />}
+              <Field label={t('monitor.fe.timeout')}>
+                {(fid) => <input id={fid} type="number" min={1} className="input num" value={form.timeout} onChange={(e) => set('timeout', Number(e.target.value))} />}
               </Field>
               <Field label={t('monitor.f.retries')} error={err.retries} hint={t('monitor.f.retriesHint')}>
                 {(fid, d) => <input id={fid} aria-describedby={d} type="number" min={1} max={10} className="input num" value={form.retries} onChange={(e) => set('retries', Number(e.target.value))} aria-invalid={!!err.retries} />}
               </Field>
-              <Field label={t('monitor.f.retryInterval')} hint={t('monitor.f.retryIntervalHint')}>
+              <Field label={t('monitor.fe.retryInterval')} hint={t('monitor.fe.retryIntervalHint')}>
                 {(fid, d) => <input id={fid} aria-describedby={d} type="number" min={5} className="input num" value={form.retryInterval} onChange={(e) => set('retryInterval', Number(e.target.value))} />}
               </Field>
             </div>
@@ -323,27 +323,16 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
             {others.length === 0 ? (
               <p className="faint">{t('monitor.noOthers')}</p>
             ) : (
-              <div className="form-grid">
-                {others.map((o) => (
-                  <label key={o.id} className="row" style={{ gap: 10 }}>
-                    <input
-                      type="checkbox"
-                      checked={form.parentIds.includes(o.id)}
-                      onChange={(e) => set('parentIds', e.target.checked ? [...form.parentIds, o.id] : form.parentIds.filter((x) => x !== o.id))}
-                    />
-                    <span className="truncate">{o.name}</span>
-                  </label>
-                ))}
-              </div>
+              <MonitorPicker label={t('monitor.sec.deps')} others={others} value={form.parentIds} onChange={(v) => set('parentIds', v)} />
             )}
           </div>
           <hr className="divider" />
           <div className="setting-row">
             <div className="setting-row__text">
-              <strong>{t('monitor.f.notify')}</strong>
-              <span>{t('monitor.f.notifyHint')}</span>
+              <strong>{t('monitor.fe.notify')}</strong>
+              <span>{t('monitor.fe.notifyHint')}</span>
             </div>
-            <Switch checked={form.notify} onChange={(v) => set('notify', v)} label={t('monitor.f.notify')} />
+            <Switch checked={form.notify} onChange={(v) => set('notify', v)} label={t('monitor.fe.notify')} />
           </div>
         </section>
 
@@ -354,7 +343,7 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
           </div>
         )}
         <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <Link to={id ? `/uptime/${id}` : '/uptime'} className="btn btn--ghost">
+          <Link to={id ? `/monitors/${id}` : '/monitors'} className="btn btn--ghost">
             {t('action.cancel')}
           </Link>
           <button className="btn btn--primary" disabled={busy} aria-busy={busy}>
@@ -362,6 +351,43 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
           </button>
         </div>
       </form>
+    </div>
+  )
+}
+
+/** Monitors as a short searchable checklist: the chosen ones first, then the rest by name. */
+export function MonitorPicker({ label, others, value, onChange }: { label: string; others: Monitor[]; value: number[]; onChange: (v: number[]) => void }) {
+  const { t } = useI18n()
+  const [q, setQ] = useState('')
+  const nq = q.trim().toLowerCase()
+  const list = useMemo(
+    () =>
+      others
+        .filter((o) => !nq || o.name.toLowerCase().includes(nq) || o.target.toLowerCase().includes(nq))
+        .sort((a, b) => Number(value.includes(b.id)) - Number(value.includes(a.id)) || a.name.localeCompare(b.name)),
+    [others, nq, value],
+  )
+  return (
+    <div className="stack" style={{ gap: 'var(--s-2)' }}>
+      <div className="row" style={{ gap: 'var(--s-3)' }}>
+        <div className="search-input" style={{ marginLeft: 0 }}>
+          <Search />
+          <input className="input" type="search" placeholder={t('monitors.search')} aria-label={t('monitors.search')} value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <span className="faint num" style={{ fontSize: 'var(--text-xs)' }}>
+          {t('monitor.fe.depsChosen', { n: value.length })}
+        </span>
+      </div>
+      <div className="check-list" role="group" aria-label={label}>
+        {list.map((o) => (
+          <label key={o.id}>
+            <input type="checkbox" checked={value.includes(o.id)} onChange={(e) => onChange(e.target.checked ? [...value, o.id] : value.filter((x) => x !== o.id))} />
+            <span className="truncate">{o.name}</span>
+            <span className="faint">{t(`monitors.type.${o.type}` as Key)}</span>
+          </label>
+        ))}
+        {list.length === 0 && <p className="faint">{t('uptime.noMatchTitle')}</p>}
+      </div>
     </div>
   )
 }

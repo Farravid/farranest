@@ -1,10 +1,11 @@
-import { AlertTriangle, ArrowLeft, CalendarClock, Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, CalendarClock, Plus, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Maintenance as Window, Monitor } from '../api/types'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusBadge } from '../components/ui'
+import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot } from '../components/ui'
+import { MonitorPicker } from './MonitorEditor'
 import { useI18n } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
@@ -36,61 +37,97 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
 
   const sorted = [...(windows.data ?? [])].sort((a, b) => Number(!!b.active) - Number(!!a.active) || a.startsAt.localeCompare(b.startsAt))
 
+  const active = sorted.filter((w) => w.active).length
   return (
-    <div className="page" style={{ maxWidth: 960 }}>
+    <div className="page">
       <PageHeader
-        back={
-          <Link to="/uptime" className="back-link">
-            <ArrowLeft /> {t('nav.uptime')}
-          </Link>
-        }
         title={t('uptime.maintenance')}
-        sub={t('maint.sub')}
+        sub={
+          windows.data && windows.data.length > 0 ? (
+            <span className="figures">
+              <span>{t('maint.fig.windows', { n: windows.data.length })}</span>
+              {active > 0 && <span>{t('maint.fig.active', { n: active })}</span>}
+            </span>
+          ) : (
+            t('maint.sub')
+          )
+        }
         actions={
           canManage &&
           !creating && (
-            <Link to="/uptime/maintenance?new=1" className="btn btn--primary">
+            <Link to="/monitors/maintenance?new=1" className="btn btn--primary">
               <Plus /> {t('maint.new')}
             </Link>
           )
         }
       />
       {creating && canManage && <MaintenanceForm monitors={monitors.data ?? []} preselect={Number(query.get('monitor')) || undefined} />}
-      <section className="panel">
-        {windows.error ? (
-          <ErrorState error={windows.error} onRetry={windows.reload} />
-        ) : !windows.data ? (
-          <div className="panel__body stack">
-            <Skeleton />
-            <Skeleton />
+      {windows.error ? (
+        <ErrorState error={windows.error} onRetry={windows.reload} />
+      ) : !windows.data ? (
+        <div className="stack">
+          <Skeleton />
+          <Skeleton />
+        </div>
+      ) : sorted.length === 0 ? (
+        <EmptyState icon={<CalendarClock />} title={t('maint.emptyTitle')} body={t('maint.emptyBody')} />
+      ) : (
+        <>
+          <div className="table-wrap">
+            <table className="table maint-table">
+              <thead>
+                <tr>
+                  <th>{t('monitors.col.state')}</th>
+                  <th>{t('monitors.col.name')}</th>
+                  <th>{t('maint.col.when')}</th>
+                  <th className="hide-sm">{t('maint.monitors')}</th>
+                  <th>
+                    <span className="sr-only">{t('monitors.col.actions')}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {sorted.map((w) => (
+                  <tr key={w.id}>
+                    <td>
+                      <span className="state-cell" data-status={w.active ? 'maintenance' : 'unknown'}>
+                        <StatusDot status={w.active ? 'maintenance' : 'pending'} />
+                        <span className="state-cell__word">{w.active ? t('maint.state.active') : t('maint.state.scheduled')}</span>
+                      </span>
+                    </td>
+                    <td>
+                      <span className="cell-name">{w.name}</span>
+                      {w.reason && <span className="cell-reason">{w.reason}</span>}
+                    </td>
+                    <td className="mono cell-when">
+                      {fmt.dateTime(w.startsAt)} → {fmt.time(w.endsAt)}
+                      {w.recurrence !== 'none' && <span className="faint"> · {t(`maint.rec.${w.recurrence}`)}</span>}
+                    </td>
+                    <td className="hide-sm">
+                      {w.monitorIds.map((id, k) => (
+                        <span key={id}>
+                          {k > 0 && ', '}
+                          <Link to={`/monitors/${id}`}>{nameOf(id)}</Link>
+                        </span>
+                      ))}
+                    </td>
+                    <td className="mon-table__menu">
+                      {canManage && (
+                        <button className="btn btn--sm btn--ghost" onClick={() => cancel(w)}>
+                          <Trash2 /> {t('maint.cancel')}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        ) : sorted.length === 0 ? (
-          <EmptyState icon={<CalendarClock />} title={t('maint.emptyTitle')} body={t('maint.emptyBody')} />
-        ) : (
-          <ul className="events">
-            {sorted.map((w) => (
-              <li key={w.id} style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}>
-                <div style={{ minWidth: 0 }}>
-                  <div className="row" style={{ flexWrap: 'wrap' }}>
-                    <strong style={{ fontWeight: 500 }}>{w.name}</strong>
-                    {w.active && <StatusBadge status="maintenance" />}
-                    {w.recurrence !== 'none' && <span className="badge">{t(`maint.rec.${w.recurrence}`)}</span>}
-                  </div>
-                  <div className="muted">
-                    {fmt.dateTime(w.startsAt)} → {fmt.time(w.endsAt)} · {w.monitorIds.map(nameOf).join(', ')}
-                  </div>
-                  {w.reason && <div className="faint">{w.reason}</div>}
-                </div>
-                {canManage && (
-                  <button className="btn btn--sm btn--ghost" onClick={() => cancel(w)}>
-                    <Trash2 /> {t('maint.cancel')}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+          <p className="faint" style={{ fontSize: 'var(--text-xs)', marginTop: 'var(--s-3)' }}>
+            {t('maint.sub')}
+          </p>
+        </>
+      )}
     </div>
   )
 }
@@ -124,7 +161,7 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
       invalidate('/maintenance')
       invalidate('/monitors')
       toast({ text: t('maint.created', { name: form.name }), undo: { action: 'maintenance.create', target: form.name } })
-      navigate('/uptime/maintenance')
+      navigate('/monitors/maintenance')
     } catch {
       setErr({ form: t('error.generic.title') })
     } finally {
@@ -133,7 +170,7 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
   }
 
   return (
-    <form className="panel" style={{ marginBottom: 'var(--s-6)' }} onSubmit={submit} noValidate>
+    <form className="panel" style={{ marginBottom: 'var(--s-6)', maxWidth: 880 }} onSubmit={submit} noValidate>
       <div className="panel__header">
         <h2 className="panel__title">{t('maint.new')}</h2>
       </div>
@@ -161,24 +198,11 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
             {(id, d) => <input id={id} aria-describedby={d} className="input" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />}
           </Field>
         </div>
-        <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
-          <legend className="field__label" style={{ marginBottom: 6 }}>
-            {t('maint.monitors')}
-          </legend>
-          <div className="form-grid">
-            {monitors.map((m) => (
-              <label key={m.id} className="row" style={{ gap: 10 }}>
-                <input
-                  type="checkbox"
-                  checked={form.monitorIds.includes(m.id)}
-                  onChange={(e) => setForm({ ...form, monitorIds: e.target.checked ? [...form.monitorIds, m.id] : form.monitorIds.filter((x) => x !== m.id) })}
-                />
-                <span className="truncate">{m.name}</span>
-              </label>
-            ))}
-          </div>
+        <div className="field">
+          <span className="field__label">{t('maint.monitors')}</span>
+          <MonitorPicker label={t('maint.monitors')} others={monitors} value={form.monitorIds} onChange={(v) => setForm({ ...form, monitorIds: v })} />
           {err.monitors && <span className="field__error">{err.monitors}</span>}
-        </fieldset>
+        </div>
         {err.form && (
           <div className="callout" data-tone="error" role="alert">
             <AlertTriangle /> {err.form}
@@ -186,7 +210,7 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
         )}
       </div>
       <div className="panel__foot row" style={{ justifyContent: 'flex-end' }}>
-        <Link to="/uptime/maintenance" className="btn btn--ghost">
+        <Link to="/monitors/maintenance" className="btn btn--ghost">
           {t('action.cancel')}
         </Link>
         <button className="btn btn--primary" disabled={busy} aria-busy={busy}>
