@@ -112,6 +112,9 @@ func (s *Server) coreRoutes() []Route {
 		r("POST", "/account/totp/disable", "Cuenta", "totpDisable", "Desactiva la verificación en dos pasos").person().with(s.totpDisable).io("PasswordOnly", "User"),
 		r("GET", "/account/sessions", "Cuenta", "sessionsList", "Lista tus sesiones abiertas").person().with(s.sessionsList).io("", "[]Session"),
 		r("DELETE", "/account/sessions/{id}", "Cuenta", "sessionRevoke", "Cierra una de tus sesiones").person().with(s.sessionRevoke).io("", "Object"),
+		r("GET", "/account/overview", "Cuenta", "overviewLayoutGet", "Qué secciones de Overview ves y en qué orden").person().with(s.overviewLayoutGet).io("", "OverviewLayout"),
+		r("PUT", "/account/overview", "Cuenta", "overviewLayoutPut", "Guarda qué secciones de Overview ves y en qué orden; las que falten se añaden al final").person().with(s.overviewLayoutPut).io("OverviewLayoutInput", "OverviewLayout"),
+		r("DELETE", "/account/overview", "Cuenta", "overviewLayoutReset", "Vuelve a las secciones de Overview por defecto").person().with(s.overviewLayoutReset).io("", "OverviewLayout"),
 
 		r("GET", "/users", "Usuarios", "usersList", "Lista los usuarios", "admin").with(s.usersList).io("", "[]User"),
 		r("POST", "/users", "Usuarios", "usersCreate", "Crea un usuario con sus permisos", "admin").person().with(s.usersCreate).io("UserCreate", "User"),

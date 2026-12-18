@@ -82,6 +82,7 @@ const SETTINGS_RENAMED: Record<string, string> = {
   access: 'users',
   apikeys: 'api-keys',
   api: 'developers',
+  widgets: 'weather',
 }
 
 /** Rewrite a legacy path (with its query) to its Farranest route; new paths come back unchanged. */
@@ -129,6 +130,8 @@ export function canonical(path: string): string {
     case 'more':
       return '/'
     case 'settings':
+      // Pending approvals are in Overview's «Waiting for you»; decided ones in the audit log.
+      if (s[1] === 'approvals') return '/'
       if (s[1] && SETTINGS_RENAMED[s[1]]) return withQ(`/settings/${SETTINGS_RENAMED[s[1]]}`)
       return path
     case 'infrastructure':

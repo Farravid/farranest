@@ -1,70 +1,212 @@
-import {
-  Archive,
-  ArchiveRestore,
-  ArrowUpCircle,
-  Activity,
-  AlertTriangle,
-  Check,
-  CloudOff,
-  Cloud,
-  CloudDrizzle,
-  CloudFog,
-  CloudLightning,
-  CloudRain,
-  CloudSnow,
-  CloudSun,
-  LayoutGrid,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Radar,
-  Server,
-  ShieldAlert,
-  ShieldQuestion,
-  ListPlus,
-  Sun,
-  Trash2,
-  X,
-  type LucideIcon,
-  MessageSquare,
-} from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { Activity, AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, LayoutGrid, MessageSquare, MoreHorizontal, Pencil, Plus, Radar, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { ApiError, api } from '../api/client'
-import { invalidate, useQuery } from '../api/store'
-import type { Machine, ReviewItem, Service, UptimeSummary, WeatherWidget } from '../api/types'
-import { machineLine, Meter } from './Machines'
-import { UpdatesWidgetView } from './Updates'
-import { NetworkWidget } from './Network'
-import { PilotWidget } from './Pilot'
-import { Sparkline } from '../components/charts'
+import { invalidate, setQueryData, useQuery } from '../api/store'
+import type { Monitor, Service } from '../api/types'
+import { useChatStatus } from '../components/Chat'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, Field, LiveDot, Menu, PageHeader, Skeleton, StatusDot } from '../components/ui'
-import { useI18n } from '../i18n'
+import { EmptyState, ErrorState, Field, LiveDot, Menu, PageHeader, Skeleton, Switch } from '../components/ui'
+import { useI18n, type Key } from '../i18n'
+import { openChat } from '../lib/chat'
 import { ServiceIcon } from '../lib/icons'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
-import { useChatStatus } from '../components/Chat'
-import { openChat } from '../lib/chat'
+import { HALF, Jobs, Machines, NeedsAttention, Sec, StatusStrip, Tree, Updates, WaitingForYou, Weather, host, type LayoutSection, type OverviewLayout, type SectionId } from './OverviewSections'
 
 // Same order as catalog.Groups in internal/catalog.
 const GROUP_ORDER = ['Multimedia', 'Fotos y archivos', 'Domótica', 'IA', 'Herramientas', 'Red', 'Seguridad', 'Infraestructura']
-const host = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '')
+const LAYOUT = '/account/overview'
 
 export function Home({ query }: { query: URLSearchParams }) {
   const { t } = useI18n()
   const { isAdmin } = useSession()
-  const services = useQuery<Service[]>('/services')
   const chat = useChatStatus()
+  const layout = useQuery<OverviewLayout>(LAYOUT)
   const [editing, setEditing] = useState<Service | 'new' | null>(query.get('add') ? 'new' : null)
-  const { confirm, toast } = useFeedback()
+  const [arranging, setArranging] = useState(false)
 
   useEffect(() => {
     if (query.get('add')) setEditing('new')
   }, [query])
 
+  const visible = (layout.data?.sections ?? []).filter((s) => s.visible).map((s) => s.id)
+  const render: Record<SectionId, () => ReactNode> = {
+    status: () => <StatusStrip />,
+    attention: () => <NeedsAttention />,
+    waiting: () => <WaitingForYou />,
+    machines: () => <Machines />,
+    services: () => <Services onEdit={setEditing} />,
+    tree: () => <Tree />,
+    jobs: () => <Jobs />,
+    updates: () => <Updates />,
+    weather: () => <Weather />,
+  }
+  // Two half-width sections in a row share a line; a half one on its own takes the whole width.
+  const span = (i: number) => {
+    const id = visible[i]
+    if (!HALF.has(id)) return 'wide'
+    let run = 0
+    for (let j = i; j >= 0 && HALF.has(visible[j]); j--) run++
+    const prevHalf = i > 0 && HALF.has(visible[i - 1]) && run % 2 === 0
+    const nextHalf = i + 1 < visible.length && HALF.has(visible[i + 1])
+    return prevHalf || nextHalf ? 'half' : 'wide'
+  }
+
+  return (
+    <div className="page">
+      <PageHeader
+        title={t('nav.overview')}
+        actions={
+          <>
+            {chat.data?.enabled && (
+              <button className="btn" onClick={() => openChat()}>
+                <MessageSquare /> {t('chat.title')}
+              </button>
+            )}
+            <button className="btn" aria-expanded={arranging} aria-controls="ov-arrange" onClick={() => setArranging((v) => !v)}>
+              <SlidersHorizontal /> {t('ov.arrange')}
+            </button>
+            {isAdmin && (
+              <button className="btn btn--primary" onClick={() => setEditing('new')}>
+                <Plus /> {t('home.addService')}
+              </button>
+            )}
+          </>
+        }
+      />
+      {arranging && layout.data && <Arrange layout={layout.data} onClose={() => setArranging(false)} />}
+      {layout.error ? (
+        <ErrorState error={layout.error} onRetry={layout.reload} />
+      ) : !layout.data ? (
+        <div className="ov-grid" aria-busy="true">
+          <Skeleton h={64} r={12} />
+          <Skeleton h={240} r={12} />
+        </div>
+      ) : visible.length === 0 ? (
+        <EmptyState icon={<LayoutGrid />} title={t('ov.noneTitle')} body={t('ov.noneBody')} action={<button className="btn" onClick={() => setArranging(true)}>{t('ov.arrange')}</button>} />
+      ) : (
+        <div className="ov-grid">
+          {visible.map((id, i) => (
+            <div key={id} className="ov-cell" data-span={span(i)}>
+              {render[id]()}
+            </div>
+          ))}
+        </div>
+      )}
+      {editing && (
+        <ServiceDialog
+          service={editing === 'new' ? null : editing}
+          onClose={() => {
+            setEditing(null)
+            if (query.get('add')) navigate('/', true)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+// ---------- arranging ----------
+
+/** Show, hide and reorder the sections. Saved on every change, for this person only. */
+function Arrange({ layout, onClose }: { layout: OverviewLayout; onClose: () => void }) {
+  const { t } = useI18n()
+  const { toast } = useFeedback()
+  const [said, setSaid] = useState('')
+  const focusAfter = useRef<string | null>(null)
+  const list = layout.sections
+
+  useEffect(() => {
+    if (!focusAfter.current) return
+    document.getElementById(focusAfter.current)?.focus()
+    focusAfter.current = null
+  })
+
+  const save = async (next: LayoutSection[]) => {
+    setQueryData(LAYOUT, { sections: next, custom: true })
+    try {
+      setQueryData(LAYOUT, await api.put<OverviewLayout>(LAYOUT, { sections: next }))
+    } catch {
+      setQueryData(LAYOUT, layout)
+      toast({ text: t('ov.saveFailed'), tone: 'error' })
+    }
+  }
+  const name = (id: SectionId) => t(`ov.sec.${id}` as Key)
+  const move = (i: number, d: -1 | 1) => {
+    const next = [...list]
+    const [s] = next.splice(i, 1)
+    next.splice(i + d, 0, s)
+    const to = i + d
+    // Keep focus on the arrow that was pressed; at the end of the list it is disabled, so take the other one.
+    const dir = (to === 0 && d < 0) || (to === next.length - 1 && d > 0) ? (d < 0 ? 'down' : 'up') : d < 0 ? 'up' : 'down'
+    focusAfter.current = `ovcfg-${s.id}-${dir}`
+    setSaid(t('ov.moved', { name: name(s.id), n: to + 1, total: next.length }))
+    void save(next)
+  }
+  const reset = async () => {
+    try {
+      setQueryData(LAYOUT, await api.del<OverviewLayout>(LAYOUT))
+      setSaid(t('ov.resetDone'))
+      toast({ text: t('ov.resetDone') })
+    } catch {
+      toast({ text: t('ov.saveFailed'), tone: 'error' })
+    }
+  }
+
+  return (
+    <section className="panel ov-arrange" id="ov-arrange" aria-labelledby="ov-arrange-title">
+      <div className="panel__header">
+        <h2 className="panel__title" id="ov-arrange-title">
+          {t('ov.arrangeTitle')}
+        </h2>
+        <span className="faint">{t('ov.arrangeHint')}</span>
+      </div>
+      <ol className="ov-arrange__list">
+        {list.map((s, i) => (
+          <li key={s.id} data-hidden={!s.visible || undefined}>
+            <Switch checked={s.visible} label={t('ov.showSection', { name: name(s.id) })} onChange={(v) => void save(list.map((x) => (x.id === s.id ? { ...x, visible: v } : x)))} />
+            <div className="ov-arrange__text">
+              <strong>{name(s.id)}</strong>
+              <span>{t(`ov.desc.${s.id}` as Key)}</span>
+            </div>
+            <button type="button" className="icon-btn" id={`ovcfg-${s.id}-up`} aria-label={t('ov.moveUp', { name: name(s.id) })} disabled={i === 0} onClick={() => move(i, -1)}>
+              <ArrowUp />
+            </button>
+            <button type="button" className="icon-btn" id={`ovcfg-${s.id}-down`} aria-label={t('ov.moveDown', { name: name(s.id) })} disabled={i === list.length - 1} onClick={() => move(i, 1)}>
+              <ArrowDown />
+            </button>
+          </li>
+        ))}
+      </ol>
+      <div className="panel__foot row">
+        <button type="button" className="btn btn--ghost" disabled={!layout.custom} onClick={reset}>
+          <RotateCcw /> {t('ov.reset')}
+        </button>
+        <span className="spacer" />
+        <button type="button" className="btn" onClick={onClose}>
+          {t('ov.done')}
+        </button>
+      </div>
+      <p className="sr-only" aria-live="polite">
+        {said}
+      </p>
+    </section>
+  )
+}
+
+// ---------- services ----------
+
+function Services({ onEdit }: { onEdit: (s: Service) => void }) {
+  const { t, fmt } = useI18n()
+  const { isAdmin, can } = useSession()
+  const { confirm, toast } = useFeedback()
+  const services = useQuery<Service[]>('/services', 30000)
+  const monitors = useQuery<Monitor[]>('/monitors', 30000)
+  const why = useMemo(() => new Map((monitors.data ?? []).map((m) => [m.id, m.lastMessage])), [monitors.data])
+
   const groups = useMemo(() => {
     const m = new Map<string, Service[]>()
-    for (const s of [...(services.data ?? [])].sort((a, b) => a.order - b.order)) {
+    for (const s of [...(services.data ?? [])].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))) {
       const g = s.group || t('home.ungrouped')
       m.set(g, [...(m.get(g) ?? []), s])
     }
@@ -75,9 +217,6 @@ export function Home({ query }: { query: URLSearchParams }) {
     }
     return [...m.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
   }, [services.data, t])
-
-  const attention = (services.data ?? []).filter((s) => s.status === 'down' || s.status === 'degraded')
-  const total = services.data?.length ?? 0
 
   const fail = (e: unknown) => toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
   const archive = async (s: Service) => {
@@ -91,200 +230,119 @@ export function Home({ query }: { query: URLSearchParams }) {
     ;['/services', '/monitors', '/uptime'].forEach((k) => invalidate(k))
     toast({ text: t('archive.archived', { name: s.name }), undo: { action: 'service.archive', target: s.name } })
   }
-
   const remove = async (s: Service) => {
-    const ok = await confirm({
-      title: t('home.removeTitle', { name: s.name }),
-      body: t('home.removeBody'),
-      action: t('home.remove'),
-      danger: true,
-    })
+    const ok = await confirm({ title: t('home.removeTitle', { name: s.name }), body: t('home.removeBody'), action: t('home.remove'), danger: true })
     if (!ok) return
-    await api.del(`/services/${s.id}`)
+    try {
+      await api.del(`/services/${s.id}`)
+    } catch (e) {
+      return fail(e)
+    }
     invalidate('/services')
     toast({ text: t('home.removed', { name: s.name }), undo: { action: 'service.delete', target: s.name } })
   }
 
   return (
-    <div className="page">
-      <PageHeader
-        title={t('nav.overview')}
-        sub={
-          services.data
-            ? attention.length
-              ? t('home.subProblems', { n: total, p: attention.length })
-              : t('home.subOk', { n: total })
-            : ' '
-        }
-        actions={
-          <>
-            {chat.data?.enabled && (
-              <button className="btn" onClick={() => openChat()}>
-                <MessageSquare /> {t('chat.title')}
-              </button>
-            )}
-            {isAdmin && (
-              <button className="btn btn--primary" onClick={() => setEditing('new')}>
-                <Plus /> {t('home.addService')}
-              </button>
-            )}
-          </>
-        }
-      />
-      <HomeAsk />
-          {attention.length > 0 && (
-        <section className="attention" aria-labelledby="att-title">
-          <div className="attention__head" id="att-title">
-            <AlertTriangle size={16} style={{ color: 'var(--down)' }} />
-            {t('home.attention')}
-          </div>
-          {attention.map((s) => (
-            <Link key={s.id} to={s.monitorId ? `/uptime/${s.monitorId}` : '/uptime'} className="attention__item">
-              <StatusDot status={s.status} />
-              <ServiceIcon icon={s.icon} name={s.name} size="sm" />
-              <span className="truncate" style={{ flex: 1 }}>
-                <strong style={{ fontWeight: 500 }}>{s.name}</strong>{' '}
-                <span className="muted">· {t(`status.${s.status}`)}</span>
-              </span>
-              <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-                {t('home.seeWhy')}
-              </span>
-            </Link>
-          ))}
-        </section>
-      )}
-      <div className="home">
-        <div style={{ minWidth: 0 }}>
-          <ReviewPanel />
-
-          {services.loading && <TilesSkeleton />}
-          {services.error && <ErrorState error={services.error} onRetry={services.reload} />}
-          {services.data && total === 0 && (
-            <div className="panel">
-              <EmptyState
-                icon={<LayoutGrid />}
-                title={t('home.emptyTitle')}
-                body={t('home.emptyBody')}
-                action={
-                  isAdmin && (
-                    <div className="row">
-                      <button className="btn btn--primary" onClick={() => setEditing('new')}>
-                        <Plus /> {t('home.addService')}
-                      </button>
-                      <Link to="/settings/discovery" className="btn">
-                        <Radar /> {t('home.connectDocker')}
-                      </Link>
-                    </div>
-                  )
-                }
-              />
-            </div>
-          )}
-          {groups.map(([g, list]) => (
-            <section key={g} className="group" aria-labelledby={`g-${g}`}>
-              <div className="group__head">
-                <h2 className="group__title" id={`g-${g}`}>
-                  {g}
-                </h2>
-                <span className="faint num">{list.length}</span>
+    <Sec id="services" title={t('ov.sec.services')} count={services.data?.length} link={{ to: '/monitors', label: t('ov.allMonitors') }}>
+      {services.error ? (
+        <ErrorState error={services.error} onRetry={services.reload} />
+      ) : !services.data ? (
+        <div className="ov-svc" aria-busy="true">
+          {[0, 1].map((g) => (
+            <div className="ov-svc__group" key={g}>
+              <div className="ov-svc__label">
+                <Skeleton w={90} />
               </div>
-              <div className="tiles">
-                {list.map((s) => (
-                  <Tile key={s.id} s={s} onEdit={() => setEditing(s)} onArchive={() => archive(s)} onRemove={() => remove(s)} />
+              <div className="ov-svc__cells">
+                {[0, 1, 2, 3].map((i) => (
+                  <div className="ov-svc__cell" key={i}>
+                    <Skeleton w="70%" />
+                  </div>
                 ))}
               </div>
-            </section>
+            </div>
           ))}
-          <ArchivedServices onError={fail} />
         </div>
-        <aside className="widgets" aria-label={t('home.widgets')}>
-          <UptimeWidget />
-          <PilotWidget />
-          <MachinesWidgetView />
-          <NetworkWidget />
-          <UpdatesWidgetView />
-          <WeatherWidgetView />
-        </aside>
-      </div>
-      {editing && (
-        <ServiceDialog
-          service={editing === 'new' ? null : editing}
-          groups={groups.map(([g]) => g)}
-          onClose={() => {
-            setEditing(null)
-            if (query.get('add')) navigate('/', true)
-          }}
+      ) : services.data.length === 0 ? (
+        <EmptyState
+          icon={<LayoutGrid />}
+          title={t('home.emptyTitle')}
+          body={t('home.emptyBody')}
+          action={
+            isAdmin && (
+              <Link to="/settings/discovery" className="btn">
+                <Radar /> {t('home.connectDocker')}
+              </Link>
+            )
+          }
         />
-      )}
-    </div>
-  )
-}
-
-function Tile({ s, onEdit, onArchive, onRemove }: { s: Service; onEdit: () => void; onArchive: () => void; onRemove: () => void }) {
-  const { t, fmt } = useI18n()
-  const { isAdmin, can } = useSession()
-  const last = s.latency[s.latency.length - 1]
-  return (
-    <article className="tile" data-status={s.status} data-menu={isAdmin || undefined}>
-      <a className="tile__link" href={s.url} target="_blank" rel="noopener noreferrer" aria-label={t('home.open', { name: s.name })} />
-      <ServiceIcon icon={s.icon} name={s.name} />
-      <div style={{ minWidth: 0 }}>
-        <div className="row">
-          <LiveDot status={s.status} />
-          <span className="tile__name truncate">{s.name}</span>
-        </div>
-        <div className="tile__host truncate">{s.description || host(s.url)}</div>
-        {s.usage && s.status !== 'retired' && s.status !== 'off' && (
-          <div
-            className="tile__usage num"
-            title={t(s.usage.containers.length === 1 ? 'home.usageOne' : 'home.usage', { n: s.usage.containers.length, list: s.usage.containers.join(', ') })}
-          >
-            <span>CPU {fmt.pct(s.usage.cpuPct, 1)}</span>
-            <span>RAM {fmt.bytes(s.usage.memBytes)}</span>
-          </div>
-        )}
-        {s.update && (
-          <Link
-            to={`/updates`}
-            className="tile__update"
-            data-failed={s.update.state === 'failed' || undefined}
-            title={t('upd.tileHint', { tag: s.update.tag, state: t(`upd.state.${s.update.state}`) })}
-            style={{ position: 'relative', zIndex: 2 }}
-          >
-            <ArrowUpCircle /> {s.update.state === 'failed' ? t('upd.tileFailed') : t('upd.tile', { tag: s.update.tag })}
-          </Link>
-        )}
-      </div>
-      <div className="tile__side">
-        {s.status === 'retired' || s.status === 'off' ? (
-          <span className="muted">{t(`status.${s.status}`)}</span>
-        ) : s.monitorId && s.status !== 'down' && last != null ? (
-          // Latency over time lives in Disponibilidad: ~30 mini charts here drowned the status dots.
-          <span className="num">{fmt.ms(last)}</span>
-        ) : s.status === 'down' ? (
-          <span style={{ color: 'var(--down)' }}>{t('status.down')}</span>
-        ) : null}
-      </div>
-      {isAdmin && (
-        <div className="tile__menu">
-          <Menu
-            label={t('home.serviceMenu', { name: s.name })}
-            trigger={<MoreHorizontal />}
-            items={[
-              ...(s.monitorId ? [{ label: t('home.viewUptime'), icon: <Activity />, href: `#/uptime/${s.monitorId}` }] : [{ label: t('home.addMonitor'), icon: <Plus />, href: `#/uptime/new?service=${s.id}` }]),
-              { label: t('action.edit'), icon: <Pencil />, onSelect: onEdit },
-              { label: t('archive.action'), icon: <Archive />, onSelect: onArchive },
-              ...(can('destructive')
-                ? [
-                    { separator: true, label: '' },
-                    { label: t('home.remove'), icon: <Trash2 />, onSelect: onRemove, danger: true },
-                  ]
-                : []),
-            ]}
-          />
+      ) : (
+        <div className="ov-svc">
+          {groups.map(([g, list]) => (
+            <div className="ov-svc__group" key={g} role="group" aria-labelledby={`svc-g-${g}`}>
+              <div className="ov-svc__label">
+                <span id={`svc-g-${g}`}>{g}</span>
+                <span className="num faint">{list.length}</span>
+              </div>
+              <ul className="ov-svc__cells">
+                {list.map((s) => {
+                  const bad = s.status === 'down' || s.status === 'degraded'
+                  const last = s.latency.at(-1)
+                  return (
+                    <li className="ov-svc__cell" key={s.id} data-status={s.status}>
+                      <LiveDot status={s.status} />
+                      <div className="ov-svc__main">
+                        <div className="ov-svc__top">
+                          <a className="ov-strong truncate" href={s.url} target="_blank" rel="noopener noreferrer" title={t('home.open', { name: s.name })}>
+                            {s.name}
+                          </a>
+                          <span className="num faint ov-svc__lat">
+                            {s.status === 'off' || s.status === 'retired' || s.status === 'paused' || s.status === 'maintenance'
+                              ? t(`status.${s.status}` as Key)
+                              : bad
+                                ? ''
+                                : last != null && s.monitorId
+                                  ? fmt.ms(last)
+                                  : ''}
+                          </span>
+                        </div>
+                        {bad ? (
+                          <p className="ov-why ov-clamp" data-status={s.status}>
+                            {(s.monitorId && why.get(s.monitorId)) || t(`status.${s.status}` as Key)}
+                          </p>
+                        ) : (
+                          <span className="mono faint truncate ov-svc__host">{host(s.url)}</span>
+                        )}
+                      </div>
+                      {isAdmin && (
+                        <div className="ov-svc__menu">
+                          <Menu
+                            label={t('home.serviceMenu', { name: s.name })}
+                            trigger={<MoreHorizontal />}
+                            items={[
+                              s.monitorId ? { label: t('home.viewUptime'), icon: <Activity />, href: `#/monitors/${s.monitorId}` } : { label: t('home.addMonitor'), icon: <Plus />, href: `#/monitors/new?service=${s.id}` },
+                              { label: t('action.edit'), icon: <Pencil />, onSelect: () => onEdit(s) },
+                              { label: t('archive.action'), icon: <Archive />, onSelect: () => archive(s) },
+                              ...(can('destructive')
+                                ? [
+                                    { separator: true, label: '' },
+                                    { label: t('home.remove'), icon: <Trash2 />, onSelect: () => remove(s), danger: true },
+                                  ]
+                                : []),
+                            ]}
+                          />
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))}
         </div>
       )}
-    </article>
+      <ArchivedServices onError={fail} />
+    </Sec>
   )
 }
 
@@ -345,338 +403,10 @@ function ArchivedServices({ onError }: { onError: (e: unknown) => void }) {
   )
 }
 
-function TilesSkeleton() {
-  return (
-    <div aria-busy="true">
-      {[6, 4].map((n, g) => (
-        <div className="group" key={g}>
-          <div className="group__head">
-            <Skeleton w={120} h={16} />
-          </div>
-          <div className="tiles">
-            {Array.from({ length: n }, (_, i) => (
-              <div className="tile" key={i}>
-                <Skeleton w={36} h={36} r={9} />
-                <div className="stack" style={{ gap: 6 }}>
-                  <Skeleton w="70%" />
-                  <Skeleton w="50%" h={10} />
-                </div>
-                <span />
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
 
-function UptimeWidget() {
-  const { t, fmt } = useI18n()
-  const { data, error, reload } = useQuery<UptimeSummary>('/uptime/summary')
-  return (
-    <section className="panel" aria-labelledby="w-uptime">
-      <div className="panel__header">
-        <h2 className="panel__title" id="w-uptime">
-          <Link to="/uptime">{t('nav.uptime')}</Link>
-        </h2>
-        <span className="spacer" />
-        {data && <span className="faint num" style={{ fontSize: 'var(--text-sm)' }}>{t('widget.uptime24h', { v: fmt.pct(data.uptime24h) })}</span>}
-      </div>
-      <div className="panel__body">
-        {error ? (
-          <ErrorState error={error} onRetry={reload} />
-        ) : !data ? (
-          <div className="stat-grid">
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} h={52} r={10} />
-            ))}
-          </div>
-        ) : data.total === 0 ? (
-          <p className="muted">{t('widget.uptimeEmpty')}</p>
-        ) : (
-          <div className="stat-grid">
-            <Link to="/uptime?f=up" className="stat">
-              <span className="stat__label">
-                <StatusDot status="up" /> {t('widget.ok')}
-              </span>
-              <span className="stat__value">{data.up}</span>
-            </Link>
-            <Link to="/uptime?f=problems" className="stat">
-              <span className="stat__label">
-                <StatusDot status={data.down ? 'down' : data.degraded ? 'degraded' : 'up'} /> {t('widget.problems')}
-              </span>
-              <span className="stat__value">{data.down + data.degraded}</span>
-            </Link>
-            <Link to="/uptime/maintenance" className="stat">
-              <span className="stat__label">
-                <StatusDot status="maintenance" /> {t('widget.maint')}
-              </span>
-              <span className="stat__value">{data.maintenance + data.paused}</span>
-            </Link>
-          </div>
-        )}
-      </div>
-    </section>
-  )
-}
-
-function ReviewPanel() {
-  const { t, fmt } = useI18n()
-  const { isAdmin } = useSession()
-  const { toast, confirm } = useFeedback()
-  const { data } = useQuery<ReviewItem[]>('/review')
-  const [busy, setBusy] = useState(false)
-  if (!data || data.length === 0) return null
-  const added = data.filter((r) => r.kind === 'added')
-  const approvals = data.filter((r) => r.kind === 'approval')
-  const decide = async (r: ReviewItem, verb: 'ack' | 'undo' | 'approve' | 'reject') => {
-    if (verb === 'approve' && r.resource === 'action') {
-      const ok = await confirm({ title: t('approvals.approveTitle'), body: t('approvals.approveBodyShort', { action: r.summary }), action: t('approvals.approveAction'), danger: true })
-      if (!ok) return
-    }
-    setBusy(true)
-    try {
-      await api.post(`/review/${r.id}/${verb}`)
-      ;['/review', '/services', '/monitors', '/machines', '/containers', '/approvals', '/devices', '/widgets/devices'].forEach((k) => invalidate(k))
-      if (verb === 'undo') toast({ text: t('review.removed', { name: r.title }) })
-      if (verb === 'approve') toast({ text: t('review.approved', { name: r.title }) })
-    } catch {
-      toast({ text: t('error.generic.title'), tone: 'error' })
-    } finally {
-      setBusy(false)
-    }
-  }
-  const ackAll = async () => {
-    setBusy(true)
-    try {
-      await Promise.all(added.map((r) => api.post(`/review/${r.id}/ack`)))
-      invalidate('/review')
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <>
-      {approvals.length > 0 && (
-        <section className="panel tray" aria-labelledby="approvals-title">
-          <div className="panel__header">
-            <ShieldQuestion size={16} className="muted" />
-            <h2 className="panel__title" id="approvals-title">
-              {t('review.approvals')}
-            </h2>
-            <span className="faint num">{approvals.length}</span>
-          </div>
-          {approvals.map((r) => (
-            <div className="review__item" key={r.id}>
-              {r.resource === 'action' ? <ShieldAlert size={18} style={{ color: 'var(--down)', flex: 'none' }} aria-hidden="true" /> : <StatusDot status="pending" />}
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 500 }}>
-                  {r.resource === 'device' ? (
-                    <Link to={`/network/${encodeURIComponent(String(r.resourceId))}`} style={{ color: 'inherit' }}>
-                      {r.title}
-                    </Link>
-                  ) : (
-                    r.title
-                  )}
-                </div>
-                <div className="tray__meta">
-                  {r.resource === 'action' && <span style={{ color: 'var(--down)' }}>{t('review.destructive')} · </span>}
-                  {r.summary}
-                </div>
-              </div>
-              {isAdmin && (
-                <div className="row">
-                  <button className="btn btn--sm btn--ghost" disabled={busy} onClick={() => decide(r, 'reject')}>
-                    <X /> {r.resource === 'device' ? t('device.notMine') : t('machines.reject')}
-                  </button>
-                  <button className={`btn btn--sm${r.resource === 'action' ? ' btn--danger' : ''}`} disabled={busy} onClick={() => decide(r, 'approve')}>
-                    <Check /> {r.resource === 'device' ? t('device.mine') : t('machines.approve')}
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
-        </section>
-      )}
-      {added.length > 0 && (
-        <section className="panel tray" aria-labelledby="added-title">
-          <div className="panel__header">
-            <ListPlus size={16} className="muted" />
-            <h2 className="panel__title" id="added-title">
-              {t('review.added', { n: added.length })}
-            </h2>
-            <span className="spacer" />
-            {isAdmin && (
-              <button className="btn btn--sm" disabled={busy} onClick={ackAll}>
-                <Check /> {t('review.ackAll')}
-              </button>
-            )}
-          </div>
-          {added.map((r) => (
-            <div className="review__item" key={r.id}>
-              <span className="badge">{t(`review.res.${r.resource}`)}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="truncate" style={{ fontWeight: 500 }}>
-                  {r.title}
-                </div>
-                <div className="tray__meta">
-                  {r.summary} · {fmt.rel(r.createdAt)}
-                </div>
-              </div>
-              {isAdmin && r.undoable && (
-                <button className="btn btn--sm btn--ghost" disabled={busy} onClick={() => decide(r, 'undo')}>
-                  <X /> {t('review.remove')}
-                </button>
-              )}
-            </div>
-          ))}
-        </section>
-      )}
-    </>
-  )
-}
-
-function MachinesWidgetView() {
-  const { t, fmt } = useI18n()
-  const { data, error, reload } = useQuery<Machine[]>('/machines', 30000)
-  const list = (data ?? []).filter((m) => m.status !== 'pending')
-  return (
-    <section className="panel" aria-labelledby="w-machines">
-      <div className="panel__header">
-        <h2 className="panel__title" id="w-machines">
-          <Link to="/machines">{t('nav.machines')}</Link>
-        </h2>
-      </div>
-      <div className="panel__body">
-        {error ? (
-          <ErrorState error={error} onRetry={reload} />
-        ) : !data ? (
-          <div className="stack" style={{ gap: 12 }}>
-            <Skeleton h={14} w="40%" />
-            <Skeleton h={28} />
-            <Skeleton h={14} w="40%" />
-            <Skeleton h={28} />
-          </div>
-        ) : list.length === 0 ? (
-          <div className="stack" style={{ gap: 10 }}>
-            <p className="muted">{t('widget.machinesEmpty')}</p>
-            <Link to="/machines" className="btn btn--sm" style={{ alignSelf: 'flex-start' }}>
-              <Server /> {t('machines.add')}
-            </Link>
-          </div>
-        ) : (
-          list.map((m) => (
-            <Link to={`/machines/${m.id}`} className="machine" key={m.id} style={{ color: 'inherit', textDecoration: 'none' }}>
-              <div style={{ minWidth: 0 }}>
-                <div className="row">
-                  <StatusDot status={m.status} />
-                  <span style={{ fontWeight: 500 }}>{m.name}</span>
-                </div>
-                {m.status !== 'up' && (
-                  <div className="faint" style={{ fontSize: 'var(--text-xs)' }}>
-                    {machineLine(m, t, fmt.since)}
-                  </div>
-                )}
-              </div>
-              {m.status === 'off' ? <span /> : <Sparkline values={m.series.cpu} width={72} height={18} />}
-              {m.status !== 'off' && (
-                <div className="meters">
-                  <Meter label="CPU" value={m.cpu.pct} />
-                  <Meter label="RAM" value={m.mem.pct} />
-                  {m.gpus[0] ? <Meter label="GPU" value={m.gpus[0].busyPct} /> : <Meter label={t('widget.disk')} value={m.disks[0]?.pct ?? null} />}
-                </div>
-              )}
-            </Link>
-          ))
-        )}
-      </div>
-    </section>
-  )
-}
-
-const WMO: [number[], LucideIcon, string][] = [
-  [[0], Sun, 'weather.clear'],
-  [[1, 2], CloudSun, 'weather.partly'],
-  [[3], Cloud, 'weather.cloudy'],
-  [[45, 48], CloudFog, 'weather.fog'],
-  [[51, 53, 55, 56, 57], CloudDrizzle, 'weather.drizzle'],
-  [[61, 63, 65, 66, 67, 80, 81, 82], CloudRain, 'weather.rain'],
-  [[71, 73, 75, 77, 85, 86], CloudSnow, 'weather.snow'],
-  [[95, 96, 99], CloudLightning, 'weather.storm'],
-]
-function wmo(code: number) {
-  return WMO.find(([c]) => c.includes(code)) ?? WMO[2]
-}
-
-function WeatherWidgetView() {
-  const { t, fmt } = useI18n()
-  const { data, error, reload } = useQuery<WeatherWidget>('/widgets/weather', 15 * 60_000)
-  if (data && !data.available && data.reason === 'disabled') return null
-  const unit = data?.units === 'imperial' ? '°F' : '°C'
-  return (
-    <section className="panel" aria-labelledby="w-weather">
-      <div className="panel__header">
-        <h2 className="panel__title" id="w-weather">
-          {t('widget.weather')}
-        </h2>
-        <span className="spacer" />
-        {data?.label && <span className="faint">{data.label}</span>}
-      </div>
-      <div className="panel__body">
-        {error ? (
-          <ErrorState error={error} onRetry={reload} />
-        ) : !data ? (
-          <Skeleton h={96} r={10} />
-        ) : !data.available ? (
-          <div className="row muted">
-            <CloudOff size={18} />
-            <span>{data.reason === 'airgap' ? t('widget.weatherAirgap') : t('widget.weatherError')}</span>
-          </div>
-        ) : (
-          <>
-            {(() => {
-              const [, Icon, key] = wmo(data.current!.code)
-              return (
-                <div className="weather">
-                  <span className="weather__icon">
-                    <Icon />
-                  </span>
-                  <div>
-                    <div className="widget__value">
-                      {Math.round(data.current!.temp)}
-                      {unit}
-                    </div>
-                    <div className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-                      {t(key as 'weather.clear')} · {t('widget.wind', { v: Math.round(data.current!.wind) })} · {data.current!.humidity} %
-                    </div>
-                  </div>
-                </div>
-              )
-            })()}
-            <div className="forecast">
-              {data.daily!.slice(0, 4).map((d) => {
-                const [, Icon, key] = wmo(d.code)
-                return (
-                  <div className="forecast__day" key={d.date} title={t(key as 'weather.clear')}>
-                    <span>{fmt.weekday(d.date)}</span>
-                    <Icon aria-label={t(key as 'weather.clear')} />
-                    <span className="num">
-                      <strong style={{ color: 'var(--text)', fontWeight: 500 }}>{Math.round(d.max)}°</strong> {Math.round(d.min)}°
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          </>
-        )}
-      </div>
-    </section>
-  )
-}
-
-function ServiceDialog({ service, groups, onClose }: { service: Service | null; groups: string[]; onClose: () => void }) {
+function ServiceDialog({ service, onClose }: { service: Service | null; onClose: () => void }) {
   const { t } = useI18n()
+  const groups = [...new Set((useQuery<Service[]>('/services').data ?? []).map((s) => s.group).filter(Boolean))]
   const { toast } = useFeedback()
   const ref = useRef<HTMLDialogElement>(null)
   const [form, setForm] = useState({
@@ -791,28 +521,3 @@ function ServiceDialog({ service, groups, onClose }: { service: Service | null; 
 }
 
 
-/** «Pregúntale a Farranest…»: one line that opens the assistant with the question. */
-function HomeAsk() {
-  const { t } = useI18n()
-  const status = useChatStatus()
-  const [q, setQ] = useState('')
-  if (!status.data?.enabled) return null
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (!q.trim()) return openChat()
-    openChat({ prompt: q.trim(), send: true, fresh: true })
-    setQ('')
-  }
-  return (
-    <form className="home-ask" onSubmit={submit} role="search" aria-label={t('chat.title')}>
-      <MessageSquare aria-hidden="true" />
-      <label htmlFor="home-ask" className="sr-only">
-        {t('chat.askHome')}
-      </label>
-      <input id="home-ask" className="home-ask__input" placeholder={t('chat.askHome')} value={q} maxLength={4000} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
-      <button type="submit" className="btn btn--sm">
-        {t('chat.ask')}
-      </button>
-    </form>
-  )
-}

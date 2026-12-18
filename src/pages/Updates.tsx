@@ -35,7 +35,6 @@ import type {
   UpdateRunState,
   UpdateSettings,
   UpdateState,
-  UpdatesWidget,
   UpdateStrategy,
 } from '../api/types'
 import { useFeedback } from '../components/feedback'
@@ -1313,58 +1312,6 @@ function FixPanel({ run }: { run: UpdateRun }) {
 }
 
 // ---------- Home widget ----------
-
-export function UpdatesWidgetView() {
-  const { t } = useI18n()
-  const { data, error, reload } = useQuery<UpdatesWidget>('/widgets/updates', 60000)
-  if (data && data.available + data.awaiting + data.inProgress === 0 && data.items.length === 0) return null
-  return (
-    <section className="panel" aria-labelledby="w-updates">
-      <div className="panel__header">
-        <h2 className="panel__title" id="w-updates">
-          <Link to="/updates">{t('nav.updates')}</Link>
-        </h2>
-      </div>
-      <div className="panel__body">
-        {error ? (
-          <ErrorState error={error} onRetry={reload} />
-        ) : !data ? (
-          <Skeleton h={80} r={10} />
-        ) : (
-          <>
-            <div className="stat-grid">
-              <Link to="/updates?f=available" className="stat">
-                <span className="stat__label">{t('upd.w.available')}</span>
-                <span className="stat__value">{data.available}</span>
-              </Link>
-              <Link to="/updates?f=awaiting_approval" className="stat">
-                <span className="stat__label">{t('upd.w.awaiting')}</span>
-                <span className="stat__value">{data.awaiting}</span>
-              </Link>
-              <Link to="/updates?f=in_progress" className="stat">
-                <span className="stat__label">{t('upd.w.inProgress')}</span>
-                <span className="stat__value">{data.inProgress}</span>
-              </Link>
-            </div>
-            {data.items.length > 0 && (
-              <ul className="wlist">
-                {data.items.slice(0, 5).map((it) => (
-                  <li key={it.containerId}>
-                    <Link to={`/updates/${encodeURIComponent(it.containerId)}`}>
-                      <span className="truncate">{it.name}</span>
-                      <span className="mono faint truncate">{it.available?.tag}</span>
-                      {it.available && <ChangeBadge change={it.available.change} />}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-      </div>
-    </section>
-  )
-}
 
 // ---------- Settings → Actualizaciones ----------
 

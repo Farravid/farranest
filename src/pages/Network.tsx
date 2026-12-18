@@ -1,8 +1,8 @@
-import { ArrowLeft, BellOff, Network as NetworkIcon, Radar, RefreshCw, Search, Trash2, Wifi } from 'lucide-react'
+import { ArrowLeft, BellOff, Network as NetworkIcon, RefreshCw, Search, Trash2, Wifi } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
-import type { Device, DevicesWidget, NetworkSettings, ScannerStatus } from '../api/types'
+import type { Device, NetworkSettings, ScannerStatus } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
@@ -452,75 +452,6 @@ export function DeviceDetail({ id }: { id: string }) {
 }
 
 // ---------------- Home widget ----------------
-
-export function NetworkWidget() {
-  const { t, fmt } = useI18n()
-  const { data, error, reload } = useQuery<DevicesWidget>('/widgets/devices', 60000)
-  return (
-    <section className="panel" aria-labelledby="w-network">
-      <div className="panel__header">
-        <h2 className="panel__title" id="w-network">
-          <Link to="/network">{t('nav.network')}</Link>
-        </h2>
-      </div>
-      <div className="panel__body">
-        {error ? (
-          <ErrorState error={error} onRetry={reload} />
-        ) : !data ? (
-          <div className="stat-grid">
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} h={52} r={10} />
-            ))}
-          </div>
-        ) : data.total === 0 ? (
-          <p className="muted">{t('network.widgetEmpty')}</p>
-        ) : (
-          <>
-            <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
-              <Link to="/network?f=online" className="stat">
-                <span className="stat__label">
-                  <StatusDot status="up" /> {t('network.f.online')}
-                </span>
-                <span className="stat__value">
-                  {data.online}
-                  <span className="faint" style={{ fontSize: 'var(--text-sm)', fontWeight: 400 }}>
-                    {' '}
-                    / {data.total}
-                  </span>
-                </span>
-              </Link>
-              <Link to="/network?f=unknown" className="stat">
-                <span className="stat__label">
-                  <Radar size={12} /> {t('network.f.unknown')}
-                </span>
-                <span className="stat__value">{data.unknown}</span>
-              </Link>
-            </div>
-            {data.new.length > 0 && (
-              <div style={{ marginTop: 'var(--s-3)' }}>
-                <div className="faint" style={{ fontSize: 'var(--text-xs)', marginBottom: 4 }}>
-                  {t('network.newDevices')}
-                </div>
-                {data.new.slice(0, 5).map((d) => (
-                  <Link key={d.mac} to={`/network/${mac(d.mac)}`} className="widget-device">
-                    <StatusDot status={d.online ? 'up' : 'off'} />
-                    <span className="truncate" style={{ flex: 1 }}>
-                      {deviceName(d, t)}
-                      {!d.known && <span className="badge badge--accent" style={{ marginLeft: 6 }}>{t('device.unknown')}</span>}
-                    </span>
-                    <span className="faint num" style={{ fontSize: 'var(--text-xs)' }}>
-                      {fmt.rel(d.firstSeen)}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    </section>
-  )
-}
 
 // ---------------- Settings ----------------
 

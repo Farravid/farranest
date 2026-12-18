@@ -1,8 +1,7 @@
-import { Check, Copy, ExternalLink, Search, ShieldAlert, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { api, ApiError } from '../api/client'
-import { invalidate, useQuery } from '../api/store'
-import type { Approval, McpTool, OpenApiDoc } from '../api/types'
+import { Copy, ExternalLink, Search } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useQuery } from '../api/store'
+import type { McpTool, OpenApiDoc } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Segmented, Skeleton } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
@@ -55,125 +54,6 @@ export function McpSnippets({ token }: { token?: string }) {
         <Copy /> {t('action.copy')}
       </button>
     </div>
-  )
-}
-
-function Countdown({ until }: { until: string }) {
-  const { t, fmt } = useI18n()
-  const [, tick] = useState(0)
-  useEffect(() => {
-    const id = window.setInterval(() => tick((n) => n + 1), 30_000)
-    return () => window.clearInterval(id)
-  }, [])
-  const left = new Date(until).getTime() - Date.now()
-  return <span className="faint">{left > 0 ? t('approvals.expiresIn', { d: fmt.dur(left) }) : t('approvals.expired')}</span>
-}
-
-const APPROVAL_STATUS = { pending: 'pending', approved: 'up', rejected: 'paused', expired: 'unknown', failed: 'down' } as const
-
-export function Approvals() {
-  const { t, fmt } = useI18n()
-  const { confirm, toast } = useFeedback()
-  const q = useQuery<Approval[]>('/approvals')
-  const decide = async (a: Approval, verb: 'approve' | 'reject') => {
-    if (verb === 'approve') {
-      const ok = await confirm({
-        title: t('approvals.approveTitle'),
-        body: t('approvals.approveBody', { action: a.summary, who: a.requestedBy.replace(/^key:/, '') }),
-        action: t('approvals.approveAction'),
-        danger: true,
-      })
-      if (!ok) return
-    }
-    try {
-      await api.post(`/approvals/${a.id}/${verb}`)
-      invalidate('/approvals')
-      invalidate('/review')
-      toast({ text: verb === 'approve' ? t('approvals.approved') : t('approvals.rejected') })
-    } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
-    }
-  }
-  const pending = (q.data ?? []).filter((a) => a.status === 'pending')
-  const decided = (q.data ?? []).filter((a) => a.status !== 'pending')
-  return (
-    <section className="section">
-      <h2>{t('settings.approvals')}</h2>
-      <p>{t('approvals.intro')}</p>
-      {q.error ? (
-        <ErrorState error={q.error} onRetry={q.reload} />
-      ) : !q.data ? (
-        <div className="panel">
-          <div className="panel__body stack">
-            <Skeleton />
-            <Skeleton />
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className="panel" style={{ marginBottom: 'var(--s-4)' }}>
-            {pending.length === 0 ? (
-              <EmptyState icon={<ShieldAlert />} title={t('approvals.emptyTitle')} body={t('approvals.emptyBody')} />
-            ) : (
-              pending.map((a) => (
-                <div className="review__item" key={a.id}>
-                  <ShieldAlert size={18} style={{ color: 'var(--down)', flex: 'none' }} aria-hidden="true" />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 500 }}>{a.summary}</div>
-                    <div className="tray__meta">
-                      <span className="mono">{a.action}</span> · {a.requestedBy.startsWith('key:') && <span className="badge badge--accent">{a.requestedBy.replace(/^key:/, '')}</span>}{' '}
-                      {fmt.rel(a.requestedAt)} · <Countdown until={a.expiresAt} />
-                    </div>
-                    {a.detail && (
-                      <details className="adetail" open>
-                        <summary>{t('approvals.detail')}</summary>
-                        <pre className="code-block diff">
-                          {a.detail.split('\n').map((l, i) => (
-                            <span key={i} data-op={l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : undefined}>
-                              {l}
-                              {'\n'}
-                            </span>
-                          ))}
-                        </pre>
-                      </details>
-                    )}
-                  </div>
-                  <div className="row">
-                    <button className="btn btn--sm btn--ghost" onClick={() => decide(a, 'reject')}>
-                      <X /> {t('machines.reject')}
-                    </button>
-                    <button className="btn btn--sm btn--danger" onClick={() => decide(a, 'approve')}>
-                      <Check /> {t('machines.approve')}
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-          {decided.length > 0 && (
-            <div className="panel">
-              <ul className="events">
-                {decided.map((a) => (
-                  <li key={a.id} style={{ gridTemplateColumns: 'auto minmax(0,1fr) auto' }}>
-                    <span className="badge" data-status={APPROVAL_STATUS[a.status]}>
-                      {t(`approval.${a.status}` as Key)}
-                    </span>
-                    <div style={{ minWidth: 0 }}>
-                      <div>{a.summary}</div>
-                      <div className="faint">
-                        {a.requestedBy.replace(/^key:/, '')} → {a.decidedBy ?? '—'}
-                        {a.result && ` · ${a.result}`}
-                      </div>
-                    </div>
-                    <span className="faint num">{fmt.dateTime(a.decidedAt ?? a.requestedAt)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </>
-      )}
-    </section>
   )
 }
 

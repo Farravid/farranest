@@ -7879,5 +7879,61 @@
         "description": "Por qué (sale en las versiones y en la aprobación)"
       }
     }
+  },
+  "OverviewSection": {
+    "type": "object",
+    "required": [
+      "id",
+      "visible"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "enum": [
+          "status",
+          "attention",
+          "waiting",
+          "machines",
+          "services",
+          "tree",
+          "jobs",
+          "updates",
+          "weather"
+        ]
+      },
+      "visible": {
+        "type": "boolean"
+      }
+    }
+  },
+  "OverviewLayout": {
+    "type": "object",
+    "description": "Secciones de Overview de la persona, en su orden, con todas las del catálogo.",
+    "properties": {
+      "sections": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OverviewSection"
+        }
+      },
+      "custom": {
+        "type": "boolean",
+        "description": "false mientras use las de por defecto"
+      }
+    }
+  },
+  "OverviewLayoutInput": {
+    "type": "object",
+    "required": [
+      "sections"
+    ],
+    "properties": {
+      "sections": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OverviewSection"
+        }
+      }
+    }
   }
 }

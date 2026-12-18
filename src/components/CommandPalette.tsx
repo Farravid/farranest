@@ -162,7 +162,6 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
       ['/settings/audit', Settings, t('settings.audit'), 'log registro'],
       ['/settings/api-keys', Settings, t('settings.apikeys'), 'api key token hermes n8n agente agent'],
       ['/settings/developers', Settings, t('settings.api'), 'openapi mcp api docs herramientas tools'],
-      ['/settings/approvals', Settings, t('settings.approvals'), 'aprobar approve destructive borrar prune'],
     ]
     for (const [to, I, label, kw] of pages)
       out.push({ id: `p${to}`, group: t('palette.goto'), label, keywords: kw, icon: <Ico I={I} />, run: go(to) })

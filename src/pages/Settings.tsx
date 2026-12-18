@@ -6,7 +6,7 @@ import {
   Globe,
   History,
   KeyRound,
-  LayoutGrid,
+  CloudSun,
   Palette,
   Radar,
   Network,
@@ -14,7 +14,6 @@ import {
   Send,
   ShieldCheck,
   User as UserIcon,
-  ShieldAlert,
   Braces,
   KeySquare,
   Copy,
@@ -34,7 +33,7 @@ import { applyTheme, getThemePref, type ThemePref } from '../lib/theme'
 import { useSession } from '../session'
 import { NetworkSettingsSection } from './Network'
 import { UpdatesSettingsSection } from './Updates'
-import { ApiAndMcp, Approvals, McpSnippets } from './SettingsApi'
+import { ApiAndMcp, McpSnippets } from './SettingsApi'
 import { AiSection } from './AiConnections'
 
 type Group = 'personal' | 'monitoring' | 'security' | 'developers'
@@ -43,8 +42,8 @@ const GROUPS: Group[] = ['personal', 'monitoring', 'security', 'developers']
 const SECTIONS: { id: string; group: Group; icon: typeof Bell; key: Key; admin?: boolean }[] = [
   { id: 'appearance', group: 'personal', icon: Palette, key: 'settings.general' },
   { id: 'account', group: 'personal', icon: UserIcon, key: 'settings.account' },
-  // Weather lives here until the configurable Overview replaces it (navegacion.md drops the page).
-  { id: 'widgets', group: 'personal', icon: LayoutGrid, key: 'settings.widgets', admin: true },
+  // Shared by everyone; whether a person sees it is their Overview choice (section «weather»).
+  { id: 'weather', group: 'personal', icon: CloudSun, key: 'settings.widgets', admin: true },
   { id: 'alerts', group: 'monitoring', icon: Bell, key: 'settings.notifications', admin: true },
   { id: 'discovery', group: 'monitoring', icon: Radar, key: 'settings.discovery', admin: true },
   { id: 'scanner', group: 'monitoring', icon: Network, key: 'settings.network', admin: true },
@@ -52,8 +51,6 @@ const SECTIONS: { id: string; group: Group; icon: typeof Bell; key: Key; admin?:
   { id: 'ai', group: 'monitoring', icon: Bot, key: 'settings.ai', admin: true },
   { id: 'users', group: 'security', icon: ShieldCheck, key: 'settings.access', admin: true },
   { id: 'outbound', group: 'security', icon: Globe, key: 'settings.outbound' },
-  // Pending approvals move to the Overview inbox; until it exists they stay reachable here.
-  { id: 'approvals', group: 'security', icon: ShieldAlert, key: 'settings.approvals', admin: true },
   { id: 'audit', group: 'security', icon: History, key: 'settings.audit' },
   { id: 'api-keys', group: 'developers', icon: KeySquare, key: 'settings.apikeys', admin: true },
   { id: 'developers', group: 'developers', icon: Braces, key: 'settings.api' },
@@ -71,12 +68,11 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
     discovery: <Discovery />,
     scanner: <NetworkSettingsSection />,
     'update-policy': <UpdatesSettingsSection />,
-    widgets: <Widgets />,
+    weather: <WeatherSettings />,
     users: <Access />,
     outbound: <OutboundSection />,
     ai: <AiSection />,
     'api-keys': <ApiKeys />,
-    approvals: <Approvals />,
     developers: <ApiAndMcp />,
     audit: <Audit />,
   }
@@ -752,10 +748,6 @@ function ProviderRow({ p, onSave, fmtRel }: { p: DiscoveryProvider; onSave: (pat
       <Switch checked={p.enabled} onChange={(v) => onSave({ enabled: v, endpoint })} label={t('discovery.enable', { name })} />
     </div>
   )
-}
-
-function Widgets() {
-  return <WeatherSettings />
 }
 
 function WeatherSettings() {
