@@ -245,6 +245,22 @@ func TestReadToolRunsEffectToolWaits(t *testing.T) {
 
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 
+// A job's journal is outside text: an action proposed after reading it
+// carries the warning on its card.
+func TestChatTaintAfterJobLogs(t *testing.T) {
+	e := newEnv(t)
+	conv, _ := e.svc.Create(context.Background(), sam.UserID, "")
+	e.prov.steps = []func(llm.Request) llm.Msg{
+		calls(tc("c1", "job_logs", `{"jobId":3}`)),
+		calls(tc("c2", "run_job", `{"jobId":3}`)),
+	}
+	rec := e.send(t, sam, conv.ID, "Why did the backup fail?")
+	act := rec.find("confirm")[0]["call"].(map[string]any)["action"].(map[string]any)
+	if act["tainted"] != true {
+		t.Fatalf("card not tainted after job_logs: %v", act)
+	}
+}
+
 func TestRejectDoesNothing(t *testing.T) {
 	e := newEnv(t)
 	conv, _ := e.svc.Create(context.Background(), sam.UserID, "")
