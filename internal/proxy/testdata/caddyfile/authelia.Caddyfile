@@ -1,0 +1,14 @@
+nc.example.com {
+	reverse_proxy http://127.0.0.1:8282
+}
+karakeep.example.com {
+	reverse_proxy http://127.0.0.1:3110
+}
+sonarr.example.com {
+	forward_auth authelia:9091
+	reverse_proxy http://127.0.0.1:8989
+}
+farranest.example.com {
+	forward_auth authelia:9091
+	reverse_proxy http://127.0.0.1:8180
+}
