@@ -1,4 +1,20 @@
-import { Activity, Archive, ArchiveRestore, ArrowLeft, Bot, CalendarClock, Copy, History as HistoryIcon, Info, MoreHorizontal, Pause, Pencil, Play, RefreshCw, Trash2 } from 'lucide-react'
+import {
+  Activity,
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  Bot,
+  CalendarClock,
+  Copy,
+  History as HistoryIcon,
+  Info,
+  MoreHorizontal,
+  Pause,
+  Pencil,
+  Play,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { ApiError, api } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
@@ -22,10 +38,18 @@ function refreshMonitors() {
 export function useMonitorActions(m: Monitor) {
   const { t } = useI18n()
   const { confirm, toast } = useFeedback()
-  const fail = (e: unknown) => toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+  const fail = (e: unknown) =>
+    toast({
+      text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'),
+      tone: 'error',
+    })
   return {
     async archive() {
-      const ok = await confirm({ title: t('archive.monitorTitle', { name: m.name }), body: t('archive.monitorBody'), action: t('archive.monitorAction') })
+      const ok = await confirm({
+        title: t('archive.monitorTitle', { name: m.name }),
+        body: t('archive.monitorBody'),
+        action: t('archive.monitorAction'),
+      })
       if (!ok) return
       try {
         await api.post<Monitor>(`/monitors/${m.id}/archive`)
@@ -33,7 +57,10 @@ export function useMonitorActions(m: Monitor) {
         return fail(e)
       }
       refreshMonitors()
-      toast({ text: t('archive.archived', { name: m.name }), undo: { action: 'monitor.archive', target: m.name } })
+      toast({
+        text: t('archive.archived', { name: m.name }),
+        undo: { action: 'monitor.archive', target: m.name },
+      })
     },
     async unarchive() {
       try {
@@ -42,27 +69,45 @@ export function useMonitorActions(m: Monitor) {
         return fail(e)
       }
       refreshMonitors()
-      toast({ text: t('archive.unarchived', { name: m.name }), undo: { action: 'monitor.unarchive', target: m.name } })
+      toast({
+        text: t('archive.unarchived', { name: m.name }),
+        undo: { action: 'monitor.unarchive', target: m.name },
+      })
     },
     async pause() {
       const paused = !m.paused
       if (paused) {
-        const ok = await confirm({ title: t('monitor.pauseTitle', { name: m.name }), body: t('monitor.pauseBody'), action: t('monitor.pause') })
+        const ok = await confirm({
+          title: t('monitor.pauseTitle', { name: m.name }),
+          body: t('monitor.pauseBody'),
+          action: t('monitor.pause'),
+        })
         if (!ok) return
       }
       await api.post(`/monitors/${m.id}/pause`, { paused })
       invalidate('/monitors')
       invalidate('/uptime')
-      toast({ text: paused ? t('monitor.paused', { name: m.name }) : t('monitor.resumed', { name: m.name }), undo: { action: 'monitor.pause', target: m.name } })
+      toast({
+        text: paused ? t('monitor.paused', { name: m.name }) : t('monitor.resumed', { name: m.name }),
+        undo: { action: 'monitor.pause', target: m.name },
+      })
     },
     async remove() {
-      const ok = await confirm({ title: t('monitor.deleteTitle', { name: m.name }), body: t('monitor.deleteBody'), action: t('monitor.delete'), danger: true })
+      const ok = await confirm({
+        title: t('monitor.deleteTitle', { name: m.name }),
+        body: t('monitor.deleteBody'),
+        action: t('monitor.delete'),
+        danger: true,
+      })
       if (!ok) return
       await api.del(`/monitors/${m.id}`)
       invalidate('/monitors')
       invalidate('/services')
       navigate('/monitors')
-      toast({ text: t('monitor.deleted', { name: m.name }), undo: { action: 'monitor.delete', target: m.name } })
+      toast({
+        text: t('monitor.deleted', { name: m.name }),
+        undo: { action: 'monitor.delete', target: m.name },
+      })
     },
     async check() {
       await api.post(`/monitors/${m.id}/check`)
@@ -121,7 +166,8 @@ export function MonitorDetail({ id }: { id: number }) {
 
   const typeLabel = t(`type.${m.type}` as Key)
   const problem = m.status === 'down' || m.status === 'degraded'
-  const certDays = m.certExpiresAt && (m.type === 'http' || m.type === 'tls') ? Math.max(0, Math.round((new Date(m.certExpiresAt).getTime() - Date.now()) / 86400000)) : null
+  const certDays =
+    m.certExpiresAt && (m.type === 'http' || m.type === 'tls') ? Math.max(0, Math.round((new Date(m.certExpiresAt).getTime() - Date.now()) / 86400000)) : null
   const copy = async (text: string) => {
     await navigator.clipboard?.writeText(text)
     toast({ text: t('action.copied') })
@@ -185,13 +231,30 @@ export function MonitorDetail({ id }: { id: number }) {
                 label={t('monitor.menu', { name: m.name })}
                 trigger={<MoreHorizontal />}
                 items={[
-                  { label: m.paused ? t('monitor.resume') : t('monitor.pause'), icon: m.paused ? <Play /> : <Pause />, onSelect: actions.pause },
-                  { label: t('maint.new'), icon: <CalendarClock />, href: `#/monitors/maintenance?new=1&monitor=${m.id}` },
-                  { label: t('archive.action'), icon: <Archive />, onSelect: actions.archive },
+                  {
+                    label: m.paused ? t('monitor.resume') : t('monitor.pause'),
+                    icon: m.paused ? <Play /> : <Pause />,
+                    onSelect: actions.pause,
+                  },
+                  {
+                    label: t('maint.new'),
+                    icon: <CalendarClock />,
+                    href: `#/monitors/maintenance?new=1&monitor=${m.id}`,
+                  },
+                  {
+                    label: t('archive.action'),
+                    icon: <Archive />,
+                    onSelect: actions.archive,
+                  },
                   ...(can('destructive')
                     ? [
                         { separator: true, label: '' },
-                        { label: t('monitor.delete'), icon: <Trash2 />, onSelect: actions.remove, danger: true },
+                        {
+                          label: t('monitor.delete'),
+                          icon: <Trash2 />,
+                          onSelect: actions.remove,
+                          danger: true,
+                        },
                       ]
                     : []),
                 ]}
@@ -216,7 +279,11 @@ export function MonitorDetail({ id }: { id: number }) {
           <div className="explain" data-status={m.status}>
             <Info />
             <div>
-              {problem && <div className="cell-reason" data-status={m.status} style={{ fontSize: 'var(--text-base)', maxWidth: 'none' }}>{m.lastMessage}</div>}
+              {problem && (
+                <div className="cell-reason" data-status={m.status} style={{ fontSize: 'var(--text-base)', maxWidth: 'none' }}>
+                  {m.lastMessage}
+                </div>
+              )}
               {note && <div>{note}</div>}
               {m.suppressedBy != null && <div className="muted">{t('explain.suppressed', { parent: nameOf(m.suppressedBy) })}</div>}
               {m.flapping && <div className="muted">{t('explain.flapping')}</div>}
@@ -278,13 +345,19 @@ export function MonitorDetail({ id }: { id: number }) {
               ) : !hist.data ? (
                 <Skeleton h={220} r={8} />
               ) : hist.data.points.every((p) => p.latency == null) ? (
-                <EmptyState icon={<Activity />} title={t('monitor.noLatencyTitle')} body={m.type === 'push' ? t('monitor.noLatencyPush') : t('monitor.noLatencyBody')} />
+                <EmptyState
+                  icon={<Activity />}
+                  title={t('monitor.noLatencyTitle')}
+                  body={m.type === 'push' ? t('monitor.noLatencyPush') : t('monitor.noLatencyBody')}
+                />
               ) : (
                 <LatencyChart points={hist.data.points} range={range} />
               )}
               {hist.data && (
                 <p className="faint" style={{ fontSize: 'var(--text-xs)', marginTop: 8 }}>
-                  {t('monitor.resolution', { r: t(`res.${hist.data.resolution}`) })}
+                  {t('monitor.resolution', {
+                    r: t(`res.${hist.data.resolution}`),
+                  })}
                 </p>
               )}
             </div>
@@ -357,7 +430,12 @@ export function MonitorDetail({ id }: { id: number }) {
                   </>
                 )}
                 <dt>{t('monitor.f.confirm')}</dt>
-                <dd>{t('monitor.confirmRule', { n: m.retries, s: m.retryInterval })}</dd>
+                <dd>
+                  {t('monitor.confirmRule', {
+                    n: m.retries,
+                    s: m.retryInterval,
+                  })}
+                </dd>
                 {m.type === 'http' && (
                   <>
                     <dt>{t('monitor.f.expected')}</dt>
@@ -497,14 +575,19 @@ function IncidentTrail({ i }: { i: Incident }) {
   if (!i.diagnoses?.length && !i.remediations?.length) return null
   return (
     <>
-      {i.diagnoses?.map((d) => <Diagnosis key={d.kind} d={d} />)}
+      {i.diagnoses?.map((d) => (
+        <Diagnosis key={d.kind} d={d} />
+      ))}
       {i.remediations && i.remediations.length > 0 && (
         <ul className="remediations">
           {i.remediations.map((r, k) => (
             <li key={k}>
               <StatusDot status={r.outcome === 'resolved' ? 'up' : r.outcome === 'unresolved' ? 'down' : 'pending'} />
               <span>
-                {t('remediation.line', { who: r.actor.replace(/^key:/, ''), what: r.action })}
+                {t('remediation.line', {
+                  who: r.actor.replace(/^key:/, ''),
+                  what: r.action,
+                })}
                 {r.runId != null && (
                   <>
                     {' · '}

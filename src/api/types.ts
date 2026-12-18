@@ -379,6 +379,8 @@ export interface Machine {
   gpus: Gpu[]
   series: { cpu: number[]; mem: number[] }
   alerts: number
+  /** The machine's own reachability check. */
+  monitorId?: number | null
   // Disks with SMART; the full reading is at /machines/{id}/smart.
   smart?: SmartSummary[]
 }

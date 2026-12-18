@@ -13,7 +13,17 @@ import { useMonitorActions } from './Uptime'
 type Filter = 'all' | 'attention' | 'up' | 'maintenance' | 'paused' | 'archived'
 type GroupBy = 'app' | 'machine' | 'none'
 
-const rank: Record<Status, number> = { down: 0, degraded: 1, unknown: 2, pending: 2, maintenance: 3, up: 4, paused: 5, off: 5, retired: 6 }
+const rank: Record<Status, number> = {
+  down: 0,
+  degraded: 1,
+  unknown: 2,
+  pending: 2,
+  maintenance: 3,
+  up: 4,
+  paused: 5,
+  off: 5,
+  retired: 6,
+}
 const isProblem = (s: Status) => s === 'down' || s === 'degraded'
 const groupByKey = 'farranest.monitors.groupBy'
 const BEATS = 30
@@ -71,7 +81,13 @@ export function foldMonitors(monitors: Monitor[], services: Service[]): MonitorR
       const status = worstPart && rank[worstPart.status] < rank[m.status] ? worstPart.status : m.status
       const svc = services.find((s) => s.id === m.serviceId)
       const app = svc?.group || m.place?.app || ps.find((p) => p.place?.app)?.place?.app || ''
-      return { m, parts: ps, status, group: app, machineId: m.place?.machineId ?? ps.find((p) => p.place?.machineId)?.place?.machineId }
+      return {
+        m,
+        parts: ps,
+        status,
+        group: app,
+        machineId: m.place?.machineId ?? ps.find((p) => p.place?.machineId)?.place?.machineId,
+      }
     })
 }
 
@@ -106,14 +122,18 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
   const archived = useMemo(() => (withArchived.data ?? []).filter((m) => m.archivedAt), [withArchived.data])
   const rows = useMemo(() => foldMonitors(active.data ?? [], services.data ?? []), [active.data, services.data])
   // «Need attention» is an open incident nobody else explains, the same rule as the badges (useAttention).
-  const open = useMemo(
-    () => new Set((incidents.data ?? []).filter((i) => !i.endedAt && i.suppressedBy == null).map((i) => i.monitorId)),
-    [incidents.data],
-  )
+  const open = useMemo(() => new Set((incidents.data ?? []).filter((i) => !i.endedAt && i.suppressedBy == null).map((i) => i.monitorId)), [incidents.data])
   const needs = (r: MonitorRowData) => [r.m, ...r.parts].some((m) => open.has(m.id) || isProblem(m.status))
 
   const counts = useMemo(() => {
-    const c = { all: rows.length, attention: 0, up: 0, maintenance: 0, paused: 0, archived: archived.length }
+    const c = {
+      all: rows.length,
+      attention: 0,
+      up: 0,
+      maintenance: 0,
+      paused: 0,
+      archived: archived.length,
+    }
     for (const r of rows) {
       if (needs(r)) c.attention++
       else if (r.status === 'up') c.up++
@@ -125,7 +145,16 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
 
   const nq = q.trim().toLowerCase()
   const visible = useMemo(() => {
-    const list = filter === 'archived' ? archived.map((m): MonitorRowData => ({ m, parts: [], status: 'off', group: m.place?.app ?? '', machineId: m.place?.machineId })) : rows
+    const list =
+      filter === 'archived'
+        ? archived.map((m): MonitorRowData => ({
+            m,
+            parts: [],
+            status: 'off',
+            group: m.place?.app ?? '',
+            machineId: m.place?.machineId,
+          }))
+        : rows
     return list.filter((r) => {
       if (filter === 'attention' && !needs(r)) return false
       if ((filter === 'up' || filter === 'maintenance' || filter === 'paused') && (needs(r) || r.status !== filter)) return false
@@ -152,7 +181,16 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
         key = label = ''
       }
       let b = out.get(key)
-      if (!b) out.set(key, (b = { key, label, machine: groupBy === 'machine' ? machineOf(r.machineId) : undefined, rows: [] }))
+      if (!b)
+        out.set(
+          key,
+          (b = {
+            key,
+            label,
+            machine: groupBy === 'machine' ? machineOf(r.machineId) : undefined,
+            rows: [],
+          }),
+        )
       // Prefer the capitalised spelling when a service group and a compose project name meet.
       if (label !== b.label && label < b.label) b.label = label
       b.rows.push(r)
@@ -227,7 +265,14 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
           )}
           <div className="search-input">
             <Search />
-            <input className="input" type="search" placeholder={t('monitors.search')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('monitors.search')} />
+            <input
+              className="input"
+              type="search"
+              placeholder={t('monitors.search')}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              aria-label={t('monitors.search')}
+            />
           </div>
         </div>
       </div>
@@ -350,7 +395,12 @@ function targetOf(m: Monitor) {
 function reasonOf(r: MonitorRowData, t: ReturnType<typeof useI18n>['t']) {
   if (isProblem(r.m.status)) return r.m.lastMessage
   const part = r.parts.find((p) => isProblem(p.status))
-  if (part) return t('monitors.containerProblem', { name: part.target, status: t(`status.${part.status}` as Key).toLowerCase(), msg: part.lastMessage })
+  if (part)
+    return t('monitors.containerProblem', {
+      name: part.target,
+      status: t(`status.${part.status}` as Key).toLowerCase(),
+      msg: part.lastMessage,
+    })
   return ''
 }
 
@@ -378,7 +428,11 @@ function MonitorRow({ r }: { r: MonitorRowData }) {
   return (
     <tr data-status={r.status}>
       <td className="mon-table__state">
-        <StateCell status={r.status} since={r.status === m.status ? m.statusSince : r.parts.find((p) => p.status === r.status)?.statusSince} silenced={m.suppressedBy != null} />
+        <StateCell
+          status={r.status}
+          since={r.status === m.status ? m.statusSince : r.parts.find((p) => p.status === r.status)?.statusSince}
+          silenced={m.suppressedBy != null}
+        />
       </td>
       <td className="mon-table__name">
         <Link to={`/monitors/${m.id}`} className="cell-name">
@@ -402,13 +456,30 @@ function MonitorRow({ r }: { r: MonitorRowData }) {
             label={t('monitor.menu', { name: m.name })}
             trigger={<MoreHorizontal />}
             items={[
-              { label: t('monitor.checkNow'), icon: <RefreshCw />, onSelect: actions.check },
-              { label: t('action.edit'), icon: <Pencil />, href: `#/monitors/${m.id}/edit` },
-              { label: m.paused ? t('monitor.resume') : t('monitor.pause'), icon: m.paused ? <Play /> : <Pause />, onSelect: actions.pause },
+              {
+                label: t('monitor.checkNow'),
+                icon: <RefreshCw />,
+                onSelect: actions.check,
+              },
+              {
+                label: t('action.edit'),
+                icon: <Pencil />,
+                href: `#/monitors/${m.id}/edit`,
+              },
+              {
+                label: m.paused ? t('monitor.resume') : t('monitor.pause'),
+                icon: m.paused ? <Play /> : <Pause />,
+                onSelect: actions.pause,
+              },
               ...(can('destructive')
                 ? [
                     { separator: true, label: '' },
-                    { label: t('monitor.delete'), icon: <Trash2 />, onSelect: actions.remove, danger: true },
+                    {
+                      label: t('monitor.delete'),
+                      icon: <Trash2 />,
+                      onSelect: actions.remove,
+                      danger: true,
+                    },
                   ]
                 : []),
             ]}

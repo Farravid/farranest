@@ -27,12 +27,20 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
   const nameOf = (id: number) => monitors.data?.find((m) => m.id === id)?.name ?? `#${id}`
 
   const cancel = async (w: Window) => {
-    const ok = await confirm({ title: t('maint.cancelTitle', { name: w.name }), body: w.active ? t('maint.cancelActiveBody') : t('maint.cancelBody'), action: t('maint.cancel'), danger: true })
+    const ok = await confirm({
+      title: t('maint.cancelTitle', { name: w.name }),
+      body: w.active ? t('maint.cancelActiveBody') : t('maint.cancelBody'),
+      action: t('maint.cancel'),
+      danger: true,
+    })
     if (!ok) return
     await api.del(`/maintenance/${w.id}`)
     invalidate('/maintenance')
     invalidate('/monitors')
-    toast({ text: t('maint.cancelled', { name: w.name }), undo: { action: 'maintenance.delete', target: w.name } })
+    toast({
+      text: t('maint.cancelled', { name: w.name }),
+      undo: { action: 'maintenance.delete', target: w.name },
+    })
   }
 
   const sorted = [...(windows.data ?? [])].sort((a, b) => Number(!!b.active) - Number(!!a.active) || a.startsAt.localeCompare(b.startsAt))
@@ -157,10 +165,17 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
     if (Object.keys(errors).length) return
     setBusy(true)
     try {
-      await api.post('/maintenance', { ...form, startsAt: new Date(form.startsAt).toISOString(), endsAt: new Date(form.endsAt).toISOString() })
+      await api.post('/maintenance', {
+        ...form,
+        startsAt: new Date(form.startsAt).toISOString(),
+        endsAt: new Date(form.endsAt).toISOString(),
+      })
       invalidate('/maintenance')
       invalidate('/monitors')
-      toast({ text: t('maint.created', { name: form.name }), undo: { action: 'maintenance.create', target: form.name } })
+      toast({
+        text: t('maint.created', { name: form.name }),
+        undo: { action: 'maintenance.create', target: form.name },
+      })
       navigate('/monitors/maintenance')
     } catch {
       setErr({ form: t('error.generic.title') })
@@ -177,11 +192,31 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
       <div className="panel__body stack">
         <div className="form-grid">
           <Field label={t('form.name')} error={err.name}>
-            {(id, d) => <input id={id} aria-describedby={d} className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} aria-invalid={!!err.name} autoFocus />}
+            {(id, d) => (
+              <input
+                id={id}
+                aria-describedby={d}
+                className="input"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                aria-invalid={!!err.name}
+                autoFocus
+              />
+            )}
           </Field>
           <Field label={t('maint.recurrence')}>
             {(id) => (
-              <select id={id} className="select" value={form.recurrence} onChange={(e) => setForm({ ...form, recurrence: e.target.value as Window['recurrence'] })}>
+              <select
+                id={id}
+                className="select"
+                value={form.recurrence}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    recurrence: e.target.value as Window['recurrence'],
+                  })
+                }
+              >
                 <option value="none">{t('maint.rec.none')}</option>
                 <option value="daily">{t('maint.rec.daily')}</option>
                 <option value="weekly">{t('maint.rec.weekly')}</option>
@@ -189,13 +224,33 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
             )}
           </Field>
           <Field label={t('maint.start')}>
-            {(id) => <input id={id} type="datetime-local" className="input num" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} />}
+            {(id) => (
+              <input
+                id={id}
+                type="datetime-local"
+                className="input num"
+                value={form.startsAt}
+                onChange={(e) => setForm({ ...form, startsAt: e.target.value })}
+              />
+            )}
           </Field>
           <Field label={t('maint.end')} error={err.endsAt}>
-            {(id, d) => <input id={id} aria-describedby={d} type="datetime-local" className="input num" value={form.endsAt} onChange={(e) => setForm({ ...form, endsAt: e.target.value })} aria-invalid={!!err.endsAt} />}
+            {(id, d) => (
+              <input
+                id={id}
+                aria-describedby={d}
+                type="datetime-local"
+                className="input num"
+                value={form.endsAt}
+                onChange={(e) => setForm({ ...form, endsAt: e.target.value })}
+                aria-invalid={!!err.endsAt}
+              />
+            )}
           </Field>
           <Field label={t('maint.reason')} className="span-2" hint={t('maint.reasonHint')}>
-            {(id, d) => <input id={id} aria-describedby={d} className="input" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />}
+            {(id, d) => (
+              <input id={id} aria-describedby={d} className="input" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+            )}
           </Field>
         </div>
         <div className="field">

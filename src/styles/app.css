@@ -3267,3 +3267,135 @@ details.fold[open] .fold__icon {
   font-size: var(--text-xs);
   white-space: nowrap;
 }
+.chart__threshold line {
+  stroke: var(--text-2);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+.chart__threshold text {
+  fill: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+}
+/* Label-and-value facts under a detail title: hostname, system, agent… */
+.kv-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-6);
+  margin: calc(-1 * var(--s-2)) 0 var(--s-6);
+  font-size: var(--text-sm);
+}
+.kv-strip > div {
+  display: flex;
+  gap: var(--s-2);
+  align-items: baseline;
+  min-width: 0;
+}
+.kv-strip dt {
+  color: var(--text-3);
+}
+.kv-strip dd {
+  margin: 0;
+}
+.kv-strip dd.mono {
+  font-size: var(--text-xs);
+}
+.pct-meter {
+  display: inline-grid;
+  grid-template-columns: 4ch 64px;
+  align-items: center;
+  gap: var(--s-2);
+}
+.pct-meter .num {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-align: right;
+}
+.pct-meter--wide {
+  display: grid;
+  grid-template-columns: 4ch minmax(0, 1fr);
+}
+.pct-meter .meter__bar,
+.figure-row .meter__bar {
+  display: block;
+}
+.cell-mount {
+  font-size: var(--text-xs);
+}
+.figure-row--meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--s-4) var(--s-6);
+}
+.figure-row--meters > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.figure-row--meters dd {
+  font-size: var(--text-h2);
+}
+.figure-row__sub {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.figure-row__sub[data-tone='warn'] {
+  color: var(--warn);
+}
+.section-title {
+  font-size: var(--text-h2);
+  font-weight: 600;
+  margin: 0;
+}
+.machine-charts {
+  margin-bottom: var(--s-6);
+}
+.chart-grid--2 {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+  gap: var(--s-3);
+}
+.chart-card {
+  padding: var(--s-3) var(--s-4) var(--s-2);
+}
+.chart-card__head {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  margin-bottom: var(--s-1);
+}
+.chart-card__head .num {
+  font-family: var(--font-mono);
+}
+.machine-table td {
+  white-space: nowrap;
+}
+.machine-table td.mon-table__name {
+  white-space: normal;
+}
+.meter__bar > .meter__fill {
+  display: block;
+}
+.cell-gpu {
+  display: inline-block;
+  max-width: 160px;
+  vertical-align: middle;
+}
+.figure-row--plain {
+  border: 0;
+  padding: 0;
+  margin-bottom: var(--s-4);
+}
+.figure-row--plain > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
