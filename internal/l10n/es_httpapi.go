@@ -198,6 +198,7 @@ func init() {
 		"There are more recent settings changes: undo the latest first, one at a time":                                                            "Hay cambios de ajustes más recientes: deshaz primero el último, de uno en uno",
 		"There is no socket proxy to prune with (FARRANEST_DOCKER_PRUNE_HOST)":                                                                    "No hay proxy de socket para podar (FARRANEST_DOCKER_PRUNE_HOST)",
 		"There were already %d fix attempts for this incident; a person has been alerted":                                                         "Ya hubo %d intentos de arreglo para esta incidencia; se ha avisado a una persona",
+		"This account signs in through OIDC or the trusted header and has no password to change":                                                  "Esta cuenta entra por OIDC o por la cabecera de confianza y no tiene contraseña que cambiar",
 		"This API route does not exist":                                                                                                           "Esta ruta de la API no existe",
 		"This Farranest cannot test connections":                                                                                                  "Esta Farranest no puede probar conexiones",
 		"This Farranest does not include the install scripts":                                                                                     "Este Farranest no incluye los scripts de instalación",

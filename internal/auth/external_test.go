@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/farravid/farranest/internal/auth"
+	"github.com/farravid/farranest/internal/secrets"
 	"github.com/farravid/farranest/internal/store"
 )
 
@@ -36,8 +37,55 @@ func TestOIDCNameCannotClaimLocalAccount(t *testing.T) {
 	if _, err := m.EnsureExternalUser(ctx, "sam", "https://idp|3"); !errors.Is(err, auth.ErrExternalNameTaken) {
 		t.Fatalf("another subject took sam: %v", err)
 	}
-	// The trusted proxy header (no subject) keeps matching by name.
-	if u, err := m.EnsureExternalUser(ctx, "admin", ""); err != nil || !u.Admin() {
-		t.Fatalf("proxy header sign-in: %v", err)
+}
+
+// The trusted header can come from any local process when the proxy runs on
+// the same host: it must not sign in an account that has a local password.
+func TestProxyHeaderCannotSignInLocalPassword(t *testing.T) {
+	ctx := context.Background()
+	m := newManager(t)
+	if _, err := m.CreateFirstAdmin(ctx, "admin", "una-clave-larga", "es"); err != nil {
+		t.Fatal(err)
 	}
+	if _, err := m.EnsureExternalUser(ctx, "admin", ""); !errors.Is(err, auth.ErrExternalNameTaken) {
+		t.Fatalf("header signed in the local admin: %v", err)
+	}
+	// An account made without a password is for external sign-in.
+	if _, err := m.CreateUser(ctx, "ana", "", "admin", nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := m.EnsureExternalUser(ctx, "ana", ""); err != nil || !u.Admin() {
+		t.Fatalf("header sign-in of an external account: %v", err)
+	}
+	if u, err := m.EnsureExternalUser(ctx, "new", ""); err != nil || u.Admin() {
+		t.Fatalf("header provisioning: %v %+v", err, u)
+	}
+}
+
+// An OIDC or header account has no password; setting one from its session
+// would keep it signing in after it is removed from the IdP.
+func TestExternalUserCannotSetPassword(t *testing.T) {
+	ctx := context.Background()
+	m := newManager(t)
+	u, err := m.EnsureExternalUser(ctx, "sam", "https://idp|2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ChangePassword(ctx, u.ID, 0, "", "another-long-password"); !errors.Is(err, auth.ErrExternalAccount) {
+		t.Fatalf("external account set a password: %v", err)
+	}
+	if _, err := m.Authenticate(ctx, "sam", "another-long-password", "", "192.0.2.1"); err == nil {
+		t.Fatal("password sign-in works for the external account")
+	}
+}
+
+func newManager(t *testing.T) *auth.Manager {
+	t.Helper()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	box, _ := secrets.New([32]byte{1})
+	return auth.NewManager(st.DB, box, false, [32]byte{})
 }

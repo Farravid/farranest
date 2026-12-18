@@ -140,6 +140,10 @@ Farranest can read the routes your proxy serves and offer them as services: a Ca
 
 *Settings → Users & sign-in* lists the users, adds and deletes them, and accepts OIDC (Authentik, Authelia, Keycloak, Pocket ID and others; the redirect URI is `https://<your-farranest>/api/v1/auth/oidc/callback`) or a trusted header such as `Remote-User`, accepted only from the exact IP of your proxy. With OIDC on, the page shows the redirect URI to copy into your provider.
 
+Accounts that sign in through OIDC or the header have no password in Farranest, and they cannot set one: removing someone from your provider removes their access. The first sign-in creates the account as a viewer. To give someone more than that, add their account here before they first sign in, with their username in your provider and the password left empty. With OIDC the username is the provider's `preferred_username`, or its subject ID if it sends none; Farranest does not use the email address. Make sure your provider does not let people pick or change their own `preferred_username`, and limit which of its users may open Farranest, because anyone who can sign in to the provider's Farranest app gets at least a viewer account.
+
+The header never signs in an account that has a password, such as the admin you created during setup. If your proxy runs on the same host as Farranest, its IP is `127.0.0.1` or the Docker network gateway, and any program on that host can send the header from there too; the page warns about it. In that case, keep admin accounts on a password, or run the proxy in Docker with a fixed IP on Farranest's network.
+
 ## Update Farranest
 
 ```sh

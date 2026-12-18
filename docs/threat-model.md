@@ -109,10 +109,23 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   `actorKind` (`user`, `apikey`, `system`).
 - **OIDC** (optional): code flow with PKCE (S256), `state` and `nonce`
   stored in a 10-minute encrypted cookie; the ID token signature is verified.
-  New users join as `viewer`.
+  New users join as `viewer`. The username is `preferred_username`, else the
+  subject; never the email's local part (with a shared provider anyone has
+  `bob@somewhere`). A first sign-in can only take an account without a
+  password and without a subject (one an admin prepared for that person);
+  whoever controls `preferred_username` in the IdP decides who gets it, and
+  any IdP account that may open the client gets `viewer`: restrict both in the
+  IdP. Allow-lists and person-confirmed linking are not implemented.
 - **Trusted header** (Authelia/Authentik): only accepted if the connection
   comes from the exact configured proxy IP. Any other source that sends the
-  header is ignored.
+  header is ignored. It never signs in an account with a local password (the
+  first admin always has one). With the proxy on the same host the trusted IP
+  is loopback or the Docker gateway, and every local process can send the
+  header from it: the settings response flags this (`sameHost`) and the page
+  warns. Accounts without a password stay reachable that way; a shared secret
+  between proxy and Farranest is not implemented.
+- **External accounts have no password**: an OIDC or header account cannot
+  set one (`external_account`), so removing it from the IdP removes access.
 
 ### Secrets at rest
 - AES-256-GCM with a random nonce per value. The key arrives through

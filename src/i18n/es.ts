@@ -533,6 +533,8 @@ export const es = {
   'access.header': 'Cabecera con el usuario',
   'access.trustedIp': 'IP del proxy',
   'access.trustedIpHint': 'Obligatoria. Solo las peticiones desde esta IP usan la cabecera.',
+  'access.trustedIpSameHost': 'Esta IP es este mismo equipo: cualquier programa que corra en él también puede enviar la cabecera. La cabecera solo da entrada a cuentas sin contraseña, así que da admin a una de ellas solo si te fías de todo lo que corre en este equipo.',
+  'access.passwordExternal': 'Déjala vacía para alguien que solo entra por OIDC o por la cabecera de confianza.',
   'access.trustedIpMissing': 'Sin la IP del proxy, cualquiera podría enviar la cabecera y entrar. Escríbela antes de guardar.',
   'access.users': 'Usuarios',
   'access.usersIntro': 'Los lectores ven todo pero no pueden cambiar nada',

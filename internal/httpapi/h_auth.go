@@ -211,6 +211,8 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request, c *req)
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		writeErr(w, 400, "invalid_credentials", "The current password is not correct")
+	case errors.Is(err, auth.ErrExternalAccount):
+		writeErr(w, 400, "external_account", "This account signs in through OIDC or the trusted header and has no password to change")
 	case errors.Is(err, auth.ErrWeakPassword):
 		writeErr(w, 400, "weak_password", "The password needs at least 10 characters")
 	case err != nil:

@@ -257,7 +257,7 @@ export interface Settings {
   ai: { enabled: boolean; default: string | null; connections: AiConnection[]; source?: 'person' | 'auto' | null; autoFrom?: string | null }
   auth: {
     oidc: { enabled: boolean; issuer: string; clientId: string; hasSecret: boolean; secret?: string }
-    proxy: { enabled: boolean; header: string; trustedIp: string }
+    proxy: { enabled: boolean; header: string; trustedIp: string; sameHost?: boolean }
   }
   docker: { endpoint: string }
 }

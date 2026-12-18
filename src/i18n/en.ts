@@ -535,6 +535,8 @@ export const en: Record<keyof typeof es, string> = {
   'access.header': 'Header with the user',
   'access.trustedIp': 'Proxy IP',
   'access.trustedIpHint': 'Required. Only requests from this IP use the header.',
+  'access.trustedIpSameHost': 'This IP is this same host: any program running on it can send the header too. The header only signs in accounts without a password, so give admin to such an account only if you trust everything on this host.',
+  'access.passwordExternal': 'Leave it empty for someone who signs in only through OIDC or the trusted header.',
   'access.trustedIpMissing': 'Without the proxy IP, anyone could send the header and get in. Enter it before saving.',
   'access.users': 'Users',
   'access.usersIntro': 'Viewers see everything but can’t change anything',
