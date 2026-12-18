@@ -173,7 +173,9 @@ export function NetworkPage({ query }: { query: URLSearchParams }) {
                 <th className="hide-md">{t('device.vendor')}</th>
                 <th>IP</th>
                 <th className="hide-sm">MAC</th>
-                <th data-align="end">{t('network.col.seen')}</th>
+                <th data-align="end" className="hide-sm">
+                  {t('network.col.seen')}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -205,7 +207,7 @@ export function NetworkPage({ query }: { query: URLSearchParams }) {
                           </span>
                         )}
                       </td>
-                      <td className="num faint">{d.online ? <span className="sr-only">{t('network.online')}</span> : fmt.rel(d.lastSeen)}</td>
+                      <td className="num faint hide-sm">{d.online ? <span className="sr-only">{t('network.online')}</span> : fmt.rel(d.lastSeen)}</td>
                     </tr>
                   ))}
                 </Fragment>

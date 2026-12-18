@@ -436,6 +436,12 @@ kbd {
   border-color: var(--accent);
   color: var(--text);
 }
+/* On a phone the chips wrap rather than hide the last ones past the edge. */
+@media (max-width: 639px) {
+  .filter-tabs {
+    flex-wrap: wrap;
+  }
+}
 .filter-tabs .count {
   color: var(--text-3);
   font-family: var(--font-mono);
