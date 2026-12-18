@@ -309,7 +309,9 @@ func (l *loop) run(ctx context.Context, system, user string, max int) (string, e
 	msgs := []llm.Msg{{Role: "user", Text: user}}
 	checked := false
 	for step := 0; step < perfiles.MaxSteps; step++ {
-		req := llm.Request{System: system, Messages: msgs, Tools: l.defs, MaxTokens: max}
+		// An agent decides (is this update safe, what to restart): the same
+		// facts must get the same answer.
+		req := llm.Request{System: system, Messages: msgs, Tools: l.defs, MaxTokens: max, Temperature: llm.Zero()}
 		if step == perfiles.MaxSteps-1 {
 			req.Tools = nil // the last step must give the answer
 		}

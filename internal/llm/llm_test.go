@@ -149,7 +149,8 @@ func TestCompleteSameForAllProviders(t *testing.T) {
 	for provider, lines := range fixtures {
 		t.Run(provider, func(t *testing.T) {
 			srv := sseServer(t, func(r *http.Request, body map[string]any) {
-				if body["max_tokens"] != float64(50) || body["tools"] != nil {
+				// Complete is for decisions: the same question gets the same answer.
+				if body["max_tokens"] != float64(50) || body["tools"] != nil || body["temperature"] != float64(0) {
 					t.Errorf("body %v", body)
 				}
 			}, lines...)

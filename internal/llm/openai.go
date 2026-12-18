@@ -51,7 +51,11 @@ func (o *openAI) Stream(ctx context.Context, r Request, onText func(string)) (Ms
 	if base == "" {
 		return Msg{}, errors.New("falta la dirección base de la IA")
 	}
-	body := map[string]any{"model": o.cfg.Model, "stream": true, "max_tokens": maxTokens(r), "temperature": 0.2, "messages": o.messages(r)}
+	temp := 0.2
+	if r.Temperature != nil {
+		temp = *r.Temperature
+	}
+	body := map[string]any{"model": o.cfg.Model, "stream": true, "max_tokens": maxTokens(r), "temperature": temp, "messages": o.messages(r)}
 	if o.cfg.Usage {
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}

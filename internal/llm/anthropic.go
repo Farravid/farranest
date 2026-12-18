@@ -66,6 +66,9 @@ func (a *anthropic) Stream(ctx context.Context, r Request, onText func(string)) 
 	}
 	base = strings.TrimSuffix(base, "/v1")
 	body := map[string]any{"model": a.cfg.Model, "max_tokens": maxTokens(r), "stream": true, "system": r.System, "messages": anthropicMessages(r.Messages)}
+	if r.Temperature != nil {
+		body["temperature"] = *r.Temperature
+	}
 	if len(r.Tools) > 0 {
 		var tools []map[string]any
 		for _, t := range r.Tools {

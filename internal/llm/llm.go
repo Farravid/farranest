@@ -48,7 +48,13 @@ type Request struct {
 	Messages  []Msg
 	Tools     []ToolDef
 	MaxTokens int
+	// Temperature fixes the sampling (nil: the adapter's default). The
+	// Claude Code CLI has no way to set it.
+	Temperature *float64
 }
+
+// Zero is temperature 0: the same question gets the same answer.
+func Zero() *float64 { z := 0.0; return &z }
 
 // Provider streams one model answer: text goes to onText as it arrives and
 // the whole message (text and tool calls) is returned at the end.
@@ -97,9 +103,11 @@ func New(c Conn, hc *http.Client) (Provider, error) {
 // Usage is the tokens a server says an answer took (0: it didn't say).
 type Usage struct{ In, Out int }
 
-// Complete is one system + user answer without tools, for any provider.
+// Complete is one system + user answer without tools, for any provider, at
+// temperature 0: it is for decisions (is this update safe?), which must
+// not change from one call to the next.
 func Complete(ctx context.Context, p Provider, system, user string, maxTokens int) (string, Usage, error) {
-	m, err := p.Stream(ctx, Request{System: system, Messages: []Msg{{Role: "user", Text: user}}, MaxTokens: maxTokens}, nil)
+	m, err := p.Stream(ctx, Request{System: system, Messages: []Msg{{Role: "user", Text: user}}, MaxTokens: maxTokens, Temperature: Zero()}, nil)
 	u := Usage{m.InTokens, m.OutTokens}
 	if err != nil {
 		return "", u, err

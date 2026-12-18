@@ -13,9 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/ai"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/store"
+	"github.com/farravid/farranest/internal/upd"
 )
 
 // oneConn is Settings › AI with one connection, the default.
@@ -128,5 +130,34 @@ func TestRunReused(t *testing.T) {
 	es, _ := r.Store.Activity(ctx, "vigilante", 10)
 	if len(es) != 1 || es[0].Model != perfiles.Reused || es[0].Verdict != "reutilizado: causa: respuesta de antes" {
 		t.Fatalf("activity: %+v", es)
+	}
+}
+
+// The update assessor decides whether an update is safe: it asks for
+// temperature 0 so the same notes get the same verdict, with or without
+// tools.
+func TestAssessorAsksTemperatureZero(t *testing.T) {
+	for _, withTools := range []bool{false, true} {
+		t.Run(fmt.Sprint("tools=", withTools), func(t *testing.T) {
+			var temp atomic.Value
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				json.NewDecoder(r.Body).Decode(&body)
+				temp.Store(body["temperature"])
+				chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": `{"summary":"Parche.","risk":"low","breaking":[],"migrations":[],"newEnv":[]}`}}}})
+				fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+			}))
+			t.Cleanup(srv.Close)
+			r, base, _, _ := setup(t, "")
+			base.Conns[0].BaseURL = srv.URL + "/v1"
+			if withTools {
+				r.Tools = &fakeTools{}
+			}
+			a, _ := ai.NewAssessor(ai.Options{Agents: r}).Assess(context.Background(), "immich",
+				upd.Candidate{Tag: "v1"}, upd.Candidate{Tag: "v1.0.1", Change: "patch"}, &upd.ReleaseNotes{Body: "fixes"})
+			if a.By != "ai" || temp.Load() != float64(0) {
+				t.Fatalf("by %q, temperature %v", a.By, temp.Load())
+			}
+		})
 	}
 }
