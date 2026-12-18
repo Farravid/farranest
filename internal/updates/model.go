@@ -1,6 +1,6 @@
 // Package updates keeps containers up to date (ARCHITECTURE.md, «Fase 5:
 // Actualizaciones»): it checks registries, decides what may be applied alone,
-// applies through GitOps (a commit or PR in Forgejo) or in place, verifies,
+// applies through GitOps (a commit or PR in a git repo) or in place, verifies,
 // and reverts on failure. It only sees the interfaces in internal/upd.
 package updates
 

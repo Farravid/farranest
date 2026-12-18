@@ -736,6 +736,8 @@ export interface UpdateWindow {
   to: string
 }
 
+export type GitProvider = 'gitea' | 'github'
+
 export interface UpdateSettings {
   enabled: boolean
   checkEveryMinutes: number
@@ -744,7 +746,7 @@ export interface UpdateSettings {
   verifySeconds: number
   deployTimeoutSeconds: number
   defaultMode: UpdateMode
-  forgejo: { url: string; hasToken: boolean; token?: string; repos: { repo: string; branch: string; hostPath: string; repoPath: string }[] }
+  git: { provider: GitProvider; url: string; hasToken: boolean; token?: string; repos: { repo: string; branch: string; hostPath: string; repoPath: string }[] }
   registries: { host: string; username: string; hasPassword: boolean; password?: string }[]
   releaseNotes: { github: boolean; hasGithubToken: boolean; githubToken?: string }
   inPlace: boolean

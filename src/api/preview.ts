@@ -1516,7 +1516,7 @@ GET /api/v1/updates/runs/{id}|actualizaciones|read|Una actualización paso a pas
 POST /api/v1/updates/runs/{id}/revert|actualizaciones|update|Revertir a la versión de entonces
 GET /api/v1/updates/runs/{id}/fix|actualizaciones|read|Propuesta de arreglo de una actualización que falló
 POST /api/v1/updates/runs/{id}/fix|actualizaciones|update|Pedir a la IA una propuesta de arreglo
-POST /api/v1/updates/fixes/{id}/pr|actualizaciones|update|Abrir la propuesta como PR de Forgejo
+POST /api/v1/updates/fixes/{id}/pr|actualizaciones|update|Abrir la propuesta como PR en el servidor git
 POST /api/v1/updates/fixes/{id}/discard|actualizaciones|update|Descartar una propuesta
 GET /api/v1/chat/status|chat||Estado del asistente y herramientas que ve quien pregunta
 GET /api/v1/chat/server|chat||Qué está haciendo ahora el servidor de IA
@@ -1613,7 +1613,7 @@ const MCP_TOOLS: McpTool[] = [
   ['revert_update', 'Volver a la versión de una actualización anterior', ['update'], false],
   ['check_updates', 'Buscar actualizaciones ahora', ['admin'], false],
   ['propose_update_fix', 'Pedir a la IA un arreglo del compose o del .env para una actualización que falló', ['update'], false],
-  ['open_fix_pr', 'Abrir como PR de Forgejo un arreglo propuesto (lo fusiona una persona)', ['update'], false],
+  ['open_fix_pr', 'Abrir como PR en el servidor git un arreglo propuesto (lo fusiona una persona)', ['update'], false],
   ['get_pilot', 'Estado del piloto automático: pausa, tope por hora y política de cada acción', ['read'], true],
   ['list_pilot_actions', 'Lo que ha hecho el piloto, con su porqué y si se puede deshacer', ['read'], true],
   ['delete_service', 'Quitar un servicio (pide aprobación)', ['destructive'], false, true],
@@ -1857,7 +1857,7 @@ function joinUnknownDevice() {
 // ---------- Phase 5: updates (same scenario as FARRANEST_DEMO=1) ----------
 const sha = (seed: string) => 'sha256:' + Array.from({ length: 64 }, (_, i) => '0123456789abcdef'[(seed.charCodeAt(i % seed.length) * (i + 7)) % 16]).join('')
 const commitSha = () => Array.from({ length: 40 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('')
-const FORGEJO = 'https://git.home.arpa/alex/homelab'
+const GIT_REPO = 'https://git.home.arpa/alex/homelab'
 
 let updSettings: UpdateSettings = {
   enabled: true,
@@ -1867,7 +1867,7 @@ let updSettings: UpdateSettings = {
   verifySeconds: 600,
   deployTimeoutSeconds: 900,
   defaultMode: 'commit',
-  forgejo: { url: 'https://git.home.arpa', hasToken: true, repos: [{ repo: 'alex/homelab', branch: 'main', hostPath: '/srv/stacks', repoPath: 'stacks' }] },
+  git: { provider: 'gitea', url: 'https://git.home.arpa', hasToken: true, repos: [{ repo: 'alex/homelab', branch: 'main', hostPath: '/srv/stacks', repoPath: 'stacks' }] },
   registries: [{ host: 'ghcr.io', username: 'alex', hasPassword: true }],
   releaseNotes: { github: true, hasGithubToken: false },
   inPlace: true,
@@ -1935,11 +1935,11 @@ let updRuns: UpdateRun[] = [
   {
     id: 41, containerId: 'atlas:nextcloud', name: 'nextcloud', from: { tag: '32.0.1-apache', digest: sha('nc-old') }, to: { tag: '32.0.2-apache', digest: sha('nc-new') }, mode: 'commit',
     actor: 'sistema', actorKind: 'system', state: 'reverted', startedAt: iso(now() - 20 * HOUR), endedAt: iso(now() - 19.6 * HOUR), assessment: updItems.find((i) => i.name === 'nextcloud')!.assessment, notesUrl: null,
-    commit: { sha: 'a3f9c1e', url: `${FORGEJO}/commit/a3f9c1e` }, pr: null, revertCommit: { sha: 'e81d0b4', url: `${FORGEJO}/commit/e81d0b4` },
+    commit: { sha: 'a3f9c1e', url: `${GIT_REPO}/commit/a3f9c1e` }, pr: null, revertCommit: { sha: 'e81d0b4', url: `${GIT_REPO}/commit/e81d0b4` },
     steps: [
       step('maintenance', 'ok', now() - 20 * HOUR, 'Ventana de 15 min para Nextcloud'),
       step('commit', 'ok', now() - 20 * HOUR + 4000, 'stacks/nextcloud/compose.yml: 32.0.1-apache → 32.0.2-apache'),
-      step('deploy', 'ok', now() - 20 * HOUR + 95000, 'Desplegado por Forgejo en 1 min 31 s'),
+      step('deploy', 'ok', now() - 20 * HOUR + 95000, 'Desplegado por el servidor git en 1 min 31 s'),
       step('verify', 'failed', now() - 19.7 * HOUR, '38 líneas de error en 10 min (antes: 1). «PHP Fatal error: Class OCA\\Text\\… not found»'),
       step('revert', 'ok', now() - 19.65 * HOUR, 'Commit e81d0b4 deshace el cambio; desplegado de nuevo 32.0.1-apache'),
       step('notify', 'ok', now() - 19.6 * HOUR, 'Aviso enviado por ntfy'),
@@ -1951,7 +1951,7 @@ let updRuns: UpdateRun[] = [
     id: 40, containerId: 'atlas:vaultwarden', name: 'vaultwarden', from: { tag: '1.34.2', digest: sha('vw-old') }, to: { tag: '1.34.3', digest: sha('vaultwarden') }, mode: 'commit',
     actor: 'sistema', actorKind: 'system', state: 'succeeded', startedAt: iso(now() - 2 * DAY), endedAt: iso(now() - 2 * DAY + 13 * MIN),
     assessment: { summary: 'Corrige el inicio de sesión con passkeys en Firefox.', risk: 'low', breaking: [], migrations: [], newEnv: [], by: 'ai' }, notesUrl: 'https://github.com/dani-garcia/vaultwarden/releases/tag/1.34.3',
-    commit: { sha: '5c27e90', url: `${FORGEJO}/commit/5c27e90` }, pr: null, revertCommit: null,
+    commit: { sha: '5c27e90', url: `${GIT_REPO}/commit/5c27e90` }, pr: null, revertCommit: null,
     steps: [
       step('maintenance', 'ok', now() - 2 * DAY, 'Ventana de 15 min para Vaultwarden'),
       step('commit', 'ok', now() - 2 * DAY + 3000, 'stacks/vaultwarden/compose.yml: 1.34.2 → 1.34.3'),
@@ -2002,10 +2002,10 @@ function startUpdateRun(it: UpdateItem, from: { tag: string; digest: string }, t
     maintenance: () => `Ventana de 15 min para ${it.service?.name ?? it.name}`,
     pull: () => `Descargada ${imageName(it.image)}:${to.tag} (${to.digest.slice(7, 19)})`,
     recreate: () => 'Contenedor recreado con la misma configuración; la imagen anterior se conserva',
-    commit: () => { const c = commitSha().slice(0, 7); run.commit = { sha: c, url: `${FORGEJO}/commit/${c}` }; return `${it.repo?.path}: ${from.tag} → ${to.tag}` },
-    pr: () => { const n = 30 + (run.id % 50); run.pr = { number: n, url: `${FORGEJO}/pulls/${n}`, state: 'open' }; return `PR #${n} abierto` },
-    merge: () => { const c = commitSha().slice(0, 7); run.commit = { sha: c, url: `${FORGEJO}/commit/${c}` }; if (run.pr) run.pr.state = 'merged'; return `PR fusionado (${c})` },
-    deploy: () => 'Desplegado por Forgejo en 48 s',
+    commit: () => { const c = commitSha().slice(0, 7); run.commit = { sha: c, url: `${GIT_REPO}/commit/${c}` }; return `${it.repo?.path}: ${from.tag} → ${to.tag}` },
+    pr: () => { const n = 30 + (run.id % 50); run.pr = { number: n, url: `${GIT_REPO}/pulls/${n}`, state: 'open' }; return `PR #${n} abierto` },
+    merge: () => { const c = commitSha().slice(0, 7); run.commit = { sha: c, url: `${GIT_REPO}/commit/${c}` }; if (run.pr) run.pr.state = 'merged'; return `PR fusionado (${c})` },
+    deploy: () => 'Desplegado por el servidor git en 48 s',
     verify: () => 'Sano, monitores en marcha, sin errores nuevos en los logs',
     notify: () => 'Aviso enviado por ntfy',
   }
@@ -2103,7 +2103,7 @@ on('PUT', '/settings/updates', (_m, b) => {
   const before = updSettings
   updSettings = {
     ...b,
-    forgejo: { ...b.forgejo, hasToken: before.forgejo.hasToken || !!b.forgejo?.token, token: undefined },
+    git: { ...b.git, hasToken: before.git.hasToken || !!b.git?.token, token: undefined },
     registries: (b.registries ?? []).map((r: UpdateSettings['registries'][number]) => ({ host: r.host, username: r.username, hasPassword: r.hasPassword || !!r.password })),
     releaseNotes: { ...b.releaseNotes, hasGithubToken: before.releaseNotes.hasGithubToken || !!b.releaseNotes?.githubToken, githubToken: undefined },
   }

@@ -21,7 +21,7 @@ import (
 	"github.com/farravid/farranest/internal/versions"
 )
 
-// world is a fake host + registry + Forgejo.
+// world is a fake host + registry + git host.
 type world struct {
 	mu        sync.Mutex
 	targets   map[string]*Target
@@ -34,7 +34,7 @@ type world struct {
 	deploy      bool
 	unhealthy   bool // the new version comes up unhealthy
 	merged      bool
-	refuseMerge bool // Forgejo doesn't let Farranest merge its own PR
+	refuseMerge bool // the git host doesn't let Farranest merge its own PR
 	revertPR    bool // the revert is a PR (mode «pr»), not a commit
 	closed      bool
 	commits     []string
@@ -49,7 +49,7 @@ type world struct {
 	noAccess    map[string]bool // repositories the registry says it doesn't have
 	tagCalls    []string
 	logsErr     error // the logs can't be read (the socket proxy says 403)
-	changeErr   error // Forgejo fails the commit
+	changeErr   error // the git host fails the commit
 }
 
 func newWorld() *world {
@@ -871,7 +871,7 @@ func TestPullRequestWaitsForMerge(t *testing.T) {
 	}
 }
 
-// pr_automerge that Forgejo won't merge (protected branch): the PR is open,
+// pr_automerge that the git host won't merge (protected branch): the PR is open,
 // so the run waits for a person and, once merged, deploys and verifies it
 // (before, the run failed and a later merge deployed unverified).
 func TestAutomergeRefusedWaitsForMerge(t *testing.T) {
@@ -1112,9 +1112,9 @@ func TestReadOnlyNeverApplies(t *testing.T) {
 	}
 }
 
-// A timeout or a 5xx from Forgejo says nothing about the version: it is
+// A timeout or a 5xx from the git host says nothing about the version: it is
 // tried again. A 403 is configuration (the token), and stays failed.
-func TestForgejoPushFailure(t *testing.T) {
+func TestGitPushFailure(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		err       error

@@ -132,7 +132,7 @@ func envFiles(composePath string, content []byte, service string) []string {
 }
 
 // fixFile is one file of a proposal: the real content (never leaves Farranest
-// except to Forgejo) and what the person and the AI see.
+// except to the git host) and what the person and the AI see.
 type fixFile struct {
 	Path, Kind string
 	SHA        string

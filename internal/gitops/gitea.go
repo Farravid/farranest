@@ -15,20 +15,20 @@ import (
 	"github.com/farravid/farranest/internal/upd"
 )
 
-// gitea speaks the /api/v1 of Forgejo and Gitea, which is the same.
+// gitea speaks the /api/v1 shared by Gitea and the forks that keep it.
 type gitea struct {
 	base, token string
 	hc          *http.Client
 }
 
-// NewGitea is the Forge for Forgejo and Gitea at baseURL (https://git.home.arpa).
+// NewGitea is the Forge for a Gitea-compatible host at baseURL (https://git.home.arpa).
 func NewGitea(baseURL, token string, hc *http.Client) Forge {
 	return &gitea{base: strings.TrimRight(baseURL, "/"), token: token, hc: hc}
 }
 
 func (g *gitea) api(ctx context.Context, method, p string, body, out any) error {
 	if g.base == "" {
-		return errors.New("falta la dirección de Forgejo en Ajustes → Actualizaciones")
+		return errors.New("falta la dirección del servidor git en Ajustes → Actualizaciones")
 	}
 	var rd io.Reader
 	if body != nil {
@@ -49,7 +49,13 @@ func (g *gitea) api(ctx context.Context, method, p string, body, out any) error 
 	if g.token != "" {
 		req.Header.Set("Authorization", "token "+g.token)
 	}
-	resp, err := g.hc.Do(req)
+	return send(g.hc, req, out)
+}
+
+// send runs req and decodes a JSON answer into out (or a string if out is
+// *string); a non-2xx answer is an *APIError. Shared by every adapter.
+func send(hc *http.Client, req *http.Request, out any) error {
+	resp, err := hc.Do(req)
 	if err != nil {
 		return err
 	}
@@ -162,7 +168,7 @@ func (g *gitea) Commit(ctx context.Context, repo, branch, msg string, author Ide
 		} `json:"commit"`
 	}
 	err = g.api(ctx, method, p, body, &out)
-	// Gitea and Forgejo answer a stale sha with 422 «sha does not match».
+	// Gitea answers a stale sha with 422 «sha does not match».
 	if ae, ok := status(err, http.StatusConflict, http.StatusUnprocessableEntity); ok &&
 		(ae.Status == http.StatusConflict || strings.Contains(strings.ToLower(ae.Message), "sha")) {
 		return Commit{}, fmt.Errorf("%w: %w", ErrConflict, ae)
@@ -187,7 +193,7 @@ func (g *gitea) Branch(ctx context.Context, repo, base, name string) (string, er
 		return "", err
 	}
 	if head.Commit.ID == "" {
-		return "", fmt.Errorf("Forgejo no dio el último commit de %s", base)
+		return "", fmt.Errorf("el servidor git no dio el último commit de %s", base)
 	}
 	err = g.api(ctx, "POST", "/repos/"+r+"/branches", map[string]string{"new_branch_name": name, "old_branch_name": base}, nil)
 	if ae, ok := status(err, http.StatusConflict); ok {

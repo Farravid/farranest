@@ -189,11 +189,11 @@ func (m *Manager) GetFix(ctx context.Context, id int64) (Fix, error) {
 func (m *Manager) fixGit() (upd.FixGit, error) {
 	g := m.gitops()
 	if g == nil {
-		return nil, &ApplyError{"no_repo", "Forgejo no está configurado: el asistente propone los arreglos como PR en tu repo"}
+		return nil, &ApplyError{"no_repo", "El repositorio git no está configurado: el asistente propone los arreglos como PR en tu repo"}
 	}
 	fg, ok := g.(upd.FixGit)
 	if !ok {
-		return nil, &ApplyError{"no_repo", "Este Forgejo no permite proponer arreglos"}
+		return nil, &ApplyError{"no_repo", "Este servidor git no permite proponer arreglos"}
 	}
 	return fg, nil
 }
@@ -322,7 +322,7 @@ func (m *Manager) ProposeFix(ctx context.Context, runID int64, actor Actor) (Fix
 		}
 		loc, _ := m.locate(ctx, t)
 		if loc == nil || loc.Line == 0 {
-			return Fix{}, &ApplyError{"no_repo", "El compose de este contenedor no está en un repo de Forgejo que Farranest pueda cambiar"}
+			return Fix{}, &ApplyError{"no_repo", "El compose de este contenedor no está en un repo git que Farranest pueda cambiar"}
 		}
 		if files, err = m.readFixFiles(ctx, fg, *loc); err != nil {
 			return Fix{}, &ApplyError{"repo", err.Error()}
@@ -541,7 +541,7 @@ func (x *exec) openFix(ctx context.Context) bool {
 	ch, err := fg.ProposeFiles(ctx, d.Loc.Repo, d.Loc.Branch, "fix-"+d.Loc.Service+"-"+x.run.To.Tag, out, title, body)
 	if err != nil {
 		x.step("pr", "failed", err.Error())
-		x.fail(ctx, "No se pudo abrir el PR en Forgejo: "+err.Error())
+		x.fail(ctx, "No se pudo abrir el PR en el repositorio git: "+err.Error())
 		return false
 	}
 	if err := x.m.saveFix(ctx, d); err != nil {
@@ -560,7 +560,7 @@ func (x *exec) openFix(ctx context.Context) bool {
 func (x *exec) revertFix(ctx context.Context, reason string) {
 	fg, err := x.m.fixGit()
 	if err != nil || x.run.Change == nil {
-		x.revertFailed(ctx, reason, "no se puede deshacer el arreglo: Forgejo no está disponible")
+		x.revertFailed(ctx, reason, "no se puede deshacer el arreglo: el servidor git no está disponible")
 		return
 	}
 	d, err := x.m.loadFix(ctx, `WHERE id=?`, x.run.FixID)

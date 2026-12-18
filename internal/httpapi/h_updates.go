@@ -29,11 +29,11 @@ func (s *Server) updatesRoutes() []Route {
 		r("POST", "/updates/runs/{id}/revert", tag, "updateRunsRevert", "Vuelve a la versión de la que partió esa actualización, por el mismo camino (commit o en el sitio)", "update").acts().with(s.updateRunsRevert).io("", "UpdateRun"),
 		r("POST", "/updates/runs/{id}/fix", tag, "updateFixPropose", "La IA propone un arreglo del compose o del .env para una actualización que falló y se deshizo (los secretos le llegan tapados)", "update").with(s.updateFixPropose).io("", "UpdateFix"),
 		r("GET", "/updates/runs/{id}/fix", tag, "updateFixGet", "La propuesta de arreglo de esa actualización (o la que aplica, si es la del PR)", "read").with(s.updateFixGet).io("", "UpdateFix"),
-		r("POST", "/updates/fixes/{id}/pr", tag, "updateFixPR", "Abre la propuesta como pull request en Forgejo (nunca un commit; lo fusiona una persona). Se despliega y verifica como una actualización. Una clave que lo pide para un cambio de riesgo recibe 202", "update").acts().with(s.updateFixPR).io("", "UpdateFix"),
+		r("POST", "/updates/fixes/{id}/pr", tag, "updateFixPR", "Abre la propuesta como pull request en el repositorio git (nunca un commit; lo fusiona una persona). Se despliega y verifica como una actualización. Una clave que lo pide para un cambio de riesgo recibe 202", "update").acts().with(s.updateFixPR).io("", "UpdateFix"),
 		r("POST", "/updates/fixes/{id}/discard", tag, "updateFixDiscard", "Descarta una propuesta de arreglo", "update").with(s.updateFixDiscard).io("", "UpdateFix"),
 		r("GET", "/updates/{containerId}", tag, "updatesGet", "Una actualización con su estrategia, evaluación e historial", "read").with(s.updatesGet).io("", "UpdateDetail"),
 		r("PUT", "/updates/{containerId}/policy", tag, "updatesPolicy", "Cambia la estrategia de un contenedor (digest, semver, patrón o fijo)", "admin").person().with(s.updatesPolicy).io("UpdatePolicyInput", "UpdateDetail"),
-		r("POST", "/updates/{containerId}/apply", tag, "updatesApply", "Aplica la versión nueva (commit o PR en Forgejo, o en el sitio). Una clave que pide un cambio mayor que la IA no da por seguro recibe 202 y espera a una persona", "update").acts().with(s.updatesApply).io("UpdateApplyInput", "UpdateRun"),
+		r("POST", "/updates/{containerId}/apply", tag, "updatesApply", "Aplica la versión nueva (commit o PR en el repositorio git, o en el sitio). Una clave que pide un cambio mayor que la IA no da por seguro recibe 202 y espera a una persona", "update").acts().with(s.updatesApply).io("UpdateApplyInput", "UpdateRun"),
 		r("POST", "/updates/{containerId}/skip", tag, "updatesSkip", "Salta una versión hasta que salga otra más nueva (tag vacío: deja de saltarla)", "admin").with(s.updatesSkip).io("UpdateSkipInput", "UpdateDetail"),
 		r("GET", "/settings/updates", tag, "updatesSettingsGet", "Ajustes de actualizaciones (los secretos solo se pueden escribir)", "read").with(s.updatesSettingsGet).io("", "UpdatesSettings"),
 		r("PUT", "/settings/updates", tag, "updatesSettingsPut", "Cambia los ajustes de actualizaciones", "admin").person().with(s.updatesSettingsPut).io("UpdatesSettings", "UpdatesSettings"),
@@ -283,7 +283,7 @@ func publicUpdates(u settings.Updates) map[string]any {
 	for _, rc := range u.Registries {
 		regs = append(regs, map[string]any{"host": rc.Host, "username": rc.Username, "hasPassword": rc.Password != ""})
 	}
-	repos := u.Forgejo.Repos
+	repos := u.Git.Repos
 	if repos == nil {
 		repos = []settings.UpdateRepo{}
 	}
@@ -294,7 +294,7 @@ func publicUpdates(u settings.Updates) map[string]any {
 	return map[string]any{
 		"enabled": u.Enabled, "checkEveryMinutes": u.CheckEveryMinutes, "windows": windows, "minAgeDays": u.MinAgeDays,
 		"verifySeconds": u.VerifySeconds, "deployTimeoutSeconds": u.DeployTimeoutSeconds, "defaultMode": u.DefaultMode,
-		"forgejo":      map[string]any{"url": u.Forgejo.URL, "hasToken": u.Forgejo.Token != "", "repos": repos},
+		"git":          map[string]any{"provider": u.Git.Provider, "url": u.Git.URL, "hasToken": u.Git.Token != "", "repos": repos},
 		"registries":   regs,
 		"releaseNotes": map[string]any{"github": u.ReleaseNotes.GitHub, "hasGithubToken": u.ReleaseNotes.GitHubToken != ""},
 		"inPlace":      u.InPlace,
@@ -315,11 +315,12 @@ type updatesIn struct {
 	VerifySeconds        int                     `json:"verifySeconds"`
 	DeployTimeoutSeconds int                     `json:"deployTimeoutSeconds"`
 	DefaultMode          string                  `json:"defaultMode"`
-	Forgejo              struct {
-		URL   string                `json:"url"`
+	Git                  struct {
+		Provider string                `json:"provider"`
+		URL      string                `json:"url"`
 		Token *string               `json:"token"`
 		Repos []settings.UpdateRepo `json:"repos"`
-	} `json:"forgejo"`
+	} `json:"git"`
 	Registries []struct {
 		Host     string  `json:"host"`
 		Username string  `json:"username"`
@@ -350,7 +351,7 @@ func validateUpdates(in *updatesIn) error {
 		return fmt.Errorf("La espera al despliegue va de 60 s a 2 h")
 	case in.DefaultMode != "commit" && in.DefaultMode != "pr" && in.DefaultMode != "pr_automerge":
 		return fmt.Errorf("Modo: commit, pr o pr_automerge")
-	case len(in.Windows) > 14 || len(in.Forgejo.Repos) > 50 || len(in.Registries) > 20:
+	case len(in.Windows) > 14 || len(in.Git.Repos) > 50 || len(in.Registries) > 20:
 		return fmt.Errorf("Demasiadas ventanas, repos o registros")
 	}
 	for _, w := range in.Windows {
@@ -363,14 +364,24 @@ func validateUpdates(in *updatesIn) error {
 			}
 		}
 	}
-	if in.Forgejo.URL != "" {
-		u, err := url.Parse(in.Forgejo.URL)
+	switch in.Git.Provider {
+	case "":
+		in.Git.Provider = settings.GitProviderGitea
+	case settings.GitProviderGitea, settings.GitProviderGitHub:
+	default:
+		return fmt.Errorf("Proveedor git: gitea o github")
+	}
+	if in.Git.Provider == settings.GitProviderGitHub && in.Git.URL == "" {
+		in.Git.URL = settings.GitHubAPI
+	}
+	if in.Git.URL != "" {
+		u, err := url.Parse(in.Git.URL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-			return fmt.Errorf("La dirección de Forgejo debe ser http(s)://servidor, sin usuario ni contraseña")
+			return fmt.Errorf("La dirección del servidor git debe ser http(s)://servidor, sin usuario ni contraseña")
 		}
 	}
-	for i := range in.Forgejo.Repos {
-		rp := &in.Forgejo.Repos[i]
+	for i := range in.Git.Repos {
+		rp := &in.Git.Repos[i]
 		rp.Repo, rp.Branch = strings.TrimSpace(rp.Repo), strings.TrimSpace(rp.Branch)
 		if rp.Branch == "" {
 			rp.Branch = "main"
@@ -403,18 +414,24 @@ func (s *Server) updatesSettingsPut(w http.ResponseWriter, r *http.Request, c *r
 		old := a.Updates.Clone()
 		u := settings.Updates{Enabled: in.Enabled, CheckEveryMinutes: in.CheckEveryMinutes, Windows: in.Windows, MinAgeDays: in.MinAgeDays,
 			VerifySeconds: in.VerifySeconds, DeployTimeoutSeconds: in.DeployTimeoutSeconds, DefaultMode: in.DefaultMode, InPlace: in.InPlace,
-			Forgejo:      settings.Forgejo{URL: strings.TrimRight(in.Forgejo.URL, "/"), Token: old.Forgejo.Token, Repos: in.Forgejo.Repos},
+			Git:          settings.Git{Provider: in.Git.Provider, URL: strings.TrimRight(in.Git.URL, "/"), Token: old.Git.Token, Repos: in.Git.Repos},
 			ReleaseNotes: settings.ReleaseNotesConf{GitHub: in.ReleaseNotes.GitHub, GitHubToken: old.ReleaseNotes.GitHubToken}}
 		if u.Windows == nil {
 			u.Windows = []settings.UpdateWindow{}
 		}
-		if u.Forgejo.Repos == nil {
-			u.Forgejo.Repos = []settings.UpdateRepo{}
+		if u.Git.Repos == nil {
+			u.Git.Repos = []settings.UpdateRepo{}
 		}
-		if err := keepSecret(u.Forgejo.Token, in.Forgejo.Token, old.Forgejo.URL, u.Forgejo.URL, "Forgejo", "el token"); err != nil {
+		// A token is bound to its provider too: one for Gitea must not travel
+		// to GitHub just because the address was left alone.
+		oldGitURL := old.Git.URL
+		if old.Git.Provider != u.Git.Provider {
+			oldGitURL = ""
+		}
+		if err := keepSecret(u.Git.Token, in.Git.Token, oldGitURL, u.Git.URL, "tu servidor git", "el token"); err != nil {
 			return err
 		}
-		if err := s.sealInto(&u.Forgejo.Token, in.Forgejo.Token); err != nil {
+		if err := s.sealInto(&u.Git.Token, in.Git.Token); err != nil {
 			return err
 		}
 		if err := s.sealInto(&u.ReleaseNotes.GitHubToken, in.ReleaseNotes.GitHubToken); err != nil {

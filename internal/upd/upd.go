@@ -191,12 +191,12 @@ type Registry interface {
 	Resolve(ctx context.Context, ref ImageRef) (Manifest, error)
 }
 
-// ReleaseNotes for a version, from GitHub/Forgejo releases.
+// ReleaseNotes for a version, from GitHub or Gitea-compatible releases.
 type ReleaseNotes struct {
 	URL    string `json:"url"`
 	Title  string `json:"title"`
 	Body   string `json:"-"`      // untrusted text; never shown as HTML
-	Source string `json:"source"` // github, forgejo
+	Source string `json:"source"` // github, gitea
 }
 
 type NotesFetcher interface {
@@ -222,7 +222,7 @@ type Assessor interface {
 
 // Location is where a container's image line lives in a git repo.
 type Location struct {
-	Repo    string `json:"repo"`   // owner/name on the Forgejo instance
+	Repo    string `json:"repo"`   // owner/name on the git host
 	Branch  string `json:"branch"` // usually main
 	Path    string `json:"path"`   // compose file inside the repo
 	Service string `json:"service"`
@@ -250,7 +250,7 @@ type ChangeStatus struct {
 	CommitSHA string `json:"commitSha,omitempty"`
 }
 
-// GitOps edits compose files in Forgejo instead of the host.
+// GitOps edits compose files in a git repo instead of the host.
 type GitOps interface {
 	// Locate finds the compose file of a container from its compose labels
 	// (project working dir and config files). nil, nil: not in a repo.

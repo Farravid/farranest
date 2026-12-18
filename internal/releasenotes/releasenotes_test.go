@@ -50,7 +50,7 @@ func TestGitHubVPrefixTokenAndCache(t *testing.T) {
 	}
 }
 
-func TestForgejo404UnknownHostAndCap(t *testing.T) {
+func TestSelfHosted404UnknownHostAndCap(t *testing.T) {
 	var auth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth = r.Header.Get("Authorization")
@@ -62,11 +62,11 @@ func TestForgejo404UnknownHostAndCap(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	f := New(Options{HTTP: srv.Client(), Forgejo: func() (string, string) { return srv.URL, "fj" }})
+	f := New(Options{HTTP: srv.Client(), SelfHosted: func() (string, string) { return srv.URL, "fj" }})
 
 	n, err := f.Notes(context.Background(), srv.URL+"/alex/app.git", "v1.0")
-	if err != nil || n == nil || n.Source != "forgejo" || n.Title != "v1.0" {
-		t.Fatalf("forgejo: %+v %v", n, err)
+	if err != nil || n == nil || n.Source != "gitea" || n.Title != "v1.0" {
+		t.Fatalf("gitea: %+v %v", n, err)
 	}
 	if auth != "token fj" || len(n.Body) != maxBody {
 		t.Fatalf("auth %q body %d", auth, len(n.Body))

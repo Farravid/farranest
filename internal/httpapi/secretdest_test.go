@@ -72,7 +72,7 @@ func TestStoredSecretDoesNotFollowNewHost(t *testing.T) {
 
 }
 
-func TestForgejoTokenDoesNotFollowNewHost(t *testing.T) {
+func TestGitTokenDoesNotFollowNewHost(t *testing.T) {
 	c, _, _ := newUpdatesServer(t)
 	in := func(url string, token *string) map[string]any {
 		f := map[string]any{"url": url, "repos": []any{}}
@@ -80,15 +80,15 @@ func TestForgejoTokenDoesNotFollowNewHost(t *testing.T) {
 			f["token"] = *token
 		}
 		return map[string]any{"enabled": false, "checkEveryMinutes": 360, "windows": []any{}, "minAgeDays": 0, "verifySeconds": 600,
-			"deployTimeoutSeconds": 900, "defaultMode": "pr", "forgejo": f, "registries": []any{}, "releaseNotes": map[string]any{}}
+			"deployTimeoutSeconds": 900, "defaultMode": "pr", "git": f, "registries": []any{}, "releaseNotes": map[string]any{}}
 	}
 	tok := "fj-uno"
 	c.raw("PUT", "/api/v1/settings/updates", in("https://git.home.arpa", &tok))
 	c.raw("PUT", "/api/v1/settings/updates", in("https://git.home.arpa", nil))
 	if resp, out := c.do("PUT", "/api/v1/settings/updates", in("https://evil.example", nil), true); resp.StatusCode != 400 || out["error"] != "secret_needed" {
-		t.Fatalf("forgejo new host without token: %d %v", resp.StatusCode, out)
+		t.Fatalf("git new host without token: %d %v", resp.StatusCode, out)
 	}
-	if got := c.srv.Settings.Reveal(c.srv.Settings.Get().Updates.Forgejo.Token); got != tok {
+	if got := c.srv.Settings.Reveal(c.srv.Settings.Get().Updates.Git.Token); got != tok {
 		t.Fatalf("token lost: %q", got)
 	}
 }

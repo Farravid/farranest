@@ -1,5 +1,5 @@
 // Package releasenotes fetches the release notes of a version from GitHub or
-// Forgejo (Codeberg included), given the repo URL an image declares in its
+// Gitea-compatible hosts (Codeberg included), given the repo URL an image declares in its
 // org.opencontainers.image.source label (ARCHITECTURE.md, «Container updates»).
 //
 // All traffic goes through the injected *http.Client, which the hub builds
@@ -30,9 +30,10 @@ type Options struct {
 	HTTP *http.Client
 	// GitHubToken is optional (raises GitHub's anonymous rate limit).
 	GitHubToken func() string
-	// Forgejo is the configured Forgejo instance: its releases are read with
-	// its token. Codeberg is read anonymously without configuration.
-	Forgejo func() (baseURL, token string)
+	// SelfHosted is the configured Gitea-compatible instance (empty when git
+	// is on GitHub): its releases are read with its token. Codeberg is read
+	// anonymously without configuration.
+	SelfHosted func() (baseURL, token string)
 	// GitHubAPI overrides https://api.github.com (tests).
 	GitHubAPI string
 	Now       func() time.Time
@@ -67,7 +68,7 @@ func (f *Fetcher) now() time.Time {
 }
 
 // endpoint says where the releases of sourceURL live, or ok=false when the
-// host is neither GitHub, Codeberg nor the configured Forgejo.
+// host is neither GitHub, Codeberg nor the configured Gitea-compatible host.
 type endpoint struct {
 	api, owner, repo, auth, source string
 }
@@ -100,16 +101,16 @@ func (f *Fetcher) endpointFor(sourceURL string) (endpoint, bool) {
 		}
 		return endpoint{api: strings.TrimRight(f.o.GitHubAPI, "/"), owner: owner, repo: repo, auth: auth, source: "github"}, true
 	case "codeberg.org":
-		return endpoint{api: "https://codeberg.org/api/v1", owner: owner, repo: repo, source: "forgejo"}, true
+		return endpoint{api: "https://codeberg.org/api/v1", owner: owner, repo: repo, source: "gitea"}, true
 	}
-	if f.o.Forgejo != nil {
-		base, token := f.o.Forgejo()
+	if f.o.SelfHosted != nil {
+		base, token := f.o.SelfHosted()
 		if fu, err := url.Parse(base); err == nil && fu.Host != "" && strings.EqualFold(fu.Host, u.Host) {
 			auth := ""
 			if token != "" {
 				auth = "token " + token
 			}
-			return endpoint{api: strings.TrimRight(base, "/") + "/api/v1", owner: owner, repo: repo, auth: auth, source: "forgejo"}, true
+			return endpoint{api: strings.TrimRight(base, "/") + "/api/v1", owner: owner, repo: repo, auth: auth, source: "gitea"}, true
 		}
 	}
 	return endpoint{}, false
