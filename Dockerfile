@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Multi-arch: docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/farravid/farranest:latest .
 
-FROM --platform=$BUILDPLATFORM node:22-alpine AS web
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
