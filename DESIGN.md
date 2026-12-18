@@ -145,6 +145,12 @@ Use these classes and components; add a new one here before using it on a second
 | Loading | `<Skeleton>`, `<SkeletonRows>` | Skeletons in the shape of the content; never a spinner for a page. |
 | Error | `<ErrorState error onRetry>`, `<Forbidden>` | Plain cause, a retry, details folded. |
 | Page header | `<PageHeader title sub actions back>` | 28 px title; `sub` is one line of figures or purpose; actions right. |
+| Header figures | `.figures` › `span[data-tone]` | The `sub` of a list page: counts joined by «·» («29 checks · 3 need attention · 99.8 % uptime 24 h»). Only a count of problems takes a colour (`data-tone`); the attention count comes from `useAttention()`. |
+| Figure row | `dl.figure-row` (`--meters`, `--plain`) › `div` › `dt` + `dd` (+ `.figure-row__sub`) | Labelled values in a row, label above, value in mono below. Replaces stat cards on detail pages. `--meters` adds a meter under each value. |
+| Key-value strip | `dl.kv-strip` | One line of facts under a detail title (hostname, system, agent). Empty facts are left out, not shown as «—». |
+| State cell | `.state-cell[data-status]` › mark + `.state-cell__word`; `.cell-name` + `.cell-reason[data-status]` | First column of status tables: mark, word, «· since». The word hides below 640 px. The reason line under the name takes the problem's colour. |
+| Percentage meter | `<PctMeter value label>` (`.pct-meter`, `--wide`) | Number in mono and a 48 px bar, for table cells (CPU, RAM, fullest disk). |
+| Check list | `<MonitorPicker>` (`.check-list`) | A searchable scrolling list of checkboxes for picking many items (dependencies, monitors in a window). Chosen items first. |
 
 ## Status and charts
 
