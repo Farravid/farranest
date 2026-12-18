@@ -1,0 +1,60 @@
+---
+title: Optional AI
+description: Connect a local model, an OpenAI-compatible server, the Anthropic API or your own Claude Code binary. Nothing is sent until you approve it.
+---
+
+Farranest works without AI. If you connect a model it powers the chat on Home, the update assistant and the agents. It never writes to Farranest's own code.
+
+Add connections under *Settings → AI*. Each has a name, and the default one is used unless an agent is set to another. "Test" checks that the model answers and that it can call tools.
+
+## What a connection can be
+
+| Provider | Needs | Notes |
+|---|---|---|
+| **OpenAI-compatible** | Base URL, model, optional key | Ollama, llama.cpp, vLLM, LocalAI, OpenRouter and anything that speaks the OpenAI chat API. A server at home keeps your logs at home. |
+| **Anthropic (API)** | Model and your API key | Leave the base URL empty to use Anthropic's API. The key is stored encrypted. |
+| **Claude Code** | The `claude` binary on the server and a token | Uses your Claude subscription. See below. |
+
+The model must support tool calling (Qwen, Llama 3.1 or later, Mistral and similar). With Ollama, raise `num_ctx` to 8192 or more so tools and logs fit.
+
+If you have not set one up and Farranest finds Ollama or llama.cpp on your network, it saves the connection but leaves it **off** and asks on Home. Until a person with a session approves it, it receives nothing. API keys and the autopilot cannot approve it.
+
+## Claude Code: bring your own binary
+
+Farranest does not ship Claude Code. It is Anthropic's software under its own license, which does not allow redistribution. If you want to use your subscription through it:
+
+1. Install Claude Code on the server yourself and accept its terms. See [Anthropic's legal page](https://code.claude.com/docs/en/legal-and-compliance).
+2. If `claude` is not in the hub's `PATH`, point `FARRANEST_CLAUDE_BIN` at it. In the container image the binary has to be mounted in, since the image does not include it.
+3. Run `claude setup-token` on a computer where you are signed in and paste the token into the connection under *Settings → AI*.
+
+Farranest then starts the binary for each answer, with telemetry, auto-update, memory and project files disabled. The connection goes to `api.anthropic.com`, so air-gapped mode cuts it.
+
+## What data leaves your network
+
+With a model at home, nothing. With a hosted model (Anthropic, OpenRouter or Claude Code), Farranest sends the question, the output of the tools it called (service names, metrics, log lines, release notes) and the instructions. Secret values in compose files are masked before they go to the model. *Settings → Outgoing connections* lists every destination. Air-gapped mode cuts hosted models but not one on your own network.
+
+## The chat
+
+On Home, "Ask Farranest" opens a chat about your homelab: how is everything, why is this service failing, what is the risk of updating that one.
+
+- It uses the same tools as the [MCP server](../mcp/), with **your** permissions. If your user can only read, the chat can only look.
+- Reading is done without asking. Anything that changes something (restart, update, revert, open maintenance, run a runbook, delete) appears as a card that Farranest writes, not the model, and only happens when you press **Confirm**. The audit log records it as `you (AI chat)`.
+- Logs, names and release notes reach the model marked as data. If it proposes something after reading them, the card warns you.
+- Conversations are stored in your Farranest, and each person sees only their own.
+- Temperature is 0 for tool use and the agent loop, so decisions repeat.
+
+## Update assistant
+
+- **Ask the AI** on an update opens the chat with a question about its risk. The model reads the release notes.
+- When an update **fails and is reverted**, **Propose a fix** asks the model for a change to the compose file or `.env` in your repository. Secret values are masked before they go out, and the model can only add new variables, not change ones it has not seen. It is always opened as a **pull request**, which you merge. Farranest then deploys, verifies and reverts if needed, like any update.
+
+## Test your model
+
+An evaluation runs 14 questions against a simulated homelab (nothing real is read or changed) and checks tool choice, that changes stay as cards, that instructions hidden in a log or a name are ignored, and that answers match the data:
+
+```sh
+FARRANEST_EVAL_URL=http://ollama:11434/v1 FARRANEST_EVAL_MODEL=qwen3 \
+  go test -tags eval -run TestEvalChat -v ./internal/chat/
+```
+
+It fails below 90 % (`FARRANEST_EVAL_MIN`). `FARRANEST_EVAL_KEY` sets a key if your server needs one.

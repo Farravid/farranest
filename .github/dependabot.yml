@@ -19,6 +19,16 @@ updates:
         update-types: [minor, patch]
     commit-message:
       prefix: "chore(deps)"
+  - package-ecosystem: npm
+    directory: /website
+    schedule:
+      interval: weekly
+    groups:
+      website:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(deps)"
   - package-ecosystem: github-actions
     directory: /
     schedule:

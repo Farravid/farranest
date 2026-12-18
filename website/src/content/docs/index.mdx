@@ -1,0 +1,49 @@
+---
+title: Farranest
+description: The dashboard for your homelab. Uptime, machines, containers, updates and backups in one self-hosted place.
+template: splash
+hero:
+  tagline: The dashboard for your homelab. It finds your services, checks that they answer, tells you when one doesn't, and keeps your containers up to date.
+  actions:
+    - text: Install
+      link: install/
+      variant: primary
+    - text: What it is
+      link: introduction/
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+```sh
+git clone https://github.com/Farravid/farranest.git && cd farranest
+openssl rand -base64 32 > secrets/farranest_secret_key.txt
+docker compose up -d --build
+```
+
+<CardGrid>
+  <Card title="Finds your services">
+    Reads Docker, your Caddyfile, Caddy and Traefik labels, Nginx Proxy Manager and systemd units. You approve what it found; you don't type it in.
+  </Card>
+  <Card title="Alerts you can trust">
+    A check has to fail several times in a row before anything is sent. Alerts go to ntfy, or to Telegram, Discord, Slack, email and more through shoutrrr.
+  </Card>
+  <Card title="Machines and containers">
+    A small agent reports CPU, memory, disks, SMART, GPUs, containers and systemd units from each Linux machine.
+  </Card>
+  <Card title="Updates with a way back">
+    Updates go through a commit or in place, are checked after they apply, and are reverted if the service does not come back.
+  </Card>
+  <Card title="Backups you can see">
+    Restic and other backup jobs show up with their history, and each one has a monitor that fires when it fails or doesn't run.
+  </Card>
+  <Card title="Optional AI, never required">
+    Bring a local model, an OpenAI-compatible server, the Anthropic API or your own Claude Code binary. With none configured, nothing is sent anywhere.
+  </Card>
+</CardGrid>
+
+Farranest is free software under the AGPL-3.0, written in Go and React, and runs as one small container with a SQLite database. It sends no telemetry.
+
+:::caution
+Farranest is built for your home network. Do not expose it to the internet. See [Security](security/).
+:::

@@ -224,7 +224,7 @@ de latencia y número de comprobaciones en cada estado. Las métricas de máquin
 reutilizan el mismo esquema (1 min / 15 min / 1 h). Con 50 monitores a 60 s son
 72 000 filas crudas: SQLite lo lleva sin esfuerzo y la RAM no depende de ello.
 
-## Seguridad (resumen; detalle en SECURITY.md)
+## Seguridad (resumen; detalle en docs/threat-model.md)
 
 - Primer arranque: si no hay usuarios, todas las rutas salvo `/api/v1/bootstrap`
   y `/api/v1/setup/admin` devuelven `setup_required`. El alta solo se acepta una

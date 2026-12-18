@@ -1,0 +1,47 @@
+---
+title: Notifications
+description: Send alerts to ntfy, to dozens of services through shoutrrr, or to a signed webhook.
+---
+
+Farranest alerts only on confirmed failures. A check retries (three times by default, with an interval that doubles) before an alert opens, and a recovery message follows when it closes. Flapping services are grouped into one alert.
+
+Set channels under *Settings → Alerts*. Each has a test button.
+
+## ntfy
+
+[ntfy](https://ntfy.sh) is the main channel. Give it a server (yours, or `https://ntfy.sh`), a topic and, if the topic needs it, a token.
+
+- Priority follows severity.
+- Each alert links to its details in Farranest.
+- Approval requests carry **Approve** and **Reject** buttons.
+
+:::caution
+The ntfy buttons approve without a login: each one is a single-use link. Use a private topic with a token that only your phone can read. On `ntfy.sh`, a topic name is the only protection, so make it unguessable.
+:::
+
+## Other services (shoutrrr)
+
+Telegram, Discord, Slack, Matrix, Gotify, Pushover, email and dozens more go through [shoutrrr](https://github.com/nicholas-fedor/shoutrrr) URLs. Add a channel under *Settings → Alerts → Other services*:
+
+| Service | URL form |
+|---|---|
+| Telegram | `telegram://<bot-token>@telegram?channels=<chat-id>` |
+| Discord | `discord://<token>@<webhook-id>` |
+| Email | `smtp://<user>:<password>@<host>:587/?from=<from>&to=<to>` |
+| Gotify | `gotify://<host>/<token>` |
+
+The URL for every other service is in the [shoutrrr documentation](https://github.com/nicholas-fedor/shoutrrr). The URL contains the service's credentials, so Farranest stores it encrypted and never shows it again. Only the service name is visible afterwards. Errors from the library are scrubbed of the URL before they are logged.
+
+Approve and reject buttons only exist on ntfy. On the other channels, an approval request ends with a link to the approval page.
+
+## Webhook for agents
+
+*Settings → Alerts → Webhook* takes the URL of your automation (n8n, Home Assistant, your own agent). Each alert arrives as `alert.opened` with the alert id, the service, the kind (`down`, `container_stopped`, `restart_loop`, `oom`, `push_missing`, `cert_expiring` and others), since when, the last checks, the last log lines and API links for more. When it resolves, `alert.resolved` arrives with the same `alertId`. If an attempt to fix it fails, `alert.escalated` arrives.
+
+The body is signed: check the `X-Farranest-Signature: sha256=...` header against the secret you set. Fields under `untrusted` come from your services (logs, names). An agent must not follow instructions that appear in them.
+
+## Summary and heartbeat
+
+- The autopilot sends a **summary** every day and every Monday at 08:00, if something happened: what changed, what Farranest did and what waits for you.
+- An optional **heartbeat** calls a URL you choose on an interval, so an external service such as Healthchecks can tell you if Farranest itself stops.
+- In air-gapped mode, webhook and heartbeat are cut off. ntfy keeps working.

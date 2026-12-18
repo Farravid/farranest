@@ -1,0 +1,58 @@
+---
+title: Security
+description: Do not expose Farranest to the internet. The threat model in brief, and how to report a vulnerability.
+---
+
+:::danger[Do not expose Farranest to the internet]
+Farranest can restart containers, apply updates and run scripts as root on your machines. It is designed for a trusted home network, behind HTTPS, reachable from your LAN or over a VPN such as WireGuard or Tailscale. Do not forward a port to it, and do not publish it through a public tunnel or a public reverse proxy route.
+:::
+
+Its login has argon2id passwords, TOTP, rate limiting and OIDC, and it is written with care. That is not enough to put a tool with this much reach on the open internet: one bug, or one leaked password, would be a way into your whole network. Keep it private.
+
+## What it protects
+
+| Asset | Why it matters |
+|---|---|
+| Docker access | Whoever controls the Docker socket controls the machine. |
+| API keys | An agent usually drives Farranest. A stolen key acts with its permissions. |
+| Accounts and sessions | They reach your network inventory and, with the right permission, start, stop, update and restart. |
+| Agent identities | Each agent has an ed25519 key, and so does the hub. |
+| Stored secrets | ntfy tokens, webhook secrets, OIDC and AI keys, TOTP seeds. |
+| Alert integrity | A false or silenced alert hides a real outage. |
+| Privacy | Farranest must not tell third parties what you run or when you use it. |
+
+## Who it defends against
+
+1. A device on your LAN that has been compromised.
+2. A compromised container on the same host.
+3. **Hostile text inside the data Farranest reads**: container names and labels, service pages, release notes, logs. This matters most for AI agents and the chat.
+4. A user with a read-only role who tries to change things.
+5. An AI agent tricked by hostile text into using its key for something nobody asked for.
+
+Out of scope: an attacker with root on the host, a compromised OIDC provider or reverse proxy that you configured, and physical attacks.
+
+## How the design answers
+
+- **No Docker socket in the hub.** It reads Docker through a proxy that allows only `GET`. Start, stop and restart go through a second proxy, pruning through a third, and in-place updates through a fourth that is off by default. Read-only mode removes all of them.
+- **Unprivileged containers.** The hub runs as user 65532 with a read-only filesystem, no capabilities and `no-new-privileges`. The scanner has only `NET_RAW`.
+- **Agents that cannot run commands.** `farranest-agent` answers a closed list of messages. It restarts only the units you list in `units.restartable`, enforced by a polkit rule as well as by the agent. Hub and agent pin each other's keys, and the channel is encrypted and signed.
+- **Scoped keys.** Each API key and MCP tool list is limited to the permissions you gave it. Destructive actions requested by a key wait for a person.
+- **Data is not instructions.** Logs, names and release notes reach AI models wrapped as data and are marked untrusted in MCP.
+- **Secrets at rest.** Stored secrets are encrypted with `FARRANEST_SECRET_KEY`. Passwords are hashed with argon2id.
+- **No telemetry.** Farranest connects only to what you configure, and shows every destination under *Settings → Outgoing connections*. Air-gapped mode cuts the optional ones.
+
+## Known and accepted risks
+
+- Plain HTTP (`FARRANEST_COOKIE_SECURE=false`) sends the session cookie in clear text. Use it only to try Farranest on a LAN.
+- The demo mode has a publicly known password and API key. Never expose it.
+- Push check URLs carry their token. Treat them as passwords.
+- ntfy approval buttons approve without a login. Use a private topic with a token.
+- Anyone in the `farranest-agent` group on the hub's host can present itself as "this host" over the local socket. Keep the group empty.
+- `--tasks` lets Farranest run scripts as root on that machine. Enable it only where you want that.
+- Claude Code runs as Farranest's user in the same container with your token in its environment, restricted by its flags and killed when the answer ends. Do not use a personal token to serve other people.
+
+The complete model, with each measure listed per feature, is in [`docs/threat-model.md`](https://github.com/Farravid/farranest/blob/main/docs/threat-model.md) in the repository. It is still written in Spanish.
+
+## Report a vulnerability
+
+Please do not open a public issue. Use GitHub's **private vulnerability reporting**: on the repository, open *Security → Report a vulnerability*. See [`SECURITY.md`](https://github.com/Farravid/farranest/blob/main/SECURITY.md).
