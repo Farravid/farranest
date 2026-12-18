@@ -510,6 +510,18 @@ on('GET', '/account/sessions', () => [
 ])
 on('DELETE', '/account/sessions/{id}', () => ({}))
 
+// Same catalog and defaults as internal/overview.
+const OVERVIEW_DEFAULT = ['status', 'attention', 'waiting', 'machines', 'services', 'tree', 'jobs', 'updates', 'weather'].map((id) => ({ id, visible: id !== 'tree' && id !== 'weather' }))
+let overviewLayout: { sections: { id: string; visible: boolean }[]; custom: boolean } = { sections: OVERVIEW_DEFAULT, custom: false }
+on('GET', '/account/overview', () => overviewLayout)
+on('PUT', '/account/overview', (_m, b) => {
+  const given = ((b as { sections?: { id: string; visible: boolean }[] }).sections ?? []).filter((s) => OVERVIEW_DEFAULT.some((d) => d.id === s.id))
+  const sections = [...given, ...OVERVIEW_DEFAULT.filter((d) => !given.some((s) => s.id === d.id))]
+  overviewLayout = { sections, custom: true }
+  return overviewLayout
+})
+on('DELETE', '/account/overview', () => (overviewLayout = { sections: OVERVIEW_DEFAULT, custom: false }))
+
 on('GET', '/services', (_m, _b, q) => services.filter((s) => q.get('archived') === '1' || !s.archived))
 on('POST', '/services', (_m, b) => {
   const id = nextId++

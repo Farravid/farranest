@@ -13,7 +13,7 @@ import { useSession } from '../session'
  * autonomy and thresholds.tune goes to the self-improvement, so neither shows here. */
 const RULES = ['services.accept', 'services.classify', 'devices.name', 'updates.patch', 'monitors.archive']
 
-function useSavePilot() {
+export function useSavePilot() {
   const { t } = useI18n()
   const { toast } = useFeedback()
   const [busy, setBusy] = useState(false)
@@ -327,63 +327,5 @@ export function PilotSettings({ st }: { st: PilotStatus }) {
         </div>
       )}
     </details>
-  )
-}
-
-/** Inicio: what Farranest did on its own today, in two lines. */
-export function PilotWidget() {
-  const { t } = useI18n()
-  const { isAdmin } = useSession()
-  const { save, busy } = useSavePilot()
-  const { data } = useQuery<PilotStatus>('/pilot', 60000)
-  const today = useQuery<PilotAction[]>(data && !data.paused && data.counts.today > 0 ? '/pilot/actions?limit=3' : null)
-  if (!data) return null
-  const recent = (today.data ?? []).filter((a) => Date.now() - new Date(a.createdAt).getTime() < 24 * 3600_000).slice(0, 2)
-  return (
-    <section className="panel pilot-widget" data-paused={data.paused || undefined} aria-labelledby="w-pilot">
-      <div className="panel__header">
-        <h2 className="panel__title" id="w-pilot">
-          <Link to="/agents">{t('nav.agents')}</Link>
-        </h2>
-        <span className="spacer" />
-        <span className="badge" data-status={data.paused ? 'paused' : 'up'}>
-          {data.paused ? t('pilot.paused') : t('pilot.active')}
-        </span>
-      </div>
-      <div className="panel__body stack" style={{ gap: 'var(--s-2)' }}>
-        {data.paused ? (
-          <div className="pilot-widget__paused">
-            <Pause size={16} aria-hidden="true" />
-            <span style={{ flex: 1 }}>{t('pilot.widget.paused')}</span>
-            {isAdmin && (
-              <button className="btn btn--sm" onClick={() => save({ paused: false }, t('pilot.resumedToast'))} disabled={busy} aria-busy={busy}>
-                <Play /> {t('pilot.widget.resume')}
-              </button>
-            )}
-          </div>
-        ) : (
-          <p style={{ margin: 0 }}>{data.counts.today ? t('pilot.widget.today', { n: data.counts.today }) : t('pilot.widget.none')}</p>
-        )}
-        {recent.length > 0 && (
-          <ul className="pilot-widget__list">
-            {recent.map((a) => (
-              <li key={a.id} className="truncate">
-                <span className="dot" data-status={STATE_TONE[a.state]} aria-hidden="true" /> {a.title}
-              </li>
-            ))}
-          </ul>
-        )}
-        {data.counts.awaiting > 0 && (
-          <Link to="/" className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-            {t('pilot.widget.awaiting', { n: data.counts.awaiting })}
-          </Link>
-        )}
-        {data.counts.failed > 0 && (
-          <Link to="/agents" className="faint" style={{ fontSize: 'var(--text-sm)', color: 'var(--down)' }}>
-            {t('pilot.widget.failed', { n: data.counts.failed })}
-          </Link>
-        )}
-      </div>
-    </section>
   )
 }

@@ -110,6 +110,11 @@ Six sections; `SECTIONS` in `src/lib/routes.ts` is the single list. A section wi
   the Infrastructure badge, and the top bar shows the sum. Compute it with `useAttention()` from `Shell.tsx`; a page
   that shows the same number must use the same hook so the three places agree.
 - Overview's badge counts decisions waiting for the person (`/review` approvals), drawn quiet (not red).
+- Overview is a column of sections from a fixed catalog (`internal/overview`, drawn in `OverviewSections.tsx`): status
+  strip, Needs attention, Waiting for you, machines, services, «Where things live», backups and tasks, pending updates,
+  weather. Each person shows, hides and orders them with «Arrange» (saved per user on the server, «Restore defaults»).
+  The tree and the weather are off by default. Two half-width sections in a row share a line; any other section takes
+  the full width. «Waiting for you» is the only inbox of decisions; there is no Settings page for approvals.
 - Chat is a side panel (`ChatDrawer`), opened from the top bar; it exists only when an AI connection is enabled
   (`/chat/status`). Any «ask the assistant» button follows the same rule.
 - Command palette: Ctrl K, ⌘ K or `/`. Every new page adds itself to the «Go to» list in `CommandPalette.tsx`.
