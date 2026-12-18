@@ -1,0 +1,59 @@
+[
+  {
+    "Id": "b1", "Names": ["/grafana"], "Image": "grafana/grafana", "State": "running",
+    "Labels": {
+      "traefik.enable": "true",
+      "traefik.http.routers.grafana.rule": "Host(`grafana.example.com`)",
+      "traefik.http.routers.grafana.tls": "true",
+      "traefik.http.routers.grafana.middlewares": "authelia@docker",
+      "traefik.http.services.grafana.loadbalancer.server.port": "3000"
+    }
+  },
+  {
+    "Id": "b2", "Names": ["/authelia"], "Image": "authelia/authelia", "State": "running",
+    "Labels": {
+      "traefik.http.middlewares.authelia.forwardauth.address": "http://authelia:9091/api/authz/forward-auth",
+      "traefik.http.routers.authelia.rule": "Host(`auth.example.com`)",
+      "traefik.http.routers.authelia.tls.certresolver": "le",
+      "traefik.http.services.authelia.loadbalancer.server.port": "9091"
+    }
+  },
+  {
+    "Id": "b3", "Names": ["/jellyfin"], "Image": "jellyfin/jellyfin", "State": "running",
+    "Labels": {
+      "traefik.http.routers.jellyfin.rule": "Host(`jellyfin.example.com`) || Host(`cine.example.com`)",
+      "traefik.http.routers.jellyfin.service": "media",
+      "traefik.http.services.media.loadbalancer.server.port": "8096"
+    }
+  },
+  {
+    "Id": "b4", "Names": ["/wiki"], "Image": "example/wiki", "State": "running",
+    "Labels": {
+      "traefik.http.routers.wiki.rule": "Host(`wiki.example.com`)",
+      "traefik.http.routers.wiki.middlewares": "headers@file"
+    }
+  },
+  {
+    "Id": "b5", "Names": ["/multi"], "Image": "example/multi", "State": "running",
+    "Labels": {
+      "traefik.http.routers.www-router.rule": "Host(`www.example.com`)",
+      "traefik.http.routers.www-router.service": "www-service",
+      "traefik.http.services.www-service.loadbalancer.server.port": "8000",
+      "traefik.http.routers.admin-router.rule": "Host(`admin.example.com`)",
+      "traefik.http.routers.admin-router.service": "admin-service",
+      "traefik.http.services.admin-service.loadbalancer.server.port": "9000",
+      "traefik.http.services.admin-service.loadbalancer.server.scheme": "https"
+    }
+  },
+  {
+    "Id": "b6", "Names": ["/hidden"], "Image": "example/hidden", "State": "running",
+    "Labels": {
+      "traefik.enable": "false",
+      "traefik.http.routers.hidden.rule": "Host(`hidden.example.com`)"
+    }
+  },
+  {
+    "Id": "b7", "Names": ["/plain"], "Image": "example/plain", "State": "running",
+    "Labels": {}
+  }
+]

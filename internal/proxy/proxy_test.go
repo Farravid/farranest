@@ -2,11 +2,15 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"testing"
+
+	"github.com/farravid/farranest/internal/dockerapi"
 )
 
 // contractCase is one fixture an adapter must turn into exactly these routes.
@@ -26,6 +30,25 @@ func fixtureFile(kind Kind) func(t *testing.T) Deps {
 			return os.ReadFile(filepath.Join("testdata", string(kind), path))
 		}}
 	}
+}
+
+// containersFixture serves testdata/<kind>/containers.json through Deps.Containers.
+func containersFixture(kind Kind) func(t *testing.T) Deps {
+	return func(t *testing.T) Deps {
+		b, err := os.ReadFile(filepath.Join("testdata", string(kind), "containers.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cs []dockerapi.Container
+		if err := json.Unmarshal(b, &cs); err != nil {
+			t.Fatal(err)
+		}
+		return Deps{Containers: func(context.Context) ([]dockerapi.Container, error) { return cs, nil }}
+	}
+}
+
+func failingContainers(context.Context) ([]dockerapi.Container, error) {
+	return nil, errors.New("docker unreachable")
 }
 
 var contractCases = []contractCase{
