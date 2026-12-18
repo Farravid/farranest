@@ -79,7 +79,10 @@ type Manager struct {
 	PollEvery time.Duration
 	Now       func() time.Time
 
-	mu      sync.Mutex
+	mu sync.Mutex
+	// bg counts the runs and fixes started in the background, so a caller
+	// that closes the database first can wait for them (Wait).
+	bg      sync.WaitGroup
 	startMu sync.Mutex // one run planned at a time: check-then-insert
 	items   map[string]*Item
 	running map[int64]string // runs in progress → their group (groupKey)
@@ -1112,3 +1115,7 @@ func (m *Manager) RegisterReview() {
 		return err
 	})
 }
+
+// Wait blocks until the runs and fixes started in the background have
+// returned. Cancel the context given to Start first.
+func (m *Manager) Wait() { m.bg.Wait() }

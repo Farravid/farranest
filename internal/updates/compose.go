@@ -343,7 +343,9 @@ func (x *exec) startAutoFix() {
 	if x.run.Mode != "compose" || !failed || x.noAutoFix || x.run.Transient || x.run.FixID != 0 || x.run.RevertOf != nil {
 		return
 	}
+	x.m.bg.Add(1)
 	go func() {
+		defer x.m.bg.Done()
 		ctx, cancel := context.WithTimeout(x.m.ctx(), 10*time.Minute)
 		defer cancel()
 		x.m.autoFix(ctx, x.run.ID)

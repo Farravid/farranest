@@ -272,7 +272,9 @@ func setup(t *testing.T, w *world, mut func(*settings.Updates)) (*Manager, *fake
 		AllowedWithoutApproval: versions.AllowedWithoutApproval, Eligible: versions.Eligible, IsDatabase: versions.IsDatabase,
 		Unit: time.Millisecond, PollEvery: 2 * time.Millisecond}
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	// Runs keep writing to the database after the test body returns: stop
+	// and wait for them before st.Close (cleanups run last-in first-out).
+	t.Cleanup(func() { cancel(); m.Wait() })
 	m.mu.Lock()
 	m.init()
 	m.base = ctx

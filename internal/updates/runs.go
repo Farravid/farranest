@@ -584,7 +584,11 @@ func (m *Manager) enqueue(id int64) {
 	}
 	m.mu.Unlock()
 	if !active {
-		go m.drain()
+		m.bg.Add(1)
+		go func() {
+			defer m.bg.Done()
+			m.drain()
+		}()
 	}
 }
 
@@ -638,7 +642,9 @@ func (m *Manager) drain() {
 		m.running[id] = m.keys[id]
 		delete(m.keys, id)
 		m.mu.Unlock()
+		m.bg.Add(1)
 		go func() {
+			defer m.bg.Done()
 			m.execute(ctx, id)
 			m.ended(id)
 			m.drain()
