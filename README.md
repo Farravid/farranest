@@ -37,10 +37,12 @@ You need Linux with Docker and the `compose` plugin (amd64 or arm64).
 git clone https://github.com/Farravid/farranest.git
 cd farranest
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
+chmod 600 secrets/farranest_secret_key.txt
+sudo chown 65532:65532 secrets/farranest_secret_key.txt
 docker compose up -d --build
 ```
 
-Open <http://127.0.0.1:8080> and create the admin account. The compose file publishes Farranest on loopback only; put a reverse proxy with HTTPS in front of it to reach it from other machines. Keep a copy of `secrets/farranest_secret_key.txt`: stored secrets cannot be read without it. The file must stay readable by the container user (65532), so do not `chmod 600` it.
+Open <http://127.0.0.1:8080> and create the admin account. The compose file publishes Farranest on loopback only; put a reverse proxy with HTTPS in front of it to reach it from other machines. Keep a copy of the key (a password manager is fine): stored secrets cannot be read without it. The container runs as user 65532 and reads the file through a bind mount, so that user must own it; `chown` plus `chmod 600` keeps every other user on the host out. After the `chown` you need `sudo` to read it yourself.
 
 To look around first, run the demo, with simulated data and nothing leaving the container:
 
