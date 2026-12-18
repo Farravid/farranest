@@ -104,6 +104,8 @@ function mainArg(call: ChatToolCall) {
   return ''
 }
 
+const BLOCK_ARGS = ['script', 'plan', 'criterio']
+
 function argText(v: unknown) {
   return typeof v === 'string' ? v : JSON.stringify(v)
 }
@@ -113,12 +115,17 @@ function Args({ args }: { args: Record<string, unknown> }) {
   if (!entries.length) return null
   return (
     <dl className="chat-args">
-      {entries.map(([k, v]) => (
-        <Fragment key={k}>
-          <dt>{k}</dt>
-          <dd className="mono">{argText(v)}</dd>
-        </Fragment>
-      ))}
+      {entries.map(([k, v]) => {
+        const text = argText(v)
+        // Scripts keep their line breaks: flattened, a comment line hides the rest.
+        const block = BLOCK_ARGS.includes(k) || /[\r\n]/.test(text)
+        return (
+          <Fragment key={k}>
+            <dt>{k}</dt>
+            <dd className={block ? 'mono chat-args__block' : 'mono'}>{text}</dd>
+          </Fragment>
+        )
+      })}
     </dl>
   )
 }

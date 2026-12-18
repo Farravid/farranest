@@ -917,10 +917,13 @@ func summarize(tool string, res mcp.Result) string {
 // reads them. The model's own words never reach the card.
 func describe(d mcp.Def, args map[string]any) string {
 	keys := make([]string, 0, len(args))
-	for k := range args {
-		if k != "idempotencyKey" {
-			keys = append(keys, k)
+	for k, v := range args {
+		// A script squeezed into one line hides what it does; the card shows
+		// these whole, with their line breaks, under the description.
+		if s, _ := v.(string); k == "idempotencyKey" || blockArgs[k] || strings.ContainsAny(s, "\r\n") {
+			continue
 		}
+		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	var parts []string
@@ -950,6 +953,8 @@ func describe(d mcp.Def, args map[string]any) string {
 	}
 	return desc
 }
+
+var blockArgs = map[string]bool{"script": true, "plan": true, "criterio": true}
 
 var argLabels = map[string]string{
 	"unit": "unit", "machineId": "machine", "monitorId": "monitor", "monitorIds": "monitors",

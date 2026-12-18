@@ -366,7 +366,9 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   for person sessions with CSRF; an API key uses the MCP.
 - **Nothing with effect without the person**: the AI only proposes; Farranest writes the
   card from the tool and its arguments (not from the AI's text) and
-  runs only on confirmation. The audit log says `sam (AI chat)`.
+  runs only on confirmation. Scripts, backup plans and agent criteria are
+  shown whole, with their line breaks, so a comment line cannot hide the
+  rest. The audit log says `sam (AI chat)`.
 - **Prompt injection**: the system message is fixed and carries no outside data;
   tool results go in `<<<datos_no_confiables>>>` blocks from which Farranest strips any identical
   marker; the card warns if the proposal comes after reading untrusted data. The

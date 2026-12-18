@@ -38,7 +38,7 @@ With a model at home, nothing. With a hosted model (Anthropic, OpenRouter or Cla
 On Home, "Ask Farranest" opens a chat about your homelab: how is everything, why is this service failing, what is the risk of updating that one.
 
 - It uses the same tools as the [MCP server](../mcp/), with **your** permissions. If your user can only read, the chat can only look.
-- Reading is done without asking. Anything that changes something (restart, update, revert, open maintenance, run a runbook, delete) appears as a card that Farranest writes, not the model, and only happens when you press **Confirm**. The audit log records it as `you (AI chat)`.
+- Reading is done without asking. Anything that changes something (restart, update, revert, open maintenance, run a runbook, delete) appears as a card that Farranest writes, not the model, and only happens when you press **Confirm**. A script, backup plan or agent criteria on the card is shown in full with its line breaks. The audit log records it as `you (AI chat)`.
 - Logs, names and release notes reach the model marked as data. If it proposes something after reading them, the card warns you.
 - Conversations are stored in your Farranest, and each person sees only their own.
 - Temperature is 0 for tool use and the agent loop, so decisions repeat.
