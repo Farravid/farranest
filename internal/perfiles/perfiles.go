@@ -174,7 +174,7 @@ var All = []Profile{
 				MaxTokens: 900, Timeout: 4 * time.Minute, file: "despues", Tools: afterTools},
 			{ID: "arreglo", Title: "Fix after a failure",
 				When:      "After a failed and rolled-back update, or when \"Propose fix\" is requested.",
-				Output:    "A proposal (explanation, confidence and changes) that Farranest validates against the files. It applies on its own only if it just adds environment variables; otherwise a person reviews it.",
+				Output:    "A proposal (explanation, confidence and changes) that Farranest validates against the files. It never applies on its own: a person reviews and applies it.",
 				MaxTokens: 1500, Timeout: 2 * time.Minute, Tools: []string{"get_update", "container_logs"}},
 			{ID: "sistema-antes", Title: "System: before",
 				When:      "About 3 h before the next run of each system update task (apt).",

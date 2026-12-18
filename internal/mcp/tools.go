@@ -701,14 +701,14 @@ var Tools = []tool{
 			return call{Method: "POST", Path: "/api/v1/updates/runs/" + id(a, "runId") + "/revert"}
 		}},
 	{Name: "propose_update_fix", Title: "Propose a fix for an update", Scopes: update, Effect: true,
-		Description: "For an update that failed and was rolled back (status failed or reverted, compose in a git repository): Farranest's AI proposes a change to the compose or the .env with its explanation. It changes nothing: it leaves a proposal with its diff (secret values appear as ‹hidden›) that is opened as a PR with open_fix_pr. It can take a minute.",
+		Description: "For an update that failed and was rolled back (status failed or reverted, compose in a git repository): Farranest's AI proposes a change to the compose or the .env with its explanation. It changes nothing: it leaves a proposal with its diff (secret values appear as ‹hidden›) that is opened as a PR with open_fix_pr (or, with the compose on the host, applied once a person approves it). It can take a minute.",
 		Params:      []param{{Name: "runId", Type: "integer", Desc: "Id of the failed update (from get_update or list_updates).", Required: true, Min: 1}},
 		Untrusted:   []string{"$.files[*].diff[*].text", "$.error"},
 		Build: func(a args) call {
 			return call{Method: "POST", Path: "/api/v1/updates/runs/" + id(a, "runId") + "/fix"}
 		}},
 	{Name: "open_fix_pr", Title: "Open the fix as a PR", Scopes: update, Effect: true,
-		Description: "Opens a pull request in the git repository with a fix proposal (from propose_update_fix): never a direct commit or a merge; a person merges it. When merged, Farranest deploys it, verifies it and rolls it back if it fails again. If the version is major and the AI does not consider it safe, it returns 202 with an approval pending from a person.",
+		Description: "Opens a pull request in the git repository with a fix proposal (from propose_update_fix): never a direct commit or a merge; a person merges it. When merged, Farranest deploys it, verifies it and rolls it back if it fails again. If the compose is on the host (not in git), or the version is major and the AI does not consider it safe, it returns 202 with an approval pending from a person.",
 		Params:      []param{{Name: "fixId", Type: "integer", Desc: "Proposal id.", Required: true, Min: 1}},
 		Untrusted:   []string{"$.files[*].diff[*].text", "$.error"},
 		Build: func(a args) call {

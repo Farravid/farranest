@@ -153,6 +153,12 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 		who = s.describeTask(ctx, rt.OperationID, id, r, body)
 	case "agentsUpdate", "agentsRestore":
 		who = s.describeAgent(ctx, rt.OperationID, r, body)
+	case "updateFixPR":
+		if s.Updates != nil {
+			if f, err := s.Updates.GetFix(ctx, id); err == nil {
+				who = fmt.Sprintf("apply the fix the AI proposes for \"%s\"", f.ContainerID)
+			}
+		}
 	case "dockerPrune":
 		var in struct {
 			What string `json:"what"`

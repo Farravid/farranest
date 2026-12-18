@@ -270,6 +270,7 @@ func init() {
 		"original criterion":                        "criterio original",
 		"port %d is not a web port":                 "el puerto %d no es de una web",
 		"prune unused Docker images":                "podar las imágenes de Docker sin usar",
+		"apply the fix the AI proposes for \"%s\"":  "aplicar el arreglo que propone la IA para «%s»",
 		"remove the service \"%s\" from Home":       "quitar el servicio «%s» de Inicio",
 		"restart unit %s":                           "restart unidad %s",
 		"restore the task \"%s\" from %s to version %s, script included": "devolver la tarea «%s» de %s a la versión %s, script incluido",

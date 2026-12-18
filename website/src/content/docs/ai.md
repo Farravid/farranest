@@ -46,7 +46,7 @@ On Home, "Ask Farranest" opens a chat about your homelab: how is everything, why
 ## Update assistant
 
 - **Ask the AI** on an update opens the chat with a question about its risk. The model reads the release notes.
-- When an update **fails and is reverted**, **Propose a fix** asks the model for a change to the compose file or `.env` in your repository. Secret values are masked before they go out, and the model can only add new variables, not change ones it has not seen. It is always opened as a **pull request**, which you merge. Farranest then deploys, verifies and reverts if needed, like any update.
+- When an update **fails and is reverted**, **Propose a fix** asks the model for a change to the compose file or `.env` in your repository. Secret values are masked before they go out, and the model can only add new variables, not change ones it has not seen. When the compose file is in a repository, the fix is opened as a **pull request**, which you merge. When the compose file lives on the host, the fix waits for you to apply it from the update page; an API key that asks to apply it gets a pending approval that shows the diff. Farranest never applies a fix from the model on its own, even one that only adds environment variables, because a variable such as `DOCKER_MODS` or `LD_PRELOAD` can run code in the container. After you merge or apply it, Farranest deploys, verifies and reverts if needed, like any update.
 
 ## Test your model
 

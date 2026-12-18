@@ -1185,14 +1185,16 @@ corre: si la versión nueva ya arrancó, se queda como arriba; si no, el compose
 vuelve a como estaba (si no, el siguiente `docker compose up` subiría la nueva
 sin verificar); si no llegó a escribirse, falla sin tocar nada.
 
-El arreglo de la IA (compose o `.env`, con los secretos tapados) **se aplica
-solo**, con la misma verificación, siempre que solo cambie variables de entorno (`environment:` del
-servicio y variables nuevas de un `env_file`). La IA ha leído texto no confiable
-(logs, notas de versión): un arreglo que añade un volumen, `privileged`, una
-capacidad, otra red o un `env_file` se queda como propuesta y se avisa a la
-persona. También uno que toque el `.env` de la carpeta del proyecto: de ahí
-saca `docker compose` las `${VARIABLES}` del compose, así que una variable nueva
-(`UPLOAD_LOCATION=/`) cambia un volumen sin cambiar el compose. En un `.env` la
+El arreglo de la IA (compose o `.env`, con los secretos tapados) **nunca se
+aplica solo**: se queda como propuesta y se avisa a la persona, que lo revisa
+y lo aplica desde la actualización (con la misma verificación). La IA ha leído
+texto no confiable (logs, notas de versión), y hasta una variable nueva cambia
+lo que corre: `DOCKER_MODS` descarga código en las imágenes de linuxserver,
+`LD_PRELOAD` o `NODE_OPTIONS` cargan otro código, y una variable del `.env` de
+la carpeta del proyecto cambia las `${VARIABLES}` del compose
+(`UPLOAD_LOCATION=/` cambia un volumen). Una clave de API que pide aplicar un
+arreglo en el compose del host recibe una aprobación pendiente con el diff;
+solo una persona lo aplica. En un `.env` la
 IA solo añade variables nuevas (`env`); una edición libre (`edits`) de un `.env`
 se rechaza, porque podría repetir una clave cuyo valor no ha visto y en un
 `.env` gana la última. Si el arreglo también falla, se revierte y queda para una persona:

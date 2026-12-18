@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -261,6 +262,26 @@ func (s *Server) updateFixPR(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	writeJSON(w, 200, fix)
+}
+
+// fixApprovalDetail is the diff a person approves: the AI wrote it after
+// reading untrusted text, so the approval shows every line it changes.
+func (s *Server) fixApprovalDetail(ctx context.Context, r *http.Request) string {
+	if s.Updates == nil {
+		return ""
+	}
+	f, err := s.Updates.GetFix(ctx, fixPathID(r))
+	if err != nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, file := range f.Files {
+		b.WriteString(file.Path + "\n")
+		for _, l := range file.Diff {
+			b.WriteString(l.Op + " " + l.Text + "\n")
+		}
+	}
+	return b.String()
 }
 
 func (s *Server) updateFixDiscard(w http.ResponseWriter, r *http.Request, c *req) {

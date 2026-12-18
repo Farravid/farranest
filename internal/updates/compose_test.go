@@ -250,24 +250,44 @@ func TestComposeUpdateChangesTheHostFile(t *testing.T) {
 }
 
 // A version change that fails stays on the new version (it may have migrated
-// its data) and the AI's fix goes forward from there.
-func TestComposeFailureKeepsNewThenAIFixApplies(t *testing.T) {
+// its data). The AI's fix goes forward from there, but only when a person
+// applies it: it never runs alone.
+func TestComposeFailureKeepsNewThenAIFixWaitsForAPerson(t *testing.T) {
 	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
 	h.needsCache = true
 	m.Fixer = &fakeFixer{ans: hostAnswer}
-	m.Check(context.Background())
-	runs := runsOf(t, m, 2)
-	if len(runs) != 2 {
-		t.Fatalf("want the update and the fix: %+v", runs)
-	}
-	upd1, fix := runs[0], runs[1]
+	ctx := context.Background()
+	m.Check(ctx)
+	runs := runsOf(t, m, 1)
+	upd1 := runs[0]
 	if upd1.State != RFailed || !upd1.KeptNew || upd1.Mode != "compose" || upd1.Diagnosis == nil || !strings.Contains(*upd1.Diagnosis, "snapshot") {
 		t.Fatalf("update: %+v", upd1)
 	}
-	if fix.FixID == 0 || fix.Mode != "compose" || fix.State != RSucceeded || fix.Actor != "Farranest (IA)" {
+	f := waitFix(t, m, upd1.ID)
+	time.Sleep(50 * time.Millisecond)
+	if f.State != FixProposed {
+		t.Fatalf("fix: %+v", f)
+	}
+	if rs, _ := m.Runs(ctx, "", 50); len(rs) != 1 {
+		t.Fatalf("the AI's fix must not run alone: %d runs", len(rs))
+	}
+	found := false
+	for _, n := range h.notices(2) {
+		found = found || n.Kind == "update.fix"
+	}
+	if !found {
+		t.Error("the person must be told")
+	}
+
+	if _, err := m.OpenFixPR(ctx, f.ID, Actor{Name: "sam", Kind: "user"}, true); err != nil {
+		t.Fatal(err)
+	}
+	runs = runsOf(t, m, 2)
+	fix := runs[1]
+	if fix.FixID == 0 || fix.Mode != "compose" || fix.State != RSucceeded || fix.Actor != "sam" {
 		t.Fatalf("fix run: %+v", fix)
 	}
-	if f, _ := m.GetFix(context.Background(), fix.FixID); f.State != FixApplied {
+	if f, _ := m.GetFix(ctx, fix.FixID); f.State != FixApplied {
 		t.Fatalf("fix state: %s", f.State)
 	}
 	h.mu.Lock()
@@ -285,16 +305,80 @@ func TestComposeFailureKeepsNewThenAIFixApplies(t *testing.T) {
 	}
 }
 
+// A new variable can run code in the container (DOCKER_MODS in linuxserver
+// images, LD_PRELOAD, NODE_OPTIONS): a fix that only adds variables waits for a
+// person like any other.
+func TestComposeAIFixOnlyVariablesWaitsForAPerson(t *testing.T) {
+	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
+	h.needsCache = true
+	m.Fixer = &fakeFixer{ans: upd.FixAnswer{Explanation: "x", Confidence: "high",
+		Env: []upd.FixEnv{{File: "/opt/appdata/app/app.env", Key: "DOCKER_MODS", Value: "ghcr.io/example/mod"}}}}
+	m.Check(context.Background())
+	runsOf(t, m, 1)
+	f := waitFix(t, m, 1)
+	time.Sleep(50 * time.Millisecond)
+	if f.State != FixProposed {
+		t.Fatalf("fix: %+v", f)
+	}
+	if rs, _ := m.Runs(context.Background(), "", 50); len(rs) != 1 {
+		t.Fatalf("a variables-only fix must not run alone: %d runs", len(rs))
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.files["/opt/appdata/app/app.env"] != testEnv {
+		t.Fatalf("env: %q", h.files["/opt/appdata/app/app.env"])
+	}
+}
+
+// An API key (an AI agent that read hostile logs, or a stolen key) can't
+// write a host compose: there is no PR for a person to read first.
+func TestHostFixByKeyNeedsApproval(t *testing.T) {
+	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
+	h.needsCache = true
+	risky := hostAnswer
+	risky.Edits = []upd.FixEdit{{File: hostCompose, Find: "    env_file:", Replace: "    privileged: true\n    env_file:"}}
+	m.Fixer = &fakeFixer{ans: risky}
+	ctx := context.Background()
+	m.Check(ctx)
+	runsOf(t, m, 1)
+	f := waitFix(t, m, 1)
+	h.mu.Lock()
+	before, saved := h.files[hostCompose], len(h.saved)
+	h.mu.Unlock()
+	var ae *ApplyError
+	if _, err := m.OpenFixPR(ctx, f.ID, Actor{Name: "key:hermes", Kind: "apikey"}, false); !errors.As(err, &ae) || ae.Code != "approval_required" {
+		t.Fatalf("a key applying a host fix: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if rs, _ := m.Runs(ctx, "", 50); len(rs) != 1 {
+		t.Fatalf("no run may start: %d runs", len(rs))
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.files[hostCompose] != before || len(h.saved) != saved {
+		t.Fatalf("the compose was written: %s", h.files[hostCompose])
+	}
+	if got, _ := m.GetFix(ctx, f.ID); got.State != FixProposed {
+		t.Fatalf("fix state: %s", got.State)
+	}
+}
+
 func TestComposeFixThatFailsIsRevertedOnce(t *testing.T) {
 	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
 	h.needsCache = true
 	bad := hostAnswer
 	bad.Edits = []upd.FixEdit{{File: hostCompose, Find: "      MODE: prod", Replace: "      MODE: debug"}}
 	m.Fixer = &fakeFixer{ans: bad}
-	m.Check(context.Background())
+	ctx := context.Background()
+	m.Check(ctx)
+	runsOf(t, m, 1)
+	f := waitFix(t, m, 1)
+	if _, err := m.OpenFixPR(ctx, f.ID, Actor{Name: "sam", Kind: "user"}, true); err != nil {
+		t.Fatal(err)
+	}
 	runs := runsOf(t, m, 2)
 	time.Sleep(50 * time.Millisecond) // no third run may start
-	if rs, _ := m.Runs(context.Background(), "", 50); len(rs) != 2 {
+	if rs, _ := m.Runs(ctx, "", 50); len(rs) != 2 {
 		t.Fatalf("only one fix is tried: %d runs", len(rs))
 	}
 	if runs[1].FixID == 0 || runs[1].State != RReverted {
@@ -344,32 +428,6 @@ func TestNetworkProviderNeverUpdatesAlone(t *testing.T) {
 	it, _, _ := m.Item(ctx, "1:app")
 	if it.Strategy.Auto != "none" || it.State != StAvailable || it.Source != "compose" || !strings.Contains(it.Strategy.Reason, "qbittorrent") {
 		t.Fatalf("%+v", it)
-	}
-}
-
-func TestOnlyEnvChanges(t *testing.T) {
-	base := "services:\n  app:\n    image: acme/app:1.2.3\n    environment:\n      MODE: prod\n  db:\n    image: postgres:16\n"
-	ok := []string{
-		strings.Replace(base, "MODE: prod", "MODE: prod\n      CACHE_DIR: /data", 1),
-		strings.Replace(base, "acme/app:1.2.3", "acme/app:1.2.4", 1),
-	}
-	bad := []string{
-		strings.Replace(base, "    environment:", "    volumes:\n      - /:/host\n    environment:", 1),
-		strings.Replace(base, "    environment:", "    privileged: true\n    environment:", 1),
-		strings.Replace(base, "    environment:", "    env_file: /etc/shadow\n    environment:", 1),
-		strings.Replace(base, "postgres:16", "postgres:17", 1),
-		base + "volumes:\n  x: {}\n",
-		"no es: [yaml",
-	}
-	for _, a := range ok {
-		if !onlyEnvChanges(base, a, "app") {
-			t.Errorf("should be allowed:\n%s", a)
-		}
-	}
-	for _, a := range bad {
-		if onlyEnvChanges(base, a, "app") {
-			t.Errorf("should need a person:\n%s", a)
-		}
 	}
 }
 
