@@ -775,6 +775,11 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 			default:
 				// The compose may say the new version while the old one
 				// runs: the next docker compose up would bring it unverified.
+				if cur.Tag != run.To.Tag {
+					// The new version never ran and the old one kept
+					// writing: putting the copy back would lose that.
+					x.forgetSnapshot(ctx)
+				}
 				x.revertCompose(ctx, why)
 			}
 			x.end(ctx)

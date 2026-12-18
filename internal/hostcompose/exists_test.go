@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+
+	"github.com/farravid/farranest/internal/upd"
 )
 
 // The agent answers a missing file with the os error; anything else is not
@@ -29,6 +31,20 @@ func TestExists(t *testing.T) {
 		ok, err := c.Exists(context.Background(), 1, p)
 		if ok != want[0] || (err == nil) != want[1] {
 			t.Errorf("%s: %v %v", p, ok, err)
+		}
+	}
+}
+
+// The agent drops its copy when a write fails, so no copy means nothing was
+// written: going back has nothing to do. Any other error is still one.
+func TestRestoreWithoutCopyIsNothingToDo(t *testing.T) {
+	for msg, ok := range map[string]bool{
+		"there is no saved copy with id run-7":                                 true,
+		"/srv/a/compose.yaml has changed since Farranest wrote it: left alone": false,
+	} {
+		c := Client{Call: func(context.Context, int64, string, any) (json.RawMessage, error) { return nil, errors.New(msg) }}
+		if err := c.Restore(context.Background(), upd.HostEdit{ID: "run-7", MachineID: 1}); (err == nil) != ok {
+			t.Errorf("%s: %v", msg, err)
 		}
 	}
 }

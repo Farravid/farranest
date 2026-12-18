@@ -2,6 +2,8 @@ package updates
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -135,11 +137,28 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 		msg = fmt.Sprintf("%s:%d now says %s", loc.Path, line, x.run.To.Tag)
 	}
 	if len(files) > 0 {
+		// Saved before writing: when the agent's reply is lost or the hub
+		// dies, the agent may have written the files all the same, and only
+		// the edit's id lets Farranest put them back.
+		after := map[string]string{}
+		for _, f := range files {
+			sum := sha256.Sum256(f.Content)
+			after[f.Path] = hex.EncodeToString(sum[:])
+		}
+		x.run.HostEdit = &upd.HostEdit{ID: x.editID(), MachineID: loc.MachineID, After: after}
+		x.m.saveRun(ctx, x.run)
 		e, err := h.WriteFiles(ctx, loc.MachineID, x.editID(), files)
 		if err != nil {
 			x.step("compose", "failed", err.Error())
 			x.run.Transient = upd.Transient(err)
 			x.forgetSnapshot(ctx)
+			if rerr := h.Restore(ctx, *x.run.HostEdit); rerr != nil {
+				x.revertFailed(ctx, fmt.Sprintf("Could not write the compose file: %s", err),
+					fmt.Sprintf("the compose file may already say %s and could not be put back: %s", x.run.To.Tag, rerr))
+				return false
+			}
+			x.forgetHostEdit(ctx)
+			x.run.HostEdit = nil
 			x.fail(ctx, fmt.Sprintf("Could not write the compose file (nothing was changed): %s", err))
 			return false
 		}

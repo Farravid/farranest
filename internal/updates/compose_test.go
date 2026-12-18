@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,7 @@ type hostWorld struct {
 	upFails    bool   // docker compose can't bring the new version up
 	upErr      string // the message of that failure (default: pull access denied)
 	offline    bool   // the machine's agent isn't connected
+	replyLost  bool   // compose.write writes, but its answer never arrives
 
 	ups      []string
 	forgets  int
@@ -107,6 +109,9 @@ func (h *hostWorld) WriteFiles(_ context.Context, machine int64, id string, file
 		e.After[f.Path] = hexsum(string(f.Content))
 	}
 	h.saved[id] = old
+	if h.replyLost {
+		return upd.HostEdit{}, errors.New("the agent of machine 1 did not answer")
+	}
 	return e, nil
 }
 
@@ -492,6 +497,45 @@ func TestComposeResumeBeforeTheNewVersionRanGoesBack(t *testing.T) {
 	}
 }
 
+// The hub died after the copy and the compose write but before Up: the old
+// version kept running and writing its data, which the copy must not undo.
+func TestComposeResumeBeforeTheNewVersionRanKeepsTheData(t *testing.T) {
+	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
+	m.DefaultAuto = "none"
+	ctx := context.Background()
+	m.Check(ctx)
+	hl, err := h.Locate(ctx, 1, "app", "/opt/appdata/app", []string{hostCompose}, "app", "acme/app:1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := h.Snapshot(ctx, *hl, "run-1", maxSnapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := h.ReadFile(ctx, 1, hostCompose)
+	edited := strings.Replace(testCompose, "acme/app:1.2.3", "acme/app:1.3.0", 1)
+	e, err := h.WriteFiles(ctx, 1, "run-1", []upd.RepoFile{{Path: hostCompose, Content: []byte(edited), SHA: f.SHA}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := &Run{ContainerID: "1:app", Name: "app", From: Version{Tag: "1.2.3"}, To: Version{Tag: "1.3.0"}, Mode: "compose", Actor: "sistema",
+		ActorKind: "system", ChangeKind: "minor", State: RApplying, StartedAt: time.Now(), HostLoc: hl, HostEdit: &e, Snapshot: &snap,
+		Steps: []Step{{Name: "backup", Status: "ok"}, {Name: "compose", Status: "ok"}, {Name: "deploy", Status: "running"}, {Name: "verify", Status: "pending"}, {Name: "notify", Status: "pending"}}}
+	if err := m.saveRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	m.enqueue(run.ID)
+	got := waitRun(t, m, run.ID)
+	if got.State != RReverted || got.Snapshot != nil {
+		t.Fatalf("%+v", got)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if slices.ContainsFunc(h.snapLog, func(l string) bool { return strings.HasPrefix(l, "restore") }) || h.files[hostCompose] != testCompose {
+		t.Fatalf("log %v compose %s", h.snapLog, h.files[hostCompose])
+	}
+}
+
 // docker compose pull takes what the tag points to when it runs: if the tag
 // moved since the check, that image was never assessed nor is old enough,
 // so nothing changes.
@@ -683,6 +727,23 @@ func TestComposeUpFailureGoesBack(t *testing.T) {
 	defer h.mu.Unlock()
 	if h.files[hostCompose] != testCompose || h.restores != 1 {
 		t.Fatalf("compose: %s", h.files[hostCompose])
+	}
+}
+
+// The agent wrote the new tag but its answer was lost: the compose is put
+// back, or the next docker compose up would bring an unverified version.
+func TestComposeWriteLostReplyIsRestored(t *testing.T) {
+	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
+	h.replyLost = true
+	m.Check(context.Background())
+	runs := runsOf(t, m, 1)
+	if runs[0].State != RFailed || runs[0].HostEdit != nil {
+		t.Fatalf("%+v", runs[0])
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.files[hostCompose] != testCompose || h.restores != 1 {
+		t.Fatalf("restores %d compose: %s", h.restores, h.files[hostCompose])
 	}
 }
 

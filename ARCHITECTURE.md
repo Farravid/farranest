@@ -1169,7 +1169,9 @@ mismo poder que tenía el actualizador al que sustituye.
 `compose.write` escribe solo si cada fichero sigue con el sha256 con el que se
 leyó, guarda el contenido anterior en `stateDir/compose/run-<id>/` y escribe en
 el sitio (dueño, permisos y ACL no cambian). `compose.restore` no pisa un
-fichero que alguien haya cambiado después.
+fichero que alguien haya cambiado después. El hub guarda el id de la edición
+antes de pedir `compose.write`: si la respuesta se pierde, pide
+`compose.restore` (sin copia guardada, el agente no llegó a escribir nada).
 
 **Si falla tras cambiar de versión, no vuelve atrás**: la versión nueva ya ha
 arrancado y puede haber migrado sus datos, y la imagen vieja sobre datos
@@ -1183,7 +1185,8 @@ logs y la app está sana, solo avisa: la IA no cambia una app que funciona.
 Si Farranest se reinicia a mitad (durante un `pull` largo, por ejemplo), mira qué
 corre: si la versión nueva ya arrancó, se queda como arriba; si no, el compose
 vuelve a como estaba (si no, el siguiente `docker compose up` subiría la nueva
-sin verificar); si no llegó a escribirse, falla sin tocar nada.
+sin verificar) y la copia de los datos se descarta sin restaurarla, porque la
+versión vieja siguió escribiendo; si no llegó a escribirse, falla sin tocar nada.
 
 El arreglo de la IA (compose o `.env`, con los secretos tapados) **nunca se
 aplica solo**: se queda como propuesta y se avisa a la persona, que lo revisa
