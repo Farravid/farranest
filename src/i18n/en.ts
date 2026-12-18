@@ -64,7 +64,7 @@ export const en: Record<keyof typeof es, string> = {
   'toast.undoFailed': 'Couldn’t undo. Check the audit log.',
 
   'palette.title': 'Command palette',
-  'palette.trigger': 'Search or run…',
+  'palette.trigger': 'Search or jump to',
   'palette.placeholder': 'Search services, monitors, settings or actions',
   'palette.services': 'Services',
   'palette.monitors': 'Monitors',

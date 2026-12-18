@@ -762,7 +762,7 @@ kbd {
 }
 .nav__count[data-tone='alert'] {
   color: var(--down);
-  font-weight: 700;
+  font-weight: 600;
 }
 .nav__count + .nav__count {
   margin-left: 6px;

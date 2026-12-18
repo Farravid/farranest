@@ -62,7 +62,7 @@ export const es = {
   'toast.undoFailed': 'No se ha podido deshacer. Revisa la auditoría.',
 
   'palette.title': 'Paleta de comandos',
-  'palette.trigger': 'Buscar o ejecutar…',
+  'palette.trigger': 'Buscar o ir a',
   'palette.placeholder': 'Busca servicios, monitores, ajustes o acciones',
   'palette.services': 'Servicios',
   'palette.monitors': 'Monitores',
