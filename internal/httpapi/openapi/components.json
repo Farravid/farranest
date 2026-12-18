@@ -7935,5 +7935,101 @@
         }
       }
     }
+  },
+  "KumaNote": {
+    "type": "object",
+    "required": [
+      "code"
+    ],
+    "properties": {
+      "code": {
+        "type": "string"
+      },
+      "value": {
+        "type": "string"
+      }
+    }
+  },
+  "KumaItem": {
+    "type": "object",
+    "required": [
+      "kumaId",
+      "name",
+      "kind",
+      "action",
+      "notes"
+    ],
+    "properties": {
+      "kumaId": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string",
+        "description": "From the uploaded file: untrusted"
+      },
+      "kind": {
+        "type": "string",
+        "description": "Kuma monitor type, notification provider or maintenance strategy"
+      },
+      "as": {
+        "type": "string",
+        "description": "What it becomes: monitor type, shoutrrr service or window recurrence"
+      },
+      "target": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "create",
+          "skip"
+        ]
+      },
+      "reason": {
+        "type": "string",
+        "description": "Why it is skipped (a code)"
+      },
+      "notes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/KumaNote"
+        }
+      },
+      "id": {
+        "description": "After the import: monitor id (integer), channel id (string) or window id (integer)"
+      }
+    }
+  },
+  "KumaReport": {
+    "type": "object",
+    "required": [
+      "applied",
+      "monitors",
+      "notifications",
+      "maintenance"
+    ],
+    "properties": {
+      "applied": {
+        "type": "boolean"
+      },
+      "monitors": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/KumaItem"
+        }
+      },
+      "notifications": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/KumaItem"
+        }
+      },
+      "maintenance": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/KumaItem"
+        }
+      }
+    }
   }
 }

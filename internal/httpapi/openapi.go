@@ -84,7 +84,10 @@ func (s *Server) OpenAPI() map[string]any {
 				map[string]any{"name": "Idempotency-Key", "in": "header", "schema": map[string]string{"type": "string"}})
 			responses["429"] = errResp("Three attempts already made for that incident: a person was alerted")
 		}
-		if rt.Request != "" {
+		if rt.Upload {
+			file := map[string]any{"type": "object", "required": []string{"file"}, "properties": map[string]any{"file": map[string]string{"type": "string", "format": "binary"}}}
+			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"multipart/form-data": map[string]any{"schema": file}}}
+		} else if rt.Request != "" {
 			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": schemaRef(rt.Request)}}}
 		}
 		if params != nil {

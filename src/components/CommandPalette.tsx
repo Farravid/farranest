@@ -159,6 +159,7 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
       ['/settings/discovery', Radar, t('settings.discovery'), 'docker systemd proxy caddy traefik nginx'],
       ['/settings/scanner', Network, t('settings.network'), 'subredes subnets scanner'],
       ['/settings/update-policy', Settings, t('settings.updates'), 'git forgejo ventana window'],
+      ['/settings/import', Settings, t('settings.import'), 'uptime kuma importar import migrar migrate'],
       ['/settings/users', Settings, t('settings.access'), 'oidc usuarios users proxy'],
       ['/settings/outbound', Globe, t('settings.outbound'), 'airgap aislado'],
       ['/settings/audit', Settings, t('settings.audit'), 'log registro'],

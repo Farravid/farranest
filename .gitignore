@@ -6,6 +6,8 @@ node_modules/
 !/dist/.gitkeep
 secrets/*.txt
 *.db
+# The Uptime Kuma importer's test database.
+!internal/kumaimport/testdata/*.db
 *.db-wal
 *.db-shm
 tsconfig.tsbuildinfo

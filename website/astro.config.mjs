@@ -34,6 +34,7 @@ export default defineConfig({
             { slug: 'introduction' },
             { slug: 'install' },
             { slug: 'configuration' },
+            { slug: 'migrate-uptime-kuma' },
           ],
         },
         {

@@ -4,6 +4,7 @@ import {
   Bell,
   Bot,
   Globe,
+  FileUp,
   History,
   KeyRound,
   CloudSun,
@@ -49,6 +50,7 @@ import { useSession } from '../session'
 import { UpdatesSettingsSection } from './SettingsUpdatePolicy'
 import { ApiAndMcp, McpSnippets } from './SettingsApi'
 import { AiSection } from './AiConnections'
+import { ImportSection } from './SettingsImport'
 import { Block, FormSkeleton, Row, SaveFoot, SectionHead, UnitInput, same } from './settingsKit'
 
 type Group = 'personal' | 'monitoring' | 'security' | 'developers'
@@ -65,6 +67,7 @@ const SECTIONS: { id: string; group: Group; icon: typeof Bell; key: Key; admin?:
   { id: 'scanner', group: 'monitoring', icon: Network, key: 'settings.network', admin: true },
   { id: 'update-policy', group: 'monitoring', icon: ArrowUpCircle, key: 'settings.updates', admin: true },
   { id: 'ai', group: 'monitoring', icon: Bot, key: 'settings.ai', admin: true },
+  { id: 'import', group: 'monitoring', icon: FileUp, key: 'settings.import', admin: true },
   { id: 'users', group: 'security', icon: ShieldCheck, key: 'settings.access', admin: true },
   { id: 'outbound', group: 'security', icon: Globe, key: 'settings.outbound' },
   { id: 'audit', group: 'security', icon: History, key: 'settings.audit' },
@@ -88,6 +91,7 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
     users: <Access />,
     outbound: <OutboundSection />,
     ai: <AiSection />,
+    import: <ImportSection />,
     'api-keys': <ApiKeys />,
     developers: <ApiAndMcp />,
     audit: <Audit />,
