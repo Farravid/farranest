@@ -1,0 +1,13 @@
+node_modules/
+# dist/ holds the built UI. dist/.gitkeep is tracked so `go build` and
+# `go vet` work in a fresh clone (go:embed all:dist needs one file); Vite
+# empties dist/ on every build and copies public/.gitkeep back.
+/dist/*
+!/dist/.gitkeep
+secrets/*.txt
+*.db
+*.db-wal
+*.db-shm
+tsconfig.tsbuildinfo
+*.local.json
+.archify/
