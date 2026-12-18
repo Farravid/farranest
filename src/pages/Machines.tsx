@@ -1,35 +1,13 @@
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Box,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  Cpu,
-  HardDrive,
-  Laptop,
-  Monitor as MonitorIcon,
-  MoreHorizontal,
-  Pause,
-  Play,
-  Plus,
-  RotateCw,
-  ScrollText,
-  Search,
-  Server,
-  Square,
-  X,
-} from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, Copy, HardDrive, Info, Pause, Play, Plus, RotateCw, ScrollText, Search, Server, Square, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { act, api, ApiError, stream } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
-import type { Container, Enrollment, Gpu, Machine, MetricSeries, Power, Range, SmartDisk, SmartView, Status, Threshold, Unit } from '../api/types'
-import { SeriesChart, Sparkline } from '../components/charts'
+import type { Container, Enrollment, Gpu, Incident, Machine, MetricSeries, Power, Range, SmartDisk, SmartView, Status, Threshold, Unit } from '../api/types'
+import { SeriesChart } from '../components/charts'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Segmented, Skeleton, StatusBadge, StatusDot, Switch } from '../components/ui'
+import { EmptyState, ErrorState, LiveDot, PageHeader, Segmented, Skeleton, StatusBadge, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
-import { Link } from '../lib/router'
+import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
 
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v)} %`)
@@ -45,7 +23,14 @@ export function Meter({ label, value, detail }: { label: string; value: number |
           {value == null ? t('machine.noReading') : pct(value)}
         </span>
       </div>
-      <div className="meter__bar" role="meter" aria-label={label} aria-valuenow={value == null ? undefined : Math.round(value)} aria-valuemin={0} aria-valuemax={100}>
+      <div
+        className="meter__bar"
+        role="meter"
+        aria-label={label}
+        aria-valuenow={value == null ? undefined : Math.round(value)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
         {value != null && <div className="meter__fill" data-level={level} style={{ width: `${Math.min(100, value)}%` }} />}
       </div>
     </div>
@@ -67,19 +52,72 @@ export function machineLine(m: Machine, t: (k: Key, v?: Record<string, string | 
 
 // ---------------- List ----------------
 
+/** Open incidents that belong to a machine: its own check, and thresholds and disks, which the server names «<machine> · …». */
+export function machineIncidents(m: Machine, incidents: Incident[] | undefined) {
+  return (incidents ?? []).filter((i) => !i.endedAt && i.suppressedBy == null && (i.monitorId === m.monitorId || i.monitorName.startsWith(`${m.name} · `)))
+}
+
+function busiestDisk(m: Machine) {
+  return m.disks.reduce<Machine['disks'][number] | undefined>((a, d) => (d.pct > (a?.pct ?? -1) ? d : a), undefined)
+}
+
+/** A percentage with its 4 px meter; above 80 % it turns amber, above 90 % red. */
+function PctMeter({ value, label }: { value: number | null | undefined; label: string }) {
+  const level = value == null ? undefined : value >= 90 ? 'critical' : value >= 80 ? 'high' : undefined
+  return (
+    <span className="pct-meter">
+      <span className="num">{value == null ? '—' : pct(value)}</span>
+      <span
+        className="meter__bar"
+        role="meter"
+        aria-label={label}
+        aria-valuenow={value == null ? undefined : Math.round(value)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        {value != null && <span className="meter__fill" data-level={level} style={{ width: `${Math.min(100, value)}%` }} />}
+      </span>
+    </span>
+  )
+}
+
 export function Machines() {
   const { t } = useI18n()
   const { isAdmin } = useSession()
   const { data, error, reload } = useQuery<Machine[]>('/machines')
+  const incidents = useQuery<Incident[]>('/incidents')
   const [enrolling, setEnrolling] = useState(false)
-  const pending = (data ?? []).filter((m) => m.status === 'pending')
-  const active = (data ?? []).filter((m) => m.status !== 'pending')
+  const list = useMemo(() => {
+    const order: Record<string, number> = {
+      down: 0,
+      degraded: 1,
+      pending: 2,
+      up: 3,
+      off: 4,
+    }
+    return [...(data ?? [])].sort((a, b) => order[a.status] - order[b.status] || Number(b.local) - Number(a.local) || a.name.localeCompare(b.name))
+  }, [data])
+  const count = (s: Machine['status']) => list.filter((m) => m.status === s).length
+  const alerts = list.reduce((n, m) => n + machineIncidents(m, incidents.data).length, 0)
 
   return (
     <div className="page">
       <PageHeader
         title={t('nav.machines')}
-        sub={t('machines.sub')}
+        sub={
+          data && data.length > 0 ? (
+            <span className="figures">
+              <span>{t('machines.fig.count', { n: data.length })}</span>
+              {count('up') + count('degraded') > 0 && <span>{t('machines.fig.on', { n: count('up') + count('degraded') })}</span>}
+              {count('off') > 0 && <span>{t('machines.fig.off', { n: count('off') })}</span>}
+              {count('down') > 0 && <span data-tone="down">{t('machines.fig.down', { n: count('down') })}</span>}
+              {count('pending') > 0 && <span>{t('machines.fig.pending', { n: count('pending') })}</span>}
+              {alerts > 0 && <span data-tone="down">{t('monitors.fig.attention', { n: alerts })}</span>}
+            </span>
+          ) : (
+            t('machines.sub')
+          )
+        }
         actions={
           isAdmin && (
             <button className="btn btn--primary" onClick={() => setEnrolling(true)}>
@@ -88,42 +126,46 @@ export function Machines() {
           )
         }
       />
-      {pending.length > 0 && <PendingMachines items={pending} />}
       {error ? (
         <ErrorState error={error} onRetry={reload} />
       ) : !data ? (
-        <div className="machine-grid" aria-busy="true">
-          {[0, 1].map((i) => (
-            <div className="panel" key={i}>
-              <div className="panel__body stack">
-                <Skeleton w="40%" h={18} />
-                <Skeleton h={12} />
-                <Skeleton h={12} />
-                <Skeleton h={48} />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : active.length === 0 ? (
-        <div className="panel">
-          <EmptyState
-            icon={<Server />}
-            title={t('machines.emptyTitle')}
-            body={t('machines.emptyBody')}
-            action={
-              isAdmin && (
-                <button className="btn btn--primary" onClick={() => setEnrolling(true)}>
-                  <Plus /> {t('machines.add')}
-                </button>
-              )
-            }
-          />
-        </div>
+        <Skeleton h={160} r={10} />
+      ) : list.length === 0 ? (
+        <EmptyState
+          icon={<Server />}
+          title={t('machines.emptyTitle')}
+          body={t('machines.emptyBody')}
+          action={
+            isAdmin && (
+              <button className="btn btn--primary" onClick={() => setEnrolling(true)}>
+                <Plus /> {t('machines.add')}
+              </button>
+            )
+          }
+        />
       ) : (
-        <div className="machine-grid">
-          {active.map((m) => (
-            <MachineCard key={m.id} m={m} />
-          ))}
+        <div className="table-wrap">
+          <table className="table machine-table" aria-label={t('nav.machines')}>
+            <thead>
+              <tr>
+                <th>{t('monitors.col.state')}</th>
+                <th>{t('monitors.col.name')}</th>
+                <th className="hide-lg">{t('machines.col.system')}</th>
+                <th className="hide-sm">CPU</th>
+                <th className="hide-md">RAM</th>
+                <th className="hide-sm">{t('machines.col.disk')}</th>
+                <th className="hide-lg">GPU</th>
+                <th data-align="end" className="hide-md">
+                  {t('machine.uptime')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((m) => (
+                <MachineRow key={m.id} m={m} open={machineIncidents(m, incidents.data)} />
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
       {enrolling && <EnrollDialog onClose={() => setEnrolling(false)} />}
@@ -131,103 +173,105 @@ export function Machines() {
   )
 }
 
-function MachineCard({ m }: { m: Machine }) {
-  const { t, fmt } = useI18n()
-  const off = m.status === 'off'
-  const disk = m.disks.reduce((a, d) => (d.pct > (a?.pct ?? -1) ? d : a), m.disks[0] as Machine['disks'][number] | undefined)
-  return (
-    <Link to={`/machines/${m.id}`} className="panel machine-card" data-status={m.status}>
-      <div className="panel__header">
-        {m.chassis === 'laptop' ? <Laptop size={18} className="muted" /> : m.chassis === 'desktop' && !m.local ? <MonitorIcon size={18} className="muted" /> : <Server size={18} className="muted" />}
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="row">
-            <LiveDot status={m.status as Status} />
-            <strong className="truncate" style={{ fontWeight: 500 }}>
-              {m.name}
-            </strong>
-            {m.local && <span className="badge">{t('machine.thisHost')}</span>}
-          </div>
-          <div className="faint truncate" style={{ fontSize: 'var(--text-sm)' }}>
-            {machineLine(m, t, fmt.since)}
-          </div>
-        </div>
-        {!off && <Sparkline values={m.series.cpu} width={72} height={20} />}
-      </div>
-      <div className="panel__body" style={{ paddingTop: 0 }}>
-        {off ? (
-          <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
-            {m.power === 'intermittent' ? t('machine.offNormal') : t('machine.offAlert')}
-          </p>
-        ) : (
-          <div className="meters">
-            <Meter label="CPU" value={m.cpu.pct} />
-            <Meter label="RAM" value={m.mem.pct} />
-            <Meter label={disk ? `${t('widget.disk')} ${disk.mount}` : t('widget.disk')} value={disk?.pct ?? null} />
-            {m.gpus.map((g) => (
-              <Meter key={g.index} label={`GPU${m.gpus.length > 1 ? ` ${g.index}` : ''}`} value={g.busyPct} detail={g.name} />
-            ))}
-          </div>
-        )}
-        <div className="row faint" style={{ fontSize: 'var(--text-xs)', marginTop: 'var(--s-3)', flexWrap: 'wrap' }}>
-          {m.gpus.map((g) => (
-            <span key={g.index} className="truncate">
-              {g.name}
-              {!off && g.tempC != null && ` · ${Math.round(g.tempC)} °C`}
-              {!off && g.powerW != null && ` · ${Math.round(g.powerW)} W`}
-            </span>
-          ))}
-          {m.alerts > 0 && <span className="badge" data-status="down">{t('machine.alerts', { n: m.alerts })}</span>}
-        </div>
-      </div>
-    </Link>
-  )
-}
-
-function PendingMachines({ items }: { items: Machine[] }) {
+function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
   const { t, fmt } = useI18n()
   const { isAdmin } = useSession()
   const { confirm, toast } = useFeedback()
-  const decide = async (m: Machine, ok: boolean) => {
+  const live = m.status === 'up' || m.status === 'degraded'
+  const disk = busiestDisk(m)
+  const decide = async (ok: boolean) => {
     if (ok) {
-      const yes = await confirm({ title: t('machines.approveTitle', { name: m.name }), body: t('machines.approveBody', { fp: m.fingerprint }), action: t('machines.approve') })
+      const yes = await confirm({
+        title: t('machines.approveTitle', { name: m.name }),
+        body: t('machines.approveBody', { fp: m.fingerprint }),
+        action: t('machines.approve'),
+      })
       if (!yes) return
     }
     await api.post(`/machines/${m.id}/${ok ? 'approve' : 'reject'}`)
     invalidate('/machines')
     invalidate('/review')
-    toast({ text: ok ? t('machines.approved', { name: m.name }) : t('machines.rejected', { name: m.name }) })
+    toast({
+      text: ok ? t('machines.approved', { name: m.name }) : t('machines.rejected', { name: m.name }),
+    })
   }
+  const reason =
+    m.status === 'off'
+      ? m.power === 'intermittent'
+        ? ''
+        : t('machine.offAlert')
+      : m.status === 'pending'
+        ? t('machines.pendingMeta', {
+            os: m.osVersion,
+            when: fmt.rel(m.statusSince),
+          })
+        : open.length === 1
+          ? open[0].message
+          : open.map((i) => (i.monitorName.startsWith(`${m.name} · `) ? i.monitorName.slice(m.name.length + 3) : i.monitorName)).join(' · ')
   return (
-    <section className="panel" style={{ marginBottom: 'var(--s-6)' }} aria-labelledby="pending-title">
-      <div className="panel__header">
-        <h2 className="panel__title" id="pending-title">
-          {t('review.approvals')}
-        </h2>
-      </div>
-      {items.map((m) => (
-        <div className="tray__item" key={m.id}>
-          <StatusDot status="pending" />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 500 }}>
-              {m.name} <span className="faint">· {m.hostname}</span>
-            </div>
-            <div className="tray__meta">
-              {t('machines.pendingMeta', { os: m.osVersion, when: fmt.rel(m.statusSince) })} · <span className="mono">{m.fingerprint}</span>
-            </div>
-          </div>
-          {isAdmin && (
-            <div className="row">
-              <button className="btn btn--sm btn--ghost" onClick={() => decide(m, false)}>
-                <X /> {t('machines.reject')}
-              </button>
-              <button className="btn btn--sm" onClick={() => decide(m, true)}>
-                <Check /> {t('machines.approve')}
-              </button>
-            </div>
+    <tr data-status={m.status}>
+      <td style={{ width: '1%' }}>
+        <span className="state-cell" data-status={m.status === 'pending' ? 'unknown' : m.status}>
+          <LiveDot status={m.status as Status} />
+          <span className="state-cell__word">
+            {t(`status.${m.status}` as Key)}
+            {m.status !== 'up' && m.status !== 'pending' && ` · ${fmt.since(m.statusSince)}`}
+          </span>
+        </span>
+      </td>
+      <td className="mon-table__name">
+        <span className="row" style={{ gap: 'var(--s-2)' }}>
+          {m.status === 'pending' ? (
+            <span className="cell-name">{m.name}</span>
+          ) : (
+            <Link to={`/infrastructure/machines/${m.id}`} className="cell-name">
+              {m.name}
+            </Link>
           )}
-        </div>
-      ))}
-    </section>
+          {m.local && <span className="badge">{t('machine.thisHost')}</span>}
+        </span>
+        {reason && (
+          <span className="cell-reason" data-status={open.length ? open[0].status : undefined}>
+            {reason}
+          </span>
+        )}
+        {m.status === 'pending' && isAdmin && (
+          <span className="row" style={{ gap: 'var(--s-2)', marginTop: 4 }}>
+            <button className="btn btn--sm" onClick={() => decide(true)}>
+              <Check /> {t('machines.approve')}
+            </button>
+            <button className="btn btn--sm btn--ghost" onClick={() => decide(false)}>
+              <X /> {t('machines.reject')}
+            </button>
+          </span>
+        )}
+      </td>
+      <td className="hide-lg muted">{m.osVersion}</td>
+      <td className="hide-sm">{live ? <PctMeter value={m.cpu.pct} label="CPU" /> : <span className="faint">—</span>}</td>
+      <td className="hide-md">{live ? <PctMeter value={m.mem.pct} label="RAM" /> : <span className="faint">—</span>}</td>
+      <td className="hide-sm">
+        {live && disk ? (
+          <span className="row" style={{ gap: 'var(--s-2)' }}>
+            <span className="mono faint cell-mount">{disk.mount}</span>
+            <PctMeter value={disk.pct} label={disk.mount} />
+          </span>
+        ) : (
+          <span className="faint">—</span>
+        )}
+      </td>
+      <td className="hide-lg">
+        {m.gpus.length === 0 ? (
+          <span className="faint">—</span>
+        ) : live ? (
+          <span className="row" style={{ gap: 'var(--s-2)' }} title={m.gpus.map((g) => g.name).join(', ')}>
+            <PctMeter value={m.gpus[0].stale ? null : m.gpus[0].busyPct} label={m.gpus[0].name} />
+          </span>
+        ) : (
+          <span className="faint truncate cell-gpu">{m.gpus.map((g) => g.name).join(', ')}</span>
+        )}
+      </td>
+      <td className="num hide-md">{live && m.uptimeSeconds != null ? fmt.dur(m.uptimeSeconds * 1000) : m.lastSeen ? fmt.rel(m.lastSeen) : '—'}</td>
+    </tr>
   )
 }
 
@@ -298,32 +342,38 @@ function EnrollDialog({ onClose }: { onClose: () => void }) {
 
 // ---------------- Detail ----------------
 
-type Tab = 'overview' | 'containers' | 'units' | 'disks' | 'thresholds'
+type Tab = 'overview' | 'units' | 'disks' | 'thresholds'
 
 export function MachineDetail({ id, query }: { id: number; query: URLSearchParams }) {
   const { t, fmt } = useI18n()
   const { isAdmin } = useSession()
   const { toast } = useFeedback()
   const q = useQuery<Machine>(`/machines/${id}`)
-  const [tab, setTab] = useState<Tab>((query.get('tab') as Tab) || 'overview')
+  const containers = useQuery<Container[]>(`/containers?machine=${id}`)
+  const asked = query.get('tab') as Tab | null
+  const tab: Tab = asked && ['overview', 'units', 'disks', 'thresholds'].includes(asked) ? asked : 'overview'
+  const setTab = (k: Tab) => navigate(`/infrastructure/machines/${id}${k === 'overview' ? '' : `?tab=${k}`}`, true)
   const m = q.data
   const back = (
-    <Link to="/machines" className="back-link">
+    <Link to="/infrastructure/machines" className="back-link">
       <ArrowLeft /> {t('nav.machines')}
     </Link>
   )
-  if (q.error) return <div className="page">{back}<ErrorState error={q.error} onRetry={q.reload} /></div>
+  if (q.error)
+    return (
+      <div className="page">
+        {back}
+        <ErrorState error={q.error} onRetry={q.reload} />
+      </div>
+    )
   if (!m)
     return (
       <div className="page" aria-busy="true">
         {back}
         <Skeleton w={220} h={28} />
-        <div style={{ height: 20 }} />
-        <div className="kpis">
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} h={64} r={10} />
-          ))}
-        </div>
+        <div style={{ height: 12 }} />
+        <Skeleton w={520} h={14} />
+        <div style={{ height: 24 }} />
         <Skeleton h={220} r={14} />
       </div>
     )
@@ -331,16 +381,25 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
   const setPower = async (power: Power) => {
     await api.patch(`/machines/${m.id}`, { power })
     q.reload()
-    toast({ text: t('settings.saved'), undo: { action: 'machine.update', target: m.name } })
+    toast({
+      text: t('settings.saved'),
+      undo: { action: 'machine.update', target: m.name },
+    })
   }
-
+  const live = m.status === 'up' || m.status === 'degraded'
   const tabs: [Tab, Key][] = [
     ['overview', 'machine.tab.overview'],
-    ['containers', 'machine.tab.containers'],
     ['units', 'machine.tab.units'],
     ...(m.os === 'linux' ? [['disks', 'machine.tab.disks'] as [Tab, Key]] : []),
     ['thresholds', 'machine.tab.thresholds'],
   ]
+  const hardware = [
+    m.chassis && t(`machine.chassis.${m.chassis}` as Key) !== `machine.chassis.${m.chassis}` ? t(`machine.chassis.${m.chassis}` as Key) : '',
+    m.arch,
+    m.cpu.cores ? t('machine.coresN', { n: m.cpu.cores }) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   return (
     <div className="page">
@@ -348,11 +407,13 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
         back={back}
         title={m.name}
         sub={
-          <span className="row" style={{ flexWrap: 'wrap' }}>
-            <StatusBadge status={m.status as Status} />
-            <span className="faint">
-              {machineLine(m, t, fmt.since)} · {m.hostname} · {m.arch}
+          <span className="state-cell" data-status={m.status === 'pending' ? 'unknown' : m.status}>
+            <LiveDot status={m.status as Status} />
+            <span className="state-cell__word">
+              {t(`status.${m.status}` as Key)}
+              {m.status !== 'up' && m.status !== 'pending' && ` · ${fmt.since(m.statusSince)}`}
             </span>
+            {m.local && <span className="badge">{t('machine.thisHost')}</span>}
           </span>
         }
         actions={
@@ -367,16 +428,50 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
                 onChange={setPower}
                 options={[
                   { value: 'always', label: t('machine.power.always') },
-                  { value: 'intermittent', label: t('machine.power.intermittent') },
+                  {
+                    value: 'intermittent',
+                    label: t('machine.power.intermittent'),
+                  },
                 ]}
               />
             </div>
           )
         }
       />
+      <dl className="kv-strip">
+        <div>
+          <dt>{t('machine.f.hostname')}</dt>
+          <dd className="mono">{m.hostname}</dd>
+        </div>
+        <div>
+          <dt>{t('machine.f.system')}</dt>
+          <dd>{m.osVersion || m.os}</dd>
+        </div>
+        {hardware && (
+          <div>
+            <dt>{t('machine.f.hardware')}</dt>
+            <dd>{hardware}</dd>
+          </div>
+        )}
+        <div>
+          <dt>{t('machine.f.agent')}</dt>
+          <dd className="mono">{m.agentVersion || '—'}</dd>
+        </div>
+        <div>
+          <dt>{live ? t('machine.uptime') : t('machine.f.lastSeen')}</dt>
+          <dd className="mono">{live ? (m.uptimeSeconds == null ? '—' : fmt.dur(m.uptimeSeconds * 1000)) : m.lastSeen ? fmt.rel(m.lastSeen) : '—'}</dd>
+        </div>
+        <div>
+          <dt>{t('machine.tab.containers')}</dt>
+          <dd>
+            {/* The Containers page does not filter by machine yet; the link carries ?machine= for when it does. */}
+            <Link to={`/containers?machine=${m.id}`}>{containers.data ? t('machine.containersN', { n: containers.data.length }) : '…'}</Link>
+          </dd>
+        </div>
+      </dl>
       {m.status === 'off' && (
         <div className="explain" data-status="off">
-          <AlertTriangle />
+          <Info />
           <div>
             <div>{m.power === 'intermittent' ? t('machine.offNormal') : t('machine.offAlert')}</div>
             <div className="faint" style={{ fontSize: 'var(--text-sm)' }}>
@@ -393,7 +488,6 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
         ))}
       </div>
       {tab === 'overview' && <Overview m={m} />}
-      {tab === 'containers' && <ContainerList machineId={m.id} />}
       {tab === 'units' && <UnitList m={m} />}
       {tab === 'disks' && <DiskList m={m} />}
       {tab === 'thresholds' && <Thresholds m={m} />}
@@ -401,57 +495,249 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
   )
 }
 
+/** The firing level of a value against this machine's thresholds for a metric (and target, for disks). */
+function levelOf(ths: Threshold[] | undefined, metric: string, target: string | null, v: number | null | undefined) {
+  if (v == null || !ths) return undefined
+  const hit = ths.filter((x) => x.enabled && x.metric === metric && (x.target ?? null) === target && v >= x.above)
+  if (hit.some((x) => x.severity === 'critical')) return 'critical'
+  return hit.length ? 'high' : undefined
+}
+
+function alertAt(ths: Threshold[] | undefined, metric: string, target: string | null = null) {
+  const own = (ths ?? []).filter((x) => x.enabled && x.metric === metric && (x.target ?? null) === target)
+  return own.length ? Math.min(...own.map((x) => x.above)) : undefined
+}
+
+function Bar({ value, level, label }: { value: number | null; level?: string; label: string }) {
+  return (
+    <span
+      className="meter__bar"
+      role="meter"
+      aria-label={label}
+      aria-valuenow={value == null ? undefined : Math.round(value)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      {value != null && <span className="meter__fill" data-level={level} style={{ width: `${Math.min(100, value)}%` }} />}
+    </span>
+  )
+}
+
+const shared = (g: Gpu) => g.vendor === 'amd' && g.gttTotal != null
+
+/** Current readings and history of one GPU; only rendered for machines that report one. */
+function GpuBlock({ m, g, live, ths, cards }: { m: Machine; g: Gpu; live: boolean; ths: Threshold[] | undefined; cards: React.ReactNode[] | null }) {
+  const { t, fmt } = useI18n()
+  const fresh = live && !g.stale
+  const idx = String(g.index)
+  const vram = g.vramTotal ? ((g.vramUsed ?? 0) / g.vramTotal) * 100 : null
+  const gtt = g.gttTotal ? ((g.gttUsed ?? 0) / g.gttTotal) * 100 : null
+  const tempAlert = alertAt(ths, 'gpuTemp', idx)
+  return (
+    <section className="gpu-block" aria-labelledby={`gpu-${g.index}`}>
+      <div className="row gpu-block__head">
+        <h3 className="section-title" id={`gpu-${g.index}`}>
+          {m.gpus.length > 1 ? `GPU ${g.index} · ` : 'GPU · '}
+          {g.name}
+        </h3>
+        <span className="faint mono">{g.vendor === 'amd' ? 'amdgpu · sysfs' : 'NVML'}</span>
+        {live && g.stale && (
+          <span className="badge" data-status="degraded" title={t('machine.staleHint')}>
+            {t('machine.stale')}
+          </span>
+        )}
+      </div>
+      <dl className="figure-row figure-row--meters">
+        <div>
+          <dt>{t('machine.gpuUse')}</dt>
+          <dd className="num">{fresh ? pct(g.busyPct) : '—'}</dd>
+          <Bar value={fresh ? g.busyPct : null} level={levelOf(ths, 'gpuBusy', idx, g.busyPct)} label={t('machine.gpuUse')} />
+        </div>
+        <div>
+          <dt>{t('machine.vram')}</dt>
+          <dd className="num">{fresh ? pct(vram) : '—'}</dd>
+          <Bar value={fresh ? vram : null} level={shared(g) ? undefined : levelOf(ths, 'gpuMem', idx, vram)} label={t('machine.vram')} />
+          <span className="figure-row__sub">{t('machine.ofTotal', { used: fmt.bytes(g.vramUsed), total: fmt.bytes(g.vramTotal) })}</span>
+        </div>
+        {shared(g) && (
+          <div>
+            <dt>{t('machine.gtt')}</dt>
+            <dd className="num">{fresh ? pct(gtt) : '—'}</dd>
+            <Bar value={fresh ? gtt : null} label={t('machine.gtt')} />
+            <span className="figure-row__sub">{t('machine.ofTotal', { used: fmt.bytes(g.gttUsed), total: fmt.bytes(g.gttTotal) })}</span>
+          </div>
+        )}
+        {g.tempC != null && (
+          <div>
+            <dt>{t('machine.temp')}</dt>
+            <dd className="num">{fresh ? `${Math.round(g.tempC)} °C` : '—'}</dd>
+            <span className="figure-row__sub">{tempAlert != null ? t('chart.alertAt', { v: `${tempAlert} °C` }) : t('machine.noAlertSet')}</span>
+          </div>
+        )}
+        {g.powerW != null && (
+          <div>
+            <dt>{t('machine.power.w')}</dt>
+            <dd className="num">{fresh ? `${Math.round(g.powerW)} W` : '—'}</dd>
+          </div>
+        )}
+      </dl>
+      <div className="chart-grid chart-grid--2">{cards ?? [0, 1].map((i) => <Skeleton key={i} h={180} r={8} />)}</div>
+    </section>
+  )
+}
+
 function Overview({ m }: { m: Machine }) {
   const { t, fmt } = useI18n()
   const [range, setRange] = useState<Range>('24h')
-  const keys = ['cpu', 'mem', 'cpuTemp', ...m.gpus.flatMap((g) => [`gpu${g.index}.busy`, `gpu${g.index}.mem`, `gpu${g.index}.power`, `gpu${g.index}.temp`]), 'netRx', 'netTx']
+  const incidents = useQuery<Incident[]>('/incidents')
+  const ths = useQuery<Threshold[]>(`/machines/${m.id}/thresholds`).data
+  const keys = ['cpu', 'mem', 'cpuTemp', ...m.gpus.flatMap((g) => ['busy', 'mem', 'temp', 'power'].map((k) => `gpu${g.index}.${k}`))]
   const series = useQuery<MetricSeries>(`/machines/${m.id}/metrics?range=${range}&metrics=${keys.join(',')}`)
   const pick = (k: string) => (series.data?.points ?? []).map((p) => ({ t: p.t, v: p.v[k] ?? null }))
-  const off = m.status === 'off'
+  const live = m.status === 'up' || m.status === 'degraded'
+  const open = machineIncidents(m, incidents.data)
+  const strip = (s: string) => (s.startsWith(`${m.name} · `) ? s.slice(m.name.length + 3) : s)
+  const p = (v: number) => `${Math.round(v)} %`
+  const deg = (v: number) => `${Math.round(v)} °C`
 
-  const charts: { key: string; label: string; format: (v: number) => string; max?: number }[] = [
-    { key: 'cpu', label: 'CPU', format: (v) => `${Math.round(v)} %`, max: 100 },
-    { key: 'mem', label: 'RAM', format: (v) => `${Math.round(v)} %`, max: 100 },
-    ...m.gpus.flatMap((g) => [
-      { key: `gpu${g.index}.busy`, label: t('machine.gpuBusy', { name: g.name }), format: (v: number) => `${Math.round(v)} %`, max: 100 },
-      { key: `gpu${g.index}.mem`, label: g.vendor === 'amd' && g.gttTotal ? t('machine.gpuMemShared', { name: g.name }) : t('machine.gpuMem', { name: g.name }), format: (v: number) => `${Math.round(v)} %`, max: 100 },
-      { key: `gpu${g.index}.power`, label: t('machine.gpuPower', { name: g.name }), format: (v: number) => `${Math.round(v)} W` },
-      { key: `gpu${g.index}.temp`, label: t('machine.gpuTemp', { name: g.name }), format: (v: number) => `${Math.round(v)} °C` },
-    ]),
-    { key: 'cpuTemp', label: t('machine.cpuTemp'), format: (v) => `${Math.round(v)} °C` },
-    { key: 'netRx', label: t('machine.netIn'), format: (v) => fmt.rate(v) },
+  const charts: {
+    key: string
+    label: string
+    format: (v: number) => string
+    max?: number
+    alert?: number
+    now: number | null
+  }[] = [
+    {
+      key: 'cpu',
+      label: 'CPU',
+      format: p,
+      max: 100,
+      alert: alertAt(ths, 'cpu'),
+      now: m.cpu.pct,
+    },
+    {
+      key: 'mem',
+      label: t('machine.memory'),
+      format: p,
+      max: 100,
+      alert: alertAt(ths, 'mem'),
+      now: m.mem.pct,
+    },
+    {
+      key: 'cpuTemp',
+      label: t('machine.cpuTemp'),
+      format: deg,
+      alert: alertAt(ths, 'cpuTemp'),
+      now: m.cpu.tempC,
+    },
   ]
+
+  const gpuCharts = (g: Gpu) => {
+    const name = m.gpus.length > 1 ? `GPU ${g.index}` : 'GPU'
+    const fresh = live && !g.stale
+    return [
+      { key: `gpu${g.index}.busy`, label: t('machine.gpuBusy', { name }), format: p, max: 100, alert: alertAt(ths, 'gpuBusy', String(g.index)), now: fresh ? g.busyPct : null },
+      { key: `gpu${g.index}.mem`, label: t(shared(g) ? 'machine.gpuMemShared' : 'machine.gpuMem', { name }), format: p, max: 100, alert: alertAt(ths, 'gpuMem', String(g.index)), now: fresh ? gpuMemPct(g) : null },
+      { key: `gpu${g.index}.temp`, label: t('machine.gpuTemp', { name }), format: deg, alert: alertAt(ths, 'gpuTemp', String(g.index)), now: fresh ? g.tempC : null },
+      { key: `gpu${g.index}.power`, label: t('machine.gpuPower', { name }), format: (v: number) => `${Math.round(v)} W`, now: fresh ? g.powerW : null },
+    ]
+  }
+  // A series with no points in the range is left out rather than drawn empty.
+  const chartCards = (list: typeof charts) =>
+    list
+      .filter((c) => pick(c.key).some((x) => x.v != null))
+      .map((c) => (
+        <div key={c.key} className="panel chart-card">
+          <div className="chart-card__head">
+            <span>{c.label}</span>
+            <span className="num">{live && c.now != null ? c.format(c.now) : '—'}</span>
+          </div>
+          <SeriesChart points={pick(c.key)} format={c.format} max={c.max} label={c.label} range={range} height={150} threshold={c.alert} />
+        </div>
+      ))
 
   return (
     <>
-      <div className="kpis">
-        <Kpi label="CPU" value={off ? '—' : pct(m.cpu.pct)} sub={m.cpu.load1 != null && !off ? t('machine.load', { v: m.cpu.load1.toFixed(2) }) : `${m.cpu.cores} ${t('machine.cores')}`} />
-        <Kpi label="RAM" value={off ? '—' : pct(m.mem.pct)} sub={`${fmt.bytes(m.mem.usedBytes)} / ${fmt.bytes(m.mem.totalBytes)}`} />
-        <Kpi label="Swap" value={off ? '—' : pct(m.swap.pct)} sub={fmt.bytes(m.swap.totalBytes)} />
-        <Kpi label={t('machine.uptime')} value={off || m.uptimeSeconds == null ? '—' : fmt.dur(m.uptimeSeconds * 1000)} sub={`${t('machine.agent')} ${m.agentVersion}`} />
-      </div>
-      {m.gpus.map((g) => (
-        <GpuPanel key={g.index} g={g} off={off} />
-      ))}
-      <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
-        <div className="panel__header">
-          <h2 className="panel__title">{t('machine.disks')}</h2>
+      {open.length > 0 && (
+        <section className="panel" style={{ marginBottom: 'var(--s-4)' }} aria-labelledby="alerts-title">
+          <div className="panel__header">
+            <h2 className="panel__title" id="alerts-title">
+              {t('machine.alertsTitle')} <span className="faint num">{open.length}</span>
+            </h2>
+          </div>
+          <table className="table">
+            <tbody>
+              {open.map((i) => (
+                <tr key={i.id}>
+                  <td style={{ width: '1%' }}>
+                    <StatusDot status={i.status} />
+                  </td>
+                  <td>
+                    <span className="cell-name">{strip(i.monitorName)}</span>
+                    <span className="cell-reason" data-status={i.status} style={{ maxWidth: 'none' }}>
+                      {i.message}
+                    </span>
+                  </td>
+                  <td className="num">{fmt.since(i.startedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      <dl className="figure-row figure-row--meters">
+        <div>
+          <dt>CPU</dt>
+          <dd className="num">{live ? pct(m.cpu.pct) : '—'}</dd>
+          <Bar value={live ? m.cpu.pct : null} level={levelOf(ths, 'cpu', null, m.cpu.pct)} label="CPU" />
+          <span className="figure-row__sub">
+            {m.cpu.load1 != null && live ? `${t('machine.load', { v: m.cpu.load1.toFixed(2) })} · ` : ''}
+            {t('machine.coresN', { n: m.cpu.cores })}
+          </span>
         </div>
-        <div className="panel__body meters" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}>
-          {m.disks.map((d) => (
-            <div key={d.mount}>
-              <Meter label={d.mount} value={off ? null : d.pct} />
-              <div className="faint num" style={{ fontSize: 'var(--text-xs)', marginTop: 4 }}>
-                {fmt.bytes(d.usedBytes)} / {fmt.bytes(d.totalBytes)}
-                {!off && d.readBps != null && ` · ↓ ${fmt.rate(d.readBps)} ↑ ${fmt.rate(d.writeBps)}`}
-              </div>
-            </div>
-          ))}
+        <div>
+          <dt>{t('machine.memory')}</dt>
+          <dd className="num">{live ? pct(m.mem.pct) : '—'}</dd>
+          <Bar value={live ? m.mem.pct : null} level={levelOf(ths, 'mem', null, m.mem.pct)} label={t('machine.memory')} />
+          <span className="figure-row__sub">
+            {t('machine.ofTotal', {
+              used: fmt.bytes(m.mem.usedBytes),
+              total: fmt.bytes(m.mem.totalBytes),
+            })}
+          </span>
         </div>
-      </section>
-      <section className="panel" aria-labelledby="hist-title">
-        <div className="panel__header" style={{ flexWrap: 'wrap' }}>
-          <h2 className="panel__title" id="hist-title">
+        {m.swap.totalBytes > 0 && (
+          <div>
+            <dt>Swap</dt>
+            <dd className="num">{live ? pct(m.swap.pct) : '—'}</dd>
+            <Bar value={live ? m.swap.pct : null} level={levelOf(ths, 'swap', null, m.swap.pct)} label="Swap" />
+            <span className="figure-row__sub">
+              {t('machine.ofTotal', {
+                used: fmt.bytes(m.swap.usedBytes),
+                total: fmt.bytes(m.swap.totalBytes),
+              })}
+            </span>
+          </div>
+        )}
+        <div>
+          <dt>{t('machine.cpuTemp')}</dt>
+          <dd className="num">{live && m.cpu.tempC != null ? deg(m.cpu.tempC) : '—'}</dd>
+          <span className="figure-row__sub">
+            {alertAt(ths, 'cpuTemp') != null ? t('chart.alertAt', { v: deg(alertAt(ths, 'cpuTemp')!) }) : t('machine.noAlertSet')}
+          </span>
+        </div>
+        <div>
+          <dt>{t('machine.network')}</dt>
+          <dd className="num">{live ? fmt.rate(m.net.rxBps) : '—'}</dd>
+          <span className="figure-row__sub">{live ? t('machine.netInOut', { out: fmt.rate(m.net.txBps) }) : ''}</span>
+        </div>
+      </dl>
+
+      <section className="machine-charts" aria-labelledby="hist-title">
+        <div className="row" style={{ marginBottom: 'var(--s-3)' }}>
+          <h2 className="section-title" id="hist-title">
             {t('machine.history')}
           </h2>
           <span className="spacer" />
@@ -467,24 +753,68 @@ function Overview({ m }: { m: Machine }) {
             ]}
           />
         </div>
-        <div className="panel__body chart-grid">
+        <div className="chart-grid chart-grid--2">
           {series.error ? (
             <ErrorState error={series.error} onRetry={series.reload} />
           ) : !series.data ? (
             [0, 1, 2, 3].map((i) => <Skeleton key={i} h={180} r={8} />)
           ) : (
-            charts.map((c) => (
-              <div key={c.key}>
-                <div className="field__label" style={{ marginBottom: 6 }}>
-                  {c.label}
-                </div>
-                <SeriesChart points={pick(c.key)} format={c.format} max={c.max} label={c.label} range={range} />
-              </div>
-            ))
+            chartCards(charts)
           )}
         </div>
+        {m.gpus.map((g) => (
+          <GpuBlock key={g.index} m={m} g={g} live={live} ths={ths} cards={series.data ? chartCards(gpuCharts(g)) : null} />
+        ))}
+      </section>
+
+      <section className="panel" aria-labelledby="fs-title">
+        <div className="panel__header">
+          <h2 className="panel__title" id="fs-title">
+            {t('machine.filesystems')}
+          </h2>
+        </div>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{t('machine.col.mount')}</th>
+              <th data-align="end">{t('machine.col.used')}</th>
+              <th data-align="end">{t('machine.col.size')}</th>
+              <th>{t('machine.col.full')}</th>
+              <th data-align="end" className="hide-sm">
+                {t('machine.col.io')}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {m.disks.map((d) => (
+              <tr key={d.mount}>
+                <td className="mono">{d.mount}</td>
+                <td className="num">{fmt.bytes(d.usedBytes)}</td>
+                <td className="num">{fmt.bytes(d.totalBytes)}</td>
+                <td style={{ width: '40%' }}>
+                  <span className="pct-meter pct-meter--wide">
+                    <span className="num">{pct(d.pct)}</span>
+                    <Bar value={d.pct} level={levelOf(ths, 'disk', d.mount, d.pct)} label={d.mount} />
+                  </span>
+                </td>
+                <td className="num hide-sm">{live && d.readBps != null ? `${fmt.rate(d.readBps)} / ${fmt.rate(d.writeBps)}` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </section>
     </>
+  )
+}
+
+/** One labelled figure inside a `dl.figure-row`. */
+function Fig({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd className="num">{value}</dd>
+      {sub && <span className="figure-row__sub">{sub}</span>}
+    </div>
   )
 }
 
@@ -499,52 +829,6 @@ export function Kpi({ label, value, sub }: { label: string; value: string; sub?:
         </div>
       )}
     </div>
-  )
-}
-
-function GpuPanel({ g, off }: { g: Gpu; off: boolean }) {
-  const { t, fmt } = useI18n()
-  const shared = g.vendor === 'amd' && g.gttTotal != null
-  return (
-    <section className="panel" style={{ marginBottom: 'var(--s-4)' }} aria-label={g.name}>
-      <div className="panel__header">
-        <Cpu size={16} className="muted" />
-        <h2 className="panel__title">{g.name}</h2>
-        <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-          {g.vendor === 'amd' ? 'amdgpu · sysfs' : 'NVML'}
-        </span>
-        <span className="spacer" />
-        {g.stale && !off && (
-          <span className="badge" data-status="degraded" title={t('machine.staleHint')}>
-            {t('machine.stale')}
-          </span>
-        )}
-      </div>
-      <div className="panel__body">
-        <div className="kpis kpis--flat" style={{ marginBottom: 'var(--s-3)' }}>
-          <Kpi label={t('machine.gpuUse')} value={off ? '—' : pct(g.busyPct)} />
-          <Kpi label={t('machine.power.w')} value={off || g.powerW == null ? '—' : `${Math.round(g.powerW)} W`} />
-          <Kpi label={t('machine.temp')} value={off || g.tempC == null ? '—' : `${Math.round(g.tempC)} °C`} />
-          <Kpi label={shared ? t('machine.gpuMemShortShared') : t('machine.gpuMemShort')} value={off ? '—' : pct(gpuMemPct(g))} />
-        </div>
-        <div className="meters" style={{ gridTemplateColumns: shared ? 'repeat(2, 1fr)' : '1fr' }}>
-          <div>
-            <Meter label="VRAM" value={off || !g.vramTotal ? null : ((g.vramUsed ?? 0) / g.vramTotal) * 100} />
-            <div className="faint num" style={{ fontSize: 'var(--text-xs)', marginTop: 4 }}>
-              {fmt.bytes(g.vramUsed)} / {fmt.bytes(g.vramTotal)}
-            </div>
-          </div>
-          {shared && (
-            <div>
-              <Meter label={t('machine.gtt')} value={off || !g.gttTotal ? null : ((g.gttUsed ?? 0) / g.gttTotal) * 100} />
-              <div className="faint num" style={{ fontSize: 'var(--text-xs)', marginTop: 4 }}>
-                {fmt.bytes(g.gttUsed)} / {fmt.bytes(g.gttTotal)}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </section>
   )
 }
 
@@ -583,159 +867,12 @@ export function useContainerActions() {
       invalidate('/machines')
       toast({ text: t(`container.${action}Done` as Key, { name: c.name }) })
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({
+        text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'),
+        tone: 'error',
+      })
     }
   }
-}
-
-type SortCol = 'name' | 'cpu' | 'mem'
-type Sort = { col: SortCol; dir: 'asc' | 'desc' } | null
-const sortKey = 'farranest.containers.sort'
-
-/** Container table order, as Beszel does it: the chosen column is remembered across visits. */
-function useContainerSort(): [Sort, (col: SortCol) => void] {
-  const [sort, setSort] = useState<Sort>(() => {
-    try {
-      const v = JSON.parse(localStorage.getItem(sortKey) ?? 'null') as Sort
-      return v && ['name', 'cpu', 'mem'].includes(v.col) && ['asc', 'desc'].includes(v.dir) ? v : null
-    } catch {
-      return null
-    }
-  })
-  useEffect(() => {
-    if (sort) localStorage.setItem(sortKey, JSON.stringify(sort))
-    else localStorage.removeItem(sortKey)
-  }, [sort])
-  // Numbers start with the largest, names with A; a third click goes back to the default order.
-  const next = (col: SortCol) =>
-    setSort((cur) => {
-      const first = col === 'name' ? 'asc' : 'desc'
-      if (!cur || cur.col !== col) return { col, dir: first }
-      if (cur.dir === first) return { col, dir: first === 'asc' ? 'desc' : 'asc' }
-      return null
-    })
-  return [sort, next]
-}
-
-function compareContainers(a: Container, b: Container, sort: Sort): number {
-  if (!sort) return 0
-  if (sort.col === 'name') return (sort.dir === 'asc' ? 1 : -1) * a.name.localeCompare(b.name)
-  const va = sort.col === 'cpu' ? a.cpuPct : a.memBytes
-  const vb = sort.col === 'cpu' ? b.cpuPct : b.memBytes
-  // Containers without a figure (stopped) always go last.
-  if (va == null || vb == null) return va == null && vb == null ? 0 : va == null ? 1 : -1
-  return sort.dir === 'asc' ? va - vb : vb - va
-}
-
-function SortHeader({ col, sort, onSort, align, children }: { col: SortCol; sort: Sort; onSort: (col: SortCol) => void; align?: 'right'; children: ReactNode }) {
-  const dir = sort?.col === col ? sort.dir : null
-  const Arrow = dir === 'asc' ? ChevronUp : ChevronDown
-  return (
-    <th aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'} style={align ? { textAlign: align } : undefined}>
-      <button type="button" className={`th-sort${dir ? ' is-active' : ''}${align === 'right' ? ' th-sort--right' : ''}`} onClick={() => onSort(col)}>
-        {children}
-        <Arrow aria-hidden="true" />
-      </button>
-    </th>
-  )
-}
-
-function ContainerList({ machineId }: { machineId: number }) {
-  const { t, fmt } = useI18n()
-  const { can } = useSession()
-  const { readOnly, note } = useReadOnly()
-  const roTitle = readOnly ? note : undefined
-  const q = useQuery<Container[]>(`/containers?machine=${machineId}`)
-  const [filter, setFilter] = useState('')
-  const [sort, setSort] = useContainerSort()
-  const run = useContainerActions()
-  const shown = useMemo(() => {
-    const f = filter.trim().toLowerCase()
-    const rank = (c: Container) => ({ down: 0, degraded: 1, unknown: 2, paused: 3, up: 4 })[containerStatus(c) as 'up'] ?? 2
-    const list = (q.data ?? []).filter((c) => !f || c.name.toLowerCase().includes(f) || c.image.toLowerCase().includes(f))
-    return list.sort((a, b) => compareContainers(a, b, sort) || rank(a) - rank(b) || a.name.localeCompare(b.name))
-  }, [q.data, filter, sort])
-  if (q.error) return <ErrorState error={q.error} onRetry={q.reload} />
-  if (!q.data) return <Skeleton h={240} r={14} />
-  if (q.data.length === 0) return <div className="panel"><EmptyState icon={<Box />} title={t('container.emptyTitle')} body={t('container.emptyBody')} /></div>
-  return (
-    <>
-      <div className="toolbar">
-        <div className="search-input" style={{ marginLeft: 0 }}>
-          <Search />
-          <input className="input" type="search" placeholder={t('container.search')} aria-label={t('container.search')} value={filter} onChange={(e) => setFilter(e.target.value)} />
-        </div>
-        <span className="faint">{t('container.count', { n: q.data.length, r: q.data.filter((c) => c.state === 'running').length })}</span>
-      </div>
-      <div className="panel table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <SortHeader col="name" sort={sort} onSort={setSort}>
-                {t('container.name')}
-              </SortHeader>
-              <th>{t('container.state')}</th>
-              <SortHeader col="cpu" sort={sort} onSort={setSort} align="right">
-                CPU
-              </SortHeader>
-              <SortHeader col="mem" sort={sort} onSort={setSort} align="right">
-                RAM
-              </SortHeader>
-              <th style={{ textAlign: 'right' }}>{t('container.restarts')}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((c) => (
-              <tr key={c.id}>
-                <td style={{ minWidth: 200 }}>
-                  <Link to={`/containers/${encodeURIComponent(c.id)}`} style={{ color: 'var(--text)', fontWeight: 500, textDecoration: 'none' }}>
-                    {c.name}
-                  </Link>
-                  <div className="faint mono truncate" style={{ maxWidth: 320 }}>
-                    {c.image}
-                  </div>
-                </td>
-                <td>
-                  <span className="row">
-                    <StatusDot status={containerStatus(c)} />
-                    {t(`cstate.${c.state}` as Key)}
-                    {c.health && <span className="faint">· {t(`health.${c.health}` as Key)}</span>}
-                  </span>
-                </td>
-                <td className="num" style={{ textAlign: 'right' }}>
-                  {c.cpuPct == null ? '—' : `${c.cpuPct.toFixed(1)} %`}
-                </td>
-                <td className="num" style={{ textAlign: 'right' }}>
-                  {fmt.bytes(c.memBytes)}
-                </td>
-                <td className="num" style={{ textAlign: 'right' }}>
-                  {c.restartCount}
-                </td>
-                <td style={{ textAlign: 'right' }}>
-                  <Menu
-                    label={t('container.menu', { name: c.name })}
-                    trigger={<MoreHorizontal />}
-                    items={[
-                      { label: t('container.logs'), icon: <ScrollText />, href: `#/containers/${encodeURIComponent(c.id)}` },
-                      ...(can('restart')
-                        ? c.state === 'running'
-                          ? [
-                              { label: t('container.restart'), icon: <RotateCw />, onSelect: () => run(c, 'restart'), disabled: readOnly, title: roTitle },
-                              { label: t('container.stop'), icon: <Square />, onSelect: () => run(c, 'stop'), danger: !readOnly, disabled: readOnly, title: roTitle },
-                            ]
-                          : [{ label: t('container.start'), icon: <Play />, onSelect: () => run(c, 'start'), disabled: readOnly, title: roTitle }]
-                        : []),
-                    ]}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
-  )
 }
 
 export function ContainerDetail({ id }: { id: string }) {
@@ -746,11 +883,17 @@ export function ContainerDetail({ id }: { id: string }) {
   const run = useContainerActions()
   const c = q.data
   const back = (
-    <Link to={c ? `/machines/${c.machineId}?tab=containers` : '/machines'} className="back-link">
-      <ArrowLeft /> {t('machine.tab.containers')}
+    <Link to="/containers" className="back-link">
+      <ArrowLeft /> {t('nav.containers')}
     </Link>
   )
-  if (q.error) return <div className="page">{back}<ErrorState error={q.error} onRetry={q.reload} /></div>
+  if (q.error)
+    return (
+      <div className="page">
+        {back}
+        <ErrorState error={q.error} onRetry={q.reload} />
+      </div>
+    )
   if (!c)
     return (
       <div className="page" aria-busy="true">
@@ -796,12 +939,26 @@ export function ContainerDetail({ id }: { id: string }) {
         <Kpi label="CPU" value={c.cpuPct == null ? '—' : `${c.cpuPct.toFixed(1)} %`} />
         <Kpi label="RAM" value={fmt.bytes(c.memBytes)} sub={c.memLimitBytes ? `${t('container.limit')} ${fmt.bytes(c.memLimitBytes)}` : undefined} />
         <Kpi label={t('container.net')} value={`↓ ${fmt.rate(c.netRxBps)}`} sub={`↑ ${fmt.rate(c.netTxBps)}`} />
-        <Kpi label={t('container.restarts')} value={String(c.restartCount)} sub={c.startedAt ? t('container.startedAt', { when: fmt.rel(c.startedAt) }) : undefined} />
+        <Kpi
+          label={t('container.restarts')}
+          value={String(c.restartCount)}
+          sub={c.startedAt ? t('container.startedAt', { when: fmt.rel(c.startedAt) }) : undefined}
+        />
       </div>
-      <div className="row faint" style={{ flexWrap: 'wrap', marginBottom: 'var(--s-4)', fontSize: 'var(--text-sm)' }}>
+      <div
+        className="row faint"
+        style={{
+          flexWrap: 'wrap',
+          marginBottom: 'var(--s-4)',
+          fontSize: 'var(--text-sm)',
+        }}
+      >
         {c.composeProject && (
           <span>
-            {t('container.compose')}: <span className="mono">{c.composeProject}/{c.composeService}</span>
+            {t('container.compose')}:{' '}
+            <span className="mono">
+              {c.composeProject}/{c.composeService}
+            </span>
           </span>
         )}
         {c.ports.length > 0 && (
@@ -809,12 +966,14 @@ export function ContainerDetail({ id }: { id: string }) {
             · {t('container.ports')}: <span className="mono">{c.ports.join(', ')}</span>
           </span>
         )}
-        {c.monitorId && (
-          <Link to={`/uptime/${c.monitorId}`}>· {t('home.viewUptime')}</Link>
-        )}
+        {c.monitorId && <Link to={`/monitors/${c.monitorId}`}>· {t('home.viewUptime')}</Link>}
         <span>· {t('container.gitops')}</span>
       </div>
-      {can('logs') ? <LogViewer path={`/containers/${encodeURIComponent(c.id)}/logs`} live /> : <ErrorState error={new ApiError(403, { error: 'forbidden' })} />}
+      {can('logs') ? (
+        <LogViewer path={`/containers/${encodeURIComponent(c.id)}/logs`} live />
+      ) : (
+        <ErrorState error={new ApiError(403, { error: 'forbidden' })} />
+      )}
     </div>
   )
 }
@@ -830,7 +989,11 @@ interface LogLine {
 function asLine(d: unknown): LogLine {
   if (typeof d === 'string') return { line: d }
   const o = d as Partial<LogLine> & { text?: string; message?: string }
-  return { t: o.t, stream: o.stream, line: o.line ?? o.text ?? o.message ?? '' }
+  return {
+    t: o.t,
+    stream: o.stream,
+    line: o.line ?? o.text ?? o.message ?? '',
+  }
 }
 
 /** Logs are untrusted text: rendered as plain text only, never as HTML or links. */
@@ -908,7 +1071,14 @@ export function LogViewer({ path, live }: { path: string; live?: boolean }) {
         <span className="spacer" />
         <div className="search-input" style={{ width: 240 }}>
           <Search />
-          <input className="input" type="search" placeholder={t('logs.search')} aria-label={t('logs.search')} value={q} onChange={(e) => setQ(e.target.value)} />
+          <input
+            className="input"
+            type="search"
+            placeholder={t('logs.search')}
+            aria-label={t('logs.search')}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
         </div>
         {live && (
           <button className="btn btn--sm" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
@@ -965,17 +1135,29 @@ function UnitList({ m }: { m: Machine }) {
   const [open, setOpen] = useState<string | null>(null)
   if (q.error) return <ErrorState error={q.error} onRetry={q.reload} />
   if (!q.data) return <Skeleton h={200} r={14} />
-  if (q.data.length === 0) return <div className="panel"><EmptyState icon={<Server />} title={t('unit.emptyTitle')} body={t('unit.emptyBody')} /></div>
+  if (q.data.length === 0)
+    return (
+      <div className="panel">
+        <EmptyState icon={<Server />} title={t('unit.emptyTitle')} body={t('unit.emptyBody')} />
+      </div>
+    )
 
   const restart = async (u: Unit) => {
-    const ok = await confirm({ title: t('unit.restartTitle', { name: u.name }), body: t('unit.restartBody'), action: t('container.restart') })
+    const ok = await confirm({
+      title: t('unit.restartTitle', { name: u.name }),
+      body: t('unit.restartBody'),
+      action: t('container.restart'),
+    })
     if (!ok) return
     try {
       await act(`/machines/${m.id}/units/${encodeURIComponent(u.name)}/restart`)
       q.reload()
       toast({ text: t('container.restartDone', { name: u.name }) })
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({
+        text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'),
+        tone: 'error',
+      })
     }
   }
 
@@ -984,14 +1166,14 @@ function UnitList({ m }: { m: Machine }) {
       <p className="muted" style={{ marginBottom: 'var(--s-3)', fontSize: 'var(--text-sm)' }}>
         {t('unit.intro')}
       </p>
-      <div className="panel table-wrap" style={{ marginBottom: 'var(--s-4)' }}>
-        <table className="table">
+      <div className="table-wrap" style={{ marginBottom: 'var(--s-4)' }}>
+        <table className="table table--compact">
           <thead>
             <tr>
               <th>{t('unit.name')}</th>
               <th>{t('container.state')}</th>
               <th>{t('container.ports')}</th>
-              <th style={{ textAlign: 'right' }}>{t('container.restarts')}</th>
+              <th data-align="end">{t('container.restarts')}</th>
               <th />
             </tr>
           </thead>
@@ -999,20 +1181,22 @@ function UnitList({ m }: { m: Machine }) {
             {q.data.map((u) => (
               <tr key={u.name}>
                 <td>
-                  <span className="mono">{u.name}</span>
-                  <div className="faint">{u.description}</div>
+                  <span className="mono cell-name" style={{ fontWeight: 400 }}>
+                    {u.name}
+                  </span>
+                  <span className="cell-reason">{u.description}</span>
                 </td>
                 <td>
-                  <span className="row">
+                  <span className="state-cell" data-status={UNIT_STATUS[u.activeState]}>
                     <StatusDot status={UNIT_STATUS[u.activeState]} />
-                    {u.activeState} <span className="faint">({u.subState})</span>
+                    <span className="state-cell__word">
+                      {u.activeState} <span className="faint">({u.subState})</span>
+                    </span>
                   </span>
-                  {u.since && <div className="faint">{fmt.rel(u.since)}</div>}
+                  {u.since && <span className="cell-reason">{fmt.rel(u.since)}</span>}
                 </td>
-                <td className="mono">{u.ports.join(', ') || '—'}</td>
-                <td className="num" style={{ textAlign: 'right' }}>
-                  {u.restarts}
-                </td>
+                <td className="mono cell-target">{u.ports.join(', ') || '—'}</td>
+                <td className="num">{u.restarts}</td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                   {can('logs') && (
                     <button className="btn btn--sm btn--ghost" onClick={() => setOpen(open === u.name ? null : u.name)} aria-expanded={open === u.name}>
@@ -1085,11 +1269,22 @@ function DiskList({ m }: { m: Machine }) {
         </div>
       )}
       {disks.length === 0 ? (
-        errors.length === 0 && <div className="panel"><EmptyState icon={<HardDrive />} title={t('smart.emptyTitle')} body={t('smart.emptyBody')} /></div>
+        errors.length === 0 && (
+          <div className="panel">
+            <EmptyState icon={<HardDrive />} title={t('smart.emptyTitle')} body={t('smart.emptyBody')} />
+          </div>
+        )
       ) : (
         <>
           <div className="row" style={{ marginBottom: 'var(--s-3)', flexWrap: 'wrap' }}>
-            <p className="muted" style={{ fontSize: 'var(--text-sm)', margin: 0, flex: '1 1 320px' }}>
+            <p
+              className="muted"
+              style={{
+                fontSize: 'var(--text-sm)',
+                margin: 0,
+                flex: '1 1 320px',
+              }}
+            >
               {t('smart.intro')}
             </p>
             <Segmented
@@ -1120,10 +1315,24 @@ function DiskPanel({ d, range }: { d: SmartDisk; range: Range }) {
   const c = d.counters
   const life =
     c.percentUsed != null
-      ? { label: t('smart.used'), value: `${c.percentUsed} %`, sub: c.spare != null ? t('smart.spare', { v: c.spare, min: c.spareThreshold ?? '—' }) : undefined }
+      ? {
+          label: t('smart.used'),
+          value: `${c.percentUsed} %`,
+          sub: c.spare != null ? t('smart.spare', { v: c.spare, min: c.spareThreshold ?? '—' }) : undefined,
+        }
       : c.lifeTimeA != null
-        ? { label: t('smart.used'), value: d.attributes[0]?.raw ?? '—', sub: t('smart.eol', { v: d.attributes.find((a) => a.name === 'Pre-EOL Info')?.raw ?? '—' }) }
-        : { label: t('smart.cycles'), value: d.powerCycles == null ? '—' : fmt.int(d.powerCycles), sub: undefined }
+        ? {
+            label: t('smart.used'),
+            value: d.attributes[0]?.raw ?? '—',
+            sub: t('smart.eol', {
+              v: d.attributes.find((a) => a.name === 'Pre-EOL Info')?.raw ?? '—',
+            }),
+          }
+        : {
+            label: t('smart.cycles'),
+            value: d.powerCycles == null ? '—' : fmt.int(d.powerCycles),
+            sub: undefined,
+          }
   const counters = SMART_COUNTERS.filter(([k]) => c[k] != null)
   const temps = d.history.map((p) => ({ t: p.t, v: p.tempC }))
   return (
@@ -1146,17 +1355,36 @@ function DiskPanel({ d, range }: { d: SmartDisk; range: Range }) {
       </div>
       <div className="panel__body">
         {bad && d.message && (
-          <div className="explain" data-status={d.status}>
-            <AlertTriangle />
-            <div style={{ fontSize: 'var(--text-sm)' }}>{d.message}</div>
-          </div>
+          <p
+            className="cell-reason"
+            data-status={d.status}
+            style={{
+              fontSize: 'var(--text-sm)',
+              maxWidth: 'none',
+              marginBottom: 'var(--s-3)',
+            }}
+          >
+            {d.message}
+          </p>
         )}
-        <div className="kpis kpis--flat" style={{ marginBottom: 'var(--s-3)' }}>
-          <Kpi label={t('machine.temp')} value={d.tempC == null ? '—' : `${Math.round(d.tempC)} °C`} sub={d.warnings?.includes('temperature') ? t('smart.tempWarning') : undefined} />
-          <Kpi label={t('smart.hours')} value={d.powerOnHours == null ? '—' : `${fmt.int(d.powerOnHours)} h`} sub={d.powerOnHours == null ? undefined : t('smart.years', { v: fmt.num(d.powerOnHours / 8766) })} />
-          <Kpi label={life.label} value={life.value} sub={life.sub} />
-          <Kpi label={t('smart.selfTest')} value={d.selfTest ? (d.selfTest.passed ? t('smart.passed') : d.selfTest.result) : '—'} sub={d.selfTest ? `${d.selfTest.type}${d.selfTest.hours != null ? ` · ${fmt.int(d.selfTest.hours)} h` : ''}` : undefined} />
-        </div>
+        <dl className="figure-row figure-row--plain">
+          <Fig
+            label={t('machine.temp')}
+            value={d.tempC == null ? '—' : `${Math.round(d.tempC)} °C`}
+            sub={d.warnings?.includes('temperature') ? t('smart.tempWarning') : undefined}
+          />
+          <Fig
+            label={t('smart.hours')}
+            value={d.powerOnHours == null ? '—' : `${fmt.int(d.powerOnHours)} h`}
+            sub={d.powerOnHours == null ? undefined : t('smart.years', { v: fmt.num(d.powerOnHours / 8766) })}
+          />
+          <Fig label={life.label} value={life.value} sub={life.sub} />
+          <Fig
+            label={t('smart.selfTest')}
+            value={d.selfTest ? (d.selfTest.passed ? t('smart.passed') : d.selfTest.result) : '—'}
+            sub={d.selfTest ? `${d.selfTest.type}${d.selfTest.hours != null ? ` · ${fmt.int(d.selfTest.hours)} h` : ''}` : undefined}
+          />
+        </dl>
         {counters.length > 0 && (
           <dl className="smart-counters">
             {counters.map(([k, label]) => (
@@ -1176,7 +1404,11 @@ function DiskPanel({ d, range }: { d: SmartDisk; range: Range }) {
           </div>
         )}
         <div className="faint" style={{ fontSize: 'var(--text-xs)', marginTop: 'var(--s-3)' }}>
-          {t('smart.meta', { serial: d.serial || '—', fw: d.firmware || '—', when: fmt.rel(d.updatedAt) })}
+          {t('smart.meta', {
+            serial: d.serial || '—',
+            fw: d.firmware || '—',
+            when: fmt.rel(d.updatedAt),
+          })}
         </div>
         {d.attributes.length > 0 && (
           <details className="smart-attrs">
@@ -1251,7 +1483,10 @@ function Thresholds({ m }: { m: Machine }) {
     try {
       await api.put(`/machines/${m.id}/thresholds`, draft)
       q.reload()
-      toast({ text: t('settings.saved'), undo: { action: 'thresholds.update', target: m.name } })
+      toast({
+        text: t('settings.saved'),
+        undo: { action: 'thresholds.update', target: m.name },
+      })
     } catch {
       toast({ text: t('error.generic.title'), tone: 'error' })
     } finally {
@@ -1261,10 +1496,17 @@ function Thresholds({ m }: { m: Machine }) {
   const unit = (metric: string) => (/temp/i.test(metric) ? '°C' : '%')
   return (
     <>
-      <p className="muted" style={{ marginBottom: 'var(--s-3)', fontSize: 'var(--text-sm)', maxWidth: '70ch' }}>
+      <p
+        className="muted"
+        style={{
+          marginBottom: 'var(--s-3)',
+          fontSize: 'var(--text-sm)',
+          maxWidth: '70ch',
+        }}
+      >
         {t('threshold.intro')}
       </p>
-      <div className="panel table-wrap">
+      <div className="table-wrap">
         <table className="table">
           <thead>
             <tr>
@@ -1285,13 +1527,30 @@ function Thresholds({ m }: { m: Machine }) {
                 </td>
                 <td>
                   <span className="row">
-                    <input className="input num" type="number" style={{ width: 80 }} disabled={!isAdmin} aria-label={t('threshold.above')} value={th.above} onChange={(e) => set(i, { above: Number(e.target.value) })} />
+                    <input
+                      className="input num"
+                      type="number"
+                      style={{ width: 80 }}
+                      disabled={!isAdmin}
+                      aria-label={t('threshold.above')}
+                      value={th.above}
+                      onChange={(e) => set(i, { above: Number(e.target.value) })}
+                    />
                     <span className="faint">{unit(th.metric)}</span>
                   </span>
                 </td>
                 <td>
                   <span className="row">
-                    <input className="input num" type="number" min={1} style={{ width: 72 }} disabled={!isAdmin} aria-label={t('threshold.window')} value={th.window} onChange={(e) => set(i, { window: Number(e.target.value) })} />
+                    <input
+                      className="input num"
+                      type="number"
+                      min={1}
+                      style={{ width: 72 }}
+                      disabled={!isAdmin}
+                      aria-label={t('threshold.window')}
+                      value={th.window}
+                      onChange={(e) => set(i, { window: Number(e.target.value) })}
+                    />
                     <span className="faint">min</span>
                   </span>
                 </td>

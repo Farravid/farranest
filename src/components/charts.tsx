@@ -238,6 +238,7 @@ export function SeriesChart({
   height = 160,
   label,
   range,
+  threshold,
 }: {
   points: { t: string | number; v: number | null }[]
   format: (v: number) => string
@@ -245,6 +246,8 @@ export function SeriesChart({
   height?: number
   label: string
   range: Range
+  /** Dashed line where the alert fires, labelled «Alert at 90 %». */
+  threshold?: number
 }) {
   const { t, fmt } = useI18n()
   const [ref, width] = useWidth<HTMLDivElement>()
@@ -319,6 +322,14 @@ export function SeriesChart({
           </g>
           <path className="chart__area" d={geo.area} />
           <path className="chart__line" d={geo.line} />
+          {threshold != null && threshold <= geo.top && (
+            <g className="chart__threshold">
+              <line x1={L} x2={L + w} y1={geo.y(threshold)} y2={geo.y(threshold)} />
+              <text x={L + w} y={geo.y(threshold) - 4} textAnchor="end">
+                {t('chart.alertAt', { v: format(threshold) })}
+              </text>
+            </g>
+          )}
           {p && (
             <>
               <line className="chart__cursor" x1={geo.x(idx!)} x2={geo.x(idx!)} y1={T} y2={T + h} />

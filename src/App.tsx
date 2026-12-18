@@ -21,7 +21,8 @@ import { MachinePackagesPage } from './pages/SystemUpdates'
 import { DeviceDetail, NetworkPage } from './pages/Network'
 import { MonitorEditor } from './pages/MonitorEditor'
 import { Settings } from './pages/Settings'
-import { Incidents, MonitorDetail, UptimeList } from './pages/Uptime'
+import { Incidents, MonitorDetail } from './pages/Uptime'
+import { MonitorList } from './pages/MonitorList'
 import { ContainerDetail, MachineDetail, Machines } from './pages/Machines'
 import { RunDetail } from './pages/Runbooks'
 import { SessionCtx, type Session } from './session'
@@ -61,7 +62,7 @@ function Routes({ path }: { path: string }) {
   let m: Record<string, string> | null
   if (p === '/') return <Home query={query} />
 
-  if (p === '/monitors') return <UptimeList key={qs} query={query} />
+  if (p === '/monitors') return <MonitorList key={qs} query={query} />
   if (p === '/monitors/new') return <MonitorEditor query={query} />
   if (p === '/monitors/maintenance') return <Maintenance query={query} />
   if (p === '/monitors/incidents') return <Incidents />

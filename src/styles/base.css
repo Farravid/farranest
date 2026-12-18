@@ -436,6 +436,12 @@ kbd {
   border-color: var(--accent);
   color: var(--text);
 }
+/* On a phone the chips wrap rather than hide the last ones past the edge. */
+@media (max-width: 639px) {
+  .filter-tabs {
+    flex-wrap: wrap;
+  }
+}
 .filter-tabs .count {
   color: var(--text-3);
   font-family: var(--font-mono);
@@ -1152,6 +1158,13 @@ main:focus {
   padding: 4px var(--s-3);
   border-top: 1px solid var(--line);
   vertical-align: middle;
+}
+@media (max-width: 639px) {
+  .table th,
+  .table td {
+    padding-left: var(--s-2);
+    padding-right: var(--s-2);
+  }
 }
 .table tr:first-child td {
   border-top: 0;

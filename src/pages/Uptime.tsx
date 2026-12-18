@@ -4,7 +4,6 @@ import {
   ArchiveRestore,
   ArrowLeft,
   Bot,
-  ChevronRight,
   CalendarClock,
   Copy,
   History as HistoryIcon,
@@ -13,345 +12,21 @@ import {
   Pause,
   Pencil,
   Play,
-  Plus,
   RefreshCw,
-  Search,
   Trash2,
 } from 'lucide-react'
-import { Fragment, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ApiError, api } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
-import type { Heartbeat, History, Incident, IncidentDiagnosis, Machine, Monitor, Range, Status } from '../api/types'
-import { HeartbeatBar, LatencyChart, Sparkline } from '../components/charts'
+import type { Heartbeat, History, Incident, IncidentDiagnosis, Machine, Monitor, Range, Service } from '../api/types'
+import { HeartbeatBar, LatencyChart } from '../components/charts'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Segmented, Skeleton, SkeletonRows, StatusBadge, StatusDot } from '../components/ui'
+import { useAttention } from '../components/Shell'
+import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
-
-type Filter = 'all' | 'problems' | 'up' | 'maintenance' | 'paused' | 'archived'
-type GroupBy = 'app' | 'machine' | 'none'
-
-const rank: Record<Status, number> = { down: 0, degraded: 1, unknown: 2, pending: 2, maintenance: 3, up: 4, paused: 5, off: 5, retired: 6 }
-const problem = (m: Monitor) => m.status === 'down' || m.status === 'degraded'
-const groupByKey = 'farranest.uptime.group'
-
-/** Container monitors are named «<container> (contenedor)»; the container name alone says it, the type goes in the meta line. */
-export function monitorLabel(m: Monitor) {
-  return m.type === 'docker' && / \((contenedor|container)\)$/.test(m.name) ? m.target : m.name
-}
-
-// Status first, then the service's own check before its containers, then name.
-const byStatus = (a: Monitor, b: Monitor) =>
-  rank[a.status] - rank[b.status] || Number(a.type === 'docker') - Number(b.type === 'docker') || monitorLabel(a).localeCompare(monitorLabel(b))
-
-interface Group {
-  key: string
-  label: string
-  /** All the group's monitors, for the header; `shown` are the ones the filter and search let through. */
-  all: Monitor[]
-  shown: Monitor[]
-}
-interface Section {
-  key: string
-  machine?: Machine
-  machineId: number
-  groups: Group[]
-}
-
-export function UptimeList({ query }: { query: URLSearchParams }) {
-  const { t } = useI18n()
-  const { isAdmin } = useSession()
-  const [filter, setFilter] = useState<Filter>((query.get('f') as Filter) || 'all')
-  const [groupBy, setGroupByState] = useState<GroupBy>(() => (localStorage.getItem(groupByKey) as GroupBy) || 'app')
-  const setGroupBy = (g: GroupBy) => {
-    localStorage.setItem(groupByKey, g)
-    setGroupByState(g)
-  }
-  const [opened, setOpened] = useState<Record<string, boolean>>({})
-  const { data: active, error, loading, reload } = useQuery<Monitor[]>('/monitors')
-  // Archived monitors only come with ?archived=1 (mixed with the rest).
-  const withArchived = useQuery<Monitor[]>('/monitors?archived=1')
-  const machines = useQuery<Machine[]>('/machines')
-  const archived = useMemo(() => (withArchived.data ?? []).filter((m) => m.archivedAt), [withArchived.data])
-  const data = filter === 'archived' ? (withArchived.data ? archived : undefined) : active
-  const [q, setQ] = useState('')
-  const machineOf = (id?: number) => (id ? machines.data?.find((x) => x.id === id) : undefined)
-  // The machine only says something when there is more than one.
-  const manyMachines = new Set((active ?? []).map((m) => m.place?.machineId).filter(Boolean)).size > 1
-
-  const counts = useMemo(() => {
-    const c = { all: 0, problems: 0, up: 0, maintenance: 0, paused: 0, archived: archived.length }
-    for (const m of active ?? []) {
-      c.all++
-      if (problem(m)) c.problems++
-      else if (m.status === 'up') c.up++
-      else if (m.status === 'maintenance') c.maintenance++
-      else if (m.status === 'paused') c.paused++
-    }
-    return c
-  }, [active, archived])
-
-  const nq = q.trim().toLowerCase()
-  const matches = (m: Monitor) => {
-    if (filter === 'problems' && !problem(m)) return false
-    if (filter !== 'all' && filter !== 'problems' && filter !== 'archived' && m.status !== filter) return false
-    if (!nq) return true
-    const machine = machineOf(m.place?.machineId)?.name ?? ''
-    return [m.name, m.target, m.place?.app ?? '', machine].some((s) => s.toLowerCase().includes(nq))
-  }
-
-  const shown = useMemo(() => (data ?? []).filter(matches).sort(byStatus), [data, filter, nq, machines.data]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const sections = useMemo(() => {
-    const out = new Map<string, Section>()
-    for (const m of [...(data ?? [])].sort(byStatus)) {
-      const machineId = groupBy === 'machine' ? (m.place?.machineId ?? 0) : 0
-      const app = groupBy !== 'none' && m.place?.app ? m.place.app : `#${m.id}`
-      let s = out.get(String(machineId))
-      if (!s) out.set(String(machineId), (s = { key: String(machineId), machineId, machine: machineOf(machineId), groups: [] }))
-      const key = `${machineId}/${app}`
-      let g = s.groups.find((x) => x.key === key)
-      if (!g) s.groups.push((g = { key, label: app.startsWith('#') ? monitorLabel(m) : app, all: [], shown: [] }))
-      g.all.push(m)
-      if (matches(m)) g.shown.push(m)
-    }
-    const worst = (g: Group) => Math.min(...g.shown.map((m) => rank[m.status]))
-    return [...out.values()]
-      .map((s) => ({ ...s, groups: s.groups.filter((g) => g.shown.length > 0).sort((a, b) => worst(a) - worst(b) || a.label.localeCompare(b.label)) }))
-      .filter((s) => s.groups.length > 0)
-      .sort((a, b) => Number(a.machineId === 0) - Number(b.machineId === 0) || (a.machine?.name ?? '').localeCompare(b.machine?.name ?? ''))
-  }, [data, filter, nq, groupBy, machines.data]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const tabs: [Filter, Key][] = [
-    ['all', 'uptime.f.all'],
-    ['problems', 'uptime.f.problems'],
-    ['up', 'uptime.f.up'],
-    ['maintenance', 'uptime.f.maintenance'],
-    ['paused', 'uptime.f.paused'],
-    ['archived', 'uptime.f.archived'],
-  ]
-
-  return (
-    <div className="page">
-      <PageHeader
-        title={t('nav.monitors')}
-        sub={t('uptime.sub')}
-        actions={
-          <>
-            <Link to="/uptime/incidents" className="btn">
-              <HistoryIcon /> {t('uptime.incidents')}
-            </Link>
-            <Link to="/uptime/maintenance" className="btn">
-              <CalendarClock /> {t('uptime.maintenance')}
-            </Link>
-            {isAdmin && (
-              <Link to="/uptime/new" className="btn btn--primary">
-                <Plus /> {t('uptime.new')}
-              </Link>
-            )}
-          </>
-        }
-      />
-      <div className="toolbar">
-        <div className="filter-tabs" role="group" aria-label={t('uptime.filter')}>
-          {tabs.map(([f, key]) =>
-            f !== 'all' && f !== 'problems' && f !== filter && counts[f] === 0 ? null : (
-              <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-                {f === 'problems' && counts.problems > 0 && <StatusDot status="down" />}
-                {f === 'archived' && <Archive size={13} aria-hidden="true" />}
-                {t(key)} <span className="count">{(f === 'archived' ? withArchived.data : active) ? counts[f] : ''}</span>
-              </button>
-            ),
-          )}
-        </div>
-        <div className="toolbar__end">
-          {filter !== 'archived' && (
-            <Segmented
-              label={t('uptime.group')}
-              value={groupBy}
-              onChange={setGroupBy}
-              options={[
-                { value: 'app', label: t('uptime.group.app') },
-                { value: 'machine', label: t('uptime.group.machine') },
-                { value: 'none', label: t('uptime.group.none') },
-              ]}
-            />
-          )}
-          <div className="search-input">
-            <Search />
-            <input className="input" type="search" placeholder={t('uptime.search')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('uptime.search')} />
-          </div>
-        </div>
-      </div>
-      {(filter === 'archived' ? withArchived.loading : loading) && <SkeletonRows rows={8} />}
-      {filter === 'archived' && withArchived.error && <ErrorState error={withArchived.error} onRetry={withArchived.reload} />}
-      {filter !== 'archived' && error && <ErrorState error={error} onRetry={reload} />}
-      {filter === 'archived' && data && data.length === 0 && (
-        <div className="panel">
-          <EmptyState icon={<Archive />} title={t('archive.emptyMonitors')} body={t('archive.emptyMonitorsBody')} />
-        </div>
-      )}
-      {filter === 'archived' && shown.length > 0 && (
-        <div className="list" aria-label={t('uptime.f.archived')}>
-          <p className="list__note faint">{t('archive.listHint')}</p>
-          {shown.map((m) => (
-            <ArchivedRow key={m.id} m={m} />
-          ))}
-        </div>
-      )}
-      {filter !== 'archived' && data && data.length === 0 && (
-        <div className="panel">
-          <EmptyState
-            icon={<Activity />}
-            title={t('uptime.emptyTitle')}
-            body={t('uptime.emptyBody')}
-            action={
-              isAdmin && (
-                <Link to="/uptime/new" className="btn btn--primary">
-                  <Plus /> {t('uptime.new')}
-                </Link>
-              )
-            }
-          />
-        </div>
-      )}
-      {data && data.length > 0 && shown.length === 0 && (
-        <div className="panel">
-          <EmptyState
-            icon={<Search />}
-            title={filter === 'problems' && !q ? t('uptime.noProblemsTitle') : t('uptime.noMatchTitle')}
-            body={filter === 'problems' && !q ? t('uptime.noProblemsBody') : t('uptime.noMatchBody')}
-          />
-        </div>
-      )}
-      {filter !== 'archived' && shown.length > 0 && (
-        <div className="list" role="table" aria-label={t('nav.uptime')}>
-          <div className="list__head mrow" role="row" style={{ minHeight: 0 }}>
-            <span role="columnheader">{t('uptime.col.monitor')}</span>
-            <span role="columnheader" className="mrow__bar">
-              {t('uptime.col.recent')}
-            </span>
-            <span role="columnheader" className="mrow__latency">
-              {t('uptime.col.latency')}
-            </span>
-            <span role="columnheader" style={{ textAlign: 'right' }}>
-              24 h
-            </span>
-            <span />
-          </div>
-          {sections.map((s) => (
-            <Fragment key={s.key}>
-              {groupBy === 'machine' && <MachineSection s={s} />}
-              {s.groups.map((g) => {
-                const machine = (m: Monitor) => (groupBy !== 'machine' && manyMachines ? machineOf(m.place?.machineId)?.name : undefined)
-                if (g.all.length === 1) return <MonitorRow key={g.key} m={g.shown[0]} machine={machine(g.shown[0])} />
-                const open = opened[g.key] ?? (g.shown.some(problem) || nq !== '' || filter !== 'all')
-                return (
-                  <Fragment key={g.key}>
-                    <GroupRow g={g} open={open} onToggle={() => setOpened((o) => ({ ...o, [g.key]: !open }))} />
-                    {open && g.shown.map((m) => <MonitorRow key={m.id} m={m} machine={machine(m)} member />)}
-                  </Fragment>
-                )
-              })}
-            </Fragment>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function MachineSection({ s }: { s: Section }) {
-  const { t } = useI18n()
-  const n = s.groups.reduce((acc, g) => acc + g.all.length, 0)
-  return (
-    <div className="list__section" role="row">
-      <span role="cell" className="list__section-name">
-        {s.machine ? (
-          <>
-            <StatusDot status={s.machine.status} />
-            <Link to={`/machines/${s.machine.id}`} title={t('uptime.openMachine', { name: s.machine.name })}>
-              {s.machine.name}
-            </Link>
-          </>
-        ) : (
-          <span>{s.machineId ? `#${s.machineId}` : t('uptime.noMachine')}</span>
-        )}
-        <span className="faint num">{t('uptime.groupCount', { n })}</span>
-      </span>
-    </div>
-  )
-}
-
-function GroupRow({ g, open, onToggle }: { g: Group; open: boolean; onToggle: () => void }) {
-  const { t, fmt } = useI18n()
-  const worst = [...g.all].sort(byStatus)[0].status
-  const problems = g.all.filter(problem).length
-  const pcts = g.all.map((m) => m.uptime24h).filter((v): v is number => v != null)
-  const low = pcts.length ? Math.min(...pcts) : null
-  return (
-    <div className="mrow mrow--group" role="row" data-status={worst}>
-      <div className="mrow__main" role="cell">
-        <button type="button" className="mrow__toggle" aria-expanded={open} onClick={onToggle}>
-          <LiveDot status={worst} />
-          <span style={{ minWidth: 0 }}>
-            <span className="mrow__gname truncate">{g.label}</span>
-            <span className="mrow__meta truncate">
-              {t('uptime.groupCount', { n: g.all.length })}
-              {problems > 0 && ` · ${t('uptime.groupProblems', { n: problems })}`}
-            </span>
-          </span>
-        </button>
-      </div>
-      <div role="cell" className="mrow__bar">
-        <span className="gdots" aria-hidden="true">
-          {g.all.map((m) => (
-            <span key={m.id} className="dot" data-status={m.status} title={`${monitorLabel(m)} · ${t(`status.${m.status}`)}`} />
-          ))}
-        </span>
-      </div>
-      <div className="mrow__latency" role="cell" />
-      <div className="mrow__pct" role="cell" title={t('uptime.groupWorst', { n: g.all.length })}>
-        {fmt.pct(low, low === 100 ? 1 : 2)}
-      </div>
-      <div role="cell" className="mrow__end">
-        <ChevronRight className="mrow__chev" aria-hidden="true" />
-      </div>
-    </div>
-  )
-}
-
-function ArchivedRow({ m }: { m: Monitor }) {
-  const { t, fmt } = useI18n()
-  const { isAdmin } = useSession()
-  const actions = useMonitorActions(m)
-  return (
-    <div className="mrow mrow--archived" data-status="off">
-      <div className="mrow__main">
-        <Archive size={16} className="faint" aria-hidden="true" />
-        <div style={{ minWidth: 0 }}>
-          <Link to={`/uptime/${m.id}`} className="mrow__name truncate" style={{ display: 'block' }}>
-            {m.name}
-          </Link>
-          <div className="mrow__meta truncate">
-            <span className="mono">{m.type === 'push' ? t('type.push') : m.target.replace(/^https?:\/\//, '')}</span>
-          </div>
-        </div>
-      </div>
-      <span className="faint" style={{ fontSize: 'var(--text-sm)' }} title={m.archivedAt ? fmt.dateTime(m.archivedAt) : undefined}>
-        {m.archivedAt ? t('archive.since', { when: fmt.rel(m.archivedAt) }) : ''}
-      </span>
-      <div className="row" style={{ justifyContent: 'flex-end' }}>
-        {isAdmin && (
-          <button className="btn btn--sm" onClick={actions.unarchive}>
-            <ArchiveRestore /> {t('archive.unarchive')}
-          </button>
-        )}
-      </div>
-    </div>
-  )
-}
+import { foldMonitors, monitorLabel } from './MonitorList'
 
 // Prefix invalidation: the lists, ?archived=1 and the detail.
 function refreshMonitors() {
@@ -360,13 +35,21 @@ function refreshMonitors() {
   invalidate('/uptime')
 }
 
-function useMonitorActions(m: Monitor) {
+export function useMonitorActions(m: Monitor) {
   const { t } = useI18n()
   const { confirm, toast } = useFeedback()
-  const fail = (e: unknown) => toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+  const fail = (e: unknown) =>
+    toast({
+      text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'),
+      tone: 'error',
+    })
   return {
     async archive() {
-      const ok = await confirm({ title: t('archive.monitorTitle', { name: m.name }), body: t('archive.monitorBody'), action: t('archive.monitorAction') })
+      const ok = await confirm({
+        title: t('archive.monitorTitle', { name: m.name }),
+        body: t('archive.monitorBody'),
+        action: t('archive.monitorAction'),
+      })
       if (!ok) return
       try {
         await api.post<Monitor>(`/monitors/${m.id}/archive`)
@@ -374,7 +57,10 @@ function useMonitorActions(m: Monitor) {
         return fail(e)
       }
       refreshMonitors()
-      toast({ text: t('archive.archived', { name: m.name }), undo: { action: 'monitor.archive', target: m.name } })
+      toast({
+        text: t('archive.archived', { name: m.name }),
+        undo: { action: 'monitor.archive', target: m.name },
+      })
     },
     async unarchive() {
       try {
@@ -383,27 +69,45 @@ function useMonitorActions(m: Monitor) {
         return fail(e)
       }
       refreshMonitors()
-      toast({ text: t('archive.unarchived', { name: m.name }), undo: { action: 'monitor.unarchive', target: m.name } })
+      toast({
+        text: t('archive.unarchived', { name: m.name }),
+        undo: { action: 'monitor.unarchive', target: m.name },
+      })
     },
     async pause() {
       const paused = !m.paused
       if (paused) {
-        const ok = await confirm({ title: t('monitor.pauseTitle', { name: m.name }), body: t('monitor.pauseBody'), action: t('monitor.pause') })
+        const ok = await confirm({
+          title: t('monitor.pauseTitle', { name: m.name }),
+          body: t('monitor.pauseBody'),
+          action: t('monitor.pause'),
+        })
         if (!ok) return
       }
       await api.post(`/monitors/${m.id}/pause`, { paused })
       invalidate('/monitors')
       invalidate('/uptime')
-      toast({ text: paused ? t('monitor.paused', { name: m.name }) : t('monitor.resumed', { name: m.name }), undo: { action: 'monitor.pause', target: m.name } })
+      toast({
+        text: paused ? t('monitor.paused', { name: m.name }) : t('monitor.resumed', { name: m.name }),
+        undo: { action: 'monitor.pause', target: m.name },
+      })
     },
     async remove() {
-      const ok = await confirm({ title: t('monitor.deleteTitle', { name: m.name }), body: t('monitor.deleteBody'), action: t('monitor.delete'), danger: true })
+      const ok = await confirm({
+        title: t('monitor.deleteTitle', { name: m.name }),
+        body: t('monitor.deleteBody'),
+        action: t('monitor.delete'),
+        danger: true,
+      })
       if (!ok) return
       await api.del(`/monitors/${m.id}`)
       invalidate('/monitors')
       invalidate('/services')
-      navigate('/uptime')
-      toast({ text: t('monitor.deleted', { name: m.name }), undo: { action: 'monitor.delete', target: m.name } })
+      navigate('/monitors')
+      toast({
+        text: t('monitor.deleted', { name: m.name }),
+        undo: { action: 'monitor.delete', target: m.name },
+      })
     },
     async check() {
       await api.post(`/monitors/${m.id}/check`)
@@ -414,155 +118,99 @@ function useMonitorActions(m: Monitor) {
   }
 }
 
-function MonitorRow({ m, machine, member }: { m: Monitor; machine?: string; member?: boolean }) {
-  const { t, fmt } = useI18n()
-  const { isAdmin, can } = useSession()
-  const beats = useQuery<Heartbeat[]>(`/monitors/${m.id}/heartbeats?limit=60`)
-  const actions = useMonitorActions(m)
-  const latencies = (beats.data ?? []).map((b) => b.latency).filter((v): v is number => v != null).slice(-30)
-  // A container check has no response time: leave the cell empty instead of a column of dashes.
-  const noLatency = m.type === 'docker' && m.latencyMs == null
-  const where = m.type === 'push' ? t('type.push') : m.type === 'docker' ? t('type.docker') : m.target.replace(/^https?:\/\//, '')
-  return (
-    <div className={member ? 'mrow mrow--member' : 'mrow'} role="row" data-status={m.status}>
-      <div className="mrow__main" role="cell">
-        <LiveDot status={m.status} />
-        <div style={{ minWidth: 0 }}>
-          <Link to={`/uptime/${m.id}`} className="mrow__name truncate" style={{ display: 'block' }}>
-            {monitorLabel(m)}
-          </Link>
-          <div className="mrow__meta truncate">
-            {m.status === 'up' || m.status === 'unknown' ? (
-              <span className={m.type === 'docker' || m.type === 'push' ? undefined : 'mono'}>{where}</span>
-            ) : (
-              <span>
-                {t(`status.${m.status}`)}
-                {m.statusSince && ` · ${t('monitor.for', { d: fmt.since(m.statusSince) })}`}
-                {m.suppressedBy ? ` · ${t('monitor.silenced')}` : ''}
-              </span>
-            )}
-            {machine && <span> · {machine}</span>}
-          </div>
-        </div>
-      </div>
-      <div role="cell" className="mrow__bar" style={{ minWidth: 0 }}>
-        {beats.data ? <HeartbeatBar beats={beats.data} count={60} /> : <Skeleton h={24} />}
-      </div>
-      <div className="mrow__latency" role="cell">
-        {!noLatency && (
-          <>
-            <Sparkline values={latencies} width={44} height={16} />
-            <span className="num">{fmt.ms(m.latencyMs)}</span>
-          </>
-        )}
-      </div>
-      <div className="mrow__pct" role="cell">
-        {fmt.pct(m.uptime24h, m.uptime24h === 100 ? 1 : 2)}
-      </div>
-      <div className="mrow__menu" role="cell">
-        {isAdmin && (
-          <Menu
-            label={t('monitor.menu', { name: m.name })}
-            trigger={<MoreHorizontal />}
-            items={[
-              { label: t('monitor.checkNow'), icon: <RefreshCw />, onSelect: actions.check },
-              { label: t('action.edit'), icon: <Pencil />, href: `#/uptime/${m.id}/edit` },
-              { label: m.paused ? t('monitor.resume') : t('monitor.pause'), icon: m.paused ? <Play /> : <Pause />, onSelect: actions.pause },
-              ...(can('destructive')
-                ? [
-                    { separator: true, label: '' },
-                    { label: t('monitor.delete'), icon: <Trash2 />, onSelect: actions.remove, danger: true },
-                  ]
-                : []),
-            ]}
-          />
-        )}
-      </div>
-    </div>
-  )
-}
-
 export function MonitorDetail({ id }: { id: number }) {
   const { t, fmt } = useI18n()
   const { isAdmin, can } = useSession()
   const { toast } = useFeedback()
   const mon = useQuery<Monitor>(`/monitors/${id}`)
   const all = useQuery<Monitor[]>('/monitors')
+  const services = useQuery<Service[]>('/services')
   const [range, setRange] = useState<Range>('24h')
   const hist = useQuery<History>(`/monitors/${id}/history?range=${range}`)
   const beats = useQuery<Heartbeat[]>(`/monitors/${id}/heartbeats?limit=90`)
   const incidents = useQuery<Incident[]>(`/incidents?monitorId=${id}`)
   const machines = useQuery<Machine[]>('/machines')
   const m = mon.data
-  const machine = machines.data?.find((x) => x.id === m?.place?.machineId)
   const actions = useMonitorActions(m ?? ({ id } as Monitor))
   const nameOf = (mid: number) => all.data?.find((x) => x.id === mid)?.name ?? `#${mid}`
+  // The containers folded into this check's row in the list, or the check this container folds into.
+  const rows = useMemo(() => foldMonitors(all.data ?? [], services.data ?? []), [all.data, services.data])
+  const parts = rows.find((r) => r.m.id === id)?.parts ?? []
+  const host = rows.find((r) => r.parts.some((p) => p.id === id))?.m
+  const machineId = m?.place?.machineId ?? parts.find((p) => p.place?.machineId)?.place?.machineId
+  const machine = machines.data?.find((x) => x.id === machineId)
 
   const back = (
-    <Link to="/uptime" className="back-link">
-      <ArrowLeft /> {t('nav.uptime')}
+    <Link to="/monitors" className="back-link">
+      <ArrowLeft /> {t('nav.monitors')}
     </Link>
   )
-  if (mon.error) return <div className="page">{back}<ErrorState error={mon.error} onRetry={mon.reload} /></div>
+  if (mon.error)
+    return (
+      <div className="page">
+        {back}
+        <ErrorState error={mon.error} onRetry={mon.reload} />
+      </div>
+    )
   if (!m)
     return (
       <div className="page" aria-busy="true">
         {back}
         <Skeleton w={240} h={28} />
+        <div style={{ height: 12 }} />
+        <Skeleton w={420} h={14} />
         <div style={{ height: 24 }} />
-        <div className="kpis">
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} h={64} r={10} />
-          ))}
-        </div>
         <Skeleton h={260} r={14} />
       </div>
     )
 
-  const explain = (() => {
-    const since = fmt.since(m.statusSince)
+  const typeLabel = t(`type.${m.type}` as Key)
+  const problem = m.status === 'down' || m.status === 'degraded'
+  const certDays =
+    m.certExpiresAt && (m.type === 'http' || m.type === 'tls') ? Math.max(0, Math.round((new Date(m.certExpiresAt).getTime() - Date.now()) / 86400000)) : null
+  const copy = async (text: string) => {
+    await navigator.clipboard?.writeText(text)
+    toast({ text: t('action.copied') })
+  }
+  const note = (() => {
     switch (m.status) {
-      case 'up':
-        return t('explain.up', { d: since })
-      case 'degraded':
-        return t('explain.degraded', { d: since, msg: m.lastMessage })
-      case 'down':
-        return t('explain.down', { d: since, msg: m.lastMessage })
       case 'maintenance':
         return t('explain.maintenance')
       case 'paused':
         return t('explain.paused')
       case 'retired':
-        return t('explain.retired', { d: since })
+        return t('explain.retired', { d: fmt.since(m.statusSince) })
       case 'off':
-        return t('explain.off', { d: since })
-      default:
+        return t('explain.off', { d: fmt.since(m.statusSince) })
+      case 'unknown':
         return t('explain.unknown')
+      default:
+        return ''
     }
   })()
-
-  const typeLabel = t(`type.${m.type}` as Key)
-  const copy = async (text: string) => {
-    await navigator.clipboard?.writeText(text)
-    toast({ text: t('action.copied') })
-  }
 
   return (
     <div className="page">
       <PageHeader
         back={back}
-        title={m.name}
+        title={monitorLabel(m)}
         sub={
-          <span className="row" style={{ flexWrap: 'wrap' }}>
-            <StatusBadge status={m.status} />
-            <span className="mono faint truncate">{m.type === 'push' ? typeLabel : m.target}</span>
-            {(machine || m.place?.app) && (
-              <span className="faint">
-                {machine && <Link to={`/machines/${machine.id}`}>{machine.name}</Link>}
-                {machine && m.place?.app && ' · '}
-                {m.place?.app}
+          <span className="figures">
+            <span className="state-cell" data-status={m.status}>
+              <LiveDot status={m.status} />
+              <span className="state-cell__word">
+                {t(`status.${m.status}` as Key)}
+                {m.status !== 'up' && m.status !== 'unknown' && ` · ${fmt.since(m.statusSince)}`}
+              </span>
+            </span>
+            <span className="mono truncate">{m.type === 'push' ? typeLabel : m.target}</span>
+            {machine && <Link to={`/infrastructure/machines/${machine.id}`}>{machine.name}</Link>}
+            {host && (
+              <span>
+                {t('monitor.partOf')} <Link to={`/monitors/${host.id}`}>{host.name}</Link>
               </span>
             )}
+            {m.lastCheck && <span>{t('monitor.lastCheck', { when: fmt.rel(m.lastCheck) })}</span>}
           </span>
         }
         actions={
@@ -576,22 +224,37 @@ export function MonitorDetail({ id }: { id: number }) {
               <button className="btn" onClick={actions.check}>
                 <RefreshCw /> {t('monitor.checkNow')}
               </button>
-              <button className="btn" onClick={actions.pause}>
-                {m.paused ? <Play /> : <Pause />} {m.paused ? t('monitor.resume') : t('monitor.pause')}
-              </button>
-              <Link to={`/uptime/${m.id}/edit`} className="btn">
+              <Link to={`/monitors/${m.id}/edit`} className="btn">
                 <Pencil /> {t('action.edit')}
               </Link>
               <Menu
                 label={t('monitor.menu', { name: m.name })}
                 trigger={<MoreHorizontal />}
                 items={[
-                  { label: t('maint.new'), icon: <CalendarClock />, href: `#/uptime/maintenance?new=1&monitor=${m.id}` },
-                  { label: t('archive.action'), icon: <Archive />, onSelect: actions.archive },
+                  {
+                    label: m.paused ? t('monitor.resume') : t('monitor.pause'),
+                    icon: m.paused ? <Play /> : <Pause />,
+                    onSelect: actions.pause,
+                  },
+                  {
+                    label: t('maint.new'),
+                    icon: <CalendarClock />,
+                    href: `#/monitors/maintenance?new=1&monitor=${m.id}`,
+                  },
+                  {
+                    label: t('archive.action'),
+                    icon: <Archive />,
+                    onSelect: actions.archive,
+                  },
                   ...(can('destructive')
                     ? [
                         { separator: true, label: '' },
-                        { label: t('monitor.delete'), icon: <Trash2 />, onSelect: actions.remove, danger: true },
+                        {
+                          label: t('monitor.delete'),
+                          icon: <Trash2 />,
+                          onSelect: actions.remove,
+                          danger: true,
+                        },
                       ]
                     : []),
                 ]}
@@ -601,7 +264,7 @@ export function MonitorDetail({ id }: { id: number }) {
         }
       />
 
-      {m.archivedAt && (
+      {m.archivedAt ? (
         <div className="explain archived-banner" role="status">
           <Archive />
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -611,54 +274,50 @@ export function MonitorDetail({ id }: { id: number }) {
             </div>
           </div>
         </div>
-      )}
-
-      {!m.archivedAt && (
-      <div className="explain" data-status={m.status}>
-        <Info />
-        <div>
-          <div>{explain}</div>
-          {m.suppressedBy && <div className="muted">{t('explain.suppressed', { parent: nameOf(m.suppressedBy) })}</div>}
-          {m.flapping && <div className="muted">{t('explain.flapping')}</div>}
-          {m.lastCheck && (
-            <div className="faint" style={{ fontSize: 'var(--text-sm)', marginTop: 2 }}>
-              {t('monitor.lastCheck', { when: fmt.rel(m.lastCheck) })}
+      ) : (
+        (problem || note || m.suppressedBy || m.flapping) && (
+          <div className="explain" data-status={m.status}>
+            <Info />
+            <div>
+              {problem && (
+                <div className="cell-reason" data-status={m.status} style={{ fontSize: 'var(--text-base)', maxWidth: 'none' }}>
+                  {m.lastMessage}
+                </div>
+              )}
+              {note && <div>{note}</div>}
+              {m.suppressedBy != null && <div className="muted">{t('explain.suppressed', { parent: nameOf(m.suppressedBy) })}</div>}
+              {m.flapping && <div className="muted">{t('explain.flapping')}</div>}
             </div>
-          )}
-        </div>
-      </div>
+          </div>
+        )
       )}
 
-      <div className="kpis">
-        <div className="kpi">
-          <div className="kpi__label">{t('monitor.kpi.current')}</div>
-          <div className="kpi__value">{m.latencyMs == null ? '—' : <>{m.latencyMs}<small>ms</small></>}</div>
+      <dl className="figure-row">
+        <div>
+          <dt>{t('monitor.kpi.current')}</dt>
+          <dd className="num">{m.latencyMs == null ? '—' : fmt.ms(m.latencyMs)}</dd>
         </div>
-        <div className="kpi">
-          <div className="kpi__label">{t('monitor.kpi.uptime24')}</div>
-          <div className="kpi__value">{fmt.pct(m.uptime24h)}</div>
+        <div>
+          <dt>{t('monitor.kpi.uptime24')}</dt>
+          <dd className="num">{fmt.pct(m.uptime24h)}</dd>
         </div>
-        <div className="kpi">
-          <div className="kpi__label">{t('monitor.kpi.uptime30')}</div>
-          <div className="kpi__value">{fmt.pct(m.uptime30d)}</div>
+        <div>
+          <dt>{t('monitor.kpi.uptime30')}</dt>
+          <dd className="num">{fmt.pct(m.uptime30d)}</dd>
         </div>
-        <div className="kpi">
-          {m.certExpiresAt && (m.type === 'http' || m.type === 'tls') ? (
-            <>
-              <div className="kpi__label">{t('monitor.kpi.cert')}</div>
-              <div className="kpi__value">
-                {Math.max(0, Math.round((new Date(m.certExpiresAt).getTime() - Date.now()) / 86400000))}
-                <small>{t('unit.days')}</small>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="kpi__label">{t('monitor.kpi.interval')}</div>
-              <div className="kpi__value">{fmt.dur(m.interval * 1000)}</div>
-            </>
-          )}
+        <div>
+          <dt>{t('monitor.kpi.interval')}</dt>
+          <dd className="num">{fmt.dur(m.interval * 1000)}</dd>
         </div>
-      </div>
+        {certDays != null && (
+          <div>
+            <dt>{t('monitor.kpi.cert')}</dt>
+            <dd className="num" data-tone={m.tlsWarnDays && certDays <= m.tlsWarnDays ? 'warn' : undefined}>
+              {certDays} {t('unit.days')}
+            </dd>
+          </div>
+        )}
+      </dl>
 
       <div className="detail-grid">
         <div className="stack" style={{ minWidth: 0 }}>
@@ -686,13 +345,19 @@ export function MonitorDetail({ id }: { id: number }) {
               ) : !hist.data ? (
                 <Skeleton h={220} r={8} />
               ) : hist.data.points.every((p) => p.latency == null) ? (
-                <EmptyState icon={<Activity />} title={t('monitor.noLatencyTitle')} body={m.type === 'push' ? t('monitor.noLatencyPush') : t('monitor.noLatencyBody')} />
+                <EmptyState
+                  icon={<Activity />}
+                  title={t('monitor.noLatencyTitle')}
+                  body={m.type === 'push' ? t('monitor.noLatencyPush') : t('monitor.noLatencyBody')}
+                />
               ) : (
                 <LatencyChart points={hist.data.points} range={range} />
               )}
               {hist.data && (
                 <p className="faint" style={{ fontSize: 'var(--text-xs)', marginTop: 8 }}>
-                  {t('monitor.resolution', { r: t(`res.${hist.data.resolution}`) })}
+                  {t('monitor.resolution', {
+                    r: t(`res.${hist.data.resolution}`),
+                  })}
                 </p>
               )}
             </div>
@@ -703,23 +368,46 @@ export function MonitorDetail({ id }: { id: number }) {
                 {t('monitor.recentChecks')}
               </h2>
               <span className="spacer" />
-              <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
+              <span className="faint num" style={{ fontSize: 'var(--text-xs)' }}>
                 {t('monitor.lastN', { n: beats.data?.length ?? 0 })}
               </span>
             </div>
             <div className="panel__body">{beats.data ? <HeartbeatBar beats={beats.data} large /> : <Skeleton h={36} />}</div>
           </section>
+          {parts.length > 0 && (
+            <section className="panel" aria-labelledby="parts-title">
+              <div className="panel__header">
+                <h2 className="panel__title" id="parts-title">
+                  {t('monitor.containers')}
+                </h2>
+              </div>
+              <table className="table table--compact">
+                <tbody>
+                  {parts.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <span className="state-cell" data-status={p.status}>
+                          <StatusDot status={p.status} />
+                          <Link to={`/monitors/${p.id}`} className="mono">
+                            {p.target}
+                          </Link>
+                        </span>
+                      </td>
+                      <td className="muted">{p.status === 'up' ? t(`status.${p.status}` as Key) : p.lastMessage || t(`status.${p.status}` as Key)}</td>
+                      <td className="num">{fmt.pct(p.uptime24h)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
           <section className="panel" aria-labelledby="inc-title">
             <div className="panel__header">
               <h2 className="panel__title" id="inc-title">
                 {t('uptime.incidents')}
               </h2>
             </div>
-            {incidents.data?.length === 0 ? (
-              <div className="panel__body muted">{t('incidents.noneForMonitor')}</div>
-            ) : (
-              <IncidentList items={incidents.data} />
-            )}
+            {incidents.data?.length === 0 ? <div className="panel__body muted">{t('incidents.noneForMonitor')}</div> : <IncidentList items={incidents.data} />}
           </section>
         </div>
         <aside className="stack">
@@ -742,7 +430,12 @@ export function MonitorDetail({ id }: { id: number }) {
                   </>
                 )}
                 <dt>{t('monitor.f.confirm')}</dt>
-                <dd>{t('monitor.confirmRule', { n: m.retries, s: m.retryInterval })}</dd>
+                <dd>
+                  {t('monitor.confirmRule', {
+                    n: m.retries,
+                    s: m.retryInterval,
+                  })}
+                </dd>
                 {m.type === 'http' && (
                   <>
                     <dt>{t('monitor.f.expected')}</dt>
@@ -769,10 +462,14 @@ export function MonitorDetail({ id }: { id: number }) {
                     )}
                   </>
                 )}
-                <dt>{t('monitor.f.dependsOn')}</dt>
-                <dd>{m.parentIds.length ? m.parentIds.map(nameOf).join(', ') : t('common.none')}</dd>
-                <dt>{t('monitor.f.notify')}</dt>
-                <dd>{m.notify ? 'ntfy' : t('common.off')}</dd>
+                {m.parentIds.length > 0 && (
+                  <>
+                    <dt>{t('monitor.f.dependsOn')}</dt>
+                    <dd>{m.parentIds.map(nameOf).join(', ')}</dd>
+                  </>
+                )}
+                <dt>{t('monitor.f.alerts')}</dt>
+                <dd>{m.notify ? t('common.on') : t('common.off')}</dd>
               </dl>
             </div>
           </section>
@@ -849,7 +546,7 @@ function Diagnosis({ d }: { d: IncidentDiagnosis }) {
         {d.action && (
           <>
             <dt>{t('incidents.diagAction')}</dt>
-            <dd>{d.actionId != null ? <Link to="/agents">{d.action}</Link> : d.action}</dd>
+            <dd>{d.actionId != null ? <Link to="/automation/pilot">{d.action}</Link> : d.action}</dd>
           </>
         )}
       </dl>
@@ -860,7 +557,61 @@ function Diagnosis({ d }: { d: IncidentDiagnosis }) {
   )
 }
 
-export function IncidentList({ items, showMonitor }: { items?: Incident[]; showMonitor?: boolean }) {
+/** Incident kinds the server knows; an unknown one shows nothing rather than its key. */
+function kindLabel(t: ReturnType<typeof useI18n>['t'], kind?: string) {
+  if (!kind || kind === 'down' || kind === 'degraded') return ''
+  const key = `kind.${kind}`
+  const s = t(key as Key)
+  return s === key ? '' : s
+}
+
+function duration(i: Incident) {
+  return (i.endedAt ? new Date(i.endedAt).getTime() : Date.now()) - new Date(i.startedAt).getTime()
+}
+
+/** What the incident left behind: the vigilante's diagnosis and the fixes tried. */
+function IncidentTrail({ i }: { i: Incident }) {
+  const { t, fmt } = useI18n()
+  if (!i.diagnoses?.length && !i.remediations?.length) return null
+  return (
+    <>
+      {i.diagnoses?.map((d) => (
+        <Diagnosis key={d.kind} d={d} />
+      ))}
+      {i.remediations && i.remediations.length > 0 && (
+        <ul className="remediations">
+          {i.remediations.map((r, k) => (
+            <li key={k}>
+              <StatusDot status={r.outcome === 'resolved' ? 'up' : r.outcome === 'unresolved' ? 'down' : 'pending'} />
+              <span>
+                {t('remediation.line', {
+                  who: r.actor.replace(/^key:/, ''),
+                  what: r.action,
+                })}
+                {r.runId != null && (
+                  <>
+                    {' · '}
+                    <Link to={`/automation/activity/runs/${r.runId}`}>{t('remediation.run')}</Link>
+                  </>
+                )}
+                <span className="faint">
+                  {' '}
+                  · {t(`remediation.${r.outcome}`)} · {fmt.rel(r.at)}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}
+
+/**
+ * Incidents as a dense table. `monitors` (the visible ones) decides where the name links: a monitor of the list
+ * opens its page; anything else (a disk, a machine threshold) belongs to Infrastructure.
+ */
+export function IncidentList({ items, monitors }: { items?: Incident[]; monitors?: Monitor[] }) {
   const { t, fmt } = useI18n()
   if (!items)
     return (
@@ -869,89 +620,129 @@ export function IncidentList({ items, showMonitor }: { items?: Incident[]; showM
         <Skeleton />
       </div>
     )
+  const showMonitor = monitors !== undefined
+  const known = new Set((monitors ?? []).map((m) => m.id))
   return (
-    <ul className="events">
-      {items.map((i) => (
-        <li key={i.id}>
-          <StatusDot status={i.endedAt ? 'up' : i.status} />
-          <div style={{ minWidth: 0 }}>
-            <div>
-              {showMonitor && (
-                <Link to={`/uptime/${i.monitorId}`} style={{ color: 'var(--text)', fontWeight: 500, marginRight: 6 }}>
-                  {i.monitorName}
-                </Link>
-              )}
-              {i.endedAt
-                ? t('incidents.resolved', { s: t(`status.${i.status}`), d: fmt.dur(new Date(i.endedAt).getTime() - new Date(i.startedAt).getTime()) })
-                : t('incidents.ongoing', { s: t(`status.${i.status}`), d: fmt.since(i.startedAt) })}
-            </div>
-            <div className="muted">{i.message}</div>
-            <div className="faint">
-              {i.kind && i.kind !== 'down' && i.kind !== 'degraded' ? `${t(`kind.${i.kind}`)} · ` : ''}
-              {t(`cause.${i.cause}`)} · {i.notified ? t('incidents.notified') : t('incidents.notNotified')}
-              {i.escalated && (
-                <>
-                  {' '}
-                  <span className="badge" data-status="down">
-                    {t('incidents.escalated')}
+    <div className={showMonitor ? 'table-wrap' : undefined}>
+      <table className="table inc-table">
+        <thead>
+          <tr>
+            <th>{t('monitors.col.state')}</th>
+            {showMonitor && <th>{t('incidents.col.what')}</th>}
+            <th>{t('incidents.col.reason')}</th>
+            <th className="hide-md">{t('incidents.col.alert')}</th>
+            <th data-align="end" className="hide-sm">{t('incidents.col.started')}</th>
+            <th data-align="end">
+              {t('incidents.col.duration')}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((i) => {
+            const state = i.endedAt ? 'up' : i.status
+            const kind = kindLabel(t, i.kind)
+            return (
+              <tr key={i.id} data-status={state}>
+                <td>
+                  <span className="state-cell" data-status={state}>
+                    <StatusDot status={state} />
+                    <span className="state-cell__word">{i.endedAt ? t('incidents.resolvedWord') : t(`status.${i.status}` as Key)}</span>
                   </span>
-                </>
-              )}
-            </div>
-            {i.diagnoses?.map((d) => <Diagnosis key={d.kind} d={d} />)}
-            {i.remediations && i.remediations.length > 0 && (
-              <ul className="remediations">
-                {i.remediations.map((r, k) => (
-                  <li key={k}>
-                    <StatusDot status={r.outcome === 'resolved' ? 'up' : r.outcome === 'unresolved' ? 'down' : 'pending'} />
-                    <span>
-                      {t('remediation.line', { who: r.actor.replace(/^key:/, ''), what: r.action })}
-                      {r.runId != null && (
-                        <>
-                          {' · '}
-                          <Link to={`/runbooks/runs/${r.runId}`}>{t('remediation.run')}</Link>
-                        </>
-                      )}
-                      <span className="faint">
+                </td>
+                {showMonitor && (
+                  <td>
+                    <Link to={known.has(i.monitorId) ? `/monitors/${i.monitorId}` : '/infrastructure/machines'} className="cell-name">
+                      {i.monitorName}
+                    </Link>
+                  </td>
+                )}
+                <td className="inc-table__reason">
+                  <span className="cell-reason" data-status={i.endedAt ? undefined : i.status}>
+                    {i.message}
+                  </span>
+                  <span className="faint inc-table__meta">
+                    {[kind, i.cause !== 'check' && t(`cause.${i.cause}`)].filter(Boolean).join(' · ')}
+                    {i.escalated && (
+                      <>
                         {' '}
-                        · {t(`remediation.${r.outcome}`)} · {fmt.rel(r.at)}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <span className="faint num">{fmt.dateTime(i.startedAt)}</span>
-        </li>
-      ))}
-    </ul>
+                        <span className="badge" data-status="down">
+                          {t('incidents.escalated')}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                  <IncidentTrail i={i} />
+                </td>
+                <td className="hide-md muted">{i.notified ? t('incidents.notified') : t('incidents.notNotified')}</td>
+                <td className="num hide-sm" title={fmt.dateTime(i.startedAt)}>
+                  {fmt.dateTime(i.startedAt)}
+                </td>
+                <td className="num" title={fmt.dateTime(i.startedAt)}>{fmt.dur(duration(i))}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
   )
 }
+
+type IncidentFilter = 'open' | 'resolved' | 'all'
 
 export function Incidents() {
   const { t } = useI18n()
   const { data, error, reload } = useQuery<Incident[]>('/incidents')
+  const monitors = useQuery<Monitor[]>('/monitors')
+  const attention = useAttention()
+  const open = (data ?? []).filter((i) => !i.endedAt)
+  const [filter, setFilter] = useState<IncidentFilter | null>(null)
+  // Land on the open ones when there are any; otherwise on the history.
+  const f: IncidentFilter = filter ?? (data && open.length === 0 ? 'all' : 'open')
+  const shown = (data ?? []).filter((i) => (f === 'open' ? !i.endedAt : f === 'resolved' ? !!i.endedAt : true))
+  const chips: [IncidentFilter, Key, number][] = [
+    ['open', 'incidents.f.open', open.length],
+    ['resolved', 'incidents.f.resolved', (data?.length ?? 0) - open.length],
+    ['all', 'uptime.f.all', data?.length ?? 0],
+  ]
   return (
     <div className="page">
       <PageHeader
-        back={
-          <Link to="/uptime" className="back-link">
-            <ArrowLeft /> {t('nav.uptime')}
-          </Link>
-        }
         title={t('uptime.incidents')}
-        sub={t('incidents.sub')}
+        sub={
+          data && (
+            <span className="figures">
+              {attention && (
+                <span data-tone={attention.total > 0 ? 'down' : undefined}>
+                  {attention.total > 0 ? t('monitors.fig.attention', { n: attention.total }) : t('incidents.noneOpen')}
+                </span>
+              )}
+              <span>{t('incidents.fig.total', { n: data.length })}</span>
+            </span>
+          )
+        }
       />
-      <section className="panel">
-        {error ? (
-          <ErrorState error={error} onRetry={reload} />
-        ) : data?.length === 0 ? (
-          <EmptyState icon={<HistoryIcon />} title={t('incidents.emptyTitle')} body={t('incidents.emptyBody')} />
-        ) : (
-          <IncidentList items={data} showMonitor />
-        )}
-      </section>
+      {error ? (
+        <ErrorState error={error} onRetry={reload} />
+      ) : data?.length === 0 ? (
+        <EmptyState icon={<HistoryIcon />} title={t('incidents.emptyTitle')} body={t('incidents.emptyBody')} />
+      ) : (
+        <>
+          <div className="toolbar">
+            <div className="filter-tabs" role="group" aria-label={t('uptime.filter')}>
+              {chips.map(([k, key, n]) => (
+                <button key={k} aria-pressed={f === k} onClick={() => setFilter(k)}>
+                  {t(key)} <span className="count">{data ? n : ''}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          {data && shown.length === 0 ? (
+            <EmptyState icon={<HistoryIcon />} title={t('incidents.noneOpen')} body={t('incidents.noneOpenBody')} />
+          ) : (
+            <IncidentList items={data ? shown : undefined} monitors={monitors.data ?? []} />
+          )}
+        </>
+      )}
     </div>
   )
 }
