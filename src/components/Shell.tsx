@@ -210,7 +210,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
       <div className="sr-only" aria-live="assertive">
         {announce}
       </div>
-      {!onChat && <ChatDrawer />}
+      {!onChat && chat.data?.enabled && <ChatDrawer />}
       {palette && <CommandPalette onClose={() => setPalette(false)} onToggleTheme={toggleTheme} />}
     </>
   )

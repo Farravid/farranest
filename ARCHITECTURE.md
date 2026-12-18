@@ -1575,7 +1575,7 @@ el MCP.
 
 ```
 ChatStatus = {enabled, provider: "openai"|"anthropic"|"claude-code"|"demo"|null, model, endpoint (solo host),
-  source: "person"|"auto"|null, reason: null|"disabled"|"not_configured"|"airgap",
+  source: "person"|"auto"|null, reason: null|"not_configured"|"disabled"|"airgap"|"no_binary",
   tools: [{name, title, effect, destructive}]}       // las que ve este usuario
 ChatConversation = {id, title, createdAt, updatedAt, pending}  // pending: tarjetas sin decidir
 ChatMessage = {id, role: "user"|"assistant", text, createdAt, tools: ChatToolCall[], error|null}
@@ -1806,8 +1806,10 @@ irreversible.
 ### Política por tipo de acción
 
 Cada acción tiene un modo: `auto` (lo hace y lo anota), `ask` (lo propone en el
-resumen como aprobación) o `never` (no lo hace; queda para la persona). Por
-defecto es `auto` todo lo reversible:
+resumen como aprobación) o `never` (no lo hace; queda para la persona). Una
+instalación nueva empieza con el piloto en pausa y todo en `ask`: Farranest no
+cambia nada solo hasta que una persona lo enciende. Una acción sin modo guardado
+(nueva en una versión) es `auto`:
 
 | Acción (`id`) | Qué hace | Cómo se deshace | Verificación |
 |---|---|---|---|
@@ -2689,23 +2691,14 @@ cambiar solo el modelo dentro de ella:
 - El MCP tiene `list_ai_connections` (sin claves); `list_agents` y `get_agent`
   dicen qué conexión y qué modelo usa cada agente.
 
-**Migración** (al arrancar, `settings.Load` y `perfiles.Store.MigrateModels`;
-las dos son idempotentes):
-
-1. El servidor de Ajustes de antes pasa a ser la conexión predeterminada `c1`,
-   con su clave sellada tal cual. Se llama «Local» si el host es de casa y, si
-   no, como el proveedor («OpenAI», «Anthropic»).
-2. Cada versión de agente con modelo propio (`{provider, baseUrl, model, key}`)
-   pasa a `{connection, model}`: si hay una conexión con el mismo proveedor,
-   servidor y clave efectiva (la suya o, sin clave propia, la de Ajustes si
-   valía para ese servidor), la usa con su modelo como cambio; si no, se crea
-   una conexión nueva con nombre libre. Primero se guardan los ajustes y
-   después las versiones, en una transacción.
-
 ### Motor Claude Code (suscripción)
 
 Una conexión puede ser `provider: "claude-code"`: usa la suscripción de
-Claude de la persona en vez de una clave de la consola. La «clave» es el token de `claude setup-token`
+Claude de la persona en vez de una clave de la consola. Farranest no incluye el
+CLI: la persona lo instala en el servidor y acepta los términos de Anthropic.
+Se busca en `PATH` o en `FARRANEST_CLAUDE_BIN`; sin él, `llm.New` da
+`llm.ErrNoBinary`, el chat responde `no_binary` y Ajustes › IA y la página del
+agente lo dicen (`noBinary`). La «clave» es el token de `claude setup-token`
 (dura un año); no lleva URL base y el modelo es un alias del CLI (`sonnet` por
 defecto en la página, `opus`, `haiku`) o un nombre completo.
 

@@ -211,7 +211,7 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
       { id: 'a-logout', group: t('palette.actions'), label: t('action.logout'), icon: <Ico I={LogOut} />, run: () => void logout() },
     )
     if (chat?.enabled) out.push({ id: 'a-chat', group: t('palette.actions'), label: t('chat.open'), keywords: 'ia ai chat asistente assistant preguntar ask', icon: <Ico I={MessageSquare} />, run: () => openChat() })
-    out.push({ id: 'a-chats', group: t('palette.actions'), label: t('chat.history'), keywords: 'ia ai chat conversaciones conversations', icon: <Ico I={MessageSquare} />, run: go('/chat') })
+    if (chat?.enabled) out.push({ id: 'a-chats', group: t('palette.actions'), label: t('chat.history'), keywords: 'ia ai chat conversaciones conversations', icon: <Ico I={MessageSquare} />, run: go('/chat') })
     return out
   }, [updates, services, monitors, machines, containers, devices, pilot, chat?.enabled, t, lang, setLang, isAdmin, logout, onToggleTheme, toast])
 
