@@ -1,19 +1,14 @@
-// Package gitops updates compose files in Forgejo instead of the host
+// Package gitops updates compose files in a git host instead of the host
 // (ARCHITECTURE.md, «Fase 5: Actualizaciones»): a commit, a pull request, or a
 // pull request Farranest merges itself. Push to the branch deploys, so git never
-// drifts from what runs. Only the `image:` line changes.
+// drifts from what runs. Only the `image:` line changes. The git host itself
+// sits behind Forge.
 package gitops
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -32,172 +27,36 @@ type RepoMap struct {
 }
 
 type Options struct {
-	HTTP    *http.Client
-	BaseURL func() string // https://git.home.arpa (the API is BaseURL/api/v1)
-	Token   func() string
-	Repos   func() []RepoMap
-	Author  struct{ Name, Email string }
-	Now     func() time.Time
+	// Forge is resolved on every call, so a change in Settings applies at once.
+	Forge  func() (Forge, error)
+	Repos  func() []RepoMap
+	Author Identity
+	Now    func() time.Time
 }
 
 type Client struct{ o Options }
 
 func New(o Options) *Client {
-	if o.HTTP == nil {
-		o.HTTP = &http.Client{Timeout: 30 * time.Second}
-	}
 	if o.Author.Name == "" {
-		o.Author.Name, o.Author.Email = "Farranest", "farranest@localhost"
+		o.Author = Identity{"Farranest", "farranest@localhost"}
 	}
 	return &Client{o: o}
 }
 
 var _ upd.GitOps = (*Client)(nil)
 
-// ErrNotMergeable: the pull request exists but Forgejo refused to merge it
-// (conflict, failing checks, protected branch). It stays open for a person;
-// the returned Change still describes it.
-var ErrNotMergeable = errors.New("Forgejo no deja fusionar el PR: queda abierto para que lo revise una persona")
-
-// APIError is a non-2xx answer from Forgejo.
-type APIError struct {
-	Status  int
-	Message string
+func (c *Client) forge() (Forge, error) {
+	if c.o.Forge == nil {
+		return nil, errors.New("falta la dirección de Forgejo en Ajustes → Actualizaciones")
+	}
+	return c.o.Forge()
 }
-
-func (e *APIError) Error() string {
-	return fmt.Sprintf("Forgejo respondió %d: %s", e.Status, e.Message)
-}
-
-// HTTPStatus lets upd.Transient tell a 5xx/429 from a refusal.
-func (e *APIError) HTTPStatus() int { return e.Status }
 
 func (c *Client) now() time.Time {
 	if c.o.Now != nil {
 		return c.o.Now()
 	}
 	return time.Now()
-}
-
-func (c *Client) api(ctx context.Context, method, p string, body, out any) error {
-	base := ""
-	if c.o.BaseURL != nil {
-		base = strings.TrimRight(c.o.BaseURL(), "/")
-	}
-	if base == "" {
-		return errors.New("falta la dirección de Forgejo en Ajustes → Actualizaciones")
-	}
-	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		rd = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, base+"/api/v1"+p, rd)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if c.o.Token != nil {
-		if t := c.o.Token(); t != "" {
-			req.Header.Set("Authorization", "token "+t)
-		}
-	}
-	resp, err := c.o.HTTP.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if resp.StatusCode/100 != 2 {
-		var e struct {
-			Message string `json:"message"`
-		}
-		json.Unmarshal(raw, &e)
-		if e.Message == "" {
-			e.Message = strings.TrimSpace(string(raw))
-		}
-		return &APIError{Status: resp.StatusCode, Message: e.Message}
-	}
-	if out == nil {
-		return nil
-	}
-	if s, ok := out.(*string); ok {
-		*s = string(raw)
-		return nil
-	}
-	return json.Unmarshal(raw, out)
-}
-
-func splitRepo(repo string) (string, error) {
-	parts := strings.Split(repo, "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return "", fmt.Errorf("repo no válido %q (debe ser propietario/nombre)", repo)
-	}
-	return url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]), nil
-}
-
-func escapePath(p string) string {
-	segs := strings.Split(strings.Trim(p, "/"), "/")
-	for i, s := range segs {
-		segs[i] = url.PathEscape(s)
-	}
-	return strings.Join(segs, "/")
-}
-
-type contents struct {
-	Content  string `json:"content"`
-	Encoding string `json:"encoding"`
-	SHA      string `json:"sha"`
-}
-
-func (c *Client) read(ctx context.Context, repo, branch, file string) ([]byte, string, error) {
-	r, err := splitRepo(repo)
-	if err != nil {
-		return nil, "", err
-	}
-	var ct contents
-	if err := c.api(ctx, "GET", "/repos/"+r+"/contents/"+escapePath(file)+"?ref="+url.QueryEscape(branch), nil, &ct); err != nil {
-		return nil, "", err
-	}
-	b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(ct.Content, "\n", ""))
-	if err != nil {
-		return nil, "", fmt.Errorf("contenido de %s ilegible: %w", file, err)
-	}
-	return b, ct.SHA, nil
-}
-
-type identity struct {
-	Name  string `json:"name"`
-	Email string `json:"email"`
-}
-
-// write commits content to file on branch and returns the commit.
-func (c *Client) write(ctx context.Context, repo, branch, file, sha string, content []byte, msg string) (string, string, error) {
-	r, err := splitRepo(repo)
-	if err != nil {
-		return "", "", err
-	}
-	id := identity{c.o.Author.Name, c.o.Author.Email}
-	body := map[string]any{
-		"content": base64.StdEncoding.EncodeToString(content), "sha": sha, "message": msg, "branch": branch,
-		"author": id, "committer": id,
-	}
-	var out struct {
-		Commit struct {
-			SHA     string `json:"sha"`
-			HTMLURL string `json:"html_url"`
-		} `json:"commit"`
-	}
-	if err := c.api(ctx, "PUT", "/repos/"+r+"/contents/"+escapePath(file), body, &out); err != nil {
-		return "", "", err
-	}
-	return out.Commit.SHA, out.Commit.HTMLURL, nil
 }
 
 var unsafeRef = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -207,75 +66,58 @@ func (c *Client) branchFor(service, tag string) string {
 	return "farranest/update-" + s
 }
 
-// newBranch creates a branch from base; if the name is taken it adds a time suffix.
-func (c *Client) newBranch(ctx context.Context, repo, base, name string) (string, error) {
-	r, err := splitRepo(repo)
-	if err != nil {
-		return "", err
-	}
+// newBranch creates a branch from base; if the name is taken it adds a time
+// suffix. It returns the branch and base's head.
+func (c *Client) newBranch(ctx context.Context, f Forge, repo, base, name string) (string, string, error) {
+	var err error
 	for _, n := range []string{name, fmt.Sprintf("%s-%d", name, c.now().Unix())} {
-		err = c.api(ctx, "POST", "/repos/"+r+"/branches", map[string]string{"new_branch_name": n, "old_branch_name": base}, nil)
-		var ae *APIError
+		var sha string
+		sha, err = f.Branch(ctx, repo, base, n)
 		if err == nil {
-			return n, nil
+			return n, sha, nil
 		}
-		if !errors.As(err, &ae) || ae.Status != http.StatusConflict {
-			return "", err
+		if !errors.Is(err, ErrBranchExists) {
+			return "", "", err
 		}
 	}
-	return "", err
-}
-
-type pull struct {
-	Number         int    `json:"number"`
-	HTMLURL        string `json:"html_url"`
-	State          string `json:"state"`
-	Merged         bool   `json:"merged"`
-	MergeCommitSHA string `json:"merge_commit_sha"`
+	return "", "", err
 }
 
 // commitOrPR writes content as mode says and returns the Change.
-func (c *Client) commitOrPR(ctx context.Context, repo, base, file, sha string, content []byte, msg, mode, branchName string) (upd.Change, error) {
+func (c *Client) commitOrPR(ctx context.Context, f Forge, repo, base, file, sha string, content []byte, msg, mode, branchName string) (upd.Change, error) {
 	ch := upd.Change{Mode: mode, Repo: repo, Branch: base}
+	files := []upd.RepoFile{{Path: file, Content: content, SHA: sha}}
 	switch mode {
 	case "", "commit":
 		ch.Mode = "commit"
-		s, u, err := c.write(ctx, repo, base, file, sha, content, msg)
-		ch.CommitSHA, ch.CommitURL = s, u
+		cm, err := f.Commit(ctx, repo, base, msg, c.o.Author, files)
+		ch.CommitSHA, ch.CommitURL = cm.SHA, cm.URL
 		return ch, err
 	case "pr", "pr_automerge":
 	default:
 		return ch, fmt.Errorf("modo desconocido %q (commit, pr o pr_automerge)", mode)
 	}
-	head, err := c.newBranch(ctx, repo, base, branchName)
+	head, _, err := c.newBranch(ctx, f, repo, base, branchName)
 	if err != nil {
 		return ch, err
 	}
-	s, u, err := c.write(ctx, repo, head, file, sha, content, msg)
+	cm, err := f.Commit(ctx, repo, head, msg, c.o.Author, files)
 	if err != nil {
 		return ch, err
 	}
 	// The branch commit isn't on base yet: for «pr» the change counts as made
 	// only when merged (Status then gives the merge commit).
 	if mode == "pr_automerge" {
-		ch.CommitSHA, ch.CommitURL = s, u
+		ch.CommitSHA, ch.CommitURL = cm.SHA, cm.URL
 	}
-	r, _ := splitRepo(repo)
 	title, bodyText, _ := strings.Cut(msg, "\n")
-	var pr pull
-	if err := c.api(ctx, "POST", "/repos/"+r+"/pulls", map[string]string{"head": head, "base": base, "title": title,
-		"body": strings.TrimSpace(bodyText + "\n\nAbierto por Farranest.")}, &pr); err != nil {
+	pr, err := f.OpenPR(ctx, repo, head, base, title, strings.TrimSpace(bodyText+"\n\nAbierto por Farranest."))
+	if err != nil {
 		return ch, err
 	}
-	ch.PRNumber, ch.PRURL = pr.Number, pr.HTMLURL
+	ch.PRNumber, ch.PRURL = pr.Number, pr.URL
 	if mode == "pr_automerge" {
-		err := c.api(ctx, "POST", fmt.Sprintf("/repos/%s/pulls/%d/merge", r, pr.Number),
-			map[string]any{"Do": "merge", "delete_branch_after_merge": true}, nil)
-		var ae *APIError
-		if errors.As(err, &ae) && (ae.Status == http.StatusMethodNotAllowed || ae.Status == http.StatusConflict) {
-			return ch, fmt.Errorf("%w (%s)", ErrNotMergeable, ae.Message)
-		}
-		if err != nil {
+		if err := f.Merge(ctx, repo, pr.Number); err != nil {
 			return ch, err
 		}
 	}
@@ -283,44 +125,45 @@ func (c *Client) commitOrPR(ctx context.Context, repo, base, file, sha string, c
 }
 
 func (c *Client) ChangeImage(ctx context.Context, loc upd.Location, from, to upd.ImageRef, message, mode string) (upd.Change, error) {
-	content, sha, err := c.read(ctx, loc.Repo, loc.Branch, loc.Path)
+	fail := upd.Change{Mode: mode, Repo: loc.Repo, Branch: loc.Branch}
+	f, err := c.forge()
 	if err != nil {
-		return upd.Change{Mode: mode, Repo: loc.Repo, Branch: loc.Branch}, err
+		return fail, err
+	}
+	content, sha, err := f.Read(ctx, loc.Repo, loc.Branch, loc.Path)
+	if err != nil {
+		return fail, err
 	}
 	edited, _, err := EditImageLine(content, loc.Service, from, to)
 	if err != nil {
-		return upd.Change{Mode: mode, Repo: loc.Repo, Branch: loc.Branch}, err
+		return fail, err
 	}
-	return c.commitOrPR(ctx, loc.Repo, loc.Branch, loc.Path, sha, edited, message, mode, c.branchFor(loc.Service, to.Tag))
+	return c.commitOrPR(ctx, f, loc.Repo, loc.Branch, loc.Path, sha, edited, message, mode, c.branchFor(loc.Service, to.Tag))
 }
 
 func (c *Client) Status(ctx context.Context, ch upd.Change) (upd.ChangeStatus, error) {
 	if ch.PRNumber == 0 {
 		return upd.ChangeStatus{Merged: ch.CommitSHA != "", CommitSHA: ch.CommitSHA}, nil
 	}
-	r, err := splitRepo(ch.Repo)
+	f, err := c.forge()
 	if err != nil {
 		return upd.ChangeStatus{}, err
 	}
-	var pr pull
-	if err := c.api(ctx, "GET", fmt.Sprintf("/repos/%s/pulls/%d", r, ch.PRNumber), nil, &pr); err != nil {
+	pr, err := f.PR(ctx, ch.Repo, ch.PRNumber)
+	if err != nil {
 		return upd.ChangeStatus{}, err
 	}
-	st := upd.ChangeStatus{Merged: pr.Merged, Closed: pr.State == "closed" && !pr.Merged}
+	st := upd.ChangeStatus{Merged: pr.Merged, Closed: pr.Closed && !pr.Merged}
 	if pr.Merged {
-		st.CommitSHA = pr.MergeCommitSHA
+		st.CommitSHA = pr.MergeSHA
 	}
 	return st, nil
 }
 
 // diffChange reads the single line a commit changed: file, old and new text.
-func (c *Client) diffChange(ctx context.Context, repo, sha string) (file, removed, added string, err error) {
-	r, err := splitRepo(repo)
+func diffChange(ctx context.Context, f Forge, repo, sha string) (file, removed, added string, err error) {
+	diff, err := f.Diff(ctx, repo, sha)
 	if err != nil {
-		return "", "", "", err
-	}
-	var diff string
-	if err := c.api(ctx, "GET", "/repos/"+r+"/git/commits/"+url.PathEscape(sha)+".diff", nil, &diff); err != nil {
 		return "", "", "", err
 	}
 	var rem, add []string
@@ -354,30 +197,34 @@ func short(sha string) string {
 // Revert writes a new commit (or PR) that puts back the line ch changed.
 // If that line was edited since, it refuses instead of clobbering it.
 func (c *Client) Revert(ctx context.Context, ch upd.Change, message string) (upd.Change, error) {
+	fail := upd.Change{Mode: ch.Mode, Repo: ch.Repo, Branch: ch.Branch}
 	if ch.CommitSHA == "" {
-		return upd.Change{Mode: ch.Mode, Repo: ch.Repo, Branch: ch.Branch}, errors.New("no hay commit que revertir")
+		return fail, errors.New("no hay commit que revertir")
 	}
-	file, removed, added, err := c.diffChange(ctx, ch.Repo, ch.CommitSHA)
+	f, err := c.forge()
 	if err != nil {
-		return upd.Change{Mode: ch.Mode, Repo: ch.Repo, Branch: ch.Branch}, err
+		return fail, err
 	}
-	content, sha, err := c.read(ctx, ch.Repo, ch.Branch, file)
+	file, removed, added, err := diffChange(ctx, f, ch.Repo, ch.CommitSHA)
 	if err != nil {
-		return upd.Change{Mode: ch.Mode, Repo: ch.Repo, Branch: ch.Branch}, err
+		return fail, err
+	}
+	content, sha, err := f.Read(ctx, ch.Repo, ch.Branch, file)
+	if err != nil {
+		return fail, err
 	}
 	ls := splitLines(content)
 	hit := -1
 	for i, l := range ls {
 		if l.text == added {
 			if hit >= 0 {
-				return upd.Change{Mode: ch.Mode, Repo: ch.Repo, Branch: ch.Branch}, fmt.Errorf("la línea %q aparece varias veces en %s: revierte a mano", strings.TrimSpace(added), file)
+				return fail, fmt.Errorf("la línea %q aparece varias veces en %s: revierte a mano", strings.TrimSpace(added), file)
 			}
 			hit = i
 		}
 	}
 	if hit < 0 {
-		return upd.Change{Mode: ch.Mode, Repo: ch.Repo, Branch: ch.Branch},
-			fmt.Errorf("%s ya no dice %q: alguien la cambió después; Farranest no la pisa", file, strings.TrimSpace(added))
+		return fail, fmt.Errorf("%s ya no dice %q: alguien la cambió después; Farranest no la pisa", file, strings.TrimSpace(added))
 	}
 	ls[hit].text = removed
 	mode := ch.Mode
@@ -385,7 +232,7 @@ func (c *Client) Revert(ctx context.Context, ch upd.Change, message string) (upd
 		mode = "commit"
 	}
 	name := "farranest/revert-" + short(ch.CommitSHA)
-	return c.commitOrPR(ctx, ch.Repo, ch.Branch, file, sha, joinLines(ls), message, mode, name)
+	return c.commitOrPR(ctx, f, ch.Repo, ch.Branch, file, sha, joinLines(ls), message, mode, name)
 }
 
 var composeNames = []string{"compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"}
@@ -442,6 +289,7 @@ func (c *Client) Locate(ctx context.Context, workingDir string, configFiles []st
 	}
 	var lastErr, refusedErr error
 	var found, refused *upd.Location
+	var fg Forge
 	for _, f := range files {
 		if !path.IsAbs(f) && workingDir != "" {
 			f = path.Join(workingDir, f)
@@ -455,9 +303,15 @@ func (c *Client) Locate(ctx context.Context, workingDir string, configFiles []st
 			branch = "main"
 		}
 		repoFile := strings.TrimPrefix(path.Join(m.RepoPath, rel), "/")
-		content, _, err := c.read(ctx, m.Repo, branch, repoFile)
-		var ae *APIError
-		if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+		if fg == nil {
+			// Resolved only here: an unmapped folder needs no git host.
+			if fg, err = c.forge(); err != nil {
+				fg, lastErr = nil, err
+				continue
+			}
+		}
+		content, _, err := fg.Read(ctx, m.Repo, branch, repoFile)
+		if errors.Is(err, ErrNotFound) {
 			continue
 		}
 		if err != nil {
