@@ -23,8 +23,8 @@ curl -fsS "$API/bootstrap" >/dev/null
 csrf=$(curl -fsS -c "$JAR" -H 'Content-Type: application/json' \
   -d '{"username":"e2e","password":"e2e-password-0123"}' "$API/setup/admin" | jq -r .csrf)
 enroll=$(curl -fsS -b "$JAR" -H "X-Farranest-CSRF: $csrf" -X POST "$API/agents/enroll")
-token=$(echo "$enroll" | jq -r .token)
-hubkey=$(echo "$enroll" | jq -r .hubKey)
+token=$(printf "%s\n" "$enroll" | jq -r .token)
+hubkey=$(printf "%s\n" "$enroll" | jq -r .hubKey)
 
 # --from-hub until there are GitHub releases; then also the default path.
 curl -fsS "$API/agent/install.sh" |
