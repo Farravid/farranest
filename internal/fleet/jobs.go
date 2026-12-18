@@ -432,7 +432,7 @@ func JobObservation(j agentproto.Job, now, upSince time.Time) uptime.Observation
 		return o
 	}
 	took := time.Duration(last.End-last.Start) * time.Millisecond
-	// A job that runs every few minutes (cert-check, every minute) fails now
+	// A job that runs every few minutes (every minute) fails now
 	// and then when what it talks to blinks: only a run of failures is news.
 	if last.Result == "failed" && period > 0 && period < jobFrequent && failedInARow(runs) < jobFrequentFails {
 		o.Message = fmt.Sprintf("La última falló (%s), pero no %d seguidas: %s", ago(last.Start), jobFrequentFails, runMessage(last))

@@ -36,7 +36,7 @@ func TestTaskByKeyActsAlone(t *testing.T) {
 	c.srv.Fleet.AttachPeer(context.Background(), local, p)
 	tok := c.newKey("hermes", []string{"read", "admin"}, false)
 
-	in := map[string]any{"machineId": local, "name": "cert-check", "title": "Estado del SAI a Home Assistant", "kind": "task",
+	in := map[string]any{"machineId": local, "name": "backup-sync", "title": "Backup sync", "kind": "task",
 		"schedule": "every 1min", "enabled": true, "script": "#!/bin/bash\nupsc sai\n"}
 	st, out := c.bearer(tok, "POST", "/api/v1/tasks", in)
 	if st != 201 || out["applied"] != true {
@@ -95,7 +95,7 @@ func TestTaskByKeyActsAlone(t *testing.T) {
 	}
 	apID := int64(out["approval"].(map[string]any)["id"].(float64))
 	_, ap = c.do("GET", fmt.Sprintf("/api/v1/approvals/%d", apID), nil, false)
-	if !strings.Contains(fmt.Sprint(ap["summary"]), "Estado del SAI") {
+	if !strings.Contains(fmt.Sprint(ap["summary"]), "Backup sync") {
 		t.Fatalf("the person sees what: %v", ap)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -54,28 +55,6 @@ func TestHTTPLoginPortalIsNotSuccess(t *testing.T) {
 	cfg.AllowLoginPage = true
 	if o := probe(t, cfg); o.Outcome != OutcomeOK {
 		t.Fatalf("allowed login page: %+v", o)
-	}
-}
-
-// A route with AuthEnabled in Cosmos sends to Cosmos's login on the same
-// host: that is the login wall, not the app. With allowLoginPage it passes
-// but says it can't see the app.
-func TestHTTPCosmosLoginIsTheLoginWall(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/cosmos-ui/") {
-			http.Redirect(w, r, "/cosmos-ui/loginurl?redirect=%2F", http.StatusFound)
-			return
-		}
-		w.Write([]byte(`<html><head><title>Cosmos</title></head><body><div id="root"></div></body></html>`))
-	}))
-	defer srv.Close()
-	if o := probe(t, httpCfg(srv.URL)); o.Outcome != OutcomeFail || !strings.Contains(o.Message, "Cosmos") {
-		t.Fatalf("Cosmos login must fail: %+v", o)
-	}
-	cfg := httpCfg(srv.URL)
-	cfg.AllowLoginPage = true
-	if o := probe(t, cfg); o.Outcome != OutcomeOK || !strings.Contains(o.Message, "no se ve si la app responde") {
-		t.Fatalf("allowed login page must say it doesn't see the app: %+v", o)
 	}
 }
 
@@ -140,64 +119,26 @@ func TestStatusRanges(t *testing.T) {
 	}
 }
 
-// The answers seen for routes published by Cosmos.
-func TestHTTPCosmosRouteShapes(t *testing.T) {
-	// Cosmos itself, on the parent domain: the OpenID step, then its login
-	// (or, in a second variant, its bare /cosmos-ui/ page).
-	cosmos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/cosmos-ui/openid" && r.URL.Query().Get("client_id") == "__route_radarr":
-			http.Redirect(w, r, "/cosmos-ui/", http.StatusFound)
-		case r.URL.Path == "/cosmos-ui/openid":
-			http.Redirect(w, r, "/cosmos-ui/loginurl?redirect=%2Fcosmos-ui%2Fopenid", http.StatusFound)
-		default:
-			w.Write([]byte(`<html><head><title>Cosmos</title></head><body><div id="root"></div></body></html>`))
+func TestDetectPortal(t *testing.T) {
+	u := func(s string) []*url.URL { p, _ := url.Parse(s); return []*url.URL{p} }
+	for _, c := range []struct{ url, body, want string }{
+		{"https://app.example.com/", "<title>Authelia</title>", "Authelia"},
+		{"https://sso.example.com/oauth2/start?rd=x", "", "oauth2-proxy"},
+		{"https://app.example.com/", "<title>Home Assistant</title>", ""},
+		{"https://app.example.com/login", "", ""},
+	} {
+		if got := detectPortal(u(c.url), []byte(c.body)); got != c.want {
+			t.Errorf("%s %q: got %q, want %q", c.url, c.body, got, c.want)
 		}
-	}))
-	defer cosmos.Close()
-	parent := strings.Replace(cosmos.URL, "127.0.0.1", "localhost", 1) // another host than the route's
-	route := func(client string) *httptest.Server {
-		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, parent+"/cosmos-ui/openid?response_type=code&client_id=__route_"+client+"&redirect_uri=x&scope=openid", http.StatusFound)
-		}))
 	}
-	cosmosCfg := func(u string, allow bool) Config {
+}
+
+func TestHTTPChecksThatStayUp(t *testing.T) {
+	cfgFor := func(u string) Config {
 		cfg := httpCfg(u)
-		cfg.AllowLoginPage, cfg.ExpectedStatus = allow, "200-499"
+		cfg.ExpectedStatus = "200-499"
 		return cfg
 	}
-	for _, client := range []string{"sonarr", "radarr"} {
-		srv := route(client)
-		if o := probe(t, cosmosCfg(srv.URL, true)); o.Outcome != OutcomeOK || !strings.Contains(o.Message, "inicio de sesión") {
-			t.Errorf("%s, allowLoginPage: the login wall passes and says so: %+v", client, o)
-		}
-		if o := probe(t, cosmosCfg(srv.URL, false)); o.Outcome != OutcomeFail || !strings.Contains(o.Message, "Cosmos") {
-			t.Errorf("%s, no allowLoginPage: Cosmos's login is a failure: %+v", client, o)
-		}
-		srv.Close()
-	}
-
-	// A route whose app Cosmos can't reach: 307 to its own /cosmos-ui/ on the
-	// same host, then 200 (stt) or 400 (WatchYourLAN). Down, even with
-	// allowLoginPage and 200-499.
-	for _, code := range []int{200, 400} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/cosmos-ui/" {
-				w.WriteHeader(code)
-				w.Write([]byte(`<html><title>Cosmos</title></html>`))
-				return
-			}
-			http.Redirect(w, r, "/cosmos-ui/", http.StatusTemporaryRedirect)
-		}))
-		for _, allow := range []bool{true, false} {
-			if o := probe(t, cosmosCfg(srv.URL, allow)); o.Outcome != OutcomeFail || !strings.Contains(o.Message, "/cosmos-ui/") {
-				t.Errorf("/cosmos-ui/ answering %d (allowLoginPage %v) must be down: %+v", code, allow, o)
-			}
-		}
-		srv.Close()
-	}
-
-	// The checks without allowLoginPage that are up today stay up.
 	ok := map[string]http.HandlerFunc{
 		"homeassistant": func(w http.ResponseWriter, r *http.Request) {
 			w.Write([]byte(`<html><title>Home Assistant</title></html>`))
@@ -213,7 +154,7 @@ func TestHTTPCosmosRouteShapes(t *testing.T) {
 	}
 	for name, h := range ok {
 		srv := httptest.NewServer(h)
-		if o := probe(t, cosmosCfg(srv.URL, false)); o.Outcome != OutcomeOK {
+		if o := probe(t, cfgFor(srv.URL)); o.Outcome != OutcomeOK {
 			t.Errorf("%s must stay up: %+v", name, o)
 		}
 		srv.Close()

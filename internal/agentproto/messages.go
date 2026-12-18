@@ -405,7 +405,7 @@ type BackupPlan struct {
 	// Reading hundreds of GB from a cloud remote every week is too slow.
 	ReadDataPct int `json:"readDataPct,omitempty"`
 	// PruneOn: ISO weekday when forget also prunes; 0 = every run. Pruning
-	// rewrites packs, slow and fragile on Proton.
+	// rewrites packs, slow and fragile on cloud remotes.
 	PruneOn int `json:"pruneOn,omitempty"`
 	// WaitLock: a lock under /run/lock the backup waits for (up to 50 min),
 	// e.g. the one a machine's update holds.
@@ -696,9 +696,9 @@ type ResticRepo struct {
 	PasswordFile string `json:"passwordFile"` // absolute path, read by root
 	// Options for restic -o, from a closed list (rclone.connections).
 	Options []string `json:"options,omitempty"`
-	// Lock is a file to flock while restic runs (Proton's
-	// /run/lock/restic-cloud.lock: two sessions at once get Proton to
-	// close one).
+	// Lock is a /run/lock file to flock while restic runs. Backups
+	// and reads that use the same remote share it, so only one session at a
+	// time reaches a remote that doesn't take two.
 	Lock string `json:"lock,omitempty"`
 }
 

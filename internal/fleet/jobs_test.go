@@ -118,7 +118,7 @@ func TestJobPeriod(t *testing.T) {
 	if p := JobPeriod(agentproto.Job{Runs: one}); p != 0 {
 		t.Fatalf("unknown: %s", p)
 	}
-	for _, sch := range []string{"boot", "path /x", "PathChanged /var/lib/cosmos/cosmos.config.json", "PathModified /a; PathExists /b"} {
+	for _, sch := range []string{"boot", "path /x", "PathChanged /var/lib/app/app.config.json", "PathModified /a; PathExists /b"} {
 		if p := JobPeriod(agentproto.Job{Schedule: sch, Runs: dailyRuns(now, 5, time.Minute)}); p != 0 {
 			t.Errorf("%q runs on an event, never late: %s", sch, p)
 		}

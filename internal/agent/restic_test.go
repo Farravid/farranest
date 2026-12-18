@@ -12,7 +12,7 @@ import (
 )
 
 func TestValidateRepo(t *testing.T) {
-	ok := agentproto.ResticRepo{URL: "rclone:remote:backups/host-repo", PasswordFile: "/root/.restic/pass",
+	ok := agentproto.ResticRepo{URL: "rclone:remote:backups/host", PasswordFile: "/root/.restic/pass",
 		Options: []string{"rclone.connections=2"}, Lock: "/run/lock/restic-cloud.lock"}
 	for _, c := range []struct {
 		name string
@@ -113,7 +113,7 @@ func TestResticCommands(t *testing.T) {
 	cfg.Tasks.Enabled = true
 	f := &fakeRun{out: map[string][]byte{"snapshots": read(t, "snapshots.json"), "check": []byte("no errors were found\n")}}
 	rs := &Restic{Cfg: cfg, Dir: t.TempDir(), Run: f.run}
-	repo := agentproto.ResticRepo{URL: "rclone:remote:backups/host-repo", PasswordFile: "/root/.restic/pass",
+	repo := agentproto.ResticRepo{URL: "rclone:remote:backups/host", PasswordFile: "/root/.restic/pass",
 		Options: []string{"rclone.connections=2"}, Lock: "/run/lock/restic-cloud.lock"}
 	ctx := context.Background()
 
@@ -127,7 +127,7 @@ func TestResticCommands(t *testing.T) {
 		t.Fatalf("argv: %s", argv)
 	}
 	env := strings.Join(r.Env, " ")
-	if !strings.Contains(env, "RESTIC_REPOSITORY=rclone:remote:backups/host-repo") || !strings.Contains(env, "HOME=/root") || !strings.Contains(env, "RESTIC_PASSWORD_FILE=/root/.restic/pass") {
+	if !strings.Contains(env, "RESTIC_REPOSITORY=rclone:remote:backups/host") || !strings.Contains(env, "HOME=/root") || !strings.Contains(env, "RESTIC_PASSWORD_FILE=/root/.restic/pass") {
 		t.Fatalf("env: %s", env)
 	}
 	if left, _ := os.ReadDir(rs.Dir); len(left) != 0 {
@@ -165,5 +165,21 @@ func TestResticCommands(t *testing.T) {
 	n := len(f.runs)
 	if _, err := rs.Stats(ctx, agentproto.ResticArgs{Repo: repo}); !errors.Is(err, ErrResticOff) || len(f.runs) != n {
 		t.Fatalf("tasks.enabled off: %v", err)
+	}
+}
+
+func TestResticEnvGeneric(t *testing.T) {
+	cfg := &Config{}
+	cfg.Tasks.Enabled = true
+	f := &fakeRun{out: map[string][]byte{"snapshots": read(t, "snapshots.json")}}
+	rs := &Restic{Cfg: cfg, Dir: t.TempDir(), Run: f.run}
+	repo := agentproto.ResticRepo{URL: "rclone:remote:backups/host", PasswordFile: "/root/.restic/pass"}
+	if _, err := rs.Snapshots(context.Background(), agentproto.ResticArgs{Repo: repo}); err != nil {
+		t.Fatal(err)
+	}
+	got := f.runs[0].Env
+	want := []string{"RESTIC_REPOSITORY=rclone:remote:backups/host", "RESTIC_PASSWORD_FILE=/root/.restic/pass", "HOME=/root"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("env: %v, want %v", got, want)
 	}
 }

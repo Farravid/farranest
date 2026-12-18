@@ -168,19 +168,14 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 		paths = append(paths, copies)
 	}
 
-	// A cloud repository through rclone (Proton, Drive) hangs and loses
-	// packs.
+	// A cloud repository through rclone can hang and lose packs.
 	cloud := strings.HasPrefix(repo.URL, "rclone:")
 	V := "" // runs a long restic command under the hang watchdog
 	if cloud {
 		V = "vigilado "
 		w("")
-		w("# rclone: cada variable solo la lee su tipo de remoto.")
-		w("export RCLONE_PROTONDRIVE_REPLACE_EXISTING_DRAFT=true # Proton deja borradores a medio subir y el reintento choca con ellos")
-		w("export RCLONE_DRIVE_USE_TRASH=false # lo que borra el prune, fuera de verdad")
-		w("export RCLONE_DRIVE_CHUNK_SIZE=64M # Google para ~20 s cada trozo: con trozos grandes, menos pausas")
 		w("REMOTO=%s", q(strings.TrimPrefix(repo.URL, "rclone:")))
-		w(`# restic sobre rclone se cuelga a veces tras un 502 de Proton: sin conexiones`)
+		w(`# restic sobre rclone se cuelga a veces tras un error del remoto: sin conexiones`)
 		w(`# ni error, para siempre. Colgado = el árbol de procesos mueve menos de 1 MiB`)
 		w(`# en 10 min (aun colgado, renueva el bloqueo); se mata y se reintenta, y restic`)
 		w(`# reaprovecha lo subido. Un fallo de verdad no se reintenta.`)
@@ -218,7 +213,7 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 		w(`  done`)
 		w(`  log "sigue colgándose tras 6 intentos"; return 1`)
 		w(`}`)
-		w(`# rclone+Proton deja a veces ficheros de 0 bytes dándolos por subidos, y`)
+		w(`# rclone deja a veces ficheros de 0 bytes dándolos por subidos, y`)
 		w(`# restaurar falla. check los ve: 0 sano, 2 si ha quitado los dañados (hay que`)
 		w(`# repetir la copia) y 1 si falla otra cosa. Se borran y se rehace el índice:`)
 		w(`# «repair packs» con ficheros vacíos reintenta cada lectura durante horas.`)
@@ -280,12 +275,6 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 	prune := func(ind string) {
 		w(`%slog "limpieza"`, ind)
 		w(`%s%s"${R[@]}" prune`, ind, V)
-		if cloud {
-			// cleanup vacía la papelera de todo el remoto: en Drive se llevaría lo que la persona tiró a mano.
-			w(`%sif rclone listremotes --long | grep -qE "^${REMOTO%%%%:*}:[[:space:]]+protondrive[[:space:]]*$"; then`, ind)
-			w(`%s  rclone cleanup "${REMOTO%%%%:*}:" # Proton deja lo borrado en la papelera y cuenta en la cuota`, ind)
-			w(`%sfi`, ind)
-		}
 	}
 	k := p.Keep
 	if k.Daily+k.Weekly+k.Monthly+k.Yearly > 0 {
@@ -352,7 +341,7 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 }
 
 // minFreeGiB: below it a cloud repository's backup fails, so the warning
-// comes before every backup sharing the space fails at once (Proton: 510 GiB).
+// comes before every backup sharing the space fails at once.
 const minFreeGiB = 40
 
 // withPlan writes d's script from its plan (nothing without one).

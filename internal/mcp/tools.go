@@ -523,13 +523,13 @@ var Tools = []tool{
 			return call{Method: "GET", Path: "/api/v1/backups/repos/" + id(a, "repoId") + "/ls?" + q.Encode()}
 		}},
 	{Name: "refresh_repo", Title: "Releer un repositorio", Scopes: admin, Effect: true, Idempotent: true,
-		Description: "Vuelve a leer instantáneas y tamaño de un repositorio, en segundo plano (en Proton puede tardar minutos).",
+		Description: "Vuelve a leer instantáneas y tamaño de un repositorio, en segundo plano (en un remoto en la nube puede tardar minutos).",
 		Params:      []param{{Name: "repoId", Type: "integer", Desc: "Id del repositorio.", Required: true, Min: 1}},
 		Build: func(a args) call {
 			return call{Method: "POST", Path: "/api/v1/backups/repos/" + id(a, "repoId") + "/refresh", Body: map[string]any{}}
 		}},
 	{Name: "check_repo", Title: "Comprobar un repositorio («Doctor»)", Scopes: admin, Effect: true,
-		Description: "restic check en segundo plano; con unlock quita antes los cerrojos viejos (los que deja una copia que murió). El resultado sale en list_repos (check). En Proton puede tardar mucho: no lo lances de madrugada.",
+		Description: "restic check en segundo plano; con unlock quita antes los cerrojos viejos (los que deja una copia que murió). El resultado sale en list_repos (check). En un remoto en la nube puede tardar mucho: no lo lances mientras corren las copias.",
 		Params: []param{{Name: "repoId", Type: "integer", Desc: "Id del repositorio.", Required: true, Min: 1},
 			{Name: "unlock", Type: "boolean", Desc: "Quitar antes los cerrojos viejos."}},
 		Build: func(a args) call {
