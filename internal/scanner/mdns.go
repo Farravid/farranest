@@ -53,7 +53,7 @@ func ParseMDNSReverse(b []byte, ip net.IP) (string, error) {
 		}
 		return cleanHost(r.PTR.String()), nil
 	}
-	return "", errors.New("mdns: sin PTR")
+	return "", errors.New("mdns: no PTR")
 }
 
 func cleanHost(s string) string {

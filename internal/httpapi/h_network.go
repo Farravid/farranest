@@ -9,18 +9,18 @@ import (
 	"github.com/farravid/farranest/internal/settings"
 )
 
-// Phase 4: devices on the LAN and farranest-scanner (ARCHITECTURE.md, «Fase 4: Red»).
+// Phase 4: devices on the LAN and farranest-scanner (ARCHITECTURE.md).
 func (s *Server) networkRoutes() []Route {
 	return []Route{
-		r("GET", "/devices", "Red", "devicesList", "Dispositivos de la red (filter: all, unknown, new, online, random; q: texto)", "read").with(s.devicesList).io("", "[]Device"),
-		r("GET", "/devices/{mac}", "Red", "devicesGet", "Un dispositivo con su historial de IP", "read").with(s.devicesGet).io("", "Device"),
-		r("PATCH", "/devices/{mac}", "Red", "devicesPatch", "Nombre, notas, grupo, conocido o silenciado", "admin").with(s.devicesPatch).io("DevicePatch", "Device"),
-		r("DELETE", "/devices/{mac}", "Red", "devicesDelete", "Olvida un dispositivo y su historial (con una clave, espera aprobación)", "destructive").with(s.devicesDelete).destructive().io("", "Object"),
-		r("GET", "/network/scanner", "Red", "scannerStatus", "Estado de farranest-scanner y su último barrido", "read").with(s.scannerStatus).io("", "ScannerStatus"),
-		r("POST", "/network/scan", "Red", "networkScan", "Pide a farranest-scanner un barrido ahora", "admin").with(s.networkScan).io("", "Object"),
-		r("GET", "/settings/network", "Red", "networkSettingsGet", "Qué subredes se barren y cuándo se avisa", "read").with(s.networkSettingsGet).io("", "NetworkSettings"),
-		r("PUT", "/settings/network", "Red", "networkSettingsPut", "Cambia las subredes, el intervalo y los avisos de la red", "admin").person().with(s.networkSettingsPut).io("NetworkSettings", "NetworkSettings"),
-		r("GET", "/widgets/devices", "Widgets", "widgetDevices", "Resumen de la red para Inicio: totales y dispositivos nuevos", "read").with(s.widgetDevices).io("", "DevicesWidget"),
+		r("GET", "/devices", "Network", "devicesList", "Devices on the network (filter: all, unknown, new, online, random; q: text)", "read").with(s.devicesList).io("", "[]Device"),
+		r("GET", "/devices/{mac}", "Network", "devicesGet", "A device with its IP history", "read").with(s.devicesGet).io("", "Device"),
+		r("PATCH", "/devices/{mac}", "Network", "devicesPatch", "Name, notes, group, known or muted", "admin").with(s.devicesPatch).io("DevicePatch", "Device"),
+		r("DELETE", "/devices/{mac}", "Network", "devicesDelete", "Forgets a device and its history (with a key, waits for approval)", "destructive").with(s.devicesDelete).destructive().io("", "Object"),
+		r("GET", "/network/scanner", "Network", "scannerStatus", "State of farranest-scanner and its last sweep", "read").with(s.scannerStatus).io("", "ScannerStatus"),
+		r("POST", "/network/scan", "Network", "networkScan", "Asks farranest-scanner for a sweep now", "admin").with(s.networkScan).io("", "Object"),
+		r("GET", "/settings/network", "Network", "networkSettingsGet", "Which subnets are swept and when to alert", "read").with(s.networkSettingsGet).io("", "NetworkSettings"),
+		r("PUT", "/settings/network", "Network", "networkSettingsPut", "Changes the network's subnets, interval and alerts", "admin").person().with(s.networkSettingsPut).io("NetworkSettings", "NetworkSettings"),
+		r("GET", "/widgets/devices", "Widgets", "widgetDevices", "Network summary for Home: totals and new devices", "read").with(s.widgetDevices).io("", "DevicesWidget"),
 	}
 }
 
@@ -29,7 +29,7 @@ func (s *Server) devicesList(w http.ResponseWriter, r *http.Request, c *req) {
 	switch f {
 	case "", "all", "unknown", "new", "online", "random":
 	default:
-		writeErr(w, 400, "bad_filter", "filter: all, unknown, new, online o random")
+		writeErr(w, 400, "bad_filter", "filter: all, unknown, new, online or random")
 		return
 	}
 	list, err := s.Network.Devices(r.Context(), f, r.URL.Query().Get("q"))
@@ -43,7 +43,7 @@ func (s *Server) devicesList(w http.ResponseWriter, r *http.Request, c *req) {
 func (s *Server) devicesGet(w http.ResponseWriter, r *http.Request, c *req) {
 	d, ok := s.Network.Device(r.Context(), r.PathValue("mac"))
 	if !ok {
-		writeErr(w, 404, "not_found", "No existe ese dispositivo")
+		writeErr(w, 404, "not_found", "That device does not exist")
 		return
 	}
 	writeJSON(w, 200, d)
@@ -55,7 +55,7 @@ func (s *Server) devicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if p.Name != nil && len(*p.Name) > 80 || p.Group != nil && len(*p.Group) > 60 || p.Notes != nil && len(*p.Notes) > 2000 {
-		writeErr(w, 400, "too_long", "Nombre hasta 80 caracteres, grupo hasta 60 y notas hasta 2000")
+		writeErr(w, 400, "too_long", "Name up to 80 characters, group up to 60 and notes up to 2000")
 		return
 	}
 	d, err := s.Network.Patch(r.Context(), r.PathValue("mac"), p, c.actor())
@@ -89,10 +89,10 @@ func (s *Server) scannerStatus(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) networkScan(w http.ResponseWriter, r *http.Request, c *req) {
 	if err := s.Network.ScanNow(); err != nil {
-		writeErr(w, http.StatusServiceUnavailable, "no_scanner", "farranest-scanner no está conectado: arranca el servicio farranest-scanner del compose")
+		writeErr(w, http.StatusServiceUnavailable, "no_scanner", "farranest-scanner is not connected: start the farranest-scanner service from the compose file")
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "network.scan", "network", "Pidió un barrido de la red", nil)
+	s.Audit.Record(r.Context(), c.actor(), "network.scan", "network", "Requested a network sweep", nil)
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "scanning"})
 }
 
@@ -114,7 +114,7 @@ func (s *Server) networkSettingsPut(w http.ResponseWriter, r *http.Request, c *r
 		writeErr(w, 500, "db", err.Error())
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "settings.network", "settings:network", "Red: cambios guardados", audit.NewUndo("settings.restore", prev))
+	s.Audit.Record(r.Context(), c.actor(), "settings.network", "settings:network", "Network: changes saved", audit.NewUndo("settings.restore", prev))
 	s.Hub.Publish("settings", map[string]string{"section": "network"})
 	writeJSON(w, 200, s.Settings.Get().Network)
 }

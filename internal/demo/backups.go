@@ -25,7 +25,7 @@ func atlasJobs(now time.Time) agentproto.JobsReport {
 				Restic: &agentproto.ResticStats{Snapshots: 2, Files: 413_000 + int64(i*41), ProcessedBytes: 612 << 30, AddedBytes: added, StoredBytes: added * 9 / 10}}
 			if i == 9 {
 				r.End, r.Result, r.Restic = start.Add(4*time.Minute).UnixMilli(), "failed", nil
-				r.Message = "exit-code: Fatal: unable to open repository at b2:copias-atlas: 503 Service Unavailable"
+				r.Message = "exit-code: Fatal: unable to open repository at b2:atlas-backups: 503 Service Unavailable"
 			}
 			restic = append(restic, r)
 		}
@@ -58,19 +58,19 @@ func atlasJobs(now time.Time) agentproto.JobsReport {
 	}
 	vol := uint64(8) << 40 // atlas's /srv, where the datastore lives
 	return agentproto.JobsReport{At: now.UnixMilli(), Jobs: []agentproto.Job{
-		{ID: "systemd:restic-backup.service", Kind: "backup", Source: "systemd", Tool: "restic", Title: "Copia nocturna con restic (fotos y documentos a B2 y al disco USB)",
+		{ID: "systemd:restic-backup.service", Kind: "backup", Source: "systemd", Tool: "restic", Title: "Nightly restic backup (photos and documents to B2 and the USB disk)",
 			Unit: "restic-backup.service", Schedule: "*-*-* 03:00:00", Next: next(3, 0), Runnable: true, Runs: restic},
-		{ID: "systemd:zfs-snapshot.service", Kind: "backup", Source: "systemd", Tool: "snapshot", Title: "Instantánea diaria de tank/datos",
+		{ID: "systemd:zfs-snapshot.service", Kind: "backup", Source: "systemd", Tool: "snapshot", Title: "Daily snapshot of tank/data",
 			Unit: "zfs-snapshot.service", Schedule: "*-*-* 02:00:00", Next: next(2, 0), Runs: zfs},
-		{ID: "pbs:garbage_collection:almacen", Kind: "backup", Source: "pbs", Tool: "pbs", Title: "PBS: limpieza de almacen (GC)",
+		{ID: "pbs:garbage_collection:store", Kind: "backup", Source: "pbs", Tool: "pbs", Title: "PBS: garbage collection of store",
 			Schedule: "04:30", Runs: gc},
-		{ID: "task:fotos-a-nas", Kind: "task", Source: "farranest", Tool: "script", Title: "Copia las fotos nuevas del móvil a la carpeta del NAS",
-			Unit: "farranest-task-fotos-a-nas.service", Schedule: "every 5m", Runnable: true, Task: "fotos-a-nas", Runs: sync},
-		{ID: "systemd:kuma-push.service", Kind: "task", Source: "systemd", Tool: "script", Title: "Latidos push a Uptime Kuma",
+		{ID: "task:photos-to-nas", Kind: "task", Source: "farranest", Tool: "script", Title: "Copy new phone photos to the NAS folder",
+			Unit: "farranest-task-photos-to-nas.service", Schedule: "every 5m", Runnable: true, Task: "photos-to-nas", Runs: sync},
+		{ID: "systemd:kuma-push.service", Kind: "task", Source: "systemd", Tool: "script", Title: "Push heartbeats to Uptime Kuma",
 			Unit: "kuma-push.service", Schedule: "*:0/5", Runs: kuma},
-		{ID: "systemd:apt-daily-upgrade.service", Kind: "update", Source: "systemd", Tool: "apt", Title: "unattended-upgrades (parches de seguridad)",
+		{ID: "systemd:apt-daily-upgrade.service", Kind: "update", Source: "systemd", Tool: "apt", Title: "unattended-upgrades (security patches)",
 			Unit: "apt-daily-upgrade.service", Schedule: "*-*-* 6:00", Next: next(6, 25), Runs: apt},
-	}, Stores: []agentproto.BackupStore{{Kind: "pbs", Name: "almacen", Path: "/srv/pbs", TotalBytes: vol, UsedBytes: vol * 91 / 100,
+	}, Stores: []agentproto.BackupStore{{Kind: "pbs", Name: "store", Path: "/srv/pbs", TotalBytes: vol, UsedBytes: vol * 91 / 100,
 		GC: &agentproto.PBSGC{At: day(0, 4, 30).UnixMilli(), IndexBytes: 31 << 40, DiskBytes: 7 << 40, RemovedBytes: 41 << 30},
 		Groups: []agentproto.BackupGroup{
 			{Type: "ct", ID: "104", Count: 14, First: day(89, 1, 0).UnixMilli(), Last: day(0, 1, 0).UnixMilli()},
@@ -121,7 +121,7 @@ func atlasPackages(now time.Time) agentproto.PackagesReport {
 
 // atlasTasks: the Farranest tasks atlas's demo jobs belong to.
 func atlasTasks() []agentproto.TaskDef {
-	return []agentproto.TaskDef{{Name: "fotos-a-nas", Title: "Copia las fotos nuevas del móvil a la carpeta del NAS", Kind: "task",
+	return []agentproto.TaskDef{{Name: "photos-to-nas", Title: "Copy new phone photos to the NAS folder", Kind: "task",
 		Schedule: "every 5m", Enabled: true, Timeout: "30min",
-		Script: "#!/bin/bash\n# Fotos nuevas de la carpeta de subida del móvil a /srv/nas/fotos\nset -euo pipefail\nrsync -a --ignore-existing /srv/subidas/telefono/ /srv/nas/fotos/\n"}}
+		Script: "#!/bin/bash\n# New photos from the phone's upload folder to /srv/nas/photos\nset -euo pipefail\nrsync -a --ignore-existing /srv/uploads/phone/ /srv/nas/photos/\n"}}
 }

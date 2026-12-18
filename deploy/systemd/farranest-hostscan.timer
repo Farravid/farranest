@@ -1,5 +1,5 @@
 [Unit]
-Description=Farranest: inventario de servicios systemd cada 5 minutos
+Description=Farranest: inventory of systemd services every 5 minutes
 
 [Timer]
 OnBootSec=1min

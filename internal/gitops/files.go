@@ -38,7 +38,7 @@ func (c *Client) ReadFile(ctx context.Context, repo, branch, file string) (*upd.
 func (c *Client) ProposeFiles(ctx context.Context, repo, base, branchHint string, files []upd.RepoFile, title, body string) (upd.Change, error) {
 	ch := upd.Change{Mode: "pr", Repo: repo, Branch: base}
 	if len(files) == 0 {
-		return ch, errors.New("no hay ficheros que cambiar")
+		return ch, errors.New("there are no files to change")
 	}
 	f, err := c.forge()
 	if err != nil {
@@ -54,7 +54,7 @@ func (c *Client) ProposeFiles(ctx context.Context, repo, base, branchHint string
 		return ch, err
 	}
 	pr, err := f.OpenPR(ctx, repo, headBranch, base, title,
-		strings.TrimSpace(body+"\n\nAbierto por Farranest. Farranest no lo fusiona: revísalo y fusiónalo tú."))
+		strings.TrimSpace(body+"\n\nOpened by Farranest. Farranest does not merge it: review it and merge it yourself."))
 	if err != nil {
 		return ch, err
 	}
@@ -72,7 +72,7 @@ func sum(b []byte) string {
 func (c *Client) RestoreFiles(ctx context.Context, ch upd.Change, expect map[string]string, message string) (upd.Change, error) {
 	out := upd.Change{Mode: "commit", Repo: ch.Repo, Branch: ch.Branch}
 	if ch.BaseSHA == "" || len(expect) == 0 {
-		return out, errors.New("no se sabe a qué versión de los ficheros volver")
+		return out, errors.New("it is not known which version of the files to go back to")
 	}
 	f, err := c.forge()
 	if err != nil {
@@ -90,11 +90,11 @@ func (c *Client) RestoreFiles(ctx context.Context, ch upd.Change, expect map[str
 			return out, err
 		}
 		if sum(cur) != expect[p] {
-			return out, fmt.Errorf("%s ha cambiado después del arreglo: Farranest no lo pisa", p)
+			return out, fmt.Errorf("%s changed after the fix: Farranest does not overwrite it", p)
 		}
 		before, _, err := f.Read(ctx, ch.Repo, ch.BaseSHA, p)
 		if err != nil {
-			return out, fmt.Errorf("no se pudo leer %s como estaba antes: %w", p, err)
+			return out, fmt.Errorf("could not read %s as it was before: %w", p, err)
 		}
 		files = append(files, upd.RepoFile{Path: p, Content: before, SHA: sha})
 	}

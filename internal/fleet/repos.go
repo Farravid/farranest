@@ -17,7 +17,7 @@ import (
 )
 
 // restic repositories read through the agent of the machine that holds the
-// password (plan-copias-farranest.md, step 1). Farranest keeps only how to open them;
+// password (the backup-plans design, step 1). Farranest keeps only how to open them;
 // what restic says is cached, refreshed once a day outside the backup hours,
 // and long operations (check, restore) run in the background.
 
@@ -109,17 +109,17 @@ func validateRepo(in RepoInput) error {
 	bad := func(m string) error { return ErrTaskInvalid{m} }
 	switch {
 	case strings.TrimSpace(in.Name) == "" || len(in.Name) > 80 || strings.ContainsAny(in.Name, "\r\n"):
-		return bad("El nombre es una línea de hasta 80 caracteres")
+		return bad("The name is a single line of up to 80 characters")
 	case !repoURL.MatchString(in.URL) || strings.Contains(in.URL, ".."):
-		return bad("La URL es rclone:<remoto>:<ruta>, sftp:<usuario>@<host>:/<ruta> o una ruta absoluta")
+		return bad("The URL is rclone:<remote>:<path>, sftp:<user>@<host>:/<path> or an absolute path")
 	case !strings.HasPrefix(in.PasswordFile, "/") || strings.Contains(in.PasswordFile, "..") || strings.ContainsAny(in.PasswordFile, " \r\n"):
-		return bad("La contraseña se indica con la ruta absoluta del fichero que la guarda en la máquina")
+		return bad("The password is given as the absolute path of the file that holds it on the machine")
 	case in.Lock != "" && (!strings.HasPrefix(in.Lock, "/run/lock/") || strings.Contains(in.Lock, "..")):
-		return bad("El cerrojo es un fichero bajo /run/lock")
+		return bad("The lock is a file under /run/lock")
 	}
 	for _, o := range in.Options {
 		if !repoOpt.MatchString(o) && (!repoSSHOpt.MatchString(o) || strings.Contains(o, "..")) {
-			return bad("Opción no admitida: " + o + " (rclone.connections=1..8, o sftp.command=ssh -i CLAVE -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=FICHERO -o StrictHostKeyChecking=yes usuario@máquina -s sftp)")
+			return bad(fmt.Sprintf("Option not allowed: %s (rclone.connections=1..8, or sftp.command=ssh -i KEY -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=FILE -o StrictHostKeyChecking=yes user@machine -s sftp)", o))
 		}
 	}
 	return nil
@@ -145,7 +145,7 @@ func (f *Fleet) CreateRepo(ctx context.Context, in RepoInput, actor string) (Rep
 		return Repo{}, ErrTaskExists
 	}
 	id, _ := res.LastInsertId()
-	f.Audit.Record(ctx, actor, "repo.create", fmt.Sprintf("repo:%d", id), "Añadió el repositorio «"+in.Name+"» ("+in.URL+")", nil)
+	f.Audit.Record(ctx, actor, "repo.create", fmt.Sprintf("repo:%d", id), fmt.Sprintf("Added the repository \"%s\" (%s)", in.Name, in.URL), nil)
 	go f.RefreshRepo(context.WithoutCancel(ctx), id)
 	return f.Repo(ctx, id)
 }
@@ -157,11 +157,11 @@ func (f *Fleet) DeleteRepo(ctx context.Context, id int64, actor string) error {
 	}
 	var plan string
 	if f.DB.QueryRowContext(ctx, `SELECT json_extract(def,'$.title') FROM tasks WHERE json_extract(def,'$.plan.repo')=? LIMIT 1`, id).Scan(&plan) == nil {
-		return ErrTaskInvalid{"La copia «" + plan + "» guarda en este repositorio: cámbiala o bórrala antes"}
+		return ErrTaskInvalid{fmt.Sprintf("The backup \"%s\" saves to this repository: change or delete it first", plan)}
 	}
 	f.DB.ExecContext(ctx, `DELETE FROM repo_cache WHERE repo=?`, id)
 	f.DB.ExecContext(ctx, `DELETE FROM backup_repos WHERE id=?`, id)
-	f.Audit.Record(ctx, actor, "repo.delete", fmt.Sprintf("repo:%d", id), "Quitó de Farranest el repositorio «"+r.Name+"» (el repositorio no se toca)", nil)
+	f.Audit.Record(ctx, actor, "repo.delete", fmt.Sprintf("repo:%d", id), fmt.Sprintf("Removed the repository \"%s\" from Farranest (the repository itself is untouched)", r.Name), nil)
 	f.Hub.Publish("repos", map[string]any{"id": id})
 	return nil
 }
@@ -363,7 +363,7 @@ func (f *Fleet) RepoSnapshots(ctx context.Context, id int64) ([]agentproto.Resti
 // RepoLs lists a directory of a snapshot (live, not cached).
 func (f *Fleet) RepoLs(ctx context.Context, id int64, snap, path string) ([]agentproto.ResticNode, error) {
 	if !repoSnap.MatchString(snap) {
-		return nil, ErrTaskInvalid{"Instantánea no válida"}
+		return nil, ErrTaskInvalid{"Invalid snapshot"}
 	}
 	if path == "" {
 		path = "/"
@@ -376,7 +376,7 @@ func (f *Fleet) RepoLs(ctx context.Context, id int64, snap, path string) ([]agen
 	return out, f.callRestic(ctx, mid, "restic.ls", agentproto.ResticArgs{Repo: repo, Snapshot: snap, Path: path}, &out)
 }
 
-// StartRepoOp runs check («Doctor») or a restore in the background and
+// StartRepoOp runs check ("Doctor") or a restore in the background and
 // returns its id; the result lands in the repository's cache.
 func (f *Fleet) StartRepoOp(ctx context.Context, id int64, kind string, args agentproto.ResticArgs, actor string) (RepoOp, error) {
 	mid, repo, err := f.repoArgs(ctx, id)
@@ -393,14 +393,14 @@ func (f *Fleet) StartRepoOp(ctx context.Context, id int64, kind string, args age
 	cmd, timeout := "restic.check", 2*time.Hour
 	if kind == "restore" {
 		if !repoSnap.MatchString(args.Snapshot) {
-			return RepoOp{}, ErrTaskInvalid{"Instantánea no válida"}
+			return RepoOp{}, ErrTaskInvalid{"Invalid snapshot"}
 		}
 		if len(args.Include) == 0 {
-			return RepoOp{}, ErrTaskInvalid{"Indica qué restaurar"}
+			return RepoOp{}, ErrTaskInvalid{"Say what to restore"}
 		}
 		for _, p := range args.Include {
 			if !strings.HasPrefix(p, "/") || strings.Contains(p, "..") {
-				return RepoOp{}, ErrTaskInvalid{"Rutas absolutas, sin «..»: " + p}
+				return RepoOp{}, ErrTaskInvalid{fmt.Sprintf("Absolute paths, without \"..\": %s", p)}
 			}
 		}
 		a := args
@@ -416,7 +416,6 @@ func (f *Fleet) StartRepoOp(ctx context.Context, id int64, kind string, args age
 		}
 	}
 	f.cache(ctx, id, what, op)
-	verb := map[string]string{"check": "Comprobó", "restore": "Restauró"}[kind]
 	go func(op RepoOp) { // its own copy: the caller gets the starting state
 		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 		defer cancel()
@@ -430,7 +429,7 @@ func (f *Fleet) StartRepoOp(ctx context.Context, id int64, kind string, args age
 			err = f.callRestic(c, mid, cmd, args, &res)
 			op.Check = &res
 			if err == nil && !res.OK {
-				err = errors.New("restic check encontró errores")
+				err = errors.New("restic check found errors")
 			}
 		}
 		end := f.clock()
@@ -439,7 +438,7 @@ func (f *Fleet) StartRepoOp(ctx context.Context, id int64, kind string, args age
 			op.State, op.Error = "failed", err.Error()
 		}
 		f.cache(context.Background(), id, what, op)
-		f.Audit.Record(context.Background(), actor, "repo."+kind, fmt.Sprintf("repo:%d", id), fmt.Sprintf("%s el repositorio %s: %s", verb, repo.URL, op.State), nil)
+		f.Audit.Record(context.Background(), actor, "repo."+kind, fmt.Sprintf("repo:%d", id), repoOpSummary(kind, repo.URL, op.State), nil)
 	}(op)
 	return op, nil
 }
@@ -447,4 +446,16 @@ func (f *Fleet) StartRepoOp(ctx context.Context, id int64, kind string, args age
 func (f *Fleet) forgetRepos(ctx context.Context, machine int64) {
 	f.DB.ExecContext(ctx, `DELETE FROM repo_cache WHERE repo IN (SELECT id FROM backup_repos WHERE machine_id=?)`, machine)
 	f.DB.ExecContext(ctx, `DELETE FROM backup_repos WHERE machine_id=?`, machine)
+}
+
+func repoOpSummary(kind, url, state string) string {
+	switch {
+	case kind == "check" && state == "failed":
+		return fmt.Sprintf("Check of repository %s failed", url)
+	case kind == "check":
+		return fmt.Sprintf("Check of repository %s finished", url)
+	case state == "failed":
+		return fmt.Sprintf("Restore from repository %s failed", url)
+	}
+	return fmt.Sprintf("Restore from repository %s finished", url)
 }

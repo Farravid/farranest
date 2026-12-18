@@ -48,7 +48,7 @@ type resticRun struct {
 type ResticRunner func(ctx context.Context, r resticRun) (ok bool, err error)
 
 // Where restores go: always a new folder here, never over the originals.
-const RestoreDir = "/var/lib/farranest/restores"
+const RestoreDir = "/var/restores"
 
 const resticBin = "/usr/bin/restic"
 
@@ -64,7 +64,7 @@ var (
 )
 
 // ErrResticOff: restic runs as root, so it needs what tasks.enabled grants.
-var ErrResticOff = errors.New("esta máquina no deja a Farranest leer sus copias: hace falta tasks.enabled en agent.yml (install.sh --tasks)")
+var ErrResticOff = errors.New("this machine does not let Farranest read its backups: tasks.enabled is needed in agent.yml (install.sh --tasks)")
 
 // NewRestic returns nil off Linux.
 func NewRestic(cfg *Config, stateDir string) *Restic {
@@ -84,14 +84,14 @@ func ValidateRepo(r agentproto.ResticRepo) error {
 	switch {
 	case resticRclone.MatchString(r.URL), resticSFTP.MatchString(r.URL):
 		if strings.Contains(r.URL, "..") {
-			return errors.New("repositorio con «..»")
+			return errors.New("repository with '..'")
 		}
 	case cleanAbs(r.URL):
 	default:
-		return fmt.Errorf("repositorio no admitido: %q (rclone:remoto:ruta, sftp:usuario@máquina:/ruta o una ruta absoluta)", r.URL)
+		return fmt.Errorf("unsupported repository: %q (rclone:remote:path, sftp:user@host:/path or an absolute path)", r.URL)
 	}
 	if !cleanAbs(r.PasswordFile) {
-		return fmt.Errorf("el fichero de la contraseña tiene que ser una ruta absoluta: %q", r.PasswordFile)
+		return fmt.Errorf("the password file must be an absolute path: %q", r.PasswordFile)
 	}
 	for _, o := range r.Options {
 		if resticConnOpt.MatchString(o) {
@@ -100,24 +100,24 @@ func ValidateRepo(r agentproto.ResticRepo) error {
 		if m := resticSSHOpt.FindStringSubmatch(o); m != nil && cleanAbs(m[1]) && cleanAbs(m[2]) {
 			continue
 		}
-		return fmt.Errorf("opción de restic no admitida: %q (rclone.connections=1..8, o sftp.command=ssh -i CLAVE -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=FICHERO -o StrictHostKeyChecking=yes usuario@máquina -s sftp)", o)
+		return fmt.Errorf("unsupported restic option: %q (rclone.connections=1..8, or sftp.command=ssh -i KEY -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=FILE -o StrictHostKeyChecking=yes user@host -s sftp)", o)
 	}
 	if r.Lock != "" && (!cleanAbs(r.Lock) || !strings.HasPrefix(r.Lock, "/run/lock/")) {
-		return fmt.Errorf("el cerrojo tiene que estar en /run/lock: %q", r.Lock)
+		return fmt.Errorf("the lock must be in /run/lock: %q", r.Lock)
 	}
 	return nil
 }
 
 func validSnapshot(id string) error {
 	if !resticSnapshot.MatchString(id) {
-		return fmt.Errorf("instantánea no válida: %q (hexadecimal de 8 a 64)", id)
+		return fmt.Errorf("invalid snapshot: %q (8 to 64 hex digits)", id)
 	}
 	return nil
 }
 
 func (rs *Restic) ready(r agentproto.ResticRepo) error {
 	if rs == nil || rs.Run == nil {
-		return errors.New("las copias de restic solo se leen en Linux")
+		return errors.New("restic backups can only be read on Linux")
 	}
 	if !rs.Cfg.Tasks.Enabled {
 		return ErrResticOff
@@ -148,7 +148,7 @@ func (rs *Restic) run(ctx context.Context, repo agentproto.ResticRepo, timeout t
 	out, _ := os.ReadFile(r.Out)
 	if !ok {
 		e, _ := os.ReadFile(r.Err)
-		return out, false, fmt.Errorf("restic falló: %s", lastLines(string(e)+string(out), 8))
+		return out, false, fmt.Errorf("restic failed: %s", lastLines(string(e)+string(out), 8))
 	}
 	return out, true, nil
 }
@@ -189,7 +189,7 @@ type resticSnapJSON struct {
 func parseSnapshots(b []byte) ([]agentproto.ResticSnapshot, error) {
 	var in []resticSnapJSON
 	if err := json.Unmarshal(b, &in); err != nil {
-		return nil, fmt.Errorf("salida de restic snapshots: %w", err)
+		return nil, fmt.Errorf("restic snapshots output: %w", err)
 	}
 	out := make([]agentproto.ResticSnapshot, 0, len(in))
 	for _, s := range in {
@@ -230,7 +230,7 @@ func parseStats(b []byte) (agentproto.ResticRepoStats, error) {
 		SnapshotsCount        int     `json:"snapshots_count"`
 	}
 	if err := json.Unmarshal(b, &s); err != nil {
-		return agentproto.ResticRepoStats{}, fmt.Errorf("salida de restic stats: %w", err)
+		return agentproto.ResticRepoStats{}, fmt.Errorf("restic stats output: %w", err)
 	}
 	return agentproto.ResticRepoStats{TotalSize: s.TotalSize, TotalUncompressedSize: s.TotalUncompressedSize, CompressionRatio: s.CompressionRatio, Snapshots: s.SnapshotsCount}, nil
 }
@@ -291,7 +291,7 @@ func (rs *Restic) Ls(ctx context.Context, a agentproto.ResticArgs) ([]agentproto
 		dir = "/"
 	}
 	if !cleanAbs(dir) {
-		return nil, fmt.Errorf("ruta no válida: %q", dir)
+		return nil, fmt.Errorf("invalid path: %q", dir)
 	}
 	out, _, err := rs.run(ctx, a.Repo, 10*time.Minute, "ls", "--json", "--no-lock", a.Snapshot, dir)
 	if err != nil {
@@ -337,7 +337,7 @@ func (rs *Restic) Restore(ctx context.Context, a agentproto.ResticArgs) (agentpr
 		return res, err
 	}
 	if len(a.Include) == 0 {
-		return res, errors.New("di qué restaurar (include): restaurar una instantánea entera desde Farranest no está permitido")
+		return res, errors.New("say what to restore (include): restoring a whole snapshot from Farranest is not allowed")
 	}
 	args := []string{"restore", "--no-lock", a.Snapshot}
 	short := a.Snapshot
@@ -348,7 +348,7 @@ func (rs *Restic) Restore(ctx context.Context, a agentproto.ResticArgs) (agentpr
 	args = append(args, "--target", res.Target)
 	for _, p := range a.Include {
 		if !cleanAbs(p) {
-			return agentproto.ResticRestore{}, fmt.Errorf("ruta no válida: %q", p)
+			return agentproto.ResticRestore{}, fmt.Errorf("invalid path: %q", p)
 		}
 		args = append(args, "--include", p)
 	}
@@ -370,7 +370,7 @@ func (rs *Restic) Restore(ctx context.Context, a agentproto.ResticArgs) (agentpr
 // Do runs one restic.* command by name (the agent's Handle and the CLI).
 func (rs *Restic) Do(ctx context.Context, name string, a agentproto.ResticArgs) (any, error) {
 	if rs == nil {
-		return nil, errors.New("las copias de restic solo se leen en Linux")
+		return nil, errors.New("restic backups can only be read on Linux")
 	}
 	switch name {
 	case "restic.snapshots":
@@ -384,7 +384,7 @@ func (rs *Restic) Do(ctx context.Context, name string, a agentproto.ResticArgs) 
 	case "restic.restore":
 		return rs.Restore(ctx, a)
 	}
-	return nil, fmt.Errorf("orden de restic desconocida: %s", name)
+	return nil, fmt.Errorf("unknown restic command: %s", name)
 }
 
 // unitArgv is the command line of the unit: flock around restic when the

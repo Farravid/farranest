@@ -28,7 +28,7 @@ func newAgentsServer(t *testing.T) *client {
 		seal := func(v string) string { k, _ := s.Settings.Seal(v); return k }
 		s.Settings.Update(ctx, func(a *settings.All) error {
 			a.AI = settings.AI{Enabled: true, Default: "c1", Conns: []settings.AIConn{
-				{ID: "c1", Name: "Local", Provider: "openai", BaseURL: "http://ia.lan:8080/v1", Model: "qwen", Key: seal("clave-ajustes")},
+				{ID: "c1", Name: "Local", Provider: "openai", BaseURL: "http://ia.lan:8080/v1", Model: "qwen", Key: seal("settings-key")},
 				{ID: "c2", Name: "Claude", Provider: perfiles.ClaudeCode, Model: "sonnet", Key: seal("token-claude")},
 				{ID: "c3", Name: "Anthropic", Provider: "anthropic", Model: "claude", Key: seal("sk-propia")}}}
 			return nil
@@ -66,8 +66,8 @@ func TestAgentsByPerson(t *testing.T) {
 		}
 	}
 	noSecrets(t, c, list)
-	_, d := c.do("GET", "/api/v1/agents/actualizaciones", nil, false)
-	p, _ := perfiles.Get("actualizaciones")
+	_, d := c.do("GET", "/api/v1/agents/actualizaciones", nil, false) // spanish:ok agent id
+	p, _ := perfiles.Get("actualizaciones")                           // spanish:ok agent id
 	modes := d["modes"].([]any)
 	riesgo, _ := p.Mode("riesgo")
 	if len(modes) != len(p.Modes) || modes[0].(map[string]any)["contract"] != riesgo.Contract || d["criterio"] != p.Criterio || d["modified"] != false ||
@@ -75,32 +75,32 @@ func TestAgentsByPerson(t *testing.T) {
 		t.Fatalf("detail: %v", d)
 	}
 	// The ids of before the merge say where they went.
-	if resp, out := c.do("GET", "/api/v1/agents/riesgo", nil, false); resp.StatusCode != 404 || !strings.Contains(fmt.Sprint(out["message"]), "actualizaciones") {
+	if resp, out := c.do("GET", "/api/v1/agents/riesgo", nil, false); resp.StatusCode != 404 || !strings.Contains(fmt.Sprint(out["message"]), "actualizaciones") { // spanish:ok agent id
 		t.Fatalf("old id: %d %v", resp.StatusCode, out)
 	}
 
-	if resp, out := c.do("PUT", "/api/v1/agents/actualizaciones", map[string]any{"criterio": "  "}, true); resp.StatusCode != 400 {
+	if resp, out := c.do("PUT", "/api/v1/agents/actualizaciones", map[string]any{"criterio": "  "}, true); resp.StatusCode != 400 { // spanish:ok agent id
 		t.Fatalf("empty criterio: %d %v", resp.StatusCode, out)
 	}
 	for _, bad := range []map[string]any{{"connection": "c9"}, {"model": "opus"}, {"connection": "c2", "model": "--dangerously-skip-permissions"},
 		{"provider": "anthropic", "model": "claude", "key": "sk-other"}, {"connection": "c3", "key": "sk-other"}} {
-		if resp, out := c.do("PUT", "/api/v1/agents/actualizaciones", map[string]any{"model": bad}, true); resp.StatusCode != 400 {
+		if resp, out := c.do("PUT", "/api/v1/agents/actualizaciones", map[string]any{"model": bad}, true); resp.StatusCode != 400 { // spanish:ok agent id
 			t.Fatalf("%v: %d %v", bad, resp.StatusCode, out)
 		}
 	}
 	if resp, out := c.do("PUT", "/api/v1/agents/vigilante", map[string]any{"autonomy": "todo"}, true); resp.StatusCode != 400 {
 		t.Fatalf("bad autonomy: %d %v", resp.StatusCode, out)
 	}
-	if resp, out := c.do("PUT", "/api/v1/agents/actualizaciones", map[string]any{"autonomy": "automatico"}, true); resp.StatusCode != 400 {
+	if resp, out := c.do("PUT", "/api/v1/agents/actualizaciones", map[string]any{"autonomy": "automatico"}, true); resp.StatusCode != 400 { // spanish:ok agent id
 		t.Fatalf("an agent that doesn't act has no autonomy: %d %v", resp.StatusCode, out)
 	}
 	if resp, _ := c.do("PUT", "/api/v1/agents/nadie", map[string]any{"criterio": "x"}, true); resp.StatusCode != 404 {
 		t.Fatal("unknown agent")
 	}
 
-	resp, d := c.do("PUT", "/api/v1/agents/actualizaciones", map[string]any{"criterio": "Sé prudente.", "note": "demasiados altos", "budget": 200000,
+	resp, d := c.do("PUT", "/api/v1/agents/actualizaciones", map[string]any{"criterio": "Be careful.", "note": "too many high ones", "budget": 200000, // spanish:ok agent id
 		"model": map[string]any{"connection": "c3"}}, true)
-	if resp.StatusCode != 200 || d["modified"] != true || d["version"] != float64(1) || d["criterio"] != "Sé prudente." {
+	if resp.StatusCode != 200 || d["modified"] != true || d["version"] != float64(1) || d["criterio"] != "Be careful." {
 		t.Fatalf("save: %d %v", resp.StatusCode, d)
 	}
 	if b := d["budget"].(map[string]any); b["tokens"] != float64(200000) || b["paid"] != true || b["spent"] != float64(0) {
@@ -111,7 +111,7 @@ func TestAgentsByPerson(t *testing.T) {
 		t.Fatalf("chosen connection: %v", m)
 	}
 	noSecrets(t, c, d)
-	if got := c.srv.Agents.System("actualizaciones", "riesgo"); !strings.HasPrefix(got, "Sé prudente.") || !strings.HasSuffix(got, riesgo.Contract) {
+	if got := c.srv.Agents.System("actualizaciones", "riesgo"); !strings.HasPrefix(got, "Be careful.") || !strings.HasSuffix(got, riesgo.Contract) { // spanish:ok agent id
 		t.Fatalf("prompt in use: %q", got)
 	}
 
@@ -126,48 +126,48 @@ func TestAgentsByPerson(t *testing.T) {
 	}
 
 	// Back to the original criterio and the default connection.
-	_, d = c.do("PUT", "/api/v1/agents/actualizaciones", map[string]any{"original": true, "model": nil, "budget": 0}, true)
+	_, d = c.do("PUT", "/api/v1/agents/actualizaciones", map[string]any{"original": true, "model": nil, "budget": 0}, true) // spanish:ok agent id
 	if d["modified"] != false || d["version"] != float64(2) || d["model"].(map[string]any)["chosen"] != false || d["budget"].(map[string]any)["paid"] != false ||
-		c.srv.Agents.System("actualizaciones", "riesgo") != perfiles.Default("actualizaciones", "riesgo") {
+		c.srv.Agents.System("actualizaciones", "riesgo") != perfiles.Default("actualizaciones", "riesgo") { // spanish:ok agent id
 		t.Fatalf("original: %v", d)
 	}
 	// Restore version 1: a new version 3 like it.
-	resp, d = c.do("POST", "/api/v1/agents/actualizaciones/versions/1/restore", map[string]any{}, true)
-	if resp.StatusCode != 200 || d["version"] != float64(3) || d["criterio"] != "Sé prudente." || d["model"].(map[string]any)["connection"] != "c3" || d["budget"].(map[string]any)["tokens"] != float64(200000) {
+	resp, d = c.do("POST", "/api/v1/agents/actualizaciones/versions/1/restore", map[string]any{}, true) // spanish:ok agent id
+	if resp.StatusCode != 200 || d["version"] != float64(3) || d["criterio"] != "Be careful." || d["model"].(map[string]any)["connection"] != "c3" || d["budget"].(map[string]any)["tokens"] != float64(200000) {
 		t.Fatalf("restore: %d %v", resp.StatusCode, d)
 	}
-	_, v := c.do("GET", "/api/v1/agents/actualizaciones/versions/2", nil, false)
+	_, v := c.do("GET", "/api/v1/agents/actualizaciones/versions/2", nil, false) // spanish:ok agent id
 	if v["original"] != true || v["criterio"] != p.Criterio || v["model"] != nil || v["budget"] != float64(0) {
 		t.Fatalf("version 2: %v", v)
 	}
-	_, v = c.do("GET", "/api/v1/agents/actualizaciones/versions/1", nil, false)
+	_, v = c.do("GET", "/api/v1/agents/actualizaciones/versions/1", nil, false) // spanish:ok agent id
 	if m := v["model"].(map[string]any); m["connection"] != "c3" || m["connectionName"] != "Anthropic" {
 		t.Fatalf("version 1: %v", v)
 	}
 	_, au := c.doList("GET", "/api/v1/audit")
-	if len(au) == 0 || au[0]["action"] != "agent.update" || !strings.Contains(fmt.Sprint(au[0]["summary"]), "Agente de actualizaciones") {
+	if len(au) == 0 || au[0]["action"] != "agent.update" || !strings.Contains(fmt.Sprint(au[0]["summary"]), "Updates agent") {
 		t.Fatalf("audit: %v", au[:1])
 	}
 
 	// A connection in use can't go, and says who uses it.
 	resp, out := c.do("DELETE", "/api/v1/settings/ai/connections/c3", nil, true)
-	if resp.StatusCode != 409 || out["error"] != "connection_in_use" || !strings.Contains(fmt.Sprint(out["message"]), "Agente de actualizaciones") {
+	if resp.StatusCode != 409 || out["error"] != "connection_in_use" || !strings.Contains(fmt.Sprint(out["message"]), "Updates agent") {
 		t.Fatalf("in use: %d %v", resp.StatusCode, out)
 	}
 	if resp, out := c.do("DELETE", "/api/v1/settings/ai/connections/c1", nil, true); resp.StatusCode != 409 || out["error"] != "connection_is_default" {
 		t.Fatalf("the default: %d %v", resp.StatusCode, out)
 	}
-	c.do("PUT", "/api/v1/agents/actualizaciones", map[string]any{"model": nil}, true)
+	c.do("PUT", "/api/v1/agents/actualizaciones", map[string]any{"model": nil}, true) // spanish:ok agent id
 	if resp, out := c.do("DELETE", "/api/v1/settings/ai/connections/c3", nil, true); resp.StatusCode != 200 {
 		t.Fatalf("no longer in use: %d %v", resp.StatusCode, out)
 	}
 	// A version that used it can't come back.
-	if resp, out := c.do("POST", "/api/v1/agents/actualizaciones/versions/1/restore", map[string]any{}, true); resp.StatusCode != 400 {
+	if resp, out := c.do("POST", "/api/v1/agents/actualizaciones/versions/1/restore", map[string]any{}, true); resp.StatusCode != 400 { // spanish:ok agent id
 		t.Fatalf("restore to a deleted connection: %d %v", resp.StatusCode, out)
 	}
 }
 
-// Ajustes › IA: a person adds, changes, tests and deletes connections; no
+// Settings › AI: a person adds, changes, tests and deletes connections; no
 // key ever comes back, and a saved key never goes to another server.
 func TestAIConnections(t *testing.T) {
 	c := newAgentsServer(t)
@@ -224,7 +224,7 @@ func TestAIConnections(t *testing.T) {
 		t.Fatalf("delete: %d %v", resp.StatusCode, out)
 	}
 	_, au := c.doList("GET", "/api/v1/audit")
-	if au[0]["action"] != "settings.ai" || au[0]["undoable"] != true || !strings.Contains(fmt.Sprint(au[0]["summary"]), "«Local» borrada") {
+	if au[0]["action"] != "settings.ai" || au[0]["undoable"] != true || !strings.Contains(fmt.Sprint(au[0]["summary"]), `connection "Local" deleted`) {
 		t.Fatalf("audit: %v", au[0])
 	}
 }
@@ -253,7 +253,7 @@ func TestAgentAutonomyIsThePilotPolicy(t *testing.T) {
 		t.Fatalf("policy: %s", pol)
 	}
 	_, au := c.doList("GET", "/api/v1/audit")
-	if au[0]["action"] != "settings.pilot" || au[0]["undoable"] != true || !strings.Contains(fmt.Sprint(au[0]["summary"]), "Vigilante") {
+	if au[0]["action"] != "settings.pilot" || au[0]["undoable"] != true || !strings.Contains(fmt.Sprint(au[0]["summary"]), "Watchdog") {
 		t.Fatalf("audit: %v", au[0])
 	}
 	// A key waits for a person, as for any change of an agent.
@@ -278,37 +278,37 @@ func TestAgentsByKeyWaitsForApproval(t *testing.T) {
 		t.Fatalf("connection by key waits: %d %v", st, out)
 	}
 	_, ap := c.do("GET", fmt.Sprintf("/api/v1/approvals/%d", int64(out["approval"].(map[string]any)["id"].(float64))), nil, false)
-	if d := fmt.Sprint(ap["detail"]); !strings.Contains(d, "IA: conexión predeterminada → «Claude» · opus") {
+	if d := fmt.Sprint(ap["detail"]); !strings.Contains(d, `AI: default connection → "Claude" · opus`) {
 		t.Fatalf("detail: %v", d)
 	}
 	c.do("POST", fmt.Sprintf("/api/v1/approvals/%d/approve", int64(out["approval"].(map[string]any)["id"].(float64))), nil, true)
 	if m := c.srv.Agents.Model("inventario"); m == nil || *m != (perfiles.Model{Conn: "c2", Model: "opus"}) {
 		t.Fatalf("applied: %+v", m)
 	}
-	st, out = c.bearer(tok, "PUT", "/api/v1/agents/inventario", map[string]any{"criterio": "Agrupa en 2 zonas.", "note": "demasiadas zonas"})
+	st, out = c.bearer(tok, "PUT", "/api/v1/agents/inventario", map[string]any{"criterio": "Group into 2 zones.", "note": "too many zones"})
 	if st != 202 || c.srv.Agents.Current("inventario").Version != 1 {
 		t.Fatalf("waits: %d %v", st, out)
 	}
 	apID := int64(out["approval"].(map[string]any)["id"].(float64))
 	_, ap = c.do("GET", fmt.Sprintf("/api/v1/approvals/%d", apID), nil, false)
-	if s := fmt.Sprint(ap["summary"]); !strings.Contains(s, "Agente de inventario") || !strings.Contains(s, "demasiadas zonas") {
+	if s := fmt.Sprint(ap["summary"]); !strings.Contains(s, "Inventory agent") || !strings.Contains(s, "too many zones") {
 		t.Fatalf("summary: %v", s)
 	}
-	if d := fmt.Sprint(ap["detail"]); !strings.Contains(d, "+ Agrupa en 2 zonas.") || !strings.Contains(d, "- Eres el agente de inventario") {
+	if d := fmt.Sprint(ap["detail"]); !strings.Contains(d, "+ Group into 2 zones.") || !strings.Contains(d, "- You are the Farranest inventory agent") {
 		t.Fatalf("detail: %v", d)
 	}
 	if resp, got := c.do("POST", fmt.Sprintf("/api/v1/approvals/%d/approve", apID), nil, true); resp.StatusCode != 200 || got["status"] != "approved" {
 		t.Fatalf("approve: %d %v", resp.StatusCode, got)
 	}
 	cur := c.srv.Agents.Current("inventario")
-	if cur.Criterio != "Agrupa en 2 zonas." || !strings.Contains(cur.By, "key:hermes, aprobado por sam") || cur.Note != "demasiadas zonas" {
+	if cur.Criterio != "Group into 2 zones." || !strings.Contains(cur.By, "key:hermes, approved by sam") || cur.Note != "too many zones" {
 		t.Fatalf("applied: %+v", cur)
 	}
 	// Restoring also waits.
 	if st, _ := c.bearer(tok, "POST", "/api/v1/agents/inventario/versions/0/restore", map[string]any{}); st != 202 {
 		t.Fatalf("restore by key: %d", st)
 	}
-	// A key with only «read» sees but can't propose.
+	// A key with only "read" sees but can't propose.
 	ro := c.newKey("lector", []string{"read"}, false)
 	if st, _ := c.bearer(ro, "GET", "/api/v1/agents/inventario", nil); st != 200 {
 		t.Fatal("read")
@@ -324,28 +324,28 @@ func TestAgentsActivity(t *testing.T) {
 	c := newAgentsServer(t)
 	ctx := context.Background()
 	st := c.srv.Agents
-	st.Record(ctx, perfiles.Activity{Agent: "actualizaciones", Mode: "antes", Subject: "immich 2.3 → 2.4", Link: "/updates/1:immich", Ref: "update:1:immich@2.4", Model: "qwen", Verdict: "esperar"})
-	st.Record(ctx, perfiles.Activity{Agent: "actualizaciones", Mode: "riesgo", Subject: "immich-server 2.3 → 2.4", Model: "reglas", Verdict: "riesgo low"})
-	st.Correct(ctx, perfiles.Correction{Agent: "actualizaciones", Mode: "antes", Ref: "update:1:immich@2.4", By: "alex", Kind: "aplicada_en_espera", Summary: "alex aplicó immich 2.4"})
+	st.Record(ctx, perfiles.Activity{Agent: "actualizaciones", Mode: "antes", Subject: "immich 2.3 → 2.4", Link: "/updates/1:immich", Ref: "update:1:immich@2.4", Model: "qwen", Verdict: "esperar"}) // spanish:ok agent id
+	st.Record(ctx, perfiles.Activity{Agent: "actualizaciones", Mode: "riesgo", Subject: "immich-server 2.3 → 2.4", Model: "reglas", Verdict: "riesgo low"})                                           // spanish:ok agent id
+	st.Correct(ctx, perfiles.Correction{Agent: "actualizaciones", Mode: "antes", Ref: "update:1:immich@2.4", By: "alex", Kind: "aplicada_en_espera", Summary: "alex applied immich 2.4"})             // spanish:ok agent id
 	_, list := c.doList("GET", "/api/v1/agents")
 	for _, a := range list {
 		act := a["activity"].(map[string]any)
-		if a["id"] == "actualizaciones" && (act["today"] != float64(2) || act["corrections"] != float64(1) || act["last"].(map[string]any)["mode"] != "riesgo") {
+		if a["id"] == "actualizaciones" && (act["today"] != float64(2) || act["corrections"] != float64(1) || act["last"].(map[string]any)["mode"] != "riesgo") { // spanish:ok agent id
 			t.Fatalf("counts: %v", act)
 		}
 		if a["id"] == "inventario" && (act["week"] != float64(0) || act["last"] != nil) {
 			t.Fatalf("no activity: %v", act)
 		}
 	}
-	_, d := c.do("GET", "/api/v1/agents/actualizaciones", nil, false)
+	_, d := c.do("GET", "/api/v1/agents/actualizaciones", nil, false) // spanish:ok agent id
 	if r := d["recent"].([]any); len(r) != 3 || r[0].(map[string]any)["type"] != "correction" {
 		t.Fatalf("recent: %v", r)
 	}
-	_, es := c.doList("GET", "/api/v1/agents/actualizaciones/activity?limit=1")
+	_, es := c.doList("GET", "/api/v1/agents/actualizaciones/activity?limit=1") // spanish:ok agent id
 	if len(es) != 1 {
 		t.Fatalf("limit: %v", es)
 	}
-	if resp, _ := c.do("GET", "/api/v1/agents/actualizaciones/activity?limit=0", nil, false); resp.StatusCode != 400 {
+	if resp, _ := c.do("GET", "/api/v1/agents/actualizaciones/activity?limit=0", nil, false); resp.StatusCode != 400 { // spanish:ok agent id
 		t.Fatal("bad limit")
 	}
 }
@@ -355,10 +355,10 @@ func TestIncidentCarriesTheDiagnosis(t *testing.T) {
 	c := newAgentsServer(t)
 	inc := openIncident(t, c)
 	c.srv.Store.DB.Exec(`INSERT INTO incident_diagnoses(incident_id,kind,state,at,summary,body,action,action_id,model) VALUES(?,?,?,?,?,?,?,?,?)`,
-		inc, "diagnostico", "done", time.Now().UnixMilli(), "gluetun sin VPN", `{"cause":"gluetun","confidence":"alta","evidence":["x"]}`, "Reiniciar gluetun: espera a una persona", 4, "qwen")
+		inc, "diagnostico", "done", time.Now().UnixMilli(), "gluetun without VPN", `{"cause":"gluetun","confidence":"alta","evidence":["x"]}`, "Restart gluetun: waits for a person", 4, "qwen")
 	_, got := c.do("GET", fmt.Sprintf("/api/v1/incidents/%d", inc), nil, false)
 	ds, _ := got["diagnoses"].([]any)
-	if len(ds) != 1 || ds[0].(map[string]any)["summary"] != "gluetun sin VPN" || ds[0].(map[string]any)["actionId"] != float64(4) {
+	if len(ds) != 1 || ds[0].(map[string]any)["summary"] != "gluetun without VPN" || ds[0].(map[string]any)["actionId"] != float64(4) {
 		t.Fatalf("%v", got["diagnoses"])
 	}
 	if !strings.Contains(fmt.Sprint(got["untrusted"]), "diagnoses") {
@@ -386,13 +386,13 @@ func TestPilotButtons(t *testing.T) {
 	c.srv.Review.HandleReject("pilot.approve", func(context.Context, json.RawMessage) error { decided = append(decided, "reject"); return nil })
 	hash := func(s string) []byte { h := sha256.Sum256([]byte(s)); return h[:] }
 	add := func(created time.Time) int64 {
-		res, err := c.srv.Store.DB.Exec(`INSERT INTO pilot_actions(action,target,title,source,mode,state,created_at,approve_token,reject_token) VALUES('runbooks.on_alert','incident:1','Reiniciar x','agente:vigilante','ask','awaiting',?,?,?)`,
+		res, err := c.srv.Store.DB.Exec(`INSERT INTO pilot_actions(action,target,title,source,mode,state,created_at,approve_token,reject_token) VALUES('runbooks.on_alert','incident:1','Restart x','agente:vigilante','ask','awaiting',?,?,?)`,
 			created.UnixMilli(), hash("si"), hash("no"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		id, _ := res.LastInsertId()
-		rid := c.srv.Review.NeedsApproval(ctx, "pilot", id, "Reiniciar x", "", review.NewAction("pilot.approve", map[string]int64{"id": id}))
+		rid := c.srv.Review.NeedsApproval(ctx, "pilot", id, "Restart x", "", review.NewAction("pilot.approve", map[string]int64{"id": id}))
 		c.srv.Store.DB.Exec(`UPDATE pilot_actions SET review_id=? WHERE id=?`, rid, id)
 		return id
 	}

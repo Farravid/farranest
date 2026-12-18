@@ -181,7 +181,7 @@ func (f *Fetcher) fetch(ctx context.Context, ep endpoint, tag string) (*upd.Rele
 		return nil, nil
 	}
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("notas de versión de %s/%s: HTTP %d", ep.owner, ep.repo, resp.StatusCode)
+		return nil, fmt.Errorf("release notes of %s/%s: HTTP %d", ep.owner, ep.repo, resp.StatusCode)
 	}
 	var r struct {
 		HTMLURL string `json:"html_url"`
@@ -190,7 +190,7 @@ func (f *Fetcher) fetch(ctx context.Context, ep endpoint, tag string) (*upd.Rele
 		Body    string `json:"body"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&r); err != nil {
-		return nil, fmt.Errorf("notas de versión de %s/%s: %w", ep.owner, ep.repo, err)
+		return nil, fmt.Errorf("release notes of %s/%s: %w", ep.owner, ep.repo, err)
 	}
 	body := r.Body
 	if len(body) > maxBody {

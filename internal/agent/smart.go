@@ -61,7 +61,7 @@ func smartctlPath() string {
 	return p
 }
 
-var errNoSmartctl = errors.New("smartctl no está instalado (paquete smartmontools)")
+var errNoSmartctl = errors.New("smartctl is not installed (smartmontools package)")
 
 func runSmartctl(ctx context.Context, args ...string) ([]byte, error) {
 	p := smartctlPath()
@@ -133,11 +133,11 @@ func (s *Smart) Collect(ctx context.Context) agentproto.SmartReport {
 
 // ErrAsleep: the disk is in standby and was not woken up (ParseSmartctl
 // returns it with skip true).
-var ErrAsleep = errors.New("el disco está en reposo")
+var ErrAsleep = errors.New("the disk is asleep")
 
 // ErrUnidentified: smartctl could not even read the disk's model.
 // Without CAP_SYS_RAWIO that is what a SATA disk read as SCSI gives.
-var ErrUnidentified = errors.New("smartctl no obtuvo nada del disco")
+var ErrUnidentified = errors.New("smartctl got nothing from the disk")
 
 // virtual: a disk of a virtual machine, by the vendor and model the kernel
 // shows (readable without privileges; smartctl without them can't tell).
@@ -222,7 +222,7 @@ func (s *Smart) read(ctx context.Context, dev, typ string) (agentproto.SmartDisk
 		// Without CAP_SYS_RAWIO smartctl calls a SATA disk asleep, or gets
 		// nothing from it: that is a missing permission, not a disk to skip.
 		if !s.HasCaps() {
-			return d, false, errors.New("sin permiso para leer su SMART (el agente necesita los permisos de install.sh --smart)")
+			return d, false, errors.New("no permission to read its SMART data (the agent needs the permissions from install.sh --smart)")
 		}
 		return d, true, nil
 	}
@@ -329,7 +329,7 @@ const nvmeTempWarning = 0x02
 func ParseSmartctl(b []byte, dev, typ string) (agentproto.SmartDisk, bool, error) {
 	var j smartctlJSON
 	if err := json.Unmarshal(b, &j); err != nil {
-		return agentproto.SmartDisk{}, false, fmt.Errorf("salida de smartctl ilegible: %w", err)
+		return agentproto.SmartDisk{}, false, fmt.Errorf("unreadable smartctl output: %w", err)
 	}
 	var msgs []string
 	for _, m := range j.Smartctl.Messages {
@@ -356,10 +356,10 @@ func ParseSmartctl(b []byte, dev, typ string) (agentproto.SmartDisk, bool, error
 	// but not its health log (exit 4), and that is no reading.
 	if j.Smartctl.ExitStatus&0x03 != 0 || denied {
 		if msg == "" {
-			msg = fmt.Sprintf("smartctl terminó con el estado %d", j.Smartctl.ExitStatus)
+			msg = fmt.Sprintf("smartctl exited with status %d", j.Smartctl.ExitStatus)
 		}
 		if denied {
-			msg += " (el agente necesita los permisos de install.sh --smart)"
+			msg = fmt.Sprintf("%s (the agent needs the permissions from install.sh --smart)", msg)
 		}
 		return agentproto.SmartDisk{}, false, errors.New(msg)
 	}

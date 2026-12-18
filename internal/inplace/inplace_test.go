@@ -341,7 +341,7 @@ func TestRecreateFailureRestoresOld(t *testing.T) {
 	f, c := setup(t)
 	f.failStart = "jellyfin/jellyfin:10.11.3"
 	_, _, err := c.Recreate(context.Background(), "jellyfin", ref(t, "jellyfin/jellyfin:10.11.3"))
-	if err == nil || !strings.Contains(err.Error(), "anterior") {
+	if err == nil || !strings.Contains(err.Error(), "previous container") {
 		t.Fatalf("err %v", err)
 	}
 	if len(f.ctrs) != 1 {

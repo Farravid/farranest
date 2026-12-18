@@ -126,7 +126,7 @@ func findImage(ls []line, service string) (*imageLine, error) {
 		}
 	}
 	if services < 0 {
-		return nil, fmt.Errorf("el compose no tiene la sección services")
+		return nil, fmt.Errorf("the compose file has no services section")
 	}
 	childIndent, svcLine := -1, -1
 	for i := services + 1; i < len(ls); i++ {
@@ -150,7 +150,7 @@ func findImage(ls []line, service string) (*imageLine, error) {
 		}
 	}
 	if svcLine < 0 {
-		return nil, fmt.Errorf("el servicio %q no está en este compose", service)
+		return nil, fmt.Errorf("service %q is not in this compose file", service)
 	}
 	propIndent := -1
 	for i := svcLine + 1; i < len(ls); i++ {
@@ -174,7 +174,7 @@ func findImage(ls []line, service string) (*imageLine, error) {
 		}
 		return parseValue(i, t, rest)
 	}
-	return nil, &NeedsPersonError{Reason: fmt.Sprintf("el servicio %q no tiene una línea image: propia (¿viene de un ancla o de extends?)", service), NoLine: true}
+	return nil, &NeedsPersonError{Reason: fmt.Sprintf("service %q has no image: line of its own (does it come from an anchor or extends?)", service), NoLine: true}
 }
 
 func stripComment(s string) string {
@@ -194,12 +194,12 @@ func parseValue(idx int, t, rest string) (*imageLine, error) {
 	trimmed := strings.TrimLeft(rest, " \t")
 	off += len(rest) - len(trimmed)
 	if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-		return nil, &NeedsPersonError{Reason: "la línea image: está vacía"}
+		return nil, &NeedsPersonError{Reason: "the image: line is empty"}
 	}
 	if q := trimmed[0]; q == '"' || q == '\'' {
 		j := strings.IndexByte(trimmed[1:], q)
 		if j < 0 {
-			return nil, fmt.Errorf("comillas sin cerrar en la línea image:")
+			return nil, fmt.Errorf("unclosed quote in the image: line")
 		}
 		return &imageLine{idx: idx, start: off + 1, end: off + 1 + j, value: trimmed[1 : 1+j]}, nil
 	}
@@ -212,20 +212,20 @@ func parseValue(idx int, t, rest string) (*imageLine, error) {
 // image name (as the person wrote it, without tag or digest).
 func checkWritten(value string, want upd.ImageRef) (string, error) {
 	if strings.Contains(value, "${") || strings.Contains(value, "$") {
-		return "", &NeedsPersonError{Reason: fmt.Sprintf("la imagen usa una variable (%s): cámbiala en el .env", value)}
+		return "", &NeedsPersonError{Reason: fmt.Sprintf("the image uses a variable (%s): change it in the .env file", value)}
 	}
 	got, err := upd.ParseImageRef(value)
 	if err != nil {
 		return "", &NeedsPersonError{Reason: err.Error()}
 	}
 	if got.Digest != "" {
-		return "", &NeedsPersonError{Reason: fmt.Sprintf("%s está fijada por digest a mano: Farranest no la toca", value)}
+		return "", &NeedsPersonError{Reason: fmt.Sprintf("%s is pinned by digest by hand: Farranest does not touch it", value)}
 	}
 	if got.Name() != want.Name() {
-		return "", &NeedsPersonError{Reason: fmt.Sprintf("el compose dice %s, pero el contenedor corre %s", got.Name(), want.Name())}
+		return "", &NeedsPersonError{Reason: fmt.Sprintf("the compose file says %s, but the container runs %s", got.Name(), want.Name())}
 	}
 	if got.Tag != want.Tag {
-		return "", fmt.Errorf("la línea ya no dice %s sino %s: alguien la cambió", want.String(), value)
+		return "", fmt.Errorf("the line no longer says %s but %s: someone changed it", want.String(), value)
 	}
 	name := value
 	if i := strings.LastIndex(name, ":"); i >= 0 && !strings.Contains(name[i:], "/") {
@@ -273,7 +273,7 @@ func EditImageLine(content []byte, service string, from, to upd.ImageRef) ([]byt
 		return nil, il.idx + 1, err
 	}
 	if to.Name() != from.Name() || to.Tag == "" {
-		return nil, il.idx + 1, fmt.Errorf("solo se cambia el tag de la misma imagen")
+		return nil, il.idx + 1, fmt.Errorf("only the tag of the same image can change")
 	}
 	nv := name + ":" + to.Tag
 	if to.Digest != "" {

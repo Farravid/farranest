@@ -15,8 +15,7 @@ import (
 	"github.com/farravid/farranest/internal/upd"
 )
 
-// Phase 6: the update assistant (ARCHITECTURE.md, «Asistente de
-// actualizaciones»). After an update fails and is reverted, the AI proposes a
+// Phase 6: the update assistant (ARCHITECTURE.md, "Update assistant"). After an update fails and is reverted, the AI proposes a
 // change of the compose or .env; Farranest checks it against the files and applies
 // it only as a pull request a person merges. The PR is a new update run, so
 // the fix is deployed, verified and reverted like any update.
@@ -202,11 +201,11 @@ func (m *Manager) GetFix(ctx context.Context, id int64) (Fix, error) {
 func (m *Manager) fixGit() (upd.FixGit, error) {
 	g := m.gitops()
 	if g == nil {
-		return nil, &ApplyError{"no_repo", "El repositorio git no está configurado: el asistente propone los arreglos como PR en tu repo"}
+		return nil, &ApplyError{"no_repo", "The git repository is not configured: the assistant proposes fixes as PRs in your repo"}
 	}
 	fg, ok := g.(upd.FixGit)
 	if !ok {
-		return nil, &ApplyError{"no_repo", "Este servidor git no permite proponer arreglos"}
+		return nil, &ApplyError{"no_repo", "This git server does not allow proposing fixes"}
 	}
 	return fg, nil
 }
@@ -217,16 +216,16 @@ const maxFixFile = 256 << 10
 func (m *Manager) readFixFiles(ctx context.Context, fg upd.FixGit, loc upd.Location) ([]*fixFile, error) {
 	comp, err := fg.ReadFile(ctx, loc.Repo, loc.Branch, loc.Path)
 	if err != nil {
-		return nil, fmt.Errorf("no se pudo leer %s: %w", loc.Path, err)
+		return nil, fmt.Errorf("could not read %s: %w", loc.Path, err)
 	}
 	if comp == nil {
-		return nil, fmt.Errorf("%s ya no está en el repo", loc.Path)
+		return nil, fmt.Errorf("%s is no longer in the repo", loc.Path)
 	}
 	files := []*fixFile{{Path: loc.Path, Kind: "compose", SHA: comp.SHA, Real: string(comp.Content)}}
 	for _, p := range envFiles(loc.Path, comp.Content, loc.Service) {
 		f, err := fg.ReadFile(ctx, loc.Repo, loc.Branch, p)
 		if err != nil {
-			return nil, fmt.Errorf("no se pudo leer %s: %w", p, err)
+			return nil, fmt.Errorf("could not read %s: %w", p, err)
 		}
 		if f != nil {
 			files = append(files, &fixFile{Path: p, Kind: "env", SHA: f.SHA, Real: string(f.Content)})
@@ -234,7 +233,7 @@ func (m *Manager) readFixFiles(ctx context.Context, fg upd.FixGit, loc upd.Locat
 	}
 	for _, f := range files {
 		if len(f.Real) > maxFixFile {
-			return nil, fmt.Errorf("%s es demasiado grande para proponer un arreglo", f.Path)
+			return nil, fmt.Errorf("%s is too big to propose a fix", f.Path)
 		}
 		f.Masked = maskFor(f.Kind, f.Real)
 	}
@@ -288,24 +287,24 @@ func (m *Manager) fixContext(ctx context.Context, run Run, image string) (diagno
 
 // ProposeFix asks the AI for a fix of a failed run (POST /updates/runs/{id}/fix).
 // A proposal the AI couldn't make, or that doesn't fit the files, is kept as
-// «failed» with the reason; upd.ErrAIOff is returned as an error.
+// "failed" with the reason; upd.ErrAIOff is returned as an error.
 func (m *Manager) ProposeFix(ctx context.Context, runID int64, actor Actor) (Fix, error) {
 	run, err := m.Run(ctx, runID)
 	if err != nil {
 		return Fix{}, err
 	}
 	if run.State != RFailed && run.State != RReverted || run.Superseded {
-		return Fix{}, &ApplyError{"not_failed", "Solo se propone un arreglo para una actualización que falló y se deshizo"}
+		return Fix{}, &ApplyError{"not_failed", "A fix is only proposed for an update that failed and was rolled back"}
 	}
 	it := m.cached(run.ContainerID)
 	if it == nil {
 		return Fix{}, ErrNotFound
 	}
 	if it.CurrentTag != run.stayedOn() {
-		return Fix{}, &ApplyError{"stale", fmt.Sprintf("El contenedor ya no está en %s: esta actualización es antigua", run.stayedOn())}
+		return Fix{}, &ApplyError{"stale", fmt.Sprintf("The container is no longer on %s: this update is old", run.stayedOn())}
 	}
 	if prev, err := m.loadFix(ctx, `WHERE run_id=?`, runID); err == nil && (prev.State == FixPROpen || prev.State == FixMerged || prev.State == FixApplying || prev.State == FixApplied) {
-		return Fix{}, &ApplyError{"fix_open", "Ya hay un arreglo en marcha o aplicado para esta actualización"}
+		return Fix{}, &ApplyError{"fix_open", "A fix is already in progress or applied for this update"}
 	}
 	if m.Fixer == nil {
 		return Fix{}, upd.ErrAIOff
@@ -322,7 +321,7 @@ func (m *Manager) ProposeFix(ctx context.Context, runID int64, actor Actor) (Fix
 		h := m.host()
 		hl, _ := m.hostLocate(ctx, t)
 		if h == nil || hl == nil || hl.Line == 0 {
-			return Fix{}, &ApplyError{"no_compose", "Farranest no puede cambiar el compose de este contenedor en su máquina"}
+			return Fix{}, &ApplyError{"no_compose", "Farranest cannot change the compose file of this container on its machine"}
 		}
 		if files, err = m.readHostFixFiles(ctx, h, *hl); err != nil {
 			return Fix{}, &ApplyError{"compose", err.Error()}
@@ -335,7 +334,7 @@ func (m *Manager) ProposeFix(ctx context.Context, runID int64, actor Actor) (Fix
 		}
 		loc, _ := m.locate(ctx, t)
 		if loc == nil || loc.Line == 0 {
-			return Fix{}, &ApplyError{"no_repo", "El compose de este contenedor no está en un repo git que Farranest pueda cambiar"}
+			return Fix{}, &ApplyError{"no_repo", "The compose file of this container is not in a git repo that Farranest can change"}
 		}
 		if files, err = m.readFixFiles(ctx, fg, *loc); err != nil {
 			return Fix{}, &ApplyError{"repo", err.Error()}
@@ -359,11 +358,11 @@ func (m *Manager) ProposeFix(ctx context.Context, runID int64, actor Actor) (Fix
 		if err := m.saveFix(ctx, d); err != nil {
 			return Fix{}, err
 		}
-		m.audit(ctx, actor.Name, "update.fix", fmt.Sprintf("update_fix:%d", d.ID), fmt.Sprintf("La IA no pudo proponer un arreglo para «%s» %s", run.Name, run.To.Tag))
+		m.audit(ctx, actor.Name, "update.fix", fmt.Sprintf("update_fix:%d", d.ID), fmt.Sprintf("The AI could not propose a fix for \"%s\" %s", run.Name, run.To.Tag))
 		return d.Fix, nil
 	}
 	if err != nil {
-		return fail("La IA no pudo proponer un arreglo: " + err.Error())
+		return fail(fmt.Sprintf("The AI could not propose a fix: %s", err))
 	}
 	d.Answer = &ans
 	d.Explanation, d.Confidence, d.Model = ans.Explanation, ans.Confidence, ans.Model
@@ -373,7 +372,7 @@ func (m *Manager) ProposeFix(ctx context.Context, runID int64, actor Actor) (Fix
 	}
 	changed, err := applyAnswer(files, ans, composePath, service, from, to)
 	if err != nil {
-		return fail("La propuesta de la IA no se puede aplicar: " + err.Error())
+		return fail(fmt.Sprintf("The AI proposal cannot be applied: %s", err))
 	}
 	for _, f := range changed {
 		d.Files = append(d.Files, FixFileView{Path: f.Path, Kind: f.Kind, Diff: lineDiff(f.Masked, f.NewShown)})
@@ -382,7 +381,7 @@ func (m *Manager) ProposeFix(ctx context.Context, runID int64, actor Actor) (Fix
 		return Fix{}, err
 	}
 	m.audit(ctx, actor.Name, "update.fix", fmt.Sprintf("update_fix:%d", d.ID),
-		fmt.Sprintf("Propuesta de arreglo de la IA para «%s» %s (%d ficheros)", run.Name, run.To.Tag, len(d.Files)))
+		fmt.Sprintf("AI fix proposal for \"%s\" %s (%d files)", run.Name, run.To.Tag, len(d.Files)))
 	return d.Fix, nil
 }
 
@@ -409,18 +408,18 @@ func fixRefs(image, tag string) (upd.ImageRef, upd.ImageRef, error) {
 // a new one.
 func (m *Manager) rebuildFix(ctx context.Context, fg upd.FixGit, d *fixData) ([]*fixFile, error) {
 	if d.Answer == nil || d.Loc == nil {
-		return nil, errors.New("la propuesta está incompleta")
+		return nil, errors.New("the proposal is incomplete")
 	}
 	files, err := m.readFixFiles(ctx, fg, *d.Loc)
 	if err != nil {
 		return nil, err
 	}
 	if len(files) != len(d.Sources) {
-		return nil, errors.New("los ficheros del servicio han cambiado desde la propuesta: vuelve a generarla")
+		return nil, errors.New("the service files changed since the proposal: generate it again")
 	}
 	for _, f := range files {
 		if d.Sources[f.Path] != f.SHA {
-			return nil, fmt.Errorf("%s ha cambiado desde la propuesta: vuelve a generarla", f.Path)
+			return nil, fmt.Errorf("%s changed since the proposal: generate it again", f.Path)
 		}
 	}
 	from, to, err := fixRefs(d.Image, d.ToTag)
@@ -439,7 +438,7 @@ func (m *Manager) OpenFixPR(ctx context.Context, fixID int64, actor Actor, perso
 		return Fix{}, err
 	}
 	if d.State != FixProposed {
-		return Fix{}, &ApplyError{"fix_state", "Esta propuesta ya no está pendiente"}
+		return Fix{}, &ApplyError{"fix_state", "This proposal is no longer pending"}
 	}
 	run, err := m.Run(ctx, d.RunID)
 	if err != nil {
@@ -450,10 +449,10 @@ func (m *Manager) OpenFixPR(ctx context.Context, fixID int64, actor Actor, perso
 		return Fix{}, ErrNotFound
 	}
 	if it.CurrentTag != run.stayedOn() {
-		return Fix{}, &ApplyError{"stale", fmt.Sprintf("El contenedor ya no está en %s: vuelve a generar la propuesta", run.stayedOn())}
+		return Fix{}, &ApplyError{"stale", fmt.Sprintf("The container is no longer on %s: generate the proposal again", run.stayedOn())}
 	}
 	if r := m.activeRunFor(ctx, run.ContainerID); r != nil {
-		return Fix{}, &ApplyError{"busy", "Ya hay una actualización en curso para este contenedor"}
+		return Fix{}, &ApplyError{"busy", "An update is already in progress for this container"}
 	}
 	if d.Host == nil {
 		if _, err := m.fixGit(); err != nil {
@@ -462,7 +461,7 @@ func (m *Manager) OpenFixPR(ctx context.Context, fixID int64, actor Actor, perso
 	}
 	change := m.Classify(run.From.Tag, run.To.Tag)
 	if !person && actor.Kind != "system" && keyNeedsPerson(run.Assessment, change) {
-		return Fix{}, &ApplyError{"approval_required", "Este cambio (" + change + ", riesgo " + riskWord(run.Assessment) + ") necesita que lo apruebe una persona"}
+		return Fix{}, &ApplyError{"approval_required", fmt.Sprintf("This change (%s, %s) needs a person's approval", changeWord(change), riskWord(run.Assessment))}
 	}
 	pr, err := m.start(ctx, it, run.To, run.Assessment, run.NotesURL, change, actor, nil, d.ID)
 	if err != nil {
@@ -470,10 +469,10 @@ func (m *Manager) OpenFixPR(ctx context.Context, fixID int64, actor Actor, perso
 	}
 	d.PRRunID = &pr.ID
 	d.State = FixPROpen
-	what := fmt.Sprintf("Abre un PR con el arreglo para «%s» %s", run.Name, run.To.Tag)
+	what := fmt.Sprintf("Opens a PR with the fix for \"%s\" %s", run.Name, run.To.Tag)
 	if d.Host != nil {
 		d.State = FixApplying
-		what = fmt.Sprintf("Aplica en el compose del host el arreglo para «%s» %s", run.Name, run.To.Tag)
+		what = fmt.Sprintf("Applies the fix for \"%s\" %s in the host's compose file", run.Name, run.To.Tag)
 	}
 	if err := m.saveFix(ctx, d); err != nil {
 		return Fix{}, err
@@ -489,14 +488,14 @@ func (m *Manager) DiscardFix(ctx context.Context, fixID int64, actor Actor) (Fix
 		return Fix{}, err
 	}
 	if d.State != FixProposed && d.State != FixFailed {
-		return Fix{}, &ApplyError{"fix_state", "Esta propuesta ya se está aplicando o tiene un PR"}
+		return Fix{}, &ApplyError{"fix_state", "This proposal is already being applied or has a PR"}
 	}
 	proposed := d.State == FixProposed
 	d.State = FixDiscarded
 	if err := m.saveFix(ctx, d); err != nil {
 		return Fix{}, err
 	}
-	m.audit(ctx, actor.Name, "update.fix.discard", fmt.Sprintf("update_fix:%d", d.ID), "Descarta la propuesta de arreglo")
+	m.audit(ctx, actor.Name, "update.fix.discard", fmt.Sprintf("update_fix:%d", d.ID), "Discards the fix proposal")
 	// A person turning down what the agent proposed is a correction; dropping
 	// a proposal that failed is not.
 	if m.Agents != nil && actor.Kind != "system" && proposed {
@@ -504,9 +503,10 @@ func (m *Manager) DiscardFix(ctx context.Context, fixID int64, actor Actor) (Fix
 		if run, err := m.Run(ctx, d.RunID); err == nil {
 			name = run.Name + " " + run.To.Tag
 		}
-		m.Agents.Correct(ctx, perfiles.Correction{Agent: "actualizaciones", Mode: "arreglo", Ref: fmt.Sprintf("run:%d", d.RunID),
-			By: actor.Name, Kind: "arreglo_descartado", Link: fmt.Sprintf("/updates/runs/%d", d.RunID),
-			Summary: fmt.Sprintf("%s descartó el arreglo propuesto para %s", actor.Name, name)})
+		m.Agents.Correct(ctx, perfiles.Correction{Agent: "actualizaciones", Mode: "arreglo", Ref: fmt.Sprintf("run:%d", d.RunID), // spanish:ok stored mode name
+			By: actor.Name, Kind: "arreglo_descartado", // spanish:ok stored correction kind
+			Link:    fmt.Sprintf("/updates/runs/%d", d.RunID),
+			Summary: fmt.Sprintf("%s discarded the fix proposed for %s", actor.Name, name)})
 	}
 	return d.Fix, nil
 }
@@ -518,7 +518,7 @@ func sha256hex(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// openFix is the «pr» step of a fix run: the proposal, rebuilt on the
+// openFix is the "pr" step of a fix run: the proposal, rebuilt on the
 // current files, as a branch and a pull request. The run then parks.
 func (x *exec) openFix(ctx context.Context) bool {
 	x.step("pr", "running", "")
@@ -530,14 +530,14 @@ func (x *exec) openFix(ctx context.Context) bool {
 	}
 	d, err := x.m.loadFix(ctx, `WHERE id=?`, x.run.FixID)
 	if err != nil {
-		x.step("pr", "failed", "No se encuentra la propuesta")
-		x.fail(ctx, "No se encuentra la propuesta de arreglo")
+		x.step("pr", "failed", "The proposal was not found")
+		x.fail(ctx, "The fix proposal was not found")
 		return false
 	}
 	files, err := x.m.rebuildFix(ctx, fg, d)
 	if err != nil {
 		x.step("pr", "failed", err.Error())
-		x.fail(ctx, "No se pudo preparar el arreglo: "+err.Error())
+		x.fail(ctx, fmt.Sprintf("Could not prepare the fix: %s", err))
 		return false
 	}
 	var out []upd.RepoFile
@@ -548,22 +548,22 @@ func (x *exec) openFix(ctx context.Context) bool {
 		names = append(names, f.Path)
 		d.After[f.Path] = sha256hex(f.NewReal)
 	}
-	title := fmt.Sprintf("farranest: arreglo para %s %s (propuesto por IA)", x.it.Name, x.run.To.Tag)
-	body := fmt.Sprintf("%s\n\nLa versión %s de %s falló y se deshizo (actualización #%d). Esta propuesta la ha hecho la IA de Farranest (%s, confianza %s); los valores secretos no salieron de Farranest. Revisa el cambio antes de fusionarlo: al fusionarlo, Farranest lo despliega, lo verifica y lo deshace si vuelve a fallar.",
+	title := fmt.Sprintf("farranest: fix for %s %s (proposed by AI)", x.it.Name, x.run.To.Tag)
+	body := fmt.Sprintf("%s\n\nVersion %s of %s failed and was rolled back (update #%d). This proposal was made by Farranest's AI (%s, confidence %s); secret values never left Farranest. Review the change before merging it: once merged, Farranest deploys it, verifies it and undoes it if it fails again.",
 		d.Explanation, x.run.To.Tag, x.it.Name, d.RunID, d.Model, d.Confidence)
 	ch, err := fg.ProposeFiles(ctx, d.Loc.Repo, d.Loc.Branch, "fix-"+d.Loc.Service+"-"+x.run.To.Tag, out, title, body)
 	if err != nil {
 		x.step("pr", "failed", err.Error())
-		x.fail(ctx, "No se pudo abrir el PR en el repositorio git: "+err.Error())
+		x.fail(ctx, fmt.Sprintf("Could not open the PR in the git repository: %s", err))
 		return false
 	}
 	if err := x.m.saveFixAfter(ctx, d.ID, d.After); err != nil {
-		x.m.log().Warn("no se guardó el arreglo", "fix", d.ID, "err", err)
+		x.m.log().Warn("the fix was not saved", "fix", d.ID, "err", err)
 	}
 	x.run.Change = &ch
 	x.run.PR = &PR{Number: ch.PRNumber, URL: ch.PRURL, State: "open"}
-	x.step("pr", "ok", fmt.Sprintf("Pull request #%d abierto con el arreglo (%s)", ch.PRNumber, strings.Join(names, ", ")))
-	x.step("merge", "running", "Esperando a que alguien revise y fusione el PR")
+	x.step("pr", "ok", fmt.Sprintf("Pull request #%d opened with the fix (%s)", ch.PRNumber, strings.Join(names, ", ")))
+	x.step("merge", "running", "Waiting for someone to review and merge the PR")
 	x.state(RPROpen)
 	x.closeMaintenance(ctx)
 	return false
@@ -573,15 +573,15 @@ func (x *exec) openFix(ctx context.Context) bool {
 func (x *exec) revertFix(ctx context.Context, reason string) {
 	fg, err := x.m.fixGit()
 	if err != nil || x.run.Change == nil {
-		x.revertFailed(ctx, reason, "no se puede deshacer el arreglo: el servidor git no está disponible")
+		x.revertFailed(ctx, reason, "the fix cannot be undone: the git server is not available")
 		return
 	}
 	d, err := x.m.loadFix(ctx, `WHERE id=?`, x.run.FixID)
 	if err != nil || len(d.After) == 0 {
-		x.revertFailed(ctx, reason, "no se sabe qué ficheros cambió el arreglo")
+		x.revertFailed(ctx, reason, "it is not known which files the fix changed")
 		return
 	}
-	ch, err := fg.RestoreFiles(ctx, *x.run.Change, d.After, fmt.Sprintf("Revert: farranest: arreglo para %s %s (%s)", x.it.Name, x.run.To.Tag, reason))
+	ch, err := fg.RestoreFiles(ctx, *x.run.Change, d.After, fmt.Sprintf("Revert: farranest: fix for %s %s (%s)", x.it.Name, x.run.To.Tag, reason))
 	if err != nil {
 		x.revertFailed(ctx, reason, err.Error())
 		return
@@ -590,10 +590,10 @@ func (x *exec) revertFix(ctx context.Context, reason string) {
 	x.m.saveRun(ctx, x.run)
 	back := x.ref
 	back.Tag, back.Digest = x.run.From.Tag, ""
-	x.addStep("revert", "running", "Commit "+short(ch.CommitSHA)+" que deja los ficheros como estaban")
+	x.addStep("revert", "running", fmt.Sprintf("Commit %s that leaves the files as they were", short(ch.CommitSHA)))
 	if !x.waitDeploy(ctx, back, "revert") {
-		x.revertFailed(ctx, reason, "se hizo el commit que deshace el arreglo, pero la versión anterior no ha vuelto a desplegarse")
+		x.revertFailed(ctx, reason, "the commit that undoes the fix was made, but the previous version was not deployed again")
 		return
 	}
-	x.reverted(ctx, reason+". Se ha hecho un commit que deshace el arreglo ("+short(ch.CommitSHA)+").")
+	x.reverted(ctx, fmt.Sprintf("%s. A commit that undoes the fix was made (%s).", reason, short(ch.CommitSHA)))
 }

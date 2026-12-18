@@ -7,6 +7,8 @@ Farranest alerts only on confirmed failures. A check retries (three times by def
 
 Set channels under *Settings → Alerts*. Each has a test button.
 
+Notices are written in English. To get them in Spanish, set *Language of notices* under *Settings → Server*. The same setting decides the language of digests and AI answers that leave the web. The web itself follows each person's language choice.
+
 ## ntfy
 
 [ntfy](https://ntfy.sh) is the main channel. Give it a server (yours, or `https://ntfy.sh`), a topic and, if the topic needs it, a token.

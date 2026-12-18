@@ -26,7 +26,7 @@ func TestEnvHints(t *testing.T) {
 		"PUID=1000",
 		"S3_ACCESS_KEY=AKIAEXAMPLE123", // a bare word is host-like: the key decides
 		"DB_USER=immich",
-		"SERVER_URL=https://fotos.home.arpa/api?x=1",
+		"SERVER_URL=https://photos.home.arpa/api?x=1",
 		"BACKEND=10.0.0.5",
 		"NOEQUALS",
 	})
@@ -35,7 +35,7 @@ func TestEnvHints(t *testing.T) {
 		{Key: "DATABASE_URL", Value: "postgres://db:5432"},
 		{Key: "DB_HOSTNAME", Value: "immich-postgres"},
 		{Key: "REDIS_HOSTNAME", Value: "immich-redis"},
-		{Key: "SERVER_URL", Value: "https://fotos.home.arpa"},
+		{Key: "SERVER_URL", Value: "https://photos.home.arpa"},
 		{Key: "SMTP_HOST", Value: "smtp.home.arpa:587"},
 		{Key: "ZIGBEE2MQTT_CONFIG_MQTT_SERVER", Value: "mqtt://mosquitto:1883"},
 	}
@@ -67,7 +67,7 @@ func TestResolveNetworkMode(t *testing.T) {
 		"container:ffffffffffff":         "container:ffffffffffff",
 		"host":                           "host",
 		"bridge":                         "bridge",
-		"fotos_default":                  "fotos_default",
+		"photos_default":                 "photos_default",
 	} {
 		if got := ResolveNetworkMode(in, names); got != want {
 			t.Errorf("%s → %s, want %s", in, got, want)
@@ -77,14 +77,14 @@ func TestResolveNetworkMode(t *testing.T) {
 
 func TestApplyFacts(t *testing.T) {
 	in := &dockerapi.Inspect{}
-	in.HostConfig.NetworkMode = "fotos_default"
+	in.HostConfig.NetworkMode = "photos_default"
 	in.Config.ExposedPorts = map[string]struct{}{"3001/tcp": {}, "2283/tcp": {}}
 	in.Config.Env = []string{"DB_HOSTNAME=immich-postgres", "DB_PASSWORD=x"}
 	in.NetworkSettings.Networks = map[string]dockerapi.EndpointSettings{
-		"fotos_default": {NetworkID: "n1", IPAddress: "172.21.0.3", IPPrefixLen: 16, Gateway: "172.21.0.1", Aliases: []string{"immich-server", "abc123def456", "server"}},
-		"proxy":         {NetworkID: "n2", IPAddress: "172.20.0.9", IPPrefixLen: 16},
+		"photos_default": {NetworkID: "n1", IPAddress: "172.21.0.3", IPPrefixLen: 16, Gateway: "172.21.0.1", Aliases: []string{"immich-server", "abc123def456", "server"}},
+		"proxy":          {NetworkID: "n2", IPAddress: "172.20.0.9", IPPrefixLen: 16},
 	}
-	nets := map[string]dockerapi.Network{"n1": {Name: "fotos_default", ID: "n1", Driver: "bridge"}}
+	nets := map[string]dockerapi.Network{"n1": {Name: "photos_default", ID: "n1", Driver: "bridge"}}
 	nets["n1"] = func(n dockerapi.Network) dockerapi.Network {
 		n.IPAM.Config = append(n.IPAM.Config, struct {
 			Subnet string `json:"Subnet"`
@@ -97,7 +97,7 @@ func TestApplyFacts(t *testing.T) {
 		t.Fatalf("ports %v", ct.ExposedPorts)
 	}
 	want := []agentproto.ContainerNet{
-		{Name: "fotos_default", Driver: "bridge", IP: "172.21.0.3", Subnet: "172.21.0.0/16", Gateway: "172.21.0.1", Aliases: []string{"server"}},
+		{Name: "photos_default", Driver: "bridge", IP: "172.21.0.3", Subnet: "172.21.0.0/16", Gateway: "172.21.0.1", Aliases: []string{"server"}},
 		{Name: "proxy", IP: "172.20.0.9", Subnet: "172.20.0.0/16"},
 	}
 	if !reflect.DeepEqual(ct.Networks, want) {

@@ -7,7 +7,7 @@ import (
 	"github.com/farravid/farranest/internal/review"
 )
 
-// askToEnable leaves «¿Buscar actualizaciones?» in the review list on the
+// askToEnable leaves "Check for updates?" in the review list on the
 // first start: checking registries is an outbound connection, so it is off
 // until a person says yes. Asked once; the answer is remembered either way.
 func (m *Manager) askToEnable(ctx context.Context) {
@@ -18,9 +18,9 @@ func (m *Manager) askToEnable(ctx context.Context) {
 		return
 	}
 	review.Ignore(ctx, m.DB, "updates", "enable-asked")
-	m.Review.NeedsApproval(ctx, "updates", "enable", "¿Buscar actualizaciones?",
-		"Farranest puede consultar los registros de imágenes (Docker Hub, ghcr.io…) para avisarte de versiones nuevas de tus contenedores. "+
-			"Es la única conexión hacia fuera que hace por esto, y no aplica nada de riesgo sin preguntarte. Puedes cambiarlo en Ajustes → Actualizaciones.",
+	m.Review.NeedsApproval(ctx, "updates", "enable", "Check for updates?",
+		"Farranest can query image registries (Docker Hub, ghcr.io…) to tell you about new versions of your containers. "+
+			"It is the only outbound connection it makes for this, and it applies nothing risky without asking you. You can change it in Settings → Updates.",
 		review.NewAction("updates.enable", map[string]bool{"enabled": true}))
 }
 

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -13,7 +14,7 @@ import (
 	"github.com/farravid/farranest/internal/settings"
 )
 
-// The connections of Ajustes › IA (ARCHITECTURE.md, «Conexiones de IA»):
+// The connections of Settings › AI (ARCHITECTURE.md):
 // named AI servers the agents choose from. Only a person's session writes
 // them, so an API key never sets, changes or carries a key; a key can
 // only ask that an agent use another one (PUT /agents/{id}, approved by a
@@ -21,11 +22,11 @@ import (
 
 func (s *Server) aiConnRoutes() []Route {
 	return []Route{
-		r("GET", "/settings/ai/connections", "Ajustes", "aiConnsList", "Las conexiones de IA: nombre, proveedor, modelo, si es la predeterminada, la última prueba y qué agentes la eligieron (sin claves)", "read").with(s.aiConnsList).io("", "[]AiConnection"),
-		r("POST", "/settings/ai/connections", "Ajustes", "aiConnsCreate", "Añade una conexión de IA; la primera es la predeterminada", "admin").person().with(s.aiConnsCreate).io("AiConnectionInput", "AiConnection"),
-		r("PUT", "/settings/ai/connections/{id}", "Ajustes", "aiConnsUpdate", "Cambia una conexión de IA (la clave guardada solo sigue en el mismo servidor)", "admin").person().with(s.aiConnsUpdate).io("AiConnectionInput", "AiConnection"),
-		r("DELETE", "/settings/ai/connections/{id}", "Ajustes", "aiConnsDelete", "Borra una conexión de IA que ningún agente usa y que no es la predeterminada", "admin").person().with(s.aiConnsDelete).io("", "Object"),
-		r("POST", "/settings/ai/connections/{id}/test", "Ajustes", "aiConnsTest", "Prueba una conexión de IA con una llamada corta (pasa por la puerta de IA)", "admin").person().with(s.aiConnsTest).io("", "AiTestResult"),
+		r("GET", "/settings/ai/connections", "Settings", "aiConnsList", "AI connections: name, provider, model, whether it is the default, the last test and which agents chose it (no keys)", "read").with(s.aiConnsList).io("", "[]AiConnection"),
+		r("POST", "/settings/ai/connections", "Settings", "aiConnsCreate", "Adds an AI connection; the first one is the default", "admin").person().with(s.aiConnsCreate).io("AiConnectionInput", "AiConnection"),
+		r("PUT", "/settings/ai/connections/{id}", "Settings", "aiConnsUpdate", "Changes an AI connection (the saved key only stays with the same server)", "admin").person().with(s.aiConnsUpdate).io("AiConnectionInput", "AiConnection"),
+		r("DELETE", "/settings/ai/connections/{id}", "Settings", "aiConnsDelete", "Deletes an AI connection that no agent uses and that is not the default", "admin").person().with(s.aiConnsDelete).io("", "Object"),
+		r("POST", "/settings/ai/connections/{id}/test", "Settings", "aiConnsTest", "Tests an AI connection with a short call (goes through the AI gate)", "admin").person().with(s.aiConnsTest).io("", "AiTestResult"),
 	}
 }
 
@@ -116,11 +117,11 @@ func (s *Server) applyConn(a *settings.AI, c *settings.AIConn, in aiConnInput) e
 	}
 	for _, o := range a.Conns {
 		if o.ID != c.ID && strings.EqualFold(o.Name, c.Name) {
-			return perfiles.ErrInvalid{Msg: "Ya hay una conexión que se llama «" + o.Name + "»"}
+			return perfiles.ErrInvalid{Msg: fmt.Sprintf("A connection named \"%s\" already exists", o.Name)}
 		}
 	}
 	if in.Key == nil && c.Key != "" && !perfiles.KeyFits(old.Provider, perfiles.Dest(old.Provider, old.BaseURL), c.Provider, perfiles.Dest(c.Provider, c.BaseURL)) {
-		return &fieldErr{"secret_needed", "Has cambiado el servidor o el proveedor de la conexión: vuelve a escribir su clave (Farranest no envía la guardada a otro sitio)"}
+		return &fieldErr{"secret_needed", "You changed the connection's server or provider: enter its key again (Farranest does not send the saved one elsewhere)"}
 	}
 	if err := s.sealInto(&c.Key, in.Key); err != nil {
 		return err
@@ -149,7 +150,7 @@ func (s *Server) aiConnErr(w http.ResponseWriter, err error) {
 	}
 }
 
-// saveConns applies fn to Ajustes › IA and records it, with the summary fn
+// saveConns applies fn to Settings › AI and records it, with the summary fn
 // returns and its undo.
 func (s *Server) saveConns(ctx context.Context, c *req, fn func(a *settings.AI) (string, error)) error {
 	var summary string
@@ -180,7 +181,7 @@ func (s *Server) aiConnsCreate(w http.ResponseWriter, r *http.Request, c *req) {
 		if in.Default || a.Default == "" {
 			a.Default = conn.ID
 		}
-		return "conexión nueva «" + conn.Name + "» (" + conn.Provider + " · " + conn.Model + ")", nil
+		return fmt.Sprintf("new connection \"%s\" (%s · %s)", conn.Name, conn.Provider, conn.Model), nil
 	})
 	if err != nil {
 		s.aiConnErr(w, err)
@@ -209,10 +210,10 @@ func (s *Server) aiConnsUpdate(w http.ResponseWriter, r *http.Request, c *req) {
 					a.Source, a.AutoFrom = "person", ""
 				}
 				conn = a.Conns[i]
-				return "conexión «" + conn.Name + "» cambiada (" + conn.Provider + " · " + conn.Model + ")", nil
+				return fmt.Sprintf("connection \"%s\" changed (%s · %s)", conn.Name, conn.Provider, conn.Model), nil
 			}
 		}
-		return "", &fieldErr{"unknown_connection", "No hay ninguna conexión de IA con ese id"}
+		return "", &fieldErr{"unknown_connection", "No AI connection has that id"}
 	})
 	if err != nil {
 		s.aiConnErr(w, err)
@@ -226,19 +227,19 @@ func (s *Server) aiConnsDelete(w http.ResponseWriter, r *http.Request, c *req) {
 	err := s.saveConns(r.Context(), c, func(a *settings.AI) (string, error) {
 		conn, ok := a.Conn(id)
 		if !ok {
-			return "", &fieldErr{"unknown_connection", "No hay ninguna conexión de IA con ese id"}
+			return "", &fieldErr{"unknown_connection", "No AI connection has that id"}
 		}
 		if s.Agents != nil {
 			if ps := s.Agents.Using(id); len(ps) > 0 {
 				names := make([]string, len(ps))
 				for i, p := range ps {
-					names[i] = "«" + p.Title + "»"
+					names[i] = "\"" + p.Title + "\""
 				}
-				return "", &fieldErr{"connection_in_use", "No se puede borrar «" + conn.Name + "»: la usa " + strings.Join(names, ", ") + ". Cambia antes la conexión de ese agente."}
+				return "", &fieldErr{"connection_in_use", fmt.Sprintf("Cannot delete \"%s\": %s uses it. Change that agent's connection first.", conn.Name, strings.Join(names, ", "))}
 			}
 		}
 		if id == a.Default && len(a.Conns) > 1 {
-			return "", &fieldErr{"connection_is_default", "«" + conn.Name + "» es la predeterminada: elige antes otra como predeterminada"}
+			return "", &fieldErr{"connection_is_default", fmt.Sprintf("\"%s\" is the default: pick another one as the default first", conn.Name)}
 		}
 		kept := a.Conns[:0]
 		for _, x := range a.Conns {
@@ -250,7 +251,7 @@ func (s *Server) aiConnsDelete(w http.ResponseWriter, r *http.Request, c *req) {
 		if id == a.Default {
 			a.Default, a.Source, a.AutoFrom = "", "", ""
 		}
-		return "conexión «" + conn.Name + "» borrada", nil
+		return fmt.Sprintf("connection \"%s\" deleted", conn.Name), nil
 	})
 	if err != nil {
 		s.aiConnErr(w, err)
@@ -263,11 +264,11 @@ func (s *Server) aiConnsTest(w http.ResponseWriter, r *http.Request, c *req) {
 	id := r.PathValue("id")
 	conn, ok := s.Settings.Get().AI.Conn(id)
 	if !ok {
-		writeErr(w, 404, "unknown_connection", "No hay ninguna conexión de IA con ese id")
+		writeErr(w, 404, "unknown_connection", "No AI connection has that id")
 		return
 	}
 	if s.TestAI == nil {
-		writeErr(w, 503, "unavailable", "Esta Farranest no puede probar conexiones")
+		writeErr(w, 503, "unavailable", "This Farranest cannot test connections")
 		return
 	}
 	res := s.TestAI(r.Context(), conn)

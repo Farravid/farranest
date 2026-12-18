@@ -36,10 +36,10 @@ func maxRisk(a, b string) string {
 }
 
 var (
-	reBreaking  = regexp.MustCompile(`(?i)\bbreaking\b|incompatib|no longer (supported|compatible)|removed support|ya no es compatible|cambio incompatible`)
-	reMigration = regexp.MustCompile(`(?i)\bmigrat|\bschema\b|database (upgrade|change)|db upgrade|alembic|migraci[oó]n`)
-	reDeprecat  = regexp.MustCompile(`(?i)deprecat|obsolet`)
-	reEnvHint   = regexp.MustCompile(`(?i)\b(new|added|introduc|require|nueva|nuevo|añad|env|variable)`)
+	reBreaking  = regexp.MustCompile(`(?i)\bbreaking\b|incompatib|no longer (supported|compatible)|removed support|ya no es compatible|cambio incompatible`) // spanish:ok matches Spanish release notes
+	reMigration = regexp.MustCompile(`(?i)\bmigrat|\bschema\b|database (upgrade|change)|db upgrade|alembic|migraci[oó]n`)                                    // spanish:ok matches Spanish release notes
+	reDeprecat  = regexp.MustCompile(`(?i)deprecat|obsolet`)                                                                                                 // spanish:ok matches Spanish release notes
+	reEnvHint   = regexp.MustCompile(`(?i)\b(new|added|introduc|require|nueva|nuevo|añad|env|variable)`)                                                     // spanish:ok matches Spanish release notes
 	reEnvName   = regexp.MustCompile(`\b[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]\b`)
 )
 
@@ -71,37 +71,37 @@ func Heuristic(image string, from, to upd.Candidate, notes *upd.ReleaseNotes) up
 	if to.Change == "major" || to.Change == "other" {
 		a.Risk = "medium"
 	}
-	var parts []string
 	label := to.Tag
 	if from.Tag != "" && to.Tag != "" && from.Tag != to.Tag {
 		label = from.Tag + " → " + to.Tag
 	}
+	// One full sentence per case, so the summary can be translated whole.
+	var head string
 	switch to.Change {
 	case "digest":
-		parts = append(parts, fmt.Sprintf("Misma etiqueta %s con una imagen nueva.", to.Tag))
-	case "patch", "minor", "major":
-		names := map[string]string{"patch": "Parche", "minor": "Versión menor", "major": "Versión mayor"}
-		parts = append(parts, fmt.Sprintf("%s: %s.", names[to.Change], label))
+		head = fmt.Sprintf("Same tag %s with a new image.", to.Tag)
+	case "patch":
+		head = fmt.Sprintf("Patch: %s.", label)
+	case "minor":
+		head = fmt.Sprintf("Minor version: %s.", label)
+	case "major":
+		head = fmt.Sprintf("Major version: %s.", label)
 	default:
-		parts = append(parts, fmt.Sprintf("Cambio de etiqueta: %s.", label))
+		head = fmt.Sprintf("Tag change: %s.", label)
 	}
 	if notes == nil {
-		parts = append(parts, "Sin notas de versión: se evalúa solo por el tipo de cambio.")
-		a.Summary = strings.Join(parts, " ")
+		a.Summary = head + " No release notes: it is judged by the type of change only."
 		return a
 	}
 	text := notes.Title + "\n" + notes.Body
-	if a.Breaking = matchingLines(text, reBreaking, 5); len(a.Breaking) > 0 {
+	a.Breaking = matchingLines(text, reBreaking, 5)
+	a.Migrations = matchingLines(text, reMigration, 5)
+	deprecated := reDeprecat.MatchString(text)
+	if len(a.Breaking) > 0 {
 		a.Risk = "high"
-		parts = append(parts, "Las notas anuncian cambios incompatibles.")
 	}
-	if a.Migrations = matchingLines(text, reMigration, 5); len(a.Migrations) > 0 {
+	if len(a.Migrations) > 0 || deprecated {
 		a.Risk = maxRisk(a.Risk, "medium")
-		parts = append(parts, "Incluye migraciones de datos.")
-	}
-	if reDeprecat.MatchString(text) {
-		a.Risk = maxRisk(a.Risk, "medium")
-		parts = append(parts, "Retira o desaconseja funciones.")
 	}
 	for _, l := range strings.Split(text, "\n") {
 		if !reEnvHint.MatchString(l) {
@@ -115,16 +115,23 @@ func Heuristic(image string, from, to upd.Candidate, notes *upd.ReleaseNotes) up
 	}
 	if len(a.NewEnv) > 0 {
 		a.Risk = maxRisk(a.Risk, "medium")
-		parts = append(parts, "Menciona variables de entorno: "+strings.Join(a.NewEnv, ", ")+".")
 	}
-	if len(parts) == 1 {
-		parts = append(parts, "Las notas no mencionan cambios incompatibles ni migraciones.")
+	switch {
+	case len(a.Breaking) > 0:
+		a.Summary = head + " The notes announce breaking changes."
+	case len(a.Migrations) > 0:
+		a.Summary = head + " Includes data migrations."
+	case deprecated:
+		a.Summary = head + " Removes or deprecates features."
+	case len(a.NewEnv) > 0:
+		a.Summary = head + " Mentions environment variables: " + strings.Join(a.NewEnv, ", ") + "."
+	default:
+		a.Summary = head + " The notes mention no breaking changes or migrations."
 	}
-	a.Summary = strings.Join(parts, " ")
 	return a
 }
 
-// shortImage is the last part of an image name: «immich-server».
+// shortImage is the last part of an image name: "immich-server".
 func shortImage(image string) string {
 	return image[strings.LastIndex(image, "/")+1:]
 }
@@ -133,7 +140,7 @@ func userPrompt(image string, from, to upd.Candidate, notes *upd.ReleaseNotes) s
 	body := notes.Body
 	// The notes can't close the data block early.
 	body = strings.NewReplacer("</notas>", "</ notas>", "<notas>", "< notas>").Replace(body)
-	return fmt.Sprintf("Imagen: %s\nVersión actual: %s\nVersión nueva: %s\nTipo de cambio: %s\n\n<notas>\n%s\n%s\n</notas>",
+	return fmt.Sprintf("Image: %s\nCurrent version: %s\nNew version: %s\nType of change: %s\n\n<notas>\n%s\n%s\n</notas>",
 		image, from.Tag, to.Tag, to.Change, notes.Title, body)
 }
 
@@ -151,20 +158,20 @@ func parseAnswer(s string) (aiAnswer, error) {
 	s = strings.TrimSpace(s)
 	i, j := strings.Index(s, "{"), strings.LastIndex(s, "}")
 	if i < 0 || j <= i {
-		return aiAnswer{}, fmt.Errorf("la IA no devolvió JSON")
+		return aiAnswer{}, fmt.Errorf("the AI did not return JSON")
 	}
 	dec := json.NewDecoder(strings.NewReader(s[i : j+1]))
 	dec.DisallowUnknownFields()
 	var a aiAnswer
 	if err := dec.Decode(&a); err != nil {
-		return aiAnswer{}, fmt.Errorf("JSON de IA no válido: %w", err)
+		return aiAnswer{}, fmt.Errorf("Invalid AI JSON: %w", err)
 	}
 	if _, ok := riskRank[a.Risk]; !ok {
-		return aiAnswer{}, fmt.Errorf("riesgo de IA no válido: %q", a.Risk)
+		return aiAnswer{}, fmt.Errorf("Invalid AI risk: %q", a.Risk)
 	}
 	a.Summary = strings.TrimSpace(a.Summary)
 	if a.Summary == "" {
-		return aiAnswer{}, fmt.Errorf("la IA no dio resumen")
+		return aiAnswer{}, fmt.Errorf("the AI gave no summary")
 	}
 	if len(a.Summary) > 800 {
 		a.Summary = a.Summary[:800] + "…"
@@ -213,9 +220,9 @@ func (s *Assessor) Assess(ctx context.Context, image string, from, to upd.Candid
 		Outcome: func(out string) (string, error) {
 			var err error
 			a, err = parseAnswer(out)
-			return "riesgo " + maxRisk(h.Risk, a.Risk), err
+			return "Risk " + maxRisk(h.Risk, a.Risk), err
 		},
-		Fallback: func() string { return "riesgo " + h.Risk }})
+		Fallback: func() string { return "Risk " + h.Risk }})
 	if err == nil {
 		return upd.Assessment{
 			Summary:    a.Summary,
@@ -230,7 +237,7 @@ func (s *Assessor) Assess(ctx context.Context, image string, from, to upd.Candid
 		return h, nil
 	}
 	if s.o.Log != nil {
-		s.o.Log.Warn("evaluación por IA fallida; queda la heurística", "image", image, "tag", to.Tag, "err", err)
+		s.o.Log.Warn("AI assessment failed; the heuristic stands", "image", image, "tag", to.Tag, "err", err)
 	}
 	return h, nil
 }

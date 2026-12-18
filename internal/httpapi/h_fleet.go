@@ -21,7 +21,7 @@ import (
 	"github.com/farravid/farranest/internal/review"
 )
 
-// Phase 2 routes (ARCHITECTURE.md, «API de la fase 2»).
+// Phase 2 routes (ARCHITECTURE.md).
 
 func machineID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -35,17 +35,17 @@ func machineID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 func (s *Server) fleetErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, fleet.ErrNotFound):
-		writeErr(w, 404, "not_found", "No existe")
+		writeErr(w, 404, "not_found", "Not found")
 	case errors.Is(err, fleet.ErrNotRestartable):
-		writeErr(w, 403, "not_restartable", "Esta unidad no está en la lista units.restartable del agente de esa máquina")
+		writeErr(w, 403, "not_restartable", "This unit is not in the units.restartable list of that machine's agent")
 	case errors.Is(err, fleet.ErrNotRunnable):
-		writeErr(w, 403, "not_runnable", "La unidad de esta tarea no está en la lista jobs.runnable del agente de esa máquina")
+		writeErr(w, 403, "not_runnable", "This task's unit is not in the jobs.runnable list of that machine's agent")
 	case errors.Is(err, fleet.ErrNotConnected):
-		writeErr(w, 409, "not_connected", "La máquina no está conectada ahora mismo")
+		writeErr(w, 409, "not_connected", "The machine is not connected right now")
 	case errors.Is(err, fleet.ErrBadAction):
-		writeErr(w, 400, "bad_action", "Acción no permitida")
+		writeErr(w, 400, "bad_action", "Action not allowed")
 	case err != nil && err.Error() == "unit_not_watched":
-		writeErr(w, 404, "not_found", "Esa unidad no está entre las que vigila el agente (units.match)")
+		writeErr(w, 404, "not_found", "That unit is not among those the agent watches (units.match)")
 	case err != nil && (err.Error() == "invalid_power" || err.Error() == "invalid_threshold" || err.Error() == "invalid_range"):
 		writeErr(w, 400, err.Error(), "")
 	default:
@@ -64,7 +64,7 @@ func (s *Server) machinesGet(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	m, found := s.Fleet.Machine(id)
 	if !found {
-		writeErr(w, 404, "not_found", "Esa máquina no existe")
+		writeErr(w, 404, "not_found", "That machine does not exist")
 		return
 	}
 	writeJSON(w, 200, m)
@@ -88,7 +88,7 @@ func (s *Server) machinesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		s.fleetErr(w, err)
 		return
 	}
-	what := "Máquina editada"
+	what := "Machine edited"
 	if in.Power != nil {
 		what = map[string]string{"always": "Marcada como siempre encendida", "intermittent": "Marcada como encendida a ratos: apagada no avisa"}[*in.Power]
 	}
@@ -275,7 +275,7 @@ func (s *Server) machineDecide(w http.ResponseWriter, r *http.Request, c *req, v
 		s.fleetErr(w, err)
 		return
 	}
-	s.Audit.Record(ctx, c.actor(), "machine."+verb, fmt.Sprintf("machine:%d", id), map[string]string{"approve": "Máquina aprobada", "reject": "Máquina rechazada"}[verb], nil)
+	s.Audit.Record(ctx, c.actor(), "machine."+verb, fmt.Sprintf("machine:%d", id), map[string]string{"approve": "Machine approved", "reject": "Machine rejected"}[verb], nil)
 	m, _ := s.Fleet.Machine(id)
 	writeJSON(w, 200, m)
 }
@@ -286,7 +286,7 @@ func (s *Server) agentsEnroll(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "agent.enroll", "", "Token de alta de agente creado (24 h, un solo uso)", nil)
+	s.Audit.Record(r.Context(), c.actor(), "agent.enroll", "", "Agent enrollment token created (24 h, single use)", nil)
 	writeJSON(w, 201, e)
 }
 
@@ -338,7 +338,7 @@ func (s *Server) containerLogs(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 // containerLogStream is GET /containers/{id}/logs/stream?q=: SSE, one
-// «message» event per line (LogLine JSON), filtered by q on the hub.
+// "message" event per line (LogLine JSON), filtered by q on the hub.
 func (s *Server) containerLogStream(w http.ResponseWriter, r *http.Request, c *req) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -456,7 +456,7 @@ func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, c *req, fn f
 		return
 	}
 	if len(key) > 200 {
-		writeErr(w, 400, "bad_idempotency_key", "La Idempotency-Key es demasiado larga")
+		writeErr(w, 400, "bad_idempotency_key", "The Idempotency-Key is too long")
 		return
 	}
 	lk, _ := idemLocks.LoadOrStore(key, &sync.Mutex{})
@@ -470,7 +470,7 @@ func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, c *req, fn f
 	err := s.Store.DB.QueryRowContext(ctx, `SELECT actor,route,status,body FROM idempotency WHERE key=? AND created_at>?`, key, time.Now().Add(-24*time.Hour).UnixMilli()).Scan(&actor, &stRoute, &status, &body)
 	if err == nil {
 		if actor != c.actor() || stRoute != route {
-			writeErr(w, 422, "idempotency_conflict", "Esa Idempotency-Key ya se usó para otra petición")
+			writeErr(w, 422, "idempotency_conflict", "That Idempotency-Key was already used for another request")
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -508,7 +508,7 @@ func (s *Server) reviewDecide(w http.ResponseWriter, r *http.Request, c *req) {
 	// Approvals exist so that a person decides: a key (even an admin one)
 	// approving its own destructive request would defeat them.
 	if (verb == "approve" || verb == "reject") && c.User == nil {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "session", "message": "Solo una persona puede aprobar o rechazar"})
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "session", "message": "Only a person can approve or reject"})
 		return
 	}
 	ctx := context.WithValue(r.Context(), deciderKey{}, c.actor())
@@ -528,7 +528,7 @@ func (s *Server) reviewDecide(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	s.Audit.Record(r.Context(), c.actor(), "review."+verb, fmt.Sprintf("review:%d", id), map[string]string{
-		"ack": "Visto", "undo": "Quitado (no volverá a añadirse)", "approve": "Aprobado", "reject": "Rechazado"}[verb]+": "+it.Title, nil)
+		"ack": "Visto", "undo": "Removed (it will not be added again)", "approve": "Aprobado", "reject": "Rechazado"}[verb]+": "+it.Title, nil)
 	writeJSON(w, 200, it)
 }
 
@@ -567,12 +567,12 @@ func (s *Server) registerReview() {
 func (s *Server) agentScript(w http.ResponseWriter, r *http.Request) {
 	name := path.Base(r.URL.Path)
 	if s.AgentScript == nil {
-		writeErr(w, http.StatusNotFound, "not_found", "Este Farranest no incluye los scripts de instalación")
+		writeErr(w, http.StatusNotFound, "not_found", "This Farranest does not include the install scripts")
 		return
 	}
 	b, err := s.AgentScript(name)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "not_found", "Script desconocido")
+		writeErr(w, http.StatusNotFound, "not_found", "Unknown script")
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -590,12 +590,12 @@ var agentBinaries = map[string]string{
 func (s *Server) agentDownload(w http.ResponseWriter, r *http.Request) {
 	file, ok := agentBinaries[r.PathValue("platform")]
 	if !ok {
-		writeErr(w, http.StatusNotFound, "not_found", "Plataforma desconocida: linux-amd64 o linux-arm64")
+		writeErr(w, http.StatusNotFound, "not_found", "Unknown platform: linux-amd64 or linux-arm64")
 		return
 	}
 	f, err := os.Open(filepath.Join(s.Cfg.AgentDist, file))
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "not_found", "Este Farranest no tiene el binario del agente para esa plataforma; usa --binary con uno compilado a mano")
+		writeErr(w, http.StatusNotFound, "not_found", "This Farranest has no agent binary for that platform; use --binary with one built by hand")
 		return
 	}
 	defer f.Close()

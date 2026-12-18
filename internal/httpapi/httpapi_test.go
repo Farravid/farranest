@@ -105,7 +105,7 @@ func (c *client) do(method, path string, body any, withCSRF bool) (*http.Respons
 
 func (c *client) setup() {
 	c.t.Helper()
-	resp, out := c.do("POST", "/api/v1/setup/admin", map[string]string{"username": "sam", "password": "una frase bastante larga", "language": "es"}, false)
+	resp, out := c.do("POST", "/api/v1/setup/admin", map[string]string{"username": "sam", "password": "a fairly long phrase", "language": "es"}, false)
 	if resp.StatusCode != 201 {
 		c.t.Fatalf("setup: %d %v", resp.StatusCode, out)
 	}
@@ -128,7 +128,7 @@ func TestSetupGateAndSecurityHeaders(t *testing.T) {
 		t.Fatalf("weak password: %d %v", resp.StatusCode, out)
 	}
 	c.setup()
-	if resp, _ := c.do("POST", "/api/v1/setup/admin", map[string]string{"username": "otro", "password": "una frase bastante larga"}, false); resp.StatusCode != 409 {
+	if resp, _ := c.do("POST", "/api/v1/setup/admin", map[string]string{"username": "other", "password": "a fairly long phrase"}, false); resp.StatusCode != 409 {
 		t.Fatalf("second setup must be refused: %d", resp.StatusCode)
 	}
 	_, out = c.do("GET", "/api/v1/bootstrap", nil, false)
@@ -155,7 +155,7 @@ func TestBootstrapReportsReadOnly(t *testing.T) {
 func TestCSRFRequiredOnMutations(t *testing.T) {
 	c := newServer(t)
 	c.setup()
-	svc := map[string]any{"name": "Jellyfin", "url": "https://jellyfin.home.arpa", "group": "Multimedia", "createMonitor": true}
+	svc := map[string]any{"name": "Jellyfin", "url": "https://jellyfin.home.arpa", "group": "Media", "createMonitor": true}
 	if resp, out := c.do("POST", "/api/v1/services", svc, false); resp.StatusCode != 403 || out["error"] != "csrf" {
 		t.Fatalf("missing CSRF: %d %v", resp.StatusCode, out)
 	}
@@ -173,7 +173,7 @@ func TestLoginRateLimit(t *testing.T) {
 			t.Fatalf("attempt %d: %d %v", i, resp.StatusCode, out)
 		}
 	}
-	resp, out := c.do("POST", "/api/v1/auth/login", map[string]string{"username": "sam", "password": "una frase bastante larga"}, false)
+	resp, out := c.do("POST", "/api/v1/auth/login", map[string]string{"username": "sam", "password": "a fairly long phrase"}, false)
 	if resp.StatusCode != 429 || out["retryAfter"] == nil {
 		t.Fatalf("locked account must answer 429 even with the right password: %d %v", resp.StatusCode, out)
 	}
@@ -188,7 +188,7 @@ func TestLoginRefusesHugeUsername(t *testing.T) {
 	c.do("POST", "/api/v1/auth/logout", nil, true)
 	huge := strings.Repeat("x", 65)
 	for i := 0; i < 6; i++ {
-		if resp, out := c.do("POST", "/api/v1/auth/login", map[string]string{"username": huge, "password": "nada-de-nada"}, false); resp.StatusCode != 401 || out["error"] != "invalid_credentials" {
+		if resp, out := c.do("POST", "/api/v1/auth/login", map[string]string{"username": huge, "password": "nothing-at-all"}, false); resp.StatusCode != 401 || out["error"] != "invalid_credentials" {
 			t.Fatalf("attempt %d: %d %v", i, resp.StatusCode, out)
 		}
 	}
@@ -229,7 +229,7 @@ func TestUndoServiceDelete(t *testing.T) {
 func TestPushAndSecretsNeverReturned(t *testing.T) {
 	c := newServer(t)
 	c.setup()
-	resp, m := c.do("POST", "/api/v1/monitors", map[string]any{"name": "Copia", "type": "push", "interval": 3600}, true)
+	resp, m := c.do("POST", "/api/v1/monitors", map[string]any{"name": "Backup", "type": "push", "interval": 3600}, true)
 	if resp.StatusCode != 201 {
 		t.Fatalf("create push: %d %v", resp.StatusCode, m)
 	}

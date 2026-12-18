@@ -15,7 +15,7 @@ func TestDockerLabelsAndDefaults(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode([]map[string]any{
 			{"Id": "aaaaaaaaaaaaaaaa", "Names": []string{"/media-jellyfin-1"}, "Image": "jellyfin/jellyfin:10.10", "Labels": map[string]string{"com.docker.compose.project": "media", "com.docker.compose.service": "jellyfin"}, "Ports": []map[string]any{{"PublicPort": 8096, "PrivatePort": 8096, "Type": "tcp"}}},
-			{"Id": "bbbbbbbbbbbbbbbb", "Names": []string{"/x"}, "Image": "lscr.io/linuxserver/sonarr:latest", "Labels": map[string]string{"farranest.name": "Series", "farranest.group": "Multimedia", "farranest.url": "https://sonarr.home.arpa", "farranest.icon": "sonarr"}},
+			{"Id": "bbbbbbbbbbbbbbbb", "Names": []string{"/x"}, "Image": "lscr.io/linuxserver/sonarr:latest", "Labels": map[string]string{"farranest.name": "Series", "farranest.group": "Media", "farranest.url": "https://sonarr.home.arpa", "farranest.icon": "sonarr"}},
 			{"Id": "cccccccccccccccc", "Names": []string{"/hidden"}, "Image": "redis", "Labels": map[string]string{"farranest.enable": "false"}, "Ports": []map[string]any{{"PublicPort": 6379, "Type": "tcp"}}},
 			{"Id": "dddddddddddddddd", "Names": []string{"/worker"}, "Image": "busybox", "Labels": map[string]string{}},
 		})
@@ -29,10 +29,10 @@ func TestDockerLabelsAndDefaults(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("got %d candidates: %+v", len(got), got)
 	}
-	if got[0].Name != "Jellyfin" || got[0].URL != "http://atlas.lan:8096" || got[0].Group != "Multimedia" || got[0].Icon != "jellyfin" || got[0].SourceRef != "media/jellyfin" {
+	if got[0].Name != "Jellyfin" || got[0].URL != "http://atlas.lan:8096" || got[0].Group != "Media" || got[0].Icon != "jellyfin" || got[0].SourceRef != "media/jellyfin" {
 		t.Fatalf("compose container: %+v", got[0])
 	}
-	if got[1].Name != "Series" || got[1].URL != "https://sonarr.home.arpa" || got[1].Group != "Multimedia" {
+	if got[1].Name != "Series" || got[1].URL != "https://sonarr.home.arpa" || got[1].Group != "Media" {
 		t.Fatalf("labelled container: %+v", got[1])
 	}
 	if got[0].CheckURL != "http://host.docker.internal:8096" || got[1].CheckURL != "https://sonarr.home.arpa" {
@@ -43,7 +43,9 @@ func TestDockerLabelsAndDefaults(t *testing.T) {
 // Farranest checks from its own container: the card link (for the browser) and the
 // check target (for Farranest) differ.
 func TestDockerCheckTarget(t *testing.T) {
-	port := func(ip string, n int) dockerapi.Port { return dockerapi.Port{IP: ip, PrivatePort: n, PublicPort: n, Type: "tcp"} }
+	port := func(ip string, n int) dockerapi.Port {
+		return dockerapi.Port{IP: ip, PrivatePort: n, PublicPort: n, Type: "tcp"}
+	}
 	for _, tc := range []struct {
 		name    string
 		ports   []dockerapi.Port
@@ -108,7 +110,7 @@ func TestDockerOnlyNonWebPorts(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if got[0].CheckURL != "tcp://192.168.1.10:53" || !strings.Contains(got[0].NoCheck, "no es de una web") {
+	if got[0].CheckURL != "tcp://192.168.1.10:53" || !strings.Contains(got[0].NoCheck, "is not a web port") {
 		t.Fatalf("DNS only: a TCP check, never HTTP: %+v", got[0])
 	}
 	if got[1].CheckURL != "" || !strings.Contains(got[1].NoCheck, "127.0.0.1") {

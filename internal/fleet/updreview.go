@@ -16,14 +16,14 @@ import (
 	"github.com/farravid/farranest/internal/uptime"
 )
 
-// The update reviewer (ARCHITECTURE.md, «Revisión de las actualizaciones»).
+// The update reviewer (ARCHITECTURE.md, "Update review").
 // The update scripts verify with Farranest's monitors and roll back on their own;
 // this is the agent that looks before and after and says it
 // in words: what is about to be installed and whether it looks risky, what
-// was installed and whether anything broke. A verdict other than «ok»
+// was installed and whether anything broke. A verdict other than "ok"
 // degrades the job's monitor, so it reaches the person like any alert.
 const (
-	reviewBefore = 3 * time.Hour  // the «antes» review, this long before the next run
+	reviewBefore = 3 * time.Hour  // the "antes" review, this long before the next run
 	reviewAfter  = 48 * time.Hour // finished runs older than this are not reviewed
 	reviewEvery  = 5 * time.Minute
 )
@@ -98,17 +98,17 @@ func (f *Fleet) reviewUpdates(ctx context.Context) {
 		} else {
 			facts = f.factsAfter(ctx, w)
 		}
-		about := perfiles.Call{Subject: jobLabel(w.job) + " en " + w.machineName, Link: fmt.Sprintf("/jobs/%d", w.dbID),
+		about := perfiles.Call{Subject: fmt.Sprintf("%s on machine %s", jobLabel(w.job), w.machineName), Link: fmt.Sprintf("/jobs/%d", w.dbID),
 			Ref: fmt.Sprintf("job:%d:%s", w.dbID, w.run)}
 		if w.runRef != nil {
-			about.Subject += ", ejecución del " + time.UnixMilli(w.runRef.Start).Format("02/01 15:04")
+			about.Subject = fmt.Sprintf("%s on machine %s, run of %s", jobLabel(w.job), w.machineName, time.UnixMilli(w.runRef.Start).Format("02/01 15:04"))
 		}
 		rv := f.judge(ctx, w.phase, facts, about)
 		rv.RunID, rv.Phase, rv.At = w.run, w.phase, now
 		f.DB.ExecContext(ctx, `INSERT OR IGNORE INTO job_reviews(job,run_id,phase,verdict,text,by,at) VALUES(?,?,?,?,?,?,?)`,
 			w.dbID, rv.RunID, rv.Phase, rv.Verdict, rv.Text, rv.By, now.UnixMilli())
 		f.Audit.Record(ctx, "Farranest (revisor)", "update.review", fmt.Sprintf("job:%d", w.dbID),
-			fmt.Sprintf("Revisión %s de «%s» en %s: %s", rv.Phase, jobLabel(w.job), w.machineName, rv.Verdict), nil)
+			reviewAudit(rv.Phase, jobLabel(w.job), w.machineName, rv.Verdict), nil)
 		f.Hub.Publish("jobs", map[string]any{"machineId": w.machine})
 	}
 }
@@ -121,22 +121,22 @@ func (f *Fleet) factsBefore(w reviewWork) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var b strings.Builder
-	fmt.Fprintf(&b, "Tarea: %s en la máquina %s. Próxima ejecución: %s.\n", jobLabel(w.job), w.machineName, time.UnixMilli(w.job.Next).Format("02/01 15:04"))
+	fmt.Fprintf(&b, "Job: %s on machine %s. Next run: %s.\n", jobLabel(w.job), w.machineName, time.UnixMilli(w.job.Next).Format("02/01 15:04"))
 	m := f.ms[w.machine]
 	if m == nil || m.pkgs == nil {
-		b.WriteString("Esta máquina no informa de sus paquetes (si la tarea actualiza otra máquina, como una VM, sus paquetes están en esa).\n")
+		b.WriteString("This machine does not report its packages (if the job updates another machine, such as a VM, its packages are on that one).\n")
 		return b.String()
 	}
 	p := m.pkgs
-	fmt.Fprintf(&b, "Paquetes pendientes: %d. Kernel en uso %s, el más nuevo instalado %s.\n", len(p.Pending), p.Kernel.Running, p.Kernel.Newest)
+	fmt.Fprintf(&b, "Pending packages: %d. Kernel in use %s, newest installed %s.\n", len(p.Pending), p.Kernel.Running, p.Kernel.Newest)
 	for i, x := range p.Pending {
 		if i == 60 {
-			fmt.Fprintf(&b, "… y %d más\n", len(p.Pending)-60)
+			fmt.Fprintf(&b, "… and %d more\n", len(p.Pending)-60)
 			break
 		}
 		mark := ""
 		if riskyPkg.MatchString(x.Name) {
-			mark = " [delicado]"
+			mark = " [risky]"
 		}
 		fmt.Fprintf(&b, "- %s %s → %s (%s)%s\n", x.Name, x.From, x.To, x.Origin, mark)
 	}
@@ -146,10 +146,10 @@ func (f *Fleet) factsBefore(w reviewWork) string {
 func (f *Fleet) factsAfter(ctx context.Context, w reviewWork) string {
 	r := w.runRef
 	var b strings.Builder
-	fmt.Fprintf(&b, "Tarea: %s en la máquina %s.\n", jobLabel(w.job), w.machineName)
-	fmt.Fprintf(&b, "Ejecución: %s, de %s a %s, resultado %s.\n", r.ID, time.UnixMilli(r.Start).Format("02/01 15:04"), time.UnixMilli(r.End).Format("15:04"), r.Result)
+	fmt.Fprintf(&b, "Job: %s on machine %s.\n", jobLabel(w.job), w.machineName)
+	fmt.Fprintf(&b, "Run: %s, from %s to %s, result %s.\n", r.ID, time.UnixMilli(r.Start).Format("02/01 15:04"), time.UnixMilli(r.End).Format("15:04"), r.Result)
 	if r.Message != "" {
-		fmt.Fprintf(&b, "Mensaje de la tarea (dato no confiable, sale de su propio registro): %q\n", r.Message)
+		fmt.Fprintf(&b, "Job message (untrusted data, from its own log): %q\n", r.Message)
 	}
 	// apt in any machine during the run: the update of a VM runs on the host.
 	rows, err := f.DB.QueryContext(ctx, `SELECT a.machine_id, a.data, m.name FROM apt_runs a JOIN machines m ON m.id=a.machine_id WHERE a.start BETWEEN ? AND ? ORDER BY a.start`,
@@ -165,21 +165,21 @@ func (f *Fleet) factsAfter(ctx context.Context, w reviewWork) string {
 				continue
 			}
 			n++
-			fmt.Fprintf(&b, "apt en %s: %d actualizados, %d nuevos, %d quitados (%s).", name, a.Upgraded, a.Installed, a.Removed, a.Command)
+			fmt.Fprintf(&b, "apt on %s: %d upgraded, %d installed, %d removed (%s).", name, a.Upgraded, a.Installed, a.Removed, a.Command)
 			if a.Error != "" {
 				fmt.Fprintf(&b, " Error: %q.", a.Error)
 			}
 			b.WriteString("\n")
 			for i, p := range a.Packages {
 				if i == 40 {
-					fmt.Fprintf(&b, "  … y %d más\n", len(a.Packages)-40)
+					fmt.Fprintf(&b, "  … and %d more\n", len(a.Packages)-40)
 					break
 				}
 				fmt.Fprintf(&b, "  - %s\n", p)
 			}
 		}
 		if n == 0 {
-			b.WriteString("apt no registró cambios en ninguna máquina durante la ejecución.\n")
+			b.WriteString("apt logged no changes on any machine during the run.\n")
 		}
 	}
 	// Monitors down now, and which of them fell during the run or in the 30
@@ -198,11 +198,11 @@ func (f *Fleet) factsAfter(ctx context.Context, w reviewWork) string {
 		}
 	}
 	sort.Strings(fell)
-	fmt.Fprintf(&b, "Monitores caídos desde que empezó la ejecución hasta 30 min después: %d.\n", len(fell))
+	fmt.Fprintf(&b, "Monitors that went down from the start of the run until 30 min after: %d.\n", len(fell))
 	for _, s := range fell {
 		fmt.Fprintf(&b, "- %s\n", s)
 	}
-	fmt.Fprintf(&b, "Monitores que ya estaban caídos antes: %d.\n", len(already))
+	fmt.Fprintf(&b, "Monitors that were already down before: %d.\n", len(already))
 	return b.String()
 }
 
@@ -217,7 +217,7 @@ func (f *Fleet) judge(ctx context.Context, phase, facts string, about perfiles.C
 		return rules
 	}
 	var rv UpdateReview
-	about.Agent, about.Mode, about.User = "actualizaciones", "sistema-"+phase, "Fase: "+phase+"\n\n"+facts
+	about.Agent, about.Mode, about.User = "actualizaciones", "sistema-"+phase, "Phase: "+phase+"\n\n"+facts // spanish:ok agent profile id and mode key stored in the DB
 	about.Outcome = func(out string) (string, error) {
 		var a struct{ Verdict, Text string }
 		if m := jsonObject.FindString(out); m != "" && json.Unmarshal([]byte(m), &a) == nil &&
@@ -225,11 +225,11 @@ func (f *Fleet) judge(ctx context.Context, phase, facts string, about perfiles.C
 			rv = UpdateReview{Verdict: a.Verdict, Text: strings.TrimSpace(a.Text), By: "ia"}
 			return a.Verdict, nil
 		}
-		return "", errors.New("respuesta no válida")
+		return "", errors.New("invalid answer")
 	}
 	about.Fallback = func() string { return rules.Verdict }
 	if _, err := f.Agents.Run(ctx, about); err != nil {
-		f.Log.Info("revisor de actualizaciones sin IA", "err", err)
+		f.Log.Info("update reviewer without AI", "err", err)
 		return rules
 	}
 	return rv
@@ -240,23 +240,23 @@ func (f *Fleet) judge(ctx context.Context, phase, facts string, about perfiles.C
 func ruleReview(phase, facts string) UpdateReview {
 	rv := UpdateReview{Verdict: "ok", By: "reglas"}
 	if phase == "antes" {
-		n := strings.Count(facts, "[delicado]")
+		n := strings.Count(facts, "[risky]")
 		if n > 0 {
-			rv.Text = fmt.Sprintf("Hay %d paquetes delicados entre los pendientes (kernel, Proxmox, arranque o librerías base). La actualización tiene red de seguridad; si es el host, conviene estar pendiente.", n)
+			rv.Text = fmt.Sprintf("There are %d risky packages among the pending ones (kernel, Proxmox, boot or base libraries). The update has a safety net; if it is the host, keep an eye on it.", n)
 		} else {
-			rv.Text = "Nada delicado entre los paquetes pendientes."
+			rv.Text = "Nothing risky among the pending packages."
 		}
 		return rv
 	}
 	switch {
-	case strings.Contains(facts, "resultado failed"):
-		rv.Verdict, rv.Text = "problema", "La actualización falló: mira su registro y si hubo vuelta atrás."
+	case strings.Contains(facts, "result failed"):
+		rv.Verdict, rv.Text = "problema", "The update failed: check its log and whether it rolled back."
 	case strings.Contains(facts, ". Error: "): // see factsAfter: apt ran but logged an error
-		rv.Verdict, rv.Text = "problema", "apt registró un error durante la actualización: mira su historial en Actualizaciones › Sistema."
-	case !strings.Contains(facts, "hasta 30 min después: 0."):
-		rv.Verdict, rv.Text = "problema", "Cayeron monitores durante o después de la actualización."
+		rv.Verdict, rv.Text = "problema", "apt logged an error during the update: see its history in Updates › System."
+	case !strings.Contains(facts, "until 30 min after: 0."):
+		rv.Verdict, rv.Text = "problema", "Monitors went down during or after the update."
 	default:
-		rv.Text = "Terminó bien y no cayó ningún monitor."
+		rv.Text = "It finished well and no monitor went down."
 	}
 	return rv
 }
@@ -283,7 +283,7 @@ func (f *Fleet) lastReviews(ctx context.Context, job int64) []UpdateReview {
 }
 
 // reviewObservation degrades an update job whose newest review (of the
-// pending next run, or of its last run) is not «ok».
+// pending next run, or of its last run) is not "ok".
 func (f *Fleet) reviewObservation(o uptime.Observation, job int64, last *agentproto.JobRun, next int64) uptime.Observation {
 	if o.Outcome != uptime.OutcomeOK {
 		return o
@@ -292,9 +292,24 @@ func (f *Fleet) reviewObservation(o uptime.Observation, job int64, last *agentpr
 		current := (r.Phase == "antes" && r.RunID == "next:"+strconv.FormatInt(next, 10)) || (r.Phase == "despues" && last != nil && r.RunID == last.ID)
 		if current && r.Verdict != "ok" {
 			o.Outcome, o.Kind = uptime.OutcomeDegraded, "update_review"
-			o.Message = "Revisión " + r.Phase + ": " + r.Text
+			o.Message = reviewObsMessage(r.Phase, r.Text)
 			return o
 		}
 	}
 	return o
+}
+
+// reviewAudit and reviewObsMessage give each phase its own full sentence.
+func reviewAudit(phase, job, machine, verdict string) string {
+	if phase == "antes" { // spanish:ok review phase key stored in the DB
+		return fmt.Sprintf("Review before \"%s\" on %s: %s", job, machine, verdict)
+	}
+	return fmt.Sprintf("Review after \"%s\" on %s: %s", job, machine, verdict)
+}
+
+func reviewObsMessage(phase, text string) string {
+	if phase == "antes" { // spanish:ok review phase key stored in the DB
+		return fmt.Sprintf("Review before: %s", text)
+	}
+	return fmt.Sprintf("Review after: %s", text)
 }

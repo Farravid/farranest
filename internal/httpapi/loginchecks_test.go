@@ -23,7 +23,7 @@ func TestLoginWallChecksHandTheCardToTheContainer(t *testing.T) {
 			t.Fatal(err)
 		}
 		svc, _ = res.LastInsertId()
-		d, _ := eng.Create(ctx, uptime.Config{Name: name + " (contenedor)", Type: "docker", Target: name, ServiceID: &svc})
+		d, _ := eng.Create(ctx, uptime.Config{Name: name + " (container)", Type: "docker", Target: name, ServiceID: &svc})
 		h, _ := eng.Create(ctx, uptime.Config{Name: name, Type: "http", Target: "https://" + name + ".home.arpa", AllowLoginPage: true, ExpectedStatus: "200-499", ParentIDs: []int64{d.ID}, ServiceID: &svc})
 		c.srv.Store.DB.Exec(`UPDATE services SET monitor_id=? WHERE id=?`, h.ID, svc)
 		if edited {
@@ -65,10 +65,10 @@ func TestLoginWallChecksRespectThePersonAndSurviveErrors(t *testing.T) {
 	eng := c.srv.Engine
 	res, _ := c.srv.Store.DB.Exec(`INSERT INTO services(name,url,source,source_ref,created_at) VALUES('bazarr','https://bazarr.home.arpa','proxy','bazarr.home.arpa',?)`, time.Now().UnixMilli())
 	svc, _ := res.LastInsertId()
-	d, _ := eng.Create(ctx, uptime.Config{Name: "bazarr (contenedor)", Type: "docker", Target: "bazarr", ServiceID: &svc})
+	d, _ := eng.Create(ctx, uptime.Config{Name: "bazarr (container)", Type: "docker", Target: "bazarr", ServiceID: &svc})
 	h, _ := eng.Create(ctx, uptime.Config{Name: "bazarr", Type: "http", Target: "https://bazarr.home.arpa", AllowLoginPage: true, ExpectedStatus: "200-499", ParentIDs: []int64{d.ID}, ServiceID: &svc})
 	c.srv.Store.DB.Exec(`UPDATE services SET monitor_id=? WHERE id=?`, h.ID, svc)
-	c.srv.Audit.Record(ctx, "admin", "service.update", "service:"+id64(svc), "Servicio «bazarr» editado", nil)
+	c.srv.Audit.Record(ctx, "admin", "service.update", "service:"+id64(svc), `Service "bazarr" edited`, nil)
 	c.srv.FixLoginChecks(ctx)
 	var main int64
 	c.srv.Store.DB.QueryRow(`SELECT monitor_id FROM services WHERE id=?`, svc).Scan(&main)
@@ -78,6 +78,6 @@ func TestLoginWallChecksRespectThePersonAndSurviveErrors(t *testing.T) {
 
 	c.srv.Store.DB.Exec(`DELETE FROM audit`)
 	c.srv.Store.DB.Exec(`UPDATE services SET monitor_id=? WHERE id=?`, h.ID, svc)
-	c.srv.Store.DB.Exec(`CREATE TRIGGER no_cards BEFORE UPDATE ON services BEGIN SELECT RAISE(ABORT, 'disco lleno'); END`)
+	c.srv.Store.DB.Exec(`CREATE TRIGGER no_cards BEFORE UPDATE ON services BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
 	c.srv.FixLoginChecks(ctx) // must not panic
 }

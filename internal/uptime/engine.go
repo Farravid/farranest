@@ -241,7 +241,7 @@ func (e *Engine) tick(ctx context.Context, id int64) time.Duration {
 	if obs.Outcome == OutcomeFail && obs.NetError && e.Self != nil {
 		if !e.Self.OK(ctx) {
 			obs.Outcome = OutcomeInconclusive
-			obs.Message = "Farranest no tiene red ahora mismo; esta comprobación no cuenta"
+			obs.Message = "Farranest has no network right now; this check does not count"
 			e.markSelf(false)
 		} else {
 			e.markSelf(true)
@@ -260,10 +260,10 @@ func (e *Engine) markSelf(ok bool) {
 	case !ok && !e.selfDown:
 		e.selfDown, e.selfDownSince = true, time.Now()
 		e.Log.Warn("Farranest lost its own network; failures are not counted")
-		e.Notifier.Send(notify.Notification{Kind: "self-network", Title: "Farranest se ha quedado sin red", Message: "Las comprobaciones que fallen mientras tanto no cuentan como caídas.", Severity: notify.SeverityWarning, Tags: []string{"warning"}})
+		e.Notifier.Send(notify.Notification{Kind: "self-network", Title: "Farranest has lost its network", Message: "Checks that fail in the meantime do not count as downtime.", Severity: notify.SeverityWarning, Tags: []string{"warning"}})
 	case ok && e.selfDown:
 		e.selfDown = false
-		e.Notifier.Send(notify.Notification{Kind: "self-network", Title: "Farranest vuelve a tener red", Message: "Ha estado sin red " + HumanDuration(time.Since(e.selfDownSince)) + ".", Severity: notify.SeverityInfo, Tags: []string{"white_check_mark"}})
+		e.Notifier.Send(notify.Notification{Kind: "self-network", Title: "Farranest has its network back", Message: "It was offline for " + HumanDuration(time.Since(e.selfDownSince)) + ".", Severity: notify.SeverityInfo, Tags: []string{"white_check_mark"}})
 	}
 }
 
@@ -332,10 +332,10 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 	if env.RetiredParent != 0 && (obs.Outcome == OutcomeFail || obs.Outcome == OutcomeDegraded) {
 		// Its container is gone: of course it fails, and nobody needs telling.
 		obs.Outcome = OutcomeGone
-		obs.Message = fmt.Sprintf("«%s» ya no existe (%s)", e.mons[env.RetiredParent].cfg.Name, obs.Message)
+		obs.Message = fmt.Sprintf("'%s' no longer exists (%s)", e.mons[env.RetiredParent].cfg.Name, obs.Message)
 	} else if env.HostOff != 0 && (obs.Outcome == OutcomeFail || obs.Outcome == OutcomeDegraded) {
 		obs.Outcome = OutcomeHostOff
-		obs.Message = fmt.Sprintf("«%s» está apagada (%s)", e.mons[env.HostOff].cfg.Name, obs.Message)
+		obs.Message = fmt.Sprintf("'%s' is switched off (%s)", e.mons[env.HostOff].cfg.Name, obs.Message)
 	}
 	st, effs, next := Step(r.state, obs, r.cfg.Policy(), env)
 	if st.Status == StatusRetired && prev.Status != StatusRetired && obs.Kind == KindContainerGone {
@@ -349,9 +349,9 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 	}
 	hb := Heartbeat{MonitorID: id, T: obs.At.UnixMilli(), Status: hbStatus, Latency: obs.LatencyMs, Message: obs.Message}
 	if obs.Outcome != OutcomeOK && st.FailCount > 0 {
-		hb.Message = fmt.Sprintf("%s (fallo %d de %d, se reintenta)", obs.Message, st.FailCount, r.cfg.Retries)
+		hb.Message = fmt.Sprintf("%s (failure %d of %d, retrying)", obs.Message, st.FailCount, r.cfg.Retries)
 		if r.cfg.loadMetric() {
-			hb.Message = fmt.Sprintf("%s (falla desde hace %s, se confirma a los %s)", obs.Message, HumanDuration(obs.At.Sub(st.FailSince)), HumanDuration(loadConfirm))
+			hb.Message = fmt.Sprintf("%s (failing for %s, confirmed after %s)", obs.Message, HumanDuration(obs.At.Sub(st.FailSince)), HumanDuration(loadConfirm))
 		}
 	}
 	ctx := context.Background()
@@ -381,10 +381,11 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 // that run can be hours long), or now. Called before this observation's
 // heartbeat is stored.
 func (e *Engine) containerGoneSinceLocked(id int64, now time.Time) time.Time {
-	const gone = "El contenedor%no existe%"
+	// Rows stored before the messages became English start with the Spanish text.
+	const goneEN, goneES = "The container%no longer exists%", "El contenedor%no existe%" // spanish:ok rows stored by older versions
 	var first sql.NullInt64
-	e.DB.QueryRow(`SELECT min(t) FROM heartbeats WHERE monitor_id=? AND message LIKE ?
-		AND t > coalesce((SELECT max(t) FROM heartbeats WHERE monitor_id=? AND message NOT LIKE ?), 0)`, id, gone, id, gone).Scan(&first)
+	e.DB.QueryRow(`SELECT min(t) FROM heartbeats WHERE monitor_id=? AND (message LIKE ? OR message LIKE ?)
+		AND t > coalesce((SELECT max(t) FROM heartbeats WHERE monitor_id=? AND message NOT LIKE ? AND message NOT LIKE ?), 0)`, id, goneEN, goneES, id, goneEN, goneES).Scan(&first)
 	if first.Valid && first.Int64 < now.UnixMilli() {
 		return time.UnixMilli(first.Int64)
 	}
@@ -444,8 +445,8 @@ func (e *Engine) releaseChildrenLocked(parent *runner) {
 	if len(names) > 0 {
 		e.Notifier.Send(notify.Notification{
 			Kind:      "dependency",
-			Title:     fmt.Sprintf("Siguen caídos tras volver %s", parent.cfg.Name),
-			Message:   fmt.Sprintf("%s ya responde, pero estos servicios que dependen de él siguen sin funcionar: %s.", parent.cfg.Name, strings.Join(names, ", ")),
+			Title:     fmt.Sprintf("Still down after %s came back", parent.cfg.Name),
+			Message:   fmt.Sprintf("%s is answering again, but these services that depend on it are still not working: %s.", parent.cfg.Name, strings.Join(names, ", ")),
 			Severity:  notify.SeverityCritical,
 			Tags:      []string{"red_circle"},
 			MonitorID: parent.cfg.ID,
@@ -502,6 +503,13 @@ func (e *Engine) openIncidentLocked(ctx context.Context, r *runner) int64 {
 	return id
 }
 
+func dependentsMuted(n int) string {
+	if n == 1 {
+		return ". Notices for 1 service that depends on it are muted."
+	}
+	return fmt.Sprintf(". Notices for %d services that depend on it are muted.", n)
+}
+
 func (e *Engine) message(r *runner, ef Effect) notify.Notification {
 	name := r.cfg.Name
 	n := notify.Notification{Kind: string(ef.Notify), MonitorID: r.cfg.ID, Message: ef.Message}
@@ -514,44 +522,44 @@ func (e *Engine) message(r *runner, ef Effect) notify.Notification {
 			n.Event, n.AlertIDs = "alert.opened", []int64{id}
 		}
 	}
-	down, degraded, recovered := "Caído: ", "Degradado: ", "Recuperado: "
+	down, degraded, recovered := "Down: ", "Degraded: ", "Recovered: "
 	switch r.cfg.Type {
 	case "threshold":
-		down, degraded, recovered = "Umbral crítico: ", "Umbral superado: ", "Vuelve a la normalidad: "
+		down, degraded, recovered = "Critical threshold: ", "Threshold exceeded: ", "Back to normal: "
 	case "machine":
-		down, recovered = "Sin respuesta: ", "Vuelve a responder: "
+		down, recovered = "Not responding: ", "Responding again: "
 	case "smart":
-		down, degraded, recovered = "Disco con fallos: ", "Disco: ", "Disco sin novedades: "
+		down, degraded, recovered = "Disk failing: ", "Disk: ", "Disk clear: "
 	case "job":
-		down, degraded, recovered = "Tarea fallida: ", "Tarea con avisos: ", "Tarea al día: "
+		down, degraded, recovered = "Task failed: ", "Task with warnings: ", "Task up to date: "
 	case "units":
-		down, recovered = "Unidad fallida: ", "Sin unidades fallidas: "
+		down, recovered = "Unit failed: ", "No failed units: "
 	case "proxies":
-		down, recovered = "Un proxy de Docker niega rutas: ", "Proxies de Docker en orden: "
+		down, recovered = "A Docker proxy denies routes: ", "Docker proxies in order: "
 	}
 	switch ef.Notify {
 	case NotifyDown:
 		n.Title, n.Severity, n.Tags = down+name, notify.SeverityCritical, []string{"red_circle"}
 		if kids := e.childrenLocked(r.cfg.ID); len(kids) > 0 {
-			n.Message += fmt.Sprintf(". Se silencian los avisos de %d servicios que dependen de él.", len(kids))
+			n.Message += dependentsMuted(len(kids))
 		}
 	case NotifyDegraded:
 		n.Title, n.Severity, n.Tags = degraded+name, notify.SeverityWarning, []string{"large_orange_diamond"}
 	case NotifyRecovered:
 		n.Title, n.Severity, n.Tags = recovered+name, notify.SeverityInfo, []string{"white_check_mark"}
-		n.Message = "Ha estado sin funcionar " + HumanDuration(ef.Duration) + "."
+		n.Message = "It was down for " + HumanDuration(ef.Duration) + "."
 		if r.cfg.Type == "smart" || r.cfg.Type == "job" || r.cfg.Type == "units" || r.cfg.Type == "proxies" { // the disk kept working: what ended is the warning
-			n.Message = "El aviso duró " + HumanDuration(ef.Duration) + ". " + ef.Message
+			n.Message = "The warning lasted " + HumanDuration(ef.Duration) + ". " + ef.Message
 		}
 	case NotifyFlapping:
-		n.Title, n.Severity, n.Tags = "Inestable: "+name, notify.SeverityWarning, []string{"warning"}
-		n.Message = "Cambia de estado una y otra vez. No se enviarán más avisos de este servicio hasta que se estabilice. Último resultado: " + ef.Message
+		n.Title, n.Severity, n.Tags = "Flapping: "+name, notify.SeverityWarning, []string{"warning"}
+		n.Message = "It keeps changing state. No more notices for this service will be sent until it settles. Last result: " + ef.Message
 	case NotifyStable:
-		n.Title, n.Severity, n.Tags = "Estable de nuevo: "+name, notify.SeverityInfo, []string{"white_check_mark"}
+		n.Title, n.Severity, n.Tags = "Stable again: "+name, notify.SeverityInfo, []string{"white_check_mark"}
 		if ef.Status.Bad() {
-			n.Title, n.Severity, n.Tags = "Se ha quedado caído: "+name, notify.SeverityCritical, []string{"red_circle"}
+			n.Title, n.Severity, n.Tags = "Stayed down: "+name, notify.SeverityCritical, []string{"red_circle"}
 		}
-		n.Message = "Lleva 30 minutos sin cambiar de estado."
+		n.Message = "It has not changed state for 30 minutes."
 	}
 	return n
 }
@@ -776,14 +784,14 @@ func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {
 	cfg.ArchivedAt = r.cfg.ArchivedAt
 	closeReason := ""
 	if cfg.Paused && !r.cfg.Paused {
-		// A paused monitor never checks, so it would never leave «down».
+		// A paused monitor never checks, so it would never leave "down".
 		closeReason = reasonPaused
 		if st.Status.Bad() {
 			st = NewState()
 		}
 	} else if cfg.Type != r.cfg.Type || cfg.Target != r.cfg.Target {
 		// What was down is no longer watched: its incident ends here, or it
-		// would stay open (the fresh state never transitions out of «down»).
+		// would stay open (the fresh state never transitions out of "down").
 		if st.Status.Bad() {
 			closeReason = reasonRetargeted
 		}
@@ -797,14 +805,14 @@ func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {
 }
 
 const (
-	reasonPaused     = "cerrada: el monitor se puso en pausa"
-	reasonArchived   = "cerrada: el monitor se archivó"
-	reasonDeleted    = "cerrada: el monitor se eliminó"
-	reasonRetargeted = "cerrada: el monitor cambió de destino"
+	reasonPaused     = "closed: the monitor was paused"
+	reasonArchived   = "closed: the monitor was archived"
+	reasonDeleted    = "closed: the monitor was deleted"
+	reasonRetargeted = "closed: the monitor changed target"
 )
 
 // closeIncidents ends a monitor's open incidents without a notice, recording
-// why. It never sends the «resuelta» message: the service did not recover, it
+// why. It never sends the "resolved" message: the service did not recover, it
 // just stopped being watched.
 func (e *Engine) closeIncidents(ctx context.Context, id int64, reason string) {
 	res, err := e.DB.ExecContext(ctx, `UPDATE incidents SET ended_at=?, end_reason=? WHERE monitor_id=? AND ended_at IS NULL`, time.Now().UnixMilli(), reason, id)
@@ -830,7 +838,7 @@ func (e *Engine) sweepOrphanIncidentsLocked(ctx context.Context, r *runner) {
 	}
 	e.closeIncidents(ctx, r.cfg.ID, reason)
 	if r.state.Status.Bad() {
-		// Otherwise resuming would «recover» an incident that no longer exists.
+		// Otherwise resuming would "recover" an incident that no longer exists.
 		r.state = NewState()
 		b, _ := json.Marshal(r.state)
 		e.DB.ExecContext(ctx, `UPDATE monitors SET state=? WHERE id=?`, string(b), r.cfg.ID)
@@ -932,7 +940,7 @@ func (e *Engine) SetArchived(ctx context.Context, id int64, archived bool) (View
 	return e.insert(ctx, cfg, token, st)
 }
 
-// CheckNow runs a check immediately (for the «comprobar ahora» button).
+// CheckNow runs a check immediately (for the "check now" button).
 func (e *Engine) CheckNow(ctx context.Context, id int64) (Heartbeat, error) {
 	cfg, _, ok := e.Snapshot(id)
 	if !ok {
@@ -965,9 +973,9 @@ func (e *Engine) Push(token, status, msg string, ping *float64) error {
 	if id == 0 {
 		return ErrUnknownToken
 	}
-	o := Observation{At: time.Now(), Outcome: OutcomeOK, LatencyMs: ping, Message: "Aviso push recibido"}
+	o := Observation{At: time.Now(), Outcome: OutcomeOK, LatencyMs: ping, Message: "Push notice received"}
 	if strings.EqualFold(status, "down") {
-		o.Outcome, o.Message = OutcomeFail, "El servicio informa de un fallo"
+		o.Outcome, o.Message = OutcomeFail, "The service reports a failure"
 	}
 	if msg != "" {
 		if len(msg) > 200 {
@@ -1199,7 +1207,7 @@ func (e *Engine) Destinations() []outbound.Destination {
 	var out []outbound.Destination
 	for h, names := range byHost {
 		sort.Strings(names)
-		out = append(out, outbound.Destination{ID: "uptime:" + h, Destination: h, Purpose: "Comprobar " + strings.Join(names, ", "), Module: "uptime", Enabled: true})
+		out = append(out, outbound.Destination{ID: "uptime:" + h, Destination: h, Purpose: "Check " + strings.Join(names, ", "), Module: "uptime", Enabled: true})
 	}
 	return out
 }

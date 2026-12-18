@@ -95,9 +95,9 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 		var p pendingErr
 		if errors.As(err, &p) {
-			a.Log.Warn("el hub aún no ha aprobado esta máquina; apruébala en Farranest (Revisar)", "huella", a.State.Fingerprint())
+			a.Log.Warn("the hub has not approved this machine yet; approve it in Farranest (Review)", "fingerprint", a.State.Fingerprint())
 		} else if err != nil {
-			a.Log.Warn("sin conexión con el hub", "err", err)
+			a.Log.Warn("no connection to the hub", "err", err)
 		}
 		var wait time.Duration
 		wait, backoff = retry(backoff, accepted, err)
@@ -130,7 +130,7 @@ func retry(backoff time.Duration, accepted bool, err error) (wait, next time.Dur
 
 type pendingErr struct{ msg string }
 
-func (p pendingErr) Error() string { return "pendiente de aprobación: " + p.msg }
+func (p pendingErr) Error() string { return "pending approval: " + p.msg }
 
 func (a *Agent) transport(ctx context.Context) (agentproto.Transport, bool, error) {
 	if a.Cfg.Socket != "" {
@@ -146,7 +146,7 @@ func (a *Agent) transport(ctx context.Context) (agentproto.Transport, bool, erro
 		}
 	}
 	if a.Cfg.Hub == "" {
-		return nil, false, errors.New("agent.yml no dice dónde está el hub (hub:) y no hay socket local")
+		return nil, false, errors.New("agent.yml does not say where the hub is (hub:) and there is no local socket")
 	}
 	u := strings.TrimRight(a.Cfg.Hub, "/") + "/api/v1/agent/ws"
 	u = strings.Replace(strings.Replace(u, "https://", "wss://", 1), "http://", "ws://", 1)
@@ -178,7 +178,7 @@ func (a *Agent) once(ctx context.Context) (accepted bool, err error) {
 		token = a.Cfg.Token
 	}
 	if pin == nil && !local && token == "" {
-		return false, errors.New("sin clave del hub fijada ni token de alta: vuelve a instalar con el comando que da Farranest")
+		return false, errors.New("no pinned hub key or enrolment token: reinstall with the command Farranest gives you")
 	}
 	inv := a.inventory()
 	inv.Local = local
@@ -197,15 +197,15 @@ func (a *Agent) once(ctx context.Context) (accepted bool, err error) {
 	case "pending":
 		return false, pendingErr{st.Message}
 	default:
-		return false, fmt.Errorf("el hub rechaza esta máquina: %s", st.Message)
+		return false, fmt.Errorf("the hub rejects this machine: %s", st.Message)
 	}
 	if a.State.HubKey == "" || !a.State.Enrolled {
 		a.State.HubKey, a.State.Enrolled = agentproto.EncodeKey(sess.PeerKey), true
 		if err := a.State.Save(a.Cfg.StateDir); err != nil {
-			a.Log.Warn("no se pudo guardar la identidad", "err", err)
+			a.Log.Warn("could not save the identity", "err", err)
 		}
 	}
-	a.Log.Info("conectado al hub", "local", local, "maquina", st.Machine)
+	a.Log.Info("connected to the hub", "local", local, "machine", st.Machine)
 	a.mu.Lock()
 	a.sess, a.streams, a.reportCt = sess, map[string]context.CancelFunc{}, st.Containers
 	a.smartSent, a.jobsSent, a.pkgsSent = 0, 0, 0
@@ -226,7 +226,7 @@ func (a *Agent) send(m agentproto.Message) error {
 	s := a.sess
 	a.mu.Unlock()
 	if s == nil {
-		return errors.New("sin sesión")
+		return errors.New("no session")
 	}
 	return s.SendMsg(m)
 }
@@ -386,20 +386,20 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		reply(r)
 	}
 	if !agentproto.Commands[m.Name] {
-		res(nil, errors.New("unknown_command: el agente no tiene la orden «"+m.Name+"»"))
+		res(nil, fmt.Errorf("unknown_command: the agent has no command '%s'", m.Name))
 		return
 	}
-	a.Log.Info("orden del hub", "orden", m.Name)
+	a.Log.Info("hub command", "command", m.Name)
 	switch m.Name {
 	case "containers.start", "containers.stop", "containers.restart":
 		var args agentproto.ContainerArgs
 		json.Unmarshal(m.Data, &args)
 		if !containerRef.MatchString(args.Container) {
-			res(nil, errors.New("nombre de contenedor no válido"))
+			res(nil, errors.New("invalid container name"))
 			return
 		}
 		if a.Ops == nil {
-			res(nil, errors.New("esta máquina no permite actuar sobre contenedores (docker.actions vacío en agent.yml)"))
+			res(nil, errors.New("this machine does not allow acting on containers (docker.actions is empty in agent.yml)"))
 			return
 		}
 		c, cancel := context.WithTimeout(ctx, 90*time.Second)
@@ -407,7 +407,7 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		res(nil, a.Ops.Action(c, args.Container, strings.TrimPrefix(m.Name, "containers.")))
 	case "containers.stats":
 		if a.Docker == nil {
-			res(nil, errors.New("esta máquina no informa de contenedores"))
+			res(nil, errors.New("this machine does not report containers"))
 			return
 		}
 		c, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -417,7 +417,7 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		var args agentproto.ContainerArgs
 		json.Unmarshal(m.Data, &args)
 		if !containerRef.MatchString(args.Container) || a.Docker == nil {
-			res(nil, errors.New("contenedor no válido o sin acceso a Docker"))
+			res(nil, errors.New("invalid container or no access to Docker"))
 			return
 		}
 		lines := min(max(args.Lines, 1), 2000)
@@ -473,7 +473,7 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		var args agentproto.JobArgs
 		json.Unmarshal(m.Data, &args)
 		if a.Jobs == nil {
-			res(nil, errors.New("esta máquina no informa de tareas programadas"))
+			res(nil, errors.New("this machine does not report scheduled tasks"))
 			return
 		}
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -484,7 +484,7 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		var args agentproto.UnitArgs
 		json.Unmarshal(m.Data, &args)
 		if a.Tasks == nil {
-			res(nil, errors.New("las tareas de Farranest solo existen en Linux"))
+			res(nil, errors.New("Farranest tasks only exist on Linux"))
 			return
 		}
 		res(Inspect(a.Cfg, "", args.Unit))
@@ -496,7 +496,7 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		var args agentproto.TasksApplyArgs
 		json.Unmarshal(m.Data, &args)
 		if a.Tasks == nil {
-			res(nil, errors.New("las tareas de Farranest solo existen en Linux"))
+			res(nil, errors.New("Farranest tasks only exist on Linux"))
 			return
 		}
 		c, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -529,7 +529,7 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		a.mu.Unlock()
 		watched = watched || (a.Jobs != nil && a.Jobs.Watches(args.Unit))
 		if !ValidUnit(args.Unit) || !watched {
-			res(nil, errors.New("esa unidad no está entre las que vigila este agente (units.match)"))
+			res(nil, errors.New("that unit is not among those this agent watches (units.match)"))
 			return
 		}
 		if !args.Follow {

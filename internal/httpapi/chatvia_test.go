@@ -9,7 +9,7 @@ import (
 )
 
 // A person acting through the in-panel chat keeps their own scopes and the
-// audit says it came from the chat (ARCHITECTURE.md, «Fase 6»).
+// audit says it came from the chat (ARCHITECTURE.md).
 func TestChatViaActorAndPersonOnlyCSRF(t *testing.T) {
 	var seen caller.Caller
 	c := newServerWith(t, func(ctx context.Context, s *Server) {

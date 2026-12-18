@@ -7,7 +7,7 @@ import (
 )
 
 // While `docker compose up` recreates a service it renames the old container
-// to «<12 hex>_<name>» for a moment. Farranest gave that name its own monitor on
+// to "<12 hex>_<name>" for a moment. Farranest gave that name its own monitor on
 // the first update with hands.
 func TestComposeRecreating(t *testing.T) {
 	proj := "homeassistant"

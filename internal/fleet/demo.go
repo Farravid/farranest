@@ -52,8 +52,8 @@ func (f *Fleet) PutDemoMachine(ctx context.Context, d DemoMachine) (int64, error
 			f.ensureThresholds(ctx, m.id, d.Latest.Disks, d.Latest.GPUs, d.Latest.CPU.TempC != nil)
 		}
 	case "pending":
-		f.Review.NeedsApproval(ctx, "machine", m.id, "¿Confiar en "+m.name+"?",
-			fmt.Sprintf("Un agente sin token de alta quiere enviar datos y aceptar órdenes de contenedores y servicios. Sistema: %s %s. Huella: %s. Apruébalo solo si reconoces la máquina.", d.OSVersion, d.Arch, d.Fingerprint),
+		f.Review.NeedsApproval(ctx, "machine", m.id, fmt.Sprintf("Trust %s?", m.name),
+			fmt.Sprintf("An agent without a sign-up token wants to send data and accept container and service commands. System: %s %s. Fingerprint: %s. Approve it only if you recognise the machine.", d.OSVersion, d.Arch, d.Fingerprint),
 			review.NewAction("machine", map[string]int64{"machineId": m.id}))
 	}
 	return m.id, nil

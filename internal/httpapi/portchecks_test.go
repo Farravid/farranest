@@ -118,9 +118,9 @@ func TestDockerChecksOnNonWebPortCorrected(t *testing.T) {
 	for _, e := range list {
 		s, _ := e["summary"].(string)
 		switch {
-		case e["actor"] == "sistema" && e["action"] == "monitor.update" && strings.Contains(s, "192.168.1.10:80") && strings.Contains(s, "no es de una web"):
+		case e["actor"] == "sistema" && e["action"] == "monitor.update" && strings.Contains(s, "192.168.1.10:80") && strings.Contains(s, "not a web port"):
 			fixed++
-		case e["actor"] == "sistema" && e["action"] == "monitor.archive" && strings.Contains(s, "el puerto 53 no es de una web"):
+		case e["actor"] == "sistema" && e["action"] == "monitor.archive" && strings.Contains(s, "port 53 is not a web port"):
 			archived++
 		}
 	}

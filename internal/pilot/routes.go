@@ -14,6 +14,7 @@ import (
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/settings"
 )
 
@@ -29,19 +30,19 @@ type Route struct {
 func (p *Pilot) Routes() []Route {
 	return []Route{
 		{Method: "GET", Path: "/api/v1/pilot", Scope: "read", OperationID: "pilotStatus", Response: "PilotStatus",
-			Summary: "Estado y política del piloto automático", Handler: p.hStatus},
+			Summary: "Autopilot status and policy", Handler: p.hStatus},
 		{Method: "PUT", Path: "/api/v1/pilot", Scope: "admin", PersonOnly: true, OperationID: "pilotPut", Request: "PilotSettingsInput", Response: "PilotStatus",
-			Summary: "Cambia la política del piloto (solo una persona desde la web: ni claves de API, ni MCP, ni la IA)", Handler: p.hPut},
+			Summary: "Changes the pilot's policy (only a person from the web: no API keys, no MCP, no AI)", Handler: p.hPut},
 		{Method: "GET", Path: "/api/v1/pilot/actions", Scope: "read", OperationID: "pilotActions", Response: "[]PilotAction",
-			Summary: "Lo que ha hecho y propuesto el piloto, lo más reciente primero (state, action, limit)", Handler: p.hActions},
+			Summary: "What the pilot did and proposed, newest first (state, action, limit)", Handler: p.hActions},
 		{Method: "POST", Path: "/api/v1/pilot/actions/{id}/undo", Scope: "admin", OperationID: "pilotUndo", Response: "PilotAction",
-			Summary: "Deshace una acción del piloto", Handler: p.hUndo},
+			Summary: "Undoes a pilot action", Handler: p.hUndo},
 		{Method: "POST", Path: "/api/v1/pilot/run", Scope: "admin", OperationID: "pilotRun", Response: "Object",
-			Summary: "Repasa ahora qué hay que hacer", Handler: p.hRun},
+			Summary: "Looks now for what needs doing", Handler: p.hRun},
 		{Method: "GET", Path: "/api/v1/pilot/digest", Scope: "read", OperationID: "pilotDigest", Response: "PilotDigest",
-			Summary: "El resumen del día o de la semana (period: day o week)", Handler: p.hDigest},
+			Summary: "The daily or weekly summary (period: day or week)", Handler: p.hDigest},
 		{Method: "POST", Path: "/api/v1/pilot/digest/send", Scope: "admin", OperationID: "pilotDigestSend", Response: "Object",
-			Summary: "Manda ahora el resumen por ntfy y el webhook", Handler: p.hDigestSend},
+			Summary: "Sends the summary now through ntfy and the webhook", Handler: p.hDigestSend},
 	}
 }
 
@@ -134,7 +135,7 @@ func (p *Pilot) ApplyInput(cur settings.Pilot, in settingsInput) (settings.Pilot
 	}
 	if in.MaxPerHour != nil {
 		if *in.MaxPerHour < 1 || *in.MaxPerHour > 100 {
-			return cur, errors.New("el tope por hora va de 1 a 100")
+			return cur, errors.New("the hourly cap goes from 1 to 100")
 		}
 		next.MaxPerHour = *in.MaxPerHour
 	}
@@ -147,13 +148,13 @@ func (p *Pilot) ApplyInput(cur settings.Pilot, in settingsInput) (settings.Pilot
 	for id, mode := range in.Policies {
 		h := p.handler(id)
 		if h == nil {
-			return cur, fmt.Errorf("acción desconocida: %s", id)
+			return cur, fmt.Errorf("unknown action: %s", id)
 		}
 		if mode != "auto" && mode != "ask" && mode != "never" {
-			return cur, fmt.Errorf("modo no válido para %s: %s", id, mode)
+			return cur, fmt.Errorf("invalid mode for %s: %s", id, mode)
 		}
 		if mode == "auto" && h.Locked != "" {
-			return cur, fmt.Errorf("%s no puede ser automático: %s", h.Title, h.Locked)
+			return cur, fmt.Errorf("%s cannot be automatic: %s", h.Title, h.Locked)
 		}
 		next.Policies[id] = mode
 	}
@@ -166,13 +167,13 @@ func (p *Pilot) ApplyInput(cur settings.Pilot, in settingsInput) (settings.Pilot
 		}
 		if d.At != nil {
 			if !hhmm.MatchString(*d.At) {
-				return cur, errors.New("la hora del resumen va en formato HH:MM")
+				return cur, errors.New("the summary time goes in HH:MM format")
 			}
 			next.Digest.At = *d.At
 		}
 		if d.Weekday != nil {
 			if *d.Weekday < 1 || *d.Weekday > 7 {
-				return cur, errors.New("el día del resumen semanal va de 1 (lunes) a 7 (domingo)")
+				return cur, errors.New("the weekly summary day goes from 1 (Monday) to 7 (Sunday)")
 			}
 			next.Digest.Weekday = *d.Weekday
 		}
@@ -184,16 +185,16 @@ func (p *Pilot) ApplyInput(cur settings.Pilot, in settingsInput) (settings.Pilot
 // pilot's limit and nothing automatic may move it.
 func (p *Pilot) hPut(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 	if c.Kind != "user" {
-		writeErr(w, 403, "person_only", "Solo una persona puede cambiar el piloto, desde la web")
+		writeErr(w, 403, "person_only", "Only a person can change the pilot, from the web")
 		return
 	}
 	var in settingsInput
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
-		writeErr(w, 400, "bad_request", "El cuerpo no es JSON válido")
+		writeErr(w, 400, "bad_request", "The body is not valid JSON")
 		return
 	}
 	if p.Update == nil {
-		writeErr(w, 503, "unavailable", "No se pueden guardar los ajustes")
+		writeErr(w, 503, "unavailable", "The settings cannot be saved")
 		return
 	}
 	var verr error
@@ -215,9 +216,9 @@ func (p *Pilot) hPut(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 		return
 	}
 	if p.Audit != nil {
-		what := "Cambió la política del piloto"
+		what := "Changed the pilot's policy"
 		if in.Paused != nil {
-			what = map[bool]string{true: "Pausó el piloto automático", false: "Reanudó el piloto automático"}[*in.Paused]
+			what = map[bool]string{true: "Paused the autopilot", false: "Resumed the autopilot"}[*in.Paused]
 		}
 		p.Audit.Record(r.Context(), c.Actor, "settings.pilot", "settings:pilot", what, auditRestore(prev))
 	}
@@ -244,10 +245,10 @@ func (p *Pilot) hUndo(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 	}
 	switch err := p.UndoAction(r.Context(), id, c.Actor); {
 	case errors.Is(err, sql.ErrNoRows):
-		writeErr(w, 404, "not_found", "Esa acción no existe")
+		writeErr(w, 404, "not_found", "That action does not exist")
 		return
 	case errors.Is(err, ErrNotUndoable):
-		writeErr(w, 409, "not_undoable", "Esta acción no se puede deshacer (o ya está deshecha)")
+		writeErr(w, 409, "not_undoable", "This action cannot be undone (or is already undone)")
 		return
 	case err != nil:
 		writeErr(w, 502, "undo_failed", err.Error())
@@ -263,7 +264,7 @@ func (p *Pilot) hRun(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 }
 
 func (p *Pilot) hDigest(w http.ResponseWriter, r *http.Request, c caller.Caller) {
-	writeJSON(w, 200, p.BuildDigest(r.Context(), r.URL.Query().Get("period")))
+	writeJSON(w, 200, p.BuildDigest(r.Context(), r.URL.Query().Get("period"), l10n.Lang(r)))
 }
 
 func (p *Pilot) hDigestSend(w http.ResponseWriter, r *http.Request, c caller.Caller) {

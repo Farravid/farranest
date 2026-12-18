@@ -58,7 +58,7 @@ func Scan(ctx context.Context, cfg agentproto.ScanConfig) agentproto.ScanResult 
 	for _, cidr := range subnets {
 		_, sn, err := net.ParseCIDR(cidr)
 		if err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("Subred no válida: %s", cidr))
+			res.Errors = append(res.Errors, fmt.Sprintf("Invalid subnet: %s", cidr))
 			continue
 		}
 		inSubnets = append(inSubnets, sn)
@@ -85,7 +85,7 @@ func Scan(ctx context.Context, cfg agentproto.ScanConfig) agentproto.ScanResult 
 					rawWarned = true
 				}
 			default:
-				res.Errors = append(res.Errors, fmt.Sprintf("ARP en %s: %v", cidr, err))
+				res.Errors = append(res.Errors, fmt.Sprintf("ARP on %s: %v", cidr, err))
 			}
 		}
 		// Ping what ARP didn't cover: routed subnets, or everything when ARP
@@ -101,7 +101,7 @@ func Scan(ctx context.Context, cfg agentproto.ScanConfig) agentproto.ScanResult 
 		}
 		rtts, err := pingAll(ctx, targets, timeout)
 		if err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("Ping en %s: %v", cidr, err))
+			res.Errors = append(res.Errors, fmt.Sprintf("Ping on %s: %v", cidr, err))
 		}
 		for ip, d := range rtts {
 			obs.Ping[ip] = d
@@ -114,7 +114,7 @@ func Scan(ctx context.Context, cfg agentproto.ScanConfig) agentproto.ScanResult 
 			}
 		}
 	} else {
-		res.Errors = append(res.Errors, "Tabla de vecinos: "+err.Error())
+		res.Errors = append(res.Errors, fmt.Sprintf("Neighbour table: %v", err))
 	}
 
 	var ips []string
@@ -134,7 +134,7 @@ func Scan(ctx context.Context, cfg agentproto.ScanConfig) agentproto.ScanResult 
 		res.Devices = devs
 	}
 	if noMAC > 0 {
-		res.Errors = append(res.Errors, fmt.Sprintf("%d equipos responden a ping pero no se vio su MAC (subred enrutada, o sin barrido ARP): no se pueden identificar.", noMAC))
+		res.Errors = append(res.Errors, fmt.Sprintf("%d hosts answer ping but their MAC was not seen (routed subnet, or no ARP sweep): they cannot be identified.", noMAC))
 	}
 	res.EndedAt = time.Now().UnixMilli()
 	return res

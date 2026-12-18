@@ -28,12 +28,12 @@ func readFixture(t *testing.T, name string) []byte {
 func TestClassifyJob(t *testing.T) {
 	cfg := &Config{}
 	for _, c := range []struct{ svc, desc, kind, tool string }{
-		{"backup-photos.service", "Copia restic de la fototeca", "backup", "restic"},
-		{"snapshot-atlas.service", "Snapshot diario de atlas", "backup", "snapshot"},
-		{"host-settings-backup.service", "Config del host a PBS", "backup", "script"},
+		{"backup-photos.service", "Restic backup of the photo library", "backup", "restic"},
+		{"snapshot-atlas.service", "Daily snapshot of atlas", "backup", "snapshot"},
+		{"host-settings-backup.service", "Host settings to the backup server", "backup", "script"},
 		// The name says update even though the description says snapshot.
-		{"upgrade-vm@201.service", "Actualizar VM 201 con snapshot y vuelta atras", "update", "script"},
-		{"upgrade-nas.service", "Actualizar el mini PC", "update", "script"},
+		{"upgrade-vm@201.service", "Update VM 201 with snapshot and rollback", "update", "script"},
+		{"upgrade-nas.service", "Upgrade the NAS", "update", "script"},
 		{"apt-daily-upgrade.service", "Daily apt upgrade and clean activities", "update", "apt"},
 		{"apt-daily.service", "Daily apt download activities", "", ""},
 		{"dpkg-db-backup.service", "Daily dpkg database backup service", "", ""},
@@ -41,10 +41,10 @@ func TestClassifyJob(t *testing.T) {
 		{"pve-daily-update.service", "Daily PVE download activities", "", ""},
 		{"e2scrub_all.service", "Online ext4 Metadata Check for All Filesystems", "", ""},
 		{"kuma-push.service", "Pushes status to Uptime Kuma", "", ""},
-		{"nightly.service", "Copia de seguridad de las fotos al NAS", "backup", "script"},
-		// «Copia» alone is any copy: these two of atlas are not backups.
-		{"beets-import.service", "Importa los álbumes nuevos a la biblioteca de música", "", ""},
-		{"feeds-refresh.service", "Copia ficheros nuevos de Nextcloud (carpetas vigiladas) a consume/ de Paperless", "", ""},
+		{"nightly.service", "Backup of the photos to the NAS", "backup", "script"},
+		// A bare "copy" is any copy: these two of atlas are not backups.
+		{"beets-import.service", "Imports new albums into the music library", "", ""},
+		{"feeds-refresh.service", "Refreshes the news feeds", "", ""},
 	} {
 		kind := classifyJob(cfg, c.svc, c.desc)
 		if kind != c.kind {
@@ -57,7 +57,7 @@ func TestClassifyJob(t *testing.T) {
 	cfg.Jobs.Ignore = []string{"backup-*"}
 	cfg.Jobs.Backup = []string{"kuma-push.service"}
 	if classifyJob(cfg, "backup-photos.service", "backup") != "" || classifyJob(cfg, "kuma-push.service", "") != "backup" {
-		t.Error("agent.yml no manda sobre las palabras")
+		t.Error("agent.yml does not take precedence over the words")
 	}
 }
 
@@ -69,15 +69,15 @@ func TestJournalRunsFromRealJournal(t *testing.T) {
 		t.Fatalf("%d runs, want 3: %+v", len(runs), runs)
 	}
 	f := runs[0]
-	if f.Result != "failed" || !strings.HasPrefix(f.Message, "exit-code: ") || !strings.Contains(f.Message, "fallaron: rclone:cloud") {
-		t.Errorf("la del 29 nov debería fallar con su última línea: %+v", f)
+	if f.Result != "failed" || !strings.HasPrefix(f.Message, "exit-code: ") || !strings.Contains(f.Message, "failed: rclone:cloud") {
+		t.Errorf("the Nov 29 run should fail with its last line: %+v", f)
 	}
 	if d := time.Duration(f.End-f.Start) * time.Millisecond; d < time.Minute || d > 3*time.Minute {
-		t.Errorf("duración del fallo %v, el journal dice ~2 min", d)
+		t.Errorf("failure duration %v, the journal says ~2 min", d)
 	}
 	ok := runs[1]
 	if ok.Result != "ok" || ok.Message != "" || ok.Restic == nil {
-		t.Fatalf("la del 30 nov fue bien: %+v", ok)
+		t.Fatalf("the Nov 30 run succeeded: %+v", ok)
 	}
 	// Two repositories (cloud and local): snapshots and added bytes add up,
 	// files and processed bytes are the same data twice.
@@ -89,7 +89,7 @@ func TestJournalRunsFromRealJournal(t *testing.T) {
 		t.Errorf("restic %+v, want %+v", *ok.Restic, want)
 	}
 	if runs[2].Result != "ok" || runs[2].Restic.Snapshots != 2 {
-		t.Errorf("la del 1 dic: %+v", runs[2])
+		t.Errorf("the Dec 1 run: %+v", runs[2])
 	}
 }
 
@@ -108,7 +108,7 @@ func TestJournalIncrementalReadMatchesFull(t *testing.T) {
 		}
 		for i := range a {
 			if a[i].Result != b[i].Result || a[i].End != b[i].End || (a[i].Restic == nil) != (b[i].Restic == nil) || (a[i].Restic != nil && *a[i].Restic != *b[i].Restic) {
-				t.Fatalf("corte %d, ejecución %d: %+v frente a %+v", cut, i, a[i], b[i])
+				t.Fatalf("cut %d, run %d: %+v vs %+v", cut, i, a[i], b[i])
 			}
 		}
 	}
@@ -123,10 +123,10 @@ func TestJournalRunningAndUnfinished(t *testing.T) {
 	u.read(data)
 	runs := u.runs(timerInfo{ActiveState: "activating", Invocation: "aaa"})
 	if len(runs) != 2 || runs[1].Result != "running" || runs[1].End != 0 {
-		t.Fatalf("la actual debería estar en marcha: %+v", runs)
+		t.Fatalf("the current one should be running: %+v", runs)
 	}
-	if runs[0].Result != "failed" || !strings.Contains(runs[0].Message, "No llegó a terminar") {
-		t.Errorf("una sin final que no es la actual no terminó: %+v", runs[0])
+	if runs[0].Result != "failed" || !strings.Contains(runs[0].Message, "It did not finish") {
+		t.Errorf("a run with no end that is not the current one did not finish: %+v", runs[0])
 	}
 }
 
@@ -152,11 +152,11 @@ func TestParseUPID(t *testing.T) {
 	}
 	act, ok := parseTaskLine("UPID:atlas:000EC090:00AAA3D2:6B0E2A27:vzdump:201:root@pam: 1 6B0E2B87 OK")
 	if !ok || act.running || act.status != "OK" || act.end.Unix() != 0x6B0E2B87 {
-		t.Errorf("línea de active: %+v", act)
+		t.Errorf("active line: %+v", act)
 	}
 	run, ok := parseTaskLine("UPID:atlas:000EC090:00AAA3D2:6B0E2A27:vzdump:201:root@pam:")
 	if !ok || !run.running {
-		t.Errorf("sin final está en marcha: %+v", run)
+		t.Errorf("with no end it is running: %+v", run)
 	}
 }
 
@@ -206,11 +206,11 @@ func TestPVEAndPBSFromRealTaskLogs(t *testing.T) {
 		by[jb.ID] = jb
 	}
 	vz, ok := by["vzdump:201"]
-	if !ok || vz.Title != "Copia de la VM 201 a pbs-main (vzdump)" || vz.Schedule != "01:05" || vz.Kind != "backup" || vz.Source != "pve" {
+	if !ok || vz.Title != "Backup of VM 201 to pbs-main (vzdump)" || vz.Schedule != "01:05" || vz.Kind != "backup" || vz.Source != "pve" {
 		t.Fatalf("vzdump: %+v", vz)
 	}
 	if len(vz.Runs) != 63 {
-		t.Errorf("%d copias de vzdump, el índice tiene 63 en 90 días", len(vz.Runs))
+		t.Errorf("%d vzdump backups, the index has 63 in 90 days", len(vz.Runs))
 	}
 	var failed []agentproto.JobRun
 	for _, x := range vz.Runs {
@@ -219,7 +219,7 @@ func TestPVEAndPBSFromRealTaskLogs(t *testing.T) {
 		}
 	}
 	if len(failed) != 2 || failed[1].Message != "job errors" || failed[1].Start != 0x6B04E2CC*1000 {
-		t.Errorf("fallaron dos (la última el 24 nov): %+v", failed)
+		t.Errorf("two failed (the last on Nov 24): %+v", failed)
 	}
 	for id, want := range map[string]struct {
 		schedule string
@@ -235,7 +235,7 @@ func TestPVEAndPBSFromRealTaskLogs(t *testing.T) {
 		}
 	}
 	if len(r.Jobs) != 4 {
-		t.Errorf("%d tareas; las copias por grupo de PBS no son tareas propias", len(r.Jobs))
+		t.Errorf("%d jobs; PBS per-group backups are not jobs of their own", len(r.Jobs))
 	}
 	if len(r.Stores) != 1 {
 		t.Fatalf("datastores: %+v", r.Stores)
@@ -263,7 +263,7 @@ func TestTaskStillListedButGone(t *testing.T) {
 	alive, _ := parseTaskLine("UPID:atlas:00000007:00AAA3D2:6B0E2A27:vzdump:201:root@pam:")
 	gone, _ := parseTaskLine("UPID:atlas:00000008:00AAA3D2:6B0E2A27:vzdump:201:root@pam:")
 	if j.taskRun(alive).Result != "running" || j.taskRun(gone).Result != "failed" {
-		t.Error("una tarea sin final solo está en marcha si su proceso existe")
+		t.Error("a job with no end is running only if its process exists")
 	}
 	w, _ := parseTaskLine("UPID:atlas:00000008:00AAA3D2:6B0E2A27:vzdump:201:root@pam: 6B0E2B87 WARNINGS: 1")
 	if r := j.taskRun(w); r.Result != "warning" || r.Message != "WARNINGS: 1" {
@@ -278,7 +278,7 @@ func TestSystemdJobsAndRunCommand(t *testing.T) {
 	j := &Jobs{Cfg: cfg, Root: t.TempDir(), Now: func() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) },
 		Timers: func(context.Context) ([]timerInfo, error) {
 			return []timerInfo{
-				{Timer: "backup-photos.timer", Service: "backup-photos.service", Description: "Copia restic de la fototeca", Schedule: "*-*-* 01:50:00", Next: 1, ActiveState: "inactive"},
+				{Timer: "backup-photos.timer", Service: "backup-photos.service", Description: "Restic backup of the photo library", Schedule: "*-*-* 01:25:00", Next: 1, ActiveState: "inactive"},
 				{Timer: "kuma-push.timer", Service: "kuma-push.service", Description: "Pushes to Kuma"},
 				{Timer: "apt-daily.timer", Service: "apt-daily.service", Description: "Daily apt download activities"},
 			}, nil
@@ -286,7 +286,7 @@ func TestSystemdJobsAndRunCommand(t *testing.T) {
 		Journal: func(_ context.Context, args ...string) ([]byte, error) {
 			last := args[len(args)-1]
 			if args[len(args)-2] != "backup-photos.service" {
-				t.Errorf("argumentos de journalctl: %v", args)
+				t.Errorf("journalctl arguments: %v", args)
 			}
 			if strings.HasPrefix(last, "--after-cursor=") {
 				if last != "--after-cursor=s=abc;i=1" {
@@ -295,7 +295,7 @@ func TestSystemdJobsAndRunCommand(t *testing.T) {
 				return nil, nil // nothing new since the last read
 			}
 			if !strings.HasPrefix(last, "--since=@") {
-				t.Errorf("la primera lectura va por --since: %v", args)
+				t.Errorf("the first read uses --since: %v", args)
 			}
 			return append(readFixture(t, "jobs/journal-backup-photos.json"), []byte(`{"__CURSOR":"s=abc;i=1","MESSAGE":"x"}`+"\n")...), nil
 		},
@@ -307,18 +307,18 @@ func TestSystemdJobsAndRunCommand(t *testing.T) {
 		t.Fatalf("%+v", r.Jobs)
 	}
 	if !j.Watches("backup-photos.service") || j.Watches("kuma-push.service") {
-		t.Error("las unidades de las tareas cuentan como vigiladas, las demás no")
+		t.Error("the task units count as watched, the others do not")
 	}
 	j.publish(j.Collect(context.Background()))
 	if _, v2 := j.Latest(); v2 != v {
-		t.Error("sin cambios no hay versión nueva (no se reenvía)")
+		t.Error("with no changes there is no new version (it is not resent)")
 	}
 	if err := j.Start(context.Background(), "systemd:backup-photos.service"); err != nil || started != "backup-photos.service" {
 		t.Errorf("lanzar: %v %q", err, started)
 	}
 	cfg.Jobs.Runnable = nil
 	if err := j.Start(context.Background(), "systemd:backup-photos.service"); err != ErrNotRunnable {
-		t.Errorf("sin jobs.runnable no se lanza: %v", err)
+		t.Errorf("without jobs.runnable it is not started: %v", err)
 	}
 }
 
@@ -336,7 +336,7 @@ func TestFailureReasonSkipsCleanup(t *testing.T) {
 	for _, id := range []string{"a", "b"} {
 		line(id, `"MESSAGE_ID":"7d4958e842da4a758f6c1cdc7b36dcc5","_PID":"1"`)
 	}
-	script("a", "[2026-09-29 04:37:26] NO PASA: apt_ok=si, fallos: seafile.home.arpa(307)")
+	script("a", "[2026-09-29 04:37:26] FAILED: apt_ok=yes, failures: seafile.home.arpa(307)")
 	script("a", "  WARNING: You have not turned on protection against thin pools running out of space.")
 	script("a", "<root@pam> end task UPID:atlas:001D4F7D:0C160172:6ABB2469:qmstart:201:root@pam: OK")
 	script("b", "rc=3")
@@ -350,7 +350,7 @@ func TestFailureReasonSkipsCleanup(t *testing.T) {
 	for _, r := range runs {
 		msgs[r.ID] = r.Message
 	}
-	if msgs["a"] != "exit-code: [2026-09-29 04:37:26] NO PASA: apt_ok=si, fallos: seafile.home.arpa(307)" || msgs["b"] != "exit-code: rc=3" {
+	if msgs["a"] != "exit-code: [2026-09-29 04:37:26] FAILED: apt_ok=yes, failures: seafile.home.arpa(307)" || msgs["b"] != "exit-code: rc=3" {
 		t.Errorf("%q", msgs)
 	}
 }

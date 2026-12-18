@@ -1,0 +1,169 @@
+package l10n
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func testCatalog(t *testing.T) *Catalog {
+	t.Helper()
+	c, err := NewCatalog(map[string]string{
+		"Certificate expires in %d days":    "El certificado caduca en %d días",
+		"Certificate expires in 1 day":      "El certificado caduca en 1 día",
+		"Update of %s failed: %v":           "Falló la actualización de %s: %v",
+		"%s moved from %s to %s":            "%[1]s pasó de %[3]s a %[2]s",
+		"No monitors to silence":            "Sin monitores que silenciar",
+		"Merged":                            "Fusionado",
+		"Docker no longer has container %q": "Docker ya no tiene el contenedor %q",
+		"Restarted %s":                      "Reiniciado %s",
+		"Restarted %s twice":                "Reiniciado %s dos veces",
+		"Disk at %.1f%%":                    "Disco al %.1f %%",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestTranslate(t *testing.T) {
+	c := testCatalog(t)
+	cases := []struct{ lang, in, want string }{
+		{"es", "Certificate expires in 14 days", "El certificado caduca en 14 días"},
+		{"es", "Certificate expires in 1 day", "El certificado caduca en 1 día"},
+		{"en", "Certificate expires in 14 days", "Certificate expires in 14 days"},
+		// Rows written before the server spoke English come back in the asked language.
+		{"en", "El certificado caduca en 3 días", "Certificate expires in 3 days"},
+		{"es", "El certificado caduca en 3 días", "El certificado caduca en 3 días"},
+		// Captured arguments are translated too: wrapped errors.
+		{"es", "Update of grafana failed: No monitors to silence", "Falló la actualización de grafana: Sin monitores que silenciar"},
+		// Spanish word order through explicit argument indexes, both ways.
+		{"es", "nas moved from up to down", "nas pasó de down a up"},
+		{"en", "nas pasó de down a up", "nas moved from up to down"},
+		{"es", "Merged", "Fusionado"},
+		{"es", `Docker no longer has container "web"`, `Docker ya no tiene el contenedor "web"`},
+		// The entry with more literal text wins.
+		{"es", "Restarted web twice", "Reiniciado web dos veces"},
+		{"es", "Restarted web", "Reiniciado web"},
+		{"es", "Disk at 91.5%", "Disco al 91.5 %"},
+		{"es", "Merged; Restarted web · Disk at 3%", "Fusionado; Reiniciado web · Disco al 3 %"},
+		// Data that is not a message stays as it is.
+		{"es", "merged", "merged"},
+		{"es", "grafana", "grafana"},
+		{"es", "", ""},
+		{"fr", "Merged", "Merged"},
+	}
+	for _, tc := range cases {
+		if got := c.Translate(tc.lang, tc.in); got != tc.want {
+			t.Errorf("Translate(%q, %q) = %q, want %q", tc.lang, tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestNewCatalogRejectsBadEntries(t *testing.T) {
+	for _, m := range []map[string]string{
+		{"%s: %s": "%s: %s"},             // no literal text: would match anything
+		{"down": "caído"},                // a lowercase word looks like an enum value
+		{"Up %s": "Arriba %s %s"},        // argument count differs
+		{"Moved %s to %s": "%[3]s a %s"}, // index out of range
+	} {
+		if _, err := NewCatalog(m); err == nil {
+			t.Errorf("NewCatalog(%v) accepted a bad entry", m)
+		}
+	}
+}
+
+func TestMiddlewareJSON(t *testing.T) {
+	c := testCatalog(t)
+	h := c.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Content-Length", "999")
+		w.Write([]byte(`{"title":"Merged","status":"merged","n":12345678901234567890,"items":[{"msg":"Certificate expires in 2 days"}]}` + "\n"))
+	}))
+	req := httptest.NewRequest("GET", "/api/v1/x", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: "es"})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	for _, want := range []string{`"title":"Fusionado"`, `"status":"merged"`, `12345678901234567890`, `"msg":"El certificado caduca en 2 días"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body %s lacks %s", body, want)
+		}
+	}
+	if cl := rec.Header().Get("Content-Length"); cl == "999" {
+		t.Errorf("stale Content-Length kept")
+	}
+}
+
+func TestMiddlewareSSE(t *testing.T) {
+	c := testCatalog(t)
+	h := c.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte("event: update\ndata: {\"step\":\"Merged\"}\n\n"))
+		w.(http.Flusher).Flush()
+	}))
+	req := httptest.NewRequest("GET", "/api/v1/events", nil)
+	req.Header.Set("Accept-Language", "es-ES,es;q=0.9")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if got := rec.Body.String(); got != "event: update\ndata: {\"step\":\"Fusionado\"}\n\n" {
+		t.Errorf("SSE body = %q", got)
+	}
+	if !rec.Flushed {
+		t.Error("Flush did not reach the client")
+	}
+}
+
+func TestMiddlewareLeavesOtherContent(t *testing.T) {
+	c := testCatalog(t)
+	h := c.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		w.Write([]byte("Merged"))
+	}))
+	req := httptest.NewRequest("GET", "/install.sh", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: "es"})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Body.String() != "Merged" {
+		t.Errorf("plain text was rewritten: %q", rec.Body.String())
+	}
+}
+
+func TestLang(t *testing.T) {
+	for _, tc := range []struct{ cookie, accept, want string }{
+		{"", "", "en"},
+		{"es", "", "es"},
+		{"en", "es-ES", "en"},
+		{"", "es-ES,es;q=0.9", "es"},
+		{"", "fr-FR,es;q=0.5", "en"},
+		{"xx", "", "en"},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		if tc.cookie != "" {
+			r.AddCookie(&http.Cookie{Name: CookieName, Value: tc.cookie})
+		}
+		if tc.accept != "" {
+			r.Header.Set("Accept-Language", tc.accept)
+		}
+		if got := Lang(r); got != tc.want {
+			t.Errorf("Lang(cookie=%q, accept=%q) = %q, want %q", tc.cookie, tc.accept, got, tc.want)
+		}
+	}
+}
+
+func TestDefaultCatalog(t *testing.T) {
+	Default()
+}
+
+func TestMonitorNames(t *testing.T) {
+	for in, want := range map[string]string{
+		"atlas · disk /srv > 90 %":                "atlas · disco /srv > 90 %",
+		"atlas · disk WDC WD80EFZZ-68BTXN0 (sda)": "atlas · disco WDC WD80EFZZ-68BTXN0 (sda)",
+		"atlas · systemd units":                   "atlas · unidades de systemd",
+	} {
+		if got := Translate(ES, in); got != want {
+			t.Errorf("Translate(es, %q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -268,7 +268,7 @@ func (c *Client) Action(ctx context.Context, id, action string) error {
 	switch action {
 	case "start", "stop", "restart":
 	default:
-		return fmt.Errorf("docker: acción no permitida %q", action)
+		return fmt.Errorf("docker: action not allowed %q", action)
 	}
 	base, _ := c.client()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/containers/"+url.PathEscape(id)+"/"+action+"?t=20", nil)
@@ -413,7 +413,7 @@ func (c *Client) Prune(ctx context.Context, what string) (*PruneResult, error) {
 	case "builder":
 		path = "/build/prune"
 	default:
-		return nil, fmt.Errorf("docker: solo se pueden podar «images» o «builder»")
+		return nil, errors.New("docker: only 'images' or 'builder' can be pruned")
 	}
 	base, _ := c.client()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, nil)

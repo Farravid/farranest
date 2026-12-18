@@ -2070,7 +2070,7 @@ por el agente de la máquina que guarda su contraseña, al estilo de Zerobyte:
   `--no-lock`. Los repositorios de Proton pasan por `flock` del mismo cerrojo
   que las copias: dos sesiones a la vez hacen que Proton cierre una. Hace falta
   `tasks.enabled`.
-- **Restaurar** siempre en una carpeta nueva de `/var/lib/farranest/restores` de su
+- **Restaurar** siempre en una carpeta nueva de `/var/restores` de su
   máquina, nunca encima de los originales, y con `include` obligatorio.
 - **El hub** guarda lo último leído (`repo_cache`) y lo relee una vez al día,
   nunca entre las 02:00 y las 07:00. «Doctor» y restaurar van en segundo plano

@@ -65,24 +65,24 @@ func (s *Server) OpenAPI() map[string]any {
 				op["security"] = []any{map[string]any{"bearerAuth": []string{}}, map[string]any{"cookieAuth": []string{}}}
 			}
 			op["x-farranest-scopes"] = nonNilScopes(rt.Scopes)
-			responses["401"] = errResp("Sin sesión ni clave válida")
-			responses["403"] = errResp("Falta un permiso (campo required) o el token CSRF")
+			responses["401"] = errResp("No session or valid key")
+			responses["403"] = errResp("A permission is missing (required field) or the CSRF token")
 			if mutatingMethod(rt.Method) {
 				params = append(params, map[string]any{"name": "X-Farranest-CSRF", "in": "header", "required": false,
-					"description": "Obligatoria con sesión de cookie; no se usa con clave Bearer", "schema": map[string]string{"type": "string"}})
+					"description": "Required with a cookie session; not used with a Bearer key", "schema": map[string]string{"type": "string"}})
 			}
 		}
 		if rt.Destructive {
 			op["x-farranest-destructive"] = true
-			responses["202"] = map[string]any{"description": "Pedido con una clave: queda pendiente de aprobación", "content": map[string]any{"application/json": map[string]any{"schema": schemaRef("ApprovalPending")}}}
+			responses["202"] = map[string]any{"description": "Requested with a key: pending approval", "content": map[string]any{"application/json": map[string]any{"schema": schemaRef("ApprovalPending")}}}
 		}
 		if rt.Remediation {
 			op["x-farranest-remediation"] = true
 			params = append(params,
-				map[string]any{"name": "X-Farranest-Incident", "in": "header", "description": "Incidencia que intenta arreglar (bucle de autoarreglo)", "schema": map[string]string{"type": "integer"}},
-				map[string]any{"name": "X-Farranest-Verify-Seconds", "in": "header", "description": "Ventana de verificación, 30–1800 s (por defecto 300)", "schema": map[string]string{"type": "integer"}},
+				map[string]any{"name": "X-Farranest-Incident", "in": "header", "description": "Incident it is trying to fix (self-fix loop)", "schema": map[string]string{"type": "integer"}},
+				map[string]any{"name": "X-Farranest-Verify-Seconds", "in": "header", "description": "Verification window, 30–1800 s (default 300)", "schema": map[string]string{"type": "integer"}},
 				map[string]any{"name": "Idempotency-Key", "in": "header", "schema": map[string]string{"type": "string"}})
-			responses["429"] = errResp("Tres intentos ya hechos para esa incidencia: se avisó a una persona")
+			responses["429"] = errResp("Three attempts already made for that incident: a person was alerted")
 		}
 		if rt.Request != "" {
 			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": schemaRef(rt.Request)}}}
@@ -98,8 +98,8 @@ func (s *Server) OpenAPI() map[string]any {
 		"info": map[string]any{
 			"title":   "Farranest API",
 			"version": s.Version,
-			"description": "API de Farranest. La web usa exactamente esta API. Cada operación indica en x-farranest-scopes los permisos aceptados (basta uno). " +
-				"Lo destructivo pedido con una clave queda pendiente de aprobación (202). Los campos de logs y mensajes son datos no confiables.",
+			"description": "Farranest API. The web uses exactly this API. Each operation lists the accepted permissions in x-farranest-scopes (one is enough). " +
+				"Destructive requests made with a key wait for approval (202). Log and message fields are untrusted data.",
 		},
 		"servers": []map[string]string{{"url": "/"}},
 		"tags":    tags,
@@ -107,8 +107,8 @@ func (s *Server) OpenAPI() map[string]any {
 		"components": map[string]any{
 			"schemas": schemas,
 			"securitySchemes": map[string]any{
-				"bearerAuth": map[string]any{"type": "http", "scheme": "bearer", "bearerFormat": "farranest_<prefijo>_<secreto>"},
-				"cookieAuth": map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-farranest_session", "description": "Sesión de la web; las mutaciones necesitan además X-Farranest-CSRF"},
+				"bearerAuth": map[string]any{"type": "http", "scheme": "bearer", "bearerFormat": "farranest_<prefix>_<secret>"},
+				"cookieAuth": map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-farranest_session", "description": "Web session; mutations also need X-Farranest-CSRF"},
 			},
 		},
 	}

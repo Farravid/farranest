@@ -96,7 +96,7 @@ func TestAdminKeyCannotActAsPerson(t *testing.T) {
 	c := newServer(t)
 	c.setup()
 	admin := c.newKey("n8n", []string{"read", "admin", "destructive"}, false)
-	pw := "una-clave-bastante-larga"
+	pw := "a-fairly-long-key"
 	for _, tc := range []struct {
 		method, path string
 		body         any

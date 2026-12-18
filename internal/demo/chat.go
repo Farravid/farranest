@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/farravid/farranest/internal/chat"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/llm"
 )
 
@@ -43,8 +45,8 @@ func (ChatProvider) Stream(ctx context.Context, r llm.Request, onText func(strin
 		avail[t.Name] = true
 	}
 	text, calls := chatPlan(q, results, avail, r.Tools == nil)
-	if avail["ping_farranest"] { // Ajustes → IA, «Probar»
-		text, calls = "Prueba.", []llm.ToolCall{newCall("ping_farranest", map[string]any{})}
+	if avail["ping_farranest"] { // Settings → AI, "Test"
+		text, calls = "Test.", []llm.ToolCall{newCall("ping_farranest", map[string]any{})}
 	}
 	words := strings.SplitAfter(text, " ")
 	for i, w := range words {
@@ -91,7 +93,7 @@ func lastTurn(msgs []llm.Msg) (string, []chatResult) {
 
 func normQ(s string) string {
 	s = strings.ToLower(s)
-	return strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u").Replace(s)
+	return strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u").Replace(s) // spanish:ok folds Spanish accents
 }
 
 func hasAny(s string, words ...string) bool {
@@ -117,13 +119,34 @@ func findResult(rs []chatResult, name string) *chatResult {
 	return nil
 }
 
-func noPermission(what string) string {
-	return "Con tu usuario no tengo permiso para " + what + ". Pídeselo a quien administra Farranest."
+// spanishQ: a question in Spanish. The scripted model answers in the
+// language it is asked in, as a real one does: it writes English and
+// translates each line with the l10n catalog.
+var spanishQ = regexp.MustCompile(`(?i)[áéíóúñ¿¡]|\b(qu[eé]|c[oó]mo|est[aá]n?|mis|hay|reinicia|dime|cu[aá]les|tengo|del?|las?|los)\b`) // spanish:ok detects a Spanish question
+
+// teller translates the scripted answers into the question's language.
+type teller func(string) string
+
+func tellerFor(question string) teller {
+	if spanishQ.MatchString(question) {
+		return func(s string) string { return l10n.Translate(l10n.ES, s) }
+	}
+	return func(s string) string { return s }
 }
 
-// plan decides the next step of the scripted conversation.
+// lines translates each line on its own: l10n translates whole messages.
+func (tr teller) lines(ls ...string) string {
+	for i, l := range ls {
+		ls[i] = tr(l)
+	}
+	return strings.Join(ls, "\n")
+}
+
+// plan decides the next step of the scripted conversation. The keywords
+// cover both languages the web speaks.
 func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool) (string, []llm.ToolCall) {
 	q := normQ(question)
+	tr := tellerFor(question)
 	need := func(names ...string) bool {
 		for _, n := range names {
 			if !avail[n] {
@@ -135,24 +158,24 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 	switch {
 	case hasAny(q, "reinici", "restart", "rearranca"):
 		if r := findResult(rs, "restart_container"); r != nil || last {
-			return restartAnswer(r), nil
+			return restartAnswer(tr, r), nil
 		}
 		if r := findResult(rs, "list_containers"); r != nil {
 			id, name := matchContainer(q, r.data)
 			if id == "" {
-				return "No encuentro ese contenedor. Dime su nombre tal como aparece en Máquinas (por ejemplo, immich-server).", nil
+				return tr("I can't find that container. Tell me its name as it appears in Machines (for example, immich-server)."), nil
 			}
 			if !need("restart_container") {
-				return noPermission("reiniciar contenedores"), nil
+				return tr("Your user doesn't let me restart containers. Ask whoever runs Farranest."), nil
 			}
-			return "He encontrado " + name + ". Te propongo reiniciarlo; Farranest abre antes una ventana de mantenimiento corta y comprueba después que queda sano. Confírmalo en la tarjeta.",
+			return tr(fmt.Sprintf("I found %s. I propose restarting it; Farranest first opens a short maintenance window and then checks that it comes back healthy. Confirm it on the card.", name)),
 				[]llm.ToolCall{newCall("restart_container", map[string]any{"container": id})}
 		}
-		return "Busco ese contenedor…", []llm.ToolCall{newCall("list_containers", map[string]any{})}
+		return tr("Looking for that container…"), []llm.ToolCall{newCall("list_containers", map[string]any{})}
 
 	case hasAny(q, "log"):
 		if r := findResult(rs, "container_logs"); r != nil || last {
-			return logsAnswer(r), nil
+			return logsAnswer(tr, r), nil
 		}
 		if r := findResult(rs, "list_containers"); r != nil {
 			id, name := matchContainer(q, r.data)
@@ -160,61 +183,61 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 				id, name = firstUnhealthy(r.data)
 			}
 			if id == "" {
-				return "¿De qué contenedor quieres ver los logs? Dime su nombre (por ejemplo, immich-server).", nil
+				return tr("Which container's logs do you want to see? Tell me its name (for example, immich-server)."), nil
 			}
 			if !need("container_logs") {
-				return noPermission("leer logs"), nil
+				return tr("Your user doesn't let me read logs. Ask whoever runs Farranest."), nil
 			}
-			return "Leo las últimas líneas de " + name + "…", []llm.ToolCall{newCall("container_logs", map[string]any{"container": id, "lines": 50})}
+			return tr(fmt.Sprintf("Reading the last lines of %s…", name)), []llm.ToolCall{newCall("container_logs", map[string]any{"container": id, "lines": 50})}
 		}
-		return "Busco el contenedor…", []llm.ToolCall{newCall("list_containers", map[string]any{})}
+		return tr("Looking for the container…"), []llm.ToolCall{newCall("list_containers", map[string]any{})}
 
-	case hasAny(q, "actualiz", "version", "riesgo", "update"):
+	case hasAny(q, "actualiz", "version", "riesgo", "update", "risk"):
 		if r := findResult(rs, "get_update"); r != nil {
-			return updateAnswer(r), nil
+			return updateAnswer(tr, r), nil
 		}
 		if r := findResult(rs, "list_updates"); r != nil {
-			return updatesAnswer(r), nil
+			return updatesAnswer(tr, r), nil
 		}
 		if r := findResult(rs, "list_containers"); r != nil {
 			if id, name := matchContainer(q, r.data); id != "" && !last {
-				return "Miro los detalles de la actualización de " + name + "…", []llm.ToolCall{newCall("get_update", map[string]any{"container": id})}
+				return tr(fmt.Sprintf("Looking at the details of the update for %s…", name)), []llm.ToolCall{newCall("get_update", map[string]any{"container": id})}
 			}
-			return "No encuentro ese contenedor. Dime su nombre tal como aparece en Actualizaciones.", nil
+			return tr("I can't find that container. Tell me its name as it appears in Updates."), nil
 		}
 		if last {
-			return "No he podido consultar las actualizaciones.", nil
+			return tr("I couldn't look at the updates."), nil
 		}
-		if hasAny(q, "riesgo", "explica", "seguro", "que cambia") {
-			return "Busco ese contenedor…", []llm.ToolCall{newCall("list_containers", map[string]any{})}
+		if hasAny(q, "riesgo", "explica", "seguro", "que cambia", "risk", "explain", "safe", "what changes") {
+			return tr("Looking for that container…"), []llm.ToolCall{newCall("list_containers", map[string]any{})}
 		}
-		return "Miro qué actualizaciones hay…", []llm.ToolCall{newCall("list_updates", map[string]any{})}
+		return tr("Checking which updates there are…"), []llm.ToolCall{newCall("list_updates", map[string]any{})}
 
-	case hasAny(q, "maquina", "gpu", "cpu", "temperatura", "memoria", "ram", "disco", "torre", "atlas", "portatil"):
+	case hasAny(q, "maquina", "machine", "gpu", "cpu", "temperatur", "memoria", "memory", "ram", "disco", "disk", "tower", "atlas", "laptop"):
 		if r := findResult(rs, "list_machines"); r != nil || last {
-			return machinesAnswer(r), nil
+			return machinesAnswer(tr, r), nil
 		}
-		return "Miro tus máquinas…", []llm.ToolCall{newCall("list_machines", map[string]any{})}
+		return tr("Looking at your machines…"), []llm.ToolCall{newCall("list_machines", map[string]any{})}
 
-	case hasAny(q, "incidencia", "caido", "cae", "falla", "fallo", "alerta", "problema", "roto", "error"):
+	case hasAny(q, "incidencia", "incident", "caido", "down", "cae", "falla", "fallo", "fail", "alerta", "alert", "problem", "roto", "broken", "error"):
 		if r := findResult(rs, "list_incidents"); r != nil || last {
-			return incidentsAnswer(r), nil
+			return incidentsAnswer(tr, r), nil
 		}
-		return "Miro las incidencias abiertas…", []llm.ToolCall{newCall("list_incidents", map[string]any{})}
+		return tr("Looking at the open incidents…"), []llm.ToolCall{newCall("list_incidents", map[string]any{})}
 
-	case hasAny(q, "estado", "servicio", "como va", "como esta", "resumen", "todo bien", "funciona", "hola"):
+	case hasAny(q, "estado", "status", "servicio", "service", "como va", "como esta", "how is", "how are", "resumen", "summary", "todo bien", "all good", "funciona", "working", "hola", "hello"): // spanish:ok keywords of a Spanish question
 		if s := findResult(rs, "uptime_summary"); s != nil || last {
-			return statusAnswer(s, findResult(rs, "list_services")), nil
+			return statusAnswer(tr, s, findResult(rs, "list_services")), nil
 		}
-		return "Echo un vistazo a tus servicios…", []llm.ToolCall{newCall("uptime_summary", map[string]any{}), newCall("list_services", map[string]any{})}
+		return tr("Taking a look at your services…"), []llm.ToolCall{newCall("uptime_summary", map[string]any{}), newCall("list_services", map[string]any{})}
 	}
-	return "Soy el asistente de Farranest (modo demo). Puedo:\n" +
-		"- contarte cómo están tus servicios y las incidencias abiertas;\n" +
-		"- mirar tus máquinas (CPU, memoria, temperatura, GPU);\n" +
-		"- leer los logs de un contenedor;\n" +
-		"- explicarte el riesgo de una actualización;\n" +
-		"- proponerte reiniciar un contenedor (siempre con tu confirmación).\n" +
-		"Prueba con «¿Cómo va todo?» o «Reinicia immich-server».", nil
+	return tr.lines("I'm the Farranest assistant (demo mode). I can:",
+		"- tell you how your services are doing and which incidents are open;",
+		"- look at your machines (CPU, memory, temperature, GPU);",
+		"- read a container's logs;",
+		"- explain the risk of an update;",
+		"- propose restarting a container (always with your confirmation).",
+		"Try \"How is everything?\" or \"Restart immich-server\"."), nil
 }
 
 func jitems(v any) []map[string]any {
@@ -243,7 +266,7 @@ func matchContainer(q string, data any) (string, string) {
 			return jstr(c, "id"), n
 		}
 	}
-	// «immich» → immich-server: a word that starts a name, the app before its database.
+	// "immich" → immich-server: a word that starts a name, the app before its database.
 	best := map[string]any(nil)
 	for _, w := range strings.FieldsFunc(q, func(r rune) bool { return !(r == '-' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9') }) {
 		if len(w) < 4 {
@@ -275,30 +298,34 @@ func firstUnhealthy(data any) (string, string) {
 	return "", ""
 }
 
-func restartAnswer(r *chatResult) string {
+func restartAnswer(tr teller, r *chatResult) string {
+	low := ""
+	if r != nil {
+		low = strings.ToLower(r.text)
+	}
 	switch {
 	case r == nil:
-		return "No he llegado a reiniciar nada."
-	case strings.Contains(r.text, "rechazado") || strings.Contains(r.text, "no lo confirmó"):
-		return "De acuerdo, no lo reinicio. Si quieres, miro antes sus logs."
-	case strings.Contains(r.text, "caducó"):
-		return "La confirmación caducó, así que no he hecho nada."
-	case strings.Contains(r.text, "Pendiente de aprobación"):
-		return "Queda pendiente de que una persona lo apruebe; no se ha hecho todavía."
+		return tr("I didn't get to restart anything.")
+	case strings.Contains(low, "rejected") || strings.Contains(low, "did not confirm"):
+		return tr("All right, I won't restart it. If you like, I'll look at its logs first.")
+	case strings.Contains(low, "expired"):
+		return tr("The confirmation expired, so I did nothing.")
+	case strings.Contains(low, "approval"):
+		return tr("It is waiting for a person to approve it; it hasn't been done yet.")
 	case strings.HasPrefix(r.text, "Error"):
-		return "No se ha podido reiniciar: " + r.text
+		return tr(fmt.Sprintf("It could not be restarted: %s", r.text))
 	}
 	if m, ok := r.data.(map[string]any); ok {
 		if v, ok := m["verified"].(bool); ok && !v {
-			return "Lo he reiniciado, pero todavía no responde sano. Vigílalo en Máquinas; si sigue así, mira sus logs."
+			return tr("I restarted it, but it doesn't answer healthy yet. Keep an eye on it in Machines; if it stays like this, look at its logs.")
 		}
 	}
-	return "Hecho: lo he reiniciado y Farranest ha comprobado que vuelve a estar sano."
+	return tr("Done: I restarted it and Farranest checked that it is healthy again.")
 }
 
-func logsAnswer(r *chatResult) string {
+func logsAnswer(tr teller, r *chatResult) string {
 	if r == nil || r.data == nil {
-		return "No he podido leer los logs."
+		return tr("I couldn't read the logs.")
 	}
 	m, _ := r.data.(map[string]any)
 	lines, _ := m["lines"].([]any)
@@ -310,21 +337,25 @@ func logsAnswer(r *chatResult) string {
 			bad = append(bad, t)
 		}
 	}
-	out := fmt.Sprintf("He leído las últimas %d líneas de %s.", len(lines), jstr(m, "container"))
+	read := tr(fmt.Sprintf("I read the last %d lines of %s.", len(lines), jstr(m, "container")))
 	if len(bad) == 0 {
-		return out + " No hay errores ni avisos: todo parece normal."
+		return read + " " + tr("There are no errors or warnings: everything looks normal.")
 	}
-	out += fmt.Sprintf(" Hay %d líneas de error o aviso; las más recientes:\n", len(bad))
+	head := tr(fmt.Sprintf("There are %d error or warning lines; the most recent:", len(bad)))
+	if len(bad) == 1 {
+		head = tr("There is 1 error or warning line:")
+	}
+	out := read + " " + head + "\n"
 	for _, b := range bad[max(len(bad)-3, 0):] {
-		out += "- " + b + "\n"
+		out += "- " + b + "\n" // log lines are data: never translated
 	}
-	return out + "Si ves algo raro, puedo proponerte reiniciarlo."
+	return out + tr("If you see something odd, I can propose restarting it.")
 }
 
-var chatStateWords = map[string]string{"available": "disponible", "waiting_age": "esperando a que la versión madure", "awaiting_approval": "espera tu aprobación",
-	"scheduled": "programada", "skipped": "saltada", "in_progress": "en curso", "failed": "falló", "rate_limited": "registro limitado", "error": "error"}
+var chatStateWords = map[string]string{"available": "available", "waiting_age": "waiting for the version to mature", "awaiting_approval": "awaiting your approval",
+	"scheduled": "scheduled", "skipped": "skipped", "in_progress": "in progress", "failed": "failed", "rate_limited": "registry rate-limited", "error": "error"}
 
-func updatesAnswer(r *chatResult) string {
+func updatesAnswer(tr teller, r *chatResult) string {
 	var lines []string
 	for _, it := range jitems(r.data) {
 		st := jstr(it, "state")
@@ -332,6 +363,7 @@ func updatesAnswer(r *chatResult) string {
 		if !ok {
 			continue
 		}
+		w = tr(w)
 		av, _ := it["available"].(map[string]any)
 		if av == nil {
 			lines = append(lines, fmt.Sprintf("- %s: %s (%s)", jstr(it, "name"), jstr(it, "currentTag"), w))
@@ -340,51 +372,60 @@ func updatesAnswer(r *chatResult) string {
 		lines = append(lines, fmt.Sprintf("- %s: %s → %s (%s, %s)", jstr(it, "name"), jstr(it, "currentTag"), jstr(av, "tag"), jstr(av, "change"), w))
 	}
 	if len(lines) == 0 {
-		return "Todo está al día: no hay actualizaciones pendientes."
+		return tr("Everything is up to date: no updates pending.")
 	}
-	return fmt.Sprintf("Hay %d actualizaciones a la vista:\n%s\nPregúntame por una para que te explique su riesgo.", len(lines), strings.Join(lines, "\n"))
+	head := tr(fmt.Sprintf("There are %d updates in sight:", len(lines)))
+	if len(lines) == 1 {
+		head = tr("There is 1 update in sight:")
+	}
+	return head + "\n" + strings.Join(lines, "\n") + "\n" + tr("Ask me about one and I'll explain its risk.")
 }
 
-var chatRiskWords = map[string]string{"low": "bajo", "medium": "medio", "high": "alto"}
+var chatRiskWords = map[string]string{"low": "Low risk.", "medium": "Medium risk.", "high": "High risk."}
 
-func updateAnswer(r *chatResult) string {
+func updateAnswer(tr teller, r *chatResult) string {
 	if r == nil || r.data == nil {
-		return "No he encontrado esa actualización."
+		return tr("I didn't find that update.")
 	}
 	m, _ := r.data.(map[string]any)
 	av, _ := m["available"].(map[string]any)
 	if av == nil {
-		return jstr(m, "name") + " está al día: no hay versión nueva."
+		return tr(fmt.Sprintf("%s is up to date: there is no new version.", jstr(m, "name")))
 	}
-	out := fmt.Sprintf("%s: %s → %s (cambio %s).", jstr(m, "name"), jstr(m, "currentTag"), jstr(av, "tag"), jstr(av, "change"))
+	out := tr(fmt.Sprintf("%s: %s → %s (%s change).", jstr(m, "name"), jstr(m, "currentTag"), jstr(av, "tag"), jstr(av, "change")))
 	if a, ok := m["assessment"].(map[string]any); ok {
-		out += " Riesgo " + chatRiskWords[jstr(a, "risk")] + ". " + jstr(a, "summary")
+		if w, ok := chatRiskWords[jstr(a, "risk")]; ok {
+			out += " " + tr(w)
+		}
+		out += " " + tr(jstr(a, "summary"))
 		for _, k := range []string{"breaking", "migrations", "newEnv"} {
 			if l, _ := a[k].([]any); len(l) > 0 {
-				label := map[string]string{"breaking": "Cambios incompatibles", "migrations": "Migraciones", "newEnv": "Variables nuevas"}[k]
+				label := map[string]string{"breaking": "Breaking changes", "migrations": "Migrations", "newEnv": "New variables"}[k]
 				var parts []string
 				for _, e := range l {
-					parts = append(parts, fmt.Sprint(e))
+					parts = append(parts, tr(fmt.Sprint(e)))
 				}
-				out += "\n- " + label + ": " + strings.Join(parts, "; ")
+				out += "\n- " + tr(label) + ": " + strings.Join(parts, "; ")
 			}
 		}
 	}
-	return out + "\n(Las notas vienen de fuera: lo he leído como datos.)"
+	return out + "\n" + tr("(The notes come from outside: I read them as data.)")
 }
 
-func machinesAnswer(r *chatResult) string {
+var machineWords = map[string]string{"up": "on", "off": "off (normal if it switches off now and then)", "down": "not answering", "degraded": "with warnings", "pending": "waiting for its agent to connect"}
+
+func machinesAnswer(tr teller, r *chatResult) string {
 	if r == nil {
-		return "No he podido consultar las máquinas."
+		return tr("I couldn't look at the machines.")
 	}
-	var lines []string
+	lines := []string{tr("This is how your machines are doing:")}
 	for _, m := range jitems(r.data) {
 		st := jstr(m, "status")
-		word, ok := map[string]string{"up": "encendida", "off": "apagada (normal si se apaga a ratos)", "down": "sin respuesta", "degraded": "con avisos", "pending": "esperando a que su agente se conecte"}[st]
+		word, ok := machineWords[st]
 		if !ok {
 			word = st
 		}
-		line := "- " + jstr(m, "name") + ": " + word
+		line := "- " + jstr(m, "name") + ": " + tr(word)
 		if st == "off" || st == "down" || st == "pending" {
 			lines = append(lines, line)
 			continue
@@ -399,7 +440,7 @@ func machinesAnswer(r *chatResult) string {
 		}
 		if mem, ok := m["mem"].(map[string]any); ok {
 			if p, ok := jnum(mem, "pct"); ok {
-				line += fmt.Sprintf(", memoria %d %%", int(math.Round(p)))
+				line += ", " + tr(fmt.Sprintf("memory %d %%", int(math.Round(p))))
 			}
 		}
 		for _, g := range jitems(m["gpus"]) {
@@ -409,53 +450,57 @@ func machinesAnswer(r *chatResult) string {
 		}
 		lines = append(lines, line)
 	}
-	return "Así están tus máquinas:\n" + strings.Join(lines, "\n")
+	return strings.Join(lines, "\n")
 }
 
-func incidentsAnswer(r *chatResult) string {
+func incidentsAnswer(tr teller, r *chatResult) string {
 	if r == nil {
-		return "No he podido consultar las incidencias."
+		return tr("I couldn't look at the incidents.")
 	}
 	var lines []string
 	for _, it := range jitems(r.data) {
 		if it["endedAt"] != nil {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("- %s (%s): %s", jstr(it, "monitorName"), map[string]string{"down": "caído", "degraded": "degradado"}[jstr(it, "status")], jstr(it, "message")))
+		state := map[string]string{"down": "Down", "degraded": "Degraded"}[jstr(it, "status")]
+		lines = append(lines, fmt.Sprintf("- %s (%s): %s", jstr(it, "monitorName"), tr(state), tr(jstr(it, "message"))))
 	}
-	if len(lines) == 0 {
-		return "No hay incidencias abiertas. Todo en orden."
+	switch len(lines) {
+	case 0:
+		return tr("There are no open incidents. All in order.")
+	case 1:
+		return tr("There is 1 open incident:") + "\n" + lines[0]
 	}
-	return fmt.Sprintf("Hay %d incidencias abiertas:\n%s", len(lines), strings.Join(lines, "\n"))
+	return tr(fmt.Sprintf("There are %d open incidents:", len(lines))) + "\n" + strings.Join(lines, "\n")
 }
 
-func statusAnswer(sum, svcs *chatResult) string {
+func statusAnswer(tr teller, sum, svcs *chatResult) string {
 	if sum == nil {
-		return "No he podido consultar el estado."
+		return tr("I couldn't look at the status.")
 	}
 	m, _ := sum.data.(map[string]any)
 	n := func(k string) int { f, _ := jnum(m, k); return int(f) }
-	plural := func(k, one, many string) string {
+	count := func(k, one, many string) string {
 		if n(k) == 1 {
-			return "1 " + one
+			return one
 		}
-		return fmt.Sprintf("%d %s", n(k), many)
+		return fmt.Sprintf(many, n(k))
 	}
-	out := fmt.Sprintf("De tus %d monitores, %s, %s y %s. Hay %s.", n("total"),
-		plural("up", "va bien", "van bien"), plural("degraded", "va lento o limitado", "van lentos o limitados"),
-		plural("down", "está caído", "están caídos"), plural("incidentsOpen", "incidencia abierta", "incidencias abiertas"))
+	out := tr(fmt.Sprintf("Of your %d monitors: %s, %s, %s. %s.", n("total"),
+		count("up", "1 is fine", "%d are fine"), count("degraded", "1 is slow or limited", "%d are slow or limited"),
+		count("down", "1 is down", "%d are down"), count("incidentsOpen", "1 incident is open", "%d incidents are open")))
 	if svcs != nil {
 		var bad []string
 		for _, s := range jitems(svcs.data) {
 			switch jstr(s, "status") {
 			case "down":
-				bad = append(bad, "- "+jstr(s, "name")+": caído")
+				bad = append(bad, "- "+jstr(s, "name")+": "+tr("Down"))
 			case "degraded":
-				bad = append(bad, "- "+jstr(s, "name")+": degradado")
+				bad = append(bad, "- "+jstr(s, "name")+": "+tr("Degraded"))
 			}
 		}
 		if len(bad) > 0 {
-			out += "\nLo que necesita atención en Inicio:\n" + strings.Join(bad, "\n")
+			out += "\n" + tr("What needs attention on Home:") + "\n" + strings.Join(bad, "\n")
 		}
 	}
 	return out

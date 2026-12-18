@@ -19,7 +19,7 @@ import (
 	"github.com/farravid/farranest/internal/settings"
 )
 
-// The AI agents' profiles (ARCHITECTURE.md, «Agentes y perfiles»): what each
+// The AI agents' profiles (ARCHITECTURE.md): what each
 // agent does, its modes, its model, its autonomy, its criterio and what it
 // did lately. A person's session changes them directly; an API key (an
 // outside agent, or Farranest's own through MCP) asks, and a person approves,
@@ -27,17 +27,17 @@ import (
 
 func (s *Server) agentRoutes() []Route {
 	return []Route{
-		r("GET", "/agents", "Agentes de IA", "agentsList", "Los agentes de IA de Farranest: qué hacen, sus modos, su modelo, su autonomía y un resumen de su actividad", "read").with(s.agentsList).io("", "[]Agent"),
-		r("GET", "/agents/{id}", "Agentes de IA", "agentsGet", "Un agente con el contrato fijo de cada modo, su criterio (el actual y el original), sus versiones y su actividad reciente con las correcciones", "read").with(s.agentsGet).io("", "AgentDetail"),
-		r("GET", "/agents/{id}/activity", "Agentes de IA", "agentsActivity", "Las últimas llamadas de un agente y las correcciones de las personas, la más nueva primero (?limit=, 50 por defecto)", "read").with(s.agentsActivity).io("", "[]AgentActivity"),
-		r("GET", "/agent-calls/{id}", "Agentes de IA", "agentCall", "Lo que dijo y leyó una llamada de un agente (id de su actividad): el mensaje de entrada sin el prompt de sistema, cada herramienta con su resultado y la respuesta final. Se guarda 30 días. Son datos no confiables", "logs").with(s.agentCall).io("", "AgentCall"),
-		r("GET", "/agents/{id}/versions/{version}", "Agentes de IA", "agentsVersion", "Una versión guardada de un agente, con su criterio (0: el original)", "read").with(s.agentsVersion).io("", "AgentVersion"),
-		r("PUT", "/agents/{id}", "Agentes de IA", "agentsUpdate", "Cambia el criterio, el modelo o la autonomía de un agente (con una clave, espera aprobación)", "admin").with(s.agentsUpdate).io("AgentInput", "AgentDetail"),
-		r("POST", "/agents/{id}/versions/{version}/restore", "Agentes de IA", "agentsRestore", "Vuelve a una versión guardada de un agente (con una clave, espera aprobación)", "admin").with(s.agentsRestore).io("Object", "AgentDetail"),
+		r("GET", "/agents", "AI agents", "agentsList", "Farranest's AI agents: what they do, their modes, model, autonomy and a summary of their activity", "read").with(s.agentsList).io("", "[]Agent"),
+		r("GET", "/agents/{id}", "AI agents", "agentsGet", "An agent with the fixed contract of each mode, its criterion (current and original), its versions and its recent activity with corrections", "read").with(s.agentsGet).io("", "AgentDetail"),
+		r("GET", "/agents/{id}/activity", "AI agents", "agentsActivity", "An agent's latest calls and people's corrections, newest first (?limit=, 50 by default)", "read").with(s.agentsActivity).io("", "[]AgentActivity"),
+		r("GET", "/agent-calls/{id}", "AI agents", "agentCall", "What an agent call said and read (id from its activity): the input message without the system prompt, each tool with its result and the final answer. Kept for 30 days. Untrusted data", "logs").with(s.agentCall).io("", "AgentCall"),
+		r("GET", "/agents/{id}/versions/{version}", "AI agents", "agentsVersion", "A saved version of an agent, with its criterion (0: the original)", "read").with(s.agentsVersion).io("", "AgentVersion"),
+		r("PUT", "/agents/{id}", "AI agents", "agentsUpdate", "Changes an agent's criterion, model or autonomy (with a key, waits for approval)", "admin").with(s.agentsUpdate).io("AgentInput", "AgentDetail"),
+		r("POST", "/agents/{id}/versions/{version}/restore", "AI agents", "agentsRestore", "Goes back to a saved version of an agent (with a key, waits for approval)", "admin").with(s.agentsRestore).io("Object", "AgentDetail"),
 	}
 }
 
-// agentModelView is the connection of Ajustes › IA an agent uses.
+// agentModelView is the connection of Settings › AI an agent uses.
 type agentModelView struct {
 	Enabled bool `json:"enabled"`
 	// Connection is its id (nil: there is no connection yet).
@@ -75,7 +75,7 @@ type agentActsView struct {
 	// Actions are the pilot's action ids its effects become.
 	Actions []string `json:"actions"`
 	// Braked: its last automatic actions failed in a row, so it proposes
-	// until a person puts it back in «automatico» (nil: it isn't).
+	// until a person puts it back in "automatico" (nil: it isn't).
 	BrakedSince *time.Time `json:"brakedSince"`
 }
 
@@ -138,16 +138,16 @@ const recentActivity = 20
 // modelLabel says which connection a version uses, for a person.
 func modelLabel(ai settings.AI, m *perfiles.Model) string {
 	if m == nil {
-		return "conexión predeterminada"
+		return "default connection"
 	}
 	name := m.Conn
 	if c, ok := ai.Conn(m.Conn); ok {
 		name = c.Name
 	}
 	if m.Model != "" {
-		return "«" + name + "» · " + m.Model
+		return fmt.Sprintf("\"%s\" · %s", name, m.Model)
 	}
-	return "«" + name + "»"
+	return fmt.Sprintf("\"%s\"", name)
 }
 
 func sameModel(a, b *perfiles.Model) bool {
@@ -242,9 +242,9 @@ func (s *Server) agentErr(w http.ResponseWriter, err error) {
 	var fe *fieldErr
 	switch {
 	case errors.Is(err, perfiles.ErrUnknown):
-		writeErr(w, 404, "unknown_agent", "No hay ningún agente con ese id")
+		writeErr(w, 404, "unknown_agent", "No agent has that id")
 	case errors.Is(err, perfiles.ErrNoVersion):
-		writeErr(w, 404, "unknown_version", "Ese agente no tiene esa versión")
+		writeErr(w, 404, "unknown_version", "That agent has no such version")
 	case errors.As(err, &inv):
 		writeErr(w, 400, "invalid_agent_change", inv.Msg)
 	case errors.As(err, &fe):
@@ -262,9 +262,9 @@ func agentProfile(w http.ResponseWriter, r *http.Request) (perfiles.Profile, boo
 	switch {
 	case ok:
 	case perfiles.Renamed[id] != "":
-		writeErr(w, 404, "unknown_agent", "Ese agente ahora es parte de «"+perfiles.Renamed[id]+"»")
+		writeErr(w, 404, "unknown_agent", fmt.Sprintf("That agent is now part of \"%s\"", perfiles.Renamed[id]))
 	default:
-		writeErr(w, 404, "unknown_agent", "No hay ningún agente con ese id")
+		writeErr(w, 404, "unknown_agent", "No agent has that id")
 	}
 	return p, ok
 }
@@ -299,7 +299,7 @@ func (s *Server) agentsActivity(w http.ResponseWriter, r *http.Request, c *req) 
 	if v := r.URL.Query().Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 500 {
-			writeErr(w, 400, "bad_limit", "limit va de 1 a 500")
+			writeErr(w, 400, "bad_limit", "limit goes from 1 to 500")
 			return
 		}
 		limit = n
@@ -320,7 +320,7 @@ func (s *Server) agentCall(w http.ResponseWriter, r *http.Request, c *req) {
 	call, err := s.Agents.Call(r.Context(), id)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		writeErr(w, 404, "unknown_call", "No hay texto guardado de esa llamada (solo 30 días, y no todas lo tienen)")
+		writeErr(w, 404, "unknown_call", "No text is stored for that call (only 30 days, and not every call has it)")
 	case err != nil:
 		s.agentErr(w, err)
 	default:
@@ -364,7 +364,7 @@ type agentInput struct {
 	// Original: the criterio goes back to the one in the binary.
 	Original bool `json:"original"`
 	// Model: null is the default connection; an object, a connection of
-	// Ajustes › IA and maybe another model on it.
+	// Settings › AI and maybe another model on it.
 	Model json.RawMessage `json:"model"`
 	// Autonomy: automatico | propone | nunca, only for an agent that acts.
 	// It is the pilot's policy of its actions: it changes that policy, not
@@ -387,7 +387,7 @@ type agentState struct {
 	model    *perfiles.Model
 	budget   int
 	autonomy string
-	// setAutonomy: the person chose it (so «automatico» lifts a brake).
+	// setAutonomy: the person chose it (so "automatico" lifts a brake).
 	setAutonomy bool
 }
 
@@ -408,12 +408,12 @@ func (s *Server) agentNext(id string, in agentInput) (agentState, error) {
 	case in.Criterio != nil:
 		st.criterio = strings.TrimSpace(*in.Criterio)
 		if st.criterio == "" {
-			return st, perfiles.ErrInvalid{Msg: "El criterio no puede quedar vacío; para volver al de Farranest usa «Volver al original»"}
+			return st, perfiles.ErrInvalid{Msg: "The criterion cannot be empty; to go back to Farranest's, use \"Back to original\""}
 		}
 	}
 	if in.Autonomy != nil {
 		if st.autonomy == "" {
-			return st, perfiles.ErrInvalid{Msg: "Este agente no actúa, así que no tiene autonomía"}
+			return st, perfiles.ErrInvalid{Msg: "This agent does not act, so it has no autonomy"}
 		}
 		st.autonomy, st.setAutonomy = *in.Autonomy, true
 	}
@@ -421,22 +421,22 @@ func (s *Server) agentNext(id string, in agentInput) (agentState, error) {
 		st.budget = *in.Budget
 	}
 	if len(in.Note) > 500 {
-		return st, perfiles.ErrInvalid{Msg: "La nota no puede pasar de 500 caracteres"}
+		return st, perfiles.ErrInvalid{Msg: "The note cannot be longer than 500 characters"}
 	}
 	ai := s.Settings.Get().AI
 	if len(in.Model) > 0 {
 		// No server and no key here: those belong to the connection, which
-		// only a person writes in Ajustes › IA.
+		// only a person writes in Settings › AI.
 		dec := json.NewDecoder(bytes.NewReader(in.Model))
 		dec.DisallowUnknownFields()
 		var mi *agentModelInput
 		if err := dec.Decode(&mi); err != nil {
-			return st, perfiles.ErrInvalid{Msg: "El agente elige una conexión de Ajustes › IA: {\"connection\": id, \"model\": opcional}. El servidor y la clave son de la conexión"}
+			return st, perfiles.ErrInvalid{Msg: "The agent picks a connection from Settings › AI: {\"connection\": id, \"model\": optional}. The server and key belong to the connection"}
 		}
 		st.model = nil
 		if mi != nil && (mi.Connection != "" || mi.Model != "") {
 			if mi.Connection == "" {
-				return st, perfiles.ErrInvalid{Msg: "Para cambiar el modelo, elige también la conexión"}
+				return st, perfiles.ErrInvalid{Msg: "To change the model, also choose the connection"}
 			}
 			m := &perfiles.Model{Conn: mi.Connection, Model: strings.TrimSpace(mi.Model)}
 			if c, ok := ai.Conn(m.Conn); ok && m.Model == c.Model {
@@ -462,28 +462,36 @@ func (s *Server) agentNext(id string, in agentInput) (agentState, error) {
 
 // agentChange says in a line what changes from cur (with autonomy curAu)
 // to next.
+// joinChanges chains the parts so the catalog can translate each in turn.
+func joinChanges(parts []string) string {
+	if len(parts) == 1 {
+		return parts[0]
+	}
+	return fmt.Sprintf("%s; also %s", parts[0], joinChanges(parts[1:]))
+}
+
 func agentChange(ai settings.AI, p perfiles.Profile, cur perfiles.Version, curAu string, next agentState) string {
 	var parts []string
 	switch {
 	case next.criterio == cur.Criterio:
 	case next.criterio == "":
-		parts = append(parts, "criterio original")
+		parts = append(parts, "original criterion")
 	default:
-		parts = append(parts, "criterio nuevo")
+		parts = append(parts, "new criterion")
 	}
 	if !sameModel(cur.Model, next.model) {
-		parts = append(parts, "IA "+modelLabel(ai, next.model))
+		parts = append(parts, fmt.Sprintf("AI connection %s", modelLabel(ai, next.model)))
 	}
 	if next.autonomy != curAu {
-		parts = append(parts, "autonomía «"+next.autonomy+"» (política del piloto de "+strings.Join(p.Actions, ", ")+")")
+		parts = append(parts, fmt.Sprintf("autonomy \"%s\" (pilot policy of %s)", next.autonomy, strings.Join(p.Actions, ", ")))
 	}
 	if next.budget != cur.Budget {
-		parts = append(parts, "presupuesto "+budgetLabel(next.budget))
+		parts = append(parts, fmt.Sprintf("budget %s", budgetLabel(next.budget)))
 	}
 	if len(parts) == 0 {
-		parts = append(parts, "sin cambios")
+		parts = append(parts, "no changes")
 	}
-	return "agente «" + p.Title + "»: " + strings.Join(parts, ", ")
+	return fmt.Sprintf("agent \"%s\": %s", p.Title, joinChanges(parts))
 }
 
 func (s *Server) agentsUpdate(w http.ResponseWriter, r *http.Request, c *req) {
@@ -497,7 +505,7 @@ func (s *Server) agentsUpdate(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	// A key waits for a person whatever it changes: a criterio, a
-	// connection, or the autonomy («automatico» never without a person).
+	// connection, or the autonomy ("automatico" never without a person).
 	needsPerson := c.Key != nil && !c.approved
 	next, err := s.agentNext(p.ID, in)
 	if err != nil {
@@ -535,7 +543,7 @@ func (s *Server) agentsRestore(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if err := perfiles.CheckModel(s.Settings.Get().AI, v.Model); err != nil {
-		s.agentErr(w, perfiles.ErrInvalid{Msg: "Esa versión usaba una conexión de IA que ya no existe"})
+		s.agentErr(w, perfiles.ErrInvalid{Msg: "That version used an AI connection that no longer exists"})
 		return
 	}
 	if c.Key != nil && !c.approved {
@@ -545,7 +553,7 @@ func (s *Server) agentsRestore(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	note := in.Note
 	if note == "" {
-		note = fmt.Sprintf("Vuelta a la versión %d", n)
+		note = fmt.Sprintf("Back to version %d", n)
 	}
 	// A version doesn't carry the autonomy: that is the pilot's policy now.
 	s.agentSave(w, r, c, p, agentState{criterio: v.Criterio, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p)}, note)
@@ -568,9 +576,9 @@ func (s *Server) agentSave(w http.ResponseWriter, r *http.Request, c *req, p per
 			s.agentErr(w, err)
 			return
 		}
-		summary := fmt.Sprintf("Cambia el %s (versión %d)", change, v.Version)
+		summary := fmt.Sprintf("Changes %s (version %d)", change, v.Version)
 		if v.Note != "" {
-			summary += ". Motivo: " + v.Note
+			summary = fmt.Sprintf("Changes %s (version %d). Reason: %s", change, v.Version, v.Note)
 		}
 		s.Audit.Record(ctx, c.actor(), "agent.update", "agent:"+p.ID, summary, nil)
 		s.Hub.Publish("agent", map[string]any{"id": p.ID, "version": v.Version})
@@ -584,7 +592,7 @@ func (s *Server) agentSave(w http.ResponseWriter, r *http.Request, c *req, p per
 }
 
 // setAgentAutonomy writes an agent's autonomy where it lives: the pilot's
-// policy of its actions. «automatico» also lifts its brake.
+// policy of its actions. "automatico" also lifts its brake.
 func (s *Server) setAgentAutonomy(ctx context.Context, c *req, p perfiles.Profile, from, to string) error {
 	pol := perfiles.PolicyOf(to)
 	if to != from {
@@ -601,7 +609,7 @@ func (s *Server) setAgentAutonomy(ctx context.Context, c *req, p perfiles.Profil
 			return err
 		}
 		s.Audit.Record(ctx, c.actor(), "settings.pilot", "settings:pilot",
-			fmt.Sprintf("Autonomía del agente «%s»: %s → %s (política del piloto de %s: %s)", p.Title, from, to, strings.Join(p.Actions, ", "), pol),
+			fmt.Sprintf("Autonomy of agent \"%s\": %s → %s (pilot policy of %s: %s)", p.Title, from, to, strings.Join(p.Actions, ", "), pol),
 			audit.NewUndo("settings.restore", prev))
 		s.Hub.Publish("pilot", map[string]any{"settings": true})
 	}
@@ -613,9 +621,9 @@ func (s *Server) setAgentAutonomy(ctx context.Context, c *req, p perfiles.Profil
 
 func budgetLabel(n int) string {
 	if n == 0 {
-		return "sin límite"
+		return "no limit"
 	}
-	return fmt.Sprintf("%d tokens al mes", n)
+	return fmt.Sprintf("%d tokens per month", n)
 }
 
 // --- approvals: what the person approving sees ---
@@ -645,7 +653,7 @@ func (s *Server) requestedAgent(ctx context.Context, op string, r *http.Request,
 		}
 		var in struct{ Note string }
 		json.Unmarshal(body, &in)
-		return p, agentState{criterio: v.Criterio, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p)}, firstNonEmptyStr(in.Note, fmt.Sprintf("Vuelta a la versión %d", n)), true
+		return p, agentState{criterio: v.Criterio, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p)}, firstNonEmptyStr(in.Note, fmt.Sprintf("Back to version %d", n)), true
 	}
 	return p, next, "", false
 }
@@ -655,11 +663,11 @@ func (s *Server) describeAgent(ctx context.Context, op string, r *http.Request, 
 	if !ok {
 		return ""
 	}
-	out := "cambiar el " + agentChange(s.Settings.Get().AI, p, s.Agents.Current(p.ID), s.agentAutonomy(p), next)
+	change := agentChange(s.Settings.Get().AI, p, s.Agents.Current(p.ID), s.agentAutonomy(p), next)
 	if note != "" {
-		out += ". Motivo: " + note
+		return fmt.Sprintf("change %s. Reason: %s", change, note)
 	}
-	return out
+	return fmt.Sprintf("change %s", change)
 }
 
 // agentApprovalDetail is the model and autonomy change and the criterio as
@@ -672,15 +680,15 @@ func (s *Server) agentApprovalDetail(ctx context.Context, op string, r *http.Req
 	cur := s.Agents.Current(p.ID)
 	var b strings.Builder
 	if note != "" {
-		b.WriteString("Motivo: " + note + "\n")
+		fmt.Fprintf(&b, "Reason: %s\n", note)
 	}
 	ai := s.Settings.Get().AI
-	fmt.Fprintf(&b, "IA: %s → %s\n", modelLabel(ai, cur.Model), modelLabel(ai, next.model))
+	fmt.Fprintf(&b, "AI: %s → %s\n", modelLabel(ai, cur.Model), modelLabel(ai, next.model))
 	if au := s.agentAutonomy(p); au != "" {
-		fmt.Fprintf(&b, "Autonomía: %s → %s (política del piloto de %s)\n", au, next.autonomy, strings.Join(p.Actions, ", "))
+		fmt.Fprintf(&b, "Autonomy: %s → %s (pilot policy of %s)\n", au, next.autonomy, strings.Join(p.Actions, ", "))
 	}
-	fmt.Fprintf(&b, "Presupuesto: %s → %s\n", budgetLabel(cur.Budget), budgetLabel(next.budget))
-	b.WriteString("Criterio:\n")
+	fmt.Fprintf(&b, "Budget: %s → %s\n", budgetLabel(cur.Budget), budgetLabel(next.budget))
+	b.WriteString("Criterion:\n")
 	b.WriteString(LineDiff(firstNonEmptyStr(cur.Criterio, p.Criterio), firstNonEmptyStr(next.criterio, p.Criterio)))
 	return b.String()
 }

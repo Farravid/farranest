@@ -1,2 +1,2 @@
-# /etc/sysusers.d/farranest-agent.conf — usuario y grupo sin login para el agente.
+# /etc/sysusers.d/farranest-agent.conf — user and group without login for the agent.
 u farranest-agent - "Farranest agent" /var/lib/farranest-agent /usr/sbin/nologin

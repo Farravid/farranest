@@ -75,26 +75,26 @@ func Infer(ref upd.ImageRef, labels map[string]string) upd.Strategy {
 	s := upd.Strategy{Auto: DefaultAuto, MinAgeDays: DefaultMinAgeDays, Source: "inferred"}
 	switch {
 	case ref.Digest != "":
-		s.Kind, s.Reason = "pinned", "La imagen está fijada por digest en el compose: Farranest no la toca nunca."
+		s.Kind, s.Reason = "pinned", "The image is pinned by digest in the compose file: Farranest never touches it."
 	case IsFloating(ref.Tag):
-		s.Kind, s.Reason = "digest", fmt.Sprintf("El tag «%s» se reutiliza para versiones nuevas: se sigue su digest.", ref.Tag)
+		s.Kind, s.Reason = "digest", fmt.Sprintf("The tag \"%s\" is reused for new versions: its digest is followed.", ref.Tag)
 	default:
 		if v, ok := Parse(ref.Tag); ok && v.Parts >= 2 && v.Pre == "" {
 			core := coreString(v)
 			s.Kind = "semver"
 			if isDB {
 				s.Constraint = "~" + core
-				s.Reason = fmt.Sprintf("Es una base de datos: solo parches de %s; los cambios mayores los decides tú.", core)
+				s.Reason = fmt.Sprintf("This is a database: patch releases of %s only; you decide the major changes.", core)
 			} else {
 				s.Constraint = "^" + core
 				if v.Nums[0] == 0 {
-					s.Reason = fmt.Sprintf("Versión 0.x: se aceptan versiones %d.%d.x a partir de %s; en una 0.x, subir el segundo número puede romper cosas.", v.Nums[0], v.Nums[1], core)
+					s.Reason = fmt.Sprintf("Version 0.x: versions %d.%d.x from %s are accepted; in a 0.x release, raising the second number can break things.", v.Nums[0], v.Nums[1], core)
 				} else {
-					s.Reason = fmt.Sprintf("Versión semántica: se aceptan versiones %d.x a partir de %s.", v.Nums[0], core)
+					s.Reason = fmt.Sprintf("Semantic version: versions %d.x from %s are accepted.", v.Nums[0], core)
 				}
 			}
 		} else {
-			s.Kind, s.Reason = "pinned", fmt.Sprintf("El tag «%s» no sigue un formato de versión: no se actualiza solo.", ref.Tag)
+			s.Kind, s.Reason = "pinned", fmt.Sprintf("The tag \"%s\" does not follow a version format: it does not update by itself.", ref.Tag)
 		}
 	}
 	applyWUD(&s, ref, labels)
@@ -119,7 +119,7 @@ func applyWUD(s *upd.Strategy, ref upd.ImageRef, labels map[string]string) {
 	s.Source = "label"
 	if strings.EqualFold(strings.TrimSpace(labels["wud.watch"]), "false") {
 		s.Kind, s.Constraint, s.Pattern, s.Auto = "pinned", "", "", "none"
-		s.Reason = "Marcado con wud.watch=false: no se toca nunca."
+		s.Reason = "Marked wud.watch=false: never touched."
 		return
 	}
 	var what string
@@ -129,7 +129,7 @@ func applyWUD(s *upd.Strategy, ref upd.ImageRef, labels map[string]string) {
 			if p == regexp.QuoteMeta(ref.Tag) {
 				// A range that is only the current tag: WUD followed its digest.
 				s.Kind, s.Constraint, s.Pattern = "digest", "", ""
-				what = fmt.Sprintf("se sigue el digest de «%s»", ref.Tag)
+				what = fmt.Sprintf("the digest of \"%s\" is followed", ref.Tag)
 			} else {
 				s.Kind, s.Constraint = "pattern", ""
 				s.Pattern, what = openRange(p, ref)
@@ -152,18 +152,18 @@ func applyWUD(s *upd.Strategy, ref upd.ImageRef, labels map[string]string) {
 			s.Auto = "major"
 		}
 	}
-	alone := "no se actualiza sola"
+	alone := "it does not update by itself"
 	if s.Auto != "none" {
-		alone = "se actualiza sola hasta cambios " + s.Auto
+		alone = fmt.Sprintf("it updates by itself up to %s changes", s.Auto)
 		if s.Kind == "digest" {
-			alone = "se actualiza sola"
+			alone = "it updates by itself"
 		}
 	}
 	if what == "" {
-		s.Reason = "Etiquetas de WUD: " + alone + "."
+		s.Reason = fmt.Sprintf("WUD labels: %s.", alone)
 		return
 	}
-	s.Reason = "Etiquetas de WUD: " + what + "; " + alone + "."
+	s.Reason = fmt.Sprintf("WUD labels: %s; %s.", what, alone)
 }
 
 // oneMajorAtATime: apps that refuse to skip a major on upgrade.
@@ -176,9 +176,9 @@ var oneMajorAtATime = map[string]bool{"nextcloud": true}
 // oneMajorAtATime reaches the next major only. A range that doesn't start
 // with a version stays as it is.
 func openRange(p string, ref upd.ImageRef) (string, string) {
-	kept := fmt.Sprintf("solo tags que casan con %s", p)
+	kept := fmt.Sprintf("only tags matching %s", p)
 	if IsDatabase(ref.Repository) {
-		return p, kept + " (es una base de datos: no pasa de ahí)"
+		return p, fmt.Sprintf("only tags matching %s (it is a database: it goes no further)", p)
 	}
 	repo := ref.Repository[strings.LastIndex(ref.Repository, "/")+1:]
 	next := ""
@@ -237,9 +237,9 @@ func openRange(p string, ref upd.ImageRef) (string, string) {
 		return p, kept
 	}
 	if next != "" {
-		return open, fmt.Sprintf("tags con la forma de %s, hasta el siguiente mayor (no deja saltarse ninguno)", p)
+		return open, fmt.Sprintf("tags shaped like %s, up to the next major (it does not allow skipping any)", p)
 	}
-	return open, fmt.Sprintf("tags con la forma de %s, sin tope de versión", p)
+	return open, fmt.Sprintf("tags shaped like %s, with no version cap", p)
 }
 
 func coreString(v Version) string {
@@ -295,9 +295,9 @@ func applyLabels(s *upd.Strategy, labels map[string]string) {
 			s.Pattern = ""
 		}
 		s.Source = "label"
-		s.Reason = "Configurado con etiquetas farranest.update.* en el compose."
+		s.Reason = "Configured with farranest.update.* labels in the compose file."
 		if s.Kind == "pinned" {
-			s.Reason = "Marcado como fijo con farranest.update.strategy=pinned: no se toca nunca."
+			s.Reason = "Marked as fixed with farranest.update.strategy=pinned: never touched."
 		}
 	}
 }

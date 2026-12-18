@@ -1,5 +1,5 @@
 // Package fleet is the hub side of phase 2: machines and their agents,
-// metrics, thresholds, containers and systemd units (ARCHITECTURE.md, «Fase 2»).
+// metrics, thresholds, containers and systemd units (ARCHITECTURE.md, "Machines and farranest-agent").
 package fleet
 
 import (
@@ -178,7 +178,7 @@ func (f *Fleet) loadKey(ctx context.Context) error {
 				return nil
 			}
 		}
-		f.Log.Warn("la clave del hub para agentes no se pudo abrir (¿cambió FARRANEST_SECRET_KEY?); se genera otra y los agentes tendrán que darse de alta de nuevo")
+		f.Log.Warn("the hub key for agents could not be opened (did FARRANEST_SECRET_KEY change?); a new one is generated and agents will have to register again")
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -239,7 +239,7 @@ func (f *Fleet) load(ctx context.Context) error {
 // --- power semantics ---
 
 // RawStatus decides a machine's state from what the agent last did
-// (ARCHITECTURE.md, «Apagado no es caída»):
+// (ARCHITECTURE.md, "Off is not down"):
 //   - talking: up
 //   - said goodbye (shutdown, suspend, service stop): off, never an outage
 //   - silent for 3 intervals: off when intermittent, down when always
@@ -361,8 +361,8 @@ func hostPower(power, raw string, lastSeen, now time.Time, interval time.Duratio
 }
 
 // visibleStatus adds what the monitors know: a silent always-on machine is
-// «degraded» until the confirmation makes it «down»; a firing threshold makes
-// a running machine «degraded».
+// "degraded" until the confirmation makes it "down"; a firing threshold makes
+// a running machine "degraded".
 func (f *Fleet) visibleStatus(id int64) string {
 	f.mu.Lock()
 	m := f.ms[id]
@@ -404,7 +404,7 @@ type Series struct {
 	Mem []float64 `json:"mem"`
 }
 
-// Machine is the API view (ARCHITECTURE.md, «API de la fase 2»).
+// Machine is the API view (ARCHITECTURE.md, "API de la fase 2").
 type Machine struct {
 	ID            int64             `json:"id"`
 	Name          string            `json:"name"`
@@ -455,7 +455,7 @@ func (f *Fleet) view(m *mstate, status string, alerts int, smartMons map[string]
 			v.GPUs = l.GPUs
 		}
 		if status == "off" || status == "down" {
-			// Last known values stay visible but are not «now».
+			// Last known values stay visible but are not "now".
 			v.UptimeSeconds, v.CPU.Pct, v.Net = nil, nil, agentproto.Net{}
 		}
 	}
@@ -605,7 +605,7 @@ func (f *Fleet) ensureMonitor(ctx context.Context, id int64) int64 {
 	v, err := f.Engine.Create(ctx, uptime.Config{Name: name, Type: "machine", Target: strconv.FormatInt(id, 10), MachineID: id,
 		Interval: 30, Retries: 3, RetryInterval: 20, Notify: true, System: true})
 	if err != nil {
-		f.Log.Warn("monitor de máquina", "err", err)
+		f.Log.Warn("machine monitor", "err", err)
 		return 0
 	}
 	f.mu.Lock()
@@ -646,8 +646,8 @@ func (f *Fleet) Patch(ctx context.Context, id int64, name *string, power *string
 }
 
 // renameMonitors carries a machine's new name to its own monitor, to its
-// thresholds («<machine> · <metric> > <limit>») and to its disks
-// («<machine> · disco <model> (<device>)»).
+// thresholds ("<machine> · <metric> > <limit>") and to its disks
+// ("<machine> · disk <model> (<device>)").
 func (f *Fleet) renameMonitors(ctx context.Context, id int64, old, name string) {
 	if old == name {
 		return
@@ -702,7 +702,7 @@ func (f *Fleet) peer(id int64) (Peer, error) {
 		return nil, sql.ErrNoRows
 	}
 	if m.peer == nil {
-		return nil, fmt.Errorf("%s no está conectada ahora mismo", m.name)
+		return nil, fmt.Errorf("%s is not connected right now", m.name)
 	}
 	return m.peer, nil
 }

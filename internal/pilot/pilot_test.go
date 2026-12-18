@@ -93,10 +93,10 @@ func newWorld(t *testing.T) *world {
 		VerifyAfter: time.Minute,
 		Verify: func(ctx context.Context, p *Pilot, a *Action) (bool, string, error) {
 			if strings.HasPrefix(a.Target, "bad") {
-				return false, "", errors.New("no funcionó")
+				return false, "", errors.New("it did not work")
 			}
 			if strings.HasPrefix(a.Target, "skip") {
-				return false, "", fmt.Errorf("%w: nada que hacer", pilotgate.ErrSkipped)
+				return false, "", fmt.Errorf("%w: nothing to do", pilotgate.ErrSkipped)
 			}
 			return false, "bien", nil
 		}})
@@ -104,7 +104,7 @@ func newWorld(t *testing.T) *world {
 }
 
 func req(target string) pilotgate.Request {
-	return pilotgate.Request{Action: "test.act", Target: target, Title: "Probar " + target, Reason: "porque sí"}
+	return pilotgate.Request{Action: "test.act", Target: target, Title: "Try " + target, Reason: "because"}
 }
 
 func TestDecideModesPauseAndCap(t *testing.T) {
@@ -124,7 +124,7 @@ func TestDecideModesPauseAndCap(t *testing.T) {
 	}
 	w.set.Policies["test.act"] = "auto"
 	w.set.Paused = true
-	if d := w.p.Decide(ctx, req("b")); d.Mode != pilotgate.Ask || d.Note != "piloto en pausa" {
+	if d := w.p.Decide(ctx, req("b")); d.Mode != pilotgate.Ask || d.Note != "pilot paused" {
 		t.Fatalf("paused: %+v", d)
 	}
 	w.set.Paused = false
@@ -135,7 +135,7 @@ func TestDecideModesPauseAndCap(t *testing.T) {
 		}
 	}
 	for _, tg := range []string{"e", "f"} {
-		if d := w.p.Decide(ctx, req(tg)); d.Mode != pilotgate.Never || !strings.Contains(d.Note, "límite") {
+		if d := w.p.Decide(ctx, req(tg)); d.Mode != pilotgate.Never || !strings.Contains(d.Note, "limit of") {
 			t.Fatalf("over the cap %s: %+v", tg, d)
 		}
 	}
@@ -250,7 +250,7 @@ func TestPutIsPersonOnly(t *testing.T) {
 }
 
 func TestRules(t *testing.T) {
-	for in, want := range map[string]string{"Sonos-LivingRoom.local": "Sonos LivingRoom", "shellyplug-s-1230.local": "Shellyplug S 1230", "nas.fritz.box": "Nas", "TORRE": "TORRE"} {
+	for in, want := range map[string]string{"Sonos-Kitchen.local": "Sonos Kitchen", "shellyplug-s-1230.local": "Shellyplug S 1230", "nas.fritz.box": "Nas", "TOWER": "TOWER"} {
 		if got := PrettyName(in); got != want {
 			t.Errorf("PrettyName(%q) = %q, want %q", in, got, want)
 		}
@@ -258,13 +258,13 @@ func TestRules(t *testing.T) {
 	if got := VendorName("Espressif Inc.", "192.168.1.48"); got != "Espressif 48" {
 		t.Errorf("VendorName = %q", got)
 	}
-	if icon, group, ok := Classify("Jellyfin", "multimedia/jellyfin"); !ok || icon != "jellyfin" || group != "Multimedia" {
+	if icon, group, ok := Classify("Jellyfin", "media/jellyfin"); !ok || icon != "jellyfin" || group != "Media" {
 		t.Errorf("Classify jellyfin: %s %s %v", icon, group, ok)
 	}
 	if icon, _, _ := Classify("Paperless-ngx", ""); icon != "paperless-ngx" {
 		t.Errorf("the longest slug wins: %s", icon)
 	}
-	if _, _, ok := Classify("Mi app rara", "x/y"); ok {
+	if _, _, ok := Classify("My odd app", "x/y"); ok {
 		t.Error("unknown services get nothing from the rules")
 	}
 	if tu, ok := TuneFor("threshold", "cpu", 85, 5, 0); !ok || tu.Field != "above" || tu.To != 90 {
@@ -303,11 +303,14 @@ func TestDigest(t *testing.T) {
 	}
 	w.p.Submit(ctx, req("good2"))
 	w.p.Changes = func(ctx context.Context, since time.Time) []DigestChange {
-		return []DigestChange{{At: w.now, Summary: "Nuevo: contenedor gluetun"}}
+		return []DigestChange{{At: w.now, Summary: "New: container gluetun"}}
 	}
-	d := w.p.BuildDigest(ctx, "day")
-	if d.Empty || !strings.Contains(d.Text, "1 cambio") || !strings.Contains(d.Text, "Probar good2") {
+	d := w.p.BuildDigest(ctx, "day", "en")
+	if d.Empty || !strings.Contains(d.Text, "Today: 1 change in the homelab") || !strings.Contains(d.Text, "Try good2") {
 		t.Fatalf("digest: %q", d.Text)
+	}
+	if es := w.p.BuildDigest(ctx, "day", "es"); !strings.HasPrefix(es.Text, "Hoy: 1 cambio en el homelab, 0 avisos y 1 acción hecha del piloto.") { // spanish:ok expected Spanish translation
+		t.Fatalf("Spanish digest: %q", es.Text)
 	}
 	if !w.p.SendDigest(ctx, "day", false) || w.notified[len(w.notified)-1].Kind != "pilot.digest" {
 		t.Fatal("digest not sent")
@@ -320,7 +323,7 @@ func TestReadOnlyNeverActsOnTheHomelab(t *testing.T) {
 	w.p.ReadOnly = true
 	for _, a := range []string{pilotgate.UpdatesPatch, pilotgate.RunbooksOnAlert} {
 		w.set.Policies[a] = "auto"
-		if d := w.p.Decide(ctx, pilotgate.Request{Action: a, Target: "update:1:sonarr", Title: "x"}); d.Mode != pilotgate.Never || !strings.Contains(d.Note, "solo lectura") {
+		if d := w.p.Decide(ctx, pilotgate.Request{Action: a, Target: "update:1:sonarr", Title: "x"}); d.Mode != pilotgate.Never || !strings.Contains(d.Note, "read-only") {
 			t.Fatalf("%s in read-only mode: %+v", a, d)
 		}
 	}
@@ -333,17 +336,17 @@ func TestReadOnlyNeverActsOnTheHomelab(t *testing.T) {
 	}
 }
 
-// Running a runbook needs «read» besides what its steps need: the route and
-// Runner.Run both ask for it. With «restart» alone every on_alert failed 403
+// Running a runbook needs "read" besides what its steps need: the route and
+// Runner.Run both ask for it. With "restart" alone every on_alert failed 403
 // once.
 func TestApplyRunbookCarriesReadAndRestart(t *testing.T) {
 	w := newWorld(t)
-	w.doer.resp = map[string]string{"POST /api/v1/runbooks/reiniciar/run": `{"id":9}`}
-	a := &Action{ID: 1, Params: json.RawMessage(`{"runbookId":"reiniciar","target":"1:jellyfin","incidentId":3,"monitorId":5}`)}
+	w.doer.resp = map[string]string{"POST /api/v1/runbooks/reiniciar/run": `{"id":9}`}                                           // spanish:ok built-in runbook id
+	a := &Action{ID: 1, Params: json.RawMessage(`{"runbookId":"reiniciar","target":"1:jellyfin","incidentId":3,"monitorId":5}`)} // spanish:ok built-in runbook id
 	if _, link, err := applyRunbook(context.Background(), w.p, a); err != nil || link != "/runbooks/runs/9" {
 		t.Fatalf("apply: %q %v", link, err)
 	}
-	got := w.doer.scope["POST /api/v1/runbooks/reiniciar/run"]
+	got := w.doer.scope["POST /api/v1/runbooks/reiniciar/run"] // spanish:ok built-in runbook id
 	for _, want := range []string{"read", "restart"} {
 		if !slices.Contains(got, want) {
 			t.Fatalf("scopes %v: missing %q", got, want)
@@ -351,7 +354,7 @@ func TestApplyRunbookCarriesReadAndRestart(t *testing.T) {
 	}
 }
 
-// An alert restarts its container with «reiniciar».
+// An alert restarts its container with the built-in restart runbook.
 func TestDetectRunbooks(t *testing.T) {
 	w := newWorld(t)
 	started := w.now.Add(-5 * time.Minute).Format(time.RFC3339)
@@ -434,7 +437,7 @@ func (d *acceptDoer) Do(ctx context.Context, c caller.Caller, method, path strin
 func TestUndoAcceptKeepsTheAdoptedContainerMonitor(t *testing.T) {
 	w := newWorld(t)
 	d := &acceptDoer{fakeDoer: fakeDoer{fail: map[string]int{}},
-		before: `[{"id":7,"type":"docker","name":"sonarr (contenedor)"}]`,
+		before: `[{"id":7,"type":"docker","name":"sonarr (container)"}]`,
 		after:  `[{"id":7,"type":"docker","serviceId":40},{"id":8,"type":"http","serviceId":40}]`}
 	w.p.Doer = d
 	ctx := context.Background()
@@ -464,7 +467,7 @@ func TestSkippedDoneIsNotAFailureNorCounted(t *testing.T) {
 	if d.Mode != pilotgate.Auto {
 		t.Fatalf("auto: %+v", d)
 	}
-	w.p.Done(ctx, d.ID, fmt.Errorf("%w: el tag apunta ya a otra imagen", pilotgate.ErrSkipped))
+	w.p.Done(ctx, d.ID, fmt.Errorf("%w: the tag already points to another image", pilotgate.ErrSkipped))
 	var state string
 	w.p.DB.QueryRow(`SELECT state FROM pilot_actions WHERE id=?`, d.ID).Scan(&state)
 	if state != "skipped" {
@@ -480,7 +483,7 @@ func TestSkippedDoneIsNotAFailureNorCounted(t *testing.T) {
 	}
 }
 
-// A skipped action changed nothing: «Deshacer» on its audit entry must not
+// A skipped action changed nothing: "Undo" on its audit entry must not
 // run the handler's undo.
 func TestSkippedActionCannotBeUndone(t *testing.T) {
 	w := newWorld(t)
@@ -497,7 +500,7 @@ func TestSkippedActionCannotBeUndone(t *testing.T) {
 			t.Fatalf("a skipped action sent %+v", n)
 		}
 	}
-	if err := w.p.undo(ctx, d.ID, "una persona desde la auditoría", false); !errors.Is(err, ErrNotUndoable) {
+	if err := w.p.undo(ctx, d.ID, "a person from the audit page", false); !errors.Is(err, ErrNotUndoable) {
 		t.Fatalf("undo of a skipped action: %v", err)
 	}
 	if w.doer.called("POST /undo/skip1") {
@@ -535,7 +538,7 @@ func TestRemedyRunsAndIsVerifiedByItsRun(t *testing.T) {
 	// The incident being still open says nothing about a remedy.
 	w.doer.resp["GET /api/v1/incidents?monitorId=5"] = `[{"id":3}]`
 	run("ok", start.Add(time.Second))
-	if pending, res, err := verifyRunbook(ctx, w.p, a); pending || err != nil || !strings.Contains(res, "código 0") {
+	if pending, res, err := verifyRunbook(ctx, w.p, a); pending || err != nil || !strings.Contains(res, "code 0") {
 		t.Fatalf("ok: %v %q %v", pending, res, err)
 	}
 	run("failed", start.Add(time.Second))
@@ -557,7 +560,7 @@ func TestAskFromAnAgentNotifiesWithButtons(t *testing.T) {
 	w.set.Policies = map[string]string{"test.act": "ask"}
 	ctx := context.Background()
 	r := req("agent1")
-	r.Source, r.Reason = "agente:vigilante", "gluetun caído"
+	r.Source, r.Reason = "agente:vigilante", "gluetun down"
 	d := w.p.Submit(ctx, r)
 	if d.Mode != pilotgate.Ask || len(w.notified) != 1 {
 		t.Fatalf("%+v %d", d, len(w.notified))
@@ -585,15 +588,15 @@ func TestApproveSkipsAClosedIncident(t *testing.T) {
 	w.p.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(5,'{}',0)`)
 	w.p.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,ended_at,cause) VALUES(3,5,'down',0,1,'x')`)
 	w.set.Policies["runbooks.on_alert"] = "ask"
-	d := w.p.Decide(ctx, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: "incident:3", Title: "Reiniciar x", Source: "agente:vigilante",
-		Params: json.RawMessage(`{"runbookId":"reiniciar","target":"1:x","incidentId":3,"monitorId":5}`)})
+	d := w.p.Decide(ctx, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: "incident:3", Title: "Restart x", Source: "agente:vigilante",
+		Params: json.RawMessage(`{"runbookId":"reiniciar","target":"1:x","incidentId":3,"monitorId":5}`)}) // spanish:ok built-in runbook id
 	var rid int64
 	w.p.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&rid)
 	if _, err := w.p.Review.Decide(ctx, rid, "approve", "sam"); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := w.p.get(ctx, d.ID)
-	if a.State != "skipped" || a.Result == nil || !strings.Contains(*a.Result, "el aviso ya se cerró") || w.doer.called("POST /api/v1/runbooks/reiniciar/run") {
+	if a.State != "skipped" || a.Result == nil || !strings.Contains(*a.Result, "the alert already closed") || w.doer.called("POST /api/v1/runbooks/reiniciar/run") { // spanish:ok built-in runbook id
 		t.Fatalf("%+v %v", a, w.doer.calls)
 	}
 }

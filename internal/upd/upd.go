@@ -1,5 +1,5 @@
 // Package upd holds the types the phase-5 pieces share (ARCHITECTURE.md,
-// «Fase 5: Actualizaciones»): image references, update strategies and the
+// "Phase 5: Updates"): image references, update strategies and the
 // interfaces of the registry client, release-notes assessment, GitOps and
 // in-place updates. The orchestrator (internal/updates) only sees these.
 package upd
@@ -28,13 +28,13 @@ type ImageRef struct {
 func ParseImageRef(s string) (ImageRef, error) {
 	s = strings.TrimSpace(s)
 	if s == "" || strings.ContainsAny(s, " \t\n") {
-		return ImageRef{}, fmt.Errorf("referencia de imagen no válida: %q", s)
+		return ImageRef{}, fmt.Errorf("invalid image reference: %q", s)
 	}
 	var r ImageRef
 	if i := strings.Index(s, "@"); i >= 0 {
 		r.Digest, s = s[i+1:], s[:i]
 		if !strings.HasPrefix(r.Digest, "sha256:") || len(r.Digest) != 71 {
-			return ImageRef{}, fmt.Errorf("digest no válido en %q", s)
+			return ImageRef{}, fmt.Errorf("invalid digest in %q", s)
 		}
 	}
 	if i := strings.LastIndex(s, ":"); i >= 0 && !strings.Contains(s[i:], "/") {
@@ -53,7 +53,7 @@ func ParseImageRef(s string) (ImageRef, error) {
 		r.Repository = "library/" + r.Repository
 	}
 	if r.Repository == "" || strings.ToLower(r.Repository) != r.Repository {
-		return ImageRef{}, fmt.Errorf("repositorio no válido en %q", s)
+		return ImageRef{}, fmt.Errorf("invalid repository in %q", s)
 	}
 	if r.Tag == "" && r.Digest == "" {
 		r.Tag = "latest"
@@ -124,7 +124,7 @@ type RateLimitedError struct {
 }
 
 func (e *RateLimitedError) Error() string {
-	return fmt.Sprintf("%s limita las consultas; se reintenta a las %s", e.Registry, e.RetryAfter.Format("15:04"))
+	return fmt.Sprintf("%s limits queries; it will retry at %s", e.Registry, e.RetryAfter.Format("15:04"))
 }
 
 // NoAccessError: the registry says it has no such image, or won't show it
@@ -136,9 +136,9 @@ type NoAccessError struct {
 
 func (e *NoAccessError) Error() string {
 	if e.Status == 404 {
-		return fmt.Sprintf("%s: %s no existe (404)", e.Registry, e.What)
+		return fmt.Sprintf("%s: %s does not exist (404)", e.Registry, e.What)
 	}
-	return fmt.Sprintf("%s: sin acceso a %s (%d); ¿hace falta una credencial?", e.Registry, e.What, e.Status)
+	return fmt.Sprintf("%s: no access to %s (%d); is a credential needed?", e.Registry, e.What, e.Status)
 }
 
 // Transient says whether err is a failure of the outside world (registry
@@ -327,13 +327,13 @@ type Snapshot struct {
 	Bytes     int64    `json:"bytes"`
 }
 
-// --- Phase 6: the update assistant (ARCHITECTURE.md, «Asistente de actualizaciones») ---
+// --- Phase 6: the update assistant (ARCHITECTURE.md, "Update assistant") ---
 
 // Masked replaces a secret value wherever the AI or the person would see it.
-const Masked = "‹oculto›"
+const Masked = "‹oculto›" // spanish:ok placeholder also written in other packages' tests and demo data; see report
 
 // ErrAIOff: the AI isn't configured or is turned off.
-var ErrAIOff = errors.New("La IA está apagada o sin configurar (Ajustes → IA)")
+var ErrAIOff = errors.New("AI is off or not configured (Settings → AI)")
 
 // RepoFile is one file read from a repo.
 type RepoFile struct {

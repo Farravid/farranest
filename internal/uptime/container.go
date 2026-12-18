@@ -45,7 +45,14 @@ const KindContainerGone = "container_gone"
 
 // ContainerGone is the observation for a container that no longer exists.
 func ContainerGone(now time.Time, where string) Observation {
-	return Observation{At: now, Outcome: OutcomeGone, Kind: KindContainerGone, Message: "El contenedor ya no existe " + where}
+	return Observation{At: now, Outcome: OutcomeGone, Kind: KindContainerGone, Message: "The container no longer exists " + where}
+}
+
+func restartedMsg(n int) string {
+	if n == 1 {
+		return "Restarted once in 10 minutes"
+	}
+	return fmt.Sprintf("Restarted %d times in 10 minutes", n)
 }
 
 // ContainerObservation judges a container by its state first and its
@@ -61,31 +68,31 @@ func ContainerObservation(in *dockerapi.Inspect, tr *RestartTracker, id int64, n
 	switch {
 	case st.Restarting:
 		o.Outcome, o.Kind = OutcomeFail, "restart_loop"
-		o.Message = fmt.Sprintf("Se está reiniciando en bucle (último código de salida %d, %d reinicios en total)", st.ExitCode, in.RestartCount)
+		o.Message = fmt.Sprintf("Restarting in a loop (last exit code %d, %d restarts in total)", st.ExitCode, in.RestartCount)
 	case !st.Running && st.OOMKilled:
 		o.Outcome, o.Kind = OutcomeFail, "oom"
-		o.Message = "Parado: el sistema lo mató por falta de memoria (OOMKilled)"
+		o.Message = "Stopped: the system killed it for lack of memory (OOMKilled)"
 	case !st.Running:
 		o.Outcome, o.Kind = OutcomeFail, "container_stopped"
 		status := st.Status
 		if status == "" {
-			status = "parado"
+			status = "stopped"
 		}
-		o.Message = fmt.Sprintf("El contenedor está %s (código de salida %d)", status, st.ExitCode)
+		o.Message = fmt.Sprintf("The container is %s (exit code %d)", status, st.ExitCode)
 	case restarts >= loopRestarts:
 		o.Outcome, o.Kind = OutcomeFail, "restart_loop"
-		o.Message = fmt.Sprintf("Se ha reiniciado %d veces en 10 minutos", restarts)
+		o.Message = restartedMsg(restarts)
 		if st.OOMKilled {
-			o.Message += " (el último por falta de memoria)"
+			o.Message += " (the last one for lack of memory)"
 		}
 	case st.Health == nil:
-		o.Outcome, o.Message = OutcomeOK, "En marcha (sin healthcheck definido)"
+		o.Outcome, o.Message = OutcomeOK, "Running (no healthcheck defined)"
 	case st.Health.Status == "healthy":
-		o.Outcome, o.Message = OutcomeOK, "En marcha y sano"
+		o.Outcome, o.Message = OutcomeOK, "Running and healthy"
 	case st.Health.Status == "starting":
-		o.Outcome, o.Message = OutcomeDegraded, "Arrancando: el healthcheck aún no ha terminado"
+		o.Outcome, o.Message = OutcomeDegraded, "Starting: the healthcheck has not finished yet"
 	default:
-		o.Outcome, o.Message = OutcomeFail, "Su healthcheck falla ("+st.Health.Status+")"
+		o.Outcome, o.Message = OutcomeFail, "Its healthcheck fails ("+st.Health.Status+")"
 	}
 	return o
 }

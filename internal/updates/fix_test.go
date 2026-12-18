@@ -36,9 +36,9 @@ func TestMasking(t *testing.T) {
 		t.Fatal("masking must keep the lines")
 	}
 	// A block value: the secret is on the lines under the key.
-	block := "services:\n  app:\n    environment:\n      DB_PASSWORD: |\n        hunter3\n\n        más\n      MODE: prod\n"
+	block := "services:\n  app:\n    environment:\n      DB_PASSWORD: |\n        hunter3\n\n        more\n      MODE: prod\n"
 	mb := maskCompose(block)
-	if strings.Contains(mb, "hunter3") || strings.Contains(mb, "más") || !strings.Contains(mb, "      MODE: prod\n") || strings.Count(mb, "\n") != strings.Count(block, "\n") {
+	if strings.Contains(mb, "hunter3") || strings.Contains(mb, "more") || !strings.Contains(mb, "      MODE: prod\n") || strings.Count(mb, "\n") != strings.Count(block, "\n") {
 		t.Fatalf("block:\n%s", mb)
 	}
 }
@@ -74,7 +74,7 @@ func refs(t *testing.T) (upd.ImageRef, upd.ImageRef) {
 	return from, to
 }
 
-var goodAnswer = upd.FixAnswer{Explanation: "La 1.2.4 necesita CACHE_DIR.", Confidence: "medium",
+var goodAnswer = upd.FixAnswer{Explanation: "1.2.4 needs CACHE_DIR.", Confidence: "medium",
 	Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "      MODE: prod", Replace: "      MODE: prod\n      CACHE_DIR: /data/cache"}},
 	Env:   []upd.FixEnv{{File: "stacks/app/app.env", Key: "NEW_FLAG", Value: "1"}}}
 
@@ -113,16 +113,16 @@ func TestApplyAnswer(t *testing.T) {
 		a    upd.FixAnswer
 		want string
 	}{
-		{"nothing", upd.FixAnswer{Explanation: "x"}, "ningún cambio"},
-		{"foreign file", upd.FixAnswer{Edits: []upd.FixEdit{{File: "/etc/passwd", Find: "root", Replace: "x"}}}, "no es el compose"},
-		{"not unique", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "app", Replace: "x"}}}, "veces"},
-		{"absent", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "nope", Replace: "x"}}}, "no está"},
-		{"masked line", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "DB_PASSWORD:", Replace: "DB_PASS:"}}}, "valor secreto"},
-		{"reintroduce mask", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "MODE: prod", Replace: "MODE: ‹oculto›"}}}, "secreto"},
-		{"existing env", upd.FixAnswer{Env: []upd.FixEnv{{File: "stacks/app/app.env", Key: "API_TOKEN", Value: "new"}}}, "ya existe"},
-		{"bad key", upd.FixAnswer{Env: []upd.FixEnv{{File: "stacks/app/app.env", Key: "A B", Value: "1"}}}, "no es un nombre"},
-		{"env into compose", upd.FixAnswer{Env: []upd.FixEnv{{File: "stacks/app/compose.yaml", Key: "A", Value: "1"}}}, "no es un .env"},
-		{"newline value", upd.FixAnswer{Env: []upd.FixEnv{{File: "stacks/app/app.env", Key: "A", Value: "1\nB=2"}}}, "no es válido"},
+		{"nothing", upd.FixAnswer{Explanation: "x"}, "no change"},
+		{"foreign file", upd.FixAnswer{Edits: []upd.FixEdit{{File: "/etc/passwd", Find: "root", Replace: "x"}}}, "neither the compose file"},
+		{"not unique", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "app", Replace: "x"}}}, "times"},
+		{"absent", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "nope", Replace: "x"}}}, "is not in"},
+		{"masked line", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "DB_PASSWORD:", Replace: "DB_PASS:"}}}, "secret value"},
+		{"reintroduce mask", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "MODE: prod", Replace: "MODE: ‹oculto›"}}}, "hidden secret"},
+		{"existing env", upd.FixAnswer{Env: []upd.FixEnv{{File: "stacks/app/app.env", Key: "API_TOKEN", Value: "new"}}}, "already exists"},
+		{"bad key", upd.FixAnswer{Env: []upd.FixEnv{{File: "stacks/app/app.env", Key: "A B", Value: "1"}}}, "not a valid variable name"},
+		{"env into compose", upd.FixAnswer{Env: []upd.FixEnv{{File: "stacks/app/compose.yaml", Key: "A", Value: "1"}}}, "not an .env"},
+		{"newline value", upd.FixAnswer{Env: []upd.FixEnv{{File: "stacks/app/app.env", Key: "A", Value: "1\nB=2"}}}, "is not valid"},
 		{"image line", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "image: acme/app:1.2.3", Replace: "image: evil/app:1"}}}, "image:"},
 	}
 	for _, b := range bad {
@@ -137,7 +137,7 @@ func TestApplyAnswer(t *testing.T) {
 	commented[1].Real = "# app\n" + testEnv
 	commented[1].Masked = maskEnv(commented[1].Real)
 	repeat := upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/app.env", Find: "# app", Replace: "# app\nAPI_TOKEN=mine"}}}
-	if _, err := applyAnswer(commented, repeat, "stacks/app/compose.yaml", "app", from, to); err == nil || !strings.Contains(err.Error(), "solo se añaden") {
+	if _, err := applyAnswer(commented, repeat, "stacks/app/compose.yaml", "app", from, to); err == nil || !strings.Contains(err.Error(), "only new variables") {
 		t.Errorf("free edit of a .env: %v", err)
 	}
 	if v := envValue(`a "b" $c`); v != `"a \"b\" \$c"` {
@@ -168,7 +168,7 @@ func (f *fixWorld) ProposeFiles(_ context.Context, repo, base, hint string, file
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.proposed = files
-	if !strings.HasPrefix(hint, "fix-app-") || !strings.Contains(body, "Revisa") {
+	if !strings.HasPrefix(hint, "fix-app-") || !strings.Contains(body, "Review the change") {
 		return upd.Change{}, errors.New("bad hint/body " + hint)
 	}
 	return upd.Change{Mode: "pr", Repo: repo, Branch: base, PRNumber: 8, PRURL: "https://git/pr/8", BaseSHA: "base1"}, nil
@@ -209,7 +209,7 @@ func failedRun(t *testing.T) (*Manager, *fixWorld, *fakeFixer, Run) {
 	w := newWorld()
 	w.unhealthy = true
 	w.add(gitTarget("1:app", "acme/app:1.2.3"))
-	w.logs["1:app"] = []LogLine{{Line: "INFO arrancando"}, {Line: "ERROR falta CACHE_DIR"}}
+	w.logs["1:app"] = []LogLine{{Line: "INFO starting"}, {Line: "ERROR CACHE_DIR is missing"}}
 	fw := &fixWorld{world: w, files: map[string]string{"stacks/app/compose.yaml": testCompose, "stacks/app/app.env": testEnv}, shas: map[string]int{}}
 	m, _ := setup(t, w, func(s *settings.Updates) { s.MinAgeDays = 0 })
 	m.GitOps = func() upd.GitOps { return fw }
@@ -262,7 +262,7 @@ func TestFixProposalToPRAndVerified(t *testing.T) {
 		t.Fatal(err)
 	}
 	pr := waitRun(t, m, *fix2.PRRunID)
-	if pr.State != RFailed || pr.Diagnosis == nil || !strings.Contains(*pr.Diagnosis, "cambiado") {
+	if pr.State != RFailed || pr.Diagnosis == nil || !strings.Contains(*pr.Diagnosis, "changed") {
 		t.Fatalf("stale repo: %+v", pr)
 	}
 	if f, _ := m.GetFix(ctx, fix.ID); f.State != FixFailed {
@@ -355,7 +355,7 @@ func TestFixGatesAndErrors(t *testing.T) {
 	// The AI answers nonsense: kept as failed with the reason.
 	fx.ans = upd.FixAnswer{Explanation: "x", Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "DB_PASSWORD", Replace: "y"}}}
 	f, err := m.ProposeFix(ctx, failed.ID, key)
-	if err != nil || f.State != FixFailed || f.Error == nil || !strings.Contains(*f.Error, "secreto") {
+	if err != nil || f.State != FixFailed || f.Error == nil || !strings.Contains(*f.Error, "secret") {
 		t.Fatalf("%+v %v", f, err)
 	}
 	if _, err := m.OpenFixPR(ctx, f.ID, key, false); !errors.As(err, &ae) || ae.Code != "fix_state" {
@@ -414,7 +414,7 @@ func TestSaveFixNeverLeavesAnEmptyRow(t *testing.T) {
 
 // OpenFixPR saves the copy of the fix it read before starting the run, while
 // that run writes which files it changed. When OpenFixPR saved last, the
-// revert found no files to restore ("no se sabe qué ficheros cambió").
+// revert found no files to restore ("it is not known which files the fix changed").
 func TestLateFixSaveKeepsChangedFiles(t *testing.T) {
 	m, _, _, failed := failedRun(t)
 	ctx := context.Background()

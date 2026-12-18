@@ -46,7 +46,9 @@ type chatDeps struct {
 
 // newChat wires phase 6 (ARCHITECTURE.md, «Chat») and returns
 // its API routes.
-func newChat(ctx context.Context, d chatDeps) []httpapi.Route {
+// newChat returns the chat's routes and a start func that looks for an AI on
+// the network; it calls the API, so it runs after the last AddRoutes.
+func newChat(ctx context.Context, d chatDeps) ([]httpapi.Route, func(context.Context)) {
 	set := d.set
 	svc := &chat.Service{DB: d.st.DB, Tools: d.mcp, Publish: d.hub.Publish, Log: d.log, Agents: d.agents.Store}
 	// The chat uses the asistente's connection.
@@ -75,7 +77,7 @@ func newChat(ctx context.Context, d chatDeps) []httpapi.Route {
 			return nil
 		})
 		if err == nil {
-			d.audit.Record(ctx, review.DecidedBy(ctx), "settings.ai", "settings:ai", "IA: activada la que Farranest encontró en la red", nil)
+			d.audit.Record(ctx, review.DecidedBy(ctx), "settings.ai", "settings:ai", "AI: turned on the one Farranest found on the network", nil)
 		}
 		return err
 	})
@@ -103,9 +105,9 @@ func newChat(ctx context.Context, d chatDeps) []httpapi.Route {
 			if err != nil {
 				return err
 			}
-			d.audit.Record(ctx, "sistema", "settings.ai", "settings:ai", fmt.Sprintf("IA: encontrada %s (%s); apagada hasta que la apruebes", c.Label, model), nil)
-			d.rev.NeedsApproval(ctx, "ai", "auto", "¿Usar "+c.Label+" como IA?",
-				fmt.Sprintf("Farranest encontró %s (%s, modelo %s). Si lo apruebas, Farranest le mandará datos de tu homelab (logs, métricas, nombres de servicios) para el chat, las actualizaciones y el mapa. Hasta entonces no se usa.", c.Label, c.Base, model),
+			d.audit.Record(ctx, "sistema", "settings.ai", "settings:ai", fmt.Sprintf("AI: found %s (%s); off until you approve it", c.Label, model), nil)
+			d.rev.NeedsApproval(ctx, "ai", "auto", fmt.Sprintf("Use %s as the AI?", c.Label),
+				fmt.Sprintf("Farranest found %s (%s, model %s). If you approve it, Farranest will send it data from your homelab (logs, metrics, service names) for the chat, the updates and the map. Until then it is not used.", c.Label, c.Base, model),
 				review.NewAction("ai.auto", nil))
 			return nil
 		},
@@ -114,7 +116,6 @@ func newChat(ctx context.Context, d chatDeps) []httpapi.Route {
 	if d.cfg.Demo {
 		disc.Probe = demo.ProbeAI
 	}
-	go disc.Run(ctx)
 
 	var routes []httpapi.Route
 	for _, r := range svc.Routes() {
@@ -128,11 +129,11 @@ func newChat(ctx context.Context, d chatDeps) []httpapi.Route {
 		}
 		routes = append(routes, rt)
 	}
-	return routes
+	return routes, func(ctx context.Context) { go disc.Run(ctx) }
 }
 
 // aiCandidates lists the servers on the network that may be an AI endpoint:
-// containers and systemd units of every machine, then Inicio's services.
+// containers and systemd units of every machine, then Home's services.
 func aiCandidates(ctx context.Context, d chatDeps) []chat.Candidate {
 	var out []chat.Candidate
 	seen := map[string]bool{}
@@ -154,7 +155,7 @@ func aiCandidates(ctx context.Context, d chatDeps) []chat.Candidate {
 			if !ok || c.State != "running" {
 				continue
 			}
-			label := kind + " en " + m.Name
+			label := fmt.Sprintf("%s running on %s", kind, m.Name)
 			if m.Local {
 				// Same Docker network as Farranest, by container name.
 				add("http://"+net.JoinHostPort(c.Name, strconv.Itoa(port)), label)
@@ -172,7 +173,7 @@ func aiCandidates(ctx context.Context, d chatDeps) []chat.Candidate {
 				continue
 			}
 			for _, p := range u.Ports {
-				add("http://"+net.JoinHostPort(host, strconv.Itoa(p)), kind+" en "+m.Name)
+				add("http://"+net.JoinHostPort(host, strconv.Itoa(p)), fmt.Sprintf("%s running on %s", kind, m.Name))
 			}
 		}
 	}
@@ -189,7 +190,7 @@ func aiCandidates(ctx context.Context, d chatDeps) []chat.Candidate {
 			if !ok || perr != nil || u.Host == "" {
 				continue
 			}
-			add(u.Scheme+"://"+u.Host, kind+" en "+u.Hostname())
+			add(u.Scheme+"://"+u.Host, fmt.Sprintf("%s running on %s", kind, u.Hostname()))
 		}
 	}
 	return out
@@ -204,7 +205,7 @@ func urlHost(base string) string {
 	return u.Hostname()
 }
 
-// aiTester is «Probar» of a connection of Ajustes › IA: the chat's client,
+// aiTester is "Test" of a connection of Settings › AI: the chat's client,
 // so the same switch, airgap and gate apply.
 func aiTester(d chatDeps) func(context.Context, settings.AIConn) settings.AITest {
 	return func(ctx context.Context, c settings.AIConn) settings.AITest {

@@ -26,6 +26,7 @@ import (
 	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/network"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
@@ -63,8 +64,8 @@ type Server struct {
 	// AgentTools lists the MCP tools a caller can use (the chat agent's).
 	Agents     *perfiles.Store
 	AgentTools func(caller.Caller) []string
-	// TestAI makes the short call of «Probar» to a connection of Ajustes ›
-	// IA, through the AI gate (nil: the route answers that it can't).
+	// TestAI makes the short call of "Test" to a connection of Settings ›
+	// AI, through the AI gate (nil: the route answers that it can't).
 	TestAI func(ctx context.Context, c settings.AIConn) settings.AITest
 	Review *review.Store
 	// Pilot is the autopilot's gate (phase 8): flows that act on their own
@@ -94,7 +95,7 @@ type req struct {
 	Key  *auth.APIKey
 	// Sys is Farranest itself acting (runbooks, incorporation) with these scopes.
 	Sys []string
-	// Agent: Farranest's AI agent of that name reading with Sys («agente:<name>»).
+	// Agent: Farranest's AI agent of that name reading with Sys ("agente:<name>").
 	Agent string
 	// approved: this key's destructive request was approved by a person
 	// (approvedBy), so it runs once and the audit names both.
@@ -112,7 +113,7 @@ func (c *req) actor() string {
 	case c == nil:
 		return "sistema"
 	case c.Key != nil && c.approvedBy != "":
-		return "key:" + c.Key.Name + ", aprobado por " + c.approvedBy
+		return "key:" + c.Key.Name + ", approved by " + c.approvedBy
 	case c.Key != nil:
 		return "key:" + c.Key.Name
 	case c.Agent != "":
@@ -155,7 +156,7 @@ func (s *Server) Handler() http.Handler {
 		s.routes(mux)
 		mux.HandleFunc("/", s.static)
 		s.mux = mux
-		s.handler = s.headers(mux)
+		s.handler = s.headers(l10n.Middleware(mux))
 		if s.Notify != nil && s.Notify.Decorate == nil {
 			s.Notify.Decorate = s.decorate
 		}
@@ -199,7 +200,7 @@ func writeErr(w http.ResponseWriter, status int, code, msg string) {
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil && !errors.Is(err, io.EOF) {
-		writeErr(w, http.StatusBadRequest, "bad_request", "El cuerpo de la petición no es JSON válido")
+		writeErr(w, http.StatusBadRequest, "bad_request", "The request body is not valid JSON")
 		return false
 	}
 	return true
@@ -283,7 +284,7 @@ func mutating(r *http.Request) bool {
 
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		writeErr(w, http.StatusNotFound, "not_found", "Esta ruta de la API no existe")
+		writeErr(w, http.StatusNotFound, "not_found", "This API route does not exist")
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {

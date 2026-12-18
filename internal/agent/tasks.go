@@ -27,7 +27,7 @@ import (
 //
 // With tasks.enabled the agent can make root run any script it writes:
 // that is the point of the feature, and why it is off by default and
-// needs install.sh --tasks (ARCHITECTURE.md, «Tareas de Farranest»).
+// needs install.sh --tasks (ARCHITECTURE.md, "Farranest tasks").
 
 // TasksDir holds each task's script, its applied definition and its units.
 const TasksDir = "/etc/farranest/tasks"
@@ -75,7 +75,7 @@ type Tasks struct {
 }
 
 // ErrTasksOff: tasks.enabled is not set in agent.yml.
-var ErrTasksOff = errors.New("esta máquina no acepta tareas de Farranest (tasks.enabled en agent.yml; se activa con install.sh --tasks)")
+var ErrTasksOff = errors.New("this machine does not accept Farranest tasks (tasks.enabled in agent.yml; enable it with install.sh --tasks)")
 
 // NewTasks returns nil off Linux.
 func NewTasks(cfg *Config) *Tasks {
@@ -92,7 +92,7 @@ func checkCalendar(ctx context.Context, spec string) error {
 	cmd := exec.CommandContext(ctx, "systemd-analyze", "calendar", "--iterations=1", "--", spec)
 	cmd.Env = []string{"LANG=C.UTF-8", "SYSTEMD_COLORS=0", "PATH=/usr/bin:/bin"}
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("horario no válido para systemd: %s", strings.TrimSpace(firstLine(string(out))))
+		return fmt.Errorf("invalid schedule for systemd: %s", strings.TrimSpace(firstLine(string(out))))
 	}
 	return nil
 }
@@ -108,47 +108,47 @@ func firstLine(s string) string {
 // expressions are checked by Apply).
 func ValidateTask(d agentproto.TaskDef) error {
 	if !taskName.MatchString(d.Name) {
-		return errors.New("nombre no válido: solo minúsculas, cifras y guiones, hasta 40, empezando por letra o cifra")
+		return errors.New("invalid name: lowercase letters, digits and hyphens only, up to 40, starting with a letter or digit")
 	}
 	if d.Title == "" {
-		return errors.New("falta el título")
+		return errors.New("the title is missing")
 	}
 	if len(d.Title) > 200 {
-		return errors.New("título demasiado largo (máximo 200)")
+		return errors.New("title too long (200 at most)")
 	}
 	for _, r := range d.Title {
 		// A newline would add directives to the unit; a backslash at the end
 		// would join the next line.
 		if unicode.IsControl(r) || r == '\\' {
-			return errors.New("el título no puede llevar saltos de línea, caracteres de control ni «\\»")
+			return errors.New("the title cannot contain line breaks, control characters or '\\'")
 		}
 	}
 	switch d.Kind {
 	case "backup", "update", "task":
 	default:
-		return errors.New("tipo no válido: backup, update o task")
+		return errors.New("invalid type: backup, update or task")
 	}
 	if _, _, err := scheduleParts(d.Schedule); err != nil {
 		return err
 	}
 	if d.Timeout != "" && !taskTimeout.MatchString(d.Timeout) {
-		return errors.New("tiempo límite no válido: «infinity» o un número con ms, s, min, m, h o d")
+		return errors.New("invalid time limit: 'infinity' or a number with ms, s, min, m, h or d")
 	}
 	for _, u := range d.Requires {
 		if !taskRequire.MatchString(u) || strings.HasPrefix(u, "-") {
-			return fmt.Errorf("unidad requerida no válida: %q", u)
+			return fmt.Errorf("invalid required unit: %q", u)
 		}
 	}
 	for _, p := range d.RequiresMounts {
 		if !validPath(p) {
-			return fmt.Errorf("montaje requerido no válido: %q (una ruta absoluta, sin espacios ni «%%»)", p)
+			return fmt.Errorf("invalid required mount: %q (an absolute path, without spaces or '%%')", p)
 		}
 	}
 	if strings.TrimSpace(d.Script) == "" {
-		return errors.New("el script está vacío")
+		return errors.New("the script is empty")
 	}
 	if d.Replaces != "" && (!ValidUnit(d.Replaces) || strings.HasPrefix(d.Replaces, "farranest-")) {
-		return fmt.Errorf("replaces: %q no es una unidad .service escrita a mano", d.Replaces)
+		return fmt.Errorf("replaces: %q is not a hand-written .service unit", d.Replaces)
 	}
 	return nil
 }
@@ -167,10 +167,10 @@ const (
 func scheduleParts(s string) (directive, value string, err error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return "", "", errors.New("falta el horario")
+		return "", "", errors.New("the schedule is missing")
 	}
 	if strings.ContainsAny(s, "\n\r\\") {
-		return "", "", errors.New("el horario no puede llevar saltos de línea ni «\\»")
+		return "", "", errors.New("the schedule cannot contain line breaks or '\\'")
 	}
 	if s == schedBoot || s == schedManual {
 		return s, "", nil
@@ -178,7 +178,7 @@ func scheduleParts(s string) (directive, value string, err error) {
 	if v, ok := strings.CutPrefix(s, "path "); ok {
 		v = strings.TrimSpace(v)
 		if !validPath(v) || v == "/" {
-			return "", "", fmt.Errorf("carpeta no válida %q: una ruta absoluta, sin espacios ni «%%» (p. ej. «path /srv/alertas»)", v)
+			return "", "", fmt.Errorf("invalid folder %q: an absolute path, without spaces or '%%' (e.g. 'path /srv/alerts')", v)
 		}
 		return schedPath, v, nil
 	}
@@ -186,7 +186,7 @@ func scheduleParts(s string) (directive, value string, err error) {
 		if v, ok := strings.CutPrefix(s, prefix); ok {
 			v = strings.TrimSpace(v)
 			if !taskSpan.MatchString(v) {
-				return "", "", fmt.Errorf("intervalo no válido %q: un número con s, min, h, d o w (p. ej. «%s5min»)", v, prefix)
+				return "", "", fmt.Errorf("invalid interval %q: a number with s, min, h, d or w (e.g. '%s5min')", v, prefix)
 			}
 			return dir, v, nil
 		}
@@ -205,7 +205,7 @@ func unitText(d agentproto.TaskDef) (service, trigger, ext string) {
 	}
 	dir, val, _ := scheduleParts(d.Schedule)
 	var b strings.Builder
-	b.WriteString("# Generado por farranest-agent (tasks.apply). Farranest lo sobrescribe: cámbialo en Farranest.\n[Unit]\n")
+	b.WriteString("# Generated by farranest-agent (tasks.apply). Farranest overwrites it: change it in Farranest.\n[Unit]\n")
 	fmt.Fprintf(&b, "Description=%s\n", title)
 	if len(d.Requires) > 0 {
 		r := strings.Join(d.Requires, " ")
@@ -228,16 +228,16 @@ func unitText(d agentproto.TaskDef) (service, trigger, ext string) {
 	service = b.String()
 
 	b.Reset()
-	b.WriteString("# Generado por farranest-agent (tasks.apply). Farranest lo sobrescribe: cámbialo en Farranest.\n[Unit]\n")
+	b.WriteString("# Generated by farranest-agent (tasks.apply). Farranest overwrites it: change it in Farranest.\n[Unit]\n")
 	switch dir {
 	case schedBoot, schedManual:
 		return service, "", ""
 	case schedPath:
-		fmt.Fprintf(&b, "Description=%s (carpeta)\n\n[Path]\n%s=%s\n", title, dir, val)
+		fmt.Fprintf(&b, "Description=%s (folder)\n\n[Path]\n%s=%s\n", title, dir, val)
 		b.WriteString("\n[Install]\nWantedBy=multi-user.target\n")
 		return service, b.String(), ".path"
 	}
-	fmt.Fprintf(&b, "Description=%s (horario)\n\n[Timer]\n", title)
+	fmt.Fprintf(&b, "Description=%s (schedule)\n\n[Timer]\n", title)
 	if dir == "OnCalendar" {
 		fmt.Fprintf(&b, "OnCalendar=%s\n", strings.ReplaceAll(val, "%", "%%"))
 		if d.Persistent {
@@ -267,7 +267,7 @@ func (t *Tasks) Apply(ctx context.Context, args agentproto.TasksApplyArgs) (agen
 	var valid []agentproto.TaskDef
 	for _, d := range args.Tasks {
 		if want[d.Name] {
-			res.Errors[d.Name] = "nombre repetido"
+			res.Errors[d.Name] = "duplicate name"
 			continue
 		}
 		want[d.Name] = true
@@ -373,7 +373,7 @@ func (t *Tasks) apply(ctx context.Context, d agentproto.TaskDef) error {
 	}
 	if svcFile != "linked" && svcFile != "linked-runtime" && svcFile != "enabled" {
 		if err := t.SD.Link(ctx, []string{t.path(d.Name, ".service")}); err != nil {
-			return fmt.Errorf("enlazar %s: %w", svcUnit, err)
+			return fmt.Errorf("link %s: %w", svcUnit, err)
 		}
 		changed = true
 	}

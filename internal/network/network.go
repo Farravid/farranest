@@ -169,7 +169,7 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 		if exists == 0 {
 			known, notes := 0, ""
 			if baseline {
-				known, notes = 1, "presente al instalar Farranest"
+				known, notes = 1, "present when Farranest was installed"
 			}
 			if _, err := s.DB.ExecContext(ctx, `INSERT INTO devices(mac,ip,vendor,random,mdns,netbios,dns,notes,known,first_seen,last_seen,last_scan,rtt_ms,via)
 				VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, mac, d.IP, d.Vendor, d.Random, d.Names.MDNS, d.Names.NetBIOS, d.Names.DNS, notes, known,
@@ -197,9 +197,9 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 	}
 	if baseline {
 		kvPut(ctx, s.DB, kvBaseline, true)
-		s.Review.Added(ctx, "device", "baseline", fmt.Sprintf("%d dispositivos en tu red", len(res.Devices)),
-			"Primer barrido de la red: todo lo que había se marca como conocido. A partir de ahora, un dispositivo nuevo avisa una vez.", nil)
-		s.Audit.Record(ctx, "sistema", "network.baseline", "network", fmt.Sprintf("Línea base de la red: %d dispositivos conocidos", len(res.Devices)), nil)
+		s.Review.Added(ctx, "device", "baseline", fmt.Sprintf("%d devices on your network", len(res.Devices)),
+			"First network sweep: everything found is marked as known. From now on, a new device alerts once.", nil)
+		s.Audit.Record(ctx, "sistema", "network.baseline", "network", fmt.Sprintf("Network baseline: %d known devices", len(res.Devices)), nil) // spanish:ok audit actor id stored in the database
 	}
 	for _, d := range fresh {
 		s.unknownAppeared(ctx, d, cfg)
@@ -222,18 +222,18 @@ func nonNil(v []string) []string {
 	return v
 }
 
-// unknownAppeared alerts once per MAC and asks «¿Es tuyo?» in the review.
+// unknownAppeared alerts once per MAC and asks "Is this yours?" in the review.
 func (s *Service) unknownAppeared(ctx context.Context, d Device, cfg settings.Network) {
 	label := deviceLabel(d)
-	s.Review.NeedsApproval(ctx, "device", d.MAC, "¿Es tuyo? "+label,
-		fmt.Sprintf("Apareció en la red con la IP %s (%s). Apruébalo si lo reconoces; si no, sigue marcado como desconocido.", d.IP, vendorWord(d)),
+	s.Review.NeedsApproval(ctx, "device", d.MAC, fmt.Sprintf("Is this yours? %s", label),
+		fmt.Sprintf("It showed up on the network with IP %s (%s). Approve it if you recognise it; otherwise it stays marked as unknown.", d.IP, vendorWord(d)),
 		review.NewAction("device", map[string]string{"mac": d.MAC}))
 	if !cfg.AlertUnknown || d.Muted || (d.Random && !cfg.AlertRandom) {
 		return
 	}
 	n := notify.Notification{
 		Kind:     "unknown_device",
-		Title:    "Dispositivo desconocido en la red",
+		Title:    "Unknown device on the network",
 		Message:  fmt.Sprintf("%s · %s · %s", label, d.IP, vendorWord(d)),
 		Severity: notify.SeverityWarning,
 		Tags:     []string{"warning", "satellite"},
@@ -246,12 +246,12 @@ func (s *Service) unknownAppeared(ctx context.Context, d Device, cfg settings.Ne
 	if d.Random {
 		// Phones change MAC per network: likely a visitor's phone, not an intruder.
 		n.Priority = 2
-		n.Message += " · MAC aleatoria (probablemente un móvil)"
+		n.Message = fmt.Sprintf("%s · random MAC (probably a phone)", n.Message)
 	}
 	n.Webhook = s.webhookEvent(d)
 	s.Notify.Send(n)
 	s.DB.ExecContext(ctx, `UPDATE devices SET alerted_at=? WHERE mac=?`, s.now().UnixMilli(), d.MAC)
-	s.Audit.Record(ctx, "sistema", "device.unknown", "device:"+d.MAC, "Aviso de dispositivo desconocido: "+label, nil)
+	s.Audit.Record(ctx, "sistema", "device.unknown", "device:"+d.MAC, fmt.Sprintf("Unknown device alert: %s", label), nil) // spanish:ok audit actor id stored in the database
 }
 
 func (s *Service) publicURL() string {
@@ -267,7 +267,7 @@ func (s *Service) webhookEvent(d Device) *notify.WebhookEvent {
 	b, _ := json.Marshal(map[string]any{
 		"version": 1, "event": "device.unknown", "at": s.now(),
 		"device":    d,
-		"summary":   "Dispositivo desconocido: " + deviceLabel(d),
+		"summary":   "Unknown device: " + deviceLabel(d),
 		"untrusted": []string{"device.hostname", "device.names", "device.vendor"},
 		"links": map[string]string{
 			"device": base + "/api/v1/devices/" + d.MAC,
@@ -289,12 +289,12 @@ func deviceLabel(d Device) string {
 
 func vendorWord(d Device) string {
 	if d.Random {
-		return "MAC aleatoria"
+		return "random MAC"
 	}
 	if d.Vendor != "" {
 		return d.Vendor
 	}
-	return "fabricante desconocido"
+	return "unknown vendor"
 }
 
 func normMAC(m string) string {
@@ -453,7 +453,7 @@ type Patch struct {
 	Muted *bool   `json:"muted"`
 }
 
-var ErrNotFound = errors.New("no existe ese dispositivo")
+var ErrNotFound = errors.New("that device does not exist")
 
 type snapshot struct {
 	MAC                string
@@ -495,12 +495,12 @@ func (s *Service) Patch(ctx context.Context, mac string, p Patch, actor string) 
 		return Device{}, err
 	}
 	if p.Known != nil && *p.Known {
-		// Marked as known here: the open «¿Es tuyo?» is answered too.
+		// Marked as known here: the open "Is this yours?" is answered too.
 		s.DB.ExecContext(ctx, `UPDATE review_items SET state='approved', decided_at=?, decided_by=? WHERE kind='approval' AND resource='device' AND resource_id=? AND state='open'`,
 			s.now().UnixMilli(), actor, prev.MAC)
 		s.Hub.Publish("review", map[string]any{"device": prev.MAC})
 	}
-	s.Audit.Record(ctx, actor, "device.update", "device:"+prev.MAC, "Editó el dispositivo «"+deviceLabel(prev)+"»",
+	s.Audit.Record(ctx, actor, "device.update", "device:"+prev.MAC, fmt.Sprintf("Edited the device '%s'", deviceLabel(prev)),
 		audit.NewUndo("device.restore", snapshot{MAC: prev.MAC, Name: prev.Name, Notes: prev.Notes, Group: prev.Group, Known: prev.Known, Muted: prev.Muted}))
 	s.Hub.Publish("device", map[string]any{"mac": prev.MAC})
 	d, _ := s.Device(ctx, prev.MAC)
@@ -524,7 +524,7 @@ func (s *Service) Delete(ctx context.Context, mac, actor string) error {
 	}
 	row := map[string]any{"ip": prev.IP, "vendor": prev.Vendor, "random": prev.Random, "mdns": prev.Names.MDNS, "netbios": prev.Names.NetBIOS,
 		"dns": prev.Names.DNS, "first": prev.FirstSeen.UnixMilli(), "last": prev.LastSeen.UnixMilli(), "lastScan": lastScan}
-	s.Audit.Record(ctx, actor, "device.delete", "device:"+prev.MAC, "Olvidó el dispositivo «"+deviceLabel(prev)+"»",
+	s.Audit.Record(ctx, actor, "device.delete", "device:"+prev.MAC, fmt.Sprintf("Forgot the device '%s'", deviceLabel(prev)),
 		audit.NewUndo("device.restore", snapshot{MAC: prev.MAC, Row: row, IPs: prev.IPs, Name: prev.Name, Notes: prev.Notes, Group: prev.Group,
 			Known: prev.Known, Muted: prev.Muted, Deleted: true}))
 	s.Hub.Publish("device", map[string]any{"mac": prev.MAC, "deleted": true})

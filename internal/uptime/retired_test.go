@@ -14,7 +14,7 @@ import (
 func newContainerPair(t *testing.T, te *testEngine) (ctr, web int64) {
 	t.Helper()
 	ctx := context.Background()
-	c, err := te.Create(ctx, Config{Name: "shop-web (contenedor)", Type: "docker", Target: "shop-web", Retries: 3, Notify: true})
+	c, err := te.Create(ctx, Config{Name: "shop-web (container)", Type: "docker", Target: "shop-web", Retries: 3, Notify: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func newContainerPair(t *testing.T, te *testEngine) (ctr, web int64) {
 }
 
 func refused() Observation {
-	return Observation{At: time.Now(), Outcome: OutcomeFail, NetError: true, Message: "Conexión rechazada"}
+	return Observation{At: time.Now(), Outcome: OutcomeFail, NetError: true, Message: "Connection refused"}
 }
 
 func TestStoppedContainerAlertsButRemovedOneRetires(t *testing.T) {
@@ -55,16 +55,16 @@ func TestStoppedContainerAlertsButRemovedOneRetires(t *testing.T) {
 	if len(wake) != 1 {
 		t.Fatal("a failing check must have its container checked right away")
 	}
-	te.Apply(removed, ContainerGone(time.Now(), "en Docker"))
+	te.Apply(removed, ContainerGone(time.Now(), "in Docker"))
 	for i := 0; i < 5; i++ {
 		te.Apply(web, refused())
 	}
 	v, _ := te.View(removed)
-	if v.Status != StatusRetired || !strings.Contains(v.LastMessage, "ya no existe") {
+	if v.Status != StatusRetired || !strings.Contains(v.LastMessage, "no longer exists") {
 		t.Fatalf("a removed container is retired: %+v", v)
 	}
 	w, _ := te.View(web)
-	if w.Status != StatusRetired || !strings.Contains(w.LastMessage, "shop-web (contenedor)") {
+	if w.Status != StatusRetired || !strings.Contains(w.LastMessage, "shop-web (container)") {
 		t.Fatalf("its HTTP check is retired with it: %+v", w)
 	}
 	if n := len(te.sent.about(removed)) + len(te.sent.about(web)); n != 0 {
@@ -86,7 +86,7 @@ func TestStoppedContainerAlertsButRemovedOneRetires(t *testing.T) {
 func TestRecreatedContainerComesBackQuietly(t *testing.T) {
 	te := newTestEngine(t)
 	ctr, web := newContainerPair(t, te)
-	te.Apply(ctr, ContainerGone(time.Now(), "en Docker"))
+	te.Apply(ctr, ContainerGone(time.Now(), "in Docker"))
 	te.Apply(web, refused())
 	ok := Observation{At: time.Now(), Outcome: OutcomeOK, Message: "200"}
 	te.Apply(ctr, ok)
@@ -116,7 +116,7 @@ func TestRemovedHoursAgoBeforeUpgrade(t *testing.T) {
 	ctr, web := newContainerPair(t, te)
 	removedAt := time.Now().Add(-5 * time.Hour)
 	for i := 0; i < 3; i++ { // what versions before StatusRetired made of a 404
-		te.Apply(ctr, Observation{At: removedAt.Add(time.Duration(i) * 20 * time.Second), Outcome: OutcomeFail, Kind: "container_stopped", Message: "El contenedor no existe"})
+		te.Apply(ctr, Observation{At: removedAt.Add(time.Duration(i) * 20 * time.Second), Outcome: OutcomeFail, Kind: "container_stopped", Message: "El contenedor no existe"}) // spanish:ok heartbeat text stored by older versions
 	}
 	for i := 0; i < 3; i++ {
 		te.Apply(web, refused())
@@ -126,7 +126,7 @@ func TestRemovedHoursAgoBeforeUpgrade(t *testing.T) {
 	}
 	before := len(te.sent.about(ctr)) + len(te.sent.about(web))
 
-	te.Apply(ctr, ContainerGone(time.Now(), "en Docker"))
+	te.Apply(ctr, ContainerGone(time.Now(), "in Docker"))
 	te.Apply(web, refused())
 
 	v, _ := te.View(ctr)
@@ -146,7 +146,7 @@ func TestRemovedHoursAgoBeforeUpgrade(t *testing.T) {
 	// Never seen missing before: retired from now.
 	fresh, _ := newContainerPair(t, te)
 	now := time.Now()
-	te.Apply(fresh, ContainerGone(now, "en Docker"))
+	te.Apply(fresh, ContainerGone(now, "in Docker"))
 	if v, _ := te.View(fresh); v.StatusSince == nil || !v.StatusSince.Equal(now) {
 		t.Fatalf("since now: %+v", v.StatusSince)
 	}
@@ -156,7 +156,7 @@ func TestStepGoneIsQuiet(t *testing.T) {
 	p := Policy{Retries: 3, Interval: time.Minute, Notify: true}
 	now := time.Now()
 	s := State{Status: StatusDown, Notified: StatusDown, IncidentStart: now.Add(-time.Hour), Flapping: true, Transitions: []time.Time{now}}
-	s, eff, next := Step(s, Observation{At: now, Outcome: OutcomeGone, Message: "El contenedor ya no existe en Docker"}, p, Env{})
+	s, eff, next := Step(s, Observation{At: now, Outcome: OutcomeGone, Message: "The container no longer exists in Docker"}, p, Env{})
 	if s.Status != StatusRetired || s.Flapping || next != time.Minute {
 		t.Fatalf("%+v", s)
 	}

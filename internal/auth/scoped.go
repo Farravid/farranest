@@ -14,7 +14,7 @@ import (
 )
 
 // ErrBadToken: the token is missing, altered, expired or its session is gone.
-var ErrBadToken = errors.New("token no válido")
+var ErrBadToken = errors.New("invalid token")
 
 // ScopedToken is a short-lived token for one narrow use (purpose), bound to
 // the person and, when they came with a session, to that session: it stops

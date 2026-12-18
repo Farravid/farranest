@@ -13,10 +13,10 @@ var demoRoutes = []proxy.Route{
 	{Host: "radarr.home.arpa", Upstream: "radarr:7878"},
 	{Host: "prowlarr.home.arpa", Upstream: "prowlarr:9696"},
 	{Host: "qbittorrent.home.arpa", Upstream: "gluetun:8080"},
-	{Host: "musica.home.arpa", Upstream: "navidrome:4533"},
-	{Host: "fotos.home.arpa", Upstream: "immich-server:2283"},
-	{Host: "nube.home.arpa", Upstream: "nextcloud:80"},
-	{Host: "papeles.home.arpa", Upstream: "paperless:8000", Protected: true},
+	{Host: "music.home.arpa", Upstream: "navidrome:4533"},
+	{Host: "photos.home.arpa", Upstream: "immich-server:2283"},
+	{Host: "cloud.home.arpa", Upstream: "nextcloud:80"},
+	{Host: "paperless.home.arpa", Upstream: "paperless:8000", Protected: true},
 	{Host: "syncthing.home.arpa", Upstream: "syncthing:8384", Protected: true},
 	{Host: "adguard.home.arpa", Upstream: "adguardhome:3000", Protected: true},
 	{Host: "ha.home.arpa", Upstream: "192.168.1.10:8123"},
@@ -28,6 +28,7 @@ var demoRoutes = []proxy.Route{
 	{Host: "ollama.home.arpa", Upstream: "host.docker.internal:11434", Protected: true},
 	{Host: "cockpit.home.arpa", Upstream: "host.docker.internal:9090", Protected: true},
 	{Host: "wiki.home.arpa", Upstream: "http://bookstack:80", Protected: true},
+	{Host: "test.home.arpa", Upstream: "192.168.1.10:8088"},
 }
 
 // SeedRoutes gives the demo's discovery the routes its Caddyfile would list.

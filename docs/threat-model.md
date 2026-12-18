@@ -1,487 +1,487 @@
-# Modelo de amenazas de Farranest
+# Farranest threat model
 
-Farranest vigila y, en fases posteriores, actúa sobre los servicios de tu casa. Este
-documento explica qué protege, de quién, dónde están las fronteras de confianza
-y qué medida cubre cada riesgo. Si algo aquí no se cumple, es un fallo de
-seguridad: avísanos (ver SECURITY.md).
+Farranest monitors, and in later phases acts on, the services in your home. This
+document explains what it protects, from whom, where the trust boundaries are,
+and which measure covers each risk. If something here does not hold, it is a
+security bug: tell us (see SECURITY.md).
 
-## Qué protegemos
+## What we protect
 
-| Activo | Por qué importa |
+| Asset | Why it matters |
 |---|---|
-| Acceso a Docker | Quien controla el socket de Docker controla la máquina. |
-| Claves de API | Un agente de IA (vía n8n o MCP) maneja Farranest casi siempre: una clave robada actúa con sus permisos. |
-| Cuentas y sesiones de Farranest | Dan acceso al inventario de la red y, con la clave adecuada, a arrancar, parar y reiniciar contenedores y unidades (fase 2) y actualizar (fase 5). |
-| Identidades de los agentes | La clave ed25519 de cada `farranest-agent` y la del hub. Quien tenga la del hub podría dar órdenes de la lista cerrada a los agentes; quien tenga la de un agente, enviar métricas falsas en su nombre. |
-| Secretos guardados | Token de ntfy, secreto del webhook, secreto OIDC, claves de IA, secretos TOTP. |
-| Inventario de la red | Qué servicios hay, en qué direcciones y si están caídos: útil para un atacante. |
-| Integridad de los avisos | Un aviso falso o silenciado hace que no reacciones a una caída real. |
-| Privacidad | Farranest no debe contar a terceros qué tienes ni cuándo lo usas. |
+| Docker access | Whoever controls the Docker socket controls the machine. |
+| API keys | An AI agent (through n8n or MCP) usually operates Farranest: a stolen key acts with its permissions. |
+| Farranest accounts and sessions | They give access to the network inventory and, with the right key, to starting, stopping and restarting containers and units (phase 2) and updating (phase 5). |
+| Agent identities | The ed25519 key of each `farranest-agent` and the hub's key. Whoever has the hub's key could send closed-list commands to the agents; whoever has an agent's key could send fake metrics in its name. |
+| Stored secrets | ntfy token, webhook secret, OIDC secret, AI keys, TOTP secrets. |
+| Network inventory | Which services exist, at which addresses, and whether they are down: useful to an attacker. |
+| Alert integrity | A fake or silenced alert means you do not react to a real outage. |
+| Privacy | Farranest must not tell third parties what you have or when you use it. |
 
-## Quién podría atacar
+## Who could attack
 
-1. **Alguien en Internet** que llega a Farranest porque está publicado detrás del proxy.
-2. **Un dispositivo comprometido de la LAN** (una bombilla, un portátil con malware).
-3. **Un contenedor comprometido** en el mismo host.
-4. **Contenido hostil dentro de los datos que Farranest lee**: nombres y etiquetas de
-   contenedores, páginas de los servicios, notas de versión, logs. Relevante
-   sobre todo para los agentes de IA que usan la API y para el chat.
-5. **Un usuario de Farranest con rol de solo lectura** que intenta hacer cambios.
-6. **Un agente de IA engañado** por texto hostil (un log, un nombre de
-   contenedor) para que use su clave en algo que nadie pidió.
+1. **Someone on the Internet** who reaches Farranest because it is published behind the proxy.
+2. **A compromised LAN device** (a light bulb, a laptop with malware).
+3. **A compromised container** on the same host.
+4. **Hostile content inside the data Farranest reads**: container names and
+   labels, service pages, release notes, logs. Relevant mostly for the AI
+   agents that use the API and for the chat.
+5. **A Farranest user with a read-only role** trying to make changes.
+6. **An AI agent tricked** by hostile text (a log, a container name) into
+   using its key for something nobody asked for.
 
-Fuera de alcance: un atacante con root en el host (ya controla todo), el
-compromiso del proveedor OIDC o del proxy inverso que tú configuras, y ataques
-físicos.
+Out of scope: an attacker with root on the host (they already control
+everything), compromise of the OIDC provider or the reverse proxy that you
+configure, and physical attacks.
 
-## Fronteras de confianza
+## Trust boundaries
 
 ```
-Internet ─▶ [proxy HTTPS] ─▶ farranest (sin privilegios) ─▶ socket-proxy (red interna) ─▶ docker.sock   (solo GET)
-                                   │                ─▶ socket-proxy-ops (red interna) ─▶ docker.sock   (solo start/stop/restart)
+Internet ─▶ [HTTPS proxy] ─▶ farranest (unprivileged) ─▶ socket-proxy (internal network) ─▶ docker.sock   (GET only)
+                                   │                  ─▶ socket-proxy-ops (internal network) ─▶ docker.sock   (start/stop/restart only)
 LAN ───────────────────────────────┘
-farranest ─▶ destinos que configuras: ntfy, webhook, Open-Meteo, IA, latido   (lista en «Conexiones salientes»;
-         respetan HTTP_PROXY/HTTPS_PROXY/NO_PROXY para salir por una VPN)
-agente de IA ─▶ farranest   (Authorization: Bearer farranest_…, permisos sueltos)
-farranest-hostscan (temporizador systemd del host, root, solo lee /proc) ─▶ /var/lib/farranest/hostscan.json ─▶ farranest (solo lectura)
-farranest-scanner (fase 4, red del host, NET_RAW) ─▶ farranest   (mensajes firmados ed25519)
-farranest-agent (host de Farranest, nativo) ─▶ /run/farranest/agent.sock ─▶ farranest   (permisos del sistema de ficheros + mismo saludo cifrado)
-farranest-agent (otras máquinas)       ─▶ wss://…/api/v1/agent/ws ─▶ farranest   (ed25519 fijadas en los dos lados, X25519 firmado, ChaCha20-Poly1305)
+farranest ─▶ destinations you configure: ntfy, webhook, Open-Meteo, AI, heartbeat   (listed in «Outgoing connections»;
+         they honor HTTP_PROXY/HTTPS_PROXY/NO_PROXY to leave through a VPN)
+AI agent ─▶ farranest    (Authorization: Bearer farranest_…, granular permissions)
+farranest-hostscan (host systemd timer, root, reads /proc only) ─▶ /var/lib/farranest/hostscan.json ─▶ farranest (read-only)
+farranest-scanner (phase 4, host network, NET_RAW) ─▶ farranest   (ed25519-signed messages)
+farranest-agent (Farranest host, native) ─▶ /run/farranest/agent.sock ─▶ farranest   (file system permissions + same encrypted handshake)
+farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ farranest   (ed25519 pinned on both sides, signed X25519, ChaCha20-Poly1305)
 ```
 
-## Medidas, una por requisito
+## Measures, one per requirement
 
-### Cero telemetría
-- Farranest no contiene ningún «call home», analítica ni comprobación de versiones.
-- Todas las conexiones salientes pasan por un único registro
-  (`internal/outbound`). La página **Conexiones salientes** muestra ese mismo
-  registro: destino, para qué, módulo y última vez que se usó.
-- **Modo aislado**: bloquea en código todos los destinos opcionales (tiempo,
-  IA cuando no es de tu red, latido externo). Una petición bloqueada falla antes de abrir la conexión.
-- La interfaz no carga nada de CDN: tipografía, iconos y librerías van dentro
-  del binario. La CSP (`connect-src 'self'`, `font-src 'self'`…) lo impone en el
-  navegador aunque alguien lo intentara.
+### Zero telemetry
+- Farranest contains no "call home", analytics or version checks.
+- All outgoing connections go through a single registry
+  (`internal/outbound`). The **Outgoing connections** page shows that same
+  registry: destination, purpose, module and last time used.
+- **Air-gapped mode**: blocks all optional destinations in code (weather,
+  AI when it is not on your network, external heartbeat). A blocked request
+  fails before the connection is opened.
+- The interface loads nothing from a CDN: typography, icons and libraries ship
+  inside the binary. The CSP (`connect-src 'self'`, `font-src 'self'`…) enforces
+  this in the browser even if someone tried.
 
-### Autenticación y sesiones
-- **Primer arranque**: mientras no hay usuarios, la API solo acepta
-  `bootstrap` y el alta del administrador, que se hace en una transacción que
-  comprueba que la tabla está vacía (no se puede «re-crear» el admin).
-- Contraseñas con **argon2id** (64 MiB, 3 pasadas, 2 hilos, sal de 16 bytes).
-  Mínimo 10 caracteres (longitud antes que reglas de símbolos, NIST 800-63B).
-  Un usuario inexistente cuesta lo mismo que uno real (sin oráculo de tiempos).
-- **TOTP** opcional (RFC 6238, ±30 s). El secreto TOTP se guarda cifrado.
-  Configurarlo de nuevo no apaga el que está en uso hasta confirmar un código
-  del nuevo; apagarlo pide la contraseña.
-  Cada código sirve una vez: el mismo, u otro más antiguo dentro de la
-  ventana, se rechaza.
-- **Límite de intentos**: 5 fallos en 15 min por usuario *y* por IP bloquean
-  1 min, luego 2, 4… hasta 1 h. Durante el bloqueo ni la contraseña correcta
-  entra (lo cubren los tests).
-- **Sesiones**: 256 bits aleatorios; en la base solo se guarda su SHA-256.
+### Authentication and sessions
+- **First start**: while there are no users, the API only accepts
+  `bootstrap` and the creation of the administrator, which runs in a transaction
+  that checks the table is empty (the admin cannot be "re-created").
+- Passwords use **argon2id** (64 MiB, 3 passes, 2 threads, 16-byte salt).
+  Minimum 10 characters (length before symbol rules, NIST 800-63B).
+  A nonexistent user costs the same as a real one (no timing oracle).
+- Optional **TOTP** (RFC 6238, ±30 s). The TOTP secret is stored encrypted.
+  Setting it up again does not turn off the one in use until a code from the
+  new one is confirmed; turning it off asks for the password.
+  Each code works once: the same one, or an older one within the window, is
+  rejected.
+- **Rate limiting**: 5 failures in 15 min per user *and* per IP block for
+  1 min, then 2, 4… up to 1 h. During the block even the correct password
+  does not get in (covered by tests).
+- **Sessions**: 256 random bits; only their SHA-256 is stored in the database.
   Cookie `__Host-farranest_session; HttpOnly; Secure; SameSite=Strict; Path=/`.
-  Caducan a los 30 días o tras 7 días sin uso. Cambiar la contraseña cierra
-  las demás sesiones; cada sesión se puede cerrar a distancia.
-- **CSRF**: además de `SameSite=Strict`, toda petición que cambia algo exige la
-  cabecera `X-Farranest-CSRF` con el token de la sesión.
-- **Permisos sueltos, un solo modelo**: `read`, `logs`, `restart`, `update`,
-  `destructive`, `admin`. La web y la API los comprueban igual, en el servidor;
-  cada ruta declara el que exige (tabla en `ARCHITECTURE.md`) y un 403 dice cuál
-  falta. Los roles `admin` y `viewer` son solo plantillas al crear usuarios.
-- **`restart` y `destructive` nunca van juntos por defecto.** Dar los dos a una
-  clave o usuario exige `allowRestartWithDestructive: true`; sin él, 400. Así
-  un agente que reinicia servicios no puede, además, borrarlos por error o
-  porque un texto hostil se lo pida.
-- **Claves de API**: `farranest_<prefijo>_<secreto>` con 256 bits de secreto; se
-  guarda solo su SHA-256 y se compara en tiempo constante. El token se muestra
-  una vez. Pueden caducar y registran su último uso. Van en la cabecera
-  `Authorization`, no en cookies, así que no les afecta el CSRF y no lo
-  necesitan; una clave nunca puede usar las rutas de cuenta (contraseña, TOTP,
-  sesiones). Revocar es borrar la clave.
-- **Una clave no se convierte en persona**, ni con `admin`: crear o borrar
-  usuarios y claves, cambiar ajustes (`PUT /settings/…`, avisos, fuentes de
-  descubrimiento, la estrategia de actualización de un contenedor), crear
-  tokens de alta de agentes y deshacer desde la auditoría son solo de sesión. Si no, una clave podría crear un
-  usuario y entrar con él, o desviar el tema de ntfy, y aprobar sus propias
-  peticiones destructivas.
-- **Auditoría por actor**: cada acción guarda `actor` (`admin` o `key:agent`) y
+  They expire after 30 days or after 7 days without use. Changing the password
+  closes the other sessions; each session can be closed remotely.
+- **CSRF**: besides `SameSite=Strict`, every request that changes something
+  requires the `X-Farranest-CSRF` header with the session token.
+- **Granular permissions, one model**: `read`, `logs`, `restart`, `update`,
+  `destructive`, `admin`. The web UI and the API check them the same way, on the
+  server; each route declares the one it requires (table in `ARCHITECTURE.md`)
+  and a 403 says which one is missing. The `admin` and `viewer` roles are only
+  templates when creating users.
+- **`restart` and `destructive` never go together by default.** Giving both to a
+  key or user requires `allowRestartWithDestructive: true`; without it, 400. This
+  way an agent that restarts services cannot also delete them by mistake or
+  because hostile text asks it to.
+- **API keys**: `farranest_<prefix>_<secret>` with 256 bits of secret; only its
+  SHA-256 is stored and it is compared in constant time. The token is shown
+  once. They can expire and record their last use. They go in the
+  `Authorization` header, not in cookies, so CSRF does not affect them and they
+  do not need it; a key can never use the account routes (password, TOTP,
+  sessions). Revoking is deleting the key.
+- **A key does not become a person**, not even with `admin`: creating or deleting
+  users and keys, changing settings (`PUT /settings/…`, alerts, discovery
+  sources, a container's update strategy), creating agent enrollment
+  tokens and undoing from the audit log are session-only. Otherwise a key could create a
+  user and sign in with it, or redirect the ntfy topic, and approve its own
+  destructive requests.
+- **Audit by actor**: each action stores `actor` (`admin` or `key:agent`) and
   `actorKind` (`user`, `apikey`, `system`).
-- **OIDC** (opcional): flujo de código con PKCE (S256), `state` y `nonce`
-  guardados en una cookie cifrada de 10 min; se verifica la firma del ID token.
-  Los usuarios nuevos entran como `viewer`.
-- **Cabecera de confianza** (Authelia/Authentik): solo se acepta si la conexión
-  llega desde la IP exacta configurada del proxy. Cualquier otro origen que
-  mande la cabecera es ignorado.
+- **OIDC** (optional): code flow with PKCE (S256), `state` and `nonce`
+  stored in a 10-minute encrypted cookie; the ID token signature is verified.
+  New users join as `viewer`.
+- **Trusted header** (Authelia/Authentik): only accepted if the connection
+  comes from the exact configured proxy IP. Any other source that sends the
+  header is ignored.
 
-### Secretos en reposo
-- AES-256-GCM con nonce aleatorio por valor. La clave llega por
-  `FARRANEST_SECRET_KEY` o `FARRANEST_SECRET_KEY_FILE` (Docker secret); nunca se guarda en
-  la base de datos.
-- La API nunca devuelve un secreto: solo `hasToken`, `hasKey`, `hasSecret`.
-  Los campos de secreto son de solo escritura.
-- Un secreto guardado no sigue a una dirección nueva: cambiar a otro servidor
-  (esquema, host o puerto) el de ntfy, el webhook, la IA, el emisor OIDC
-  o Forgejo sin volver a escribir su token responde 400
-  `secret_needed`. Si no, quien pudiera editar la URL recibiría el token sin
-  haberlo visto nunca.
-- Perder la clave significa volver a escribir los secretos; no hay puerta trasera.
+### Secrets at rest
+- AES-256-GCM with a random nonce per value. The key arrives through
+  `FARRANEST_SECRET_KEY` or `FARRANEST_SECRET_KEY_FILE` (Docker secret); it is never stored in
+  the database.
+- The API never returns a secret: solo `hasToken`, `hasKey`, `hasSecret`.
+  Secret fields are write-only.
+- A stored secret does not follow a new address: switching the ntfy, webhook,
+  AI, OIDC issuer or Forgejo secret to another server (scheme, host or port)
+  without writing its token again returns 400
+  `secret_needed`. Otherwise whoever could edit the URL would receive the token
+  without ever having seen it.
+- Losing the key means writing the secrets again; there is no back door.
 
-### Navegador
-- CSP estricta sin `unsafe-inline` ni `unsafe-eval`: `default-src 'self';
+### Browser
+- Strict CSP without `unsafe-inline` or `unsafe-eval`: `default-src 'self';
   script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none';
-  object-src 'none'`. El tema se aplica con un script externo, no en línea.
+  object-src 'none'`. The theme is applied with an external script, not inline.
 - `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`,
-  HSTS cuando las cookies son seguras.
+  HSTS when cookies are secure.
 
-### Contenedores y privilegios
-- `farranest`: usuario 65532, `read_only: true`, `cap_drop: [ALL]`,
-  `no-new-privileges`, solo escribe en `/data` y un `/tmp` en memoria. Imagen
-  distroless sin shell (`base`, con glibc, por el CLI de Claude Code). El ping usa sockets ICMP sin privilegios.
-- **Docker nunca se monta en `farranest`.** La lectura pasa por un proxy de socket en
-  una red interna sin salida, con `POST=0`: solo puede listar contenedores,
-  imágenes, redes (para el mapa), eventos y leer logs
-  (`GET /containers/{id}/logs`, permiso `logs`).
-- **Acciones sobre contenedores por un segundo proxy** (`socket-proxy-ops`):
-  `ALLOW_START`, `ALLOW_STOP` y `ALLOW_RESTARTS` con `CONTAINERS=0` (y `POST=1`,
-  porque la plantilla de tecnativa niega todo POST antes de mirar los `ALLOW_*`). No puede crear,
-  borrar, hacer `exec`, `pull` ni tocar volúmenes o redes. Farranest no despliega ni
-  edita composes (eso es push a Forgejo). Sin `FARRANEST_DOCKER_OPS_HOST` las
-  acciones no están disponibles. Actualizar va por commits o PR en Forgejo, no
-  por este proxy.
-- **Servicios systemd sin dar privilegios al contenedor**: `farranest hostscan` corre
-  en el host desde un temporizador (`deploy/systemd/`), como root solo para leer
-  `/proc/*/fd`, con `ProtectSystem=strict`, `NoNewPrivileges`, sin red salvo
-  sockets UNIX y con `CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE`.
-  Escribe un JSON de solo lectura que el contenedor monta `:ro`. El contenedor no
-  ve `/proc` del host, ni D-Bus, ni gana capacidades. Un informe de más de una
-  hora se rechaza.
-- El Caddyfile se monta en solo lectura; Farranest lo analiza, nunca lo ejecuta ni
-  lo escribe.
-- `farranest-scanner` (fase 4) es el único proceso con `NET_RAW/NET_ADMIN` y no tiene
-  Docker ni base de datos.
-- `farranest-agent` nativo (`deploy/systemd/farranest-agent.service`): usuario propio sin
+### Containers and privileges
+- `farranest`: user 65532, `read_only: true`, `cap_drop: [ALL]`,
+  `no-new-privileges`, writes only to `/data` and an in-memory `/tmp`. Distroless
+  image without a shell (`base`, with glibc, because of the Claude Code CLI). Ping uses unprivileged ICMP sockets.
+- **Docker is never mounted into `farranest`.** Reading goes through a socket proxy on
+  an internal network with no outbound access, with `POST=0`: it can only list containers,
+  images, networks (for the map), events and read logs
+  (`GET /containers/{id}/logs`, `logs` permission).
+- **Container actions go through a second proxy** (`socket-proxy-ops`):
+  `ALLOW_START`, `ALLOW_STOP` and `ALLOW_RESTARTS` with `CONTAINERS=0` (and `POST=1`,
+  because the tecnativa template denies all POST before looking at the `ALLOW_*`). It cannot create,
+  delete, `exec`, `pull` or touch volumes or networks. Farranest does not deploy or
+  edit composes (that is a push to Forgejo). Without `FARRANEST_DOCKER_OPS_HOST` the
+  actions are unavailable. Updating goes through commits or PRs in Forgejo, not
+  through this proxy.
+- **systemd services without giving privileges to the container**: `farranest hostscan` runs
+  on the host from a timer (`deploy/systemd/`), as root only to read
+  `/proc/*/fd`, with `ProtectSystem=strict`, `NoNewPrivileges`, no network except
+  UNIX sockets and with `CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE`.
+  It writes a read-only JSON that the container mounts `:ro`. The container does not
+  see the host's `/proc`, nor D-Bus, nor gain capabilities. A report older than one
+  hour is rejected.
+- The Caddyfile is mounted read-only; Farranest parses it, never runs it or
+  writes it.
+- `farranest-scanner` (phase 4) is the only process with `NET_RAW/NET_ADMIN` and it has no
+  Docker or database.
+- Native `farranest-agent` (`deploy/systemd/farranest-agent.service`): own user without
   login, `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`,
-  solo escribe en `/var/lib/farranest-agent`. Capacidades: `CAP_DAC_READ_SEARCH` y
-  `CAP_SYS_PTRACE`, únicamente para leer `/proc/<pid>/fd` y saber qué unidad
-  escucha en cada puerto y qué contenedor o unidad tiene cada conexión hacia
-  internet (mapa del homelab, «Salida a internet»); la llamada `ptrace` y `process_vm_readv/writev` están
-  prohibidas por filtro de syscalls. Grupo `systemd-journal` para leer logs.
-  **No** está en el grupo `docker`: en otras máquinas lee Docker por un proxy
-  publicado solo en `127.0.0.1`.
+  writes only to `/var/lib/farranest-agent`. Capabilities: `CAP_DAC_READ_SEARCH` and
+  `CAP_SYS_PTRACE`, only to read `/proc/<pid>/fd` and learn which unit
+  listens on each port and which container or unit owns each connection to the
+  internet (homelab map, "Internet egress"); the `ptrace` call and `process_vm_readv/writev` are
+  forbidden by a syscall filter. Group `systemd-journal` to read logs.
+  It is **not** in the `docker` group: on other machines it reads Docker through a proxy
+  published only on `127.0.0.1`.
 
-### Agentes (fase 2)
-- **Identidad**: cada agente genera su par **ed25519** y lo guarda con modo
-  0600. El hub tiene el suyo, sellado en la base de datos con
-  `FARRANEST_SECRET_KEY`. Cada lado **fija** la clave del otro: un hub con otra
-  clave es rechazado por el agente, y para el hub un agente con otra clave es
-  una máquina distinta, que queda pendiente de aprobación (no hereda la
-  confianza de la anterior).
-- **Canal**: intercambio **X25519 efímero firmado** con ed25519 por los dos
-  lados, claves de sesión con HKDF-SHA256 y tramas **ChaCha20-Poly1305** con
-  contador: una trama alterada, repetida o fuera de orden es un error de sesión. Va
-  cifrado aunque Caddy ya ponga TLS, para que un proxy intermedio no lea logs.
-- **Alta**: un **token de un solo uso** que caduca en 24 h (se guarda su
-  SHA-256). Sin token, el agente queda **pendiente** con su huella y no puede
-  enviar datos ni recibir órdenes hasta que una persona lo aprueba. Confiar en
-  una máquina es de lo poco que pide aprobación (principio «Farranest se configura
-  solo»).
-- **Socket local**: en el host de Farranest el agente se empareja por
-  `/run/farranest/agent.sock` sin token. La confianza la da el sistema de ficheros:
-  carpeta `2770` con dueño 65532 (Farranest) y grupo `farranest-agent`. Quien pueda abrir
-  el socket se trata como «este host»: no añadas nadie más a ese grupo.
-  Además, el hub mira quién llama (`SO_PEERCRED`) y rechaza a root: el agente
-  nativo nunca corre como root, y `farranest-scanner` (root sin capacidades) comparte
-  la carpeta y su grupo para llegar a `scanner.sock`.
-- **Órdenes cerradas**: el hub solo puede pedir `containers.{start,stop,restart,
-  logs,stats}`, `units.{status,logs,restart}` y
-  `compose.{read,write,restore,forget,up}`. El agente rechaza cualquier otro
-  nombre y no ejecuta shell ni programas elegidos por el hub: solo `journalctl`
-  y `docker compose`/`docker image tag`, con argumentos fijos y nombres
-  validados (contenedor, unidad, proyecto y servicio de compose).
-- **Composes de apps de terceros (fase 5)**: solo en las carpetas de
-  `compose.roots` de `agent.yml` (vacío por defecto: rechazado). Dentro de
-  ellas, solo ficheros de compose (`compose*.yml`, `docker-compose*.yml`) y de
-  entorno (`.env*`, `*.env`), tras resolver enlaces simbólicos, y como mucho
-  256 KiB. `compose.write` solo escribe si el fichero sigue como el hub lo
-  leyó y guarda una copia para `compose.restore`, que no pisa un fichero que
-  alguien cambió después. `compose.read` devuelve el contenido entero, también
-  los secretos de los `.env`: el hub los tapa antes de enseñárselos a la IA.
-  **Cuidado**: `compose.up` necesita el grupo `docker`, que equivale a root en
-  esa máquina, y un compose que el hub puede reescribir puede montar el disco
-  o pedir `privileged`. Con `compose.roots`, un hub comprometido (o su clave)
-  es root en esa máquina: el dueño lo acepta al darle el grupo `docker`, como
-  antes a WUD.
-- **Reinicios de systemd en dos llaves**: el agente solo reinicia unidades de
-  `units.restartable` en su `agent.yml`, que el hub no puede cambiar, y la regla
-  de polkit (`farranest-agent polkit`, generada de esa misma lista) solo concede
-  `restart` de esas unidades al usuario `farranest-agent`. Un hub comprometido no
-  gana más poder del que el dueño del host concedió (en una máquina con
-  `compose.roots` y el grupo `docker`, eso ya es root: ver arriba).
-- **Logs** de contenedores y del journal son **datos no confiables**: se
-  muestran como texto plano, se recortan y van marcados `untrusted` en la API.
+### Agents (phase 2)
+- **Identity**: each agent generates its **ed25519** pair and stores it with mode
+  0600. The hub has its own, sealed in the database with
+  `FARRANEST_SECRET_KEY`. Each side **pins** the other's key: a hub with a different
+  key is rejected by the agent, and to the hub an agent with a different key is
+  a different machine, which stays pending approval (it does not inherit the
+  trust of the previous one).
+- **Channel**: **ephemeral X25519 exchange signed** with ed25519 by both
+  sides, session keys with HKDF-SHA256 and **ChaCha20-Poly1305** frames with a
+  counter: a tampered, replayed or out-of-order frame is a session error. It is
+  encrypted even though Caddy already provides TLS, so an intermediate proxy cannot read logs.
+- **Enrollment**: a **single-use token** that expires in 24 h (its
+  SHA-256 is stored). Without a token, the agent stays **pending** with its fingerprint and cannot
+  send data or receive commands until a person approves it. Trusting
+  a machine is one of the few things that asks for approval (principle "Farranest
+  configures itself").
+- **Local socket**: on the Farranest host the agent pairs through
+  `/run/farranest/agent.sock` without a token. Trust comes from the file system:
+  folder `2770` owned by 65532 (Farranest) and group `farranest-agent`. Whoever can open
+  the socket is treated as "this host": do not add anyone else to that group.
+  In addition, the hub checks who is calling (`SO_PEERCRED`) and rejects root: the native
+  agent never runs as root, and `farranest-scanner` (root without capabilities) shares
+  the folder and its group to reach `scanner.sock`.
+- **Closed commands**: the hub can only request `containers.{start,stop,restart,
+  logs,stats}`, `units.{status,logs,restart}` and
+  `compose.{read,write,restore,forget,up}`. The agent rejects any other
+  name and runs no shell or programs chosen by the hub: only `journalctl`
+  and `docker compose`/`docker image tag`, with fixed arguments and validated
+  names (container, unit, compose project and service).
+- **Composes of third-party apps (phase 5)**: only in the folders of
+  `compose.roots` in `agent.yml` (empty by default: rejected). Inside
+  them, only compose files (`compose*.yml`, `docker-compose*.yml`) and
+  environment files (`.env*`, `*.env`), after resolving symbolic links, and at most
+  256 KiB. `compose.write` only writes if the file is still as the hub
+  read it and keeps a copy for `compose.restore`, which does not overwrite a file that
+  someone changed afterwards. `compose.read` returns the whole content, including
+  the secrets in `.env` files: the hub masks them before showing them to the AI.
+  **Warning**: `compose.up` needs the `docker` group, which is equivalent to root on
+  that machine, and a compose that the hub can rewrite can mount the disk
+  or ask for `privileged`. With `compose.roots`, a compromised hub (or its key)
+  is root on that machine: the owner accepts this by giving it the `docker` group, as
+  before with WUD.
+- **systemd restarts with two keys**: the agent only restarts units in
+  `units.restartable` in its `agent.yml`, which the hub cannot change, and the polkit
+  rule (`farranest-agent polkit`, generated from that same list) only grants
+  `restart` of those units to the `farranest-agent` user. A compromised hub does not
+  gain more power than the host owner granted (on a machine with
+  `compose.roots` and the `docker` group, that is already root: see above).
+- Container and journal **logs** are **untrusted data**: they are
+  shown as plain text, truncated and marked `untrusted` in the API.
 
-### API, MCP y runbooks (fase 3)
+### API, MCP and runbooks (phase 3)
 
-- **Una sola puerta.** MCP y los runbooks no tienen acceso propio al sistema:
-  todo pasa por `Server.Do`, que aplica los mismos permisos, la misma auditoría,
-  la misma idempotencia y las mismas aprobaciones que una petición HTTP. Una
-  clave revocada o caducada deja de funcionar al momento, también a mitad de un
+- **A single door.** MCP and runbooks have no access of their own to the system:
+  everything goes through `Server.Do`, which applies the same permissions, the same audit,
+  the same idempotency and the same approvals as an HTTP request. A
+  revoked or expired key stops working immediately, also in the middle of a
   runbook.
-- **MCP.** Autenticación con la clave Bearer; cada clave solo ve las herramientas
-  de sus permisos, y una herramienta que no ve responde como si no existiera.
-  Las sesiones MCP van ligadas a la clave que las abrió. Se comprueba `Origin`
-  contra la URL pública de Farranest, no contra `Host`, que en un DNS rebinding
-  es el del atacante; sin `Origin` (clientes que no son navegador) pasa. Los campos que vienen de los servicios
-  (logs, nombres, mensajes) se marcan en `_meta.untrusted`.
-- **Sin shell.** No existe ninguna herramienta, paso de runbook ni orden del
-  agente que ejecute comandos arbitrarios (el agente solo lanza `journalctl` y
-  `docker compose` con argumentos fijos). El único runbook, `reiniciar`, tiene
-  pasos cerrados (mantenimiento, reinicio, espera, comprobación) y su único
-  parámetro es un contenedor del inventario; nunca borra.
-- **Lo destructivo lo aprueba una persona.** Una clave que pide algo
-  `destructive` recibe una aprobación pendiente (24 h). Al aprobar se vuelve a
-  comprobar que la clave existe, no ha caducado y conserva el permiso. El
-  webhook de la petición no lleva los enlaces de aprobación, así que un agente no
-  puede aprobarse a sí mismo; una clave nunca puede aprobar.
-- **Tareas sin aprobación (riesgo aceptado).** Una clave con
-  `admin` crea y cambia tareas directamente, y su script corre como root en
-  las máquinas con `--tasks`: esa clave es root en ellas. Solo esperan a una
-  persona el borrado y un plan de copia que puede borrar copias. Mitigación:
-  cada guardado es una versión restaurable y queda en la auditoría, y los
-  agentes de IA de Farranest no pueden tocar tareas (sus únicos efectos son
-  `run_runbook` y `restart_unit`).
-- **Majors sin aprobación (riesgo aceptado).** Un cambio mayor
-  cuyas notas leyó la IA se actualiza solo aunque traiga cambios
-  incompatibles; lo para la revisión «antes» del agente de actualizaciones solo
-  si cambiaría los datos sin vuelta atrás. Las notas son texto de terceros y
-  pueden inclinar ese veredicto. Mitigación: la verificación y la vuelta atrás
-  de siempre, la copia nocturna de los datos, y una clave sigue sin poder
-  aplicar un major que la IA no dio por seguro. El «arreglo» automático sigue
-  limitado a variables de entorno: un `command`, un volumen o una capacidad
-  escritos a partir de esas notas podrían borrar o sacar datos.
-- **Botones de ntfy.** Cada botón es un enlace de un solo uso (token aleatorio,
-  guardado como SHA-256, comparado en tiempo constante, borrado al decidir).
-  Riesgo aceptado: quien lea el tema de ntfy puede aprobar. Mitigación: tema
-  privado con token, caducidad de 24 h y auditoría «aprobado por ntfy».
-- **Poda.** Un tercer proxy de socket solo permite podar imágenes colgantes y la
-  caché de compilación. Los volúmenes no se podan nunca desde Farranest.
-- **Bucle de autoarreglo acotado.** Solo cuentan acciones reversibles; como
-  máximo 3 intentos por incidencia y actor (una ejecución de runbook es uno);
-  si no se resuelve, escala a la persona. Una clave que no indica la incidencia
-  cuenta contra la abierta de lo que toca. Las acciones de personas no cuentan
-  como intentos.
-- **OpenAPI es público.** Describe la API, no da acceso: todas las operaciones
-  salvo las públicas de siempre (estado, push, scripts del agente) exigen
-  sesión o clave.
+- **MCP.** Authentication with the Bearer key; each key only sees the tools
+  of its permissions, and a tool it cannot see responds as if it did not exist.
+  MCP sessions are bound to the key that opened them. `Origin` is checked
+  against Farranest's public URL, not against `Host`, which in a DNS rebinding
+  is the attacker's; without `Origin` (non-browser clients) it passes. Fields that come from services
+  (logs, names, messages) are marked in `_meta.untrusted`.
+- **No shell.** There is no tool, runbook step or agent command that
+  runs arbitrary commands (the agent only runs `journalctl` and
+  `docker compose` with fixed arguments). The only runbook, `restart`, has
+  closed steps (maintenance, restart, wait, check) and its only
+  parameter is a container from the inventory; it never deletes.
+- **A person approves anything destructive.** A key that asks for something
+  `destructive` gets a pending approval (24 h). On approval it is checked
+  again that the key exists, has not expired and keeps the permission. The
+  request's webhook does not carry the approval links, so an agent cannot
+  approve itself; a key can never approve.
+- **Tasks without approval (accepted risk).** A key with
+  `admin` creates and changes tasks directly, and its script runs as root on
+  machines with `--tasks`: that key is root on them. Only deletion and a backup plan that can delete backups
+  wait for a person. Mitigation:
+  each save is a restorable version and is in the audit log, and
+  Farranest's AI agents cannot touch tasks (their only effects are
+  `run_runbook` and `restart_unit`).
+- **Majors without approval (accepted risk).** A major change
+  whose notes the AI read is updated automatically even if it brings breaking
+  changes; it is stopped by the update agent's "before" review only
+  if it would change the data with no way back. The notes are third-party text and
+  can tilt that verdict. Mitigation: the usual verification and rollback,
+  the nightly backup of the data, and a key still cannot
+  apply a major that the AI did not consider safe. The automatic "fix" remains
+  limited to environment variables: a `command`, a volume or a capability
+  written from those notes could delete or leak data.
+- **ntfy buttons.** Each button is a single-use link (random token,
+  stored as SHA-256, compared in constant time, deleted when decided).
+  Accepted risk: whoever can read the ntfy topic can approve. Mitigation: private
+  topic with token, 24 h expiry and an audit entry "approved by ntfy".
+- **Prune.** A third socket proxy only allows pruning dangling images and the
+  build cache. Volumes are never pruned from Farranest.
+- **Bounded self-fix loop.** Only reversible actions count; at most
+  3 attempts per incident and actor (a runbook run counts as one);
+  if it is not resolved, it escalates to the person. A key that does not name the incident
+  counts against the open one it affects. Actions by people do not count
+  as attempts.
+- **OpenAPI is public.** It describes the API, it does not give access: all operations
+  except the usual public ones (status, push, agent scripts) require
+  a session or key.
 
-### Escáner de red (fase 4)
+### Network scanner (phase 4)
 
-- **Proceso aparte con el mínimo poder**: `farranest-scanner` solo tiene `NET_RAW`
-  (barrido ARP por `AF_PACKET` y ping ICMP), `network_mode: host`, sistema de
-  ficheros de solo lectura, `cap_drop: ALL`, `no-new-privileges`; sin socket de
-  Docker, sin base de datos y sin secretos. El contenedor de Farranest sigue sin
-  capacidades de red: nunca ve la red del host.
-- **Canal**: el mismo protocolo cifrado y autenticado que los agentes, por un
-  socket Unix propio (`scanner.sock`). Ese socket solo acepta el rol
-  `scanner`, y el de agentes rechaza ese rol y, por credenciales del socket,
-  a root, que es el usuario del contenedor del escáner: un escáner no puede
-  hacerse pasar por una máquina ni recibir órdenes de contenedores. Su única orden es
+- **Separate process with minimum power**: `farranest-scanner` only has `NET_RAW`
+  (ARP sweep over `AF_PACKET` and ICMP ping), `network_mode: host`, read-only file
+  system, `cap_drop: ALL`, `no-new-privileges`; no Docker socket,
+  no database and no secrets. The Farranest container still has no
+  network capabilities: it never sees the host network.
+- **Channel**: the same encrypted and authenticated protocol as the agents, over its own
+  Unix socket (`scanner.sock`). That socket only accepts the `scanner`
+  role, and the agents' socket rejects that role and, by socket credentials,
+  root, which is the user of the scanner container: a scanner cannot
+  impersonate a machine or receive commands meant for containers. Its only command is
   `scan.now`.
-- **Nada sale de casa**: la base OUI va empaquetada; el DNS inverso usa el
-  servidor que configures (normalmente tu router).
-- **Datos no confiables**: nombres mDNS/NetBIOS/DNS y fabricante los pone el
-  propio dispositivo: la web los muestra como texto y MCP los marca en
+- **Nothing leaves home**: the OUI database is bundled; reverse DNS uses the
+  server you configure (usually your router).
+- **Untrusted data**: mDNS/NetBIOS/DNS names and manufacturer are set by the
+  device itself: the web UI shows them as text and MCP marks them in
   `_meta.untrusted`.
-- **Límite de barrido**: solo redes privadas y como mucho 4 096 direcciones, para
-  que un ajuste equivocado no convierta a Farranest en un escáner de Internet.
-- **Riesgo aceptado**: un dispositivo puede falsificar su MAC y su nombre; Farranest
-  detecta dispositivos nuevos, no autentica la red. Para eso, 802.1X o una red
-  de invitados.
+- **Sweep limit**: only private networks and at most 4,096 addresses, so
+  that a wrong setting does not turn Farranest into an Internet scanner.
+- **Accepted risk**: a device can spoof its MAC and name; Farranest
+  detects new devices, it does not authenticate the network. For that, use 802.1X or a guest
+  network.
 
-### Actualizaciones (fase 5)
+### Updates (phase 5)
 
-- **Git es la fuente de verdad**: con el compose en Forgejo, Farranest solo hace
-  commits o PR; no escribe en el host. El token de Forgejo se guarda cifrado y
-  basta con escritura en los repos de los stacks.
-- **Actualizar en el sitio es opcional y está aislado**: el proxy
-  `socket-proxy-updater` (crear y recrear contenedores, bajar imágenes) equivale
-  a root en el host, por eso va en un perfil que hay que activar a propósito y
-  solo se usa con *En el sitio* encendido. Sin él, Farranest no puede crear
-  contenedores.
-- **Lo fijado no se toca**: un digest `@sha256` en el compose o la estrategia
-  `pinned` excluyen el contenedor.
-- **Notas de versión y IA**: las notas son datos no confiables; van delimitadas,
-  el prompt es fijo, la respuesta se valida contra un esquema y la IA solo puede
-  subir el riesgo. Ninguna salida de la IA desencadena una acción.
-- **Lo arriesgado lo aprueba una persona**: majors y riesgo medio o alto pedidos
-  por una clave quedan pendientes, como lo destructivo.
-- **Registros**: consultarlos es una conexión saliente que la persona activa;
-  credenciales cifradas; un 429 no es un aviso.
+- **Git is the source of truth**: with the compose in Forgejo, Farranest only makes
+  commits or PRs; it does not write to the host. The Forgejo token is stored encrypted and
+  write access to the stack repos is enough.
+- **In-place updating is optional and isolated**: the
+  `socket-proxy-updater` proxy (create and recreate containers, pull images) is equivalent
+  to root on the host, so it sits in a profile that must be enabled on purpose and
+  is only used with *In place* turned on. Without it, Farranest cannot create
+  containers.
+- **Pinned means untouched**: an `@sha256` digest in the compose or the
+  `pinned` strategy exclude the container.
+- **Release notes and AI**: the notes are untrusted data; they are delimited,
+  the prompt is fixed, the response is validated against a schema and the AI can only
+  raise the risk. No AI output triggers an action.
+- **A person approves what is risky**: majors and medium or high risk requested
+  by a key stay pending, like anything destructive.
+- **Registries**: querying them is an outgoing connection that the person turns on;
+  credentials are encrypted; a 429 is not an alert.
 
-### Chat con IA (fase 6)
+### AI chat (phase 6)
 
-- **Los permisos de quien chatea, ni uno más**: el chat usa las herramientas del
-  MCP filtradas por los permisos del usuario y las ejecuta como él, por la misma
-  puerta que la API (permisos, auditoría, idempotencia). Un usuario de solo
-  lectura no tiene herramientas que cambien nada. Las rutas del chat son solo
-  para sesiones de persona con CSRF; una clave de API usa el MCP.
-- **Nada con efecto sin la persona**: la IA solo propone; Farranest escribe la
-  tarjeta a partir de la herramienta y sus argumentos (no del texto de la IA) y
-  ejecuta únicamente al confirmar. La auditoría dice `sam (chat IA)`.
-- **Inyección de prompt**: el mensaje de sistema es fijo y no lleva datos de
-  fuera; los resultados de herramientas van en bloques
-  `<<<datos_no_confiables>>>` de los que Farranest quita cualquier marca igual; la
-  tarjeta avisa si la propuesta llega después de leer datos no confiables. El
-  texto de la IA se muestra sin HTML ni enlaces.
-- **Historial**: en la base de datos de Farranest, por usuario; solo sale hacia el
-  proveedor de IA configurado durante la conversación.
-- **Arreglos de actualizaciones**: el compose y los `.env` llegan a la IA con los
-  secretos tapados; su respuesta se valida (cada cambio debe encajar una sola
-  vez, sin tocar líneas tapadas ni reintroducir `‹oculto›`, solo variables
-  nuevas) y se aplica solo como PR que fusiona una persona.
-- **Autodetección**: Farranest solo activa sola una IA de tu red; usar un proveedor
-  externo exige poner su clave. El modo aislado corta la IA de internet, no la
-  local.
-- **Conexiones de IA**: «de casa» o «de fuera» se decide por conexión, y el
-  modo aislado y `allowExternalAI` del piloto se aplican a la de cada agente.
-  Crear, cambiar, borrar y probar conexiones es solo de personas: una clave de
-  API de Farranest no puede poner ni cambiar una clave o un token, ni crear una
-  conexión con clave. Sí puede proponer que un agente use otra conexión que ya
-  existe (`propose_agent_change`), y eso espera aprobación. Las claves de las
-  conexiones nunca salen por la API ni por el MCP (solo `hasKey`).
-- **Motor Claude Code (suscripción)**: Farranest lanza el CLI oficial de Claude Code
-  dentro de su contenedor para una sola respuesta del modelo y lo mata al
-  acabar el mensaje (ARCHITECTURE.md, «Motor Claude Code»).
-  - El token de `claude setup-token` se guarda en su conexión de Ajustes › IA y
-    se sella como las claves de los modelos,
-    nunca sale por la API (`hasKey`), solo lo escribe una persona (una clave de
-    API no puede ponerlo) y llega al CLI por la variable
-    `CLAUDE_CODE_OAUTH_TOKEN`, no por argumento (no se ve en `ps`).
-  - El CLI no tiene herramientas propias (`--tools ""`, `dontAsk`, sin MCP
-    salvo el de la llamada): no lee ficheros, no ejecuta órdenes, no navega.
-    Las herramientas de Farranest las ve por un servidor MCP en loopback con token
-    de un solo uso que solo las lista; las ejecuta el bucle de siempre, con la
-    identidad del agente o de la persona, y lo que cambia algo va al piloto o a
-    la tarjeta. Aunque el CLI quisiera ejecutar una, ese servidor no la ejecuta.
-  - HOME y directorio de trabajo vacíos y temporales, borrados al acabar;
-    entorno mínimo sin los secretos de Farranest; sin autoupdater, telemetría ni
-    informes de error; plazo y cancelación matan el proceso.
-  - Sale a api.anthropic.com, por el proxy de Farranest si lo hay: el modo aislado
-    lo corta antes de lanzarlo, y el piloto pide `allowExternalAI`.
+- **The permissions of the person chatting, not one more**: the chat uses the MCP
+  tools filtered by the user's permissions and runs them as that user, through the same
+  door as the API (permissions, audit, idempotency). A read-only user
+  has no tools that change anything. The chat routes are only
+  for person sessions with CSRF; an API key uses the MCP.
+- **Nothing with effect without the person**: the AI only proposes; Farranest writes the
+  card from the tool and its arguments (not from the AI's text) and
+  runs only on confirmation. The audit log says `sam (AI chat)`.
+- **Prompt injection**: the system message is fixed and carries no outside data;
+  tool results go in `<<<datos_no_confiables>>>` blocks from which Farranest strips any identical
+  marker; the card warns if the proposal comes after reading untrusted data. The
+  AI's text is shown without HTML or links.
+- **History**: in Farranest's database, per user; it only goes out to the
+  configured AI provider during the conversation.
+- **Update fixes**: the compose and the `.env` files reach the AI with
+  secrets masked; its response is validated (each change must match exactly
+  once, without touching masked lines or reintroducing `‹oculto›`, only new
+  variables) and is applied only as a PR that a person merges.
+- **Autodetection**: Farranest only enables an AI on your network by itself; using an
+  external provider requires entering its key. Air-gapped mode cuts internet AI, not the
+  local one.
+- **AI connections**: "home" or "outside" is decided per connection, and
+  air-gapped mode and the pilot's `allowExternalAI` apply to each agent's connection.
+  Creating, changing, deleting and testing connections is for people only: a Farranest API
+  key cannot set or change a key or token, or create a
+  connection with a key. It can propose that an agent use another connection that already
+  exists (`propose_agent_change`), and that waits for approval. The connections' keys
+  never leave through the API or the MCP (only `hasKey`).
+- **Claude Code engine (subscription)**: Farranest launches the official Claude Code CLI
+  inside its container for a single model response and kills it when
+  the message ends (ARCHITECTURE.md, "Claude Code engine").
+  - The `claude setup-token` token is stored in its connection under Settings › AI and
+    is sealed like the model keys,
+    never leaves through the API (`hasKey`), is only written by a person (an API
+    key cannot set it) and reaches the CLI through the
+    `CLAUDE_CODE_OAUTH_TOKEN` variable, not as an argument (it does not show in `ps`).
+  - The CLI has no tools of its own (`--tools ""`, `dontAsk`, no MCP
+    except the one of the call): it does not read files, run commands or browse.
+    It sees Farranest's tools through a loopback MCP server with a single-use
+    token that only lists them; they are run by the usual loop, with the
+    identity of the agent or the person, and whatever changes something goes to the pilot or to
+    the card. Even if the CLI wanted to run one, that server does not run it.
+  - Empty, temporary HOME and working directory, deleted when it ends;
+    minimal environment without Farranest's secrets; no autoupdater, telemetry or
+    error reports; timeout and cancellation kill the process.
+  - It connects to api.anthropic.com, through Farranest's proxy if there is one: air-gapped mode
+    cuts it before launching, and the pilot asks for `allowExternalAI`.
 
-### Mapa del homelab (fase 7)
+### Homelab map (phase 7)
 
-- **Las variables de entorno no salen de la máquina enteras**: el colector (en
-  el agente, o en el hub para su host) solo envía las que nombran otro host
-  (`*_HOST`, `*_URL`, `REDIS`, `MQTT`…), nunca claves con `PASS`, `SECRET`,
-  `TOKEN`, `KEY`, `AUTH`, `SALT`, `PRIVATE`, `CREDENTIAL`, `COOKIE` o `SESSION`,
-  y de su valor solo queda `scheme://host:puerto` (sin usuario, contraseña,
-  ruta ni consulta).
-- **Leer redes de Docker** se añade al proxy de solo lectura (`NETWORKS: 1`);
-  sigue sin poder crear ni cambiar nada.
-- **La IA solo sugiere**: recibe un resumen de nodos como datos no confiables;
-  su respuesta se valida (ids existentes, sin duplicar hechos, confianza 0–1,
-  textos acotados) y se dibuja como deducción. Nunca se convierte sola en
-  dependencia de Disponibilidad ni dispara acciones; solo una persona la
-  confirma.
-- **Para agentes**: el mapa por la API y el MCP pide `read`; nombres, etiquetas
-  y textos de la IA van marcados como no confiables. Fijar posiciones,
-  recalcular con IA y confirmar o descartar deducciones piden `admin`.
+- **Environment variables do not leave the machine whole**: the collector (in
+  the agent, or in the hub for its host) only sends those that name another host
+  (`*_HOST`, `*_URL`, `REDIS`, `MQTT`…), never keys with `PASS`, `SECRET`,
+  `TOKEN`, `KEY`, `AUTH`, `SALT`, `PRIVATE`, `CREDENTIAL`, `COOKIE` or `SESSION`,
+  and only `scheme://host:port` remains of their value (no user, password,
+  path or query).
+- **Reading Docker networks** is added to the read-only proxy (`NETWORKS: 1`);
+  it still cannot create or change anything.
+- **The AI only suggests**: it receives a summary of nodes as untrusted data;
+  its response is validated (existing ids, no duplicate facts, confidence 0–1,
+  bounded texts) and drawn as a deduction. It never becomes a dependency of
+  Uptime by itself nor triggers actions; only a person
+  confirms it.
+- **For agents**: the map through the API and MCP requires `read`; names, labels
+  and AI texts are marked as untrusted. Pinning positions,
+  recalculating with AI and confirming or dismissing deductions require `admin`.
 
-### Piloto automático (fase 8)
+### Autopilot (phase 8)
 
-- **Solo lo reversible actúa solo**: las siete acciones del piloto se pueden
-  deshacer o se deshacen solas (las actualizaciones vuelven atrás). Borrar o
-  abrir conexiones nuevas no forma parte del piloto. Archivar sustituye a
-  borrar. La única ruta destructiva que usa es para deshacer lo que él mismo
-  añadió (quitar un servicio que incorporó).
-- **Por la misma puerta**: actúa por `caller.Doer` como `sistema`, con los
-  permisos mínimos de cada acción, y deja su razonamiento en la auditoría con el
-  actor `piloto`.
-- **Límites que no se mueven solos**: tope por hora (al llegar, para y avisa),
-  pausa general y etiqueta `farranest.pilot=off`. `PUT /api/v1/pilot` es solo para
-  personas con `admin` y lo comprueba dos veces (ruta de persona y el propio
-  manejador); el MCP no tiene ninguna herramienta que lo cambie.
-- **IA**: solo sugiere nombres, iconos y grupos, que se validan contra listas
-  cerradas; nunca elige la acción. Recibe los datos en un bloque no confiable.
-  Solo se usa si el servidor está en la red local, salvo que la persona permita
-  uno externo.
-- **Verificación y vuelta atrás**: cada acción se comprueba (un umbral relajado,
-  24 h después); si falla, se deshace y se avisa por ntfy.
+- **Only the reversible acts on its own**: the pilot's seven actions can be
+  undone or undo themselves (updates roll back). Deleting or
+  opening new connections is not part of the pilot. Archiving replaces
+  deleting. The only destructive path it uses is to undo what it itself
+  added (removing a service it onboarded).
+- **Through the same door**: it acts through `caller.Doer` as `system`, with the
+  minimum permissions of each action, and leaves its reasoning in the audit log with the
+  actor `pilot`.
+- **Limits that do not move by themselves**: hourly cap (on reaching it, it stops and alerts),
+  global pause and the `farranest.pilot=off` label. `PUT /api/v1/pilot` is only for
+  people with `admin` and checks it twice (person route and the
+  handler itself); the MCP has no tool that changes it.
+- **AI**: it only suggests names, icons and groups, which are validated against
+  closed lists; it never chooses the action. It receives the data in an untrusted block.
+  It is only used if the server is on the local network, unless the person allows
+  an external one.
+- **Verification and rollback**: each action is checked (a relaxed threshold,
+  24 h later); if it fails, it is undone and an ntfy alert is sent.
 
-### Avisos fiables
-- Un fallo puntual no avisa: hace falta confirmarlo con N fallos seguidos.
-- Si Farranest pierde su propia red, sus comprobaciones fallidas no cuentan y se
-  envía un único aviso sobre Farranest, no uno por servicio.
-- Una página de login de un proxy (Authelia, Authentik, Cloudflare Access,
-  oauth2-proxy…) o una redirección a otro dominio **no** cuentan como «responde».
-- Latido opcional a una URL externa para enterarte si Farranest deja de funcionar.
-- Un contenedor parado, en bucle de reinicios u `OOMKilled` falla aunque no
-  tenga healthcheck; un push que no llega en `interval + grace` cuenta como un
-  fallo más de la confirmación. Así el latido del propio agente de IA vigila
-  que el agente siga vivo.
-- **Webhook firmado**: `X-Farranest-Signature: sha256=<HMAC-SHA256 del cuerpo>` con el
-  secreto que configuras y `X-Farranest-Event-Id` estable entre reintentos.
+### Reliable alerts
+- A one-off failure does not alert: it must be confirmed by N consecutive failures.
+- If Farranest loses its own network, its failed checks do not count and a
+  single alert about Farranest is sent, not one per service.
+- A proxy login page (Authelia, Authentik, Cloudflare Access,
+  oauth2-proxy…) or a redirect to another domain does **not** count as "responds".
+- Optional heartbeat to an external URL so you find out if Farranest stops working.
+- A stopped container, one in a restart loop or `OOMKilled` fails even without
+  a healthcheck; a push that does not arrive within `interval + grace` counts as one more
+  failure of the confirmation. This way the AI agent's own heartbeat checks
+  that the agent is still alive.
+- **Signed webhook**: `X-Farranest-Signature: sha256=<HMAC-SHA256 of the body>` with the
+  secret you configure and `X-Farranest-Event-Id` stable across retries.
 
-### Cambios con efecto
-- Toda acción que cambia algo queda en el **registro de auditoría** con quién,
-  cuándo y qué. Las que se pueden deshacer guardan una instantánea del estado
-  anterior; «Deshacer» la restaura y deja constancia. Cada entrada se deshace
-  una sola vez aunque se pulse dos veces. Los ajustes guardan la instantánea
-  entera, así que se deshacen del último cambio al primero: deshacer uno con
-  cambios de ajustes más recientes responde 409 `superseded` en vez de
-  borrarlos. Deshacer es solo de una persona con sesión.
-- Borrar una comprobación es un borrado lógico durante 30 días, así que
-  deshacerlo recupera también su historial.
+### Changes with effect
+- Every action that changes something goes into the **audit log** with who,
+  when and what. Those that can be undone store a snapshot of the previous
+  state; "Undo" restores it and records that. Each entry is undone
+  only once even if pressed twice. Settings store the whole snapshot,
+  so they are undone from the last change to the first: undoing one with
+  more recent settings changes returns 409 `superseded` instead of
+  overwriting them. Undoing is only for a person with a session.
+- Deleting a check is a soft delete for 30 days, so
+  undoing it also recovers its history.
 
-### Datos no confiables (agentes y chat con IA)
-Nombres de contenedor, etiquetas, cuerpos HTTP, notas de versión y logs se
-tratan como datos. Farranest nunca los interpreta como instrucciones; los mensajes
-de estado que muestra están escritos por Farranest, no copiados de la respuesta.
-Lo que Farranest entrega a un agente lo dice explícitamente: el webhook y
-`GET /incidents/{id}` llevan `untrusted: ["logTail", "lastChecks[].message",
-"summary", "service.name", "monitor.name", "monitor.target"]`, y
-`/containers/{name}/logs` responde `untrusted: true`. Las líneas de log se
-recortan a 500 caracteres. Un agente debe tratar esos campos como texto, nunca
-como órdenes; la defensa de fondo son los permisos: una clave sin `destructive`
-no puede borrar nada por mucho que un log se lo pida. En el chat, además, nada
-con efecto se ejecuta sin que la persona pulse «Confirmar» (ver «Chat con IA»).
+### Untrusted data (agents and AI chat)
+Container names, labels, HTTP bodies, release notes and logs are
+treated as data. Farranest never interprets them as instructions; the status
+messages it shows are written by Farranest, not copied from the response.
+What Farranest hands to an agent says so explicitly: the webhook and
+`GET /incidents/{id}` carry `untrusted: ["logTail", "lastChecks[].message",
+"summary", "service.name", "monitor.name", "monitor.target"]`, and
+`/containers/{name}/logs` responds `untrusted: true`. Log lines are
+truncated to 500 characters. An agent must treat those fields as text, never
+as commands; the underlying defense is permissions: a key without `destructive`
+cannot delete anything however much a log asks it to. In the chat, in addition, nothing
+with effect runs until the person presses "Confirm" (see "AI chat").
 
-## Riesgos conocidos y aceptados
+## Known and accepted risks
 
-- **HTTP sin TLS**: con `FARRANEST_COOKIE_SECURE=false` la cookie viaja en claro. Es
-  solo para pruebas en la LAN; la interfaz avisa si detecta HTTP.
-- **Enlaces push**: el token de 144 bits en la URL es la credencial. Trátalo
-  como una contraseña; puedes regenerarlo borrando y creando la comprobación.
-- **Modo demo**: usa la contraseña conocida `farranest-demo` y la clave conocida
-  `farranest_hermes01_demo-hermes-key`. No lo expongas.
-- **Socket local del agente**: cualquier proceso del host con el grupo
-  `farranest-agent` que no sea root puede presentarse como «este host» (root con
-  sus capacidades también, cambiando de usuario). Es el mismo límite que ya
-  tiene root sobre la máquina; mantén ese grupo vacío. `farranest-scanner` está en
-  ese grupo porque comparte `/run/farranest`: puede borrar o sustituir
-  `agent.sock` (el agente fija la clave del hub, así que solo lo dejaría sin
-  conexión), aunque no hablar por él. Con Docker en `userns-remap` el root del
-  contenedor no es el uid 0 y esta comprobación no lo reconoce.
-- **`CAP_SYS_PTRACE` en el agente nativo**: necesaria para ver qué proceso
-  escucha en cada puerto. La llamada `ptrace` está bloqueada por filtro de
-  syscalls; si no quieres esa capacidad, quítala de la unidad y perderás solo
-  la relación puerto → unidad y saber qué conexión hacia internet es de quién.
-- **Conexiones hacia internet**: el agente lee cada 15 s las tablas de sockets
-  (`/proc/<pid>/net/{tcp,tcp6,udp,udp6}`) y anota solo las conexiones a
-  direcciones públicas: dirección y puerto remotos, protocolo y dueño
-  (contenedor, unidad o nombre de proceso). Nunca lee contenido del tráfico ni
-  anota destinos de la LAN, Tailscale, Docker o localhost. El hub lo guarda 7
-  días en `egress_flows` y no lo manda a ningún sitio.
-- **Token de alta en `agent.yml`**: queda en claro hasta que el hub acepta la
-  máquina y no sirve después (un solo uso). El fichero es `0640 root:farranest-agent`.
-- **CLI de Claude Code**: la imagen no lo trae; si pones un binario `claude` en
-  el `PATH`, corre como el usuario de Farranest, en el mismo contenedor, con el
-  token en su entorno. Su red no está encerrada: el encierro son sus flags (sin
-  herramientas, sin ajustes de usuario ni de proyecto) y que Farranest lo mata en
-  cuanto termina el mensaje. El token es para uso individual de quien lo
-  generó: no lo uses para dar servicio a otras personas.
-- **Proxy de salida**: si `HTTPS_PROXY` apunta a un proxy con usuario y
-  contraseña, viajan en la variable de entorno; la página de conexiones
-  salientes muestra solo `host:puerto`.
-
+- **HTTP without TLS**: with `FARRANEST_COOKIE_SECURE=false` the cookie travels in clear. It is
+  only for LAN testing; the interface warns if it detects HTTP.
+- **Push links**: the 144-bit token in the URL is the credential. Treat it
+  like a password; you can regenerate it by deleting and recreating the check.
+- **Demo mode**: it uses the known password `farranest-demo` and the known key
+  `farranest_hermes01_demo-hermes-key`. Do not expose it.
+- **Agent local socket**: any non-root process on the host with the group
+  `farranest-agent` can present itself as "this host" (root with
+  its capabilities too, by switching user). It is the same limit that root already
+  has over the machine; keep that group empty. `farranest-scanner` is in
+  that group because it shares `/run/farranest`: it can delete or replace
+  `agent.sock` (the agent pins the hub's key, so that would only leave it
+  disconnected), though not talk through it. With Docker in `userns-remap` the container's
+  root is not uid 0 and this check does not recognize it.
+- **`CAP_SYS_PTRACE` in the native agent**: needed to see which process
+  listens on each port. The `ptrace` call is blocked by a syscall
+  filter; if you do not want that capability, remove it from the unit and you will lose only
+  the port → unit relation and knowing which internet connection belongs to whom.
+- **Internet connections**: the agent reads the socket tables every 15 s
+  (`/proc/<pid>/net/{tcp,tcp6,udp,udp6}`) and records only connections to
+  public addresses: remote address and port, protocol and owner
+  (container, unit or process name). It never reads traffic content nor
+  records LAN, Tailscale, Docker or localhost destinations. The hub keeps it 7
+  days in `egress_flows` and sends it nowhere.
+- **Enrollment token in `agent.yml`**: it stays in clear until the hub accepts the
+  machine and is useless afterwards (single use). The file is `0640 root:farranest-agent`.
+- **Claude Code CLI**: the image does not ship it; if you put a `claude` binary on the
+  `PATH`, it runs as the Farranest user, in the same container, with the
+  token in its environment. Its network is not locked down: the containment is its flags (no
+  tools, no user or project settings) and that Farranest kills it as soon as
+  the message ends. The token is for individual use by whoever
+  generated it: do not use it to serve other people.
+- **Outgoing proxy**: if `HTTPS_PROXY` points to a proxy with user and
+  password, they travel in the environment variable; the outgoing connections
+  page shows only `host:port`.

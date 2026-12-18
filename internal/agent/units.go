@@ -15,4 +15,4 @@ type Units interface {
 }
 
 // ErrNotRestartable: the unit is not in units.restartable of agent.yml.
-var ErrNotRestartable = errors.New("esta unidad no está en units.restartable de agent.yml")
+var ErrNotRestartable = errors.New("this unit is not in units.restartable in agent.yml")

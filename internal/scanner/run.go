@@ -5,7 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"os"
@@ -62,7 +62,7 @@ func (s *Scanner) Run(ctx context.Context) error {
 		if accepted {
 			wait = 2 * time.Second
 		}
-		s.Log.Warn("sin conexión con Farranest; reintento", "err", err, "en", wait)
+		s.Log.Warn("no connection to Farranest; retrying", "err", err, "in", wait)
 		select {
 		case <-ctx.Done():
 			return nil
@@ -154,7 +154,7 @@ func (s *Scanner) serve(ctx context.Context, sess *agentproto.Session) (accepted
 				var st agentproto.Status
 				json.Unmarshal(m.Data, &st)
 				if st.State != "accepted" {
-					return false, errors.New("el hub no acepta al escáner: " + st.State + " " + st.Message)
+					return false, fmt.Errorf("the hub does not accept the scanner: %s %s", st.State, st.Message)
 				}
 				accepted = true
 				timer.Reset(2 * time.Second) // first sweep soon, the hub may still send its config

@@ -45,7 +45,7 @@ type pilotDeps struct {
 	log     *slog.Logger
 }
 
-// newPilot wires phase 8 (ARCHITECTURE.md, «Fase 8: Piloto automático»).
+// newPilot wires phase 8 (ARCHITECTURE.md, phase 8, the autopilot).
 func newPilot(ctx context.Context, d pilotDeps) *pilot.Pilot {
 	set := d.set
 	p := &pilot.Pilot{DB: d.st.DB, Doer: d.doer, ReadOnly: d.cfg.ReadOnly, Review: d.rev, Audit: d.audit, Log: d.log,
@@ -58,6 +58,7 @@ func newPilot(ctx context.Context, d pilotDeps) *pilot.Pilot {
 		Publish:   d.hub.Publish,
 		Subscribe: d.hub.Subscribe,
 		PublicURL: func() string { return set.Get().General.PublicURL },
+		Language:  func() string { return set.Get().General.Lang() },
 		Labels: func(id string) map[string]string {
 			mid, name := d.fl.ParseContainerID(id)
 			for _, c := range d.fl.Containers(mid) {
@@ -144,7 +145,7 @@ func newPilot(ctx context.Context, d pilotDeps) *pilot.Pilot {
 func pilotRoutes(p *pilot.Pilot) []httpapi.Route {
 	var out []httpapi.Route
 	for _, r := range p.Routes() {
-		out = append(out, httpapi.Route{Method: r.Method, Path: r.Path, Scopes: []string{r.Scope}, PersonOnly: r.PersonOnly, Tag: "Piloto",
+		out = append(out, httpapi.Route{Method: r.Method, Path: r.Path, Scopes: []string{r.Scope}, PersonOnly: r.PersonOnly, Tag: "Pilot",
 			Summary: r.Summary, OperationID: r.OperationID, Request: arraySchema(r.Request), Response: arraySchema(r.Response), Handle: r.Handler})
 	}
 	return out

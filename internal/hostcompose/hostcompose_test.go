@@ -69,7 +69,7 @@ func TestLocate(t *testing.T) {
 		t.Fatalf("override with a variable: %+v %v", loc, err)
 	}
 	// The machine doesn't let Farranest change composes.
-	off := agent(files, errors.New("esta máquina no permite cambiar composes (compose.roots vacío en agent.yml)"))
+	off := agent(files, errors.New("this machine does not allow changing compose files (compose.roots empty in agent.yml)"))
 	if loc, err := off.Locate(ctx, 1, "nc", "/opt/appdata/nc", []string{"/opt/appdata/nc/compose.yml"}, "db", "postgres:18-alpine"); loc != nil || err != nil {
 		t.Fatalf("off: %+v %v", loc, err)
 	}

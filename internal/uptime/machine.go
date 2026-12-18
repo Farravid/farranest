@@ -417,14 +417,14 @@ func PushObservation(lastPush, created time.Time, interval, grace time.Duration,
 	if now.Before(deadline) {
 		return Observation{}, false
 	}
-	msg := "No ha llegado ningún aviso push"
+	msg := "No push notice has arrived"
 	if !lastPush.IsZero() {
-		msg = "El último aviso push llegó hace " + HumanDuration(now.Sub(lastPush))
+		msg = "The last push notice arrived " + HumanDuration(now.Sub(lastPush)) + " ago"
 	}
 	return Observation{At: now, Outcome: OutcomeFail, Message: msg, Kind: "push_missing"}, true
 }
 
-// HumanDuration writes a duration the way a person says it, in Spanish.
+// HumanDuration writes a duration the way a person says it, in English.
 func HumanDuration(d time.Duration) string {
 	switch {
 	case d < time.Minute:
@@ -439,7 +439,8 @@ func HumanDuration(d time.Duration) string {
 		}
 		return itoa(h) + " h " + itoa(m) + " min"
 	}
-	return itoa(int(d.Hours()/24)) + " días"
+	days := int(d.Hours() / 24)
+	return itoa(days) + " days"
 }
 
 func itoa(n int) string {

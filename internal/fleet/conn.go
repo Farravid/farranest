@@ -83,7 +83,7 @@ func (c *conn) Call(ctx context.Context, name string, args any) (json.RawMessage
 const streamBuffer = 256
 
 // Stream sends a following command (logs) and calls fn per line until ctx
-// ends, the agent finishes or it disconnects; ending ctx sends «cancel». fn
+// ends, the agent finishes or it disconnects; ending ctx sends "cancel". fn
 // runs on this goroutine and never after Stream returns.
 func (c *conn) Stream(ctx context.Context, name string, args any, fn func(agentproto.LogLine)) error {
 	id := c.nextID()
@@ -131,7 +131,7 @@ func (c *conn) Stream(ctx context.Context, name string, args any, fn func(agentp
 		case <-c.gone:
 			return ErrNotConnected
 		case err := <-done:
-			// Lines sent before «done» may still be queued.
+			// Lines sent before "done" may still be queued.
 			for {
 				select {
 				case l := <-lines:
@@ -158,7 +158,7 @@ func (f *Fleet) ServeWS(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListenUnix serves the local socket shared with the agent on the hub's own
-// host. Whoever can open it is trusted as «this host»: keep its directory
+// host. Whoever can open it is trusted as "this host": keep its directory
 // readable only by the agent's group (deploy/systemd/farranest-agent.tmpfiles).
 func (f *Fleet) ListenUnix(ctx context.Context, path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o770); err != nil {
@@ -181,7 +181,7 @@ func (f *Fleet) ListenUnix(ctx context.Context, path string) error {
 				return
 			}
 			if uid, err := peerUID(c); err != nil || uid == f.refusedUID {
-				f.Log.Warn("agente: el socket local rechaza esta conexión", "uid", uid, "err", err)
+				f.Log.Warn("agent: the local socket rejects this connection", "uid", uid, "err", err)
 				c.Close()
 				continue
 			}
@@ -217,7 +217,7 @@ func (f *Fleet) serveTransport(ctx context.Context, t agentproto.Transport, loca
 	}
 	if sess.Hello.Inventory.Role == "scanner" {
 		// farranest-scanner has its own socket (scanner.sock) and is not a machine.
-		sess.SendMsg(agentproto.Msg("status", agentproto.Status{State: "rejected", Message: "farranest-scanner se conecta por scanner.sock, no como agente"}))
+		sess.SendMsg(agentproto.Msg("status", agentproto.Status{State: "rejected", Message: "farranest-scanner connects through scanner.sock, not as an agent"}))
 		return
 	}
 	id, st := f.admit(ctx, sess, local)
@@ -276,13 +276,13 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 	tokenOK := sess.Hello.Token != "" && f.useToken(ctx, sess.Hello.Token)
 	switch {
 	case m != nil && m.approval == "rejected" && !tokenOK:
-		return m.id, agentproto.Status{State: "rejected", Message: "Esta máquina fue rechazada en Farranest"}
+		return m.id, agentproto.Status{State: "rejected", Message: "This machine was rejected in Farranest"}
 	case m != nil && (m.approval == "approved" || tokenOK || local):
 		f.mu.Lock()
 		if m.fingerprint != fp {
 			if !local && !tokenOK && m.fingerprint != "" {
 				f.mu.Unlock()
-				return 0, agentproto.Status{State: "rejected", Message: "la clave no coincide"}
+				return 0, agentproto.Status{State: "rejected", Message: "the key does not match"}
 			}
 			m.fingerprint, m.pub = fp, sess.PeerKey
 		}
@@ -298,13 +298,13 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 		}
 		return m.id, agentproto.Status{State: "accepted", Machine: m.id, Containers: !local}
 	case m != nil:
-		return m.id, agentproto.Status{State: "pending", Message: "Pendiente de aprobación en Farranest · " + fp}
+		return m.id, agentproto.Status{State: "pending", Message: fmt.Sprintf("Waiting for approval in Farranest · %s", fp)}
 	}
 
 	nm := &mstate{name: displayName(inv), hostname: inv.Hostname, os: inv.OS, osVersion: inv.OSVersion, chassis: inv.Chassis, arch: inv.Arch,
 		version: inv.AgentVersion, power: inv.Power, local: local, fingerprint: fp, pub: sess.PeerKey, approval: "approved"}
 	if local {
-		nm.power = "always" // the hub's own host is never «normally off»
+		nm.power = "always" // the hub's own host is never "normally off"
 	}
 	if nm.power != "intermittent" {
 		nm.power = "always"
@@ -320,7 +320,7 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 		for _, x := range f.ms {
 			if x.fingerprint == fp { // the same key, in a parallel hello
 				f.mu.Unlock()
-				return x.id, agentproto.Status{State: "pending", Message: "Pendiente de aprobación en Farranest · " + fp}
+				return x.id, agentproto.Status{State: "pending", Message: fmt.Sprintf("Waiting for approval in Farranest · %s", fp)}
 			}
 			if x.approval == "pending" {
 				pending++
@@ -328,7 +328,7 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 		}
 		if pending >= maxPending {
 			f.mu.Unlock()
-			return 0, agentproto.Status{State: "rejected", Message: "Hay demasiadas máquinas pendientes de aprobación; resuelve las que hay o usa un token de alta"}
+			return 0, agentproto.Status{State: "rejected", Message: "There are too many machines waiting for approval; resolve them or use a sign-up token"}
 		}
 		err := f.create(ctx, nm)
 		if err == nil {
@@ -347,20 +347,20 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 		f.mu.Unlock()
 	}
 	if nm.approval == "pending" {
-		f.Review.NeedsApproval(ctx, "machine", nm.id, "¿Confiar en "+nm.name+"?",
-			fmt.Sprintf("Un agente sin token de alta quiere enviar datos y aceptar órdenes de contenedores y servicios. Sistema: %s %s. Huella: %s. Apruébalo solo si reconoces la máquina.", inv.OSVersion, inv.Arch, fp),
+		f.Review.NeedsApproval(ctx, "machine", nm.id, fmt.Sprintf("Trust %s?", nm.name),
+			fmt.Sprintf("An agent without a sign-up token wants to send data and accept container and service commands. System: %s %s. Fingerprint: %s. Approve it only if you recognise the machine.", inv.OSVersion, inv.Arch, fp),
 			review.NewAction("machine", map[string]int64{"machineId": nm.id}))
 		f.Hub.Publish("machine", map[string]any{"id": nm.id})
-		return nm.id, agentproto.Status{State: "pending", Message: "Pendiente de aprobación en Farranest · " + fp}
+		return nm.id, agentproto.Status{State: "pending", Message: fmt.Sprintf("Waiting for approval in Farranest · %s", fp)}
 	}
-	how := "con un token de alta"
+	how := "a sign-up token"
 	if local {
-		how = "por el socket local de este host"
+		how = "this host's local socket"
 	}
-	f.Review.Added(ctx, "machine", nm.id, nm.name+" añadida",
-		fmt.Sprintf("Se ha dado de alta %s (%s). Umbrales por defecto activos; «%s» porque es %s.", how, nm.osVersion, powerWord(nm.power), chassisWord(nm.chassis, local)),
+	f.Review.Added(ctx, "machine", nm.id, fmt.Sprintf("%s added", nm.name),
+		fmt.Sprintf("Registered using %s (%s). Default thresholds on; \"%s\" because it is %s.", how, nm.osVersion, powerWord(nm.power), chassisWord(nm.chassis, local)),
 		review.NewAction("machine.forget", map[string]any{"machineId": nm.id, "fingerprint": fp}))
-	f.Audit.Record(ctx, "sistema", "machine.add", fmt.Sprintf("machine:%d", nm.id), "Máquina «"+nm.name+"» añadida "+how, nil)
+	f.Audit.Record(ctx, "sistema", "machine.add", fmt.Sprintf("machine:%d", nm.id), fmt.Sprintf("Machine \"%s\" added using %s", nm.name, how), nil)
 	return nm.id, agentproto.Status{State: "accepted", Machine: nm.id, Containers: !local}
 }
 
@@ -371,33 +371,33 @@ func displayName(inv agentproto.Inventory) string {
 	if inv.Hostname != "" {
 		return inv.Hostname
 	}
-	return "máquina"
+	return "machine"
 }
 
 func powerWord(p string) string {
 	if p == "intermittent" {
-		return "apagada es normal"
+		return "off is normal"
 	}
-	return "siempre encendida"
+	return "always on"
 }
 
 func chassisWord(ch string, local bool) string {
 	if local {
-		return "el propio servidor de Farranest"
+		return "Farranest's own server"
 	}
 	switch ch {
 	case "desktop":
-		return "un PC de escritorio"
+		return "a desktop PC"
 	case "laptop":
-		return "un portátil"
+		return "a laptop"
 	case "server":
-		return "un servidor"
+		return "a server"
 	case "mini-pc":
-		return "un mini PC"
+		return "a mini PC"
 	case "vm":
-		return "una máquina virtual"
+		return "a virtual machine"
 	}
-	return "un equipo de tipo desconocido"
+	return "a machine of unknown type"
 }
 
 func (f *Fleet) closeApprovals(ctx context.Context, id int64) {
@@ -484,7 +484,7 @@ func (f *Fleet) renamed(ctx context.Context, id int64, old, name string) {
 		return
 	}
 	f.renameMonitors(ctx, id, old, name)
-	f.Audit.Record(ctx, "sistema", "machine.rename", fmt.Sprintf("machine:%d", id), fmt.Sprintf("Máquina «%s» renombrada a «%s», el nombre que informa su agente", old, name), nil)
+	f.Audit.Record(ctx, "sistema", "machine.rename", fmt.Sprintf("machine:%d", id), fmt.Sprintf("Machine \"%s\" renamed to \"%s\", the name its agent reports", old, name), nil)
 }
 
 func (f *Fleet) detach(ctx context.Context, id int64, p Peer) {
@@ -578,7 +578,7 @@ func (f *Fleet) onMessage(ctx context.Context, c *conn, m agentproto.Message) {
 	}
 }
 
-// Bye: the machine is going away on purpose. It becomes «off» right away and
+// Bye: the machine is going away on purpose. It becomes "off" right away and
 // nothing alerts.
 func (f *Fleet) Bye(ctx context.Context, id int64) {
 	f.mu.Lock()
@@ -670,7 +670,7 @@ func (f *Fleet) Approve(ctx context.Context, id int64) error {
 	name := m.name
 	f.mu.Unlock()
 	f.ensureMonitor(ctx, id)
-	f.Audit.Record(ctx, "sistema", "machine.approve", fmt.Sprintf("machine:%d", id), "Máquina «"+name+"» aprobada", nil)
+	f.Audit.Record(ctx, "sistema", "machine.approve", fmt.Sprintf("machine:%d", id), fmt.Sprintf("Machine \"%s\" approved", name), nil)
 	f.Hub.Publish("machine", map[string]any{"id": id})
 	return nil
 }

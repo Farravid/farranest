@@ -72,8 +72,8 @@ type Version struct {
 }
 
 var (
-	ErrUnknown   = errors.New("no hay ningún agente con ese id")
-	ErrNoVersion = errors.New("ese agente no tiene esa versión")
+	ErrUnknown   = errors.New("no agent has that id")
+	ErrNoVersion = errors.New("that agent has no such version")
 )
 
 // MaxCriterio is the longest criterio a person can save.
@@ -87,16 +87,16 @@ func (e ErrInvalid) Error() string { return e.Msg }
 // MaxBudget is the largest monthly budget, in tokens.
 const MaxBudget = 1_000_000_000
 
-// Check validates a criterio, an autonomy and a budget before saving them.
+// Check validates the instructions, an autonomy and a budget before saving them.
 func Check(criterio string, autonomy string, budget int) error {
 	if len(criterio) > MaxCriterio {
-		return ErrInvalid{"El criterio no puede pasar de 32 KB"}
+		return ErrInvalid{"The instructions can't exceed 32 KB"}
 	}
 	if budget < 0 || budget > MaxBudget {
-		return ErrInvalid{"El presupuesto va de 0 (sin límite) a mil millones de tokens al mes"}
+		return ErrInvalid{"The budget goes from 0 (no limit) to a billion tokens a month"}
 	}
 	if autonomy != Propone && autonomy != Automatico && autonomy != Nunca {
-		return ErrInvalid{"La autonomía debe ser «automatico», «propone» o «nunca»"}
+		return ErrInvalid{"Autonomy must be \"automatico\", \"propone\" or \"nunca\""}
 	}
 	return nil
 }
@@ -108,7 +108,7 @@ func CheckModel(ai settings.AI, m *Model) error {
 	}
 	c, ok := ai.Conn(m.Conn)
 	if !ok {
-		return ErrInvalid{"No hay ninguna conexión de IA con ese id (están en Ajustes › IA)"}
+		return ErrInvalid{"No AI connection has that id (they are in Settings › AI)"}
 	}
 	if m.Model != "" {
 		return checkModelName(c.Provider, m.Model)
@@ -119,23 +119,23 @@ func CheckModel(ai settings.AI, m *Model) error {
 // CheckConn validates a connection of Settings › AI.
 func CheckConn(c settings.AIConn) error {
 	if strings.TrimSpace(c.Name) == "" || len(c.Name) > 60 {
-		return ErrInvalid{"La conexión necesita un nombre (hasta 60 caracteres)"}
+		return ErrInvalid{"The connection needs a name (up to 60 characters)"}
 	}
 	if c.Provider != llm.OpenAI && c.Provider != llm.Anthropic && c.Provider != ClaudeCode {
-		return ErrInvalid{"El proveedor debe ser openai (compatible con OpenAI), anthropic o claude-code"}
+		return ErrInvalid{"The provider must be openai (OpenAI-compatible), anthropic or claude-code"}
 	}
 	if err := checkModelName(c.Provider, c.Model); err != nil {
 		return err
 	}
 	switch {
 	case c.Provider == ClaudeCode && c.BaseURL != "":
-		return ErrInvalid{"Claude Code no usa URL base"}
+		return ErrInvalid{"Claude Code takes no base URL"}
 	case c.BaseURL == "" && c.Provider == "openai":
-		return ErrInvalid{"Falta la URL base del servidor"}
+		return ErrInvalid{"The server's base URL is missing"}
 	case c.BaseURL != "":
 		u, err := url.Parse(c.BaseURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return ErrInvalid{"La URL base debe empezar por http:// o https://"}
+			return ErrInvalid{"The base URL must start with http:// or https://"}
 		}
 	}
 	return nil
@@ -143,11 +143,11 @@ func CheckConn(c settings.AIConn) error {
 
 func checkModelName(provider, model string) error {
 	if strings.TrimSpace(model) == "" {
-		return ErrInvalid{"Falta el nombre del modelo"}
+		return ErrInvalid{"The model name is missing"}
 	}
 	// Claude Code's model goes to the CLI as an argument.
 	if provider == ClaudeCode && (strings.HasPrefix(model, "-") || strings.ContainsAny(model, " \t\n")) {
-		return ErrInvalid{"El modelo de Claude Code es un alias (sonnet, opus, haiku) o un nombre completo"}
+		return ErrInvalid{"Claude Code's model is an alias (sonnet, opus, haiku) or a full name"}
 	}
 	return nil
 }
@@ -158,6 +158,9 @@ func checkModelName(provider, model string) error {
 type Store struct {
 	DB  *sql.DB
 	Now func() time.Time
+	// Lang is the language of Settings ("en" or "es"); nil: no language
+	// line is added to the prompts.
+	Lang func() string
 
 	mu     sync.RWMutex
 	cur    map[string]Version
@@ -230,7 +233,15 @@ func (s *Store) Current(id string) Version {
 
 // System is the prompt in use for a mode of an agent.
 func (s *Store) System(agent, mode string) string {
-	return mustGet(agent).Prompt(s.Current(agent).Criterio, mode)
+	p := mustGet(agent).Prompt(s.Current(agent).Criterio, mode)
+	// The assistant answers in the language the person writes in.
+	if s == nil || s.Lang == nil || agent == "asistente" {
+		return p
+	}
+	if s.Lang() == "es" {
+		return p + "\n\nWrite your answer in Spanish."
+	}
+	return p + "\n\nWrite your answer in English."
 }
 
 // Model is the agent's choice of connection, nil when it uses the default.
@@ -278,7 +289,7 @@ func (s *Store) Version(ctx context.Context, id string, n int) (Version, error) 
 	return v, err
 }
 
-// Save stores a new version with this criterio ("" or the original's text:
+// Save stores a new version with these instructions ("" or the original's text:
 // the original), model (nil: the default connection), autonomy ("":
 // propone; kept, not read) and budget. It doesn't validate: Check and
 // CheckModel.

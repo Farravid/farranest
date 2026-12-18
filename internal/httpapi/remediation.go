@@ -16,7 +16,7 @@ import (
 	"github.com/farravid/farranest/internal/vigilante"
 )
 
-// Self-healing loop (ARCHITECTURE.md, «Bucle de autoarreglo»): an agent's fix
+// Self-healing loop (ARCHITECTURE.md): an agent's fix
 // attempt carries X-Farranest-Incident; after the verification window Farranest checks
 // whether the incident closed and, if not, tells the person.
 
@@ -77,12 +77,12 @@ func (s *Server) withRemediation(w http.ResponseWriter, r *http.Request, c *req,
 	ctx := r.Context()
 	incID, err := strconv.ParseInt(r.Header.Get("X-Farranest-Incident"), 10, 64)
 	if err != nil {
-		writeErr(w, 400, "bad_incident", "X-Farranest-Incident debe ser el id de una incidencia")
+		writeErr(w, 400, "bad_incident", "X-Farranest-Incident must be an incident id")
 		return
 	}
 	var ended sql.NullInt64
 	if err := s.Store.DB.QueryRowContext(ctx, `SELECT ended_at FROM incidents WHERE id=?`, incID).Scan(&ended); err != nil {
-		writeErr(w, 404, "not_found", "Esa incidencia no existe")
+		writeErr(w, 404, "not_found", "That incident does not exist")
 		return
 	}
 	if ended.Valid { // already over: act, nothing to verify
@@ -93,14 +93,14 @@ func (s *Server) withRemediation(w http.ResponseWriter, r *http.Request, c *req,
 	var run any
 	if v, err := strconv.ParseInt(r.Header.Get("X-Farranest-Runbook-Run"), 10, 64); err == nil {
 		// A runbook run is one attempt, however many of its steps act
-		// («reiniciar» opens a window and then restarts). Only a run of this
+		// ("restart" opens a window and then restarts). Only a run of this
 		// caller still going counts as one, so the header can't be borrowed.
-		// A run a person approved for a key is «key:x, aprobado por y»; its
+		// A run a person approved for a key is "key:x, approved by y"; its
 		// steps come as the key alone.
 		var one int
 		var runActor string
 		if s.Store.DB.QueryRowContext(ctx, `SELECT actor FROM runbook_runs WHERE id=? AND status='running'`, v).Scan(&runActor) == nil &&
-			(runActor == actor || strings.HasPrefix(runActor, actor+", aprobado por ")) {
+			(runActor == actor || strings.HasPrefix(runActor, actor+", approved by ") || strings.HasPrefix(runActor, actor+", aprobado por ")) { // spanish:ok runs written before the switch to English
 			run = v
 			if s.Store.DB.QueryRowContext(ctx, `SELECT 1 FROM incident_remediations WHERE incident_id=? AND run_id=?`, incID, v).Scan(&one) == nil {
 				h(w, r, c)
@@ -112,9 +112,9 @@ func (s *Server) withRemediation(w http.ResponseWriter, r *http.Request, c *req,
 	// Attempts, not rows: rows from before one run was one row count per run.
 	s.Store.DB.QueryRowContext(ctx, `SELECT count(DISTINCT coalesce(run_id, -id)) FROM incident_remediations WHERE incident_id=? AND actor=?`, incID, actor).Scan(&n)
 	if n >= maxAttempts {
-		s.escalate(context.WithoutCancel(ctx), incID, fmt.Sprintf("%s llegó al límite de %d intentos sin resolverla", actor, maxAttempts))
+		s.escalate(context.WithoutCancel(ctx), incID, fmt.Sprintf("%s reached the limit of %d attempts without resolving it", actor, maxAttempts))
 		w.Header().Set("Retry-After", "3600")
-		writeErr(w, http.StatusTooManyRequests, "too_many_attempts", fmt.Sprintf("Ya hubo %d intentos de arreglo para esta incidencia; se ha avisado a una persona", maxAttempts))
+		writeErr(w, http.StatusTooManyRequests, "too_many_attempts", fmt.Sprintf("There were already %d fix attempts for this incident; a person has been alerted", maxAttempts))
 		return
 	}
 	sw := &statusWriter{ResponseWriter: w}
@@ -200,11 +200,11 @@ func (s *Server) targetIncident(r *http.Request, rt Route) int64 {
 func actionName(rt Route, r *http.Request) string {
 	switch rt.OperationID {
 	case "containerAction":
-		return r.PathValue("action") + " contenedor " + r.PathValue("id")
+		return fmt.Sprintf("%s container %s", r.PathValue("action"), r.PathValue("id"))
 	case "unitRestart":
-		return "restart unidad " + r.PathValue("unit")
+		return fmt.Sprintf("restart unit %s", r.PathValue("unit"))
 	case "maintenanceCreate":
-		return "abrir mantenimiento"
+		return "open maintenance"
 	}
 	return rt.Method + " " + r.URL.Path
 }
@@ -220,10 +220,10 @@ func (s *Server) verifyRemediation(ctx context.Context, id int64) {
 	s.Store.DB.QueryRowContext(ctx, `SELECT ended_at FROM incidents WHERE id=?`, incID).Scan(&ended)
 	if ended.Valid {
 		s.Store.DB.ExecContext(ctx, `UPDATE incident_remediations SET outcome='resolved' WHERE id=?`, id)
-		s.Audit.Record(ctx, "sistema", "remediation.resolved", fmt.Sprintf("incident:%d", incID), "Resuelto tras «"+action+"» de "+actor, nil)
+		s.Audit.Record(ctx, "sistema", "remediation.resolved", fmt.Sprintf("incident:%d", incID), fmt.Sprintf("Resolved after \"%s\" by %s", action, actor), nil)
 	} else {
 		s.Store.DB.ExecContext(ctx, `UPDATE incident_remediations SET outcome='unresolved' WHERE id=?`, id)
-		s.escalate(ctx, incID, fmt.Sprintf("«%s» de %s no lo resolvió", action, actor))
+		s.escalate(ctx, incID, fmt.Sprintf("\"%s\" by %s did not resolve it", action, actor))
 	}
 	s.Hub.Publish("incident", map[string]any{"id": incID})
 }
@@ -243,32 +243,40 @@ func (s *Server) escalate(ctx context.Context, incID int64, reason string) {
 	for _, x := range rem {
 		tried = append(tried, x.Action+" ("+x.Actor+")")
 	}
-	s.Audit.Record(ctx, "sistema", "incident.escalate", fmt.Sprintf("incident:%d", incID), "Aviso a una persona: "+reason, nil)
+	s.Audit.Record(ctx, "sistema", "incident.escalate", fmt.Sprintf("incident:%d", incID), fmt.Sprintf("A person was alerted: %s", reason), nil)
 	s.Hub.Publish("incident", map[string]any{"id": incID, "escalated": true})
 	if s.Notify == nil {
 		return
 	}
-	name := fmt.Sprintf("incidencia %d", incID)
+	name := fmt.Sprintf("incident %d", incID)
 	if in != nil {
 		name = in.MonitorName
 	}
-	msg := "Sigue sin resolverse: " + reason + "."
-	if len(tried) > 0 {
-		msg += "\nSe intentó: " + strings.Join(tried, "; ") + "."
-	}
 	// The vigilante's line, if it has one: this notice exists anyway, so it
 	// costs no extra message.
+	diag := ""
 	for _, d := range vigilante.For(ctx, s.Store.DB, incID) {
-		if d.State == "done" && d.Kind == "diagnostico" && d.Summary != "" {
-			msg += "\nVigilante (IA): " + d.Summary
+		if d.State == "done" && d.Kind == "diagnostico" && d.Summary != "" { // spanish:ok stored kind of the vigilante
+			diag = d.Summary
 		}
+	}
+	var msg string
+	switch {
+	case len(tried) > 0 && diag != "":
+		msg = fmt.Sprintf("Still unresolved: %s.\nTried: %s.\nWatchdog (AI): %s", reason, strings.Join(tried, "; "), diag)
+	case len(tried) > 0:
+		msg = fmt.Sprintf("Still unresolved: %s.\nTried: %s.", reason, strings.Join(tried, "; "))
+	case diag != "":
+		msg = fmt.Sprintf("Still unresolved: %s.\nWatchdog (AI): %s", reason, diag)
+	default:
+		msg = fmt.Sprintf("Still unresolved: %s.", reason)
 	}
 	base := strings.TrimRight(s.Settings.Get().General.PublicURL, "/")
 	b, _ := json.Marshal(map[string]any{
 		"version": 1, "event": "alert.escalated", "alertId": incID, "reason": reason, "remediations": rem,
 		"links": map[string]string{"alert": fmt.Sprintf("%s/api/v1/incidents/%d", base, incID)},
 	})
-	n := notify.Notification{Kind: "escalated", Title: "Farranest: " + name + " necesita a una persona", Message: msg,
+	n := notify.Notification{Kind: "escalated", Title: fmt.Sprintf("Farranest: %s needs a person", name), Message: msg,
 		Severity: notify.SeverityCritical, Tags: []string{"rotating_light"},
 		Webhook: &notify.WebhookEvent{ID: fmt.Sprintf("%d-escalated", incID), Body: b}}
 	if in != nil {

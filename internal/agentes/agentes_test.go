@@ -57,9 +57,9 @@ func setup(t *testing.T, answer string) (*Runner, *settings.AI, *atomic.Value, *
 // One call: the agent's criterio and the mode's contract, its model, and a
 // line in its activity with what it decided.
 func TestRunRecordsTheCall(t *testing.T) {
-	r, _, system, _ := setup(t, `{"verdict":"esperar","text":"Migración a mano."}`)
+	r, _, system, _ := setup(t, `{"verdict":"esperar","text":"Manual migration."}`)
 	ctx := context.Background()
-	r.Store.Save(ctx, "actualizaciones", "Sé prudente.", nil, "", 0, "alex", "")
+	r.Store.Save(ctx, "actualizaciones", "Be careful.", nil, "", 0, "alex", "")
 	rep, err := r.Run(ctx, perfiles.Call{Agent: "actualizaciones", Mode: "antes", User: "Fase: antes", Subject: "immich 2.3 → 2.4", Link: "/updates/1:immich", Ref: "update:1:immich@2.4",
 		Outcome: func(out string) (string, error) { return "esperar", nil }})
 	if err != nil || rep.Model != "qwen" || !strings.Contains(rep.Text, "esperar") {
@@ -67,7 +67,7 @@ func TestRunRecordsTheCall(t *testing.T) {
 	}
 	p, _ := perfiles.Get("actualizaciones")
 	m, _ := p.Mode("antes")
-	if got := system.Load().(string); !strings.HasPrefix(got, "Sé prudente.") || !strings.HasSuffix(got, m.Contract) {
+	if got := system.Load().(string); !strings.HasPrefix(got, "Be careful.") || !strings.HasSuffix(got, m.Contract) {
 		t.Fatalf("system: %q", got)
 	}
 	es, _ := r.Store.Activity(ctx, "actualizaciones", 10)
@@ -101,16 +101,16 @@ func TestRunWithTheAIOff(t *testing.T) {
 // An answer the caller can't use is an error of the call, and the rules
 // decide.
 func TestRunBadAnswer(t *testing.T) {
-	r, _, _, _ := setup(t, `no sé`)
+	r, _, _, _ := setup(t, `I don't know`)
 	ctx := context.Background()
 	_, err := r.Run(ctx, perfiles.Call{Agent: "actualizaciones", Mode: "sistema-despues", Subject: "upgrade-host",
-		Outcome:  func(string) (string, error) { return "", errors.New("respuesta no válida") },
+		Outcome:  func(string) (string, error) { return "", errors.New("invalid answer") },
 		Fallback: func() string { return "problema" }})
 	if err == nil {
 		t.Fatal("bad answer")
 	}
 	es, _ := r.Store.Activity(ctx, "actualizaciones", 10)
-	if len(es) != 1 || es[0].Error != "respuesta no válida" || es[0].Verdict != "problema" || es[0].Model != "qwen" {
+	if len(es) != 1 || es[0].Error != "invalid answer" || es[0].Verdict != "problema" || es[0].Model != "qwen" {
 		t.Fatalf("activity: %+v", es)
 	}
 	if _, err := r.Run(ctx, perfiles.Call{Agent: "riesgo", Mode: "riesgo"}); err == nil {
@@ -122,13 +122,13 @@ func TestRunBadAnswer(t *testing.T) {
 func TestRunReused(t *testing.T) {
 	r, _, _, hits := setup(t, `{}`)
 	ctx := context.Background()
-	rep, err := r.Run(ctx, perfiles.Call{Agent: "vigilante", Mode: "diagnostico", Subject: "swap", Reused: "respuesta de antes",
-		Outcome: func(out string) (string, error) { return "causa: " + out, nil }})
-	if err != nil || rep.Text != "respuesta de antes" || rep.Model != perfiles.Reused || hits.Load() != 0 {
+	rep, err := r.Run(ctx, perfiles.Call{Agent: "vigilante", Mode: "diagnostico", Subject: "swap", Reused: "answer from before",
+		Outcome: func(out string) (string, error) { return "cause: " + out, nil }})
+	if err != nil || rep.Text != "answer from before" || rep.Model != perfiles.Reused || hits.Load() != 0 {
 		t.Fatalf("%+v %v %d", rep, err, hits.Load())
 	}
 	es, _ := r.Store.Activity(ctx, "vigilante", 10)
-	if len(es) != 1 || es[0].Model != perfiles.Reused || es[0].Verdict != "reutilizado: causa: respuesta de antes" {
+	if len(es) != 1 || es[0].Model != perfiles.Reused || es[0].Verdict != "reutilizado: cause: answer from before" {
 		t.Fatalf("activity: %+v", es)
 	}
 }

@@ -28,7 +28,7 @@ func (c *client) keyCall(token, method, path string, body any, headers map[strin
 	return resp.StatusCode
 }
 
-// containerIncident opens an incident on the «web» container's own monitor.
+// containerIncident opens an incident on the "web" container's own monitor.
 func containerIncident(t *testing.T, c *client, local int64) (monitor, incident int64) {
 	t.Helper()
 	for _, ct := range c.srv.Fleet.Containers(local) {
@@ -39,7 +39,7 @@ func containerIncident(t *testing.T, c *client, local int64) (monitor, incident 
 	if monitor == 0 {
 		t.Fatal("setup: the web container has no monitor")
 	}
-	res, err := c.srv.Store.DB.Exec(`INSERT INTO incidents(monitor_id,status,started_at,cause,message) VALUES(?,?,?,?,?)`, monitor, "down", time.Now().UnixMilli(), "check", "caído")
+	res, err := c.srv.Store.DB.Exec(`INSERT INTO incidents(monitor_id,status,started_at,cause,message) VALUES(?,?,?,?,?)`, monitor, "down", time.Now().UnixMilli(), "check", "down")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func containerIncident(t *testing.T, c *client, local int64) (monitor, incident 
 	return monitor, incident
 }
 
-// «reiniciar» opens a maintenance window and then restarts: two acting calls,
+// the restart runbook opens a maintenance window and then restarts: two acting calls,
 // one attempt. Three runs fit in the 3 attempts; the fourth is refused.
 func TestRunbookRunIsOneAttempt(t *testing.T) {
 	c, _, local := newFleetServer(t)
@@ -60,9 +60,9 @@ func TestRunbookRunIsOneAttempt(t *testing.T) {
 		// The second run was approved by a person: its actor carries that.
 		actor := "key:hermes"
 		if runs++; runs == 2 {
-			actor = "key:hermes, aprobado por admin"
+			actor = "key:hermes, approved by admin"
 		}
-		res, err := c.srv.Store.DB.Exec(`INSERT INTO runbook_runs(runbook_id,runbook_name,actor,actor_kind,incident_id,status,started_at) VALUES('reiniciar','Reiniciar web',?,'apikey',?,'running',?)`, actor, inc, time.Now().UnixMilli())
+		res, err := c.srv.Store.DB.Exec(`INSERT INTO runbook_runs(runbook_id,runbook_name,actor,actor_kind,incident_id,status,started_at) VALUES('reiniciar','Reiniciar web',?,'apikey',?,'running',?)`, actor, inc, time.Now().UnixMilli()) // spanish:ok runbook id stored in run history
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -357,7 +357,7 @@ export function WaitingForYou() {
             {added.length > 0 && (
               <div className="ov-added">
                 <div className="ov-added__head">
-                  <h3>{t('review.added', { n: added.length })}</h3>
+                  <h3>{t(added.length === 1 ? 'review.addedOne' : 'review.added', { n: added.length })}</h3>
                   {isAdmin && (
                     <button className="btn btn--sm btn--ghost" disabled={busy} onClick={ackAll}>
                       <Check /> {t('review.ackAll')}

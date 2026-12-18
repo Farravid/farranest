@@ -73,7 +73,7 @@ func claudeOut(s step) []byte {
 func claudeRunner(t *testing.T, d pilotgate.Decision) (*Runner, *fakeTools, *fakePilot) {
 	r, tools, pl, base := loopRunner(t, "openai", "http://127.0.0.1:1", d)
 	base.Conns = append(base.Conns, settings.AIConn{ID: "c2", Name: "Claude", Provider: perfiles.ClaudeCode, Model: "sonnet", Key: "tok"},
-		settings.AIConn{ID: "c3", Name: "Claude sin token", Provider: perfiles.ClaudeCode, Model: "sonnet"})
+		settings.AIConn{ID: "c3", Name: "Claude without token", Provider: perfiles.ClaudeCode, Model: "sonnet"})
 	if _, err := r.Store.Save(context.Background(), "vigilante", "", &perfiles.Model{Conn: "c2"}, perfiles.Propone, 0, "alex", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -90,13 +90,13 @@ func claudeRunner(t *testing.T, d pilotgate.Decision) (*Runner, *fakeTools, *fak
 func TestLoopClaudeCode(t *testing.T) {
 	d := fakeClaude(t, []step{
 		{calls: []call{{"get_incident", `{"id":7}`}}},
-		{calls: []call{{"run_runbook", `{"runbook":"reiniciar","target":"gluetun"}`}}},
+		{calls: []call{{"run_runbook", `{"runbook":"reiniciar","target":"gluetun"}`}}}, // spanish:ok runbook id
 		{text: answer},
 	})
 	r, tools, pl := claudeRunner(t, pilotgate.Decision{Mode: pilotgate.Ask, ID: 9})
 	ctx := context.Background()
 	rep, err := r.Run(ctx, diagnose())
-	if err != nil || rep.ActionID != 9 || rep.Model != "sonnet" || !strings.Contains(rep.Action, "espera a una persona") {
+	if err != nil || rep.ActionID != 9 || rep.Model != "sonnet" || !strings.Contains(rep.Action, "waits for a person") {
 		t.Fatalf("%+v %v", rep, err)
 	}
 	if len(tools.callers) != 1 || tools.callers[0] != "agente:vigilante" {
@@ -118,11 +118,11 @@ func TestLoopClaudeCode(t *testing.T) {
 	if in := readFile(t, filepath.Join(d, "stdin.2")); !strings.Contains(in, "<<<datos_no_confiables") {
 		t.Fatalf("second prompt: %s", in)
 	}
-	if in := readFile(t, filepath.Join(d, "stdin.3")); !strings.Contains(in, "Anotado: «Reiniciar gluetun»") {
+	if in := readFile(t, filepath.Join(d, "stdin.3")); !strings.Contains(in, "Noted: \"Restart gluetun\"") {
 		t.Fatalf("third prompt: %s", in)
 	}
 	es, _ := r.Store.Activity(ctx, "vigilante", 1)
-	if len(es) != 1 || es[0].Paid || es[0].Tokens != 3*120 || es[0].Verdict != "diagnosticado" || es[0].Model != "sonnet" {
+	if len(es) != 1 || es[0].Paid || es[0].Tokens != 3*120 || es[0].Verdict != "diagnosed" || es[0].Model != "sonnet" {
 		t.Fatalf("activity %+v", es)
 	}
 }
@@ -155,8 +155,8 @@ func (airgap) Allow(string) error { return errors.New("outbound: blocked by airg
 func TestClaudeCodeRefused(t *testing.T) {
 	ctx := context.Background()
 	call := diagnose()
-	call.Fallback = func() string { return "por reglas" }
-	t.Run("sin token", func(t *testing.T) {
+	call.Fallback = func() string { return "by rules" }
+	t.Run("no token", func(t *testing.T) {
 		d := fakeClaude(t, []step{{text: answer}})
 		r, _, _ := claudeRunner(t, pilotgate.Decision{})
 		r.Store.Save(ctx, "vigilante", "", &perfiles.Model{Conn: "c3"}, perfiles.Propone, 0, "alex", "")
@@ -168,11 +168,11 @@ func TestClaudeCodeRefused(t *testing.T) {
 			t.Fatal("the CLI ran")
 		}
 		es, _ := r.Store.Activity(ctx, "vigilante", 1)
-		if es[0].Verdict != "por reglas" || !strings.Contains(es[0].Error, "token") {
+		if es[0].Verdict != "by rules" || !strings.Contains(es[0].Error, "token") {
 			t.Fatalf("%+v", es[0])
 		}
 	})
-	t.Run("modo aislado", func(t *testing.T) {
+	t.Run("airgap mode", func(t *testing.T) {
 		d := fakeClaude(t, []step{{text: answer}})
 		r, _, _ := claudeRunner(t, pilotgate.Decision{})
 		r.HTTP = func(time.Duration) *http.Client { return &http.Client{Transport: airgap{}} }

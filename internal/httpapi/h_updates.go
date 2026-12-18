@@ -18,26 +18,26 @@ import (
 	"github.com/farravid/farranest/internal/updates"
 )
 
-// Phase 5: container updates (ARCHITECTURE.md, «Fase 5: Actualizaciones»).
+// Phase 5: container updates (ARCHITECTURE.md).
 func (s *Server) updatesRoutes() []Route {
-	const tag = "Actualizaciones"
+	const tag = "Updates"
 	return []Route{
-		r("GET", "/updates", tag, "updatesList", "Contenedores y sus actualizaciones (state: up_to_date, available, waiting_age, awaiting_approval, scheduled, in_progress, failed, pinned, rate_limited, error, disabled)", "read").with(s.updatesList).io("", "[]UpdateItem"),
-		r("POST", "/updates/check", tag, "updatesCheck", "Buscar actualizaciones ahora", "admin").with(s.updatesCheck).io("", "Object"),
-		r("GET", "/updates/runs", tag, "updateRunsList", "Historial de actualizaciones, la más reciente primero (container, limit)", "read").with(s.updateRunsList).io("", "[]UpdateRun"),
-		r("GET", "/updates/runs/{id}", tag, "updateRunsGet", "Una actualización paso a paso", "read").with(s.updateRunsGet).io("", "UpdateRun"),
-		r("POST", "/updates/runs/{id}/revert", tag, "updateRunsRevert", "Vuelve a la versión de la que partió esa actualización, por el mismo camino (commit o en el sitio)", "update").acts().with(s.updateRunsRevert).io("", "UpdateRun"),
-		r("POST", "/updates/runs/{id}/fix", tag, "updateFixPropose", "La IA propone un arreglo del compose o del .env para una actualización que falló y se deshizo (los secretos le llegan tapados)", "update").with(s.updateFixPropose).io("", "UpdateFix"),
-		r("GET", "/updates/runs/{id}/fix", tag, "updateFixGet", "La propuesta de arreglo de esa actualización (o la que aplica, si es la del PR)", "read").with(s.updateFixGet).io("", "UpdateFix"),
-		r("POST", "/updates/fixes/{id}/pr", tag, "updateFixPR", "Abre la propuesta como pull request en el repositorio git (nunca un commit; lo fusiona una persona). Se despliega y verifica como una actualización. Una clave que lo pide para un cambio de riesgo recibe 202", "update").acts().with(s.updateFixPR).io("", "UpdateFix"),
-		r("POST", "/updates/fixes/{id}/discard", tag, "updateFixDiscard", "Descarta una propuesta de arreglo", "update").with(s.updateFixDiscard).io("", "UpdateFix"),
-		r("GET", "/updates/{containerId}", tag, "updatesGet", "Una actualización con su estrategia, evaluación e historial", "read").with(s.updatesGet).io("", "UpdateDetail"),
-		r("PUT", "/updates/{containerId}/policy", tag, "updatesPolicy", "Cambia la estrategia de un contenedor (digest, semver, patrón o fijo)", "admin").person().with(s.updatesPolicy).io("UpdatePolicyInput", "UpdateDetail"),
-		r("POST", "/updates/{containerId}/apply", tag, "updatesApply", "Aplica la versión nueva (commit o PR en el repositorio git, o en el sitio). Una clave que pide un cambio mayor que la IA no da por seguro recibe 202 y espera a una persona", "update").acts().with(s.updatesApply).io("UpdateApplyInput", "UpdateRun"),
-		r("POST", "/updates/{containerId}/skip", tag, "updatesSkip", "Salta una versión hasta que salga otra más nueva (tag vacío: deja de saltarla)", "admin").with(s.updatesSkip).io("UpdateSkipInput", "UpdateDetail"),
-		r("GET", "/settings/updates", tag, "updatesSettingsGet", "Ajustes de actualizaciones (los secretos solo se pueden escribir)", "read").with(s.updatesSettingsGet).io("", "UpdatesSettings"),
-		r("PUT", "/settings/updates", tag, "updatesSettingsPut", "Cambia los ajustes de actualizaciones", "admin").person().with(s.updatesSettingsPut).io("UpdatesSettings", "UpdatesSettings"),
-		r("GET", "/widgets/updates", "Widgets", "widgetUpdates", "Resumen de actualizaciones para Inicio", "read").with(s.widgetUpdates).io("", "UpdatesWidget"),
+		r("GET", "/updates", tag, "updatesList", "Containers and their updates (state: up_to_date, available, waiting_age, awaiting_approval, scheduled, in_progress, failed, pinned, rate_limited, error, disabled)", "read").with(s.updatesList).io("", "[]UpdateItem"),
+		r("POST", "/updates/check", tag, "updatesCheck", "Check for updates now", "admin").with(s.updatesCheck).io("", "Object"),
+		r("GET", "/updates/runs", tag, "updateRunsList", "Update history, newest first (container, limit)", "read").with(s.updateRunsList).io("", "[]UpdateRun"),
+		r("GET", "/updates/runs/{id}", tag, "updateRunsGet", "An update, step by step", "read").with(s.updateRunsGet).io("", "UpdateRun"),
+		r("POST", "/updates/runs/{id}/revert", tag, "updateRunsRevert", "Goes back to the version that update started from, the same way (commit or in place)", "update").acts().with(s.updateRunsRevert).io("", "UpdateRun"),
+		r("POST", "/updates/runs/{id}/fix", tag, "updateFixPropose", "The AI proposes a fix to the compose file or the .env for an update that failed and was rolled back (secrets reach it masked)", "update").with(s.updateFixPropose).io("", "UpdateFix"),
+		r("GET", "/updates/runs/{id}/fix", tag, "updateFixGet", "The fix proposal for that update (or the one being applied, if it is the PR's)", "read").with(s.updateFixGet).io("", "UpdateFix"),
+		r("POST", "/updates/fixes/{id}/pr", tag, "updateFixPR", "Opens the proposal as a pull request in the git repository (never a commit; a person merges it). It is deployed and verified like an update. A key asking for a risky change gets 202", "update").acts().with(s.updateFixPR).io("", "UpdateFix"),
+		r("POST", "/updates/fixes/{id}/discard", tag, "updateFixDiscard", "Discards a fix proposal", "update").with(s.updateFixDiscard).io("", "UpdateFix"),
+		r("GET", "/updates/{containerId}", tag, "updatesGet", "An update with its strategy, assessment and history", "read").with(s.updatesGet).io("", "UpdateDetail"),
+		r("PUT", "/updates/{containerId}/policy", tag, "updatesPolicy", "Changes a container's strategy (digest, semver, pattern or pinned)", "admin").person().with(s.updatesPolicy).io("UpdatePolicyInput", "UpdateDetail"),
+		r("POST", "/updates/{containerId}/apply", tag, "updatesApply", "Applies the new version (commit or PR in the git repository, or in place). A key asking for a major change the AI does not consider safe gets 202 and waits for a person", "update").acts().with(s.updatesApply).io("UpdateApplyInput", "UpdateRun"),
+		r("POST", "/updates/{containerId}/skip", tag, "updatesSkip", "Skips a version until a newer one comes out (empty tag: stop skipping)", "admin").with(s.updatesSkip).io("UpdateSkipInput", "UpdateDetail"),
+		r("GET", "/settings/updates", tag, "updatesSettingsGet", "Update settings (secrets are write-only)", "read").with(s.updatesSettingsGet).io("", "UpdatesSettings"),
+		r("PUT", "/settings/updates", tag, "updatesSettingsPut", "Changes the update settings", "admin").person().with(s.updatesSettingsPut).io("UpdatesSettings", "UpdatesSettings"),
+		r("GET", "/widgets/updates", "Widgets", "widgetUpdates", "Updates summary for Home", "read").with(s.widgetUpdates).io("", "UpdatesWidget"),
 	}
 }
 
@@ -45,7 +45,7 @@ func (s *Server) updatesErr(w http.ResponseWriter, err error) {
 	var ae *updates.ApplyError
 	switch {
 	case errors.Is(err, updates.ErrNotFound):
-		writeErr(w, 404, "not_found", "No existe ese contenedor o esa actualización")
+		writeErr(w, 404, "not_found", "That container or update does not exist")
 	case errors.Is(err, upd.ErrAIOff):
 		writeErr(w, 503, "ai_off", err.Error())
 	case errors.As(err, &ae):
@@ -75,7 +75,7 @@ var updStates = map[string]bool{"": true, updates.StUpToDate: true, updates.StAv
 func (s *Server) updatesList(w http.ResponseWriter, r *http.Request, c *req) {
 	st := r.URL.Query().Get("state")
 	if !updStates[st] {
-		writeErr(w, 400, "bad_state", "state no es un estado de actualización")
+		writeErr(w, 400, "bad_state", "state is not an update state")
 		return
 	}
 	writeJSON(w, 200, s.Updates.Items(r.Context(), st))
@@ -126,7 +126,7 @@ func (s *Server) updatesApply(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if len(in.Tag) > 128 {
-		writeErr(w, 400, "bad_tag", "Ese tag no es válido")
+		writeErr(w, 400, "bad_tag", "That tag is not valid")
 		return
 	}
 	// A person, or a key whose request a person already approved, decides by
@@ -136,7 +136,7 @@ func (s *Server) updatesApply(w http.ResponseWriter, r *http.Request, c *req) {
 	// The autopilot applying an update a person approved: it is told how it ends.
 	if c.User == nil && c.Key == nil {
 		if id, err := strconv.ParseInt(r.Header.Get("X-Farranest-Pilot-Action"), 10, 64); err == nil && id > 0 {
-			actor = updates.Actor{Name: "piloto", Kind: "system", PilotID: id}
+			actor = updates.Actor{Name: "piloto", Kind: "system", PilotID: id} // spanish:ok audit actor name stored in the DB
 		}
 	}
 	run, err := s.Updates.Apply(r.Context(), r.PathValue("containerId"), in.Tag, actor, person)
@@ -170,7 +170,7 @@ func (s *Server) updatesSkip(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if len(in.Tag) > 128 { // "" = stop skipping
-		writeErr(w, 400, "bad_tag", "El tag es demasiado largo")
+		writeErr(w, 400, "bad_tag", "The tag is too long")
 		return
 	}
 	if _, err := s.Updates.Skip(r.Context(), r.PathValue("containerId"), in.Tag, c.actor()); err != nil {
@@ -182,7 +182,7 @@ func (s *Server) updatesSkip(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) updatesCheck(w http.ResponseWriter, r *http.Request, c *req) {
 	if !s.Settings.Get().Updates.Enabled {
-		writeErr(w, 409, "disabled", "La búsqueda de actualizaciones está apagada (Ajustes → Actualizaciones)")
+		writeErr(w, 409, "disabled", "Update checking is turned off (Settings → Updates)")
 		return
 	}
 	s.Updates.CheckNow()
@@ -236,7 +236,7 @@ func (s *Server) updateFixPropose(w http.ResponseWriter, r *http.Request, c *req
 func (s *Server) updateFixGet(w http.ResponseWriter, r *http.Request, c *req) {
 	fix, err := s.Updates.FixForRun(r.Context(), fixPathID(r))
 	if errors.Is(err, updates.ErrNotFound) {
-		writeErr(w, 404, "not_found", "Esta actualización no tiene propuesta de arreglo")
+		writeErr(w, 404, "not_found", "This update has no fix proposal")
 		return
 	}
 	if err != nil {
@@ -318,8 +318,8 @@ type updatesIn struct {
 	Git                  struct {
 		Provider string                `json:"provider"`
 		URL      string                `json:"url"`
-		Token *string               `json:"token"`
-		Repos []settings.UpdateRepo `json:"repos"`
+		Token    *string               `json:"token"`
+		Repos    []settings.UpdateRepo `json:"repos"`
 	} `json:"git"`
 	Registries []struct {
 		Host     string  `json:"host"`
@@ -342,25 +342,25 @@ var (
 func validateUpdates(in *updatesIn) error {
 	switch {
 	case in.CheckEveryMinutes < 15 || in.CheckEveryMinutes > 10080:
-		return fmt.Errorf("Cada cuánto se busca: de 15 minutos a 7 días")
+		return fmt.Errorf("How often to check: from 15 minutes to 7 days")
 	case in.MinAgeDays < 0 || in.MinAgeDays > 90:
-		return fmt.Errorf("La antigüedad mínima va de 0 a 90 días")
+		return fmt.Errorf("The minimum age goes from 0 to 90 days")
 	case in.VerifySeconds < 60 || in.VerifySeconds > 7200:
-		return fmt.Errorf("La ventana de verificación va de 60 s a 2 h")
+		return fmt.Errorf("The verification window goes from 60 s to 2 h")
 	case in.DeployTimeoutSeconds < 60 || in.DeployTimeoutSeconds > 7200:
-		return fmt.Errorf("La espera al despliegue va de 60 s a 2 h")
+		return fmt.Errorf("The wait for the deploy goes from 60 s to 2 h")
 	case in.DefaultMode != "commit" && in.DefaultMode != "pr" && in.DefaultMode != "pr_automerge":
-		return fmt.Errorf("Modo: commit, pr o pr_automerge")
+		return fmt.Errorf("Mode: commit, pr or pr_automerge")
 	case len(in.Windows) > 14 || len(in.Git.Repos) > 50 || len(in.Registries) > 20:
-		return fmt.Errorf("Demasiadas ventanas, repos o registros")
+		return fmt.Errorf("Too many windows, repos or registries")
 	}
 	for _, w := range in.Windows {
 		if !hhmm.MatchString(w.From) || !hhmm.MatchString(w.To) || w.From == w.To {
-			return fmt.Errorf("Cada ventana necesita «desde» y «hasta» en formato HH:MM, distintos")
+			return fmt.Errorf("Each window needs \"from\" and \"to\" in HH:MM format, and they must differ")
 		}
 		for _, d := range w.Days {
 			if d < 1 || d > 7 {
-				return fmt.Errorf("Los días van de 1 (lunes) a 7 (domingo)")
+				return fmt.Errorf("Days go from 1 (Monday) to 7 (Sunday)")
 			}
 		}
 	}
@@ -369,7 +369,7 @@ func validateUpdates(in *updatesIn) error {
 		in.Git.Provider = settings.GitProviderGitea
 	case settings.GitProviderGitea, settings.GitProviderGitHub:
 	default:
-		return fmt.Errorf("Proveedor git: gitea o github")
+		return fmt.Errorf("Git provider: gitea or github")
 	}
 	if in.Git.Provider == settings.GitProviderGitHub && in.Git.URL == "" {
 		in.Git.URL = settings.GitHubAPI
@@ -377,7 +377,7 @@ func validateUpdates(in *updatesIn) error {
 	if in.Git.URL != "" {
 		u, err := url.Parse(in.Git.URL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-			return fmt.Errorf("La dirección del servidor git debe ser http(s)://servidor, sin usuario ni contraseña")
+			return fmt.Errorf("The git server address must be http(s)://server, without user or password")
 		}
 	}
 	for i := range in.Git.Repos {
@@ -388,13 +388,13 @@ func validateUpdates(in *updatesIn) error {
 		}
 		rp.RepoPath = strings.Trim(path.Clean("/"+strings.TrimSpace(rp.RepoPath)), "/")
 		if !repoName.MatchString(rp.Repo) || !strings.HasPrefix(rp.HostPath, "/") || strings.Contains(rp.HostPath, "..") || strings.Contains(rp.RepoPath, "..") {
-			return fmt.Errorf("Cada repo necesita dueño/nombre y una carpeta absoluta del host (p. ej. alex/homelab → /srv/stacks)")
+			return fmt.Errorf("Each repo needs owner/name and an absolute host folder (e.g. alex/homelab → /srv/stacks)")
 		}
 		rp.HostPath = path.Clean(rp.HostPath)
 	}
 	for _, rc := range in.Registries {
 		if !hostName.MatchString(rc.Host) {
-			return fmt.Errorf("Cada registro necesita su servidor (p. ej. ghcr.io)")
+			return fmt.Errorf("Each registry needs its server (e.g. ghcr.io)")
 		}
 	}
 	return nil
@@ -428,7 +428,7 @@ func (s *Server) updatesSettingsPut(w http.ResponseWriter, r *http.Request, c *r
 		if old.Git.Provider != u.Git.Provider {
 			oldGitURL = ""
 		}
-		if err := keepSecret(u.Git.Token, in.Git.Token, oldGitURL, u.Git.URL, "tu servidor git", "el token"); err != nil {
+		if err := keepSecret(u.Git.Token, in.Git.Token, oldGitURL, u.Git.URL, "your git server", "the token"); err != nil {
 			return err
 		}
 		if err := s.sealInto(&u.Git.Token, in.Git.Token); err != nil {
@@ -463,9 +463,9 @@ func (s *Server) updatesSettingsPut(w http.ResponseWriter, r *http.Request, c *r
 		writeErr(w, 500, "db", err.Error())
 		return
 	}
-	summary := "Actualizaciones: cambios guardados"
+	summary := "Updates: changes saved"
 	if turnedOn {
-		summary = "Actualizaciones: activada la búsqueda de versiones nuevas"
+		summary = "Updates: checking for new versions turned on"
 	}
 	s.Audit.Record(r.Context(), c.actor(), "settings.updates", "settings:updates", summary, audit.NewUndo("settings.restore", prev))
 	s.Hub.Publish("settings", map[string]string{"section": "updates"})

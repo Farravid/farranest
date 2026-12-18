@@ -68,10 +68,10 @@ func readUnit(root, name string) (unitFile, error) {
 	p := filepath.Join(root, handUnitDir, name)
 	fi, err := os.Lstat(p)
 	if err != nil {
-		return nil, fmt.Errorf("%s no está en %s: solo se adoptan unidades escritas a mano", name, handUnitDir)
+		return nil, fmt.Errorf("%s is not in %s: only hand-written units are adopted", name, handUnitDir)
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s es un enlace en %s, no una unidad escrita a mano", name, handUnitDir)
+		return nil, fmt.Errorf("%s is a link in %s, not a hand-written unit", name, handUnitDir)
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
@@ -112,9 +112,9 @@ func (u unitFile) words(section, key string) []string {
 // noted: only kept as a comment (it changes nothing a Farranest task needs).
 var (
 	unitKeysNoted = map[string]string{
-		"After":         "Farranest ordena la tarea solo tras lo que requiere",
-		"Wants":         "Farranest arranca solo lo que la tarea requiere",
-		"OnFailure":     "lo sustituyen los avisos de Farranest",
+		"After":         "Farranest orders the task only after what it requires",
+		"Wants":         "Farranest starts only what the task requires",
+		"OnFailure":     "replaced by Farranest's notices",
 		"Documentation": "",
 	}
 	serviceKeys = map[string]bool{"Type": true, "ExecStart": true, "ExecStartPre": true, "ExecStartPost": true, "User": true, "Group": true,
@@ -146,10 +146,10 @@ func splitExec(line string) (prefix string, argv []string, err error) {
 		line = line[1:]
 	}
 	if strings.Contains(strings.ReplaceAll(line, "%%", ""), "%") {
-		return "", nil, fmt.Errorf("la orden usa especificadores de systemd (%%…): hay que adaptarla a mano")
+		return "", nil, fmt.Errorf("the command uses systemd specifiers (%%…): adapt it by hand")
 	}
 	if strings.Contains(line, "$") {
-		return "", nil, fmt.Errorf("la orden usa variables ($…) que systemd expande a su manera: hay que adaptarla a mano")
+		return "", nil, fmt.Errorf("the command uses variables ($…) that systemd expands its own way: adapt it by hand")
 	}
 	var cur strings.Builder
 	in, quoted := rune(0), false
@@ -172,13 +172,13 @@ func splitExec(line string) (prefix string, argv []string, err error) {
 		}
 	}
 	if in != 0 {
-		return "", nil, errors.New("comillas sin cerrar en la orden")
+		return "", nil, errors.New("unclosed quote in the command")
 	}
 	if cur.Len() > 0 || quoted {
 		argv = append(argv, cur.String())
 	}
 	if len(argv) == 0 {
-		return "", nil, errors.New("orden vacía")
+		return "", nil, errors.New("empty command")
 	}
 	return prefix, argv, nil
 }
@@ -197,18 +197,18 @@ func spanOf(s string) (time.Duration, error) {
 	for rest != "" {
 		m := re.FindStringSubmatchIndex(rest)
 		if m == nil || m[0] != 0 {
-			return 0, fmt.Errorf("tiempo no válido: %q", s)
+			return 0, fmt.Errorf("invalid time: %q", s)
 		}
 		n, _ := strconv.Atoi(rest[m[2]:m[3]])
 		u, ok := units[rest[m[4]:m[5]]]
 		if !ok {
-			return 0, fmt.Errorf("tiempo no válido: %q", s)
+			return 0, fmt.Errorf("invalid time: %q", s)
 		}
 		total += time.Duration(n) * u
 		rest = strings.TrimSpace(rest[m[1]:])
 	}
 	if total <= 0 {
-		return 0, fmt.Errorf("tiempo no válido: %q", s)
+		return 0, fmt.Errorf("invalid time: %q", s)
 	}
 	return total, nil
 }
@@ -222,7 +222,7 @@ func suggestName(unit string) string {
 		n = strings.TrimRight(n[:40], "-")
 	}
 	if n == "" {
-		n = "tarea"
+		n = "task"
 	}
 	return n
 }
@@ -234,10 +234,10 @@ func suggestName(unit string) string {
 func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 	var d agentproto.TaskDef
 	if !ValidUnit(unit) || strings.Contains(unit, "@") {
-		return d, fmt.Errorf("%q: solo unidades .service sin plantilla (las @ hay que adaptarlas a mano)", unit)
+		return d, fmt.Errorf("%q: only non-template .service units (adapt @ units by hand)", unit)
 	}
 	if strings.HasPrefix(unit, "farranest-") {
-		return d, fmt.Errorf("%s ya es de Farranest", unit)
+		return d, fmt.Errorf("%s already belongs to Farranest", unit)
 	}
 	base := strings.TrimSuffix(unit, ".service")
 	svc, err := readUnit(root, unit)
@@ -255,14 +255,14 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 			return d, err
 		}
 		if u := tmr.last("Timer", "Unit"); u != "" && u != unit {
-			return d, fmt.Errorf("%s.timer lanza %s, no %s", base, u, unit)
+			return d, fmt.Errorf("%s.timer starts %s, not %s", base, u, unit)
 		}
 	case exists(base + ".path"):
 		if pth, err = readUnit(root, base+".path"); err != nil {
 			return d, err
 		}
 		if u := pth.last("Path", "Unit"); u != "" && u != unit {
-			return d, fmt.Errorf("%s.path lanza %s, no %s", base, u, unit)
+			return d, fmt.Errorf("%s.path starts %s, not %s", base, u, unit)
 		}
 	}
 	var notes, problems []string
@@ -285,16 +285,16 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 	d.Requires = svc.words("Unit", "Requires")
 	for _, r := range d.Requires {
 		if !taskRequire.MatchString(r) {
-			problems = append(problems, fmt.Sprintf("Requires=%s no es una unidad que Farranest sepa requerir", r))
+			problems = append(problems, fmt.Sprintf("Requires=%s is not a unit Farranest can require", r))
 		}
 	}
 	if len(d.Requires) > 0 {
-		notes = append(notes, "Requires= se escribe como Wants=: si "+strings.Join(d.Requires, " ")+" se reinicia, la tarea no se para")
+		notes = append(notes, fmt.Sprintf("Requires= is written as Wants=: if %s restarts, the task does not stop", strings.Join(d.Requires, " ")))
 	}
 	d.RequiresMounts = svc.words("Unit", "RequiresMountsFor")
 	for _, p := range d.RequiresMounts {
 		if !validPath(p) {
-			problems = append(problems, fmt.Sprintf("RequiresMountsFor=%s no es una ruta que Farranest sepa escribir", p))
+			problems = append(problems, fmt.Sprintf("RequiresMountsFor=%s is not a path Farranest can write", p))
 		}
 	}
 	ukeys := make([]string, 0, len(svc["Unit"]))
@@ -308,7 +308,7 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 		default:
 			why, ok := unitKeysNoted[k]
 			if !ok {
-				problems = append(problems, fmt.Sprintf("[Unit] %s= (Farranest no lo expresa)", k))
+				problems = append(problems, fmt.Sprintf("[Unit] %s= (Farranest cannot express it)", k))
 				continue
 			}
 			if why != "" {
@@ -325,16 +325,16 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 	sort.Strings(keys)
 	for _, k := range keys {
 		if !serviceKeys[k] {
-			problems = append(problems, fmt.Sprintf("[Service] %s= (Farranest no lo expresa)", k))
+			problems = append(problems, fmt.Sprintf("[Service] %s= (Farranest cannot express it)", k))
 		}
 	}
 	switch t := svc.last("Service", "Type"); t {
 	case "", "oneshot", "simple", "exec":
 	default:
-		problems = append(problems, fmt.Sprintf("Type=%s: una tarea de Farranest es un oneshot", t))
+		problems = append(problems, fmt.Sprintf("Type=%s: a Farranest task is a oneshot", t))
 	}
 	if svc.last("Service", "RemainAfterExit") != "" {
-		notes = append(notes, "RemainAfterExit= (una tarea de Farranest termina con su script, así se puede lanzar otra vez)")
+		notes = append(notes, "RemainAfterExit= (a Farranest task ends with its script, so it can be started again)")
 	}
 	timeout := svc.last("Service", "TimeoutStartSec")
 	if timeout == "" {
@@ -366,7 +366,7 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 		// Without a timer or a .path, a oneshot runs at boot or by hand; a
 		// service of another type is a daemon, not a task.
 		if t := svc.last("Service", "Type"); t != "oneshot" {
-			problems = append(problems, fmt.Sprintf("Type=%s sin timer ni .path: es un servicio que se queda en marcha, no una tarea", cmp.Or(t, "simple")))
+			problems = append(problems, fmt.Sprintf("Type=%s without a timer or .path: it is a service that keeps running, not a task", cmp.Or(t, "simple")))
 		}
 		wanted := svc.words("Install", "WantedBy")
 		switch {
@@ -375,11 +375,11 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 		case len(wanted) == 1 && (wanted[0] == "multi-user.target" || wanted[0] == "default.target"):
 			d.Schedule = schedBoot
 		default:
-			problems = append(problems, fmt.Sprintf("WantedBy=%s (Farranest arranca sus tareas solo desde multi-user.target)", strings.Join(wanted, " ")))
+			problems = append(problems, fmt.Sprintf("WantedBy=%s (Farranest starts its tasks only from multi-user.target)", strings.Join(wanted, " ")))
 		}
 		for _, k := range sortedKeys(svc["Install"]) {
 			if k != "WantedBy" {
-				problems = append(problems, fmt.Sprintf("[Install] %s= (Farranest no lo expresa)", k))
+				problems = append(problems, fmt.Sprintf("[Install] %s= (Farranest cannot express it)", k))
 			}
 		}
 	}
@@ -395,7 +395,7 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 				continue
 			}
 			if strings.Trim(prefix, "-") != "" {
-				problems = append(problems, fmt.Sprintf("%s con el prefijo %q: hay que adaptarlo a mano", k, prefix))
+				problems = append(problems, fmt.Sprintf("%s with the prefix %q: adapt it by hand", k, prefix))
 				continue
 			}
 			commands = append(commands, argv)
@@ -403,10 +403,10 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 		}
 	}
 	if len(svc.get("Service", "ExecStart")) == 0 {
-		problems = append(problems, "el servicio no tiene ExecStart")
+		problems = append(problems, "the service has no ExecStart")
 	}
 	if len(problems) > 0 {
-		return d, errors.New("no se puede sustituir sin perder algo: " + strings.Join(problems, "; "))
+		return d, fmt.Errorf("it cannot be replaced without losing something: %s", strings.Join(problems, "; "))
 	}
 
 	var head, prelude []string // head: comments; prelude: lines before the body
@@ -418,7 +418,7 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 		for _, a := range assigns {
 			k, v, ok := strings.Cut(a, "=")
 			if !ok || !regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(k) {
-				return d, fmt.Errorf("Environment: %q no es NOMBRE=valor", a)
+				return d, fmt.Errorf("Environment: %q is not NAME=value", a)
 			}
 			prelude = append(prelude, "export "+k+"="+shellQuote(v))
 		}
@@ -456,14 +456,14 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 	}
 	if n := svc.last("Service", "Nice"); n != "" {
 		if _, err := strconv.Atoi(n); err != nil {
-			return d, fmt.Errorf("Nice=%s no es un número", n)
+			return d, fmt.Errorf("Nice=%s is not a number", n)
 		}
 		prelude = append(prelude, "renice -n "+n+" -p $$ >/dev/null")
 	}
 	if c := svc.last("Service", "IOSchedulingClass"); c != "" || svc.last("Service", "IOSchedulingPriority") != "" {
 		class := map[string]string{"": "2", "realtime": "1", "best-effort": "2", "idle": "3", "1": "1", "2": "2", "3": "3"}[c]
 		if class == "" {
-			return d, fmt.Errorf("IOSchedulingClass=%s no se puede pasar a ionice", c)
+			return d, fmt.Errorf("IOSchedulingClass=%s cannot be passed to ionice", c)
 		}
 		line := "ionice -c " + class
 		if p := svc.last("Service", "IOSchedulingPriority"); p != "" && class != "3" {
@@ -482,7 +482,7 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 			if strings.HasPrefix(lines[0], "#!") {
 				shebang, lines = lines[0], lines[1:]
 			}
-			head = append(head, fmt.Sprintf("# Antes: %s (unidad %s)", strings.Join(quoteAll(argv), " "), unit))
+			head = append(head, fmt.Sprintf("# Before: %s (unit %s)", strings.Join(quoteAll(argv), " "), unit))
 			if len(argv) > 1 {
 				body = append(body, "set -- "+strings.Join(quoteAll(argv[1:]), " "))
 			}
@@ -490,7 +490,7 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 		}
 	}
 	if body == nil {
-		head = append(head, fmt.Sprintf("# Antes: unidad %s", unit))
+		head = append(head, fmt.Sprintf("# Before: unit %s", unit))
 		if len(commands) > 1 {
 			// systemd stops at the first failing command; so does this.
 			body = append(body, "set -e")
@@ -510,7 +510,7 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 		head = append(head, "# "+n)
 	}
 	if g := svc.last("Service", "Group"); g != "" && user == "" {
-		return d, errors.New("Group= sin User=: hay que adaptarlo a mano")
+		return d, errors.New("Group= without User=: adapt it by hand")
 	}
 	if user != "" {
 		// The body runs as the unit's user, like User= did; what came before
@@ -519,7 +519,7 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 		if g := svc.last("Service", "Group"); g != "" {
 			args = append(args, "-g", shellQuote(g))
 		}
-		marker := "FARRANEST_TAREA_FIN"
+		marker := "FARRANEST_TASK_END"
 		for strings.Contains(strings.Join(body, "\n"), marker) {
 			marker += "_"
 		}
@@ -535,13 +535,13 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 	script += strings.Join(body, "\n") + "\n"
 	for _, re := range credential {
 		if re.MatchString(script) {
-			script = shebang + "\n# AVISO: este script lleva una credencial escrita; muévela a un fichero\n" + strings.TrimPrefix(script, shebang+"\n")
+			script = shebang + "\n# WARNING: this script has a credential written in it; move it to a file\n" + strings.TrimPrefix(script, shebang+"\n")
 			break
 		}
 	}
 	d.Name, d.Script, d.Enabled, d.Replaces = suggestName(unit), script, true, unit
 	if err := ValidateTask(d); err != nil {
-		return d, fmt.Errorf("la propuesta no es válida: %w", err)
+		return d, fmt.Errorf("the proposal is not valid: %w", err)
 	}
 	return d, nil
 }
@@ -571,16 +571,16 @@ func timerSchedule(d *agentproto.TaskDef, tmr unitFile, base string, notes *[]st
 		}
 	}
 	if tmr.get("Timer", "OnActiveSec") != nil {
-		problems = append(problems, "OnActiveSec= (Farranest no lo expresa)")
+		problems = append(problems, "OnActiveSec= (Farranest cannot express it)")
 	}
 	switch len(scheds) {
 	case 0:
-		problems = append(problems, base+".timer no tiene OnCalendar, OnUnitActiveSec ni OnUnitInactiveSec")
+		problems = append(problems, fmt.Sprintf("%s.timer has no OnCalendar, OnUnitActiveSec or OnUnitInactiveSec", base))
 	default:
 		// Calendars first: the one a person reads as «the» schedule.
 		d.Schedule = scheds[0]
 		if len(scheds) > 1 {
-			*notes = append(*notes, "el timer tenía también: "+strings.Join(scheds[1:], "; ")+" (la tarea usa solo «"+d.Schedule+"»)")
+			*notes = append(*notes, fmt.Sprintf("the timer also had: %s (the task uses only '%s')", strings.Join(scheds[1:], "; "), d.Schedule))
 		}
 	}
 	// Persistent only acts on calendars (systemd ignores it for intervals).
@@ -595,9 +595,9 @@ func timerSchedule(d *agentproto.TaskDef, tmr unitFile, base string, notes *[]st
 			if k == "OnBootSec" && (v == "2min" || v == "120") {
 				continue // what Farranest's interval tasks use
 			}
-			*notes = append(*notes, fmt.Sprintf("el timer tenía %s=%s (Farranest usa sus valores)", k, v))
+			*notes = append(*notes, fmt.Sprintf("the timer had %s=%s (Farranest uses its own values)", k, v))
 		default:
-			problems = append(problems, fmt.Sprintf("[Timer] %s= (Farranest no lo expresa)", k))
+			problems = append(problems, fmt.Sprintf("[Timer] %s= (Farranest cannot express it)", k))
 		}
 	}
 	return problems
@@ -609,20 +609,20 @@ func pathSchedule(d *agentproto.TaskDef, pth unitFile, base string) (problems []
 	dirs := pth.get("Path", "DirectoryNotEmpty")
 	switch {
 	case len(dirs) != 1:
-		problems = append(problems, base+".path no vigila una sola carpeta con DirectoryNotEmpty=")
+		problems = append(problems, fmt.Sprintf("%s.path does not watch a single folder with DirectoryNotEmpty=", base))
 	case !validPath(dirs[0]) || dirs[0] == "/":
-		problems = append(problems, fmt.Sprintf("DirectoryNotEmpty=%s no es una ruta que Farranest sepa escribir", dirs[0]))
+		problems = append(problems, fmt.Sprintf("DirectoryNotEmpty=%s is not a path Farranest can write", dirs[0]))
 	default:
 		d.Schedule = "path " + dirs[0]
 	}
 	for _, k := range sortedKeys(pth["Path"]) {
 		if k != "DirectoryNotEmpty" && k != "Unit" {
-			problems = append(problems, fmt.Sprintf("[Path] %s= (Farranest no lo expresa)", k))
+			problems = append(problems, fmt.Sprintf("[Path] %s= (Farranest cannot express it)", k))
 		}
 	}
 	for _, k := range sortedKeys(pth["Unit"]) {
 		if k != "Description" && k != "Documentation" {
-			problems = append(problems, fmt.Sprintf("%s.path: [Unit] %s= (Farranest no lo expresa)", base, k))
+			problems = append(problems, fmt.Sprintf("%s.path: [Unit] %s= (Farranest cannot express it)", base, k))
 		}
 	}
 	return problems

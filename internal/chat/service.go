@@ -352,13 +352,13 @@ type UnavailableError struct{ Reason string }
 func (e *UnavailableError) Error() string {
 	switch e.Reason {
 	case "airgap":
-		return "El modo aislado corta la conexión con la IA"
+		return "Airgap mode cuts the connection to the AI"
 	case "disabled":
-		return "El chat con IA está desactivado en Ajustes → IA"
+		return "AI chat is turned off in Settings → AI"
 	case "no_binary":
 		return llm.ErrNoBinary.Error()
 	}
-	return "Falta configurar la IA en Ajustes → IA"
+	return "The AI is not set up: configure it in Settings → AI"
 }
 
 // Send stores the person's message and runs the turn.
@@ -373,7 +373,7 @@ func (t *Turn) Send(ctx context.Context, text string, emit Emit) {
 	}
 	id, err := s.insert(ctx, t.conv, "user", text)
 	if err != nil {
-		emit("error", map[string]any{"message": "No se pudo guardar el mensaje"})
+		emit("error", map[string]any{"message": "Could not save the message"})
 		t.done(ctx, false, emit)
 		return
 	}
@@ -422,7 +422,7 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 	var callID, tool, args string
 	s.DB.QueryRowContext(ctx, `SELECT message_id,call_id,tool,args FROM chat_actions WHERE id=?`, t.action).Scan(&msgID, &callID, &tool, &args)
 	if !confirm {
-		s.resolve(ctx, t.action, "rejected", "Cancelado", "La persona lo ha rechazado: no se ha hecho. No vuelvas a proponerlo salvo que te lo pida.", emit)
+		s.resolve(ctx, t.action, "rejected", "Cancelled", "The person rejected it: it was not done. Do not propose it again unless they ask.", emit)
 	} else {
 		var a map[string]any
 		json.Unmarshal([]byte(args), &a)
@@ -496,11 +496,11 @@ func chatSchema(in map[string]any) map[string]any {
 // person. The whole turn is one line of the asistente's activity.
 func (t *Turn) loop(ctx context.Context, emit Emit) {
 	s := t.s
-	act := perfiles.Activity{Agent: "asistente", Mode: "chat", At: s.now(), Link: fmt.Sprintf("/chat/%d", t.conv), Model: t.info.Model, Verdict: "respondió"}
+	act := perfiles.Activity{Agent: "asistente", Mode: "chat", At: s.now(), Link: fmt.Sprintf("/chat/%d", t.conv), Model: t.info.Model, Verdict: "Answered"}
 	defer func() {
 		s.DB.QueryRowContext(context.WithoutCancel(ctx), `SELECT title FROM chat_conversations WHERE id=?`, t.conv).Scan(&act.Subject)
 		if act.Subject == "" {
-			act.Subject = "Conversación"
+			act.Subject = "Conversation"
 		}
 		act.Duration = s.now().Sub(act.At)
 		s.Agents.Record(ctx, act)
@@ -515,7 +515,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		}
 		msgID, err := s.insert(ctx, t.conv, "assistant", "")
 		if err != nil {
-			emit("error", map[string]any{"message": "No se pudo guardar la respuesta"})
+			emit("error", map[string]any{"message": "Could not save the answer"})
 			break
 		}
 		if m, err := s.message(ctx, msgID); err == nil {
@@ -535,9 +535,9 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		steps++
 		if err != nil {
 			// Keep what arrived; a cancelled page is not the AI's fault.
-			msg := "La IA no ha respondido: " + err.Error()
+			msg := "The AI did not answer: " + err.Error()
 			if ctx.Err() != nil {
-				msg = "Respuesta interrumpida"
+				msg = "Answer interrupted"
 			}
 			s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE chat_messages SET text=?, error=? WHERE id=?`, text, msg, msgID)
 			emit("error", map[string]any{"message": msg})
@@ -549,7 +549,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 			break
 		}
 		if t.runCalls(ctx, msgID, out.Calls, byName, emit) {
-			act.Verdict = "propone una acción"
+			act.Verdict = "Proposes an action"
 			t.done(ctx, true, emit)
 			return
 		}
@@ -584,11 +584,11 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		argsOK := len(c.Args) == 0 || json.Unmarshal(c.Args, &args) == nil
 		switch {
 		case !ok:
-			v.State, v.Summary = "failed", "Herramienta no disponible para tu usuario"
-			s.insertTool(ctx, t.conv, c.ID, c.Name, "Error: esa herramienta no existe o esta persona no tiene permiso para usarla.")
+			v.State, v.Summary = "failed", "Tool not available to your user"
+			s.insertTool(ctx, t.conv, c.ID, c.Name, "Error: that tool does not exist or this person has no permission to use it.")
 		case !argsOK:
-			v.State, v.Summary = "failed", "Argumentos no válidos"
-			s.insertTool(ctx, t.conv, c.ID, c.Name, "Error: los argumentos no son JSON válido.")
+			v.State, v.Summary = "failed", "Invalid arguments"
+			s.insertTool(ctx, t.conv, c.ID, c.Name, "Error: the arguments are not valid JSON.")
 		case d.Effect:
 			v.State = "pending"
 			delete(args, "idempotencyKey")
@@ -600,12 +600,12 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			res, err := s.DB.ExecContext(ctx, `INSERT INTO chat_actions(conversation_id,message_id,call_id,tool,args,created_at) VALUES(?,?,?,?,?,?)`,
 				t.conv, msgID, c.ID, c.Name, string(b), s.now().UnixMilli())
 			if err != nil {
-				v.State, v.Summary = "failed", "No se pudo preparar la confirmación"
-				s.insertTool(ctx, t.conv, c.ID, c.Name, "Error: no se pudo preparar la confirmación.")
+				v.State, v.Summary = "failed", "Could not prepare the confirmation"
+				s.insertTool(ctx, t.conv, c.ID, c.Name, "Error: the confirmation could not be prepared.")
 				break
 			}
 			id, _ := res.LastInsertId()
-			v.Summary = "Espera tu confirmación"
+			v.Summary = "Waiting for your confirmation"
 			v.Action = &Action{ID: id, Description: describe(d, args), Tainted: tainted}
 			pending = true
 			s.saveCalls(ctx, msgID, views)
@@ -698,7 +698,7 @@ func (s *Service) expire(ctx context.Context, conv int64) {
 	}
 	rows.Close()
 	for _, id := range ids {
-		s.resolve(ctx, id, "expired", "Caducada sin respuesta", "La confirmación caducó sin respuesta: no se ha hecho.", nil)
+		s.resolve(ctx, id, "expired", "Expired without an answer", "The confirmation expired without an answer: it was not done.", nil)
 	}
 }
 
@@ -716,7 +716,7 @@ func (s *Service) rejectPending(ctx context.Context, conv int64, emit Emit) {
 	}
 	rows.Close()
 	for _, id := range ids {
-		s.resolve(ctx, id, "rejected", "No confirmada", "La persona no lo confirmó (siguió escribiendo): no se ha hecho.", emit)
+		s.resolve(ctx, id, "rejected", "Not confirmed", "The person did not confirm it (they kept writing): it was not done.", emit)
 	}
 }
 
@@ -858,22 +858,22 @@ func excerpt(text string) string {
 	if len(body) <= staleToolText {
 		return text
 	}
-	return head + string(body[:staleToolText]) + fmt.Sprintf("\n… (resultado de una pregunta anterior: %d caracteres, recortado; vuelve a llamar a la herramienta si necesitas el detalle)", len(body)) + end
+	return head + string(body[:staleToolText]) + fmt.Sprintf("\n… (result of an earlier question: %d characters, cut; call the tool again if you need the detail)", len(body)) + end
 }
 
 // --- texts Farranest writes (never the model) ---
 
 var nouns = map[string][2]string{
-	"list_services":   {"servicio", "servicios"},
-	"list_monitors":   {"monitor", "monitores"},
-	"list_incidents":  {"incidencia", "incidencias"},
-	"list_machines":   {"máquina", "máquinas"},
-	"list_containers": {"contenedor", "contenedores"},
-	"list_units":      {"unidad", "unidades"},
+	"list_services":   {"service", "services"},
+	"list_monitors":   {"monitor", "monitors"},
+	"list_incidents":  {"incident", "incidents"},
+	"list_machines":   {"machine", "machines"},
+	"list_containers": {"container", "containers"},
+	"list_units":      {"unit", "units"},
 	"list_runbooks":   {"runbook", "runbooks"},
-	"list_devices":    {"dispositivo", "dispositivos"},
-	"list_approvals":  {"aprobación", "aprobaciones"},
-	"list_updates":    {"actualización", "actualizaciones"},
+	"list_devices":    {"device", "devices"},
+	"list_approvals":  {"approval", "approvals"},
+	"list_updates":    {"update", "updates"},
 }
 
 func count(n int, one, many string) string {
@@ -886,7 +886,7 @@ func count(n int, one, many string) string {
 func summarize(tool string, res mcp.Result) string {
 	switch {
 	case res.Approval:
-		return "Pendiente de la aprobación de una persona"
+		return "Waiting for a person's approval"
 	case res.IsError:
 		t := strings.TrimSpace(res.Text)
 		if utf8.RuneCountInString(t) > 200 {
@@ -900,17 +900,17 @@ func summarize(tool string, res mcp.Result) string {
 			return count(len(items), n[0], n[1])
 		}
 		if strings.HasSuffix(tool, "_logs") {
-			return count(len(items), "línea", "líneas")
+			return count(len(items), "line", "lines")
 		}
-		return count(len(items), "resultado", "resultados")
+		return count(len(items), "result", "results")
 	}
 	if lines, ok := sc["lines"].([]any); ok {
-		return count(len(lines), "línea", "líneas")
+		return count(len(lines), "line", "lines")
 	}
 	if strings.HasPrefix(tool, "get_") || strings.HasPrefix(tool, "list_") || strings.HasSuffix(tool, "_summary") || strings.HasSuffix(tool, "_metrics") || strings.HasSuffix(tool, "_logs") {
-		return "Consultado"
+		return "Queried"
 	}
-	return "Hecho"
+	return "Done"
 }
 
 // describe is the card's text: the tool's title and its arguments, as Farranest
@@ -926,12 +926,12 @@ func describe(d mcp.Def, args map[string]any) string {
 	var parts []string
 	for _, k := range keys {
 		if k == "container" {
-			// «1:immich-server» is how tools name a container; a person reads «immich-server en la máquina 1».
+			// "1:immich-server" is how tools name a container; a person reads "immich-server on machine 1".
 			c, _ := args[k].(string)
 			if m, name, ok := strings.Cut(c, ":"); ok {
-				parts = append(parts, "«"+name+"» en la máquina "+m)
+				parts = append(parts, "\""+name+"\" on machine "+m)
 			} else {
-				parts = append(parts, "«"+c+"» en el host de Farranest")
+				parts = append(parts, "\""+c+"\" on the Farranest host")
 			}
 			continue
 		}
@@ -946,23 +946,23 @@ func describe(d mcp.Def, args map[string]any) string {
 		desc += ": " + strings.Join(parts, ", ")
 	}
 	if d.Destructive {
-		desc += ". No se puede deshacer."
+		desc += ". This cannot be undone."
 	}
 	return desc
 }
 
 var argLabels = map[string]string{
-	"unit": "unidad", "machineId": "máquina", "monitorId": "monitor", "monitorIds": "monitores",
-	"minutes": "minutos", "reason": "motivo", "maintenanceId": "ventana", "runbookId": "runbook", "target": "contenedor",
-	"dryRun": "simulación", "runId": "actualización", "fixId": "propuesta", "tag": "versión",
-	"mac": "dispositivo", "known": "conocido", "name": "nombre", "incidentId": "incidencia",
-	"serviceId": "servicio",
+	"unit": "unit", "machineId": "machine", "monitorId": "monitor", "monitorIds": "monitors",
+	"minutes": "minutes", "reason": "reason", "maintenanceId": "window", "runbookId": "runbook", "target": "container",
+	"dryRun": "dry run", "runId": "update", "fixId": "proposal", "tag": "version",
+	"mac": "device", "known": "known", "name": "name", "incidentId": "incident",
+	"serviceId": "service",
 }
 
 func argText(v any) string {
 	switch x := v.(type) {
 	case string:
-		return "«" + x + "»"
+		return "\"" + x + "\""
 	case float64:
 		if x == float64(int64(x)) {
 			return fmt.Sprint(int64(x))
@@ -970,7 +970,7 @@ func argText(v any) string {
 		return fmt.Sprint(x)
 	case bool:
 		if x {
-			return "sí"
+			return "yes"
 		}
 		return "no"
 	case []any:
@@ -1027,7 +1027,7 @@ func (s *Service) Server(ctx context.Context) *ServerStats {
 }
 
 // Test makes one short call with a dummy tool to the client p of a
-// connection (Ajustes › IA, «Probar»); p nil is the reason in info.
+// connection (Settings › AI, "Test"); p nil is the reason in info.
 func Test(ctx context.Context, p llm.Provider, info Info) settings.AITest {
 	if p == nil {
 		return settings.AITest{Model: info.Model, Error: (&UnavailableError{info.Reason}).Error()}
@@ -1036,9 +1036,9 @@ func Test(ctx context.Context, p llm.Provider, info Info) settings.AITest {
 	defer cancel()
 	start := time.Now()
 	out, err := p.Stream(ctx, llm.Request{
-		System:    "Eres una prueba de conexión. Responde con una sola palabra.",
-		Messages:  []llm.Msg{{Role: "user", Text: "Llama a la herramienta ping_farranest sin argumentos."}},
-		Tools:     []llm.ToolDef{{Name: "ping_farranest", Description: "Comprueba que puedes usar herramientas.", Schema: map[string]any{"type": "object", "properties": map[string]any{}}}},
+		System:    "You are a connection test. Answer with a single word.",
+		Messages:  []llm.Msg{{Role: "user", Text: "Call the ping_farranest tool with no arguments."}},
+		Tools:     []llm.ToolDef{{Name: "ping_farranest", Description: "Checks that you can use tools.", Schema: map[string]any{"type": "object", "properties": map[string]any{}}}},
 		MaxTokens: 100,
 	}, nil)
 	res := settings.AITest{OK: err == nil, Model: info.Model, LatencyMs: time.Since(start).Milliseconds(),

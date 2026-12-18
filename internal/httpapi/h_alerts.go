@@ -133,7 +133,7 @@ func (s *Server) links(incidentID, monitorID int64, container string) map[string
 }
 
 // AlertPayloads builds the webhook bodies documented in ARCHITECTURE.md
-// («Webhook para agentes»): one per incident the notification is about.
+// ("Webhook for agents"): one per incident the notification is about.
 func (s *Server) AlertPayloads(ctx context.Context, n notify.Notification) []notify.WebhookEvent {
 	if n.Event == "" || len(n.AlertIDs) == 0 {
 		return nil
@@ -216,7 +216,7 @@ func (s *Server) incidentGet(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	d, err := s.alertDetail(r.Context(), id, lines)
 	if errors.Is(err, sql.ErrNoRows) {
-		writeErr(w, 404, "not_found", "Esa incidencia no existe")
+		writeErr(w, 404, "not_found", "That incident does not exist")
 		return
 	}
 	if err != nil {
@@ -242,11 +242,11 @@ var containerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 
 func demoLogs(name string, n int) []string {
 	base := []string{
-		"[INFO] Iniciando " + name,
-		"[INFO] Conectado a la base de datos",
-		"[WARN] Reintentando conexión con redis (intento 2)",
+		"[INFO] Starting " + name,
+		"[INFO] Connected to the database",
+		"[WARN] Retrying connection to redis (attempt 2)",
 		"[ERROR] panic: runtime error: invalid memory address",
-		"[INFO] Proceso terminado con código 2",
+		"[INFO] Process exited with code 2",
 	}
 	if n < len(base) {
 		return base[len(base)-n:]

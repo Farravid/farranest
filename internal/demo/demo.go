@@ -15,6 +15,7 @@ import (
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/auth"
+	"github.com/farravid/farranest/internal/catalog"
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/settings"
@@ -37,38 +38,62 @@ type profile struct {
 	parent                                       string
 	description                                  string
 	service                                      bool
-	pushToken                                    string
-	interval, grace                              int
+	// ref is the service's compose project/service on atlas's simulated
+	// Docker (newHost); "" for an app that is not a container there, which
+	// the demo adds by hand. The pilot archives a Docker service whose ref
+	// Docker no longer lists, so every ref must exist in newHost.
+	ref             string
+	pushToken       string
+	interval, grace int
 }
 
 var profiles = []profile{
-	{group: "Multimedia", name: "Jellyfin", icon: "jellyfin", url: "https://jellyfin.home.arpa", keyword: "Jellyfin", latency: 38, behaviour: "ok", description: "Películas y series", service: true},
-	{group: "Multimedia", name: "Sonarr", icon: "sonarr", url: "https://sonarr.home.arpa", latency: 52, behaviour: "ok", description: "Series", service: true},
-	{group: "Multimedia", name: "Radarr", icon: "radarr", url: "https://radarr.home.arpa", latency: 61, behaviour: "degraded", description: "Películas", service: true},
-	{group: "Multimedia", name: "Prowlarr", icon: "prowlarr", url: "https://prowlarr.home.arpa", latency: 44, behaviour: "ok", description: "Indexadores", service: true},
-	{group: "Multimedia", name: "qBittorrent", icon: "qbittorrent", url: "https://qbittorrent.home.arpa", latency: 29, behaviour: "blips", description: "Descargas", service: true},
-	{group: "Multimedia", name: "Navidrome", icon: "navidrome", url: "https://musica.home.arpa", latency: 33, behaviour: "maintenance", description: "Música", service: true},
-	{group: "Fotos y archivos", name: "Immich", icon: "immich", url: "https://fotos.home.arpa", latency: 75, behaviour: "ok", description: "Fotos del móvil", service: true},
-	{group: "Fotos y archivos", name: "Nextcloud", icon: "nextcloud", url: "https://nube.home.arpa", latency: 140, behaviour: "ok", description: "Archivos y calendario", service: true},
-	{group: "Fotos y archivos", name: "Paperless-ngx", icon: "paperless-ngx", url: "https://papeles.home.arpa", keyword: "Paperless", latency: 58, behaviour: "down", description: "Documentos escaneados", service: true},
-	{group: "Fotos y archivos", name: "Syncthing", icon: "syncthing", url: "https://syncthing.home.arpa", latency: 22, behaviour: "ok", description: "Sincronización", service: true},
-	{group: "Red", name: "AdGuard Home", icon: "adguard-home", url: "https://adguard.home.arpa", latency: 12, behaviour: "ok", description: "DNS y bloqueo de anuncios", service: true},
-	{group: "Red", name: "Caddy", icon: "caddy", url: "https://caddy.home.arpa", latency: 9, behaviour: "ok", description: "Proxy inverso", service: true},
-	{group: "Red", name: "UniFi Network", icon: "unifi", url: "https://unifi.home.arpa:8443", latency: 47, behaviour: "ok", description: "Wi-Fi y switches", service: true},
-	{group: "Domótica", name: "Home Assistant", icon: "home-assistant", url: "https://ha.home.arpa", latency: 31, behaviour: "ok", parent: "Proxmox VE", description: "Automatizaciones", service: true},
-	{group: "Domótica", name: "Zigbee2MQTT", icon: "zigbee2mqtt", url: "https://z2m.home.arpa", latency: 26, behaviour: "ok", description: "Sensores Zigbee", service: true},
-	{group: "Domótica", name: "Mosquitto", icon: "mosquitto", url: "", typ: "tcp", target: "mqtt.home.arpa:1883", latency: 3, behaviour: "ok", description: "Broker MQTT", service: true},
-	{group: "Infraestructura", name: "Proxmox VE", icon: "proxmox", url: "https://pve.home.arpa:8006", latency: 18, behaviour: "ok", description: "Virtualización", service: true},
-	{group: "Infraestructura", name: "TrueNAS", icon: "truenas", url: "https://nas.home.arpa", latency: 64, behaviour: "ok", description: "Almacenamiento", service: true},
-	{group: "Infraestructura", name: "Forgejo", icon: "forgejo", url: "https://git.home.arpa", latency: 41, behaviour: "ok", description: "Repositorios git", service: true},
-	{group: "Infraestructura", name: "Vaultwarden", icon: "vaultwarden", url: "https://vault.home.arpa", latency: 27, behaviour: "ok", description: "Contraseñas", service: true},
-	{group: "Infraestructura", name: "Grafana", icon: "grafana", url: "https://grafana.home.arpa", latency: 88, behaviour: "ok", description: "Paneles", service: true},
-	{name: "Copia nocturna (restic)", typ: "push", latency: 0, behaviour: "ok", pushToken: "demo-restic-nightly", interval: 86400, grace: 3600},
-	{name: "Hermes (agente IA)", typ: "push", latency: 0, behaviour: "ok", pushToken: "demo-hermes-heartbeat", interval: 300, grace: 120},
-	{name: "Certificado *.home.arpa", typ: "tls", target: "home.arpa:443", latency: 21, behaviour: "tls-expiring"},
-	{name: "DNS local", typ: "dns", target: "home.arpa", latency: 2, behaviour: "ok"},
+	{group: catalog.Media, name: "Jellyfin", icon: "jellyfin", url: "https://jellyfin.home.arpa", keyword: "Jellyfin", latency: 38, behaviour: "ok", description: "Movies and TV shows", service: true, ref: "media/jellyfin"},
+	{group: catalog.Media, name: "Sonarr", icon: "sonarr", url: "https://sonarr.home.arpa", latency: 52, behaviour: "ok", description: "TV shows", service: true, ref: "media/sonarr"},
+	{group: catalog.Media, name: "Radarr", icon: "radarr", url: "https://radarr.home.arpa", latency: 61, behaviour: "degraded", description: "Movies", service: true, ref: "media/radarr"},
+	{group: catalog.Media, name: "Prowlarr", icon: "prowlarr", url: "https://prowlarr.home.arpa", latency: 44, behaviour: "ok", description: "Indexers", service: true, ref: "media/prowlarr"},
+	{group: catalog.Media, name: "qBittorrent", icon: "qbittorrent", url: "https://qbittorrent.home.arpa", latency: 29, behaviour: "blips", description: "Downloads", service: true, ref: "media/qbittorrent"},
+	{group: catalog.Media, name: "Navidrome", icon: "navidrome", url: "https://music.home.arpa", latency: 33, behaviour: "maintenance", description: "Music", service: true, ref: "media/navidrome"},
+	{group: catalog.Files, name: "Immich", icon: "immich", url: "https://photos.home.arpa", latency: 75, behaviour: "ok", description: "Phone photos", service: true, ref: "photos/immich-server"},
+	{group: catalog.Files, name: "Nextcloud", icon: "nextcloud", url: "https://cloud.home.arpa", latency: 140, behaviour: "ok", description: "Files and calendar", service: true, ref: "files/nextcloud"},
+	{group: catalog.Files, name: "Paperless-ngx", icon: "paperless-ngx", url: "https://paperless.home.arpa", keyword: "Paperless", latency: 58, behaviour: "down", description: "Scanned documents", service: true, ref: "files/paperless"},
+	{group: catalog.Files, name: "Syncthing", icon: "syncthing", url: "https://syncthing.home.arpa", latency: 22, behaviour: "ok", description: "File sync", service: true, ref: "files/syncthing"},
+	{group: catalog.Network, name: "AdGuard Home", icon: "adguard", url: "https://adguard.home.arpa", latency: 12, behaviour: "ok", description: "DNS and ad blocking", service: true, ref: "network/adguardhome"},
+	{group: catalog.Network, name: "Caddy", icon: "caddy", url: "https://caddy.home.arpa", latency: 9, behaviour: "ok", description: "Reverse proxy", service: true, ref: "network/caddy"},
+	{group: catalog.Network, name: "UniFi Network", icon: "unifi", url: "https://unifi.home.arpa:8443", latency: 47, behaviour: "ok", description: "Wi-Fi and switches", service: true},
+	{group: catalog.Home, name: "Home Assistant", icon: "home-assistant", url: "https://ha.home.arpa", latency: 31, behaviour: "ok", parent: "Proxmox VE", description: "Automations", service: true, ref: "home/homeassistant"},
+	{group: catalog.Home, name: "Zigbee2MQTT", icon: "zigbee2mqtt", url: "https://z2m.home.arpa", latency: 26, behaviour: "ok", description: "Zigbee sensors", service: true, ref: "home/zigbee2mqtt"},
+	{group: catalog.Home, name: "Mosquitto", icon: "mosquitto", url: "", typ: "tcp", target: "mqtt.home.arpa:1883", latency: 3, behaviour: "ok", description: "MQTT broker", service: true, ref: "home/mosquitto"},
+	{group: catalog.Infra, name: "Proxmox VE", icon: "proxmox", url: "https://pve.home.arpa:8006", latency: 18, behaviour: "ok", description: "Virtualization", service: true},
+	{group: catalog.Infra, name: "TrueNAS", icon: "truenas", url: "https://nas.home.arpa", latency: 64, behaviour: "ok", description: "Storage", service: true},
+	{group: catalog.Infra, name: "Forgejo", icon: "forgejo", url: "https://git.home.arpa", latency: 41, behaviour: "ok", description: "Git repositories", service: true, ref: "infra/forgejo"},
+	{group: catalog.Security, name: "Vaultwarden", icon: "vaultwarden", url: "https://vault.home.arpa", latency: 27, behaviour: "ok", description: "Passwords", service: true, ref: "infra/vaultwarden"},
+	{group: catalog.Infra, name: "Grafana", icon: "grafana", url: "https://grafana.home.arpa", latency: 88, behaviour: "ok", description: "Dashboards", service: true, ref: "infra/grafana"},
+	{name: "Nightly backup (restic)", typ: "push", latency: 0, behaviour: "ok", pushToken: "demo-restic-nightly", interval: 86400, grace: 3600},
+	{name: "Hermes (AI agent)", typ: "push", latency: 0, behaviour: "ok", pushToken: "demo-hermes-heartbeat", interval: 300, grace: 120},
+	{name: "*.home.arpa certificate", typ: "tls", target: "home.arpa:443", latency: 21, behaviour: "tls-expiring"},
+	{name: "Local DNS", typ: "dns", target: "home.arpa", latency: 2, behaviour: "ok"},
 	// Its container was removed a few minutes ago: retired, no alert.
-	{group: "Herramientas", name: "Mealie", icon: "mealie", url: "https://recetas.home.arpa", typ: "docker", target: "mealie", latency: 4, behaviour: "retired", description: "Recetas", service: true},
+	{group: catalog.Tools, name: "Mealie", icon: "mealie", url: "https://recipes.home.arpa", typ: "docker", target: "mealie", latency: 4, behaviour: "retired", description: "Recipes", service: true, ref: "tools/mealie"},
+}
+
+// The checks' messages, worded as internal/uptime writes them so the l10n
+// catalog translates them too.
+const (
+	msgLimited   = "Answers 429 (Too Many Requests): the service is up, but limited"
+	msgLoginWall = "Answers with the Authelia login page instead of the service"
+	msgGone      = "The container no longer exists in Docker"
+	msgCert      = "Certificate expires in 9 days"
+	msgRefused   = "Connection refused: the port is closed"
+)
+
+// source is how the service was found: Docker for a container, by hand
+// for the rest.
+func (p profile) source() string {
+	if p.ref == "" {
+		return "manual"
+	}
+	return "docker"
 }
 
 func scopes(s []string) string {
@@ -99,8 +124,8 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 	tok, _ := st.Seal("tk_demo_token")
 	if _, err := st.Update(ctx, func(a *settings.All) error {
 		a.General.PublicURL = "https://farranest.home.arpa"
-		a.Weather = settings.Weather{Enabled: true, Latitude: 38.72, Longitude: -9.14, Label: "Lisboa", Units: "metric"}
-		a.Notifications.Ntfy = settings.Ntfy{Enabled: true, Server: "https://ntfy.home.arpa", Topic: "farranest-avisos", Token: tok}
+		a.Weather = settings.Weather{Enabled: true, Latitude: 38.72, Longitude: -9.14, Label: "Lisbon", Units: "metric"}
+		a.Notifications.Ntfy = settings.Ntfy{Enabled: true, Server: "https://ntfy.home.arpa", Topic: "farranest-alerts", Token: tok}
 		a.Discovery.Proxies = []settings.ProxyConf{{Kind: string(proxy.Caddyfile), Enabled: true, Endpoint: "/host/caddy/Caddyfile"}}
 		a.Discovery.Systemd = settings.ProviderConf{Enabled: true, Endpoint: "/host/farranest/hostscan.json"}
 		a.Notifications.Webhook = settings.Webhook{Enabled: true, URL: "http://n8n:5678/webhook/farranest", IncludeLogs: true, LogLines: 30}
@@ -126,11 +151,11 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 	}
 	defer tx.Rollback()
 	ms := now.UnixMilli()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO users(username,password_hash,role,language,scopes,created_at) VALUES(?,?,?,?,?,?)`, User, hash, "admin", "es", scopes(auth.RoleScopes("admin")), ms); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO users(username,password_hash,role,language,scopes,created_at) VALUES(?,?,?,?,?,?)`, User, hash, "admin", "en", scopes(auth.RoleScopes("admin")), ms); err != nil {
 		return false, err
 	}
 	// A read-only person, and the agent's key: read, logs, restart and update, never destructive.
-	tx.ExecContext(ctx, `INSERT INTO users(username,password_hash,role,language,scopes,created_at) VALUES(?,?,?,?,?,?)`, "lectura", hash, "viewer", "es", scopes(auth.RoleScopes("viewer")), now.Add(-15*24*time.Hour).UnixMilli())
+	tx.ExecContext(ctx, `INSERT INTO users(username,password_hash,role,language,scopes,created_at) VALUES(?,?,?,?,?,?)`, "guest", hash, "viewer", "en", scopes(auth.RoleScopes("viewer")), now.Add(-15*24*time.Hour).UnixMilli())
 	prefix, secret, _ := strings.Cut(strings.TrimPrefix(HermesKey, "farranest_"), "_")
 	tx.ExecContext(ctx, `INSERT INTO api_keys(name,prefix,secret_hash,scopes,created_at,created_by,last_used_at) VALUES(?,?,?,?,?,?,?)`,
 		"hermes", prefix, auth.KeyHash(secret), scopes([]string{"read", "logs", "restart", "update"}), now.Add(-12*24*time.Hour).UnixMilli(), User, now.Add(-3*time.Minute).UnixMilli())
@@ -168,27 +193,27 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 		state := uptime.State{Status: uptime.StatusUp, Since: now.Add(-time.Duration(3+rng.IntN(20)) * 24 * time.Hour), Notified: uptime.StatusUp, LastCheck: now.Add(-25 * time.Second)}
 		lat := p.latency
 		state.LatencyMs = &lat
-		state.LastMessage = "Responde 200"
+		state.LastMessage = "Answers 200"
 		switch p.behaviour {
 		case "degraded":
 			state.Status, state.Notified, state.Since = uptime.StatusDegraded, uptime.StatusDegraded, now.Add(-3*time.Hour)
-			state.IncidentStart, state.LastMessage = state.Since, "Responde 429 (Too Many Requests): el servicio está, pero limitado"
+			state.IncidentStart, state.LastMessage = state.Since, msgLimited
 		case "down":
 			state.Status, state.Notified, state.Since = uptime.StatusDown, uptime.StatusDown, now.Add(-42*time.Minute)
-			state.IncidentStart, state.LastMessage = state.Since, "Responde la página de inicio de sesión de Authelia en lugar del servicio"
+			state.IncidentStart, state.LastMessage = state.Since, msgLoginWall
 		case "maintenance":
 			state.InMaintenance = true
 		case "retired":
 			state.Status, state.Notified, state.Since = uptime.StatusRetired, uptime.StatusRetired, now.Add(-6*time.Minute)
-			state.LastMessage, state.LatencyMs = "El contenedor ya no existe en Docker", nil
+			state.LastMessage, state.LatencyMs = msgGone, nil
 		case "tls-expiring":
 			state.Status, state.Notified, state.Since = uptime.StatusDegraded, uptime.StatusDegraded, now.Add(-5*24*time.Hour)
 			state.IncidentStart = state.Since
 			exp := now.Add(9 * 24 * time.Hour)
-			state.CertExpiresAt, state.LastMessage = &exp, "El certificado caduca en 9 días"
+			state.CertExpiresAt, state.LastMessage = &exp, msgCert
 		}
 		if cfg.Type == "push" {
-			state.LastMessage, state.LatencyMs = "Aviso push recibido", nil
+			state.LastMessage, state.LatencyMs = "Push notice received", nil
 			state.LastCheck = time.Date(now.Year(), now.Month(), now.Day(), 3, 12, 0, 0, now.Location())
 			if state.LastCheck.After(now) {
 				state.LastCheck = state.LastCheck.Add(-24 * time.Hour)
@@ -205,7 +230,7 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 		}
 		if p.service {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO services(id,name,url,grp,icon,description,source,source_ref,monitor_id,ord,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-				id, p.name, p.url, p.group, p.icon, p.description, "docker", strings.ToLower(strings.ReplaceAll(p.group, " ", "-"))+"/"+p.icon, id, i, now.Add(-120*24*time.Hour).UnixMilli()); err != nil {
+				id, p.name, p.url, p.group, p.icon, p.description, p.source(), p.ref, id, i, now.Add(-120*24*time.Hour).UnixMilli()); err != nil {
 				return false, err
 			}
 		}
@@ -219,15 +244,15 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 		ago, dur                       time.Duration
 		open, notified                 bool
 	}{
-		{"Paperless-ngx", "down", "check", "down", "Responde la página de inicio de sesión de Authelia en lugar del servicio", 42 * time.Minute, 0, true, true},
-		{"Radarr", "degraded", "check", "degraded", "Responde 429 (Too Many Requests): el servicio está, pero limitado", 3 * time.Hour, 0, true, true},
-		{"Certificado *.home.arpa", "degraded", "check", "cert_expiring", "El certificado caduca en 14 días", 5 * 24 * time.Hour, 0, true, true},
-		{"Nextcloud", "down", "check", "down", "No responde en 10 s", 2*24*time.Hour + 5*time.Hour, 25 * time.Minute, false, true},
-		{"Vaultwarden", "down", "check", "restart_loop", "Se ha reiniciado 4 veces en 10 minutos (el último por falta de memoria)", 3*24*time.Hour + 7*time.Hour, 6 * time.Minute, false, true},
-		{"Home Assistant", "down", "dependency", "down", "No hay ruta hasta la máquina", 6*24*time.Hour + 2*time.Hour, 12 * time.Minute, false, false},
-		{"Proxmox VE", "down", "check", "down", "No responde en 10 s", 6*24*time.Hour + 2*time.Hour + time.Minute, 11 * time.Minute, false, true},
-		{"Immich", "degraded", "check", "degraded", "Responde 503 (Service Unavailable): el servicio está, pero limitado", 26 * time.Hour, 8 * time.Minute, false, true},
-		{"qBittorrent", "down", "flapping", "flapping", "Conexión rechazada: el puerto está cerrado", 11 * 24 * time.Hour, 34 * time.Minute, false, true},
+		{"Paperless-ngx", "down", "check", "down", msgLoginWall, 42 * time.Minute, 0, true, true},
+		{"Radarr", "degraded", "check", "degraded", msgLimited, 3 * time.Hour, 0, true, true},
+		{"*.home.arpa certificate", "degraded", "check", "cert_expiring", "Certificate expires in 14 days", 5 * 24 * time.Hour, 0, true, true},
+		{"Nextcloud", "down", "check", "down", "No response within 10 s", 2*24*time.Hour + 5*time.Hour, 25 * time.Minute, false, true},
+		{"Vaultwarden", "down", "check", "restart_loop", "Restarted 4 times in 10 minutes", 3*24*time.Hour + 7*time.Hour, 6 * time.Minute, false, true},
+		{"Home Assistant", "down", "dependency", "down", "No route to the machine", 6*24*time.Hour + 2*time.Hour, 12 * time.Minute, false, false},
+		{"Proxmox VE", "down", "check", "down", "No response within 10 s", 6*24*time.Hour + 2*time.Hour + time.Minute, 11 * time.Minute, false, true},
+		{"Immich", "degraded", "check", "degraded", "Answers 503 (Service Unavailable): the service is up, but limited", 26 * time.Hour, 8 * time.Minute, false, true},
+		{"qBittorrent", "down", "flapping", "flapping", msgRefused, 11 * 24 * time.Hour, 34 * time.Minute, false, true},
 	}
 	for _, in := range incidents {
 		start := now.Add(-in.ago)
@@ -246,7 +271,7 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 
 	nav, _ := json.Marshal([]int64{ids["Navidrome"]})
 	res, err := tx.ExecContext(ctx, `INSERT INTO maintenance(name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		"Migración de la biblioteca", string(nav), now.Add(-30*time.Minute).UnixMilli(), now.Add(90*time.Minute).UnixMilli(), "none", "Mover la música al nuevo disco", User, now.Add(-35*time.Minute).UnixMilli())
+		"Library migration", string(nav), now.Add(-30*time.Minute).UnixMilli(), now.Add(90*time.Minute).UnixMilli(), "none", "Move the music to the new disk", User, now.Add(-35*time.Minute).UnixMilli())
 	if err != nil {
 		return false, err
 	}
@@ -255,19 +280,9 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 	sunday := now.AddDate(0, 0, -int(now.Weekday()))
 	start := time.Date(sunday.Year(), sunday.Month(), sunday.Day(), 3, 0, 0, 0, now.Location())
 	tx.ExecContext(ctx, `INSERT INTO maintenance(name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		"Scrub semanal del NAS", string(nas), start.UnixMilli(), start.Add(2*time.Hour).UnixMilli(), "weekly", "El scrub de ZFS ralentiza el NAS", User, now.Add(-40*24*time.Hour).UnixMilli())
+		"Weekly NAS scrub", string(nas), start.UnixMilli(), start.Add(2*time.Hour).UnixMilli(), "weekly", "The ZFS scrub slows the NAS down", User, now.Add(-40*24*time.Hour).UnixMilli())
 
-	for _, d := range []struct {
-		name, url, group, icon, src, ref, image, ports, checkURL, unit, container string
-		protected                                                                 bool
-	}{
-		{"Ollama", "http://atlas.home.arpa:11434", "ia", "ollama", "docker", "ia/ollama", "ollama/ollama:latest", `["11434/tcp"]`, "", "", "ollama", false},
-		{"Stirling PDF", "http://atlas.home.arpa:8080", "herramientas", "stirling-pdf", "docker", "herramientas/stirling-pdf", "stirlingtools/stirling-pdf:latest", `["8080/tcp"]`, "", "", "stirling-pdf", false},
-		{"Uptime test", "https://test.home.arpa", "", "test", discovery.ProxySource, "test.home.arpa", "", `[]`, "", "", "", false},
-		{"Wiki", "https://wiki.home.arpa", "", "bookstack", discovery.ProxySource, "wiki.home.arpa", "", `[]`, "http://bookstack:80", "", "", true},
-		{"Samba", "http://farranest.home.arpa:445", "", "smbd", "systemd", "smbd.service", "", `["139/tcp","445/tcp"]`, "tcp://host.docker.internal:445", "smbd.service", "", false},
-		{"Cockpit", "http://farranest.home.arpa:9090", "", "cockpit", "systemd", "cockpit.service", "", `["9090/tcp"]`, "tcp://host.docker.internal:9090", "cockpit.service", "", false},
-	} {
+	for _, d := range demoDiscovered {
 		tx.ExecContext(ctx, `INSERT INTO discovered(name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			d.name, d.url, d.group, d.icon, d.src, d.ref, d.image, d.ports, now.Add(-time.Duration(rng.IntN(300))*time.Minute).UnixMilli(), ms, d.checkURL, d.protected, d.unit, d.container)
 	}
@@ -278,18 +293,33 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 		actor, action, target, summ string
 		undo                        any
 	}{
-		{12 * 24 * time.Hour, User, "apikey.create", "apikey:hermes", "Clave de API «hermes» creada (read, logs, restart)", nil},
-		{3*24*time.Hour + 6*time.Hour, "key:hermes", "maintenance.create", "maintenance:0", "Ventana de mantenimiento «Reinicio de Vaultwarden» programada", nil},
-		{3*24*time.Hour + 5*time.Hour, "key:hermes", "maintenance.delete", "maintenance:0", "Ventana de mantenimiento «Reinicio de Vaultwarden» quitada", nil},
-		{20 * 24 * time.Hour, User, "setup.admin", "user:admin", "Cuenta de administración creada", nil},
-		{20 * 24 * time.Hour, User, "settings.notifications", "settings:notifications", "Avisos: cambios guardados", nil},
-		{9 * 24 * time.Hour, User, "discovered.accept", "service:21", "«Grafana» añadido desde detectados", nil},
-		{2 * 24 * time.Hour, User, "monitor.update", "monitor:8", "Comprobación «Nextcloud» editada", nil},
-		{35 * time.Minute, User, "maintenance.create", fmt.Sprintf("maintenance:%d", navWin), "Ventana de mantenimiento «Migración de la biblioteca» programada", string(undo)},
+		{12 * 24 * time.Hour, User, "apikey.create", "apikey:hermes", "API key \"hermes\" created (read, logs, restart)", nil},
+		{3*24*time.Hour + 6*time.Hour, "key:hermes", "maintenance.create", "maintenance:0", "Maintenance window \"Vaultwarden restart\" scheduled", nil},
+		{3*24*time.Hour + 5*time.Hour, "key:hermes", "maintenance.delete", "maintenance:0", "Maintenance window \"Vaultwarden restart\" removed", nil},
+		{20 * 24 * time.Hour, User, "setup.admin", "user:admin", "Admin account created", nil},
+		{20 * 24 * time.Hour, User, "settings.notifications", "settings:notifications", "Notifications: changes saved", nil},
+		{9 * 24 * time.Hour, User, "discovered.accept", "service:21", "\"Grafana\" added from detected", nil},
+		{2 * 24 * time.Hour, User, "monitor.update", "monitor:8", "Check \"Nextcloud\" edited", nil},
+		{35 * time.Minute, User, "maintenance.create", fmt.Sprintf("maintenance:%d", navWin), "Maintenance window \"Library migration\" scheduled", string(undo)},
 	} {
 		tx.ExecContext(ctx, `INSERT INTO audit(at,actor,actor_kind,action,target,summary,undo) VALUES(?,?,?,?,?,?,?)`, now.Add(-a.ago).UnixMilli(), a.actor, audit.ActorKind(a.actor), a.action, a.target, a.summ, a.undo)
 	}
 	return true, tx.Commit()
+}
+
+// demoDiscovered is what discovery found and nobody added yet: each one is
+// on atlas's simulated Docker, its units or the demo's proxy routes.
+var demoDiscovered = []struct {
+	name, url, group, icon, src, ref, image, ports, checkURL, unit, container string
+	protected                                                                 bool
+}{
+	// Ollama runs as a systemd unit on atlas (newAgent), not as a container.
+	{"Ollama", "http://atlas.home.arpa:11434", "", "ollama", "systemd", "ollama.service", "", `["11434/tcp"]`, "tcp://host.docker.internal:11434", "ollama.service", "", false},
+	{"Stirling PDF", "http://atlas.home.arpa:8090", "tools", "stirling-pdf", "docker", "tools/stirling-pdf", "stirlingtools/stirling-pdf:1.5", `["8090/tcp"]`, "", "", "stirling-pdf", false},
+	{"Uptime test", "https://test.home.arpa", "", "test", discovery.ProxySource, "test.home.arpa", "", `[]`, "", "", "", false},
+	{"Wiki", "https://wiki.home.arpa", "", "bookstack", discovery.ProxySource, "wiki.home.arpa", "", `[]`, "http://bookstack:80", "", "", true},
+	{"Samba", "http://farranest.home.arpa:445", "", "smbd", "systemd", "smbd.service", "", `["139/tcp","445/tcp"]`, "tcp://host.docker.internal:445", "smbd.service", "", false},
+	{"Cockpit", "http://farranest.home.arpa:9090", "", "cockpit", "systemd", "cockpit.service", "", `["9090/tcp"]`, "tcp://host.docker.internal:9090", "cockpit.service", "", false},
 }
 
 // seedHistory writes 24 h of minute heartbeats, 30 days of 15 min rollups and
@@ -333,18 +363,21 @@ func seedHistory(ctx context.Context, hb, ru *sql.Stmt, id int64, p profile, typ
 	for t := start; t.Before(now); t = t.Add(time.Minute) {
 		st := statusAt(t)
 		lat := latAt(t)
-		msg := "Responde 200"
+		msg := "Answers 200"
 		var latency any = lat
 		switch st {
 		case "down":
-			latency, msg = nil, "No responde"
+			latency, msg = nil, "No response within 10 s"
 		case "degraded":
-			msg = "Responde con limitaciones"
+			msg = msgLimited
+			if p.behaviour == "tls-expiring" {
+				msg = msgCert
+			}
 		case "retired":
-			latency, msg = nil, "El contenedor ya no existe en Docker"
+			latency, msg = nil, msgGone
 		}
 		if p.behaviour == "blips" && st == "up" && rng.IntN(240) == 0 {
-			st, latency, msg = "down", nil, "Conexión rechazada: el puerto está cerrado (fallo 1 de 3, se reintenta)"
+			st, latency, msg = "down", nil, msgRefused+" (failure 1 of 3, retrying)"
 		}
 		if _, err := hb.ExecContext(ctx, id, t.UnixMilli(), st, latency, msg); err != nil {
 			return err
@@ -398,26 +431,26 @@ func Prober() uptime.Prober {
 			p = &profile{latency: 40, behaviour: "ok"}
 		}
 		lat := math.Round(p.latency*(0.8+0.4*r1)*10) / 10
-		o := uptime.Observation{At: now, Outcome: uptime.OutcomeOK, LatencyMs: &lat, Message: "Responde 200"}
+		o := uptime.Observation{At: now, Outcome: uptime.OutcomeOK, LatencyMs: &lat, Message: "Answers 200"}
 		switch cfg.Type {
 		case "tcp":
-			o.Message = "El puerto acepta conexiones"
+			o.Message = "The port accepts connections"
 		case "dns":
-			o.Message = "Resuelve a 192.168.1.10"
+			o.Message = "Resolves to 192.168.1.10"
 		}
 		switch p.behaviour {
 		case "degraded":
-			o.Outcome, o.Message = uptime.OutcomeDegraded, "Responde 429 (Too Many Requests): el servicio está, pero limitado"
+			o.Outcome, o.Message = uptime.OutcomeDegraded, msgLimited
 		case "down":
-			o.Outcome, o.Message = uptime.OutcomeFail, "Responde la página de inicio de sesión de Authelia en lugar del servicio"
+			o.Outcome, o.Message = uptime.OutcomeFail, msgLoginWall
 		case "tls-expiring":
 			exp := now.Add(9 * 24 * time.Hour)
-			o.Outcome, o.Message, o.CertExpiresAt = uptime.OutcomeDegraded, "El certificado caduca en 9 días", &exp
+			o.Outcome, o.Message, o.CertExpiresAt = uptime.OutcomeDegraded, msgCert, &exp
 		case "retired":
-			return uptime.ContainerGone(now, "en Docker")
+			return uptime.ContainerGone(now, "in Docker")
 		case "blips":
 			if r2 < 12 {
-				o.Outcome, o.LatencyMs, o.Message = uptime.OutcomeFail, nil, "Conexión rechazada: el puerto está cerrado"
+				o.Outcome, o.LatencyMs, o.Message = uptime.OutcomeFail, nil, msgRefused
 			}
 		}
 		return o
@@ -426,8 +459,8 @@ func Prober() uptime.Prober {
 
 // RunPushes keeps the push monitor fed as a nightly backup would.
 func RunPushes(ctx context.Context, e *uptime.Engine) {
-	e.Push("demo-restic-nightly", "up", "Copia completada: 2,4 GB nuevos en 6 min", nil)
-	e.Push("demo-hermes-heartbeat", "up", "Hermes atento: 3 tareas en cola", nil)
+	e.Push("demo-restic-nightly", "up", "Backup done: 2.4 GB new in 6 min", nil)
+	e.Push("demo-hermes-heartbeat", "up", "Hermes on watch: 3 tasks queued", nil)
 	backup := time.NewTicker(6 * time.Hour)
 	agent := time.NewTicker(4 * time.Minute)
 	defer backup.Stop()
@@ -437,9 +470,9 @@ func RunPushes(ctx context.Context, e *uptime.Engine) {
 		case <-ctx.Done():
 			return
 		case <-backup.C:
-			e.Push("demo-restic-nightly", "up", "Copia completada", nil)
+			e.Push("demo-restic-nightly", "up", "Backup done", nil)
 		case <-agent.C:
-			e.Push("demo-hermes-heartbeat", "up", "Hermes atento", nil)
+			e.Push("demo-hermes-heartbeat", "up", "Hermes on watch", nil)
 		}
 	}
 }
@@ -495,7 +528,7 @@ func Weather() widgets.WeatherData {
 	for i := range codes {
 		days = append(days, widgets.WeatherDay{Date: now.AddDate(0, 0, i).Format("2006-01-02"), Code: codes[i], Min: mins[i], Max: maxs[i]})
 	}
-	return widgets.WeatherData{Available: true, Label: "Lisboa", Units: "metric", Current: &widgets.WeatherNow{Temp: 17.4, Code: 2, Wind: 11, Humidity: 64}, Daily: days, UpdatedAt: &now}
+	return widgets.WeatherData{Available: true, Label: "Lisbon", Units: "metric", Current: &widgets.WeatherNow{Temp: 17.4, Code: 2, Wind: 11, Humidity: 64}, Daily: days, UpdatedAt: &now}
 }
 
 // ProviderStatus reports discovery health without contacting anything.

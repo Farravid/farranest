@@ -1,6 +1,6 @@
 // Package catalog knows the usual self-hosted services: the icon slug the web
-// draws for each and the Inicio group it belongs to. Discovery and the pilot
-// use it to put a service under a group by what it does (Multimedia, Red…),
+// draws for each and the Home group it belongs to. Discovery and the pilot
+// use it to put a service under a group by what it does (Media, Network…),
 // not by the compose project it happens to live in.
 package catalog
 
@@ -10,18 +10,21 @@ import (
 	"strings"
 )
 
+// Group names are stored with each service. Rows written before the server
+// switched to English keep the Spanish name; the l10n catalog (es_pilot.go)
+// maps each pair, so both show in the reader's language.
 const (
-	Media    = "Multimedia"
-	Files    = "Fotos y archivos"
-	Home     = "Domótica"
-	AI       = "IA"
-	Tools    = "Herramientas"
-	Network  = "Red"
-	Security = "Seguridad"
-	Infra    = "Infraestructura"
+	Media    = "Media"
+	Files    = "Photos & files"
+	Home     = "Smart home"
+	AI       = "Local AI" // "AI" alone is too short for an l10n entry
+	Tools    = "Tools"
+	Network  = "Network"
+	Security = "Security"
+	Infra    = "Infrastructure"
 )
 
-// Groups are the only groups Farranest assigns on its own, in the order Inicio shows them.
+// Groups are the only groups Farranest assigns on its own, in the order Home shows them.
 var Groups = []string{Media, Files, Home, AI, Tools, Network, Security, Infra}
 
 // Icons maps a slug to its group. The slug is also the icon key the web

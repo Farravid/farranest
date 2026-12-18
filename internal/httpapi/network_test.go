@@ -52,18 +52,18 @@ func TestNetworkRoutesScopesAndApproval(t *testing.T) {
 	if resp, _ := c.do("GET", "/api/v1/devices?filter=bogus", nil, false); resp.StatusCode != 400 {
 		t.Fatalf("bad filter: %d", resp.StatusCode)
 	}
-	if resp, out := c.do("PATCH", "/api/v1/devices/"+mac, map[string]any{"name": "Pi Zigbee", "group": "Domótica"}, true); resp.StatusCode != 200 || out["name"] != "Pi Zigbee" {
+	if resp, out := c.do("PATCH", "/api/v1/devices/"+mac, map[string]any{"name": "Pi Zigbee", "group": "Home automation"}, true); resp.StatusCode != 200 || out["name"] != "Pi Zigbee" {
 		t.Fatalf("patch: %d %v", resp.StatusCode, out)
 	}
 
 	// A viewer reads but can't change.
-	if resp, out := c.do("POST", "/api/v1/users", map[string]any{"username": "robin", "password": "una-clave-larga-1", "role": "viewer"}, true); resp.StatusCode != 201 {
+	if resp, out := c.do("POST", "/api/v1/users", map[string]any{"username": "robin", "password": "a-long-key-1", "role": "viewer"}, true); resp.StatusCode != 201 {
 		t.Fatalf("viewer: %d %v", resp.StatusCode, out)
 	}
 	v := &client{t: t, base: c.base}
 	jar, _ := cookiejar.New(nil)
 	v.hc = &http.Client{Jar: jar}
-	_, out := v.do("POST", "/api/v1/auth/login", map[string]string{"username": "robin", "password": "una-clave-larga-1"}, false)
+	_, out := v.do("POST", "/api/v1/auth/login", map[string]string{"username": "robin", "password": "a-long-key-1"}, false)
 	v.csrf, _ = out["csrf"].(string)
 	if resp, _ := v.do("GET", "/api/v1/network/scanner", nil, false); resp.StatusCode != 200 {
 		t.Fatalf("viewer scanner status: %d", resp.StatusCode)
@@ -93,7 +93,7 @@ func TestNetworkRoutesScopesAndApproval(t *testing.T) {
 	if resp, out := c.do("PUT", "/api/v1/settings/network", map[string]any{"subnets": []string{"192.168.1.0/24"}, "interval": 120, "alertUnknown": true, "alertRandom": false}, true); resp.StatusCode != 200 || out["interval"] != float64(120) {
 		t.Fatalf("settings: %d %v", resp.StatusCode, out)
 	}
-	// No scanner connected: «scan now» says so.
+	// No scanner connected: "scan now" says so.
 	if resp, out := c.do("POST", "/api/v1/network/scan", nil, true); resp.StatusCode != 503 {
 		t.Fatalf("scan without scanner: %d %v", resp.StatusCode, out)
 	}

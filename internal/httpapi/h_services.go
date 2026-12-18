@@ -229,11 +229,11 @@ func (s *Server) servicesCreate(w http.ResponseWriter, r *http.Request, c *req) 
 	row := serviceRow{Source: "manual"}
 	in.apply(&row)
 	if row.Name == "" {
-		writeErr(w, 400, "name_required", "Escribe un nombre")
+		writeErr(w, 400, "name_required", "Enter a name")
 		return
 	}
 	if !validURL(row.URL) {
-		writeErr(w, 400, "invalid_url", "La dirección debe empezar por http:// o https://")
+		writeErr(w, 400, "invalid_url", "The address must start with http:// or https://")
 		return
 	}
 	if row.Icon == "" {
@@ -252,7 +252,7 @@ func (s *Server) servicesCreate(w http.ResponseWriter, r *http.Request, c *req) 
 			s.saveService(ctx, &row)
 		}
 	}
-	s.Audit.Record(ctx, c.actor(), "service.create", fmt.Sprintf("service:%d", id), "Servicio «"+row.Name+"» añadido",
+	s.Audit.Record(ctx, c.actor(), "service.create", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service \"%s\" added", row.Name),
 		audit.NewUndo("service.remove", map[string]any{"id": id, "monitorId": row.MonitorID}))
 	s.Hub.Publish("services", map[string]int64{"id": id})
 	writeJSON(w, 201, row)
@@ -267,7 +267,7 @@ func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 	ctx := r.Context()
 	prev, err := s.loadService(ctx, id)
 	if err != nil {
-		writeErr(w, 404, "not_found", "Ese servicio ya no existe")
+		writeErr(w, 404, "not_found", "That service no longer exists")
 		return
 	}
 	var in serviceInput
@@ -277,7 +277,7 @@ func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 	row := prev
 	in.apply(&row)
 	if row.Name == "" || !validURL(row.URL) {
-		writeErr(w, 400, "invalid", "Revisa el nombre y la dirección")
+		writeErr(w, 400, "invalid", "Check the name and the address")
 		return
 	}
 	if in.CreateMonitor && row.MonitorID == nil && row.URL != "" {
@@ -287,7 +287,7 @@ func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(ctx, c.actor(), "service.update", fmt.Sprintf("service:%d", id), "Servicio «"+row.Name+"» editado",
+	s.Audit.Record(ctx, c.actor(), "service.update", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service \"%s\" edited", row.Name),
 		audit.NewUndo("service.restore", map[string]any{"service": prev}))
 	s.Hub.Publish("services", map[string]int64{"id": id})
 	writeJSON(w, 200, row)
@@ -307,7 +307,7 @@ func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) 
 	ctx := r.Context()
 	prev, err := s.loadService(ctx, id)
 	if err != nil {
-		writeErr(w, 404, "not_found", "Ese servicio ya no existe")
+		writeErr(w, 404, "not_found", "That service no longer exists")
 		return
 	}
 	undo := map[string]any{"service": prev}
@@ -322,7 +322,7 @@ func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) 
 	if prev.Source != "manual" {
 		s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state='dismissed' WHERE source=? AND source_ref=?`, prev.Source, prev.SourceRef)
 	}
-	s.Audit.Record(ctx, c.actor(), "service.delete", fmt.Sprintf("service:%d", id), "Servicio «"+prev.Name+"» quitado", audit.NewUndo("service.restore", undo))
+	s.Audit.Record(ctx, c.actor(), "service.delete", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service \"%s\" removed", prev.Name), audit.NewUndo("service.restore", undo))
 	s.Hub.Publish("services", map[string]int64{"id": id})
 	w.WriteHeader(204)
 }
@@ -362,7 +362,7 @@ func (s *Server) discoveredAccept(w http.ResponseWriter, r *http.Request, c *req
 	ctx := r.Context()
 	d, state, err := s.discoveredByID(ctx, id)
 	if err != nil || state != "pending" {
-		writeErr(w, 404, "not_found", "Ya no está en la bandeja de detectados")
+		writeErr(w, 404, "not_found", "It is no longer in the discovered tray")
 		return
 	}
 	row, created, err := s.acceptDiscovered(ctx, id, d, body.CreateMonitor)
@@ -370,7 +370,7 @@ func (s *Server) discoveredAccept(w http.ResponseWriter, r *http.Request, c *req
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(ctx, c.actor(), "discovered.accept", fmt.Sprintf("service:%d", row.ID), "«"+d.Name+"» añadido desde detectados",
+	s.Audit.Record(ctx, c.actor(), "discovered.accept", fmt.Sprintf("service:%d", row.ID), fmt.Sprintf("\"%s\" added from discovered", d.Name),
 		audit.NewUndo("discovered.revert", map[string]any{"discoveredId": id, "serviceId": row.ID, "monitorIds": created}))
 	writeJSON(w, 201, row)
 }
@@ -405,7 +405,7 @@ type autoItem struct {
 	MonitorIDs   []int64 `json:"monitorIds"`
 }
 
-// AutoIncorporate applies the principle «Farranest se configura solo» to what
+// AutoIncorporate applies the principle "Farranest configures itself" to what
 // discovery found: every pending candidate becomes a service with its
 // monitors, and one review item summarises the pass (undo removes them and
 // remembers the decision).
@@ -422,29 +422,29 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 			s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state='dismissed' WHERE id=?`, d.ID)
 			continue
 		}
-		actor, pid := "sistema", int64(0)
+		actor, pid := "sistema", int64(0) // spanish:ok audit actor name stored in the DB
 		if s.Pilot != nil {
 			params, _ := json.Marshal(map[string]int64{"discoveredId": d.ID})
 			dec := s.Pilot.Decide(ctx, pilotgate.Request{Action: pilotgate.ServicesAccept, Target: fmt.Sprintf("discovered:%d", d.ID),
-				Title:  "Añadir «" + d.Name + "» a Inicio con su comprobación",
-				Reason: "Detectado por " + d.Source + " (" + d.SourceRef + "). " + incorporateSummary(d) + ".",
+				Title:  fmt.Sprintf("Add \"%s\" to Home with its monitor", d.Name),
+				Reason: fmt.Sprintf("Detected by %s (%s). %s.", d.Source, d.SourceRef, incorporateSummary(d)),
 				Source: "rule", Params: params})
 			if dec.Mode != pilotgate.Auto {
 				continue // Ask: the pilot queued an approval; Never: it waits in Detected
 			}
-			actor, pid = "piloto", dec.ID
+			actor, pid = "piloto", dec.ID // spanish:ok audit actor name stored in the DB
 		}
 		row, created, err := s.acceptDiscovered(ctx, d.ID, d, true)
 		if pid != 0 {
 			s.Pilot.Done(ctx, pid, err)
 		}
 		if err != nil {
-			s.Log.Warn("incorporar servicio detectado", "name", d.Name, "err", err)
+			s.Log.Warn("adding discovered service", "name", d.Name, "err", err)
 			continue
 		}
 		items = append(items, autoItem{Ref: ref, DiscoveredID: d.ID, ServiceID: row.ID, MonitorIDs: created})
 		names = append(names, d.Name)
-		s.Audit.Record(ctx, actor, "service.incorporate", fmt.Sprintf("service:%d", row.ID), "«"+d.Name+"» añadido solo desde "+d.Source, nil)
+		s.Audit.Record(ctx, actor, "service.incorporate", fmt.Sprintf("service:%d", row.ID), fmt.Sprintf("\"%s\" added automatically from %s", d.Name, d.Source), nil)
 	}
 	if len(items) == 0 {
 		return
@@ -467,7 +467,7 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 	if len(shown) > 8 {
 		shown = append(append([]string{}, shown[:8]...), "…")
 	}
-	summary := "Con su tarjeta y sus monitores: " + strings.Join(shown, ", ") + "."
+	summary := fmt.Sprintf("With their card and monitors: %s.", strings.Join(shown, ", "))
 	var noCheck []string
 	for _, it := range items {
 		for _, d := range list {
@@ -477,28 +477,28 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 		}
 	}
 	if len(noCheck) > 0 {
-		summary += " Sin comprobación HTTP, porque su puerto no es de una web o solo está publicado en el loopback del host (127.0.0.1 o ::1), adonde Farranest no llega desde su contenedor (los vigila el monitor del contenedor): " + strings.Join(noCheck, ", ") + "."
+		summary = fmt.Sprintf("With their card and monitors: %s. No HTTP check for these, because their port is not a web one or is published only on the host's loopback (127.0.0.1 or ::1), which Farranest cannot reach from its container (the container's monitor watches them): %s.", strings.Join(shown, ", "), strings.Join(noCheck, ", "))
 	}
-	s.Review.Added(ctx, "service", "batch", fmt.Sprintf("%d servicios añadidos a Inicio", len(items)),
+	s.Review.Added(ctx, "service", "batch", fmt.Sprintf("%d services added to Home", len(items)),
 		summary, review.NewAction("service.forget", map[string]any{"items": items}))
 }
 
 func incorporateSummary(d discovery.Discovered) string {
 	switch {
 	case d.Source == "docker" && d.NoCheck != "":
-		return "Contenedor nuevo: tarjeta en Inicio. " + strings.TrimSuffix(d.NoCheck, ".")
+		return fmt.Sprintf("New container: card on Home. %s", strings.TrimSuffix(d.NoCheck, "."))
 	case d.Source == "docker":
-		return "Contenedor nuevo: tarjeta en Inicio, monitor del contenedor y comprobación HTTP si publica una dirección"
+		return "New container: card on Home, container monitor and HTTP check if it publishes an address"
 	case d.Protected && d.Container != "":
-		return "Ruta del Caddyfile tras Authelia: sin comprobación HTTP (por fuera solo responde la página de inicio de sesión); la vigila el monitor de su contenedor"
+		return "Caddyfile route behind Authelia: no HTTP check (from outside only the login page answers); its container's monitor watches it"
 	case d.Protected && d.CheckURL != "":
-		return "Ruta del Caddyfile tras Authelia: se vigila por dentro en " + d.CheckURL
+		return fmt.Sprintf("Caddyfile route behind Authelia: watched from inside at %s", d.CheckURL)
 	case d.Protected:
-		return "Ruta del Caddyfile tras Authelia: sin comprobación HTTP (por fuera solo responde la página de inicio de sesión)"
+		return "Caddyfile route behind Authelia: no HTTP check (from outside only the login page answers)"
 	case d.Source == "systemd":
-		return "Servicio de systemd con puerto: comprobación TCP"
+		return "systemd service with a port: TCP check"
 	}
-	return "Ruta de " + d.Source + ": tarjeta en Inicio y comprobación HTTP"
+	return fmt.Sprintf("Route from %s: card on Home and HTTP check", d.Source)
 }
 
 // forgetServices undoes automatic incorporations and remembers them.
@@ -556,7 +556,7 @@ func (s *Server) monitorsForDiscovered(ctx context.Context, d discovery.Discover
 			}
 		}
 		if parents == nil {
-			if id := create(uptime.Config{Name: d.Container + " (contenedor)", Type: "docker", Target: d.Container}); id != nil {
+			if id := create(uptime.Config{Name: d.Container + " (container)", Type: "docker", Target: d.Container}); id != nil {
 				parents = []int64{*id}
 			}
 		}
@@ -646,9 +646,9 @@ func (s *Server) FixDockerChecks(ctx context.Context) {
 			if lu, err := url.Parse(link); err != nil || lu.Port() != old.Port() {
 				continue
 			}
-			why = "localhost era el propio contenedor de Farranest"
+			why = "localhost was Farranest's own container"
 		case discovery.NotHTTPPort(port, image):
-			why = fmt.Sprintf("el puerto %d no es de una web", port)
+			why = fmt.Sprintf("port %d is not a web port", port)
 		default:
 			continue
 		}
@@ -660,12 +660,12 @@ func (s *Server) FixDockerChecks(ctx context.Context) {
 			cfg := v.Config
 			cfg.Target = checkURL
 			if _, err := s.Engine.Update(ctx, cfg); err != nil {
-				s.Log.Warn("corregir comprobación de Docker", "name", v.Name, "err", err)
+				s.Log.Warn("fixing Docker monitor", "name", v.Name, "err", err)
 				continue
 			}
 			// The open incident was about the old target; the new one starts from scratch.
 			s.Store.DB.ExecContext(ctx, `UPDATE incidents SET ended_at=? WHERE monitor_id=? AND ended_at IS NULL`, time.Now().UnixMilli(), v.ID)
-			s.Audit.Record(ctx, "sistema", "monitor.update", target, fmt.Sprintf("Comprobación «%s» corregida: de %s a %s (%s)", v.Name, v.Target, checkURL, why), nil)
+			s.Audit.Record(ctx, "sistema", "monitor.update", target, fmt.Sprintf("Monitor \"%s\" fixed: from %s to %s (%s)", v.Name, v.Target, checkURL, why), nil)
 			// The card linked to the same wrong port; follow the new link unless a person chose it.
 			if cu, err := url.Parse(cardURL); err == nil && cu.Port() == old.Port() && old.Hostname() != "localhost" && link != cardURL && !s.serviceEditedByPerson(ctx, *v.ServiceID) {
 				s.Store.DB.ExecContext(ctx, `UPDATE services SET url=? WHERE id=?`, link, *v.ServiceID)
@@ -674,7 +674,7 @@ func (s *Server) FixDockerChecks(ctx context.Context) {
 			continue
 		}
 		if _, err := s.Engine.SetArchived(ctx, v.ID, true); err != nil {
-			s.Log.Warn("archivar comprobación de Docker", "name", v.Name, "err", err)
+			s.Log.Warn("archiving Docker monitor", "name", v.Name, "err", err)
 			continue
 		}
 		if mainID.Valid && mainID.Int64 == v.ID {
@@ -686,11 +686,11 @@ func (s *Server) FixDockerChecks(ctx context.Context) {
 			s.Store.DB.ExecContext(ctx, `UPDATE services SET monitor_id=? WHERE id=?`, parent, *v.ServiceID)
 			s.Hub.Publish("services", map[string]int64{"id": *v.ServiceID})
 		}
-		reason := strings.TrimPrefix(noCheck, "Sin comprobación HTTP: ")
+		reason := noCheck
 		if old.Hostname() != "localhost" {
-			reason = why + "; lo vigila el monitor del contenedor"
+			reason = fmt.Sprintf("%s; the container's monitor watches it", why)
 		}
-		s.Audit.Record(ctx, "sistema", "monitor.archive", target, fmt.Sprintf("Comprobación «%s» archivada: %s", v.Name, reason), nil)
+		s.Audit.Record(ctx, "sistema", "monitor.archive", target, fmt.Sprintf("Monitor \"%s\" archived: %s", v.Name, reason), nil)
 	}
 }
 
@@ -718,7 +718,7 @@ func (s *Server) FixLoginChecks(ctx context.Context) {
 			continue
 		}
 		s.Audit.Record(ctx, "sistema", "service.update", fmt.Sprintf("service:%d", *v.ServiceID),
-			fmt.Sprintf("La tarjeta sigue ahora a «%s»: «%s» solo ve la página de inicio de sesión, no si la app responde", parent.Name, v.Name), nil)
+			fmt.Sprintf("The card now follows \"%s\": \"%s\" only sees the login page, not whether the app responds", parent.Name, v.Name), nil)
 		s.Hub.Publish("services", map[string]int64{"id": *v.ServiceID})
 	}
 }
@@ -726,14 +726,14 @@ func (s *Server) FixLoginChecks(ctx context.Context) {
 // editedByPerson: someone other than Farranest created or changed the monitor.
 func (s *Server) editedByPerson(ctx context.Context, id int64) bool {
 	var n int
-	s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM audit WHERE target=? AND actor_kind<>'system' AND actor<>'piloto'`, fmt.Sprintf("monitor:%d", id)).Scan(&n)
+	s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM audit WHERE target=? AND actor_kind<>'system' AND actor<>'piloto'`, fmt.Sprintf("monitor:%d", id)).Scan(&n) // spanish:ok audit actor name stored in the DB
 	return n > 0
 }
 
 // serviceEditedByPerson: someone other than Farranest edited the service's card.
 func (s *Server) serviceEditedByPerson(ctx context.Context, id int64) bool {
 	var n int
-	s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM audit WHERE target=? AND action='service.update' AND actor_kind<>'system' AND actor<>'piloto'`, fmt.Sprintf("service:%d", id)).Scan(&n)
+	s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM audit WHERE target=? AND action='service.update' AND actor_kind<>'system' AND actor<>'piloto'`, fmt.Sprintf("service:%d", id)).Scan(&n) // spanish:ok audit actor name stored in the DB
 	return n > 0
 }
 
@@ -751,11 +751,11 @@ func (s *Server) discoveredDismiss(w http.ResponseWriter, r *http.Request, c *re
 	ctx := r.Context()
 	d, state, err := s.discoveredByID(ctx, id)
 	if err != nil || state != "pending" {
-		writeErr(w, 404, "not_found", "Ya no está en la bandeja de detectados")
+		writeErr(w, 404, "not_found", "It is no longer in the discovered tray")
 		return
 	}
 	s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state='dismissed' WHERE id=?`, id)
-	s.Audit.Record(ctx, c.actor(), "discovered.dismiss", fmt.Sprintf("discovered:%d", id), "«"+d.Name+"» descartado; no volverá a proponerse",
+	s.Audit.Record(ctx, c.actor(), "discovered.dismiss", fmt.Sprintf("discovered:%d", id), fmt.Sprintf("\"%s\" dismissed; it will not be proposed again", d.Name),
 		audit.NewUndo("discovered.pending", map[string]int64{"id": id}))
 	s.Hub.Publish("discovered", map[string]int64{"id": id})
 	w.WriteHeader(204)
@@ -833,7 +833,7 @@ func (s *Server) serviceArchiveRoute(w http.ResponseWriter, r *http.Request, c *
 	ctx := r.Context()
 	prev, err := s.loadService(ctx, id)
 	if err != nil {
-		writeErr(w, 404, "not_found", "Ese servicio ya no existe")
+		writeErr(w, 404, "not_found", "That service no longer exists")
 		return
 	}
 	row, err := s.setServiceArchived(ctx, id, archived)
@@ -842,9 +842,9 @@ func (s *Server) serviceArchiveRoute(w http.ResponseWriter, r *http.Request, c *
 		return
 	}
 	if prev.Archived != archived {
-		action, summary, undo := "service.archive", "Servicio «"+row.Name+"» archivado (sale de Inicio; su historial se conserva)", "service.unarchive"
+		action, summary, undo := "service.archive", fmt.Sprintf("Service \"%s\" archived (leaves Home; its history is kept)", row.Name), "service.unarchive"
 		if !archived {
-			action, summary, undo = "service.unarchive", "Servicio «"+row.Name+"» desarchivado", "service.archive"
+			action, summary, undo = "service.unarchive", fmt.Sprintf("Service \"%s\" unarchived", row.Name), "service.archive"
 		}
 		s.Audit.Record(ctx, c.actor(), action, fmt.Sprintf("service:%d", id), summary, audit.NewUndo(undo, map[string]int64{"id": id}))
 	}

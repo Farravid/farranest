@@ -72,7 +72,7 @@ func DefaultSubnets(addrs []IfaceAddr) (subnets []string, ifaces []agentproto.In
 		n := &net.IPNet{IP: ip4.Mask(a.Net.Mask), Mask: a.Net.Mask}
 		if ones < 22 {
 			clamped := &net.IPNet{IP: ip4.Mask(net.CIDRMask(24, 32)), Mask: net.CIDRMask(24, 32)}
-			notes = append(notes, fmt.Sprintf("La red %s de %s es mayor que /22: se barre solo %s, la /24 de este equipo. Añade más subredes en Ajustes → Red si las necesitas.", n, a.Name, clamped))
+			notes = append(notes, fmt.Sprintf("The network %s on %s is larger than /22: only %s, this host's /24, is swept. Add more subnets in Settings → Network if you need them.", n, a.Name, clamped))
 			n = clamped
 		}
 		ifaces = append(ifaces, agentproto.Interface{Name: a.Name, CIDR: (&net.IPNet{IP: ip4, Mask: a.Net.Mask}).String(), MAC: a.MAC})
@@ -93,11 +93,11 @@ func HostAddrs(cidr string, max int) ([]net.IP, error) {
 		return nil, err
 	}
 	if n.IP.To4() == nil {
-		return nil, fmt.Errorf("%s no es IPv4", cidr)
+		return nil, fmt.Errorf("%s is not IPv4", cidr)
 	}
 	ones, _ := n.Mask.Size()
 	if ones > 30 {
-		return nil, fmt.Errorf("%s es demasiado pequeña para barrerla", cidr)
+		return nil, fmt.Errorf("%s is too small to sweep", cidr)
 	}
 	base := binary.BigEndian.Uint32(n.IP.To4())
 	size := uint32(1) << (32 - ones)
@@ -108,7 +108,7 @@ func HostAddrs(cidr string, max int) ([]net.IP, error) {
 		out = append(out, ip)
 	}
 	if size-2 > uint32(max) {
-		return out, fmt.Errorf("%s tiene %d direcciones: se barren solo las %d primeras", cidr, size-2, max)
+		return out, fmt.Errorf("%s has %d addresses: only the first %d are swept", cidr, size-2, max)
 	}
 	return out, nil
 }

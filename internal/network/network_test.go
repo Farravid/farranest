@@ -119,7 +119,7 @@ func TestBaselineThenUnknownAlertsOnce(t *testing.T) {
 	if d.Known || !d.New {
 		t.Fatalf("newcomer must be unknown and new: %+v", d)
 	}
-	// «¿Es tuyo?» → approve marks it known.
+	// "Is this yours?" → approve marks it known.
 	items, _ = e.svc.Review.List(e.ctx, false)
 	var appr int64
 	for _, it := range items {

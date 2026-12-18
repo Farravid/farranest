@@ -1,5 +1,5 @@
-// Package updates keeps containers up to date (ARCHITECTURE.md, «Fase 5:
-// Actualizaciones»): it checks registries, decides what may be applied alone,
+// Package updates keeps containers up to date (ARCHITECTURE.md, "Phase 5:
+// Updates"): it checks registries, decides what may be applied alone,
 // applies through GitOps (a commit or PR in a git repo) or in place, verifies,
 // and reverts on failure. It only sees the interfaces in internal/upd.
 package updates
@@ -67,7 +67,7 @@ type RepoInfo struct {
 }
 
 // ComposeInfo: the compose file on the host that says a third-party app's
-// version (Source «compose»).
+// version (Source "compose").
 type ComposeInfo struct {
 	Path    string `json:"path"`
 	Service string `json:"service"`
@@ -170,7 +170,7 @@ type Run struct {
 	RevertCommit *Commit         `json:"revertCommit"`
 	Steps        []Step          `json:"steps"`
 	Diagnosis    *string         `json:"diagnosis"`
-	RevertOf     *int64          `json:"revertOf,omitempty"` // «revertir a esta versión»: the run whose «from» this restores
+	RevertOf     *int64          `json:"revertOf,omitempty"` // "revert to this version": the run whose "from" this restores
 	// VerifySeconds is the verification window (the UI's countdown).
 	VerifySeconds int `json:"verifySeconds,omitempty"`
 	// Fix: the AI's fix proposed for this failed run, or the fix this run

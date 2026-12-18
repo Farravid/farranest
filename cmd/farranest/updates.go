@@ -115,7 +115,7 @@ type updatesDeps struct {
 	log    *slog.Logger
 }
 
-// newUpdates wires phase 5 (ARCHITECTURE.md, «Fase 5: Actualizaciones»).
+// newUpdates wires phase 5 (ARCHITECTURE.md, "Phase 5: Updates").
 func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 	set := d.set
 	m := &updates.Manager{
@@ -156,7 +156,7 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 		Enable: func(ctx context.Context, actor string) error {
 			prev, err := set.Update(ctx, func(a *settings.All) error { a.Updates.Enabled = true; return nil })
 			if err == nil {
-				d.audit.Record(ctx, actor, "settings.updates", "settings:updates", "Actualizaciones: activada la búsqueda de versiones nuevas", audit.NewUndo("settings.restore", prev))
+				d.audit.Record(ctx, actor, "settings.updates", "settings:updates", "Updates: checking for new versions turned on", audit.NewUndo("settings.restore", prev))
 			}
 			return err
 		},
@@ -196,7 +196,7 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 			}
 			return g.URL, set.Reveal(g.Token)
 		}}), set}
-	// The update agent (internal/perfiles/actualizaciones.md) in its modes:
+	// The update agent (internal/perfiles/actualizaciones.md) in its modes: // spanish:ok file name
 	// the risk of a version, the reviews before and after, and the fix
 	// proposals after a failed update (phase 6).
 	m.Assessor = ai.NewAssessor(ai.Options{Agents: d.agents, Log: d.log})
@@ -231,7 +231,7 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 	// machine's owner allows it with compose.roots in agent.yml.
 	hc := &hostcompose.Client{Call: d.fl.Call}
 	m.Host = func() upd.HostCompose { return hc }
-	// The updater proxy is only contacted once the person turns «en el sitio» on.
+	// The updater proxy is only contacted once the person turns "in place" on.
 	var once sync.Once
 	var ip *inplace.Client
 	m.InPlace = func() upd.InPlace {
@@ -246,12 +246,12 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 		if !u.Enabled {
 			return nil
 		}
-		dst := []outbound.Destination{{ID: "registries", Destination: "registros de imágenes (docker.io, ghcr.io, lscr.io…)", Purpose: "Buscar versiones nuevas de tus contenedores", Module: "updates", Optional: true, Enabled: true}}
+		dst := []outbound.Destination{{ID: "registries", Destination: "image registries (docker.io, ghcr.io, lscr.io…)", Purpose: "Look for new versions of your containers", Module: "updates", Optional: true, Enabled: true}}
 		if u.ReleaseNotes.GitHub {
-			dst = append(dst, outbound.Destination{ID: "releasenotes", Destination: "api.github.com", Purpose: "Leer las notas de versión", Module: "updates", Optional: true, Enabled: true, URL: "https://api.github.com"})
+			dst = append(dst, outbound.Destination{ID: "releasenotes", Destination: "api.github.com", Purpose: "Read the release notes", Module: "updates", Optional: true, Enabled: true, URL: "https://api.github.com"})
 		}
 		if u.Git.URL != "" {
-			dst = append(dst, outbound.Destination{ID: "git", Destination: outbound.Host(u.Git.URL), Purpose: "Commits y PR que cambian el tag en el compose", Module: "updates", Enabled: true, URL: u.Git.URL})
+			dst = append(dst, outbound.Destination{ID: "git", Destination: outbound.Host(u.Git.URL), Purpose: "Commits and PRs that change the tag in the compose file", Module: "updates", Enabled: true, URL: u.Git.URL})
 		}
 		return dst
 	})

@@ -22,7 +22,7 @@ import (
 // those containers are stopped, so a database is copied at rest. A container
 // others use as their network (gluetun) is left running: stopping it cuts
 // every container that uses its network, in or out of the copy. Media mounted from elsewhere is left out.
-// Each copy lives in StateDir/copias/<id> until the hub forgets it (the
+// Each copy lives in StateDir/copias/<id> (spanish:ok, existing name) until the hub forgets it (the
 // update was judged good, or the copy was put back) or keepCopies passes.
 
 const snapshotTimeout = 2 * time.Hour
@@ -34,7 +34,7 @@ const stopSeconds = "120"
 var startRetry = 10 * time.Second
 
 var (
-	errSnapshotOff = errors.New("esta máquina no deja a Farranest copiar los datos de las apps: hace falta tasks.enabled en agent.yml (install.sh --tasks)")
+	errSnapshotOff = errors.New("this machine does not let Farranest copy the apps' data: tasks.enabled is needed in agent.yml (install.sh --tasks)")
 	volumeData     = regexp.MustCompile(`^/var/lib/docker/volumes/[A-Za-z0-9][A-Za-z0-9_.-]*/_data$`)
 )
 
@@ -50,7 +50,7 @@ done`
 	restoreScript = `set -e
 d=$1; shift
 for s do
-  [ -e "$d$s" ] || [ -L "$d$s" ] || { echo "falta $s en la copia" >&2; exit 1; }
+  [ -e "$d$s" ] || [ -L "$d$s" ] || { echo "$s is missing from the copy" >&2; exit 1; }
 done
 for s do
   rm -rf -- "$s"
@@ -73,7 +73,7 @@ type projContainer struct {
 	Mounts                   []mount
 }
 
-func (c *Compose) snapDir() string { return filepath.Join(c.StateDir, "copias") }
+func (c *Compose) snapDir() string { return filepath.Join(c.StateDir, "copias") } // spanish:ok folder name already on disk, holds copies awaiting rollback
 
 func (c *Compose) snapArgs(a agentproto.ComposeSnapshotArgs) error {
 	switch {
@@ -82,9 +82,9 @@ func (c *Compose) snapArgs(a agentproto.ComposeSnapshotArgs) error {
 	case c.Root == nil:
 		return errSnapshotOff
 	case !composeID.MatchString(a.ID) || !composeProject.MatchString(a.Project):
-		return errors.New("copia o proyecto de compose no válido")
+		return errors.New("invalid copy or compose project")
 	case a.Service != "" && !composeService.MatchString(a.Service):
-		return errors.New("servicio de compose no válido")
+		return errors.New("invalid compose service")
 	}
 	return nil
 }
@@ -112,14 +112,14 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 		total += pathBytes(p)
 	}
 	if a.MaxBytes > 0 && total > a.MaxBytes {
-		return none, fmt.Errorf("sus datos ocupan %s, más que el límite de %s para copiarlos", gib(total), gib(a.MaxBytes))
+		return none, fmt.Errorf("its data takes %s, more than the %s limit for copying it", gib(total), gib(a.MaxBytes))
 	}
 	dir := c.snapDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return none, err
 	}
 	if free, err := c.Free(dir); err == nil && free < total+total/10+5<<30 {
-		return none, fmt.Errorf("no hay sitio para copiar %s (quedan %s libres)", gib(total), gib(free))
+		return none, fmt.Errorf("not enough room to copy %s (%s free)", gib(total), gib(free))
 	}
 	man, _ := json.Marshal(snapManifest{Project: a.Project, Paths: paths, Bytes: total})
 	if err := os.WriteFile(filepath.Join(dir, a.ID+".json"), man, 0o600); err != nil {
@@ -128,11 +128,11 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 	up := liveIDs(cs, "")
 	err = c.stop(ctx, up)
 	if err == nil {
-		err = c.root(ctx, a.ID, "copia", copyScript, paths)
+		err = c.root(ctx, a.ID, "copy", copyScript, paths)
 	}
 	// Whatever happened, what was running runs again, even if the hub went away.
 	if serr := c.start(context.WithoutCancel(ctx), up); err == nil && serr != nil {
-		err = fmt.Errorf("la copia se hizo, pero no volvieron a arrancar: %w", serr)
+		err = fmt.Errorf("the copy was made, but they did not start again: %w", serr)
 	}
 	if err != nil {
 		c.forgetSnapshot(context.WithoutCancel(ctx), a.ID)
@@ -155,11 +155,11 @@ func (c *Compose) RestoreSnapshot(ctx context.Context, a agentproto.ComposeSnaps
 	defer c.snapMu.Unlock()
 	b, err := os.ReadFile(filepath.Join(c.snapDir(), a.ID+".json"))
 	if err != nil {
-		return fmt.Errorf("no está la copia %s en la máquina", a.ID)
+		return fmt.Errorf("copy %s is not on the machine", a.ID)
 	}
 	var man snapManifest
 	if json.Unmarshal(b, &man) != nil || man.Project != a.Project || len(man.Paths) == 0 {
-		return fmt.Errorf("la copia %s no es de %s", a.ID, a.Project)
+		return fmt.Errorf("copy %s is not from %s", a.ID, a.Project)
 	}
 	cs, err := c.projectContainers(ctx, a.Project)
 	if err != nil {
@@ -181,7 +181,7 @@ func (c *Compose) ForgetSnapshot(ctx context.Context, id string) error {
 		return errSnapshotOff
 	}
 	if !composeID.MatchString(id) {
-		return fmt.Errorf("id no válido: %q", id)
+		return fmt.Errorf("invalid id: %q", id)
 	}
 	c.snapMu.Lock()
 	defer c.snapMu.Unlock()
@@ -192,10 +192,10 @@ func (c *Compose) forgetSnapshot(ctx context.Context, id string) error {
 	dir := c.snapDir()
 	if _, err := os.Lstat(filepath.Join(dir, id)); err == nil {
 		// Root's files (a database's, owned by its user): root removes them.
-		ok, err := c.Root(ctx, resticRun{Kind: "copia-borra", Argv: []string{"/usr/bin/rm", "-rf", "--one-file-system", "--", filepath.Join(dir, id)},
+		ok, err := c.Root(ctx, resticRun{Kind: "copy-delete", Argv: []string{"/usr/bin/rm", "-rf", "--one-file-system", "--", filepath.Join(dir, id)},
 			Timeout: 30 * time.Minute, Out: filepath.Join(dir, id+".out"), Err: filepath.Join(dir, id+".err")})
 		if err != nil || !ok {
-			return fmt.Errorf("no se pudo borrar la copia %s: %v", id, err)
+			return fmt.Errorf("could not delete copy %s: %v", id, err)
 		}
 	}
 	for _, ext := range []string{".json", ".out", ".err"} {
@@ -417,7 +417,7 @@ func (c *Compose) root(ctx context.Context, id, kind, script string, paths []str
 	}
 	if !ok {
 		b, _ := os.ReadFile(errFile)
-		return fmt.Errorf("%s falló: %s", kind, tail(b, 1500))
+		return fmt.Errorf("%s failed: %s", kind, tail(b, 1500))
 	}
 	return nil
 }

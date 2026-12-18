@@ -137,7 +137,7 @@ func (p *Pilot) rememberComposes(ctx context.Context, mons []monRow) {
 		if keep[x.key] {
 			continue
 		}
-		// «compose:<name>», from before the machine was part of the key.
+		// "compose:<name>", from before the machine was part of the key.
 		if name := strings.TrimPrefix(x.key, "compose:"); !strings.Contains(name, ":") {
 			var loc ComposeLoc
 			if json.Unmarshal([]byte(x.value), &loc) == nil {
@@ -178,8 +178,8 @@ func (p *Pilot) stopped(ctx context.Context, m monRow) bool {
 const ArchivedKeep = 30 * 24 * time.Hour
 
 // purgeArchived deletes the services and monitors archived more than
-// ArchivedKeep ago, by any actor. It is part of «archivar»: it only runs with
-// that action on «auto» and the pilot not paused, within its own hourly
+// ArchivedKeep ago, by any actor. It is part of monitors.archive: it only runs with
+// that action on "auto" and the pilot not paused, within its own hourly
 // budget, and leaves a line in the journal. A service its source no longer
 // reports is forgotten by discovery too, so if the app is installed again it
 // is found again; one the source still reports (an app archived to hide it)
@@ -215,7 +215,7 @@ func (p *Pilot) purgeArchived(ctx context.Context) {
 		if names == nil {
 			names, hosts = p.containerRefs(ctx), p.proxyHosts()
 		}
-		id, stop := p.purgeStart(ctx, fmt.Sprintf("service:%d", s.id), fmt.Sprintf("Borrar %s y sus comprobaciones", s.name))
+		id, stop := p.purgeStart(ctx, fmt.Sprintf("service:%d", s.id), fmt.Sprintf("Delete %s and its checks", s.name))
 		if stop {
 			return
 		}
@@ -240,7 +240,7 @@ func (p *Pilot) purgeArchived(ctx context.Context) {
 	}
 	for _, m := range mons {
 		if m.ServiceID == nil && m.ArchivedAt != nil && m.ArchivedAt.Before(cut) {
-			id, stop := p.purgeStart(ctx, fmt.Sprintf("monitor:%d", m.ID), fmt.Sprintf("Borrar %s", m.Name))
+			id, stop := p.purgeStart(ctx, fmt.Sprintf("monitor:%d", m.ID), fmt.Sprintf("Delete %s", m.Name))
 			if stop {
 				return
 			}
@@ -297,7 +297,7 @@ func (p *Pilot) purgeStart(ctx context.Context, target, title string) (id int64,
 		return 0, true
 	}
 	id = p.insertLocked(ctx, pilotgate.Request{Action: pilotgate.MonitorsArchive, Target: target, Title: title,
-		Reason: "Lleva archivado más de 30 días", Source: "rule"}, string(pilotgate.Auto), "applying", "")
+		Reason: "Archived for more than 30 days", Source: "rule"}, string(pilotgate.Auto), "applying", "")
 	return id, id == 0
 }
 
@@ -310,7 +310,7 @@ func (p *Pilot) purgeDone(ctx context.Context, id int64, err error) {
 		res := err.Error()
 		now := p.now().UnixMilli()
 		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='failed', applied_at=?, verified_at=?, result=? WHERE id=?`, now, now, res, id)
-		p.auditReason(ctx, a, "no se pudo borrar: "+res, false)
+		p.auditReason(ctx, a, "could not delete: "+res, false)
 		p.publish(map[string]any{"id": id})
 		return
 	}

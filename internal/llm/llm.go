@@ -81,13 +81,13 @@ type Conn struct {
 	Usage bool
 }
 
-var ErrUnknownProvider = errors.New("proveedor de IA desconocido")
+var ErrUnknownProvider = errors.New("Unknown AI provider")
 
 // New builds the client for c.Provider. hc is the AI gate's client
 // (outbound): no adapter makes its own.
 func New(c Conn, hc *http.Client) (Provider, error) {
 	if c.Model == "" {
-		return nil, errors.New("falta el modelo de IA")
+		return nil, errors.New("The AI model is missing")
 	}
 	switch c.Provider {
 	case OpenAI:
@@ -117,7 +117,7 @@ func Complete(ctx context.Context, p Provider, system, user string, maxTokens in
 		return "", u, err
 	}
 	if strings.TrimSpace(m.Text) == "" {
-		return "", u, errors.New("respuesta de IA sin contenido")
+		return "", u, errors.New("The AI answer has no content")
 	}
 	return m.Text, u, nil
 }
@@ -151,7 +151,7 @@ func postStream(ctx context.Context, c *http.Client, url string, headers map[str
 		if len(snippet) > 300 {
 			snippet = snippet[:300]
 		}
-		return nil, fmt.Errorf("la IA respondió HTTP %d: %s", resp.StatusCode, snippet)
+		return nil, fmt.Errorf("The AI answered HTTP %d: %s", resp.StatusCode, snippet)
 	}
 	return resp, nil
 }

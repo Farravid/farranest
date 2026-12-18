@@ -17,17 +17,17 @@ func TestWrapStripsMarkers(t *testing.T) {
 		t.Fatalf("wrap %q", out)
 	}
 	long := strings.Repeat("x", maxToolText+50)
-	if w := Wrap("t", long); !strings.Contains(w, "recortado") {
+	if w := Wrap("t", long); !strings.Contains(w, "(cut)") {
 		t.Fatal("not truncated")
 	}
 	// A long list stays valid JSON.
 	var items []string
 	for i := 0; i < 400; i++ {
-		items = append(items, fmt.Sprintf(`{"id":%d,"name":"contenedor-%d"}`, i, i))
+		items = append(items, fmt.Sprintf(`{"id":%d,"name":"container-%d"}`, i, i))
 	}
 	w := fit("[" + strings.Join(items, ",") + "]")
 	var first []map[string]any
-	if err := json.NewDecoder(strings.NewReader(w)).Decode(&first); err != nil || len(first) == 0 || len(first) == 400 || !strings.Contains(w, "de 400 elementos") {
+	if err := json.NewDecoder(strings.NewReader(w)).Decode(&first); err != nil || len(first) == 0 || len(first) == 400 || !strings.Contains(w, "of 400 items") {
 		t.Fatalf("fit: %d items, %v, %q", len(first), err, w[len(w)-120:])
 	}
 }

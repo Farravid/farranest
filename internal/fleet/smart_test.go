@@ -34,14 +34,14 @@ func TestSmartObservation(t *testing.T) {
 		want    uptime.Outcome
 		message string
 	}{
-		{"healthy", ataDisk(3), []map[string]int64{{"crc": 3}}, uptime.OutcomeOK, "Sano · 35 °C · 6120 h"},
+		{"healthy", ataDisk(3), []map[string]int64{{"crc": 3}}, uptime.OutcomeOK, "Healthy · 33 °C · 9412 h"},
 		// The known bad cable: an old count is not news, only a rise is.
-		{"crc rose", ataDisk(4), []map[string]int64{{"crc": 3}, {"crc": 4}}, uptime.OutcomeDegraded, "rrores CRC de la conexión: de 3 a 4"},
-		{"first reading", ataDisk(4), nil, uptime.OutcomeOK, "Sano"},
+		{"crc rose", ataDisk(4), []map[string]int64{{"crc": 3}, {"crc": 4}}, uptime.OutcomeDegraded, "CRC errors on the connection: from 3 to 4"},
+		{"first reading", ataDisk(4), nil, uptime.OutcomeOK, "Healthy"},
 		// A known NVMe firmware bug: the temperature bit alone never alerts.
-		{"temperature bit", nvmeDisk(0x02, 100, "temperature"), nil, uptime.OutcomeOK, "aviso de temperatura"},
-		{"spare bit", nvmeDisk(0x01, 5), []map[string]int64{{"spare": 5}}, uptime.OutcomeFail, "reserva"},
-		{"spare dropped", nvmeDisk(0, 90), []map[string]int64{{"spare": 100}, {"spare": 90}}, uptime.OutcomeDegraded, "del 100 % al 90 %"},
+		{"temperature bit", nvmeDisk(0x02, 100, "temperature"), nil, uptime.OutcomeOK, "temperature warning"},
+		{"spare bit", nvmeDisk(0x01, 5), []map[string]int64{{"spare": 5}}, uptime.OutcomeFail, "spare below minimum"},
+		{"spare dropped", nvmeDisk(0, 90), []map[string]int64{{"spare": 100}, {"spare": 90}}, uptime.OutcomeDegraded, "from 100 % to 90 %"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -94,7 +94,7 @@ func TestSmartIngestMonitorAndProbe(t *testing.T) {
 			mon = v
 		}
 	}
-	if mon.ID == 0 || mon.Target != "Generic_SATA_SSD_1TB-S1" || mon.Name != "pve · disco Generic SATA SSD 1TB (sda)" {
+	if mon.ID == 0 || mon.Target != "Generic_SATA_SSD_1TB-S1" || mon.Name != "pve · disk Generic SATA SSD 1TB (sda)" {
 		t.Fatalf("monitor %+v", mon)
 	}
 	if p := mon.ParentIDs; len(p) != 1 || p[0] != f.ms[id].monitorID {

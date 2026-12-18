@@ -28,7 +28,7 @@ func NewGitea(baseURL, token string, hc *http.Client) Forge {
 
 func (g *gitea) api(ctx context.Context, method, p string, body, out any) error {
 	if g.base == "" {
-		return errors.New("falta la dirección del servidor git en Ajustes → Actualizaciones")
+		return errors.New("the git server address is missing in Settings → Updates")
 	}
 	var rd io.Reader
 	if body != nil {
@@ -84,7 +84,7 @@ func send(hc *http.Client, req *http.Request, out any) error {
 func splitRepo(repo string) (string, error) {
 	parts := strings.Split(repo, "/")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return "", fmt.Errorf("repo no válido %q (debe ser propietario/nombre)", repo)
+		return "", fmt.Errorf("invalid repo %q (must be owner/name)", repo)
 	}
 	return url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]), nil
 }
@@ -128,7 +128,7 @@ func (g *gitea) Read(ctx context.Context, repo, ref, file string) ([]byte, strin
 	}
 	b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(ct.Content, "\n", ""))
 	if err != nil {
-		return nil, "", fmt.Errorf("contenido de %s ilegible: %w", file, err)
+		return nil, "", fmt.Errorf("content of %s is unreadable: %w", file, err)
 	}
 	return b, ct.SHA, nil
 }
@@ -146,7 +146,7 @@ func (g *gitea) Commit(ctx context.Context, repo, branch, msg string, author Ide
 		return Commit{}, err
 	}
 	if len(files) == 0 {
-		return Commit{}, errors.New("no hay ficheros que cambiar")
+		return Commit{}, errors.New("there are no files to change")
 	}
 	id := giteaIdentity{author.Name, author.Email}
 	body := map[string]any{"branch": branch, "message": msg, "author": id, "committer": id}
@@ -193,7 +193,7 @@ func (g *gitea) Branch(ctx context.Context, repo, base, name string) (string, er
 		return "", err
 	}
 	if head.Commit.ID == "" {
-		return "", fmt.Errorf("el servidor git no dio el último commit de %s", base)
+		return "", fmt.Errorf("the git server did not return the last commit of %s", base)
 	}
 	err = g.api(ctx, "POST", "/repos/"+r+"/branches", map[string]string{"new_branch_name": name, "old_branch_name": base}, nil)
 	if ae, ok := status(err, http.StatusConflict); ok {

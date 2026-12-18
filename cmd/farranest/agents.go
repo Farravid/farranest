@@ -22,15 +22,15 @@ import (
 )
 
 // newAgents is the runner every AI agent calls through (ARCHITECTURE.md,
-// «Agentes y perfiles»): the connection of Ajustes › IA it chose, behind
-// the AI gate (airgap and «Conexiones salientes»), and its activity.
+// "Agents and profiles"): the connection of Settings › AI it chose, behind
+// the AI gate (airgap and "Outgoing connections"), and its activity.
 func newAgents(set *settings.Service, prof *perfiles.Store, out *outbound.Registry) *agentes.Runner {
 	return &agentes.Runner{Store: prof, Reveal: set.Reveal,
 		AI:   func() settings.AI { return set.Get().AI },
 		HTTP: func(timeout time.Duration) *http.Client { return gatedAI(out, timeout) }}
 }
 
-// aiDestinations lists, for «Conexiones salientes», the servers of the
+// aiDestinations lists, for "Outgoing connections", the servers of the
 // connections of Settings › AI: the default one as "ai", the others under
 // "ai:<host:port>", where the AI gate counts their last contact.
 func aiDestinations(set *settings.Service) []outbound.Destination {
@@ -41,7 +41,7 @@ func aiDestinations(set *settings.Service) []outbound.Destination {
 	var out []outbound.Destination
 	if base != "" {
 		seen[outbound.Host(base)] = true
-		out = append(out, outbound.Destination{ID: "ai", Destination: outbound.Host(base), Purpose: "IA: conexión «" + def.Name + "» (la predeterminada)",
+		out = append(out, outbound.Destination{ID: "ai", Destination: outbound.Host(base), Purpose: fmt.Sprintf("AI: connection \"%s\" (the default one)", def.Name),
 			Module: "ai", Optional: !outbound.IsLocal(urlHost(base)), Enabled: a.Enabled})
 	}
 	for _, c := range a.Conns {
@@ -51,7 +51,7 @@ func aiDestinations(set *settings.Service) []outbound.Destination {
 			continue
 		}
 		seen[host] = true
-		out = append(out, outbound.Destination{ID: "ai:" + host, Destination: host, Purpose: "IA: conexión «" + c.Name + "»",
+		out = append(out, outbound.Destination{ID: "ai:" + host, Destination: host, Purpose: fmt.Sprintf("AI: connection \"%s\"", c.Name),
 			Module: "ai", Optional: !outbound.IsLocal(urlHost(dest)), Enabled: a.Enabled})
 	}
 	return out
@@ -59,8 +59,8 @@ func aiDestinations(set *settings.Service) []outbound.Destination {
 
 // newVigilante gives the agents their tools (the MCP server to read, the
 // pilot to act) and wires the vigilante to the pilot (ARCHITECTURE.md,
-// «Herramientas de los agentes» and «Vigilante»): while it has an incident
-// in hand the pilot's rule waits; a person's «no» to an action an agent
+// "Agents and profiles" and "Watchdog"): while it has an incident
+// in hand the pilot's rule waits; a person's "no" to an action an agent
 // asked for is a correction of that agent; the brake goes to its activity.
 func newVigilante(st *store.Store, doer caller.Doer, agents *agentes.Runner, prof *perfiles.Store, tools *mcp.Server, pl *pilot.Pilot,
 	fl *fleet.Fleet, hub *events.Hub, log *slog.Logger) *vigilante.Vigilante {
@@ -70,17 +70,21 @@ func newVigilante(st *store.Store, doer caller.Doer, agents *agentes.Runner, pro
 		On: func() bool { e := agents.Endpoint(vigilante.Agent); return e.Enabled && e.Model != "" }}
 	pl.Defer = v.Defer
 	pl.Overridden = func(ctx context.Context, a *pilot.Action, kind, by string) {
-		verb := map[string]string{"rechazada": "Rechazó", "deshecha": "Deshizo"}[kind]
-		prof.CorrectAction(ctx, a.ID, "accion_"+kind, by, verb+" «"+a.Title+"»", "/agents")
+		summary := fmt.Sprintf("Undid \"%s\"", a.Title)
+		if kind == "rechazada" { // spanish:ok pilot outcome stored in the DB
+			summary = fmt.Sprintf("Rejected \"%s\"", a.Title)
+		}
+		prof.CorrectAction(ctx, a.ID, "accion_"+kind, by, summary, "/agents")
 	}
 	pl.OnBrake = func(ctx context.Context, source, _ string) {
-		id := strings.TrimPrefix(source, "agente:")
+		id := strings.TrimPrefix(source, "agente:") // spanish:ok pilot action source stored in the DB
 		p, ok := perfiles.Get(id)
 		if !ok {
 			return
 		}
-		prof.Record(ctx, perfiles.Activity{Agent: id, Mode: p.Modes[0].ID, Link: "/agents/" + id, Model: perfiles.ByRules, Verdict: "pasa a proponer",
-			Subject: fmt.Sprintf("Freno: sus últimas %d acciones automáticas no arreglaron nada", pilot.BrakeAfter)})
+		prof.Record(ctx, perfiles.Activity{Agent: id, Mode: p.Modes[0].ID, Link: "/agents/" + id, Model: perfiles.ByRules, Verdict: "pasa a proponer", // spanish:ok activity verdict stored in the DB
+
+			Subject: fmt.Sprintf("Brake: its last %d automatic actions fixed nothing", pilot.BrakeAfter)})
 	}
 	return v
 }

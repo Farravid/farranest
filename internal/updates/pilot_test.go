@@ -97,7 +97,7 @@ func waitIdle(t *testing.T, m *Manager) {
 func TestPilotAutoRunsPatchAndReportsSuccess(t *testing.T) {
 	m, g := setupGated(t, newWorld(), pilotgate.Auto)
 	run := waitRun(t, m, mustRuns(t, m)[0].ID)
-	if run.State != RSucceeded || run.Actor != "piloto" || run.PilotID != 101 || run.To.Tag != "1.2.4" {
+	if run.State != RSucceeded || run.Actor != "piloto" || run.PilotID != 101 || run.To.Tag != "1.2.4" { // spanish:ok actor name stored by the pilot
 		t.Fatalf("%+v", run)
 	}
 	if err := g.waitDone(t, 101); err != nil {
@@ -218,7 +218,7 @@ func TestRefusedUpdatesDontLoopThePilot(t *testing.T) {
 }
 
 // A run that ended because the tag moved didn't fail: the pilot is told so,
-// and its journal doesn't say «falló».
+// and its journal doesn't say "failed".
 func TestSupersededRunIsNotAPilotFailure(t *testing.T) {
 	ctx := context.Background()
 	web := composeTarget("web", "acme/web:latest")

@@ -49,7 +49,7 @@ func (o *openAI) messages(r Request) []map[string]any {
 func (o *openAI) Stream(ctx context.Context, r Request, onText func(string)) (Msg, error) {
 	base := strings.TrimRight(o.cfg.BaseURL, "/")
 	if base == "" {
-		return Msg{}, errors.New("falta la dirección base de la IA")
+		return Msg{}, errors.New("The AI base address is missing")
 	}
 	temp := 0.2
 	if r.Temperature != nil {
@@ -117,7 +117,7 @@ func parseOpenAI(r io.Reader, onText func(string)) (Msg, error) {
 			return false, nil // a line we don't understand
 		}
 		if ev.Error != nil {
-			return true, errors.New("la IA devolvió un error: " + ev.Error.Message)
+			return true, fmt.Errorf("The AI returned an error: %s", ev.Error.Message)
 		}
 		if ev.Usage != nil {
 			out.InTokens, out.OutTokens = ev.Usage.Prompt, ev.Usage.Completion

@@ -2,7 +2,7 @@
 // and the flows that already act on their own (incorporating detected
 // services, patch updates). Before acting, a flow asks the gate; the pilot
 // applies the policy, the pause switch and the hourly limit (ARCHITECTURE.md,
-// «Fase 8: Piloto automático»).
+// phase 8, the autopilot).
 package pilotgate
 
 import (
@@ -15,7 +15,7 @@ import (
 // without changing anything and without anything being wrong (an update whose
 // tag moved to another image): the pilot records it as skipped, with no
 // failure notice, and it doesn't count towards the hourly limit.
-var ErrSkipped = errors.New("sin aplicar")
+var ErrSkipped = errors.New("not applied")
 
 // Action ids: one policy each.
 const (
@@ -49,7 +49,7 @@ type Request struct {
 	// Where the pilot would not act on its own and would leave it for later
 	// or for good (its hourly backstop, the action already tried on that
 	// target, the agent's brake after failing in a row), the action waits
-	// for a person instead. A person's «no» (rejected or undone before) is
+	// for a person instead. A person's "no" (rejected or undone before) is
 	// still Never.
 	Escalate bool `json:"escalate,omitempty"`
 }
@@ -61,7 +61,7 @@ type Request struct {
 type Decision struct {
 	Mode Mode   `json:"mode"`
 	ID   int64  `json:"id"`   // the pilot's action id (0 for Never)
-	Note string `json:"note"` // why it isn't Auto: «piloto en pausa», «límite de 10 por hora»…
+	Note string `json:"note"` // why it isn't Auto: "pilot paused", "limit of 10 actions per hour"…
 }
 
 type Gate interface {

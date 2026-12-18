@@ -150,7 +150,7 @@ func monitorStatus(s string) string {
 // the same graph.
 func Build(f Facts) *Graph {
 	b := &builder{f: f, nodes: map[string]*Node{}, edges: map[string]*Edge{}, zones: map[string]*Zone{}, merged: map[string]string{}}
-	b.node(Node{ID: "internet", Kind: "internet", Layer: "internet", Label: "Internet", Sources: []Source{b.src("rule", "siempre")}})
+	b.node(Node{ID: "internet", Kind: "internet", Layer: "internet", Label: "Internet", Sources: []Source{b.src("rule", "always")}})
 
 	machines := b.machines()
 	b.networks(machines)
@@ -259,13 +259,13 @@ func (b *builder) machines() []*mfacts {
 			n.Status = "up"
 		case "down":
 			n.Status = "down"
-			n.StatusText = strp("No responde")
+			n.StatusText = strp("Not responding")
 		case "off":
 			n.Status = "off"
 			if m.Power == "intermittent" {
-				n.StatusText = strp("Apagada: normal en un equipo que se enciende a ratos")
+				n.StatusText = strp("Switched off: normal for a machine that is on only now and then")
 			} else {
-				n.StatusText = strp("Apagada")
+				n.StatusText = strp("Switched off")
 			}
 		}
 		if mon, ok := b.f.Monitors[m.MonitorID]; ok && m.MonitorID != 0 && n.Status == "unknown" {
@@ -413,7 +413,7 @@ func (b *builder) devices(ms []*mfacts) {
 		} else {
 			n.Status = "off"
 			if !d.LastSeen.IsZero() {
-				n.StatusText = strp("No responde desde " + d.LastSeen.Format("02/01 15:04"))
+				n.StatusText = strp("Not responding since " + d.LastSeen.Format("02/01 15:04"))
 			}
 		}
 		if ip.IsValid() {
@@ -507,7 +507,7 @@ func (b *builder) containerNode(r *cref) {
 		props["egress"] = e
 	}
 	n := b.node(Node{ID: r.id, Kind: "container", Layer: "workload", Label: c.Name, Sublabel: strp(shortImage(c.Image)), MachineID: &mid,
-		Props: props, Sources: []Source{b.src("docker", fmt.Sprintf("%s en %s", c.Name, mf.m.Name))}, Link: strp("/containers/" + url.PathEscape(c.ID))})
+		Props: props, Sources: []Source{b.src("docker", fmt.Sprintf("container %s on %s", c.Name, mf.m.Name))}, Link: strp("/containers/" + url.PathEscape(c.ID))})
 	n.Status, n.StatusText = containerStatus(c)
 	if c.MonitorID != nil {
 		if mon, ok := b.f.Monitors[*c.MonitorID]; ok {
@@ -518,7 +518,7 @@ func (b *builder) containerNode(r *cref) {
 		}
 	}
 	if mf.off {
-		n.Status, n.StatusText = "unknown", strp("La máquina está apagada: es el último estado conocido")
+		n.Status, n.StatusText = "unknown", strp("The machine is off: this is the last known state")
 	}
 	if c.ComposeProject != nil {
 		b.zone(fmt.Sprintf("project:%d:%s", mid, *c.ComposeProject), *c.ComposeProject, "fact", n.ID)
@@ -546,18 +546,21 @@ func containerStatus(c fleet.ContainerView) (string, *string) {
 	switch c.State {
 	case "running":
 		if c.Health != nil && *c.Health == "unhealthy" {
-			return "degraded", strp("En marcha pero su comprobación de salud falla")
+			return "degraded", strp("Running but its health check fails")
 		}
 		return "up", nil
 	case "restarting":
-		return "degraded", strp(fmt.Sprintf("Reiniciándose (%d reinicios)", c.RestartCount))
+		if c.RestartCount == 1 {
+			return "degraded", strp("Restarting (1 restart)")
+		}
+		return "degraded", strp(fmt.Sprintf("Restarting (%d restarts)", c.RestartCount))
 	case "paused":
-		return "paused", strp("En pausa")
+		return "paused", strp("Paused")
 	case "exited", "dead", "created":
 		if c.ExitCode == 0 && c.State == "exited" {
-			return "off", strp("Parado (salió con código 0)")
+			return "off", strp("Stopped (exited with code 0)")
 		}
-		return "down", strp(fmt.Sprintf("Parado (código %d)", c.ExitCode))
+		return "down", strp(fmt.Sprintf("Stopped (code %d)", c.ExitCode))
 	}
 	return "unknown", nil
 }
@@ -599,11 +602,11 @@ func (b *builder) containerEdges(r *cref) {
 		}
 		mid := mf.m.ID
 		nn := b.node(Node{ID: nid, Kind: "network", Layer: "network", Label: n.Name, Sublabel: strp(sub), MachineID: &mid, Status: "up",
-			Props: map[string]any{"driver": n.Driver, "subnet": n.Subnet}, Sources: []Source{b.src("docker", "red "+n.Name+" en "+mf.m.Name)}})
+			Props: map[string]any{"driver": n.Driver, "subnet": n.Subnet}, Sources: []Source{b.src("docker", "network "+n.Name+" on "+mf.m.Name)}})
 		if mf.off {
 			nn.Status = "unknown"
 		}
-		b.edge("hosts", mf.id, nid, "", b.src("docker", "red "+n.Name))
+		b.edge("hosts", mf.id, nid, "", b.src("docker", "network "+n.Name))
 		b.edge("member", nid, r.id, n.IP, b.src("docker", c.Name))
 		attached = true
 	}
@@ -611,23 +614,23 @@ func (b *builder) containerEdges(r *cref) {
 	case strings.HasPrefix(mode, "container:"):
 		target := strings.TrimPrefix(mode, "container:")
 		if t := b.findCtr(mf, target, nil); t != nil {
-			kind, label := "network_of", "usa la red de "+t.c.Name
+			kind, label := "network_of", "uses the network of "+t.c.Name
 			if isVPNImage(t.c.Image) {
-				kind, label = "vpn", "sale por "+t.c.Name
+				kind, label = "vpn", "exits through "+t.c.Name
 			}
 			b.edge(kind, r.id, t.id, label, b.src("docker", "network_mode "+mode))
 		}
 	case mode == "host" || !attached:
-		label := "red del host"
+		label := "host network"
 		if mode != "host" {
 			label = ""
 		}
 		b.edge("runs", mf.id, r.id, label, b.src("docker", c.Name))
 	}
 	if isVPNImage(c.Image) && c.State == "running" && b.usedAsNetwork(r) {
-		b.inferred("vpn", r.id, "internet", "túnel VPN", 0.9,
-			"La imagen "+shortImage(c.Image)+" es un cliente VPN y otros contenedores usan su red: su tráfico sale a internet por el túnel.",
-			b.src("rule", "imagen "+shortImage(c.Image)))
+		b.inferred("vpn", r.id, "internet", "VPN tunnel", 0.9,
+			"The image "+shortImage(c.Image)+" is a VPN client and other containers use its network: their traffic leaves to the internet through the tunnel.",
+			b.src("rule", "image "+shortImage(c.Image)))
 	}
 	// depends_on: "svc:condition:restart,…" (Compose v2 label).
 	if dep := c.Labels["com.docker.compose.depends_on"]; dep != "" {
@@ -705,17 +708,17 @@ func (b *builder) units(ms []*mfacts) {
 			}
 			n := b.node(Node{ID: unitNode(mid, u.Name), Kind: "unit", Layer: "workload", Label: strings.TrimSuffix(u.Name, ".service"),
 				Sublabel: strp(u.Description), MachineID: &mid, Props: unitProps(u.Name, ports, b.egressProp(mid, "unit:"+u.Name)),
-				Sources: []Source{b.src("agent", u.Name+" en "+mf.m.Name)}, Link: strp(fmt.Sprintf("/machines/%d", mid))})
+				Sources: []Source{b.src("agent", "unit "+u.Name+" on "+mf.m.Name)}, Link: strp(fmt.Sprintf("/machines/%d", mid))})
 			switch u.ActiveState {
 			case "active", "reloading":
 				n.Status = "up"
 			case "failed":
-				n.Status, n.StatusText = "down", strp("La unidad ha fallado")
+				n.Status, n.StatusText = "down", strp("The unit has failed")
 			case "inactive":
 				n.Status = "off"
 			}
 			if mf.off {
-				n.Status, n.StatusText = "unknown", strp("La máquina está apagada: es el último estado conocido")
+				n.Status, n.StatusText = "unknown", strp("The machine is off: this is the last known state")
 			}
 			b.edge("runs", mf.id, n.ID, "", b.src("agent", u.Name))
 			b.zone(fmt.Sprintf("machine:%d", mid), mf.m.Name, "fact", n.ID)
@@ -802,7 +805,7 @@ func upstreamPort(up string) string {
 // resolve finds what a reverse_proxy upstream points at.
 func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
 	if strings.TrimSpace(up) == "" {
-		return "", "La ruta no reenvía a ningún servicio (no tiene reverse_proxy)"
+		return "", "The route does not forward to any service (it has no reverse_proxy)"
 	}
 	raw := up
 	if !strings.Contains(raw, "://") {
@@ -810,7 +813,7 @@ func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" {
-		return "", "No entiendo el destino «" + up + "»"
+		return "", "Can't understand the destination '" + up + "'"
 	}
 	host := strings.ToLower(u.Hostname())
 	port := u.Port()
@@ -892,7 +895,7 @@ func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
 			}
 		}
 	}
-	return "", "No encuentro «" + up + "» entre los contenedores, las máquinas ni los dispositivos"
+	return "", "Can't find '" + up + "' among the containers, machines or devices"
 }
 
 // --- Inicio services ---
@@ -936,7 +939,7 @@ func (b *builder) services(ms []*mfacts) {
 		}
 		if target == "" {
 			n := b.node(Node{ID: fmt.Sprintf("svc:%d", s.ID), Kind: "service", Layer: "route", Label: s.Name, Sublabel: strp(host),
-				Props: map[string]any{"url": s.URL, "serviceId": s.ID}, Sources: []Source{b.src("inicio", fmt.Sprintf("service:%d", s.ID))}})
+				Props: map[string]any{"url": s.URL, "serviceId": s.ID}, Sources: []Source{b.src("home", fmt.Sprintf("service:%d", s.ID))}})
 			if s.MonitorID != nil {
 				n.Props["monitorId"] = *s.MonitorID
 				n.Link = strp(fmt.Sprintf("/uptime/%d", *s.MonitorID))
@@ -949,14 +952,14 @@ func (b *builder) services(ms []*mfacts) {
 			for _, d := range b.f.Devices {
 				if d.IP == host || strings.EqualFold(d.Hostname, host) {
 					if b.nodes[devNode(d.MAC)] != nil {
-						b.edge("routes_to", n.ID, devNode(d.MAC), "", b.src("inicio", s.URL))
+						b.edge("routes_to", n.ID, devNode(d.MAC), "", b.src("home", s.URL))
 					}
 				}
 			}
 			for _, mf := range ms {
 				for _, nm := range mf.names {
 					if nm == host {
-						b.edge("routes_to", n.ID, mf.id, "", b.src("inicio", s.URL))
+						b.edge("routes_to", n.ID, mf.id, "", b.src("home", s.URL))
 					}
 				}
 			}
@@ -968,7 +971,7 @@ func (b *builder) services(ms []*mfacts) {
 		if s.Icon != "" {
 			n.Props["icon"] = s.Icon
 		}
-		n.Sources = append(n.Sources, b.src("inicio", fmt.Sprintf("service:%d", s.ID)))
+		n.Sources = append(n.Sources, b.src("home", fmt.Sprintf("service:%d", s.ID)))
 		if mon != nil && n.Kind == "route" {
 			n.Props["monitorId"] = mon.ID
 			n.Status = monitorStatus(mon.Status)

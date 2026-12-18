@@ -8,7 +8,7 @@ import (
 )
 
 // Place says where the thing a monitor watches lives, so the uptime list can
-// group monitors by app and by machine. Zero values mean «not known»: an HTTP
+// group monitors by app and by machine. Zero values mean "not known": an HTTP
 // check of an outside site has no machine and no app.
 type Place struct {
 	MachineID int64  `json:"machineId,omitempty"`
@@ -18,7 +18,7 @@ type Place struct {
 // MonitorPlaces finds the machine and app of each monitor: through the
 // container it watches, or through the container of the service it checks.
 // dockerRefs maps a docker service's id to its discovery ref
-// («project/service», or the container name without compose), which finds
+// ("project/service", or the container name without compose), which finds
 // the container when no container monitor carries the service id.
 func (f *Fleet) MonitorPlaces(views []uptime.View, dockerRefs map[int64]string) map[int64]Place {
 	local := f.LocalID()
@@ -90,8 +90,8 @@ func appKey(c ContainerView) string {
 	return c.Name
 }
 
-// prefixKey returns the existing key that name extends («gitea» for
-// «gitea-runner»), or "".
+// prefixKey returns the existing key that name extends ("gitea" for
+// "gitea-runner"), or "".
 func prefixKey(name string, keys map[string]int) string {
 	best := ""
 	for k := range keys {

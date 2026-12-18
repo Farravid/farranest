@@ -134,7 +134,7 @@ func (j *Jobs) taskRun(t task) agentproto.JobRun {
 		r.Result = "running"
 		return r
 	case t.running:
-		r.Result, r.Message = "failed", "No llegó a terminar: el proceso ya no existe"
+		r.Result, r.Message = "failed", "It did not finish: the process no longer exists"
 		return r
 	}
 	r.End = t.end.UnixMilli()
@@ -199,15 +199,15 @@ func (j *Jobs) pveJobs(now time.Time) []agentproto.Job {
 		}
 		jb := by[key]
 		if jb == nil {
-			title := "Copia de varias VM (vzdump)"
+			title := "Backup of several VMs (vzdump)"
 			if t.id != "" {
-				title = "Copia de la VM " + t.id + " (vzdump)"
+				title = fmt.Sprintf("Backup of VM %s (vzdump)", t.id)
 			}
 			jb = &agentproto.Job{ID: "vzdump:" + key, Kind: "backup", Source: "pve", Tool: "vzdump", Title: title, Runs: []agentproto.JobRun{}}
 			if s, ok := vzdumpSection(cfg, t.id); ok {
 				jb.Schedule = s.kv["schedule"]
 				if st := s.kv["storage"]; st != "" && t.id != "" {
-					jb.Title = "Copia de la VM " + t.id + " a " + st + " (vzdump)"
+					jb.Title = fmt.Sprintf("Backup of VM %s to %s (vzdump)", t.id, st)
 				}
 			}
 			by[key] = jb
@@ -245,9 +245,9 @@ func vzdumpSection(cfg []section, id string) (section, bool) {
 }
 
 var pbsJobTitles = map[string]string{
-	"garbage_collection": "Limpieza (GC) de %s",
-	"prunejob":           "Poda de %s",
-	"verificationjob":    "Verificación de %s",
+	"garbage_collection": "Garbage collection of %s",
+	"prunejob":           "Prune of %s",
+	"verificationjob":    "Verification of %s",
 }
 
 // pbs reads the datastores and the jobs that keep them: garbage collection,

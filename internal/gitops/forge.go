@@ -39,15 +39,15 @@ type PR struct {
 }
 
 var (
-	ErrNotFound     = errors.New("no existe en el repositorio")
-	ErrConflict     = errors.New("el fichero ha cambiado desde que se leyó")
-	ErrBranchExists = errors.New("la rama ya existe")
+	ErrNotFound     = errors.New("it does not exist in the repository")
+	ErrConflict     = errors.New("the file changed since it was read")
+	ErrBranchExists = errors.New("the branch already exists")
 )
 
 // ErrNotMergeable: the pull request exists but the forge refused to merge it
 // (conflict, failing checks, protected branch). It stays open for a person;
 // the returned Change still describes it.
-var ErrNotMergeable = errors.New("El servidor git no deja fusionar el PR: queda abierto para que lo revise una persona")
+var ErrNotMergeable = errors.New("The git server will not merge the PR: it stays open for a person to review")
 
 // APIError is a non-2xx answer from the forge.
 type APIError struct {
@@ -56,7 +56,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("El servidor git respondió %d: %s", e.Status, e.Message)
+	return fmt.Sprintf("The git server answered %d: %s", e.Status, e.Message)
 }
 
 // HTTPStatus lets upd.Transient tell a 5xx/429 from a refusal.

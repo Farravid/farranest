@@ -13,20 +13,20 @@ import (
 )
 
 func TestRuleReview(t *testing.T) {
-	if r := ruleReview("antes", "- proxmox-kernel-7.1 → 7.1.2 [delicado]\n"); r.Verdict != "ok" || !strings.Contains(r.Text, "1 paquetes delicados") {
+	if r := ruleReview("antes", "- proxmox-kernel-7.1 → 7.1.2 [risky]\n"); r.Verdict != "ok" || !strings.Contains(r.Text, "1 risky packages") {
 		t.Fatalf("antes: %+v", r)
 	}
-	if r := ruleReview("despues", "resultado ok.\nMonitores caídos desde que empezó la ejecución hasta 30 min después: 0.\n"); r.Verdict != "ok" {
+	if r := ruleReview("despues", "result ok.\nMonitors that went down from the start of the run until 30 min after: 0.\n"); r.Verdict != "ok" {
 		t.Fatalf("clean: %+v", r)
 	}
-	if r := ruleReview("despues", "resultado ok.\nMonitores caídos desde que empezó la ejecución hasta 30 min después: 2.\n"); r.Verdict != "problema" {
+	if r := ruleReview("despues", "result ok.\nMonitors that went down from the start of the run until 30 min after: 2.\n"); r.Verdict != "problema" {
 		t.Fatalf("monitors fell: %+v", r)
 	}
-	if r := ruleReview("despues", "resultado failed.\n"); r.Verdict != "problema" {
+	if r := ruleReview("despues", "result failed.\n"); r.Verdict != "problema" {
 		t.Fatalf("failed: %+v", r)
 	}
 	// unattended-upgrades can log a failed package and still exit 0.
-	apt := "resultado ok.\napt en atlas: 1 actualizados, 0 nuevos, 0 quitados (unattended-upgrade). Error: \"Sub-process /usr/bin/dpkg returned an error code (1)\".\nMonitores caídos desde que empezó la ejecución hasta 30 min después: 0.\n"
+	apt := "result ok.\napt on atlas: 1 upgraded, 0 installed, 0 removed (unattended-upgrade). Error: \"Sub-process /usr/bin/dpkg returned an error code (1)\".\nMonitors that went down from the start of the run until 30 min after: 0.\n"
 	if r := ruleReview("despues", apt); r.Verdict != "problema" || !strings.Contains(r.Text, "apt") {
 		t.Fatalf("apt error: %+v", r)
 	}
@@ -44,19 +44,19 @@ func TestReviewUpdatesWithAIAndMonitor(t *testing.T) {
 	start := c.now().Add(-time.Hour)
 	run := agentproto.JobRun{ID: "inv1", Start: start.UnixMilli(), End: start.Add(10 * time.Minute).UnixMilli(), Result: "ok"}
 	next := c.now().Add(time.Hour).UnixMilli()
-	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "systemd:upgrade-host.service", Kind: "update", Source: "systemd", Title: "Actualizar el host",
+	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "systemd:upgrade-host.service", Kind: "update", Source: "systemd", Title: "Update the host",
 		Unit: "upgrade-host.service", Next: next, Runs: []agentproto.JobRun{run}}}})
 
 	var asked []string
 	f.Agents = perfiles.Func(func(ctx context.Context, system, user string) (string, error) {
 		asked = append(asked, user)
-		if strings.HasPrefix(user, "Fase: antes") {
-			return `Claro: {"verdict":"revisar","text":"Proxmox pasa de la 9 a la 10: conviene estar delante."}`, nil
+		if strings.HasPrefix(user, "Phase: antes") {
+			return `Sure: {"verdict":"revisar","text":"Proxmox goes from 9 to 10: be there for it."}`, nil
 		}
-		return "no sé", nil // unusable answer: falls back to rules
+		return "no idea", nil // unusable answer: falls back to rules
 	})
 	f.reviewUpdates(ctx)
-	if len(asked) != 2 || !strings.Contains(asked[0]+asked[1], "pve-manager 9.2.27 → 10.0.1 (Proxmox) [delicado]") {
+	if len(asked) != 2 || !strings.Contains(asked[0]+asked[1], "pve-manager 9.2.27 → 10.0.1 (Proxmox) [risky]") {
 		t.Fatalf("the AI should see the pending packages: %q", asked)
 	}
 	jv, _ := f.Job(ctx, f.Jobs("update")[0].ID, 30*24*time.Hour)
@@ -80,20 +80,20 @@ func TestReviewUpdatesWithAIAndMonitor(t *testing.T) {
 	if len(asked) != 2 {
 		t.Fatalf("reviewed twice: %d", len(asked))
 	}
-	// «revisar» for the next run degrades the job's monitor.
+	// "revisar" for the next run degrades the job's monitor.
 	var mon uptime.View
 	for _, v := range f.Engine.Views() {
 		if v.Type == "job" && v.MachineID == id {
 			mon = v
 		}
 	}
-	if o := f.probeJob(mon.Config); o.Outcome != uptime.OutcomeDegraded || !strings.Contains(o.Message, "Proxmox pasa de la 9 a la 10") {
+	if o := f.probeJob(mon.Config); o.Outcome != uptime.OutcomeDegraded || !strings.Contains(o.Message, "Proxmox goes from 9 to 10") {
 		t.Fatalf("monitor: %s %s", o.Outcome, o.Message)
 	}
 
 	// Without AI, rules.
-	f.Agents = perfiles.Func(func(context.Context, string, string) (string, error) { return "", errors.New("IA apagada") })
-	if r := f.judge(ctx, "antes", "nada", perfiles.Call{}); r.By != "reglas" {
+	f.Agents = perfiles.Func(func(context.Context, string, string) (string, error) { return "", errors.New("AI is off") })
+	if r := f.judge(ctx, "antes", "nothing", perfiles.Call{}); r.By != "reglas" {
 		t.Fatalf("no AI: %+v", r)
 	}
 }

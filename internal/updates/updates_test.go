@@ -418,7 +418,7 @@ func TestHomeBuiltImagesArePinned(t *testing.T) {
 	m.Check(ctx)
 	for _, id := range []string{"1:invoices", "1:chat-bot"} {
 		it, _, _ := m.Item(ctx, id)
-		if it.State != StPinned || it.Error != nil || !strings.Contains(it.Strategy.Reason, "construida") {
+		if it.State != StPinned || it.Error != nil || !strings.Contains(it.Strategy.Reason, "built on this machine") {
 			t.Errorf("%s: %s %v %q", id, it.State, it.Error, it.Strategy.Reason)
 		}
 	}
@@ -587,7 +587,7 @@ func TestMajorReadsTheNotesOfTheMajorItCrosses(t *testing.T) {
 }
 
 // A major that waits for a person doesn't stop the current major's versions:
-// it is shown held, with its own «¿Actualizar?», and the patch goes alone.
+// it is shown held, with its own "Update?", and the patch goes alone.
 func TestHeldMajorLetsTheCurrentMajorGoOn(t *testing.T) {
 	w := newWorld()
 	w.add(gitTarget("1:app", "acme/app:1.2.3"))
@@ -598,7 +598,7 @@ func TestHeldMajorLetsTheCurrentMajorGoOn(t *testing.T) {
 	ctx := context.Background()
 	m.Check(ctx)
 	it, _, _ := m.Item(ctx, "1:app")
-	if it.Available == nil || it.Available.Tag != "1.2.4" || it.Beyond == nil || it.Beyond.Tag != "2.0.0" || !strings.Contains(it.Beyond.Held, "no ha leído") {
+	if it.Available == nil || it.Available.Tag != "1.2.4" || it.Beyond == nil || it.Beyond.Tag != "2.0.0" || !strings.Contains(it.Beyond.Held, "has not read") {
 		t.Fatalf("%+v %+v %s", it.Available, it.Beyond, it.State)
 	}
 	items, _ := m.Review.List(ctx, false)
@@ -773,7 +773,7 @@ func TestGitOpsCommitSucceeds(t *testing.T) {
 	}
 }
 
-// Unreadable logs don't fail the update, but verify must not claim «sin errores».
+// Unreadable logs don't fail the update, but verify must not claim "no errors".
 func TestVerifySaysWhenLogsAreUnreadable(t *testing.T) {
 	w := newWorld()
 	w.logsErr = errors.New("docker logs: 403 Forbidden")
@@ -790,7 +790,7 @@ func TestVerifySaysWhenLogsAreUnreadable(t *testing.T) {
 			verify = st.Message
 		}
 	}
-	if !strings.Contains(verify, "no se pudieron leer") {
+	if !strings.Contains(verify, "could not be read") {
 		t.Errorf("verify: %q", verify)
 	}
 }
@@ -839,7 +839,7 @@ func TestNeverDeploysRevertsCommit(t *testing.T) {
 	m, _ := setup(t, w, func(s *settings.Updates) { s.MinAgeDays = 0 })
 	m.Check(context.Background())
 	run := waitRun(t, m, mustRuns(t, m)[0].ID)
-	if run.State != RReverted || w.reverts != 1 || !strings.Contains(*run.Diagnosis, "no llegó a desplegarse") {
+	if run.State != RReverted || w.reverts != 1 || !strings.Contains(*run.Diagnosis, "was not deployed") {
 		t.Fatalf("%+v %v", run, *run.Diagnosis)
 	}
 }
@@ -940,7 +940,7 @@ func TestInPlaceDigestAndRollbackOnErrors(t *testing.T) {
 	if fmt.Sprint(w.pulls) != "[acme/web:latest@sha256:new]" {
 		t.Fatalf("pulls %v", w.pulls)
 	}
-	// «Revertir a esta versión» goes back to the old digest of the same tag.
+	// "Revert to this version" goes back to the old digest of the same tag.
 	for !m.Idle() { // the run's end re-checks the container
 		time.Sleep(3 * time.Millisecond)
 	}
@@ -1052,7 +1052,7 @@ func TestRevertToVersion(t *testing.T) {
 		t.Fatalf("%+v", back)
 	}
 	back = waitRun(t, m, back.ID)
-	if back.State != RSucceeded || !strings.Contains(w.commits[1], "vuelve app a 1.2.3") {
+	if back.State != RSucceeded || !strings.Contains(w.commits[1], "roll app back to 1.2.3") {
 		t.Fatalf("%+v %v", back, w.commits)
 	}
 }
@@ -1125,7 +1125,7 @@ func TestGitPushFailure(t *testing.T) {
 	}{
 		{"timeout", fmt.Errorf("push: %w", context.DeadlineExceeded), true},
 		{"500", &gitops.APIError{Status: 500, Message: "boom"}, true},
-		{"403", &gitops.APIError{Status: 403, Message: "token sin permiso de escritura"}, false},
+		{"403", &gitops.APIError{Status: 403, Message: "token without write permission"}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld()

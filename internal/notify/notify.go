@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/settings"
 )
@@ -189,7 +190,7 @@ func check(resp *http.Response, err error) error {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
-		return fmt.Errorf("respuesta %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+		return fmt.Errorf("response %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 	return nil
 }
@@ -217,16 +218,16 @@ func (d *Dispatcher) destinations() []outbound.Destination {
 	n := d.Settings.Get().Notifications
 	var out []outbound.Destination
 	if n.Ntfy.Server != "" && n.Ntfy.Topic != "" {
-		out = append(out, outbound.Destination{ID: "ntfy", Destination: outbound.Host(n.Ntfy.Server), Purpose: "Enviar avisos por ntfy", Module: "uptime", Enabled: n.Ntfy.Enabled, URL: n.Ntfy.Server})
+		out = append(out, outbound.Destination{ID: "ntfy", Destination: outbound.Host(n.Ntfy.Server), Purpose: "Send notices through ntfy", Module: "uptime", Enabled: n.Ntfy.Enabled, URL: n.Ntfy.Server})
 	}
 	if n.Webhook.URL != "" {
-		out = append(out, outbound.Destination{ID: "webhook", Destination: outbound.Host(n.Webhook.URL), Purpose: "Enviar avisos al webhook", Module: "uptime", Enabled: n.Webhook.Enabled, URL: n.Webhook.URL})
+		out = append(out, outbound.Destination{ID: "webhook", Destination: outbound.Host(n.Webhook.URL), Purpose: "Send notices to the webhook", Module: "uptime", Enabled: n.Webhook.Enabled, URL: n.Webhook.URL})
 	}
 	if n.Heartbeat.URL != "" {
-		out = append(out, outbound.Destination{ID: "heartbeat", Destination: outbound.Host(n.Heartbeat.URL), Purpose: "Latido de Farranest para saber si deja de funcionar", Module: "uptime", Optional: true, Enabled: n.Heartbeat.Enabled, URL: n.Heartbeat.URL})
+		out = append(out, outbound.Destination{ID: "heartbeat", Destination: outbound.Host(n.Heartbeat.URL), Purpose: "Farranest heartbeat, to know if it stops working", Module: "uptime", Optional: true, Enabled: n.Heartbeat.Enabled, URL: n.Heartbeat.URL})
 	}
 	for _, sh := range n.Shoutrrr {
-		out = append(out, outbound.Destination{ID: "shoutrrr:" + sh.ID, Destination: ShoutrrrScheme(d.Settings.Reveal(sh.URL)), Purpose: "Enviar avisos por " + sh.Name, Module: "uptime", Enabled: sh.Enabled})
+		out = append(out, outbound.Destination{ID: "shoutrrr:" + sh.ID, Destination: ShoutrrrScheme(d.Settings.Reveal(sh.URL)), Purpose: "Send notices through " + sh.Name, Module: "uptime", Enabled: sh.Enabled})
 	}
 	return out
 }
@@ -272,6 +273,8 @@ func (d *Dispatcher) Send(n Notification) {
 	if d.Decorate != nil {
 		d.Decorate(&n)
 	}
+	lang := d.Settings.Get().General.Lang()
+	n.Title, n.Message = l10n.Translate(lang, n.Title), l10n.Translate(lang, n.Message)
 	select {
 	case d.queue <- n:
 	default:
@@ -351,7 +354,7 @@ func (d *Dispatcher) Test(ctx context.Context, channel string) error {
 	if d.Demo {
 		return nil
 	}
-	return chs[0].Send(ctx, Notification{Kind: "test", Title: "Prueba de Farranest", Message: "Si lees esto, los avisos funcionan.", Severity: SeverityInfo, Tags: []string{"white_check_mark"}, At: time.Now()})
+	return chs[0].Send(ctx, Notification{Kind: "test", Title: "Farranest test", Message: "If you read this, notices work.", Severity: SeverityInfo, Tags: []string{"white_check_mark"}, At: time.Now()})
 }
 
 // RunHeartbeat pings the external push URL so the person learns if Farranest dies.

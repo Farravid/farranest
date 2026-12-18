@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strconv"
@@ -62,16 +63,16 @@ func (s *Server) setupAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Username = strings.TrimSpace(body.Username)
 	if body.Username == "" || len(body.Username) > maxUsername {
-		writeErr(w, 400, "invalid_username", "Escribe un nombre de usuario")
+		writeErr(w, 400, "invalid_username", "Enter a username")
 		return
 	}
 	u, err := s.Auth.CreateFirstAdmin(r.Context(), body.Username, body.Password, body.Language)
 	switch {
 	case errors.Is(err, auth.ErrSetupDone):
-		writeErr(w, 409, "setup_done", "La cuenta de administración ya existe")
+		writeErr(w, 409, "setup_done", "The admin account already exists")
 		return
 	case errors.Is(err, auth.ErrWeakPassword):
-		writeErr(w, 400, "weak_password", "La contraseña necesita al menos 10 caracteres y no puede ser el nombre de usuario")
+		writeErr(w, 400, "weak_password", "The password needs at least 10 characters and cannot be the username")
 		return
 	case err != nil:
 		writeErr(w, 500, "internal", err.Error())
@@ -83,19 +84,19 @@ func (s *Server) setupAdmin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(r.Context(), u.Username, "setup.admin", "user:"+u.Username, "Cuenta de administración creada", nil)
+	s.Audit.Record(r.Context(), u.Username, "setup.admin", "user:"+u.Username, "Admin account created", nil)
 	writeJSON(w, 201, map[string]any{"user": u, "csrf": csrf})
 }
 
 func (s *Server) setupComplete(w http.ResponseWriter, r *http.Request, c *req) {
 	s.Settings.Update(r.Context(), func(a *settings.All) error { a.Setup.Completed = true; return nil })
-	s.Audit.Record(r.Context(), c.actor(), "setup.complete", "", "Asistente de primer arranque terminado", nil)
+	s.Audit.Record(r.Context(), c.actor(), "setup.complete", "", "First-run wizard finished", nil)
 	w.WriteHeader(204)
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !s.setupDone(r.Context()) {
-		writeErr(w, 409, "setup_required", "Falta crear la cuenta de administración")
+		writeErr(w, 409, "setup_required", "The admin account has not been created yet")
 		return
 	}
 	var body struct{ Username, Password, TOTP string }
@@ -105,7 +106,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	// No account has a longer name (setup and usersCreate refuse it); without
 	// this cap each attempt would keep a key of up to 1 MiB in the limiter.
 	if len(strings.TrimSpace(body.Username)) > maxUsername {
-		writeErr(w, 401, "invalid_credentials", "Usuario o contraseña incorrectos")
+		writeErr(w, 401, "invalid_credentials", "Wrong username or password")
 		return
 	}
 	ip := s.clientIP(r)
@@ -115,14 +116,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &rl):
 		secs := int(rl.RetryAfter.Seconds()) + 1
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		writeJSON(w, 429, map[string]any{"error": "rate_limited", "message": "Demasiados intentos. Espera un poco antes de volver a probar.", "retryAfter": secs})
+		writeJSON(w, 429, map[string]any{"error": "rate_limited", "message": "Too many attempts. Wait a bit before trying again.", "retryAfter": secs})
 		return
 	case errors.Is(err, auth.ErrTOTPRequired):
-		writeErr(w, 401, "totp_required", "Escribe el código de tu aplicación de autenticación")
+		writeErr(w, 401, "totp_required", "Enter the code from your authenticator app")
 		return
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		s.Log.Warn("login failed", "user", body.Username, "ip", ip)
-		writeErr(w, 401, "invalid_credentials", "Usuario o contraseña incorrectos")
+		writeErr(w, 401, "invalid_credentials", "Wrong username or password")
 		return
 	case err != nil:
 		writeErr(w, 500, "internal", err.Error())
@@ -133,7 +134,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(r.Context(), u.Username, "auth.login", "", "Inicio de sesión desde "+ip, nil)
+	s.Audit.Record(r.Context(), u.Username, "auth.login", "", fmt.Sprintf("Signed in from %s", ip), nil)
 	writeJSON(w, 200, map[string]any{"user": u, "csrf": csrf})
 }
 
@@ -156,7 +157,7 @@ func (s *Server) oidcConfig() auth.OIDCConfig {
 func (s *Server) oidcStart(w http.ResponseWriter, r *http.Request) {
 	st := s.Settings.Get()
 	if !st.Auth.OIDC.Enabled || st.General.PublicURL == "" {
-		writeErr(w, 404, "oidc_disabled", "El inicio de sesión con OIDC no está activado (requiere la URL pública)")
+		writeErr(w, 404, "oidc_disabled", "OIDC sign-in is not enabled (it needs the public URL)")
 		return
 	}
 	s.Out.Touch("oidc")
@@ -181,7 +182,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/#/login?error=oidc", http.StatusFound)
 		return
 	}
-	s.Audit.Record(r.Context(), u.Username, "auth.login", "", "Inicio de sesión con OIDC", nil)
+	s.Audit.Record(r.Context(), u.Username, "auth.login", "", "Signed in with OIDC", nil)
 	http.Redirect(w, r, "/#/", http.StatusFound)
 }
 
@@ -209,13 +210,13 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request, c *req)
 	err := s.Auth.ChangePassword(r.Context(), c.User.ID, c.SessionID, body.Current, body.Next)
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
-		writeErr(w, 400, "invalid_credentials", "La contraseña actual no es correcta")
+		writeErr(w, 400, "invalid_credentials", "The current password is not correct")
 	case errors.Is(err, auth.ErrWeakPassword):
-		writeErr(w, 400, "weak_password", "La contraseña necesita al menos 10 caracteres")
+		writeErr(w, 400, "weak_password", "The password needs at least 10 characters")
 	case err != nil:
 		writeErr(w, 500, "internal", err.Error())
 	default:
-		s.Audit.Record(r.Context(), c.actor(), "account.password", "user:"+c.User.Username, "Contraseña cambiada; se cerraron las demás sesiones", nil)
+		s.Audit.Record(r.Context(), c.actor(), "account.password", "user:"+c.User.Username, "Password changed; the other sessions were closed", nil)
 		w.WriteHeader(204)
 	}
 }
@@ -235,10 +236,10 @@ func (s *Server) totpConfirm(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if err := s.Auth.ConfirmTOTP(r.Context(), c.User.ID, body.Code); err != nil {
-		writeErr(w, 400, "invalid_code", "El código no es correcto; comprueba la hora del móvil")
+		writeErr(w, 400, "invalid_code", "The code is not correct; check your phone's clock")
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "account.totp.enable", "user:"+c.User.Username, "Verificación en dos pasos activada", nil)
+	s.Audit.Record(r.Context(), c.actor(), "account.totp.enable", "user:"+c.User.Username, "Two-step verification enabled", nil)
 	w.WriteHeader(204)
 }
 
@@ -248,10 +249,10 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if err := s.Auth.DisableTOTP(r.Context(), c.User.ID, body.Password); err != nil {
-		writeErr(w, 400, "invalid_credentials", "La contraseña no es correcta")
+		writeErr(w, 400, "invalid_credentials", "The password is not correct")
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "account.totp.disable", "user:"+c.User.Username, "Verificación en dos pasos desactivada", nil)
+	s.Audit.Record(r.Context(), c.actor(), "account.totp.disable", "user:"+c.User.Username, "Two-step verification disabled", nil)
 	w.WriteHeader(204)
 }
 
@@ -276,7 +277,7 @@ func (s *Server) sessionRevoke(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	s.Auth.RevokeSession(r.Context(), c.User.ID, id)
-	s.Audit.Record(r.Context(), c.actor(), "account.session.revoke", "session:"+strconv.FormatInt(id, 10), "Sesión cerrada a distancia", nil)
+	s.Audit.Record(r.Context(), c.actor(), "account.session.revoke", "session:"+strconv.FormatInt(id, 10), "Session closed remotely", nil)
 	w.WriteHeader(204)
 }
 
@@ -299,7 +300,7 @@ func (s *Server) usersCreate(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if name := strings.TrimSpace(body.Username); name == "" || len(name) > maxUsername {
-		writeErr(w, 400, "invalid_username", "Escribe un nombre de usuario de hasta 64 caracteres")
+		writeErr(w, 400, "invalid_username", "Enter a username of up to 64 characters")
 		return
 	}
 	u, err := s.Auth.CreateUser(r.Context(), strings.TrimSpace(body.Username), body.Password, body.Role, body.Scopes, body.AllowRestartWithDestructive)
@@ -307,20 +308,20 @@ func (s *Server) usersCreate(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 400, err.Error(), scopeErrMessage(err))
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "user.create", "user:"+u.Username, "Usuario "+u.Username+" creado ("+strings.Join(u.Scopes, ", ")+")", nil)
+	s.Audit.Record(r.Context(), c.actor(), "user.create", "user:"+u.Username, fmt.Sprintf("User %s created (%s)", u.Username, strings.Join(u.Scopes, ", ")), nil)
 	writeJSON(w, 201, u)
 }
 
 func scopeErrMessage(err error) string {
 	switch {
 	case errors.Is(err, auth.ErrRestartDestructiveTogether):
-		return "«restart» y «destructive» no van juntos salvo que lo confirmes con allowRestartWithDestructive"
+		return "\"restart\" and \"destructive\" do not go together unless you confirm with allowRestartWithDestructive"
 	case errors.Is(err, auth.ErrUnknownScope):
-		return "Permisos válidos: read, logs, restart, update, destructive, admin"
+		return "Valid permissions: read, logs, restart, update, destructive, admin"
 	case errors.Is(err, auth.ErrNoScopes):
-		return "Elige al menos un permiso"
+		return "Choose at least one permission"
 	case errors.Is(err, auth.ErrWeakPassword):
-		return "La contraseña necesita al menos 10 caracteres y no puede ser el nombre de usuario"
+		return "The password needs at least 10 characters and cannot be the username"
 	}
 	return ""
 }
@@ -328,13 +329,13 @@ func scopeErrMessage(err error) string {
 func (s *Server) usersDelete(w http.ResponseWriter, r *http.Request, c *req) {
 	id, ok := pathID(r)
 	if !ok || (c.User != nil && id == c.User.ID) {
-		writeErr(w, 400, "cannot_delete_self", "No puedes borrar tu propia cuenta")
+		writeErr(w, 400, "cannot_delete_self", "You cannot delete your own account")
 		return
 	}
 	var admins int
 	s.Store.DB.QueryRowContext(r.Context(), `SELECT count(*) FROM users WHERE scopes LIKE '%"admin"%' AND id<>?`, id).Scan(&admins)
 	if admins == 0 {
-		writeErr(w, 400, "last_admin", "Debe quedar al menos una cuenta de administración")
+		writeErr(w, 400, "last_admin", "At least one admin account must remain")
 		return
 	}
 	u, err := s.Auth.UserByID(r.Context(), id)
@@ -343,6 +344,6 @@ func (s *Server) usersDelete(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	s.Store.DB.ExecContext(r.Context(), `DELETE FROM users WHERE id=?`, id)
-	s.Audit.Record(r.Context(), c.actor(), "user.delete", "user:"+u.Username, "Usuario "+u.Username+" borrado", nil)
+	s.Audit.Record(r.Context(), c.actor(), "user.delete", "user:"+u.Username, fmt.Sprintf("User %s deleted", u.Username), nil)
 	w.WriteHeader(204)
 }

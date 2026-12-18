@@ -44,7 +44,7 @@ func NewGitHub(baseURL, token string, hc *http.Client) Forge {
 
 func (g *github) api(ctx context.Context, method, p, accept string, body, out any) error {
 	if g.base == "" {
-		return errors.New("falta la dirección de la API de GitHub en Ajustes → Actualizaciones")
+		return errors.New("the GitHub API address is missing in Settings → Updates")
 	}
 	var rd io.Reader
 	if body != nil {
@@ -90,7 +90,7 @@ func (g *github) Read(ctx context.Context, repo, ref, file string) ([]byte, stri
 	}
 	b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(ct.Content, "\n", ""))
 	if err != nil {
-		return nil, "", fmt.Errorf("contenido de %s ilegible: %w", file, err)
+		return nil, "", fmt.Errorf("content of %s is unreadable: %w", file, err)
 	}
 	return b, ct.SHA, nil
 }
@@ -111,7 +111,7 @@ func (g *github) Commit(ctx context.Context, repo, branch, msg string, author Id
 	}
 	switch len(files) {
 	case 0:
-		return Commit{}, errors.New("no hay ficheros que cambiar")
+		return Commit{}, errors.New("there are no files to change")
 	case 1:
 		return g.commitOne(ctx, r, branch, msg, author, files[0])
 	}
@@ -155,7 +155,7 @@ func (g *github) head(ctx context.Context, r, branch string) (string, error) {
 		return "", err
 	}
 	if ref.Object.SHA == "" {
-		return "", fmt.Errorf("GitHub no dio el último commit de %s", branch)
+		return "", fmt.Errorf("GitHub did not return the last commit of %s", branch)
 	}
 	return ref.Object.SHA, nil
 }

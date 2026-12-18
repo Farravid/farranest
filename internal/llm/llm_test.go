@@ -109,8 +109,8 @@ func TestAnthropicStreamTextAndTools(t *testing.T) {
 	},
 		"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{}}",
 		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
-		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Lo \"}}",
-		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"reinicio.\"}}",
+		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"I will \"}}",
+		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"restart it.\"}}",
 		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu1\",\"name\":\"restart_container\",\"input\":{}}}",
 		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"container\\\":\"}}",
 		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"1:jellyfin\\\"}\"}}",
@@ -124,7 +124,7 @@ func TestAnthropicStreamTextAndTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Text != "Lo reinicio." || len(out.Calls) != 1 || out.Calls[0].ID != "tu1" || string(out.Calls[0].Args) != `{"container":"1:jellyfin"}` {
+	if out.Text != "I will restart it." || len(out.Calls) != 1 || out.Calls[0].ID != "tu1" || string(out.Calls[0].Args) != `{"container":"1:jellyfin"}` {
 		t.Fatalf("out %+v", out)
 	}
 }

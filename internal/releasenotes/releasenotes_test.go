@@ -21,7 +21,7 @@ func TestGitHubVPrefixTokenAndCache(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]string{"html_url": "https://github.com/immich-app/immich/releases/tag/v2.3.1", "name": "v2.3.1", "body": "## Breaking\nMigración de la base"})
+		json.NewEncoder(w).Encode(map[string]string{"html_url": "https://github.com/immich-app/immich/releases/tag/v2.3.1", "name": "v2.3.1", "body": "## Breaking\nDatabase migration"})
 	}))
 	defer srv.Close()
 	now := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)

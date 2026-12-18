@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -82,7 +83,7 @@ func keepSecret(sealed string, given *string, oldURL, newURL, what, secret strin
 	if given != nil || sealed == "" || strings.TrimSpace(newURL) == "" || origin(oldURL) == origin(newURL) {
 		return nil
 	}
-	return &fieldErr{"secret_needed", "Has cambiado la dirección de " + what + ": vuelve a escribir " + secret + " (Farranest no envía el guardado a otro servidor)"}
+	return &fieldErr{"secret_needed", fmt.Sprintf("You changed the address of %s: enter %s again (Farranest does not send the saved one to another server)", what, secret)}
 }
 
 // origin is scheme://host:port, lower case: http and https count as different
@@ -103,16 +104,16 @@ func httpURL(u string, allowEmpty bool) bool {
 	return err == nil && (p.Scheme == "http" || p.Scheme == "https") && p.Host != ""
 }
 
-var sectionNames = map[string]string{
-	"general": "Ajustes generales", "weather": "Widget del tiempo",
-	"ai": "Asistente de IA", "auth": "Inicio de sesión", "docker": "Conexión con Docker", "airgap": "Modo aislado",
+var sectionSaved = map[string]string{
+	"general": "General settings: changes saved", "weather": "Weather widget: changes saved",
+	"ai": "AI assistant: changes saved", "auth": "Sign-in: changes saved", "docker": "Docker connection: changes saved", "airgap": "Airgap mode: changes saved",
 }
 
 func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 	section := r.PathValue("section")
-	label, ok := sectionNames[section]
+	saved, ok := sectionSaved[section]
 	if !ok {
-		writeErr(w, 404, "unknown_section", "Sección de ajustes desconocida")
+		writeErr(w, 404, "unknown_section", "Unknown settings section")
 		return
 	}
 	var raw json.RawMessage
@@ -128,11 +129,11 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 			}
 			a.General.PublicURL = strings.TrimRight(strings.TrimSpace(a.General.PublicURL), "/")
 			if !httpURL(a.General.PublicURL, true) {
-				return bad("invalid_url", "La URL pública debe empezar por http:// o https://")
+				return bad("invalid_url", "The public URL must start with http:// or https://")
 			}
 			if t := a.General.SelfCheckTarget; t != "" {
 				if _, _, err := net.SplitHostPort(t); err != nil {
-					return bad("invalid_target", "El destino de control tiene la forma host:puerto")
+					return bad("invalid_target", "The control target looks like host:port")
 				}
 			}
 		case "weather":
@@ -140,7 +141,7 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 				return err
 			}
 			if a.Weather.Latitude < -90 || a.Weather.Latitude > 90 || a.Weather.Longitude < -180 || a.Weather.Longitude > 180 {
-				return bad("invalid_coordinates", "Las coordenadas no son válidas")
+				return bad("invalid_coordinates", "The coordinates are not valid")
 			}
 			if a.Weather.Units != "imperial" {
 				a.Weather.Units = "metric"
@@ -159,7 +160,7 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 			}
 			if in.Default != nil {
 				if _, ok := a.AI.Conn(*in.Default); !ok {
-					return bad("unknown_connection", "No hay ninguna conexión de IA con ese id")
+					return bad("unknown_connection", "No AI connection has that id")
 				}
 				a.AI.Default = *in.Default
 			}
@@ -179,9 +180,9 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 			}
 			if in.OIDC != nil {
 				if in.OIDC.Enabled && (!httpURL(in.OIDC.Issuer, false) || in.OIDC.ClientID == "") {
-					return bad("invalid_oidc", "OIDC necesita el emisor (URL) y el client ID")
+					return bad("invalid_oidc", "OIDC needs the issuer (URL) and the client ID")
 				}
-				if err := keepSecret(a.Auth.OIDC.Secret, in.OIDC.Secret, a.Auth.OIDC.Issuer, in.OIDC.Issuer, "OIDC", "el secreto del cliente"); err != nil {
+				if err := keepSecret(a.Auth.OIDC.Secret, in.OIDC.Secret, a.Auth.OIDC.Issuer, in.OIDC.Issuer, "OIDC", "the client secret"); err != nil {
 					return err
 				}
 				a.Auth.OIDC.Enabled, a.Auth.OIDC.Issuer, a.Auth.OIDC.ClientID = in.OIDC.Enabled, in.OIDC.Issuer, in.OIDC.ClientID
@@ -191,7 +192,7 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 			}
 			if in.Proxy != nil {
 				if in.Proxy.Enabled && (net.ParseIP(in.Proxy.TrustedIP) == nil || in.Proxy.Header == "") {
-					return bad("invalid_proxy", "La cabecera de confianza necesita la IP exacta del proxy y el nombre de la cabecera")
+					return bad("invalid_proxy", "The trusted header needs the proxy's exact IP and the header name")
 				}
 				a.Auth.Proxy = *in.Proxy
 			}
@@ -201,7 +202,7 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 			}
 			e := a.Docker.Endpoint
 			if !strings.HasPrefix(e, "tcp://") && !strings.HasPrefix(e, "unix://") && !httpURL(e, false) {
-				return bad("invalid_endpoint", "La dirección de Docker tiene la forma tcp://socket-proxy:2375")
+				return bad("invalid_endpoint", "The Docker address looks like tcp://socket-proxy:2375")
 			}
 			a.Discovery.Docker.Endpoint = e
 		case "airgap":
@@ -224,7 +225,7 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 400, "bad_request", err.Error())
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "settings."+section, "settings:"+section, label+": cambios guardados", audit.NewUndo("settings.restore", prev))
+	s.Audit.Record(r.Context(), c.actor(), "settings."+section, "settings:"+section, saved, audit.NewUndo("settings.restore", prev))
 	s.Hub.Publish("settings", map[string]string{"section": section})
 	writeJSON(w, 200, publicSettings(s.Settings.Get()))
 }
@@ -273,9 +274,9 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 				srv = "https://ntfy.sh"
 			}
 			if !httpURL(srv, false) || (in.Ntfy.Enabled && strings.TrimSpace(in.Ntfy.Topic) == "") || !httpURL(in.Ntfy.ClickBaseURL, true) {
-				return &fieldErr{"invalid_ntfy", "ntfy necesita la dirección del servidor y un tema"}
+				return &fieldErr{"invalid_ntfy", "ntfy needs the server address and a topic"}
 			}
-			if err := keepSecret(n.Ntfy.Token, in.Ntfy.Token, n.Ntfy.Server, srv, "ntfy", "el token"); err != nil {
+			if err := keepSecret(n.Ntfy.Token, in.Ntfy.Token, n.Ntfy.Server, srv, "ntfy", "the token"); err != nil {
 				return err
 			}
 			n.Ntfy.Enabled, n.Ntfy.Server, n.Ntfy.Topic, n.Ntfy.ClickBaseURL = in.Ntfy.Enabled, srv, strings.TrimSpace(in.Ntfy.Topic), in.Ntfy.ClickBaseURL
@@ -285,9 +286,9 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 		}
 		if in.Webhook != nil {
 			if !httpURL(in.Webhook.URL, !in.Webhook.Enabled) {
-				return &fieldErr{"invalid_webhook", "El webhook necesita una URL http:// o https://"}
+				return &fieldErr{"invalid_webhook", "The webhook needs an http:// or https:// URL"}
 			}
-			if err := keepSecret(n.Webhook.Secret, in.Webhook.Secret, n.Webhook.URL, in.Webhook.URL, "el webhook", "el secreto"); err != nil {
+			if err := keepSecret(n.Webhook.Secret, in.Webhook.Secret, n.Webhook.URL, in.Webhook.URL, "the webhook", "the secret"); err != nil {
 				return err
 			}
 			n.Webhook.Enabled, n.Webhook.URL = in.Webhook.Enabled, in.Webhook.URL
@@ -303,7 +304,7 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 		}
 		if in.Heartbeat != nil {
 			if !httpURL(in.Heartbeat.URL, !in.Heartbeat.Enabled) {
-				return &fieldErr{"invalid_heartbeat", "El latido necesita una URL http:// o https://"}
+				return &fieldErr{"invalid_heartbeat", "The heartbeat needs an http:// or https:// URL"}
 			}
 			if in.Heartbeat.Interval < 30 {
 				in.Heartbeat.Interval = 60
@@ -323,7 +324,7 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 					c.ID = newShoutrrrID()
 				}
 				if c.Name == "" {
-					return &fieldErr{"invalid_shoutrrr", "Pon un nombre al canal"}
+					return &fieldErr{"invalid_shoutrrr", "Give the channel a name"}
 				}
 				if e.URL != nil || !known {
 					raw := ""
@@ -331,7 +332,7 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 						raw = strings.TrimSpace(*e.URL)
 					}
 					if err := notify.ValidateShoutrrrURL(raw); err != nil {
-						return &fieldErr{"invalid_shoutrrr", "La URL de " + c.Name + " no es válida: " + err.Error()}
+						return &fieldErr{"invalid_shoutrrr", fmt.Sprintf("The URL of %s is not valid: %s", c.Name, err.Error())}
 					}
 					if err := s.sealInto(&c.URL, &raw); err != nil {
 						return err
@@ -352,7 +353,7 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "settings.notifications", "settings:notifications", "Avisos: cambios guardados", audit.NewUndo("settings.restore", prev))
+	s.Audit.Record(r.Context(), c.actor(), "settings.notifications", "settings:notifications", "Notifications: changes saved", audit.NewUndo("settings.restore", prev))
 	s.Hub.Publish("settings", map[string]string{"section": "notifications"})
 	writeJSON(w, 200, publicNotifications(s.Settings, s.Settings.Get().Notifications))
 }
@@ -365,15 +366,15 @@ func (s *Server) notificationsTest(w http.ResponseWriter, r *http.Request, c *re
 		return
 	}
 	if in.Channel != "ntfy" && in.Channel != "webhook" && !strings.HasPrefix(in.Channel, "shoutrrr:") {
-		writeErr(w, 400, "invalid_channel", "Canal desconocido")
+		writeErr(w, 400, "invalid_channel", "Unknown channel")
 		return
 	}
 	if err := s.Notify.Test(r.Context(), in.Channel); err != nil {
 		if err.Error() == "not_configured" {
-			writeErr(w, 400, "not_configured", "Guarda primero la configuración de este canal")
+			writeErr(w, 400, "not_configured", "Save this channel's settings first")
 			return
 		}
-		writeErr(w, 502, "send_failed", "No se pudo enviar: "+err.Error())
+		writeErr(w, 502, "send_failed", fmt.Sprintf("Could not send: %s", err.Error()))
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"sent": true})
@@ -392,7 +393,7 @@ func (s *Server) providersPut(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	isProxy := slices.Contains(proxy.Kinds, proxy.Kind(kind))
 	if !isProxy && kind != "docker" && kind != "systemd" {
-		writeErr(w, 400, "unknown_provider", "Proveedor desconocido")
+		writeErr(w, 400, "unknown_provider", "Unknown provider")
 		return
 	}
 	// A person's choice wins over auto-enabling file-based providers.
@@ -427,7 +428,7 @@ func (s *Server) providersPut(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "discovery.provider", "provider:"+kind, "Descubrimiento con "+kind+": cambios guardados", audit.NewUndo("settings.restore", prev))
+	s.Audit.Record(r.Context(), c.actor(), "discovery.provider", "provider:"+kind, fmt.Sprintf("Discovery with %s: changes saved", kind), audit.NewUndo("settings.restore", prev))
 	s.Discovery.Trigger()
 	writeJSON(w, 200, s.Discovery.Status())
 }
@@ -439,9 +440,9 @@ func (s *Server) putProxy(d *settings.Discovery, kind proxy.Kind, enabled bool, 
 		endpoint = cur.Endpoint
 	}
 	if (kind == proxy.TraefikAPI || kind == proxy.NPM) && !httpURL(endpoint, !enabled) {
-		return &fieldErr{"invalid_endpoint", "Este proxy necesita una dirección http:// o https://"}
+		return &fieldErr{"invalid_endpoint", "This proxy needs an http:// or https:// address"}
 	}
-	if err := keepSecret(cur.Secret, secret, cur.Endpoint, endpoint, string(kind), "la contraseña"); err != nil {
+	if err := keepSecret(cur.Secret, secret, cur.Endpoint, endpoint, string(kind), "the password"); err != nil {
 		return err
 	}
 	next := settings.ProxyConf{Kind: string(kind), Enabled: enabled, Endpoint: endpoint, User: cur.User}
@@ -511,11 +512,11 @@ func (s *Server) auditUndo(w http.ResponseWriter, r *http.Request, c *req) {
 	err := s.Audit.Undo(r.Context(), id, c.actor())
 	switch {
 	case errors.Is(err, audit.ErrNotUndoable):
-		writeErr(w, 409, "not_undoable", "Esta acción no se puede deshacer o ya se deshizo")
+		writeErr(w, 409, "not_undoable", "This action cannot be undone or was already undone")
 	case errors.Is(err, audit.ErrSuperseded):
-		writeErr(w, 409, "superseded", "Hay cambios de ajustes más recientes: deshaz primero el último, de uno en uno")
+		writeErr(w, 409, "superseded", "There are more recent settings changes: undo the latest first, one at a time")
 	case err != nil:
-		writeErr(w, 400, "undo_failed", "No se pudo deshacer: "+err.Error())
+		writeErr(w, 400, "undo_failed", fmt.Sprintf("Could not undo: %s", err.Error()))
 	default:
 		s.Hub.Publish("services", map[string]any{})
 		w.WriteHeader(204)

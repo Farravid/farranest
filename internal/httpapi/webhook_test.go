@@ -31,7 +31,7 @@ func TestWebhookPayloadForAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	t0 := time.Now()
-	c.srv.Engine.Apply(mid, uptime.Observation{At: t0, Outcome: uptime.OutcomeFail, Message: "Página de acceso de Authelia"})
+	c.srv.Engine.Apply(mid, uptime.Observation{At: t0, Outcome: uptime.OutcomeFail, Message: "Authelia login page"})
 	incs, _ := uptime.Incidents(ctx, c.srv.Store.DB, mid, 1)
 	if len(incs) != 1 || incs[0].Kind != "down" {
 		t.Fatalf("incident: %+v", incs)

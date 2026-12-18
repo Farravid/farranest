@@ -3,7 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -184,7 +184,7 @@ func (s *anthropicStream) event(data []byte) (bool, error) {
 	case "message_stop":
 		return true, nil
 	case "error":
-		return true, errors.New("la IA devolvió un error: " + ev.Error.Message)
+		return true, fmt.Errorf("The AI returned an error: %s", ev.Error.Message)
 	}
 	return false, nil
 }

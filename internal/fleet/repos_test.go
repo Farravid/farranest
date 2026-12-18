@@ -34,7 +34,7 @@ func (p *resticPeer) Call(ctx context.Context, name string, args any) (json.RawM
 	case "restic.check":
 		return json.Marshal(agentproto.ResticCheck{OK: true, Unlocked: true, Output: "no errors were found"})
 	case "restic.restore":
-		return json.Marshal(agentproto.ResticRestore{Target: "/var/lib/farranest/restores/x", Files: 1, Bytes: 9})
+		return json.Marshal(agentproto.ResticRestore{Target: "/var/restores/x", Files: 1, Bytes: 9})
 	case "restic.ls":
 		return json.Marshal([]agentproto.ResticNode{{Name: "hostname", Type: "file", Path: "/etc/hostname", Size: 9}})
 	}
@@ -124,7 +124,7 @@ func TestReposReadCheckRestore(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if r.Check == nil || r.Check.State != "done" || !r.Check.Check.Unlocked || len(r.Restores) != 1 || r.Restores[0].Restore.Target != "/var/lib/farranest/restores/x" {
+	if r.Check == nil || r.Check.State != "done" || !r.Check.Check.Unlocked || len(r.Restores) != 1 || r.Restores[0].Restore.Target != "/var/restores/x" {
 		t.Fatalf("ops: %+v %+v", r.Check, r.Restores)
 	}
 	if r.Restores[0].Args == nil || r.Restores[0].Args.Repo.PasswordFile != "" {
