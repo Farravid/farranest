@@ -301,6 +301,14 @@ func (s *Server) maintenanceCreate(w http.ResponseWriter, r *http.Request, c *re
 		writeErr(w, 400, "invalid_recurrence", "Repeat must be none, daily or weekly")
 		return
 	}
+	// A window silences alerts. A key (an agent that a log can mislead) gets
+	// one bounded window over named monitors, as through MCP: an empty list
+	// means every monitor, and a recurring or endless window would silence
+	// them for good.
+	if c.Key != nil && (len(win.MonitorIDs) == 0 || len(win.MonitorIDs) > 50 || win.Recurrence != "none" || win.EndsAt.Sub(win.StartsAt) > 4*time.Hour) {
+		writeErr(w, 400, "invalid_window", "An API key can open one window of up to 4 hours over 1 to 50 monitors, without repeating")
+		return
+	}
 	id, err := s.Engine.OpenWindow(r.Context(), win)
 	if err != nil {
 		writeErr(w, 400, "invalid_window", "The end must be after the start")

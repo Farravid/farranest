@@ -284,6 +284,10 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   if it is not resolved, it escalates to the person. A key that does not name the incident
   counts against the open one it affects. Actions by people do not count
   as attempts.
+- **Maintenance windows from a key are bounded.** A window silences alerts.
+  A key with `restart` opens one window of up to 4 hours over 1 to 50 named
+  monitors, without repeating (the same limits as the MCP tool); an empty
+  list (every monitor), a longer or a recurring window is for a person.
 - **OpenAPI is public.** It describes the API, it does not give access: all operations
   except the usual public ones (status, push, agent scripts) require
   a session or key.
