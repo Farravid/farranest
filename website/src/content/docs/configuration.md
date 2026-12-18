@@ -118,7 +118,7 @@ Without labels, Farranest uses the compose service name, the project as the grou
 
 ### Update labels
 
-Update checking is off until you switch it on (*Settings → Updates*), because asking Docker Hub or GHCR for new versions is an outgoing connection. Air-gapped mode cuts it again.
+Update checking is off until you switch it on (*Settings → Update policy*), because asking Docker Hub or GHCR for new versions is an outgoing connection. Air-gapped mode cuts it again.
 
 ```yaml
 labels:

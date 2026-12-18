@@ -6,6 +6,7 @@ import type { AiConnection, AiProvider, AiTestResult, Settings } from '../api/ty
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Field, Skeleton, Switch } from '../components/ui'
 import { useI18n, type T } from '../i18n'
+import { Block, Row, SectionHead } from './settingsKit'
 
 /** Claude Code's models, by the CLI's aliases. */
 export const claudeModels = ['sonnet', 'opus', 'haiku']
@@ -121,7 +122,7 @@ export function ConnectionForm({
                 aria-describedby={h}
                 className="input mono"
                 value={d.baseUrl}
-                placeholder={d.provider === 'anthropic' ? 'https://api.anthropic.com' : 'http://192.168.1.10:8080/v1'}
+                placeholder={d.provider === 'anthropic' ? 'https://api.anthropic.com' : 'http://192.0.2.10:8080/v1'}
                 onChange={(e) => set({ baseUrl: e.target.value })}
                 required={d.provider === 'openai'}
               />
@@ -237,22 +238,22 @@ function ConnectionRow({ c, editing, onEdit, onDone }: { c: AiConnection; editin
           <strong>
             {c.name}
             {c.default && (
-              <span className="badge badge--accent" style={{ marginLeft: 'var(--s-2)' }}>
+              <span className="badge badge--accent set-tag">
                 {t('ai.default')}
               </span>
             )}
           </strong>
           <span className="mono">{connLine(t, c)}</span>
           {c.provider === 'claude-code' && !c.hasKey && (
-            <span style={{ display: 'block', color: 'var(--warn)' }}>{t('ai.ccNoToken')}</span>
+            <span className="ai-conn__warn">{t('ai.ccNoToken')}</span>
           )}
-          {c.noBinary && <span style={{ display: 'block', color: 'var(--warn)' }}>{t('ai.ccNoBinary')}</span>}
+          {c.noBinary && <span className="ai-conn__warn">{t('ai.ccNoBinary')}</span>}
           {c.test && !c.test.ok && c.test.error && (
             <span className="ai-conn__error" title={c.test.error}>
               {c.test.error}
             </span>
           )}
-          {c.test?.ok && !c.test.tools && <span style={{ display: 'block', color: 'var(--warn)' }}>{t('ai.testNoTools')}</span>}
+          {c.test?.ok && !c.test.tools && <span className="ai-conn__warn">{t('ai.testNoTools')}</span>}
         </div>
         <div className="ai-conn__actions">
           <TestState test={c.test} busy={busy} />
@@ -265,7 +266,7 @@ function ConnectionRow({ c, editing, onEdit, onDone }: { c: AiConnection; editin
         </div>
       </div>
       {editing && (
-        <div className="panel__body ai-conn__form">
+        <div className="ai-conn__form">
           <ConnectionForm
             key={c.id}
             c={c}
@@ -283,7 +284,7 @@ function ConnectionRow({ c, editing, onEdit, onDone }: { c: AiConnection; editin
   )
 }
 
-/** Ajustes › IA: the switch and a short list of connections. */
+/** Settings › AI: the switch and a short list of connections. */
 export function AiSection() {
   const { t } = useI18n()
   const { toast } = useFeedback()
@@ -300,19 +301,14 @@ export function AiSection() {
     }
   }
   return (
-    <section className="section">
-      <h2>{t('settings.ai')}</h2>
-      <p>{t('ai.intro')}</p>
-      <div className="panel" style={{ marginBottom: 'var(--s-4)' }}>
-        <div className="setting-row">
-          <div className="setting-row__text">
-            <strong>{t('ai.enable')}</strong>
-            <span>{t('ai.phase')}</span>
-          </div>
+    <>
+      <SectionHead title={t('settings.ai')} intro={t('ai.intro')} />
+      <div className="panel set-gap">
+        <Row label={t('ai.enable')} hint={t('ai.phase')}>
           <Switch checked={!!ai?.enabled} onChange={toggle} label={t('ai.enable')} disabled={!ai} />
-        </div>
+        </Row>
         {ai?.source === 'auto' && (
-          <div className="panel__body" style={{ borderTop: '1px solid var(--line)' }}>
+          <div className="set-block__body">
             <div className="callout">
               <Bot />
               <span>{t('ai.auto', { from: ai.autoFrom || ai.connections.find((c) => c.default)?.baseUrl || '' })}</span>
@@ -321,31 +317,29 @@ export function AiSection() {
         )}
       </div>
 
-      <div className="panel">
-        <div className="panel__header">
-          <h3 className="panel__title">{t('ai.conns')}</h3>
-          {ai && editing !== 'new' && (
-            <button type="button" className="btn btn--sm" onClick={() => setEditing('new')} style={{ marginLeft: 'auto' }}>
+      <Block
+        title={t('ai.conns')}
+        control={
+          ai &&
+          editing !== 'new' && (
+            <button type="button" className="btn btn--sm" onClick={() => setEditing('new')}>
               <Plus /> {t('ai.add')}
             </button>
-          )}
-        </div>
+          )
+        }
+      >
         {!ai ? (
-          <div className="panel__body">
+          <div className="set-block__body">
             <Skeleton h={48} />
           </div>
         ) : (
           <>
-            {ai.connections.length === 0 && editing !== 'new' && (
-              <div className="panel__body faint" style={{ fontSize: 'var(--text-sm)' }}>
-                {t('ai.empty')}
-              </div>
-            )}
+            {ai.connections.length === 0 && editing !== 'new' && <p className="set-block__body set-empty">{t('ai.empty')}</p>}
             {ai.connections.map((c) => (
               <ConnectionRow key={c.id} c={c} editing={editing === c.id} onEdit={() => setEditing(editing === c.id ? null : c.id)} onDone={() => setEditing(null)} />
             ))}
             {editing === 'new' && (
-              <div className="panel__body ai-conn__form">
+              <div className="ai-conn__form">
                 <ConnectionForm
                   taken={ai.connections.map((c) => c.name)}
                   onCancel={() => setEditing(null)}
@@ -360,7 +354,7 @@ export function AiSection() {
             )}
           </>
         )}
-      </div>
-    </section>
+      </Block>
+    </>
   )
 }

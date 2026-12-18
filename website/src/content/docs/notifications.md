@@ -21,7 +21,7 @@ The ntfy buttons approve without a login: each one is a single-use link. Use a p
 
 ## Other services (shoutrrr)
 
-Telegram, Discord, Slack, Matrix, Gotify, Pushover, email and dozens more go through [shoutrrr](https://github.com/nicholas-fedor/shoutrrr) URLs. Add a channel under *Settings → Alerts → Other services*:
+Telegram, Discord, Slack, Matrix, Gotify, Pushover, email and dozens more go through [shoutrrr](https://github.com/nicholas-fedor/shoutrrr) URLs. Add a channel under *Settings → Alerts → Other channels*:
 
 | Service | URL form |
 |---|---|

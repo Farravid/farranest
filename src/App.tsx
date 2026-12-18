@@ -25,6 +25,7 @@ import { Incidents, MonitorDetail } from './pages/Uptime'
 import { MonitorList } from './pages/MonitorList'
 import { ContainerDetail, MachineDetail, Machines } from './pages/Machines'
 import { RunDetail } from './pages/Runbooks'
+import { ActivityPage } from './pages/Activity'
 import { SessionCtx, type Session } from './session'
 
 // Older servers send only a role; derive the scopes the same way the server's presets do.
@@ -91,6 +92,7 @@ function Routes({ path }: { path: string }) {
   if ((m = match('/automation/backups/repos/:id', p))) return <RepoPage key={m.id} id={Number(m.id)} />
   if (p === '/automation/pilot') return <AgentsPage />
   if ((m = match('/automation/pilot/:id', p))) return <AgentDetailPage key={m.id} id={m.id} />
+  if (p === '/automation/activity') return <ActivityPage />
   if ((m = match('/automation/activity/runs/:id', p))) return <RunDetail key={m.id} id={Number(m.id)} />
 
   if ((m = match('/settings/:section?', p))) return <Settings section={m.section} />

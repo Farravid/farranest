@@ -55,6 +55,7 @@ export const SECTIONS: Section[] = [
       { to: '/automation/tasks', key: 'sub.automation.tasks' },
       { to: '/automation/backups', key: 'sub.automation.backups' },
       { to: '/automation/pilot', key: 'sub.automation.pilot' },
+      { to: '/automation/activity', key: 'sub.automation.activity' },
     ],
   },
   { id: 'settings', to: '/settings', key: 'nav.settings' },
@@ -125,7 +126,7 @@ export function canonical(path: string): string {
     case 'pilot':
       return withQ('/automation/pilot' + (s[0] === 'agents' && s[1] ? '/' + s[1] : ''))
     case 'runbooks':
-      return s[1] === 'runs' && s[2] ? `/automation/activity/runs/${s[2]}` : '/automation/pilot'
+      return s[1] === 'runs' && s[2] ? `/automation/activity/runs/${s[2]}` : '/automation/activity'
     case 'homelab':
     case 'more':
       return '/'

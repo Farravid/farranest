@@ -1,12 +1,11 @@
-import { ChevronRight, ExternalLink, Pause, Plane, Play, Send, Undo2 } from 'lucide-react'
+import { ChevronRight, Pause, Play, Send } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { ApiError, api } from '../api/client'
-import { invalidate, setQueryData, useQuery } from '../api/store'
-import type { PilotAction, PilotActionState, PilotMode, PilotPolicy, PilotSettingsInput, PilotStatus } from '../api/types'
+import { invalidate, setQueryData } from '../api/store'
+import type { PilotActionState, PilotMode, PilotPolicy, PilotSettingsInput, PilotStatus } from '../api/types'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, Field, Segmented, SkeletonRows, Switch } from '../components/ui'
+import { Field, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
-import { Link } from '../lib/router'
 import { useSession } from '../session'
 
 /** The pilot's actions that stay as plain rules on the page. runbooks.on_alert is the vigilante's
@@ -34,7 +33,7 @@ export function useSavePilot() {
   return { save, busy }
 }
 
-const STATE_TONE: Record<PilotActionState, string | undefined> = {
+export const STATE_TONE: Record<PilotActionState, string | undefined> = {
   applying: 'pending',
   verifying: 'pending',
   done: undefined,
@@ -78,160 +77,44 @@ export function Rules({ st }: { st: PilotStatus }) {
   const modes: PilotMode[] = ['auto', 'ask', 'never']
   const rules = RULES.map((id) => st.policies.find((p) => p.id === id)).filter((p): p is PilotPolicy => !!p)
   return (
-    <section className="tgroup" aria-labelledby="pilot-rules">
-      <h2 className="tgroup__title pilot-rules__title" id="pilot-rules">
-        {t('pilot.rules')} <span className="faint">{t('pilot.rulesSub')}</span>
-      </h2>
-      <ul className="panel pilot-policies">
-        {rules.map((p) => {
-          const title = t(`pilot.action.${p.id}` as Key)
-          return (
-            <li key={p.id} className="pilot-policy">
-              <span className="pilot-policy__text">{title}</span>
-              <div className="segmented" role="radiogroup" aria-label={t('pilot.modeLabel', { title })} title={p.locked ? (p.lockedReason ?? undefined) : undefined}>
-                {modes.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="radio"
-                    aria-checked={p.mode === m}
-                    disabled={!isAdmin || busy || (p.locked && m === 'auto')}
-                    onClick={() => m !== p.mode && save({ policies: { [p.id]: m } })}
-                  >
-                    {t(`pilot.mode.${m}`)}
-                  </button>
-                ))}
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-    </section>
-  )
-}
-
-type Origin = 'all' | 'agentes' | 'reglas'
-const STEPS = [8, 50, 200]
-
-/** What Farranest did on its own, newest first: a line each, opening to the why and «Deshacer». */
-export function Journal({ agents }: { agents: Record<string, string> }) {
-  const { t } = useI18n()
-  const [origin, setOrigin] = useState<Origin>('all')
-  const [step, setStep] = useState(0)
-  const limit = STEPS[step]
-  const params = new URLSearchParams({ limit: String(limit) })
-  if (origin !== 'all') params.set('origin', origin)
-  const q = useQuery<PilotAction[]>(`/pilot/actions?${params}`)
-  return (
-    <section className="tgroup" aria-labelledby="pilot-journal">
-      <div className="pilot-journal__head">
-        <h2 className="tgroup__title" id="pilot-journal">
-          {t('pilot.journal')}
+    <section className="ax-section" aria-labelledby="pilot-rules">
+      <div className="ax-section__head">
+        <h2 className="ax-section__title" id="pilot-rules">
+          {t('pilot.rules')}
         </h2>
-        <Segmented<Origin>
-          label={t('pilot.origin')}
-          value={origin}
-          onChange={(v) => {
-            setOrigin(v)
-            setStep(0)
-          }}
-          options={[
-            { value: 'all', label: t('pilot.origin.all') },
-            { value: 'agentes', label: t('pilot.origin.agentes') },
-            { value: 'reglas', label: t('pilot.origin.reglas') },
-          ]}
-        />
+        <span className="faint">{t('pilot.rulesSub')}</span>
       </div>
-      <div className="panel">
-        {q.error && <ErrorState error={q.error} onRetry={q.reload} />}
-        {!q.data && !q.error && <SkeletonRows rows={5} height={44} />}
-        {q.data && q.data.length === 0 && <EmptyState icon={<Plane />} title={t('pilot.journalEmpty')} body={t('pilot.journalEmptyBody')} />}
-        {q.data && q.data.length > 0 && (
-          <ol className="pilot-log">
-            {q.data.map((a) => (
-              <JournalRow key={a.id} a={a} agents={agents} />
-            ))}
-          </ol>
-        )}
-        {q.data && q.data.length >= limit && step < STEPS.length - 1 && (
-          <div className="pilot-log__more">
-            <button type="button" className="btn btn--sm btn--ghost" onClick={() => setStep(step + 1)}>
-              {t('ag.more')}
-            </button>
-          </div>
-        )}
+      <div className="table-wrap">
+        <table className="table ax-table ax-rules">
+          <tbody>
+            {rules.map((p) => {
+              const title = t(`pilot.action.${p.id}` as Key)
+              return (
+                <tr key={p.id}>
+                  <td>{title}</td>
+                  <td data-align="end">
+                    <div className="segmented" role="radiogroup" aria-label={t('pilot.modeLabel', { title })} title={p.locked ? (p.lockedReason ?? undefined) : undefined}>
+                      {modes.map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          role="radio"
+                          aria-checked={p.mode === m}
+                          disabled={!isAdmin || busy || (p.locked && m === 'auto')}
+                          onClick={() => m !== p.mode && save({ policies: { [p.id]: m } })}
+                        >
+                          {t(`pilot.mode.${m}`)}
+                        </button>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
       </div>
     </section>
-  )
-}
-
-function JournalRow({ a, agents }: { a: PilotAction; agents: Record<string, string> }) {
-  const { t, fmt } = useI18n()
-  const { isAdmin } = useSession()
-  const { confirm, toast } = useFeedback()
-  const [busy, setBusy] = useState(false)
-  const undo = async () => {
-    const ok = await confirm({ title: t('pilot.undoTitle', { title: a.title }), body: t('pilot.undoBody'), action: t('pilot.undo') })
-    if (!ok) return
-    setBusy(true)
-    try {
-      await api.post<PilotAction>(`/pilot/actions/${a.id}/undo`)
-      invalidate('/pilot')
-      toast({ text: t('pilot.undoneToast', { title: a.title }) })
-    } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
-    } finally {
-      setBusy(false)
-    }
-  }
-  const when = a.verifiedAt ?? a.appliedAt ?? a.createdAt
-  const agent = a.source.startsWith('agente:') ? a.source.slice('agente:'.length) : ''
-  const by = agent ? (agents[agent] ?? agent) : a.source === 'ai' ? t('pilot.source.ai') : t('pilot.source.rule')
-  return (
-    <li>
-      <details className="pilot-log__item">
-        <summary className="pilot-log__row">
-          <span className="dot" data-status={STATE_TONE[a.state]} aria-hidden="true" />
-          <span className="pilot-log__title">{a.title}</span>
-          <span className="pilot-log__meta">
-            {a.state !== 'done' && <span data-state={a.state}>{t(`pilot.state.${a.state}`)}</span>}
-            <span>{by}</span>
-            <time dateTime={when} title={fmt.dateTime(when)}>
-              {fmt.rel(when)}
-            </time>
-          </span>
-          <ChevronRight size={16} className="fold__icon faint" aria-hidden="true" />
-        </summary>
-        <div className="pilot-log__body">
-          {a.reason && (
-            <p>
-              <span className="faint">{t('pilot.why')}: </span>
-              {a.reason}
-            </p>
-          )}
-          {(a.result || a.note) && <p className="muted">{[a.result, a.note].filter(Boolean).join(' · ')}</p>}
-          {(a.link || a.state === 'awaiting' || (a.undoable && isAdmin)) && (
-            <div className="row" style={{ gap: 'var(--s-2)', flexWrap: 'wrap' }}>
-              {a.link && (
-                <Link to={a.link} className="btn btn--sm btn--ghost">
-                  <ExternalLink /> {t('pilot.open')}
-                </Link>
-              )}
-              {a.state === 'awaiting' && (
-                <Link to="/" className="btn btn--sm">
-                  {t('pilot.review')}
-                </Link>
-              )}
-              {a.undoable && isAdmin && (
-                <button className="btn btn--sm" onClick={undo} disabled={busy} aria-busy={busy}>
-                  <Undo2 /> {t('pilot.undo')}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      </details>
-    </li>
   )
 }
 

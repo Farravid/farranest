@@ -9,7 +9,7 @@ import { ErrorState, PageHeader, Segmented, Skeleton, StatusDot } from '../compo
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
-import { Kpi, LogViewer, Meter } from './Machines'
+import { LogViewer, Meter } from './Machines'
 import { ReposPanel } from './Repos'
 import { scheduleLabel } from './Tasks'
 
@@ -148,7 +148,7 @@ function JobRow({ j }: { j: Job }) {
       <div className="jrow__main">
         <StatusDot status={j.status} />
         <div style={{ minWidth: 0 }}>
-          <Link to={`/jobs/${j.id}`} className="jrow__name">
+          <Link to={`/automation/tasks/${j.id}`} className="jrow__name">
             {jobTitle(j)}
           </Link>
           <div className="jrow__meta">{meta}</div>
@@ -188,7 +188,7 @@ export function JobList({ jobs, byMachine = true }: { jobs: Job[]; byMachine?: b
           {name && (
             <div className="panel__header">
               <h2 className="panel__title">
-                <Link to={`/machines/${js[0].machineId}`}>{name}</Link>
+                <Link to={`/infrastructure/machines/${js[0].machineId}`}>{name}</Link>
               </h2>
               <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
                 {t(js.length === 1 ? 'bk.jobsN1' : 'bk.jobsN', { n: js.length })}
@@ -203,39 +203,6 @@ export function JobList({ jobs, byMachine = true }: { jobs: Job[]; byMachine?: b
         </section>
       ))}
     </>
-  )
-}
-
-function Summary({ v }: { v: BackupsView }) {
-  const { t, fmt } = useI18n()
-  const now = Date.now()
-  const ok = v.jobs.filter((j) => j.status === 'up').length
-  const bad = v.jobs.filter((j) => j.status === 'down' || j.status === 'degraded').length
-  const runs = v.jobs.flatMap((j) => j.runs)
-  const day = runs.filter((r) => r.start >= now - DAY && r.result !== 'running')
-  const fails24 = day.filter((r) => r.result === 'failed').length
-  const added = (from: number, to: number) => runs.filter((r) => r.start >= from && r.start < to).reduce((a, r) => a + (r.restic?.addedBytes ?? 0), 0)
-  const hasRestic = runs.some((r) => r.restic)
-  const week = added(now - 7 * DAY, now)
-  const prev = added(now - 14 * DAY, now - 7 * DAY)
-  const store = v.stores[0]
-  return (
-    <div className="kpis">
-      <Kpi label={t('bk.kpi.upToDate')} value={t('bk.kpi.ofN', { a: ok, n: v.jobs.length })} sub={bad ? t(bad === 1 ? 'bk.kpi.problems1' : 'bk.kpi.problems', { n: bad }) : t('bk.kpi.allOk')} />
-      <Kpi
-        label={t('bk.kpi.lastDay')}
-        value={t('bk.kpi.ofN', { a: day.filter((r) => r.result === 'ok').length, n: day.length })}
-        sub={fails24 ? t(fails24 === 1 ? 'bk.kpi.someFailed1' : 'bk.kpi.someFailed', { n: fails24 }) : t('bk.kpi.runsOk')}
-      />
-      {hasRestic && <Kpi label={t('bk.kpi.added7d')} value={fmt.bytes(week)} sub={t('bk.kpi.vsPrev', { b: fmt.bytes(prev) })} />}
-      {store && (
-        <Kpi
-          label={t('bk.kpi.store', { name: store.name })}
-          value={fmt.pct((store.usedBytes / Math.max(1, store.totalBytes)) * 100, 1)}
-          sub={t('bk.kpi.storeSub', { used: fmt.bytes(store.usedBytes), total: fmt.bytes(store.totalBytes) })}
-        />
-      )}
-    </div>
   )
 }
 
@@ -254,85 +221,86 @@ function StorePanel({ s }: { s: BackupStore }) {
   const series = useQuery<MetricSeries>(mount ? `/machines/${s.machineId}/metrics?range=30d&metrics=${encodeURIComponent(`disk:${mount}`)}` : null)
   const pct = (s.usedBytes / Math.max(1, s.totalBytes)) * 100
   const dedup = s.gc && s.gc.diskBytes > 0 ? s.gc.indexBytes / s.gc.diskBytes : null
+  const id = `ax-store-${s.machineId}-${s.name}`
   return (
-    <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
-      <div className="panel__header">
-        <h2 className="panel__title">{t('bk.store.title', { name: s.name })}</h2>
-        <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
+    <section className="ax-section" aria-labelledby={id}>
+      <div className="ax-section__head">
+        <h2 className="ax-section__title" id={id}>
+          {t('bk.store.title', { name: s.name })}
+        </h2>
+        <span className="faint">
           {s.machineName} · <span className="mono">{s.path}</span>
         </span>
       </div>
-      <div className="panel__body store">
+      <div className="ax-store">
         <div className="stack" style={{ gap: 'var(--s-3)' }}>
-          <Meter label={t('bk.store.used')} value={pct} />
-          <div className="faint num" style={{ fontSize: 'var(--text-xs)', marginTop: -8 }}>
-            {t('bk.store.usedSub', { used: fmt.bytes(s.usedBytes), total: fmt.bytes(s.totalBytes), free: fmt.bytes(s.totalBytes - s.usedBytes) })}
+          <div>
+            <Meter label={t('bk.store.used')} value={pct} />
+            <div className="faint num" style={{ fontSize: 'var(--text-xs)', marginTop: 'var(--s-1)' }}>
+              {t('bk.store.usedSub', { used: fmt.bytes(s.usedBytes), total: fmt.bytes(s.totalBytes), free: fmt.bytes(s.totalBytes - s.usedBytes) })}
+            </div>
           </div>
-          <dl className="kv">
+          <dl className="ax-facts">
             {dedup != null && (
-              <>
+              <div>
                 <dt>{t('bk.store.dedup')}</dt>
                 <dd className="num">{t('bk.store.dedupVal', { x: fmt.num(dedup), logical: fmt.bytes(s.gc!.indexBytes), disk: fmt.bytes(s.gc!.diskBytes) })}</dd>
-              </>
+              </div>
             )}
             {s.gc && (
-              <>
+              <div>
                 <dt>{t('bk.store.gc')}</dt>
                 <dd className="num">{t('bk.store.gcVal', { when: fmt.rel(s.gc.at), b: fmt.bytes(s.gc.removedBytes) })}</dd>
-              </>
+              </div>
             )}
             {s.gc && (s.gc.stillBad > 0 || s.gc.pendingBytes > 0) && (
-              <>
+              <div>
                 <dt>{t('bk.store.pending')}</dt>
                 <dd className="num">{t('bk.store.pendingVal', { b: fmt.bytes(s.gc.pendingBytes), bad: s.gc.stillBad })}</dd>
-              </>
+              </div>
             )}
           </dl>
         </div>
         <div style={{ minWidth: 0 }}>
-          <div className="faint" style={{ fontSize: 'var(--text-xs)', marginBottom: 'var(--s-2)' }}>
+          <div className="faint" style={{ fontSize: 'var(--text-xs)', marginBottom: 'var(--s-1)' }}>
             {t('bk.store.trend')}
           </div>
           {!mount ? (
             <div className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-              {m.data ? t('bk.store.noMount') : <Skeleton h={120} />}
+              {m.data ? t('bk.store.noMount') : <Skeleton h={100} />}
             </div>
           ) : series.data ? (
             <SeriesChart
               points={series.data.points.map((p) => ({ t: p.t, v: p.v[`disk:${mount}`] ?? null }))}
               format={(v) => `${Math.round(v)} %`}
               max={100}
-              height={140}
+              height={110}
               label={t('bk.store.trend')}
               range="30d"
             />
           ) : (
-            <Skeleton h={140} />
+            <Skeleton h={110} />
           )}
         </div>
       </div>
       {s.groups.length > 0 && (
         <div className="table-wrap">
-          <table className="table">
+          <table className="table ax-table">
             <thead>
               <tr>
                 <th>{t('bk.store.group')}</th>
-                <th style={{ textAlign: 'right' }}>{t('bk.store.count')}</th>
+                <th data-align="end">{t('bk.store.count')}</th>
                 <th>{t('bk.store.newest')}</th>
-                <th className="store__oldest">{t('bk.store.oldest')}</th>
+                <th className="ax-hide-sm">{t('bk.store.oldest')}</th>
               </tr>
             </thead>
             <tbody>
               {s.groups.map((g) => (
                 <tr key={`${g.ns}/${g.type}/${g.id}`}>
                   <td>{groupLabel(t, g)}</td>
-                  <td className="num" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {g.count}
-                  </td>
-                  <td className="num">
-                    {fmt.rel(g.last)} <span className="faint">· {fmt.dateTime(g.last)}</span>
-                  </td>
-                  <td className="num faint store__oldest">{fmt.dateTime(g.first)}</td>
+                  <td className="num">{g.count}</td>
+                  <td title={fmt.dateTime(g.last)}>{fmt.rel(g.last)}</td>
+                  <td className="muted ax-hide-sm">{fmt.dateTime(g.first)}</td>
                 </tr>
               ))}
             </tbody>
@@ -364,24 +332,19 @@ export function AgentErrors({ errors }: { errors: Record<string, string[]> }) {
   )
 }
 
-/**
- * What the «Copias» filter of Tareas adds around the backup jobs: the
- * figures on top, and what the agents could not read and the PBS datastores
- * below.
- */
-export function BackupsHead() {
+/** What the agents could not read, above the Backups list. */
+export function BackupsErrors() {
   const q = useQuery<BackupsView>('/backups')
-  return q.data && q.data.jobs.length > 0 ? <Summary v={q.data} /> : null
+  return q.data ? <AgentErrors errors={q.data.errors} /> : null
 }
 
+/** Below the Backups list: the restic repositories and the PBS datastores. */
 export function BackupsFoot() {
   const q = useQuery<BackupsView>('/backups')
-  if (!q.data) return null
   return (
     <>
-      <AgentErrors errors={q.data.errors} />
       <ReposPanel />
-      {q.data.stores.map((s) => (
+      {q.data?.stores.map((s) => (
         <StorePanel key={`${s.machineId}/${s.name}`} s={s} />
       ))}
     </>
@@ -529,10 +492,10 @@ export function JobDetailPage({ id }: { id: number }) {
   const [all, setAll] = useState(false)
   const q = useQuery<Job>(`/jobs/${id}?range=${range}`)
   const j = q.data
-  const backTo = j?.kind === 'update' ? '/updates?v=system' : j?.kind === 'backup' ? '/tasks?f=backup' : '/tasks'
+  const backTo = j?.kind === 'update' ? '/containers/system' : j?.kind === 'backup' ? '/automation/backups' : '/automation/tasks'
   const back = (
     <Link to={backTo} className="back-link">
-      <ArrowLeft /> {j?.kind === 'update' ? t('sys.title') : t('nav.tasks')}
+      <ArrowLeft /> {j?.kind === 'update' ? t('sys.title') : j?.kind === 'backup' ? t('nav.backups') : t('nav.tasks')}
     </Link>
   )
   if (q.error) return <div className="page">{back}<ErrorState error={q.error} onRetry={q.reload} /></div>
@@ -563,7 +526,7 @@ export function JobDetailPage({ id }: { id: number }) {
     try {
       const prop = await api.get<TaskDef & { machineId: number }>(`/jobs/${j.id}/adopt`)
       sessionStorage.setItem(ADOPT_KEY, JSON.stringify(prop))
-      navigate('/tasks/new?adopt=1')
+      navigate('/automation/tasks/new?adopt=1')
     } catch (e) {
       toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
     }
@@ -577,7 +540,7 @@ export function JobDetailPage({ id }: { id: number }) {
   const sub = [j.machineName, toolLabel(t, j.tool), j.unit].filter(Boolean)
 
   return (
-    <div className="page" style={{ maxWidth: 1080 }}>
+    <div className="page">
       {back}
       <PageHeader
         title={jobTitle(j)}
@@ -610,7 +573,7 @@ export function JobDetailPage({ id }: { id: number }) {
               </button>
             )}
             {j.taskId && can('admin') && (
-              <Link to={`/tasks/${j.taskId}/edit`} className="btn">
+              <Link to={`/automation/tasks/${j.taskId}/edit`} className="btn">
                 <Pencil /> {t('tk.edit')}
               </Link>
             )}
@@ -622,7 +585,7 @@ export function JobDetailPage({ id }: { id: number }) {
           </>
         }
       />
-      {j.message && (
+      {j.message && j.status !== 'up' && (
         <div className="explain" data-status={j.status} style={{ alignItems: 'center' }}>
           <StatusDot status={j.status as Status} />
           <div>{j.message}</div>
@@ -652,16 +615,40 @@ export function JobDetailPage({ id }: { id: number }) {
           </div>
         </section>
       )}
-      <div className="kpis">
-        <Kpi label={t('bk.k.last')} value={j.last ? fmt.rel(j.last.start) : '—'} sub={j.last ? t(`bk.result.${j.last.result}` as Key) : t('bk.neverRan')} />
-        <Kpi label={t('bk.k.usual')} value={j.usualSec ? fmt.dur(j.usualSec * 1000) : '—'} sub={t('bk.k.usualSub')} />
-        <Kpi
-          label={t('bk.k.every')}
-          value={j.periodSec ? periodLabel(t, fmt, j.periodSec) : byEvent ? scheduleLabel(t, fmt, j.schedule) : '—'}
-          sub={j.schedule ? t('bk.k.schedule', { s: j.schedule }) : t('bk.k.measured')}
-        />
-        <Kpi label={t('bk.k.next')} value={j.next ? fmt.rel(j.next) : '—'} sub={j.next ? fmt.dateTime(j.next) : byEvent ? scheduleLabel(t, fmt, j.schedule) : t('bk.k.nextUnknown')} />
-      </div>
+      <dl className="ax-facts">
+        <div>
+          <dt>{t('bk.k.last')}</dt>
+          <dd>
+            {j.last ? (
+              <>
+                {fmt.rel(j.last.start)} <span data-tone={j.last.result === 'failed' ? 'down' : j.last.result === 'warning' ? 'degraded' : undefined}>· {t(`bk.result.${j.last.result}` as Key)}</span>
+              </>
+            ) : (
+              t('bk.neverRan')
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>{t('bk.k.usual')}</dt>
+          <dd className="num">{j.usualSec ? fmt.dur(j.usualSec * 1000) : '—'}</dd>
+        </div>
+        <div>
+          <dt>{t('bk.k.every')}</dt>
+          <dd title={j.schedule ? t('bk.k.schedule', { s: j.schedule }) : t('bk.k.measured')}>
+            {j.periodSec ? periodLabel(t, fmt, j.periodSec) : byEvent ? scheduleLabel(t, fmt, j.schedule) : scheduleLabel(t, fmt, j.schedule) || '—'}
+          </dd>
+        </div>
+        <div>
+          <dt>{t('bk.k.next')}</dt>
+          <dd title={j.next ? fmt.dateTime(j.next) : undefined}>{j.next ? fmt.rel(j.next) : byEvent ? scheduleLabel(t, fmt, j.schedule) : t('bk.k.nextUnknown')}</dd>
+        </div>
+        {j.schedule && !byEvent && (
+          <div>
+            <dt>{t('ax.systemd')}</dt>
+            <dd className="mono">{j.schedule}</dd>
+          </div>
+        )}
+      </dl>
       {logs && j.unit && (
         <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
           <LogViewer path={`/jobs/${j.id}/logs`} />
@@ -708,7 +695,7 @@ export function JobDetailPage({ id }: { id: number }) {
             <tbody>
               {shown.map((r) => (
                 <tr key={r.id} data-status={CELL[r.result]}>
-                  <td className="num" style={{ whiteSpace: 'nowrap' }}>
+                  <td className="mono ax-nowrap ax-small">
                     {fmt.dateTime(r.start)}
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>

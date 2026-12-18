@@ -4,12 +4,11 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpCircle,
+  Boxes,
   ExternalLink,
   GitCommitHorizontal,
   GitPullRequest,
-  History,
   Lock,
-  Plus,
   RefreshCw,
   RotateCcw,
   Search,
@@ -18,19 +17,19 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { act, api, ApiError } from '../api/client'
 import { invalidate, onLiveEvent, setQueryData, useQuery } from '../api/store'
 import type {
   Assessment,
+  Container,
+  Machine,
   Settings as SettingsT,
   Status,
-  GitProvider,
   UpdateChange,
   UpdateDetail,
   UpdateFix,
   UpdateItem,
-  UpdateMode,
   UpdateRun,
   UpdateRunState,
   UpdateSettings,
@@ -38,13 +37,13 @@ import type {
   UpdateStrategy,
 } from '../api/types'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, Field, Forbidden, PageHeader, Skeleton, StatusDot, Switch } from '../components/ui'
+import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
 import { ChatText, useChatStatus } from '../components/Chat'
 import { openChat } from '../lib/chat'
-import { SystemUpdates } from './SystemUpdates'
+import { SystemFigures, SystemUpdates } from './SystemUpdates'
 
 // ---------- shared helpers ----------
 
@@ -226,7 +225,7 @@ function useApply() {
         toast({ text: t('upd.awaitsApproval') })
         return
       }
-      navigate(`/updates/runs/${res.id}`)
+      navigate(`/containers/runs/${res.id}`)
     } catch (e) {
       toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
     }
@@ -247,7 +246,7 @@ function useRevert() {
       const res = await act<UpdateRun | { approval: { id: number } }>(`/updates/runs/${run.id}/revert`)
       invalidate('/updates')
       if ('approval' in res) return toast({ text: t('upd.awaitsApproval') })
-      navigate(`/updates/runs/${res.id}`)
+      navigate(`/containers/runs/${res.id}`)
     } catch (e) {
       toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
     }
@@ -292,23 +291,41 @@ function DisabledBanner({ airgap }: { airgap: boolean }) {
   )
 }
 
-// ---------- list ----------
+// ---------- list: every container with its update ----------
 
-type Filter = 'available' | 'awaiting_approval' | 'waiting_age' | 'in_progress' | 'failed' | 'up_to_date' | 'pinned'
-const FILTERS: Filter[] = ['available', 'awaiting_approval', 'waiting_age', 'in_progress', 'failed', 'up_to_date', 'pinned']
+type Filter = 'updates' | 'awaiting_approval' | 'in_progress' | 'failed' | 'stopped' | 'pinned'
+const FILTERS: Filter[] = ['updates', 'awaiting_approval', 'in_progress', 'failed', 'stopped', 'pinned']
+/** Filters from older links (?f=available, ?f=waiting_age…) land on the closest current one. */
+const OLD_FILTER: Record<string, Filter> = { available: 'updates', waiting_age: 'updates', scheduled: 'updates' }
 
-function inFilter(it: UpdateItem, f: Filter) {
+interface Row {
+  id: string
+  name: string
+  machineId: number
+  project: string | null
+  c?: Container
+  u?: UpdateItem
+}
+
+function runStatus(c?: Container): Status {
+  if (!c) return 'unknown'
+  if (c.state === 'running') return c.health === 'unhealthy' ? 'degraded' : 'up'
+  if (c.state === 'restarting') return 'degraded'
+  if (c.state === 'paused' || c.state === 'created') return 'paused'
+  return 'down'
+}
+
+function inFilter(r: Row, f: Filter) {
+  const s = r.u?.state
   switch (f) {
-    case 'available':
-      return it.state === 'available' || it.state === 'scheduled' || it.state === 'skipped'
-    case 'in_progress':
-      return it.state === 'in_progress'
+    case 'updates':
+      return s === 'available' || s === 'scheduled' || s === 'skipped' || s === 'waiting_age' || s === 'awaiting_approval'
     case 'failed':
-      return it.state === 'failed' || it.state === 'error'
-    case 'up_to_date':
-      return it.state === 'up_to_date' || it.state === 'rate_limited' || it.state === 'disabled'
+      return s === 'failed' || s === 'error'
+    case 'stopped':
+      return !!r.c && r.c.state !== 'running'
     default:
-      return it.state === f
+      return s === f
   }
 }
 
@@ -321,99 +338,146 @@ function SystemUpdatesView() {
   const { t } = useI18n()
   return (
     <div className="page">
-      <PageHeader title={t('nav.updates')} sub={t('sys.sub')} />
+      <PageHeader title={t('sub.containers.system')} sub={<SystemFigures />} />
       <SystemUpdates />
     </div>
   )
 }
 
 function ContainerUpdates({ query }: { query: URLSearchParams }) {
-  const { t } = useI18n()
+  const { t, fmt } = useI18n()
   const { can } = useSession()
   const { lock } = useReadOnly()
-  const q = useQuery<UpdateItem[]>('/updates')
+  const ups = useQuery<UpdateItem[]>('/updates')
+  const ctrs = useQuery<Container[]>('/containers')
+  const machines = useQuery<Machine[]>('/machines')
   const settings = useQuery<UpdateSettings>('/settings/updates')
   const all = useQuery<SettingsT>('/settings')
-  const [filter, setFilter] = useState<Filter | 'all'>((query.get('f') as Filter) || 'all')
+  const f0 = query.get('f') ?? ''
+  const [filter, setFilter] = useState<Filter | 'all'>(OLD_FILTER[f0] ?? (FILTERS.includes(f0 as Filter) ? (f0 as Filter) : 'all'))
+  const [machine, setMachine] = useState<number | null>(query.get('machine') ? Number(query.get('machine')) : null)
   const [search, setSearch] = useState('')
+  const [checking, setChecking] = useState(false)
   const line = useStateLine()
   const apply = useApply()
 
+  const rows = useMemo<Row[] | null>(() => {
+    if (!ups.data || !ctrs.data) return null
+    const byId = new Map<string, Row>()
+    for (const c of ctrs.data) byId.set(c.id, { id: c.id, name: c.name, machineId: c.machineId, project: c.composeProject, c })
+    for (const u of ups.data) {
+      const r = byId.get(u.containerId)
+      if (r) r.u = u
+      else byId.set(u.containerId, { id: u.containerId, name: u.name, machineId: u.machineId, project: null, u })
+    }
+    return [...byId.values()]
+  }, [ups.data, ctrs.data])
+
+  const machineName = useMemo(() => new Map((machines.data ?? []).map((m) => [m.id, m.name])), [machines.data])
+  const machineIds = useMemo(() => [...new Set((rows ?? []).map((r) => r.machineId))].sort((a, b) => (machineName.get(a) ?? '').localeCompare(machineName.get(b) ?? '')), [rows, machineName])
+  const inMachine = useMemo(() => (rows ?? []).filter((r) => machine == null || r.machineId === machine), [rows, machine])
+
   const counts = useMemo(() => {
     const c = Object.fromEntries(FILTERS.map((f) => [f, 0])) as Record<Filter, number>
-    for (const it of q.data ?? []) for (const f of FILTERS) if (inFilter(it, f)) c[f]++
+    for (const r of inMachine) for (const f of FILTERS) if (inFilter(r, f)) c[f]++
     return c
-  }, [q.data])
+  }, [inMachine])
 
-  const rank: Record<UpdateState, number> = {
-    failed: 0,
-    error: 1,
-    in_progress: 2,
-    awaiting_approval: 3,
-    available: 4,
-    scheduled: 5,
-    waiting_age: 6,
-    skipped: 6,
-    rate_limited: 7,
-    up_to_date: 8,
-    disabled: 9,
-    pinned: 10,
-  }
-  const shown = useMemo(() => {
+  const groups = useMemo(() => {
     const n = search.trim().toLowerCase()
-    return (q.data ?? [])
-      .filter((it) => filter === 'all' || inFilter(it, filter))
-      .filter((it) => !n || `${it.name} ${it.image} ${it.service?.name ?? ''}`.toLowerCase().includes(n))
-      .sort((a, b) => rank[a.state] - rank[b.state] || a.name.localeCompare(b.name))
-  }, [q.data, filter, search]) // eslint-disable-line react-hooks/exhaustive-deps
+    const shown = inMachine
+      .filter((r) => filter === 'all' || inFilter(r, filter))
+      .filter((r) => !n || `${r.name} ${r.u?.image ?? r.c?.image ?? ''} ${r.u?.service?.name ?? ''} ${r.project ?? ''}`.toLowerCase().includes(n))
+    const many = machineIds.length > 1 && machine == null
+    const map = new Map<string, { label: string; rows: Row[]; sort: string }>()
+    for (const r of shown) {
+      const m = machineName.get(r.machineId) ?? `#${r.machineId}`
+      const p = r.project ?? t('ctr.noProject')
+      const key = `${r.machineId}|${r.project ?? ''}`
+      if (!map.has(key)) map.set(key, { label: many ? `${m} · ${p}` : p, rows: [], sort: `${m}\u0000${r.project ? '0' + r.project : '1'}` })
+      map.get(key)!.rows.push(r)
+    }
+    return [...map.values()].sort((a, b) => a.sort.localeCompare(b.sort)).map((g) => ({ ...g, rows: g.rows.sort((a, b) => a.name.localeCompare(b.name)) }))
+  }, [inMachine, filter, search, machineIds, machine, machineName, t])
 
   const disabled = settings.data ? !settings.data.enabled : false
   const airgap = !!all.data?.airgap
+  const defaultMode = settings.data?.defaultMode ?? 'commit'
+  const lastCheck = useMemo(() => (ups.data ?? []).reduce<string | null>((a, u) => (u.lastCheck && (!a || u.lastCheck > a) ? u.lastCheck : a), null), [ups.data])
+  const running = inMachine.filter((r) => r.c?.state === 'running').length
+  const error = ups.error ?? ctrs.error
 
-  const primary = (it: UpdateItem) => {
+  const check = async () => {
+    setChecking(true)
+    await api.post('/updates/check').catch(() => {})
+    invalidate('/updates')
+    setChecking(false)
+  }
+
+  const action = (it: UpdateItem) => {
     if (it.state === 'in_progress' && it.runId)
       return (
-        <Link to={`/updates/runs/${it.runId}`} className="btn btn--sm">
+        <Link to={`/containers/runs/${it.runId}`} className="btn btn--sm btn--ghost">
           {t('upd.viewProgress')}
         </Link>
       )
     if (it.state === 'failed' && it.runId)
       return (
-        <Link to={`/updates/runs/${it.runId}`} className="btn btn--sm">
+        <Link to={`/containers/runs/${it.runId}`} className="btn btn--sm btn--ghost">
           {t('upd.whatHappened')}
         </Link>
       )
     if (!can('update') || !it.available) return null
-    if (it.state === 'awaiting_approval')
+    if (it.state === 'awaiting_approval' || it.state === 'available' || it.state === 'scheduled' || it.state === 'waiting_age')
       return (
         <button className="btn btn--sm" onClick={() => apply(it)} {...lock}>
-          {t('upd.approveApply')}
-        </button>
-      )
-    if (it.state === 'available' || it.state === 'scheduled' || it.state === 'waiting_age')
-      return (
-        <button className="btn btn--sm" onClick={() => apply(it)} {...lock}>
-          {t('upd.apply')}
+          {it.state === 'awaiting_approval' ? t('upd.approveApply') : t('upd.apply')}
         </button>
       )
     return null
   }
 
+  /** What the update column says: nothing when the container is current, the reason when something is off. */
+  const note = (it: UpdateItem) => {
+    switch (it.state) {
+      case 'up_to_date':
+      case 'available':
+        return null
+      case 'failed':
+      case 'error':
+        return <span className="ctr-note" data-tone="down">{line(it)}</span>
+      case 'pinned':
+        return (
+          <span className="ctr-note">
+            <Lock size={12} aria-hidden="true" /> {t('upd.pinned')}
+          </span>
+        )
+      default:
+        return <span className="ctr-note">{line(it)}</span>
+    }
+  }
+
+  const deviates = (it: UpdateItem) => it.source !== 'gitops' || (it.repo?.mode ?? defaultMode) !== defaultMode
+
   return (
     <div className="page">
       <PageHeader
-        title={t('nav.updates')}
-        sub={t('upd.sub')}
+        title={t('nav.containers')}
+        sub={
+          rows && (
+            <span className="figures">
+              <span>{t('ctr.fig.count', { n: inMachine.length })}</span>
+              {running < inMachine.length && <span data-tone="down">{t('ctr.fig.stopped', { n: inMachine.length - running })}</span>}
+              <span>{counts.updates ? t('ctr.fig.updates', { n: counts.updates }) : t('ctr.fig.noUpdates')}</span>
+              {counts.failed > 0 && <span data-tone="down">{t(counts.failed === 1 ? 'ctr.fig.failed1' : 'ctr.fig.failed', { n: counts.failed })}</span>}
+              {lastCheck && <span>{t('ctr.fig.checked', { when: fmt.rel(lastCheck) })}</span>}
+            </span>
+          )
+        }
         actions={
           can('admin') &&
           !disabled && (
-            <button
-              className="btn"
-              onClick={async () => {
-                await api.post('/updates/check').catch(() => {})
-                invalidate('/updates')
-              }}
-            >
+            <button className="btn" onClick={check} disabled={checking} aria-busy={checking}>
               <RefreshCw /> {t('upd.checkNow')}
             </button>
           )
@@ -423,13 +487,13 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
       <div className="toolbar">
         <div className="filter-tabs" role="group" aria-label={t('uptime.filter')}>
           <button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
-            {t('uptime.f.all')} <span className="count">{q.data?.length ?? ''}</span>
+            {t('uptime.f.all')} <span className="count">{rows ? inMachine.length : ''}</span>
           </button>
           {FILTERS.map((f) =>
-            counts[f] === 0 && f !== 'available' ? null : (
+            counts[f] === 0 && f !== 'updates' && filter !== f ? null : (
               <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
                 {f === 'failed' && <StatusDot status="down" />}
-                {t(`upd.f.${f}` as Key)} <span className="count">{q.data ? counts[f] : ''}</span>
+                {t(`ctr.f.${f}` as Key)} <span className="count">{rows ? counts[f] : ''}</span>
               </button>
             ),
           )}
@@ -439,78 +503,134 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
           <input className="input" type="search" placeholder={t('upd.search')} aria-label={t('upd.search')} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
       </div>
-      {q.error ? (
-        <ErrorState error={q.error} onRetry={q.reload} />
-      ) : !q.data ? (
-        <div className="panel" aria-busy="true">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <div className="urow" key={i}>
-              <div className="stack" style={{ gap: 6 }}>
-                <Skeleton w="50%" />
-                <Skeleton w="30%" h={10} />
-              </div>
-              <Skeleton h={14} />
-              <Skeleton h={14} />
-              <span />
-            </div>
+      {(machineIds.length > 1 || machine != null) && (
+        <div className="filter-tabs ctr-machines" role="group" aria-label={t('ctr.machine')}>
+          <button aria-pressed={machine == null} onClick={() => setMachine(null)}>
+            {t('ctr.allMachines')}
+          </button>
+          {machineIds.map((id) => (
+            <button key={id} aria-pressed={machine === id} onClick={() => setMachine(id)}>
+              {machineName.get(id) ?? `#${id}`} <span className="count">{rows?.filter((r) => r.machineId === id).length}</span>
+            </button>
           ))}
         </div>
-      ) : q.data.length === 0 ? (
-        <div className="panel">
-          <EmptyState icon={<ArrowUpCircle />} title={t('upd.emptyTitle')} body={disabled ? t('upd.emptyDisabled') : t('upd.emptyBody')} />
+      )}
+      {error ? (
+        <ErrorState error={error} onRetry={() => (ups.reload(), ctrs.reload())} />
+      ) : !rows ? (
+        <div className="table-wrap" aria-busy="true">
+          <table className="table table--compact">
+            <tbody>
+              {Array.from({ length: 12 }, (_, i) => (
+                <tr key={i}>
+                  <td>
+                    <Skeleton w={`${30 + ((i * 17) % 40)}%`} />
+                  </td>
+                  <td>
+                    <Skeleton w={90} />
+                  </td>
+                  <td>
+                    <Skeleton w={120} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      ) : shown.length === 0 ? (
+      ) : rows.length === 0 ? (
+        <div className="panel">
+          <EmptyState icon={<Boxes />} title={t('ctr.emptyTitle')} body={disabled ? t('upd.emptyDisabled') : t('ctr.emptyBody')} />
+        </div>
+      ) : groups.length === 0 ? (
         <div className="panel">
           <EmptyState
             icon={<Search />}
-            title={filter === 'available' && !search ? t('upd.noneAvailableTitle') : t('uptime.noMatchTitle')}
-            body={filter === 'available' && !search ? t('upd.noneAvailableBody') : t('uptime.noMatchBody')}
+            title={filter === 'updates' && !search ? t('upd.noneAvailableTitle') : t('uptime.noMatchTitle')}
+            body={filter === 'updates' && !search ? t('upd.noneAvailableBody') : t('uptime.noMatchBody')}
           />
         </div>
       ) : (
-        <div className="panel">
-          {shown.map((it) => (
-            <div className="urow" key={it.containerId} data-state={it.state}>
-              <div style={{ minWidth: 0 }}>
-                <div className="row" style={{ flexWrap: 'wrap' }}>
-                  <StatusDot status={STATE_DOT[it.state]} />
-                  <Link to={`/updates/${encodeURIComponent(it.containerId)}`} className="urow__name">
-                    {it.name}
-                  </Link>
-                  {it.service && it.service.name !== it.name && <span className="faint">· {it.service.name}</span>}
-                </div>
-                <div className="urow__line">{line(it)}</div>
-              </div>
-              <div className="urow__version">
-                <span className="mono truncate">{it.currentTag || shortDigest(it.currentDigest)}</span>
-                {it.available && (
-                  <>
-                    <ArrowRight size={14} className="faint" aria-label={t('upd.to')} />
-                    <span className="mono truncate" style={{ color: 'var(--text)' }}>
-                      {it.available.change === 'digest' ? `${it.available.tag} · ${shortDigest(it.available.digest)}` : it.available.tag}
-                    </span>
-                  </>
-                )}
-              </div>
-              <div className="urow__badges">
-                {it.available && <ChangeBadge change={it.available.change} />}
-                {it.assessment && it.available && <RiskBadge a={it.assessment} />}
-                {it.state === 'pinned' ? (
-                  <span className="badge">
-                    <Lock size={12} /> {t('upd.pinned')}
-                  </span>
-                ) : (
-                  <SourceBadge item={it} />
-                )}
-              </div>
-              <div className="urow__action">{primary(it)}</div>
-            </div>
-          ))}
+        <div className="table-wrap">
+          <table className="table table--compact ctr-table">
+            <thead>
+              <tr>
+                <th>{t('ctr.col.container')}</th>
+                <th className="ctr-hide-sm">{t('ctr.col.version')}</th>
+                <th>{t('ctr.col.update')}</th>
+                <th className="ctr-hide-sm" data-align="end">
+                  CPU
+                </th>
+                <th className="ctr-hide-sm" data-align="end">
+                  {t('ctr.col.memory')}
+                </th>
+                <th className="ctr-hide-sm">
+                  <span className="sr-only">{t('ctr.col.action')}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((g) => (
+                <Fragment key={g.label}>
+                  <tr className="table__group">
+                    <td colSpan={6}>
+                      {g.label} <span className="ctr-group-count">{g.rows.length}</span>
+                    </td>
+                  </tr>
+                  {g.rows.map((r) => {
+                    const it = r.u
+                    const st = runStatus(r.c)
+                    const app = it?.service && it.service.name !== r.name ? it.service.name : null
+                    return (
+                      <tr key={r.id} data-state={it?.state}>
+                        <td>
+                          <span className="ctr-name">
+                            <StatusDot status={st} />
+                            <Link to={`/containers/${encodeURIComponent(r.id)}`} className="cell-name truncate">
+                              {r.name}
+                            </Link>
+                            {app && <span className="faint truncate">{app}</span>}
+                            {st !== 'up' && r.c && <span className={`ctr-run${st === 'down' ? ' ctr-run--down' : ''}`}>{t(`cstate.${r.c.state}` as Key)}</span>}
+                          </span>
+                        </td>
+                        <td className="ctr-hide-sm">
+                          <span className="ctr-version mono">
+                            <span className="truncate">{it ? it.currentTag || shortDigest(it.currentDigest) : (r.c?.image.split(':')[1] ?? '—')}</span>
+                            {it?.available && (
+                              <>
+                                <ArrowRight size={12} aria-label={t('upd.to')} />
+                                <strong className="truncate">{it.available.change === 'digest' ? shortDigest(it.available.digest) : it.available.tag}</strong>
+                              </>
+                            )}
+                          </span>
+                        </td>
+                        <td>
+                          {it && (
+                            <Link to={`/containers/${encodeURIComponent(r.id)}/update`} className="ctr-update">
+                              {it.available && it.state !== 'failed' && <ChangeBadge change={it.available.change} />}
+                              {it.available && it.assessment && it.assessment.risk !== 'low' && <RiskBadge a={it.assessment} />}
+                              {note(it)}
+                              {it.state !== 'pinned' && deviates(it) && <SourceBadge item={it} />}
+                            </Link>
+                          )}
+                        </td>
+                        <td className="num ctr-hide-sm">{r.c?.state === 'running' && r.c.cpuPct != null ? fmt.pct(r.c.cpuPct, 1) : ''}</td>
+                        <td className="num ctr-hide-sm">{r.c?.state === 'running' && r.c.memBytes != null ? fmt.bytes(r.c.memBytes) : ''}</td>
+                        <td data-align="end" className="ctr-hide-sm">
+                          {it && action(it)}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
   )
 }
+
 
 // ---------- detail ----------
 
@@ -525,8 +645,8 @@ export function UpdateDetailPage({ id }: { id: string }) {
   const chatOn = !!useChatStatus().data?.enabled
   const it = q.data
   const back = (
-    <Link to="/updates" className="back-link">
-      <ArrowLeft /> {t('nav.updates')}
+    <Link to="/containers" className="back-link">
+      <ArrowLeft /> {t('nav.containers')}
     </Link>
   )
   if (q.error) return <div className="page">{back}<ErrorState error={q.error} onRetry={q.reload} /></div>
@@ -567,7 +687,7 @@ export function UpdateDetailPage({ id }: { id: string }) {
 
   const base = imageBase(it.image)
   return (
-    <div className="page" style={{ maxWidth: 1080 }}>
+    <div className="page">
       <PageHeader
         back={back}
         title={it.name}
@@ -575,11 +695,7 @@ export function UpdateDetailPage({ id }: { id: string }) {
           <span className="row" style={{ flexWrap: 'wrap' }}>
             <StateBadge state={it.state} />
             <span className="mono faint truncate">{base}</span>
-            {it.service && (
-              <Link to={`/`} className="faint">
-                {it.service.name}
-              </Link>
-            )}
+            {it.service && it.service.name !== it.name && <span className="faint">{it.service.name}</span>}
           </span>
         }
         actions={
@@ -670,34 +786,48 @@ export function UpdateDetailPage({ id }: { id: string }) {
           )}
           <section className="section" style={{ marginBottom: 0 }}>
             <h2>{t('upd.history')}</h2>
-            <div className="panel">
-              {it.history.length === 0 ? (
-                <EmptyState icon={<History />} title={t('upd.noHistoryTitle')} body={t('upd.noHistoryBody')} />
-              ) : (
-                <ul className="events">
-                  {it.history.map((r) => (
-                    <li key={r.id} style={{ gridTemplateColumns: 'auto minmax(0,1fr) auto' }}>
-                      <RunStateBadge state={r.state} superseded={r.superseded} />
-                      <div style={{ minWidth: 0 }}>
-                        <Link to={`/updates/runs/${r.id}`} style={{ color: 'var(--text)' }}>
-                          <span className="mono">{r.from.tag}</span> → <span className="mono">{r.to.tag}</span>
-                        </Link>
-                        <div className="faint">
-                          {r.actor.replace(/^key:/, '')} · {fmt.dateTime(r.startedAt)}
-                        </div>
-                      </div>
-                      {can('update') && r.state === 'succeeded' ? (
-                        <button className="btn btn--sm btn--ghost" onClick={() => revert(r)} {...lock}>
-                          <RotateCcw /> {t('upd.revertTo', { tag: r.from.tag })}
-                        </button>
-                      ) : (
-                        <span />
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            {it.history.length === 0 ? (
+              <p className="muted">{t('upd.noHistoryBody')}</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>{t('upd.histCol.result')}</th>
+                      <th>{t('ctr.col.version')}</th>
+                      <th>{t('upd.histCol.who')}</th>
+                      <th>{t('upd.histCol.when')}</th>
+                      <th>
+                        <span className="sr-only">{t('ctr.col.action')}</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {it.history.map((r) => (
+                      <tr key={r.id}>
+                        <td>
+                          <RunStateBadge state={r.state} superseded={r.superseded} />
+                        </td>
+                        <td>
+                          <Link to={`/containers/runs/${r.id}`} className="ctr-version mono">
+                            {r.from.tag} <ArrowRight size={12} aria-label={t('upd.to')} /> <strong>{r.to.tag}</strong>
+                          </Link>
+                        </td>
+                        <td className="muted">{r.actor.replace(/^key:/, '')}</td>
+                        <td className="muted">{fmt.dateTime(r.startedAt)}</td>
+                        <td data-align="end">
+                          {can('update') && r.state === 'succeeded' && (
+                            <button className="btn btn--sm btn--ghost" onClick={() => revert(r)} {...lock}>
+                              <RotateCcw /> {t('upd.revertTo', { tag: r.from.tag })}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </div>
         <aside className="stack">
@@ -747,7 +877,7 @@ export function UpdateDetailPage({ id }: { id: string }) {
 function UpdateExplain({ it }: { it: UpdateItem }) {
   const line = useStateLine()
   const status = STATE_DOT[it.state]
-  if (it.state === 'up_to_date' || it.state === 'pinned') return null
+  if (it.state === 'up_to_date' || it.state === 'pinned' || it.state === 'available') return null
   return (
     <div className="explain" data-status={status === 'down' ? 'down' : status === 'degraded' ? 'degraded' : undefined}>
       <AlertTriangle />
@@ -1024,8 +1154,8 @@ export function UpdateRunPage({ id }: { id: number }) {
   }, [final]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const back = (
-    <Link to={r ? `/updates/${encodeURIComponent(r.containerId)}` : '/updates'} className="back-link">
-      <ArrowLeft /> {r?.name ?? t('nav.updates')}
+    <Link to={r ? `/containers/${encodeURIComponent(r.containerId)}/update` : '/containers'} className="back-link">
+      <ArrowLeft /> {r?.name ?? t('nav.containers')}
     </Link>
   )
   if (q.error) return <div className="page">{back}<ErrorState error={q.error} onRetry={q.reload} /></div>
@@ -1045,7 +1175,7 @@ export function UpdateRunPage({ id }: { id: number }) {
   const stepName = (n: string) => (KNOWN_STEPS.includes(n) ? t(`upd.step.${n}` as Key) : n)
 
   return (
-    <div className="page" style={{ maxWidth: 960 }}>
+    <div className="page">
       <PageHeader
         back={back}
         title={t('upd.runTitle', { name: r.name })}
@@ -1123,7 +1253,7 @@ export function UpdateRunPage({ id }: { id: number }) {
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div className="row" style={{ flexWrap: 'wrap' }}>
                   <span style={{ fontWeight: 500 }}>{stepName(s.name)}</span>
-                  <span className="badge">{t(`step.${s.status}` as Key)}</span>
+                  {s.status !== 'ok' && <span className="badge">{t(`step.${s.status}` as Key)}</span>}
                 </div>
                 {s.message && (
                   <div style={{ fontSize: 'var(--text-sm)', color: s.status === 'failed' ? 'var(--down)' : 'var(--text-2)' }}>{s.message}</div>
@@ -1207,6 +1337,8 @@ function FixPanel({ run }: { run: UpdateRun }) {
   }
 
   if (q.error && !none) return null
+  // Without AI and without an earlier proposal there is nothing to offer here.
+  if (none && !chatOn) return null
   if (!fix && !none) return <Skeleton h={120} r={14} />
 
   const canAct = can('update')
@@ -1273,7 +1405,7 @@ function FixPanel({ run }: { run: UpdateRun }) {
             {fix.state === 'proposed' && <p className="faint" style={{ fontSize: 'var(--text-sm)' }}>{t(host ? 'fix.reviewNoteCompose' : 'fix.reviewNote')}</p>}
             {fix.prRunId != null && (
               <div>
-                <Link to={`/updates/runs/${fix.prRunId}`} className="btn btn--sm">
+                <Link to={`/containers/runs/${fix.prRunId}`} className="btn btn--sm">
                   <GitPullRequest /> {t('fix.followRun')}
                 </Link>
               </div>
@@ -1308,316 +1440,5 @@ function FixPanel({ run }: { run: UpdateRun }) {
         )}
       </div>
     </section>
-  )
-}
-
-// ---------- Home widget ----------
-
-// ---------- Settings → Actualizaciones ----------
-
-const DAYS = [1, 2, 3, 4, 5, 6, 7]
-
-export function UpdatesSettingsSection() {
-  const { t } = useI18n()
-  const { toast } = useFeedback()
-  const { isAdmin } = useSession()
-  const q = useQuery<UpdateSettings>('/settings/updates')
-  const [d, setD] = useState<UpdateSettings | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  useEffect(() => {
-    if (q.data && !d) setD(q.data)
-  }, [q.data, d])
-  if (!isAdmin) return <Forbidden />
-  if (q.error) return <ErrorState error={q.error} onRetry={q.reload} />
-  if (!d)
-    return (
-      <div className="panel">
-        <div className="panel__body stack">
-          <Skeleton w="30%" />
-          <Skeleton h={80} />
-        </div>
-      </div>
-    )
-
-  const save = async (e?: FormEvent) => {
-    e?.preventDefault()
-    const badWin = d.windows.find((w) => !/^\d{2}:\d{2}$/.test(w.from) || !/^\d{2}:\d{2}$/.test(w.to) || w.days.length === 0)
-    if (badWin) return setErr(t('updset.err.window'))
-    if (d.git.url && !/^https?:\/\//.test(d.git.url)) return setErr(t('form.invalidUrl'))
-    setErr('')
-    setBusy(true)
-    try {
-      const next = await api.put<UpdateSettings>('/settings/updates', d)
-      setQueryData('/settings/updates', next)
-      setD(next)
-      invalidate('/updates')
-      invalidate('/outbound')
-      toast({ text: t('settings.saved'), undo: { action: 'settings.updates', target: 'updates' } })
-    } catch (er) {
-      setErr(er instanceof ApiError && er.message !== er.code ? er.message : t('error.generic.title'))
-    } finally {
-      setBusy(false)
-    }
-  }
-  const setRepo = (i: number, patch: Partial<UpdateSettings['git']['repos'][number]>) =>
-    setD({ ...d, git: { ...d.git, repos: d.git.repos.map((r, k) => (k === i ? { ...r, ...patch } : r)) } })
-  const setReg = (i: number, patch: Partial<UpdateSettings['registries'][number]>) =>
-    setD({ ...d, registries: d.registries.map((r, k) => (k === i ? { ...r, ...patch } : r)) })
-  const setWin = (i: number, patch: Partial<UpdateSettings['windows'][number]>) =>
-    setD({ ...d, windows: d.windows.map((w, k) => (k === i ? { ...w, ...patch } : w)) })
-
-  return (
-    <form onSubmit={save} noValidate>
-      <section className="section">
-        <h2>{t('settings.updates')}</h2>
-        <p>{t('updset.intro')}</p>
-        <div className="panel">
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t('updset.enabled')}</strong>
-              <span>{t('updset.enabledHint')}</span>
-            </div>
-            <Switch checked={d.enabled} onChange={(v) => setD({ ...d, enabled: v })} label={t('updset.enabled')} />
-          </div>
-          <div className="panel__body form-grid" style={{ borderTop: '1px solid var(--line)' }}>
-            <Field label={t('updset.every')} hint={t('updset.everyHint')}>
-              {(fid, h) => <input id={fid} aria-describedby={h} type="number" min={30} className="input num" value={d.checkEveryMinutes} onChange={(e) => setD({ ...d, checkEveryMinutes: Number(e.target.value) })} />}
-            </Field>
-            <Field label={t('upd.minAge')} hint={t('upd.minAgeHint')}>
-              {(fid, h) => <input id={fid} aria-describedby={h} type="number" min={0} max={60} className="input num" value={d.minAgeDays} onChange={(e) => setD({ ...d, minAgeDays: Number(e.target.value) })} />}
-            </Field>
-            <Field label={t('upd.verify')} hint={t('updset.verifyHint')}>
-              {(fid, h) => <input id={fid} aria-describedby={h} type="number" min={60} className="input num" value={d.verifySeconds} onChange={(e) => setD({ ...d, verifySeconds: Number(e.target.value) })} />}
-            </Field>
-            <Field label={t('updset.deploy')} hint={t('updset.deployHint')}>
-              {(fid, h) => <input id={fid} aria-describedby={h} type="number" min={60} className="input num" value={d.deployTimeoutSeconds} onChange={(e) => setD({ ...d, deployTimeoutSeconds: Number(e.target.value) })} />}
-            </Field>
-          </div>
-        </div>
-      </section>
-
-      <section className="section">
-        <h2>{t('updset.windows')}</h2>
-        <p>{t('updset.windowsIntro')}</p>
-        <div className="panel">
-          {d.windows.map((w, i) => (
-            <div className="setting-row" key={i} style={{ flexWrap: 'wrap' }}>
-              <div className="day-picker" role="group" aria-label={t('updset.days')}>
-                {DAYS.map((day) => (
-                  <button
-                    type="button"
-                    key={day}
-                    aria-pressed={w.days.includes(day)}
-                    onClick={() => setWin(i, { days: w.days.includes(day) ? w.days.filter((x) => x !== day) : [...w.days, day].sort() })}
-                  >
-                    {t(`updset.day.${day}` as Key)}
-                  </button>
-                ))}
-              </div>
-              <label className="row">
-                <span className="faint">{t('updset.from')}</span>
-                <input type="time" className="input num" style={{ width: 110 }} value={w.from} onChange={(e) => setWin(i, { from: e.target.value })} />
-              </label>
-              <label className="row">
-                <span className="faint">{t('updset.to')}</span>
-                <input type="time" className="input num" style={{ width: 110 }} value={w.to} onChange={(e) => setWin(i, { to: e.target.value })} />
-              </label>
-              <button type="button" className="icon-btn" aria-label={t('updset.removeWindow')} onClick={() => setD({ ...d, windows: d.windows.filter((_, k) => k !== i) })}>
-                <Trash2 />
-              </button>
-            </div>
-          ))}
-          {d.windows.length === 0 && <p className="panel__body muted">{t('updset.noWindows')}</p>}
-          <div className="panel__foot">
-            <button type="button" className="btn btn--sm" onClick={() => setD({ ...d, windows: [...d.windows, { days: [1, 2, 3, 4, 5, 6, 7], from: '03:00', to: '06:00' }] })}>
-              <Plus /> {t('updset.addWindow')}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <section className="section">
-        <h2>{t('updset.git')}</h2>
-        <p>{t('updset.gitIntro')}</p>
-        <div className="panel">
-          <div className="panel__body stack">
-            <div className="field">
-              <span className="field__label" id="mode-label">
-                {t('updset.mode')}
-              </span>
-              <div className="mode-options" role="radiogroup" aria-labelledby="mode-label">
-                {(['commit', 'pr', 'pr_automerge'] as UpdateMode[]).map((m) => (
-                  <label key={m} className="mode-option" data-checked={d.defaultMode === m || undefined}>
-                    <input type="radio" name="mode" checked={d.defaultMode === m} onChange={() => setD({ ...d, defaultMode: m })} />
-                    <span>
-                      <strong>{t(`upd.mode.${m}` as Key)}</strong>
-                      <span className="field__hint" style={{ display: 'block' }}>
-                        {t(`updset.modeHint.${m}` as Key)}
-                      </span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </div>
-            <div className="form-grid">
-              <Field label={t('updset.provider')}>
-                {(fid) => (
-                  <select id={fid} className="select" value={d.git.provider} onChange={(e) => setD({ ...d, git: { ...d.git, provider: e.target.value as GitProvider, url: '', token: undefined } })}>
-                    <option value="gitea">{t('updset.provider.gitea')}</option>
-                    <option value="github">{t('updset.provider.github')}</option>
-                  </select>
-                )}
-              </Field>
-              <Field label={t('updset.gitUrl')} hint={d.git.provider === 'github' ? t('updset.gitUrlGithubHint') : undefined}>
-                {(fid) => <input id={fid} className="input mono" placeholder={d.git.provider === 'github' ? 'https://api.github.com' : 'https://git.home.arpa'} value={d.git.url} onChange={(e) => setD({ ...d, git: { ...d.git, url: e.target.value } })} />}
-              </Field>
-              <Field label={t('updset.gitToken')} hint={d.git.hasToken ? t('notif.tokenSaved') : t('updset.gitTokenHint')}>
-                {(fid, h) => (
-                  <input id={fid} aria-describedby={h} type="password" autoComplete="off" className="input mono" placeholder={d.git.hasToken ? '••••••••' : ''} value={d.git.token ?? ''} onChange={(e) => setD({ ...d, git: { ...d.git, token: e.target.value } })} />
-                )}
-              </Field>
-            </div>
-          </div>
-          <div className="table-wrap" style={{ borderTop: '1px solid var(--line)' }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>{t('updset.repo')}</th>
-                  <th>{t('updset.branch')}</th>
-                  <th>{t('updset.hostPath')}</th>
-                  <th>{t('updset.repoPath')}</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {d.git.repos.map((r, i) => (
-                  <tr key={i}>
-                    <td>
-                      <input className="input mono" aria-label={t('updset.repo')} placeholder="alex/homelab" value={r.repo} onChange={(e) => setRepo(i, { repo: e.target.value })} />
-                    </td>
-                    <td>
-                      <input className="input mono" aria-label={t('updset.branch')} style={{ width: 100 }} value={r.branch} onChange={(e) => setRepo(i, { branch: e.target.value })} />
-                    </td>
-                    <td>
-                      <input className="input mono" aria-label={t('updset.hostPath')} placeholder="/srv/stacks" value={r.hostPath} onChange={(e) => setRepo(i, { hostPath: e.target.value })} />
-                    </td>
-                    <td>
-                      <input className="input mono" aria-label={t('updset.repoPath')} placeholder="stacks" value={r.repoPath} onChange={(e) => setRepo(i, { repoPath: e.target.value })} />
-                    </td>
-                    <td>
-                      <button type="button" className="icon-btn" aria-label={t('updset.removeRepo')} onClick={() => setD({ ...d, git: { ...d.git, repos: d.git.repos.filter((_, k) => k !== i) } })}>
-                        <Trash2 />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="panel__foot row">
-            <span className="faint" style={{ flex: 1, fontSize: 'var(--text-sm)' }}>
-              {t('updset.repoHint')}
-            </span>
-            <button type="button" className="btn btn--sm" onClick={() => setD({ ...d, git: { ...d.git, repos: [...d.git.repos, { repo: '', branch: 'main', hostPath: '', repoPath: '' }] } })}>
-              <Plus /> {t('updset.addRepo')}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <section className="section">
-        <h2>{t('updset.registries')}</h2>
-        <p>{t('updset.registriesIntro')}</p>
-        <div className="panel">
-          {d.registries.map((r, i) => (
-            <div className="setting-row" key={i} style={{ flexWrap: 'wrap' }}>
-              <input className="input mono" style={{ flex: '1 1 160px' }} aria-label={t('updset.regHost')} placeholder="ghcr.io" value={r.host} onChange={(e) => setReg(i, { host: e.target.value })} />
-              <input className="input" style={{ flex: '1 1 140px' }} aria-label={t('updset.regUser')} placeholder={t('updset.regUser')} value={r.username} onChange={(e) => setReg(i, { username: e.target.value })} />
-              <input
-                className="input mono"
-                type="password"
-                autoComplete="off"
-                style={{ flex: '1 1 160px' }}
-                aria-label={t('updset.regPassword')}
-                placeholder={r.hasPassword ? '••••••••' : t('updset.regPassword')}
-                value={r.password ?? ''}
-                onChange={(e) => setReg(i, { password: e.target.value })}
-              />
-              <button type="button" className="icon-btn" aria-label={t('updset.removeRegistry')} onClick={() => setD({ ...d, registries: d.registries.filter((_, k) => k !== i) })}>
-                <Trash2 />
-              </button>
-            </div>
-          ))}
-          {d.registries.length === 0 && <p className="panel__body muted">{t('updset.noRegistries')}</p>}
-          <div className="panel__foot">
-            <button type="button" className="btn btn--sm" onClick={() => setD({ ...d, registries: [...d.registries, { host: '', username: '', hasPassword: false }] })}>
-              <Plus /> {t('updset.addRegistry')}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <section className="section">
-        <h2>{t('updset.notes')}</h2>
-        <div className="panel">
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t('updset.github')}</strong>
-              <span>{t('updset.githubHint')}</span>
-            </div>
-            <Switch checked={d.releaseNotes.github} onChange={(v) => setD({ ...d, releaseNotes: { ...d.releaseNotes, github: v } })} label={t('updset.github')} />
-          </div>
-          <div className="panel__body" style={{ borderTop: '1px solid var(--line)' }}>
-            <Field label={t('updset.githubToken')} hint={d.releaseNotes.hasGithubToken ? t('notif.tokenSaved') : t('updset.githubTokenHint')}>
-              {(fid, h) => (
-                <input
-                  id={fid}
-                  aria-describedby={h}
-                  type="password"
-                  autoComplete="off"
-                  className="input mono"
-                  placeholder={d.releaseNotes.hasGithubToken ? '••••••••' : 'github_pat_…'}
-                  value={d.releaseNotes.githubToken ?? ''}
-                  onChange={(e) => setD({ ...d, releaseNotes: { ...d.releaseNotes, githubToken: e.target.value } })}
-                />
-              )}
-            </Field>
-          </div>
-        </div>
-      </section>
-
-      <section className="section">
-        <h2>{t('upd.source.inplace')}</h2>
-        <div className="panel">
-          <div className="setting-row">
-            <div className="setting-row__text">
-              <strong>{t('updset.inPlace')}</strong>
-              <span>{t('updset.inPlaceHint')}</span>
-            </div>
-            <Switch checked={d.inPlace} onChange={(v) => setD({ ...d, inPlace: v })} label={t('updset.inPlace')} />
-          </div>
-          {d.inPlace && (
-            <div className="panel__foot">
-              <div className="callout" data-tone="error">
-                <AlertTriangle />
-                <span>{t('updset.inPlaceWarn')}</span>
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {err && (
-        <div className="callout" data-tone="error" role="alert" style={{ marginBottom: 'var(--s-4)' }}>
-          <AlertTriangle /> {err}
-        </div>
-      )}
-      <div className="row" style={{ justifyContent: 'flex-end' }}>
-        <button className="btn btn--primary" disabled={busy} aria-busy={busy}>
-          {t('action.save')}
-        </button>
-      </div>
-    </form>
   )
 }

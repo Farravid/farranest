@@ -95,7 +95,7 @@ There is also a compose profile that runs the agent in a container (`docker comp
 Whatever proxy you use, three things apply:
 
 - Set `FARRANEST_TRUSTED_PROXIES` to the proxy's IP or network, so Farranest sees the real client address for rate limiting and the session list.
-- Set the public URL in *Settings → General*. Alert links and OIDC use it.
+- Set the public URL in *Settings → Alerts*, under *This server*. Alert links and OIDC use it.
 - The live event stream is Server-Sent Events. Turn off response buffering for `/api/v1/events` if your proxy buffers.
 
 ### Caddy
@@ -138,7 +138,7 @@ Farranest can read the routes your proxy serves and offer them as services: a Ca
 
 ### Single sign-on
 
-*Settings → Access* accepts OIDC (Authentik, Authelia, Keycloak, Pocket ID and others; the redirect URI is `https://<your-farranest>/api/v1/auth/oidc/callback`) or a trusted header such as `Remote-User`, accepted only from the exact IP of your proxy.
+*Settings → Users & sign-in* lists the users, adds and deletes them, and accepts OIDC (Authentik, Authelia, Keycloak, Pocket ID and others; the redirect URI is `https://<your-farranest>/api/v1/auth/oidc/callback`) or a trusted header such as `Remote-User`, accepted only from the exact IP of your proxy. With OIDC on, the page shows the redirect URI to copy into your provider.
 
 ## Update Farranest
 

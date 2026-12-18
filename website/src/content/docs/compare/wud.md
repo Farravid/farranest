@@ -26,4 +26,4 @@ A minimum age before an update applies on its own, release notes, a risk estimat
 
 ## Moving from WUD
 
-Farranest reads `wud.watch`, `wud.tag.include`, `wud.tag.transform` and `wud.trigger.include`, so containers keep their settings. Update checking is off until you turn it on under *Settings → Updates*.
+Farranest reads `wud.watch`, `wud.tag.include`, `wud.tag.transform` and `wud.trigger.include`, so containers keep their settings. Update checking is off until you turn it on under *Settings → Update policy*.

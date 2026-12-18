@@ -9,15 +9,15 @@ import { ConnectionForm } from './AiConnections'
 
 function AuthFrame({ children, wide }: { children: ReactNode; wide?: boolean }) {
   return (
-    <div className="auth">
-      <div className={`auth__card${wide ? ' auth__card--wide' : ''}`}>
+    <main className="auth">
+      <div className={`auth__col${wide ? ' auth__col--wide' : ''}`}>
         <div className="auth__brand">
           <FarranestMark />
           Farranest
         </div>
-        {children}
+        <div className="auth__card">{children}</div>
       </div>
-    </div>
+    </main>
   )
 }
 
@@ -81,7 +81,12 @@ export function Login({ boot, onLogin }: { boot: Bootstrap; onLogin: (u: User) =
         <button className="btn btn--primary btn--block" disabled={busy} aria-busy={busy}>
           {t('login.submit')}
         </button>
-        {boot.authMethods.oidc && (
+        {needTotp && (
+          <button type="button" className="btn btn--ghost btn--block" onClick={() => (setNeedTotp(false), setError(''), setForm({ ...form, totp: '' }))}>
+            {t('auth.otherAccount')}
+          </button>
+        )}
+        {!needTotp && boot.authMethods.oidc && (
           <a className="btn btn--block" href="api/v1/auth/oidc/start">
             <KeyRound /> {t('login.oidc')}
           </a>
@@ -195,7 +200,7 @@ export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: (u?: Use
       {step === 'admin' && (
         <form className="stack" onSubmit={createAdmin}>
           <h1>{t('setup.adminTitle')}</h1>
-          <p className="auth__lead" style={{ margin: 0 }}>
+          <p className="auth__lead">
             {t('setup.adminLead')}
           </p>
           <div className="field">
@@ -239,7 +244,7 @@ export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: (u?: Use
       {step === 'docker' && (
         <div className="stack">
           <h1>{t('setup.dockerTitle')}</h1>
-          <p className="auth__lead" style={{ margin: 0 }}>
+          <p className="auth__lead">
             {t('setup.dockerLead')}
           </p>
           <Field label={t('setup.dockerEndpoint')} hint={t('setup.dockerHint')}>
@@ -273,7 +278,7 @@ export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: (u?: Use
       {step === 'ntfy' && (
         <div className="stack">
           <h1>{t('setup.ntfyTitle')}</h1>
-          <p className="auth__lead" style={{ margin: 0 }}>
+          <p className="auth__lead">
             {t('setup.ntfyLead')}
           </p>
           <div className="form-grid">
@@ -312,7 +317,7 @@ export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: (u?: Use
       {step === 'ai' && (
         <div className="stack">
           <h1>{t('setup.aiTitle')}</h1>
-          <p className="auth__lead" style={{ margin: 0 }}>
+          <p className="auth__lead">
             {t('setup.aiLead')}
           </p>
           <ConnectionForm onSaved={enableAi} onCancel={next} cancelLabel={t('setup.aiLater')} submitLabel={t('setup.continue')} />
@@ -323,7 +328,7 @@ export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: (u?: Use
       {step === 'done' && (
         <div className="stack">
           <h1>{t('setup.doneTitle')}</h1>
-          <p className="auth__lead" style={{ margin: 0 }}>
+          <p className="auth__lead">
             {t('setup.doneLead')}
           </p>
           {error && <ErrorCallout>{error}</ErrorCallout>}

@@ -1,10 +1,11 @@
-import { Copy, ExternalLink, Search } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { useQuery } from '../api/store'
-import type { McpTool, OpenApiDoc } from '../api/types'
+import { Copy, ExternalLink } from 'lucide-react'
+import { useState } from 'react'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, Segmented, Skeleton } from '../components/ui'
-import { useI18n, type Key } from '../i18n'
+import { Segmented } from '../components/ui'
+import { useI18n } from '../i18n'
+import { Link } from '../lib/router'
+import { useSession } from '../session'
+import { Row, SectionHead } from './settingsKit'
 
 const mcpUrl = () => new URL('api/v1/mcp', window.location.href.split('#')[0]).toString()
 const specUrl = () => new URL('api/v1/openapi.json', window.location.href.split('#')[0]).toString()
@@ -16,7 +17,7 @@ export function mcpSnippet(client: Client, token = 'farranest_…') {
   const url = mcpUrl()
   if (client === 'claude') return `claude mcp add --transport http farranest ${url} \\\n  --header "Authorization: Bearer ${token}"`
   if (client === 'n8n')
-    return `Nodo «MCP Client Tool»
+    return `MCP Client Tool node
   Endpoint:        ${url}
   Server Transport: HTTP Streamable
   Authentication:  Header Auth
@@ -57,168 +58,52 @@ export function McpSnippets({ token }: { token?: string }) {
   )
 }
 
-const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const
+const DOCS = 'https://farravid.github.io/farranest/mcp/'
 
+/** Settings › Developers › API & MCP: the two addresses an integration needs and where to read more. */
 export function ApiAndMcp() {
   const { t } = useI18n()
   const { toast } = useFeedback()
-  const spec = useQuery<OpenApiDoc>('/openapi.json')
-  const tools = useQuery<McpTool[]>('/mcp/tools')
-  const [q, setQ] = useState('')
-
-  const groups = useMemo(() => {
-    const out = new Map<string, { method: string; path: string; summary: string; scopes: string[] }[]>()
-    const n = q.trim().toLowerCase()
-    for (const [path, ops] of Object.entries(spec.data?.paths ?? {})) {
-      for (const m of METHODS) {
-        const op = ops[m]
-        if (!op) continue
-        const row = { method: m, path, summary: op.summary ?? '', scopes: op['x-farranest-scopes'] ?? [] }
-        if (n && !`${m} ${path} ${row.summary} ${row.scopes.join(' ')}`.toLowerCase().includes(n)) continue
-        const tag = op.tags?.[0] ?? 'otros'
-        out.set(tag, [...(out.get(tag) ?? []), row])
-      }
-    }
-    return [...out.entries()]
-  }, [spec.data, q])
-  const count = groups.reduce((a, [, l]) => a + l.length, 0)
-
+  const { isAdmin } = useSession()
   const copy = async (text: string) => {
     await navigator.clipboard?.writeText(text)
     toast({ text: t('action.copied') })
   }
-
+  const rows: { label: string; hint: string; url: string; open?: boolean }[] = [
+    { label: t('mcp.url'), hint: t('set.mcpUrlHint'), url: mcpUrl() },
+    { label: t('set.openapiUrl'), hint: t('set.openapiUrlHint'), url: specUrl(), open: true },
+  ]
   return (
     <>
-      <section className="section">
-        <h2>{t('mcp.title')}</h2>
-        <p>{t('mcp.intro')}</p>
-        <div className="panel">
-          <div className="setting-row" style={{ flexWrap: 'wrap' }}>
-            <div className="setting-row__text">
-              <strong>{t('mcp.url')}</strong>
-              <span className="mono">{mcpUrl()}</span>
-            </div>
-            <button className="btn btn--sm" onClick={() => copy(mcpUrl())}>
-              <Copy /> {t('action.copy')}
-            </button>
-          </div>
-          <div className="panel__body" style={{ borderTop: '1px solid var(--line)' }}>
-            <McpSnippets />
-            <p className="faint" style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--s-3)' }}>
-              {t('mcp.keyHint')}
-            </p>
-          </div>
-        </div>
-      </section>
-      <section className="section">
-        <h2>{t('mcp.toolsTitle')}</h2>
-        <p>{t('mcp.toolsIntro')}</p>
-        <div className="panel table-wrap">
-          {tools.error ? (
-            <ErrorState error={tools.error} onRetry={tools.reload} />
-          ) : !tools.data ? (
-            <div className="panel__body stack">
-              <Skeleton />
-              <Skeleton />
-            </div>
-          ) : (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>{t('mcp.tool')}</th>
-                  <th>{t('mcp.does')}</th>
-                  <th>{t('apikeys.scopes')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tools.data.map((tl) => (
-                  <tr key={tl.name}>
-                    <td>
-                      <span className="mono">{tl.name}</span>
-                      {tl.destructive ? (
-                        <div>
-                          <span className="badge" data-status="down">
-                            {t('mcp.needsApproval')}
-                          </span>
-                        </div>
-                      ) : tl.readOnly ? (
-                        <div className="faint">{t('mcp.readOnly')}</div>
-                      ) : null}
-                    </td>
-                    <td>{tl.description}</td>
-                    <td>
-                      <span className="row" style={{ flexWrap: 'wrap', gap: 4 }}>
-                        {tl.scopes.map((s) => (
-                          <span key={s} className="badge">
-                            {t(`scope.${s}` as Key)}
-                          </span>
-                        ))}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </section>
-      <section className="section">
-        <h2>{t('api.title')}</h2>
-        <p>
-          {t('api.intro')}{' '}
-          <a href={specUrl()} target="_blank" rel="noopener">
-            openapi.json <ExternalLink size={12} />
-          </a>
-        </p>
-        <div className="toolbar">
-          <div className="search-input" style={{ marginLeft: 0 }}>
-            <Search />
-            <input className="input" type="search" placeholder={t('api.filter')} aria-label={t('api.filter')} value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
-          {spec.data && <span className="faint">{t('api.count', { n: count })}</span>}
-        </div>
-        {spec.error ? (
-          <ErrorState error={spec.error} onRetry={spec.reload} />
-        ) : !spec.data ? (
-          <Skeleton h={200} r={14} />
-        ) : count === 0 ? (
-          <div className="panel">
-            <EmptyState icon={<Search />} title={t('uptime.noMatchTitle')} body={t('uptime.noMatchBody')} />
-          </div>
-        ) : (
-          groups.map(([tag, ops]) => (
-            <div className="panel" key={tag} style={{ marginBottom: 'var(--s-3)' }}>
-              <div className="panel__header">
-                <h3 className="panel__title">{spec.data?.tags?.find((x) => x.name === tag)?.description ?? tag}</h3>
-                <span className="faint num">{ops.length}</span>
-              </div>
-              {ops.map((o) => (
-                <div className="op-row" key={o.method + o.path}>
-                  <span className="op-method" data-method={o.method}>
-                    {o.method.toUpperCase()}
-                  </span>
-                  <span className="mono truncate" title={o.path}>
-                    {o.path.replace(/^\/api\/v1/, '')}
-                  </span>
-                  <span className="muted">{o.summary}</span>
-                  <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
-                    {o.scopes.length === 0 ? (
-                      <span className="faint">{t('api.public')}</span>
-                    ) : (
-                      o.scopes.map((s) => (
-                        <span key={s} className="badge">
-                          {t(`scope.${s}` as Key)}
-                        </span>
-                      ))
-                    )}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ))
+      <SectionHead title={t('settings.api')} intro={t('set.apiIntro')} />
+      <div className="panel set-gap">
+        {rows.map((r) => (
+          <Row key={r.url} label={r.label} hint={r.hint}>
+            <span className="set-copy set-copy--row">
+              <code>{r.url}</code>
+              <button type="button" className="icon-btn" aria-label={t('set.copyThing', { what: r.label })} onClick={() => copy(r.url)}>
+                <Copy />
+              </button>
+              {r.open && (
+                <a className="icon-btn" href={r.url} target="_blank" rel="noopener" aria-label={t('set.openThing', { what: r.label })}>
+                  <ExternalLink />
+                </a>
+              )}
+            </span>
+          </Row>
+        ))}
+      </div>
+      <p className="set-note set-links">
+        <a href={DOCS} target="_blank" rel="noopener">
+          {t('set.apiDocs')} <ExternalLink size={12} aria-hidden="true" />
+        </a>
+        {isAdmin && (
+          <>
+            {' · '}
+            <Link to="/settings/api-keys">{t('set.apiMakeKey')}</Link>
+          </>
         )}
-      </section>
+      </p>
     </>
   )
 }

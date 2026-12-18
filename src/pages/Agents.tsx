@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { AlertTriangle, ArrowLeft, Bot, ChevronRight, OctagonPause, RotateCcw } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { AlertTriangle, ArrowLeft, Bot, ChevronRight, OctagonPause, Power, RotateCcw } from 'lucide-react'
 import { act, api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { AgentActivity, AgentActivityCounts, AgentAutonomy, AgentDetail, AgentMode, AgentModel, AgentSummary, AgentVersionDetail, AiConnection, PilotStatus } from '../api/types'
@@ -8,20 +8,9 @@ import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton } from '
 import { useI18n, type T } from '../i18n'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
-import { Journal, PausedNote, PauseButton, PilotSettings, Rules } from './Pilot'
+import { PausedNote, PauseButton, PilotSettings, Rules } from './Pilot'
+import { Figs } from './Tasks'
 import { claudeModels } from './AiConnections'
-import { RecentRuns } from './Runbooks'
-
-/** The AI off, or the connection when it isn't the default (with its model if the agent changed it). */
-function ModelBadge({ m }: { m: AgentModel }) {
-  const { t } = useI18n()
-  if (!m.enabled) return <span className="badge" data-status="off">{t('ag.aiOff')}</span>
-  return (
-    <span className="badge badge--accent" title={`${m.provider} · ${m.model}`}>
-      {m.ownModel ? `${m.connectionName} · ${m.model}` : m.connectionName}
-    </span>
-  )
-}
 
 /** What a call ended in, in a word or two: the verdict, or «error». */
 function outcome(t: T, e: AgentActivity) {
@@ -29,7 +18,7 @@ function outcome(t: T, e: AgentActivity) {
   return e.verdict
 }
 
-/** The card's single activity line: «hoy 3 veces · último: immich 2.4, esperar · 1 corrección esta semana». */
+/** The row's activity cell: «3 today · last: immich 2.4, wait», or when it last did anything. */
 function activityLine(t: T, rel: (iso: string) => string, c: AgentActivityCounts) {
   if (!c.last) return t('ag.act.none')
   const parts: string[] = []
@@ -37,63 +26,114 @@ function activityLine(t: T, rel: (iso: string) => string, c: AgentActivityCounts
   if (c.today > 0) parts.push(c.today === 1 ? t('ag.act.today1') : t('ag.act.todayN', { n: c.today }))
   else if (c.week > 0) parts.push(c.week === 1 ? t('ag.act.week1') : t('ag.act.weekN', { n: c.week }))
   parts.push(c.today > 0 || c.week > 0 ? t('ag.act.last', last) : t('ag.act.lastAgo', { ...last, when: rel(c.last.at) }))
-  if (c.actions > 0) parts.push(c.actions === 1 ? t('ag.act.actions1') : t('ag.act.actionsN', { n: c.actions }))
   if (c.errors > 0) parts.push(c.errors === 1 ? t('ag.act.err1') : t('ag.act.errN', { n: c.errors }))
-  if (c.corrections > 0) parts.push(c.corrections === 1 ? t('ag.act.corr1') : t('ag.act.corrN', { n: c.corrections }))
   return parts.join(' · ')
 }
 
-/** The card says only what differs from the usual: a connection other than the default or the AI off, and how it acts if it does. */
-function AgentCard({ a }: { a: AgentSummary }) {
+/** The connection when the AI is on: the default one stays quiet, another one or another model is named. */
+function modelCell(t: T, m: AgentModel) {
+  if (!m.enabled) return <span className="faint">{t('ag.aiOff')}</span>
+  if (!m.connection) return <span className="faint">{t('ag.noConnShort')}</span>
+  return m.ownModel ? `${m.connectionName} · ${m.model}` : m.connectionName
+}
+
+function AgentTr({ a, aiOn }: { a: AgentSummary; aiOn: boolean }) {
   const { t, fmt } = useI18n()
   const braked = !!a.acts?.brakedSince
+  const errors = a.activity.errors > 0
   return (
-    <Link to={`/agents/${a.id}`} className="tcard">
-      <div className="tcard__head">
-        <Bot size={16} className="muted" style={{ marginTop: 3, flex: 'none' }} aria-hidden="true" />
-        <span className="tcard__title" style={{ flex: 1 }}>
+    <tr>
+      <td className="ax-name">
+        <Bot size={16} className="faint" aria-hidden="true" />
+        <Link to={`/automation/pilot/${a.id}`} className="truncate">
           {a.title}
+        </Link>
+        {a.modified && <span className="badge badge--accent">{t('ag.modified')}</span>}
+      </td>
+      <td className="muted ax-purpose ax-hide-sm">
+        <span className="truncate" title={a.purpose}>
+          {a.purpose}
         </span>
-        {(!a.model.enabled || (a.model.connection && (!a.model.default || a.model.ownModel))) && <ModelBadge m={a.model} />}
-        {a.autonomy &&
-          (braked ? (
-            <span className="badge" data-status="degraded">
-              {t('ag.card.braked')}
-            </span>
-          ) : (
-            <span className="badge">{t(`ag.card.${a.autonomy}`)}</span>
-          ))}
-      </div>
-      <div className="muted" style={{ fontSize: 'var(--text-sm)' }}>
-        {a.purpose}
-      </div>
-      <div className="tcard__note">{activityLine(t, fmt.rel, a.activity)}</div>
-    </Link>
+      </td>
+      {aiOn && <td className="ax-nowrap ax-hide-sm">{modelCell(t, a.model)}</td>}
+      <td className="ax-nowrap">
+        {!a.autonomy ? (
+          <span className="faint">{t('ag.card.nunca')}</span>
+        ) : braked ? (
+          <span data-tone="degraded">{t('ag.card.braked')}</span>
+        ) : (
+          t(`ag.card.${a.autonomy}`)
+        )}
+      </td>
+      <td className="ax-activity ax-hide-sm" data-tone={errors ? 'down' : undefined}>
+        <span className="truncate">{activityLine(t, fmt.rel, a.activity)}</span>
+      </td>
+    </tr>
   )
 }
 
-/** Agentes: what Farranest does on its own. The AI agents, the pilot's rules without AI and the journal of both. */
+/** Automation › Pilot: the AI agents and the rules without AI that act on their own. What they did is in Activity. */
 export function AgentsPage() {
   const { t } = useI18n()
   const { isAdmin } = useSession()
   const q = useQuery<AgentSummary[]>('/agents')
   const pilot = useQuery<PilotStatus>('/pilot')
   const st = pilot.data
-  const names = useMemo(() => Object.fromEntries((q.data ?? []).map((a) => [a.id, a.title])), [q.data])
+  const aiOn = (q.data ?? []).some((a) => a.model.enabled)
   return (
-    <div className="page" style={{ maxWidth: 960 }}>
-      <PageHeader title={t('nav.agents')} sub={t('ag.sub')} actions={isAdmin && st && <PauseButton st={st} />} />
+    <div className="page">
+      <PageHeader
+        title={t('sub.automation.pilot')}
+        sub={
+          st ? (
+            <Figs
+              items={[
+                st.paused ? <span data-tone="maintenance">{t('pilot.paused')}</span> : t('pilot.active'),
+                <>
+                  <strong className="num">{st.counts.today}</strong> {t('ax.fig.doneToday')}
+                </>,
+                st.counts.awaiting > 0 && (
+                  <Link to="/">
+                    <strong className="num">{st.counts.awaiting}</strong> {t('ax.fig.awaiting')}
+                  </Link>
+                ),
+                st.counts.failed > 0 && (
+                  <span data-tone="down">
+                    <strong className="num">{st.counts.failed}</strong> {t('ax.fig.failedWeek')}
+                  </span>
+                ),
+                <Link to="/automation/activity">{t('ax.seeActivity')}</Link>,
+              ]}
+            />
+          ) : (
+            t('ag.sub')
+          )
+        }
+        actions={isAdmin && st && <PauseButton st={st} />}
+      />
       {st?.paused && <PausedNote />}
-      <section className="tgroup" aria-labelledby="ag-list">
-        <h2 className="tgroup__title" id="ag-list">
-          {t('ag.list')}
-        </h2>
+      <section className="ax-section" aria-labelledby="ag-list">
+        <div className="ax-section__head">
+          <h2 className="ax-section__title" id="ag-list">
+            {t('ag.list')}
+          </h2>
+          <span className="faint">{t('ax.agentsSub')}</span>
+        </div>
+        {q.data && q.data.length > 0 && !aiOn && (
+          <div className="explain" data-status="off">
+            <Power />
+            <div>
+              {t('ax.aiOff')}{' '}
+              {isAdmin && <Link to="/settings/ai">{t('ax.aiOffLink')}</Link>}
+            </div>
+          </div>
+        )}
         {q.error ? (
           <ErrorState error={q.error} onRetry={q.reload} />
         ) : !q.data ? (
-          <div className="tgrid tgrid--2" aria-busy="true">
+          <div className="stack" aria-busy="true">
             {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} h={128} r={14} />
+              <Skeleton key={i} h={24} />
             ))}
           </div>
         ) : q.data.length === 0 ? (
@@ -101,21 +141,34 @@ export function AgentsPage() {
             <EmptyState icon={<Bot />} title={t('ag.emptyTitle')} body={t('ag.emptyBody')} />
           </div>
         ) : (
-          <div className="tgrid tgrid--2">
-            {q.data.map((a) => (
-              <AgentCard key={a.id} a={a} />
-            ))}
+          <div className="table-wrap">
+            <table className="table ax-table">
+              <thead>
+                <tr>
+                  <th>{t('ax.col.agent')}</th>
+                  <th className="ax-hide-sm">{t('ax.col.purpose')}</th>
+                  {aiOn && <th className="ax-hide-sm">{t('ag.conn')}</th>}
+                  <th>{t('ag.autonomy')}</th>
+                  <th className="ax-hide-sm">{t('ax.col.lately')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {q.data.map((a) => (
+                  <AgentTr key={a.id} a={a} aiOn={aiOn} />
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>
       {pilot.error && <ErrorState error={pilot.error} onRetry={pilot.reload} />}
-      {!st && !pilot.error && <Skeleton h={240} r={14} />}
+      {!st && !pilot.error && <Skeleton h={200} r={10} />}
       {st && (
         <>
           <Rules st={st} />
-          <Journal agents={names} />
-          <RecentRuns />
-          <PilotSettings st={st} />
+          <div className="ax-section">
+            <PilotSettings st={st} />
+          </div>
         </>
       )}
     </div>
@@ -183,7 +236,7 @@ function ToolsLine({ e, effects }: { e: AgentActivity; effects: Set<string> }) {
           </li>
         ))}
       </ul>
-      {e.actionId != null && <Link to="/agents">{t('ag.act.toPilot')}</Link>}
+      {e.actionId != null && <Link to="/automation/activity">{t('ag.act.toPilot')}</Link>}
     </details>
   )
 }
@@ -274,8 +327,8 @@ export function AgentDetailPage({ id }: { id: string }) {
   const readOnly = !can('admin')
 
   const back = (
-    <Link to="/agents" className="back-link">
-      <ArrowLeft /> {t('nav.agents')}
+    <Link to="/automation/pilot" className="back-link">
+      <ArrowLeft /> {t('sub.automation.pilot')}
     </Link>
   )
   if (q.error)
@@ -386,7 +439,7 @@ export function AgentDetailPage({ id }: { id: string }) {
   }
 
   return (
-    <div className="page" style={{ maxWidth: 960 }}>
+    <div className="page ax-narrow">
       {back}
       <PageHeader title={a.title} sub={a.purpose} />
       {!a.model.enabled && (
