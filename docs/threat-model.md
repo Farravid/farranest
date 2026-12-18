@@ -448,7 +448,8 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   only once even if pressed twice. Settings store the whole snapshot,
   so they are undone from the last change to the first: undoing one with
   more recent settings changes returns 409 `superseded` instead of
-  overwriting them. Undoing is only for a person with a session.
+  overwriting them. Undoing is only for a person with a session, and so is undoing "machine
+  added" in Review, which deletes the machine's tasks and repositories.
 - Deleting a check is a soft delete for 30 days, so
   undoing it also recovers its history.
 

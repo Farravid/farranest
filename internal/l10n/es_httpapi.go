@@ -158,6 +158,7 @@ func init() {
 		"The address must start with http:// or https://":                                                                    "La dirección debe empezar por http:// o https://",
 		"The admin account already exists":                                                                                   "La cuenta de administración ya existe",
 		"The admin account has not been created yet":                                                                         "Falta crear la cuenta de administración",
+		"Only a person can remove a machine":                                                                                 "Solo una persona puede quitar una máquina",
 		"The agent picks a connection from Settings › AI: {\"connection\": id, \"model\": optional}. The server and key belong to the connection": "El agente elige una conexión de Ajustes › IA: {\"connection\": id, \"model\": opcional}. El servidor y la clave son de la conexión",
 		"The card now follows \"%s\": \"%s\" only sees the login page, not whether the app responds":                                              "La tarjeta sigue ahora a «%s»: «%s» solo ve la página de inicio de sesión, no si la app responde",
 		"The code is not correct; check your phone's clock":                                                                                       "El código no es correcto; comprueba la hora del móvil",
