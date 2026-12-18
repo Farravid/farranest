@@ -1,4 +1,4 @@
--- Phase 2: machines, their metrics, containers and units (ARCHITECTURE.md, «Fase 2»).
+-- Phase 2: machines, their metrics, containers and units (ARCHITECTURE.md, «Machines and farranest-agent»).
 CREATE TABLE machines (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
@@ -52,7 +52,7 @@ CREATE TABLE machine_rollups (
   PRIMARY KEY (machine_id, res, t)
 ) WITHOUT ROWID;
 
--- What Farranest added or needs approved (principle «Farranest se configura solo»).
+-- What Farranest added or needs approved (principle «Farranest configures itself»).
 CREATE TABLE review_items (
   id INTEGER PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('added','approval')),

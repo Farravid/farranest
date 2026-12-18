@@ -1,4 +1,4 @@
--- Phase 4: devices on the LAN seen by farranest-scanner (ARCHITECTURE.md, «Fase 4: Red»).
+-- Phase 4: devices on the LAN seen by farranest-scanner (ARCHITECTURE.md, «Network scanner»).
 CREATE TABLE devices (
   mac TEXT PRIMARY KEY,                 -- aa:bb:cc:dd:ee:ff
   ip TEXT NOT NULL DEFAULT '',
