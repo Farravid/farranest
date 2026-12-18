@@ -1,0 +1,36 @@
+# Clean runner -> README install (compose) -> agent enrolled through the
+# hub's own install command -> the machine reports «up».
+name: E2E install
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Add caddy, traefik and npm when their proxy adapters exist; each one
+        # brings .github/e2e/proxy/<name>.sh (see .github/e2e/install.sh).
+        proxy: [none]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/e2e/install.sh
+        env:
+          E2E_PROXY: ${{ matrix.proxy }}

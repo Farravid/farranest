@@ -1,0 +1,134 @@
+# Multi-arch images (hub, agent, scanner) on native runners, no QEMU: each
+# arch pushes by digest, then one job joins them into a manifest list and
+# signs it with cosign (keyless).
+#   push to main  -> :edge, :sha-<short>
+#   release       -> :X.Y.Z, :X.Y, :latest (called from release.yml)
+#   pull request  -> amd64 build only, nothing pushed
+name: Images
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [Dockerfile, .dockerignore, go.mod, go.sum, package-lock.json, .github/workflows/images.yml]
+  workflow_call:
+    inputs:
+      version:
+        description: Release version without the leading v
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: images-${{ github.ref }}-${{ inputs.version }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PUSH: ${{ github.event_name != 'pull_request' }}
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        arch: ${{ github.event_name == 'pull_request' && fromJSON('["amd64"]') || fromJSON('["amd64","arm64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ inputs.version || format('0.0.0-edge+{0}', github.sha) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: env.PUSH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Three targets of one Dockerfile in one job: they share the build stage.
+      - id: hub
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: hub
+          platforms: linux/${{ matrix.arch }}
+          build-args: VERSION=${{ env.VERSION }}
+          outputs: type=image,name=ghcr.io/farravid/farranest,push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.arch }},mode=max
+      - id: agent
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: agent
+          platforms: linux/${{ matrix.arch }}
+          build-args: VERSION=${{ env.VERSION }}
+          outputs: type=image,name=ghcr.io/farravid/farranest-agent,push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+      - id: scanner
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: scanner
+          platforms: linux/${{ matrix.arch }}
+          build-args: VERSION=${{ env.VERSION }}
+          outputs: type=image,name=ghcr.io/farravid/farranest-scanner,push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+      - if: env.PUSH == 'true'
+        env:
+          HUB: ${{ steps.hub.outputs.digest }}
+          AGENT: ${{ steps.agent.outputs.digest }}
+          SCANNER: ${{ steps.scanner.outputs.digest }}
+        run: |
+          mkdir -p digests/farranest digests/farranest-agent digests/farranest-scanner
+          touch "digests/farranest/${HUB#sha256:}" "digests/farranest-agent/${AGENT#sha256:}" "digests/farranest-scanner/${SCANNER#sha256:}"
+      - if: env.PUSH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ matrix.arch }}
+          path: digests
+          retention-days: 1
+
+  merge:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digests-*
+          merge-multiple: true
+          path: digests
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          if [ -n "$VERSION" ]; then
+            tags=("$VERSION" "${VERSION%.*}" latest)
+          else
+            tags=(edge "sha-${SHA:0:7}")
+          fi
+          for image in farranest farranest-agent farranest-scanner; do
+            repo="ghcr.io/farravid/$image"
+            args=()
+            for t in "${tags[@]}"; do args+=(-t "$repo:$t"); done
+            for d in "digests/$image"/*; do args+=("$repo@sha256:${d##*/}"); done
+            docker buildx imagetools create "${args[@]}"
+            digest=$(docker buildx imagetools inspect "$repo:${tags[0]}" --format '{{json .Manifest}}' | jq -r .digest)
+            cosign sign --yes "$repo@$digest"
+          done

@@ -32,3 +32,25 @@ func TestNameSetFromAudit(t *testing.T) {
 		}
 	}
 }
+
+// An empty database takes every migration, and opening it again applies none
+// twice. CI runs this as the migrations job; upgrades from published releases
+// join it once there are releases.
+func TestMigrateEmpty(t *testing.T) {
+	dir := t.TempDir()
+	for range 2 {
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, _ := migrations.ReadDir("migrations")
+		var applied int
+		if err := s.DB.QueryRow(`SELECT count(*) FROM schema_migrations`).Scan(&applied); err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		if applied != len(files) {
+			t.Fatalf("applied %d of %d migrations", applied, len(files))
+		}
+	}
+}
