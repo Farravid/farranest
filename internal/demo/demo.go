@@ -103,6 +103,8 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 		a.Discovery.Caddyfile = settings.ProviderConf{Enabled: true, Endpoint: "/host/caddy/Caddyfile"}
 		a.Discovery.Systemd = settings.ProviderConf{Enabled: true, Endpoint: "/host/farranest/hostscan.json"}
 		a.Notifications.Webhook = settings.Webhook{Enabled: true, URL: "http://n8n:5678/webhook/farranest", IncludeLogs: true, LogLines: 30}
+		chat, _ := st.Seal("telegram://123456:DEMOTOKENabcdefghijklmnopqrstuvwxyz012@telegram?chats=-1001")
+		a.Notifications.Shoutrrr = []settings.ShoutrrrConf{{ID: "demo-telegram", Name: "Telegram", URL: chat, Enabled: true}}
 		// Phase 5: updates on, with the pretend Forgejo and registry of updates.go.
 		u := settings.DefaultUpdates()
 		u.Enabled, u.InPlace, u.VerifySeconds, u.DeployTimeoutSeconds = true, true, 60, 300

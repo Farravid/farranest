@@ -312,6 +312,7 @@ let notifications: NotificationSettings = {
   ntfy: { enabled: true, server: 'https://ntfy.home.arpa', topic: 'homelab-avisos', hasToken: true, clickBaseUrl: 'https://farranest.home.arpa' },
   webhook: { enabled: true, url: 'https://n8n.home.arpa/webhook/farranest', hasSecret: true, includeLogs: true, logLines: 30 },
   heartbeat: { enabled: true, url: 'https://hc.example.org/ping/…', interval: 300 },
+  shoutrrr: [{ id: 'tg1', name: 'Telegram', enabled: true, scheme: 'telegram' }],
 }
 
 let settings: Settings = {
@@ -689,6 +690,12 @@ on('PUT', '/settings/notifications', (_m, b) => {
     ntfy: { ...b.ntfy, hasToken: before.ntfy.hasToken || !!b.ntfy.token, token: undefined },
     webhook: { ...b.webhook, hasSecret: before.webhook.hasSecret || !!b.webhook.secret, secret: undefined },
     heartbeat: b.heartbeat,
+    shoutrrr: (b.shoutrrr ?? []).map((c: NotificationSettings['shoutrrr'][number], i: number) => ({
+      id: c.id || `sh${Date.now()}${i}`,
+      name: c.name,
+      enabled: c.enabled,
+      scheme: c.url ? c.url.split('://')[0].split('+')[0] : c.scheme,
+    })),
   }
   record('settings.notifications', 'avisos', 'Cambió la configuración de avisos', () => (notifications = before))
   return notifications

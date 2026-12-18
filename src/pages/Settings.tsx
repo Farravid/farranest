@@ -446,7 +446,7 @@ function Notifications() {
       setBusy(false)
     }
   }
-  const test = async (channel: 'ntfy' | 'webhook') => {
+  const test = async (channel: string) => {
     try {
       await api.post('/settings/notifications/test', { channel })
       toast({ text: t('notif.testSent') })
@@ -532,6 +532,58 @@ function Notifications() {
           <div className="panel__foot row" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn--sm" onClick={() => test('webhook')}>
               <Send /> {t('notif.test')}
+            </button>
+          </div>
+        </div>
+      </Section>
+      <Section title={t('notif.shoutrrr')} intro={t('notif.shoutrrrIntro')}>
+        <div className="panel">
+          {d.shoutrrr.length === 0 && (
+            <div className="panel__body">
+              <span className="muted">{t('notif.shoutrrrEmpty')}</span>
+            </div>
+          )}
+          {d.shoutrrr.map((c, i) => {
+            const set = (patch: Partial<typeof c>) => setD({ ...d, shoutrrr: d.shoutrrr.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
+            return (
+              <div key={c.id || `new-${i}`} className="panel__body form-grid" style={i ? { borderTop: '1px solid var(--line)' } : undefined}>
+                <Field label={t('notif.shoutrrrName')}>
+                  {(id) => <input id={id} className="input" value={c.name} onChange={(e) => set({ name: e.target.value })} />}
+                </Field>
+                <Field label={t('notif.shoutrrrUrl')} hint={c.id ? t('notif.shoutrrrUrlSaved', { scheme: c.scheme ?? '' }) : t('notif.shoutrrrUrlHint')}>
+                  {(id, h) => (
+                    <input
+                      id={id}
+                      aria-describedby={h}
+                      type="password"
+                      autoComplete="off"
+                      className="input mono"
+                      placeholder={c.id ? '••••••••' : 'telegram://token@telegram?chats=…'}
+                      value={c.url ?? ''}
+                      onChange={(e) => set({ url: e.target.value })}
+                    />
+                  )}
+                </Field>
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <div className="row">
+                    <Switch checked={c.enabled} onChange={(v) => set({ enabled: v })} label={t('notif.shoutrrrEnable')} />
+                    <span style={{ whiteSpace: 'nowrap' }}>{t('notif.shoutrrrEnable')}</span>
+                  </div>
+                  <div className="row">
+                    <button type="button" className="btn btn--sm" disabled={!c.id} title={c.id ? undefined : t('notif.shoutrrrSaveFirst')} onClick={() => test(`shoutrrr:${c.id}`)}>
+                      <Send /> {t('notif.test')}
+                    </button>
+                    <button type="button" className="btn btn--sm" onClick={() => setD({ ...d, shoutrrr: d.shoutrrr.filter((_, j) => j !== i) })}>
+                      <Trash2 /> {t('notif.shoutrrrRemove')}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+          <div className="panel__body" style={d.shoutrrr.length ? { borderTop: '1px solid var(--line)' } : undefined}>
+            <button type="button" className="btn btn--sm" onClick={() => setD({ ...d, shoutrrr: [...d.shoutrrr, { id: '', name: '', enabled: true }] })}>
+              <Plus /> {t('notif.shoutrrrAdd')}
             </button>
           </div>
         </div>

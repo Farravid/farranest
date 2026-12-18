@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net"
@@ -11,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/widgets"
@@ -35,12 +38,22 @@ func publicSettings(a settings.All) map[string]any {
 	}
 }
 
-func publicNotifications(n settings.Notifications) map[string]any {
+func publicNotifications(s *settings.Service, n settings.Notifications) map[string]any {
 	return map[string]any{
 		"ntfy":      map[string]any{"enabled": n.Ntfy.Enabled, "server": n.Ntfy.Server, "topic": n.Ntfy.Topic, "hasToken": n.Ntfy.Token != "", "clickBaseUrl": n.Ntfy.ClickBaseURL},
 		"webhook":   map[string]any{"enabled": n.Webhook.Enabled, "url": n.Webhook.URL, "hasSecret": n.Webhook.Secret != "", "includeLogs": n.Webhook.IncludeLogs, "logLines": n.Webhook.LogLines},
 		"heartbeat": n.Heartbeat,
+		"shoutrrr":  publicShoutrrr(s, n.Shoutrrr),
 	}
+}
+
+// publicShoutrrr never returns the URL, only the service name it points to.
+func publicShoutrrr(s *settings.Service, list []settings.ShoutrrrConf) []map[string]any {
+	out := make([]map[string]any, 0, len(list))
+	for _, c := range list {
+		out = append(out, map[string]any{"id": c.ID, "name": c.Name, "enabled": c.Enabled, "scheme": notify.ShoutrrrScheme(s.Reveal(c.URL))})
+	}
+	return out
 }
 
 func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request, c *req) {
@@ -219,7 +232,7 @@ type fieldErr struct{ code, msg string }
 func (e *fieldErr) Error() string { return e.code }
 
 func (s *Server) notificationsGet(w http.ResponseWriter, r *http.Request, c *req) {
-	writeJSON(w, 200, publicNotifications(s.Settings.Get().Notifications))
+	writeJSON(w, 200, publicNotifications(s.Settings, s.Settings.Get().Notifications))
 }
 
 func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req) {
@@ -239,6 +252,13 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 			LogLines    *int    `json:"logLines"`
 		} `json:"webhook"`
 		Heartbeat *settings.Heartbeat `json:"heartbeat"`
+		// The list replaces the stored one; an entry with an id and no url keeps its URL.
+		Shoutrrr *[]struct {
+			ID      string  `json:"id"`
+			Name    string  `json:"name"`
+			URL     *string `json:"url"`
+			Enabled bool    `json:"enabled"`
+		} `json:"shoutrrr"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -288,6 +308,37 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 			}
 			n.Heartbeat = *in.Heartbeat
 		}
+		if in.Shoutrrr != nil {
+			old := map[string]settings.ShoutrrrConf{}
+			for _, c := range n.Shoutrrr {
+				old[c.ID] = c
+			}
+			var next []settings.ShoutrrrConf
+			for _, e := range *in.Shoutrrr {
+				c, known := old[e.ID]
+				c.Name, c.Enabled = strings.TrimSpace(e.Name), e.Enabled
+				if !known {
+					c.ID = newShoutrrrID()
+				}
+				if c.Name == "" {
+					return &fieldErr{"invalid_shoutrrr", "Pon un nombre al canal"}
+				}
+				if e.URL != nil || !known {
+					raw := ""
+					if e.URL != nil {
+						raw = strings.TrimSpace(*e.URL)
+					}
+					if err := notify.ValidateShoutrrrURL(raw); err != nil {
+						return &fieldErr{"invalid_shoutrrr", "La URL de " + c.Name + " no es válida: " + err.Error()}
+					}
+					if err := s.sealInto(&c.URL, &raw); err != nil {
+						return err
+					}
+				}
+				next = append(next, c)
+			}
+			n.Shoutrrr = next
+		}
 		return nil
 	})
 	var fe *fieldErr
@@ -301,7 +352,7 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 	}
 	s.Audit.Record(r.Context(), c.actor(), "settings.notifications", "settings:notifications", "Avisos: cambios guardados", audit.NewUndo("settings.restore", prev))
 	s.Hub.Publish("settings", map[string]string{"section": "notifications"})
-	writeJSON(w, 200, publicNotifications(s.Settings.Get().Notifications))
+	writeJSON(w, 200, publicNotifications(s.Settings, s.Settings.Get().Notifications))
 }
 
 func (s *Server) notificationsTest(w http.ResponseWriter, r *http.Request, c *req) {
@@ -311,7 +362,7 @@ func (s *Server) notificationsTest(w http.ResponseWriter, r *http.Request, c *re
 	if !decode(w, r, &in) {
 		return
 	}
-	if in.Channel != "ntfy" && in.Channel != "webhook" {
+	if in.Channel != "ntfy" && in.Channel != "webhook" && !strings.HasPrefix(in.Channel, "shoutrrr:") {
 		writeErr(w, 400, "invalid_channel", "Canal desconocido")
 		return
 	}
@@ -550,4 +601,10 @@ func nilIfEmpty(s string) any {
 		return nil
 	}
 	return s
+}
+
+func newShoutrrrID() string {
+	b := make([]byte, 6)
+	rand.Read(b)
+	return hex.EncodeToString(b)
 }

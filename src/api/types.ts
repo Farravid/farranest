@@ -241,6 +241,8 @@ export interface NotificationSettings {
   ntfy: { enabled: boolean; server: string; topic: string; hasToken: boolean; token?: string; clickBaseUrl: string }
   webhook: { enabled: boolean; url: string; hasSecret: boolean; secret?: string; includeLogs?: boolean; logLines?: number }
   heartbeat: { enabled: boolean; url: string; interval: number }
+  // url is only sent when the person types it; the server never returns it.
+  shoutrrr: { id: string; name: string; enabled: boolean; scheme?: string; url?: string }[]
 }
 
 export interface Settings {
