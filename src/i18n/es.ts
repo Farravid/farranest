@@ -1956,4 +1956,10 @@ export const es = {
   "ov.allMonitors": "Monitores",
   "ov.weatherOff": "El tiempo está desactivado",
   "ov.weatherTurnOn": "Activarlo",
+
+  // --- ui2: containers & updates ---
+
+  // --- ui2: automation ---
+
+  // --- ui2: settings, sign-in, 404 ---
 }

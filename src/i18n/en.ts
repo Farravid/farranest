@@ -1958,4 +1958,10 @@ export const en: Record<keyof typeof es, string> = {
   "ov.allMonitors": "Monitors",
   "ov.weatherOff": "The weather is off",
   "ov.weatherTurnOn": "Turn it on",
+
+  // --- ui2: containers & updates ---
+
+  // --- ui2: automation ---
+
+  // --- ui2: settings, sign-in, 404 ---
 }

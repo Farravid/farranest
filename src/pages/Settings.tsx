@@ -32,7 +32,7 @@ import { Link } from '../lib/router'
 import { applyTheme, getThemePref, type ThemePref } from '../lib/theme'
 import { useSession } from '../session'
 import { NetworkSettingsSection } from './Network'
-import { UpdatesSettingsSection } from './Updates'
+import { UpdatesSettingsSection } from './SettingsUpdatePolicy'
 import { ApiAndMcp, McpSnippets } from './SettingsApi'
 import { AiSection } from './AiConnections'
 

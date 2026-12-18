@@ -3073,3 +3073,9 @@ details.fold > summary::-webkit-details-marker {
 details.fold[open] .fold__icon {
   transform: rotate(90deg);
 }
+
+/* --- ui2: containers & updates --- */
+
+/* --- ui2: automation --- */
+
+/* --- ui2: settings, sign-in, 404 --- */
