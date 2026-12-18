@@ -256,6 +256,15 @@ export const en: Record<keyof typeof es, string> = {
   'machines.fig.down': "{n} not answering",
   'machines.fig.pending': "{n} waiting for approval",
   'machine.f.agent': "Agent",
+  'network.f.offline': "Offline",
+  'network.band.unknown': "Not recognised yet",
+  'network.fig.devices': "{n} devices",
+  'network.fig.online': "{n} online",
+  'network.fig.unknown': "{n} not recognised",
+  'network.fig.sweep': "last sweep {when} on {subnets}",
+  'network.scanErrors': "The last sweep had errors",
+  'network.onlineCap': "Online",
+  'network.offlineSince': "Offline · seen {when}",
   // end ui1
   'uptime.openMachine': 'Open {name} in Machines',
 

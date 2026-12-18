@@ -1,5 +1,5 @@
-import { ArrowLeft, BellOff, Network as NetworkIcon, RefreshCw, Search, Trash2, Wifi } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { ArrowLeft, BellOff, Info, Network as NetworkIcon, RefreshCw, Search, Trash2, Wifi } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
 import type { Device, NetworkSettings, ScannerStatus } from '../api/types'
@@ -8,8 +8,6 @@ import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot, Switch 
 import { useI18n, type Key } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
-
-type Filter = 'all' | 'unknown' | 'new' | 'online' | 'random'
 
 export function deviceName(d: Device, t: (k: Key) => string) {
   return d.name || d.hostname || d.vendor || t('device.noName')
@@ -24,11 +22,11 @@ function ipCompare(a: string, b: string) {
   return 0
 }
 
-function DeviceBadges({ d }: { d: Device }) {
+function DeviceBadges({ d, inList }: { d: Device; inList?: boolean }) {
   const { t } = useI18n()
   return (
     <>
-      {!d.known && <span className="badge badge--accent">{t('device.unknown')}</span>}
+      {!d.known && !inList && <span className="badge badge--accent">{t('device.unknown')}</span>}
       {d.new && <span className="badge">{t('device.new')}</span>}
       {d.muted && (
         <span className="faint" title={t('device.mutedHint')} aria-label={t('device.mutedHint')}>
@@ -39,17 +37,55 @@ function DeviceBadges({ d }: { d: Device }) {
   )
 }
 
-// ---------------- Scanner banner ----------------
+// ---------------- List ----------------
 
-function ScannerBanner() {
+type Filter = 'all' | 'unknown' | 'new' | 'offline'
+
+export function NetworkPage({ query }: { query: URLSearchParams }) {
   const { t, fmt } = useI18n()
   const { isAdmin } = useSession()
   const { toast } = useFeedback()
-  const q = useQuery<ScannerStatus>('/network/scanner')
+  const q = useQuery<Device[]>('/devices')
+  const scanner = useQuery<ScannerStatus>('/network/scanner')
+  const [filter, setFilter] = useState<Filter>(() => {
+    const f = query.get('f')
+    return f === 'unknown' || f === 'new' || f === 'offline' ? f : 'all'
+  })
+  const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
-  if (q.error) return <ErrorState error={q.error} onRetry={q.reload} />
-  if (!q.data) return <Skeleton h={64} r={10} />
-  const s = q.data
+
+  const counts = useMemo(() => {
+    const c = { all: 0, unknown: 0, new: 0, offline: 0, online: 0 }
+    for (const d of q.data ?? []) {
+      c.all++
+      if (!d.known) c.unknown++
+      if (d.new) c.new++
+      if (d.online) c.online++
+      else c.offline++
+    }
+    return c
+  }, [q.data])
+
+  // Devices nobody has recognised get their own band on top; the rest go under the group the person gave them.
+  const bands = useMemo(() => {
+    const n = search.trim().toLowerCase()
+    const shown = (q.data ?? [])
+      .filter((d) => (filter === 'unknown' ? !d.known : filter === 'new' ? d.new : filter === 'offline' ? !d.online : true))
+      .filter((d) => !n || [d.name, d.hostname, d.ip, d.mac, d.vendor, d.group].some((x) => x?.toLowerCase().includes(n)))
+    const out = new Map<string, Device[]>()
+    for (const d of shown) {
+      const key = !d.known ? '\u0000unknown' : d.group || '\uffffother'
+      out.set(key, [...(out.get(key) ?? []), d])
+    }
+    return [...out.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, list]) => ({
+        key,
+        label: key === '\u0000unknown' ? t('network.band.unknown') : key === '\uffffother' ? t('monitors.group.other') : key,
+        list: list.sort((a, b) => Number(b.online) - Number(a.online) || ipCompare(a.ip, b.ip)),
+      }))
+  }, [q.data, filter, search, t])
+
   const scan = async () => {
     setBusy(true)
     try {
@@ -61,86 +97,59 @@ function ScannerBanner() {
       setBusy(false)
     }
   }
-  return (
-    <div className="explain" data-status={s.connected ? 'up' : 'down'} style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-      <StatusDot status={s.connected ? 'up' : 'down'} />
-      <div style={{ flex: 1, minWidth: 220 }}>
-        <div style={{ fontWeight: 500 }}>{s.connected ? t('network.scannerOk') : t('network.scannerOff')}</div>
-        <div className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-          {s.connected && s.lastScan
-            ? t('network.lastScan', { when: fmt.rel(s.lastScan.endedAt), n: s.lastScan.devices, subnets: s.subnets.join(', ') || '—' })
-            : s.connected
-              ? t('network.firstScan')
-              : t('network.scannerOffHelp')}
-        </div>
-        {s.lastScan && s.lastScan.errors.length > 0 && (
-          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--warn)' }}>{s.lastScan.errors.join(' · ')}</div>
-        )}
-      </div>
-      {isAdmin && s.connected && (
-        <button className="btn btn--sm" onClick={scan} disabled={busy} aria-busy={busy}>
-          <RefreshCw /> {t('network.scanNow')}
-        </button>
-      )}
-    </div>
-  )
-}
-
-// ---------------- List ----------------
-
-export function NetworkPage({ query }: { query: URLSearchParams }) {
-  const { t, fmt } = useI18n()
-  const q = useQuery<Device[]>('/devices')
-  const [filter, setFilter] = useState<Filter>((query.get('f') as Filter) || 'all')
-  const [search, setSearch] = useState('')
-
-  const counts = useMemo(() => {
-    const c = { all: 0, unknown: 0, new: 0, online: 0, random: 0 }
-    for (const d of q.data ?? []) {
-      c.all++
-      if (!d.known) c.unknown++
-      if (d.new) c.new++
-      if (d.online) c.online++
-      if (d.random) c.random++
-    }
-    return c
-  }, [q.data])
-
-  const shown = useMemo(() => {
-    const n = search.trim().toLowerCase()
-    return (q.data ?? [])
-      .filter((d) => {
-        if (filter === 'unknown') return !d.known
-        if (filter === 'new') return d.new
-        if (filter === 'online') return d.online
-        if (filter === 'random') return d.random
-        return true
-      })
-      .filter((d) => !n || [d.name, d.hostname, d.ip, d.mac, d.vendor, d.group].some((x) => x?.toLowerCase().includes(n)))
-      .sort((a, b) => Number(a.known) - Number(b.known) || Number(b.online) - Number(a.online) || ipCompare(a.ip, b.ip))
-  }, [q.data, filter, search])
-
-  const tabs: [Filter, Key][] = [
+  const s = scanner.data
+  const chips: [Filter, Key][] = [
     ['all', 'network.f.all'],
     ['unknown', 'network.f.unknown'],
     ['new', 'network.f.new'],
-    ['online', 'network.f.online'],
-    ['random', 'network.f.random'],
+    ['offline', 'network.f.offline'],
   ]
 
   return (
     <div className="page">
-      <PageHeader title={t('nav.network')} sub={t('network.sub')} />
-      <div style={{ marginBottom: 'var(--s-4)' }}>
-        <ScannerBanner />
-      </div>
+      <PageHeader
+        title={t('nav.network')}
+        sub={
+          q.data && q.data.length > 0 ? (
+            <span className="figures">
+              <span>{t('network.fig.devices', { n: counts.all })}</span>
+              <span>{t('network.fig.online', { n: counts.online })}</span>
+              {counts.unknown > 0 && <span data-tone="warn">{t('network.fig.unknown', { n: counts.unknown })}</span>}
+              {s?.connected && s.lastScan && <span>{t('network.fig.sweep', { when: fmt.rel(s.lastScan.endedAt), subnets: s.subnets.join(', ') || '—' })}</span>}
+            </span>
+          ) : (
+            t('network.sub')
+          )
+        }
+        actions={
+          isAdmin &&
+          s?.connected && (
+            <button className="btn" onClick={scan} disabled={busy} aria-busy={busy}>
+              <RefreshCw /> {t('network.scanNow')}
+            </button>
+          )
+        }
+      />
+      {s && (!s.connected || (s.lastScan && s.lastScan.errors.length > 0) || !s.lastScan) && (
+        <div className="explain" data-status={s.connected ? 'degraded' : 'down'}>
+          <Info />
+          <div>
+            <div>{s.connected ? (s.lastScan ? t('network.scanErrors') : t('network.firstScan')) : t('network.scannerOff')}</div>
+            <div className="muted" style={{ fontSize: 'var(--text-sm)' }}>
+              {s.connected ? s.lastScan?.errors.join(' · ') : t('network.scannerOffHelp')}
+            </div>
+          </div>
+        </div>
+      )}
       <div className="toolbar">
         <div className="filter-tabs" role="group" aria-label={t('uptime.filter')}>
-          {tabs.map(([f, key]) => (
-            <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-              {t(key)} <span className="count">{q.data ? counts[f] : ''}</span>
-            </button>
-          ))}
+          {chips.map(([f, key]) =>
+            f !== 'all' && f !== filter && counts[f] === 0 ? null : (
+              <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                {t(key)} <span className="count">{q.data ? counts[f] : ''}</span>
+              </button>
+            ),
+          )}
         </div>
         <div className="search-input">
           <Search />
@@ -150,73 +159,59 @@ export function NetworkPage({ query }: { query: URLSearchParams }) {
       {q.error ? (
         <ErrorState error={q.error} onRetry={q.reload} />
       ) : !q.data ? (
-        <div className="list" aria-busy="true">
-          {Array.from({ length: 8 }, (_, i) => (
-            <div className="drow" key={i}>
-              <Skeleton w={8} h={8} r={8} />
-              <div className="stack" style={{ gap: 6 }}>
-                <Skeleton w={`${30 + ((i * 13) % 40)}%`} />
-                <Skeleton w="40%" h={10} />
-              </div>
-              <Skeleton h={12} />
-              <Skeleton h={12} />
-              <Skeleton h={12} />
-            </div>
-          ))}
-        </div>
+        <Skeleton h={320} r={10} />
       ) : q.data.length === 0 ? (
-        <div className="panel">
-          <EmptyState icon={<NetworkIcon />} title={t('network.emptyTitle')} body={t('network.emptyBody')} />
-        </div>
-      ) : shown.length === 0 ? (
-        <div className="panel">
-          <EmptyState icon={<Search />} title={t('uptime.noMatchTitle')} body={t('uptime.noMatchBody')} />
-        </div>
+        <EmptyState icon={<NetworkIcon />} title={t('network.emptyTitle')} body={t('network.emptyBody')} />
+      ) : bands.length === 0 ? (
+        <EmptyState icon={<Search />} title={t('uptime.noMatchTitle')} body={t('uptime.noMatchBody')} />
       ) : (
-        <div className="list" role="table" aria-label={t('nav.network')}>
-          <div className="list__head drow" role="row" style={{ minHeight: 0 }}>
-            <span />
-            <span role="columnheader">{t('network.col.device')}</span>
-            <span role="columnheader">IP</span>
-            <span role="columnheader" className="col-mac">
-              MAC
-            </span>
-            <span role="columnheader" className="col-seen" style={{ textAlign: 'right' }}>
-              {t('network.col.seen')}
-            </span>
-          </div>
-          {shown.map((d) => (
-            <div className="drow" role="row" key={d.mac} data-unknown={!d.known || undefined}>
-              <span role="cell">
-                <StatusDot status={d.online ? 'up' : 'off'} />
-              </span>
-              <div role="cell" style={{ minWidth: 0 }}>
-                <div className="row" style={{ gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
-                  <Link to={`/network/${mac(d.mac)}`} className="mrow__name truncate" style={{ maxWidth: '100%' }}>
-                    {deviceName(d, t)}
-                  </Link>
-                  <DeviceBadges d={d} />
-                </div>
-                <div className="mrow__meta truncate">
-                  {[d.vendor || (d.random ? t('device.randomVendor') : t('device.vendorUnknown')), d.group].filter(Boolean).join(' · ')}
-                </div>
-              </div>
-              <span role="cell" className="mono num drow__ip">
-                {d.ip}
-              </span>
-              <span role="cell" className="mono faint col-mac" style={{ fontSize: 'var(--text-sm)' }}>
-                {d.mac}
-                {d.random && (
-                  <span className="badge" style={{ marginLeft: 6 }} title={t('device.randomHint')}>
-                    {t('device.random')}
-                  </span>
-                )}
-              </span>
-              <span role="cell" className="faint num col-seen" style={{ textAlign: 'right', fontSize: 'var(--text-sm)' }}>
-                {d.online ? t('network.online') : fmt.rel(d.lastSeen)}
-              </span>
-            </div>
-          ))}
+        <div className="table-wrap">
+          <table className="table table--compact net-table" aria-label={t('nav.network')}>
+            <thead>
+              <tr>
+                <th>{t('network.col.device')}</th>
+                <th className="hide-md">{t('device.vendor')}</th>
+                <th>IP</th>
+                <th className="hide-sm">MAC</th>
+                <th data-align="end">{t('network.col.seen')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bands.map((b) => (
+                <Fragment key={b.key}>
+                  <tr className="table__group">
+                    <td colSpan={5}>
+                      {b.label} <span className="faint num">{b.list.length}</span>
+                    </td>
+                  </tr>
+                  {b.list.map((d) => (
+                    <tr key={d.mac}>
+                      <td>
+                        <span className="state-cell">
+                          <StatusDot status={d.online ? 'up' : 'off'} />
+                          <Link to={`/infrastructure/network/${mac(d.mac)}`} className="cell-name truncate">
+                            {deviceName(d, t)}
+                          </Link>
+                          <DeviceBadges d={d} inList />
+                        </span>
+                      </td>
+                      <td className="hide-md muted truncate cell-vendor">{d.vendor || '—'}</td>
+                      <td className="mono cell-target">{d.ip}</td>
+                      <td className="hide-sm mono cell-target">
+                        {d.mac}
+                        {d.random && (
+                          <span className="badge" style={{ marginLeft: 6 }} title={t('device.randomHint')}>
+                            {t('device.random')}
+                          </span>
+                        )}
+                      </td>
+                      <td className="num faint">{d.online ? <span className="sr-only">{t('network.online')}</span> : fmt.rel(d.lastSeen)}</td>
+                    </tr>
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
@@ -242,7 +237,7 @@ export function DeviceDetail({ id }: { id: string }) {
   const groups = useMemo(() => [...new Set((all.data ?? []).map((x) => x.group).filter(Boolean))].sort(), [all.data])
 
   const back = (
-    <Link to="/network" className="back-link">
+    <Link to="/infrastructure/network" className="back-link">
       <ArrowLeft /> {t('nav.network')}
     </Link>
   )
@@ -274,6 +269,21 @@ export function DeviceDetail({ id }: { id: string }) {
       setBusy(false)
     }
   }
+  const markMine = async () => {
+    setBusy(true)
+    try {
+      const next = await api.patch<Device>(`/devices/${mac(d.mac)}`, { ...form, known: true })
+      setQueryData(`/devices/${mac(d.mac)}`, next)
+      invalidate('/devices')
+      invalidate('/widgets/devices')
+      invalidate('/review')
+      toast({ text: t('device.saved', { name: deviceName(next, t) }), undo: { action: 'device.update', target: d.mac } })
+    } catch (err) {
+      toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }
   const remove = async () => {
     const ok = await confirm({ title: t('device.deleteTitle', { name: deviceName(d, t) }), body: t('device.deleteBody'), action: t('device.delete'), danger: true })
     if (!ok) return
@@ -286,7 +296,7 @@ export function DeviceDetail({ id }: { id: string }) {
       invalidate('/devices')
       invalidate('/widgets/devices')
       toast({ text: t('device.deleted', { name: deviceName(d, t) }) })
-      navigate('/network')
+      navigate('/infrastructure/network')
     } catch (err) {
       toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
     }
@@ -299,18 +309,19 @@ export function DeviceDetail({ id }: { id: string }) {
   ]
 
   return (
-    <div className="page" style={{ maxWidth: 1080 }}>
+    <div className="page">
       <PageHeader
         back={back}
         title={deviceName(d, t)}
         sub={
-          <span className="row" style={{ flexWrap: 'wrap' }}>
-            <span className="badge" data-status={d.online ? 'up' : 'off'}>
-              <span className="dot" data-status={d.online ? 'up' : 'off'} aria-hidden="true" />
-              {d.online ? t('network.online') : t('network.offline')}
+          <span className="figures">
+            <span className="state-cell" data-status={d.online ? 'up' : 'off'}>
+              <StatusDot status={d.online ? 'up' : 'off'} />
+              <span className="state-cell__word">{d.online ? t('network.onlineCap') : t('network.offlineSince', { when: fmt.rel(d.lastSeen) })}</span>
+              <DeviceBadges d={d} />
             </span>
-            <DeviceBadges d={d} />
-            <span className="mono faint num">{d.ip}</span>
+            <span className="mono">{d.ip}</span>
+            {d.vendor && d.vendor !== deviceName(d, t) && <span>{d.vendor}</span>}
           </span>
         }
         actions={
@@ -329,6 +340,11 @@ export function DeviceDetail({ id }: { id: string }) {
             <div className="faint" style={{ fontSize: 'var(--text-sm)' }}>
               {t('device.unknownHelp')}
             </div>
+            {isAdmin && (
+              <button className="btn btn--primary btn--sm" style={{ marginTop: 'var(--s-2)' }} onClick={markMine} disabled={busy} aria-busy={busy}>
+                {t('device.mine')}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -391,8 +407,8 @@ export function DeviceDetail({ id }: { id: string }) {
                 <thead>
                   <tr>
                     <th>IP</th>
-                    <th>{t('device.firstSeen')}</th>
-                    <th>{t('device.lastSeen')}</th>
+                    <th data-align="end">{t('device.firstSeen')}</th>
+                    <th data-align="end">{t('device.lastSeen')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -400,7 +416,7 @@ export function DeviceDetail({ id }: { id: string }) {
                     .sort((a, b) => b.lastSeen.localeCompare(a.lastSeen))
                     .map((x) => (
                       <tr key={x.ip + x.firstSeen}>
-                        <td className="mono num">{x.ip}</td>
+                        <td className="mono">{x.ip}</td>
                         <td className="num">{fmt.dateTime(x.firstSeen)}</td>
                         <td className="num">{x.ip === d.ip && d.online ? t('network.online') : fmt.dateTime(x.lastSeen)}</td>
                       </tr>
@@ -422,17 +438,21 @@ export function DeviceDetail({ id }: { id: string }) {
                 <dt>MAC</dt>
                 <dd className="mono">{d.mac}</dd>
                 <dt>{t('device.vendor')}</dt>
-                <dd>{d.vendor || (d.random ? t('device.randomVendor') : t('device.vendorUnknown'))}</dd>
-                {names.map(([k, v]) => (
+                <dd>{d.vendor || (d.random ? t('device.random') : t('device.vendorUnknown'))}</dd>
+                {names.filter(([, v]) => v).map(([k, v]) => (
                   <span key={k} style={{ display: 'contents' }}>
                     <dt>{k}</dt>
-                    <dd className="mono">{v || '—'}</dd>
+                    <dd className="mono">{v}</dd>
                   </span>
                 ))}
                 <dt>{t('device.firstSeen')}</dt>
                 <dd className="num">{fmt.dateTime(d.firstSeen)}</dd>
-                <dt>{t('device.lastSeen')}</dt>
-                <dd className="num">{d.online ? t('network.online') : fmt.rel(d.lastSeen)}</dd>
+                {!d.online && (
+                  <>
+                    <dt>{t('device.lastSeen')}</dt>
+                    <dd className="num">{fmt.rel(d.lastSeen)}</dd>
+                  </>
+                )}
                 <dt>{t('device.rtt')}</dt>
                 <dd className="num">{d.rttMs == null ? '—' : `${d.rttMs.toFixed(1)} ms`}</dd>
                 <dt>{t('device.via')}</dt>

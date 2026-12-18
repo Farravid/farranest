@@ -254,6 +254,15 @@ export const es = {
   'machines.fig.down': "{n} sin responder",
   'machines.fig.pending': "{n} esperando aprobación",
   'machine.f.agent': "Agente",
+  'network.f.offline': "Desconectados",
+  'network.band.unknown': "Sin reconocer",
+  'network.fig.devices': "{n} dispositivos",
+  'network.fig.online': "{n} conectados",
+  'network.fig.unknown': "{n} sin reconocer",
+  'network.fig.sweep': "último barrido {when} en {subnets}",
+  'network.scanErrors': "El último barrido tuvo errores",
+  'network.onlineCap': "Conectado",
+  'network.offlineSince': "Desconectado · visto {when}",
   // end ui1
   'uptime.openMachine': 'Abrir {name} en Máquinas',
 

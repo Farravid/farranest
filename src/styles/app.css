@@ -3399,3 +3399,11 @@ details.fold[open] .fold__icon {
   flex-direction: column;
   gap: 2px;
 }
+.cell-vendor {
+  max-width: 280px;
+}
+.net-table .cell-name {
+  display: inline-block;
+  max-width: 320px;
+  vertical-align: middle;
+}
