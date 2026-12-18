@@ -7908,7 +7908,7 @@
   },
   "OverviewLayout": {
     "type": "object",
-    "description": "Secciones de Overview de la persona, en su orden, con todas las del catálogo.",
+    "description": "The person's Overview sections, in their order, including every section of the catalog.",
     "properties": {
       "sections": {
         "type": "array",
