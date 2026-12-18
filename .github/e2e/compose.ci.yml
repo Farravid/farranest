@@ -4,3 +4,8 @@ services:
   farranest:
     environment:
       FARRANEST_COOKIE_SECURE: "false"
+  # lscr.io is LinuxServer's redirect (through Scarf) to the same image on
+  # GHCR, and it answered toomanyrequests to a runner. Straight to GHCR.
+  # https://docs.linuxserver.io/FAQ/
+  socket-proxy:
+    image: ghcr.io/linuxserver/socket-proxy:latest

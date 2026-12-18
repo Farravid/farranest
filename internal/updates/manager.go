@@ -85,6 +85,7 @@ type Manager struct {
 	running map[int64]string // runs in progress → their group (groupKey)
 	keys    map[int64]string // queued runs → their group, read once
 	queue   []int64
+	rerun   map[int64]bool // asked for again while running: queued again when it ends
 	base    context.Context
 	wake    chan struct{}
 	started bool
@@ -147,6 +148,7 @@ func (m *Manager) init() {
 		m.wake = make(chan struct{}, 1)
 		m.running = map[int64]string{}
 		m.keys = map[int64]string{}
+		m.rerun = map[int64]bool{}
 	}
 }
 

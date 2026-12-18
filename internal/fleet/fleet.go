@@ -73,6 +73,9 @@ type Fleet struct {
 	refusedUID int
 	// hostPower is what HostPower answers, renewed by refreshStatuses.
 	hostPower atomic.Pointer[map[int64]string]
+	// connectSyncs are the task syncs attach starts; tests wait for them so a
+	// late one doesn't land in the middle of what they check.
+	connectSyncs sync.WaitGroup
 }
 
 type sample struct {

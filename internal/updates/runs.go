@@ -546,7 +546,11 @@ func (m *Manager) enqueue(id int64) {
 		}
 	}
 	_, active := m.running[id]
-	if !active {
+	if active {
+		// The running pass may have already read what this call is about
+		// (a PR merged meanwhile): dropping it would leave the run parked.
+		m.rerun[id] = true
+	} else {
 		m.queue = append(m.queue, id)
 	}
 	m.mu.Unlock()
@@ -607,11 +611,21 @@ func (m *Manager) drain() {
 		m.mu.Unlock()
 		go func() {
 			m.execute(ctx, id)
-			m.mu.Lock()
-			delete(m.running, id)
-			m.mu.Unlock()
+			m.ended(id)
 			m.drain()
 		}()
+	}
+}
+
+// ended frees a run's group and queues it again if it was asked for while
+// running.
+func (m *Manager) ended(id int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.running, id)
+	if m.rerun[id] {
+		delete(m.rerun, id)
+		m.queue = append(m.queue, id)
 	}
 }
 

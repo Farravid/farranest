@@ -290,8 +290,11 @@ func waitRun(t *testing.T, m *Manager, id int64) Run {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
+		// Idle first: read after the state, a run that finished in between
+		// looked parked with the state from before.
+		idle := m.Idle()
 		r, _ := m.Run(context.Background(), id)
-		if finished(r.State) || r.State == RPROpen && m.Idle() {
+		if finished(r.State) || r.State == RPROpen && idle {
 			return r
 		}
 		time.Sleep(3 * time.Millisecond)

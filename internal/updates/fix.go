@@ -78,6 +78,10 @@ type fixData struct {
 	After   map[string]string `json:"after,omitempty"`   // changed file → sha256 written
 }
 
+// saveFix never writes After: only the run that opens the PR knows it
+// (saveFixAfter), and OpenFixPR saves its copy, read before that run started,
+// at the same time. Keeping the stored After means a late writer can't erase
+// what a revert needs.
 func (m *Manager) saveFix(ctx context.Context, d *fixData) error {
 	var prRun any
 	if d.PRRunID != nil {
@@ -93,11 +97,20 @@ func (m *Manager) saveFix(ctx context.Context, d *fixData) error {
 			return err
 		}
 		d.ID, _ = res.LastInsertId()
-	} else if _, err := m.DB.ExecContext(ctx, `UPDATE update_fixes SET pr_run_id=?, state=?, data=? WHERE id=?`, prRun, d.State, string(b), d.ID); err != nil {
+	} else if _, err := m.DB.ExecContext(ctx, `UPDATE update_fixes SET pr_run_id=?1, state=?2,
+		data=CASE WHEN data -> '$.after' IS NULL THEN ?3 ELSE json_set(?3, '$.after', data -> '$.after') END WHERE id=?4`, prRun, d.State, string(b), d.ID); err != nil {
 		return err
 	}
 	m.publish("update", map[string]any{"containerId": d.ContainerID, "runId": d.RunID, "fixId": d.ID, "state": d.State})
 	return nil
+}
+
+// saveFixAfter stores only the files a fix PR changed; the rest of the row
+// belongs to OpenFixPR, which may be saving it right now.
+func (m *Manager) saveFixAfter(ctx context.Context, id int64, after map[string]string) error {
+	b, _ := json.Marshal(after)
+	_, err := m.DB.ExecContext(ctx, `UPDATE update_fixes SET data=json_set(data, '$.after', json(?)) WHERE id=?`, string(b), id)
+	return err
 }
 
 func (m *Manager) loadFix(ctx context.Context, where string, args ...any) (*fixData, error) {
@@ -544,7 +557,7 @@ func (x *exec) openFix(ctx context.Context) bool {
 		x.fail(ctx, "No se pudo abrir el PR en el repositorio git: "+err.Error())
 		return false
 	}
-	if err := x.m.saveFix(ctx, d); err != nil {
+	if err := x.m.saveFixAfter(ctx, d.ID, d.After); err != nil {
 		x.m.log().Warn("no se guardó el arreglo", "fix", d.ID, "err", err)
 	}
 	x.run.Change = &ch

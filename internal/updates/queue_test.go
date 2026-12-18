@@ -96,3 +96,25 @@ func TestConcurrentApplyStartsOneRun(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// A run asked for while it runs (watchPRs re-queued a parked PR and a person
+// merged it meanwhile) ran once with the old view and stayed parked.
+func TestEnqueueWhileRunningRunsAgain(t *testing.T) {
+	m := &Manager{}
+	m.init()
+	m.running[7] = "g"
+	m.enqueue(7)
+	if len(m.queue) != 0 {
+		t.Fatalf("queued twice while running: %v", m.queue)
+	}
+	m.ended(7)
+	if len(m.queue) != 1 || m.queue[0] != 7 {
+		t.Fatalf("not queued again after it ended: %v", m.queue)
+	}
+	m.queue = nil
+	m.running[7] = "g"
+	m.ended(7)
+	if len(m.queue) != 0 {
+		t.Fatalf("queued again without being asked: %v", m.queue)
+	}
+}

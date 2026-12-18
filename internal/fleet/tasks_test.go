@@ -145,6 +145,9 @@ func TestTasksVersionsSyncAndRun(t *testing.T) {
 	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "atlas", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "t", LastSeen: c.now()})
 	p := &taskPeer{}
 	f.AttachPeer(ctx, id, p)
+	// The sync on connect runs on its own; landing late it was taken for a
+	// sync caused by a jobs report.
+	f.connectSyncs.Wait()
 
 	tk, err := f.CreateTask(ctx, id, okTask("beets-import"), "sam")
 	if err != nil || tk.Version != 1 || !tk.Applied || tk.MachineName != "atlas" {
@@ -195,10 +198,9 @@ func TestTasksVersionsSyncAndRun(t *testing.T) {
 	}
 
 	// A jobs report with a Farranest task Farranest no longer has makes the hub resend the set.
-	// At least one: AttachPeer's sync on connect runs in a goroutine and can land here too.
 	n := p.count()
 	f.syncTasksIfNeeded(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "task:beets-import", Task: "beets-import"}, {ID: "task:vieja", Task: "vieja"}}})
-	if p.count() <= n {
+	if p.count() != n+1 {
 		t.Fatal("an unknown task on the agent should trigger a sync")
 	}
 	n = p.count()

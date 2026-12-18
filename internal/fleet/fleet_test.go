@@ -69,6 +69,7 @@ func newFleet(t *testing.T) (*Fleet, *clock) {
 	if err := f.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(f.connectSyncs.Wait) // before the store closes under them
 	return f, c
 }
 
