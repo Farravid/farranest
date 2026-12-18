@@ -161,7 +161,7 @@ func (s *Server) coreRoutes() []Route {
 
 		r("GET", "/settings", "Settings", "settingsGet", "Settings (without secrets)", "read").with(s.settingsGet).io("", "Settings"),
 		r("PUT", "/settings/{section}", "Settings", "settingsPut", "Changes a settings section", "admin").person().with(s.settingsPut).io("Object", "Settings"),
-		r("GET", "/settings/notifications", "Settings", "notificationsGet", "Notification settings (without secrets; the ntfy topic receives the approve buttons, so \"admin\" only)", "admin").with(s.notificationsGet).io("", "NotificationSettings"),
+		r("GET", "/settings/notifications", "Settings", "notificationsGet", "Notification settings (without secrets; the ntfy topic receives the approve buttons, so people only)", "admin").person().with(s.notificationsGet).io("", "NotificationSettings"),
 		r("PUT", "/settings/notifications", "Settings", "notificationsPut", "Changes the notification settings", "admin").person().with(s.notificationsPut).io("NotificationSettings", "NotificationSettings"),
 		r("POST", "/settings/notifications/test", "Settings", "notificationsTest", "Sends a test notification", "admin").with(s.notificationsTest).io("Object", "Object"),
 		r("GET", "/outbound", "Settings", "outboundList", "Every destination Farranest connects to and why", "read").with(s.outboundList).io("", "[]Outbound"),

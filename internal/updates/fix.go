@@ -487,6 +487,12 @@ func (m *Manager) OpenFixPR(ctx context.Context, fixID int64, actor Actor, perso
 	return m.GetFix(ctx, d.ID)
 }
 
+// FixOnHost: the proposal changes a compose on a machine (not a git repo).
+func (m *Manager) FixOnHost(ctx context.Context, fixID int64) bool {
+	d, err := m.loadFix(ctx, `WHERE id=?`, fixID)
+	return err == nil && d.Host != nil
+}
+
 // DiscardFix drops a pending proposal.
 func (m *Manager) DiscardFix(ctx context.Context, fixID int64, actor Actor) (Fix, error) {
 	d, err := m.loadFix(ctx, `WHERE id=?`, fixID)

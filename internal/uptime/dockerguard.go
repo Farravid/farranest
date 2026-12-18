@@ -51,6 +51,9 @@ func forbiddenAddr(address string, endpoints []string) bool {
 		}
 		p := u.Port()
 		if p == "" {
+			p = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+		}
+		if p == "" {
 			p = "2375"
 		}
 		if p != port {

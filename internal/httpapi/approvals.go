@@ -195,6 +195,11 @@ func (s *Server) notifyApproval(a Approval, okTok, noTok string) {
 			{Action: "http", Label: "Rechazar", URL: u + "/reject?t=" + noTok, Method: "POST", Clear: true},
 			{Action: "view", Label: "Ver en Farranest", URL: n.Click},
 		}
+		// A detail (a script, an AI fix as a diff) has to be read before
+		// deciding, and a notice can't show it: only the link to the web.
+		if a.Detail != "" {
+			n.Actions = n.Actions[2:]
+		}
 	}
 	// The webhook goes to the agent that asked: it must not carry the tokens.
 	b, _ := json.Marshal(map[string]any{

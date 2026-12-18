@@ -270,7 +270,11 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 - **ntfy buttons.** Each button is a single-use link (random token,
   stored as SHA-256, compared in constant time, deleted when decided).
   Accepted risk: whoever can read the ntfy topic can approve. Mitigation: private
-  topic with token, 24 h expiry and an audit entry "approved by ntfy".
+  topic with token, 24 h expiry and an audit entry "approved by ntfy". Reading
+  the notification settings (with the topic) is for people only, so a key
+  can't subscribe and press its own button. An approval with a detail to read
+  (a root script, an AI fix as a diff) gets no buttons, only the link to the
+  web.
 - **Prune.** A third socket proxy only allows pruning dangling images and the
   build cache. Volumes are never pruned from Farranest.
 - **Bounded self-fix loop.** Only reversible actions count; at most
@@ -347,8 +351,10 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   once, without touching masked lines or reintroducing `‹oculto›`, only new
   variables). With the compose in git it is opened as a PR that a person
   merges; with the compose on the host a person applies it: the automatic fix
-  after a failure only proposes and notifies, and an API key that asks to
-  apply it gets a pending approval that shows the diff.
+  after a failure only proposes and notifies, an API key that asks to
+  apply it gets a pending approval that shows the diff, and the chat can't
+  apply it (its card shows a title, not the diff): the person applies it from
+  the update page.
 - **Autodetection**: Farranest only enables an AI on your network by itself; using an
   external provider requires entering its key. Air-gapped mode cuts internet AI, not the
   local one.

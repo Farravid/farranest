@@ -193,7 +193,7 @@ func serve() error {
 
 	checker := uptime.NewChecker(docker)
 	checker.Forbidden = func() []string {
-		return []string{set.Get().Docker.Endpoint, cfg.DockerOpsHost, cfg.DockerPruneHost, cfg.DockerUpdaterHost}
+		return []string{set.Get().Docker.Endpoint, cfg.DockerHost, cfg.DockerOpsHost, cfg.DockerPruneHost, cfg.DockerUpdaterHost}
 	}
 	probe := checker.Probe
 	if cfg.Demo {

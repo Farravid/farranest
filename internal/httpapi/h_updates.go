@@ -250,6 +250,12 @@ func (s *Server) updateFixGet(w http.ResponseWriter, r *http.Request, c *req) {
 func (s *Server) updateFixPR(w http.ResponseWriter, r *http.Request, c *req) {
 	body := readBody(r)
 	person := c.User != nil || c.approved
+	// The chat's card shows a title, not the diff, and a host fix is written
+	// and brought up at once: the person applies it from the update page.
+	if c.Via == "chat" && s.Updates.FixOnHost(r.Context(), fixPathID(r)) {
+		writeErr(w, 409, "apply_from_update", "The chat can't apply a fix to the compose on the host: open the update and apply it there, where the diff is shown")
+		return
+	}
 	fix, err := s.Updates.OpenFixPR(r.Context(), fixPathID(r), updActor(c), person)
 	var ae *updates.ApplyError
 	if errors.As(err, &ae) && ae.Code == "approval_required" && c.Key != nil {

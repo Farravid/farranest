@@ -67,3 +67,13 @@ func TestMonitorCannotReachDockerProxy(t *testing.T) {
 		t.Fatalf("an allowed target: %+v", o)
 	}
 }
+
+// An endpoint written as http://host has port 80, not Docker's 2375.
+func TestForbiddenAddrDefaultPorts(t *testing.T) {
+	if !forbiddenAddr("127.0.0.1:80", []string{"http://127.0.0.1"}) || !forbiddenAddr("127.0.0.1:2375", []string{"tcp://127.0.0.1"}) {
+		t.Fatal("default ports")
+	}
+	if forbiddenAddr("127.0.0.1:2375", []string{"http://127.0.0.1"}) {
+		t.Fatal("http:// is port 80")
+	}
+}
