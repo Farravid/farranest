@@ -2,14 +2,14 @@
 # Installs farranest-agent as a systemd service on Linux.
 #
 # Usage (this is the command Farranest gives under Machines → Add machine):
-#   curl -fsSL https://farranest.home.arpa/api/v1/agent/install.sh | sudo sh -s -- --hub https://farranest.home.arpa --token farranestenr_...
+#   curl -fsSL https://farranest.home.arpa/api/v1/agent/install.sh | sudo sh -s -- --hub https://farranest.home.arpa --hub-key ed25519:… --token farranestenr_...
 # On Farranest's own host (it pairs by itself through /run/farranest/agent.sock):
 #   sudo sh install.sh --local --binary ./farranest-agent
 #
 # Options:
 #   --hub URL        Farranest address (required unless --local)
 #   --token TOKEN    one-time sign-up token (without it the machine waits for approval)
-#   --hub-key KEY    hub key ("ed25519:…") to pin it from the start
+#   --hub-key KEY    hub key ("ed25519:…") to pin it from the start (required with --hub)
 #   --name NAME      name Farranest will show (default: the hostname)
 #   --binary PATH    farranest-agent binary already downloaded
 #   --version VER    release to download (v1.2.3); default: the latest release
@@ -53,6 +53,9 @@ fail() { echo "farranest-agent: $*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || fail "run it as root (sudo)"
 command -v systemctl >/dev/null || fail "this script needs systemd"
 [ "$LOCAL" -eq 1 ] || [ -n "$HUB" ] || fail "--hub is missing (or --local on Farranest's own host)"
+# Without a pinned key the agent would trust whatever answers at --hub the
+# first time. An existing agent.yml is kept as it is, so --hub-key changes nothing there.
+[ -z "$HUB" ] || [ -n "$HUBKEY" ] || [ -f /etc/farranest/agent.yml ] || fail "--hub-key is missing: copy the whole command from Machines → Add machine"
 # Tasks are linked, enabled and started over D-Bus: without polkit, systemd
 # only allows that to root.
 [ "$TASKS" -eq 0 ] || [ -d /etc/polkit-1/rules.d ] || fail "--tasks needs polkit: install polkitd (apt install polkitd) and run again"

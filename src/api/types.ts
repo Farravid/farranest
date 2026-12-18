@@ -499,6 +499,8 @@ export interface MetricSeries {
 export interface Enrollment {
   token: string
   expiresAt: string
+  // The public URL is http://: commands.linux expects install.sh fetched by hand.
+  insecure?: boolean
   commands: { linux: string; compose: string }
 }
 

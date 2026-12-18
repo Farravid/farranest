@@ -67,7 +67,7 @@ Each machine's owner decides it; Farranest cannot change it. The full example is
 |---|---|---|
 | `hub` | none | Address of Farranest. Not needed on the hub's own host. |
 | `socket` | `/run/farranest/agent.sock` | Local hub socket. If it exists it wins over `hub`. |
-| `hubKey` | none | The hub's key (`ed25519:...`), pinned from the start. Without it, the key seen at first contact is pinned, and only with a token or over the local socket. |
+| `hubKey` | none | The hub's key (`ed25519:...`), pinned from the start. Required when the agent reaches the hub over the network: without it the agent does not connect. Over the local socket it is not needed. |
 | `token` | none | One-time enrollment token. |
 | `name` | hostname | Name Farranest shows. |
 | `power` | `auto` | `auto`, `always` (silence raises an alert) or `intermittent` (being off is normal). `auto` decides from the chassis: laptops and desktops are intermittent. |

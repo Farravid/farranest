@@ -822,6 +822,7 @@ export const es = {
   'enroll.platform': "Sistema",
   'enroll.expires': "El token caduca el {when}",
   'enroll.note': "Instala el agente como servicio de systemd. Sus permisos (qué unidades ve y cuáles puede reiniciar) se fijan en /etc/farranest/agent.yml de esa máquina, no desde aquí.",
+  'enroll.insecure': "La Dirección de Farranest en Ajustes empieza por http://, así que el script de instalación viajaría sin cifrar y cualquiera en tu red podría cambiarlo por el suyo, que luego se ejecuta como root. Consigue install.sh por otro camino: del repositorio de Farranest en GitHub por https (deploy/agent/install.sh) o copiado de este servidor con scp. Ejecuta este comando en la carpeta donde lo guardaste. Mejor aún, cambia esa dirección a https://.",
   'container.name': "Contenedor",
   'container.state': "Estado",
   'container.restarts': "Reinicios",

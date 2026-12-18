@@ -619,9 +619,12 @@ falla).
   Caddy si es remoto). El agente local del host usa el socket Unix compartido
   `/run/farranest/agent.sock`.
 - **Alta**: la UI genera un token de un solo uso (24 h) y los comandos de
-  instalación para Linux y compose. El agente crea su par **ed25519**,
-  se presenta con el token y su clave pública, y recibe la clave pública del hub,
-  que fija. Sin token, el agente queda **pendiente** con su huella hasta que se
+  instalación para Linux y compose, que llevan la clave del hub. El agente crea
+  su par **ed25519** y, por red, no conecta sin esa clave fijada (nada de fiarse
+  del primero que conteste). El token va en la primera trama cifrada, después de
+  que el hub demuestre la clave (`tokenFollows` en el saludo); el hub aún lo lee
+  del saludo en claro de agentes anteriores. Con la dirección de Farranest en
+  `http://`, el comando de Linux no es `curl … | sudo sh`. Sin token, el agente queda **pendiente** con su huella hasta que se
   apruebe (principio, regla 4). El agente local se da de alta solo por el socket.
 - **Cada conexión**: intercambio X25519 efímero firmado con ed25519 por los dos
   lados; claves de sesión con HKDF-SHA256; tramas cifradas con

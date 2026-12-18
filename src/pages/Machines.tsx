@@ -313,6 +313,12 @@ function EnrollDialog({ onClose }: { onClose: () => void }) {
           <Skeleton h={80} r={10} />
         ) : (
           <>
+            {data.insecure && tab === 'linux' && (
+              <div className="callout" role="alert">
+                <AlertTriangle />
+                <span>{t('enroll.insecure')}</span>
+              </div>
+            )}
             <pre className="code-block" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
               {data.commands[tab]}
             </pre>

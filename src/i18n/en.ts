@@ -824,6 +824,7 @@ export const en: Record<keyof typeof es, string> = {
   'enroll.platform': "System",
   'enroll.expires': "The token expires {when}",
   'enroll.note': "It installs the agent as a systemd service. Its permissions (which units it sees and which it may restart) are set in /etc/farranest/agent.yml on that machine, not from here.",
+  'enroll.insecure': "The Farranest address in Settings starts with http://, so the install script would travel unencrypted and anyone on your network could swap it for their own, which then runs as root. Get install.sh another way: from the Farranest repository on GitHub over https (deploy/agent/install.sh) or copied from this server with scp. Run this command in the folder where you saved it. Better still, change that address to https://.",
   'container.name': "Container",
   'container.state': "State",
   'container.restarts': "Restarts",

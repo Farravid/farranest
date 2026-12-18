@@ -187,7 +187,12 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   internet (homelab map, "Internet egress"); the `ptrace` call and `process_vm_readv/writev` are
   forbidden by a syscall filter. Group `systemd-journal` to read logs.
   It is **not** in the `docker` group: on other machines it reads Docker through a proxy
-  published only on `127.0.0.1`.
+  published only on `127.0.0.1`. Every local user and every container with
+  `network_mode: host` reaches that proxy, so `agent.example.yml` recommends
+  linuxserver's `socket-proxy` (`CONTAINERS=1`, `NETWORKS=1`, `ALLOW_LOGS=1`,
+  `POST=0`), which refuses `GET /containers/{id}/archive` and `/export`. With
+  tecnativa's proxy and `CONTAINERS=1`, anyone on the machine could copy files out
+  of any container.
 
 ### Agents (phase 2)
 - **Identity**: each agent generates its **ed25519** pair and stores it with mode
@@ -196,12 +201,25 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   key is rejected by the agent, and to the hub an agent with a different key is
   a different machine, which stays pending approval (it does not inherit the
   trust of the previous one).
+- **No trust on first use over the network**: an agent that reaches the hub by
+  network refuses to connect without a pinned hub key (`hubKey` in `agent.yml`,
+  `--hub-key` in `install.sh`, which the generated commands always include;
+  `install.sh --hub` refuses to run without it). Otherwise whoever answered first
+  at the hub's address would become that machine's hub for good. Only the local
+  socket pins the key it sees, because the file system vouches for the other end.
 - **Channel**: **ephemeral X25519 exchange signed** with ed25519 by both
   sides, session keys with HKDF-SHA256 and **ChaCha20-Poly1305** frames with a
   counter: a tampered, replayed or out-of-order frame is a session error. It is
   encrypted even though Caddy already provides TLS, so an intermediate proxy cannot read logs.
 - **Enrollment**: a **single-use token** that expires in 24 h (its
-  SHA-256 is stored). Without a token, the agent stays **pending** with its fingerprint and cannot
+  SHA-256 is stored). The agent sends it as the first encrypted frame, after
+  the hub has proved the pinned key, never in the clear hello: someone reading a
+  `ws://` connection cannot take it, and a hub with another key never gets it.
+  The hub still reads a token from the hello of agents built before this
+  change. When the Farranest address is `http://`, Add machine does not offer
+  `curl … | sudo sh` (anyone on the path could serve their own script, which runs
+  as root): it shows a warning and a command that runs an `install.sh` fetched by
+  another route. Without a token, the agent stays **pending** with its fingerprint and cannot
   send data or receive commands until a person approves it. Trusting
   a machine is one of the few things that asks for approval (principle "Farranest
   configures itself").

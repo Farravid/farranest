@@ -109,3 +109,22 @@ func TestJobsConfigAndPolkit(t *testing.T) {
 		t.Error("jobs.runnable no admite patrones")
 	}
 }
+
+// The proxy agent.example.yml recommends is reachable by every local user:
+// it must be one that refuses /containers/{id}/archive and /export
+// (linuxserver's, unless ALLOW_ARCHIVE/ALLOW_EXPORT), not tecnativa's.
+func TestAgentExampleProxyDeniesArchive(t *testing.T) {
+	b, err := os.ReadFile("../../deploy/agent/agent.example.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if strings.Contains(s, "tecnativa/docker-socket-proxy") || !strings.Contains(s, "lscr.io/linuxserver/socket-proxy") {
+		t.Fatal("agent.example.yml must recommend linuxserver/socket-proxy, not tecnativa")
+	}
+	for _, opt := range []string{"ALLOW_ARCHIVE=1", "ALLOW_EXPORT=1", "POST=1", "EXEC=1"} {
+		if strings.Contains(s, opt) {
+			t.Fatalf("agent.example.yml opens %s", opt)
+		}
+	}
+}

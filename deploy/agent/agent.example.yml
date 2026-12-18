@@ -1,6 +1,6 @@
 # /etc/farranest/agent.yml
 # The owner of this machine decides it; Farranest (the hub) cannot change it.
-# Every key is optional except hub/token on a remote machine.
+# Every key is optional except hub and hubKey on a remote machine.
 
 # Farranest address. Not needed on Farranest's own host: the agent uses the
 # local socket and pairs by itself.
@@ -9,9 +9,10 @@ hub: https://farranest.home.arpa
 # The hub's local socket (Linux). If it exists, it wins over "hub".
 # socket: /run/farranest/agent.sock
 
-# Fingerprint of the hub's key ("ed25519:…"). The install script writes it
-# if you give it one; otherwise the one seen on first contact is pinned
-# (only together with a sign-up token or through the local socket).
+# The hub's key ("ed25519:…"), from the command in Machines → Add machine.
+# Required on a remote machine: without it the agent does not connect, because
+# it would trust whatever answered at "hub" first. Not needed through the
+# local socket. Once connected, the key is also kept in stateDir.
 # hubKey: ed25519:...
 
 # One-time sign-up token (Farranest → Machines → Add machine). It expires in
@@ -38,15 +39,19 @@ power: auto
 docker:
   # Reading Docker on THIS machine (not on Farranest's own host, where Farranest already
   # reads Docker through its proxy). Recommended: a read-only socket proxy
-  # published on loopback only, instead of giving the agent the docker group:
-  #   docker run -d --name farranest-dsp --restart unless-stopped \
-  #     -p 127.0.0.1:2375:2375 -e CONTAINERS=1 -e POST=0 \
-  #     -v /var/run/docker.sock:/var/run/docker.sock:ro tecnativa/docker-socket-proxy
+  # published on loopback only, instead of giving the agent the docker group.
+  # Every local user and every container with network_mode: host can reach it,
+  # so use linuxserver's proxy: it refuses GET /containers/{id}/archive and
+  # /export (copying files out of any container) unless you allow them, which
+  # tecnativa's does not.
+  #   docker run -d --name farranest-dsp --restart unless-stopped --read-only --tmpfs /run \
+  #     -p 127.0.0.1:2375:2375 -e CONTAINERS=1 -e NETWORKS=1 -e ALLOW_LOGS=1 -e POST=0 \
+  #     -v /var/run/docker.sock:/var/run/docker.sock:ro lscr.io/linuxserver/socket-proxy
   # endpoint: tcp://127.0.0.1:2375
   #
   # Start/stop/restart containers from Farranest. Empty: refused here.
-  # A second proxy with ALLOW_START=1 ALLOW_STOP=1 ALLOW_RESTARTS=1 POST=0,
-  # published on 127.0.0.1:2376:
+  # A second linuxserver proxy with CONTAINERS=0 ALLOW_START=1 ALLOW_STOP=1
+  # ALLOW_RESTARTS=1 POST=0, published on 127.0.0.1:2376:
   # actions: tcp://127.0.0.1:2376
 
 units:
