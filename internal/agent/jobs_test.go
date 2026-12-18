@@ -69,7 +69,7 @@ func TestJournalRunsFromRealJournal(t *testing.T) {
 		t.Fatalf("%d runs, want 3: %+v", len(runs), runs)
 	}
 	f := runs[0]
-	if f.Result != "failed" || !strings.HasPrefix(f.Message, "exit-code: ") || !strings.Contains(f.Message, "fallaron: rclone:remote") {
+	if f.Result != "failed" || !strings.HasPrefix(f.Message, "exit-code: ") || !strings.Contains(f.Message, "fallaron: rclone:cloud") {
 		t.Errorf("la del 29 nov debería fallar con su última línea: %+v", f)
 	}
 	if d := time.Duration(f.End-f.Start) * time.Millisecond; d < time.Minute || d > 3*time.Minute {
@@ -79,7 +79,7 @@ func TestJournalRunsFromRealJournal(t *testing.T) {
 	if ok.Result != "ok" || ok.Message != "" || ok.Restic == nil {
 		t.Fatalf("la del 30 nov fue bien: %+v", ok)
 	}
-	// Two repositories (two remotes): snapshots and added bytes add up,
+	// Two repositories (cloud and local): snapshots and added bytes add up,
 	// files and processed bytes are the same data twice.
 	want := agentproto.ResticStats{Snapshots: 2, Files: 18420,
 		ProcessedBytes: parseSize("96.512 GiB"),

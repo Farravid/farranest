@@ -33,8 +33,8 @@ func TestInspectUnits(t *testing.T) {
 		{"media", "db-vacuum.service", "Mon,Thu *-*-* 03:00:00", "45min", "task", true, []string{"docker.service"},
 			"#!/bin/bash\n# Antes: /usr/local/bin/db-vacuum.sh 40 (unidad db-vacuum.service)\n",
 			[]string{"\nset -- 7\n"}},
-		{"edge", "backup-sync.service", "every 6h", "infinity", "task", false, nil,
-			"#!/bin/bash\n# Antes: /usr/local/bin/backup-sync.sh (unidad backup-sync.service)\n",
+		{"edge", "cert-check.service", "every 6h", "infinity", "task", false, nil,
+			"#!/bin/bash\n# Antes: /usr/local/bin/cert-check.sh (unidad cert-check.service)\n",
 			[]string{"# After=network-online.target unbound.service", "# el timer tenía AccuracySec=1min"}},
 	}
 	for _, c := range cases {
@@ -61,7 +61,7 @@ func TestInspectUnits(t *testing.T) {
 			if body := strings.SplitN(string(orig), "\n", 2)[1]; !strings.Contains(d.Script, body) {
 				t.Error("el cuerpo del script original no está entero")
 			}
-			// backup-sync reads its token from a file: that is no written credential.
+			// cert-check reads its token from a file: that is no written credential.
 			if strings.Contains(d.Script, "credential written in it") {
 				t.Error("aviso de credencial falso")
 			}
