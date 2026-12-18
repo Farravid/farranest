@@ -3023,6 +3023,7 @@ details.fold[open] .fold__icon {
 }
 .gpu-block .figure-row {
   margin-bottom: var(--s-4);
+}
 .ctr-machines {
   margin: calc(-1 * var(--s-2)) 0 var(--s-4);
 }
