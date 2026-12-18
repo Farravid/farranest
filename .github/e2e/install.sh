@@ -15,12 +15,22 @@ $COMPOSE up -d --build --wait --wait-timeout 300
 # Farranest and of a sample service and prints the URL to use instead;
 # «<proxy>.sh check», once signed in, checks discovery finds the service.
 PROXY=${E2E_PROXY:-none}
+# The proxy's containers are the ones compose did not start.
+proxy_logs() {
+  docker ps -a >&2
+  for c in $(docker ps -a --format '{{.Names}}' | grep -v '^farranest-'); do
+    docker logs --tail 40 "$c" >&2 2>&1
+  done
+}
 if [ "$PROXY" != none ]; then
   # The DNS a user would point at the proxy: this runner, and Farranest's
   # container (compose.ci.yml).
   echo "127.0.0.1 farranest.example.com whoami.example.com whoami-labels.example.com" |
     sudo tee -a /etc/hosts >/dev/null
-  HUB=$(".github/e2e/proxy/$PROXY.sh" up)
+  if ! HUB=$(".github/e2e/proxy/$PROXY.sh" up); then
+    proxy_logs
+    exit 1
+  fi
 fi
 API=$HUB/api/v1
 
@@ -59,7 +69,7 @@ if [ "$PROXY" != none ]; then
   export API JAR CSRF="$csrf"
   if ! ".github/e2e/proxy/$PROXY.sh" check; then
     $COMPOSE logs farranest | tail -50 >&2
-    docker ps -a >&2
+    proxy_logs
     exit 1
   fi
 fi
