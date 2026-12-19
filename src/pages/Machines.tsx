@@ -5,8 +5,9 @@ import { invalidate, useQuery } from '../api/store'
 import type { Container, Enrollment, Gpu, Incident, Machine, MetricSeries, Power, Range, SmartDisk, SmartView, Status, Threshold, Unit, UpdateItem } from '../api/types'
 import { SeriesChart } from '../components/charts'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, LiveDot, PageHeader, Segmented, Skeleton, StatusBadge, StatusDot, Switch } from '../components/ui'
+import { EmptyState, ErrorState, LiveDot, PageHeader, Rich, Segmented, Skeleton, StatusBadge, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
+import { plainRich } from '../lib/rich'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
 import { useStateLine } from './Updates'
@@ -333,7 +334,7 @@ function EnrollDialog({ onClose }: { onClose: () => void }) {
             </div>
             <div className="callout">
               <AlertTriangle />
-              <span>{t('enroll.note')}</span>
+              <span><Rich text={t('enroll.note')} /></span>
             </div>
           </>
         )}
@@ -1243,7 +1244,7 @@ function UnitList({ m }: { m: Machine }) {
   return (
     <>
       <p className="muted" style={{ marginBottom: 'var(--s-3)', fontSize: 'var(--text-sm)' }}>
-        {t('unit.intro')}
+        <Rich text={t('unit.intro')} />
       </p>
       <div className="table-wrap" style={{ marginBottom: 'var(--s-4)' }}>
         <table className="table table--compact">
@@ -1286,7 +1287,7 @@ function UnitList({ m }: { m: Machine }) {
                     <button
                       className="btn btn--sm btn--ghost"
                       disabled={!u.restartable}
-                      title={u.restartable ? undefined : t('unit.notRestartable')}
+                      title={u.restartable ? undefined : plainRich(t('unit.notRestartable'))}
                       onClick={() => restart(u)}
                       {...lock}
                     >

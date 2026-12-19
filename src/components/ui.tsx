@@ -3,6 +3,16 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import type { ApiError } from '../api/client'
 import type { Status } from '../api/types'
 import { useI18n, type Key } from '../i18n'
+import { splitRich } from '../lib/rich'
+
+/** Text from a translated string, with its `<code>…</code>` parts in mono. */
+export function Rich({ text }: { text: string }) {
+  return (
+    <>
+      {splitRich(text).map((p, i) => (p.code ? <code key={i} className="mono">{p.text}</code> : p.text))}
+    </>
+  )
+}
 
 export function StatusDot({ status, flash }: { status: Status; flash?: boolean }) {
   const { t } = useI18n()

@@ -1,0 +1,12 @@
+/** Translated strings can mark a literal (a path, a setting name) as `<code>…</code>`. */
+export function splitRich(s: string): { text: string; code: boolean }[] {
+  return s
+    .split(/<code>(.*?)<\/code>/)
+    .map((text, i) => ({ text, code: i % 2 === 1 }))
+    .filter((p) => p.text !== '')
+}
+
+/** The same string without the markers, for places that cannot render them (a title attribute). */
+export function plainRich(s: string): string {
+  return s.replace(/<\/?code>/g, '')
+}
