@@ -70,7 +70,7 @@ function build(t: T, data: { pilot?: PilotAction[]; runs?: Run[]; updates?: Upda
   for (const a of data.pilot ?? []) {
     // A proposal waiting for a person is a decision, not something done: it lives in Overview.
     if (a.state === 'awaiting') continue
-    const agent = a.source.startsWith('agente:') ? a.source.slice('agente:'.length) : ''
+    const agent = a.source.startsWith('agent:') ? a.source.slice('agent:'.length) : ''
     out.push({
       key: `p${a.id}`,
       at: new Date(a.verifiedAt ?? a.appliedAt ?? a.createdAt).getTime(),

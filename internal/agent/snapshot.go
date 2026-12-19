@@ -73,7 +73,7 @@ type projContainer struct {
 	Mounts                   []mount
 }
 
-func (c *Compose) snapDir() string { return filepath.Join(c.StateDir, "copias") } // spanish:ok folder name already on disk, holds copies awaiting rollback
+func (c *Compose) snapDir() string { return filepath.Join(c.StateDir, "copias") }
 
 func (c *Compose) snapArgs(a agentproto.ComposeSnapshotArgs) error {
 	switch {
@@ -169,7 +169,7 @@ func (c *Compose) RestoreSnapshot(ctx context.Context, a agentproto.ComposeSnaps
 	if err := c.stop(ctx, liveIDs(cs, "")); err != nil {
 		return err
 	}
-	if err := c.root(ctx, a.ID, "restaura", restoreScript, man.Paths); err != nil {
+	if err := c.root(ctx, a.ID, "restore", restoreScript, man.Paths); err != nil {
 		return err
 	}
 	return c.start(ctx, liveIDs(cs, a.Service))

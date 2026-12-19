@@ -11,8 +11,8 @@ import (
 
 type Caller struct {
 	Kind   string   // user | apikey | system | agent
-	Name   string   // username, key name or "sistema"
-	Actor  string   // audit actor: "sam", "key:hermes", "sistema"
+	Name   string   // username, key name or "system"
+	Actor  string   // audit actor: "sam", "key:hermes", "system"
 	Scopes []string // read, logs, restart, update, destructive, admin
 	UserID int64
 	KeyID  int64
@@ -25,14 +25,14 @@ func (c Caller) Has(scope string) bool { return slices.Contains(c.Scopes, scope)
 
 // System is Farranest acting on its own (automatic runbooks, incorporation).
 func System(scopes ...string) Caller {
-	return Caller{Kind: "system", Name: "sistema", Actor: "sistema", Scopes: scopes}
+	return Caller{Kind: "system", Name: "system", Actor: "system", Scopes: scopes}
 }
 
 // Agent is one of Farranest's AI agents reading through MCP (internal/agentes):
 // Farranest itself, with only the scopes of its tools. Its actions never go
 // through it but through the pilot's gate.
 func Agent(name string, scopes ...string) Caller {
-	return Caller{Kind: "agent", Name: name, Actor: "agente:" + name, Scopes: scopes}
+	return Caller{Kind: "agent", Name: name, Actor: "agent:" + name, Scopes: scopes}
 }
 
 // Doer runs one API route in-process as c, through the same scope checks,

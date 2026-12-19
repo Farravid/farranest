@@ -167,7 +167,7 @@ func TestPlanTasks(t *testing.T) {
 	d2.Plan = webPlan(rid)
 	d2.Plan.Paths = []string{"/"}
 	d2.Schedule = "*-*-* 03:00"
-	tk2, err := f.UpdateTask(ctx, tk.ID, d2, true, "ia")
+	tk2, err := f.UpdateTask(ctx, tk.ID, d2, true, "ai")
 	if err != nil || tk2.Plan.Paths[0] != "/etc" || tk2.Schedule != "*-*-* 03:00" || tk2.Script != tk.Script {
 		t.Fatalf("keepScript: %+v %v", tk2.Plan, err)
 	}
@@ -179,7 +179,7 @@ func TestPlanTasks(t *testing.T) {
 		t.Fatal("a repository a plan uses can't go")
 	}
 	d2.Kind = "task"
-	if _, err := f.UpdateTask(ctx, tk.ID, d2, true, "ia"); err == nil {
+	if _, err := f.UpdateTask(ctx, tk.ID, d2, true, "ai"); err == nil {
 		t.Fatal("a plan is a backup")
 	}
 }

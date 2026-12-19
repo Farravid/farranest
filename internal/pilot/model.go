@@ -92,8 +92,8 @@ func (p *Pilot) get(ctx context.Context, id int64) (*Action, bool) {
 }
 
 // List is the journal, newest first; state, action and origin filter when
-// set. Origin "reglas" is what a rule did alone; "agentes", what an agent
-// asked for or the AI shaped (source "ai" or "agente:<id>").
+// set. Origin "rules" is what a rule did alone; "agents", what an agent
+// asked for or the AI shaped (source "ai" or "agent:<id>").
 func (p *Pilot) List(ctx context.Context, state, action, origin string, limit int) ([]*Action, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 50
@@ -109,9 +109,9 @@ func (p *Pilot) List(ctx context.Context, state, action, origin string, limit in
 		args = append(args, action)
 	}
 	switch origin {
-	case "reglas":
+	case "rules":
 		q += ` AND source='rule'`
-	case "agentes":
+	case "agents":
 		q += ` AND source<>'rule'`
 	}
 	q += ` ORDER BY id DESC LIMIT ?`

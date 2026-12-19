@@ -76,7 +76,7 @@ func TestSnapshotUndoOnlyNewest(t *testing.T) {
 	l.Handle("other", func(context.Context, json.RawMessage) error { return nil })
 	old := l.Record(ctx, "sam", "settings.weather", "", "tiempo", NewUndo("snap", 1))
 	l.Record(ctx, "sam", "monitor.create", "", "another kind", NewUndo("other", 1))
-	newer := l.Record(ctx, "sam", "settings.ai", "", "ia", NewUndo("snap", 2))
+	newer := l.Record(ctx, "sam", "settings.ai", "", "ai", NewUndo("snap", 2))
 	if err := l.Undo(ctx, old, "sam"); !errors.Is(err, ErrSuperseded) {
 		t.Fatalf("older snapshot: %v", err)
 	}
@@ -90,10 +90,10 @@ func TestSnapshotUndoOnlyNewest(t *testing.T) {
 
 func TestActorKind(t *testing.T) {
 	for actor, want := range map[string]string{
-		"sistema":        "system",
-		"agente:revisor": "system", // the update reviewer must not count as a person
-		"key:hermes":     "apikey",
-		"sam":            "user",
+		"system":        "system",
+		"agent:updates": "system", // the update reviewer must not count as a person
+		"key:hermes":    "apikey",
+		"sam":           "user",
 	} {
 		if got := ActorKind(actor); got != want {
 			t.Errorf("ActorKind(%q) = %q, want %q", actor, got, want)

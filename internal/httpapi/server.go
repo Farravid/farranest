@@ -98,7 +98,7 @@ type req struct {
 	Key  *auth.APIKey
 	// Sys is Farranest itself acting (runbooks, incorporation) with these scopes.
 	Sys []string
-	// Agent: Farranest's AI agent of that name reading with Sys ("agente:<name>").
+	// Agent: Farranest's AI agent of that name reading with Sys ("agent:<name>").
 	Agent string
 	// approved: this key's destructive request was approved by a person
 	// (approvedBy), so it runs once and the audit names both.
@@ -114,19 +114,19 @@ type req struct {
 func (c *req) actor() string {
 	switch {
 	case c == nil:
-		return "sistema"
+		return "system"
 	case c.Key != nil && c.approvedBy != "":
 		return "key:" + c.Key.Name + ", approved by " + c.approvedBy
 	case c.Key != nil:
 		return "key:" + c.Key.Name
 	case c.Agent != "":
-		return "agente:" + c.Agent
+		return "agent:" + c.Agent
 	case c.User != nil && c.Via == "chat":
 		return c.User.Username + " (chat IA)"
 	case c.User != nil:
 		return c.User.Username
 	}
-	return "sistema"
+	return "system"
 }
 
 func (c *req) has(scope string) bool {

@@ -113,7 +113,7 @@ func (s *Server) monitorsCreate(w http.ResponseWriter, r *http.Request, c *req) 
 		monitorErr(w, err)
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "monitor.create", fmt.Sprintf("monitor:%d", v.ID), fmt.Sprintf("Monitor \"%s\" created", v.Name),
+	s.Audit.Record(r.Context(), c.actor(), "monitor.create", fmt.Sprintf("monitor:%d", v.ID), fmt.Sprintf("Monitor “%s” created", v.Name),
 		audit.NewUndo("monitor.remove", map[string]int64{"id": v.ID}))
 	writeJSON(w, 201, v)
 }
@@ -155,7 +155,7 @@ func (s *Server) monitorsDelete(w http.ResponseWriter, r *http.Request, c *req) 
 		return
 	}
 	s.Store.DB.ExecContext(r.Context(), `UPDATE services SET monitor_id=NULL WHERE monitor_id=?`, id)
-	s.Audit.Record(r.Context(), c.actor(), "monitor.delete", fmt.Sprintf("monitor:%d", id), fmt.Sprintf("Monitor \"%s\" deleted", prev.Name),
+	s.Audit.Record(r.Context(), c.actor(), "monitor.delete", fmt.Sprintf("monitor:%d", id), fmt.Sprintf("Monitor “%s” deleted", prev.Name),
 		audit.NewUndo("monitor.restore", monitorSnap{prev, tok}))
 	s.Hub.Publish("services", map[string]int64{"monitorId": id})
 	w.WriteHeader(204)
@@ -179,9 +179,9 @@ func (s *Server) monitorsPause(w http.ResponseWriter, r *http.Request, c *req) {
 		monitorErr(w, err)
 		return
 	}
-	msg := fmt.Sprintf("Monitor \"%s\" resumed", v.Name)
+	msg := fmt.Sprintf("Monitor “%s” resumed", v.Name)
 	if body.Paused {
-		msg = fmt.Sprintf("Monitor \"%s\" paused", v.Name)
+		msg = fmt.Sprintf("Monitor “%s” paused", v.Name)
 	}
 	s.Audit.Record(r.Context(), c.actor(), "monitor.pause", fmt.Sprintf("monitor:%d", id), msg,
 		audit.NewUndo("monitor.restore", monitorSnap{prev, tok}))
@@ -210,9 +210,9 @@ func (s *Server) monitorArchiveRoute(w http.ResponseWriter, r *http.Request, c *
 	}
 	if (prev.ArchivedAt != nil) != archived {
 		action := "monitor.archive"
-		msg := fmt.Sprintf("Monitor \"%s\" archived (not checked and no alerts; its history is kept)", v.Name)
+		msg := fmt.Sprintf("Monitor “%s” archived (not checked and no alerts; its history is kept)", v.Name)
 		if !archived {
-			action, msg = "monitor.unarchive", fmt.Sprintf("Monitor \"%s\" unarchived", v.Name)
+			action, msg = "monitor.unarchive", fmt.Sprintf("Monitor “%s” unarchived", v.Name)
 		}
 		s.Audit.Record(r.Context(), c.actor(), action, fmt.Sprintf("monitor:%d", id), msg,
 			audit.NewUndo("monitor.restore", monitorSnap{prev, tok}))

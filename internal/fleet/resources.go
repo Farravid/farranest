@@ -221,7 +221,7 @@ func (f *Fleet) incorporate(ctx context.Context, id int64, machine string, local
 	if len(items) == 0 {
 		return
 	}
-	title := fmt.Sprintf("Container \"%s\" watched", names[0])
+	title := fmt.Sprintf("Container “%s” watched", names[0])
 	var rid any = items[0].Ref
 	if len(items) > 1 {
 		title = fmt.Sprintf("%d containers watched on %s", len(items), machine)
@@ -236,7 +236,7 @@ func (f *Fleet) incorporate(ctx context.Context, id int64, machine string, local
 		summary = fmt.Sprintf("Alerts if one stops, restarts in a loop or runs out of memory: %s. These were already stopped when found, so their monitors start paused: %s.", strings.Join(shown, ", "), strings.Join(paused, ", "))
 	}
 	f.Review.Added(ctx, "container", rid, title, summary, review.NewAction("container.forget", map[string]any{"items": items}))
-	f.Audit.Record(ctx, "sistema", "container.incorporate", fmt.Sprintf("machine:%d", id), title, nil)
+	f.Audit.Record(ctx, "system", "container.incorporate", fmt.Sprintf("machine:%d", id), title, nil)
 }
 
 // ForgetContainers undoes an incorporation and remembers it.
@@ -476,10 +476,6 @@ func (f *Fleet) linkedMonitors(t target) []int64 {
 	return ids
 }
 
-// stoppedWindowLegacy is the name earlier versions gave the window; windows
-// already stored under it are still closed.
-const stoppedWindowLegacy = "parado a mano" // spanish:ok maintenance window name stored in the DB
-
 // ContainerAction starts, stops or restarts a container, inside a short
 // maintenance window for its monitors, and checks the result afterwards.
 // Stopping opens a long window (until it is started again) so a deliberate
@@ -547,21 +543,21 @@ func windowName(action, name string) string {
 func failedAction(action, name string, err error) string {
 	switch action {
 	case "start":
-		return fmt.Sprintf("Failed to start \"%s\": %v", name, err)
+		return fmt.Sprintf("Failed to start “%s”: %v", name, err)
 	case "stop":
-		return fmt.Sprintf("Failed to stop \"%s\": %v", name, err)
+		return fmt.Sprintf("Failed to stop “%s”: %v", name, err)
 	}
-	return fmt.Sprintf("Failed to restart \"%s\": %v", name, err)
+	return fmt.Sprintf("Failed to restart “%s”: %v", name, err)
 }
 
 func doneAction(action, name, result string) string {
 	switch action {
 	case "start":
-		return fmt.Sprintf("Started \"%s\": %s", name, result)
+		return fmt.Sprintf("Started “%s”: %s", name, result)
 	case "stop":
-		return fmt.Sprintf("Stopped \"%s\": %s", name, result)
+		return fmt.Sprintf("Stopped “%s”: %s", name, result)
 	}
-	return fmt.Sprintf("Restarted \"%s\": %s", name, result)
+	return fmt.Sprintf("Restarted “%s”: %s", name, result)
 }
 
 func (f *Fleet) closeStoppedWindows(ctx context.Context, name string) {
@@ -570,7 +566,7 @@ func (f *Fleet) closeStoppedWindows(ctx context.Context, name string) {
 		return
 	}
 	for _, w := range ws {
-		if w.Name == windowName("stop", name) || w.Name == name+": "+stoppedWindowLegacy {
+		if w.Name == windowName("stop", name) {
 			f.Engine.CloseWindow(ctx, w.ID)
 		}
 	}

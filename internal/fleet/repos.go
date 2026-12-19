@@ -157,11 +157,11 @@ func (f *Fleet) DeleteRepo(ctx context.Context, id int64, actor string) error {
 	}
 	var plan string
 	if f.DB.QueryRowContext(ctx, `SELECT json_extract(def,'$.title') FROM tasks WHERE json_extract(def,'$.plan.repo')=? LIMIT 1`, id).Scan(&plan) == nil {
-		return ErrTaskInvalid{fmt.Sprintf("The backup \"%s\" saves to this repository: change or delete it first", plan)}
+		return ErrTaskInvalid{fmt.Sprintf("The backup “%s” saves to this repository: change or delete it first", plan)}
 	}
 	f.DB.ExecContext(ctx, `DELETE FROM repo_cache WHERE repo=?`, id)
 	f.DB.ExecContext(ctx, `DELETE FROM backup_repos WHERE id=?`, id)
-	f.Audit.Record(ctx, actor, "repo.delete", fmt.Sprintf("repo:%d", id), fmt.Sprintf("Removed the repository \"%s\" from Farranest (the repository itself is untouched)", r.Name), nil)
+	f.Audit.Record(ctx, actor, "repo.delete", fmt.Sprintf("repo:%d", id), fmt.Sprintf("Removed the repository “%s” from Farranest (the repository itself is untouched)", r.Name), nil)
 	f.Hub.Publish("repos", map[string]any{"id": id})
 	return nil
 }

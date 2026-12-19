@@ -100,7 +100,7 @@ func (s *Server) withRemediation(w http.ResponseWriter, r *http.Request, c *req,
 		var one int
 		var runActor string
 		if s.Store.DB.QueryRowContext(ctx, `SELECT actor FROM runbook_runs WHERE id=? AND status='running'`, v).Scan(&runActor) == nil &&
-			(runActor == actor || strings.HasPrefix(runActor, actor+", approved by ") || strings.HasPrefix(runActor, actor+", aprobado por ")) { // spanish:ok runs written before the switch to English
+			(runActor == actor || strings.HasPrefix(runActor, actor+", approved by ")) {
 			run = v
 			if s.Store.DB.QueryRowContext(ctx, `SELECT 1 FROM incident_remediations WHERE incident_id=? AND run_id=?`, incID, v).Scan(&one) == nil {
 				h(w, r, c)
@@ -220,10 +220,10 @@ func (s *Server) verifyRemediation(ctx context.Context, id int64) {
 	s.Store.DB.QueryRowContext(ctx, `SELECT ended_at FROM incidents WHERE id=?`, incID).Scan(&ended)
 	if ended.Valid {
 		s.Store.DB.ExecContext(ctx, `UPDATE incident_remediations SET outcome='resolved' WHERE id=?`, id)
-		s.Audit.Record(ctx, "sistema", "remediation.resolved", fmt.Sprintf("incident:%d", incID), fmt.Sprintf("Resolved after \"%s\" by %s", action, actor), nil)
+		s.Audit.Record(ctx, "system", "remediation.resolved", fmt.Sprintf("incident:%d", incID), fmt.Sprintf("Resolved after “%s” by %s", action, actor), nil)
 	} else {
 		s.Store.DB.ExecContext(ctx, `UPDATE incident_remediations SET outcome='unresolved' WHERE id=?`, id)
-		s.escalate(ctx, incID, fmt.Sprintf("\"%s\" by %s did not resolve it", action, actor))
+		s.escalate(ctx, incID, fmt.Sprintf("“%s” by %s did not resolve it", action, actor))
 	}
 	s.Hub.Publish("incident", map[string]any{"id": incID})
 }
@@ -243,7 +243,7 @@ func (s *Server) escalate(ctx context.Context, incID int64, reason string) {
 	for _, x := range rem {
 		tried = append(tried, x.Action+" ("+x.Actor+")")
 	}
-	s.Audit.Record(ctx, "sistema", "incident.escalate", fmt.Sprintf("incident:%d", incID), fmt.Sprintf("A person was alerted: %s", reason), nil)
+	s.Audit.Record(ctx, "system", "incident.escalate", fmt.Sprintf("incident:%d", incID), fmt.Sprintf("A person was alerted: %s", reason), nil)
 	s.Hub.Publish("incident", map[string]any{"id": incID, "escalated": true})
 	if s.Notify == nil {
 		return
@@ -256,7 +256,7 @@ func (s *Server) escalate(ctx context.Context, incID int64, reason string) {
 	// costs no extra message.
 	diag := ""
 	for _, d := range vigilante.For(ctx, s.Store.DB, incID) {
-		if d.State == "done" && d.Kind == "diagnostico" && d.Summary != "" { // spanish:ok stored kind of the vigilante
+		if d.State == "done" && d.Kind == "diagnosis" && d.Summary != "" {
 			diag = d.Summary
 		}
 	}

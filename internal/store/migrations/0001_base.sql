@@ -7,7 +7,7 @@ CREATE TABLE users (
   role TEXT NOT NULL CHECK (role IN ('admin','viewer')),
   totp_secret TEXT NOT NULL DEFAULT '',
   totp_enabled INTEGER NOT NULL DEFAULT 0,
-  language TEXT NOT NULL DEFAULT 'es',
+  language TEXT NOT NULL DEFAULT 'en',
   theme TEXT NOT NULL DEFAULT 'system',
   oidc_subject TEXT UNIQUE,
   created_at INTEGER NOT NULL,
@@ -546,7 +546,7 @@ CREATE TABLE job_reviews (
   phase   TEXT NOT NULL,    -- antes | despues
   verdict TEXT NOT NULL,    -- ok | revisar | problema
   text    TEXT NOT NULL,
-  by      TEXT NOT NULL,    -- ia | reglas
+  by      TEXT NOT NULL,    -- ai | rules
   at      INTEGER NOT NULL,
   PRIMARY KEY (job, run_id, phase)
 );
@@ -572,10 +572,10 @@ CREATE TABLE repo_cache (
 CREATE TABLE update_reviews (
   container_id TEXT NOT NULL,
   tag          TEXT NOT NULL,
-  verdict      TEXT NOT NULL, -- seguir | esperar
+  verdict      TEXT NOT NULL, -- proceed | wait
   text         TEXT NOT NULL,
   checks       TEXT NOT NULL DEFAULT '[]', -- JSON array of strings
-  by           TEXT NOT NULL, -- ia | reglas
+  by           TEXT NOT NULL, -- ai | rules
   at           INTEGER NOT NULL,
   PRIMARY KEY (container_id, tag)
 );
@@ -584,12 +584,12 @@ CREATE TABLE update_reviews (
 CREATE TABLE agent_versions (
   agent    TEXT NOT NULL,             -- perfiles.Profile.ID
   version  INTEGER NOT NULL,
-  criterio TEXT NOT NULL DEFAULT '',  -- '' = the original from the binary
-  model    TEXT NOT NULL DEFAULT '',  -- JSON perfiles.Model (key sealed); '' = Ajustes › IA
+  criteria TEXT NOT NULL DEFAULT '',  -- '' = the original from the binary
+  model    TEXT NOT NULL DEFAULT '',  -- JSON perfiles.Model (key sealed); '' = Settings › AI
   by       TEXT NOT NULL,
   at       INTEGER NOT NULL,
   note     TEXT NOT NULL DEFAULT '',
-  autonomy TEXT NOT NULL DEFAULT 'propone',
+  autonomy TEXT NOT NULL DEFAULT 'ask',
   budget   INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (agent, version)
 );
@@ -601,7 +601,7 @@ CREATE TABLE agent_activity (
   subject     TEXT NOT NULL DEFAULT '',  -- for a person: «immich 2.3 → 2.4»
   link        TEXT NOT NULL DEFAULT '',  -- route of the web ('' = none)
   ref         TEXT NOT NULL DEFAULT '',  -- the object, so a correction finds the call
-  model       TEXT NOT NULL DEFAULT '',  -- 'reglas': Farranest's rules decided without the AI
+  model       TEXT NOT NULL DEFAULT '',  -- 'rules': Farranest's rules decided without the AI
   duration_ms INTEGER NOT NULL DEFAULT 0,
   verdict     TEXT NOT NULL DEFAULT '',
   error       TEXT NOT NULL DEFAULT '',
@@ -620,7 +620,7 @@ CREATE TABLE agent_corrections (
   mode        TEXT NOT NULL,
   at          INTEGER NOT NULL,
   by          TEXT NOT NULL,
-  kind        TEXT NOT NULL,             -- aplicada_en_espera | arreglo_descartado
+  kind        TEXT NOT NULL,             -- applied_while_waiting | fix_discarded | action_rejected | action_undone
   summary     TEXT NOT NULL,
   link        TEXT NOT NULL DEFAULT ''
 );
@@ -629,7 +629,7 @@ CREATE INDEX agent_corrections_activity ON agent_corrections(activity_id);
 CREATE INDEX agent_activity_action ON agent_activity(action_id);
 CREATE TABLE incident_diagnoses (
   incident_id INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
-  kind        TEXT NOT NULL,              -- diagnostico | seguimiento
+  kind        TEXT NOT NULL,              -- diagnosis | follow_up
   state       TEXT NOT NULL,              -- pending | done | failed
   at          INTEGER NOT NULL,
   summary     TEXT NOT NULL DEFAULT '',   -- one line

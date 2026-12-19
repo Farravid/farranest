@@ -52,14 +52,14 @@ func newChat(ctx context.Context, d chatDeps) ([]httpapi.Route, func(context.Con
 	set := d.set
 	svc := &chat.Service{DB: d.st.DB, Tools: d.mcp, Publish: d.hub.Publish, Log: d.log, Agents: d.agents.Store}
 	// The chat uses the asistente's connection.
-	svc.Provider = func() (llm.Provider, chat.Info) { return chatProvider(d, d.agents.Endpoint("asistente")) }
+	svc.Provider = func() (llm.Provider, chat.Info) { return chatProvider(d, d.agents.Endpoint("assistant")) }
 
 	stats := &chat.StatsReader{Client: gatedAI(d.out, 5*time.Second)}
 	svc.Stats = func(ctx context.Context) *chat.ServerStats {
 		if d.cfg.Demo {
 			return demo.AIServer()
 		}
-		a := d.agents.Endpoint("asistente")
+		a := d.agents.Endpoint("assistant")
 		if p, _ := svc.Provider(); p == nil || a.Provider != "openai" {
 			return nil
 		}
@@ -105,7 +105,7 @@ func newChat(ctx context.Context, d chatDeps) ([]httpapi.Route, func(context.Con
 			if err != nil {
 				return err
 			}
-			d.audit.Record(ctx, "sistema", "settings.ai", "settings:ai", fmt.Sprintf("AI: found %s (%s); off until you approve it", c.Label, model), nil)
+			d.audit.Record(ctx, "system", "settings.ai", "settings:ai", fmt.Sprintf("AI: found %s (%s); off until you approve it", c.Label, model), nil)
 			d.rev.NeedsApproval(ctx, "ai", "auto", fmt.Sprintf("Use %s as the AI?", c.Label),
 				fmt.Sprintf("Farranest found %s (%s, model %s). If you approve it, Farranest will send it data from your homelab (logs, metrics, service names) for the chat, the updates and the map. Until then it is not used.", c.Label, c.Base, model),
 				review.NewAction("ai.auto", nil))
@@ -221,7 +221,7 @@ func chatProvider(d chatDeps, a perfiles.Endpoint) (llm.Provider, chat.Info) {
 		if d.cfg.Demo {
 			return demo.ChatProvider{}, nil
 		}
-		return llm.New(c, gatedAI(d.out, perfiles.Timeout("asistente", "chat")))
+		return llm.New(c, gatedAI(d.out, perfiles.Timeout("assistant", "chat")))
 	})
 	if a.Default {
 		info.Source = d.set.Get().AI.Source

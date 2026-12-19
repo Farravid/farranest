@@ -107,7 +107,7 @@ func main() {
 		a := agent.New(cfg, st, log, version)
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		log.Info("farranest-agent", "version", version, "huella", st.Fingerprint())
+		log.Info("farranest-agent", "version", version, "fingerprint", st.Fingerprint())
 		a.Run(ctx)
 	default:
 		fmt.Fprintln(os.Stderr, "uso: farranest-agent [run|fingerprint|polkit|smart|jobs|packages|tasks|restic|version] [-config RUTA]")

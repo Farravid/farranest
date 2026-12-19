@@ -480,7 +480,7 @@ func TestDefaultAutoIsTheFloor(t *testing.T) {
 }
 
 // Everything alone; a major only waits for the AI to read
-// its notes, then the «antes» review decides.
+// its notes, then the «before» review decides.
 func TestNeedsPersonOnlyForUnreadMajors(t *testing.T) {
 	ai := func(risk string, breaking ...string) *upd.Assessment {
 		return &upd.Assessment{Risk: risk, By: "ai", Breaking: breaking}
@@ -495,8 +495,8 @@ func TestNeedsPersonOnlyForUnreadMajors(t *testing.T) {
 		{"minor, no assessment", nil, "minor", false},
 		{"minor, AI high", ai("high"), "minor", false},
 		{"major, AI medium (the floor of every major)", ai("medium"), "major", false},
-		{"major, AI high: the «antes» review decides", ai("high"), "major", false},
-		{"major, AI finds breaking changes: the «antes» review decides", ai("medium", "drops the v1 API"), "major", false},
+		{"major, AI high: the «before» review decides", ai("high"), "major", false},
+		{"major, AI finds breaking changes: the «before» review decides", ai("medium", "drops the v1 API"), "major", false},
 		{"major, only the heuristic", heur, "major", true},
 		{"major, no assessment", nil, "major", true},
 		{"other kind of tag", ai("low"), "other", true},
@@ -506,7 +506,7 @@ func TestNeedsPersonOnlyForUnreadMajors(t *testing.T) {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
-	// A key's major skips the «antes» review: only one the AI cleared goes.
+	// A key's major skips the «before» review: only one the AI cleared goes.
 	if !keyNeedsPerson(ai("high"), "major") || !keyNeedsPerson(ai("medium", "drops the v1 API"), "major") || keyNeedsPerson(ai("medium"), "major") || keyNeedsPerson(ai("high"), "minor") {
 		t.Error("keyNeedsPerson")
 	}
@@ -560,7 +560,7 @@ func TestSelfIsNeverUpdatedInPlace(t *testing.T) {
 
 // A major is judged on the notes of every major it crosses: 1.2.3 → 2.1.0
 // reads 2.0.0's, where the breaking change is told; 2.1.0 only fixes bugs.
-// Read by the AI it is scheduled (the «antes» review decides); without the
+// Read by the AI it is scheduled (the «before» review decides); without the
 // notes of 2.0.0 nobody read it and it waits for a person.
 func TestMajorReadsTheNotesOfTheMajorItCrosses(t *testing.T) {
 	for _, c := range []struct {
@@ -757,7 +757,7 @@ func TestGitOpsCommitSucceeds(t *testing.T) {
 	if run.State != RSucceeded || run.Mode != "commit" || run.Commit == nil || run.Commit.SHA != "abc1234def" {
 		t.Fatalf("%+v", run)
 	}
-	if run.Actor != "sistema" {
+	if run.Actor != "system" {
 		t.Errorf("actor %s", run.Actor)
 	}
 	if len(w.commits) != 1 || !strings.Contains(w.commits[0], "1.2.3 → 1.2.4") {

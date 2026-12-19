@@ -117,7 +117,7 @@ func (s *Server) applyConn(a *settings.AI, c *settings.AIConn, in aiConnInput) e
 	}
 	for _, o := range a.Conns {
 		if o.ID != c.ID && strings.EqualFold(o.Name, c.Name) {
-			return perfiles.ErrInvalid{Msg: fmt.Sprintf("A connection named \"%s\" already exists", o.Name)}
+			return perfiles.ErrInvalid{Msg: fmt.Sprintf("A connection named “%s” already exists", o.Name)}
 		}
 	}
 	if in.Key == nil && c.Key != "" && !perfiles.KeyFits(old.Provider, perfiles.Dest(old.Provider, old.BaseURL), c.Provider, perfiles.Dest(c.Provider, c.BaseURL)) {
@@ -181,7 +181,7 @@ func (s *Server) aiConnsCreate(w http.ResponseWriter, r *http.Request, c *req) {
 		if in.Default || a.Default == "" {
 			a.Default = conn.ID
 		}
-		return fmt.Sprintf("new connection \"%s\" (%s · %s)", conn.Name, conn.Provider, conn.Model), nil
+		return fmt.Sprintf("new connection “%s” (%s · %s)", conn.Name, conn.Provider, conn.Model), nil
 	})
 	if err != nil {
 		s.aiConnErr(w, err)
@@ -210,7 +210,7 @@ func (s *Server) aiConnsUpdate(w http.ResponseWriter, r *http.Request, c *req) {
 					a.Source, a.AutoFrom = "person", ""
 				}
 				conn = a.Conns[i]
-				return fmt.Sprintf("connection \"%s\" changed (%s · %s)", conn.Name, conn.Provider, conn.Model), nil
+				return fmt.Sprintf("connection “%s” changed (%s · %s)", conn.Name, conn.Provider, conn.Model), nil
 			}
 		}
 		return "", &fieldErr{"unknown_connection", "No AI connection has that id"}
@@ -233,13 +233,13 @@ func (s *Server) aiConnsDelete(w http.ResponseWriter, r *http.Request, c *req) {
 			if ps := s.Agents.Using(id); len(ps) > 0 {
 				names := make([]string, len(ps))
 				for i, p := range ps {
-					names[i] = "\"" + p.Title + "\""
+					names[i] = "“" + p.Title + "”"
 				}
-				return "", &fieldErr{"connection_in_use", fmt.Sprintf("Cannot delete \"%s\": %s uses it. Change that agent's connection first.", conn.Name, strings.Join(names, ", "))}
+				return "", &fieldErr{"connection_in_use", fmt.Sprintf("Cannot delete “%s”: %s uses it. Change that agent's connection first.", conn.Name, strings.Join(names, ", "))}
 			}
 		}
 		if id == a.Default && len(a.Conns) > 1 {
-			return "", &fieldErr{"connection_is_default", fmt.Sprintf("\"%s\" is the default: pick another one as the default first", conn.Name)}
+			return "", &fieldErr{"connection_is_default", fmt.Sprintf("“%s” is the default: pick another one as the default first", conn.Name)}
 		}
 		kept := a.Conns[:0]
 		for _, x := range a.Conns {
@@ -251,7 +251,7 @@ func (s *Server) aiConnsDelete(w http.ResponseWriter, r *http.Request, c *req) {
 		if id == a.Default {
 			a.Default, a.Source, a.AutoFrom = "", "", ""
 		}
-		return fmt.Sprintf("connection \"%s\" deleted", conn.Name), nil
+		return fmt.Sprintf("connection “%s” deleted", conn.Name), nil
 	})
 	if err != nil {
 		s.aiConnErr(w, err)

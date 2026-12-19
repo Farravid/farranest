@@ -95,12 +95,12 @@ func TestBackupMissingStopsAMajorNotAMinor(t *testing.T) {
 	}
 }
 
-// The agent's «roto» puts the copy back; its «ok» a day later forgets it.
+// The agent's «broken» puts the copy back; its «ok» a day later forgets it.
 func TestBackupFollowsTheAgent(t *testing.T) {
 	m, h := backupSetup(t)
 	a := &fakeAgent{answers: map[string]string{
-		"antes":   `{"verdict":"seguir","text":"Nothing odd.","checks":[]}`,
-		"despues": `{"verdict":"roto","text":"The migration failed."}`,
+		"before": `{"verdict":"proceed","text":"Nothing odd.","checks":[]}`,
+		"after":  `{"verdict":"broken","text":"The migration failed."}`,
 	}}
 	m.Agents = perfiles.Func(a.ask)
 	run := apply(t, m, "1.3.0")
@@ -113,9 +113,9 @@ func TestBackupFollowsTheAgent(t *testing.T) {
 
 	m2, h2 := backupSetup(t)
 	a2 := &fakeAgent{answers: map[string]string{
-		"antes":   `{"verdict":"seguir","text":"Nothing odd.","checks":[]}`,
-		"despues": `{"verdict":"ok","text":"Bien."}`,
-		"24h":     `{"verdict":"ok","text":"Sigue bien."}`,
+		"before": `{"verdict":"proceed","text":"Nothing odd.","checks":[]}`,
+		"after":  `{"verdict":"ok","text":"Bien."}`,
+		"24h":    `{"verdict":"ok","text":"Sigue bien."}`,
 	}}
 	m2.Agents = perfiles.Func(a2.ask)
 	run = apply(t, m2, "1.3.0")

@@ -253,10 +253,10 @@ type PolicyInput struct {
 
 // Who started something.
 type Actor struct {
-	Name string // audit actor: "sam", "key:hermes", "sistema"
+	Name string // audit actor: "sam", "key:hermes", "system"
 	Kind string // user, apikey, system
 	// PilotID: the autopilot action this update carries out (told how it ended).
 	PilotID int64
 }
 
-var System = Actor{Name: "sistema", Kind: "system"}
+var System = Actor{Name: "system", Kind: "system"}

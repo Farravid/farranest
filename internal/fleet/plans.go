@@ -32,7 +32,7 @@ func validatePlan(p *agentproto.BackupPlan) error {
 		}
 		for _, x := range l {
 			if !cleanAbsPath(x) {
-				return bad(fmt.Sprintf("%s: \"%s\" is not an absolute path", what, x))
+				return bad(fmt.Sprintf("%s: “%s” is not an absolute path", what, x))
 			}
 		}
 		return nil
@@ -336,7 +336,7 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 		w(`  [ "$FREE" -ge %d ] || { log "less than %d GiB free on ${REMOTE%%%%:*}"; exit 1; }`, minFreeGiB, minFreeGiB)
 		w(`fi`)
 	}
-	w(`log "hecho"`)
+	w(`log "done"`)
 	return b.String()
 }
 

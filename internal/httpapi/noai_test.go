@@ -73,7 +73,7 @@ func TestAppWithoutAI(t *testing.T) {
 		m.Start(ctx)
 		svc := &chat.Service{DB: s.Store.DB, Tools: noTools{}, Agents: s.Agents,
 			Provider: func() (llm.Provider, chat.Info) {
-				return chat.Open(agents.Endpoint("asistente"), s.Settings.Get().Airgap, s.Settings.Reveal,
+				return chat.Open(agents.Endpoint("assistant"), s.Settings.Get().Airgap, s.Settings.Reveal,
 					func(c llm.Conn) (llm.Provider, error) { return llm.New(c, hc) })
 			}}
 		for _, r := range svc.Routes() {

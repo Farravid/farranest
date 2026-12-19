@@ -293,7 +293,7 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 }
 
 // restartRunbook is the id of the built-in restart runbook, stored in the database.
-const restartRunbook = "reiniciar" // spanish:ok runbook id
+const restartRunbook = "restart"
 
 var instructions = `Farranest is a homelab dashboard: it watches services, machines, containers and systemd units, and reports confirmed failures.
 Rules:

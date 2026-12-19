@@ -13,7 +13,7 @@ import (
 )
 
 func agentReq(action, target string) pilotgate.Request {
-	return pilotgate.Request{Action: action, Target: target, Title: "Try " + target, Reason: "the vigilante", Source: "agente:vigilante", Escalate: true}
+	return pilotgate.Request{Action: action, Target: target, Title: "Try " + target, Reason: "the vigilante", Source: "agent:watchdog", Escalate: true}
 }
 
 // What the pilot would leave for later or for good (already tried once on
@@ -78,12 +78,12 @@ func TestBrake(t *testing.T) {
 		if d := w.p.Submit(ctx, agentReq("test.act", tg)); d.Mode != pilotgate.Auto {
 			t.Fatalf("%d: %+v", i, d)
 		}
-		if i < 2 && w.p.Braked(ctx, "agente:vigilante") != nil {
+		if i < 2 && w.p.Braked(ctx, "agent:watchdog") != nil {
 			t.Fatalf("braked after %d", i+1)
 		}
 		w.now = w.now.Add(time.Hour) // past the backstop
 	}
-	if w.p.Braked(ctx, "agente:vigilante") == nil || len(braked) != 1 {
+	if w.p.Braked(ctx, "agent:watchdog") == nil || len(braked) != 1 {
 		t.Fatalf("not braked: %v", braked)
 	}
 	n := 0
@@ -101,7 +101,7 @@ func TestBrake(t *testing.T) {
 	if d := w.p.Decide(ctx, req("r5")); d.Mode != pilotgate.Auto {
 		t.Fatalf("the rule still acts: %+v", d)
 	}
-	w.p.Release(ctx, "agente:vigilante", "sam")
+	w.p.Release(ctx, "agent:watchdog", "sam")
 	if d := w.p.Decide(ctx, agentReq("test.act", "a5")); d.Mode != pilotgate.Auto {
 		t.Fatalf("released: %+v", d)
 	}
@@ -128,7 +128,7 @@ func TestOverridden(t *testing.T) {
 	d = w.p.Submit(ctx, agentReq("test.act", "bad3"))
 	w.now = w.now.Add(2 * time.Minute)
 	w.p.verifyDue(ctx)
-	if strings.Join(got, "|") != "p1 rechazada sam|p2 deshecha sam" { // spanish:ok outcome kinds cmd/farranest compares
+	if strings.Join(got, "|") != "p1 rejected sam|p2 undone sam" {
 		t.Fatalf("%q", got)
 	}
 }
@@ -144,7 +144,7 @@ func TestRunbookRuleWaitsAndUnits(t *testing.T) {
 			{"id":4,"monitorId":7,"monitorName":"Immich","startedAt":"` + started + `"}]`,
 		"GET /api/v1/containers": `[{"id":"1:jellyfin","machineId":1,"name":"jellyfin","monitorId":5},
 			{"id":"1:immich-server","machineId":1,"name":"immich-server","monitorId":7}]`,
-		"GET /api/v1/runbooks": `[{"id":"reiniciar"}]`, // spanish:ok built-in runbook id
+		"GET /api/v1/runbooks": `[{"id":"restart"}]`,
 	}
 	w.p.Defer = func(ctx context.Context, id int64) bool { return id == 3 }
 	reqs := w.p.detectRunbooks(ctx)
@@ -168,7 +168,7 @@ func TestJournalByOrigin(t *testing.T) {
 	ai.Source = "ai"
 	w.p.Submit(ctx, ai)
 	w.p.Submit(ctx, agentReq("test.act", "v1"))
-	for origin, want := range map[string]string{"": "v1 a1 r1", "reglas": "r1", "agentes": "v1 a1"} {
+	for origin, want := range map[string]string{"": "v1 a1 r1", "rules": "r1", "agents": "v1 a1"} {
 		rec := httptest.NewRecorder()
 		w.p.hActions(rec, httptest.NewRequest("GET", "/api/v1/pilot/actions?origin="+origin, nil), caller.Caller{Kind: "user", Actor: "sam", Scopes: []string{"read"}})
 		var list []Action

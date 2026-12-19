@@ -196,7 +196,7 @@ export interface Incident {
 }
 
 export interface IncidentDiagnosis {
-  kind: 'diagnostico' | 'seguimiento'
+  kind: 'diagnosis' | 'follow_up'
   state: 'pending' | 'done' | 'failed'
   at: string
   summary: string
@@ -965,8 +965,8 @@ export interface PilotAction {
   target: string
   title: string
   reason: string
-  /** rule; ai: a rule with the AI's suggestion; agente:<id>: an agent asked for it. */
-  source: 'rule' | 'ai' | `agente:${string}`
+  /** rule; ai: a rule with the AI's suggestion; agent:<id>: an agent asked for it. */
+  source: 'rule' | 'ai' | `agent:${string}`
   mode: 'auto' | 'ask'
   state: PilotActionState
   note: string | null
@@ -1040,16 +1040,16 @@ export interface Job {
   last: JobRun | null
   lastOk: JobRun | null
   runs: JobRun[]
-  /** Update jobs: the reviewer's newest «antes» and «despues» (detail only). */
+  /** Update jobs: the reviewer's newest «before» and «after» (detail only). */
   reviews?: UpdateReview[]
 }
 
 export interface UpdateReview {
   runId: string
-  phase: 'antes' | 'despues'
-  verdict: 'ok' | 'revisar' | 'problema'
+  phase: 'before' | 'after'
+  verdict: 'ok' | 'review' | 'problem'
   text: string
-  by: 'ia' | 'reglas'
+  by: 'ai' | 'rules'
   at: string
 }
 
@@ -1275,7 +1275,7 @@ export interface AgentMode {
   maxTokens: number
   /** Fixed part of the prompt of this mode: which mode, shape of the answer, untrusted-data rules. */
   contract: string
-  /** Tools it reads with during the call (as «agente:<id>», with its profile's permissions). */
+  /** Tools it reads with during the call (as «agent:<id>», with its profile's permissions). */
   tools: string[]
   /** Effect tools it may ask for: they become the pilot's action, never run directly. */
   effects: string[]
@@ -1297,7 +1297,7 @@ export interface AgentActivity {
   subject: string
   /** Route of the web ('' = none). */
   link: string
-  /** Model used; «reglas» when Farranest's rules decided without the AI. */
+  /** Model used; «rules» when Farranest's rules decided without the AI. */
   model: string
   durationMs: number
   verdict: string
@@ -1329,12 +1329,12 @@ export interface AgentActivityCounts {
 }
 
 /** The pilot's policy of the agent's actions, in the agent's words. */
-export type AgentAutonomy = 'propone' | 'automatico' | 'nunca'
+export type AgentAutonomy = 'ask' | 'auto' | 'never'
 
 export interface AgentActs {
   /** The pilot's action ids its effects become (e.g. runbooks.on_alert). */
   actions: string[]
-  /** Its last automatic actions failed in a row: it proposes until a person puts it back in «automatico». */
+  /** Its last automatic actions failed in a row: it proposes until a person puts it back in «auto». */
   brakedSince: string | null
 }
 
@@ -1378,8 +1378,8 @@ export interface AgentVersion {
 }
 
 export interface AgentDetail extends AgentSummary {
-  criterio: string
-  originalCriterio: string
+  criteria: string
+  originalCriteria: string
   versions: AgentVersion[]
   /** Latest calls and corrections, newest first. */
   recent: AgentActivity[]
@@ -1391,7 +1391,7 @@ export interface AgentVersionDetail {
   at: string
   note: string
   original: boolean
-  criterio: string
+  criteria: string
   budget: number
   model: { connection: string; connectionName: string; model: string } | null
 }

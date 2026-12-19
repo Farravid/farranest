@@ -65,12 +65,12 @@ func (l *Log) HandleLatest(kind string, fn Handler) {
 	l.mu.Unlock()
 }
 
-// ActorKind classifies an actor string: "key:<name>" is an API key, "sistema" is Farranest itself.
+// ActorKind classifies an actor string: "key:<name>" is an API key, "system" is Farranest itself.
 func ActorKind(actor string) string {
 	switch {
 	case strings.HasPrefix(actor, "key:"):
 		return "apikey"
-	case actor == "sistema" || actor == "" || strings.HasPrefix(actor, "agente:"):
+	case actor == "system" || actor == "" || strings.HasPrefix(actor, "agent:"):
 		return "system"
 	}
 	return "user"

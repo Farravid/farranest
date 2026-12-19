@@ -17,13 +17,11 @@ func atlasJobs(now time.Time) agentproto.JobsReport {
 	}
 	var restic, zfs, gc, apt, sync, kuma []agentproto.JobRun
 	for i := 89; i >= 0; i-- {
-		start := day(i, 3, 0).Add(time.Duration(i*37%240) * time.Second)
-		if !start.After(now) && i != 17 {
-			took := time.Duration(33+(i*7)%19) * time.Minute
-			added := int64(300+(i*733)%2200) << 20
-			r := agentproto.JobRun{ID: fmt.Sprintf("r%02d", i), Start: start.UnixMilli(), End: start.Add(took).UnixMilli(), Result: "ok",
+		start, end, added := resticRun(now, i)
+		if !end.After(now) && i != resticOff {
+			r := agentproto.JobRun{ID: fmt.Sprintf("r%02d", i), Start: start.UnixMilli(), End: end.UnixMilli(), Result: "ok",
 				Restic: &agentproto.ResticStats{Snapshots: 2, Files: 413_000 + int64(i*41), ProcessedBytes: 612 << 30, AddedBytes: added, StoredBytes: added * 9 / 10}}
-			if i == 9 {
+			if i == resticFailed {
 				r.End, r.Result, r.Restic = start.Add(4*time.Minute).UnixMilli(), "failed", nil
 				r.Message = "exit-code: Fatal: unable to open repository at b2:atlas-backups: 503 Service Unavailable"
 			}
@@ -132,4 +130,37 @@ func atlasTasks() []agentproto.TaskDef {
 	return []agentproto.TaskDef{{Name: "photos-to-nas", Title: "Copy new phone photos to the NAS folder", Kind: "task",
 		Schedule: "every 5m", Enabled: true, Timeout: "30min",
 		Script: "#!/bin/bash\n# New photos from the phone's upload folder to /srv/nas/photos\nset -euo pipefail\nrsync -a --ignore-existing /srv/uploads/phone/ /srv/nas/photos/\n"}}
+}
+
+// The days, counted back from today, when the nightly copy failed and when
+// atlas was off and it didn't run.
+const resticFailed, resticOff = 9, 17
+
+// resticRun is the nightly copy of i days ago: when it started, when it
+// ended and how much it added.
+func resticRun(now time.Time, i int) (start, end time.Time, added int64) {
+	start = time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, now.Location()).AddDate(0, 0, -i).Add(time.Duration(i*37%240) * time.Second)
+	end = start.Add(time.Duration(33+(i*7)%19) * time.Minute)
+	return start, end, int64(300+(i*733)%2200) << 20
+}
+
+// lastBackup is the newest nightly copy that ended by now, so the push
+// monitor, the unit and the job tell the same time.
+func lastBackup(now time.Time) (start, end time.Time, added int64) {
+	for i := 0; ; i++ {
+		if start, end, added = resticRun(now, i); !end.After(now) && i != resticFailed && i != resticOff {
+			return start, end, added
+		}
+	}
+}
+
+// backupPush is the message the nightly copy pushes when it ends.
+func backupPush(now time.Time) string {
+	start, end, added := lastBackup(now)
+	return fmt.Sprintf("Backup done: %.1f GB new in %d min", float64(added)/(1<<30), int(end.Sub(start).Minutes()))
+}
+
+func backupEnd(now time.Time) time.Time {
+	_, end, _ := lastBackup(now)
+	return end
 }

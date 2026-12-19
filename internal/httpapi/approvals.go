@@ -112,16 +112,16 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 	case "servicesDelete":
 		var name string
 		s.Store.DB.QueryRowContext(ctx, `SELECT name FROM services WHERE id=?`, id).Scan(&name)
-		who = fmt.Sprintf("remove the service \"%s\" from Overview", name)
+		who = fmt.Sprintf("remove the service “%s” from Overview", name)
 	case "monitorsDelete":
 		if v, ok := s.Engine.View(id); ok {
-			who = fmt.Sprintf("delete the monitor \"%s\" and its history", v.Name)
+			who = fmt.Sprintf("delete the monitor “%s” and its history", v.Name)
 		}
 	case "devicesDelete":
 		if s.Network != nil {
 			if d, ok := s.Network.Device(ctx, r.PathValue("mac")); ok {
 				name := firstNonEmptyStr(d.Name, d.Hostname, d.MAC)
-				who = fmt.Sprintf("forget the device \"%s\" and its IP history", name)
+				who = fmt.Sprintf("forget the device “%s” and its IP history", name)
 			}
 		}
 	case "updatesApply":
@@ -137,15 +137,15 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 				}
 				switch {
 				case it.Available == nil || it.Available.Tag != to:
-					who = fmt.Sprintf("update \"%s\" from %s to %s", it.Name, it.CurrentTag, to)
+					who = fmt.Sprintf("update “%s” from %s to %s", it.Name, it.CurrentTag, to)
 				case it.Assessment != nil && it.Assessment.Risk == "low":
-					who = fmt.Sprintf("update \"%s\" from %s to %s (%s, low risk)", it.Name, it.CurrentTag, to, it.Available.Change)
+					who = fmt.Sprintf("update “%s” from %s to %s (%s, low risk)", it.Name, it.CurrentTag, to, it.Available.Change)
 				case it.Assessment != nil && it.Assessment.Risk == "medium":
-					who = fmt.Sprintf("update \"%s\" from %s to %s (%s, medium risk)", it.Name, it.CurrentTag, to, it.Available.Change)
+					who = fmt.Sprintf("update “%s” from %s to %s (%s, medium risk)", it.Name, it.CurrentTag, to, it.Available.Change)
 				case it.Assessment != nil && it.Assessment.Risk == "high":
-					who = fmt.Sprintf("update \"%s\" from %s to %s (%s, high risk)", it.Name, it.CurrentTag, to, it.Available.Change)
+					who = fmt.Sprintf("update “%s” from %s to %s (%s, high risk)", it.Name, it.CurrentTag, to, it.Available.Change)
 				default:
-					who = fmt.Sprintf("update \"%s\" from %s to %s (%s)", it.Name, it.CurrentTag, to, it.Available.Change)
+					who = fmt.Sprintf("update “%s” from %s to %s (%s)", it.Name, it.CurrentTag, to, it.Available.Change)
 				}
 			}
 		}
@@ -153,7 +153,7 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 		if s.Updates != nil {
 			if run, err := s.Updates.Run(ctx, id); err == nil {
 				if it, _, err := s.Updates.Item(ctx, run.ContainerID); err == nil {
-					who = fmt.Sprintf("revert \"%s\" from %s to %s", it.Name, it.CurrentTag, run.From.Tag)
+					who = fmt.Sprintf("revert “%s” from %s to %s", it.Name, it.CurrentTag, run.From.Tag)
 				}
 			}
 		}
@@ -164,7 +164,7 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 	case "updateFixPR":
 		if s.Updates != nil {
 			if f, err := s.Updates.GetFix(ctx, id); err == nil {
-				who = fmt.Sprintf("apply the fix the AI proposes for \"%s\"", f.ContainerID)
+				who = fmt.Sprintf("apply the fix the AI proposes for “%s”", f.ContainerID)
 			}
 		}
 	case "dockerPrune":
@@ -272,7 +272,7 @@ func (s *Server) expireApprovals(ctx context.Context) {
 	}
 	rows.Close()
 	for _, e := range list {
-		s.closeApproval(ctx, e.id, e.review, "caducada")
+		s.closeApproval(ctx, e.id, e.review, "expired")
 	}
 	s.closeAppliedTaskApprovals(ctx)
 }
@@ -486,7 +486,7 @@ func (s *Server) runApproved(ctx context.Context, a *approvalRow, by string) (in
 	}
 	// Other approvals (an update a key asked for that needs a person) re-run
 	// through the guard, which checks the route's own scopes again.
-	rq := &req{Key: k, IP: "interno", approved: true, approvedBy: by}
+	rq := &req{Key: k, IP: "internal", approved: true, approvedBy: by}
 	var body any
 	if a.body != "" {
 		body = json.RawMessage(a.body)

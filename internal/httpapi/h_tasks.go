@@ -318,15 +318,15 @@ func (s *Server) describeTask(ctx context.Context, op string, id int64, r *http.
 			name = m.Name
 		}
 		if want.Replaces != "" {
-			return fmt.Sprintf("move \"%s\" on %s to Farranest: the task replaces %s, whose timer is stopped (%s)", want.Title, name, want.Replaces, want.Schedule)
+			return fmt.Sprintf("move “%s” on %s to Farranest: the task replaces %s, whose timer is stopped (%s)", want.Title, name, want.Replaces, want.Schedule)
 		}
-		return fmt.Sprintf("create the task \"%s\" on %s, which runs a script as root (%s)", want.Title, name, want.Schedule)
+		return fmt.Sprintf("create the task “%s” on %s, which runs a script as root (%s)", want.Title, name, want.Schedule)
 	case op == "tasksDelete" && now != nil:
-		return fmt.Sprintf("delete the task \"%s\" from %s", now.Title, now.MachineName)
+		return fmt.Sprintf("delete the task “%s” from %s", now.Title, now.MachineName)
 	case op == "tasksRestore" && now != nil:
-		return fmt.Sprintf("restore the task \"%s\" from %s to version %s, script included", now.Title, now.MachineName, r.PathValue("version"))
+		return fmt.Sprintf("restore the task “%s” from %s to version %s, script included", now.Title, now.MachineName, r.PathValue("version"))
 	case now != nil:
-		return fmt.Sprintf("change the task \"%s\" from %s, script included (runs as root)", now.Title, now.MachineName)
+		return fmt.Sprintf("change the task “%s” from %s, script included (runs as root)", now.Title, now.MachineName)
 	}
 	return ""
 }

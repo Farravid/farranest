@@ -39,7 +39,7 @@ var (
 	wordRe   = regexp.MustCompile(`(?i)\b(el|la|los|las|del|que|una|unos|por|para|con|sin|ya|hay|está|están|pero|cuando|este|esta|esto|sus|se|al|lo|nada|todo|tiene|puede|falta|si|no hay|desde|hasta)\b`)
 )
 
-// identRe: a lowercase ASCII token such as "piloto" or "actualizaciones/riesgo"
+// identRe: a lowercase ASCII token such as "pilot" or "updates/risk"
 // is an identifier (ids, enum values stored in databases), never a message:
 // the catalog refuses single lowercase words.
 var identRe = regexp.MustCompile("^[\"`][a-z0-9_:/.-]*[\"`]$")

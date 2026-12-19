@@ -24,6 +24,7 @@ import { useFeedback } from '../components/feedback'
 import { useAttention } from '../components/Shell'
 import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
+import { actorName } from '../lib/actor'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
 import { foldMonitors, monitorLabel } from './MonitorList'
@@ -537,7 +538,7 @@ export function MonitorDetail({ id }: { id: number }) {
 /** The vigilante's diagnosis of an incident: one line, opening to its cause, evidence and action. */
 function Diagnosis({ d }: { d: IncidentDiagnosis }) {
   const { t, fmt } = useI18n()
-  const who = t(d.kind === 'seguimiento' ? 'incidents.followUp' : 'incidents.diag')
+  const who = t(d.kind === 'follow_up' ? 'incidents.followUp' : 'incidents.diag')
   if (d.state !== 'done')
     return (
       <div className="diag faint">
@@ -615,7 +616,7 @@ function IncidentTrail({ i }: { i: Incident }) {
               <StatusDot status={r.outcome === 'resolved' ? 'up' : r.outcome === 'unresolved' ? 'down' : 'pending'} />
               <span>
                 {t('remediation.line', {
-                  who: r.actor.replace(/^key:/, ''),
+                  who: actorName(r, t),
                   what: r.action,
                 })}
                 {r.runId != null && (

@@ -199,7 +199,7 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 		kvPut(ctx, s.DB, kvBaseline, true)
 		s.Review.Added(ctx, "device", "baseline", fmt.Sprintf("%d devices on your network", len(res.Devices)),
 			"First network sweep: everything found is marked as known. From now on, a new device alerts once.", nil)
-		s.Audit.Record(ctx, "sistema", "network.baseline", "network", fmt.Sprintf("Network baseline: %d known devices", len(res.Devices)), nil) // spanish:ok audit actor id stored in the database
+		s.Audit.Record(ctx, "system", "network.baseline", "network", fmt.Sprintf("Network baseline: %d known devices", len(res.Devices)), nil)
 	}
 	for _, d := range fresh {
 		s.unknownAppeared(ctx, d, cfg)
@@ -251,7 +251,7 @@ func (s *Service) unknownAppeared(ctx context.Context, d Device, cfg settings.Ne
 	n.Webhook = s.webhookEvent(d)
 	s.Notify.Send(n)
 	s.DB.ExecContext(ctx, `UPDATE devices SET alerted_at=? WHERE mac=?`, s.now().UnixMilli(), d.MAC)
-	s.Audit.Record(ctx, "sistema", "device.unknown", "device:"+d.MAC, fmt.Sprintf("Unknown device alert: %s", label), nil) // spanish:ok audit actor id stored in the database
+	s.Audit.Record(ctx, "system", "device.unknown", "device:"+d.MAC, fmt.Sprintf("Unknown device alert: %s", label), nil)
 }
 
 func (s *Service) publicURL() string {

@@ -23,7 +23,7 @@ import (
 // was installed and whether anything broke. A verdict other than "ok"
 // degrades the job's monitor, so it reaches the person like any alert.
 const (
-	reviewBefore = 3 * time.Hour  // the "antes" review, this long before the next run
+	reviewBefore = 3 * time.Hour  // the "before" review, this long before the next run
 	reviewAfter  = 48 * time.Hour // finished runs older than this are not reviewed
 	reviewEvery  = 5 * time.Minute
 )
@@ -74,11 +74,11 @@ func (f *Fleet) reviewUpdates(ctx context.Context) {
 				r := j.Runs[n-1]
 				if r.End > 0 && now.Sub(time.UnixMilli(r.End)) < reviewAfter {
 					rc := r
-					due = append(due, reviewWork{mid, m.name, j.Job, j.dbID, "despues", r.ID, &rc})
+					due = append(due, reviewWork{mid, m.name, j.Job, j.dbID, "after", r.ID, &rc})
 				}
 			}
 			if j.Next > now.UnixMilli() && time.UnixMilli(j.Next).Sub(now) < reviewBefore {
-				due = append(due, reviewWork{mid, m.name, j.Job, j.dbID, "antes", "next:" + strconv.FormatInt(j.Next, 10), nil})
+				due = append(due, reviewWork{mid, m.name, j.Job, j.dbID, "before", "next:" + strconv.FormatInt(j.Next, 10), nil})
 			}
 		}
 	}
@@ -93,7 +93,7 @@ func (f *Fleet) reviewUpdates(ctx context.Context) {
 			continue
 		}
 		var facts string
-		if w.phase == "antes" {
+		if w.phase == "before" {
 			facts = f.factsBefore(w)
 		} else {
 			facts = f.factsAfter(ctx, w)
@@ -107,7 +107,7 @@ func (f *Fleet) reviewUpdates(ctx context.Context) {
 		rv.RunID, rv.Phase, rv.At = w.run, w.phase, now
 		f.DB.ExecContext(ctx, `INSERT OR IGNORE INTO job_reviews(job,run_id,phase,verdict,text,by,at) VALUES(?,?,?,?,?,?,?)`,
 			w.dbID, rv.RunID, rv.Phase, rv.Verdict, rv.Text, rv.By, now.UnixMilli())
-		f.Audit.Record(ctx, "agente:revisor", "update.review", fmt.Sprintf("job:%d", w.dbID),
+		f.Audit.Record(ctx, "agent:updates", "update.review", fmt.Sprintf("job:%d", w.dbID),
 			reviewAudit(rv.Phase, jobLabel(w.job), w.machineName, rv.Verdict), nil)
 		f.Hub.Publish("jobs", map[string]any{"machineId": w.machine})
 	}
@@ -217,12 +217,12 @@ func (f *Fleet) judge(ctx context.Context, phase, facts string, about perfiles.C
 		return rules
 	}
 	var rv UpdateReview
-	about.Agent, about.Mode, about.User = "actualizaciones", "sistema-"+phase, "Phase: "+phase+"\n\n"+facts // spanish:ok agent profile id and mode key stored in the DB
+	about.Agent, about.Mode, about.User = "updates", "system-"+phase, "Phase: "+phase+"\n\n"+facts
 	about.Outcome = func(out string) (string, error) {
 		var a struct{ Verdict, Text string }
 		if m := jsonObject.FindString(out); m != "" && json.Unmarshal([]byte(m), &a) == nil &&
-			(a.Verdict == "ok" || a.Verdict == "revisar" || a.Verdict == "problema") && strings.TrimSpace(a.Text) != "" {
-			rv = UpdateReview{Verdict: a.Verdict, Text: strings.TrimSpace(a.Text), By: "ia"}
+			(a.Verdict == "ok" || a.Verdict == "review" || a.Verdict == "problem") && strings.TrimSpace(a.Text) != "" {
+			rv = UpdateReview{Verdict: a.Verdict, Text: strings.TrimSpace(a.Text), By: "ai"}
 			return a.Verdict, nil
 		}
 		return "", errors.New("invalid answer")
@@ -238,8 +238,8 @@ func (f *Fleet) judge(ctx context.Context, phase, facts string, about perfiles.C
 // ruleReview is the review without AI: the same questions, answered from
 // the facts' own lines.
 func ruleReview(phase, facts string) UpdateReview {
-	rv := UpdateReview{Verdict: "ok", By: "reglas"}
-	if phase == "antes" {
+	rv := UpdateReview{Verdict: "ok", By: "rules"}
+	if phase == "before" {
 		n := strings.Count(facts, "[risky]")
 		if n > 0 {
 			rv.Text = fmt.Sprintf("There are %d risky packages among the pending ones (kernel, Proxmox, boot or base libraries). The update has a safety net; if it is the host, keep an eye on it.", n)
@@ -250,11 +250,11 @@ func ruleReview(phase, facts string) UpdateReview {
 	}
 	switch {
 	case strings.Contains(facts, "result failed"):
-		rv.Verdict, rv.Text = "problema", "The update failed: check its log and whether it rolled back."
+		rv.Verdict, rv.Text = "problem", "The update failed: check its log and whether it rolled back."
 	case strings.Contains(facts, ". Error: "): // see factsAfter: apt ran but logged an error
-		rv.Verdict, rv.Text = "problema", "apt logged an error during the update: see its history in Updates › System."
+		rv.Verdict, rv.Text = "problem", "apt logged an error during the update: see its history in Updates › System."
 	case !strings.Contains(facts, "until 30 min after: 0."):
-		rv.Verdict, rv.Text = "problema", "Monitors went down during or after the update."
+		rv.Verdict, rv.Text = "problem", "Monitors went down during or after the update."
 	default:
 		rv.Text = "It finished well and no monitor went down."
 	}
@@ -289,7 +289,7 @@ func (f *Fleet) reviewObservation(o uptime.Observation, job int64, last *agentpr
 		return o
 	}
 	for _, r := range f.lastReviews(context.Background(), job) {
-		current := (r.Phase == "antes" && r.RunID == "next:"+strconv.FormatInt(next, 10)) || (r.Phase == "despues" && last != nil && r.RunID == last.ID)
+		current := (r.Phase == "before" && r.RunID == "next:"+strconv.FormatInt(next, 10)) || (r.Phase == "after" && last != nil && r.RunID == last.ID)
 		if current && r.Verdict != "ok" {
 			o.Outcome, o.Kind = uptime.OutcomeDegraded, "update_review"
 			o.Message = reviewObsMessage(r.Phase, r.Text)
@@ -301,14 +301,14 @@ func (f *Fleet) reviewObservation(o uptime.Observation, job int64, last *agentpr
 
 // reviewAudit and reviewObsMessage give each phase its own full sentence.
 func reviewAudit(phase, job, machine, verdict string) string {
-	if phase == "antes" { // spanish:ok review phase key stored in the DB
-		return fmt.Sprintf("Review before \"%s\" on %s: %s", job, machine, verdict)
+	if phase == "before" {
+		return fmt.Sprintf("Review before “%s” on %s: %s", job, machine, verdict)
 	}
-	return fmt.Sprintf("Review after \"%s\" on %s: %s", job, machine, verdict)
+	return fmt.Sprintf("Review after “%s” on %s: %s", job, machine, verdict)
 }
 
 func reviewObsMessage(phase, text string) string {
-	if phase == "antes" { // spanish:ok review phase key stored in the DB
+	if phase == "before" {
 		return fmt.Sprintf("Review before: %s", text)
 	}
 	return fmt.Sprintf("Review after: %s", text)

@@ -174,9 +174,9 @@ func TestDockerChecksOnLocalhostCorrected(t *testing.T) {
 	for _, e := range list {
 		s, _ := e["summary"].(string)
 		switch {
-		case e["actor"] == "sistema" && e["action"] == "monitor.update" && strings.Contains(s, "host.docker.internal:8096"):
+		case e["actor"] == "system" && e["action"] == "monitor.update" && strings.Contains(s, "host.docker.internal:8096"):
 			fixed++
-		case e["actor"] == "sistema" && e["action"] == "monitor.archive" && strings.Contains(s, "127.0.0.1"):
+		case e["actor"] == "system" && e["action"] == "monitor.archive" && strings.Contains(s, "127.0.0.1"):
 			archived++
 		}
 	}

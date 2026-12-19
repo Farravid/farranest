@@ -97,7 +97,7 @@ func waitIdle(t *testing.T, m *Manager) {
 func TestPilotAutoRunsPatchAndReportsSuccess(t *testing.T) {
 	m, g := setupGated(t, newWorld(), pilotgate.Auto)
 	run := waitRun(t, m, mustRuns(t, m)[0].ID)
-	if run.State != RSucceeded || run.Actor != "piloto" || run.PilotID != 101 || run.To.Tag != "1.2.4" { // spanish:ok actor name stored by the pilot
+	if run.State != RSucceeded || run.Actor != "pilot" || run.PilotID != 101 || run.To.Tag != "1.2.4" {
 		t.Fatalf("%+v", run)
 	}
 	if err := g.waitDone(t, 101); err != nil {

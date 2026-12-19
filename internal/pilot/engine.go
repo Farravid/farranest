@@ -30,7 +30,7 @@ import (
 )
 
 // Actor is the audit actor of the pilot's reasoning entries.
-const Actor = "piloto" // spanish:ok stored audit actor; the web and old rows compare it
+const Actor = "pilot"
 
 // Pilot is the engine. It implements pilotgate.Gate.
 type Pilot struct {
@@ -81,7 +81,7 @@ type Pilot struct {
 	// Overridden hears a person reject or undo an action; for those an AI
 	// agent asked for, it is a correction of that agent.
 	Overridden func(ctx context.Context, a *Action, kind, by string)
-	// OnBrake hears that an agent's brake engaged (source "agente:<id>"), to
+	// OnBrake hears that an agent's brake engaged (source "agent:<id>"), to
 	// write it in the agent's activity.
 	OnBrake func(ctx context.Context, source, reason string)
 	// ReadOnly (FARRANEST_READ_ONLY): never update containers or run runbooks;
@@ -214,7 +214,7 @@ func (p *Pilot) Init() {
 			by := orSomeone(review.DecidedBy(ctx))
 			p.setState(ctx, d.ID, "rejected", "Rejected by "+by, nil)
 			if a, ok := p.get(ctx, d.ID); ok && p.Overridden != nil {
-				p.Overridden(ctx, a, "rechazada", by) // spanish:ok outcome kind cmd/farranest compares
+				p.Overridden(ctx, a, "rejected", by)
 			}
 			return nil
 		})
@@ -347,7 +347,7 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 // tokens (only their hashes are kept) that httpapi checks, as for the
 // approvals of API keys; they last as long as ApprovalTTL.
 func (p *Pilot) askNotify(ctx context.Context, id int64, r pilotgate.Request, summary string) {
-	agent, ok := strings.CutPrefix(r.Source, "agente:")
+	agent, ok := strings.CutPrefix(r.Source, "agent:")
 	if !ok {
 		return
 	}
@@ -526,7 +526,7 @@ func (p *Pilot) markApplied(ctx context.Context, a *Action, undo any, link, stat
 }
 
 // auditReason writes the pilot's own audit entry: what it did and why. The
-// API call it made is in the audit too, as "sistema".
+// API call it made is in the audit too, as "system".
 func (p *Pilot) auditReason(ctx context.Context, a *Action, outcome string, undoable bool) {
 	if p.Audit == nil {
 		return
@@ -539,7 +539,7 @@ func (p *Pilot) auditReason(ctx context.Context, a *Action, outcome string, undo
 	}
 	if a.Source == "ai" {
 		summary += " (suggested by the AI)"
-	} else if ag, ok := strings.CutPrefix(a.Source, "agente:"); ok {
+	} else if ag, ok := strings.CutPrefix(a.Source, "agent:"); ok {
 		summary = fmt.Sprintf("%s (asked by agent '%s')", summary, ag)
 	}
 	if outcome != "" {
@@ -669,7 +669,7 @@ func (p *Pilot) undo(ctx context.Context, id int64, who string, automatic bool) 
 	if automatic {
 		p.auditReason(ctx, a, "the verification failed and I undid it", false)
 	} else if p.Overridden != nil {
-		p.Overridden(ctx, a, "deshecha", who) // spanish:ok outcome kind cmd/farranest compares
+		p.Overridden(ctx, a, "undone", who)
 	}
 	return nil
 }
@@ -782,7 +782,7 @@ const brakeNote = "its last automatic actions fixed nothing: it proposes until a
 
 // brakedLocked says since when source (an agent) is braked; nil: it isn't.
 func (p *Pilot) brakedLocked(ctx context.Context, source string) *time.Time {
-	if !strings.HasPrefix(source, "agente:") {
+	if !strings.HasPrefix(source, "agent:") {
 		return nil
 	}
 	return p.stateTime(ctx, "brake:"+source)
@@ -810,7 +810,7 @@ func (p *Pilot) Release(ctx context.Context, source, by string) {
 // last BrakeAfter automatic actions failed, the agent only proposes from now
 // on, and the person hears it once.
 func (p *Pilot) checkBrake(ctx context.Context, a *Action) {
-	if !strings.HasPrefix(a.Source, "agente:") || a.Mode != string(pilotgate.Auto) {
+	if !strings.HasPrefix(a.Source, "agent:") || a.Mode != string(pilotgate.Auto) {
 		return
 	}
 	p.mu.Lock()
@@ -834,7 +834,7 @@ func (p *Pilot) checkBrake(ctx context.Context, a *Action) {
 	if !trip {
 		return
 	}
-	agent := strings.TrimPrefix(a.Source, "agente:")
+	agent := strings.TrimPrefix(a.Source, "agent:")
 	reason := fmt.Sprintf("Its last %d automatic actions fixed nothing (the last one: %s). From now on it proposes and a person decides; to let it act on its own again, set it to 'automatic' in Agents.", BrakeAfter, a.Title)
 	if p.Audit != nil {
 		p.Audit.Record(ctx, Actor, "pilot.brake", a.Source, fmt.Sprintf("Agent '%s' now only proposes. %s", agent, reason), nil)

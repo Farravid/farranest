@@ -72,4 +72,4 @@ if [ "$(date +%u)" = 7 ]; then
 else
   "${R[@]}" check
 fi
-log "hecho"
+log "done"

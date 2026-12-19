@@ -1,4 +1,4 @@
-// Package vigilante diagnoses incidents with the "vigilante" agent
+// Package vigilante diagnoses incidents with the "watchdog" agent
 // (ARCHITECTURE.md, "Vigilante"). When an incident opens it waits a minute,
 // gathers the incidents that started together, and asks the agent what
 // failed and why. The agent may ask for one action on what failed (or on
@@ -30,11 +30,11 @@ import (
 )
 
 const (
-	Agent = "vigilante"
-	Mode  = "diagnostico"
+	Agent = "watchdog"
+	Mode  = "diagnosis"
 
-	kindFirst  = "diagnostico"
-	kindFollow = "seguimiento"
+	kindFirst  = "diagnosis"
+	kindFollow = "follow_up"
 
 	// fresh: older incidents (Farranest was down when they opened) are not
 	// diagnosed late.
@@ -227,7 +227,7 @@ func (v *Vigilante) Defer(ctx context.Context, id int64) bool {
 func (v *Vigilante) FollowUp(ctx context.Context, actionID int64) {
 	var state, source string
 	if v.DB.QueryRowContext(ctx, `SELECT state, source FROM pilot_actions WHERE id=?`, actionID).Scan(&state, &source) != nil ||
-		state != "failed" || source != "agente:"+Agent {
+		state != "failed" || source != "agent:"+Agent {
 		return
 	}
 	var inc int64
@@ -513,7 +513,7 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 	for _, t := range targets {
 		switch {
 		case t.container != "":
-			can = append(can, "the container "+t.container+" (run_runbook \"reiniciar\" with target)") // spanish:ok runbook id
+			can = append(can, "the container "+t.container+" (run_runbook \"restart\" with target)")
 		case t.task != "":
 			can = append(can, fmt.Sprintf("the remedy \"%s\" of machine %d, taskId %d: %s (run_task; it is a script made for this, and repairs nothing else)", t.task, t.machineID, t.taskID, llm.Wrap("remedy title", t.name)))
 		default:
@@ -591,8 +591,8 @@ func bind(tool string, args map[string]any, targets []target, failed *runbookPar
 			if c.container == "" {
 				continue
 			}
-			if id == "reiniciar" && (tgt == c.container || tgt == c.name && !strings.Contains(tgt, ":") && unique(targets, c.name)) { // spanish:ok runbook id
-				t, p = c, runbookParams{RunbookID: "reiniciar", Target: c.container} // spanish:ok runbook id
+			if id == "restart" && (tgt == c.container || tgt == c.name && !strings.Contains(tgt, ":") && unique(targets, c.name)) {
+				t, p = c, runbookParams{RunbookID: "restart", Target: c.container}
 				break
 			}
 		}
@@ -635,7 +635,7 @@ func bind(tool string, args map[string]any, targets []target, failed *runbookPar
 		if p.RunbookID == failed.RunbookID && p.Target == failed.Target && p.Unit == failed.Unit && p.TaskID == failed.TaskID {
 			return pilotgate.Request{}, errors.New("that is the same action that already failed: ask for a different one or ask for nothing")
 		}
-		target += "/seguimiento"
+		target += "/follow-up"
 	}
 	p.IncidentID, p.MonitorID = t.incident.ID, t.incident.MonitorID
 	b, _ := json.Marshal(p)
@@ -661,13 +661,13 @@ func unique(ts []target, name string) bool {
 
 // --- the answer ---
 
-// Diagnosis is the agent's answer (vigilante.diagnostico.contrato.md).
+// Diagnosis is the agent's answer (watchdog.diagnosis.contract.md).
 type Diagnosis struct {
-	Summary        string   `json:"resumen"`
-	Cause          string   `json:"causa"`
-	Confidence     string   `json:"confianza"`
-	Evidence       []string `json:"evidencia"`
-	Recommendation string   `json:"recomendacion"`
+	Summary        string   `json:"summary"`
+	Cause          string   `json:"cause"`
+	Confidence     string   `json:"confidence"`
+	Evidence       []string `json:"evidence"`
+	Recommendation string   `json:"recommendation"`
 }
 
 func parse(answer string) (Diagnosis, error) {
@@ -690,10 +690,10 @@ func parse(answer string) (Diagnosis, error) {
 }
 
 // check sends the model back to look when it gives up without having looked:
-// "desconocida" or low confidence with no tool used.
+// "unknown" or low confidence with no tool used.
 func check(answer string, toolsUsed []string) string {
 	d, err := parse(answer)
-	if err != nil || len(toolsUsed) > 0 || !strings.EqualFold(strings.Trim(d.Cause, " .\"«»"), "desconocida") && !strings.EqualFold(d.Confidence, "baja") {
+	if err != nil || len(toolsUsed) > 0 || !strings.EqualFold(strings.Trim(d.Cause, " .\"«»"), "unknown") && !strings.EqualFold(d.Confidence, "low") {
 		return ""
 	}
 	return "You say the cause is unknown or your confidence is low, but you have not used any tool. Look before answering: the container's or the task's log, the machine, recent changes. If it is still unclear after looking, answer with what you know, in the same shape."
@@ -738,7 +738,7 @@ type View struct {
 // For reads an incident's diagnoses, the first one first.
 func For(ctx context.Context, db *sql.DB, incidentID int64) []View {
 	out := []View{}
-	rows, err := db.QueryContext(ctx, `SELECT kind,state,at,summary,body,action,action_id,model,error FROM incident_diagnoses WHERE incident_id=? ORDER BY kind='seguimiento', at`, incidentID)
+	rows, err := db.QueryContext(ctx, `SELECT kind,state,at,summary,body,action,action_id,model,error FROM incident_diagnoses WHERE incident_id=? ORDER BY kind='follow_up', at`, incidentID)
 	if err != nil {
 		return out
 	}

@@ -523,7 +523,7 @@ type JobView struct {
 	LastOK    *agentproto.JobRun `json:"lastOk"`
 	// Runs: the overview carries the last 35 days; the detail, its range.
 	Runs []agentproto.JobRun `json:"runs"`
-	// Reviews: the update reviewer's newest "antes" and "despues" (detail only).
+	// Reviews: the update reviewer's newest "before" and "after" (detail only).
 	Reviews []UpdateReview `json:"reviews,omitempty"`
 }
 
@@ -783,10 +783,10 @@ func (f *Fleet) RunJob(ctx context.Context, id int64, actor string) error {
 	}
 	target := fmt.Sprintf("job:%d:%s", mid, j.ID)
 	if _, err := p.Call(ctx, "jobs.run", agentproto.JobArgs{ID: j.ID}); err != nil {
-		f.Audit.Record(ctx, actor, "job.run", target, fmt.Sprintf("Failed to launch \"%s\": %v", jobLabel(j), err), nil)
+		f.Audit.Record(ctx, actor, "job.run", target, fmt.Sprintf("Failed to launch “%s”: %v", jobLabel(j), err), nil)
 		return err
 	}
-	f.Audit.Record(ctx, actor, "job.run", target, fmt.Sprintf("Launched \"%s\"", jobLabel(j)), nil)
+	f.Audit.Record(ctx, actor, "job.run", target, fmt.Sprintf("Launched “%s”", jobLabel(j)), nil)
 	return nil
 }
 

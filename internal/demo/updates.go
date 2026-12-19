@@ -367,7 +367,7 @@ func SeedUpdates(ctx context.Context, db *sql.DB, atlas int64, now time.Time) er
 	}{
 		{"vaultwarden", "succeeded", 48 * time.Hour, map[string]any{
 			"name": "vaultwarden", "from": map[string]string{"tag": "1.34.2", "digest": demoDigest("vaultwarden/server:1.34.2")},
-			"to": map[string]string{"tag": "1.34.3", "digest": demoDigest("vaultwarden/server:1.34.3")}, "mode": "commit", "actor": "sistema", "actorKind": "system",
+			"to": map[string]string{"tag": "1.34.3", "digest": demoDigest("vaultwarden/server:1.34.3")}, "mode": "commit", "actor": "system", "actorKind": "system",
 			"endedAt": at(48*time.Hour - 13*time.Minute), "notesUrl": "https://github.com/dani-garcia/vaultwarden/releases/tag/1.34.3",
 			"assessment": map[string]any{"summary": "Fixes passkey sign-in on Firefox.", "risk": "low", "breaking": []string{}, "migrations": []string{}, "newEnv": []string{}, "by": "ai"},
 			"commit":     map[string]string{"sha": vwSHA, "url": gitRepo + "/commit/" + vwSHA}, "verifySeconds": 600,
@@ -380,7 +380,7 @@ func SeedUpdates(ctx context.Context, db *sql.DB, atlas int64, now time.Time) er
 			}}},
 		{"nextcloud", "reverted", 20 * time.Hour, map[string]any{
 			"name": "nextcloud", "from": map[string]string{"tag": "32.0.1-apache", "digest": demoDigest("nextcloud:32.0.1-apache")},
-			"to": map[string]string{"tag": "32.0.2-apache", "digest": demoDigest("nextcloud:32.0.2-apache")}, "mode": "commit", "actor": "sistema", "actorKind": "system",
+			"to": map[string]string{"tag": "32.0.2-apache", "digest": demoDigest("nextcloud:32.0.2-apache")}, "mode": "commit", "actor": "system", "actorKind": "system",
 			"endedAt":    at(20*time.Hour - 24*time.Minute),
 			"assessment": map[string]any{"summary": "Patch: 32.0.1-apache → 32.0.2-apache. No release notes: it is judged by the type of change only.", "risk": "low", "breaking": []string{}, "migrations": []string{}, "newEnv": []string{}, "by": "heuristic"},
 			"commit":     map[string]string{"sha": ncSHA, "url": gitRepo + "/commit/" + ncSHA}, "revertCommit": map[string]string{"sha": ncRev, "url": gitRepo + "/commit/" + ncRev},
@@ -483,7 +483,7 @@ func renderCompose(project string) string {
 	return b.String()
 }
 
-// Pretend secrets: they must show up as ‹oculto› everywhere outside Farranest.
+// Pretend secrets: they must show up as ‹hidden› everywhere outside Farranest.
 const filesEnv = "# Secrets of the \"files\" stack (private repo)\nNEXTCLOUD_DB_PASSWORD=Tromba-Azul-1977\nNEXTCLOUD_ADMIN_USER=alex\n" +
 	"NEXTCLOUD_ADMIN_PASSWORD=Farranest-demo-2026\nPAPERLESS_SECRET_KEY=8f2c1e9a7b3d4f60a1c2e3d4b5a69788\nPHP_MEMORY_LIMIT=512M\n"
 

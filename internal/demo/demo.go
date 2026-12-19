@@ -213,10 +213,10 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 			state.CertExpiresAt, state.LastMessage = &exp, msgCert
 		}
 		if cfg.Type == "push" {
-			state.LastMessage, state.LatencyMs = "Push notice received", nil
-			state.LastCheck = time.Date(now.Year(), now.Month(), now.Day(), 3, 12, 0, 0, now.Location())
-			if state.LastCheck.After(now) {
-				state.LastCheck = state.LastCheck.Add(-24 * time.Hour)
+			state.LastMessage, state.LatencyMs, state.LastCheck = "Push notice received", nil, now.Add(-2*time.Minute)
+			if p.interval == 86400 {
+				_, state.LastCheck, _ = lastBackup(now)
+				state.LastMessage = backupPush(now)
 			}
 		}
 		cj, _ := json.Marshal(cfg)
@@ -457,11 +457,12 @@ func Prober() uptime.Prober {
 	}
 }
 
-// RunPushes keeps the push monitor fed as a nightly backup would.
+// RunPushes keeps the push monitors fed: the nightly backup pushes when
+// its copy ends (the same runs atlas's job shows), Hermes every few minutes.
 func RunPushes(ctx context.Context, e *uptime.Engine) {
-	e.Push("demo-restic-nightly", "up", "Backup done: 2.4 GB new in 6 min", nil)
 	e.Push("demo-hermes-heartbeat", "up", "Hermes on watch: 3 tasks queued", nil)
-	backup := time.NewTicker(6 * time.Hour)
+	_, pushed, _ := lastBackup(time.Now())
+	backup := time.NewTicker(time.Minute)
 	agent := time.NewTicker(4 * time.Minute)
 	defer backup.Stop()
 	defer agent.Stop()
@@ -469,8 +470,11 @@ func RunPushes(ctx context.Context, e *uptime.Engine) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-backup.C:
-			e.Push("demo-restic-nightly", "up", "Backup done", nil)
+		case t := <-backup.C:
+			if _, end, _ := lastBackup(t); end.After(pushed) {
+				pushed = end
+				e.Push("demo-restic-nightly", "up", backupPush(t), nil)
+			}
 		case <-agent.C:
 			e.Push("demo-hermes-heartbeat", "up", "Hermes on watch", nil)
 		}

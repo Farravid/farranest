@@ -21,7 +21,7 @@ func TestMessagesHaveSpanish(t *testing.T) {
 		SmartObservation(agentproto.SmartDisk{Health: "failed"}, nil, now).Message,
 		ValidateTask(agentproto.TaskDef{Name: "BAD"}).Error(),
 		validatePlan(&agentproto.BackupPlan{}).Error(),
-		ruleReview("despues", "result failed.\n").Text,
+		ruleReview("after", "result failed.\n").Text,
 	}
 	for _, m := range msgs {
 		if es := l10n.Translate(l10n.ES, m); es == m {

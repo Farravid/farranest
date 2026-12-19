@@ -122,22 +122,22 @@ func (s *Server) reqFor(ctx context.Context, c caller.Caller) (*req, error) {
 		if k.ExpiresAt != nil && k.ExpiresAt.Before(timeNow()) {
 			return nil, errKeyGone
 		}
-		return &req{Key: k, IP: "interno"}, nil
+		return &req{Key: k, IP: "internal"}, nil
 	case "user":
 		u, err := s.Auth.UserByID(ctx, c.UserID)
 		if err != nil {
 			return nil, errUserGone
 		}
-		return &req{User: u, IP: "interno", Via: c.Via}, nil
+		return &req{User: u, IP: "internal", Via: c.Via}, nil
 	}
 	sc := c.Scopes
 	if sc == nil {
 		sc = []string{}
 	}
 	if c.Kind == "agent" {
-		return &req{Sys: sc, Agent: c.Name, IP: "interno"}, nil
+		return &req{Sys: sc, Agent: c.Name, IP: "internal"}, nil
 	}
-	return &req{Sys: sc, IP: "interno"}, nil
+	return &req{Sys: sc, IP: "internal"}, nil
 }
 
 // readBody returns the request body and puts it back for the handler.
@@ -154,9 +154,9 @@ func readBody(r *http.Request) []byte {
 func scopesMissing(scopes []string) string {
 	switch len(scopes) {
 	case 1:
-		return fmt.Sprintf("The \"%s\" permission is needed to do this", scopes[0])
+		return fmt.Sprintf("The “%s” permission is needed to do this", scopes[0])
 	case 2:
-		return fmt.Sprintf("The \"%s\" or \"%s\" permission is needed to do this", scopes[0], scopes[1])
+		return fmt.Sprintf("The “%s” or “%s” permission is needed to do this", scopes[0], scopes[1])
 	}
 	return fmt.Sprintf("One of these permissions is needed to do this: %s", strings.Join(scopes, ", "))
 }

@@ -358,7 +358,7 @@ func (m *Manager) ProposeFix(ctx context.Context, runID int64, actor Actor) (Fix
 		if err := m.saveFix(ctx, d); err != nil {
 			return Fix{}, err
 		}
-		m.audit(ctx, actor.Name, "update.fix", fmt.Sprintf("update_fix:%d", d.ID), fmt.Sprintf("The AI could not propose a fix for \"%s\" %s", run.Name, run.To.Tag))
+		m.audit(ctx, actor.Name, "update.fix", fmt.Sprintf("update_fix:%d", d.ID), fmt.Sprintf("The AI could not propose a fix for “%s” %s", run.Name, run.To.Tag))
 		return d.Fix, nil
 	}
 	if err != nil {
@@ -381,7 +381,7 @@ func (m *Manager) ProposeFix(ctx context.Context, runID int64, actor Actor) (Fix
 		return Fix{}, err
 	}
 	m.audit(ctx, actor.Name, "update.fix", fmt.Sprintf("update_fix:%d", d.ID),
-		fmt.Sprintf("AI fix proposal for \"%s\" %s (%d files)", run.Name, run.To.Tag, len(d.Files)))
+		fmt.Sprintf("AI fix proposal for “%s” %s (%d files)", run.Name, run.To.Tag, len(d.Files)))
 	return d.Fix, nil
 }
 
@@ -475,10 +475,10 @@ func (m *Manager) OpenFixPR(ctx context.Context, fixID int64, actor Actor, perso
 	}
 	d.PRRunID = &pr.ID
 	d.State = FixPROpen
-	what := fmt.Sprintf("Opens a PR with the fix for \"%s\" %s", run.Name, run.To.Tag)
+	what := fmt.Sprintf("Opens a PR with the fix for “%s” %s", run.Name, run.To.Tag)
 	if d.Host != nil {
 		d.State = FixApplying
-		what = fmt.Sprintf("Applies the fix for \"%s\" %s in the host's compose file", run.Name, run.To.Tag)
+		what = fmt.Sprintf("Applies the fix for “%s” %s in the host's compose file", run.Name, run.To.Tag)
 	}
 	if err := m.saveFix(ctx, d); err != nil {
 		return Fix{}, err
@@ -515,8 +515,8 @@ func (m *Manager) DiscardFix(ctx context.Context, fixID int64, actor Actor) (Fix
 		if run, err := m.Run(ctx, d.RunID); err == nil {
 			name = run.Name + " " + run.To.Tag
 		}
-		m.Agents.Correct(ctx, perfiles.Correction{Agent: "actualizaciones", Mode: "arreglo", Ref: fmt.Sprintf("run:%d", d.RunID), // spanish:ok stored mode name
-			By: actor.Name, Kind: "arreglo_descartado", // spanish:ok stored correction kind
+		m.Agents.Correct(ctx, perfiles.Correction{Agent: "updates", Mode: "fix", Ref: fmt.Sprintf("run:%d", d.RunID),
+			By: actor.Name, Kind: "fix_discarded",
 			Link:    fmt.Sprintf("/updates/runs/%d", d.RunID),
 			Summary: fmt.Sprintf("%s discarded the fix proposed for %s", actor.Name, name)})
 	}

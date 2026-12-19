@@ -116,8 +116,8 @@ func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
 			s.Log.Warn("depending on the machine", "name", v.Name, "err", err)
 			continue
 		}
-		s.Audit.Record(ctx, "sistema", "monitor.update", fmt.Sprintf("monitor:%d", v.ID),
-			fmt.Sprintf("\"%s\" now depends on \"%s\": the route leads to that machine, and a machine that is off is not an outage", v.Name, machine.Name), nil)
+		s.Audit.Record(ctx, "system", "monitor.update", fmt.Sprintf("monitor:%d", v.ID),
+			fmt.Sprintf("“%s” now depends on “%s”: the route leads to that machine, and a machine that is off is not an outage", v.Name, machine.Name), nil)
 	}
 }
 
@@ -173,11 +173,11 @@ func (s *Server) linkService(ctx context.Context, id int64, link, label string) 
 		row.URL = link
 	}
 	if name := trimGeneric(row.Name); name != row.Name {
-		why = append(why, fmt.Sprintf("name from \"%s\" to \"%s\"", row.Name, name))
+		why = append(why, fmt.Sprintf("name from “%s” to “%s”", row.Name, name))
 		row.Name = name
 	} else if genericName(row.Name) {
 		name := prettyLabel(label)
-		why = append(why, fmt.Sprintf("name from \"%s\" to \"%s\"", row.Name, name))
+		why = append(why, fmt.Sprintf("name from “%s” to “%s”", row.Name, name))
 		row.Name = name
 	}
 	if len(why) == 0 {
@@ -186,7 +186,7 @@ func (s *Server) linkService(ctx context.Context, id int64, link, label string) 
 	if _, err := s.saveService(ctx, &row); err != nil {
 		return false
 	}
-	s.Audit.Record(ctx, "sistema", "service.link", fmt.Sprintf("service:%d", id), fmt.Sprintf("\"%s\": %s (proxy route)", row.Name, joinChanges(why)), nil)
+	s.Audit.Record(ctx, "system", "service.link", fmt.Sprintf("service:%d", id), fmt.Sprintf("“%s”: %s (proxy route)", row.Name, joinChanges(why)), nil)
 	return true
 }
 
@@ -272,19 +272,19 @@ func (s *Server) regroupServices(ctx context.Context) bool {
 		}
 		var why []string
 		if name != r.Name {
-			why = append(why, fmt.Sprintf("name was \"%s\"", r.Name))
+			why = append(why, fmt.Sprintf("name was “%s”", r.Name))
 		}
 		if group != r.Group {
-			why = append(why, fmt.Sprintf("group from \"%s\" to \"%s\"", r.Group, group))
+			why = append(why, fmt.Sprintf("group from “%s” to “%s”", r.Group, group))
 		}
 		if icon != r.Icon {
-			why = append(why, fmt.Sprintf("icon from \"%s\" to \"%s\"", r.Icon, icon))
+			why = append(why, fmt.Sprintf("icon from “%s” to “%s”", r.Icon, icon))
 		}
 		r.Name, r.Group, r.Icon = name, group, icon
 		if _, err := s.saveService(ctx, &r); err != nil {
 			continue
 		}
-		s.Audit.Record(ctx, "sistema", "service.regroup", fmt.Sprintf("service:%d", r.ID), fmt.Sprintf("\"%s\" updated: %s", name, joinChanges(why)), nil)
+		s.Audit.Record(ctx, "system", "service.regroup", fmt.Sprintf("service:%d", r.ID), fmt.Sprintf("“%s” updated: %s", name, joinChanges(why)), nil)
 		changed = true
 	}
 	return changed

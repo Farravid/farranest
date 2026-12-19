@@ -118,7 +118,7 @@ func newPilot(ctx context.Context, d pilotDeps) *pilot.Pilot {
 		// allowed an outside one.
 		AI: func() (pilot.Suggester, pilot.AIInfo) {
 			all := set.Get()
-			a := d.agents.Endpoint("inventario")
+			a := d.agents.Endpoint("inventory")
 			base := perfiles.Dest(a.Provider, a.BaseURL)
 			if !a.Enabled || a.Model == "" || base == "" {
 				return nil, pilot.AIInfo{}

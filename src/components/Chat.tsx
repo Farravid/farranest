@@ -104,7 +104,7 @@ function mainArg(call: ChatToolCall) {
   return ''
 }
 
-const BLOCK_ARGS = ['script', 'plan', 'criterio']
+const BLOCK_ARGS = ['script', 'plan', 'criteria']
 
 function argText(v: unknown) {
   return typeof v === 'string' ? v : JSON.stringify(v)

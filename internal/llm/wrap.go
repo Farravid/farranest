@@ -11,7 +11,7 @@ import (
 // maxToolText is the most of one wrapped text a model reads.
 const maxToolText = 12000
 
-var markerRE = regexp.MustCompile(`(?i)<<<\s*/?\s*(datos_no_confiables[^>]*|fin)\s*>>>`)
+var markerRE = regexp.MustCompile(`(?i)<<<\s*/?\s*(untrusted_data[^>]*|end)\s*>>>`)
 
 // stripMarkers removes anything that could open or close a data block.
 func stripMarkers(s string) string {
@@ -31,7 +31,7 @@ func Wrap(origin, text string) string {
 		text = buf.String()
 	}
 	text = fit(stripMarkers(text))
-	return `<<<datos_no_confiables origen="` + origin + `">>>` + "\n" + text + "\n<<<fin>>>"
+	return `<<<untrusted_data origin="` + origin + `">>>` + "\n" + text + "\n<<<end>>>"
 }
 
 // fit cuts a long result: a list keeps its first elements as valid JSON and

@@ -458,7 +458,7 @@ func newAgent(now time.Time) *agent {
 		{Name: "smbd.service", Description: "Samba SMB Daemon", ActiveState: "active", SubState: "running", Since: since(now.Add(-12 * 24 * time.Hour)), MainPID: pid(1408), Ports: []int{139, 445}, Restartable: true},
 		{Name: "cockpit.service", Description: "Cockpit Web Service", ActiveState: "active", SubState: "running", Since: since(now.Add(-3 * time.Hour)), MainPID: pid(90211), Ports: []int{9090}},
 		{Name: "ssh.service", Description: "OpenBSD Secure Shell server", ActiveState: "active", SubState: "running", Since: since(now.Add(-12 * 24 * time.Hour)), MainPID: pid(1201), Ports: []int{22}},
-		{Name: "restic-backup.service", Description: "Nightly restic backup", ActiveState: "inactive", SubState: "dead", Since: since(now.Add(-6 * time.Hour)), Ports: []int{}},
+		{Name: "restic-backup.service", Description: "Nightly restic backup", ActiveState: "inactive", SubState: "dead", Since: since(backupEnd(now)), Ports: []int{}},
 		{Name: "farranest-agent.service", Description: "Farranest agent", ActiveState: "active", SubState: "running", Since: since(now.Add(-12 * 24 * time.Hour)), MainPID: pid(1022), Ports: []int{}},
 	}}
 }
@@ -618,9 +618,9 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 	f.AttachPeer(ctx, atlas, ag)
 	f.SetUnits(ctx, atlas, ag.units)
 	for _, d := range atlasTasks() {
-		f.CreateTask(ctx, atlas, d, "demo") // already there after the first run: ErrTaskExists
+		f.CreateTask(ctx, atlas, d, User) // already there after the first run: ErrTaskExists
 	}
-	f.CreateRepo(ctx, fleet.RepoInput{MachineID: atlas, Name: "Photos and documents (B2)", URL: "rclone:b2:atlas-backups", PasswordFile: "/root/.restic/pass"}, "demo") // already there after the first run
+	f.CreateRepo(ctx, fleet.RepoInput{MachineID: atlas, Name: "Photos and documents (B2)", URL: "rclone:b2:atlas-backups", PasswordFile: "/root/.restic/pass"}, User) // already there after the first run
 	f.IngestJobs(ctx, atlas, atlasJobs(now))
 	f.IngestPackages(ctx, atlas, atlasPackages(now))
 	f.StartHost(ctx)

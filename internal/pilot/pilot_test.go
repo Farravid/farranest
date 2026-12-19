@@ -341,12 +341,12 @@ func TestReadOnlyNeverActsOnTheHomelab(t *testing.T) {
 // once.
 func TestApplyRunbookCarriesReadAndRestart(t *testing.T) {
 	w := newWorld(t)
-	w.doer.resp = map[string]string{"POST /api/v1/runbooks/reiniciar/run": `{"id":9}`}                                           // spanish:ok built-in runbook id
-	a := &Action{ID: 1, Params: json.RawMessage(`{"runbookId":"reiniciar","target":"1:jellyfin","incidentId":3,"monitorId":5}`)} // spanish:ok built-in runbook id
+	w.doer.resp = map[string]string{"POST /api/v1/runbooks/restart/run": `{"id":9}`}
+	a := &Action{ID: 1, Params: json.RawMessage(`{"runbookId":"restart","target":"1:jellyfin","incidentId":3,"monitorId":5}`)}
 	if _, link, err := applyRunbook(context.Background(), w.p, a); err != nil || link != "/runbooks/runs/9" {
 		t.Fatalf("apply: %q %v", link, err)
 	}
-	got := w.doer.scope["POST /api/v1/runbooks/reiniciar/run"] // spanish:ok built-in runbook id
+	got := w.doer.scope["POST /api/v1/runbooks/restart/run"]
 	for _, want := range []string{"read", "restart"} {
 		if !slices.Contains(got, want) {
 			t.Fatalf("scopes %v: missing %q", got, want)
@@ -370,10 +370,10 @@ func TestDetectRunbooks(t *testing.T) {
 		json.Unmarshal(r.Params, &in)
 		got[r.Target] = in
 	}
-	if in := got["incident:3"]; in.RunbookID != "reiniciar" || in.Target != "1:jellyfin" {
+	if in := got["incident:3"]; in.RunbookID != "restart" || in.Target != "1:jellyfin" {
 		t.Errorf("jellyfin: %+v", in)
 	}
-	if in := got["incident:4"]; in.RunbookID != "reiniciar" || in.Target != "1:immich-server" {
+	if in := got["incident:4"]; in.RunbookID != "restart" || in.Target != "1:immich-server" {
 		t.Errorf("immich: %+v", in)
 	}
 }
@@ -513,7 +513,7 @@ func TestSkippedActionCannotBeUndone(t *testing.T) {
 func TestRemedyRunsAndIsVerifiedByItsRun(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	a := &Action{ID: 1, Params: json.RawMessage(`{"taskId":3,"task":"fix-dpkg","machineId":4,"incidentId":3,"monitorId":5}`)}
+	a := &Action{ID: 1, Params: json.RawMessage(`{"taskId":3,"task":"remedy-dpkg","machineId":4,"incidentId":3,"monitorId":5}`)}
 	if _, _, err := applyRunbook(ctx, w.p, a); err != nil || !w.doer.called("POST /api/v1/tasks/3/run") {
 		t.Fatalf("apply: %v %v", err, w.doer.calls)
 	}
@@ -560,13 +560,13 @@ func TestAskFromAnAgentNotifiesWithButtons(t *testing.T) {
 	w.set.Policies = map[string]string{"test.act": "ask"}
 	ctx := context.Background()
 	r := req("agent1")
-	r.Source, r.Reason = "agente:vigilante", "gluetun down"
+	r.Source, r.Reason = "agent:watchdog", "gluetun down"
 	d := w.p.Submit(ctx, r)
 	if d.Mode != pilotgate.Ask || len(w.notified) != 1 {
 		t.Fatalf("%+v %d", d, len(w.notified))
 	}
 	n := w.notified[0]
-	if !strings.Contains(n.Title, "vigilante") || len(n.Actions) != 2 || !strings.HasPrefix(n.Actions[0].URL, fmt.Sprintf("https://farranest.home.arpa/api/v1/approvals/pilot/%d/approve?t=", d.ID)) {
+	if !strings.Contains(n.Title, "watchdog") || len(n.Actions) != 2 || !strings.HasPrefix(n.Actions[0].URL, fmt.Sprintf("https://farranest.home.arpa/api/v1/approvals/pilot/%d/approve?t=", d.ID)) {
 		t.Fatalf("%+v", n)
 	}
 	var okHash []byte
@@ -588,15 +588,15 @@ func TestApproveSkipsAClosedIncident(t *testing.T) {
 	w.p.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(5,'{}',0)`)
 	w.p.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,ended_at,cause) VALUES(3,5,'down',0,1,'x')`)
 	w.set.Policies["runbooks.on_alert"] = "ask"
-	d := w.p.Decide(ctx, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: "incident:3", Title: "Restart x", Source: "agente:vigilante",
-		Params: json.RawMessage(`{"runbookId":"reiniciar","target":"1:x","incidentId":3,"monitorId":5}`)}) // spanish:ok built-in runbook id
+	d := w.p.Decide(ctx, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: "incident:3", Title: "Restart x", Source: "agent:watchdog",
+		Params: json.RawMessage(`{"runbookId":"restart","target":"1:x","incidentId":3,"monitorId":5}`)})
 	var rid int64
 	w.p.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&rid)
 	if _, err := w.p.Review.Decide(ctx, rid, "approve", "sam"); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := w.p.get(ctx, d.ID)
-	if a.State != "skipped" || a.Result == nil || !strings.Contains(*a.Result, "the alert already closed") || w.doer.called("POST /api/v1/runbooks/reiniciar/run") { // spanish:ok built-in runbook id
+	if a.State != "skipped" || a.Result == nil || !strings.Contains(*a.Result, "the alert already closed") || w.doer.called("POST /api/v1/runbooks/restart/run") {
 		t.Fatalf("%+v %v", a, w.doer.calls)
 	}
 }

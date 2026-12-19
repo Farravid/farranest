@@ -257,7 +257,7 @@ func (s *Server) servicesCreate(w http.ResponseWriter, r *http.Request, c *req) 
 			s.saveService(ctx, &row)
 		}
 	}
-	s.Audit.Record(ctx, c.actor(), "service.create", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service \"%s\" added", row.Name),
+	s.Audit.Record(ctx, c.actor(), "service.create", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service “%s” added", row.Name),
 		audit.NewUndo("service.remove", map[string]any{"id": id, "monitorId": row.MonitorID}))
 	s.Hub.Publish("services", map[string]int64{"id": id})
 	writeJSON(w, 201, row)
@@ -327,7 +327,7 @@ func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) 
 	if prev.Source != "manual" {
 		s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state='dismissed' WHERE source=? AND source_ref=?`, prev.Source, prev.SourceRef)
 	}
-	s.Audit.Record(ctx, c.actor(), "service.delete", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service \"%s\" removed", prev.Name), audit.NewUndo("service.restore", undo))
+	s.Audit.Record(ctx, c.actor(), "service.delete", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service “%s” removed", prev.Name), audit.NewUndo("service.restore", undo))
 	s.Hub.Publish("services", map[string]int64{"id": id})
 	w.WriteHeader(204)
 }
@@ -427,7 +427,7 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 			s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state='dismissed' WHERE id=?`, d.ID)
 			continue
 		}
-		actor, pid := "sistema", int64(0) // spanish:ok audit actor name stored in the DB
+		actor, pid := "system", int64(0)
 		if s.Pilot != nil {
 			params, _ := json.Marshal(map[string]int64{"discoveredId": d.ID})
 			dec := s.Pilot.Decide(ctx, pilotgate.Request{Action: pilotgate.ServicesAccept, Target: fmt.Sprintf("discovered:%d", d.ID),
@@ -437,7 +437,7 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 			if dec.Mode != pilotgate.Auto {
 				continue // Ask: the pilot queued an approval; Never: it waits in Detected
 			}
-			actor, pid = "piloto", dec.ID // spanish:ok audit actor name stored in the DB
+			actor, pid = "pilot", dec.ID
 		}
 		row, created, err := s.acceptDiscovered(ctx, d.ID, d, true)
 		if pid != 0 {
@@ -449,7 +449,7 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 		}
 		items = append(items, autoItem{Ref: ref, DiscoveredID: d.ID, ServiceID: row.ID, MonitorIDs: created})
 		names = append(names, d.Name)
-		s.Audit.Record(ctx, actor, "service.incorporate", fmt.Sprintf("service:%d", row.ID), fmt.Sprintf("\"%s\" added automatically from %s", d.Name, d.Source), nil)
+		s.Audit.Record(ctx, actor, "service.incorporate", fmt.Sprintf("service:%d", row.ID), fmt.Sprintf("“%s” added automatically from %s", d.Name, d.Source), nil)
 	}
 	if len(items) == 0 {
 		return
@@ -670,7 +670,7 @@ func (s *Server) FixDockerChecks(ctx context.Context) {
 			}
 			// The open incident was about the old target; the new one starts from scratch.
 			s.Store.DB.ExecContext(ctx, `UPDATE incidents SET ended_at=? WHERE monitor_id=? AND ended_at IS NULL`, time.Now().UnixMilli(), v.ID)
-			s.Audit.Record(ctx, "sistema", "monitor.update", target, fmt.Sprintf("Monitor \"%s\" fixed: from %s to %s (%s)", v.Name, v.Target, checkURL, why), nil)
+			s.Audit.Record(ctx, "system", "monitor.update", target, fmt.Sprintf("Monitor “%s” fixed: from %s to %s (%s)", v.Name, v.Target, checkURL, why), nil)
 			// The card linked to the same wrong port; follow the new link unless a person chose it.
 			if cu, err := url.Parse(cardURL); err == nil && cu.Port() == old.Port() && old.Hostname() != "localhost" && link != cardURL && !s.serviceEditedByPerson(ctx, *v.ServiceID) {
 				s.Store.DB.ExecContext(ctx, `UPDATE services SET url=? WHERE id=?`, link, *v.ServiceID)
@@ -695,7 +695,7 @@ func (s *Server) FixDockerChecks(ctx context.Context) {
 		if old.Hostname() != "localhost" {
 			reason = fmt.Sprintf("%s; the container's monitor watches it", why)
 		}
-		s.Audit.Record(ctx, "sistema", "monitor.archive", target, fmt.Sprintf("Monitor \"%s\" archived: %s", v.Name, reason), nil)
+		s.Audit.Record(ctx, "system", "monitor.archive", target, fmt.Sprintf("Monitor “%s” archived: %s", v.Name, reason), nil)
 	}
 }
 
@@ -722,8 +722,8 @@ func (s *Server) FixLoginChecks(ctx context.Context) {
 		if n, _ := res.RowsAffected(); n == 0 {
 			continue
 		}
-		s.Audit.Record(ctx, "sistema", "service.update", fmt.Sprintf("service:%d", *v.ServiceID),
-			fmt.Sprintf("The card now follows \"%s\": \"%s\" only sees the login page, not whether the app responds", parent.Name, v.Name), nil)
+		s.Audit.Record(ctx, "system", "service.update", fmt.Sprintf("service:%d", *v.ServiceID),
+			fmt.Sprintf("The card now follows “%s”: “%s” only sees the login page, not whether the app responds", parent.Name, v.Name), nil)
 		s.Hub.Publish("services", map[string]int64{"id": *v.ServiceID})
 	}
 }
@@ -731,14 +731,14 @@ func (s *Server) FixLoginChecks(ctx context.Context) {
 // editedByPerson: someone other than Farranest created or changed the monitor.
 func (s *Server) editedByPerson(ctx context.Context, id int64) bool {
 	var n int
-	s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM audit WHERE target=? AND actor_kind<>'system' AND actor<>'piloto'`, fmt.Sprintf("monitor:%d", id)).Scan(&n) // spanish:ok audit actor name stored in the DB
+	s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM audit WHERE target=? AND actor_kind<>'system' AND actor<>'pilot'`, fmt.Sprintf("monitor:%d", id)).Scan(&n)
 	return n > 0
 }
 
 // serviceEditedByPerson: someone other than Farranest edited the service's card.
 func (s *Server) serviceEditedByPerson(ctx context.Context, id int64) bool {
 	var n int
-	s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM audit WHERE target=? AND action='service.update' AND actor_kind<>'system' AND actor<>'piloto'`, fmt.Sprintf("service:%d", id)).Scan(&n) // spanish:ok audit actor name stored in the DB
+	s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM audit WHERE target=? AND action='service.update' AND actor_kind<>'system' AND actor<>'pilot'`, fmt.Sprintf("service:%d", id)).Scan(&n)
 	return n > 0
 }
 
@@ -760,7 +760,7 @@ func (s *Server) discoveredDismiss(w http.ResponseWriter, r *http.Request, c *re
 		return
 	}
 	s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state='dismissed' WHERE id=?`, id)
-	s.Audit.Record(ctx, c.actor(), "discovered.dismiss", fmt.Sprintf("discovered:%d", id), fmt.Sprintf("\"%s\" dismissed; it will not be proposed again", d.Name),
+	s.Audit.Record(ctx, c.actor(), "discovered.dismiss", fmt.Sprintf("discovered:%d", id), fmt.Sprintf("“%s” dismissed; it will not be proposed again", d.Name),
 		audit.NewUndo("discovered.pending", map[string]int64{"id": id}))
 	s.Hub.Publish("discovered", map[string]int64{"id": id})
 	w.WriteHeader(204)
@@ -847,9 +847,9 @@ func (s *Server) serviceArchiveRoute(w http.ResponseWriter, r *http.Request, c *
 		return
 	}
 	if prev.Archived != archived {
-		action, summary, undo := "service.archive", fmt.Sprintf("Service \"%s\" archived (leaves Overview; its history is kept)", row.Name), "service.unarchive"
+		action, summary, undo := "service.archive", fmt.Sprintf("Service “%s” archived (leaves Overview; its history is kept)", row.Name), "service.unarchive"
 		if !archived {
-			action, summary, undo = "service.unarchive", fmt.Sprintf("Service \"%s\" unarchived", row.Name), "service.archive"
+			action, summary, undo = "service.unarchive", fmt.Sprintf("Service “%s” unarchived", row.Name), "service.archive"
 		}
 		s.Audit.Record(ctx, c.actor(), action, fmt.Sprintf("service:%d", id), summary, audit.NewUndo(undo, map[string]int64{"id": id}))
 	}

@@ -16,7 +16,7 @@ import (
 func TestMasking(t *testing.T) {
 	env := "# comentario\nDB_PASSWORD=hunter2\nexport LOG_LEVEL=info\nEMPTY=\r\nAPI_TOKEN=abc\r\n"
 	got := maskEnv(env)
-	want := "# comentario\nDB_PASSWORD=‹oculto›\nexport LOG_LEVEL=‹oculto›\nEMPTY=\r\nAPI_TOKEN=‹oculto›\r\n"
+	want := "# comentario\nDB_PASSWORD=‹hidden›\nexport LOG_LEVEL=‹hidden›\nEMPTY=\r\nAPI_TOKEN=‹hidden›\r\n"
 	if got != want {
 		t.Fatalf("env:\n%q\n%q", got, want)
 	}
@@ -27,7 +27,7 @@ func TestMasking(t *testing.T) {
 			t.Fatalf("leaked %s:\n%s", leak, m)
 		}
 	}
-	for _, keep := range []string{"MODE: prod", "image: acme/app:1.2.3", "secrets:", "- db_pass", `- "SECRET_KEY=‹oculto›`} {
+	for _, keep := range []string{"MODE: prod", "image: acme/app:1.2.3", "secrets:", "- db_pass", `- "SECRET_KEY=‹hidden›`} {
 		if !strings.Contains(m, keep) {
 			t.Fatalf("lost %q:\n%s", keep, m)
 		}
@@ -146,7 +146,7 @@ func TestApplyAnswer(t *testing.T) {
 	}
 	all := append(lineDiff(c.Masked, c.NewShown), lineDiff(e.Masked, e.NewShown)...)
 	for _, want := range []DiffLine{{"-", "    image: acme/app:1.2.3"}, {"+", "    image: acme/app:1.2.4"}, {"+", "      CACHE_DIR: /data/cache"},
-		{"+", "NEW_FLAG=1"}, {" ", "      DB_PASSWORD: ‹oculto›"}, {" ", "API_TOKEN=‹oculto›"}} {
+		{"+", "NEW_FLAG=1"}, {" ", "      DB_PASSWORD: ‹hidden›"}, {" ", "API_TOKEN=‹hidden›"}} {
 		found := false
 		for _, d := range all {
 			found = found || d == want
@@ -170,7 +170,7 @@ func TestApplyAnswer(t *testing.T) {
 		{"not unique", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "app", Replace: "x"}}}, "times"},
 		{"absent", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "nope", Replace: "x"}}}, "is not in"},
 		{"masked line", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "DB_PASSWORD:", Replace: "DB_PASS:"}}}, "secret value"},
-		{"reintroduce mask", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "MODE: prod", Replace: "MODE: ‹oculto›"}}}, "hidden secret"},
+		{"reintroduce mask", upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/compose.yaml", Find: "MODE: prod", Replace: "MODE: ‹hidden›"}}}, "hidden secret"},
 		{"existing env", upd.FixAnswer{Env: []upd.FixEnv{{File: "stacks/app/app.env", Key: "API_TOKEN", Value: "new"}}}, "already exists"},
 		{"bad key", upd.FixAnswer{Env: []upd.FixEnv{{File: "stacks/app/app.env", Key: "A B", Value: "1"}}}, "not a valid variable name"},
 		{"env into compose", upd.FixAnswer{Env: []upd.FixEnv{{File: "stacks/app/compose.yaml", Key: "A", Value: "1"}}}, "not an .env"},
@@ -427,7 +427,7 @@ func TestFixGatesAndErrors(t *testing.T) {
 	if d, err := m.DiscardFix(ctx, f.ID, key); err != nil || d.State != FixDiscarded {
 		t.Fatalf("%+v %v", d, err)
 	}
-	if got := cr.list(); len(got) != 1 || got[0].Kind != "arreglo_descartado" || got[0].Mode != "arreglo" || got[0].Ref != fmt.Sprintf("run:%d", failed.ID) {
+	if got := cr.list(); len(got) != 1 || got[0].Kind != "fix_discarded" || got[0].Mode != "fix" || got[0].Ref != fmt.Sprintf("run:%d", failed.ID) {
 		t.Fatalf("correction: %+v", got)
 	}
 

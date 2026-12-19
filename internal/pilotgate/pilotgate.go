@@ -42,7 +42,7 @@ type Request struct {
 	Target string `json:"target"` // "discovered:12", "update:1:sonarr", "monitor:40"…
 	Title  string `json:"title"`  // what will happen, in plain words
 	Reason string `json:"reason"` // why: the rule or the AI's reasoning
-	Source string `json:"source"` // rule | ai | agente:<id>
+	Source string `json:"source"` // rule | ai | agent:<id>
 	// Params let the pilot apply it later when a person approves (Ask).
 	Params json.RawMessage `json:"params,omitempty"`
 	// Escalate: the caller won't ask again (an agent's diagnosis runs once).

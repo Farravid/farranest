@@ -146,4 +146,4 @@ if [ "$FREE" -ge 0 ]; then
   log "${REMOTE%%:*}: $FREE GiB free"
   [ "$FREE" -ge 40 ] || { log "less than 40 GiB free on ${REMOTE%%:*}"; exit 1; }
 fi
-log "hecho"
+log "done"

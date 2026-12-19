@@ -60,7 +60,7 @@ func SameServer(a, b string) bool {
 type Version struct {
 	Agent    string `json:"agent"`
 	Version  int    `json:"version"`
-	Criterio string `json:"criterio"` // "" = the original
+	Criteria string `json:"criteria"` // "" = the original
 	Model    *Model `json:"model"`    // nil = the default connection
 	Autonomy string `json:"autonomy"` // before 3 dic 2026; no longer read (AutonomyOf)
 	// Budget is the tokens a month the agent may spend on a paid model
@@ -76,8 +76,8 @@ var (
 	ErrNoVersion = errors.New("that agent has no such version")
 )
 
-// MaxCriterio is the longest criterio a person can save.
-const MaxCriterio = 32 << 10
+// MaxCriteria is the longest criteria a person can save.
+const MaxCriteria = 32 << 10
 
 // ErrInvalid is a change that can't be saved; Msg is for a person.
 type ErrInvalid struct{ Msg string }
@@ -88,15 +88,15 @@ func (e ErrInvalid) Error() string { return e.Msg }
 const MaxBudget = 1_000_000_000
 
 // Check validates the instructions, an autonomy and a budget before saving them.
-func Check(criterio string, autonomy string, budget int) error {
-	if len(criterio) > MaxCriterio {
+func Check(criteria string, autonomy string, budget int) error {
+	if len(criteria) > MaxCriteria {
 		return ErrInvalid{"The instructions can't exceed 32 KB"}
 	}
 	if budget < 0 || budget > MaxBudget {
 		return ErrInvalid{"The budget goes from 0 (no limit) to a billion tokens a month"}
 	}
-	if autonomy != Propone && autonomy != Automatico && autonomy != Nunca {
-		return ErrInvalid{"Autonomy must be \"automatico\", \"propone\" or \"nunca\""}
+	if autonomy != AutonomyAsk && autonomy != AutonomyAuto && autonomy != AutonomyNever {
+		return ErrInvalid{"Autonomy must be \"auto\", \"ask\" or \"never\""}
 	}
 	return nil
 }
@@ -174,7 +174,7 @@ func (s *Store) now() time.Time {
 	return time.Now()
 }
 
-const versionCols = `agent,version,criterio,model,autonomy,by,at,note,budget`
+const versionCols = `agent,version,criteria,model,autonomy,by,at,note,budget`
 
 // Load reads the newest version of every agent.
 func (s *Store) Load(ctx context.Context) error {
@@ -205,7 +205,7 @@ func scan(row interface{ Scan(...any) error }) (Version, error) {
 	var v Version
 	var model string
 	var at int64
-	if err := row.Scan(&v.Agent, &v.Version, &v.Criterio, &model, &v.Autonomy, &v.By, &at, &v.Note, &v.Budget); err != nil {
+	if err := row.Scan(&v.Agent, &v.Version, &v.Criteria, &model, &v.Autonomy, &v.By, &at, &v.Note, &v.Budget); err != nil {
 		return v, err
 	}
 	v.At = time.UnixMilli(at)
@@ -221,21 +221,21 @@ func scan(row interface{ Scan(...any) error }) (Version, error) {
 // Current is the version in use (Version 0: the original).
 func (s *Store) Current(id string) Version {
 	if s == nil {
-		return Version{Agent: id, Autonomy: Propone}
+		return Version{Agent: id, Autonomy: AutonomyAsk}
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if v, ok := s.cur[id]; ok {
 		return v
 	}
-	return Version{Agent: id, Autonomy: Propone}
+	return Version{Agent: id, Autonomy: AutonomyAsk}
 }
 
 // System is the prompt in use for a mode of an agent.
 func (s *Store) System(agent, mode string) string {
-	p := mustGet(agent).Prompt(s.Current(agent).Criterio, mode)
+	p := mustGet(agent).Prompt(s.Current(agent).Criteria, mode)
 	// The assistant answers in the language the person writes in.
-	if s == nil || s.Lang == nil || agent == "asistente" {
+	if s == nil || s.Lang == nil || agent == "assistant" {
 		return p
 	}
 	if s.Lang() == "es" {
@@ -280,7 +280,7 @@ func (s *Store) Version(ctx context.Context, id string, n int) (Version, error) 
 		return Version{}, ErrUnknown
 	}
 	if n == 0 {
-		return Version{Agent: id, Autonomy: Propone, By: "Farranest"}, nil
+		return Version{Agent: id, Autonomy: AutonomyAsk, By: "Farranest"}, nil
 	}
 	v, err := scan(s.DB.QueryRowContext(ctx, `SELECT `+versionCols+` FROM agent_versions WHERE agent=? AND version=?`, id, n))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -291,16 +291,16 @@ func (s *Store) Version(ctx context.Context, id string, n int) (Version, error) 
 
 // Save stores a new version with these instructions ("" or the original's text:
 // the original), model (nil: the default connection), autonomy ("":
-// propone; kept, not read) and budget. It doesn't validate: Check and
+// ask; kept, not read) and budget. It doesn't validate: Check and
 // CheckModel.
-func (s *Store) Save(ctx context.Context, id, criterio string, m *Model, autonomy string, budget int, by, note string) (Version, error) {
+func (s *Store) Save(ctx context.Context, id, criteria string, m *Model, autonomy string, budget int, by, note string) (Version, error) {
 	p, ok := Get(id)
 	if !ok {
 		return Version{}, ErrUnknown
 	}
-	criterio = strings.TrimSpace(criterio)
-	if criterio == p.Criterio {
-		criterio = "" // keeps following the binary's original when it changes
+	criteria = strings.TrimSpace(criteria)
+	if criteria == p.Criteria {
+		criteria = "" // keeps following the binary's original when it changes
 	}
 	model := ""
 	if m != nil {
@@ -308,7 +308,7 @@ func (s *Store) Save(ctx context.Context, id, criterio string, m *Model, autonom
 		model = string(b)
 	}
 	if autonomy == "" {
-		autonomy = Propone
+		autonomy = AutonomyAsk
 	}
 	now := s.now()
 	s.mu.Lock()
@@ -323,13 +323,13 @@ func (s *Store) Save(ctx context.Context, id, criterio string, m *Model, autonom
 		return Version{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_versions(`+versionCols+`) VALUES(?,?,?,?,?,?,?,?,?)`,
-		id, n, criterio, model, autonomy, by, now.UnixMilli(), note, budget); err != nil {
+		id, n, criteria, model, autonomy, by, now.UnixMilli(), note, budget); err != nil {
 		return Version{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Version{}, err
 	}
-	v := Version{Agent: id, Version: n, Criterio: criterio, Autonomy: autonomy, Budget: budget, By: by, At: time.UnixMilli(now.UnixMilli()), Note: note}
+	v := Version{Agent: id, Version: n, Criteria: criteria, Autonomy: autonomy, Budget: budget, By: by, At: time.UnixMilli(now.UnixMilli()), Note: note}
 	if m != nil {
 		c := *m
 		v.Model = &c

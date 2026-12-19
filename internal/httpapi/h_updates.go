@@ -140,7 +140,7 @@ func (s *Server) updatesApply(w http.ResponseWriter, r *http.Request, c *req) {
 	// The autopilot applying an update a person approved: it is told how it ends.
 	if c.User == nil && c.Key == nil {
 		if id, err := strconv.ParseInt(r.Header.Get("X-Farranest-Pilot-Action"), 10, 64); err == nil && id > 0 {
-			actor = updates.Actor{Name: "piloto", Kind: "system", PilotID: id} // spanish:ok audit actor name stored in the DB
+			actor = updates.Actor{Name: "pilot", Kind: "system", PilotID: id}
 		}
 	}
 	run, err := s.Updates.Apply(r.Context(), r.PathValue("containerId"), in.Tag, actor, person)

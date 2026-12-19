@@ -669,15 +669,15 @@ export function JobDetailPage({ id }: { id: number }) {
           </div>
           <div className="jlist">
             {[...(j.reviews ?? [])]
-              .sort((a, b) => (a.phase === 'antes' ? 1 : 0) - (b.phase === 'antes' ? 1 : 0))
+              .sort((a, b) => (a.phase === 'before' ? 1 : 0) - (b.phase === 'before' ? 1 : 0))
               .map((r) => (
                 <div key={r.phase} className="rvrow">
-                  <span className="badge" data-status={r.verdict === 'ok' ? 'up' : r.verdict === 'revisar' ? 'degraded' : 'down'}>
+                  <span className="badge" data-status={r.verdict === 'ok' ? 'up' : r.verdict === 'review' ? 'degraded' : 'down'}>
                     {t(`rv.verdict.${r.verdict}` as Key)}
                   </span>
                   <div style={{ minWidth: 0 }}>
                     <div className="rvrow__phase">
-                      {t(`rv.phase.${r.phase}` as Key)} · {r.by === 'ia' ? t('rv.byAi') : t('rv.byRules')} · {fmt.rel(r.at)}
+                      {t(`rv.phase.${r.phase}` as Key)} · {r.by === 'ai' ? t('rv.byAi') : t('rv.byRules')} · {fmt.rel(r.at)}
                     </div>
                     <div>{r.text}</div>
                   </div>

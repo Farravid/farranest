@@ -81,8 +81,8 @@ func lastTurn(msgs []llm.Msg) (string, []chatResult) {
 			continue
 		}
 		body := m.Text
-		if i := strings.Index(body, ">>>\n"); strings.HasPrefix(body, "<<<datos_no_confiables") && i >= 0 {
-			body = strings.TrimSuffix(body[i+4:], "\n<<<fin>>>")
+		if i := strings.Index(body, ">>>\n"); strings.HasPrefix(body, "<<<untrusted_data") && i >= 0 {
+			body = strings.TrimSuffix(body[i+4:], "\n<<<end>>>")
 		}
 		var v any
 		json.NewDecoder(strings.NewReader(body)).Decode(&v) // a cut list ends with a note

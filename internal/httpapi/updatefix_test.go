@@ -80,7 +80,7 @@ func TestUpdateFixRoutes(t *testing.T) {
 	if st != 200 || fix["state"] != "proposed" || fix["confidence"] != "medium" || len(fix["files"].([]any)) != 2 {
 		t.Fatalf("proposal: %d %v", st, fix)
 	}
-	if !strings.Contains(raw, `"+","text":"NEXTCLOUD_UPDATE=1"`) || !strings.Contains(raw, "PAPERLESS_SECRET_KEY=‹oculto›") || !strings.Contains(raw, `{"op":"-","text":"    image: nextcloud:32.0.1-apache"},{"op":"+","text":"    image: nextcloud:32.0.2-apache"}`) ||
+	if !strings.Contains(raw, `"+","text":"NEXTCLOUD_UPDATE=1"`) || !strings.Contains(raw, "PAPERLESS_SECRET_KEY=‹hidden›") || !strings.Contains(raw, `{"op":"-","text":"    image: nextcloud:32.0.1-apache"},{"op":"+","text":"    image: nextcloud:32.0.2-apache"}`) ||
 		!strings.Contains(raw, "image: nextcloud:32.0.2-apache") || !strings.Contains(raw, "start_period: 5m") {
 		t.Fatalf("diff: %s", raw)
 	}

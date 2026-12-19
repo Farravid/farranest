@@ -13,21 +13,21 @@ import (
 )
 
 func TestRuleReview(t *testing.T) {
-	if r := ruleReview("antes", "- proxmox-kernel-7.1 → 7.1.2 [risky]\n"); r.Verdict != "ok" || !strings.Contains(r.Text, "1 risky packages") {
-		t.Fatalf("antes: %+v", r)
+	if r := ruleReview("before", "- proxmox-kernel-7.1 → 7.1.2 [risky]\n"); r.Verdict != "ok" || !strings.Contains(r.Text, "1 risky packages") {
+		t.Fatalf("before: %+v", r)
 	}
-	if r := ruleReview("despues", "result ok.\nMonitors that went down from the start of the run until 30 min after: 0.\n"); r.Verdict != "ok" {
+	if r := ruleReview("after", "result ok.\nMonitors that went down from the start of the run until 30 min after: 0.\n"); r.Verdict != "ok" {
 		t.Fatalf("clean: %+v", r)
 	}
-	if r := ruleReview("despues", "result ok.\nMonitors that went down from the start of the run until 30 min after: 2.\n"); r.Verdict != "problema" {
+	if r := ruleReview("after", "result ok.\nMonitors that went down from the start of the run until 30 min after: 2.\n"); r.Verdict != "problem" {
 		t.Fatalf("monitors fell: %+v", r)
 	}
-	if r := ruleReview("despues", "result failed.\n"); r.Verdict != "problema" {
+	if r := ruleReview("after", "result failed.\n"); r.Verdict != "problem" {
 		t.Fatalf("failed: %+v", r)
 	}
 	// unattended-upgrades can log a failed package and still exit 0.
 	apt := "result ok.\napt on atlas: 1 upgraded, 0 installed, 0 removed (unattended-upgrade). Error: \"Sub-process /usr/bin/dpkg returned an error code (1)\".\nMonitors that went down from the start of the run until 30 min after: 0.\n"
-	if r := ruleReview("despues", apt); r.Verdict != "problema" || !strings.Contains(r.Text, "apt") {
+	if r := ruleReview("after", apt); r.Verdict != "problem" || !strings.Contains(r.Text, "apt") {
 		t.Fatalf("apt error: %+v", r)
 	}
 }
@@ -50,8 +50,8 @@ func TestReviewUpdatesWithAIAndMonitor(t *testing.T) {
 	var asked []string
 	f.Agents = perfiles.Func(func(ctx context.Context, system, user string) (string, error) {
 		asked = append(asked, user)
-		if strings.HasPrefix(user, "Phase: antes") {
-			return `Sure: {"verdict":"revisar","text":"Proxmox goes from 9 to 10: be there for it."}`, nil
+		if strings.HasPrefix(user, "Phase: before") {
+			return `Sure: {"verdict":"review","text":"Proxmox goes from 9 to 10: be there for it."}`, nil
 		}
 		return "no idea", nil // unusable answer: falls back to rules
 	})
@@ -65,12 +65,12 @@ func TestReviewUpdatesWithAIAndMonitor(t *testing.T) {
 	}
 	for _, r := range jv.Reviews {
 		switch r.Phase {
-		case "antes":
-			if r.By != "ia" || r.Verdict != "revisar" {
-				t.Fatalf("antes: %+v", r)
+		case "before":
+			if r.By != "ai" || r.Verdict != "review" {
+				t.Fatalf("before: %+v", r)
 			}
-		case "despues":
-			if r.By != "reglas" || r.Verdict != "ok" {
+		case "after":
+			if r.By != "rules" || r.Verdict != "ok" {
 				t.Fatalf("despues falls back to rules: %+v", r)
 			}
 		}
@@ -80,7 +80,7 @@ func TestReviewUpdatesWithAIAndMonitor(t *testing.T) {
 	if len(asked) != 2 {
 		t.Fatalf("reviewed twice: %d", len(asked))
 	}
-	// "revisar" for the next run degrades the job's monitor.
+	// "review" for the next run degrades the job's monitor.
 	var mon uptime.View
 	for _, v := range f.Engine.Views() {
 		if v.Type == "job" && v.MachineID == id {
@@ -93,7 +93,7 @@ func TestReviewUpdatesWithAIAndMonitor(t *testing.T) {
 
 	// Without AI, rules.
 	f.Agents = perfiles.Func(func(context.Context, string, string) (string, error) { return "", errors.New("AI is off") })
-	if r := f.judge(ctx, "antes", "nothing", perfiles.Call{}); r.By != "reglas" {
+	if r := f.judge(ctx, "before", "nothing", perfiles.Call{}); r.By != "rules" {
 		t.Fatalf("no AI: %+v", r)
 	}
 }
