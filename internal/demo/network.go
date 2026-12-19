@@ -24,6 +24,8 @@ type demoDevice struct {
 	known, muted       bool
 	group, name, notes string
 	oldIP              string // an earlier address (IP history)
+	watch              bool   // alerts when it goes away and comes back
+	commutes           bool   // leaves in the morning and comes back in the evening
 }
 
 var lan = []demoDevice{
@@ -34,8 +36,8 @@ var lan = []demoDevice{
 	{mac: "00:11:32:9a:bc:01", ip: "192.0.2.11", vendor: "Synology Incorporated", mdns: "nas.local", netbios: "NAS", ageDays: 400, online: true, known: true, group: "Servers"},
 	{mac: "d8:3a:dd:44:10:07", ip: "192.0.2.12", vendor: "Raspberry Pi Trading Ltd", mdns: "pi-dns.local", ageDays: 380, online: true, known: true, group: "Servers", oldIP: "192.0.2.120"},
 	{mac: "b8:27:eb:5c:21:9e", ip: "192.0.2.13", vendor: "Raspberry Pi Foundation", mdns: "pi-zigbee.local", ageDays: 370, online: true, known: true, group: catalog.Home},
-	{mac: "04:42:1a:88:3d:20", ip: "192.0.2.20", vendor: "ASUSTek COMPUTER INC.", netbios: "TOWER", dns: "tower.home.arpa", ageDays: 360, online: false, known: true, group: "Computers"},
-	{mac: "a4:c3:f0:62:91:aa", ip: "192.0.2.21", vendor: "Intel Corporate", mdns: "sam-laptop.local", ageDays: 90, online: true, known: true, group: "Computers", oldIP: "192.0.2.143"},
+	{mac: "04:42:1a:88:3d:20", ip: "192.0.2.20", vendor: "ASUSTek COMPUTER INC.", netbios: "TOWER", dns: "tower.home.arpa", ageDays: 360, online: false, known: true, group: "Computers", watch: true},
+	{mac: "a4:c3:f0:62:91:aa", ip: "192.0.2.21", vendor: "Intel Corporate", mdns: "sam-laptop.local", ageDays: 90, online: true, known: true, group: "Computers", oldIP: "192.0.2.143", commutes: true, watch: true},
 	{mac: "48:a6:b8:0e:71:30", ip: "192.0.2.30", vendor: "Sonos, Inc.", mdns: "Sonos-Living-Room.local", ageDays: 330, online: true, known: true, group: catalog.Media, name: "Living room Sonos"},
 	{mac: "48:a6:b8:0e:71:31", ip: "192.0.2.31", vendor: "Sonos, Inc.", mdns: "Sonos-Kitchen.local", ageDays: 330, online: true, known: true, group: catalog.Media, name: "Kitchen Sonos"},
 	{mac: "00:17:88:7b:1c:40", ip: "192.0.2.40", vendor: "Signify Netherlands B.V.", mdns: "Philips-hue.local", ageDays: 390, online: true, known: true, group: catalog.Home, name: "Hue bridge"},
@@ -53,9 +55,9 @@ var lan = []demoDevice{
 	{mac: "ec:71:db:0a:b2:80", ip: "192.0.2.80", vendor: "Reolink Innovation Limited", mdns: "reolink-door.local", ageDays: 160, online: true, known: true, group: catalog.Security, name: "Doorbell"},
 	{mac: "98:b6:e9:34:51:90", ip: "192.0.2.90", vendor: "Nintendo Co.,Ltd", ageDays: 230, online: false, known: true, group: catalog.Media, name: "Switch"},
 	{mac: "f0:18:98:7a:44:91", ip: "192.0.2.91", vendor: "Apple, Inc.", mdns: "Sams-iPad.local", ageDays: 280, online: true, known: true, group: "Phones"},
-	{mac: "2a:1f:5c:90:6e:01", ip: "192.0.2.101", random: true, mdns: "Sams-iPhone.local", ageDays: 200, online: true, known: true, group: "Phones"},
-	{mac: "da:7e:31:02:c8:02", ip: "192.0.2.102", random: true, dns: "galaxy-s24.home.arpa", ageDays: 140, online: true, known: true, group: "Phones", name: "Alex's phone"},
-	{mac: "ee:42:9b:57:10:03", ip: "192.0.2.103", random: true, mdns: "iPhone.local", ageDays: 60, online: false, known: true, group: "Phones", name: "Robin's phone"},
+	{mac: "2a:1f:5c:90:6e:01", ip: "192.0.2.101", random: true, mdns: "Sams-iPhone.local", ageDays: 200, online: true, known: true, group: "Phones", commutes: true},
+	{mac: "da:7e:31:02:c8:02", ip: "192.0.2.102", random: true, dns: "galaxy-s24.home.arpa", ageDays: 140, online: true, known: true, group: "Phones", name: "Alex's phone", commutes: true},
+	{mac: "ee:42:9b:57:10:03", ip: "192.0.2.103", random: true, mdns: "iPhone.local", ageDays: 60, online: false, known: true, group: "Phones", name: "Robin's phone", commutes: true},
 	{mac: "6e:2d:a0:13:f7:04", ip: "192.0.2.104", random: true, ageDays: 25, online: true, known: true, group: "Phones", name: "Watch"},
 	{mac: "d4:a6:51:33:09:a1", ip: "192.0.2.161", vendor: "Tuya Smart Inc.", ageDays: 3, online: true, known: false, notes: ""},
 	{mac: "5a:9c:21:e0:44:b2", ip: "192.0.2.178", random: true, dns: "pixel-8.home.arpa", ageDays: 5, online: false, known: false, muted: true, notes: "Guest phone; alerts muted"},
@@ -131,20 +133,26 @@ func seedLAN(ctx context.Context, db *sql.DB, now time.Time) {
 			last = now.Add(-time.Duration(3+i%5) * time.Hour)
 			lastScan = demoSeq - 20
 		}
-		var alerted any
+		var alerted, awaySince any
 		if !d.known {
 			alerted = first.UnixMilli()
+		}
+		if !d.online {
+			awaySince = last.UnixMilli()
 		}
 		via := []string{"arp"}
 		if d.mdns != "" {
 			via = append(via, "mdns")
 		}
 		vb, _ := json.Marshal(via)
-		db.ExecContext(ctx, `INSERT INTO devices(mac,ip,vendor,random,mdns,netbios,dns,name,notes,grp,known,muted,first_seen,last_seen,last_scan,via,alerted_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, d.mac, d.ip, d.vendor, d.random, d.mdns, d.netbios, d.dns, d.name, d.notes, d.group,
-			d.known, d.muted, first.UnixMilli(), last.UnixMilli(), lastScan, string(vb), alerted)
+		// A watched device that is already away was announced when it left.
+		db.ExecContext(ctx, `INSERT INTO devices(mac,ip,vendor,random,mdns,netbios,dns,name,notes,grp,known,muted,first_seen,last_seen,last_scan,via,alerted_at,watch,away_since,away_alerted)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, d.mac, d.ip, d.vendor, d.random, d.mdns, d.netbios, d.dns, d.name, d.notes, d.group,
+			d.known, d.muted, first.UnixMilli(), last.UnixMilli(), lastScan, string(vb), alerted, d.watch, awaySince, d.watch && !d.online)
+		seedPresence(ctx, db, d, i, first, last, now)
 		if d.oldIP != "" {
 			mid := first.Add(now.Sub(first) / 2)
+			db.ExecContext(ctx, `INSERT INTO device_events(mac,at,kind,ip,prev_ip) VALUES(?,?,'ip',?,?)`, d.mac, mid.UnixMilli(), d.ip, d.oldIP)
 			db.ExecContext(ctx, `INSERT INTO device_ips(mac,ip,first_seen,last_seen) VALUES(?,?,?,?)`, d.mac, d.oldIP, first.UnixMilli(), mid.UnixMilli())
 			db.ExecContext(ctx, `INSERT INTO device_ips(mac,ip,first_seen,last_seen) VALUES(?,?,?,?)`, d.mac, d.ip, mid.UnixMilli(), last.UnixMilli())
 		} else {
@@ -164,5 +172,54 @@ func seedLAN(ctx context.Context, db *sql.DB, now time.Time) {
 				d.mac, "Is this yours? "+d.mac, fmt.Sprintf("It showed up on the network with IP %s (%s). Approve it if you recognise it; otherwise it stays marked as unknown.", d.ip, d.vendor),
 				now.Add(-time.Duration(d.ageDays)*day).UnixMilli(), `{"kind":"device","data":{"mac":"`+d.mac+`"}}`)
 		}
+	}
+}
+
+// seedPresence writes a month of the presence timeline: devices that commute
+// leave on weekday mornings and come back in the evening, a few others drop
+// off for a while, and an offline device ends away since it was last seen.
+func seedPresence(ctx context.Context, db *sql.DB, d demoDevice, i int, first, last, now time.Time) {
+	state := "back"
+	ev := func(at time.Time, kind string) {
+		state = kind
+		db.ExecContext(ctx, `INSERT INTO device_events(mac,at,kind,ip) VALUES(?,?,?,?)`, d.mac, at.UnixMilli(), kind, d.ip)
+	}
+	pair := func(away, back time.Time) {
+		if away.After(first) && back.Before(last.Add(-10*time.Minute)) {
+			ev(away, "away")
+			ev(back, "back")
+		}
+	}
+	today := now.UTC().Truncate(24 * time.Hour)
+	for day := 30; day >= 0; day-- {
+		start := today.AddDate(0, 0, -day)
+		switch {
+		case d.commutes:
+			if wd := start.Weekday(); wd == time.Saturday || wd == time.Sunday {
+				if day%3 == i%3 { // an afternoon out at the weekend
+					pair(start.Add(15*time.Hour+time.Duration(i%5*9)*time.Minute), start.Add(19*time.Hour+time.Duration(i%5*13)*time.Minute))
+				}
+				continue
+			}
+			pair(start.Add(7*time.Hour+time.Duration(i%5*9)*time.Minute), start.Add(17*time.Hour+time.Duration(i%5*11+day%3*17)*time.Minute))
+		case d.group == "Computers" || d.group == catalog.Media && !d.online:
+			// Off most of the time, switched on some evenings.
+			if day == 30 {
+				ev(start, "away")
+			}
+			if on, off := start.Add(18*time.Hour+time.Duration(i%5*7)*time.Minute), start.Add(23*time.Hour); day%2 == i%2 && off.Before(last) {
+				ev(on, "back")
+				ev(off, "away")
+			}
+		case day == 9+i%11 && i%4 == 0:
+			// A short drop: a power cut on the socket, a Wi-Fi hiccup.
+			pair(start.Add(13*time.Hour), start.Add(13*time.Hour+time.Duration(35+i)*time.Minute))
+		}
+	}
+	if !d.online {
+		if state == "away" { // it was on for a while before it was last seen
+			ev(last.Add(-90*time.Minute), "back")
+		}
+		ev(last, "away")
 	}
 }

@@ -98,6 +98,12 @@ func ValidateSettings(n *settings.Network) error {
 	if n.Interval < 60 || n.Interval > 3600 {
 		return errors.New("The interval must be between 60 and 3600 seconds")
 	}
+	if n.AwayMinutes == 0 {
+		n.AwayMinutes = 30
+	}
+	if n.AwayMinutes < 5 || n.AwayMinutes > 1440 {
+		return errors.New("A device counts as gone after 5 to 1440 minutes")
+	}
 	total := 0
 	for i, c := range n.Subnets {
 		p, err := netip.ParsePrefix(c)

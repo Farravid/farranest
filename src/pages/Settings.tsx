@@ -910,7 +910,7 @@ function Scanner() {
   const scanner = useQuery<ScannerStatus>('/network/scanner')
   const [d, setD] = useState<(NetworkSettings & { subnetsText: string }) | null>(null)
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<{ subnets?: string; interval?: string }>({})
+  const [err, setErr] = useState<{ subnets?: string; interval?: string; away?: string }>({})
   useEffect(() => {
     if (q.data && !d) setD({ ...q.data, subnetsText: q.data.subnets.join('\n') })
   }, [q.data, d])
@@ -928,15 +928,19 @@ function Scanner() {
     .split(/[\n,]+/)
     .map((x) => x.trim())
     .filter(Boolean)
-  const body: NetworkSettings = { subnets, interval: d.interval, dnsServer: d.dnsServer, alertUnknown: d.alertUnknown, alertRandom: d.alertRandom }
-  const dirty = !!q.data && !same(body, { subnets: q.data.subnets, interval: q.data.interval, dnsServer: q.data.dnsServer, alertUnknown: q.data.alertUnknown, alertRandom: q.data.alertRandom })
+  const body: NetworkSettings = { subnets, interval: d.interval, dnsServer: d.dnsServer, alertUnknown: d.alertUnknown, alertRandom: d.alertRandom, awayMinutes: d.awayMinutes }
+  const dirty = !!q.data && !same(body, { subnets: q.data.subnets, interval: q.data.interval, dnsServer: q.data.dnsServer, alertUnknown: q.data.alertUnknown, alertRandom: q.data.alertRandom, awayMinutes: q.data.awayMinutes })
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
     const bad = subnets.find((s) => !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(s))
-    const next = { subnets: bad ? t('netset.badSubnet', { s: bad }) : undefined, interval: d.interval < 60 || d.interval > 3600 ? t('netset.badInterval') : undefined }
+    const next = {
+      subnets: bad ? t('netset.badSubnet', { s: bad }) : undefined,
+      interval: d.interval < 60 || d.interval > 3600 ? t('netset.badInterval') : undefined,
+      away: d.awayMinutes < 5 || d.awayMinutes > 1440 ? t('netset.badAway') : undefined,
+    }
     setErr(next)
-    if (next.subnets || next.interval) return
+    if (next.subnets || next.interval || next.away) return
     setBusy(true)
     try {
       const saved = await api.put<NetworkSettings>('/settings/network', body)
@@ -995,6 +999,13 @@ function Scanner() {
         <Row label={t('netset.alertRandom')} hint={t('netset.alertRandomHint')}>
           <Switch checked={d.alertRandom} disabled={!d.alertUnknown} onChange={(v) => setD({ ...d, alertRandom: v })} label={t('netset.alertRandom')} />
         </Row>
+      </Block>
+      <Block title={t('netset.presence')}>
+        <div className="set-block__body form-grid">
+          <Field label={t('netset.away')} hint={t('netset.awayHint')} error={err.away}>
+            {(fid, h) => <UnitInput id={fid} aria-describedby={h} aria-invalid={!!err.away || undefined} unit={t('set.unitMinutes')} min={5} max={1440} value={d.awayMinutes} onChange={(e) => setD({ ...d, awayMinutes: Number(e.target.value) })} />}
+          </Field>
+        </div>
       </Block>
       <SaveFoot dirty={dirty} busy={busy} />
     </form>

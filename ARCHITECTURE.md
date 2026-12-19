@@ -389,8 +389,8 @@ Notice title and message are translated with the language in
 **Webhook for agents.** Each incident sends `alert.opened` and, when it ends,
 `alert.resolved` with the same `alertId`; `alert.escalated` when a remediation
 did not fix it. Other events include `approval.requested`, `update.failed`,
-`update.held`, `update.review`, `device.unknown`, `pilot.digest` and
-`notice` (notices that are not about an incident). Headers:
+`update.held`, `update.review`, `device.unknown`, `device.away`,
+`device.back`, `pilot.digest` and `notice` (notices that are not about an incident). Headers:
 `X-Farranest-Signature: sha256=<hex>` and `X-Farranest-Event-Id`
 (`<alertId>-opened`, stable across retries so receivers can deduplicate).
 
@@ -615,6 +615,22 @@ seen in the last two sweeps. The first full sweep is the **baseline**: those
 devices are known. Every later new device is unknown: one notice (once per MAC;
 low priority for random MACs) and an "Is it yours?" approval item; approving
 marks it known. `muted` silences a device.
+
+**Presence** (`presence.go`), after each sweep that found at least one device:
+a device that missed the last two sweeps gets `away_since` (its last
+sighting) and an `away` row in `device_events`; one seen again gets a `back`
+row. A changed IP adds an `ip` row. A device with `watch` alerts
+(`device.away`) once `away_since` is older than `Network.AwayMinutes` (30 by
+default), and alerts `device.back` on return only if the absence alerted.
+Both wait while a maintenance window over every monitor is open
+(`Engine.MaintenanceAll`): a held return is kept in `back_pending` and goes
+out when the window closes, or is dropped if the device leaves again first.
+A sweep that reports `ARP on <cidr>` or `Ping on <cidr>` errors holds the
+devices of those subnets that it missed (their count of missed sweeps does
+not grow); an empty sweep, or one whose failed subnet cannot be read, holds
+every device. Sweeps are ingested one at a time. Turning `watch` on for a device already away marks
+that absence as alerted. Rows older than 90 days are deleted on each sweep;
+`GET /devices/{mac}/timeline` folds the rest into present/away periods.
 
 ## Container updates
 

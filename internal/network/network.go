@@ -42,10 +42,16 @@ type Service struct {
 	Now       func() time.Time
 	// DemoScan answers «scan now» when no real scanner is connected (FARRANEST_DEMO).
 	DemoScan func()
+	// InMaintenance reports a maintenance window that covers every monitor:
+	// presence alerts wait while one is open.
+	InMaintenance func(time.Time) bool
 
-	mu      sync.Mutex
-	scanner *scannerConn
-	status  scannerState
+	// ingestMu: one sweep at a time, so two crossing sweeps (a «scan now» and
+	// the scheduled one) cannot both record the same departure or alert.
+	ingestMu sync.Mutex
+	mu       sync.Mutex
+	scanner  *scannerConn
+	status   scannerState
 }
 
 func (s *Service) now() time.Time {
@@ -57,24 +63,27 @@ func (s *Service) now() time.Time {
 
 // Device is the API view (ARCHITECTURE.md, «Dispositivos en el hub»).
 type Device struct {
-	MAC       string    `json:"mac"`
-	IP        string    `json:"ip"`
-	IPs       []IPSeen  `json:"ips"`
-	Vendor    string    `json:"vendor"`
-	Random    bool      `json:"random"`
-	Hostname  string    `json:"hostname"`
-	Names     Names     `json:"names"`
-	Name      string    `json:"name"`
-	Notes     string    `json:"notes"`
-	Group     string    `json:"group"`
-	Known     bool      `json:"known"`
-	Muted     bool      `json:"muted"`
-	Online    bool      `json:"online"`
-	FirstSeen time.Time `json:"firstSeen"`
-	LastSeen  time.Time `json:"lastSeen"`
-	RTTMs     *float64  `json:"rttMs"`
-	Via       []string  `json:"via"`
-	New       bool      `json:"new"`
+	MAC      string   `json:"mac"`
+	IP       string   `json:"ip"`
+	IPs      []IPSeen `json:"ips"`
+	Vendor   string   `json:"vendor"`
+	Random   bool     `json:"random"`
+	Hostname string   `json:"hostname"`
+	Names    Names    `json:"names"`
+	Name     string   `json:"name"`
+	Notes    string   `json:"notes"`
+	Group    string   `json:"group"`
+	Known    bool     `json:"known"`
+	Muted    bool     `json:"muted"`
+	Watch    bool     `json:"watch"`
+	// AwaySince: when it was last seen, if it has missed the last two sweeps.
+	AwaySince *time.Time `json:"awaySince"`
+	Online    bool       `json:"online"`
+	FirstSeen time.Time  `json:"firstSeen"`
+	LastSeen  time.Time  `json:"lastSeen"`
+	RTTMs     *float64   `json:"rttMs"`
+	Via       []string   `json:"via"`
+	New       bool       `json:"new"`
 }
 
 type Names struct {
@@ -145,6 +154,8 @@ const (
 // Ingest stores one complete sweep. The first one after install sets the
 // baseline (everything known); after that a new MAC is unknown and alerts once.
 func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
+	s.ingestMu.Lock()
+	defer s.ingestMu.Unlock()
 	now := s.now()
 	var seq int64
 	kvGet(ctx, s.DB, kvSeq, &seq)
@@ -182,6 +193,11 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 				}
 			}
 		} else {
+			var prevIP string
+			s.DB.QueryRowContext(ctx, `SELECT ip FROM devices WHERE mac=?`, mac).Scan(&prevIP)
+			if d.IP != "" && prevIP != "" && d.IP != prevIP {
+				s.addEvent(ctx, mac, now, "ip", d.IP, prevIP)
+			}
 			if _, err := s.DB.ExecContext(ctx, `UPDATE devices SET ip=?, vendor=CASE WHEN ?<>'' THEN ? ELSE vendor END, random=?,
 				mdns=CASE WHEN ?<>'' THEN ? ELSE mdns END, netbios=CASE WHEN ?<>'' THEN ? ELSE netbios END, dns=CASE WHEN ?<>'' THEN ? ELSE dns END,
 				last_seen=?, last_scan=?, rtt_ms=?, via=? WHERE mac=?`,
@@ -203,6 +219,11 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 	}
 	for _, d := range fresh {
 		s.unknownAppeared(ctx, d, cfg)
+	}
+	if frozen, ok := s.holdUnswept(ctx, seq, res); ok {
+		if err := s.presence(ctx, seq, cfg, frozen); err != nil {
+			s.logf("network: presence", "err", err)
+		}
 	}
 
 	s.mu.Lock()
@@ -307,16 +328,21 @@ func normMAC(m string) string {
 
 // --- queries ---
 
-const devCols = `mac,ip,vendor,random,mdns,netbios,dns,name,notes,grp,known,muted,first_seen,last_seen,last_scan,rtt_ms,via`
+const devCols = `mac,ip,vendor,random,mdns,netbios,dns,name,notes,grp,known,muted,watch,away_since,first_seen,last_seen,last_scan,rtt_ms,via`
 
 func (s *Service) scanDevice(row interface{ Scan(...any) error }, seq int64, now time.Time) (Device, error) {
 	var d Device
 	var first, last, lastScan int64
 	var rtt sql.NullFloat64
 	var via string
+	var away sql.NullInt64
 	if err := row.Scan(&d.MAC, &d.IP, &d.Vendor, &d.Random, &d.Names.MDNS, &d.Names.NetBIOS, &d.Names.DNS, &d.Name, &d.Notes, &d.Group,
-		&d.Known, &d.Muted, &first, &last, &lastScan, &rtt, &via); err != nil {
+		&d.Known, &d.Muted, &d.Watch, &away, &first, &last, &lastScan, &rtt, &via); err != nil {
 		return d, err
+	}
+	if away.Valid {
+		t := time.UnixMilli(away.Int64).UTC()
+		d.AwaySince = &t
 	}
 	d.FirstSeen, d.LastSeen = time.UnixMilli(first).UTC(), time.UnixMilli(last).UTC()
 	if rtt.Valid {
@@ -451,6 +477,7 @@ type Patch struct {
 	Group *string `json:"group"`
 	Known *bool   `json:"known"`
 	Muted *bool   `json:"muted"`
+	Watch *bool   `json:"watch"`
 }
 
 var ErrNotFound = errors.New("that device does not exist")
@@ -461,6 +488,7 @@ type snapshot struct {
 	IPs                []IPSeen
 	Name, Notes, Group string
 	Known, Muted       bool
+	Watch              bool
 	Deleted            bool
 }
 
@@ -487,6 +515,14 @@ func (s *Service) Patch(ctx context.Context, mac string, p Patch, actor string) 
 	if p.Muted != nil {
 		add("muted", *p.Muted)
 	}
+	if p.Watch != nil {
+		add("watch", *p.Watch)
+		if *p.Watch && !prev.Watch {
+			// Watching a device that is already gone: its return is news, an
+			// alert about an absence the person can see is not.
+			add("away_alerted", prev.AwaySince != nil)
+		}
+	}
 	if len(set) == 0 {
 		return prev, nil
 	}
@@ -501,7 +537,7 @@ func (s *Service) Patch(ctx context.Context, mac string, p Patch, actor string) 
 		s.Hub.Publish("review", map[string]any{"device": prev.MAC})
 	}
 	s.Audit.Record(ctx, actor, "device.update", "device:"+prev.MAC, fmt.Sprintf("Edited the device '%s'", deviceLabel(prev)),
-		audit.NewUndo("device.restore", snapshot{MAC: prev.MAC, Name: prev.Name, Notes: prev.Notes, Group: prev.Group, Known: prev.Known, Muted: prev.Muted}))
+		audit.NewUndo("device.restore", snapshot{MAC: prev.MAC, Name: prev.Name, Notes: prev.Notes, Group: prev.Group, Known: prev.Known, Muted: prev.Muted, Watch: prev.Watch}))
 	s.Hub.Publish("device", map[string]any{"mac": prev.MAC})
 	d, _ := s.Device(ctx, prev.MAC)
 	return d, nil
@@ -526,7 +562,7 @@ func (s *Service) Delete(ctx context.Context, mac, actor string) error {
 		"dns": prev.Names.DNS, "first": prev.FirstSeen.UnixMilli(), "last": prev.LastSeen.UnixMilli(), "lastScan": lastScan}
 	s.Audit.Record(ctx, actor, "device.delete", "device:"+prev.MAC, fmt.Sprintf("Forgot the device '%s'", deviceLabel(prev)),
 		audit.NewUndo("device.restore", snapshot{MAC: prev.MAC, Row: row, IPs: prev.IPs, Name: prev.Name, Notes: prev.Notes, Group: prev.Group,
-			Known: prev.Known, Muted: prev.Muted, Deleted: true}))
+			Known: prev.Known, Muted: prev.Muted, Watch: prev.Watch, Deleted: true}))
 	s.Hub.Publish("device", map[string]any{"mac": prev.MAC, "deleted": true})
 	return nil
 }
@@ -546,7 +582,7 @@ func (s *Service) restore(ctx context.Context, d snapshot) error {
 			s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO device_ips(mac,ip,first_seen,last_seen) VALUES(?,?,?,?)`, d.MAC, ip.IP, ip.FirstSeen.UnixMilli(), ip.LastSeen.UnixMilli())
 		}
 	}
-	_, err := s.DB.ExecContext(ctx, `UPDATE devices SET name=?, notes=?, grp=?, known=?, muted=? WHERE mac=?`, d.Name, d.Notes, d.Group, d.Known, d.Muted, d.MAC)
+	_, err := s.DB.ExecContext(ctx, `UPDATE devices SET name=?, notes=?, grp=?, known=?, muted=?, watch=? WHERE mac=?`, d.Name, d.Notes, d.Group, d.Known, d.Muted, d.Watch, d.MAC)
 	s.Hub.Publish("device", map[string]any{"mac": d.MAC})
 	return err
 }

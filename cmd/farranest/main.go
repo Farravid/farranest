@@ -308,7 +308,7 @@ func serve() error {
 
 	// Phase 4: devices on the LAN, fed by farranest-scanner over its own socket.
 	netw := &network.Service{DB: st.DB, Hub: hub, Notify: disp, Review: rev, Audit: auditLog, Settings: set, Log: log,
-		PublicURL: func() string { return set.Get().General.PublicURL }}
+		PublicURL: func() string { return set.Get().General.PublicURL }, InMaintenance: engine.MaintenanceAll}
 	if err := netw.Start(ctx); err != nil {
 		return err
 	}

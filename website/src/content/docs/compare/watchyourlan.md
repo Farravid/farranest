@@ -3,12 +3,13 @@ title: Farranest and WatchYourLAN
 description: Farranest covers the core of WatchYourLAN. What matches, and what does not.
 ---
 
-**Covers the core of [WatchYourLAN](https://github.com/aceberg/WatchYourLAN).** Farranest finds devices on your network and alerts you to ones it has not seen. It does not export to InfluxDB or Prometheus, and it does not keep an online and offline timeline.
+**Covers the core of [WatchYourLAN](https://github.com/aceberg/WatchYourLAN).** Farranest finds devices on your network, alerts you to ones it has not seen, and can alert you when a device you watch goes away and comes back. It does not export to InfluxDB or Prometheus.
 
 | WatchYourLAN feature | Farranest | Notes |
 |---|---|---|
 | Alert when a new host appears | Yes | One alert per device. |
-| History of online and offline | Partial | Current state, first seen and last seen. No timeline of outages. |
+| History of online and offline | Yes | A timeline per device of present and away periods and IP changes, kept 90 days. |
+| Alert when a known host goes offline or comes back | Yes | Per device, after a wait you set (30 minutes by default). |
 | List of all hosts | Yes | |
 | Export to InfluxDB2 or Prometheus | No | |
 | Scan by interface or subnet | Yes | Its own ARP sweep with configurable subnets. No `arp-scan`. |

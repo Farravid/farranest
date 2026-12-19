@@ -4208,3 +4208,37 @@ a.set-note {
     height: max(520px, calc(100vh - 260px));
   }
 }
+
+/* Device presence: present stretches in the quiet «up» colour, away ones hollow,
+   like a day the backup never ran. */
+.presence__head {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.presence__figures {
+  margin: 0 0 var(--s-2);
+}
+.presence {
+  position: relative;
+  height: 24px;
+  border-radius: 2px;
+}
+.presence__span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  border-radius: 2px;
+  background: var(--ok-quiet);
+}
+.presence__span[data-state='away'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.presence__span:hover {
+  filter: brightness(1.25);
+}
+.presence__changes {
+  margin-top: var(--s-4);
+}

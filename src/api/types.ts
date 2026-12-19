@@ -606,6 +606,8 @@ export interface Device {
   group: string
   known: boolean
   muted: boolean
+  watch: boolean
+  awaySince: string | null
   online: boolean
   firstSeen: string
   lastSeen: string
@@ -689,6 +691,14 @@ export interface NetworkSettings {
   dnsServer: string
   alertUnknown: boolean
   alertRandom: boolean
+  awayMinutes: number
+}
+
+export interface DeviceTimeline {
+  from: string
+  to: string
+  periods: { state: 'present' | 'away'; start: string; end: string }[]
+  events: { at: string; kind: 'away' | 'back' | 'ip'; ip: string; prevIp: string }[]
 }
 
 export interface DevicesWidget {
