@@ -276,7 +276,7 @@ func (e *Engine) markSelf(ok bool) {
 		e.Notifier.Send(notify.Notification{Kind: "self-network", Title: "Farranest has lost its network", Message: "Checks that fail in the meantime do not count as downtime.", Severity: notify.SeverityWarning, Tags: []string{"warning"}})
 	case ok && e.selfDown:
 		e.selfDown = false
-		e.Notifier.Send(notify.Notification{Kind: "self-network", Title: "Farranest has its network back", Message: "It was offline for " + HumanDuration(time.Since(e.selfDownSince)) + ".", Severity: notify.SeverityInfo, Tags: []string{"white_check_mark"}})
+		e.Notifier.Send(notify.Notification{Kind: "self-network", Title: "Farranest has its network back", Message: "It was offline for " + HumanDuration(time.Since(e.selfDownSince)) + ".", Severity: notify.SeverityInfo, RouteSeverity: notify.SeverityWarning, Tags: []string{"white_check_mark"}})
 	}
 }
 
@@ -479,8 +479,10 @@ func (e *Engine) releaseChildrenLocked(parent *runner) {
 		}
 	}
 	if len(names) > 0 {
-		e.Notifier.Send(notify.Notification{
+		e.send(context.Background(), notify.Notification{
 			Kind:      "dependency",
+			Monitor:   parent.cfg.Name,
+			Status:    "down",
 			Title:     fmt.Sprintf("Still down after %s came back", parent.cfg.Name),
 			Message:   fmt.Sprintf("%s is answering again, but these services that depend on it are still not working: %s.", parent.cfg.Name, strings.Join(names, ", ")),
 			Severity:  notify.SeverityCritical,
@@ -511,8 +513,12 @@ func (e *Engine) runEffectLocked(ctx context.Context, r *runner, ef Effect, at t
 			}
 			return
 		}
-		res, err := e.DB.ExecContext(ctx, `INSERT INTO incidents(monitor_id,status,started_at,cause,kind,message,notified,suppressed_by) VALUES(?,?,?,?,?,?,?,?)`,
-			id, string(ef.Status), at.UnixMilli(), ef.Cause, kind, ef.Message, ef.Notified, sup)
+		// Down → degraded closes one incident and opens the next in the same
+		// step: the new one inherits what people were told, so the final
+		// recovery still reaches the channels that got the outage.
+		res, err := e.DB.ExecContext(ctx, `INSERT INTO incidents(monitor_id,status,started_at,cause,kind,message,notified,suppressed_by,notified_severity)
+			VALUES(?,?,?,?,?,?,?,?,coalesce((SELECT notified_severity FROM incidents WHERE id=? AND ended_at=?),''))`,
+			id, string(ef.Status), at.UnixMilli(), ef.Cause, kind, ef.Message, ef.Notified, sup, r.closedIncident, at.UnixMilli())
 		if err == nil {
 			iid, _ := res.LastInsertId()
 			r.openIncident = iid
@@ -524,8 +530,20 @@ func (e *Engine) runEffectLocked(ctx context.Context, r *runner, ef Effect, at t
 		e.DB.ExecContext(ctx, `UPDATE incidents SET ended_at=? WHERE monitor_id=? AND ended_at IS NULL`, at.UnixMilli(), id)
 		e.Hub.Publish("incident", map[string]any{"id": r.closedIncident, "monitorId": id})
 	case EffectNotify:
-		e.Notifier.Send(e.message(r, ef))
+		e.send(ctx, e.message(r, ef))
 	}
+}
+
+// send notifies and, for a notice about open incidents, records the highest
+// severity people were told about each, which its recovery is routed with.
+func (e *Engine) send(ctx context.Context, n notify.Notification) {
+	if n.Event == "alert.opened" {
+		for _, id := range n.AlertIDs {
+			e.DB.ExecContext(ctx, `UPDATE incidents SET notified_severity=? WHERE id=? AND (CASE notified_severity WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END) < ?`,
+				string(n.Effective()), id, notify.Rank(n.Effective()))
+		}
+	}
+	e.Notifier.Send(n)
 }
 
 // openIncidentLocked returns the monitor's open incident (after a restart the
@@ -548,11 +566,15 @@ func dependentsMuted(n int) string {
 
 func (e *Engine) message(r *runner, ef Effect) notify.Notification {
 	name := r.cfg.Name
-	n := notify.Notification{Kind: string(ef.Notify), MonitorID: r.cfg.ID, Message: ef.Message}
+	n := notify.Notification{Kind: string(ef.Notify), MonitorID: r.cfg.ID, Message: ef.Message, Monitor: name, Status: string(ef.Status)}
 	ctx := context.Background()
 	switch {
 	case ef.Notify == NotifyRecovered && r.closedIncident != 0:
 		n.Event, n.AlertIDs = "alert.resolved", []int64{r.closedIncident}
+		// The recovery reaches every channel that got a notice about the outage.
+		var told string
+		e.DB.QueryRowContext(ctx, `SELECT notified_severity FROM incidents WHERE id=?`, r.closedIncident).Scan(&told)
+		n.RouteSeverity = notify.Severity(told)
 	case ef.Notify == NotifyDown || ef.Notify == NotifyDegraded || ef.Status.Bad():
 		if id := e.openIncidentLocked(ctx, r); id != 0 {
 			n.Event, n.AlertIDs = "alert.opened", []int64{id}
@@ -593,7 +615,7 @@ func (e *Engine) message(r *runner, ef Effect) notify.Notification {
 		n.Title, n.Severity, n.Tags = "Flapping: "+name, notify.SeverityWarning, []string{"warning"}
 		n.Message = "It keeps changing state. No more notices for this service will be sent until it settles. Last result: " + ef.Message
 	case NotifyStable:
-		n.Title, n.Severity, n.Tags = "Stable again: "+name, notify.SeverityInfo, []string{"white_check_mark"}
+		n.Title, n.Severity, n.RouteSeverity, n.Tags = "Stable again: "+name, notify.SeverityInfo, notify.SeverityWarning, []string{"white_check_mark"}
 		if ef.Status.Bad() {
 			n.Title, n.Severity, n.Tags = "Stayed down: "+name, notify.SeverityCritical, []string{"red_circle"}
 		}

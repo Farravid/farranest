@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/newversion"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/proxy"
@@ -61,8 +62,8 @@ func proxyOnSameHost(ip string) bool {
 
 func publicNotifications(s *settings.Service, n settings.Notifications) map[string]any {
 	return map[string]any{
-		"ntfy":      map[string]any{"enabled": n.Ntfy.Enabled, "server": n.Ntfy.Server, "topic": n.Ntfy.Topic, "hasToken": n.Ntfy.Token != "", "clickBaseUrl": n.Ntfy.ClickBaseURL},
-		"webhook":   map[string]any{"enabled": n.Webhook.Enabled, "url": n.Webhook.URL, "hasSecret": n.Webhook.Secret != "", "includeLogs": n.Webhook.IncludeLogs, "logLines": n.Webhook.LogLines},
+		"ntfy":      map[string]any{"enabled": n.Ntfy.Enabled, "server": n.Ntfy.Server, "topic": n.Ntfy.Topic, "hasToken": n.Ntfy.Token != "", "clickBaseUrl": n.Ntfy.ClickBaseURL, "minSeverity": n.Ntfy.MinSeverity, "titleTemplate": n.Ntfy.TitleTemplate, "bodyTemplate": n.Ntfy.BodyTemplate},
+		"webhook":   map[string]any{"enabled": n.Webhook.Enabled, "url": n.Webhook.URL, "hasSecret": n.Webhook.Secret != "", "includeLogs": n.Webhook.IncludeLogs, "logLines": n.Webhook.LogLines, "minSeverity": n.Webhook.MinSeverity},
 		"heartbeat": n.Heartbeat,
 		"shoutrrr":  publicShoutrrr(s, n.Shoutrrr),
 	}
@@ -72,7 +73,8 @@ func publicNotifications(s *settings.Service, n settings.Notifications) map[stri
 func publicShoutrrr(s *settings.Service, list []settings.ShoutrrrConf) []map[string]any {
 	out := make([]map[string]any, 0, len(list))
 	for _, c := range list {
-		out = append(out, map[string]any{"id": c.ID, "name": c.Name, "enabled": c.Enabled, "scheme": notify.ShoutrrrScheme(s.Reveal(c.URL))})
+		out = append(out, map[string]any{"id": c.ID, "name": c.Name, "enabled": c.Enabled, "scheme": notify.ShoutrrrScheme(s.Reveal(c.URL)),
+			"minSeverity": c.MinSeverity, "titleTemplate": c.TitleTemplate, "bodyTemplate": c.BodyTemplate})
 	}
 	return out
 }
@@ -295,6 +297,7 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 			Topic        string  `json:"topic"`
 			Token        *string `json:"token"`
 			ClickBaseURL string  `json:"clickBaseUrl"`
+			settings.Route
 		} `json:"ntfy"`
 		Webhook *struct {
 			Enabled     bool    `json:"enabled"`
@@ -302,6 +305,7 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 			Secret      *string `json:"secret"`
 			IncludeLogs *bool   `json:"includeLogs"`
 			LogLines    *int    `json:"logLines"`
+			MinSeverity string  `json:"minSeverity"`
 		} `json:"webhook"`
 		Heartbeat *settings.Heartbeat `json:"heartbeat"`
 		// The list replaces the stored one; an entry with an id and no url keeps its URL.
@@ -310,6 +314,7 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 			Name    string  `json:"name"`
 			URL     *string `json:"url"`
 			Enabled bool    `json:"enabled"`
+			settings.Route
 		} `json:"shoutrrr"`
 	}
 	if !decode(w, r, &in) {
@@ -328,7 +333,10 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 			if err := keepSecret(n.Ntfy.Token, in.Ntfy.Token, n.Ntfy.Server, srv, "ntfy", "the token"); err != nil {
 				return err
 			}
-			n.Ntfy.Enabled, n.Ntfy.Server, n.Ntfy.Topic, n.Ntfy.ClickBaseURL = in.Ntfy.Enabled, srv, strings.TrimSpace(in.Ntfy.Topic), in.Ntfy.ClickBaseURL
+			if err := checkRoute(&in.Ntfy.Route, "ntfy"); err != nil {
+				return err
+			}
+			n.Ntfy.Enabled, n.Ntfy.Server, n.Ntfy.Topic, n.Ntfy.ClickBaseURL, n.Ntfy.Route = in.Ntfy.Enabled, srv, strings.TrimSpace(in.Ntfy.Topic), in.Ntfy.ClickBaseURL, in.Ntfy.Route
 			if err := s.sealInto(&n.Ntfy.Token, in.Ntfy.Token); err != nil {
 				return err
 			}
@@ -340,7 +348,10 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 			if err := keepSecret(n.Webhook.Secret, in.Webhook.Secret, n.Webhook.URL, in.Webhook.URL, "the webhook", "the secret"); err != nil {
 				return err
 			}
-			n.Webhook.Enabled, n.Webhook.URL = in.Webhook.Enabled, in.Webhook.URL
+			if !notify.ValidSeverity(in.Webhook.MinSeverity) {
+				return &fieldErr{"invalid_severity", "The minimum severity is info, warning or critical"}
+			}
+			n.Webhook.Enabled, n.Webhook.URL, n.Webhook.MinSeverity = in.Webhook.Enabled, in.Webhook.URL, in.Webhook.MinSeverity
 			if in.Webhook.IncludeLogs != nil {
 				n.Webhook.IncludeLogs = *in.Webhook.IncludeLogs
 			}
@@ -375,6 +386,10 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 				if c.Name == "" {
 					return &fieldErr{"invalid_shoutrrr", "Give the channel a name"}
 				}
+				if err := checkRoute(&e.Route, c.Name); err != nil {
+					return err
+				}
+				c.Route = e.Route
 				if e.URL != nil || !known {
 					raw := ""
 					if e.URL != nil {
@@ -405,6 +420,48 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 	s.Audit.Record(r.Context(), c.actor(), "settings.notifications", "settings:notifications", "Notifications: changes saved", audit.NewUndo("settings.restore", prev))
 	s.Hub.Publish("settings", map[string]string{"section": "notifications"})
 	writeJSON(w, 200, publicNotifications(s.Settings, s.Settings.Get().Notifications))
+}
+
+// checkRoute validates a channel's minimum severity and templates.
+func checkRoute(r *settings.Route, channel string) error {
+	if !notify.ValidSeverity(r.MinSeverity) {
+		return &fieldErr{"invalid_severity", "The minimum severity is info, warning or critical"}
+	}
+	r.TitleTemplate, r.BodyTemplate = strings.TrimSpace(r.TitleTemplate), strings.TrimSpace(r.BodyTemplate)
+	for _, src := range []string{r.TitleTemplate, r.BodyTemplate} {
+		if _, err := notify.ParseTemplate(src); err != nil {
+			return &fieldErr{"invalid_template", fmt.Sprintf("The message template of %s is not valid: %s", channel, err.Error())}
+		}
+	}
+	return nil
+}
+
+// notificationsPreview renders a title and body template over a sample
+// outage, so a person sees the message before saving it.
+func (s *Server) notificationsPreview(w http.ResponseWriter, r *http.Request, c *req) {
+	var in struct {
+		Channel       string `json:"channel"` // ntfy | shoutrrr: shoutrrr adds the link to the default body
+		TitleTemplate string `json:"titleTemplate"`
+		BodyTemplate  string `json:"bodyTemplate"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	lang := s.Settings.Get().General.Lang()
+	click := s.Notify.ClickURL(1)
+	if click == "" {
+		click = "https://farranest.home.arpa/#/uptime/1"
+	}
+	out, err := notify.Preview(notify.Templates{Title: strings.TrimSpace(in.TitleTemplate), Body: strings.TrimSpace(in.BodyTemplate)}, notify.Notification{
+		Kind: "down", Severity: notify.SeverityCritical, Monitor: "Paperless-ngx", Status: "down", Click: click,
+		Title:   l10n.Translate(lang, fmt.Sprintf("Down: %s", "Paperless-ngx")),
+		Message: l10n.Translate(lang, "Connection refused: the port is closed"),
+	}, in.Channel == "shoutrrr")
+	if err != nil {
+		writeErr(w, 400, "invalid_template", err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]string{"title": out.Title, "body": out.Message})
 }
 
 func (s *Server) notificationsTest(w http.ResponseWriter, r *http.Request, c *req) {

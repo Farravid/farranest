@@ -155,6 +155,18 @@ type Ntfy struct {
 	Topic        string `json:"topic"`
 	Token        string `json:"token,omitempty"` // sealed
 	ClickBaseURL string `json:"clickBaseUrl"`
+	Route
+}
+
+// Route is what one channel receives and how its messages read.
+type Route struct {
+	// MinSeverity is the lowest severity the channel gets: info, warning or
+	// critical ("" = info, everything).
+	MinSeverity string `json:"minSeverity,omitempty"`
+	// TitleTemplate and BodyTemplate are text/template sources ("" = the
+	// default text). The webhook has no templates: its body is JSON for agents.
+	TitleTemplate string `json:"titleTemplate,omitempty"`
+	BodyTemplate  string `json:"bodyTemplate,omitempty"`
 }
 
 type Webhook struct {
@@ -163,6 +175,7 @@ type Webhook struct {
 	Secret      string `json:"secret,omitempty"` // sealed
 	IncludeLogs bool   `json:"includeLogs"`      // add the container's last log lines to alert.opened
 	LogLines    int    `json:"logLines"`         // 1..200
+	MinSeverity string `json:"minSeverity,omitempty"`
 }
 
 type Heartbeat struct {
@@ -178,6 +191,7 @@ type ShoutrrrConf struct {
 	Name    string `json:"name"`
 	URL     string `json:"url"` // sealed
 	Enabled bool   `json:"enabled"`
+	Route
 }
 
 type Notifications struct {

@@ -263,12 +263,21 @@ export interface UptimeSummary {
   incidentsOpen: number
 }
 
+export type Severity = 'info' | 'warning' | 'critical'
+
+/** What a channel receives and how its messages read; "" keeps the default. */
+export interface NotifyRoute {
+  minSeverity?: Severity | ''
+  titleTemplate?: string
+  bodyTemplate?: string
+}
+
 export interface NotificationSettings {
-  ntfy: { enabled: boolean; server: string; topic: string; hasToken: boolean; token?: string; clickBaseUrl: string }
-  webhook: { enabled: boolean; url: string; hasSecret: boolean; secret?: string; includeLogs?: boolean; logLines?: number }
+  ntfy: { enabled: boolean; server: string; topic: string; hasToken: boolean; token?: string; clickBaseUrl: string } & NotifyRoute
+  webhook: { enabled: boolean; url: string; hasSecret: boolean; secret?: string; includeLogs?: boolean; logLines?: number; minSeverity?: Severity | '' }
   heartbeat: { enabled: boolean; url: string; interval: number }
   // url is only sent when the person types it; the server never returns it.
-  shoutrrr: { id: string; name: string; enabled: boolean; scheme?: string; url?: string }[]
+  shoutrrr: ({ id: string; name: string; enabled: boolean; scheme?: string; url?: string } & NotifyRoute)[]
 }
 
 /** GET /system/new-version: empty unless the check is on in Settings › Outgoing connections. */

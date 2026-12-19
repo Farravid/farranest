@@ -288,3 +288,33 @@ func TestNotificationTestShoutrrr(t *testing.T) {
 		t.Fatalf("url lost after rename: %d", resp.StatusCode)
 	}
 }
+
+func TestNotificationRoutesAndTemplates(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	ntfy := map[string]any{"enabled": true, "server": "https://ntfy.sh", "topic": "t", "minSeverity": "warning", "titleTemplate": "{{.Monitor}} {{.Status}}"}
+	resp, m := c.do("PUT", "/api/v1/settings/notifications", map[string]any{"ntfy": ntfy, "webhook": map[string]any{"enabled": false, "url": "", "minSeverity": "critical"}}, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("save: %d %v", resp.StatusCode, m)
+	}
+	got := m["ntfy"].(map[string]any)
+	if got["minSeverity"] != "warning" || got["titleTemplate"] != "{{.Monitor}} {{.Status}}" || m["webhook"].(map[string]any)["minSeverity"] != "critical" {
+		t.Fatalf("saved: %v", m)
+	}
+	for _, bad := range []map[string]any{
+		{"ntfy": map[string]any{"enabled": true, "server": "https://ntfy.sh", "topic": "t", "minSeverity": "loud"}},
+		{"ntfy": map[string]any{"enabled": true, "server": "https://ntfy.sh", "topic": "t", "bodyTemplate": "{{range .Message}}x{{end}}"}},
+		{"shoutrrr": []map[string]any{{"name": "Chat", "url": "telegram://123456:abc@telegram?chats=42", "enabled": true, "titleTemplate": "{{printf \"%d\" 1}}"}}},
+	} {
+		if resp, m := c.do("PUT", "/api/v1/settings/notifications", bad, true); resp.StatusCode != 400 {
+			t.Errorf("PUT %v: %d %v", bad, resp.StatusCode, m)
+		}
+	}
+	resp, m = c.do("POST", "/api/v1/settings/notifications/preview", map[string]any{"channel": "ntfy", "titleTemplate": "[{{.Severity}}] {{.Monitor}}", "bodyTemplate": ""}, true)
+	if resp.StatusCode != 200 || m["title"] != "[critical] Paperless-ngx" || m["body"] != "Connection refused: the port is closed" {
+		t.Fatalf("preview: %d %v", resp.StatusCode, m)
+	}
+	if resp, m := c.do("POST", "/api/v1/settings/notifications/preview", map[string]any{"titleTemplate": "{{.Nope}}"}, true); resp.StatusCode != 400 {
+		t.Fatalf("broken preview: %d %v", resp.StatusCode, m)
+	}
+}

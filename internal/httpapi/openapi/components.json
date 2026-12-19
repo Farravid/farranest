@@ -1555,6 +1555,18 @@
           },
           "clickBaseUrl": {
             "type": "string"
+          },
+          "minSeverity": {
+            "type": "string",
+            "description": "lowest severity the channel receives: info, warning or critical (\"\" = info)"
+          },
+          "titleTemplate": {
+            "type": "string",
+            "description": "text/template (\"\" = the default title)"
+          },
+          "bodyTemplate": {
+            "type": "string",
+            "description": "text/template (\"\" = the default body)"
           }
         }
       },
@@ -1579,6 +1591,10 @@
           },
           "logLines": {
             "type": "integer"
+          },
+          "minSeverity": {
+            "type": "string",
+            "description": "lowest severity the channel receives: info, warning or critical (\"\" = info)"
           }
         }
       },

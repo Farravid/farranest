@@ -4261,3 +4261,56 @@ a.set-note {
 .presence__changes {
   margin-top: var(--s-4);
 }
+
+/* Settings › Notifications: a channel's message templates beside their preview. */
+.msg-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--s-4);
+  align-items: start;
+}
+.msg-editor__fields {
+  display: grid;
+  gap: var(--s-3);
+}
+.msg-editor textarea {
+  height: auto;
+  min-height: calc(4lh + var(--s-3));
+  resize: vertical;
+}
+.msg-preview {
+  margin: 0;
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  font-size: var(--text-sm);
+}
+.msg-preview figcaption {
+  margin-bottom: var(--s-2);
+  font-size: var(--text-xs);
+  color: var(--text-2);
+}
+.msg-preview p {
+  margin: var(--s-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.msg-row > td {
+  padding: var(--s-3) var(--s-4) var(--s-4);
+  background: var(--surface);
+}
+@media (max-width: 760px) {
+  .msg-editor {
+    grid-template-columns: 1fr;
+  }
+  /* The channels table scrolls sideways on a phone; its options stay in view. */
+  .msg-row > td > * {
+    position: sticky;
+    left: var(--s-4);
+    max-width: calc(100vw - var(--s-12) - var(--s-4));
+  }
+}
+.msg-row__severity {
+  max-width: 420px;
+  margin-bottom: var(--s-4);
+}

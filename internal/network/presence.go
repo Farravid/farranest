@@ -203,7 +203,7 @@ func (s *Service) presenceNotice(ctx context.Context, mac, kind string, gone tim
 		n.Title = fmt.Sprintf("'%s' left the network", label)
 		n.Message = fmt.Sprintf("Not seen for %s. Last IP %s.", uptime.HumanDuration(gone), d.IP)
 	} else {
-		n.Kind, n.Severity, n.Tags = "device_back", notify.SeverityInfo, []string{"white_check_mark", "satellite"}
+		n.Kind, n.Severity, n.RouteSeverity, n.Tags = "device_back", notify.SeverityInfo, notify.SeverityWarning, []string{"white_check_mark", "satellite"}
 		n.Title = fmt.Sprintf("'%s' is back on the network", label)
 		n.Message = fmt.Sprintf("It was away for %s. IP %s.", uptime.HumanDuration(gone), d.IP)
 	}

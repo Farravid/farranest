@@ -58,6 +58,7 @@ import { UpdatesSettingsSection } from './SettingsUpdatePolicy'
 import { ApiAndMcp, McpSnippets } from './SettingsApi'
 import { AiSection } from './AiConnections'
 import { ImportSection } from './SettingsImport'
+import { MessageEditor, SeveritySelect } from './SettingsNotify'
 import { Block, FormSkeleton, Row, SaveFoot, SectionHead, UnitInput, same } from './settingsKit'
 
 type Group = 'personal' | 'monitoring' | 'security' | 'developers'
@@ -503,6 +504,7 @@ function Alerts() {
   const gen = useSettingsSection('general')
   const [d, setD] = useState<NotificationSettings | null>(null)
   const [busy, setBusy] = useState(false)
+  const [openMsg, setOpenMsg] = useState<Set<string>>(new Set())
   useEffect(() => {
     if (q.data && !d) setD(q.data)
   }, [q.data, d])
@@ -626,6 +628,13 @@ function Alerts() {
             <Field label={t('notif.click')} hint={t('set.clickHint')}>
               {(id, h) => <input id={id} aria-describedby={h} className="input mono" placeholder={g.publicUrl || 'https://farranest.home.arpa'} value={d.ntfy.clickBaseUrl} onChange={(e) => setNtfy({ clickBaseUrl: e.target.value })} />}
             </Field>
+            <Field label={t('notif.minSeverity')} hint={t('notif.minSeverityHint')}>
+              {(id, h) => <SeveritySelect id={id} describedBy={h} value={d.ntfy.minSeverity} onChange={(v) => setNtfy({ minSeverity: v })} />}
+            </Field>
+            <details className="form-group span-2" open={!!(d.ntfy.titleTemplate || d.ntfy.bodyTemplate) || undefined}>
+              <summary>{t('notif.message')}</summary>
+              <MessageEditor channel="ntfy" route={d.ntfy} onChange={setNtfy} />
+            </details>
           </div>
         )}
       </Block>
@@ -653,6 +662,9 @@ function Alerts() {
               </Field>
               <Field label={t('notif.secret')} hint={d.webhook.hasSecret ? t('notif.tokenSaved') : t('notif.secretHint')}>
                 {(id, h) => <input id={id} aria-describedby={h} type="password" autoComplete="off" className="input mono" placeholder={d.webhook.hasSecret ? '••••••••' : undefined} value={d.webhook.secret ?? ''} onChange={(e) => setHook({ secret: e.target.value })} />}
+              </Field>
+              <Field label={t('notif.minSeverity')} hint={t('notif.webhookSeverityHint')}>
+                {(id, h) => <SeveritySelect id={id} describedBy={h} value={d.webhook.minSeverity} onChange={(v) => setHook({ minSeverity: v })} />}
               </Field>
             </div>
             <Row label={t('notif.includeLogs')} hint={t('notif.includeLogsHint')}>
@@ -682,43 +694,60 @@ function Alerts() {
                   <th style={{ width: '28%' }}>{t('notif.shoutrrrName')}</th>
                   <th>{t('notif.shoutrrrUrl')}</th>
                   <th style={{ width: 72 }}>{t('set.on')}</th>
-                  <th style={{ width: 120 }} aria-label={t('set.actions')} />
+                  <th style={{ width: 200 }} aria-label={t('set.actions')} />
                 </tr>
               </thead>
               <tbody>
                 {d.shoutrrr.map((c, i) => {
                   const set = (patch: Partial<typeof c>) => setD({ ...d, shoutrrr: d.shoutrrr.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
+                  const key = c.id || `new-${i}`
+                  const editing = openMsg.has(key)
                   return (
-                    <tr key={c.id || `new-${i}`}>
-                      <td>
-                        <input className="input" aria-label={t('notif.shoutrrrName')} placeholder="Telegram" value={c.name} onChange={(e) => set({ name: e.target.value })} />
-                      </td>
-                      <td>
-                        <input
-                          type="password"
-                          autoComplete="off"
-                          className="input mono"
-                          aria-label={t('notif.shoutrrrUrl')}
-                          title={c.id ? t('notif.shoutrrrUrlSaved', { scheme: c.scheme ?? '' }) : t('notif.shoutrrrUrlHint')}
-                          placeholder={c.id ? t('set.savedScheme', { scheme: c.scheme ?? '' }) : 'telegram://token@telegram?chats=…'}
-                          value={c.url ?? ''}
-                          onChange={(e) => set({ url: e.target.value })}
-                        />
-                      </td>
-                      <td>
-                        <Switch checked={c.enabled} onChange={(v) => set({ enabled: v })} label={t('notif.shoutrrrEnable')} />
-                      </td>
-                      <td data-align="end">
-                        <span className="row" style={{ gap: 'var(--s-1)', justifyContent: 'flex-end' }}>
-                          <button type="button" className="btn btn--sm" disabled={!c.id || notifDirty} title={!c.id || notifDirty ? t('notif.shoutrrrSaveFirst') : undefined} onClick={() => test(`shoutrrr:${c.id}`)}>
-                            <Send /> {t('notif.test')}
-                          </button>
-                          <button type="button" className="icon-btn" aria-label={t('set.removeChannel', { name: c.name || t('set.unnamed') })} onClick={() => setD({ ...d, shoutrrr: d.shoutrrr.filter((_, j) => j !== i) })}>
-                            <Trash2 />
-                          </button>
-                        </span>
-                      </td>
-                    </tr>
+                    <Fragment key={key}>
+                      <tr>
+                        <td>
+                          <input className="input" aria-label={t('notif.shoutrrrName')} placeholder="Telegram" value={c.name} onChange={(e) => set({ name: e.target.value })} />
+                        </td>
+                        <td>
+                          <input
+                            type="password"
+                            autoComplete="off"
+                            className="input mono"
+                            aria-label={t('notif.shoutrrrUrl')}
+                            title={c.id ? t('notif.shoutrrrUrlSaved', { scheme: c.scheme ?? '' }) : t('notif.shoutrrrUrlHint')}
+                            placeholder={c.id ? t('set.savedScheme', { scheme: c.scheme ?? '' }) : 'telegram://token@telegram?chats=…'}
+                            value={c.url ?? ''}
+                            onChange={(e) => set({ url: e.target.value })}
+                          />
+                        </td>
+                        <td>
+                          <Switch checked={c.enabled} onChange={(v) => set({ enabled: v })} label={t('notif.shoutrrrEnable')} />
+                        </td>
+                        <td data-align="end">
+                          <span className="row" style={{ gap: 'var(--s-1)', justifyContent: 'flex-end' }}>
+                            <button type="button" className="btn btn--sm" aria-expanded={editing} onClick={() => setOpenMsg((o) => (o.has(key) ? new Set([...o].filter((x) => x !== key)) : new Set([...o, key])))}>
+                              {t('notif.options')}
+                            </button>
+                            <button type="button" className="btn btn--sm" disabled={!c.id || notifDirty} title={!c.id || notifDirty ? t('notif.shoutrrrSaveFirst') : undefined} onClick={() => test(`shoutrrr:${c.id}`)}>
+                              <Send /> {t('notif.test')}
+                            </button>
+                            <button type="button" className="icon-btn" aria-label={t('set.removeChannel', { name: c.name || t('set.unnamed') })} onClick={() => setD({ ...d, shoutrrr: d.shoutrrr.filter((_, j) => j !== i) })}>
+                              <Trash2 />
+                            </button>
+                          </span>
+                        </td>
+                      </tr>
+                      {editing && (
+                        <tr className="msg-row">
+                          <td colSpan={4}>
+                            <Field label={t('notif.minSeverity')} hint={t('notif.minSeverityHint')} className="msg-row__severity">
+                              {(id, h) => <SeveritySelect id={id} describedBy={h} value={c.minSeverity} onChange={(v) => set({ minSeverity: v })} />}
+                            </Field>
+                            <MessageEditor channel="shoutrrr" route={c} onChange={set} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   )
                 })}
               </tbody>
