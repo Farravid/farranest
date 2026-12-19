@@ -46,7 +46,7 @@ docker compose up -d
 
 `docker compose up -d` pulls the published images from `ghcr.io/farravid`. To build them from this checkout instead, run `docker compose up -d --build`.
 
-Open <http://127.0.0.1:8080> on that host (from another computer, use an SSH tunnel: `ssh -L 8080:127.0.0.1:8080 <host>`) and create the admin account. The compose file publishes Farranest on loopback only; put a reverse proxy with HTTPS in front of it to reach it from other machines on your LAN or VPN. Keep a copy of the key (a password manager is fine): stored secrets cannot be read without it. The container runs as user 65532 and reads the file through a bind mount, so that user must own it; `chown` plus `chmod 600` keeps every other user on the host out. After the `chown` you need `sudo` to read it yourself.
+Open <http://127.0.0.1:8080> on that host (from another computer, use an SSH tunnel: `ssh -L 8080:127.0.0.1:8080 <host>`) and follow the setup wizard: create the admin account, press *Test connection* on the Docker step (it counts containers that could become services, not Farranest's own, so a host running nothing else says 0), and add an ntfy topic or skip alerts and AI for now. Finish with *Go to Overview*; the [install guide](https://farravid.github.io/farranest/install/#run-the-hub) explains each step. The compose file publishes Farranest on loopback only; put a reverse proxy with HTTPS in front of it to reach it from other machines on your LAN or VPN. Keep a copy of the key (a password manager is fine): stored secrets cannot be read without it. The container runs as user 65532 and reads the file through a bind mount, so that user must own it; `chown` plus `chmod 600` keeps every other user on the host out. After the `chown` you need `sudo` to read it yourself.
 
 To look around first, run the demo, with simulated data and nothing leaving the container:
 
@@ -65,7 +65,7 @@ On the machine that runs Farranest, from the `farranest` folder:
 sudo sh deploy/agent/install.sh --local
 ```
 
-The script downloads `farranest-agent` from the latest GitHub release, checks its SHA-256 and starts it as a systemd service; it pairs with the hub through a local socket, with no token. To use the agent built into your hub image instead (for example without internet access), copy it out and pass it with `--binary`:
+The script downloads `farranest-agent` from the latest GitHub release, checks its SHA-256 and starts it as a systemd service; it pairs with the hub through a local socket, with no token. If that download fails (no internet access, or no release yet), the script suggests `--from-hub` or `--binary`; on this host use the agent built into your hub image, copied out and passed with `--binary`:
 
 ```sh
 docker compose cp farranest:/usr/local/share/farranest/agents/farranest-agent-linux-amd64 ./farranest-agent
