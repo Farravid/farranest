@@ -108,6 +108,7 @@ func (p *Pilot) Status(ctx context.Context) Status {
 }
 
 func (p *Pilot) hStatus(w http.ResponseWriter, r *http.Request, c caller.Caller) {
+	l10n.Keys(r, "title", "description")
 	writeJSON(w, 200, p.Status(r.Context()))
 }
 
@@ -227,6 +228,7 @@ func (p *Pilot) hPut(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 }
 
 func (p *Pilot) hActions(w http.ResponseWriter, r *http.Request, c caller.Caller) {
+	l10n.Keys(r, "title", "reason", "result", "note")
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	list, err := p.List(r.Context(), q.Get("state"), q.Get("action"), q.Get("origin"), limit)
@@ -264,6 +266,7 @@ func (p *Pilot) hRun(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 }
 
 func (p *Pilot) hDigest(w http.ResponseWriter, r *http.Request, c caller.Caller) {
+	l10n.Keys(r, "text", "title", "reason", "result", "note")
 	writeJSON(w, 200, p.BuildDigest(r.Context(), r.URL.Query().Get("period"), l10n.Lang(r)))
 }
 

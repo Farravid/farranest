@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/l10n"
 )
 
 // Route is one API operation; cmd/farranest mounts them through the API registry.
@@ -92,11 +93,13 @@ func deref(s *string) string {
 }
 
 func (s *Service) hGraph(w http.ResponseWriter, r *http.Request, _ caller.Caller) {
+	l10n.Keys(r, "edges.label", "why", "sources.ref", "impact.text")
 	q := r.URL.Query()
 	writeJSON(w, 200, Filter(s.Graph(), q.Get("layer"), q.Get("zone"), q.Get("q")))
 }
 
 func (s *Service) hNode(w http.ResponseWriter, r *http.Request, _ caller.Caller) {
+	l10n.Keys(r, "edges.label", "why", "sources.ref", "impact.text")
 	d, ok := s.Node(r.Context(), r.PathValue("id"))
 	if !ok {
 		writeErr(w, 404, "not_found", "That node is not on the map")

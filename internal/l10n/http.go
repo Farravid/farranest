@@ -3,9 +3,11 @@ package l10n
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -30,11 +32,63 @@ func Lang(r *http.Request) string {
 	return EN
 }
 
-// Middleware translates the strings of JSON responses and of the JSON in
-// server-sent events to the request's language. Other content passes as is.
+// messageKeys are the JSON keys whose strings are messages the server writes:
+// check and incident messages, update steps, audit and review summaries,
+// errors. The middleware translates the strings under these keys and leaves
+// every other string alone, so names, hosts, paths, notes, labels, logs and
+// whatever a person typed or a machine reported reach the web as they are,
+// even when one happens to equal a catalog message.
+//
+// A key goes here only when every endpoint uses it for server messages.
+// Keys that are a message in one place and data in another ("title",
+// "reason", "description", "label") are asked for by the handler that
+// writes them, with Keys.
+var messageKeys = map[string]bool{
+	"message":     true,
+	"lastMessage": true,
+	"error":       true,
+	"statusText":  true,
+	"diagnosis":   true,
+	"summary":     true,
+	"breaking":    true,
+	"migrations":  true,
+	"autoFrom":    true,
+	"purpose":     true,
+	"when":        true,
+	"toolsNote":   true,
+}
+
+// nameKeys hold names. The server builds some of them as "<machine> · <what>"
+// ("atlas · disk /srv > 90 %"); in those only the parts after the first are
+// translated. A name without that shape is never translated.
+var nameKeys = map[string]bool{"name": true, "monitorName": true}
+
+type keysCtx struct{}
+
+type extraKeys struct{ paths [][]string }
+
+// Keys asks the middleware to translate, in this response, the strings under
+// these JSON keys as well as messageKeys. A key may be a dotted path
+// ("edges.label") that matches the last object keys on the way to the string;
+// arrays don't count. Outside the middleware (MCP, Do) it does nothing.
+func Keys(r *http.Request, keys ...string) {
+	x, ok := r.Context().Value(keysCtx{}).(*extraKeys)
+	if !ok {
+		return
+	}
+	for _, k := range keys {
+		x.paths = append(x.paths, strings.Split(k, "."))
+	}
+}
+
+// Middleware translates the server's messages in JSON responses and in the
+// JSON of server-sent events to the request's language (see messageKeys).
+// Other content passes as is.
 func (c *Catalog) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tw := &writer{ResponseWriter: w, c: c, lang: Lang(r), status: http.StatusOK}
+		x := &extraKeys{}
+		r = r.WithContext(context.WithValue(r.Context(), keysCtx{}, x))
+		tw := &writer{ResponseWriter: w, c: c, lang: Lang(r), status: http.StatusOK, extra: x}
 		next.ServeHTTP(tw, r)
 		tw.finish()
 	})
@@ -54,6 +108,7 @@ type writer struct {
 	mode   int
 	status int
 	buf    bytes.Buffer
+	extra  *extraKeys
 }
 
 func (w *writer) WriteHeader(code int) {
@@ -94,7 +149,7 @@ func (w *writer) Write(p []byte) (int, error) {
 				break
 			}
 			if data, ok := bytes.CutPrefix(line, []byte("data: ")); ok {
-				line = append([]byte("data: "), append(bytes.TrimRight(w.c.translateJSON(w.lang, data), "\n"), '\n')...)
+				line = append([]byte("data: "), append(bytes.TrimRight(w.c.translateJSON(w.lang, data, w.extra), "\n"), '\n')...)
 			}
 			out.Write(line)
 		}
@@ -125,16 +180,16 @@ func (w *writer) finish() {
 	if w.mode != modeJSON {
 		return
 	}
-	body := w.c.translateJSON(w.lang, w.buf.Bytes())
+	body := w.c.translateJSON(w.lang, w.buf.Bytes(), w.extra)
 	w.ResponseWriter.WriteHeader(w.status)
 	w.ResponseWriter.Write(body)
 }
 
-// translateJSON returns the JSON document b with its strings translated;
+// translateJSON returns the JSON document b with its messages translated;
 // b itself when nothing changed or it is not JSON.
-func (c *Catalog) translateJSON(lang string, b []byte) []byte {
+func (c *Catalog) translateJSON(lang string, b []byte, x *extraKeys) []byte {
 	trimmed := bytes.TrimSpace(b)
-	if len(trimmed) == 0 || !strings.ContainsRune(`{["`, rune(trimmed[0])) {
+	if len(trimmed) == 0 || !strings.ContainsRune(`{[`, rune(trimmed[0])) {
 		return b
 	}
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
@@ -143,9 +198,9 @@ func (c *Catalog) translateJSON(lang string, b []byte) []byte {
 	if dec.Decode(&v) != nil || dec.More() {
 		return b
 	}
-	changed := false
-	v = c.walk(lang, v, &changed)
-	if !changed {
+	t := &jsonWalk{c: c, lang: lang, x: x}
+	v = t.walk(v, nil)
+	if !t.changed {
 		return b
 	}
 	var out bytes.Buffer
@@ -155,21 +210,59 @@ func (c *Catalog) translateJSON(lang string, b []byte) []byte {
 	return out.Bytes()
 }
 
-func (c *Catalog) walk(lang string, v any, changed *bool) any {
+type jsonWalk struct {
+	c       *Catalog
+	lang    string
+	x       *extraKeys
+	changed bool
+}
+
+// walk translates the strings of v; path holds the object keys that lead to v.
+func (t *jsonWalk) walk(v any, path []string) any {
 	switch x := v.(type) {
 	case string:
-		if t := c.Translate(lang, x); t != x {
-			*changed = true
-			return t
+		if out := t.translate(x, path); out != x {
+			t.changed = true
+			return out
 		}
 	case []any:
 		for i := range x {
-			x[i] = c.walk(lang, x[i], changed)
+			x[i] = t.walk(x[i], path)
 		}
 	case map[string]any:
 		for k := range x {
-			x[k] = c.walk(lang, x[k], changed)
+			x[k] = t.walk(x[k], append(path[:len(path):len(path)], k))
 		}
 	}
 	return v
+}
+
+func (t *jsonWalk) translate(s string, path []string) string {
+	if len(path) == 0 {
+		return s
+	}
+	key := path[len(path)-1]
+	if messageKeys[key] || t.extra(path) {
+		return t.c.Translate(t.lang, s)
+	}
+	if nameKeys[key] {
+		parts := strings.Split(s, " · ")
+		for i := 1; i < len(parts); i++ {
+			parts[i] = t.c.Translate(t.lang, parts[i])
+		}
+		return strings.Join(parts, " · ")
+	}
+	return s
+}
+
+func (t *jsonWalk) extra(path []string) bool {
+	if t.x == nil {
+		return false
+	}
+	for _, p := range t.x.paths {
+		if len(p) <= len(path) && slices.Equal(p, path[len(path)-len(p):]) {
+			return true
+		}
+	}
+	return false
 }

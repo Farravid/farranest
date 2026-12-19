@@ -1,6 +1,7 @@
 package l10n
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,6 +21,7 @@ func testCatalog(t *testing.T) *Catalog {
 		"Restarted %s":                      "Reiniciado %s",
 		"Restarted %s twice":                "Reiniciado %s dos veces",
 		"Disk at %.1f%%":                    "Disco al %.1f %%",
+		"Check \"%s\" edited":               "Comprobación «%s» editada",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -48,6 +50,9 @@ func TestTranslate(t *testing.T) {
 		{"es", "Restarted web", "Reiniciado web"},
 		{"es", "Disk at 91.5%", "Disco al 91.5 %"},
 		{"es", "Merged; Restarted web · Disk at 3%", "Fusionado; Reiniciado web · Disco al 3 %"},
+		// A quoted argument is a name: copied, not translated.
+		{"es", `Docker no longer has container "Merged"`, `Docker ya no tiene el contenedor "Merged"`},
+		{"es", `Check "Merged" edited`, `Comprobación «Merged» editada`},
 		// Data that is not a message stays as it is.
 		{"es", "merged", "merged"},
 		{"es", "grafana", "grafana"},
@@ -79,14 +84,14 @@ func TestMiddlewareJSON(t *testing.T) {
 	h := c.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Content-Length", "999")
-		w.Write([]byte(`{"title":"Merged","status":"merged","n":12345678901234567890,"items":[{"msg":"Certificate expires in 2 days"}]}` + "\n"))
+		w.Write([]byte(`{"message":"Merged","status":"merged","n":12345678901234567890,"items":[{"summary":"Certificate expires in 2 days"}]}` + "\n"))
 	}))
 	req := httptest.NewRequest("GET", "/api/v1/x", nil)
 	req.AddCookie(&http.Cookie{Name: CookieName, Value: "es"})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	body := rec.Body.String()
-	for _, want := range []string{`"title":"Fusionado"`, `"status":"merged"`, `12345678901234567890`, `"msg":"El certificado caduca en 2 días"`} {
+	for _, want := range []string{`"message":"Fusionado"`, `"status":"merged"`, `12345678901234567890`, `"summary":"El certificado caduca en 2 días"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body %s lacks %s", body, want)
 		}
@@ -100,19 +105,99 @@ func TestMiddlewareSSE(t *testing.T) {
 	c := testCatalog(t)
 	h := c.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Write([]byte("event: update\ndata: {\"step\":\"Merged\"}\n\n"))
+		w.Write([]byte("event: update\ndata: {\"message\":\"Merged\",\"name\":\"Merged\"}\n\n"))
 		w.(http.Flusher).Flush()
 	}))
 	req := httptest.NewRequest("GET", "/api/v1/events", nil)
 	req.Header.Set("Accept-Language", "es-ES,es;q=0.9")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if got := rec.Body.String(); got != "event: update\ndata: {\"step\":\"Fusionado\"}\n\n" {
+	if got := rec.Body.String(); got != "event: update\ndata: {\"message\":\"Fusionado\",\"name\":\"Merged\"}\n\n" {
 		t.Errorf("SSE body = %q", got)
 	}
 	if !rec.Flushed {
 		t.Error("Flush did not reach the client")
 	}
+}
+
+// serveES runs h behind the middleware for a Spanish reader and decodes the answer.
+func serveES(t *testing.T, c *Catalog, h http.HandlerFunc) map[string]any {
+	t.Helper()
+	req := httptest.NewRequest("GET", "/api/v1/x", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: "es"})
+	rec := httptest.NewRecorder()
+	c.Middleware(h).ServeHTTP(rec, req)
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("%v: %s", err, rec.Body)
+	}
+	return out
+}
+
+// What a person typed or a machine reported is never translated, even when
+// it equals a catalog message; the server's own messages still are.
+func TestMiddlewareLeavesDataAlone(t *testing.T) {
+	c := testCatalog(t)
+	out := serveES(t, c, func(w http.ResponseWriter, r *http.Request) {
+		writeTestJSON(w, map[string]any{
+			"name": "Merged", "description": "Merged", "title": "Merged", "notes": "Merged",
+			"tags":        []string{"Merged"},
+			"lastMessage": "Certificate expires in 2 days",
+			"reasons":     map[string]any{"reason": "Merged"},
+		})
+	})
+	for k, want := range map[string]any{
+		"name": "Merged", "description": "Merged", "title": "Merged", "notes": "Merged",
+		"lastMessage": "El certificado caduca en 2 días",
+	} {
+		if out[k] != want {
+			t.Errorf("%s = %v, want %v", k, out[k], want)
+		}
+	}
+	if tags := out["tags"].([]any); tags[0] != "Merged" {
+		t.Errorf("tags = %v", tags)
+	}
+	if r := out["reasons"].(map[string]any)["reason"]; r != "Merged" {
+		t.Errorf("reason without Keys = %v", r)
+	}
+}
+
+func TestMiddlewareKeys(t *testing.T) {
+	c := testCatalog(t)
+	out := serveES(t, c, func(w http.ResponseWriter, r *http.Request) {
+		Keys(r, "title", "edges.label")
+		writeTestJSON(w, map[string]any{
+			"title": "Merged",
+			"edges": []any{map[string]any{"label": "Merged"}},
+			"nodes": []any{map[string]any{"label": "Merged"}},
+		})
+	})
+	if out["title"] != "Fusionado" {
+		t.Errorf("title = %v", out["title"])
+	}
+	if l := out["edges"].([]any)[0].(map[string]any)["label"]; l != "Fusionado" {
+		t.Errorf("edges.label = %v", l)
+	}
+	if l := out["nodes"].([]any)[0].(map[string]any)["label"]; l != "Merged" {
+		t.Errorf("nodes.label = %v, a path the handler did not ask for", l)
+	}
+}
+
+// Names the server builds as "<machine> · <what>" translate after the
+// machine; any other name stays.
+func TestMiddlewareGeneratedNames(t *testing.T) {
+	c := testCatalog(t)
+	out := serveES(t, c, func(w http.ResponseWriter, r *http.Request) {
+		writeTestJSON(w, map[string]any{"name": "Merged · Merged", "monitorName": "Merged"})
+	})
+	if out["name"] != "Merged · Fusionado" || out["monitorName"] != "Merged" {
+		t.Errorf("names = %v", out)
+	}
+}
+
+func writeTestJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
 }
 
 func TestMiddlewareLeavesOtherContent(t *testing.T) {

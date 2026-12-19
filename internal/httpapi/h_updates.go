@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/upd"
 	"github.com/farravid/farranest/internal/updates"
@@ -75,6 +76,7 @@ var updStates = map[string]bool{"": true, updates.StUpToDate: true, updates.StAv
 	updates.StScheduled: true, updates.StInProgress: true, updates.StFailed: true, updates.StPinned: true, updates.StRateLimit: true, updates.StError: true, updates.StDisabled: true}
 
 func (s *Server) updatesList(w http.ResponseWriter, r *http.Request, c *req) {
+	l10n.Keys(r, "strategy.reason")
 	st := r.URL.Query().Get("state")
 	if !updStates[st] {
 		writeErr(w, 400, "bad_state", "state is not an update state")
@@ -313,6 +315,7 @@ func (s *Server) updateFixDiscard(w http.ResponseWriter, r *http.Request, c *req
 }
 
 func (s *Server) widgetUpdates(w http.ResponseWriter, r *http.Request, c *req) {
+	l10n.Keys(r, "strategy.reason")
 	writeJSON(w, 200, s.Updates.Widget(r.Context()))
 }
 

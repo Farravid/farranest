@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/kumaimport"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/settings"
 )
 
@@ -23,6 +24,7 @@ func (s *Server) importRoutes() []Route {
 }
 
 func (s *Server) kumaPreview(w http.ResponseWriter, r *http.Request, c *req) {
+	l10n.Keys(r, "reason")
 	if p, ok := s.kumaPlan(w, r); ok {
 		writeJSON(w, 200, p.Report)
 	}
@@ -107,6 +109,7 @@ func (s *Server) kumaPlan(w http.ResponseWriter, r *http.Request) (kumaimport.Pl
 }
 
 func (s *Server) kumaApply(w http.ResponseWriter, r *http.Request, c *req) {
+	l10n.Keys(r, "reason")
 	p, ok := s.kumaPlan(w, r)
 	if !ok {
 		return

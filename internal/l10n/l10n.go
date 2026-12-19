@@ -9,8 +9,9 @@
 // code, and rows written in Spanish before the server switched to English
 // still come out in the language asked for.
 //
-// The web gets this through Middleware, which rewrites the strings of JSON
-// responses and server-sent events for the request's language. Notices use
+// The web gets this through Middleware, which rewrites the server's messages
+// in JSON responses and server-sent events (never names or other data; see
+// messageKeys) for the request's language. Notices use
 // Translate with the language set in Settings. MCP and the agent protocol
 // stay in English: nothing parses translated text.
 package l10n
@@ -35,9 +36,10 @@ func Supported(lang string) bool { return lang == EN || lang == ES }
 
 // chunk is a piece of a format: literal text, or the argument arg (0-based).
 type chunk struct {
-	lit string
-	arg int // -1 for literal text
-	re  string
+	lit  string
+	arg  int // -1 for literal text
+	re   string
+	verb byte
 }
 
 type side struct {
@@ -53,6 +55,7 @@ type entry struct {
 	sides   [2]side // EN, ES
 	litLen  int
 	numArgs int
+	quoted  map[int]bool // arguments written in quotes: names, never translated
 }
 
 // Catalog translates between English and Spanish messages.
@@ -109,7 +112,7 @@ func parse(format string) ([]chunk, error) {
 		case "f", "g":
 			re = `(-?[0-9.]+)`
 		}
-		out = append(out, chunk{arg: next, re: re})
+		out = append(out, chunk{arg: next, re: re, verb: verb[0]})
 		next++
 	}
 	lit(format[last:])
@@ -169,6 +172,33 @@ func enumLike(s string) bool {
 	return !unicode.IsUpper(r)
 }
 
+// quotedArgs finds the arguments a format puts in quotes (%q, "%s", '%s',
+// «%s»). By convention those are names or values, not nested messages, so
+// they are copied as they are: a service called "MQTT broker" stays so.
+func quotedArgs(sides [2]side) map[int]bool {
+	q := map[int]bool{}
+	for _, sd := range sides {
+		for i, ch := range sd.chunks {
+			if ch.arg < 0 {
+				continue
+			}
+			if ch.verb == 'q' {
+				q[ch.arg] = true
+				continue
+			}
+			if i > 0 && i+1 < len(sd.chunks) {
+				before, after := sd.chunks[i-1].lit, sd.chunks[i+1].lit
+				for _, p := range [][2]string{{`"`, `"`}, {"'", "'"}, {"«", "»"}, {"“", "”"}} {
+					if strings.HasSuffix(before, p[0]) && strings.HasPrefix(after, p[1]) {
+						q[ch.arg] = true
+					}
+				}
+			}
+		}
+	}
+	return q
+}
+
 // NewCatalog builds a catalog from English format → Spanish format.
 func NewCatalog(es map[string]string) (*Catalog, error) {
 	c := &Catalog{exact: map[string]*entry{}, cache: map[string]string{}}
@@ -199,6 +229,7 @@ func NewCatalog(es map[string]string) (*Catalog, error) {
 			}
 		}
 		e.numArgs = len(argSets[0])
+		e.quoted = quotedArgs(e.sides)
 		for _, ch := range e.sides[0].chunks {
 			if ch.arg < 0 {
 				e.litLen += letters(ch.lit)
@@ -277,6 +308,8 @@ func (c *Catalog) translate(lang, s string, depth int) string {
 			for _, ch := range e.sides[to].chunks {
 				if ch.arg < 0 {
 					b.WriteString(ch.lit)
+				} else if e.quoted[ch.arg] {
+					b.WriteString(args[ch.arg])
 				} else {
 					b.WriteString(c.translate(lang, args[ch.arg], depth+1))
 				}

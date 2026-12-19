@@ -18,6 +18,7 @@ import (
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/review"
 )
 
@@ -490,6 +491,7 @@ func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, c *req, fn f
 // --- review ---
 
 func (s *Server) reviewList(w http.ResponseWriter, r *http.Request, c *req) {
+	l10n.Keys(r, "title")
 	list, err := s.Review.List(r.Context(), r.URL.Query().Get("all") == "1")
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
