@@ -493,9 +493,9 @@ confirming, because its services stop before the silence makes it off.
 
 ### Hub ↔ agent channel
 
-- Remote agents open a WebSocket to `/api/v1/agent/ws`; the local agent and the
-  scanner use Unix sockets under `/run/farranest/` (trust by file system
-  permissions).
+- Remote agents open a WebSocket to `/api/v1/agent/ws`; the local agent uses a
+  Unix socket under `/run/farranest/` and the scanner one under
+  `/run/farranest-scanner/` (trust by file system permissions).
 - **Enrollment.** The UI makes a one-time token (24 h) and install commands that
   carry the hub's public key. The agent creates its ed25519 pair and, over the
   network, never connects without the pinned hub key. The token travels in the
@@ -589,9 +589,11 @@ leaving since…", never "cannot leave".
 ICMP). It runs as root inside its container because file capabilities do not
 survive image layers reliably; with only `NET_RAW` and `no-new-privileges`,
 root has no other power. No Docker socket, no database, no volumes except
-`/run/farranest`.
+`farranest-scanner`, a tmpfs volume it shares only with the hub (owner
+65532, group root, mode `2770`, set by the compose file from the first
+start). It does not mount the host's `/run/farranest`.
 
-- It connects to `/run/farranest/scanner.sock` with the same `agentproto`
+- It connects to `/run/farranest-scanner/scanner.sock` with the same `agentproto`
   channel (`Inventory.Role = "scanner"`); its own key lives only in memory.
   `scanner.sock` only accepts that role; agent endpoints refuse it.
 - **Sweep** per subnet: ARP to every address, the kernel neighbor table, ICMP

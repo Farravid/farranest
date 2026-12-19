@@ -29,11 +29,11 @@ The compose file publishes Farranest on `127.0.0.1:8080` only. It starts the hub
 Open `http://127.0.0.1:8080` on the host. From another computer, before you have a proxy, use an SSH tunnel (`ssh -L 8080:127.0.0.1:8080 <host>`) and open the same address. The setup wizard asks for:
 
 1. **An admin account.** Passwords need at least 10 characters.
-2. **Docker.** It is already pointed at the read-only socket proxy (`tcp://socket-proxy:2375`); press *Test connection*, then *Continue*. The test counts the containers that could become services, not Farranest's own, so on a host that runs nothing else it says 0. The services Farranest finds in your containers wait for you under *Overview › Waiting for you*, where you accept or dismiss them.
+2. **Docker.** It is already pointed at the read-only socket proxy (`tcp://socket-proxy:2375`); press *Test connection*, then *Continue*. The test counts the containers that could become services: not Farranest's own, nor containers without a published port, so on a host that runs nothing else it says so. The services Farranest finds in your containers wait for you under *Overview › Waiting for you*, where you accept or dismiss them.
 3. **Alerts.** An ntfy server and topic (your own, or `https://ntfy.sh` with a topic nobody can guess), with a button to send a test. *Skip for now* leaves alerts off; you can add ntfy and other channels later under *Settings → Alerts*.
 4. **AI (optional).** Press *Not now* to skip it, or see [AI](../ai/).
 
-Finish with *Go to Overview*. If you reload the page before that, the wizard starts again from the Docker step; going through it again is safe, and the admin account stays as you created it.
+Finish with *Go to Overview*. If you reload the page before that, the wizard comes back on the step you were on.
 
 Then open *Settings → Alerts* and, under *This server*, fill in **Farranest address**: the URL you and your other machines use to reach Farranest, normally `https://` through your reverse proxy. Alert links, single sign-on and the agent install command use it. Set the time zone there too.
 
@@ -67,22 +67,16 @@ The agent runs natively, so it can see systemd and the journal. It pairs with th
 sudo sh deploy/agent/install.sh --local
 ```
 
-This downloads the agent from the latest GitHub release. If that download fails, the script suggests `--from-hub` or `--binary`; on the hub's own host use `--binary` as below (`--from-hub` is for other machines and needs `--hub`). To install the agent that came with your hub image instead, for example on a host without internet access, copy it out of the container and pass it with `--binary` (use `linux-arm64` on an arm64 host):
+This downloads the agent from the latest GitHub release. If that download fails, the script prints the commands below. To install the agent that came with your hub image instead, for example on a host without internet access, copy it out of the container and pass it with `--binary` (use `linux-arm64` on an arm64 host):
 
 ```sh
 docker compose cp farranest:/usr/local/share/farranest/agents/farranest-agent-linux-amd64 ./farranest-agent
 sudo sh deploy/agent/install.sh --local --binary ./farranest-agent
 ```
 
-Then restart the hub once:
+Until the agent is installed, the hub's log says `local agent socket not available; retrying in the background`: on the first `docker compose up` Docker creates `/run/farranest` owned by root, and the hub keeps trying until `install.sh --local` gives the folder its owner (Farranest) and group (the agent). Nothing to restart.
 
-```sh
-docker compose restart farranest
-```
-
-The hub opens its local sockets in `/run/farranest` when it starts. On the first `docker compose up` that folder did not exist yet, so Docker created it owned by root and the hub could not open them (its log says `local agent socket not available`). `install.sh --local` gives the folder the right owner, and the restart lets the hub use it. You only need this once: after a reboot, systemd creates the folder before Docker starts.
-
-Before the agent connects, *Infrastructure → Machines* already lists the host, named after the hub's container ID and without metrics: Farranest knows it from Docker. Within a minute of the restart the agent connects, the entry takes the host's name and its metrics appear. To choose the name yourself, set `FARRANEST_HOSTNAME` in `docker-compose.yml`.
+Before the agent connects, *Infrastructure → Machines* already lists the host, named after the hub's container ID and without metrics: Farranest knows it from Docker. Within a minute of the install the agent connects, the entry takes the host's name and its metrics appear. To choose the name yourself, set `FARRANEST_HOSTNAME` in `docker-compose.yml`.
 
 ### On another machine
 

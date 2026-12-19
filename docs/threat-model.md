@@ -228,8 +228,9 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   folder `2770` owned by 65532 (Farranest) and group `farranest-agent`. Whoever can open
   the socket is treated as "this host": do not add anyone else to that group.
   In addition, the hub checks who is calling (`SO_PEERCRED`) and rejects root: the native
-  agent never runs as root, and `farranest-scanner` (root without capabilities) shares
-  the folder and its group to reach `scanner.sock`.
+  agent never runs as root, and neither does anything else that should reach that socket.
+  `farranest-scanner` (root without capabilities) does not mount this folder: its
+  `scanner.sock` lives in a tmpfs volume only the hub and the scanner mount.
 - **Closed commands**: the hub can only request `containers.{start,stop,restart,
   logs,stats}`, `units.{status,logs,restart}` and
   `compose.{read,write,restore,forget,up}`. The agent rejects any other
@@ -525,10 +526,7 @@ with effect runs until the person presses "Confirm" (see "AI chat").
 - **Agent local socket**: any non-root process on the host with the group
   `farranest-agent` can present itself as "this host" (root with
   its capabilities too, by switching user). It is the same limit that root already
-  has over the machine; keep that group empty. `farranest-scanner` is in
-  that group because it shares `/run/farranest`: it can delete or replace
-  `agent.sock` (the agent pins the hub's key, so that would only leave it
-  disconnected), though not talk through it. With Docker in `userns-remap` the container's
+  has over the machine; keep that group empty. With Docker in `userns-remap` the container's
   root is not uid 0 and this check does not recognize it.
 - **`CAP_SYS_PTRACE` in the native agent**: needed to see which process
   listens on each port. The `ptrace` call is blocked by a syscall

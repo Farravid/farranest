@@ -36,7 +36,7 @@ The read proxy also answers `GET /containers/{id}/json`, which includes each con
 | Variable | Default | What it does |
 |---|---|---|
 | `FARRANEST_AGENT_SOCKET` | `/run/farranest/agent.sock` | Socket where the agent on the hub's own host pairs by itself. |
-| `FARRANEST_SCANNER_SOCKET` | `/run/farranest/scanner.sock` | Socket where `farranest-scanner` connects. |
+| `FARRANEST_SCANNER_SOCKET` | `/run/farranest-scanner/scanner.sock` | Socket where `farranest-scanner` connects. |
 | `FARRANEST_AGENT_DIST` | `/usr/local/share/farranest/agents` | Agent binaries the hub offers for download when you add a machine. |
 
 ### Updates and AI

@@ -19,7 +19,7 @@ import (
 // so its identity lives in memory and it pairs again over the socket (which
 // the hub trusts through filesystem permissions) after a restart.
 type Scanner struct {
-	Socket   string // FARRANEST_SCANNER_SOCKET, default /run/farranest/scanner.sock
+	Socket   string // FARRANEST_SCANNER_SOCKET, default /run/farranest-scanner/scanner.sock
 	Version  string
 	Hostname string
 	Log      *slog.Logger
@@ -34,7 +34,7 @@ var DefaultConfig = agentproto.ScanConfig{Interval: 300, PingTimeoutMs: 1000}
 
 func (s *Scanner) defaults() {
 	if s.Socket == "" {
-		s.Socket = "/run/farranest/scanner.sock"
+		s.Socket = "/run/farranest-scanner/scanner.sock"
 	}
 	if s.Log == nil {
 		s.Log = slog.Default()

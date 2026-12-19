@@ -76,8 +76,8 @@ func TestHandshakeIsSmallUntilAdmitted(t *testing.T) {
 	}
 }
 
-// farranest-scanner runs as root in its container and shares /run/farranest: the local
-// agent socket must not let it present itself as this host.
+// Root may not use the local agent socket: farranest-scanner runs as root in
+// its container, and the native agent never does.
 func TestLocalSocketRefusesRefusedUID(t *testing.T) {
 	f, _ := newFleet(t)
 	path := filepath.Join(t.TempDir(), "agent.sock")
