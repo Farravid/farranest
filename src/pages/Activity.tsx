@@ -92,7 +92,7 @@ function build(t: T, data: { pilot?: PilotAction[]; runs?: Run[]; updates?: Upda
       link: `/automation/activity/runs/${r.id}`,
       by: runBy(r, t),
       status: RUN_STATUS[r.status],
-      result: (r.dryRun ? `${t('runbook.dry')} · ` : '') + t(`run.${r.status}` as Key),
+      result: (r.dryRun ? `${t('runbook.dry')} · ` : '') + t(r.status === 'succeeded' ? 'ax.res.succeeded' : (`run.${r.status}` as Key)),
     })
   }
   for (const u of data.updates ?? []) {
@@ -104,7 +104,7 @@ function build(t: T, data: { pilot?: PilotAction[]; runs?: Run[]; updates?: Upda
       link: `/containers/runs/${u.id}`,
       by: actorName(u, t),
       status: UPDATE_STATUS[u.state] ?? 'unknown',
-      result: t(`upd.run.${u.state}` as Key),
+      result: t(u.state === 'succeeded' ? 'ax.res.succeeded' : u.state === 'reverted' ? 'ax.res.reverted' : (`upd.run.${u.state}` as Key)),
     })
   }
   for (const e of data.audit ?? []) {

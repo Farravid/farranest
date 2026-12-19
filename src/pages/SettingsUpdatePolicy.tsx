@@ -276,7 +276,7 @@ export function UpdatesSettingsSection() {
       <Block title={t('updset.inPlace')} hint={t('updset.inPlaceHint')} control={<Switch checked={d.inPlace} onChange={(v) => setD({ ...d, inPlace: v })} label={t('updset.inPlace')} />}>
         {d.inPlace && (
           <div className="set-block__body">
-            <div className="callout" data-tone="error">
+            <div className="callout" data-tone="warn">
               <AlertTriangle />
               <span>{t('updset.inPlaceWarn')}</span>
             </div>

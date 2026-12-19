@@ -22,11 +22,12 @@ export type T = (key: Key, vars?: Record<string, string | number>) => string
 
 function makeFmt(lang: Lang) {
   const locale = lang === 'es' ? 'es-ES' : 'en-GB'
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' })
   const nf1 = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
   const nf2 = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const nf0 = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
-  const dtf = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })
+  const nf1f = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  const dtf = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const dtNoYear = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
   const tf = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' })
   const tfs = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   const df = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' })
@@ -47,22 +48,33 @@ function makeFmt(lang: Lang) {
       const diff = (new Date(iso).getTime() - Date.now()) / 1000
       const a = Math.abs(diff)
       if (a < 45) return lang === 'es' ? 'ahora' : 'now'
-      if (a < 3600) return rtf.format(Math.round(diff / 60), 'minute')
-      if (a < 86400) return rtf.format(Math.round(diff / 3600), 'hour')
-      return rtf.format(Math.round(diff / 86400), 'day')
+      // Same units as dur ("7 h", "3 d") so relative and absolute spans read alike.
+      const span =
+        a < 3600 ? `${Math.round(a / 60)} min` : a < 86400 ? `${Math.round(a / 3600)} h` : `${Math.round(a / 86400)} d`
+      if (lang === 'es') return diff < 0 ? `hace ${span}` : `dentro de ${span}`
+      return diff < 0 ? `${span} ago` : `in ${span}`
     },
     since: (iso: string | number | null | undefined) => (iso ? dur(Date.now() - new Date(iso).getTime()) : '—'),
     dur,
-    pct: (v: number | null | undefined, digits = 2) =>
-      v == null ? '—' : `${digits === 2 ? nf2.format(v) : nf1.format(v)} %`,
+    pct: (v: number | null | undefined, digits = 2, fixed = false) =>
+      v == null ? '—' : `${digits === 2 ? nf2.format(v) : (fixed ? nf1f : nf1).format(v)} %`,
     ms: (v: number | null | undefined) => (v == null ? '—' : `${nf0.format(v)} ms`),
     num: (v: number) => nf1.format(v),
+    num2: (v: number) => nf2.format(v),
     int: (v: number) => nf0.format(v),
     dateTime: (iso: string | number) => dtf.format(new Date(iso)),
     time: (iso: string | number, seconds = false) => (seconds ? tfs : tf).format(new Date(iso)),
+    /** Time alone for today, day and time within the year, with the year otherwise. */
+    when(iso: string | number) {
+      const d = new Date(iso)
+      const now = new Date()
+      if (d.toDateString() === now.toDateString()) return tf.format(d)
+      return (d.getFullYear() === now.getFullYear() ? dtNoYear : dtf).format(d)
+    },
     day: (iso: string | number) => df.format(new Date(iso)),
     weekday: (iso: string | number) => wd.format(new Date(iso)),
-    bytes(n: number | null | undefined) {
+    // fixed: always one decimal above bytes, so a column of values lines up.
+    bytes(n: number | null | undefined, fixed = false) {
       if (n == null) return '—'
       const u = ['B', 'KB', 'MB', 'GB', 'TB']
       let i = 0
@@ -71,7 +83,7 @@ function makeFmt(lang: Lang) {
         v /= 1024
         i++
       }
-      return `${v >= 100 || i === 0 ? nf0.format(v) : nf1.format(v)} ${u[i]}`
+      return `${i === 0 ? nf0.format(v) : fixed ? nf1f.format(v) : v >= 100 ? nf0.format(v) : nf1.format(v)} ${u[i]}`
     },
     rate(bps: number | null | undefined) {
       if (bps == null) return '—'

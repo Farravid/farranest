@@ -205,7 +205,11 @@ export function MonitorDetail({ id }: { id: number }) {
               </span>
             </span>
             <span className="mono truncate">{m.type === 'push' ? typeLabel : m.target}</span>
-            {machine && <Link to={`/infrastructure/machines/${machine.id}`}>{machine.name}</Link>}
+            {machine && (
+              <span>
+                <Link to={`/infrastructure/machines/${machine.id}`}>{machine.name}</Link>
+              </span>
+            )}
             {host && (
               <span>
                 {t('monitor.partOf')} <Link to={`/monitors/${host.id}`}>{host.name}</Link>
@@ -321,10 +325,6 @@ export function MonitorDetail({ id }: { id: number }) {
           <dt>{t('monitor.kpi.uptime30')}</dt>
           <dd className="num">{fmt.pct(m.uptime30d)}</dd>
         </div>
-        <div>
-          <dt>{t('monitor.kpi.interval')}</dt>
-          <dd className="num">{fmt.dur(m.interval * 1000)}</dd>
-        </div>
         {certDays != null && (
           <div>
             <dt>{t('monitor.kpi.cert')}</dt>
@@ -408,6 +408,13 @@ export function MonitorDetail({ id }: { id: number }) {
                 </h2>
               </div>
               <table className="table table--compact">
+                <thead>
+                  <tr>
+                    <th>{t('monitors.col.name')}</th>
+                    <th>{t('monitors.col.state')}</th>
+                    <th data-align="end">24 h</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {parts.map((p) => (
                     <tr key={p.id}>
@@ -514,7 +521,7 @@ export function MonitorDetail({ id }: { id: number }) {
                 <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
                   {t('monitor.pushBody')}
                 </p>
-                <div className="code-block">curl -fsS {m.pushUrl}</div>
+                <div className="code-block code-block--wrap">curl -fsS {m.pushUrl}</div>
                 <button className="btn btn--sm" style={{ alignSelf: 'flex-start' }} onClick={() => copy(`curl -fsS ${m.pushUrl}`)}>
                   <Copy /> {t('action.copy')}
                 </button>
@@ -588,13 +595,6 @@ function Diagnosis({ d }: { d: IncidentDiagnosis }) {
 }
 
 /** Incident kinds the server knows; an unknown one shows nothing rather than its key. */
-function kindLabel(t: ReturnType<typeof useI18n>['t'], kind?: string) {
-  if (!kind || kind === 'down' || kind === 'degraded') return ''
-  const key = `kind.${kind}`
-  const s = t(key as Key)
-  return s === key ? '' : s
-}
-
 function duration(i: Incident) {
   return (i.endedAt ? new Date(i.endedAt).getTime() : Date.now()) - new Date(i.startedAt).getTime()
 }
@@ -660,7 +660,6 @@ export function IncidentList({ items, monitors }: { items?: Incident[]; monitors
             <th>{t('monitors.col.state')}</th>
             {showMonitor && <th>{t('incidents.col.what')}</th>}
             <th>{t('incidents.col.reason')}</th>
-            <th className="hide-md">{t('incidents.col.alert')}</th>
             <th data-align="end" className="hide-sm">{t('incidents.col.started')}</th>
             <th data-align="end">
               {t('incidents.col.duration')}
@@ -670,7 +669,6 @@ export function IncidentList({ items, monitors }: { items?: Incident[]; monitors
         <tbody>
           {items.map((i) => {
             const state = i.endedAt ? 'up' : i.status
-            const kind = kindLabel(t, i.kind)
             return (
               <tr key={i.id} data-status={state}>
                 <td>
@@ -691,7 +689,13 @@ export function IncidentList({ items, monitors }: { items?: Incident[]; monitors
                     {i.message}
                   </span>
                   <span className="faint inc-table__meta">
-                    {[kind, i.cause !== 'check' && t(`cause.${i.cause}`)].filter(Boolean).join(' · ')}
+                    {i.cause !== 'check' && t(`cause.${i.cause}`)}
+                    {!i.notified && (
+                      <>
+                        {i.cause !== 'check' && ' · '}
+                        {t('incidents.notNotified')}
+                      </>
+                    )}
                     {i.escalated && (
                       <>
                         {' '}
@@ -703,9 +707,8 @@ export function IncidentList({ items, monitors }: { items?: Incident[]; monitors
                   </span>
                   <IncidentTrail i={i} />
                 </td>
-                <td className="hide-md muted">{i.notified ? t('incidents.notified') : t('incidents.notNotified')}</td>
                 <td className="num hide-sm" title={fmt.dateTime(i.startedAt)}>
-                  {fmt.dateTime(i.startedAt)}
+                  {fmt.when(i.startedAt)}
                 </td>
                 <td className="num" title={fmt.dateTime(i.startedAt)}>{fmt.dur(duration(i))}</td>
               </tr>
@@ -732,7 +735,7 @@ export function Incidents() {
   const chips: [IncidentFilter, Key, number][] = [
     ['open', 'incidents.f.open', open.length],
     ['resolved', 'incidents.f.resolved', (data?.length ?? 0) - open.length],
-    ['all', 'uptime.f.all', data?.length ?? 0],
+    ['all', 'incidents.f.all', data?.length ?? 0],
   ]
   return (
     <div className="page">

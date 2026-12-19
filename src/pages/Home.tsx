@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, LayoutGrid, MessageSquare, MoreHorizontal, Pencil, Plus, Radar, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Activity, AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronDown, LayoutGrid, MessageSquare, MoreHorizontal, Pencil, Plus, Radar, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { ApiError, api } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
@@ -205,6 +205,8 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
   const services = useQuery<Service[]>('/services', 30000)
   const monitors = useQuery<Monitor[]>('/monitors', 30000)
   const why = useMemo(() => new Map((monitors.data ?? []).map((m) => [m.id, m.lastMessage])), [monitors.data])
+  // On a phone a group whose services are all up folds into one line until opened (the CSS hides its cells).
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set())
 
   const groups = useMemo(() => {
     const m = new Map<string, Service[]>()
@@ -280,11 +282,24 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
         />
       ) : (
         <div className="ov-svc">
-          {groups.map(([g, list]) => (
-            <div className="ov-svc__group" key={g} role="group" aria-labelledby={`svc-g-${g}`}>
+          {groups.map(([g, list]) => {
+            const foldable = list.every((s) => s.status === 'up')
+            const folded = foldable && !unfolded.has(g)
+            return (
+            <div className="ov-svc__group" key={g} role="group" aria-labelledby={`svc-g-${g}`} data-folded={folded || undefined}>
               <div className="ov-svc__label">
                 <span id={`svc-g-${g}`}>{g}</span>
-                <span className="num faint">{list.length}</span>
+                <span className="num faint ov-svc__count">{list.length}</span>
+                {foldable && (
+                  <button
+                    type="button"
+                    className="ov-svc__fold"
+                    aria-expanded={!folded}
+                    onClick={() => setUnfolded((u) => new Set(folded ? [...u, g] : [...u].filter((x) => x !== g)))}
+                  >
+                    {t('ov.svcAllUp', { n: list.length })} <ChevronDown size={14} aria-hidden="true" />
+                  </button>
+                )}
               </div>
               <ul className="ov-svc__cells">
                 {list.map((s) => {
@@ -340,7 +355,8 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
                 })}
               </ul>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
       <ArchivedServices onError={fail} />

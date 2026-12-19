@@ -27,6 +27,8 @@
   --maint: #3e58a6;
   --unknown: #58625a;
   --ok-soft: rgb(42 115 48 / 0.1);
+  /* Healthy cells in strips and heartbeats: quieter than --ok, still 3:1 against --surface. */
+  --ok-quiet: color-mix(in oklch, var(--ok) 65%, var(--surface-3));
   --warn-soft: rgb(131 86 0 / 0.1);
   --down-soft: rgb(179 38 30 / 0.09);
   --unknown-soft: rgb(88 98 90 / 0.1);
@@ -63,6 +65,7 @@
   --maint: #a0b3ff;
   --unknown: #8a9588;
   --ok-soft: rgb(108 203 116 / 0.12);
+  --ok-quiet: color-mix(in oklch, var(--ok) 45%, var(--surface-3));
   --warn-soft: rgb(226 176 74 / 0.12);
   --down-soft: rgb(255 115 102 / 0.13);
   --unknown-soft: rgb(138 149 136 / 0.14);

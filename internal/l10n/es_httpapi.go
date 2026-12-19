@@ -233,7 +233,7 @@ func init() {
 		"User %s created (%s)":                                               "Usuario %s creado (%s)",
 		"User %s deleted":                                                    "Usuario %s borrado",
 		"Valid permissions: read, logs, restart, update, destructive, admin": "Permisos válidos: read, logs, restart, update, destructive, admin",
-		"Weather widget: changes saved":                                      "Widget del tiempo: cambios guardados",
+		"Weather settings: changes saved":                                    "Ajustes del tiempo: cambios guardados",
 		"With their card and monitors: %s.":                                  "Con su tarjeta y sus monitores: %s.",
 		"With their card and monitors: %s. No HTTP check for these, because their port is not a web one or is published only on the host's loopback (127.0.0.1 or ::1), which Farranest cannot reach from its container (the container's monitor watches them): %s.": "Con su tarjeta y sus monitores: %s. Sin comprobación HTTP, porque su puerto no es de una web o solo está publicado en el loopback del host (127.0.0.1 o ::1), adonde Farranest no llega desde su contenedor (los vigila el monitor del contenedor): %s.",
 		"Wrong username or password":                  "Usuario o contraseña incorrectos",

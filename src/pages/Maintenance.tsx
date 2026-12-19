@@ -27,10 +27,11 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
   const nameOf = (id: number) => monitors.data?.find((m) => m.id === id)?.name ?? `#${id}`
 
   const cancel = async (w: Window) => {
+    const series = w.recurrence !== 'none'
     const ok = await confirm({
       title: t('maint.cancelTitle', { name: w.name }),
-      body: w.active ? t('maint.cancelActiveBody') : t('maint.cancelBody'),
-      action: t('maint.cancel'),
+      body: series ? t('maint.deleteScheduleBody') : w.active ? t('maint.cancelActiveBody') : t('maint.cancelBody'),
+      action: series ? t('maint.deleteSchedule') : t('maint.cancel'),
       danger: true,
     })
     if (!ok) return
@@ -122,8 +123,8 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
                     </td>
                     <td className="mon-table__menu">
                       {canManage && (
-                        <button className="btn btn--sm btn--ghost" onClick={() => cancel(w)} aria-label={t('maint.cancel')}>
-                          <Trash2 /> <span className="hide-md">{t('maint.cancel')}</span>
+                        <button className="btn btn--sm btn--ghost" onClick={() => cancel(w)} aria-label={w.recurrence !== 'none' ? t('maint.deleteSchedule') : t('maint.cancel')}>
+                          <Trash2 /> <span className="hide-md">{w.recurrence !== 'none' ? t('maint.deleteSchedule') : t('maint.cancel')}</span>
                         </button>
                       )}
                     </td>

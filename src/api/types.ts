@@ -169,7 +169,7 @@ export interface HistoryPoint {
   status: Status
 }
 export interface History {
-  resolution: '1m' | '15m' | '1h' | '1d'
+  resolution: '5m' | '15m' | '1h' | '1d'
   points: HistoryPoint[]
 }
 

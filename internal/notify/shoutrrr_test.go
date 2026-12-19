@@ -134,7 +134,7 @@ func TestDestinationsHideShoutrrrSecrets(t *testing.T) {
 	})
 	d := NewDispatcher(set, outbound.New(), false, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	dests := d.destinations()
-	if len(dests) != 1 || dests[0].Destination != "telegram" {
+	if len(dests) != 1 || dests[0].Destination != "api.telegram.org" {
 		t.Fatalf("destinations = %+v", dests)
 	}
 	for _, x := range dests {

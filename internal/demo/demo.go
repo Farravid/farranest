@@ -436,7 +436,7 @@ func Prober() uptime.Prober {
 		case "tcp":
 			o.Message = "The port accepts connections"
 		case "dns":
-			o.Message = "Resolves to 192.168.1.10"
+			o.Message = "Resolves to 192.0.2.10"
 		}
 		switch p.behaviour {
 		case "degraded":

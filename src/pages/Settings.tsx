@@ -48,6 +48,7 @@ import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, Forbidden, PageHeader, Segmented, Skeleton, Switch } from '../components/ui'
 import { useI18n, type Key, type Lang, type T } from '../i18n'
 import { actorName } from '../lib/actor'
+import { subnetOf } from '../lib/cidr'
 import { Link } from '../lib/router'
 import { applyTheme, getThemePref, type ThemePref } from '../lib/theme'
 import { useSession } from '../session'
@@ -111,13 +112,19 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
             if (!items.length) return null
             return (
               <div key={g} className="settings-nav__group">
-                <h2 className="settings-nav__label">{t(`settings.group.${g}`)}</h2>
-                {items.map((s) => (
-                  <Link key={s.id} to={`/settings/${s.id}`} aria-current={s.id === cur.id ? 'page' : undefined}>
-                    <s.icon />
-                    {t(s.key)}
-                  </Link>
-                ))}
+                <p id={`settings-group-${g}`} className="settings-nav__label">
+                  {t(`settings.group.${g}`)}
+                </p>
+                <ul className="settings-nav__list" aria-labelledby={`settings-group-${g}`}>
+                  {items.map((s) => (
+                    <li key={s.id}>
+                      <Link to={`/settings/${s.id}`} aria-current={s.id === cur.id ? 'page' : undefined}>
+                        <s.icon />
+                        {t(s.key)}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )
           })}
@@ -699,8 +706,8 @@ function Alerts() {
                       </td>
                       <td data-align="end">
                         <span className="row" style={{ gap: 'var(--s-1)', justifyContent: 'flex-end' }}>
-                          <button type="button" className="btn btn--sm btn--ghost" disabled={!c.id || notifDirty} title={!c.id || notifDirty ? t('notif.shoutrrrSaveFirst') : undefined} onClick={() => test(`shoutrrr:${c.id}`)}>
-                            {t('notif.test')}
+                          <button type="button" className="btn btn--sm" disabled={!c.id || notifDirty} title={!c.id || notifDirty ? t('notif.shoutrrrSaveFirst') : undefined} onClick={() => test(`shoutrrr:${c.id}`)}>
+                            <Send /> {t('notif.test')}
                           </button>
                           <button type="button" className="icon-btn" aria-label={t('set.removeChannel', { name: c.name || t('set.unnamed') })} onClick={() => setD({ ...d, shoutrrr: d.shoutrrr.filter((_, j) => j !== i) })}>
                             <Trash2 />
@@ -795,14 +802,14 @@ function Discovery() {
     <>
       <SectionHead
         title={t('settings.discovery')}
-        intro={t('set.discoveryIntro')}
+        intro={`${t('set.discoveryIntro')} ${t('set.autosave')}.`}
         actions={
           <button className="btn btn--sm" onClick={scan} disabled={scanning} aria-busy={scanning}>
             <Radar /> {t('discovery.scanNow')}
           </button>
         }
       />
-      <Block title={t('set.containersAndUnits')} hint={t('set.autosave')}>
+      <Block title={t('set.containersAndUnits')}>
         {table((p) => !isProxy(p))}
       </Block>
       <Block title={t('discovery.proxies')} hint={t('discovery.proxiesIntro')}>
@@ -970,7 +977,7 @@ function Scanner() {
             hint={detected.length ? t('netset.subnetsAuto', { list: detected.map((i) => `${i.cidr} (${i.name})`).join(', ') }) : t('netset.subnetsHint')}
           >
             {(fid, h) => (
-              <textarea id={fid} aria-describedby={h} aria-invalid={!!err.subnets || undefined} className="textarea mono" rows={3} placeholder={detected.map((i) => i.cidr).join('\n') || '192.0.2.0/24'} value={d.subnetsText} onChange={(e) => setD({ ...d, subnetsText: e.target.value })} />
+              <textarea id={fid} aria-describedby={h} aria-invalid={!!err.subnets || undefined} className="textarea mono" rows={3} placeholder={detected.map((i) => subnetOf(i.cidr)).join('\n') || '192.0.2.0/24'} value={d.subnetsText} onChange={(e) => setD({ ...d, subnetsText: e.target.value })} />
             )}
           </Field>
           <Field label={t('set.scanEvery')} hint={t('set.scanEveryHint')} error={err.interval}>
@@ -1152,6 +1159,8 @@ function Users() {
     }
   }
 
+  // The role already says what a viewer can do; scopes only earn a column when someone differs.
+  const customScopes = (users.data ?? []).some((u) => u.role !== 'admin' && (u.scopes ?? ['read']).join() !== 'read')
   return (
     <Block
       title={t('access.users')}
@@ -1206,7 +1215,7 @@ function Users() {
               <tr>
                 <th>{t('access.user')}</th>
                 <th>{t('access.role')}</th>
-                <th>{t('apikeys.scopes')}</th>
+                {customScopes && <th>{t('apikeys.scopes')}</th>}
                 <th>{t('set.twoStep')}</th>
                 <th aria-label={t('set.actions')} />
               </tr>
@@ -1219,7 +1228,7 @@ function Users() {
                     {u.id === me.id && <span className="badge badge--accent set-tag">{t('set.you')}</span>}
                   </td>
                   <td>{u.role === 'admin' ? t('role.admin') : t('role.viewer')}</td>
-                  <td>{u.role === 'admin' ? <span className="faint">{t('set.allScopes')}</span> : <ScopeList scopes={u.scopes ?? ['read']} />}</td>
+                  {customScopes && <td>{u.role === 'admin' ? <span className="faint">{t('set.allScopes')}</span> : <ScopeList scopes={u.scopes ?? ['read']} />}</td>}
                   <td>{u.totp ? t('common.on') : <span className="faint">{t('common.off')}</span>}</td>
                   <td data-align="end">
                     {u.id !== me.id && (
@@ -1232,7 +1241,7 @@ function Users() {
               ))}
               {!users.data && (
                 <tr>
-                  <td colSpan={5}>
+                  <td colSpan={customScopes ? 5 : 4}>
                     <Skeleton />
                   </td>
                 </tr>
@@ -1313,11 +1322,13 @@ function OutboundSection() {
   const [showChecks, setShowChecks] = useState(false)
   const own = (q.data ?? []).filter((o) => !o.id.startsWith('uptime:'))
   const checks = (q.data ?? []).filter((o) => o.id.startsWith('uptime:'))
+  const viaProxy = (q.data ?? []).some((o) => o.proxy)
+  const cols = viaProxy ? 5 : 4
   const row = (o: Outbound) => (
     <tr key={o.id}>
       <td className="mono">{o.destination}</td>
       <td>{o.purpose}</td>
-      <td className="mono">{o.proxy ? t('outbound.viaProxy', { p: o.proxy }) : t('outbound.direct')}</td>
+      {viaProxy && <td className="mono">{o.proxy ? t('outbound.viaProxy', { p: o.proxy }) : t('outbound.direct')}</td>}
       <td>
         {o.blockedByAirgap && o.enabled ? (
           <span className="badge" data-status="paused">
@@ -1361,7 +1372,7 @@ function OutboundSection() {
                 <tr>
                   <th>{t('outbound.dest')}</th>
                   <th>{t('outbound.purpose')}</th>
-                  <th>{t('outbound.route')}</th>
+                  {viaProxy && <th>{t('outbound.route')}</th>}
                   <th>{t('outbound.state')}</th>
                   <th data-align="end">{t('outbound.last')}</th>
                 </tr>
@@ -1371,7 +1382,7 @@ function OutboundSection() {
                 {checks.length > 0 && (
                   <Fragment>
                     <tr className="table__group">
-                      <td colSpan={5}>
+                      <td colSpan={cols}>
                         <button type="button" className="ax-expand" aria-expanded={showChecks} onClick={() => setShowChecks((v) => !v)}>
                           <ChevronRight size={14} aria-hidden="true" />
                           {t('outbound.checks')} <span className="ctr-group-count">{checks.length}</span>
@@ -1384,7 +1395,7 @@ function OutboundSection() {
                 {!q.data &&
                   [0, 1, 2].map((i) => (
                     <tr key={i}>
-                      <td colSpan={5}>
+                      <td colSpan={cols}>
                         <Skeleton />
                       </td>
                     </tr>
@@ -1429,7 +1440,19 @@ function Audit() {
       toast({ text: err instanceof ApiError && err.code === 'superseded' ? err.message : t('toast.undoFailed'), tone: 'error' })
     }
   }
-  const rows = (q.data ?? []).filter((e) => who === 'all' || whoOf(e) === who)
+  // Day bands, and a run of identical non-undoable entries (a login every few
+  // minutes) folds into one row with a count.
+  const rows = useMemo(() => {
+    const out: { e: AuditEntry; n: number; day: string }[] = []
+    for (const e of q.data ?? []) {
+      if (who !== 'all' && whoOf(e) !== who) continue
+      const day = new Date(e.at).toDateString()
+      const last = out[out.length - 1]
+      if (last && last.day === day && !e.undoable && !last.e.undoable && last.e.actor === e.actor && last.e.summary === e.summary) last.n++
+      else out.push({ e, n: 1, day })
+    }
+    return out
+  }, [q.data, who])
   const whoLabel: Record<Who, string> = { all: t('set.whoAll'), user: t('set.whoPeople'), apikey: t('set.whoKeys'), system: t('set.whoFarranest') }
   return (
     <>
@@ -1455,22 +1478,31 @@ function Audit() {
             <table className="table table--compact">
               <thead>
                 <tr>
-                  <th style={{ width: 168 }}>{t('set.when')}</th>
+                  <th style={{ width: 88 }}>{t('set.when')}</th>
                   <th style={{ width: 160 }}>{t('set.who')}</th>
                   <th>{t('set.what')}</th>
                   <th aria-label={t('set.actions')} style={{ width: 96 }} />
                 </tr>
               </thead>
               <tbody>
-                {rows.map((e) => (
-                  <tr key={e.id} data-undone={e.undoneAt ? '' : undefined}>
-                    <td className="mono set-when">{fmt.dateTime(e.at)}</td>
+                {rows.map(({ e, n, day }, i) => (
+                  <Fragment key={e.id}>
+                    {(i === 0 || rows[i - 1].day !== day) && (
+                      <tr className="table__group">
+                        <td colSpan={4}>
+                          {fmt.weekday(e.at)} {fmt.day(e.at)}
+                        </td>
+                      </tr>
+                    )}
+                  <tr data-undone={e.undoneAt ? '' : undefined}>
+                    <td className="mono set-when">{fmt.time(e.at)}</td>
                     <td className="truncate">
                       {actorName(e, t)}
                       {whoOf(e) === 'apikey' && <span className="faint"> · {t('audit.viaKey')}</span>}
                     </td>
                     <td title={e.action}>
                       <span className="set-audit__what">{e.summary}</span>
+                      {n > 1 && <span className="faint"> · ×{n}</span>}
                       {e.undoneAt && <span className="faint"> · {t('audit.undone', { when: fmt.rel(e.undoneAt) })}</span>}
                     </td>
                     <td data-align="end">
@@ -1481,6 +1513,7 @@ function Audit() {
                       )}
                     </td>
                   </tr>
+                  </Fragment>
                 ))}
                 {!q.data &&
                   [0, 1, 2, 3].map((i) => (

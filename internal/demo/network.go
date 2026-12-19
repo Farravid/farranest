@@ -12,7 +12,7 @@ import (
 	"github.com/farravid/farranest/internal/network"
 )
 
-// Phase 4 demo: a home LAN on 192.168.1.0/24 as farranest-scanner would report it.
+// Phase 4 demo: a home LAN on 192.0.2.0/24 as farranest-scanner would report it.
 // Vendors are what the bundled OUI database returns for those prefixes.
 
 type demoDevice struct {
@@ -27,44 +27,44 @@ type demoDevice struct {
 }
 
 var lan = []demoDevice{
-	{mac: "3c:a6:2f:41:8e:10", ip: "192.168.1.1", vendor: "AVM Audiovisuelles Marketing und Computersysteme GmbH", dns: "fritz.box", ageDays: 420, online: true, known: true, group: catalog.Network, name: "Router"},
-	{mac: "74:83:c2:1a:22:01", ip: "192.168.1.2", vendor: "Ubiquiti Inc", mdns: "u6-lite-living-room.local", ageDays: 410, online: true, known: true, group: catalog.Network},
-	{mac: "74:83:c2:1a:22:02", ip: "192.168.1.3", vendor: "Ubiquiti Inc", mdns: "usw-lite-8.local", ageDays: 410, online: true, known: true, group: catalog.Network, name: "Rack switch"},
-	{mac: "9c:6b:00:31:5a:10", ip: "192.168.1.10", vendor: "ASRock Incorporation", mdns: "atlas.local", dns: "atlas.home.arpa", ageDays: 300, online: true, known: true, group: "Servers", notes: "Farranest host"},
-	{mac: "00:11:32:9a:bc:01", ip: "192.168.1.11", vendor: "Synology Incorporated", mdns: "nas.local", netbios: "NAS", ageDays: 400, online: true, known: true, group: "Servers"},
-	{mac: "d8:3a:dd:44:10:07", ip: "192.168.1.12", vendor: "Raspberry Pi Trading Ltd", mdns: "pi-dns.local", ageDays: 380, online: true, known: true, group: "Servers", oldIP: "192.168.1.120"},
-	{mac: "b8:27:eb:5c:21:9e", ip: "192.168.1.13", vendor: "Raspberry Pi Foundation", mdns: "pi-zigbee.local", ageDays: 370, online: true, known: true, group: catalog.Home},
-	{mac: "04:42:1a:88:3d:20", ip: "192.168.1.20", vendor: "ASUSTek COMPUTER INC.", netbios: "TOWER", dns: "tower.home.arpa", ageDays: 360, online: false, known: true, group: "Computers"},
-	{mac: "a4:c3:f0:62:91:aa", ip: "192.168.1.21", vendor: "Intel Corporate", mdns: "sam-laptop.local", ageDays: 90, online: true, known: true, group: "Computers", oldIP: "192.168.1.143"},
-	{mac: "48:a6:b8:0e:71:30", ip: "192.168.1.30", vendor: "Sonos, Inc.", mdns: "Sonos-Living-Room.local", ageDays: 330, online: true, known: true, group: catalog.Media, name: "Living room Sonos"},
-	{mac: "48:a6:b8:0e:71:31", ip: "192.168.1.31", vendor: "Sonos, Inc.", mdns: "Sonos-Kitchen.local", ageDays: 330, online: true, known: true, group: catalog.Media, name: "Kitchen Sonos"},
-	{mac: "00:17:88:7b:1c:40", ip: "192.168.1.40", vendor: "Signify Netherlands B.V.", mdns: "Philips-hue.local", ageDays: 390, online: true, known: true, group: catalog.Home, name: "Hue bridge"},
-	{mac: "e8:db:84:12:30:41", ip: "192.168.1.41", vendor: "Allterco Robotics EOOD", mdns: "shellyplug-s-1230.local", ageDays: 210, online: true, known: true, group: catalog.Home, name: "Washing machine plug"},
-	{mac: "e8:db:84:12:30:42", ip: "192.168.1.42", vendor: "Allterco Robotics EOOD", mdns: "shelly1pm-3042.local", ageDays: 210, online: true, known: true, group: catalog.Home, name: "Hallway light"},
-	{mac: "e8:db:84:12:30:43", ip: "192.168.1.43", vendor: "Allterco Robotics EOOD", mdns: "shellyplus2pm-3043.local", ageDays: 150, online: true, known: true, group: catalog.Home, name: "Bedroom blind"},
-	{mac: "24:0a:c4:aa:01:45", ip: "192.168.1.45", vendor: "Espressif Inc.", mdns: "sensor-living-room.local", ageDays: 260, online: true, known: true, group: catalog.Home},
-	{mac: "24:0a:c4:aa:01:46", ip: "192.168.1.46", vendor: "Espressif Inc.", mdns: "sensor-terrace.local", ageDays: 255, online: true, known: true, group: catalog.Home},
-	{mac: "a4:cf:12:3b:77:47", ip: "192.168.1.47", vendor: "Espressif Inc.", mdns: "nspanel-kitchen.local", ageDays: 120, online: true, known: true, group: catalog.Home},
-	{mac: "a4:cf:12:3b:77:48", ip: "192.168.1.48", vendor: "Espressif Inc.", ageDays: 95, online: true, known: true, group: catalog.Home, name: "Power meter"},
-	{mac: "64:cb:e9:5d:02:50", ip: "192.168.1.50", vendor: "LG Innotek", dns: "lgwebostv.home.arpa", ageDays: 340, online: true, known: true, group: catalog.Media, name: "Living room TV"},
-	{mac: "f4:f5:d8:6e:90:51", ip: "192.168.1.51", vendor: "Google, Inc.", mdns: "Chromecast-Bedroom.local", ageDays: 300, online: false, known: true, group: catalog.Media},
-	{mac: "00:80:77:c1:22:60", ip: "192.168.1.60", vendor: "Brother Industries, LTD.", mdns: "BRW008077C12260.local", netbios: "BRW008077C12260", ageDays: 400, online: true, known: true, group: "Office", name: "Printer"},
-	{mac: "b0:4a:39:20:5e:70", ip: "192.168.1.70", vendor: "Beijing Roborock Technology Co., Ltd.", ageDays: 180, online: true, known: true, group: catalog.Home, name: "Robot vacuum"},
-	{mac: "ec:71:db:0a:b2:80", ip: "192.168.1.80", vendor: "Reolink Innovation Limited", mdns: "reolink-door.local", ageDays: 160, online: true, known: true, group: catalog.Security, name: "Doorbell"},
-	{mac: "98:b6:e9:34:51:90", ip: "192.168.1.90", vendor: "Nintendo Co.,Ltd", ageDays: 230, online: false, known: true, group: catalog.Media, name: "Switch"},
-	{mac: "f0:18:98:7a:44:91", ip: "192.168.1.91", vendor: "Apple, Inc.", mdns: "Sams-iPad.local", ageDays: 280, online: true, known: true, group: "Phones"},
-	{mac: "2a:1f:5c:90:6e:01", ip: "192.168.1.101", random: true, mdns: "Sams-iPhone.local", ageDays: 200, online: true, known: true, group: "Phones"},
-	{mac: "da:7e:31:02:c8:02", ip: "192.168.1.102", random: true, dns: "galaxy-s24.home.arpa", ageDays: 140, online: true, known: true, group: "Phones", name: "Alex's phone"},
-	{mac: "ee:42:9b:57:10:03", ip: "192.168.1.103", random: true, mdns: "iPhone.local", ageDays: 60, online: false, known: true, group: "Phones", name: "Robin's phone"},
-	{mac: "6e:2d:a0:13:f7:04", ip: "192.168.1.104", random: true, ageDays: 25, online: true, known: true, group: "Phones", name: "Watch"},
-	{mac: "d4:a6:51:33:09:a1", ip: "192.168.1.161", vendor: "Tuya Smart Inc.", ageDays: 3, online: true, known: false, notes: ""},
-	{mac: "5a:9c:21:e0:44:b2", ip: "192.168.1.178", random: true, dns: "pixel-8.home.arpa", ageDays: 5, online: false, known: false, muted: true, notes: "Guest phone; alerts muted"},
-	{mac: "a0:20:a6:11:2c:93", ip: "192.168.1.93", vendor: "Espressif Inc.", mdns: "esp-aquarium.local", ageDays: 45, online: true, known: true, group: catalog.Home, name: "Aquarium"},
-	{mac: "28:6c:07:0b:3a:94", ip: "192.168.1.94", vendor: "XIAOMI Electronics,CO.,LTD", ageDays: 70, online: true, known: true, group: catalog.Home, name: "Air purifier"},
+	{mac: "3c:a6:2f:41:8e:10", ip: "192.0.2.1", vendor: "AVM Audiovisuelles Marketing und Computersysteme GmbH", dns: "fritz.box", ageDays: 420, online: true, known: true, group: catalog.Network, name: "Router"},
+	{mac: "74:83:c2:1a:22:01", ip: "192.0.2.2", vendor: "Ubiquiti Inc", mdns: "u6-lite-living-room.local", ageDays: 410, online: true, known: true, group: catalog.Network},
+	{mac: "74:83:c2:1a:22:02", ip: "192.0.2.3", vendor: "Ubiquiti Inc", mdns: "usw-lite-8.local", ageDays: 410, online: true, known: true, group: catalog.Network, name: "Rack switch"},
+	{mac: "9c:6b:00:31:5a:10", ip: "192.0.2.10", vendor: "ASRock Incorporation", mdns: "atlas.local", dns: "atlas.home.arpa", ageDays: 300, online: true, known: true, group: "Servers", notes: "Farranest host"},
+	{mac: "00:11:32:9a:bc:01", ip: "192.0.2.11", vendor: "Synology Incorporated", mdns: "nas.local", netbios: "NAS", ageDays: 400, online: true, known: true, group: "Servers"},
+	{mac: "d8:3a:dd:44:10:07", ip: "192.0.2.12", vendor: "Raspberry Pi Trading Ltd", mdns: "pi-dns.local", ageDays: 380, online: true, known: true, group: "Servers", oldIP: "192.0.2.120"},
+	{mac: "b8:27:eb:5c:21:9e", ip: "192.0.2.13", vendor: "Raspberry Pi Foundation", mdns: "pi-zigbee.local", ageDays: 370, online: true, known: true, group: catalog.Home},
+	{mac: "04:42:1a:88:3d:20", ip: "192.0.2.20", vendor: "ASUSTek COMPUTER INC.", netbios: "TOWER", dns: "tower.home.arpa", ageDays: 360, online: false, known: true, group: "Computers"},
+	{mac: "a4:c3:f0:62:91:aa", ip: "192.0.2.21", vendor: "Intel Corporate", mdns: "sam-laptop.local", ageDays: 90, online: true, known: true, group: "Computers", oldIP: "192.0.2.143"},
+	{mac: "48:a6:b8:0e:71:30", ip: "192.0.2.30", vendor: "Sonos, Inc.", mdns: "Sonos-Living-Room.local", ageDays: 330, online: true, known: true, group: catalog.Media, name: "Living room Sonos"},
+	{mac: "48:a6:b8:0e:71:31", ip: "192.0.2.31", vendor: "Sonos, Inc.", mdns: "Sonos-Kitchen.local", ageDays: 330, online: true, known: true, group: catalog.Media, name: "Kitchen Sonos"},
+	{mac: "00:17:88:7b:1c:40", ip: "192.0.2.40", vendor: "Signify Netherlands B.V.", mdns: "Philips-hue.local", ageDays: 390, online: true, known: true, group: catalog.Home, name: "Hue bridge"},
+	{mac: "e8:db:84:12:30:41", ip: "192.0.2.41", vendor: "Allterco Robotics EOOD", mdns: "shellyplug-s-1230.local", ageDays: 210, online: true, known: true, group: catalog.Home, name: "Washing machine plug"},
+	{mac: "e8:db:84:12:30:42", ip: "192.0.2.42", vendor: "Allterco Robotics EOOD", mdns: "shelly1pm-3042.local", ageDays: 210, online: true, known: true, group: catalog.Home, name: "Hallway light"},
+	{mac: "e8:db:84:12:30:43", ip: "192.0.2.43", vendor: "Allterco Robotics EOOD", mdns: "shellyplus2pm-3043.local", ageDays: 150, online: true, known: true, group: catalog.Home, name: "Bedroom blind"},
+	{mac: "24:0a:c4:aa:01:45", ip: "192.0.2.45", vendor: "Espressif Inc.", mdns: "sensor-living-room.local", ageDays: 260, online: true, known: true, group: catalog.Home},
+	{mac: "24:0a:c4:aa:01:46", ip: "192.0.2.46", vendor: "Espressif Inc.", mdns: "sensor-terrace.local", ageDays: 255, online: true, known: true, group: catalog.Home},
+	{mac: "a4:cf:12:3b:77:47", ip: "192.0.2.47", vendor: "Espressif Inc.", mdns: "nspanel-kitchen.local", ageDays: 120, online: true, known: true, group: catalog.Home},
+	{mac: "a4:cf:12:3b:77:48", ip: "192.0.2.48", vendor: "Espressif Inc.", ageDays: 95, online: true, known: true, group: catalog.Home, name: "Power meter"},
+	{mac: "64:cb:e9:5d:02:50", ip: "192.0.2.50", vendor: "LG Innotek", dns: "lgwebostv.home.arpa", ageDays: 340, online: true, known: true, group: catalog.Media, name: "Living room TV"},
+	{mac: "f4:f5:d8:6e:90:51", ip: "192.0.2.51", vendor: "Google, Inc.", mdns: "Chromecast-Bedroom.local", ageDays: 300, online: false, known: true, group: catalog.Media},
+	{mac: "00:80:77:c1:22:60", ip: "192.0.2.60", vendor: "Brother Industries, LTD.", mdns: "BRW008077C12260.local", netbios: "BRW008077C12260", ageDays: 400, online: true, known: true, group: "Office", name: "Printer"},
+	{mac: "b0:4a:39:20:5e:70", ip: "192.0.2.70", vendor: "Beijing Roborock Technology Co., Ltd.", ageDays: 180, online: true, known: true, group: catalog.Home, name: "Robot vacuum"},
+	{mac: "ec:71:db:0a:b2:80", ip: "192.0.2.80", vendor: "Reolink Innovation Limited", mdns: "reolink-door.local", ageDays: 160, online: true, known: true, group: catalog.Security, name: "Doorbell"},
+	{mac: "98:b6:e9:34:51:90", ip: "192.0.2.90", vendor: "Nintendo Co.,Ltd", ageDays: 230, online: false, known: true, group: catalog.Media, name: "Switch"},
+	{mac: "f0:18:98:7a:44:91", ip: "192.0.2.91", vendor: "Apple, Inc.", mdns: "Sams-iPad.local", ageDays: 280, online: true, known: true, group: "Phones"},
+	{mac: "2a:1f:5c:90:6e:01", ip: "192.0.2.101", random: true, mdns: "Sams-iPhone.local", ageDays: 200, online: true, known: true, group: "Phones"},
+	{mac: "da:7e:31:02:c8:02", ip: "192.0.2.102", random: true, dns: "galaxy-s24.home.arpa", ageDays: 140, online: true, known: true, group: "Phones", name: "Alex's phone"},
+	{mac: "ee:42:9b:57:10:03", ip: "192.0.2.103", random: true, mdns: "iPhone.local", ageDays: 60, online: false, known: true, group: "Phones", name: "Robin's phone"},
+	{mac: "6e:2d:a0:13:f7:04", ip: "192.0.2.104", random: true, ageDays: 25, online: true, known: true, group: "Phones", name: "Watch"},
+	{mac: "d4:a6:51:33:09:a1", ip: "192.0.2.161", vendor: "Tuya Smart Inc.", ageDays: 3, online: true, known: false, notes: ""},
+	{mac: "5a:9c:21:e0:44:b2", ip: "192.0.2.178", random: true, dns: "pixel-8.home.arpa", ageDays: 5, online: false, known: false, muted: true, notes: "Guest phone; alerts muted"},
+	{mac: "a0:20:a6:11:2c:93", ip: "192.0.2.93", vendor: "Espressif Inc.", mdns: "esp-aquarium.local", ageDays: 45, online: true, known: true, group: catalog.Home, name: "Aquarium"},
+	{mac: "28:6c:07:0b:3a:94", ip: "192.0.2.94", vendor: "XIAOMI Electronics,CO.,LTD", ageDays: 70, online: true, known: true, group: catalog.Home, name: "Air purifier"},
 }
 
 // The newcomer appears in a scan about two minutes after Farranest starts.
-var newcomer = demoDevice{mac: "34:85:18:7f:21:0c", ip: "192.168.1.187", vendor: "Espressif Inc.", mdns: "esp32c3-7f21.local"}
+var newcomer = demoDevice{mac: "34:85:18:7f:21:0c", ip: "192.0.2.187", vendor: "Espressif Inc.", mdns: "esp32c3-7f21.local"}
 
 const demoSeq = 100
 
@@ -72,11 +72,11 @@ const demoSeq = 100
 func RunNetwork(ctx context.Context, svc *network.Service) {
 	start := time.Now()
 	seedLAN(ctx, svc.DB, start)
-	svc.SetDemoStatus("0.4.0-demo", []agentproto.Interface{{Name: "enp5s0", CIDR: "192.168.1.10/24", MAC: "9c:6b:00:31:5a:10"}}, []string{"192.168.1.0/24"})
+	svc.SetDemoStatus("0.4.0-demo", []agentproto.Interface{{Name: "enp5s0", CIDR: "192.0.2.10/24", MAC: "9c:6b:00:31:5a:10"}}, []string{"192.0.2.0/24"})
 	scan := func() {
 		at := time.Now()
-		res := agentproto.ScanResult{StartedAt: at.Add(-6 * time.Second).UnixMilli(), EndedAt: at.UnixMilli(), Subnets: []string{"192.168.1.0/24"},
-			Interfaces: []agentproto.Interface{{Name: "enp5s0", CIDR: "192.168.1.10/24", MAC: "9c:6b:00:31:5a:10"}}, Errors: []string{}}
+		res := agentproto.ScanResult{StartedAt: at.Add(-6 * time.Second).UnixMilli(), EndedAt: at.UnixMilli(), Subnets: []string{"192.0.2.0/24"},
+			Interfaces: []agentproto.Interface{{Name: "enp5s0", CIDR: "192.0.2.10/24", MAC: "9c:6b:00:31:5a:10"}}, Errors: []string{}}
 		list := lan
 		if time.Since(start) > 2*time.Minute {
 			list = append(append([]demoDevice{}, lan...), newcomer)

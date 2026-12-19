@@ -101,16 +101,20 @@ export function SystemUpdates() {
                 </td>
                 <td className="ctr-hide-sm">
                   {m.reported && (
-                    <span className="ctr-version mono">
-                      {m.rebootRequired ? (
-                        <>
-                          {m.kernel.running} <ArrowRight size={12} aria-hidden="true" /> <strong>{m.kernel.newest}</strong>
-                          <span className="badge" data-status="degraded">
-                            {t('sys.reboot')}
-                          </span>
-                        </>
-                      ) : (
-                        m.kernel.running
+                    <span className="ctr-version">
+                      <span className="mono">
+                        {m.rebootRequired ? (
+                          <>
+                            {m.kernel.running} <ArrowRight size={12} aria-hidden="true" /> <strong>{m.kernel.newest}</strong>
+                          </>
+                        ) : (
+                          m.kernel.running
+                        )}
+                      </span>
+                      {m.rebootRequired && (
+                        <span className="badge" data-status="degraded">
+                          {t('sys.reboot')}
+                        </span>
                       )}
                     </span>
                   )}

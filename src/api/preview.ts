@@ -330,7 +330,7 @@ let settings: Settings = {
     enabled: true,
     default: 'c1',
     connections: [
-      { id: 'c1', name: 'Local', provider: 'openai', baseUrl: 'http://192.168.1.20:8080/v1', model: 'mistral-small-3.2-24b', hasKey: true, noBinary: false, default: true, test: { ok: true, model: 'mistral-small-3.2-24b', latencyMs: 820, tools: true, at: iso(now() - 2 * HOUR) } },
+      { id: 'c1', name: 'Local', provider: 'openai', baseUrl: 'http://192.0.2.20:8080/v1', model: 'mistral-small-3.2-24b', hasKey: true, noBinary: false, default: true, test: { ok: true, model: 'mistral-small-3.2-24b', latencyMs: 820, tools: true, at: iso(now() - 2 * HOUR) } },
       { id: 'c2', name: 'Claude', provider: 'claude-code', baseUrl: '', model: 'sonnet', hasKey: true, noBinary: false, default: false, test: null },
     ],
     source: null,
@@ -349,7 +349,7 @@ let audit: AuditEntry[] = [
   { id: 5, at: iso(now() - 5 * HOUR), actor: 'admin', action: 'monitor.update', target: 'Paperless-ngx', summary: 'Añadió la palabra clave «Paperless-ngx»', undoable: true, undoneAt: null },
   { id: 4, at: iso(now() - DAY), actor: 'admin', action: 'discovered.accept', target: 'Vaultwarden', summary: 'Aceptó un servicio detectado en Docker', undoable: true, undoneAt: null },
   { id: 3, at: iso(now() - 2 * DAY), actor: 'admin', action: 'settings.notifications', target: 'ntfy', summary: 'Configuró ntfy en ntfy.home.arpa', undoable: true, undoneAt: null },
-  { id: 2, at: iso(now() - 3 * DAY), actor: 'admin', action: 'auth.login', target: 'admin', summary: 'Inició sesión desde 192.168.1.20', undoable: false, undoneAt: null },
+  { id: 2, at: iso(now() - 3 * DAY), actor: 'admin', action: 'auth.login', target: 'admin', summary: 'Inició sesión desde 192.0.2.20', undoable: false, undoneAt: null },
   { id: 1, at: iso(now() - 3 * DAY), actor: 'sistema', action: 'setup.admin', target: 'admin', summary: 'Creó la cuenta de administrador', undoable: false, undoneAt: null },
 ]
 
@@ -408,7 +408,7 @@ function history(id: number, range: Range): History {
   const m = monitors.find((x) => x.id === id)!
   const def = defs[id - 1]
   const base = def?.base ?? 20
-  const cfg = { '24h': [288, 5 * MIN, '1m'], '7d': [168, HOUR, '15m'], '30d': [180, 4 * HOUR, '15m'], '1y': [365, DAY, '1h'] } as const
+  const cfg = { '24h': [288, 5 * MIN, '5m'], '7d': [168, HOUR, '15m'], '30d': [180, 4 * HOUR, '15m'], '1y': [365, DAY, '1h'] } as const
   const [n, step, resolution] = cfg[range]
   const points: HistoryPoint[] = []
   for (let k = n - 1; k >= 0; k--) {
@@ -508,7 +508,7 @@ on('POST', '/account/totp/disable', (_m, b) => {
   return user
 })
 on('GET', '/account/sessions', () => [
-  { id: 'a1', createdAt: iso(now() - 3 * DAY), lastSeen: iso(now()), ip: '192.168.1.20', userAgent: 'Firefox en Linux', current: true },
+  { id: 'a1', createdAt: iso(now() - 3 * DAY), lastSeen: iso(now()), ip: '192.0.2.20', userAgent: 'Firefox en Linux', current: true },
   { id: 'b2', createdAt: iso(now() - 6 * DAY), lastSeen: iso(now() - 7 * HOUR), ip: '10.8.0.4', userAgent: 'Safari en iPhone', current: false },
 ])
 on('DELETE', '/account/sessions/{id}', () => ({}))
@@ -1761,7 +1761,7 @@ on('POST', '/approvals/{id}/reject', (m) => decideApproval(+m[1], false))
 
 
 // ---------- Phase 4: network devices ----------
-const N = (n: number) => `192.168.1.${n}`
+const N = (n: number) => `192.0.2.${n}`
 type DevSeed = [string, number, string, string, string, string, boolean?, boolean?]
 // [mac, ip, vendor, hostname (best name), group, via, random?, online?]
 const devSeeds: DevSeed[] = [
@@ -1834,16 +1834,16 @@ devices.push({
   vendor: 'Espressif Inc.', random: false, hostname: 'ESP_2E9B5D', names: { dns: 'ESP_2E9B5D.home.arpa' }, name: '', notes: '', group: '',
   known: false, muted: false, online: true, firstSeen: iso(now() - 26 * HOUR), lastSeen: iso(now() - 60_000), rttMs: 4.2, via: ['arp', 'dns'], new: true,
 })
-review.push({ id: 90, kind: 'approval', resource: 'device', resourceId: '84:f7:03:2e:9b:5d', title: '¿Es tuyo ESP_2E9B5D?', summary: 'Espressif Inc. en 192.168.1.88, visto por primera vez ayer. Si es un enchufe o sensor tuyo, márcalo como conocido.', createdAt: iso(now() - 26 * HOUR), actorKind: 'system', undoable: false })
+review.push({ id: 90, kind: 'approval', resource: 'device', resourceId: '84:f7:03:2e:9b:5d', title: '¿Es tuyo ESP_2E9B5D?', summary: 'Espressif Inc. en 192.0.2.88, visto por primera vez ayer. Si es un enchufe o sensor tuyo, márcalo como conocido.', createdAt: iso(now() - 26 * HOUR), actorKind: 'system', undoable: false })
 
-let netSettings: NetworkSettings = { subnets: [], interval: 300, dnsServer: '192.168.1.3', alertUnknown: true, alertRandom: false }
+let netSettings: NetworkSettings = { subnets: [], interval: 300, dnsServer: '192.0.2.3', alertUnknown: true, alertRandom: false }
 let lastScanAt = now() - 2 * MIN
 const scannerStatus = (): ScannerStatus => ({
   connected: true,
   version: '0.4.0',
   lastScan: { startedAt: iso(lastScanAt - 14_000), endedAt: iso(lastScanAt), devices: devices.filter((d) => d.online).length, errors: [] },
-  subnets: netSettings.subnets.length ? netSettings.subnets : ['192.168.1.0/24'],
-  interfaces: [{ name: 'enp5s0', cidr: '192.168.1.0/24', mac: '70:85:c2:aa:09:41' }],
+  subnets: netSettings.subnets.length ? netSettings.subnets : ['192.0.2.0/24'],
+  interfaces: [{ name: 'enp5s0', cidr: '192.0.2.0/24', mac: '70:85:c2:aa:09:41' }],
   interval: netSettings.interval,
 })
 const findDevice = (m: string) => devices.find((d) => d.mac === decodeURIComponent(m)) ?? fail(404, 'not_found', 'Ese dispositivo no existe')
@@ -1907,7 +1907,7 @@ function joinUnknownDevice() {
       known: false, muted: false, online: true, firstSeen: iso(now()), lastSeen: iso(now()), rttMs: 6.8, via: ['arp', 'mdns'], new: true,
     }
     devices.push(d)
-    review.push({ id: 91, kind: 'approval', resource: 'device', resourceId: d.mac, title: '¿Es tuyo ESP32-A17F20?', summary: 'Espressif Inc. en 192.168.1.91, acaba de aparecer. Farranest te ha avisado por ntfy.', createdAt: iso(now()), actorKind: 'system', undoable: false })
+    review.push({ id: 91, kind: 'approval', resource: 'device', resourceId: d.mac, title: '¿Es tuyo ESP32-A17F20?', summary: 'Espressif Inc. en 192.0.2.91, acaba de aparecer. Farranest te ha avisado por ntfy.', createdAt: iso(now()), actorKind: 'system', undoable: false })
     emit('device', { mac: d.mac })
     emit('review', {})
   }, 20_000)
@@ -2621,16 +2621,16 @@ function pilotAdd(ago: number, action: string, target: string, title: string, re
 }
 pilotAdd(6 * DAY + 3 * HOUR, 'services.accept', 'discovered:101', 'Añadir Navidrome a Inicio con su comprobación', 'Detectado por Docker (multimedia/navidrome), publica 4533/tcp', 'done', { result: 'El servicio está en Inicio con su comprobación', link: '/' })
 pilotAdd(6 * DAY + 2 * HOUR, 'services.classify', 'service:14', 'Poner a Navidrome icono «navidrome» y grupo «Multimedia»', '«Navidrome» coincide con navidrome', 'done', { link: '/' })
-pilotAdd(5 * DAY + 20 * HOUR, 'devices.name', 'device:48:a6:b8:0e:71:30', 'Llamar «Sonos LivingRoom» al dispositivo 192.168.1.30', 'Se anuncia como «Sonos-LivingRoom.local» por mDNS', 'done', { link: '/network/48:a6:b8:0e:71:30', undoable: true })
+pilotAdd(5 * DAY + 20 * HOUR, 'devices.name', 'device:48:a6:b8:0e:71:30', 'Nombrar 192.0.2.30 como «Sonos LivingRoom»', 'Se anuncia como «Sonos-LivingRoom.local» por mDNS', 'done', { link: '/network/48:a6:b8:0e:71:30', undoable: true })
 pilotAdd(5 * DAY + 2 * HOUR, 'thresholds.tune', 'monitor:61', 'Ajustar «CPU de atlas»: subir el límite de 85 % a 90 %', '5 avisos en 7 días que duraron menos de 10 min y se cerraron solos, sin que nadie hiciera nada', 'done', { result: 'Sin avisos falsos en las últimas 24 h', link: '/machines/1', undoable: true })
 pilotAdd(4 * DAY + 7 * HOUR, 'runbooks.on_alert', 'incident:17', 'Reiniciar vaultwarden por el aviso de Vaultwarden', '«Vaultwarden» está caído desde 03:12 y su contenedor es vaultwarden', 'done', { result: 'El aviso se cerró', link: '/runbooks/runs/42' })
 pilotAdd(3 * DAY + 4 * HOUR, 'updates.patch', 'update:atlas:sonarr', 'Actualizar sonarr de 4.0.15 a 4.0.16', 'Parche de riesgo bajo, publicado hace 5 días, dentro de la ventana 03:00–06:00', 'done', { result: 'Actualizado y verificado', link: '/updates/atlas%3Asonarr' })
 pilotAdd(2 * DAY + 9 * HOUR, 'monitors.archive', 'service:22', 'Archivar Uptime Kuma y sus comprobaciones', 'Docker ya no tiene el contenedor «infra/uptime-kuma» desde el martes (más de 24 h). Se archiva, no se borra: se puede desarchivar', 'done', { link: '/uptime', undoable: true })
 pilotAdd(2 * DAY + 3 * HOUR, 'thresholds.tune', 'monitor:63', 'Ajustar «Temperatura de la GPU de torre»: promediar 10 min en vez de 5', '4 avisos en 7 días que duraron menos de 10 min y se cerraron solos', 'undone', { result: 'siguió dando 3 avisos falsos en 24 h', note: 'Deshecho por el piloto, porque la verificación falló', link: '/machines/2' })
-pilotAdd(1 * DAY + 5 * HOUR, 'devices.name', 'device:a4:cf:12:3b:77:47', 'Llamar «Nspanel Cocina» al dispositivo 192.168.1.47', 'Se anuncia como «nspanel-cocina.local» por mDNS', 'done', { link: '/network/a4:cf:12:3b:77:47', undoable: true })
+pilotAdd(1 * DAY + 5 * HOUR, 'devices.name', 'device:a4:cf:12:3b:77:47', 'Nombrar 192.0.2.47 como «Nspanel Cocina»', 'Se anuncia como «nspanel-cocina.local» por mDNS', 'done', { link: '/network/a4:cf:12:3b:77:47', undoable: true })
 pilotAdd(40 * MIN, 'services.classify', 'service:31', 'Poner a Ollama icono «ollama» y grupo «IA»', '«Ollama» coincide con ollama', 'done', { link: '/', undoable: true })
-pilotAdd(25 * MIN, 'devices.name', 'device:e8:db:84:12:30:44', 'Llamar «Shellyplus1 3044» al dispositivo 192.168.1.44', 'Se anuncia como «shellyplus1-3044.local» por mDNS', 'done', { link: '/network', undoable: true })
-pilotAdd(10 * MIN, 'devices.name', 'device:24:0a:c4:aa:01:49', 'Llamar «Sensor ESP 49» al dispositivo 192.168.1.49', 'La IA lo deduce del fabricante («Espressif Inc.») y su dirección', 'done', { source: 'ai', link: '/network', undoable: true })
+pilotAdd(25 * MIN, 'devices.name', 'device:e8:db:84:12:30:44', 'Nombrar 192.0.2.44 como «Shellyplus1 3044»', 'Se anuncia como «shellyplus1-3044.local» por mDNS', 'done', { link: '/network', undoable: true })
+pilotAdd(10 * MIN, 'devices.name', 'device:24:0a:c4:aa:01:49', 'Nombrar 192.0.2.49 como «Sensor ESP 49»', 'La IA lo deduce del fabricante («Espressif Inc.») y su dirección', 'done', { source: 'ai', link: '/network', undoable: true })
 pilotAdd(2 * HOUR + 50 * MIN, 'runbooks.on_alert', 'incident:8', 'Reiniciar nextcloud por el aviso de Nextcloud', 'Arranque lento tras la copia: el contenedor no responde desde 02:40', 'rejected', { source: 'agente:vigilante', mode: 'ask', note: 'Rechazado por admin', link: '/uptime/8' })
 pilotAdd(6 * MIN, 'runbooks.on_alert', 'incident:21', 'Reiniciar gluetun por el aviso de Radarr', 'Radarr y Sonarr usan la red de gluetun, que perdió el túnel VPN', 'done', { source: 'agente:vigilante', result: 'El aviso se cerró', link: '/runbooks/runs/43' })
 {
@@ -2679,7 +2679,7 @@ function pilotDigest(period: string): PilotDigest {
   const changes = week
     ? [
         { at: iso(now() - 3 * DAY), summary: 'Nuevo: contenedor gluetun en atlas' },
-        { at: iso(now() - 2 * DAY), summary: 'Nuevo dispositivo: Tuya Smart (192.168.1.161)' },
+        { at: iso(now() - 2 * DAY), summary: 'Nuevo dispositivo: Tuya Smart (192.0.2.161)' },
         { at: iso(now() - 7 * HOUR), summary: 'torre: funciona → apagada' },
       ]
     : [{ at: iso(now() - 7 * HOUR), summary: 'torre: funciona → apagada' }]
@@ -2736,7 +2736,7 @@ on('POST', '/pilot/actions/{id}/undo', (m) => {
 on('POST', '/pilot/run', async () => {
   await sleep(600)
   if (pilotSet.paused) return { proposed: 0 }
-  const a = pilotAdd(0, 'devices.name', 'device:24:0a:c4:aa:01:46', 'Llamar «Sensor Terraza» al dispositivo 192.168.1.46', 'Se anuncia como «sensor-terraza.local» por mDNS', 'done', { link: '/network/24:0a:c4:aa:01:46', undoable: true })
+  const a = pilotAdd(0, 'devices.name', 'device:24:0a:c4:aa:01:46', 'Nombrar 192.0.2.46 como «Sensor Terraza»', 'Se anuncia como «sensor-terraza.local» por mDNS', 'done', { link: '/network/24:0a:c4:aa:01:46', undoable: true })
   a.appliedAt = iso(now())
   emit('pilot', { id: a.id })
   return { proposed: 1 }

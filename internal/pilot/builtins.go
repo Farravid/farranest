@@ -429,7 +429,7 @@ func nameRequest(d devRow, name, source, why string) pilotgate.Request {
 		label = d.MAC
 	}
 	return pilotgate.Request{Action: pilotgate.DevicesName, Target: "device:" + d.MAC,
-		Title: fmt.Sprintf("Name device %s '%s'", label, name), Reason: why, Source: source, Params: b}
+		Title: fmt.Sprintf("Name device %s “%s”", label, name), Reason: why, Source: source, Params: b}
 }
 
 // --- thresholds.tune ---

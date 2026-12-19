@@ -8,7 +8,7 @@ import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusD
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
-import { ADOPT_KEY, BackupsErrors, BackupsFoot, jobTitle, periodLabel, RunStrip } from './Backups'
+import { ADOPT_KEY, BackupsErrors, BackupsFoot, jobPath, jobTitle, periodLabel, RunStrip } from './Backups'
 
 const DAYS: Record<string, Key> = { mon: 'tk.day.mon', tue: 'tk.day.tue', wed: 'tk.day.wed', thu: 'tk.day.thu', fri: 'tk.day.fri', sat: 'tk.day.sat', sun: 'tk.day.sun' }
 
@@ -80,7 +80,7 @@ function JobTr({ j, showKind }: { j: Job; showKind: boolean }) {
     <tr data-status={j.status}>
       <td className="ax-name">
         <StatusDot status={j.status} />
-        <Link to={`/automation/tasks/${j.id}`} className="truncate">
+        <Link to={jobPath(j)} className="truncate">
           {jobTitle(j)}
         </Link>
         {problem && (
@@ -223,7 +223,7 @@ export function TasksPage({ filter: initial }: { filter?: string | null }) {
           <div className="filter-tabs" role="group" aria-label={t('ax.filterKind')}>
             {KINDS.map((k) => (
               <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>
-                {t(k === 'all' ? 'uptime.f.all' : (`tk.f.${k}` as Key))} <span className="count">{jobs.data ? kindCount(k) : ''}</span>
+                {t(k === 'all' ? 'tk.f.all' : (`tk.f.${k}` as Key))} <span className="count">{jobs.data ? kindCount(k) : ''}</span>
               </button>
             ))}
           </div>
@@ -680,7 +680,6 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
             <span className="field__label">{t('tk.enabled')}</span>
             <span className="row" style={{ gap: 'var(--s-2)', minHeight: 36 }}>
               <Switch checked={f.enabled} onChange={(v) => set({ enabled: v })} label={t('tk.enabled')} disabled={readOnly} />
-              <span className="muted">{f.enabled ? t('tk.on') : t('tk.off')}</span>
             </span>
           </div>
           {f.kind === 'backup' && (
@@ -723,19 +722,20 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
           <div className="field">
             <span className="field__label">{t('tk.schedule')}</span>
             <div className="row" style={{ gap: 'var(--s-2)', flexWrap: 'wrap' }}>
-              <Segmented<Mode>
-                label={t('tk.schedule')}
+              <select
+                className="select"
+                style={{ width: 'auto', minWidth: 160 }}
+                aria-label={t('tk.schedule')}
                 value={sch.mode}
-                onChange={(m) => !readOnly && setSch(m, MODE_DEFAULT[m])}
-                options={[
-                  { value: 'calendar', label: t('tk.mode.calendar') },
-                  { value: 'every', label: t('tk.mode.every') },
-                  { value: 'after', label: t('tk.mode.after') },
-                  { value: 'boot', label: t('tk.mode.boot') },
-                  { value: 'path', label: t('tk.mode.path') },
-                  { value: 'manual', label: t('tk.mode.manual') },
-                ]}
-              />
+                disabled={readOnly}
+                onChange={(e) => setSch(e.target.value as Mode, MODE_DEFAULT[e.target.value as Mode])}
+              >
+                {(['calendar', 'every', 'after', 'boot', 'path', 'manual'] as const).map((m) => (
+                  <option key={m} value={m}>
+                    {t(`tk.mode.${m}` as Key)}
+                  </option>
+                ))}
+              </select>
               {sch.mode !== 'boot' && sch.mode !== 'manual' && (
                 <input
                   className="input mono"

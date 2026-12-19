@@ -92,7 +92,7 @@ a.ov-strong:hover {
 .ov-strip__head {
   display: flex;
   align-items: center;
-  gap: var(--s-4) var(--s-6);
+  gap: var(--s-4) 0;
   flex-wrap: wrap;
 }
 .ov-strip__lead {
@@ -120,7 +120,8 @@ a.ov-strong:hover {
   align-items: baseline;
   gap: var(--s-2);
 }
-.ov-trunk li + li::before {
+.ov-trunk li + li::before,
+.ov-strip__lead + .ov-trunk::before {
   content: '';
   align-self: center;
   width: 28px;
@@ -132,7 +133,11 @@ a.ov-strong:hover {
   .ov-trunk {
     gap: var(--s-1) var(--s-4);
   }
-  .ov-trunk li + li::before {
+  .ov-strip__head {
+    gap: var(--s-4) var(--s-6);
+  }
+  .ov-trunk li + li::before,
+  .ov-strip__lead + .ov-trunk::before {
     content: none;
   }
 }
@@ -152,7 +157,7 @@ a.ov-strong:hover {
 }
 .ov-hours__cell {
   border-radius: 4px;
-  background: color-mix(in srgb, var(--ok) 32%, var(--surface));
+  background: var(--ok-quiet);
 }
 .ov-hours__cell[data-tone='degraded'] {
   background: var(--warn);
@@ -261,6 +266,10 @@ a.ov-strong:hover {
 }
 .ov-dec .ov-strong a {
   color: inherit;
+  text-decoration: none;
+}
+.ov-dec .ov-strong a:hover {
+  text-decoration: underline;
 }
 .ov-dec__name {
   display: grid;
@@ -385,6 +394,7 @@ a.ov-strong:hover {
 }
 .ov-svc__cell .ov-why {
   font-size: var(--text-xs);
+  -webkit-line-clamp: 3;
 }
 .ov-svc__menu {
   position: absolute;
@@ -410,6 +420,30 @@ a.ov-strong:hover {
 @media (max-width: 639px) {
   .ov-svc__group {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .ov-svc__group[data-folded] .ov-svc__cells,
+  .ov-svc__label:has(.ov-svc__fold) .ov-svc__count {
+    display: none;
+  }
+}
+.ov-svc__fold {
+  display: none;
+  align-items: center;
+  gap: var(--s-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: 400;
+  cursor: pointer;
+}
+.ov-svc__fold[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+@media (max-width: 639px) {
+  .ov-svc__fold {
+    display: inline-flex;
   }
 }
 .ov-svc + .archived {
@@ -947,7 +981,7 @@ a.ov-node__name:hover {
   max-width: 8px;
   border-radius: 2px;
   /* Healthy beats stay quiet so failures are the only saturated colour. */
-  background: color-mix(in oklch, var(--ok) 45%, var(--surface-3));
+  background: var(--ok-quiet);
 }
 .hbar__beat[data-status='degraded'] {
   background: var(--warn);
@@ -1099,6 +1133,9 @@ a.ov-node__name:hover {
 .chart__down {
   fill: var(--down);
   opacity: 0.14;
+}
+:root[data-theme='dark'] .chart__down {
+  opacity: 0.28;
 }
 .chart__maint {
   fill: var(--maint);
@@ -1295,6 +1332,13 @@ a.ov-node__name:hover {
 }
 .callout[data-tone='error'] svg {
   color: var(--down);
+}
+.callout[data-tone='warn'] svg {
+  color: var(--warn);
+}
+.callout[data-tone='warn'] {
+  border-color: color-mix(in oklch, var(--warn) 40%, var(--line));
+  color: var(--text);
 }
 .callout[data-tone='error'] {
   border-color: color-mix(in oklch, var(--down) 40%, var(--line));
@@ -1558,7 +1602,7 @@ mark {
 .day-picker button {
   min-width: 36px;
   height: 32px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-full);
   border: 1px solid var(--line-strong);
   background: transparent;
   color: var(--text-2);
@@ -2316,6 +2360,12 @@ mark {
   gap: 2px;
   height: 24px;
 }
+.rstrip__ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+}
 .rstrip__day {
   flex: 1 1 0;
   min-width: 3px;
@@ -2323,7 +2373,7 @@ mark {
   background: var(--surface-3);
 }
 .rstrip__day[data-status='up'] {
-  background: color-mix(in oklch, var(--ok) 45%, var(--surface-3));
+  background: var(--ok-quiet);
 }
 .rstrip__day[data-status='degraded'] {
   background: var(--warn);
@@ -2343,7 +2393,7 @@ mark {
 }
 
 .rbar {
-  fill: color-mix(in oklch, var(--ok) 45%, var(--surface-3));
+  fill: var(--ok-quiet);
   transition: fill var(--dur-1) var(--ease-out);
 }
 .rbar[data-status='down'] {
@@ -2518,6 +2568,31 @@ mark {
 }
 .form-group > :not(legend, summary) {
   clear: both;
+}
+/* Every closed-by-default block shares one chevron, like the folding panels. */
+.pscript > summary,
+.arow__more > summary,
+.form-group > summary {
+  list-style: none;
+}
+.pscript > summary::-webkit-details-marker,
+.arow__more > summary::-webkit-details-marker,
+.form-group > summary::-webkit-details-marker {
+  display: none;
+}
+.pscript > summary::before,
+.arow__more > summary::before,
+.form-group > summary::before {
+  content: '›';
+  display: inline-block;
+  width: 1ch;
+  margin-right: var(--s-2);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.pscript[open] > summary::before,
+.arow__more[open] > summary::before,
+.form-group[open] > summary::before {
+  transform: rotate(90deg);
 }
 .pscript summary {
   cursor: pointer;
@@ -2706,12 +2781,18 @@ details.fold[open] .fold__icon {
 .figures {
   display: inline-flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 0 var(--s-2);
   font-variant-numeric: tabular-nums;
 }
-.figures > * + *::before {
+.figures > * {
+  white-space: nowrap;
+}
+/* The dot trails the previous figure, so a wrapped line never starts with one. */
+.figures > :not(:last-child)::after {
   content: '·';
-  margin-right: var(--s-2);
+  align-self: center;
+  margin-left: var(--s-2);
   color: var(--text-3);
 }
 .figures [data-tone='down'] {
@@ -2774,6 +2855,9 @@ details.fold[open] .fold__icon {
 .mon-table__state {
   width: 1%;
 }
+.mon-table__mark {
+  display: none;
+}
 .mon-table__beats {
   width: 220px;
 }
@@ -2824,6 +2908,14 @@ details.fold[open] .fold__icon {
 @media (max-width: 639px) {
   .hide-sm {
     display: none;
+  }
+  .mon-table .mon-table__state {
+    display: none;
+  }
+  .mon-table__mark {
+    display: inline-block;
+    margin-right: var(--s-2);
+    vertical-align: -1px;
   }
   .mon-table .state-cell__word,
   .inc-table .state-cell__word,
@@ -2928,7 +3020,6 @@ details.fold[open] .fold__icon {
 }
 .chart__threshold text {
   fill: var(--text-2);
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   paint-order: stroke;
   stroke: var(--surface);
@@ -3262,7 +3353,7 @@ details.fold[open] .fold__icon {
   white-space: nowrap;
 }
 .ax-table td.ax-name {
-  width: 36%;
+  width: 46%;
   max-width: 0;
 }
 .ax-table td.ax-url,
@@ -3290,6 +3381,11 @@ details.fold[open] .fold__icon {
   color: var(--text);
   font-weight: 600;
   text-decoration: none;
+}
+.ax-name > .ax-expand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
 }
 .ax-name > a:hover {
   color: var(--accent);
@@ -3353,6 +3449,18 @@ details.fold[open] .fold__icon {
 }
 .table__group a:hover {
   color: var(--accent);
+}
+/* Agents: what they do and what they did lately wrap instead of being cut. */
+.ax-table--agents td.ax-name {
+  width: 20%;
+}
+.ax-table--agents td.ax-purpose,
+.ax-table--agents td.ax-activity {
+  max-width: none;
+  white-space: normal;
+}
+.ax-table--agents td.ax-purpose {
+  width: 40%;
 }
 .ax-table tr[aria-selected] td {
   background: var(--accent-soft);
@@ -3557,6 +3665,9 @@ details.fold[open] .fold__icon {
   color: var(--text-2);
   max-width: 72ch;
 }
+.set-block__body > .code-block {
+  margin: 0;
+}
 .set-block__body {
   padding: var(--s-4);
   border-top: 1px solid var(--line);
@@ -3624,6 +3735,13 @@ a.set-note {
 .set-table .input,
 .set-table .select {
   height: var(--control-h-sm);
+}
+.set-table .btn--sm {
+  height: 24px;
+}
+.set-table .icon-btn {
+  width: 28px;
+  height: 28px;
 }
 .set-table td:has(> .input) {
   padding-left: var(--s-2);
@@ -3737,7 +3855,9 @@ a.set-note {
   overflow-wrap: anywhere;
 }
 .set-copy--row {
-  flex: 0 1 460px;
+  flex: 0 1 500px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px 32px;
 }
 .set-links {
   display: flex;
@@ -4003,7 +4123,7 @@ a.set-note {
 /* 404 */
 .notfound {
   max-width: 560px;
-  margin: 12vh auto 0;
+  margin-top: 12vh;
 }
 .notfound h1 {
   font-size: var(--text-xl);

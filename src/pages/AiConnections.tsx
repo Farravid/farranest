@@ -29,8 +29,18 @@ export function providerLabel(t: T, p: string) {
 
 /** «Claude Code (subscription) · sonnet» or «OpenAI-compatible · qwen · llm.home.arpa». */
 function connLine(t: T, c: AiConnection) {
-  const host = c.baseUrl.replace(/^https?:\/\//, '').replace(/\/.*$/, '')
-  return [providerLabel(t, c.provider), c.model, c.provider === 'openai' ? host : ''].filter(Boolean).join(' · ')
+  const host = c.provider === 'openai' ? c.baseUrl.replace(/^https?:\/\//, '').replace(/\/.*$/, '') : ''
+  return (
+    <span>
+      {providerLabel(t, c.provider)}
+      {[c.model, host].filter(Boolean).map((x) => (
+        <span key={x}>
+          {' · '}
+          <span className="mono">{x}</span>
+        </span>
+      ))}
+    </span>
+  )
 }
 
 interface Draft {
@@ -243,7 +253,7 @@ function ConnectionRow({ c, editing, onEdit, onDone }: { c: AiConnection; editin
               </span>
             )}
           </strong>
-          <span className="mono">{connLine(t, c)}</span>
+          {connLine(t, c)}
           {c.provider === 'claude-code' && !c.hasKey && (
             <span className="ai-conn__warn">{t('ai.ccNoToken')}</span>
           )}

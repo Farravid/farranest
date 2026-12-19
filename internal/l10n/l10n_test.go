@@ -48,7 +48,9 @@ func TestTranslate(t *testing.T) {
 		// The entry with more literal text wins.
 		{"es", "Restarted web twice", "Reiniciado web dos veces"},
 		{"es", "Restarted web", "Reiniciado web"},
-		{"es", "Disk at 91.5%", "Disco al 91.5 %"},
+		// Numbers take the language's decimal mark, both ways.
+		{"es", "Disk at 91.5%", "Disco al 91,5 %"},
+		{"en", "Disco al 91,5 %", "Disk at 91.5%"},
 		{"es", "Merged; Restarted web · Disk at 3%", "Fusionado; Reiniciado web · Disco al 3 %"},
 		// A quoted argument is a name: copied, not translated.
 		{"es", `Docker no longer has container "Merged"`, `Docker ya no tiene el contenedor "Merged"`},
@@ -246,6 +248,18 @@ func TestMonitorNames(t *testing.T) {
 		"atlas · disk /srv > 90 %":                "atlas · disco /srv > 90 %",
 		"atlas · disk WDC WD80EFZZ-68BTXN0 (sda)": "atlas · disco WDC WD80EFZZ-68BTXN0 (sda)",
 		"atlas · systemd units":                   "atlas · unidades de systemd",
+	} {
+		if got := Translate(ES, in); got != want {
+			t.Errorf("Translate(es, %q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestPilotTitles(t *testing.T) {
+	for in, want := range map[string]string{
+		"Name device 192.0.2.187 “Esp32c3 7f21”":              "Nombrar 192.0.2.187 como «Esp32c3 7f21»",
+		"Name device 192.0.2.187 'Esp32c3 7f21'":              "Nombrar 192.0.2.187 como «Esp32c3 7f21»",
+		"New errors in the logs: 3.8 per minute (before 0.1)": "Errores nuevos en los logs: 3,8 por minuto (antes 0,1)",
 	} {
 		if got := Translate(ES, in); got != want {
 			t.Errorf("Translate(es, %q) = %q, want %q", in, got, want)

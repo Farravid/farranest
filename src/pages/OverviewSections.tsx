@@ -277,7 +277,7 @@ export function WaitingForYou() {
   }
   const folded = new Set([...nameFor.values()].map((r) => r.id))
   const cards = decisions.filter((r) => !folded.has(r.id))
-  const shown = all ? cards : cards.slice(0, 4)
+  const shown = all ? cards : cards.slice(0, 3)
 
   const decide = async (r: ReviewItem, verb: 'ack' | 'undo' | 'approve' | 'reject') => {
     if (verb === 'approve' && r.resource === 'action') {

@@ -90,6 +90,7 @@ function Routes({ path }: { path: string }) {
   if (p === '/automation/backups/new') return <TaskEditorPage key="plan" plan />
   if (p === '/automation/backups/repos/new') return <RepoNewPage />
   if ((m = match('/automation/backups/repos/:id', p))) return <RepoPage key={m.id} id={Number(m.id)} />
+  if ((m = match('/automation/backups/:id', p)) && /^\d+$/.test(m.id)) return <JobDetailPage key={m.id} id={Number(m.id)} />
   if (p === '/automation/pilot') return <AgentsPage />
   if ((m = match('/automation/pilot/:id', p))) return <AgentDetailPage key={m.id} id={m.id} />
   if (p === '/automation/activity') return <ActivityPage />

@@ -614,8 +614,8 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
                             </Link>
                           )}
                         </td>
-                        <td className="num ctr-hide-sm">{r.c?.state === 'running' && r.c.cpuPct != null ? fmt.pct(r.c.cpuPct, 1) : ''}</td>
-                        <td className="num ctr-hide-sm">{r.c?.state === 'running' && r.c.memBytes != null ? fmt.bytes(r.c.memBytes) : ''}</td>
+                        <td className="num ctr-hide-sm">{r.c?.state === 'running' && r.c.cpuPct != null ? fmt.pct(r.c.cpuPct, 1, true) : ''}</td>
+                        <td className="num ctr-hide-sm">{r.c?.state === 'running' && r.c.memBytes != null ? fmt.bytes(r.c.memBytes, true) : ''}</td>
                         <td data-align="end" className="ctr-hide-sm">
                           {it && action(it)}
                         </td>
@@ -738,7 +738,7 @@ export function UpdateDetailPage({ id }: { id: string }) {
             <section className="panel" aria-labelledby="avail-title">
               <div className="panel__header" style={{ flexWrap: 'wrap' }}>
                 <h2 className="panel__title" id="avail-title">
-                  {t('upd.availableTitle', { tag: it.available.tag })}
+                  {t('upd.availableTitle')}
                 </h2>
                 <ChangeBadge change={it.available.change} />
                 {it.assessment && <RiskBadge a={it.assessment} />}
@@ -849,17 +849,11 @@ export function UpdateDetailPage({ id }: { id: string }) {
                     <>
                       <div>{it.repo.repo}</div>
                       <div className="mono faint">
-                        {it.repo.path.split('/').map((seg, i) => (
-                          <span key={i}>
-                            {i > 0 && <wbr />}
-                            {i > 0 && '/'}
-                            {seg}
-                          </span>
-                        ))}
+                        {pathBreaks(it.repo.path)}
                       </div>
                     </>
                   ) : it.compose ? (
-                    <div className="mono faint">{it.compose.path}</div>
+                    <div className="mono faint">{pathBreaks(it.compose.path)}</div>
                   ) : (
                     t('upd.source.inplace')
                   )}
@@ -873,6 +867,17 @@ export function UpdateDetailPage({ id }: { id: string }) {
       </div>
     </div>
   )
+}
+
+/** Lets a long path wrap after a slash, never before one. */
+function pathBreaks(path: string) {
+  return path.split('/').map((seg, i, a) => (
+    <span key={i}>
+      {seg}
+      {i < a.length - 1 && '/'}
+      <wbr />
+    </span>
+  ))
 }
 
 function UpdateExplain({ it }: { it: UpdateDetail }) {
@@ -1068,7 +1073,12 @@ function StrategyCard({ it, onSaved }: { it: UpdateDetail; onSaved: () => void }
           </dl>
           <p className="faint" style={{ fontSize: 'var(--text-sm)' }}>
             {t(`upd.stratSource.${s.source}` as Key)}
-            {s.reason ? `: ${s.reason}` : ''}
+            {s.reason && (
+              <>
+                <br />
+                {s.reason}
+              </>
+            )}
           </p>
         </div>
       ) : (
@@ -1225,7 +1235,7 @@ export function UpdateRunPage({ id }: { id: number }) {
         <div className="row" style={{ flexWrap: 'wrap', marginBottom: 'var(--s-4)', gap: 'var(--s-2)' }}>
           {r.commit && (
             <a className="btn btn--sm" href={r.commit.url} target="_blank" rel="noopener noreferrer">
-              <GitCommitHorizontal /> {t('upd.commit')} <span className="mono">{r.commit.sha.slice(0, 8)}</span>
+              <GitCommitHorizontal /> {t('upd.commit')} <span className="mono">{r.commit.sha.slice(0, 7)}</span>
             </a>
           )}
           {r.pr && (
@@ -1235,7 +1245,7 @@ export function UpdateRunPage({ id }: { id: number }) {
           )}
           {r.revertCommit && (
             <a className="btn btn--sm" href={r.revertCommit.url} target="_blank" rel="noopener noreferrer">
-              <RotateCcw /> {t('upd.revertCommit')} <span className="mono">{r.revertCommit.sha.slice(0, 8)}</span>
+              <RotateCcw /> {t('upd.revertCommit')} <span className="mono">{r.revertCommit.sha.slice(0, 7)}</span>
             </a>
           )}
         </div>
@@ -1261,7 +1271,11 @@ export function UpdateRunPage({ id }: { id: number }) {
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div className="row" style={{ flexWrap: 'wrap' }}>
                   <span style={{ fontWeight: 500 }}>{stepName(s.name)}</span>
-                  {s.status !== 'ok' && <span className="badge">{t(`step.${s.status}` as Key)}</span>}
+                  {s.status !== 'ok' && (
+                    <span className="badge" data-status={s.status === 'failed' ? 'down' : undefined}>
+                      {t(`step.${s.status}` as Key)}
+                    </span>
+                  )}
                 </div>
                 {s.message && (
                   <div style={{ fontSize: 'var(--text-sm)', color: s.status === 'failed' ? 'var(--down)' : 'var(--text-2)' }}>{s.message}</div>
