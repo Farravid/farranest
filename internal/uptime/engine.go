@@ -1135,6 +1135,20 @@ func (e *Engine) queryUptimes(ids []int64) map[int64]uptimes {
 	return out
 }
 
+// ListedIDs are the monitors the list shows: Farranest's own machine and
+// threshold monitors only with system, archived ones only with archived.
+func (e *Engine) ListedIDs(system, archived bool) map[int64]bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make(map[int64]bool, len(e.mons))
+	for id, r := range e.mons {
+		if (system || !r.cfg.IsSystem()) && (archived || r.cfg.ArchivedAt == nil) {
+			out[id] = true
+		}
+	}
+	return out
+}
+
 func (e *Engine) Views() []View {
 	e.mu.Lock()
 	ids := make([]int64, 0, len(e.mons))

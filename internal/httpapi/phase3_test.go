@@ -13,6 +13,7 @@ import (
 
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/uptime"
 )
 
 // captured collects what would be sent by ntfy/webhook.
@@ -547,12 +548,12 @@ func TestNotificationSettingsArePersonOnly(t *testing.T) {
 	}
 }
 
-// The monitor list asks once for every monitor's latest checks, keyed by id.
+// The monitor list asks once for every monitor's latest checks, keyed by id,
+// and only for the monitors GET /monitors lists (not system or archived ones).
 func TestMonitorsHeartbeatsAll(t *testing.T) {
 	c := newServer(t)
 	c.setup()
-	var ids []int64
-	for _, name := range []string{"a", "b"} {
+	mk := func(name string) int64 {
 		m := map[string]any{}
 		for k, v := range httpMonitor {
 			m[k] = v
@@ -562,20 +563,43 @@ func TestMonitorsHeartbeatsAll(t *testing.T) {
 		if resp.StatusCode != 201 && resp.StatusCode != 200 {
 			t.Fatalf("monitor: %d %v", resp.StatusCode, out)
 		}
-		ids = append(ids, int64(out["id"].(float64)))
+		return int64(out["id"].(float64))
+	}
+	shown, archived := mk("shown"), mk("archived")
+	if resp, out := c.do("POST", "/api/v1/monitors/"+strconv.FormatInt(archived, 10)+"/archive", nil, true); resp.StatusCode != 200 {
+		t.Fatalf("archive: %d %v", resp.StatusCode, out)
+	}
+	sys, err := c.srv.Engine.Create(context.Background(), uptime.Config{Name: "sys", Type: "tcp", Target: "sys.invalid:80", System: true})
+	if err != nil {
+		t.Fatal(err)
 	}
 	now := time.Now().UnixMilli()
-	for i := 0; i < 5; i++ {
-		if _, err := c.srv.Store.DB.Exec(`INSERT INTO heartbeats(monitor_id,t,status,latency,message) VALUES(?,?,?,?,?)`, ids[0], now+int64(i), "up", 5, ""); err != nil {
-			t.Fatal(err)
+	for _, id := range []int64{shown, archived, sys.ID} {
+		for i := 0; i < 5; i++ {
+			if _, err := c.srv.Store.DB.Exec(`INSERT INTO heartbeats(monitor_id,t,status,latency,message) VALUES(?,?,?,?,?)`, id, now+int64(i), "up", 5, ""); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	resp, out := c.do("GET", "/api/v1/monitors/heartbeats?limit=3", nil, false)
 	if resp.StatusCode != 200 {
 		t.Fatalf("status %d %v", resp.StatusCode, out)
 	}
-	list, _ := out[strconv.FormatInt(ids[0], 10)].([]any)
-	if len(list) != 3 {
-		t.Fatalf("monitor %d: %d checks, want 3: %v", ids[0], len(list), out)
+	key := func(id int64) string { return strconv.FormatInt(id, 10) }
+	if list, _ := out[key(shown)].([]any); len(list) != 3 {
+		t.Fatalf("monitor %d: %d checks, want 3: %v", shown, len(list), out)
+	}
+	if _, ok := out[key(archived)]; ok {
+		t.Error("an archived monitor is not in the list, so not here")
+	}
+	if _, ok := out[key(sys.ID)]; ok {
+		t.Error("a system monitor is not in the list, so not here")
+	}
+	_, out = c.do("GET", "/api/v1/monitors/heartbeats?limit=3&archived=1&all=1", nil, false)
+	if _, ok := out[key(archived)]; !ok {
+		t.Error("?archived=1 must include the archived monitor")
+	}
+	if _, ok := out[key(sys.ID)]; !ok {
+		t.Error("?all=1 must include the system monitor")
 	}
 }
