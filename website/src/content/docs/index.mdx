@@ -20,7 +20,7 @@ git clone https://github.com/Farravid/farranest.git && cd farranest
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
 chmod 600 secrets/farranest_secret_key.txt
 sudo chown 65532:65532 secrets/farranest_secret_key.txt
-docker compose up -d --build
+docker compose up -d
 ```
 
 Then open `http://127.0.0.1:8080` on that host. The full steps are on the [Install](install/) page.

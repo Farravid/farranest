@@ -41,8 +41,10 @@ cd farranest
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
 chmod 600 secrets/farranest_secret_key.txt
 sudo chown 65532:65532 secrets/farranest_secret_key.txt
-docker compose up -d --build
+docker compose up -d
 ```
+
+`docker compose up -d` pulls the published images from `ghcr.io/farravid`. To build them from this checkout instead, run `docker compose up -d --build`.
 
 Open <http://127.0.0.1:8080> on that host (from another computer, use an SSH tunnel: `ssh -L 8080:127.0.0.1:8080 <host>`) and create the admin account. The compose file publishes Farranest on loopback only; put a reverse proxy with HTTPS in front of it to reach it from other machines on your LAN or VPN. Keep a copy of the key (a password manager is fine): stored secrets cannot be read without it. The container runs as user 65532 and reads the file through a bind mount, so that user must own it; `chown` plus `chmod 600` keeps every other user on the host out. After the `chown` you need `sudo` to read it yourself.
 

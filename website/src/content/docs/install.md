@@ -17,8 +17,10 @@ cd farranest
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
 chmod 600 secrets/farranest_secret_key.txt
 sudo chown 65532:65532 secrets/farranest_secret_key.txt
-docker compose up -d --build
+docker compose up -d
 ```
+
+`docker compose up -d` pulls the published images (`ghcr.io/farravid/farranest` and `ghcr.io/farravid/farranest-scanner`). To build them from the checkout instead, for example to run a branch, use `docker compose up -d --build`.
 
 The key encrypts the secrets Farranest stores (ntfy tokens, AI keys, TOTP seeds). Keep a copy of it (a password manager is fine): without it the stored secrets cannot be read. The container runs as user 65532 and reads the file through a bind mount, so that user must own it. The `chown` plus `chmod 600` keeps every other user on the host out of the file; after the `chown` you need `sudo` to read it yourself. Without the `chown`, Farranest fails to start with `permission denied`.
 
@@ -174,8 +176,11 @@ The header never signs in an account that has a password, such as the admin you 
 
 ```sh
 git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
+
+If you build from source, run `git pull` and `docker compose up -d --build` instead.
 
 The database is migrated on start. Back up the `farranest-data` volume and `secrets/farranest_secret_key.txt` first if you want a way back.
 

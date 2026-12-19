@@ -1,7 +1,7 @@
 # Farranest — ready-to-use example. Full steps: README.md, "Install".
 #   1. openssl rand -base64 32 > secrets/farranest_secret_key.txt
 #      chmod 600 and chown 65532:65532 that file (the container's user reads it).
-#   2. docker compose up -d --build
+#   2. docker compose up -d   (add --build to build the images from this checkout)
 #   3. Open http://127.0.0.1:8080 on this host, then put an HTTPS reverse proxy in
 #      front. Keep Farranest on your LAN or VPN: never expose it to the internet.
 name: farranest
