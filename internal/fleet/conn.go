@@ -302,6 +302,12 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 		return m.id, agentproto.Status{State: "pending", Message: fmt.Sprintf("Waiting for approval in Farranest · %s", fp)}
 	}
 
+	// "Remove" on a machine means it is not added again. A sign-up token is a
+	// person adding it on purpose; the local socket is this host.
+	if !local && !tokenOK && review.Ignored(ctx, f.DB, "machine", fp) {
+		return 0, agentproto.Status{State: "rejected", Message: "This machine was removed in Farranest; use a new sign-up token to add it again"}
+	}
+
 	nm := &mstate{name: displayName(inv), hostname: inv.Hostname, os: inv.OS, osVersion: inv.OSVersion, chassis: inv.Chassis, arch: inv.Arch,
 		version: inv.AgentVersion, power: inv.Power, local: local, fingerprint: fp, pub: sess.PeerKey, approval: "approved"}
 	if local {
