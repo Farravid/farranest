@@ -697,6 +697,20 @@ func (e *Engine) Create(ctx context.Context, cfg Config) (View, error) {
 	return e.insert(ctx, cfg, "", NewState())
 }
 
+// Import creates a monitor like Create, keeping a push token brought from
+// another tool so its senders only change the address.
+func (e *Engine) Import(ctx context.Context, cfg Config, token string) (View, error) {
+	cfg.ID = 0
+	cfg.ApplyDefaults()
+	if err := cfg.Validate(); err != nil {
+		return View{}, err
+	}
+	if cfg.Type != "push" {
+		token = ""
+	}
+	return e.insert(ctx, cfg, token, NewState())
+}
+
 func (e *Engine) insert(ctx context.Context, cfg Config, token string, st State) (View, error) {
 	if cfg.Type == "push" && token == "" {
 		token = newToken()

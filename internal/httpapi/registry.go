@@ -35,6 +35,8 @@ type Route struct {
 	Acts bool
 	// Stream routes (SSE, WebSocket, downloads) can't run through Do.
 	Stream bool
+	// Upload routes take a multipart/form-data body with one "file" field.
+	Upload bool
 	// ContentType of the response when it isn't JSON.
 	ContentType string
 
@@ -64,6 +66,7 @@ func (s *Server) Routes() []Route {
 	}
 	rs = append(rs, s.phase3Routes()...)
 	rs = append(rs, s.aiConnRoutes()...)
+	rs = append(rs, s.importRoutes()...)
 	if s.Network != nil {
 		rs = append(rs, s.networkRoutes()...)
 	}
@@ -90,6 +93,7 @@ func (rt Route) destructiveWhen(f func(*http.Request) bool) Route {
 	return rt
 }
 func (rt Route) remediation() Route     { rt.Remediation = true; return rt }
+func (rt Route) upload() Route          { rt.Upload = true; return rt }
 func (rt Route) acts() Route            { rt.Acts = true; return rt }
 func (rt Route) stream(ct string) Route { rt.Stream, rt.ContentType = true, ct; return rt }
 

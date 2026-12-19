@@ -1379,3 +1379,28 @@ export interface AgentVersionDetail {
   budget: number
   model: { connection: string; connectionName: string; model: string } | null
 }
+
+// Uptime Kuma 2.x import (POST /import/uptime-kuma[/preview]). `name` comes from the uploaded file: render it as text.
+export interface KumaNote {
+  code: string
+  value?: string
+}
+
+export interface KumaItem {
+  kumaId: number
+  name: string
+  kind: string
+  as?: string
+  target?: string
+  action: 'create' | 'skip'
+  reason?: string
+  notes: KumaNote[]
+  id?: number | string
+}
+
+export interface KumaReport {
+  applied: boolean
+  monitors: KumaItem[]
+  notifications: KumaItem[]
+  maintenance: KumaItem[]
+}

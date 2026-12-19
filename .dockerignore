@@ -1,6 +1,8 @@
 node_modules
 dist
 *.db
+# The Uptime Kuma importer's test database.
+!internal/kumaimport/testdata/*.db
 *.db-wal
 *.db-shm
 secrets

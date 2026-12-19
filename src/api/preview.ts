@@ -2,6 +2,8 @@
 // binary (static preview). Same dataset as FARRANEST_DEMO=1. Nothing leaves the browser.
 import { ApiError, type SseFrame, type Transport } from './client'
 import type {
+  KumaItem,
+  KumaReport,
   Repo,
   ResticNode,
   ResticSnapshot,
@@ -716,6 +718,48 @@ on('PUT', '/settings/notifications', (_m, b) => {
   }
   record('settings.notifications', 'avisos', 'Cambió la configuración de avisos', () => (notifications = before))
   return notifications
+})
+// Uptime Kuma import: the browser preview can't read SQLite, so any file gets the same sample report.
+const kumaSample = (): KumaReport => {
+  const mon = (kumaId: number, name: string, kind: string, as: string | undefined, target: string | undefined, extra: Partial<KumaItem> = {}): KumaItem => ({ kumaId, name, kind, as, target, action: 'create', notes: [], ...extra })
+  return {
+    applied: false,
+    monitors: [
+      mon(1, 'Nextcloud', 'http', 'http', 'https://cloud.example.com/status.php', { notes: [{ code: 'group_tag', value: 'Apps' }] }),
+      mon(2, 'Wiki login page', 'keyword', 'http', 'https://wiki.home.arpa/login', { notes: [{ code: 'interval_raised', value: '10' }, { code: 'method_ignored', value: 'HEAD' }] }),
+      mon(3, 'Router', 'ping', 'ping', '192.0.2.1'),
+      mon(4, 'Postgres port', 'port', 'tcp', '192.0.2.20:5432', { notes: [{ code: 'paused' }] }),
+      mon(5, 'Nightly backup', 'push', 'push', undefined, { notes: [{ code: 'push_url_changed' }, { code: 'notify_off' }] }),
+      mon(6, 'Apps', 'group', undefined, undefined, { action: 'skip', reason: 'group_as_tag' }),
+      mon(7, 'Dashboard render', 'real-browser', undefined, undefined, { action: 'skip', reason: 'unsupported_type' }),
+      mon(8, 'MQTT broker', 'mqtt', undefined, undefined, { action: 'skip', reason: 'unsupported_type' }),
+    ],
+    notifications: [
+      { kumaId: 1, name: 'Phone (ntfy)', kind: 'ntfy', as: 'ntfy', action: 'create', notes: [] },
+      { kumaId: 2, name: 'Team chat', kind: 'discord', as: 'discord', action: 'create', notes: [{ code: 'option_ignored', value: 'discordUsername' }] },
+      { kumaId: 3, name: 'Old pager', kind: 'pagerduty', action: 'skip', reason: 'no_equivalent', notes: [] },
+    ],
+    maintenance: [
+      { kumaId: 1, name: 'Sunday updates', kind: 'recurring-weekday', as: 'weekly', action: 'create', notes: [{ code: 'weekday_split', value: '2' }] },
+      { kumaId: 2, name: 'Monthly disk check', kind: 'recurring-day-of-month', action: 'skip', reason: 'strategy_unsupported', notes: [] },
+    ],
+  }
+}
+on('POST', '/import/uptime-kuma/preview', () => kumaSample())
+on('POST', '/import/uptime-kuma', () => {
+  const r = kumaSample()
+  r.applied = true
+  for (const it of r.monitors) {
+    if (it.action !== 'create') continue
+    const paused = it.notes.some((n) => n.code === 'paused')
+    const mon = addMonitor({ name: it.name, type: it.as as Monitor['type'], target: it.target ?? '', notify: !it.notes.some((n) => n.code === 'notify_off') })
+    if (paused) mon.paused = true
+    it.id = mon.id
+  }
+  r.notifications.forEach((it, i) => it.action === 'create' && (it.id = `kuma-${i + 1}`))
+  r.maintenance.forEach((it, i) => it.action === 'create' && (it.id = 900 + i))
+  emit('monitor', {})
+  return r
 })
 on('POST', '/settings/notifications/test', (_m, b) => {
   if (b.channel === 'webhook' && !notifications.webhook.url) fail(400, 'not_configured', 'Falta la URL del webhook')

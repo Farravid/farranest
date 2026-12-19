@@ -29,4 +29,4 @@ Checks come from discovery rather than typing, and Farranest ties them to machin
 
 ## Moving from Kuma
 
-Kuma 2.x has no JSON backup, so there is no one-click import. Add your services through discovery, then recreate the checks Farranest does not create by itself.
+Farranest imports Kuma 2's database: the monitors, notification channels and maintenance windows it has an equivalent for, with a list of what it leaves out and why. See [Migrate from Uptime Kuma](../../migrate-uptime-kuma/).

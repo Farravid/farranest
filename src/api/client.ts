@@ -79,13 +79,15 @@ export function setCsrf(token: string | undefined) {
 const fetchTransport: Transport = {
   async request(method, path, body, extra) {
     const headers: Record<string, string> = { Accept: 'application/json', ...extra }
-    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    // FormData sets its own multipart Content-Type with the boundary.
+    const form = body instanceof FormData
+    if (body !== undefined && !form) headers['Content-Type'] = 'application/json'
     if (method !== 'GET' && csrf) headers['X-Farranest-CSRF'] = csrf
     const res = await fetch(`${BASE}${path}`, {
       method,
       headers,
       credentials: 'same-origin',
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     })
     const type = res.headers.get('content-type') ?? ''
     const parsed = type.includes('application/json') ? await res.json() : null
@@ -191,6 +193,8 @@ export const api = {
   put: <T>(p: string, b: unknown) => request<T>('PUT', p, b),
   patch: <T>(p: string, b: unknown) => request<T>('PATCH', p, b),
   del: <T>(p: string) => request<T>('DELETE', p),
+  /** POST a file upload as multipart/form-data. */
+  upload: <T>(p: string, form: FormData) => request<T>('POST', p, form),
 }
 
 export function subscribe(onEvent: (type: string, data: unknown) => void) {

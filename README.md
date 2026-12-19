@@ -69,7 +69,7 @@ Farranest does the main job of these tools, not every feature. Each page lists w
 
 | Tool | Farranest | Details |
 |---|---|---|
-| Uptime Kuma | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/uptime-kuma/) |
+| Uptime Kuma | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/uptime-kuma/) · [Import](https://farravid.github.io/farranest/migrate-uptime-kuma/) |
 | Beszel | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/beszel/) |
 | What's Up Docker | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/wud/) |
 | Diun | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/diun/) |

@@ -3979,3 +3979,24 @@ a.set-note {
   appearance: none;
   margin: 0;
 }
+/* Settings › Import. */
+.import-intro {
+  gap: var(--s-2);
+  font-size: var(--text-sm);
+  color: var(--text-2);
+  max-width: 80ch;
+}
+/* The native file input stays in the label for keyboard and screen readers; the label draws the button. */
+.import-file:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.import-file[aria-disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.import-title {
+  margin: var(--s-6) 0 var(--s-3);
+  font-size: var(--text-h2);
+  font-weight: 600;
+}
