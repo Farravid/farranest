@@ -150,6 +150,8 @@ Without labels Farranest picks a strategy from the tag: `latest` follows the dig
 
 The newest version in the registry still shows on the container when its strategy does not offer it, as *outside the rule*, with a button to update to it by hand. This includes tags that follow a digest: an image on `v3` shows `v4.0.0` when it is released. A tag with one or two numbers already moves to the releases under it, so `v3` does not report `v3.4.3` and `3.4` does not report `3.4.7`. Tags that are not versions, such as `latest` or `stable`, have nothing to compare.
 
+When such a version appears, an info notice says so once: which container, the version it runs and the new one. Farranest remembers the last version it announced for each container, also across restarts. A later minor or major release outside the rule is announced again; a patch release over the last one announced is not, so `v4.0.1` stays quiet after `v4.0.0` and `v4.1.0` gets a notice. Several in the same check go out as one notice. A major the rule allows but that waits for your approval is not announced this way, because its approval already asks you.
+
 A version is not applied on its own until it is 3 days old (*Minimum age*), and only inside a time window (03:00 to 06:00 every day by default). Majors apply on their own only when the AI has read the release notes and judged them safe; without AI they wait for you. Databases never go above a patch on their own. After each update Farranest watches the container, its monitors and its logs for 10 minutes and reverts if it does not come back. All of this is set under *Settings → Update policy*; updates themselves are under *Containers & Updates*.
 
 ### Where an update is applied

@@ -213,11 +213,14 @@ func (m *Manager) Check(ctx context.Context) {
 		return
 	}
 	seen := map[string]bool{}
+	var checked []*Item
 	for _, t := range targets {
 		seen[t.ID] = true
 		it := m.evaluate(ctx, t, set)
 		m.store(ctx, it)
+		checked = append(checked, it)
 	}
+	m.noticeBeyond(ctx, checked)
 	m.mu.Lock()
 	var gone []string
 	for id := range m.items {
