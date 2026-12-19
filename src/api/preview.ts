@@ -324,6 +324,7 @@ let notifications: NotificationSettings = {
 let settings: Settings = {
   general: { publicUrl: 'https://farranest.home.arpa', timezone: 'Europe/Berlin' },
   airgap: false,
+  versionCheck: false,
   weather: { enabled: true, latitude: 38.72, longitude: -9.14, label: 'Lisboa', units: 'metric' },
   ai: {
     enabled: true,
@@ -774,11 +775,13 @@ on('PUT', '/settings/{section}', (m, b) => {
     if (b.default !== undefined && !settings.ai.connections.some((c) => c.id === b.default)) fail(400, 'unknown_connection', 'No hay ninguna conexión de IA con ese id')
     const def = b.default ?? settings.ai.default
     settings = { ...settings, ai: { ...settings.ai, enabled: b.enabled ?? settings.ai.enabled, default: def, connections: settings.ai.connections.map((c) => ({ ...c, default: c.id === def })), source: 'person', autoFrom: null } }
-  } else settings = { ...settings, [section]: section === 'airgap' ? !!b.enabled : { ...(settings[section] as object), ...b } }
+  } else if ((section as string) === 'versioncheck') settings = { ...settings, versionCheck: !!b.enabled }
+  else settings = { ...settings, [section]: section === 'airgap' ? !!b.enabled : { ...(settings[section] as object), ...b } }
   record(`settings.${section}`, section, section === 'airgap' ? (b.enabled ? 'Activó el modo aislado' : 'Desactivó el modo aislado') : 'Cambió los ajustes', () => (settings = before))
   emit('settings', {})
   return settings
 })
+on('GET', '/system/new-version', () => ({ enabled: settings.versionCheck, newer: false }))
 on('GET', '/outbound', () => outbound())
 // Ajustes › IA: connections with a name; keys never come back, only hasKey.
 const defConn = () => settings.ai.connections.find((c) => c.default)
@@ -1603,6 +1606,7 @@ POST /api/v1/settings/ai/connections/{id}/test|ajustes|admin|Prueba una conexió
 GET /api/v1/settings/notifications|ajustes|read|Avisos
 PUT /api/v1/settings/notifications|ajustes|admin|Cambiar avisos
 GET /api/v1/outbound|ajustes|read|Conexiones salientes
+GET /api/v1/system/new-version|ajustes|read|¿Hay una versión nueva de Farranest?
 GET /api/v1/apikeys|ajustes|admin|Claves de API
 POST /api/v1/apikeys|ajustes|admin|Crear una clave
 DELETE /api/v1/apikeys/{id}|ajustes|admin|Revocar una clave

@@ -30,6 +30,7 @@ import (
 	"github.com/farravid/farranest/internal/httpapi"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/network"
+	"github.com/farravid/farranest/internal/newversion"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
@@ -277,10 +278,18 @@ func serve() error {
 		go demo.RunPushes(ctx, engine)
 	}
 
+	nv := &newversion.Checker{
+		Current: version, URL: newversion.LatestURL, Client: gated(out, "newversion", true, 15*time.Second), Demo: cfg.Demo,
+		Enabled: func() bool { return set.Get().VersionCheck }, Airgapped: func() bool { return set.Get().Airgap },
+	}
+	out.AddSource(func() []outbound.Destination {
+		return []outbound.Destination{{ID: "newversion", Destination: "api.github.com", Purpose: "Check for a new Farranest version (once a day)", Module: "system", Optional: true, Enabled: set.Get().VersionCheck && !cfg.Demo, URL: newversion.LatestURL}}
+	})
+
 	srv := &httpapi.Server{
 		Cfg: cfg, Store: st, Settings: set, Auth: authMgr, Audit: auditLog, Hub: hub, Engine: engine,
 		Discovery: disc, Notify: disp, Out: out, Weather: weather, Machines: machines, Docker: docker, Fleet: fl, Review: rev,
-		Dist: farranest.Dist(), AgentScript: farranest.AgentScript, Version: version, Log: log,
+		Dist: farranest.Dist(), AgentScript: farranest.AgentScript, Version: version, NewVersion: nv, Log: log,
 	}
 	disp.Payloads = srv.AlertPayloads
 	if !cfg.Demo && cfg.DockerPruneHost != "" {
@@ -369,6 +378,7 @@ func serve() error {
 	vig.Start(ctx)
 
 	go disp.Run(ctx)
+	go nv.Run(ctx, func(msg string, err error) { log.Info(msg, "err", err) })
 	go disp.RunHeartbeat(ctx)
 	go disc.Run(ctx)
 

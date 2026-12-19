@@ -4,6 +4,7 @@ import {
   Bell,
   Bot,
   Globe,
+  Info,
   FileUp,
   History,
   KeyRound,
@@ -37,6 +38,7 @@ import {
   type Outbound,
   type ScannerStatus,
   type Scope,
+  type NewVersion,
   type SessionInfo,
   type Settings as SettingsT,
   type User,
@@ -59,6 +61,7 @@ const GROUPS: Group[] = ['personal', 'monitoring', 'security', 'developers']
 const SECTIONS: { id: string; group: Group; icon: typeof Bell; key: Key; admin?: boolean }[] = [
   { id: 'appearance', group: 'personal', icon: Palette, key: 'settings.general' },
   { id: 'account', group: 'personal', icon: UserIcon, key: 'settings.account' },
+  { id: 'about', group: 'personal', icon: Info, key: 'settings.about' },
   // Weather lives here until the configurable Overview replaces it (navegacion.md drops the page).
   // Shared by everyone; whether a person sees it is their Overview choice (section «weather»).
   { id: 'weather', group: 'personal', icon: CloudSun, key: 'settings.widgets', admin: true },
@@ -83,6 +86,7 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
   const body: Record<string, ReactNode> = {
     appearance: <Appearance />,
     account: <Account />,
+    about: <About />,
     alerts: <Alerts />,
     discovery: <Discovery />,
     scanner: <Scanner />,
@@ -162,12 +166,12 @@ function useSettingsSection<K extends keyof SettingsT>(key: K) {
     e?.preventDefault()
     setBusy(true)
     try {
-      const next = await api.put<SettingsT>(`/settings/${key}`, key === 'airgap' ? { enabled: value } : value)
+      const next = await api.put<SettingsT>(`/settings/${key.toLowerCase()}`, key === 'airgap' || key === 'versionCheck' ? { enabled: value } : value)
       setQueryData('/settings', next)
       setDraft(next[key])
       invalidate('/outbound')
       invalidate('/widgets')
-      toast({ text: t('settings.saved'), undo: { action: `settings.${key}`, target: key } })
+      toast({ text: t('settings.saved'), undo: { action: `settings.${key.toLowerCase()}`, target: key.toLowerCase() } })
     } catch (err) {
       toast({ text: errText(err, t), tone: 'error' })
     } finally {
@@ -1261,6 +1265,50 @@ function Users() {
   )
 }
 
+/* ---------- Personal › About ---------- */
+
+const SPONSORS_URL = 'https://github.com/sponsors/Farravid'
+// Ko-fi has no page yet: set its URL here (and in README.md and .github/FUNDING.yml) and the link appears.
+const KOFI_URL = ''
+
+function About() {
+  const { t } = useI18n()
+  const { boot } = useSession()
+  const nv = useQuery<NewVersion>('/system/new-version')
+  return (
+    <>
+      <SectionHead title={t('settings.about')} intro={t('about.intro')} />
+      <div className="panel set-gap">
+        <Row label={t('about.version')} hint={nv.data?.newer ? t('about.newer', { v: nv.data.latest ?? '' }) : undefined}>
+          <span className="num">{boot.version}</span>
+          {nv.data?.newer && nv.data.url && (
+            <a className="btn btn--sm" href={nv.data.url} target="_blank" rel="noopener noreferrer">
+              {t('about.notes')}
+            </a>
+          )}
+        </Row>
+        <Row label={t('about.license')} hint={t('about.licenseHint')}>
+          <a className="btn btn--sm" href="https://github.com/Farravid/farranest/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">
+            AGPL-3.0
+          </a>
+        </Row>
+        <Row label={t('about.support')} hint={t('about.supportHint')}>
+          <span className="row">
+            <a className="btn btn--sm" href={SPONSORS_URL} target="_blank" rel="noopener noreferrer">
+              {t('about.supportLink')}
+            </a>
+            {KOFI_URL && (
+              <a className="btn btn--sm" href={KOFI_URL} target="_blank" rel="noopener noreferrer">
+                Ko-fi
+              </a>
+            )}
+          </span>
+        </Row>
+      </div>
+    </>
+  )
+}
+
 /* ---------- Security › Outgoing connections ---------- */
 
 function OutboundSection() {
@@ -1269,6 +1317,7 @@ function OutboundSection() {
   const { confirm } = useFeedback()
   const q = useQuery<Outbound[]>('/outbound')
   const s = useSettingsSection('airgap')
+  const vc = useSettingsSection('versionCheck')
   const toggle = async (v: boolean) => {
     if (v) {
       const ok = await confirm({ title: t('outbound.airgapTitle'), body: t('outbound.airgapBody'), action: t('outbound.airgapOn') })
@@ -1284,6 +1333,13 @@ function OutboundSection() {
       <div className="panel set-gap">
         <Row label={t('outbound.airgap')} hint={t('outbound.airgapHint')}>
           {s.draft !== null ? <Switch checked={!!s.draft} disabled={!isAdmin || s.busy} onChange={toggle} label={t('outbound.airgap')} /> : <Skeleton w={40} h={22} />}
+        </Row>
+        <Row label={t('outbound.versionCheck')} hint={t('outbound.versionCheckHint')}>
+          {vc.draft !== null ? (
+            <Switch checked={!!vc.draft} disabled={!isAdmin || vc.busy} onChange={(v) => { vc.setDraft(v); void vc.save(undefined, v) }} label={t('outbound.versionCheck')} />
+          ) : (
+            <Skeleton w={40} h={22} />
+          )}
         </Row>
       </div>
       <Block title={t('set.destinations')} hint={q.data ? t('set.destCount', { n: q.data.length, active }) : undefined} foot={<span className="set-note">{t('outbound.proxyNote')} {t('outbound.footer')}</span>}>

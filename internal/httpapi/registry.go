@@ -168,6 +168,7 @@ func (s *Server) coreRoutes() []Route {
 		r("GET", "/settings/notifications", "Settings", "notificationsGet", "Notification settings (without secrets; the ntfy topic receives the approve buttons, so people only)", "admin").person().with(s.notificationsGet).io("", "NotificationSettings"),
 		r("PUT", "/settings/notifications", "Settings", "notificationsPut", "Changes the notification settings", "admin").person().with(s.notificationsPut).io("NotificationSettings", "NotificationSettings"),
 		r("POST", "/settings/notifications/test", "Settings", "notificationsTest", "Sends a test notification", "admin").with(s.notificationsTest).io("Object", "Object"),
+		r("GET", "/system/new-version", "System", "newVersion", "Whether a newer Farranest release exists (only when the check is on in Settings › Outgoing connections)", "read").with(s.newVersion).io("", "NewVersion"),
 		r("GET", "/outbound", "Settings", "outboundList", "Every destination Farranest connects to and why", "read").with(s.outboundList).io("", "[]Outbound"),
 
 		r("GET", "/widgets/weather", "Widgets", "widgetWeather", "Weather", "read").with(s.widgetWeather).io("", "Object"),
