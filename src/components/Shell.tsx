@@ -2,7 +2,7 @@ import { Activity, Boxes, Ellipsis, Info, LayoutGrid, Lock, LogOut, MessageSquar
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isPreview } from '../api/client'
 import { useQuery } from '../api/store'
-import type { Incident, Monitor, PilotStatus, ReviewItem } from '../api/types'
+import type { Incident, Monitor, NewVersion, PilotStatus, ReviewItem } from '../api/types'
 import { useI18n } from '../i18n'
 import { openChat } from '../lib/chat'
 import { FarranestMark } from '../lib/icons'
@@ -48,6 +48,7 @@ export function useAttention() {
 export function Shell({ path, children }: { path: string; children: ReactNode }) {
   const { t } = useI18n()
   const { boot, user, logout } = useSession()
+  const nv = useQuery<NewVersion>(user ? '/system/new-version' : null, 6 * 3600 * 1000)
   const [palette, setPalette] = useState(false)
   const [more, setMore] = useState(false)
   const [theme, setTheme] = useState(() => resolveTheme(getThemePref()))
@@ -146,6 +147,14 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
             <p className="sidebar__foot num">
               {boot.demo ? `${t('shell.demo')} · ` : ''}
               {boot.version}
+              {nv.data?.newer && nv.data.url && (
+                <>
+                  {' · '}
+                  <a href={nv.data.url} target="_blank" rel="noopener noreferrer" title={t('about.newer', { v: nv.data.latest ?? '' })}>
+                    {t('shell.newVersion')}
+                  </a>
+                </>
+              )}
             </p>
           </div>
         </aside>

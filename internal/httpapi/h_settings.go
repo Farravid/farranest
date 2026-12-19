@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/newversion"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/review"
@@ -26,9 +27,10 @@ import (
 // publicSettings strips sealed secrets and replaces them with hasX flags.
 func publicSettings(a settings.All) map[string]any {
 	return map[string]any{
-		"general": a.General,
-		"airgap":  a.Airgap,
-		"weather": a.Weather,
+		"general":      a.General,
+		"airgap":       a.Airgap,
+		"versionCheck": a.VersionCheck,
+		"weather":      a.Weather,
 		"ai": map[string]any{
 			"enabled": a.AI.Enabled, "default": nilIfEmpty(a.AI.Default), "connections": publicConns(a.AI),
 			"source": nilIfEmpty(a.AI.Source), "autoFrom": nilIfEmpty(a.AI.AutoFrom),
@@ -119,7 +121,7 @@ func httpURL(u string, allowEmpty bool) bool {
 
 var sectionSaved = map[string]string{
 	"general": "General settings: changes saved", "weather": "Weather widget: changes saved",
-	"ai": "AI assistant: changes saved", "auth": "Sign-in: changes saved", "docker": "Docker connection: changes saved", "airgap": "Airgap mode: changes saved",
+	"ai": "AI assistant: changes saved", "auth": "Sign-in: changes saved", "docker": "Docker connection: changes saved", "airgap": "Airgap mode: changes saved", "versioncheck": "New-version check: changes saved",
 }
 
 func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
@@ -226,6 +228,14 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 				return err
 			}
 			a.Airgap = in.Enabled
+		case "versioncheck":
+			var in struct {
+				Enabled bool `json:"enabled"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return err
+			}
+			a.VersionCheck = in.Enabled
 		}
 		return nil
 	})
@@ -474,6 +484,14 @@ func (s *Server) putProxy(d *settings.Discovery, kind proxy.Kind, enabled bool, 
 	}
 	d.Proxies = append(out, next)
 	return nil
+}
+
+func (s *Server) newVersion(w http.ResponseWriter, r *http.Request, c *req) {
+	if s.NewVersion == nil {
+		writeJSON(w, 200, newversion.Status{})
+		return
+	}
+	writeJSON(w, 200, s.NewVersion.Status())
 }
 
 func (s *Server) outboundList(w http.ResponseWriter, r *http.Request, c *req) {

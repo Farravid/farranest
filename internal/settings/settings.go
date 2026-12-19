@@ -359,8 +359,10 @@ func (p Pilot) Mode(action string) string {
 
 // All is the full configuration. Secrets inside are sealed.
 type All struct {
-	General       General       `json:"general"`
-	Airgap        bool          `json:"airgap"`
+	General General `json:"general"`
+	Airgap  bool    `json:"airgap"`
+	// VersionCheck: ask GitHub once a day for a newer release. Off until a person turns it on.
+	VersionCheck  bool          `json:"versionCheck"`
 	Weather       Weather       `json:"weather"`
 	AI            AI            `json:"ai"`
 	Auth          Auth          `json:"auth"`

@@ -250,9 +250,18 @@ export interface NotificationSettings {
   shoutrrr: { id: string; name: string; enabled: boolean; scheme?: string; url?: string }[]
 }
 
+/** GET /system/new-version: empty unless the check is on in Settings › Outgoing connections. */
+export interface NewVersion {
+  enabled: boolean
+  newer: boolean
+  latest?: string
+  url?: string
+}
+
 export interface Settings {
   general: { publicUrl: string; timezone: string; selfCheckTarget?: string; language?: 'en' | 'es' }
   airgap: boolean
+  versionCheck: boolean
   weather: { enabled: boolean; latitude: number; longitude: number; label: string; units: 'metric' | 'imperial' }
   ai: { enabled: boolean; default: string | null; connections: AiConnection[]; source?: 'person' | 'auto' | null; autoFrom?: string | null }
   auth: {

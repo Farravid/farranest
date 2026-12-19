@@ -55,6 +55,10 @@ The read proxy also answers `GET /containers/{id}/json`, which includes each con
 
 *Settings → Outgoing connections* lists every destination and whether it goes direct or through which proxy (`host:port`, without credentials).
 
+### New-version check
+
+Off by default. When you switch it on (*Settings → Outgoing connections → Check for new Farranest versions*), Farranest asks `https://api.github.com/repos/Farravid/farranest/releases/latest` once a day and, if the release is newer than the running version, shows a small link to its release notes under the sidebar and in *Settings → About*. It never notifies. It appears in the destination list, goes through `HTTPS_PROXY` like the others, and is cut by air-gapped mode.
+
 ### Agent environment
 
 The agent reads `agent.yml`, and these variables override it: `FARRANEST_HUB`, `FARRANEST_HUB_KEY`, `FARRANEST_TOKEN`, `FARRANEST_NAME`. The hub also reads `FARRANEST_HOSTNAME` to name its own host.

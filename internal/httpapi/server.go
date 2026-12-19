@@ -28,6 +28,7 @@ import (
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/network"
+	"github.com/farravid/farranest/internal/newversion"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
@@ -75,7 +76,9 @@ type Server struct {
 	// AgentScript returns the embedded install.sh.
 	AgentScript func(name string) ([]byte, error)
 	Version     string
-	Log         *slog.Logger
+	// NewVersion looks for a newer release when the person turned it on; nil hides the answer.
+	NewVersion *newversion.Checker
+	Log        *slog.Logger
 
 	hasUsers atomic.Bool
 

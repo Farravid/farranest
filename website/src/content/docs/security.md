@@ -40,6 +40,7 @@ Out of scope: an attacker with root on the host, a compromised OIDC provider or 
 - **Data is not instructions.** Logs, names and release notes reach AI models wrapped as data and are marked untrusted in MCP.
 - **Secrets at rest.** Stored secrets are encrypted with `FARRANEST_SECRET_KEY`. Passwords are hashed with argon2id.
 - **No telemetry.** Farranest connects only to what you configure, and shows every destination under *Settings → Outgoing connections*. Air-gapped mode cuts the optional ones.
+- **New-version check, off by default.** *Settings → Outgoing connections → Check for new Farranest versions* asks `api.github.com` once a day for the latest release and shows a note next to the version. The request carries no token and nothing about your install. Air-gapped mode and demo mode never make it, and without network it fails quietly.
 
 ## Known and accepted risks
 

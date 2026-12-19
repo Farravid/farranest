@@ -33,6 +33,7 @@ func init() {
 		"Add \"%s\" to Home with its monitor":                        "Añadir «%s» a Inicio con su comprobación",
 		"Admin account created":                                      "Cuenta de administración creada",
 		"Agent enrollment token created (24 h, single use)":          "Token de alta de agente creado (24 h, un solo uso)",
+		"New-version check: changes saved":                           "Comprobación de versión nueva: cambios guardados",
 		"Airgap mode: changes saved":                                 "Modo aislado: cambios guardados",
 		"Allow %s to do this?":                                       "¿Permitir que %s haga esto?",
 		"Already applied":                                            "Ya aplicada",

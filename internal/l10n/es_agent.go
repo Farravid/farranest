@@ -80,6 +80,7 @@ func init() {
 		"Unknown device on the network":                                                                                                         "Dispositivo desconocido en la red",
 		"Verification of %s":                                                                                                                    "Verificación de %s",
 		"WantedBy=%s (Farranest starts its tasks only from multi-user.target)":                                                                  "WantedBy=%s (Farranest arranca sus tareas solo desde multi-user.target)",
+		"Check for a new Farranest version (once a day)":                                                                                        "Comprobar si hay una versión nueva de Farranest (una vez al día)",
 		"Weather forecast for the widget":                                                                                                       "Previsión del tiempo para el widget",
 		"[Install] %s= (Farranest cannot express it)":                                                                                           "[Install] %s= (Farranest no lo expresa)",
 		"[Path] %s= (Farranest cannot express it)":                                                                                              "[Path] %s= (Farranest no lo expresa)",
