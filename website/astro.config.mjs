@@ -44,6 +44,7 @@ export default defineConfig({
             { slug: 'ai' },
             { slug: 'homelab-map' },
             { slug: 'backups' },
+            { slug: 'farranest-backup' },
             { slug: 'mcp' },
             { slug: 'prometheus' },
           ],

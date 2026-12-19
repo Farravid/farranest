@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,9 +40,10 @@ func publicSettings(a settings.All) map[string]any {
 			"oidc":  map[string]any{"enabled": a.Auth.OIDC.Enabled, "issuer": a.Auth.OIDC.Issuer, "clientId": a.Auth.OIDC.ClientID, "hasSecret": a.Auth.OIDC.Secret != ""},
 			"proxy": map[string]any{"enabled": a.Auth.Proxy.Enabled, "header": a.Auth.Proxy.Header, "trustedIp": a.Auth.Proxy.TrustedIP, "sameHost": proxyOnSameHost(a.Auth.Proxy.TrustedIP)},
 		},
-		"docker":  a.Docker,
-		"network": a.Network,
-		"metrics": a.Metrics,
+		"docker":     a.Docker,
+		"network":    a.Network,
+		"metrics":    a.Metrics,
+		"selfBackup": a.SelfBackup,
 	}
 }
 
@@ -123,7 +125,8 @@ func httpURL(u string, allowEmpty bool) bool {
 var sectionSaved = map[string]string{
 	"general": "General settings: changes saved", "weather": "Weather settings: changes saved",
 	"ai": "AI assistant: changes saved", "auth": "Sign-in: changes saved", "docker": "Docker connection: changes saved", "airgap": "Airgap mode: changes saved", "versioncheck": "New-version check: changes saved",
-	"metrics": "Prometheus endpoint: changes saved",
+	"metrics":    "Prometheus endpoint: changes saved",
+	"selfbackup": "Automatic copies of Farranest: changes saved",
 }
 
 func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
@@ -246,6 +249,19 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 				return err
 			}
 			a.Metrics.Enabled = in.Enabled
+		case "selfbackup":
+			var in settings.SelfBackup
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return err
+			}
+			in.Dir = strings.TrimSpace(in.Dir)
+			if in.Dir != "" && !filepath.IsAbs(in.Dir) {
+				return bad("invalid_dir", "The folder must be an absolute path, such as /backups/farranest")
+			}
+			if in.EveryHours < 1 || in.EveryHours > 720 || in.Keep < 1 || in.Keep > 365 {
+				return bad("invalid_schedule", "Make a copy every 1 to 720 hours and keep 1 to 365 copies")
+			}
+			a.SelfBackup = in
 		}
 		return nil
 	})

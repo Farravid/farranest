@@ -329,6 +329,7 @@ let settings: Settings = {
   airgap: false,
   versionCheck: false,
   metrics: { enabled: false },
+  selfBackup: { enabled: false, dir: '', everyHours: 24, keep: 7 },
   weather: { enabled: true, latitude: 38.72, longitude: -9.14, label: 'Lisboa', units: 'metric' },
   ai: {
     enabled: true,
@@ -785,6 +786,7 @@ on('PUT', '/settings/{section}', (m, b) => {
   emit('settings', {})
   return settings
 })
+on('GET', '/system/backup/status', () => ({ dir: '/data/backups', last: settings.selfBackup.enabled ? { at: iso(now() - 3 * HOUR), file: '/data/backups/farranest-auto-20261219-030000.db', bytes: 48_234_496 } : null }))
 on('GET', '/system/new-version', () => ({ enabled: settings.versionCheck, newer: false }))
 on('GET', '/outbound', () => outbound())
 // Ajustes › IA: connections with a name; keys never come back, only hasKey.

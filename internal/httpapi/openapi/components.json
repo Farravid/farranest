@@ -1491,6 +1491,23 @@
           }
         }
       },
+      "selfBackup": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "dir": {
+            "type": "string"
+          },
+          "everyHours": {
+            "type": "integer"
+          },
+          "keep": {
+            "type": "integer"
+          }
+        }
+      },
       "weather": {
         "$ref": "#/components/schemas/Object"
       },
@@ -1576,6 +1593,35 @@
           },
           "interval": {
             "type": "integer"
+          }
+        }
+      }
+    }
+  },
+  "SelfBackupStatus": {
+    "type": "object",
+    "properties": {
+      "dir": {
+        "type": "string"
+      },
+      "last": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "file": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
           }
         }
       }
