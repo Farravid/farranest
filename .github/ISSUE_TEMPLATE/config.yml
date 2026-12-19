@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Questions and ideas
-    url: https://github.com/farravid/farranest/discussions
+    url: https://github.com/Farravid/farranest/discussions
     about: Ask how to do something or float an idea before opening an issue.
   - name: Security vulnerability
-    url: https://github.com/farravid/farranest/blob/main/SECURITY.md
+    url: https://github.com/Farravid/farranest/blob/main/SECURITY.md
     about: Do not open a public issue. Follow SECURITY.md to report it privately.
