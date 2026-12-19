@@ -63,8 +63,8 @@ type Notification struct {
 	bodyTemplated bool
 }
 
-// severityRank orders severities; unknown and "" rank as info.
-func severityRank(s Severity) int {
+// Rank orders severities; unknown and "" rank as info.
+func Rank(s Severity) int {
 	switch s {
 	case SeverityCritical:
 		return 2
@@ -74,13 +74,18 @@ func severityRank(s Severity) int {
 	return 0
 }
 
+// Effective is the severity that routes n: the higher of Severity and
+// RouteSeverity. Everything that decides who gets a notice uses it.
+func (n Notification) Effective() Severity {
+	if Rank(n.RouteSeverity) > Rank(n.Severity) {
+		return n.RouteSeverity
+	}
+	return n.Severity
+}
+
 // Passes reports whether n reaches a channel whose minimum severity is min.
 func (n Notification) Passes(min string) bool {
-	s := n.RouteSeverity
-	if s == "" {
-		s = n.Severity
-	}
-	return severityRank(s) >= severityRank(Severity(min))
+	return Rank(n.Effective()) >= Rank(Severity(min))
 }
 
 // ValidSeverity accepts "" (everything) and the three severities.

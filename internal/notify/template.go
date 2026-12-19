@@ -35,8 +35,8 @@ const (
 // templateFuncs are the only functions a template may call, besides the
 // comparisons and logic of text/template listed in allowedBuiltins.
 var templateFuncs = template.FuncMap{
-	"upper": strings.ToUpper,
-	"lower": strings.ToLower,
+	"upper": limited(strings.ToUpper),
+	"lower": limited(strings.ToLower),
 	"trunc": func(n int, s string) string {
 		if n < 0 {
 			n = 0
@@ -52,8 +52,19 @@ var templateFuncs = template.FuncMap{
 		}
 		return s
 	},
-	"md":   escapeMarkdown,
-	"html": html.EscapeString,
+	"md":   limited(escapeMarkdown),
+	"html": limited(html.EscapeString),
+}
+
+// limited refuses input longer than 4×maxBody: md and html grow the text,
+// so chaining them would otherwise double it at every step.
+func limited(f func(string) string) func(string) (string, error) {
+	return func(s string) (string, error) {
+		if len(s) > 4*maxBody {
+			return "", errInputTooLong
+		}
+		return f(s), nil
+	}
 }
 
 var allowedBuiltins = map[string]bool{"and": true, "or": true, "not": true, "eq": true, "ne": true, "lt": true, "le": true, "gt": true, "ge": true, "len": true}
@@ -160,11 +171,15 @@ type capped struct {
 	max int
 }
 
-var errTooLong = errors.New("too long")
+var (
+	errTooLong      = errors.New("too long")
+	errInputTooLong = fmt.Errorf("a function got more than %d bytes", 4*maxBody)
+)
 
 func (c *capped) Write(p []byte) (int, error) {
-	if c.Len()+len(p) > c.max {
-		return 0, errTooLong
+	if room := c.max - c.Len(); len(p) > room {
+		c.Buffer.Write(p[:max(room, 0)])
+		return max(room, 0), errTooLong
 	}
 	return c.Buffer.Write(p)
 }
@@ -181,7 +196,8 @@ func Render(src string, data TemplateData, max int) (string, error) {
 	if err := t.Execute(out, data); err != nil && !errors.Is(err, errTooLong) {
 		return "", errors.New(strings.TrimPrefix(err.Error(), "template: msg:"))
 	}
-	s := strings.TrimSpace(out.String())
+	// The cap can cut a character in half.
+	s := strings.TrimSpace(strings.ToValidUTF8(out.String(), ""))
 	if utf8.RuneCountInString(s) > max {
 		s = string([]rune(s)[:max-1]) + "…"
 	}

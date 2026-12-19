@@ -109,6 +109,8 @@ func TestPasses(t *testing.T) {
 		{Notification{Severity: SeverityWarning}, "critical", false},
 		{Notification{Severity: SeverityInfo, RouteSeverity: SeverityCritical}, "critical", true},
 		{Notification{}, "info", true},
+		// "Stayed down": critical, with the warning route of "Stable again" left over.
+		{Notification{Severity: SeverityCritical, RouteSeverity: SeverityWarning}, "critical", true},
 	} {
 		if got := c.n.Passes(c.min); got != c.want {
 			t.Errorf("%+v passes %q = %v, want %v", c.n, c.min, got, c.want)
@@ -208,6 +210,28 @@ func TestTemplateOutputIsCapped(t *testing.T) {
 	}
 	if n := len([]rune(got)); n != maxTitle {
 		t.Errorf("title has %d characters, want %d", n, maxTitle)
+	}
+}
+
+// One write longer than the cap keeps what fits instead of nothing.
+func TestCappedKeepsWhatFits(t *testing.T) {
+	got, err := Render(`{{.Message}}`, TemplateData{Message: strings.Repeat("a", 5*maxTitle)}, maxTitle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len([]rune(got)); n != maxTitle {
+		t.Errorf("title has %d characters, want %d", n, maxTitle)
+	}
+}
+
+// md doubles reserved characters: chaining it must stop before it eats memory.
+func TestChainedEscapesAreRefused(t *testing.T) {
+	_, err := Render(`{{.Message | md | md | md | md}}`, TemplateData{Message: strings.Repeat(".", 3000)}, maxBody)
+	if err == nil {
+		t.Error("a chain of md over 3000 dots rendered")
+	}
+	if _, err := Render(`{{.Message | md}}`, TemplateData{Message: strings.Repeat(".", 3000)}, maxBody); err != nil {
+		t.Errorf("one md over 3000 dots: %v", err)
 	}
 }
 

@@ -75,3 +75,17 @@ func kinds(ns []notify.Notification) []string {
 	}
 	return out
 }
+
+// "Stayed down" is critical: it reaches a critical-only channel, while
+// "Stable again" goes to the warning channels that heard of the flapping.
+func TestStableNoticeRoutes(t *testing.T) {
+	te := newTestEngine(t)
+	r := &runner{cfg: Config{ID: 1, Name: "db", Type: "http"}}
+	if n := te.message(r, Effect{Notify: NotifyStable, Status: StatusDown}); !n.Passes("critical") {
+		t.Errorf("stayed down does not reach a critical-only channel: %+v", n)
+	}
+	n := te.message(r, Effect{Notify: NotifyStable, Status: StatusUp})
+	if n.Passes("critical") || !n.Passes("warning") {
+		t.Errorf("stable again routes as %q", n.Effective())
+	}
+}

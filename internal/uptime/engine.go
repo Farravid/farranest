@@ -540,20 +540,10 @@ func (e *Engine) send(ctx context.Context, n notify.Notification) {
 	if n.Event == "alert.opened" {
 		for _, id := range n.AlertIDs {
 			e.DB.ExecContext(ctx, `UPDATE incidents SET notified_severity=? WHERE id=? AND (CASE notified_severity WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END) < ?`,
-				string(n.Severity), id, severityRank(n.Severity))
+				string(n.Effective()), id, notify.Rank(n.Effective()))
 		}
 	}
 	e.Notifier.Send(n)
-}
-
-func severityRank(s notify.Severity) int {
-	switch s {
-	case notify.SeverityCritical:
-		return 2
-	case notify.SeverityWarning:
-		return 1
-	}
-	return 0
 }
 
 // openIncidentLocked returns the monitor's open incident (after a restart the
