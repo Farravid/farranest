@@ -45,7 +45,11 @@ func TestSpanishServiceGroup(t *testing.T) {
 	u, _ := url.Parse(c.base)
 	c.hc.Jar.SetCookies(u, []*http.Cookie{{Name: l10n.CookieName, Value: l10n.ES}})
 	_, svcs := c.doList("GET", "/api/v1/services")
-	if len(svcs) != 1 || svcs[0]["group"] != "Multimedia" || svcs[0]["groupKey"] != "Media" {
-		t.Fatalf("services = %v, want group «Multimedia» and groupKey «Media»", svcs)
+	want := l10n.Translate(l10n.ES, "Media")
+	if want == "Media" {
+		t.Fatal("Media is no longer a catalog entry")
+	}
+	if len(svcs) != 1 || svcs[0]["group"] != want || svcs[0]["groupKey"] != "Media" {
+		t.Fatalf("services = %v, want group %q and groupKey Media", svcs, want)
 	}
 }
