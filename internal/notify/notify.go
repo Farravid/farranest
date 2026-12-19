@@ -20,6 +20,7 @@ import (
 	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/settings"
+	"github.com/farravid/farranest/internal/store"
 )
 
 type Severity string
@@ -61,7 +62,13 @@ type Notification struct {
 	RouteSeverity Severity `json:"-"`
 	// bodyTemplated: Message is a person's template, which places the link itself.
 	bodyTemplated bool
+	// peopleOnly: the quiet-hours summary, which the webhook already got piece by piece.
+	peopleOnly bool
 }
+
+// forPeople: ntfy and shoutrrr reach a person; the webhook reaches programs,
+// which acknowledgements, silences and quiet hours never hold back.
+func forPeople(ch Channel) bool { return ch.Name() != "webhook" }
 
 // Rank orders severities; unknown and "" rank as info.
 func Rank(s Severity) int {
@@ -244,11 +251,18 @@ type Dispatcher struct {
 	// Decorate may add context to a notice before it is queued (who tried to
 	// fix an incident, set by the API server).
 	Decorate func(n *Notification)
-	queue    chan Notification
+	// Muted reports whether people asked to hear no more about all these
+	// incidents (acknowledged or silenced); set by the API server.
+	Muted func(ids []int64) bool
+	// Store keeps the notices held during quiet hours across restarts (nil: memory only).
+	Store *store.Store
+	queue chan Notification
+	now   func() time.Time
+	tick  time.Duration // how often Run looks for the end of quiet hours
 }
 
 func NewDispatcher(s *settings.Service, out *outbound.Registry, demo bool, log *slog.Logger) *Dispatcher {
-	d := &Dispatcher{Settings: s, Out: out, Demo: demo, Log: log, queue: make(chan Notification, 256)}
+	d := &Dispatcher{Settings: s, Out: out, Demo: demo, Log: log, queue: make(chan Notification, 256), now: time.Now, tick: 30 * time.Second}
 	out.AddSource(d.destinations)
 	return d
 }
@@ -333,6 +347,9 @@ func (d *Dispatcher) Send(n Notification) {
 	if n.Click == "" {
 		n.Click = d.ClickURL(n.MonitorID)
 	}
+	if !d.Settings.Get().Notifications.MaintenanceNotices && strings.HasPrefix(n.Kind, "maintenance.") {
+		return
+	}
 	if d.Decorate != nil {
 		d.Decorate(&n)
 	}
@@ -354,42 +371,137 @@ func (d *Dispatcher) Run(ctx context.Context) {
 		n  Notification
 	}
 	lanes := map[string]chan job{}
+	held := d.loadHeld(ctx)
+	tick := time.NewTicker(d.tick)
+	defer tick.Stop()
 	for {
+		var n Notification
 		select {
 		case <-ctx.Done():
 			return
-		case n := <-d.queue:
-			if d.Demo {
-				d.Log.Info("demo: notification not sent", "title", n.Title, "message", n.Message)
+		case <-tick.C:
+			if len(held) == 0 || d.quiet(d.now()) {
 				continue
 			}
-			for _, ch := range d.channels("") {
-				if !n.Passes(ch.route.MinSeverity) {
-					continue
-				}
-				lane := lanes[ch.Name()]
-				if lane == nil {
-					lane = make(chan job, cap(d.queue))
-					lanes[ch.Name()] = lane
-					go func() {
-						for {
-							select {
-							case <-ctx.Done():
-								return
-							case j := <-lane:
-								d.deliver(ctx, j.ch, j.n)
-							}
+			n = d.summary(held)
+			held = nil
+			d.saveHeld(ctx, nil)
+		case n = <-d.queue:
+		}
+		if d.Demo {
+			d.Log.Info("demo: notification not sent", "title", n.Title, "message", n.Message)
+			continue
+		}
+		// Notices about an incident that resolves always go out: they close it.
+		muted := n.Event != "alert.resolved" && len(n.AlertIDs) > 0 && d.Muted != nil && d.Muted(n.AlertIDs)
+		hold := !muted && !n.peopleOnly && n.Severity != SeverityCritical && d.quiet(n.At)
+		if hold {
+			held = append(held, n)
+			d.saveHeld(ctx, held)
+		}
+		for _, ch := range d.channels("") {
+			if !n.Passes(ch.route.MinSeverity) || forPeople(ch) && (muted || hold) || n.peopleOnly && !forPeople(ch) {
+				continue
+			}
+			lane := lanes[ch.Name()]
+			if lane == nil {
+				lane = make(chan job, cap(d.queue))
+				lanes[ch.Name()] = lane
+				go func() {
+					for {
+						select {
+						case <-ctx.Done():
+							return
+						case j := <-lane:
+							d.deliver(ctx, j.ch, j.n)
 						}
-					}()
-				}
-				select {
-				case lane <- job{ch, n}:
-				default:
-					d.Log.Warn("notification queue full, dropping", "channel", ch.Name(), "title", n.Title)
-				}
+					}
+				}()
+			}
+			select {
+			case lane <- job{ch, n}:
+			default:
+				d.Log.Warn("notification queue full, dropping", "channel", ch.Name(), "title", n.Title)
 			}
 		}
 	}
+}
+
+func (d *Dispatcher) quiet(t time.Time) bool {
+	s := d.Settings.Get()
+	return s.Notifications.Quiet.Active(t, s.General.Timezone)
+}
+
+const heldKey = "notify.quiet.held"
+
+// held is what a notice held during quiet hours keeps for the summary.
+type held struct {
+	Title         string    `json:"title"`
+	Severity      Severity  `json:"severity"`
+	RouteSeverity Severity  `json:"routeSeverity,omitempty"`
+	At            time.Time `json:"at"`
+}
+
+func (d *Dispatcher) loadHeld(ctx context.Context) []Notification {
+	if d.Store == nil {
+		return nil
+	}
+	var hs []held
+	d.Store.GetJSON(ctx, heldKey, &hs)
+	out := make([]Notification, 0, len(hs))
+	for _, h := range hs {
+		out = append(out, Notification{Title: h.Title, Severity: h.Severity, RouteSeverity: h.RouteSeverity, At: h.At})
+	}
+	return out
+}
+
+func (d *Dispatcher) saveHeld(ctx context.Context, ns []Notification) {
+	if d.Store == nil {
+		return
+	}
+	hs := make([]held, 0, len(ns))
+	for _, n := range ns {
+		hs = append(hs, held{n.Title, n.Severity, n.RouteSeverity, n.At})
+	}
+	if err := d.Store.PutJSON(ctx, heldKey, hs); err != nil {
+		d.Log.Warn("could not keep the notices held by quiet hours", "err", err)
+	}
+}
+
+// summary is the one notice people get when quiet hours end: what was held,
+// oldest first, at the highest severity among them so it reaches every
+// channel one of them would have.
+func (d *Dispatcher) summary(ns []Notification) Notification {
+	s := d.Settings.Get()
+	lang := s.General.Lang()
+	loc, err := time.LoadLocation(s.General.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	out := Notification{Kind: "quiet.summary", Severity: SeverityInfo, Tags: []string{"zzz"}, At: d.now(), peopleOnly: true}
+	title := fmt.Sprintf("Quiet hours are over: %d notices", len(ns))
+	if len(ns) == 1 {
+		title = "Quiet hours are over: 1 notice"
+	}
+	out.Title = l10n.Translate(lang, title)
+	const shown = 20
+	var lines []string
+	for i, n := range ns {
+		if Rank(n.Severity) > Rank(out.RouteSeverity) {
+			out.RouteSeverity = n.Severity
+		}
+		if Rank(n.RouteSeverity) > Rank(out.RouteSeverity) {
+			out.RouteSeverity = n.RouteSeverity
+		}
+		if i < shown {
+			lines = append(lines, n.At.In(loc).Format("15:04")+" "+n.Title)
+		}
+	}
+	if len(ns) > shown {
+		lines = append(lines, l10n.Translate(lang, fmt.Sprintf("And %d more.", len(ns)-shown)))
+	}
+	out.Message = strings.Join(lines, "\n")
+	return out
 }
 
 func (d *Dispatcher) deliver(ctx context.Context, ch routed, n Notification) {

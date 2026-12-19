@@ -68,6 +68,11 @@ type Incident struct {
 	// EndReason is set when Farranest closed the incident because the monitor
 	// stopped being watched, not because the service recovered.
 	EndReason string `json:"endReason,omitempty"`
+	// AckedAt: a person acknowledged it; people get no more notices about it
+	// until it resolves. SilencedUntil: the same, until that time.
+	AckedAt       *time.Time `json:"ackedAt"`
+	AckedBy       string     `json:"ackedBy,omitempty"`
+	SilencedUntil *time.Time `json:"silencedUntil"`
 }
 
 type runner struct {
@@ -103,6 +108,8 @@ type Engine struct {
 	ctx     context.Context
 	mons    map[int64]*runner
 	windows []Window
+	// announced: planned windows open at the last look (nil before the first).
+	announced map[int64]Window
 
 	selfDown      bool
 	selfDownSince time.Time
@@ -143,6 +150,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	e.DB.ExecContext(ctx, `UPDATE incidents SET ended_at=?, end_reason=? WHERE ended_at IS NULL AND monitor_id IN (SELECT id FROM monitors WHERE deleted_at IS NOT NULL)`,
 		time.Now().UnixMilli(), reasonDeleted)
 	go e.compactLoop(ctx)
+	go e.announceLoop(ctx)
 	return nil
 }
 
@@ -634,7 +642,55 @@ func (e *Engine) loadWindows(ctx context.Context) error {
 	e.mu.Lock()
 	e.windows = ws
 	e.mu.Unlock()
+	e.announceWindows(time.Now())
 	return nil
+}
+
+// announceWindows sends a notice when a planned window starts or ends
+// (people can turn them off in Settings). At startup it only records what is
+// already open, so a restart does not announce a window twice.
+func (e *Engine) announceWindows(now time.Time) {
+	e.mu.Lock()
+	open := map[int64]Window{}
+	for _, w := range e.windows {
+		if !w.Quiet && w.ActiveAt(now) {
+			open[w.ID] = w
+		}
+	}
+	prev, first := e.announced, e.announced == nil
+	e.announced = open
+	e.mu.Unlock()
+	if first || e.Notifier == nil {
+		return
+	}
+	for id, w := range open {
+		if _, was := prev[id]; !was {
+			_, end, _ := w.Occurrence(now)
+			e.Notifier.Send(notify.Notification{Kind: "maintenance.started", Severity: notify.SeverityInfo, Tags: []string{"wrench"},
+				Title:   fmt.Sprintf("Maintenance started: %s", w.Name),
+				Message: fmt.Sprintf("Until %s. Its monitors are still checked but do not alert.", end.Format("2006-01-02 15:04"))})
+		}
+	}
+	for id, w := range prev {
+		if _, still := open[id]; !still {
+			e.Notifier.Send(notify.Notification{Kind: "maintenance.ended", Severity: notify.SeverityInfo, Tags: []string{"white_check_mark"},
+				Title:   fmt.Sprintf("Maintenance ended: %s", w.Name),
+				Message: "Its monitors alert again."})
+		}
+	}
+}
+
+func (e *Engine) announceLoop(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			e.announceWindows(now)
+		}
+	}
 }
 
 // ReloadWindows re-reads maintenance windows and wakes affected monitors.
@@ -670,7 +726,7 @@ func (e *Engine) wakeLocked(r *runner) {
 }
 
 func ListWindows(ctx context.Context, db *sql.DB, now time.Time) ([]Window, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by FROM maintenance ORDER BY starts_at DESC`)
+	rows, err := db.QueryContext(ctx, `SELECT id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,quiet FROM maintenance ORDER BY starts_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -680,7 +736,7 @@ func ListWindows(ctx context.Context, db *sql.DB, now time.Time) ([]Window, erro
 		var w Window
 		var ids string
 		var s, en int64
-		if err := rows.Scan(&w.ID, &w.Name, &ids, &s, &en, &w.Recurrence, &w.Reason, &w.CreatedBy); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &ids, &s, &en, &w.Recurrence, &w.Reason, &w.CreatedBy, &w.Quiet); err != nil {
 			return nil, err
 		}
 		json.Unmarshal([]byte(ids), &w.MonitorIDs)
@@ -707,10 +763,10 @@ func (e *Engine) OpenWindow(ctx context.Context, w Window) (int64, error) {
 		return 0, errors.New("invalid_window")
 	}
 	ids, _ := json.Marshal(w.MonitorIDs)
-	q := `INSERT INTO maintenance(name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`
-	args := []any{w.Name, string(ids), w.StartsAt.UnixMilli(), w.EndsAt.UnixMilli(), w.Recurrence, w.Reason, w.CreatedBy, time.Now().UnixMilli()}
+	q := `INSERT INTO maintenance(name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at,quiet) VALUES(?,?,?,?,?,?,?,?,?)`
+	args := []any{w.Name, string(ids), w.StartsAt.UnixMilli(), w.EndsAt.UnixMilli(), w.Recurrence, w.Reason, w.CreatedBy, time.Now().UnixMilli(), w.Quiet}
 	if w.ID != 0 {
-		q = `INSERT INTO maintenance(id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)`
+		q = `INSERT INTO maintenance(id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at,quiet) VALUES(?,?,?,?,?,?,?,?,?,?)`
 		args = append([]any{w.ID}, args...)
 	}
 	res, err := e.DB.ExecContext(ctx, q, args...)

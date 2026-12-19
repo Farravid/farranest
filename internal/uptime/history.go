@@ -182,7 +182,7 @@ func IncidentByID(ctx context.Context, db *sql.DB, id int64) (*Incident, error) 
 }
 
 func queryIncidents(ctx context.Context, db *sql.DB, monitorID, machineID, id int64, limit int) ([]Incident, error) {
-	q := `SELECT i.id,i.monitor_id,json_extract(m.config,'$.name'),i.status,i.started_at,i.ended_at,i.cause,i.kind,i.message,i.notified,i.suppressed_by,i.end_reason
+	q := `SELECT i.id,i.monitor_id,json_extract(m.config,'$.name'),i.status,i.started_at,i.ended_at,i.cause,i.kind,i.message,i.notified,i.suppressed_by,i.end_reason,i.acked_at,i.acked_by,i.silenced_until
 		FROM incidents i JOIN monitors m ON m.id=i.monitor_id WHERE 1=1`
 	args := []any{}
 	if id != 0 {
@@ -211,8 +211,8 @@ func queryIncidents(ctx context.Context, db *sql.DB, monitorID, machineID, id in
 		var in Incident
 		var st string
 		var started int64
-		var ended, sup sql.NullInt64
-		if err := rows.Scan(&in.ID, &in.MonitorID, &in.MonitorName, &st, &started, &ended, &in.Cause, &in.Kind, &in.Message, &in.Notified, &sup, &in.EndReason); err != nil {
+		var ended, sup, acked, silenced sql.NullInt64
+		if err := rows.Scan(&in.ID, &in.MonitorID, &in.MonitorName, &st, &started, &ended, &in.Cause, &in.Kind, &in.Message, &in.Notified, &sup, &in.EndReason, &acked, &in.AckedBy, &silenced); err != nil {
 			return nil, err
 		}
 		in.Status = Status(st)
@@ -224,6 +224,14 @@ func queryIncidents(ctx context.Context, db *sql.DB, monitorID, machineID, id in
 		if sup.Valid {
 			v := sup.Int64
 			in.SuppressedBy = &v
+		}
+		if acked.Valid {
+			t := time.UnixMilli(acked.Int64)
+			in.AckedAt = &t
+		}
+		if silenced.Valid {
+			t := time.UnixMilli(silenced.Int64)
+			in.SilencedUntil = &t
 		}
 		out = append(out, in)
 	}
@@ -279,4 +287,21 @@ func (e *Engine) compactLoop(ctx context.Context) {
 		case <-t.C:
 		}
 	}
+}
+
+// Muted reports whether people should hear no more about every one of these
+// incidents: each is acknowledged or silenced past now. An empty list is not
+// muted.
+func Muted(ctx context.Context, db *sql.DB, ids []int64, now time.Time) bool {
+	if len(ids) == 0 {
+		return false
+	}
+	for _, id := range ids {
+		var n int
+		db.QueryRowContext(ctx, `SELECT count(*) FROM incidents WHERE id=? AND (acked_at IS NOT NULL OR silenced_until>?)`, id, now.UnixMilli()).Scan(&n)
+		if n == 0 {
+			return false
+		}
+	}
+	return true
 }

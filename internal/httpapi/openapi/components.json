@@ -1252,7 +1252,10 @@
       },
       "escalated": {
         "type": "boolean"
-      }
+      },
+      "ackedAt": { "type": "string", "description": "set when a person acknowledged it: no more notices to people until it resolves" },
+      "ackedBy": { "type": "string" },
+      "silencedUntil": { "type": "string", "description": "no notices to people until then" }
     }
   },
   "IncidentDetail": {
@@ -1418,7 +1421,8 @@
       },
       "createdBy": {
         "type": "string"
-      }
+      },
+      "quiet": { "type": "boolean", "description": "opened by Farranest around its own action: not announced" }
     }
   },
   "MaintenanceInput": {
@@ -1451,7 +1455,8 @@
       },
       "reason": {
         "type": "string"
-      }
+      },
+      "quiet": { "type": "boolean", "description": "do not announce its start and end" }
     },
     "required": [
       "name",
@@ -1611,7 +1616,9 @@
             "type": "integer"
           }
         }
-      }
+      },
+      "quietHours": { "type": "object", "description": "daily span in the general timezone when only critical notices reach ntfy and shoutrrr; the rest go out as one summary at its end", "properties": { "enabled": { "type": "boolean" }, "from": { "type": "string", "description": "HH:MM" }, "to": { "type": "string", "description": "HH:MM" } } },
+      "maintenanceNotices": { "type": "boolean", "description": "a notice when a planned maintenance window starts and ends" }
     }
   },
   "SelfBackupStatus": {

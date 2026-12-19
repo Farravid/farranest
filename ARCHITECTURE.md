@@ -402,6 +402,18 @@ Outside text (monitor names, messages) is stripped of control and bidi
 characters before rendering; `md` and `html` escape further. A template that
 fails at send time falls back to the default text.
 
+**Calm.** Three things hold notices back from people (ntfy, shoutrrr) but
+never from the webhook. An incident acknowledged or silenced past now
+(`incidents.acked_at`, `silenced_until`) mutes every notice whose `AlertIDs`
+are all muted, except `alert.resolved`. Quiet hours
+(`notifications.quietHours`, in `general.timezone`) hold every non-critical
+notice; held ones are stored in kv `notify.quiet.held` and sent as one
+`quiet.summary` when the span ends. Planned maintenance windows send
+`maintenance.started` / `maintenance.ended` (info; off with
+`maintenanceNotices`); windows Farranest opens around its own actions carry
+`quiet` and are not announced. The engine records the windows open at startup
+without announcing them.
+
 **Webhook for agents.** Each incident sends `alert.opened` and, when it ends,
 `alert.resolved` with the same `alertId`; `alert.escalated` when a remediation
 did not fix it. Other events include `approval.requested`, `update.failed`,

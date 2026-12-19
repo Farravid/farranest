@@ -756,6 +756,25 @@ function Alerts() {
         )}
       </Block>
 
+      <Block
+        title={t('notif.quiet')}
+        hint={t('notif.quietHint', { tz: g.timezone || 'Etc/UTC' })}
+        control={<Switch checked={d.quietHours.enabled} onChange={(v) => setD({ ...d, quietHours: { ...d.quietHours, enabled: v } })} label={t('notif.quietEnable')} />}
+      >
+        {d.quietHours.enabled && (
+          <div className="set-block__body form-grid">
+            <Field label={t('notif.quietFrom')}>
+              {(id) => <input id={id} type="time" className="input num" value={d.quietHours.from} onChange={(e) => setD({ ...d, quietHours: { ...d.quietHours, from: e.target.value } })} />}
+            </Field>
+            <Field label={t('notif.quietTo')}>
+              {(id) => <input id={id} type="time" className="input num" value={d.quietHours.to} onChange={(e) => setD({ ...d, quietHours: { ...d.quietHours, to: e.target.value } })} />}
+            </Field>
+          </div>
+        )}
+      </Block>
+
+      <Block title={t('notif.maintenance')} hint={t('notif.maintenanceHint')} control={<Switch checked={d.maintenanceNotices} onChange={(v) => setD({ ...d, maintenanceNotices: v })} label={t('notif.maintenance')} />} />
+
       <Block title={t('notif.heartbeat')} hint={t('notif.heartbeatIntro')} control={<Switch checked={d.heartbeat.enabled} onChange={(v) => setBeat({ enabled: v })} label={t('notif.heartbeatEnable')} />}>
         {d.heartbeat.enabled && (
           <div className="set-block__body form-grid">

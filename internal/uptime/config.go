@@ -286,6 +286,9 @@ type Window struct {
 	Reason     string    `json:"reason"`
 	Active     bool      `json:"active"`
 	CreatedBy  string    `json:"createdBy"`
+	// Quiet: Farranest opened it around its own action (an update, a restart):
+	// no notice when it starts and ends.
+	Quiet bool `json:"quiet,omitempty"`
 	// The run that covers now or, if none does, the next one (set by ListWindows).
 	NextStartsAt time.Time `json:"nextStartsAt"`
 	NextEndsAt   time.Time `json:"nextEndsAt"`

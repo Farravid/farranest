@@ -169,6 +169,9 @@ func (s *Server) Handler() http.Handler {
 		if s.Notify != nil && s.Notify.Decorate == nil {
 			s.Notify.Decorate = s.decorate
 		}
+		if s.Notify != nil && s.Notify.Muted == nil {
+			s.Notify.Muted = func(ids []int64) bool { return uptime.Muted(context.Background(), s.Store.DB, ids, time.Now()) }
+		}
 		s.resumeRemediations()
 	})
 	return s.handler

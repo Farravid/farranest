@@ -519,7 +519,7 @@ func (x *exec) step(ctx context.Context, i int) (string, error) {
 		ids := s.Maintenance.IDs
 		now := x.r.now().UTC()
 		body := map[string]any{"name": "Runbook '" + x.rb.Name + "'", "monitorIds": ids, "startsAt": now, "endsAt": now.Add(time.Duration(s.Maintenance.Minutes) * time.Minute),
-			"recurrence": "none", "reason": fmt.Sprintf("Run %d of runbook %s, launched by %s", x.run.ID, x.rb.ID, x.c.Actor)}
+			"recurrence": "none", "reason": fmt.Sprintf("Run %d of runbook %s, launched by %s", x.run.ID, x.rb.ID, x.c.Actor), "quiet": true}
 		resp, err := x.do(ctx, i, "POST", "/api/v1/maintenance", body, true)
 		if err != nil {
 			return "", err

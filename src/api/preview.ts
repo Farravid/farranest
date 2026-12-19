@@ -322,6 +322,8 @@ let notifications: NotificationSettings = {
   webhook: { enabled: true, url: 'https://n8n.home.arpa/webhook/farranest', hasSecret: true, includeLogs: true, logLines: 30 },
   heartbeat: { enabled: true, url: 'https://hc.example.org/ping/…', interval: 300 },
   shoutrrr: [{ id: 'tg1', name: 'Telegram', enabled: true, scheme: 'telegram' }],
+  quietHours: { enabled: false, from: '22:00', to: '07:00' },
+  maintenanceNotices: true,
 }
 
 let settings: Settings = {
@@ -738,6 +740,8 @@ on('PUT', '/settings/notifications', (_m, b) => {
       titleTemplate: c.titleTemplate,
       bodyTemplate: c.bodyTemplate,
     })),
+    quietHours: b.quietHours ?? notifications.quietHours,
+    maintenanceNotices: b.maintenanceNotices ?? notifications.maintenanceNotices,
   }
   record('settings.notifications', 'notifications', 'Changed the notification settings', () => (notifications = before))
   return notifications
@@ -903,6 +907,10 @@ on('DELETE', '/apikeys/{id}', (m) => {
   record('apikey.delete', `key:${k.name}`, `Revoked the key “${k.name}”`)
   return {}
 })
+const openIncident = (id: string) => incidents.find((i) => i.id === +id && !i.endedAt) ?? fail(409, 'not_open', 'Solo se puede reconocer o silenciar una incidencia abierta')
+on('POST', '/incidents/{id}/ack', (m) => Object.assign(openIncident(m[1]), { ackedAt: iso(now()), ackedBy: 'admin' }))
+on('DELETE', '/incidents/{id}/ack', (m) => Object.assign(openIncident(m[1]), { ackedAt: null, ackedBy: '' }))
+on('POST', '/incidents/{id}/silence', (m, b) => Object.assign(openIncident(m[1]), { silencedUntil: b.minutes > 0 ? iso(now() + b.minutes * MIN) : null }))
 on('GET', '/incidents/{id}', (m) => {
   const inc = incidents.find((i) => i.id === +m[1]) ?? fail(404, 'not_found')
   const mon = monitors.find((x) => x.id === inc.monitorId)

@@ -207,6 +207,10 @@ export interface Incident {
   suppressedBy: number | null
   remediations?: Remediation[]
   escalated?: boolean
+  /** A person acknowledged it or silenced it until then: no more notices to people about it until it resolves. */
+  ackedAt?: string | null
+  ackedBy?: string
+  silencedUntil?: string | null
   /** The vigilante agent's diagnosis, and its follow-up when its action didn't fix it. */
   diagnoses?: IncidentDiagnosis[]
 }
@@ -276,6 +280,8 @@ export interface NotificationSettings {
   ntfy: { enabled: boolean; server: string; topic: string; hasToken: boolean; token?: string; clickBaseUrl: string } & NotifyRoute
   webhook: { enabled: boolean; url: string; hasSecret: boolean; secret?: string; includeLogs?: boolean; logLines?: number; minSeverity?: Severity | '' }
   heartbeat: { enabled: boolean; url: string; interval: number }
+  quietHours: { enabled: boolean; from: string; to: string }
+  maintenanceNotices: boolean
   // url is only sent when the person types it; the server never returns it.
   shoutrrr: ({ id: string; name: string; enabled: boolean; scheme?: string; url?: string } & NotifyRoute)[]
 }

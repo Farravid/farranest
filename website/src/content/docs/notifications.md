@@ -49,6 +49,23 @@ Names and messages come from your services. Farranest removes control characters
 
 A template that fails while sending (it names a field that does not exist, for instance) does not lose the notice: Farranest sends the default text and logs the error. The webhook has no templates, because its body is JSON for programs.
 
+## Acknowledge or silence an incident
+
+An open incident has a bell menu in *Monitors → Incidents* and on the monitor's page:
+
+- **Acknowledge** means you know about it. People get no more notices about that incident (flapping, "stayed down", escalations) until it resolves. The recovery notice still arrives. *Take back the acknowledgement* undoes it.
+- **Silence for 1 h, 8 h or 24 h** does the same until that time. The API accepts any number of minutes up to a week.
+
+Both are recorded in the audit log and apply to that incident only: a new outage of the same monitor opens a new incident and alerts as usual. They hold back ntfy and shoutrrr channels. The webhook still gets every event, because it feeds programs, not people. The API is `POST /api/v1/incidents/{id}/ack`, `DELETE /api/v1/incidents/{id}/ack` and `POST /api/v1/incidents/{id}/silence` with `{"minutes": 60}` (`0` lifts it).
+
+## Quiet hours
+
+*Settings → Alerts → Quiet hours* sets a daily span, for example 22:00 to 07:00, in the time zone of *This server*. During it, only critical notices reach ntfy and shoutrrr channels. Everything else waits, and when the span ends one summary arrives with the time and title of each notice held (up to 20, then a count). The summary reaches every channel that one of the held notices would have reached. Held notices are kept in the database, so a restart in the middle of the night does not lose them. The webhook is not held.
+
+## Maintenance notices
+
+When a planned maintenance window starts, an info notice says so and until when; another one says when it ends. A window that repeats daily or weekly is announced each time. Windows Farranest opens by itself around an update, a container action or a runbook step are not announced. Turn the notices off with *Settings → Alerts → Announce maintenance*.
+
 ## ntfy
 
 [ntfy](https://ntfy.sh) is the main channel. Give it a server (yours, or `https://ntfy.sh`), a topic and, if the topic needs it, a token.

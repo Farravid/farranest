@@ -2,6 +2,7 @@ import {
   Activity,
   Archive,
   ArchiveRestore,
+  BellOff,
   ArrowLeft,
   Bot,
   CalendarClock,
@@ -714,6 +715,7 @@ export function IncidentList({ items, monitors }: { items?: Incident[]; monitors
                         </span>
                       </>
                     )}
+                    {!i.endedAt && <IncidentMute i={i} />}
                   </span>
                   <IncidentTrail i={i} />
                 </td>
@@ -727,6 +729,52 @@ export function IncidentList({ items, monitors }: { items?: Incident[]; monitors
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** Whether people still hear about an open incident, and the menu to acknowledge or silence it. */
+function IncidentMute({ i }: { i: Incident }) {
+  const { t, fmt } = useI18n()
+  const { can } = useSession()
+  const { toast } = useFeedback()
+  const silenced = !!i.silencedUntil && new Date(i.silencedUntil).getTime() > Date.now()
+  const run = async (method: 'POST' | 'DELETE', what: 'ack' | 'silence', body?: object) => {
+    try {
+      await (method === 'POST' ? api.post(`/incidents/${i.id}/${what}`, body ?? {}) : api.del(`/incidents/${i.id}/${what}`))
+      invalidate('/incidents')
+    } catch (er) {
+      toast({ text: er instanceof ApiError ? er.message : String(er), tone: 'error' })
+    }
+  }
+  const silence = (minutes: number) => () => run('POST', 'silence', { minutes })
+  return (
+    <>
+      {i.ackedAt && (
+        <span className="badge inc-mute" title={fmt.dateTime(i.ackedAt)}>
+          <BellOff aria-hidden="true" /> {t('incidents.acked', { who: i.ackedBy ?? '' })}
+        </span>
+      )}
+      {!i.ackedAt && silenced && (
+        <span className="badge inc-mute">
+          <BellOff aria-hidden="true" /> {t('incidents.silencedUntil', { time: fmt.time(i.silencedUntil!) })}
+        </span>
+      )}
+      {can('restart') && (
+        <Menu
+          label={t('incidents.muteMenu', { name: i.monitorName })}
+          triggerClass="icon-btn inc-mute__btn"
+          trigger={<BellOff aria-hidden="true" />}
+          items={[
+            i.ackedAt ? { label: t('incidents.unack'), onSelect: () => run('DELETE', 'ack') } : { label: t('incidents.ack'), onSelect: () => run('POST', 'ack') },
+            { separator: true, label: '' },
+            { label: t('incidents.silenceFor', { d: '1 h' }), onSelect: silence(60) },
+            { label: t('incidents.silenceFor', { d: '8 h' }), onSelect: silence(480) },
+            { label: t('incidents.silenceFor', { d: '24 h' }), onSelect: silence(1440) },
+            ...(silenced ? [{ label: t('incidents.unsilence'), onSelect: silence(0) }] : []),
+          ]}
+        />
+      )}
+    </>
   )
 }
 
