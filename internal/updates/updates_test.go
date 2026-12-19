@@ -1173,3 +1173,28 @@ func TestGitPushFailure(t *testing.T) {
 		})
 	}
 }
+
+// Overview's count is the rows Containers marks with an arrow: a version
+// waiting its days and a rolled-back one count too, a failed check doesn't.
+func TestWidgetCountsEveryPendingVersion(t *testing.T) {
+	m, _ := setup(t, newWorld(), nil)
+	newer := &Available{Tag: "2.0"}
+	m.mu.Lock()
+	for id, it := range map[string]Item{
+		"1:a": {State: StAvailable, Available: newer},
+		"1:b": {State: StWaitingAge, Available: newer},
+		"1:c": {State: StAwaiting, Available: newer},
+		"1:d": {State: StFailed, Available: newer},
+		"1:e": {State: StFailed},
+		"1:f": {State: StUpToDate},
+		"1:g": {State: StPinned},
+	} {
+		it.ContainerID = id
+		m.items[id] = &it
+	}
+	m.mu.Unlock()
+	w := m.Widget(context.Background())
+	if w["available"] != 4 || w["awaiting"] != 1 {
+		t.Errorf("available %v, awaiting %v; want 4 and 1", w["available"], w["awaiting"])
+	}
+}

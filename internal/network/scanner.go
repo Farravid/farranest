@@ -102,7 +102,7 @@ func ValidateSettings(n *settings.Network) error {
 	for i, c := range n.Subnets {
 		p, err := netip.ParsePrefix(c)
 		if err != nil || !p.Addr().Is4() {
-			return fmt.Errorf("'%s' is not an IPv4 subnet in CIDR format (192.168.1.0/24)", c)
+			return fmt.Errorf("'%s' is not an IPv4 subnet in CIDR format (192.0.2.0/24)", c)
 		}
 		p = p.Masked()
 		if !p.Addr().IsPrivate() {

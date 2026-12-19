@@ -28,10 +28,23 @@ func u64(v uint64) *uint64   { return &v }
 func i64(v int64) *int64     { return &v }
 func str(v string) *string   { return &v }
 
-// wave is a smooth, repeatable value around base.
+// wave is a repeatable value around base: two sines, per-minute noise and,
+// about one minute in forty, a short spike, so charts don't look synthetic.
 func wave(t time.Time, base, amp, periodMin float64, phase float64) float64 {
 	x := float64(t.Unix()) / 60 / periodMin * 2 * math.Pi
-	return base + amp*math.Sin(x+phase) + amp*0.35*math.Sin(3.3*x+phase*1.7)
+	v := base + amp*math.Sin(x+phase) + amp*0.35*math.Sin(3.3*x+phase*1.7)
+	minute := float64(t.Unix() / 60)
+	v += amp * 0.4 * (2*jitter(minute, phase) - 1)
+	if jitter(minute, phase+7.1) > 0.975 {
+		v += amp * 1.6
+	}
+	return v
+}
+
+// jitter is a repeatable pseudo-random number in [0, 1) for n and seed.
+func jitter(n, seed float64) float64 {
+	_, f := math.Modf(math.Abs(math.Sin(n*12.9898+seed*78.233) * 43758.5453))
+	return f
 }
 
 func clamp(v, lo, hi float64) float64 { return math.Max(lo, math.Min(hi, v)) }
@@ -120,14 +133,14 @@ func towerMetrics(off time.Time) func(t time.Time) (agentproto.Metrics, bool) {
 		busy := clamp(wave(t, 55, 35, 17, 0.5), 0, 100)
 		m := agentproto.Metrics{At: t.UnixMilli(),
 			CPU:   agentproto.CPU{Pct: f64(clamp(wave(t, 25, 15, 21, 0), 1, 100)), Cores: 24},
-			Mem:   agentproto.Mem{UsedBytes: 22 * gib, TotalBytes: 64 * gib},
+			Mem:   agentproto.Mem{UsedBytes: uint64((16 + busy/100*14) * gib), TotalBytes: 64 * gib},
 			Swap:  agentproto.Mem{UsedBytes: 1 * gib, TotalBytes: 16 * gib},
 			Disks: []agentproto.Disk{{Mount: "/", UsedBytes: 1229 * gib, TotalBytes: 2048 * gib, Pct: 60}},
 			Net:   agentproto.Net{RxBps: f64(6e6), TxBps: f64(4e5)},
 			GPUs: []agentproto.GPU{{Index: 0, Vendor: "nvidia", Name: "NVIDIA GeForce RTX 4080", BusyPct: f64(busy),
 				VRAMUsed: u64(uint64(clamp(busy/100*14, 1, 15.5) * gib)), VRAMTotal: u64(16 * gib), PowerW: f64(40 + busy*2.6), TempC: f64(38 + busy*0.35)}},
 		}
-		m.Mem.Pct = f64(34.4)
+		m.Mem.Pct = f64(float64(m.Mem.UsedBytes) / float64(m.Mem.TotalBytes) * 100)
 		m.Swap.Pct = f64(6.25)
 		return m, true
 	}
@@ -544,9 +557,9 @@ func (a *agent) Stream(ctx context.Context, name string, args any, fn func(agent
 var demoHost *host
 
 var demoAddrs = map[string][]agentproto.Addr{
-	"atlas":      {{Iface: "eth0", CIDR: "192.168.1.10/24", MAC: "9c:6b:00:31:5a:10"}, {Iface: "tailscale0", CIDR: "100.64.12.10/32"}},
-	"tower":      {{Iface: "Ethernet", CIDR: "192.168.1.20/24", MAC: "04:42:1a:88:3d:20"}},
-	"sam-laptop": {{Iface: "tailscale0", CIDR: "100.64.12.21/32"}, {Iface: "wlp0s20f3", CIDR: "192.168.1.21/24", MAC: "a4:c3:f0:62:91:aa"}},
+	"atlas":      {{Iface: "eth0", CIDR: "192.0.2.10/24", MAC: "9c:6b:00:31:5a:10"}, {Iface: "tailscale0", CIDR: "100.64.12.10/32"}},
+	"tower":      {{Iface: "Ethernet", CIDR: "192.0.2.20/24", MAC: "04:42:1a:88:3d:20"}},
+	"sam-laptop": {{Iface: "tailscale0", CIDR: "100.64.12.21/32"}, {Iface: "wlp0s20f3", CIDR: "192.0.2.21/24", MAC: "a4:c3:f0:62:91:aa"}},
 }
 
 func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
@@ -598,7 +611,7 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 	// before the map existed).
 	for _, m := range f.Machines() {
 		if a, ok := demoAddrs[m.Name]; ok {
-			f.SetAddrs(ctx, m.ID, a, "192.168.1.1")
+			f.SetAddrs(ctx, m.ID, a, "192.0.2.1")
 		}
 	}
 	f.Host = h
@@ -613,6 +626,7 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 	f.StartHost(ctx)
 	go func() {
 		var lastSmart time.Time
+		lastJobs := now
 		tk := time.NewTicker(10 * time.Second)
 		defer tk.Stop()
 		for {
@@ -622,6 +636,11 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 			case t := <-tk.C:
 				m, _ := atlasMetrics(t)
 				f.Ingest(ctx, atlas, m)
+				// The five-minute jobs need fresh runs, or their next run is soon in the past and shows as unknown.
+				if t.Sub(lastJobs) >= time.Minute {
+					f.IngestJobs(ctx, atlas, atlasJobs(t))
+					lastJobs = t
+				}
 				if t.Sub(lastSmart) >= 30*time.Minute {
 					f.IngestSmart(ctx, atlas, atlasSmart(now)(t))
 					lastSmart = t

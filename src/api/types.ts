@@ -36,6 +36,8 @@ export interface Service {
   name: string
   url: string
   group: string
+  /** group as stored (untranslated), to group by. */
+  groupKey?: string
   icon: string
   description: string
   source: Source
@@ -169,7 +171,7 @@ export interface HistoryPoint {
   status: Status
 }
 export interface History {
-  resolution: '1m' | '15m' | '1h' | '1d'
+  resolution: '5m' | '15m' | '1h' | '1d'
   points: HistoryPoint[]
 }
 

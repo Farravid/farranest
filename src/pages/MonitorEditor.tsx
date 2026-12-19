@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, Search } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Info, Search } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
@@ -184,7 +184,7 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
               )}
               {form.type === 'push' && (
                 <div className="callout span-2">
-                  <AlertTriangle />
+                  <Info />
                   <span>{t('monitor.pushCreateHint')}</span>
                 </div>
               )}
@@ -227,11 +227,11 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
                     </select>
                   )}
                 </Field>
-                <Field label={t('monitor.f.jsonPath')} hint="$.status">
-                  {(fid) => <input id={fid} className="input mono" value={form.jsonPath ?? ''} onChange={(e) => set('jsonPath', e.target.value)} />}
+                <Field label={t('monitor.f.jsonPath')}>
+                  {(fid) => <input id={fid} className="input mono" placeholder={t('monitor.f.eg', { v: '$.status' })} value={form.jsonPath ?? ''} onChange={(e) => set('jsonPath', e.target.value)} />}
                 </Field>
-                <Field label={t('monitor.f.jsonExpected')} hint="ok">
-                  {(fid) => <input id={fid} className="input mono" value={form.jsonExpected ?? ''} onChange={(e) => set('jsonExpected', e.target.value)} />}
+                <Field label={t('monitor.f.jsonExpected')}>
+                  {(fid) => <input id={fid} className="input mono" placeholder={t('monitor.f.eg', { v: 'ok' })} value={form.jsonExpected ?? ''} onChange={(e) => set('jsonExpected', e.target.value)} />}
                 </Field>
                 <label className="row span-2" style={{ gap: 10, alignItems: 'flex-start' }}>
                   <input type="checkbox" checked={!!form.allowLoginPage} onChange={(e) => set('allowLoginPage', e.target.checked)} style={{ marginTop: 3 }} />
@@ -307,7 +307,7 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
               </Field>
             </div>
             <div className="callout">
-              <AlertTriangle />
+              <Info />
               <span>{t('monitor.confirmSummary', { n: form.retries, s: form.retryInterval, total: form.retryInterval * (2 ** Math.max(0, form.retries - 1) - 1) || form.retryInterval })}</span>
             </div>
           </div>

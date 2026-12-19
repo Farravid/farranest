@@ -13,6 +13,7 @@ import { Link } from '../lib/router'
 import { useSession } from '../session'
 import { ChangeBadge, shortDigest } from './Updates'
 import { useSavePilot } from './Pilot'
+import { jobPath } from './Backups'
 
 export type SectionId = 'status' | 'attention' | 'waiting' | 'machines' | 'services' | 'tree' | 'jobs' | 'updates' | 'weather'
 export interface LayoutSection {
@@ -277,7 +278,7 @@ export function WaitingForYou() {
   }
   const folded = new Set([...nameFor.values()].map((r) => r.id))
   const cards = decisions.filter((r) => !folded.has(r.id))
-  const shown = all ? cards : cards.slice(0, 4)
+  const shown = all ? cards : cards.slice(0, 3)
 
   const decide = async (r: ReviewItem, verb: 'ack' | 'undo' | 'approve' | 'reject') => {
     if (verb === 'approve' && r.resource === 'action') {
@@ -711,7 +712,7 @@ function JobRow({ j, t, fmt }: { j: Job; t: ReturnType<typeof useI18n>['t']; fmt
     <li>
       <StatusDot status={j.status} />
       <div className="ov-list__main">
-        <Link to={`/automation/tasks/${j.id}`} className="ov-strong ov-clamp">
+        <Link to={jobPath(j)} className="ov-strong ov-clamp">
           {j.title}
         </Link>
         <p className={failed ? 'ov-why' : 'faint'} data-status={failed ? j.status : undefined}>

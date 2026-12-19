@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRightLeft, Pencil, Play, ScrollText } from 'lucide-react'
 import { act, api, ApiError } from '../api/client'
 import { useQuery } from '../api/store'
@@ -7,7 +7,7 @@ import { SeriesChart } from '../components/charts'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
-import { Link, navigate } from '../lib/router'
+import { Link, navigate, usePath } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
 import { LogViewer, Meter } from './Machines'
 import { ReposPanel } from './Repos'
@@ -60,6 +60,9 @@ export function everyLabel(t: T, fmt: Fmt, j: Job) {
   return j.periodSec > 0 ? periodLabel(t, fmt, j.periodSec) : null
 }
 
+/** A backup opens under the Backups tab, every other job under Tasks. */
+export const jobPath = (j: { id: number; kind: string }) => `/automation/${j.kind === 'backup' ? 'backups' : 'tasks'}/${j.id}`
+
 // ---------- the 35-day strip ----------
 
 interface Day {
@@ -73,7 +76,7 @@ interface Day {
  * is hollow when the job runs every day: that is the copy that never ran,
  * which a notification can't show.
  */
-export function RunStrip({ runs, periodSec, days = 35 }: { runs: JobRun[]; periodSec: number; days?: number }) {
+export function RunStrip({ runs, periodSec, days = 35, ends = false }: { runs: JobRun[]; periodSec: number; days?: number; ends?: boolean }) {
   const { t, fmt } = useI18n()
   const [tip, setTip] = useState<{ x: number; d: Day } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -117,6 +120,12 @@ export function RunStrip({ runs, periodSec, days = 35 }: { runs: JobRun[]; perio
           />
         ))}
       </div>
+      {ends && (
+        <div className="rstrip__ends faint" aria-hidden="true">
+          <span>{t('bk.stripDaysAgo', { n: days })}</span>
+          <span>{t('bk.stripToday')}</span>
+        </div>
+      )}
       {tip && (
         <div className="tooltip" style={{ left: Math.max(0, Math.min(tip.x - 80, (ref.current?.clientWidth ?? 200) - 200)), bottom: 'calc(100% + 6px)' }}>
           <strong>{fmt.weekday(tip.d.t)} {fmt.day(tip.d.t)}</strong>
@@ -148,14 +157,14 @@ function JobRow({ j }: { j: Job }) {
       <div className="jrow__main">
         <StatusDot status={j.status} />
         <div style={{ minWidth: 0 }}>
-          <Link to={`/automation/tasks/${j.id}`} className="jrow__name">
+          <Link to={jobPath(j)} className="jrow__name">
             {jobTitle(j)}
           </Link>
           <div className="jrow__meta">{meta}</div>
-          {j.message && <div className="jrow__line">{j.message}</div>}
+          {j.message && j.status !== 'up' && <div className="jrow__line">{j.message}</div>}
         </div>
       </div>
-      <RunStrip runs={j.runs} periodSec={j.periodSec} />
+      <RunStrip runs={j.runs} periodSec={j.periodSec} ends />
       <div className="jrow__last">
         {last ? (
           <>
@@ -222,6 +231,17 @@ function StorePanel({ s }: { s: BackupStore }) {
   const pct = (s.usedBytes / Math.max(1, s.totalBytes)) * 100
   const dedup = s.gc && s.gc.diskBytes > 0 ? s.gc.indexBytes / s.gc.diskBytes : null
   const id = `ax-store-${s.machineId}-${s.name}`
+  const growth = (() => {
+    const pts = (series.data?.points ?? []).map((p) => ({ t: new Date(p.t).getTime(), v: p.v[`disk:${mount}`] })).filter((p): p is { t: number; v: number } => p.v != null)
+    if (pts.length < 2) return null
+    const first = pts[0]
+    const last = pts[pts.length - 1]
+    const days = (last.t - first.t) / 86_400_000
+    if (days < 1) return null
+    const slope = (last.v - first.v) / days
+    if (slope < 0.01) return t('bk.store.stable')
+    return t('bk.store.growth', { b: fmt.bytes((slope / 100) * s.totalBytes), n: Math.max(1, Math.round((100 - last.v) / slope)) })
+  })()
   return (
     <section className="ax-section" aria-labelledby={id}>
       <div className="ax-section__head">
@@ -264,6 +284,7 @@ function StorePanel({ s }: { s: BackupStore }) {
         <div style={{ minWidth: 0 }}>
           <div className="faint" style={{ fontSize: 'var(--text-xs)', marginBottom: 'var(--s-1)' }}>
             {t('bk.store.trend')}
+            {growth && <> · <strong>{growth}</strong></>}
           </div>
           {!mount ? (
             <div className="faint" style={{ fontSize: 'var(--text-sm)' }}>
@@ -534,6 +555,11 @@ export function JobDetailPage({ id }: { id: number }) {
   const [all, setAll] = useState(false)
   const q = useQuery<Job>(`/jobs/${id}?range=${range}`)
   const j = q.data
+  // A backup reached by its tasks address (an old link) moves to its own, so the Backups tab is the marked one.
+  const path = usePath()
+  useEffect(() => {
+    if (j && path.split('?')[0] !== jobPath(j)) navigate(jobPath(j), true)
+  }, [j, path])
   const backTo = j?.kind === 'update' ? '/containers/system' : j?.kind === 'backup' ? '/automation/backups' : '/automation/tasks'
   const back = (
     <Link to={backTo} className="back-link">
@@ -552,6 +578,8 @@ export function JobDetailPage({ id }: { id: number }) {
     )
   // At boot, by folder or by hand: there is no period nor next run to show.
   const byEvent = /^(boot$|manual$|path )/.test(j.schedule ?? '')
+  // A schedule Farranest can put in words («every day at 03:00») needs no raw timer row beside it.
+  const readable = !!j.schedule && scheduleLabel(t, fmt, j.schedule) !== j.schedule
 
   const run = async () => {
     const ok = await confirm({ title: t('bk.runTitle', { name: jobTitle(j) }), body: t('bk.runBody', { machine: j.machineName }), action: t('bk.run') })
@@ -577,6 +605,7 @@ export function JobDetailPage({ id }: { id: number }) {
   const newest = [...runs].reverse()
   const shown = all ? newest : newest.slice(0, 14)
   const restic = runs.some((r) => r.restic)
+  const detail = runs.some((r) => r.message)
   const stored = runs.some((r) => (r.restic?.storedBytes ?? 0) > 0)
   const fails = runs.filter((r) => r.result === 'failed').length
   const sub = [j.machineName, toolLabel(t, j.tool), j.unit].filter(Boolean)
@@ -677,14 +706,14 @@ export function JobDetailPage({ id }: { id: number }) {
         <div>
           <dt>{t('bk.k.every')}</dt>
           <dd title={j.schedule ? t('bk.k.schedule', { s: j.schedule }) : t('bk.k.measured')}>
-            {j.periodSec ? periodLabel(t, fmt, j.periodSec) : byEvent ? scheduleLabel(t, fmt, j.schedule) : scheduleLabel(t, fmt, j.schedule) || '—'}
+            {readable ? scheduleLabel(t, fmt, j.schedule) : j.periodSec ? periodLabel(t, fmt, j.periodSec) : scheduleLabel(t, fmt, j.schedule) || '—'}
           </dd>
         </div>
         <div>
           <dt>{t('bk.k.next')}</dt>
           <dd title={j.next ? fmt.dateTime(j.next) : undefined}>{j.next ? fmt.rel(j.next) : byEvent ? scheduleLabel(t, fmt, j.schedule) : t('bk.k.nextUnknown')}</dd>
         </div>
-        {j.schedule && !byEvent && (
+        {j.schedule && !readable && (
           <div>
             <dt>{t('ax.systemd')}</dt>
             <dd className="mono">{j.schedule}</dd>
@@ -731,7 +760,7 @@ export function JobDetailPage({ id }: { id: number }) {
                 {restic && <th style={{ textAlign: 'right' }}>{t('bk.col.added')}</th>}
                 {stored && <th style={{ textAlign: 'right' }}>{t('bk.col.stored')}</th>}
                 {restic && <th style={{ textAlign: 'right' }}>{t('bk.col.snapshots')}</th>}
-                <th>{t('bk.col.detail')}</th>
+                {detail && <th>{t('bk.col.detail')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -764,9 +793,11 @@ export function JobDetailPage({ id }: { id: number }) {
                       {r.restic ? r.restic.snapshots : '—'}
                     </td>
                   )}
-                  <td className="faint" style={{ overflowWrap: 'anywhere' }}>
-                    {r.message ?? ''}
-                  </td>
+                  {detail && (
+                    <td className="faint" style={{ overflowWrap: 'anywhere' }}>
+                      {r.message ?? ''}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

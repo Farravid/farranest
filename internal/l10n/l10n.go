@@ -40,6 +40,7 @@ type chunk struct {
 	arg  int // -1 for literal text
 	re   string
 	verb byte
+	num  bool // a %f or %g number, whose decimal mark follows the language
 }
 
 type side struct {
@@ -105,14 +106,15 @@ func parse(format string) ([]chunk, error) {
 			}
 			next = n - 1
 		}
-		re := `(.*?)`
+		ch := chunk{arg: next, re: `(.*?)`}
 		switch verb {
 		case "d":
-			re = `(-?\d+)`
+			ch.re = `(-?\d+)`
 		case "f", "g":
-			re = `(-?[0-9.]+)`
+			ch.re, ch.num = `(-?\d+(?:[.,]\d+)?)`, true
 		}
-		out = append(out, chunk{arg: next, re: re, verb: verb[0]})
+		ch.verb = verb[0]
+		out = append(out, ch)
 		next++
 	}
 	lit(format[last:])
@@ -306,11 +308,16 @@ func (c *Catalog) translate(lang, s string, depth int) string {
 			}
 			var b strings.Builder
 			for _, ch := range e.sides[to].chunks {
-				if ch.arg < 0 {
+				switch {
+				case ch.arg < 0:
 					b.WriteString(ch.lit)
-				} else if e.quoted[ch.arg] {
+				case e.quoted[ch.arg]:
 					b.WriteString(args[ch.arg])
-				} else {
+				case ch.num && to == 1:
+					b.WriteString(strings.Replace(args[ch.arg], ".", ",", 1))
+				case ch.num:
+					b.WriteString(strings.Replace(args[ch.arg], ",", ".", 1))
+				default:
 					b.WriteString(c.translate(lang, args[ch.arg], depth+1))
 				}
 			}

@@ -293,14 +293,14 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 		actor, action, target, summ string
 		undo                        any
 	}{
-		{12 * 24 * time.Hour, User, "apikey.create", "apikey:hermes", "API key \"hermes\" created (can read · can read logs · can restart)", nil},
-		{3*24*time.Hour + 6*time.Hour, "key:hermes", "maintenance.create", "maintenance:0", "Maintenance window \"Vaultwarden restart\" scheduled", nil},
-		{3*24*time.Hour + 5*time.Hour, "key:hermes", "maintenance.delete", "maintenance:0", "Maintenance window \"Vaultwarden restart\" removed", nil},
+		{12 * 24 * time.Hour, User, "apikey.create", "apikey:hermes", "API key “hermes” created (can read · can read logs · can restart)", nil},
+		{3*24*time.Hour + 6*time.Hour, "key:hermes", "maintenance.create", "maintenance:0", "Maintenance window “Vaultwarden restart” scheduled", nil},
+		{3*24*time.Hour + 5*time.Hour, "key:hermes", "maintenance.delete", "maintenance:0", "Maintenance window “Vaultwarden restart” removed", nil},
 		{20 * 24 * time.Hour, User, "setup.admin", "user:admin", "Admin account created", nil},
 		{20 * 24 * time.Hour, User, "settings.notifications", "settings:notifications", "Notifications: changes saved", nil},
-		{9 * 24 * time.Hour, User, "discovered.accept", "service:21", "\"Grafana\" added from detected", nil},
-		{2 * 24 * time.Hour, User, "monitor.update", "monitor:8", "Check \"Nextcloud\" edited", nil},
-		{35 * time.Minute, User, "maintenance.create", fmt.Sprintf("maintenance:%d", navWin), "Maintenance window \"Library migration\" scheduled", string(undo)},
+		{9 * 24 * time.Hour, User, "discovered.accept", "service:21", "“Grafana” added from discovered", nil},
+		{2 * 24 * time.Hour, User, "monitor.update", "monitor:8", "Monitor “Nextcloud” edited", nil},
+		{35 * time.Minute, User, "maintenance.create", fmt.Sprintf("maintenance:%d", navWin), "Maintenance window “Library migration” scheduled", string(undo)},
 	} {
 		tx.ExecContext(ctx, `INSERT INTO audit(at,actor,actor_kind,action,target,summary,undo) VALUES(?,?,?,?,?,?,?)`, now.Add(-a.ago).UnixMilli(), a.actor, audit.ActorKind(a.actor), a.action, a.target, a.summ, a.undo)
 	}
@@ -436,7 +436,7 @@ func Prober() uptime.Prober {
 		case "tcp":
 			o.Message = "The port accepts connections"
 		case "dns":
-			o.Message = "Resolves to 192.168.1.10"
+			o.Message = "Resolves to 192.0.2.10"
 		}
 		switch p.behaviour {
 		case "degraded":

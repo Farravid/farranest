@@ -34,7 +34,7 @@ func worst(down, degraded, up, other int64) Status {
 	return StatusUnknown
 }
 
-// LoadHistory returns chart points: 24h raw by minute, 7d by 15 min, 30d by hour, 1y by day.
+// LoadHistory returns chart points: 24h by 5 min, 7d by 15 min, 30d by hour, 1y by day.
 func LoadHistory(ctx context.Context, db *sql.DB, id int64, rng string, now time.Time) (History, error) {
 	var h History
 	var q string
@@ -54,8 +54,8 @@ func LoadHistory(ctx context.Context, db *sql.DB, id int64, rng string, now time
 			FROM rollups WHERE monitor_id=? AND res=3600 AND t>=? GROUP BY b ORDER BY b`
 		args = []any{id, now.Add(-365 * 24 * time.Hour).UnixMilli()}
 	default:
-		h.Resolution = "1m"
-		q = `SELECT (t/60000)*60000 AS b, avg(latency), min(latency), max(latency),
+		h.Resolution = "5m"
+		q = `SELECT (t/300000)*300000 AS b, avg(latency), min(latency), max(latency),
 			sum(status='up'), sum(status='degraded'), sum(status='down'), sum(status NOT IN ('up','degraded','down'))
 			FROM heartbeats WHERE monitor_id=? AND t>=? GROUP BY b ORDER BY b`
 		args = []any{id, now.Add(-24 * time.Hour).UnixMilli()}

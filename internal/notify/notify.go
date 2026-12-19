@@ -227,9 +227,18 @@ func (d *Dispatcher) destinations() []outbound.Destination {
 		out = append(out, outbound.Destination{ID: "heartbeat", Destination: outbound.Host(n.Heartbeat.URL), Purpose: "Farranest heartbeat, to know if it stops working", Module: "uptime", Optional: true, Enabled: n.Heartbeat.Enabled, URL: n.Heartbeat.URL})
 	}
 	for _, sh := range n.Shoutrrr {
-		out = append(out, outbound.Destination{ID: "shoutrrr:" + sh.ID, Destination: ShoutrrrScheme(d.Settings.Reveal(sh.URL)), Purpose: "Send notices through " + sh.Name, Module: "uptime", Enabled: sh.Enabled})
+		out = append(out, outbound.Destination{ID: "shoutrrr:" + sh.ID, Destination: shoutrrrHost(ShoutrrrScheme(d.Settings.Reveal(sh.URL))), Purpose: "Send notices through " + sh.Name, Module: "uptime", Enabled: sh.Enabled})
 	}
 	return out
+}
+
+// shoutrrrHost names the host a service talks to when it is fixed; a service
+// whose host is the user's own (generic, gotify, ...) keeps its scheme.
+func shoutrrrHost(scheme string) string {
+	if scheme == "telegram" {
+		return "api.telegram.org"
+	}
+	return scheme
 }
 
 func (d *Dispatcher) channels(only string) []Channel {

@@ -138,7 +138,7 @@ func (s *Server) monitorsPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		monitorErr(w, err)
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "monitor.update", fmt.Sprintf("monitor:%d", id), fmt.Sprintf("Monitor \"%s\" edited", v.Name),
+	s.Audit.Record(r.Context(), c.actor(), "monitor.update", fmt.Sprintf("monitor:%d", id), fmt.Sprintf("Monitor “%s” edited", v.Name),
 		audit.NewUndo("monitor.restore", monitorSnap{prev, tok}))
 	writeJSON(w, 200, v)
 }
@@ -315,7 +315,7 @@ func (s *Server) maintenanceCreate(w http.ResponseWriter, r *http.Request, c *re
 		return
 	}
 	win.ID = id
-	s.Audit.Record(r.Context(), c.actor(), "maintenance.create", fmt.Sprintf("maintenance:%d", id), fmt.Sprintf("Maintenance window \"%s\" scheduled", win.Name),
+	s.Audit.Record(r.Context(), c.actor(), "maintenance.create", fmt.Sprintf("maintenance:%d", id), fmt.Sprintf("Maintenance window “%s” scheduled", win.Name),
 		audit.NewUndo("maintenance.remove", map[string]int64{"id": id}))
 	s.Hub.Publish("monitor", map[string]any{"maintenance": id})
 	writeJSON(w, 201, win)
@@ -328,7 +328,7 @@ func (s *Server) maintenanceDelete(w http.ResponseWriter, r *http.Request, c *re
 		writeErr(w, 404, "not_found", "That window no longer exists")
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "maintenance.delete", fmt.Sprintf("maintenance:%d", id), fmt.Sprintf("Maintenance window \"%s\" removed", prev.Name),
+	s.Audit.Record(r.Context(), c.actor(), "maintenance.delete", fmt.Sprintf("maintenance:%d", id), fmt.Sprintf("Maintenance window “%s” removed", prev.Name),
 		audit.NewUndo("maintenance.restore", prev))
 	w.WriteHeader(204)
 }

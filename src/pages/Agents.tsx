@@ -6,7 +6,7 @@ import type { AgentActivity, AgentActivityCounts, AgentAutonomy, AgentDetail, Ag
 import { useFeedback } from '../components/feedback'
 import { useDecisions } from '../components/Shell'
 import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton } from '../components/ui'
-import { useI18n, type T } from '../i18n'
+import { useI18n, type Key, type T } from '../i18n'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
 import { PausedNote, PauseButton, PilotSettings, Rules } from './Pilot'
@@ -15,8 +15,9 @@ import { claudeModels } from './AiConnections'
 
 /** What a call ended in, in a word or two: the verdict, or «error». */
 function outcome(t: T, e: AgentActivity) {
-  if (e.error) return e.verdict ? `${e.verdict} (${t('ag.act.error')})` : t('ag.act.error')
-  return e.verdict
+  const verdict = e.verdict && ['ok', 'revisar', 'problema'].includes(e.verdict) ? t(`rv.verdict.${e.verdict}` as Key) : e.verdict
+  if (e.error) return verdict ? `${verdict} (${t('ag.act.error')})` : t('ag.act.error')
+  return verdict
 }
 
 /** The row's activity cell: «3 today · last: immich 2.4, wait», or when it last did anything. */
@@ -52,9 +53,7 @@ function AgentTr({ a, aiOn }: { a: AgentSummary; aiOn: boolean }) {
         {a.modified && <span className="badge badge--accent">{t('ag.modified')}</span>}
       </td>
       <td className="muted ax-purpose ax-hide-sm">
-        <span className="truncate" title={a.purpose}>
-          {a.purpose}
-        </span>
+        {a.purpose}
       </td>
       {aiOn && <td className="ax-nowrap ax-hide-sm">{modelCell(t, a.model)}</td>}
       <td className="ax-nowrap">
@@ -67,7 +66,7 @@ function AgentTr({ a, aiOn }: { a: AgentSummary; aiOn: boolean }) {
         )}
       </td>
       <td className="ax-activity ax-hide-sm" data-tone={errors ? 'down' : undefined}>
-        <span className="truncate">{activityLine(t, fmt.rel, a.activity)}</span>
+        {activityLine(t, fmt.rel, a.activity)}
       </td>
     </tr>
   )
@@ -144,7 +143,7 @@ export function AgentsPage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="table ax-table">
+            <table className="table ax-table ax-table--agents">
               <thead>
                 <tr>
                   <th>{t('ax.col.agent')}</th>
@@ -642,56 +641,64 @@ export function AgentDetailPage({ id }: { id: string }) {
         </section>
       </form>
 
-      <details className="panel fold" style={{ marginBottom: 'var(--s-4)' }}>
-        <summary className="panel__header">
-          <h2 className="panel__title row" style={{ gap: 'var(--s-2)' }}>
-            <ChevronRight size={16} className="fold__icon" aria-hidden="true" />
-            {t('ag.versionsN', { n: a.versions.length })}
-          </h2>
-          <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-            {a.version ? t('ag.versionSub', { v: a.version }) : t('ag.originalSub')}
-          </span>
-        </summary>
-        {a.versions.length === 0 ? (
+      {a.versions.length === 0 ? (
+        <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
+          <div className="panel__header">
+            <h2 className="panel__title">{t('ag.versionsN', { n: 0 })}</h2>
+            <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
+              {a.version ? t('ag.versionSub', { v: a.version }) : t('ag.originalSub')}
+            </span>
+          </div>
           <div className="panel__body faint" style={{ fontSize: 'var(--text-sm)' }}>
             {t('ag.noVersions')}
           </div>
-        ) : (
+        </section>
+      ) : (
+        <details className="panel fold" style={{ marginBottom: 'var(--s-4)' }}>
+          <summary className="panel__header">
+            <h2 className="panel__title row" style={{ gap: 'var(--s-2)' }}>
+              <ChevronRight size={16} className="fold__icon" aria-hidden="true" />
+              {t('ag.versionsN', { n: a.versions.length })}
+            </h2>
+            <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
+              {a.version ? t('ag.versionSub', { v: a.version }) : t('ag.originalSub')}
+            </span>
+          </summary>
           <div className="jlist">
-            {a.versions.map((v) => (
-              <div key={v.version}>
-                <div className="vrow">
-                  <span className="num">{t('ag.version', { v: v.version })}</span>
-                  <span className="truncate">
-                    <span className="faint">
-                      {fmt.dateTime(v.at)} · {v.by}
+              {a.versions.map((v) => (
+                <div key={v.version}>
+                  <div className="vrow">
+                    <span className="num">{t('ag.version', { v: v.version })}</span>
+                    <span className="truncate">
+                      <span className="faint">
+                        {fmt.dateTime(v.at)} · {v.by}
+                      </span>
+                      {v.original && <span className="badge" style={{ marginLeft: 'var(--s-2)' }}>{t('ag.isOriginal')}</span>}
+                      {v.model && <span className="badge badge--accent" style={{ marginLeft: 'var(--s-2)' }}>{v.model}</span>}
+                      {v.budget > 0 && <span className="badge num" style={{ marginLeft: 'var(--s-2)' }}>{t('ag.act.tokens', { n: fmt.int(v.budget) })}</span>}
+                      {v.note && <span className="muted"> · {v.note}</span>}
                     </span>
-                    {v.original && <span className="badge" style={{ marginLeft: 'var(--s-2)' }}>{t('ag.isOriginal')}</span>}
-                    {v.model && <span className="badge badge--accent" style={{ marginLeft: 'var(--s-2)' }}>{v.model}</span>}
-                    {v.budget > 0 && <span className="badge num" style={{ marginLeft: 'var(--s-2)' }}>{t('ag.act.tokens', { n: fmt.int(v.budget) })}</span>}
-                    {v.note && <span className="muted"> · {v.note}</span>}
-                  </span>
-                  <span className="row" style={{ gap: 'var(--s-2)', justifyContent: 'flex-end' }}>
-                    <button className="btn btn--sm btn--ghost" onClick={() => show(v.version)} aria-expanded={shown?.version === v.version}>
-                      {t('ag.view')}
-                    </button>
-                    {!readOnly && v.version !== a.version && (
-                      <button className="btn btn--sm" onClick={() => restore(v.version)}>
-                        {t('ag.restore')}
+                    <span className="row" style={{ gap: 'var(--s-2)', justifyContent: 'flex-end' }}>
+                      <button className="btn btn--sm btn--ghost" onClick={() => show(v.version)} aria-expanded={shown?.version === v.version}>
+                        {t('ag.view')}
                       </button>
-                    )}
-                  </span>
+                      {!readOnly && v.version !== a.version && (
+                        <button className="btn btn--sm" onClick={() => restore(v.version)}>
+                          {t('ag.restore')}
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                  {shown?.version === v.version && (
+                    <pre className="code-block" style={{ margin: '0 var(--s-4) var(--s-3)', whiteSpace: 'pre-wrap' }}>
+                      {`${t('ag.conn')}: ${shown.model ? [shown.model.connectionName || shown.model.connection, shown.model.model].filter(Boolean).join(' · ') : t('ag.connDefaultShort')}\n${t('ag.budget')}: ${shown.budget ? fmt.int(shown.budget) : '0'}\n\n${shown.criterio}`}
+                    </pre>
+                  )}
                 </div>
-                {shown?.version === v.version && (
-                  <pre className="code-block" style={{ margin: '0 var(--s-4) var(--s-3)', whiteSpace: 'pre-wrap' }}>
-                    {`${t('ag.conn')}: ${shown.model ? [shown.model.connectionName || shown.model.connection, shown.model.model].filter(Boolean).join(' · ') : t('ag.connDefaultShort')}\n${t('ag.budget')}: ${shown.budget ? fmt.int(shown.budget) : '0'}\n\n${shown.criterio}`}
-                  </pre>
-                )}
-              </div>
-            ))}
+              ))}
           </div>
-        )}
-      </details>
+        </details>
+      )}
     </div>
   )
 }

@@ -290,7 +290,7 @@ func (f *Fleet) CreateTask(ctx context.Context, machine int64, d agentproto.Task
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
-	f.Audit.Record(ctx, actor, "task.create", fmt.Sprintf("task:%d", id), fmt.Sprintf("Created the task \"%s\" on %s", d.Title, name), nil)
+	f.Audit.Record(ctx, actor, "task.create", fmt.Sprintf("task:%d", id), fmt.Sprintf("Created the task “%s” on %s", d.Title, name), nil)
 	f.SyncTasks(ctx, machine)
 	t, _, err := f.Task(ctx, id)
 	return t, err

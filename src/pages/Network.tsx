@@ -6,11 +6,12 @@ import type { Device, NetworkSettings, ScannerStatus } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
+import { subnetOf } from '../lib/cidr'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
 
 export function deviceName(d: Device, t: (k: Key) => string) {
-  return d.name || d.hostname || d.vendor || t('device.noName')
+  return d.name || d.hostname || t('device.noName')
 }
 
 const mac = (m: string) => encodeURIComponent(m)
@@ -29,7 +30,7 @@ function DeviceBadges({ d, inList }: { d: Device; inList?: boolean }) {
       {!d.known && !inList && <span className="badge badge--accent">{t('device.unknown')}</span>}
       {d.new && <span className="badge">{t('device.new')}</span>}
       {d.muted && (
-        <span className="faint" title={t('device.mutedHint')} aria-label={t('device.mutedHint')}>
+        <span className="faint" role="img" title={t('device.mutedHint')} aria-label={t('device.mutedHint')}>
           <BellOff size={14} />
         </span>
       )}
@@ -338,7 +339,7 @@ export function DeviceDetail({ id }: { id: string }) {
         <div className="explain" data-status="degraded">
           <Wifi />
           <div>
-            <div>{t('device.unknownExplain', { when: fmt.rel(d.firstSeen) })}</div>
+            <div>{t('device.unknownExplain', { when: fmt.dateTime(d.firstSeen) })}</div>
             <div className="faint" style={{ fontSize: 'var(--text-sm)' }}>
               {t('device.unknownHelp')}
             </div>
@@ -458,7 +459,7 @@ export function DeviceDetail({ id }: { id: string }) {
                   </>
                 )}
                 <dt>{t('device.rtt')}</dt>
-                <dd className="num">{d.rttMs == null ? '—' : `${d.rttMs.toFixed(1)} ms`}</dd>
+                <dd className="num">{d.rttMs == null ? '—' : `${fmt.num(d.rttMs)} ms`}</dd>
                 <dt>{t('device.via')}</dt>
                 <dd>{d.via.map((v) => t(`via.${v}` as Key)).join(', ') || '—'}</dd>
               </dl>
@@ -543,14 +544,14 @@ export function NetworkSettingsSection() {
             }
           >
             {(fid, h) => (
-              <textarea id={fid} aria-describedby={h} className="textarea mono" rows={3} placeholder={detected.map((i) => i.cidr).join('\n') || '192.168.1.0/24'} value={d.subnetsText} onChange={(e) => setD({ ...d, subnetsText: e.target.value })} />
+              <textarea id={fid} aria-describedby={h} className="textarea mono" rows={3} placeholder={detected.map((i) => subnetOf(i.cidr)).join('\n') || '192.0.2.0/24'} value={d.subnetsText} onChange={(e) => setD({ ...d, subnetsText: e.target.value })} />
             )}
           </Field>
           <Field label={t('netset.interval')} hint={t('unit.secondsHint')}>
             {(fid, h) => <input id={fid} aria-describedby={h} type="number" min={60} max={3600} className="input num" value={d.interval} onChange={(e) => setD({ ...d, interval: Number(e.target.value) })} />}
           </Field>
           <Field label={t('netset.dns')} hint={t('netset.dnsHint')}>
-            {(fid, h) => <input id={fid} aria-describedby={h} className="input mono" placeholder="192.168.1.1" value={d.dnsServer} onChange={(e) => setD({ ...d, dnsServer: e.target.value })} />}
+            {(fid, h) => <input id={fid} aria-describedby={h} className="input mono" placeholder="192.0.2.1" value={d.dnsServer} onChange={(e) => setD({ ...d, dnsServer: e.target.value })} />}
           </Field>
         </div>
         <div className="setting-row">

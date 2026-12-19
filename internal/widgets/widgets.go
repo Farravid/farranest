@@ -61,7 +61,7 @@ func (w *Weather) Kind() string { return "weather" }
 
 func (w *Weather) Outbound() []outbound.Destination {
 	s := w.Settings.Get().Weather
-	return []outbound.Destination{{ID: "weather", Destination: "api.open-meteo.com", Purpose: "Weather forecast for the widget", Module: "home", Optional: true, Enabled: s.Enabled, URL: "https://api.open-meteo.com/v1/forecast"}}
+	return []outbound.Destination{{ID: "weather", Destination: "api.open-meteo.com", Purpose: "Weather forecast", Module: "home", Optional: true, Enabled: s.Enabled, URL: "https://api.open-meteo.com/v1/forecast"}}
 }
 
 func (w *Weather) Fetch(ctx context.Context, _ json.RawMessage) (any, error) { return w.Get(ctx), nil }

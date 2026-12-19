@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, LayoutGrid, MessageSquare, MoreHorizontal, Pencil, Plus, Radar, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Activity, AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronDown, LayoutGrid, MessageSquare, MoreHorizontal, Pencil, Plus, Radar, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { ApiError, api } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
@@ -11,12 +11,9 @@ import { openChat } from '../lib/chat'
 import { ServiceIcon } from '../lib/icons'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
+import { groupRank } from '../lib/groups'
 import { HALF, Jobs, Machines, NeedsAttention, Sec, StatusStrip, Tree, Updates, WaitingForYou, Weather, host, type LayoutSection, type OverviewLayout, type SectionId } from './OverviewSections'
 
-// Same order as catalog.Groups in internal/catalog.
-// The server sends group names in the reader's language; older rows may keep the Spanish ones.
-const GROUP_ORDER = ['Media', 'Photos & files', 'Smart home', 'Local AI', 'Tools', 'Network', 'Security', 'Infrastructure']
-const GROUP_ORDER_ES = ['Multimedia', 'Fotos y archivos', 'Domótica', 'IA', 'Herramientas', 'Red', 'Seguridad', 'Infraestructura']
 const LAYOUT = '/account/overview'
 
 export function Home({ query }: { query: URLSearchParams }) {
@@ -205,6 +202,8 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
   const services = useQuery<Service[]>('/services', 30000)
   const monitors = useQuery<Monitor[]>('/monitors', 30000)
   const why = useMemo(() => new Map((monitors.data ?? []).map((m) => [m.id, m.lastMessage])), [monitors.data])
+  // On a phone a group whose services are all up folds into one line until opened (the CSS hides its cells).
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set())
 
   const groups = useMemo(() => {
     const m = new Map<string, Service[]>()
@@ -213,10 +212,7 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
       m.set(g, [...(m.get(g) ?? []), s])
     }
     // Farranest's own groups (internal/catalog) in a fixed order, then a person's, then the ungrouped.
-    const rank = (g: string) => {
-      const i = Math.max(GROUP_ORDER.indexOf(g), GROUP_ORDER_ES.indexOf(g))
-      return i >= 0 ? i : g === t('home.ungrouped') ? GROUP_ORDER.length + 1 : GROUP_ORDER.length
-    }
+    const rank = (g: string) => (g === t('home.ungrouped') ? Infinity : groupRank(g))
     return [...m.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
   }, [services.data, t])
 
@@ -280,11 +276,24 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
         />
       ) : (
         <div className="ov-svc">
-          {groups.map(([g, list]) => (
-            <div className="ov-svc__group" key={g} role="group" aria-labelledby={`svc-g-${g}`}>
+          {groups.map(([g, list]) => {
+            const foldable = list.every((s) => s.status === 'up')
+            const folded = foldable && !unfolded.has(g)
+            return (
+            <div className="ov-svc__group" key={g} role="group" aria-labelledby={`svc-g-${g}`} data-folded={folded || undefined}>
               <div className="ov-svc__label">
                 <span id={`svc-g-${g}`}>{g}</span>
-                <span className="num faint">{list.length}</span>
+                <span className="num faint ov-svc__count">{list.length}</span>
+                {foldable && (
+                  <button
+                    type="button"
+                    className="ov-svc__fold"
+                    aria-expanded={!folded}
+                    onClick={() => setUnfolded((u) => new Set(folded ? [...u, g] : [...u].filter((x) => x !== g)))}
+                  >
+                    {t('ov.svcAllUp', { n: list.length })} <ChevronDown size={14} aria-hidden="true" />
+                  </button>
+                )}
               </div>
               <ul className="ov-svc__cells">
                 {list.map((s) => {
@@ -340,7 +349,8 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
                 })}
               </ul>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
       <ArchivedServices onError={fail} />

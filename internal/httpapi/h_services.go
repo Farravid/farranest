@@ -13,6 +13,7 @@ import (
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/discovery"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/uptime"
@@ -38,6 +39,7 @@ type serviceRow struct {
 
 type serviceView struct {
 	serviceRow
+	GroupKey  string        `json:"groupKey"`
 	Status    uptime.Status `json:"status"`
 	Uptime24h *float64      `json:"uptime24h"`
 	Latency   []float64     `json:"latency"`
@@ -141,7 +143,7 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 	}
 	out := make([]serviceView, 0, len(list))
 	for _, r := range list {
-		v := serviceView{serviceRow: r, Status: uptime.StatusUnknown, Latency: []float64{}, Update: pending[r.ID], Usage: usage[r.ID]}
+		v := serviceView{serviceRow: r, GroupKey: r.Group, Status: uptime.StatusUnknown, Latency: []float64{}, Update: pending[r.ID], Usage: usage[r.ID]}
 		if r.MonitorID != nil {
 			if m, ok := mons[*r.MonitorID]; ok {
 				v.Status, v.Uptime24h = m.Status, m.Uptime24h
@@ -161,6 +163,9 @@ func (s *Server) servicesList(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
+	// Farranest's own group names (catalog.Groups) read in the person's
+	// language; groupKey keeps the stored one, to group by.
+	l10n.Keys(r, "group")
 	writeJSON(w, 200, out)
 }
 
@@ -287,7 +292,7 @@ func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(ctx, c.actor(), "service.update", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service \"%s\" edited", row.Name),
+	s.Audit.Record(ctx, c.actor(), "service.update", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service “%s” edited", row.Name),
 		audit.NewUndo("service.restore", map[string]any{"service": prev}))
 	s.Hub.Publish("services", map[string]int64{"id": id})
 	writeJSON(w, 200, row)
@@ -370,7 +375,7 @@ func (s *Server) discoveredAccept(w http.ResponseWriter, r *http.Request, c *req
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(ctx, c.actor(), "discovered.accept", fmt.Sprintf("service:%d", row.ID), fmt.Sprintf("\"%s\" added from discovered", d.Name),
+	s.Audit.Record(ctx, c.actor(), "discovered.accept", fmt.Sprintf("service:%d", row.ID), fmt.Sprintf("“%s” added from discovered", d.Name),
 		audit.NewUndo("discovered.revert", map[string]any{"discoveredId": id, "serviceId": row.ID, "monitorIds": created}))
 	writeJSON(w, 201, row)
 }
@@ -426,7 +431,7 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 		if s.Pilot != nil {
 			params, _ := json.Marshal(map[string]int64{"discoveredId": d.ID})
 			dec := s.Pilot.Decide(ctx, pilotgate.Request{Action: pilotgate.ServicesAccept, Target: fmt.Sprintf("discovered:%d", d.ID),
-				Title:  fmt.Sprintf("Add \"%s\" to Overview with its monitor", d.Name),
+				Title:  fmt.Sprintf("Add “%s” to Overview with its monitor", d.Name),
 				Reason: fmt.Sprintf("Detected by %s (%s). %s.", d.Source, d.SourceRef, incorporateSummary(d)),
 				Source: "rule", Params: params})
 			if dec.Mode != pilotgate.Auto {

@@ -108,7 +108,8 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
   const badge = (id: SectionId) => (id === 'monitors' ? attention?.monitors : id === 'infrastructure' ? attention?.infrastructure : 0) ?? 0
   const tone = !attention ? 'unknown' : attention.down ? 'down' : attention.total ? 'degraded' : 'up'
   const statusText = !attention ? t('attention.checking') : attention.total ? countText(attention.total) : t('attention.none')
-  const isActive = (id: SectionId) => section.id === id
+  // sectionOf falls back to Overview for unknown paths (the 404); only / itself is Overview.
+  const isActive = (id: SectionId) => section.id === id && (id !== 'overview' || path.split('?')[0] === '/')
 
   const navItem = (s: (typeof SECTIONS)[number], cls: string, short = false) => {
     const I = ICONS[s.id]

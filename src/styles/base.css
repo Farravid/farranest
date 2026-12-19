@@ -278,6 +278,12 @@ kbd {
 .textarea::placeholder {
   color: var(--text-3);
 }
+/* An example in mono looks like a typed value: keep the sans face for it. */
+.input.mono::placeholder,
+.textarea.mono::placeholder {
+  font-family: var(--font-sans);
+  font-style: italic;
+}
 .input:hover,
 .select:hover,
 .textarea:hover {
@@ -560,6 +566,7 @@ kbd {
 .dot[data-status='off'],
 .dot[data-status='retired'] {
   --c: var(--text-3);
+  opacity: 0.6;
 }
 .dot[data-status='pending'] {
   --c: var(--accent);
@@ -917,7 +924,7 @@ main:focus {
 }
 .page__header {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--s-4);
   flex-wrap: wrap;
   margin-bottom: var(--s-6);
@@ -1220,6 +1227,10 @@ main:focus {
   overflow-x: auto;
   white-space: pre;
 }
+.code-block--wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 /* ---------- settings frame ---------- */
 .settings {
@@ -1240,7 +1251,16 @@ main:focus {
   flex-direction: column;
   gap: 2px;
 }
+.settings-nav__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
 .settings-nav__label {
+  margin: 0;
   padding: 0 10px 4px;
   font-size: var(--text-xs);
   font-weight: 600;
@@ -1283,7 +1303,8 @@ main:focus {
     overflow-x: auto;
     scrollbar-width: none;
   }
-  .settings-nav__group {
+  .settings-nav__group,
+  .settings-nav__list {
     flex-direction: row;
   }
   .settings-nav__label {

@@ -922,15 +922,22 @@ func (m *Manager) itemIsDB(it Item) bool {
 func (m *Manager) Widget(ctx context.Context) map[string]any {
 	var avail, awaiting, inprog int
 	list := []Item{}
+	// available counts what Containers marks with an arrow: every newer
+	// version not applied yet, also one that failed and was rolled back.
 	for _, it := range m.Items(ctx, "") {
 		switch it.State {
-		case StAvailable, StScheduled:
+		case StAvailable, StScheduled, StSkipped, StWaitingAge:
 			avail++
 		case StAwaiting:
+			avail++
 			awaiting++
 		case StInProgress:
 			inprog++
 		case StFailed:
+			if it.Available == nil {
+				continue
+			}
+			avail++
 		default:
 			continue
 		}

@@ -145,7 +145,7 @@ func (f *Fleet) CreateRepo(ctx context.Context, in RepoInput, actor string) (Rep
 		return Repo{}, ErrTaskExists
 	}
 	id, _ := res.LastInsertId()
-	f.Audit.Record(ctx, actor, "repo.create", fmt.Sprintf("repo:%d", id), fmt.Sprintf("Added the repository \"%s\" (%s)", in.Name, in.URL), nil)
+	f.Audit.Record(ctx, actor, "repo.create", fmt.Sprintf("repo:%d", id), fmt.Sprintf("Added the repository “%s” (%s)", in.Name, in.URL), nil)
 	go f.RefreshRepo(context.WithoutCancel(ctx), id)
 	return f.Repo(ctx, id)
 }

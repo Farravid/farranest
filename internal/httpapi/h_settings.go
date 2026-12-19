@@ -120,7 +120,7 @@ func httpURL(u string, allowEmpty bool) bool {
 }
 
 var sectionSaved = map[string]string{
-	"general": "General settings: changes saved", "weather": "Weather widget: changes saved",
+	"general": "General settings: changes saved", "weather": "Weather settings: changes saved",
 	"ai": "AI assistant: changes saved", "auth": "Sign-in: changes saved", "docker": "Docker connection: changes saved", "airgap": "Airgap mode: changes saved", "versioncheck": "New-version check: changes saved",
 }
 

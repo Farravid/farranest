@@ -382,7 +382,7 @@ func SeedUpdates(ctx context.Context, db *sql.DB, atlas int64, now time.Time) er
 			"name": "nextcloud", "from": map[string]string{"tag": "32.0.1-apache", "digest": demoDigest("nextcloud:32.0.1-apache")},
 			"to": map[string]string{"tag": "32.0.2-apache", "digest": demoDigest("nextcloud:32.0.2-apache")}, "mode": "commit", "actor": "sistema", "actorKind": "system",
 			"endedAt":    at(20*time.Hour - 24*time.Minute),
-			"assessment": map[string]any{"summary": "Security patch for the text editor and fixes for the desktop client.", "risk": "low", "breaking": []string{}, "migrations": []string{}, "newEnv": []string{}, "by": "heuristic"},
+			"assessment": map[string]any{"summary": "Patch: 32.0.1-apache → 32.0.2-apache. No release notes: it is judged by the type of change only.", "risk": "low", "breaking": []string{}, "migrations": []string{}, "newEnv": []string{}, "by": "heuristic"},
 			"commit":     map[string]string{"sha": ncSHA, "url": gitRepo + "/commit/" + ncSHA}, "revertCommit": map[string]string{"sha": ncRev, "url": gitRepo + "/commit/" + ncRev},
 			"verifySeconds": 600,
 			"steps": []map[string]any{

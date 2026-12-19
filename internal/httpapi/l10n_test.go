@@ -33,3 +33,23 @@ func TestSpanishLeavesUserNames(t *testing.T) {
 		t.Errorf("error message = %v, want %q", m["message"], want)
 	}
 }
+
+// A service in one of Farranest's own groups reads it in Spanish, and keeps
+// the stored name in groupKey so the web groups it with its compose project.
+func TestSpanishServiceGroup(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	if resp, m := c.do("POST", "/api/v1/services", map[string]any{"name": "Jellyfin", "url": "http://jellyfin.home.arpa", "group": "Media"}, true); resp.StatusCode != 201 {
+		t.Fatalf("create: %d %v", resp.StatusCode, m)
+	}
+	u, _ := url.Parse(c.base)
+	c.hc.Jar.SetCookies(u, []*http.Cookie{{Name: l10n.CookieName, Value: l10n.ES}})
+	_, svcs := c.doList("GET", "/api/v1/services")
+	want := l10n.Translate(l10n.ES, "Media")
+	if want == "Media" {
+		t.Fatal("Media is no longer a catalog entry")
+	}
+	if len(svcs) != 1 || svcs[0]["group"] != want || svcs[0]["groupKey"] != "Media" {
+		t.Fatalf("services = %v, want group %q and groupKey Media", svcs, want)
+	}
+}
