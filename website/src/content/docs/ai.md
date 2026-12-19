@@ -3,7 +3,7 @@ title: Optional AI
 description: Connect a local model, an OpenAI-compatible server, the Anthropic API or your own Claude Code binary. Nothing is sent until you approve it.
 ---
 
-Farranest works without AI. If you connect a model it powers the chat on Home, the update assistant and the agents. It never writes to Farranest's own code.
+Farranest works without AI. If you connect a model it powers the assistant (a chat about your homelab), the update assistant and Farranest's AI agents. It never writes to Farranest's own code.
 
 Add connections under *Settings → AI*. Each has a name, and the default one is used unless an agent is set to another. "Test" checks that the model answers and that it can call tools.
 
@@ -17,7 +17,7 @@ Add connections under *Settings → AI*. Each has a name, and the default one is
 
 The model must support tool calling (Qwen, Llama 3.1 or later, Mistral and similar). With Ollama, raise `num_ctx` to 8192 or more so tools and logs fit.
 
-If you have not set one up and Farranest finds Ollama or llama.cpp on your network, it saves the connection but leaves it **off** and asks on Home. Until a person with a session approves it, it receives nothing. API keys and the autopilot cannot approve it.
+If you have not set one up and Farranest finds Ollama or llama.cpp on your network, it saves the connection but leaves it **off** and asks you under *Overview › Waiting for you*. Until a person with a session approves it, it receives nothing. API keys and the autopilot cannot approve it.
 
 ## Claude Code: bring your own binary
 
@@ -33,12 +33,12 @@ Farranest then starts the binary for each answer, with telemetry, auto-update, m
 
 With a model at home, nothing. With a hosted model (Anthropic, OpenRouter or Claude Code), Farranest sends the question, the output of the tools it called (service names, metrics, log lines, release notes) and the instructions. Secret values in compose files are masked before they go to the model. *Settings → Outgoing connections* lists every destination. Air-gapped mode cuts hosted models but not one on your own network.
 
-## The chat
+## The assistant
 
-On Home, "Ask Farranest" opens a chat about your homelab: how is everything, why is this service failing, what is the risk of updating that one.
+The assistant opens from its button in the top bar, or from the command palette (`Ctrl K` or `/`): choose *Open the assistant*, or type a question and choose *Ask the AI*. Ask it about your homelab: how is everything, why is this service failing, what is the risk of updating that one.
 
 - It uses the same tools as the [MCP server](../mcp/), with **your** permissions. If your user can only read, the chat can only look.
-- Reading is done without asking. Anything that changes something (restart, update, revert, open maintenance, run a runbook, delete) appears as a card that Farranest writes, not the model, and only happens when you press **Confirm**. A script, backup plan or agent criteria on the card is shown in full with its line breaks. The audit log records it as `you (AI chat)`.
+- Reading is done without asking. Anything that changes something (restart, update, revert, open maintenance, run a runbook, delete) appears as a card that Farranest writes, not the model, and only happens when you press **Confirm**. A script, backup plan or agent criteria on the card is shown in full with its line breaks. The audit log records it under your name, marked as done through the AI chat.
 - Logs, names and release notes reach the model marked as data. If it proposes something after reading them, the card warns you.
 - Conversations are stored in your Farranest, and each person sees only their own.
 - Temperature is 0 for tool use and the agent loop, so decisions repeat.
@@ -47,6 +47,18 @@ On Home, "Ask Farranest" opens a chat about your homelab: how is everything, why
 
 - **Ask the AI** on an update opens the chat with a question about its risk. The model reads the release notes.
 - When an update **fails and is reverted**, **Propose a fix** asks the model for a change to the compose file or `.env` in your repository. Secret values are masked before they go out: every value in an `.env` file, and in the compose file the variables whose name looks secret, passwords in URLs and the value after a flag like `--db-pass` or `-u`. A secret written any other way is not recognised, so keep secrets in `.env` files. The model can only add new variables, not change ones it has not seen. When the compose file is in a repository, the fix is opened as a **pull request**, which you merge. When the compose file lives on the host, the fix waits for you to apply it from the update page; an API key that asks to apply it gets a pending approval that shows the diff. Farranest never applies a fix from the model on its own, even one that only adds environment variables, because a variable such as `DOCKER_MODS` or `LD_PRELOAD` can run code in the container. After you merge or apply it, Farranest deploys, verifies and reverts if needed, like any update.
+
+## Agents
+
+Besides the assistant, three agents call the model at fixed moments. Each has editable criteria (the instructions it follows, with versions you can roll back), an optional monthly token budget for paid models, and a log of every call. They are under *Automation → Pilot*.
+
+| Agent | When it runs | What it may do |
+|---|---|---|
+| **Updates agent** | Before and after an update, a day later, and after a failure | Judge the risk, say whether to proceed, and propose a fix. It changes nothing by itself. |
+| **Inventory agent** | When the autopilot names and groups new things | Suggest names, icons and groups. |
+| **Watchdog** | When an alert opens | Read the incident, logs and metrics, and propose one reversible action (a restart or a remedy task). Whether that runs alone is the autopilot's policy, which starts at *ask*. |
+
+The agents read with their own narrow permissions and never delete anything. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
 
 ## Test your model
 

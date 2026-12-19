@@ -5,7 +5,7 @@ description: Every FARRANEST_* environment variable, the agent.yml options, Dock
 
 ## Environment variables
 
-Every variable also accepts the form `NAME_FILE=/path`, which reads the value from a file (Docker secrets). `NAME` wins if both are set.
+Every hub variable in the *Hub*, *Docker access*, *Agent and scanner* and `FARRANEST_UPDATES_AUTO` rows below also accepts the form `NAME_FILE=/path`, which reads the value from a file (Docker secrets). `NAME` wins if both are set. The example compose file passes the secret key this way, as `FARRANEST_SECRET_KEY_FILE`.
 
 ### Hub
 
@@ -50,10 +50,12 @@ The read proxy also answers `GET /containers/{id}/json`, which includes each con
 
 | Variable | What it does |
 |---|---|
-| `HTTPS_PROXY`, `HTTP_PROXY` | Proxy for outgoing connections: ntfy, webhook, heartbeat, weather, AI. Checks against your own services never use it. |
+| `HTTPS_PROXY`, `HTTP_PROXY` | Proxy for outgoing connections: alert channels, heartbeat, image registries, release notes, your git host, weather, AI and the new-version check. Checks against your own services never use it. |
 | `NO_PROXY` | Destinations that go direct, comma separated (`localhost,.home.arpa,10.0.0.0/8`). |
 
 *Settings → Outgoing connections* lists every destination and whether it goes direct or through which proxy (`host:port`, without credentials).
+
+**Air-gapped mode**, on the same page, cuts every optional destination: weather, image registries, release notes, hosted AI models, the heartbeat and the new-version check. What you configured as yours keeps working: ntfy, the webhook, shoutrrr channels, your git host and an AI server on your own network.
 
 ### New-version check
 
@@ -81,8 +83,14 @@ Each machine's owner decides it; Farranest cannot change it. The full example is
 | `docker.actions` | none | Proxy that allows start, stop and restart. Empty: those commands are refused here. |
 | `units.match` | `[auto]` | systemd units to watch, as globs. `auto` means units listening on a port plus failed ones. |
 | `units.restartable` | `[]` | Closed list of `.service` units Farranest may restart. Nothing else, whatever the hub asks. |
+| `jobs.backup`, `jobs.update` | `[]` | Extra services (globs) to report as backups or system updates, on top of the ones recognised by name. See [Backups](../backups/). |
+| `jobs.ignore` | `[]` | Services never reported. |
+| `jobs.runnable` | `[]` | Closed list of services Farranest may start with **Run now**. |
+| `tasks.enabled` | `false` | Lets Farranest create, change and delete its scheduled tasks and restic plans here. They run as root. Set by `install.sh --tasks`. |
+| `compose.roots` | `[]` | Folders whose compose files and `.env` Farranest may edit to update third-party apps, and where it may run `docker compose pull` and `up` for one service. Empty: refused. The agent then needs the `docker` group, which is equivalent to root on that machine. |
+| `compose.docker` | `docker` | The `docker` CLI with the compose plugin. |
 
-After changing `units.restartable`, regenerate the polkit rule. The agent and polkit check the same list:
+After changing `units.restartable` or `jobs.runnable`, regenerate the polkit rule. The agent and polkit check the same list:
 
 ```sh
 sudo farranest-agent polkit -config /etc/farranest/agent.yml \
@@ -92,7 +100,7 @@ sudo systemctl restart farranest-agent
 
 ### Thresholds
 
-Machine thresholds alert on the average over a window, not on a spike, and go through the same confirmation as uptime checks. Farranest creates these by itself and you change them under *Machines → a machine → Thresholds*:
+Machine thresholds alert on the average over a window, not on a spike, and go through the same confirmation as uptime checks. Farranest creates these by itself and you change them under *Infrastructure → Machines → a machine → Thresholds*:
 
 | Metric | Threshold | Averaged over | Severity |
 |---|---|---|---|
@@ -117,10 +125,12 @@ services:
       farranest.group: "Media"
       farranest.icon: "jellyfin"
       farranest.url: "https://jellyfin.example.com"
+      # farranest.port: "8096"      # the web port, if Farranest picks the wrong one
+      # farranest.pilot: "off"      # the autopilot leaves this container alone
       # farranest.enable: "false"   # Farranest ignores this container
 ```
 
-Without labels, Farranest uses the compose service name, the project as the group, the image name as the icon and the first published port as the address.
+Without labels, Farranest uses the compose service name, the project as the group and the image name as the icon. For the web port it takes the first published one of 80, 443, 8080, 8443, 3000, 8000, 8081 and 8888, else the first published port that is not a known non-web port (SSH, mail, DNS, databases and similar). Every container also gets a monitor on its state; one without a web port gets a TCP check instead of an HTTP one.
 
 ### Update labels
 
@@ -137,7 +147,24 @@ labels:
 
 Without labels Farranest picks a strategy from the tag: `latest` follows the digest, `v2.2.3` follows semver `^2.2.3`, a database's `16.4` follows patches only, and an image pinned by `@sha256:` is never touched. Labels from What's Up Docker (`wud.watch`, `wud.tag.include`, `wud.tag.transform`, `wud.trigger.include`) are read too, so a homelab coming from WUD keeps its settings.
 
-A version is not applied on its own until it is a few days old, and only inside a time window (03:00 to 06:00 by default).
+A version is not applied on its own until it is 3 days old (*Minimum age*), and only inside a time window (03:00 to 06:00 every day by default). Majors apply on their own only when the AI has read the release notes and judged them safe; without AI they wait for you. Databases never go above a patch on their own. After each update Farranest watches the container, its monitors and its logs for 10 minutes and reverts if it does not come back. All of this is set under *Settings → Update policy*; updates themselves are under *Containers & Updates*.
+
+### Where an update is applied
+
+| The container's compose file… | How Farranest updates it |
+|---|---|
+| is in a git repository on Gitea, Forgejo, Codeberg or GitHub | It changes the `image:` line as a commit, a pull request, or a pull request it merges itself, and your deploy picks it up. A revert is another commit or pull request. |
+| is only on its machine, inside the agent's `compose.roots` | The agent edits the `image:` line and runs `docker compose pull` and `up -d` for that service. Before a version change above a patch it copies the service's data, so a failed update can go back. |
+| is neither, or only the digest changed | In place: pull and recreate with the same configuration, through the `socket-proxy-updater` proxy. This is off until you start the compose profile `updater`, set `FARRANEST_DOCKER_UPDATER_HOST` and switch on *Update in place* in *Settings → Update policy*, because creating containers is equivalent to root on the host. |
+
+To update through git, open *Settings → Update policy → Git* and set:
+
+- **Git host**: *Forgejo / Gitea* (also Codeberg) or *GitHub*. For GitHub leave the address empty to use github.com, or use `https://<host>/api/v3` for GitHub Enterprise Server.
+- **Token**: a personal access token that can read and write the repository contents and pull requests. On GitHub, a classic token with the `repo` scope or a fine-grained one with *Contents* and *Pull requests*. GitHub Apps are not supported.
+- **How the repo is changed**: *Git commit*, *Pull request* or *PR with auto-merge*.
+- **Repositories**: each one as `owner/name` with its branch, and which folder on the host matches which folder in the repository, so Farranest can find the compose file of a running container.
+
+If the `image:` line uses a variable such as `${TAG}`, Farranest does not touch it and asks you to update it by hand. After a commit it waits up to 15 minutes (*Wait for deploy*) for the container to run the new image; if it never does, the commit is reverted so git matches what runs. Your git host is a destination you configured, so air-gapped mode does not cut it.
 
 ## Watch a cron job or a backup
 
@@ -150,6 +177,12 @@ curl -fsS "https://farranest.example.com/api/v1/push/<token>?status=down&msg=out
 ```
 
 If nothing arrives within the interval plus the grace period (5 minutes by default), it counts as a failure and goes through the same confirmation as any other check.
+
+## Language
+
+Farranest is in English and Spanish. The web follows each person's choice under *Settings → Appearance → Language*, which is kept in the `farranest_lang` cookie; without a choice it follows the browser's language, and falls back to English. Messages written by the server (incident reasons, update steps, the audit log) come out in the same language as the web.
+
+Notices that leave the web (ntfy, shoutrrr, webhook text, summaries) use *Language of notices*, under *Settings → Alerts → This server*. The REST API answers in the language of the `farranest_lang` cookie or the `Accept-Language` header; MCP always answers in English.
 
 ## Read-only mode
 
@@ -168,4 +201,4 @@ Remove `socket-proxy-ops`, `socket-proxy-prune` and `socket-proxy-updater` from 
 - The autopilot never updates or runs runbooks.
 - Updates can be searched for, never applied.
 
-Discovery, uptime checks, alerts, agent metrics, the network scan and the map keep working.
+Discovery, uptime checks, alerts, agent metrics, the network scan and the Overview keep working.

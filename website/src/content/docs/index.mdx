@@ -18,8 +18,12 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
 ```sh
 git clone https://github.com/Farravid/farranest.git && cd farranest
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
-docker compose up -d --build
+chmod 600 secrets/farranest_secret_key.txt
+sudo chown 65532:65532 secrets/farranest_secret_key.txt
+docker compose up -d
 ```
+
+Then open `http://127.0.0.1:8080` on that host. The full steps are on the [Install](install/) page.
 
 <CardGrid>
   <Card title="Finds your services">
@@ -32,7 +36,7 @@ docker compose up -d --build
     A small agent reports CPU, memory, disks, SMART, GPUs, containers and systemd units from each Linux machine.
   </Card>
   <Card title="Updates with a way back">
-    Updates go through a commit or in place, are checked after they apply, and are reverted if the service does not come back.
+    Updates go through a commit or pull request to your Gitea, Forgejo or GitHub repository, the compose file on the host, or in place. They are checked after they apply, and are reverted if the service does not come back.
   </Card>
   <Card title="Backups you can see">
     Restic and other backup jobs show up with their history, and each one has a monitor that fires when it fails or doesn't run.
@@ -45,5 +49,5 @@ docker compose up -d --build
 Farranest is free software under the AGPL-3.0, written in Go and React, and runs as one small container with a SQLite database. It sends no telemetry.
 
 :::caution
-Farranest is built for your home network. Do not expose it to the internet. See [Security](security/).
+Farranest is built for your home network. Do not expose it to the internet: reach it from your LAN or over a VPN, with an HTTPS proxy in front. See [Security](security/).
 :::

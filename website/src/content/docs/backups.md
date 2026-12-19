@@ -7,7 +7,7 @@ Farranest does not run a backup service of its own. It shows what your machines 
 
 ## Backups it finds on its own
 
-The **Backups** filter on the Tasks page lists each machine's backups and whether they succeed: a strip of the last 35 days (a day without a backup is a gap), how long each takes, how much each restic run adds to its repositories, and for Proxmox Backup Server the usage, deduplication and groups.
+*Automation → Backups* lists each machine's backups and whether they succeed: a strip of the last 35 days (a day without a backup is a gap), how long each takes, how much each restic run adds to its repositories, and for Proxmox Backup Server the usage, deduplication and groups.
 
 Farranest finds them without touching your scripts:
 
@@ -26,14 +26,16 @@ jobs:
 After changing `runnable`, regenerate the polkit rule and restart the agent. `farranest-agent jobs` prints what the agent would report.
 
 ```sh
-farranest-agent polkit > /etc/polkit-1/rules.d/50-farranest-agent.rules
+sudo farranest-agent polkit -config /etc/farranest/agent.yml \
+  | sudo tee /etc/polkit-1/rules.d/50-farranest-agent.rules
+sudo systemctl restart farranest-agent
 ```
 
 Backups that are not systemd timers can report with a [push check](../configuration/#watch-a-cron-job-or-a-backup).
 
 ## Restic plans
 
-A plan runs restic on a machine's schedule. It covers:
+A plan runs restic on a machine's schedule. Create one with **New backup** on *Automation → Backups*; the machine's agent needs `--tasks`. It covers:
 
 - paths and exclusions;
 - consistent copies of live SQLite databases;
@@ -46,10 +48,10 @@ Farranest does not create repositories. Run `restic init` yourself first.
 
 ## Existing restic repositories
 
-In the Backups filter, **Add repository** takes the repository URL and the path to its password file on that machine. The password never leaves the machine. From there you can:
+On *Automation → Backups*, **Add repository** takes the repository URL and the path to its password file on that machine. The password never leaves the machine. Restic runs as root there, so this also needs the agent's `--tasks` option. From there you can:
 
 - list the snapshots and see how much space the repository uses;
-- check it (**Doctor**);
+- check it (**Check repository**, which also removes locks a dead backup left behind);
 - restore files into a new folder on that machine (`/var/restores`). Restores never overwrite what is already there.
 
 ## Backing up Farranest itself

@@ -7,6 +7,7 @@ description: Run Farranest with Docker Compose, add machines with the agent, and
 
 - A Linux host with Docker and the `compose` plugin. amd64 and arm64 are supported, including a 64-bit Raspberry Pi.
 - A reverse proxy with HTTPS in front of Farranest (Caddy, Traefik or Nginx Proxy Manager, below). For a first look on `localhost` you can skip it.
+- A private network to reach it from: your LAN, or a VPN such as WireGuard or Tailscale. Farranest must not be reachable from the internet; see [Security](../security/).
 
 ## Run the hub
 
@@ -16,19 +17,27 @@ cd farranest
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
 chmod 600 secrets/farranest_secret_key.txt
 sudo chown 65532:65532 secrets/farranest_secret_key.txt
-docker compose up -d --build
+docker compose up -d
 ```
+
+`docker compose up -d` pulls the published images (`ghcr.io/farravid/farranest` and `ghcr.io/farravid/farranest-scanner`). To build them from the checkout instead, for example to run a branch, use `docker compose up -d --build`.
 
 The key encrypts the secrets Farranest stores (ntfy tokens, AI keys, TOTP seeds). Keep a copy of it (a password manager is fine): without it the stored secrets cannot be read. The container runs as user 65532 and reads the file through a bind mount, so that user must own it. The `chown` plus `chmod 600` keeps every other user on the host out of the file; after the `chown` you need `sudo` to read it yourself. Without the `chown`, Farranest fails to start with `permission denied`.
 
 The compose file publishes Farranest on `127.0.0.1:8080` only. It starts the hub, three small socket proxies (read, container actions, prune) and the network scanner, all with dropped capabilities and read-only filesystems.
 
-Open `http://127.0.0.1:8080`. The setup wizard asks for:
+Open `http://127.0.0.1:8080` on the host. From another computer, before you have a proxy, use an SSH tunnel (`ssh -L 8080:127.0.0.1:8080 <host>`) and open the same address. The setup wizard asks for:
 
 1. **An admin account.** Passwords need at least 10 characters.
-2. **Docker.** It is already pointed at the read-only socket proxy. Your containers show up in the *Detected* tray to accept with one click.
-3. **Alerts.** An ntfy server and topic (your own, or `https://ntfy.sh` with a topic nobody can guess), with a button to send a test. More channels are under *Settings → Alerts*.
-4. **AI (optional).** Skip it, or see [AI](../ai/).
+2. **Docker.** It is already pointed at the read-only socket proxy (`tcp://socket-proxy:2375`); press *Test connection*, then *Continue*. The test counts the containers that could become services, not Farranest's own, so on a host that runs nothing else it says 0. The services Farranest finds in your containers wait for you under *Overview › Waiting for you*, where you accept or dismiss them.
+3. **Alerts.** An ntfy server and topic (your own, or `https://ntfy.sh` with a topic nobody can guess), with a button to send a test. *Skip for now* leaves alerts off; you can add ntfy and other channels later under *Settings → Alerts*.
+4. **AI (optional).** Press *Not now* to skip it, or see [AI](../ai/).
+
+Finish with *Go to Overview*. If you reload the page before that, the wizard starts again from the Docker step; going through it again is safe, and the admin account stays as you created it.
+
+Then open *Settings → Alerts* and, under *This server*, fill in **Farranest address**: the URL you and your other machines use to reach Farranest, normally `https://` through your reverse proxy. Alert links, single sign-on and the agent install command use it. Set the time zone there too.
+
+New installs start with the autopilot paused (*Automation → Pilot*): Farranest proposes what it would do and waits for you, until you switch a rule to automatic. Among the first items in *Overview › Waiting for you* is **Check for updates?**: approving it lets Farranest ask image registries (Docker Hub, ghcr.io and others) about new versions of your containers, an outgoing connection that is off until you say yes. You can change it later in *Settings → Update policy*.
 
 :::note
 Browsers drop `Secure` cookies on plain `http://`, except on `localhost`. To try Farranest from another computer over `http://`, set `FARRANEST_COOKIE_SECURE: "false"` in `docker-compose.yml` and remove it afterwards. Farranest warns on the login page when it sees this.
@@ -46,19 +55,40 @@ Sign in with `admin` and `farranest-demo`. Every screen is filled with simulated
 
 ## Add machines with the agent
 
-`farranest-agent` is a single static binary for Linux (amd64, arm64) that needs glibc: Debian, Ubuntu, Fedora and similar, not Alpine. It measures its machine and answers a closed list of commands. It cannot run programs on request because it has no code for that.
+`farranest-agent` is a single binary for Linux (amd64, arm64) with systemd that needs glibc: Debian, Ubuntu, Fedora and similar, not Alpine. It measures its machine and answers a closed list of commands. It cannot run arbitrary commands on request because it has no code for that; the only scripts it runs for Farranest are the scheduled tasks you allow with `--tasks` (below).
+
+`deploy/agent/install.sh` installs it as the `farranest-agent` systemd service, running as its own user, with its configuration in `/etc/farranest/agent.yml`. It never overwrites an existing `agent.yml`, so running it again updates the binary and keeps your settings.
 
 ### On the host that runs the hub
 
-The agent runs natively, so it can see systemd and the journal. It pairs with the hub through a Unix socket that both share (`/run/farranest`, which the compose file already mounts):
+The agent runs natively, so it can see systemd and the journal. It pairs with the hub through a Unix socket that both share (`/run/farranest`, which the compose file already mounts), with no token. From the `farranest` folder:
 
 ```sh
 sudo sh deploy/agent/install.sh --local
 ```
 
+This downloads the agent from the latest GitHub release. If that download fails, the script suggests `--from-hub` or `--binary`; on the hub's own host use `--binary` as below (`--from-hub` is for other machines and needs `--hub`). To install the agent that came with your hub image instead, for example on a host without internet access, copy it out of the container and pass it with `--binary` (use `linux-arm64` on an arm64 host):
+
+```sh
+docker compose cp farranest:/usr/local/share/farranest/agents/farranest-agent-linux-amd64 ./farranest-agent
+sudo sh deploy/agent/install.sh --local --binary ./farranest-agent
+```
+
+Then restart the hub once:
+
+```sh
+docker compose restart farranest
+```
+
+The hub opens its local sockets in `/run/farranest` when it starts. On the first `docker compose up` that folder did not exist yet, so Docker created it owned by root and the hub could not open them (its log says `local agent socket not available`). `install.sh --local` gives the folder the right owner, and the restart lets the hub use it. You only need this once: after a reboot, systemd creates the folder before Docker starts.
+
+Before the agent connects, *Infrastructure → Machines* already lists the host, named after the hub's container ID and without metrics: Farranest knows it from Docker. Within a minute of the restart the agent connects, the entry takes the host's name and its metrics appear. To choose the name yourself, set `FARRANEST_HOSTNAME` in `docker-compose.yml`.
+
 ### On another machine
 
-In Farranest, open *Machines → Add machine*. It gives you a one-time token (valid for 24 hours) and a command like this:
+The agent connects to the Farranest address you set under *Settings → Alerts → This server*, so that address must be reachable from the machine: normally your reverse proxy's `https://` address. The compose file publishes Farranest only on the hub's loopback, which other machines cannot reach.
+
+In Farranest, open *Infrastructure → Machines → Add machine*. It gives you a one-time token (valid for 24 hours) and, on the *Linux* tab, a command like this:
 
 ```sh
 curl -fsSL https://farranest.example.com/api/v1/agent/install.sh | sudo sh -s -- \
@@ -73,6 +103,7 @@ Other options:
 
 | Option | Effect |
 |---|---|
+| `--name NAME` | Name Farranest shows for the machine. Default: its hostname. |
 | `--version v1.2.3` | Install a given release instead of the latest. |
 | `--from-hub` | Download the binary from the hub, for machines without internet access. |
 | `--binary ./farranest-agent` | Use a binary you already have. |
@@ -90,17 +121,20 @@ cosign verify-blob --bundle checksums.txt.sigstore.json \
 
 An agent that arrives without a token waits as *pending* with its fingerprint. Approve it only if the fingerprint matches what `sudo -u farranest-agent farranest-agent fingerprint` prints on that machine.
 
-To see and act on that machine's containers, run two `lscr.io/linuxserver/socket-proxy` proxies bound to loopback there (read-only with `CONTAINERS=1`, `NETWORKS=1`, `ALLOW_LOGS=1` and `POST=0` on `127.0.0.1:2375`, and one with only `ALLOW_START`, `ALLOW_STOP` and `ALLOW_RESTARTS` on `127.0.0.1:2376`) and set them as `docker.endpoint` and `docker.actions` in `agent.yml`. `agent.example.yml` has the full command. Any user on the machine can reach those ports, so use linuxserver's proxy rather than tecnativa's: with `CONTAINERS=1`, tecnativa's also lets anyone copy files out of any container through `/archive` and `/export`. The agent is never in the `docker` group. The [agent options](../configuration/#agentyml) are listed on the configuration page.
+To see and act on that machine's containers, run two `lscr.io/linuxserver/socket-proxy` proxies bound to loopback there (read-only with `CONTAINERS=1`, `NETWORKS=1`, `ALLOW_LOGS=1` and `POST=0` on `127.0.0.1:2375`, and one with only `ALLOW_START`, `ALLOW_STOP` and `ALLOW_RESTARTS` on `127.0.0.1:2376`) and set them as `docker.endpoint` and `docker.actions` in `agent.yml`. `agent.example.yml` has the full command. Any user on the machine can reach those ports, so use linuxserver's proxy rather than tecnativa's: with `CONTAINERS=1`, tecnativa's also lets anyone copy files out of any container through `/archive` and `/export`. The install script does not add the agent to the `docker` group, which is equivalent to root; only updating apps through their compose file on that machine needs it (`compose.roots`). The [agent options](../configuration/#agentyml) are listed on the configuration page.
 
-There is also a compose profile that runs the agent in a container (`docker compose --profile agent up -d`). A containerized agent cannot see or restart systemd units or read the journal.
+To run the agent in a container instead, use the *Docker Compose* tab of *Add machine*, which gives a compose block with the hub address, key and token already filled in. A containerized agent cannot see or restart systemd units or read the journal.
 
 ## Put a proxy in front
 
-Whatever proxy you use, three things apply:
+Serve Farranest only on your LAN or VPN. If your proxy also publishes sites to the internet, give Farranest a route that only answers private addresses, or a separate entry point that is not port-forwarded.
+
+Whatever proxy you use, these things apply:
 
 - Set `FARRANEST_TRUSTED_PROXIES` to the proxy's IP or network, so Farranest sees the real client address for rate limiting and the session list.
-- Set the public URL in *Settings → Alerts*, under *This server*. Alert links and OIDC use it.
+- Set *Farranest address* in *Settings → Alerts*, under *This server*, to the proxy's `https://` address. Alert links, OIDC and the agent install command use it.
 - The live event stream is Server-Sent Events. Turn off response buffering for `/api/v1/events` if your proxy buffers.
+- Agents on other machines connect over a WebSocket at `/api/v1/agent/ws`. Caddy and Traefik pass WebSockets through without extra settings.
 
 ### Caddy
 
@@ -152,7 +186,12 @@ The header never signs in an account that has a password, such as the admin you 
 
 ```sh
 git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
+If you build from source, run `git pull` and `docker compose up -d --build` instead.
+
 The database is migrated on start. Back up the `farranest-data` volume and `secrets/farranest_secret_key.txt` first if you want a way back.
+
+To update an agent, run `install.sh` on its machine again with the same options. It replaces the binary, keeps `/etc/farranest/agent.yml` and restarts the service; the token in the old command is not used again.
