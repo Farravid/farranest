@@ -125,6 +125,23 @@ func TestJobPeriod(t *testing.T) {
 	}
 }
 
+func TestIntervalNext(t *testing.T) {
+	now := time.Now()
+	last := now.Add(-2 * time.Minute).UnixMilli()
+	runs := []agentproto.JobRun{{Start: last - 5*60*1000}, {Start: last}}
+	for sch, want := range map[string]int64{
+		"every 5m": last + 5*60*1000, "every 1h": last + 3600*1000, "*:0/5": last + 5*60*1000, "*:00/10": last + 10*60*1000,
+		"*-*-* *:0/5:00": last + 5*60*1000, "after 5m": 0, "*-*-* 03:00": 0, "every 1m": 0,
+	} {
+		if got := intervalNext(agentproto.Job{Schedule: sch, Runs: runs}, now); got != want {
+			t.Errorf("%q: %d, want %d", sch, got, want)
+		}
+	}
+	if got := intervalNext(agentproto.Job{Schedule: "every 5m"}, now); got != 0 {
+		t.Errorf("no runs: %d", got)
+	}
+}
+
 func TestHumanBytes(t *testing.T) {
 	for in, want := range map[int64]string{512: "512 B", 6635: "6.5 KB", 1 << 30: "1 GB", 3*(1<<40) + (1 << 39): "3.5 TB"} {
 		if got := HumanBytes(in); got != want {

@@ -63,7 +63,7 @@ export function PauseButton({ st }: { st: PilotStatus }) {
 export function PausedNote() {
   const { t } = useI18n()
   return (
-    <div className="explain" data-status="maintenance" role="status">
+    <div className="explain" data-status="paused" role="status">
       <Pause />
       <div>{t('pilot.pausedBody')}</div>
     </div>

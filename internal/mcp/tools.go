@@ -156,7 +156,7 @@ var Tools = []tool{
 		Untrusted:   []string{"$[*].name", "$[*].description"},
 		Build:       func(a args) call { return call{Method: "GET", Path: "/api/v1/services"} }},
 	{Name: "list_monitors", Title: "Monitors", Scopes: read, ReadOnly: true, Idempotent: true,
-		Description: "Lists the Uptime monitors with their status (up, degraded, down, maintenance, paused, unknown, retired: its container no longer exists and it does not alert), since when, and the last check message.",
+		Description: "Lists the monitors with their status (up, degraded, down, maintenance, paused, unknown, retired: its container no longer exists and it does not alert), since when, and the last check message.",
 		Params:      []param{{Name: "all", Type: "boolean", Desc: "Also include the internal machine and threshold monitors."}},
 		Untrusted:   []string{"$[*].lastMessage"},
 		Build: func(a args) call {
@@ -639,7 +639,7 @@ var Tools = []tool{
 		Untrusted:   []string{"$.summary", "$.detail", "$.result"},
 		Build:       func(a args) call { return call{Method: "GET", Path: "/api/v1/approvals/" + id(a, "approvalId")} }},
 	{Name: "get_homelab_map", Title: "Homelab facts", Scopes: read, ReadOnly: true, Idempotent: true,
-		Description: "How the homelab is put together, according to the facts Farranest knows: nodes (internet, router, networks, VPN, machines, containers, system services, proxy routes, devices) with their Uptime status, and edges with their type (uplink, member, hosts, runs, proxies, routes_to, depends_on, references, uses, vpn, network_of). Each node and edge says where it comes from (sources). Edges with inferred=true are deductions by a Farranest rule, with confidence and why: do not treat them as facts. Filter with layer, zone or query for small answers.",
+		Description: "How the homelab is put together, according to the facts Farranest knows: nodes (internet, router, networks, VPN, machines, containers, system services, proxy routes, devices) with their monitor status, and edges with their type (uplink, member, hosts, runs, proxies, routes_to, depends_on, references, uses, vpn, network_of). Each node and edge says where it comes from (sources). Edges with inferred=true are deductions by a Farranest rule, with confidence and why: do not treat them as facts. Filter with layer, zone or query for small answers.",
 		Params: []param{{Name: "layer", Type: "string", Desc: "Solo esta capa.", Enum: []string{"internet", "network", "machine", "workload", "route", "device"}},
 			{Name: "zone", Type: "string", Desc: "Only this zone (id from zones[])."},
 			{Name: "query", Type: "string", Desc: "Only nodes whose id, name or subtitle contain this text."}},

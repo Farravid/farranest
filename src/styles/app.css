@@ -262,6 +262,13 @@ a.ov-strong:hover {
 .ov-dec .ov-strong a {
   color: inherit;
 }
+.ov-dec__name {
+  display: grid;
+  gap: 2px;
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+}
 .ov-added {
   margin-top: var(--s-6);
 }
@@ -332,7 +339,8 @@ a.ov-strong:hover {
 .ov-svc__cells {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
-  margin: 0;
+  /* Each cell draws its right and bottom line; the last ones fall on the frame and are clipped by .ov-svc. */
+  margin: 0 -1px -1px 0;
   padding: 0;
   list-style: none;
 }
@@ -1034,7 +1042,7 @@ a.ov-node__name:hover {
   background: var(--bg-sunken);
   margin-bottom: var(--s-4);
 }
-.explain svg {
+.explain > svg {
   width: 18px;
   height: 18px;
   flex: none;
@@ -1073,7 +1081,6 @@ a.ov-node__name:hover {
 }
 .chart__grid line {
   stroke: var(--line);
-  stroke-dasharray: 2 4;
 }
 .chart__line {
   fill: none;
@@ -1345,6 +1352,7 @@ a.ov-node__name:hover {
   gap: var(--s-6) var(--s-4);
 }
 .explain[data-status='off'] svg,
+.explain[data-status='paused'] svg,
 .explain[data-status='retired'] svg {
   color: var(--text-3);
 }
@@ -2350,6 +2358,10 @@ mark {
 .rbar[data-active] {
   fill: var(--accent);
 }
+.rbar__whisker {
+  stroke: var(--text-3);
+  stroke-width: 1.5;
+}
 
 .srow {
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr);
@@ -2483,6 +2495,29 @@ mark {
   align-items: center;
   gap: var(--s-2);
   min-height: 36px;
+}
+/* A group of fields inside a .form-grid: «What», «When», «Advanced» (folded). */
+.form-group {
+  border: 0;
+  padding: 0;
+  margin: var(--s-4) 0 0;
+  min-width: 0;
+}
+.form-group > legend,
+.form-group > summary {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin-bottom: var(--s-3);
+  font-size: var(--text-h2);
+  font-weight: 600;
+}
+.form-group > summary {
+  float: none;
+  cursor: pointer;
+}
+.form-group > :not(legend, summary) {
+  clear: both;
 }
 .pscript summary {
   cursor: pointer;
@@ -2753,11 +2788,12 @@ details.fold[open] .fold__icon {
 }
 .mon-table__menu .icon-btn {
   width: 28px;
-  height: 24px;
+  height: 22px;
+  vertical-align: top;
 }
 .mon-table td {
-  padding-top: 3px;
-  padding-bottom: 3px;
+  padding-top: 2px;
+  padding-bottom: 2px;
 }
 /* The time in a state is also in the cell's title; below 1480px it gives its room to the name. */
 @media (max-width: 1479px) {
@@ -2847,17 +2883,16 @@ details.fold[open] .fold__icon {
 .mon-table td {
   white-space: nowrap;
 }
+/* Name takes the width the other columns leave; name and reason keep one line each, cut with an ellipsis. */
 .mon-table td.mon-table__name {
-  white-space: normal;
-  min-width: 220px;
+  width: 100%;
+  max-width: 0;
 }
+.mon-table .cell-name,
 .mon-table .cell-reason {
-  max-width: 48ch;
-}
-@media (max-width: 1179px) {
-  .mon-table td.mon-table__name {
-    min-width: 0;
-  }
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* A long list of checkboxes in a short scrolling box (monitor dependencies). */
 .check-list {
@@ -3002,13 +3037,14 @@ details.fold[open] .fold__icon {
   max-width: 18ch;
   vertical-align: middle;
 }
+.power-control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--s-1);
+}
 .meter__bar > .meter__fill {
   display: block;
-}
-.cell-gpu {
-  display: inline-block;
-  max-width: 120px;
-  vertical-align: middle;
 }
 .figure-row--plain {
   border: 0;
@@ -3192,6 +3228,9 @@ details.fold[open] .fold__icon {
 [data-tone='maintenance'] {
   color: var(--maint);
 }
+[data-tone='paused'] {
+  color: var(--unknown);
+}
 
 /* Forms and step-by-step pages keep a readable measure but start at the same left edge as every page. */
 .page.ax-narrow > :not(.page__header):not(.back-link) {
@@ -3236,6 +3275,11 @@ details.fold[open] .fold__icon {
 }
 .ax-name > .dot,
 .ax-name > svg {
+  margin-right: var(--s-2);
+}
+.ax-nodot {
+  display: inline-block;
+  width: 12px;
   margin-right: var(--s-2);
 }
 .ax-name > a,
@@ -3752,7 +3796,7 @@ a.set-note {
   gap: var(--s-2);
 }
 .set-window__time .input {
-  width: 136px;
+  width: calc(5ch + 2 * var(--s-3) + 4px);
 }
 .mode-option input {
   accent-color: var(--accent);

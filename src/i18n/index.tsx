@@ -106,8 +106,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [])
   const value = useMemo<Ctx>(() => {
     const d = dicts[lang]
+    const plural = new Intl.PluralRules(lang === 'es' ? 'es-ES' : 'en-GB')
+    // A count in vars.n picks the `<key>_one` form when the language has one.
     const t: T = (key, vars) => {
-      let s = d[key] ?? en[key]
+      const form = typeof vars?.n === 'number' ? d[`${key}_${plural.select(vars.n)}` as Key] : undefined
+      let s = form ?? d[key] ?? en[key]
       // Keys built at run time (`bk.source.${x}`) can miss; show nothing rather than the raw key.
       if (s == null) {
         if (import.meta.env.DEV) console.warn('missing i18n key', key)

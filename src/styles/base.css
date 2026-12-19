@@ -8,6 +8,7 @@
 }
 html {
   -webkit-text-size-adjust: 100%;
+  accent-color: var(--accent);
 }
 body {
   margin: 0;
@@ -775,7 +776,7 @@ kbd {
 }
 .nav__count--icon {
   display: inline-grid;
-  color: var(--warn);
+  color: var(--unknown);
 }
 .sidebar__foot {
   margin-top: auto;

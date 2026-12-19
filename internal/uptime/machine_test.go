@@ -356,6 +356,34 @@ func TestWindowRecurrenceKeepsLocalTimeAcrossDST(t *testing.T) {
 	}
 }
 
+// The maintenance list shows the run that covers now or the next one, not the first date of a repeat.
+func TestWindowOccurrence(t *testing.T) {
+	t0 := time.Date(2026, 12, 13, 2, 0, 0, 0, time.UTC) // Sunday
+	weekly := Window{StartsAt: t0, EndsAt: t0.Add(2 * time.Hour), Recurrence: "weekly"}
+	cases := []struct {
+		now       time.Time
+		wantStart time.Time
+	}{
+		{t0.Add(-time.Hour), t0}, // before the first run
+		{t0.Add(time.Hour), t0},  // inside the first run
+		{time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC), t0.AddDate(0, 0, 7)}, // between runs
+		{t0.AddDate(0, 0, 14).Add(time.Hour), t0.AddDate(0, 0, 14)},           // inside a later run
+	}
+	for _, c := range cases {
+		s, e, ok := weekly.Occurrence(c.now)
+		if !ok || !s.Equal(c.wantStart) || !e.Equal(c.wantStart.Add(2*time.Hour)) {
+			t.Errorf("weekly at %v = %v–%v %v, want start %v", c.now, s, e, ok, c.wantStart)
+		}
+	}
+	once := Window{StartsAt: t0, EndsAt: t0.Add(time.Hour), Recurrence: "none"}
+	if s, _, ok := once.Occurrence(t0.Add(-time.Hour)); !ok || !s.Equal(t0) {
+		t.Error("a one-off window that has not started is its own next run")
+	}
+	if _, _, ok := once.Occurrence(t0.Add(2 * time.Hour)); ok {
+		t.Error("a one-off window that ended has no next run")
+	}
+}
+
 func TestHumanDuration(t *testing.T) {
 	for d, want := range map[time.Duration]string{45 * time.Second: "45 s", 12 * time.Minute: "12 min", 90 * time.Minute: "1 h 30 min", 3 * 24 * time.Hour: "3 days"} {
 		if got := HumanDuration(d); got != want {

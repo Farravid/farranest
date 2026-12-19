@@ -98,10 +98,11 @@ func (l *Log) List(ctx context.Context, limit int, before int64) ([]Entry, error
 	q := `SELECT id,at,actor,actor_kind,action,target,summary,undo IS NOT NULL,undone_at,coalesce(undone_by,'') FROM audit`
 	args := []any{}
 	if before > 0 {
-		q += ` WHERE id<?`
+		q += ` WHERE (at,id) < (SELECT at,id FROM audit WHERE id=?)`
 		args = append(args, before)
 	}
-	q += ` ORDER BY id DESC LIMIT ?`
+	// By time, not id: the demo writes rows with past times, in any order.
+	q += ` ORDER BY at DESC, id DESC LIMIT ?`
 	args = append(args, limit)
 	rows, err := l.DB.QueryContext(ctx, q, args...)
 	if err != nil {

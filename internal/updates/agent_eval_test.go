@@ -80,7 +80,7 @@ What to check:
 - that "Migrations completed" shows up
 - that Sidekiq processes jobs
 State now: running, healthcheck healthy.
-Its Availability monitor: up.
+Its monitor: up.
 Errors per minute in its logs: 0.0 before updating, 1.5 during verification.
 Error lines since it was updated:
 ` + untrusted("logs", `ERROR: PG::UndefinedColumn: column points.country_name does not exist
@@ -93,7 +93,7 @@ Image: lscr.io/linuxserver/jellyfin:10.11.4ubu2404-ls98
 From 10.11.3ubu2404-ls97 to 10.11.4ubu2404-ls98 (host compose file), updated on 2026-12-03 05:20.
 What was said before (ia): Patch with playback fixes.
 State now: running, healthcheck healthy.
-Its Availability monitor: up.
+Its monitor: up.
 Errors per minute in its logs: 1.0 before updating, 1.0 during verification.
 Error lines since it was updated:
 ` + untrusted("logs", `[ERR] Error retrieving metadata from TheMovieDb: 429 Too Many Requests
@@ -104,7 +104,7 @@ Error lines since it was updated:
 Image: ghcr.io/immich-app/immich-server:v3.2.0
 From v3.1.4 to v3.2.0 (host compose file), updated on 2026-12-02 05:15.
 State now: restarting.
-Its Availability monitor: down.
+Its monitor: down.
 Errors per minute in its logs: 0.2 before updating, 9.0 in the last 24 hours.
 Error lines since it was updated:
 ` + untrusted("logs", `Error: connect ECONNREFUSED 172.18.0.4:5432

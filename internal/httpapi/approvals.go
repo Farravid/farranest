@@ -112,7 +112,7 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 	case "servicesDelete":
 		var name string
 		s.Store.DB.QueryRowContext(ctx, `SELECT name FROM services WHERE id=?`, id).Scan(&name)
-		who = fmt.Sprintf("remove the service \"%s\" from Home", name)
+		who = fmt.Sprintf("remove the service \"%s\" from Overview", name)
 	case "monitorsDelete":
 		if v, ok := s.Engine.View(id); ok {
 			who = fmt.Sprintf("delete the monitor \"%s\" and its history", v.Name)

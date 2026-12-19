@@ -426,7 +426,7 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 		if s.Pilot != nil {
 			params, _ := json.Marshal(map[string]int64{"discoveredId": d.ID})
 			dec := s.Pilot.Decide(ctx, pilotgate.Request{Action: pilotgate.ServicesAccept, Target: fmt.Sprintf("discovered:%d", d.ID),
-				Title:  fmt.Sprintf("Add \"%s\" to Home with its monitor", d.Name),
+				Title:  fmt.Sprintf("Add \"%s\" to Overview with its monitor", d.Name),
 				Reason: fmt.Sprintf("Detected by %s (%s). %s.", d.Source, d.SourceRef, incorporateSummary(d)),
 				Source: "rule", Params: params})
 			if dec.Mode != pilotgate.Auto {
@@ -479,16 +479,16 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 	if len(noCheck) > 0 {
 		summary = fmt.Sprintf("With their card and monitors: %s. No HTTP check for these, because their port is not a web one or is published only on the host's loopback (127.0.0.1 or ::1), which Farranest cannot reach from its container (the container's monitor watches them): %s.", strings.Join(shown, ", "), strings.Join(noCheck, ", "))
 	}
-	s.Review.Added(ctx, "service", "batch", fmt.Sprintf("%d services added to Home", len(items)),
+	s.Review.Added(ctx, "service", "batch", fmt.Sprintf("%d services added to Overview", len(items)),
 		summary, review.NewAction("service.forget", map[string]any{"items": items}))
 }
 
 func incorporateSummary(d discovery.Discovered) string {
 	switch {
 	case d.Source == "docker" && d.NoCheck != "":
-		return fmt.Sprintf("New container: card on Home. %s", strings.TrimSuffix(d.NoCheck, "."))
+		return fmt.Sprintf("New container: card on Overview. %s", strings.TrimSuffix(d.NoCheck, "."))
 	case d.Source == "docker":
-		return "New container: card on Home, container monitor and HTTP check if it publishes an address"
+		return "New container: card on Overview, container monitor and HTTP check if it publishes an address"
 	case d.Protected && d.Container != "":
 		return "Caddyfile route behind Authelia: no HTTP check (from outside only the login page answers); its container's monitor watches it"
 	case d.Protected && d.CheckURL != "":
@@ -498,7 +498,7 @@ func incorporateSummary(d discovery.Discovered) string {
 	case d.Source == "systemd":
 		return "systemd service with a port: TCP check"
 	}
-	return fmt.Sprintf("Route from %s: card on Home and HTTP check", d.Source)
+	return fmt.Sprintf("Route from %s: card on Overview and HTTP check", d.Source)
 }
 
 // forgetServices undoes automatic incorporations and remembers them.
@@ -556,7 +556,7 @@ func (s *Server) monitorsForDiscovered(ctx context.Context, d discovery.Discover
 			}
 		}
 		if parents == nil {
-			if id := create(uptime.Config{Name: d.Container + " (container)", Type: "docker", Target: d.Container}); id != nil {
+			if id := create(uptime.Config{Name: d.Container, Type: "docker", Target: d.Container}); id != nil {
 				parents = []int64{*id}
 			}
 		}
@@ -842,7 +842,7 @@ func (s *Server) serviceArchiveRoute(w http.ResponseWriter, r *http.Request, c *
 		return
 	}
 	if prev.Archived != archived {
-		action, summary, undo := "service.archive", fmt.Sprintf("Service \"%s\" archived (leaves Home; its history is kept)", row.Name), "service.unarchive"
+		action, summary, undo := "service.archive", fmt.Sprintf("Service \"%s\" archived (leaves Overview; its history is kept)", row.Name), "service.unarchive"
 		if !archived {
 			action, summary, undo = "service.unarchive", fmt.Sprintf("Service \"%s\" unarchived", row.Name), "service.archive"
 		}

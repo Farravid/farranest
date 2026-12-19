@@ -15,7 +15,7 @@ func init() {
 
 		// Pilot: the actions and their policies.
 		"Accept detected services": "Aceptar servicios detectados",
-		"Adds the services Farranest detects (Docker, the reverse proxy, systemd) to Home, each with a monitor with sensible settings.": "Añade a Inicio los servicios que Farranest detecta (Docker, el proxy inverso, systemd) con una comprobación de Disponibilidad con valores sensatos.",
+		"Adds the services Farranest detects (Docker, the reverse proxy, systemd) to Overview, each with a monitor with sensible settings.": "Añade al Resumen los servicios que Farranest detecta (Docker, el proxy inverso, systemd), cada uno con una comprobación con valores sensatos.",
 		"Set icon and group": "Poner icono y grupo",
 		"Picks the icon and group of services that have none, from their name and source.": "Elige el icono y el grupo de los servicios que no tienen, por su nombre y su origen.",
 		"Name network devices": "Nombrar dispositivos de la red",
@@ -60,14 +60,14 @@ func init() {
 		"The proxy has not had route '%s' since %s. It is archived, not deleted: it can be unarchived":      "el proxy ya no tiene la ruta «%s» desde %s. Se archiva, no se borra: se puede desarchivar",
 		"Unarchived on its own: it came back":                                                     "Desarchivado solo: ha vuelto",
 		"'%s' unarchived: '%s' came back. The pilot had archived it because it no longer existed": "«%s» desarchivado: «%s» ha vuelto. El piloto lo había archivado porque ya no existía",
-		"The service is on Home with its monitor":                                                 "El servicio está en Inicio con su comprobación",
+		"The service is on Overview with its monitor":                                             "El servicio está en el Resumen con su comprobación",
 		"Updated and verified":                                                                    "Actualizado y verificado",
 		"The alert closed":                                                                        "El aviso se cerró",
 		"The remedy ended fine (code 0). The task's alert closes on its next run":                 "El remedio terminó bien (código 0). El aviso de la tarea se cierra en su próxima ejecución",
 
 		// Pilot: errors stored as results.
 		"the detected service is missing":                             "falta el servicio detectado",
-		"the service is no longer on Home":                            "el servicio ya no está en Inicio",
+		"the service is no longer on Overview":                        "el servicio ya no está en el Resumen",
 		"it already has an icon and a group":                          "ya tiene icono y grupo",
 		"the service no longer exists":                                "el servicio ya no existe",
 		"the device or the name is missing":                           "faltan el dispositivo o el nombre",
@@ -298,6 +298,6 @@ func init() {
 		"%d are down":                                         "%d están caídos",
 		"1 incident is open":                                  "Hay 1 incidencia abierta",
 		"%d incidents are open":                               "Hay %d incidencias abiertas",
-		"What needs attention on Home:":                       "Lo que necesita atención en Inicio:",
+		"What needs attention on Overview:":                   "Lo que necesita atención en el Resumen:",
 	})
 }

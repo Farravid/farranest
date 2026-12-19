@@ -226,6 +226,9 @@ export interface Maintenance {
   recurrence: 'none' | 'daily' | 'weekly'
   reason: string
   active?: boolean
+  /** The run that covers now or the next one; for a repeat, not its first date. */
+  nextStartsAt?: string
+  nextEndsAt?: string
 }
 
 export interface UptimeSummary {
@@ -392,6 +395,8 @@ export interface Machine {
   monitorId?: number | null
   // Disks with SMART; the full reading is at /machines/{id}/smart.
   smart?: SmartSummary[]
+  /** The machine's thresholds, so the list colours meters like the detail page. */
+  thresholds?: Threshold[]
 }
 
 export interface SmartSummary {

@@ -83,7 +83,7 @@ const STEP_DOT = { pending: 'unknown', running: 'pending', ok: 'up', failed: 'do
 const KNOWN_STEPS = ['review', 'hook', 'maintenance', 'backup', 'pull', 'compose', 'commit', 'pr', 'merge', 'deploy', 'recreate', 'verify', 'review_after', 'revert', 'notify', 'review_day']
 
 const imageBase = (image: string) => image.replace(/@sha256:[0-9a-f]+$/, '').replace(/:[^/:]+$/, '')
-const shortDigest = (d: string) => (d ? d.replace(/^sha256:/, '').slice(0, 12) : '')
+export const shortDigest = (d: string) => (d ? d.replace(/^sha256:/, '').slice(0, 12) : '')
 const registryOf = (image: string) => {
   const first = image.split('/')[0]
   return image.includes('/') && /[.:]/.test(first) ? first : 'Docker Hub'
@@ -431,7 +431,7 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
     if (!can('update') || !it.available) return null
     if (it.state === 'awaiting_approval' || it.state === 'available' || it.state === 'scheduled' || it.state === 'waiting_age')
       return (
-        <button className="btn btn--sm" onClick={() => apply(it)} {...lock}>
+        <button className="btn btn--sm" onClick={() => apply(it)} aria-label={t(it.state === 'awaiting_approval' ? 'upd.approveApplyNamed' : 'upd.applyNamed', { name: it.name })} {...lock}>
           {it.state === 'awaiting_approval' ? t('upd.approveApply') : t('upd.apply')}
         </button>
       )
@@ -470,7 +470,7 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
               <span>{t('ctr.fig.count', { n: inMachine.length })}</span>
               {running < inMachine.length && <span data-tone="down">{t('ctr.fig.stopped', { n: inMachine.length - running })}</span>}
               <span>{counts.updates ? t('ctr.fig.updates', { n: counts.updates }) : t('ctr.fig.noUpdates')}</span>
-              {counts.failed > 0 && <span data-tone="down">{t(counts.failed === 1 ? 'ctr.fig.failed1' : 'ctr.fig.failed', { n: counts.failed })}</span>}
+              {counts.failed > 0 && <span data-tone="down">{t('ctr.fig.failed', { n: counts.failed })}</span>}
               {lastCheck && <span>{t('ctr.fig.checked', { when: fmt.rel(lastCheck) })}</span>}
             </span>
           )
@@ -875,14 +875,21 @@ export function UpdateDetailPage({ id }: { id: string }) {
   )
 }
 
-function UpdateExplain({ it }: { it: UpdateItem }) {
+function UpdateExplain({ it }: { it: UpdateDetail }) {
+  const { t } = useI18n()
   const line = useStateLine()
   const status = STATE_DOT[it.state]
   if (it.state === 'up_to_date' || it.state === 'pinned' || it.state === 'available') return null
+  // The item may not carry the run's id: the newest run in the history is the one that failed.
+  const failedRun = it.state === 'failed' ? (it.history.find((r) => r.id === it.runId) ?? it.history.reduce<UpdateRun | undefined>((a, r) => (!a || r.startedAt > a.startedAt ? r : a), undefined)) : undefined
   return (
     <div className="explain" data-status={status === 'down' ? 'down' : status === 'degraded' ? 'degraded' : undefined}>
       <AlertTriangle />
-      <div>{line(it)}</div>
+      <div className="stack" style={{ gap: 'var(--s-1)' }}>
+        <div>{line(it)}</div>
+        {failedRun?.diagnosis && <div className="muted">{failedRun.diagnosis}</div>}
+        {failedRun && <Link to={`/containers/runs/${failedRun.id}`}>{t('upd.whatHappened')}</Link>}
+      </div>
     </div>
   )
 }

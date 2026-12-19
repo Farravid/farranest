@@ -27,8 +27,8 @@ func SeedPilot(ctx context.Context, db *sql.DB, rev *review.Store, now time.Time
 	d := 24 * h
 	kumaGone := now.Add(-3*d - 2*h).Format("2006-01-02 15:04")
 	rows := []row{
-		{6*d + 3*h, "services.accept", "discovered:101", "Add \"Navidrome\" to Home with its monitor",
-			"Detected by docker (media/navidrome). Publishes 4533/tcp.", "done", "rule", "The service is on Home with its monitor", "/", "", 2 * time.Minute},
+		{6*d + 3*h, "services.accept", "discovered:101", "Add \"Navidrome\" to Overview with its monitor",
+			"Detected by docker (media/navidrome). Publishes 4533/tcp.", "done", "rule", "The service is on Overview with its monitor", "/", "", 2 * time.Minute},
 		{6*d + 3*h - 5*time.Minute, "services.classify", "service:6", "Give Navidrome the icon 'navidrome' and the group 'Media'",
 			"'Navidrome' matches navidrome", "done", "rule", "", "/", "", 0},
 		{5*d + 20*h, "devices.name", "device:48:a6:b8:0e:71:30", "Name device 192.168.1.30 'Sonos Living Room'",

@@ -17,7 +17,7 @@ import (
 func builtins() []*Handler {
 	return []*Handler{
 		{ID: pilotgate.ServicesAccept, Title: "Accept detected services",
-			Description: "Adds the services Farranest detects (Docker, the reverse proxy, systemd) to Home, each with a monitor with sensible settings.",
+			Description: "Adds the services Farranest detects (Docker, the reverse proxy, systemd) to Overview, each with a monitor with sensible settings.",
 			Reversible:  true, Apply: applyAccept, AfterDone: afterAccept, Undo: undoAccept,
 			VerifyAfter: 2 * time.Minute, Verify: verifyService},
 		{ID: pilotgate.ServicesClassify, Title: "Set icon and group",
@@ -111,10 +111,10 @@ func verifyService(ctx context.Context, p *Pilot, a *Action) (bool, string, erro
 	}
 	for _, s := range svcs {
 		if s.ID == ref.ServiceID {
-			return false, "The service is on Home with its monitor", nil
+			return false, "The service is on Overview with its monitor", nil
 		}
 	}
-	return false, "", errors.New("the service is no longer on Home")
+	return false, "", errors.New("the service is no longer on Overview")
 }
 
 func undoAccept(ctx context.Context, p *Pilot, a *Action) error {

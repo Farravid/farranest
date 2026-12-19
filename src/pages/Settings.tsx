@@ -64,15 +64,14 @@ const SECTIONS: { id: string; group: Group; icon: typeof Bell; key: Key; admin?:
   { id: 'appearance', group: 'personal', icon: Palette, key: 'settings.general' },
   { id: 'account', group: 'personal', icon: UserIcon, key: 'settings.account' },
   { id: 'about', group: 'personal', icon: Info, key: 'settings.about' },
-  // Weather lives here until the configurable Overview replaces it (navegacion.md drops the page).
-  // Shared by everyone; whether a person sees it is their Overview choice (section «weather»).
-  { id: 'weather', group: 'personal', icon: CloudSun, key: 'settings.widgets', admin: true },
   { id: 'alerts', group: 'monitoring', icon: Bell, key: 'settings.notifications', admin: true },
   { id: 'discovery', group: 'monitoring', icon: Radar, key: 'settings.discovery', admin: true },
   { id: 'scanner', group: 'monitoring', icon: Network, key: 'settings.network', admin: true },
   { id: 'update-policy', group: 'monitoring', icon: ArrowUpCircle, key: 'settings.updates', admin: true },
   { id: 'ai', group: 'monitoring', icon: Bot, key: 'settings.ai', admin: true },
   { id: 'import', group: 'monitoring', icon: FileUp, key: 'settings.import', admin: true },
+  // Shared by everyone; whether a person sees it is their Overview choice (section «weather»).
+  { id: 'weather', group: 'monitoring', icon: CloudSun, key: 'settings.widgets', admin: true },
   { id: 'users', group: 'security', icon: ShieldCheck, key: 'settings.access', admin: true },
   { id: 'outbound', group: 'security', icon: Globe, key: 'settings.outbound' },
   { id: 'audit', group: 'security', icon: History, key: 'settings.audit' },
@@ -125,28 +124,6 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
         </nav>
         <div className="set-body">{cur.admin && !isAdmin ? <Forbidden /> : body[cur.id]}</div>
       </div>
-    </div>
-  )
-}
-
-// Section and SaveBar serve the weather section (left as main has it).
-function Section({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="section">
-      <h2>{title}</h2>
-      {intro && <p>{intro}</p>}
-      {children}
-    </section>
-  )
-}
-
-function SaveBar({ busy, dirty = true }: { busy: boolean; dirty?: boolean }) {
-  const { t } = useI18n()
-  return (
-    <div className="panel__foot row" style={{ justifyContent: 'flex-end' }}>
-      <button className="btn btn--primary" disabled={busy || !dirty} aria-busy={busy}>
-        {t('action.save')}
-      </button>
     </div>
   )
 }
@@ -1017,25 +994,26 @@ function Scanner() {
   )
 }
 
-/* ---------- Personal › Weather ---------- */
+/* ---------- Monitoring › Weather ---------- */
 
 function WeatherSettings() {
   const { t } = useI18n()
   const s = useSettingsSection('weather')
+  const head = <SectionHead title={t('widget.weather')} intro={t('widgets.weatherIntro')} />
   if (s.q.error) return <ErrorState error={s.q.error} onRetry={s.q.reload} />
-  if (!s.draft) return <FormSkeleton />
+  if (!s.draft)
+    return (
+      <>
+        {head}
+        <FormSkeleton />
+      </>
+    )
   const w = s.draft
   return (
-    <Section title={t('widget.weather')} intro={t('widgets.weatherIntro')}>
-      <form className="panel" onSubmit={s.save}>
-        <div className="setting-row">
-          <div className="setting-row__text">
-            <strong>{t('widgets.weatherEnable')}</strong>
-            <span>{t('widgets.weatherHint')}</span>
-          </div>
-          <Switch checked={w.enabled} onChange={(v) => s.setDraft({ ...w, enabled: v })} label={t('widgets.weatherEnable')} />
-        </div>
-        <div className="panel__body form-grid" style={{ borderTop: '1px solid var(--line)' }}>
+    <form onSubmit={s.save}>
+      {head}
+      <Block title={t('widgets.weatherEnable')} hint={t('widgets.weatherHint')} control={<Switch checked={w.enabled} onChange={(v) => s.setDraft({ ...w, enabled: v })} label={t('widgets.weatherEnable')} />}>
+        <div className="set-block__body form-grid">
           <Field label={t('widgets.place')}>
             {(id) => <input id={id} className="input" value={w.label} onChange={(e) => s.setDraft({ ...w, label: e.target.value })} />}
           </Field>
@@ -1054,9 +1032,9 @@ function WeatherSettings() {
             {(id) => <input id={id} type="number" step="0.01" className="input num" value={w.longitude} onChange={(e) => s.setDraft({ ...w, longitude: Number(e.target.value) })} />}
           </Field>
         </div>
-        <SaveBar busy={s.busy} />
-      </form>
-    </Section>
+      </Block>
+      <SaveFoot dirty={s.dirty} busy={s.busy} />
+    </form>
   )
 }
 

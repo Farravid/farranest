@@ -435,6 +435,8 @@ type Machine struct {
 	Gateway string            `json:"gateway,omitempty"`
 	// Disk health: the full reading is at /machines/{id}/smart.
 	Smart []SmartSummary `json:"smart"`
+	// So the list colours a meter with the same thresholds as the detail page.
+	Thresholds []Threshold `json:"thresholds"`
 }
 
 func (f *Fleet) view(m *mstate, status string, alerts int, smartMons map[string]uptime.View) Machine {
@@ -499,13 +501,16 @@ func (f *Fleet) Machine(id int64) (Machine, bool) {
 	st := f.visibleStatus(id)
 	alerts := f.alerts(id)
 	mons := f.smartMonitors(id)
+	ths := f.Thresholds(id)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	m := f.ms[id]
 	if m == nil {
 		return Machine{}, false
 	}
-	return f.view(m, st, alerts, mons), true
+	v := f.view(m, st, alerts, mons)
+	v.Thresholds = ths
+	return v, true
 }
 
 // alerts counts the machine's monitors that are bad now: itself, thresholds

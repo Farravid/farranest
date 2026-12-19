@@ -1154,7 +1154,7 @@ func (x *exec) problem(ctx context.Context) string {
 	if x.m.MonitorStatus != nil {
 		for _, id := range x.monitors() {
 			if st, ok := x.m.MonitorStatus(id); ok && st == "down" {
-				return "Its Availability monitor is down"
+				return "Its monitor is down"
 			}
 		}
 	}

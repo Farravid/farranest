@@ -36,7 +36,7 @@ export function HeartbeatBar({ beats, count = 90, large }: { beats: Heartbeat[];
   const [ref, width] = useWidth<HTMLDivElement>()
   const [tip, setTip] = useState<{ x: number; b: Heartbeat } | null>(null)
   // Show as many beats as fit at ≥4px each so the bar never overflows on phones.
-  const fit = width ? Math.max(10, Math.min(count, Math.floor((width + 2) / (large ? 7 : 5)))) : count
+  const fit = width ? Math.min(count, Math.max(10, Math.floor((width + 2) / (large ? 7 : 5)))) : count
   const shown = beats.slice(-fit)
   const pad = fit - shown.length
   const up = beats.filter((b) => b.status === 'up').length

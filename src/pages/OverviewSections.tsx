@@ -4,14 +4,14 @@ import { Check, ChevronDown, Cloud, CloudDrizzle, CloudFog, CloudLightning, Clou
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, type ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
-import type { Approval, BackupsView, Container, Incident, Job, Machine, Monitor, PilotStatus, ReviewItem, Service, Status, UpdatesWidget, UptimeSummary, WeatherWidget } from '../api/types'
+import type { Approval, BackupsView, Container, Incident, Job, Machine, Monitor, PilotAction, PilotStatus, ReviewItem, Service, Status, UpdatesWidget, UptimeSummary, WeatherWidget } from '../api/types'
 import { useAttention } from '../components/Shell'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
-import { ChangeBadge } from './Updates'
+import { ChangeBadge, shortDigest } from './Updates'
 import { useSavePilot } from './Pilot'
 
 export type SectionId = 'status' | 'attention' | 'waiting' | 'machines' | 'services' | 'tree' | 'jobs' | 'updates' | 'weather'
@@ -268,7 +268,16 @@ export function WaitingForYou() {
   const approvals = useQuery<Approval[]>(hasActions ? '/approvals' : null)
   const [busy, setBusy] = useState(false)
   const [all, setAll] = useState(false)
-  const shown = all ? decisions : decisions.slice(0, 4)
+  // The pilot's name for a device goes inside that device's «Is this yours?» card, not in a card of its own.
+  const naming = useQuery<PilotAction[]>(decisions.some((r) => r.resource === 'pilot') ? '/pilot/actions?state=awaiting&action=devices.name' : null)
+  const nameFor = new Map<string, ReviewItem>()
+  for (const a of naming.data ?? []) {
+    const r = decisions.find((d) => d.resource === 'pilot' && Number(d.resourceId) === a.id)
+    if (r && decisions.some((d) => d.resource === 'device' && `device:${d.resourceId}` === a.target)) nameFor.set(a.target.slice('device:'.length), r)
+  }
+  const folded = new Set([...nameFor.values()].map((r) => r.id))
+  const cards = decisions.filter((r) => !folded.has(r.id))
+  const shown = all ? cards : cards.slice(0, 4)
 
   const decide = async (r: ReviewItem, verb: 'ack' | 'undo' | 'approve' | 'reject') => {
     if (verb === 'approve' && r.resource === 'action') {
@@ -308,6 +317,7 @@ export function WaitingForYou() {
               <ul className="ov-dec">
                 {shown.map((r) => {
                   const approval = r.resource === 'action' ? approvals.data?.find((a) => a.id === Number(r.resourceId)) : undefined
+                  const name = r.resource === 'device' ? nameFor.get(String(r.resourceId)) : undefined
                   return (
                     <li key={r.id} className="well">
                       <p className="ov-dec__meta">
@@ -348,12 +358,30 @@ export function WaitingForYou() {
                           </button>
                         </div>
                       )}
+                      {name && (
+                        <div className="ov-dec__name">
+                          <p className="ov-dec__meta">
+                            {t('review.res.pilot')} · <span className="num">{fmt.since(name.createdAt)}</span>
+                          </p>
+                          <p className="ov-dec__sum">{name.title}</p>
+                          {isAdmin && (
+                            <div className="ov-dec__act">
+                              <button className="btn btn--sm" disabled={busy} onClick={() => decide(name, 'approve')}>
+                                <Check /> {t('ov.useName')}
+                              </button>
+                              <button className="btn btn--sm btn--ghost" disabled={busy} onClick={() => decide(name, 'reject')}>
+                                <X /> {t('machines.reject')}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </li>
                   )
                 })}
               </ul>
             )}
-            <More limit={4} n={decisions.length} shown={shown.length} open={all} onToggle={() => setAll((v) => !v)} />
+            <More limit={4} n={cards.length} shown={shown.length} open={all} onToggle={() => setAll((v) => !v)} />
             {added.length > 0 && (
               <div className="ov-added">
                 <div className="ov-added__head">
@@ -424,10 +452,10 @@ export function Machines() {
                 <thead>
                   <tr>
                     <th scope="col">{t('ov.col.machine')}</th>
-                    <th scope="col">CPU</th>
-                    <th scope="col">RAM</th>
+                    <th scope="col" className="hide-sm">CPU</th>
+                    <th scope="col" className="hide-sm">RAM</th>
                     <th scope="col">{t('ov.col.disk')}</th>
-                    <th scope="col" data-align="end">
+                    <th scope="col" data-align="end" className="hide-sm">
                       {t('ov.col.temp')}
                     </th>
                   </tr>
@@ -444,7 +472,7 @@ export function Machines() {
                             <Link to={`/infrastructure/machines/${m.id}`} className="ov-strong">
                               {m.name}
                             </Link>
-                            <span className="faint truncate">{m.osVersion || m.os}</span>
+                            <span className="faint truncate hide-sm">{m.osVersion || m.os}</span>
                           </div>
                         </td>
                         {off ? (
@@ -453,10 +481,10 @@ export function Machines() {
                           </td>
                         ) : (
                           <>
-                            <td>
+                            <td className="hide-sm">
                               <Gauge v={m.cpu.pct} label={`${m.name} CPU`} />
                             </td>
-                            <td>
+                            <td className="hide-sm">
                               <Gauge v={m.mem.pct} label={`${m.name} RAM`} />
                             </td>
                             <td>
@@ -465,7 +493,7 @@ export function Machines() {
                                 {d && <span className="faint mono ov-mount">{d.mount}</span>}
                               </span>
                             </td>
-                            <td className="num">{m.cpu.tempC == null ? '–' : `${Math.round(m.cpu.tempC)} °C`}</td>
+                            <td className="num hide-sm">{m.cpu.tempC == null ? '–' : `${Math.round(m.cpu.tempC)} °C`}</td>
                           </>
                         )}
                       </tr>
@@ -750,20 +778,29 @@ export function Updates() {
                 </p>
               )}
               <ul className="ov-list ov-list--tight">
-                {d.items.slice(0, 8).map((it) => (
-                  <li key={it.containerId}>
-                    <span />
-                    <Link to={`/containers/${encodeURIComponent(it.containerId)}/update`} className="ov-strong truncate">
-                      {it.service?.name ?? it.name}
-                    </Link>
-                    <span className="row" style={{ gap: 8 }}>
-                      <span className="mono faint truncate">
-                        {it.currentTag} → {it.available?.tag}
+                {d.items.slice(0, 8).map((it) => {
+                  const shared = d.items.some((o) => o !== it && it.service && o.service?.id === it.service.id)
+                  return (
+                    <li key={it.containerId}>
+                      <span />
+                      <Link to={`/containers/${encodeURIComponent(it.containerId)}/update`} className="ov-strong truncate">
+                        {it.service ? (shared ? `${it.service.name} · ${it.name}` : it.service.name) : it.name}
+                      </Link>
+                      <span className="row" style={{ gap: 8 }}>
+                        <span className="mono faint truncate">
+                          {it.available?.change === 'digest' ? t('ov.newBuild', { tag: it.currentTag, digest: shortDigest(it.available.digest) }) : `${it.currentTag} → ${it.available?.tag}`}
+                        </span>
+                        {it.state === 'failed' ? (
+                          <span className="badge" data-tone="down" title={t('upd.line.failed')}>
+                            {t('upd.state.failed')}
+                          </span>
+                        ) : (
+                          it.available && <ChangeBadge change={it.available.change} />
+                        )}
                       </span>
-                      {it.available && <ChangeBadge change={it.available.change} />}
-                    </span>
-                  </li>
-                ))}
+                    </li>
+                  )
+                })}
               </ul>
             </>
           )

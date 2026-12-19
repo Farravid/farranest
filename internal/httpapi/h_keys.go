@@ -45,8 +45,23 @@ func (s *Server) keysCreate(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 400, err.Error(), scopeErrMessage(err))
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "apikey.create", "apikey:"+k.Name, fmt.Sprintf("API key \"%s\" created (%s)", k.Name, strings.Join(k.Scopes, ", ")), nil)
+	perms := make([]string, len(k.Scopes))
+	for i, sc := range k.Scopes {
+		perms[i] = scopeAudit[sc]
+	}
+	s.Audit.Record(r.Context(), c.actor(), "apikey.create", "apikey:"+k.Name, fmt.Sprintf("API key \"%s\" created (%s)", k.Name, strings.Join(perms, " · ")), nil)
 	writeJSON(w, 201, map[string]any{"key": k, "token": token})
+}
+
+// scopeAudit names each scope as a phrase the l10n catalog translates; the
+// bare ids look like enum values, which the catalog leaves alone.
+var scopeAudit = map[string]string{
+	auth.ScopeRead:        "can read",
+	auth.ScopeLogs:        "can read logs",
+	auth.ScopeRestart:     "can restart",
+	auth.ScopeUpdate:      "can update",
+	auth.ScopeDestructive: "can delete",
+	auth.ScopeAdmin:       "can administer",
 }
 
 func (s *Server) keysDelete(w http.ResponseWriter, r *http.Request, c *req) {

@@ -567,7 +567,48 @@ func (f *Fleet) jobView(m *mstate, j *jobState, mons map[string]uptime.View, now
 			v.Runs = append(v.Runs, r)
 		}
 	}
+	if v.Next == 0 {
+		v.Next = intervalNext(j.Job, now)
+	}
 	return v
+}
+
+var (
+	everyRe    = regexp.MustCompile(`^every ([0-9]+)(ms|s|min|m|h|d)$`)
+	minuteStep = regexp.MustCompile(`^(?:\*-\*-\* )?\*:0{0,2}/([0-9]+)(?::00)?$`)
+)
+
+// intervalPeriod is the gap of a schedule that repeats from its last start:
+// "every 5m" (a Farranest task) or "*:0/5" (a systemd calendar every 5
+// minutes). Zero for any other schedule.
+func intervalPeriod(s string) time.Duration {
+	s = strings.TrimSpace(s)
+	if m := everyRe.FindStringSubmatch(s); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		unit := map[string]time.Duration{"ms": time.Millisecond, "s": time.Second, "min": time.Minute, "m": time.Minute, "h": time.Hour, "d": 24 * time.Hour}[m[2]]
+		return time.Duration(n) * unit
+	}
+	if m := minuteStep.FindStringSubmatch(s); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return time.Duration(n) * time.Minute
+	}
+	return 0
+}
+
+// intervalNext is when a job on a fixed interval runs next, for the
+// schedulers that don't say (systemd leaves the realtime next elapse empty
+// for monotonic timers): its last start plus the interval. Zero when that
+// time has passed or can't be told.
+func intervalNext(j agentproto.Job, now time.Time) int64 {
+	p := intervalPeriod(j.Schedule)
+	if p <= 0 || len(j.Runs) == 0 {
+		return 0
+	}
+	next := j.Runs[len(j.Runs)-1].Start + p.Milliseconds()
+	if next <= now.UnixMilli() {
+		return 0
+	}
+	return next
 }
 
 // taskIDs maps machine and task name to the task's id.

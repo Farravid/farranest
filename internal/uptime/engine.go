@@ -638,6 +638,7 @@ func ListWindows(ctx context.Context, db *sql.DB, now time.Time) ([]Window, erro
 			w.MonitorIDs = []int64{}
 		}
 		w.StartsAt, w.EndsAt = time.UnixMilli(s), time.UnixMilli(en)
+		w.NextStartsAt, w.NextEndsAt, _ = w.Occurrence(now)
 		w.Active = w.ActiveAt(now)
 		out = append(out, w)
 	}

@@ -204,7 +204,7 @@ func (f *Fleet) incorporate(ctx context.Context, id int64, machine string, local
 				return
 			}
 		}
-		v, err := f.Engine.Create(ctx, uptime.Config{Name: c.Name + " (container)", Type: "docker", Target: c.Name, MachineID: id,
+		v, err := f.Engine.Create(ctx, uptime.Config{Name: c.Name, Type: "docker", Target: c.Name, MachineID: id,
 			Interval: 60, Timeout: 10, Retries: 3, RetryInterval: 15, Notify: true, ParentIDs: []int64{parent}})
 		if err != nil {
 			f.Log.Warn("container monitor", "container", c.Name, "err", err)

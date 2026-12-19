@@ -26,6 +26,8 @@ export function scheduleLabel(t: T, fmt: Fmt, s?: string) {
     const ms = Number(iv[2]) * { ms: 1, s: 1e3, min: 6e4, m: 6e4, h: 36e5, d: 864e5 }[iv[3] as 'ms']
     return t(iv[1] === 'every' ? 'tk.every' : 'tk.after', { d: fmt.dur(ms) })
   }
+  const step = /^(?:\*-\*-\*\s+)?\*:0{0,2}\/(\d+)(?::00)?$/.exec(s.trim())
+  if (step) return t('tk.every', { d: fmt.dur(Number(step[1]) * 6e4) })
   const cal = /^(?:([A-Za-z]{3}(?:[,.]+[A-Za-z]{3})*)\s+)?(?:\*-\*-\*\s+)?(\d{1,2}):(\d{2})(?::00)?$/.exec(s.trim())
   if (cal) {
     const time = `${cal[2].padStart(2, '0')}:${cal[3]}`
@@ -137,18 +139,18 @@ function TasksFigures({ jobs, backups }: { jobs: Job[]; backups: boolean }) {
     <Figs
       items={[
         <>
-          <strong className="num">{jobs.length}</strong> {t(backups ? 'ax.fig.backups' : 'ax.fig.tasks')}
+          <strong className="num">{jobs.length}</strong> {t(backups ? 'ax.fig.backups' : 'ax.fig.tasks', { n: jobs.length })}
         </>,
         bad > 0 ? (
           <span data-tone="down">
-            <strong className="num">{bad}</strong> {t('ax.fig.failing')}
+            <strong className="num">{bad}</strong> {t('ax.fig.failing', { n: bad })}
           </span>
         ) : (
           jobs.length > 0 && t('ax.fig.allOk')
         ),
         failed > 0 && (
           <span data-tone="down">
-            <strong className="num">{failed}</strong> {t('ax.fig.runsFailed24')}
+            <strong className="num">{failed}</strong> {t('ax.fig.runsFailed24', { n: failed })}
           </span>
         ),
         backups && added > 0 && (
@@ -156,13 +158,22 @@ function TasksFigures({ jobs, backups }: { jobs: Job[]; backups: boolean }) {
             <strong className="num">{fmt.bytes(added)}</strong> {t('ax.fig.added7d')}
           </>
         ),
-        backups && store && (
-          <>
-            {t('ax.fig.store', { name: store.name })} <strong className="num">{fmt.pct((store.usedBytes / Math.max(1, store.totalBytes)) * 100, 0)}</strong>
-          </>
-        ),
+        backups && store && <StoreFigure name={store.name} pct={(store.usedBytes / Math.max(1, store.totalBytes)) * 100} />,
       ]}
     />
+  )
+}
+
+/** «PBS “store” 91 % full», in the colour of the meter on the Backups page (80 % degraded, 90 % down). */
+function StoreFigure({ name, pct }: { name: string; pct: number }) {
+  const { t, fmt } = useI18n()
+  const [before, after] = t('ax.fig.store', { name, pct: '\u0000' }).split('\u0000')
+  return (
+    <span data-tone={pct >= 90 ? 'down' : pct >= 80 ? 'degraded' : undefined}>
+      {before}
+      <strong className="num">{fmt.pct(pct, 0)}</strong>
+      {after}
+    </span>
   )
 }
 
@@ -307,7 +318,7 @@ const clean = (l?: string[]) => (l ?? []).map((x) => x.trim()).filter(Boolean)
 const cleanPlan = (p?: BackupPlan | null): BackupPlan | null =>
   p ? { ...p, paths: clean(p.paths), exclude: clean(p.exclude), sqlite: clean(p.sqlite), required: clean(p.required), waitLock: p.waitLock?.trim() || undefined, before: p.before?.trim() || undefined } : null
 
-function PlanFields({ plan, set, repos, machineId, readOnly }: { plan: BackupPlan; set: (p: BackupPlan) => void; repos: Repo[]; machineId: number; readOnly: boolean }) {
+function PlanFields({ part, plan, set, repos, machineId, readOnly }: { part: 'what' | 'where' | 'advanced'; plan: BackupPlan; set: (p: BackupPlan) => void; repos: Repo[]; machineId: number; readOnly: boolean }) {
   const { t } = useI18n()
   const mine = repos.filter((r) => r.machineId === machineId)
   const up = (p: Partial<BackupPlan>) => set({ ...plan, ...p })
@@ -343,12 +354,42 @@ function PlanFields({ plan, set, repos, machineId, readOnly }: { plan: BackupPla
       <span className="muted">{t(`pl.keep.${k}` as Key)}</span>
     </label>
   )
+  if (part === 'what')
+    return (
+      <>
+        {list('paths', 'pl.paths', 'pl.pathsHint', 6, '/etc\n/opt/appdata')}
+        {list('exclude', 'pl.exclude', 'pl.excludeHint', 6, '/root/.cache\n/opt/appdata/*/cache')}
+        {list('sqlite', 'pl.sqlite', 'pl.sqliteHint', 3, '/opt/appdata/app/app.db')}
+        {list('required', 'pl.required', 'pl.requiredHint', 3, '/opt/appdata/app/config.yaml')}
+      </>
+    )
+  if (part === 'advanced')
+    return (
+      <>
+        <Field label={t('pl.waitLock')} hint={t('pl.waitLockHint')}>
+          {(fid, d) => (
+            <input id={fid} aria-describedby={d} className="input mono" value={plan.waitLock ?? ''} placeholder="/run/lock/…" onChange={(e) => up({ waitLock: e.target.value })} readOnly={readOnly} />
+          )}
+        </Field>
+        <Field label={t('pl.before')} hint={t('pl.beforeHint')}>
+          {(fid, d) => (
+            <textarea
+              id={fid}
+              aria-describedby={d}
+              className="textarea mono plist"
+              rows={3}
+              value={plan.before ?? ''}
+              placeholder="dpkg --get-selections > /var/backups/packages.txt"
+              onChange={(e) => up({ before: e.target.value })}
+              spellCheck={false}
+              readOnly={readOnly}
+            />
+          )}
+        </Field>
+      </>
+    )
   return (
     <>
-      {list('paths', 'pl.paths', 'pl.pathsHint', 6, '/etc\n/opt/appdata')}
-      {list('exclude', 'pl.exclude', 'pl.excludeHint', 6, '/root/.cache\n/opt/appdata/*/cache')}
-      {list('sqlite', 'pl.sqlite', 'pl.sqliteHint', 3, '/opt/appdata/app/app.db')}
-      {list('required', 'pl.required', 'pl.requiredHint', 3, '/opt/appdata/app/config.yaml')}
       <Field label={t('pl.repo')} hint={mine.length ? t('pl.repoHint') : undefined}>
         {(fid, d) =>
           mine.length ? (
@@ -432,26 +473,6 @@ function PlanFields({ plan, set, repos, machineId, readOnly }: { plan: BackupPla
           </select>
         )}
       </Field>
-      <Field label={t('pl.waitLock')} hint={t('pl.waitLockHint')}>
-        {(fid, d) => (
-          <input id={fid} aria-describedby={d} className="input mono" value={plan.waitLock ?? ''} placeholder="/run/lock/…" onChange={(e) => up({ waitLock: e.target.value })} readOnly={readOnly} />
-        )}
-      </Field>
-      <Field label={t('pl.before')} hint={t('pl.beforeHint')}>
-        {(fid, d) => (
-          <textarea
-            id={fid}
-            aria-describedby={d}
-            className="textarea mono plist"
-            rows={3}
-            value={plan.before ?? ''}
-            placeholder="dpkg --get-selections > /srv/config/paquetes.txt"
-            onChange={(e) => up({ before: e.target.value })}
-            spellCheck={false}
-            readOnly={readOnly}
-          />
-        )}
-      </Field>
     </>
   )
 }
@@ -508,6 +529,8 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
   const setSch = (mode: Mode, value: string) =>
     set({ schedule: mode === 'calendar' ? value : mode === 'boot' || mode === 'manual' ? mode : `${mode} ${value}` })
   const readOnly = !can('admin')
+  const planProps = { set: (plan: BackupPlan) => set({ plan }), repos: repos.data ?? [], machineId: f.machineId, readOnly }
+  const advancedSet = !!(f.timeout || f.requires?.some(Boolean) || f.requiresMounts?.some(Boolean) || f.plan?.waitLock || f.plan?.before)
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
@@ -638,6 +661,7 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
           <Field label={t('tk.title')} className="span-2">
             {(fid) => <input id={fid} className="input" value={f.title} onChange={(e) => set({ title: e.target.value.replace(/[\r\n]/g, ' ') })} required maxLength={120} readOnly={readOnly} />}
           </Field>
+          {!(asPlan && !loaded) && (
           <div className="field">
             <span className="field__label">{t('tk.kind')}</span>
             <Segmented<TaskKind>
@@ -651,6 +675,7 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
               ]}
             />
           </div>
+          )}
           <div className="field">
             <span className="field__label">{t('tk.enabled')}</span>
             <span className="row" style={{ gap: 'var(--s-2)', minHeight: 36 }}>
@@ -673,8 +698,29 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
               <span className="field__hint">{f.plan ? t('pl.how.planHint') : t('pl.how.scriptHint')}</span>
             </div>
           )}
-          {f.plan && <PlanFields plan={f.plan} set={(plan) => set({ plan })} repos={repos.data ?? []} machineId={f.machineId} readOnly={readOnly} />}
-          <div className="field span-2">
+          {f.plan ? (
+            <>
+              <fieldset className="form-group span-2">
+                <legend>{t('pl.g.what')}</legend>
+                <div className="form-grid">
+                  <PlanFields part="what" {...planProps} plan={f.plan} />
+                </div>
+              </fieldset>
+              <fieldset className="form-group span-2">
+                <legend>{t('pl.g.where')}</legend>
+                <div className="form-grid">
+                  <PlanFields part="where" {...planProps} plan={f.plan} />
+                </div>
+              </fieldset>
+            </>
+          ) : (
+            <Field label={t('tk.script')} hint={t('tk.scriptHint')} className="span-2">
+              {(fid, d) => <textarea id={fid} aria-describedby={d} className="input mono tscript" value={f.script} onChange={(e) => set({ script: e.target.value })} spellCheck={false} rows={18} required readOnly={readOnly} />}
+            </Field>
+          )}
+          <fieldset className="form-group span-2">
+            <legend>{t('tk.g.when')}</legend>
+          <div className="field">
             <span className="field__label">{t('tk.schedule')}</span>
             <div className="row" style={{ gap: 'var(--s-2)', flexWrap: 'wrap' }}>
               <Segmented<Mode>
@@ -717,6 +763,11 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
               </label>
             )}
           </div>
+          </fieldset>
+          <details className="form-group span-2" open={advancedSet || undefined}>
+            <summary>{t('tk.g.advanced')}</summary>
+            <div className="form-grid">
+          {f.plan && <PlanFields part="advanced" {...planProps} plan={f.plan} />}
           <Field label={t('tk.timeout')} hint={t('tk.timeoutHint')}>
             {(fid, d) => <input id={fid} aria-describedby={d} className="input mono" value={f.timeout ?? ''} placeholder="6h" onChange={(e) => set({ timeout: e.target.value.trim() })} readOnly={readOnly} />}
           </Field>
@@ -746,17 +797,13 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
               />
             )}
           </Field>
-          {f.plan ? (
-            loaded?.plan && (
-              <details className="span-2 pscript">
-                <summary>{t('pl.script')}</summary>
-                <pre className="code-block">{loaded.script}</pre>
-              </details>
-            )
-          ) : (
-            <Field label={t('tk.script')} hint={t('tk.scriptHint')} className="span-2">
-              {(fid, d) => <textarea id={fid} aria-describedby={d} className="input mono tscript" value={f.script} onChange={(e) => set({ script: e.target.value })} spellCheck={false} rows={18} required readOnly={readOnly} />}
-            </Field>
+            </div>
+          </details>
+          {f.plan && loaded?.plan && (
+            <details className="span-2 pscript">
+              <summary>{t('pl.script')}</summary>
+              <pre className="code-block">{loaded.script}</pre>
+            </details>
           )}
         </div>
         {err && (

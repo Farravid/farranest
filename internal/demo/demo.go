@@ -293,7 +293,7 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 		actor, action, target, summ string
 		undo                        any
 	}{
-		{12 * 24 * time.Hour, User, "apikey.create", "apikey:hermes", "API key \"hermes\" created (read, logs, restart)", nil},
+		{12 * 24 * time.Hour, User, "apikey.create", "apikey:hermes", "API key \"hermes\" created (can read · can read logs · can restart)", nil},
 		{3*24*time.Hour + 6*time.Hour, "key:hermes", "maintenance.create", "maintenance:0", "Maintenance window \"Vaultwarden restart\" scheduled", nil},
 		{3*24*time.Hour + 5*time.Hour, "key:hermes", "maintenance.delete", "maintenance:0", "Maintenance window \"Vaultwarden restart\" removed", nil},
 		{20 * 24 * time.Hour, User, "setup.admin", "user:admin", "Admin account created", nil},
