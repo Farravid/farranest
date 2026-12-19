@@ -89,7 +89,7 @@ export interface DiscoveryProvider {
 export type ProxyKind = 'caddyfile' | 'caddy-labels' | 'traefik-api' | 'traefik-labels' | 'npm'
 export const proxyKinds: ProxyKind[] = ['caddyfile', 'caddy-labels', 'traefik-api', 'traefik-labels', 'npm']
 
-export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'docker' | 'tls' | 'push'
+export type MonitorType = 'http' | 'tcp' | 'ping' | 'dns' | 'docker' | 'tls' | 'domain' | 'push'
 
 export interface Monitor {
   id: number
@@ -110,6 +110,8 @@ export interface Monitor {
   dnsServer?: string
   dnsExpected?: string
   tlsWarnDays?: number
+  /** Domain: first notice this many days before the registration ends; a second one goes out at 7. */
+  domainWarnDays?: number
   /** Push: extra seconds after `interval` before a missing signal counts as a failure. */
   grace?: number
   ignoreTls?: boolean
@@ -130,6 +132,8 @@ export interface Monitor {
   flapping: boolean
   suppressedBy: number | null
   certExpiresAt?: string
+  /** Domain: when the registration ends, as read from the registry (RDAP). */
+  domainExpiresAt?: string
   /** Phase 8: archived monitors aren't checked, don't alert and only list with ?archived=1. */
   archivedAt?: string | null
   /** Where the watched thing lives (through its container); read only. */
@@ -149,6 +153,7 @@ export type MonitorInput = Omit<
   | 'flapping'
   | 'suppressedBy'
   | 'certExpiresAt'
+  | 'domainExpiresAt'
   | 'pushUrl'
   | 'place'
 >

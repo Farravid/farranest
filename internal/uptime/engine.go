@@ -38,6 +38,8 @@ type View struct {
 	Flapping      bool       `json:"flapping"`
 	SuppressedBy  *int64     `json:"suppressedBy"`
 	CertExpiresAt *time.Time `json:"certExpiresAt,omitempty"`
+	// DomainExpiresAt: when the domain's registration ends (domain monitors).
+	DomainExpiresAt *time.Time `json:"domainExpiresAt,omitempty"`
 }
 
 type Heartbeat struct {
@@ -564,6 +566,8 @@ func (e *Engine) message(r *runner, ef Effect) notify.Notification {
 		down, recovered = "Unit failed: ", "No failed units: "
 	case "proxies":
 		down, recovered = "A Docker proxy denies routes: ", "Docker proxies in order: "
+	case "domain":
+		down, degraded, recovered = "Domain lost: ", "Domain expiring: ", "Domain renewed: "
 	}
 	switch ef.Notify {
 	case NotifyDown:
@@ -576,7 +580,7 @@ func (e *Engine) message(r *runner, ef Effect) notify.Notification {
 	case NotifyRecovered:
 		n.Title, n.Severity, n.Tags = recovered+name, notify.SeverityInfo, []string{"white_check_mark"}
 		n.Message = "It was down for " + HumanDuration(ef.Duration) + "."
-		if r.cfg.Type == "smart" || r.cfg.Type == "job" || r.cfg.Type == "units" || r.cfg.Type == "proxies" { // the disk kept working: what ended is the warning
+		if r.cfg.Type == "smart" || r.cfg.Type == "job" || r.cfg.Type == "units" || r.cfg.Type == "proxies" || r.cfg.Type == "domain" { // the disk kept working: what ended is the warning
 			n.Message = "The warning lasted " + HumanDuration(ef.Duration) + ". " + ef.Message
 		}
 	case NotifyFlapping:
@@ -839,6 +843,13 @@ func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {
 			closeReason = reasonRetargeted
 		}
 		st = NewState()
+	} else if cfg.Type == "domain" && cfg.DomainWarnDays != r.cfg.DomainWarnDays {
+		// A new warning window, not a renewal: a "domain renewed" notice
+		// would be false. Start over without one.
+		if st.Status.Bad() {
+			closeReason = reasonRewarned
+		}
+		st = NewState()
 	}
 	e.mu.Unlock()
 	if closeReason != "" {
@@ -852,6 +863,7 @@ const (
 	reasonArchived   = "closed: the monitor was archived"
 	reasonDeleted    = "closed: the monitor was deleted"
 	reasonRetargeted = "closed: the monitor changed target"
+	reasonRewarned   = "closed: the monitor's warning changed"
 )
 
 // closeIncidents ends a monitor's open incidents without a notice, recording
@@ -1043,7 +1055,7 @@ func (e *Engine) pushURL(token string) string {
 type uptimes struct{ d1, d30 *float64 }
 
 func (e *Engine) viewLocked(r *runner, u map[int64]uptimes) View {
-	v := View{Config: r.cfg, Status: r.state.Visible(r.cfg.Inactive()), LastMessage: r.state.LastMessage, LatencyMs: r.state.LatencyMs, Flapping: r.state.Flapping, CertExpiresAt: r.state.CertExpiresAt}
+	v := View{Config: r.cfg, Status: r.state.Visible(r.cfg.Inactive()), LastMessage: r.state.LastMessage, LatencyMs: r.state.LatencyMs, Flapping: r.state.Flapping, CertExpiresAt: r.state.CertExpiresAt, DomainExpiresAt: r.state.DomainExpires}
 	if r.pushToken != "" {
 		v.PushURL = e.pushURL(r.pushToken)
 	}
@@ -1255,7 +1267,7 @@ func (e *Engine) Destinations() []outbound.Destination {
 	defer e.mu.Unlock()
 	byHost := map[string][]string{}
 	for _, r := range e.mons {
-		if r.cfg.Type == "push" || r.cfg.Type == "docker" || r.cfg.IsSystem() {
+		if r.cfg.Type == "push" || r.cfg.Type == "docker" || r.cfg.Type == "domain" || r.cfg.IsSystem() { // domain checks ask the registry (RDAP lists those)
 			continue
 		}
 		h := outbound.Host(r.cfg.Target)

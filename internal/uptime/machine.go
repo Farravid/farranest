@@ -39,12 +39,20 @@ const (
 )
 
 type Observation struct {
-	At            time.Time
-	Outcome       Outcome
-	LatencyMs     *float64
-	Message       string
-	NetError      bool // connection, DNS or timeout: check Farranest's own network before counting it
-	CertExpiresAt *time.Time
+	At              time.Time
+	Outcome         Outcome
+	LatencyMs       *float64
+	Message         string
+	NetError        bool // connection, DNS or timeout: check Farranest's own network before counting it
+	CertExpiresAt   *time.Time
+	DomainExpiresAt *time.Time
+	// Stage marks a step inside one bad state that deserves its own notice
+	// (a domain 7 days from expiry after the first warning at 30).
+	Stage string
+	// Retry: for an inconclusive result, when to look again (0: the
+	// monitor's retry interval). A domain whose registry has no RDAP would
+	// otherwise be asked every 20 s forever.
+	Retry time.Duration
 	// Kind names the failure for agents (container_stopped, restart_loop, oom,
 	// push_missing, cert_expiring); empty falls back to down/degraded.
 	Kind string
@@ -119,6 +127,8 @@ type State struct {
 	LastMessage   string      `json:"lastMessage"`
 	LatencyMs     *float64    `json:"latencyMs"`
 	CertExpiresAt *time.Time  `json:"certExpiresAt,omitempty"`
+	DomainExpires *time.Time  `json:"domainExpiresAt,omitempty"`
+	Stage         string      `json:"stage,omitempty"` // Observation.Stage of the last counted check
 }
 
 func NewState() State { return State{Status: StatusUnknown} }
@@ -200,6 +210,9 @@ func Step(s State, o Observation, p Policy, env Env) (State, []Effect, time.Dura
 	if o.CertExpiresAt != nil {
 		s.CertExpiresAt = o.CertExpiresAt
 	}
+	if o.DomainExpiresAt != nil {
+		s.DomainExpires = o.DomainExpiresAt
+	}
 	if o.Outcome == OutcomeGone || o.Outcome == OutcomeHostOff {
 		return retire(s, env, now, o.status()), retireEffects(s, now), p.Interval
 	}
@@ -210,6 +223,7 @@ func Step(s State, o Observation, p Policy, env Env) (State, []Effect, time.Dura
 		if s.Status.Bad() && s.Notified != s.Status && s.SuppressedBy == 0 && !s.Flapping && p.Notify {
 			eff = append(eff, Effect{Kind: EffectNotify, Notify: notifyFor(s.Status), Status: s.Status, Message: o.Message})
 			s.Notified = s.Status
+			s = stageTold(s, o)
 		}
 	}
 	s.InMaintenance = env.InMaintenance
@@ -222,12 +236,16 @@ func Step(s State, o Observation, p Policy, env Env) (State, []Effect, time.Dura
 		if stillBad && s.Status.Bad() && s.Notified != s.Status && !s.Flapping && !env.InMaintenance && p.Notify {
 			eff = append(eff, Effect{Kind: EffectNotify, Notify: notifyFor(s.Status), Status: s.Status, Message: o.Message})
 			s.Notified = s.Status
+			s = stageTold(s, o)
 		}
 	}
 
 	s, eff = settleFlapping(s, p, env, now, eff)
 
 	if o.Outcome == OutcomeInconclusive {
+		if o.Retry > 0 {
+			return s, eff, o.Retry
+		}
 		return s, eff, p.RetryInterval
 	}
 	observed := o.status()
@@ -238,11 +256,25 @@ func Step(s State, o Observation, p Policy, env Env) (State, []Effect, time.Dura
 			eff = append(eff, Effect{Kind: EffectNotify, Notify: notifyFor(s.Status), Status: s.Status, Message: o.Message})
 			s.Notified = s.Status
 		}
+		// The same bad state reached a later stage (a domain now 7 days from
+		// expiry): one more notice, to whoever heard the first one. While
+		// notices are held back (maintenance, a parent down, flapping) the
+		// stage is not recorded, so the notice goes out once they end.
+		switch {
+		case !s.Status.Bad() || o.Stage == "":
+			s.Stage = o.Stage
+		case o.Stage != s.Stage && p.Notify && !env.InMaintenance && s.SuppressedBy == 0 && !s.Flapping:
+			if s.Notified == s.Status {
+				eff = append(eff, Effect{Kind: EffectNotify, Notify: notifyFor(s.Status), Status: s.Status, Message: o.Message, IncidentKind: incidentKind(o)})
+			}
+			s.Stage = o.Stage
+		}
 		s.FailCount, s.Suspect = 0, ""
 		return s, eff, p.Interval
 	}
 	if observed == StatusUp {
 		s, eff = transition(s, StatusUp, p, env, now, o.Message, "", eff)
+		s.Stage = o.Stage
 		return s, eff, p.Interval
 	}
 	s.FailCount++
@@ -255,7 +287,17 @@ func Step(s State, o Observation, p Policy, env Env) (State, []Effect, time.Dura
 	}
 	s.FailCount, s.Suspect = 0, ""
 	s, eff = transition(s, observed, p, env, now, o.Message, incidentKind(o), eff)
+	s.Stage = o.Stage
 	return s, eff, p.Interval
+}
+
+// stageTold records the stage of a notice that just went out, so the stage
+// check does not repeat it.
+func stageTold(s State, o Observation) State {
+	if o.status() == s.Status {
+		s.Stage = o.Stage
+	}
+	return s
 }
 
 // retire: what the monitor watches is gone (retired) or its machine is

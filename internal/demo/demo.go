@@ -75,6 +75,13 @@ var profiles = []profile{
 	{name: "Local DNS", typ: "dns", target: "home.arpa", latency: 2, behaviour: "ok"},
 	// Its container was removed a few minutes ago: retired, no alert.
 	{group: catalog.Tools, name: "Mealie", icon: "mealie", url: "https://recipes.home.arpa", typ: "docker", target: "mealie", latency: 4, behaviour: "retired", description: "Recipes", service: true, ref: "tools/mealie"},
+	{name: "example.com domain", typ: "domain", target: "example.com", behaviour: "ok"},
+}
+
+// demoDomainExpiry: the demo domain stays registered for about seven months.
+func demoDomainExpiry(now time.Time) (time.Time, string) {
+	exp := now.Add(214 * 24 * time.Hour).UTC().Truncate(24 * time.Hour)
+	return exp, "The domain is registered until " + exp.Format("2006-01-02")
 }
 
 // The checks' messages, worded as internal/uptime writes them so the l10n
@@ -211,6 +218,10 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 			state.IncidentStart = state.Since
 			exp := now.Add(9 * 24 * time.Hour)
 			state.CertExpiresAt, state.LastMessage = &exp, msgCert
+		}
+		if cfg.Type == "domain" {
+			exp, msg := demoDomainExpiry(now)
+			state.DomainExpires, state.LastMessage, state.LatencyMs = &exp, msg, nil
 		}
 		if cfg.Type == "push" {
 			state.LastMessage, state.LatencyMs, state.LastCheck = "Push notice received", nil, now.Add(-2*time.Minute)
@@ -376,6 +387,10 @@ func seedHistory(ctx context.Context, hb, ru *sql.Stmt, id int64, p profile, typ
 		case "retired":
 			latency, msg = nil, msgGone
 		}
+		if p.typ == "domain" && st == "up" {
+			_, msg = demoDomainExpiry(now)
+			latency = nil
+		}
 		if p.behaviour == "blips" && st == "up" && rng.IntN(240) == 0 {
 			st, latency, msg = "down", nil, msgRefused+" (failure 1 of 3, retrying)"
 		}
@@ -433,6 +448,9 @@ func Prober() uptime.Prober {
 		lat := math.Round(p.latency*(0.8+0.4*r1)*10) / 10
 		o := uptime.Observation{At: now, Outcome: uptime.OutcomeOK, LatencyMs: &lat, Message: "Answers 200"}
 		switch cfg.Type {
+		case "domain":
+			exp, msg := demoDomainExpiry(now)
+			o.Message, o.LatencyMs, o.DomainExpiresAt = msg, nil, &exp
 		case "tcp":
 			o.Message = "The port accepts connections"
 		case "dns":
