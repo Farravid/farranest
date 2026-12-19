@@ -302,6 +302,7 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
                   return (
                     <li className="ov-svc__cell" key={s.id} data-status={s.status}>
                       <LiveDot status={s.status} />
+                      <ServiceIcon icon={s.icon} name={s.name} size="sm" />
                       <div className="ov-svc__main">
                         <div className="ov-svc__top">
                           <a className="ov-strong truncate" href={s.url} target="_blank" rel="noopener noreferrer" title={t('home.open', { name: s.name })}>
@@ -322,7 +323,17 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
                             {(s.monitorId && why.get(s.monitorId)) || t(`status.${s.status}` as Key)}
                           </p>
                         ) : (
-                          <span className="mono faint truncate ov-svc__host">{host(s.url)}</span>
+                          s.usage &&
+                          s.status !== 'off' &&
+                          s.status !== 'retired' && (
+                            <span
+                              className="num faint truncate ov-svc__usage"
+                              title={t(s.usage.containers.length === 1 ? 'home.usageOne' : 'home.usage', { n: s.usage.containers.length, list: s.usage.containers.join(', ') })}
+                            >
+                              <span>CPU {fmt.pct(s.usage.cpuPct, 1)}</span>
+                              <span>RAM {fmt.bytes(s.usage.memBytes)}</span>
+                            </span>
+                          )
                         )}
                       </div>
                       {isAdmin && (

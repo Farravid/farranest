@@ -2176,6 +2176,7 @@ export const es = {
   'ctr.col.update': "Actualización",
   'ctr.col.memory': "Memoria",
   'ctr.col.action': "Acción",
+  'ctr.sortBy': "Ordenar por {col}",
 
   // --- ui2: automation ---
   "pilot.active": "Activo",

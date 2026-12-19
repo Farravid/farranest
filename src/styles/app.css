@@ -347,7 +347,7 @@ a.ov-strong:hover {
 }
 .ov-svc__cells {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
   /* Each cell draws its right and bottom line; the last ones fall on the frame and are clipped by .ov-svc. */
   margin: 0 -1px -1px 0;
   padding: 0;
@@ -356,7 +356,7 @@ a.ov-strong:hover {
 .ov-svc__cell {
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto auto minmax(0, 1fr);
   align-items: start;
   gap: var(--s-2);
   min-height: 52px;
@@ -389,8 +389,21 @@ a.ov-strong:hover {
   font-size: var(--text-xs);
   white-space: nowrap;
 }
-.ov-svc__host {
+.ov-svc__usage {
+  display: flex;
+  gap: var(--s-2);
+  font-family: var(--font-mono);
   font-size: var(--text-xs);
+  white-space: nowrap;
+}
+/* The whole card opens the app; the menu stays above the link. */
+.ov-svc__top a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.ov-svc__menu {
+  z-index: 1;
 }
 .ov-svc__cell .ov-why {
   font-size: var(--text-xs);

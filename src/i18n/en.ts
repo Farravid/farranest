@@ -2178,6 +2178,7 @@ export const en: Record<keyof typeof es, string> = {
   'ctr.col.update': "Update",
   'ctr.col.memory': "Memory",
   'ctr.col.action': "Action",
+  'ctr.sortBy': "Sort by {col}",
 
   // --- ui2: automation ---
   "pilot.active": "Active",
