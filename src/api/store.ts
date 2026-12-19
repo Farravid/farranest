@@ -123,7 +123,7 @@ export function useMutation<A, R>(fn: (arg: A) => Promise<R>) {
 // Exact keys: a heartbeat for one monitor must not refetch every other monitor's history.
 const EVENT_KEYS: Record<string, string[]> = {
   monitor: ['/monitors', '/monitors?*', '/services', '/services?*', '/uptime/summary', '/backups', '/jobs*', '/packages'],
-  incident: ['/incidents', '/uptime/summary'],
+  incident: ['/incidents*', '/uptime/summary'],
   discovered: ['/discovered', '/discovery/providers'],
   services: ['/services', '/services?*'],
   audit: ['/audit'],

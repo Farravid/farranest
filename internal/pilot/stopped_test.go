@@ -3,6 +3,7 @@ package pilot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -161,3 +162,39 @@ func TestPurgeBacklogDoesNotStarveTheHourlyLimit(t *testing.T) {
 }
 
 func id64s(i int64) string { return string(rune('a' + i)) }
+
+// Actions are listed by the time they last moved (verified, applied, created)
+// and paged by a cursor on that order, so an old action verified just now comes
+// first and a page does not skip or repeat rows.
+func TestListBeforePagesByActivityTime(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	at := w.now.UnixMilli()
+	add := func(target string, created int64, verified any) {
+		w.p.DB.Exec(`INSERT INTO pilot_actions(action,target,title,reason,source,mode,state,params,created_at,verified_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			pilotgate.MonitorsArchive, target, "Archive", "", "rule", "auto", "done", `{}`, created, verified)
+	}
+	add("a", at-5000, nil)
+	add("b", at-4000, at) // created early, verified last: newest by activity
+	add("c", at-3000, nil)
+	add("d", at-2000, nil)
+	add("e", at-1000, nil)
+	var got []string
+	var cursor int64
+	for {
+		page, err := w.p.ListBefore(ctx, "", "", "", 2, cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range page {
+			got = append(got, a.Target)
+			cursor = a.ID
+		}
+		if len(page) < 2 {
+			break
+		}
+	}
+	if want := "[b e d c a]"; fmt.Sprint(got) != want {
+		t.Fatalf("pages gave %v, want %s", got, want)
+	}
+}

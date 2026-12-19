@@ -27,7 +27,7 @@ func (s *Server) updatesRoutes() []Route {
 	return []Route{
 		r("GET", "/updates", tag, "updatesList", "Containers and their updates (state: up_to_date, available, waiting_age, awaiting_approval, scheduled, in_progress, failed, pinned, rate_limited, error, disabled)", "read").with(s.updatesList).io("", "[]UpdateItem"),
 		r("POST", "/updates/check", tag, "updatesCheck", "Check for updates now", "admin").with(s.updatesCheck).io("", "Object"),
-		r("GET", "/updates/runs", tag, "updateRunsList", "Update history, newest first (container, limit)", "read").with(s.updateRunsList).io("", "[]UpdateRun"),
+		r("GET", "/updates/runs", tag, "updateRunsList", "Update history, newest first (container, limit, before: a run id to continue after)", "read").with(s.updateRunsList).io("", "[]UpdateRun"),
 		r("GET", "/updates/runs/{id}", tag, "updateRunsGet", "An update, step by step", "read").with(s.updateRunsGet).io("", "UpdateRun"),
 		r("POST", "/updates/runs/{id}/revert", tag, "updateRunsRevert", "Goes back to the version that update started from, the same way (commit or in place)", "update").acts().with(s.updateRunsRevert).io("", "UpdateRun"),
 		r("POST", "/updates/runs/{id}/fix", tag, "updateFixPropose", "The AI proposes a fix to the compose file or the .env for an update that failed and was rolled back (secrets reach it masked)", "update").with(s.updateFixPropose).io("", "UpdateFix"),
@@ -202,7 +202,8 @@ func (s *Server) updatesCheck(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) updateRunsList(w http.ResponseWriter, r *http.Request, c *req) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	runs, err := s.Updates.Runs(r.Context(), r.URL.Query().Get("container"), limit)
+	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	runs, err := s.Updates.RunsBefore(r.Context(), r.URL.Query().Get("container"), limit, before)
 	if err != nil {
 		s.updatesErr(w, err)
 		return

@@ -449,6 +449,13 @@ function weather() {
 // ---------- routing ----------
 type Handler = (m: RegExpMatchArray, body: any, q: URLSearchParams) => unknown | Promise<unknown>
 const routes: [string, RegExp, Handler][] = []
+/** A page of a newest-first list: `limit` rows after the row whose id is `before`, like the server. */
+const pageOf = <T extends { id: number }>(rows: T[], q: URLSearchParams, def: number) => {
+  const before = +(q.get('before') ?? 0)
+  const from = before ? rows.findIndex((r) => r.id === before) + 1 : 0
+  return rows.slice(from, from + +(q.get('limit') ?? def))
+}
+
 const on = (method: string, pattern: string, h: Handler) =>
   routes.push([method, new RegExp('^' + pattern.replace(/\{(\w+)\}/g, '([^/]+)') + '$'), h])
 
@@ -691,6 +698,11 @@ on('GET', '/monitors/{id}/history', (m, _b, q) => history(+m[1], (q.get('range')
 on('GET', '/monitors/{id}/heartbeats', (m, _b, q) => (beats.get(+m[1]) ?? []).slice(-(+(q.get('limit') ?? 90))))
 on('GET', '/incidents', (_m, _b, q) => {
   const id = q.get('monitorId')
+  const machine = q.get('machineId')
+  if (machine) {
+    const mc = machines.find((x) => x.id === +machine)
+    return incidents.filter((i) => i.monitorId === mc?.monitorId || (mc && i.monitorName.startsWith(`${mc.name} · `)))
+  }
   return id ? incidents.filter((i) => i.monitorId === +id) : incidents
 })
 on('GET', '/maintenance', () => maintenance)
@@ -845,7 +857,7 @@ on('GET', '/widgets/machines', () => ({
     .filter((m) => m.status !== 'pending')
     .map((m) => ({ id: m.id, name: m.name, status: m.status, cpu: m.cpu.pct ?? 0, mem: m.mem.pct ?? 0, disk: m.disks[0]?.pct ?? 0, cpuSeries: m.series.cpu })),
 }))
-on('GET', '/audit', () => audit)
+on('GET', '/audit', (_m, _b, q) => pageOf(audit, q, 100))
 on('POST', '/audit/{id}/undo', (m) => {
   const id = +m[1]
   const e = audit.find((x) => x.id === id) ?? fail(404, 'not_found')
@@ -1746,7 +1758,7 @@ let approvals: Approval[] = [
 
 on('GET', '/openapi.json', () => openapi())
 on('GET', '/mcp/tools', () => MCP_TOOLS.filter((tl) => tl.scopes.some((sc) => user.scopes.includes(sc as Scope))))
-on('GET', '/runbooks/runs', (_m, _b, q) => runs.slice(0, +(q.get('limit') ?? 50)))
+on('GET', '/runbooks/runs', (_m, _b, q) => pageOf(runs, q, 50))
 on('GET', '/runbooks/runs/{id}', (m) => runs.find((r) => r.id === +m[1]) ?? fail(404, 'not_found'))
 on('GET', '/approvals', () => approvals)
 on('GET', '/approvals/{id}', (m) => approvals.find((a) => a.id === +m[1]) ?? fail(404, 'not_found'))
@@ -2195,7 +2207,7 @@ const imageName = (image: string) => image.replace(/@sha256:[0-9a-f]+$/, '').rep
 on('GET', '/updates', () => updItems.map(updView))
 on('GET', '/updates/runs', (_m, _b, q) => {
   const c = q.get('container')
-  return updRuns.filter((r) => !c || r.containerId === c).slice(0, +(q.get('limit') ?? 50))
+  return pageOf(updRuns.filter((r) => !c || r.containerId === c), q, 50)
 })
 on('GET', '/updates/runs/{id}', (m) => updRuns.find((r) => r.id === +m[1]) ?? fail(404, 'not_found'))
 on('POST', '/updates/runs/{id}/revert', (m) => {
@@ -2806,7 +2818,8 @@ on('GET', '/pilot/actions', (_m, _b, q) => {
   const ac = q.get('action')
   const or = q.get('origin')
   const byOrigin = (a: PilotAction) => (or === 'rules' ? a.source === 'rule' : or === 'agents' ? a.source !== 'rule' : true)
-  return [...pilotActions].sort((x, y) => y.createdAt.localeCompare(x.createdAt)).filter((a) => (!st || a.state === st) && (!ac || a.action === ac) && byOrigin(a)).slice(0, +(q.get('limit') ?? 50))
+  const when = (a: PilotAction) => a.verifiedAt ?? a.appliedAt ?? a.createdAt
+  return pageOf([...pilotActions].sort((x, y) => when(y).localeCompare(when(x)) || y.id - x.id).filter((a) => (!st || a.state === st) && (!ac || a.action === ac) && byOrigin(a)), q, 50)
 })
 on('POST', '/pilot/actions/{id}/undo', (m) => {
   const a = pilotActions.find((x) => x.id === +m[1]) ?? fail(404, 'not_found', 'That action does not exist')

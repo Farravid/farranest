@@ -60,15 +60,26 @@ func (m *Manager) queryRuns(ctx context.Context, where string, args ...any) []Ru
 
 // Runs lists runs, newest first (containerID "" = all).
 func (m *Manager) Runs(ctx context.Context, containerID string, limit int) ([]Run, error) {
+	return m.RunsBefore(ctx, containerID, limit, 0)
+}
+
+// RunsBefore is Runs continuing after the run with id before (0: from the newest).
+func (m *Manager) RunsBefore(ctx context.Context, containerID string, limit int, before int64) ([]Run, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
-	var runs []Run
-	if containerID == "" {
-		runs = m.queryRuns(ctx, `ORDER BY started_at DESC, id DESC LIMIT ?`, limit)
-	} else {
-		runs = m.queryRuns(ctx, `WHERE container_id=? ORDER BY started_at DESC, id DESC LIMIT ?`, containerID, limit)
+	where, args := []string{}, []any{}
+	if containerID != "" {
+		where, args = append(where, `container_id=?`), append(args, containerID)
 	}
+	if before > 0 {
+		where, args = append(where, `(started_at,id) < (SELECT started_at,id FROM update_runs WHERE id=?)`), append(args, before)
+	}
+	q := ``
+	if len(where) > 0 {
+		q = `WHERE ` + strings.Join(where, ` AND `) + ` `
+	}
+	runs := m.queryRuns(ctx, q+`ORDER BY started_at DESC, id DESC LIMIT ?`, append(args, limit)...)
 	if runs == nil {
 		runs = []Run{}
 	}

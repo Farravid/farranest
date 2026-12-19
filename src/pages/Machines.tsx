@@ -644,13 +644,13 @@ function GpuBlock({ m, g, live, ths, cards }: { m: Machine; g: Gpu; live: boolea
 function Overview({ m }: { m: Machine }) {
   const { t, fmt } = useI18n()
   const [range, setRange] = useState<Range>('24h')
-  const incidents = useQuery<Incident[]>('/incidents')
+  const incidents = useQuery<Incident[]>(`/incidents?machineId=${m.id}`)
   const ths = useQuery<Threshold[]>(`/machines/${m.id}/thresholds`).data
   const keys = ['cpu', 'mem', 'cpuTemp', ...m.gpus.flatMap((g) => ['busy', 'mem', 'temp', 'power'].map((k) => `gpu${g.index}.${k}`))]
   const series = useQuery<MetricSeries>(`/machines/${m.id}/metrics?range=${range}&metrics=${keys.join(',')}`)
   const pick = (k: string) => (series.data?.points ?? []).map((p) => ({ t: p.t, v: p.v[k] ?? null }))
   const live = m.status === 'up' || m.status === 'degraded'
-  const open = machineIncidents(m, incidents.data)
+  const open = (incidents.data ?? []).filter((i) => !i.endedAt && i.suppressedBy == null)
   const strip = (s: string) => (s.startsWith(`${m.name} · `) ? s.slice(m.name.length + 3) : s)
   const p = (v: number) => `${Math.round(v)} %`
   const deg = (v: number) => `${Math.round(v)} °C`

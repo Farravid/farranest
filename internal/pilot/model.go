@@ -95,6 +95,15 @@ func (p *Pilot) get(ctx context.Context, id int64) (*Action, bool) {
 // set. Origin "rules" is what a rule did alone; "agents", what an agent
 // asked for or the AI shaped (source "ai" or "agent:<id>").
 func (p *Pilot) List(ctx context.Context, state, action, origin string, limit int) ([]*Action, error) {
+	return p.ListBefore(ctx, state, action, origin, limit, 0)
+}
+
+// actionTime is when an action last moved: verified, else applied, else created.
+const actionTime = `coalesce(verified_at,applied_at,created_at)`
+
+// ListBefore is List continuing after the action with id before (0: from the
+// newest). Newest first by actionTime, the time Activity shows, then by id.
+func (p *Pilot) ListBefore(ctx context.Context, state, action, origin string, limit int, before int64) ([]*Action, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
@@ -114,7 +123,11 @@ func (p *Pilot) List(ctx context.Context, state, action, origin string, limit in
 	case "agents":
 		q += ` AND source<>'rule'`
 	}
-	q += ` ORDER BY id DESC LIMIT ?`
+	if before > 0 {
+		q += ` AND (` + actionTime + `,id) < (SELECT ` + actionTime + `,id FROM pilot_actions WHERE id=?)`
+		args = append(args, before)
+	}
+	q += ` ORDER BY ` + actionTime + ` DESC, id DESC LIMIT ?`
 	args = append(args, limit)
 	return p.query(ctx, q, args...)
 }

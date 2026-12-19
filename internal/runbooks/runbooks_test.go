@@ -413,3 +413,24 @@ func TestRoutesMountAndHandlers(t *testing.T) {
 		t.Fatalf("run get %d %v", code, got)
 	}
 }
+
+func TestRunsBeforeContinuesAfterTheCursor(t *testing.T) {
+	r := newRunner(t, &fakeDoer{})
+	ctx := context.Background()
+	for i := 0; i < 5; i++ {
+		if _, err := r.DB.Exec(`INSERT INTO runbook_runs(runbook_id,runbook_name,actor,actor_kind,status,started_at) VALUES('restart','Restart','sam','user','succeeded',?)`, 1_700_000_000_000+int64(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, _ := r.RunsBefore(ctx, "", 2, 0)
+	r.DB.Exec(`INSERT INTO runbook_runs(runbook_id,runbook_name,actor,actor_kind,status,started_at) VALUES('restart','Restart','sam','user','succeeded',1700000009000)`)
+	next, _ := r.RunsBefore(ctx, "", 2, first[1].ID)
+	last, _ := r.RunsBefore(ctx, "", 2, next[1].ID)
+	var ids []int64
+	for _, x := range append(append(first, next...), last...) {
+		ids = append(ids, x.ID)
+	}
+	if len(ids) != 5 || ids[0] != 5 || ids[4] != 1 {
+		t.Fatalf("pages gave ids %v, want 5 4 3 2 1", ids)
+	}
+}
