@@ -1401,8 +1401,11 @@ documentation but what the code uses.
   own services, directly, with the transport's proxy set to `nil`, and through
   the Docker API guard described in "Uptime". The exception is the `domain`
   monitor: it asks IANA's RDAP bootstrap file (cached 24 h) and the
-  registry's RDAP server (each domain at most every 12 h, an error retried
-  after 1 h) through this registry, as optional destinations `rdap:*`.
+  registry's RDAP server (each domain at most every 12 h; an error or a 404
+  is not cached and is retried within 1 h) through this registry, as optional
+  destinations `rdap:*`. Redirects stay on HTTPS and never reach an
+  `IsLocal` host. The name asked is the eTLD+1 under the ICANN part of the
+  public suffix list.
 
 Zero telemetry: Farranest never contacts anything that is not in this
 registry.

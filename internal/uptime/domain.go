@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -15,6 +16,7 @@ import (
 
 	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/farravid/farranest/internal/outbound"
 )
@@ -59,13 +61,19 @@ func unknownf(format string, a ...any) error {
 
 // RDAP reads domain expiry dates from the registries' RDAP servers, found
 // through IANA's bootstrap file. Both are internet destinations, so requests
-// go through the outbound registry: listed on the Outbound connections page,
-// sent through the configured proxy and cut by airgap mode.
+// go through the outbound registry: listed on the Outgoing connections page,
+// sent through the configured proxy and cut by air-gapped mode.
 type RDAP struct {
 	Out          *outbound.Registry
 	BootstrapURL string // empty: IANABootstrapURL
+	// insecure lets tests use a plain-HTTP registry on loopback.
+	insecure bool
 
+	// No lock is held while asking the network: concurrent checks of one
+	// domain (or of the bootstrap file) share a single request.
+	group     singleflight.Group
 	mu        sync.Mutex
+	client    *http.Client
 	services  []rdapService
 	bootAt    time.Time
 	bootTried bool
@@ -85,7 +93,7 @@ type rdapAnswer struct {
 }
 
 // DomainName turns what a person types (a name, a hostname or a URL) into the
-// ASCII hostname to look up.
+// ASCII hostname to look up. IP addresses and empty labels are refused.
 func DomainName(target string) (string, error) {
 	h := strings.TrimSpace(target)
 	if u, err := url.Parse(h); err == nil && u.Host != "" {
@@ -93,23 +101,31 @@ func DomainName(target string) (string, error) {
 	}
 	h = strings.ToLower(strings.TrimSuffix(h, "."))
 	h, err := idna.Lookup.ToASCII(h)
-	if err != nil || !strings.Contains(h, ".") || strings.ContainsAny(h, " /:") {
+	if err != nil || !strings.Contains(h, ".") || strings.ContainsAny(h, " /:[]") || net.ParseIP(h) != nil {
 		return "", errors.New("invalid_domain")
+	}
+	for _, l := range strings.Split(h, ".") {
+		if l == "" {
+			return "", errors.New("invalid_domain")
+		}
 	}
 	return h, nil
 }
 
-// registrable is the name the registry knows: example.com for
-// www.example.com. A privately managed suffix (github.io) is itself a
-// registered domain, and that one is what expires.
+// registrable is the name a registry knows: the registered domain under the
+// ICANN part of the public suffix list. Private suffixes (github.io,
+// cdn.cloudflare.net, s3.amazonaws.com) are subdomains of a domain someone
+// registered under an ICANN suffix, and that domain is the one that expires.
 func registrable(host string) string {
-	if suffix, icann := publicsuffix.PublicSuffix(host); !icann && strings.Contains(suffix, ".") {
-		return suffix
+	labels := strings.Split(host, ".")
+	for i := 1; i < len(labels); i++ {
+		cand := strings.Join(labels[i:], ".")
+		if ps, icann := publicsuffix.PublicSuffix(cand); icann && ps == cand {
+			return labels[i-1] + "." + cand
+		}
 	}
-	if d, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
-		return d
-	}
-	return host
+	// A TLD the list doesn't know: the last two labels.
+	return strings.Join(labels[max(len(labels)-2, 0):], ".")
 }
 
 func (r *RDAP) bootstrapURL() string {
@@ -123,33 +139,46 @@ func (r *RDAP) bootstrapURL() string {
 // errDomainNotFound, or a *domainUnknown saying why it cannot be told.
 func (r *RDAP) Expiry(ctx context.Context, domain string, now time.Time) (time.Time, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if a, ok := r.answers[domain]; ok && now.Sub(a.at) < a.maxAge() {
+	a, ok := r.answers[domain]
+	r.mu.Unlock()
+	if ok && now.Sub(a.at) < a.maxAge() {
 		return a.expires, a.err
 	}
-	exp, err := r.lookupLocked(ctx, domain, now)
-	if r.answers == nil {
-		r.answers = map[string]rdapAnswer{}
-	}
-	r.answers[domain] = rdapAnswer{expires: exp, err: err, at: now}
-	return exp, err
+	v, _, _ := r.group.Do(domain, func() (any, error) {
+		exp, err := r.lookup(ctx, domain, now)
+		a := rdapAnswer{expires: exp, err: err, at: now}
+		// "No such domain" is asked again on every check, so the retries that
+		// confirm a failure really ask; a check that timed out or was
+		// cancelled says nothing about the registry.
+		if !errors.Is(err, errDomainNotFound) && ctx.Err() == nil {
+			r.mu.Lock()
+			if r.answers == nil {
+				r.answers = map[string]rdapAnswer{}
+			}
+			r.answers[domain] = a
+			r.mu.Unlock()
+		}
+		return a, nil
+	})
+	a = v.(rdapAnswer)
+	return a.expires, a.err
 }
 
-func (r *RDAP) lookupLocked(ctx context.Context, domain string, now time.Time) (time.Time, error) {
-	if err := r.loadBootstrapLocked(ctx, now); err != nil {
+func (r *RDAP) lookup(ctx context.Context, domain string, now time.Time) (time.Time, error) {
+	svcs, err := r.loadBootstrap(ctx, now)
+	if err != nil {
 		return time.Time{}, err
 	}
-	base := r.serverLocked(domain)
+	base := serverFor(svcs, domain)
 	if base == "" {
 		tld := domain[strings.LastIndex(domain, ".")+1:]
 		return time.Time{}, &domainUnknown{reason: fmt.Sprintf("The .%s registry has no RDAP service, so the expiry date can't be read", tld), final: true}
 	}
-	return r.queryLocked(ctx, base, domain)
+	return r.query(ctx, base, domain)
 }
 
-// maxAge: what the registry said holds for 12 h, also "no such domain" or
-// "no date". A registry that could not be asked is tried again in an hour,
-// so a monitor retrying every few seconds never hammers it.
+// maxAge: a date, or "no RDAP" / "no date", holds for 12 h. A registry that
+// could not be asked is tried again in an hour.
 func (a rdapAnswer) maxAge() time.Duration {
 	var unk *domainUnknown
 	if errors.As(a.err, &unk) && !unk.final {
@@ -158,55 +187,71 @@ func (a rdapAnswer) maxAge() time.Duration {
 	return domainMaxAge
 }
 
-func (r *RDAP) loadBootstrapLocked(ctx context.Context, now time.Time) error {
-	if r.services != nil && now.Sub(r.bootAt) < bootstrapMaxAge {
-		return nil
-	}
+func (r *RDAP) loadBootstrap(ctx context.Context, now time.Time) ([]rdapService, error) {
+	r.mu.Lock()
+	svcs := r.services
+	fresh := svcs != nil && now.Sub(r.bootAt) < bootstrapMaxAge
 	r.bootTried = true
+	r.mu.Unlock()
+	if fresh {
+		return svcs, nil
+	}
+	v, err, _ := r.group.Do("\x00bootstrap", func() (any, error) { return r.fetchBootstrap(ctx) })
+	if err != nil {
+		if svcs != nil {
+			return svcs, nil // a stale list still names the right servers
+		}
+		if errors.Is(err, outbound.ErrAirgap) {
+			return nil, unknownf("Air-gapped mode is on, so the domain's registry is not asked")
+		}
+		return nil, unknownf("The list of RDAP servers (IANA) could not be read: %s", shortErr(err))
+	}
+	list := v.([]rdapService)
+	r.mu.Lock()
+	r.services, r.bootAt = list, now
+	r.mu.Unlock()
+	return list, nil
+}
+
+func (r *RDAP) fetchBootstrap(ctx context.Context) ([]rdapService, error) {
 	req, _ := http.NewRequest(http.MethodGet, r.bootstrapURL(), nil)
 	req.Header.Set("Accept", "application/json")
 	var doc struct {
 		Services [][][]string `json:"services"`
 	}
-	err := r.getJSON(ctx, "rdap:bootstrap", req, &doc)
-	if err == nil && len(doc.Services) == 0 {
-		err = errors.New("empty list")
+	if err := r.getJSON(ctx, "rdap:bootstrap", req, &doc); err != nil {
+		return nil, err
 	}
-	if err != nil {
-		if r.services != nil {
-			return nil // a stale list still names the right servers
-		}
-		if errors.Is(err, outbound.ErrAirgap) {
-			return unknownf("Airgap mode is on, so the domain's registry is not asked")
-		}
-		return unknownf("The list of RDAP servers (IANA) could not be read: %s", shortErr(err))
-	}
-	r.services = r.services[:0]
+	var list []rdapService
 	for _, s := range doc.Services {
-		if len(s) != 2 || len(s[1]) == 0 {
+		if len(s) != 2 {
 			continue
 		}
-		base := s[1][0]
+		base := ""
 		for _, u := range s[1] {
-			if strings.HasPrefix(u, "https://") {
+			if strings.HasPrefix(u, "https://") || r.insecure && base == "" {
 				base = u
-				break
 			}
+		}
+		if base == "" {
+			continue // plain HTTP only: the answer could be altered on the way
 		}
 		svc := rdapService{base: strings.TrimRight(base, "/") + "/"}
 		for _, t := range s[0] {
 			svc.tlds = append(svc.tlds, strings.ToLower(t))
 		}
-		r.services = append(r.services, svc)
+		list = append(list, svc)
 	}
-	r.bootAt = now
-	return nil
+	if len(list) == 0 {
+		return nil, errors.New("empty list")
+	}
+	return list, nil
 }
 
-// serverLocked picks the entry with the longest suffix of domain.
-func (r *RDAP) serverLocked(domain string) string {
+// serverFor picks the entry with the longest suffix of domain.
+func serverFor(svcs []rdapService, domain string) string {
 	best, base := 0, ""
-	for _, s := range r.services {
+	for _, s := range svcs {
 		for _, t := range s.tlds {
 			if (domain == t || strings.HasSuffix(domain, "."+t)) && len(t) > best {
 				best, base = len(t), s.base
@@ -216,13 +261,14 @@ func (r *RDAP) serverLocked(domain string) string {
 	return base
 }
 
-func (r *RDAP) queryLocked(ctx context.Context, base, domain string) (time.Time, error) {
+func (r *RDAP) query(ctx context.Context, base, domain string) (time.Time, error) {
 	req, err := http.NewRequest(http.MethodGet, base+"domain/"+domain, nil)
 	if err != nil {
 		return time.Time{}, unknownf("The registry's RDAP address is not valid")
 	}
 	req.Header.Set("Accept", "application/rdap+json")
 	host := req.URL.Host
+	r.mu.Lock()
 	if r.servers == nil {
 		r.servers = map[string]map[string]bool{}
 	}
@@ -230,6 +276,7 @@ func (r *RDAP) queryLocked(ctx context.Context, base, domain string) (time.Time,
 		r.servers[host] = map[string]bool{}
 	}
 	r.servers[host][domain] = true
+	r.mu.Unlock()
 	var doc struct {
 		Events []struct {
 			Action string `json:"eventAction"`
@@ -240,7 +287,7 @@ func (r *RDAP) queryLocked(ctx context.Context, base, domain string) (time.Time,
 	var status httpStatus
 	switch {
 	case errors.Is(err, outbound.ErrAirgap):
-		return time.Time{}, unknownf("Airgap mode is on, so the domain's registry is not asked")
+		return time.Time{}, unknownf("Air-gapped mode is on, so the domain's registry is not asked")
 	case errors.As(err, &status) && status == http.StatusNotFound:
 		return time.Time{}, errDomainNotFound
 	case errors.As(err, &status):
@@ -267,11 +314,46 @@ type httpStatus int
 
 func (s httpStatus) Error() string { return fmt.Sprintf("HTTP %d", int(s)) }
 
-var errNotJSON = errors.New("not JSON")
+var (
+	errNotJSON      = errors.New("not JSON")
+	errBadRedirect  = errors.New("redirect to a plain-HTTP or local address refused")
+	errTooRedirects = errors.New("too many redirects")
+)
 
+// checkRedirect follows a registry only to HTTPS on the internet: a
+// redirect to plain HTTP or to an address on the person's own network (the
+// same test as outbound.IsLocal) is refused.
+func (r *RDAP) checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 5 {
+		return errTooRedirects
+	}
+	if r.insecure {
+		return nil
+	}
+	if req.URL.Scheme != "https" || outbound.IsLocal(req.URL.Hostname()) {
+		return errBadRedirect
+	}
+	return nil
+}
+
+func (r *RDAP) httpClient() *http.Client {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.client == nil {
+		r.client = &http.Client{Transport: r.Out.Client.Transport, Timeout: r.Out.Client.Timeout, CheckRedirect: r.checkRedirect}
+	}
+	return r.client
+}
+
+// getJSON sends req as the outbound registry would (Do), with RDAP's own
+// redirect rule.
 func (r *RDAP) getJSON(ctx context.Context, id string, req *http.Request, into any) error {
+	if !r.Out.Allowed(true) {
+		return outbound.ErrAirgap
+	}
 	req.Header.Set("User-Agent", "Farranest/1 (uptime)")
-	resp, err := r.Out.Do(ctx, id, true, req)
+	resp, err := r.httpClient().Do(req.WithContext(ctx))
+	r.Out.Touch(id)
 	if err != nil {
 		return err
 	}
@@ -323,9 +405,15 @@ func (c *Checker) Domain(ctx context.Context, cfg Config) Observation {
 	if c.RDAP == nil {
 		return Observation{Outcome: OutcomeInconclusive, Message: "Domain expiry checks are not available here"}
 	}
+	// An answer that can't tell waits for the monitor's interval (12 h by
+	// default), or at most an hour when asking again may help.
+	every := time.Duration(cfg.Interval) * time.Second
+	if every <= 0 {
+		every = domainMaxAge
+	}
 	host, err := DomainName(cfg.Target)
 	if err != nil {
-		return Observation{Outcome: OutcomeInconclusive, Message: "The domain name is not valid"}
+		return Observation{Outcome: OutcomeInconclusive, Message: "The domain name is not valid", Retry: every}
 	}
 	now := time.Now()
 	exp, err := c.RDAP.Expiry(ctx, registrable(host), now)
@@ -333,10 +421,12 @@ func (c *Checker) Domain(ctx context.Context, cfg Config) Observation {
 	switch {
 	case errors.Is(err, errDomainNotFound):
 		return Observation{Outcome: OutcomeFail, Message: "The registry has no domain with this name"}
+	case errors.As(err, &unk) && unk.final:
+		return Observation{Outcome: OutcomeInconclusive, Message: unk.reason, Retry: every}
 	case errors.As(err, &unk):
-		return Observation{Outcome: OutcomeInconclusive, Message: unk.reason}
+		return Observation{Outcome: OutcomeInconclusive, Message: unk.reason, Retry: min(every, domainRetry)}
 	case err != nil:
-		return Observation{Outcome: OutcomeInconclusive, Message: shortErr(err)}
+		return Observation{Outcome: OutcomeInconclusive, Message: shortErr(err), Retry: min(every, domainRetry)}
 	}
 	return domainObservation(exp, cfg.DomainWarnDays, now)
 }

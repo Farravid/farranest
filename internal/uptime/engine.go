@@ -843,6 +843,13 @@ func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {
 			closeReason = reasonRetargeted
 		}
 		st = NewState()
+	} else if cfg.Type == "domain" && cfg.DomainWarnDays != r.cfg.DomainWarnDays {
+		// A new warning window, not a renewal: a "domain renewed" notice
+		// would be false. Start over without one.
+		if st.Status.Bad() {
+			closeReason = reasonRewarned
+		}
+		st = NewState()
 	}
 	e.mu.Unlock()
 	if closeReason != "" {
@@ -856,6 +863,7 @@ const (
 	reasonArchived   = "closed: the monitor was archived"
 	reasonDeleted    = "closed: the monitor was deleted"
 	reasonRetargeted = "closed: the monitor changed target"
+	reasonRewarned   = "closed: the monitor's warning changed"
 )
 
 // closeIncidents ends a monitor's open incidents without a notice, recording

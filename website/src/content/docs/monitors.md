@@ -20,13 +20,13 @@ A monitor checks one thing on a schedule. Create one in *Monitors → New monito
 
 ## Domain expiry
 
-A domain expiry monitor asks the domain's registry when the registration ends. Write the domain name, such as `example.com`. A hostname or an address also works: `https://photos.example.com/` is read as `example.com`, the name the registry knows.
+A domain expiry monitor asks the domain's registry when the registration ends. Write the domain name, such as `example.com`. A hostname or an address also works: `https://photos.example.com/` is read as `example.com`, the name the registry knows. Shared hosting names are read the same way: `files.s3.amazonaws.com` is read as `amazonaws.com`. IP addresses are not accepted.
 
 The registry is asked over RDAP, the protocol that replaces WHOIS. Farranest finds the registry's RDAP server in IANA's list (`https://data.iana.org/rdap/dns.json`), keeps that list for a day and reads the `expiration` event of the registry's answer.
 
-- **Notices.** The monitor turns degraded, with one notice, when the domain enters the warning window: 30 days before expiry by default, adjustable from 1 to 365 days. A second notice goes out 7 days before expiry. If the domain expires, the monitor is down. When the domain is renewed, a recovery notice says so.
-- **How often.** Each registry is asked about a domain at most every 12 hours, whatever the monitor's interval. New domain monitors check every 12 hours. If the registry cannot be reached or limits the requests, Farranest asks again an hour later.
-- **Unknown, not down.** Some registries have no RDAP service yet, and some do not publish the expiry date. Farranest does not fall back to WHOIS. The monitor then stays unknown, with the reason on its page, and sends no notice. A registry that answers that the domain does not exist makes the monitor down.
-- **Outbound connections.** These requests leave your network, so they are listed on *Settings → Outbound connections*, go through the outgoing proxy if one is set, and stop while airgap mode is on (the monitor is unknown in the meantime).
+- **Notices.** The monitor turns degraded, with one notice, when the domain enters the warning window: 30 days before expiry by default, adjustable from 1 to 365 days. A second notice goes out 7 days before expiry; with a window of 7 days or less, that first notice is the only one. If the domain expires, the monitor is down. When the domain is renewed, a recovery notice says so.
+- **How often.** Each registry is asked about a domain at most every 12 hours, whatever the monitor's interval. New domain monitors check every 12 hours. If the registry cannot be reached or limits the requests, Farranest asks again an hour later. Registry redirects are followed only over HTTPS and never to an address in your network.
+- **Unknown, not down.** Some registries have no RDAP service yet, and some do not publish the expiry date. Farranest does not fall back to WHOIS. The monitor then stays unknown, with the reason on its page, and sends no notice. A registry that answers that the domain does not exist makes the monitor down, after asking it again the monitor's number of retries, so a passing error does not become a false notice.
+- **Outgoing connections.** These requests leave your network, so they are listed on *Settings → Outgoing connections*, go through the outgoing proxy if one is set, and stop while air-gapped mode is on (the monitor is unknown in the meantime).
 
 Domain expiry is about the registration, not the certificate. To watch a certificate, use an HTTP or Certificate monitor.
