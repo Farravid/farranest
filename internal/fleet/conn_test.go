@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"net"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/review"
 )
 
 func dialWS(t *testing.T, f *Fleet) *agentproto.WSTransport {
@@ -277,5 +279,44 @@ func TestPendingCapHoldsUnderParallelHellos(t *testing.T) {
 	}
 	if n > maxPending {
 		t.Fatalf("%d pending machines, cap %d", n, maxPending)
+	}
+}
+
+// "Remove" on a machine records its fingerprint as ignored: the same key must
+// not come back as pending or approved, except with a fresh sign-up token.
+func TestForgottenMachineStaysOut(t *testing.T) {
+	f, _ := newFleet(t)
+	ctx := context.Background()
+	key := newKey()
+	hello := func(token string) agentproto.Status {
+		sess := &agentproto.Session{PeerKey: key.Public().(ed25519.PublicKey),
+			Hello: agentproto.ClientHello{Token: token, Inventory: agentproto.Inventory{Hostname: "nas", OS: "linux"}}}
+		_, st := f.admit(ctx, sess, false)
+		return st
+	}
+	if st := hello(""); st.State != "pending" {
+		t.Fatalf("first hello: %q, want pending", st.State)
+	}
+	var id int64
+	for k := range f.ms {
+		id = k
+	}
+	if err := f.Forget(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	review.Ignore(ctx, f.DB, "machine", agentproto.Fingerprint(key.Public().(ed25519.PublicKey)))
+
+	if st := hello(""); st.State != "rejected" {
+		t.Fatalf("after Forget: %q, want rejected", st.State)
+	}
+	if len(f.ms) != 0 {
+		t.Fatalf("a removed machine was added again: %d machines", len(f.ms))
+	}
+	en, err := f.Enroll(ctx, "admin", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := hello(en.Token); st.State != "accepted" {
+		t.Fatalf("with a fresh token: %q, want accepted", st.State)
 	}
 }
