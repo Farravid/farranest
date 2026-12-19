@@ -371,7 +371,7 @@ func (x *exec) factsAfter(ctx context.Context, since time.Time, when string) str
 	if x.m.MonitorStatus != nil {
 		for _, id := range x.monitors() {
 			if st, ok := x.m.MonitorStatus(id); ok {
-				fmt.Fprintf(&b, "Its Availability monitor: %s.\n", st)
+				fmt.Fprintf(&b, "Its monitor: %s.\n", st)
 			}
 		}
 	}

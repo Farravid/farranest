@@ -1,14 +1,15 @@
-import { AlertTriangle, ArrowLeft, Check, Copy, HardDrive, Info, Pause, Play, Plus, RotateCw, ScrollText, Search, Server, Square, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowUpCircle, Check, Copy, HardDrive, Info, Pause, Play, Plus, RotateCw, ScrollText, Search, Server, Square, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { act, api, ApiError, stream } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
-import type { Container, Enrollment, Gpu, Incident, Machine, MetricSeries, Power, Range, SmartDisk, SmartView, Status, Threshold, Unit } from '../api/types'
+import type { Container, Enrollment, Gpu, Incident, Machine, MetricSeries, Power, Range, SmartDisk, SmartView, Status, Threshold, Unit, UpdateItem } from '../api/types'
 import { SeriesChart } from '../components/charts'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, LiveDot, PageHeader, Segmented, Skeleton, StatusBadge, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
+import { useStateLine } from './Updates'
 
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v)} %`)
 
@@ -61,22 +62,13 @@ function busiestDisk(m: Machine) {
   return m.disks.reduce<Machine['disks'][number] | undefined>((a, d) => (d.pct > (a?.pct ?? -1) ? d : a), undefined)
 }
 
-/** A percentage with its 4 px meter; above 80 % it turns amber, above 90 % red. */
-function PctMeter({ value, label }: { value: number | null | undefined; label: string }) {
-  const level = value == null ? undefined : value >= 90 ? 'critical' : value >= 80 ? 'high' : undefined
+/** A percentage with its 4 px meter, coloured by the machine's thresholds; without a reading, only «—». */
+function PctMeter({ value, label, level }: { value: number | null | undefined; label: string; level?: string }) {
+  if (value == null) return <span className="faint">—</span>
   return (
     <span className="pct-meter">
-      <span className="num">{value == null ? '—' : pct(value)}</span>
-      <span
-        className="meter__bar"
-        role="meter"
-        aria-label={label}
-        aria-valuenow={value == null ? undefined : Math.round(value)}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        {value != null && <span className="meter__fill" data-level={level} style={{ width: `${Math.min(100, value)}%` }} />}
-      </span>
+      <span className="num">{pct(value)}</span>
+      <Bar value={value} level={level} label={label} />
     </span>
   )
 }
@@ -173,13 +165,11 @@ export function Machines() {
   )
 }
 
-function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
-  const { t, fmt } = useI18n()
-  const { isAdmin } = useSession()
+/** Approve or reject a machine that showed up without an enrolment token. */
+function useDecide(m: Machine, after?: (approved: boolean) => void) {
+  const { t } = useI18n()
   const { confirm, toast } = useFeedback()
-  const live = m.status === 'up' || m.status === 'degraded'
-  const disk = busiestDisk(m)
-  const decide = async (ok: boolean) => {
+  return async (ok: boolean) => {
     if (ok) {
       const yes = await confirm({
         title: t('machines.approveTitle', { name: m.name }),
@@ -194,7 +184,16 @@ function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
     toast({
       text: ok ? t('machines.approved', { name: m.name }) : t('machines.rejected', { name: m.name }),
     })
+    after?.(ok)
   }
+}
+
+function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
+  const { t, fmt } = useI18n()
+  const { isAdmin } = useSession()
+  const live = m.status === 'up' || m.status === 'degraded'
+  const disk = busiestDisk(m)
+  const decide = useDecide(m)
   const reason =
     m.status === 'off'
       ? m.power === 'intermittent'
@@ -251,30 +250,32 @@ function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
           {m.osVersion}
         </span>
       </td>
-      <td className="hide-sm">{live ? <PctMeter value={m.cpu.pct} label="CPU" /> : <span className="faint">—</span>}</td>
-      <td className="hide-md">{live ? <PctMeter value={m.mem.pct} label="RAM" /> : <span className="faint">—</span>}</td>
+      <td className="hide-sm">{live ? <PctMeter value={m.cpu.pct} label="CPU" level={levelOf(m.thresholds, 'cpu', null, m.cpu.pct)} /> : <span className="faint">—</span>}</td>
+      <td className="hide-md">{live ? <PctMeter value={m.mem.pct} label="RAM" level={levelOf(m.thresholds, 'mem', null, m.mem.pct)} /> : <span className="faint">—</span>}</td>
       <td className="hide-sm">
         {live && disk ? (
           <span className="row" style={{ gap: 'var(--s-2)' }}>
             <span className="mono faint cell-mount">{disk.mount}</span>
-            <PctMeter value={disk.pct} label={disk.mount} />
+            <PctMeter value={disk.pct} label={disk.mount} level={levelOf(m.thresholds, 'disk', disk.mount, disk.pct)} />
           </span>
         ) : (
           <span className="faint">—</span>
         )}
       </td>
       <td className="hide-xl">
-        {m.gpus.length === 0 ? (
-          <span className="faint">—</span>
-        ) : live ? (
+        {live && m.gpus.length > 0 ? (
           <span className="row" style={{ gap: 'var(--s-2)' }} title={m.gpus.map((g) => g.name).join(', ')}>
-            <PctMeter value={m.gpus[0].stale ? null : m.gpus[0].busyPct} label={m.gpus[0].name} />
+            <PctMeter
+              value={m.gpus[0].stale ? null : m.gpus[0].busyPct}
+              label={m.gpus[0].name}
+              level={levelOf(m.thresholds, 'gpuBusy', String(m.gpus[0].index), m.gpus[0].busyPct)}
+            />
           </span>
         ) : (
-          <span className="faint truncate cell-gpu">{m.gpus.map((g) => g.name).join(', ')}</span>
+          <span className="faint">—</span>
         )}
       </td>
-      <td className="num hide-md">{live && m.uptimeSeconds != null ? fmt.dur(m.uptimeSeconds * 1000) : m.lastSeen ? fmt.rel(m.lastSeen) : '—'}</td>
+      <td className="num hide-md">{live && m.uptimeSeconds != null ? fmt.dur(m.uptimeSeconds * 1000) : ''}</td>
     </tr>
   )
 }
@@ -427,23 +428,29 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
           </span>
         }
         actions={
-          isAdmin && (
-            <div className="row">
-              <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-                {t('machine.power')}
+          isAdmin &&
+          m.status !== 'pending' && (
+            <div className="power-control">
+              <div className="row">
+                <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
+                  {t('machine.power')}
+                </span>
+                <Segmented<Power>
+                  label={t('machine.power')}
+                  value={m.power}
+                  onChange={setPower}
+                  options={[
+                    { value: 'always', label: t('machine.power.always') },
+                    {
+                      value: 'intermittent',
+                      label: t('machine.power.intermittent'),
+                    },
+                  ]}
+                />
+              </div>
+              <span className="faint" style={{ fontSize: 'var(--text-xs)' }}>
+                {t(m.power === 'always' ? 'machine.power.alwaysHint' : 'machine.power.intermittentHint')}
               </span>
-              <Segmented<Power>
-                label={t('machine.power')}
-                value={m.power}
-                onChange={setPower}
-                options={[
-                  { value: 'always', label: t('machine.power.always') },
-                  {
-                    value: 'intermittent',
-                    label: t('machine.power.intermittent'),
-                  },
-                ]}
-              />
             </div>
           )
         }
@@ -482,14 +489,13 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
       {m.status === 'off' && (
         <div className="explain" data-status="off">
           <Info />
-          <div>
-            <div>{m.power === 'intermittent' ? t('machine.offNormal') : t('machine.offAlert')}</div>
-            <div className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-              {t('machine.lastSeen', { when: fmt.rel(m.lastSeen) })}
-            </div>
-          </div>
+          <div>{m.power === 'intermittent' ? t('machine.offNormal') : t('machine.offAlert')}</div>
         </div>
       )}
+      {m.status === 'pending' ? (
+        <PendingBox m={m} onDecided={(ok) => (ok ? q.reload() : navigate('/infrastructure/machines'))} />
+      ) : (
+        <>
       <div className="tabs" role="tablist" aria-label={m.name} style={{ marginBottom: 'var(--s-4)' }}>
         {tabs.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
@@ -501,6 +507,38 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
       {tab === 'units' && <UnitList m={m} />}
       {tab === 'disks' && <DiskList m={m} />}
       {tab === 'thresholds' && <Thresholds m={m} />}
+        </>
+      )}
+    </div>
+  )
+}
+
+function PendingBox({ m, onDecided }: { m: Machine; onDecided: (approved: boolean) => void }) {
+  const { t } = useI18n()
+  const { isAdmin } = useSession()
+  const decide = useDecide(m, onDecided)
+  return (
+    <div className="explain">
+      <Info />
+      <div className="stack" style={{ gap: 'var(--s-2)' }}>
+        <div>
+          <strong>{t('machine.pendingTitle')}</strong>
+          <div>{t('machine.pendingBody')}</div>
+        </div>
+        <div style={{ fontSize: 'var(--text-sm)' }}>
+          {t('machine.fingerprint')} <span className="mono">{m.fingerprint}</span>
+        </div>
+        {isAdmin && (
+          <div className="row" style={{ gap: 'var(--s-2)' }}>
+            <button className="btn btn--sm" onClick={() => decide(true)}>
+              <Check /> {t('machines.approve')}
+            </button>
+            <button className="btn btn--sm btn--ghost" onClick={() => decide(false)}>
+              <X /> {t('machines.reject')}
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -557,40 +595,50 @@ function GpuBlock({ m, g, live, ths, cards }: { m: Machine; g: Gpu; live: boolea
           </span>
         )}
       </div>
-      <dl className="figure-row figure-row--meters">
-        <div>
-          <dt>{t('machine.gpuUse')}</dt>
-          <dd className="num">{fresh ? pct(g.busyPct) : '—'}</dd>
-          <Bar value={fresh ? g.busyPct : null} level={levelOf(ths, 'gpuBusy', idx, g.busyPct)} label={t('machine.gpuUse')} />
-        </div>
-        <div>
-          <dt>{t('machine.vram')}</dt>
-          <dd className="num">{fresh ? pct(vram) : '—'}</dd>
-          <Bar value={fresh ? vram : null} level={shared(g) ? undefined : levelOf(ths, 'gpuMem', idx, vram)} label={t('machine.vram')} />
-          <span className="figure-row__sub">{t('machine.ofTotal', { used: fmt.bytes(g.vramUsed), total: fmt.bytes(g.vramTotal) })}</span>
-        </div>
-        {shared(g) && (
+      {live && (
+        <dl className="figure-row figure-row--meters">
           <div>
-            <dt>{t('machine.gtt')}</dt>
-            <dd className="num">{fresh ? pct(gtt) : '—'}</dd>
-            <Bar value={fresh ? gtt : null} label={t('machine.gtt')} />
-            <span className="figure-row__sub">{t('machine.ofTotal', { used: fmt.bytes(g.gttUsed), total: fmt.bytes(g.gttTotal) })}</span>
+            <dt>{t('machine.gpuUse')}</dt>
+            <dd className="num">{fresh ? pct(g.busyPct) : '—'}</dd>
+            {fresh && <Bar value={g.busyPct} level={levelOf(ths, 'gpuBusy', idx, g.busyPct)} label={t('machine.gpuUse')} />}
           </div>
-        )}
-        {g.tempC != null && (
           <div>
-            <dt>{t('machine.temp')}</dt>
-            <dd className="num">{fresh ? `${Math.round(g.tempC)} °C` : '—'}</dd>
-            <span className="figure-row__sub">{tempAlert != null ? t('chart.alertAt', { v: `${tempAlert} °C` }) : t('machine.noAlertSet')}</span>
+            <dt>{t('machine.vram')}</dt>
+            <dd className="num">{fresh ? pct(vram) : '—'}</dd>
+            {fresh && (
+              <>
+                <Bar value={vram} level={shared(g) ? undefined : levelOf(ths, 'gpuMem', idx, vram)} label={t('machine.vram')} />
+                <span className="figure-row__sub">{t('machine.ofTotal', { used: fmt.bytes(g.vramUsed), total: fmt.bytes(g.vramTotal) })}</span>
+              </>
+            )}
           </div>
-        )}
-        {g.powerW != null && (
-          <div>
-            <dt>{t('machine.power.w')}</dt>
-            <dd className="num">{fresh ? `${Math.round(g.powerW)} W` : '—'}</dd>
-          </div>
-        )}
-      </dl>
+          {shared(g) && (
+            <div>
+              <dt>{t('machine.gtt')}</dt>
+              <dd className="num">{fresh ? pct(gtt) : '—'}</dd>
+              {fresh && (
+                <>
+                  <Bar value={gtt} label={t('machine.gtt')} />
+                  <span className="figure-row__sub">{t('machine.ofTotal', { used: fmt.bytes(g.gttUsed), total: fmt.bytes(g.gttTotal) })}</span>
+                </>
+              )}
+            </div>
+          )}
+          {g.tempC != null && (
+            <div>
+              <dt>{t('machine.temp')}</dt>
+              <dd className="num">{fresh ? `${Math.round(g.tempC)} °C` : '—'}</dd>
+              <span className="figure-row__sub">{tempAlert != null ? t('chart.alertAt', { v: `${tempAlert} °C` }) : t('machine.noAlertSet')}</span>
+            </div>
+          )}
+          {g.powerW != null && (
+            <div>
+              <dt>{t('machine.power.w')}</dt>
+              <dd className="num">{fresh ? `${Math.round(g.powerW)} W` : '—'}</dd>
+            </div>
+          )}
+        </dl>
+      )}
       <div className="chart-grid chart-grid--2">{cards ?? [0, 1].map((i) => <Skeleton key={i} h={180} r={8} />)}</div>
     </section>
   )
@@ -697,53 +745,54 @@ function Overview({ m }: { m: Machine }) {
         </section>
       )}
 
-      <dl className="figure-row figure-row--meters">
-        <div>
-          <dt>CPU</dt>
-          <dd className="num">{live ? pct(m.cpu.pct) : '—'}</dd>
-          <Bar value={live ? m.cpu.pct : null} level={levelOf(ths, 'cpu', null, m.cpu.pct)} label="CPU" />
-          <span className="figure-row__sub">
-            {m.cpu.load1 != null && live ? `${t('machine.load', { v: m.cpu.load1.toFixed(2) })} · ` : ''}
-            {t('machine.coresN', { n: m.cpu.cores })}
-          </span>
-        </div>
-        <div>
-          <dt>{t('machine.memory')}</dt>
-          <dd className="num">{live ? pct(m.mem.pct) : '—'}</dd>
-          <Bar value={live ? m.mem.pct : null} level={levelOf(ths, 'mem', null, m.mem.pct)} label={t('machine.memory')} />
-          <span className="figure-row__sub">
-            {t('machine.ofTotal', {
-              used: fmt.bytes(m.mem.usedBytes),
-              total: fmt.bytes(m.mem.totalBytes),
-            })}
-          </span>
-        </div>
-        {m.swap.totalBytes > 0 && (
+      {live && (
+        <dl className="figure-row figure-row--meters">
           <div>
-            <dt>Swap</dt>
-            <dd className="num">{live ? pct(m.swap.pct) : '—'}</dd>
-            <Bar value={live ? m.swap.pct : null} level={levelOf(ths, 'swap', null, m.swap.pct)} label="Swap" />
+            <dt>CPU</dt>
+            <dd className="num">{pct(m.cpu.pct)}</dd>
+            <Bar value={m.cpu.pct} level={levelOf(ths, 'cpu', null, m.cpu.pct)} label="CPU" />
+            <span className="figure-row__sub">
+              {m.cpu.load1 != null ? `${t('machine.load', { v: m.cpu.load1.toFixed(2) })} · ` : ''}
+              {t('machine.coresN', { n: m.cpu.cores })}
+            </span>
+          </div>
+          <div>
+            <dt>{t('machine.memory')}</dt>
+            <dd className="num">{pct(m.mem.pct)}</dd>
+            <Bar value={m.mem.pct} level={levelOf(ths, 'mem', null, m.mem.pct)} label={t('machine.memory')} />
             <span className="figure-row__sub">
               {t('machine.ofTotal', {
-                used: fmt.bytes(m.swap.usedBytes),
-                total: fmt.bytes(m.swap.totalBytes),
+                used: fmt.bytes(m.mem.usedBytes),
+                total: fmt.bytes(m.mem.totalBytes),
               })}
             </span>
           </div>
-        )}
-        <div>
-          <dt>{t('machine.cpuTemp')}</dt>
-          <dd className="num">{live && m.cpu.tempC != null ? deg(m.cpu.tempC) : '—'}</dd>
-          <span className="figure-row__sub">
-            {alertAt(ths, 'cpuTemp') != null ? t('chart.alertAt', { v: deg(alertAt(ths, 'cpuTemp')!) }) : t('machine.noAlertSet')}
-          </span>
-        </div>
-        <div>
-          <dt>{t('machine.network')}</dt>
-          <dd className="num">{live ? fmt.rate(m.net.rxBps) : '—'}</dd>
-          <span className="figure-row__sub">{live ? t('machine.netInOut', { out: fmt.rate(m.net.txBps) }) : ''}</span>
-        </div>
-      </dl>
+          {m.swap.totalBytes > 0 && (
+            <div>
+              <dt>Swap</dt>
+              <dd className="num">{pct(m.swap.pct)}</dd>
+              <Bar value={m.swap.pct} level={levelOf(ths, 'swap', null, m.swap.pct)} label="Swap" />
+              <span className="figure-row__sub">
+                {t('machine.ofTotal', {
+                  used: fmt.bytes(m.swap.usedBytes),
+                  total: fmt.bytes(m.swap.totalBytes),
+                })}
+              </span>
+            </div>
+          )}
+          <div>
+            <dt>{t('machine.cpuTemp')}</dt>
+            <dd className="num">{m.cpu.tempC != null ? deg(m.cpu.tempC) : '—'}</dd>
+            <span className="figure-row__sub">
+              {alertAt(ths, 'cpuTemp') != null ? t('chart.alertAt', { v: deg(alertAt(ths, 'cpuTemp')!) }) : t('machine.noAlertSet')}
+            </span>
+          </div>
+          <div>
+            <dt>{t('machine.network')}</dt>
+            <dd className="num">{t('machine.netInOut', { in: fmt.rate(m.net.rxBps), out: fmt.rate(m.net.txBps) })}</dd>
+          </div>
+        </dl>
+      )}
 
       <section className="machine-charts" aria-labelledby="hist-title">
         <div className="row" style={{ marginBottom: 'var(--s-3)' }}>
@@ -772,6 +821,9 @@ function Overview({ m }: { m: Machine }) {
             chartCards(charts)
           )}
         </div>
+        {series.data && chartCards(charts).length === 0 && m.gpus.every((g) => chartCards(gpuCharts(g)).length === 0) && (
+          <EmptyState icon={<Server />} title={t('machine.noHistory')} body={t('machine.noHistoryBody')} />
+        )}
         {m.gpus.map((g) => (
           <GpuBlock key={g.index} m={m} g={g} live={live} ths={ths} cards={series.data ? chartCards(gpuCharts(g)) : null} />
         ))}
@@ -892,6 +944,8 @@ export function ContainerDetail({ id }: { id: string }) {
   const q = useQuery<Container>(`/containers/${encodeURIComponent(id)}`)
   const run = useContainerActions()
   const c = q.data
+  const upd = useQuery<UpdateItem[]>('/updates').data?.find((u) => u.containerId === id)
+  const updLine = useStateLine()
   const back = (
     <Link to="/containers" className="back-link">
       <ArrowLeft /> {t('nav.containers')}
@@ -945,16 +999,36 @@ export function ContainerDetail({ id }: { id: string }) {
           )
         }
       />
-      <div className="kpis">
-        <Kpi label="CPU" value={c.cpuPct == null ? '—' : `${c.cpuPct.toFixed(1)} %`} />
-        <Kpi label="RAM" value={fmt.bytes(c.memBytes)} sub={c.memLimitBytes ? `${t('container.limit')} ${fmt.bytes(c.memLimitBytes)}` : undefined} />
-        <Kpi label={t('container.net')} value={`↓ ${fmt.rate(c.netRxBps)}`} sub={`↑ ${fmt.rate(c.netTxBps)}`} />
-        <Kpi
-          label={t('container.restarts')}
-          value={String(c.restartCount)}
-          sub={c.startedAt ? t('container.startedAt', { when: fmt.rel(c.startedAt) }) : undefined}
-        />
-      </div>
+      <dl className="figure-row">
+        <div>
+          <dt>CPU</dt>
+          <dd className="num">{fmt.pct(c.cpuPct, 1)}</dd>
+        </div>
+        <div>
+          <dt>RAM</dt>
+          <dd className="num">{fmt.bytes(c.memBytes)}</dd>
+          {c.memLimitBytes ? <span className="figure-row__sub">{`${t('container.limit')} ${fmt.bytes(c.memLimitBytes)}`}</span> : null}
+        </div>
+        <div>
+          <dt>{t('container.net')}</dt>
+          <dd className="num">↓ {fmt.rate(c.netRxBps)}</dd>
+          <span className="figure-row__sub">↑ {fmt.rate(c.netTxBps)}</span>
+        </div>
+        <div>
+          <dt>{t('container.restarts')}</dt>
+          <dd className="num">{c.restartCount}</dd>
+          {c.startedAt && <span className="figure-row__sub">{t('container.startedAt', { when: fmt.rel(c.startedAt) })}</span>}
+        </div>
+      </dl>
+      {upd && (upd.available || upd.state === 'failed' || upd.state === 'error') && (
+        <div className="explain" data-status={upd.state === 'failed' || upd.state === 'error' ? 'down' : undefined}>
+          {upd.state === 'failed' || upd.state === 'error' ? <AlertTriangle /> : <ArrowUpCircle />}
+          <div>
+            {upd.available && upd.state !== 'available' && `${t('upd.line.available', { tag: upd.available.tag })} · `}
+            {updLine(upd)} · <Link to={`/containers/${encodeURIComponent(c.id)}/update`}>{t('upd.openUpdate')}</Link>
+          </div>
+        </div>
+      )}
       <div
         className="row faint"
         style={{
@@ -1200,7 +1274,7 @@ function UnitList({ m }: { m: Machine }) {
                   <span className="state-cell" data-status={UNIT_STATUS[u.activeState]}>
                     <StatusDot status={UNIT_STATUS[u.activeState]} />
                     <span className="state-cell__word">
-                      {u.activeState} <span className="faint">({u.subState})</span>
+                      {t(`unit.state.${u.activeState}` as Key)} <span className="faint mono">{u.subState}</span>
                     </span>
                   </span>
                   {u.since && <span className="cell-reason">{fmt.rel(u.since)}</span>}
@@ -1323,6 +1397,8 @@ function DiskPanel({ d, range }: { d: SmartDisk; range: Range }) {
   const kind = d.type === 'nvme' ? 'NVMe' : d.type === 'mmc' ? 'eMMC' : d.rotationRpm ? `HDD ${d.rotationRpm} rpm` : 'SSD'
   const bad = d.status === 'down' || d.status === 'degraded'
   const c = d.counters
+  // smartctl names the test in English («Short offline», «Extended self-test»).
+  const testType = (type: string) => (/^short/i.test(type) ? t('smart.test.short') : /^extended/i.test(type) ? t('smart.test.extended') : type)
   const life =
     c.percentUsed != null
       ? {
@@ -1392,7 +1468,7 @@ function DiskPanel({ d, range }: { d: SmartDisk; range: Range }) {
           <Fig
             label={t('smart.selfTest')}
             value={d.selfTest ? (d.selfTest.passed ? t('smart.passed') : d.selfTest.result) : '—'}
-            sub={d.selfTest ? `${d.selfTest.type}${d.selfTest.hours != null ? ` · ${fmt.int(d.selfTest.hours)} h` : ''}` : undefined}
+            sub={d.selfTest ? `${testType(d.selfTest.type)}${d.selfTest.hours != null ? ` · ${fmt.int(d.selfTest.hours)} h` : ''}` : undefined}
           />
         </dl>
         {counters.length > 0 && (
@@ -1504,6 +1580,9 @@ function Thresholds({ m }: { m: Machine }) {
     }
   }
   const unit = (metric: string) => (/temp/i.test(metric) ? '°C' : '%')
+  // A GPU target is its index: only worth naming when there is more than one.
+  const targetOf = (th: Threshold) =>
+    !th.target ? '' : th.metric.startsWith('gpu') ? (m.gpus.length > 1 ? (m.gpus.find((g) => String(g.index) === th.target)?.name ?? th.target) : '') : th.target
   return (
     <>
       <p
@@ -1529,11 +1608,15 @@ function Thresholds({ m }: { m: Machine }) {
             </tr>
           </thead>
           <tbody>
-            {draft.map((th, i) => (
+            {draft.map((th, i) => {
+              const target = targetOf(th)
+              const sev = th.severity === 'critical' ? t('threshold.critical') : t('threshold.warning')
+              const what = `${t(`metric.${th.metric}` as Key)}${target ? ` ${target}` : ''} (${sev})`
+              return (
               <tr key={th.id}>
                 <td>
                   {t(`metric.${th.metric}` as Key)}
-                  {th.target && <span className="faint mono"> {th.target}</span>}
+                  {target && <span className="faint mono"> {target}</span>}
                 </td>
                 <td>
                   <span className="row">
@@ -1542,7 +1625,7 @@ function Thresholds({ m }: { m: Machine }) {
                       type="number"
                       style={{ width: 80 }}
                       disabled={!isAdmin}
-                      aria-label={t('threshold.above')}
+                      aria-label={`${what}: ${t('threshold.above')}`}
                       value={th.above}
                       onChange={(e) => set(i, { above: Number(e.target.value) })}
                     />
@@ -1557,22 +1640,23 @@ function Thresholds({ m }: { m: Machine }) {
                       min={1}
                       style={{ width: 72 }}
                       disabled={!isAdmin}
-                      aria-label={t('threshold.window')}
+                      aria-label={`${what}: ${t('threshold.window')}`}
                       value={th.window}
                       onChange={(e) => set(i, { window: Number(e.target.value) })}
                     />
                     <span className="faint">min</span>
                   </span>
                 </td>
-                <td>{th.severity === 'critical' ? t('threshold.critical') : t('threshold.warning')}</td>
+                <td>{sev}</td>
                 <td>
                   <StatusBadge status={th.status} />
                 </td>
                 <td>
-                  <Switch checked={th.enabled} disabled={!isAdmin} onChange={(v) => set(i, { enabled: v })} label={t('threshold.on')} />
+                  <Switch checked={th.enabled} disabled={!isAdmin} onChange={(v) => set(i, { enabled: v })} label={`${what}: ${t('threshold.on')}`} />
                 </td>
               </tr>
-            ))}
+              )
+            })}
           </tbody>
         </table>
       </div>

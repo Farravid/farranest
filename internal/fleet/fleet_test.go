@@ -376,6 +376,9 @@ func TestContainersIncorporatedAndUndoRemembered(t *testing.T) {
 	if !byName["speedtest"].Paused || byName["jellyfin"].Paused {
 		t.Fatal("a container already stopped when found starts paused; a running one does not")
 	}
+	if n := byName["jellyfin"].Name; n != "jellyfin" {
+		t.Fatalf("container monitor name %q: the UI shows the type, the name carries no suffix", n)
+	}
 	if p := byName["jellyfin"].ParentIDs; len(p) != 1 || p[0] != f.ms[id].monitorID {
 		t.Fatalf("container monitor must depend on the machine: %v", p)
 	}
@@ -425,5 +428,29 @@ func TestEnrollCommandRefusesPipeOverHTTP(t *testing.T) {
 	e, _ = f.Enroll(context.Background(), "sam", "https://farranest.home.arpa")
 	if e.Insecure || !strings.Contains(e.Commands.Linux, "| sudo sh -s --") {
 		t.Fatalf("https:// enrollment: insecure=%v linux=%q", e.Insecure, e.Commands.Linux)
+	}
+}
+
+// The list colours its meters with the machine's own thresholds, the same the
+// detail page uses, so each machine in /machines carries them.
+func TestMachineViewCarriesItsThresholds(t *testing.T) {
+	f, _ := newFleet(t)
+	ctx := context.Background()
+	f.ensureLocal(ctx)
+	id := f.LocalID()
+	f.ensureThresholds(ctx, id, []agentproto.Disk{{Mount: "/srv", TotalBytes: 8 << 40}}, nil, false)
+	var found bool
+	for _, m := range f.Machines() {
+		if m.ID != id {
+			continue
+		}
+		for _, th := range m.Thresholds {
+			if th.Metric == "disk" && th.Target != nil && *th.Target == "/srv" && th.Above == 90 && th.Severity == "warning" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("/machines must carry the disk thresholds")
 	}
 }

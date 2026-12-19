@@ -1,5 +1,7 @@
 import { Copy, ExternalLink } from 'lucide-react'
 import { useState } from 'react'
+import { useQuery } from '../api/store'
+import type { Settings } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { Segmented } from '../components/ui'
 import { useI18n } from '../i18n'
@@ -7,14 +9,19 @@ import { Link } from '../lib/router'
 import { useSession } from '../session'
 import { Row, SectionHead } from './settingsKit'
 
-const mcpUrl = () => new URL('api/v1/mcp', window.location.href.split('#')[0]).toString()
-const specUrl = () => new URL('api/v1/openapi.json', window.location.href.split('#')[0]).toString()
+// The Farranest address from Alerts, when set: an agent on another machine cannot use 127.0.0.1.
+function useBase() {
+  const pub = useQuery<Settings>('/settings').data?.general.publicUrl
+  return pub ? pub.replace(/\/*$/, '/') : window.location.href.split('#')[0]
+}
+const mcpUrl = (base: string) => new URL('api/v1/mcp', base).toString()
+const specUrl = (base: string) => new URL('api/v1/openapi.json', base).toString()
 
 type Client = 'generic' | 'claude' | 'n8n'
 
 /** MCP client configuration for a token (or a placeholder when none is at hand). */
-export function mcpSnippet(client: Client, token = 'farranest_…') {
-  const url = mcpUrl()
+export function mcpSnippet(client: Client, base: string, token = 'farranest_…') {
+  const url = mcpUrl(base)
   if (client === 'claude') return `claude mcp add --transport http farranest ${url} \\\n  --header "Authorization: Bearer ${token}"`
   if (client === 'n8n')
     return `MCP Client Tool node
@@ -30,7 +37,7 @@ export function McpSnippets({ token }: { token?: string }) {
   const { t } = useI18n()
   const { toast } = useFeedback()
   const [client, setClient] = useState<Client>('generic')
-  const text = mcpSnippet(client, token)
+  const text = mcpSnippet(client, useBase(), token)
   return (
     <div className="stack" style={{ gap: 'var(--s-2)' }}>
       <Segmented<Client>
@@ -65,13 +72,14 @@ export function ApiAndMcp() {
   const { t } = useI18n()
   const { toast } = useFeedback()
   const { isAdmin } = useSession()
+  const base = useBase()
   const copy = async (text: string) => {
     await navigator.clipboard?.writeText(text)
     toast({ text: t('action.copied') })
   }
   const rows: { label: string; hint: string; url: string; open?: boolean }[] = [
-    { label: t('mcp.url'), hint: t('set.mcpUrlHint'), url: mcpUrl() },
-    { label: t('set.openapiUrl'), hint: t('set.openapiUrlHint'), url: specUrl(), open: true },
+    { label: t('mcp.url'), hint: t('set.mcpUrlHint'), url: mcpUrl(base) },
+    { label: t('set.openapiUrl'), hint: t('set.openapiUrlHint'), url: specUrl(base), open: true },
   ]
   return (
     <>

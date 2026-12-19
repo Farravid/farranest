@@ -363,7 +363,37 @@ const JOB_STATUS: Partial<Record<Status, Key>> = {
   paused: 'status.paused',
 }
 
-/** Duration of each run as a bar; failures carry the colour. */
+/** A bar of the duration chart: one run, or one day when there are more runs than room for bars. */
+interface RunBar {
+  at: number
+  v: number
+  status: string
+  run?: JobRun
+  day?: { n: number; failed: number; max: number }
+}
+
+function dayBars(runs: JobRun[]): RunBar[] {
+  const days = new Map<number, JobRun[]>()
+  for (const r of runs) {
+    const d = new Date(r.start)
+    d.setHours(0, 0, 0, 0)
+    const k = d.getTime()
+    if (!days.has(k)) days.set(k, [])
+    days.get(k)!.push(r)
+  }
+  return [...days].map(([k, rs]) => {
+    const ds = rs.map(took).filter((d): d is number => d != null).sort((x, y) => x - y)
+    const worst = rs.reduce((w, r) => (RANK[r.result] > RANK[w.result] ? r : w))
+    return {
+      at: k + DAY / 2,
+      v: ds.length ? ds[Math.floor(ds.length / 2)] : 0,
+      status: CELL[worst.result],
+      day: { n: rs.length, failed: rs.filter((r) => r.result === 'failed').length, max: ds.length ? ds[ds.length - 1] : 0 },
+    }
+  })
+}
+
+/** Duration of each run as a bar; failures carry the colour. With more runs than room, one bar per day: median, a whisker to the longest. */
 function RunBars({ runs, from, height = 180 }: { runs: JobRun[]; from: number; height?: number }) {
   const { t, fmt } = useI18n()
   const [idx, setIdx] = useState<number | null>(null)
@@ -383,34 +413,41 @@ function RunBars({ runs, from, height = 180 }: { runs: JobRun[]; from: number; h
   const T = 8
   const w = Math.max(0, width - L - 8)
   const h = height - T - B
-  const ds = runs.map((r) => took(r) ?? 0)
-  const top = niceDur(Math.max(60_000, ...ds) * 1.05)
   // Bars sit at their time, so a day the job didn't run is a visible gap.
   const to = Date.now()
   const span = Math.max(1, to - from)
   const xAt = (t: number) => L + ((t - from) / span) * w
+  const bars: RunBar[] =
+    runs.length > w / 4
+      ? dayBars(runs)
+      : runs.map((r) => ({ at: r.start, v: took(r) ?? (r.result === 'running' ? Date.now() - r.start : 0), status: CELL[r.result], run: r }))
+  const top = niceDur(Math.max(1000, ...bars.map((b) => b.day?.max ?? b.v)) * 1.05)
   let gap = Infinity
-  for (let i = 1; i < runs.length; i++) gap = Math.min(gap, runs[i].start - runs[i - 1].start)
+  for (let i = 1; i < bars.length; i++) gap = Math.min(gap, bars[i].at - bars[i - 1].at)
   const slot = Number.isFinite(gap) ? (Math.max(gap, span / 400) / span) * w : w
   const bw = Math.max(2, Math.min(18, slot * 0.7))
   const nearest = (px: number) => {
     let best = -1
     let bd = Infinity
-    runs.forEach((r, i) => {
-      const d = Math.abs(xAt(r.start) - px)
+    bars.forEach((b, i) => {
+      const d = Math.abs(xAt(b.at) - px)
       if (d < bd) [best, bd] = [i, d]
     })
     return bd <= Math.max(slot, 8) ? best : -1
   }
   const y = (v: number) => T + h - (Math.min(v, top) / top) * h
-  const r = idx != null ? runs[idx] : null
+  const cur = idx != null ? bars[idx] : null
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     e.preventDefault()
-    setIdx((i) => Math.max(0, Math.min(runs.length - 1, (i ?? runs.length - 1) + (e.key === 'ArrowRight' ? 1 : -1))))
+    setIdx((i) => Math.max(0, Math.min(bars.length - 1, (i ?? bars.length - 1) + (e.key === 'ArrowRight' ? 1 : -1))))
   }
-  const label = (r: JobRun) =>
-    `${fmt.dateTime(r.start)}: ${t(`bk.result.${r.result}` as Key)}${took(r) != null ? `, ${fmt.dur(took(r)!)}` : ''}${r.restic && r.restic.snapshots > 0 ? `, ${t('bk.added', { b: fmt.bytes(r.restic.addedBytes) })}` : ''}`
+  const label = (b: RunBar) => {
+    if (b.day)
+      return [fmt.day(b.at), t('bk.dayRuns', { n: b.day.n }), t('bk.dayDur', { d: fmt.dur(b.v), max: fmt.dur(b.day.max) }), b.day.failed ? t('bk.dayFailed', { n: b.day.failed }) : ''].filter(Boolean).join(', ')
+    const r = b.run!
+    return `${fmt.dateTime(r.start)}: ${t(`bk.result.${r.result}` as Key)}${took(r) != null ? `, ${fmt.dur(took(r)!)}` : ''}${r.restic && r.restic.snapshots > 0 ? `, ${t('bk.added', { b: fmt.bytes(r.restic.addedBytes) })}` : ''}`
+  }
   return (
     <div className="chart" ref={setRef} tabIndex={0} role="group" aria-label={t('bk.durationChart')} onKeyDown={onKey} onBlur={() => setIdx(null)}>
       {width > 0 && (
@@ -440,44 +477,49 @@ function RunBars({ runs, from, height = 180 }: { runs: JobRun[]; from: number; h
               </text>
             ))}
           </g>
-          {runs.map((r, i) => {
-            const d = took(r)
+          {bars.map((b, i) => {
             // A failure with no duration still shows, as a short bar.
-            const v = d ?? (r.result === 'running' ? Date.now() - r.start : top * 0.04)
+            const v = Math.max(b.v || (b.status === 'down' ? top * 0.04 : 0), top * 0.02)
+            const x = Math.min(L + w - bw, Math.max(L, xAt(b.at) - bw / 2))
             return (
-              <rect
-                key={r.id}
-                className="rbar"
-                data-status={CELL[r.result]}
-                data-active={idx === i || undefined}
-                x={Math.min(L + w - bw, Math.max(L, xAt(r.start) - bw / 2))}
-                y={y(Math.max(v, top * 0.02))}
-                width={bw}
-                height={T + h - y(Math.max(v, top * 0.02))}
-                rx={2}
-              />
+              <g key={b.run?.id ?? b.at}>
+                {b.day && b.day.max > b.v && <line className="rbar__whisker" x1={x + bw / 2} x2={x + bw / 2} y1={y(b.day.max)} y2={y(v)} />}
+                <rect className="rbar" data-status={b.status} data-active={idx === i || undefined} x={x} y={y(v)} width={bw} height={T + h - y(v)} rx={2} />
+              </g>
             )
           })}
         </svg>
       )}
-      {r && (
-        <div className="tooltip" style={{ left: Math.max(0, Math.min(xAt(r.start) - 80, width - 220)), top: 0 }}>
-          <strong>{t(`bk.result.${r.result}` as Key)}</strong>
-          <div className="faint">{fmt.dateTime(r.start)}</div>
-          {took(r) != null && <div>{t('bk.took', { d: fmt.dur(took(r)!) })}</div>}
-          {r.restic && r.restic.snapshots > 0 && <div>{t('bk.added', { b: fmt.bytes(r.restic.addedBytes) })}</div>}
+      {cur && (
+        <div className="tooltip" style={{ left: Math.max(0, Math.min(xAt(cur.at) - 80, width - 220)), top: 0 }}>
+          {cur.day ? (
+            <>
+              <strong>{fmt.day(cur.at)}</strong>
+              <div className="faint">{t('bk.dayRuns', { n: cur.day.n })}</div>
+              <div>{t('bk.dayDur', { d: fmt.dur(cur.v), max: fmt.dur(cur.day.max) })}</div>
+              {cur.day.failed > 0 && <div>{t('bk.dayFailed', { n: cur.day.failed })}</div>}
+            </>
+          ) : (
+            <>
+              <strong>{t(`bk.result.${cur.run!.result}` as Key)}</strong>
+              <div className="faint">{fmt.dateTime(cur.run!.start)}</div>
+              {took(cur.run!) != null && <div>{t('bk.took', { d: fmt.dur(took(cur.run!)!) })}</div>}
+              {cur.run!.restic && cur.run!.restic.snapshots > 0 && <div>{t('bk.added', { b: fmt.bytes(cur.run!.restic.addedBytes) })}</div>}
+            </>
+          )}
         </div>
       )}
       <span className="sr-only" aria-live="polite">
-        {r ? label(r) : ''}
+        {cur ? label(cur) : ''}
       </span>
     </div>
   )
 }
 
+/** Top of the duration axis: a value whose half fmt.dur also writes exactly (no «2 min» for 2.5 min). */
 function niceDur(ms: number) {
-  const steps = [60_000, 300_000, 600_000, 1_800_000, 3_600_000, 7_200_000, 14_400_000, 28_800_000, 86_400_000]
-  return steps.find((s) => s >= ms) ?? Math.ceil(ms / 86_400_000) * 86_400_000
+  const steps = [2_000, 4_000, 10_000, 20_000, 30_000, 60_000, 120_000, 240_000, 600_000, 1_200_000, 1_800_000, 3_600_000, 7_200_000, 14_400_000, 28_800_000, 86_400_000]
+  return steps.find((s) => s >= ms) ?? Math.ceil(ms / 172_800_000) * 172_800_000
 }
 
 type JobRange = '30d' | '90d' | '1y'

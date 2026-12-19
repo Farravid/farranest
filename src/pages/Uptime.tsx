@@ -168,6 +168,7 @@ export function MonitorDetail({ id }: { id: number }) {
   const problem = m.status === 'down' || m.status === 'degraded'
   const certDays =
     m.certExpiresAt && (m.type === 'http' || m.type === 'tls') ? Math.max(0, Math.round((new Date(m.certExpiresAt).getTime() - Date.now()) / 86400000)) : null
+  const lastSignal = (beats.data ?? []).filter((b) => b.status === 'up').reduce<number | null>((a, b) => Math.max(a ?? 0, new Date(b.t).getTime()), null)
   const copy = async (text: string) => {
     await navigator.clipboard?.writeText(text)
     toast({ text: t('action.copied') })
@@ -221,9 +222,11 @@ export function MonitorDetail({ id }: { id: number }) {
             </button>
           ) : (
             <>
-              <button className="btn" onClick={actions.check}>
-                <RefreshCw /> {t('monitor.checkNow')}
-              </button>
+              {m.type !== 'push' && (
+                <button className="btn" onClick={actions.check}>
+                  <RefreshCw /> {t('monitor.checkNow')}
+                </button>
+              )}
               <Link to={`/monitors/${m.id}/edit`} className="btn">
                 <Pencil /> {t('action.edit')}
               </Link>
@@ -293,10 +296,23 @@ export function MonitorDetail({ id }: { id: number }) {
       )}
 
       <dl className="figure-row">
-        <div>
-          <dt>{t('monitor.kpi.current')}</dt>
-          <dd className="num">{m.latencyMs == null ? '—' : fmt.ms(m.latencyMs)}</dd>
-        </div>
+        {m.type === 'push' ? (
+          <>
+            <div>
+              <dt>{t('monitor.kpi.lastSignal')}</dt>
+              <dd className="num">{fmt.rel(lastSignal)}</dd>
+            </div>
+            <div>
+              <dt>{t('monitor.kpi.nextSignal')}</dt>
+              <dd className="num">{lastSignal ? fmt.rel(new Date(lastSignal).getTime() + m.interval * 1000) : '—'}</dd>
+            </div>
+          </>
+        ) : (
+          <div>
+            <dt>{t('monitor.kpi.current')}</dt>
+            <dd className="num">{m.latencyMs == null ? '—' : fmt.ms(m.latencyMs)}</dd>
+          </div>
+        )}
         <div>
           <dt>{t('monitor.kpi.uptime24')}</dt>
           <dd className="num">{fmt.pct(m.uptime24h)}</dd>
@@ -321,47 +337,49 @@ export function MonitorDetail({ id }: { id: number }) {
 
       <div className="detail-grid">
         <div className="stack" style={{ minWidth: 0 }}>
-          <section className="panel" aria-labelledby="lat-title">
-            <div className="panel__header" style={{ flexWrap: 'wrap' }}>
-              <h2 className="panel__title" id="lat-title">
-                {t('monitor.latency')}
-              </h2>
-              <span className="spacer" />
-              <Segmented
-                label={t('monitor.range')}
-                value={range}
-                onChange={setRange}
-                options={[
-                  { value: '24h', label: '24 h' },
-                  { value: '7d', label: t('range.7d') },
-                  { value: '30d', label: t('range.30d') },
-                  { value: '1y', label: t('range.1y') },
-                ]}
-              />
-            </div>
-            <div className="panel__body">
-              {hist.error ? (
-                <ErrorState error={hist.error} onRetry={hist.reload} />
-              ) : !hist.data ? (
-                <Skeleton h={220} r={8} />
-              ) : hist.data.points.every((p) => p.latency == null) ? (
-                <EmptyState
-                  icon={<Activity />}
-                  title={t('monitor.noLatencyTitle')}
-                  body={m.type === 'push' ? t('monitor.noLatencyPush') : t('monitor.noLatencyBody')}
+          {m.type !== 'push' && (
+            <section className="panel" aria-labelledby="lat-title">
+              <div className="panel__header" style={{ flexWrap: 'wrap' }}>
+                <h2 className="panel__title" id="lat-title">
+                  {t('monitor.latency')}
+                </h2>
+                <span className="spacer" />
+                <Segmented
+                  label={t('monitor.range')}
+                  value={range}
+                  onChange={setRange}
+                  options={[
+                    { value: '24h', label: '24 h' },
+                    { value: '7d', label: t('range.7d') },
+                    { value: '30d', label: t('range.30d') },
+                    { value: '1y', label: t('range.1y') },
+                  ]}
                 />
-              ) : (
-                <LatencyChart points={hist.data.points} range={range} />
-              )}
-              {hist.data && (
-                <p className="faint" style={{ fontSize: 'var(--text-xs)', marginTop: 8 }}>
-                  {t('monitor.resolution', {
-                    r: t(`res.${hist.data.resolution}`),
-                  })}
-                </p>
-              )}
-            </div>
-          </section>
+              </div>
+              <div className="panel__body">
+                {hist.error ? (
+                  <ErrorState error={hist.error} onRetry={hist.reload} />
+                ) : !hist.data ? (
+                  <Skeleton h={220} r={8} />
+                ) : hist.data.points.every((p) => p.latency == null) ? (
+                  <EmptyState
+                    icon={<Activity />}
+                    title={t('monitor.noLatencyTitle')}
+                    body={t('monitor.noLatencyBody')}
+                  />
+                ) : (
+                  <LatencyChart points={hist.data.points} range={range} />
+                )}
+                {hist.data && (
+                  <p className="faint" style={{ fontSize: 'var(--text-xs)', marginTop: 8 }}>
+                    {t('monitor.resolution', {
+                      r: t(`res.${hist.data.resolution}`),
+                    })}
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
           <section className="panel" aria-labelledby="beats-title">
             <div className="panel__header">
               <h2 className="panel__title" id="beats-title">
@@ -372,7 +390,15 @@ export function MonitorDetail({ id }: { id: number }) {
                 {t('monitor.lastN', { n: beats.data?.length ?? 0 })}
               </span>
             </div>
-            <div className="panel__body">{beats.data ? <HeartbeatBar beats={beats.data} large /> : <Skeleton h={36} />}</div>
+            <div className="panel__body">
+              {!beats.data ? (
+                <Skeleton h={36} />
+              ) : m.type === 'push' ? (
+                <HeartbeatBar beats={beats.data} count={beats.data.length} />
+              ) : (
+                <HeartbeatBar beats={beats.data} large />
+              )}
+            </div>
           </section>
           {parts.length > 0 && (
             <section className="panel" aria-labelledby="parts-title">
@@ -429,13 +455,17 @@ export function MonitorDetail({ id }: { id: number }) {
                     <dd>{fmt.dur((m.grace ?? 300) * 1000)}</dd>
                   </>
                 )}
-                <dt>{t('monitor.f.confirm')}</dt>
-                <dd>
-                  {t('monitor.confirmRule', {
-                    n: m.retries,
-                    s: m.retryInterval,
-                  })}
-                </dd>
+                {m.type !== 'push' && (
+                  <>
+                    <dt>{t('monitor.f.confirm')}</dt>
+                    <dd>
+                      {t('monitor.confirmRule', {
+                        n: m.retries,
+                        s: m.retryInterval,
+                      })}
+                    </dd>
+                  </>
+                )}
                 {m.type === 'http' && (
                   <>
                     <dt>{t('monitor.f.expected')}</dt>

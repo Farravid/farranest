@@ -500,7 +500,7 @@ func statusAnswer(tr teller, sum, svcs *chatResult) string {
 			}
 		}
 		if len(bad) > 0 {
-			out += "\n" + tr("What needs attention on Home:") + "\n" + strings.Join(bad, "\n")
+			out += "\n" + tr("What needs attention on Overview:") + "\n" + strings.Join(bad, "\n")
 		}
 	}
 	return out

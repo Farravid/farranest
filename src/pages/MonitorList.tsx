@@ -1,7 +1,7 @@
 import { Activity, Archive, ArchiveRestore, MoreHorizontal, Pause, Pencil, Play, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 import { useQuery } from '../api/store'
-import type { Heartbeat, Incident, Machine, Monitor, Service, Status } from '../api/types'
+import type { Heartbeat, Incident, Machine, Monitor, Service, Status, UptimeSummary } from '../api/types'
 import { HeartbeatBar } from '../components/charts'
 import { useAttention } from '../components/Shell'
 import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
@@ -117,6 +117,7 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
   const services = useQuery<Service[]>('/services')
   const machines = useQuery<Machine[]>('/machines')
   const incidents = useQuery<Incident[]>('/incidents')
+  const summary = useQuery<UptimeSummary>('/uptime/summary', 30000)
   const machineOf = (id?: number) => (id ? machines.data?.find((x) => x.id === id) : undefined)
 
   const archived = useMemo(() => (withArchived.data ?? []).filter((m) => m.archivedAt), [withArchived.data])
@@ -201,8 +202,7 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
     return [...out.values()].sort((a, b) => worst(a) - worst(b) || ungrouped(a) - ungrouped(b) || a.label.localeCompare(b.label))
   }, [visible, groupBy, machines.data, t]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const measured = rows.map((r) => r.m.uptime24h).filter((v): v is number => v != null)
-  const avg = measured.length ? measured.reduce((a, b) => a + b, 0) / measured.length : null
+  const avg = summary.data?.uptime24h ?? null
   const sub = active.data && (
     <span className="figures">
       <span>{t('monitors.fig.checks', { n: rows.length })}</span>
@@ -440,7 +440,7 @@ function MonitorRow({ r }: { r: MonitorRowData }) {
           {monitorLabel(m)}
         </Link>
         {reason && (
-          <span className="cell-reason" data-status={r.status}>
+          <span className="cell-reason" data-status={r.status} title={reason}>
             {reason}
           </span>
         )}

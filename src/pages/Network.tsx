@@ -343,7 +343,7 @@ export function DeviceDetail({ id }: { id: string }) {
               {t('device.unknownHelp')}
             </div>
             {isAdmin && (
-              <button className="btn btn--primary btn--sm" style={{ marginTop: 'var(--s-2)' }} onClick={markMine} disabled={busy} aria-busy={busy}>
+              <button className="btn btn--sm" style={{ marginTop: 'var(--s-2)' }} onClick={markMine} disabled={busy} aria-busy={busy}>
                 {t('device.mine')}
               </button>
             )}
@@ -376,13 +376,15 @@ export function DeviceDetail({ id }: { id: string }) {
                 {(fid) => <textarea id={fid} className="textarea" disabled={!isAdmin} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />}
               </Field>
             </div>
-            <div className="setting-row">
-              <div className="setting-row__text">
-                <strong>{t('device.knownLabel')}</strong>
-                <span>{t('device.knownHint')}</span>
+            {d.known && (
+              <div className="setting-row">
+                <div className="setting-row__text">
+                  <strong>{t('device.knownLabel')}</strong>
+                  <span>{t('device.knownHint')}</span>
+                </div>
+                <Switch checked={form.known} disabled={!isAdmin} onChange={(v) => setForm({ ...form, known: v })} label={t('device.knownLabel')} />
               </div>
-              <Switch checked={form.known} disabled={!isAdmin} onChange={(v) => setForm({ ...form, known: v })} label={t('device.knownLabel')} />
-            </div>
+            )}
             <div className="setting-row">
               <div className="setting-row__text">
                 <strong>{t('device.mutedLabel')}</strong>
@@ -392,7 +394,7 @@ export function DeviceDetail({ id }: { id: string }) {
             </div>
             {isAdmin && (
               <div className="panel__foot row" style={{ justifyContent: 'flex-end' }}>
-                <button className="btn btn--primary" disabled={busy || !dirty} aria-busy={busy}>
+                <button className={dirty ? 'btn btn--primary' : 'btn'} disabled={busy || !dirty} aria-busy={busy}>
                   {t('action.save')}
                 </button>
               </div>

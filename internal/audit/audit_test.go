@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -97,5 +98,32 @@ func TestActorKind(t *testing.T) {
 		if got := ActorKind(actor); got != want {
 			t.Errorf("ActorKind(%q) = %q, want %q", actor, got, want)
 		}
+	}
+}
+
+// The log reads newest first by time, even when rows were written out of order;
+// paging with before continues from that entry.
+func TestListOrdersByTime(t *testing.T) {
+	l := newLog(t)
+	ctx := context.Background()
+	now := time.Now()
+	for _, ago := range []time.Duration{3, 1, 4, 2} {
+		l.DB.ExecContext(ctx, `INSERT INTO audit(at,actor,actor_kind,action,target,summary) VALUES(?,?,?,?,?,?)`,
+			now.Add(-ago*time.Hour).UnixMilli(), "sam", "user", "x.do", "", fmt.Sprint(int(ago)))
+	}
+	got, err := l.List(ctx, 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, e := range got {
+		order = append(order, e.Summary)
+	}
+	if want := "[1 2 3 4]"; fmt.Sprint(order) != want {
+		t.Fatalf("order %v, want %s", order, want)
+	}
+	page, _ := l.List(ctx, 10, got[1].ID)
+	if len(page) != 2 || page[0].Summary != "3" {
+		t.Fatalf("page after %d: %v", got[1].ID, page)
 	}
 }

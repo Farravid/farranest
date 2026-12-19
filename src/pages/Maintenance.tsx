@@ -43,7 +43,8 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
     })
   }
 
-  const sorted = [...(windows.data ?? [])].sort((a, b) => Number(!!b.active) - Number(!!a.active) || a.startsAt.localeCompare(b.startsAt))
+  const startOf = (w: Window) => new Date(w.nextStartsAt ?? w.startsAt).getTime()
+  const sorted = [...(windows.data ?? [])].sort((a, b) => Number(!!b.active) - Number(!!a.active) || startOf(a) - startOf(b))
 
   const active = sorted.filter((w) => w.active).length
   return (
@@ -108,7 +109,7 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
                       {w.reason && <span className="cell-reason">{w.reason}</span>}
                     </td>
                     <td className="mono cell-when">
-                      {fmt.dateTime(w.startsAt)} → {fmt.time(w.endsAt)}
+                      {fmt.dateTime(w.nextStartsAt ?? w.startsAt)} → {fmt.time(w.nextEndsAt ?? w.endsAt)}
                       {w.recurrence !== 'none' && <span className="faint"> · {t(`maint.rec.${w.recurrence}`)}</span>}
                     </td>
                     <td className="hide-sm">

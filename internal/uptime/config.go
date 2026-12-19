@@ -259,37 +259,38 @@ type Window struct {
 	Reason     string    `json:"reason"`
 	Active     bool      `json:"active"`
 	CreatedBy  string    `json:"createdBy"`
+	// The run that covers now or, if none does, the next one (set by ListWindows).
+	NextStartsAt time.Time `json:"nextStartsAt"`
+	NextEndsAt   time.Time `json:"nextEndsAt"`
 }
 
 // ActiveAt reports whether the window covers now, following its recurrence.
 func (w Window) ActiveAt(now time.Time) bool {
+	start, _, ok := w.Occurrence(now)
+	return ok && !now.Before(start)
+}
+
+// Occurrence returns the run of the window that covers now or, if none does,
+// the next one. ok is false when no run is left (a one-off that has ended).
+func (w Window) Occurrence(now time.Time) (start, end time.Time, ok bool) {
 	dur := w.EndsAt.Sub(w.StartsAt)
-	if dur <= 0 || now.Before(w.StartsAt) {
-		return false
+	days := map[string]int{"daily": 1, "weekly": 7}[w.Recurrence]
+	if dur <= 0 {
+		return w.StartsAt, w.EndsAt, false
 	}
-	days := 0
-	switch w.Recurrence {
-	case "daily":
-		days = 1
-	case "weekly":
-		days = 7
-	default:
-		return now.Before(w.EndsAt)
+	if days == 0 || now.Before(w.StartsAt) {
+		return w.StartsAt, w.EndsAt, now.Before(w.EndsAt)
 	}
 	// Repeats keep the wall-clock time in now's zone (TZ): a window at 04:00
 	// stays at 04:00 after a DST change instead of moving to 05:00.
 	first := w.StartsAt.In(now.Location())
 	k := int(now.Sub(first) / (time.Duration(days) * 24 * time.Hour))
-	for _, n := range []int{k + 1, k, k - 1} {
-		if n < 0 {
-			continue
-		}
-		start := first.AddDate(0, 0, n*days)
-		if !now.Before(start) && now.Before(start.Add(dur)) {
-			return true
+	for n := max(k-1, 0); ; n++ {
+		start = first.AddDate(0, 0, n*days)
+		if now.Before(start.Add(dur)) {
+			return start, start.Add(dur), true
 		}
 	}
-	return false
 }
 
 func (w Window) Covers(id int64) bool {

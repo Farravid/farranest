@@ -122,7 +122,7 @@ func towerMetrics(off time.Time) func(t time.Time) (agentproto.Metrics, bool) {
 			CPU:   agentproto.CPU{Pct: f64(clamp(wave(t, 25, 15, 21, 0), 1, 100)), Cores: 24},
 			Mem:   agentproto.Mem{UsedBytes: 22 * gib, TotalBytes: 64 * gib},
 			Swap:  agentproto.Mem{UsedBytes: 1 * gib, TotalBytes: 16 * gib},
-			Disks: []agentproto.Disk{{Mount: "C:", UsedBytes: 1229 * gib, TotalBytes: 2048 * gib, Pct: 60}},
+			Disks: []agentproto.Disk{{Mount: "/", UsedBytes: 1229 * gib, TotalBytes: 2048 * gib, Pct: 60}},
 			Net:   agentproto.Net{RxBps: f64(6e6), TxBps: f64(4e5)},
 			GPUs: []agentproto.GPU{{Index: 0, Vendor: "nvidia", Name: "NVIDIA GeForce RTX 4080", BusyPct: f64(busy),
 				VRAMUsed: u64(uint64(clamp(busy/100*14, 1, 15.5) * gib)), VRAMTotal: u64(16 * gib), PowerW: f64(40 + busy*2.6), TempC: f64(38 + busy*0.35)}},
@@ -583,8 +583,12 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 		if err := f.BackfillMetrics(ctx, tower, now, towerMetrics(off)); err != nil {
 			return err
 		}
-		sam, _ := atlasMetrics(now)
-		sam.GPUs, sam.Disks = nil, []agentproto.Disk{{Mount: "/", UsedBytes: 210 * gib, TotalBytes: 512 * gib, Pct: 41}}
+		sam := agentproto.Metrics{At: now.UnixMilli(),
+			CPU:   agentproto.CPU{Pct: f64(12), Load1: f64(0.8), Cores: 8, TempC: f64(52)},
+			Mem:   agentproto.Mem{UsedBytes: 9 * gib, TotalBytes: 16 * gib, Pct: f64(56.25)},
+			Swap:  agentproto.Mem{TotalBytes: 4 * gib, Pct: f64(0)},
+			Disks: []agentproto.Disk{{Mount: "/", UsedBytes: 210 * gib, TotalBytes: 512 * gib, Pct: 41}},
+			Net:   agentproto.Net{RxBps: f64(2e5), TxBps: f64(5e4)}}
 		if _, err := f.PutDemoMachine(ctx, fleet.DemoMachine{Name: "sam-laptop", Hostname: "sam-laptop", OS: "linux", OSVersion: "Fedora 43", Chassis: "laptop", Arch: "amd64",
 			Power: "intermittent", Approval: "pending", AgentVersion: "0.2.0", Fingerprint: "SHA256:9cRzdemoanakT40", LastSeen: now.Add(-30 * time.Second), Latest: &sam}); err != nil {
 			return err

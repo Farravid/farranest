@@ -8,6 +8,7 @@ import { ErrorState, Field, Forbidden, PageHeader, Skeleton, Switch } from '../c
 import { useI18n, type Key } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
+import { monitorLabel } from './MonitorList'
 
 const TYPES: MonitorType[] = ['http', 'tcp', 'ping', 'dns', 'docker', 'tls', 'push']
 
@@ -382,7 +383,7 @@ export function MonitorPicker({ label, others, value, onChange }: { label: strin
         {list.map((o) => (
           <label key={o.id}>
             <input type="checkbox" checked={value.includes(o.id)} onChange={(e) => onChange(e.target.checked ? [...value, o.id] : value.filter((x) => x !== o.id))} />
-            <span className="truncate">{o.name}</span>
+            <span className="truncate">{monitorLabel(o)}</span>
             <span className="faint">{t(`monitors.type.${o.type}` as Key)}</span>
           </label>
         ))}

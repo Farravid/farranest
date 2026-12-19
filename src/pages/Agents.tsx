@@ -4,6 +4,7 @@ import { act, api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { AgentActivity, AgentActivityCounts, AgentAutonomy, AgentDetail, AgentMode, AgentModel, AgentSummary, AgentVersionDetail, AiConnection, PilotStatus } from '../api/types'
 import { useFeedback } from '../components/feedback'
+import { useDecisions } from '../components/Shell'
 import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton } from '../components/ui'
 import { useI18n, type T } from '../i18n'
 import { Link } from '../lib/router'
@@ -79,6 +80,7 @@ export function AgentsPage() {
   const q = useQuery<AgentSummary[]>('/agents')
   const pilot = useQuery<PilotStatus>('/pilot')
   const st = pilot.data
+  const decisions = useDecisions()
   const aiOn = (q.data ?? []).some((a) => a.model.enabled)
   return (
     <div className="page">
@@ -88,18 +90,18 @@ export function AgentsPage() {
           st ? (
             <Figs
               items={[
-                st.paused ? <span data-tone="maintenance">{t('pilot.paused')}</span> : t('pilot.active'),
+                st.paused ? <span data-tone="paused">{t('pilot.paused')}</span> : t('pilot.active'),
                 <>
-                  <strong className="num">{st.counts.today}</strong> {t('ax.fig.doneToday')}
+                  <strong className="num">{st.counts.today}</strong> {t('ax.fig.doneToday', { n: st.counts.today })}
                 </>,
-                st.counts.awaiting > 0 && (
+                decisions > 0 && (
                   <Link to="/">
-                    <strong className="num">{st.counts.awaiting}</strong> {t('ax.fig.awaiting')}
+                    <strong className="num">{decisions}</strong> {t('ax.fig.awaiting', { n: decisions })}
                   </Link>
                 ),
                 st.counts.failed > 0 && (
                   <span data-tone="down">
-                    <strong className="num">{st.counts.failed}</strong> {t('ax.fig.failedWeek')}
+                    <strong className="num">{st.counts.failed}</strong> {t('ax.fig.failedWeek', { n: st.counts.failed })}
                   </span>
                 ),
                 <Link to="/automation/activity">{t('ax.seeActivity')}</Link>,
@@ -579,7 +581,7 @@ export function AgentDetailPage({ id }: { id: string }) {
             <p className="faint" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
               {t('ag.promptIntro')}
             </p>
-            <Field label={t('ag.criterio')} hint={t('ag.criterioHint')}>
+            <Field label={t('ag.criterioField')} hint={t('ag.criterioHint')}>
               {(fid, h) => (
                 <textarea id={fid} aria-describedby={h} className="input mono tscript" value={c} onChange={(e) => setCriterio(e.target.value)} spellCheck={false} rows={16} readOnly={readOnly} maxLength={32 * 1024} />
               )}

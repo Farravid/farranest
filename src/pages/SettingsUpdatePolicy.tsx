@@ -11,6 +11,8 @@ import { Block, FormSkeleton, SaveFoot, SectionHead, UnitInput, same } from './s
 
 // Settings › Update policy.
 const DAYS = [1, 2, 3, 4, 5, 6, 7]
+const HHMM = '([01][0-9]|2[0-3]):[0-5][0-9]'
+const hhmm = new RegExp(`^${HHMM}$`)
 
 export function UpdatesSettingsSection() {
   const { t } = useI18n()
@@ -37,7 +39,7 @@ export function UpdatesSettingsSection() {
   const dirty = !!q.data && !same(d, q.data)
   const save = async (e?: FormEvent) => {
     e?.preventDefault()
-    const badWin = d.windows.find((w) => !/^\d{2}:\d{2}$/.test(w.from) || !/^\d{2}:\d{2}$/.test(w.to) || w.days.length === 0)
+    const badWin = d.windows.find((w) => !hhmm.test(w.from) || !hhmm.test(w.to) || w.days.length === 0)
     if (badWin) return setErr(t('updset.err.window'))
     if (d.git.url && !/^https?:\/\//.test(d.git.url)) return setErr(t('form.invalidUrl'))
     setErr('')
@@ -113,9 +115,9 @@ export function UpdatesSettingsSection() {
                 ))}
               </div>
               <span className="set-window__time">
-                <input type="time" className="input num" aria-label={t('updset.from')} value={w.from} onChange={(e) => setWin(i, { from: e.target.value })} />
+                <input className="input num" inputMode="numeric" pattern={HHMM} maxLength={5} placeholder="HH:MM" aria-label={t('updset.from')} value={w.from} onChange={(e) => setWin(i, { from: e.target.value })} />
                 <span className="faint">–</span>
-                <input type="time" className="input num" aria-label={t('updset.to')} value={w.to} onChange={(e) => setWin(i, { to: e.target.value })} />
+                <input className="input num" inputMode="numeric" pattern={HHMM} maxLength={5} placeholder="HH:MM" aria-label={t('updset.to')} value={w.to} onChange={(e) => setWin(i, { to: e.target.value })} />
               </span>
               <button type="button" className="icon-btn" aria-label={t('updset.removeWindow')} onClick={() => setD({ ...d, windows: d.windows.filter((_, k) => k !== i) })}>
                 <Trash2 />

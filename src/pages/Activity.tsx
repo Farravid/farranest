@@ -4,6 +4,7 @@ import { ApiError, api } from '../api/client'
 import { invalidate, onLiveEvent, useQuery } from '../api/store'
 import type { AgentSummary, AuditEntry, PilotAction, Run, Status, UpdateRun, UpdateRunState } from '../api/types'
 import { useFeedback } from '../components/feedback'
+import { useDecisions } from '../components/Shell'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
 import { actorName } from '../lib/actor'
@@ -27,7 +28,8 @@ interface Item {
   title: string
   link: string | null
   by: string
-  status: Status
+  /** Empty for a change in the audit log: it has no outcome to mark. */
+  status?: Status
   result: string
   action?: PilotAction
 }
@@ -115,7 +117,7 @@ function build(t: T, data: { pilot?: PilotAction[]; runs?: Run[]; updates?: Upda
       title: e.summary,
       link: null,
       by: actorName(e, t),
-      status: e.undoneAt ? 'paused' : 'up',
+      status: e.undoneAt ? 'paused' : undefined,
       result: e.undoneAt ? t('pilot.state.undone') : '',
     })
   }
@@ -180,7 +182,7 @@ function Row({ it, open, toggle }: { it: Item; open: boolean; toggle: () => void
         </time>
       </td>
       <td className="ax-name">
-        <StatusDot status={it.status} />
+        {it.status ? <StatusDot status={it.status} /> : <span className="ax-nodot" aria-hidden="true" />}
         {expandable ? (
           <button type="button" className="ax-expand truncate" aria-expanded={open} onClick={toggle}>
             <span className="truncate">{it.title}</span>
@@ -195,8 +197,14 @@ function Row({ it, open, toggle }: { it: Item; open: boolean; toggle: () => void
         )}
       </td>
       <td className="muted ax-nowrap ax-hide-sm">
-        <span className="ax-origin">{t(`ax.o.${it.origin}` as Key)}</span>
-        {it.by && it.by !== t(`ax.o.${it.origin}` as Key) && <span className="faint"> · {it.by}</span>}
+        {it.origin === 'person' && it.by ? (
+          <span className="ax-origin">{it.by}</span>
+        ) : (
+          <>
+            <span className="ax-origin">{t(`ax.o.${it.origin}` as Key)}</span>
+            {it.by && it.by !== t(`ax.o.${it.origin}` as Key) && <span className="faint"> · {it.by}</span>}
+          </>
+        )}
       </td>
       <td className="ax-nowrap" data-tone={it.status === 'down' ? 'down' : it.status === 'degraded' ? 'degraded' : undefined}>
         {it.result}
@@ -230,7 +238,7 @@ export function ActivityPage() {
   const today = startOfDay(Date.now())
   const doneToday = items.filter((i) => i.at >= today && i.origin !== 'person').length
   const failedWeek = items.filter((i) => i.at >= Date.now() - 7 * DAY && i.status === 'down').length
-  const awaiting = (pilot.data ?? []).filter((a) => a.state === 'awaiting').length
+  const awaiting = useDecisions()
   const days: [number, Item[]][] = []
   for (const it of page) {
     const d = startOfDay(it.at)
@@ -247,16 +255,16 @@ export function ActivityPage() {
             <Figs
               items={[
                 <>
-                  <strong className="num">{doneToday}</strong> {t('ax.fig.byItselfToday')}
+                  <strong className="num">{doneToday}</strong> {t('ax.fig.byItselfToday', { n: doneToday })}
                 </>,
                 failedWeek > 0 && (
                   <span data-tone="down">
-                    <strong className="num">{failedWeek}</strong> {t('ax.fig.failedWeek')}
+                    <strong className="num">{failedWeek}</strong> {t('ax.fig.failedWeek', { n: failedWeek })}
                   </span>
                 ),
                 awaiting > 0 && (
                   <Link to="/">
-                    <strong className="num">{awaiting}</strong> {t('ax.fig.awaiting')}
+                    <strong className="num">{awaiting}</strong> {t('ax.fig.awaiting', { n: awaiting })}
                   </Link>
                 ),
               ]}

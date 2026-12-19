@@ -28,6 +28,12 @@ const ICONS: Record<SectionId, LucideIcon> = {
  * incident explains. Incidents on a monitor count under Monitors; the rest (machine thresholds, disks) under
  * Infrastructure. The top bar shows the sum, so it always equals the two badges added up.
  */
+/** Decisions waiting for a person: the approvals in Overview › Waiting for you. Menu, Pilot and Activity count the same list. */
+export function useDecisions() {
+  const review = useQuery<ReviewItem[]>('/review', 30000)
+  return review.data?.filter((r) => r.kind === 'approval').length ?? 0
+}
+
 export function useAttention() {
   const incidents = useQuery<Incident[]>('/incidents', 30000)
   const monitors = useQuery<Monitor[]>('/monitors', 30000)
@@ -53,13 +59,12 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
   const [more, setMore] = useState(false)
   const [theme, setTheme] = useState(() => resolveTheme(getThemePref()))
   const attention = useAttention()
-  const review = useQuery<ReviewItem[]>('/review', 30000)
+  const decisions = useDecisions()
   const { data: pilot } = useQuery<PilotStatus>('/pilot')
   const chat = useChatStatus()
   const [announce, setAnnounce] = useState('')
   const section = sectionOf(path)
   const view = viewOf(section, path)
-  const decisions = review.data?.filter((r) => r.kind === 'approval').length ?? 0
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -123,8 +128,9 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
           </em>
         )}
         {s.id === 'automation' && pilot?.paused && (
-          <em className="nav__count nav__count--icon" aria-label={t('pilot.paused')} title={t('pilot.paused')}>
+          <em className="nav__count nav__count--icon" title={t('pilot.paused')}>
             <Pause size={12} aria-hidden="true" />
+            <span className="sr-only">{t('pilot.paused')}</span>
           </em>
         )}
       </Link>

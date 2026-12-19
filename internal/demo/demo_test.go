@@ -151,3 +151,17 @@ func TestDemoDiscoveredExists(t *testing.T) {
 		}
 	}
 }
+
+// tower runs Ubuntu: its disks are Linux mounts, not drive letters.
+func TestDemoTowerHasLinuxMounts(t *testing.T) {
+	off := time.Now()
+	m, ok := towerMetrics(off)(off.Add(-time.Minute))
+	if !ok || len(m.Disks) == 0 {
+		t.Fatal("tower reports no disks before switching off")
+	}
+	for _, d := range m.Disks {
+		if !strings.HasPrefix(d.Mount, "/") {
+			t.Errorf("mount %q is not a Linux path", d.Mount)
+		}
+	}
+}

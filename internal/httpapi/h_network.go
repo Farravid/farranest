@@ -20,7 +20,7 @@ func (s *Server) networkRoutes() []Route {
 		r("POST", "/network/scan", "Network", "networkScan", "Asks farranest-scanner for a sweep now", "admin").with(s.networkScan).io("", "Object"),
 		r("GET", "/settings/network", "Network", "networkSettingsGet", "Which subnets are swept and when to alert", "read").with(s.networkSettingsGet).io("", "NetworkSettings"),
 		r("PUT", "/settings/network", "Network", "networkSettingsPut", "Changes the network's subnets, interval and alerts", "admin").person().with(s.networkSettingsPut).io("NetworkSettings", "NetworkSettings"),
-		r("GET", "/widgets/devices", "Widgets", "widgetDevices", "Network summary for Home: totals and new devices", "read").with(s.widgetDevices).io("", "DevicesWidget"),
+		r("GET", "/widgets/devices", "Widgets", "widgetDevices", "Network summary for Overview: totals and new devices", "read").with(s.widgetDevices).io("", "DevicesWidget"),
 	}
 }
 

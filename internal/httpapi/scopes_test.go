@@ -216,3 +216,26 @@ func TestAdminKeyCannotChangePosture(t *testing.T) {
 	check(fc, fk, "POST", "/api/v1/agents/enroll", nil)
 	check(fc, fk, "PUT", "/api/v1/discovery/providers/docker", map[string]any{"enabled": true, "endpoint": "tcp://evil:2375"})
 }
+
+// The audit line of a new key names its permissions in the reader's language.
+func TestKeyCreatedAuditIsTranslated(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	c.newKey("hermes", []string{"read", "logs", "restart"}, false)
+	req, _ := http.NewRequest("GET", c.base+"/api/v1/audit?limit=5", nil)
+	req.Header.Set("Accept-Language", "es")
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var list []map[string]any
+	json.NewDecoder(resp.Body).Decode(&list)
+	want := "Clave de API «hermes» creada (puede leer · puede leer logs · puede reiniciar)" // spanish:ok
+	for _, e := range list {
+		if e["summary"] == want {
+			return
+		}
+	}
+	t.Fatalf("no %q in %v", want, list)
+}

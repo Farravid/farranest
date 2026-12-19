@@ -203,6 +203,11 @@ export function RepoPage({ id }: { id: number }) {
   }
   const list = snaps.data ?? []
   const shown = all ? list : list.slice(0, 15)
+  // A column with one value in every snapshot moves to the facts above the table.
+  const one = (v: (s: ResticSnapshot) => string) => (list.length > 1 && list.every((s) => v(s) === v(list[0])) ? v(list[0]) : null)
+  const oneHost = one((s) => s.hostname)
+  const onePaths = one((s) => s.paths.join(' '))
+  const oneTags = one((s) => (s.tags ?? []).join(', '))
   const st = r.stats
   return (
     <div className="page">
@@ -253,6 +258,24 @@ export function RepoPage({ id }: { id: number }) {
           <dt>{t('rp.k.check')}</dt>
           <dd data-tone={r.check?.state === 'failed' ? 'down' : undefined}>{checkLine(t, fmt, r.check)}</dd>
         </div>
+        {oneHost && oneHost !== r.machineName && (
+          <div>
+            <dt>{t('ax.col.host')}</dt>
+            <dd>{oneHost}</dd>
+          </div>
+        )}
+        {onePaths && (
+          <div>
+            <dt>{t('rp.col.what')}</dt>
+            <dd className="mono">{onePaths}</dd>
+          </div>
+        )}
+        {oneTags && (
+          <div>
+            <dt>{t('ax.col.tags')}</dt>
+            <dd>{oneTags}</dd>
+          </div>
+        )}
         {r.readAt && (
           <div>
             <dt>{t('ax.readAt')}</dt>
@@ -292,9 +315,9 @@ export function RepoPage({ id }: { id: number }) {
                 <tr>
                   <th>{t('rp.col.when')}</th>
                   <th className="ax-hide-sm">{t('ax.col.id')}</th>
-                  <th className="ax-hide-sm">{t('ax.col.host')}</th>
-                  <th>{t('rp.col.what')}</th>
-                  <th className="ax-hide-sm">{t('ax.col.tags')}</th>
+                  {oneHost == null && <th className="ax-hide-sm">{t('ax.col.host')}</th>}
+                  {onePaths == null && <th>{t('rp.col.what')}</th>}
+                  {oneTags == null && <th className="ax-hide-sm">{t('ax.col.tags')}</th>}
                   <th data-align="end" className="ax-hide-sm">{t('rp.col.files')}</th>
                   <th data-align="end">{t('rp.col.added')}</th>
                   {can('admin') && <th />}
@@ -305,13 +328,15 @@ export function RepoPage({ id }: { id: number }) {
                   <tr key={s.id} aria-selected={open?.id === s.id || undefined}>
                     <td className="mono ax-nowrap ax-small">{fmt.dateTime(s.time)}</td>
                     <td className="mono faint ax-hide-sm">{s.shortId}</td>
-                    <td className="muted ax-hide-sm">{s.hostname}</td>
-                    <td className="ax-url">
-                      <span className="mono truncate" title={s.paths.join(' ')}>
-                        {s.paths.join(' ')}
-                      </span>
-                    </td>
-                    <td className="muted ax-hide-sm">{(s.tags ?? []).join(', ')}</td>
+                    {oneHost == null && <td className="muted ax-hide-sm">{s.hostname}</td>}
+                    {onePaths == null && (
+                      <td className="ax-url">
+                        <span className="mono truncate" title={s.paths.join(' ')}>
+                          {s.paths.join(' ')}
+                        </span>
+                      </td>
+                    )}
+                    {oneTags == null && <td className="muted ax-hide-sm">{(s.tags ?? []).join(', ')}</td>}
                     <td className="num ax-hide-sm">{s.summary ? fmt.int(s.summary.totalFiles) : '—'}</td>
                     <td className="num">{s.summary ? fmt.bytes(s.summary.dataAdded) : '—'}</td>
                     {can('admin') && (
