@@ -32,6 +32,8 @@ services:
       FARRANEST_AGENT_SOCKET: /run/farranest/agent.sock
       # farranest-scanner connects here (volume farranest-scanner, below).
       FARRANEST_SCANNER_SOCKET: /run/farranest-scanner/scanner.sock
+      # farranest-archify (profile "map") listens here; this is the default:
+      # FARRANEST_ARCHIFY_SOCKET: /run/farranest-archify/archify.sock
       # Your time zone, for maintenance windows, schedules and summaries.
       TZ: Etc/UTC
       # Behind a reverse proxy: its IP or network, to read the client's real IP.
@@ -69,6 +71,7 @@ services:
       # Until then Docker creates it owned by root and Farranest keeps retrying.
       - /run/farranest:/run/farranest
       - farranest-scanner:/run/farranest-scanner
+      - farranest-archify:/run/farranest-archify
     # Loopback only: your HTTPS proxy comes in through the Docker network (farranest:8080)
     # or, if it runs on the host, through 127.0.0.1:8080. Opening it to the LAN leaves the
     # first-run page and the login without HTTPS within anyone's reach.
@@ -225,6 +228,34 @@ services:
     volumes:
       - farranest-scanner:/run/farranest-scanner
 
+  # Homelab map renderer, optional: docker compose --profile map up -d
+  # Node, Chromium and a pinned archify (third_party/archify) that validate and
+  # draw the diagrams the hub sends, and take their screenshots. It holds no
+  # model and decides nothing. No network at all: it talks to the hub only
+  # through the farranest-archify socket volume.
+  # Chromium runs with --no-sandbox (ARCHIFY_CHROME_NO_SANDBOX in the image):
+  # its sandbox needs user namespaces or a setuid helper, which non-root with
+  # no-new-privileges and no capabilities cannot have. The container's own
+  # boundary (offline, read-only, no capabilities, non-root) replaces it.
+  farranest-archify:
+    image: ghcr.io/farravid/farranest-archify:latest
+    build:
+      context: .
+      target: archify
+    profiles: [map]
+    restart: unless-stopped
+    network_mode: none
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Chromium's profile and each diagram's work folder.
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    mem_limit: 1g
+    volumes:
+      - farranest-archify:/run/farranest-archify
+
   # farranest-agent in a container. On the host that runs Farranest, install the
   # agent natively instead (sudo sh deploy/agent/install.sh --local): that way it
   # sees systemd and the journal and can restart the units in its closed list.
@@ -273,6 +304,12 @@ volumes:
       type: tmpfs
       device: tmpfs
       o: uid=65532,gid=0,mode=2770,size=1m
+  # The archify socket: Farranest and farranest-archify both run as 65532.
+  farranest-archify:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=65532,gid=65532,mode=0700,size=1m
 
 secrets:
   farranest_secret_key:

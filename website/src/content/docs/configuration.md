@@ -31,12 +31,13 @@ Every hub variable in the *Hub*, *Docker access*, *Agent and scanner* and `FARRA
 
 The read proxy also answers `GET /containers/{id}/json`, which includes each container's environment variables, passwords among them. HTTP, TCP and TLS monitors therefore cannot connect to any of these four addresses: such a check fails and says why.
 
-### Agent and scanner
+### Agent, scanner and map renderer
 
 | Variable | Default | What it does |
 |---|---|---|
 | `FARRANEST_AGENT_SOCKET` | `/run/farranest/agent.sock` | Socket where the agent on the hub's own host pairs by itself. |
 | `FARRANEST_SCANNER_SOCKET` | `/run/farranest-scanner/scanner.sock` | Socket where `farranest-scanner` connects. |
+| `FARRANEST_ARCHIFY_SOCKET` | `/run/farranest-archify/archify.sock` | Socket of the optional `farranest-archify` container that draws the [homelab map](../homelab-map/) (compose profile `map`). |
 | `FARRANEST_AGENT_DIST` | `/usr/local/share/farranest/agents` | Agent binaries the hub offers for download when you add a machine. |
 
 ### Updates and AI

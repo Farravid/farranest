@@ -42,6 +42,7 @@ export default defineConfig({
           items: [
             { slug: 'notifications' },
             { slug: 'ai' },
+            { slug: 'homelab-map' },
             { slug: 'backups' },
             { slug: 'mcp' },
           ],

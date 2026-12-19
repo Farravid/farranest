@@ -623,6 +623,42 @@ export interface ScannerStatus {
   interval: number
 }
 
+/** A diagram of the homelab map (GET /map): "overview", "machine-<slug>" or one an agent added. */
+export interface MapDiagram {
+  name: string
+  type: string
+  title: string
+  generatedAt: string
+  by: 'rules' | 'ai'
+  model?: string
+  story: boolean
+}
+
+export interface MapRun {
+  at: string
+  scope: 'auto' | 'changed' | 'one' | 'all'
+  by: 'rules' | 'ai'
+  model?: string
+  tokens: number
+  durationMs: number
+  affected?: string[]
+  redone?: string[]
+  summary?: string
+  error?: string
+  instructions?: string
+}
+
+export interface MapState {
+  diagrams: MapDiagram[]
+  renderer: { available: boolean; version?: string }
+  ai: boolean
+  running: boolean
+  pending: boolean
+  lang: 'en' | 'es'
+  last: MapRun | null
+  maxInstructions: number
+}
+
 export interface NetworkSettings {
   subnets: string[]
   interval: number

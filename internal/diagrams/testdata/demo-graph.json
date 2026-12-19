@@ -1,0 +1,5709 @@
+{
+ "builtAt": "2026-12-19T04:16:30.713997785+01:00",
+ "edges": [
+  {
+   "confidence": null,
+   "from": "ctr:1:immich-server",
+   "id": "depends_on:ctr:1:immich-server>ctr:1:immich-postgres",
+   "inferred": false,
+   "kind": "depends_on",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "depends_on: immich-postgres"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "DB_HOSTNAME=immich-postgres"
+    }
+   ],
+   "to": "ctr:1:immich-postgres",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:immich-server",
+   "id": "depends_on:ctr:1:immich-server>ctr:1:immich-redis",
+   "inferred": false,
+   "kind": "depends_on",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "depends_on: immich-redis"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "REDIS_HOSTNAME=immich-redis"
+    }
+   ],
+   "to": "ctr:1:immich-redis",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:qbittorrent",
+   "id": "depends_on:ctr:1:qbittorrent>ctr:1:gluetun",
+   "inferred": false,
+   "kind": "depends_on",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "depends_on: gluetun"
+    }
+   ],
+   "to": "ctr:1:gluetun",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:zigbee2mqtt",
+   "id": "depends_on:ctr:1:zigbee2mqtt>ctr:1:mosquitto",
+   "inferred": false,
+   "kind": "depends_on",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "depends_on: mosquitto"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "ZIGBEE2MQTT_CONFIG_MQTT_SERVER=mqtt://mosquitto:1883"
+    }
+   ],
+   "to": "ctr:1:mosquitto",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "machine:1",
+   "id": "hosts:machine:1>net:1:files_default",
+   "inferred": false,
+   "kind": "hosts",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network files_default"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network files_default"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network files_default"
+    }
+   ],
+   "to": "net:1:files_default",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "machine:1",
+   "id": "hosts:machine:1>net:1:home_default",
+   "inferred": false,
+   "kind": "hosts",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network home_default"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network home_default"
+    }
+   ],
+   "to": "net:1:home_default",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "machine:1",
+   "id": "hosts:machine:1>net:1:media_default",
+   "inferred": false,
+   "kind": "hosts",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network media_default"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network media_default"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network media_default"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network media_default"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network media_default"
+    }
+   ],
+   "to": "net:1:media_default",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "machine:1",
+   "id": "hosts:machine:1>net:1:photos_default",
+   "inferred": false,
+   "kind": "hosts",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network photos_default"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network photos_default"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network photos_default"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network photos_default"
+    }
+   ],
+   "to": "net:1:photos_default",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "machine:1",
+   "id": "hosts:machine:1>net:1:proxy",
+   "inferred": false,
+   "kind": "hosts",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy"
+    }
+   ],
+   "to": "net:1:proxy",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:00:11:32:9a:bc:01",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.11",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "00:11:32:9a:bc:01"
+    }
+   ],
+   "to": "dev:00:11:32:9a:bc:01",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:00:17:88:7b:1c:40",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.40",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "00:17:88:7b:1c:40"
+    }
+   ],
+   "to": "dev:00:17:88:7b:1c:40",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:00:80:77:c1:22:60",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.60",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "00:80:77:c1:22:60"
+    }
+   ],
+   "to": "dev:00:80:77:c1:22:60",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:24:0a:c4:aa:01:45",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.45",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "24:0a:c4:aa:01:45"
+    }
+   ],
+   "to": "dev:24:0a:c4:aa:01:45",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:24:0a:c4:aa:01:46",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.46",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "24:0a:c4:aa:01:46"
+    }
+   ],
+   "to": "dev:24:0a:c4:aa:01:46",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:28:6c:07:0b:3a:94",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.94",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "28:6c:07:0b:3a:94"
+    }
+   ],
+   "to": "dev:28:6c:07:0b:3a:94",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:2a:1f:5c:90:6e:01",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.101",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "2a:1f:5c:90:6e:01"
+    }
+   ],
+   "to": "dev:2a:1f:5c:90:6e:01",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:48:a6:b8:0e:71:30",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.30",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "48:a6:b8:0e:71:30"
+    }
+   ],
+   "to": "dev:48:a6:b8:0e:71:30",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:48:a6:b8:0e:71:31",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.31",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "48:a6:b8:0e:71:31"
+    }
+   ],
+   "to": "dev:48:a6:b8:0e:71:31",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:5a:9c:21:e0:44:b2",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.178",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "5a:9c:21:e0:44:b2"
+    }
+   ],
+   "to": "dev:5a:9c:21:e0:44:b2",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:64:cb:e9:5d:02:50",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.50",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "64:cb:e9:5d:02:50"
+    }
+   ],
+   "to": "dev:64:cb:e9:5d:02:50",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:6e:2d:a0:13:f7:04",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.104",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "6e:2d:a0:13:f7:04"
+    }
+   ],
+   "to": "dev:6e:2d:a0:13:f7:04",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:74:83:c2:1a:22:01",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.2",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "74:83:c2:1a:22:01"
+    }
+   ],
+   "to": "dev:74:83:c2:1a:22:01",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:74:83:c2:1a:22:02",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.3",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "74:83:c2:1a:22:02"
+    }
+   ],
+   "to": "dev:74:83:c2:1a:22:02",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:98:b6:e9:34:51:90",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.90",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "98:b6:e9:34:51:90"
+    }
+   ],
+   "to": "dev:98:b6:e9:34:51:90",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:a0:20:a6:11:2c:93",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.93",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "a0:20:a6:11:2c:93"
+    }
+   ],
+   "to": "dev:a0:20:a6:11:2c:93",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:a4:c3:f0:62:91:aa",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.21",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "a4:c3:f0:62:91:aa"
+    }
+   ],
+   "to": "dev:a4:c3:f0:62:91:aa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:a4:cf:12:3b:77:47",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.47",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "a4:cf:12:3b:77:47"
+    }
+   ],
+   "to": "dev:a4:cf:12:3b:77:47",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:a4:cf:12:3b:77:48",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.48",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "a4:cf:12:3b:77:48"
+    }
+   ],
+   "to": "dev:a4:cf:12:3b:77:48",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:b0:4a:39:20:5e:70",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.70",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "b0:4a:39:20:5e:70"
+    }
+   ],
+   "to": "dev:b0:4a:39:20:5e:70",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:b8:27:eb:5c:21:9e",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.13",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "b8:27:eb:5c:21:9e"
+    }
+   ],
+   "to": "dev:b8:27:eb:5c:21:9e",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:d4:a6:51:33:09:a1",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.161",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "d4:a6:51:33:09:a1"
+    }
+   ],
+   "to": "dev:d4:a6:51:33:09:a1",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:d8:3a:dd:44:10:07",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.12",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "d8:3a:dd:44:10:07"
+    }
+   ],
+   "to": "dev:d8:3a:dd:44:10:07",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:da:7e:31:02:c8:02",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.102",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "da:7e:31:02:c8:02"
+    }
+   ],
+   "to": "dev:da:7e:31:02:c8:02",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:e8:db:84:12:30:41",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.41",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "e8:db:84:12:30:41"
+    }
+   ],
+   "to": "dev:e8:db:84:12:30:41",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:e8:db:84:12:30:42",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.42",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "e8:db:84:12:30:42"
+    }
+   ],
+   "to": "dev:e8:db:84:12:30:42",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:e8:db:84:12:30:43",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.43",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "e8:db:84:12:30:43"
+    }
+   ],
+   "to": "dev:e8:db:84:12:30:43",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:ec:71:db:0a:b2:80",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.80",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "ec:71:db:0a:b2:80"
+    }
+   ],
+   "to": "dev:ec:71:db:0a:b2:80",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:ee:42:9b:57:10:03",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.103",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "ee:42:9b:57:10:03"
+    }
+   ],
+   "to": "dev:ee:42:9b:57:10:03",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:f0:18:98:7a:44:91",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.91",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "f0:18:98:7a:44:91"
+    }
+   ],
+   "to": "dev:f0:18:98:7a:44:91",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>dev:f4:f5:d8:6e:90:51",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.51",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "f4:f5:d8:6e:90:51"
+    }
+   ],
+   "to": "dev:f4:f5:d8:6e:90:51",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>machine:1",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.10",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "machine:1"
+    }
+   ],
+   "to": "machine:1",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "lan:192.0.2.0/24",
+   "id": "member:lan:192.0.2.0/24>machine:2",
+   "inferred": false,
+   "kind": "member",
+   "label": "192.0.2.20",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "machine:2"
+    }
+   ],
+   "to": "machine:2",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "machine:1",
+   "id": "member:machine:1>tailnet",
+   "inferred": false,
+   "kind": "member",
+   "label": "100.64.12.10",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "machine:1"
+    }
+   ],
+   "to": "tailnet",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:files_default",
+   "id": "member:net:1:files_default>ctr:1:nextcloud",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.24.0.2",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "nextcloud"
+    }
+   ],
+   "to": "ctr:1:nextcloud",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:files_default",
+   "id": "member:net:1:files_default>ctr:1:paperless",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.24.0.3",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "paperless"
+    }
+   ],
+   "to": "ctr:1:paperless",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:files_default",
+   "id": "member:net:1:files_default>ctr:1:syncthing",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.24.0.4",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "syncthing"
+    }
+   ],
+   "to": "ctr:1:syncthing",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:home_default",
+   "id": "member:net:1:home_default>ctr:1:mosquitto",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.23.0.3",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "mosquitto"
+    }
+   ],
+   "to": "ctr:1:mosquitto",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:home_default",
+   "id": "member:net:1:home_default>ctr:1:zigbee2mqtt",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.23.0.2",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "zigbee2mqtt"
+    }
+   ],
+   "to": "ctr:1:zigbee2mqtt",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:media_default",
+   "id": "member:net:1:media_default>ctr:1:gluetun",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.22.0.5",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "gluetun"
+    }
+   ],
+   "to": "ctr:1:gluetun",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:media_default",
+   "id": "member:net:1:media_default>ctr:1:navidrome",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.22.0.6",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "navidrome"
+    }
+   ],
+   "to": "ctr:1:navidrome",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:media_default",
+   "id": "member:net:1:media_default>ctr:1:prowlarr",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.22.0.4",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "prowlarr"
+    }
+   ],
+   "to": "ctr:1:prowlarr",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:media_default",
+   "id": "member:net:1:media_default>ctr:1:radarr",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.22.0.3",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "radarr"
+    }
+   ],
+   "to": "ctr:1:radarr",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:media_default",
+   "id": "member:net:1:media_default>ctr:1:sonarr",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.22.0.2",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "sonarr"
+    }
+   ],
+   "to": "ctr:1:sonarr",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:photos_default",
+   "id": "member:net:1:photos_default>ctr:1:immich-machine-learning",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.21.0.3",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "immich-machine-learning"
+    }
+   ],
+   "to": "ctr:1:immich-machine-learning",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:photos_default",
+   "id": "member:net:1:photos_default>ctr:1:immich-postgres",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.21.0.4",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "immich-postgres"
+    }
+   ],
+   "to": "ctr:1:immich-postgres",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:photos_default",
+   "id": "member:net:1:photos_default>ctr:1:immich-redis",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.21.0.5",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "immich-redis"
+    }
+   ],
+   "to": "ctr:1:immich-redis",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:photos_default",
+   "id": "member:net:1:photos_default>ctr:1:immich-server",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.21.0.2",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "immich-server"
+    }
+   ],
+   "to": "ctr:1:immich-server",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:adguardhome",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.3",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "adguardhome"
+    }
+   ],
+   "to": "ctr:1:adguardhome",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:caddy",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.2",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "caddy"
+    }
+   ],
+   "to": "ctr:1:caddy",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:forgejo",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.8",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "forgejo"
+    }
+   ],
+   "to": "ctr:1:forgejo",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:gluetun",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.17",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "gluetun"
+    }
+   ],
+   "to": "ctr:1:gluetun",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:grafana",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.10",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "grafana"
+    }
+   ],
+   "to": "ctr:1:grafana",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:immich-server",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.4",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "immich-server"
+    }
+   ],
+   "to": "ctr:1:immich-server",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:jellyfin",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.7",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "jellyfin"
+    }
+   ],
+   "to": "ctr:1:jellyfin",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:navidrome",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.14",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "navidrome"
+    }
+   ],
+   "to": "ctr:1:navidrome",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:nextcloud",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.5",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "nextcloud"
+    }
+   ],
+   "to": "ctr:1:nextcloud",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:paperless",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.6",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "paperless"
+    }
+   ],
+   "to": "ctr:1:paperless",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:prowlarr",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.13",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "prowlarr"
+    }
+   ],
+   "to": "ctr:1:prowlarr",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:radarr",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.12",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "radarr"
+    }
+   ],
+   "to": "ctr:1:radarr",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:sonarr",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.11",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "sonarr"
+    }
+   ],
+   "to": "ctr:1:sonarr",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:stirling-pdf",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.16",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "stirling-pdf"
+    }
+   ],
+   "to": "ctr:1:stirling-pdf",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:syncthing",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.15",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "syncthing"
+    }
+   ],
+   "to": "ctr:1:syncthing",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "net:1:proxy",
+   "id": "member:net:1:proxy>ctr:1:vaultwarden",
+   "inferred": false,
+   "kind": "member",
+   "label": "172.20.0.9",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "vaultwarden"
+    }
+   ],
+   "to": "ctr:1:vaultwarden",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:adguard.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "adguard.home.arpa"
+    }
+   ],
+   "to": "route:adguard.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:cloud.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "cloud.home.arpa"
+    }
+   ],
+   "to": "route:cloud.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:cockpit.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "cockpit.home.arpa"
+    }
+   ],
+   "to": "route:cockpit.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:git.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "git.home.arpa"
+    }
+   ],
+   "to": "route:git.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:grafana.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "grafana.home.arpa"
+    }
+   ],
+   "to": "route:grafana.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:ha.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "ha.home.arpa"
+    }
+   ],
+   "to": "route:ha.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:jellyfin.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "jellyfin.home.arpa"
+    }
+   ],
+   "to": "route:jellyfin.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:music.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "music.home.arpa"
+    }
+   ],
+   "to": "route:music.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:nas.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "nas.home.arpa"
+    }
+   ],
+   "to": "route:nas.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:ollama.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "ollama.home.arpa"
+    }
+   ],
+   "to": "route:ollama.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:paperless.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "paperless.home.arpa"
+    }
+   ],
+   "to": "route:paperless.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:photos.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "photos.home.arpa"
+    }
+   ],
+   "to": "route:photos.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:prowlarr.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "prowlarr.home.arpa"
+    }
+   ],
+   "to": "route:prowlarr.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:qbittorrent.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "qbittorrent.home.arpa"
+    }
+   ],
+   "to": "route:qbittorrent.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:radarr.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "radarr.home.arpa"
+    }
+   ],
+   "to": "route:radarr.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:sonarr.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "sonarr.home.arpa"
+    }
+   ],
+   "to": "route:sonarr.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:syncthing.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "syncthing.home.arpa"
+    }
+   ],
+   "to": "route:syncthing.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:test.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "test.home.arpa"
+    }
+   ],
+   "to": "route:test.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:vault.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "vault.home.arpa"
+    }
+   ],
+   "to": "route:vault.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:wiki.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "wiki.home.arpa"
+    }
+   ],
+   "to": "route:wiki.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:caddy",
+   "id": "proxies:ctr:1:caddy>route:z2m.home.arpa",
+   "inferred": false,
+   "kind": "proxies",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "z2m.home.arpa"
+    }
+   ],
+   "to": "route:z2m.home.arpa",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:adguard.home.arpa",
+   "id": "routes_to:route:adguard.home.arpa>ctr:1:adguardhome",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "3000",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "adguard.home.arpa \u2192 adguardhome:3000"
+    }
+   ],
+   "to": "ctr:1:adguardhome",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:cloud.home.arpa",
+   "id": "routes_to:route:cloud.home.arpa>ctr:1:nextcloud",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "80",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "cloud.home.arpa \u2192 nextcloud:80"
+    }
+   ],
+   "to": "ctr:1:nextcloud",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:cockpit.home.arpa",
+   "id": "routes_to:route:cockpit.home.arpa>unit:1:cockpit.service",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "9090",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "cockpit.home.arpa \u2192 host.docker.internal:9090"
+    }
+   ],
+   "to": "unit:1:cockpit.service",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:git.home.arpa",
+   "id": "routes_to:route:git.home.arpa>ctr:1:forgejo",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "3000",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "git.home.arpa \u2192 forgejo:3000"
+    }
+   ],
+   "to": "ctr:1:forgejo",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:grafana.home.arpa",
+   "id": "routes_to:route:grafana.home.arpa>ctr:1:grafana",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "3000",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "grafana.home.arpa \u2192 grafana:3000"
+    }
+   ],
+   "to": "ctr:1:grafana",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:ha.home.arpa",
+   "id": "routes_to:route:ha.home.arpa>ctr:1:homeassistant",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "8123",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "ha.home.arpa \u2192 192.0.2.10:8123"
+    }
+   ],
+   "to": "ctr:1:homeassistant",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:jellyfin.home.arpa",
+   "id": "routes_to:route:jellyfin.home.arpa>ctr:1:jellyfin",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "8096",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "jellyfin.home.arpa \u2192 jellyfin:8096"
+    }
+   ],
+   "to": "ctr:1:jellyfin",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:music.home.arpa",
+   "id": "routes_to:route:music.home.arpa>ctr:1:navidrome",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "4533",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "music.home.arpa \u2192 navidrome:4533"
+    }
+   ],
+   "to": "ctr:1:navidrome",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:nas.home.arpa",
+   "id": "routes_to:route:nas.home.arpa>dev:00:11:32:9a:bc:01",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "443",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "nas.home.arpa \u2192 https://192.0.2.11:443"
+    }
+   ],
+   "to": "dev:00:11:32:9a:bc:01",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:ollama.home.arpa",
+   "id": "routes_to:route:ollama.home.arpa>unit:1:ollama.service",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "11434",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "ollama.home.arpa \u2192 host.docker.internal:11434"
+    }
+   ],
+   "to": "unit:1:ollama.service",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:paperless.home.arpa",
+   "id": "routes_to:route:paperless.home.arpa>ctr:1:paperless",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "8000",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "paperless.home.arpa \u2192 paperless:8000"
+    }
+   ],
+   "to": "ctr:1:paperless",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:photos.home.arpa",
+   "id": "routes_to:route:photos.home.arpa>ctr:1:immich-server",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "2283",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "photos.home.arpa \u2192 immich-server:2283"
+    }
+   ],
+   "to": "ctr:1:immich-server",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:prowlarr.home.arpa",
+   "id": "routes_to:route:prowlarr.home.arpa>ctr:1:prowlarr",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "9696",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "prowlarr.home.arpa \u2192 prowlarr:9696"
+    }
+   ],
+   "to": "ctr:1:prowlarr",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:qbittorrent.home.arpa",
+   "id": "routes_to:route:qbittorrent.home.arpa>ctr:1:gluetun",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "8080",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "qbittorrent.home.arpa \u2192 gluetun:8080"
+    }
+   ],
+   "to": "ctr:1:gluetun",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:radarr.home.arpa",
+   "id": "routes_to:route:radarr.home.arpa>ctr:1:radarr",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "7878",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "radarr.home.arpa \u2192 radarr:7878"
+    }
+   ],
+   "to": "ctr:1:radarr",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:sonarr.home.arpa",
+   "id": "routes_to:route:sonarr.home.arpa>ctr:1:sonarr",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "8989",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "sonarr.home.arpa \u2192 sonarr:8989"
+    }
+   ],
+   "to": "ctr:1:sonarr",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:syncthing.home.arpa",
+   "id": "routes_to:route:syncthing.home.arpa>ctr:1:syncthing",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "8384",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "syncthing.home.arpa \u2192 syncthing:8384"
+    }
+   ],
+   "to": "ctr:1:syncthing",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:test.home.arpa",
+   "id": "routes_to:route:test.home.arpa>machine:1",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "8088",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "test.home.arpa \u2192 192.0.2.10:8088"
+    }
+   ],
+   "to": "machine:1",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:vault.home.arpa",
+   "id": "routes_to:route:vault.home.arpa>ctr:1:vaultwarden",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "80",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "vault.home.arpa \u2192 vaultwarden:80"
+    }
+   ],
+   "to": "ctr:1:vaultwarden",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "route:z2m.home.arpa",
+   "id": "routes_to:route:z2m.home.arpa>ctr:1:zigbee2mqtt",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": "8080",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "z2m.home.arpa \u2192 zigbee2mqtt:8080"
+    }
+   ],
+   "to": "ctr:1:zigbee2mqtt",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "svc:16",
+   "id": "routes_to:svc:16>dev:28:6c:07:0b:3a:94",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": ""
+    }
+   ],
+   "to": "dev:28:6c:07:0b:3a:94",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "svc:16",
+   "id": "routes_to:svc:16>dev:6e:2d:a0:13:f7:04",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": ""
+    }
+   ],
+   "to": "dev:6e:2d:a0:13:f7:04",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "svc:16",
+   "id": "routes_to:svc:16>dev:98:b6:e9:34:51:90",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": ""
+    }
+   ],
+   "to": "dev:98:b6:e9:34:51:90",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "svc:16",
+   "id": "routes_to:svc:16>dev:a4:cf:12:3b:77:48",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": ""
+    }
+   ],
+   "to": "dev:a4:cf:12:3b:77:48",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "svc:16",
+   "id": "routes_to:svc:16>dev:b0:4a:39:20:5e:70",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": ""
+    }
+   ],
+   "to": "dev:b0:4a:39:20:5e:70",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "svc:16",
+   "id": "routes_to:svc:16>dev:d4:a6:51:33:09:a1",
+   "inferred": false,
+   "kind": "routes_to",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": ""
+    }
+   ],
+   "to": "dev:d4:a6:51:33:09:a1",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "machine:1",
+   "id": "runs:machine:1>ctr:1:homeassistant",
+   "inferred": false,
+   "kind": "runs",
+   "label": "host network",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "homeassistant"
+    }
+   ],
+   "to": "ctr:1:homeassistant",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "machine:1",
+   "id": "runs:machine:1>ctr:1:speedtest-tracker",
+   "inferred": false,
+   "kind": "runs",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "speedtest-tracker"
+    }
+   ],
+   "to": "ctr:1:speedtest-tracker",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "machine:1",
+   "id": "runs:machine:1>unit:1:cockpit.service",
+   "inferred": false,
+   "kind": "runs",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "cockpit.service"
+    }
+   ],
+   "to": "unit:1:cockpit.service",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "machine:1",
+   "id": "runs:machine:1>unit:1:ollama.service",
+   "inferred": false,
+   "kind": "runs",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "ollama.service"
+    }
+   ],
+   "to": "unit:1:ollama.service",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "machine:1",
+   "id": "runs:machine:1>unit:1:smbd.service",
+   "inferred": false,
+   "kind": "runs",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "smbd.service"
+    }
+   ],
+   "to": "unit:1:smbd.service",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "machine:1",
+   "id": "runs:machine:1>unit:1:ssh.service",
+   "inferred": false,
+   "kind": "runs",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "ssh.service"
+    }
+   ],
+   "to": "unit:1:ssh.service",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "internet",
+   "id": "uplink:internet>router",
+   "inferred": false,
+   "kind": "uplink",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "gateway 192.0.2.1"
+    }
+   ],
+   "to": "router",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "from": "router",
+   "id": "uplink:router>lan:192.0.2.0/24",
+   "inferred": false,
+   "kind": "uplink",
+   "label": null,
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "gateway 192.0.2.1"
+    }
+   ],
+   "to": "lan:192.0.2.0/24",
+   "why": null
+  },
+  {
+   "confidence": 0.9,
+   "from": "ctr:1:gluetun",
+   "id": "vpn:ctr:1:gluetun>internet",
+   "inferred": true,
+   "kind": "vpn",
+   "label": "VPN tunnel",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "rule",
+     "ref": "image gluetun:v3.40"
+    }
+   ],
+   "to": "internet",
+   "why": "The image gluetun:v3.40 is a VPN client and other containers use its network: their traffic leaves to the internet through the tunnel."
+  },
+  {
+   "confidence": null,
+   "from": "ctr:1:qbittorrent",
+   "id": "vpn:ctr:1:qbittorrent>ctr:1:gluetun",
+   "inferred": false,
+   "kind": "vpn",
+   "label": "exits through gluetun",
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network_mode container:gluetun"
+    }
+   ],
+   "to": "ctr:1:gluetun",
+   "why": null
+  }
+ ],
+ "nodes": [
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:adguardhome",
+   "kind": "container",
+   "label": "adguardhome",
+   "layer": "workload",
+   "link": "/containers/1:adguardhome",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:adguardhome",
+    "exposedPorts": [
+     "3000/tcp",
+     "53/udp"
+    ],
+    "image": "adguard/adguardhome:v0.107.69",
+    "monitorId": 69,
+    "networkMode": "proxy",
+    "ports": [
+     "3000/tcp"
+    ],
+    "project": "network"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container adguardhome on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:69"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "adguardhome:v0.107.69",
+   "zone": "project:1:network"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:caddy",
+   "kind": "container",
+   "label": "caddy",
+   "layer": "workload",
+   "link": "/containers/1:caddy",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:caddy",
+    "exposedPorts": [
+     "443/tcp",
+     "80/tcp"
+    ],
+    "image": "caddy:2.10",
+    "monitorId": 70,
+    "networkMode": "proxy",
+    "ports": [
+     "443/tcp"
+    ],
+    "project": "network"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container caddy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:70"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "caddy:2.10",
+   "zone": "project:1:network"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:forgejo",
+   "kind": "container",
+   "label": "forgejo",
+   "layer": "workload",
+   "link": "/containers/1:forgejo",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:forgejo",
+    "exposedPorts": [
+     "22/tcp",
+     "3000/tcp"
+    ],
+    "image": "codeberg.org/forgejo/forgejo:13",
+    "monitorId": 74,
+    "networkMode": "proxy",
+    "ports": [
+     "3001/tcp"
+    ],
+    "project": "infra"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container forgejo on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:74"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "forgejo:13",
+   "zone": "project:1:infra"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:gluetun",
+   "kind": "container",
+   "label": "gluetun",
+   "layer": "workload",
+   "link": "/containers/1:gluetun",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:gluetun",
+    "exposedPorts": [
+     "8080/tcp",
+     "8888/tcp"
+    ],
+    "image": "qmcgaw/gluetun:v3.40",
+    "monitorId": 60,
+    "networkMode": "media_default",
+    "ports": [
+     "8080/tcp"
+    ],
+    "project": "media"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container gluetun on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:60"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "gluetun:v3.40",
+   "zone": "project:1:media"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:grafana",
+   "kind": "container",
+   "label": "grafana",
+   "layer": "workload",
+   "link": "/containers/1:grafana",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:grafana",
+    "env": [
+     "GF_SERVER_ROOT_URL=https://grafana.home.arpa"
+    ],
+    "exposedPorts": [
+     "3000/tcp"
+    ],
+    "image": "grafana/grafana:12.3",
+    "monitorId": 76,
+    "networkMode": "proxy",
+    "ports": [
+     "3002/tcp"
+    ],
+    "project": "infra"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container grafana on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:76"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "grafana:12.3",
+   "zone": "project:1:infra"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:homeassistant",
+   "kind": "container",
+   "label": "homeassistant",
+   "layer": "workload",
+   "link": "/containers/1:homeassistant",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:homeassistant",
+    "exposedPorts": [
+     "8123/tcp"
+    ],
+    "image": "ghcr.io/home-assistant/home-assistant:2026.11",
+    "monitorId": 71,
+    "networkMode": "host",
+    "ports": [
+     "8123/tcp"
+    ],
+    "project": "home"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container homeassistant on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:71"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "home-assistant:2026.11",
+   "zone": "project:1:home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:immich-machine-learning",
+   "kind": "container",
+   "label": "immich-machine-learning",
+   "layer": "workload",
+   "link": "/containers/1:immich-machine-learning",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:immich-machine-learning",
+    "exposedPorts": [
+     "3003/tcp"
+    ],
+    "image": "ghcr.io/immich-app/immich-machine-learning:v2.2.3",
+    "monitorId": 63,
+    "networkMode": "photos_default",
+    "ports": [],
+    "project": "photos"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container immich-machine-learning on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:63"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "immich-machine-learning:v2.2.3",
+   "zone": "project:1:photos"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:immich-postgres",
+   "kind": "container",
+   "label": "immich-postgres",
+   "layer": "workload",
+   "link": "/containers/1:immich-postgres",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:immich-postgres",
+    "exposedPorts": [
+     "5432/tcp"
+    ],
+    "image": "postgres:16.4",
+    "monitorId": 64,
+    "networkMode": "photos_default",
+    "ports": [],
+    "project": "photos"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container immich-postgres on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:64"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "postgres:16.4",
+   "zone": "project:1:photos"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:immich-redis",
+   "kind": "container",
+   "label": "immich-redis",
+   "layer": "workload",
+   "link": "/containers/1:immich-redis",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:immich-redis",
+    "exposedPorts": [
+     "6379/tcp"
+    ],
+    "image": "redis:7.4@sha256:31dc00a4d0348d0aa50e5c846a582aa1e27f4bd50767bd9acfd0f28e83ba302c",
+    "monitorId": 65,
+    "networkMode": "photos_default",
+    "ports": [],
+    "project": "photos"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container immich-redis on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:65"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "redis:7.4",
+   "zone": "project:1:photos"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:immich-server",
+   "kind": "container",
+   "label": "immich-server",
+   "layer": "workload",
+   "link": "/containers/1:immich-server",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:immich-server",
+    "env": [
+     "DB_HOSTNAME=immich-postgres",
+     "REDIS_HOSTNAME=immich-redis"
+    ],
+    "exposedPorts": [
+     "2283/tcp"
+    ],
+    "image": "ghcr.io/immich-app/immich-server:v2.2.3",
+    "monitorId": 62,
+    "networkMode": "photos_default",
+    "ports": [
+     "2283/tcp"
+    ],
+    "project": "photos"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container immich-server on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:62"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "immich-server:v2.2.3",
+   "zone": "project:1:photos"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:jellyfin",
+   "kind": "container",
+   "label": "jellyfin",
+   "layer": "workload",
+   "link": "/containers/1:jellyfin",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:jellyfin",
+    "exposedPorts": [
+     "8096/tcp"
+    ],
+    "image": "jellyfin/jellyfin:latest",
+    "monitorId": 55,
+    "networkMode": "proxy",
+    "ports": [
+     "8096/tcp"
+    ],
+    "project": "media"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container jellyfin on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:55"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "jellyfin:latest",
+   "zone": "project:1:media"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:mosquitto",
+   "kind": "container",
+   "label": "mosquitto",
+   "layer": "workload",
+   "link": "/containers/1:mosquitto",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:mosquitto",
+    "exposedPorts": [
+     "1883/tcp"
+    ],
+    "image": "eclipse-mosquitto:2.0",
+    "monitorId": 73,
+    "networkMode": "home_default",
+    "ports": [
+     "1883/tcp"
+    ],
+    "project": "home"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container mosquitto on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:73"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "eclipse-mosquitto:2.0",
+   "zone": "project:1:home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:navidrome",
+   "kind": "container",
+   "label": "navidrome",
+   "layer": "workload",
+   "link": "/containers/1:navidrome",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:navidrome",
+    "exposedPorts": [
+     "4533/tcp"
+    ],
+    "image": "deluan/navidrome:0.58.0",
+    "monitorId": 61,
+    "networkMode": "media_default",
+    "ports": [
+     "4533/tcp"
+    ],
+    "project": "media"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container navidrome on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:61"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "navidrome:0.58.0",
+   "zone": "project:1:media"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:nextcloud",
+   "kind": "container",
+   "label": "nextcloud",
+   "layer": "workload",
+   "link": "/containers/1:nextcloud",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:nextcloud",
+    "exposedPorts": [
+     "80/tcp"
+    ],
+    "image": "nextcloud:32.0.1-apache",
+    "monitorId": 66,
+    "networkMode": "files_default",
+    "ports": [
+     "8081/tcp"
+    ],
+    "project": "files"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container nextcloud on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:66"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "nextcloud:32.0.1-apache",
+   "zone": "project:1:files"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:paperless",
+   "kind": "container",
+   "label": "paperless",
+   "layer": "workload",
+   "link": "/containers/1:paperless",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:paperless",
+    "exposedPorts": [
+     "8000/tcp"
+    ],
+    "image": "ghcr.io/paperless-ngx/paperless-ngx:2.19",
+    "monitorId": 67,
+    "networkMode": "files_default",
+    "ports": [
+     "8000/tcp"
+    ],
+    "project": "files"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container paperless on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:67"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "paperless-ngx:2.19",
+   "zone": "project:1:files"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:prowlarr",
+   "kind": "container",
+   "label": "prowlarr",
+   "layer": "workload",
+   "link": "/containers/1:prowlarr",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:prowlarr",
+    "exposedPorts": [
+     "9696/tcp"
+    ],
+    "image": "lscr.io/linuxserver/prowlarr:2.1.5",
+    "monitorId": 58,
+    "networkMode": "media_default",
+    "ports": [
+     "9696/tcp"
+    ],
+    "project": "media"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container prowlarr on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:58"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "prowlarr:2.1.5",
+   "zone": "project:1:media"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:qbittorrent",
+   "kind": "container",
+   "label": "qbittorrent",
+   "layer": "workload",
+   "link": "/containers/1:qbittorrent",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:qbittorrent",
+    "exposedPorts": [
+     "8080/tcp"
+    ],
+    "image": "lscr.io/linuxserver/qbittorrent:5.1.2",
+    "monitorId": 59,
+    "networkMode": "container:gluetun",
+    "ports": [],
+    "project": "media"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container qbittorrent on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:59"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "qbittorrent:5.1.2",
+   "zone": "project:1:media"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:radarr",
+   "kind": "container",
+   "label": "radarr",
+   "layer": "workload",
+   "link": "/containers/1:radarr",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:radarr",
+    "exposedPorts": [
+     "7878/tcp"
+    ],
+    "image": "lscr.io/linuxserver/radarr:6.0.4",
+    "monitorId": 57,
+    "networkMode": "media_default",
+    "ports": [
+     "7878/tcp"
+    ],
+    "project": "media"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container radarr on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:57"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "radarr:6.0.4",
+   "zone": "project:1:media"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:sonarr",
+   "kind": "container",
+   "label": "sonarr",
+   "layer": "workload",
+   "link": "/containers/1:sonarr",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:sonarr",
+    "exposedPorts": [
+     "8989/tcp"
+    ],
+    "image": "lscr.io/linuxserver/sonarr:4.0.16",
+    "monitorId": 56,
+    "networkMode": "media_default",
+    "ports": [
+     "8989/tcp"
+    ],
+    "project": "media"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container sonarr on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:56"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "sonarr:4.0.16",
+   "zone": "project:1:media"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:speedtest-tracker",
+   "kind": "container",
+   "label": "speedtest-tracker",
+   "layer": "workload",
+   "link": "/containers/1:speedtest-tracker",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:speedtest-tracker",
+    "exposedPorts": [
+     "80/tcp"
+    ],
+    "image": "lscr.io/linuxserver/speedtest-tracker:1.6",
+    "monitorId": 78,
+    "networkMode": "bridge",
+    "ports": [],
+    "project": "tools"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container speedtest-tracker on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:78"
+    }
+   ],
+   "status": "paused",
+   "statusText": "Stopped (exited with code 0)",
+   "sublabel": "speedtest-tracker:1.6",
+   "zone": "project:1:tools"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:stirling-pdf",
+   "kind": "container",
+   "label": "stirling-pdf",
+   "layer": "workload",
+   "link": "/containers/1:stirling-pdf",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:stirling-pdf",
+    "exposedPorts": [
+     "8080/tcp"
+    ],
+    "image": "stirlingtools/stirling-pdf:1.5",
+    "monitorId": 77,
+    "networkMode": "proxy",
+    "ports": [
+     "8090/tcp"
+    ],
+    "project": "tools"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container stirling-pdf on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:77"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "stirling-pdf:1.5",
+   "zone": "project:1:tools"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:syncthing",
+   "kind": "container",
+   "label": "syncthing",
+   "layer": "workload",
+   "link": "/containers/1:syncthing",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:syncthing",
+    "exposedPorts": [
+     "8384/tcp"
+    ],
+    "image": "syncthing/syncthing:2.0",
+    "monitorId": 68,
+    "networkMode": "files_default",
+    "ports": [
+     "8384/tcp"
+    ],
+    "project": "files"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container syncthing on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:68"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "syncthing:2.0",
+   "zone": "project:1:files"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:vaultwarden",
+   "kind": "container",
+   "label": "vaultwarden",
+   "layer": "workload",
+   "link": "/containers/1:vaultwarden",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:vaultwarden",
+    "exposedPorts": [
+     "80/tcp"
+    ],
+    "image": "vaultwarden/server:1.34.3",
+    "monitorId": 75,
+    "networkMode": "proxy",
+    "ports": [
+     "8222/tcp"
+    ],
+    "project": "infra"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container vaultwarden on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:75"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "server:1.34.3",
+   "zone": "project:1:infra"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "ctr:1:zigbee2mqtt",
+   "kind": "container",
+   "label": "zigbee2mqtt",
+   "layer": "workload",
+   "link": "/containers/1:zigbee2mqtt",
+   "machineId": 1,
+   "props": {
+    "containerId": "1:zigbee2mqtt",
+    "env": [
+     "ZIGBEE2MQTT_CONFIG_MQTT_SERVER=mqtt://mosquitto:1883"
+    ],
+    "exposedPorts": [
+     "8080/tcp"
+    ],
+    "image": "koenkk/zigbee2mqtt:2.7",
+    "monitorId": 72,
+    "networkMode": "home_default",
+    "ports": [
+     "8085/tcp"
+    ],
+    "project": "home"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "container zigbee2mqtt on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:72"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "zigbee2mqtt:2.7",
+   "zone": "project:1:home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:00:11:32:9a:bc:01",
+   "kind": "device",
+   "label": "nas.local",
+   "layer": "device",
+   "link": "/network/00:11:32:9a:bc:01",
+   "machineId": null,
+   "props": {
+    "hostname": "nas.local",
+    "ip": "192.0.2.11",
+    "mac": "00:11:32:9a:bc:01",
+    "vendor": "Synology Incorporated"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "00:11:32:9a:bc:01"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.11",
+   "zone": "group:Servers"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:00:17:88:7b:1c:40",
+   "kind": "device",
+   "label": "Hue bridge",
+   "layer": "device",
+   "link": "/network/00:17:88:7b:1c:40",
+   "machineId": null,
+   "props": {
+    "hostname": "Philips-hue.local",
+    "ip": "192.0.2.40",
+    "mac": "00:17:88:7b:1c:40",
+    "vendor": "Signify Netherlands B.V."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "00:17:88:7b:1c:40"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.40",
+   "zone": "group:Smart home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:00:80:77:c1:22:60",
+   "kind": "device",
+   "label": "Printer",
+   "layer": "device",
+   "link": "/network/00:80:77:c1:22:60",
+   "machineId": null,
+   "props": {
+    "hostname": "BRW008077C12260.local",
+    "ip": "192.0.2.60",
+    "mac": "00:80:77:c1:22:60",
+    "vendor": "Brother Industries, LTD."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "00:80:77:c1:22:60"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.60",
+   "zone": "group:Office"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:24:0a:c4:aa:01:45",
+   "kind": "device",
+   "label": "sensor-living-room.local",
+   "layer": "device",
+   "link": "/network/24:0a:c4:aa:01:45",
+   "machineId": null,
+   "props": {
+    "hostname": "sensor-living-room.local",
+    "ip": "192.0.2.45",
+    "mac": "24:0a:c4:aa:01:45",
+    "vendor": "Espressif Inc."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "24:0a:c4:aa:01:45"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.45",
+   "zone": "group:Smart home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:24:0a:c4:aa:01:46",
+   "kind": "device",
+   "label": "sensor-terrace.local",
+   "layer": "device",
+   "link": "/network/24:0a:c4:aa:01:46",
+   "machineId": null,
+   "props": {
+    "hostname": "sensor-terrace.local",
+    "ip": "192.0.2.46",
+    "mac": "24:0a:c4:aa:01:46",
+    "vendor": "Espressif Inc."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "24:0a:c4:aa:01:46"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.46",
+   "zone": "group:Smart home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:28:6c:07:0b:3a:94",
+   "kind": "device",
+   "label": "Air purifier",
+   "layer": "device",
+   "link": "/network/28:6c:07:0b:3a:94",
+   "machineId": null,
+   "props": {
+    "hostname": "",
+    "ip": "192.0.2.94",
+    "mac": "28:6c:07:0b:3a:94",
+    "vendor": "XIAOMI Electronics,CO.,LTD"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "28:6c:07:0b:3a:94"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.94",
+   "zone": "group:Smart home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:2a:1f:5c:90:6e:01",
+   "kind": "device",
+   "label": "Sams-iPhone.local",
+   "layer": "device",
+   "link": "/network/2a:1f:5c:90:6e:01",
+   "machineId": null,
+   "props": {
+    "hostname": "Sams-iPhone.local",
+    "ip": "192.0.2.101",
+    "mac": "2a:1f:5c:90:6e:01",
+    "vendor": ""
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "2a:1f:5c:90:6e:01"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.101",
+   "zone": "group:Phones"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:48:a6:b8:0e:71:30",
+   "kind": "device",
+   "label": "Living room Sonos",
+   "layer": "device",
+   "link": "/network/48:a6:b8:0e:71:30",
+   "machineId": null,
+   "props": {
+    "hostname": "Sonos-Living-Room.local",
+    "ip": "192.0.2.30",
+    "mac": "48:a6:b8:0e:71:30",
+    "vendor": "Sonos, Inc."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "48:a6:b8:0e:71:30"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.30",
+   "zone": "group:Media"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:48:a6:b8:0e:71:31",
+   "kind": "device",
+   "label": "Kitchen Sonos",
+   "layer": "device",
+   "link": "/network/48:a6:b8:0e:71:31",
+   "machineId": null,
+   "props": {
+    "hostname": "Sonos-Kitchen.local",
+    "ip": "192.0.2.31",
+    "mac": "48:a6:b8:0e:71:31",
+    "vendor": "Sonos, Inc."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "48:a6:b8:0e:71:31"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.31",
+   "zone": "group:Media"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:5a:9c:21:e0:44:b2",
+   "kind": "device",
+   "label": "pixel-8.home.arpa",
+   "layer": "device",
+   "link": "/network/5a:9c:21:e0:44:b2",
+   "machineId": null,
+   "props": {
+    "hostname": "pixel-8.home.arpa",
+    "ip": "192.0.2.178",
+    "mac": "5a:9c:21:e0:44:b2",
+    "vendor": ""
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "5a:9c:21:e0:44:b2"
+    }
+   ],
+   "status": "off",
+   "statusText": "Not responding since 18/12 23:16",
+   "sublabel": "192.0.2.178",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:64:cb:e9:5d:02:50",
+   "kind": "device",
+   "label": "Living room TV",
+   "layer": "device",
+   "link": "/network/64:cb:e9:5d:02:50",
+   "machineId": null,
+   "props": {
+    "hostname": "lgwebostv.home.arpa",
+    "ip": "192.0.2.50",
+    "mac": "64:cb:e9:5d:02:50",
+    "vendor": "LG Innotek"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "64:cb:e9:5d:02:50"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.50",
+   "zone": "group:Media"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:6e:2d:a0:13:f7:04",
+   "kind": "device",
+   "label": "Watch",
+   "layer": "device",
+   "link": "/network/6e:2d:a0:13:f7:04",
+   "machineId": null,
+   "props": {
+    "hostname": "",
+    "ip": "192.0.2.104",
+    "mac": "6e:2d:a0:13:f7:04",
+    "vendor": ""
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "6e:2d:a0:13:f7:04"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.104",
+   "zone": "group:Phones"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:74:83:c2:1a:22:01",
+   "kind": "device",
+   "label": "u6-lite-living-room.local",
+   "layer": "device",
+   "link": "/network/74:83:c2:1a:22:01",
+   "machineId": null,
+   "props": {
+    "hostname": "u6-lite-living-room.local",
+    "ip": "192.0.2.2",
+    "mac": "74:83:c2:1a:22:01",
+    "vendor": "Ubiquiti Inc"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "74:83:c2:1a:22:01"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.2",
+   "zone": "group:Network"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:74:83:c2:1a:22:02",
+   "kind": "device",
+   "label": "Rack switch",
+   "layer": "device",
+   "link": "/network/74:83:c2:1a:22:02",
+   "machineId": null,
+   "props": {
+    "hostname": "usw-lite-8.local",
+    "ip": "192.0.2.3",
+    "mac": "74:83:c2:1a:22:02",
+    "vendor": "Ubiquiti Inc"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "74:83:c2:1a:22:02"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.3",
+   "zone": "group:Network"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:98:b6:e9:34:51:90",
+   "kind": "device",
+   "label": "Switch",
+   "layer": "device",
+   "link": "/network/98:b6:e9:34:51:90",
+   "machineId": null,
+   "props": {
+    "hostname": "",
+    "ip": "192.0.2.90",
+    "mac": "98:b6:e9:34:51:90",
+    "vendor": "Nintendo Co.,Ltd"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "98:b6:e9:34:51:90"
+    }
+   ],
+   "status": "off",
+   "statusText": "Not responding since 18/12 20:16",
+   "sublabel": "192.0.2.90",
+   "zone": "group:Media"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:a0:20:a6:11:2c:93",
+   "kind": "device",
+   "label": "Aquarium",
+   "layer": "device",
+   "link": "/network/a0:20:a6:11:2c:93",
+   "machineId": null,
+   "props": {
+    "hostname": "esp-aquarium.local",
+    "ip": "192.0.2.93",
+    "mac": "a0:20:a6:11:2c:93",
+    "vendor": "Espressif Inc."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "a0:20:a6:11:2c:93"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.93",
+   "zone": "group:Smart home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:a4:c3:f0:62:91:aa",
+   "kind": "device",
+   "label": "sam-laptop.local",
+   "layer": "device",
+   "link": "/network/a4:c3:f0:62:91:aa",
+   "machineId": null,
+   "props": {
+    "hostname": "sam-laptop.local",
+    "ip": "192.0.2.21",
+    "mac": "a4:c3:f0:62:91:aa",
+    "vendor": "Intel Corporate"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "a4:c3:f0:62:91:aa"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.21",
+   "zone": "group:Computers"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:a4:cf:12:3b:77:47",
+   "kind": "device",
+   "label": "nspanel-kitchen.local",
+   "layer": "device",
+   "link": "/network/a4:cf:12:3b:77:47",
+   "machineId": null,
+   "props": {
+    "hostname": "nspanel-kitchen.local",
+    "ip": "192.0.2.47",
+    "mac": "a4:cf:12:3b:77:47",
+    "vendor": "Espressif Inc."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "a4:cf:12:3b:77:47"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.47",
+   "zone": "group:Smart home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:a4:cf:12:3b:77:48",
+   "kind": "device",
+   "label": "Power meter",
+   "layer": "device",
+   "link": "/network/a4:cf:12:3b:77:48",
+   "machineId": null,
+   "props": {
+    "hostname": "",
+    "ip": "192.0.2.48",
+    "mac": "a4:cf:12:3b:77:48",
+    "vendor": "Espressif Inc."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "a4:cf:12:3b:77:48"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.48",
+   "zone": "group:Smart home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:b0:4a:39:20:5e:70",
+   "kind": "device",
+   "label": "Robot vacuum",
+   "layer": "device",
+   "link": "/network/b0:4a:39:20:5e:70",
+   "machineId": null,
+   "props": {
+    "hostname": "",
+    "ip": "192.0.2.70",
+    "mac": "b0:4a:39:20:5e:70",
+    "vendor": "Beijing Roborock Technology Co., Ltd."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "b0:4a:39:20:5e:70"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.70",
+   "zone": "group:Smart home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:b8:27:eb:5c:21:9e",
+   "kind": "device",
+   "label": "pi-zigbee.local",
+   "layer": "device",
+   "link": "/network/b8:27:eb:5c:21:9e",
+   "machineId": null,
+   "props": {
+    "hostname": "pi-zigbee.local",
+    "ip": "192.0.2.13",
+    "mac": "b8:27:eb:5c:21:9e",
+    "vendor": "Raspberry Pi Foundation"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "b8:27:eb:5c:21:9e"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.13",
+   "zone": "group:Smart home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:d4:a6:51:33:09:a1",
+   "kind": "device",
+   "label": "Tuya Smart Inc.",
+   "layer": "device",
+   "link": "/network/d4:a6:51:33:09:a1",
+   "machineId": null,
+   "props": {
+    "hostname": "",
+    "ip": "192.0.2.161",
+    "mac": "d4:a6:51:33:09:a1",
+    "vendor": "Tuya Smart Inc."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "d4:a6:51:33:09:a1"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.161",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:d8:3a:dd:44:10:07",
+   "kind": "device",
+   "label": "pi-dns.local",
+   "layer": "device",
+   "link": "/network/d8:3a:dd:44:10:07",
+   "machineId": null,
+   "props": {
+    "hostname": "pi-dns.local",
+    "ip": "192.0.2.12",
+    "mac": "d8:3a:dd:44:10:07",
+    "vendor": "Raspberry Pi Trading Ltd"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "d8:3a:dd:44:10:07"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.12",
+   "zone": "group:Servers"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:da:7e:31:02:c8:02",
+   "kind": "device",
+   "label": "Alex's phone",
+   "layer": "device",
+   "link": "/network/da:7e:31:02:c8:02",
+   "machineId": null,
+   "props": {
+    "hostname": "galaxy-s24.home.arpa",
+    "ip": "192.0.2.102",
+    "mac": "da:7e:31:02:c8:02",
+    "vendor": ""
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "da:7e:31:02:c8:02"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.102",
+   "zone": "group:Phones"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:e8:db:84:12:30:41",
+   "kind": "device",
+   "label": "Washing machine plug",
+   "layer": "device",
+   "link": "/network/e8:db:84:12:30:41",
+   "machineId": null,
+   "props": {
+    "hostname": "shellyplug-s-1230.local",
+    "ip": "192.0.2.41",
+    "mac": "e8:db:84:12:30:41",
+    "vendor": "Allterco Robotics EOOD"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "e8:db:84:12:30:41"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.41",
+   "zone": "group:Smart home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:e8:db:84:12:30:42",
+   "kind": "device",
+   "label": "Hallway light",
+   "layer": "device",
+   "link": "/network/e8:db:84:12:30:42",
+   "machineId": null,
+   "props": {
+    "hostname": "shelly1pm-3042.local",
+    "ip": "192.0.2.42",
+    "mac": "e8:db:84:12:30:42",
+    "vendor": "Allterco Robotics EOOD"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "e8:db:84:12:30:42"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.42",
+   "zone": "group:Smart home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:e8:db:84:12:30:43",
+   "kind": "device",
+   "label": "Bedroom blind",
+   "layer": "device",
+   "link": "/network/e8:db:84:12:30:43",
+   "machineId": null,
+   "props": {
+    "hostname": "shellyplus2pm-3043.local",
+    "ip": "192.0.2.43",
+    "mac": "e8:db:84:12:30:43",
+    "vendor": "Allterco Robotics EOOD"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "e8:db:84:12:30:43"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.43",
+   "zone": "group:Smart home"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:ec:71:db:0a:b2:80",
+   "kind": "device",
+   "label": "Doorbell",
+   "layer": "device",
+   "link": "/network/ec:71:db:0a:b2:80",
+   "machineId": null,
+   "props": {
+    "hostname": "reolink-door.local",
+    "ip": "192.0.2.80",
+    "mac": "ec:71:db:0a:b2:80",
+    "vendor": "Reolink Innovation Limited"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "ec:71:db:0a:b2:80"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.80",
+   "zone": "group:Security"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:ee:42:9b:57:10:03",
+   "kind": "device",
+   "label": "Robin's phone",
+   "layer": "device",
+   "link": "/network/ee:42:9b:57:10:03",
+   "machineId": null,
+   "props": {
+    "hostname": "iPhone.local",
+    "ip": "192.0.2.103",
+    "mac": "ee:42:9b:57:10:03",
+    "vendor": ""
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "ee:42:9b:57:10:03"
+    }
+   ],
+   "status": "off",
+   "statusText": "Not responding since 18/12 21:16",
+   "sublabel": "192.0.2.103",
+   "zone": "group:Phones"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:f0:18:98:7a:44:91",
+   "kind": "device",
+   "label": "Sams-iPad.local",
+   "layer": "device",
+   "link": "/network/f0:18:98:7a:44:91",
+   "machineId": null,
+   "props": {
+    "hostname": "Sams-iPad.local",
+    "ip": "192.0.2.91",
+    "mac": "f0:18:98:7a:44:91",
+    "vendor": "Apple, Inc."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "f0:18:98:7a:44:91"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.91",
+   "zone": "group:Phones"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "dev:f4:f5:d8:6e:90:51",
+   "kind": "device",
+   "label": "Chromecast-Bedroom.local",
+   "layer": "device",
+   "link": "/network/f4:f5:d8:6e:90:51",
+   "machineId": null,
+   "props": {
+    "hostname": "Chromecast-Bedroom.local",
+    "ip": "192.0.2.51",
+    "mac": "f4:f5:d8:6e:90:51",
+    "vendor": "Google, Inc."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "f4:f5:d8:6e:90:51"
+    }
+   ],
+   "status": "off",
+   "statusText": "Not responding since 19/12 00:16",
+   "sublabel": "192.0.2.51",
+   "zone": "group:Media"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "internet",
+   "kind": "internet",
+   "label": "Internet",
+   "layer": "internet",
+   "link": null,
+   "machineId": null,
+   "props": {},
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "rule",
+     "ref": "always"
+    }
+   ],
+   "status": "unknown",
+   "statusText": null,
+   "sublabel": null,
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "lan:192.0.2.0/24",
+   "kind": "network",
+   "label": "LAN",
+   "layer": "network",
+   "link": null,
+   "machineId": null,
+   "props": {
+    "subnet": "192.0.2.0/24"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "192.0.2.0/24"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.0/24",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:30.713997785+01:00",
+   "id": "machine:1",
+   "kind": "machine",
+   "label": "atlas",
+   "layer": "machine",
+   "link": "/machines/1",
+   "machineId": 1,
+   "props": {
+    "chassis": "mini-pc",
+    "hostname": "atlas.home.arpa",
+    "ip": "192.0.2.10",
+    "ips": [
+     "192.0.2.10"
+    ],
+    "mac": "9c:6b:00:31:5a:10",
+    "monitorId": 27,
+    "os": "linux",
+    "osVersion": "Ubuntu 24.04.3 LTS",
+    "tailscaleIp": "100.64.12.10",
+    "vendor": "ASRock Incorporation"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "machine:1"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "9c:6b:00:31:5a:10"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.10",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "machine:2",
+   "kind": "machine",
+   "label": "tower",
+   "layer": "machine",
+   "link": "/machines/2",
+   "machineId": 2,
+   "props": {
+    "chassis": "desktop",
+    "hostname": "TOWER",
+    "ip": "192.0.2.20",
+    "ips": [
+     "192.0.2.20"
+    ],
+    "mac": "04:42:1a:88:3d:20",
+    "monitorId": 40,
+    "os": "linux",
+    "osVersion": "Ubuntu 24.04 LTS",
+    "vendor": "ASUSTek COMPUTER INC."
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "machine:2"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "04:42:1a:88:3d:20"
+    }
+   ],
+   "status": "off",
+   "statusText": "Switched off: normal for a machine that is on only now and then",
+   "sublabel": "192.0.2.20",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "net:1:files_default",
+   "kind": "network",
+   "label": "files_default",
+   "layer": "network",
+   "link": null,
+   "machineId": 1,
+   "props": {
+    "driver": "bridge",
+    "subnet": "172.24.0.0/16"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network files_default on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network files_default on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network files_default on atlas"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "bridge \u00b7 172.24.0.0/16",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "net:1:home_default",
+   "kind": "network",
+   "label": "home_default",
+   "layer": "network",
+   "link": null,
+   "machineId": 1,
+   "props": {
+    "driver": "bridge",
+    "subnet": "172.23.0.0/16"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network home_default on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network home_default on atlas"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "bridge \u00b7 172.23.0.0/16",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "net:1:media_default",
+   "kind": "network",
+   "label": "media_default",
+   "layer": "network",
+   "link": null,
+   "machineId": 1,
+   "props": {
+    "driver": "bridge",
+    "subnet": "172.22.0.0/16"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network media_default on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network media_default on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network media_default on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network media_default on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network media_default on atlas"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "bridge \u00b7 172.22.0.0/16",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "net:1:photos_default",
+   "kind": "network",
+   "label": "photos_default",
+   "layer": "network",
+   "link": null,
+   "machineId": 1,
+   "props": {
+    "driver": "bridge",
+    "subnet": "172.21.0.0/16"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network photos_default on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network photos_default on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network photos_default on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network photos_default on atlas"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "bridge \u00b7 172.21.0.0/16",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "net:1:proxy",
+   "kind": "network",
+   "label": "proxy",
+   "layer": "network",
+   "link": null,
+   "machineId": 1,
+   "props": {
+    "driver": "bridge",
+    "subnet": "172.20.0.0/16"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "docker",
+     "ref": "network proxy on atlas"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "bridge \u00b7 172.20.0.0/16",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:adguard.home.arpa",
+   "kind": "route",
+   "label": "adguard.home.arpa",
+   "layer": "route",
+   "link": "/uptime/11",
+   "machineId": null,
+   "props": {
+    "host": "adguard.home.arpa",
+    "icon": "adguard",
+    "monitorId": 11,
+    "protected": true,
+    "serviceId": 11,
+    "serviceName": "AdGuard Home",
+    "upstream": "adguardhome:3000"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "adguard.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:11"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:11"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "adguardhome:3000",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:cloud.home.arpa",
+   "kind": "route",
+   "label": "cloud.home.arpa",
+   "layer": "route",
+   "link": "/uptime/8",
+   "machineId": null,
+   "props": {
+    "host": "cloud.home.arpa",
+    "icon": "nextcloud",
+    "monitorId": 8,
+    "protected": false,
+    "serviceId": 8,
+    "serviceName": "Nextcloud",
+    "upstream": "nextcloud:80"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "cloud.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:8"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:8"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "nextcloud:80",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:cockpit.home.arpa",
+   "kind": "route",
+   "label": "cockpit.home.arpa",
+   "layer": "route",
+   "link": null,
+   "machineId": null,
+   "props": {
+    "host": "cockpit.home.arpa",
+    "protected": true,
+    "upstream": "host.docker.internal:9090"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "cockpit.home.arpa"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "host.docker.internal:9090",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:git.home.arpa",
+   "kind": "route",
+   "label": "git.home.arpa",
+   "layer": "route",
+   "link": "/uptime/19",
+   "machineId": null,
+   "props": {
+    "host": "git.home.arpa",
+    "icon": "forgejo",
+    "monitorId": 19,
+    "protected": false,
+    "serviceId": 19,
+    "serviceName": "Forgejo",
+    "upstream": "forgejo:3000"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "git.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:19"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:19"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "forgejo:3000",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:grafana.home.arpa",
+   "kind": "route",
+   "label": "grafana.home.arpa",
+   "layer": "route",
+   "link": "/uptime/21",
+   "machineId": null,
+   "props": {
+    "host": "grafana.home.arpa",
+    "icon": "grafana",
+    "monitorId": 21,
+    "protected": true,
+    "serviceId": 21,
+    "serviceName": "Grafana",
+    "upstream": "grafana:3000"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "grafana.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:21"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:21"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "grafana:3000",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:ha.home.arpa",
+   "kind": "route",
+   "label": "ha.home.arpa",
+   "layer": "route",
+   "link": "/uptime/14",
+   "machineId": null,
+   "props": {
+    "host": "ha.home.arpa",
+    "icon": "home-assistant",
+    "monitorId": 14,
+    "protected": false,
+    "serviceId": 14,
+    "serviceName": "Home Assistant",
+    "upstream": "192.0.2.10:8123"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "ha.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:14"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:14"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.10:8123",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:jellyfin.home.arpa",
+   "kind": "route",
+   "label": "jellyfin.home.arpa",
+   "layer": "route",
+   "link": "/uptime/1",
+   "machineId": null,
+   "props": {
+    "host": "jellyfin.home.arpa",
+    "icon": "jellyfin",
+    "monitorId": 1,
+    "protected": false,
+    "serviceId": 1,
+    "serviceName": "Jellyfin",
+    "upstream": "jellyfin:8096"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "jellyfin.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:1"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:1"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "jellyfin:8096",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:music.home.arpa",
+   "kind": "route",
+   "label": "music.home.arpa",
+   "layer": "route",
+   "link": "/uptime/6",
+   "machineId": null,
+   "props": {
+    "host": "music.home.arpa",
+    "icon": "navidrome",
+    "monitorId": 6,
+    "protected": false,
+    "serviceId": 6,
+    "serviceName": "Navidrome",
+    "upstream": "navidrome:4533"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "music.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:6"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:6"
+    }
+   ],
+   "status": "paused",
+   "statusText": "Answers 200",
+   "sublabel": "navidrome:4533",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:nas.home.arpa",
+   "kind": "route",
+   "label": "nas.home.arpa",
+   "layer": "route",
+   "link": "/uptime/18",
+   "machineId": null,
+   "props": {
+    "host": "nas.home.arpa",
+    "icon": "truenas",
+    "monitorId": 18,
+    "protected": false,
+    "serviceId": 18,
+    "serviceName": "TrueNAS",
+    "upstream": "https://192.0.2.11:443"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "nas.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:18"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:18"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "https://192.0.2.11:443",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:ollama.home.arpa",
+   "kind": "route",
+   "label": "ollama.home.arpa",
+   "layer": "route",
+   "link": null,
+   "machineId": null,
+   "props": {
+    "host": "ollama.home.arpa",
+    "protected": true,
+    "upstream": "host.docker.internal:11434"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "ollama.home.arpa"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "host.docker.internal:11434",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:paperless.home.arpa",
+   "kind": "route",
+   "label": "paperless.home.arpa",
+   "layer": "route",
+   "link": "/uptime/9",
+   "machineId": null,
+   "props": {
+    "host": "paperless.home.arpa",
+    "icon": "paperless-ngx",
+    "monitorId": 9,
+    "protected": true,
+    "serviceId": 9,
+    "serviceName": "Paperless-ngx",
+    "upstream": "paperless:8000"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "paperless.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:9"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:9"
+    }
+   ],
+   "status": "down",
+   "statusText": "Answers with the Authelia login page instead of the service",
+   "sublabel": "paperless:8000",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:photos.home.arpa",
+   "kind": "route",
+   "label": "photos.home.arpa",
+   "layer": "route",
+   "link": "/uptime/7",
+   "machineId": null,
+   "props": {
+    "host": "photos.home.arpa",
+    "icon": "immich",
+    "monitorId": 7,
+    "protected": false,
+    "serviceId": 7,
+    "serviceName": "Immich",
+    "upstream": "immich-server:2283"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "photos.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:7"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:7"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "immich-server:2283",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:prowlarr.home.arpa",
+   "kind": "route",
+   "label": "prowlarr.home.arpa",
+   "layer": "route",
+   "link": "/uptime/4",
+   "machineId": null,
+   "props": {
+    "host": "prowlarr.home.arpa",
+    "icon": "prowlarr",
+    "monitorId": 4,
+    "protected": false,
+    "serviceId": 4,
+    "serviceName": "Prowlarr",
+    "upstream": "prowlarr:9696"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "prowlarr.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:4"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:4"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "prowlarr:9696",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:qbittorrent.home.arpa",
+   "kind": "route",
+   "label": "qbittorrent.home.arpa",
+   "layer": "route",
+   "link": "/uptime/5",
+   "machineId": null,
+   "props": {
+    "host": "qbittorrent.home.arpa",
+    "icon": "qbittorrent",
+    "monitorId": 5,
+    "protected": false,
+    "serviceId": 5,
+    "serviceName": "qBittorrent",
+    "upstream": "gluetun:8080"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "qbittorrent.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:5"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:5"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "gluetun:8080",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:radarr.home.arpa",
+   "kind": "route",
+   "label": "radarr.home.arpa",
+   "layer": "route",
+   "link": "/uptime/3",
+   "machineId": null,
+   "props": {
+    "host": "radarr.home.arpa",
+    "icon": "radarr",
+    "monitorId": 3,
+    "protected": false,
+    "serviceId": 3,
+    "serviceName": "Radarr",
+    "upstream": "radarr:7878"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "radarr.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:3"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:3"
+    }
+   ],
+   "status": "degraded",
+   "statusText": "Answers 429 (Too Many Requests): the service is up, but limited",
+   "sublabel": "radarr:7878",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:sonarr.home.arpa",
+   "kind": "route",
+   "label": "sonarr.home.arpa",
+   "layer": "route",
+   "link": "/uptime/2",
+   "machineId": null,
+   "props": {
+    "host": "sonarr.home.arpa",
+    "icon": "sonarr",
+    "monitorId": 2,
+    "protected": false,
+    "serviceId": 2,
+    "serviceName": "Sonarr",
+    "upstream": "sonarr:8989"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "sonarr.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:2"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:2"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "sonarr:8989",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:syncthing.home.arpa",
+   "kind": "route",
+   "label": "syncthing.home.arpa",
+   "layer": "route",
+   "link": "/uptime/10",
+   "machineId": null,
+   "props": {
+    "host": "syncthing.home.arpa",
+    "icon": "syncthing",
+    "monitorId": 10,
+    "protected": true,
+    "serviceId": 10,
+    "serviceName": "Syncthing",
+    "upstream": "syncthing:8384"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "syncthing.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:10"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:10"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "syncthing:8384",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:30.713997785+01:00",
+   "id": "route:test.home.arpa",
+   "kind": "route",
+   "label": "test.home.arpa",
+   "layer": "route",
+   "link": null,
+   "machineId": null,
+   "props": {
+    "host": "test.home.arpa",
+    "protected": false,
+    "upstream": "192.0.2.10:8088"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "test.home.arpa"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.10:8088",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:vault.home.arpa",
+   "kind": "route",
+   "label": "vault.home.arpa",
+   "layer": "route",
+   "link": "/uptime/20",
+   "machineId": null,
+   "props": {
+    "host": "vault.home.arpa",
+    "icon": "vaultwarden",
+    "monitorId": 20,
+    "protected": false,
+    "serviceId": 20,
+    "serviceName": "Vaultwarden",
+    "upstream": "vaultwarden:80"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "vault.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:20"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:20"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "vaultwarden:80",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:wiki.home.arpa",
+   "kind": "route",
+   "label": "wiki.home.arpa",
+   "layer": "route",
+   "link": null,
+   "machineId": null,
+   "props": {
+    "host": "wiki.home.arpa",
+    "protected": true,
+    "upstream": "http://bookstack:80"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "wiki.home.arpa"
+    }
+   ],
+   "status": "unknown",
+   "statusText": "Can't find 'http://bookstack:80' among the containers, machines or devices",
+   "sublabel": "http://bookstack:80",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "route:z2m.home.arpa",
+   "kind": "route",
+   "label": "z2m.home.arpa",
+   "layer": "route",
+   "link": "/uptime/15",
+   "machineId": null,
+   "props": {
+    "host": "z2m.home.arpa",
+    "icon": "zigbee2mqtt",
+    "monitorId": 15,
+    "protected": true,
+    "serviceId": 15,
+    "serviceName": "Zigbee2MQTT",
+    "upstream": "zigbee2mqtt:8080"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "proxy",
+     "ref": "z2m.home.arpa"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:15"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "uptime",
+     "ref": "monitor:15"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "zigbee2mqtt:8080",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "router",
+   "kind": "router",
+   "label": "Router",
+   "layer": "internet",
+   "link": "/network/3c:a6:2f:41:8e:10",
+   "machineId": null,
+   "props": {
+    "ip": "192.0.2.1",
+    "mac": "3c:a6:2f:41:8e:10",
+    "vendor": "AVM Audiovisuelles Marketing und Computersysteme GmbH"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "gateway 192.0.2.1"
+    },
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "scan",
+     "ref": "3c:a6:2f:41:8e:10"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "192.0.2.1",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "svc:12",
+   "kind": "service",
+   "label": "Caddy",
+   "layer": "route",
+   "link": "/uptime/12",
+   "machineId": null,
+   "props": {
+    "monitorId": 12,
+    "serviceId": 12,
+    "url": "https://caddy.home.arpa"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:12"
+    }
+   ],
+   "status": "up",
+   "statusText": "Answers 200",
+   "sublabel": "caddy.home.arpa",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "svc:13",
+   "kind": "service",
+   "label": "UniFi Network",
+   "layer": "route",
+   "link": "/uptime/13",
+   "machineId": null,
+   "props": {
+    "monitorId": 13,
+    "serviceId": 13,
+    "url": "https://unifi.home.arpa:8443"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:13"
+    }
+   ],
+   "status": "up",
+   "statusText": "Answers 200",
+   "sublabel": "unifi.home.arpa",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "svc:16",
+   "kind": "service",
+   "label": "Mosquitto",
+   "layer": "route",
+   "link": "/uptime/16",
+   "machineId": null,
+   "props": {
+    "monitorId": 16,
+    "serviceId": 16,
+    "url": ""
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:16"
+    }
+   ],
+   "status": "up",
+   "statusText": "The port accepts connections",
+   "sublabel": null,
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "svc:17",
+   "kind": "service",
+   "label": "Proxmox VE",
+   "layer": "route",
+   "link": "/uptime/17",
+   "machineId": null,
+   "props": {
+    "monitorId": 17,
+    "serviceId": 17,
+    "url": "https://pve.home.arpa:8006"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:17"
+    }
+   ],
+   "status": "up",
+   "statusText": "Answers 200",
+   "sublabel": "pve.home.arpa",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "svc:26",
+   "kind": "service",
+   "label": "Mealie",
+   "layer": "route",
+   "link": "/uptime/26",
+   "machineId": null,
+   "props": {
+    "monitorId": 26,
+    "serviceId": 26,
+    "url": "https://recipes.home.arpa"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "home",
+     "ref": "service:26"
+    }
+   ],
+   "status": "off",
+   "statusText": "The container no longer exists in Docker",
+   "sublabel": "recipes.home.arpa",
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "tailnet",
+   "kind": "vpn",
+   "label": "Tailscale",
+   "layer": "network",
+   "link": null,
+   "machineId": null,
+   "props": {},
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "100.64.0.0/10"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": null,
+   "zone": null
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "unit:1:cockpit.service",
+   "kind": "unit",
+   "label": "cockpit",
+   "layer": "workload",
+   "link": "/machines/1",
+   "machineId": 1,
+   "props": {
+    "ports": [
+     "9090"
+    ],
+    "unit": "cockpit.service"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "unit cockpit.service on atlas"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "Cockpit Web Service",
+   "zone": "machine:1"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "unit:1:ollama.service",
+   "kind": "unit",
+   "label": "ollama",
+   "layer": "workload",
+   "link": "/machines/1",
+   "machineId": 1,
+   "props": {
+    "ports": [
+     "11434"
+    ],
+    "unit": "ollama.service"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "unit ollama.service on atlas"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "Ollama (local models on the GPU)",
+   "zone": "machine:1"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "unit:1:smbd.service",
+   "kind": "unit",
+   "label": "smbd",
+   "layer": "workload",
+   "link": "/machines/1",
+   "machineId": 1,
+   "props": {
+    "ports": [
+     "139",
+     "445"
+    ],
+    "unit": "smbd.service"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "unit smbd.service on atlas"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "Samba SMB Daemon",
+   "zone": "machine:1"
+  },
+  {
+   "changedAt": "2026-12-19T04:16:08.718800817+01:00",
+   "id": "unit:1:ssh.service",
+   "kind": "unit",
+   "label": "ssh",
+   "layer": "workload",
+   "link": "/machines/1",
+   "machineId": 1,
+   "props": {
+    "ports": [
+     "22"
+    ],
+    "unit": "ssh.service"
+   },
+   "sources": [
+    {
+     "at": "2026-12-19T04:16:30.713997785+01:00",
+     "kind": "agent",
+     "ref": "unit ssh.service on atlas"
+    }
+   ],
+   "status": "up",
+   "statusText": null,
+   "sublabel": "OpenBSD Secure Shell server",
+   "zone": "machine:1"
+  }
+ ],
+ "version": 3,
+ "zones": [
+  {
+   "confidence": null,
+   "description": null,
+   "id": "group:Computers",
+   "name": "Computers",
+   "nodeIds": [
+    "dev:a4:c3:f0:62:91:aa"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "group:Media",
+   "name": "Media",
+   "nodeIds": [
+    "dev:48:a6:b8:0e:71:30",
+    "dev:48:a6:b8:0e:71:31",
+    "dev:64:cb:e9:5d:02:50",
+    "dev:98:b6:e9:34:51:90",
+    "dev:f4:f5:d8:6e:90:51"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "group:Network",
+   "name": "Network",
+   "nodeIds": [
+    "dev:74:83:c2:1a:22:01",
+    "dev:74:83:c2:1a:22:02"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "group:Office",
+   "name": "Office",
+   "nodeIds": [
+    "dev:00:80:77:c1:22:60"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "group:Phones",
+   "name": "Phones",
+   "nodeIds": [
+    "dev:2a:1f:5c:90:6e:01",
+    "dev:6e:2d:a0:13:f7:04",
+    "dev:da:7e:31:02:c8:02",
+    "dev:ee:42:9b:57:10:03",
+    "dev:f0:18:98:7a:44:91"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "group:Security",
+   "name": "Security",
+   "nodeIds": [
+    "dev:ec:71:db:0a:b2:80"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "group:Servers",
+   "name": "Servers",
+   "nodeIds": [
+    "dev:00:11:32:9a:bc:01",
+    "dev:d8:3a:dd:44:10:07"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "group:Smart home",
+   "name": "Smart home",
+   "nodeIds": [
+    "dev:00:17:88:7b:1c:40",
+    "dev:24:0a:c4:aa:01:45",
+    "dev:24:0a:c4:aa:01:46",
+    "dev:28:6c:07:0b:3a:94",
+    "dev:a0:20:a6:11:2c:93",
+    "dev:a4:cf:12:3b:77:47",
+    "dev:a4:cf:12:3b:77:48",
+    "dev:b0:4a:39:20:5e:70",
+    "dev:b8:27:eb:5c:21:9e",
+    "dev:e8:db:84:12:30:41",
+    "dev:e8:db:84:12:30:42",
+    "dev:e8:db:84:12:30:43"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "machine:1",
+   "name": "atlas",
+   "nodeIds": [
+    "unit:1:cockpit.service",
+    "unit:1:ollama.service",
+    "unit:1:smbd.service",
+    "unit:1:ssh.service"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "project:1:files",
+   "name": "files",
+   "nodeIds": [
+    "ctr:1:nextcloud",
+    "ctr:1:paperless",
+    "ctr:1:syncthing"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "project:1:home",
+   "name": "home",
+   "nodeIds": [
+    "ctr:1:homeassistant",
+    "ctr:1:mosquitto",
+    "ctr:1:zigbee2mqtt"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "project:1:infra",
+   "name": "infra",
+   "nodeIds": [
+    "ctr:1:forgejo",
+    "ctr:1:grafana",
+    "ctr:1:vaultwarden"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "project:1:media",
+   "name": "media",
+   "nodeIds": [
+    "ctr:1:gluetun",
+    "ctr:1:jellyfin",
+    "ctr:1:navidrome",
+    "ctr:1:prowlarr",
+    "ctr:1:qbittorrent",
+    "ctr:1:radarr",
+    "ctr:1:sonarr"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "project:1:network",
+   "name": "network",
+   "nodeIds": [
+    "ctr:1:adguardhome",
+    "ctr:1:caddy"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "project:1:photos",
+   "name": "photos",
+   "nodeIds": [
+    "ctr:1:immich-machine-learning",
+    "ctr:1:immich-postgres",
+    "ctr:1:immich-redis",
+    "ctr:1:immich-server"
+   ],
+   "source": "fact",
+   "why": null
+  },
+  {
+   "confidence": null,
+   "description": null,
+   "id": "project:1:tools",
+   "name": "tools",
+   "nodeIds": [
+    "ctr:1:speedtest-tracker",
+    "ctr:1:stirling-pdf"
+   ],
+   "source": "fact",
+   "why": null
+  }
+ ]
+}

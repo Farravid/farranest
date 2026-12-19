@@ -455,6 +455,49 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   and AI texts are marked as untrusted. Pinning positions,
   recalculating with AI and confirming or dismissing deductions require `admin`.
 
+### Homelab map diagrams (archify)
+
+Infrastructure › Map draws diagrams from the fact graph with archify, through
+an optional container. Without a model the hub lays them out by rules.
+
+- **Renderer container** (`farranest-archify`, compose profile `map`): Node,
+  Chromium and archify pinned by version and sha256. `network_mode: none`, all
+  capabilities dropped, read-only root, uid 65532, `no-new-privileges`. It
+  holds no model, no AI CLI and no credentials, and decides nothing: it
+  validates and renders what the hub sends and says what archify reported.
+  It talks to the hub only over a Unix socket in a volume that the two
+  containers mount (`FARRANEST_ARCHIFY_SOCKET`). The hub image does not
+  include Node.
+- **Untrusted names**: container, device and host names and labels are cleaned
+  by the hub (one line, no control characters, bounded length), reach the model
+  inside `<<<untrusted_data …>>>` markers, and archify escapes them when it
+  renders. The person's regeneration instructions (up to 1500 characters) go
+  to the model as that person's request, apart from the facts.
+- **The model's IR is validated before rendering**: diagram type, names, ids,
+  placement, references, size, and links only to diagrams that exist. A run
+  may change only the diagrams it was made editable for; an invalid answer
+  leaves the diagrams in force untouched. The agent has no tools and never
+  acts on the homelab.
+- **Coverage**: a result is kept only if every app in the facts is visible in
+  some node's label, sublabel or tag. Deductions and routes with an unknown
+  destination go to an "Unconfirmed" card and are never drawn as facts.
+- **Pages are sandboxed**: each is served at
+  `/api/v1/map/t/<token>/<name>.html` with `Content-Security-Policy: sandbox
+  allow-scripts allow-downloads` and no `allow-same-origin`, so the page has an
+  opaque origin: no session cookie, no `localStorage`, no API. Also
+  `default-src 'none'`, `connect-src 'none'` and `frame-ancestors 'self'`.
+  The page loads nothing from the internet.
+- **Token**: an HMAC scoped token valid 4 hours, bound to the person's session
+  and invalid after sign-out. `POST /map/token` is a person route requiring
+  `read`; regenerating requires `admin`.
+- **Accepted risks**: Chromium runs with `--no-sandbox`, because its sandbox
+  needs user namespaces or a setuid helper that a non-root container with
+  `no-new-privileges` and no capabilities cannot have; the container's own
+  limits (no network, no capabilities, read-only, non-root) are the boundary.
+  The archify page runs inline scripts, confined by the sandbox CSP. A hosted
+  model receives the facts and the person's instructions, like any other agent
+  (air-gapped mode cuts it).
+
 ### Autopilot (phase 8)
 
 - **Only the reversible acts on its own**: the pilot's seven actions can be

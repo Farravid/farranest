@@ -76,6 +76,9 @@ func (s *Server) Routes() []Route {
 	if s.Agents != nil {
 		rs = append(rs, s.agentRoutes()...)
 	}
+	if s.Map != nil {
+		rs = append(rs, s.mapRoutes()...)
+	}
 	return append(rs, s.extra...)
 }
 

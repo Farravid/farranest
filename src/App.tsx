@@ -26,6 +26,7 @@ import { MonitorList } from './pages/MonitorList'
 import { ContainerDetail, MachineDetail, Machines } from './pages/Machines'
 import { RunDetail } from './pages/Runbooks'
 import { ActivityPage } from './pages/Activity'
+import { MapPage } from './pages/Map'
 import { SessionCtx, type Session } from './session'
 
 // Older servers send only a role; derive the scopes the same way the server's presets do.
@@ -74,6 +75,7 @@ function Routes({ path }: { path: string }) {
   if ((m = match('/infrastructure/machines/:id', p))) return <MachineDetail key={m.id} id={Number(m.id)} query={query} />
   if (p === '/infrastructure/network') return <NetworkPage key={qs} query={query} />
   if ((m = match('/infrastructure/network/:mac', p))) return <DeviceDetail key={m.mac} id={m.mac} />
+  if (p === '/infrastructure/map') return <MapPage query={query} />
 
   if (p === '/containers') return <Updates key={qs} query={query} />
   if (p === '/containers/system') return <Updates key="system" query={SYSTEM_VIEW} />
