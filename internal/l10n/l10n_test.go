@@ -252,3 +252,15 @@ func TestMonitorNames(t *testing.T) {
 		}
 	}
 }
+
+// The AI rows of Settings › Outgoing connections (cmd/farranest/agents.go).
+func TestAIDestinations(t *testing.T) {
+	for in, want := range map[string]string{
+		`AI: connection "Local" (the default one)`: "IA: conexión «Local» (la predeterminada)",
+		`AI: connection "Cloud"`:                   "IA: conexión «Cloud»",
+	} {
+		if got := Translate(ES, in); got != want {
+			t.Errorf("Translate(es, %q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -223,6 +223,7 @@ export const en: Record<keyof typeof es, string> = {
   'maint.state.active': "Open now",
   'maint.state.scheduled': "Scheduled",
   'chart.alertAt': "Alert at {v}",
+  'chart.now': 'now',
   'machine.alertsTitle': "Alerts",
   'machine.col.mount': "Mount",
   'machine.col.used': "Used",
@@ -573,7 +574,7 @@ export const en: Record<keyof typeof es, string> = {
   'outbound.never': 'never',
   'outbound.emptyTitle': 'No outgoing connections',
   'outbound.emptyBody': 'Farranest doesn’t connect to anything outside your network',
-  'outbound.footer': 'The services you monitor aren’t listed: they live on your network and you choose them.',
+  'outbound.checks': 'Monitor checks',
 
 
   'ai.intro': 'The AI servers Farranest can use, each with a name. Agents use the default one unless you choose another on their page.',
@@ -1550,6 +1551,7 @@ export const en: Record<keyof typeof es, string> = {
   "bk.source.systemd": "Data from the machine's systemd journal, read by its agent.",
   "bk.source.pve": "Data from the Proxmox VE task log, read by the machine's agent.",
   "bk.source.pbs": "Data from the Proxmox Backup Server task log, read by the machine's agent.",
+  "bk.source.farranest": "Run by Farranest on the machine through its agent.",
   "bk.untrusted": "The reason for a failure comes from the job's own log.",
   "upd.tabContainers": "Containers",
   "sys.tab": "System",

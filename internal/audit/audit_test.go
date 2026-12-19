@@ -86,3 +86,16 @@ func TestSnapshotUndoOnlyNewest(t *testing.T) {
 		t.Fatalf("older once the newer is undone: %v", err)
 	}
 }
+
+func TestActorKind(t *testing.T) {
+	for actor, want := range map[string]string{
+		"sistema":        "system",
+		"agente:revisor": "system", // the update reviewer must not count as a person
+		"key:hermes":     "apikey",
+		"sam":            "user",
+	} {
+		if got := ActorKind(actor); got != want {
+			t.Errorf("ActorKind(%q) = %q, want %q", actor, got, want)
+		}
+	}
+}

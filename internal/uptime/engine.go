@@ -364,6 +364,16 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 	for _, ef := range effs {
 		e.runEffectLocked(ctx, r, ef, obs.At)
 	}
+	// An open incident keeps the reason of its latest check, not of the one
+	// that opened it: a certificate counting down to expiry or a disk filling
+	// up would otherwise show a reason that is out of date, and too mild.
+	if st.Status.Bad() && st.Status == prev.Status && (obs.Outcome == OutcomeFail || obs.Outcome == OutcomeDegraded) && obs.Message != "" {
+		if res, err := e.DB.ExecContext(ctx, `UPDATE incidents SET message=? WHERE monitor_id=? AND ended_at IS NULL AND message<>?`, obs.Message, id, obs.Message); err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				e.Hub.Publish("incident", map[string]any{"id": e.openIncidentLocked(ctx, r), "monitorId": id})
+			}
+		}
+	}
 	if prev.Status.Bad() && st.Status == StatusUp {
 		e.releaseChildrenLocked(r)
 	}

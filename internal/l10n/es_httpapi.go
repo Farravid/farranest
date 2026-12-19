@@ -27,6 +27,8 @@ func init() {
 		"A service cannot depend on itself":                          "Un servicio no puede depender de sí mismo",
 		"AI assistant: changes saved":                                "Asistente de IA: cambios guardados",
 		"AI connection %s":                                           "conexión de IA %s",
+		"AI: connection \"%s\" (the default one)":                    "IA: conexión «%s» (la predeterminada)",
+		"AI: connection \"%s\"":                                      "IA: conexión «%s»",
 		"API key \"%s\" created (%s)":                                "Clave de API «%s» creada (%s)",
 		"API key \"%s\" revoked":                                     "Clave de API «%s» revocada",
 		"Action not allowed":                                         "Acción no permitida",

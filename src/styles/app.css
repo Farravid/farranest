@@ -2759,6 +2759,18 @@ details.fold[open] .fold__icon {
   padding-top: 3px;
   padding-bottom: 3px;
 }
+/* The time in a state is also in the cell's title; below 1480px it gives its room to the name. */
+@media (max-width: 1479px) {
+  .mon-table .state-cell__since {
+    display: none;
+  }
+}
+/* GPU is the machine table's least needed column: it goes first, while 1440px still fits the rest in Spanish. */
+@media (max-width: 1559px) {
+  .hide-xl {
+    display: none;
+  }
+}
 /* The machine table has more columns than fit beside the sidebar below ~1440px. */
 @media (max-width: 1439px) {
   .hide-lg {
@@ -2984,6 +2996,11 @@ details.fold[open] .fold__icon {
 }
 .machine-table td.mon-table__name {
   white-space: normal;
+}
+.cell-system {
+  display: inline-block;
+  max-width: 18ch;
+  vertical-align: middle;
 }
 .meter__bar > .meter__fill {
   display: block;

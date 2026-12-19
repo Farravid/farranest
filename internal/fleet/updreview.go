@@ -107,7 +107,7 @@ func (f *Fleet) reviewUpdates(ctx context.Context) {
 		rv.RunID, rv.Phase, rv.At = w.run, w.phase, now
 		f.DB.ExecContext(ctx, `INSERT OR IGNORE INTO job_reviews(job,run_id,phase,verdict,text,by,at) VALUES(?,?,?,?,?,?,?)`,
 			w.dbID, rv.RunID, rv.Phase, rv.Verdict, rv.Text, rv.By, now.UnixMilli())
-		f.Audit.Record(ctx, "Farranest (revisor)", "update.review", fmt.Sprintf("job:%d", w.dbID),
+		f.Audit.Record(ctx, "agente:revisor", "update.review", fmt.Sprintf("job:%d", w.dbID),
 			reviewAudit(rv.Phase, jobLabel(w.job), w.machineName, rv.Verdict), nil)
 		f.Hub.Publish("jobs", map[string]any{"machineId": w.machine})
 	}
