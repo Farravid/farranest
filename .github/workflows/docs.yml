@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
     paths: ['website/**', '.github/workflows/docs.yml']
+  workflow_dispatch:
 
 permissions: {}
 
@@ -37,7 +38,7 @@ jobs:
   # variable DOCS_DEPLOY, which is unset. When the repository is public: enable
   # Pages (Settings -> Pages -> Source: GitHub Actions) and set DOCS_DEPLOY=true.
   deploy:
-    if: github.event_name == 'push' && vars.DOCS_DEPLOY == 'true'
+    if: github.event_name != 'pull_request' && vars.DOCS_DEPLOY == 'true'
     needs: build
     runs-on: ubuntu-24.04
     permissions:
