@@ -2033,7 +2033,8 @@ const itemDefs: ItemDef[] = [
     error: 'La 32.0.2-apache falló en la verificación (errores nuevos en los logs) y se deshizo con un commit.' },
   ...(['sonarr:4.0.16', 'prowlarr:2.1.5', 'vaultwarden:1.34.3', 'forgejo:13', 'caddy:2.10', 'homeassistant:2026.11'] as const).map((x): ItemDef => {
     const [n, tag] = x.split(':')
-    return { containerId: `atlas:${n}`, name: n, image: `${n}:${tag}`, currentTag: tag, currentDigest: sha(n), service: null, strategy: strat(/^\d+$/.test(tag) ? 'digest' : 'semver', { constraint: /^\d+$/.test(tag) ? undefined : `^${tag}`, reason: 'Deducida del tag.' }), source: 'gitops', repo: repoOf(n), available: null, state: 'up_to_date' }
+    return { containerId: `atlas:${n}`, name: n, image: `${n}:${tag}`, currentTag: tag, currentDigest: sha(n), service: null, strategy: strat(/^\d+$/.test(tag) ? 'digest' : 'semver', { constraint: /^\d+$/.test(tag) ? undefined : `^${tag}`, reason: 'Deducida del tag.' }), source: 'gitops', repo: repoOf(n), available: null,
+      beyond: n === 'forgejo' ? { tag: '14.0.1', change: 'major' } : null, state: 'up_to_date' }
   }),
 ]
 let updItems: UpdateItem[] = itemDefs.map((d) => ({

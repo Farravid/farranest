@@ -68,6 +68,7 @@ type Manager struct {
 	Infer                  func(ref upd.ImageRef, labels map[string]string) upd.Strategy
 	Select                 func(current upd.ImageRef, s upd.Strategy, tags []string) []string
 	Newest                 func(current upd.ImageRef, tags []string) string
+	IsVersion              func(tag string) bool
 	MajorStarts            func(current upd.ImageRef, to string, tags []string) []string
 	Classify               func(from, to string) string
 	AllowedWithoutApproval func(s upd.Strategy, change string, isDB bool) bool
@@ -387,6 +388,9 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 		it.State, it.Error = StError, &msg
 		return it
 	}
+	if it.Strategy.Kind == "digest" {
+		newest = m.pastTag(ctx, t.ID, ref)
+	}
 	if cand != nil && cand.Change == "major" {
 		// Without a WUD range the newest allowed is often a major: while it
 		// waits for a person, the current major's versions go on.
@@ -533,7 +537,8 @@ func keyNeedsPerson(a *upd.Assessment, change string) bool {
 }
 
 // candidate finds the update the strategy allows, if any, and the newest
-// version of the same kind in the registry, allowed or not ("" if none).
+// version of the same kind in the registry, allowed or not ("" if none; for
+// a digest, evaluate asks pastTag).
 func (m *Manager) candidate(ctx context.Context, ref upd.ImageRef, localDigest string, s upd.Strategy) (*upd.Candidate, *upd.Manifest, string, error) {
 	switch s.Kind {
 	case "digest":
@@ -572,6 +577,24 @@ func (m *Manager) candidate(ctx context.Context, ref upd.ImageRef, localDigest s
 		return nil, nil, newest, nil
 	}
 	return nil, nil, "", nil
+}
+
+// pastTag is the newest version a tag followed by its digest does not reach
+// (v4.0.0 for v3), or "". The digest is what is checked: a tag list the
+// registry refuses (a rate limit, no access) leaves the last one known.
+func (m *Manager) pastTag(ctx context.Context, id string, ref upd.ImageRef) string {
+	if m.Newest == nil || m.IsVersion == nil || !m.IsVersion(ref.Tag) {
+		return ""
+	}
+	tags, err := m.Registry.Tags(ctx, ref)
+	if err != nil {
+		m.log().Debug("updates: could not list tags to look past the digest", "image", ref.String(), "err", err)
+		if prev := m.cached(id); prev != nil && prev.CurrentTag == ref.Tag && prev.Beyond != nil && prev.Beyond.Held == "" {
+			return prev.Beyond.Tag
+		}
+		return ""
+	}
+	return m.Newest(ref, tags)
 }
 
 // inMajor: the best version the strategy allows without leaving the

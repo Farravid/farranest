@@ -327,26 +327,68 @@ func Classify(from, to string) string {
 
 // Newest returns the newest version of the same kind as the current one,
 // whatever the strategy allows, or "" if there is none. Farranest shows it when
-// the strategy keeps it out, so a person can decide to go there.
+// the strategy keeps it out, so a person can decide to go there. What the
+// current tag already moves to is not newer: v3 runs v3.4.3 by itself.
 func Newest(current upd.ImageRef, tags []string) string {
 	cur, ok := Parse(current.Tag)
 	if !ok {
 		return ""
 	}
-	var vs []Version
+	var best Version
 	for _, t := range tags {
 		v, ok := Parse(t)
 		if !ok || v.Family != cur.Family || (v.Pre != "" && cur.Pre == "") || v.Parts < min(cur.Parts, 3) {
 			continue
 		}
-		if Compare(v, cur) > 0 {
-			vs = append(vs, v)
+		if Compare(v, cur) <= 0 || covers(cur, v) || !sameScheme(cur, v) {
+			continue
+		}
+		if c := Compare(v, best); best.Raw == "" || c > 0 || c == 0 && writtenBetter(cur, v, best) {
+			best = v
 		}
 	}
-	if out := sortDesc(vs); len(out) > 0 {
-		return out[0]
+	return best.Raw
+}
+
+// IsVersion reports whether a tag reads as a version (not "latest").
+func IsVersion(tag string) bool {
+	_, ok := Parse(tag)
+	return ok
+}
+
+// sameScheme: a first number of four digits or more is a year or a build
+// date (alpine:3 next to its 20240923 snapshots, 2026.11 next to 20240923),
+// so it only compares with one of the same length. A threshold on the major
+// would hide real jumps; a length mismatch never is one (16 → 17, 9 → 10).
+func sameScheme(a, b Version) bool {
+	la, lb := len(strconv.Itoa(a.Nums[0])), len(strconv.Itoa(b.Nums[0]))
+	return la == lb || la < 4 && lb < 4
+}
+
+// writtenBetter breaks a tie between two tags of the same version (v4,
+// v4.0.0, 4.0.0): the one written like the current tag, then the full one,
+// which says which release it is.
+func writtenBetter(cur, v, best Version) bool {
+	if (v.V == cur.V) != (best.V == cur.V) {
+		return v.V == cur.V
 	}
-	return ""
+	return v.Parts > best.Parts
+}
+
+// covers: a tag with one or two numbers is moved by its publisher to every
+// release under it (v3 to v3.4.3, 3.4 to 3.4.7, 16-alpine to 16.6-alpine).
+// A different suffix is another build line: 14-vectorchord0.4.3 does not
+// move to 14-vectorchord0.5.0.
+func covers(tag, v Version) bool {
+	if tag.Parts >= 3 || tag.Pre != "" || !strings.EqualFold(tag.Suffix, v.Suffix) {
+		return false
+	}
+	for i := 0; i < tag.Parts; i++ {
+		if v.Nums[i] != tag.Nums[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // MajorStarts returns, for every major a jump from current to `to` crosses,

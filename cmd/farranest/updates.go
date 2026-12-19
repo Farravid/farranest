@@ -160,7 +160,7 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 			}
 			return err
 		},
-		Infer: versions.Infer, Select: versions.Select, Newest: versions.Newest, MajorStarts: versions.MajorStarts, Classify: versions.Classify,
+		Infer: versions.Infer, Select: versions.Select, Newest: versions.Newest, IsVersion: versions.IsVersion, MajorStarts: versions.MajorStarts, Classify: versions.Classify,
 		AllowedWithoutApproval: versions.AllowedWithoutApproval, Eligible: versions.Eligible, IsDatabase: versions.IsDatabase,
 	}
 	if d.cfg.Demo {
