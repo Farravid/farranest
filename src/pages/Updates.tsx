@@ -39,6 +39,7 @@ import type {
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
+import { actorName } from '../lib/actor'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
 import { ChatText, useChatStatus } from '../components/Chat'
@@ -813,7 +814,7 @@ export function UpdateDetailPage({ id }: { id: string }) {
                             {r.from.tag} <ArrowRight size={12} aria-label={t('upd.to')} /> <strong>{r.to.tag}</strong>
                           </Link>
                         </td>
-                        <td className="muted">{r.actor.replace(/^key:/, '')}</td>
+                        <td className="muted">{actorName(r, t)}</td>
                         <td className="muted">{fmt.dateTime(r.startedAt)}</td>
                         <td data-align="end">
                           {can('update') && r.state === 'succeeded' && (
@@ -1186,7 +1187,7 @@ export function UpdateRunPage({ id }: { id: number }) {
             <ArrowRight size={14} className="faint" />
             <span className="mono">{r.to.tag}</span>
             <span className="faint">
-              · {t(r.mode === 'inplace' ? 'upd.source.inplace' : (`upd.mode.${r.mode}` as Key))} · {r.actor.replace(/^key:/, '')}
+              · {t(r.mode === 'inplace' ? 'upd.source.inplace' : (`upd.mode.${r.mode}` as Key))} · {actorName(r, t)}
               {r.actorKind === 'apikey' && ` (${t('audit.viaKey')})`} · {fmt.dateTime(r.startedAt)}
               {took && ` · ${t('run.took', { d: took })}`}
             </span>

@@ -80,12 +80,12 @@ export function foldMonitors(monitors: Monitor[], services: Service[]): MonitorR
       const worstPart = ps.filter((p) => isProblem(p.status)).sort((a, b) => rank[a.status] - rank[b.status])[0]
       const status = worstPart && rank[worstPart.status] < rank[m.status] ? worstPart.status : m.status
       const svc = services.find((s) => s.id === m.serviceId)
-      const app = svc?.group || m.place?.app || ps.find((p) => p.place?.app)?.place?.app || ''
+      const project = m.place?.app || ps.find((p) => p.place?.app)?.place?.app || ''
       return {
         m,
         parts: ps,
         status,
-        group: app,
+        group: svc?.group || project,
         machineId: m.place?.machineId ?? ps.find((p) => p.place?.machineId)?.place?.machineId,
       }
     })
@@ -406,12 +406,13 @@ function reasonOf(r: MonitorRowData, t: ReturnType<typeof useI18n>['t']) {
 
 function StateCell({ status, since, silenced }: { status: Status; since?: string; silenced?: boolean }) {
   const { t, fmt } = useI18n()
+  const dur = since && status !== 'up' && status !== 'unknown' ? fmt.since(since) : ''
   return (
-    <span className="state-cell" data-status={status}>
+    <span className="state-cell" data-status={status} title={dur ? `${t(`status.${status}` as Key)} · ${dur}` : undefined}>
       <LiveDot status={status} />
       <span className="state-cell__word">
         {t(`status.${status}` as Key)}
-        {since && status !== 'up' && status !== 'unknown' && ` · ${fmt.since(since)}`}
+        {dur && <span className="state-cell__since"> · {dur}</span>}
         {silenced && ` · ${t('monitor.silenced')}`}
       </span>
     </span>

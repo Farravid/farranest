@@ -18,12 +18,13 @@ import {
   User as UserIcon,
   Braces,
   KeySquare,
+  ChevronRight,
   Copy,
   Trash2,
   Plus,
   UserPlus,
 } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { encode } from 'uqr'
 import { api, ApiError } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
@@ -46,6 +47,7 @@ import {
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, Forbidden, PageHeader, Segmented, Skeleton, Switch } from '../components/ui'
 import { useI18n, type Key, type Lang, type T } from '../i18n'
+import { actorName } from '../lib/actor'
 import { Link } from '../lib/router'
 import { applyTheme, getThemePref, type ThemePref } from '../lib/theme'
 import { useSession } from '../session'
@@ -1327,6 +1329,33 @@ function OutboundSection() {
     await s.save(undefined, v)
   }
   const active = (q.data ?? []).filter((o) => o.enabled && !o.blockedByAirgap).length
+  // Monitor checks go to your own services, usually on your network: they are
+  // listed (the page promises every destination) but folded at the end, so the
+  // few connections that leave home stay in sight.
+  const [showChecks, setShowChecks] = useState(false)
+  const own = (q.data ?? []).filter((o) => !o.id.startsWith('uptime:'))
+  const checks = (q.data ?? []).filter((o) => o.id.startsWith('uptime:'))
+  const row = (o: Outbound) => (
+    <tr key={o.id}>
+      <td className="mono">{o.destination}</td>
+      <td>{o.purpose}</td>
+      <td className="mono">{o.proxy ? t('outbound.viaProxy', { p: o.proxy }) : t('outbound.direct')}</td>
+      <td>
+        {o.blockedByAirgap && o.enabled ? (
+          <span className="badge" data-status="paused">
+            {t('outbound.blocked')}
+          </span>
+        ) : o.enabled ? (
+          <span className="muted">{t('outbound.active')}</span>
+        ) : (
+          <span className="faint">{t('common.off')}</span>
+        )}
+      </td>
+      <td className="num" data-align="end">
+        {o.lastContact ? fmt.rel(o.lastContact) : o.id.startsWith('uptime:') ? null : <span className="faint">{t('outbound.never')}</span>}
+      </td>
+    </tr>
+  )
   return (
     <>
       <SectionHead title={t('settings.outbound')} intro={t('outbound.intro')} />
@@ -1342,7 +1371,7 @@ function OutboundSection() {
           )}
         </Row>
       </div>
-      <Block title={t('set.destinations')} hint={q.data ? t('set.destCount', { n: q.data.length, active }) : undefined} foot={<span className="set-note">{t('outbound.proxyNote')} {t('outbound.footer')}</span>}>
+      <Block title={t('set.destinations')} hint={q.data ? t('set.destCount', { n: q.data.length, active }) : undefined} foot={<span className="set-note">{t('outbound.proxyNote')}</span>}>
         {q.error ? (
           <ErrorState error={q.error} onRetry={q.reload} />
         ) : q.data?.length === 0 ? (
@@ -1360,27 +1389,20 @@ function OutboundSection() {
                 </tr>
               </thead>
               <tbody>
-                {(q.data ?? []).map((o) => (
-                  <tr key={o.id}>
-                    <td className="mono">{o.destination}</td>
-                    <td>{o.purpose}</td>
-                    <td className="mono">{o.proxy ? t('outbound.viaProxy', { p: o.proxy }) : t('outbound.direct')}</td>
-                    <td>
-                      {o.blockedByAirgap && o.enabled ? (
-                        <span className="badge" data-status="paused">
-                          {t('outbound.blocked')}
-                        </span>
-                      ) : o.enabled ? (
-                        <span className="muted">{t('outbound.active')}</span>
-                      ) : (
-                        <span className="faint">{t('common.off')}</span>
-                      )}
-                    </td>
-                    <td className="num" data-align="end">
-                      {o.lastContact ? fmt.rel(o.lastContact) : <span className="faint">{t('outbound.never')}</span>}
-                    </td>
-                  </tr>
-                ))}
+                {own.map(row)}
+                {checks.length > 0 && (
+                  <Fragment>
+                    <tr className="table__group">
+                      <td colSpan={5}>
+                        <button type="button" className="ax-expand" aria-expanded={showChecks} onClick={() => setShowChecks((v) => !v)}>
+                          <ChevronRight size={14} aria-hidden="true" />
+                          {t('outbound.checks')} <span className="ctr-group-count">{checks.length}</span>
+                        </button>
+                      </td>
+                    </tr>
+                    {showChecks && checks.map(row)}
+                  </Fragment>
+                )}
                 {!q.data &&
                   [0, 1, 2].map((i) => (
                     <tr key={i}>
@@ -1466,7 +1488,7 @@ function Audit() {
                   <tr key={e.id} data-undone={e.undoneAt ? '' : undefined}>
                     <td className="mono set-when">{fmt.dateTime(e.at)}</td>
                     <td className="truncate">
-                      {e.actor.replace(/^key:/, '')}
+                      {actorName(e, t)}
                       {whoOf(e) === 'apikey' && <span className="faint"> · {t('audit.viaKey')}</span>}
                     </td>
                     <td title={e.action}>

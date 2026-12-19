@@ -6,6 +6,7 @@ import type { AgentSummary, AuditEntry, PilotAction, Run, Status, UpdateRun, Upd
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
+import { actorName } from '../lib/actor'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
 import { STATE_TONE } from './Pilot'
@@ -99,7 +100,7 @@ function build(t: T, data: { pilot?: PilotAction[]; runs?: Run[]; updates?: Upda
       origin: 'update',
       title: t('ax.updateTitle', { name: u.name, from: u.from.tag, to: u.to.tag }),
       link: `/containers/runs/${u.id}`,
-      by: u.actorKind === 'system' ? t('runbooks.byFarranest') : u.actor.replace(/^key:/, ''),
+      by: actorName(u, t),
       status: UPDATE_STATUS[u.state] ?? 'unknown',
       result: t(`upd.run.${u.state}` as Key),
     })
@@ -113,7 +114,7 @@ function build(t: T, data: { pilot?: PilotAction[]; runs?: Run[]; updates?: Upda
       origin: system ? 'farranest' : 'person',
       title: e.summary,
       link: null,
-      by: system ? t('runbooks.byFarranest') : e.actor.replace(/^key:/, ''),
+      by: actorName(e, t),
       status: e.undoneAt ? 'paused' : 'up',
       result: e.undoneAt ? t('pilot.state.undone') : '',
     })

@@ -107,7 +107,12 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Ctx>(() => {
     const d = dicts[lang]
     const t: T = (key, vars) => {
-      let s = d[key] ?? en[key] ?? key
+      let s = d[key] ?? en[key]
+      // Keys built at run time (`bk.source.${x}`) can miss; show nothing rather than the raw key.
+      if (s == null) {
+        if (import.meta.env.DEV) console.warn('missing i18n key', key)
+        return ''
+      }
       if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v))
       return s
     }

@@ -1200,6 +1200,8 @@ main:focus {
   font-weight: 600;
 }
 .table-wrap {
+  /* Keeps absolutely positioned children (sr-only headers) inside the clip, or they widen the page. */
+  position: relative;
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: var(--r-md);

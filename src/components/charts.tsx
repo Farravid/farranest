@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Heartbeat, HistoryPoint, Range, Status } from '../api/types'
 import { useI18n, type Key } from '../i18n'
+import { bucket, domain, gapBreaks, halfStep, ms, nearest, type Sample } from '../lib/timeScale'
 
 export function Sparkline({ values, width = 64, height = 20, tone }: { values: number[]; width?: number; height?: number; tone?: 'accent' }) {
   if (values.length < 2) return <svg className="spark" width={width} height={height} aria-hidden="true" />
@@ -81,7 +82,7 @@ function niceMax(v: number) {
   return 10 * p
 }
 
-export function LatencyChart({ points, range, height = 220 }: { points: HistoryPoint[]; range: Range; height?: number }) {
+export function LatencyChart({ points: raw, range, height = 220 }: { points: HistoryPoint[]; range: Range; height?: number }) {
   const { t, fmt } = useI18n()
   const [ref, width] = useWidth<HTMLDivElement>()
   const [idx, setIdx] = useState<number | null>(null)
@@ -92,11 +93,17 @@ export function LatencyChart({ points, range, height = 220 }: { points: HistoryP
   const w = Math.max(0, width - L - R)
   const h = height - T - B
 
+  const { points, ts, t0, t1 } = useMemo(() => {
+    const [t0, t1] = domain(range, Date.now(), raw.length ? ms(raw[raw.length - 1].t) : undefined)
+    const points = raw.filter((p) => ms(p.t) >= t0)
+    return { points, ts: points.map((p) => ms(p.t)), t0, t1 }
+  }, [raw, range])
   const geo = useMemo(() => {
-    const n = points.length
     const max = niceMax(Math.max(1, ...points.map((p) => p.max ?? p.latency ?? 0)) * 1.05)
-    const x = (i: number) => L + (n <= 1 ? 0 : (i / (n - 1)) * w)
+    const xt = (tm: number) => L + ((tm - t0) / (t1 - t0)) * w
+    const x = (i: number) => xt(ts[i])
     const y = (v: number) => T + h - (v / max) * h
+    const breaks = gapBreaks(ts)
     let line = ''
     let area = ''
     let band = ''
@@ -116,26 +123,30 @@ export function LatencyChart({ points, range, height = 220 }: { points: HistoryP
       band += `M${top.join('L')}L${bot.join('L')}Z`
       seg = []
     }
-    points.forEach((p, i) => (p.latency == null ? flush() : seg.push(i)))
+    points.forEach((p, i) => {
+      if (breaks[i]) flush()
+      if (p.latency == null) flush()
+      else seg.push(i)
+    })
     flush()
     const spans: { s: Status; x0: number; x1: number }[] = []
+    const half = (halfStep(ts) / (t1 - t0)) * w
     points.forEach((p, i) => {
       if (p.status !== 'down' && p.status !== 'maintenance') return
-      const half = n > 1 ? w / (n - 1) / 2 : 0
       const last = spans[spans.length - 1]
-      if (last && last.s === p.status && Math.abs(last.x1 - (x(i) - half)) < 1) last.x1 = x(i) + half
+      if (last && last.s === p.status && !breaks[i] && Math.abs(last.x1 - (x(i) - half)) < 1) last.x1 = x(i) + half
       else spans.push({ s: p.status, x0: x(i) - half, x1: x(i) + half })
     })
     const yTicks = [0, max / 2, max]
-    const xTicks = n > 1 ? [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * (n - 1))) : []
-    return { x, y, line, area, band, spans, yTicks, xTicks, max }
-  }, [points, w, h])
+    return { x, xt, y, line, area, band, spans, yTicks, max }
+  }, [points, ts, t0, t1, w, h])
 
-  const fmtX = (iso: string | number) => (range === '24h' ? fmt.time(iso) : range === '1y' ? fmt.day(iso) : fmt.day(iso))
+  const fmtX = (tm: number) => (range === '24h' ? fmt.time(tm) : fmt.day(tm))
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
+    if (!points.length) return
     const r = e.currentTarget.getBoundingClientRect()
     const rel = (e.clientX - r.left - L) / (w || 1)
-    setIdx(Math.max(0, Math.min(points.length - 1, Math.round(rel * (points.length - 1)))))
+    setIdx(nearest(ts, t0 + rel * (t1 - t0)))
   }
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return
@@ -178,9 +189,9 @@ export function LatencyChart({ points, range, height = 220 }: { points: HistoryP
                 {i === geo.yTicks.length - 1 ? ' ms' : ''}
               </text>
             ))}
-            {geo.xTicks.map((i, k) => (
-              <text key={k} x={geo.x(i)} y={height - 6} textAnchor={k === 0 ? 'start' : k === 4 ? 'end' : 'middle'}>
-                {fmtX(points[i].t)}
+            {[t0, (t0 + t1) / 2, t1].map((tm, k) => (
+              <text key={k} x={geo.xt(tm)} y={height - 6} textAnchor={k === 0 ? 'start' : k === 2 ? 'end' : 'middle'}>
+                {k === 2 ? t('chart.now') : fmtX(tm)}
               </text>
             ))}
           </g>
@@ -218,19 +229,6 @@ export function LatencyChart({ points, range, height = 220 }: { points: HistoryP
 }
 
 /** Generic time series (machine metrics). `null` values are gaps ("no reading"), never zero. */
-/** Average into at most `max` buckets so a day of per-minute points stays readable; gaps stay gaps. */
-function downsample(points: { t: string | number; v: number | null }[], max: number) {
-  if (points.length <= max) return points
-  const size = Math.ceil(points.length / max)
-  const out: { t: string | number; v: number | null }[] = []
-  for (let i = 0; i < points.length; i += size) {
-    const chunk = points.slice(i, i + size)
-    const vals = chunk.map((p) => p.v).filter((v): v is number => v != null)
-    out.push({ t: chunk[chunk.length - 1].t, v: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null })
-  }
-  return out
-}
-
 export function SeriesChart({
   points: raw,
   format,
@@ -240,7 +238,7 @@ export function SeriesChart({
   range,
   threshold,
 }: {
-  points: { t: string | number; v: number | null }[]
+  points: Sample[]
   format: (v: number) => string
   max?: number
   height?: number
@@ -252,7 +250,11 @@ export function SeriesChart({
   const { t, fmt } = useI18n()
   const [ref, width] = useWidth<HTMLDivElement>()
   const [idx, setIdx] = useState<number | null>(null)
-  const points = useMemo(() => downsample(raw, Math.max(48, Math.floor(width / 3))), [raw, width])
+  const { points, ts, t0, t1 } = useMemo(() => {
+    const [t0, t1] = domain(range, Date.now(), raw.length ? ms(raw[raw.length - 1].t) : undefined)
+    const points = bucket(raw, t0, t1, Math.max(48, Math.floor(width / 3)))
+    return { points, ts: points.map((p) => ms(p.t)), t0, t1 }
+  }, [raw, range, width])
   const L = 56
   const R = 8
   const T = 8
@@ -260,9 +262,10 @@ export function SeriesChart({
   const w = Math.max(0, width - L - R)
   const h = height - T - B
   const geo = useMemo(() => {
-    const n = points.length
     const top = max ?? niceMax(Math.max(1, ...points.map((p) => p.v ?? 0)) * 1.05)
-    const x = (i: number) => L + (n <= 1 ? 0 : (i / (n - 1)) * w)
+    const xt = (tm: number) => L + ((tm - t0) / (t1 - t0)) * w
+    const x = (i: number) => xt(ts[i])
+    const breaks = gapBreaks(ts)
     const y = (v: number) => T + h - (Math.min(v, top) / top) * h
     let line = ''
     let area = ''
@@ -273,13 +276,16 @@ export function SeriesChart({
       area += `M${x(seg[0]).toFixed(1)},${T + h}` + seg.map((i) => `L${x(i).toFixed(1)},${y(points[i].v!).toFixed(1)}`).join('') + `L${x(seg[seg.length - 1]).toFixed(1)},${T + h}Z`
       seg = []
     }
-    points.forEach((p, i) => (p.v == null ? flush() : seg.push(i)))
+    points.forEach((p, i) => {
+      if (breaks[i]) flush()
+      if (p.v == null) flush()
+      else seg.push(i)
+    })
     flush()
-    const xTicks = n > 1 ? [0, 0.5, 1].map((f) => Math.round(f * (n - 1))) : []
-    return { x, y, line, area, top, xTicks }
-  }, [points, w, h, max])
+    return { x, xt, y, line, area, top }
+  }, [points, ts, t0, t1, w, h, max])
   const p = idx != null ? points[idx] : null
-  const fmtX = (v: string | number) => (range === '24h' ? fmt.time(v) : fmt.day(v))
+  const fmtX = (tm: number) => (range === '24h' ? fmt.time(tm) : fmt.day(tm))
   return (
     <div
       className="chart"
@@ -298,8 +304,9 @@ export function SeriesChart({
         <svg
           height={height}
           onPointerMove={(e) => {
+            if (!points.length) return
             const r = e.currentTarget.getBoundingClientRect()
-            setIdx(Math.max(0, Math.min(points.length - 1, Math.round(((e.clientX - r.left - L) / (w || 1)) * (points.length - 1)))))
+            setIdx(nearest(ts, t0 + ((e.clientX - r.left - L) / (w || 1)) * (t1 - t0)))
           }}
           onPointerLeave={() => setIdx(null)}
         >
@@ -314,9 +321,9 @@ export function SeriesChart({
                 {format(v)}
               </text>
             ))}
-            {geo.xTicks.map((i, k) => (
-              <text key={k} x={geo.x(i)} y={height - 5} textAnchor={k === 0 ? 'start' : k === 2 ? 'end' : 'middle'}>
-                {fmtX(points[i].t)}
+            {[t0, (t0 + t1) / 2, t1].map((tm, k) => (
+              <text key={k} x={geo.xt(tm)} y={height - 5} textAnchor={k === 0 ? 'start' : k === 2 ? 'end' : 'middle'}>
+                {k === 2 ? t('chart.now') : fmtX(tm)}
               </text>
             ))}
           </g>

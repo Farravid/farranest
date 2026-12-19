@@ -139,3 +139,20 @@ func TestIncidentNobodyWasToldOfIsNotReopened(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenIncidentFollowsTheLatestReason(t *testing.T) {
+	l := newLoadSpell(t)
+	l.at = l.at.Add(time.Minute)
+	for i := 0; i <= 16; i++ {
+		l.at = l.at.Add(time.Minute)
+		l.te.Apply(l.id, Observation{At: l.at, Outcome: OutcomeFail, Message: "95 °C"})
+	}
+	l.at = l.at.Add(time.Minute)
+	l.te.Apply(l.id, Observation{At: l.at, Outcome: OutcomeFail, Message: "98 °C"})
+	var msg string
+	var open int
+	l.te.DB.QueryRow(`SELECT count(*), max(message) FROM incidents WHERE monitor_id=? AND ended_at IS NULL`, l.id).Scan(&open, &msg)
+	if open != 1 || !strings.HasPrefix(msg, "98 °C") {
+		t.Fatalf("open=%d message=%q, want one open incident saying 98 °C", open, msg)
+	}
+}

@@ -154,7 +154,7 @@ export function Machines() {
                 <th className="hide-sm">CPU</th>
                 <th className="hide-md">RAM</th>
                 <th className="hide-sm">{t('machines.col.disk')}</th>
-                <th className="hide-lg">GPU</th>
+                <th className="hide-xl">GPU</th>
                 <th data-align="end" className="hide-md">
                   {t('machine.uptime')}
                 </th>
@@ -246,7 +246,11 @@ function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
           </span>
         )}
       </td>
-      <td className="hide-lg muted">{m.osVersion}</td>
+      <td className="hide-lg muted">
+        <span className="truncate cell-system" title={m.osVersion}>
+          {m.osVersion}
+        </span>
+      </td>
       <td className="hide-sm">{live ? <PctMeter value={m.cpu.pct} label="CPU" /> : <span className="faint">—</span>}</td>
       <td className="hide-md">{live ? <PctMeter value={m.mem.pct} label="RAM" /> : <span className="faint">—</span>}</td>
       <td className="hide-sm">
@@ -259,7 +263,7 @@ function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
           <span className="faint">—</span>
         )}
       </td>
-      <td className="hide-lg">
+      <td className="hide-xl">
         {m.gpus.length === 0 ? (
           <span className="faint">—</span>
         ) : live ? (
