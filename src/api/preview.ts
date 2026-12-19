@@ -36,6 +36,7 @@ import type {
   UpdateFix,
   Device,
   DeviceIp,
+  DeviceTimeline,
   NetworkSettings,
   ScannerStatus,
   MapState,
@@ -1826,6 +1827,8 @@ let devices: Device[] = devSeeds.map(([mac, n, vendor, host, group, via, random,
     group,
     known: true,
     muted: false,
+    watch: i % 7 === 4 || !on,
+    awaySince: on ? null : iso(now() - (n === 11 ? 7 * HOUR : 3 * DAY)),
     online: on,
     firstSeen: first,
     lastSeen: on ? iso(now() - 60_000) : iso(now() - (n === 11 ? 7 * HOUR : 3 * DAY)),
@@ -1838,11 +1841,11 @@ let devices: Device[] = devSeeds.map(([mac, n, vendor, host, group, via, random,
 devices.push({
   mac: '84:f7:03:2e:9b:5d', ip: N(88), ips: [{ ip: N(88), firstSeen: iso(now() - 26 * HOUR), lastSeen: iso(now() - 60_000) }],
   vendor: 'Espressif Inc.', random: false, hostname: 'ESP_2E9B5D', names: { dns: 'ESP_2E9B5D.home.arpa' }, name: '', notes: '', group: '',
-  known: false, muted: false, online: true, firstSeen: iso(now() - 26 * HOUR), lastSeen: iso(now() - 60_000), rttMs: 4.2, via: ['arp', 'dns'], new: true,
+  known: false, muted: false, watch: false, awaySince: null, online: true, firstSeen: iso(now() - 26 * HOUR), lastSeen: iso(now() - 60_000), rttMs: 4.2, via: ['arp', 'dns'], new: true,
 })
 review.push({ id: 90, kind: 'approval', resource: 'device', resourceId: '84:f7:03:2e:9b:5d', title: '¿Es tuyo ESP_2E9B5D?', summary: 'Espressif Inc. en 192.0.2.88, visto por primera vez ayer. Si es un enchufe o sensor tuyo, márcalo como conocido.', createdAt: iso(now() - 26 * HOUR), actorKind: 'system', undoable: false })
 
-let netSettings: NetworkSettings = { subnets: [], interval: 300, dnsServer: '192.0.2.3', alertUnknown: true, alertRandom: false }
+let netSettings: NetworkSettings = { subnets: [], interval: 300, dnsServer: '192.0.2.3', alertUnknown: true, alertRandom: false, awayMinutes: 30 }
 let lastScanAt = now() - 2 * MIN
 const scannerStatus = (): ScannerStatus => ({
   connected: true,
@@ -1862,10 +1865,38 @@ on('GET', '/devices', (_m, _b, q) => {
     .filter((d) => !qq || [d.name, d.hostname, d.ip, d.mac, d.vendor].some((x) => x.toLowerCase().includes(qq)))
 })
 on('GET', '/devices/{mac}', (m) => findDevice(m[1]))
+// Presence: away on weekday working hours for portable devices, a short drop now and then for the rest.
+on('GET', '/devices/{mac}/timeline', (m, _b, q) => {
+  const d = findDevice(m[1])
+  const to = now()
+  const from = Math.max(to - Number(q.get('days') ?? 7) * DAY, new Date(d.firstSeen).getTime())
+  const portable = d.random || d.group === 'Ordenadores'
+  const changes: [number, 'away' | 'back'][] = []
+  for (let day = Math.floor(from / DAY); day * DAY < to; day++) {
+    const wd = new Date(day * DAY).getUTCDay()
+    if (portable && wd > 0 && wd < 6) changes.push([day * DAY + 8 * HOUR, 'away'], [day * DAY + 18 * HOUR, 'back'])
+    else if (!portable && day % 9 === 0) changes.push([day * DAY + 13 * HOUR, 'away'], [day * DAY + 13 * HOUR + 40 * MIN, 'back'])
+  }
+  const end = d.awaySince ? new Date(d.awaySince).getTime() : to
+  const kept = changes.filter(([at]) => at > from && at < end - 10 * MIN)
+  if (kept.length && kept[kept.length - 1][1] === 'away') kept.pop()
+  if (d.awaySince) kept.push([end, 'away'])
+  const periods: DeviceTimeline['periods'] = []
+  let state: 'present' | 'away' = 'present'
+  let start = from
+  for (const [at, kind] of kept) {
+    periods.push({ state, start: iso(start), end: iso(at) })
+    state = kind === 'away' ? 'away' : 'present'
+    start = at
+  }
+  periods.push({ state, start: iso(start), end: iso(to) })
+  const events: DeviceTimeline['events'] = kept.map(([at, kind]) => ({ at: iso(at), kind, ip: d.ip, prevIp: '' })).reverse()
+  return { from: iso(from), to: iso(to), periods, events }
+})
 on('PATCH', '/devices/{mac}', (m, b) => {
   const d = findDevice(m[1])
   const before = { ...d }
-  for (const k of ['name', 'notes', 'group', 'known', 'muted'] as const) if (k in b) (d as unknown as Record<string, unknown>)[k] = b[k]
+  for (const k of ['name', 'notes', 'group', 'known', 'muted', 'watch'] as const) if (k in b) (d as unknown as Record<string, unknown>)[k] = b[k]
   if (d.known) review = review.filter((r) => !(r.resource === 'device' && r.resourceId === d.mac))
   record('device.update', d.mac, `Editó el dispositivo ${d.name || d.hostname || d.mac}`, () => Object.assign(d, before))
   emit('device', { mac: d.mac })
@@ -1954,7 +1985,7 @@ function joinUnknownDevice() {
     const d: Device = {
       mac: '3c:61:05:a1:7f:20', ip: N(91), ips: [{ ip: N(91), firstSeen: iso(now()), lastSeen: iso(now()) }],
       vendor: 'Espressif Inc.', random: false, hostname: 'ESP32-A17F20', names: { mdns: 'esp32-a17f20.local' }, name: '', notes: '', group: '',
-      known: false, muted: false, online: true, firstSeen: iso(now()), lastSeen: iso(now()), rttMs: 6.8, via: ['arp', 'mdns'], new: true,
+      known: false, muted: false, watch: false, awaySince: null, online: true, firstSeen: iso(now()), lastSeen: iso(now()), rttMs: 6.8, via: ['arp', 'mdns'], new: true,
     }
     devices.push(d)
     review.push({ id: 91, kind: 'approval', resource: 'device', resourceId: d.mac, title: '¿Es tuyo ESP32-A17F20?', summary: 'Espressif Inc. en 192.0.2.91, acaba de aparecer. Farranest te ha avisado por ntfy.', createdAt: iso(now()), actorKind: 'system', undoable: false })

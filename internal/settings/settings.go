@@ -224,6 +224,8 @@ type Network struct {
 	DNSServer    string   `json:"dnsServer"` // for reverse DNS; "" = system resolver
 	AlertUnknown bool     `json:"alertUnknown"`
 	AlertRandom  bool     `json:"alertRandom"` // also alert for devices with a random MAC
+	// AwayMinutes: a watched device alerts once it has been gone this long.
+	AwayMinutes int `json:"awayMinutes"`
 }
 
 // UpdateWindow is when automatic updates may run: days 1 (Monday)..7 (Sunday),
@@ -383,7 +385,7 @@ func Defaults(dockerHost string) All {
 		Auth:          Auth{Proxy: Proxy{Header: "Remote-User"}},
 		Docker:        Docker{Endpoint: dockerHost},
 		Notifications: Notifications{Ntfy: Ntfy{Server: "https://ntfy.sh"}, Webhook: Webhook{IncludeLogs: true, LogLines: 30}, Heartbeat: Heartbeat{Interval: 60}},
-		Network:       Network{Subnets: []string{}, Interval: 300, AlertUnknown: true, AlertRandom: true},
+		Network:       Network{Subnets: []string{}, Interval: 300, AlertUnknown: true, AlertRandom: true, AwayMinutes: 30},
 		Updates:       DefaultUpdates(),
 		Pilot:         DefaultPilot(),
 		Discovery: Discovery{
@@ -414,6 +416,9 @@ func Load(ctx context.Context, st *store.Store, box *secrets.Box, dockerHost str
 	}
 	if s.cur.Network.Subnets == nil {
 		s.cur.Network.Subnets = []string{}
+	}
+	if s.cur.Network.AwayMinutes == 0 { // stored before device presence
+		s.cur.Network.AwayMinutes = 30
 	}
 	if s.cur.Updates.CheckEveryMinutes == 0 { // stored before phase 5
 		s.cur.Updates = DefaultUpdates()

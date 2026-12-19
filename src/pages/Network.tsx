@@ -1,10 +1,10 @@
-import { ArrowLeft, BellOff, Info, Network as NetworkIcon, RefreshCw, Search, Trash2, Wifi } from 'lucide-react'
+import { ArrowLeft, BellOff, Eye, Info, Network as NetworkIcon, RefreshCw, Search, Trash2, Wifi } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
-import type { Device, NetworkSettings, ScannerStatus } from '../api/types'
+import type { Device, DeviceTimeline, NetworkSettings, ScannerStatus } from '../api/types'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot, Switch } from '../components/ui'
+import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { subnetOf } from '../lib/cidr'
 import { Link, navigate } from '../lib/router'
@@ -32,6 +32,11 @@ function DeviceBadges({ d, inList }: { d: Device; inList?: boolean }) {
       {d.muted && (
         <span className="faint" role="img" title={t('device.mutedHint')} aria-label={t('device.mutedHint')}>
           <BellOff size={14} />
+        </span>
+      )}
+      {d.watch && !d.muted && (
+        <span className="faint" role="img" title={t('device.watchBadge')} aria-label={t('device.watchBadge')}>
+          <Eye size={14} />
         </span>
       )}
     </>
@@ -229,12 +234,13 @@ export function DeviceDetail({ id }: { id: string }) {
   const { toast, confirm } = useFeedback()
   const q = useQuery<Device>(`/devices/${mac(id)}`)
   const all = useQuery<Device[]>('/devices')
-  const [form, setForm] = useState<{ name: string; group: string; notes: string; known: boolean; muted: boolean } | null>(null)
+  const netSet = useQuery<NetworkSettings>('/settings/network')
+  const [form, setForm] = useState<{ name: string; group: string; notes: string; known: boolean; muted: boolean; watch: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const d = q.data
 
   useEffect(() => {
-    if (d) setForm({ name: d.name, group: d.group, notes: d.notes, known: d.known, muted: d.muted })
+    if (d) setForm({ name: d.name, group: d.group, notes: d.notes, known: d.known, muted: d.muted, watch: d.watch })
   }, [d])
 
   const groups = useMemo(() => [...new Set((all.data ?? []).map((x) => x.group).filter(Boolean))].sort(), [all.data])
@@ -255,7 +261,7 @@ export function DeviceDetail({ id }: { id: string }) {
       </div>
     )
 
-  const dirty = form.name !== d.name || form.group !== d.group || form.notes !== d.notes || form.known !== d.known || form.muted !== d.muted
+  const dirty = form.name !== d.name || form.group !== d.group || form.notes !== d.notes || form.known !== d.known || form.muted !== d.muted || form.watch !== d.watch
   const save = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true)
@@ -353,6 +359,7 @@ export function DeviceDetail({ id }: { id: string }) {
       )}
       <div className="detail-grid">
         <div className="stack" style={{ minWidth: 0 }}>
+          <Presence d={d} />
           <form className="panel" onSubmit={save}>
             <div className="panel__header">
               <h2 className="panel__title">{t('device.yours')}</h2>
@@ -392,6 +399,13 @@ export function DeviceDetail({ id }: { id: string }) {
                 <span>{t('device.mutedExplain')}</span>
               </div>
               <Switch checked={form.muted} disabled={!isAdmin} onChange={(v) => setForm({ ...form, muted: v })} label={t('device.mutedLabel')} />
+            </div>
+            <div className="setting-row">
+              <div className="setting-row__text">
+                <strong>{t('device.watchLabel')}</strong>
+                <span>{t('device.watchHint', { n: netSet.data?.awayMinutes ?? 30 })}</span>
+              </div>
+              <Switch checked={form.watch} disabled={!isAdmin || form.muted} onChange={(v) => setForm({ ...form, watch: v })} label={t('device.watchLabel')} />
             </div>
             {isAdmin && (
               <div className="panel__foot row" style={{ justifyContent: 'flex-end' }}>
@@ -476,6 +490,140 @@ export function DeviceDetail({ id }: { id: string }) {
   )
 }
 
+// ---------------- Presence ----------------
+
+type Range = '1' | '7' | '30'
+
+// The timeline of one device: a bar of present and away stretches over the
+// range, then its changes, newest first.
+function Presence({ d }: { d: Device }) {
+  const { t, fmt } = useI18n()
+  const [days, setDays] = useState<Range>('7')
+  const q = useQuery<DeviceTimeline>(`/devices/${mac(d.mac)}/timeline?days=${days}`)
+  const tl = q.data
+  const stats = useMemo(() => {
+    if (!tl) return null
+    const span = new Date(tl.to).getTime() - new Date(tl.from).getTime()
+    let present = 0
+    let longest = 0
+    let away = 0
+    for (const p of tl.periods) {
+      const ms = new Date(p.end).getTime() - new Date(p.start).getTime()
+      if (p.state === 'present') present += ms
+      else {
+        away++
+        longest = Math.max(longest, ms)
+      }
+    }
+    return { span, pct: span > 0 ? (present / span) * 100 : 100, away, longest }
+  }, [tl])
+  // How long each return was away: the gap to the departure before it.
+  const rows = useMemo(() => {
+    if (!tl) return []
+    return tl.events.slice(0, 15).map((e, i) => {
+      let gone = 0
+      if (e.kind === 'back') {
+        const left = tl.events.slice(i + 1).find((x) => x.kind === 'away')
+        if (left) gone = new Date(e.at).getTime() - new Date(left.at).getTime()
+      }
+      return { ...e, gone }
+    })
+  }, [tl])
+  const span = stats?.span ?? 1
+  const from = tl ? new Date(tl.from).getTime() : 0
+  return (
+    <section className="panel" aria-labelledby="dev-presence">
+      <div className="panel__header presence__head">
+        <h2 className="panel__title" id="dev-presence">
+          {t('device.presence')}
+        </h2>
+        <Segmented<Range>
+          value={days}
+          onChange={setDays}
+          label={t('device.presenceRange')}
+          options={[
+            { value: '1', label: t('range.24h') },
+            { value: '7', label: t('range.7d') },
+            { value: '30', label: t('range.30d') },
+          ]}
+        />
+      </div>
+      <div className="panel__body" style={{ paddingTop: 0 }}>
+        {q.error ? (
+          <ErrorState error={q.error} onRetry={q.reload} />
+        ) : !tl || !stats ? (
+          <Skeleton h={56} />
+        ) : (
+          <>
+            <p className="figures presence__figures">
+              <span>{t('device.presentPct', { pct: fmt.pct(stats.pct, 0) })}</span>
+              <span>{stats.away === 0 ? t('device.neverAway') : t('device.absences', { n: stats.away })}</span>
+              {stats.away > 0 && <span>{t('device.longest', { dur: fmt.dur(stats.longest) })}</span>}
+            </p>
+            <div className="presence" role="img" aria-label={t('device.presenceAria', { pct: fmt.pct(stats.pct, 0), n: stats.away })}>
+              {tl.periods.map((p) => {
+                const a = new Date(p.start).getTime()
+                const b = new Date(p.end).getTime()
+                const word = p.state === 'present' ? t('device.present') : t('device.away')
+                return (
+                  <span
+                    key={p.start}
+                    className="presence__span"
+                    data-state={p.state}
+                    style={{ left: `${((a - from) / span) * 100}%`, width: `${((b - a) / span) * 100}%` }}
+                    title={`${word} · ${fmt.dur(b - a)} · ${fmt.dateTime(p.start)} – ${fmt.dateTime(p.end)}`}
+                  />
+                )
+              })}
+            </div>
+            <div className="rstrip__ends faint num">
+              <span>{fmt.dateTime(tl.from)}</span>
+              <span>{t('device.now')}</span>
+            </div>
+            {rows.length > 0 && (
+              <div className="table-wrap presence__changes">
+                <table className="table table--compact">
+                  <thead>
+                    <tr>
+                      <th>{t('device.change')}</th>
+                      <th data-align="end">{t('device.when')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((e) => (
+                      <tr key={e.at + e.kind}>
+                        <td>
+                          {e.kind === 'away' ? (
+                            <span className="state-cell">
+                              <StatusDot status="off" />
+                              {t('device.evAway')}
+                            </span>
+                          ) : e.kind === 'back' ? (
+                            <span className="state-cell">
+                              <StatusDot status="up" />
+                              {e.gone ? t('device.evBackAfter', { dur: fmt.dur(e.gone) }) : t('device.evBack')}
+                            </span>
+                          ) : (
+                            <span>
+                              {t('device.evIp')} <span className="mono">{e.ip}</span>
+                              {e.prevIp && <span className="faint"> · {t('device.evIpWas', { ip: e.prevIp })}</span>}
+                            </span>
+                          )}
+                        </td>
+                        <td className="num">{fmt.dateTime(e.at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
 // ---------------- Home widget ----------------
 
 // ---------------- Settings ----------------
@@ -514,7 +662,7 @@ export function NetworkSettingsSection() {
     setErr('')
     setBusy(true)
     try {
-      const body: NetworkSettings = { subnets, interval: d.interval, dnsServer: d.dnsServer, alertUnknown: d.alertUnknown, alertRandom: d.alertRandom }
+      const body: NetworkSettings = { subnets, interval: d.interval, dnsServer: d.dnsServer, alertUnknown: d.alertUnknown, alertRandom: d.alertRandom, awayMinutes: d.awayMinutes }
       const next = await api.put<NetworkSettings>('/settings/network', body)
       setQueryData('/settings/network', next)
       setD({ ...next, subnetsText: next.subnets.join('\n') })

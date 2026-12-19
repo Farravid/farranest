@@ -2801,6 +2801,8 @@
       "group",
       "known",
       "muted",
+      "watch",
+      "awaySince",
       "online",
       "firstSeen",
       "lastSeen",
@@ -2853,6 +2855,15 @@
       "muted": {
         "type": "boolean"
       },
+      "watch": {
+        "type": "boolean",
+        "description": "Alert when it goes away and when it comes back"
+      },
+      "awaySince": {
+        "type": ["string", "null"],
+        "format": "date-time",
+        "description": "When it was last seen, if it has missed the last two sweeps"
+      },
       "online": {
         "type": "boolean",
         "description": "Seen in the last two sweeps"
@@ -2890,6 +2901,40 @@
       }
     }
   },
+  "DeviceTimeline": {
+    "type": "object",
+    "required": ["from", "to", "periods", "events"],
+    "properties": {
+      "from": { "type": "string", "format": "date-time" },
+      "to": { "type": "string", "format": "date-time" },
+      "periods": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["state", "start", "end"],
+          "properties": {
+            "state": { "type": "string", "enum": ["present", "away"] },
+            "start": { "type": "string", "format": "date-time" },
+            "end": { "type": "string", "format": "date-time" }
+          }
+        }
+      },
+      "events": {
+        "type": "array",
+        "description": "Newest first",
+        "items": {
+          "type": "object",
+          "required": ["at", "kind", "ip", "prevIp"],
+          "properties": {
+            "at": { "type": "string", "format": "date-time" },
+            "kind": { "type": "string", "enum": ["away", "back", "ip"] },
+            "ip": { "type": "string" },
+            "prevIp": { "type": "string", "description": "Only for ip: the address before" }
+          }
+        }
+      }
+    }
+  },
   "DevicePatch": {
     "type": "object",
     "additionalProperties": false,
@@ -2911,6 +2956,9 @@
       },
       "muted": {
         "type": "boolean"
+      },
+      "watch": {
+        "type": "boolean"
       }
     }
   },
@@ -2921,7 +2969,8 @@
       "interval",
       "dnsServer",
       "alertUnknown",
-      "alertRandom"
+      "alertRandom",
+      "awayMinutes"
     ],
     "properties": {
       "subnets": {
@@ -2946,6 +2995,12 @@
       },
       "alertRandom": {
         "type": "boolean"
+      },
+      "awayMinutes": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 1440,
+        "description": "A watched device alerts once it has been gone this long"
       }
     }
   },

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/network"
@@ -14,7 +15,8 @@ func (s *Server) networkRoutes() []Route {
 	return []Route{
 		r("GET", "/devices", "Network", "devicesList", "Devices on the network (filter: all, unknown, new, online, random; q: text)", "read").with(s.devicesList).io("", "[]Device"),
 		r("GET", "/devices/{mac}", "Network", "devicesGet", "A device with its IP history", "read").with(s.devicesGet).io("", "Device"),
-		r("PATCH", "/devices/{mac}", "Network", "devicesPatch", "Name, notes, group, known or muted", "admin").with(s.devicesPatch).io("DevicePatch", "Device"),
+		r("GET", "/devices/{mac}/timeline", "Network", "devicesTimeline", "Present and away periods and IP changes of a device (days: 1..90, 7 by default)", "read").with(s.devicesTimeline).io("", "DeviceTimeline"),
+		r("PATCH", "/devices/{mac}", "Network", "devicesPatch", "Name, notes, group, known, muted or watch", "admin").with(s.devicesPatch).io("DevicePatch", "Device"),
 		r("DELETE", "/devices/{mac}", "Network", "devicesDelete", "Forgets a device and its history (with a key, waits for approval)", "destructive").with(s.devicesDelete).destructive().io("", "Object"),
 		r("GET", "/network/scanner", "Network", "scannerStatus", "State of farranest-scanner and its last sweep", "read").with(s.scannerStatus).io("", "ScannerStatus"),
 		r("POST", "/network/scan", "Network", "networkScan", "Asks farranest-scanner for a sweep now", "admin").with(s.networkScan).io("", "Object"),
@@ -47,6 +49,28 @@ func (s *Server) devicesGet(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	writeJSON(w, 200, d)
+}
+
+func (s *Server) devicesTimeline(w http.ResponseWriter, r *http.Request, c *req) {
+	days := 7
+	if v := r.URL.Query().Get("days"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 90 {
+			writeErr(w, 400, "bad_days", "days: 1 to 90")
+			return
+		}
+		days = n
+	}
+	tl, err := s.Network.Timeline(r.Context(), r.PathValue("mac"), days)
+	if errors.Is(err, network.ErrNotFound) {
+		writeErr(w, 404, "not_found", "That device does not exist")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "db", err.Error())
+		return
+	}
+	writeJSON(w, 200, tl)
 }
 
 func (s *Server) devicesPatch(w http.ResponseWriter, r *http.Request, c *req) {

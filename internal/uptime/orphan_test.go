@@ -152,3 +152,21 @@ func TestMaintenanceDoesNotCloseIncidents(t *testing.T) {
 		t.Fatal("maintenance is temporary: the incident stays open")
 	}
 }
+
+// Only a window over every monitor holds alerts outside the monitors.
+func TestMaintenanceAll(t *testing.T) {
+	te := newTestEngine(t)
+	ctx, now := context.Background(), time.Now()
+	if _, err := te.OpenWindow(ctx, Window{Name: "one", MonitorIDs: []int64{7}, StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour), Recurrence: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if te.MaintenanceAll(now) {
+		t.Fatal("a window over one monitor is not a window over everything")
+	}
+	if _, err := te.OpenWindow(ctx, Window{Name: "all", StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour), Recurrence: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if !te.MaintenanceAll(now) || te.MaintenanceAll(now.Add(2*time.Hour)) {
+		t.Fatal("the window over everything covers its hour and no more")
+	}
+}

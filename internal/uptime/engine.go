@@ -281,6 +281,19 @@ func (e *Engine) inMaintenanceLocked(id int64, now time.Time) bool {
 	return false
 }
 
+// MaintenanceAll reports whether a window that covers every monitor is open:
+// alerts outside the monitors (device presence) follow it.
+func (e *Engine) MaintenanceAll(now time.Time) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, w := range e.windows {
+		if len(w.MonitorIDs) == 0 && w.ActiveAt(now) {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Engine) envLocked(r *runner, now time.Time) Env {
 	env := Env{InMaintenance: e.inMaintenanceLocked(r.cfg.ID, now)}
 	for _, p := range r.cfg.ParentIDs {

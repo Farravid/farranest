@@ -616,6 +616,17 @@ devices are known. Every later new device is unknown: one notice (once per MAC;
 low priority for random MACs) and an "Is it yours?" approval item; approving
 marks it known. `muted` silences a device.
 
+**Presence** (`presence.go`), after each sweep that found at least one device:
+a device that missed the last two sweeps gets `away_since` (its last
+sighting) and an `away` row in `device_events`; one seen again gets a `back`
+row. A changed IP adds an `ip` row. A device with `watch` alerts
+(`device.away`) once `away_since` is older than `Network.AwayMinutes` (30 by
+default), and alerts `device.back` on return only if the absence alerted.
+Both wait while a maintenance window over every monitor is open
+(`Engine.MaintenanceAll`). Turning `watch` on for a device already away marks
+that absence as alerted. Rows older than 90 days are deleted on each sweep;
+`GET /devices/{mac}/timeline` folds the rest into present/away periods.
+
 ## Container updates
 
 Shared types and interfaces are in `internal/upd`; the orchestrator

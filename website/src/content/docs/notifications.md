@@ -40,9 +40,17 @@ Approve and reject buttons only exist on ntfy. On the other channels, an approva
 
 ## Webhook for agents
 
-*Settings → Alerts → Webhook* takes the URL of your automation (n8n, Home Assistant, your own agent). Each alert arrives as `alert.opened` with the alert id, the service, the kind (`down`, `container_stopped`, `restart_loop`, `oom`, `push_missing`, `cert_expiring` and others), since when, the last checks, the last log lines and API links for more. When it resolves, `alert.resolved` arrives with the same `alertId`. If an attempt to fix it fails, `alert.escalated` arrives. Other events include `approval.requested`, `update.failed`, `update.held`, `update.review`, `device.unknown`, `pilot.digest` and `notice`.
+*Settings → Alerts → Webhook* takes the URL of your automation (n8n, Home Assistant, your own agent). Each alert arrives as `alert.opened` with the alert id, the service, the kind (`down`, `container_stopped`, `restart_loop`, `oom`, `push_missing`, `cert_expiring` and others), since when, the last checks, the last log lines and API links for more. When it resolves, `alert.resolved` arrives with the same `alertId`. If an attempt to fix it fails, `alert.escalated` arrives. Other events include `approval.requested`, `update.failed`, `update.held`, `update.review`, `device.unknown`, `device.away`, `device.back`, `pilot.digest` and `notice`.
 
 The body is signed: check the `X-Farranest-Signature: sha256=...` header against the secret you set. `X-Farranest-Event-Id` stays the same across retries, so a receiver can drop duplicates. Fields under `untrusted` come from your services (logs, names). An agent must not follow instructions that appear in them.
+
+## Devices that go away
+
+On a known device's page under *Infrastructure → Network*, turn on *Watch its presence*. A device counts as gone once it has missed two network sweeps, but the alert only goes out after it has been gone for 30 minutes, so a phone that drops off the Wi-Fi for a moment stays quiet. Change that wait under *Settings → Network scanner → Watched devices* (5 to 1440 minutes). When the device comes back, a second alert says how long it was away. A return only alerts if its absence did.
+
+While a maintenance window that covers every monitor is open, these alerts wait: a device still gone when the window closes alerts then. A muted device never alerts. A sweep that finds nothing at all is taken as a scanner fault, not as every device leaving.
+
+The device's page shows a timeline over the last day, week or month: when it was present, when it was away and when its IP changed. Farranest keeps 90 days of that history and deletes older rows.
 
 ## Summary and heartbeat
 
