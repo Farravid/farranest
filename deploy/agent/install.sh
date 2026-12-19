@@ -223,6 +223,12 @@ EOF
     echo "farranest-agent: WARNING: smartctl is missing; install smartmontools to read the disks' SMART" >&2
 fi
 
+# Create the identity before the service starts and read the fingerprint now:
+# after the restart the service may not have made its state folder yet, and
+# both would write identity.json at once.
+install -d -m 0700 -o farranest-agent -g farranest-agent /var/lib/farranest-agent
+FINGERPRINT=$(runuser -u farranest-agent -- /usr/local/bin/farranest-agent fingerprint -config /etc/farranest/agent.yml 2>/dev/null) || FINGERPRINT=""
+
 systemctl daemon-reload
 systemctl enable farranest-agent.service
 # restart, not start: run again to update, the old binary would keep running.
@@ -230,8 +236,7 @@ systemctl restart farranest-agent.service
 
 echo
 echo "farranest-agent installed. Fingerprint of this machine:"
-runuser -u farranest-agent -- /usr/local/bin/farranest-agent fingerprint -config /etc/farranest/agent.yml 2>/dev/null \
-  || echo "(it will show in: journalctl -u farranest-agent)"
+if [ -n "$FINGERPRINT" ]; then echo "$FINGERPRINT"; else echo "(it will show in: journalctl -u farranest-agent)"; fi
 if [ -z "$TOKEN" ] && [ "$LOCAL" -eq 0 ]; then
   echo "No sign-up token: approve the machine in Farranest after checking that the fingerprint matches."
 fi

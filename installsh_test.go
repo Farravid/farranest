@@ -46,3 +46,22 @@ func TestInstallScriptSuggestsWhatWorks(t *testing.T) {
 		t.Errorf("--hub: want --from-hub or --binary:\n%s", out)
 	}
 }
+
+// The fingerprint is read before the service is restarted: right after the
+// restart the service may not have created its state folder, and the script
+// printed an empty fingerprint on --local.
+func TestInstallScriptReadsFingerprintBeforeRestart(t *testing.T) {
+	b, err := os.ReadFile("deploy/agent/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	read := strings.Index(s, "FINGERPRINT=$(")
+	restart := strings.Index(s, "systemctl restart farranest-agent.service")
+	if read < 0 || restart < 0 || read > restart {
+		t.Errorf("install.sh must read the fingerprint (%d) before restarting the service (%d)", read, restart)
+	}
+	if !strings.Contains(s, `echo "$FINGERPRINT"`) {
+		t.Error("install.sh must print the fingerprint it read")
+	}
+}
