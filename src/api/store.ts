@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { api, ApiError, subscribe } from './client'
+import { appendBeats, type BeatEvent, type BeatsByMonitor } from '../lib/beats'
 
 // A small query cache keyed by API path. SSE events invalidate by path prefix.
 interface Entry {
@@ -55,6 +56,13 @@ export function setQueryData<T>(key: string, data: T) {
   const e = entry(key)
   cache.set(key, { ...e, data, stale: false, error: undefined })
   emit(key)
+}
+
+/** Replaces the cached value of every key that starts with prefix; keys not loaded yet are left alone. */
+export function updateQueries<T>(prefix: string, fn: (data: T, key: string) => T) {
+  for (const [key, e] of [...cache]) {
+    if (key.startsWith(prefix) && e.data !== undefined) setQueryData(key, fn(e.data as T, key))
+  }
 }
 
 export function clearCache() {
@@ -158,11 +166,14 @@ export function onLiveEvent(l: StatusListener) {
 
 export function startLiveUpdates() {
   const pending = new Set<string>()
+  const beats: BeatEvent[] = []
   let timer: number | undefined
   return subscribe((type, data) => {
     eventListeners.forEach((l) => l(type, data))
     for (const k of EVENT_KEYS[type] ?? []) pending.add(k)
     const d = data as { monitorId?: number; id?: number } | null
+    // The list's checks are patched with the event, not fetched again for every monitor.
+    if (type === 'heartbeat' && d?.monitorId) beats.push(data as BeatEvent)
     if (type === 'heartbeat' && d?.monitorId) pending.add(`/monitors/${d.monitorId}/`)
     if (type === 'monitor' && d?.id) pending.add(`/monitors/${d.id}`)
     const mid = (data as { machineId?: number } | null)?.machineId
@@ -172,6 +183,9 @@ export function startLiveUpdates() {
       // Keys ending in "/" or "*" are prefixes ("*" is dropped); the rest are exact.
       pending.forEach((k) => (k.endsWith('*') ? invalidate(k.slice(0, -1)) : invalidate(k, !k.endsWith('/'))))
       pending.clear()
+      const batch = beats.splice(0)
+      if (batch.length)
+        updateQueries<BeatsByMonitor>('/monitors/heartbeats?', (m, key) => appendBeats(m, batch, Number(new URL(key, 'http://x').searchParams.get('limit')) || 90))
     }, 400)
   })
 }

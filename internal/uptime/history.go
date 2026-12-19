@@ -98,22 +98,65 @@ func Heartbeats(ctx context.Context, db *sql.DB, id int64, limit int) ([]Heartbe
 	out := []Heartbeat{}
 	for rows.Next() {
 		var hb Heartbeat
-		var lat sql.NullFloat64
-		var st string
-		if err := rows.Scan(&hb.T, &st, &lat, &hb.Message); err != nil {
+		if err := scanHeartbeat(rows, &hb); err != nil {
 			return nil, err
-		}
-		hb.Status = Status(st)
-		if lat.Valid {
-			v := lat.Float64
-			hb.Latency = &v
 		}
 		out = append(out, hb)
 	}
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
+	reverse(out)
+	return out, rows.Err()
+}
+
+// HeartbeatsAll is Heartbeats for every monitor in one query: the latest
+// `limit` checks of each, oldest first. A monitor without checks has no entry.
+func HeartbeatsAll(ctx context.Context, db *sql.DB, limit int) (map[int64][]Heartbeat, error) {
+	// The subquery takes each monitor's latest rows straight from the
+	// (monitor_id, t) index, so it does not read the whole table.
+	rows, err := db.QueryContext(ctx, `SELECT m.id,h.t,h.status,h.latency,h.message FROM monitors m
+		JOIN heartbeats h ON h.rowid IN (SELECT rowid FROM heartbeats WHERE monitor_id=m.id ORDER BY t DESC LIMIT ?)
+		ORDER BY m.id, h.t DESC`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]Heartbeat{}
+	for rows.Next() {
+		var id int64
+		var hb Heartbeat
+		if err := scanHeartbeat(rows, &hb, &id); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], hb)
+	}
+	for _, hbs := range out {
+		reverse(hbs)
 	}
 	return out, rows.Err()
+}
+
+// scanHeartbeat reads t,status,latency,message; with an id, monitor_id comes first.
+func scanHeartbeat(rows *sql.Rows, hb *Heartbeat, id ...*int64) error {
+	var lat sql.NullFloat64
+	var st string
+	dest := []any{&hb.T, &st, &lat, &hb.Message}
+	if len(id) > 0 {
+		dest = append([]any{id[0]}, dest...)
+	}
+	if err := rows.Scan(dest...); err != nil {
+		return err
+	}
+	hb.Status = Status(st)
+	if lat.Valid {
+		v := lat.Float64
+		hb.Latency = &v
+	}
+	return nil
+}
+
+func reverse(s []Heartbeat) {
+	for i, j := 0, len(s)-1; i < j; i, j = i+1, j-1 {
+		s[i], s[j] = s[j], s[i]
+	}
 }
 
 func Incidents(ctx context.Context, db *sql.DB, monitorID int64, limit int) ([]Incident, error) {

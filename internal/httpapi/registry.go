@@ -157,6 +157,7 @@ func (s *Server) coreRoutes() []Route {
 		r("POST", "/monitors/{id}/unarchive", "Monitors", "monitorsUnarchive", "Unarchives a monitor", "admin").with(s.monitorsUnarchive).io("", "Monitor"),
 		r("POST", "/monitors/{id}/check", "Monitors", "monitorsCheck", "Checks a monitor now", "read").with(s.monitorsCheck).io("", "Heartbeat"),
 		r("GET", "/monitors/{id}/history", "Monitors", "monitorsHistory", "Latency and state history (24h, 7d, 30d, 1y)", "read").with(s.monitorsHistory).io("", "History"),
+		r("GET", "/monitors/heartbeats", "Monitors", "monitorsHeartbeatsAll", "Latest checks of every monitor, keyed by monitor id (?limit=, default 90; ?all=1 and ?archived=1 as in /monitors)", "read").with(s.monitorsHeartbeatsAll).io("", "Object"),
 		r("GET", "/monitors/{id}/heartbeats", "Monitors", "monitorsHeartbeats", "Latest checks", "read").with(s.monitorsHeartbeats).io("", "[]Heartbeat"),
 		r("GET", "/uptime/summary", "Monitors", "uptimeSummary", "State summary", "read").with(s.uptimeSummary).io("", "UptimeSummary"),
 		r("GET", "/push/{token}", "Monitors", "pushGet", "Signal from a push monitor (no session: the token is the credential)").public(s.push).io("", "Object"),

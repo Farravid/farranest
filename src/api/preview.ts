@@ -658,6 +658,7 @@ on('POST', '/monitors', (_m, b) => {
   })
   return mon
 })
+on('GET', '/monitors/heartbeats', (_m, _b, q) => Object.fromEntries([...beats].map(([id, b]) => [id, b.slice(-(+(q.get('limit') ?? 90)))])))
 on('GET', '/monitors/{id}', (m) => monitors.find((x) => x.id === +m[1]) ?? fail(404, 'not_found'))
 on('PATCH', '/monitors/{id}', (m, b) => {
   const mon = monitors.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')

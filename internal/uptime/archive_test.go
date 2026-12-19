@@ -47,7 +47,7 @@ type testEngine struct {
 	probes map[int64]int
 }
 
-func newTestEngine(t *testing.T) *testEngine {
+func newTestEngine(t testing.TB) *testEngine {
 	t.Helper()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -74,7 +74,7 @@ func newTestEngine(t *testing.T) *testEngine {
 	return te
 }
 
-func (te *testEngine) create(t *testing.T, name string, parents ...int64) int64 {
+func (te *testEngine) create(t testing.TB, name string, parents ...int64) int64 {
 	t.Helper()
 	v, err := te.Create(context.Background(), Config{Name: name, Type: "tcp", Target: name + ".invalid:80", Retries: 2, Notify: true, ParentIDs: parents})
 	if err != nil {

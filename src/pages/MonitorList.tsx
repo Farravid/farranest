@@ -122,6 +122,8 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
   const machines = useQuery<Machine[]>('/machines')
   const incidents = useQuery<Incident[]>('/incidents')
   const summary = useQuery<UptimeSummary>('/uptime/summary', 30000)
+  // One request for every row's checks, keyed by monitor id.
+  const beats = useQuery<Record<string, Heartbeat[]>>(`/monitors/heartbeats?limit=${BEATS}`)
   const machineOf = (id?: number) => (id ? machines.data?.find((x) => x.id === id) : undefined)
 
   const archived = useMemo(() => (withArchived.data ?? []).filter((m) => m.archivedAt), [withArchived.data])
@@ -357,7 +359,7 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
                       </td>
                     </tr>
                   )}
-                  {b.rows.map((r) => (filter === 'archived' ? <ArchivedRow key={r.m.id} m={r.m} /> : <MonitorRow key={r.m.id} r={r} />))}
+                  {b.rows.map((r) => (filter === 'archived' ? <ArchivedRow key={r.m.id} m={r.m} /> : <MonitorRow key={r.m.id} r={r} beats={beats.data ? (beats.data[r.m.id] ?? []) : undefined} />))}
                 </Fragment>
               ))}
             </tbody>
@@ -432,11 +434,10 @@ function StateCell({ status, since, silenced }: { status: Status; since?: string
   )
 }
 
-function MonitorRow({ r }: { r: MonitorRowData }) {
+function MonitorRow({ r, beats }: { r: MonitorRowData; beats?: Heartbeat[] }) {
   const { t, fmt } = useI18n()
   const { isAdmin, can } = useSession()
   const { m } = r
-  const beats = useQuery<Heartbeat[]>(`/monitors/${m.id}/heartbeats?limit=${BEATS}`)
   const actions = useMonitorActions(m)
   const reason = reasonOf(r, t)
   return (
@@ -466,7 +467,7 @@ function MonitorRow({ r }: { r: MonitorRowData }) {
       <td className="num hide-sm">{m.type === 'docker' || m.type === 'push' ? '—' : fmt.ms(m.latencyMs)}</td>
       <td className="num">{fmt.pct(m.uptime24h, 2)}</td>
       <td className="num hide-lg">{fmt.pct(m.uptime30d, 2)}</td>
-      <td className="hide-sm mon-table__beats">{beats.data ? <HeartbeatBar beats={beats.data} count={BEATS} /> : <Skeleton h={16} />}</td>
+      <td className="hide-sm mon-table__beats">{beats ? <HeartbeatBar beats={beats} count={BEATS} /> : <Skeleton h={16} />}</td>
       <td className="mon-table__menu">
         {isAdmin && (
           <Menu
