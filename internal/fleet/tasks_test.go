@@ -68,7 +68,7 @@ func TestValidateTask(t *testing.T) {
 		{"valid", func(d *agentproto.TaskDef) {}, true},
 		{"calendar", func(d *agentproto.TaskDef) { d.Schedule = "Sun *-*-* 05:10:00" }, true},
 		{"every", func(d *agentproto.TaskDef) { d.Schedule = "every 5m" }, true},
-		{"bad interval", func(d *agentproto.TaskDef) { d.Schedule = "every cinco" }, false},
+		{"bad interval", func(d *agentproto.TaskDef) { d.Schedule = "every five" }, false},
 		{"upper name", func(d *agentproto.TaskDef) { d.Name = "Phone" }, false},
 		{"path in name", func(d *agentproto.TaskDef) { d.Name = "../x" }, false},
 		// The title is the unit's Description: a newline would inject directives.

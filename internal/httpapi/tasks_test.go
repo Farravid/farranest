@@ -127,10 +127,10 @@ func TestPlanLosesBackups(t *testing.T) {
 }
 
 func TestLineDiff(t *testing.T) {
-	a := "uno\ndos\ntres\ncuatro\ncinco\nseis\nsiete\nocho\n"
-	b := "uno\ndos\ntres\nCUATRO\ncinco\nseis\nsiete\nocho\n"
+	a := "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n"
+	b := "one\ntwo\nthree\nFOUR\nfive\nsix\nseven\neight\n"
 	d := LineDiff(a, b)
-	if !strings.Contains(d, "- cuatro\n+ CUATRO\n") || !strings.Contains(d, "  tres\n") || strings.Contains(d, "  uno\n") || !strings.Contains(d, "  …\n") {
+	if !strings.Contains(d, "- four\n+ FOUR\n") || !strings.Contains(d, "  three\n") || strings.Contains(d, "  one\n") || !strings.Contains(d, "  …\n") {
 		t.Fatalf("diff:\n%s", d)
 	}
 	if d := LineDiff("", "new\n"); !strings.HasPrefix(d, "+ new\n") {

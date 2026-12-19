@@ -11,7 +11,7 @@ import (
 	"github.com/farravid/farranest/internal/store"
 )
 
-const testPW = "una-clave-bastante-larga"
+const testPW = "a-fairly-long-password"
 
 func newTestManager(t *testing.T) *Manager {
 	t.Helper()

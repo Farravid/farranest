@@ -1,5 +1,5 @@
 // Package homelab builds the map of how the homelab is put together
-// (ARCHITECTURE.md, «Modelo de hechos del homelab»): internet and router →
+// (ARCHITECTURE.md, "Homelab facts"): internet and router →
 // networks → machines → containers and native services → proxy routes → LAN
 // devices. Every node and edge says where it comes from; it is the fact model behind the MCP
 // tools.

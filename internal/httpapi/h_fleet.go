@@ -91,7 +91,7 @@ func (s *Server) machinesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	what := "Machine edited"
 	if in.Power != nil {
-		what = map[string]string{"always": "Marcada como siempre encendida", "intermittent": "Marcada como encendida a ratos: apagada no avisa"}[*in.Power]
+		what = map[string]string{"always": "Marked as always on", "intermittent": "Marked as on now and then: no alert when it is off"}[*in.Power]
 	}
 	s.Audit.Record(r.Context(), c.actor(), "machine.update", fmt.Sprintf("machine:%d", id), m.Name+": "+what, nil)
 	_ = before

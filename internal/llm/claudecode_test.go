@@ -96,8 +96,8 @@ func claudeOut(text string, calls ...[2]string) string {
 	ev(map[string]any{"type": "message_stop"})
 	line(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}}})
 	ev(map[string]any{"type": "message_start", "message": map[string]any{"usage": map[string]any{"input_tokens": 999}}})
-	ev(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "OTRA RESPUESTA"}})
-	line(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": "OTRA RESPUESTA"})
+	ev(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "ANOTHER ANSWER"}})
+	line(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": "ANOTHER ANSWER"})
 	return b.String()
 }
 

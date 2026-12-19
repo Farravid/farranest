@@ -20,7 +20,7 @@ func TestOIDCNameCannotClaimLocalAccount(t *testing.T) {
 	}
 	defer st.Close()
 	m := auth.NewManager(st.DB, nil, true, [32]byte{})
-	if _, err := m.CreateFirstAdmin(ctx, "admin", "una-clave-larga", "es"); err != nil {
+	if _, err := m.CreateFirstAdmin(ctx, "admin", "a-long-password", "es"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.EnsureExternalUser(ctx, "admin", "https://idp|1"); !errors.Is(err, auth.ErrExternalNameTaken) {
@@ -44,7 +44,7 @@ func TestOIDCNameCannotClaimLocalAccount(t *testing.T) {
 func TestProxyHeaderCannotSignInLocalPassword(t *testing.T) {
 	ctx := context.Background()
 	m := newManager(t)
-	if _, err := m.CreateFirstAdmin(ctx, "admin", "una-clave-larga", "es"); err != nil {
+	if _, err := m.CreateFirstAdmin(ctx, "admin", "a-long-password", "es"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.EnsureExternalUser(ctx, "admin", ""); !errors.Is(err, auth.ErrExternalNameTaken) {

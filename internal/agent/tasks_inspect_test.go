@@ -176,16 +176,16 @@ FARRANEST_TASK_END
 
 func TestInspectWarnsAboutWrittenCredentials(t *testing.T) {
 	root := writeUnits(t, map[string]string{
-		"etc/systemd/system/avisa.service": "[Service]\nExecStart=/usr/local/bin/notify.sh\n",
-		"etc/systemd/system/avisa.timer":   "[Timer]\nOnUnitActiveSec=10min\n",
-		"usr/local/bin/notify.sh":          "#!/bin/sh\ncurl -u farranest:Sup3rSecreta https://ntfy.home.arpa/x -d hello\n",
+		"etc/systemd/system/notify.service": "[Service]\nExecStart=/usr/local/bin/notify.sh\n",
+		"etc/systemd/system/notify.timer":   "[Timer]\nOnUnitActiveSec=10min\n",
+		"usr/local/bin/notify.sh":           "#!/bin/sh\ncurl -u farranest:Sup3rSecret https://ntfy.home.arpa/x -d hello\n",
 	})
-	d, err := Inspect(&Config{}, root, "avisa.service")
+	d, err := Inspect(&Config{}, root, "notify.service")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(d.Script, "#!/bin/sh\n# WARNING: this script has a credential written in it; move it to a file\n# Before: /usr/local/bin/notify.sh") ||
-		!strings.Contains(d.Script, "Sup3rSecreta") {
+		!strings.Contains(d.Script, "Sup3rSecret") {
 		t.Errorf("the warning goes on top and the credential is left alone:\n%s", d.Script)
 	}
 }

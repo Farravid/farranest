@@ -321,7 +321,7 @@ func serve() error {
 	}
 	srv.Network = netw
 
-	// Phase 3: runbooks and MCP act only through srv.Do (ARCHITECTURE.md, "Una sola puerta").
+	// Phase 3: runbooks and MCP act only through srv.Do (ARCHITECTURE.md, "One door").
 	rn := &runbooks.Runner{DB: st.DB, Doer: srv, Log: log,
 		Publish: hub.Publish,
 		Audit: func(ctx context.Context, actor, action, target, summary string) {
