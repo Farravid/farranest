@@ -10,7 +10,7 @@ import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
 import { monitorLabel } from './MonitorList'
 
-const TYPES: MonitorType[] = ['http', 'tcp', 'ping', 'dns', 'docker', 'tls', 'push']
+const TYPES: MonitorType[] = ['http', 'tcp', 'ping', 'dns', 'docker', 'tls', 'domain', 'push']
 
 const blank: MonitorInput = {
   name: '',
@@ -30,6 +30,7 @@ const blank: MonitorInput = {
   dnsServer: '',
   dnsExpected: '',
   tlsWarnDays: 14,
+  domainWarnDays: 30,
   grace: 300,
   ignoreTls: false,
   allowLoginPage: false,
@@ -80,7 +81,17 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
 
   const set = <K extends keyof MonitorInput>(k: K, v: MonitorInput[K]) => setForm((f) => f && { ...f, [k]: v })
   const changeType = (type: MonitorType) =>
-    setForm((f) => f && { ...f, type, target: f.type === type ? f.target : type === 'http' ? 'https://' : '', retries: type === 'push' ? 1 : f.retries })
+    setForm(
+      (f) =>
+        f && {
+          ...f,
+          type,
+          target: f.type === type ? f.target : type === 'http' ? 'https://' : '',
+          retries: type === 'push' ? 1 : f.retries,
+          // The registry is asked at most every 12 h, so a shorter interval only repeats the same answer.
+          interval: type === 'domain' ? 43200 : f.type === 'domain' ? 60 : f.interval,
+        },
+    )
 
   const validate = () => {
     const e: Record<string, string> = {}
@@ -94,6 +105,9 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
       if (!/^\d{3}(-\d{3})?(,\s*\d{3}(-\d{3})?)*$/.test(form.expectedStatus)) e.expectedStatus = t('monitor.err.status')
     } else if (form.type === 'tcp' || form.type === 'tls') {
       if (!/^[^\s:]+:\d{1,5}$/.test(form.target)) e.target = t('monitor.err.hostPort')
+    } else if (form.type === 'domain') {
+      if (!/^[^\s/:]+\.[^\s/:]+$/.test(form.target.trim().replace(/^https?:\/\//, '').replace(/[/:].*$/, ''))) e.target = t('monitor.err.domain')
+      if (!form.domainWarnDays || form.domainWarnDays < 1 || form.domainWarnDays > 365) e.domainWarnDays = t('monitor.err.domainWarn')
     } else if (form.type !== 'push' && !form.target.trim()) e.target = t('form.required')
     if (form.interval < 20) e.interval = t('monitor.err.interval')
     if (form.retries < 1 || form.retries > 10) e.retries = t('monitor.err.retries')
@@ -130,6 +144,7 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
     dns: 'monitor.target.dns',
     docker: 'monitor.target.docker',
     tls: 'monitor.target.tls',
+    domain: 'monitor.target.domain',
     push: 'monitor.target.http',
   }
   const others = (monitors.data ?? []).filter((m) => m.id !== id)
@@ -279,6 +294,28 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
             <div className="panel__body form-grid">
               <Field label={t('monitor.fe.tlsWarn')}>
                 {(fid) => <input id={fid} type="number" min={1} className="input num" value={form.tlsWarnDays} onChange={(e) => set('tlsWarnDays', Number(e.target.value))} />}
+              </Field>
+            </div>
+          </section>
+        )}
+
+        {form.type === 'domain' && (
+          <section className="panel">
+            <div className="panel__body form-grid">
+              <Field label={t('monitor.fe.domainWarn')} hint={t('monitor.fe.domainWarnHint')} error={err.domainWarnDays}>
+                {(fid, d) => (
+                  <input
+                    id={fid}
+                    aria-describedby={d}
+                    type="number"
+                    min={1}
+                    max={365}
+                    className="input num"
+                    value={form.domainWarnDays ?? 30}
+                    onChange={(e) => set('domainWarnDays', Number(e.target.value))}
+                    aria-invalid={!!err.domainWarnDays}
+                  />
+                )}
               </Field>
             </div>
           </section>

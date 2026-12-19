@@ -40,6 +40,7 @@ export default defineConfig({
         {
           label: 'Features',
           items: [
+            { slug: 'monitors' },
             { slug: 'notifications' },
             { slug: 'ai' },
             { slug: 'homelab-map' },

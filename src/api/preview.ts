@@ -608,6 +608,7 @@ function addMonitor(b: Partial<Monitor>): Monitor {
     dnsServer: b.dnsServer,
     dnsExpected: b.dnsExpected,
     tlsWarnDays: b.tlsWarnDays,
+    domainWarnDays: b.domainWarnDays,
     parentIds: b.parentIds ?? [],
     serviceId: b.serviceId ?? null,
     paused: false,

@@ -39,12 +39,16 @@ const (
 )
 
 type Observation struct {
-	At            time.Time
-	Outcome       Outcome
-	LatencyMs     *float64
-	Message       string
-	NetError      bool // connection, DNS or timeout: check Farranest's own network before counting it
-	CertExpiresAt *time.Time
+	At              time.Time
+	Outcome         Outcome
+	LatencyMs       *float64
+	Message         string
+	NetError        bool // connection, DNS or timeout: check Farranest's own network before counting it
+	CertExpiresAt   *time.Time
+	DomainExpiresAt *time.Time
+	// Stage marks a step inside one bad state that deserves its own notice
+	// (a domain 7 days from expiry after the first warning at 30).
+	Stage string
 	// Kind names the failure for agents (container_stopped, restart_loop, oom,
 	// push_missing, cert_expiring); empty falls back to down/degraded.
 	Kind string
@@ -119,6 +123,8 @@ type State struct {
 	LastMessage   string      `json:"lastMessage"`
 	LatencyMs     *float64    `json:"latencyMs"`
 	CertExpiresAt *time.Time  `json:"certExpiresAt,omitempty"`
+	DomainExpires *time.Time  `json:"domainExpiresAt,omitempty"`
+	Stage         string      `json:"stage,omitempty"` // Observation.Stage of the last counted check
 }
 
 func NewState() State { return State{Status: StatusUnknown} }
@@ -200,6 +206,9 @@ func Step(s State, o Observation, p Policy, env Env) (State, []Effect, time.Dura
 	if o.CertExpiresAt != nil {
 		s.CertExpiresAt = o.CertExpiresAt
 	}
+	if o.DomainExpiresAt != nil {
+		s.DomainExpires = o.DomainExpiresAt
+	}
 	if o.Outcome == OutcomeGone || o.Outcome == OutcomeHostOff {
 		return retire(s, env, now, o.status()), retireEffects(s, now), p.Interval
 	}
@@ -238,11 +247,18 @@ func Step(s State, o Observation, p Policy, env Env) (State, []Effect, time.Dura
 			eff = append(eff, Effect{Kind: EffectNotify, Notify: notifyFor(s.Status), Status: s.Status, Message: o.Message})
 			s.Notified = s.Status
 		}
+		// The same bad state reached a later stage (a domain now 7 days from
+		// expiry): one more notice, to whoever heard the first one.
+		if s.Status.Bad() && o.Stage != "" && o.Stage != s.Stage && s.Notified == s.Status && p.Notify && !env.InMaintenance && s.SuppressedBy == 0 && !s.Flapping {
+			eff = append(eff, Effect{Kind: EffectNotify, Notify: notifyFor(s.Status), Status: s.Status, Message: o.Message, IncidentKind: incidentKind(o)})
+		}
+		s.Stage = o.Stage
 		s.FailCount, s.Suspect = 0, ""
 		return s, eff, p.Interval
 	}
 	if observed == StatusUp {
 		s, eff = transition(s, StatusUp, p, env, now, o.Message, "", eff)
+		s.Stage = o.Stage
 		return s, eff, p.Interval
 	}
 	s.FailCount++
@@ -255,6 +271,7 @@ func Step(s State, o Observation, p Policy, env Env) (State, []Effect, time.Dura
 	}
 	s.FailCount, s.Suspect = 0, ""
 	s, eff = transition(s, observed, p, env, now, o.Message, incidentKind(o), eff)
+	s.Stage = o.Stage
 	return s, eff, p.Interval
 }
 

@@ -255,6 +255,7 @@ that the update orchestrator sees, and `perfiles.Runner` (an AI agent call).
 | `http` | Status code range, `degradedCodes` (e.g. 429/503 → degraded), keyword present/absent, JSON path value, login walls and unexpected cross-host redirects, certificate validity unless `ignoreTls`. |
 | `tcp` | Connect to `host:port`. |
 | `tls` | Certificate expiry with `tlsWarnDays`. |
+| `domain` | Registration expiry over RDAP (`internal/uptime/domain.go`): degraded at `domainWarnDays` (30) with a second notice at 7 days (`Observation.Stage`), down once expired. No RDAP for the TLD, no `expiration` event, registry unreachable or airgap: inconclusive, so the monitor stays `unknown` with the reason. |
 | `dns` | A, AAAA, CNAME, MX, TXT, NS record against `dnsServer`, optional expected value. |
 | `ping` | Unprivileged ICMP. |
 | `docker` | Container state (see below). |
@@ -1398,7 +1399,10 @@ documentation but what the code uses.
   credentials). The Claude Code CLI gets the same proxy variables.
 - **Monitors are not outbound connections**: Uptime checks go to the person's
   own services, directly, with the transport's proxy set to `nil`, and through
-  the Docker API guard described in "Uptime".
+  the Docker API guard described in "Uptime". The exception is the `domain`
+  monitor: it asks IANA's RDAP bootstrap file (cached 24 h) and the
+  registry's RDAP server (each domain at most every 12 h, an error retried
+  after 1 h) through this registry, as optional destinations `rdap:*`.
 
 Zero telemetry: Farranest never contacts anything that is not in this
 registry.

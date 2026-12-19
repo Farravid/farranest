@@ -196,6 +196,8 @@ func serve() error {
 	checker.Forbidden = func() []string {
 		return []string{set.Get().Docker.Endpoint, cfg.DockerHost, cfg.DockerOpsHost, cfg.DockerPruneHost, cfg.DockerUpdaterHost}
 	}
+	checker.RDAP = &uptime.RDAP{Out: out}
+	out.AddSource(checker.RDAP.Destinations)
 	probe := checker.Probe
 	if cfg.Demo {
 		probe = demo.Prober()

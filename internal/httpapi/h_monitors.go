@@ -31,6 +31,8 @@ var monitorErrors = map[string]string{
 	"archived":                "This monitor is archived: unarchive it to check it",
 	"machine_required":        "The machine is missing",
 	"invalid_threshold":       "The threshold needs a metric, value, window (1–240 min) and severity",
+	"invalid_domain":          "Write a domain name, such as example.com",
+	"invalid_domain_warn":     "The first warning must be between 1 and 365 days before expiry",
 }
 
 func monitorErr(w http.ResponseWriter, err error) {

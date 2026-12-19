@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var Types = []string{"http", "tcp", "ping", "dns", "docker", "tls", "push", "machine", "threshold", "smart", "job", "units", "proxies"}
+var Types = []string{"http", "tcp", "ping", "dns", "docker", "tls", "domain", "push", "machine", "threshold", "smart", "job", "units", "proxies"}
 
 // System monitors (machine reachability, thresholds, disk health) are created
 // and owned by Farranest itself; the API hides them from /monitors unless asked
@@ -39,6 +39,7 @@ type Config struct {
 	DNSServer      string   `json:"dnsServer,omitempty"`
 	DNSExpected    string   `json:"dnsExpected,omitempty"`
 	TLSWarnDays    int      `json:"tlsWarnDays,omitempty"`
+	DomainWarnDays int      `json:"domainWarnDays,omitempty"` // domain: first notice this many days before the registration ends (a second one goes out at 7)
 	IgnoreTLS      bool     `json:"ignoreTls"`
 	AllowLoginPage bool     `json:"allowLoginPage"` // the expected answer is a login page (don't treat it as a proxy wall)
 	ParentIDs      []int64  `json:"parentIds"`
@@ -69,6 +70,9 @@ func (c Config) Inactive() bool { return c.Paused || c.ArchivedAt != nil }
 func (c *Config) ApplyDefaults() {
 	if c.Interval == 0 {
 		c.Interval = 60
+		if c.Type == "domain" {
+			c.Interval = 43200 // the registry is asked at most every 12 h anyway
+		}
 	}
 	if c.Timeout == 0 {
 		c.Timeout = 10
@@ -96,6 +100,9 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.TLSWarnDays == 0 && (c.Type == "tls" || c.Type == "http") {
 		c.TLSWarnDays = 14
+	}
+	if c.DomainWarnDays == 0 && c.Type == "domain" {
+		c.DomainWarnDays = domainWarnDefault
 	}
 	if c.ParentIDs == nil {
 		c.ParentIDs = []int64{}
@@ -138,6 +145,14 @@ func (c *Config) Validate() error {
 		u, err := url.Parse(c.Target)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return errors.New("invalid_url")
+		}
+	}
+	if c.Type == "domain" {
+		if _, err := DomainName(c.Target); err != nil {
+			return err
+		}
+		if c.DomainWarnDays < 1 || c.DomainWarnDays > 365 {
+			return errors.New("invalid_domain_warn")
 		}
 	}
 	if c.Interval < 10 || c.Interval > 86400 {

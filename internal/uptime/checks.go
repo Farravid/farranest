@@ -33,6 +33,8 @@ type Checker struct {
 	// Forbidden lists the Docker API endpoints (tcp://host:port) that HTTP,
 	// TCP and TLS monitors may never connect to.
 	Forbidden func() []string
+	// RDAP reads domain expiry dates; nil turns domain checks inconclusive.
+	RDAP *RDAP
 }
 
 func NewChecker(docker *dockerapi.Client) *Checker {
@@ -71,6 +73,8 @@ func (c *Checker) Probe(ctx context.Context, cfg Config) Observation {
 		o = c.DockerHealth(ctx, cfg)
 	case "tls":
 		o = c.TLS(ctx, cfg)
+	case "domain":
+		o = c.Domain(ctx, cfg)
 	default:
 		o = Observation{Outcome: OutcomeInconclusive, Message: "Unknown check type"}
 	}

@@ -169,6 +169,7 @@ export function MonitorDetail({ id }: { id: number }) {
   const problem = m.status === 'down' || m.status === 'degraded'
   const certDays =
     m.certExpiresAt && (m.type === 'http' || m.type === 'tls') ? Math.max(0, Math.round((new Date(m.certExpiresAt).getTime() - Date.now()) / 86400000)) : null
+  const domainDays = m.domainExpiresAt && m.type === 'domain' ? Math.max(0, Math.floor((new Date(m.domainExpiresAt).getTime() - Date.now()) / 86400000)) : null
   const lastSignal = (beats.data ?? []).filter((b) => b.status === 'up').reduce<number | null>((a, b) => Math.max(a ?? 0, new Date(b.t).getTime()), null)
   const copy = async (text: string) => {
     await navigator.clipboard?.writeText(text)
@@ -312,7 +313,7 @@ export function MonitorDetail({ id }: { id: number }) {
               <dd className="num">{lastSignal ? fmt.rel(new Date(lastSignal).getTime() + m.interval * 1000) : '—'}</dd>
             </div>
           </>
-        ) : (
+        ) : m.type === 'domain' ? null : (
           <div>
             <dt>{t('monitor.kpi.current')}</dt>
             <dd className="num">{m.latencyMs == null ? '—' : fmt.ms(m.latencyMs)}</dd>
@@ -326,6 +327,14 @@ export function MonitorDetail({ id }: { id: number }) {
           <dt>{t('monitor.kpi.uptime30')}</dt>
           <dd className="num">{fmt.pct(m.uptime30d)}</dd>
         </div>
+        {domainDays != null && (
+          <div>
+            <dt>{t('monitor.kpi.domain')}</dt>
+            <dd className="num" data-tone={m.domainWarnDays && domainDays <= m.domainWarnDays ? 'warn' : undefined}>
+              {domainDays} {t('unit.days')}
+            </dd>
+          </div>
+        )}
         {certDays != null && (
           <div>
             <dt>{t('monitor.kpi.cert')}</dt>
@@ -338,7 +347,7 @@ export function MonitorDetail({ id }: { id: number }) {
 
       <div className="detail-grid">
         <div className="stack" style={{ minWidth: 0 }}>
-          {m.type !== 'push' && (
+          {m.type !== 'push' && m.type !== 'domain' && (
             <section className="panel" aria-labelledby="lat-title">
               <div className="panel__header" style={{ flexWrap: 'wrap' }}>
                 <h2 className="panel__title" id="lat-title">

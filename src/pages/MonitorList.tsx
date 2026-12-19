@@ -463,7 +463,7 @@ function MonitorRow({ r }: { r: MonitorRowData }) {
       </td>
       <td className="hide-lg muted">{typeOf(r, t)}</td>
       <td className="hide-md mono cell-target truncate">{targetOf(m)}</td>
-      <td className="num hide-sm">{m.type === 'docker' || m.type === 'push' ? '—' : fmt.ms(m.latencyMs)}</td>
+      <td className="num hide-sm">{m.type === 'docker' || m.type === 'push' || m.type === 'domain' ? '—' : fmt.ms(m.latencyMs)}</td>
       <td className="num">{fmt.pct(m.uptime24h, 2)}</td>
       <td className="num hide-lg">{fmt.pct(m.uptime30d, 2)}</td>
       <td className="hide-sm mon-table__beats">{beats.data ? <HeartbeatBar beats={beats.data} count={BEATS} /> : <Skeleton h={16} />}</td>
