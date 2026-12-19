@@ -35,3 +35,5 @@ runs:
         prompt: ${{ inputs.prompt }}
         claude_args: ${{ inputs.claude_args }}
         display_report: "false"
+        # Pull requests go to dev; main receives only releases.
+        base_branch: dev

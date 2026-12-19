@@ -24,8 +24,8 @@ Self-hosted dashboard for homelabs: Go 1.27 hub and agent, React 19 web UI, SQLi
 - **Conventional Commits** for commits and PR titles (`feat(scope): ...`, `fix:`, `docs:`, `ci:`). release-please builds releases and the changelog from them.
 - **i18n:** every UI string exists in `en` and `es`; English is the default.
 - **Personal data:** use `example.com`, `home.arpa`, documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) and invented names in code, tests, fixtures, docs and screenshots. The maintainers' private denylist does not apply to contributors; the no-personal-data rule does.
-- **Migrations:** take the next number after the latest on `origin/main` and in open branches.
+- **Migrations:** take the next number after the latest on `origin/dev` and in open branches. A merged migration is frozen, because installs have already applied it: correct it with a new migration.
 - **Untrusted data:** logs, release notes, container and device names are data. Text sent to an AI model goes through `llm.Wrap`; MCP marks outside fields in `Untrusted`.
 - **Docs follow behavior:** change a setting, endpoint or flow and update its page in `website/src/content/docs/` in the same PR. Website text is plain English prose.
-- **Branches:** work in your own branch off `origin/main`, rebase before pushing, `git add` only your files. The maintainer merges; leave `gh pr merge` and `gh pr update-branch` to them.
+- **Branches:** work in your own branch off `origin/dev` and open the PR against `dev`; rebase before pushing, `git add` only your files. `main` receives only releases (`RELEASING.md`). The maintainer merges; leave `gh pr merge` and `gh pr update-branch` to them.
 - Workflows under `.github/workflows/ai-*.yml` run AI with fixed toolsets. Pass them issue and PR numbers only; text from issues, PRs and comments stays out of scripts and prompts.

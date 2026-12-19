@@ -2,7 +2,7 @@ name: Sync labels
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
     paths:
       - .github/labels.yml
       - .github/workflows/sync-labels.yml
