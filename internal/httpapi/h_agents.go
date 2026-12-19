@@ -15,6 +15,7 @@ import (
 
 	"github.com/farravid/farranest/internal/agentes"
 	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/settings"
 )
@@ -270,6 +271,7 @@ func agentProfile(w http.ResponseWriter, r *http.Request) (perfiles.Profile, boo
 }
 
 func (s *Server) agentsList(w http.ResponseWriter, r *http.Request, c *req) {
+	l10n.Keys(r, "title", "output")
 	out := make([]agentView, 0, len(perfiles.All))
 	for _, p := range perfiles.All {
 		out = append(out, s.agentView(r.Context(), p, c))
@@ -278,6 +280,7 @@ func (s *Server) agentsList(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) agentsGet(w http.ResponseWriter, r *http.Request, c *req) {
+	l10n.Keys(r, "title", "output")
 	p, ok := agentProfile(w, r)
 	if !ok {
 		return

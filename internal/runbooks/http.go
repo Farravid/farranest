@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/l10n"
 )
 
 // Handler is an API handler that already knows who is calling.
@@ -49,6 +50,7 @@ func writeErr(w http.ResponseWriter, status int, code, msg string) {
 }
 
 func (rn *Runner) ServeList(w http.ResponseWriter, r *http.Request, c caller.Caller) {
+	l10n.Keys(r, "name", "description")
 	writeJSON(w, 200, rn.Views(r.Context()))
 }
 
