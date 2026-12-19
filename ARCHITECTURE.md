@@ -406,7 +406,7 @@ fails at send time falls back to the default text.
 never from the webhook. An incident acknowledged or silenced past now
 (`incidents.acked_at`, `silenced_until`) mutes every notice whose `AlertIDs`
 are all muted, except `alert.resolved`; down → degraded copies both to the
-new incident. Quiet hours (`notifications.quietHours`, in `general.timezone`)
+new incident (degraded → down does not: worse sounds again). Quiet hours (`notifications.quietHours`, in `general.timezone`)
 hold every notice whose effective severity (the higher of `Severity` and
 `RouteSeverity`) is below critical; kv `notify.quiet.held` keeps the first
 20, a count and the highest severity, sent as one `quiet.summary` when the

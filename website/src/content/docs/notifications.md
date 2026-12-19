@@ -56,7 +56,7 @@ An open incident has a bell menu in *Monitors → Incidents* and on the monitor'
 - **Acknowledge** means you know about it. People get no more notices about that incident (flapping, "stayed down", escalations) until it resolves. The recovery notice still arrives. *Take back the acknowledgement* undoes it.
 - **Silence for 1 h, 8 h or 24 h** does the same until that time. The API accepts any number of minutes up to a week.
 
-Both are recorded in the audit log and apply to that incident only: a new outage of the same monitor opens a new incident and alerts as usual. A monitor that goes from down to degraded keeps the acknowledgement or silence. They hold back ntfy and shoutrrr channels. The webhook still gets every event, because it feeds programs, not people; its body carries `ackedAt` and `silencedUntil` (`null` when unset). The API is `POST /api/v1/incidents/{id}/ack`, `DELETE /api/v1/incidents/{id}/ack` and `POST /api/v1/incidents/{id}/silence` with `{"minutes": 60}` (`0` lifts it).
+Both are recorded in the audit log and apply to that incident only: a new outage of the same monitor opens a new incident and alerts as usual. A monitor that goes from down to degraded keeps the acknowledgement or silence; one that goes from degraded to down notifies again. They hold back ntfy and shoutrrr channels. The webhook still gets every event, because it feeds programs, not people; its body carries `ackedAt` and `silencedUntil` (`null` when unset). The API is `POST /api/v1/incidents/{id}/ack`, `DELETE /api/v1/incidents/{id}/ack` and `POST /api/v1/incidents/{id}/silence` with `{"minutes": 60}` (`0` lifts it).
 
 ## Quiet hours
 

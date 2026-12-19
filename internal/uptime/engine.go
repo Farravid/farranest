@@ -109,9 +109,12 @@ type Engine struct {
 	ctx     context.Context
 	mons    map[int64]*runner
 	windows []Window
-	// announced: planned windows open at the last look, by occurrence (nil
-	// until read from kv).
-	announced map[string]string
+	// announceMu serializes announceWindows, kv write included. announced:
+	// planned windows open at the last look, by occurrence (nil until read
+	// from kv); announceUnsaved: kv is behind it.
+	announceMu      sync.Mutex
+	announced       map[string]string
+	announceUnsaved bool
 
 	selfDown      bool
 	selfDownSince time.Time
@@ -523,14 +526,16 @@ func (e *Engine) runEffectLocked(ctx context.Context, r *runner, ef Effect, at t
 			}
 			return
 		}
-		// Down → degraded closes one incident and opens the next in the same
-		// step: the new one inherits what people were told, so the final
-		// recovery still reaches the channels that got the outage, and an
-		// acknowledgement or silence, so it does not start notifying again.
+		// A bad → bad change (down ↔ degraded) closes one incident and opens
+		// the next in the same step: the new one inherits what people were
+		// told, so the final recovery still reaches the channels that got the
+		// outage. An acknowledgement or silence carries over only when the
+		// monitor did not get worse: degraded → down must sound again.
 		res, err := e.DB.ExecContext(ctx, `INSERT INTO incidents(monitor_id,status,started_at,cause,kind,message,notified,suppressed_by,notified_severity,acked_at,acked_by,silenced_until)
-			SELECT ?,?,?,?,?,?,?,?,coalesce(p.notified_severity,''),p.acked_at,coalesce(p.acked_by,''),p.silenced_until
-			FROM (SELECT 1) LEFT JOIN incidents p ON p.id=? AND p.ended_at=?`,
-			id, string(ef.Status), at.UnixMilli(), ef.Cause, kind, ef.Message, ef.Notified, sup, r.closedIncident, at.UnixMilli())
+			SELECT ?,?,?,?,?,?,?,?,coalesce(p.notified_severity,''),m.acked_at,coalesce(m.acked_by,''),m.silenced_until
+			FROM (SELECT 1) LEFT JOIN incidents p ON p.id=? AND p.ended_at=?
+			LEFT JOIN incidents m ON m.id=p.id AND (?<>'down' OR p.status='down')`,
+			id, string(ef.Status), at.UnixMilli(), ef.Cause, kind, ef.Message, ef.Notified, sup, r.closedIncident, at.UnixMilli(), string(ef.Status))
 		if err == nil {
 			iid, _ := res.LastInsertId()
 			r.openIncident = iid
@@ -663,6 +668,8 @@ func (e *Engine) announceWindows(now time.Time) {
 		end  time.Time
 	}
 	ctx := context.Background()
+	e.announceMu.Lock()
+	defer e.announceMu.Unlock()
 	e.mu.Lock()
 	open := map[string]occ{}
 	for _, w := range e.windows {
@@ -671,24 +678,36 @@ func (e *Engine) announceWindows(now time.Time) {
 			open[fmt.Sprintf("%d@%d", w.ID, start.Unix())] = occ{w.Name, end}
 		}
 	}
+	e.mu.Unlock()
 	prev := e.announced
 	first := false
 	if prev == nil {
 		var v string
 		err := e.DB.QueryRowContext(ctx, `SELECT value FROM kv WHERE key=?`, announcedKey).Scan(&v)
-		first = errors.Is(err, sql.ErrNoRows)
 		prev = map[string]string{}
-		json.Unmarshal([]byte(v), &prev)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			first, err = true, nil
+		case err == nil:
+			err = json.Unmarshal([]byte(v), &prev)
+		}
+		if err != nil {
+			// Not knowing what was announced, announcing would repeat or miss
+			// notices: wait for the next look.
+			e.Log.Warn("could not read the announced maintenance windows", "err", err)
+			return
+		}
 	}
 	names := make(map[string]string, len(open))
 	for k, o := range open {
 		names[k] = o.name
 	}
 	e.announced = names
-	e.mu.Unlock()
-	if !maps.Equal(prev, names) || first {
+	if e.announceUnsaved || first || !maps.Equal(prev, names) {
 		b, _ := json.Marshal(names)
-		if _, err := e.DB.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, announcedKey, string(b)); err != nil {
+		_, err := e.DB.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, announcedKey, string(b))
+		e.announceUnsaved = err != nil
+		if err != nil {
 			e.Log.Warn("could not keep the announced maintenance windows", "err", err)
 		}
 	}
