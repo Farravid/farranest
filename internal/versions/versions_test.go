@@ -306,6 +306,16 @@ func TestNewest(t *testing.T) {
 		{"14-vectorchord0.4.3-pgvectors0.2.0", []string{"14.17-vectorchord0.4.3-pgvectors0.2.0"}, ""},
 		{"14-vectorchord0.4.3-pgvectors0.2.0", []string{"14.17-vectorchord0.4.3-pgvectors0.2.0", "14-vectorchord0.5.0-pgvectors0.2.0"}, "14-vectorchord0.5.0-pgvectors0.2.0"},
 		{"14-vectorchord0.4.3-pgvectors0.2.0", []string{"14-vectorchord0.5.0-pgvectors0.2.0", "15-vectorchord0.4.3-pgvectors0.2.0", "16-vectorchord0.5.3"}, "15-vectorchord0.4.3-pgvectors0.2.0"},
+		// A year or a build date is not a major: alpine:3 has 20240923
+		// snapshots next to 3.21.
+		{"3", []string{"3.12.1", "3.13.0", "4", "2024"}, "4"},
+		{"3", []string{"3.20.3", "3.21", "3.21.0", "20240923", "20250108", "edge"}, ""},
+		{"2026.11", []string{"2026.12.1", "20240923"}, "2026.12.1"},
+		{"16", []string{"16.6", "17", "17.2", "2024"}, "17.2"},
+		{"9", []string{"9.0.1", "10"}, "10"},
+		// Same version, two spellings: the one written like the current tag.
+		{"v3", []string{"4.0.0", "v4.0.0"}, "v4.0.0"},
+		{"3", []string{"v4.0.0", "4.0.0"}, "4.0.0"},
 	}
 	for _, c := range cases {
 		if got := Newest(upd.ImageRef{Tag: c.cur}, c.tags); got != c.want {

@@ -340,15 +340,39 @@ func Newest(current upd.ImageRef, tags []string) string {
 		if !ok || v.Family != cur.Family || (v.Pre != "" && cur.Pre == "") || v.Parts < min(cur.Parts, 3) {
 			continue
 		}
-		if Compare(v, cur) <= 0 || covers(cur, v) {
+		if Compare(v, cur) <= 0 || covers(cur, v) || !sameScheme(cur, v) {
 			continue
 		}
-		// v4 and v4.0.0 compare equal; the full one says which release it is.
-		if c := Compare(v, best); best.Raw == "" || c > 0 || c == 0 && v.Parts > best.Parts {
+		if c := Compare(v, best); best.Raw == "" || c > 0 || c == 0 && writtenBetter(cur, v, best) {
 			best = v
 		}
 	}
 	return best.Raw
+}
+
+// IsVersion reports whether a tag reads as a version (not "latest").
+func IsVersion(tag string) bool {
+	_, ok := Parse(tag)
+	return ok
+}
+
+// sameScheme: a first number of four digits or more is a year or a build
+// date (alpine:3 next to its 20240923 snapshots, 2026.11 next to 20240923),
+// so it only compares with one of the same length. A threshold on the major
+// would hide real jumps; a length mismatch never is one (16 → 17, 9 → 10).
+func sameScheme(a, b Version) bool {
+	la, lb := len(strconv.Itoa(a.Nums[0])), len(strconv.Itoa(b.Nums[0]))
+	return la == lb || la < 4 && lb < 4
+}
+
+// writtenBetter breaks a tie between two tags of the same version (v4,
+// v4.0.0, 4.0.0): the one written like the current tag, then the full one,
+// which says which release it is.
+func writtenBetter(cur, v, best Version) bool {
+	if (v.V == cur.V) != (best.V == cur.V) {
+		return v.V == cur.V
+	}
+	return v.Parts > best.Parts
 }
 
 // covers: a tag with one or two numbers is moved by its publisher to every

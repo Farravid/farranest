@@ -20,7 +20,6 @@ import (
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/upd"
-	"github.com/farravid/farranest/internal/versions"
 
 	"github.com/farravid/farranest/internal/pilotgate"
 )
@@ -69,6 +68,7 @@ type Manager struct {
 	Infer                  func(ref upd.ImageRef, labels map[string]string) upd.Strategy
 	Select                 func(current upd.ImageRef, s upd.Strategy, tags []string) []string
 	Newest                 func(current upd.ImageRef, tags []string) string
+	IsVersion              func(tag string) bool
 	MajorStarts            func(current upd.ImageRef, to string, tags []string) []string
 	Classify               func(from, to string) string
 	AllowedWithoutApproval func(s upd.Strategy, change string, isDB bool) bool
@@ -583,7 +583,7 @@ func (m *Manager) candidate(ctx context.Context, ref upd.ImageRef, localDigest s
 // (v4.0.0 for v3), or "". The digest is what is checked: a tag list the
 // registry refuses (a rate limit, no access) leaves the last one known.
 func (m *Manager) pastTag(ctx context.Context, id string, ref upd.ImageRef) string {
-	if _, ok := versions.Parse(ref.Tag); !ok || m.Newest == nil {
+	if m.Newest == nil || m.IsVersion == nil || !m.IsVersion(ref.Tag) {
 		return ""
 	}
 	tags, err := m.Registry.Tags(ctx, ref)

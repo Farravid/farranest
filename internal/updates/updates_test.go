@@ -272,7 +272,7 @@ func setup(t *testing.T, w *world, mut func(*settings.Updates)) (*Manager, *fake
 	m := &Manager{DB: st.DB, Settings: func() settings.Updates { return set }, Inventory: w, Registry: w,
 		GitOps: func() upd.GitOps { return w }, InPlace: func() upd.InPlace { return w }, Doer: d,
 		Notify: func(n notify.Notification) { w.mu.Lock(); w.notified = append(w.notified, n); w.mu.Unlock() },
-		Infer:  versions.Infer, Select: versions.Select, Newest: versions.Newest, MajorStarts: versions.MajorStarts, Classify: versions.Classify,
+		Infer:  versions.Infer, Select: versions.Select, Newest: versions.Newest, IsVersion: versions.IsVersion, MajorStarts: versions.MajorStarts, Classify: versions.Classify,
 		AllowedWithoutApproval: versions.AllowedWithoutApproval, Eligible: versions.Eligible, IsDatabase: versions.IsDatabase,
 		Unit: time.Millisecond, PollEvery: 2 * time.Millisecond}
 	ctx, cancel := context.WithCancel(context.Background())
