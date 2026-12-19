@@ -7,7 +7,7 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
     "lint:css": "node scripts/check-css-nesting.mjs src/styles",
-    "test": "node --test scripts/ tests/"
+    "test": "node --test 'scripts/*.test.mjs' 'tests/*.test.ts'"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
