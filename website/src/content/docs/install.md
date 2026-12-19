@@ -30,14 +30,14 @@ Open `http://127.0.0.1:8080` on the host. From another computer, before you have
 
 1. **An admin account.** Passwords need at least 10 characters.
 2. **Docker.** It is already pointed at the read-only socket proxy (`tcp://socket-proxy:2375`); press *Test connection*, then *Continue*. The test counts the containers that could become services, not Farranest's own, so on a host that runs nothing else it says 0. The services Farranest finds in your containers wait for you under *Overview › Waiting for you*, where you accept or dismiss them.
-3. **Alerts.** An ntfy server and topic (your own, or `https://ntfy.sh` with a topic nobody can guess), with a button to send a test. More channels are under *Settings → Alerts*.
+3. **Alerts.** An ntfy server and topic (your own, or `https://ntfy.sh` with a topic nobody can guess), with a button to send a test. *Skip for now* leaves alerts off; you can add ntfy and other channels later under *Settings → Alerts*.
 4. **AI (optional).** Skip it, or see [AI](../ai/).
 
 Finish with *Go to Overview*. If you reload the page before that, the wizard starts again from the Docker step; going through it again is safe, and the admin account stays as you created it.
 
 Then open *Settings → Alerts* and, under *This server*, fill in **Farranest address**: the URL you and your other machines use to reach Farranest, normally `https://` through your reverse proxy. Alert links, single sign-on and the agent install command use it. Set the time zone there too.
 
-New installs start with the autopilot paused (*Automation → Pilot*): Farranest proposes what it would do and waits for you, until you switch a rule to automatic.
+New installs start with the autopilot paused (*Automation → Pilot*): Farranest proposes what it would do and waits for you, until you switch a rule to automatic. The first item there is **Check for updates?**: approving it lets Farranest ask image registries (Docker Hub, ghcr.io and others) about new versions of your containers, an outgoing connection that is off until you say yes. You can change it later in *Settings → Updates*.
 
 :::note
 Browsers drop `Secure` cookies on plain `http://`, except on `localhost`. To try Farranest from another computer over `http://`, set `FARRANEST_COOKIE_SECURE: "false"` in `docker-compose.yml` and remove it afterwards. Farranest warns on the login page when it sees this.
