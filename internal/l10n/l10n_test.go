@@ -282,3 +282,16 @@ func TestAIDestinations(t *testing.T) {
 		}
 	}
 }
+
+// These entries were once written the wrong way round and stayed in English.
+func TestUpdatesTexts(t *testing.T) {
+	for in, want := range map[string]string{
+		"Check for updates?":                                     "¿Buscar actualizaciones?",
+		"2 MB backed up from /srv/app":                           "2 MB copiados de /srv/app",
+		"It mounts no data folders: there is nothing to back up": "No monta carpetas con datos: no hay nada que copiar",
+	} {
+		if got := Translate(ES, in); got != want {
+			t.Errorf("Translate(es, %q) = %q, want %q", in, got, want)
+		}
+	}
+}
