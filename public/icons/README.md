@@ -1,11 +1,9 @@
-# Logos de servicios
+# Service logos
 
-Copiados el 30 nov 2026 de [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (`svg/` y `png/`), licencia Apache 2.0. Farranest los sirve desde aquí: el navegador no pide nada fuera.
+Copied from [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (`svg/` and `png/`), Apache 2.0 license. Farranest serves them from here: the browser fetches nothing from outside.
 
-Los nombres y logos son marcas de sus dueños. Están solo para reconocer cada servicio y no implican ningún respaldo.
+The names and logos are trademarks of their owners. They are here only to recognise each service and imply no endorsement.
 
-Antes de copiarlos se comprobó que ningún SVG trae `<script>`, `foreignObject`, enlaces externos ni manejadores `on*`. `clamav-security` no se trajo: el SVG pesaba 340 KB por una imagen incrustada y el PNG venía vacío.
+Before copying them, every SVG was checked for `<script>`, `foreignObject`, external links and `on*` handlers. `clamav-security` was left out: the SVG weighed 340 KB because of an embedded image and the PNG was empty. The ones added later (`tailscale`, `ntfy`, `proton-vpn`, `proton-drive`, `google-drive`) passed the same check: they only carry a `<style>` of classes, no scripts or links.
 
-El 17 dic 2026 se añadieron `tailscale`, `ntfy`, `proton-vpn`, `proton-drive` y `google-drive` con la misma comprobación (solo traen un `<style>` de clases, sin scripts ni enlaces).
-
-Para añadir uno, copia el fichero aquí y añade su entrada en `src/lib/logos.ts`.
+To add one, copy the file here and add its entry in `src/lib/logos.ts`.

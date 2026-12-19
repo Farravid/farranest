@@ -41,13 +41,13 @@ type Weather struct {
 	Units     string  `json:"units"` // metric | imperial
 }
 
-// AI is Ajustes › IA: the switch for all of it, and the named connections
+// AI is Settings › AI: the switch for all of it, and the named connections
 // the agents choose from (ARCHITECTURE.md, «Conexiones de IA»).
 type AI struct {
 	Enabled bool     `json:"enabled"`
 	Default string   `json:"default"` // id of the connection every agent uses unless it chose another
 	Conns   []AIConn `json:"connections"`
-	// Source: "person" (set in Ajustes) or "auto" (Farranest found a server on
+	// Source: "person" (set in Settings) or "auto" (Farranest found a server on
 	// the network: the default connection); AutoFrom says where («Ollama
 	// en torre»).
 	Source   string `json:"source,omitempty"`
@@ -377,7 +377,7 @@ type All struct {
 
 func Defaults(dockerHost string) All {
 	return All{
-		General:       General{Timezone: "Europe/Berlin", Language: "en"},
+		General:       General{Timezone: "Etc/UTC", Language: "en"},
 		Weather:       Weather{Units: "metric"},
 		AI:            AI{Conns: []AIConn{}},
 		Auth:          Auth{Proxy: Proxy{Header: "Remote-User"}},
