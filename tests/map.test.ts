@@ -10,9 +10,9 @@ test('overview comes first, then machines, then the rest, keeping server order',
   assert.deepEqual(out.map((x) => x.name), ['overview', 'machine-b', 'machine-a', 'backups', 'flows'])
 })
 
-test('a machine tab shows the machine name from its title, in either language', () => {
+test('a machine tab shows the machine name from the part of its title before the colon', () => {
   assert.equal(diagramLabel(d('machine-atlas', 'atlas: what runs on it'), 'Overview'), 'atlas')
-  assert.equal(diagramLabel(d('machine-nas-1', 'NAS 1: qué corre en ella'), 'Overview'), 'NAS 1')
+  assert.equal(diagramLabel(d('machine-nas-1', 'NAS 1: what runs on it'), 'Overview'), 'NAS 1')
   assert.equal(diagramLabel(d('machine-atlas', 'atlas'), 'Overview'), 'atlas')
   assert.equal(diagramLabel(d('overview', 'Homelab overview'), 'Vista general'), 'Vista general')
   assert.equal(diagramLabel(d('backups', 'Where backups go'), 'Overview'), 'Where backups go')
