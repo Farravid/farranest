@@ -626,6 +626,7 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 	f.StartHost(ctx)
 	go func() {
 		var lastSmart time.Time
+		lastJobs := now
 		tk := time.NewTicker(10 * time.Second)
 		defer tk.Stop()
 		for {
@@ -635,6 +636,11 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 			case t := <-tk.C:
 				m, _ := atlasMetrics(t)
 				f.Ingest(ctx, atlas, m)
+				// The five-minute jobs need fresh runs, or their next run is soon in the past and shows as unknown.
+				if t.Sub(lastJobs) >= time.Minute {
+					f.IngestJobs(ctx, atlas, atlasJobs(t))
+					lastJobs = t
+				}
 				if t.Sub(lastSmart) >= 30*time.Minute {
 					f.IngestSmart(ctx, atlas, atlasSmart(now)(t))
 					lastSmart = t

@@ -1249,7 +1249,7 @@ a.ov-node__name:hover {
   color: var(--c);
   vertical-align: 1px;
 }
-.ai-conn .setting-row__text .mono {
+.ai-conn__line {
   display: block;
   overflow-wrap: anywhere;
 }

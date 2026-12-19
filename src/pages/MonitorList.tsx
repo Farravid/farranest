@@ -6,6 +6,7 @@ import { HeartbeatBar } from '../components/charts'
 import { useAttention } from '../components/Shell'
 import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
+import { groupRank } from '../lib/groups'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
 import { useMonitorActions } from './Uptime'
@@ -199,9 +200,14 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
       b.rows.push(r)
     }
     const worst = (b: Band) => Math.min(...b.rows.map((r) => rank[r.status]))
-    const ungrouped = (b: Band) => [t('monitors.group.jobs'), t('monitors.group.containers'), t('monitors.group.other'), t('uptime.noMachine')].indexOf(b.label)
+    // Bands without a name of their own go last, «Ungrouped» the very last.
+    const ungrouped = (b: Band) => [t('monitors.group.jobs'), t('monitors.group.containers'), t('uptime.noMachine'), t('monitors.group.other')].indexOf(b.label)
     for (const b of out.values()) b.rows.sort((a, c) => rank[a.status] - rank[c.status] || monitorLabel(a.m).localeCompare(monitorLabel(c.m)))
-    return [...out.values()].sort((a, b) => Number(ungrouped(a) >= 0) - Number(ungrouped(b) >= 0) || worst(a) - worst(b) || ungrouped(a) - ungrouped(b) || a.label.localeCompare(b.label))
+    // By app, the same order as Overview's Services; by machine, the worst first.
+    const order = (b: Band) => (groupBy === 'app' ? groupRank(b.label) : worst(b))
+    return [...out.values()].sort(
+      (a, b) => ungrouped(a) - ungrouped(b) || order(a) - order(b) || a.label.localeCompare(b.label),
+    )
   }, [visible, groupBy, machines.data, t]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const avg = summary.data?.uptime24h ?? null

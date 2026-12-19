@@ -11,12 +11,9 @@ import { openChat } from '../lib/chat'
 import { ServiceIcon } from '../lib/icons'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
+import { groupRank } from '../lib/groups'
 import { HALF, Jobs, Machines, NeedsAttention, Sec, StatusStrip, Tree, Updates, WaitingForYou, Weather, host, type LayoutSection, type OverviewLayout, type SectionId } from './OverviewSections'
 
-// Same order as catalog.Groups in internal/catalog.
-// The server sends group names in the reader's language; older rows may keep the Spanish ones.
-const GROUP_ORDER = ['Media', 'Photos & files', 'Smart home', 'Local AI', 'Tools', 'Network', 'Security', 'Infrastructure']
-const GROUP_ORDER_ES = ['Multimedia', 'Fotos y archivos', 'Domótica', 'IA', 'Herramientas', 'Red', 'Seguridad', 'Infraestructura']
 const LAYOUT = '/account/overview'
 
 export function Home({ query }: { query: URLSearchParams }) {
@@ -215,10 +212,7 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
       m.set(g, [...(m.get(g) ?? []), s])
     }
     // Farranest's own groups (internal/catalog) in a fixed order, then a person's, then the ungrouped.
-    const rank = (g: string) => {
-      const i = Math.max(GROUP_ORDER.indexOf(g), GROUP_ORDER_ES.indexOf(g))
-      return i >= 0 ? i : g === t('home.ungrouped') ? GROUP_ORDER.length + 1 : GROUP_ORDER.length
-    }
+    const rank = (g: string) => (g === t('home.ungrouped') ? Infinity : groupRank(g))
     return [...m.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
   }, [services.data, t])
 

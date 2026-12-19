@@ -56,6 +56,14 @@ func atlasJobs(now time.Time) agentproto.JobsReport {
 		}
 		return t.UnixMilli()
 	}
+	// The latest past occurrence: before 04:30, today's run hasn't happened yet.
+	last := func(h, m int) int64 {
+		t := day(0, h, m)
+		if t.After(now) {
+			t = t.AddDate(0, 0, -1)
+		}
+		return t.UnixMilli()
+	}
 	vol := uint64(8) << 40 // atlas's /srv, where the datastore lives
 	return agentproto.JobsReport{At: now.UnixMilli(), Jobs: []agentproto.Job{
 		{ID: "systemd:restic-backup.service", Kind: "backup", Source: "systemd", Tool: "restic", Title: "Nightly restic backup (photos and documents to B2 and the USB disk)",
@@ -63,7 +71,7 @@ func atlasJobs(now time.Time) agentproto.JobsReport {
 		{ID: "systemd:zfs-snapshot.service", Kind: "backup", Source: "systemd", Tool: "snapshot", Title: "Daily snapshot of tank/data",
 			Unit: "zfs-snapshot.service", Schedule: "*-*-* 02:00:00", Next: next(2, 0), Runs: zfs},
 		{ID: "pbs:garbage_collection:store", Kind: "backup", Source: "pbs", Tool: "pbs", Title: "PBS: garbage collection of store",
-			Schedule: "04:30", Runs: gc},
+			Schedule: "04:30", Next: next(4, 30), Runs: gc},
 		{ID: "task:photos-to-nas", Kind: "task", Source: "farranest", Tool: "script", Title: "Copy new phone photos to the NAS folder",
 			Unit: "farranest-task-photos-to-nas.service", Schedule: "every 5m", Runnable: true, Task: "photos-to-nas", Runs: sync},
 		{ID: "systemd:kuma-push.service", Kind: "task", Source: "systemd", Tool: "script", Title: "Push heartbeats to Uptime Kuma",
@@ -71,10 +79,10 @@ func atlasJobs(now time.Time) agentproto.JobsReport {
 		{ID: "systemd:apt-daily-upgrade.service", Kind: "update", Source: "systemd", Tool: "apt", Title: "unattended-upgrades (security patches)",
 			Unit: "apt-daily-upgrade.service", Schedule: "*-*-* 6:00", Next: next(6, 25), Runs: apt},
 	}, Stores: []agentproto.BackupStore{{Kind: "pbs", Name: "store", Path: "/srv/pbs", TotalBytes: vol, UsedBytes: vol * 91 / 100,
-		GC: &agentproto.PBSGC{At: day(0, 4, 30).UnixMilli(), IndexBytes: 31 << 40, DiskBytes: 7 << 40, RemovedBytes: 41 << 30},
+		GC: &agentproto.PBSGC{At: last(4, 30), IndexBytes: 31 << 40, DiskBytes: 7 << 40, RemovedBytes: 41 << 30},
 		Groups: []agentproto.BackupGroup{
-			{Type: "ct", ID: "104", Count: 14, First: day(89, 1, 0).UnixMilli(), Last: day(0, 1, 0).UnixMilli()},
-			{Type: "host", ID: "atlas", Count: 21, First: day(120, 1, 30).UnixMilli(), Last: day(0, 1, 30).UnixMilli()},
+			{Type: "ct", ID: "104", Count: 14, First: day(89, 1, 0).UnixMilli(), Last: last(1, 0)},
+			{Type: "host", ID: "atlas", Count: 21, First: day(120, 1, 30).UnixMilli(), Last: last(1, 30)},
 			{Type: "vm", ID: "201", Count: 9, First: day(60, 1, 15).UnixMilli(), Last: day(3, 1, 15).UnixMilli()},
 		}}}}
 }

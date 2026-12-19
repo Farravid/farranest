@@ -94,6 +94,9 @@ function useVerifyDefault() {
   return useQuery<UpdateSettings>('/settings/updates').data?.verifySeconds || 600
 }
 
+/** «Home Assistant» and «homeassistant» name the same thing; the app beside its container would repeat it. */
+const sameName = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+
 export function ChangeBadge({ change }: { change: UpdateChange }) {
   const { t } = useI18n()
   return <span className="badge">{t(`upd.change.${change}` as Key)}</span>
@@ -319,8 +322,9 @@ function runStatus(c?: Container): Status {
 function inFilter(r: Row, f: Filter) {
   const s = r.u?.state
   switch (f) {
+    // Every row with a newer version not applied, as Overview counts them: a rolled-back one too.
     case 'updates':
-      return s === 'available' || s === 'scheduled' || s === 'skipped' || s === 'waiting_age' || s === 'awaiting_approval'
+      return s === 'available' || s === 'scheduled' || s === 'skipped' || s === 'waiting_age' || s === 'awaiting_approval' || (s === 'failed' && !!r.u?.available)
     case 'failed':
       return s === 'failed' || s === 'error'
     case 'stopped':
@@ -580,7 +584,7 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
                   {g.rows.map((r) => {
                     const it = r.u
                     const st = runStatus(r.c)
-                    const app = it?.service && it.service.name !== r.name ? it.service.name : null
+                    const app = it?.service && !sameName(it.service.name, r.name) ? it.service.name : null
                     return (
                       <tr key={r.id} data-state={it?.state}>
                         <td>
@@ -696,7 +700,7 @@ export function UpdateDetailPage({ id }: { id: string }) {
           <span className="row" style={{ flexWrap: 'wrap' }}>
             <StateBadge state={it.state} />
             <span className="mono faint truncate">{base}</span>
-            {it.service && it.service.name !== it.name && <span className="faint">{it.service.name}</span>}
+            {it.service && !sameName(it.service.name, it.name) && <span className="faint">{it.service.name}</span>}
           </span>
         }
         actions={

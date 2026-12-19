@@ -260,6 +260,10 @@ func TestPilotTitles(t *testing.T) {
 		"Name device 192.0.2.187 “Esp32c3 7f21”":              "Nombrar 192.0.2.187 como «Esp32c3 7f21»",
 		"Name device 192.0.2.187 'Esp32c3 7f21'":              "Nombrar 192.0.2.187 como «Esp32c3 7f21»",
 		"New errors in the logs: 3.8 per minute (before 0.1)": "Errores nuevos en los logs: 3,8 por minuto (antes 0,1)",
+		// English titles quote with “ ”; rows stored with straight quotes still translate.
+		"Give Ollama the icon “ollama” and the group “Local AI”": "Poner a Ollama icono «ollama» y grupo «Local AI»",
+		"Give Ollama the icon 'ollama' and the group 'Local AI'": "Poner a Ollama icono «ollama» y grupo «Local AI»",
+		"Maintenance window “Library migration” scheduled":       "Ventana de mantenimiento «Library migration» programada",
 	} {
 		if got := Translate(ES, in); got != want {
 			t.Errorf("Translate(es, %q) = %q, want %q", in, got, want)

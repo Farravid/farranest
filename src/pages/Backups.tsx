@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRightLeft, Pencil, Play, ScrollText } from 'lucide-react'
 import { act, api, ApiError } from '../api/client'
 import { useQuery } from '../api/store'
@@ -7,7 +7,7 @@ import { SeriesChart } from '../components/charts'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
-import { Link, navigate } from '../lib/router'
+import { Link, navigate, usePath } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
 import { LogViewer, Meter } from './Machines'
 import { ReposPanel } from './Repos'
@@ -555,6 +555,11 @@ export function JobDetailPage({ id }: { id: number }) {
   const [all, setAll] = useState(false)
   const q = useQuery<Job>(`/jobs/${id}?range=${range}`)
   const j = q.data
+  // A backup reached by its tasks address (an old link) moves to its own, so the Backups tab is the marked one.
+  const path = usePath()
+  useEffect(() => {
+    if (j && path.split('?')[0] !== jobPath(j)) navigate(jobPath(j), true)
+  }, [j, path])
   const backTo = j?.kind === 'update' ? '/containers/system' : j?.kind === 'backup' ? '/automation/backups' : '/automation/tasks'
   const back = (
     <Link to={backTo} className="back-link">
@@ -573,6 +578,8 @@ export function JobDetailPage({ id }: { id: number }) {
     )
   // At boot, by folder or by hand: there is no period nor next run to show.
   const byEvent = /^(boot$|manual$|path )/.test(j.schedule ?? '')
+  // A schedule Farranest can put in words («every day at 03:00») needs no raw timer row beside it.
+  const readable = !!j.schedule && scheduleLabel(t, fmt, j.schedule) !== j.schedule
 
   const run = async () => {
     const ok = await confirm({ title: t('bk.runTitle', { name: jobTitle(j) }), body: t('bk.runBody', { machine: j.machineName }), action: t('bk.run') })
@@ -699,14 +706,14 @@ export function JobDetailPage({ id }: { id: number }) {
         <div>
           <dt>{t('bk.k.every')}</dt>
           <dd title={j.schedule ? t('bk.k.schedule', { s: j.schedule }) : t('bk.k.measured')}>
-            {j.periodSec ? periodLabel(t, fmt, j.periodSec) : byEvent ? scheduleLabel(t, fmt, j.schedule) : scheduleLabel(t, fmt, j.schedule) || '—'}
+            {readable ? scheduleLabel(t, fmt, j.schedule) : j.periodSec ? periodLabel(t, fmt, j.periodSec) : scheduleLabel(t, fmt, j.schedule) || '—'}
           </dd>
         </div>
         <div>
           <dt>{t('bk.k.next')}</dt>
           <dd title={j.next ? fmt.dateTime(j.next) : undefined}>{j.next ? fmt.rel(j.next) : byEvent ? scheduleLabel(t, fmt, j.schedule) : t('bk.k.nextUnknown')}</dd>
         </div>
-        {j.schedule && !byEvent && !/^(every|after) /.test(j.schedule) && (
+        {j.schedule && !readable && (
           <div>
             <dt>{t('ax.systemd')}</dt>
             <dd className="mono">{j.schedule}</dd>

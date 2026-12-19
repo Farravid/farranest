@@ -49,7 +49,7 @@ func (s *Server) keysCreate(w http.ResponseWriter, r *http.Request, c *req) {
 	for i, sc := range k.Scopes {
 		perms[i] = scopeAudit[sc]
 	}
-	s.Audit.Record(r.Context(), c.actor(), "apikey.create", "apikey:"+k.Name, fmt.Sprintf("API key \"%s\" created (%s)", k.Name, strings.Join(perms, " · ")), nil)
+	s.Audit.Record(r.Context(), c.actor(), "apikey.create", "apikey:"+k.Name, fmt.Sprintf("API key “%s” created (%s)", k.Name, strings.Join(perms, " · ")), nil)
 	writeJSON(w, 201, map[string]any{"key": k, "token": token})
 }
 
@@ -76,6 +76,6 @@ func (s *Server) keysDelete(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	s.Auth.DeleteKey(r.Context(), id)
-	s.Audit.Record(r.Context(), c.actor(), "apikey.delete", "apikey:"+k.Name, fmt.Sprintf("API key \"%s\" revoked", k.Name), nil)
+	s.Audit.Record(r.Context(), c.actor(), "apikey.delete", "apikey:"+k.Name, fmt.Sprintf("API key “%s” revoked", k.Name), nil)
 	w.WriteHeader(204)
 }

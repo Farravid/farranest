@@ -26,3 +26,18 @@ func TestWaveIsRepeatableAndNoisy(t *testing.T) {
 		t.Errorf("%d spiky minutes in a day, want a few dozen", spikes)
 	}
 }
+
+// Before 04:30 the store's last cleanup is yesterday's, not today's yet to come.
+func TestAtlasJobsPastTimesStayInThePast(t *testing.T) {
+	now := time.Date(2026, 12, 19, 2, 4, 0, 0, time.UTC)
+	r := atlasJobs(now)
+	s := r.Stores[0]
+	if s.GC.At > now.UnixMilli() {
+		t.Errorf("last GC at %v, after now", time.UnixMilli(s.GC.At))
+	}
+	for _, g := range s.Groups {
+		if g.Last > now.UnixMilli() {
+			t.Errorf("group %s last backup at %v, after now", g.ID, time.UnixMilli(g.Last))
+		}
+	}
+}

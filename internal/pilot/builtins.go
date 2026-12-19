@@ -250,7 +250,7 @@ func (p *Pilot) detectClassify(ctx context.Context) []pilotgate.Request {
 			unknown = append(unknown, s)
 			continue
 		}
-		out = append(out, classifyRequest(s, icon, group, "rule", fmt.Sprintf("'%s' matches %s", s.Name, icon)))
+		out = append(out, classifyRequest(s, icon, group, "rule", fmt.Sprintf("“%s” matches %s", s.Name, icon)))
 	}
 	if sug := p.suggester(); sug != nil && len(unknown) > 0 {
 		items := make([]map[string]string, 0, len(unknown))
@@ -292,11 +292,11 @@ func classifyRequest(s svcRow, icon, group, source, why string) pilotgate.Reques
 	var title string
 	switch {
 	case in.Icon != nil && in.Group != nil:
-		title = fmt.Sprintf("Give %s the icon '%s' and the group '%s'", s.Name, icon, group)
+		title = fmt.Sprintf("Give %s the icon “%s” and the group “%s”", s.Name, icon, group)
 	case in.Icon != nil:
-		title = fmt.Sprintf("Give %s the icon '%s'", s.Name, icon)
+		title = fmt.Sprintf("Give %s the icon “%s”", s.Name, icon)
 	default:
-		title = fmt.Sprintf("Give %s the group '%s'", s.Name, group)
+		title = fmt.Sprintf("Give %s the group “%s”", s.Name, group)
 	}
 	b, _ := json.Marshal(in)
 	return pilotgate.Request{Action: pilotgate.ServicesClassify, Target: fmt.Sprintf("service:%d", s.ID),
@@ -373,9 +373,9 @@ func (p *Pilot) detectNames(ctx context.Context) []pilotgate.Request {
 			from = d.Hostname
 		}
 		if n := PrettyName(from); n != "" {
-			why := fmt.Sprintf("Announces itself as '%s' over %s", from, src)
+			why := fmt.Sprintf("Announces itself as “%s” over %s", from, src)
 			if src == "" {
-				why = fmt.Sprintf("Its hostname is '%s'", from)
+				why = fmt.Sprintf("Its hostname is “%s”", from)
 			}
 			out = append(out, nameRequest(d, n, "rule", why))
 			continue
@@ -397,7 +397,7 @@ func (p *Pilot) detectNames(ctx context.Context) []pilotgate.Request {
 					continue
 				}
 				suggested[d.MAC] = true
-				out = append(out, nameRequest(d, n, "ai", "The AI infers it from the maker ('"+d.Vendor+"') and the address"))
+				out = append(out, nameRequest(d, n, "ai", "The AI infers it from the maker (“"+d.Vendor+"”) and the address"))
 			}
 		}
 	}
@@ -406,7 +406,7 @@ func (p *Pilot) detectNames(ctx context.Context) []pilotgate.Request {
 			continue
 		}
 		if n := VendorName(d.Vendor, d.IP); n != "" {
-			out = append(out, nameRequest(d, n, "rule", "Announces no name; using its maker ('"+d.Vendor+"') and its IP"))
+			out = append(out, nameRequest(d, n, "rule", "Announces no name; using its maker (“"+d.Vendor+"”) and its IP"))
 		}
 	}
 	return out
@@ -531,7 +531,7 @@ func (p *Pilot) detectTune(ctx context.Context) []pilotgate.Request {
 		}
 		b, _ := json.Marshal(tuneParams{MonitorID: m.ID, Name: m.Name, Tune: t})
 		out = append(out, pilotgate.Request{Action: pilotgate.ThresholdsTune, Target: target,
-			Title:  fmt.Sprintf("Tune '%s': %s", m.Name, t.Reason),
+			Title:  fmt.Sprintf("Tune “%s”: %s", m.Name, t.Reason),
 			Reason: fmt.Sprintf("%d alerts in 7 days that lasted under 10 min and closed on their own, without anyone doing anything", n),
 			Source: "rule", Params: b})
 	}
@@ -783,7 +783,7 @@ func (p *Pilot) detectRunbooks(ctx context.Context) []pilotgate.Request {
 			b, _ := json.Marshal(runbookParams{RunbookID: "reiniciar", Target: c.ID, ContainerID: c.ID, IncidentID: in.ID, MonitorID: in.MonitorID}) // spanish:ok built-in runbook id
 			out = append(out, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: fmt.Sprintf("incident:%d", in.ID),
 				Title:  fmt.Sprintf("Restart %s because of the alert on %s", c.Name, in.MonitorName),
-				Reason: fmt.Sprintf("'%s' has been down since %s and its container is %s", in.MonitorName, in.StartedAt.In(p.loc()).Format("15:04"), c.Name),
+				Reason: fmt.Sprintf("“%s” has been down since %s and its container is %s", in.MonitorName, in.StartedAt.In(p.loc()).Format("15:04"), c.Name),
 				Source: "rule", Params: b})
 		}
 	}
@@ -876,7 +876,7 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 			Reason: reason, Source: "rule", Params: b})
 	}
 	ctrReason := func(m monRow, since time.Time) string {
-		return fmt.Sprintf("Container '%s' has been gone since %s (%s ago). It is archived, not deleted: it can be unarchived",
+		return fmt.Sprintf("Container “%s” has been gone since %s (%s ago). It is archived, not deleted: it can be unarchived",
 			m.Target, since.In(p.loc()).Format(stamp), humanSince(now.Sub(since)))
 	}
 	for _, s := range svcs {
@@ -915,9 +915,9 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 			waiting = true
 			continue
 		}
-		reason := "Docker has not listed container '%s' since %s. It is archived, not deleted: it can be unarchived"
+		reason := "Docker has not listed container “%s” since %s. It is archived, not deleted: it can be unarchived"
 		if s.Source == discovery.ProxySource {
-			reason = "The proxy has not had route '%s' since %s. It is archived, not deleted: it can be unarchived"
+			reason = "The proxy has not had route “%s” since %s. It is archived, not deleted: it can be unarchived"
 		}
 		propose(archiveParams{ServiceID: s.ID, Name: s.Name, Ref: s.SourceRef}, fmt.Sprintf("service:%d", s.ID), fmt.Sprintf("Archive %s and its checks", s.Name),
 			fmt.Sprintf(reason, s.SourceRef, first.In(p.loc()).Format(stamp)))
@@ -1006,7 +1006,7 @@ func (p *Pilot) RestoreReturned(ctx context.Context) {
 		}
 		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET note=? WHERE id=?`, "Unarchived on its own: it came back", a.id)
 		if p.Audit != nil {
-			p.Audit.Record(ctx, "sistema", "pilot.restore", a.target, fmt.Sprintf("'%s' unarchived: '%s' came back. The pilot had archived it because it no longer existed", a.in.Name, a.in.Ref), nil) // spanish:ok audit actor "sistema" is stored and compared
+			p.Audit.Record(ctx, "sistema", "pilot.restore", a.target, fmt.Sprintf("“%s” unarchived: “%s” came back. The pilot had archived it because it no longer existed", a.in.Name, a.in.Ref), nil) // spanish:ok audit actor "sistema" is stored and compared
 		}
 		p.publish(map[string]any{"id": a.id})
 	}

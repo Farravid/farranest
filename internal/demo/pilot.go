@@ -27,26 +27,26 @@ func SeedPilot(ctx context.Context, db *sql.DB, rev *review.Store, now time.Time
 	d := 24 * h
 	kumaGone := now.Add(-3*d - 2*h).Format("2006-01-02 15:04")
 	rows := []row{
-		{6*d + 3*h, "services.accept", "discovered:101", "Add \"Navidrome\" to Overview with its monitor",
+		{6*d + 3*h, "services.accept", "discovered:101", "Add “Navidrome” to Overview with its monitor",
 			"Detected by docker (media/navidrome). Publishes 4533/tcp.", "done", "rule", "The service is on Overview with its monitor", "/", "", 2 * time.Minute},
-		{6*d + 3*h - 5*time.Minute, "services.classify", "service:6", "Give Navidrome the icon 'navidrome' and the group 'Media'",
-			"'Navidrome' matches navidrome", "done", "rule", "", "/", "", 0},
+		{6*d + 3*h - 5*time.Minute, "services.classify", "service:6", "Give Navidrome the icon “navidrome” and the group “Media”",
+			"“Navidrome” matches navidrome", "done", "rule", "", "/", "", 0},
 		{5*d + 20*h, "devices.name", "device:48:a6:b8:0e:71:30", "Name device 192.0.2.30 “Sonos Living Room”",
-			"Announces itself as 'Sonos-Living-Room.local' over mDNS", "done", "rule", "", "/network/48:a6:b8:0e:71:30", "", 0},
-		{5*d + 2*h, "thresholds.tune", "monitor:61", "Tune 'atlas CPU': raise the limit from 85 % to 90 %",
+			"Announces itself as “Sonos-Living-Room.local” over mDNS", "done", "rule", "", "/network/48:a6:b8:0e:71:30", "", 0},
+		{5*d + 2*h, "thresholds.tune", "monitor:61", "Tune “atlas CPU”: raise the limit from 85 % to 90 %",
 			"5 alerts in 7 days that lasted under 10 min and closed on their own, without anyone doing anything", "done", "rule", "No false alarms in the last 24 h", "/machines/1", "", 24 * h},
 		{4*d + 7*h, "runbooks.on_alert", "incident:17", "Restart vaultwarden because of the alert on Vaultwarden",
-			"'Vaultwarden' has been down since 03:12 and its container is vaultwarden", "done", "rule", "The alert closed", "/uptime/incidents", "", 5 * time.Minute},
+			"“Vaultwarden” has been down since 03:12 and its container is vaultwarden", "done", "rule", "The alert closed", "/uptime/incidents", "", 5 * time.Minute},
 		{3*d + 4*h, "updates.patch", "update:1:sonarr", "Update sonarr from 4.0.15 to 4.0.16",
 			"Low-risk patch, released 5 days ago, within the 03:00–06:00 window", "done", "rule", "Updated and verified", "/updates/1%3Asonarr", "", time.Minute},
 		{2*d + 9*h, "monitors.archive", "service:22", "Archive Uptime Kuma and its checks",
-			"Docker has not listed container 'infra/uptime-kuma' since " + kumaGone + ". It is archived, not deleted: it can be unarchived", "done", "rule", "", "/settings/services", "", 0},
-		{2*d + 3*h, "thresholds.tune", "monitor:63", "Tune 'tower GPU temperature': average over 10 min instead of 5",
+			"Docker has not listed container “infra/uptime-kuma” since " + kumaGone + ". It is archived, not deleted: it can be unarchived", "done", "rule", "", "/settings/services", "", 0},
+		{2*d + 3*h, "thresholds.tune", "monitor:63", "Tune “tower GPU temperature”: average over 10 min instead of 5",
 			"4 alerts in 7 days that lasted under 10 min and closed on their own, without anyone doing anything", "undone", "rule", "kept giving 3 false alarms in 24 h", "/machines/2", "Undone by the pilot, because the verification failed", 24 * h},
 		{1*d + 5*h, "devices.name", "device:a4:cf:12:3b:77:47", "Name device 192.0.2.47 “Nspanel Kitchen”",
-			"Announces itself as 'nspanel-kitchen.local' over mDNS", "done", "rule", "", "/network/a4:cf:12:3b:77:47", "", 0},
-		{20 * h, "services.classify", "service:31", "Give Ollama the icon 'ollama' and the group 'Local AI'",
-			"'Ollama' matches ollama", "done", "rule", "", "/", "", 0},
+			"Announces itself as “nspanel-kitchen.local” over mDNS", "done", "rule", "", "/network/a4:cf:12:3b:77:47", "", 0},
+		{20 * h, "services.classify", "service:31", "Give Ollama the icon “ollama” and the group “Local AI”",
+			"“Ollama” matches ollama", "done", "rule", "", "/", "", 0},
 	}
 	for _, r := range rows {
 		created := now.Add(-r.ago)

@@ -287,7 +287,7 @@ func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(ctx, c.actor(), "service.update", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service \"%s\" edited", row.Name),
+	s.Audit.Record(ctx, c.actor(), "service.update", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service “%s” edited", row.Name),
 		audit.NewUndo("service.restore", map[string]any{"service": prev}))
 	s.Hub.Publish("services", map[string]int64{"id": id})
 	writeJSON(w, 200, row)
@@ -370,7 +370,7 @@ func (s *Server) discoveredAccept(w http.ResponseWriter, r *http.Request, c *req
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(ctx, c.actor(), "discovered.accept", fmt.Sprintf("service:%d", row.ID), fmt.Sprintf("\"%s\" added from discovered", d.Name),
+	s.Audit.Record(ctx, c.actor(), "discovered.accept", fmt.Sprintf("service:%d", row.ID), fmt.Sprintf("“%s” added from discovered", d.Name),
 		audit.NewUndo("discovered.revert", map[string]any{"discoveredId": id, "serviceId": row.ID, "monitorIds": created}))
 	writeJSON(w, 201, row)
 }
@@ -426,7 +426,7 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 		if s.Pilot != nil {
 			params, _ := json.Marshal(map[string]int64{"discoveredId": d.ID})
 			dec := s.Pilot.Decide(ctx, pilotgate.Request{Action: pilotgate.ServicesAccept, Target: fmt.Sprintf("discovered:%d", d.ID),
-				Title:  fmt.Sprintf("Add \"%s\" to Overview with its monitor", d.Name),
+				Title:  fmt.Sprintf("Add “%s” to Overview with its monitor", d.Name),
 				Reason: fmt.Sprintf("Detected by %s (%s). %s.", d.Source, d.SourceRef, incorporateSummary(d)),
 				Source: "rule", Params: params})
 			if dec.Mode != pilotgate.Auto {

@@ -56,8 +56,9 @@ function makeFmt(lang: Lang) {
     },
     since: (iso: string | number | null | undefined) => (iso ? dur(Date.now() - new Date(iso).getTime()) : '—'),
     dur,
+    // A full 100 reads as «100 %»: «100,00 %» down a column of uptimes is noise.
     pct: (v: number | null | undefined, digits = 2, fixed = false) =>
-      v == null ? '—' : `${digits === 2 ? nf2.format(v) : (fixed ? nf1f : nf1).format(v)} %`,
+      v == null ? '—' : v === 100 ? '100 %' : `${digits === 2 ? nf2.format(v) : (fixed ? nf1f : nf1).format(v)} %`,
     ms: (v: number | null | undefined) => (v == null ? '—' : `${nf0.format(v)} ms`),
     num: (v: number) => nf1.format(v),
     num2: (v: number) => nf2.format(v),

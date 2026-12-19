@@ -320,6 +320,7 @@ export const es = {
   'monitor.noLatencyBody': 'No hay comprobaciones correctas en este periodo',
   'monitor.recentChecks': 'Comprobaciones recientes',
   'monitor.lastN': 'últimas {n}',
+  'monitor.lastN_one': 'la última',
   'monitor.config': 'Cómo se comprueba',
   'monitor.confirmRule': '{n} fallos seguidos, reintentos desde {s} s',
   'monitor.pushTitle': 'Dirección de la señal',

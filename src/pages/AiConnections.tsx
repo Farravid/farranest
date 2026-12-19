@@ -31,7 +31,7 @@ export function providerLabel(t: T, p: string) {
 function connLine(t: T, c: AiConnection) {
   const host = c.provider === 'openai' ? c.baseUrl.replace(/^https?:\/\//, '').replace(/\/.*$/, '') : ''
   return (
-    <span>
+    <span className="ai-conn__line">
       {providerLabel(t, c.provider)}
       {[c.model, host].filter(Boolean).map((x) => (
         <span key={x}>
