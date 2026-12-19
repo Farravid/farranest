@@ -15,7 +15,3 @@ services:
   # https://docs.linuxserver.io/FAQ/
   socket-proxy:
     image: ghcr.io/linuxserver/socket-proxy:latest
-    # Without it linuxserver answers 403 to /containers/{id}/logs even with
-    # CONTAINERS=1 (docker-compose.yml gets the same in its own PR).
-    environment:
-      ALLOW_LOGS: 1
