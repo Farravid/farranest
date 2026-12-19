@@ -298,11 +298,11 @@ func (m *Manager) keyGate(it *Item, change string, a *upd.Assessment) error {
 // update agent said to wait for. That is a correction of the agent.
 func (m *Manager) correctHeld(ctx context.Context, it *Item, tag string, actor Actor, runID int64) {
 	r := m.savedReview(ctx, it.ContainerID, tag)
-	if m.Agents == nil || r == nil || r.Verdict != "esperar" || r.By != "ia" { // spanish:ok stored verdict and author of agent reviews
+	if m.Agents == nil || r == nil || r.Verdict != "wait" || r.By != "ai" {
 		return
 	}
-	m.Agents.Correct(ctx, perfiles.Correction{Agent: "actualizaciones", Mode: "antes", Ref: updateRef(it.ContainerID, tag), // spanish:ok stored agent and mode names
-		By: actor.Name, Kind: "aplicada_en_espera", // spanish:ok stored correction kind
+	m.Agents.Correct(ctx, perfiles.Correction{Agent: "updates", Mode: "before", Ref: updateRef(it.ContainerID, tag),
+		By: actor.Name, Kind: "applied_while_waiting",
 		Link:    fmt.Sprintf("/updates/runs/%d", runID),
 		Summary: fmt.Sprintf("%s applied %s %s although the agent asked to wait", actor.Name, it.Name, tag)})
 }
@@ -425,9 +425,9 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 		at := pre.At
 		msg := pre.Text
 		switch pre.Verdict {
-		case "seguir": // spanish:ok stored verdict of the update agent
+		case "proceed":
 			msg = fmt.Sprintf("Go ahead: %s", pre.Text)
-		case "esperar": // spanish:ok stored verdict of the update agent
+		case "wait":
 			msg = fmt.Sprintf("Asked for a person to look at it: %s", pre.Text)
 		}
 		run.Steps = append(run.Steps, Step{Name: stepReview, Status: "ok", At: &at, Message: msg})
@@ -1377,7 +1377,7 @@ func (x *exec) end(ctx context.Context) {
 	if x.run.Superseded {
 		summary = "Update of \"%s\" to %s not applied: the tag already points to another image"
 	}
-	x.m.audit(ctx, "sistema", "update."+x.run.State, fmt.Sprintf("update_run:%d", x.run.ID), fmt.Sprintf(summary, x.it.Name, x.run.To.Tag)) // spanish:ok audit actor name already stored
+	x.m.audit(ctx, "system", "update."+x.run.State, fmt.Sprintf("update_run:%d", x.run.ID), fmt.Sprintf(summary, x.it.Name, x.run.To.Tag))
 	if x.run.PilotID != 0 && x.m.Gate != nil {
 		var err error
 		// A superseded run didn't fail: nothing changed and nothing is wrong.
@@ -1495,7 +1495,7 @@ func (m *Manager) autoApply(ctx context.Context, targets []Target) {
 		// A major always passes the "before" review: without the agent it waits.
 		if m.Agents != nil && it.Available.Change != "digest" || it.Available.Change == "major" {
 			rv := m.reviewBefore(ctx, it, t)
-			if rv == nil || rv.Verdict == "esperar" { // spanish:ok stored verdict
+			if rv == nil || rv.Verdict == "wait" {
 				continue
 			}
 		}
@@ -1505,7 +1505,7 @@ func (m *Manager) autoApply(ctx context.Context, targets []Target) {
 			if dec.Mode != pilotgate.Auto {
 				continue // Ask: the pilot queued an approval and applies it if approved; Never: a person does it
 			}
-			actor = Actor{Name: "piloto", Kind: "system", PilotID: dec.ID} // spanish:ok actor name stored in pilot and audit rows
+			actor = Actor{Name: "pilot", Kind: "system", PilotID: dec.ID}
 		}
 		if _, err := m.Apply(ctx, t.ID, it.Available.Tag, actor, false); err != nil {
 			m.log().Info("automatic update not started", "container", t.ID, "err", err)

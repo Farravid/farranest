@@ -496,7 +496,7 @@ func chatSchema(in map[string]any) map[string]any {
 // person. The whole turn is one line of the asistente's activity.
 func (t *Turn) loop(ctx context.Context, emit Emit) {
 	s := t.s
-	act := perfiles.Activity{Agent: "asistente", Mode: "chat", At: s.now(), Link: fmt.Sprintf("/chat/%d", t.conv), Model: t.info.Model, Verdict: "Answered"}
+	act := perfiles.Activity{Agent: "assistant", Mode: "chat", At: s.now(), Link: fmt.Sprintf("/chat/%d", t.conv), Model: t.info.Model, Verdict: "Answered"}
 	defer func() {
 		s.DB.QueryRowContext(context.WithoutCancel(ctx), `SELECT title FROM chat_conversations WHERE id=?`, t.conv).Scan(&act.Subject)
 		if act.Subject == "" {
@@ -509,7 +509,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 	steps := s.stepsSinceUser(ctx, t.conv)
 	for steps < maxSteps {
 		hist := s.history(ctx, t.conv)
-		req := llm.Request{System: s.Agents.System("asistente", "chat"), Messages: hist, Tools: tools, MaxTokens: perfiles.MaxTokens("asistente", "chat")}
+		req := llm.Request{System: s.Agents.System("assistant", "chat"), Messages: hist, Tools: tools, MaxTokens: perfiles.MaxTokens("assistant", "chat")}
 		if steps == maxSteps-1 {
 			req.Tools = nil // the last step must answer in words
 		}
@@ -849,7 +849,7 @@ func (s *Service) history(ctx context.Context, conv int64) []llm.Msg {
 // excerpt shortens a wrapped tool result from an earlier turn, keeping the
 // data markers around it.
 func excerpt(text string) string {
-	const open, end = ">>>\n", "\n<<<fin>>>"
+	const open, end = ">>>\n", "\n<<<end>>>"
 	i := strings.Index(text, open)
 	if i < 0 || !strings.HasSuffix(text, end) {
 		return text
@@ -954,7 +954,7 @@ func describe(d mcp.Def, args map[string]any) string {
 	return desc
 }
 
-var blockArgs = map[string]bool{"script": true, "plan": true, "criterio": true}
+var blockArgs = map[string]bool{"script": true, "plan": true, "criteria": true}
 
 var argLabels = map[string]string{
 	"unit": "unit", "machineId": "machine", "monitorId": "monitor", "monitorIds": "monitors",

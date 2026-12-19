@@ -91,8 +91,8 @@ func stepOf(r Run, name string) Step {
 
 func TestAgentGoesAheadAndReviewsAfter(t *testing.T) {
 	a := &fakeAgent{answers: map[string]string{
-		"antes":   `{"verdict":"seguir","text":"Only fixes.","checks":["that the worker starts"]}`,
-		"despues": `{"verdict":"revisar","text":"Works, with a new cache warning."}`,
+		"before": `{"verdict":"proceed","text":"Only fixes.","checks":["that the worker starts"]}`,
+		"after":  `{"verdict":"review","text":"Works, with a new cache warning."}`,
 	}}
 	m, w := agentSetup(t, a)
 	m.Check(context.Background())
@@ -109,7 +109,7 @@ func TestAgentGoesAheadAndReviewsAfter(t *testing.T) {
 	if s := stepOf(run, stepReviewDay); s.Status != "pending" {
 		t.Errorf("review_day step %+v", s)
 	}
-	if !strings.Contains(a.facts["despues"], "that the worker starts") {
+	if !strings.Contains(a.facts["after"], "that the worker starts") {
 		t.Error("the checks of the antes phase must reach the despues phase")
 	}
 	if got := w.notices(1); len(got) != 1 || !strings.Contains(got[0].Message, "The agent asks to review") {
@@ -119,7 +119,7 @@ func TestAgentGoesAheadAndReviewsAfter(t *testing.T) {
 
 func TestAgentWaitHoldsTheUpdate(t *testing.T) {
 	a := &fakeAgent{answers: map[string]string{
-		"antes": `{"verdict":"esperar","text":"The migration has to be launched by hand.","checks":[]}`,
+		"before": `{"verdict":"wait","text":"The migration has to be launched by hand.","checks":[]}`,
 	}}
 	m, w := agentSetup(t, a)
 	cr := newCorrecting(a.ask)
@@ -134,7 +134,7 @@ func TestAgentWaitHoldsTheUpdate(t *testing.T) {
 	if it.State != StAwaiting || it.Error == nil || !strings.Contains(*it.Error, "migration has to be launched by hand") {
 		t.Fatalf("item %+v", it)
 	}
-	if n := a.n("antes"); n != 1 {
+	if n := a.n("before"); n != 1 {
 		t.Errorf("the agent's answer is kept for that version: asked %d times", n)
 	}
 	if got := w.notices(1); len(got) != 1 || got[0].Kind != "update.held" {
@@ -146,7 +146,7 @@ func TestAgentWaitHoldsTheUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cr.list(); len(got) != 1 || got[0].Kind != "aplicada_en_espera" || got[0].Mode != "antes" || got[0].Ref != updateRef("1:app", tag) || got[0].By != "alex" {
+	if got := cr.list(); len(got) != 1 || got[0].Kind != "applied_while_waiting" || got[0].Mode != "before" || got[0].Ref != updateRef("1:app", tag) || got[0].By != "alex" {
 		t.Fatalf("correction: %+v", got)
 	}
 	if run = waitRun(t, m, run.ID); run.State != RSucceeded {
@@ -156,8 +156,8 @@ func TestAgentWaitHoldsTheUpdate(t *testing.T) {
 
 func TestAgentBrokenAfterFailsTheRun(t *testing.T) {
 	a := &fakeAgent{answers: map[string]string{
-		"antes":   `{"verdict":"seguir","text":"Nothing odd.","checks":[]}`,
-		"despues": `{"verdict":"roto","text":"The database migration failed."}`,
+		"before": `{"verdict":"proceed","text":"Nothing odd.","checks":[]}`,
+		"after":  `{"verdict":"broken","text":"The database migration failed."}`,
 	}}
 	m, _ := agentSetup(t, a)
 	m.Check(context.Background())
@@ -203,9 +203,9 @@ func TestWithoutAgentPatchGoesMajorWaits(t *testing.T) {
 
 func TestAgentLooksAgainADayLater(t *testing.T) {
 	a := &fakeAgent{answers: map[string]string{
-		"antes":   `{"verdict":"seguir","text":"Nothing odd.","checks":[]}`,
-		"despues": `{"verdict":"ok","text":"Bien."}`,
-		"24h":     `{"verdict":"roto","text":"The worker has not processed the queue since last night."}`,
+		"before": `{"verdict":"proceed","text":"Nothing odd.","checks":[]}`,
+		"after":  `{"verdict":"ok","text":"Bien."}`,
+		"24h":    `{"verdict":"broken","text":"The worker has not processed the queue since last night."}`,
 	}}
 	m, w := agentSetup(t, a)
 	ctx := context.Background()

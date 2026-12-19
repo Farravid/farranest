@@ -116,7 +116,7 @@ func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
 			s.Log.Warn("depending on the machine", "name", v.Name, "err", err)
 			continue
 		}
-		s.Audit.Record(ctx, "sistema", "monitor.update", fmt.Sprintf("monitor:%d", v.ID),
+		s.Audit.Record(ctx, "system", "monitor.update", fmt.Sprintf("monitor:%d", v.ID),
 			fmt.Sprintf("\"%s\" now depends on \"%s\": the route leads to that machine, and a machine that is off is not an outage", v.Name, machine.Name), nil)
 	}
 }
@@ -186,7 +186,7 @@ func (s *Server) linkService(ctx context.Context, id int64, link, label string) 
 	if _, err := s.saveService(ctx, &row); err != nil {
 		return false
 	}
-	s.Audit.Record(ctx, "sistema", "service.link", fmt.Sprintf("service:%d", id), fmt.Sprintf("\"%s\": %s (proxy route)", row.Name, joinChanges(why)), nil)
+	s.Audit.Record(ctx, "system", "service.link", fmt.Sprintf("service:%d", id), fmt.Sprintf("\"%s\": %s (proxy route)", row.Name, joinChanges(why)), nil)
 	return true
 }
 
@@ -284,7 +284,7 @@ func (s *Server) regroupServices(ctx context.Context) bool {
 		if _, err := s.saveService(ctx, &r); err != nil {
 			continue
 		}
-		s.Audit.Record(ctx, "sistema", "service.regroup", fmt.Sprintf("service:%d", r.ID), fmt.Sprintf("\"%s\" updated: %s", name, joinChanges(why)), nil)
+		s.Audit.Record(ctx, "system", "service.regroup", fmt.Sprintf("service:%d", r.ID), fmt.Sprintf("\"%s\" updated: %s", name, joinChanges(why)), nil)
 		changed = true
 	}
 	return changed

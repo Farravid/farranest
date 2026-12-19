@@ -62,7 +62,7 @@ func TestRunbookRunIsOneAttempt(t *testing.T) {
 		if runs++; runs == 2 {
 			actor = "key:hermes, approved by admin"
 		}
-		res, err := c.srv.Store.DB.Exec(`INSERT INTO runbook_runs(runbook_id,runbook_name,actor,actor_kind,incident_id,status,started_at) VALUES('reiniciar','Reiniciar web',?,'apikey',?,'running',?)`, actor, inc, time.Now().UnixMilli()) // spanish:ok runbook id stored in run history
+		res, err := c.srv.Store.DB.Exec(`INSERT INTO runbook_runs(runbook_id,runbook_name,actor,actor_kind,incident_id,status,started_at) VALUES('restart','Restart web',?,'apikey',?,'running',?)`, actor, inc, time.Now().UnixMilli())
 		if err != nil {
 			t.Fatal(err)
 		}

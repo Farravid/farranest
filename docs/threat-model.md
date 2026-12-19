@@ -388,7 +388,7 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   shown whole, with their line breaks, so a comment line cannot hide the
   rest. The audit log says `sam (AI chat)`.
 - **Prompt injection**: the system message is fixed and carries no outside data;
-  tool results go in `<<<datos_no_confiables>>>` blocks from which Farranest strips any identical
+  tool results go in `<<<untrusted_data>>>` blocks from which Farranest strips any identical
   marker; the card warns if the proposal comes after reading untrusted data. The
   AI's text is shown without HTML or links.
 - **History**: in Farranest's database, per user; it only goes out to the
@@ -398,7 +398,7 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   looks secret, URL credentials (`redis://:pw@host`) and the argument after a
   flag such as `--db-pass` or curl's `-u`. A value under any other name or
   shape still goes out. Its response is validated (each change must match exactly
-  once, without touching masked lines or reintroducing `‹oculto›`, only new
+  once, without touching masked lines or reintroducing `‹hidden›`, only new
   variables). With the compose in git it is opened as a PR that a person
   merges; with the compose on the host a person applies it: the automatic fix
   after a failure only proposes and notifies, an API key that asks to

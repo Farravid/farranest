@@ -74,10 +74,10 @@ func claudeRunner(t *testing.T, d pilotgate.Decision) (*Runner, *fakeTools, *fak
 	r, tools, pl, base := loopRunner(t, "openai", "http://127.0.0.1:1", d)
 	base.Conns = append(base.Conns, settings.AIConn{ID: "c2", Name: "Claude", Provider: perfiles.ClaudeCode, Model: "sonnet", Key: "tok"},
 		settings.AIConn{ID: "c3", Name: "Claude without token", Provider: perfiles.ClaudeCode, Model: "sonnet"})
-	if _, err := r.Store.Save(context.Background(), "vigilante", "", &perfiles.Model{Conn: "c2"}, perfiles.Propone, 0, "alex", ""); err != nil {
+	if _, err := r.Store.Save(context.Background(), "watchdog", "", &perfiles.Model{Conn: "c2"}, perfiles.AutonomyAsk, 0, "alex", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Store.Save(context.Background(), "actualizaciones", "", &perfiles.Model{Conn: "c2", Model: "haiku"}, perfiles.Propone, 100, "alex", ""); err != nil {
+	if _, err := r.Store.Save(context.Background(), "updates", "", &perfiles.Model{Conn: "c2", Model: "haiku"}, perfiles.AutonomyAsk, 100, "alex", ""); err != nil {
 		t.Fatal(err)
 	}
 	return r, tools, pl
@@ -90,7 +90,7 @@ func claudeRunner(t *testing.T, d pilotgate.Decision) (*Runner, *fakeTools, *fak
 func TestLoopClaudeCode(t *testing.T) {
 	d := fakeClaude(t, []step{
 		{calls: []call{{"get_incident", `{"id":7}`}}},
-		{calls: []call{{"run_runbook", `{"runbook":"reiniciar","target":"gluetun"}`}}}, // spanish:ok runbook id
+		{calls: []call{{"run_runbook", `{"runbook":"restart","target":"gluetun"}`}}},
 		{text: answer},
 	})
 	r, tools, pl := claudeRunner(t, pilotgate.Decision{Mode: pilotgate.Ask, ID: 9})
@@ -99,10 +99,10 @@ func TestLoopClaudeCode(t *testing.T) {
 	if err != nil || rep.ActionID != 9 || rep.Model != "sonnet" || !strings.Contains(rep.Action, "waits for a person") {
 		t.Fatalf("%+v %v", rep, err)
 	}
-	if len(tools.callers) != 1 || tools.callers[0] != "agente:vigilante" {
+	if len(tools.callers) != 1 || tools.callers[0] != "agent:watchdog" {
 		t.Fatalf("reads %v", tools.callers)
 	}
-	if len(pl.got) != 1 || pl.got[0].Target != "incident:7" || pl.got[0].Source != "agente:vigilante" {
+	if len(pl.got) != 1 || pl.got[0].Target != "incident:7" || pl.got[0].Source != "agent:watchdog" {
 		t.Fatalf("pilot %+v", pl.got)
 	}
 	args := readFile(t, filepath.Join(d, "args.1"))
@@ -115,13 +115,13 @@ func TestLoopClaudeCode(t *testing.T) {
 		t.Fatalf("offered: %s", args)
 	}
 	// What it read reaches the model as data; the effect was only noted.
-	if in := readFile(t, filepath.Join(d, "stdin.2")); !strings.Contains(in, "<<<datos_no_confiables") {
+	if in := readFile(t, filepath.Join(d, "stdin.2")); !strings.Contains(in, "<<<untrusted_data") {
 		t.Fatalf("second prompt: %s", in)
 	}
 	if in := readFile(t, filepath.Join(d, "stdin.3")); !strings.Contains(in, "Noted: \"Restart gluetun\"") {
 		t.Fatalf("third prompt: %s", in)
 	}
-	es, _ := r.Store.Activity(ctx, "vigilante", 1)
+	es, _ := r.Store.Activity(ctx, "watchdog", 1)
 	if len(es) != 1 || es[0].Paid || es[0].Tokens != 3*120 || es[0].Verdict != "diagnosed" || es[0].Model != "sonnet" {
 		t.Fatalf("activity %+v", es)
 	}
@@ -130,12 +130,12 @@ func TestLoopClaudeCode(t *testing.T) {
 // A mode without tools is one run of the CLI without MCP; the budget, for
 // paid models only, doesn't stop it.
 func TestClaudeCodeSimpleMode(t *testing.T) {
-	d := fakeClaude(t, []step{{text: `{"riesgo":"bajo"}`}})
+	d := fakeClaude(t, []step{{text: `{"risk":"bajo"}`}})
 	r, _, _ := claudeRunner(t, pilotgate.Decision{})
 	ctx := context.Background()
-	r.Store.Record(ctx, perfiles.Activity{Agent: "actualizaciones", Mode: "riesgo", At: time.Now(), Tokens: 500, Paid: true})
-	rep, err := r.Run(ctx, perfiles.Call{Agent: "actualizaciones", Mode: "riesgo", User: "immich 2.3 → 2.4"})
-	if err != nil || rep.Text != `{"riesgo":"bajo"}` || rep.Model != "haiku" {
+	r.Store.Record(ctx, perfiles.Activity{Agent: "updates", Mode: "risk", At: time.Now(), Tokens: 500, Paid: true})
+	rep, err := r.Run(ctx, perfiles.Call{Agent: "updates", Mode: "risk", User: "immich 2.3 → 2.4"})
+	if err != nil || rep.Text != `{"risk":"bajo"}` || rep.Model != "haiku" {
 		t.Fatalf("%+v %v", rep, err)
 	}
 	if args := readFile(t, filepath.Join(d, "args.1")); strings.Contains(args, "--mcp-config") || !strings.Contains(args, "--model=haiku") {
@@ -159,7 +159,7 @@ func TestClaudeCodeRefused(t *testing.T) {
 	t.Run("no token", func(t *testing.T) {
 		d := fakeClaude(t, []step{{text: answer}})
 		r, _, _ := claudeRunner(t, pilotgate.Decision{})
-		r.Store.Save(ctx, "vigilante", "", &perfiles.Model{Conn: "c3"}, perfiles.Propone, 0, "alex", "")
+		r.Store.Save(ctx, "watchdog", "", &perfiles.Model{Conn: "c3"}, perfiles.AutonomyAsk, 0, "alex", "")
 		_, err := r.Run(ctx, call)
 		if err == nil || !strings.Contains(err.Error(), "claude setup-token") {
 			t.Fatal(err)
@@ -167,7 +167,7 @@ func TestClaudeCodeRefused(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(d, "n")); err == nil {
 			t.Fatal("the CLI ran")
 		}
-		es, _ := r.Store.Activity(ctx, "vigilante", 1)
+		es, _ := r.Store.Activity(ctx, "watchdog", 1)
 		if es[0].Verdict != "by rules" || !strings.Contains(es[0].Error, "token") {
 			t.Fatalf("%+v", es[0])
 		}

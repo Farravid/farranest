@@ -71,19 +71,18 @@ func newVigilante(st *store.Store, doer caller.Doer, agents *agentes.Runner, pro
 	pl.Defer = v.Defer
 	pl.Overridden = func(ctx context.Context, a *pilot.Action, kind, by string) {
 		summary := fmt.Sprintf("Undid \"%s\"", a.Title)
-		if kind == "rechazada" { // spanish:ok pilot outcome stored in the DB
+		if kind == "rejected" {
 			summary = fmt.Sprintf("Rejected \"%s\"", a.Title)
 		}
-		prof.CorrectAction(ctx, a.ID, "accion_"+kind, by, summary, "/agents")
+		prof.CorrectAction(ctx, a.ID, "action_"+kind, by, summary, "/agents")
 	}
 	pl.OnBrake = func(ctx context.Context, source, _ string) {
-		id := strings.TrimPrefix(source, "agente:") // spanish:ok pilot action source stored in the DB
+		id := strings.TrimPrefix(source, "agent:")
 		p, ok := perfiles.Get(id)
 		if !ok {
 			return
 		}
-		prof.Record(ctx, perfiles.Activity{Agent: id, Mode: p.Modes[0].ID, Link: "/agents/" + id, Model: perfiles.ByRules, Verdict: "pasa a proponer", // spanish:ok activity verdict stored in the DB
-
+		prof.Record(ctx, perfiles.Activity{Agent: id, Mode: p.Modes[0].ID, Link: "/agents/" + id, Model: perfiles.ByRules, Verdict: "braked",
 			Subject: fmt.Sprintf("Brake: its last %d automatic actions fixed nothing", pilot.BrakeAfter)})
 	}
 	return v

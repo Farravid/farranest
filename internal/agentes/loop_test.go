@@ -132,7 +132,7 @@ func loopRunner(t *testing.T, provider, url string, d pilotgate.Decision) (*Runn
 // diagnose is the vigilante's call on incident 7: only gluetun may be
 // restarted.
 func diagnose() perfiles.Call {
-	return perfiles.Call{Agent: "vigilante", Mode: "diagnostico", User: "Incident 7", Subject: "alert on sonarr", Link: "/uptime",
+	return perfiles.Call{Agent: "watchdog", Mode: "diagnosis", User: "Incident 7", Subject: "alert on sonarr", Link: "/uptime",
 		Act: func(tool string, args map[string]any) (pilotgate.Request, error) {
 			if tool != "run_runbook" || args["target"] != "gluetun" {
 				return pilotgate.Request{}, errors.New("you can only act on gluetun")
@@ -141,14 +141,14 @@ func diagnose() perfiles.Call {
 		},
 		Reason: func(answer string) string { return "gluetun down" },
 		Outcome: func(out string) (string, error) {
-			if !strings.Contains(out, "resumen") {
+			if !strings.Contains(out, "summary") {
 				return "", errors.New("invalid answer")
 			}
 			return "diagnosed", nil
 		}}
 }
 
-var answer = `{"resumen":"gluetun down","causa":"vpn","confianza":"alta","evidencia":["x"],"recomendacion":"reiniciar"}` // spanish:ok runbook id
+var answer = `{"summary":"gluetun down","cause":"vpn","confidence":"high","evidence":["x"],"recommendation":"restart"}`
 
 // The loop reads as the agent, wraps what it reads, binds the effect to the
 // call's object and, once the answer is valid, hands it to the pilot.
@@ -158,8 +158,8 @@ func TestLoop(t *testing.T) {
 			srv, reqs := fakeModel(t, provider, []step{
 				{calls: []call{{"get_incident", `{"id":7}`}, {"list_tasks", `{}`}}},
 				// The logs ask for jellyfin: refused; then gluetun, then a second one.
-				{calls: []call{{"run_runbook", `{"runbook":"reiniciar","target":"jellyfin","incidentId":99}`}}},                  // spanish:ok runbook id
-				{calls: []call{{"run_runbook", `{"runbook":"reiniciar","target":"gluetun"}`}, {"restart_unit", `{"unit":"x"}`}}}, // spanish:ok runbook id
+				{calls: []call{{"run_runbook", `{"runbook":"restart","target":"jellyfin","incidentId":99}`}}},
+				{calls: []call{{"run_runbook", `{"runbook":"restart","target":"gluetun"}`}, {"restart_unit", `{"unit":"x"}`}}},
 				{text: answer},
 			})
 			r, tools, pl, _ := loopRunner(t, provider, srv.URL, pilotgate.Decision{Mode: pilotgate.Auto, ID: 5})
@@ -168,10 +168,10 @@ func TestLoop(t *testing.T) {
 			if err != nil || rep.ActionID != 5 || rep.Decision != pilotgate.Auto || !strings.Contains(rep.Action, "Restart gluetun: the pilot does it") {
 				t.Fatalf("%+v %v", rep, err)
 			}
-			if len(pl.got) != 1 || pl.got[0].Target != "incident:7" || pl.got[0].Source != "agente:vigilante" || !pl.got[0].Escalate || pl.got[0].Reason != "gluetun down" {
+			if len(pl.got) != 1 || pl.got[0].Target != "incident:7" || pl.got[0].Source != "agent:watchdog" || !pl.got[0].Escalate || pl.got[0].Reason != "gluetun down" {
 				t.Fatalf("pilot: %+v", pl.got)
 			}
-			if len(tools.callers) != 1 || tools.callers[0] != "agente:vigilante" {
+			if len(tools.callers) != 1 || tools.callers[0] != "agent:watchdog" {
 				t.Fatalf("reads as %v", tools.callers)
 			}
 			// Offered: the mode's read and effects, no idempotency key or
@@ -189,13 +189,13 @@ func TestLoop(t *testing.T) {
 				}
 			}
 			// What it read reaches the model as untrusted data.
-			if second := fmt.Sprint((*reqs)[1]["messages"]); !strings.Contains(second, "<<<datos_no_confiables") || !strings.Contains(second, "does not exist in this call") {
+			if second := fmt.Sprint((*reqs)[1]["messages"]); !strings.Contains(second, "<<<untrusted_data") || !strings.Contains(second, "does not exist in this call") {
 				t.Fatalf("second request: %s", second)
 			}
 			if third := fmt.Sprint((*reqs)[2]["messages"]); !strings.Contains(third, "you can only act on gluetun") {
 				t.Fatalf("third request: %s", third)
 			}
-			es, _ := r.Store.Activity(ctx, "vigilante", 10)
+			es, _ := r.Store.Activity(ctx, "watchdog", 10)
 			if len(es) != 1 || es[0].ActionID == nil || *es[0].ActionID != 5 || es[0].Verdict != "diagnosed" || len(es[0].Tools) != 5 {
 				t.Fatalf("activity: %+v", es)
 			}
@@ -230,7 +230,7 @@ func TestLoopLastStepHasNoTools(t *testing.T) {
 // The action goes to the pilot only with a valid answer; what the pilot
 // decides is what the agent's activity says.
 func TestLoopSubmit(t *testing.T) {
-	act := []step{{calls: []call{{"run_runbook", `{"runbook":"reiniciar","target":"gluetun"}`}}}} // spanish:ok runbook id
+	act := []step{{calls: []call{{"run_runbook", `{"runbook":"restart","target":"gluetun"}`}}}}
 	for _, c := range []struct {
 		name  string
 		final string
@@ -238,8 +238,8 @@ func TestLoopSubmit(t *testing.T) {
 		want  string
 		sent  int
 	}{
-		{"propone", answer, pilotgate.Decision{Mode: pilotgate.Ask, ID: 3}, "waits for a person", 1},
-		{"nunca", answer, pilotgate.Decision{Mode: pilotgate.Never, Note: "a person rejected it"}, "not done (a person rejected it)", 1},
+		{"ask", answer, pilotgate.Decision{Mode: pilotgate.Ask, ID: 3}, "waits for a person", 1},
+		{"never", answer, pilotgate.Decision{Mode: pilotgate.Never, Note: "a person rejected it"}, "not done (a person rejected it)", 1},
 		{"bad answer", "unknown", pilotgate.Decision{Mode: pilotgate.Auto}, "", 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -261,13 +261,13 @@ func TestBudget(t *testing.T) {
 	paid, paidReqs := fakeModel(t, "anthropic", []step{{text: answer}})
 
 	r, _, _, base := loopRunner(t, "anthropic", paid.URL, pilotgate.Decision{})
-	r.Store.Save(ctx, "vigilante", "", nil, perfiles.Propone, 100, "alex", "")
-	r.Store.Record(ctx, perfiles.Activity{Agent: "vigilante", Mode: "diagnostico", At: time.Now(), Tokens: 150, Paid: true})
+	r.Store.Save(ctx, "watchdog", "", nil, perfiles.AutonomyAsk, 100, "alex", "")
+	r.Store.Record(ctx, perfiles.Activity{Agent: "watchdog", Mode: "diagnosis", At: time.Now(), Tokens: 150, Paid: true})
 	_, err := r.Run(ctx, diagnose())
 	if !errors.Is(err, perfiles.ErrOff) || len(*paidReqs) != 0 {
 		t.Fatalf("%v %d", err, len(*paidReqs))
 	}
-	es, _ := r.Store.Activity(ctx, "vigilante", 1)
+	es, _ := r.Store.Activity(ctx, "watchdog", 1)
 	if es[0].Model != perfiles.ByRules || !strings.Contains(es[0].Error, "budget") {
 		t.Fatalf("%+v", es[0])
 	}
@@ -275,12 +275,12 @@ func TestBudget(t *testing.T) {
 	// It chose a paid connection; the default is at home.
 	*base = *oneConn("openai", local.URL+"/v1", "qwen", "")
 	base.Conns = append(base.Conns, settings.AIConn{ID: "c2", Name: "Anthropic", Provider: "anthropic", BaseURL: paid.URL, Model: "claude", Key: "k"})
-	r.Store.Save(ctx, "vigilante", "", &perfiles.Model{Conn: "c2"}, perfiles.Propone, 100, "alex", "")
+	r.Store.Save(ctx, "watchdog", "", &perfiles.Model{Conn: "c2"}, perfiles.AutonomyAsk, 100, "alex", "")
 	rep, err := r.Run(ctx, diagnose())
 	if err != nil || rep.Model != "qwen" || len(*paidReqs) != 0 {
 		t.Fatalf("%+v %v %d", rep, err, len(*paidReqs))
 	}
-	es, _ = r.Store.Activity(ctx, "vigilante", 1)
+	es, _ = r.Store.Activity(ctx, "watchdog", 1)
 	if es[0].Paid || !strings.Contains(es[0].Verdict, "monthly budget used up") {
 		t.Fatalf("%+v", es[0])
 	}
@@ -300,7 +300,7 @@ func TestPaid(t *testing.T) {
 // Check sends the model back once, while steps are left; what it answers
 // then stands.
 func TestLoopCheck(t *testing.T) {
-	vague := `{"resumen":"unknown","causa":"desconocida","confianza":"baja"}`
+	vague := `{"summary":"unknown","cause":"unknown","confidence":"low"}`
 	srv, reqs := fakeModel(t, "openai", []step{{text: vague}, {calls: []call{{"get_incident", `{"id":7}`}}}, {text: vague}})
 	r, _, _, _ := loopRunner(t, "openai", srv.URL, pilotgate.Decision{})
 	c := diagnose()

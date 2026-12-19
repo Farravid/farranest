@@ -3,10 +3,11 @@ import { useEffect } from 'react'
 import { onLiveEvent, useQuery } from '../api/store'
 import type { Run, RunStatus, Status, StepStatus } from '../api/types'
 import { ErrorState, PageHeader, Skeleton, StatusDot } from '../components/ui'
-import { useI18n, type Key } from '../i18n'
+import { useI18n, type Key, type T } from '../i18n'
+import { actorName } from '../lib/actor'
 import { Link } from '../lib/router'
 
-// The runbook «reiniciar» (internal/runbooks): who runs it is Farranest (the pilot,
+// The runbook «restart» (internal/runbooks): who runs it is Farranest (the pilot,
 // the vigilante) or a key through MCP. Its runs are listed in Automation › Activity
 // and each one opens here; there is no page of runbooks.
 
@@ -25,9 +26,8 @@ function RunBadge({ run }: { run: Run }) {
 }
 
 /** Who launched a run, as a person reads it: Farranest itself (pilot, vigilante), a key by its name, or a user. */
-export function runBy(r: Run, t: (k: Key) => string) {
-  if (r.actorKind === 'system') return t('runbooks.byFarranest')
-  return r.actor.replace(/^key:/, '')
+export function runBy(r: Run, t: T) {
+  return actorName(r, t)
 }
 
 export function RunDetail({ id }: { id: number }) {

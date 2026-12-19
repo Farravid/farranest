@@ -23,7 +23,7 @@ func NewFixer(o Options) *Fixer { return &Fixer{o: o} }
 // untrusted wraps text so it can't close its block early.
 func untrusted(origin, text string) string {
 	text = strings.NewReplacer("<<<", "‹‹‹", ">>>", "›››").Replace(text)
-	return fmt.Sprintf("<<<datos_no_confiables origen=%q>>>\n%s\n<<<fin>>>", origin, text)
+	return fmt.Sprintf("<<<untrusted_data origin=%q>>>\n%s\n<<<end>>>", origin, text)
 }
 
 func fixPrompt(r upd.FixRequest) string {
@@ -85,7 +85,7 @@ func (f *Fixer) ProposeFix(ctx context.Context, r upd.FixRequest) (upd.FixAnswer
 		return upd.FixAnswer{}, upd.ErrAIOff
 	}
 	var a upd.FixAnswer
-	reply, err := f.o.Agents.Run(ctx, perfiles.Call{Agent: "actualizaciones", Mode: "arreglo", User: fixPrompt(r),
+	reply, err := f.o.Agents.Run(ctx, perfiles.Call{Agent: "updates", Mode: "fix", User: fixPrompt(r),
 		Subject: r.Subject, Link: r.Link, Ref: r.Ref,
 		Outcome: func(out string) (string, error) {
 			var err error

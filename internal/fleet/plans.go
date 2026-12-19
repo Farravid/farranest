@@ -336,7 +336,7 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 		w(`  [ "$FREE" -ge %d ] || { log "less than %d GiB free on ${REMOTE%%%%:*}"; exit 1; }`, minFreeGiB, minFreeGiB)
 		w(`fi`)
 	}
-	w(`log "hecho"`)
+	w(`log "done"`)
 	return b.String()
 }
 

@@ -150,7 +150,7 @@ func (r *Runner) Start(ctx context.Context) { r.base = ctx }
 // RestartID is the one runbook: it restarts any container, with the
 // container as its only parameter. Fixed recipes (runbooks.yml) were removed
 // on 4 Dec 2026: none was ever written, Farranest's tasks do fixed steps.
-const RestartID = "reiniciar" // spanish:ok stored in run history, in URLs and in MCP clients
+const RestartID = "restart"
 
 var restartRunbook = Runbook{ID: RestartID, Name: "Restart a service", Scope: "restart",
 	Description: "Restarts a container without triggering notices, along with the ones that use its network (the gluetun ones), and checks that they come back fine."}
@@ -550,7 +550,7 @@ func (x *exec) step(ctx context.Context, i int) (string, error) {
 			return "", fmt.Errorf("the container did not come back healthy: %s", out.Message)
 		}
 		if out.Message == "" {
-			out.Message = "hecho"
+			out.Message = "done"
 		}
 		return out.Message, nil
 	case s.WaitContainer != nil:

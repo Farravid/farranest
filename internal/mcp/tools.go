@@ -492,18 +492,18 @@ var Tools = []tool{
 	{Name: "propose_agent_change", Title: "Propose a change to an agent", Scopes: admin, Effect: true, Idempotent: true,
 		Description: "Proposes changing the criteria (the editable part of its instructions), the AI connection and model, the budget or the autonomy of a Farranest AI agent. If you see that an agent is often wrong (corrections in its activity, false alerts, useless proposals), propose a change to its criteria explaining why in reason. First read the current criteria and activity with get_agent and send the complete new text, with its sections per mode; the contracts are not touched. With an API key it waits for a person's approval, who will see the diff; from the chat, the person confirms it on its card. It is saved as a new version and can be undone.",
 		Params: []param{pAgent(),
-			{Name: "criterio", Type: "string", Desc: "The complete new criteria (not a fragment).", MaxLen: 32 << 10},
+			{Name: "criteria", Type: "string", Desc: "The complete new criteria (not a fragment).", MaxLen: 32 << 10},
 			{Name: "original", Type: "boolean", Desc: "true: the criteria go back to Farranest's original."},
 			{Name: "connection", Type: "string", Desc: "Id of the AI connection the agent will use (from list_ai_connections). Only chosen among those that exist: a person creates them in Settings › AI."},
 			{Name: "model", Type: "string", Desc: "Another model on that connection (with connection), e.g. opus on a Claude Code one; without it, the connection's own."},
 			{Name: "useDefaultConnection", Type: "boolean", Desc: "true: the agent goes back to the default connection."},
-			{Name: "autonomy", Type: "string", Desc: "Only for an agent that acts (autonomy not null in get_agent): it is the autopilot policy for its actions. automatico: the autopilot does it and checks it; propone: waits for a person; nunca: only diagnoses. \"automatico\" also removes its brake.", Enum: []string{"nunca", "propone", "automatico"}},
+			{Name: "autonomy", Type: "string", Desc: "Only for an agent that acts (autonomy not null in get_agent): it is the autopilot policy for its actions. auto: the autopilot does it and checks it; ask: waits for a person; never: only diagnoses. \"auto\" also removes its brake.", Enum: []string{"never", "ask", "auto"}},
 			{Name: "budget", Type: "integer", Desc: "Tokens per month with a paid model (Anthropic or a server outside the home); 0 = no limit.", Max: 1_000_000_000},
 			{Name: "reason", Type: "string", Desc: "Why: what it does wrong now and what the proposal changes.", Required: true, MaxLen: 500}},
 		Build: func(a args) call {
 			b := map[string]any{"note": a.str("reason")}
-			if a.has("criterio") {
-				b["criterio"] = a.str("criterio")
+			if a.has("criteria") {
+				b["criteria"] = a.str("criteria")
 			}
 			if v, _ := a["original"].(bool); v {
 				b["original"] = true

@@ -6,10 +6,10 @@ import (
 	"strings"
 )
 
-// A remedy is a Farranest task named remedio-* with a manual trigger: a script
-// somebody wrote to fix a known problem on a machine («fix-dpkg»). The
+// A remedy is a Farranest task named remedy-* with a manual trigger: a script
+// somebody wrote to fix a known problem on a machine («remedy-dpkg»). The
 // vigilante may ask for one that belongs to its incident's machine.
-const remedyPrefix = "remedio-"
+const remedyPrefix = "remedy-"
 
 type remedy struct {
 	ID       int64  `json:"id"`

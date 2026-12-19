@@ -299,7 +299,7 @@ func transcript(msgs []Msg) string {
 	for _, m := range msgs {
 		switch m.Role {
 		case "user":
-			part("mensaje", m.Text)
+			part("message", m.Text)
 		case "assistant":
 			body := m.Text
 			for _, c := range m.Calls {

@@ -108,7 +108,9 @@ func TestScanKeepsRoutesOnError(t *testing.T) {
 func TestScanDropsRoutesOfDisabledProxy(t *testing.T) {
 	r := newRunner(t)
 	ctx := context.Background()
-	r.ProxyDeps.ReadFile = func(string) ([]byte, error) { return []byte("wiki.home.arpa {\n\treverse_proxy bookstack:80\n}\n"), nil }
+	r.ProxyDeps.ReadFile = func(string) ([]byte, error) {
+		return []byte("wiki.home.arpa {\n\treverse_proxy bookstack:80\n}\n"), nil
+	}
 	set := func(on bool) {
 		r.Settings.Update(ctx, func(a *settings.All) error {
 			a.Discovery.Docker.Enabled = false

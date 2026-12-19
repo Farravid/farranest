@@ -17,6 +17,15 @@ var removedOnPurpose = map[string]bool{
 	"update_policies.pre_runbook": true,
 }
 
+// Facts 0001_base.sql changes on purpose: Spanish identifiers renamed and
+// English defaults before the first release. The legacy migration script
+// does the same to a legacy database.
+var changedOnPurpose = map[string]string{
+	`column agent_versions.criterio TEXT notnull=1 default="''" pk=0`:        `column agent_versions.criteria TEXT notnull=1 default="''" pk=0`,
+	`column agent_versions.autonomy TEXT notnull=1 default="'propone'" pk=0`: `column agent_versions.autonomy TEXT notnull=1 default="'ask'" pk=0`,
+	`column users.language TEXT notnull=1 default="'es'" pk=0`:               `column users.language TEXT notnull=1 default="'en'" pk=0`,
+}
+
 var (
 	reComment = regexp.MustCompile(`--[^\n]*`)
 	reSpace   = regexp.MustCompile(`\s+`)
@@ -127,6 +136,13 @@ func TestBaseSchemaMatchesLegacy(t *testing.T) {
 	}
 
 	want, got := describe(t, legacy), describe(t, base)
+	for old, now := range changedOnPurpose {
+		if !want[old] {
+			t.Errorf("changedOnPurpose: legacy has no %s", old)
+		}
+		delete(want, old)
+		want[now] = true
+	}
 	for f := range want {
 		if got[f] {
 			continue

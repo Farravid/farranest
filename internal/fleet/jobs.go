@@ -523,7 +523,7 @@ type JobView struct {
 	LastOK    *agentproto.JobRun `json:"lastOk"`
 	// Runs: the overview carries the last 35 days; the detail, its range.
 	Runs []agentproto.JobRun `json:"runs"`
-	// Reviews: the update reviewer's newest "antes" and "despues" (detail only).
+	// Reviews: the update reviewer's newest "before" and "after" (detail only).
 	Reviews []UpdateReview `json:"reviews,omitempty"`
 }
 

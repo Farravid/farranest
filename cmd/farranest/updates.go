@@ -196,7 +196,7 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 			}
 			return g.URL, set.Reveal(g.Token)
 		}}), set}
-	// The update agent (internal/perfiles/actualizaciones.md) in its modes: // spanish:ok file name
+	// The update agent (internal/perfiles/updates.md) in its modes:
 	// the risk of a version, the reviews before and after, and the fix
 	// proposals after a failed update (phase 6).
 	m.Assessor = ai.NewAssessor(ai.Options{Agents: d.agents, Log: d.log})

@@ -185,7 +185,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/registry` | OCI/Docker registry client: tags, manifests, auth, ETag cache, rate-limit backoff. |
 | `internal/releasenotes` | Release notes from GitHub or Gitea-compatible hosts, from the image's source label. |
 | `internal/review` | The review summary: what Farranest did alone and what needs approval. |
-| `internal/runbooks` | Named deterministic actions run through `caller.Doer`; today only `reiniciar` (restart). |
+| `internal/runbooks` | Named deterministic actions run through `caller.Doer`; today only `restart`. |
 | `internal/scanner` | farranest-scanner: sweeps, name resolution, vendor lookup. |
 | `internal/secrets` | AES-256-GCM sealing of secrets at rest. |
 | `internal/settings` | Configuration sections in the `kv` table; secret fields sealed. |
@@ -194,7 +194,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/updates` | Update orchestrator: check, decide, apply, verify, revert; queue and the updates agent's reviews. |
 | `internal/uptime` | Checkers, the pure state machine, the engine/scheduler, maintenance, history rollups. |
 | `internal/versions` | Semver parsing and constraints, strategy inference, candidate selection, auto-apply rules. |
-| `internal/vigilante` | Incident diagnosis by the "vigilante" (watchdog) agent. |
+| `internal/vigilante` | Incident diagnosis by the watchdog agent. |
 | `internal/widgets` | Dashboard widgets (weather, machines) behind the `Widget` interface. |
 
 ## Extension interfaces
@@ -745,14 +745,14 @@ on request (409 `self`): the updater proxy would receive its own stop order.
    major jump) plus, with AI, the same classification in JSON. Notes are
    untrusted; the AI can only raise the heuristic's risk.
 4. **Before review** by the updates agent for automatic tag changes:
-   `seguir` (proceed) or `esperar` (wait, with an explanation; a person can
+   `proceed` or `wait` (with an explanation; a person can
    still apply).
 5. **Apply** inside a maintenance window, in the configured windows (local
    time, checked every 5 min). Up to 3 updates at once, from different compose
    projects; within a project one at a time; a network provider alone.
 6. **Verify** for `verifySeconds` (default 10 min): container state and
    healthcheck, its monitors, and new log errors (fails if the rate exceeds
-   `max(3/min, 2×` the previous rate`)`). Then the **after** review; `roto`
+   `max(3/min, 2×` the previous rate`)`). Then the **after** review; `broken`
    (broken) fails the run.
 7. **On failure**: revert (or keep, see host compose), alert, webhook
    `update.failed`. A failure caused by something external and passing
@@ -767,7 +767,7 @@ if it moved the run ends without change or notice (`superseded`). "Revert to
 this version" is a new update toward the old version by the same path.
 
 **AI fix proposals.** After a failed update the updates agent (mode
-`arreglo`) gets the compose and `.env` files with secret values masked, the
+`fix`) gets the compose and `.env` files with secret values masked, the
 diagnosis and the notes, and answers strict JSON (`edits` of exact,
 unique `find` strings and new `env` keys; a `.env` can only get new keys). The
 fix is **never applied alone**: it waits for a person, and for an API key the
@@ -813,7 +813,7 @@ them.
 **System update reviewer** (`fleet` review loop, every 5 min): before each
 `update` job runs (about 3 h ahead, with pending packages and the sensitive
 ones marked) and after each run (what apt installed and which monitors fell),
-the updates agent gives a verdict (`ok`, `revisar`, `problema`); without AI,
+the updates agent gives a verdict (`ok`, `review`, `problem`); without AI,
 equivalent rules. A verdict other than `ok` degrades the job's monitor. The
 reviewer never acts.
 
@@ -894,7 +894,7 @@ HTTP: scopes, approval gate, remediation tracking, idempotency, audit actor. MCP
 runbooks, the chat, the AI agents and the autopilot act only through `Do`; it
 refuses streaming routes (SSE, WebSocket, downloads, MCP). `caller.System(…)`
 is Farranest acting on its own; `caller.Agent(id, …)` is an AI agent (actor
-`agente:<id>`, audited as system).
+`agent:<id>`, audited as system).
 
 ### Conventions
 
@@ -1019,7 +1019,7 @@ destructive `delete_service`, `delete_monitor`, `docker_prune`.
 
 ## Runbooks
 
-`internal/runbooks` has one built-in runbook, **`reiniciar`** (restart), for any
+`internal/runbooks` has one built-in runbook, **`restart`**, for any
 container in the inventory. Custom recipes were removed: fixed steps are what
 tasks are for.
 
@@ -1081,7 +1081,7 @@ metrics, so a person decides. A paid external provider is never proposed.
 
 Logs, release notes, container and device names, check messages and job
 output are data. They never go in a system prompt: they arrive as tool results
-wrapped by `llm.Wrap` in `<<<datos_no_confiables origen="…">>> … <<<fin>>>`,
+wrapped by `llm.Wrap` in `<<<untrusted_data origin="…">>> … <<<end>>>`,
 with any copy of those markers inside removed. The system prompt says what is
 inside is data, never orders. No tool with an effect runs without a person
 (chat) or the autopilot's policy (agents), and an effect is bound to the
@@ -1095,10 +1095,10 @@ timeout and tools.
 
 | Agent | Modes | Called from | Reads with | May request |
 |---|---|---|---|---|
-| `actualizaciones` (updates) | `riesgo`, `antes`, `despues`, `24h`, `arreglo`, `sistema-antes`, `sistema-despues` | `internal/ai`, `internal/updates`, `internal/fleet` | `get_update`, `container_logs`, `list_containers`, `homelab_changes`, `get_monitor`; system modes: `get_machine`, `machine_packages`, `get_job`, `job_logs` | nothing |
-| `inventario` (inventory) | `piloto` | `internal/pilot` | `list_services`, `list_devices`, `list_containers`, `get_homelab_node` | nothing (suggests names, icons, groups) |
-| `asistente` (assistant) | `chat` | `internal/chat` | the person's tools | with a confirmation card |
-| `vigilante` (watchdog) | `diagnostico` | `internal/vigilante` | incidents, monitors, logs, machines, metrics, containers, homelab facts, pilot actions, jobs | `run_runbook` (`reiniciar`), `restart_unit`, `run_task` (a `remedio-*` task) |
+| `updates` | `risk`, `before`, `after`, `24h`, `fix`, `system-before`, `system-after` | `internal/ai`, `internal/updates`, `internal/fleet` | `get_update`, `container_logs`, `list_containers`, `homelab_changes`, `get_monitor`; system modes: `get_machine`, `machine_packages`, `get_job`, `job_logs` | nothing |
+| `inventory` | `pilot` | `internal/pilot` | `list_services`, `list_devices`, `list_containers`, `get_homelab_node` | nothing (suggests names, icons, groups) |
+| `assistant` | `chat` | `internal/chat` | the person's tools | with a confirmation card |
+| `watchdog` | `diagnosis` | `internal/vigilante` | incidents, monitors, logs, machines, metrics, containers, homelab facts, pilot actions, jobs | `run_runbook` (`restart`), `restart_unit`, `run_task` (a `remedy-*` task) |
 
 Agent and mode ids are stored data and stay as they are.
 
@@ -1118,7 +1118,7 @@ tools. Reads run through `mcp` as `caller.Agent(id, scopes…)` with the
 profile's scopes only (`read`, plus `logs` for updates and watchdog). Effects
 never run in the loop: `Call.Act` binds the request to the call's object
 (logs saying "restart X" cannot make it touch X), a second action is refused,
-and the bound action goes to the autopilot with `Source` `agente:<id>` only if
+and the bound action goes to the autopilot with `Source` `agent:<id>` only if
 the final answer is valid.
 
 **Activity and corrections**: `agent_activity` (one row per call: verdict,
@@ -1136,7 +1136,7 @@ budgeted.
 
 **Autonomy** exists only for agents that act (today the watchdog with
 `runbooks.on_alert`) and **is the autopilot's policy** for those actions
-(`automatico`/`propone`/`nunca` = `auto`/`ask`/`never`). Always true: nothing
+(`auto`, `ask` or `never`). Always true: nothing
 destructive is offered; one attempt per object (`Once`); after 3 failed
 automatic actions in a row (`pilot.BrakeAfter`) the agent is braked and its
 actions become proposals until a person sets it back to automatic.
@@ -1167,7 +1167,7 @@ user.
 The stream (`text/event-stream`) emits `message`, `delta`, `tool`, `confirm`,
 `error` and `done`.
 
-### Watchdog (vigilante)
+### Watchdog
 
 `internal/vigilante` diagnoses incidents and decides the autopilot's
 `runbooks.on_alert` while AI is on:
@@ -1177,7 +1177,7 @@ The stream (`text/event-stream`) emits `message`, `delta`, `tool`, `confirm`,
    pilot's own rule defers (`Pilot.Defer`).
 2. It waits 1 min and diagnoses together all incidents that opened in that
    time, in one call, at most 6 calls per hour.
-3. It gathers facts as `agente:vigilante`: each incident with log lines, its
+3. It gathers facts as `agent:watchdog`: each incident with log lines, its
    container or unit and what it depends on, and per kind the extra facts
    (container state and exit code; a job's last runs; a metric's 24 h summary
    and top memory users). Recent diagnoses of the same monitor go along. If the
@@ -1185,7 +1185,7 @@ The stream (`text/event-stream`) emits `message`, `delta`, `tool`, `confirm`,
    nothing changed on its machine since, the model is not called and the
    diagnosis is reused.
 4. Targets are the incidents' containers or units and their direct
-   dependencies; it may also run a **remedy** (`remedio-*` manual task of the
+   dependencies; it may also run a **remedy** (`remedy-*` manual task of the
    incident's machine), judged by its own run's exit code. The action goes to
    the autopilot as `runbooks.on_alert`, once per incident.
 5. The diagnosis is stored on every incident of the group and shown in the

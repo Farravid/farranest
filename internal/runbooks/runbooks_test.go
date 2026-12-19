@@ -391,25 +391,25 @@ func TestRoutesMountAndHandlers(t *testing.T) {
 	if code, _, arr := do("GET", "/api/v1/runbooks", "", nil); code != 200 || len(arr) != 1 {
 		t.Fatalf("list %d %v", code, arr)
 	}
-	if code, obj, _ := do("POST", "/api/v1/runbooks/reiniciar/run", `{"dryRun":true}`, nil); code != 400 || obj["error"] != "bad_target" { // spanish:ok runbook id
+	if code, obj, _ := do("POST", "/api/v1/runbooks/restart/run", `{"dryRun":true}`, nil); code != 400 || obj["error"] != "bad_target" {
 		t.Fatalf("restart without target %d %v", code, obj)
 	}
-	code, obj, _ := do("POST", "/api/v1/runbooks/reiniciar/run", `{"dryRun":true,"target":"immich-server"}`, nil) // spanish:ok runbook id
+	code, obj, _ := do("POST", "/api/v1/runbooks/restart/run", `{"dryRun":true,"target":"immich-server"}`, nil)
 	if code != 200 || obj["dryRun"] != true || obj["status"] != "succeeded" {
 		t.Fatalf("dry run %d %v", code, obj)
 	}
 	who = reader
-	if code, obj, _ := do("POST", "/api/v1/runbooks/reiniciar/run", `{"target":"immich-server"}`, nil); code != 403 || obj["required"] != "restart" { // spanish:ok runbook id
+	if code, obj, _ := do("POST", "/api/v1/runbooks/restart/run", `{"target":"immich-server"}`, nil); code != 403 || obj["required"] != "restart" {
 		t.Fatalf("forbidden %d %v", code, obj)
 	}
 	if code, _, _ := do("POST", "/api/v1/runbooks/nada/run", `{}`, nil); code != 404 {
 		t.Fatalf("unknown runbook %d", code)
 	}
-	if code, _, arr := do("GET", "/api/v1/runbooks/runs?runbook=reiniciar", "", nil); code != 200 || len(arr) != 1 { // spanish:ok runbook id
+	if code, _, arr := do("GET", "/api/v1/runbooks/runs?runbook=restart", "", nil); code != 200 || len(arr) != 1 {
 		t.Fatalf("runs %d %v", code, arr)
 	}
 	code, got, _ := do("GET", "/api/v1/runbooks/runs/1", "", nil)
-	if code != 200 || got["runbookId"] != "reiniciar" { // spanish:ok runbook id
+	if code != 200 || got["runbookId"] != "restart" {
 		t.Fatalf("run get %d %v", code, got)
 	}
 }

@@ -331,7 +331,7 @@ type Snapshot struct {
 // --- Phase 6: the update assistant (ARCHITECTURE.md, "Update assistant") ---
 
 // Masked replaces a secret value wherever the AI or the person would see it.
-const Masked = "‹oculto›" // spanish:ok placeholder also written in other packages' tests and demo data; see report
+const Masked = "‹hidden›"
 
 // ErrAIOff: the AI isn't configured or is turned off.
 var ErrAIOff = errors.New("AI is off or not configured (Settings → AI)")

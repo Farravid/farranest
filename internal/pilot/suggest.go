@@ -55,7 +55,7 @@ func (s AISuggester) Suggest(ctx context.Context, kind string, items []map[strin
 		subject = fmt.Sprintf("%d unnamed devices", len(items))
 	}
 	var ans map[string]map[string]string
-	_, err := s.Agents.Run(ctx, perfiles.Call{Agent: "inventario", Mode: "piloto", User: ask + "\n<<<datos>>>\n" + clean + "\n<<<fin>>>", // spanish:ok agent and mode ids, delimiters the contract names
+	_, err := s.Agents.Run(ctx, perfiles.Call{Agent: "inventory", Mode: "pilot", User: ask + "\n<<<data>>>\n" + clean + "\n<<<end>>>",
 		Subject: subject, Link: "/agents",
 		Outcome: func(out string) (string, error) {
 			out = strings.TrimSpace(out)

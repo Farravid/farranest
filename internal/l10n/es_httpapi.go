@@ -144,7 +144,6 @@ func init() {
 		"Still unresolved: %s.\nWatchdog (AI): %s":                                                                           "Sigue sin resolverse: %s.\nVigilante (IA): %s",
 		"That Idempotency-Key was already used for another request":                                                          "Esa Idempotency-Key ya se usó para otra petición",
 		"That agent has no such version":                                                                                     "Ese agente no tiene esa versión",
-		"That agent is now part of \"%s\"":                                                                                   "Ese agente ahora es parte de «%s»",
 		"That approval does not exist":                                                                                       "No existe esa aprobación",
 		"That container or update does not exist":                                                                            "No existe ese contenedor o esa actualización",
 		"That dependency would create a loop":                                                                                "Esa dependencia crearía un círculo",

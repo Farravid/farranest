@@ -23,9 +23,9 @@ import (
 // rules (health, monitors, errors in the logs) still fail an update first.
 //
 //   - antes: automatic updates that change the tag, in the window before they
-//     start. "esperar" leaves the update for a person. Without the AI a major
+//     start. "wait" leaves the update for a person. Without the AI a major
 //     waits for a night with it; anything smaller goes with the rules alone.
-//   - despues: every update after a passed verification. "roto" fails it.
+//   - despues: every update after a passed verification. "broken" fails it.
 //   - 24h: a day after a successful update; it only warns.
 const (
 	reviewDayAfter  = 24 * time.Hour
@@ -39,10 +39,10 @@ const (
 
 // Review is what the agent said before an update.
 type Review struct {
-	Verdict string    `json:"verdict"` // seguir | esperar // spanish:ok verdict values are stored and returned by the agent
+	Verdict string    `json:"verdict"` // seguir | esperar
 	Text    string    `json:"text"`
 	Checks  []string  `json:"checks"`
-	By      string    `json:"by"` // ia | reglas // spanish:ok stored values
+	By      string    `json:"by"` // ia | reglas
 	At      time.Time `json:"at"`
 }
 
@@ -54,7 +54,7 @@ func (m *Manager) ask(ctx context.Context, phase, facts string, c perfiles.Call)
 	if m.Agents == nil {
 		return "", "", nil, upd.ErrAIOff
 	}
-	c.Agent, c.Mode, c.User = "actualizaciones", phase, "Phase: "+phase+"\n\n"+facts // spanish:ok agent and phase names are stored identifiers
+	c.Agent, c.Mode, c.User = "updates", phase, "Phase: "+phase+"\n\n"+facts
 	c.Outcome = func(out string) (string, error) {
 		var a struct {
 			Verdict string   `json:"verdict"`
@@ -64,9 +64,9 @@ func (m *Manager) ask(ctx context.Context, phase, facts string, c perfiles.Call)
 		if json.Unmarshal([]byte(agentJSON.FindString(out)), &a) != nil {
 			return "", errors.New("the agent did not return JSON")
 		}
-		valid := map[string]bool{"ok": true, "revisar": true, "roto": true} // spanish:ok verdict values
-		if phase == "antes" {
-			valid = map[string]bool{"seguir": true, "esperar": true} // spanish:ok verdict values
+		valid := map[string]bool{"ok": true, "review": true, "broken": true}
+		if phase == "before" {
+			valid = map[string]bool{"proceed": true, "wait": true}
 		}
 		a.Text = strings.TrimSpace(a.Text)
 		if !valid[a.Verdict] || a.Text == "" {
@@ -99,7 +99,7 @@ func runAbout(r Run) perfiles.Call {
 // untrusted wraps text so it can't close its block early.
 func untrusted(origin, text string) string {
 	text = strings.NewReplacer("<<<", "‹‹‹", ">>>", "›››").Replace(text)
-	return fmt.Sprintf("<<<datos_no_confiables origen=%q>>>\n%s\n<<<fin>>>", origin, text) // spanish:ok delimiter shared with the agent prompt and the other packages
+	return fmt.Sprintf("<<<untrusted_data origin=%q>>>\n%s\n<<<end>>>", origin, text)
 }
 
 // --- antes ---
@@ -125,7 +125,7 @@ func (m *Manager) saveReview(ctx context.Context, id, tag string, r Review) {
 
 // held: the agent asked a person to look at this version ("" if not).
 func (m *Manager) held(ctx context.Context, id, tag string) string {
-	if r := m.savedReview(ctx, id, tag); r != nil && r.Verdict == "esperar" {
+	if r := m.savedReview(ctx, id, tag); r != nil && r.Verdict == "wait" {
 		return fmt.Sprintf("The update agent asks for a person to look at it: %s", r.Text)
 	}
 	return ""
@@ -135,32 +135,32 @@ func (m *Manager) held(ctx context.Context, id, tag string) string {
 // doesn't start now (a major without the AI waits for a night with it).
 // An AI answer is kept for that version; one by the rules is asked again.
 func (m *Manager) reviewBefore(ctx context.Context, it *Item, t Target) *Review {
-	if r := m.savedReview(ctx, t.ID, it.Available.Tag); r != nil && r.By == "ia" { // spanish:ok stored value
+	if r := m.savedReview(ctx, t.ID, it.Available.Tag); r != nil && r.By == "ai" {
 		return r
 	}
 	major := it.Available.Change == "major"
-	verdict, text, checks, err := m.ask(ctx, "antes", m.factsBefore(ctx, it, t), perfiles.Call{
+	verdict, text, checks, err := m.ask(ctx, "before", m.factsBefore(ctx, it, t), perfiles.Call{
 		Subject: fmt.Sprintf("%s %s → %s", it.Name, it.CurrentTag, it.Available.Tag),
 		Link:    "/updates/" + url.PathEscape(t.ID), Ref: updateRef(t.ID, it.Available.Tag),
 		Fallback: func() string {
 			if major {
 				return "postponed until there is an AI"
 			}
-			return "seguir" // spanish:ok verdict value
+			return "proceed"
 		}})
 	if err != nil {
 		m.log().Info("update agent gave no answer", "container", t.ID, "err", err)
 		if major {
 			return nil
 		}
-		r := Review{Verdict: "seguir", By: "reglas", At: m.now(), // spanish:ok stored values
+		r := Review{Verdict: "proceed", By: "rules", At: m.now(),
 			Text: "Without the agent tonight: it updates with the usual rules (health, monitors and errors in the logs)."}
 		m.saveReview(ctx, t.ID, it.Available.Tag, r)
 		return &r
 	}
-	r := Review{Verdict: verdict, Text: text, Checks: checks, By: "ia", At: m.now()}
+	r := Review{Verdict: verdict, Text: text, Checks: checks, By: "ai", At: m.now()}
 	m.saveReview(ctx, t.ID, it.Available.Tag, r)
-	if verdict == "esperar" {
+	if verdict == "wait" {
 		it.State = StAwaiting
 		msg := m.held(ctx, t.ID, it.Available.Tag)
 		it.Error = &msg
@@ -306,17 +306,17 @@ func (x *exec) reviewAfter(ctx context.Context) bool {
 	x.step(stepReviewAfter, "running", "")
 	about := runAbout(*x.run)
 	about.Fallback = func() string { return "ok (the usual verification)" }
-	verdict, text, _, err := x.m.ask(ctx, "despues", x.factsAfter(ctx, x.deployed, "during verification"), about)
+	verdict, text, _, err := x.m.ask(ctx, "after", x.factsAfter(ctx, x.deployed, "during verification"), about)
 	switch {
 	case err != nil:
 		x.step(stepReviewAfter, "skipped", "Without the agent: the usual verification applies")
-	case verdict == "roto":
+	case verdict == "broken":
 		x.step(stepReviewAfter, "failed", text)
 		x.rollback(ctx, fmt.Sprintf("The update agent considers it broken: %s", text))
 		return false
 	default:
 		x.step(stepReviewAfter, "ok", verdictText(verdict, text))
-		if verdict == "revisar" {
+		if verdict == "review" {
 			x.afterNote = text
 		}
 	}
@@ -328,9 +328,9 @@ func verdictText(verdict, text string) string {
 	switch verdict {
 	case "ok":
 		return fmt.Sprintf("Good: %s", text)
-	case "revisar": // spanish:ok verdict value
+	case "review":
 		return fmt.Sprintf("To review: %s", text)
-	case "roto": // spanish:ok verdict value
+	case "broken":
 		return fmt.Sprintf("Broken: %s", text)
 	}
 	return fmt.Sprintf(": %s", text)
@@ -444,14 +444,14 @@ func (m *Manager) reviewDay(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		x.step(stepReviewDay, map[bool]string{true: "failed", false: "ok"}[verdict == "roto"], verdictText(verdict, text))
+		x.step(stepReviewDay, map[bool]string{true: "failed", false: "ok"}[verdict == "broken"], verdictText(verdict, text))
 		if verdict == "ok" {
 			x.forgetSnapshot(ctx)
 		}
-		m.audit(ctx, "sistema", "update.review", fmt.Sprintf("update_run:%d", run.ID), fmt.Sprintf("24 h review of \"%s\" on %s: %s", run.Name, run.To.Tag, verdict))
+		m.audit(ctx, "system", "update.review", fmt.Sprintf("update_run:%d", run.ID), fmt.Sprintf("24 h review of \"%s\" on %s: %s", run.Name, run.To.Tag, verdict))
 		if verdict != "ok" && m.Notify != nil {
 			sev, prio, title := notify.SeverityInfo, 3, fmt.Sprintf("To review: %s", run.Name)
-			if verdict == "roto" { // spanish:ok verdict value
+			if verdict == "broken" {
 				sev, prio, title = notify.SeverityWarning, 4, fmt.Sprintf("Broken after updating: %s", run.Name)
 			}
 			m.Notify(notify.Notification{Kind: "update.review", Title: title,

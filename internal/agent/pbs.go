@@ -195,7 +195,7 @@ func (j *Jobs) pveJobs(now time.Time) []agentproto.Job {
 		}
 		key := t.id
 		if key == "" {
-			key = "todas"
+			key = "all"
 		}
 		jb := by[key]
 		if jb == nil {

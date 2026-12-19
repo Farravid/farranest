@@ -337,19 +337,19 @@ func TestProposeAgentChange(t *testing.T) {
 	if _, err := tl.validate(map[string]any{"agentId": "nadie", "reason": "x"}); err == nil {
 		t.Fatal("unknown agent")
 	}
-	a, err := tl.validate(map[string]any{"agentId": "inventario", "criterio": "Agrupa en 2 zonas.", "useDefaultConnection": true, "reason": "demasiadas zonas"})
+	a, err := tl.validate(map[string]any{"agentId": "inventory", "criteria": "Agrupa en 2 zonas.", "useDefaultConnection": true, "reason": "demasiadas zonas"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cl := tl.Build(a)
 	b := cl.Body.(map[string]any)
-	if cl.Method != "PUT" || cl.Path != "/api/v1/agents/inventario" || b["criterio"] != "Agrupa en 2 zonas." || b["note"] != "demasiadas zonas" {
+	if cl.Method != "PUT" || cl.Path != "/api/v1/agents/inventory" || b["criteria"] != "Agrupa en 2 zonas." || b["note"] != "demasiadas zonas" {
 		t.Fatalf("%+v", cl)
 	}
 	if m, ok := b["model"]; !ok || m != nil {
 		t.Fatalf("useDefaultConnection sends model: null: %v", b)
 	}
-	a, _ = tl.validate(map[string]any{"agentId": "asistente", "connection": "c2", "model": "opus", "reason": "x"})
+	a, _ = tl.validate(map[string]any{"agentId": "assistant", "connection": "c2", "model": "opus", "reason": "x"})
 	if m := tl.Build(a).Body.(map[string]any)["model"].(map[string]any); m["connection"] != "c2" || m["model"] != "opus" || len(m) != 2 {
 		t.Fatalf("connection: %v", m)
 	}
@@ -359,8 +359,8 @@ func TestProposeAgentChange(t *testing.T) {
 	if _, err := tl.validate(map[string]any{"agentId": "chat", "reason": "x"}); err == nil {
 		t.Fatal("the old ids are gone")
 	}
-	a, _ = tl.validate(map[string]any{"agentId": "asistente", "autonomy": "automatico", "reason": "x"})
-	if b := tl.Build(a).Body.(map[string]any); b["autonomy"] != "automatico" {
+	a, _ = tl.validate(map[string]any{"agentId": "assistant", "autonomy": "auto", "reason": "x"})
+	if b := tl.Build(a).Body.(map[string]any); b["autonomy"] != "auto" {
 		t.Fatalf("autonomy: %v", b)
 	}
 }

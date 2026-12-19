@@ -15,7 +15,7 @@ import { claudeModels } from './AiConnections'
 
 /** What a call ended in, in a word or two: the verdict, or «error». */
 function outcome(t: T, e: AgentActivity) {
-  const verdict = e.verdict && ['ok', 'revisar', 'problema'].includes(e.verdict) ? t(`rv.verdict.${e.verdict}` as Key) : e.verdict
+  const verdict = e.verdict && ['ok', 'review', 'problem', 'proceed', 'wait', 'broken', 'braked'].includes(e.verdict) ? t(`rv.verdict.${e.verdict}` as Key) : e.verdict
   if (e.error) return verdict ? `${verdict} (${t('ag.act.error')})` : t('ag.act.error')
   return verdict
 }
@@ -58,7 +58,7 @@ function AgentTr({ a, aiOn }: { a: AgentSummary; aiOn: boolean }) {
       {aiOn && <td className="ax-nowrap ax-hide-sm">{modelCell(t, a.model)}</td>}
       <td className="ax-nowrap">
         {!a.autonomy ? (
-          <span className="faint">{t('ag.card.nunca')}</span>
+          <span className="faint">{t('ag.card.never')}</span>
         ) : braked ? (
           <span data-tone="degraded">{t('ag.card.braked')}</span>
         ) : (
@@ -252,7 +252,7 @@ function ActivityRow({ e, modes, effects }: { e: AgentActivity; modes: Record<st
   ) : (
     <span className="truncate">{e.subject}</span>
   )
-  const detail = e.type === 'call' ? [e.model === 'reglas' ? t('ag.byRules') : e.model, e.durationMs ? fmt.dur(e.durationMs) : '', e.error].filter(Boolean).join(' · ') : e.by
+  const detail = e.type === 'call' ? [e.model === 'rules' ? t('ag.byRules') : e.model === 'reused' ? t('ag.reused') : e.model, e.durationMs ? fmt.dur(e.durationMs) : '', e.error].filter(Boolean).join(' · ') : e.by
   return (
     <div className="arow" title={detail}>
       <span className="faint num">{fmt.rel(e.at)}</span>
@@ -316,7 +316,7 @@ export function AgentDetailPage({ id }: { id: string }) {
   const { confirm, toast } = useFeedback()
   const q = useQuery<AgentDetail>(`/agents/${encodeURIComponent(id)}`)
   const conns = useQuery<AiConnection[]>('/settings/ai/connections')
-  const [criterio, setCriterio] = useState<string | null>(null)
+  const [criteria, setCriteria] = useState<string | null>(null)
   const [model, setModel] = useState<ModelDraft | null>(null)
   const [autonomy, setAutonomy] = useState<AgentAutonomy | null>(null)
   const [budget, setBudget] = useState<string | null>(null)
@@ -351,7 +351,7 @@ export function AgentDetailPage({ id }: { id: string }) {
   const modes = Object.fromEntries(a.modes.map((m) => [m.id, m.title]))
   const effects = new Set(a.modes.flatMap((m) => m.effects))
   const activity = more ?? a.recent
-  const c = criterio ?? a.criterio
+  const c = criteria ?? a.criteria
   const md = model ?? modelDraft(a.model)
   const au = autonomy ?? a.autonomy
   const bu = budget ?? String(a.budget.tokens)
@@ -361,15 +361,15 @@ export function AgentDetailPage({ id }: { id: string }) {
   const connList = conns.data ?? []
   const def = connList.find((x) => x.default)
   const chosen = connList.find((x) => x.id === md.connection)
-  const criterioDirty = c !== a.criterio
+  const criteriaDirty = c !== a.criteria
   const base = modelDraft(a.model)
   const modelDirty = md.connection !== base.connection || md.model !== base.model
   const budgetDirty = budgetOk && buN !== a.budget.tokens
-  const dirty = criterioDirty || modelDirty || au !== a.autonomy || budgetDirty
+  const dirty = criteriaDirty || modelDirty || au !== a.autonomy || budgetDirty
 
   const after = (res: Saved, ok: string) => {
     invalidate('/agents')
-    setCriterio(null)
+    setCriteria(null)
     setModel(null)
     setAutonomy(null)
     setBudget(null)
@@ -383,9 +383,9 @@ export function AgentDetailPage({ id }: { id: string }) {
   const save = async (e: FormEvent) => {
     e.preventDefault()
     setErr('')
-    if (!c.trim()) return setErr(t('ag.criterioEmpty'))
+    if (!c.trim()) return setErr(t('ag.criteriaEmpty'))
     const body: Record<string, unknown> = { note: note.trim() }
-    if (criterioDirty) body.criterio = c
+    if (criteriaDirty) body.criteria = c
     if (au !== a.autonomy) body.autonomy = au
     if (budgetDirty) body.budget = buN
     if (modelDirty) body.model = md.connection ? { connection: md.connection, model: md.model.trim() } : null
@@ -401,7 +401,7 @@ export function AgentDetailPage({ id }: { id: string }) {
   const release = async () => {
     setErr('')
     try {
-      after(await api.put<Saved>(`/agents/${a.id}`, { autonomy: 'automatico' }), t('ag.released'))
+      after(await api.put<Saved>(`/agents/${a.id}`, { autonomy: 'auto' }), t('ag.released'))
     } catch (x) {
       fail(x)
     }
@@ -558,9 +558,9 @@ export function AgentDetailPage({ id }: { id: string }) {
                   value={au}
                   onChange={(v) => !readOnly && setAutonomy(v)}
                   options={[
-                    { value: 'nunca', label: t('ag.autonomy.nunca') },
-                    { value: 'propone', label: t('ag.autonomy.propone') },
-                    { value: 'automatico', label: t('ag.autonomy.automatico') },
+                    { value: 'never', label: t('ag.autonomy.never') },
+                    { value: 'ask', label: t('ag.autonomy.ask') },
+                    { value: 'auto', label: t('ag.autonomy.auto') },
                   ]}
                 />
                 <span className="field__hint">
@@ -573,22 +573,22 @@ export function AgentDetailPage({ id }: { id: string }) {
 
         <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
           <div className="panel__header">
-            <h2 className="panel__title">{t('ag.criterio')}</h2>
+            <h2 className="panel__title">{t('ag.criteria')}</h2>
             {a.modified && <span className="badge badge--accent">{t('ag.modified')}</span>}
           </div>
           <div className="panel__body stack">
             <p className="faint" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
               {t('ag.promptIntro')}
             </p>
-            <Field label={t('ag.criterioField')} hint={t('ag.criterioHint')}>
+            <Field label={t('ag.criteriaField')} hint={t('ag.criteriaHint')}>
               {(fid, h) => (
-                <textarea id={fid} aria-describedby={h} className="input mono tscript" value={c} onChange={(e) => setCriterio(e.target.value)} spellCheck={false} rows={16} readOnly={readOnly} maxLength={32 * 1024} />
+                <textarea id={fid} aria-describedby={h} className="input mono tscript" value={c} onChange={(e) => setCriteria(e.target.value)} spellCheck={false} rows={16} readOnly={readOnly} maxLength={32 * 1024} />
               )}
             </Field>
-            {c !== a.originalCriterio && (
+            {c !== a.originalCriteria && (
               <details className="pscript">
                 <summary>{t('ag.diff')}</summary>
-                <Diff lines={lineDiff(a.originalCriterio, c)} />
+                <Diff lines={lineDiff(a.originalCriteria, c)} />
               </details>
             )}
             {a.modes.length === 1 ? (
@@ -606,7 +606,7 @@ export function AgentDetailPage({ id }: { id: string }) {
             <details className="pscript">
               <summary>{a.tools.length ? t('ag.toolsN', { n: a.tools.length }) : t('ag.tools')}</summary>
               <p style={{ margin: 'var(--s-2) 0 0', fontSize: 'var(--text-sm)' }}>{a.toolsNote}</p>
-              {a.id === 'asistente' && <p className="faint" style={{ margin: 'var(--s-1) 0 0', fontSize: 'var(--text-sm)' }}>{t('ag.toolsChat')}</p>}
+              {a.id === 'assistant' && <p className="faint" style={{ margin: 'var(--s-1) 0 0', fontSize: 'var(--text-sm)' }}>{t('ag.toolsChat')}</p>}
               {a.tools.length > 0 && (
                 <div className="row" style={{ flexWrap: 'wrap', gap: 'var(--s-1)', marginTop: 'var(--s-2)' }}>
                   {a.tools.map((n) => (
@@ -691,7 +691,7 @@ export function AgentDetailPage({ id }: { id: string }) {
                   </div>
                   {shown?.version === v.version && (
                     <pre className="code-block" style={{ margin: '0 var(--s-4) var(--s-3)', whiteSpace: 'pre-wrap' }}>
-                      {`${t('ag.conn')}: ${shown.model ? [shown.model.connectionName || shown.model.connection, shown.model.model].filter(Boolean).join(' · ') : t('ag.connDefaultShort')}\n${t('ag.budget')}: ${shown.budget ? fmt.int(shown.budget) : '0'}\n\n${shown.criterio}`}
+                      {`${t('ag.conn')}: ${shown.model ? [shown.model.connectionName || shown.model.connection, shown.model.model].filter(Boolean).join(' · ') : t('ag.connDefaultShort')}\n${t('ag.budget')}: ${shown.budget ? fmt.int(shown.budget) : '0'}\n\n${shown.criteria}`}
                     </pre>
                   )}
                 </div>

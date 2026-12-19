@@ -14,10 +14,10 @@ const Keep = 90 * 24 * time.Hour
 const KeepCalls = 30 * 24 * time.Hour
 
 // ByRules is the model of a decision Farranest's rules took without the AI.
-const ByRules = "reglas" // spanish:ok stored value
+const ByRules = "rules"
 
 // Reused is the model of a call that gave back an earlier answer.
-const Reused = "reutilizado" // spanish:ok stored value
+const Reused = "reused"
 
 // Activity is one call of an agent (agent_activity).
 type Activity struct {

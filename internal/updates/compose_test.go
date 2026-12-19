@@ -479,7 +479,7 @@ func TestComposeResumeBeforeTheNewVersionRanGoesBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := &Run{ContainerID: "1:app", Name: "app", From: Version{Tag: "1.2.3"}, To: Version{Tag: "1.2.4"}, Mode: "compose", Actor: "sistema",
+	run := &Run{ContainerID: "1:app", Name: "app", From: Version{Tag: "1.2.3"}, To: Version{Tag: "1.2.4"}, Mode: "compose", Actor: "system",
 		ActorKind: "system", State: RApplying, StartedAt: time.Now(), HostLoc: hl, HostEdit: &e,
 		Steps: []Step{{Name: "compose", Status: "ok"}, {Name: "deploy", Status: "running"}, {Name: "verify", Status: "pending"}, {Name: "notify", Status: "pending"}}}
 	if err := m.saveRun(ctx, run); err != nil {
@@ -518,7 +518,7 @@ func TestComposeResumeBeforeTheNewVersionRanKeepsTheData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := &Run{ContainerID: "1:app", Name: "app", From: Version{Tag: "1.2.3"}, To: Version{Tag: "1.3.0"}, Mode: "compose", Actor: "sistema",
+	run := &Run{ContainerID: "1:app", Name: "app", From: Version{Tag: "1.2.3"}, To: Version{Tag: "1.3.0"}, Mode: "compose", Actor: "system",
 		ActorKind: "system", ChangeKind: "minor", State: RApplying, StartedAt: time.Now(), HostLoc: hl, HostEdit: &e, Snapshot: &snap,
 		Steps: []Step{{Name: "backup", Status: "ok"}, {Name: "compose", Status: "ok"}, {Name: "deploy", Status: "running"}, {Name: "verify", Status: "pending"}, {Name: "notify", Status: "pending"}}}
 	if err := m.saveRun(ctx, run); err != nil {

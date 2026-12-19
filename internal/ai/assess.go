@@ -139,8 +139,8 @@ func shortImage(image string) string {
 func userPrompt(image string, from, to upd.Candidate, notes *upd.ReleaseNotes) string {
 	body := notes.Body
 	// The notes can't close the data block early.
-	body = strings.NewReplacer("</notas>", "</ notas>", "<notas>", "< notas>").Replace(body)
-	return fmt.Sprintf("Image: %s\nCurrent version: %s\nNew version: %s\nType of change: %s\n\n<notas>\n%s\n%s\n</notas>",
+	body = strings.NewReplacer("</notes>", "</ notes>", "<notes>", "< notes>").Replace(body)
+	return fmt.Sprintf("Image: %s\nCurrent version: %s\nNew version: %s\nType of change: %s\n\n<notes>\n%s\n%s\n</notes>",
 		image, from.Tag, to.Tag, to.Change, notes.Title, body)
 }
 
@@ -215,7 +215,7 @@ func (s *Assessor) Assess(ctx context.Context, image string, from, to upd.Candid
 		return h, nil
 	}
 	var a aiAnswer
-	_, err := s.o.Agents.Run(ctx, perfiles.Call{Agent: "actualizaciones", Mode: "riesgo", User: userPrompt(image, from, to, notes),
+	_, err := s.o.Agents.Run(ctx, perfiles.Call{Agent: "updates", Mode: "risk", User: userPrompt(image, from, to, notes),
 		Subject: shortImage(image) + " " + from.Tag + " → " + to.Tag, Link: "/updates",
 		Outcome: func(out string) (string, error) {
 			var err error

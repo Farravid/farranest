@@ -262,7 +262,7 @@ func TestRemovedContainerIsRetiredQuietlyThenArchived(t *testing.T) {
 			t.Fatalf("with its checks: %+v", v)
 		}
 	}
-	if e := lastAudit(t, w.c, "service.archive"); e["actor"] != "sistema" {
+	if e := lastAudit(t, w.c, "service.archive"); e["actor"] != "system" {
 		t.Fatalf("audit of the archive: %v", e)
 	}
 	if e := lastAudit(t, w.c, "pilot.monitors.archive"); !strings.Contains(e["summary"].(string), "shop-web-1") {
@@ -397,7 +397,7 @@ func TestReturnedContainerIsWatchedAgain(t *testing.T) {
 		}
 	}
 	e := lastAudit(t, w.c, "pilot.restore")
-	if e["actor"] != "sistema" || !strings.Contains(e["summary"].(string), "came back") {
+	if e["actor"] != "system" || !strings.Contains(e["summary"].(string), "came back") {
 		t.Fatalf("the audit says why: %v", e)
 	}
 	if n := len(w.sent.about(web["docker"].ID, web["http"].ID, orphan.ID)); n != before {

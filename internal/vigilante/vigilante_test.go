@@ -89,11 +89,11 @@ func (a *agent) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, error
 	if a.err != nil {
 		return perfiles.Reply{Model: "qwen"}, a.err
 	}
-	rep := perfiles.Reply{Model: "qwen", Text: `{"resumen":"gluetun gives no network to sonarr and radarr","causa":"gluetun","confianza":"alta","evidencia":["a","b"],"recomendacion":"restart gluetun"}`}
+	rep := perfiles.Reply{Model: "qwen", Text: `{"summary":"gluetun gives no network to sonarr and radarr","cause":"gluetun","confidence":"high","evidence":["a","b"],"recommendation":"restart gluetun"}`}
 	if c.Act != nil {
-		_, err := c.Act("run_runbook", map[string]any{"runbookId": "reiniciar", "target": "1:jellyfin"}) // spanish:ok runbook id
+		_, err := c.Act("run_runbook", map[string]any{"runbookId": "restart", "target": "1:jellyfin"})
 		a.tried = append(a.tried, err)
-		req, err := c.Act("run_runbook", map[string]any{"runbookId": "reiniciar", "target": "gluetun"}) // spanish:ok runbook id
+		req, err := c.Act("run_runbook", map[string]any{"runbookId": "restart", "target": "gluetun"})
 		a.tried = append(a.tried, err)
 		a.req = req
 		rep.Action, rep.ActionID = req.Title+": the pilot does it", 9
@@ -159,7 +159,7 @@ func TestOneDiagnosisForTheGroup(t *testing.T) {
 		t.Fatal("diagnosed twice")
 	}
 	for _, who := range v.Doer.(*doer).actors {
-		if who != "agente:vigilante" {
+		if who != "agent:watchdog" {
 			t.Fatalf("read as %s", who)
 		}
 	}
@@ -230,7 +230,7 @@ func TestFollowUp(t *testing.T) {
 		v.DB.Exec(`INSERT INTO pilot_actions(id,action,target,title,source,mode,state,created_at,result) VALUES(?,?,?,?,?,'auto',?,0,'still down')`,
 			id, pilotgate.RunbooksOnAlert, "incident:1", "Restart gluetun", source, state)
 	}
-	add(9, "verifying", "agente:vigilante")
+	add(9, "verifying", "agent:watchdog")
 	v.FollowUp(ctx, 9)
 	if len(a.calls) != 1 {
 		t.Fatal("not failed yet")
@@ -241,7 +241,7 @@ func TestFollowUp(t *testing.T) {
 	if len(a.calls) != 2 || a.calls[1].Act == nil || !strings.Contains(a.calls[1].User, "Follow-up") || !strings.Contains(a.calls[1].User, "still down") {
 		t.Fatalf("follow-up: %d %+v", len(a.calls), a.calls[len(a.calls)-1])
 	}
-	if vs := For(ctx, v.DB, 1); len(vs) != 2 || vs[1].Kind != "seguimiento" || vs[1].State != "done" {
+	if vs := For(ctx, v.DB, 1); len(vs) != 2 || vs[1].Kind != "follow_up" || vs[1].State != "done" {
 		t.Fatalf("%+v", vs)
 	}
 	add(10, "failed", "rule")
@@ -260,10 +260,10 @@ func TestBind(t *testing.T) {
 		args map[string]any
 		want string // title, or the error
 	}{
-		{"run_runbook", map[string]any{"runbookId": "reiniciar", "target": "homeassistant"}, "Restart homeassistant because of the alert on home assistant"}, // spanish:ok runbook id
-		{"run_runbook", map[string]any{"runbookId": "reiniciar-homeassistant"}, "is not what failed"},                                                        // spanish:ok runbook id
-		{"run_runbook", map[string]any{"runbookId": "reiniciar", "target": "homeassistant", "dryRun": true}, "no dry runs"},                                  // spanish:ok runbook id
-		{"run_runbook", map[string]any{"runbookId": "reiniciar", "target": "3:homeassistant"}, "is not what failed"},                                         // spanish:ok runbook id
+		{"run_runbook", map[string]any{"runbookId": "restart", "target": "homeassistant"}, "Restart homeassistant because of the alert on home assistant"},
+		{"run_runbook", map[string]any{"runbookId": "restart-homeassistant"}, "is not what failed"},
+		{"run_runbook", map[string]any{"runbookId": "restart", "target": "homeassistant", "dryRun": true}, "no dry runs"},
+		{"run_runbook", map[string]any{"runbookId": "restart", "target": "3:homeassistant"}, "is not what failed"},
 		{"run_runbook", map[string]any{"runbookId": "borrar-todo"}, "is not what failed"},
 		{"restart_unit", map[string]any{"machineId": 1.0, "unit": "farranest-agent.service"}, "Restart the unit farranest-agent.service because of the alert on"},
 		{"restart_unit", map[string]any{"machineId": 2.0, "unit": "farranest-agent.service"}, "is not what failed"},
@@ -327,7 +327,7 @@ func TestHistoryAndReuse(t *testing.T) {
 	ctx := context.Background()
 	old := now.Add(-3 * time.Hour)
 	v.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,ended_at,cause) VALUES(30,12,'down',?,?,'x')`, old.UnixMilli(), old.Add(time.Hour).UnixMilli())
-	v.DB.Exec(`INSERT INTO incident_diagnoses(incident_id,kind,state,at,summary,body,model) VALUES(30,'diagnostico','done',?,'chronic swap','{"cause":"vm that does not fit","confidence":"alta"}','qwen')`, old.UnixMilli())
+	v.DB.Exec(`INSERT INTO incident_diagnoses(incident_id,kind,state,at,summary,body,model) VALUES(30,'diagnosis','done',?,'chronic swap','{"cause":"vm that does not fit","confidence":"high"}','qwen')`, old.UnixMilli())
 	v.DB.Exec(`UPDATE monitors SET config='{"type":"threshold","machineId":1}' WHERE id=12`)
 	// A LAN device flapping, and a container of another machine, don't count.
 	v.DB.Exec(`INSERT INTO homelab_changes(at,kind,node_id,label) VALUES(?,'status_changed','dev:aa:bb:cc:dd:ee:ff','tele')`, now.Add(-time.Hour).UnixMilli())
@@ -371,11 +371,11 @@ func TestCheck(t *testing.T) {
 		used   []string
 		ask    bool
 	}{
-		{`{"resumen":"x","causa":"desconocida","confianza":"alta"}`, nil, true},
-		{`{"resumen":"x","causa":"Desconocida.","confianza":"baja"}`, nil, true},
-		{`{"resumen":"x","causa":"disk full","confianza":"baja"}`, nil, true},
-		{`{"resumen":"x","causa":"desconocida","confianza":"baja"}`, []string{"container_logs"}, false},
-		{`{"resumen":"x","causa":"gluetun","confianza":"alta"}`, nil, false},
+		{`{"summary":"x","cause":"unknown","confidence":"high"}`, nil, true},
+		{`{"summary":"x","cause":"Unknown.","confidence":"low"}`, nil, true},
+		{`{"summary":"x","cause":"disk full","confidence":"low"}`, nil, true},
+		{`{"summary":"x","cause":"unknown","confidence":"low"}`, []string{"container_logs"}, false},
+		{`{"summary":"x","cause":"gluetun","confidence":"high"}`, nil, false},
 		{`no es JSON`, nil, false},
 	} {
 		if got := check(c.answer, c.used) != ""; got != c.ask {
@@ -385,16 +385,16 @@ func TestCheck(t *testing.T) {
 }
 
 // A remedy is an action only on the machine of the incident, only a
-// remedio-* with manual trigger, and for a task's incident the pilot judges
+// remedy-* with manual trigger, and for a task's incident the pilot judges
 // it by its own run.
 func TestRemedies(t *testing.T) {
 	v, _, _ := setup(t)
 	ctx := context.Background()
 	d := v.Doer.(*doer)
-	d.tasks = `[{"id":3,"name":"fix-dpkg","title":"Termina un dpkg a medias","schedule":"manual","enabled":true,"applied":true},
+	d.tasks = `[{"id":3,"name":"remedy-dpkg","title":"Termina un dpkg a medias","schedule":"manual","enabled":true,"applied":true},
 		{"id":4,"name":"upgrade-nas","title":"x","schedule":"*-*-* 04:00","enabled":true,"applied":true},
-		{"id":5,"name":"remedio-programado","title":"x","schedule":"*-*-* 04:00","enabled":true,"applied":true},
-		{"id":6,"name":"remedio-apagado","title":"x","schedule":"manual","enabled":false,"applied":true}]`
+		{"id":5,"name":"remedy-programado","title":"x","schedule":"*-*-* 04:00","enabled":true,"applied":true},
+		{"id":6,"name":"remedy-apagado","title":"x","schedule":"manual","enabled":false,"applied":true}]`
 	v.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(20,'{"type":"job","target":"7","machineId":4}',0)`)
 	v.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,cause) VALUES(4,20,'down',?,'x')`, time.Now().UnixMilli())
 	v.Opened(ctx, 4)
@@ -404,20 +404,20 @@ func TestRemedies(t *testing.T) {
 	json.Unmarshal(raw, in)
 	in.raw, in.mon = raw, v.monitorOf(ctx, 20)
 	ts, cts := v.targets(ctx, []*incident{in})
-	if len(ts) != 1 || ts[0].task != "fix-dpkg" || ts[0].machineID != 4 {
+	if len(ts) != 1 || ts[0].task != "remedy-dpkg" || ts[0].machineID != 4 {
 		t.Fatalf("targets: %+v", ts)
 	}
-	if f := v.facts(ctx, []*incident{in}, ts, cts, nil); !strings.Contains(f, "remedy \"fix-dpkg\" of machine 4, taskId 3") {
+	if f := v.facts(ctx, []*incident{in}, ts, cts, nil); !strings.Contains(f, "remedy \"remedy-dpkg\" of machine 4, taskId 3") {
 		t.Fatalf("facts: %s", f)
 	}
 	r, err := bind("run_task", map[string]any{"taskId": 3.0}, ts, nil)
 	var p runbookParams
 	json.Unmarshal(r.Params, &p)
-	if err != nil || r.Action != pilotgate.RunbooksOnAlert || p.TaskID != 3 || p.Task != "fix-dpkg" || p.MachineID != 4 || p.IncidentID != 4 || r.Target != "incident:4" {
+	if err != nil || r.Action != pilotgate.RunbooksOnAlert || p.TaskID != 3 || p.Task != "remedy-dpkg" || p.MachineID != 4 || p.IncidentID != 4 || r.Target != "incident:4" {
 		t.Fatalf("bind: %+v %+v %v", r, p, err)
 	}
 	for _, id := range []float64{4, 5, 6, 99} {
-		if _, err := bind("run_task", map[string]any{"taskId": id}, ts, nil); err == nil || !strings.Contains(err.Error(), "you can only act on fix-dpkg") {
+		if _, err := bind("run_task", map[string]any{"taskId": id}, ts, nil); err == nil || !strings.Contains(err.Error(), "you can only act on remedy-dpkg") {
 			t.Errorf("task %v: %v", id, err)
 		}
 	}
@@ -439,19 +439,19 @@ func TestFollowUpActs(t *testing.T) {
 	var errs []error
 	v.Agents = fnAgent(func(c perfiles.Call) perfiles.Reply {
 		for _, target := range []string{"1:gluetun", "1:sonarr"} {
-			r, err := c.Act("run_runbook", map[string]any{"runbookId": "reiniciar", "target": target}) // spanish:ok runbook id
+			r, err := c.Act("run_runbook", map[string]any{"runbookId": "restart", "target": target})
 			reqs, errs = append(reqs, r), append(errs, err)
 		}
-		return perfiles.Reply{Model: "qwen", Text: `{"resumen":"still no network","causa":"vpn","confianza":"media"}`}
+		return perfiles.Reply{Model: "qwen", Text: `{"summary":"still no network","cause":"vpn","confidence":"medium"}`}
 	})
 	v.Opened(ctx, 1)
 	v.Flush(ctx)
 	v.DB.Exec(`UPDATE incident_diagnoses SET action_id=9 WHERE incident_id=1`)
 	v.DB.Exec(`INSERT INTO pilot_actions(id,action,target,title,source,mode,state,created_at,result,params) VALUES(9,?,?,?,?,'auto','failed',0,'still down',?)`,
-		pilotgate.RunbooksOnAlert, "incident:1", "Restart gluetun", "agente:vigilante", `{"runbookId":"reiniciar","target":"1:gluetun","incidentId":1,"monitorId":10}`) // spanish:ok runbook id
+		pilotgate.RunbooksOnAlert, "incident:1", "Restart gluetun", "agent:watchdog", `{"runbookId":"restart","target":"1:gluetun","incidentId":1,"monitorId":10}`)
 	reqs, errs = nil, nil
 	v.FollowUp(ctx, 9)
-	if len(errs) != 2 || errs[0] == nil || !strings.Contains(errs[0].Error(), "same action that already failed") || errs[1] != nil || reqs[1].Target != "incident:1/seguimiento" {
+	if len(errs) != 2 || errs[0] == nil || !strings.Contains(errs[0].Error(), "same action that already failed") || errs[1] != nil || reqs[1].Target != "incident:1/follow-up" {
 		t.Fatalf("%v %+v", errs, reqs)
 	}
 }

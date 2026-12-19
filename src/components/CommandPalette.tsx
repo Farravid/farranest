@@ -151,7 +151,7 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
       ['/automation/tasks', CalendarClock, t('sub.automation.tasks'), 'tareas timers systemd cron programado script'],
       ['/automation/backups', DatabaseBackup, t('sub.automation.backups'), 'copias backup restic pbs proxmox vzdump snapshot'],
       ['/automation/tasks/new', CalendarClock, t('tk.new'), 'crear tarea script timer'],
-      ['/automation/pilot', Bot, t('sub.automation.pilot'), `agentes agents ia ai prompt perfil criterio modelo model llm reglas diario ${t('pilot.palette')}`],
+      ['/automation/pilot', Bot, t('sub.automation.pilot'), `agentes agents ia ai prompt perfil criterio criteria modelo model llm reglas diario ${t('pilot.palette')}`],
       ['/automation/activity', History, t('sub.automation.activity'), 'actividad activity historial history registro journal log runbook reinicios restarts deshacer undo'],
       ['/settings/appearance', Settings, t('settings.general'), 'tema theme idioma language'],
       ['/settings/about', Settings, t('settings.about'), 'version versión licencia license support apoyo sponsor'],

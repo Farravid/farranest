@@ -73,7 +73,7 @@ func TestPurgeFollowsThePolicyAndIsJournaled(t *testing.T) {
 	// back now (same name), but the service was deleted in between.
 	w.p.DB.Exec(`INSERT INTO pilot_actions(action,target,title,reason,source,mode,state,params,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
 		pilotgate.MonitorsArchive, "service:1", "Archive", "", "rule", "auto", "done", `{"serviceId":1,"name":"App","ref":"media/app"}`, w.now.Add(-ArchivedKeep-2*time.Hour).UnixMilli())
-	w.p.DB.Exec(`INSERT INTO audit(at,actor,actor_kind,action,target,summary) VALUES(?,?,?,?,?,?)`, w.now.UnixMilli(), "sistema", "system", "service.archive", "service:1", "")
+	w.p.DB.Exec(`INSERT INTO audit(at,actor,actor_kind,action,target,summary) VALUES(?,?,?,?,?,?)`, w.now.UnixMilli(), "system", "system", "service.archive", "service:1", "")
 	w.set.Policies[pilotgate.MonitorsArchive] = "auto"
 	w.p.purgeArchived(ctx)
 	if !w.doer.called("DELETE /api/v1/services/1") {

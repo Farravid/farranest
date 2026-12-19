@@ -272,7 +272,7 @@ func (s *Server) expireApprovals(ctx context.Context) {
 	}
 	rows.Close()
 	for _, e := range list {
-		s.closeApproval(ctx, e.id, e.review, "caducada")
+		s.closeApproval(ctx, e.id, e.review, "expired")
 	}
 	s.closeAppliedTaskApprovals(ctx)
 }
@@ -486,7 +486,7 @@ func (s *Server) runApproved(ctx context.Context, a *approvalRow, by string) (in
 	}
 	// Other approvals (an update a key asked for that needs a person) re-run
 	// through the guard, which checks the route's own scopes again.
-	rq := &req{Key: k, IP: "interno", approved: true, approvedBy: by}
+	rq := &req{Key: k, IP: "internal", approved: true, approvedBy: by}
 	var body any
 	if a.body != "" {
 		body = json.RawMessage(a.body)

@@ -780,7 +780,7 @@ func (p *Pilot) detectRunbooks(ctx context.Context) []pilotgate.Request {
 			if c.MonitorID == nil || *c.MonitorID != in.MonitorID {
 				continue
 			}
-			b, _ := json.Marshal(runbookParams{RunbookID: "reiniciar", Target: c.ID, ContainerID: c.ID, IncidentID: in.ID, MonitorID: in.MonitorID}) // spanish:ok built-in runbook id
+			b, _ := json.Marshal(runbookParams{RunbookID: "restart", Target: c.ID, ContainerID: c.ID, IncidentID: in.ID, MonitorID: in.MonitorID})
 			out = append(out, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: fmt.Sprintf("incident:%d", in.ID),
 				Title:  fmt.Sprintf("Restart %s because of the alert on %s", c.Name, in.MonitorName),
 				Reason: fmt.Sprintf("“%s” has been down since %s and its container is %s", in.MonitorName, in.StartedAt.In(p.loc()).Format("15:04"), c.Name),
@@ -1006,7 +1006,7 @@ func (p *Pilot) RestoreReturned(ctx context.Context) {
 		}
 		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET note=? WHERE id=?`, "Unarchived on its own: it came back", a.id)
 		if p.Audit != nil {
-			p.Audit.Record(ctx, "sistema", "pilot.restore", a.target, fmt.Sprintf("“%s” unarchived: “%s” came back. The pilot had archived it because it no longer existed", a.in.Name, a.in.Ref), nil) // spanish:ok audit actor "sistema" is stored and compared
+			p.Audit.Record(ctx, "system", "pilot.restore", a.target, fmt.Sprintf("“%s” unarchived: “%s” came back. The pilot had archived it because it no longer existed", a.in.Name, a.in.Ref), nil)
 		}
 		p.publish(map[string]any{"id": a.id})
 	}
@@ -1017,7 +1017,7 @@ func (p *Pilot) RestoreReturned(ctx context.Context) {
 func (p *Pilot) lastArchivedByFarranest(ctx context.Context, target string) bool {
 	var actor, action string
 	p.DB.QueryRowContext(ctx, `SELECT actor, action FROM audit WHERE target=? AND action IN ('service.archive','service.unarchive','monitor.archive','monitor.unarchive') ORDER BY id DESC LIMIT 1`, target).Scan(&actor, &action)
-	return actor == "sistema" && strings.HasSuffix(action, ".archive") // spanish:ok stored audit actor
+	return actor == "system" && strings.HasSuffix(action, ".archive")
 }
 
 // containerGone says a container monitor's container has been gone long

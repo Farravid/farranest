@@ -187,7 +187,7 @@ func TestDoUsesScopesAndAuditsTheCaller(t *testing.T) {
 	if list[0]["action"] != "container.restart" || list[0]["actor"] != "key:hermes" || list[0]["actorKind"] != "apikey" {
 		t.Fatalf("audit: %v", list[0])
 	}
-	// A system caller acts as "sistema".
+	// A system caller acts as "system".
 	st, _, _ = c.srv.Do(ctx, caller.System("read"), "GET", "/api/v1/services", nil, nil)
 	if st != 200 {
 		t.Fatalf("system read: %d", st)

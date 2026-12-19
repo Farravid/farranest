@@ -6,7 +6,7 @@
 // prompt, model and activity.
 //
 // A mode with tools (perfiles.Mode.Tools) is a loop: the model reads through
-// the MCP server as "agente:<id>", with only its profile's scopes and the
+// the MCP server as "agent:<id>", with only its profile's scopes and the
 // mode's tools; its last step has no tools. An effect tool never runs here:
 // the call's Act binds it to the call's object, and once the final answer
 // is valid it goes to the pilot's gate, which applies the policy (the
@@ -206,7 +206,7 @@ func Paid(provider, baseURL string) bool {
 // submit hands the action to the pilot and says, in Farranest's words, what
 // became of it.
 func (r *Runner) submit(ctx context.Context, c perfiles.Call, req pilotgate.Request, answer string) (string, int64, pilotgate.Mode) {
-	req.Source = "agente:" + c.Agent
+	req.Source = "agent:" + c.Agent
 	// The agent won't come back to it: at the limit a person decides.
 	req.Escalate = true
 	if c.Reason != nil {

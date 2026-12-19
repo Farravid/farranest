@@ -21,7 +21,7 @@ import (
 )
 
 // The AI agents' profiles (ARCHITECTURE.md): what each
-// agent does, its modes, its model, its autonomy, its criterio and what it
+// agent does, its modes, its model, its autonomy, its criteria and what it
 // did lately. A person's session changes them directly; an API key (an
 // outside agent, or Farranest's own through MCP) asks, and a person approves,
 // like a task's script.
@@ -76,7 +76,7 @@ type agentActsView struct {
 	// Actions are the pilot's action ids its effects become.
 	Actions []string `json:"actions"`
 	// Braked: its last automatic actions failed in a row, so it proposes
-	// until a person puts it back in "automatico" (nil: it isn't).
+	// until a person puts it back in "auto" (nil: it isn't).
 	BrakedSince *time.Time `json:"brakedSince"`
 }
 
@@ -118,8 +118,8 @@ type agentVersionView struct {
 
 type agentDetailView struct {
 	agentView
-	Criterio         string             `json:"criterio"`
-	OriginalCriterio string             `json:"originalCriterio"`
+	Criteria         string             `json:"criteria"`
+	OriginalCriteria string             `json:"originalCriteria"`
 	Versions         []agentVersionView `json:"versions"`
 	// Recent: the latest calls and corrections, so whoever reads the agent
 	// (a person, or the asistente through get_agent) sees how it is doing.
@@ -184,7 +184,7 @@ func (s *Server) agentView(ctx context.Context, p perfiles.Profile, c *req) agen
 	ai := s.Settings.Get().AI
 	e := s.Agents.Endpoint(p.ID, ai)
 	v := agentView{ID: p.ID, Title: p.Title, Purpose: p.Purpose, ToolsNote: p.Tools, Tools: []string{}, Modes: []agentModeView{},
-		Modified: cur.Criterio != "", Version: cur.Version, Activity: s.Agents.Count(ctx, p.ID),
+		Modified: cur.Criteria != "", Version: cur.Version, Activity: s.Agents.Count(ctx, p.ID),
 		Budget: agentBudgetView{Tokens: cur.Budget, Spent: s.Agents.Spent(ctx, p.ID), Paid: e.Enabled && e.Model != "" && agentes.Paid(e.Provider, e.BaseURL)},
 		Model: agentModelView{Enabled: e.Enabled, ConnectionName: e.ConnName, Chosen: !e.Default, Default: e.Conn != "" && e.Conn == ai.Default,
 			OwnModel: !e.Default && cur.Model.Model != "", Provider: e.Provider, BaseURL: e.BaseURL, Model: e.Model, HasKey: e.Key != "", NoBinary: noClaude(e.Provider)}}
@@ -199,7 +199,7 @@ func (s *Server) agentView(ctx context.Context, p perfiles.Profile, c *req) agen
 		v.Autonomy = &au
 		v.Acts = &agentActsView{Actions: p.Actions}
 		if b, ok := s.Pilot.(pilotBrakes); ok {
-			v.Acts.BrakedSince = b.Braked(ctx, "agente:"+p.ID)
+			v.Acts.BrakedSince = b.Braked(ctx, "agent:"+p.ID)
 		}
 	}
 	if p.MCP && s.AgentTools != nil {
@@ -215,9 +215,9 @@ func (s *Server) agentView(ctx context.Context, p perfiles.Profile, c *req) agen
 
 func (s *Server) agentDetail(ctx context.Context, p perfiles.Profile, c *req) (agentDetailView, error) {
 	cur := s.Agents.Current(p.ID)
-	d := agentDetailView{agentView: s.agentView(ctx, p, c), Criterio: p.Criterio, OriginalCriterio: p.Criterio, Versions: []agentVersionView{}}
-	if cur.Criterio != "" {
-		d.Criterio = cur.Criterio
+	d := agentDetailView{agentView: s.agentView(ctx, p, c), Criteria: p.Criteria, OriginalCriteria: p.Criteria, Versions: []agentVersionView{}}
+	if cur.Criteria != "" {
+		d.Criteria = cur.Criteria
 	}
 	vs, err := s.Agents.Versions(ctx, p.ID)
 	if err != nil {
@@ -225,7 +225,7 @@ func (s *Server) agentDetail(ctx context.Context, p perfiles.Profile, c *req) (a
 	}
 	ai := s.Settings.Get().AI
 	for _, v := range vs {
-		vv := agentVersionView{Version: v.Version, By: v.By, At: v.At, Note: v.Note, Original: v.Criterio == "", Budget: v.Budget}
+		vv := agentVersionView{Version: v.Version, By: v.By, At: v.At, Note: v.Note, Original: v.Criteria == "", Budget: v.Budget}
 		if v.Model != nil {
 			l := modelLabel(ai, v.Model)
 			vv.Model = &l
@@ -255,16 +255,11 @@ func (s *Server) agentErr(w http.ResponseWriter, err error) {
 	}
 }
 
-// agentProfile finds the agent of the path. The ids of before the merge
-// (riesgo, mapa, chat…) are 404 that say where they went.
+// agentProfile finds the agent of the path.
 func agentProfile(w http.ResponseWriter, r *http.Request) (perfiles.Profile, bool) {
 	id := r.PathValue("id")
 	p, ok := perfiles.Get(id)
-	switch {
-	case ok:
-	case perfiles.Renamed[id] != "":
-		writeErr(w, 404, "unknown_agent", fmt.Sprintf("That agent is now part of \"%s\"", perfiles.Renamed[id]))
-	default:
+	if !ok {
 		writeErr(w, 404, "unknown_agent", "No agent has that id")
 	}
 	return p, ok
@@ -346,7 +341,7 @@ func (s *Server) agentsVersion(w http.ResponseWriter, r *http.Request, c *req) {
 		s.agentErr(w, err)
 		return
 	}
-	out := map[string]any{"version": v.Version, "by": v.By, "at": nil, "note": v.Note, "original": v.Criterio == "", "criterio": firstNonEmptyStr(v.Criterio, p.Criterio),
+	out := map[string]any{"version": v.Version, "by": v.By, "at": nil, "note": v.Note, "original": v.Criteria == "", "criteria": firstNonEmptyStr(v.Criteria, p.Criteria),
 		"model": nil, "budget": v.Budget}
 	if n > 0 {
 		out["at"] = v.At
@@ -363,13 +358,13 @@ func (s *Server) agentsVersion(w http.ResponseWriter, r *http.Request, c *req) {
 
 // agentInput is PUT /agents/{id}. Left out: unchanged.
 type agentInput struct {
-	Criterio *string `json:"criterio"`
-	// Original: the criterio goes back to the one in the binary.
+	Criteria *string `json:"criteria"`
+	// Original: the criteria goes back to the one in the binary.
 	Original bool `json:"original"`
 	// Model: null is the default connection; an object, a connection of
 	// Settings › AI and maybe another model on it.
 	Model json.RawMessage `json:"model"`
-	// Autonomy: automatico | propone | nunca, only for an agent that acts.
+	// Autonomy: auto | ask | never, only for an agent that acts.
 	// It is the pilot's policy of its actions: it changes that policy, not
 	// a version of the agent.
 	Autonomy *string `json:"autonomy"`
@@ -386,31 +381,31 @@ type agentModelInput struct {
 // agentState is what a change leaves. autonomy is the policy word for an
 // agent that acts ("" otherwise), kept apart from the version.
 type agentState struct {
-	criterio string
+	criteria string
 	model    *perfiles.Model
 	budget   int
 	autonomy string
-	// setAutonomy: the person chose it (so "automatico" lifts a brake).
+	// setAutonomy: the person chose it (so "auto" lifts a brake).
 	setAutonomy bool
 }
 
 // versionChanged: the change needs a new version of the agent (an
 // autonomy change alone is the pilot's policy).
 func versionChanged(cur perfiles.Version, next agentState) bool {
-	return next.criterio != cur.Criterio || !sameModel(cur.Model, next.model) || next.budget != cur.Budget
+	return next.criteria != cur.Criteria || !sameModel(cur.Model, next.model) || next.budget != cur.Budget
 }
 
 // agentNext is the state a change would leave.
 func (s *Server) agentNext(id string, in agentInput) (agentState, error) {
 	cur := s.Agents.Current(id)
 	p, _ := perfiles.Get(id)
-	st := agentState{criterio: cur.Criterio, model: cur.Model, budget: cur.Budget, autonomy: s.agentAutonomy(p)}
+	st := agentState{criteria: cur.Criteria, model: cur.Model, budget: cur.Budget, autonomy: s.agentAutonomy(p)}
 	switch {
 	case in.Original:
-		st.criterio = ""
-	case in.Criterio != nil:
-		st.criterio = strings.TrimSpace(*in.Criterio)
-		if st.criterio == "" {
+		st.criteria = ""
+	case in.Criteria != nil:
+		st.criteria = strings.TrimSpace(*in.Criteria)
+		if st.criteria == "" {
 			return st, perfiles.ErrInvalid{Msg: "The criterion cannot be empty; to go back to Farranest's, use \"Back to original\""}
 		}
 	}
@@ -455,9 +450,9 @@ func (s *Server) agentNext(id string, in agentInput) (agentState, error) {
 	}
 	au := st.autonomy
 	if au == "" {
-		au = perfiles.Propone
+		au = perfiles.AutonomyAsk
 	}
-	if err := perfiles.Check(st.criterio, au, st.budget); err != nil {
+	if err := perfiles.Check(st.criteria, au, st.budget); err != nil {
 		return st, err
 	}
 	return st, nil
@@ -476,8 +471,8 @@ func joinChanges(parts []string) string {
 func agentChange(ai settings.AI, p perfiles.Profile, cur perfiles.Version, curAu string, next agentState) string {
 	var parts []string
 	switch {
-	case next.criterio == cur.Criterio:
-	case next.criterio == "":
+	case next.criteria == cur.Criteria:
+	case next.criteria == "":
 		parts = append(parts, "original criterion")
 	default:
 		parts = append(parts, "new criterion")
@@ -507,8 +502,8 @@ func (s *Server) agentsUpdate(w http.ResponseWriter, r *http.Request, c *req) {
 	if !decode(w, r, &in) {
 		return
 	}
-	// A key waits for a person whatever it changes: a criterio, a
-	// connection, or the autonomy ("automatico" never without a person).
+	// A key waits for a person whatever it changes: a criteria, a
+	// connection, or the autonomy ("auto" never without a person).
 	needsPerson := c.Key != nil && !c.approved
 	next, err := s.agentNext(p.ID, in)
 	if err != nil {
@@ -559,7 +554,7 @@ func (s *Server) agentsRestore(w http.ResponseWriter, r *http.Request, c *req) {
 		note = fmt.Sprintf("Back to version %d", n)
 	}
 	// A version doesn't carry the autonomy: that is the pilot's policy now.
-	s.agentSave(w, r, c, p, agentState{criterio: v.Criterio, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p)}, note)
+	s.agentSave(w, r, c, p, agentState{criteria: v.Criteria, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p)}, note)
 }
 
 func (s *Server) agentSave(w http.ResponseWriter, r *http.Request, c *req, p perfiles.Profile, next agentState, note string) {
@@ -573,8 +568,8 @@ func (s *Server) agentSave(w http.ResponseWriter, r *http.Request, c *req, p per
 		}
 	}
 	if versionChanged(cur, next) {
-		change := agentChange(s.Settings.Get().AI, p, cur, curAu, agentState{criterio: next.criterio, model: next.model, budget: next.budget, autonomy: curAu})
-		v, err := s.Agents.Save(ctx, p.ID, next.criterio, next.model, cur.Autonomy, next.budget, c.actor(), strings.TrimSpace(note))
+		change := agentChange(s.Settings.Get().AI, p, cur, curAu, agentState{criteria: next.criteria, model: next.model, budget: next.budget, autonomy: curAu})
+		v, err := s.Agents.Save(ctx, p.ID, next.criteria, next.model, cur.Autonomy, next.budget, c.actor(), strings.TrimSpace(note))
 		if err != nil {
 			s.agentErr(w, err)
 			return
@@ -595,7 +590,7 @@ func (s *Server) agentSave(w http.ResponseWriter, r *http.Request, c *req, p per
 }
 
 // setAgentAutonomy writes an agent's autonomy where it lives: the pilot's
-// policy of its actions. "automatico" also lifts its brake.
+// policy of its actions. "auto" also lifts its brake.
 func (s *Server) setAgentAutonomy(ctx context.Context, c *req, p perfiles.Profile, from, to string) error {
 	pol := perfiles.PolicyOf(to)
 	if to != from {
@@ -616,8 +611,8 @@ func (s *Server) setAgentAutonomy(ctx context.Context, c *req, p perfiles.Profil
 			audit.NewUndo("settings.restore", prev))
 		s.Hub.Publish("pilot", map[string]any{"settings": true})
 	}
-	if b, ok := s.Pilot.(pilotBrakes); ok && to == perfiles.Automatico {
-		b.Release(ctx, "agente:"+p.ID, c.actor())
+	if b, ok := s.Pilot.(pilotBrakes); ok && to == perfiles.AutonomyAuto {
+		b.Release(ctx, "agent:"+p.ID, c.actor())
 	}
 	return nil
 }
@@ -656,7 +651,7 @@ func (s *Server) requestedAgent(ctx context.Context, op string, r *http.Request,
 		}
 		var in struct{ Note string }
 		json.Unmarshal(body, &in)
-		return p, agentState{criterio: v.Criterio, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p)}, firstNonEmptyStr(in.Note, fmt.Sprintf("Back to version %d", n)), true
+		return p, agentState{criteria: v.Criteria, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p)}, firstNonEmptyStr(in.Note, fmt.Sprintf("Back to version %d", n)), true
 	}
 	return p, next, "", false
 }
@@ -673,7 +668,7 @@ func (s *Server) describeAgent(ctx context.Context, op string, r *http.Request, 
 	return fmt.Sprintf("change %s", change)
 }
 
-// agentApprovalDetail is the model and autonomy change and the criterio as
+// agentApprovalDetail is the model and autonomy change and the criteria as
 // a diff against the current one.
 func (s *Server) agentApprovalDetail(ctx context.Context, op string, r *http.Request, body []byte) string {
 	p, next, note, ok := s.requestedAgent(ctx, op, r, body)
@@ -692,6 +687,6 @@ func (s *Server) agentApprovalDetail(ctx context.Context, op string, r *http.Req
 	}
 	fmt.Fprintf(&b, "Budget: %s → %s\n", budgetLabel(cur.Budget), budgetLabel(next.budget))
 	b.WriteString("Criterion:\n")
-	b.WriteString(LineDiff(firstNonEmptyStr(cur.Criterio, p.Criterio), firstNonEmptyStr(next.criterio, p.Criterio)))
+	b.WriteString(LineDiff(firstNonEmptyStr(cur.Criteria, p.Criteria), firstNonEmptyStr(next.criteria, p.Criteria)))
 	return b.String()
 }

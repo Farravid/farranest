@@ -38,7 +38,7 @@ func init() {
 		"Answers in the chat and proposes actions with the tools.":                            "Contesta en el chat y propone acciones con las herramientas.",
 		"Answers in the chat. Anything that changes something is a card the person confirms.": "Respuestas en el chat. Lo que cambia algo es una tarjeta que la persona confirma.",
 		"Assistant": "Asistente",
-		"Autonomy must be \"automatico\", \"propone\" or \"nunca\"": "La autonomía debe ser «automatico», «propone» o «nunca»",
+		"Autonomy must be \"auto\", \"ask\" or \"never\"": "La autonomía debe ser «auto», «ask» o «never»",
 		"Before updating": "Antes de actualizar",
 		"Cancelled":       "Cancelado",
 		"Check":           "Comprobación",
