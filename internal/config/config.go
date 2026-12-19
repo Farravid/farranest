@@ -74,7 +74,7 @@ func boolean(v string, def bool) bool {
 }
 
 func Load() (*Config, error) {
-	c := &Config{Addr: "127.0.0.1:8080", DataDir: "/data", DockerHost: "tcp://socket-proxy:2375", DockerOpsHost: "tcp://socket-proxy-ops:2375", DockerPruneHost: "tcp://socket-proxy-prune:2375", DockerUpdaterHost: "tcp://socket-proxy-updater:2375", AgentSocket: "/run/farranest/agent.sock", ScannerSocket: "/run/farranest/scanner.sock", AgentDist: "/usr/local/share/farranest/agents", CookieSecure: true}
+	c := &Config{Addr: "127.0.0.1:8080", DataDir: "/data", DockerHost: "tcp://socket-proxy:2375", DockerOpsHost: "tcp://socket-proxy-ops:2375", DockerPruneHost: "tcp://socket-proxy-prune:2375", DockerUpdaterHost: "tcp://socket-proxy-updater:2375", AgentSocket: "/run/farranest/agent.sock", ScannerSocket: "/run/farranest-scanner/scanner.sock", AgentDist: "/usr/local/share/farranest/agents", CookieSecure: true}
 	vals := map[string]*string{}
 	set := map[string]bool{}
 	for _, n := range []string{"FARRANEST_ADDR", "FARRANEST_DATA_DIR", "FARRANEST_SECRET_KEY", "FARRANEST_DEMO", "FARRANEST_DOCKER_HOST", "FARRANEST_COOKIE_SECURE", "FARRANEST_TRUSTED_PROXIES", "FARRANEST_LOG_LEVEL",

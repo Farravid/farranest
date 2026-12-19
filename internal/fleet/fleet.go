@@ -68,8 +68,9 @@ type Fleet struct {
 	restarts uptime.RestartTracker
 	now      func() time.Time
 	// refusedUID may not use the local agent socket: 0, root. The native
-	// agent never runs as root, and farranest-scanner (root without capabilities)
-	// shares /run/farranest and could otherwise present itself as this host.
+	// agent never runs as root, and farranest-scanner runs as root (without
+	// capabilities): even with access to the socket it could not present
+	// itself as this host.
 	refusedUID int
 	// hostPower is what HostPower answers, renewed by refreshStatuses.
 	hostPower atomic.Pointer[map[int64]string]

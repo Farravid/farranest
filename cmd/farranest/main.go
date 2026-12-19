@@ -252,9 +252,9 @@ func serve() error {
 			return fmt.Errorf("demo machines: %w", err)
 		}
 	}
-	if err := fl.ListenUnix(ctx, cfg.AgentSocket); err != nil {
-		log.Warn("local agent socket not available; this host's agent will have to connect through /api/v1/agent/ws", "path", cfg.AgentSocket, "err", err)
-	}
+	listenRetry(ctx, log, "local agent", cfg.AgentSocket,
+		"This host's agent pairs through it once sudo sh deploy/agent/install.sh --local has set up its folder; agents on other machines are not affected.",
+		func() error { return fl.ListenUnix(ctx, cfg.AgentSocket) }, time.Second, 30*time.Second)
 	out.AddSource(engine.Destinations)
 
 	disc := &discovery.Runner{DB: st.DB, Hub: hub, Settings: set, Docker: docker, Out: out, Log: log, Demo: cfg.Demo,
@@ -314,8 +314,10 @@ func serve() error {
 	}
 	if cfg.Demo {
 		demo.RunNetwork(ctx, netw)
-	} else if err := netw.ListenUnix(ctx, cfg.ScannerSocket); err != nil {
-		log.Warn("farranest-scanner socket not available: the network will not be updated", "path", cfg.ScannerSocket, "err", err)
+	} else {
+		listenRetry(ctx, log, "farranest-scanner", cfg.ScannerSocket,
+			"Its folder must be writable by user 65532: the compose file's farranest-scanner volume is.",
+			func() error { return netw.ListenUnix(ctx, cfg.ScannerSocket) }, time.Second, 30*time.Second)
 	}
 	srv.Network = netw
 

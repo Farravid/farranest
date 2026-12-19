@@ -113,3 +113,15 @@ files:
 		t.Logf("%d Spanish texts outside the catalog", found)
 	}
 }
+
+// The catalog goes English → Spanish: a key that reads as Spanish is an entry
+// written the wrong way round, and the English text the code emits stays
+// untranslated.
+func TestCatalogKeysAreEnglish(t *testing.T) {
+	quotedIdent := regexp.MustCompile(`"[a-z0-9_:/.-]*"`) // runbook ids such as "reiniciar"
+	for k := range es {
+		if spanish(quotedIdent.ReplaceAllString(k, "")) {
+			t.Errorf("catalog key looks Spanish (entry the wrong way round?): %q", k)
+		}
+	}
+}

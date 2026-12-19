@@ -87,8 +87,14 @@ elif [ -z "$BINARY" ]; then
     *) BASE="https://github.com/$REPO/releases/download/v$VERSION" ;;
   esac
   echo "Downloading $BASE/$FILE"
-  { curl -fsSL "$BASE/$FILE" -o "$TMP/$FILE" && curl -fsSL "$BASE/checksums.txt" -o "$TMP/checksums.txt"; } ||
+  if ! { curl -fsSL "$BASE/$FILE" -o "$TMP/$FILE" && curl -fsSL "$BASE/checksums.txt" -o "$TMP/checksums.txt"; }; then
+    # --from-hub needs --hub, which --local does not take: on the hub's own
+    # host the agent comes out of the hub's image.
+    [ "$LOCAL" -eq 1 ] && [ -z "$HUB" ] && fail "could not download the release. Use the agent inside your hub's image; from the folder of docker-compose.yml:
+  docker compose cp farranest:/usr/local/share/farranest/agents/$FILE ./farranest-agent
+  sudo sh deploy/agent/install.sh --local --binary ./farranest-agent"
     fail "could not download the release; use --from-hub or --binary"
+  fi
   # checksums.txt is signed with cosign (keyless); README explains how to verify it.
   (cd "$TMP" && grep "  $FILE\$" checksums.txt | sha256sum -c --status -) || fail "SHA-256 of $FILE does not match checksums.txt"
   BINARY="$TMP/$FILE"

@@ -1,10 +1,11 @@
 import { AlertTriangle, ArrowRight, Check, Info, KeyRound, Send } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError, setCsrf } from '../api/client'
 import type { Bootstrap, DiscoveryProvider, User } from '../api/types'
 import { Field, Segmented } from '../components/ui'
 import { useI18n, type Lang } from '../i18n'
 import { FarranestMark } from '../lib/icons'
+import { resumeStep, setupStepKey, type SetupStep } from '../lib/setupStep'
 import { ConnectionForm } from './AiConnections'
 
 function AuthFrame({ children, wide }: { children: ReactNode; wide?: boolean }) {
@@ -111,18 +112,34 @@ function strength(pw: string) {
   return pw.length < 10 ? Math.min(s, 1) : s
 }
 
-type Step = 'admin' | 'docker' | 'ntfy' | 'ai' | 'done'
+type Step = SetupStep
 const STEPS: Step[] = ['admin', 'docker', 'ntfy', 'ai']
 
 export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: (u?: User) => void }) {
   const { t, lang, setLang } = useI18n()
-  const [step, setStep] = useState<Step>(startAt)
+  const [step, setStep] = useState<Step>(() => resumeStep(startAt, localStorage.getItem(setupStepKey)))
   const [user, setUser] = useState<User | undefined>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [admin, setAdmin] = useState({ username: 'admin', password: '', confirm: '' })
   const [docker, setDocker] = useState({ endpoint: 'tcp://socket-proxy:2375', result: null as DiscoveryProvider | null })
   const [ntfy, setNtfy] = useState({ server: 'https://ntfy.sh', topic: '', token: '', tested: false })
+
+  useEffect(() => {
+    if (step !== 'admin') localStorage.setItem(setupStepKey, step)
+  }, [step])
+  // Back on the Docker step after a reload: a connection already tested
+  // still counts, so Continue does not wait for another test.
+  useEffect(() => {
+    if (step !== 'docker' || startAt === 'admin') return
+    api
+      .get<DiscoveryProvider[]>('/discovery/providers')
+      .then((list) => {
+        const p = list.find((x) => x.kind === 'docker')
+        if (p?.enabled && p.status === 'ok') setDocker((d) => (d.result ? d : { endpoint: p.endpoint, result: p }))
+      })
+      .catch(() => {})
+  }, [step, startAt])
 
   const idx = STEPS.indexOf(step)
   const next = () => {
@@ -180,6 +197,7 @@ export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: (u?: Use
   const finish = () =>
     run(async () => {
       await api.post('/setup/complete')
+      localStorage.removeItem(setupStepKey)
       onFinish(user)
     })
 
@@ -254,7 +272,7 @@ export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: (u?: Use
             (docker.result.status === 'ok' ? (
               <div className="callout">
                 <Check />
-                <span>{t('setup.dockerOk', { n: docker.result.found })}</span>
+                <span>{docker.result.found > 0 ? t('setup.dockerOk', { n: docker.result.found }) : t('setup.dockerNone')}</span>
               </div>
             ) : (
               <ErrorCallout>{docker.result.error ?? t('setup.dockerFail')}</ErrorCallout>

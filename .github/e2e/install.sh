@@ -65,6 +65,20 @@ if [ "$status" != up ]; then
 fi
 echo "agent enrolled and up"
 
+# farranest-scanner reaches the hub through its own volume from the first
+# start, with nothing else installed.
+for _ in $(seq 45); do
+  $COMPOSE logs farranest 2>&1 | grep -q "farranest-scanner connected" && break
+  sleep 2
+done
+if ! $COMPOSE logs farranest 2>&1 | grep -q "farranest-scanner connected"; then
+  echo "farranest-scanner did not connect" >&2
+  $COMPOSE logs farranest-scanner | tail -20 >&2
+  $COMPOSE logs farranest | tail -50 >&2
+  exit 1
+fi
+echo "scanner connected"
+
 if [ "$PROXY" != none ]; then
   export API JAR CSRF="$csrf"
   if ! ".github/e2e/proxy/$PROXY.sh" check; then

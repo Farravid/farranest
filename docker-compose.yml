@@ -30,8 +30,8 @@ services:
       # FARRANEST_DOCKER_UPDATER_HOST: tcp://socket-proxy-updater:2375
       # Socket through which this host's native agent pairs by itself.
       FARRANEST_AGENT_SOCKET: /run/farranest/agent.sock
-      # farranest-scanner connects here (shared folder /run/farranest).
-      FARRANEST_SCANNER_SOCKET: /run/farranest/scanner.sock
+      # farranest-scanner connects here (volume farranest-scanner, below).
+      FARRANEST_SCANNER_SOCKET: /run/farranest-scanner/scanner.sock
       # Your time zone, for maintenance windows, schedules and summaries.
       TZ: Etc/UTC
       # Behind a reverse proxy: its IP or network, to read the client's real IP.
@@ -66,7 +66,9 @@ services:
       # deploy/agent/install.sh --local sets it up with owner 65532 (this
       # container) and group farranest-agent, mode 2770: only Farranest and the
       # agent can open the socket. Whoever opens it is treated as "this host".
+      # Until then Docker creates it owned by root and Farranest keeps retrying.
       - /run/farranest:/run/farranest
+      - farranest-scanner:/run/farranest-scanner
     # Loopback only: your HTTPS proxy comes in through the Docker network (farranest:8080)
     # or, if it runs on the host, through 127.0.0.1:8080. Opening it to the LAN leaves the
     # first-run page and the login without HTTPS within anyone's reach.
@@ -205,7 +207,7 @@ services:
   # capabilities (setcap) do not reliably survive the image's layers;
   # with cap_drop ALL + NET_RAW and no-new-privileges, that root has
   # no other power. No docker.sock, no database, no volumes
-  # except /run/farranest, where it talks to the hub over an encrypted socket.
+  # except farranest-scanner, where it talks to the hub over an encrypted socket.
   farranest-scanner:
     image: ghcr.io/farravid/farranest-scanner:latest
     build:
@@ -219,9 +221,9 @@ services:
     cap_add: [NET_RAW]
     security_opt: ["no-new-privileges:true"]
     environment:
-      FARRANEST_SCANNER_SOCKET: /run/farranest/scanner.sock
+      FARRANEST_SCANNER_SOCKET: /run/farranest-scanner/scanner.sock
     volumes:
-      - /run/farranest:/run/farranest
+      - farranest-scanner:/run/farranest-scanner
 
   # farranest-agent in a container. On the host that runs Farranest, install the
   # agent natively instead (sudo sh deploy/agent/install.sh --local): that way it
@@ -262,6 +264,15 @@ networks:
 volumes:
   farranest-data:
   farranest-agent-state:
+  # The scanner's socket, shared only by Farranest and farranest-scanner: a
+  # tmpfs owned by Farranest (65532) with group root (the scanner, root
+  # without capabilities), set from the first start. setgid hands the group
+  # to the socket.
+  farranest-scanner:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=65532,gid=0,mode=2770,size=1m
 
 secrets:
   farranest_secret_key:
