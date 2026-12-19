@@ -28,14 +28,35 @@ type ToolCall struct {
 
 // Msg is one message of the conversation as the model sees it.
 type Msg struct {
-	Role  string // user | assistant | tool
-	Text  string
-	Calls []ToolCall // assistant
+	Role string // user | assistant | tool
+	Text string
+	// Images go with a user message (a screenshot to review).
+	Images []Image
+	Calls  []ToolCall // assistant
 	// Tool results.
 	CallID string
 	Name   string
 	// Tokens the server says this answer took (0: it didn't say).
 	InTokens, OutTokens int
+}
+
+// Image is one picture for the model: Mime is "image/png", "image/jpeg"…
+type Image struct {
+	Mime string
+	Data []byte
+}
+
+// ErrNoImages: the model or its server does not take images. The caller
+// can ask again without them.
+var ErrNoImages = errors.New("The AI model does not accept images")
+
+func hasImages(msgs []Msg) bool {
+	for _, m := range msgs {
+		if len(m.Images) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 type ToolDef struct {
@@ -111,7 +132,13 @@ type Usage struct{ In, Out int }
 // temperature 0: it is for decisions (is this update safe?), which must
 // not change from one call to the next.
 func Complete(ctx context.Context, p Provider, system, user string, maxTokens int) (string, Usage, error) {
-	m, err := p.Stream(ctx, Request{System: system, Messages: []Msg{{Role: "user", Text: user}}, MaxTokens: maxTokens, Temperature: Zero()}, nil)
+	return CompleteImages(ctx, p, system, user, nil, maxTokens)
+}
+
+// CompleteImages is Complete with images in the user message. A model that
+// does not take them fails with ErrNoImages.
+func CompleteImages(ctx context.Context, p Provider, system, user string, images []Image, maxTokens int) (string, Usage, error) {
+	m, err := p.Stream(ctx, Request{System: system, Messages: []Msg{{Role: "user", Text: user, Images: images}}, MaxTokens: maxTokens, Temperature: Zero()}, nil)
 	u := Usage{m.InTokens, m.OutTokens}
 	if err != nil {
 		return "", u, err
@@ -151,9 +178,49 @@ func postStream(ctx context.Context, c *http.Client, url string, headers map[str
 		if len(snippet) > 300 {
 			snippet = snippet[:300]
 		}
-		return nil, fmt.Errorf("The AI answered HTTP %d: %s", resp.StatusCode, snippet)
+		return nil, &httpError{resp.StatusCode, snippet}
 	}
 	return resp, nil
+}
+
+type httpError struct {
+	status int
+	body   string
+}
+
+func (e *httpError) Error() string {
+	return fmt.Sprintf("The AI answered HTTP %d: %s", e.status, e.body)
+}
+
+// imageRefusal turns a server's refusal of the request's images into
+// ErrNoImages. Only when the request had images, the server said no with a
+// client error (or llama.cpp's 500), and its words name images and refuse
+// them: any other failure stays as it was.
+func imageRefusal(err error, r Request) error {
+	var he *httpError
+	if !hasImages(r.Messages) || !errors.As(err, &he) {
+		return err
+	}
+	switch he.status {
+	case 400, 404, 415, 422, 500:
+	default:
+		return err
+	}
+	b := strings.ToLower(he.body)
+	media := false
+	for _, w := range []string{"image", "vision", "multimodal", "multi-modal"} {
+		media = media || strings.Contains(b, w)
+	}
+	if !media {
+		return err
+	}
+	for _, w := range []string{"not support", "doesn't support", "does not support", "unsupported", "only supported",
+		"not a multimodal", "no endpoints found", "not enabled", "missing data required for image"} {
+		if strings.Contains(b, w) {
+			return fmt.Errorf("%w (%s)", ErrNoImages, err)
+		}
+	}
+	return err
 }
 
 // sseData calls fn with the payload of every `data:` line.

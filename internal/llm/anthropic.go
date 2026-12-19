@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -35,7 +36,12 @@ func anthropicMessages(msgs []Msg) []aMsg {
 	for _, m := range msgs {
 		switch m.Role {
 		case "user":
-			add("user", map[string]any{"type": "text", "text": m.Text})
+			var blocks []map[string]any
+			for _, im := range m.Images {
+				blocks = append(blocks, map[string]any{"type": "image", "source": map[string]any{
+					"type": "base64", "media_type": im.Mime, "data": base64.StdEncoding.EncodeToString(im.Data)}})
+			}
+			add("user", append(blocks, map[string]any{"type": "text", "text": m.Text})...)
 		case "assistant":
 			var blocks []map[string]any
 			if m.Text != "" {
@@ -78,7 +84,7 @@ func (a *anthropic) Stream(ctx context.Context, r Request, onText func(string)) 
 	}
 	resp, err := postStream(ctx, a.c, base+"/v1/messages", map[string]string{"x-api-key": a.cfg.Key, "anthropic-version": "2023-06-01"}, body)
 	if err != nil {
-		return Msg{}, err
+		return Msg{}, imageRefusal(err, r)
 	}
 	defer resp.Body.Close()
 	return parseAnthropic(resp.Body, onText)

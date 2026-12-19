@@ -145,6 +145,7 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	system := r.Store.System(c.Agent, c.Mode)
 	var out string
 	var lp *loop
+	imagesNote := ""
 	cfg.Usage = act.Paid
 	prov, err := r.provider(cfg, timeout)
 	switch {
@@ -153,6 +154,14 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 		lp = r.newLoop(p, mode, c, prov)
 		out, err = lp.run(cctx, system, c.User, max)
 		act.Tools, act.Tokens = lp.uses, lp.tokens
+	case len(c.Images) > 0:
+		var u llm.Usage
+		out, u, err = llm.CompleteImages(cctx, prov, system, c.User, c.Images, max)
+		if errors.Is(err, llm.ErrNoImages) {
+			imagesNote = "images not supported: reviewed without them"
+			out, u, err = llm.Complete(cctx, prov, system, c.User, max)
+		}
+		act.Tokens = u.In + u.Out
 	default:
 		var u llm.Usage
 		out, u, err = llm.Complete(cctx, prov, system, c.User, max)
@@ -166,7 +175,7 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	default:
 		act.Verdict = "Answered"
 	}
-	rep := perfiles.Reply{Text: out, Model: cfg.Model}
+	rep := perfiles.Reply{Text: out, Model: cfg.Model, Tokens: act.Tokens}
 	if err != nil {
 		act.Error = err.Error()
 		if c.Fallback != nil {
@@ -179,6 +188,12 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 		act.Action, act.ActionID = rep.Action, rep.ActionID
 	}
 	act.Input, act.Output = c.User, out
+	if n := len(c.Images); n > 0 {
+		act.Input += fmt.Sprintf(" (+%d images)", n)
+	}
+	if imagesNote != "" {
+		act.Verdict = strings.TrimPrefix(act.Verdict+" · "+imagesNote, " · ")
+	}
 	if lp != nil {
 		act.Steps = lp.steps
 	}
