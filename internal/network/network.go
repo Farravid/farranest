@@ -46,9 +46,12 @@ type Service struct {
 	// presence alerts wait while one is open.
 	InMaintenance func(time.Time) bool
 
-	mu      sync.Mutex
-	scanner *scannerConn
-	status  scannerState
+	// ingestMu: one sweep at a time, so two crossing sweeps (a «scan now» and
+	// the scheduled one) cannot both record the same departure or alert.
+	ingestMu sync.Mutex
+	mu       sync.Mutex
+	scanner  *scannerConn
+	status   scannerState
 }
 
 func (s *Service) now() time.Time {
@@ -151,6 +154,8 @@ const (
 // Ingest stores one complete sweep. The first one after install sets the
 // baseline (everything known); after that a new MAC is unknown and alerts once.
 func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
+	s.ingestMu.Lock()
+	defer s.ingestMu.Unlock()
 	now := s.now()
 	var seq int64
 	kvGet(ctx, s.DB, kvSeq, &seq)
@@ -215,9 +220,8 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 	for _, d := range fresh {
 		s.unknownAppeared(ctx, d, cfg)
 	}
-	// An empty sweep is the scanner failing, not every device leaving.
-	if len(res.Devices) > 0 {
-		if err := s.presence(ctx, seq, cfg); err != nil {
+	if frozen, ok := s.holdUnswept(ctx, seq, res); ok {
+		if err := s.presence(ctx, seq, cfg, frozen); err != nil {
 			s.logf("network: presence", "err", err)
 		}
 	}

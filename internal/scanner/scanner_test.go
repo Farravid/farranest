@@ -184,6 +184,24 @@ func TestMerge(t *testing.T) {
 	}
 }
 
+// A MAC answering ARP on several addresses (a router with aliases, a host
+// with two IPs) gets the same one every sweep, whatever the map order.
+func TestMergeSeveralIPsIsDeterministic(t *testing.T) {
+	for i := 0; i < 50; i++ {
+		o := NewObservations()
+		for _, ip := range []string{"192.0.2.40", "192.0.2.9", "192.0.2.200", "192.0.2.17"} {
+			o.ARP[ip] = Hit{MAC: "b8:27:eb:12:34:56"}
+		}
+		o.Neighbors["192.0.2.3"] = "b8:27:eb:12:34:56" // lower, but ARP wins
+		o.Neighbors["192.0.2.90"] = "da:a1:19:00:00:01"
+		o.Neighbors["192.0.2.60"] = "da:a1:19:00:00:01"
+		devs, _ := Merge(o)
+		if len(devs) != 2 || devs[0].IP != "192.0.2.9" || devs[1].IP != "192.0.2.60" {
+			t.Fatalf("lowest address, every time: %+v", devs)
+		}
+	}
+}
+
 func TestParseProcARP(t *testing.T) {
 	in := `IP address       HW type     Flags       HW address            Mask     Device
 192.168.1.1      0x1         0x2         aa:bb:cc:dd:ee:01     *        enp1s0

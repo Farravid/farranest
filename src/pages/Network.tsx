@@ -400,13 +400,16 @@ export function DeviceDetail({ id }: { id: string }) {
               </div>
               <Switch checked={form.muted} disabled={!isAdmin} onChange={(v) => setForm({ ...form, muted: v })} label={t('device.mutedLabel')} />
             </div>
-            <div className="setting-row">
-              <div className="setting-row__text">
-                <strong>{t('device.watchLabel')}</strong>
-                <span>{t('device.watchHint', { n: netSet.data?.awayMinutes ?? 30 })}</span>
+            {/* A random MAC changes when the phone forgets the Wi-Fi: watching it would report a departure that never happened. */}
+            {d.known && !d.random && (
+              <div className="setting-row">
+                <div className="setting-row__text">
+                  <strong>{t('device.watchLabel')}</strong>
+                  <span>{t('device.watchHint', { n: netSet.data?.awayMinutes ?? 30 })}</span>
+                </div>
+                <Switch checked={form.watch} disabled={!isAdmin || form.muted} onChange={(v) => setForm({ ...form, watch: v })} label={t('device.watchLabel')} />
               </div>
-              <Switch checked={form.watch} disabled={!isAdmin || form.muted} onChange={(v) => setForm({ ...form, watch: v })} label={t('device.watchLabel')} />
-            </div>
+            )}
             {isAdmin && (
               <div className="panel__foot row" style={{ justifyContent: 'flex-end' }}>
                 <button className={dirty ? 'btn btn--primary' : 'btn'} disabled={busy || !dirty} aria-busy={busy}>

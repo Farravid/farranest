@@ -48,7 +48,9 @@ The body is signed: check the `X-Farranest-Signature: sha256=...` header against
 
 On a known device's page under *Infrastructure → Network*, turn on *Watch its presence*. A device counts as gone once it has missed two network sweeps, but the alert only goes out after it has been gone for 30 minutes, so a phone that drops off the Wi-Fi for a moment stays quiet. Change that wait under *Settings → Network scanner → Watched devices* (5 to 1440 minutes). When the device comes back, a second alert says how long it was away. A return only alerts if its absence did.
 
-While a maintenance window that covers every monitor is open, these alerts wait: a device still gone when the window closes alerts then. A muted device never alerts. A sweep that finds nothing at all is taken as a scanner fault, not as every device leaving.
+While a maintenance window that covers every monitor is open, both alerts wait: a device still gone when the window closes alerts then, and a return during the window is announced when it closes. A muted device never alerts. If a sweep fails on a subnet (the scanner reports an ARP or ping error), the devices of that subnet are left as they were until a sweep there works; a sweep that finds nothing at all is taken as a scanner fault, not as every device leaving.
+
+Watching is only offered for known devices with a factory MAC. A phone with a random MAC may change it when it forgets your Wi-Fi, which would look like a departure that never happened.
 
 The device's page shows a timeline over the last day, week or month: when it was present, when it was away and when its IP changed. Farranest keeps 90 days of that history and deletes older rows.
 

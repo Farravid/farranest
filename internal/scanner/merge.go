@@ -38,7 +38,7 @@ func normMAC(s string) string {
 }
 
 // Merge turns observations into one ScanDevice per MAC. A MAC seen at several
-// IPs keeps the one that answered ARP. Hosts that only answered ping (a routed
+// IPs keeps the lowest of those that answered ARP. Hosts that only answered ping (a routed
 // subnet, no MAC visible) can't be identified and are counted in noMAC.
 func Merge(o *Observations) (devs []agentproto.ScanDevice, noMAC int) {
 	type acc struct {
@@ -57,8 +57,14 @@ func Merge(o *Observations) (devs []agentproto.ScanDevice, noMAC int) {
 			a = &acc{dev: agentproto.ScanDevice{MAC: mac, IP: ip}, via: map[string]bool{}}
 			byMAC[mac] = a
 		}
-		if via == "arp" && !a.viaARP {
+		// Maps come in random order: of several addresses take the lowest, so
+		// the IP does not flip between sweeps (each flip is an IP change in
+		// the device's history).
+		switch {
+		case via == "arp" && (!a.viaARP || ipLess(ip, a.dev.IP)):
 			a.dev.IP, a.viaARP = ip, true
+		case via != "arp" && !a.viaARP && ipLess(ip, a.dev.IP):
+			a.dev.IP = ip
 		}
 		a.via[via] = true
 		return a
