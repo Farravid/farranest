@@ -239,6 +239,7 @@ func serve() error {
 	docker := dockerapi.New(set.Get().Docker.Endpoint)
 	set.OnChange(func(a settings.All) { docker.SetEndpoint(a.Docker.Endpoint) })
 	disp := notify.NewDispatcher(set, out, cfg.Demo, log)
+	disp.Store = st
 	auditLog := audit.New(st.DB, hub)
 	authMgr := auth.NewManager(st.DB, box, cfg.CookieSecure, cfg.SecretKey)
 

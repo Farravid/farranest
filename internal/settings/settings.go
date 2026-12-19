@@ -199,7 +199,48 @@ type Notifications struct {
 	Webhook   Webhook        `json:"webhook"`
 	Heartbeat Heartbeat      `json:"heartbeat"`
 	Shoutrrr  []ShoutrrrConf `json:"shoutrrr,omitempty"`
+	Quiet     QuietHours     `json:"quietHours"`
+	// MaintenanceNotices: a notice when a planned maintenance window starts
+	// and ends (on by default).
+	MaintenanceNotices bool `json:"maintenanceNotices"`
 }
+
+// QuietHours is a daily span, in General.Timezone, when only critical
+// notices reach people; the rest go out as one summary when it ends.
+type QuietHours struct {
+	Enabled bool   `json:"enabled"`
+	From    string `json:"from"` // "22:00"
+	To      string `json:"to"`   // "07:00"; earlier than From = it crosses midnight
+}
+
+// Active reports whether t falls inside the quiet hours.
+func (q QuietHours) Active(t time.Time, tz string) bool {
+	from, ok1 := clockMinutes(q.From)
+	to, ok2 := clockMinutes(q.To)
+	if !q.Enabled || !ok1 || !ok2 || from == to {
+		return false
+	}
+	if loc, err := time.LoadLocation(tz); err == nil {
+		t = t.In(loc)
+	}
+	m := t.Hour()*60 + t.Minute()
+	if from < to {
+		return m >= from && m < to
+	}
+	return m >= from || m < to
+}
+
+// clockMinutes reads "HH:MM" as minutes after midnight.
+func clockMinutes(s string) (int, bool) {
+	t, err := time.Parse("15:04", s)
+	if err != nil {
+		return 0, false
+	}
+	return t.Hour()*60 + t.Minute(), true
+}
+
+// ValidClock accepts "HH:MM".
+func ValidClock(s string) bool { _, ok := clockMinutes(s); return ok }
 
 type ProviderConf struct {
 	Enabled  bool   `json:"enabled"`
@@ -415,7 +456,7 @@ func Defaults(dockerHost string) All {
 		AI:            AI{Conns: []AIConn{}},
 		Auth:          Auth{Proxy: Proxy{Header: "Remote-User"}},
 		Docker:        Docker{Endpoint: dockerHost},
-		Notifications: Notifications{Ntfy: Ntfy{Server: "https://ntfy.sh"}, Webhook: Webhook{IncludeLogs: true, LogLines: 30}, Heartbeat: Heartbeat{Interval: 60}},
+		Notifications: Notifications{Ntfy: Ntfy{Server: "https://ntfy.sh"}, Webhook: Webhook{IncludeLogs: true, LogLines: 30}, Heartbeat: Heartbeat{Interval: 60}, Quiet: QuietHours{From: "22:00", To: "07:00"}, MaintenanceNotices: true},
 		Network:       Network{Subnets: []string{}, Interval: 300, AlertUnknown: true, AlertRandom: true, AwayMinutes: 30},
 		Updates:       DefaultUpdates(),
 		Pilot:         DefaultPilot(),

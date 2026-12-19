@@ -502,7 +502,7 @@ func (f *Fleet) ContainerAction(ctx context.Context, id, action, actor string) (
 	var window int64
 	if len(mons) > 0 {
 		w := uptime.Window{Name: windowName(action, t.name),
-			MonitorIDs: mons, StartsAt: now, EndsAt: now.Add(3 * time.Minute), Reason: fmt.Sprintf("Action by %s", actor), CreatedBy: actor}
+			MonitorIDs: mons, StartsAt: now, EndsAt: now.Add(3 * time.Minute), Reason: fmt.Sprintf("Action by %s", actor), CreatedBy: actor, Quiet: true}
 		if action == "stop" {
 			w.EndsAt = now.Add(7 * 24 * time.Hour)
 		}

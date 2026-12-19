@@ -193,6 +193,8 @@ func (s *Server) alertBody(event string, d *alertDetail) map[string]any {
 		"durationSeconds": int(end.Sub(in.StartedAt).Seconds()),
 		"service":         d.Service,
 		"monitor":         d.Monitor,
+		"ackedAt":         in.AckedAt,
+		"silencedUntil":   in.SilencedUntil,
 		"summary":         in.Message,
 		"lastChecks":      d.LastChecks,
 		"logTail":         logTail,

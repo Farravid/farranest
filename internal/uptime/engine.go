@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	mrand "math/rand/v2"
 	"slices"
 	"sort"
@@ -68,6 +69,11 @@ type Incident struct {
 	// EndReason is set when Farranest closed the incident because the monitor
 	// stopped being watched, not because the service recovered.
 	EndReason string `json:"endReason,omitempty"`
+	// AckedAt: a person acknowledged it; people get no more notices about it
+	// until it resolves. SilencedUntil: the same, until that time.
+	AckedAt       *time.Time `json:"ackedAt"`
+	AckedBy       string     `json:"ackedBy,omitempty"`
+	SilencedUntil *time.Time `json:"silencedUntil"`
 }
 
 type runner struct {
@@ -103,6 +109,12 @@ type Engine struct {
 	ctx     context.Context
 	mons    map[int64]*runner
 	windows []Window
+	// announceMu serializes announceWindows, kv write included. announced:
+	// planned windows open at the last look, by occurrence (nil until read
+	// from kv); announceUnsaved: kv is behind it.
+	announceMu      sync.Mutex
+	announced       map[string]string
+	announceUnsaved bool
 
 	selfDown      bool
 	selfDownSince time.Time
@@ -143,6 +155,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	e.DB.ExecContext(ctx, `UPDATE incidents SET ended_at=?, end_reason=? WHERE ended_at IS NULL AND monitor_id IN (SELECT id FROM monitors WHERE deleted_at IS NOT NULL)`,
 		time.Now().UnixMilli(), reasonDeleted)
 	go e.compactLoop(ctx)
+	go e.announceLoop(ctx)
 	return nil
 }
 
@@ -513,12 +526,16 @@ func (e *Engine) runEffectLocked(ctx context.Context, r *runner, ef Effect, at t
 			}
 			return
 		}
-		// Down → degraded closes one incident and opens the next in the same
-		// step: the new one inherits what people were told, so the final
-		// recovery still reaches the channels that got the outage.
-		res, err := e.DB.ExecContext(ctx, `INSERT INTO incidents(monitor_id,status,started_at,cause,kind,message,notified,suppressed_by,notified_severity)
-			VALUES(?,?,?,?,?,?,?,?,coalesce((SELECT notified_severity FROM incidents WHERE id=? AND ended_at=?),''))`,
-			id, string(ef.Status), at.UnixMilli(), ef.Cause, kind, ef.Message, ef.Notified, sup, r.closedIncident, at.UnixMilli())
+		// A bad → bad change (down ↔ degraded) closes one incident and opens
+		// the next in the same step: the new one inherits what people were
+		// told, so the final recovery still reaches the channels that got the
+		// outage. An acknowledgement or silence carries over only when the
+		// monitor did not get worse: degraded → down must sound again.
+		res, err := e.DB.ExecContext(ctx, `INSERT INTO incidents(monitor_id,status,started_at,cause,kind,message,notified,suppressed_by,notified_severity,acked_at,acked_by,silenced_until)
+			SELECT ?,?,?,?,?,?,?,?,coalesce(p.notified_severity,''),m.acked_at,coalesce(m.acked_by,''),m.silenced_until
+			FROM (SELECT 1) LEFT JOIN incidents p ON p.id=? AND p.ended_at=?
+			LEFT JOIN incidents m ON m.id=p.id AND (?<>'down' OR p.status='down')`,
+			id, string(ef.Status), at.UnixMilli(), ef.Cause, kind, ef.Message, ef.Notified, sup, r.closedIncident, at.UnixMilli(), string(ef.Status))
 		if err == nil {
 			iid, _ := res.LastInsertId()
 			r.openIncident = iid
@@ -634,7 +651,96 @@ func (e *Engine) loadWindows(ctx context.Context) error {
 	e.mu.Lock()
 	e.windows = ws
 	e.mu.Unlock()
+	e.announceWindows(time.Now())
 	return nil
+}
+
+const announcedKey = "uptime.maintenance.announced"
+
+// announceWindows sends a notice when a planned window starts or ends. What
+// was open at the last look is kept in kv: a start or end that happened
+// while Farranest was stopped is announced when it is back, and a window
+// already announced is not announced again. The very first look, with
+// nothing kept, only records.
+func (e *Engine) announceWindows(now time.Time) {
+	type occ struct {
+		name string
+		end  time.Time
+	}
+	ctx := context.Background()
+	e.announceMu.Lock()
+	defer e.announceMu.Unlock()
+	e.mu.Lock()
+	open := map[string]occ{}
+	for _, w := range e.windows {
+		if !w.Quiet && w.ActiveAt(now) {
+			start, end, _ := w.Occurrence(now)
+			open[fmt.Sprintf("%d@%d", w.ID, start.Unix())] = occ{w.Name, end}
+		}
+	}
+	e.mu.Unlock()
+	prev := e.announced
+	first := false
+	if prev == nil {
+		var v string
+		err := e.DB.QueryRowContext(ctx, `SELECT value FROM kv WHERE key=?`, announcedKey).Scan(&v)
+		prev = map[string]string{}
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			first, err = true, nil
+		case err == nil:
+			err = json.Unmarshal([]byte(v), &prev)
+		}
+		if err != nil {
+			// Not knowing what was announced, announcing would repeat or miss
+			// notices: wait for the next look.
+			e.Log.Warn("could not read the announced maintenance windows", "err", err)
+			return
+		}
+	}
+	names := make(map[string]string, len(open))
+	for k, o := range open {
+		names[k] = o.name
+	}
+	e.announced = names
+	if e.announceUnsaved || first || !maps.Equal(prev, names) {
+		b, _ := json.Marshal(names)
+		_, err := e.DB.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, announcedKey, string(b))
+		e.announceUnsaved = err != nil
+		if err != nil {
+			e.Log.Warn("could not keep the announced maintenance windows", "err", err)
+		}
+	}
+	if first || e.Notifier == nil {
+		return
+	}
+	for k, o := range open {
+		if _, was := prev[k]; !was {
+			e.Notifier.Send(notify.Notification{Kind: "maintenance.started", Severity: notify.SeverityInfo, Tags: []string{"wrench"},
+				Title:   fmt.Sprintf("Maintenance started: %s", o.name),
+				Message: fmt.Sprintf("Until %s. Its monitors are still checked but do not alert.", o.end.Format("2006-01-02 15:04"))})
+		}
+	}
+	for k, name := range prev {
+		if _, still := open[k]; !still {
+			e.Notifier.Send(notify.Notification{Kind: "maintenance.ended", Severity: notify.SeverityInfo, Tags: []string{"white_check_mark"},
+				Title:   fmt.Sprintf("Maintenance ended: %s", name),
+				Message: "Its monitors alert again."})
+		}
+	}
+}
+
+func (e *Engine) announceLoop(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			e.announceWindows(now)
+		}
+	}
 }
 
 // ReloadWindows re-reads maintenance windows and wakes affected monitors.
@@ -670,7 +776,7 @@ func (e *Engine) wakeLocked(r *runner) {
 }
 
 func ListWindows(ctx context.Context, db *sql.DB, now time.Time) ([]Window, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by FROM maintenance ORDER BY starts_at DESC`)
+	rows, err := db.QueryContext(ctx, `SELECT id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,quiet FROM maintenance ORDER BY starts_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -680,7 +786,7 @@ func ListWindows(ctx context.Context, db *sql.DB, now time.Time) ([]Window, erro
 		var w Window
 		var ids string
 		var s, en int64
-		if err := rows.Scan(&w.ID, &w.Name, &ids, &s, &en, &w.Recurrence, &w.Reason, &w.CreatedBy); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &ids, &s, &en, &w.Recurrence, &w.Reason, &w.CreatedBy, &w.Quiet); err != nil {
 			return nil, err
 		}
 		json.Unmarshal([]byte(ids), &w.MonitorIDs)
@@ -707,10 +813,10 @@ func (e *Engine) OpenWindow(ctx context.Context, w Window) (int64, error) {
 		return 0, errors.New("invalid_window")
 	}
 	ids, _ := json.Marshal(w.MonitorIDs)
-	q := `INSERT INTO maintenance(name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`
-	args := []any{w.Name, string(ids), w.StartsAt.UnixMilli(), w.EndsAt.UnixMilli(), w.Recurrence, w.Reason, w.CreatedBy, time.Now().UnixMilli()}
+	q := `INSERT INTO maintenance(name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at,quiet) VALUES(?,?,?,?,?,?,?,?,?)`
+	args := []any{w.Name, string(ids), w.StartsAt.UnixMilli(), w.EndsAt.UnixMilli(), w.Recurrence, w.Reason, w.CreatedBy, time.Now().UnixMilli(), w.Quiet}
 	if w.ID != 0 {
-		q = `INSERT INTO maintenance(id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)`
+		q = `INSERT INTO maintenance(id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at,quiet) VALUES(?,?,?,?,?,?,?,?,?,?)`
 		args = append([]any{w.ID}, args...)
 	}
 	res, err := e.DB.ExecContext(ctx, q, args...)

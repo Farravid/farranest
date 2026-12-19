@@ -4314,3 +4314,23 @@ a.set-note {
   max-width: 420px;
   margin-bottom: var(--s-4);
 }
+
+/* An open incident: who muted it, and the menu to acknowledge or silence it. */
+.inc-mute {
+  margin-right: var(--s-1);
+}
+.inc-mute svg {
+  width: 12px;
+  height: 12px;
+  vertical-align: -1px;
+}
+.inc-mute__btn {
+  width: 24px;
+  height: 24px;
+  margin-left: calc(-1 * var(--s-1));
+  vertical-align: middle;
+}
+.inc-mute__btn svg {
+  width: 14px;
+  height: 14px;
+}

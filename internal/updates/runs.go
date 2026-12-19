@@ -895,7 +895,7 @@ func (x *exec) maintenance(ctx context.Context) bool {
 	now := x.m.now()
 	st, resp, err := x.m.Doer.Do(ctx, x.systemCaller(), "POST", "/api/v1/maintenance", map[string]any{
 		"name": fmt.Sprintf("Update of %s", x.it.Name), "monitorIds": ids, "startsAt": now, "endsAt": now.Add(total), "recurrence": "none",
-		"reason": fmt.Sprintf("%s → %s", x.run.From.Tag, x.run.To.Tag),
+		"reason": fmt.Sprintf("%s → %s", x.run.From.Tag, x.run.To.Tag), "quiet": true,
 	}, nil)
 	if err != nil || st >= 300 {
 		// Not fatal: the update can go on; alerts may fire during the restart.

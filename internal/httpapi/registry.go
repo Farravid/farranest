@@ -165,6 +165,9 @@ func (s *Server) coreRoutes() []Route {
 
 		r("GET", "/incidents", "Incidents", "incidentsList", "Lists the incidents (?monitorId= or ?machineId= to filter)", "read").with(s.incidentsList).io("", "[]Incident"),
 		r("GET", "/incidents/{id}", "Incidents", "incidentGet", "An incident with context: monitor, service, checks, logs (with \"logs\") and fix attempts", "read").with(s.incidentGet).io("", "IncidentDetail"),
+		r("POST", "/incidents/{id}/ack", "Incidents", "incidentAck", "Acknowledges an open incident: people get no more notices about it until it resolves", "restart", "admin").with(s.incidentAck).io("", "Incident"),
+		r("DELETE", "/incidents/{id}/ack", "Incidents", "incidentUnack", "Takes back an acknowledgement", "restart", "admin").with(s.incidentUnack).io("", "Incident"),
+		r("POST", "/incidents/{id}/silence", "Incidents", "incidentSilence", "Silences an open incident for some minutes (0 lifts it)", "restart", "admin").with(s.incidentSilence).io("Object", "Incident"),
 
 		r("GET", "/maintenance", "Maintenance", "maintenanceList", "Maintenance windows", "read").with(s.maintenanceList).io("", "[]Maintenance"),
 		r("POST", "/maintenance", "Maintenance", "maintenanceCreate", "Opens or schedules a maintenance window", "restart", "admin").with(s.maintenanceCreate).remediation().io("MaintenanceInput", "Maintenance"),

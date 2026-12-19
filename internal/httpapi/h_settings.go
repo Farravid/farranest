@@ -62,10 +62,11 @@ func proxyOnSameHost(ip string) bool {
 
 func publicNotifications(s *settings.Service, n settings.Notifications) map[string]any {
 	return map[string]any{
-		"ntfy":      map[string]any{"enabled": n.Ntfy.Enabled, "server": n.Ntfy.Server, "topic": n.Ntfy.Topic, "hasToken": n.Ntfy.Token != "", "clickBaseUrl": n.Ntfy.ClickBaseURL, "minSeverity": n.Ntfy.MinSeverity, "titleTemplate": n.Ntfy.TitleTemplate, "bodyTemplate": n.Ntfy.BodyTemplate},
-		"webhook":   map[string]any{"enabled": n.Webhook.Enabled, "url": n.Webhook.URL, "hasSecret": n.Webhook.Secret != "", "includeLogs": n.Webhook.IncludeLogs, "logLines": n.Webhook.LogLines, "minSeverity": n.Webhook.MinSeverity},
-		"heartbeat": n.Heartbeat,
-		"shoutrrr":  publicShoutrrr(s, n.Shoutrrr),
+		"ntfy":       map[string]any{"enabled": n.Ntfy.Enabled, "server": n.Ntfy.Server, "topic": n.Ntfy.Topic, "hasToken": n.Ntfy.Token != "", "clickBaseUrl": n.Ntfy.ClickBaseURL, "minSeverity": n.Ntfy.MinSeverity, "titleTemplate": n.Ntfy.TitleTemplate, "bodyTemplate": n.Ntfy.BodyTemplate},
+		"webhook":    map[string]any{"enabled": n.Webhook.Enabled, "url": n.Webhook.URL, "hasSecret": n.Webhook.Secret != "", "includeLogs": n.Webhook.IncludeLogs, "logLines": n.Webhook.LogLines, "minSeverity": n.Webhook.MinSeverity},
+		"heartbeat":  n.Heartbeat,
+		"quietHours": n.Quiet, "maintenanceNotices": n.MaintenanceNotices,
+		"shoutrrr": publicShoutrrr(s, n.Shoutrrr),
 	}
 }
 
@@ -307,7 +308,9 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 			LogLines    *int    `json:"logLines"`
 			MinSeverity string  `json:"minSeverity"`
 		} `json:"webhook"`
-		Heartbeat *settings.Heartbeat `json:"heartbeat"`
+		Heartbeat          *settings.Heartbeat  `json:"heartbeat"`
+		Quiet              *settings.QuietHours `json:"quietHours"`
+		MaintenanceNotices *bool                `json:"maintenanceNotices"`
 		// The list replaces the stored one; an entry with an id and no url keeps its URL.
 		Shoutrrr *[]struct {
 			ID      string  `json:"id"`
@@ -370,6 +373,15 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 				in.Heartbeat.Interval = 60
 			}
 			n.Heartbeat = *in.Heartbeat
+		}
+		if in.Quiet != nil {
+			if !settings.ValidClock(in.Quiet.From) || !settings.ValidClock(in.Quiet.To) {
+				return &fieldErr{"invalid_quiet_hours", "Quiet hours need a start and an end as HH:MM"}
+			}
+			n.Quiet = *in.Quiet
+		}
+		if in.MaintenanceNotices != nil {
+			n.MaintenanceNotices = *in.MaintenanceNotices
 		}
 		if in.Shoutrrr != nil {
 			old := map[string]settings.ShoutrrrConf{}

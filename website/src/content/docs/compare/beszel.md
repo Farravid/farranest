@@ -3,7 +3,7 @@ title: Farranest and Beszel
 description: Farranest covers the core of Beszel. What matches, and what does not.
 ---
 
-**Covers the core of [Beszel](https://github.com/henrygd/beszel).** Both use a hub with an agent on each machine. Farranest reports the main metrics, containers, GPUs, SMART health, systemd units and pending packages. It lacks ZFS and btrfs pools, fan, battery and Wi-Fi readings, Intel GPUs, Podman, checks that run from the agents, quiet hours and a backup of the hub's own data.
+**Covers the core of [Beszel](https://github.com/henrygd/beszel).** Both use a hub with an agent on each machine. Farranest reports the main metrics, containers, GPUs, SMART health, systemd units and pending packages. It lacks ZFS and btrfs pools, fan, battery and Wi-Fi readings, Intel GPUs, Podman, checks that run from the agents and a backup of the hub's own data.
 
 This page compares against Beszel 0.21.2, from its [README](https://github.com/henrygd/beszel#readme) and [release notes](https://github.com/henrygd/beszel/releases). The version in brackets is the release that added the feature.
 
@@ -26,7 +26,7 @@ This page compares against Beszel 0.21.2, from its [README](https://github.com/h
 | Container image update flag (0.20) | Yes | Farranest also shows release notes and applies the update. See [What's Up Docker](../wud/). |
 | List of pending package updates (0.21) | Partial | apt only. It also shows whether a reboot is pending and what the automatic updates installed. Beszel reads more package managers. |
 | Alerts per metric | Partial | Thresholds on a windowed average, with severity, for CPU, memory, swap, disk, CPU and GPU temperature and GPU memory. Beszel also alerts on load, bandwidth, I/O wait and steal time. |
-| Quiet hours for alerts (0.17) | Partial | No daily quiet period for all alerts. A maintenance window, which can repeat daily or weekly, silences the monitors you put in it. |
+| Quiet hours for alerts (0.17) | Yes | A daily span when only critical notices reach people; the rest arrive as one summary when it ends. |
 | Notifications to many services | Partial | ntfy, a signed webhook and the services supported by shoutrrr. |
 | Network monitors that run from each agent, compared across systems (0.20, 0.21) | Partial | HTTP, TCP, ping and DNS checks, with TLS certificate expiry alerts and a DNS server of your choice, but they all run from the hub. |
 | Several users with their own systems | Partial | Permissions per user and per key, but a user cannot be limited to certain systems. |

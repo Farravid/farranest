@@ -110,7 +110,9 @@ func TestStartClosesIncidentsOfAlreadyPausedOrArchivedMonitors(t *testing.T) {
 	// What an old version left behind: the flags set, the incidents still open.
 	te.DB.Exec(`UPDATE monitors SET config=json_set(config,'$.paused',json('true')) WHERE id=?`, paused)
 	te.DB.Exec(`UPDATE monitors SET config=json_set(config,'$.archivedAt','2026-12-02T00:00:00Z') WHERE id=?`, archived)
-	te.DB.Exec(`UPDATE monitors SET deleted_at=1 WHERE id=?`, deleted)
+	// Deleted recently: the compaction that Start runs in the background drops
+	// monitors deleted over 30 days ago, with their incidents.
+	te.DB.Exec(`UPDATE monitors SET deleted_at=? WHERE id=?`, time.Now().UnixMilli(), deleted)
 
 	e2 := &Engine{DB: te.DB, Hub: events.NewHub(), Notifier: te.sent, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		PublicURL: func() string { return "" }}
