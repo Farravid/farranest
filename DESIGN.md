@@ -14,7 +14,7 @@ Read the section for what you are building; the **Page recipe** at the end is th
 - **Dense, not crowded.** Many rows per screen (tables of 32 px rows, grids of small cells), with whitespace between
   groups instead of borders around every item.
 - **Nesting.** A homelab is things inside things: network → machine → compose project → container → app. Show that
-  containment where it helps (grouped tables, the Overview tree) rather than flat lists.
+  containment where it helps (grouped tables, Overview's map summary) rather than flat lists.
 - **Signature.** The status mark: one shape per state, and a ring that spreads once when a mark changes state.
 - **Logo.** A bowl (the nest, two curves) with a plum dot inside, what is being looked after. `FarranestMark` in
   `src/lib/icons.tsx`; standalone file `docs/logo.svg`; favicon `public/icon.svg` follows the system theme.
@@ -87,8 +87,9 @@ Rules:
 ## Layout and navigation
 
 The shell (`src/components/Shell.tsx`) is a sage frame: sidebar on the left, top bar along the top, and the page in
-a rounded `--surface` sheet (`.main`). Pages render inside `<div className="page">`, which has one width (max 1480 px,
-32 px side padding) for every section so content does not jump between sections.
+a rounded `--surface` sheet (`.main`). Pages render inside `<div className="page">`, which has one width (max `--page-max`
+1600 px, 32 px side padding) for every section so content does not jump between sections. On a wider sheet the page
+sits in the middle and the section tabs (`.main > .subnav`) line up with it; the spare room is split on both sides.
 
 Six sections; `SECTIONS` in `src/lib/routes.ts` is the single list. A section with subviews gets underline tabs
 (`.subnav`) at the top of the sheet; a page does not draw its own section tabs.
@@ -111,9 +112,11 @@ Six sections; `SECTIONS` in `src/lib/routes.ts` is the single list. A section wi
   that shows the same number must use the same hook so the three places agree.
 - Overview's badge counts decisions waiting for the person (`/review` approvals), drawn quiet (not red).
 - Overview is a column of sections from a fixed catalog (`internal/overview`, drawn in `OverviewSections.tsx`): status
-  strip, Needs attention, Waiting for you, machines, services, «Where things live», backups and tasks, pending updates,
+  strip, Needs attention, Waiting for you, machines, services, the homelab map, backups and tasks, pending updates,
   weather. Each person shows, hides and orders them with «Arrange» (saved per user on the server, «Restore defaults»).
-  The tree and the weather are off by default. Two half-width sections in a row share a line; any other section takes
+  The weather is off by default. The map section (`GET /map/summary`, built by `diagrams.Summarize` from the same facts
+  as the diagrams) needs neither archify nor AI; it took the place of «Where things live», whose saved id `tree` the
+  server reads as `map`. Two half-width sections in a row share a line; any other section takes
   the full width. «Waiting for you» is the only inbox of decisions; there is no Settings page for approvals.
 - Chat is a side panel (`ChatDrawer`), opened from the top bar; it exists only when an AI connection is enabled
   (`/chat/status`). Any «ask the assistant» button follows the same rule.

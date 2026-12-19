@@ -29,6 +29,7 @@ const (
 func (s *Server) mapRoutes() []Route {
 	return []Route{
 		r("GET", "/map", "Homelab map", "mapGet", "The homelab map's diagrams (without their pages), whether the archify container and the AI are available, and the last generation", "read").with(s.mapGet).io("", "Object"),
+		r("GET", "/map/summary", "Homelab map", "mapSummary", "The map in a few lines: each machine with its apps grouped by compose project, native services, counts and what is down; from the facts, without archify or AI", "read").with(s.mapSummary).io("", "Object"),
 		r("POST", "/map/regenerate", "Homelab map", "mapRegenerate", "Redraws the map now: scope changed (default), one (with diagram) or all, with optional instructions for the AI (up to 1500 characters)", "admin").with(s.mapRegenerate).io("Object", "Object"),
 		r("POST", "/map/token", "Homelab map", "mapToken", "A short-lived token to load the diagrams' pages in a sandboxed frame", "read").person().with(s.mapToken).io("", "Object"),
 		r("GET", "/map/t/{token}/{file}", "Homelab map", "mapPage", "A diagram's page (name.html) or its story (name-story.html), with the token of POST /map/token").public(s.mapPage).stream("text/html"),
@@ -60,6 +61,10 @@ func (s *Server) mapGet(w http.ResponseWriter, r *http.Request, c *req) {
 		"diagrams": out, "renderer": renderer, "ai": m.AIOn != nil && m.AIOn(), "running": m.Running(),
 		"pending": m.Pending(ctx), "lang": m.Lang(), "last": st.Last, "maxInstructions": diagrams.MaxInstructions,
 	})
+}
+
+func (s *Server) mapSummary(w http.ResponseWriter, r *http.Request, c *req) {
+	writeJSON(w, 200, diagrams.Summarize(s.Map.Graph()))
 }
 
 func (s *Server) mapRegenerate(w http.ResponseWriter, r *http.Request, c *req) {

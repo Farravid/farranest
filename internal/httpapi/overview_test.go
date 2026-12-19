@@ -24,15 +24,15 @@ func TestOverviewLayoutPerPerson(t *testing.T) {
 		t.Fatalf("default: %d %v", resp.StatusCode, out)
 	}
 
-	body := map[string]any{"sections": []map[string]any{{"id": "tree", "visible": true}, {"id": "status", "visible": false}}}
+	body := map[string]any{"sections": []map[string]any{{"id": "map", "visible": true}, {"id": "status", "visible": false}}}
 	if resp, out := c.do("PUT", "/api/v1/account/overview", body, false); resp.StatusCode != 403 {
 		t.Fatalf("PUT without CSRF: %d %v", resp.StatusCode, out)
 	}
 	resp, out = c.do("PUT", "/api/v1/account/overview", body, true)
-	if s := sections(out); resp.StatusCode != 200 || out["custom"] != true || s[0]["id"] != "tree" || s[0]["visible"] != true || s[1]["visible"] != false {
+	if s := sections(out); resp.StatusCode != 200 || out["custom"] != true || s[0]["id"] != "map" || s[0]["visible"] != true || s[1]["visible"] != false {
 		t.Fatalf("save: %d %v", resp.StatusCode, out)
 	}
-	if _, out := c.do("GET", "/api/v1/account/overview", nil, false); sections(out)[0]["id"] != "tree" {
+	if _, out := c.do("GET", "/api/v1/account/overview", nil, false); sections(out)[0]["id"] != "map" {
 		t.Fatalf("read back: %v", out)
 	}
 	bad := map[string]any{"sections": []map[string]any{{"id": "nope", "visible": true}}}

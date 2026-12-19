@@ -41,6 +41,10 @@ func TestMapPagesNeedTokenAndSandbox(t *testing.T) {
 	if resp.StatusCode != 200 || len(out["diagrams"].([]any)) != 2 || out["renderer"].(map[string]any)["available"] != false {
 		t.Fatalf("map: %d %v", resp.StatusCode, out)
 	}
+	// The summary needs no archify: an empty graph gives an empty list, not null.
+	if resp, out := c.do("GET", "/api/v1/map/summary", nil, false); resp.StatusCode != 200 || out["machines"] == nil || len(out["machines"].([]any)) != 0 {
+		t.Fatalf("summary: %d %v", resp.StatusCode, out)
+	}
 	if resp, out := c.do("POST", "/api/v1/map/regenerate", map[string]string{"scope": "all"}, true); resp.StatusCode != 409 || out["error"] != "no_renderer" {
 		t.Fatalf("regenerate without archify: %d %v", resp.StatusCode, out)
 	}

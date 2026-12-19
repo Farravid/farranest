@@ -117,6 +117,7 @@
   --dur-3: 320ms;
 
   --sidebar-w: 232px;
+  --page-max: 1600px;
   --topbar-h: 56px;
   --chat-w: 400px;
 }

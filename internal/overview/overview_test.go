@@ -46,8 +46,8 @@ func TestDefaultLayout(t *testing.T) {
 		t.Fatalf("every catalog section is listed: %d", len(l.Sections))
 	}
 	for _, s := range l.Sections {
-		if s.ID == "tree" && s.Visible {
-			t.Fatal("the tree is off by default")
+		if s.ID == "weather" && s.Visible {
+			t.Fatal("the weather is off by default")
 		}
 	}
 	if got := ids(l); got[0] != "status" {
@@ -58,11 +58,11 @@ func TestDefaultLayout(t *testing.T) {
 func TestSaveKeepsOrderAndAppendsMissing(t *testing.T) {
 	p := open(t)
 	ctx := context.Background()
-	l, err := p.Save(ctx, 1, []Section{{"tree", true}, {"status", false}, {"services", true}})
+	l, err := p.Save(ctx, 1, []Section{{"map", true}, {"status", false}, {"services", true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !l.Custom || l.Sections[0] != (Section{"tree", true}) || l.Sections[1] != (Section{"status", false}) || len(l.Sections) != len(Catalog) {
+	if !l.Custom || l.Sections[0] != (Section{"map", true}) || l.Sections[1] != (Section{"status", false}) || len(l.Sections) != len(Catalog) {
 		t.Fatalf("saved: %+v", l)
 	}
 	again, _ := p.Get(ctx, 1)
@@ -110,5 +110,33 @@ func TestStoredUnknownSectionIsDropped(t *testing.T) {
 	}
 	if l.Sections[0] != (Section{"jobs", false}) || len(l.Sections) != len(Catalog) {
 		t.Fatalf("%+v", l)
+	}
+}
+
+// A layout saved before 0.1.0 names «Where things live» tree: it becomes the
+// map summary in the same place, with the same visibility.
+func TestOldTreeBecomesMap(t *testing.T) {
+	p := open(t)
+	ctx := context.Background()
+	if _, err := p.DB.Exec(`INSERT INTO overview_layouts(user_id, sections, updated_at) VALUES (1, ?, 0)`,
+		`[{"id":"status","visible":true},{"id":"tree","visible":true},{"id":"services","visible":false}]`); err != nil {
+		t.Fatal(err)
+	}
+	l, err := p.Get(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Sections[1] != (Section{"map", true}) || len(l.Sections) != len(Catalog) {
+		t.Fatalf("read: %+v", l.Sections)
+	}
+	for _, s := range l.Sections {
+		if s.ID == "tree" {
+			t.Fatal("tree is still listed")
+		}
+	}
+	// A page loaded before the update may still send tree.
+	saved, err := p.Save(ctx, 1, []Section{{"tree", false}, {"status", true}})
+	if err != nil || saved.Sections[0] != (Section{"map", false}) {
+		t.Fatalf("save: %+v, %v", saved.Sections, err)
 	}
 }

@@ -648,6 +648,30 @@ export interface MapRun {
   instructions?: string
 }
 
+/** GET /map/summary: the map in a few lines (internal/diagrams/summary.go). */
+export interface MapSummary {
+  machines: MapMachine[]
+  router: boolean
+  routes: number
+  devices: number
+}
+
+export interface MapMachine {
+  id: number
+  name: string
+  ip?: string
+  os?: string
+  status: string
+  /** The machine's own diagram, for Infrastructure › Map?d=…; absent when it has none. */
+  diagram?: string
+  containers: number
+  units: number
+  services: number
+  groups: { label: string; apps: string[] }[]
+  native: string[]
+  problems: { name: string; status: Status; text?: string }[]
+}
+
 export interface MapState {
   diagrams: MapDiagram[]
   renderer: { available: boolean; version?: string }

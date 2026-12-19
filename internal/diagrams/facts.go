@@ -50,6 +50,8 @@ type Machine struct {
 	TailscaleIP string      `json:"tailscaleIp,omitempty"`
 	Containers  []Container `json:"containers,omitempty"`
 	Units       []Unit      `json:"units,omitempty"`
+	// Node is the machine's id in the graph (Summarize reads its status there).
+	Node string `json:"-"`
 }
 
 type Container struct {
@@ -106,7 +108,7 @@ func From(g *homelab.Graph) Facts {
 	for _, n := range g.Nodes {
 		switch n.Kind {
 		case "machine":
-			m := &Machine{Name: clean(n.Label), IP: propS(n, "ip"), TailscaleIP: propS(n, "tailscaleIp")}
+			m := &Machine{Name: clean(n.Label), IP: propS(n, "ip"), TailscaleIP: propS(n, "tailscaleIp"), Node: n.ID}
 			m.OS = clean(firstNonEmpty(propS(n, "osVersion"), propS(n, "os")))
 			m.Slug = uniqueSlug(slugify(m.Name), slugs)
 			machines[n.ID] = m

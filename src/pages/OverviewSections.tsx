@@ -4,7 +4,7 @@ import { Check, ChevronDown, Cloud, CloudDrizzle, CloudFog, CloudLightning, Clou
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, type ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
-import type { Approval, BackupsView, Container, Incident, Job, Machine, Monitor, PilotAction, PilotStatus, ReviewItem, Service, Status, UpdatesWidget, UptimeSummary, WeatherWidget } from '../api/types'
+import type { Approval, BackupsView, Container, Incident, Job, Machine, MapMachine, MapSummary as MapSummaryData, Monitor, PilotAction, PilotStatus, ReviewItem, Service, Status, UpdatesWidget, UptimeSummary, WeatherWidget } from '../api/types'
 import { useAttention } from '../components/Shell'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Skeleton, StatusDot } from '../components/ui'
@@ -15,7 +15,7 @@ import { ChangeBadge, shortDigest } from './Updates'
 import { useSavePilot } from './Pilot'
 import { jobPath } from './Backups'
 
-export type SectionId = 'status' | 'attention' | 'waiting' | 'machines' | 'services' | 'tree' | 'jobs' | 'updates' | 'weather'
+export type SectionId = 'status' | 'attention' | 'waiting' | 'machines' | 'services' | 'map' | 'jobs' | 'updates' | 'weather'
 export interface LayoutSection {
   id: SectionId
   visible: boolean
@@ -422,7 +422,6 @@ export function WaitingForYou() {
 
 // ---------- machines ----------
 
-const pct0 = (v: number | null | undefined) => (v == null ? '–' : `${Math.round(v)} %`)
 const fullest = (m: Machine) => m.disks.reduce<Machine['disks'][number] | null>((a, d) => (!a || d.pct > a.pct ? d : a), null)
 
 function Gauge({ v, label }: { v: number | null; label: string }) {
@@ -510,169 +509,73 @@ export function Machines() {
   )
 }
 
-// ---------- where things live ----------
+// ---------- map summary ----------
 
-const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '')
-const lastSeg = (s: Service) => (s.sourceRef.split('/').pop() ?? '').toLowerCase()
-const containerStatus = (c: Container, mon?: Monitor): Status => mon?.status ?? (c.state === 'running' ? (c.health === 'unhealthy' ? 'degraded' : 'up') : c.state === 'paused' ? 'paused' : 'down')
-const worst = (list: Status[]): Status => (list.includes('down') ? 'down' : list.includes('degraded') ? 'degraded' : list.includes('maintenance') ? 'maintenance' : 'up')
-
-interface Leaf {
-  key: string
-  name: string
-  status: Status
-  latency: number | null
-  why: string
-}
-
-/** Machine → compose project → containers, with the app each container serves. Containment is the point of this view. */
-export function Tree() {
-  const { t, fmt } = useI18n()
+/** Infrastructure › Map in a few lines: each machine and what runs on it, from the same facts as the diagrams. */
+export function MapSummary() {
+  const { t } = useI18n()
+  const q = useQuery<MapSummaryData>('/map/summary', 60000)
+  // The machine's own status (a full disk makes it degraded), the same one the Machines section shows.
   const machines = useQuery<Machine[]>('/machines', 30000)
-  const containers = useQuery<Container[]>('/containers', 30000)
-  const services = useQuery<Service[]>('/services', 30000)
-  const monitors = useQuery<Monitor[]>('/monitors', 30000)
-  const nest = useMemo(() => {
-    if (!machines.data || !containers.data || !services.data || !monitors.data) return null
-    const mon = new Map(monitors.data.map((m) => [m.id, m]))
-    const svcs = services.data.filter((s) => !s.archived && s.status !== 'retired')
-    // Each service claims the one container that serves it, closest name first; the rest of its project shows as containers.
-    const score = (s: Service, c: Container) => {
-      const n = c.name.toLowerCase()
-      if (c.serviceId === s.id) return 5
-      if (s.sourceRef && lastSeg(s) === n) return 4
-      if (norm(s.name) === norm(n)) return 3
-      if (s.sourceRef && n.startsWith(lastSeg(s) + '-')) return 2
-      return norm(s.name).startsWith(norm(n)) || norm(n).startsWith(norm(s.name)) ? 1 : 0
-    }
-    const claim = new Map<string, Service>()
-    for (const sv of svcs) {
-      let best: Container | undefined
-      let top = 0
-      for (const c of containers.data) {
-        const v = score(sv, c)
-        if (v > top && !claim.has(c.id)) [best, top] = [c, v]
-      }
-      if (best) claim.set(best.id, sv)
-    }
-    const placed = new Set([...claim.values()].map((x) => x.id))
-    const byMachine = new Map<number, Map<string, Leaf[]>>()
-    for (const c of [...containers.data].sort((a, b) => a.name.localeCompare(b.name))) {
-      const s = claim.get(c.id)
-      const first = !!s
-      const m = c.monitorId != null ? mon.get(c.monitorId) : undefined
-      const status = first ? s!.status : containerStatus(c, m)
-      const sm = first && s!.monitorId != null ? mon.get(s!.monitorId) : m
-      const leaf: Leaf = {
-        key: c.id,
-        name: first ? s!.name : c.name,
-        status,
-        latency: first && status === 'up' ? (s!.latency.at(-1) ?? null) : null,
-        why: status === 'down' || status === 'degraded' ? (sm?.lastMessage ?? '') : '',
-      }
-      const projects = byMachine.get(c.machineId) ?? new Map<string, Leaf[]>()
-      const p = c.composeProject || t('ov.tree.standalone')
-      projects.set(p, [...(projects.get(p) ?? []), leaf])
-      byMachine.set(c.machineId, projects)
-    }
-    const elsewhere: Leaf[] = [
-      ...svcs
-        .filter((s) => !placed.has(s.id))
-        .map((s) => ({ key: 's' + s.id, name: s.name, status: s.status, latency: null, why: host(s.url) })),
-      ...monitors.data
-        .filter((m) => m.type !== 'docker' && m.serviceId == null && m.status !== 'retired' && !m.archivedAt)
-        .map((m) => ({ key: 'm' + m.id, name: m.name, status: m.status, latency: null, why: m.type === 'push' ? '' : m.target })),
-    ]
-    return { byMachine, elsewhere }
-  }, [machines.data, containers.data, services.data, monitors.data, t])
-  const firstError = machines.error ?? containers.error ?? services.error ?? monitors.error
-  const reload = () => [machines, containers, services, monitors].forEach((q) => q.reload())
-  const all = machines.data ?? []
+  const status = (m: MapMachine) => (machines.data?.find((x) => x.id === m.id)?.status ?? m.status) as Status
   return (
-    <Sec id="tree" title={t('ov.sec.tree')}>
-      <Load q={{ data: nest ?? undefined, error: firstError, reload }} rows={6}>
-        {(n) => (
-          <ul className="ov-tree">
-            <li>
-              <span className="ov-node">
-                <span className="ov-node__name">{t('ov.tree.root')}</span>
-                <span className="faint">{t('ov.tree.machines', { n: all.length })}</span>
-              </span>
-              <ul>
-                {all.map((m) => {
-                  const projects = [...(n.byMachine.get(m.id)?.entries() ?? [])].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
-                  const on = m.status === 'up' || m.status === 'degraded'
+    <Sec id="map" title={t('ov.sec.map')} count={q.data?.machines.length} link={{ to: '/infrastructure/map', label: t('ov.openMap') }}>
+      <Load q={q} rows={4}>
+        {(d) =>
+          d.machines.length === 0 ? (
+            <Quiet action={<Link to="/infrastructure/machines" className="btn btn--sm">{t('machines.add')}</Link>}>{t('ov.map.empty')}</Quiet>
+          ) : (
+            <>
+              <ul className="ov-map">
+                {d.machines.map((m) => {
+                  const figures = [
+                    m.containers > 0 && t('ov.map.containers', { n: m.containers }),
+                    m.units > 0 && t('ov.map.native', { n: m.units }),
+                    m.services > 0 && t('ov.map.services', { n: m.services }),
+                  ].filter(Boolean)
                   return (
-                    <li key={m.id}>
-                      <span className="ov-node ov-node--machine">
-                        <StatusDot status={m.status} />
-                        <Link to={`/infrastructure/machines/${m.id}`} className="ov-node__name">
+                    <li key={m.id} className="ov-map__machine">
+                      <div className="ov-map__head">
+                        <StatusDot status={status(m)} />
+                        <Link to={m.diagram ? `/infrastructure/map?d=${encodeURIComponent(m.diagram)}` : '/infrastructure/map'} className="ov-map__name">
                           {m.name}
                         </Link>
-                        <span className="faint num">
-                          {m.status === 'pending'
-                            ? t('ov.tree.pending')
-                            : on
-                              ? `CPU ${pct0(m.cpu.pct)} · RAM ${pct0(m.mem.pct)} · ${t('widget.disk').toLowerCase()} ${pct0(fullest(m)?.pct)}`
-                              : m.status === 'off'
-                                ? t('machine.offFor', { d: fmt.since(m.statusSince) })
-                                : t('machine.downFor', { d: fmt.since(m.statusSince) })}
-                        </span>
-                      </span>
-                      {projects.length > 0 && (
-                        <ul>
-                          {projects.map(([p, leaves]) => (
-                            <li key={p}>
-                              <span className="ov-node">
-                                <StatusDot status={worst(leaves.map((l) => l.status))} />
-                                <span className="ov-node__name">{p}</span>
-                                <span className="faint num">{leaves.length}</span>
-                              </span>
-                              <ul className="ov-leaves">
-                                {leaves.map((l) => (
-                                  <li key={l.key}>
-                                    <StatusDot status={l.status} />
-                                    <span>{l.name}</span>
-                                    {l.latency != null && <span className="num faint">{fmt.ms(l.latency)}</span>}
-                                  </li>
-                                ))}
-                              </ul>
-                              {leaves
-                                .filter((l) => l.why)
-                                .map((l) => (
-                                  <p key={l.key} className="ov-why" data-status={l.status}>
-                                    {l.name}: {l.why}
-                                  </p>
-                                ))}
-                            </li>
+                        {m.ip && <span className="mono faint truncate">{m.ip}</span>}
+                      </div>
+                      <p className="ov-map__figures faint">{figures.length ? figures.join(' · ') : t('ov.map.nothing')}</p>
+                      {(m.groups.length > 0 || m.native.length > 0) && (
+                        <dl className="ov-map__groups">
+                          {m.groups.map((g) => (
+                            <div key={g.label}>
+                              <dt>{g.label}</dt>
+                              <dd className="ov-clamp">{g.apps.length === 1 && g.apps[0] === g.label ? '' : g.apps.join(' · ')}</dd>
+                            </div>
                           ))}
-                        </ul>
+                          {m.native.length > 0 && (
+                            <div>
+                              <dt>{t('ov.map.nativeGroup')}</dt>
+                              <dd className="ov-clamp">{m.native.join(' · ')}</dd>
+                            </div>
+                          )}
+                        </dl>
                       )}
+                      {m.problems.map((p) => (
+                        <p key={p.name} className="ov-why" data-status={p.status}>
+                          {p.text ? `${p.name}: ${p.text}` : `${p.name}: ${t(`status.${p.status}` as Key)}`}
+                        </p>
+                      ))}
                     </li>
                   )
                 })}
-                {n.elsewhere.length > 0 && (
-                  <li>
-                    <span className="ov-node ov-node--machine">
-                      <StatusDot status={worst(n.elsewhere.map((l) => l.status))} />
-                      <span className="ov-node__name">{t('ov.tree.elsewhere')}</span>
-                      <span className="faint num">{n.elsewhere.length}</span>
-                    </span>
-                    <ul className="ov-flat">
-                      {n.elsewhere.map((l) => (
-                        <li key={l.key}>
-                          <StatusDot status={l.status} />
-                          <span>{l.name}</span>
-                          {l.why && <span className="mono faint truncate">{l.why}</span>}
-                        </li>
-                      ))}
-                    </ul>
-                  </li>
-                )}
               </ul>
-            </li>
-          </ul>
-        )}
+              {(d.router || d.routes > 0 || d.devices > 0) && (
+                <p className="ov-map__also faint">
+                  {[d.router && t('ov.map.router'), d.routes > 0 && t('ov.map.routes', { n: d.routes }), d.devices > 0 && t('ov.map.devices', { n: d.devices })].filter(Boolean).join(' · ')}
+                </p>
+              )}
+            </>
+          )
+        }
       </Load>
     </Sec>
   )

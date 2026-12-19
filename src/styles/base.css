@@ -881,7 +881,8 @@ kbd {
   box-shadow: 0 0 0 1px var(--line);
 }
 .main > .subnav {
-  margin: 0 var(--s-8);
+  /* Lines up with the page's content when the page is centred. */
+  margin: 0 max(var(--s-8), calc((100% - var(--page-max)) / 2 + var(--s-8)));
   padding-top: var(--s-3);
 }
 main:focus {
@@ -916,10 +917,12 @@ main:focus {
   color: var(--text-3);
 }
 
-/* Page frame: every section uses the same width so content does not jump between sections. */
+/* Page frame: every section uses the same width so content does not jump between sections. On a screen wider
+   than the frame it sits in the middle of the sheet, so the spare room is split instead of piling up on the right. */
 .page {
   width: 100%;
-  max-width: 1480px;
+  max-width: var(--page-max);
+  margin-inline: auto;
   padding: 28px var(--s-8) 64px;
 }
 .page__header {

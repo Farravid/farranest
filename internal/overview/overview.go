@@ -24,7 +24,7 @@ var Catalog = []Section{
 	{"waiting", true},
 	{"machines", true},
 	{"services", true},
-	{"tree", false},
+	{"map", true},
 	{"jobs", true},
 	{"updates", true},
 	{"weather", false},
@@ -40,6 +40,10 @@ func Default() Layout { return Layout{Sections: append([]Section(nil), Catalog..
 
 var ErrInvalid = errors.New("invalid layout")
 
+// renamed are ids older versions saved, with the section that took their
+// place: «Where things live» (tree) became the map summary in 0.1.0.
+var renamed = map[string]string{"tree": "map"}
+
 // complete keeps the given order and appends the catalog sections it lacks,
 // with their default visibility. strict refuses unknown or repeated ids;
 // otherwise they are dropped (a section a newer version removed).
@@ -51,6 +55,9 @@ func complete(in []Section, strict bool) ([]Section, error) {
 	seen := map[string]bool{}
 	out := make([]Section, 0, len(Catalog))
 	for _, s := range in {
+		if to, ok := renamed[s.ID]; ok {
+			s.ID = to
+		}
 		if !known[s.ID] || seen[s.ID] {
 			if strict {
 				return nil, fmt.Errorf("%w: section %q unknown or repeated", ErrInvalid, s.ID)

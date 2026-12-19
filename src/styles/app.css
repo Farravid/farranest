@@ -450,95 +450,66 @@ a.ov-strong:hover {
   margin-top: var(--s-3);
 }
 
-/* where things live: branches drawn with --branch */
-.ov-tree,
-.ov-tree ul {
+/* map summary: one column per machine, its groups hanging from a --branch trunk */
+.ov-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--s-6) var(--s-10);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.ov-tree ul {
-  margin-left: 6px;
-  padding-left: var(--s-5);
-  border-left: 1px solid var(--branch);
+.ov-map__machine {
+  min-width: 0;
 }
-.ov-tree ul > li {
-  position: relative;
-  padding-top: var(--s-3);
-}
-.ov-tree ul > li::before {
-  content: '';
-  position: absolute;
-  left: calc(-1 * var(--s-5));
-  top: calc(var(--s-3) + 10px);
-  width: 14px;
-  border-top: 1px solid var(--branch);
-}
-.ov-tree ul > li:last-child {
-  background: var(--surface);
-}
-.ov-tree ul > li:last-child::after {
-  content: '';
-  position: absolute;
-  left: calc(-1 * var(--s-5) - 1px);
-  top: calc(var(--s-3) + 11px);
-  bottom: 0;
-  border-left: 1px solid var(--surface);
-}
-.ov-node {
+.ov-map__head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--s-2);
-  flex-wrap: wrap;
-  min-height: 20px;
+  min-width: 0;
 }
-.ov-node > .dot {
-  align-self: center;
-}
-.ov-node__name {
+.ov-map__name {
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--text);
   text-decoration: none;
 }
-.ov-node--machine .ov-node__name {
-  font-size: var(--text-md);
-}
-a.ov-node__name:hover {
+a.ov-map__name:hover {
   text-decoration: underline;
 }
-.ov-tree ul.ov-leaves,
-.ov-tree ul.ov-flat {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2) var(--s-5);
-  margin-left: 0;
-  padding: var(--s-2) 0 0 var(--s-6);
-  border: 0;
-  font-size: var(--text-sm);
-}
-.ov-tree ul.ov-flat {
-  flex-direction: column;
-}
-.ov-tree .ov-leaves > li,
-.ov-tree .ov-flat > li {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  padding: 0;
-  background: none;
-  min-width: 0;
-}
-.ov-tree .ov-leaves > li::before,
-.ov-tree .ov-flat > li::before,
-.ov-tree .ov-leaves > li::after,
-.ov-tree .ov-flat > li::after {
-  content: none;
-}
-.ov-tree .ov-leaves .num {
+.ov-map__head .mono {
   font-size: var(--text-xs);
 }
-.ov-tree .ov-why {
-  padding: var(--s-1) 0 0 var(--s-6);
+.ov-map__figures {
+  margin: 2px 0 0 var(--s-5);
+  font-size: var(--text-sm);
+}
+.ov-map__groups {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-1) var(--s-4);
+  margin: var(--s-2) 0 0 6px;
+  padding: 2px 0 2px var(--s-4);
+  border-left: 1px solid var(--branch);
+  font-size: var(--text-sm);
+}
+.ov-map__groups > div {
+  display: contents;
+}
+.ov-map__groups dt {
+  font-weight: 600;
+  color: var(--text);
+}
+.ov-map__groups dd {
+  margin: 0;
+  color: var(--text-2);
+}
+.ov-map__machine > .ov-why {
+  margin: var(--s-1) 0 0 var(--s-5);
+}
+.ov-map__also {
+  margin: var(--s-5) 0 0;
+  font-size: var(--text-sm);
 }
 
 /* backups and tasks: the pilot's state as the last line */

@@ -3,6 +3,7 @@
 import { ApiError, type SseFrame, type Transport } from './client'
 import type {
   KumaItem,
+  MapSummary,
   KumaReport,
   Repo,
   ResticNode,
@@ -515,11 +516,11 @@ on('GET', '/account/sessions', () => [
 on('DELETE', '/account/sessions/{id}', () => ({}))
 
 // Same catalog and defaults as internal/overview.
-const OVERVIEW_DEFAULT = ['status', 'attention', 'waiting', 'machines', 'services', 'tree', 'jobs', 'updates', 'weather'].map((id) => ({ id, visible: id !== 'tree' && id !== 'weather' }))
+const OVERVIEW_DEFAULT = ['status', 'attention', 'waiting', 'machines', 'services', 'map', 'jobs', 'updates', 'weather'].map((id) => ({ id, visible: id !== 'weather' }))
 let overviewLayout: { sections: { id: string; visible: boolean }[]; custom: boolean } = { sections: OVERVIEW_DEFAULT, custom: false }
 on('GET', '/account/overview', () => overviewLayout)
 on('PUT', '/account/overview', (_m, b) => {
-  const given = ((b as { sections?: { id: string; visible: boolean }[] }).sections ?? []).filter((s) => OVERVIEW_DEFAULT.some((d) => d.id === s.id))
+  const given = ((b as { sections?: { id: string; visible: boolean }[] }).sections ?? []).map((s) => (s.id === 'tree' ? { ...s, id: 'map' } : s)).filter((s) => OVERVIEW_DEFAULT.some((d) => d.id === s.id))
   const sections = [...given, ...OVERVIEW_DEFAULT.filter((d) => !given.some((s) => s.id === d.id))]
   overviewLayout = { sections, custom: true }
   return overviewLayout
@@ -1901,6 +1902,26 @@ const mapState = (): MapState => ({
   maxInstructions: 1500,
 })
 on('GET', '/map', () => mapState())
+on('GET', '/map/summary', (): MapSummary => ({
+  machines: machines
+    .filter((m) => m.status !== 'pending')
+    .map((m) => {
+      const cs = containers.filter((c) => c.machineId === m.id)
+      const us = m.id === 1 ? units : []
+      const projects = [...new Set(cs.map((c) => c.composeProject ?? c.name))].sort()
+      return {
+        id: m.id, name: m.name, os: m.osVersion, status: m.status === 'off' ? 'off' : 'up',
+        diagram: cs.length + us.length ? `machine-${m.name}` : undefined,
+        containers: cs.length, units: us.length, services: cs.filter((c) => c.serviceId).length,
+        groups: projects.map((p) => ({ label: p, apps: cs.filter((c) => (c.composeProject ?? c.name) === p).map((c) => c.name) })),
+        native: us.map((u) => u.name.replace(/\.service$/, '')),
+        problems: [],
+      }
+    }),
+  router: true,
+  routes: 21,
+  devices: devices.length,
+}))
 on('POST', '/map/token', () => ({ token: 'preview', expiresAt: iso(now() + 4 * HOUR) }))
 on('POST', '/map/regenerate', (_m, b) => {
   if (b.instructions) fail(409, 'no_ai', 'Las instrucciones necesitan que el agente de diagramas tenga un modelo (Automatización › Piloto)')

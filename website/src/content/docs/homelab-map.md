@@ -26,6 +26,10 @@ docker compose --profile map up -d
 
 Until it runs, the page says so and explains how to start it. The container has no network (`network_mode: none`), drops all capabilities, has a read-only root filesystem and runs as user 65532. It talks to the hub over a Unix socket in a volume that only the two containers mount, set by `FARRANEST_ARCHIFY_SOCKET` (see [Configuration](../configuration/)). It holds no model, no AI tool and no credentials.
 
+## On Overview
+
+The **homelab map** section of Overview sums the map up: each machine with its status, how many containers, native services and services it runs, its apps grouped by compose project as on its diagram, and anything that is down. It comes from the same facts as the diagrams, so it works without the `farranest-archify` container and without AI. The machine's name opens its diagram. Show, hide or move it with *Arrange*; it replaces the «Where things live» section of earlier versions, and a saved layout keeps its place and visibility.
+
 ## Without AI
 
 The hub lays the diagrams out by rules: one overview and one diagram per machine that runs something, with positions computed in code. The result is the same every time for the same facts. The diagram text follows *Settings → General → Language*.

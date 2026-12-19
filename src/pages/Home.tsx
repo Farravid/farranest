@@ -12,7 +12,7 @@ import { ServiceIcon } from '../lib/icons'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
 import { groupRank } from '../lib/groups'
-import { HALF, Jobs, Machines, NeedsAttention, Sec, StatusStrip, Tree, Updates, WaitingForYou, Weather, host, type LayoutSection, type OverviewLayout, type SectionId } from './OverviewSections'
+import { HALF, Jobs, MapSummary, Machines, NeedsAttention, Sec, StatusStrip, Updates, WaitingForYou, Weather, host, type LayoutSection, type OverviewLayout, type SectionId } from './OverviewSections'
 
 const LAYOUT = '/account/overview'
 
@@ -35,7 +35,7 @@ export function Home({ query }: { query: URLSearchParams }) {
     waiting: () => <WaitingForYou />,
     machines: () => <Machines />,
     services: () => <Services onEdit={setEditing} />,
-    tree: () => <Tree />,
+    map: () => <MapSummary />,
     jobs: () => <Jobs />,
     updates: () => <Updates />,
     weather: () => <Weather />,
