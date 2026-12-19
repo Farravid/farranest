@@ -2,7 +2,9 @@ import {
   Bot,
   AlertTriangle,
   ArrowLeft,
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   ArrowUpCircle,
   Boxes,
   ExternalLink,
@@ -40,6 +42,7 @@ import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { actorName } from '../lib/actor'
+import { nextSort, sortGroups, sortRows, type Sort, type SortKey } from '../lib/containerSort'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
 import { ChatText, useChatStatus } from '../components/Chat'
@@ -363,6 +366,7 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
   const [machine, setMachine] = useState<number | null>(query.get('machine') ? Number(query.get('machine')) : null)
   const [search, setSearch] = useState('')
   const [checking, setChecking] = useState(false)
+  const [sort, setSort] = useState<Sort>({ key: 'name', dir: 'asc' })
   const line = useStateLine()
   const apply = useApply()
 
@@ -402,8 +406,9 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
       if (!map.has(key)) map.set(key, { label: many ? `${m} · ${p}` : p, rows: [], sort: `${m}\u0000${r.project ? '0' + r.project : '1'}` })
       map.get(key)!.rows.push(r)
     }
-    return [...map.values()].sort((a, b) => a.sort.localeCompare(b.sort)).map((g) => ({ ...g, rows: g.rows.sort((a, b) => a.name.localeCompare(b.name)) }))
-  }, [inMachine, filter, search, machineIds, machine, machineName, t])
+    const ordered = [...map.values()].sort((a, b) => a.sort.localeCompare(b.sort)).map((g) => ({ ...g, rows: sortRows(g.rows, sort) }))
+    return sortGroups(ordered, sort)
+  }, [inMachine, filter, search, machineIds, machine, machineName, sort, t])
 
   const disabled = settings.data ? !settings.data.enabled : false
   const airgap = !!all.data?.airgap
@@ -411,6 +416,18 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
   const lastCheck = useMemo(() => (ups.data ?? []).reduce<string | null>((a, u) => (u.lastCheck && (!a || u.lastCheck > a) ? u.lastCheck : a), null), [ups.data])
   const running = inMachine.filter((r) => r.c?.state === 'running').length
   const error = ups.error ?? ctrs.error
+
+  const ariaSort = (s: Sort, key: SortKey) => (s.key !== key ? undefined : s.dir === 'asc' ? ('ascending' as const) : ('descending' as const))
+  const sortButton = (key: SortKey, label: string, right = false) => {
+    const active = sort.key === key
+    const Arrow = active && sort.dir === 'asc' ? ArrowUp : ArrowDown
+    return (
+      <button type="button" className={`th-sort${right ? ' th-sort--right' : ''}${active ? ' is-active' : ''}`} title={t('ctr.sortBy', { col: label })} onClick={() => setSort(nextSort(sort, key))}>
+        {label}
+        <Arrow aria-hidden="true" />
+      </button>
+    )
+  }
 
   const check = async () => {
     setChecking(true)
@@ -559,14 +576,14 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
           <table className="table table--compact ctr-table">
             <thead>
               <tr>
-                <th>{t('ctr.col.container')}</th>
+                <th aria-sort={ariaSort(sort, 'name')}>{sortButton('name', t('ctr.col.container'))}</th>
                 <th className="ctr-hide-sm">{t('ctr.col.version')}</th>
                 <th>{t('ctr.col.update')}</th>
-                <th className="ctr-hide-sm" data-align="end">
-                  CPU
+                <th className="ctr-hide-sm" data-align="end" aria-sort={ariaSort(sort, 'cpu')}>
+                  {sortButton('cpu', 'CPU', true)}
                 </th>
-                <th className="ctr-hide-sm" data-align="end">
-                  {t('ctr.col.memory')}
+                <th className="ctr-hide-sm" data-align="end" aria-sort={ariaSort(sort, 'mem')}>
+                  {sortButton('mem', t('ctr.col.memory'), true)}
                 </th>
                 <th className="ctr-hide-sm">
                   <span className="sr-only">{t('ctr.col.action')}</span>

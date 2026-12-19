@@ -648,5 +648,51 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 			}
 		}
 	}()
+	go linkServiceContainers(ctx, f)
 	return nil
+}
+
+// linkServiceContainers ties each Docker card to its container's monitor, as
+// accepting a discovered container does, so the Overview shows what the card's
+// containers use. The container monitors appear with the first snapshot.
+func linkServiceContainers(ctx context.Context, f *fleet.Fleet) {
+	for range 30 {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
+		rows, err := f.DB.QueryContext(ctx, `SELECT id, source_ref FROM services WHERE source='docker'`)
+		if err != nil {
+			return
+		}
+		want := map[string]int64{}
+		for rows.Next() {
+			var id int64
+			var ref string
+			if rows.Scan(&id, &ref) == nil {
+				_, name, _ := strings.Cut(ref, "/")
+				want[name] = id
+			}
+		}
+		rows.Close()
+		left := len(want)
+		for _, v := range f.Engine.Views() {
+			id, ok := want[v.Target]
+			if !ok || v.Type != "docker" {
+				continue
+			}
+			if v.ServiceID == nil {
+				cfg := v.Config
+				cfg.ServiceID = &id
+				if _, err := f.Engine.Update(ctx, cfg); err != nil {
+					continue
+				}
+			}
+			left--
+		}
+		if left <= 0 {
+			return
+		}
+	}
 }
