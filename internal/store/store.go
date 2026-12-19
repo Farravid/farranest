@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	_ "modernc.org/sqlite"
 )
@@ -51,16 +53,7 @@ func (s *Store) migrate() error {
 	if _, err := s.DB.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)`); err != nil {
 		return err
 	}
-	entries, err := migrations.ReadDir("migrations")
-	if err != nil {
-		return err
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range Migrations() {
 		var done int
 		if err := s.DB.QueryRow(`SELECT count(*) FROM schema_migrations WHERE name=?`, name).Scan(&done); err != nil {
 			return err
@@ -87,6 +80,35 @@ func (s *Store) migrate() error {
 	}
 	return nil
 }
+
+// Migrations names every migration this build knows, in the order they run.
+func Migrations() []string {
+	entries, _ := migrations.ReadDir("migrations")
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Lock takes the data directory for this process: the hub holds it while it
+// runs, so `farranest restore` can tell it must not replace the database.
+// The lock goes away with the process, also when it crashes.
+func Lock(dir string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(dir, "farranest.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, ErrLocked
+	}
+	return f, nil
+}
+
+// ErrLocked: another Farranest process is using the data directory.
+var ErrLocked = errors.New("another Farranest process is using the data directory")
 
 // GetJSON reads a kv entry into out; it reports false when the key is absent.
 func (s *Store) GetJSON(ctx context.Context, key string, out any) (bool, error) {

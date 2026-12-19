@@ -1,5 +1,7 @@
 import {
   ArrowUpCircle,
+  DatabaseBackup,
+  Download,
   AlertTriangle,
   Bell,
   Bot,
@@ -76,6 +78,7 @@ const SECTIONS: { id: string; group: Group; icon: typeof Bell; key: Key; admin?:
   { id: 'users', group: 'security', icon: ShieldCheck, key: 'settings.access', admin: true },
   { id: 'outbound', group: 'security', icon: Globe, key: 'settings.outbound' },
   { id: 'audit', group: 'security', icon: History, key: 'settings.audit' },
+  { id: 'backup', group: 'security', icon: DatabaseBackup, key: 'settings.backup', admin: true },
   { id: 'api-keys', group: 'developers', icon: KeySquare, key: 'settings.apikeys', admin: true },
   { id: 'developers', group: 'developers', icon: Braces, key: 'settings.api' },
 ]
@@ -101,6 +104,7 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
     'api-keys': <ApiKeys />,
     developers: <ApiAndMcp />,
     audit: <Audit />,
+    backup: <BackupSection />,
   }
   return (
     <div className="page">
@@ -1053,6 +1057,94 @@ function WeatherSettings() {
       </Block>
       <SaveFoot dirty={s.dirty} busy={s.busy} />
     </form>
+  )
+}
+
+/* ---------- Security › Backup and restore ---------- */
+
+interface SelfBackupStatus {
+  dir: string
+  last: { at: string; file?: string; bytes?: number; error?: string } | null
+}
+
+const RESTORE_STEPS = `docker compose stop farranest
+docker compose run --rm --no-deps -v /path/to/farranest-copy.db:/restore.db:ro \\
+  farranest restore /restore.db
+docker compose start farranest`
+
+function BackupSection() {
+  const { t, fmt } = useI18n()
+  const { toast } = useFeedback()
+  const s = useSettingsSection('selfBackup')
+  const st = useQuery<SelfBackupStatus>('/system/backup/status')
+  const head = <SectionHead title={t('settings.backup')} intro={t('backup.intro')} />
+  if (s.q.error) return <ErrorState error={s.q.error} onRetry={s.q.reload} />
+  if (!s.draft)
+    return (
+      <>
+        {head}
+        <FormSkeleton />
+      </>
+    )
+  const d = s.draft
+  const last = st.data?.last
+  return (
+    <>
+      {head}
+      <Block title={t('backup.download')} hint={t('backup.downloadHint')}>
+        <div className="set-block__body stack" style={{ gap: 'var(--s-3)' }}>
+          <div className="callout" data-tone="warn">
+            <AlertTriangle aria-hidden="true" /> {t('backup.keyWarning')}
+          </div>
+          <a className="btn" style={{ alignSelf: 'flex-start' }} href="api/v1/system/backup" download>
+            <Download /> {t('backup.downloadAction')}
+          </a>
+        </div>
+      </Block>
+      <Block title={t('backup.restore')} hint={t('backup.restoreHint')}>
+        <div className="set-block__body stack" style={{ gap: 'var(--s-2)' }}>
+          <pre className="code-block">{RESTORE_STEPS}</pre>
+          <button type="button" className="btn btn--sm" style={{ alignSelf: 'flex-start' }} onClick={() => copyText(RESTORE_STEPS, toast, t)}>
+            <Copy /> {t('action.copy')}
+          </button>
+          <p className="set-note">{t('backup.restoreChecks')}</p>
+          <div className="callout" data-tone="warn">
+            <AlertTriangle aria-hidden="true" /> {t('backup.restoreAfter')}
+          </div>
+        </div>
+      </Block>
+      <form onSubmit={s.save} noValidate>
+        <Block title={t('backup.auto')} hint={t('backup.autoHint')} control={<Switch checked={d.enabled} onChange={(v) => s.setDraft({ ...d, enabled: v })} label={t('backup.auto')} />}>
+          {d.enabled && (
+            <div className="set-block__body form-grid">
+              <Field label={t('backup.dir')} hint={t('backup.dirHint')}>
+                {(id) => <input id={id} className="input mono" value={d.dir} placeholder={st.data?.dir} onChange={(e) => s.setDraft({ ...d, dir: e.target.value })} />}
+              </Field>
+              <Field label={t('backup.every')}>
+                {(id) => <UnitInput id={id} unit="h" min={1} max={720} value={d.everyHours} onChange={(e) => s.setDraft({ ...d, everyHours: Number(e.target.value) })} />}
+              </Field>
+              <Field label={t('backup.keep')}>
+                {(id) => <input id={id} type="number" className="input num" min={1} max={365} value={d.keep} onChange={(e) => s.setDraft({ ...d, keep: Number(e.target.value) })} />}
+              </Field>
+            </div>
+          )}
+          {last && (
+            <div className="set-block__foot">
+              {last.error ? (
+                <span className="set-note set-note--down" role="status">
+                  {t('backup.lastFailed', { when: fmt.rel(last.at), error: last.error })}
+                </span>
+              ) : (
+                <span className="set-note" role="status">
+                  {t('backup.lastOk', { when: fmt.rel(last.at), size: fmt.bytes(last.bytes ?? 0) })} <code>{last.file}</code>
+                </span>
+              )}
+            </div>
+          )}
+        </Block>
+        <SaveFoot dirty={s.dirty} busy={s.busy} />
+      </form>
+    </>
   )
 }
 

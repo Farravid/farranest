@@ -268,6 +268,7 @@ export interface Settings {
   airgap: boolean
   versionCheck: boolean
   metrics?: { enabled: boolean }
+  selfBackup: { enabled: boolean; dir: string; everyHours: number; keep: number }
   weather: { enabled: boolean; latitude: number; longitude: number; label: string; units: 'metric' | 'imperial' }
   ai: { enabled: boolean; default: string | null; connections: AiConnection[]; source?: 'person' | 'auto' | null; autoFrom?: string | null }
   auth: {

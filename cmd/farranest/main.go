@@ -19,6 +19,7 @@ import (
 	"github.com/farravid/farranest"
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/auth"
+	"github.com/farravid/farranest/internal/backup"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/config"
 	"github.com/farravid/farranest/internal/demo"
@@ -60,6 +61,8 @@ func main() {
 		}
 	case "healthcheck":
 		os.Exit(healthcheck())
+	case "restore":
+		os.Exit(restore(os.Args[2:]))
 	case "hash-password":
 		fmt.Fprint(os.Stderr, "Password: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
@@ -80,9 +83,50 @@ func main() {
 	case "version", "--version":
 		fmt.Println(version)
 	default:
-		fmt.Fprintf(os.Stderr, "uso: farranest [serve|healthcheck|hash-password|hostscan --out RUTA|version]\n")
+		fmt.Fprintf(os.Stderr, "usage: farranest [serve|healthcheck|restore FILE|hash-password|hostscan --out PATH|version]\n")
 		os.Exit(2)
 	}
+}
+
+// restore replaces the database with a copy made by Settings › Backup and
+// restore. It runs with the hub stopped and the hub's environment (data
+// directory and FARRANEST_SECRET_KEY), so it can check the key before
+// replacing anything.
+func restore(args []string) int {
+	if len(args) != 1 {
+		fmt.Fprintln(os.Stderr, "usage: farranest restore FILE")
+		return 2
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "farranest restore:", err)
+		return 1
+	}
+	if cfg.EphemeralKey {
+		fmt.Fprintln(os.Stderr, "farranest restore: set FARRANEST_SECRET_KEY to the key of the Farranest that made the copy")
+		return 1
+	}
+	box, err := secrets.New(cfg.SecretKey)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "farranest restore:", err)
+		return 1
+	}
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		fmt.Fprintln(os.Stderr, "farranest restore:", err)
+		return 1
+	}
+	m, prev, err := backup.Restore(context.Background(), cfg.DataDir, args[0], version, box, time.Now())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "farranest restore:", err)
+		return 1
+	}
+	fmt.Printf("Restored the copy made by Farranest %s on %s.\n", m.Version, m.CreatedAt.Format(time.RFC3339))
+	if prev != "" {
+		fmt.Printf("The database it replaced is kept in %s.\n", prev)
+	}
+	fmt.Println("Sessions were cleared: everyone signs in again. Users, passwords and API keys are now those of the copy; revoke again any key revoked after it was made.")
+	fmt.Println("Start Farranest again; it updates the database if the copy is from an older version.")
+	return 0
 }
 
 // runHostscan runs on the host (systemd timer, as root) and writes the list of
@@ -148,6 +192,12 @@ func serve() error {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}
+	lock, err := store.Lock(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	backup.CleanTemp(cfg.DataDir)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -292,6 +342,8 @@ func serve() error {
 		Dist: farranest.Dist(), AgentScript: farranest.AgentScript, Version: version, NewVersion: nv, Log: log,
 	}
 	disp.Payloads = srv.AlertPayloads
+	srv.Backup = &backup.Auto{DB: st.DB, DataDir: cfg.DataDir, Version: version, Box: box, Log: log,
+		Conf: func() settings.SelfBackup { return set.Get().SelfBackup }}
 	if !cfg.Demo && cfg.DockerPruneHost != "" {
 		srv.Prune = dockerapi.New(cfg.DockerPruneHost)
 	}
@@ -383,6 +435,7 @@ func serve() error {
 	vig.Start(ctx)
 
 	go disp.Run(ctx)
+	go srv.Backup.Run(ctx)
 	go nv.Run(ctx, func(msg string, err error) { log.Info(msg, "err", err) })
 	go disp.RunHeartbeat(ctx)
 	go disc.Run(ctx)

@@ -3665,6 +3665,9 @@ details.fold[open] .fold__icon {
   font-size: var(--text-sm);
   color: var(--text-3);
 }
+.set-note--down {
+  color: var(--down);
+}
 a.set-note {
   color: var(--text-2);
 }

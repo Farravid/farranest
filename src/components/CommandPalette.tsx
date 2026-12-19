@@ -166,6 +166,7 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
       ['/settings/users', Settings, t('settings.access'), 'oidc usuarios users proxy'],
       ['/settings/outbound', Globe, t('settings.outbound'), 'airgap aislado'],
       ['/settings/audit', Settings, t('settings.audit'), 'log registro'],
+      ['/settings/backup', Settings, t('settings.backup'), 'backup copia exportar export importar import restaurar restore'],
       ['/settings/api-keys', Settings, t('settings.apikeys'), 'api key token hermes n8n agente agent'],
       ['/settings/developers', Settings, t('settings.api'), 'openapi mcp api docs herramientas tools'],
     ]

@@ -312,6 +312,15 @@ type Metrics struct {
 	Enabled bool `json:"enabled"`
 }
 
+// SelfBackup is the schedule of automatic copies of Farranest's own
+// database (Settings › Backup and restore). Off by default.
+type SelfBackup struct {
+	Enabled    bool   `json:"enabled"`
+	Dir        string `json:"dir"` // absolute; "" = backups/ in the data directory
+	EveryHours int    `json:"everyHours"`
+	Keep       int    `json:"keep"`
+}
+
 type Setup struct {
 	Completed bool `json:"completed"`
 }
@@ -381,6 +390,7 @@ type All struct {
 	Updates       Updates       `json:"updates"`
 	Pilot         Pilot         `json:"pilot"`
 	Metrics       Metrics       `json:"metrics"`
+	SelfBackup    SelfBackup    `json:"selfBackup"`
 	Setup         Setup         `json:"setup"`
 }
 
@@ -395,6 +405,7 @@ func Defaults(dockerHost string) All {
 		Network:       Network{Subnets: []string{}, Interval: 300, AlertUnknown: true, AlertRandom: true, AwayMinutes: 30},
 		Updates:       DefaultUpdates(),
 		Pilot:         DefaultPilot(),
+		SelfBackup:    SelfBackup{EveryHours: 24, Keep: 7},
 		Discovery: Discovery{
 			Docker:  ProviderConf{Enabled: true, Endpoint: dockerHost},
 			Systemd: ProviderConf{Endpoint: "/host/farranest/hostscan.json"},
@@ -435,6 +446,9 @@ func Load(ctx context.Context, st *store.Store, box *secrets.Box, dockerHost str
 		s.cur.Pilot = DefaultPilot()
 	}
 	s.cur.Pilot = s.cur.Pilot.Clone()
+	if s.cur.SelfBackup.EveryHours == 0 { // stored before automatic copies
+		s.cur.SelfBackup = Defaults(dockerHost).SelfBackup
+	}
 	s.cur.AI = s.cur.AI.Clone()
 	return s, nil
 }

@@ -21,6 +21,7 @@ import (
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/auth"
+	"github.com/farravid/farranest/internal/backup"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/config"
 	"github.com/farravid/farranest/internal/discovery"
@@ -70,6 +71,8 @@ type Server struct {
 	// AI, through the AI gate (nil: the route answers that it can't).
 	TestAI func(ctx context.Context, c settings.AIConn) settings.AITest
 	Review *review.Store
+	// Backup makes copies of Farranest's own database; nil hides its routes.
+	Backup *backup.Auto
 	// Map is the homelab map's diagrams; nil hides its routes.
 	Map *diagrams.Service
 	// Pilot is the autopilot's gate (phase 8): flows that act on their own
