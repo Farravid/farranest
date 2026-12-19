@@ -116,6 +116,16 @@ export interface Monitor {
   grace?: number
   ignoreTls?: boolean
   allowLoginPage?: boolean
+  /** HTTP request; empty method is GET. Secret header values come back blank. */
+  method?: string
+  headers?: { name: string; value: string; secret?: boolean }[]
+  body?: string
+  auth?: '' | 'basic' | 'bearer'
+  authUser?: string
+  /** Write only: a new password or token. Left out (or blank) keeps the saved one. */
+  authSecret?: string
+  /** A password or token is saved; the API never returns it. */
+  hasAuthSecret?: boolean
   pushUrl?: string
   parentIds: number[]
   serviceId: number | null
@@ -154,6 +164,7 @@ export type MonitorInput = Omit<
   | 'suppressedBy'
   | 'certExpiresAt'
   | 'domainExpiresAt'
+  | 'hasAuthSecret'
   | 'pushUrl'
   | 'place'
 >

@@ -10,6 +10,7 @@ import (
 	"math"
 	"net"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +39,9 @@ type Monitor struct {
 	UpsideDown                          bool
 
 	URL, Method, Body, Headers string
+	BodyEncoding               string // json | xml | form
 	AuthMethod, BasicAuthUser  string
+	BasicAuthPass, BearerToken string // plain: the engine seals them when the monitor is created
 	TLSCert                    string
 	ProxyID                    int64
 	AcceptedStatus             string // JSON array, e.g. ["200-299"]
@@ -211,18 +214,7 @@ func planMonitor(m *Monitor, byID map[int64]*Monitor, ex Existing) (Item, uptime
 			}
 			cfg.JSONPath, cfg.JSONExpected = m.JSONPath, m.ExpectedValue
 		}
-		if meth := strings.ToUpper(m.Method); meth != "" && meth != "GET" {
-			note("method_ignored", meth)
-		}
-		if strings.TrimSpace(m.Body) != "" {
-			note("body_ignored", "")
-		}
-		if h := strings.TrimSpace(m.Headers); h != "" && h != "{}" && h != "null" {
-			note("headers_ignored", "")
-		}
-		if (m.AuthMethod != "" && m.AuthMethod != "null") || m.BasicAuthUser != "" {
-			note("auth_ignored", "")
-		}
+		planRequest(m, &cfg, note)
 		if m.ProxyID != 0 {
 			note("proxy_ignored", "")
 		}
@@ -313,6 +305,78 @@ func planMonitor(m *Monitor, byID map[int64]*Monitor, ex Existing) (Item, uptime
 	}
 	it.Action = "create"
 	return it, cfg, m.PushToken
+}
+
+// secretHeader: a header whose value is a credential, imported as secret
+// (stored sealed, never shown again).
+var secretHeader = regexp.MustCompile(`(?i)auth|cookie|token|secret|key|pass|session|signature`)
+
+var bodyTypes = map[string]string{"json": "application/json", "xml": "application/xml", "form": "application/x-www-form-urlencoded"}
+
+// planRequest carries the method, headers, body and authentication of a Kuma
+// HTTP monitor. Passwords, tokens and credential headers stay plain in the
+// plan; the engine seals them before storing the monitor.
+func planRequest(m *Monitor, cfg *uptime.Config, note func(code, value string)) {
+	switch meth := strings.ToUpper(strings.TrimSpace(m.Method)); meth {
+	case "", "GET":
+	case "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS":
+		cfg.Method = meth
+	default:
+		note("method_ignored", meth)
+	}
+	if strings.TrimSpace(m.Body) != "" {
+		if len(m.Body) > 64<<10 {
+			note("body_ignored", "")
+		} else {
+			cfg.Body = m.Body
+		}
+	}
+	if h := strings.TrimSpace(m.Headers); h != "" && h != "{}" && h != "null" {
+		var hs map[string]any
+		if json.Unmarshal([]byte(h), &hs) != nil {
+			note("headers_ignored", "")
+		}
+		names := make([]string, 0, len(hs))
+		for n := range hs {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		var secret []string
+		for _, n := range names {
+			v, ok := hs[n].(string)
+			if !ok {
+				v = fmt.Sprint(hs[n])
+			}
+			hd := uptime.HTTPHeader{Name: strings.TrimSpace(n), Value: v, Secret: secretHeader.MatchString(n)}
+			if hd.Secret {
+				secret = append(secret, hd.Name)
+			}
+			cfg.Headers = append(cfg.Headers, hd)
+		}
+		if len(secret) > 0 {
+			note("headers_secret", strings.Join(secret, ", "))
+		}
+	}
+	if ct := bodyTypes[strings.ToLower(m.BodyEncoding)]; cfg.Body != "" && ct != "" {
+		has := false
+		for _, h := range cfg.Headers {
+			has = has || strings.EqualFold(h.Name, "Content-Type")
+		}
+		if !has {
+			cfg.Headers = append(cfg.Headers, uptime.HTTPHeader{Name: "Content-Type", Value: ct})
+		}
+	}
+	switch strings.ToLower(m.AuthMethod) {
+	case "", "null":
+	case "basic":
+		cfg.Auth, cfg.AuthUser, cfg.AuthSecret = "basic", m.BasicAuthUser, m.BasicAuthPass
+		note("auth_sealed", "basic")
+	case "bearer":
+		cfg.Auth, cfg.AuthSecret = "bearer", m.BearerToken
+		note("auth_sealed", "bearer")
+	default:
+		note("auth_ignored", m.AuthMethod)
+	}
 }
 
 // clamp keeps v in [lo, hi]; a zero v stays zero so Farranest's default applies.

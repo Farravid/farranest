@@ -64,7 +64,9 @@ Skipped monitors:
 - Monitor types Farranest has no check for: real browser, databases, MQTT, gRPC, SNMP, RADIUS, Kafka, game servers, Tailscale ping and the rest.
 - Monitors in "upside down" mode, which alert when the service answers.
 
-What is dropped from an HTTP monitor, and listed on it: a method other than GET, the request body, custom headers, authentication, the proxy and the client certificate. Farranest checks with GET only.
+An HTTP monitor keeps its method, request body, headers and basic or bearer authentication (see [HTTP requests](../monitors/#http-requests)). The password, the token and headers that look like credentials (names with `auth`, `cookie`, `token`, `secret`, `key`, `pass`, `session` or `signature`) are stored encrypted as secrets, and the report lists them on the monitor. Kuma's body encoding becomes a `Content-Type` header when the monitor has none.
+
+What is dropped from an HTTP monitor, and listed on it: NTLM, mTLS and OAuth2 authentication, methods other than GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS, a body over 64 KB, headers that are not a JSON object, the proxy and the client certificate.
 
 ### Notifications
 

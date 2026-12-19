@@ -141,7 +141,7 @@ func TestSkippedMonitors(t *testing.T) {
 func TestLimitsAndDroppedFields(t *testing.T) {
 	k := &Kuma{Monitors: []Monitor{
 		{ID: 16, Name: "Fast", Type: "http", Active: true, URL: "https://fast.example.com/", Interval: 5, RetryInterval: 2, MaxRetries: 40, Timeout: 400},
-		{ID: 13, Name: "POST", Type: "http", Active: true, URL: "https://api.example.com/hook", Method: "POST", Body: `{"a":1}`, Headers: `{"Authorization":"Bearer x"}`, AuthMethod: "basic", BasicAuthUser: "u", ProxyID: 2, TLSCert: "-----BEGIN"},
+		{ID: 13, Name: "POST", Type: "http", Active: true, URL: "https://api.example.com/hook", Method: "POST", Body: `{"a":1}`, Headers: `{"Authorization":"Bearer x"}`, AuthMethod: "basic", BasicAuthUser: "u", BasicAuthPass: "p", ProxyID: 2, TLSCert: "-----BEGIN"},
 		{ID: 12, Name: "Media", Type: "http", Active: false, URL: "http://media.home.arpa:8096/"},
 		{ID: 20, Name: "Plain", Type: "http", Active: true, URL: "https://plain.example.com/", Method: "GET", Headers: "{}", AuthMethod: "null"},
 	}}
@@ -157,9 +157,14 @@ func TestLimitsAndDroppedFields(t *testing.T) {
 		}
 	}
 	it, _ = monitorItem(t, p, 13)
-	for _, n := range []string{"method_ignored", "body_ignored", "headers_ignored", "auth_ignored", "proxy_ignored", "client_cert_ignored"} {
+	for _, n := range []string{"proxy_ignored", "client_cert_ignored"} {
 		if !hasNote(it, n, "") {
 			t.Fatalf("missing note %s: %+v", n, it.Notes)
+		}
+	}
+	for _, n := range []string{"method_ignored", "body_ignored", "headers_ignored", "auth_ignored"} {
+		if hasNote(it, n, "") {
+			t.Fatalf("note %s for a field that is carried over: %+v", n, it.Notes)
 		}
 	}
 	it, pm = monitorItem(t, p, 12)
@@ -320,5 +325,44 @@ func TestMaintenanceEdgeCases(t *testing.T) {
 	}
 	if r[3].Reason != "maintenance_past" || r[4].Reason != "maintenance_no_monitors" {
 		t.Fatalf("past/no monitors: %+v %+v", r[3], r[4])
+	}
+}
+
+func TestHTTPRequestCarriedOver(t *testing.T) {
+	k := &Kuma{Monitors: []Monitor{
+		{ID: 13, Name: "POST", Type: "http", Active: true, URL: "https://api.example.com/hook", Method: "post", Body: `<a/>`, BodyEncoding: "xml",
+			Headers: `{"X-Api-Key":"k1","Accept-Language":"en","Authorization":"Bearer x"}`, AuthMethod: "basic", BasicAuthUser: "u", BasicAuthPass: "p"},
+		{ID: 21, Name: "Bearer", Type: "keyword", Keyword: "ok", Active: true, URL: "https://api.example.com/", AuthMethod: "bearer", BearerToken: "tok"},
+		{ID: 22, Name: "NTLM", Type: "http", Active: true, URL: "https://intranet.example.com/", Method: "CONNECT", AuthMethod: "ntlm", Headers: "not json"},
+	}}
+	p := build(k, Existing{})
+	it, pm := monitorItem(t, p, 13)
+	c := pm.Config
+	if it.Action != "create" || c.Method != "POST" || c.Body != "<a/>" || c.Auth != "basic" || c.AuthUser != "u" || c.AuthSecret != "p" {
+		t.Fatalf("request: %+v %+v", it, c)
+	}
+	want := []string{"Accept-Language=en", "Authorization=Bearer x secret", "X-Api-Key=k1 secret", "Content-Type=application/xml"}
+	var got []string
+	for _, h := range c.Headers {
+		s := h.Name + "=" + h.Value
+		if h.Secret {
+			s += " secret"
+		}
+		got = append(got, s)
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("headers %q", got)
+	}
+	if !hasNote(it, "headers_secret", "Authorization, X-Api-Key") || !hasNote(it, "auth_sealed", "basic") {
+		t.Fatalf("notes %+v", it.Notes)
+	}
+	it, pm = monitorItem(t, p, 21)
+	if pm.Config.Auth != "bearer" || pm.Config.AuthSecret != "tok" || !hasNote(it, "auth_sealed", "bearer") {
+		t.Fatalf("bearer: %+v %+v", it, pm.Config)
+	}
+	it, pm = monitorItem(t, p, 22)
+	if pm.Config.Method != "" || pm.Config.Auth != "" || len(pm.Config.Headers) != 0 ||
+		!hasNote(it, "method_ignored", "CONNECT") || !hasNote(it, "auth_ignored", "ntlm") || !hasNote(it, "headers_ignored", "") {
+		t.Fatalf("unsupported parts: %+v %+v", it, pm.Config)
 	}
 }

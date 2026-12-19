@@ -248,6 +248,7 @@ func serve() error {
 	}
 	checker.RDAP = &uptime.RDAP{Out: out}
 	out.AddSource(checker.RDAP.Destinations)
+	checker.Reveal = set.Reveal
 	probe := checker.Probe
 	if cfg.Demo {
 		probe = demo.Prober()
@@ -278,6 +279,7 @@ func serve() error {
 		Self:      &uptime.SelfCheck{Target: func() string { return set.Get().General.SelfCheckTarget }},
 		PublicURL: func() string { return set.Get().General.PublicURL },
 		HostPower: fl.HostPower,
+		Seal:      set.Seal,
 	}
 	if cfg.Demo {
 		engine.Self = nil

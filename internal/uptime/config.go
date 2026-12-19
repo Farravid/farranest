@@ -20,33 +20,41 @@ func systemType(t string) bool {
 
 // Config is a monitor's configuration, stored as JSON and sent as-is to the UI.
 type Config struct {
-	ID             int64    `json:"id"`
-	Name           string   `json:"name"`
-	Type           string   `json:"type"`
-	Target         string   `json:"target"`
-	Interval       int      `json:"interval"`      // seconds
-	Timeout        int      `json:"timeout"`       // seconds
-	Retries        int      `json:"retries"`       // consecutive failures before alerting
-	Grace          int      `json:"grace"`         // push only: seconds after the interval before a missing signal counts as a failure
-	RetryInterval  int      `json:"retryInterval"` // seconds, doubled on each retry
-	ExpectedStatus string   `json:"expectedStatus"`
-	DegradedCodes  []int    `json:"degradedCodes"`
-	Keyword        string   `json:"keyword,omitempty"`
-	KeywordMode    string   `json:"keywordMode,omitempty"` // present | absent
-	JSONPath       string   `json:"jsonPath,omitempty"`
-	JSONExpected   string   `json:"jsonExpected,omitempty"`
-	DNSRecordType  string   `json:"dnsRecordType,omitempty"`
-	DNSServer      string   `json:"dnsServer,omitempty"`
-	DNSExpected    string   `json:"dnsExpected,omitempty"`
-	TLSWarnDays    int      `json:"tlsWarnDays,omitempty"`
-	DomainWarnDays int      `json:"domainWarnDays,omitempty"` // domain: first notice this many days before the registration ends (a second one goes out at 7)
-	IgnoreTLS      bool     `json:"ignoreTls"`
-	AllowLoginPage bool     `json:"allowLoginPage"` // the expected answer is a login page (don't treat it as a proxy wall)
-	ParentIDs      []int64  `json:"parentIds"`
-	ServiceID      *int64   `json:"serviceId"`
-	Paused         bool     `json:"paused"`
-	Notify         bool     `json:"notify"`
-	Tags           []string `json:"tags"`
+	ID             int64  `json:"id"`
+	Name           string `json:"name"`
+	Type           string `json:"type"`
+	Target         string `json:"target"`
+	Interval       int    `json:"interval"`      // seconds
+	Timeout        int    `json:"timeout"`       // seconds
+	Retries        int    `json:"retries"`       // consecutive failures before alerting
+	Grace          int    `json:"grace"`         // push only: seconds after the interval before a missing signal counts as a failure
+	RetryInterval  int    `json:"retryInterval"` // seconds, doubled on each retry
+	ExpectedStatus string `json:"expectedStatus"`
+	DegradedCodes  []int  `json:"degradedCodes"`
+	Keyword        string `json:"keyword,omitempty"`
+	KeywordMode    string `json:"keywordMode,omitempty"` // present | absent
+	JSONPath       string `json:"jsonPath,omitempty"`
+	JSONExpected   string `json:"jsonExpected,omitempty"`
+	DNSRecordType  string `json:"dnsRecordType,omitempty"`
+	DNSServer      string `json:"dnsServer,omitempty"`
+	DNSExpected    string `json:"dnsExpected,omitempty"`
+	TLSWarnDays    int    `json:"tlsWarnDays,omitempty"`
+	DomainWarnDays int    `json:"domainWarnDays,omitempty"` // domain: first notice this many days before the registration ends (a second one goes out at 7)
+	IgnoreTLS      bool   `json:"ignoreTls"`
+	AllowLoginPage bool   `json:"allowLoginPage"` // the expected answer is a login page (don't treat it as a proxy wall)
+	// HTTP request. Empty Method is GET. AuthSecret (basic password or bearer
+	// token) and the values of Secret headers are stored sealed: see request.go.
+	Method     string       `json:"method,omitempty"`
+	Headers    []HTTPHeader `json:"headers,omitempty"`
+	Body       string       `json:"body,omitempty"`
+	Auth       string       `json:"auth,omitempty"` // "" | basic | bearer
+	AuthUser   string       `json:"authUser,omitempty"`
+	AuthSecret string       `json:"authSecret,omitempty"`
+	ParentIDs  []int64      `json:"parentIds"`
+	ServiceID  *int64       `json:"serviceId"`
+	Paused     bool         `json:"paused"`
+	Notify     bool         `json:"notify"`
+	Tags       []string     `json:"tags"`
 	// Phase 2. MachineID ties a monitor to a machine: the machine itself
 	// ("machine"), one of its thresholds, one of its disks ("smart", Target
 	// is the disk id), one of its backup or update jobs ("job", Target is
@@ -110,6 +118,7 @@ func (c *Config) ApplyDefaults() {
 	if c.Tags == nil {
 		c.Tags = []string{}
 	}
+	c.clearRequest()
 }
 
 func (c *Config) Validate() error {
@@ -145,6 +154,9 @@ func (c *Config) Validate() error {
 		u, err := url.Parse(c.Target)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return errors.New("invalid_url")
+		}
+		if err := c.validateRequest(); err != nil {
+			return err
 		}
 	}
 	if c.Type == "domain" {

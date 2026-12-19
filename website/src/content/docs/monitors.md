@@ -9,7 +9,7 @@ A monitor checks one thing on a schedule. Create one in *Monitors → New monito
 
 | Type | What it checks |
 |---|---|
-| HTTP | The address answers with an expected status code. It can also look for a keyword, read a value from a JSON answer, and warn before the certificate expires. Login pages of common auth proxies count as a failure unless you say the login page is the expected answer. |
+| HTTP | The address answers with an expected status code. The request can carry its own method, headers, body and authentication. It can also look for a keyword, read a value from a JSON answer, and warn before the certificate expires. Login pages of common auth proxies count as a failure unless you say the login page is the expected answer. |
 | TCP | A port accepts connections. |
 | Ping | The host answers ICMP echo. |
 | DNS | A name resolves, optionally to an expected value and through a DNS server you choose. |
@@ -17,6 +17,19 @@ A monitor checks one thing on a schedule. Create one in *Monitors → New monito
 | Certificate | Days left on a server's TLS certificate. |
 | Domain expiry | Days left on a domain's registration. |
 | Push signal | A job calls Farranest on time. See [Watch a cron job or a backup](../configuration/#watch-a-cron-job-or-a-backup). |
+
+## HTTP requests
+
+By default an HTTP monitor sends a plain `GET`. In the monitor's *Request* section you can change:
+
+- **Method**: GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS. Redirects are followed as browsers do (a `POST` answered with 301 or 302 continues as `GET`).
+- **Headers**: any name and value. A header named `Host` sets the virtual host to ask for, which is useful to check one site behind a reverse proxy by its IP address.
+- **Body**: up to 64 KB, for methods other than GET and HEAD. GET and HEAD never send one, and switching to them clears it. A body that is valid JSON goes with `Content-Type: application/json` unless you add your own `Content-Type` header.
+- **Authentication**: basic (user and password) or a bearer token.
+
+The password, the token and the headers you mark as **secret** (API keys, cookies) are stored encrypted with `FARRANEST_SECRET_KEY`, like every other secret Farranest keeps. They are never sent back to the browser, the API or the MCP server, and they do not appear in logs, heartbeats or notices. When you edit the monitor, leave a secret blank to keep the saved value. If you change the address to another server (another scheme, host or port), or add, remove or change the `Host` header, Farranest asks you to type the secrets again instead of sending the saved ones to the new service. When a check is redirected to another scheme, host or port, the password, the token and the secret headers are not sent there.
+
+If `FARRANEST_SECRET_KEY` changes, saved secrets can no longer be read. The monitor then shows unknown, with that reason, until you enter them again.
 
 ## Domain expiry
 

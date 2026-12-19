@@ -746,7 +746,7 @@ const kumaSample = (): KumaReport => {
     applied: false,
     monitors: [
       mon(1, 'Nextcloud', 'http', 'http', 'https://cloud.example.com/status.php', { notes: [{ code: 'group_tag', value: 'Apps' }] }),
-      mon(2, 'Wiki login page', 'keyword', 'http', 'https://wiki.home.arpa/login', { notes: [{ code: 'interval_raised', value: '10' }, { code: 'method_ignored', value: 'HEAD' }] }),
+      mon(2, 'Wiki login page', 'keyword', 'http', 'https://wiki.home.arpa/login', { notes: [{ code: 'interval_raised', value: '10' }] }),
       mon(3, 'Router', 'ping', 'ping', '192.0.2.1'),
       mon(4, 'Postgres port', 'port', 'tcp', '192.0.2.20:5432', { notes: [{ code: 'paused' }] }),
       mon(5, 'Nightly backup', 'push', 'push', undefined, { notes: [{ code: 'push_url_changed' }, { code: 'notify_off' }] }),

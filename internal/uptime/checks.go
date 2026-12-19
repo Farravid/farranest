@@ -35,6 +35,8 @@ type Checker struct {
 	Forbidden func() []string
 	// RDAP reads domain expiry dates; nil turns domain checks inconclusive.
 	RDAP *RDAP
+	// Reveal opens a sealed secret of an HTTP monitor ("" when it can't).
+	Reveal func(sealed string) string
 }
 
 func NewChecker(docker *dockerapi.Client) *Checker {
@@ -156,6 +158,21 @@ func sameSite(a, b string) bool {
 	return ha == hb
 }
 
+// sameOrigin: same scheme, host and port, so a secret neither travels in clear
+// nor reaches another service on the same host.
+func sameOrigin(a, b *url.URL) bool {
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		if strings.EqualFold(u.Scheme, "https") {
+			return "443"
+		}
+		return "80"
+	}
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
+}
+
 func (c *Checker) HTTP(ctx context.Context, cfg Config) Observation {
 	orig, err := url.Parse(cfg.Target)
 	if err != nil {
@@ -166,17 +183,27 @@ func (c *Checker) HTTP(ctx context.Context, cfg Config) Observation {
 		tr = tr.Clone()
 		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	}
+	req, secretHeaders, err := c.request(ctx, cfg)
+	if err != nil {
+		return Observation{Outcome: OutcomeInconclusive, Message: err.Error()}
+	}
 	var visited []*url.URL
 	client := &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
 			return errors.New("too many redirects")
 		}
 		visited = append(visited, req.URL)
+		// Go drops Authorization on a redirect to another domain, but not on
+		// one to http or another port of the same host, and never headers it
+		// doesn't know are secret (X-Api-Key...).
+		if !sameOrigin(req.URL, orig) {
+			req.Header.Del("Authorization")
+			for _, h := range secretHeaders {
+				req.Header.Del(h)
+			}
+		}
 		return nil
 	}}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, cfg.Target, nil)
-	req.Header.Set("User-Agent", "Farranest/1 (uptime)")
-	req.Header.Set("Accept", "text/html,application/json;q=0.9,*/*;q=0.8")
 	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
@@ -272,6 +299,75 @@ func (c *Checker) HTTP(ctx context.Context, cfg Config) Observation {
 		o.Message = fmt.Sprintf("Answers with a login page (%s): the route works, but from here the app itself can't be seen", login)
 	}
 	return o
+}
+
+var errCantReveal = errors.New("A saved password, token or secret header of this monitor can't be decrypted (did FARRANEST_SECRET_KEY change?): enter it again")
+
+// request builds the HTTP check's request: method, headers, body and
+// authentication, with its secrets opened. It returns the names of the
+// headers that carry a secret, so a redirect to another site drops them.
+func (c *Checker) request(ctx context.Context, cfg Config) (*http.Request, []string, error) {
+	reveal := func(sealed string) (string, error) {
+		v := ""
+		if c.Reveal != nil {
+			v = c.Reveal(sealed)
+		}
+		if v == "" {
+			return "", errCantReveal
+		}
+		return v, nil
+	}
+	method := cfg.Method
+	if method == "" {
+		method = http.MethodGet
+	}
+	var body io.Reader
+	if cfg.Body != "" && methodHasBody(method) {
+		body = strings.NewReader(cfg.Body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, cfg.Target, body)
+	if err != nil {
+		return nil, nil, errors.New("The URL is not valid")
+	}
+	req.Header.Set("User-Agent", "Farranest/1 (uptime)")
+	req.Header.Set("Accept", "text/html,application/json;q=0.9,*/*;q=0.8")
+	if body != nil && json.Valid([]byte(cfg.Body)) {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	var secret []string
+	for _, h := range cfg.Headers {
+		v := h.Value
+		if h.Secret {
+			if v, err = reveal(v); err != nil {
+				return nil, nil, err
+			}
+			secret = append(secret, h.Name)
+		}
+		if strings.EqualFold(h.Name, "Host") {
+			req.Host = v
+			continue
+		}
+		req.Header.Set(h.Name, v)
+	}
+	switch cfg.Auth {
+	case "basic":
+		pass := ""
+		if cfg.AuthSecret != "" {
+			if pass, err = reveal(cfg.AuthSecret); err != nil {
+				return nil, nil, err
+			}
+		}
+		req.SetBasicAuth(cfg.AuthUser, pass)
+		secret = append(secret, "Authorization")
+	case "bearer":
+		tok, err := reveal(cfg.AuthSecret)
+		if err != nil {
+			return nil, nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		secret = append(secret, "Authorization")
+	}
+	return req, secret, nil
 }
 
 // JSONLookup follows a path like "data.items[0].status" (a leading "$." is allowed).
