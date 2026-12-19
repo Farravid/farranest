@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	mrand "math/rand/v2"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -40,6 +41,8 @@ type View struct {
 	CertExpiresAt *time.Time `json:"certExpiresAt,omitempty"`
 	// DomainExpiresAt: when the domain's registration ends (domain monitors).
 	DomainExpiresAt *time.Time `json:"domainExpiresAt,omitempty"`
+	// HasAuthSecret: a password or token is saved (the value itself is never sent).
+	HasAuthSecret bool `json:"hasAuthSecret,omitempty"`
 }
 
 type Heartbeat struct {
@@ -92,6 +95,9 @@ type Engine struct {
 	// purpose), "quiet" (an intermittent machine whose agent has missed a
 	// report: it may be shutting down) or "" (anything else). Set before Start.
 	HostPower func(machineID int64) string
+	// Seal encrypts the secrets of HTTP monitors (settings' Box) before they
+	// are stored. Without it, a monitor with a secret can't be saved.
+	Seal func(string) (string, error)
 
 	mu      sync.Mutex
 	ctx     context.Context
@@ -724,6 +730,9 @@ func newToken() string {
 func (e *Engine) Create(ctx context.Context, cfg Config) (View, error) {
 	cfg.ID = 0
 	cfg.ApplyDefaults()
+	if err := sealSecrets(&cfg, nil, e.Seal); err != nil {
+		return View{}, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return View{}, err
 	}
@@ -735,6 +744,9 @@ func (e *Engine) Create(ctx context.Context, cfg Config) (View, error) {
 func (e *Engine) Import(ctx context.Context, cfg Config, token string) (View, error) {
 	cfg.ID = 0
 	cfg.ApplyDefaults()
+	if err := sealSecrets(&cfg, nil, e.Seal); err != nil {
+		return View{}, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return View{}, err
 	}
@@ -791,7 +803,13 @@ func (e *Engine) Snapshot(id int64) (Config, string, bool) {
 	if r == nil {
 		return Config{}, "", false
 	}
-	return r.cfg, r.pushToken, true
+	cfg := r.cfg
+	// A copy: the API decodes a partial update on top of it.
+	cfg.Headers = slices.Clone(r.cfg.Headers)
+	cfg.Tags = slices.Clone(r.cfg.Tags)
+	cfg.ParentIDs = slices.Clone(r.cfg.ParentIDs)
+	cfg.DegradedCodes = slices.Clone(r.cfg.DegradedCodes)
+	return cfg, r.pushToken, true
 }
 
 // Restore brings a monitor back to a snapshot (undo of an update or delete).
@@ -813,11 +831,22 @@ func (e *Engine) Restore(ctx context.Context, cfg Config, token string) error {
 
 func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {
 	cfg.ApplyDefaults()
+	e.mu.Lock()
+	r := e.mons[cfg.ID]
+	if r == nil {
+		e.mu.Unlock()
+		return View{}, sql.ErrNoRows
+	}
+	prev := r.cfg
+	e.mu.Unlock()
+	if err := sealSecrets(&cfg, &prev, e.Seal); err != nil {
+		return View{}, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return View{}, err
 	}
 	e.mu.Lock()
-	r := e.mons[cfg.ID]
+	r = e.mons[cfg.ID]
 	if r == nil {
 		e.mu.Unlock()
 		return View{}, sql.ErrNoRows
@@ -1055,7 +1084,7 @@ func (e *Engine) pushURL(token string) string {
 type uptimes struct{ d1, d30 *float64 }
 
 func (e *Engine) viewLocked(r *runner, u map[int64]uptimes) View {
-	v := View{Config: r.cfg, Status: r.state.Visible(r.cfg.Inactive()), LastMessage: r.state.LastMessage, LatencyMs: r.state.LatencyMs, Flapping: r.state.Flapping, CertExpiresAt: r.state.CertExpiresAt, DomainExpiresAt: r.state.DomainExpires}
+	v := View{Config: r.cfg.redacted(), HasAuthSecret: r.cfg.AuthSecret != "", Status: r.state.Visible(r.cfg.Inactive()), LastMessage: r.state.LastMessage, LatencyMs: r.state.LatencyMs, Flapping: r.state.Flapping, CertExpiresAt: r.state.CertExpiresAt, DomainExpiresAt: r.state.DomainExpires}
 	if r.pushToken != "" {
 		v.PushURL = e.pushURL(r.pushToken)
 	}

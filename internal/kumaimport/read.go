@@ -188,7 +188,7 @@ func (r *reader) rows(table string, want ...string) ([]row, error) {
 func (r *reader) kuma() (*Kuma, error) {
 	k := &Kuma{}
 	mons, err := r.rows("monitor", "id", "name", "type", "active", "parent", "interval", "retry_interval", "maxretries", "timeout",
-		"upside_down", "url", "method", "body", "headers", "auth_method", "basic_auth_user", "tls_cert", "proxy_id",
+		"upside_down", "url", "method", "body", "headers", "auth_method", "basic_auth_user", "basic_auth_pass", "bearer_token", "http_body_encoding", "tls_cert", "proxy_id",
 		"accepted_statuscodes_json", "ignore_tls", "keyword", "invert_keyword", "json_path", "json_path_operator", "expected_value",
 		"hostname", "port", "dns_resolve_type", "dns_resolve_server", "docker_container", "docker_host", "push_token")
 	if err != nil {
@@ -234,7 +234,7 @@ func (r *reader) kuma() (*Kuma, error) {
 			ID: id, Name: m.s("name"), Type: m.s("type"), Active: m.b("active"), Parent: m.i("parent"),
 			Interval: int(m.i("interval")), RetryInterval: int(m.i("retry_interval")), MaxRetries: int(m.i("maxretries")), Timeout: m.f("timeout"),
 			UpsideDown: m.b("upside_down"), URL: m.s("url"), Method: m.s("method"), Body: m.s("body"), Headers: m.s("headers"),
-			AuthMethod: m.s("auth_method"), BasicAuthUser: m.s("basic_auth_user"), TLSCert: m.s("tls_cert"), ProxyID: m.i("proxy_id"),
+			AuthMethod: m.s("auth_method"), BasicAuthUser: m.s("basic_auth_user"), BasicAuthPass: m.s("basic_auth_pass"), BearerToken: m.s("bearer_token"), BodyEncoding: m.s("http_body_encoding"), TLSCert: m.s("tls_cert"), ProxyID: m.i("proxy_id"),
 			AcceptedStatus: m.s("accepted_statuscodes_json"), IgnoreTLS: m.b("ignore_tls"),
 			Keyword: m.s("keyword"), InvertKeyword: m.b("invert_keyword"),
 			JSONPath: m.s("json_path"), JSONOperator: m.s("json_path_operator"), ExpectedValue: m.s("expected_value"),

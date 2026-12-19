@@ -252,7 +252,7 @@ that the update orchestrator sees, and `perfiles.Runner` (an AI agent call).
 
 | Type | Checks |
 |---|---|
-| `http` | Status code range, `degradedCodes` (e.g. 429/503 → degraded), keyword present/absent, JSON path value, login walls and unexpected cross-host redirects, certificate validity unless `ignoreTls`. |
+| `http` | Request with `method`, `headers`, `body` and `auth` (basic or bearer; `authSecret` and secret headers sealed by `Engine.Seal`, opened only by `Checker.Reveal`, blank in every `View`; a blank or unchanged secret keeps the stored one, a new origin (scheme, host, port or `Host` header) needs it typed again: `secret_needed`; a secret of another auth kind is not reused; `Authorization` and secret headers are dropped on a redirect to another scheme, host or port; GET and HEAD send no body; see `internal/uptime/request.go`). Status code range, `degradedCodes` (e.g. 429/503 → degraded), keyword present/absent, JSON path value, login walls and unexpected cross-host redirects, certificate validity unless `ignoreTls`. |
 | `tcp` | Connect to `host:port`. |
 | `tls` | Certificate expiry with `tlsWarnDays`. |
 | `domain` | Registration expiry over RDAP (`internal/uptime/domain.go`): degraded at `domainWarnDays` (30) with a second notice at 7 days (`Observation.Stage`), down once expired. No RDAP for the TLD, no `expiration` event, registry unreachable or airgap: inconclusive, so the monitor stays `unknown` with the reason. |
@@ -1492,7 +1492,9 @@ Mapping:
   expression is kept only if it is a plain path Farranest can read), `port` →
   `tcp`, `ping`, `dns`, `docker` (the Docker host is ignored, with a note),
   `push` (the token is kept, so the push URL path keeps working; the base URL
-  changes). Intervals, timeouts and retries are clamped to Farranest's ranges;
+  changes). HTTP monitors keep method, body, headers and basic or bearer
+  auth; the password, token and credential-looking headers (`secretHeader`)
+  are plain in the plan and sealed by the engine when created. Intervals, timeouts and retries are clamped to Farranest's ranges;
   inactive monitors arrive paused; Kuma tags are kept. A group monitor is not
   created: its name becomes a tag of its children. Inverted ("upside down")
   monitors and unsupported types are skipped with the reason. Monitors that
@@ -1529,7 +1531,8 @@ network and must not be exposed to the internet.
   exchange, authenticated encryption with strict counters, enrollment token
   sent only after the hub proves its key.
 - **Secrets at rest** (ntfy tokens, webhook secrets, shoutrrr URLs, AI keys,
-  OIDC secrets, registry and forge credentials) are sealed with AES-256-GCM
+  OIDC secrets, registry and forge credentials, HTTP monitors' passwords,
+  tokens and secret headers) are sealed with AES-256-GCM
   (`internal/secrets`) with `FARRANEST_SECRET_KEY` (or `_FILE`), at least 32
   bytes. The API never returns them, only `hasX: true`. restic passwords never
   leave their machine. Compose secrets shown to the AI are masked by value and

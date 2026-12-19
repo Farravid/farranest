@@ -1,12 +1,13 @@
-import { AlertTriangle, ArrowLeft, Info, Search } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Info, Plus, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Monitor, MonitorInput, MonitorType, Service } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Field, Forbidden, PageHeader, Skeleton, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { Link, navigate } from '../lib/router'
+import { methodHasBody, requestPayload, savedSecretHeaders } from '../lib/request'
 import { useSession } from '../session'
 import { monitorLabel } from './MonitorList'
 
@@ -124,14 +125,16 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
     }
     setBusy(true)
     try {
-      const saved = id ? await api.patch<Monitor>(`/monitors/${id}`, form) : await api.post<Monitor>('/monitors', form)
+      const body = requestPayload(form)
+      const saved = id ? await api.patch<Monitor>(`/monitors/${id}`, body) : await api.post<Monitor>('/monitors', body)
       invalidate('/monitors')
       invalidate('/services')
       invalidate('/uptime')
       toast({ text: id ? t('monitor.saved', { name: form.name }) : t('monitor.created', { name: form.name }), undo: { action: id ? 'monitor.update' : 'monitor.create', target: form.name } })
       navigate(`/monitors/${saved.id}`)
-    } catch {
-      setErr({ form: t('error.generic.title') })
+    } catch (e) {
+      // 400s carry a plain reason from the server (already in the person's language).
+      setErr({ form: e instanceof ApiError && e.status === 400 && e.message ? e.message : t('error.generic.title') })
     } finally {
       setBusy(false)
     }
@@ -206,6 +209,8 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
             </div>
           </div>
         </section>
+
+        {form.type === 'http' && <RequestPanel form={form} set={set} saved={!!existing.data?.hasAuthSecret} savedHeaders={savedSecretHeaders(existing.data?.headers)} />}
 
         {form.type === 'http' && (
           <section className="panel">
@@ -427,5 +432,111 @@ export function MonitorPicker({ label, others, value, onChange }: { label: strin
         {list.length === 0 && <p className="faint">{t('uptime.noMatchTitle')}</p>}
       </div>
     </div>
+  )
+}
+
+const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+
+/** Method, headers, body and authentication of an HTTP check. Secrets are write only: a blank field keeps the saved value. */
+function RequestPanel({ form, set, saved, savedHeaders }: { form: MonitorInput; set: <K extends keyof MonitorInput>(k: K, v: MonitorInput[K]) => void; saved: boolean; savedHeaders: Set<string> }) {
+  const { t } = useI18n()
+  const headers = form.headers ?? []
+  const method = form.method || 'GET'
+  const setHeader = (i: number, h: Partial<(typeof headers)[number]>) => set('headers', headers.map((x, j) => (j === i ? { ...x, ...h } : x)))
+  const auth = form.auth ?? ''
+  return (
+    <section className="panel">
+      <div className="panel__header">
+        <h2 className="panel__title">{t('monitor.sec.request')}</h2>
+      </div>
+      <div className="panel__body stack">
+        <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
+          {t('monitor.sec.requestHint')}
+        </p>
+        <div className="form-grid">
+          <Field label={t('monitor.f.method')}>
+            {(fid) => (
+              <select id={fid} className="select mono" value={method} onChange={(e) => {
+                  const m = e.target.value === 'GET' ? '' : e.target.value
+                  set('method', m)
+                  if (!methodHasBody(m)) set('body', '')
+                }}>
+                {METHODS.map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label={t('monitor.f.auth')}>
+            {(fid) => (
+              <select id={fid} className="select" value={auth} onChange={(e) => set('auth', e.target.value as MonitorInput['auth'])}>
+                <option value="">{t('common.none')}</option>
+                <option value="basic">{t('monitor.f.authBasic')}</option>
+                <option value="bearer">{t('monitor.f.authBearer')}</option>
+              </select>
+            )}
+          </Field>
+          {auth === 'basic' && (
+            <Field label={t('monitor.f.authUser')}>
+              {(fid) => <input id={fid} className="input" autoComplete="off" value={form.authUser ?? ''} onChange={(e) => set('authUser', e.target.value)} />}
+            </Field>
+          )}
+          {auth !== '' && (
+            <Field label={auth === 'basic' ? t('monitor.f.authPassword') : t('monitor.f.authToken')} hint={saved ? t('monitor.f.secretSaved') : t('monitor.f.secretHint')}>
+              {(fid, d) => (
+                <input
+                  id={fid}
+                  aria-describedby={d}
+                  type="password"
+                  className="input mono"
+                  autoComplete="new-password"
+                  placeholder={saved ? '••••••••' : ''}
+                  value={form.authSecret ?? ''}
+                  onChange={(e) => set('authSecret', e.target.value)}
+                />
+              )}
+            </Field>
+          )}
+        </div>
+        <div className="stack" style={{ gap: 'var(--s-2)' }}>
+          <span className="field__label">{t('monitor.f.headers')}</span>
+          {headers.map((h, i) => (
+            <div key={i} className="row" style={{ gap: 'var(--s-2)', alignItems: 'center', flexWrap: 'wrap' }}>
+              <input className="input mono" style={{ flex: '1 1 160px' }} aria-label={t('monitor.f.headerName', { n: i + 1 })} placeholder="X-Api-Key" value={h.name} onChange={(e) => setHeader(i, { name: e.target.value })} />
+              <div className="row" style={{ gap: 'var(--s-2)', alignItems: 'center', flex: '2 1 260px', flexWrap: 'nowrap', minWidth: 0 }}>
+                <input
+                  className="input mono"
+                  style={{ flex: '1 1 auto', minWidth: 0 }}
+                  aria-label={t('monitor.f.headerValue', { n: i + 1 })}
+                  type={h.secret ? 'password' : 'text'}
+                  autoComplete={h.secret ? 'new-password' : 'off'}
+                  placeholder={h.secret && savedHeaders.has(h.name.trim().toLowerCase()) ? '••••••••' : ''}
+                  value={h.value}
+                  onChange={(e) => setHeader(i, { value: e.target.value })}
+                />
+                <label className="row" style={{ gap: 6, flex: 'none' }}>
+                  <input type="checkbox" checked={!!h.secret} onChange={(e) => setHeader(i, { secret: e.target.checked, value: '' })} />
+                  {t('monitor.f.headerSecret')}
+                </label>
+                <button type="button" className="icon-btn" aria-label={t('monitor.f.headerRemove', { n: i + 1 })} onClick={() => set('headers', headers.filter((_, j) => j !== i))}>
+                  <X />
+                </button>
+              </div>
+            </div>
+          ))}
+          <div>
+            <button type="button" className="btn btn--sm" onClick={() => set('headers', [...headers, { name: '', value: '', secret: false }])}>
+              <Plus /> {t('monitor.f.headerAdd')}
+            </button>
+          </div>
+          <span className="field__hint">{t('monitor.f.headersHint')}</span>
+        </div>
+        {methodHasBody(method) && (
+          <Field label={t('monitor.f.body')} hint={t('monitor.f.bodyHint')}>
+            {(fid, d) => <textarea id={fid} aria-describedby={d} className="textarea mono" rows={5} maxLength={65536} spellCheck={false} value={form.body ?? ''} onChange={(e) => set('body', e.target.value)} />}
+          </Field>
+        )}
+      </div>
+    </section>
   )
 }

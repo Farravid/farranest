@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -33,6 +34,13 @@ var monitorErrors = map[string]string{
 	"invalid_threshold":       "The threshold needs a metric, value, window (1–240 min) and severity",
 	"invalid_domain":          "Write a domain name, such as example.com",
 	"invalid_domain_warn":     "The first warning must be between 1 and 365 days before expiry",
+	"invalid_method":          "Choose GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS",
+	"invalid_header":          "Each header needs a valid name and a value on one line",
+	"body_too_large":          "The request body can be up to 64 KB",
+	"invalid_auth":            "Basic authentication needs a user name without ':'",
+	"auth_secret_required":    "Enter the token",
+	"secret_needed":           "You changed the address to another server: enter the password, token and secret headers again (Farranest does not send the saved ones to another server)",
+	"secrets_unavailable":     "Secrets can't be saved here",
 }
 
 func monitorErr(w http.ResponseWriter, err error) {
@@ -129,8 +137,18 @@ func (s *Server) monitorsPatch(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	next := prev
 	// Partial update: the body overwrites only the fields it carries.
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	if err := json.NewDecoder(r.Body).Decode(&next); err != nil {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	var fields map[string]json.RawMessage
+	if err != nil || json.Unmarshal(raw, &fields) != nil {
+		writeErr(w, 400, "bad_request", "The request body is not valid JSON")
+		return
+	}
+	// Decoding a list on top of the stored one keeps the old elements' fields
+	// the new ones leave out: a plain header would inherit a sealed value.
+	if _, ok := fields["headers"]; ok {
+		next.Headers = nil
+	}
+	if err := json.Unmarshal(raw, &next); err != nil {
 		writeErr(w, 400, "bad_request", "The request body is not valid JSON")
 		return
 	}

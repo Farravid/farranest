@@ -20,7 +20,7 @@ description: Farranest covers the core of Uptime Kuma. What matches, and what do
 | Many languages | Partial | English and Spanish. |
 | Maintenance windows | Partial | Once, daily and weekly. Kuma also has cron and monthly. |
 | Groups and tags | Yes | |
-| HTTP checks with your own method, headers, body and auth | No | Only GET with fixed headers. |
+| HTTP checks with your own method, headers, body and auth | Yes | Basic and bearer authentication; no NTLM, mTLS or OAuth2. |
 | Push monitors with a URL and token | Yes | |
 
 ## What Farranest adds

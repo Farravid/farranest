@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -94,6 +95,26 @@ func TestKumaImportPreviewThenApply(t *testing.T) {
 		if m["action"] == "create" && m["id"] == nil {
 			t.Fatalf("created monitor without id: %v", m)
 		}
+	}
+
+	// Kuma's basic auth and credential headers arrive sealed and stay out of the API.
+	var post *uptime.View
+	for _, v := range c.srv.Engine.Views() {
+		if v.Name == "POST API" {
+			post = &v
+		}
+	}
+	if post == nil || post.Method != "POST" || post.Auth != "basic" || !post.HasAuthSecret || post.AuthSecret != "" {
+		t.Fatalf("POST API monitor: %+v", post)
+	}
+	var stored string
+	c.srv.Store.DB.QueryRow(`SELECT config FROM monitors WHERE id=?`, post.ID).Scan(&stored)
+	if strings.Contains(stored, "Bearer x") || !strings.Contains(stored, `"authSecret":"v1:`) {
+		t.Fatalf("stored config: %s", stored)
+	}
+	_, got := c.do("GET", fmt.Sprintf("/api/v1/monitors/%d", post.ID), nil, false)
+	if b, _ := json.Marshal(got); strings.Contains(string(b), "Bearer x") || strings.Contains(string(b), "v1:") {
+		t.Fatalf("API returns a secret: %s", b)
 	}
 
 	// Channels are stored sealed, like the ones added by hand.
