@@ -3,6 +3,7 @@ name: Docs
 on:
   pull_request:
     paths: ['website/**', '.github/workflows/docs.yml']
+  # The site documents the released version, so it deploys from main only.
   push:
     branches: [main]
     paths: ['website/**', '.github/workflows/docs.yml']

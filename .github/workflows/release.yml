@@ -3,6 +3,7 @@
 # release; the jobs below then attach the agent binaries and publish images.
 # They run here, not on the tag: a tag pushed with GITHUB_TOKEN starts no
 # workflows.
+# main receives only releases: a merge commit from dev (see RELEASING.md).
 name: Release
 
 on:
@@ -31,6 +32,8 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          # Without it release-please uses the default branch, which is dev.
+          target-branch: main
 
   agent:
     needs: release-please

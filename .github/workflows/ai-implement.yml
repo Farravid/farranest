@@ -92,7 +92,7 @@ jobs:
                decision, comment with your questions, add triage:needs-info, remove
                ai:implement, and stop.
             2. If the branch origin/ai/repro-${{ github.event.issue.number }} exists, start from it (it holds a failing
-               test for this bug). Otherwise branch from main. Work on the branch
+               test for this bug). Otherwise branch from origin/dev. Work on the branch
                ai/issue-${{ github.event.issue.number }}.
             3. Make the smallest change that solves the issue, with tests: a bug fix
                needs a test that fails without the fix. Follow the repository style.
@@ -100,7 +100,7 @@ jobs:
             4. Run `go vet ./...` and `go test ./...`; if you changed src/, also
                `npm ci && npm run build`. Fix what fails. Do not skip or delete tests.
             5. Commit with Conventional Commits (feat:, fix:, ...), push the branch,
-               and run `gh pr create` with a Conventional Commits title, the body
+               and run `gh pr create --base dev` with a Conventional Commits title, the body
                following the PR template (Refs/Fixes #${{ github.event.issue.number }}), and in the
                body say what you could not verify. Add the label ai:authored.
             6. Replace ai:implement with triage:fixing on the issue and comment with

@@ -4,7 +4,7 @@ name: E2E install
 
 on:
   push:
-    branches: [main]
+    branches: [dev, main]
     paths-ignore: ["**.md", "docs/**"]
   pull_request:
     paths-ignore: ["**.md", "docs/**"]

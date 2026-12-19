@@ -18,4 +18,5 @@ Refs #
 - [ ] New behavior has tests; a bug fix has a test that fails without the fix.
 - [ ] Docs updated if behavior, config or the public API changed.
 - [ ] No secrets, personal data or real hostnames.
-- [ ] Migrations are numbered after the latest one in `main`.
+- [ ] The pull request targets `dev`.
+- [ ] Migrations are numbered after the latest one in `dev`; merged migrations are unchanged.

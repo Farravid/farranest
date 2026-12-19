@@ -22,7 +22,7 @@ Workflows in `.github/workflows` call Claude Code through `anthropics/claude-cod
 - **It never merges, approves or closes.** Those commands are not in its toolset. A person merges every pull request, including the ones the AI opened, and a person merges the release pull request that publishes a version.
 - **Only trusted people start it.** "Trusted" means the repository owner, members and collaborators, or a label that only someone with triage rights can add. An issue or comment from a stranger is never an instruction to the AI.
 - **Text from others is data.** Titles and bodies are never put into scripts or prompts. Prompts carry only issue and pull request numbers. `ai-implement` and `ai-reproduce`, which run tests with a write token, read the issue and only the comments of the owner, members and collaborators, taken when the workflow starts.
-- **Its own branches only.** The workflows that can push are limited to their own branches (`ai/issue-N`, `ai/repro-N`, `claude/*`). No toolset has a command that pushes to `main`.
+- **Its own branches only.** The workflows that can push are limited to their own branches (`ai/issue-N`, `ai/repro-N`, `claude/*`). No toolset has a command that pushes to `dev` or `main`, and its pull requests target `dev`.
 - **Narrow tools.** Each workflow lists the commands the AI may run, with no unrestricted shell, no web access, a fixed number of turns and the least permissions GitHub gives the job.
 - **It skips cleanly** when no credentials are configured. A fork or a self-hosted copy simply has no AI workflows running.
 

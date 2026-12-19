@@ -1,14 +1,14 @@
 # Multi-arch images (hub, agent, scanner, archify) on native runners, no QEMU: each
 # arch pushes by digest, then one job joins them into a manifest list and
 # signs it with cosign (keyless).
-#   push to main  -> :edge, :sha-<short>
-#   release       -> :X.Y.Z, :X.Y, :latest (called from release.yml)
+#   push to dev   -> :edge, :sha-<short>
+#   release       -> :X.Y.Z, :X.Y, :latest (called from release.yml on main)
 #   pull request  -> amd64 build only, nothing pushed
 name: Images
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
   pull_request:
     paths: [Dockerfile, .dockerignore, go.mod, go.sum, package-lock.json, .github/workflows/images.yml, cmd/farranest-archify/**, internal/archify/**]
   workflow_call:

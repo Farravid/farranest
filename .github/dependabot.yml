@@ -2,6 +2,7 @@ version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     groups:
@@ -11,6 +12,7 @@ updates:
       prefix: "chore(deps)"
   - package-ecosystem: npm
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     groups:
@@ -21,6 +23,7 @@ updates:
       prefix: "chore(deps)"
   - package-ecosystem: npm
     directory: /website
+    target-branch: dev
     schedule:
       interval: weekly
     groups:
@@ -31,6 +34,7 @@ updates:
       prefix: "chore(deps)"
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     groups:
@@ -40,6 +44,7 @@ updates:
       prefix: "ci"
   - package-ecosystem: docker
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     # Odd node majors are not LTS; move between LTS majors by hand.
