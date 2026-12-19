@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/net/icmp"
@@ -65,7 +66,7 @@ func (c *Checker) Probe(ctx context.Context, cfg Config) Observation {
 	case "ping":
 		o = Ping(ctx, cfg)
 	case "dns":
-		o = DNS(ctx, cfg)
+		o = c.DNS(ctx, cfg)
 	case "docker":
 		o = c.DockerHealth(ctx, cfg)
 	case "tls":
@@ -354,16 +355,23 @@ func Ping(ctx context.Context, cfg Config) Observation {
 	}
 }
 
-func DNS(ctx context.Context, cfg Config) Observation {
+// DNS asks the system resolver, or cfg.DNSServer through the same guarded
+// dialer as the other checks: a DNS server pointed at a Docker proxy is refused.
+func (c *Checker) DNS(ctx context.Context, cfg Config) Observation {
 	r := net.DefaultResolver
+	var refused atomic.Bool // the resolver hides why it couldn't dial; lookups may dial in parallel
 	if cfg.DNSServer != "" {
 		server := cfg.DNSServer
 		if _, _, err := net.SplitHostPort(server); err != nil {
 			server = net.JoinHostPort(server, "53")
 		}
+		d := c.dialer()
 		r = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, network, server)
+			conn, err := d.DialContext(ctx, network, server)
+			if errors.Is(err, errDockerAPI) {
+				refused.Store(true)
+			}
+			return conn, err
 		}}
 	}
 	start := time.Now()
@@ -400,6 +408,9 @@ func DNS(ctx context.Context, cfg Config) Observation {
 		for _, ip := range ips {
 			answers = append(answers, ip.String())
 		}
+	}
+	if refused.Load() {
+		err = errDockerAPI
 	}
 	if err != nil {
 		o := netFailure(err, cfg.Timeout)
