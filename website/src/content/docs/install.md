@@ -31,7 +31,7 @@ Open `http://127.0.0.1:8080` on the host. From another computer, before you have
 1. **An admin account.** Passwords need at least 10 characters.
 2. **Docker.** It is already pointed at the read-only socket proxy (`tcp://socket-proxy:2375`); press *Test connection*, then *Continue*. The test counts the containers that could become services, not Farranest's own, so on a host that runs nothing else it says 0. The services Farranest finds in your containers wait for you under *Overview › Waiting for you*, where you accept or dismiss them.
 3. **Alerts.** An ntfy server and topic (your own, or `https://ntfy.sh` with a topic nobody can guess), with a button to send a test. *Skip for now* leaves alerts off; you can add ntfy and other channels later under *Settings → Alerts*.
-4. **AI (optional).** Skip it, or see [AI](../ai/).
+4. **AI (optional).** Press *Not now* to skip it, or see [AI](../ai/).
 
 Finish with *Go to Overview*. If you reload the page before that, the wizard starts again from the Docker step; going through it again is safe, and the admin account stays as you created it.
 
