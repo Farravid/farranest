@@ -1,6 +1,7 @@
 package uptime
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -116,5 +117,37 @@ func TestPushGraceGoesThroughConfirmation(t *testing.T) {
 	}
 	if kind != "push_missing" {
 		t.Fatalf("incident kind: %q", kind)
+	}
+}
+
+type scanRow []any
+
+func (r scanRow) Scan(dst ...any) error {
+	for i, v := range r {
+		switch d := dst[i].(type) {
+		case *int64:
+			*d = v.(int64)
+		case *string:
+			*d = v.(string)
+		}
+	}
+	return nil
+}
+
+// A daily push monitor that was up before a restart waits from its last push,
+// not from when it was created.
+func TestPushKeepsLastPushAcrossRestart(t *testing.T) {
+	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	last := time.Date(2026, 6, 1, 3, 40, 0, 0, time.UTC)
+	state, _ := json.Marshal(State{Status: StatusUp, LastCheck: last})
+	r, err := scanRunner(scanRow{int64(1), `{"type":"push","interval":86400,"grace":3600}`, string(state), "tok", created.UnixMilli()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.lastPush.Equal(last) {
+		t.Fatalf("lastPush %v", r.lastPush)
+	}
+	if _, due := PushObservation(r.lastPush, r.created, 24*time.Hour, time.Hour, last.Add(2*time.Hour)); due {
+		t.Fatal("two hours after a daily push nothing is due")
 	}
 }

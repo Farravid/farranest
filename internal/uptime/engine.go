@@ -151,6 +151,11 @@ func scanRunner(rows interface{ Scan(...any) error }) (*runner, error) {
 	r.cfg.ID = id
 	r.cfg.ApplyDefaults()
 	json.Unmarshal([]byte(stateJSON), &r.state)
+	// A push monitor that was up got its last push at its last check: a
+	// restart must not count the wait from when the monitor was created.
+	if r.cfg.Type == "push" && r.state.Status == StatusUp {
+		r.lastPush = r.state.LastCheck
+	}
 	if r.state.Status == "" {
 		r.state.Status = StatusUnknown
 	}
