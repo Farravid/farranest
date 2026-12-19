@@ -2,6 +2,7 @@ package uptime
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,36 @@ func TestRestartDoesNotAnnounceOpenWindows(t *testing.T) {
 	}
 }
 
+// A window that starts or ends while Farranest is stopped is announced when
+// it is back.
+func TestWindowsAnnouncedAfterDowntime(t *testing.T) {
+	te := newTestEngine(t)
+	ctx := context.Background()
+	now := time.Now()
+	nas, err := te.OpenWindow(ctx, Window{Name: "NAS disks", StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Farranest stops; meanwhile the NAS window ends and a router window starts.
+	if _, err := te.DB.Exec(`UPDATE maintenance SET ends_at=? WHERE id=?`, now.Add(-time.Second).UnixMilli(), nas); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := te.DB.Exec(`INSERT INTO maintenance(name,starts_at,ends_at,created_at) VALUES('Router firmware',?,?,?)`, now.Add(-30*time.Second).UnixMilli(), now.Add(time.Hour).UnixMilli(), now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	again := &sentNotices{}
+	e2 := &Engine{DB: te.DB, Hub: te.Hub, Notifier: again, Log: te.Log, PublicURL: te.PublicURL, Probe: te.Probe}
+	c, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if err := e2.Start(c); err != nil {
+		t.Fatal(err)
+	}
+	got := again.kinds()
+	if !strings.Contains(got, "Maintenance ended: NAS disks") || !strings.Contains(got, "Maintenance started: Router firmware") || strings.Count(got, "|") != 1 {
+		t.Errorf("after the restart: %q", got)
+	}
+}
+
 func TestMuted(t *testing.T) {
 	te := newTestEngine(t)
 	ctx := context.Background()
@@ -92,5 +123,36 @@ func TestMuted(t *testing.T) {
 		if got := Muted(ctx, te.DB, c.ids, now); got != c.want {
 			t.Errorf("Muted(%v) = %v, want %v", c.ids, got, c.want)
 		}
+	}
+}
+
+// Down → degraded opens a new incident: an acknowledgement or a silence of
+// the outage carries over, so the degraded part does not notify again.
+func TestDegradedKeepsTheAcknowledgement(t *testing.T) {
+	te := newTestEngine(t)
+	id := te.create(t, "db")
+	at := time.Now().Add(-time.Hour)
+	apply := func(o Outcome) {
+		at = at.Add(time.Minute)
+		te.Apply(id, Observation{At: at, Outcome: o, Message: "x"})
+	}
+	apply(OutcomeOK)
+	for range 3 {
+		apply(OutcomeFail)
+	}
+	until := time.Now().Add(time.Hour).UnixMilli()
+	if _, err := te.DB.Exec(`UPDATE incidents SET acked_at=1, acked_by='sam', silenced_until=? WHERE monitor_id=? AND ended_at IS NULL`, until, id); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		apply(OutcomeDegraded)
+	}
+	var status, by string
+	var acked, silenced sql.NullInt64
+	if err := te.DB.QueryRow(`SELECT status, acked_at, acked_by, silenced_until FROM incidents WHERE monitor_id=? AND ended_at IS NULL`, id).Scan(&status, &acked, &by, &silenced); err != nil {
+		t.Fatal(err)
+	}
+	if status != "degraded" || acked.Int64 != 1 || by != "sam" || silenced.Int64 != until {
+		t.Errorf("open incident %s acked %v by %q silenced %v", status, acked, by, silenced)
 	}
 }

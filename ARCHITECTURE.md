@@ -405,14 +405,17 @@ fails at send time falls back to the default text.
 **Calm.** Three things hold notices back from people (ntfy, shoutrrr) but
 never from the webhook. An incident acknowledged or silenced past now
 (`incidents.acked_at`, `silenced_until`) mutes every notice whose `AlertIDs`
-are all muted, except `alert.resolved`. Quiet hours
-(`notifications.quietHours`, in `general.timezone`) hold every non-critical
-notice; held ones are stored in kv `notify.quiet.held` and sent as one
-`quiet.summary` when the span ends. Planned maintenance windows send
-`maintenance.started` / `maintenance.ended` (info; off with
-`maintenanceNotices`); windows Farranest opens around its own actions carry
-`quiet` and are not announced. The engine records the windows open at startup
-without announcing them.
+are all muted, except `alert.resolved`; down → degraded copies both to the
+new incident. Quiet hours (`notifications.quietHours`, in `general.timezone`)
+hold every notice whose effective severity (the higher of `Severity` and
+`RouteSeverity`) is below critical; kv `notify.quiet.held` keeps the first
+20, a count and the highest severity, sent as one `quiet.summary` when the
+span ends. Planned maintenance windows send `maintenance.started` /
+`maintenance.ended` (info; off with `maintenanceNotices`); windows Farranest
+opens around its own actions carry `quiet` and are not announced. kv
+`uptime.maintenance.announced` keeps the occurrences open at the last look,
+so a start or end while the hub was stopped is announced at startup; the
+first startup, with nothing kept, only records.
 
 **Webhook for agents.** Each incident sends `alert.opened` and, when it ends,
 `alert.resolved` with the same `alertId`; `alert.escalated` when a remediation
@@ -429,6 +432,7 @@ did not fix it. Other events include `approval.requested`, `update.failed`,
   "since": "2026-11-27T18:02:11Z", "resolvedAt": null, "durationSeconds": 312,
   "service": {"id": 9, "name": "Paperless-ngx", "url": "https://paperless.home.arpa"},
   "monitor": {"id": 9, "name": "Paperless-ngx (container)", "type": "docker", "target": "paperless"},
+  "ackedAt": null, "silencedUntil": null,
   "summary": "The container restarted 4 times in 10 minutes",
   "lastChecks": [{"t": 1764266531000, "status": "down", "latency": null, "message": "restarting"}],
   "logTail": ["..."],

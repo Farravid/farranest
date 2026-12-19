@@ -380,12 +380,12 @@ func (d *Dispatcher) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if len(held) == 0 || d.quiet(d.now()) {
+			if held.Count == 0 || d.quiet(d.now()) {
 				continue
 			}
 			n = d.summary(held)
-			held = nil
-			d.saveHeld(ctx, nil)
+			held = heldNotices{}
+			d.saveHeld(ctx, held)
 		case n = <-d.queue:
 		}
 		if d.Demo {
@@ -394,9 +394,9 @@ func (d *Dispatcher) Run(ctx context.Context) {
 		}
 		// Notices about an incident that resolves always go out: they close it.
 		muted := n.Event != "alert.resolved" && len(n.AlertIDs) > 0 && d.Muted != nil && d.Muted(n.AlertIDs)
-		hold := !muted && !n.peopleOnly && n.Severity != SeverityCritical && d.quiet(n.At)
+		hold := !muted && !n.peopleOnly && n.Effective() != SeverityCritical && d.quiet(n.At)
 		if hold {
-			held = append(held, n)
+			held.add(n)
 			d.saveHeld(ctx, held)
 		}
 		for _, ch := range d.channels("") {
@@ -434,36 +434,46 @@ func (d *Dispatcher) quiet(t time.Time) bool {
 
 const heldKey = "notify.quiet.held"
 
-// held is what a notice held during quiet hours keeps for the summary.
-type held struct {
-	Title         string    `json:"title"`
-	Severity      Severity  `json:"severity"`
-	RouteSeverity Severity  `json:"routeSeverity,omitempty"`
-	At            time.Time `json:"at"`
+// heldShown is how many held notices the summary lists by name.
+const heldShown = 20
+
+// heldNotices is what quiet hours keep for the summary: the first notices,
+// how many there were and the highest severity among them, so a long night
+// of notices does not grow without bound.
+type heldNotices struct {
+	First []heldNotice `json:"first"`
+	Count int          `json:"count"`
+	Max   Severity     `json:"max,omitempty"`
 }
 
-func (d *Dispatcher) loadHeld(ctx context.Context) []Notification {
-	if d.Store == nil {
-		return nil
-	}
-	var hs []held
-	d.Store.GetJSON(ctx, heldKey, &hs)
-	out := make([]Notification, 0, len(hs))
-	for _, h := range hs {
-		out = append(out, Notification{Title: h.Title, Severity: h.Severity, RouteSeverity: h.RouteSeverity, At: h.At})
-	}
-	return out
+type heldNotice struct {
+	Title string    `json:"title"`
+	At    time.Time `json:"at"`
 }
 
-func (d *Dispatcher) saveHeld(ctx context.Context, ns []Notification) {
+func (h *heldNotices) add(n Notification) {
+	h.Count++
+	if Rank(n.Effective()) > Rank(h.Max) {
+		h.Max = n.Effective()
+	}
+	if len(h.First) < heldShown {
+		h.First = append(h.First, heldNotice{n.Title, n.At})
+	}
+}
+
+func (d *Dispatcher) loadHeld(ctx context.Context) heldNotices {
+	var h heldNotices
+	if d.Store != nil {
+		d.Store.GetJSON(ctx, heldKey, &h)
+	}
+	return h
+}
+
+func (d *Dispatcher) saveHeld(ctx context.Context, h heldNotices) {
 	if d.Store == nil {
 		return
 	}
-	hs := make([]held, 0, len(ns))
-	for _, n := range ns {
-		hs = append(hs, held{n.Title, n.Severity, n.RouteSeverity, n.At})
-	}
-	if err := d.Store.PutJSON(ctx, heldKey, hs); err != nil {
+	if err := d.Store.PutJSON(ctx, heldKey, h); err != nil {
 		d.Log.Warn("could not keep the notices held by quiet hours", "err", err)
 	}
 }
@@ -471,34 +481,25 @@ func (d *Dispatcher) saveHeld(ctx context.Context, ns []Notification) {
 // summary is the one notice people get when quiet hours end: what was held,
 // oldest first, at the highest severity among them so it reaches every
 // channel one of them would have.
-func (d *Dispatcher) summary(ns []Notification) Notification {
+func (d *Dispatcher) summary(h heldNotices) Notification {
 	s := d.Settings.Get()
 	lang := s.General.Lang()
 	loc, err := time.LoadLocation(s.General.Timezone)
 	if err != nil {
 		loc = time.UTC
 	}
-	out := Notification{Kind: "quiet.summary", Severity: SeverityInfo, Tags: []string{"zzz"}, At: d.now(), peopleOnly: true}
-	title := fmt.Sprintf("Quiet hours are over: %d notices", len(ns))
-	if len(ns) == 1 {
+	out := Notification{Kind: "quiet.summary", Severity: SeverityInfo, RouteSeverity: h.Max, Tags: []string{"zzz"}, At: d.now(), peopleOnly: true}
+	title := fmt.Sprintf("Quiet hours are over: %d notices", h.Count)
+	if h.Count == 1 {
 		title = "Quiet hours are over: 1 notice"
 	}
 	out.Title = l10n.Translate(lang, title)
-	const shown = 20
 	var lines []string
-	for i, n := range ns {
-		if Rank(n.Severity) > Rank(out.RouteSeverity) {
-			out.RouteSeverity = n.Severity
-		}
-		if Rank(n.RouteSeverity) > Rank(out.RouteSeverity) {
-			out.RouteSeverity = n.RouteSeverity
-		}
-		if i < shown {
-			lines = append(lines, n.At.In(loc).Format("15:04")+" "+n.Title)
-		}
+	for _, n := range h.First {
+		lines = append(lines, n.At.In(loc).Format("15:04")+" "+n.Title)
 	}
-	if len(ns) > shown {
-		lines = append(lines, l10n.Translate(lang, fmt.Sprintf("And %d more.", len(ns)-shown)))
+	if more := h.Count - len(h.First); more > 0 {
+		lines = append(lines, l10n.Translate(lang, fmt.Sprintf("And %d more.", more)))
 	}
 	out.Message = strings.Join(lines, "\n")
 	return out

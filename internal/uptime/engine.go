@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	mrand "math/rand/v2"
 	"slices"
 	"sort"
@@ -108,8 +109,9 @@ type Engine struct {
 	ctx     context.Context
 	mons    map[int64]*runner
 	windows []Window
-	// announced: planned windows open at the last look (nil before the first).
-	announced map[int64]Window
+	// announced: planned windows open at the last look, by occurrence (nil
+	// until read from kv).
+	announced map[string]string
 
 	selfDown      bool
 	selfDownSince time.Time
@@ -523,9 +525,11 @@ func (e *Engine) runEffectLocked(ctx context.Context, r *runner, ef Effect, at t
 		}
 		// Down → degraded closes one incident and opens the next in the same
 		// step: the new one inherits what people were told, so the final
-		// recovery still reaches the channels that got the outage.
-		res, err := e.DB.ExecContext(ctx, `INSERT INTO incidents(monitor_id,status,started_at,cause,kind,message,notified,suppressed_by,notified_severity)
-			VALUES(?,?,?,?,?,?,?,?,coalesce((SELECT notified_severity FROM incidents WHERE id=? AND ended_at=?),''))`,
+		// recovery still reaches the channels that got the outage, and an
+		// acknowledgement or silence, so it does not start notifying again.
+		res, err := e.DB.ExecContext(ctx, `INSERT INTO incidents(monitor_id,status,started_at,cause,kind,message,notified,suppressed_by,notified_severity,acked_at,acked_by,silenced_until)
+			SELECT ?,?,?,?,?,?,?,?,coalesce(p.notified_severity,''),p.acked_at,coalesce(p.acked_by,''),p.silenced_until
+			FROM (SELECT 1) LEFT JOIN incidents p ON p.id=? AND p.ended_at=?`,
 			id, string(ef.Status), at.UnixMilli(), ef.Cause, kind, ef.Message, ef.Notified, sup, r.closedIncident, at.UnixMilli())
 		if err == nil {
 			iid, _ := res.LastInsertId()
@@ -646,35 +650,62 @@ func (e *Engine) loadWindows(ctx context.Context) error {
 	return nil
 }
 
-// announceWindows sends a notice when a planned window starts or ends
-// (people can turn them off in Settings). At startup it only records what is
-// already open, so a restart does not announce a window twice.
+const announcedKey = "uptime.maintenance.announced"
+
+// announceWindows sends a notice when a planned window starts or ends. What
+// was open at the last look is kept in kv: a start or end that happened
+// while Farranest was stopped is announced when it is back, and a window
+// already announced is not announced again. The very first look, with
+// nothing kept, only records.
 func (e *Engine) announceWindows(now time.Time) {
+	type occ struct {
+		name string
+		end  time.Time
+	}
+	ctx := context.Background()
 	e.mu.Lock()
-	open := map[int64]Window{}
+	open := map[string]occ{}
 	for _, w := range e.windows {
 		if !w.Quiet && w.ActiveAt(now) {
-			open[w.ID] = w
+			start, end, _ := w.Occurrence(now)
+			open[fmt.Sprintf("%d@%d", w.ID, start.Unix())] = occ{w.Name, end}
 		}
 	}
-	prev, first := e.announced, e.announced == nil
-	e.announced = open
+	prev := e.announced
+	first := false
+	if prev == nil {
+		var v string
+		err := e.DB.QueryRowContext(ctx, `SELECT value FROM kv WHERE key=?`, announcedKey).Scan(&v)
+		first = errors.Is(err, sql.ErrNoRows)
+		prev = map[string]string{}
+		json.Unmarshal([]byte(v), &prev)
+	}
+	names := make(map[string]string, len(open))
+	for k, o := range open {
+		names[k] = o.name
+	}
+	e.announced = names
 	e.mu.Unlock()
+	if !maps.Equal(prev, names) || first {
+		b, _ := json.Marshal(names)
+		if _, err := e.DB.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, announcedKey, string(b)); err != nil {
+			e.Log.Warn("could not keep the announced maintenance windows", "err", err)
+		}
+	}
 	if first || e.Notifier == nil {
 		return
 	}
-	for id, w := range open {
-		if _, was := prev[id]; !was {
-			_, end, _ := w.Occurrence(now)
+	for k, o := range open {
+		if _, was := prev[k]; !was {
 			e.Notifier.Send(notify.Notification{Kind: "maintenance.started", Severity: notify.SeverityInfo, Tags: []string{"wrench"},
-				Title:   fmt.Sprintf("Maintenance started: %s", w.Name),
-				Message: fmt.Sprintf("Until %s. Its monitors are still checked but do not alert.", end.Format("2006-01-02 15:04"))})
+				Title:   fmt.Sprintf("Maintenance started: %s", o.name),
+				Message: fmt.Sprintf("Until %s. Its monitors are still checked but do not alert.", o.end.Format("2006-01-02 15:04"))})
 		}
 	}
-	for id, w := range prev {
-		if _, still := open[id]; !still {
+	for k, name := range prev {
+		if _, still := open[k]; !still {
 			e.Notifier.Send(notify.Notification{Kind: "maintenance.ended", Severity: notify.SeverityInfo, Tags: []string{"white_check_mark"},
-				Title:   fmt.Sprintf("Maintenance ended: %s", w.Name),
+				Title:   fmt.Sprintf("Maintenance ended: %s", name),
 				Message: "Its monitors alert again."})
 		}
 	}

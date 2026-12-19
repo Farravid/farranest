@@ -1,8 +1,12 @@
 package httpapi
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/farravid/farranest/internal/notify"
 )
 
 func TestIncidentAckAndSilence(t *testing.T) {
@@ -45,6 +49,14 @@ func TestIncidentAckAndSilence(t *testing.T) {
 	}
 	if resp, _ := c.do("POST", path(open, "silence"), map[string]any{"minutes": 99999}, true); resp.StatusCode != 400 {
 		t.Errorf("silence too long: %d", resp.StatusCode)
+	}
+	// The webhook tells a receiver the incident is acknowledged or silenced.
+	c.do("POST", path(open, "ack"), nil, true)
+	c.do("POST", path(open, "silence"), map[string]any{"minutes": 60}, true)
+	evs := c.srv.AlertPayloads(context.Background(), notify.Notification{Event: "alert.opened", AlertIDs: []int64{open}})
+	var body map[string]any
+	if len(evs) != 1 || json.Unmarshal(evs[0].Body, &body) != nil || body["ackedAt"] == nil || body["silencedUntil"] == nil {
+		t.Errorf("webhook body without ackedAt and silencedUntil: %v", body)
 	}
 	if resp, _ := c.do("POST", path(closed, "ack"), nil, true); resp.StatusCode != 409 {
 		t.Errorf("ack of a closed incident: %d", resp.StatusCode)

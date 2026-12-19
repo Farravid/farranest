@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -128,5 +129,44 @@ func TestMaintenanceNoticesCanBeTurnedOff(t *testing.T) {
 	d.Send(Notification{Kind: "down", Title: "Down: db", Severity: SeverityCritical})
 	if got := titles(collect(got, time.Second)); got != "Down: db" {
 		t.Errorf("ntfy got %q", got)
+	}
+}
+
+// Quiet hours hold by the routing severity: the recovery of a critical
+// outage goes out at once, like the outage did.
+func TestQuietHoursPassCriticalRecoveries(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ntfy, got := ntfyServer(t)
+	set := testSettings(t, func(a *settings.All) {
+		a.Notifications.Ntfy = settings.Ntfy{Enabled: true, Server: ntfy.URL, Topic: "t"}
+		quietNow(a, true)
+	})
+	d := NewDispatcher(set, outbound.New(), false, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	go d.Run(ctx)
+	d.Send(Notification{Kind: "recovered", Title: "Recovered: db", Severity: SeverityInfo, RouteSeverity: SeverityCritical})
+	if got := titles(collect(got, time.Second)); got != "Recovered: db" {
+		t.Errorf("ntfy got %q, want the recovery of a critical outage", got)
+	}
+}
+
+// A long night keeps the first notices, a count and the highest severity,
+// not every notice.
+func TestHeldNoticesAreCapped(t *testing.T) {
+	var h heldNotices
+	for i := range 25 {
+		sev := SeverityInfo
+		if i == 22 {
+			sev = SeverityWarning
+		}
+		h.add(Notification{Title: fmt.Sprintf("Updated: app%d", i), Severity: sev})
+	}
+	if len(h.First) != heldShown || h.Count != 25 || h.Max != SeverityWarning {
+		t.Fatalf("held %d notices, count %d, max %q", len(h.First), h.Count, h.Max)
+	}
+	d := NewDispatcher(testSettings(t, func(*settings.All) {}), outbound.New(), false, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	n := d.summary(h)
+	if n.Title != "Quiet hours are over: 25 notices" || !strings.HasSuffix(n.Message, "And 5 more.") || n.Effective() != SeverityWarning {
+		t.Errorf("summary %q / %q routed %q", n.Title, n.Message, n.Effective())
 	}
 }
