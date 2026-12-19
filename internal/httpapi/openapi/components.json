@@ -1483,6 +1483,14 @@
       "versionCheck": {
         "type": "boolean"
       },
+      "metrics": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
       "weather": {
         "$ref": "#/components/schemas/Object"
       },

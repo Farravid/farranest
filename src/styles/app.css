@@ -4011,10 +4011,12 @@ a.set-note {
   .set-save[data-dirty] {
     bottom: calc(72px + env(safe-area-inset-bottom));
   }
-  .set-block .setting-row {
+  .set-block .setting-row,
+  .setting-row:has(> .set-copy--row) {
     flex-wrap: wrap;
   }
-  .set-block .setting-row__text {
+  .set-block .setting-row__text,
+  .setting-row:has(> .set-copy--row) > .setting-row__text {
     flex: 1 1 180px;
   }
   .set-table .input {

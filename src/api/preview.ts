@@ -327,6 +327,7 @@ let settings: Settings = {
   general: { publicUrl: 'https://farranest.home.arpa', timezone: 'Europe/Berlin' },
   airgap: false,
   versionCheck: false,
+  metrics: { enabled: false },
   weather: { enabled: true, latitude: 38.72, longitude: -9.14, label: 'Lisboa', units: 'metric' },
   ai: {
     enabled: true,

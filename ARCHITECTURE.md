@@ -928,6 +928,18 @@ is Farranest acting on its own; `caller.Agent(id, …)` is an AI agent (actor
   `homelab`, `pilot`, `jobs`, `packages`, `tasks`, `repos`, `agent`).
 - `GET /api/v1/push/{token}` (and `POST`) is public, for push monitors.
 
+### Prometheus
+
+`GET /api/v1/metrics` (`h_metrics.go`) writes the text exposition format by
+hand; there is no client library. It answers 404 until `settings.metrics.enabled`
+and needs `read`, so Prometheus scrapes with a read-only key as a bearer token.
+One scrape calls `Engine.Views()` once and hands the views to
+`fleet.Scrape`, which derives machine status, SMART state and backup runs
+from them instead of calling `Machines()` (one `Views()` per machine).
+Labels take values from closed sets or from configured things (monitors,
+machines, disks, mounts, backup jobs); containers and LAN devices are only
+counted. A machine that is not up or degraded publishes no readings.
+
 ### Destructive actions requested by a key
 
 When an **API key** calls a route that needs `destructive` (deleting services,

@@ -267,6 +267,7 @@ export interface Settings {
   general: { publicUrl: string; timezone: string; selfCheckTarget?: string; language?: 'en' | 'es' }
   airgap: boolean
   versionCheck: boolean
+  metrics?: { enabled: boolean }
   weather: { enabled: boolean; latitude: number; longitude: number; label: string; units: 'metric' | 'imperial' }
   ai: { enabled: boolean; default: string | null; connections: AiConnection[]; source?: 'person' | 'auto' | null; autoFrom?: string | null }
   auth: {
