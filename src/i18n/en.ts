@@ -2218,6 +2218,7 @@ export const en: Record<keyof typeof es, string> = {
   "ax.emptyTitle": "Nothing here yet",
   "ax.emptyBody": "When Farranest applies a rule, an agent acts, a runbook runs or an update goes through, it shows up here with a way to undo it when it can.",
   "ax.more": "Show {n} more",
+  "ax.loadMore": "Show more",
   "ax.f.rule": "Rules",
   "ax.f.agent": "Agents",
   "ax.f.runbook": "Runbooks",

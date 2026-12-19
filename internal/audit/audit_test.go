@@ -127,3 +127,29 @@ func TestListOrdersByTime(t *testing.T) {
 		t.Fatalf("page after %d: %v", got[1].ID, page)
 	}
 }
+
+func TestListPageSkipsByOffset(t *testing.T) {
+	l := newLog(t)
+	ctx := context.Background()
+	now := time.Now()
+	for i := 1; i <= 5; i++ {
+		l.DB.ExecContext(ctx, `INSERT INTO audit(at,actor,actor_kind,action,target,summary) VALUES(?,?,?,?,?,?)`,
+			now.Add(-time.Duration(i)*time.Hour).UnixMilli(), "sam", "user", "x.do", "", fmt.Sprint(i))
+	}
+	var seen []string
+	for off := 0; ; off += 2 {
+		page, err := l.ListPage(ctx, 2, off)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range page {
+			seen = append(seen, e.Summary)
+		}
+		if len(page) < 2 {
+			break
+		}
+	}
+	if want := "[1 2 3 4 5]"; fmt.Sprint(seen) != want {
+		t.Fatalf("pages gave %v, want %s", seen, want)
+	}
+}

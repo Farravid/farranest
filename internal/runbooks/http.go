@@ -56,7 +56,8 @@ func (rn *Runner) ServeList(w http.ResponseWriter, r *http.Request, c caller.Cal
 
 func (rn *Runner) ServeRuns(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	runs, err := rn.Runs(r.Context(), r.URL.Query().Get("runbook"), limit)
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	runs, err := rn.RunsPage(r.Context(), r.URL.Query().Get("runbook"), limit, offset)
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
 		return

@@ -60,14 +60,19 @@ func (m *Manager) queryRuns(ctx context.Context, where string, args ...any) []Ru
 
 // Runs lists runs, newest first (containerID "" = all).
 func (m *Manager) Runs(ctx context.Context, containerID string, limit int) ([]Run, error) {
+	return m.RunsPage(ctx, containerID, limit, 0)
+}
+
+// RunsPage is Runs skipping the first offset runs.
+func (m *Manager) RunsPage(ctx context.Context, containerID string, limit, offset int) ([]Run, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
 	var runs []Run
 	if containerID == "" {
-		runs = m.queryRuns(ctx, `ORDER BY started_at DESC, id DESC LIMIT ?`, limit)
+		runs = m.queryRuns(ctx, `ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`, limit, max(offset, 0))
 	} else {
-		runs = m.queryRuns(ctx, `WHERE container_id=? ORDER BY started_at DESC, id DESC LIMIT ?`, containerID, limit)
+		runs = m.queryRuns(ctx, `WHERE container_id=? ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`, containerID, limit, max(offset, 0))
 	}
 	if runs == nil {
 		runs = []Run{}

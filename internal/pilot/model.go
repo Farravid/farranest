@@ -95,6 +95,11 @@ func (p *Pilot) get(ctx context.Context, id int64) (*Action, bool) {
 // set. Origin "rules" is what a rule did alone; "agents", what an agent
 // asked for or the AI shaped (source "ai" or "agent:<id>").
 func (p *Pilot) List(ctx context.Context, state, action, origin string, limit int) ([]*Action, error) {
+	return p.ListPage(ctx, state, action, origin, limit, 0)
+}
+
+// ListPage is List skipping the first offset actions.
+func (p *Pilot) ListPage(ctx context.Context, state, action, origin string, limit, offset int) ([]*Action, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
@@ -114,8 +119,8 @@ func (p *Pilot) List(ctx context.Context, state, action, origin string, limit in
 	case "agents":
 		q += ` AND source<>'rule'`
 	}
-	q += ` ORDER BY id DESC LIMIT ?`
-	args = append(args, limit)
+	q += ` ORDER BY id DESC LIMIT ? OFFSET ?`
+	args = append(args, limit, max(offset, 0))
 	return p.query(ctx, q, args...)
 }
 

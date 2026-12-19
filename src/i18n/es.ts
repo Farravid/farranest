@@ -2216,6 +2216,7 @@ export const es = {
   "ax.emptyTitle": "Aún no hay nada",
   "ax.emptyBody": "Cuando Farranest aplique una regla, un agente actúe, se ejecute un runbook o entre una actualización, aparecerá aquí, con la forma de deshacerlo cuando se pueda.",
   "ax.more": "Ver {n} más",
+  "ax.loadMore": "Ver más",
   "ax.f.rule": "Reglas",
   "ax.f.agent": "Agentes",
   "ax.f.runbook": "Runbooks",

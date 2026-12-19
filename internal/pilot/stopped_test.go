@@ -3,6 +3,7 @@ package pilot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -161,3 +162,21 @@ func TestPurgeBacklogDoesNotStarveTheHourlyLimit(t *testing.T) {
 }
 
 func id64s(i int64) string { return string(rune('a' + i)) }
+
+func TestListPageSkipsByOffset(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	for i := 1; i <= 5; i++ {
+		w.p.DB.Exec(`INSERT INTO pilot_actions(action,target,title,reason,source,mode,state,params,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+			pilotgate.MonitorsArchive, fmt.Sprintf("service:%d", i), "Archive", "", "rule", "auto", "done", `{}`, w.now.UnixMilli())
+	}
+	first, _ := w.p.ListPage(ctx, "", "", "", 2, 0)
+	next, _ := w.p.ListPage(ctx, "", "", "", 2, 2)
+	last, _ := w.p.ListPage(ctx, "", "", "", 2, 4)
+	if len(first) != 2 || len(next) != 2 || len(last) != 1 {
+		t.Fatalf("pages of %d, %d, %d; want 2, 2, 1", len(first), len(next), len(last))
+	}
+	if first[1].Target != "service:4" || next[0].Target != "service:3" || last[0].Target != "service:1" {
+		t.Fatalf("order: %s %s %s", first[1].Target, next[0].Target, last[0].Target)
+	}
+}

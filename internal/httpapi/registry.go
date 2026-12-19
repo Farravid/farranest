@@ -162,7 +162,7 @@ func (s *Server) coreRoutes() []Route {
 		r("GET", "/push/{token}", "Monitors", "pushGet", "Signal from a push monitor (no session: the token is the credential)").public(s.push).io("", "Object"),
 		r("POST", "/push/{token}", "Monitors", "pushPost", "Signal from a push monitor (no session: the token is the credential)").public(s.push).io("", "Object"),
 
-		r("GET", "/incidents", "Incidents", "incidentsList", "Lists the incidents", "read").with(s.incidentsList).io("", "[]Incident"),
+		r("GET", "/incidents", "Incidents", "incidentsList", "Lists the incidents (?monitorId= or ?machineId= to filter)", "read").with(s.incidentsList).io("", "[]Incident"),
 		r("GET", "/incidents/{id}", "Incidents", "incidentGet", "An incident with context: monitor, service, checks, logs (with \"logs\") and fix attempts", "read").with(s.incidentGet).io("", "IncidentDetail"),
 
 		r("GET", "/maintenance", "Maintenance", "maintenanceList", "Maintenance windows", "read").with(s.maintenanceList).io("", "[]Maintenance"),
@@ -183,7 +183,7 @@ func (s *Server) coreRoutes() []Route {
 
 		r("GET", "/containers/{id}/logs", "Containers", "containerLogs", "Latest log lines of a container (untrusted data)", "logs").with(s.containerLogs).io("", "LogLines"),
 
-		r("GET", "/audit", "Audit", "auditList", "Audit log", "read").with(s.auditList).io("", "[]AuditEntry"),
+		r("GET", "/audit", "Audit", "auditList", "Audit log, newest first (limit, before or offset)", "read").with(s.auditList).io("", "[]AuditEntry"),
 		r("POST", "/audit/{id}/undo", "Audit", "auditUndo", "Undoes an action from the audit log", "admin").person().with(s.auditUndo).io("", "Object"),
 
 		r("GET", "/events", "Events", "events", "Live events (SSE): monitor, heartbeat, incident, machine, container, review, approval…", "read").with(s.events).stream("text/event-stream"),

@@ -92,6 +92,15 @@ func (l *Log) Record(ctx context.Context, actor, action, target, summary string,
 }
 
 func (l *Log) List(ctx context.Context, limit int, before int64) ([]Entry, error) {
+	return l.list(ctx, limit, before, 0)
+}
+
+// ListPage is List skipping the first offset entries, newest first.
+func (l *Log) ListPage(ctx context.Context, limit, offset int) ([]Entry, error) {
+	return l.list(ctx, limit, 0, offset)
+}
+
+func (l *Log) list(ctx context.Context, limit int, before int64, offset int) ([]Entry, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -102,8 +111,8 @@ func (l *Log) List(ctx context.Context, limit int, before int64) ([]Entry, error
 		args = append(args, before)
 	}
 	// By time, not id: the demo writes rows with past times, in any order.
-	q += ` ORDER BY at DESC, id DESC LIMIT ?`
-	args = append(args, limit)
+	q += ` ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`
+	args = append(args, limit, max(offset, 0))
 	rows, err := l.DB.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err

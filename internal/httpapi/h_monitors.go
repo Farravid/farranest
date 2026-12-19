@@ -260,7 +260,13 @@ func (s *Server) monitorsHeartbeats(w http.ResponseWriter, r *http.Request, c *r
 
 func (s *Server) incidentsList(w http.ResponseWriter, r *http.Request, c *req) {
 	mid, _ := strconv.ParseInt(r.URL.Query().Get("monitorId"), 10, 64)
-	list, err := uptime.Incidents(r.Context(), s.Store.DB, mid, 200)
+	var list []uptime.Incident
+	var err error
+	if machine, _ := strconv.ParseInt(r.URL.Query().Get("machineId"), 10, 64); machine != 0 {
+		list, err = uptime.MachineIncidents(r.Context(), s.Store.DB, machine, 200)
+	} else {
+		list, err = uptime.Incidents(r.Context(), s.Store.DB, mid, 200)
+	}
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
 		return

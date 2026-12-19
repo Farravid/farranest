@@ -8,6 +8,7 @@ import { useDecisions } from '../components/Shell'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
 import { actorName } from '../lib/actor'
+import { cutAtLoadedEdge } from '../lib/feed'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
 import { STATE_TONE } from './Pilot'
@@ -213,25 +214,71 @@ function Row({ it, open, toggle }: { it: Item; open: boolean; toggle: () => void
   )
 }
 
+interface Feed<T> {
+  rows: T[] | undefined
+  error: ReturnType<typeof useQuery>['error']
+  reload: () => void
+  /** The last page came back full, so there may be older rows. */
+  more: boolean
+  loadMore: () => Promise<void>
+}
+
+/** One source of the feed: its newest page live, and older pages added by offset. */
+function useFeed<T>(path: string): Feed<T> {
+  const first = useQuery<T[]>(`${path}?limit=${PAGE}`, 60_000)
+  const [older, setOlder] = useState<T[]>([])
+  const [lastFull, setLastFull] = useState<boolean | null>(null)
+  const loaded = (first.data?.length ?? 0) + older.length
+  const more = lastFull ?? (first.data?.length ?? 0) >= PAGE
+  const loadMore = async () => {
+    const page = await api.get<T[]>(`${path}?limit=${PAGE}&offset=${loaded}`)
+    setOlder((o) => [...o, ...page])
+    setLastFull(page.length >= PAGE)
+  }
+  return { rows: first.data && [...first.data, ...older], error: first.error, reload: first.reload, more, loadMore }
+}
+
 export function ActivityPage() {
   const { t, fmt } = useI18n()
-  const pilot = useQuery<PilotAction[]>('/pilot/actions?limit=200', 60_000)
-  const runs = useQuery<Run[]>('/runbooks/runs?limit=100', 60_000)
-  const updates = useQuery<UpdateRun[]>('/updates/runs?limit=100', 60_000)
-  const audit = useQuery<AuditEntry[]>('/audit?limit=300', 60_000)
+  const pilot = useFeed<PilotAction>('/pilot/actions')
+  const runs = useFeed<Run>('/runbooks/runs')
+  const updates = useFeed<UpdateRun>('/updates/runs')
+  const audit = useFeed<AuditEntry>('/audit')
   const agents = useQuery<AgentSummary[]>('/agents')
   const [origin, setOrigin] = useState<Origin | 'all'>('all')
   const [limit, setLimit] = useState(PAGE)
   const [open, setOpen] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const { toast } = useFeedback()
   useEffect(() => onLiveEvent((type) => type === 'runbook' && runs.reload()), [runs.reload]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const sources = [pilot, runs, updates, audit]
   const error = sources.find((q) => q.error)
-  const ready = sources.every((q) => q.data || q.error)
-  const items = useMemo(
-    () => build(t, { pilot: pilot.data, runs: runs.data, updates: updates.data, audit: audit.data, agents: agents.data }),
-    [t, pilot.data, runs.data, updates.data, audit.data, agents.data],
-  )
+  const ready = sources.every((q) => q.rows || q.error)
+  const agentsData = agents.data
+  const { items, hasMore } = useMemo(() => {
+    const all = build(t, { pilot: pilot.rows, runs: runs.rows, updates: updates.rows, audit: audit.rows, agents: agentsData })
+    // A source with older rows still to load has only shown its newest ones: past the
+    // oldest of those, another source's rows would be missing, so the list stops there.
+    const edges = [
+      pilot.more && build(t, { pilot: pilot.rows, agents: agentsData }),
+      runs.more && build(t, { runs: runs.rows }),
+      updates.more && build(t, { updates: updates.rows }),
+      audit.more && build(t, { audit: audit.rows }),
+    ].map((list) => (list && list.length ? list[list.length - 1].at : 0))
+    return { items: cutAtLoadedEdge(all, edges), hasMore: [pilot, runs, updates, audit].some((q) => q.more) }
+  }, [t, pilot.rows, runs.rows, updates.rows, audit.rows, pilot.more, runs.more, updates.more, audit.more, agentsData])
+  const loadMore = async () => {
+    setLoading(true)
+    try {
+      await Promise.all([pilot, runs, updates, audit].filter((q) => q.more).map((q) => q.loadMore()))
+      setLimit((l) => l + PAGE)
+    } catch (e) {
+      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+    } finally {
+      setLoading(false)
+    }
+  }
   const count = (o: Origin) => items.filter((i) => i.origin === o).length
   const shown = origin === 'all' ? items : items.filter((i) => i.origin === origin)
   const page = shown.slice(0, limit)
@@ -322,10 +369,10 @@ export function ActivityPage() {
               </tbody>
             ))}
           </table>
-          {shown.length > page.length && (
+          {(shown.length > page.length || hasMore) && (
             <div className="ax-more">
-              <button className="btn btn--sm btn--ghost" onClick={() => setLimit(limit + PAGE)}>
-                {t('ax.more', { n: shown.length - page.length })}
+              <button className="btn btn--sm btn--ghost" disabled={loading} aria-busy={loading} onClick={shown.length > page.length ? () => setLimit(limit + PAGE) : loadMore}>
+                {shown.length > page.length ? t('ax.more', { n: shown.length - page.length }) : t('ax.loadMore')}
               </button>
             </div>
           )}

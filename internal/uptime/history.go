@@ -117,12 +117,18 @@ func Heartbeats(ctx context.Context, db *sql.DB, id int64, limit int) ([]Heartbe
 }
 
 func Incidents(ctx context.Context, db *sql.DB, monitorID int64, limit int) ([]Incident, error) {
-	return queryIncidents(ctx, db, monitorID, 0, limit)
+	return queryIncidents(ctx, db, monitorID, 0, 0, limit)
+}
+
+// MachineIncidents are the incidents of every monitor tied to a machine: its
+// own check, thresholds, disks, jobs and units.
+func MachineIncidents(ctx context.Context, db *sql.DB, machineID int64, limit int) ([]Incident, error) {
+	return queryIncidents(ctx, db, 0, machineID, 0, limit)
 }
 
 // IncidentByID returns one incident (deleted monitors included, for agent links).
 func IncidentByID(ctx context.Context, db *sql.DB, id int64) (*Incident, error) {
-	out, err := queryIncidents(ctx, db, 0, id, 1)
+	out, err := queryIncidents(ctx, db, 0, 0, id, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +138,7 @@ func IncidentByID(ctx context.Context, db *sql.DB, id int64) (*Incident, error) 
 	return &out[0], nil
 }
 
-func queryIncidents(ctx context.Context, db *sql.DB, monitorID, id int64, limit int) ([]Incident, error) {
+func queryIncidents(ctx context.Context, db *sql.DB, monitorID, machineID, id int64, limit int) ([]Incident, error) {
 	q := `SELECT i.id,i.monitor_id,json_extract(m.config,'$.name'),i.status,i.started_at,i.ended_at,i.cause,i.kind,i.message,i.notified,i.suppressed_by,i.end_reason
 		FROM incidents i JOIN monitors m ON m.id=i.monitor_id WHERE 1=1`
 	args := []any{}
@@ -145,6 +151,10 @@ func queryIncidents(ctx context.Context, db *sql.DB, monitorID, id int64, limit 
 	if monitorID != 0 {
 		q += ` AND i.monitor_id=?`
 		args = append(args, monitorID)
+	}
+	if machineID != 0 {
+		q += ` AND json_extract(m.config,'$.machineId')=?`
+		args = append(args, machineID)
 	}
 	q += ` ORDER BY i.started_at DESC LIMIT ?`
 	args = append(args, limit)
