@@ -8,7 +8,7 @@ import { useDecisions } from '../components/Shell'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
 import { actorName } from '../lib/actor'
-import { cutAtLoadedEdge } from '../lib/feed'
+import { cutAtLoadedEdge, mergeRows } from '../lib/feed'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
 import { STATE_TONE } from './Pilot'
@@ -65,6 +65,9 @@ function dayLabel(t: T, fmt: Fmt, day: number) {
   return `${fmt.weekday(day)} ${fmt.day(day)}`
 }
 
+/** When an action last moved: the time the server orders them by. */
+const pilotAt = (a: PilotAction) => new Date(a.verifiedAt ?? a.appliedAt ?? a.createdAt).getTime()
+
 function build(t: T, data: { pilot?: PilotAction[]; runs?: Run[]; updates?: UpdateRun[]; audit?: AuditEntry[]; agents?: AgentSummary[] }): Item[] {
   const names = Object.fromEntries((data.agents ?? []).map((a) => [a.id, a.title]))
   const out: Item[] = []
@@ -74,7 +77,7 @@ function build(t: T, data: { pilot?: PilotAction[]; runs?: Run[]; updates?: Upda
     const agent = a.source.startsWith('agent:') ? a.source.slice('agent:'.length) : ''
     out.push({
       key: `p${a.id}`,
-      at: new Date(a.verifiedAt ?? a.appliedAt ?? a.createdAt).getTime(),
+      at: pilotAt(a),
       origin: agent ? 'agent' : 'rule',
       title: a.title,
       link: a.link,
@@ -220,30 +223,38 @@ interface Feed<T> {
   reload: () => void
   /** The last page came back full, so there may be older rows. */
   more: boolean
+  /** The time of the last (oldest) row loaded, 0 when none. */
+  edge: number
   loadMore: () => Promise<void>
 }
 
-/** One source of the feed: its newest page live, and older pages added by offset. */
-function useFeed<T>(path: string): Feed<T> {
+/**
+ * One source of the feed: its newest page live, and older pages added with the
+ * `before` cursor (the id of the last row seen), which stays put while new rows arrive.
+ * `atOf` is the time the server orders that source by.
+ */
+function useFeed<T extends { id: number }>(path: string, atOf: (row: T) => number): Feed<T> {
   const first = useQuery<T[]>(`${path}?limit=${PAGE}`, 60_000)
   const [older, setOlder] = useState<T[]>([])
   const [lastFull, setLastFull] = useState<boolean | null>(null)
-  const loaded = (first.data?.length ?? 0) + older.length
+  const rows = useMemo(() => first.data && mergeRows(first.data, older), [first.data, older])
+  const last = rows?.[rows.length - 1]
   const more = lastFull ?? (first.data?.length ?? 0) >= PAGE
   const loadMore = async () => {
-    const page = await api.get<T[]>(`${path}?limit=${PAGE}&offset=${loaded}`)
+    if (!last) return
+    const page = await api.get<T[]>(`${path}?limit=${PAGE}&before=${last.id}`)
     setOlder((o) => [...o, ...page])
     setLastFull(page.length >= PAGE)
   }
-  return { rows: first.data && [...first.data, ...older], error: first.error, reload: first.reload, more, loadMore }
+  return { rows, error: first.error, reload: first.reload, more, edge: last ? atOf(last) : 0, loadMore }
 }
 
 export function ActivityPage() {
   const { t, fmt } = useI18n()
-  const pilot = useFeed<PilotAction>('/pilot/actions')
-  const runs = useFeed<Run>('/runbooks/runs')
-  const updates = useFeed<UpdateRun>('/updates/runs')
-  const audit = useFeed<AuditEntry>('/audit')
+  const pilot = useFeed<PilotAction>('/pilot/actions', pilotAt)
+  const runs = useFeed<Run>('/runbooks/runs', (r) => new Date(r.startedAt).getTime())
+  const updates = useFeed<UpdateRun>('/updates/runs', (r) => new Date(r.startedAt).getTime())
+  const audit = useFeed<AuditEntry>('/audit', (e) => new Date(e.at).getTime())
   const agents = useQuery<AgentSummary[]>('/agents')
   const [origin, setOrigin] = useState<Origin | 'all'>('all')
   const [limit, setLimit] = useState(PAGE)
@@ -260,14 +271,9 @@ export function ActivityPage() {
     const all = build(t, { pilot: pilot.rows, runs: runs.rows, updates: updates.rows, audit: audit.rows, agents: agentsData })
     // A source with older rows still to load has only shown its newest ones: past the
     // oldest of those, another source's rows would be missing, so the list stops there.
-    const edges = [
-      pilot.more && build(t, { pilot: pilot.rows, agents: agentsData }),
-      runs.more && build(t, { runs: runs.rows }),
-      updates.more && build(t, { updates: updates.rows }),
-      audit.more && build(t, { audit: audit.rows }),
-    ].map((list) => (list && list.length ? list[list.length - 1].at : 0))
+    const edges = [pilot, runs, updates, audit].filter((q) => q.more).map((q) => q.edge)
     return { items: cutAtLoadedEdge(all, edges), hasMore: [pilot, runs, updates, audit].some((q) => q.more) }
-  }, [t, pilot.rows, runs.rows, updates.rows, audit.rows, pilot.more, runs.more, updates.more, audit.more, agentsData])
+  }, [t, pilot.rows, runs.rows, updates.rows, audit.rows, pilot.more, runs.more, updates.more, audit.more, pilot.edge, runs.edge, updates.edge, audit.edge, agentsData])
   const loadMore = async () => {
     setLoading(true)
     try {

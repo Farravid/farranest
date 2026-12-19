@@ -556,14 +556,7 @@ func (s *Server) widgetMachines(w http.ResponseWriter, r *http.Request, c *req) 
 func (s *Server) auditList(w http.ResponseWriter, r *http.Request, c *req) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
-	var out []audit.Entry
-	var err error
-	if offset > 0 {
-		out, err = s.Audit.ListPage(r.Context(), limit, offset)
-	} else {
-		out, err = s.Audit.List(r.Context(), limit, before)
-	}
+	out, err := s.Audit.List(r.Context(), limit, before)
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
 		return

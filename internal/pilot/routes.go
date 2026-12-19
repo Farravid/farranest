@@ -231,8 +231,8 @@ func (p *Pilot) hActions(w http.ResponseWriter, r *http.Request, c caller.Caller
 	l10n.Keys(r, "title", "reason", "result", "note")
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	offset, _ := strconv.Atoi(q.Get("offset"))
-	list, err := p.ListPage(r.Context(), q.Get("state"), q.Get("action"), q.Get("origin"), limit, offset)
+	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
+	list, err := p.ListBefore(r.Context(), q.Get("state"), q.Get("action"), q.Get("origin"), limit, before)
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
 		return

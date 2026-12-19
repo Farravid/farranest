@@ -163,20 +163,38 @@ func TestPurgeBacklogDoesNotStarveTheHourlyLimit(t *testing.T) {
 
 func id64s(i int64) string { return string(rune('a' + i)) }
 
-func TestListPageSkipsByOffset(t *testing.T) {
+// Actions are listed by the time they last moved (verified, applied, created)
+// and paged by a cursor on that order, so an old action verified just now comes
+// first and a page does not skip or repeat rows.
+func TestListBeforePagesByActivityTime(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	for i := 1; i <= 5; i++ {
-		w.p.DB.Exec(`INSERT INTO pilot_actions(action,target,title,reason,source,mode,state,params,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-			pilotgate.MonitorsArchive, fmt.Sprintf("service:%d", i), "Archive", "", "rule", "auto", "done", `{}`, w.now.UnixMilli())
+	at := w.now.UnixMilli()
+	add := func(target string, created int64, verified any) {
+		w.p.DB.Exec(`INSERT INTO pilot_actions(action,target,title,reason,source,mode,state,params,created_at,verified_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			pilotgate.MonitorsArchive, target, "Archive", "", "rule", "auto", "done", `{}`, created, verified)
 	}
-	first, _ := w.p.ListPage(ctx, "", "", "", 2, 0)
-	next, _ := w.p.ListPage(ctx, "", "", "", 2, 2)
-	last, _ := w.p.ListPage(ctx, "", "", "", 2, 4)
-	if len(first) != 2 || len(next) != 2 || len(last) != 1 {
-		t.Fatalf("pages of %d, %d, %d; want 2, 2, 1", len(first), len(next), len(last))
+	add("a", at-5000, nil)
+	add("b", at-4000, at) // created early, verified last: newest by activity
+	add("c", at-3000, nil)
+	add("d", at-2000, nil)
+	add("e", at-1000, nil)
+	var got []string
+	var cursor int64
+	for {
+		page, err := w.p.ListBefore(ctx, "", "", "", 2, cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range page {
+			got = append(got, a.Target)
+			cursor = a.ID
+		}
+		if len(page) < 2 {
+			break
+		}
 	}
-	if first[1].Target != "service:4" || next[0].Target != "service:3" || last[0].Target != "service:1" {
-		t.Fatalf("order: %s %s %s", first[1].Target, next[0].Target, last[0].Target)
+	if want := "[b e d c a]"; fmt.Sprint(got) != want {
+		t.Fatalf("pages gave %v, want %s", got, want)
 	}
 }

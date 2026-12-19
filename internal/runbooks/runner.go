@@ -761,22 +761,26 @@ func (r *Runner) runByKey(ctx context.Context, actor, key string) (Run, error) {
 
 // Runs lists executions, newest first; runbookID "" means all.
 func (r *Runner) Runs(ctx context.Context, runbookID string, limit int) ([]Run, error) {
-	return r.RunsPage(ctx, runbookID, limit, 0)
+	return r.RunsBefore(ctx, runbookID, limit, 0)
 }
 
-// RunsPage is Runs skipping the first offset runs.
-func (r *Runner) RunsPage(ctx context.Context, runbookID string, limit, offset int) ([]Run, error) {
+// RunsBefore is Runs continuing after the run with id before (0: from the newest).
+func (r *Runner) RunsBefore(ctx context.Context, runbookID string, limit int, before int64) ([]Run, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	q := `SELECT ` + runCols + ` FROM runbook_runs`
+	q := `SELECT ` + runCols + ` FROM runbook_runs WHERE 1=1`
 	args := []any{}
 	if runbookID != "" {
-		q += ` WHERE runbook_id=?`
+		q += ` AND runbook_id=?`
 		args = append(args, runbookID)
 	}
-	q += ` ORDER BY id DESC LIMIT ? OFFSET ?`
-	args = append(args, limit, max(offset, 0))
+	if before > 0 {
+		q += ` AND id<?`
+		args = append(args, before)
+	}
+	q += ` ORDER BY id DESC LIMIT ?`
+	args = append(args, limit)
 	rows, err := r.DB.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err

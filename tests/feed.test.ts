@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cutAtLoadedEdge } from '../src/lib/feed.ts'
+import { cutAtLoadedEdge, mergeRows } from '../src/lib/feed.ts'
 
 const at = (...t: number[]) => t.map((x) => ({ at: x }))
 
@@ -14,4 +14,10 @@ test('the merge stops at the newest oldest-loaded row of a source with more', ()
   assert.deepEqual(cutAtLoadedEdge(at(30, 25, 20, 15, 5), [20]), at(30, 25, 20))
   // Two sources with more: the newer edge wins.
   assert.deepEqual(cutAtLoadedEdge(at(30, 25, 20, 15, 5), [15, 25]), at(30, 25))
+})
+
+test('mergeRows keeps one row per id, the newest page first', () => {
+  const newest = [{ id: 9, v: 'new' }, { id: 8, v: 'new' }, { id: 7, v: 'new' }]
+  const older = [{ id: 8, v: 'old' }, { id: 7, v: 'old' }, { id: 6, v: 'old' }]
+  assert.deepEqual(mergeRows(newest, older), [{ id: 9, v: 'new' }, { id: 8, v: 'new' }, { id: 7, v: 'new' }, { id: 6, v: 'old' }])
 })

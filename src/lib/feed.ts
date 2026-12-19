@@ -8,3 +8,9 @@ export function cutAtLoadedEdge<T extends { at: number }>(items: T[], edges: num
   const cutoff = Math.max(0, ...edges)
   return items.filter((i) => i.at >= cutoff)
 }
+
+/** The live newest page followed by the older pages, without a row twice (the newest version wins). */
+export function mergeRows<T extends { id: number }>(newest: T[], older: T[]): T[] {
+  const seen = new Set<number>()
+  return [...newest, ...older].filter((r) => !seen.has(r.id) && !!seen.add(r.id))
+}
