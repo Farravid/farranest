@@ -305,7 +305,7 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
                       <ServiceIcon icon={s.icon} name={s.name} size="sm" />
                       <div className="ov-svc__main">
                         <div className="ov-svc__top">
-                          <a className="ov-strong truncate" href={s.url} target="_blank" rel="noopener noreferrer" title={t('home.open', { name: s.name })}>
+                          <a className="ov-strong truncate" href={s.url || undefined} target="_blank" rel="noopener noreferrer" title={t('home.open', { name: s.name })}>
                             {s.name}
                           </a>
                           <span className="num faint ov-svc__lat">

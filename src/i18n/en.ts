@@ -1937,6 +1937,7 @@ export const en: Record<keyof typeof es, string> = {
   "ag.card.braked": "Braked",
   "ag.does": "What it does on its own",
   "ag.does.applies": "Names, icons and groups: {how}",
+  "ag.does.restarts": "Asks the pilot for restarts",
   "ag.does.verdicts": "Waits or rolls back updates; its fixes are only proposed",
   "ag.does.diagrams": "Redoes diagrams, checked with archify; never touches the homelab",
   "ag.does.confirm": "Only with your confirmation (cards)",

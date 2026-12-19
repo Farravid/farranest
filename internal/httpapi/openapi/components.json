@@ -7532,12 +7532,122 @@
         ]
       },
       "autonomy": {
-        "type": "string",
-        "enum": [
-          "propone",
-          "automatico"
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "auto",
+              "ask",
+              "never"
+            ]
+          },
+          {
+            "type": "null"
+          }
         ],
-        "description": "How far it can go. Today only \"propone\" exists: \"automatico\" is saved with the version but nothing acts on its own yet."
+        "description": "The pilot's policy of the agent's actions, in its words. null: the agent has no actions of its own to ask the pilot for."
+      },
+      "acts": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The pilot's action ids its effects become (e.g. runbooks.on_alert)"
+              },
+              "brakedSince": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Its last automatic actions failed in a row, so it proposes until a person puts it back in auto"
+              }
+            },
+            "required": [
+              "actions",
+              "brakedSince"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "How far an agent that acts may go; null for the others"
+      },
+      "decides": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "restarts",
+                  "applies",
+                  "verdicts",
+                  "diagrams",
+                  "confirm"
+                ],
+                "description": "restarts: asks the pilot for restarts. applies: the pilot applies its suggestions. verdicts: its verdicts hold or roll back updates (fixes are only proposed). diagrams: rewrites diagrams validated by archify. confirm: nothing without a person's confirmation."
+              },
+              "policy": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "ask",
+                      "never"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The pilot's policy that governs it, as it works now: a paused pilot turns auto into ask, and the inventory is never while the pilot's AI is off. null for kinds with no policy."
+              }
+            },
+            "required": [
+              "kind",
+              "policy"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What the agent settles on its own"
+      },
+      "budget": {
+        "type": "object",
+        "properties": {
+          "tokens": {
+            "type": "integer",
+            "description": "Tokens a month on a paid model; 0: no limit"
+          },
+          "spent": {
+            "type": "integer",
+            "description": "Spent this month on paid models"
+          },
+          "paid": {
+            "type": "boolean",
+            "description": "The model it uses now counts as paid"
+          }
+        },
+        "required": [
+          "tokens",
+          "spent",
+          "paid"
+        ]
       },
       "modified": {
         "type": "boolean",
@@ -7617,6 +7727,9 @@
       "modes",
       "model",
       "autonomy",
+      "acts",
+      "decides",
+      "budget",
       "modified",
       "version",
       "activity"
@@ -7998,10 +8111,11 @@
       "autonomy": {
         "type": "string",
         "enum": [
-          "propone",
-          "automatico"
+          "auto",
+          "ask",
+          "never"
         ],
-        "description": "Today only \"propone\" acts. With a key, like any change, it waits for approval."
+        "description": "The pilot's policy of the agent's actions; only for an agent that acts. With a key, like any change, it waits for approval."
       },
       "note": {
         "type": "string",
