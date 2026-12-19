@@ -41,6 +41,7 @@ func publicSettings(a settings.All) map[string]any {
 		},
 		"docker":  a.Docker,
 		"network": a.Network,
+		"metrics": a.Metrics,
 	}
 }
 
@@ -122,6 +123,7 @@ func httpURL(u string, allowEmpty bool) bool {
 var sectionSaved = map[string]string{
 	"general": "General settings: changes saved", "weather": "Weather settings: changes saved",
 	"ai": "AI assistant: changes saved", "auth": "Sign-in: changes saved", "docker": "Docker connection: changes saved", "airgap": "Airgap mode: changes saved", "versioncheck": "New-version check: changes saved",
+	"metrics": "Prometheus endpoint: changes saved",
 }
 
 func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
@@ -236,6 +238,14 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 				return err
 			}
 			a.VersionCheck = in.Enabled
+		case "metrics":
+			var in struct {
+				Enabled bool `json:"enabled"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return err
+			}
+			a.Metrics.Enabled = in.Enabled
 		}
 		return nil
 	})

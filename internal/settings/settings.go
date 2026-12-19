@@ -306,6 +306,12 @@ func (u Updates) Clone() Updates {
 	return c
 }
 
+// Metrics is the Prometheus endpoint, GET /api/v1/metrics. Off by default:
+// a person turns it on and gives Prometheus a key with the read scope.
+type Metrics struct {
+	Enabled bool `json:"enabled"`
+}
+
 type Setup struct {
 	Completed bool `json:"completed"`
 }
@@ -374,6 +380,7 @@ type All struct {
 	Network       Network       `json:"network"`
 	Updates       Updates       `json:"updates"`
 	Pilot         Pilot         `json:"pilot"`
+	Metrics       Metrics       `json:"metrics"`
 	Setup         Setup         `json:"setup"`
 }
 

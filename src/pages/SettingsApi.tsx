@@ -1,13 +1,14 @@
 import { Copy, ExternalLink } from 'lucide-react'
 import { useState } from 'react'
-import { useQuery } from '../api/store'
+import { api, ApiError } from '../api/client'
+import { setQueryData, useQuery } from '../api/store'
 import type { Settings } from '../api/types'
 import { useFeedback } from '../components/feedback'
-import { Segmented } from '../components/ui'
+import { Segmented, Skeleton, Switch } from '../components/ui'
 import { useI18n } from '../i18n'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
-import { Row, SectionHead } from './settingsKit'
+import { Block, Row, SectionHead } from './settingsKit'
 
 // The Farranest address from Alerts, when set: an agent on another machine cannot use 127.0.0.1.
 function useBase() {
@@ -16,6 +17,20 @@ function useBase() {
 }
 const mcpUrl = (base: string) => new URL('api/v1/mcp', base).toString()
 const specUrl = (base: string) => new URL('api/v1/openapi.json', base).toString()
+const metricsUrl = (base: string) => new URL('api/v1/metrics', base).toString()
+
+/** A Prometheus scrape job for this Farranest; the key goes in a file next to prometheus.yml. */
+export function scrapeConfig(base: string) {
+  const u = new URL(metricsUrl(base))
+  return `scrape_configs:
+  - job_name: farranest
+    scheme: ${u.protocol.replace(':', '')}
+    metrics_path: ${u.pathname}
+    authorization:
+      credentials_file: /etc/prometheus/farranest.key
+    static_configs:
+      - targets: ['${u.host}']`
+}
 
 type Client = 'generic' | 'claude' | 'n8n'
 
@@ -66,6 +81,57 @@ export function McpSnippets({ token }: { token?: string }) {
 }
 
 const DOCS = 'https://farravid.github.io/farranest/mcp/'
+const PROM_DOCS = 'https://farravid.github.io/farranest/prometheus/'
+
+/** The Prometheus endpoint: off until an admin turns it on; scraped with a key that has «read». */
+function PrometheusBlock({ base }: { base: string }) {
+  const { t } = useI18n()
+  const { toast } = useFeedback()
+  const { isAdmin } = useSession()
+  const q = useQuery<Settings>('/settings')
+  const [busy, setBusy] = useState(false)
+  const on = q.data?.metrics?.enabled ?? false
+  const toggle = async (enabled: boolean) => {
+    setBusy(true)
+    try {
+      setQueryData('/settings', await api.put<Settings>('/settings/metrics', { enabled }))
+      toast({ text: t('settings.saved'), undo: { action: 'settings.metrics', target: 'metrics' } })
+    } catch (err) {
+      toast({ text: err instanceof ApiError && err.message ? err.message : t('error.generic.title'), tone: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const snippet = scrapeConfig(base)
+  return (
+    <Block
+      title={t('set.prometheus')}
+      hint={t('set.prometheusHint')}
+      control={q.data ? <Switch checked={on} disabled={!isAdmin || busy} onChange={toggle} label={t('set.prometheus')} /> : <Skeleton w={40} h={22} />}
+    >
+      {on && (
+        <div className="set-block__body stack" style={{ gap: 'var(--s-2)' }}>
+          <p className="set-note">{t('set.prometheusHow')}</p>
+          <pre className="code-block">{snippet}</pre>
+          <span className="set-links">
+            <button
+              className="btn btn--sm"
+              onClick={async () => {
+                await navigator.clipboard?.writeText(snippet)
+                toast({ text: t('action.copied') })
+              }}
+            >
+              <Copy /> {t('action.copy')}
+            </button>{' '}
+            <a href={PROM_DOCS} target="_blank" rel="noopener" className="set-note">
+              {t('set.prometheusDocs')} <ExternalLink size={12} aria-hidden="true" />
+            </a>
+          </span>
+        </div>
+      )}
+    </Block>
+  )
+}
 
 /** Settings › Developers › API & MCP: the two addresses an integration needs and where to read more. */
 export function ApiAndMcp() {
@@ -80,6 +146,7 @@ export function ApiAndMcp() {
   const rows: { label: string; hint: string; url: string; open?: boolean }[] = [
     { label: t('mcp.url'), hint: t('set.mcpUrlHint'), url: mcpUrl(base) },
     { label: t('set.openapiUrl'), hint: t('set.openapiUrlHint'), url: specUrl(base), open: true },
+    { label: t('set.metricsUrl'), hint: t('set.metricsUrlHint'), url: metricsUrl(base) },
   ]
   return (
     <>
@@ -101,6 +168,7 @@ export function ApiAndMcp() {
           </Row>
         ))}
       </div>
+      <PrometheusBlock base={base} />
       <p className="set-note set-links">
         <a href={DOCS} target="_blank" rel="noopener">
           {t('set.apiDocs')} <ExternalLink size={12} aria-hidden="true" />

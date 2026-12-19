@@ -45,6 +45,7 @@ export default defineConfig({
             { slug: 'homelab-map' },
             { slug: 'backups' },
             { slug: 'mcp' },
+            { slug: 'prometheus' },
           ],
         },
         { label: 'How it works', items: [{ slug: 'architecture' }, { slug: 'security' }] },
