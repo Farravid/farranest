@@ -58,7 +58,9 @@ export interface MonitorRowData {
   parts: Monitor[]
   /** The row's state: the check's own, unless one of its containers has a problem. */
   status: Status
+  /** Shown group name; groupKey is the same group as stored, to group by. */
   group: string
+  groupKey: string
   machineId?: number
 }
 
@@ -87,6 +89,7 @@ export function foldMonitors(monitors: Monitor[], services: Service[]): MonitorR
         parts: ps,
         status,
         group: svc?.group || project,
+        groupKey: svc?.groupKey || project,
         machineId: m.place?.machineId ?? ps.find((p) => p.place?.machineId)?.place?.machineId,
       }
     })
@@ -156,6 +159,7 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
             parts: [],
             status: 'off',
             group: m.place?.app ?? '',
+            groupKey: m.place?.app ?? '',
             machineId: m.place?.machineId,
           }))
         : rows
@@ -180,7 +184,7 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
         label = machineOf(r.machineId)?.name ?? t('uptime.noMachine')
       } else if (groupBy === 'app') {
         label = r.group || other(r)
-        key = label.toLowerCase()
+        key = (r.groupKey || label).toLowerCase()
       } else {
         key = label = ''
       }

@@ -36,6 +36,8 @@ export interface Service {
   name: string
   url: string
   group: string
+  /** group as stored (untranslated), to group by. */
+  groupKey?: string
   icon: string
   description: string
   source: Source

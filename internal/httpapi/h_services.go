@@ -13,6 +13,7 @@ import (
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/discovery"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/uptime"
@@ -38,6 +39,7 @@ type serviceRow struct {
 
 type serviceView struct {
 	serviceRow
+	GroupKey  string        `json:"groupKey"`
 	Status    uptime.Status `json:"status"`
 	Uptime24h *float64      `json:"uptime24h"`
 	Latency   []float64     `json:"latency"`
@@ -141,7 +143,7 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 	}
 	out := make([]serviceView, 0, len(list))
 	for _, r := range list {
-		v := serviceView{serviceRow: r, Status: uptime.StatusUnknown, Latency: []float64{}, Update: pending[r.ID], Usage: usage[r.ID]}
+		v := serviceView{serviceRow: r, GroupKey: r.Group, Status: uptime.StatusUnknown, Latency: []float64{}, Update: pending[r.ID], Usage: usage[r.ID]}
 		if r.MonitorID != nil {
 			if m, ok := mons[*r.MonitorID]; ok {
 				v.Status, v.Uptime24h = m.Status, m.Uptime24h
@@ -161,6 +163,9 @@ func (s *Server) servicesList(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
+	// Farranest's own group names (catalog.Groups) read in the person's
+	// language; groupKey keeps the stored one, to group by.
+	l10n.Keys(r, "group")
 	writeJSON(w, 200, out)
 }
 
