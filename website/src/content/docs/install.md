@@ -37,7 +37,7 @@ Finish with *Go to Overview*. If you reload the page before that, the wizard sta
 
 Then open *Settings → Alerts* and, under *This server*, fill in **Farranest address**: the URL you and your other machines use to reach Farranest, normally `https://` through your reverse proxy. Alert links, single sign-on and the agent install command use it. Set the time zone there too.
 
-New installs start with the autopilot paused (*Automation → Pilot*): Farranest proposes what it would do and waits for you, until you switch a rule to automatic. The first item there is **Check for updates?**: approving it lets Farranest ask image registries (Docker Hub, ghcr.io and others) about new versions of your containers, an outgoing connection that is off until you say yes. You can change it later in *Settings → Updates*.
+New installs start with the autopilot paused (*Automation → Pilot*): Farranest proposes what it would do and waits for you, until you switch a rule to automatic. Among the first items in *Overview › Waiting for you* is **Check for updates?**: approving it lets Farranest ask image registries (Docker Hub, ghcr.io and others) about new versions of your containers, an outgoing connection that is off until you say yes. You can change it later in *Settings → Update policy*.
 
 :::note
 Browsers drop `Secure` cookies on plain `http://`, except on `localhost`. To try Farranest from another computer over `http://`, set `FARRANEST_COOKIE_SECURE: "false"` in `docker-compose.yml` and remove it afterwards. Farranest warns on the login page when it sees this.
