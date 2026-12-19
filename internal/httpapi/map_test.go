@@ -69,7 +69,7 @@ func TestMapPagesNeedTokenAndSandbox(t *testing.T) {
 		}
 	}
 	resp, body := get("/api/v1/map/t/" + tok + "/overview.html")
-	if resp.StatusCode != 200 || !strings.Contains(body, "archify 3.4.0") {
+	if resp.StatusCode != 200 || !strings.Contains(body, "archify 3.4.0") || !strings.HasSuffix(body, pageFixes) {
 		t.Fatalf("page: %d %q", resp.StatusCode, body)
 	}
 	csp := resp.Header.Get("Content-Security-Policy")
@@ -81,7 +81,7 @@ func TestMapPagesNeedTokenAndSandbox(t *testing.T) {
 		t.Fatalf("frame options %q", resp.Header.Get("X-Frame-Options"))
 	}
 	// The story player follows the panel's theme through a script before </body>.
-	if resp, body := get("/api/v1/map/t/" + tok + "/machine-a-story.html"); resp.StatusCode != 200 || !strings.HasSuffix(body, stageThemeScript+"</body></html>") {
+	if resp, body := get("/api/v1/map/t/" + tok + "/machine-a-story.html"); resp.StatusCode != 200 || !strings.HasSuffix(body, pageFixes+stageThemeScript+"</body></html>") {
 		t.Fatalf("story: %d %q", resp.StatusCode, body)
 	}
 	for _, missing := range []string{"overview-story.html", "other.html", "..%2fx.html", "overview.json"} {

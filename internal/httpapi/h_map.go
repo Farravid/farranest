@@ -141,21 +141,35 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Frame-Options", "SAMEORIGIN")
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Type", "text/html; charset=utf-8")
+	extra := pageFixes
 	if stage {
-		page = followTheme(page)
+		extra += stageThemeScript
 	}
-	w.Write([]byte(page))
+	w.Write([]byte(beforeBodyEnd(page, extra)))
 }
+
+// Fixes to archify 3.4.0's viewer, for pages shown in the panel's frame:
+//   - Its zoom dock rests over the bottom-right corner of the drawing and only
+//     makes room for boxes, so it could cover the end of the legend; and when
+//     the drawing is taller than the frame it lifts the dock onto it. The dock
+//     stays put, and gets a rail below the drawing when it meets the legend.
+//     The rail shrinks the drawing (archify fits it to the frame's height),
+//     so it is only added when needed.
+//   - Frame titles (a machine, a compose project) are drawn at 9 px with no
+//     setting for it; 12 px, with the title's backing widened to match.
+const pageFixes = `<style>@media screen{.diagram-nav{translate:none!important}html[data-map-rail] .diagram-container{--archify-nav-reserve:2.75rem!important}}</style>` +
+	`<script>addEventListener('load',()=>{for(const t of document.querySelectorAll('text[data-boundary-label]')){t.setAttribute('font-size','12');t.removeAttribute('textLength');t.removeAttribute('lengthAdjust');const m=t.parentNode.querySelector('[data-graph-role=structural-frame-label-mask]');const w=t.getComputedTextLength()+10;if(m&&w>m.width.baseVal.value)m.setAttribute('width',w)}` +
+	`const n=document.querySelector('.diagram-nav'),l=document.querySelector('[data-legend]');if(n&&l){const a=n.getBoundingClientRect(),b=l.getBoundingClientRect();if(a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom)document.documentElement.setAttribute('data-map-rail','')}})</script>`
 
 // archify's story player bakes one theme when it is staged and, unlike the
 // diagram page, ignores prefers-color-scheme (which the iframe takes from the
 // panel's color-scheme). Pressing its own theme button keeps it in step.
 const stageThemeScript = `<script>addEventListener('load',()=>{if(matchMedia('(prefers-color-scheme: dark)').matches!==(document.documentElement.dataset.theme==='dark')){const b=document.getElementById('stage-theme');if(b)b.click()}})</script>`
 
-func followTheme(page string) string {
+func beforeBodyEnd(page, extra string) string {
 	i := strings.LastIndex(page, "</body>")
 	if i < 0 {
-		return page
+		return page + extra
 	}
-	return page[:i] + stageThemeScript + page[i:]
+	return page[:i] + extra + page[i:]
 }

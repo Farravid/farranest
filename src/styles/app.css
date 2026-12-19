@@ -4206,7 +4206,8 @@ a.set-note {
   color: var(--text-3);
 }
 .map-frame {
-  height: max(640px, calc(100vh - 300px));
+  /* archify fits the drawing to the frame's height, under its own header. */
+  height: max(680px, calc(100vh - 230px));
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   overflow: hidden;
