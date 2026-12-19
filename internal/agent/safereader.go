@@ -16,6 +16,9 @@ type SafeReader struct {
 	MaxBackoff time.Duration                     // default 10 min
 	Read       func(path string) ([]byte, error) // default os.ReadFile
 	Now        func() time.Time
+	// After gives the deadline of one read; default: a timer of Timeout. Tests
+	// use it to time out a hung read at once and never time out a healthy one.
+	After func(path string, d time.Duration) <-chan time.Time
 
 	mu    sync.Mutex
 	files map[string]*fileState
@@ -64,7 +67,7 @@ func (r *SafeReader) Get(path string) ([]byte, bool) {
 		return nil, false
 	}
 	st.inFlight = true
-	read, timeout := r.Read, r.Timeout
+	read, timeout, after := r.Read, r.Timeout, r.After
 	r.mu.Unlock()
 
 	type result struct {
@@ -82,8 +85,14 @@ func (r *SafeReader) Get(path string) ([]byte, bool) {
 		r.mu.Unlock()
 		ch <- result{b, err}
 	}()
-	t := time.NewTimer(timeout)
-	defer t.Stop()
+	var deadline <-chan time.Time
+	if after != nil {
+		deadline = after(path, timeout)
+	} else {
+		t := time.NewTimer(timeout)
+		defer t.Stop()
+		deadline = t.C
+	}
 	select {
 	case res := <-ch:
 		if res.err != nil {
@@ -94,7 +103,7 @@ func (r *SafeReader) Get(path string) ([]byte, bool) {
 		st.failures, st.next = 0, time.Time{}
 		r.mu.Unlock()
 		return res.b, true
-	case <-t.C:
+	case <-deadline:
 		r.fail(st)
 		return nil, false
 	}

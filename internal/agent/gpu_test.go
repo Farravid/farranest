@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/farravid/farranest/internal/agentproto"
 )
 
 // --- gpu_metrics ---
@@ -245,16 +247,56 @@ func fakeSysfs(t *testing.T, withMetrics bool) (root, dev string) {
 }
 
 // stuckReader hangs on files whose name is in hang, like an SMU that stops answering.
-func stuckReader(t *testing.T, hang ...string) func(string) ([]byte, error) {
+// The reader it returns times a hung file out as soon as its read has started, and
+// never times out a healthy file, so the outcome does not depend on how long a
+// read takes on a busy machine.
+func stuckReader(t *testing.T, hang ...string) *SafeReader {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	return func(p string) ([]byte, error) {
-		for _, h := range hang {
-			if filepath.Base(p) == h {
+	entered := map[string]chan struct{}{}
+	for _, h := range hang {
+		entered[h] = make(chan struct{})
+	}
+	var once sync.Map
+	return &SafeReader{
+		Read: func(p string) ([]byte, error) {
+			if c, ok := entered[filepath.Base(p)]; ok {
+				if _, dup := once.LoadOrStore(p, true); !dup {
+					close(c)
+				}
 				<-release
 			}
-		}
-		return os.ReadFile(p)
+			return os.ReadFile(p)
+		},
+		After: func(p string, _ time.Duration) <-chan time.Time {
+			c, ok := entered[filepath.Base(p)]
+			if !ok {
+				return nil
+			}
+			fire := make(chan time.Time, 1)
+			go func() {
+				select {
+				case <-c:
+					fire <- time.Time{}
+				case <-time.After(30 * time.Second):
+				}
+			}()
+			return fire
+		},
+	}
+}
+
+// sampleOf runs Sample off the test goroutine, so a read that blocks it fails the test instead of hanging it.
+func sampleOf(t *testing.T, a *AMD) agentproto.GPU {
+	t.Helper()
+	done := make(chan agentproto.GPU, 1)
+	go func() { done <- a.Sample(0, "card1") }()
+	select {
+	case g := <-done:
+		return g
+	case <-time.After(30 * time.Second):
+		t.Fatal("a hung sysfs read blocked the sample")
+		return agentproto.GPU{}
 	}
 }
 
@@ -279,12 +321,8 @@ func TestAMDSampleAPU(t *testing.T) {
 
 func TestAMDSampleHungReadIsNullAndStale(t *testing.T) {
 	root, _ := fakeSysfs(t, false)
-	a := &AMD{Root: root, Reader: &SafeReader{Timeout: 50 * time.Millisecond, Read: stuckReader(t, "gpu_busy_percent")}}
-	begin := time.Now()
-	g := a.Sample(0, "card1")
-	if time.Since(begin) > 2*time.Second {
-		t.Fatal("a hung sysfs read blocked the sample")
-	}
+	a := &AMD{Root: root, Reader: stuckReader(t, "gpu_busy_percent")}
+	g := sampleOf(t, a)
 	if g.BusyPct != nil {
 		t.Fatalf("busy should be nil (no reading), got %v", *g.BusyPct)
 	}
@@ -297,7 +335,7 @@ func TestAMDSampleHungReadIsNullAndStale(t *testing.T) {
 		t.Fatalf("other metrics lost: %+v", g)
 	}
 	// Next sample: the file is backing off, still null, still stale, no new goroutine needed.
-	g = a.Sample(0, "card1")
+	g = sampleOf(t, a)
 	if g.BusyPct != nil || !g.Stale {
 		t.Fatalf("second sample: %+v", g)
 	}
@@ -318,8 +356,8 @@ func TestAMDSampleFallsBackToGPUMetrics(t *testing.T) {
 
 func TestAMDSampleHungMetricsAndHwmon(t *testing.T) {
 	root, _ := fakeSysfs(t, true)
-	a := &AMD{Root: root, Reader: &SafeReader{Timeout: 50 * time.Millisecond, Read: stuckReader(t, "power1_input", "gpu_metrics")}}
-	g := a.Sample(0, "card1")
+	a := &AMD{Root: root, Reader: stuckReader(t, "power1_input", "gpu_metrics")}
+	g := sampleOf(t, a)
 	if g.PowerW != nil || !g.Stale {
 		t.Fatalf("power must be null and stale when every source hangs: %+v", g)
 	}
