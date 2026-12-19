@@ -1077,7 +1077,6 @@ export const en: Record<keyof typeof es, string> = {
   'netset.subnets': "Subnets",
   'netset.subnetsHint': "One per line, like 192.0.2.0/24. Empty: automatic.",
   'netset.subnetsAuto': "Empty: automatic. It currently detects {list}.",
-  'netset.interval': "Sweep every",
   'netset.dns': "DNS server for names",
   'netset.dnsHint': "Usually your router or AdGuard. Empty: the system one.",
   'netset.alertUnknown': "Alert about unknown devices",
