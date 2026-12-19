@@ -108,7 +108,7 @@ Other options:
 
 ```sh
 cosign verify-blob --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github.com/farravid/farranest/' \
+  --certificate-identity-regexp '^https://github.com/Farravid/farranest/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 ```
