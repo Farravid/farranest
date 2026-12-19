@@ -16,12 +16,13 @@ import (
 )
 
 // Prometheus exposition (text format 0.0.4). Every label takes values from a
-// closed set or from things a person configured (monitors, machines, disks,
-// backup jobs): nothing that grows on its own, like container or device names,
-// becomes a label (ARCHITECTURE.md, "Prometheus").
+// closed set or names something Farranest watches (monitors, machines, disks,
+// mounts, backup jobs), so the series grow with the monitors: a container
+// appears only through its monitor, and goes when that monitor is archived.
+// LAN devices are only counted (ARCHITECTURE.md, "Prometheus").
 
 var monitorStatuses = []uptime.Status{uptime.StatusUp, uptime.StatusDegraded, uptime.StatusDown, uptime.StatusUnknown,
-	uptime.StatusMaintenance, uptime.StatusPaused, uptime.StatusOff}
+	uptime.StatusMaintenance, uptime.StatusPaused, uptime.StatusOff, uptime.StatusRetired}
 
 var machineStatuses = []string{"up", "degraded", "down", "off"}
 
@@ -156,8 +157,11 @@ func (s *Server) writeMonitors(p *promWriter, views []uptime.View) {
 		}
 	}
 	sort.Slice(vs, func(i, j int) bool { return vs[i].ID < vs[j].ID })
-	p.family("farranest_monitor_up", "gauge", "1 when the monitor is up or degraded, 0 otherwise.")
+	p.family("farranest_monitor_up", "gauge", "1 when the monitor is up or degraded, 0 otherwise; absent while retired or off, which are not outages.")
 	for _, v := range vs {
+		if v.Status == uptime.StatusRetired || v.Status == uptime.StatusOff {
+			continue
+		}
 		p.sample("farranest_monitor_up", b2f(v.Status == uptime.StatusUp || v.Status == uptime.StatusDegraded), monLabels(v)...)
 	}
 	p.family("farranest_monitor_status", "gauge", "The monitor's state: 1 for the current one, 0 for the others.")
@@ -198,9 +202,9 @@ func machLabels(m fleet.ScrapeMachine) []string {
 }
 
 func writeMachines(p *promWriter, ms []fleet.ScrapeMachine) {
-	p.family("farranest_machine_up", "gauge", "1 when the machine's agent is reporting (up or degraded), 0 otherwise.")
+	p.family("farranest_machine_up", "gauge", "1 when the machine's agent is reporting now, 0 otherwise.")
 	for _, m := range ms {
-		p.sample("farranest_machine_up", b2f(m.Status == "up" || m.Status == "degraded"), machLabels(m)...)
+		p.sample("farranest_machine_up", b2f(m.Reporting), machLabels(m)...)
 	}
 	p.family("farranest_machine_status", "gauge", "The machine's state: 1 for the current one, 0 for the others.")
 	for _, m := range ms {
@@ -208,7 +212,7 @@ func writeMachines(p *promWriter, ms []fleet.ScrapeMachine) {
 			p.sample("farranest_machine_status", b2f(m.Status == st), append(machLabels(m), "status", st)...)
 		}
 	}
-	// Readings of a machine that is off or down are left out, not repeated.
+	// Readings of a machine whose agent is quiet or whose monitor is paused are left out, not repeated.
 	p.family("farranest_machine_cpu_usage_ratio", "gauge", "CPU in use, 0 to 1.")
 	for _, m := range ms {
 		if x := m.Metrics; x != nil && x.CPU.Pct != nil {
@@ -286,7 +290,9 @@ func writeMachines(p *promWriter, ms []fleet.ScrapeMachine) {
 	p.family("farranest_disk_temperature_celsius", "gauge", "Disk temperature from SMART.")
 	for _, m := range ms {
 		for _, d := range m.Smart {
-			l := append(machLabels(m), "disk", d.Device, "model", d.Model)
+			// disk_id is model and serial: a swapped disk on the same device
+			// is a new series, not a continuation of the old one.
+			l := append(machLabels(m), "disk", d.Device, "disk_id", d.ID, "model", d.Model)
 			p.sample("farranest_disk_smart_healthy", b2f(d.Health != "failed"), l...)
 			for _, st := range []uptime.Status{uptime.StatusUp, uptime.StatusDegraded, uptime.StatusDown, uptime.StatusUnknown} {
 				p.sample("farranest_disk_smart_status", b2f(d.Status == st), append(l, "status", string(st))...)

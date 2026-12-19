@@ -936,9 +936,13 @@ and needs `read`, so Prometheus scrapes with a read-only key as a bearer token.
 One scrape calls `Engine.Views()` once and hands the views to
 `fleet.Scrape`, which derives machine status, SMART state and backup runs
 from them instead of calling `Machines()` (one `Views()` per machine).
-Labels take values from closed sets or from configured things (monitors,
-machines, disks, mounts, backup jobs); containers and LAN devices are only
-counted. A machine that is not up or degraded publishes no readings.
+Labels take values from closed sets or name what Farranest watches
+(monitors, machines, disks, mounts, backup jobs); LAN devices are only
+counted. Series grow with the monitors: a container's monitor carries the
+container's name, and its series go when the retired monitor is archived.
+Readings (metrics, containers, SMART) are published only while the raw state
+is `up` and the machine's monitor isn't paused; SMART also drops disks
+without a reading in `SmartStale`.
 
 ### Destructive actions requested by a key
 

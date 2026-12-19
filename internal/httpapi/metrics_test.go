@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/uptime"
 )
 
 func (c *client) scrape(token string) (int, string) {
@@ -32,6 +34,7 @@ func (c *client) scrape(token string) (int, string) {
 
 var (
 	promSample = regexp.MustCompile(`^([a-z_:][a-z0-9_:]*)(\{([a-z_]+="(\\.|[^"\\])*"(,[a-z_]+="(\\.|[^"\\])*")*)?\})? (-?[0-9.e+-]+|NaN|[+-]Inf)$`)
+	promLabel  = regexp.MustCompile(`[{,]([a-z_]+)="`)
 	promMeta   = regexp.MustCompile(`^# (HELP|TYPE) ([a-z_:][a-z0-9_:]*) .+$`)
 )
 
@@ -98,8 +101,56 @@ func TestPrometheusMetrics(t *testing.T) {
 			t.Errorf("missing %s in\n%s", want, body)
 		}
 	}
-	// Containers are counted by state, never named in a label.
-	if strings.Contains(body, `container=`) || strings.Contains(body, `image=`) {
-		t.Errorf("a container name became a label:\n%s", body)
+	// The documented label set (prometheus.md, «Labels stay bounded»): a
+	// container shows up only through its monitor, whose name is the
+	// container's, so the series grow with the monitors and nothing else.
+	allowed := map[string]bool{"version": true, "monitor_id": true, "monitor": true, "type": true, "status": true, "window": true,
+		"machine_id": true, "machine": true, "mount": true, "state": true, "disk": true, "disk_id": true, "model": true,
+		"plan_id": true, "plan": true, "known": true}
+	for _, m := range promLabel.FindAllStringSubmatch(body, -1) {
+		if !allowed[m[1]] {
+			t.Errorf("undocumented label %q", m[1])
+		}
+	}
+	if !strings.Contains(body, `,monitor="web",type="docker"}`) {
+		t.Errorf("the container's monitor carries its name:\n%s", body)
+	}
+}
+
+// A retired monitor (its container was removed) and one that is off with its
+// machine are not outages: they have their state, and no up series that an
+// alert on up == 0 would read as a failure.
+func TestPrometheusRetiredAndOffMonitors(t *testing.T) {
+	var b strings.Builder
+	p := &promWriter{w: &b, seen: map[string]bool{}}
+	(&Server{}).writeMonitors(p, []uptime.View{
+		{Config: uptime.Config{ID: 1, Name: "web", Type: "docker"}, Status: uptime.StatusRetired},
+		{Config: uptime.Config{ID: 2, Name: "nas", Type: "ping"}, Status: uptime.StatusOff},
+		{Config: uptime.Config{ID: 3, Name: "shop", Type: "http"}, Status: uptime.StatusDown},
+	})
+	out := b.String()
+	for _, want := range []string{
+		`farranest_monitor_status{monitor_id="1",monitor="web",type="docker",status="retired"} 1`,
+		`farranest_monitor_status{monitor_id="2",monitor="nas",type="ping",status="off"} 1`,
+		`farranest_monitor_up{monitor_id="3",monitor="shop",type="http"} 0`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, `farranest_monitor_up{monitor_id="1"`) || strings.Contains(out, `farranest_monitor_up{monitor_id="2"`) {
+		t.Errorf("up published for a retired or off monitor:\n%s", out)
+	}
+}
+
+// Two disks on the same device over time are two series: disk_id tells them apart.
+func TestPrometheusDiskID(t *testing.T) {
+	var b strings.Builder
+	p := &promWriter{w: &b, seen: map[string]bool{}}
+	temp := 31.0
+	writeMachines(p, []fleet.ScrapeMachine{{ID: 1, Name: "nas", Status: "up", Reporting: true,
+		Smart: []fleet.SmartSummary{{ID: "Example_HDD_8TB-S2", Device: "/dev/sda", Model: "Example HDD 8TB", Health: "ok", TempC: &temp, Status: uptime.StatusUp}}}})
+	if want := `farranest_disk_temperature_celsius{machine_id="1",machine="nas",disk="/dev/sda",disk_id="Example_HDD_8TB-S2",model="Example HDD 8TB"} 31`; !strings.Contains(b.String(), want) {
+		t.Errorf("missing %s in\n%s", want, b.String())
 	}
 }
