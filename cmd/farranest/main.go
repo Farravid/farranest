@@ -124,6 +124,7 @@ func restore(args []string) int {
 	if prev != "" {
 		fmt.Printf("The database it replaced is kept in %s.\n", prev)
 	}
+	fmt.Println("Sessions were cleared: everyone signs in again. Users, passwords and API keys are now those of the copy; revoke again any key revoked after it was made.")
 	fmt.Println("Start Farranest again; it updates the database if the copy is from an older version.")
 	return 0
 }
@@ -196,6 +197,7 @@ func serve() error {
 		return err
 	}
 	defer lock.Close()
+	backup.CleanTemp(cfg.DataDir)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

@@ -53,11 +53,23 @@ var (
 	ErrKey       = errors.New("the copy was made with a different FARRANEST_SECRET_KEY: start the restore with the key of the Farranest that made it")
 )
 
-// Export writes a consistent copy of db to dst, which must not exist.
+// Export writes a consistent copy of db to dst, which must not exist. The
+// copy holds password hashes and sealed secrets: only the owner reads it.
 func Export(ctx context.Context, db *sql.DB, dst, version string, box *secrets.Box, now time.Time) (Meta, error) {
+	// VACUUM INTO accepts an empty file: creating it first means it never
+	// exists with the umask's permissions.
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return Meta{}, err
+	}
+	f.Close()
 	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, dst); err != nil {
 		os.Remove(dst)
 		return Meta{}, fmt.Errorf("vacuum into: %w", err)
+	}
+	if err := os.Chmod(dst, 0o600); err != nil {
+		os.Remove(dst)
+		return Meta{}, err
 	}
 	m, err := stamp(ctx, dst, version, box, now)
 	if err != nil {
@@ -152,8 +164,13 @@ func Check(ctx context.Context, path string, box *secrets.Box) (Meta, error) {
 }
 
 // Restore replaces the database in dataDir with the copy at src. It refuses
-// while a hub holds the data directory, and keeps the database it replaces
-// as a copy next to it, whose path it returns ("" when there was none).
+// while a hub holds the data directory. The database it replaces is kept
+// next to it, whose path it returns ("" when there was none): as a stamped
+// copy when SQLite can still read it, else moved aside as it is, with its
+// -wal and -shm, because a damaged database is the usual reason to restore.
+//
+// The restored database loses the stamp, so a plain copy of it is not taken
+// for an export, and its sessions, so everyone signs in again.
 func Restore(ctx context.Context, dataDir, src, version string, box *secrets.Box, now time.Time) (Meta, string, error) {
 	lock, err := store.Lock(dataDir)
 	if err != nil {
@@ -163,8 +180,20 @@ func Restore(ctx context.Context, dataDir, src, version string, box *secrets.Box
 		return Meta{}, "", err
 	}
 	defer lock.Close()
-	m, err := Check(ctx, src, box)
+	// Check the file that will be renamed into place, not src, which could
+	// change between the check and the copy.
+	tmp := filepath.Join(dataDir, ".restore.db")
+	os.Remove(tmp)
+	if err := copyFile(src, tmp); err != nil {
+		os.Remove(tmp)
+		return Meta{}, "", err
+	}
+	m, err := Check(ctx, tmp, box)
+	if err == nil {
+		err = unstamp(ctx, tmp)
+	}
 	if err != nil {
+		os.Remove(tmp)
 		return m, "", err
 	}
 	live := filepath.Join(dataDir, "farranest.db")
@@ -172,39 +201,84 @@ func Restore(ctx context.Context, dataDir, src, version string, box *secrets.Box
 	if _, err := os.Stat(live); err == nil {
 		prev = filepath.Join(dataDir, "farranest-before-restore-"+now.UTC().Format("20060102-150405")+".db")
 		if err := saveCurrent(ctx, live, prev, version, box, now); err != nil {
-			return m, "", fmt.Errorf("could not keep the current database, nothing was replaced: %w", err)
+			os.Remove(prev)
+			if err := moveAside(live, prev); err != nil {
+				os.Remove(tmp)
+				return m, "", fmt.Errorf("could not keep the current database, nothing was replaced: %w", err)
+			}
 		}
 	}
-	tmp := filepath.Join(dataDir, ".restore.db")
-	if err := copyFile(src, tmp); err != nil {
-		os.Remove(tmp)
-		return m, prev, err
+	// A -wal left next to the new file would be read with it if its header
+	// happened to match; with the old database saved, nothing in them is needed.
+	for _, ext := range []string{"-wal", "-shm"} {
+		if err := os.Remove(live + ext); err != nil && !errors.Is(err, os.ErrNotExist) {
+			os.Remove(tmp)
+			return m, prev, err
+		}
 	}
 	if err := os.Rename(tmp, live); err != nil {
 		os.Remove(tmp)
 		return m, prev, err
 	}
-	// The old WAL was checkpointed into the old file; its salts don't match
-	// the new one anyway, but leave nothing that could be replayed.
-	for _, ext := range []string{"-wal", "-shm"} {
-		if err := os.Remove(live + ext); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return m, prev, err
-		}
-	}
-	return m, prev, nil
+	return m, prev, syncDir(dataDir)
 }
 
-// saveCurrent copies the live database (stopped hub, so no writer) with the
-// same stamp as an export, so it can be restored the same way.
-func saveCurrent(ctx context.Context, live, dst, version string, box *secrets.Box, now time.Time) error {
-	db, err := openFile(live, false)
+// unstamp removes what must not survive a restore: the stamp and the sessions.
+func unstamp(ctx context.Context, path string) error {
+	db, err := openFile(path, false)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	if _, err := db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+	if _, err := db.ExecContext(ctx, `DELETE FROM kv WHERE key=?`, metaKey); err != nil {
 		return err
 	}
+	_, err = db.ExecContext(ctx, `DELETE FROM sessions`)
+	return err
+}
+
+// moveAside renames a database SQLite can't copy, with its -wal and -shm.
+func moveAside(live, dst string) error {
+	if err := os.Rename(live, dst); err != nil {
+		return err
+	}
+	for _, ext := range []string{"-wal", "-shm"} {
+		if err := os.Rename(live+ext, dst+ext); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}
+
+// CleanTemp removes what an export or a restore that died halfway left in
+// the data directory. The hub calls it holding the lock, so neither is running.
+func CleanTemp(dataDir string) {
+	left, _ := filepath.Glob(filepath.Join(dataDir, ".export-*.db"))
+	for _, f := range append(left, filepath.Join(dataDir, ".restore.db"), filepath.Join(dataDir, ".restore.db-journal")) {
+		os.Remove(f)
+	}
+}
+
+// saveCurrent copies the live database (stopped hub, so no writer) with the
+// same stamp as an export, so it can be restored the same way. Read-only and
+// without a checkpoint: if SQLite can't copy it, the file and its -wal must
+// be moved aside exactly as they were (only the -shm, an index SQLite
+// rebuilds from the -wal, may be rewritten by the attempt).
+func saveCurrent(ctx context.Context, live, dst, version string, box *secrets.Box, now time.Time) error {
+	db, err := openFile(live, true)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
 	_, err = Export(ctx, db, dst, version, box, now)
 	return err
 }

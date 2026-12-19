@@ -58,7 +58,13 @@ Before it changes anything, the restore checks that:
 4. The copy's schema is not newer than this Farranest's. A copy from a newer version is refused: update Farranest first. A copy from an older version is accepted, and Farranest updates the database the next time it starts.
 5. The copy was made with the same `FARRANEST_SECRET_KEY`.
 
-If any check fails, nothing is changed. If they all pass, the database being replaced is first saved as `farranest-before-restore-<date>-<time>.db` in the data directory. That file is a copy like any other, so you can restore it the same way to undo the restore.
+The checks run on a copy of the file inside the data directory, the same file that then takes the database's place. If any check fails, nothing is changed. If they all pass, the database being replaced is first saved as `farranest-before-restore-<date>-<time>.db` in the data directory. That file is a copy like any other, so you can restore it the same way to undo the restore. If the current database is too damaged for SQLite to copy (often the reason you are restoring), it is moved aside under that name as it is, together with its `-wal` and `-shm` files.
+
+### After a restore
+
+- Every session is closed: everyone signs in again.
+- Users, passwords, two-step verification and API keys are the ones in the copy. A password changed after the copy was made goes back to the old one, and an API key revoked after the copy works again. Check *Settings → API keys* and revoke those keys again.
+- The restored database no longer carries the mark of an export, so copying `farranest.db` by hand later doesn't give a file the restore accepts. Download a copy instead.
 
 ### Why not restore from the web
 

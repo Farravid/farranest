@@ -476,6 +476,7 @@ export const es = {
   'backup.lastFailed': 'La última copia falló {when}: {error}',
   'backup.restore': 'Restaurar una copia',
   'backup.restoreHint': 'Restaurar lo sustituye todo, así que se hace con Farranest parado, desde la línea de comandos y con la misma FARRANEST_SECRET_KEY.',
+  'backup.restoreAfter': 'Al restaurar se cierran todas las sesiones. Los usuarios, contraseñas y claves de API vuelven a los de la copia: revoca de nuevo las claves que revocaste después de hacerla.',
   'backup.restoreChecks': 'Antes de sustituir nada, la restauración comprueba la integridad del fichero, que venga de esta versión de Farranest o de una anterior y que la clave coincida. La base de datos que sustituye se queda al lado, como farranest-before-restore-<fecha>.db.',
   'settings.audit': 'Auditoría',
   'settings.saved': 'Ajustes guardados',

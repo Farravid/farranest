@@ -49,6 +49,10 @@ func install(t *testing.T, dir string, bx *secrets.Box) *store.Store {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.DB.Exec(`INSERT INTO users(username,role,created_at) VALUES('sam','admin',1);
+		INSERT INTO sessions(token_hash,user_id,csrf,created_at,last_seen,expires_at) VALUES(x'01',1,'c',1,1,9999999999999)`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.DB.Exec(`INSERT INTO monitors(config,created_at) VALUES('{"name":"Shop","type":"http","target":"https://shop.example.com"}',1)`); err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +134,84 @@ func TestExportRestoreRoundTrip(t *testing.T) {
 	if tok := set.Reveal(set.Get().Notifications.Ntfy.Token); tok != "tk_example" {
 		t.Fatalf("secret after restore: %q", tok)
 	}
+	var users, sessions int
+	st.DB.QueryRow(`SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM sessions)`).Scan(&users, &sessions)
+	if users != 1 || sessions != 0 {
+		t.Fatalf("users kept, sessions cleared: %d users, %d sessions", users, sessions)
+	}
+	// The restored database is no longer an export: a cp of it is refused.
+	if _, err := Check(ctx, filepath.Join(dst, "farranest.db"), bx); !errors.Is(err, ErrNotBackup) {
+		t.Fatalf("restored database still stamped: %v", err)
+	}
+	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("an export is for its owner only: %v %v", fi.Mode(), err)
+	}
+	if fi, err := os.Stat(prev); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("the kept database is for its owner only: %v %v", fi.Mode(), err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, ".restore.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf(".restore.db left: %v", err)
+	}
+}
+
+// A damaged database is the usual reason to restore: SQLite can't copy it,
+// so it is moved aside as it is, with its -wal and -shm.
+func TestRestoreOverDamagedDatabase(t *testing.T) {
+	ctx := context.Background()
+	bx := box(t, 1)
+	file := exported(t, bx)
+	dst := t.TempDir()
+	live := filepath.Join(dst, "farranest.db")
+	garbage := []byte(strings.Repeat("not a database at all ", 300))
+	os.WriteFile(live, garbage, 0o600)
+	os.WriteFile(live+"-wal", []byte("wal"), 0o600)
+	os.WriteFile(live+"-shm", []byte("shm"), 0o600)
+
+	_, prev, err := Restore(ctx, dst, file, "1.0.0", bx, time.Now())
+	if err != nil {
+		t.Fatalf("restore over a damaged database: %v", err)
+	}
+	if b, _ := os.ReadFile(prev); string(b) != string(garbage) {
+		t.Fatal("the damaged database is kept byte for byte")
+	}
+	if b, _ := os.ReadFile(prev + "-wal"); string(b) != "wal" {
+		t.Fatalf("-wal not kept as it was: %q", b)
+	}
+	for _, ext := range []string{"-wal", "-shm"} {
+		// -shm is an index SQLite may rewrite when it opens the file; it only has to go along.
+		if _, err := os.Stat(prev + ext); err != nil {
+			t.Fatalf("%s not moved with it: %v", ext, err)
+		}
+		if _, err := os.Stat(live + ext); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s left next to the restored database", ext)
+		}
+	}
+	st, err := store.Open(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var n int
+	st.DB.QueryRow(`SELECT count(*) FROM monitors`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("restored data: %d monitors", n)
+	}
+}
+
+func TestCleanTemp(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{".export-0a1b.db", ".restore.db", "farranest.db", "farranest-before-restore-20261219-100000.db"} {
+		os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o600)
+	}
+	CleanTemp(dir)
+	entries, _ := os.ReadDir(dir)
+	var left []string
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if want := []string{"farranest-before-restore-20261219-100000.db", "farranest.db"}; !slices.Equal(left, want) {
+		t.Fatalf("left %v, want %v", left, want)
+	}
 }
 
 func mapsEqual(a, b map[string]string) bool {
@@ -164,6 +246,9 @@ func restoreInto(t *testing.T, file string, bx *secrets.Box) error {
 	before := dump(t, st.DB)
 	st.Close()
 	_, prev, err := Restore(context.Background(), dir, file, "1.0.0", bx, time.Now())
+	if _, serr := os.Stat(filepath.Join(dir, ".restore.db")); !errors.Is(serr, os.ErrNotExist) {
+		t.Fatal(".restore.db left after a refused copy")
+	}
 	if err != nil && prev != "" {
 		t.Fatalf("a refused copy must not touch the data directory, got %q", prev)
 	}
@@ -278,6 +363,9 @@ func TestAutoCopiesAndRetention(t *testing.T) {
 	}
 	if _, err := Check(ctx, s.File, bx); err != nil {
 		t.Fatalf("an automatic copy restores like a download: %v", err)
+	}
+	if fi, _ := os.Stat(s.File); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("automatic copy mode %v", fi.Mode())
 	}
 
 	conf.Dir = filepath.Join(out, "farranest-mine.db", "sub") // under a file: cannot be created

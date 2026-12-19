@@ -478,6 +478,7 @@ export const en: Record<keyof typeof es, string> = {
   'backup.lastFailed': 'The last copy failed {when}: {error}',
   'backup.restore': 'Restore a copy',
   'backup.restoreHint': 'Restoring replaces everything, so it runs with Farranest stopped, from the command line, with the same FARRANEST_SECRET_KEY.',
+  'backup.restoreAfter': 'Every session is closed after a restore. Users, passwords and API keys go back to those in the copy: revoke again any key you revoked after it was made.',
   'backup.restoreChecks': "Before replacing anything, the restore checks the file's integrity, that it comes from this version of Farranest or an older one, and that the key matches. The database it replaces is kept next to it as farranest-before-restore-<date>.db.",
   'settings.audit': 'Audit log',
   'settings.saved': 'Settings saved',

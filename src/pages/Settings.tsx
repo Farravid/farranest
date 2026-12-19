@@ -1108,6 +1108,9 @@ function BackupSection() {
             <Copy /> {t('action.copy')}
           </button>
           <p className="set-note">{t('backup.restoreChecks')}</p>
+          <div className="callout" data-tone="warn">
+            <AlertTriangle aria-hidden="true" /> {t('backup.restoreAfter')}
+          </div>
         </div>
       </Block>
       <form onSubmit={s.save} noValidate>

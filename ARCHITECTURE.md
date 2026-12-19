@@ -1012,9 +1012,13 @@ the copy.
   `PRAGMA integrity_check`, the stamp and format, that every migration in the
   copy is one this build knows (a newer schema is refused, an older one is
   migrated at the next start), and that the sealed value opens with the
-  current key. Then it saves the live database as
-  `farranest-before-restore-<ts>.db`, copies the file in, renames it over
-  `farranest.db` and removes the old `-wal`/`-shm`.
+  current key. The checks run on `.restore.db`, the copy inside the data
+  directory that is then renamed into place, after removing the stamp and
+  every session from it. The live database is kept as
+  `farranest-before-restore-<ts>.db`: a stamped copy, or, when SQLite can't
+  read it, the file moved aside with its `-wal`/`-shm`. The old `-wal`/`-shm`
+  go before the rename, and the directory is fsynced after it. The hub
+  removes leftover `.export-*.db` and `.restore.db` at start, under the lock.
 
 ## Authentication and permissions
 
