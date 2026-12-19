@@ -86,7 +86,13 @@ func (t traefikAPI) Routes(ctx context.Context) ([]Route, error) {
 		if r.Status == "disabled" {
 			continue
 		}
-		rt := Route{Scheme: "http", Upstream: upstream[r.Service]}
+		// The router names its service as configured: "app" for one of its
+		// own provider, "app@file" for another's. The service list is qualified.
+		svc := r.Service
+		if svc != "" && !strings.Contains(svc, "@") {
+			svc += "@" + providerOf(r.Name)
+		}
+		rt := Route{Scheme: "http", Upstream: upstream[svc]}
 		if len(r.TLS) > 0 && string(r.TLS) != "null" {
 			rt.Scheme = "https"
 		}
@@ -95,7 +101,7 @@ func (t traefikAPI) Routes(ctx context.Context) ([]Route, error) {
 				rt.Protected = true
 			}
 		}
-		if name, ok := strings.CutSuffix(r.Service, "@docker"); ok && rt.Upstream != "" {
+		if name, ok := strings.CutSuffix(svc, "@docker"); ok && rt.Upstream != "" {
 			rt.Container = name
 		}
 		for _, host := range traefikHosts(r.Rule) {

@@ -481,7 +481,16 @@ func (r *Runner) Trigger() {
 
 func (r *Runner) Scan(ctx context.Context) {
 	newOnes := 0
-	for _, p := range r.providers() {
+	ps := r.providers()
+	// A proxy switched off stops giving routes; one that fails keeps its last.
+	r.mu.Lock()
+	for k := range r.routes {
+		if !slices.ContainsFunc(ps, func(p Provider) bool { return p.Kind() == string(k) }) {
+			delete(r.routes, k)
+		}
+	}
+	r.mu.Unlock()
+	for _, p := range ps {
 		c, cancel := context.WithTimeout(ctx, 15*time.Second)
 		cands, err := p.Discover(c)
 		cancel()

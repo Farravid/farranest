@@ -4,6 +4,12 @@ services:
   farranest:
     environment:
       FARRANEST_COOKIE_SECURE: "false"
+    # The proxy matrix's hosts resolve to the runner, where the proxy listens
+    # on port 80 (install.sh), as a user's DNS would send them to their proxy.
+    extra_hosts:
+      - "farranest.example.com:host-gateway"
+      - "whoami.example.com:host-gateway"
+      - "whoami-labels.example.com:host-gateway"
   # lscr.io is LinuxServer's redirect (through Scarf) to the same image on
   # GHCR, and it answered toomanyrequests to a runner. Straight to GHCR.
   # https://docs.linuxserver.io/FAQ/

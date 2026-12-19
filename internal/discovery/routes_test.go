@@ -103,6 +103,31 @@ func TestScanKeepsRoutesOnError(t *testing.T) {
 	}
 }
 
+// A proxy a person switches off drops its routes at the next scan, so the
+// map and the cards stop pointing at what it served.
+func TestScanDropsRoutesOfDisabledProxy(t *testing.T) {
+	r := newRunner(t)
+	ctx := context.Background()
+	r.ProxyDeps.ReadFile = func(string) ([]byte, error) { return []byte("wiki.home.arpa {\n\treverse_proxy bookstack:80\n}\n"), nil }
+	set := func(on bool) {
+		r.Settings.Update(ctx, func(a *settings.All) error {
+			a.Discovery.Docker.Enabled = false
+			a.Discovery.Proxies = []settings.ProxyConf{{Kind: string(proxy.Caddyfile), Enabled: on, Endpoint: "/nonexistent/Caddyfile"}}
+			return nil
+		})
+	}
+	set(true)
+	r.Scan(ctx)
+	if got := r.Routes(); len(got) != 1 {
+		t.Fatalf("enabled: %+v", got)
+	}
+	set(false)
+	r.Scan(ctx)
+	if got := r.Routes(); len(got) != 0 {
+		t.Fatalf("disabled: %+v", got)
+	}
+}
+
 // Every proxy kind has a card, besides Docker and systemd.
 func TestStatusListsEveryProxyKind(t *testing.T) {
 	r := newRunner(t)

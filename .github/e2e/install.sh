@@ -11,13 +11,33 @@ COMPOSE="docker compose -f docker-compose.yml -f .github/e2e/compose.ci.yml"
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
 $COMPOSE up -d --build --wait --wait-timeout 300
 
-# Proxy matrix (e2e-install.yml): the script puts that proxy in front of
-# Farranest and prints the URL to use instead.
-if [ "${E2E_PROXY:-none}" != none ]; then
-  HUB=$(".github/e2e/proxy/$E2E_PROXY.sh")
+# Proxy matrix (e2e-install.yml): «<proxy>.sh up» puts that proxy in front of
+# Farranest and of a sample service and prints the URL to use instead;
+# «<proxy>.sh check», once signed in, checks discovery finds the service.
+PROXY=${E2E_PROXY:-none}
+# The proxy's containers are the ones compose did not start.
+proxy_logs() {
+  docker ps -a >&2
+  for c in $(docker ps -a --format '{{.Names}}' | grep -v '^farranest-'); do
+    docker logs --tail 40 "$c" >&2 2>&1
+  done
+}
+if [ "$PROXY" != none ]; then
+  # The DNS a user would point at the proxy: this runner, and Farranest's
+  # container (compose.ci.yml).
+  echo "127.0.0.1 farranest.example.com whoami.example.com whoami-labels.example.com" |
+    sudo tee -a /etc/hosts >/dev/null
+  if ! HUB=$(".github/e2e/proxy/$PROXY.sh" up); then
+    proxy_logs
+    exit 1
+  fi
 fi
 API=$HUB/api/v1
 
+for _ in $(seq 60); do
+  curl -fsS "$API/bootstrap" >/dev/null 2>&1 && break
+  sleep 2
+done
 curl -fsS "$API/bootstrap" >/dev/null
 
 csrf=$(curl -fsS -c "$JAR" -H 'Content-Type: application/json' \
@@ -33,12 +53,23 @@ curl -fsS "$API/agent/install.sh" |
 for _ in $(seq 60); do
   status=$(curl -fsS -b "$JAR" "$API/machines" | jq -r '.[] | select(.name == "e2e") | .status')
   if [ "$status" = up ]; then
-    echo "agent enrolled and up"
-    exit 0
+    break
   fi
   sleep 2
 done
-echo "agent did not come up (status: ${status:-missing})" >&2
-sudo journalctl -u farranest-agent --no-pager | tail -50 >&2
-$COMPOSE logs farranest | tail -50 >&2
-exit 1
+if [ "$status" != up ]; then
+  echo "agent did not come up (status: ${status:-missing})" >&2
+  sudo journalctl -u farranest-agent --no-pager | tail -50 >&2
+  $COMPOSE logs farranest | tail -50 >&2
+  exit 1
+fi
+echo "agent enrolled and up"
+
+if [ "$PROXY" != none ]; then
+  export API JAR CSRF="$csrf"
+  if ! ".github/e2e/proxy/$PROXY.sh" check; then
+    $COMPOSE logs farranest | tail -50 >&2
+    proxy_logs
+    exit 1
+  fi
+fi
