@@ -6,7 +6,6 @@ import type { Device, DeviceTimeline, NetworkSettings, ScannerStatus } from '../
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
-import { subnetOf } from '../lib/cidr'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
 
@@ -623,108 +622,6 @@ function Presence({ d }: { d: Device }) {
           </>
         )}
       </div>
-    </section>
-  )
-}
-
-// ---------------- Home widget ----------------
-
-// ---------------- Settings ----------------
-
-export function NetworkSettingsSection() {
-  const { t } = useI18n()
-  const { toast } = useFeedback()
-  const q = useQuery<NetworkSettings>('/settings/network')
-  const scanner = useQuery<ScannerStatus>('/network/scanner')
-  const [d, setD] = useState<(NetworkSettings & { subnetsText: string }) | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  useEffect(() => {
-    if (q.data && !d) setD({ ...q.data, subnetsText: q.data.subnets.join('\n') })
-  }, [q.data, d])
-  if (q.error) return <ErrorState error={q.error} onRetry={q.reload} />
-  if (!d)
-    return (
-      <div className="panel">
-        <div className="panel__body stack">
-          <Skeleton w="30%" />
-          <Skeleton h={80} />
-        </div>
-      </div>
-    )
-
-  const save = async (e: FormEvent) => {
-    e.preventDefault()
-    const subnets = d.subnetsText
-      .split(/[\n,]+/)
-      .map((x) => x.trim())
-      .filter(Boolean)
-    const bad = subnets.find((s) => !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(s))
-    if (bad) return setErr(t('netset.badSubnet', { s: bad }))
-    if (d.interval < 60 || d.interval > 3600) return setErr(t('netset.badInterval'))
-    setErr('')
-    setBusy(true)
-    try {
-      const body: NetworkSettings = { subnets, interval: d.interval, dnsServer: d.dnsServer, alertUnknown: d.alertUnknown, alertRandom: d.alertRandom, awayMinutes: d.awayMinutes }
-      const next = await api.put<NetworkSettings>('/settings/network', body)
-      setQueryData('/settings/network', next)
-      setD({ ...next, subnetsText: next.subnets.join('\n') })
-      invalidate('/network/scanner')
-      toast({ text: t('settings.saved'), undo: { action: 'settings.network', target: 'network' } })
-    } catch (er) {
-      toast({ text: er instanceof ApiError && er.message !== er.code ? er.message : t('error.generic.title'), tone: 'error' })
-    } finally {
-      setBusy(false)
-    }
-  }
-  const detected = scanner.data?.interfaces ?? []
-  return (
-    <section className="section">
-      <h2>{t('settings.network')}</h2>
-      <p>{t('netset.intro')}</p>
-      <form className="panel" onSubmit={save} noValidate>
-        <div className="panel__body form-grid">
-          <Field
-            label={t('netset.subnets')}
-            className="span-2"
-            error={err || undefined}
-            hint={
-              detected.length
-                ? t('netset.subnetsAuto', { list: detected.map((i) => `${i.cidr} (${i.name})`).join(', ') })
-                : t('netset.subnetsHint')
-            }
-          >
-            {(fid, h) => (
-              <textarea id={fid} aria-describedby={h} className="textarea mono" rows={3} placeholder={detected.map((i) => subnetOf(i.cidr)).join('\n') || '192.0.2.0/24'} value={d.subnetsText} onChange={(e) => setD({ ...d, subnetsText: e.target.value })} />
-            )}
-          </Field>
-          <Field label={t('netset.interval')} hint={t('unit.secondsHint')}>
-            {(fid, h) => <input id={fid} aria-describedby={h} type="number" min={60} max={3600} className="input num" value={d.interval} onChange={(e) => setD({ ...d, interval: Number(e.target.value) })} />}
-          </Field>
-          <Field label={t('netset.dns')} hint={t('netset.dnsHint')}>
-            {(fid, h) => <input id={fid} aria-describedby={h} className="input mono" placeholder="192.0.2.1" value={d.dnsServer} onChange={(e) => setD({ ...d, dnsServer: e.target.value })} />}
-          </Field>
-        </div>
-        <div className="setting-row">
-          <div className="setting-row__text">
-            <strong>{t('netset.alertUnknown')}</strong>
-            <span>{t('netset.alertUnknownHint')}</span>
-          </div>
-          <Switch checked={d.alertUnknown} onChange={(v) => setD({ ...d, alertUnknown: v })} label={t('netset.alertUnknown')} />
-        </div>
-        <div className="setting-row">
-          <div className="setting-row__text">
-            <strong>{t('netset.alertRandom')}</strong>
-            <span>{t('netset.alertRandomHint')}</span>
-          </div>
-          <Switch checked={d.alertRandom} disabled={!d.alertUnknown} onChange={(v) => setD({ ...d, alertRandom: v })} label={t('netset.alertRandom')} />
-        </div>
-        <div className="panel__foot row" style={{ justifyContent: 'flex-end' }}>
-          <button className="btn btn--primary" disabled={busy} aria-busy={busy}>
-            {t('action.save')}
-          </button>
-        </div>
-      </form>
     </section>
   )
 }
