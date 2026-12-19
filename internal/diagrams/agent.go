@@ -43,12 +43,37 @@ func jsonObject(s string) string {
 	return s[i : j+1]
 }
 
+// errAnswer: the model answered, but not with the JSON its mode's contract
+// asks for (a paragraph saying nothing needs to change, say). ask gives it
+// one more call to say the same as that JSON.
+var errAnswer = errors.New("the answer is not the JSON the contract asks for")
+
 func parseDelivery(a string) (delivery, error) {
 	var d delivery
 	if err := json.Unmarshal([]byte(jsonObject(a)), &d); err != nil {
-		return d, fmt.Errorf("the answer is not the JSON the contract asks for: %v", err)
+		return d, fmt.Errorf("%w: %v", errAnswer, err)
 	}
 	return d, nil
+}
+
+// ask makes one call of the diagrams agent and counts its tokens. When the
+// answer is not the contract's JSON, it asks once more with the same message
+// and the answer it gave, for that answer as the JSON alone.
+func (s *Service) ask(ctx context.Context, c perfiles.Call, run *Run) (perfiles.Reply, error) {
+	rep, err := s.Agents.Run(ctx, c)
+	run.Tokens += rep.Tokens
+	if !errors.Is(err, errAnswer) {
+		return rep, err
+	}
+	again := c
+	again.Subject = c.Subject + " (JSON again)"
+	again.User = c.User + "\n\nYOUR PREVIOUS ANSWER to this message was not kept: " + err.Error() +
+		". Give the same decision again as exactly the JSON object your contract asks for, with no text around it" +
+		" (if you decided that nothing needs to change, that is the JSON with nothing delivered and the reason in it). Your previous answer:\n" +
+		llm.WrapWhole("your previous answer", rep.Text)
+	rep, err = s.Agents.Run(ctx, again)
+	run.Tokens += rep.Tokens
+	return rep, err
 }
 
 func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []string, error) {
@@ -74,7 +99,7 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 	summary := ""
 	for pass := 1; pass <= 2; pass++ {
 		msg := s.message(p, editable, refs, problems, put)
-		rep, err := s.Agents.Run(ctx, perfiles.Call{Agent: "diagrams", Mode: "regenerate", User: msg, Link: "/infrastructure/map",
+		rep, err := s.ask(ctx, perfiles.Call{Agent: "diagrams", Mode: "regenerate", User: msg, Link: "/infrastructure/map",
 			Subject: "Map: " + strings.Join(clipList(editable, 4), ", "),
 			Outcome: func(a string) (string, error) {
 				d, err := parseDelivery(a)
@@ -82,8 +107,7 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 					return "", err
 				}
 				return fmt.Sprintf("%d diagrams, %d deleted", len(d.Diagrams), len(d.Deleted)), nil
-			}})
-		run.Tokens += rep.Tokens
+			}}, run)
 		if rep.Model != "" {
 			run.Model = rep.Model
 		}
@@ -145,6 +169,23 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 	return values(put), deleted, nil
 }
 
+// room is how many diagrams may be added: the most, less those in force
+// that stay and the rules' diagrams that are new.
+func room(p *plan) int {
+	n := 0
+	for name := range p.current {
+		if !slicesContains(p.gone, name) {
+			n++
+		}
+	}
+	for name := range p.specs {
+		if _, ok := p.current[name]; !ok {
+			n++
+		}
+	}
+	return max(MaxDiagrams-n, 0)
+}
+
 // story is the brief to render with a diagram: the one delivered or the one
 // the diagram had.
 func story(delivered json.RawMessage, cur Diagram) json.RawMessage {
@@ -177,8 +218,16 @@ func union(a, b []string) []string {
 	return out
 }
 
+// topicTypes are the types of the diagrams of flows across machines that an
+// analysis may add (access as a sequence, app chains and copies as data
+// flows): their reference goes with it.
+var topicTypes = []string{"sequence", "dataflow"}
+
 func (s *Service) typesOf(p *plan, names []string) []string {
 	ts := []string{"architecture"}
+	if p.analysis {
+		ts = append(ts, topicTypes...)
+	}
 	for _, n := range names {
 		if d, ok := p.current[n]; ok && !slicesContains(ts, d.Type) {
 			ts = append(ts, d.Type)
@@ -243,11 +292,10 @@ func (s *Service) finish(ctx context.Context, sp Spec, run *Run) (Diagram, error
 			return d, fmt.Errorf("archify still refuses %s after two repairs (%s): %s", sp.Name, res.FailedGate, diagSummary(res.Diagnostics, 3))
 		}
 		diags, _ := json.Marshal(res.Diagnostics)
-		rep, err := s.Agents.Run(ctx, perfiles.Call{Agent: "diagrams", Mode: "repair", Link: "/infrastructure/map", Subject: "Map: " + sp.Name,
+		rep, err := s.ask(ctx, perfiles.Call{Agent: "diagrams", Mode: "repair", Link: "/infrastructure/map", Subject: "Map: " + sp.Name,
 			User: fmt.Sprintf("Diagram %s (%s) failed archify's %s gate.\n\nIts IR:\n%s\n\narchify's diagnostics:\n%s",
 				sp.Name, sp.Type, res.FailedGate, llm.WrapWhole("diagram "+sp.Name, string(sp.IR)), llm.WrapWhole("archify diagnostics", string(diags))),
-			Outcome: irOutcome(sp.Type)})
-		run.Tokens += rep.Tokens
+			Outcome: irOutcome(sp.Type)}, run)
 		if err != nil {
 			return d, fmt.Errorf("repair of %s: %w", sp.Name, err)
 		}
@@ -261,7 +309,7 @@ func (s *Service) finish(ctx context.Context, sp Spec, run *Run) (Diagram, error
 		imgs = append(imgs, llm.Image{Mime: "image/png", Data: c.PNG})
 	}
 	visual, _ := json.Marshal(res.Visual)
-	rep, err := s.Agents.Run(ctx, perfiles.Call{Agent: "diagrams", Mode: "review", Link: "/infrastructure/map", Subject: "Map: " + sp.Name, Images: imgs,
+	rep, err := s.ask(ctx, perfiles.Call{Agent: "diagrams", Mode: "review", Link: "/infrastructure/map", Subject: "Map: " + sp.Name, Images: imgs,
 		User: fmt.Sprintf("Diagram %s (%s) passed archify. The images are its screenshots at 1440×900, light theme first, then dark.\n\nIts IR:\n%s\n\narchify's review signals:\n%s\n\nThe browser check's findings:\n%s",
 			sp.Name, sp.Type, llm.WrapWhole("diagram "+sp.Name, string(sp.IR)), llm.WrapWhole("archify review", string(orEmpty(res.Review))), llm.WrapWhole("archify visual check", string(visual))),
 		Outcome: func(a string) (string, error) {
@@ -270,7 +318,7 @@ func (s *Service) finish(ctx context.Context, sp Spec, run *Run) (Diagram, error
 				IR json.RawMessage `json:"ir"`
 			}
 			if err := json.Unmarshal([]byte(jsonObject(a)), &v); err != nil {
-				return "", fmt.Errorf("the answer is not the JSON the contract asks for: %v", err)
+				return "", fmt.Errorf("%w: %v", errAnswer, err)
 			}
 			if len(v.IR) > 0 {
 				if err := validIR(v.IR, sp.Type); err != nil {
@@ -279,8 +327,7 @@ func (s *Service) finish(ctx context.Context, sp Spec, run *Run) (Diagram, error
 				return "moved", nil
 			}
 			return "ok", nil
-		}})
-	run.Tokens += rep.Tokens
+		}}, run)
 	if err != nil {
 		// The review is advice: the diagram already passed.
 		return d, nil
@@ -302,7 +349,7 @@ func irOutcome(typ string) func(string) (string, error) {
 	return func(a string) (string, error) {
 		ir := answerIR(a)
 		if len(ir) == 0 {
-			return "", errors.New("the answer has no ir")
+			return "", fmt.Errorf("%w: it has no ir", errAnswer)
 		}
 		if err := validIR(ir, typ); err != nil {
 			return "", err
@@ -372,6 +419,10 @@ func (s *Service) message(p *plan, editable []string, refs map[string]archify.Re
 	if len(p.gone) > 0 {
 		fmt.Fprintf(&b, "\nThese diagrams drew a machine that is gone and will be deleted: %s.\n", strings.Join(p.gone, ", "))
 	}
+	if p.analysis {
+		fmt.Fprintf(&b, "\nANALYSIS: this call looks at the whole homelab. Keep the diagrams true and, as your instructions say under \"Topic diagrams\", add, update or delete the topic diagrams the facts support. Room for new diagrams: %d (at most %d in all).\n",
+			room(p), MaxDiagrams)
+	}
 	if ins := strings.TrimSpace(p.opts.Instructions); ins != "" {
 		b.WriteString("\nPERSON'S REQUEST (from the person who runs Farranest; follow it within your rules):\n")
 		b.WriteString(clean(ins, MaxInstructions) + "\n")
@@ -419,6 +470,9 @@ func (s *Service) message(p *plan, editable []string, refs map[string]archify.Re
 		if i == 0 {
 			fmt.Fprintf(&b, "\n# archify %s reference\n\n## Authoring defaults\n%s\n\n## Common schema\n%s\n", r.Version, r.AuthoringDefaults, r.CommonSchema)
 			fmt.Fprintf(&b, "\n## Built-in brand marks (the only values `brand` may take)\n%s\n", strings.Join(r.Brands, ", "))
+			if p.analysis && r.StoryAuthoring != "" {
+				fmt.Fprintf(&b, "\n## Story authoring (the `story` brief)\n%s\n", r.StoryAuthoring)
+			}
 		}
 		fmt.Fprintf(&b, "\n## %s schema\n%s\n\n## %s example (shape only, not facts)\n%s\n", t, r.Schema, t, r.Example)
 		if r.LayoutRepair != "" {

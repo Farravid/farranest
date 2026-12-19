@@ -3,10 +3,12 @@ title: Homelab map
 description: Diagrams of your homelab drawn from what Farranest knows, by rules or with an AI model, served by an optional container with no network.
 ---
 
-*Infrastructure → Map* shows diagrams of your homelab, drawn with [archify](https://github.com/tt-a1i/archify) (Apache-2.0). They come only from facts Farranest has collected: machines, containers, services with open ports, networks and reverse proxy routes.
+*Infrastructure → Map* shows diagrams of your homelab, drawn with [archify](https://github.com/tt-a1i/archify) (Apache-2.0). They come only from facts Farranest has collected: machines, containers, services with open ports, networks, reverse proxy routes, and the backups and tasks your machines run on a schedule.
 
 - **Overview**: the internet, the router, the devices on your LAN, each machine with its apps grouped by compose project, and the reverse proxy. A guided story walks through it from the internet inwards.
 - **One diagram per machine**: its containers by compose project, native services with their open ports, routes, VPN and dependency links.
+
+- **Topic diagrams** (with AI only): flows that cross machines, such as how a request reaches an app, a chain of apps that work together, or where your backups go. See [Topic diagrams](#topic-diagrams).
 
 There are at most 10 diagrams. The overview links to each machine and each machine links back, so you can drill down and return.
 
@@ -44,13 +46,30 @@ Connect a model to the **Diagrams agent** in *Automation → Pilot* (see [Option
 4. **Placement round**: one round of new positions, kept only if it does not add line crossings.
 5. **Coverage check**: every app in the facts must be visible in some node's label, sublabel or tag. If one is missing the model gets one more pass with the exact list. If it still misses, nothing from that run is kept and the previous diagrams stay.
 
+If the model answers with text instead of the JSON Farranest asks for (for example, a paragraph saying nothing needs to change), Farranest asks it once more for the same answer as JSON. If the second answer is not JSON either, the run fails and the diagrams in force stay.
+
 The page shows when each diagram was generated, whether by rules or by which model, and the tokens of the last AI run.
+
+## Topic diagrams
+
+When the agent analyzes the whole homelab, it may add diagrams about how things work across machines, as good homelab documentation does:
+
+- **Access**: a sequence of how a request reaches an app from the internet or the LAN: the tailnet if there is one, the router, a DNS server if one runs as an app, the reverse proxy, the login step for protected routes, and the app.
+- **App chains**: a data flow of apps that work together, such as a media chain from request to downloader to library to player.
+- **Backups**: a data flow of what each backup saves, where it goes, when it runs and what it keeps.
+- **Guided stories** on the diagrams that a reader follows step by step.
+
+The agent adds one only when the facts support it and it tells something the overview and machine diagrams do not. Links the facts do not carry go to the **Unconfirmed** card. Topic diagrams are named `flow-…`, link back to the overview, count towards the 10 diagrams, and pass the same validation and coverage check as the others.
+
+The facts behind them: the container whose network another uses and whether it is a VPN client, compose dependencies, environment variables that name another container, the proxy's routes and whether they ask for a login, scheduled backups and tasks (title, tool and schedule; for a Farranest backup plan also the folders it saves, its repository and how many snapshots it keeps), and backup stores with the guests they keep.
+
+The agent analyzes when you choose **Regenerate now** with scope **All**, on the first AI generation, and once a week on its own when the AI is on. Outside an analysis it keeps the topic diagrams it already drew up to date and adds new ones only if you ask in the instructions.
 
 The prompts are large. Small local models may fail to produce valid diagrams, and the visual review needs a model that accepts images. When the AI fails or is off, the rule-based diagrams stay. The agent has a monthly token budget like the others.
 
 ## When it redraws
 
-The hub checks the facts every minute. After a change has been stable for 10 minutes, it redraws only the diagrams that change affects. AI passes run automatically at most every 6 hours. With no change, nothing is redrawn and the model is not called. Statuses and versions do not count as changes.
+The hub checks the facts every minute. After a change has been stable for 10 minutes, it redraws only the diagrams that change affects. AI passes run automatically at most every 6 hours. With no change, nothing is redrawn and the model is not called, except for the weekly analysis. A change in backups or tasks redraws only the topic diagrams that name a backup or task of that machine. Statuses and versions do not count as changes.
 
 **Regenerate now** (admins) lets you choose the scope: what changed, this diagram, or all. You can also add instructions for the AI, up to 1500 characters, such as "group the media apps together". They reach the model as your request, separate from the facts.
 
@@ -60,7 +79,7 @@ The hub checks the facts every minute. After a change has been stable for 10 min
 - The model's answer is validated before anything is drawn: type, names, placement, references, size, and links only to diagrams that exist. A run may change only the diagrams it was asked to make editable.
 - Each page is served at `/api/v1/map/t/<token>/<name>.html` inside a sandboxed frame. The response has `Content-Security-Policy: sandbox allow-scripts allow-downloads` without `allow-same-origin`, so the page has an opaque origin and cannot read your session cookie, local storage or the API. It also sets `default-src 'none'`, `connect-src 'none'` and `frame-ancestors 'self'`. The page loads nothing from the internet.
 - The token is an HMAC-signed, scoped token valid for 4 hours and bound to your session: signing out ends it.
-- With a hosted model, the facts and your instructions leave your network, as with any [agent](../ai/#what-data-leaves-your-network). With a model at home they do not. Environment variable values are not part of the facts beyond `scheme://host:port` for variables that name another host.
+- With a hosted model, the facts and your instructions leave your network, as with any [agent](../ai/#what-data-leaves-your-network). With a model at home they do not. Environment variable values are not part of the facts beyond `scheme://host:port` for variables that name another host. Backup facts include the folders a backup plan saves and its repository address, without the user of an SFTP repository and without passwords.
 
 The [threat model](https://github.com/Farravid/farranest/blob/main/docs/threat-model.md) lists the accepted risks, among them that Chromium runs with `--no-sandbox` inside a container that has no network and no capabilities.
 

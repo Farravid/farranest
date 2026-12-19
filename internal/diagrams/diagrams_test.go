@@ -303,13 +303,19 @@ type fakeRenderer struct {
 	mu       sync.Mutex
 	finalize []string
 	refuse   map[string]int // name → how many more times to refuse
+	types    []string       // the references asked for
 }
 
 func (r *fakeRenderer) Health(context.Context) (archify.Health, error) {
 	return archify.Health{Version: "3.4.0"}, nil
 }
 
-func (r *fakeRenderer) Reference(context.Context, string) (archify.Reference, error) {
+func (r *fakeRenderer) Reference(_ context.Context, typ string) (archify.Reference, error) {
+	r.mu.Lock()
+	if !contains(r.types, typ) {
+		r.types = append(r.types, typ)
+	}
+	r.mu.Unlock()
 	return archify.Reference{Version: "3.4.0", Brands: testBrands, AuthoringDefaults: "defaults", Schema: "{}", CommonSchema: "{}", Example: "{}"}, nil
 }
 
@@ -329,6 +335,12 @@ func (r *fakeRenderer) Finalize(_ context.Context, rq archify.FinalizeRequest) (
 		res.Captures = []archify.Capture{{Theme: "light", PNG: []byte("png")}, {Theme: "dark", PNG: []byte("png")}}
 	}
 	return res, nil
+}
+
+func (r *fakeRenderer) refTypes() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return sorted(r.types)
 }
 
 func (r *fakeRenderer) calls() []string {

@@ -359,7 +359,7 @@ func serve() error {
 	// Phase 7: the homelab map.
 	hlRoutes, hlStart, hl := newHomelab(homelabDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, log: log})
 	extra = append(extra, hlRoutes...)
-	mapSvc := newMap(cfg, st, set, agents, hl, log)
+	mapSvc := newMap(cfg, st, set, agents, hl, fl, log)
 	srv.Map = mapSvc
 	// Phase 8: the autopilot. Flows that act on their own ask it first.
 	pl := newPilot(ctx, pilotDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, disp: disp, homelab: hl, log: log})

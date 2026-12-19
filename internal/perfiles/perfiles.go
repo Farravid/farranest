@@ -226,7 +226,7 @@ var All = []Profile{
 		Tools:   noTools + " It never acts on the homelab: what it writes is a diagram, which Farranest validates with archify and checks against the facts before keeping it.",
 		Modes: []Mode{
 			{ID: "regenerate", Title: "Regenerate",
-				When:      "When the homelab's facts change (after they have been stable for a while, at most every few hours) or when a person asks for it in Infrastructure › Map.",
+				When:      "When the homelab's facts change (after they have been stable for a while, at most every few hours), once a week to look at the whole homelab, or when a person asks for it in Infrastructure › Map.",
 				Output:    "The archify IR of the diagrams it changes or adds, and those it deletes. Farranest keeps them only if archify passes them and every app of the facts is visible in some diagram.",
 				MaxTokens: 32000, Timeout: 15 * time.Minute},
 			{ID: "repair", Title: "Repair",
