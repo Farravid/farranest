@@ -15,7 +15,9 @@ import (
 //     details changed (ports, image, dependencies) of containers and
 //     services that were there and still are in the same project.
 //   - A diagram the agent added: when its visible text names something
-//     that changed.
+//     that changed, or a job or backup store of a machine whose jobs or
+//     stores changed. Jobs and stores touch no diagram of the rules: the
+//     rules don't draw them.
 //   - A diagram of the rules that does not exist yet: new.
 func Affected(f Facts, prev *Facts, langChanged bool, specs map[string]Spec, cur map[string]Diagram) map[string]string {
 	out := map[string]string{}
@@ -59,6 +61,7 @@ func Affected(f Facts, prev *Facts, langChanged bool, specs map[string]Spec, cur
 	}
 	was, now := present(*prev), present(f)
 	var names []string
+	jobsOn := map[string]bool{} // machines whose jobs or stores changed
 	mark := func(n, why string) {
 		if _, ok := out[n]; !ok {
 			out[n] = why
@@ -70,6 +73,10 @@ func Affected(f Facts, prev *Facts, langChanged bool, specs map[string]Spec, cur
 			continue
 		}
 		scope, kind, name := parts[0], parts[1], parts[2]
+		if kind == "job" || kind == "store" {
+			jobsOn[scope] = true
+			continue
+		}
 		if scope == "*" {
 			mark(Overview, kind+" changed")
 			continue
@@ -93,6 +100,18 @@ func Affected(f Facts, prev *Facts, langChanged bool, specs map[string]Spec, cur
 		case "route":
 		default:
 			mark(Overview, kind+" "+name+" changed")
+		}
+	}
+	for _, ff := range []Facts{*prev, f} {
+		for _, j := range ff.Jobs {
+			if jobsOn[j.Machine] {
+				names = append(names, j.Name)
+			}
+		}
+		for _, st := range ff.Stores {
+			if jobsOn[st.Machine] {
+				names = append(names, st.Name)
+			}
 		}
 	}
 	for n, d := range cur {

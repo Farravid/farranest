@@ -31,6 +31,11 @@ type Facts struct {
 	// Devices is how many LAN devices the scanner sees that are not a
 	// machine or the router.
 	Devices int `json:"devices,omitempty"`
+	// Jobs are the backups and tasks the machines run on a schedule, and
+	// Stores the backup stores and what they keep: what the diagrams of the
+	// copies draw. They come from Service.Jobs, not from the graph.
+	Jobs   []Job         `json:"jobs,omitempty"`
+	Stores []BackupStore `json:"stores,omitempty"`
 	// Unconfirmed are deductions of the graph (inferred edges) and routes
 	// whose destination is unknown: they go to the "Unconfirmed" card, never
 	// drawn as a fact.
@@ -65,6 +70,9 @@ type Container struct {
 	HostNet   bool     `json:"hostNetwork,omitempty"`
 	Ports     []string `json:"ports,omitempty"`
 	DependsOn []string `json:"dependsOn,omitempty"`
+	// Uses are containers an environment variable of this one names
+	// ("db (DB_HOST)"): who talks to whom, beyond compose's depends_on.
+	Uses []string `json:"uses,omitempty"`
 	// Hosts are the proxy routes that end here.
 	Hosts []string `json:"hosts,omitempty"`
 }
@@ -74,6 +82,69 @@ type Unit struct {
 	Description string   `json:"description,omitempty"`
 	Ports       []string `json:"ports,omitempty"`
 	Hosts       []string `json:"hosts,omitempty"`
+}
+
+// Job is a backup or a task a machine runs on a schedule. Machine is the
+// machine's name in what Service.Jobs returns and its slug in the facts.
+type Job struct {
+	Machine  string `json:"machine"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"` // backup | task
+	Tool     string `json:"tool,omitempty"`
+	Schedule string `json:"schedule,omitempty"`
+	// What a backup saves, where it goes and how much it keeps, when
+	// Farranest knows it (a backup plan).
+	Paths []string `json:"paths,omitempty"`
+	To    string   `json:"to,omitempty"`
+	Keep  string   `json:"keep,omitempty"`
+}
+
+// BackupStore is a backup store on a machine (a PBS datastore) and the guests and
+// hosts it keeps ("vm/101", "host/atlas").
+type BackupStore struct {
+	Machine string   `json:"machine"`
+	Kind    string   `json:"kind"`
+	Name    string   `json:"name"`
+	Keeps   []string `json:"keeps,omitempty"`
+}
+
+// maxJobs bounds the jobs and stores per machine that go to the facts.
+const maxJobs = 40
+
+// AddJobs puts jobs and stores into the facts, each on the machine whose
+// name it carries (dropped when there is no such machine), cleaned.
+func (f *Facts) AddJobs(jobs []Job, stores []BackupStore) {
+	slug := map[string]string{}
+	for _, m := range f.Machines {
+		slug[m.Name] = m.Slug
+	}
+	per := map[string]int{}
+	for _, j := range jobs {
+		s, ok := slug[clean(j.Machine)]
+		if !ok || per[s] == maxJobs || (j.Kind != "backup" && j.Kind != "task") {
+			continue
+		}
+		per[s]++
+		paths := cleanAll(j.Paths)
+		if len(paths) > 10 {
+			paths = append(paths[:10], fmt.Sprintf("+%d more", len(j.Paths)-10))
+		}
+		f.Jobs = append(f.Jobs, Job{Machine: s, Name: clean(j.Name), Kind: j.Kind, Tool: clean(j.Tool, 40), Schedule: clean(j.Schedule, 60),
+			Paths: paths, To: clean(j.To, 160), Keep: clean(j.Keep, 80)})
+	}
+	for _, st := range stores {
+		s, ok := slug[clean(st.Machine)]
+		if !ok || per[s] == maxJobs {
+			continue
+		}
+		per[s]++
+		keeps := cleanAll(st.Keeps)
+		if len(keeps) > 30 {
+			keeps = append(keeps[:30], fmt.Sprintf("+%d more", len(st.Keeps)-30))
+		}
+		f.Stores = append(f.Stores, BackupStore{Machine: s, Kind: clean(st.Kind, 20), Name: clean(st.Name), Keeps: keeps})
+	}
+	*f = f.Clean()
 }
 
 type Proxy struct {
@@ -193,6 +264,14 @@ func From(g *homelab.Graph) Facts {
 			if c, t := ctrOf(e.From), ctrOf(e.To); c != nil && t != nil {
 				c.DependsOn = append(c.DependsOn, t.Name)
 			}
+		case "references":
+			if c, t := ctrOf(e.From), ctrOf(e.To); c != nil && t != nil {
+				u := t.Name
+				if k := clean(deref(e.Label), 60); k != "" {
+					u += " (" + k + ")"
+				}
+				c.Uses = append(c.Uses, u)
+			}
 		case "proxies":
 			if f.Proxy == nil {
 				if n, ok := nodes[e.From]; ok {
@@ -254,6 +333,7 @@ func (f Facts) Clean() Facts {
 			c := &m.Containers[j]
 			sort.Strings(c.Ports)
 			sort.Strings(c.DependsOn)
+			sort.Strings(c.Uses)
 			sort.Strings(c.Hosts)
 		}
 		for j := range m.Units {
@@ -265,6 +345,13 @@ func (f Facts) Clean() Facts {
 	}
 	sort.Slice(f.Machines, func(a, b int) bool { return f.Machines[a].Name < f.Machines[b].Name })
 	sort.Slice(f.Routes, func(a, b int) bool { return f.Routes[a].Host < f.Routes[b].Host })
+	sort.Slice(f.Jobs, func(a, b int) bool {
+		x, y := f.Jobs[a], f.Jobs[b]
+		return x.Machine+"\x00"+x.Name+"\x00"+x.Schedule < y.Machine+"\x00"+y.Name+"\x00"+y.Schedule
+	})
+	sort.Slice(f.Stores, func(a, b int) bool {
+		return f.Stores[a].Machine+"\x00"+f.Stores[a].Name < f.Stores[b].Machine+"\x00"+f.Stores[b].Name
+	})
 	sort.Strings(f.LANs)
 	sort.Strings(f.Unconfirmed)
 	return f
@@ -308,11 +395,17 @@ func (f Facts) Lines() []string {
 	for _, u := range f.Unconfirmed {
 		l = append(l, "*|unconfirmed|"+u)
 	}
+	for _, j := range f.Jobs {
+		l = append(l, fmt.Sprintf("%s|job|%s|%s|%s|%s|to=%s|paths=%s|keep=%s", j.Machine, j.Name, j.Kind, j.Tool, j.Schedule, j.To, strings.Join(j.Paths, ","), j.Keep))
+	}
+	for _, s := range f.Stores {
+		l = append(l, fmt.Sprintf("%s|store|%s|%s|keeps=%s", s.Machine, s.Name, s.Kind, strings.Join(s.Keeps, ",")))
+	}
 	for _, m := range f.Machines {
 		l = append(l, fmt.Sprintf("%s|machine|%s|%s|%s|ts=%s", m.Slug, m.Name, m.IP, m.OS, m.TailscaleIP))
 		for _, c := range m.Containers {
-			l = append(l, fmt.Sprintf("%s|container|%s|%s|%s|via=%s|vpn=%t|host=%t|ports=%s|deps=%s", m.Slug, c.Name, c.Image, c.Project,
-				c.Via, c.VPN, c.HostNet, strings.Join(c.Ports, ","), strings.Join(c.DependsOn, ",")))
+			l = append(l, fmt.Sprintf("%s|container|%s|%s|%s|via=%s|vpn=%t|host=%t|ports=%s|deps=%s|uses=%s", m.Slug, c.Name, c.Image, c.Project,
+				c.Via, c.VPN, c.HostNet, strings.Join(c.Ports, ","), strings.Join(c.DependsOn, ","), strings.Join(c.Uses, ",")))
 		}
 		for _, u := range m.Units {
 			l = append(l, fmt.Sprintf("%s|unit|%s|%s|ports=%s", m.Slug, u.Name, u.Description, strings.Join(u.Ports, ",")))

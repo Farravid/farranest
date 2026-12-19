@@ -29,6 +29,10 @@ type Service struct {
 	Store    Store
 	Renderer Renderer
 	Graph    func() *homelab.Graph
+	// Jobs are the machines' scheduled backups and tasks and the backup
+	// stores, with each machine by name (nil: none). The copies' diagrams
+	// draw them.
+	Jobs func(ctx context.Context) ([]Job, []BackupStore)
 	// Lang is the language of the diagrams' text (Settings › General).
 	Lang func() string
 	// Agents runs the diagrams agent; AIOn says whether it has a model
@@ -40,7 +44,9 @@ type Service struct {
 	// Settle is how long the facts must stay the same before a redraw
 	// (default 10 min); AIEvery the least time between automatic AI passes
 	// (default 6 h); Tick how often the graph is looked at (default 1 min).
-	Settle, AIEvery, Tick time.Duration
+	// AnalyzeEvery is how often, with the AI on and nothing changed, the
+	// agent looks at the whole homelab again (default 7 days).
+	Settle, AIEvery, Tick, AnalyzeEvery time.Duration
 
 	mu      sync.Mutex
 	running bool
@@ -68,6 +74,15 @@ func or(d, def time.Duration) time.Duration {
 	return def
 }
 
+// facts are the graph's facts and the jobs.
+func (s *Service) facts(ctx context.Context) Facts {
+	f := From(s.Graph())
+	if s.Jobs != nil && !f.Empty() {
+		f.AddJobs(s.Jobs(ctx))
+	}
+	return f
+}
+
 func (s *Service) aiOn() bool { return s.Agents != nil && s.AIOn != nil && s.AIOn() }
 
 // Start looks at the facts every Tick until ctx ends.
@@ -92,19 +107,27 @@ func (s *Service) Start(ctx context.Context) {
 
 // Step redraws when the facts changed and have settled.
 func (s *Service) Step(ctx context.Context) {
-	f := From(s.Graph())
+	f := s.facts(ctx)
 	if f.Empty() {
 		return
 	}
 	st := s.Store.State(ctx)
+	now := s.now()
 	if f.Fingerprint() == st.Fingerprint && s.Lang() == st.Lang {
 		if !st.Changed.IsZero() {
 			st.Changed = time.Time{}
 			s.Store.SetState(ctx, st)
 		}
+		if s.analysisDue(st, now) {
+			if _, err := s.Renderer.Health(ctx); err != nil {
+				return
+			}
+			if err := s.Regenerate(ctx, Options{Scope: "all"}); err != nil && !errors.Is(err, ErrBusy) {
+				s.log().Warn("homelab map: weekly analysis failed", "err", err)
+			}
+		}
 		return
 	}
-	now := s.now()
 	first := st.Fingerprint == ""
 	if st.Changed.IsZero() && !first {
 		st.Changed = now
@@ -123,6 +146,19 @@ func (s *Service) Step(ctx context.Context) {
 	if err := s.Regenerate(ctx, Options{Scope: "auto"}); err != nil && !errors.Is(err, ErrBusy) {
 		s.log().Warn("homelab map: regeneration failed", "err", err)
 	}
+}
+
+// analysisDue: the AI is on, has drawn before, and its last look at the
+// whole homelab (or, before the first, its last pass) is AnalyzeEvery old.
+func (s *Service) analysisDue(st State, now time.Time) bool {
+	if !s.aiOn() || st.LastAI.IsZero() || now.Sub(st.LastAI) < or(s.AIEvery, 6*time.Hour) {
+		return false
+	}
+	last := st.LastAnalysis
+	if last.IsZero() {
+		last = st.LastAI
+	}
+	return now.Sub(last) >= or(s.AnalyzeEvery, 7*24*time.Hour)
 }
 
 // Options of a regeneration. Scope: auto (the service's), changed, one, all.
@@ -158,7 +194,7 @@ func (s *Service) Running() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.ru
 
 // Pending says whether the facts changed since the diagrams were drawn.
 func (s *Service) Pending(ctx context.Context) bool {
-	f := From(s.Graph())
+	f := s.facts(ctx)
 	st := s.Store.State(ctx)
 	return !f.Empty() && (f.Fingerprint() != st.Fingerprint || s.Lang() != st.Lang)
 }
@@ -203,6 +239,9 @@ type plan struct {
 	current  map[string]Diagram
 	affected map[string]string // name → why
 	gone     []string          // diagrams of the rules whose subject left
+	// analysis: the agent looks at the whole homelab and may propose topic
+	// diagrams (scope all, the weekly pass, the first generation).
+	analysis bool
 }
 
 // Regenerate redraws what the scope says. It records the run in the state
@@ -234,6 +273,9 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 	st := s.Store.State(ctx)
 	if run.By == "ai" && run.Tokens > 0 {
 		st.LastAI = s.now()
+		if p.analysis {
+			st.LastAnalysis = st.LastAI
+		}
 	}
 	if err == nil {
 		err = s.Store.Save(ctx, put, deleted)
@@ -257,7 +299,7 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 }
 
 func (s *Service) plan(ctx context.Context, o Options) (*plan, error) {
-	f := From(s.Graph())
+	f := s.facts(ctx)
 	if f.Empty() {
 		return nil, ErrNoFacts
 	}
@@ -266,7 +308,8 @@ func (s *Service) plan(ctx context.Context, o Options) (*plan, error) {
 		return nil, err
 	}
 	st := s.Store.State(ctx)
-	p := &plan{opts: o, facts: f, prev: st.Facts, lang: s.Lang(), specs: map[string]Spec{}, current: cur, affected: map[string]string{}}
+	p := &plan{opts: o, facts: f, prev: st.Facts, lang: s.Lang(), specs: map[string]Spec{}, current: cur, affected: map[string]string{},
+		analysis: o.Scope == "all" || st.Facts == nil}
 	var brands []string
 	if ref, err := s.Renderer.Reference(ctx, "architecture"); err == nil {
 		brands = ref.Brands

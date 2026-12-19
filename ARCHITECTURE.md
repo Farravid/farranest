@@ -1230,7 +1230,8 @@ Ids: `internet`, `router`, `lan:<cidr>`, `tailnet`, `net:<machine>:<net>`,
 ## Homelab map diagrams
 
 *Infrastructure › Map* shows archify diagrams of the homelab, built only from
-the fact graph.
+the fact graph and the machines' scheduled jobs (backups, tasks, backup
+stores; `Service.Jobs`, wired from the fleet in `cmd/farranest/map.go`).
 
 | Where | What |
 |---|---|
@@ -1255,6 +1256,22 @@ crossings, and the coverage check: every app of the facts visible in a node's
 that fails any step is dropped and the diagrams in force stay. AI passes run
 automatically at most every 6 hours; "Regenerate now" bypasses that and takes a
 scope (changed, one, all) and instructions of up to 1500 characters.
+
+**Analysis.** A run with scope `all`, the first generation, and a weekly pass
+(`AnalyzeEvery`, 7 days, only with the AI on and only when nothing else is
+due) are analyses: the message says so, gives the room left under
+`MaxDiagrams` and adds the `sequence` and `dataflow` references and archify's
+story authoring guide, and the agent may add topic diagrams (`flow-*`:
+access, app chains, copies) from the facts that cross machines: `via`/`vpn`,
+`dependsOn`, `uses` (env variables that name another container), routes with
+`protected`, `jobs` and `stores`. The same checks apply. A change in jobs or
+stores touches no rules diagram; it makes editable the agent's diagrams that
+name a job or store of that machine.
+
+**Answers that are not JSON.** When a mode's answer is not the JSON its
+contract asks for (a paragraph saying nothing needs to change), `ask` makes one
+more call with the same message and that answer, asking for the JSON alone.
+A second miss fails the run.
 
 **Validation.** The IR is checked before it reaches the renderer: type, names,
 ids, placement, size, references and links only to existing diagrams, and only

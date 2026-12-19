@@ -50,7 +50,9 @@ type State struct {
 	// they don't): the debounce before regenerating.
 	Changed time.Time `json:"changed,omitzero"`
 	LastAI  time.Time `json:"lastAi,omitzero"`
-	Last    *Run      `json:"last,omitempty"`
+	// LastAnalysis is the last AI pass over the whole homelab (analysisDue).
+	LastAnalysis time.Time `json:"lastAnalysis,omitzero"`
+	Last         *Run      `json:"last,omitempty"`
 }
 
 const stateKey = "map.state"
