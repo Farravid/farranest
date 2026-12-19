@@ -115,7 +115,7 @@ cosign verify-blob --bundle checksums.txt.sigstore.json \
 
 An agent that arrives without a token waits as *pending* with its fingerprint. Approve it only if the fingerprint matches what `sudo -u farranest-agent farranest-agent fingerprint` prints on that machine.
 
-When you remove a machine in Farranest, its agent is refused from then on and does not come back as pending. To add the same machine again, give its agent a new sign-up token.
+When you remove a machine in Farranest, its agent is refused from then on and does not come back as pending. To add the same machine again, give its agent a new sign-up token. The hub's own host, connected through the local socket, is the exception: it is never refused, so removing it does not lock it out and it is added again when its agent reconnects.
 
 To see and act on that machine's containers, run two `lscr.io/linuxserver/socket-proxy` proxies bound to loopback there (read-only with `CONTAINERS=1`, `NETWORKS=1`, `ALLOW_LOGS=1` and `POST=0` on `127.0.0.1:2375`, and one with only `ALLOW_START`, `ALLOW_STOP` and `ALLOW_RESTARTS` on `127.0.0.1:2376`) and set them as `docker.endpoint` and `docker.actions` in `agent.yml`. `agent.example.yml` has the full command. Any user on the machine can reach those ports, so use linuxserver's proxy rather than tecnativa's: with `CONTAINERS=1`, tecnativa's also lets anyone copy files out of any container through `/archive` and `/export`. The install script does not add the agent to the `docker` group, which is equivalent to root; only updating apps through their compose file on that machine needs it (`compose.roots`). The [agent options](../configuration/#agentyml) are listed on the configuration page.
 

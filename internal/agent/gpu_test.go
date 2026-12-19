@@ -180,7 +180,7 @@ func TestSafeReaderTimeoutSingleFlightAndBackoff(t *testing.T) {
 func TestSafeReaderExponentialBackoffCapped(t *testing.T) {
 	clk := &clock{t: time.Unix(1_700_000_000, 0)}
 	fail := true
-	r := &SafeReader{Timeout: 50 * time.Millisecond, Now: clk.now, Read: func(string) ([]byte, error) {
+	r := &SafeReader{Now: clk.now, After: func(string, time.Duration) <-chan time.Time { return nil }, Read: func(string) ([]byte, error) {
 		if fail {
 			return nil, errors.New("EIO")
 		}
@@ -253,26 +253,37 @@ func fakeSysfs(t *testing.T, withMetrics bool) (root, dev string) {
 func stuckReader(t *testing.T, hang ...string) *SafeReader {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	entered := map[string]chan struct{}{}
-	for _, h := range hang {
-		entered[h] = make(chan struct{})
+	var mu sync.Mutex
+	entered := map[string]chan struct{}{} // by full path: two files may share a name
+	hangs := func(p string) bool {
+		for _, h := range hang {
+			if filepath.Base(p) == h {
+				return true
+			}
+		}
+		return false
 	}
-	var once sync.Map
+	started := func(p string) chan struct{} {
+		mu.Lock()
+		defer mu.Unlock()
+		if entered[p] == nil {
+			entered[p] = make(chan struct{})
+		}
+		return entered[p]
+	}
 	return &SafeReader{
 		Read: func(p string) ([]byte, error) {
-			if c, ok := entered[filepath.Base(p)]; ok {
-				if _, dup := once.LoadOrStore(p, true); !dup {
-					close(c)
-				}
+			if hangs(p) {
+				close(started(p))
 				<-release
 			}
 			return os.ReadFile(p)
 		},
 		After: func(p string, _ time.Duration) <-chan time.Time {
-			c, ok := entered[filepath.Base(p)]
-			if !ok {
+			if !hangs(p) {
 				return nil
 			}
+			c := started(p)
 			fire := make(chan time.Time, 1)
 			go func() {
 				select {
@@ -284,6 +295,11 @@ func stuckReader(t *testing.T, hang ...string) *SafeReader {
 			return fire
 		},
 	}
+}
+
+// patientReader never times a read out: a healthy read takes as long as the machine needs.
+func patientReader() *SafeReader {
+	return &SafeReader{After: func(string, time.Duration) <-chan time.Time { return nil }}
 }
 
 // sampleOf runs Sample off the test goroutine, so a read that blocks it fails the test instead of hanging it.
@@ -302,7 +318,7 @@ func sampleOf(t *testing.T, a *AMD) agentproto.GPU {
 
 func TestAMDSampleAPU(t *testing.T) {
 	root, _ := fakeSysfs(t, false)
-	a := &AMD{Root: root, Reader: &SafeReader{Timeout: 50 * time.Millisecond}}
+	a := &AMD{Root: root, Reader: patientReader()}
 	cards := a.Cards()
 	if len(cards) != 1 || cards[0] != "card1" {
 		t.Fatalf("cards %v (connectors must be ignored)", cards)
@@ -344,7 +360,7 @@ func TestAMDSampleHungReadIsNullAndStale(t *testing.T) {
 func TestAMDSampleFallsBackToGPUMetrics(t *testing.T) {
 	root, dev := fakeSysfs(t, true)
 	os.RemoveAll(filepath.Join(dev, "hwmon")) // APUs often lack power1_*
-	a := &AMD{Root: root, Reader: &SafeReader{Timeout: 50 * time.Millisecond}}
+	a := &AMD{Root: root, Reader: patientReader()}
 	g := a.Sample(0, "card1")
 	approx(t, "power", g.PowerW, 47)
 	approx(t, "temp", g.TempC, 61.5)

@@ -1075,7 +1075,6 @@ export const es = {
   'netset.subnets': "Subredes",
   'netset.subnetsHint': "Una por línea, en formato 192.0.2.0/24. Vacío: automático.",
   'netset.subnetsAuto': "Vacío: automático. Ahora detecta {list}.",
-  'netset.interval': "Barrer cada",
   'netset.dns': "Servidor DNS para nombres",
   'netset.dnsHint': "Normalmente tu router o AdGuard. Vacío: el del sistema.",
   'netset.alertUnknown': "Avisar de dispositivos desconocidos",
