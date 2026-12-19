@@ -187,21 +187,36 @@ func (s *Server) agentAutonomy(p perfiles.Profile) string {
 	return strictestPolicy(s.Settings.Get().Pilot, p.Actions)
 }
 
+// shownPolicy is the policy as the pilot works now: while it is paused
+// nothing runs alone, so auto is shown as ask (engine.go does the same).
+func shownPolicy(set settings.Pilot, policy string) string {
+	if set.Paused && policy == perfiles.AutonomyAuto {
+		return perfiles.AutonomyAsk
+	}
+	return policy
+}
+
 // agentDecides says what the agent settles on its own, from its profile and
-// the pilot's policies.
+// the pilot's settings.
 func (s *Server) agentDecides(p perfiles.Profile) *agentDecidesView {
 	if p.Decides == "" {
 		return nil
 	}
+	set := s.Settings.Get().Pilot
 	d := &agentDecidesView{Kind: p.Decides}
 	var pol string
 	switch p.Decides {
 	case perfiles.DecidesRestarts:
 		pol = s.agentAutonomy(p)
 	case perfiles.DecidesApplies:
-		pol = strictestPolicy(s.Settings.Get().Pilot, p.Applies)
+		pol = strictestPolicy(set, p.Applies)
+		// Without the pilot's AI nobody asks the inventory agent (suggest.go).
+		if !set.UseAI {
+			pol = perfiles.AutonomyNever
+		}
 	}
 	if pol != "" {
+		pol = shownPolicy(set, pol)
 		d.Policy = &pol
 	}
 	return d

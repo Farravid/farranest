@@ -218,10 +218,9 @@ func (in serviceInput) apply(row *serviceRow) {
 	}
 }
 
+// validURL: an address a card can open. Cards from before this rule may have
+// none, so an edit may leave it empty (see servicesUpdate); a new one may not.
 func validURL(u string) bool {
-	if u == "" {
-		return true
-	}
 	p, err := url.Parse(u)
 	return err == nil && (p.Scheme == "http" || p.Scheme == "https") && p.Host != ""
 }
@@ -281,7 +280,7 @@ func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	row := prev
 	in.apply(&row)
-	if row.Name == "" || !validURL(row.URL) {
+	if row.Name == "" || (row.URL != "" && !validURL(row.URL)) {
 		writeErr(w, 400, "invalid", "Check the name and the address")
 		return
 	}

@@ -493,3 +493,50 @@ func TestAgentsSayWhatTheyDecide(t *testing.T) {
 		t.Fatalf("policy follows the pilot: %v", dec)
 	}
 }
+
+// The column shows what the pilot does now: paused, auto is ask; without the
+// pilot's AI the inventory agent is never asked.
+func TestAgentsDecidesFollowPilotState(t *testing.T) {
+	c := newAgentsServer(t)
+	set := func(paused, useAI bool) {
+		t.Helper()
+		if _, err := c.srv.Settings.Update(context.Background(), func(a *settings.All) error {
+			a.Pilot.Paused, a.Pilot.UseAI = paused, useAI
+			a.Pilot.Policies = map[string]string{"runbooks.on_alert": "auto", "services.classify": "auto", "devices.name": "auto"}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy := func(id string) any {
+		_, d := c.do("GET", "/api/v1/agents/"+id, nil, false)
+		return d["decides"].(map[string]any)["policy"]
+	}
+	set(false, true)
+	if policy("watchdog") != "auto" || policy("inventory") != "auto" {
+		t.Fatalf("running: %v %v", policy("watchdog"), policy("inventory"))
+	}
+	set(true, true)
+	if policy("watchdog") != "ask" || policy("inventory") != "ask" {
+		t.Fatalf("paused shows ask: %v %v", policy("watchdog"), policy("inventory"))
+	}
+	set(false, false)
+	if policy("inventory") != "never" || policy("watchdog") != "auto" {
+		t.Fatalf("no pilot AI: the inventory does nothing alone: %v %v", policy("inventory"), policy("watchdog"))
+	}
+	_, d := c.do("GET", "/api/v1/agents/watchdog", nil, false)
+	if d["autonomy"] != "auto" {
+		t.Fatalf("the autonomy to edit stays the stored policy: %v", d["autonomy"])
+	}
+}
+
+func TestShownPolicy(t *testing.T) {
+	for _, c := range []struct {
+		paused   bool
+		in, want string
+	}{{false, "auto", "auto"}, {true, "auto", "ask"}, {true, "never", "never"}, {true, "ask", "ask"}} {
+		if got := shownPolicy(settings.Pilot{Paused: c.paused}, c.in); got != c.want {
+			t.Errorf("paused=%v %s: got %s, want %s", c.paused, c.in, got, c.want)
+		}
+	}
+}

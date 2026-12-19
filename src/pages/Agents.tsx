@@ -46,7 +46,7 @@ function doesCell(t: T, a: AgentSummary, braked: boolean) {
   if (d.kind === 'restarts' && braked) return <span data-tone="degraded">{t('ag.card.braked')}</span>
   if (d.kind === 'restarts' && d.policy) return t(`ag.card.${d.policy}`)
   if (d.kind === 'applies' && d.policy) return t('ag.does.applies', { how: t(`ag.card.${d.policy}`).toLowerCase() })
-  return t(`ag.does.${d.kind}` as Key)
+  return t(`ag.does.${d.kind}`)
 }
 
 function AgentTr({ a, aiOn }: { a: AgentSummary; aiOn: boolean }) {

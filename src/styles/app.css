@@ -390,6 +390,9 @@ a.ov-strong:hover {
   white-space: nowrap;
 }
 .ov-svc__usage {
+  /* Above the card's link, so its title (the containers added up) shows. */
+  position: relative;
+  z-index: 1;
   display: flex;
   gap: var(--s-2);
   font-family: var(--font-mono);
@@ -402,15 +405,13 @@ a.ov-strong:hover {
   position: absolute;
   inset: 0;
 }
-.ov-svc__menu {
-  z-index: 1;
-}
 .ov-svc__cell .ov-why {
   font-size: var(--text-xs);
   -webkit-line-clamp: 3;
 }
 .ov-svc__menu {
   position: absolute;
+  z-index: 1;
   top: 6px;
   right: 6px;
   opacity: 0;

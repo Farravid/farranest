@@ -311,3 +311,26 @@ func TestAutoIncorporateAsksThePilot(t *testing.T) {
 		})
 	}
 }
+
+// A new card needs an address to open; one from before that rule, with none,
+// can still be edited.
+func TestServiceNeedsAnAddressWhenCreated(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	if resp, out := c.do("POST", "/api/v1/services", map[string]any{"name": "Grafana", "url": ""}, true); resp.StatusCode != 400 || out["error"] != "invalid_url" {
+		t.Fatalf("empty address: %d %v", resp.StatusCode, out)
+	}
+	if resp, _ := c.do("POST", "/api/v1/services", map[string]any{"name": "Grafana"}, true); resp.StatusCode != 400 {
+		t.Fatalf("no address: %d", resp.StatusCode)
+	}
+	id, err := c.srv.saveService(context.Background(), &serviceRow{Name: "Old card", Source: "manual", Icon: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, out := c.do("PATCH", "/api/v1/services/"+id64(id), map[string]any{"name": "Renamed"}, true); resp.StatusCode != 200 || out["name"] != "Renamed" {
+		t.Fatalf("editing a card without address: %d %v", resp.StatusCode, out)
+	}
+	if resp, _ := c.do("PATCH", "/api/v1/services/"+id64(id), map[string]any{"url": "ftp://x"}, true); resp.StatusCode != 400 {
+		t.Fatalf("a bad address is still refused: %d", resp.StatusCode)
+	}
+}

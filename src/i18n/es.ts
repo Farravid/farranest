@@ -1935,6 +1935,7 @@ export const es = {
   "ag.card.braked": "Frenado",
   "ag.does": "Qué hace solo",
   "ag.does.applies": "Nombres, iconos y grupos: {how}",
+  "ag.does.restarts": "Pide reinicios al piloto",
   "ag.does.verdicts": "Espera o revierte actualizaciones; sus arreglos solo se proponen",
   "ag.does.diagrams": "Rehace diagramas, validados con archify; no toca el homelab",
   "ag.does.confirm": "Solo con tu confirmación (tarjetas)",
