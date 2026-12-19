@@ -754,7 +754,10 @@ on request (409 `self`): the updater proxy would receive its own stop order.
   the tag is a version (`v3` shows `v4.0.0`). What a one- or two-number tag
   already moves to is not past it (`v3` runs `v3.4.3`). Shown, never applied
   alone. In `digest` the tag list is optional: if the registry refuses it,
-  the digest is still checked and the last `beyond` stays.
+  the digest is still checked and the last `beyond` stays. One `update.beyond` notice (info) per check lists the
+  containers whose `beyond` (without `held`) was not announced yet; kv
+  `updates.beyond.notified` keeps the last tag announced per container, so
+  each version is announced once, across restarts and inventory gaps.
 - **Minimum age**: a version does not apply alone until it is `minAgeDays` old
   (default 3) from the image's `created`; until then `waiting_age`.
 - An API key with `update` cannot do more than Farranest alone: a major not

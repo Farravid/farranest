@@ -315,8 +315,14 @@ func waitRun(t *testing.T, m *Manager, id int64) Run {
 func (w *world) notices(n int) []notify.Notification {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
+		// The notice of a version outside the rule has its own test.
+		var out []notify.Notification
 		w.mu.Lock()
-		out := append([]notify.Notification(nil), w.notified...)
+		for _, x := range w.notified {
+			if x.Kind != "update.beyond" {
+				out = append(out, x)
+			}
+		}
 		w.mu.Unlock()
 		if len(out) >= n || time.Now().After(deadline) {
 			return out
@@ -1259,4 +1265,54 @@ func TestWidgetCountsEveryPendingVersion(t *testing.T) {
 	if w["available"] != 4 || w["awaiting"] != 1 {
 		t.Errorf("available %v, awaiting %v; want 4 and 1", w["available"], w["awaiting"])
 	}
+}
+
+// A version outside the rule is announced once per container and version,
+// also after a restart; a newer one is announced again, and a major that
+// waits for a person is left to its approval.
+func TestBeyondIsAnnouncedOnce(t *testing.T) {
+	w := newWorld()
+	add := func(repo string, tags ...string) {
+		w.tags[repo] = tags
+		for _, tag := range tags {
+			w.created[repo+":"+tag] = time.Now().Add(-30 * 24 * time.Hour)
+			w.digests[repo+":"+tag] = "sha256:" + tag + repo
+		}
+	}
+	add("acme/photos", "v3", "v3.4.3", "v4", "v4.0.0")
+	w.add(Target{ID: "1:photos", Name: "photos", Image: "ghcr.io/acme/photos:v3",
+		Labels: map[string]string{"wud.tag.include": "^v3$"}, Digests: []string{"ghcr.io/acme/photos@" + w.digests["acme/photos:v3"]}})
+	m, _ := setup(t, w, nil)
+	ctx := context.Background()
+	beyond := func() []notify.Notification {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		var out []notify.Notification
+		for _, n := range w.notified {
+			if n.Kind == "update.beyond" {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	m.Check(ctx)
+	m.Check(ctx)
+	got := beyond()
+	if len(got) != 1 || got[0].Title != "New version outside its rule: photos" || got[0].Severity != notify.SeverityInfo || !strings.Contains(got[0].Message, "v4.0.0") {
+		t.Fatalf("after two checks: %+v", got)
+	}
+	// A restart reads what was announced from the database.
+	it, _, _ := m.Item(ctx, "1:photos")
+	again := &Manager{DB: m.DB, Notify: func(n notify.Notification) { t.Errorf("announced again after a restart: %s", n.Title) }}
+	again.noticeBeyond(ctx, []*Item{&it})
+
+	add("acme/photos", "v3", "v3.4.3", "v4", "v4.0.0", "v5.0.0")
+	m.Check(ctx)
+	if got := beyond(); len(got) != 2 || !strings.Contains(got[1].Message, "v5.0.0") {
+		t.Fatalf("a newer version: %+v", got)
+	}
+
+	held := Item{ContainerID: "1:db", Name: "db", CurrentTag: "1.2.3", Beyond: &Beyond{Tag: "2.0.0", Held: "the agent has not read the notes"}}
+	quiet := &Manager{DB: m.DB, Notify: func(n notify.Notification) { t.Errorf("a held major was announced: %s", n.Title) }}
+	quiet.noticeBeyond(ctx, []*Item{&held})
 }

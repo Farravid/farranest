@@ -4,6 +4,9 @@ package l10n
 // steps, versions and strategies, registries, git hosts and the update agent.
 func init() {
 	register(map[string]string{
+		"New version outside its rule: %s": "Versión nueva fuera de su regla: %s",
+		"%s runs %s; %s is out. Farranest does not apply it on its own: update it by hand when you are ready.": "%s usa %s; ha salido %s. Farranest no la aplica sola: actualiza a mano cuando quieras.",
+		"New versions outside their rules, not applied on their own: %d containers":                            "Versiones nuevas fuera de su regla, que no se aplican solas: %d contenedores",
 		"%q is not a valid variable name":                                                                      "%q no es un nombre de variable válido",
 		"%s Because of FARRANEST_UPDATES_AUTO, it updates by itself up to %s changes.":                         "%s Por FARRANEST_UPDATES_AUTO, se actualiza sola hasta cambios %s.",
 		"%s It does not update by itself: %s use its network and recreating it leaves them without a network.": "%s No se actualiza sola: %s usan su red y recrearlo los deja sin red.",
