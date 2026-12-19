@@ -52,6 +52,40 @@ type Notification struct {
 	// Webhook, when set, is sent as is instead of building a body from the
 	// notice (approval.requested, alert.escalated).
 	Webhook *WebhookEvent `json:"-"`
+	// Monitor and Status name the monitor and its status for message templates.
+	Monitor string `json:"-"`
+	Status  string `json:"-"`
+	// RouteSeverity, when set, decides which channels get the notice instead
+	// of Severity: a recovery (info) reaches every channel that got the
+	// outage it ends.
+	RouteSeverity Severity `json:"-"`
+	// bodyTemplated: Message is a person's template, which places the link itself.
+	bodyTemplated bool
+}
+
+// severityRank orders severities; unknown and "" rank as info.
+func severityRank(s Severity) int {
+	switch s {
+	case SeverityCritical:
+		return 2
+	case SeverityWarning:
+		return 1
+	}
+	return 0
+}
+
+// Passes reports whether n reaches a channel whose minimum severity is min.
+func (n Notification) Passes(min string) bool {
+	s := n.RouteSeverity
+	if s == "" {
+		s = n.Severity
+	}
+	return severityRank(s) >= severityRank(Severity(min))
+}
+
+// ValidSeverity accepts "" (everything) and the three severities.
+func ValidSeverity(s string) bool {
+	return s == "" || s == string(SeverityInfo) || s == string(SeverityWarning) || s == string(SeverityCritical)
 }
 
 // Action is an ntfy action button: "view" opens a URL, "http" sends a request.
@@ -241,19 +275,34 @@ func shoutrrrHost(scheme string) string {
 	return scheme
 }
 
-func (d *Dispatcher) channels(only string) []Channel {
+// routed is a channel with what it receives and how its messages read.
+type routed struct {
+	Channel
+	route settings.Route
+}
+
+func (d *Dispatcher) channels(only string) []routed {
 	cfg := d.Settings.Get().Notifications
-	var out []Channel
+	var out []routed
 	if (only == "" && cfg.Ntfy.Enabled || only == "ntfy") && cfg.Ntfy.Topic != "" {
-		out = append(out, &Ntfy{Server: cfg.Ntfy.Server, Topic: cfg.Ntfy.Topic, Token: d.Settings.Reveal(cfg.Ntfy.Token), Out: d.Out})
+		out = append(out, routed{&Ntfy{Server: cfg.Ntfy.Server, Topic: cfg.Ntfy.Topic, Token: d.Settings.Reveal(cfg.Ntfy.Token), Out: d.Out}, cfg.Ntfy.Route})
 	}
 	if (only == "" && cfg.Webhook.Enabled || only == "webhook") && cfg.Webhook.URL != "" {
-		out = append(out, &Webhook{URL: cfg.Webhook.URL, Secret: d.Settings.Reveal(cfg.Webhook.Secret), Out: d.Out, Build: d.Payloads})
+		out = append(out, routed{&Webhook{URL: cfg.Webhook.URL, Secret: d.Settings.Reveal(cfg.Webhook.Secret), Out: d.Out, Build: d.Payloads}, settings.Route{MinSeverity: cfg.Webhook.MinSeverity}})
 	}
 	for _, sh := range cfg.Shoutrrr {
 		if only == "" && sh.Enabled || only == "shoutrrr:"+sh.ID {
-			out = append(out, &Shoutrrr{ID: sh.ID, URL: d.Settings.Reveal(sh.URL), Out: d.Out})
+			out = append(out, routed{&Shoutrrr{ID: sh.ID, URL: d.Settings.Reveal(sh.URL), Out: d.Out}, sh.Route})
 		}
+	}
+	return out
+}
+
+// prepare applies the channel's templates to n.
+func (d *Dispatcher) prepare(ch routed, n Notification) Notification {
+	out, err := Templates{Title: ch.route.TitleTemplate, Body: ch.route.BodyTemplate}.apply(n)
+	if err != nil {
+		d.Log.Warn("notification template failed, default text sent", "channel", ch.Name(), "err", err)
 	}
 	return out
 }
@@ -296,7 +345,7 @@ func (d *Dispatcher) Send(n Notification) {
 // back the others (ntfy runs on a machine that can be the one that failed).
 func (d *Dispatcher) Run(ctx context.Context) {
 	type job struct {
-		ch Channel
+		ch routed
 		n  Notification
 	}
 	lanes := map[string]chan job{}
@@ -310,6 +359,9 @@ func (d *Dispatcher) Run(ctx context.Context) {
 				continue
 			}
 			for _, ch := range d.channels("") {
+				if !n.Passes(ch.route.MinSeverity) {
+					continue
+				}
 				lane := lanes[ch.Name()]
 				if lane == nil {
 					lane = make(chan job, cap(d.queue))
@@ -335,7 +387,8 @@ func (d *Dispatcher) Run(ctx context.Context) {
 	}
 }
 
-func (d *Dispatcher) deliver(ctx context.Context, ch Channel, n Notification) {
+func (d *Dispatcher) deliver(ctx context.Context, ch routed, n Notification) {
+	n = d.prepare(ch, n)
 	delays := []time.Duration{0, 2 * time.Second, 10 * time.Second, 30 * time.Second}
 	var err error
 	for _, wait := range delays {
@@ -363,7 +416,10 @@ func (d *Dispatcher) Test(ctx context.Context, channel string) error {
 	if d.Demo {
 		return nil
 	}
-	return chs[0].Send(ctx, Notification{Kind: "test", Title: "Farranest test", Message: "If you read this, notices work.", Severity: SeverityInfo, Tags: []string{"white_check_mark"}, At: time.Now()})
+	// A test ignores the minimum severity but uses the templates, so it shows them.
+	lang := d.Settings.Get().General.Lang()
+	n := Notification{Kind: "test", Title: l10n.Translate(lang, "Farranest test"), Message: l10n.Translate(lang, "If you read this, notices work."), Severity: SeverityInfo, Tags: []string{"white_check_mark"}, At: time.Now()}
+	return chs[0].Send(ctx, d.prepare(chs[0], n))
 }
 
 // RunHeartbeat pings the external push URL so the person learns if Farranest dies.

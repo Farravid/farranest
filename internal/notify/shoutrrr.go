@@ -27,7 +27,7 @@ func (s *Shoutrrr) Name() string { return "shoutrrr:" + s.ID }
 // at the end of the message so the notice still points at the approval.
 func (s *Shoutrrr) Send(ctx context.Context, n Notification) error {
 	msg := n.Message
-	if n.Click != "" {
+	if n.Click != "" && !n.bodyTemplated {
 		msg += "\n" + n.Click
 	}
 	send := s.send

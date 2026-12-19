@@ -387,6 +387,21 @@ Farranest is noticed from outside.
 Notice title and message are translated with the language in
 `settings.general.language` before queuing (see "Localization").
 
+**Severity and routing.** Each notice carries `info`, `warning` or
+`critical`. Each channel has `minSeverity`; a notice reaches it when its
+`RouteSeverity` (or, unset, its severity) is at least that. A recovery is info
+but routes with `incidents.notified_severity`, the highest severity sent about
+the incident (an incident opened by a bad → bad change inherits it from the
+one it replaces), so it follows its outage to every channel.
+
+**Templates.** ntfy and shoutrrr channels may carry `titleTemplate` and
+`bodyTemplate` (`internal/notify/template.go`): text/template with fields,
+`if`/`with`, comparisons and a fixed set of functions; the parse tree is
+walked and anything else (range, variables, printf, call, define) is refused.
+Outside text (monitor names, messages) is stripped of control and bidi
+characters before rendering; `md` and `html` escape further. A template that
+fails at send time falls back to the default text.
+
 **Webhook for agents.** Each incident sends `alert.opened` and, when it ends,
 `alert.resolved` with the same `alertId`; `alert.escalated` when a remediation
 did not fix it. Other events include `approval.requested`, `update.failed`,

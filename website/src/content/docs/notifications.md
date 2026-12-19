@@ -11,6 +11,44 @@ Notices are written in English. To get them in Spanish, set *Language of notices
 
 Alert links point to the *Farranest address* set in the same block, so set it before relying on them.
 
+## Severity and routing
+
+Every notice has a severity:
+
+| Severity | Notices |
+|---|---|
+| critical | A service or machine down, a disk failing, an incident nobody could fix |
+| warning | A degraded service, a certificate or domain close to expiring, flapping, an update that failed or waits for you, a device that left the network |
+| info | Recoveries, finished updates, test messages |
+
+Each channel has a *Receives* setting: *Everything* (the default), *Warnings and critical* or *Only critical*. Point your phone's ntfy at *Only critical* and send everything to a chat channel, for example.
+
+A recovery is info, but it goes to every channel that got a notice about the outage it ends, with the highest severity sent while it lasted. An outage that reached a critical-only channel is followed there by its recovery, even if the service was only degraded just before it recovered. On the webhook, an `alert.resolved` always follows its `alert.opened`.
+
+## Message templates
+
+The title and body of ntfy and shoutrrr messages can be rewritten per channel, under *Message* in that channel. A template is a [Go text/template](https://pkg.go.dev/text/template). Leave a field empty to keep the default text. The editor shows a preview over a sample outage as you type.
+
+| Variable | Value |
+|---|---|
+| `{{.Monitor}}` | The monitor's name, empty for notices not about one |
+| `{{.Status}}` | The monitor's status: `up`, `degraded`, `down`, `maintenance` |
+| `{{.Severity}}` | `info`, `warning` or `critical` |
+| `{{.Message}}` | The default body |
+| `{{.Title}}` | The default title |
+| `{{.URL}}` | The link to the monitor or approval in Farranest |
+| `{{.Kind}}` | What happened: `down`, `degraded`, `recovered`, `flapping`, `approval`, `update.failed`... |
+
+A template can use `if`, `else`, `with`, comparisons (`eq`, `ne`, `lt`...), `and`, `or`, `not`, `len` and these functions: `upper`, `lower`, `trunc 40 .Message`, `default "none" .URL`, `md` (escapes Markdown and breaks `@` mentions, for Telegram, Discord, Slack or Matrix) and `html` (escapes HTML). Loops, variables, `printf`, `call` and nested templates are refused, so a template cannot run for long or produce huge text. Titles are cut at 250 characters and bodies at 4000.
+
+```
+{{if eq .Severity "critical"}}🔴{{else}}🟡{{end}} {{.Monitor | md}} is {{.Status}}
+```
+
+Names and messages come from your services. Farranest removes control characters and text-direction marks from them before the template runs, so a container name cannot start a fake new line. On a channel that renders Markdown or HTML, pass them through `md` or `html`.
+
+A template that fails while sending (it names a field that does not exist, for instance) does not lose the notice: Farranest sends the default text and logs the error. The webhook has no templates, because its body is JSON for programs.
+
 ## ntfy
 
 [ntfy](https://ntfy.sh) is the main channel. Give it a server (yours, or `https://ntfy.sh`), a topic and, if the topic needs it, a token.

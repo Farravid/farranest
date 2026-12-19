@@ -734,6 +734,9 @@ on('PUT', '/settings/notifications', (_m, b) => {
       name: c.name,
       enabled: c.enabled,
       scheme: c.url ? c.url.split('://')[0].split('+')[0] : c.scheme,
+      minSeverity: c.minSeverity,
+      titleTemplate: c.titleTemplate,
+      bodyTemplate: c.bodyTemplate,
     })),
   }
   record('settings.notifications', 'notifications', 'Changed the notification settings', () => (notifications = before))
@@ -780,6 +783,14 @@ on('POST', '/import/uptime-kuma', () => {
   r.maintenance.forEach((it, i) => it.action === 'create' && (it.id = 900 + i))
   emit('monitor', {})
   return r
+})
+// The real server runs Go templates; the preview fills the plain fields of a sample outage.
+on('POST', '/settings/notifications/preview', (_m, b) => {
+  const link = 'https://farranest.home.arpa/#/uptime/1'
+  const vars: Record<string, string> = { Title: 'Down: Paperless-ngx', Message: 'Connection refused: the port is closed', Monitor: 'Paperless-ngx', Status: 'down', Severity: 'critical', Kind: 'down', URL: link }
+  const fill = (tpl: string) => tpl.replace(/\{\{\s*\.(\w+)\s*\}\}/g, (_x, k: string) => vars[k] ?? '')
+  const body = b.bodyTemplate ? fill(b.bodyTemplate) : vars.Message + (b.channel === 'shoutrrr' ? `\n${link}` : '')
+  return { title: b.titleTemplate ? fill(b.titleTemplate) : vars.Title, body }
 })
 on('POST', '/settings/notifications/test', (_m, b) => {
   if (b.channel === 'webhook' && !notifications.webhook.url) fail(400, 'not_configured', 'The webhook URL is missing')
