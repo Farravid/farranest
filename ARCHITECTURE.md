@@ -757,7 +757,9 @@ on request (409 `self`): the updater proxy would receive its own stop order.
   the digest is still checked and the last `beyond` stays. One `update.beyond` notice (info) per check lists the
   containers whose `beyond` (without `held`) was not announced yet; kv
   `updates.beyond.notified` keeps the last tag announced per container, so
-  each version is announced once, across restarts and inventory gaps.
+  each version is announced once, across restarts and inventory gaps. A tag
+  that `versions.Classify` rates `patch` over the last one announced is
+  skipped and leaves the kept tag as it was.
 - **Minimum age**: a version does not apply alone until it is `minAgeDays` old
   (default 3) from the image's `created`; until then `waiting_age`.
 - An API key with `update` cannot do more than Farranest alone: a major not

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/versions"
 )
 
 // beyondKey holds, per container, the last version outside its rule that a
@@ -17,8 +18,10 @@ const beyondKey = "updates.beyond.notified"
 
 // noticeBeyond sends one info notice per check listing the containers whose
 // newest version outside their rule (Beyond, kept out by the strategy, not
-// waiting for a person) has not been announced yet. Each version of each
-// container is announced once.
+// waiting for a person) has not been announced yet. A version is announced
+// once, and a patch over the last one announced is not announced at all
+// (what is kept stays the last one announced, so a run of patches stays
+// quiet until a minor or major arrives).
 func (m *Manager) noticeBeyond(ctx context.Context, items []*Item) {
 	if m.Notify == nil {
 		return
@@ -32,7 +35,10 @@ func (m *Manager) noticeBeyond(ctx context.Context, items []*Item) {
 	for _, it := range items {
 		b := it.Beyond
 		// Held: a major the rule allows that waits for a person; its approval says so.
-		if b == nil || b.Held != "" || b.Tag == it.SkippedTag || seen[it.ContainerID] == b.Tag {
+		if b == nil || b.Held != "" || b.Tag == it.SkippedTag {
+			continue
+		}
+		if last := seen[it.ContainerID]; last == b.Tag || last != "" && versions.Classify(last, b.Tag) == "patch" {
 			continue
 		}
 		seen[it.ContainerID] = b.Tag

@@ -1306,9 +1306,21 @@ func TestBeyondIsAnnouncedOnce(t *testing.T) {
 	again := &Manager{DB: m.DB, Notify: func(n notify.Notification) { t.Errorf("announced again after a restart: %s", n.Title) }}
 	again.noticeBeyond(ctx, []*Item{&it})
 
-	add("acme/photos", "v3", "v3.4.3", "v4", "v4.0.0", "v5.0.0")
+	// A patch over the last version announced is not worth a notice.
+	add("acme/photos", "v3", "v3.4.3", "v4", "v4.0.0", "v4.0.1")
 	m.Check(ctx)
-	if got := beyond(); len(got) != 2 || !strings.Contains(got[1].Message, "v5.0.0") {
+	if got := beyond(); len(got) != 1 {
+		t.Fatalf("a patch was announced: %+v", got)
+	}
+	// A minor is, compared with the last one announced (v4.0.0).
+	add("acme/photos", "v3", "v3.4.3", "v4", "v4.0.0", "v4.0.1", "v4.1.0")
+	m.Check(ctx)
+	if got := beyond(); len(got) != 2 || !strings.Contains(got[1].Message, "v4.1.0") {
+		t.Fatalf("a minor: %+v", got)
+	}
+	add("acme/photos", "v3", "v3.4.3", "v4", "v4.0.0", "v4.0.1", "v4.1.0", "v5.0.0")
+	m.Check(ctx)
+	if got := beyond(); len(got) != 3 || !strings.Contains(got[2].Message, "v5.0.0") {
 		t.Fatalf("a newer version: %+v", got)
 	}
 
