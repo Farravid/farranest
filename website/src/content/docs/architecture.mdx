@@ -1,0 +1,26 @@
+---
+title: Architecture
+description: The processes Farranest runs, what each one may do, and what it talks to.
+---
+
+import lightDiagram from '../../assets/architecture-light.svg?url';
+import darkDiagram from '../../assets/architecture-dark.svg?url';
+
+<a class="dark:sl-hidden" href={lightDiagram}><img src={lightDiagram} alt="Farranest architecture: a browser or API client on your LAN or VPN reaches the hub through an HTTPS reverse proxy. The hub keeps its state in SQLite, reaches Docker only through socket proxies, receives reports from the local agent and the LAN scanner over Unix sockets and from agents on other machines over an encrypted WebSocket, and sends alerts, commits and optional AI prompts out." /></a>
+<a class="light:sl-hidden" href={darkDiagram}><img src={darkDiagram} alt="Farranest architecture: a browser or API client on your LAN or VPN reaches the hub through an HTTPS reverse proxy. The hub keeps its state in SQLite, reaches Docker only through socket proxies, receives reports from the local agent and the LAN scanner over Unix sockets and from agents on other machines over an encrypted WebSocket, and sends alerts, commits and optional AI prompts out." /></a>
+
+Select the diagram to open it at full size.
+
+## The pieces
+
+- **`farranest` (the hub).** One container with the web UI, the REST API, the MCP server, the check scheduler, discovery, updates and the optional AI agents. It runs as user 65532 with a read-only root file system and no capabilities, and writes only to its `/data` volume, where the SQLite database lives. The compose file publishes it on `127.0.0.1:8080` only.
+- **Reverse proxy.** Yours: Caddy, Traefik, Nginx Proxy Manager or any other. It terminates HTTPS in front of Farranest. Farranest also reads its routes (a mounted Caddyfile, Caddy or Traefik labels, the Traefik API, or the Nginx Proxy Manager API) to find your services.
+- **Docker socket proxies.** The hub never mounts `docker.sock`. It reads Docker through one proxy that allows no `POST`, starts, stops and restarts containers through a second, prunes images and build cache through a third, and updates containers in place through a fourth that is off unless you enable the `updater` compose profile. Remove a proxy and the matching buttons say the action is not available.
+- **`farranest-agent`.** A small binary on each Linux machine. It reports metrics, disks and SMART, GPUs, containers, systemd units, backup jobs and packages, and answers a closed list of commands. None of them runs an arbitrary program; the only scripts it runs are the scheduled tasks you allow with `install.sh --tasks`. The agent on the hub's own host connects through a Unix socket in `/run/farranest`. Agents on other machines open a WebSocket to `/api/v1/agent/ws`, pin the hub's key at enrollment and encrypt every frame, even behind TLS.
+- **`farranest-scanner`.** A container on the host network with only the `NET_RAW` capability. It sweeps the LAN with ARP, ping, mDNS, NetBIOS and reverse DNS and reports devices to the hub over a Unix socket.
+- **Outgoing connections.** Alerts go to ntfy, a signed webhook and shoutrrr URLs. Container updates can be committed, or opened as a pull request, on a Gitea, Forgejo or GitHub repository. AI is off until you add a connection: an OpenAI-compatible server, the Anthropic API or your own Claude Code CLI. Every outgoing destination is listed in **Settings › Outgoing connections**, and air-gapped mode cuts the optional ones.
+- **API and MCP clients.** Scripts and AI agents use the same REST API as the UI, or the MCP server at `/api/v1/mcp`, with a key that carries only the scopes you give it. Destructive actions requested with a key wait for a person to approve them.
+
+Farranest is meant for your LAN or a VPN. Do not publish it on the internet: see [Security](../security/).
+
+The design of each subsystem, with the reasons behind it, is in [`ARCHITECTURE.md`](https://github.com/Farravid/farranest/blob/main/ARCHITECTURE.md).

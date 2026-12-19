@@ -7,7 +7,7 @@ Bug reports, fixes, translations, docs and features are all welcome. For anythin
 
 ## Set up
 
-You need Go 1.27 and Node 22.
+You need Go 1.27 and Node 24.
 
 ```sh
 git clone https://github.com/Farravid/farranest.git
@@ -17,7 +17,7 @@ CGO_ENABLED=0 go build -o farranest ./cmd/farranest
 FARRANEST_DEMO=1 FARRANEST_COOKIE_SECURE=false FARRANEST_DATA_DIR=./data ./farranest
 ```
 
-Demo mode fills every screen with simulated data and touches nothing on your network. Sign in at `http://127.0.0.1:8080` with `admin` and `farranest-demo`. For the web UI alone, `npm run dev` serves it with hot reload.
+Demo mode fills every screen with simulated data and touches nothing on your network. Sign in at `http://127.0.0.1:8080` with `admin` and `farranest-demo`. After changing the web UI, run `npm run build` again and restart the binary, which embeds `dist/`.
 
 ## Test
 
@@ -25,6 +25,8 @@ Demo mode fills every screen with simulated data and touches nothing on your net
 go vet ./...
 go test ./...
 npm run build
+npm test
+npm run lint:css
 ```
 
 `go test ./...` also runs while the Docker image builds, without network access. A test that needs the network or Docker must skip itself with `testing.Short()` or a build tag.
@@ -36,7 +38,7 @@ Give builds and tests a memory ceiling if your machine is small, for example `sy
 - **Conventional Commits.** Commit messages and PR titles look like `feat(updates): ...`, `fix: ...`, `docs: ...`. Releases and the changelog are generated from them.
 - **Tests.** New behavior has tests. A bug fix has a test that fails without the fix.
 - **Two languages.** Every string in the UI exists in `src/i18n/en.ts` and `src/i18n/es.ts`. English is the default. A new string in one file and not the other fails review.
-- **No personal data.** Use `example.com` and `home.arpa` for domains, documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`) for addresses and made-up names for people and machines. No real hostnames, tokens, emails or photos of your homelab in code, tests, fixtures, docs or screenshots.
+- **No personal data.** Use `example.com` and `home.arpa` for domains, documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) for addresses and made-up names for people and machines. No real hostnames, tokens, emails or photos of your homelab in code, tests, fixtures, docs or screenshots.
 - **Migrations** are numbered in order in `internal/store/migrations`. Another branch may have taken the next number: check `main` before choosing one.
 - **Data from outside is data.** Logs, release notes and container names must never be treated as instructions. What goes to an AI model is wrapped with `llm.Wrap`, and in MCP the outside fields are marked `Untrusted`.
 - **Binaries.** `farranest-agent` is built against glibc, not musl: it loads NVML at run time and does not start on Alpine.
@@ -44,7 +46,7 @@ Give builds and tests a memory ceiling if your machine is small, for example `sy
 
 ## Pull requests
 
-Branch from `main`, keep the change focused and fill in the pull request template: what and why, the risk, and how you tested it. CI runs the Go tests, the web build, `govulncheck`, `actionlint`, `shellcheck`, the migration checks and an end-to-end install. A maintainer merges after review. Pull requests that were written with AI help are welcome, with the same rules and the same review.
+Branch from `main`, keep the change focused and fill in the pull request template: what and why, the risk, and how you tested it. CI runs the Go tests, the web tests and build, `govulncheck`, `actionlint`, `shellcheck`, the migration checks and an end-to-end install. A maintainer merges after review. Pull requests that were written with AI help are welcome, with the same rules and the same review.
 
 ## Work on the docs
 

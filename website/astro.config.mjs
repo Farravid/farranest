@@ -46,7 +46,7 @@ export default defineConfig({
             { slug: 'mcp' },
           ],
         },
-        { label: 'Security', items: [{ slug: 'security' }] },
+        { label: 'How it works', items: [{ slug: 'architecture' }, { slug: 'security' }] },
         {
           label: 'Compare',
           items: [

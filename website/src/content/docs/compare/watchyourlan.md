@@ -13,7 +13,7 @@ description: Farranest covers the core of WatchYourLAN. What matches, and what d
 | Export to InfluxDB2 or Prometheus | No | |
 | Scan by interface or subnet | Yes | Its own ARP sweep with configurable subnets. No `arp-scan`. |
 | Custom name, group and notes per host | Yes | |
-| Configurable scan interval | Partial | Every 5 minutes. |
+| Configurable scan interval | Yes | 1 to 60 minutes, 5 by default (*Settings → Network scanner*). |
 | Notifications through shoutrrr | Yes | Plus ntfy and a webhook. |
 | PostgreSQL as the database | No | SQLite. |
 | Built-in authentication | Yes | WatchYourLAN relies on an external SSO. |

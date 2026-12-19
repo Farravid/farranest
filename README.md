@@ -13,15 +13,17 @@ Uptime, machines, containers, updates and backups in one self-hosted place.</p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License: AGPL-3.0"></a>
 </p>
 
-<!-- TODO(phase 11): add docs/assets/screenshot.png (Overview, light and dark). -->
-![Farranest Overview](docs/assets/screenshot.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-dark.png">
+  <img src="docs/assets/screenshot-light.png" alt="Farranest Overview in demo mode: five items that need attention, the services waiting for approval, and 24 hours of uptime" width="1440">
+</picture>
 
 Farranest finds the services in your homelab, checks that they answer, tells you when one doesn't, and keeps an eye on your machines, containers, updates and backups. It runs as one small container with a SQLite database, sends no telemetry, and works without any AI.
 
 - **Finds your services.** Reads Docker, your Caddyfile, Caddy and Traefik labels, Nginx Proxy Manager and systemd units. You approve what it found.
 - **Alerts you can trust.** Checks retry before anything fires. Alerts go to ntfy, a signed webhook, or Telegram, Discord, Slack, email and more through shoutrrr.
 - **Machines and containers.** A small agent reports CPU, memory, disks, SMART, GPUs, containers and systemd units from each Linux machine.
-- **Updates with a way back.** Container updates go through a commit or in place, are verified afterwards and reverted if the service does not return.
+- **Updates with a way back.** Container updates go through a commit or pull request to your Gitea, Forgejo or GitHub repository, through the compose file on the host, or in place. They are verified afterwards and reverted if the service does not return.
 - **Backups you can see.** Restic and other backup jobs with their history, and a monitor on each.
 - **Optional AI.** A local model, an OpenAI-compatible server, the Anthropic API, or your own Claude Code binary. With none configured, nothing is sent anywhere.
 - **API and MCP** with scoped keys. Destructive actions wait for a person to approve them.
@@ -42,7 +44,7 @@ sudo chown 65532:65532 secrets/farranest_secret_key.txt
 docker compose up -d --build
 ```
 
-Open <http://127.0.0.1:8080> and create the admin account. The compose file publishes Farranest on loopback only; put a reverse proxy with HTTPS in front of it to reach it from other machines. Keep a copy of the key (a password manager is fine): stored secrets cannot be read without it. The container runs as user 65532 and reads the file through a bind mount, so that user must own it; `chown` plus `chmod 600` keeps every other user on the host out. After the `chown` you need `sudo` to read it yourself.
+Open <http://127.0.0.1:8080> on that host (from another computer, use an SSH tunnel: `ssh -L 8080:127.0.0.1:8080 <host>`) and create the admin account. The compose file publishes Farranest on loopback only; put a reverse proxy with HTTPS in front of it to reach it from other machines on your LAN or VPN. Keep a copy of the key (a password manager is fine): stored secrets cannot be read without it. The container runs as user 65532 and reads the file through a bind mount, so that user must own it; `chown` plus `chmod 600` keeps every other user on the host out. After the `chown` you need `sudo` to read it yourself.
 
 To look around first, run the demo, with simulated data and nothing leaving the container:
 
@@ -55,13 +57,31 @@ Proxy examples for Caddy, Traefik and Nginx Proxy Manager, and every setting, ar
 
 ## Add machines
 
-On the machine that runs Farranest:
+On the machine that runs Farranest, from the `farranest` folder:
 
 ```sh
 sudo sh deploy/agent/install.sh --local
 ```
 
-On any other Linux machine, open **Machines → Add machine** in Farranest. It gives you a one-time command with a token, which downloads `farranest-agent`, checks its SHA-256 and starts it as a systemd service. The agent answers a closed list of commands and cannot run anything else.
+The script downloads `farranest-agent` from the latest GitHub release, checks its SHA-256 and starts it as a systemd service; it pairs with the hub through a local socket, with no token. To use the agent built into your hub image instead (for example without internet access), copy it out and pass it with `--binary`:
+
+```sh
+docker compose cp farranest:/usr/local/share/farranest/agents/farranest-agent-linux-amd64 ./farranest-agent
+sudo sh deploy/agent/install.sh --local --binary ./farranest-agent
+```
+
+Use `linux-arm64` on an arm64 host. The machine appears under **Infrastructure → Machines**.
+
+On any other Linux machine, first set the address other machines use to reach Farranest (**Settings → Alerts → This server → Farranest address**, normally the HTTPS address of your reverse proxy). Then open **Infrastructure → Machines → Add machine**. It gives you a one-time command with a token that installs the agent the same way. The agent answers a closed list of commands; the only scripts it runs are the scheduled tasks you allow with `--tasks`. See [Install](https://farravid.github.io/farranest/install/#add-machines-with-the-agent).
+
+## How it fits together
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+  <img src="docs/assets/architecture-light.svg" alt="Farranest architecture: a browser or API client on your LAN or VPN reaches the hub through an HTTPS reverse proxy. The hub keeps its state in SQLite, reaches Docker only through socket proxies, receives reports from the local agent and the LAN scanner over Unix sockets and from agents on other machines over an encrypted WebSocket, and sends alerts, commits and optional AI prompts out.">
+</picture>
+
+The hub never mounts `docker.sock`: each Docker capability (read, start/stop/restart, prune, update in place) goes through its own socket proxy, and the in-place updater is off until you enable it. More in [Architecture](https://farravid.github.io/farranest/architecture/) and [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What it covers
 
@@ -83,7 +103,7 @@ Farranest does the main job of these tools, not every feature. Each page lists w
 
 ## Documentation
 
-<https://farravid.github.io/farranest/>: [install](https://farravid.github.io/farranest/install/), [configuration](https://farravid.github.io/farranest/configuration/), [notifications](https://farravid.github.io/farranest/notifications/), [AI](https://farravid.github.io/farranest/ai/), [backups](https://farravid.github.io/farranest/backups/), [API and MCP](https://farravid.github.io/farranest/mcp/). The architecture is in [ARCHITECTURE.md](ARCHITECTURE.md).
+<https://farravid.github.io/farranest/>: [install](https://farravid.github.io/farranest/install/), [configuration](https://farravid.github.io/farranest/configuration/), [notifications](https://farravid.github.io/farranest/notifications/), [AI](https://farravid.github.io/farranest/ai/), [backups](https://farravid.github.io/farranest/backups/), [API and MCP](https://farravid.github.io/farranest/mcp/), [security](https://farravid.github.io/farranest/security/). The architecture is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Contributing
 

@@ -7,7 +7,11 @@ description: Do not expose Farranest to the internet. The threat model in brief,
 Farranest can restart containers, apply updates and run scripts as root on your machines. It is designed for a trusted home network, behind HTTPS, reachable from your LAN or over a VPN such as WireGuard or Tailscale. Do not forward a port to it, and do not publish it through a public tunnel or a public reverse proxy route.
 :::
 
-Its login has argon2id passwords, TOTP, rate limiting and OIDC, and it is written with care. That is not enough to put a tool with this much reach on the open internet: one bug, or one leaked password, would be a way into your whole network. Keep it private.
+Its login has argon2id passwords, TOTP, rate limiting and OIDC, and it is written with care. That is not enough to put a tool with this much reach on the open internet: one bug, or one leaked password, would be a way into your whole network. Keep it private:
+
+- The example compose file publishes Farranest on `127.0.0.1:8080` only. Keep it that way and reach it through your reverse proxy.
+- Give the proxy route for Farranest a name that resolves only inside your network (for example under `home.arpa`), and do not port-forward the entry point it uses.
+- From outside your home, connect to your network over a VPN first.
 
 ## What it protects
 
@@ -50,9 +54,11 @@ Out of scope: an attacker with root on the host, a compromised OIDC provider or 
 - ntfy approval buttons approve without a login. Use a private topic with a token.
 - Anyone in the `farranest-agent` group on the hub's host can present itself as "this host" over the local socket. Keep the group empty.
 - `--tasks` lets Farranest run scripts as root on that machine. Enable it only where you want that.
+- The agent records which processes and containers on its machine connect to public internet addresses (address, port, protocol and owner, never content), so you can see what talks to the outside. The hub keeps this for 7 days and sends it nowhere.
+- The native agent has `CAP_SYS_PTRACE` to see which process listens on each port; the `ptrace` call itself is blocked by a system call filter. Remove the capability from the unit if you prefer to lose that link.
 - Claude Code runs as Farranest's user in the same container with your token in its environment, restricted by its flags and killed when the answer ends. Do not use a personal token to serve other people.
 
-The complete model, with each measure listed per feature, is in [`docs/threat-model.md`](https://github.com/Farravid/farranest/blob/main/docs/threat-model.md) in the repository. It is still written in Spanish.
+The complete model, with each measure listed per feature, is in [`docs/threat-model.md`](https://github.com/Farravid/farranest/blob/main/docs/threat-model.md) in the repository.
 
 ## Report a vulnerability
 

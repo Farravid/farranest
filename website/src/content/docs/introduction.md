@@ -7,14 +7,16 @@ Farranest is a self-hosted dashboard for a homelab. One container runs the hub; 
 
 ## What it does
 
-- **Home.** Every service, grouped, with its state. Services are discovered, not typed in.
-- **Uptime.** HTTP, TCP, ping, DNS, Docker, TLS certificate and push checks. Failures are confirmed with retries before an alert opens. Maintenance windows silence what you are working on.
-- **Machines.** CPU, load, memory, swap, disks and network, SMART health, temperatures, AMD and NVIDIA GPUs, containers with live logs, and systemd units, from the agent on each Linux machine.
-- **Network.** An ARP, ping, mDNS and NetBIOS scan of your LAN with vendor names from the MAC address, and an alert for a device you have not seen before.
-- **Updates.** Container image updates by digest, semver or tag pattern, with release notes and a risk estimate. They apply through a commit to your Gitea, Forgejo or GitHub repository, through the compose file on the host, or in place. Each one is verified afterwards and reverted if it fails.
-- **Tasks and backups.** Scripts that run on a schedule through systemd timers, restic repositories and plans, and a view of the backup jobs already running on your machines.
+The web UI has six sections: Overview, Monitors, Infrastructure, Containers & Updates, Automation and Settings.
+
+- **Overview.** Every service, grouped, with its state, what needs attention and what is waiting for your decision. Services are discovered, not typed in.
+- **Monitors.** HTTP, TCP, ping, DNS, Docker, TLS certificate and push checks, with incidents and maintenance windows. Failures are confirmed with retries before an alert opens. Maintenance windows silence what you are working on.
+- **Infrastructure.** *Machines*: CPU, load, memory, swap, disks and network, SMART health, temperatures, AMD and NVIDIA GPUs, and systemd units, from the agent on each Linux machine. *Network*: an ARP, ping, mDNS and NetBIOS scan of your LAN with vendor names from the MAC address, and an alert for a device you have not seen before.
+- **Containers & Updates.** Containers with live logs, start, stop and restart. Image updates by digest, semver or tag pattern, with release notes and a risk estimate. They apply through a commit or pull request to your Gitea, Forgejo or GitHub repository, through the compose file on the host, or in place. Each one is verified afterwards and reverted if it fails. *System packages* shows the operating system updates on each machine.
+- **Automation.** Scripts that run on a schedule through systemd timers; restic repositories and plans, and the backup jobs already running on your machines; the autopilot (*Pilot*), which starts paused and proposes what it would do until you let it act; and an *Activity* log.
 - **Alerts.** ntfy with approve and reject buttons, a signed webhook, and the services [shoutrrr](https://github.com/nicholas-fedor/shoutrrr) supports.
 - **API and MCP.** A documented REST API and an MCP server, with keys that carry only the permissions you give them. Anything destructive waits for a person to approve it.
+- **Import from Uptime Kuma.** Monitors, notification channels and maintenance windows from a Kuma 2 database. See [Migrate from Uptime Kuma](../migrate-uptime-kuma/).
 
 ## How it is put together
 
@@ -25,13 +27,13 @@ Farranest is a self-hosted dashboard for a homelab. One container runs the hub; 
 | `farranest-agent` | systemd service, or a container profile | Measures its machine and answers a fixed list of commands |
 | `farranest-scanner` | Container on the host network with `NET_RAW` only | Scans the LAN |
 
-The hub never mounts the Docker socket. It talks to Docker through proxies that allow only what each feature needs, and the proxies for acting on containers can be left out entirely (see [read-only mode](../configuration/#read-only-mode)).
+The hub never mounts the Docker socket. It talks to Docker through proxies that allow only what each feature needs, and the proxies for acting on containers can be left out entirely (see [read-only mode](../configuration/#read-only-mode)). The [Architecture](../architecture/) page has a diagram of how the parts connect.
 
 ## What it is not
 
 Farranest covers the core of several tools. It does not replace all of their features, and these pages say where each one stops. See [Compare](../compare/). If you need something that is missing, such as monitor types for databases and message queues, a public status page or Kubernetes support, keep using the tool built for it.
 
-It is also not a service for the internet. Its login and approval flow assume a trusted network. See [Security](../security/).
+It is also not a service for the internet. Run it on your LAN, reach it from outside only over a VPN, and put an HTTPS proxy in front. Its login and approval flow assume a trusted network. See [Security](../security/).
 
 ## Next
 

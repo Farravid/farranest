@@ -13,7 +13,7 @@ description: Farranest covers the core of Diun. What matches, and what does not.
 | Providers: Docker, Containerd, Kubernetes, Swarm, Nomad, Dockerfile, file | Partial | Docker only. |
 | Override the image's OS and architecture | No | |
 | Notifications: Gotify, mail, Slack, Telegram, Discord, Matrix, MQTT, AMQP, Pushover, Teams, Rocket.Chat, script, webhook | Partial | ntfy, webhook and shoutrrr services. No MQTT, AMQP or script. |
-| Healthchecks integration to watch the watcher | Partial | Farranest has a heartbeat URL, and its agents report through push checks. |
+| Healthchecks integration to watch the watcher | Partial | Farranest calls a heartbeat URL of your choice, so an external service notices if it stops. |
 | Registries with their own credentials | Partial | |
 
 ## What Farranest adds

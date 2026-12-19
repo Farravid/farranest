@@ -7,7 +7,9 @@ Farranest alerts only on confirmed failures. A check retries (three times by def
 
 Set channels under *Settings → Alerts*. Each has a test button.
 
-Notices are written in English. To get them in Spanish, set *Language of notices* under *Settings → Server*. The same setting decides the language of digests and AI answers that leave the web. The web itself follows each person's language choice.
+Notices are written in English. To get them in Spanish, set *Language of notices* under *Settings → Alerts → This server*. The same setting decides the language of summaries and AI answers that leave the web. The web itself follows each person's language choice.
+
+Alert links point to the *Farranest address* set in the same block, so set it before relying on them.
 
 ## ntfy
 
@@ -38,12 +40,12 @@ Approve and reject buttons only exist on ntfy. On the other channels, an approva
 
 ## Webhook for agents
 
-*Settings → Alerts → Webhook* takes the URL of your automation (n8n, Home Assistant, your own agent). Each alert arrives as `alert.opened` with the alert id, the service, the kind (`down`, `container_stopped`, `restart_loop`, `oom`, `push_missing`, `cert_expiring` and others), since when, the last checks, the last log lines and API links for more. When it resolves, `alert.resolved` arrives with the same `alertId`. If an attempt to fix it fails, `alert.escalated` arrives.
+*Settings → Alerts → Webhook* takes the URL of your automation (n8n, Home Assistant, your own agent). Each alert arrives as `alert.opened` with the alert id, the service, the kind (`down`, `container_stopped`, `restart_loop`, `oom`, `push_missing`, `cert_expiring` and others), since when, the last checks, the last log lines and API links for more. When it resolves, `alert.resolved` arrives with the same `alertId`. If an attempt to fix it fails, `alert.escalated` arrives. Other events include `approval.requested`, `update.failed`, `update.held`, `update.review`, `device.unknown`, `pilot.digest` and `notice`.
 
-The body is signed: check the `X-Farranest-Signature: sha256=...` header against the secret you set. Fields under `untrusted` come from your services (logs, names). An agent must not follow instructions that appear in them.
+The body is signed: check the `X-Farranest-Signature: sha256=...` header against the secret you set. `X-Farranest-Event-Id` stays the same across retries, so a receiver can drop duplicates. Fields under `untrusted` come from your services (logs, names). An agent must not follow instructions that appear in them.
 
 ## Summary and heartbeat
 
-- The autopilot sends a **summary** every day and every Monday at 08:00, if something happened: what changed, what Farranest did and what waits for you.
-- An optional **heartbeat** calls a URL you choose on an interval, so an external service such as Healthchecks can tell you if Farranest itself stops.
-- In air-gapped mode, webhook and heartbeat are cut off. ntfy keeps working.
+- The autopilot sends a **summary** every day and every Monday at 08:00, if something happened: what changed, what Farranest did and what waits for you. Change the days and the time under *Automation → Pilot*.
+- An optional **heartbeat** (*Settings → Alerts → Watch the watcher*) calls a URL you choose on an interval, so an external service such as Healthchecks can tell you if Farranest itself stops.
+- In air-gapped mode the heartbeat is cut off. ntfy, the webhook and shoutrrr channels keep working, because they are destinations you configured.

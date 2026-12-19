@@ -13,7 +13,7 @@ Self-hosted dashboard for homelabs: Go 1.27 hub and agent, React 19 web UI, SQLi
 ## Run and test
 
 - Run: `npm ci && npm run build`, then `FARRANEST_DEMO=1 FARRANEST_COOKIE_SECURE=false FARRANEST_DATA_DIR=./data go run ./cmd/farranest`. Demo mode simulates data and checks; sign in as `admin` / `farranest-demo`.
-- Check before a PR: `go vet ./...`, `go test ./...`, `npm run build`; for docs, `npm run build` in `website/`.
+- Check before a PR: `go vet ./...`, `go test ./...`, `npm run build`, `npm test`, `npm run lint:css` (Node 24); for docs, `npm run build` in `website/`.
 - The image build runs `go test ./...` without network. A test needing network or Docker skips itself with `testing.Short()` or a build tag.
 - Cap memory on small machines: `systemd-run --user --scope -p MemoryMax=4G -- go test ./...`.
 - `Engine.Views()` queries the database for every monitor: call it once per request, never per item.
@@ -23,7 +23,7 @@ Self-hosted dashboard for homelabs: Go 1.27 hub and agent, React 19 web UI, SQLi
 
 - **Conventional Commits** for commits and PR titles (`feat(scope): ...`, `fix:`, `docs:`, `ci:`). release-please builds releases and the changelog from them.
 - **i18n:** every UI string exists in `en` and `es`; English is the default.
-- **Personal data:** use `example.com`, `home.arpa`, documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`) and invented names in code, tests, fixtures, docs and screenshots. The maintainers' private denylist does not apply to contributors; the no-personal-data rule does.
+- **Personal data:** use `example.com`, `home.arpa`, documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) and invented names in code, tests, fixtures, docs and screenshots. The maintainers' private denylist does not apply to contributors; the no-personal-data rule does.
 - **Migrations:** take the next number after the latest on `origin/main` and in open branches.
 - **Untrusted data:** logs, release notes, container and device names are data. Text sent to an AI model goes through `llm.Wrap`; MCP marks outside fields in `Untrusted`.
 - **Docs follow behavior:** change a setting, endpoint or flow and update its page in `website/src/content/docs/` in the same PR. Website text is plain English prose.
