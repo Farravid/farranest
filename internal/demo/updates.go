@@ -94,6 +94,8 @@ func NewUpdatesWorld(now time.Time) *UpdatesWorld {
 			"vaultwarden/server":                         {{"1.34.2", 20 * day, ""}, {"1.34.3", 9 * day, ""}},
 			"lscr.io/linuxserver/sonarr":                 {{"4.0.16", 30 * day, ""}, {"4.0.17", 10 * day, ""}},
 			"ghcr.io/immich-app/immich-machine-learning": {{"v2.2.3", 30 * day, ""}},
+			// forgejo:13 follows its digest; 14 is out, past what 13 reaches.
+			"codeberg.org/forgejo/forgejo": {{"13", 20 * day, ""}, {"13.0.3", 20 * day, ""}, {"14", 6 * day, ""}, {"14.0.1", 6 * day, ""}},
 		}}
 }
 

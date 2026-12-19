@@ -48,6 +48,7 @@ type world struct {
 	breakLogs   []LogLine       // logs the container writes once recreated
 	noAccess    map[string]bool // repositories the registry says it doesn't have
 	tagCalls    []string
+	tagsErr     error // the tag list fails while manifests still resolve
 	logsErr     error // the logs can't be read (the socket proxy says 403)
 	changeErr   error // the git host fails the commit
 }
@@ -105,6 +106,9 @@ func (w *world) Tags(_ context.Context, ref upd.ImageRef) ([]string, error) {
 		return nil, &upd.RateLimitedError{Registry: "docker.io", RetryAfter: time.Now().Add(time.Hour)}
 	}
 	w.tagCalls = append(w.tagCalls, ref.Registry+"/"+ref.Repository)
+	if w.tagsErr != nil {
+		return nil, w.tagsErr
+	}
 	if w.noAccess[ref.Repository] {
 		return nil, &upd.NoAccessError{Registry: "docker.io", What: "tags", Status: 401}
 	}
@@ -405,6 +409,64 @@ func TestBeyondTheRuleShows(t *testing.T) {
 	run, err := m.Apply(ctx, "1:app", "2.0.0", Actor{Name: "sam", Kind: "user"}, true)
 	if err != nil || run.To.Tag != "2.0.0" {
 		t.Fatalf("apply: %+v %v", run, err)
+	}
+}
+
+// A tag followed by its digest still says when a version it never reaches
+// is out: v3 (WUD range ^v3$) shows v4.0.0, not v3.4.3, which v3 already
+// runs. A tag list the registry refuses leaves the digest check alone.
+func TestBeyondPastADigestTag(t *testing.T) {
+	w := newWorld()
+	add := func(repo string, tags ...string) {
+		w.tags[repo] = tags
+		for _, tag := range tags {
+			w.created[repo+":"+tag] = time.Now().Add(-30 * 24 * time.Hour)
+			w.digests[repo+":"+tag] = "sha256:" + tag + repo
+		}
+	}
+	add("acme/photos", "v3", "v3.4", "v3.4.3", "v4", "v4.0.0", "latest")
+	w.add(Target{ID: "1:photos", Name: "photos", Image: "ghcr.io/acme/photos:v3",
+		Labels: map[string]string{"wud.tag.include": "^v3$"}, Digests: []string{"ghcr.io/acme/photos@" + w.digests["acme/photos:v3"]}})
+	w.add(Target{ID: "1:web", Name: "web", Image: "acme/web:latest", Digests: []string{"docker.io/acme/web@" + w.digests["acme/web:latest"]}})
+	m, _ := setup(t, w, nil)
+	ctx := context.Background()
+	m.Check(ctx)
+	it, _, _ := m.Item(ctx, "1:photos")
+	if it.Strategy.Kind != "digest" || it.State != StUpToDate {
+		t.Fatalf("photos: %s %+v", it.State, it.Strategy)
+	}
+	if it.Beyond == nil || it.Beyond.Tag != "v4.0.0" || it.Beyond.Change != "major" || it.Beyond.Held != "" {
+		t.Fatalf("beyond: %+v", it.Beyond)
+	}
+	web, _, _ := m.Item(ctx, "1:web")
+	if web.State != StUpToDate || web.Beyond != nil {
+		t.Fatalf("web: %s %+v", web.State, web.Beyond)
+	}
+	for _, c := range w.tagCalls {
+		if c == "docker.io/acme/web" {
+			t.Fatal("the tags of a tag that is not a version were listed")
+		}
+	}
+
+	// The tag list fails: the digest is still checked, and the version
+	// already seen past it stays.
+	w.mu.Lock()
+	w.tagsErr = &upd.RateLimitedError{Registry: "ghcr.io", RetryAfter: time.Now().Add(time.Hour)}
+	w.digests["acme/photos:v3"] = "sha256:v3-rebuilt"
+	w.mu.Unlock()
+	m.Check(ctx)
+	it, _, _ = m.Item(ctx, "1:photos")
+	if it.Error != nil || it.Available == nil || it.Available.Change != "digest" {
+		t.Fatalf("digest check: %s %+v %v", it.State, it.Available, it.Error)
+	}
+	if it.Beyond == nil || it.Beyond.Tag != "v4.0.0" {
+		t.Fatalf("beyond kept: %+v", it.Beyond)
+	}
+	m2, _ := setup(t, w, nil)
+	m2.Check(ctx)
+	it, _, _ = m2.Item(ctx, "1:photos")
+	if it.Error != nil || it.Available == nil || it.Beyond != nil {
+		t.Fatalf("without a previous check: %s %+v %+v %v", it.State, it.Available, it.Beyond, it.Error)
 	}
 }
 

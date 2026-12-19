@@ -294,6 +294,18 @@ func TestNewest(t *testing.T) {
 		{"16.4-alpine", []string{"16.6-alpine", "17.0", "17.2-alpine"}, "17.2-alpine"},
 		{"1.2.3", []string{"1.2.3", "1.0.0"}, ""},
 		{"latest", []string{"1.0.0"}, ""},
+		// A tag with one or two numbers already moves to the releases under
+		// it: only what it does not reach is newer.
+		{"v3", []string{"latest", "v3", "v3.4", "v3.4.3", "v4", "v4.0.0", "v4.0.1-rc1"}, "v4.0.0"},
+		{"v3", []string{"v4.0.0", "v4"}, "v4.0.0"},
+		{"v3", []string{"v3", "v3.4", "v3.4.3"}, ""},
+		{"9", []string{"9", "9.1", "9.1.2", "10", "10.0.1"}, "10.0.1"},
+		{"3.4", []string{"3.4.7", "3.5", "3.5.0"}, "3.5.0"},
+		{"3.4", []string{"3.4", "3.4.7"}, ""},
+		{"16-alpine", []string{"16.6-alpine", "16.6"}, ""},
+		{"14-vectorchord0.4.3-pgvectors0.2.0", []string{"14.17-vectorchord0.4.3-pgvectors0.2.0"}, ""},
+		{"14-vectorchord0.4.3-pgvectors0.2.0", []string{"14.17-vectorchord0.4.3-pgvectors0.2.0", "14-vectorchord0.5.0-pgvectors0.2.0"}, "14-vectorchord0.5.0-pgvectors0.2.0"},
+		{"14-vectorchord0.4.3-pgvectors0.2.0", []string{"14-vectorchord0.5.0-pgvectors0.2.0", "15-vectorchord0.4.3-pgvectors0.2.0", "16-vectorchord0.5.3"}, "15-vectorchord0.4.3-pgvectors0.2.0"},
 	}
 	for _, c := range cases {
 		if got := Newest(upd.ImageRef{Tag: c.cur}, c.tags); got != c.want {

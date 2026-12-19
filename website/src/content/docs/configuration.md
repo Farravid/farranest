@@ -148,6 +148,8 @@ labels:
 
 Without labels Farranest picks a strategy from the tag: `latest` follows the digest, `v2.2.3` follows semver `^2.2.3`, a database's `16.4` follows patches only, and an image pinned by `@sha256:` is never touched. Labels from What's Up Docker (`wud.watch`, `wud.tag.include`, `wud.tag.transform`, `wud.trigger.include`) are read too, so a homelab coming from WUD keeps its settings.
 
+The newest version in the registry still shows on the container when its strategy does not offer it, as *outside the rule*, with a button to update to it by hand. This includes tags that follow a digest: an image on `v3` shows `v4.0.0` when it is released. A tag with one or two numbers already moves to the releases under it, so `v3` does not report `v3.4.3` and `3.4` does not report `3.4.7`. Tags that are not versions, such as `latest` or `stable`, have nothing to compare.
+
 A version is not applied on its own until it is 3 days old (*Minimum age*), and only inside a time window (03:00 to 06:00 every day by default). Majors apply on their own only when the AI has read the release notes and judged them safe; without AI they wait for you. Databases never go above a patch on their own. After each update Farranest watches the container, its monitors and its logs for 10 minutes and reverts if it does not come back. All of this is set under *Settings → Update policy*; updates themselves are under *Containers & Updates*.
 
 ### Where an update is applied
