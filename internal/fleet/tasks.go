@@ -80,16 +80,16 @@ func ValidateTask(d agentproto.TaskDef) error {
 		return bad("The script is over 256 KB")
 	}
 	if d.Replaces != "" && (!strings.HasSuffix(d.Replaces, ".service") || !taskUnit.MatchString(d.Replaces) || strings.HasPrefix(d.Replaces, "farranest-")) {
-		return bad(fmt.Sprintf("\"%s\" is not a hand-made .service unit", d.Replaces))
+		return bad(fmt.Sprintf("“%s” is not a hand-made .service unit", d.Replaces))
 	}
 	for _, u := range d.Requires {
 		if !taskUnit.MatchString(u) {
-			return bad(fmt.Sprintf("\"%s\" is not a unit name (.service, .mount, .target or .socket)", u))
+			return bad(fmt.Sprintf("“%s” is not a unit name (.service, .mount, .target or .socket)", u))
 		}
 	}
 	for _, p := range d.RequiresMounts {
 		if !validTaskPath(p) {
-			return bad(fmt.Sprintf("\"%s\" is not an absolute path for a mount (no spaces or percent signs)", p))
+			return bad(fmt.Sprintf("“%s” is not an absolute path for a mount (no spaces or percent signs)", p))
 		}
 	}
 	return nil
@@ -339,9 +339,9 @@ func (f *Fleet) UpdateTask(ctx context.Context, id int64, d agentproto.TaskDef, 
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
-	what := fmt.Sprintf("Changed the task \"%s\": version %d", d.Title, v)
+	what := fmt.Sprintf("Changed the task “%s”: version %d", d.Title, v)
 	if d.Script != old.def.Script {
-		what = fmt.Sprintf("Changed the task \"%s\" (the script too): version %d", d.Title, v)
+		what = fmt.Sprintf("Changed the task “%s” (the script too): version %d", d.Title, v)
 	}
 	f.Audit.Record(ctx, actor, "task.update", fmt.Sprintf("task:%d", id), what, nil)
 	f.SyncTasks(ctx, old.machine)
@@ -362,7 +362,7 @@ func (f *Fleet) DeleteTask(ctx context.Context, id int64, actor string) error {
 	if _, err := f.DB.ExecContext(ctx, `DELETE FROM tasks WHERE id=?`, id); err != nil {
 		return err
 	}
-	f.Audit.Record(ctx, actor, "task.delete", fmt.Sprintf("task:%d", id), fmt.Sprintf("Deleted the task \"%s\"", rows[0].def.Title), nil)
+	f.Audit.Record(ctx, actor, "task.delete", fmt.Sprintf("task:%d", id), fmt.Sprintf("Deleted the task “%s”", rows[0].def.Title), nil)
 	f.SyncTasks(ctx, rows[0].machine)
 	return nil
 }
@@ -400,10 +400,10 @@ func (f *Fleet) RunTask(ctx context.Context, id int64, actor string) error {
 	}
 	target := fmt.Sprintf("task:%d", id)
 	if _, err := p.Call(ctx, "jobs.run", agentproto.JobArgs{ID: "task:" + rows[0].def.Name}); err != nil {
-		f.Audit.Record(ctx, actor, "task.run", target, fmt.Sprintf("Failed to launch \"%s\": %v", rows[0].def.Title, err), nil)
+		f.Audit.Record(ctx, actor, "task.run", target, fmt.Sprintf("Failed to launch “%s”: %v", rows[0].def.Title, err), nil)
 		return err
 	}
-	f.Audit.Record(ctx, actor, "task.run", target, fmt.Sprintf("Launched \"%s\"", rows[0].def.Title), nil)
+	f.Audit.Record(ctx, actor, "task.run", target, fmt.Sprintf("Launched “%s”", rows[0].def.Title), nil)
 	return nil
 }
 

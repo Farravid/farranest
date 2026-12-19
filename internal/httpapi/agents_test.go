@@ -223,7 +223,7 @@ func TestAIConnections(t *testing.T) {
 		t.Fatalf("delete: %d %v", resp.StatusCode, out)
 	}
 	_, au := c.doList("GET", "/api/v1/audit")
-	if au[0]["action"] != "settings.ai" || au[0]["undoable"] != true || !strings.Contains(fmt.Sprint(au[0]["summary"]), `connection "Local" deleted`) {
+	if au[0]["action"] != "settings.ai" || au[0]["undoable"] != true || !strings.Contains(fmt.Sprint(au[0]["summary"]), `connection “Local” deleted`) {
 		t.Fatalf("audit: %v", au[0])
 	}
 }
@@ -277,7 +277,7 @@ func TestAgentsByKeyWaitsForApproval(t *testing.T) {
 		t.Fatalf("connection by key waits: %d %v", st, out)
 	}
 	_, ap := c.do("GET", fmt.Sprintf("/api/v1/approvals/%d", int64(out["approval"].(map[string]any)["id"].(float64))), nil, false)
-	if d := fmt.Sprint(ap["detail"]); !strings.Contains(d, `AI: default connection → "Claude" · opus`) {
+	if d := fmt.Sprint(ap["detail"]); !strings.Contains(d, `AI: default connection → “Claude” · opus`) {
 		t.Fatalf("detail: %v", d)
 	}
 	c.do("POST", fmt.Sprintf("/api/v1/approvals/%d/approve", int64(out["approval"].(map[string]any)["id"].(float64))), nil, true)

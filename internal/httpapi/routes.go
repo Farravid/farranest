@@ -154,9 +154,9 @@ func readBody(r *http.Request) []byte {
 func scopesMissing(scopes []string) string {
 	switch len(scopes) {
 	case 1:
-		return fmt.Sprintf("The \"%s\" permission is needed to do this", scopes[0])
+		return fmt.Sprintf("The “%s” permission is needed to do this", scopes[0])
 	case 2:
-		return fmt.Sprintf("The \"%s\" or \"%s\" permission is needed to do this", scopes[0], scopes[1])
+		return fmt.Sprintf("The “%s” or “%s” permission is needed to do this", scopes[0], scopes[1])
 	}
 	return fmt.Sprintf("One of these permissions is needed to do this: %s", strings.Join(scopes, ", "))
 }

@@ -302,9 +302,9 @@ func (f *Fleet) reviewObservation(o uptime.Observation, job int64, last *agentpr
 // reviewAudit and reviewObsMessage give each phase its own full sentence.
 func reviewAudit(phase, job, machine, verdict string) string {
 	if phase == "before" {
-		return fmt.Sprintf("Review before \"%s\" on %s: %s", job, machine, verdict)
+		return fmt.Sprintf("Review before “%s” on %s: %s", job, machine, verdict)
 	}
-	return fmt.Sprintf("Review after \"%s\" on %s: %s", job, machine, verdict)
+	return fmt.Sprintf("Review after “%s” on %s: %s", job, machine, verdict)
 }
 
 func reviewObsMessage(phase, text string) string {

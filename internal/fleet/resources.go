@@ -221,7 +221,7 @@ func (f *Fleet) incorporate(ctx context.Context, id int64, machine string, local
 	if len(items) == 0 {
 		return
 	}
-	title := fmt.Sprintf("Container \"%s\" watched", names[0])
+	title := fmt.Sprintf("Container “%s” watched", names[0])
 	var rid any = items[0].Ref
 	if len(items) > 1 {
 		title = fmt.Sprintf("%d containers watched on %s", len(items), machine)
@@ -543,21 +543,21 @@ func windowName(action, name string) string {
 func failedAction(action, name string, err error) string {
 	switch action {
 	case "start":
-		return fmt.Sprintf("Failed to start \"%s\": %v", name, err)
+		return fmt.Sprintf("Failed to start “%s”: %v", name, err)
 	case "stop":
-		return fmt.Sprintf("Failed to stop \"%s\": %v", name, err)
+		return fmt.Sprintf("Failed to stop “%s”: %v", name, err)
 	}
-	return fmt.Sprintf("Failed to restart \"%s\": %v", name, err)
+	return fmt.Sprintf("Failed to restart “%s”: %v", name, err)
 }
 
 func doneAction(action, name, result string) string {
 	switch action {
 	case "start":
-		return fmt.Sprintf("Started \"%s\": %s", name, result)
+		return fmt.Sprintf("Started “%s”: %s", name, result)
 	case "stop":
-		return fmt.Sprintf("Stopped \"%s\": %s", name, result)
+		return fmt.Sprintf("Stopped “%s”: %s", name, result)
 	}
-	return fmt.Sprintf("Restarted \"%s\": %s", name, result)
+	return fmt.Sprintf("Restarted “%s”: %s", name, result)
 }
 
 func (f *Fleet) closeStoppedWindows(ctx context.Context, name string) {

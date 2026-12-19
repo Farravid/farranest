@@ -1012,9 +1012,9 @@ func (m *Manager) SetPolicy(ctx context.Context, id string, in PolicyInput, acto
 	if err != nil {
 		return Item{}, err
 	}
-	summary := fmt.Sprintf("Update policy of \"%s\": %s", it.Name, in.Kind)
+	summary := fmt.Sprintf("Update policy of “%s”: %s", it.Name, in.Kind)
 	if in.Reset {
-		summary = fmt.Sprintf("Update policy of \"%s\": back to the inferred one", it.Name)
+		summary = fmt.Sprintf("Update policy of “%s”: back to the inferred one", it.Name)
 	}
 	m.audit(ctx, actor, "update.policy", "container:"+id, summary)
 	m.recheck(ctx, id)
@@ -1029,9 +1029,9 @@ func (m *Manager) Skip(ctx context.Context, id, tag, actor string) (Item, error)
 		return Item{}, ErrNotFound
 	}
 	m.DB.ExecContext(ctx, `INSERT INTO update_policies(container_id,skip_tag) VALUES(?,?) ON CONFLICT(container_id) DO UPDATE SET skip_tag=excluded.skip_tag`, id, tag)
-	what := fmt.Sprintf("Skips version %s of \"%s\"", tag, it.Name)
+	what := fmt.Sprintf("Skips version %s of “%s”", tag, it.Name)
 	if tag == "" {
-		what = fmt.Sprintf("Offers the skipped version of \"%s\" again", it.Name)
+		what = fmt.Sprintf("Offers the skipped version of “%s” again", it.Name)
 	}
 	m.audit(ctx, actor, "update.skip", "container:"+id, what)
 	m.recheck(ctx, id)

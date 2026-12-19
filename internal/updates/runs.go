@@ -484,12 +484,12 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 	if err != nil {
 		return Run{}, err
 	}
-	what := fmt.Sprintf("Updates \"%s\" from %s to %s (%s)", it.Name, it.CurrentTag, to.Tag, modeWord(mode))
+	what := fmt.Sprintf("Updates “%s” from %s to %s (%s)", it.Name, it.CurrentTag, to.Tag, modeWord(mode))
 	if fixID != 0 {
-		what = fmt.Sprintf("Updates \"%s\" to %s with the fix proposed by the AI (%s)", it.Name, to.Tag, map[bool]string{true: "in the host's compose file", false: "pull request in the git repository"}[mode == "compose"])
+		what = fmt.Sprintf("Updates “%s” to %s with the fix proposed by the AI (%s)", it.Name, to.Tag, map[bool]string{true: "in the host's compose file", false: "pull request in the git repository"}[mode == "compose"])
 	}
 	if revertOf != nil {
-		what = fmt.Sprintf("Rolls \"%s\" back to %s (%s)", it.Name, to.Tag, modeWord(mode))
+		what = fmt.Sprintf("Rolls “%s” back to %s (%s)", it.Name, to.Tag, modeWord(mode))
 	}
 	m.audit(ctx, actor.Name, "update.apply", fmt.Sprintf("update_run:%d", run.ID), what)
 	m.enqueue(run.ID)
@@ -1369,13 +1369,13 @@ func (x *exec) end(ctx context.Context) {
 		return
 	}
 	summary := map[string]string{
-		RSucceeded:    "Update of \"%s\" to %s succeeded",
-		RFailed:       "Update of \"%s\" to %s failed",
-		RReverted:     "Update of \"%s\" to %s was rolled back",
-		RRevertFailed: "Update of \"%s\" to %s failed and could not be rolled back",
+		RSucceeded:    "Update of “%s” to %s succeeded",
+		RFailed:       "Update of “%s” to %s failed",
+		RReverted:     "Update of “%s” to %s was rolled back",
+		RRevertFailed: "Update of “%s” to %s failed and could not be rolled back",
 	}[x.run.State]
 	if x.run.Superseded {
-		summary = "Update of \"%s\" to %s not applied: the tag already points to another image"
+		summary = "Update of “%s” to %s not applied: the tag already points to another image"
 	}
 	x.m.audit(ctx, "system", "update."+x.run.State, fmt.Sprintf("update_run:%d", x.run.ID), fmt.Sprintf(summary, x.it.Name, x.run.To.Tag))
 	if x.run.PilotID != 0 && x.m.Gate != nil {

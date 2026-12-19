@@ -77,7 +77,7 @@ func Infer(ref upd.ImageRef, labels map[string]string) upd.Strategy {
 	case ref.Digest != "":
 		s.Kind, s.Reason = "pinned", "The image is pinned by digest in the compose file: Farranest never touches it."
 	case IsFloating(ref.Tag):
-		s.Kind, s.Reason = "digest", fmt.Sprintf("The tag \"%s\" is reused for new versions: its digest is followed.", ref.Tag)
+		s.Kind, s.Reason = "digest", fmt.Sprintf("The tag “%s” is reused for new versions: its digest is followed.", ref.Tag)
 	default:
 		if v, ok := Parse(ref.Tag); ok && v.Parts >= 2 && v.Pre == "" {
 			core := coreString(v)
@@ -94,7 +94,7 @@ func Infer(ref upd.ImageRef, labels map[string]string) upd.Strategy {
 				}
 			}
 		} else {
-			s.Kind, s.Reason = "pinned", fmt.Sprintf("The tag \"%s\" does not follow a version format: it does not update by itself.", ref.Tag)
+			s.Kind, s.Reason = "pinned", fmt.Sprintf("The tag “%s” does not follow a version format: it does not update by itself.", ref.Tag)
 		}
 	}
 	applyWUD(&s, ref, labels)
@@ -129,7 +129,7 @@ func applyWUD(s *upd.Strategy, ref upd.ImageRef, labels map[string]string) {
 			if p == regexp.QuoteMeta(ref.Tag) {
 				// A range that is only the current tag: WUD followed its digest.
 				s.Kind, s.Constraint, s.Pattern = "digest", "", ""
-				what = fmt.Sprintf("the digest of \"%s\" is followed", ref.Tag)
+				what = fmt.Sprintf("the digest of “%s” is followed", ref.Tag)
 			} else {
 				s.Kind, s.Constraint = "pattern", ""
 				s.Pattern, what = openRange(p, ref)

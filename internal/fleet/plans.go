@@ -32,7 +32,7 @@ func validatePlan(p *agentproto.BackupPlan) error {
 		}
 		for _, x := range l {
 			if !cleanAbsPath(x) {
-				return bad(fmt.Sprintf("%s: \"%s\" is not an absolute path", what, x))
+				return bad(fmt.Sprintf("%s: “%s” is not an absolute path", what, x))
 			}
 		}
 		return nil

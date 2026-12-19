@@ -220,10 +220,10 @@ func (s *Server) verifyRemediation(ctx context.Context, id int64) {
 	s.Store.DB.QueryRowContext(ctx, `SELECT ended_at FROM incidents WHERE id=?`, incID).Scan(&ended)
 	if ended.Valid {
 		s.Store.DB.ExecContext(ctx, `UPDATE incident_remediations SET outcome='resolved' WHERE id=?`, id)
-		s.Audit.Record(ctx, "system", "remediation.resolved", fmt.Sprintf("incident:%d", incID), fmt.Sprintf("Resolved after \"%s\" by %s", action, actor), nil)
+		s.Audit.Record(ctx, "system", "remediation.resolved", fmt.Sprintf("incident:%d", incID), fmt.Sprintf("Resolved after “%s” by %s", action, actor), nil)
 	} else {
 		s.Store.DB.ExecContext(ctx, `UPDATE incident_remediations SET outcome='unresolved' WHERE id=?`, id)
-		s.escalate(ctx, incID, fmt.Sprintf("\"%s\" by %s did not resolve it", action, actor))
+		s.escalate(ctx, incID, fmt.Sprintf("“%s” by %s did not resolve it", action, actor))
 	}
 	s.Hub.Publish("incident", map[string]any{"id": incID})
 }

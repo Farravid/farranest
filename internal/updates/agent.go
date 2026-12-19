@@ -448,7 +448,7 @@ func (m *Manager) reviewDay(ctx context.Context) {
 		if verdict == "ok" {
 			x.forgetSnapshot(ctx)
 		}
-		m.audit(ctx, "system", "update.review", fmt.Sprintf("update_run:%d", run.ID), fmt.Sprintf("24 h review of \"%s\" on %s: %s", run.Name, run.To.Tag, verdict))
+		m.audit(ctx, "system", "update.review", fmt.Sprintf("update_run:%d", run.ID), fmt.Sprintf("24 h review of “%s” on %s: %s", run.Name, run.To.Tag, verdict))
 		if verdict != "ok" && m.Notify != nil {
 			sev, prio, title := notify.SeverityInfo, 3, fmt.Sprintf("To review: %s", run.Name)
 			if verdict == "broken" {

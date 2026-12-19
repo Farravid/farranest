@@ -41,7 +41,7 @@ func aiDestinations(set *settings.Service) []outbound.Destination {
 	var out []outbound.Destination
 	if base != "" {
 		seen[outbound.Host(base)] = true
-		out = append(out, outbound.Destination{ID: "ai", Destination: outbound.Host(base), Purpose: fmt.Sprintf("AI: connection \"%s\" (the default one)", def.Name),
+		out = append(out, outbound.Destination{ID: "ai", Destination: outbound.Host(base), Purpose: fmt.Sprintf("AI: connection “%s” (the default one)", def.Name),
 			Module: "ai", Optional: !outbound.IsLocal(urlHost(base)), Enabled: a.Enabled})
 	}
 	for _, c := range a.Conns {
@@ -51,7 +51,7 @@ func aiDestinations(set *settings.Service) []outbound.Destination {
 			continue
 		}
 		seen[host] = true
-		out = append(out, outbound.Destination{ID: "ai:" + host, Destination: host, Purpose: fmt.Sprintf("AI: connection \"%s\"", c.Name),
+		out = append(out, outbound.Destination{ID: "ai:" + host, Destination: host, Purpose: fmt.Sprintf("AI: connection “%s”", c.Name),
 			Module: "ai", Optional: !outbound.IsLocal(urlHost(dest)), Enabled: a.Enabled})
 	}
 	return out
@@ -70,9 +70,9 @@ func newVigilante(st *store.Store, doer caller.Doer, agents *agentes.Runner, pro
 		On: func() bool { e := agents.Endpoint(vigilante.Agent); return e.Enabled && e.Model != "" }}
 	pl.Defer = v.Defer
 	pl.Overridden = func(ctx context.Context, a *pilot.Action, kind, by string) {
-		summary := fmt.Sprintf("Undid \"%s\"", a.Title)
+		summary := fmt.Sprintf("Undid “%s”", a.Title)
 		if kind == "rejected" {
-			summary = fmt.Sprintf("Rejected \"%s\"", a.Title)
+			summary = fmt.Sprintf("Rejected “%s”", a.Title)
 		}
 		prof.CorrectAction(ctx, a.ID, "action_"+kind, by, summary, "/agents")
 	}

@@ -257,7 +257,7 @@ func (s *Server) servicesCreate(w http.ResponseWriter, r *http.Request, c *req) 
 			s.saveService(ctx, &row)
 		}
 	}
-	s.Audit.Record(ctx, c.actor(), "service.create", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service \"%s\" added", row.Name),
+	s.Audit.Record(ctx, c.actor(), "service.create", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service “%s” added", row.Name),
 		audit.NewUndo("service.remove", map[string]any{"id": id, "monitorId": row.MonitorID}))
 	s.Hub.Publish("services", map[string]int64{"id": id})
 	writeJSON(w, 201, row)
@@ -327,7 +327,7 @@ func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) 
 	if prev.Source != "manual" {
 		s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state='dismissed' WHERE source=? AND source_ref=?`, prev.Source, prev.SourceRef)
 	}
-	s.Audit.Record(ctx, c.actor(), "service.delete", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service \"%s\" removed", prev.Name), audit.NewUndo("service.restore", undo))
+	s.Audit.Record(ctx, c.actor(), "service.delete", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service “%s” removed", prev.Name), audit.NewUndo("service.restore", undo))
 	s.Hub.Publish("services", map[string]int64{"id": id})
 	w.WriteHeader(204)
 }
@@ -449,7 +449,7 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 		}
 		items = append(items, autoItem{Ref: ref, DiscoveredID: d.ID, ServiceID: row.ID, MonitorIDs: created})
 		names = append(names, d.Name)
-		s.Audit.Record(ctx, actor, "service.incorporate", fmt.Sprintf("service:%d", row.ID), fmt.Sprintf("\"%s\" added automatically from %s", d.Name, d.Source), nil)
+		s.Audit.Record(ctx, actor, "service.incorporate", fmt.Sprintf("service:%d", row.ID), fmt.Sprintf("“%s” added automatically from %s", d.Name, d.Source), nil)
 	}
 	if len(items) == 0 {
 		return
@@ -670,7 +670,7 @@ func (s *Server) FixDockerChecks(ctx context.Context) {
 			}
 			// The open incident was about the old target; the new one starts from scratch.
 			s.Store.DB.ExecContext(ctx, `UPDATE incidents SET ended_at=? WHERE monitor_id=? AND ended_at IS NULL`, time.Now().UnixMilli(), v.ID)
-			s.Audit.Record(ctx, "system", "monitor.update", target, fmt.Sprintf("Monitor \"%s\" fixed: from %s to %s (%s)", v.Name, v.Target, checkURL, why), nil)
+			s.Audit.Record(ctx, "system", "monitor.update", target, fmt.Sprintf("Monitor “%s” fixed: from %s to %s (%s)", v.Name, v.Target, checkURL, why), nil)
 			// The card linked to the same wrong port; follow the new link unless a person chose it.
 			if cu, err := url.Parse(cardURL); err == nil && cu.Port() == old.Port() && old.Hostname() != "localhost" && link != cardURL && !s.serviceEditedByPerson(ctx, *v.ServiceID) {
 				s.Store.DB.ExecContext(ctx, `UPDATE services SET url=? WHERE id=?`, link, *v.ServiceID)
@@ -695,7 +695,7 @@ func (s *Server) FixDockerChecks(ctx context.Context) {
 		if old.Hostname() != "localhost" {
 			reason = fmt.Sprintf("%s; the container's monitor watches it", why)
 		}
-		s.Audit.Record(ctx, "system", "monitor.archive", target, fmt.Sprintf("Monitor \"%s\" archived: %s", v.Name, reason), nil)
+		s.Audit.Record(ctx, "system", "monitor.archive", target, fmt.Sprintf("Monitor “%s” archived: %s", v.Name, reason), nil)
 	}
 }
 
@@ -723,7 +723,7 @@ func (s *Server) FixLoginChecks(ctx context.Context) {
 			continue
 		}
 		s.Audit.Record(ctx, "system", "service.update", fmt.Sprintf("service:%d", *v.ServiceID),
-			fmt.Sprintf("The card now follows \"%s\": \"%s\" only sees the login page, not whether the app responds", parent.Name, v.Name), nil)
+			fmt.Sprintf("The card now follows “%s”: “%s” only sees the login page, not whether the app responds", parent.Name, v.Name), nil)
 		s.Hub.Publish("services", map[string]int64{"id": *v.ServiceID})
 	}
 }
@@ -760,7 +760,7 @@ func (s *Server) discoveredDismiss(w http.ResponseWriter, r *http.Request, c *re
 		return
 	}
 	s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state='dismissed' WHERE id=?`, id)
-	s.Audit.Record(ctx, c.actor(), "discovered.dismiss", fmt.Sprintf("discovered:%d", id), fmt.Sprintf("\"%s\" dismissed; it will not be proposed again", d.Name),
+	s.Audit.Record(ctx, c.actor(), "discovered.dismiss", fmt.Sprintf("discovered:%d", id), fmt.Sprintf("“%s” dismissed; it will not be proposed again", d.Name),
 		audit.NewUndo("discovered.pending", map[string]int64{"id": id}))
 	s.Hub.Publish("discovered", map[string]int64{"id": id})
 	w.WriteHeader(204)
@@ -847,9 +847,9 @@ func (s *Server) serviceArchiveRoute(w http.ResponseWriter, r *http.Request, c *
 		return
 	}
 	if prev.Archived != archived {
-		action, summary, undo := "service.archive", fmt.Sprintf("Service \"%s\" archived (leaves Overview; its history is kept)", row.Name), "service.unarchive"
+		action, summary, undo := "service.archive", fmt.Sprintf("Service “%s” archived (leaves Overview; its history is kept)", row.Name), "service.unarchive"
 		if !archived {
-			action, summary, undo = "service.unarchive", fmt.Sprintf("Service \"%s\" unarchived", row.Name), "service.archive"
+			action, summary, undo = "service.unarchive", fmt.Sprintf("Service “%s” unarchived", row.Name), "service.archive"
 		}
 		s.Audit.Record(ctx, c.actor(), action, fmt.Sprintf("service:%d", id), summary, audit.NewUndo(undo, map[string]int64{"id": id}))
 	}

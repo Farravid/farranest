@@ -198,13 +198,13 @@ func init() {
 
 		// Demo: what the demo makes the server say. The demo's own data (names,
 		// descriptions, notes) is data like a person's and is not translated.
-		"API key \"%s\" created (%s)":                               "Clave de API «%s» creada (%s)",
-		"Maintenance window \"%s\" scheduled":                       "Ventana de mantenimiento «%s» programada",
-		"Maintenance window \"%s\" removed":                         "Ventana de mantenimiento «%s» quitada",
+		"API key “%s” created (%s)":                                 "Clave de API «%s» creada (%s)",
+		"Maintenance window “%s” scheduled":                         "Ventana de mantenimiento «%s» programada",
+		"Maintenance window “%s” removed":                           "Ventana de mantenimiento «%s» quitada",
 		"Admin account created":                                     "Cuenta de administración creada",
 		"Notifications: changes saved":                              "Avisos: cambios guardados",
-		"\"%s\" added from detected":                                "«%s» añadido desde detectados",
-		"Check \"%s\" edited":                                       "Comprobación «%s» editada",
+		"“%s” added from detected":                                  "«%s» añadido desde detectados",
+		"Check “%s” edited":                                         "Comprobación «%s» editada",
 		"this unit is not in units.restartable":                     "esta unidad no está en units.restartable",
 		"unknown unit":                                              "unidad desconocida",
 		"this machine does not report containers through the agent": "esta máquina no informa de contenedores por el agente",

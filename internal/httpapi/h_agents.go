@@ -146,9 +146,9 @@ func modelLabel(ai settings.AI, m *perfiles.Model) string {
 		name = c.Name
 	}
 	if m.Model != "" {
-		return fmt.Sprintf("\"%s\" · %s", name, m.Model)
+		return fmt.Sprintf("“%s” · %s", name, m.Model)
 	}
-	return fmt.Sprintf("\"%s\"", name)
+	return fmt.Sprintf("“%s”", name)
 }
 
 func sameModel(a, b *perfiles.Model) bool {
@@ -481,7 +481,7 @@ func agentChange(ai settings.AI, p perfiles.Profile, cur perfiles.Version, curAu
 		parts = append(parts, fmt.Sprintf("AI connection %s", modelLabel(ai, next.model)))
 	}
 	if next.autonomy != curAu {
-		parts = append(parts, fmt.Sprintf("autonomy \"%s\" (pilot policy of %s)", next.autonomy, strings.Join(p.Actions, ", ")))
+		parts = append(parts, fmt.Sprintf("autonomy “%s” (pilot policy of %s)", next.autonomy, strings.Join(p.Actions, ", ")))
 	}
 	if next.budget != cur.Budget {
 		parts = append(parts, fmt.Sprintf("budget %s", budgetLabel(next.budget)))
@@ -489,7 +489,7 @@ func agentChange(ai settings.AI, p perfiles.Profile, cur perfiles.Version, curAu
 	if len(parts) == 0 {
 		parts = append(parts, "no changes")
 	}
-	return fmt.Sprintf("agent \"%s\": %s", p.Title, joinChanges(parts))
+	return fmt.Sprintf("agent “%s”: %s", p.Title, joinChanges(parts))
 }
 
 func (s *Server) agentsUpdate(w http.ResponseWriter, r *http.Request, c *req) {
@@ -607,7 +607,7 @@ func (s *Server) setAgentAutonomy(ctx context.Context, c *req, p perfiles.Profil
 			return err
 		}
 		s.Audit.Record(ctx, c.actor(), "settings.pilot", "settings:pilot",
-			fmt.Sprintf("Autonomy of agent \"%s\": %s → %s (pilot policy of %s: %s)", p.Title, from, to, strings.Join(p.Actions, ", "), pol),
+			fmt.Sprintf("Autonomy of agent “%s”: %s → %s (pilot policy of %s: %s)", p.Title, from, to, strings.Join(p.Actions, ", "), pol),
 			audit.NewUndo("settings.restore", prev))
 		s.Hub.Publish("pilot", map[string]any{"settings": true})
 	}

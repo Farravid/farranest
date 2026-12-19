@@ -359,9 +359,9 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 		how = "this host's local socket"
 	}
 	f.Review.Added(ctx, "machine", nm.id, fmt.Sprintf("%s added", nm.name),
-		fmt.Sprintf("Registered using %s (%s). Default thresholds on; \"%s\" because it is %s.", how, nm.osVersion, powerWord(nm.power), chassisWord(nm.chassis, local)),
+		fmt.Sprintf("Registered using %s (%s). Default thresholds on; “%s” because it is %s.", how, nm.osVersion, powerWord(nm.power), chassisWord(nm.chassis, local)),
 		review.NewAction("machine.forget", map[string]any{"machineId": nm.id, "fingerprint": fp}))
-	f.Audit.Record(ctx, "system", "machine.add", fmt.Sprintf("machine:%d", nm.id), fmt.Sprintf("Machine \"%s\" added using %s", nm.name, how), nil)
+	f.Audit.Record(ctx, "system", "machine.add", fmt.Sprintf("machine:%d", nm.id), fmt.Sprintf("Machine “%s” added using %s", nm.name, how), nil)
 	return nm.id, agentproto.Status{State: "accepted", Machine: nm.id, Containers: !local}
 }
 
@@ -485,7 +485,7 @@ func (f *Fleet) renamed(ctx context.Context, id int64, old, name string) {
 		return
 	}
 	f.renameMonitors(ctx, id, old, name)
-	f.Audit.Record(ctx, "system", "machine.rename", fmt.Sprintf("machine:%d", id), fmt.Sprintf("Machine \"%s\" renamed to \"%s\", the name its agent reports", old, name), nil)
+	f.Audit.Record(ctx, "system", "machine.rename", fmt.Sprintf("machine:%d", id), fmt.Sprintf("Machine “%s” renamed to “%s”, the name its agent reports", old, name), nil)
 }
 
 func (f *Fleet) detach(ctx context.Context, id int64, p Peer) {
@@ -682,7 +682,7 @@ func (f *Fleet) Approve(ctx context.Context, id int64) error {
 	name := m.name
 	f.mu.Unlock()
 	f.ensureMonitor(ctx, id)
-	f.Audit.Record(ctx, "system", "machine.approve", fmt.Sprintf("machine:%d", id), fmt.Sprintf("Machine \"%s\" approved", name), nil)
+	f.Audit.Record(ctx, "system", "machine.approve", fmt.Sprintf("machine:%d", id), fmt.Sprintf("Machine “%s” approved", name), nil)
 	f.Hub.Publish("machine", map[string]any{"id": id})
 	return nil
 }
