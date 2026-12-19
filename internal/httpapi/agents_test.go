@@ -438,3 +438,58 @@ func TestPilotButtons(t *testing.T) {
 		t.Fatal("expired")
 	}
 }
+
+func TestStrictestPolicy(t *testing.T) {
+	both := []string{"services.classify", "devices.name"}
+	cases := []struct {
+		name     string
+		policies map[string]string
+		actions  []string
+		want     string
+	}{
+		{"no actions", nil, nil, ""},
+		{"default is auto", nil, both, "auto"},
+		{"one action sets it", map[string]string{"services.classify": "ask"}, both, "ask"},
+		{"strictest counts", map[string]string{"services.classify": "ask", "devices.name": "never"}, both, "never"},
+		{"other actions do not count", map[string]string{"runbooks.on_alert": "never"}, both, "auto"},
+	}
+	for _, c := range cases {
+		if got := strictestPolicy(settings.Pilot{Policies: c.policies}, c.actions); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// Every agent says what it settles on its own; the inventory's follows the
+// pilot's policy of its actions, the others don't carry one.
+func TestAgentsSayWhatTheyDecide(t *testing.T) {
+	c := newAgentsServer(t)
+	want := map[string]string{"watchdog": "restarts", "updates": "verdicts", "inventory": "applies", "diagrams": "diagrams", "assistant": "confirm"}
+	for id, kind := range want {
+		_, d := c.do("GET", "/api/v1/agents/"+id, nil, false)
+		dec, _ := d["decides"].(map[string]any)
+		if dec["kind"] != kind {
+			t.Fatalf("%s decides: %v", id, d["decides"])
+		}
+		if (id == "watchdog" || id == "inventory") != (dec["policy"] != nil) {
+			t.Fatalf("%s policy: %v", id, dec["policy"])
+		}
+	}
+	_, d := c.do("GET", "/api/v1/agents/inventory", nil, false)
+	if d["autonomy"] != nil {
+		t.Fatalf("the inventory's policy is not an autonomy to set: %v", d["autonomy"])
+	}
+	if _, err := c.srv.Settings.Update(context.Background(), func(a *settings.All) error {
+		if a.Pilot.Policies == nil {
+			a.Pilot.Policies = map[string]string{}
+		}
+		a.Pilot.Policies["devices.name"] = "never"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, d = c.do("GET", "/api/v1/agents/inventory", nil, false)
+	if dec := d["decides"].(map[string]any); dec["policy"] != "never" {
+		t.Fatalf("policy follows the pilot: %v", dec)
+	}
+}

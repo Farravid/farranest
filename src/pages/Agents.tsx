@@ -39,6 +39,16 @@ function modelCell(t: T, m: AgentModel) {
   return m.ownModel ? `${m.connectionName} · ${m.model}` : m.connectionName
 }
 
+/** «What it does on its own»: from the agent's own data and the pilot's policy, not from its name. */
+function doesCell(t: T, a: AgentSummary, braked: boolean) {
+  const d = a.decides
+  if (!d) return <span className="faint">{t('ag.card.never')}</span>
+  if (d.kind === 'restarts' && braked) return <span data-tone="degraded">{t('ag.card.braked')}</span>
+  if (d.kind === 'restarts' && d.policy) return t(`ag.card.${d.policy}`)
+  if (d.kind === 'applies' && d.policy) return t('ag.does.applies', { how: t(`ag.card.${d.policy}`).toLowerCase() })
+  return t(`ag.does.${d.kind}` as Key)
+}
+
 function AgentTr({ a, aiOn }: { a: AgentSummary; aiOn: boolean }) {
   const { t, fmt } = useI18n()
   const braked = !!a.acts?.brakedSince
@@ -56,15 +66,7 @@ function AgentTr({ a, aiOn }: { a: AgentSummary; aiOn: boolean }) {
         {a.purpose}
       </td>
       {aiOn && <td className="ax-nowrap ax-hide-sm">{modelCell(t, a.model)}</td>}
-      <td className="ax-nowrap">
-        {!a.autonomy ? (
-          <span className="faint">{t('ag.card.never')}</span>
-        ) : braked ? (
-          <span data-tone="degraded">{t('ag.card.braked')}</span>
-        ) : (
-          t(`ag.card.${a.autonomy}`)
-        )}
-      </td>
+      <td>{doesCell(t, a, braked)}</td>
       <td className="ax-activity ax-hide-sm" data-tone={errors ? 'down' : undefined}>
         {activityLine(t, fmt.rel, a.activity)}
       </td>
@@ -149,7 +151,7 @@ export function AgentsPage() {
                   <th>{t('ax.col.agent')}</th>
                   <th className="ax-hide-sm">{t('ax.col.purpose')}</th>
                   {aiOn && <th className="ax-hide-sm">{t('ag.conn')}</th>}
-                  <th>{t('ag.autonomy')}</th>
+                  <th>{t('ag.does')}</th>
                   <th className="ax-hide-sm">{t('ax.col.lately')}</th>
                 </tr>
               </thead>
