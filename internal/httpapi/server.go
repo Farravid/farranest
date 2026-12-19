@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/farravid/farranest/internal/diagrams"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"io"
 	"io/fs"
@@ -69,6 +70,8 @@ type Server struct {
 	// AI, through the AI gate (nil: the route answers that it can't).
 	TestAI func(ctx context.Context, c settings.AIConn) settings.AITest
 	Review *review.Store
+	// Map is the homelab map's diagrams; nil hides its routes.
+	Map *diagrams.Service
 	// Pilot is the autopilot's gate (phase 8): flows that act on their own
 	// ask it first. Nil: they act as before.
 	Pilot pilotgate.Gate

@@ -164,6 +164,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/fleet` | Hub side of machines: agents, metrics, thresholds, containers, units, SMART, jobs, packages, tasks, restic repos, update reviews. |
 | `internal/gitops` | Updates compose files in a git forge (commit, PR, PR merged by Farranest); `Forge` with GitHub and Gitea-compatible implementations. |
 | `internal/homelab` | Fact model of the homelab (internet → networks → machines → workloads → routes → devices) behind the MCP map tools. |
+| `internal/diagrams`, `internal/archify` | The homelab map's diagrams, built from the facts by rules or by the `diagrams` agent, and the client for the `farranest-archify` renderer container. |
 | `internal/hostcompose` | Updates third-party apps through the compose file on their machine, via its agent. |
 | `internal/hostscan` | Lists systemd services listening on TCP ports; runs as root from a host timer and writes a JSON file. |
 | `internal/httpapi` | JSON API, route registry and OpenAPI, middleware, SSE, approvals, remediation tracking, embedded UI. |
@@ -1099,6 +1100,7 @@ timeout and tools.
 |---|---|---|---|---|
 | `updates` | `risk`, `before`, `after`, `24h`, `fix`, `system-before`, `system-after` | `internal/ai`, `internal/updates`, `internal/fleet` | `get_update`, `container_logs`, `list_containers`, `homelab_changes`, `get_monitor`; system modes: `get_machine`, `machine_packages`, `get_job`, `job_logs` | nothing |
 | `inventory` | `pilot` | `internal/pilot` | `list_services`, `list_devices`, `list_containers`, `get_homelab_node` | nothing (suggests names, icons, groups) |
+| `diagrams` | `regenerate`, `repair`, `review` | `internal/diagrams` | nothing (no tools: it receives the facts and the diagrams in force in the prompt) | nothing (writes IR, which is validated and checked before it is kept) |
 | `assistant` | `chat` | `internal/chat` | the person's tools | with a confirmation card |
 | `watchdog` | `diagnosis` | `internal/vigilante` | incidents, monitors, logs, machines, metrics, containers, homelab facts, pilot actions, jobs | `run_runbook` (`restart`), `restart_unit`, `run_task` (a `remedy-*` task) |
 
@@ -1202,9 +1204,10 @@ model.
 
 ## Homelab facts
 
-The map UI was retired; the **fact model** (`internal/homelab`) remains behind
-the MCP tools `get_homelab_map`, `get_homelab_node` (with the blast radius) and
-`homelab_changes`, used by the updates and watchdog agents.
+The **fact model** (`internal/homelab`) is behind the MCP tools
+`get_homelab_map`, `get_homelab_node` (with the blast radius) and
+`homelab_changes`, used by the updates and watchdog agents, and behind the
+diagrams in [Homelab map diagrams](#homelab-map-diagrams).
 
 The graph goes from outside in: internet and router → networks (LAN, Docker
 networks, tailnet, VPN containers) → machines → containers and units → proxy
@@ -1223,6 +1226,57 @@ difference is stored as a change for 30 days. Fact dependencies (`depends_on`,
 Ids: `internet`, `router`, `lan:<cidr>`, `tailnet`, `net:<machine>:<net>`,
 `machine:<id>`, `ctr:<machine>:<name>`, `unit:<machine>:<unit>`,
 `route:<host>`, `dev:<mac>`, `svc:<id>`.
+
+## Homelab map diagrams
+
+*Infrastructure › Map* shows archify diagrams of the homelab, built only from
+the fact graph.
+
+| Where | What |
+|---|---|
+| `internal/diagrams` | `facts.go` reduces the graph to the facts the diagrams draw (no statuses, metrics or times; texts cleaned) and a fingerprint; `build.go` builds the rule-based specs (an overview and one diagram per machine with apps, at most 10, positions computed in code); `agent.go`, `validate.go` and `coverage.go` run and check the AI path; `affected.go` says which diagrams a change touches; `service.go` is the loop and the regeneration; `store.go` persists. |
+| `internal/archify` | Wire contract and client for the renderer container. |
+| `cmd/farranest-archify` | The container's server: `finalize`, captures, story page, reference, health, over a Unix socket. |
+| `internal/httpapi/h_map.go` | `GET /map`, `POST /map/regenerate` (`admin`), `POST /map/token`, and `GET /map/t/{token}/{file}`, which serves the pages. |
+| `internal/perfiles/diagrams*.md` | The agent's criteria and the contracts of its modes `regenerate`, `repair` and `review`. |
+| `cmd/farranest/map.go` | Wires the service into the hub. |
+
+**Flow.** The service reads the fact graph every minute. A change in the
+fingerprint that has been stable for 10 minutes (30 s in demo mode) makes it
+redraw the affected diagrams. Without a model, `build.go` produces the
+specs; the renderer finalizes them (archify validates, delivers and checks
+them in a browser) and they are stored with `by = rules`. With a model, the
+agent receives the specs and the diagrams in force and returns IR. The hub then
+runs finalize, up to two repairs from archify's diagnostics, a review of
+light and dark screenshots (images when the provider accepts them, archify's
+text signals otherwise), one placement round kept only if it adds no
+crossings, and the coverage check: every app of the facts visible in a node's
+`label`, `sublabel` or `tag`, with one more pass using the exact list. A result
+that fails any step is dropped and the diagrams in force stay. AI passes run
+automatically at most every 6 hours; "Regenerate now" bypasses that and takes a
+scope (changed, one, all) and instructions of up to 1500 characters.
+
+**Validation.** The IR is checked before it reaches the renderer: type, names,
+ids, placement, size, references and links only to existing diagrams, and only
+the diagrams the call made editable may change. Names and labels are untrusted:
+cleaned in `facts.go`, wrapped by `llm.Wrap` in the prompt, escaped by archify.
+
+**Container.** `farranest-archify` (compose profile `map`, Dockerfile target
+`archify`) carries Node, Chromium and archify pinned by version and sha256
+(`scripts/update-archify.sh`). It has no network, no capabilities, a read-only
+root and uid 65532, and listens on `FARRANEST_ARCHIFY_SOCKET` in a volume shared
+with the hub. The hub image has no Node. Without the container, `GET /map`
+reports it unavailable and the page explains how to start it.
+
+**Pages.** Served at `/api/v1/map/t/<token>/<name>.html` with a CSP of
+`sandbox allow-scripts allow-downloads` (no `allow-same-origin`),
+`default-src 'none'`, `connect-src 'none'` and `frame-ancestors 'self'`. The
+token is `auth.ScopedToken`: HMAC, 4 hours, bound to the session.
+
+**Storage.** Table `map_diagrams` (migration `0003_map_diagrams.sql`): per
+diagram its name, type, title, IR, page, story, stage, generation time, `by`
+(`rules` or `ai`), model and position. The facts of the last good generation
+and the last run (including tokens) are in `kv` under `map.state`.
 
 ## Autopilot
 

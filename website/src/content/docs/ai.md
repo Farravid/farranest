@@ -50,13 +50,14 @@ The assistant opens from its button in the top bar, or from the command palette 
 
 ## Agents
 
-Besides the assistant, three agents call the model at fixed moments. Each has editable criteria (the instructions it follows, with versions you can roll back), an optional monthly token budget for paid models, and a log of every call. They are under *Automation → Pilot*.
+Besides the assistant, four agents call the model at fixed moments. Each has editable criteria (the instructions it follows, with versions you can roll back), an optional monthly token budget for paid models, and a log of every call. They are under *Automation → Pilot*.
 
 | Agent | When it runs | What it may do |
 |---|---|---|
 | **Updates agent** | Before and after an update, a day later, and after a failure | Judge the risk, say whether to proceed, and propose a fix. It changes nothing by itself. |
 | **Inventory agent** | When the autopilot names and groups new things | Suggest names, icons and groups. |
 | **Watchdog** | When an alert opens | Read the incident, logs and metrics, and propose one reversible action (a restart or a remedy task). Whether that runs alone is the autopilot's policy, which starts at *ask*. |
+| **Diagrams agent** | When the homelab's facts have changed and stayed stable, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
 
 The agents read with their own narrow permissions and never delete anything. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
 

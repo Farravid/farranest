@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -91,6 +92,19 @@ func (p *claudeCode) Stream(ctx context.Context, r Request, onText func(string))
 			defer cancel()
 		}
 	}
+	m, err := p.run(ctx, r, onText)
+	var d *deniedError
+	if errors.As(err, &d) {
+		// With dontAsk, a model whose step the permissions refused (a
+		// command with cd or a pipe, say) can give up without an answer:
+		// once more, the same.
+		m, err = p.run(ctx, r, onText)
+	}
+	return m, err
+}
+
+// run is one run of the CLI.
+func (p *claudeCode) run(ctx context.Context, r Request, onText func(string)) (Msg, error) {
 	dir, err := os.MkdirTemp("", "farranest-claude-")
 	if err != nil {
 		return Msg{}, err
@@ -107,6 +121,13 @@ func (p *claudeCode) Stream(ctx context.Context, r Request, onText func(string))
 		"--no-session-persistence", "--disable-slash-commands"}
 	if r.System != "" {
 		args = append(args, "--system-prompt", r.System)
+	}
+	stdin := transcript(r.Messages)
+	if hasImages(r.Messages) {
+		// Text input has no room for images: the prompt goes as one user
+		// message of the CLI's stream-json, images first.
+		args = append(args, "--input-format", "stream-json")
+		stdin = claudeInput(r.Messages, stdin)
 	}
 	if len(r.Tools) > 0 {
 		st, err := startStub(r.Tools)
@@ -132,7 +153,7 @@ func (p *claudeCode) Stream(ctx context.Context, r Request, onText func(string))
 	cmd := exec.CommandContext(run, p.bin, args...)
 	cmd.Dir = work
 	cmd.Env = p.env(home, dir)
-	cmd.Stdin = strings.NewReader(transcript(r.Messages))
+	cmd.Stdin = strings.NewReader(stdin)
 	var stderr tail
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = 2 * time.Second
@@ -198,6 +219,46 @@ func (p *claudeCode) env(home, tmp string) []string {
 	return append(env, "NO_PROXY="+noProxy, "no_proxy="+noProxy)
 }
 
+// claudeInput is the stream-json line with the prompt and the images of
+// every message (the CLI gets the conversation as one message).
+func claudeInput(msgs []Msg, prompt string) string {
+	var content []map[string]any
+	for _, m := range msgs {
+		for _, im := range m.Images {
+			content = append(content, map[string]any{"type": "image", "source": map[string]any{
+				"type": "base64", "media_type": im.Mime, "data": base64.StdEncoding.EncodeToString(im.Data)}})
+		}
+	}
+	content = append(content, map[string]any{"type": "text", "text": prompt})
+	b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content},
+		"parent_tool_use_id": nil, "session_id": ""})
+	return string(b) + "\n"
+}
+
+// denial is one step the CLI's permissions refused.
+type denial struct {
+	Tool  string         `json:"tool_name"`
+	Input map[string]any `json:"tool_input"`
+}
+
+// deniedError: the run ended with refused steps and no answer.
+type deniedError struct{ denials []denial }
+
+func (e *deniedError) Error() string {
+	var parts []string
+	for _, d := range e.denials {
+		what := d.Tool
+		for _, k := range []string{"command", "file_path"} {
+			if v, ok := d.Input[k].(string); ok && v != "" {
+				what += " (" + clipText(v, 80) + ")"
+				break
+			}
+		}
+		parts = append(parts, what)
+	}
+	return "Claude Code gave no answer: its permissions refused " + clipText(strings.Join(parts, ", "), 300)
+}
+
 // readClaude reads the CLI's stream-json until the model's message ends
 // (done) or the run ends with its result.
 func readClaude(r io.Reader, s *anthropicStream) (done bool, err error) {
@@ -212,6 +273,7 @@ func readClaude(r io.Reader, s *anthropicStream) (done bool, err error) {
 			IsError bool            `json:"is_error"`
 			Result  string          `json:"result"`
 			Status  int             `json:"error_status"`
+			Denials []denial        `json:"permission_denials"`
 		}
 		if json.Unmarshal(sc.Bytes(), &ln) != nil {
 			continue
@@ -238,6 +300,9 @@ func readClaude(r io.Reader, s *anthropicStream) (done bool, err error) {
 				if isAuthError(ln.Result) {
 					return false, errBadToken
 				}
+				if len(ln.Denials) > 0 {
+					return false, &deniedError{ln.Denials}
+				}
 				why := ln.Result
 				if why == "" {
 					why = ln.Subtype
@@ -246,6 +311,10 @@ func readClaude(r io.Reader, s *anthropicStream) (done bool, err error) {
 			}
 			if s.text.Len() == 0 && len(s.order) == 0 {
 				s.write(ln.Result)
+			}
+			// Refused steps only matter when they left nothing to use.
+			if m := s.msg(); len(ln.Denials) > 0 && strings.TrimSpace(m.Text) == "" && len(m.Calls) == 0 {
+				return false, &deniedError{ln.Denials}
 			}
 			return true, nil
 		}

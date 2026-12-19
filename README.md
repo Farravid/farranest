@@ -105,7 +105,7 @@ Farranest does the main job of these tools, not every feature. Each page lists w
 
 ## Documentation
 
-<https://farravid.github.io/farranest/>: [install](https://farravid.github.io/farranest/install/), [configuration](https://farravid.github.io/farranest/configuration/), [notifications](https://farravid.github.io/farranest/notifications/), [AI](https://farravid.github.io/farranest/ai/), [backups](https://farravid.github.io/farranest/backups/), [API and MCP](https://farravid.github.io/farranest/mcp/), [security](https://farravid.github.io/farranest/security/). The architecture is in [ARCHITECTURE.md](ARCHITECTURE.md).
+<https://farravid.github.io/farranest/>: [install](https://farravid.github.io/farranest/install/), [configuration](https://farravid.github.io/farranest/configuration/), [notifications](https://farravid.github.io/farranest/notifications/), [AI](https://farravid.github.io/farranest/ai/), [homelab map](https://farravid.github.io/farranest/homelab-map/), [backups](https://farravid.github.io/farranest/backups/), [API and MCP](https://farravid.github.io/farranest/mcp/), [security](https://farravid.github.io/farranest/security/). The architecture is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Contributing
 

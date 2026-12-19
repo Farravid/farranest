@@ -32,6 +32,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/pilotgate"
 )
 
@@ -220,6 +221,23 @@ var All = []Profile{
 					"list_containers", "homelab_changes", "get_homelab_node", "list_pilot_actions", "get_job", "job_logs"},
 				Effects: []string{"run_runbook", "restart_unit", "run_task"}},
 		}}),
+	profile(Profile{ID: "diagrams", Title: "Diagrams agent",
+		Purpose: "Keeps the homelab map's diagrams clear and true when the homelab changes.",
+		Tools:   noTools + " It never acts on the homelab: what it writes is a diagram, which Farranest validates with archify and checks against the facts before keeping it.",
+		Modes: []Mode{
+			{ID: "regenerate", Title: "Regenerate",
+				When:      "When the homelab's facts change (after they have been stable for a while, at most every few hours) or when a person asks for it in Infrastructure › Map.",
+				Output:    "The archify IR of the diagrams it changes or adds, and those it deletes. Farranest keeps them only if archify passes them and every app of the facts is visible in some diagram.",
+				MaxTokens: 32000, Timeout: 15 * time.Minute},
+			{ID: "repair", Title: "Repair",
+				When:      "When archify refuses a diagram the agent delivered (at most twice per diagram).",
+				Output:    "The same diagram with what archify reported fixed.",
+				MaxTokens: 16000, Timeout: 8 * time.Minute},
+			{ID: "review", Title: "Visual review",
+				When:      "After a diagram passes archify: it looks at the screenshots, in light and dark theme.",
+				Output:    "\"ok\", or one round of new positions; Farranest keeps it only if archify passes it again.",
+				MaxTokens: 16000, Timeout: 8 * time.Minute},
+		}}),
 }
 
 // Read tools of the updates agent: the version's facts, the container's log
@@ -304,6 +322,9 @@ var ErrOff = errors.New("The AI is off")
 type Call struct {
 	Agent, Mode string
 	User        string
+	// Images go with User to a mode without tools (screenshots to review);
+	// a model that does not take them reviews the text alone.
+	Images []llm.Image
 	// Subject (for a person: "immich 2.3 → 2.4") and Link (a route of the
 	// web, "" when there is no object) go to the activity. Ref names the
 	// object so a later correction finds this call ("update:<id>@<tag>").
@@ -340,6 +361,8 @@ type Call struct {
 // became of the action it asked for (Action "" when none).
 type Reply struct {
 	Text, Model string
+	// Tokens the call spent (in and out), as the activity records them.
+	Tokens int
 	// Action is Farranest's words for it: "restart gluetun: done", "... waits
 	// for a person", "... no: already tried once".
 	Action   string

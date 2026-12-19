@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +21,7 @@ func (o *openAI) messages(r Request) []map[string]any {
 	for _, m := range r.Messages {
 		switch m.Role {
 		case "user":
-			out = append(out, map[string]any{"role": "user", "content": m.Text})
+			out = append(out, map[string]any{"role": "user", "content": openAIContent(m)})
 		case "assistant":
 			if m.Text == "" && len(m.Calls) == 0 {
 				continue
@@ -44,6 +45,20 @@ func (o *openAI) messages(r Request) []map[string]any {
 		}
 	}
 	return out
+}
+
+// openAIContent is a plain string without images: some local servers
+// don't take the array of parts.
+func openAIContent(m Msg) any {
+	if len(m.Images) == 0 {
+		return m.Text
+	}
+	var parts []map[string]any
+	for _, im := range m.Images {
+		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{
+			"url": "data:" + im.Mime + ";base64," + base64.StdEncoding.EncodeToString(im.Data)}})
+	}
+	return append(parts, map[string]any{"type": "text", "text": m.Text})
 }
 
 func (o *openAI) Stream(ctx context.Context, r Request, onText func(string)) (Msg, error) {
@@ -72,7 +87,7 @@ func (o *openAI) Stream(ctx context.Context, r Request, onText func(string)) (Ms
 	}
 	resp, err := postStream(ctx, o.c, base+"/chat/completions", h, body)
 	if err != nil {
-		return Msg{}, err
+		return Msg{}, imageRefusal(err, r)
 	}
 	defer resp.Body.Close()
 	return parseOpenAI(resp.Body, onText)

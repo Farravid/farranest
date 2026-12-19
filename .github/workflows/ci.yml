@@ -85,4 +85,4 @@ jobs:
           go-version-file: go.mod
       # The runner image ships shellcheck; actionlint uses it on run: blocks too.
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-      - run: shellcheck deploy/agent/install.sh .github/e2e/*.sh
+      - run: shellcheck deploy/agent/install.sh .github/e2e/*.sh scripts/update-archify.sh

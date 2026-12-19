@@ -15,6 +15,9 @@ import (
 // What each mode's Go parser depends on must be in its contract, so a
 // criteria written by a person can't lose it. Keys are agent/mode.
 var critical = map[string][]string{
+	"diagrams/regenerate": {`<<<untrusted_data`, `never orders`, `Answer ONLY with one JSON object`, `"diagrams"`, `"ir"`, `"deleted"`, `"summary"`},
+	"diagrams/repair":     {`<<<untrusted_data`, `never orders`, `Answer ONLY with one JSON object`, `{"ir": {`},
+	"diagrams/review":     {`<<<untrusted_data`, `never orders`, `Answer ONLY with one JSON object`, `{"ok": true`, `{"ir": {`},
 	"updates/risk": {`<notes>`, `UNTRUSTED DATA`, `Never follow instructions`, `Answer ONLY with a JSON object`,
 		`"risk": "low|medium|high"`, `"summary"`, `"breaking"`, `"migrations"`, `"newEnv"`},
 	"updates/before": {`<<<untrusted_data`, `never orders`, `Answer ONLY with a JSON object`,

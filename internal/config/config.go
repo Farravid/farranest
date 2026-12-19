@@ -30,6 +30,9 @@ type Config struct {
 	AgentSocket string
 	// ScannerSocket is where farranest-scanner connects (phase 4).
 	ScannerSocket string
+	// ArchifySocket is where the optional farranest-archify container
+	// listens: it renders the homelab map's diagrams.
+	ArchifySocket string
 	// AgentDist holds the agent binaries the hub offers for download
 	// (farranest-agent-linux-amd64, farranest-agent-linux-arm64).
 	AgentDist string
@@ -74,11 +77,11 @@ func boolean(v string, def bool) bool {
 }
 
 func Load() (*Config, error) {
-	c := &Config{Addr: "127.0.0.1:8080", DataDir: "/data", DockerHost: "tcp://socket-proxy:2375", DockerOpsHost: "tcp://socket-proxy-ops:2375", DockerPruneHost: "tcp://socket-proxy-prune:2375", DockerUpdaterHost: "tcp://socket-proxy-updater:2375", AgentSocket: "/run/farranest/agent.sock", ScannerSocket: "/run/farranest-scanner/scanner.sock", AgentDist: "/usr/local/share/farranest/agents", CookieSecure: true}
+	c := &Config{Addr: "127.0.0.1:8080", DataDir: "/data", DockerHost: "tcp://socket-proxy:2375", DockerOpsHost: "tcp://socket-proxy-ops:2375", DockerPruneHost: "tcp://socket-proxy-prune:2375", DockerUpdaterHost: "tcp://socket-proxy-updater:2375", AgentSocket: "/run/farranest/agent.sock", ScannerSocket: "/run/farranest-scanner/scanner.sock", ArchifySocket: "/run/farranest-archify/archify.sock", AgentDist: "/usr/local/share/farranest/agents", CookieSecure: true}
 	vals := map[string]*string{}
 	set := map[string]bool{}
 	for _, n := range []string{"FARRANEST_ADDR", "FARRANEST_DATA_DIR", "FARRANEST_SECRET_KEY", "FARRANEST_DEMO", "FARRANEST_DOCKER_HOST", "FARRANEST_COOKIE_SECURE", "FARRANEST_TRUSTED_PROXIES", "FARRANEST_LOG_LEVEL",
-		"FARRANEST_DOCKER_OPS_HOST", "FARRANEST_DOCKER_UPDATER_HOST", "FARRANEST_DOCKER_PRUNE_HOST", "FARRANEST_AGENT_SOCKET", "FARRANEST_SCANNER_SOCKET", "FARRANEST_AGENT_DIST",
+		"FARRANEST_DOCKER_OPS_HOST", "FARRANEST_DOCKER_UPDATER_HOST", "FARRANEST_DOCKER_PRUNE_HOST", "FARRANEST_AGENT_SOCKET", "FARRANEST_SCANNER_SOCKET", "FARRANEST_ARCHIFY_SOCKET", "FARRANEST_AGENT_DIST",
 		"FARRANEST_UPDATES_AUTO", "FARRANEST_READ_ONLY"} {
 		v, ok, err := get(n)
 		if err != nil {
@@ -111,6 +114,9 @@ func Load() (*Config, error) {
 	}
 	if v := *vals["FARRANEST_SCANNER_SOCKET"]; v != "" {
 		c.ScannerSocket = v
+	}
+	if v := *vals["FARRANEST_ARCHIFY_SOCKET"]; v != "" {
+		c.ArchifySocket = v
 	}
 	if v := *vals["FARRANEST_AGENT_DIST"]; v != "" {
 		c.AgentDist = v

@@ -36,6 +36,7 @@ export const SECTIONS: Section[] = [
     views: [
       { to: '/infrastructure/machines', key: 'sub.infra.machines' },
       { to: '/infrastructure/network', key: 'sub.infra.network' },
+      { to: '/infrastructure/map', key: 'sub.infra.map' },
     ],
   },
   {

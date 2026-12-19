@@ -64,3 +64,14 @@ func fit(text string) string {
 	}
 	return string(r) + "\n… (cut)"
 }
+
+// WrapWhole is Wrap without the length cut, for data the model must read
+// whole to do its job (a diagram's IR, the facts it draws): cutting it would
+// make the model drop what it did not see.
+func WrapWhole(origin, text string) string {
+	var buf bytes.Buffer
+	if json.Compact(&buf, []byte(text)) == nil {
+		text = buf.String()
+	}
+	return `<<<untrusted_data origin="` + origin + `">>>` + "\n" + stripMarkers(text) + "\n<<<end>>>"
+}

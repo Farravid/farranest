@@ -37,6 +37,7 @@ import type {
   DeviceIp,
   NetworkSettings,
   ScannerStatus,
+  MapState,
   Approval,
   AuditEntry,
   McpTool,
@@ -1561,6 +1562,10 @@ PATCH /api/v1/devices/{mac}|red|admin|Nombre, grupo, notas, conocido, silenciado
 DELETE /api/v1/devices/{mac}|red|destructive|Olvidar un dispositivo (con clave: aprobación)
 GET /api/v1/network/scanner|red|read|Estado de farranest-scanner
 POST /api/v1/network/scan|red|admin|Barrer ahora
+GET /api/v1/map|mapa|read|Los diagramas del mapa, si hay contenedor archify e IA, y la última generación
+POST /api/v1/map/regenerate|mapa|admin|Redibujar el mapa: lo que ha cambiado, un diagrama o todos
+POST /api/v1/map/token|mapa|read|Token corto para cargar las páginas de los diagramas
+GET /api/v1/map/t/{token}/{file}|mapa||La página de un diagrama o su historia
 GET /api/v1/settings/network|red|read|Ajustes de red
 PUT /api/v1/settings/network|red|admin|Cambiar subredes, intervalo y avisos
 GET /api/v1/widgets/devices|red|read|Resumen de dispositivos para Inicio
@@ -1879,6 +1884,30 @@ on('POST', '/network/scan', () => {
     emit('scanner', {})
   }, 3000)
   return {}
+})
+// The homelab map: two diagrams drawn by rules. The pages themselves need the hub, so the page shows a placeholder.
+let mapRunning = false
+const mapState = (): MapState => ({
+  diagrams: [
+    { name: 'overview', type: 'architecture', title: 'Vista general del homelab', generatedAt: iso(now() - 3 * HOUR), by: 'rules', story: true },
+    { name: 'machine-atlas', type: 'architecture', title: 'atlas: qué corre en ella', generatedAt: iso(now() - 3 * HOUR), by: 'rules', story: false },
+  ],
+  renderer: { available: true, version: '0.9.0' },
+  ai: false,
+  running: mapRunning,
+  pending: false,
+  lang: 'es',
+  last: { at: iso(now() - 3 * HOUR), scope: 'auto', by: 'rules', tokens: 0, durationMs: 1840, affected: ['overview', 'machine-atlas'], redone: ['overview', 'machine-atlas'] },
+  maxInstructions: 1500,
+})
+on('GET', '/map', () => mapState())
+on('POST', '/map/token', () => ({ token: 'preview', expiresAt: iso(now() + 4 * HOUR) }))
+on('POST', '/map/regenerate', (_m, b) => {
+  if (b.instructions) fail(409, 'no_ai', 'Las instrucciones necesitan que el agente de diagramas tenga un modelo (Automatización › Piloto)')
+  if ((b.scope ?? 'changed') === 'changed') return { started: false, message: 'Nada ha cambiado desde el último dibujo' }
+  mapRunning = true
+  setTimeout(() => (mapRunning = false), 6000)
+  return { started: true }
 })
 on('GET', '/settings/network', () => netSettings)
 on('PUT', '/settings/network', (_m, b) => {

@@ -37,6 +37,8 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/farranest-agent ./cmd/farranest-agent \
  && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/farranest-scanner ./cmd/farranest-scanner \
+ && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/farranest-archify ./cmd/farranest-archify \
  && mkdir -p /out/data /out/agent-state /out/agents \
  && for t in linux/amd64 linux/arm64; do \
       os=${t%/*}; arch=${t#*/}; \
@@ -60,6 +62,36 @@ CMD ["run"]
 FROM gcr.io/distroless/static:latest AS scanner
 COPY --from=build /out/farranest-scanner /usr/local/bin/farranest-scanner
 ENTRYPOINT ["/usr/local/bin/farranest-scanner"]
+
+# archify (Apache-2.0, third_party/archify), pinned by tag and checksum.
+# scripts/update-archify.sh moves both. Plain JavaScript with no runtime
+# npm dependencies: the archify/ folder of the release tarball is all it needs.
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS archify-src
+ARG ARCHIFY_VERSION=3.4.0
+ARG ARCHIFY_SHA256=ba02e3731781ee03da70030ace91ef6da70821ca65b249d4375802a062662f80
+ADD https://codeload.github.com/tt-a1i/archify/tar.gz/refs/tags/v${ARCHIFY_VERSION} /archify.tgz
+RUN echo "${ARCHIFY_SHA256}  /archify.tgz" | sha256sum -c - \
+ && mkdir /opt/archify \
+ && tar -xzf /archify.tgz -C /opt/archify --strip-components=2 "archify-${ARCHIFY_VERSION}/archify"
+
+# farranest-archify (compose profile "map"): renders the homelab map's
+# diagrams with archify and Chromium for the hub, over a socket. No network.
+FROM node:24-bookworm-slim AS archify
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium fonts-liberation \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=archify-src --chown=0:0 --chmod=a=rX /opt/archify /opt/archify
+COPY --from=build /out/farranest-archify /usr/local/bin/farranest-archify
+# Chromium cannot use its own sandbox as non-root with no-new-privileges; the
+# container (no network, read-only, no capabilities) is the boundary instead.
+ENV ARCHIFY_DIR=/opt/archify \
+    ARCHIFY_CHROME=/usr/bin/chromium \
+    ARCHIFY_CHROME_NO_SANDBOX=1 \
+    ARCHIFY_UPDATE_CHECK_DISABLED=1 \
+    ARCHIFY_UPDATE_NOTICE_DISABLED=1
+USER 65532:65532
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/farranest-archify", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/farranest-archify"]
 
 FROM gcr.io/distroless/base-debian12:nonroot AS hub
 COPY --from=build /out/farranest /usr/local/bin/farranest

@@ -1,4 +1,4 @@
-# Multi-arch images (hub, agent, scanner) on native runners, no QEMU: each
+# Multi-arch images (hub, agent, scanner, archify) on native runners, no QEMU: each
 # arch pushes by digest, then one job joins them into a manifest list and
 # signs it with cosign (keyless).
 #   push to main  -> :edge, :sha-<short>
@@ -10,7 +10,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths: [Dockerfile, .dockerignore, go.mod, go.sum, package-lock.json, .github/workflows/images.yml]
+    paths: [Dockerfile, .dockerignore, go.mod, go.sum, package-lock.json, .github/workflows/images.yml, cmd/farranest-archify/**, internal/archify/**]
   workflow_call:
     inputs:
       version:
@@ -49,7 +49,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Three targets of one Dockerfile in one job: they share the build stage.
+      # Four targets of one Dockerfile in one job: they share the build stage.
       - id: hub
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -78,14 +78,24 @@ jobs:
           build-args: VERSION=${{ env.VERSION }}
           outputs: type=image,name=ghcr.io/farravid/farranest-scanner,push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
           cache-from: type=gha,scope=${{ matrix.arch }}
+      - id: archify
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: archify
+          platforms: linux/${{ matrix.arch }}
+          build-args: VERSION=${{ env.VERSION }}
+          outputs: type=image,name=ghcr.io/farravid/farranest-archify,push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
       - if: env.PUSH == 'true'
         env:
           HUB: ${{ steps.hub.outputs.digest }}
           AGENT: ${{ steps.agent.outputs.digest }}
           SCANNER: ${{ steps.scanner.outputs.digest }}
+          ARCHIFY: ${{ steps.archify.outputs.digest }}
         run: |
-          mkdir -p digests/farranest digests/farranest-agent digests/farranest-scanner
-          touch "digests/farranest/${HUB#sha256:}" "digests/farranest-agent/${AGENT#sha256:}" "digests/farranest-scanner/${SCANNER#sha256:}"
+          mkdir -p digests/farranest digests/farranest-agent digests/farranest-scanner digests/farranest-archify
+          touch "digests/farranest/${HUB#sha256:}" "digests/farranest-agent/${AGENT#sha256:}" "digests/farranest-scanner/${SCANNER#sha256:}" "digests/farranest-archify/${ARCHIFY#sha256:}"
       - if: env.PUSH == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -123,7 +133,7 @@ jobs:
           else
             tags=(edge "sha-${SHA:0:7}")
           fi
-          for image in farranest farranest-agent farranest-scanner; do
+          for image in farranest farranest-agent farranest-scanner farranest-archify; do
             repo="ghcr.io/farravid/$image"
             args=()
             for t in "${tags[@]}"; do args+=(-t "$repo:$t"); done
