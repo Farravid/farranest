@@ -50,12 +50,12 @@ The assistant opens from its button in the top bar, or from the command palette 
 
 ## Agents
 
-Besides the assistant, four agents call the model at fixed moments. Each has editable criteria (the instructions it follows, with versions you can roll back), an optional monthly token budget for paid models, and a log of every call. They are under *Automation → Pilot*.
+Besides the assistant, four agents call the model at fixed moments. Each has editable criteria (the instructions it follows, with versions you can roll back), an optional monthly token budget for paid models, and a log of every call. They are under *Automation → Pilot*, where the *What it does on its own* column says what each one settles without asking you, and under which policy.
 
 | Agent | When it runs | What it may do |
 |---|---|---|
-| **Updates agent** | Before and after an update, a day later, and after a failure | Judge the risk, say whether to proceed, and propose a fix. It changes nothing by itself. |
-| **Inventory agent** | When the autopilot names and groups new things | Suggest names, icons and groups. |
+| **Updates agent** | Before and after an update, a day later, and after a failure | Judge the risk and decide on its own whether to wait before an update (it holds the version for you) and whether an update broke after it (which rolls it back). A fix after a failure is only proposed. |
+| **Inventory agent** | When the autopilot names and groups new things | Suggest names, icons and groups. The autopilot applies them according to its policy for those actions (automatic, ask or never). |
 | **Watchdog** | When an alert opens | Read the incident, logs and metrics, and propose one reversible action (a restart or a remedy task). Whether that runs alone is the autopilot's policy, which starts at *ask*. |
 | **Diagrams agent** | When the homelab's facts have changed and stayed stable, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
 

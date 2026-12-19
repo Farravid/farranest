@@ -74,10 +74,24 @@ type Profile struct {
 	Scopes []string
 	// Actions are the pilot's action ids its effect tools become; their
 	// policy is the agent's autonomy. Empty: the agent doesn't act.
-	Actions  []string
+	Actions []string
+	// Decides is what the agent settles on its own (one of the Decides*
+	// kinds), for the Agents page. Applies are the pilot's action ids whose
+	// policy says what its suggestions do ("applies" kind).
+	Decides  string
+	Applies  []string
 	Modes    []Mode
 	Criteria string // the original
 }
+
+// What an agent decides on its own, said for a person on the Agents page.
+const (
+	DecidesRestarts = "restarts" // asks the pilot for restarts; Actions' policy
+	DecidesApplies  = "applies"  // the pilot applies its suggestions; Applies' policy
+	DecidesVerdicts = "verdicts" // its verdicts hold or revert updates; fixes only proposed
+	DecidesDiagrams = "diagrams" // rewrites diagrams validated by archify; never touches the homelab
+	DecidesConfirm  = "confirm"  // nothing without a person's confirmation
+)
 
 // Mode finds one of the agent's modes.
 func (p Profile) Mode(id string) (Mode, bool) {
@@ -152,7 +166,7 @@ const readTools = "Farranest gathers the facts and hands them over. In some mode
 // mode; the runner, the activity, the versions, the API and the page take it
 // as is.
 var All = []Profile{
-	profile(Profile{ID: "updates", Title: "Updates agent",
+	profile(Profile{ID: "updates", Title: "Updates agent", Decides: DecidesVerdicts,
 		Purpose: "Watches every update, of containers and of the system: before, after and when it fails.",
 		Tools:   readTools,
 		Scopes:  []string{"read", "logs"},
@@ -186,7 +200,8 @@ var All = []Profile{
 				Output:    "\"ok\", \"revisar\" (needs a look) or \"problema\" (a problem) with 2-4 sentences, in the task's detail. Anything other than \"ok\" degrades the task's monitor and notifies.",
 				MaxTokens: 700, Timeout: 3 * time.Minute, file: "system", Tools: systemTools},
 		}}),
-	profile(Profile{ID: "inventory", Title: "Inventory agent",
+	profile(Profile{ID: "inventory", Title: "Inventory agent", Decides: DecidesApplies,
+		Applies: []string{pilotgate.ServicesClassify, pilotgate.DevicesName},
 		Purpose: "Gives names, icons and groups to new services and devices.",
 		Tools:   readTools + "  In addition to the data, each pilot message says which fields it asks for (icon, group and reason for services; name for devices).",
 		Scopes:  []string{"read"},
@@ -196,7 +211,7 @@ var All = []Profile{
 				Output:    "Suggestions the pilot applies according to its policy (automatic, ask or never), with \"Undo\" in its journal.",
 				MaxTokens: 1200, Timeout: 2 * time.Minute, Tools: []string{"list_services", "list_devices", "list_containers", "get_homelab_node"}},
 		}}),
-	profile(Profile{ID: "assistant", Title: "Assistant",
+	profile(Profile{ID: "assistant", Title: "Assistant", Decides: DecidesConfirm,
 		Purpose: "Answers in the chat and proposes actions with the tools.",
 		Tools:   "The Farranest MCP tools the person chatting can use (according to their permissions). Read-only ones run on their own; those that change something wait for the person to confirm their card.",
 		MCP:     true,
@@ -207,7 +222,7 @@ var All = []Profile{
 				// Long answers from a local model can take minutes.
 				MaxTokens: 1500, Timeout: 5 * time.Minute},
 		}}),
-	profile(Profile{ID: "watchdog", Title: "Watchdog",
+	profile(Profile{ID: "watchdog", Title: "Watchdog", Decides: DecidesRestarts,
 		Purpose: "Diagnoses each incident and, if a restart fixes it, asks the pilot for it.",
 		Tools:   "Reads incidents, monitors, logs, tasks and their runs, machines, containers, the map and what the pilot already did. It can ask for an action on what failed (the \"restart\" runbook, restarting its unit or launching a remedy of its machine): Farranest checks that the target is the incident's and hands it to the pilot, with its policy, its verification and its journal.",
 		Scopes:  []string{"read", "logs"},
@@ -221,7 +236,7 @@ var All = []Profile{
 					"list_containers", "homelab_changes", "get_homelab_node", "list_pilot_actions", "get_job", "job_logs"},
 				Effects: []string{"run_runbook", "restart_unit", "run_task"}},
 		}}),
-	profile(Profile{ID: "diagrams", Title: "Diagrams agent",
+	profile(Profile{ID: "diagrams", Title: "Diagrams agent", Decides: DecidesDiagrams,
 		Purpose: "Keeps the homelab map's diagrams clear and true when the homelab changes.",
 		Tools:   noTools + " It never acts on the homelab: what it writes is a diagram, which Farranest validates with archify and checks against the facts before keeping it.",
 		Modes: []Mode{

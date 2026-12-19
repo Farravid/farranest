@@ -1426,6 +1426,12 @@ export interface AgentActs {
   brakedSince: string | null
 }
 
+/** What an agent settles on its own; policy is the pilot's, for the kinds that follow it. */
+export interface AgentDecides {
+  kind: 'restarts' | 'applies' | 'verdicts' | 'diagrams' | 'confirm'
+  policy: AgentAutonomy | null
+}
+
 export interface AgentBudget {
   /** Tokens a month on a paid model; 0 = no limit. */
   tokens: number
@@ -1446,6 +1452,7 @@ export interface AgentSummary {
   /** null: the agent doesn't act. */
   autonomy: AgentAutonomy | null
   acts: AgentActs | null
+  decides: AgentDecides | null
   budget: AgentBudget
   modified: boolean
   version: number

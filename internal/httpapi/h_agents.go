@@ -87,6 +87,13 @@ type agentBudgetView struct {
 	Paid   bool `json:"paid"`   // the model it uses now counts
 }
 
+// agentDecidesView is what an agent settles on its own. Policy is the
+// pilot's policy that governs it ("": none; the kind says it all).
+type agentDecidesView struct {
+	Kind   string  `json:"kind"`
+	Policy *string `json:"policy"`
+}
+
 type agentView struct {
 	ID        string          `json:"id"`
 	Title     string          `json:"title"`
@@ -96,14 +103,16 @@ type agentView struct {
 	Modes     []agentModeView `json:"modes"`
 	Model     agentModelView  `json:"model"`
 	// Autonomy is nil for an agent that doesn't act.
-	Autonomy  *string         `json:"autonomy"`
-	Acts      *agentActsView  `json:"acts"`
-	Budget    agentBudgetView `json:"budget"`
-	Modified  bool            `json:"modified"`
-	Version   int             `json:"version"`
-	UpdatedBy *string         `json:"updatedBy"`
-	UpdatedAt *time.Time      `json:"updatedAt"`
-	Activity  perfiles.Counts `json:"activity"`
+	Autonomy *string        `json:"autonomy"`
+	Acts     *agentActsView `json:"acts"`
+	// Decides is what it settles on its own, with the policy that governs it.
+	Decides   *agentDecidesView `json:"decides"`
+	Budget    agentBudgetView   `json:"budget"`
+	Modified  bool              `json:"modified"`
+	Version   int               `json:"version"`
+	UpdatedBy *string           `json:"updatedBy"`
+	UpdatedAt *time.Time        `json:"updatedAt"`
+	Activity  perfiles.Counts   `json:"activity"`
 }
 
 type agentVersionView struct {
@@ -155,22 +164,47 @@ func sameModel(a, b *perfiles.Model) bool {
 	return a == nil && b == nil || a != nil && b != nil && *a == *b
 }
 
-// agentAutonomy is the pilot's policy of an agent's actions as a word ("":
-// the agent doesn't act). Its actions share one policy; if a person set
-// them apart on the pilot's page, the strictest counts.
-func (s *Server) agentAutonomy(p perfiles.Profile) string {
-	if len(p.Actions) == 0 {
+// strictestPolicy reads the pilot's policy of some actions as an autonomy
+// word ("": no actions). Actions share one policy; if a person set them apart
+// on the pilot's page, the strictest counts.
+func strictestPolicy(set settings.Pilot, actions []string) string {
+	if len(actions) == 0 {
 		return ""
 	}
-	set := s.Settings.Get().Pilot
 	rank := map[string]int{"auto": 0, "ask": 1, "never": 2}
 	pol := "auto"
-	for _, a := range p.Actions {
+	for _, a := range actions {
 		if m := set.Mode(a); rank[m] > rank[pol] {
 			pol = m
 		}
 	}
 	return perfiles.AutonomyOf(pol)
+}
+
+// agentAutonomy is the pilot's policy of an agent's actions as a word ("":
+// the agent doesn't act).
+func (s *Server) agentAutonomy(p perfiles.Profile) string {
+	return strictestPolicy(s.Settings.Get().Pilot, p.Actions)
+}
+
+// agentDecides says what the agent settles on its own, from its profile and
+// the pilot's policies.
+func (s *Server) agentDecides(p perfiles.Profile) *agentDecidesView {
+	if p.Decides == "" {
+		return nil
+	}
+	d := &agentDecidesView{Kind: p.Decides}
+	var pol string
+	switch p.Decides {
+	case perfiles.DecidesRestarts:
+		pol = s.agentAutonomy(p)
+	case perfiles.DecidesApplies:
+		pol = strictestPolicy(s.Settings.Get().Pilot, p.Applies)
+	}
+	if pol != "" {
+		d.Policy = &pol
+	}
+	return d
 }
 
 // pilotBrakes is the pilot's brake on agents that fail in a row.
@@ -195,6 +229,7 @@ func (s *Server) agentView(ctx context.Context, p perfiles.Profile, c *req) agen
 		v.Modes = append(v.Modes, agentModeView{ID: m.ID, Title: m.Title, When: m.When, Output: m.Output, MaxTokens: m.MaxTokens, Contract: m.Contract,
 			Tools: append([]string{}, m.Tools...), Effects: append([]string{}, m.Effects...)})
 	}
+	v.Decides = s.agentDecides(p)
 	if au := s.agentAutonomy(p); au != "" {
 		v.Autonomy = &au
 		v.Acts = &agentActsView{Actions: p.Actions}
