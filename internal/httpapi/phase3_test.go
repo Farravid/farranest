@@ -546,3 +546,36 @@ func TestNotificationSettingsArePersonOnly(t *testing.T) {
 		t.Fatalf("a person: %d", resp.StatusCode)
 	}
 }
+
+// The monitor list asks once for every monitor's latest checks, keyed by id.
+func TestMonitorsHeartbeatsAll(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	var ids []int64
+	for _, name := range []string{"a", "b"} {
+		m := map[string]any{}
+		for k, v := range httpMonitor {
+			m[k] = v
+		}
+		m["name"] = name
+		resp, out := c.do("POST", "/api/v1/monitors", m, true)
+		if resp.StatusCode != 201 && resp.StatusCode != 200 {
+			t.Fatalf("monitor: %d %v", resp.StatusCode, out)
+		}
+		ids = append(ids, int64(out["id"].(float64)))
+	}
+	now := time.Now().UnixMilli()
+	for i := 0; i < 5; i++ {
+		if _, err := c.srv.Store.DB.Exec(`INSERT INTO heartbeats(monitor_id,t,status,latency,message) VALUES(?,?,?,?,?)`, ids[0], now+int64(i), "up", 5, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp, out := c.do("GET", "/api/v1/monitors/heartbeats?limit=3", nil, false)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d %v", resp.StatusCode, out)
+	}
+	list, _ := out[strconv.FormatInt(ids[0], 10)].([]any)
+	if len(list) != 3 {
+		t.Fatalf("monitor %d: %d checks, want 3: %v", ids[0], len(list), out)
+	}
+}

@@ -163,6 +163,7 @@ export function startLiveUpdates() {
     eventListeners.forEach((l) => l(type, data))
     for (const k of EVENT_KEYS[type] ?? []) pending.add(k)
     const d = data as { monitorId?: number; id?: number } | null
+    if (type === 'heartbeat') pending.add('/monitors/heartbeats*')
     if (type === 'heartbeat' && d?.monitorId) pending.add(`/monitors/${d.monitorId}/`)
     if (type === 'monitor' && d?.id) pending.add(`/monitors/${d.id}`)
     const mid = (data as { machineId?: number } | null)?.machineId

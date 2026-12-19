@@ -258,6 +258,21 @@ func (s *Server) monitorsHeartbeats(w http.ResponseWriter, r *http.Request, c *r
 	writeJSON(w, 200, out)
 }
 
+// monitorsHeartbeatsAll gives the latest checks of every monitor in one
+// query, keyed by monitor id, so the list does not ask once per row.
+func (s *Server) monitorsHeartbeatsAll(w http.ResponseWriter, r *http.Request, c *req) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 1440 {
+		limit = 90
+	}
+	out, err := uptime.HeartbeatsAll(r.Context(), s.Store.DB, limit)
+	if err != nil {
+		writeErr(w, 500, "internal", err.Error())
+		return
+	}
+	writeJSON(w, 200, out)
+}
+
 func (s *Server) incidentsList(w http.ResponseWriter, r *http.Request, c *req) {
 	mid, _ := strconv.ParseInt(r.URL.Query().Get("monitorId"), 10, 64)
 	list, err := uptime.Incidents(r.Context(), s.Store.DB, mid, 200)
