@@ -72,7 +72,15 @@ docker compose cp farranest:/usr/local/share/farranest/agents/farranest-agent-li
 sudo sh deploy/agent/install.sh --local --binary ./farranest-agent
 ```
 
-The host appears under *Infrastructure → Machines* within a minute.
+Then restart the hub once:
+
+```sh
+docker compose restart farranest
+```
+
+The hub opens its local sockets in `/run/farranest` when it starts. On the first `docker compose up` that folder did not exist yet, so Docker created it owned by root and the hub could not open them (its log says `local agent socket not available`). `install.sh --local` gives the folder the right owner, and the restart lets the hub use it. You only need this once: after a reboot, systemd creates the folder before Docker starts.
+
+Before the agent connects, *Infrastructure → Machines* already lists the host, named after the hub's container ID and without metrics: Farranest knows it from Docker. Within a minute of the restart the agent connects, the entry takes the host's name and its metrics appear. To choose the name yourself, set `FARRANEST_HOSTNAME` in `docker-compose.yml`.
 
 ### On another machine
 

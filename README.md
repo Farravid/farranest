@@ -72,7 +72,13 @@ docker compose cp farranest:/usr/local/share/farranest/agents/farranest-agent-li
 sudo sh deploy/agent/install.sh --local --binary ./farranest-agent
 ```
 
-Use `linux-arm64` on an arm64 host. The machine appears under **Infrastructure → Machines**.
+Use `linux-arm64` on an arm64 host. Then restart the hub once, so it opens its local sockets in the `/run/farranest` folder the script just set up (on the first start the folder did not exist yet):
+
+```sh
+docker compose restart farranest
+```
+
+Within a minute the host shows up as running under **Infrastructure → Machines**, with its metrics.
 
 On any other Linux machine, first set the address other machines use to reach Farranest (**Settings → Alerts → This server → Farranest address**, normally the HTTPS address of your reverse proxy). Then open **Infrastructure → Machines → Add machine**. It gives you a one-time command with a token that installs the agent the same way. The agent answers a closed list of commands; the only scripts it runs are the scheduled tasks you allow with `--tasks`. See [Install](https://farravid.github.io/farranest/install/#add-machines-with-the-agent).
 
