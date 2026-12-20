@@ -325,7 +325,7 @@ func (s *Server) closeApprovalReview(ctx context.Context, reviewID int64, state,
 	if reviewID == 0 {
 		return
 	}
-	res, _ := s.Store.DB.ExecContext(ctx, `UPDATE review_items SET state=?, decided_at=?, decided_by=? WHERE id=? AND state='open'`, state, timeNow().UnixMilli(), by, reviewID)
+	res, _ := s.Store.DB.ExecContext(ctx, `UPDATE review_items SET state=?, decided_at=?, decided_by=? WHERE id=? AND state='open' AND NOT `+review.Claimed, state, timeNow().UnixMilli(), by, reviewID)
 	if n, _ := res.RowsAffected(); n > 0 {
 		s.Hub.Publish("review", map[string]any{"id": reviewID, "state": state})
 	}

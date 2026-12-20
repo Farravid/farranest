@@ -1,6 +1,6 @@
 // The sections Overview can show. Which ones and in what order is each person's choice (GET /account/overview);
 // the catalog itself is fixed and lives in internal/overview.
-import { Check, ChevronDown, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudOff, CloudRain, CloudSnow, CloudSun, Pause, Play, ShieldAlert, Sun, X, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, Loader2, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudOff, CloudRain, CloudSnow, CloudSun, Pause, Play, ShieldAlert, Sun, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, type ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
@@ -308,7 +308,7 @@ export function WaitingForYou() {
   }
 
   return (
-    <Sec id="waiting" title={t('ov.sec.waiting')} count={review.data ? decisions.length : undefined}>
+    <Sec id="waiting" title={t('ov.sec.waiting')} count={review.data ? decisions.filter((r) => !r.deciding).length : undefined}>
       <Load q={review}>
         {() => (
           <>
@@ -349,7 +349,11 @@ export function WaitingForYou() {
                           </pre>
                         </details>
                       )}
-                      {isAdmin && (
+                      {r.deciding ? (
+                        <p className="ov-dec__busy" role="status">
+                          <Loader2 className="spin" size={14} aria-hidden="true" /> {t('review.deciding', { who: r.decidedBy ?? '' })}
+                        </p>
+                      ) : isAdmin && (
                         <div className="ov-dec__act">
                           <button className={`btn btn--sm${r.resource === 'action' ? ' btn--danger' : ''}`} disabled={busy} onClick={() => decide(r, 'approve')}>
                             <Check /> {r.resource === 'device' ? t('device.mine') : t('machines.approve')}

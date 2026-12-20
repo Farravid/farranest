@@ -18,6 +18,7 @@ var watched = map[string]bool{"discovered": true, "services": true, "device": tr
 // something is missing but not yet for GoneAfter, detectGone runs every 15 s
 // too, so a removed app is archived soon after the margin.
 func (p *Pilot) Start(ctx context.Context) {
+	p.recoverInterrupted(ctx)
 	p.mu.Lock()
 	if p.kick == nil {
 		p.kick = make(chan struct{}, 1)

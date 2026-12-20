@@ -301,3 +301,55 @@ func TestComposeWriteFailureUndoneDropsTheCopy(t *testing.T) {
 		t.Fatalf("copy kept: %v", err)
 	}
 }
+
+// Putting the old contents back doesn't depend on the mark: a mark that
+// can't be written must not leave the new compose in place.
+func TestComposeRestoreWithoutMark(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	yml := filepath.Join(app, "docker-compose.yml")
+	y, _ := c.Read(yml)
+	after, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-8", Files: []agentproto.ComposeFile{{Path: yml, Content: []byte("services: {}\n"), SHA: y.SHA}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A folder where the mark goes: writing the mark fails, even as root.
+	if err := os.Mkdir(filepath.Join(c.StateDir, "compose", "run-8", "0.writing"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(c.StateDir, "compose", "run-8", "0.writing", "x"), nil, 0o600)
+	if err := c.Restore(agentproto.ComposeRestoreArgs{ID: "run-8", After: after}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(yml); string(got) != string(y.Content) {
+		t.Fatalf("not restored: %s", got)
+	}
+}
+
+// The undo of a failed Write puts the old file back even when its mark can't
+// be written.
+func TestComposeWriteUndoWithoutMark(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	yml, env := filepath.Join(app, "docker-compose.yml"), filepath.Join(app, ".env")
+	y, _ := c.Read(yml)
+	e, _ := c.Read(env)
+	copyDir := filepath.Join(c.StateDir, "compose", "run-9")
+	calls := 0
+	composeWrite = func(p string, b []byte) error {
+		calls++
+		if calls == 2 {
+			// A folder where file 0's mark goes: the undo can't write it.
+			os.MkdirAll(filepath.Join(copyDir, "0.writing", "x"), 0o700)
+			return errors.New("no space left on device")
+		}
+		return writeInPlace(p, b)
+	}
+	t.Cleanup(func() { composeWrite = writeInPlace })
+	_, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-9", Files: []agentproto.ComposeFile{
+		{Path: yml, Content: []byte("services: {}\n"), SHA: y.SHA}, {Path: env, Content: []byte("DB=x\n"), SHA: e.SHA}}})
+	if err == nil || !strings.Contains(err.Error(), "left as it was") {
+		t.Fatalf("err = %v", err)
+	}
+	if got, _ := os.ReadFile(yml); string(got) != string(y.Content) {
+		t.Fatalf("not put back: %s", got)
+	}
+}

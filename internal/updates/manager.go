@@ -1104,7 +1104,7 @@ func (m *Manager) syncReview(ctx context.Context, it *Item) {
 		tag = to + "@" + digest
 	}
 	if rid.Valid && (!want || rtag != tag) {
-		m.DB.ExecContext(ctx, `UPDATE review_items SET state='acked', decided_at=?, decided_by='system' WHERE id=? AND state='open'`, m.now().UnixMilli(), rid.Int64)
+		m.DB.ExecContext(ctx, `UPDATE review_items SET state='acked', decided_at=?, decided_by='system' WHERE id=? AND state='open' AND NOT `+review.Claimed, m.now().UnixMilli(), rid.Int64)
 		m.DB.ExecContext(ctx, `UPDATE update_policies SET review_id=NULL, review_tag='' WHERE container_id=?`, it.ContainerID)
 		rid.Valid = false
 	}

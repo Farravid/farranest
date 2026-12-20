@@ -532,7 +532,7 @@ func (s *Service) Patch(ctx context.Context, mac string, p Patch, actor string) 
 	}
 	if p.Known != nil && *p.Known {
 		// Marked as known here: the open "Is this yours?" is answered too.
-		s.DB.ExecContext(ctx, `UPDATE review_items SET state='approved', decided_at=?, decided_by=? WHERE kind='approval' AND resource='device' AND resource_id=? AND state='open'`,
+		s.DB.ExecContext(ctx, `UPDATE review_items SET state='approved', decided_at=?, decided_by=? WHERE kind='approval' AND resource='device' AND resource_id=? AND state='open' AND NOT `+review.Claimed,
 			s.now().UnixMilli(), actor, prev.MAC)
 		s.Hub.Publish("review", map[string]any{"device": prev.MAC})
 	}

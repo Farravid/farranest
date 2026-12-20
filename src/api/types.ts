@@ -538,6 +538,9 @@ export interface ReviewItem {
   createdAt: string
   actorKind: 'system'
   undoable: boolean
+  /** A decision on it is being carried out (decidedBy decided it): no buttons, not counted as waiting. */
+  deciding?: boolean
+  decidedBy?: string
 }
 
 export interface MetricSeries {

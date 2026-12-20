@@ -31,7 +31,7 @@ const ICONS: Record<SectionId, LucideIcon> = {
 /** Decisions waiting for a person: the approvals in Overview › Waiting for you. Menu, Pilot and Activity count the same list. */
 export function useDecisions() {
   const review = useQuery<ReviewItem[]>('/review', 30000)
-  return review.data?.filter((r) => r.kind === 'approval').length ?? 0
+  return review.data?.filter((r) => r.kind === 'approval' && !r.deciding).length ?? 0
 }
 
 export function useAttention() {

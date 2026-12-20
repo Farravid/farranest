@@ -212,7 +212,16 @@ func (p *Pilot) Init() {
 			}
 			json.Unmarshal(data, &d)
 			by := orSomeone(review.DecidedBy(ctx))
-			p.setState(ctx, d.ID, "rejected", "Rejected by "+by, nil)
+			// Only a proposal still waiting: a «no» must not rewrite an
+			// action that ran, or may have run, as rejected.
+			res, err := p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='rejected', note=? WHERE id=? AND state='awaiting'`, "Rejected by "+by, d.ID)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n != 1 {
+				return nil
+			}
+			p.publish(map[string]any{"id": d.ID})
 			if a, ok := p.get(ctx, d.ID); ok && p.Overridden != nil {
 				p.Overridden(ctx, a, "rejected", by)
 			}
@@ -232,6 +241,37 @@ func (p *Pilot) Init() {
 			}
 			return p.undo(ctx, d.ID, who, false)
 		})
+	}
+}
+
+// recoverInterrupted runs at start. An approved action still «applying» is
+// one the hub stopped in the middle of: whether it took effect is unknown.
+// It ends failed for a person to check, and its review item is closed: left
+// open, approving would fail (the action no longer waits) and rejecting would
+// hide an action that may have run.
+func (p *Pilot) recoverInterrupted(ctx context.Context) {
+	rows, err := p.DB.QueryContext(ctx, `SELECT id, review_id FROM pilot_actions WHERE state='applying' AND review_id IS NOT NULL`)
+	if err != nil {
+		return
+	}
+	type stuck struct{ id, review int64 }
+	var list []stuck
+	for rows.Next() {
+		var s stuck
+		if rows.Scan(&s.id, &s.review) == nil {
+			list = append(list, s)
+		}
+	}
+	rows.Close()
+	const why = "Farranest restarted while applying it: check whether it took effect"
+	for _, s := range list {
+		now := p.now().UnixMilli()
+		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='failed', verified_at=?, result=? WHERE id=? AND state='applying'`, now, why, s.id)
+		p.DB.ExecContext(ctx, `UPDATE review_items SET state='approved', decided_at=?, decided_by=coalesce(decided_by,'system') WHERE id=? AND state='open'`, now, s.review)
+		if a, ok := p.get(ctx, s.id); ok {
+			p.auditReason(ctx, a, "failed: "+why, false)
+		}
+		p.publish(map[string]any{"id": s.id})
 	}
 }
 

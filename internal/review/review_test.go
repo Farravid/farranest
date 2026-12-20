@@ -83,3 +83,79 @@ func TestReviewDecideFailureStaysOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A hub that stops while a handler runs leaves the item «deciding», not
+// approved: at start it is open again, so the approval isn't lost.
+func TestReviewDecideInterruptedIsReopened(t *testing.T) {
+	s := newReview(t)
+	ctx := context.Background()
+	var during review.Item
+	var id int64
+	s.HandleApprove("thing.apply", func(context.Context, json.RawMessage) error {
+		during, _, _ = s.Get(ctx, id)
+		return nil
+	})
+	id = s.NeedsApproval(ctx, "container", "1:app", "Apply", "", review.NewAction("thing.apply", nil))
+	if _, err := s.Decide(ctx, id, "approve", "sam"); err != nil {
+		t.Fatal(err)
+	}
+	if during.State != "open" || during.DecidedAt == nil {
+		t.Fatalf("while the handler runs: %+v", during)
+	}
+	if it, _, _ := s.Get(ctx, id); it.State != "approved" {
+		t.Fatalf("after: %+v", it)
+	}
+	// The hub died inside the handler of a second item.
+	id2 := s.NeedsApproval(ctx, "container", "1:web", "Apply", "", review.NewAction("thing.apply", nil))
+	s.DB.Exec(`UPDATE review_items SET decided_at=1, decided_by='sam' WHERE id=?`, id2)
+	if _, err := s.Decide(ctx, id2, "approve", "kim"); !errors.Is(err, review.ErrDecided) {
+		t.Fatalf("a claimed item decided again: %v", err)
+	}
+	s.Reopen(ctx)
+	if it, _, _ := s.Get(ctx, id2); it.State != "open" || it.DecidedBy != "" || it.DecidedAt != nil {
+		t.Fatalf("not reopened: %+v", it)
+	}
+	if it, _, _ := s.Get(ctx, id); it.State != "approved" {
+		t.Fatalf("a finished decision was reopened: %+v", it)
+	}
+}
+
+// While a handler runs, the item says so (no buttons, not counted), other
+// code that closes open items leaves it alone, and if one still closes it,
+// the handler's end doesn't overwrite that.
+func TestReviewClaimedItemIsLeftAlone(t *testing.T) {
+	s := newReview(t)
+	ctx := context.Background()
+	var id int64
+	var during review.Item
+	var acked int64
+	s.HandleUndo("thing.remove", func(context.Context, json.RawMessage) error {
+		during, _, _ = s.Get(ctx, id)
+		acked = s.AckAll(ctx, "kim")
+		return nil
+	})
+	id = s.Added(ctx, "service", 7, "Added", "", review.NewAction("thing.remove", nil))
+	if _, err := s.Decide(ctx, id, "undo", "sam"); err != nil {
+		t.Fatal(err)
+	}
+	if !during.Deciding || during.Undoable || acked != 0 {
+		t.Fatalf("during: %+v, acked %d", during, acked)
+	}
+	if it, _, _ := s.Get(ctx, id); it.State != "undone" || it.Deciding {
+		t.Fatalf("after: %+v", it)
+	}
+
+	// Someone closes it anyway (code without the guard): theirs stays.
+	s.HandleApprove("thing.apply", func(context.Context, json.RawMessage) error {
+		s.DB.Exec(`UPDATE review_items SET state='rejected', decided_by='web' WHERE id=?`, id)
+		return nil
+	})
+	id = s.NeedsApproval(ctx, "container", "1:app", "Apply", "", review.NewAction("thing.apply", nil))
+	it, err := s.Decide(ctx, id, "approve", "ntfy")
+	if err != nil || it.State != "rejected" {
+		t.Fatalf("%+v %v", it, err)
+	}
+	if it, _, _ := s.Get(ctx, id); it.State != "rejected" || it.DecidedBy != "web" {
+		t.Fatalf("the handler's end overwrote it: %+v", it)
+	}
+}
