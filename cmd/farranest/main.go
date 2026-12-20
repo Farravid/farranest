@@ -282,6 +282,7 @@ func serve() error {
 		return base(ctx, c)
 	}
 	rev := review.New(st.DB, hub)
+	rev.Reopen(ctx)
 	agents := newAgents(set, prof, out)
 	fl := &fleet.Fleet{DB: st.DB, Hub: hub, Audit: auditLog, Review: rev, Settings: set, Box: box, Log: log, Demo: cfg.Demo, Agents: agents}
 	engine := &uptime.Engine{

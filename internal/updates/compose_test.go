@@ -855,7 +855,7 @@ func TestResumeVerifyingKeepsTheSavedErrorBaseline(t *testing.T) {
 	}
 	m.enqueue(run.ID)
 	got := waitRun(t, m, run.ID)
-	if got.State == RSucceeded {
+	if got.State != RFailed && got.State != RReverted || got.Diagnosis == nil || !strings.Contains(*got.Diagnosis, "New errors in the logs") {
 		t.Fatalf("the new version's errors raised its own threshold: %+v", got)
 	}
 }

@@ -222,9 +222,14 @@ func (s *Store) Decide(ctx context.Context, id int64, verb, actor string) (Item,
 		return it, fmt.Errorf("no handler for %s", act.Kind)
 	}
 	// Claim the item first: a double click, or the web and ntfy at once,
-	// must not run its handler twice.
+	// must not run its handler twice. While the handler runs the item stays
+	// open with decided_at set, so a hub that stops halfway reopens it (Reopen).
+	claim := state
+	if h != nil {
+		claim = "open"
+	}
 	now := time.Now()
-	res, err := s.DB.ExecContext(ctx, `UPDATE review_items SET state=?, decided_at=?, decided_by=? WHERE id=? AND state='open'`, state, now.UnixMilli(), actor, id)
+	res, err := s.DB.ExecContext(ctx, `UPDATE review_items SET state=?, decided_at=?, decided_by=? WHERE id=? AND state='open' AND decided_at IS NULL`, claim, now.UnixMilli(), actor, id)
 	if err != nil {
 		return it, err
 	}
@@ -232,14 +237,32 @@ func (s *Store) Decide(ctx context.Context, id int64, verb, actor string) (Item,
 		return it, ErrDecided
 	}
 	if h != nil {
+		bg := context.WithoutCancel(ctx)
 		if err := h(context.WithValue(ctx, decidedByKey{}, actor), act.Data); err != nil {
-			s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE review_items SET state='open', decided_at=NULL, decided_by=NULL WHERE id=?`, id)
+			s.DB.ExecContext(bg, `UPDATE review_items SET state='open', decided_at=NULL, decided_by=NULL WHERE id=?`, id)
+			return it, err
+		}
+		if _, err := s.DB.ExecContext(bg, `UPDATE review_items SET state=? WHERE id=?`, state, id); err != nil {
 			return it, err
 		}
 	}
 	it.State, it.DecidedAt, it.DecidedBy, it.Undoable = state, &now, actor, false
 	s.Hub.Publish("review", map[string]any{"id": id, "state": state})
 	return it, nil
+}
+
+// Reopen runs at start: an open item with decided_at set is one whose handler the hub
+// never saw finish, so its effect may not exist. It goes back to open for a
+// person to decide again; handlers refuse what is already done (an update
+// with its run going, a machine already approved).
+func (s *Store) Reopen(ctx context.Context) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE review_items SET decided_at=NULL, decided_by=NULL WHERE state='open' AND decided_at IS NOT NULL`)
+	if err != nil {
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		s.Hub.Publish("review", map[string]any{"reopened": n})
+	}
 }
 
 // AckAll acknowledges every open addition (approvals stay open).

@@ -301,3 +301,26 @@ func TestComposeWriteFailureUndoneDropsTheCopy(t *testing.T) {
 		t.Fatalf("copy kept: %v", err)
 	}
 }
+
+// Putting the old contents back doesn't depend on the mark: a mark that
+// can't be written must not leave the new compose in place.
+func TestComposeRestoreWithoutMark(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	yml := filepath.Join(app, "docker-compose.yml")
+	y, _ := c.Read(yml)
+	after, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-8", Files: []agentproto.ComposeFile{{Path: yml, Content: []byte("services: {}\n"), SHA: y.SHA}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A folder where the mark goes: writing the mark fails, even as root.
+	if err := os.Mkdir(filepath.Join(c.StateDir, "compose", "run-8", "0.writing"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(c.StateDir, "compose", "run-8", "0.writing", "x"), nil, 0o600)
+	if err := c.Restore(agentproto.ComposeRestoreArgs{ID: "run-8", After: after}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(yml); string(got) != string(y.Content) {
+		t.Fatalf("not restored: %s", got)
+	}
+}

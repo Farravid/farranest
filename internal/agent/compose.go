@@ -240,10 +240,10 @@ func (c *Compose) Write(args agentproto.ComposeWriteArgs) (map[string]string, er
 		return nil, err
 	}
 	for i, t := range list {
-		if err := put(dir, i, t.real, t.new); err != nil {
+		if err := put(dir, i, t.real, t.new, false); err != nil {
 			undone := true
 			for j, u := range list[:i+1] {
-				undone = put(dir, j, u.real, u.old) == nil && undone
+				undone = put(dir, j, u.real, u.old, true) == nil && undone
 			}
 			if !undone {
 				// The saved copy is the only one left: it stays for Restore.
@@ -260,9 +260,11 @@ func (c *Compose) Write(args agentproto.ComposeWriteArgs) (map[string]string, er
 // writeInPlace truncates and then writes, and Restore accepts a file cut
 // short only when the mark says Farranest was writing it, not when a person
 // deleted its last lines.
-func put(dir string, i int, real string, b []byte) error {
+// undo: putting back old contents, which must happen even without a mark
+// (at worst, a later cut-short file is refused instead of restored).
+func put(dir string, i int, real string, b []byte, undo bool) error {
 	mark := filepath.Join(dir, strconv.Itoa(i)+".writing")
-	if err := os.WriteFile(mark, nil, 0o600); err != nil {
+	if err := os.WriteFile(mark, nil, 0o600); err != nil && !undo {
 		return err
 	}
 	if err := composeWrite(real, b); err != nil {
@@ -307,7 +309,7 @@ func (c *Compose) Restore(args agentproto.ComposeRestoreArgs) error {
 		olds = append(olds, old)
 	}
 	for i, s := range saved {
-		if err := put(dir, i, s.Real, olds[i]); err != nil {
+		if err := put(dir, i, s.Real, olds[i], true); err != nil {
 			return fmt.Errorf("could not restore %s: %w", s.Path, err)
 		}
 	}
