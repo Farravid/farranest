@@ -53,11 +53,14 @@ func NormFingerprint(s string) (string, bool) {
 // Proxmox's own certificate is self-signed and often names only the node.
 func tlsConfig(fp, ca string) (*tls.Config, error) {
 	tc := &tls.Config{MinVersion: tls.VersionTLS12}
-	if strings.TrimSpace(fp) != "" {
+	verifyByFingerprint := strings.TrimSpace(fp) != ""
+	if verifyByFingerprint {
 		want, ok := NormFingerprint(fp)
 		if !ok {
 			return nil, errors.New("the fingerprint is not a SHA-256 fingerprint")
 		}
+		// Go's own check is replaced, not dropped: VerifyConnection accepts
+		// only the certificate with this exact SHA-256.
 		tc.InsecureSkipVerify = true
 		tc.VerifyConnection = func(cs tls.ConnectionState) error {
 			if len(cs.PeerCertificates) == 0 {

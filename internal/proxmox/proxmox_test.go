@@ -287,6 +287,9 @@ func TestNewClientRefusesPlainHTTP(t *testing.T) {
 	if _, err := tlsConfig("12:34", ""); err == nil {
 		t.Fatal("a short fingerprint is not a SHA-256")
 	}
+	if tc, _ := tlsConfig("", ""); tc.InsecureSkipVerify || tc.VerifyConnection != nil {
+		t.Fatal("without a fingerprint, Go's own certificate check stays on")
+	}
 }
 
 func TestAirgapCutsOnlyAProxmoxOutsideHome(t *testing.T) {
