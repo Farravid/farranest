@@ -351,7 +351,13 @@ func (p *Pilot) askNotify(ctx context.Context, id int64, r pilotgate.Request, su
 	if !ok {
 		return
 	}
-	n := notify.Notification{Kind: "pilot.ask", Title: fmt.Sprintf("Agent '%s' proposes: %s", agent, r.Title), Message: summary,
+	// The action, written by Farranest, goes first; the agent's reason may
+	// have been steered by a hostile log, so it is labelled as the AI's.
+	msg := fmt.Sprintf("Action: %s.", r.Title)
+	if summary != "" {
+		msg = fmt.Sprintf("Action: %s. According to the AI, check it before approving: %s", r.Title, summary)
+	}
+	n := notify.Notification{Kind: "pilot.ask", Title: fmt.Sprintf("Agent '%s' proposes: %s", agent, r.Title), Message: msg,
 		Severity: notify.SeverityWarning, Tags: []string{"raised_hand"}}
 	if p.PublicURL != nil {
 		if base := strings.TrimRight(p.PublicURL(), "/"); base != "" {

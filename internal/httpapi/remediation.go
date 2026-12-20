@@ -85,9 +85,15 @@ func (s *Server) withRemediation(w http.ResponseWriter, r *http.Request, c *req,
 		writeErr(w, 404, "not_found", "That incident does not exist")
 		return
 	}
-	if ended.Valid { // already over: act, nothing to verify
-		h(w, r, c)
-		return
+	if ended.Valid {
+		// Citing an old incident must not open a fresh count: the attempt
+		// goes to the open incident of what it acts on, if there is one.
+		open := s.targetIncident(r, rt)
+		if open == 0 { // nothing open: act, nothing to verify
+			h(w, r, c)
+			return
+		}
+		incID = open
 	}
 	actor := c.actor()
 	var run any
@@ -108,31 +114,39 @@ func (s *Server) withRemediation(w http.ResponseWriter, r *http.Request, c *req,
 			}
 		}
 	}
+	window := defaultVerify
+	if v, err := strconv.Atoi(r.Header.Get("X-Farranest-Verify-Seconds")); err == nil {
+		window = time.Duration(min(max(v, minVerifySecs), maxVerifySecs)) * time.Second
+	}
+	// Count and record the attempt in one step, before acting: requests sent
+	// at once would otherwise all see the same count and all go through.
+	s.remMu.Lock()
 	var n int
 	// Attempts, not rows: rows from before one run was one row count per run.
 	s.Store.DB.QueryRowContext(ctx, `SELECT count(DISTINCT coalesce(run_id, -id)) FROM incident_remediations WHERE incident_id=? AND actor=?`, incID, actor).Scan(&n)
 	if n >= maxAttempts {
+		s.remMu.Unlock()
 		s.escalate(context.WithoutCancel(ctx), incID, fmt.Sprintf("%s reached the limit of %d attempts without resolving it", actor, maxAttempts))
 		w.Header().Set("Retry-After", "3600")
 		writeErr(w, http.StatusTooManyRequests, "too_many_attempts", fmt.Sprintf("There were already %d fix attempts for this incident; a person has been alerted", maxAttempts))
 		return
 	}
-	sw := &statusWriter{ResponseWriter: w}
-	h(sw, r, c)
-	if sw.status < 200 || sw.status >= 300 {
-		return
-	}
-	window := defaultVerify
-	if v, err := strconv.Atoi(r.Header.Get("X-Farranest-Verify-Seconds")); err == nil {
-		window = time.Duration(min(max(v, minVerifySecs), maxVerifySecs)) * time.Second
-	}
 	now := s.clock()
 	res, err := s.Store.DB.ExecContext(ctx, `INSERT INTO incident_remediations(incident_id,actor,action,run_id,at,check_at) VALUES(?,?,?,?,?,?)`,
 		incID, actor, actionName(rt, r), run, now.UnixMilli(), now.Add(window).UnixMilli())
+	s.remMu.Unlock()
 	if err != nil {
+		writeErr(w, 500, "internal", err.Error())
 		return
 	}
 	id, _ := res.LastInsertId()
+	sw := &statusWriter{ResponseWriter: w}
+	h(sw, r, c)
+	if sw.status < 200 || sw.status >= 300 {
+		// It did not act: it is not an attempt.
+		s.Store.DB.ExecContext(context.WithoutCancel(ctx), `DELETE FROM incident_remediations WHERE id=?`, id)
+		return
+	}
 	s.Hub.Publish("incident", map[string]any{"id": incID})
 	s.schedule(window, func() { s.verifyRemediation(context.Background(), id) })
 }

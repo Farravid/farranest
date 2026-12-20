@@ -374,10 +374,11 @@ func (l *loop) call(ctx context.Context, tc llm.ToolCall) string {
 		switch {
 		case err != nil:
 			l.use(tc.Name, fmt.Sprintf("error: %s", err))
-			return "Error: " + err.Error()
+			return llm.Wrap(tc.Name, "Error: "+err.Error())
 		case res.IsError:
+			// An error may repeat outside text (Docker, an agent, a forge).
 			l.use(tc.Name, fmt.Sprintf("error: %s", res.Text))
-			return res.Text
+			return llm.Wrap(tc.Name, res.Text)
 		}
 		l.use(tc.Name, "")
 		return llm.Wrap(tc.Name, res.Text)

@@ -432,12 +432,14 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 		cancel()
 		state, summary, text := "confirmed", "", ""
 		switch {
+		// Errors and approval summaries may carry outside text (Docker, an
+		// agent, a forge, a service name): wrapped like any result.
 		case err != nil:
-			state, summary, text = "failed", err.Error(), "Error: "+err.Error()
+			state, summary, text = "failed", err.Error(), llm.Wrap(tool, "Error: "+err.Error())
 		case res.Approval:
-			state, summary, text = "approval", summarize(tool, res), res.Text
+			state, summary, text = "approval", summarize(tool, res), llm.Wrap(tool, res.Text)
 		case res.IsError:
-			state, summary, text = "failed", summarize(tool, res), res.Text
+			state, summary, text = "failed", summarize(tool, res), llm.Wrap(tool, res.Text)
 		default:
 			summary, text = summarize(tool, res), llm.Wrap(tool, res.Text)
 		}
@@ -617,10 +619,10 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			switch {
 			case err != nil:
 				v.State, v.Summary = "failed", err.Error()
-				s.insertTool(ctx, t.conv, c.ID, c.Name, "Error: "+err.Error())
+				s.insertTool(ctx, t.conv, c.ID, c.Name, llm.Wrap(c.Name, "Error: "+err.Error()))
 			case res.IsError:
 				v.State, v.Summary = "failed", summarize(c.Name, res)
-				s.insertTool(ctx, t.conv, c.ID, c.Name, res.Text)
+				s.insertTool(ctx, t.conv, c.ID, c.Name, llm.Wrap(c.Name, res.Text))
 			default:
 				v.State, v.Summary, v.Untrusted = "ran", summarize(c.Name, res), len(res.Untrusted) > 0
 				if v.Untrusted {

@@ -137,3 +137,36 @@ func TestKeyMaintenanceIsBounded(t *testing.T) {
 		t.Fatalf("a person schedules any window: %d %v", resp.StatusCode, out)
 	}
 }
+
+// S43: citing a closed incident does not open a fresh count of attempts: the
+// attempt goes to the open incident of the container, and parallel requests
+// can't all slip under the limit.
+func TestRemediationClosedIncidentStillCounts(t *testing.T) {
+	c, host, local := newFleetServer(t)
+	c.setup()
+	c.srv.after = func(time.Duration, func()) {}
+	tok := c.newKey("hermes", []string{"read", "restart"}, false)
+	mon, inc := containerIncident(t, c, local)
+	res, _ := c.srv.Store.DB.Exec(`INSERT INTO incidents(monitor_id,status,started_at,ended_at,cause,message) VALUES(?,?,?,?,?,?)`, mon, "down", time.Now().Add(-time.Hour).UnixMilli(), time.Now().Add(-30*time.Minute).UnixMilli(), "check", "down")
+	old, _ := res.LastInsertId()
+	path := fmt.Sprintf("/api/v1/containers/%d:web/restart", local)
+	h := map[string]string{"X-Farranest-Incident": strconv.FormatInt(old, 10)}
+	done := make(chan int, 6)
+	for i := 0; i < 6; i++ {
+		go func() { done <- c.keyCall(tok, "POST", path, map[string]any{}, h) }()
+	}
+	ok := 0
+	for i := 0; i < 6; i++ {
+		if <-done == 200 {
+			ok++
+		}
+	}
+	if ok != 3 || len(host.actions) != 3 {
+		t.Fatalf("%d restarts went through (%d actions), want 3", ok, len(host.actions))
+	}
+	var n int
+	c.srv.Store.DB.QueryRow(`SELECT count(*) FROM incident_remediations WHERE incident_id=?`, inc).Scan(&n)
+	if n != 3 {
+		t.Fatalf("attempts on the open incident: %d, want 3", n)
+	}
+}
