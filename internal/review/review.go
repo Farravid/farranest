@@ -218,16 +218,25 @@ func (s *Store) Decide(ctx context.Context, id int64, verb, actor string) (Item,
 		return it, ErrWrongKind
 	}
 	s.mu.Unlock()
-	if state != "acked" {
-		if h == nil {
-			return it, fmt.Errorf("no handler for %s", act.Kind)
-		}
+	if state != "acked" && h == nil {
+		return it, fmt.Errorf("no handler for %s", act.Kind)
+	}
+	// Claim the item first: a double click, or the web and ntfy at once,
+	// must not run its handler twice.
+	now := time.Now()
+	res, err := s.DB.ExecContext(ctx, `UPDATE review_items SET state=?, decided_at=?, decided_by=? WHERE id=? AND state='open'`, state, now.UnixMilli(), actor, id)
+	if err != nil {
+		return it, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return it, ErrDecided
+	}
+	if h != nil {
 		if err := h(context.WithValue(ctx, decidedByKey{}, actor), act.Data); err != nil {
+			s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE review_items SET state='open', decided_at=NULL, decided_by=NULL WHERE id=?`, id)
 			return it, err
 		}
 	}
-	now := time.Now()
-	s.DB.ExecContext(ctx, `UPDATE review_items SET state=?, decided_at=?, decided_by=? WHERE id=?`, state, now.UnixMilli(), actor, id)
 	it.State, it.DecidedAt, it.DecidedBy, it.Undoable = state, &now, actor, false
 	s.Hub.Publish("review", map[string]any{"id": id, "state": state})
 	return it, nil

@@ -1,0 +1,85 @@
+package review_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/store"
+)
+
+func newReview(t *testing.T) *review.Store {
+	t.Helper()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return review.New(st.DB, events.NewHub())
+}
+
+// S45: a double click, or the web and ntfy at once, must run an approval once.
+func TestReviewDecideRunsOnce(t *testing.T) {
+	s := newReview(t)
+	ctx := context.Background()
+	var runs atomic.Int32
+	s.HandleApprove("thing.apply", func(context.Context, json.RawMessage) error {
+		runs.Add(1)
+		time.Sleep(20 * time.Millisecond) // the work the second click overlaps
+		return nil
+	})
+	id := s.NeedsApproval(ctx, "container", "1:app", "Apply", "", review.NewAction("thing.apply", nil))
+	var wg sync.WaitGroup
+	var ok, decided atomic.Int32
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			switch _, err := s.Decide(ctx, id, "approve", "sam"); {
+			case err == nil:
+				ok.Add(1)
+			case errors.Is(err, review.ErrDecided):
+				decided.Add(1)
+			default:
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if runs.Load() != 1 || ok.Load() != 1 || decided.Load() != 3 {
+		t.Fatalf("ran %d times, %d ok, %d already decided", runs.Load(), ok.Load(), decided.Load())
+	}
+	if it, _, _ := s.Get(ctx, id); it.State != "approved" || it.DecidedBy != "sam" {
+		t.Fatalf("%+v", it)
+	}
+}
+
+// A handler that fails leaves the item open, to be decided again.
+func TestReviewDecideFailureStaysOpen(t *testing.T) {
+	s := newReview(t)
+	ctx := context.Background()
+	fail := true
+	s.HandleApprove("thing.apply", func(context.Context, json.RawMessage) error {
+		if fail {
+			return errors.New("the machine is offline")
+		}
+		return nil
+	})
+	id := s.NeedsApproval(ctx, "container", "1:app", "Apply", "", review.NewAction("thing.apply", nil))
+	if _, err := s.Decide(ctx, id, "approve", "sam"); err == nil {
+		t.Fatal("the handler's error must reach the caller")
+	}
+	if it, _, _ := s.Get(ctx, id); it.State != "open" || it.DecidedAt != nil {
+		t.Fatalf("%+v", it)
+	}
+	fail = false
+	if _, err := s.Decide(ctx, id, "approve", "sam"); err != nil {
+		t.Fatal(err)
+	}
+}
