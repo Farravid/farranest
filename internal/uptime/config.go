@@ -9,13 +9,13 @@ import (
 	"time"
 )
 
-var Types = []string{"http", "tcp", "ping", "dns", "docker", "tls", "domain", "push", "machine", "threshold", "smart", "job", "units", "proxies"}
+var Types = []string{"http", "tcp", "ping", "dns", "docker", "tls", "domain", "push", "machine", "threshold", "smart", "job", "units", "proxies", "pve"}
 
 // System monitors (machine reachability, thresholds, disk health) are created
 // and owned by Farranest itself; the API hides them from /monitors unless asked
 // (?all=1).
 func systemType(t string) bool {
-	return t == "machine" || t == "threshold" || t == "smart" || t == "job" || t == "units" || t == "proxies"
+	return t == "machine" || t == "threshold" || t == "smart" || t == "job" || t == "units" || t == "proxies" || t == "pve"
 }
 
 // Config is a monitor's configuration, stored as JSON and sent as-is to the UI.

@@ -753,3 +753,25 @@ func (f *Fleet) LocalID() int64 {
 	}
 	return 0
 }
+
+// NamedMachine is a machine's identity without its readings.
+type NamedMachine struct {
+	ID        int64
+	Name      string
+	Hostname  string
+	MonitorID int64
+}
+
+// Named lists the approved machines by name, without building their views
+// (the Proxmox link runs every 30 s).
+func (f *Fleet) Named() []NamedMachine {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]NamedMachine, 0, len(f.ms))
+	for _, m := range f.ms {
+		if m.approval == "approved" {
+			out = append(out, NamedMachine{ID: m.id, Name: m.name, Hostname: m.hostname, MonitorID: m.monitorID})
+		}
+	}
+	return out
+}

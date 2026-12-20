@@ -135,7 +135,7 @@ const EVENT_KEYS: Record<string, string[]> = {
   discovered: ['/discovered', '/discovery/providers'],
   services: ['/services', '/services?*'],
   audit: ['/audit'],
-  settings: ['/settings', '/outbound', '/widgets', '/chat/status'],
+  settings: ['/settings', '/outbound', '/widgets', '/chat/status', '/proxmox'],
   machine: ['/machines'],
   container: ['/containers'],
   unit: [],
@@ -152,6 +152,7 @@ const EVENT_KEYS: Record<string, string[]> = {
   packages: ['/packages'],
   tasks: ['/tasks*', '/jobs*', '/backups'],
   repos: ['/backups/repos*'],
+  proxmox: ['/proxmox'],
 }
 
 type StatusListener = (type: string, data: unknown) => void

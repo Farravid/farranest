@@ -82,6 +82,9 @@ func (s *Server) Routes() []Route {
 	if s.Backup != nil {
 		rs = append(rs, s.selfBackupRoutes()...)
 	}
+	if s.Proxmox != nil {
+		rs = append(rs, s.proxmoxRoutes()...)
+	}
 	return append(rs, s.extra...)
 }
 

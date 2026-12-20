@@ -47,6 +47,11 @@ import type {
   Run,
   Container,
   Machine,
+  ProxmoxGuest,
+  ProxmoxSettings,
+  ProxmoxStorage,
+  ProxmoxTest,
+  ProxmoxView,
   ReviewItem,
   Threshold,
   Unit,
@@ -348,6 +353,7 @@ let settings: Settings = {
     proxy: { enabled: false, header: 'Remote-User', trustedIp: '' },
   },
   docker: { endpoint: 'tcp://socket-proxy:2375' },
+  proxmox: { enabled: true, url: 'https://pve.home.arpa:8006', tokenId: 'farranest@pve!monitor', hasSecret: true, fingerprint: '3F:7A:C2:19:5D:E4:88:0B:6A:91:2C:F7:4E:D3:B5:60:1A:9F:C8:37:E2:5B:74:0D:96:AF:13:C6:58:2E:B1:4D', ca: '' },
 }
 
 let audit: AuditEntry[] = [
@@ -376,6 +382,7 @@ function outbound(): Outbound[] {
     { id: 'ntfy', destination: new URL(notifications.ntfy.server).host, purpose: 'Send notices through ntfy', module: 'uptime', optional: false, enabled: notifications.ntfy.enabled, blockedByAirgap: false, lastContact: iso(now() - 9 * MIN), proxy: null },
     { id: 'heartbeat', destination: 'hc.example.org', purpose: 'Farranest heartbeat, to know if it stops working', module: 'uptime', optional: true, enabled: notifications.heartbeat.enabled, blockedByAirgap: settings.airgap, lastContact: settings.airgap ? null : iso(now() - 2 * MIN), proxy: 'gluetun:8888' },
     { id: 'weather', destination: 'api.open-meteo.com', purpose: 'Weather forecast', module: 'home', optional: true, enabled: settings.weather.enabled, blockedByAirgap: settings.airgap, lastContact: settings.airgap ? null : iso(now() - 14 * MIN), proxy: 'gluetun:8888' },
+    { id: 'proxmox', destination: new URL(settings.proxmox.url || 'https://pve.home.arpa:8006').host, purpose: 'Read nodes, VMs and containers from Proxmox VE (read-only)', module: 'infrastructure', optional: false, enabled: settings.proxmox.enabled, blockedByAirgap: false, lastContact: settings.proxmox.enabled ? iso(now() - 12000) : null, proxy: null },
     { id: 'webhook', destination: notifications.webhook.url ? new URL(notifications.webhook.url).host : '—', purpose: 'Send notices to the webhook', module: 'uptime', optional: true, enabled: notifications.webhook.enabled, blockedByAirgap: settings.airgap, lastContact: iso(now() - 6 * HOUR), proxy: null },
     ...settings.ai.connections.map((c) => ({
       id: c.default ? 'ai' : `ai:${c.id}`,
@@ -1083,6 +1090,73 @@ function logLine(name: string) {
 }
 
 on('GET', '/machines', () => machines)
+
+// Proxmox VE, as in FARRANEST_DEMO=1: two nodes; qemu/101 is the machine atlas, which also runs the agent.
+const pveGuests: ProxmoxGuest[] = [
+  ['qemu', 101, 'atlas', 'oak', 'running', 16, 64, ['docker', 'prod']],
+  ['qemu', 102, 'home-assistant', 'oak', 'running', 2, 4, ['home']],
+  ['lxc', 200, 'adguard', 'oak', 'running', 1, 0.5, ['dns']],
+  ['lxc', 201, 'caddy', 'birch', 'running', 1, 0.5, []],
+  ['lxc', 202, 'paperless', 'birch', 'running', 2, 4, ['docs']],
+  ['qemu', 110, 'win11-games', 'birch', 'stopped', 8, 16, ['games']],
+  ['qemu', 120, 'debian-lab', 'birch', 'stopped', 2, 4, ['lab']],
+].map(([kind, vmid, name, node, status, cores, memGb, tags], i): ProxmoxGuest => {
+  const running = status === 'running'
+  const lxc = kind === 'lxc'
+  return {
+    ref: `${kind}/${vmid}`, kind: kind as ProxmoxGuest['kind'], vmid: vmid as number, name: name as string, node: node as string, status: status as string,
+    cpuPct: running ? [23, 6, 2, 1, 9][i] ?? 3 : null, cores: cores as number, mem: running ? (memGb as number) * GB * [0.55, 0.62, 0.3, 0.21, 0.58][i] : 0, maxMem: (memGb as number) * GB,
+    disk: lxc ? [1.1, 0.4, 6.2][i - 2] * GB : 0, maxDisk: lxc ? [4, 2, 16][i - 2] * GB : (vmid === 101 ? 954 : 64) * GB,
+    uptime: running ? (12 + i * 3) * 86400 + 3600 * i : 0, tags: tags as string[], template: false,
+    power: running ? 'always' : 'intermittent', monitorId: 500 + i, monitorStatus: running ? 'up' : 'off', monitorSince: iso(now() - (running ? 12 * DAY : (i + 2) * HOUR)),
+    ...(vmid === 101 ? { machineId: 1, machineName: 'atlas' } : {}),
+  }
+})
+const pveStorage = (node: string, second: [string, string], used: number[]): ProxmoxStorage[] =>
+  [['local', 'dir'], second, ['pbs', 'pbs']].map(([name, type], k) => ({
+    id: `storage/${node}/${name}`, name, node, type, status: 'available', used: used[k] * GB, total: [100, node === 'oak' ? 1800 : 900, 8192][k] * GB, shared: type === 'pbs',
+  }))
+on('GET', '/proxmox', (): ProxmoxView => ({
+  state: settings.proxmox.enabled ? 'ok' : 'off',
+  excess: [],
+  version: '9.1.2',
+  lastRead: iso(now() - 12000),
+  apiMonitorId: 499,
+  nodes: settings.proxmox.enabled
+    ? [
+        { name: 'oak', status: 'online', cpuPct: 18, cores: 16, mem: 41 * GB, maxMem: 64 * GB, uptime: 41 * 86400, monitorId: 497, monitorStatus: 'up' },
+        { name: 'birch', status: 'online', cpuPct: 7, cores: 8, mem: 9 * GB, maxMem: 32 * GB, uptime: 41 * 86400 + 7200, monitorId: 498, monitorStatus: 'up' },
+      ]
+    : [],
+  guests: settings.proxmox.enabled ? pveGuests : [],
+  storage: settings.proxmox.enabled ? [...pveStorage('oak', ['local-zfs', 'zfspool'], [22, 610, 5420]), ...pveStorage('birch', ['local-lvm', 'lvmthin'], [14, 280, 5420])] : [],
+}))
+const pveInput = (b: Partial<ProxmoxSettings>) => {
+  if (b.enabled && !/^https:\/\/[^/]+/.test(b.url ?? '')) fail(400, 'invalid_url', 'The address must start with https://, as in https://pve.home.arpa:8006')
+  if (b.enabled && !/^[^@!\s]+@[^@!\s]+![^@!\s]+$/.test(b.tokenId ?? '')) fail(400, 'invalid_token_id', 'The token ID looks like user@realm!name, as in farranest@pve!monitor')
+}
+on('PUT', '/proxmox/settings', (_m, b) => {
+  pveInput(b)
+  const before = settings
+  const { secret, ...rest } = b
+  settings = { ...settings, proxmox: { ...settings.proxmox, ...rest, hasSecret: secret === undefined ? settings.proxmox.hasSecret : !!secret } }
+  record('settings.proxmox', 'proxmox', 'Changed the Proxmox VE connection', () => (settings = before))
+  emit('settings', {})
+  emit('proxmox', {})
+  return settings
+})
+on('POST', '/proxmox/test', async (_m, b): Promise<ProxmoxTest> => {
+  pveInput({ ...b, enabled: true })
+  await sleep(600)
+  if (b.secret === '' || (b.secret === undefined && !settings.proxmox.hasSecret)) return { ok: false, error: 'Proxmox rejected the token: check the ID and the secret', nodes: 0, guests: 0, excess: [] }
+  return { ok: true, version: '9.1.2', nodes: 2, guests: pveGuests.length, excess: [] }
+})
+on('PUT', '/proxmox/guests/{kind}/{vmid}/power', (m, b) => {
+  const g = pveGuests.find((x) => x.ref === `${m[1]}/${m[2]}`) ?? fail(404, 'not_found')
+  g.power = b.power === 'intermittent' ? 'intermittent' : 'always'
+  emit('proxmox', {})
+  return g
+})
 on('GET', '/machines/{id}', (m) => machines.find((x) => x.id === +m[1]) ?? fail(404, 'not_found'))
 on('PATCH', '/machines/{id}', (m, b) => {
   const mc = machines.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')

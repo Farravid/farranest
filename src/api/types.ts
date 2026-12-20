@@ -307,6 +307,7 @@ export interface Settings {
     proxy: { enabled: boolean; header: string; trustedIp: string; sameHost?: boolean }
   }
   docker: { endpoint: string }
+  proxmox: ProxmoxSettings
 }
 
 export interface Outbound {
@@ -387,6 +388,90 @@ export interface ApiErrorBody {
 // ---------- Phase 2: machines and containers (ARCHITECTURE.md, «Machines and farranest-agent») ----------
 export type MachineStatus = 'up' | 'off' | 'down' | 'degraded' | 'pending'
 export type Power = 'always' | 'intermittent'
+
+// ---------- Proxmox VE, read through its API (website docs: «Proxmox VE») ----------
+export interface ProxmoxSettings {
+  enabled: boolean
+  url: string
+  tokenId: string
+  hasSecret: boolean
+  /** Only sent: omitted keeps the saved secret, "" clears it. */
+  secret?: string
+  fingerprint: string
+  ca: string
+}
+
+export interface ProxmoxNode {
+  name: string
+  status: 'online' | 'offline' | 'unknown'
+  cpuPct: number | null
+  cores: number
+  mem: number
+  maxMem: number
+  uptime: number
+  monitorId?: number
+  monitorStatus?: Status
+}
+
+export interface ProxmoxGuest {
+  ref: string
+  kind: 'qemu' | 'lxc'
+  vmid: number
+  name: string
+  node: string
+  status: string
+  lock?: string
+  cpuPct: number | null
+  cores: number
+  mem: number
+  maxMem: number
+  /** Proxmox does not report it for most VMs: 0 then. */
+  disk: number
+  maxDisk: number
+  uptime: number
+  tags: string[] | null
+  template: boolean
+  power: Power
+  machineId?: number
+  machineName?: string
+  monitorId?: number
+  monitorStatus?: Status
+  monitorSince?: string
+  reason?: string
+}
+
+export interface ProxmoxStorage {
+  id: string
+  name: string
+  node: string
+  type: string
+  status: string
+  used: number
+  total: number
+  shared: boolean
+}
+
+export interface ProxmoxView {
+  /** refused: the token can do more than read, and Farranest will not use it. */
+  state: 'off' | 'ok' | 'error' | 'refused'
+  error?: string
+  excess: string[] | null
+  version?: string
+  lastRead: string | null
+  apiMonitorId?: number
+  nodes: ProxmoxNode[] | null
+  guests: ProxmoxGuest[] | null
+  storage: ProxmoxStorage[] | null
+}
+
+export interface ProxmoxTest {
+  ok: boolean
+  error?: string
+  version?: string
+  nodes: number
+  guests: number
+  excess: string[] | null
+}
 
 export interface Gpu {
   index: number

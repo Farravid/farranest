@@ -181,6 +181,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/perfiles` | Profiles of the AI agents: modes, prompts (criteria and contracts), versions, activity, budget. |
 | `internal/pilot` | Autopilot: detectors, policy, apply, verify, undo, digest. |
 | `internal/pilotgate` | Contract between the autopilot and flows that act on their own. |
+| `internal/proxmox` | Proxmox VE by its API, read-only: one `/cluster/resources` read every 30 s, the token's privileges, the `pve` monitors and the link to machines with an agent. |
 | `internal/proxy` | Reads the routes a reverse proxy serves: Caddyfile, caddy-docker-proxy labels, Traefik API, Traefik labels, Nginx Proxy Manager. |
 | `internal/proxycheck` | Checks that the Docker socket proxies allow what Farranest needs. |
 | `internal/registry` | OCI/Docker registry client: tags, manifests, auth, ETag cache, rate-limit backoff. |
@@ -262,7 +263,7 @@ that the update orchestrator sees, and `perfiles.Runner` (an AI agent call).
 | `push` | A service calls `/api/v1/push/{token}`; silence for `interval + grace` counts as one failure. |
 
 System monitors, created and owned by Farranest (`system: true`): `machine`,
-`threshold`, `smart`, `job`, `units` and `proxies`. They share the same state
+`threshold`, `smart`, `job`, `units`, `proxies` and `pve` (see "Proxmox VE"). They share the same state
 machine.
 
 HTTP, TCP, TLS and DNS monitors (the latter when they have their own
@@ -442,7 +443,8 @@ did not fix it. Other events include `approval.requested`, `update.failed`,
 ```
 
 `kind`: `down`, `degraded`, `container_stopped`, `restart_loop`, `oom`,
-`push_missing`, `cert_expiring`, `flapping`, `machine_offline`, `threshold`
+`push_missing`, `cert_expiring`, `flapping`, `machine_offline`, `guest_stopped`,
+`node_offline`, `proxmox_token`, `threshold`
 (with `metric`, `value`, `threshold`, `window`). `logTail` only for monitors
 tied to a container and with `includeLogs` (default 30 lines, max 200, each
 cut to 500 characters). Fields listed in `untrusted` come from outside: an
@@ -614,6 +616,42 @@ Docker, loopback and link-local addresses are skipped. Reports go in `egress`
 messages; the hub keeps 7 days and exposes them in the homelab facts. It is a
 sample: a connection shorter than 15 s may be missed, so the UI says "not seen
 leaving since…", never "cannot leave".
+
+## Proxmox VE
+
+`internal/proxmox` reads one cluster through the API with a token (Settings ›
+Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
+
+- **One request.** Every 30 s, `GET /cluster/resources` returns nodes, guests
+  and storage together; the service keeps the answer and the `pve` monitors
+  read that cache (`Service.Observe`), so there is no request per guest.
+  Templates are left out. PBS backup contents would need one request per
+  storage and node, so they are not read (the agent covers `vzdump`/PBS jobs).
+- **Read-only token.** `GET /access/permissions` every 10 min and after a
+  settings change: any privilege that does not end in `.Audit` (PVEAuditor
+  has only those) makes the connection `refused`; nothing else is read.
+- **TLS.** A pinned SHA-256 of the leaf certificate (chain and name not
+  checked, because Proxmox's own certificate is self-signed for the node
+  name), or a PEM CA, or the system roots. `https://` only.
+- **Outbound.** Requests go through `outbound.Registry.DoWith` with a client
+  from `NewClient` (the registry's proxy rules plus the TLS settings).
+  Destination `proxmox`; optional (cut by airgap) only when the host is not
+  `IsLocal`.
+- **Monitors** (type `pve`, target `api`, `node/<name>`, `qemu/<vmid>`,
+  `lxc/<vmid>`): node under the API, guest under its node, kept in step on
+  every read (renames, migrations). `proxmox_objects` remembers each one's
+  monitor, `power` (a guest stopped at first sight starts `intermittent`) and
+  `watch` (0 once a person deleted the monitor: not recreated). Stopped and
+  `intermittent` → `host_off` (off); stopped with a `lock` (stop-mode backup,
+  migration) → inconclusive; guest on an offline node → inconclusive; gone
+  from the cluster → retired. With the connection off the monitors are
+  archived.
+- **Machines with an agent** are linked by name (machine name, host name or
+  its first label; only when one guest and one machine share it). The
+  guest's monitor becomes a parent of the machine's monitor, and a `pve`
+  parent that is `off` gives its children `Env.HostOff`, so a machine inside a
+  VM stopped on purpose is off too. The UI shows the guest as a badge on the
+  machine instead of a second row.
 
 ## Network scanner
 
@@ -1453,7 +1491,8 @@ documentation but what the code uses.
 - **Optional** (cut by airgap): weather, image registries, GitHub release
   notes, external AI servers.
 - **Not optional**: destinations the person configured that are theirs (their
-  git forge, ntfy, webhook and shoutrrr servers). Farranest's own heartbeat to
+  git forge, ntfy, webhook and shoutrrr servers, a Proxmox VE at home; one
+  on a public address is optional). Farranest's own heartbeat to
   an external push URL is optional. `outbound.IsLocal` (private, loopback and
   link-local addresses, single-label names, home suffixes such as
   `.home.arpa`, `.lan`, `.local`, `.internal`, and names resolving only to

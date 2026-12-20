@@ -16,6 +16,7 @@ import {
   Network,
   RotateCcw,
   Send,
+  Server,
   ShieldCheck,
   User as UserIcon,
   Braces,
@@ -58,6 +59,7 @@ import { UpdatesSettingsSection } from './SettingsUpdatePolicy'
 import { ApiAndMcp, McpSnippets } from './SettingsApi'
 import { AiSection } from './AiConnections'
 import { ImportSection } from './SettingsImport'
+import { ProxmoxSection } from './SettingsProxmox'
 import { MessageEditor, SeveritySelect } from './SettingsNotify'
 import { Block, FormSkeleton, Row, SaveFoot, SectionHead, UnitInput, same } from './settingsKit'
 
@@ -71,6 +73,7 @@ const SECTIONS: { id: string; group: Group; icon: typeof Bell; key: Key; admin?:
   { id: 'alerts', group: 'monitoring', icon: Bell, key: 'settings.notifications', admin: true },
   { id: 'discovery', group: 'monitoring', icon: Radar, key: 'settings.discovery', admin: true },
   { id: 'scanner', group: 'monitoring', icon: Network, key: 'settings.network', admin: true },
+  { id: 'proxmox', group: 'monitoring', icon: Server, key: 'settings.proxmox', admin: true },
   { id: 'update-policy', group: 'monitoring', icon: ArrowUpCircle, key: 'settings.updates', admin: true },
   { id: 'ai', group: 'monitoring', icon: Bot, key: 'settings.ai', admin: true },
   { id: 'import', group: 'monitoring', icon: FileUp, key: 'settings.import', admin: true },
@@ -96,6 +99,7 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
     alerts: <Alerts />,
     discovery: <Discovery />,
     scanner: <Scanner />,
+    proxmox: <ProxmoxSection />,
     'update-policy': <UpdatesSettingsSection />,
     weather: <WeatherSettings />,
     users: <Access />,
