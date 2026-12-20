@@ -179,3 +179,34 @@ func TestKeyShrinksExistingPlanWaits(t *testing.T) {
 		t.Fatalf("keeping more is direct: %d %v", st, out)
 	}
 }
+
+// S42: a key with only restart runs tasks meant to be run by hand (remedies),
+// not a scheduled one (a backup that prunes, an upgrade that reboots).
+func TestRestartKeyRunsOnlyRemedies(t *testing.T) {
+	c, _, local := newFleetServer(t)
+	c.setup()
+	c.srv.Fleet.AttachPeer(context.Background(), local, &tasksPeer{})
+	admin := c.newKey("builder", []string{"read", "admin", "restart"}, false)
+	mk := func(name, schedule string) int64 {
+		in := map[string]any{"machineId": local, "name": name, "title": name, "kind": "task",
+			"schedule": schedule, "enabled": true, "script": "#!/bin/bash\ntrue\n"}
+		st, out := c.bearer(admin, "POST", "/api/v1/tasks", in)
+		if st != 201 {
+			t.Fatalf("create %s: %d %v", name, st, out)
+		}
+		return int64(out["id"].(float64))
+	}
+	sched, manual := mk("backup-prune", "*-*-* 04:00:00"), mk("remedy-dpkg", "every 1min")
+	// This test agent doesn't announce the newer triggers: set manual in place.
+	c.srv.Store.DB.Exec(`UPDATE tasks SET def=json_set(def,'$.schedule','manual') WHERE id=?`, manual)
+	tok := c.newKey("hermes", []string{"read", "restart"}, false)
+	if st, out := c.bearer(tok, "POST", fmt.Sprintf("/api/v1/tasks/%d/run", sched), map[string]any{}); st != 403 {
+		t.Fatalf("restart key ran a scheduled task: %d %v", st, out)
+	}
+	if st, out := c.bearer(tok, "POST", fmt.Sprintf("/api/v1/tasks/%d/run", manual), map[string]any{}); st == 403 {
+		t.Fatalf("restart key refused a manual task: %d %v", st, out)
+	}
+	if st, out := c.bearer(admin, "POST", fmt.Sprintf("/api/v1/tasks/%d/run", sched), map[string]any{}); st == 403 {
+		t.Fatalf("admin key refused: %d %v", st, out)
+	}
+}

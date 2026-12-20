@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,7 +30,7 @@ func (s *Server) taskRoutes() []Route {
 		r("PUT", "/tasks/{id}/script", "Tasks", "tasksScript", "Changes the whole task, script or backup plan included (with a key, waits for approval only if the plan can delete backups)", "admin").acts().destructiveWhen(s.losesBackups("tasksScript")).with(s.tasksScript).io("TaskInput", "Task"),
 		r("POST", "/tasks/{id}/versions/{version}/restore", "Tasks", "tasksRestore", "Goes back to a saved version (with a key, waits for approval only if its plan can delete backups)", "admin").acts().destructiveWhen(s.losesBackups("tasksRestore")).with(s.tasksRestore).io("", "Task"),
 		r("DELETE", "/tasks/{id}", "Tasks", "tasksDelete", "Deletes a task: the agent stops it and removes its files (with a key, waits for approval)", "admin").acts().destructive().with(s.tasksDelete).io("", "Object"),
-		r("POST", "/tasks/{id}/run", "Tasks", "tasksRun", "Runs a task now", "restart").acts().with(s.tasksRun).io("", "Object"),
+		r("POST", "/tasks/{id}/run", "Tasks", "tasksRun", "Runs a task now (a key without admin: only tasks with a manual trigger)", "restart").acts().with(s.tasksRun).io("", "Object"),
 		r("GET", "/jobs/{id}/adopt", "Tasks", "jobsAdopt", "Proposal of a Farranest task that would replace a hand-made unit: with a timer, a .path or at boot (read-only; create it with POST /tasks)", "admin").with(s.jobsAdopt).io("", "TaskInput"),
 	}
 }
@@ -213,6 +214,24 @@ func (s *Server) tasksRun(w http.ResponseWriter, r *http.Request, c *req) {
 	id, ok := taskID(w, r)
 	if !ok {
 		return
+	}
+	// A task runs as root. A key with only restart may run those meant to be
+	// run by hand (remedies among them); a scheduled one (a backup that
+	// prunes, an upgrade that reboots) run out of its hour needs admin.
+	if c.Key != nil && !c.has("admin") {
+		t, _, err := s.Fleet.Task(r.Context(), id)
+		if errors.Is(err, sql.ErrNoRows) {
+			writeErr(w, 404, "not_found", "That task does not exist")
+			return
+		}
+		if err != nil {
+			writeErr(w, 500, "internal", err.Error())
+			return
+		}
+		if t.Schedule != "manual" {
+			writeErr(w, 403, "admin_needed", "A key without admin can only run tasks with a manual trigger")
+			return
+		}
 	}
 	s.idempotent(w, r, c, func() (int, any) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)

@@ -231,12 +231,29 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   agent never runs as root, and neither does anything else that should reach that socket.
   `farranest-scanner` (root without capabilities) does not mount this folder: its
   `scanner.sock` lives in a tmpfs volume only the hub and the scanner mount.
-- **Closed commands**: the hub can only request `containers.{start,stop,restart,
-  logs,stats}`, `units.{status,logs,restart}` and
-  `compose.{read,write,restore,forget,up}`. The agent rejects any other
-  name and runs no shell or programs chosen by the hub: only `journalctl`
-  and `docker compose`/`docker image tag`, with fixed arguments and validated
-  names (container, unit, compose project and service).
+- **Closed commands** (`agentproto.Commands`, checked by a test against this
+  list): the hub can only request
+  - `containers.start`, `containers.stop`, `containers.restart`,
+    `containers.logs`, `containers.stats`;
+  - `units.status`, `units.logs`, `units.restart`;
+  - `compose.read`, `compose.write`, `compose.restore`, `compose.forget`,
+    `compose.up`;
+  - `compose.snapshot`, `compose.snapshot.restore`, `compose.snapshot.forget`
+    (only with `tasks.enabled`);
+  - `jobs.run`;
+  - `tasks.apply`, `tasks.inspect`;
+  - `restic.snapshots`, `restic.stats`, `restic.ls`, `restic.check`,
+    `restic.restore` (only with `tasks.enabled`).
+
+  The agent rejects any other name. Without `tasks.enabled` it runs no
+  program chosen by the hub: only `journalctl` and
+  `docker compose`/`docker image tag`, with fixed arguments and validated names
+  (container, unit, compose project and service). **With `tasks.enabled` the
+  hub is root on that machine**: `tasks.apply` writes bash scripts that
+  systemd runs as root, `jobs.run` starts them, and `compose.snapshot*` and
+  `restic.*` run as root through one-off systemd units (the snapshot ones as
+  `/bin/sh -c` with a fixed script and the paths as arguments). The closed
+  list then limits which messages exist, not what the scripts in them do.
 - **Composes of third-party apps (phase 5)**: only in the folders of
   `compose.roots` in `agent.yml` (empty by default: rejected). Inside
   them, only compose files (`compose*.yml`, `docker-compose*.yml`) and
@@ -256,6 +273,10 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   `restart` of those units to the `farranest-agent` user. A compromised hub does not
   gain more power than the host owner granted (on a machine with
   `compose.roots` and the `docker` group, that is already root: see above).
+  **With `tasks.enabled` the lists no longer limit anything**: the rule then
+  grants `manage-unit-files`, which systemd's policy extends to
+  `manage-units` on every unit, so the agent can start, stop and restart any
+  unit. Turn on `tasks.enabled` only where the hub may be root.
 - Container and journal **logs** are **untrusted data**: they are
   shown as plain text, truncated and marked `untrusted` in the API.
 
@@ -272,11 +293,16 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   against Farranest's public URL, not against `Host`, which in a DNS rebinding
   is the attacker's; without `Origin` (non-browser clients) it passes. Fields that come from services
   (logs, names, messages) are marked in `_meta.untrusted`.
-- **No shell.** There is no tool, runbook step or agent command that
-  runs arbitrary commands (the agent only runs `journalctl` and
-  `docker compose` with fixed arguments). The only runbook, `restart`, has
-  closed steps (maintenance, restart, wait, check) and its only
-  parameter is a container from the inventory; it never deletes.
+- **No shell, except tasks.** No MCP tool, runbook step or agent command
+  takes a command line. Scripts exist only as Farranest tasks, which a
+  person or an `admin` key writes and which run as root on machines with
+  `tasks.enabled` (see "Tasks without approval" below). Running an existing
+  task needs `restart`, but a key without `admin` may only run tasks with a
+  manual trigger (remedies and other run-by-hand fixes); a scheduled task (a
+  backup that prunes, an upgrade that reboots) run out of its hour needs
+  `admin`. The only runbook, `restart`, has closed steps (maintenance,
+  restart, wait, check) and its only parameter is a container from the
+  inventory; it never deletes.
 - **A person approves anything destructive.** A key that asks for something
   `destructive` gets a pending approval (24 h). On approval it is checked
   again that the key exists, has not expired and keeps the permission. The
