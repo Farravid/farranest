@@ -212,6 +212,9 @@ type Resource struct {
 	Shared     Flag    `json:"shared"`
 	Lock       string  `json:"lock"`
 	HAState    string  `json:"hastate"`
+	// RTime: when the guest was registered in this cluster, in ms (Proxmox
+	// VE 9); 0 when the server does not send it.
+	RTime int64 `json:"rtime"`
 }
 
 // Resources is the whole cluster in one request: nodes, guests and storage.

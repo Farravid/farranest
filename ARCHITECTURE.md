@@ -627,8 +627,8 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   read that cache (`Service.Observe`), so there is no request per guest.
   Templates are left out. PBS backup contents would need one request per
   storage and node, so they are not read (the agent covers `vzdump`/PBS jobs).
-- **Read-only token.** `GET /access/permissions` every 10 min and after a
-  settings change: any privilege that does not end in `.Audit` (PVEAuditor
+- **Read-only token.** `GET /access/permissions` every 10 min and whenever
+  URL, token ID or secret change (cached by those): any privilege that does not end in `.Audit` (PVEAuditor
   has only those) makes the connection `refused`; nothing else is read.
 - **TLS.** A pinned SHA-256 of the leaf certificate (chain and name not
   checked, because Proxmox's own certificate is self-signed for the node
@@ -640,15 +640,21 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
 - **Monitors** (type `pve`, target `api`, `node/<name>`, `qemu/<vmid>`,
   `lxc/<vmid>`): node under the API, guest under its node, kept in step on
   every read (renames, migrations). `proxmox_objects` remembers each one's
-  monitor, `power` (a guest stopped at first sight starts `intermittent`) and
-  `watch` (0 once a person deleted the monitor: not recreated). Stopped and
-  `intermittent` → `host_off` (off); stopped with a `lock` (stop-mode backup,
-  migration) → inconclusive; guest on an offline node → inconclusive; gone
-  from the cluster → retired. With the connection off the monitors are
-  archived.
+  monitor, `power` (a guest stopped at first sight starts `intermittent`),
+  `watch` (0 once a person deleted the monitor: not recreated) and `rtime`
+  (the guest's registration time, PVE 9). Stopped and `intermittent` →
+  `host_off` (off); stopped with a `lock` (stop-mode backup, migration) →
+  inconclusive; guest on an offline node → inconclusive. After a good read,
+  `prune` deletes the row and monitor of anything not in the cluster, of a
+  guest whose `rtime` changed (Proxmox reused the VMID), and of every node and
+  guest when no stored node is in the read (another cluster); the API row
+  stays. With the connection off the monitors are archived.
 - **Machines with an agent** are linked by name (machine name, host name or
-  its first label; only when one guest and one machine share it). The
-  guest's monitor becomes a parent of the machine's monitor, and a `pve`
+  its first label; only when one guest and one machine share it; a machine
+  that fits several guests is linked to none and listed in `ambiguous`). The
+  guest's, node's and API's monitors become parents of the machine's monitor
+  (`envLocked` looks at direct parents only); `proxmox_links` records which
+  parents Proxmox added, so parents set by hand survive each read. A `pve`
   parent that is `off` gives its children `Env.HostOff`, so a machine inside a
   VM stopped on purpose is off too. The UI shows the guest as a badge on the
   machine instead of a second row.

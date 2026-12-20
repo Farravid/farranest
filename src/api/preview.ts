@@ -1130,6 +1130,7 @@ on('GET', '/proxmox', (): ProxmoxView => ({
     : [],
   guests: settings.proxmox.enabled ? pveGuests : [],
   storage: settings.proxmox.enabled ? [...pveStorage('oak', ['local-zfs', 'zfspool'], [22, 610, 5420]), ...pveStorage('birch', ['local-lvm', 'lvmthin'], [14, 280, 5420])] : [],
+  ambiguous: [],
 }))
 const pveInput = (b: Partial<ProxmoxSettings>) => {
   if (b.enabled && !/^https:\/\/[^/]+/.test(b.url ?? '')) fail(400, 'invalid_url', 'The address must start with https://, as in https://pve.home.arpa:8006')

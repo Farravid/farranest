@@ -462,6 +462,14 @@ export interface ProxmoxView {
   nodes: ProxmoxNode[] | null
   guests: ProxmoxGuest[] | null
   storage: ProxmoxStorage[] | null
+  /** Machines left unlinked because their name fits more than one guest. */
+  ambiguous: ProxmoxAmbiguity[]
+}
+
+export interface ProxmoxAmbiguity {
+  machineId: number
+  machineName: string
+  guests: string[]
 }
 
 export interface ProxmoxTest {

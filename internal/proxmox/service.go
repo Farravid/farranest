@@ -63,9 +63,17 @@ type Service struct {
 	inv     Inventory
 	resAt   time.Time // last successful read of the resources
 	permsAt time.Time
-	excess  []string
+	// permsFor: the URL, token ID and sealed secret the privileges were read
+	// with. Other credentials are checked before anything else is read.
+	permsFor string
+	excess   []string
+	// src is reused between reads while srcFor (the whole connection) holds.
+	src    Source
+	srcFor string
 	version string
 	wake    chan struct{}
+	// warned: the ambiguous links already logged, so each is logged once.
+	warned map[string]bool
 	// archived: the "pve" monitors were last set archived (connection off).
 	archived, archivedSet bool
 }
@@ -85,6 +93,8 @@ type Inventory struct {
 	Nodes        []Node    `json:"nodes"`
 	Guests       []Guest   `json:"guests"`
 	Storage      []Storage `json:"storage"`
+	// Ambiguous: machines not linked because their name fits several guests.
+	Ambiguous []Ambiguity `json:"ambiguous"`
 	// netErr: the last failure was the network (connection, DNS, timeout),
 	// so the engine checks Farranest's own network before counting it.
 	netErr bool
@@ -129,6 +139,15 @@ type Guest struct {
 	MonitorStatus string `json:"monitorStatus,omitempty"`
 	MonitorSince  string `json:"monitorSince,omitempty"`
 	Reason        string `json:"reason,omitempty"` // the monitor's last message when it is not up
+	rtime         int64
+}
+
+// Ambiguity is a machine whose name fits more than one guest: Farranest
+// links it to none of them.
+type Ambiguity struct {
+	MachineID   int64    `json:"machineId"`
+	MachineName string   `json:"machineName"`
+	Guests      []string `json:"guests"` // refs
 }
 
 type Storage struct {
@@ -159,7 +178,6 @@ func (s *Service) every() time.Duration {
 // Trigger asks for a read now (after a settings change).
 func (s *Service) Trigger() {
 	s.mu.Lock()
-	s.permsAt = time.Time{}
 	w := s.wake
 	s.mu.Unlock()
 	if w != nil {
@@ -189,12 +207,32 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
+// open returns the source for c, the same one (and HTTP client) while the
+// connection does not change.
 func (s *Service) open(c settings.Proxmox) (Source, error) {
-	secret := s.Settings.Reveal(c.Secret)
-	if s.NewSource != nil {
-		return s.NewSource(c, secret)
+	key := strings.Join([]string{c.URL, c.TokenID, c.Secret, c.Fingerprint, c.CA}, "\x00")
+	s.mu.Lock()
+	if s.src != nil && s.srcFor == key {
+		src := s.src
+		s.mu.Unlock()
+		return src, nil
 	}
-	return NewClient(c, secret, s.Out)
+	s.mu.Unlock()
+	secret := s.Settings.Reveal(c.Secret)
+	var src Source
+	var err error
+	if s.NewSource != nil {
+		src, err = s.NewSource(c, secret)
+	} else {
+		src, err = NewClient(c, secret, s.Out)
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.src, s.srcFor = src, key
+	s.mu.Unlock()
+	return src, nil
 }
 
 // Poll reads the cluster once: one request for every node, guest and
@@ -217,18 +255,25 @@ func (s *Service) Poll(ctx context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	// The privileges belong to these credentials: new ones are checked
+	// before anything is read with them. The same ones are checked again
+	// every 10 min, since a person can grant the token more in Proxmox.
+	creds := strings.Join([]string{c.URL, c.TokenID, c.Secret}, "\x00")
 	s.mu.Lock()
-	stale := s.now().Sub(s.permsAt) >= permsEvery
+	stale := s.permsFor != creds || s.now().Sub(s.permsAt) >= permsEvery
 	s.mu.Unlock()
 	if stale {
 		perms, err := src.Permissions(ctx)
 		if err != nil {
+			s.mu.Lock()
+			s.permsFor = "" // unknown: nothing is read until they are
+			s.mu.Unlock()
 			s.fail(ctx, "error", err)
 			return
 		}
 		v, _ := src.Version(ctx)
 		s.mu.Lock()
-		s.excess, s.permsAt, s.version = Excess(perms), s.now(), v.Version
+		s.excess, s.permsAt, s.permsFor, s.version = Excess(perms), s.now(), creds, v.Version
 		s.mu.Unlock()
 	}
 	s.mu.Lock()
@@ -309,7 +354,7 @@ func (s *Service) store(ctx context.Context, res []Resource) {
 				name = strconv.Itoa(r.VMID)
 			}
 			inv.Guests = append(inv.Guests, Guest{Ref: r.Type + "/" + strconv.Itoa(r.VMID), Kind: r.Type, VMID: r.VMID, Name: name, Node: r.Node, Status: r.Status, Lock: r.Lock,
-				CPUPct: pctOf(r), Cores: int(r.MaxCPU), Mem: r.Mem, MaxMem: r.MaxMem, Disk: r.Disk, MaxDisk: r.MaxDisk, Uptime: r.Uptime, Tags: tags(r.Tags)})
+				CPUPct: pctOf(r), Cores: int(r.MaxCPU), Mem: r.Mem, MaxMem: r.MaxMem, Disk: r.Disk, MaxDisk: r.MaxDisk, Uptime: r.Uptime, Tags: tags(r.Tags), rtime: r.RTime})
 		case "storage":
 			inv.Storage = append(inv.Storage, Storage{ID: r.ID, Name: r.Storage, Node: r.Node, Type: r.PluginType, Status: r.Status, Used: r.Disk, Total: r.MaxDisk, Shared: bool(r.Shared)})
 		}
@@ -363,6 +408,7 @@ func (s *Service) Inventory() Inventory {
 	inv.Guests = append([]Guest{}, inv.Guests...)
 	inv.Storage = append([]Storage{}, inv.Storage...)
 	inv.Excess = nonNil(inv.Excess)
+	inv.Ambiguous = []Ambiguity{}
 	return inv
 }
 
@@ -387,7 +433,11 @@ func (s *Service) View(ctx context.Context) Inventory {
 			n.MonitorStatus = string(v.Status)
 		}
 	}
-	links := s.links(inv.Guests)
+	links, amb := s.links(inv.Guests)
+	inv.Ambiguous = amb
+	if inv.Ambiguous == nil {
+		inv.Ambiguous = []Ambiguity{}
+	}
 	for i := range inv.Guests {
 		g := &inv.Guests[i]
 		o := objs[g.Ref]
@@ -415,11 +465,12 @@ type object struct {
 	power     string
 	monitorID int64
 	watch     bool
+	rtime     int64
 }
 
 func (s *Service) objects(ctx context.Context) map[string]object {
 	out := map[string]object{}
-	rows, err := s.DB.QueryContext(ctx, `SELECT ref, power, coalesce(monitor_id,0), watch FROM proxmox_objects`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT ref, power, coalesce(monitor_id,0), watch, rtime FROM proxmox_objects`)
 	if err != nil {
 		return out
 	}
@@ -427,7 +478,7 @@ func (s *Service) objects(ctx context.Context) map[string]object {
 	for rows.Next() {
 		var ref string
 		var o object
-		if rows.Scan(&ref, &o.power, &o.monitorID, &o.watch) == nil {
+		if rows.Scan(&ref, &o.power, &o.monitorID, &o.watch, &o.rtime) == nil {
 			out[ref] = o
 		}
 	}
@@ -463,11 +514,12 @@ func (s *Service) SetPower(ctx context.Context, ref, power string) (string, erro
 
 // links finds, for each guest, the machine with an agent that runs in it:
 // the same name (or host name, or its first label), when only one guest and
-// one machine have it.
-func (s *Service) links(guests []Guest) map[string]MachineRef {
+// one machine have it. A machine that fits more than one guest (by its name
+// one, by its host name another) is linked to none and listed as ambiguous.
+func (s *Service) links(guests []Guest) (map[string]MachineRef, []Ambiguity) {
 	out := map[string]MachineRef{}
 	if s.Machines == nil {
-		return out
+		return out, nil
 	}
 	byName := map[string][]MachineRef{}
 	for _, m := range s.Machines() {
@@ -485,13 +537,27 @@ func (s *Service) links(guests []Guest) map[string]MachineRef {
 	for _, g := range guests {
 		count[strings.ToLower(g.Name)]++
 	}
-	for _, g := range guests {
+	byMachine := map[int64][]string{}
+	for _, g := range guests { // guests come sorted by VMID: the order is stable
 		k := strings.ToLower(g.Name)
 		if ms := byName[k]; len(ms) == 1 && count[k] == 1 {
 			out[g.Ref] = ms[0]
+			byMachine[ms[0].ID] = append(byMachine[ms[0].ID], g.Ref)
 		}
 	}
-	return out
+	var amb []Ambiguity
+	for id, refs := range byMachine {
+		if len(refs) < 2 {
+			continue
+		}
+		name := out[refs[0]].Name
+		for _, r := range refs {
+			delete(out, r)
+		}
+		amb = append(amb, Ambiguity{MachineID: id, MachineName: name, Guests: refs})
+	}
+	sort.Slice(amb, func(i, j int) bool { return amb[i].MachineID < amb[j].MachineID })
+	return out, amb
 }
 
 // Observe is the check of a "pve" monitor, from the last read: the API
@@ -613,6 +679,11 @@ func (s *Service) Test(ctx context.Context, c settings.Proxmox, secret string) T
 	if v, err := src.Version(ctx); err == nil {
 		out.Version = v.Version
 	}
+	if len(out.Excess) > 0 {
+		// Nothing is read with a token that can change things.
+		out.Error = fmt.Sprintf("The token can change things in Proxmox (%s): give Farranest a token with only the PVEAuditor role", strings.Join(out.Excess, ", "))
+		return out
+	}
 	res, err := src.Resources(ctx)
 	if err != nil {
 		out.Error = Explain(err)
@@ -626,9 +697,6 @@ func (s *Service) Test(ctx context.Context, c settings.Proxmox, secret string) T
 			out.Guests++
 		}
 	}
-	out.OK = len(out.Excess) == 0
-	if !out.OK {
-		out.Error = fmt.Sprintf("The token can change things in Proxmox (%s): give Farranest a token with only the PVEAuditor role", strings.Join(out.Excess, ", "))
-	}
+	out.OK = true
 	return out
 }

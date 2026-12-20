@@ -195,6 +195,16 @@ function TestResult({ r }: { r: ProxmoxTest | { failed: string } }) {
 }
 
 /** What the last read found, under the form: the person sees whether the saved token works. */
+export function Ambiguous({ v }: { v: ProxmoxView }) {
+  const { t } = useI18n()
+  return (v.ambiguous ?? []).map((a) => (
+    <div key={a.machineId} className="callout" data-tone="warn">
+      <AlertTriangle aria-hidden="true" />
+      <span>{t('pve.ambiguous', { machine: a.machineName, guests: a.guests.join(', ') })}</span>
+    </div>
+  ))
+}
+
 function ConnectionState() {
   const { t, fmt } = useI18n()
   const { data } = useQuery<ProxmoxView>('/proxmox')
@@ -215,6 +225,7 @@ function ConnectionState() {
             <Link to="/infrastructure/machines">{t('pve.seeInventory')}</Link>
           </p>
         )}
+        <Ambiguous v={data} />
         {data.state !== 'ok' && <p className="set-note">{data.lastRead ? t('pve.lastRead', { when: fmt.rel(data.lastRead) }) : t('pve.neverRead')}</p>}
       </div>
     </Block>

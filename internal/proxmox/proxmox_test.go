@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -88,10 +89,6 @@ func (f *fakePVE) set(fn func(*fakePVE)) { f.mu.Lock(); fn(f); f.mu.Unlock() }
 
 func (f *fakePVE) fingerprint() string { return Fingerprint(f.Certificate()) }
 
-type nopNotifier struct{}
-
-func (nopNotifier) Send(notify.Notification) {}
-
 type clock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -105,6 +102,42 @@ type env struct {
 	eng *uptime.Engine
 	out *outbound.Registry
 	clk *clock
+	rec *recorder
+}
+
+func testBox() *secrets.Box {
+	var key [32]byte
+	key[3] = 9
+	box, _ := secrets.New(key)
+	return box
+}
+
+// sealTest seals with the key the test settings use.
+func sealTest(t *testing.T, plain string) string {
+	t.Helper()
+	v, err := testBox().Seal(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// recorder keeps the notices people would get.
+type recorder struct {
+	mu sync.Mutex
+	ns []notify.Notification
+}
+
+func (r *recorder) Send(n notify.Notification) { r.mu.Lock(); r.ns = append(r.ns, n); r.mu.Unlock() }
+
+func (r *recorder) titles() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, n := range r.ns {
+		out = append(out, n.Title)
+	}
+	return out
 }
 
 // newEnv wires a Service to the fake server through settings, the outbound
@@ -118,10 +151,7 @@ func newEnv(t *testing.T, pve *fakePVE, edit func(*settings.Proxmox)) env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	var key [32]byte
-	key[3] = 9
-	box, _ := secrets.New(key)
-	set, err := settings.Load(ctx, st, box, "")
+	set, err := settings.Load(ctx, st, testBox(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +162,8 @@ func newEnv(t *testing.T, pve *fakePVE, edit func(*settings.Proxmox)) env {
 	}
 	set.Update(ctx, func(a *settings.All) error { a.Proxmox = conf; return nil })
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	eng := &uptime.Engine{DB: st.DB, Hub: events.NewHub(), Notifier: nopNotifier{}, Log: log, PublicURL: func() string { return "" },
+	rec := &recorder{}
+	eng := &uptime.Engine{DB: st.DB, Hub: events.NewHub(), Notifier: rec, Log: log, PublicURL: func() string { return "" },
 		Probe: func(context.Context, uptime.Config) uptime.Observation {
 			return uptime.Observation{At: time.Now(), Outcome: uptime.OutcomeInconclusive}
 		}}
@@ -143,7 +174,7 @@ func newEnv(t *testing.T, pve *fakePVE, edit func(*settings.Proxmox)) env {
 	c := &clock{t: time.Now()}
 	svc := &Service{DB: st.DB, Settings: set, Out: out, Engine: eng, Log: log, Now: c.now}
 	out.AddSource(svc.Destinations)
-	return env{svc, eng, out, c}
+	return env{svc, eng, out, c, rec}
 }
 
 func (e env) monitors() map[string]uptime.View {
@@ -236,8 +267,11 @@ func TestRefusesTokenThatCanChangeThings(t *testing.T) {
 	if o := e.svc.Observe(api.Config); o.Outcome != uptime.OutcomeFail || o.Kind != "proxmox_token" {
 		t.Fatalf("API monitor: %+v", o)
 	}
-	if r := e.svc.Test(context.Background(), e.svc.Settings.Get().Proxmox, testSecret); r.OK || len(r.Excess) != 3 {
+	if r := e.svc.Test(context.Background(), e.svc.Settings.Get().Proxmox, testSecret); r.OK || len(r.Excess) != 3 || !strings.Contains(r.Error, "PVEAuditor") {
 		t.Fatalf("test: %+v", r)
+	}
+	if pve.count("/cluster/resources") != 0 {
+		t.Fatal("«Test» read the cluster with a token that can change things")
 	}
 }
 
@@ -259,7 +293,7 @@ func TestCertificateChecks(t *testing.T) {
 		}, ""},
 		{"wrong fingerprint", func(c *settings.Proxmox) { c.Fingerprint = strings.Repeat("AB:", 31) + "AB" }, "does not match the saved fingerprint (it has " + pve.fingerprint()},
 		{"self-signed, nothing pinned", func(c *settings.Proxmox) { c.Fingerprint = "" }, "not trusted: paste its fingerprint or its CA (the server has " + pve.fingerprint()},
-		{"wrong secret", func(c *settings.Proxmox) { c.TokenID = "other@pve!x" }, "refused the token"},
+		{"wrong secret", func(c *settings.Proxmox) { c.Secret = sealTest(t, "00000000-0000-4000-8000-000000000000") }, "refused the token"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -442,8 +476,9 @@ func TestGuestWithAgentIsLinkedNotDuplicated(t *testing.T) {
 	e.svc.Poll(ctx)
 	web := e.monitors()["qemu/100"]
 	v, _ := e.eng.View(mach.ID)
-	if len(v.ParentIDs) != 1 || v.ParentIDs[0] != web.ID {
-		t.Fatalf("the machine's monitor hangs from its VM: %v", v.ParentIDs)
+	node, api := e.monitors()["node/pve1"], e.monitors()[refAPI]
+	if !slices.Equal(v.ParentIDs, []int64{web.ID, node.ID, api.ID}) {
+		t.Fatalf("the machine's monitor hangs from its VM, the VM's node and the API: %v", v.ParentIDs)
 	}
 	inv := e.svc.View(ctx)
 	if g := inv.Guests[0]; g.MachineID != 7 || g.MachineName != "web" {
@@ -486,5 +521,204 @@ func TestTokenID(t *testing.T) {
 		if ValidTokenID(bad) {
 			t.Errorf("%s accepted", bad)
 		}
+	}
+}
+
+// resourcesWith is the documented answer with some edits.
+func resourcesWith(t *testing.T, edits ...[2]string) string {
+	t.Helper()
+	b, err := os.ReadFile("testdata/cluster_resources.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, e := range edits {
+		if !strings.Contains(s, e[0]) {
+			t.Fatalf("fixture has no %q", e[0])
+		}
+		s = strings.Replace(s, e[0], e[1], 1)
+	}
+	return s
+}
+
+// A dead host with a VM that runs an agent: the API stops answering, the
+// node and the VM can't be told, the agent goes quiet. One notice, about
+// the API, not a second one about the machine.
+func TestDeadHostWithAgentInsideIsOneNotice(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	mach, err := e.eng.Create(ctx, uptime.Config{Name: "web", Type: "machine", Target: "7", MachineID: 7, Interval: 30, Retries: 3, RetryInterval: 20, Notify: true, System: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc.Machines = func() []MachineRef { return []MachineRef{{ID: 7, Name: "web", MonitorID: mach.ID}} }
+	e.svc.Poll(ctx)
+	mons := e.monitors()
+	round := func(machine uptime.Outcome) {
+		for _, ref := range []string{refAPI, "node/pve1", "qemu/100"} {
+			v := mons[ref]
+			e.eng.Apply(v.ID, e.svc.Observe(v.Config))
+		}
+		e.eng.Apply(mach.ID, uptime.Observation{Outcome: machine, Kind: "machine_offline", Message: "No news from the agent"})
+	}
+	round(uptime.OutcomeOK)
+	pve.set(func(f *fakePVE) { f.down = true })
+	e.clk.add(30 * time.Second)
+	e.svc.Poll(ctx)
+	for i := 0; i < 6; i++ {
+		round(uptime.OutcomeFail)
+	}
+	got := e.rec.titles()
+	if len(got) != 1 || !strings.Contains(got[0], "Proxmox VE API") {
+		t.Fatalf("notices %q, want one about the API", got)
+	}
+	if v, _ := e.eng.View(mach.ID); v.Status != uptime.StatusDown || v.SuppressedBy == nil {
+		t.Fatalf("the machine is down, explained by the API: %s %v", v.Status, v.SuppressedBy)
+	}
+}
+
+// Proxmox reuses VMIDs: a guest that is gone takes its row and monitor with
+// it, and a new registration under the same VMID starts clean.
+func TestReusedVMIDStartsClean(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	poll := func(body string) map[string]uptime.View {
+		pve.set(func(f *fakePVE) { f.body = body })
+		e.clk.add(30 * time.Second)
+		e.svc.Poll(ctx)
+		return e.monitors()
+	}
+	first := poll(resourcesWith(t, [2]string{`"vmid":100,`, `"vmid":100,"rtime":1700000000000,`}))
+	if _, err := e.svc.SetPower(ctx, "qemu/100", "intermittent"); err != nil {
+		t.Fatal(err)
+	}
+	// Same VMID, another registration: a new guest.
+	again := poll(resourcesWith(t, [2]string{`"vmid":100,"name":"web"`, `"vmid":100,"rtime":1800000000000,"name":"mail"`}))
+	if again["qemu/100"].ID == first["qemu/100"].ID || again["qemu/100"].Name != "mail (VM 100)" {
+		t.Fatalf("the new guest kept the old monitor: %+v", again["qemu/100"])
+	}
+	if p := e.svc.power("qemu/100"); p != "always" {
+		t.Fatalf("the new guest inherited power %q", p)
+	}
+	if _, ok := e.eng.View(first["qemu/100"].ID); ok {
+		t.Fatal("the old guest's monitor is still there")
+	}
+	// games (stopped, so intermittent) disappears; a running VM takes its VMID.
+	poll(resourcesWith(t, [2]string{`"vmid":101,`, `"vmid":999,`}, [2]string{`"id":"qemu/101"`, `"id":"qemu/999"`}))
+	var n int
+	e.svc.DB.QueryRow(`SELECT count(*) FROM proxmox_objects WHERE ref='qemu/101'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("the row of a guest that is gone is kept")
+	}
+	reborn := poll(resourcesWith(t, [2]string{`"vmid":101,"name":"games","status":"stopped"`, `"vmid":101,"name":"games2","status":"running"`}))
+	if p := e.svc.power("qemu/101"); p != "always" || reborn["qemu/101"].ID == first["qemu/101"].ID {
+		t.Fatalf("a new guest with a reused VMID: power %q, monitor %d (old %d)", p, reborn["qemu/101"].ID, first["qemu/101"].ID)
+	}
+
+	// The address now points to another cluster: nothing of the old one stays.
+	other := poll(`{"data":[{"id":"node/alpha","type":"node","node":"alpha","status":"online","maxcpu":4},
+		{"id":"qemu/100","type":"qemu","node":"alpha","vmid":100,"name":"web","status":"running","maxcpu":2}]}`)
+	if len(other) != 3 || other["qemu/100"].ID == reborn["qemu/100"].ID || other[refAPI].ID != first[refAPI].ID {
+		t.Fatalf("after switching clusters: %v", other)
+	}
+	e.svc.DB.QueryRow(`SELECT count(*) FROM proxmox_objects WHERE ref LIKE 'node/pve%'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("the old cluster's nodes are kept")
+	}
+}
+
+// New credentials have their privileges read before anything else, even
+// inside the 10 minutes; the same ones are not asked again.
+func TestPrivilegesFollowTheCredentials(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	e.svc.Poll(ctx)
+	e.clk.add(30 * time.Second)
+	e.svc.Poll(ctx)
+	if n := pve.count("/access/permissions"); n != 1 {
+		t.Fatalf("same token, privileges asked %d times", n)
+	}
+	pve.set(func(f *fakePVE) { f.perms = "permissions_admin.json" })
+	e.svc.Settings.Update(ctx, func(a *settings.All) error { a.Proxmox.Secret = sealTest(t, testSecret); return nil })
+	e.clk.add(30 * time.Second)
+	e.svc.Poll(ctx)
+	if inv := e.svc.Inventory(); inv.State != "refused" || pve.count("/access/permissions") != 2 {
+		t.Fatalf("new secret: %s, privileges asked %d times", inv.State, pve.count("/access/permissions"))
+	}
+}
+
+func TestHTTPClientReusedBetweenReads(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	opened := 0
+	e.svc.NewSource = func(c settings.Proxmox, secret string) (Source, error) {
+		opened++
+		return NewClient(c, secret, e.out)
+	}
+	for i := 0; i < 3; i++ {
+		e.svc.Poll(context.Background())
+	}
+	if opened != 1 {
+		t.Fatalf("client built %d times in 3 reads", opened)
+	}
+	e.svc.Settings.Update(context.Background(), func(a *settings.All) error { a.Proxmox.Fingerprint = strings.ToLower(a.Proxmox.Fingerprint); return nil })
+	e.svc.Poll(context.Background())
+	if opened != 2 {
+		t.Fatal("a changed connection must build a new client")
+	}
+}
+
+// A machine whose name fits one guest and whose host name fits another is
+// linked to neither.
+func TestAmbiguousMachineIsNotLinked(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	mach, _ := e.eng.Create(ctx, uptime.Config{Name: "web", Type: "machine", Target: "7", MachineID: 7, Interval: 30, Retries: 3, RetryInterval: 20, Notify: true, System: true})
+	e.svc.Machines = func() []MachineRef {
+		return []MachineRef{{ID: 7, Name: "web", Hostname: "dns.home.arpa", MonitorID: mach.ID}}
+	}
+	e.svc.Poll(ctx)
+	inv := e.svc.View(ctx)
+	for _, g := range inv.Guests {
+		if g.MachineID != 0 {
+			t.Fatalf("%s linked", g.Ref)
+		}
+	}
+	if len(inv.Ambiguous) != 1 || strings.Join(inv.Ambiguous[0].Guests, ",") != "qemu/100,lxc/200" {
+		t.Fatalf("ambiguous %+v", inv.Ambiguous)
+	}
+	if v, _ := e.eng.View(mach.ID); len(v.ParentIDs) != 0 {
+		t.Fatalf("parents %v", v.ParentIDs)
+	}
+}
+
+// A parent a person gave the machine's monitor stays, even a Proxmox one;
+// only what the link added goes away with it.
+func TestHandChosenParentsStay(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	e.svc.Poll(ctx)
+	pve2 := e.monitors()["node/pve2"]
+	mach, err := e.eng.Create(ctx, uptime.Config{Name: "web", Type: "machine", Target: "7", MachineID: 7, Interval: 30, Retries: 3, RetryInterval: 20, Notify: true, System: true, ParentIDs: []int64{pve2.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "web"
+	e.svc.Machines = func() []MachineRef { return []MachineRef{{ID: 7, Name: name, MonitorID: mach.ID}} }
+	e.svc.Poll(ctx)
+	e.svc.Poll(ctx)
+	m := e.monitors()
+	if v, _ := e.eng.View(mach.ID); !slices.Equal(v.ParentIDs, []int64{pve2.ID, m["qemu/100"].ID, m["node/pve1"].ID, m[refAPI].ID}) {
+		t.Fatalf("linked: %v", v.ParentIDs)
+	}
+	name = "renamed"
+	e.svc.Poll(ctx)
+	if v, _ := e.eng.View(mach.ID); !slices.Equal(v.ParentIDs, []int64{pve2.ID}) {
+		t.Fatalf("after the link went away: %v, want only the hand-chosen %d", v.ParentIDs, pve2.ID)
 	}
 }

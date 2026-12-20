@@ -11,6 +11,7 @@ import { plainRich } from '../lib/rich'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
 import { useStateLine } from './Updates'
+import { Ambiguous } from './SettingsProxmox'
 
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v)} %`)
 
@@ -227,11 +228,7 @@ function MachineRow({ m, open, guest }: { m: Machine; open: Incident[]; guest?: 
             </Link>
           )}
           {m.local && <span className="badge">{t('machine.thisHost')}</span>}
-          {guest && (
-            <span className="badge" title={t('pve.linked', { ref: guestTag(guest, t), node: guest.node })}>
-              {guestTag(guest, t)} · {guest.node}
-            </span>
-          )}
+          {guest && <LinkedGuest g={guest} />}
         </span>
         {reason && (
           <span className="cell-reason" data-status={open.length ? open[0].status : undefined}>
@@ -287,6 +284,28 @@ function MachineRow({ m, open, guest }: { m: Machine; open: Incident[]; guest?: 
 // ---------------- Proxmox VE ----------------
 
 /** «VM 101» or «CT 200», as Proxmox names its guests. */
+// A machine that runs inside a Proxmox guest shows that guest as a badge; for an admin the
+// badge opens the same power menu as the guest's own row, which the inventory hides.
+function LinkedGuest({ g }: { g: ProxmoxGuest }) {
+  const { t } = useI18n()
+  const { isAdmin } = useSession()
+  const powerItems = useGuestPower(g)
+  const title = t('pve.linked', { ref: guestTag(g, t), node: g.node })
+  const text = `${guestTag(g, t)} · ${g.node}`
+  return (
+    <>
+      {isAdmin ? (
+        <Menu trigger={<span title={title}>{text}</span>} triggerClass="badge badge--btn" label={t('pve.menu', { name: text })} items={powerItems} />
+      ) : (
+        <span className="badge" title={title}>
+          {text}
+        </span>
+      )}
+      {g.power === 'intermittent' && <span className="faint hide-sm">{t('pve.power.intermittent')}</span>}
+    </>
+  )
+}
+
 function guestTag(g: ProxmoxGuest, t: T) {
   return t(g.kind === 'lxc' ? 'pve.ct' : 'pve.vm', { id: g.vmid })
 }
@@ -326,6 +345,11 @@ function ProxmoxInventory({ v }: { v: ProxmoxView }) {
           <span>
             {v.state === 'refused' ? t('pve.excess', { list: (v.excess ?? []).join(', ') }) : v.error} <Link to="/settings/proxmox">{t('pve.openSettings')}</Link>
           </span>
+        </div>
+      )}
+      {(v.ambiguous ?? []).length > 0 && (
+        <div className="stack" style={{ gap: 'var(--s-2)', marginBottom: 'var(--s-3)' }}>
+          <Ambiguous v={v} />
         </div>
       )}
       {nodes.length > 0 && (
@@ -425,12 +449,10 @@ function ProxmoxInventory({ v }: { v: ProxmoxView }) {
   )
 }
 
-function GuestRow({ g }: { g: ProxmoxGuest }) {
-  const { t, fmt } = useI18n()
-  const { isAdmin } = useSession()
+// The menu item that flips a guest between always on and off from time to time.
+function useGuestPower(g: ProxmoxGuest) {
+  const { t } = useI18n()
   const { toast } = useFeedback()
-  const st = guestStatus(g)
-  const running = g.status === 'running'
   const setPower = async (power: Power) => {
     try {
       await api.put(`/proxmox/guests/${g.kind}/${g.vmid}/power`, { power })
@@ -440,6 +462,17 @@ function GuestRow({ g }: { g: ProxmoxGuest }) {
       toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
     }
   }
+  return g.power === 'intermittent'
+    ? [{ label: t('pve.power.always'), onSelect: () => setPower('always') }]
+    : [{ label: t('pve.power.intermittent'), onSelect: () => setPower('intermittent') }]
+}
+
+function GuestRow({ g }: { g: ProxmoxGuest }) {
+  const { t, fmt } = useI18n()
+  const { isAdmin } = useSession()
+  const st = guestStatus(g)
+  const running = g.status === 'running'
+  const powerItems = useGuestPower(g)
   // Off on purpose is the normal state of that guest: a healthy row carries no message.
   const reason = st === 'off' && g.power === 'intermittent' ? '' : g.reason || (st === 'off' ? t('pve.offAlert') : '')
   const mem = ratio(g.mem, g.maxMem)
@@ -486,11 +519,7 @@ function GuestRow({ g }: { g: ProxmoxGuest }) {
           <Menu
             trigger={<MoreHorizontal />}
             label={t('pve.menu', { name: g.name })}
-            items={
-              g.power === 'intermittent'
-                ? [{ label: t('pve.power.always'), onSelect: () => setPower('always') }]
-                : [{ label: t('pve.power.intermittent'), onSelect: () => setPower('intermittent') }]
-            }
+            items={powerItems}
           />
         )}
       </td>

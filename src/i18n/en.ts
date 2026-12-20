@@ -2549,6 +2549,7 @@ export const en: Record<keyof typeof es, string> = {
   'pve.state': 'Last read',
   'pve.stateOk': 'Proxmox VE {v} · nodes: {nodes} · VMs and containers: {guests}',
   'pve.seeInventory': 'See them in Machines',
+  'pve.ambiguous': '{machine} is not linked to any guest: its name fits {guests}. Rename one of them so the name points to a single guest.',
   'pve.lastRead': 'read {when}',
   'pve.neverRead': 'Not read yet.',
   'pve.vm': 'VM {id}',
