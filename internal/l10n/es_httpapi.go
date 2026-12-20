@@ -160,6 +160,7 @@ func init() {
 		"That device does not exist":                                                                                         "No existe ese dispositivo",
 		"That incident does not exist":                                                                                       "Esa incidencia no existe",
 		"That key does not exist":                                                                                            "Esa clave no existe",
+		"Someone saved this task meanwhile: reload it and save again":                                                        "Alguien guardó esta tarea mientras tanto: recárgala y guarda otra vez",
 		"That machine already has a task with that name":                                                                     "Esa máquina ya tiene una tarea con ese nombre",
 		"That machine does not exist":                                                                                        "Esa máquina no existe",
 		"That monitor no longer exists":                                                                                      "Esa comprobación ya no existe",

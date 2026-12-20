@@ -912,10 +912,16 @@ show as jobs with their runs and monitor. `tasks.inspect` turns one into a
 proposed task (schedule, timeout, dependencies, mounts, script from
 `ExecStart`); saving it with `replaces` stops the old unit in the same step.
 
-Every save is a version (`task_versions`) that can be restored. With an API
-key, creating and changing tasks is direct (every version is restorable);
-deleting a task, or a backup plan whose `forget` could delete snapshots
-(`planLosesBackups`), waits for a person, who sees the script diff.
+Every save is a version (`task_versions`) that can be restored. A save only
+applies over the version it started from: two saves at once give one
+`409 task_changed` instead of a version whose history says something else.
+With an API key, creating and changing tasks is direct (every version is
+restorable); deleting a task, or a backup plan whose `forget` could delete
+snapshots (`planLosesBackups`), waits for a person, who sees the script diff.
+A deleted task keeps its versions in its audit entry, and «Undo» there brings
+it back to the hub and the agent. The hub sends a machine its task set one
+sync at a time; a sync that never reached the agent (not connected, timeout)
+is not a refusal, so the next jobs report sends it again.
 
 ### restic repositories and backup plans
 
