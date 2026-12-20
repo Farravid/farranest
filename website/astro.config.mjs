@@ -44,6 +44,7 @@ export default defineConfig({
             { slug: 'notifications' },
             { slug: 'ai' },
             { slug: 'homelab-map' },
+            { slug: 'proxmox' },
             { slug: 'backups' },
             { slug: 'farranest-backup' },
             { slug: 'mcp' },

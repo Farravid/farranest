@@ -13,3 +13,13 @@ test('every job source the server sends has its sentence in both languages', () 
     assert.ok(en[key] && es[key], `${key} missing`)
   }
 })
+
+test('every Proxmox node status has its words in both languages', () => {
+  const types = readFileSync(new URL('../src/api/types.ts', import.meta.url), 'utf8')
+  const m = /interface ProxmoxNode \{[^}]*status: ('[a-z]+'(?: \| '[a-z]+')*)\n/.exec(types)
+  assert.ok(m, 'ProxmoxNode status union not found in types.ts')
+  for (const st of m[1].split(' | ').map((s) => s.slice(1, -1))) {
+    const key = `pve.node.${st}` as keyof typeof es
+    assert.ok(en[key] && es[key], `${key} missing`)
+  }
+})

@@ -377,6 +377,21 @@ type SelfBackup struct {
 	Keep       int    `json:"keep"`
 }
 
+// Proxmox is the read-only connection to a Proxmox VE API (Settings ›
+// Proxmox VE). The token needs only the PVEAuditor role; Farranest refuses
+// one that can change anything.
+type Proxmox struct {
+	Enabled bool   `json:"enabled"`
+	URL     string `json:"url"`              // https://pve.home.arpa:8006
+	TokenID string `json:"tokenId"`          // user@realm!tokenid
+	Secret  string `json:"secret,omitempty"` // sealed: the token's UUID
+	// Fingerprint pins the server certificate (SHA-256, as Proxmox shows it
+	// under Node › Certificates); CA is a PEM bundle to verify it with.
+	// Neither: the system's roots.
+	Fingerprint string `json:"fingerprint"`
+	CA          string `json:"ca"`
+}
+
 type Setup struct {
 	Completed bool `json:"completed"`
 }
@@ -447,6 +462,7 @@ type All struct {
 	Pilot         Pilot         `json:"pilot"`
 	Metrics       Metrics       `json:"metrics"`
 	SelfBackup    SelfBackup    `json:"selfBackup"`
+	Proxmox       Proxmox       `json:"proxmox"`
 	Setup         Setup         `json:"setup"`
 }
 
@@ -563,6 +579,7 @@ const (
 	FieldRegistryPassword = "settings.updates.registries.password"
 	FieldGitToken         = "settings.updates.git.token"
 	FieldGitHubToken      = "settings.updates.releaseNotes.githubToken"
+	FieldProxmoxSecret    = "settings.proxmox.secret"
 )
 
 // Reveal decrypts a sealed field; errors yield "".
@@ -601,6 +618,7 @@ func sealed(a *All) []sealedRef {
 		{FieldWebhookSecret, "", &a.Notifications.Webhook.Secret},
 		{FieldGitToken, "", &a.Updates.Git.Token},
 		{FieldGitHubToken, "", &a.Updates.ReleaseNotes.GitHubToken},
+		{FieldProxmoxSecret, "", &a.Proxmox.Secret},
 	}
 	for i := range a.AI.Conns {
 		out = append(out, sealedRef{FieldAIKey, a.AI.Conns[i].ID, &a.AI.Conns[i].Key})

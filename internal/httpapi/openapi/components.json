@@ -8297,5 +8297,299 @@
         }
       }
     }
+  },
+  "ProxmoxSettings": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "url": {
+        "type": "string"
+      },
+      "tokenId": {
+        "type": "string"
+      },
+      "secret": {
+        "type": "string",
+        "description": "The token's secret; leave it out to keep the saved one"
+      },
+      "fingerprint": {
+        "type": "string"
+      },
+      "ca": {
+        "type": "string"
+      }
+    }
+  },
+  "ProxmoxTest": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "error": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      },
+      "nodes": {
+        "type": "integer"
+      },
+      "guests": {
+        "type": "integer"
+      },
+      "excess": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "missing": {
+        "type": "array",
+        "description": "Audit privileges the token lacks to see the whole cluster.",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "Proxmox": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string",
+        "enum": [
+          "off",
+          "ok",
+          "error",
+          "refused",
+          "insufficient"
+        ]
+      },
+      "error": {
+        "type": "string"
+      },
+      "excess": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "missing": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "version": {
+        "type": "string"
+      },
+      "lastRead": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "apiMonitorId": {
+        "type": "integer"
+      },
+      "nodes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "cpuPct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cores": {
+              "type": "integer"
+            },
+            "mem": {
+              "type": "integer"
+            },
+            "maxMem": {
+              "type": "integer"
+            },
+            "uptime": {
+              "type": "integer"
+            },
+            "monitorId": {
+              "type": "integer"
+            },
+            "monitorStatus": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "guests": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "node": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "lock": {
+              "type": "string"
+            },
+            "power": {
+              "type": "string"
+            },
+            "machineName": {
+              "type": "string"
+            },
+            "monitorStatus": {
+              "type": "string"
+            },
+            "monitorSince": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "vmid": {
+              "type": "integer"
+            },
+            "cpuPct": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cores": {
+              "type": "integer"
+            },
+            "mem": {
+              "type": "integer"
+            },
+            "maxMem": {
+              "type": "integer"
+            },
+            "disk": {
+              "type": "integer"
+            },
+            "maxDisk": {
+              "type": "integer"
+            },
+            "uptime": {
+              "type": "integer"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "template": {
+              "type": "boolean"
+            },
+            "machineId": {
+              "type": "integer"
+            },
+            "monitorId": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "storage": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "node": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "used": {
+              "type": "integer"
+            },
+            "total": {
+              "type": "integer"
+            },
+            "shared": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "ambiguous": {
+        "type": "array",
+        "description": "Machines left unlinked because their name fits more than one guest.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "machineId": {
+              "type": "integer"
+            },
+            "machineName": {
+              "type": "string"
+            },
+            "guests": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }

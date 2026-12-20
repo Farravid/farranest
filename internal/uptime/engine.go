@@ -334,6 +334,10 @@ func (e *Engine) envLocked(r *runner, now time.Time) Env {
 		if pr.state.FailCount > 0 && pr.state.Suspect == StatusDown {
 			env.ParentSuspect = true
 		}
+		if pr.cfg.Type == "pve" && pr.state.Status == StatusOff && env.HostOff == 0 {
+			// A Proxmox guest stopped on purpose: what runs inside it is off too.
+			env.HostOff = p
+		}
 		if pr.cfg.Type == "machine" && e.HostPower != nil {
 			switch e.HostPower(pr.cfg.MachineID) {
 			case "off":
@@ -616,6 +620,8 @@ func (e *Engine) message(r *runner, ef Effect) notify.Notification {
 		down, recovered = "A Docker proxy denies routes: ", "Docker proxies in order: "
 	case "domain":
 		down, degraded, recovered = "Domain lost: ", "Domain expiring: ", "Domain renewed: "
+	case "pve":
+		down, recovered = "Stopped or offline: ", "Running again: "
 	}
 	switch ef.Notify {
 	case NotifyDown:

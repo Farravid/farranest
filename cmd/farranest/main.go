@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -35,6 +36,7 @@ import (
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/proxmox"
 	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/proxycheck"
 	"github.com/farravid/farranest/internal/review"
@@ -281,6 +283,31 @@ func serve() error {
 		}
 		return base(ctx, c)
 	}
+	// Proxmox VE: read every 30 s; its monitors read the last answer.
+	px := &proxmox.Service{DB: st.DB, Settings: set, Out: out, Hub: hub, Log: log}
+	if cfg.Demo {
+		demo.ProxmoxDemo(ctx, set, px)
+	}
+	out.AddSource(px.Destinations)
+	var pxMu sync.Mutex
+	pxConf := set.Get().Proxmox
+	set.OnChange(func(a settings.All) {
+		// Only its own section reads the token's privileges again at once.
+		pxMu.Lock()
+		changed := a.Proxmox != pxConf
+		pxConf = a.Proxmox
+		pxMu.Unlock()
+		if changed {
+			px.Trigger()
+		}
+	})
+	withPVE := probe
+	probe = func(ctx context.Context, c uptime.Config) uptime.Observation {
+		if c.Type == "pve" {
+			return px.Observe(c)
+		}
+		return withPVE(ctx, c)
+	}
 	rev := review.New(st.DB, hub)
 	rev.Reopen(ctx)
 	agents := newAgents(set, prof, out)
@@ -312,6 +339,14 @@ func serve() error {
 	}
 	if err := fl.Start(ctx); err != nil {
 		return err
+	}
+	px.Engine = engine
+	px.Machines = func() []proxmox.MachineRef {
+		var out []proxmox.MachineRef
+		for _, m := range fl.Named() {
+			out = append(out, proxmox.MachineRef{ID: m.ID, Name: m.Name, Hostname: m.Hostname, MonitorID: m.MonitorID})
+		}
+		return out
 	}
 	if cfg.Demo {
 		if err := demo.SeedFleet(ctx, fl, time.Now()); err != nil {
@@ -355,7 +390,7 @@ func serve() error {
 	srv := &httpapi.Server{
 		Cfg: cfg, Store: st, Settings: set, Auth: authMgr, Audit: auditLog, Hub: hub, Engine: engine,
 		Discovery: disc, Notify: disp, Out: out, Weather: weather, Machines: machines, Docker: docker, Fleet: fl, Review: rev,
-		Dist: farranest.Dist(), AgentScript: farranest.AgentScript, Version: version, NewVersion: nv, Log: log,
+		Proxmox: px, Dist: farranest.Dist(), AgentScript: farranest.AgentScript, Version: version, NewVersion: nv, Log: log,
 	}
 	disp.Payloads = srv.AlertPayloads
 	srv.Backup = &backup.Auto{DB: st.DB, DataDir: cfg.DataDir, Version: version, Box: box, Log: log,
@@ -455,6 +490,7 @@ func serve() error {
 	go nv.Run(ctx, func(msg string, err error) { log.Info(msg, "err", err) })
 	go disp.RunHeartbeat(ctx)
 	go disc.Run(ctx)
+	go px.Run(ctx)
 
 	hs := &http.Server{
 		Addr:              cfg.Addr,

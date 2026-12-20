@@ -1,0 +1,12 @@
+{"data":[
+ {"id":"node/pve1","type":"node","node":"pve1","status":"online","cpu":0.0731,"maxcpu":8,"mem":12884901888,"maxmem":34359738368,"disk":10737418240,"maxdisk":100861726720,"uptime":864000,"level":"","cgroup-mode":2},
+ {"id":"node/pve2","type":"node","node":"pve2","status":"online","cpu":0.012,"maxcpu":4,"mem":4294967296,"maxmem":17179869184,"disk":5368709120,"maxdisk":100861726720,"uptime":86400,"level":"","cgroup-mode":2},
+ {"id":"qemu/100","type":"qemu","node":"pve1","vmid":100,"name":"web","status":"running","cpu":0.25,"maxcpu":4,"mem":2147483648,"maxmem":4294967296,"disk":0,"maxdisk":34359738368,"uptime":3600,"tags":"prod;web","template":0,"netin":1024,"netout":2048,"diskread":0,"diskwrite":0},
+ {"id":"qemu/101","type":"qemu","node":"pve1","vmid":101,"name":"games","status":"stopped","cpu":0,"maxcpu":8,"mem":0,"maxmem":17179869184,"disk":0,"maxdisk":214748364800,"uptime":0,"template":0},
+ {"id":"lxc/200","type":"lxc","node":"pve2","vmid":200,"name":"dns","status":"running","cpu":0.004,"maxcpu":1,"mem":134217728,"maxmem":536870912,"disk":1073741824,"maxdisk":8589934592,"uptime":7200,"tags":"infra","template":0},
+ {"id":"qemu/9000","type":"qemu","node":"pve1","vmid":9000,"name":"debian-template","status":"stopped","cpu":0,"maxcpu":2,"mem":0,"maxmem":2147483648,"disk":0,"maxdisk":10737418240,"uptime":0,"template":1},
+ {"id":"storage/pve1/local","type":"storage","node":"pve1","storage":"local","plugintype":"dir","status":"available","content":"iso,vztmpl,backup","disk":10737418240,"maxdisk":100861726720,"shared":0},
+ {"id":"storage/pve1/backup","type":"storage","node":"pve1","storage":"backup","plugintype":"pbs","status":"available","content":"backup","disk":549755813888,"maxdisk":2199023255552,"shared":1},
+ {"id":"pool/lab","type":"pool","pool":"lab"},
+ {"id":"sdn/pve1/localnetwork","type":"sdn","node":"pve1","sdn":"localnetwork","status":"ok"}
+]}

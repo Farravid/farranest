@@ -5,6 +5,7 @@ package outbound
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net/http"
 	"net/url"
@@ -86,12 +87,27 @@ func (r *Registry) Allowed(optional bool) bool { return !(optional && r.Airgap()
 // Do sends req on behalf of destination id. Optional destinations fail with
 // ErrAirgap while airgap mode is on.
 func (r *Registry) Do(ctx context.Context, id string, optional bool, req *http.Request) (*http.Response, error) {
+	return r.DoWith(ctx, r.Client, id, optional, req)
+}
+
+// DoWith is Do through a client from NewClient, for a destination that needs
+// its own TLS settings (a self-signed certificate pinned by fingerprint).
+func (r *Registry) DoWith(ctx context.Context, c *http.Client, id string, optional bool, req *http.Request) (*http.Response, error) {
 	if !r.Allowed(optional) {
 		return nil, ErrAirgap
 	}
-	resp, err := r.Client.Do(req.WithContext(ctx))
+	resp, err := c.Do(req.WithContext(ctx))
 	r.Touch(id)
 	return resp, err
+}
+
+// NewClient is a client with the registry's proxy rules and its own TLS
+// configuration. Send its requests with DoWith so airgap and the last
+// contact still apply.
+func (r *Registry) NewClient(tc *tls.Config, timeout time.Duration) *http.Client {
+	tr := r.Client.Transport.(*http.Transport).Clone()
+	tr.TLSClientConfig = tc
+	return &http.Client{Transport: tr, Timeout: timeout}
 }
 
 func (r *Registry) Touch(id string) { r.mu.Lock(); r.last[id] = time.Now(); r.mu.Unlock() }

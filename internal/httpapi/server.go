@@ -34,6 +34,7 @@ import (
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/proxmox"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/store"
@@ -79,7 +80,9 @@ type Server struct {
 	// Pilot is the autopilot's gate (phase 8): flows that act on their own
 	// ask it first. Nil: they act as before.
 	Pilot pilotgate.Gate
-	Dist  fs.FS
+	// Proxmox reads a Proxmox VE cluster; nil hides its routes.
+	Proxmox *proxmox.Service
+	Dist    fs.FS
 	// AgentScript returns the embedded install.sh.
 	AgentScript func(name string) ([]byte, error)
 	Version     string

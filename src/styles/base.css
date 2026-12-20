@@ -607,6 +607,15 @@ kbd {
   font-weight: 600;
   white-space: nowrap;
 }
+/* A badge that opens a menu: same look, plus the cues of a button. */
+.badge--btn {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+.badge--btn:hover {
+  --c: var(--text);
+}
 .badge .dot {
   width: 10px;
   height: 10px;

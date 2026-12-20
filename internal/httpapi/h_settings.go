@@ -45,6 +45,7 @@ func publicSettings(a settings.All) map[string]any {
 		"network":    a.Network,
 		"metrics":    a.Metrics,
 		"selfBackup": a.SelfBackup,
+		"proxmox":    publicProxmox(a.Proxmox),
 	}
 }
 

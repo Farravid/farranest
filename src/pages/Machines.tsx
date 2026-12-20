@@ -1,16 +1,17 @@
-import { AlertTriangle, ArrowLeft, ArrowUpCircle, Check, Copy, HardDrive, Info, Pause, Play, Plus, RotateCw, ScrollText, Search, Server, Square, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AlertTriangle, ArrowLeft, ArrowUpCircle, Check, Copy, HardDrive, Info, MoreHorizontal, Pause, Play, Plus, RotateCw, ScrollText, Search, Server, Square, X } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { act, api, ApiError, stream } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
-import type { Container, Enrollment, Gpu, Incident, Machine, MetricSeries, Power, Range, SmartDisk, SmartView, Status, Threshold, Unit, UpdateItem } from '../api/types'
+import type { Container, Enrollment, Gpu, Incident, Machine, MetricSeries, Power, ProxmoxGuest, ProxmoxView, Range, SmartDisk, SmartView, Status, Threshold, Unit, UpdateItem } from '../api/types'
 import { SeriesChart } from '../components/charts'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, LiveDot, PageHeader, Rich, Segmented, Skeleton, StatusBadge, StatusDot, Switch } from '../components/ui'
-import { useI18n, type Key } from '../i18n'
+import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Rich, Segmented, Skeleton, StatusBadge, StatusDot, Switch } from '../components/ui'
+import { useI18n, type Key, type T } from '../i18n'
 import { plainRich } from '../lib/rich'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
 import { useStateLine } from './Updates'
+import { Ambiguous, Missing } from './SettingsProxmox'
 
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v)} %`)
 
@@ -73,6 +74,7 @@ export function Machines() {
   const { isAdmin } = useSession()
   const { data, error, reload } = useQuery<Machine[]>('/machines')
   const incidents = useQuery<Incident[]>('/incidents')
+  const pve = useQuery<ProxmoxView>('/proxmox')
   const [enrolling, setEnrolling] = useState(false)
   const list = useMemo(() => {
     const order: Record<string, number> = {
@@ -149,12 +151,13 @@ export function Machines() {
             </thead>
             <tbody>
               {list.map((m) => (
-                <MachineRow key={m.id} m={m} open={machineIncidents(m, incidents.data)} />
+                <MachineRow key={m.id} m={m} open={machineIncidents(m, incidents.data)} guest={pve.data?.guests?.find((g) => g.machineId === m.id)} />
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {pve.data && pve.data.state !== 'off' && <ProxmoxInventory v={pve.data} />}
       {enrolling && <EnrollDialog onClose={() => setEnrolling(false)} />}
     </div>
   )
@@ -183,7 +186,7 @@ function useDecide(m: Machine, after?: (approved: boolean) => void) {
   }
 }
 
-function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
+function MachineRow({ m, open, guest }: { m: Machine; open: Incident[]; guest?: ProxmoxGuest }) {
   const { t, fmt } = useI18n()
   const { isAdmin } = useSession()
   const live = m.status === 'up' || m.status === 'degraded'
@@ -216,7 +219,7 @@ function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
         </span>
       </td>
       <td className="mon-table__name">
-        <span className="row" style={{ gap: 'var(--s-2)' }}>
+        <span className="row" style={{ gap: 'var(--s-2)', flexWrap: 'wrap', rowGap: 4 }}>
           {m.status === 'pending' ? (
             <span className="cell-name">{m.name}</span>
           ) : (
@@ -225,6 +228,7 @@ function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
             </Link>
           )}
           {m.local && <span className="badge">{t('machine.thisHost')}</span>}
+          {guest && <LinkedGuest g={guest} />}
         </span>
         {reason && (
           <span className="cell-reason" data-status={open.length ? open[0].status : undefined}>
@@ -273,6 +277,253 @@ function MachineRow({ m, open }: { m: Machine; open: Incident[] }) {
         )}
       </td>
       <td className="num hide-md">{live && m.uptimeSeconds != null ? fmt.dur(m.uptimeSeconds * 1000) : ''}</td>
+    </tr>
+  )
+}
+
+// ---------------- Proxmox VE ----------------
+
+/** «VM 101» or «CT 200», as Proxmox names its guests. */
+// A machine that runs inside a Proxmox guest shows that guest as a badge; for an admin the
+// badge opens the same power menu as the guest's own row, which the inventory hides.
+function LinkedGuest({ g }: { g: ProxmoxGuest }) {
+  const { t } = useI18n()
+  const { isAdmin } = useSession()
+  const powerItems = useGuestPower(g)
+  const title = t('pve.linked', { ref: guestTag(g, t), node: g.node })
+  const text = `${guestTag(g, t)} · ${g.node}`
+  return (
+    <>
+      {isAdmin ? (
+        <Menu trigger={<span title={title}>{text}</span>} triggerClass="badge badge--btn" label={t('pve.menu', { name: text })} items={powerItems} />
+      ) : (
+        <span className="badge" title={title}>
+          {text}
+        </span>
+      )}
+      {g.power === 'intermittent' && <span className="faint hide-sm">{t('pve.power.intermittent')}</span>}
+    </>
+  )
+}
+
+function guestTag(g: ProxmoxGuest, t: T) {
+  return t(g.kind === 'lxc' ? 'pve.ct' : 'pve.vm', { id: g.vmid })
+}
+
+/** The monitor's state when Farranest has one; otherwise what Proxmox says. */
+function guestStatus(g: ProxmoxGuest): Status {
+  if (g.monitorStatus) return g.monitorStatus
+  return g.status === 'running' ? 'up' : g.status === 'stopped' ? 'off' : 'unknown'
+}
+
+const ratio = (used: number, total: number) => (total > 0 ? (used / total) * 100 : null)
+
+function ProxmoxInventory({ v }: { v: ProxmoxView }) {
+  const { t, fmt } = useI18n()
+  const nodes = [...(v.nodes ?? [])].sort((a, b) => a.name.localeCompare(b.name))
+  const guests = (v.guests ?? []).filter((g) => !g.template)
+  const storage = v.storage ?? []
+  const own = guests.filter((g) => !g.machineId)
+  const problems = guests.filter((g) => ['down', 'degraded'].includes(guestStatus(g))).length + nodes.filter((n) => n.status !== 'online').length
+  return (
+    <section className="ax-section" aria-labelledby="pve-title">
+      <div className="ax-section__head">
+        <h2 className="ax-section__title" id="pve-title">
+          Proxmox VE
+        </h2>
+        <span className="figures">
+          <span>{t('pve.fig.nodes', { n: nodes.length })}</span>
+          <span>{t('pve.fig.vms', { n: guests.filter((g) => g.kind === 'qemu').length })}</span>
+          <span>{t('pve.fig.cts', { n: guests.filter((g) => g.kind === 'lxc').length })}</span>
+          {problems > 0 && <span data-tone="down">{t('monitors.fig.attention', { n: problems })}</span>}
+          {v.lastRead && <span>{t('pve.lastRead', { when: fmt.rel(v.lastRead) })}</span>}
+        </span>
+      </div>
+      {(v.state === 'error' || v.state === 'refused') && (
+        <div className="callout" data-tone="error" role="alert" style={{ marginBottom: 'var(--s-3)' }}>
+          <AlertTriangle aria-hidden="true" />
+          <span>
+            {v.state === 'refused' ? t('pve.excess', { list: (v.excess ?? []).join(', ') }) : v.error} <Link to="/settings/proxmox">{t('pve.openSettings')}</Link>
+          </span>
+        </div>
+      )}
+      {(v.state === 'insufficient' || (v.ambiguous ?? []).length > 0) && (
+        <div className="stack" style={{ gap: 'var(--s-2)', marginBottom: 'var(--s-3)' }}>
+          <Missing v={v} />
+          <Ambiguous v={v} />
+        </div>
+      )}
+      {nodes.length > 0 && (
+        <div className="table-wrap">
+          <table className="table machine-table" aria-label={t('pve.guests')}>
+            <thead>
+              <tr>
+                <th>{t('monitors.col.state')}</th>
+                <th>{t('monitors.col.name')}</th>
+                <th className="hide-sm">CPU</th>
+                <th className="hide-md">RAM</th>
+                <th className="hide-sm">{t('pve.col.disk')}</th>
+                <th data-align="end" className="hide-md">
+                  {t('machine.uptime')}
+                </th>
+                <th>
+                  <span className="sr-only">{t('pve.col.actions')}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {nodes.map((n) => {
+                const rows = own.filter((g) => g.node === n.name).sort((a, b) => a.vmid - b.vmid)
+                const st: Status = n.monitorStatus ?? (n.status === 'online' ? 'up' : n.status === 'offline' ? 'down' : 'unknown')
+                const on = n.status === 'online'
+                return (
+                  <Fragment key={n.name}>
+                    <tr className="table__group">
+                      <td colSpan={2}>
+                        <span className="row" style={{ gap: 'var(--s-2)' }}>
+                          <StatusDot status={st} />
+                          {n.name}
+                          <span className="faint">{t('pve.nodeCores', { n: n.cores })}</span>
+                          {!on && <span className="cell-reason" data-status="down">{t(`pve.node.${n.status}` as Key)}</span>}
+                        </span>
+                      </td>
+                      <td className="num hide-sm">{on ? pct(n.cpuPct) : ''}</td>
+                      <td className="num hide-md">{on && n.maxMem > 0 ? `${fmt.bytes(n.mem)} / ${fmt.bytes(n.maxMem)}` : ''}</td>
+                      <td className="hide-sm" />
+                      <td className="num hide-md">{on && n.uptime > 0 ? fmt.dur(n.uptime * 1000) : ''}</td>
+                      <td />
+                    </tr>
+                    {rows.map((g) => (
+                      <GuestRow key={g.ref} g={g} />
+                    ))}
+                  </Fragment>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {storage.length > 0 && (
+        <div className="table-wrap" style={{ marginTop: 'var(--s-6)' }}>
+          <table className="table table--compact machine-table" aria-label={t('pve.storage')}>
+            <thead>
+              <tr>
+                <th>{t('pve.storage')}</th>
+                <th>{t('pve.col.node')}</th>
+                <th className="hide-sm">{t('pve.col.type')}</th>
+                <th>{t('pve.col.used')}</th>
+                <th data-align="end" className="hide-sm">
+                  {t('pve.col.total')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {storage.map((s) => {
+                const used = ratio(s.used, s.total)
+                return (
+                  <tr key={s.id}>
+                    <td>
+                      <span className="row" style={{ gap: 'var(--s-2)' }}>
+                        <span className="cell-name mono">{s.name}</span>
+                        {s.shared && <span className="badge">{t('pve.shared')}</span>}
+                        {s.status !== 'available' && s.status !== '' && (
+                          <span className="cell-reason" data-status="down">
+                            {s.status}
+                          </span>
+                        )}
+                      </span>
+                    </td>
+                    <td className="muted">{s.node}</td>
+                    <td className="mono faint hide-sm">{s.type}</td>
+                    <td>
+                      <PctMeter value={used} label={s.name} level={used != null && used >= 90 ? 'critical' : used != null && used >= 80 ? 'high' : undefined} />
+                    </td>
+                    <td className="num hide-sm">{s.total > 0 ? fmt.bytes(s.total) : '—'}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+// The menu item that flips a guest between always on and off from time to time.
+function useGuestPower(g: ProxmoxGuest) {
+  const { t } = useI18n()
+  const { toast } = useFeedback()
+  const setPower = async (power: Power) => {
+    try {
+      await api.put(`/proxmox/guests/${g.kind}/${g.vmid}/power`, { power })
+      invalidate('/proxmox', true)
+      toast({ text: t(power === 'intermittent' ? 'pve.power.setIntermittent' : 'pve.power.setAlways', { name: g.name }) })
+    } catch (err) {
+      toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
+    }
+  }
+  return g.power === 'intermittent'
+    ? [{ label: t('pve.power.always'), onSelect: () => setPower('always') }]
+    : [{ label: t('pve.power.intermittent'), onSelect: () => setPower('intermittent') }]
+}
+
+function GuestRow({ g }: { g: ProxmoxGuest }) {
+  const { t, fmt } = useI18n()
+  const { isAdmin } = useSession()
+  const st = guestStatus(g)
+  const running = g.status === 'running'
+  const powerItems = useGuestPower(g)
+  // Off on purpose is the normal state of that guest: a healthy row carries no message.
+  const reason = st === 'off' && g.power === 'intermittent' ? '' : g.reason || (st === 'off' ? t('pve.offAlert') : '')
+  const mem = ratio(g.mem, g.maxMem)
+  const disk = g.disk > 0 ? ratio(g.disk, g.maxDisk) : null
+  return (
+    <tr data-status={st}>
+      <td style={{ width: '1%' }}>
+        <span className="state-cell" data-status={st}>
+          <LiveDot status={st} />
+          <span className="state-cell__word">
+            {t(`status.${st}` as Key)}
+            {st !== 'up' && g.monitorSince && ` · ${fmt.since(g.monitorSince)}`}
+          </span>
+        </span>
+      </td>
+      <td className="mon-table__name">
+        <span className="row" style={{ gap: 'var(--s-2)' }}>
+          <span className="cell-name">{g.name}</span>
+          <span className="badge">{guestTag(g, t)}</span>
+          {g.power === 'intermittent' && <span className="faint hide-sm">{t('pve.power.intermittent')}</span>}
+          {g.lock && <span className="badge" data-status="maintenance">{t('pve.lock', { what: g.lock })}</span>}
+          {(g.tags ?? []).map((tag) => (
+            <span key={tag} className="badge hide-sm">
+              {tag}
+            </span>
+          ))}
+        </span>
+        {reason && (
+          <span className="cell-reason" data-status={st}>
+            {reason}
+          </span>
+        )}
+      </td>
+      <td className="hide-sm">{running ? <PctMeter value={g.cpuPct} label="CPU" /> : <span className="faint">—</span>}</td>
+      <td className="hide-md" title={running ? `${fmt.bytes(g.mem)} / ${fmt.bytes(g.maxMem)}` : undefined}>
+        {running ? <PctMeter value={mem} label="RAM" /> : <span className="faint">—</span>}
+      </td>
+      <td className="hide-sm" title={disk != null ? `${fmt.bytes(g.disk)} / ${fmt.bytes(g.maxDisk)}` : undefined}>
+        <PctMeter value={disk} label={t('pve.col.disk')} level={disk != null && disk >= 90 ? 'critical' : disk != null && disk >= 80 ? 'high' : undefined} />
+      </td>
+      <td className="num hide-md">{running && g.uptime > 0 ? fmt.dur(g.uptime * 1000) : ''}</td>
+      <td style={{ width: '1%' }}>
+        {isAdmin && (
+          <Menu
+            trigger={<MoreHorizontal />}
+            label={t('pve.menu', { name: g.name })}
+            items={powerItems}
+          />
+        )}
+      </td>
     </tr>
   )
 }
