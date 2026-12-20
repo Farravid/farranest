@@ -101,7 +101,7 @@ func TestExternalUsernameValidated(t *testing.T) {
 			t.Errorf("%q accepted: %v", bad, err)
 		}
 	}
-	for _, good := range []string{"eve", "ana.lópez", strings.Repeat("a", 64)} {
+	for _, good := range []string{"eve", "Ωmega.user", strings.Repeat("a", 64)} {
 		if _, err := m.EnsureExternalUser(ctx, good, "https://idp|"+good); err != nil {
 			t.Errorf("%q refused: %v", good, err)
 		}
