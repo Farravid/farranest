@@ -592,7 +592,11 @@ func (e env) poller(t *testing.T, pve *fakePVE, step time.Duration) func(body st
 }
 
 func (e env) row(ref string) (o object, ok bool) {
-	o, ok = e.svc.objects(context.Background())[ref]
+	objs, err := e.svc.objects(context.Background())
+	if err != nil {
+		panic(err)
+	}
+	o, ok = objs[ref]
 	return o, ok
 }
 
@@ -626,7 +630,7 @@ func TestReusedVMIDStartsClean(t *testing.T) {
 	for i := 0; i < forgetReads; i++ {
 		poll(withoutGames)
 	}
-	if o, _ := e.row("qemu/101"); !o.forgotten() {
+	if o, _ := e.row("qemu/101"); !o.forgotten(e.clk.now().UnixMilli()) {
 		t.Fatalf("games not forgotten: %+v", o)
 	}
 	reborn := poll(resourcesWith(t, [2]string{`"vmid":101,"name":"games","status":"stopped"`, `"vmid":101,"name":"games2","status":"running"`}))
@@ -915,5 +919,103 @@ func TestHandChosenParentThatTheLinkAlsoWantsStays(t *testing.T) {
 	e.svc.Poll(ctx)
 	if v, _ := e.eng.View(mach.ID); !slices.Equal(v.ParentIDs, []int64{node.ID}) {
 		t.Fatalf("after the link went away: %v, want the hand-chosen %d", v.ParentIDs, node.ID)
+	}
+}
+
+// noGuests is the documented cluster after every guest was deleted.
+func noGuests(t *testing.T) string {
+	return strings.NewReplacer(`"type":"qemu"`, `"type":"pool"`, `"type":"lxc"`, `"type":"pool"`).Replace(resourcesWith(t))
+}
+
+// A token that sees everything reads a cluster whose guests were all
+// deleted: they are forgotten as usual, and a new VM under a VMID (older
+// Proxmox, no rtime) with another name starts clean.
+func TestClusterWithoutGuestsForgetsThem(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	slow := e.poller(t, pve, forgetAfter/2)
+	first := slow("")
+	if _, err := e.svc.SetPower(ctx, "qemu/100", "intermittent"); err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]uptime.View
+	for i := 0; i < forgetReads; i++ {
+		m = slow(noGuests(t))
+	}
+	for _, ref := range []string{"qemu/100", "qemu/101", "lxc/200"} {
+		if _, ok := m[ref]; ok {
+			t.Fatalf("%s still watched in a cluster without guests", ref)
+		}
+	}
+	if m["node/pve1"].ID != first["node/pve1"].ID {
+		t.Fatal("the nodes are still there")
+	}
+	again := slow(resourcesWith(t, [2]string{`"vmid":100,"name":"web"`, `"vmid":100,"name":"mail"`}))
+	if p := e.svc.power("qemu/100"); p != "always" || again["qemu/100"].Name != "mail (VM 100)" {
+		t.Fatalf("the new guest kept the old power: %q", p)
+	}
+}
+
+// A monitor a person deletes while its guest is missing stays deleted when
+// the guest comes back.
+func TestMonitorDeletedWhileMissingStaysDeleted(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	slow := e.poller(t, pve, forgetAfter/2)
+	first := slow("")
+	without := resourcesWith(t, [2]string{`{"id":"qemu/100","type":"qemu"`, `{"id":"pool/x","type":"pool"`})
+	slow(without)
+	if err := e.eng.Delete(ctx, first["qemu/100"].ID); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < forgetReads; i++ {
+		slow(without)
+	}
+	if back := slow(""); back["qemu/100"].ID != 0 {
+		t.Fatalf("a monitor deleted while its guest was missing came back: %d", back["qemu/100"].ID)
+	}
+}
+
+// A guest whose monitor a person deleted misses one read and comes back
+// renamed (no rtime): it is the same guest, and stays without a monitor.
+func TestWatchOffSurvivesOneMissedReadAndARename(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	fast := e.poller(t, pve, 30*time.Second)
+	first := fast("")
+	if err := e.eng.Delete(ctx, first["lxc/200"].ID); err != nil {
+		t.Fatal(err)
+	}
+	fast("")
+	fast(resourcesWith(t, [2]string{`{"id":"lxc/200","type":"lxc"`, `{"id":"pool/z","type":"pool"`}))
+	if back := fast(resourcesWith(t, [2]string{`"name":"dns"`, `"name":"resolver"`})); back["lxc/200"].ID != 0 {
+		t.Fatal("a renamed guest got back the monitor a person deleted")
+	}
+}
+
+// When the monitor's id cannot be recorded, the monitor just created is
+// deleted: the next pass would otherwise create a second one.
+func TestUnrecordedMonitorIsNotLeftBehind(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	if _, err := e.svc.DB.Exec(`CREATE TRIGGER no_monitor BEFORE UPDATE OF monitor_id ON proxmox_objects BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	poll := e.poller(t, pve, 30*time.Second)
+	poll("")
+	poll("")
+	e.svc.DB.Exec(`DROP TRIGGER no_monitor`)
+	m := poll("")
+	n := 0
+	for _, v := range e.eng.Views() {
+		if v.Type == "pve" {
+			n++
+		}
+	}
+	if n != len(m) || n != 6 {
+		t.Fatalf("%d pve monitors for %d objects, want 6", n, len(m))
 	}
 }

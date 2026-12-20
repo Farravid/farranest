@@ -5,7 +5,7 @@ description: Watch the nodes, VMs and containers of a Proxmox VE cluster through
 
 Farranest can read a Proxmox VE cluster through its API: every node, VM and LXC container, with its state, CPU, memory, disk, uptime and tags, and the storage the cluster reports. Nothing is installed inside the guests, and the API token only needs to read.
 
-The guests appear in *Infrastructure → Machines*, under the machines that run a Farranest agent, grouped by node. Each node and each guest gets a monitor that follows the same alert rules as any other check.
+The guests appear in *Infrastructure → Machines*, under the machines that run a Farranest agent, grouped by node; guests whose node is not in the read (a token without `Sys.Audit` lists no nodes) are grouped under *Unknown node*. Each node and each guest gets a monitor that follows the same alert rules as any other check.
 
 ## Create a read-only token
 
@@ -67,7 +67,7 @@ A guest that is already stopped the first time Farranest sees it is marked that 
 
 If you delete one of these monitors, Farranest does not create it again while the guest exists.
 
-A guest or node that is missing from a read is unknown, not down. If it is still missing after three reads in a row and at least 10 minutes, Farranest forgets it: it deletes its monitor, with its history, without an alert. A read with no nodes or no guests at all, where there were some, forgets nothing, however long it lasts. Farranest keeps a forgotten guest's settings: if it comes back, it is still stopped now and then, and a monitor you deleted stays deleted.
+A guest or node that is missing from a read is unknown, not down. If it is still missing after three reads in a row and at least 10 minutes, Farranest forgets it: it deletes its monitor, with its history, without an alert. A read with no nodes, where there were some, forgets nothing, however long it lasts. A read with nodes and no guests, from a token that can see the whole cluster, means the guests were deleted: they are forgotten as usual. Farranest keeps a forgotten guest's settings: if it comes back, it is still stopped now and then, and a monitor you deleted stays deleted, also one you deleted while the guest was missing.
 
 Proxmox reuses VMIDs, so a new guest under the VMID of a deleted one must not inherit the old guest's settings. Proxmox VE 9.3 and later report when each guest was registered: a new registration under a known VMID starts clean at once, with a new monitor. With older versions, Farranest goes by the name, but only when the old guest had been forgotten or the API's address changed (it may be another cluster); otherwise a guest that changes name is the same one, renamed.
 

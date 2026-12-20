@@ -649,8 +649,14 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   guest on an offline node, or missing from the read → inconclusive.
 - **Forgetting** (`reconcile`, only after a read in state `ok`): a missing
   object's monitor is deleted after `forgetReads` reads and `forgetAfter`;
-  its row stays, so power and `watch` survive if it comes back. A read
-  without nodes or without guests where there were some changes nothing. An
+  its row stays, so power and `watch` survive if it comes back (a monitor
+  deleted while missing sets `watch=0` too). A read without nodes where
+  there were some changes nothing; one with nodes and no guests forgets the
+  guests as usual (state `ok` means the token sees them all). Forgotten
+  (`object.forgotten`) is the same count and time for every row, watched or
+  not. The pass runs under its own 30 s (`ensureMonitors`), stops at the
+  first database error, and deletes a monitor it created but could not
+  record. An
   object under a known ref is another one (row and monitor dropped, starts
   clean) when its `rtime` differs, or, without `rtime`, its name differs and
   either it had been forgotten or the API's URL changed.

@@ -200,7 +200,7 @@ export function Ambiguous({ v }: { v: ProxmoxView }) {
   return (v.ambiguous ?? []).map((a) => (
     <div key={a.machineId} className="callout" data-tone="warn">
       <AlertTriangle aria-hidden="true" />
-      <span>{t('pve.ambiguous', { machine: a.machineName, guests: a.guests.map((g) => `${g.name} (${g.ref})`).join(', ') })}</span>
+      <span>{t('pve.ambiguous', { machine: a.machineName, guests: a.guests.map((g) => `${g.name} (${t(g.ref.startsWith('lxc/') ? 'pve.ct' : 'pve.vm', { id: g.ref.split('/')[1] })})`).join(', ') })}</span>
     </div>
   ))
 }

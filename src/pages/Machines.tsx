@@ -324,6 +324,10 @@ function ProxmoxInventory({ v }: { v: ProxmoxView }) {
   const guests = (v.guests ?? []).filter((g) => !g.template)
   const storage = v.storage ?? []
   const own = guests.filter((g) => !g.machineId)
+  // A token without Sys.Audit lists no nodes; a guest's node can also be
+  // missing from a read. Those guests go in a group of their own.
+  const known = new Set(nodes.map((n) => n.name))
+  const orphans = own.filter((g) => !known.has(g.node)).sort((a, b) => a.vmid - b.vmid)
   const problems = guests.filter((g) => ['down', 'degraded'].includes(guestStatus(g))).length + nodes.filter((n) => n.status !== 'online').length
   return (
     <section className="ax-section" aria-labelledby="pve-title">
@@ -353,7 +357,7 @@ function ProxmoxInventory({ v }: { v: ProxmoxView }) {
           <Ambiguous v={v} />
         </div>
       )}
-      {nodes.length > 0 && (
+      {(nodes.length > 0 || orphans.length > 0) && (
         <div className="table-wrap">
           <table className="table machine-table" aria-label={t('pve.guests')}>
             <thead>
@@ -399,6 +403,21 @@ function ProxmoxInventory({ v }: { v: ProxmoxView }) {
                   </Fragment>
                 )
               })}
+              {orphans.length > 0 && (
+                <>
+                  <tr className="table__group">
+                    <td colSpan={7}>
+                      <span className="row" style={{ gap: 'var(--s-2)' }}>
+                        <StatusDot status="unknown" />
+                        {t('pve.nodeUnknown')}
+                      </span>
+                    </td>
+                  </tr>
+                  {orphans.map((g) => (
+                    <GuestRow key={g.ref} g={g} />
+                  ))}
+                </>
+              )}
             </tbody>
           </table>
         </div>
@@ -464,8 +483,8 @@ function useGuestPower(g: ProxmoxGuest) {
     }
   }
   return g.power === 'intermittent'
-    ? [{ label: t('pve.power.always'), onSelect: () => setPower('always') }]
-    : [{ label: t('pve.power.intermittent'), onSelect: () => setPower('intermittent') }]
+    ? [{ label: t('pve.power.unmark'), onSelect: () => setPower('always') }]
+    : [{ label: t('pve.power.mark'), onSelect: () => setPower('intermittent') }]
 }
 
 function GuestRow({ g }: { g: ProxmoxGuest }) {
