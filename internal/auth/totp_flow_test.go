@@ -21,7 +21,7 @@ func newTestManager(t *testing.T) *Manager {
 	}
 	t.Cleanup(func() { st.Close() })
 	var key [32]byte
-	box, _ := secrets.New(key)
+	box, _ := secrets.New(secrets.Keys{Seal: key})
 	return NewManager(st.DB, box, false, key)
 }
 

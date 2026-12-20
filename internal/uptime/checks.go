@@ -36,7 +36,7 @@ type Checker struct {
 	// RDAP reads domain expiry dates; nil turns domain checks inconclusive.
 	RDAP *RDAP
 	// Reveal opens a sealed secret of an HTTP monitor ("" when it can't).
-	Reveal func(sealed string) string
+	Reveal func(field, sealed string) string
 }
 
 func NewChecker(docker *dockerapi.Client) *Checker {
@@ -307,10 +307,10 @@ var errCantReveal = errors.New("A saved password, token or secret header of this
 // authentication, with its secrets opened. It returns the names of the
 // headers that carry a secret, so a redirect to another site drops them.
 func (c *Checker) request(ctx context.Context, cfg Config) (*http.Request, []string, error) {
-	reveal := func(sealed string) (string, error) {
+	reveal := func(field, sealed string) (string, error) {
 		v := ""
 		if c.Reveal != nil {
-			v = c.Reveal(sealed)
+			v = c.Reveal(field, sealed)
 		}
 		if v == "" {
 			return "", errCantReveal
@@ -338,7 +338,7 @@ func (c *Checker) request(ctx context.Context, cfg Config) (*http.Request, []str
 	for _, h := range cfg.Headers {
 		v := h.Value
 		if h.Secret {
-			if v, err = reveal(v); err != nil {
+			if v, err = reveal(FieldHeader, v); err != nil {
 				return nil, nil, err
 			}
 			secret = append(secret, h.Name)
@@ -353,14 +353,14 @@ func (c *Checker) request(ctx context.Context, cfg Config) (*http.Request, []str
 	case "basic":
 		pass := ""
 		if cfg.AuthSecret != "" {
-			if pass, err = reveal(cfg.AuthSecret); err != nil {
+			if pass, err = reveal(FieldAuthSecret, cfg.AuthSecret); err != nil {
 				return nil, nil, err
 			}
 		}
 		req.SetBasicAuth(cfg.AuthUser, pass)
 		secret = append(secret, "Authorization")
 	case "bearer":
-		tok, err := reveal(cfg.AuthSecret)
+		tok, err := reveal(FieldAuthSecret, cfg.AuthSecret)
 		if err != nil {
 			return nil, nil, err
 		}

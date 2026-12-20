@@ -63,7 +63,7 @@ func newChat(ctx context.Context, d chatDeps) ([]httpapi.Route, func(context.Con
 		if p, _ := svc.Provider(); p == nil || a.Provider != "openai" {
 			return nil
 		}
-		return stats.Get(ctx, a.BaseURL, set.Reveal(a.Key))
+		return stats.Get(ctx, a.BaseURL, set.Reveal(settings.FieldAIKey, a.Key))
 	}
 
 	// A local AI server found on the network is written down but stays off:
@@ -217,7 +217,7 @@ func aiTester(d chatDeps) func(context.Context, settings.AIConn) settings.AITest
 // chatProvider is the chat's client for endpoint a (key sealed), or nil
 // with the reason (chat.Open).
 func chatProvider(d chatDeps, a perfiles.Endpoint) (llm.Provider, chat.Info) {
-	p, info := chat.Open(a, d.set.Get().Airgap, d.set.Reveal, func(c llm.Conn) (llm.Provider, error) {
+	p, info := chat.Open(a, d.set.Get().Airgap, func(s string) string { return d.set.Reveal(settings.FieldAIKey, s) }, func(c llm.Conn) (llm.Provider, error) {
 		if d.cfg.Demo {
 			return demo.ChatProvider{}, nil
 		}

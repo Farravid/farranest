@@ -22,7 +22,7 @@ func box(t *testing.T, b byte) *secrets.Box {
 	t.Helper()
 	var k [32]byte
 	k[0] = b
-	x, err := secrets.New(k)
+	x, err := secrets.New(secrets.Keys{Seal: k})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func install(t *testing.T, dir string, bx *secrets.Box) *store.Store {
 	}
 	if _, err := set.Update(ctx, func(a *settings.All) error {
 		a.General.PublicURL = "https://farranest.home.arpa"
-		a.Notifications.Ntfy.Token, err = set.Seal("tk_example")
+		a.Notifications.Ntfy.Token, err = set.Seal(settings.FieldNtfyToken, "tk_example")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -131,7 +131,7 @@ func TestExportRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tok := set.Reveal(set.Get().Notifications.Ntfy.Token); tok != "tk_example" {
+	if tok := set.Reveal(settings.FieldNtfyToken, set.Get().Notifications.Ntfy.Token); tok != "tk_example" {
 		t.Fatalf("secret after restore: %q", tok)
 	}
 	var users, sessions int

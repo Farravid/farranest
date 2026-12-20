@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/farravid/farranest/internal/settings"
 	"testing"
 
 	"github.com/farravid/farranest/internal/proxy"
@@ -25,7 +26,7 @@ func TestProvidersPutProxy(t *testing.T) {
 		t.Fatalf("one entry per kind: %+v", d.Proxies)
 	}
 	got := d.Proxy(string(proxy.NPM))
-	if got.Enabled || got.Endpoint != "http://npm:81" || got.User != "admin@example.com" || got.Secret == pw || c.srv.Settings.Reveal(got.Secret) != pw {
+	if got.Enabled || got.Endpoint != "http://npm:81" || got.User != "admin@example.com" || got.Secret == pw || c.srv.Settings.Reveal(settings.FieldProxySecret, got.Secret) != pw {
 		t.Fatalf("kept and sealed: %+v", got)
 	}
 	if resp, _ := c.do("PUT", "/api/v1/discovery/providers/npm", map[string]any{"enabled": true, "endpoint": "http://other:81"}, true); resp.StatusCode != 400 {

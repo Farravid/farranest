@@ -195,7 +195,7 @@ func TestDiscoveredServicesIncorporatedAndUndoRemembered(t *testing.T) {
 func mustBox() *secrets.Box {
 	var key [32]byte
 	key[5] = 9
-	b, _ := secrets.New(key)
+	b, _ := secrets.New(secrets.Keys{Seal: key})
 	return b
 }
 

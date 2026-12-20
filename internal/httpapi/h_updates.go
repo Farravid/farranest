@@ -475,10 +475,10 @@ func (s *Server) updatesSettingsPut(w http.ResponseWriter, r *http.Request, c *r
 		if err := keepSecret(u.Git.Token, in.Git.Token, oldGitURL, u.Git.URL, "your git server", "the token"); err != nil {
 			return err
 		}
-		if err := s.sealInto(&u.Git.Token, in.Git.Token); err != nil {
+		if err := s.sealInto(settings.FieldGitToken, &u.Git.Token, in.Git.Token); err != nil {
 			return err
 		}
-		if err := s.sealInto(&u.ReleaseNotes.GitHubToken, in.ReleaseNotes.GitHubToken); err != nil {
+		if err := s.sealInto(settings.FieldGitHubToken, &u.ReleaseNotes.GitHubToken, in.ReleaseNotes.GitHubToken); err != nil {
 			return err
 		}
 		u.Registries = []settings.RegistryCred{}
@@ -489,7 +489,7 @@ func (s *Server) updatesSettingsPut(w http.ResponseWriter, r *http.Request, c *r
 					cred.Password = o.Password
 				}
 			}
-			if err := s.sealInto(&cred.Password, rc.Password); err != nil {
+			if err := s.sealInto(settings.FieldRegistryPassword, &cred.Password, rc.Password); err != nil {
 				return err
 			}
 			u.Registries = append(u.Registries, cred)

@@ -25,7 +25,7 @@ func newAgentsServer(t *testing.T) *client {
 			t.Fatal(err)
 		}
 		s.AgentTools = func(c caller.Caller) []string { return []string{"list_services", "restart_container"} }
-		seal := func(v string) string { k, _ := s.Settings.Seal(v); return k }
+		seal := func(v string) string { k, _ := s.Settings.Seal(settings.FieldAIKey, v); return k }
 		s.Settings.Update(ctx, func(a *settings.All) error {
 			a.AI = settings.AI{Enabled: true, Default: "c1", Conns: []settings.AIConn{
 				{ID: "c1", Name: "Local", Provider: "openai", BaseURL: "http://ia.lan:8080/v1", Model: "qwen", Key: seal("settings-key")},
@@ -43,7 +43,7 @@ func noSecrets(t *testing.T, c *client, out any) {
 	t.Helper()
 	s := fmt.Sprint(out)
 	for _, x := range c.srv.Settings.Get().AI.Conns {
-		if plain := c.srv.Settings.Reveal(x.Key); x.Key != "" && (strings.Contains(s, x.Key) || strings.Contains(s, plain)) {
+		if plain := c.srv.Settings.Reveal(settings.FieldAIKey, x.Key); x.Key != "" && (strings.Contains(s, x.Key) || strings.Contains(s, plain)) {
 			t.Fatalf("the key of %s came out: %s", x.Name, s)
 		}
 	}

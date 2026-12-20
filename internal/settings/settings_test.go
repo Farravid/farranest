@@ -10,19 +10,19 @@ import (
 )
 
 func TestKeyCopiedWithNewlineStillWorks(t *testing.T) {
-	box, err := secrets.New([32]byte{1})
+	box, err := secrets.New(secrets.Keys{Seal: [32]byte{1}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := &Service{Box: box}
 
-	sealed, _ := s.Seal("clave\n")
-	if got := s.Reveal(sealed); got != "clave" {
+	sealed, _ := s.Seal(FieldAIKey, "clave\n")
+	if got := s.Reveal(FieldAIKey, sealed); got != "clave" {
 		t.Fatalf("Seal+Reveal = %q, want %q", got, "clave")
 	}
 	// Stored before Seal trimmed.
-	old, _ := box.Seal(" clave\n")
-	if got := s.Reveal(old); got != "clave" {
+	old, _ := box.Seal(FieldAIKey, " clave\n")
+	if got := s.Reveal(FieldAIKey, old); got != "clave" {
 		t.Fatalf("Reveal(old) = %q, want %q", got, "clave")
 	}
 }
@@ -35,7 +35,7 @@ func TestNewInstallAutomationOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	box, _ := secrets.New([32]byte{1})
+	box, _ := secrets.New(secrets.Keys{Seal: [32]byte{1}})
 	s, err := Load(context.Background(), st, box, "")
 	if err != nil {
 		t.Fatal(err)
@@ -76,5 +76,42 @@ func TestQuietHoursActive(t *testing.T) {
 		if got := c.q.Active(at(c.t), c.tz); got != c.want {
 			t.Errorf("%+v at %s in %s = %v, want %v", c.q, c.t, c.tz, got, c.want)
 		}
+	}
+}
+
+// Settings sealed by Farranest 0.x (v1, no field) are resealed as v2 for
+// their field at start, and still read the same.
+func TestResealLegacySettings(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const pass = "a-long-random-key-for-the-tests-0001"
+	k := secrets.KeysFrom(pass)
+	v1 := sealV1(t, k.Legacy, "tk_old")
+	all := Defaults("")
+	all.Notifications.Ntfy.Token = v1
+	all.Updates.Git.Token = v1
+	if err := st.PutJSON(context.Background(), key, all); err != nil {
+		t.Fatal(err)
+	}
+	box, _ := secrets.New(k)
+	s, err := Load(context.Background(), st, box, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.ResealLegacy(context.Background()); err != nil || n != 0 {
+		t.Fatalf("reseal: %d %v", n, err)
+	}
+	box.CloseFallbacks()
+	got := s.Get()
+	if secrets.IsLegacy(got.Notifications.Ntfy.Token) || s.Reveal(FieldNtfyToken, got.Notifications.Ntfy.Token) != "tk_old" ||
+		s.Reveal(FieldGitToken, got.Updates.Git.Token) != "tk_old" {
+		t.Fatalf("not resealed: %+v", got.Notifications.Ntfy)
+	}
+	// Bound to its field now: the git token does not open as the ntfy token.
+	if s.Reveal(FieldNtfyToken, got.Updates.Git.Token) != "" {
+		t.Fatal("a resealed value opens in another field")
 	}
 }

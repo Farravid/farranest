@@ -47,7 +47,7 @@ func (m *Manager) OIDCStart(w http.ResponseWriter, r *http.Request, c OIDCConfig
 	}
 	p := oidcPending{State: randToken(24), Verifier: oauth2.GenerateVerifier(), Nonce: randToken(24), Exp: time.Now().Add(10 * time.Minute).Unix()}
 	b, _ := json.Marshal(p)
-	sealed, err := m.Box.Seal(string(b))
+	sealed, err := m.Box.Seal(oidcCookie, string(b))
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func (m *Manager) OIDCCallback(w http.ResponseWriter, r *http.Request, c OIDCCon
 		return nil, errors.New("oidc_state_missing")
 	}
 	http.SetCookie(w, &http.Cookie{Name: oidcCookie, Path: "/api/v1/auth/oidc", MaxAge: -1, HttpOnly: true, Secure: m.Secure})
-	plain, err := m.Box.Open(ck.Value)
+	plain, err := m.Box.Open(oidcCookie, ck.Value)
 	if err != nil {
 		return nil, err
 	}

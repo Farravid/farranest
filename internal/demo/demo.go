@@ -128,7 +128,7 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 	if err != nil {
 		return false, err
 	}
-	tok, _ := st.Seal("tk_demo_token")
+	tok, _ := st.Seal(settings.FieldNtfyToken, "tk_demo_token")
 	if _, err := st.Update(ctx, func(a *settings.All) error {
 		a.General.PublicURL = "https://farranest.home.arpa"
 		a.Weather = settings.Weather{Enabled: true, Latitude: 38.72, Longitude: -9.14, Label: "Lisbon", Units: "metric"}
@@ -136,13 +136,13 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 		a.Discovery.Proxies = []settings.ProxyConf{{Kind: string(proxy.Caddyfile), Enabled: true, Endpoint: "/host/caddy/Caddyfile"}}
 		a.Discovery.Systemd = settings.ProviderConf{Enabled: true, Endpoint: "/host/farranest/hostscan.json"}
 		a.Notifications.Webhook = settings.Webhook{Enabled: true, URL: "http://n8n:5678/webhook/farranest", IncludeLogs: true, LogLines: 30}
-		chat, _ := st.Seal("telegram://123456:DEMOTOKENabcdefghijklmnopqrstuvwxyz012@telegram?chats=-1001")
+		chat, _ := st.Seal(settings.FieldShoutrrrURL, "telegram://123456:DEMOTOKENabcdefghijklmnopqrstuvwxyz012@telegram?chats=-1001")
 		a.Notifications.Shoutrrr = []settings.ShoutrrrConf{{ID: "demo-telegram", Name: "Telegram", URL: chat, Enabled: true}}
 		// Phase 5: updates on, with the pretend git host and registry of updates.go.
 		u := settings.DefaultUpdates()
 		u.Enabled, u.InPlace, u.VerifySeconds, u.DeployTimeoutSeconds = true, true, 60, 300
-		gitTok, _ := st.Seal("git_demo_token")
-		regPass, _ := st.Seal("ghcr_demo_password")
+		gitTok, _ := st.Seal(settings.FieldGitToken, "git_demo_token")
+		regPass, _ := st.Seal(settings.FieldRegistryPassword, "ghcr_demo_password")
 		u.Git = settings.Git{Provider: settings.GitProviderGitea, URL: "https://git.home.arpa", Token: gitTok, Repos: []settings.UpdateRepo{{Repo: "alex/homelab", Branch: "main", HostPath: "/srv/stacks", RepoPath: "stacks"}}}
 		u.Registries = []settings.RegistryCred{{Host: "ghcr.io", Username: "alex", Password: regPass}}
 		a.Updates = u

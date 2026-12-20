@@ -358,7 +358,7 @@ func (r *Runner) providers() []Provider {
 			continue
 		}
 		pc := proxy.Conf{Kind: k, Endpoint: c.Endpoint, User: c.User}
-		pc.Secret = r.Settings.Reveal(c.Secret)
+		pc.Secret = r.Settings.Reveal(settings.FieldProxySecret, c.Secret)
 		src, err := proxy.New(pc, r.proxyDeps())
 		out = append(out, &proxyProvider{kind: k, src: src, err: err})
 	}

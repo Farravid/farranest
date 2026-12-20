@@ -64,3 +64,32 @@ func TestConfigWarnsWideTrustedCIDR(t *testing.T) {
 		t.Fatalf("wide: %v", c.WideTrustedProxies)
 	}
 }
+
+// S31: a short key in use keeps working (nobody is locked out) but is flagged,
+// and secrets are no longer sealed with a plain SHA-256 of it.
+func TestShortSecretKeyWarnsNotRejects(t *testing.T) {
+	t.Setenv("FARRANEST_SECRET_KEY", "0123456789abcdef")
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("a 16-character key already in use must still start: %v", err)
+	}
+	if !c.ShortKey {
+		t.Fatal("a 16-character key must be flagged for rotation")
+	}
+	if c.Keys.Seal == c.Keys.Legacy {
+		t.Fatal("the sealing key must not be the plain SHA-256")
+	}
+	t.Setenv("FARRANEST_SECRET_KEY", "0123456789abcdef0123456789abcdef")
+	if c, _ = Load(); c.ShortKey {
+		t.Fatal("a 32-character key is not short")
+	}
+}
+
+func TestPreviousSecretKey(t *testing.T) {
+	t.Setenv("FARRANEST_SECRET_KEY", "0123456789abcdef0123456789abcdef")
+	t.Setenv("FARRANEST_SECRET_KEY_PREVIOUS", "fedcba9876543210fedcba9876543210")
+	c, err := Load()
+	if err != nil || len(c.PreviousKeys) != 1 || c.PreviousKeys[0] == c.Keys {
+		t.Fatalf("previous key: %+v %v", c.PreviousKeys, err)
+	}
+}

@@ -156,7 +156,7 @@ func (s *Server) oidcConfig() auth.OIDCConfig {
 	return auth.OIDCConfig{
 		Issuer:       st.Auth.OIDC.Issuer,
 		ClientID:     st.Auth.OIDC.ClientID,
-		ClientSecret: s.Settings.Reveal(st.Auth.OIDC.Secret),
+		ClientSecret: s.Settings.Reveal(settings.FieldOIDCSecret, st.Auth.OIDC.Secret),
 		RedirectURL:  strings.TrimRight(st.General.PublicURL, "/") + "/api/v1/auth/oidc/callback",
 		HTTPClient:   s.Out.Client,
 	}

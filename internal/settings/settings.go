@@ -4,6 +4,7 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"slices"
 	"strconv"
@@ -550,9 +551,23 @@ func (s *Service) Replace(ctx context.Context, a All) error {
 	return err
 }
 
+// Secrets fields: each sealed setting is sealed for its own field, so a value
+// moved to another one in the database does not open there.
+const (
+	FieldAIKey            = "settings.ai.key"
+	FieldOIDCSecret       = "settings.auth.oidc.secret"
+	FieldNtfyToken        = "settings.notifications.ntfy.token"
+	FieldWebhookSecret    = "settings.notifications.webhook.secret"
+	FieldShoutrrrURL      = "settings.notifications.shoutrrr.url"
+	FieldProxySecret      = "settings.discovery.proxies.secret"
+	FieldRegistryPassword = "settings.updates.registries.password"
+	FieldGitToken         = "settings.updates.git.token"
+	FieldGitHubToken      = "settings.updates.releaseNotes.githubToken"
+)
+
 // Reveal decrypts a sealed field; errors yield "".
-func (s *Service) Reveal(sealed string) string {
-	v, err := s.Box.Open(sealed)
+func (s *Service) Reveal(field, sealed string) string {
+	v, err := s.Box.Open(field, sealed)
 	if err != nil {
 		return ""
 	}
@@ -562,4 +577,102 @@ func (s *Service) Reveal(sealed string) string {
 
 // Seal trims first: a key copied from `cat` brings its newline, and the
 // server then answers 401.
-func (s *Service) Seal(plain string) (string, error) { return s.Box.Seal(strings.TrimSpace(plain)) }
+func (s *Service) Seal(field, plain string) (string, error) {
+	return s.Box.Seal(field, strings.TrimSpace(plain))
+}
+
+// sealedRef is one sealed value inside an All: its secrets field, which item
+// it belongs to (so two copies of the settings can be matched) and where it is.
+type sealedRef struct {
+	field, item string
+	v           *string
+}
+
+// sealed lists the sealed values of a. Lists are cloned first, so a copy of
+// the settings never writes into the slices of another.
+func sealed(a *All) []sealedRef {
+	a.AI.Conns = slices.Clone(a.AI.Conns)
+	a.Notifications.Shoutrrr = slices.Clone(a.Notifications.Shoutrrr)
+	a.Discovery.Proxies = slices.Clone(a.Discovery.Proxies)
+	a.Updates.Registries = slices.Clone(a.Updates.Registries)
+	out := []sealedRef{
+		{FieldOIDCSecret, "", &a.Auth.OIDC.Secret},
+		{FieldNtfyToken, "", &a.Notifications.Ntfy.Token},
+		{FieldWebhookSecret, "", &a.Notifications.Webhook.Secret},
+		{FieldGitToken, "", &a.Updates.Git.Token},
+		{FieldGitHubToken, "", &a.Updates.ReleaseNotes.GitHubToken},
+	}
+	for i := range a.AI.Conns {
+		out = append(out, sealedRef{FieldAIKey, a.AI.Conns[i].ID, &a.AI.Conns[i].Key})
+	}
+	for i := range a.Notifications.Shoutrrr {
+		out = append(out, sealedRef{FieldShoutrrrURL, a.Notifications.Shoutrrr[i].ID, &a.Notifications.Shoutrrr[i].URL})
+	}
+	for i := range a.Discovery.Proxies {
+		out = append(out, sealedRef{FieldProxySecret, a.Discovery.Proxies[i].Kind, &a.Discovery.Proxies[i].Secret})
+	}
+	for i := range a.Updates.Registries {
+		out = append(out, sealedRef{FieldRegistryPassword, a.Updates.Registries[i].Host, &a.Updates.Registries[i].Password})
+	}
+	return out
+}
+
+// ResealAll rewrites in a, as the current format and key, every sealed value
+// that is not. Values the box cannot open stay as they are and are counted.
+// It is also used on copies of the settings kept for undo.
+func ResealAll(box *secrets.Box, a *All) (changed bool, unreadable int) {
+	for _, r := range sealed(a) {
+		out, ch, err := box.Reseal(r.field, *r.v)
+		switch {
+		case err != nil:
+			unreadable++
+		case ch:
+			*r.v, changed = out, true
+		}
+	}
+	return changed, unreadable
+}
+
+// KeepUnreadable makes next (settings about to be restored by an undo) keep
+// the current value of every sealed field whose saved value no longer opens
+// (it came from an older key or format): a token that looks set but sends
+// nothing is worse than the one in use. It returns those fields.
+func (s *Service) KeepUnreadable(next *All) []string {
+	cur := s.Get()
+	now := map[string]string{}
+	for _, r := range sealed(&cur) {
+		now[r.field+"|"+r.item] = *r.v
+	}
+	var kept []string
+	for _, r := range sealed(next) {
+		if *r.v == "" {
+			continue
+		}
+		if _, err := s.Box.Open(r.field, *r.v); err == nil {
+			continue
+		}
+		*r.v = now[r.field+"|"+r.item]
+		kept = append(kept, r.field)
+	}
+	return kept
+}
+
+// ResealLegacy rewrites, as the current format and key, every sealed setting
+// that is not. It returns how many could not be opened: they stay as they
+// are, unreadable, as they already were.
+func (s *Service) ResealLegacy(ctx context.Context) (unreadable int, err error) {
+	_, err = s.Update(ctx, func(a *All) error {
+		changed, n := ResealAll(s.Box, a)
+		unreadable = n
+		if !changed {
+			return errNothing
+		}
+		return nil
+	})
+	if errors.Is(err, errNothing) {
+		err = nil
+	}
+	return unreadable, err
+}
+
+var errNothing = errors.New("nothing to reseal")

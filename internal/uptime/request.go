@@ -117,11 +117,42 @@ func (c Config) redacted() Config {
 	return c
 }
 
+// liftURLCredentials moves a user and password written in an HTTP target
+// (https://user:pass@host/) to basic auth, where the password is sealed and
+// never returned: in the target it would show to every reader of the
+// monitor, the webhook, MCP and the AI.
+func (c *Config) liftURLCredentials() {
+	if c.Type != "http" {
+		return
+	}
+	u, err := url.Parse(strings.TrimSpace(c.Target))
+	if err != nil || u.User == nil {
+		return
+	}
+	user := u.User.Username()
+	pass, hasPass := u.User.Password()
+	u.User = nil
+	c.Target = u.String()
+	if user == "" && !hasPass {
+		return
+	}
+	c.Auth, c.AuthUser = "basic", user
+	if hasPass {
+		c.AuthSecret = pass
+	}
+}
+
+// Secrets fields of a monitor: its auth secret and its secret headers.
+const (
+	FieldAuthSecret = "monitors.auth"
+	FieldHeader     = "monitors.header"
+)
+
 // sealSecrets seals the plain secrets cfg brings. A blank secret, or the
 // sealed value prev already had, keeps prev's: the API never returns secrets,
 // so an edit sends them back blank. A kept secret may not follow the target
 // to another origin.
-func sealSecrets(cfg *Config, prev *Config, seal func(string) (string, error)) error {
+func sealSecrets(cfg *Config, prev *Config, seal func(field, plain string) (string, error)) error {
 	if !cfg.HasSecrets() && (prev == nil || !prev.HasSecrets()) {
 		return nil
 	}
@@ -131,18 +162,18 @@ func sealSecrets(cfg *Config, prev *Config, seal func(string) (string, error)) e
 		cfg.AuthSecret = ""
 	}
 	kept := false
-	doSeal := func(plain string) (string, error) {
+	doSeal := func(field, plain string) (string, error) {
 		if seal == nil {
 			return "", errors.New("secrets_unavailable")
 		}
-		return seal(plain)
+		return seal(field, plain)
 	}
 	if cfg.Auth != "" {
 		switch {
 		case prev != nil && prev.Auth == cfg.Auth && prev.AuthSecret != "" && (cfg.AuthSecret == "" || cfg.AuthSecret == prev.AuthSecret):
 			cfg.AuthSecret, kept = prev.AuthSecret, true
 		case cfg.AuthSecret != "":
-			s, err := doSeal(cfg.AuthSecret)
+			s, err := doSeal(FieldAuthSecret, cfg.AuthSecret)
 			if err != nil {
 				return err
 			}
@@ -169,7 +200,7 @@ func sealSecrets(cfg *Config, prev *Config, seal func(string) (string, error)) e
 			if !httpguts.ValidHeaderFieldValue(h.Value) {
 				return errors.New("invalid_header")
 			}
-			s, err := doSeal(h.Value)
+			s, err := doSeal(FieldHeader, h.Value)
 			if err != nil {
 				return err
 			}

@@ -51,13 +51,13 @@ func newServerWith(t *testing.T, extra func(ctx context.Context, s *Server)) *cl
 	t.Cleanup(func() { st.Close() })
 	var key [32]byte
 	key[3] = 1
-	box, _ := secrets.New(key)
+	box, _ := secrets.New(secrets.Keys{Seal: key})
 	set, _ := settings.Load(ctx, st, box, "tcp://127.0.0.1:1")
 	hub := events.NewHub()
 	out := outbound.New()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	disp := notify.NewDispatcher(set, out, true, log)
-	eng := &uptime.Engine{DB: st.DB, Hub: hub, Notifier: disp, Log: log, PublicURL: func() string { return "" }, Seal: set.Seal,
+	eng := &uptime.Engine{DB: st.DB, Hub: hub, Notifier: disp, Log: log, PublicURL: func() string { return "" }, Seal: set.Seal, Reveal: set.Reveal,
 		Probe: func(context.Context, uptime.Config) uptime.Observation {
 			return uptime.Observation{At: time.Now(), Outcome: uptime.OutcomeOK, Message: "ok"}
 		}}

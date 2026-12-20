@@ -1,6 +1,10 @@
 package httpapi
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/farravid/farranest/internal/settings"
+)
 
 // A stored secret never follows a new address: whoever edits the URL would
 // receive it without ever having seen it.
@@ -51,7 +55,7 @@ func TestStoredSecretDoesNotFollowNewHost(t *testing.T) {
 	if code, out := put(conn, map[string]any{"provider": "anthropic", "baseUrl": ""}); code != 400 || out["error"] != "secret_needed" {
 		t.Fatalf("ai provider switch without key: %d %v", code, out)
 	}
-	if got := c.srv.Settings.Get().AI.Conns[0]; got.BaseURL != "http://ollama:11434/v1" || c.srv.Settings.Reveal(got.Key) != key {
+	if got := c.srv.Settings.Get().AI.Conns[0]; got.BaseURL != "http://ollama:11434/v1" || c.srv.Settings.Reveal(settings.FieldAIKey, got.Key) != key {
 		t.Fatalf("refused change was saved: %+v", got)
 	}
 
@@ -88,7 +92,7 @@ func TestGitTokenDoesNotFollowNewHost(t *testing.T) {
 	if resp, out := c.do("PUT", "/api/v1/settings/updates", in("https://evil.example", nil), true); resp.StatusCode != 400 || out["error"] != "secret_needed" {
 		t.Fatalf("git new host without token: %d %v", resp.StatusCode, out)
 	}
-	if got := c.srv.Settings.Reveal(c.srv.Settings.Get().Updates.Git.Token); got != tok {
+	if got := c.srv.Settings.Reveal(settings.FieldGitToken, c.srv.Settings.Get().Updates.Git.Token); got != tok {
 		t.Fatalf("token lost: %q", got)
 	}
 }

@@ -49,7 +49,7 @@ func setup(t *testing.T, answer string) (*Runner, *settings.AI, *atomic.Value, *
 	prof := &perfiles.Store{DB: st.DB}
 	prof.Load(context.Background())
 	base := oneConn("openai", srv.URL+"/v1", "qwen", "")
-	r := &Runner{Store: prof, AI: func() settings.AI { return *base }, Reveal: func(s string) string { return s },
+	r := &Runner{Store: prof, AI: func() settings.AI { return *base }, Reveal: func(_, s string) string { return s },
 		HTTP: func(d time.Duration) *http.Client { return &http.Client{Timeout: d} }}
 	return r, base, &system, &hits
 }

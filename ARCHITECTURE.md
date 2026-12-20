@@ -188,7 +188,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/review` | The review summary: what Farranest did alone and what needs approval. |
 | `internal/runbooks` | Named deterministic actions run through `caller.Doer`; today only `restart`. |
 | `internal/scanner` | farranest-scanner: sweeps, name resolution, vendor lookup. |
-| `internal/secrets` | AES-256-GCM sealing of secrets at rest. |
+| `internal/secrets` | AES-256-GCM sealing of secrets at rest, each value bound to its field (`v2:`); resealing of `v1:` and previous-key values at start (`cmd/farranest/reseal.go`). |
 | `internal/settings` | Configuration sections in the `kv` table; secret fields sealed. |
 | `internal/store` | Opens SQLite and applies migrations. |
 | `internal/upd` | Shared types and interfaces of the update pieces. |
@@ -1569,8 +1569,12 @@ network and must not be exposed to the internet.
 - **Secrets at rest** (ntfy tokens, webhook secrets, shoutrrr URLs, AI keys,
   OIDC secrets, registry and forge credentials, HTTP monitors' passwords,
   tokens and secret headers) are sealed with AES-256-GCM
-  (`internal/secrets`) with `FARRANEST_SECRET_KEY` (or `_FILE`), at least 32
-  bytes. The API never returns them, only `hasX: true`. restic passwords never
+  (`internal/secrets`) with a key derived by argon2id from
+  `FARRANEST_SECRET_KEY` (or `_FILE`), 32 bytes recommended, and the field
+  name as additional data. At start, `resealSecrets` checks the key against
+  the hub's agent identity (a wrong key stops the hub), reseals `v1:` values
+  and those of `FARRANEST_SECRET_KEY_PREVIOUS`, and moves credentials found in
+  HTTP monitor addresses to sealed basic auth. The API never returns them, only `hasX: true`. restic passwords never
   leave their machine. Compose secrets shown to the AI are masked by value and
   by name.
 - **Browser**: strict CSP (`default-src 'self'`, no inline scripts or styles,

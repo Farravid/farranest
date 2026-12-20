@@ -143,7 +143,23 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 ### Secrets at rest
 - AES-256-GCM with a random nonce per value. The key arrives through
   `FARRANEST_SECRET_KEY` or `FARRANEST_SECRET_KEY_FILE` (Docker secret); it is never stored in
-  the database.
+  the database. It is derived with argon2id (fixed salt, 64 MiB), so a copy of
+  the database does not allow fast guesses of a weak key. A key shorter than
+  32 characters still starts, with a warning to change it.
+- Each value is sealed for its field (format `v2:`): the field name is the
+  GCM additional data, so a value copied by someone who can write the
+  database, but has no key, into another field (the Git token into the ntfy
+  token) does not open there. Values of Farranest 0.x (`v1:`, one SHA-256,
+  no additional data) are resealed as `v2:` at the first start, which then
+  marks the database (`secrets_format`) and stops opening `v1:`. Residual:
+  someone who deletes that mark and puts back `v1:` values from an older copy
+  gets them resealed in whatever field they placed them. Values of the same
+  kind (two registries' passwords) share a field name.
+- A wrong key does not start: the hub's agent identity is the check, and the
+  hub stops instead of making a new identity over it. Changing keys is
+  `FARRANEST_SECRET_KEY_PREVIOUS` for one start, which reseals everything.
+- Credentials written in an HTTP monitor's address (`https://user:pass@…`)
+  move to its basic auth, sealed, and the address keeps no user or password.
 - The API never returns a secret: solo `hasToken`, `hasKey`, `hasSecret`.
   Secret fields are write-only.
 - A stored secret does not follow a new address: switching the ntfy, webhook,
@@ -543,7 +559,7 @@ an optional container. Without a model the hub lays them out by rules.
   opaque origin: no session cookie, no `localStorage`, no API. Also
   `default-src 'none'`, `connect-src 'none'` and `frame-ancestors 'self'`.
   The page loads nothing from the internet.
-- **Token**: an HMAC scoped token valid 4 hours, bound to the person's session
+- **Token**: an HMAC scoped token (key derived from the argon2id secret key) valid 4 hours, bound to the person's session
   and invalid after sign-out. `POST /map/token` is a person route requiring
   `read`; regenerating requires `admin`.
 - **Accepted risks**: Chromium runs with `--no-sandbox`, because its sandbox
@@ -598,6 +614,10 @@ an optional container. Without a model the hub lays them out by rules.
   more recent settings changes returns 409 `superseded` instead of
   overwriting them. Undoing is only for a person with a session, and so is undoing "machine
   added" in Review, which deletes the machine's tasks and repositories.
+- Snapshots keep secrets sealed. The secrets migration and a key change
+  reseal them too, and an undo whose secret no longer opens keeps the current
+  value and records `undo.secrets_kept`. A restored check moves credentials
+  in its URL to sealed basic auth, as when it is saved.
 - Deleting a check is a soft delete for 30 days, so
   undoing it also recovers its history.
 

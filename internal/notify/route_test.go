@@ -25,7 +25,7 @@ func testSettings(t *testing.T, edit func(a *settings.All)) *settings.Service {
 	}
 	t.Cleanup(func() { st.Close() })
 	var key [32]byte
-	box, _ := secrets.New(key)
+	box, _ := secrets.New(secrets.Keys{Seal: key})
 	set, err := settings.Load(context.Background(), st, box, "")
 	if err != nil {
 		t.Fatal(err)

@@ -165,21 +165,35 @@ func (f *Fleet) Start(ctx context.Context) error {
 	return nil
 }
 
-const keyKV = "agent_hub_key"
+// KeyKV is the kv row of the hub's agent identity, sealed for KeyField.
+const (
+	KeyKV    = "agent_hub_key"
+	KeyField = "kv.agent_hub_key"
+)
 
-// loadKey reads (or creates) the hub's ed25519 identity, sealed at rest.
+// ErrWrongKey: the hub's identity does not open with FARRANEST_SECRET_KEY.
+var ErrWrongKey = errors.New("FARRANEST_SECRET_KEY does not open the secrets of this database: start with the key it was made with (to change keys, set the old one in FARRANEST_SECRET_KEY_PREVIOUS)")
+
+// loadKey reads (or creates) the hub's ed25519 identity, sealed at rest. A
+// stored identity that does not open means the wrong FARRANEST_SECRET_KEY:
+// the hub stops instead of making a new one, which would leave every agent
+// unable to recognise it. Only the demo, whose key changes every run, makes
+// a new one.
 func (f *Fleet) loadKey(ctx context.Context) error {
 	var sealed string
-	err := f.DB.QueryRowContext(ctx, `SELECT value FROM kv WHERE key=?`, keyKV).Scan(&sealed)
+	err := f.DB.QueryRowContext(ctx, `SELECT value FROM kv WHERE key=?`, KeyKV).Scan(&sealed)
 	if err == nil {
 		var s string
 		if json.Unmarshal([]byte(sealed), &s) == nil {
-			if seed, err := f.Box.Open(s); err == nil && len(seed) == ed25519.SeedSize {
+			if seed, err := f.Box.Open(KeyField, s); err == nil && len(seed) == ed25519.SeedSize {
 				f.key = ed25519.NewKeyFromSeed([]byte(seed))
 				return nil
 			}
 		}
-		f.Log.Warn("the hub key for agents could not be opened (did FARRANEST_SECRET_KEY change?); a new one is generated and agents will have to register again")
+		if !f.Demo {
+			return ErrWrongKey
+		}
+		f.Log.Warn("demo: the hub key for agents could not be opened with this run's key; a new one is generated")
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -187,12 +201,12 @@ func (f *Fleet) loadKey(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s, err := f.Box.Seal(string(priv.Seed()))
+	s, err := f.Box.Seal(KeyField, string(priv.Seed()))
 	if err != nil {
 		return err
 	}
 	b, _ := json.Marshal(s)
-	if _, err := f.DB.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, keyKV, string(b)); err != nil {
+	if _, err := f.DB.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, KeyKV, string(b)); err != nil {
 		return err
 	}
 	f.key = priv

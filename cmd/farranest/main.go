@@ -106,7 +106,7 @@ func restore(args []string) int {
 		fmt.Fprintln(os.Stderr, "farranest restore: set FARRANEST_SECRET_KEY to the key of the Farranest that made the copy")
 		return 1
 	}
-	box, err := secrets.New(cfg.SecretKey)
+	box, err := secrets.New(cfg.Keys, cfg.PreviousKeys...)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "farranest restore:", err)
 		return 1
@@ -189,6 +189,9 @@ func serve() error {
 	if len(cfg.WideTrustedProxies) > 0 {
 		log.Warn("FARRANEST_TRUSTED_PROXIES has wide networks: any address in them can set X-Forwarded-For and pose as another client to the login limits and the audit log; use the proxy's own IP", "networks", cfg.WideTrustedProxies)
 	}
+	if cfg.ShortKey {
+		log.Warn("FARRANEST_SECRET_KEY has fewer than 32 characters: it still works, but change it for 32 random bytes (openssl rand -base64 32), with the current one in FARRANEST_SECRET_KEY_PREVIOUS for one start; see the configuration docs")
+	}
 	if !cfg.CookieSecure {
 		log.Warn("FARRANEST_COOKIE_SECURE=false: session cookies travel over plain HTTP; use only for local testing")
 	}
@@ -209,12 +212,15 @@ func serve() error {
 		return err
 	}
 	defer st.Close()
-	box, err := secrets.New(cfg.SecretKey)
+	box, err := secrets.New(cfg.Keys, cfg.PreviousKeys...)
 	if err != nil {
 		return err
 	}
 	set, err := settings.Load(ctx, st, box, cfg.DockerHost)
 	if err != nil {
+		return err
+	}
+	if err := resealSecrets(ctx, st, box, set, cfg.Demo, log); err != nil {
 		return err
 	}
 	// The AI agents' profiles: their prompts and connections (page "Agentes").
@@ -244,7 +250,7 @@ func serve() error {
 	disp := notify.NewDispatcher(set, out, cfg.Demo, log)
 	disp.Store = st
 	auditLog := audit.New(st.DB, hub)
-	authMgr := auth.NewManager(st.DB, box, cfg.CookieSecure, cfg.SecretKey)
+	authMgr := auth.NewManager(st.DB, box, cfg.CookieSecure, cfg.Keys.MAC())
 
 	checker := uptime.NewChecker(docker)
 	checker.Forbidden = func() []string {
@@ -284,6 +290,7 @@ func serve() error {
 		PublicURL: func() string { return set.Get().General.PublicURL },
 		HostPower: fl.HostPower,
 		Seal:      set.Seal,
+		Reveal:    set.Reveal,
 	}
 	if cfg.Demo {
 		engine.Self = nil

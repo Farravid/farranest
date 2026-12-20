@@ -124,7 +124,7 @@ func loopRunner(t *testing.T, provider, url string, d pilotgate.Decision) (*Runn
 	}
 	base := oneConn(provider, url, "m", "k")
 	tools, pl := &fakeTools{}, &fakePilot{d: d}
-	r := &Runner{Store: prof, AI: func() settings.AI { return *base }, Reveal: func(s string) string { return s },
+	r := &Runner{Store: prof, AI: func() settings.AI { return *base }, Reveal: func(_, s string) string { return s },
 		HTTP: func(d time.Duration) *http.Client { return &http.Client{Timeout: d} }, Tools: tools, Pilot: pl}
 	return r, tools, pl, base
 }

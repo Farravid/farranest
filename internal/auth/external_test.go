@@ -87,7 +87,7 @@ func newManager(t *testing.T) *auth.Manager {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	box, _ := secrets.New([32]byte{1})
+	box, _ := secrets.New(secrets.Keys{Seal: [32]byte{1}})
 	return auth.NewManager(st.DB, box, false, [32]byte{})
 }
 

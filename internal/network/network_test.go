@@ -51,7 +51,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(func() { st.Close() })
 	var key [32]byte
 	key[2] = 5
-	box, _ := secrets.New(key)
+	box, _ := secrets.New(secrets.Keys{Seal: key})
 	set, err := settings.Load(ctx, st, box, "tcp://127.0.0.1:1")
 	if err != nil {
 		t.Fatal(err)
