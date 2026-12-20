@@ -62,8 +62,13 @@ func resealSecrets(ctx context.Context, st *store.Store, box *secrets.Box, set *
 	if err != nil {
 		return err
 	}
-	if lost := n + u + m + hub + a; lost > 0 && !demo {
+	if lost := n + u + m + hub; lost > 0 && !demo {
 		log.Warn("some stored secrets do not open with FARRANEST_SECRET_KEY and stay unreadable; enter them again where Farranest asks", "count", lost)
+	}
+	if a > 0 && !demo {
+		// Undo copies cannot be written again and an undo keeps the current
+		// value of one that does not open: nothing for a person to do.
+		log.Info("some secrets in audit undo copies do not open; undoing those changes keeps the current value", "count", a)
 	}
 	if err := st.PutJSON(ctx, formatKV, 2); err != nil {
 		return err

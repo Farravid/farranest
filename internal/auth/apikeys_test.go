@@ -24,3 +24,12 @@ func TestLookupKeyOldPrefix(t *testing.T) {
 		t.Fatal("unknown prefix accepted")
 	}
 }
+
+// A comma would let a name pass for "key:x, approved by y", the actor of a
+// run a person approved for another key.
+func TestKeyNameWithoutComma(t *testing.T) {
+	m := newTestManager(t)
+	if _, _, err := m.CreateKey(context.Background(), "a, approved by admin", []string{"read"}, false, nil, "admin"); err != ErrKeyName {
+		t.Fatalf("comma in name: %v", err)
+	}
+}

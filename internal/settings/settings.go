@@ -609,10 +609,12 @@ func sealed(a *All) []sealedRef {
 		out = append(out, sealedRef{FieldShoutrrrURL, a.Notifications.Shoutrrr[i].ID, &a.Notifications.Shoutrrr[i].URL})
 	}
 	for i := range a.Discovery.Proxies {
-		out = append(out, sealedRef{FieldProxySecret, a.Discovery.Proxies[i].Kind, &a.Discovery.Proxies[i].Secret})
+		p := &a.Discovery.Proxies[i]
+		out = append(out, sealedRef{FieldProxySecret, p.Kind + "|" + p.Endpoint + "|" + p.User, &p.Secret})
 	}
 	for i := range a.Updates.Registries {
-		out = append(out, sealedRef{FieldRegistryPassword, a.Updates.Registries[i].Host, &a.Updates.Registries[i].Password})
+		r := &a.Updates.Registries[i]
+		out = append(out, sealedRef{FieldRegistryPassword, r.Host + "|" + r.Username, &r.Password})
 	}
 	return out
 }
@@ -639,9 +641,16 @@ func ResealAll(box *secrets.Box, a *All) (changed bool, unreadable int) {
 // nothing is worse than the one in use. It returns those fields.
 func (s *Service) KeepUnreadable(next *All) []string {
 	cur := s.Get()
+	// An entry matches only if it is the one entry with that field and
+	// identity (two identical ones get nothing): never another's secret.
 	now := map[string]string{}
+	seen := map[string]int{}
 	for _, r := range sealed(&cur) {
-		now[r.field+"|"+r.item] = *r.v
+		k := r.field + "|" + r.item
+		now[k] = *r.v
+		if seen[k]++; seen[k] > 1 {
+			now[k] = ""
+		}
 	}
 	var kept []string
 	for _, r := range sealed(next) {

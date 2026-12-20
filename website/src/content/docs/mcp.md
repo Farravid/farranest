@@ -20,7 +20,7 @@ Create a key under *Settings → API keys* with only the permissions it needs:
 
 `restart` and `destructive` cannot be combined unless you confirm it (`allowRestartWithDestructive: true`). Even `admin` cannot create keys or users, change access or alert settings, or undo from the audit log. Those need a person's session.
 
-Keys use no cookies and no CSRF token. Each action is recorded in the audit log as `key:<name>`.
+Keys use no cookies and no CSRF token. Each action is recorded in the audit log as `key:<name>`. A key name cannot contain a comma.
 
 ```sh
 curl -s -H "Authorization: Bearer $FARRANEST_KEY" \

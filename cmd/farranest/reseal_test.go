@@ -249,3 +249,28 @@ func TestResealSecretsDetectsDowngrade(t *testing.T) {
 		t.Fatalf("downgrade: %v", err)
 	}
 }
+
+// An undo copy whose secret does not open (from another key) cannot be
+// written again: it must not ask the person to on every start.
+func TestResealSecretsNoWarningForUndoCopies(t *testing.T) {
+	ctx := context.Background()
+	k := secrets.KeysFrom("an-install-of-version-zero-key-0001")
+	st := v1Install(t, k)
+	other := secrets.KeysFrom("a-key-this-install-had-long-ago-0003")
+	prev := settings.Defaults("")
+	prev.Notifications.Ntfy.Token = sealV1(other.Legacy, "tk_lost")
+	u, _ := json.Marshal(audit.NewUndo("settings.restore", prev))
+	st.DB.Exec(`INSERT INTO audit(at,actor,action,undo) VALUES(1,'admin','x',?)`, string(u))
+	for i := 0; i < 2; i++ {
+		var out strings.Builder
+		log := slog.New(slog.NewTextHandler(&out, nil))
+		box, _ := secrets.New(k)
+		set, _ := settings.Load(ctx, st, box, "")
+		if err := resealSecrets(ctx, st, box, set, false, log); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.String(), "level=WARN") {
+			t.Fatalf("start %d warns:\n%s", i+1, out.String())
+		}
+	}
+}

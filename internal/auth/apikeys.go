@@ -66,7 +66,9 @@ func randHex(n int) string {
 // CreateKey returns the key and its token "farranest_<prefix>_<secret>", shown once.
 func (m *Manager) CreateKey(ctx context.Context, name string, scopes []string, allowBoth bool, expires *time.Time, by string) (*APIKey, string, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 64 {
+	// No comma: an approved run's actor is "key:<name>, approved by <user>",
+	// and a name with one could pass for another key's approved run.
+	if name == "" || len(name) > 64 || strings.Contains(name, ",") {
 		return nil, "", ErrKeyName
 	}
 	scopes, err := NormalizeScopes(scopes, allowBoth)

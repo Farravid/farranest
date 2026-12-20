@@ -1004,6 +1004,7 @@ func (e *Engine) keepOpenable(cfg *Config, cur *Config) []string {
 			for _, p := range cur.Headers {
 				if p.Secret && strings.EqualFold(p.Name, h.Name) {
 					h.Value = p.Value
+					break
 				}
 			}
 		}

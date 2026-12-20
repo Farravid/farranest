@@ -91,7 +91,7 @@ func init() {
 		"Give the channel a name":                                                "Pon un nombre al canal",
 		"The minimum severity is info, warning or critical":                      "La severidad mínima es info, warning o critical",
 		"The message template of %s is not valid: %s":                            "La plantilla de mensaje de %s no es válida: %s",
-		"Give the key a name (for example, hermes)":                              "Ponle un nombre a la clave (por ejemplo, hermes)",
+		"Give the key a name, without commas (for example, hermes)":              "Ponle un nombre a la clave, sin comas (por ejemplo, hermes)",
 		"How often to check: from 15 minutes to 7 days":                          "Cada cuánto se busca: de 15 minutos a 7 días",
 		"It is no longer in the discovered tray":                                 "Ya no está en la bandeja de detectados",
 		"Machine approved":                                                       "Máquina aprobada",
