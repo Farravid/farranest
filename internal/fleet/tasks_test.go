@@ -420,3 +420,36 @@ func TestDeletedTaskCanBeUndone(t *testing.T) {
 		t.Fatalf("the agent gets it back: %+v", got)
 	}
 }
+
+// S47: a new version starts without the old one's refusal; kept, a transport
+// failure of its sync would leave it marked refused and never sent again.
+func TestNewVersionClearsTheOldRefusal(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "atlas", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "t", LastSeen: c.now()})
+	p := &slowPeer{failed: &RemoteError{Msg: "invalid calendar"}}
+	f.AttachPeer(ctx, id, p)
+	f.connectSyncs.Wait()
+	tk, err := f.CreateTask(ctx, id, okTask("beets-import"), "sam")
+	if err != nil || tk.ApplyError == "" {
+		t.Fatalf("refused: %+v %v", tk, err)
+	}
+	p.mu.Lock()
+	p.failed = context.DeadlineExceeded
+	p.mu.Unlock()
+	d := tk.TaskDef
+	d.Schedule = "every 10m"
+	if tk, err = f.UpdateTask(ctx, tk.ID, d, false, "sam"); err != nil || tk.ApplyError != "" {
+		t.Fatalf("the new version shows the old refusal: %+v %v", tk, err)
+	}
+	p.mu.Lock()
+	n := p.calls
+	p.failed = nil
+	p.mu.Unlock()
+	f.syncTasksIfNeeded(ctx, id, agentproto.JobsReport{})
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.calls != n+1 || len(p.agent) != 1 || p.agent[0].Schedule != "every 10m" {
+		t.Fatalf("the pending version was not sent again: %d calls, agent %+v", p.calls-n, p.agent)
+	}
+}

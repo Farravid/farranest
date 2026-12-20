@@ -341,7 +341,9 @@ func (f *Fleet) UpdateTask(ctx context.Context, id int64, d agentproto.TaskDef, 
 	defer tx.Rollback()
 	// Only over the version this save started from: a save in between would
 	// otherwise be overwritten under the same version number.
-	res, err := tx.ExecContext(ctx, `UPDATE tasks SET def=?, version=?, updated_by=?, updated_at=? WHERE id=? AND version=?`, string(b), v, actor, now, id, old.version)
+	// The old version's refusal is not this one's: kept, it would mark the new
+	// version refused and syncTasksIfNeeded would never send it.
+	res, err := tx.ExecContext(ctx, `UPDATE tasks SET def=?, version=?, apply_error='', updated_by=?, updated_at=? WHERE id=? AND version=?`, string(b), v, actor, now, id, old.version)
 	if err != nil {
 		return Task{}, err
 	}
@@ -526,7 +528,9 @@ func (f *Fleet) SyncTasks(ctx context.Context, machine int64) {
 	for _, r := range rows {
 		args.Tasks = append(args.Tasks, r.def)
 	}
-	c, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	// Not the caller's cancel: the lock must stay held while the agent may
+	// still be applying this set.
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
 	raw, err := p.Call(c, "tasks.apply", args)
 	var refused *RemoteError
