@@ -77,6 +77,9 @@ type Fleet struct {
 	// connectSyncs are the task syncs attach starts; tests wait for them so a
 	// late one doesn't land in the middle of what they check.
 	connectSyncs sync.WaitGroup
+	// taskSync holds one lock per machine: two task syncs sent at once can
+	// reach the agent in either order and leave it with the older set.
+	taskSync sync.Map // machine id → *sync.Mutex
 }
 
 type sample struct {
@@ -154,6 +157,9 @@ func (f *Fleet) Start(ctx context.Context) error {
 	}
 	if err := f.loadPackages(ctx); err != nil {
 		return err
+	}
+	if f.Audit != nil {
+		f.Audit.Handle("task.restore", f.restoreTask)
 	}
 	go f.statusLoop(ctx)
 	go f.compactLoop(ctx)

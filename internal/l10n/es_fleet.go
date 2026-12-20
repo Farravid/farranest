@@ -153,6 +153,8 @@ func init() {
 		"Created the task “%s” on %s":                                  "Creó la tarea «%s» en %s",
 		"Changed the task “%s”: version %d":                            "Cambió la tarea «%s»: versión %d",
 		"Changed the task “%s” (the script too): version %d":           "Cambió la tarea «%s» (también el script): versión %d",
+		"its machine is no longer in Farranest":                        "su máquina ya no está en Farranest",
+		"the machine already has a task called %s":                     "la máquina ya tiene una tarea llamada %s",
 		"Deleted the task “%s”":                                        "Borró la tarea «%s»",
 		"Only hand-made systemd tasks can be handed over to Farranest": "Solo se pasan a Farranest las tareas de systemd hechas a mano",
 		"The agent did not apply them: %s":                             "El agente no las aplicó: %s",

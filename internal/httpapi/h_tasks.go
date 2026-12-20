@@ -47,6 +47,8 @@ func (s *Server) taskErr(w http.ResponseWriter, err error) {
 		writeErr(w, 400, "invalid_task", inv.Msg)
 	case errors.Is(err, fleet.ErrTaskExists):
 		writeErr(w, 409, "task_exists", "That machine already has a task with that name")
+	case errors.Is(err, fleet.ErrTaskChanged):
+		writeErr(w, 409, "task_changed", "Someone saved this task meanwhile: reload it and save again")
 	default:
 		s.fleetErr(w, err)
 	}

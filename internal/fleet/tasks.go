@@ -10,9 +10,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/audit"
 )
 
 // Farranest's own tasks (ARCHITECTURE.md, "Tasks"): a bash script that systemd
@@ -53,6 +55,9 @@ func (e ErrTaskInvalid) Error() string { return e.Msg }
 
 // ErrTaskExists: that machine already has a task with that name (409).
 var ErrTaskExists = errors.New("task_exists")
+
+// ErrTaskChanged: someone saved the task while this save was being made.
+var ErrTaskChanged = errors.New("task_changed")
 
 // ValidateTask checks a definition as the agent will.
 func ValidateTask(d agentproto.TaskDef) error {
@@ -334,8 +339,20 @@ func (f *Fleet) UpdateTask(ctx context.Context, id int64, d agentproto.TaskDef, 
 		return Task{}, err
 	}
 	defer tx.Rollback()
-	tx.ExecContext(ctx, `UPDATE tasks SET def=?, version=?, updated_by=?, updated_at=? WHERE id=?`, string(b), v, actor, now, id)
-	tx.ExecContext(ctx, `INSERT INTO task_versions(task,version,def,by,at) VALUES(?,?,?,?,?)`, id, v, string(b), actor, now)
+	// Only over the version this save started from: a save in between would
+	// otherwise be overwritten under the same version number.
+	// The old version's refusal is not this one's: kept, it would mark the new
+	// version refused and syncTasksIfNeeded would never send it.
+	res, err := tx.ExecContext(ctx, `UPDATE tasks SET def=?, version=?, apply_error='', updated_by=?, updated_at=? WHERE id=? AND version=?`, string(b), v, actor, now, id, old.version)
+	if err != nil {
+		return Task{}, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return Task{}, ErrTaskChanged
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO task_versions(task,version,def,by,at) VALUES(?,?,?,?,?)`, id, v, string(b), actor, now); err != nil {
+		return Task{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
@@ -349,21 +366,103 @@ func (f *Fleet) UpdateTask(ctx context.Context, id int64, d agentproto.TaskDef, 
 	return t, err
 }
 
-// DeleteTask removes a task: the agent stops it and deletes its files.
+// deletedTask is a deleted task with its whole history, kept in the audit
+// log so «Undo» can bring it back.
+type deletedTask struct {
+	ID       int64          `json:"id"`
+	Machine  int64          `json:"machineId"`
+	Name     string         `json:"name"`
+	Def      string         `json:"def"`
+	Version  int            `json:"version"`
+	Versions []savedVersion `json:"versions"`
+}
+
+type savedVersion struct {
+	Version int    `json:"version"`
+	Def     string `json:"def"`
+	By      string `json:"by"`
+	At      int64  `json:"at"`
+}
+
+// DeleteTask removes a task: the agent stops it and deletes its files. The
+// task and its versions go to the audit entry, which can undo it.
 func (f *Fleet) DeleteTask(ctx context.Context, id int64, actor string) error {
-	rows, err := f.taskRows(ctx, "WHERE id=?", id)
+	tx, err := f.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if len(rows) == 0 {
-		return sql.ErrNoRows
-	}
-	f.DB.ExecContext(ctx, `DELETE FROM task_versions WHERE task=?`, id)
-	if _, err := f.DB.ExecContext(ctx, `DELETE FROM tasks WHERE id=?`, id); err != nil {
+	defer tx.Rollback()
+	d := deletedTask{ID: id}
+	if err := tx.QueryRowContext(ctx, `SELECT machine_id,name,def,version FROM tasks WHERE id=?`, id).Scan(&d.Machine, &d.Name, &d.Def, &d.Version); err != nil {
 		return err
 	}
-	f.Audit.Record(ctx, actor, "task.delete", fmt.Sprintf("task:%d", id), fmt.Sprintf("Deleted the task “%s”", rows[0].def.Title), nil)
-	f.SyncTasks(ctx, rows[0].machine)
+	rows, err := tx.QueryContext(ctx, `SELECT version,def,by,at FROM task_versions WHERE task=? ORDER BY version`, id)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var v savedVersion
+		if err := rows.Scan(&v.Version, &v.Def, &v.By, &v.At); err != nil {
+			rows.Close()
+			return err
+		}
+		d.Versions = append(d.Versions, v)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM task_versions WHERE task=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE id=?`, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	var def agentproto.TaskDef
+	json.Unmarshal([]byte(d.Def), &def)
+	f.Audit.Record(ctx, actor, "task.delete", fmt.Sprintf("task:%d", id), fmt.Sprintf("Deleted the task “%s”", def.Title), audit.NewUndo("task.restore", d))
+	f.SyncTasks(ctx, d.Machine)
+	return nil
+}
+
+// restoreTask is «Undo» on a deletion: the task comes back with its
+// versions, under its old id if nothing took it, and goes to the agent.
+func (f *Fleet) restoreTask(ctx context.Context, data json.RawMessage) error {
+	var d deletedTask
+	if err := json.Unmarshal(data, &d); err != nil {
+		return err
+	}
+	if _, ok := f.approvedMachine(d.Machine); !ok {
+		return errors.New("its machine is no longer in Farranest")
+	}
+	tx, err := f.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// A NULL id takes a new one.
+	res, err := tx.ExecContext(ctx, `INSERT INTO tasks(id,machine_id,name,def,version,updated_by,updated_at)
+		VALUES((SELECT CASE WHEN EXISTS(SELECT 1 FROM tasks WHERE id=?) THEN NULL ELSE ? END),?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+		d.ID, d.ID, d.Machine, d.Name, d.Def, d.Version, audit.UndoneBy(ctx), f.clock().UnixMilli())
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("the machine already has a task called %s", d.Name)
+	}
+	id, _ := res.LastInsertId()
+	for _, v := range d.Versions {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO task_versions(task,version,def,by,at) VALUES(?,?,?,?,?)`, id, v.Version, v.Def, v.By, v.At); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	f.SyncTasks(ctx, d.Machine)
 	return nil
 }
 
@@ -412,6 +511,11 @@ func (f *Fleet) RunTask(ctx context.Context, id int64, actor string) error {
 // apply_error, and the version it has in applied_version.
 func (f *Fleet) SyncTasks(ctx context.Context, machine int64) {
 	defer f.Hub.Publish("tasks", map[string]any{"machineId": machine})
+	// Held from reading the set to recording the answer: the last set read
+	// is the last one the agent gets.
+	mu, _ := f.taskSync.LoadOrStore(machine, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
 	p, err := f.peer(machine)
 	if err != nil {
 		return
@@ -424,9 +528,17 @@ func (f *Fleet) SyncTasks(ctx context.Context, machine int64) {
 	for _, r := range rows {
 		args.Tasks = append(args.Tasks, r.def)
 	}
-	c, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	// Not the caller's cancel: the lock must stay held while the agent may
+	// still be applying this set.
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
 	raw, err := p.Call(c, "tasks.apply", args)
+	var refused *RemoteError
+	if err != nil && !errors.As(err, &refused) {
+		// It never reached the agent (gone, timeout): not a refusal. The
+		// tasks stay pending and the next jobs report sends them again.
+		return
+	}
 	if err != nil {
 		for _, r := range rows {
 			f.DB.ExecContext(ctx, `UPDATE tasks SET apply_error=? WHERE id=? AND version=?`, fmt.Sprintf("The agent did not apply them: %s", err), r.id, r.version)

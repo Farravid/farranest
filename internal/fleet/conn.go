@@ -46,6 +46,12 @@ func (c *conn) nextID() string {
 	return strconv.Itoa(c.seq)
 }
 
+// RemoteError is the agent's own answer refusing a command, as opposed to the
+// command never reaching it (not connected, timeout).
+type RemoteError struct{ Msg string }
+
+func (e *RemoteError) Error() string { return e.Msg }
+
 // Call sends one command from the closed set and waits for its result.
 func (c *conn) Call(ctx context.Context, name string, args any) (json.RawMessage, error) {
 	if !agentproto.Commands[name] {
@@ -73,7 +79,7 @@ func (c *conn) Call(ctx context.Context, name string, args any) (json.RawMessage
 		return nil, ErrNotConnected
 	case r := <-ch:
 		if r.Error != "" {
-			return nil, errors.New(r.Error)
+			return nil, &RemoteError{Msg: r.Error}
 		}
 		return r.Data, nil
 	}
