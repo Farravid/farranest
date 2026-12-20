@@ -87,7 +87,7 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 - **Client address**: `X-Forwarded-For` is read only from
   `FARRANEST_TRUSTED_PROXIES`, from the right, skipping trusted hops. Every
   trusted address can set it, so the documented value is the proxy's own IP;
-  a trusted network wider than /24 logs a warning at start.
+  a trusted network that is not a single IP logs a warning at start.
 - **Sessions**: 256 random bits; only their SHA-256 is stored in the database.
   Cookie `__Host-farranest_session; HttpOnly; Secure; SameSite=Strict; Path=/`.
   They expire after 30 days or after 7 days without use. Changing the password

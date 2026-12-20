@@ -85,7 +85,7 @@ func (s *Server) wrap(rt Route) http.HandlerFunc {
 			return
 		}
 		if rt.Remediation && c.User == nil && r.Header.Get("X-Farranest-Incident") == "" && c.Key != nil {
-			if inc := s.targetIncident(r, rt); inc != 0 {
+			if inc := s.targetIncident(r, rt, c.actor()); inc != 0 {
 				r.Header.Set("X-Farranest-Incident", strconv.FormatInt(inc, 10))
 			}
 		}

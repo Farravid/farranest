@@ -56,9 +56,9 @@ type Config struct {
 	UpdatesAuto    string
 	CookieSecure   bool
 	TrustedProxies []string
-	// WideTrustedProxies are the TrustedProxies networks with more than 256
-	// addresses: every one of them can set X-Forwarded-For, so a container
-	// on that Docker network can pose as any client. The hub warns at start.
+	// WideTrustedProxies are the TrustedProxies networks, not single IPs:
+	// every address in them can set X-Forwarded-For, so a container on that
+	// Docker network can pose as any client. The hub warns at start.
 	WideTrustedProxies []string
 	LogLevel           slog.Level
 }
@@ -149,7 +149,7 @@ func Load() (*Config, error) {
 		if p = strings.TrimSpace(p); p != "" {
 			c.TrustedProxies = append(c.TrustedProxies, p)
 			if _, n, err := net.ParseCIDR(p); err == nil {
-				if ones, bits := n.Mask.Size(); bits-ones > 8 {
+				if ones, bits := n.Mask.Size(); ones < bits {
 					c.WideTrustedProxies = append(c.WideTrustedProxies, p)
 				}
 			}

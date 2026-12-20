@@ -200,7 +200,7 @@ func TestRestartKeyRunsOnlyRemedies(t *testing.T) {
 	// This test agent doesn't announce the newer triggers: set manual in place.
 	c.srv.Store.DB.Exec(`UPDATE tasks SET def=json_set(def,'$.schedule','manual') WHERE id=?`, manual)
 	tok := c.newKey("hermes", []string{"read", "restart"}, false)
-	if st, out := c.bearer(tok, "POST", fmt.Sprintf("/api/v1/tasks/%d/run", sched), map[string]any{}); st != 403 {
+	if st, out := c.bearer(tok, "POST", fmt.Sprintf("/api/v1/tasks/%d/run", sched), map[string]any{}); st != 403 || out["error"] != "forbidden" || out["required"] != "admin" {
 		t.Fatalf("restart key ran a scheduled task: %d %v", st, out)
 	}
 	if st, out := c.bearer(tok, "POST", fmt.Sprintf("/api/v1/tasks/%d/run", manual), map[string]any{}); st == 403 {

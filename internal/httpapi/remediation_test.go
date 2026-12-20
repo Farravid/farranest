@@ -170,3 +170,34 @@ func TestRemediationClosedIncidentStillCounts(t *testing.T) {
 		t.Fatalf("attempts on the open incident: %d, want 3", n)
 	}
 }
+
+// Without X-Farranest-Incident, the runbook-run header must not move the
+// attempt to another incident: a run of someone else, or one that ended,
+// does not count, and the container's own incident stays capped.
+func TestBorrowedRunbookRunDoesNotDodgeTheCap(t *testing.T) {
+	c, _, local := newFleetServer(t)
+	c.setup()
+	c.srv.after = func(time.Duration, func()) {}
+	tok := c.newKey("hermes", []string{"read", "restart"}, false)
+	mon, _ := containerIncident(t, c, local)
+	path := fmt.Sprintf("/api/v1/containers/%d:web/restart", local)
+	for i := 1; i <= 3; i++ {
+		if st := c.keyCall(tok, "POST", path, map[string]any{}, nil); st != 200 {
+			t.Fatalf("restart %d: %d", i, st)
+		}
+	}
+	now := time.Now().UnixMilli()
+	other, _ := c.srv.Store.DB.Exec(`INSERT INTO incidents(monitor_id,status,started_at,ended_at,cause,message) VALUES(?,?,?,?,?,?)`, mon, "resolved", now-60000, now-30000, "check", "old")
+	otherInc, _ := other.LastInsertId()
+	for name, run := range map[string][2]string{"another caller's run": {"key:other", "running"}, "an ended run of this key": {"key:hermes", "succeeded"}} {
+		res, err := c.srv.Store.DB.Exec(`INSERT INTO runbook_runs(runbook_id,runbook_name,actor,actor_kind,incident_id,status,started_at) VALUES('restart','Restart web',?,'apikey',?,?,?)`, run[0], otherInc, run[1], now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		c.srv.Store.DB.Exec(`INSERT INTO incident_remediations(incident_id,actor,action,run_id,at,check_at) VALUES(?,?,?,?,?,?)`, otherInc, run[0], "restart", id, now, now)
+		if st := c.keyCall(tok, "POST", path, map[string]any{}, map[string]string{"X-Farranest-Runbook-Run": strconv.FormatInt(id, 10)}); st != 429 {
+			t.Errorf("%s: 4th restart got %d, want 429", name, st)
+		}
+	}
+}
