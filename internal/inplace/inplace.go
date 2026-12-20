@@ -432,18 +432,23 @@ func (c *Client) swap(ctx context.Context, in *inspect, image string) (string, e
 	}
 	oldName := name + "-farranest-old-" + ts
 	restore := func(cause error, newRenamed bool) (string, error) {
+		var undo []error
 		if newRenamed {
-			c.rename(bg, newID, name+"-farranest-failed-"+ts)
+			undo = append(undo, c.rename(bg, newID, name+"-farranest-failed-"+ts))
 		}
 		c.stop(bg, newID, 5)
-		c.rename(bg, in.ID, name)
-		c.start(bg, in.ID)
-		c.remove(bg, newID)
+		undo = append(undo, c.rename(bg, in.ID, name), c.start(bg, in.ID))
+		c.remove(bg, newID) // a leftover new container doesn't keep the old one down
+		if err := errors.Join(undo...); err != nil {
+			return "", &upd.UndoFailedError{Err: cause, Undo: err}
+		}
 		return "", fmt.Errorf("%w; the previous container was started again", cause)
 	}
 	if err := c.rename(ctx, in.ID, oldName); err != nil {
-		c.start(bg, in.ID)
 		c.remove(bg, newID)
+		if serr := c.start(bg, in.ID); serr != nil {
+			return "", &upd.UndoFailedError{Err: err, Undo: serr}
+		}
 		return "", err
 	}
 	if err := c.rename(ctx, newID, name); err != nil {

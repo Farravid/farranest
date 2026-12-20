@@ -782,10 +782,13 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 	x.ref, _ = upd.ParseImageRef(t.Image)
 	x.to = x.ref
 	x.to.Tag, x.to.Digest = run.To.Tag, ""
-	x.baseline, _ = m.errorRate(ctx, run.ContainerID, m.now().Add(-m.verifyWindow(x.pol, x.set)), m.now())
+	// Measured only before applying: on resume the window would hold the new
+	// version's own errors and raise its threshold.
+	x.baseline = run.ErrorBaseline
 
 	switch run.State {
 	case RPlanned:
+		x.baseline, _ = m.errorRate(ctx, run.ContainerID, m.now().Add(-m.verifyWindow(x.pol, x.set)), m.now())
 		run.ErrorBaseline = x.baseline
 		if !x.maintenance(ctx) || !x.apply(ctx) {
 			x.end(ctx)
@@ -946,6 +949,12 @@ func (x *exec) apply(ctx context.Context) bool {
 		x.step("pull", "ok", fmt.Sprintf("Downloaded %s", pull.String()))
 		x.step("recreate", "running", "")
 		newID, oldImage, err := ip.Recreate(ctx, x.t.Name, x.to)
+		var undo *upd.UndoFailedError
+		if errors.As(err, &undo) {
+			x.step("recreate", "failed", undo.Err.Error())
+			x.revertFailed(ctx, fmt.Sprintf("Could not recreate the container: %s", undo.Err), undo.Undo.Error())
+			return false
+		}
 		if err != nil {
 			x.step("recreate", "failed", err.Error())
 			x.run.Transient = upd.Transient(err)

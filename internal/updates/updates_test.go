@@ -51,6 +51,7 @@ type world struct {
 	tagsErr     error // the tag list fails while manifests still resolve
 	logsErr     error // the logs can't be read (the socket proxy says 403)
 	changeErr   error // the git host fails the commit
+	recreateErr error // Recreate fails with this
 }
 
 func newWorld() *world {
@@ -221,6 +222,9 @@ func (w *world) Recreate(_ context.Context, name string, ref upd.ImageRef) (stri
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.inplace = append(w.inplace, "recreate "+name)
+	if w.recreateErr != nil {
+		return "", "", w.recreateErr
+	}
 	for _, t := range w.targets {
 		if t.Name == name {
 			t.Digests = []string{ref.Name() + "@sha256:fresh"}
@@ -1327,4 +1331,19 @@ func TestBeyondIsAnnouncedOnce(t *testing.T) {
 	held := Item{ContainerID: "1:db", Name: "db", CurrentTag: "1.2.3", Beyond: &Beyond{Tag: "2.0.0", Held: "the agent has not read the notes"}}
 	quiet := &Manager{DB: m.DB, Notify: func(n notify.Notification) { t.Errorf("a held major was announced: %s", n.Title) }}
 	quiet.noticeBeyond(ctx, []*Item{&held})
+}
+
+// S49: recreating failed and so did putting the old container back: the app
+// is down, so the run is revert_failed and never retried on its own.
+func TestInPlaceUndoFailureIsRevertFailed(t *testing.T) {
+	w := newWorld()
+	w.digests["acme/web:latest"] = "sha256:new"
+	w.add(Target{ID: "1:web", Name: "web", Local: true, Image: "acme/web:latest", Digests: []string{"docker.io/acme/web@sha256:old"}})
+	w.recreateErr = &upd.UndoFailedError{Err: errors.New("the new container does not start: exec format error"), Undo: errors.New("start: exec format error")}
+	m, _ := setup(t, w, func(s *settings.Updates) { s.MinAgeDays = 0 })
+	m.Check(context.Background())
+	run := waitRun(t, m, mustRuns(t, m)[0].ID)
+	if run.State != RRevertFailed || run.Transient || run.Diagnosis == nil || strings.Contains(*run.Diagnosis, "left as it was") {
+		t.Fatalf("%+v", run)
+	}
 }

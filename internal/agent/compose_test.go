@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -191,6 +192,8 @@ func TestComposeRestoreAfterWriteCutShort(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, cut := range [][]byte{nil, newY[:len(newY)/2], y.Content[:5]} {
+		// The agent died inside put: its mark is still there.
+		os.WriteFile(filepath.Join(c.StateDir, "compose", "run-3", "0.writing"), nil, 0o600)
 		os.WriteFile(yml, cut, 0o640)
 		if err := c.Restore(agentproto.ComposeRestoreArgs{ID: "run-3", After: after}); err != nil {
 			t.Fatalf("restore over %q: %v", cut, err)
@@ -219,5 +222,82 @@ func TestComposePruneOldCopies(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(c.StateDir, "compose", "new")); err != nil {
 		t.Errorf("a fresh copy was dropped: %v", err)
+	}
+}
+
+// S50: a person who deletes the last lines of the file leaves a prefix of what
+// Farranest wrote; with no write under way, Restore must leave it alone.
+func TestComposeRestoreKeepsAFileAPersonCutShort(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	yml := filepath.Join(app, "docker-compose.yml")
+	y, _ := c.Read(yml)
+	newY := []byte(string(y.Content) + "    restart: unless-stopped\n")
+	after, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-5", Files: []agentproto.ComposeFile{{Path: yml, Content: newY, SHA: y.SHA}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := newY[:len(newY)-len("    restart: unless-stopped\n")+4]
+	os.WriteFile(yml, cut, 0o640)
+	if err := c.Restore(agentproto.ComposeRestoreArgs{ID: "run-5", After: after}); err == nil {
+		t.Fatal("must not overwrite a file a person cut short")
+	}
+	if got, _ := os.ReadFile(yml); string(got) != string(cut) {
+		t.Fatalf("the person's edit was lost: %q", got)
+	}
+}
+
+// S48: when a write fails and putting the files back fails too, the saved
+// copy is the only one left: it must stay, and the error must not say the
+// files were left as they were.
+func TestComposeWriteFailureKeepsTheCopyWhenUndoFails(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	yml, env := filepath.Join(app, "docker-compose.yml"), filepath.Join(app, ".env")
+	y, _ := c.Read(yml)
+	e, _ := c.Read(env)
+	calls := 0
+	composeWrite = func(p string, b []byte) error {
+		calls++
+		if calls == 1 {
+			return writeInPlace(p, b)
+		}
+		return errors.New("no space left on device")
+	}
+	t.Cleanup(func() { composeWrite = writeInPlace })
+	_, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-6", Files: []agentproto.ComposeFile{
+		{Path: yml, Content: []byte("services: {}\n"), SHA: y.SHA}, {Path: env, Content: []byte("DB=x\n"), SHA: e.SHA}}})
+	if err == nil || strings.Contains(err.Error(), "left as it was") {
+		t.Fatalf("err = %v", err)
+	}
+	old, rerr := os.ReadFile(filepath.Join(c.StateDir, "compose", "run-6", "0"))
+	if rerr != nil || string(old) != string(y.Content) {
+		t.Fatalf("the only copy of the old compose was deleted: %v", rerr)
+	}
+}
+
+// When putting the files back works, nothing is kept.
+func TestComposeWriteFailureUndoneDropsTheCopy(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	yml, env := filepath.Join(app, "docker-compose.yml"), filepath.Join(app, ".env")
+	y, _ := c.Read(yml)
+	e, _ := c.Read(env)
+	calls := 0
+	composeWrite = func(p string, b []byte) error {
+		calls++
+		if calls == 2 {
+			return errors.New("no space left on device")
+		}
+		return writeInPlace(p, b)
+	}
+	t.Cleanup(func() { composeWrite = writeInPlace })
+	_, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-7", Files: []agentproto.ComposeFile{
+		{Path: yml, Content: []byte("services: {}\n"), SHA: y.SHA}, {Path: env, Content: []byte("DB=x\n"), SHA: e.SHA}}})
+	if err == nil || !strings.Contains(err.Error(), "left as it was") {
+		t.Fatalf("err = %v", err)
+	}
+	if got, _ := os.ReadFile(yml); string(got) != string(y.Content) {
+		t.Fatalf("not put back: %s", got)
+	}
+	if _, err := os.Stat(filepath.Join(c.StateDir, "compose", "run-7")); !os.IsNotExist(err) {
+		t.Fatalf("copy kept: %v", err)
 	}
 }
