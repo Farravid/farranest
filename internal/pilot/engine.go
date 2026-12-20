@@ -440,7 +440,15 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 	if !ok {
 		return sql.ErrNoRows
 	}
-	if a.State != "awaiting" {
+	// Claim it first: two approvals at once must not apply it twice.
+	res, err := p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='applying', note=? WHERE id=? AND state='awaiting'`, "Approved by "+orSomeone(by), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		if cur, ok := p.get(ctx, id); ok {
+			a = cur
+		}
 		return fmt.Errorf("this proposal is no longer awaiting approval (%s)", a.State)
 	}
 	// The incident closed while the proposal waited for a person.
@@ -451,7 +459,6 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 		p.skipped(ctx, a, errors.New("the alert already closed"))
 		return nil
 	}
-	p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='applying', note=? WHERE id=?`, "Approved by "+orSomeone(by), id)
 	if err := p.run(ctx, id); err != nil {
 		return err
 	}

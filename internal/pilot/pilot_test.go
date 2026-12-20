@@ -194,6 +194,37 @@ func TestApprovalApplies(t *testing.T) {
 	}
 }
 
+// S45: two approvals of the same proposal at once apply it once.
+func TestPilotApproveRunsOnce(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.set.Policies["test.act"] = "ask"
+	d := w.p.Decide(ctx, req("once1"))
+	var wg sync.WaitGroup
+	gate := make(chan struct{})
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-gate
+			w.p.approve(ctx, d.ID, "sam")
+		}()
+	}
+	close(gate)
+	wg.Wait()
+	w.doer.mu.Lock()
+	defer w.doer.mu.Unlock()
+	n := 0
+	for _, c := range w.doer.calls {
+		if c == "POST /apply/once1" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("applied %d times", n)
+	}
+}
+
 func TestFailedVerificationUndoesAndSurvivesRestart(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
