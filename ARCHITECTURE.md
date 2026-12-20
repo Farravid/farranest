@@ -1619,7 +1619,7 @@ network and must not be exposed to the internet.
   exchange, authenticated encryption with strict counters, enrollment token
   sent only after the hub proves its key.
 - **Secrets at rest** (ntfy tokens, webhook secrets, shoutrrr URLs, AI keys,
-  OIDC secrets, registry and forge credentials, HTTP monitors' passwords,
+  OIDC secrets, registry and forge credentials, the Proxmox VE token secret, HTTP monitors' passwords,
   tokens and secret headers) are sealed with AES-256-GCM
   (`internal/secrets`) with a key derived by argon2id from
   `FARRANEST_SECRET_KEY` (or `_FILE`), 32 bytes recommended, and the field

@@ -115,3 +115,34 @@ func TestResealLegacySettings(t *testing.T) {
 		t.Fatal("a resealed value opens in another field")
 	}
 }
+
+// A Proxmox token secret saved by 0.x (v1) is resealed for its own field.
+func TestResealLegacyProxmoxSecret(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	k := secrets.KeysFrom("an-install-of-version-zero-key-0002")
+	all := Defaults("")
+	all.Proxmox.Secret = sealV1(t, k.Legacy, "00000000-0000-4000-8000-000000000001")
+	if err := st.PutJSON(context.Background(), key, all); err != nil {
+		t.Fatal(err)
+	}
+	box, _ := secrets.New(k)
+	s, err := Load(context.Background(), st, box, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.ResealLegacy(context.Background()); err != nil || n != 0 {
+		t.Fatalf("reseal: %d %v", n, err)
+	}
+	box.CloseFallbacks()
+	got := s.Get().Proxmox.Secret
+	if secrets.IsLegacy(got) || s.Reveal(FieldProxmoxSecret, got) != "00000000-0000-4000-8000-000000000001" {
+		t.Fatalf("proxmox secret not resealed: %q", got)
+	}
+	if s.Reveal(FieldNtfyToken, got) != "" {
+		t.Fatal("the proxmox secret opens in another field")
+	}
+}

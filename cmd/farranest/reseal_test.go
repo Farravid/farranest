@@ -149,6 +149,7 @@ func v1Install(t *testing.T, k secrets.Keys) *store.Store {
 	st.PutJSON(ctx, "settings", all)
 	prev := settings.Defaults("")
 	prev.Notifications.Ntfy.Token = sealV1(k.Legacy, "tk_before")
+	prev.Proxmox.Secret = sealV1(k.Legacy, "pve-before")
 	undoSettings, _ := json.Marshal(audit.NewUndo("settings.restore", prev))
 	mon := `{"id":7,"name":"api","type":"http","target":"https://alex:hunter2@api.example.com/","headers":[{"name":"X-Key","value":"` + sealV1(k.Legacy, "k-before") + `","secret":true}]}`
 	undoMon, _ := json.Marshal(audit.Undo{Kind: "monitor.restore", Data: json.RawMessage(`{"config":` + mon + `,"token":""}`)})
@@ -183,6 +184,9 @@ func TestResealSecretsResealsUndoCopies(t *testing.T) {
 	json.Unmarshal(undo(1).Data, &prev)
 	if v := set.Reveal(settings.FieldNtfyToken, prev.Notifications.Ntfy.Token); v != "tk_before" {
 		t.Fatalf("settings undo copy opens to %q", v)
+	}
+	if v := set.Reveal(settings.FieldProxmoxSecret, prev.Proxmox.Secret); v != "pve-before" {
+		t.Fatalf("proxmox secret in the undo copy opens to %q", v)
 	}
 	for _, id := range []int{2, 3} {
 		var d struct {

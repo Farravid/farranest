@@ -68,8 +68,8 @@ type Service struct {
 	permsFor string
 	excess   []string
 	// src is reused between reads while srcFor (the whole connection) holds.
-	src    Source
-	srcFor string
+	src     Source
+	srcFor  string
 	version string
 	wake    chan struct{}
 	// warned: the ambiguous links already logged, so each is logged once.
@@ -145,9 +145,14 @@ type Guest struct {
 // Ambiguity is a machine whose name fits more than one guest: Farranest
 // links it to none of them.
 type Ambiguity struct {
-	MachineID   int64    `json:"machineId"`
-	MachineName string   `json:"machineName"`
-	Guests      []string `json:"guests"` // refs
+	MachineID   int64       `json:"machineId"`
+	MachineName string      `json:"machineName"`
+	Guests      []GuestName `json:"guests"`
+}
+
+type GuestName struct {
+	Ref  string `json:"ref"` // qemu/101
+	Name string `json:"name"`
 }
 
 type Storage struct {
@@ -218,7 +223,7 @@ func (s *Service) open(c settings.Proxmox) (Source, error) {
 		return src, nil
 	}
 	s.mu.Unlock()
-	secret := s.Settings.Reveal(c.Secret)
+	secret := s.Settings.Reveal(settings.FieldProxmoxSecret, c.Secret)
 	var src Source
 	var err error
 	if s.NewSource != nil {
@@ -537,24 +542,24 @@ func (s *Service) links(guests []Guest) (map[string]MachineRef, []Ambiguity) {
 	for _, g := range guests {
 		count[strings.ToLower(g.Name)]++
 	}
-	byMachine := map[int64][]string{}
+	byMachine := map[int64][]GuestName{}
 	for _, g := range guests { // guests come sorted by VMID: the order is stable
 		k := strings.ToLower(g.Name)
 		if ms := byName[k]; len(ms) == 1 && count[k] == 1 {
 			out[g.Ref] = ms[0]
-			byMachine[ms[0].ID] = append(byMachine[ms[0].ID], g.Ref)
+			byMachine[ms[0].ID] = append(byMachine[ms[0].ID], GuestName{g.Ref, g.Name})
 		}
 	}
 	var amb []Ambiguity
-	for id, refs := range byMachine {
-		if len(refs) < 2 {
+	for id, gs := range byMachine {
+		if len(gs) < 2 {
 			continue
 		}
-		name := out[refs[0]].Name
-		for _, r := range refs {
-			delete(out, r)
+		name := out[gs[0].Ref].Name
+		for _, g := range gs {
+			delete(out, g.Ref)
 		}
-		amb = append(amb, Ambiguity{MachineID: id, MachineName: name, Guests: refs})
+		amb = append(amb, Ambiguity{MachineID: id, MachineName: name, Guests: gs})
 	}
 	sort.Slice(amb, func(i, j int) bool { return amb[i].MachineID < amb[j].MachineID })
 	return out, amb

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -108,14 +109,14 @@ type env struct {
 func testBox() *secrets.Box {
 	var key [32]byte
 	key[3] = 9
-	box, _ := secrets.New(key)
+	box, _ := secrets.New(secrets.Keys{Seal: key})
 	return box
 }
 
 // sealTest seals with the key the test settings use.
 func sealTest(t *testing.T, plain string) string {
 	t.Helper()
-	v, err := testBox().Seal(plain)
+	v, err := testBox().Seal(settings.FieldProxmoxSecret, plain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +156,7 @@ func newEnv(t *testing.T, pve *fakePVE, edit func(*settings.Proxmox)) env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed, _ := set.Seal(testSecret)
+	sealed, _ := set.Seal(settings.FieldProxmoxSecret, testSecret)
 	conf := settings.Proxmox{Enabled: true, URL: pve.URL, TokenID: testToken, Secret: sealed, Fingerprint: pve.fingerprint()}
 	if edit != nil {
 		edit(&conf)
@@ -664,7 +665,10 @@ func TestHTTPClientReusedBetweenReads(t *testing.T) {
 	if opened != 1 {
 		t.Fatalf("client built %d times in 3 reads", opened)
 	}
-	e.svc.Settings.Update(context.Background(), func(a *settings.All) error { a.Proxmox.Fingerprint = strings.ToLower(a.Proxmox.Fingerprint); return nil })
+	e.svc.Settings.Update(context.Background(), func(a *settings.All) error {
+		a.Proxmox.Fingerprint = strings.ToLower(a.Proxmox.Fingerprint)
+		return nil
+	})
 	e.svc.Poll(context.Background())
 	if opened != 2 {
 		t.Fatal("a changed connection must build a new client")
@@ -688,7 +692,7 @@ func TestAmbiguousMachineIsNotLinked(t *testing.T) {
 			t.Fatalf("%s linked", g.Ref)
 		}
 	}
-	if len(inv.Ambiguous) != 1 || strings.Join(inv.Ambiguous[0].Guests, ",") != "qemu/100,lxc/200" {
+	if len(inv.Ambiguous) != 1 || fmt.Sprint(inv.Ambiguous[0].Guests) != "[{qemu/100 web} {lxc/200 dns}]" {
 		t.Fatalf("ambiguous %+v", inv.Ambiguous)
 	}
 	if v, _ := e.eng.View(mach.ID); len(v.ParentIDs) != 0 {

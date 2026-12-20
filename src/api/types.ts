@@ -469,7 +469,7 @@ export interface ProxmoxView {
 export interface ProxmoxAmbiguity {
   machineId: number
   machineName: string
-  guests: string[]
+  guests: { ref: string; name: string }[]
 }
 
 export interface ProxmoxTest {

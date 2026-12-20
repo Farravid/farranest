@@ -277,7 +277,7 @@ func (s *Service) warnAmbiguous(amb []Ambiguity) {
 		key := fmt.Sprint(a.MachineID, a.Guests)
 		if !s.warned[key] {
 			s.warned[key] = true
-			s.Log.Warn("proxmox: a machine's name fits several guests; it is linked to none", "machine", a.MachineName, "guests", strings.Join(a.Guests, ", "))
+			s.Log.Warn("proxmox: a machine's name fits several guests; it is linked to none", "machine", a.MachineName, "guests", a.Guests)
 		}
 	}
 }

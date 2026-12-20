@@ -78,10 +78,10 @@ func (s *Server) proxmoxConf(in proxmoxInput, cur settings.Proxmox) (settings.Pr
 	if in.TokenID != "" && cur.TokenID != "" && next.TokenID != cur.TokenID && in.Secret == nil {
 		return next, "", &fieldErr{"secret_needed", "You changed the token ID: enter its secret too"}
 	}
-	plain := s.Settings.Reveal(cur.Secret)
+	plain := s.Settings.Reveal(settings.FieldProxmoxSecret, cur.Secret)
 	if in.Secret != nil {
 		plain = strings.TrimSpace(*in.Secret)
-		if err := s.sealInto(&next.Secret, &plain); err != nil {
+		if err := s.sealInto(settings.FieldProxmoxSecret, &next.Secret, &plain); err != nil {
 			return next, "", err
 		}
 		if plain == "" {

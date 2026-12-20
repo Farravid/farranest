@@ -579,6 +579,7 @@ const (
 	FieldRegistryPassword = "settings.updates.registries.password"
 	FieldGitToken         = "settings.updates.git.token"
 	FieldGitHubToken      = "settings.updates.releaseNotes.githubToken"
+	FieldProxmoxSecret    = "settings.proxmox.secret"
 )
 
 // Reveal decrypts a sealed field; errors yield "".
@@ -617,6 +618,7 @@ func sealed(a *All) []sealedRef {
 		{FieldWebhookSecret, "", &a.Notifications.Webhook.Secret},
 		{FieldGitToken, "", &a.Updates.Git.Token},
 		{FieldGitHubToken, "", &a.Updates.ReleaseNotes.GitHubToken},
+		{FieldProxmoxSecret, "", &a.Proxmox.Secret},
 	}
 	for i := range a.AI.Conns {
 		out = append(out, sealedRef{FieldAIKey, a.AI.Conns[i].ID, &a.AI.Conns[i].Key})

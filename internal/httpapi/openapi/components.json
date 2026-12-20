@@ -8546,6 +8546,35 @@
             }
           }
         }
+      },
+      "ambiguous": {
+        "type": "array",
+        "description": "Machines left unlinked because their name fits more than one guest.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "machineId": {
+              "type": "integer"
+            },
+            "machineName": {
+              "type": "string"
+            },
+            "guests": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

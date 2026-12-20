@@ -13,7 +13,7 @@ import (
 // and containers (one is atlas, which also has an agent) and their storage.
 func ProxmoxDemo(ctx context.Context, set *settings.Service, px *proxmox.Service) {
 	if set.Get().Proxmox.URL == "" {
-		secret, _ := set.Seal("00000000-0000-4000-8000-000000000000")
+		secret, _ := set.Seal(settings.FieldProxmoxSecret, "00000000-0000-4000-8000-000000000000")
 		set.Update(ctx, func(a *settings.All) error {
 			a.Proxmox = settings.Proxmox{Enabled: true, URL: "https://pve.home.arpa:8006", TokenID: "farranest@pve!monitor", Secret: secret,
 				Fingerprint: "3F:7A:1C:5E:92:0B:44:D8:6E:13:A9:B2:C7:58:0D:E4:71:2F:96:3A:C0:5B:8E:17:D4:29:6C:A3:F0:4E:B1:85"}
