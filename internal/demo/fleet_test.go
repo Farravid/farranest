@@ -1,6 +1,7 @@
 package demo
 
 import (
+	"context"
 	"math"
 	"testing"
 	"time"
@@ -39,5 +40,18 @@ func TestAtlasJobsPastTimesStayInThePast(t *testing.T) {
 		if g.Last > now.UnixMilli() {
 			t.Errorf("group %s last backup at %v, after now", g.ID, time.UnixMilli(g.Last))
 		}
+	}
+}
+
+// A negative count reads no lines instead of panicking in make (CodeQL
+// go/uncontrolled-allocation-size); a large one stops at 300.
+func TestHostLogsBoundsCount(t *testing.T) {
+	h := newHost(time.Now())
+	name := h.cs[0].name
+	if ls, err := h.Logs(context.Background(), name, -1); err != nil || len(ls) != 0 {
+		t.Errorf("n=-1: %d lines, %v", len(ls), err)
+	}
+	if ls, err := h.Logs(context.Background(), name, 1<<40); err != nil || len(ls) != 300 {
+		t.Errorf("n=2^40: %d lines, %v", len(ls), err)
 	}
 }

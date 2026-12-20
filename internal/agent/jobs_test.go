@@ -150,6 +150,10 @@ func TestParseUPID(t *testing.T) {
 	if !ok || pbs.typ != "verificationjob" || pbs.id != "main-store:weekly-verify" || pbs.start.Unix() != 0x6B0A4AB8 {
 		t.Errorf("PBS: %+v", pbs)
 	}
+	// A PID wider than 32 bits is not a UPID (CodeQL go/incorrect-integer-conversion).
+	if bad, ok := parseUPID("UPID:atlas:100000000:06891E91:6B0A35A4:vzdump:201:root@pam:"); ok {
+		t.Errorf("33-bit PID accepted: %+v", bad)
+	}
 	act, ok := parseTaskLine("UPID:atlas:000EC090:00AAA3D2:6B0E2A27:vzdump:201:root@pam: 1 6B0E2B87 OK")
 	if !ok || act.running || act.status != "OK" || act.end.Unix() != 0x6B0E2B87 {
 		t.Errorf("active line: %+v", act)

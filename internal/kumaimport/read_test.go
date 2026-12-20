@@ -235,3 +235,14 @@ func TestSampleNotifications(t *testing.T) {
 		t.Errorf("webhook notes: %+v", it.Notes)
 	}
 }
+
+// Int fields outside 32 bits read as 0 rather than wrapping where int is 32
+// bits (CodeQL go/incorrect-integer-conversion).
+func TestRowIntBounds(t *testing.T) {
+	r := row{"port": "22", "interval": "4294967296", "maxretries": int64(-1 << 40), "interval_day": " 7 "}
+	for k, want := range map[string]int{"port": 22, "interval": 0, "maxretries": 0, "interval_day": 7, "missing": 0} {
+		if got := r.n(k); got != want {
+			t.Errorf("n(%q) = %d, want %d", k, got, want)
+		}
+	}
+}

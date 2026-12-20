@@ -410,7 +410,13 @@ func (h *host) Logs(ctx context.Context, name string, n int) ([]agentproto.LogLi
 	if c == nil {
 		return nil, errors.New("docker logs: 404 no such container")
 	}
-	n = min(n, 300)
+	// Explicit bounds: a negative n would make make panic.
+	if n < 0 {
+		n = 0
+	}
+	if n > 300 {
+		n = 300
+	}
 	now := time.Now()
 	out := make([]agentproto.LogLine, 0, n)
 	for i := n; i > 0; i-- {

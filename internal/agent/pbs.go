@@ -56,7 +56,8 @@ func parseUPID(s string) (task, bool) {
 	default:
 		return task{}, false
 	}
-	p, err1 := strconv.ParseInt(pid, 16, 64)
+	// A PID fits in 32 bits; a longer field is not a UPID.
+	p, err1 := strconv.ParseInt(pid, 16, 32)
 	st, err2 := strconv.ParseInt(start, 16, 64)
 	if err1 != nil || err2 != nil {
 		return task{}, false
