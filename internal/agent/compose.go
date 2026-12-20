@@ -145,6 +145,9 @@ func readLimited(p string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, maxComposeFile+1))
 }
 
+// composeWrite is writeInPlace; tests replace it to make a write fail.
+var composeWrite = writeInPlace
+
 // writeInPlace keeps the file's owner, mode and ACLs: only its bytes change.
 func writeInPlace(p string, b []byte) error {
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_TRUNC, 0)
@@ -237,15 +240,36 @@ func (c *Compose) Write(args agentproto.ComposeWriteArgs) (map[string]string, er
 		return nil, err
 	}
 	for i, t := range list {
-		if err := writeInPlace(t.real, t.new); err != nil {
-			for _, u := range list[:i+1] {
-				writeInPlace(u.real, u.old)
+		if err := put(dir, i, t.real, t.new); err != nil {
+			undone := true
+			for j, u := range list[:i+1] {
+				undone = put(dir, j, u.real, u.old) == nil && undone
+			}
+			if !undone {
+				// The saved copy is the only one left: it stays for Restore.
+				return nil, fmt.Errorf("could not write %s, nor put the files back as they were: their old contents are kept under id %s: %w", saved[i].Path, args.ID, err)
 			}
 			os.RemoveAll(dir)
 			return nil, fmt.Errorf("could not write %s (left as it was): %w", saved[i].Path, err)
 		}
 	}
 	return after, nil
+}
+
+// put writes b over real with a mark in dir while the write is under way:
+// writeInPlace truncates and then writes, and Restore accepts a file cut
+// short only when the mark says Farranest was writing it, not when a person
+// deleted its last lines.
+func put(dir string, i int, real string, b []byte) error {
+	mark := filepath.Join(dir, strconv.Itoa(i)+".writing")
+	if err := os.WriteFile(mark, nil, 0o600); err != nil {
+		return err
+	}
+	if err := composeWrite(real, b); err != nil {
+		return err
+	}
+	os.Remove(mark) // a mark left behind only lets Restore put back a prefix of what Farranest wrote
+	return nil
 }
 
 // Restore puts back the contents saved under id. A file that is no longer
@@ -276,13 +300,14 @@ func (c *Compose) Restore(args agentproto.ComposeRestoreArgs) error {
 			return err
 		}
 		written, _ := os.ReadFile(filepath.Join(dir, strconv.Itoa(i)+".new")) // absent in copies made before it was saved
-		if h := sum(cur); h != args.After[s.Path] && h != s.Before && !cutShort(cur, written, old) {
+		_, merr := os.Stat(filepath.Join(dir, strconv.Itoa(i)+".writing"))
+		if h := sum(cur); h != args.After[s.Path] && h != s.Before && !(merr == nil && cutShort(cur, written, old)) {
 			return fmt.Errorf("%s has changed since Farranest wrote it: left alone", s.Path)
 		}
 		olds = append(olds, old)
 	}
 	for i, s := range saved {
-		if err := writeInPlace(s.Real, olds[i]); err != nil {
+		if err := put(dir, i, s.Real, olds[i]); err != nil {
 			return fmt.Errorf("could not restore %s: %w", s.Path, err)
 		}
 	}
@@ -290,7 +315,8 @@ func (c *Compose) Restore(args agentproto.ComposeRestoreArgs) error {
 }
 
 // cutShort says whether cur is the start of what Farranest was writing (the new
-// content, or the old one while restoring) when the agent stopped halfway:
+// content, or the old one while restoring) when the agent stopped halfway
+// (Restore asks it only while the write's mark is there):
 // writeInPlace keeps the file's owner and ACLs, so it truncates and then
 // writes, and a kill in between leaves a prefix that no sha matches.
 func cutShort(cur []byte, writing ...[]byte) bool {

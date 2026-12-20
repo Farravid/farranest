@@ -832,3 +832,30 @@ func TestTransientPullRetriesAreCapped(t *testing.T) {
 		t.Fatalf("after %d tries: %s", maxTransientTries, it.State)
 	}
 }
+
+// S44: after a restart in «verifying», the error baseline is the one saved
+// before applying; measured again it would count the new version's own errors
+// and let it raise its own threshold.
+func TestResumeVerifyingKeepsTheSavedErrorBaseline(t *testing.T) {
+	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.4"))
+	m.DefaultAuto = "none"
+	ctx := context.Background()
+	m.Check(ctx)
+	h.mu.Lock()
+	for i := 0; i < 400; i++ {
+		h.logs["1:app"] = append(h.logs["1:app"], LogLine{Line: "ERROR broken by 1.2.4"})
+	}
+	h.mu.Unlock()
+	now := time.Now()
+	run := &Run{ContainerID: "1:app", Name: "app", From: Version{Tag: "1.2.3"}, To: Version{Tag: "1.2.4"}, Mode: "compose", Actor: "system",
+		ActorKind: "system", State: RVerifying, StartedAt: now, ErrorBaseline: 0,
+		Steps: []Step{{Name: "compose", Status: "ok", At: &now}, {Name: "deploy", Status: "ok", At: &now}, {Name: "verify", Status: "running"}, {Name: "notify", Status: "pending"}}}
+	if err := m.saveRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	m.enqueue(run.ID)
+	got := waitRun(t, m, run.ID)
+	if got.State == RSucceeded {
+		t.Fatalf("the new version's errors raised its own threshold: %+v", got)
+	}
+}

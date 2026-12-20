@@ -3,6 +3,7 @@ package inplace
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -385,5 +386,17 @@ func TestProxyRefusalIsExplained(t *testing.T) {
 	_, _, err := c.Recreate(context.Background(), "x", upd.ImageRef{Registry: "docker.io", Repository: "library/x", Tag: "1"})
 	if err == nil || !strings.Contains(err.Error(), "updater") {
 		t.Fatal(err)
+	}
+}
+
+// S49: the new container doesn't start and neither does the old one when put
+// back: the error says so, typed, instead of "started again".
+func TestRecreateUndoFailureIsReported(t *testing.T) {
+	f, c := setup(t)
+	f.failStart = "jellyfin/jellyfin:10.11"
+	_, _, err := c.Recreate(context.Background(), "jellyfin", ref(t, "jellyfin/jellyfin:10.11.3"))
+	var uf *upd.UndoFailedError
+	if !errors.As(err, &uf) || strings.Contains(err.Error(), "started again") {
+		t.Fatalf("err %v", err)
 	}
 }

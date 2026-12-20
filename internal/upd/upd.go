@@ -141,6 +141,18 @@ func (e *NoAccessError) Error() string {
 	return fmt.Sprintf("%s: no access to %s (%d); is a credential needed?", e.Registry, e.What, e.Status)
 }
 
+// UndoFailedError: a change failed and putting things back failed too. The
+// machine is in an unknown state: nothing retries it on its own.
+type UndoFailedError struct {
+	Err, Undo error
+}
+
+func (e *UndoFailedError) Error() string {
+	return fmt.Sprintf("%v; putting back the previous state failed too: %v", e.Err, e.Undo)
+}
+
+func (e *UndoFailedError) Unwrap() error { return e.Err }
+
 // Transient says whether err is a failure of the outside world (registry
 // limit, network, a server's 5xx) that says nothing about the version being
 // updated, so trying again later is reasonable. Typed errors decide first;

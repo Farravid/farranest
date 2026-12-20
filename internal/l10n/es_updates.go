@@ -93,6 +93,8 @@ func init() {
 		"Could not read that version from the registry: %s": "No se pudo leer esa versión del registro: %s",
 		"Could not read the compose file now (%s); it will be retried at the next check": "No se pudo leer el compose ahora (%s); se reintenta en la próxima comprobación",
 		"Could not read the host's compose file":                                         "No se pudo leer el compose del host",
+		"Could not recreate the container: %s":                                           "No se pudo recrear el contenedor: %s",
+		"%v; putting back the previous state failed too: %v":                             "%v; tampoco se pudo volver al estado anterior: %v",
 		"Could not recreate the container (it was left as it was): %s":                   "No se pudo recrear el contenedor (se ha dejado como estaba): %s",
 		"Could not start by itself: %s. It will be retried at the next check":            "No se pudo lanzar sola: %s. Se vuelve a intentar en la próxima comprobación",
 		"Could not write the compose file: %s":                                           "No se pudo escribir el compose: %s",
