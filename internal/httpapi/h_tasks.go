@@ -229,7 +229,7 @@ func (s *Server) tasksRun(w http.ResponseWriter, r *http.Request, c *req) {
 			return
 		}
 		if t.Schedule != "manual" {
-			writeErr(w, 403, "admin_needed", "A key without admin can only run tasks with a manual trigger")
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "admin", "message": "A key without admin can only run tasks with a manual trigger"})
 			return
 		}
 	}

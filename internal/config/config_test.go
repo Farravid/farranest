@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -52,15 +53,15 @@ func TestEveryVariableReadsFile(t *testing.T) {
 	}
 }
 
-// S35: a trusted network wider than /24 is flagged; single IPs and /24 are not.
+// S35: every trusted network is flagged; single IPs (bare, /32 or /128) are not.
 func TestConfigWarnsWideTrustedCIDR(t *testing.T) {
 	t.Setenv("FARRANEST_SECRET_KEY", "0123456789abcdef0123456789abcdef")
-	t.Setenv("FARRANEST_TRUSTED_PROXIES", "192.0.2.10, 198.51.100.0/24, 172.30.0.0/16, 2001:db8::/64")
+	t.Setenv("FARRANEST_TRUSTED_PROXIES", "192.0.2.10, 192.0.2.11/32, 2001:db8::1/128, 198.51.100.0/30, 172.30.0.0/16, 2001:db8::/64")
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.TrustedProxies) != 4 || len(c.WideTrustedProxies) != 2 || c.WideTrustedProxies[0] != "172.30.0.0/16" || c.WideTrustedProxies[1] != "2001:db8::/64" {
+	if len(c.TrustedProxies) != 6 || strings.Join(c.WideTrustedProxies, " ") != "198.51.100.0/30 172.30.0.0/16 2001:db8::/64" {
 		t.Fatalf("wide: %v", c.WideTrustedProxies)
 	}
 }

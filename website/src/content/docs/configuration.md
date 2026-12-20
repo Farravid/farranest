@@ -15,7 +15,7 @@ Every hub variable in the *Hub*, *Docker access*, *Agent and scanner* and `FARRA
 | `FARRANEST_ADDR` | `127.0.0.1:8080` | Address to listen on. The Docker image listens on `:8080` inside the container. |
 | `FARRANEST_DATA_DIR` | `/data` | Folder of the SQLite database. |
 | `FARRANEST_COOKIE_SECURE` | `true` | `false` only to try it over plain HTTP on a LAN. |
-| `FARRANEST_TRUSTED_PROXIES` | none | IPs or CIDR networks of your reverse proxies, comma separated. Prefer the proxy's own IP: every trusted address can set `X-Forwarded-For`. A network larger than /24 logs a warning at start. |
+| `FARRANEST_TRUSTED_PROXIES` | none | IPs or CIDR networks of your reverse proxies, comma separated. Prefer the proxy's own IP: every trusted address can set `X-Forwarded-For`. A network, rather than a single IP, logs a warning at start. |
 | `FARRANEST_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
 | `FARRANEST_DEMO` | `0` | `1` loads demo data and simulates the checks. |
 | `FARRANEST_READ_ONLY` | `0` | `1` turns on [read-only mode](#read-only-mode). |

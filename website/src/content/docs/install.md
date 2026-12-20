@@ -127,7 +127,7 @@ Serve Farranest only on your LAN or VPN. If your proxy also publishes sites to t
 
 Whatever proxy you use, these things apply:
 
-- Set `FARRANEST_TRUSTED_PROXIES` to the proxy's IP, so Farranest sees the real client address for rate limiting, the session list and the audit log. Give the proxy a fixed address in its Docker network rather than trusting the whole network: every address you trust can set `X-Forwarded-For`, so any container in a trusted network could pose as another client. Farranest warns at start when a trusted network has more than 256 addresses.
+- Set `FARRANEST_TRUSTED_PROXIES` to the proxy's IP, so Farranest sees the real client address for rate limiting, the session list and the audit log. Give the proxy a fixed address in its Docker network rather than trusting the whole network: every address you trust can set `X-Forwarded-For`, so any container in a trusted network could pose as another client. Farranest warns at start when a trusted entry is a network rather than a single IP.
 - Set *Farranest address* in *Settings → Alerts*, under *This server*, to the proxy's `https://` address. Alert links, OIDC and the agent install command use it.
 - The live event stream is Server-Sent Events. Turn off response buffering for `/api/v1/events` if your proxy buffers.
 - Agents on other machines connect over a WebSocket at `/api/v1/agent/ws`. Caddy and Traefik pass WebSockets through without extra settings.

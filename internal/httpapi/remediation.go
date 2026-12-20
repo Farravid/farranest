@@ -88,7 +88,7 @@ func (s *Server) withRemediation(w http.ResponseWriter, r *http.Request, c *req,
 	if ended.Valid {
 		// Citing an old incident must not open a fresh count: the attempt
 		// goes to the open incident of what it acts on, if there is one.
-		open := s.targetIncident(r, rt)
+		open := s.targetIncident(r, rt, c.actor())
 		if open == 0 { // nothing open: act, nothing to verify
 			h(w, r, c)
 			return
@@ -155,12 +155,17 @@ func (s *Server) withRemediation(w http.ResponseWriter, r *http.Request, c *req,
 // or 0: a container and the monitors that depend on it, a systemd unit's
 // service, or the monitors of a maintenance window (not one for all). An API
 // key that leaves out X-Farranest-Incident is held to the same 3 attempts.
-func (s *Server) targetIncident(r *http.Request, rt Route) int64 {
+func (s *Server) targetIncident(r *http.Request, rt Route, actor string) int64 {
 	ctx := r.Context()
 	if run := r.Header.Get("X-Farranest-Runbook-Run"); run != "" {
-		// A later step of a run already counted: the same incident.
+		// A later step of a run already counted: the same incident. Only a
+		// run of this caller still going, as in remediation, or the header
+		// would move the attempt to another incident.
 		var id int64
-		if s.Store.DB.QueryRowContext(ctx, `SELECT incident_id FROM incident_remediations WHERE run_id=? ORDER BY id LIMIT 1`, run).Scan(&id) == nil {
+		var runActor string
+		if s.Store.DB.QueryRowContext(ctx, `SELECT ir.incident_id, rr.actor FROM incident_remediations ir JOIN runbook_runs rr ON rr.id=ir.run_id
+			WHERE ir.run_id=? AND rr.status='running' ORDER BY ir.id LIMIT 1`, run).Scan(&id, &runActor) == nil &&
+			(runActor == actor || strings.HasPrefix(runActor, actor+", approved by ")) {
 			return id
 		}
 	}
