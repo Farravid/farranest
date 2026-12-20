@@ -186,6 +186,9 @@ func serve() error {
 	if cfg.EphemeralKey {
 		log.Warn("demo mode without FARRANEST_SECRET_KEY: using a temporary key; stored secrets will not survive a restart")
 	}
+	if len(cfg.WideTrustedProxies) > 0 {
+		log.Warn("FARRANEST_TRUSTED_PROXIES has wide networks: any address in them can set X-Forwarded-For and pose as another client to the login limits and the audit log; use the proxy's own IP", "networks", cfg.WideTrustedProxies)
+	}
 	if !cfg.CookieSecure {
 		log.Warn("FARRANEST_COOKIE_SECURE=false: session cookies travel over plain HTTP; use only for local testing")
 	}

@@ -77,7 +77,17 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   rejected.
 - **Rate limiting**: 5 failures in 15 min per user *and* per IP block for
   1 min, then 2, 4… up to 1 h. During the block even the correct password
-  does not get in (covered by tests).
+  does not get in (covered by tests). The per-user block does not apply from
+  an IP where that user has signed in before (an open session from it, or a
+  login since the hub started), so another LAN device failing on purpose
+  cannot lock the admin out of their own computer; that IP keeps its per-IP
+  block. The password asked again inside a session (change password, turn
+  TOTP off) has the same limit under its own key per user, so a stolen
+  session can neither guess it without limit nor lock the login.
+- **Client address**: `X-Forwarded-For` is read only from
+  `FARRANEST_TRUSTED_PROXIES`, from the right, skipping trusted hops. Every
+  trusted address can set it, so the documented value is the proxy's own IP;
+  a trusted network wider than /24 logs a warning at start.
 - **Sessions**: 256 random bits; only their SHA-256 is stored in the database.
   Cookie `__Host-farranest_session; HttpOnly; Secure; SameSite=Strict; Path=/`.
   They expire after 30 days or after 7 days without use. Changing the password
@@ -115,7 +125,10 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   password and without a subject (one an admin prepared for that person);
   whoever controls `preferred_username` in the IdP decides who gets it, and
   any IdP account that may open the client gets `viewer`: restrict both in the
-  IdP. Allow-lists and person-confirmed linking are not implemented.
+  IdP. Allow-lists and person-confirmed linking are not implemented. A name
+  from the IdP or the trusted header is at most 64 bytes, with no control or
+  invisible formatting characters (it lands in the audit log), or the sign-in
+  is refused.
 - **Trusted header** (Authelia/Authentik): only accepted if the connection
   comes from the exact configured proxy IP. Any other source that sends the
   header is ignored. It never signs in an account with a local password (the
