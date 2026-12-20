@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/auth"
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/secrets"
@@ -57,7 +58,11 @@ func resealSecrets(ctx context.Context, st *store.Store, box *secrets.Box, set *
 	if err := uptime.LiftStoredURLCredentials(ctx, st.DB, box.Seal); err != nil {
 		return err
 	}
-	if lost := n + u + m + hub; lost > 0 && !demo {
+	a, err := resealAudit(ctx, st.DB, box)
+	if err != nil {
+		return err
+	}
+	if lost := n + u + m + hub + a; lost > 0 && !demo {
 		log.Warn("some stored secrets do not open with FARRANEST_SECRET_KEY and stay unreadable; enter them again where Farranest asks", "count", lost)
 	}
 	if err := st.PutJSON(ctx, formatKV, 2); err != nil {
@@ -67,6 +72,11 @@ func resealSecrets(ctx context.Context, st *store.Store, box *secrets.Box, set *
 	return nil
 }
 
+// errDowngraded: the database was migrated to v2 and then opened by a
+// Farranest before 1.0, which could not read the migrated identity and made a
+// new one in the old format. The key is right; the database is mixed.
+var errDowngraded = errors.New("this database was opened by a Farranest older than 1.0 after its secrets were migrated: that version made a new agent identity and cannot read the migrated secrets. Restore the copy made before going back (farranest restore), with the same FARRANEST_SECRET_KEY")
+
 // checkHubKey fails when the hub's agent identity exists and does not open:
 // a wrong FARRANEST_SECRET_KEY, which must not start and overwrite things.
 func checkHubKey(ctx context.Context, db *sql.DB, box *secrets.Box) error {
@@ -75,6 +85,9 @@ func checkHubKey(ctx context.Context, db *sql.DB, box *secrets.Box) error {
 		return err
 	}
 	if _, err := box.Open(fleet.KeyField, s); err != nil {
+		if secrets.IsLegacy(s) && box.HasKey(fleet.KeyField, s) {
+			return errDowngraded
+		}
 		return fleet.ErrWrongKey
 	}
 	return nil
@@ -111,4 +124,95 @@ func resealHubKey(ctx context.Context, db *sql.DB, box *secrets.Box) (unreadable
 	b, _ := json.Marshal(out)
 	_, err = db.ExecContext(ctx, `UPDATE kv SET value=? WHERE key=?`, string(b), fleet.KeyKV)
 	return 0, err
+}
+
+// resealAudit reseals the copies of settings and monitors that the audit log
+// keeps for undo, so an undo after the migration or a key change puts back
+// values that still open. Credentials in a saved monitor target move to
+// sealed basic auth, as in the live monitors.
+func resealAudit(ctx context.Context, db *sql.DB, box *secrets.Box) (unreadable int, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT id, undo FROM audit WHERE undo IS NOT NULL AND undone_at IS NULL
+		AND json_extract(undo, '$.kind') IN ('settings.restore', 'monitor.restore', 'service.restore')`)
+	if err != nil {
+		return 0, err
+	}
+	type row struct {
+		id   int64
+		undo string
+	}
+	var todo []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.undo); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		todo = append(todo, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	monitor := func(raw json.RawMessage) (json.RawMessage, bool, error) {
+		b, ch1, n := uptime.ResealConfigJSON(raw, box.Reseal)
+		unreadable += n
+		b, ch2, err := uptime.LiftConfigJSON(b, box.Seal)
+		return b, ch1 || ch2, err
+	}
+	for _, r := range todo {
+		var u audit.Undo
+		if json.Unmarshal([]byte(r.undo), &u) != nil {
+			continue
+		}
+		changed := false
+		switch u.Kind {
+		case "settings.restore":
+			// The undo handler reads the copy into settings.All too, so the
+			// round trip loses nothing it would use.
+			var a settings.All
+			if json.Unmarshal(u.Data, &a) != nil {
+				continue
+			}
+			ch, n := settings.ResealAll(box, &a)
+			unreadable += n
+			if ch {
+				u.Data, _ = json.Marshal(a)
+				changed = true
+			}
+		case "monitor.restore", "service.restore":
+			var m map[string]json.RawMessage
+			if json.Unmarshal(u.Data, &m) != nil {
+				continue
+			}
+			snap := m
+			if u.Kind == "service.restore" {
+				// A new map: decoding into snap while it is m would merge.
+				snap = nil
+				if json.Unmarshal(m["monitor"], &snap) != nil || snap == nil {
+					continue
+				}
+			}
+			cfg, ch, err := monitor(snap["config"])
+			if err != nil {
+				return unreadable, err
+			}
+			if !ch {
+				continue
+			}
+			snap["config"] = cfg
+			if u.Kind == "service.restore" {
+				m["monitor"], _ = json.Marshal(snap)
+			}
+			u.Data, _ = json.Marshal(m)
+			changed = true
+		}
+		if !changed {
+			continue
+		}
+		b, _ := json.Marshal(u)
+		if _, err := db.ExecContext(ctx, `UPDATE audit SET undo=? WHERE id=?`, string(b), r.id); err != nil {
+			return unreadable, err
+		}
+	}
+	return unreadable, nil
 }

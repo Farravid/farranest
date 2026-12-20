@@ -144,3 +144,21 @@ func TestHasKeyAcceptsV1Probe(t *testing.T) {
 		t.Fatal("a v1 probe of another key must fail")
 	}
 }
+
+// The HMAC key of short-lived tokens comes from the argon2id key, not from
+// the one-SHA-256 legacy key.
+func TestMACFromArgon2Key(t *testing.T) {
+	k := KeysFrom("a-long-random-key-for-the-tests-0001")
+	if k.MAC() == k.Legacy || k.MAC() == k.Seal {
+		t.Fatal("MAC must be its own key")
+	}
+	other := k
+	other.Legacy = [32]byte{9}
+	if other.MAC() != k.MAC() {
+		t.Fatal("MAC must not depend on the legacy key")
+	}
+	other.Seal = [32]byte{9}
+	if other.MAC() == k.MAC() {
+		t.Fatal("MAC must depend on the argon2id key")
+	}
+}

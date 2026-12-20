@@ -18,6 +18,7 @@ package secrets
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -31,7 +32,7 @@ import (
 // Keys are what one FARRANEST_SECRET_KEY gives.
 type Keys struct {
 	Seal   [32]byte // v2
-	Legacy [32]byte // v1; also the HMAC key of sessions and scoped tokens
+	Legacy [32]byte // v1 only
 }
 
 // KeysFrom derives the keys of a FARRANEST_SECRET_KEY. Seal goes through
@@ -43,6 +44,16 @@ func KeysFrom(passphrase string) Keys {
 	copy(k.Seal[:], argon2.IDKey([]byte(passphrase), []byte("farranest/secrets/v2"), 3, 64*1024, 2, 32))
 	k.Legacy = sha256.Sum256([]byte(passphrase))
 	return k
+}
+
+// MAC is the HMAC key of short-lived tokens (scoped tokens, the trusted
+// header's CSRF), derived from the argon2id key so it inherits its cost.
+func (k Keys) MAC() [32]byte {
+	m := hmac.New(sha256.New, k.Seal[:])
+	m.Write([]byte("farranest/mac/v1"))
+	var out [32]byte
+	copy(out[:], m.Sum(nil))
+	return out
 }
 
 // RandomKeys are for the demo, which keeps nothing between runs.

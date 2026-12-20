@@ -4,6 +4,7 @@ package l10n
 // notification texts and approval descriptions.
 func init() {
 	register(map[string]string{
+		"Undo kept the current value of %s: the saved one can no longer be decrypted. Enter it again if it should change.": "Al deshacer se mantuvo el valor actual de %s: el guardado ya no se puede descifrar. Vuelve a escribirlo si debe cambiar.",
 		"“%s” added automatically from %s":                           "«%s» añadido solo desde %s",
 		"“%s” added from discovered":                                 "«%s» añadido desde detectados",
 		"“%s” by %s did not resolve it":                              "«%s» de %s no lo resolvió",

@@ -104,6 +104,9 @@ type Engine struct {
 	// Seal encrypts the secrets of HTTP monitors (settings' Box) before they
 	// are stored. Without it, a monitor with a secret can't be saved.
 	Seal func(field, plain string) (string, error)
+	// Reveal opens a sealed secret ("" when it can't); Restore uses it to
+	// keep the current secret when the saved one no longer opens.
+	Reveal func(field, sealed string) string
 
 	mu      sync.Mutex
 	ctx     context.Context
@@ -943,11 +946,18 @@ func (e *Engine) Snapshot(id int64) (Config, string, bool) {
 }
 
 // Restore brings a monitor back to a snapshot (undo of an update or delete).
-func (e *Engine) Restore(ctx context.Context, cfg Config, token string) error {
+// Restore puts back a monitor saved for undo. A saved secret that no longer
+// opens (sealed by an older key or format) gives way to the current one, and
+// kept names them so the caller can tell the person; credentials in the
+// saved target move to sealed basic auth, as on any save.
+func (e *Engine) Restore(ctx context.Context, cfg Config, token string) (kept []string, err error) {
 	e.mu.Lock()
 	st := NewState()
+	var cur *Config
 	if r := e.mons[cfg.ID]; r != nil {
 		st = r.state
+		c := r.cfg
+		cur = &c
 	} else {
 		var stJSON string
 		if e.DB.QueryRowContext(ctx, `SELECT state FROM monitors WHERE id=?`, cfg.ID).Scan(&stJSON) == nil {
@@ -955,8 +965,51 @@ func (e *Engine) Restore(ctx context.Context, cfg Config, token string) error {
 		}
 	}
 	e.mu.Unlock()
-	_, err := e.insert(ctx, cfg, token, st)
-	return err
+	kept = e.keepOpenable(&cfg, cur)
+	before := cfg.AuthSecret
+	cfg.liftURLCredentials()
+	if cfg.AuthSecret != before {
+		if e.Seal == nil {
+			return kept, errors.New("secrets_unavailable")
+		}
+		if cfg.AuthSecret, err = e.Seal(FieldAuthSecret, cfg.AuthSecret); err != nil {
+			return kept, err
+		}
+	}
+	_, err = e.insert(ctx, cfg, token, st)
+	return kept, err
+}
+
+// keepOpenable replaces each secret of cfg that Reveal cannot open with the
+// current monitor's (cur, may be nil), or blanks it.
+func (e *Engine) keepOpenable(cfg *Config, cur *Config) []string {
+	if e.Reveal == nil {
+		return nil
+	}
+	var kept []string
+	if cfg.AuthSecret != "" && e.Reveal(FieldAuthSecret, cfg.AuthSecret) == "" {
+		cfg.AuthSecret = ""
+		if cur != nil && cur.Auth == cfg.Auth {
+			cfg.AuthSecret = cur.AuthSecret
+		}
+		kept = append(kept, "auth")
+	}
+	for i := range cfg.Headers {
+		h := &cfg.Headers[i]
+		if !h.Secret || h.Value == "" || e.Reveal(FieldHeader, h.Value) != "" {
+			continue
+		}
+		h.Value = ""
+		if cur != nil {
+			for _, p := range cur.Headers {
+				if p.Secret && strings.EqualFold(p.Name, h.Name) {
+					h.Value = p.Value
+				}
+			}
+		}
+		kept = append(kept, "header "+h.Name)
+	}
+	return kept
 }
 
 func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {

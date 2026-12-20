@@ -559,7 +559,7 @@ an optional container. Without a model the hub lays them out by rules.
   opaque origin: no session cookie, no `localStorage`, no API. Also
   `default-src 'none'`, `connect-src 'none'` and `frame-ancestors 'self'`.
   The page loads nothing from the internet.
-- **Token**: an HMAC scoped token valid 4 hours, bound to the person's session
+- **Token**: an HMAC scoped token (key derived from the argon2id secret key) valid 4 hours, bound to the person's session
   and invalid after sign-out. `POST /map/token` is a person route requiring
   `read`; regenerating requires `admin`.
 - **Accepted risks**: Chromium runs with `--no-sandbox`, because its sandbox
@@ -614,6 +614,10 @@ an optional container. Without a model the hub lays them out by rules.
   more recent settings changes returns 409 `superseded` instead of
   overwriting them. Undoing is only for a person with a session, and so is undoing "machine
   added" in Review, which deletes the machine's tasks and repositories.
+- Snapshots keep secrets sealed. The secrets migration and a key change
+  reseal them too, and an undo whose secret no longer opens keeps the current
+  value and records `undo.secrets_kept`. A restored check moves credentials
+  in its URL to sealed basic auth, as when it is saved.
 - Deleting a check is a soft delete for 30 days, so
   undoing it also recovers its history.
 

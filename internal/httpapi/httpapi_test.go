@@ -57,7 +57,7 @@ func newServerWith(t *testing.T, extra func(ctx context.Context, s *Server)) *cl
 	out := outbound.New()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	disp := notify.NewDispatcher(set, out, true, log)
-	eng := &uptime.Engine{DB: st.DB, Hub: hub, Notifier: disp, Log: log, PublicURL: func() string { return "" }, Seal: set.Seal,
+	eng := &uptime.Engine{DB: st.DB, Hub: hub, Notifier: disp, Log: log, PublicURL: func() string { return "" }, Seal: set.Seal, Reveal: set.Reveal,
 		Probe: func(context.Context, uptime.Config) uptime.Observation {
 			return uptime.Observation{At: time.Now(), Outcome: uptime.OutcomeOK, Message: "ok"}
 		}}

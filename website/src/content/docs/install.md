@@ -190,4 +190,6 @@ If you build from source, run `git pull` and `docker compose up -d --build` inst
 
 The database is migrated on start. Back up the `farranest-data` volume and `secrets/farranest_secret_key.txt` first if you want a way back.
 
+Version 1.0 also reseals every stored secret in a new format that older versions cannot read. To go back to a version before 1.0, restore the copy made before the update, with the same secret key; starting the old version on the migrated database does not work. If you do start it, it makes a new agent identity, and 1.0 then refuses to start with a message that says so. Restore the copy at that point.
+
 To update an agent, run `install.sh` on its machine again with the same options. It replaces the binary, keeps `/etc/farranest/agent.yml` and restarts the service; the token in the old command is not used again.

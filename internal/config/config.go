@@ -17,7 +17,7 @@ type Config struct {
 	Addr    string
 	DataDir string
 	// Keys come from FARRANEST_SECRET_KEY: Keys.Seal seals the stored
-	// secrets, Keys.Legacy opens those of 0.x and keys the HMACs of scoped
+	// secrets, Keys.Legacy opens those of 0.x, Keys.MAC() keys the HMACs of scoped
 	// tokens. PreviousKeys come from FARRANEST_SECRET_KEY_PREVIOUS, set only
 	// while changing keys: what they sealed is resealed at start.
 	Keys         secrets.Keys

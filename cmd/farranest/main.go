@@ -250,7 +250,7 @@ func serve() error {
 	disp := notify.NewDispatcher(set, out, cfg.Demo, log)
 	disp.Store = st
 	auditLog := audit.New(st.DB, hub)
-	authMgr := auth.NewManager(st.DB, box, cfg.CookieSecure, cfg.Keys.Legacy)
+	authMgr := auth.NewManager(st.DB, box, cfg.CookieSecure, cfg.Keys.MAC())
 
 	checker := uptime.NewChecker(docker)
 	checker.Forbidden = func() []string {
@@ -290,6 +290,7 @@ func serve() error {
 		PublicURL: func() string { return set.Get().General.PublicURL },
 		HostPower: fl.HostPower,
 		Seal:      set.Seal,
+		Reveal:    set.Reveal,
 	}
 	if cfg.Demo {
 		engine.Self = nil
