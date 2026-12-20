@@ -244,34 +244,46 @@ func (p *Pilot) Init() {
 	}
 }
 
-// recoverInterrupted runs at start. An approved action still «applying» is
-// one the hub stopped in the middle of: whether it took effect is unknown.
-// It ends failed for a person to check, and its review item is closed: left
-// open, approving would fail (the action no longer waits) and rejecting would
-// hide an action that may have run.
+// interrupted is the result of an action the hub stopped in the middle of.
+const interrupted = "Farranest restarted while applying it: check whether it took effect"
+
+// recoverInterrupted runs at start, before review.Reopen (which would clear
+// who decided). An action still «applying» is one the hub stopped in the
+// middle of, approved by a person or automatic: whether it took effect is
+// unknown. It ends failed for a person to check; left applying, openLocked
+// would answer «already in progress» for its target forever. A flow that
+// resumes on its own (an update run) still reports through Done, which
+// replaces this result. Then every open review item of the pilot whose action
+// no longer waits is closed: left open, approving would fail and rejecting
+// would hide an action that may have run.
 func (p *Pilot) recoverInterrupted(ctx context.Context) {
-	rows, err := p.DB.QueryContext(ctx, `SELECT id, review_id FROM pilot_actions WHERE state='applying' AND review_id IS NOT NULL`)
+	rows, err := p.DB.QueryContext(ctx, `SELECT id FROM pilot_actions WHERE state='applying'`)
 	if err != nil {
 		return
 	}
-	type stuck struct{ id, review int64 }
-	var list []stuck
+	var stuck []int64
 	for rows.Next() {
-		var s stuck
-		if rows.Scan(&s.id, &s.review) == nil {
-			list = append(list, s)
+		var id int64
+		if rows.Scan(&id) == nil {
+			stuck = append(stuck, id)
 		}
 	}
 	rows.Close()
-	const why = "Farranest restarted while applying it: check whether it took effect"
-	for _, s := range list {
-		now := p.now().UnixMilli()
-		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='failed', verified_at=?, result=? WHERE id=? AND state='applying'`, now, why, s.id)
-		p.DB.ExecContext(ctx, `UPDATE review_items SET state='approved', decided_at=?, decided_by=coalesce(decided_by,'system') WHERE id=? AND state='open'`, now, s.review)
-		if a, ok := p.get(ctx, s.id); ok {
-			p.auditReason(ctx, a, "failed: "+why, false)
+	for _, id := range stuck {
+		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='failed', verified_at=?, result=? WHERE id=? AND state='applying'`, p.now().UnixMilli(), interrupted, id)
+		if a, ok := p.get(ctx, id); ok {
+			p.auditReason(ctx, a, "failed: "+interrupted, false)
 		}
-		p.publish(map[string]any{"id": s.id})
+		p.publish(map[string]any{"id": id})
+	}
+	// A rejected action closes its item as rejected; any other state means
+	// it was approved.
+	if _, err := p.DB.ExecContext(ctx, `UPDATE review_items SET
+		state=CASE (SELECT a.state FROM pilot_actions a WHERE a.review_id=review_items.id) WHEN 'rejected' THEN 'rejected' ELSE 'approved' END,
+		decided_at=coalesce(decided_at,?), decided_by=coalesce(decided_by,'system')
+		WHERE kind='approval' AND resource='pilot' AND state='open'
+		AND EXISTS (SELECT 1 FROM pilot_actions a WHERE a.review_id=review_items.id AND a.state<>'awaiting')`, p.now().UnixMilli()); err != nil {
+		p.log().Warn("pilot: could not close decided review items", "err", err)
 	}
 }
 
@@ -433,8 +445,10 @@ func (p *Pilot) Done(ctx context.Context, id int64, err error) {
 	if !ok {
 		return
 	}
-	switch a.State {
-	case "done", "failed", "undone", "rejected", "skipped":
+	switch {
+	case a.State == "failed" && a.Result != nil && *a.Result == interrupted:
+		// Marked at start while its flow was still going: the real outcome wins.
+	case a.State == "done", a.State == "failed", a.State == "undone", a.State == "rejected", a.State == "skipped":
 		return
 	}
 	h := p.handler(a.Action)
@@ -505,8 +519,11 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 		p.skipped(ctx, a, errors.New("the alert already closed"))
 		return nil
 	}
+	// Claimed and attempted: a failure is already in the action and the
+	// audit log. Returned, it would reopen the review item, which then could
+	// only be rejected, on an action that was tried.
 	if err := p.run(ctx, id); err != nil {
-		return err
+		p.log().Info("pilot: approved action failed", "id", id, "err", err)
 	}
 	return nil
 }

@@ -657,6 +657,93 @@ func TestRejectDoesNotRewriteAnAppliedAction(t *testing.T) {
 	}
 }
 
+// An approved action whose apply fails stays failed and its item closed: the
+// failure is in the action, and a reopened item could only be rejected.
+func TestApprovedActionThatFailsClosesItsItem(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.set.Policies["test.act"] = "ask"
+	w.doer.fail["POST /apply/bad2"] = 500
+	d := w.p.Decide(ctx, req("bad2"))
+	var rid int64
+	w.p.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&rid)
+	if _, err := w.p.Review.Decide(ctx, rid, "approve", "sam"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if it, _, _ := w.p.Review.Get(ctx, rid); it.State != "approved" {
+		t.Fatalf("review item: %+v", it)
+	}
+	if a, _ := w.p.get(ctx, d.ID); a.State != "failed" {
+		t.Fatalf("action: %s", a.State)
+	}
+}
+
+// The hub died after the action ran (verifying) or was rejected, before the
+// review item was closed: at start the item closes with what happened, and
+// with who decided.
+func TestRestartClosesItemsWhoseActionNoLongerWaits(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.set.Policies["test.act"] = "ask"
+	item := func(target, state string) int64 {
+		d := w.p.Decide(ctx, req(target))
+		var rid int64
+		w.p.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&rid)
+		w.p.DB.Exec(`UPDATE review_items SET decided_at=1, decided_by='sam' WHERE id=?`, rid)
+		w.p.DB.Exec(`UPDATE pilot_actions SET state=? WHERE id=?`, state, d.ID)
+		return rid
+	}
+	ran, no, waits := item("ran1", "verifying"), item("no1", "rejected"), item("wait1", "awaiting")
+	w.p.DB.Exec(`UPDATE review_items SET decided_at=NULL, decided_by=NULL WHERE id=?`, waits)
+	w.p.recoverInterrupted(ctx)
+	w.p.Review.Reopen(ctx)
+	for rid, want := range map[int64]string{ran: "approved", no: "rejected", waits: "open"} {
+		it, _, _ := w.p.Review.Get(ctx, rid)
+		if it.State != want || want != "open" && it.DecidedBy != "sam" {
+			t.Errorf("item %d: %s by %q, want %s by sam", rid, it.State, it.DecidedBy, want)
+		}
+	}
+}
+
+// An automatic action (no review item) caught applying by a restart ends
+// failed, so its target can be acted on again; if its flow resumes and
+// reports, the real outcome replaces the restart's.
+func TestAutomaticActionInterruptedByARestart(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	d := w.p.Decide(ctx, req("auto1"))
+	if d.Mode != pilotgate.Auto {
+		t.Fatalf("%+v", d)
+	}
+	w.p.recoverInterrupted(ctx)
+	if a, _ := w.p.get(ctx, d.ID); a.State != "failed" {
+		t.Fatalf("still %s", a.State)
+	}
+	if d2 := w.p.Decide(ctx, req("auto1")); d2.ID == d.ID || d2.Mode != pilotgate.Auto {
+		t.Fatalf("the target stays «in progress»: %+v", d2)
+	}
+	w.p.Done(ctx, d.ID, nil)
+	if a, _ := w.p.get(ctx, d.ID); a.State == "failed" {
+		t.Fatal("the flow's own outcome was ignored")
+	}
+}
+
+// The digest doesn't list as waiting an approval being carried out.
+func TestDigestSkipsItemsBeingDecided(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.set.Policies["test.act"] = "ask"
+	d := w.p.Decide(ctx, req("dig1"))
+	var rid int64
+	w.p.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&rid)
+	w.p.DB.Exec(`UPDATE review_items SET decided_at=1, decided_by='sam' WHERE id=?`, rid)
+	for _, a := range w.p.BuildDigest(ctx, "day", "en").Awaiting {
+		if a.ID == rid {
+			t.Fatal("an item in progress counted as waiting")
+		}
+	}
+}
+
 // A proposal approved after its incident closed is not run.
 func TestApproveSkipsAClosedIncident(t *testing.T) {
 	w := newWorld(t)

@@ -140,7 +140,7 @@ func (p *Pilot) BuildDigest(ctx context.Context, period, lang string) Digest {
 	if p.Review != nil {
 		if items, err := p.Review.List(ctx, false); err == nil {
 			for _, it := range items {
-				if it.Kind == "approval" && it.State == "open" {
+				if it.Kind == "approval" && it.State == "open" && !it.Deciding {
 					d.Awaiting = append(d.Awaiting, Awaiting{ID: it.ID, Title: it.Title})
 				}
 			}

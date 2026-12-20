@@ -2466,6 +2466,18 @@
       },
       "state": {
         "type": "string"
+      },
+      "decidedAt": {
+        "type": "string",
+        "format": "date-time",
+        "description": "When it was decided; set on an open item while its decision is carried out."
+      },
+      "decidedBy": {
+        "type": "string"
+      },
+      "deciding": {
+        "type": "boolean",
+        "description": "Open, but a decision on it is being carried out: not waiting for anyone."
       }
     }
   },

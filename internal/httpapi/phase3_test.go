@@ -603,3 +603,26 @@ func TestMonitorsHeartbeatsAll(t *testing.T) {
 		t.Error("?all=1 must include the system monitor")
 	}
 }
+
+// Approved from ntfy while a person rejects it on the web: the review item
+// closes as what really happened (approved), not as the losing «reject».
+func TestReviewRejectAfterNtfyApprovedKeepsApproved(t *testing.T) {
+	c, _, _ := newFleetServer(t)
+	c.setup()
+	tok := c.newKey("hermes", []string{"read", "destructive"}, false)
+	id := newService(t, c, "Jellyfin")
+	_, out := c.bearer(tok, "DELETE", fmt.Sprintf("/api/v1/services/%d", id), nil)
+	apID := int64(out["approval"].(map[string]any)["id"].(float64))
+	var rid int64
+	c.srv.Store.DB.QueryRow(`SELECT review_id FROM approvals WHERE id=?`, apID).Scan(&rid)
+	// ntfy won: the approval is decided, its item is still open (it was claimed).
+	c.srv.Store.DB.Exec(`UPDATE approvals SET status='approved', decided_by='ntfy' WHERE id=?`, apID)
+	if resp, _ := c.do("POST", fmt.Sprintf("/api/v1/review/%d/reject", rid), nil, true); resp.StatusCode != 200 {
+		t.Fatalf("reject: %d", resp.StatusCode)
+	}
+	var state string
+	c.srv.Store.DB.QueryRow(`SELECT state FROM review_items WHERE id=?`, rid).Scan(&state)
+	if state != "approved" {
+		t.Fatalf("review item closed as %s", state)
+	}
+}
