@@ -182,19 +182,21 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 		Creds: func(host string) (string, string, bool) {
 			for _, rc := range set.Get().Updates.Registries {
 				if strings.EqualFold(rc.Host, host) {
-					return rc.Username, set.Reveal(rc.Password), true
+					return rc.Username, set.Reveal(settings.FieldRegistryPassword, rc.Password), true
 				}
 			}
 			return "", "", false
 		}})
 	m.Notes = notesGate{releasenotes.New(releasenotes.Options{HTTP: gated(d.out, "releasenotes", true, 20*time.Second),
-		GitHubToken: func() string { return set.Reveal(set.Get().Updates.ReleaseNotes.GitHubToken) },
+		GitHubToken: func() string {
+			return set.Reveal(settings.FieldGitHubToken, set.Get().Updates.ReleaseNotes.GitHubToken)
+		},
 		SelfHosted: func() (string, string) {
 			g := set.Get().Updates.Git
 			if g.Provider == settings.GitProviderGitHub {
 				return "", ""
 			}
-			return g.URL, set.Reveal(g.Token)
+			return g.URL, set.Reveal(settings.FieldGitToken, g.Token)
 		}}), set}
 	// The update agent (internal/perfiles/updates.md) in its modes:
 	// the risk of a version, the reviews before and after, and the fix
@@ -209,9 +211,9 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 		Forge: func() (gitops.Forge, error) {
 			g := set.Get().Updates.Git
 			if g.Provider == settings.GitProviderGitHub {
-				return gitops.NewGitHub(g.URL, set.Reveal(g.Token), gitHTTP), nil
+				return gitops.NewGitHub(g.URL, set.Reveal(settings.FieldGitToken, g.Token), gitHTTP), nil
 			}
-			return gitops.NewGitea(g.URL, set.Reveal(g.Token), gitHTTP), nil
+			return gitops.NewGitea(g.URL, set.Reveal(settings.FieldGitToken, g.Token), gitHTTP), nil
 		},
 		Repos: func() []gitops.RepoMap {
 			var out []gitops.RepoMap

@@ -36,6 +36,10 @@ const metaKey = "backup.meta"
 // keyProbe is sealed into the copy to check the key at restore time.
 const keyProbe = "farranest-backup"
 
+// keyField is the secrets field of the probe: it only proves which key made
+// the copy.
+const keyField = "backup.keycheck"
+
 // Meta describes a copy.
 type Meta struct {
 	Format    int       `json:"format"`
@@ -88,7 +92,7 @@ func stamp(ctx context.Context, path, version string, box *secrets.Box, now time
 	if m.Schema, err = newestMigration(ctx, db); err != nil {
 		return Meta{}, err
 	}
-	if m.KeyCheck, err = box.Seal(keyProbe); err != nil {
+	if m.KeyCheck, err = box.Seal(keyField, keyProbe); err != nil {
 		return Meta{}, err
 	}
 	if err := (&store.Store{DB: db}).PutJSON(ctx, metaKey, m); err != nil {
@@ -157,7 +161,7 @@ func Check(ctx context.Context, path string, box *secrets.Box) (Meta, error) {
 	if err := rows.Err(); err != nil {
 		return m, err
 	}
-	if p, err := box.Open(m.KeyCheck); err != nil || p != keyProbe {
+	if !box.HasKey(keyField, m.KeyCheck) {
 		return m, ErrKey
 	}
 	return m, nil

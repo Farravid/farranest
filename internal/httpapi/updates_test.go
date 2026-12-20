@@ -87,7 +87,7 @@ func TestUpdatesSettingsSecretsAreWriteOnly(t *testing.T) {
 		t.Fatalf("branch default: %v", b)
 	}
 	stored := c.srv.Settings.Get().Updates
-	if stored.Git.Token == "git-secret-1" || c.srv.Settings.Reveal(stored.Git.Token) != "git-secret-1" {
+	if stored.Git.Token == "git-secret-1" || c.srv.Settings.Reveal(settings.FieldGitToken, stored.Git.Token) != "git-secret-1" {
 		t.Fatal("the token must be sealed at rest")
 	}
 	// Absent keeps; "" clears.

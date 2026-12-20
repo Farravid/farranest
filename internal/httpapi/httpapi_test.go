@@ -51,7 +51,7 @@ func newServerWith(t *testing.T, extra func(ctx context.Context, s *Server)) *cl
 	t.Cleanup(func() { st.Close() })
 	var key [32]byte
 	key[3] = 1
-	box, _ := secrets.New(key)
+	box, _ := secrets.New(secrets.Keys{Seal: key})
 	set, _ := settings.Load(ctx, st, box, "tcp://127.0.0.1:1")
 	hub := events.NewHub()
 	out := outbound.New()

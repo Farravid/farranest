@@ -3,23 +3,31 @@
 package config
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"os"
 	"strings"
+
+	"github.com/farravid/farranest/internal/secrets"
 )
 
 type Config struct {
-	Addr         string
-	DataDir      string
-	SecretKey    [32]byte
+	Addr    string
+	DataDir string
+	// Keys come from FARRANEST_SECRET_KEY: Keys.Seal seals the stored
+	// secrets, Keys.Legacy opens those of 0.x and keys the HMACs of scoped
+	// tokens. PreviousKeys come from FARRANEST_SECRET_KEY_PREVIOUS, set only
+	// while changing keys: what they sealed is resealed at start.
+	Keys         secrets.Keys
+	PreviousKeys []secrets.Keys
 	EphemeralKey bool
-	Demo         bool
-	DockerHost   string
+	// ShortKey: FARRANEST_SECRET_KEY has fewer than 32 characters. It still
+	// works, so nobody is locked out; the hub asks for a new one at start.
+	ShortKey   bool
+	Demo       bool
+	DockerHost string
 	// DockerOpsHost is the second socket proxy that only allows start, stop and restart.
 	DockerOpsHost string
 	// DockerPruneHost is the third socket proxy: only image and build-cache prune.
@@ -85,7 +93,7 @@ func Load() (*Config, error) {
 	c := &Config{Addr: "127.0.0.1:8080", DataDir: "/data", DockerHost: "tcp://socket-proxy:2375", DockerOpsHost: "tcp://socket-proxy-ops:2375", DockerPruneHost: "tcp://socket-proxy-prune:2375", DockerUpdaterHost: "tcp://socket-proxy-updater:2375", AgentSocket: "/run/farranest/agent.sock", ScannerSocket: "/run/farranest-scanner/scanner.sock", ArchifySocket: "/run/farranest-archify/archify.sock", AgentDist: "/usr/local/share/farranest/agents", CookieSecure: true}
 	vals := map[string]*string{}
 	set := map[string]bool{}
-	for _, n := range []string{"FARRANEST_ADDR", "FARRANEST_DATA_DIR", "FARRANEST_SECRET_KEY", "FARRANEST_DEMO", "FARRANEST_DOCKER_HOST", "FARRANEST_COOKIE_SECURE", "FARRANEST_TRUSTED_PROXIES", "FARRANEST_LOG_LEVEL",
+	for _, n := range []string{"FARRANEST_ADDR", "FARRANEST_DATA_DIR", "FARRANEST_SECRET_KEY", "FARRANEST_SECRET_KEY_PREVIOUS", "FARRANEST_DEMO", "FARRANEST_DOCKER_HOST", "FARRANEST_COOKIE_SECURE", "FARRANEST_TRUSTED_PROXIES", "FARRANEST_LOG_LEVEL",
 		"FARRANEST_DOCKER_OPS_HOST", "FARRANEST_DOCKER_UPDATER_HOST", "FARRANEST_DOCKER_PRUNE_HOST", "FARRANEST_AGENT_SOCKET", "FARRANEST_SCANNER_SOCKET", "FARRANEST_ARCHIFY_SOCKET", "FARRANEST_AGENT_DIST",
 		"FARRANEST_UPDATES_AUTO", "FARRANEST_READ_ONLY"} {
 		v, ok, err := get(n)
@@ -163,10 +171,14 @@ func Load() (*Config, error) {
 		if len(key) < 16 {
 			return nil, errors.New("FARRANEST_SECRET_KEY is too short: use at least 32 random bytes (openssl rand -base64 32)")
 		}
-		// The key is high-entropy by contract; SHA-256 only normalises its length.
-		c.SecretKey = sha256.Sum256([]byte(key))
+		c.ShortKey = len(key) < 32
+		c.Keys = secrets.KeysFrom(key)
+		if prev := *vals["FARRANEST_SECRET_KEY_PREVIOUS"]; prev != "" && prev != key {
+			c.PreviousKeys = []secrets.Keys{secrets.KeysFrom(prev)}
+		}
 	case c.Demo:
-		if _, err := rand.Read(c.SecretKey[:]); err != nil {
+		var err error
+		if c.Keys, err = secrets.RandomKeys(); err != nil {
 			return nil, err
 		}
 		c.EphemeralKey = true

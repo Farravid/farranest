@@ -51,7 +51,7 @@ func newFleet(t *testing.T) (*Fleet, *clock) {
 	t.Cleanup(func() { st.Close() })
 	var key [32]byte
 	key[1] = 7
-	box, _ := secrets.New(key)
+	box, _ := secrets.New(secrets.Keys{Seal: key})
 	hub := events.NewHub()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	c := &clock{t: time.Now()}

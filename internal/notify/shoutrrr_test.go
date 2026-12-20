@@ -87,7 +87,7 @@ func shoutrrrSettings(t *testing.T, ctx context.Context) *settings.Service {
 	}
 	t.Cleanup(func() { st.Close() })
 	var key [32]byte
-	box, _ := secrets.New(key)
+	box, _ := secrets.New(secrets.Keys{Seal: key})
 	set, err := settings.Load(ctx, st, box, "")
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestDispatcherShoutrrrLaneIndependent(t *testing.T) {
 	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got.Add(1) }))
 	defer hook.Close()
 	set := shoutrrrSettings(t, ctx)
-	sealed, _ := set.Seal("generic+" + bad.URL + "/hook")
+	sealed, _ := set.Seal(settings.FieldShoutrrrURL, "generic+"+bad.URL+"/hook")
 	set.Update(ctx, func(a *settings.All) error {
 		a.Notifications.Webhook = settings.Webhook{Enabled: true, URL: hook.URL}
 		a.Notifications.Shoutrrr = []settings.ShoutrrrConf{{ID: "x", Name: "x", URL: sealed, Enabled: true}}
@@ -127,7 +127,7 @@ func TestDispatcherShoutrrrLaneIndependent(t *testing.T) {
 func TestDestinationsHideShoutrrrSecrets(t *testing.T) {
 	ctx := context.Background()
 	set := shoutrrrSettings(t, ctx)
-	sealed, _ := set.Seal("telegram://SECRETTOKEN123@telegram?chats=42")
+	sealed, _ := set.Seal(settings.FieldShoutrrrURL, "telegram://SECRETTOKEN123@telegram?chats=42")
 	set.Update(ctx, func(a *settings.All) error {
 		a.Notifications.Shoutrrr = []settings.ShoutrrrConf{{ID: "x", Name: "x", URL: sealed, Enabled: true}}
 		return nil

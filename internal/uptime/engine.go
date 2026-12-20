@@ -103,7 +103,7 @@ type Engine struct {
 	HostPower func(machineID int64) string
 	// Seal encrypts the secrets of HTTP monitors (settings' Box) before they
 	// are stored. Without it, a monitor with a secret can't be saved.
-	Seal func(string) (string, error)
+	Seal func(field, plain string) (string, error)
 
 	mu      sync.Mutex
 	ctx     context.Context
@@ -858,6 +858,7 @@ func newToken() string {
 func (e *Engine) Create(ctx context.Context, cfg Config) (View, error) {
 	cfg.ID = 0
 	cfg.ApplyDefaults()
+	cfg.liftURLCredentials()
 	if err := sealSecrets(&cfg, nil, e.Seal); err != nil {
 		return View{}, err
 	}
@@ -872,6 +873,7 @@ func (e *Engine) Create(ctx context.Context, cfg Config) (View, error) {
 func (e *Engine) Import(ctx context.Context, cfg Config, token string) (View, error) {
 	cfg.ID = 0
 	cfg.ApplyDefaults()
+	cfg.liftURLCredentials()
 	if err := sealSecrets(&cfg, nil, e.Seal); err != nil {
 		return View{}, err
 	}
@@ -967,6 +969,7 @@ func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {
 	}
 	prev := r.cfg
 	e.mu.Unlock()
+	cfg.liftURLCredentials()
 	if err := sealSecrets(&cfg, &prev, e.Seal); err != nil {
 		return View{}, err
 	}

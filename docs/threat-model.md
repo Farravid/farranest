@@ -143,7 +143,23 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 ### Secrets at rest
 - AES-256-GCM with a random nonce per value. The key arrives through
   `FARRANEST_SECRET_KEY` or `FARRANEST_SECRET_KEY_FILE` (Docker secret); it is never stored in
-  the database.
+  the database. It is derived with argon2id (fixed salt, 64 MiB), so a copy of
+  the database does not allow fast guesses of a weak key. A key shorter than
+  32 characters still starts, with a warning to change it.
+- Each value is sealed for its field (format `v2:`): the field name is the
+  GCM additional data, so a value copied by someone who can write the
+  database, but has no key, into another field (the Git token into the ntfy
+  token) does not open there. Values of Farranest 0.x (`v1:`, one SHA-256,
+  no additional data) are resealed as `v2:` at the first start, which then
+  marks the database (`secrets_format`) and stops opening `v1:`. Residual:
+  someone who deletes that mark and puts back `v1:` values from an older copy
+  gets them resealed in whatever field they placed them. Values of the same
+  kind (two registries' passwords) share a field name.
+- A wrong key does not start: the hub's agent identity is the check, and the
+  hub stops instead of making a new identity over it. Changing keys is
+  `FARRANEST_SECRET_KEY_PREVIOUS` for one start, which reseals everything.
+- Credentials written in an HTTP monitor's address (`https://user:pass@…`)
+  move to its basic auth, sealed, and the address keeps no user or password.
 - The API never returns a secret: solo `hasToken`, `hasKey`, `hasSecret`.
   Secret fields are write-only.
 - A stored secret does not follow a new address: switching the ntfy, webhook,

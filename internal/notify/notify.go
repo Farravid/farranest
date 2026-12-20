@@ -280,7 +280,7 @@ func (d *Dispatcher) destinations() []outbound.Destination {
 		out = append(out, outbound.Destination{ID: "heartbeat", Destination: outbound.Host(n.Heartbeat.URL), Purpose: "Farranest heartbeat, to know if it stops working", Module: "uptime", Optional: true, Enabled: n.Heartbeat.Enabled, URL: n.Heartbeat.URL})
 	}
 	for _, sh := range n.Shoutrrr {
-		out = append(out, outbound.Destination{ID: "shoutrrr:" + sh.ID, Destination: shoutrrrHost(ShoutrrrScheme(d.Settings.Reveal(sh.URL))), Purpose: "Send notices through " + sh.Name, Module: "uptime", Enabled: sh.Enabled})
+		out = append(out, outbound.Destination{ID: "shoutrrr:" + sh.ID, Destination: shoutrrrHost(ShoutrrrScheme(d.Settings.Reveal(settings.FieldShoutrrrURL, sh.URL))), Purpose: "Send notices through " + sh.Name, Module: "uptime", Enabled: sh.Enabled})
 	}
 	return out
 }
@@ -304,14 +304,14 @@ func (d *Dispatcher) channels(only string) []routed {
 	cfg := d.Settings.Get().Notifications
 	var out []routed
 	if (only == "" && cfg.Ntfy.Enabled || only == "ntfy") && cfg.Ntfy.Topic != "" {
-		out = append(out, routed{&Ntfy{Server: cfg.Ntfy.Server, Topic: cfg.Ntfy.Topic, Token: d.Settings.Reveal(cfg.Ntfy.Token), Out: d.Out}, cfg.Ntfy.Route})
+		out = append(out, routed{&Ntfy{Server: cfg.Ntfy.Server, Topic: cfg.Ntfy.Topic, Token: d.Settings.Reveal(settings.FieldNtfyToken, cfg.Ntfy.Token), Out: d.Out}, cfg.Ntfy.Route})
 	}
 	if (only == "" && cfg.Webhook.Enabled || only == "webhook") && cfg.Webhook.URL != "" {
-		out = append(out, routed{&Webhook{URL: cfg.Webhook.URL, Secret: d.Settings.Reveal(cfg.Webhook.Secret), Out: d.Out, Build: d.Payloads}, settings.Route{MinSeverity: cfg.Webhook.MinSeverity}})
+		out = append(out, routed{&Webhook{URL: cfg.Webhook.URL, Secret: d.Settings.Reveal(settings.FieldWebhookSecret, cfg.Webhook.Secret), Out: d.Out, Build: d.Payloads}, settings.Route{MinSeverity: cfg.Webhook.MinSeverity}})
 	}
 	for _, sh := range cfg.Shoutrrr {
 		if only == "" && sh.Enabled || only == "shoutrrr:"+sh.ID {
-			out = append(out, routed{&Shoutrrr{ID: sh.ID, URL: d.Settings.Reveal(sh.URL), Out: d.Out}, sh.Route})
+			out = append(out, routed{&Shoutrrr{ID: sh.ID, URL: d.Settings.Reveal(settings.FieldShoutrrrURL, sh.URL), Out: d.Out}, sh.Route})
 		}
 	}
 	return out

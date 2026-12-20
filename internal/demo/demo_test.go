@@ -87,7 +87,7 @@ func TestDemoPilotArchivesOnlyWhatIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	box, _ := secrets.New([32]byte{1})
+	box, _ := secrets.New(secrets.Keys{Seal: [32]byte{1}})
 	set, err := settings.Load(ctx, st, box, "")
 	if err != nil {
 		t.Fatal(err)

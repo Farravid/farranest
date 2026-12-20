@@ -11,7 +11,8 @@ Every hub variable in the *Hub*, *Docker access*, *Agent and scanner* and `FARRA
 
 | Variable | Default | What it does |
 |---|---|---|
-| `FARRANEST_SECRET_KEY` | none, required | Key that encrypts stored secrets. At least 16 characters; use 32 random bytes (`openssl rand -base64 32`). Only `FARRANEST_DEMO=1` may start without one. |
+| `FARRANEST_SECRET_KEY` | none, required | Key that encrypts stored secrets. At least 16 characters; use 32 random bytes (`openssl rand -base64 32`). A key shorter than 32 characters still works, and the log asks you to change it. Only `FARRANEST_DEMO=1` may start without one. |
+| `FARRANEST_SECRET_KEY_PREVIOUS` | empty | Only while changing the key: the old key. At start, Farranest re-encrypts every stored secret with the new one. Remove it after that start. |
 | `FARRANEST_ADDR` | `127.0.0.1:8080` | Address to listen on. The Docker image listens on `:8080` inside the container. |
 | `FARRANEST_DATA_DIR` | `/data` | Folder of the SQLite database. |
 | `FARRANEST_COOKIE_SECURE` | `true` | `false` only to try it over plain HTTP on a LAN. |
@@ -65,6 +66,21 @@ Off by default. When you switch it on (*Settings → Outgoing connections → Ch
 ### Agent environment
 
 The agent reads `agent.yml`, and these variables override it: `FARRANEST_HUB`, `FARRANEST_HUB_KEY`, `FARRANEST_TOKEN`, `FARRANEST_NAME`. The hub also reads `FARRANEST_HOSTNAME` to name its own host.
+
+## Changing the secret key
+
+Farranest derives its encryption key from `FARRANEST_SECRET_KEY` and binds each stored secret to the setting it belongs to. If the key is wrong, the hub does not start: it would otherwise lose the secrets and the identity its agents know it by.
+
+To change the key, for example because it is shorter than 32 characters:
+
+1. Generate a new one: `openssl rand -base64 32`.
+2. Put the new key in `FARRANEST_SECRET_KEY` and the current one in `FARRANEST_SECRET_KEY_PREVIOUS` (or `_FILE`).
+3. Start Farranest once. It re-encrypts every stored secret with the new key, and agents keep working.
+4. Remove `FARRANEST_SECRET_KEY_PREVIOUS` and keep the new key with your backups.
+
+Self-backups made before the change still need the old key to restore.
+
+The first start of version 1.0 re-encrypts the secrets of earlier versions in the same way, with the same key and without any step from you.
 
 ## agent.yml
 

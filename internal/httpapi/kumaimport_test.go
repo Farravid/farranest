@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/farravid/farranest/internal/settings"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -109,11 +110,11 @@ func TestKumaImportPreviewThenApply(t *testing.T) {
 	}
 	var stored string
 	c.srv.Store.DB.QueryRow(`SELECT config FROM monitors WHERE id=?`, post.ID).Scan(&stored)
-	if strings.Contains(stored, "Bearer x") || !strings.Contains(stored, `"authSecret":"v1:`) {
+	if strings.Contains(stored, "Bearer x") || !strings.Contains(stored, `"authSecret":"v2:`) {
 		t.Fatalf("stored config: %s", stored)
 	}
 	_, got := c.do("GET", fmt.Sprintf("/api/v1/monitors/%d", post.ID), nil, false)
-	if b, _ := json.Marshal(got); strings.Contains(string(b), "Bearer x") || strings.Contains(string(b), "v1:") {
+	if b, _ := json.Marshal(got); strings.Contains(string(b), "Bearer x") || strings.Contains(string(b), "v2:") {
 		t.Fatalf("API returns a secret: %s", b)
 	}
 
@@ -123,7 +124,7 @@ func TestKumaImportPreviewThenApply(t *testing.T) {
 		t.Fatalf("channels: %d", len(sh))
 	}
 	for _, ch := range sh {
-		if strings.Contains(ch.URL, "://") || !strings.Contains(c.srv.Settings.Reveal(ch.URL), "://") {
+		if strings.Contains(ch.URL, "://") || !strings.Contains(c.srv.Settings.Reveal(settings.FieldShoutrrrURL, ch.URL), "://") {
 			t.Fatalf("channel %s not sealed", ch.Name)
 		}
 	}

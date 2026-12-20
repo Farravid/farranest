@@ -17,6 +17,10 @@ import (
 // fakeSeal stands in for the settings' Box: reversible, and visibly not plain.
 func fakeSeal(plain string) (string, error) { return "v1:" + reverseString(plain), nil }
 
+func fieldSeal(_, plain string) (string, error) { return fakeSeal(plain) }
+
+func fieldReveal(_, sealed string) string { return fakeReveal(sealed) }
+
 func fakeReveal(sealed string) string {
 	if !strings.HasPrefix(sealed, "v1:") {
 		return ""
@@ -50,7 +54,7 @@ func TestHTTPSendsMethodHeadersBodyAndAuth(t *testing.T) {
 	var got seen
 	srv := echoServer(t, &got)
 	c := NewChecker(nil)
-	c.Reveal = fakeReveal
+	c.Reveal = fieldReveal
 	key, _ := fakeSeal("k-123")
 	pass, _ := fakeSeal("hunter2")
 	tok, _ := fakeSeal("tok-9")
@@ -81,7 +85,7 @@ func TestHTTPSecretThatCantBeOpenedIsUnknown(t *testing.T) {
 	var got seen
 	srv := echoServer(t, &got)
 	c := NewChecker(nil)
-	c.Reveal = func(string) string { return "" } // FARRANEST_SECRET_KEY changed
+	c.Reveal = func(string, string) string { return "" } // FARRANEST_SECRET_KEY changed
 	cfg := Config{Type: "http", Target: srv.URL, Timeout: 5, Auth: "bearer", AuthSecret: "v1:xxx"}
 	cfg.ApplyDefaults()
 	o := c.HTTP(context.Background(), cfg)
@@ -110,7 +114,7 @@ func TestHTTPRedirectDropsSecretHeadersOffSite(t *testing.T) {
 	}))
 	t.Cleanup(first.Close)
 	c := NewChecker(nil)
-	c.Reveal = fakeReveal
+	c.Reveal = fieldReveal
 	key, _ := fakeSeal("k-123")
 	cfg := Config{Type: "http", Target: first.URL + "/away", Timeout: 5, AllowLoginPage: true,
 		Headers: []HTTPHeader{{Name: "X-Api-Key", Value: key, Secret: true}, {Name: "Accept-Language", Value: "es"}}}
@@ -166,30 +170,30 @@ func TestSealSecretsKeepsBlankAndRefusesNewOrigin(t *testing.T) {
 	// An edit sends the redacted view back: secrets blank, kept.
 	next := prev.redacted()
 	next.Target = "https://api.example.com/b"
-	if err := sealSecrets(&next, &prev, fakeSeal); err != nil || next.AuthSecret != "v1:ssap" || next.Headers[0].Value != "v1:yek" {
+	if err := sealSecrets(&next, &prev, fieldSeal); err != nil || next.AuthSecret != "v1:ssap" || next.Headers[0].Value != "v1:yek" {
 		t.Fatalf("keep: %v %+v", err, next)
 	}
 	// A new value is sealed.
 	next = prev.redacted()
 	next.AuthSecret, next.Headers[0].Value = "new", "new-key"
-	if err := sealSecrets(&next, &prev, fakeSeal); err != nil || next.AuthSecret != "v1:wen" || next.Headers[0].Value != "v1:yek-wen" {
+	if err := sealSecrets(&next, &prev, fieldSeal); err != nil || next.AuthSecret != "v1:wen" || next.Headers[0].Value != "v1:yek-wen" {
 		t.Fatalf("replace: %v %+v", err, next)
 	}
 	// Another server needs the secrets typed again.
 	next = prev.redacted()
 	next.Target = "http://api.example.com/a"
-	if err := sealSecrets(&next, &prev, fakeSeal); !errors.Is(err, errSecretNeeded) {
+	if err := sealSecrets(&next, &prev, fieldSeal); !errors.Is(err, errSecretNeeded) {
 		t.Fatalf("new origin: %v", err)
 	}
 	next = prev.redacted()
 	next.Target, next.AuthSecret, next.Headers[0].Value = "https://other.example.com/", "p2", "k2"
-	if err := sealSecrets(&next, &prev, fakeSeal); err != nil {
+	if err := sealSecrets(&next, &prev, fieldSeal); err != nil {
 		t.Fatalf("new origin with new secrets: %v", err)
 	}
 	// Switching to bearer does not reuse the basic password as a token.
 	next = prev.redacted()
 	next.Auth = "bearer"
-	sealSecrets(&next, &prev, fakeSeal)
+	sealSecrets(&next, &prev, fieldSeal)
 	next.ApplyDefaults()
 	next.Name = "api"
 	if err := next.Validate(); err == nil || err.Error() != "auth_secret_required" {
@@ -201,7 +205,7 @@ func TestSealSecretsKeepsBlankAndRefusesNewOrigin(t *testing.T) {
 // returns them, and saving the view back keeps them.
 func TestEngineStoresSecretsSealed(t *testing.T) {
 	te := newTestEngine(t)
-	te.Seal = fakeSeal
+	te.Seal = fieldSeal
 	ctx := context.Background()
 	v, err := te.Create(ctx, Config{Name: "api", Type: "http", Target: "https://api.example.com/", Auth: "bearer", AuthSecret: "tok-9",
 		Headers: []HTTPHeader{{Name: "X-Api-Key", Value: "k-123", Secret: true}, {Name: "Accept", Value: "application/json"}}})
@@ -276,7 +280,7 @@ func TestHTTPRedirectToOtherSchemeOrPortDropsSecrets(t *testing.T) {
 	t.Cleanup(httpSrv.Close)
 
 	c := NewChecker(nil)
-	c.Reveal = fakeReveal
+	c.Reveal = fieldReveal
 	key, _ := fakeSeal("k-123")
 	tok, _ := fakeSeal("tok-9")
 	for _, start := range []string{tlsSrv.URL, httpSrv.URL} {
@@ -304,20 +308,20 @@ func TestSealSecretsHostHeaderIsOrigin(t *testing.T) {
 	} {
 		next := prev.redacted()
 		next.Headers = hs
-		if err := sealSecrets(&next, &prev, fakeSeal); !errors.Is(err, errSecretNeeded) {
+		if err := sealSecrets(&next, &prev, fieldSeal); !errors.Is(err, errSecretNeeded) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	added := prev.redacted()
 	prev.Headers = nil
-	if err := sealSecrets(&added, &prev, fakeSeal); !errors.Is(err, errSecretNeeded) {
+	if err := sealSecrets(&added, &prev, fieldSeal); !errors.Is(err, errSecretNeeded) {
 		t.Errorf("added: %v", err)
 	}
 	// The same Host, written differently, is the same service.
 	prev.Headers = []HTTPHeader{{Name: "Host", Value: "app.example.com"}}
 	same := prev.redacted()
 	same.Headers = []HTTPHeader{{Name: "host", Value: " App.example.com"}}
-	if err := sealSecrets(&same, &prev, fakeSeal); err != nil {
+	if err := sealSecrets(&same, &prev, fieldSeal); err != nil {
 		t.Errorf("same: %v", err)
 	}
 
@@ -325,7 +329,7 @@ func TestSealSecretsHostHeaderIsOrigin(t *testing.T) {
 	basic := Config{Name: "api", Type: "http", Target: "https://api.example.com/", Auth: "basic", AuthUser: "u", AuthSecret: "v1:ssap"}
 	next := basic
 	next.Auth = "bearer"
-	sealSecrets(&next, &basic, fakeSeal)
+	sealSecrets(&next, &basic, fieldSeal)
 	next.ApplyDefaults()
 	if err := next.Validate(); err == nil || err.Error() != "auth_secret_required" {
 		t.Fatalf("basic → bearer: %v %+v", err, next)

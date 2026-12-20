@@ -29,7 +29,9 @@ By default an HTTP monitor sends a plain `GET`. In the monitor's *Request* secti
 
 The password, the token and the headers you mark as **secret** (API keys, cookies) are stored encrypted with `FARRANEST_SECRET_KEY`, like every other secret Farranest keeps. They are never sent back to the browser, the API or the MCP server, and they do not appear in logs, heartbeats or notices. When you edit the monitor, leave a secret blank to keep the saved value. If you change the address to another server (another scheme, host or port), or add, remove or change the `Host` header, Farranest asks you to type the secrets again instead of sending the saved ones to the new service. When a check is redirected to another scheme, host or port, the password, the token and the secret headers are not sent there.
 
-If `FARRANEST_SECRET_KEY` changes, saved secrets can no longer be read. The monitor then shows unknown, with that reason, until you enter them again.
+A user and password written in the address (`https://user:password@host/`) are moved to basic authentication when you save, so the password is stored encrypted and the address shown keeps no credentials. Monitors saved that way by an earlier version are moved at the next start.
+
+If `FARRANEST_SECRET_KEY` changes without the old key in `FARRANEST_SECRET_KEY_PREVIOUS`, Farranest does not start (see [Configuration](../configuration/#changing-the-secret-key)). If a saved secret still can't be read, the monitor shows unknown, with that reason, until you enter it again.
 
 ## Domain expiry
 

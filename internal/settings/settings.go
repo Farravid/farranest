@@ -4,6 +4,7 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"slices"
 	"strconv"
@@ -550,9 +551,23 @@ func (s *Service) Replace(ctx context.Context, a All) error {
 	return err
 }
 
+// Secrets fields: each sealed setting is sealed for its own field, so a value
+// moved to another one in the database does not open there.
+const (
+	FieldAIKey            = "settings.ai.key"
+	FieldOIDCSecret       = "settings.auth.oidc.secret"
+	FieldNtfyToken        = "settings.notifications.ntfy.token"
+	FieldWebhookSecret    = "settings.notifications.webhook.secret"
+	FieldShoutrrrURL      = "settings.notifications.shoutrrr.url"
+	FieldProxySecret      = "settings.discovery.proxies.secret"
+	FieldRegistryPassword = "settings.updates.registries.password"
+	FieldGitToken         = "settings.updates.git.token"
+	FieldGitHubToken      = "settings.updates.releaseNotes.githubToken"
+)
+
 // Reveal decrypts a sealed field; errors yield "".
-func (s *Service) Reveal(sealed string) string {
-	v, err := s.Box.Open(sealed)
+func (s *Service) Reveal(field, sealed string) string {
+	v, err := s.Box.Open(field, sealed)
 	if err != nil {
 		return ""
 	}
@@ -562,4 +577,53 @@ func (s *Service) Reveal(sealed string) string {
 
 // Seal trims first: a key copied from `cat` brings its newline, and the
 // server then answers 401.
-func (s *Service) Seal(plain string) (string, error) { return s.Box.Seal(strings.TrimSpace(plain)) }
+func (s *Service) Seal(field, plain string) (string, error) {
+	return s.Box.Seal(field, strings.TrimSpace(plain))
+}
+
+// ResealLegacy rewrites, as the current format and key, every sealed setting
+// that is not. It returns how many could not be opened: they stay as they
+// are, unreadable, as they already were.
+func (s *Service) ResealLegacy(ctx context.Context) (unreadable int, err error) {
+	changed := false
+	reseal := func(field string, v *string) {
+		out, ch, err := s.Box.Reseal(field, *v)
+		if err != nil {
+			unreadable++
+			return
+		}
+		if ch {
+			*v, changed = out, true
+		}
+	}
+	_, err = s.Update(ctx, func(a *All) error {
+		for i := range a.AI.Conns {
+			reseal(FieldAIKey, &a.AI.Conns[i].Key)
+		}
+		reseal(FieldOIDCSecret, &a.Auth.OIDC.Secret)
+		reseal(FieldNtfyToken, &a.Notifications.Ntfy.Token)
+		reseal(FieldWebhookSecret, &a.Notifications.Webhook.Secret)
+		a.Notifications.Shoutrrr = slices.Clone(a.Notifications.Shoutrrr)
+		for i := range a.Notifications.Shoutrrr {
+			reseal(FieldShoutrrrURL, &a.Notifications.Shoutrrr[i].URL)
+		}
+		for i := range a.Discovery.Proxies {
+			reseal(FieldProxySecret, &a.Discovery.Proxies[i].Secret)
+		}
+		for i := range a.Updates.Registries {
+			reseal(FieldRegistryPassword, &a.Updates.Registries[i].Password)
+		}
+		reseal(FieldGitToken, &a.Updates.Git.Token)
+		reseal(FieldGitHubToken, &a.Updates.ReleaseNotes.GitHubToken)
+		if !changed {
+			return errNothing
+		}
+		return nil
+	})
+	if errors.Is(err, errNothing) {
+		err = nil
+	}
+	return unreadable, err
+}
+
+var errNothing = errors.New("nothing to reseal")

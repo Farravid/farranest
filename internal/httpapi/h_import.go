@@ -134,7 +134,7 @@ func (s *Server) kumaApply(w http.ResponseWriter, r *http.Request, c *req) {
 	if len(p.Channels) > 0 {
 		_, err := s.Settings.Update(r.Context(), func(a *settings.All) error {
 			for _, pc := range p.Channels {
-				sealed, err := s.Settings.Seal(pc.URL)
+				sealed, err := s.Settings.Seal(settings.FieldShoutrrrURL, pc.URL)
 				if err != nil {
 					return err
 				}

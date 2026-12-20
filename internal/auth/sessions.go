@@ -248,7 +248,7 @@ func (m *Manager) Authenticate(ctx context.Context, username, password, totp, ip
 		if totp == "" {
 			return nil, ErrTOTPRequired
 		}
-		plain, err := m.Box.Open(secret)
+		plain, err := m.Box.Open(TOTPField, secret)
 		step, ok := TOTPStep(plain, totp, time.Now())
 		if err == nil && ok {
 			// Claim the step: a code seen over a shoulder or replayed by a
@@ -428,7 +428,7 @@ func (m *Manager) ChangePassword(ctx context.Context, userID, keepSession int64,
 // not turn the second step off (turning it off asks for the password).
 func (m *Manager) BeginTOTP(ctx context.Context, userID int64) (string, error) {
 	secret := NewTOTPSecret()
-	sealed, err := m.Box.Seal(secret)
+	sealed, err := m.Box.Seal(TOTPField, secret)
 	if err != nil {
 		return "", err
 	}
@@ -441,7 +441,7 @@ func (m *Manager) ConfirmTOTP(ctx context.Context, userID int64, code string) er
 	if err := m.DB.QueryRowContext(ctx, `SELECT totp_pending FROM users WHERE id=?`, userID).Scan(&sealed); err != nil {
 		return err
 	}
-	plain, err := m.Box.Open(sealed)
+	plain, err := m.Box.Open(TOTPField, sealed)
 	step, ok := TOTPStep(plain, code, time.Now())
 	if err != nil || plain == "" || !ok {
 		return errors.New("invalid_code")

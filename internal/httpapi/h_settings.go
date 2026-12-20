@@ -74,7 +74,7 @@ func publicNotifications(s *settings.Service, n settings.Notifications) map[stri
 func publicShoutrrr(s *settings.Service, list []settings.ShoutrrrConf) []map[string]any {
 	out := make([]map[string]any, 0, len(list))
 	for _, c := range list {
-		out = append(out, map[string]any{"id": c.ID, "name": c.Name, "enabled": c.Enabled, "scheme": notify.ShoutrrrScheme(s.Reveal(c.URL)),
+		out = append(out, map[string]any{"id": c.ID, "name": c.Name, "enabled": c.Enabled, "scheme": notify.ShoutrrrScheme(s.Reveal(settings.FieldShoutrrrURL, c.URL)),
 			"minSeverity": c.MinSeverity, "titleTemplate": c.TitleTemplate, "bodyTemplate": c.BodyTemplate})
 	}
 	return out
@@ -85,11 +85,11 @@ func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 // sealInto updates a sealed field: nil keeps it, "" clears it, anything else replaces it.
-func (s *Server) sealInto(dst *string, v *string) error {
+func (s *Server) sealInto(field string, dst *string, v *string) error {
 	if v == nil {
 		return nil
 	}
-	sealed, err := s.Settings.Seal(*v)
+	sealed, err := s.Settings.Seal(field, *v)
 	if err != nil {
 		return err
 	}
@@ -209,7 +209,7 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 					return err
 				}
 				a.Auth.OIDC.Enabled, a.Auth.OIDC.Issuer, a.Auth.OIDC.ClientID = in.OIDC.Enabled, in.OIDC.Issuer, in.OIDC.ClientID
-				if err := s.sealInto(&a.Auth.OIDC.Secret, in.OIDC.Secret); err != nil {
+				if err := s.sealInto(settings.FieldOIDCSecret, &a.Auth.OIDC.Secret, in.OIDC.Secret); err != nil {
 					return err
 				}
 			}
@@ -340,7 +340,7 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 				return err
 			}
 			n.Ntfy.Enabled, n.Ntfy.Server, n.Ntfy.Topic, n.Ntfy.ClickBaseURL, n.Ntfy.Route = in.Ntfy.Enabled, srv, strings.TrimSpace(in.Ntfy.Topic), in.Ntfy.ClickBaseURL, in.Ntfy.Route
-			if err := s.sealInto(&n.Ntfy.Token, in.Ntfy.Token); err != nil {
+			if err := s.sealInto(settings.FieldNtfyToken, &n.Ntfy.Token, in.Ntfy.Token); err != nil {
 				return err
 			}
 		}
@@ -361,7 +361,7 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 			if in.Webhook.LogLines != nil {
 				n.Webhook.LogLines = min(max(*in.Webhook.LogLines, 1), 200)
 			}
-			if err := s.sealInto(&n.Webhook.Secret, in.Webhook.Secret); err != nil {
+			if err := s.sealInto(settings.FieldWebhookSecret, &n.Webhook.Secret, in.Webhook.Secret); err != nil {
 				return err
 			}
 		}
@@ -410,7 +410,7 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 					if err := notify.ValidateShoutrrrURL(raw); err != nil {
 						return &fieldErr{"invalid_shoutrrr", fmt.Sprintf("The URL of %s is not valid: %s", c.Name, err.Error())}
 					}
-					if err := s.sealInto(&c.URL, &raw); err != nil {
+					if err := s.sealInto(settings.FieldShoutrrrURL, &c.URL, &raw); err != nil {
 						return err
 					}
 				}
@@ -568,7 +568,7 @@ func (s *Server) putProxy(d *settings.Discovery, kind proxy.Kind, enabled bool, 
 	if user != nil {
 		next.User = strings.TrimSpace(*user)
 	}
-	if err := s.sealInto(&next.Secret, secret); err != nil {
+	if err := s.sealInto(settings.FieldProxySecret, &next.Secret, secret); err != nil {
 		return err
 	}
 	out := []settings.ProxyConf{}

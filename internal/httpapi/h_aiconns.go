@@ -123,7 +123,7 @@ func (s *Server) applyConn(a *settings.AI, c *settings.AIConn, in aiConnInput) e
 	if in.Key == nil && c.Key != "" && !perfiles.KeyFits(old.Provider, perfiles.Dest(old.Provider, old.BaseURL), c.Provider, perfiles.Dest(c.Provider, c.BaseURL)) {
 		return &fieldErr{"secret_needed", "You changed the connection's server or provider: enter its key again (Farranest does not send the saved one elsewhere)"}
 	}
-	if err := s.sealInto(&c.Key, in.Key); err != nil {
+	if err := s.sealInto(settings.FieldAIKey, &c.Key, in.Key); err != nil {
 		return err
 	}
 	if c.Provider != old.Provider || c.BaseURL != old.BaseURL || c.Model != old.Model || in.Key != nil {

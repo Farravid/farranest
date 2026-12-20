@@ -51,7 +51,7 @@ type Runner struct {
 	Store *perfiles.Store
 	// AI is Settings › AI: the switch and the connections, keys sealed.
 	AI     func() settings.AI
-	Reveal func(sealed string) string
+	Reveal func(field, sealed string) string
 	// HTTP is the client for a call that may take up to timeout (the AI gate).
 	HTTP func(timeout time.Duration) *http.Client
 	Now  func() time.Time
@@ -78,7 +78,7 @@ func (r *Runner) Endpoint(agent string) perfiles.Endpoint {
 
 // conn is e as the client's connection, key revealed.
 func (r *Runner) conn(e perfiles.Endpoint) llm.Conn {
-	return llm.Conn{Provider: e.Provider, BaseURL: e.BaseURL, Model: e.Model, Key: r.Reveal(e.Key)}
+	return llm.Conn{Provider: e.Provider, BaseURL: e.BaseURL, Model: e.Model, Key: r.Reveal(settings.FieldAIKey, e.Key)}
 }
 
 // Run makes one call. With the AI off it asks nobody and returns
