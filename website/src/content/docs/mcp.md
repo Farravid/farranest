@@ -13,7 +13,7 @@ Create a key under *Settings → API keys* with only the permissions it needs:
 |---|---|
 | `read` | View services, monitors, incidents and history. |
 | `logs` | Read container logs. |
-| `restart` | Open maintenance windows; start, stop and restart containers; restart the systemd units on each agent's closed list. |
+| `restart` | Open maintenance windows; start, stop and restart containers; restart the systemd units on each agent's closed list; run Farranest tasks now. A key without `admin` may run only tasks with a manual trigger, because a task runs as root. |
 | `update` | Apply and revert updates. |
 | `destructive` | Delete services and monitors; prune Docker. |
 | `admin` | Change settings. |
