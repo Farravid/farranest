@@ -492,9 +492,13 @@ const MaxUsername = 64
 var ErrUsername = errors.New("invalid_username")
 
 // ActorSafeName says whether a user name cannot be read as another actor:
-// no comma, not "system", and no "key:" or "agent:" prefix.
+// no comma, not "system", no "key:" or "agent:" prefix, and no ending ")",
+// which would read as the " (chat IA)" of a person acting through the chat.
 func ActorSafeName(name string) bool {
 	l := strings.ToLower(name)
+	if strings.HasSuffix(name, ")") {
+		return false
+	}
 	return !strings.Contains(name, ",") && l != "system" && !strings.HasPrefix(l, "key:") && !strings.HasPrefix(l, "agent:")
 }
 
@@ -502,7 +506,7 @@ func ActorSafeName(name string) bool {
 // becomes a user name and lands in the audit log and the UI, so it has the
 // length of a local one and no control or invisible formatting characters.
 func ValidExternalName(name string) bool {
-	if name == "" || len(name) > MaxUsername || !utf8.ValidString(name) || strings.TrimSpace(name) != name || !ActorSafeName(name) {
+	if name == "" || len(name) > MaxUsername || !utf8.ValidString(name) || strings.TrimSpace(name) != name {
 		return false
 	}
 	for _, r := range name {
@@ -526,6 +530,11 @@ func (m *Manager) EnsureExternalUser(ctx context.Context, username, subject stri
 	}
 	u, err := m.UserByName(ctx, username)
 	if errors.Is(err, sql.ErrNoRows) {
+		// Only new accounts get the actor rule: one made before it keeps
+		// signing in (the start-up log names it).
+		if !ActorSafeName(username) {
+			return nil, ErrExternalName
+		}
 		u, err = m.CreateUser(ctx, username, "", "viewer", nil, false)
 	}
 	if err != nil {

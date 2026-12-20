@@ -366,3 +366,13 @@ func TestHTTPRequestCarriedOver(t *testing.T) {
 		t.Fatalf("unsupported parts: %+v %+v", it, pm.Config)
 	}
 }
+
+// Kuma keeps headers as a JSON object, so a name can repeat in another case.
+// Farranest takes each name once: the monitor comes in with the last one.
+func TestRepeatedHeaderKeepsTheLast(t *testing.T) {
+	k := &Kuma{Monitors: []Monitor{{ID: 30, Name: "Dup", Type: "http", Active: true, URL: "https://dup.example.com/", Headers: `{"X-Key":"a","x-key":"b"}`}}}
+	it, pm := monitorItem(t, build(k, Existing{}), 30)
+	if it.Action != "create" || pm == nil || len(pm.Config.Headers) != 1 || pm.Config.Headers[0].Value != "b" || !hasNote(it, "headers_secret", "x-key") {
+		t.Fatalf("%+v %+v", it, pm)
+	}
+}

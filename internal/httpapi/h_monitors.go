@@ -35,7 +35,7 @@ var monitorErrors = map[string]string{
 	"invalid_domain":          "Write a domain name, such as example.com",
 	"invalid_domain_warn":     "The first warning must be between 1 and 365 days before expiry",
 	"invalid_method":          "Choose GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS",
-	"invalid_header":          "Each header needs a valid name and a value on one line",
+	"invalid_header":          "Each header needs a valid name, used once, and a value on one line",
 	"body_too_large":          "The request body can be up to 64 KB",
 	"invalid_auth":            "Basic authentication needs a user name without ':'",
 	"auth_secret_required":    "Enter the token",

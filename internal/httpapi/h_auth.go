@@ -56,7 +56,7 @@ func (s *Server) secureRequest(r *http.Request) bool {
 
 const maxUsername = auth.MaxUsername
 
-const usernameRule = "A username cannot contain a comma, be “system” or start with “key:” or “agent:”"
+const usernameRule = "A username cannot contain a comma, end with “)”, be “system” or start with “key:” or “agent:”"
 
 func (s *Server) setupAdmin(w http.ResponseWriter, r *http.Request) {
 	var body struct{ Username, Password, Language string }

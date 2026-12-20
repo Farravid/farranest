@@ -28,7 +28,7 @@ func init() {
 		"Answers fine, but the certificate expires in 1 day":   "Responde bien, pero el certificado caduca en 1 día",
 		"A saved password, token or secret header of this monitor can't be decrypted (did FARRANEST_SECRET_KEY change?): enter it again": "No se puede descifrar una contraseña, un token o una cabecera secreta guardada de este monitor (¿cambió FARRANEST_SECRET_KEY?): vuelve a escribirla",
 		"Choose GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS":                                                                          "Elige GET, HEAD, POST, PUT, PATCH, DELETE u OPTIONS",
-		"Each header needs a valid name and a value on one line":                                                                         "Cada cabecera necesita un nombre válido y un valor en una sola línea",
+		"Each header needs a valid name, used once, and a value on one line":                                                             "Cada cabecera necesita un nombre válido, sin repetir, y un valor en una sola línea",
 		"The request body can be up to 64 KB":                                                                                            "El cuerpo de la petición puede tener hasta 64 KB",
 		"Basic authentication needs a user name without ':'":                                                                             "La autenticación básica necesita un usuario sin «:»",
 		"Enter the token": "Escribe el token",
