@@ -264,6 +264,14 @@ a.ov-strong:hover {
   gap: var(--s-2);
   margin-top: var(--s-2);
 }
+.ov-dec__busy {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin-top: var(--s-2);
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
 .ov-dec .ov-strong a {
   color: inherit;
   text-decoration: none;

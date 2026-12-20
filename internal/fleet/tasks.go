@@ -303,8 +303,9 @@ func (f *Fleet) CreateTask(ctx context.Context, machine int64, d agentproto.Task
 
 // UpdateTask saves a new version of a task (its name and machine stay) and
 // applies it. keepScript keeps the saved script whatever d says: it is how
-// the routes that can't change scripts call it.
-func (f *Fleet) UpdateTask(ctx context.Context, id int64, d agentproto.TaskDef, keepScript bool, actor string) (Task, error) {
+// the routes that can't change scripts call it. expect, when not 0, is the
+// version d was built from: a save made since gives ErrTaskChanged.
+func (f *Fleet) UpdateTask(ctx context.Context, id int64, expect int, d agentproto.TaskDef, keepScript bool, actor string) (Task, error) {
 	rows, err := f.taskRows(ctx, "WHERE id=?", id)
 	if err != nil {
 		return Task{}, err
@@ -313,6 +314,9 @@ func (f *Fleet) UpdateTask(ctx context.Context, id int64, d agentproto.TaskDef, 
 		return Task{}, sql.ErrNoRows
 	}
 	old := rows[0]
+	if expect != 0 && old.version != expect {
+		return Task{}, ErrTaskChanged
+	}
 	d.Name = old.def.Name
 	if keepScript {
 		// A plan is the script written another way: it changes with it.
@@ -348,6 +352,11 @@ func (f *Fleet) UpdateTask(ctx context.Context, id int64, d agentproto.TaskDef, 
 		return Task{}, err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
+		var left int
+		tx.QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE id=?`, id).Scan(&left)
+		if left == 0 {
+			return Task{}, sql.ErrNoRows // deleted meanwhile
+		}
 		return Task{}, ErrTaskChanged
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO task_versions(task,version,def,by,at) VALUES(?,?,?,?,?)`, id, v, string(b), actor, now); err != nil {
@@ -533,6 +542,8 @@ func (f *Fleet) SyncTasks(ctx context.Context, machine int64) {
 	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
 	raw, err := p.Call(c, "tasks.apply", args)
+	// What the agent answered is recorded even if the caller went away.
+	ctx = context.WithoutCancel(ctx)
 	var refused *RemoteError
 	if err != nil && !errors.As(err, &refused) {
 		// It never reached the agent (gone, timeout): not a refusal. The

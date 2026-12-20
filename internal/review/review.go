@@ -29,6 +29,9 @@ type Item struct {
 	State      string     `json:"state"` // open | acked | undone | approved | rejected
 	DecidedAt  *time.Time `json:"decidedAt,omitempty"`
 	DecidedBy  string     `json:"decidedBy,omitempty"`
+	// Deciding: open, but a decision's handler is running (approving an
+	// update, a machine): no buttons, not counted as waiting.
+	Deciding bool `json:"deciding,omitempty"`
 }
 
 // Action is how to undo an addition, or what approving / rejecting does.
@@ -122,12 +125,13 @@ func scan(row interface{ Scan(...any) error }) (Item, error) {
 	} else {
 		it.ResourceID = rid
 	}
-	it.Undoable = it.Kind == "added" && undo.Valid && it.State == "open"
+	it.Undoable = it.Kind == "added" && undo.Valid && it.State == "open" && !decided.Valid
 	if decided.Valid {
 		t := time.UnixMilli(decided.Int64)
 		it.DecidedAt = &t
 	}
 	it.DecidedBy = by.String
+	it.Deciding = it.State == "open" && decided.Valid
 	return it, nil
 }
 
@@ -237,13 +241,21 @@ func (s *Store) Decide(ctx context.Context, id int64, verb, actor string) (Item,
 		return it, ErrDecided
 	}
 	if h != nil {
+		// Both writes only touch the item while it is still this claim.
+		const ours = `WHERE id=? AND state='open' AND decided_at=? AND decided_by=?`
 		bg := context.WithoutCancel(ctx)
 		if err := h(context.WithValue(ctx, decidedByKey{}, actor), act.Data); err != nil {
-			s.DB.ExecContext(bg, `UPDATE review_items SET state='open', decided_at=NULL, decided_by=NULL WHERE id=?`, id)
+			s.DB.ExecContext(bg, `UPDATE review_items SET decided_at=NULL, decided_by=NULL `+ours, id, now.UnixMilli(), actor)
 			return it, err
 		}
-		if _, err := s.DB.ExecContext(bg, `UPDATE review_items SET state=? WHERE id=?`, state, id); err != nil {
+		res, err := s.DB.ExecContext(bg, `UPDATE review_items SET state=? `+ours, state, id, now.UnixMilli(), actor)
+		if err != nil {
 			return it, err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			// Someone else closed it while the handler ran: theirs stays.
+			cur, _, err := s.Get(bg, id)
+			return cur, err
 		}
 	}
 	it.State, it.DecidedAt, it.DecidedBy, it.Undoable = state, &now, actor, false
@@ -251,10 +263,17 @@ func (s *Store) Decide(ctx context.Context, id int64, verb, actor string) (Item,
 	return it, nil
 }
 
-// Reopen runs at start: an open item with decided_at set is one whose handler the hub
-// never saw finish, so its effect may not exist. It goes back to open for a
-// person to decide again; handlers refuse what is already done (an update
-// with its run going, a machine already approved).
+// Claimed is the SQL condition for an open item a Decide is working on:
+// other code that closes open items must skip it (AND NOT …).
+const Claimed = `decided_at IS NOT NULL`
+
+// Reopen runs at start: an open item with decided_at set is one whose handler
+// the hub never saw finish, so its effect may not exist. It goes back to open
+// for a person to decide again. Deciding again doesn't repeat what was done:
+// Updates.Apply returns the run already going for that container, and
+// Fleet.Approve on an approved machine only approves it again, with no
+// effect. The pilot closes its own items whose action was left applying
+// (Pilot.recoverInterrupted).
 func (s *Store) Reopen(ctx context.Context) {
 	res, err := s.DB.ExecContext(ctx, `UPDATE review_items SET decided_at=NULL, decided_by=NULL WHERE state='open' AND decided_at IS NOT NULL`)
 	if err != nil {
@@ -267,7 +286,7 @@ func (s *Store) Reopen(ctx context.Context) {
 
 // AckAll acknowledges every open addition (approvals stay open).
 func (s *Store) AckAll(ctx context.Context, actor string) int64 {
-	res, err := s.DB.ExecContext(ctx, `UPDATE review_items SET state='acked', decided_at=?, decided_by=? WHERE state='open' AND kind='added'`, time.Now().UnixMilli(), actor)
+	res, err := s.DB.ExecContext(ctx, `UPDATE review_items SET state='acked', decided_at=?, decided_by=? WHERE state='open' AND kind='added' AND NOT `+Claimed, time.Now().UnixMilli(), actor)
 	if err != nil {
 		return 0
 	}

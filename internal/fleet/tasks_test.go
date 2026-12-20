@@ -125,7 +125,7 @@ func TestTasksNeedAgentWithTriggers(t *testing.T) {
 	}
 	d := old.TaskDef
 	d.Schedule = "manual"
-	if _, err := f.UpdateTask(ctx, old.ID, d, true, "sam"); err == nil {
+	if _, err := f.UpdateTask(ctx, old.ID, 0, d, true, "sam"); err == nil {
 		t.Error("switching to «manual» with an old agent")
 	}
 
@@ -164,17 +164,17 @@ func TestTasksVersionsSyncAndRun(t *testing.T) {
 	// Without the script route, a new script is ignored: only the schedule changes.
 	d := okTask("other-name")
 	d.Schedule, d.Script = "every 10m", "rm -rf /"
-	tk, err = f.UpdateTask(ctx, tk.ID, d, true, "key:hermes")
+	tk, err = f.UpdateTask(ctx, tk.ID, 0, d, true, "key:hermes")
 	if err != nil || tk.Version != 2 || tk.Name != "beets-import" || tk.Schedule != "every 10m" || !strings.Contains(tk.Script, "echo hello") {
 		t.Fatalf("update keeps name and script: %+v %v", tk, err)
 	}
 	// Saving the same thing again is not a new version.
-	if tk2, _ := f.UpdateTask(ctx, tk.ID, tk.TaskDef, true, "sam"); tk2.Version != 2 {
+	if tk2, _ := f.UpdateTask(ctx, tk.ID, 0, tk.TaskDef, true, "sam"); tk2.Version != 2 {
 		t.Fatalf("no-op saved a version: %d", tk2.Version)
 	}
 	d = tk.TaskDef
 	d.Script = "#!/bin/bash\necho goodbye\n"
-	if tk, err = f.UpdateTask(ctx, tk.ID, d, false, "sam"); err != nil || tk.Version != 3 {
+	if tk, err = f.UpdateTask(ctx, tk.ID, 0, d, false, "sam"); err != nil || tk.Version != 3 {
 		t.Fatalf("script: %+v %v", tk, err)
 	}
 	_, vs, _ := f.Task(ctx, tk.ID)
@@ -188,7 +188,7 @@ func TestTasksVersionsSyncAndRun(t *testing.T) {
 	// What the agent refuses stays visible and the version counts as not applied.
 	p.refuse = map[string]string{"beets-import": "invalid calendar"}
 	d.Title = "Another title"
-	tk, _ = f.UpdateTask(ctx, tk.ID, d, true, "sam")
+	tk, _ = f.UpdateTask(ctx, tk.ID, 0, d, true, "sam")
 	if tk.Applied || tk.ApplyError != "invalid calendar" {
 		t.Fatalf("refused: %+v", tk)
 	}
@@ -259,7 +259,7 @@ func TestConcurrentTaskSavesKeepEveryVersion(t *testing.T) {
 			d := tk.TaskDef
 			d.Script = fmt.Sprintf("#!/bin/bash\necho %d\n", i)
 			<-gate
-			_, errs[i] = f.UpdateTask(ctx, tk.ID, d, false, "sam")
+			_, errs[i] = f.UpdateTask(ctx, tk.ID, 0, d, false, "sam")
 		}()
 	}
 	close(gate)
@@ -296,6 +296,7 @@ func TestConcurrentTaskSavesKeepEveryVersion(t *testing.T) {
 // slowPeer is an agent whose first tasks.apply answers late; what it keeps is
 // the set of the call that ends last.
 type slowPeer struct {
+	during func() // runs inside every tasks.apply, before it answers
 	mu     sync.Mutex
 	calls  int
 	hold   chan struct{}
@@ -316,6 +317,9 @@ func (p *slowPeer) Call(ctx context.Context, name string, args any) (json.RawMes
 	}
 	if first && p.hold != nil {
 		<-p.hold
+	}
+	if p.during != nil {
+		p.during()
 	}
 	p.mu.Lock()
 	p.agent = args.(agentproto.TasksApplyArgs).Tasks
@@ -349,7 +353,7 @@ func TestSyncTasksLastWins(t *testing.T) {
 	d := tk.TaskDef
 	d.Script = "#!/bin/bash\necho new\n"
 	time.AfterFunc(50*time.Millisecond, func() { close(p.hold) })
-	tk, err = f.UpdateTask(ctx, tk.ID, d, false, "sam")
+	tk, err = f.UpdateTask(ctx, tk.ID, 0, d, false, "sam")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +402,7 @@ func TestDeletedTaskCanBeUndone(t *testing.T) {
 	tk, _ := f.CreateTask(ctx, id, okTask("beets-import"), "sam")
 	d := tk.TaskDef
 	d.Script = "#!/bin/bash\necho v2\n"
-	if _, err := f.UpdateTask(ctx, tk.ID, d, false, "sam"); err != nil {
+	if _, err := f.UpdateTask(ctx, tk.ID, 0, d, false, "sam"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.DeleteTask(ctx, tk.ID, "sam"); err != nil {
@@ -439,7 +443,7 @@ func TestNewVersionClearsTheOldRefusal(t *testing.T) {
 	p.mu.Unlock()
 	d := tk.TaskDef
 	d.Schedule = "every 10m"
-	if tk, err = f.UpdateTask(ctx, tk.ID, d, false, "sam"); err != nil || tk.ApplyError != "" {
+	if tk, err = f.UpdateTask(ctx, tk.ID, 0, d, false, "sam"); err != nil || tk.ApplyError != "" {
 		t.Fatalf("the new version shows the old refusal: %+v %v", tk, err)
 	}
 	p.mu.Lock()
@@ -451,5 +455,66 @@ func TestNewVersionClearsTheOldRefusal(t *testing.T) {
 	defer p.mu.Unlock()
 	if p.calls != n+1 || len(p.agent) != 1 || p.agent[0].Schedule != "every 10m" {
 		t.Fatalf("the pending version was not sent again: %d calls, agent %+v", p.calls-n, p.agent)
+	}
+}
+
+// A save built over an older read of the task is refused (taskSave merges the
+// body over what it read).
+func TestSaveOverAStaleReadIsRefused(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "atlas", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "t", LastSeen: c.now()})
+	tk, _ := f.CreateTask(ctx, id, okTask("beets-import"), "sam")
+	d := tk.TaskDef
+	d.Schedule = "every 10m"
+	if _, err := f.UpdateTask(ctx, tk.ID, tk.Version, d, true, "sam"); err != nil {
+		t.Fatal(err)
+	}
+	d.Schedule = "every 20m"
+	if _, err := f.UpdateTask(ctx, tk.ID, tk.Version, d, true, "kim"); !errors.Is(err, ErrTaskChanged) {
+		t.Fatalf("stale save: %v", err)
+	}
+}
+
+// Saving a task while it is deleted says it is gone, not that it changed.
+func TestSaveOfADeletedTaskIsNotFound(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "atlas", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "t", LastSeen: c.now()})
+	for i := range 100 {
+		tk, err := f.CreateTask(ctx, id, okTask(fmt.Sprintf("t%d", i)), "sam")
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := tk.TaskDef
+		d.Schedule = "every 10m"
+		var wg sync.WaitGroup
+		var saveErr error
+		wg.Add(2)
+		go func() { defer wg.Done(); _, saveErr = f.UpdateTask(ctx, tk.ID, 0, d, true, "sam") }()
+		go func() { defer wg.Done(); f.DeleteTask(ctx, tk.ID, "kim") }()
+		wg.Wait()
+		if errors.Is(saveErr, ErrTaskChanged) {
+			t.Fatalf("round %d: a deleted task gave %v", i, saveErr)
+		}
+	}
+}
+
+// The agent's answer is recorded even when the request that caused the sync
+// is cancelled meanwhile.
+func TestSyncRecordsTheAnswerAfterTheCallerLeft(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "atlas", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "t", LastSeen: c.now()})
+	tk, _ := f.CreateTask(ctx, id, okTask("beets-import"), "sam")
+	req, cancel := context.WithCancel(ctx)
+	p := &slowPeer{}
+	f.AttachPeer(ctx, id, p)
+	f.connectSyncs.Wait()
+	f.DB.Exec(`UPDATE tasks SET applied_version=0 WHERE id=?`, tk.ID)
+	p.during = cancel
+	f.SyncTasks(req, id)
+	if tk, _, _ = f.Task(ctx, tk.ID); !tk.Applied {
+		t.Fatalf("the agent applied it, the hub didn't record it: %+v", tk)
 	}
 }

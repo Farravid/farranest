@@ -150,7 +150,9 @@ func (s *Server) taskSave(w http.ResponseWriter, r *http.Request, c *req, keepSc
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
-	t, err := s.Fleet.UpdateTask(ctx, id, in.TaskDef, keepScript, c.actor())
+	// in was merged over cur: a save made since must not be overwritten
+	// with cur's fields.
+	t, err := s.Fleet.UpdateTask(ctx, id, cur.Version, in.TaskDef, keepScript, c.actor())
 	if err != nil {
 		s.taskErr(w, err)
 		return
@@ -175,7 +177,7 @@ func (s *Server) tasksRestore(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
-	t, err := s.Fleet.UpdateTask(ctx, id, *v.Def, false, c.actor())
+	t, err := s.Fleet.UpdateTask(ctx, id, 0, *v.Def, false, c.actor())
 	if err != nil {
 		s.taskErr(w, err)
 		return

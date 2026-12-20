@@ -414,7 +414,7 @@ func chassisWord(ch string, local bool) string {
 }
 
 func (f *Fleet) closeApprovals(ctx context.Context, id int64) {
-	f.DB.ExecContext(ctx, `UPDATE review_items SET state='approved', decided_at=?, decided_by='system' WHERE kind='approval' AND resource='machine' AND resource_id=? AND state='open'`, f.clock().UnixMilli(), strconv.FormatInt(id, 10))
+	f.DB.ExecContext(ctx, `UPDATE review_items SET state='approved', decided_at=?, decided_by='system' WHERE kind='approval' AND resource='machine' AND resource_id=? AND state='open' AND NOT `+review.Claimed, f.clock().UnixMilli(), strconv.FormatInt(id, 10))
 	f.Hub.Publish("review", map[string]any{"machineId": id})
 }
 

@@ -612,6 +612,51 @@ func TestAskFromAnAgentNotifiesWithButtons(t *testing.T) {
 	}
 }
 
+// The hub died while applying an approved action: at start the review item
+// is reopened (decided_at cleared) and the pilot ends the action failed and
+// closes the item, instead of an item no one can approve and whose «reject»
+// would rewrite an action that may have run.
+func TestApprovedActionInterruptedByARestart(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.set.Policies["test.act"] = "ask"
+	d := w.p.Decide(ctx, req("crash1"))
+	var rid int64
+	w.p.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&rid)
+	// What approve leaves behind when the hub stops inside it.
+	w.p.DB.Exec(`UPDATE review_items SET decided_at=1, decided_by='sam' WHERE id=?`, rid)
+	w.p.DB.Exec(`UPDATE pilot_actions SET state='applying', note='Approved by sam' WHERE id=?`, d.ID)
+	w.p.Review.Reopen(ctx)
+	w.p.recoverInterrupted(ctx)
+	a, _ := w.p.get(ctx, d.ID)
+	if a.State != "failed" || a.Result == nil || !strings.Contains(*a.Result, "restarted") {
+		t.Fatalf("action: %+v", a)
+	}
+	if it, _, _ := w.p.Review.Get(ctx, rid); it.State != "approved" {
+		t.Fatalf("review item: %+v", it)
+	}
+	if _, err := w.p.Review.Decide(ctx, rid, "reject", "kim"); !errors.Is(err, review.ErrDecided) {
+		t.Fatalf("reject after recovery: %v", err)
+	}
+}
+
+// «Reject» on a proposal that is no longer waiting leaves the action as it is.
+func TestRejectDoesNotRewriteAnAppliedAction(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.set.Policies["test.act"] = "ask"
+	d := w.p.Decide(ctx, req("done1"))
+	var rid int64
+	w.p.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&rid)
+	w.p.DB.Exec(`UPDATE pilot_actions SET state='done' WHERE id=?`, d.ID)
+	if _, err := w.p.Review.Decide(ctx, rid, "reject", "kim"); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := w.p.get(ctx, d.ID); a.State != "done" {
+		t.Fatalf("rewritten as %s", a.State)
+	}
+}
+
 // A proposal approved after its incident closed is not run.
 func TestApproveSkipsAClosedIncident(t *testing.T) {
 	w := newWorld(t)

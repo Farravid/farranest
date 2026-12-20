@@ -119,3 +119,43 @@ func TestReviewDecideInterruptedIsReopened(t *testing.T) {
 		t.Fatalf("a finished decision was reopened: %+v", it)
 	}
 }
+
+// While a handler runs, the item says so (no buttons, not counted), other
+// code that closes open items leaves it alone, and if one still closes it,
+// the handler's end doesn't overwrite that.
+func TestReviewClaimedItemIsLeftAlone(t *testing.T) {
+	s := newReview(t)
+	ctx := context.Background()
+	var id int64
+	var during review.Item
+	var acked int64
+	s.HandleUndo("thing.remove", func(context.Context, json.RawMessage) error {
+		during, _, _ = s.Get(ctx, id)
+		acked = s.AckAll(ctx, "kim")
+		return nil
+	})
+	id = s.Added(ctx, "service", 7, "Added", "", review.NewAction("thing.remove", nil))
+	if _, err := s.Decide(ctx, id, "undo", "sam"); err != nil {
+		t.Fatal(err)
+	}
+	if !during.Deciding || during.Undoable || acked != 0 {
+		t.Fatalf("during: %+v, acked %d", during, acked)
+	}
+	if it, _, _ := s.Get(ctx, id); it.State != "undone" || it.Deciding {
+		t.Fatalf("after: %+v", it)
+	}
+
+	// Someone closes it anyway (code without the guard): theirs stays.
+	s.HandleApprove("thing.apply", func(context.Context, json.RawMessage) error {
+		s.DB.Exec(`UPDATE review_items SET state='rejected', decided_by='web' WHERE id=?`, id)
+		return nil
+	})
+	id = s.NeedsApproval(ctx, "container", "1:app", "Apply", "", review.NewAction("thing.apply", nil))
+	it, err := s.Decide(ctx, id, "approve", "ntfy")
+	if err != nil || it.State != "rejected" {
+		t.Fatalf("%+v %v", it, err)
+	}
+	if it, _, _ := s.Get(ctx, id); it.State != "rejected" || it.DecidedBy != "web" {
+		t.Fatalf("the handler's end overwrote it: %+v", it)
+	}
+}
