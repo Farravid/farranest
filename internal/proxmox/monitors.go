@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/farravid/farranest/internal/uptime"
 )
@@ -31,40 +32,82 @@ func monitorName(ref string, inv Inventory) string {
 	return ref
 }
 
-// forget drops an object Farranest no longer sees: its row and its monitor
-// (with the monitor's history), so a guest that reuses the VMID starts clean.
-func (s *Service) forget(ctx context.Context, ref string, o object, views map[int64]uptime.View) {
+const (
+	// A node or guest missing from the reads is forgotten (its monitor
+	// deleted) only after this many reads in a row and this long: one read
+	// that misses it (a token that sees less for a while) changes nothing.
+	forgetReads = 3
+	forgetAfter = 10 * time.Minute
+)
+
+// drop deletes an object's monitor (with its history) and its row: another
+// object now has its ref.
+func (s *Service) drop(ctx context.Context, ref string, o object, views map[int64]uptime.View) {
+	s.deleteMonitor(ctx, ref, o, views)
+	s.DB.ExecContext(ctx, `DELETE FROM proxmox_objects WHERE ref=?`, ref)
+}
+
+func (s *Service) deleteMonitor(ctx context.Context, ref string, o object, views map[int64]uptime.View) {
 	if _, ok := views[o.monitorID]; ok && o.monitorID != 0 {
 		if err := s.Engine.Delete(ctx, o.monitorID); err != nil {
 			s.Log.Warn("proxmox monitor", "ref", ref, "err", err)
 		}
 		delete(views, o.monitorID)
 	}
-	s.DB.ExecContext(ctx, `DELETE FROM proxmox_objects WHERE ref=?`, ref)
 }
 
-// prune runs after a successful read: a guest or node that is gone, a guest
-// whose VMID now belongs to another guest (another registration time), and
-// everything when the read shares no node with what was stored (the address
-// now points to another cluster).
-func (s *Service) prune(ctx context.Context, inv Inventory, objs map[string]object, views map[int64]uptime.View) {
-	seen := map[string]int64{}
+// sameObject: whether what the read has under a stored ref is the object
+// stored. The registration time decides when both are known; otherwise the
+// name does, but only when there is reason to doubt (the API's URL changed,
+// or the object had been forgotten), since a guest can be renamed.
+func sameObject(o object, rtime int64, name string, doubt bool) bool {
+	if o.rtime != 0 && rtime != 0 {
+		return o.rtime == rtime
+	}
+	return !doubt || o.name == "" || o.name == name
+}
+
+// reconcile runs after a read that saw the whole cluster. An object under a
+// stored ref that is another one (another registration time; with another
+// URL or after being forgotten, another name) starts clean. One that is
+// missing is counted, and its monitor deleted after forgetReads reads and
+// forgetAfter; its row stays, so if it comes back it keeps its settings,
+// including a monitor a person deleted.
+func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs map[string]object, views map[int64]uptime.View) {
+	type seenAs struct {
+		rtime int64
+		name  string
+	}
+	seen := map[string]seenAs{}
 	for _, n := range inv.Nodes {
-		seen["node/"+n.Name] = 0
+		seen["node/"+n.Name] = seenAs{0, n.Name}
 	}
 	for _, g := range inv.Guests {
-		seen[g.Ref] = g.rtime
+		seen[g.Ref] = seenAs{g.rtime, g.Name}
 	}
-	stored, shared := 0, 0
-	for ref := range objs {
-		if strings.HasPrefix(ref, "node/") {
-			stored++
-			if _, ok := seen[ref]; ok {
-				shared++
-			}
+	nodes, guests := 0, 0
+	for ref, o := range objs {
+		switch {
+		case ref == refAPI || o.forgotten():
+		case strings.HasPrefix(ref, "node/"):
+			nodes++
+		default:
+			guests++
 		}
 	}
-	otherCluster := stored > 0 && len(inv.Nodes) > 0 && shared == 0
+	// No nodes or no guests where there were some: a token that sees less,
+	// not an empty cluster. Nothing is counted against them.
+	if nodes > 0 && len(inv.Nodes) == 0 || guests > 0 && len(inv.Guests) == 0 {
+		return
+	}
+	api, apiOK := objs[refAPI]
+	moved := apiOK && api.name != "" && api.name != url
+	if apiOK && api.name != url {
+		s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET name=? WHERE ref=?`, url, refAPI)
+		api.name = url
+		objs[refAPI] = api
+	}
+	now := s.now().UnixMilli()
 	refs := make([]string, 0, len(objs))
 	for ref := range objs {
 		refs = append(refs, ref)
@@ -75,15 +118,85 @@ func (s *Service) prune(ctx context.Context, inv Inventory, objs map[string]obje
 			continue
 		}
 		o := objs[ref]
-		rt, ok := seen[ref]
+		cur, ok := seen[ref]
 		switch {
-		case otherCluster, !ok, rt != 0 && o.rtime != 0 && rt != o.rtime:
-			s.forget(ctx, ref, o, views)
+		case ok && !sameObject(o, cur.rtime, cur.name, moved || o.forgotten()):
+			s.drop(ctx, ref, o, views)
 			delete(objs, ref)
-		case rt != 0 && o.rtime == 0:
-			s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET rtime=? WHERE ref=?`, rt, ref)
+		case ok:
+			if o.missingReads != 0 || o.missingSince != 0 || o.name != cur.name || o.rtime == 0 && cur.rtime != 0 {
+				o.missingReads, o.missingSince, o.name = 0, 0, cur.name
+				if o.rtime == 0 {
+					o.rtime = cur.rtime
+				}
+				s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET missing_reads=0, missing_since=0, name=?, rtime=? WHERE ref=?`, o.name, o.rtime, ref)
+				objs[ref] = o
+			}
+		case o.forgotten():
+		default:
+			o.missingReads++
+			if o.missingSince == 0 {
+				o.missingSince = now
+			}
+			if o.missingReads >= forgetReads && now-o.missingSince >= forgetAfter.Milliseconds() {
+				s.deleteMonitor(ctx, ref, o, views)
+				o.monitorID = 0
+			}
+			s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET missing_reads=?, missing_since=?, monitor_id=nullif(?,0) WHERE ref=?`, o.missingReads, o.missingSince, o.monitorID, ref)
+			objs[ref] = o
 		}
 	}
+}
+
+// mergeParents puts want into a monitor's parents cur, takes away what
+// Farranest added before (prev) and no longer wants, and keeps every other
+// parent: those a person chose, even one Farranest would also add. added is
+// what Farranest owns in next, sorted.
+func mergeParents(cur, prev, want []int64) (next, added []int64) {
+	next, added = []int64{}, []int64{}
+	for _, p := range cur {
+		ours := slices.Contains(prev, p)
+		if ours && !slices.Contains(want, p) {
+			continue
+		}
+		next = append(next, p)
+		if ours {
+			added = append(added, p)
+		}
+	}
+	for _, p := range want {
+		if !slices.Contains(next, p) {
+			next = append(next, p)
+			added = append(added, p)
+		}
+	}
+	slices.Sort(added)
+	return next, added
+}
+
+// setParents gives monitor id the parents want, as mergeParents says, from
+// its configuration read just now (not the one read at the start of the
+// pass, which a person may have changed since). It returns what Farranest
+// owns afterwards, or prev when the monitor is gone or the update failed.
+func (s *Service) setParents(ctx context.Context, id int64, name string, prev, want []int64) []int64 {
+	v, ok := s.Engine.View(id)
+	if !ok {
+		return prev
+	}
+	next, added := mergeParents(v.ParentIDs, prev, want)
+	if slices.Equal(next, v.ParentIDs) && (name == "" || v.Name == name) {
+		return added
+	}
+	cfg := v.Config
+	cfg.ParentIDs = next
+	if name != "" {
+		cfg.Name = name
+	}
+	if _, err := s.Engine.Update(ctx, cfg); err != nil {
+		s.Log.Warn("proxmox monitor", "id", id, "err", err)
+		return prev
+	}
+	return added
 }
 
 // ensureMonitors gives the API, each node and each guest a system monitor:
@@ -101,7 +214,7 @@ func (s *Service) ensureMonitors(ctx context.Context) {
 		views[v.ID] = v
 	}
 	if inv.State == "ok" {
-		s.prune(ctx, inv, objs, views)
+		s.reconcile(ctx, s.Settings.Get().Proxmox.URL, inv, objs, views)
 	}
 	pve := map[int64]bool{}
 	for id, v := range views {
@@ -110,17 +223,20 @@ func (s *Service) ensureMonitors(ctx context.Context) {
 		}
 	}
 	now := s.now().UnixMilli()
-	rtimes := map[string]int64{}
+	rtimes, names := map[string]int64{}, map[string]string{refAPI: s.Settings.Get().Proxmox.URL}
+	for _, n := range inv.Nodes {
+		names["node/"+n.Name] = n.Name
+	}
 	for _, g := range inv.Guests {
-		rtimes[g.Ref] = g.rtime
+		rtimes[g.Ref], names[g.Ref] = g.rtime, g.Name
 	}
 	// ensure returns the monitor of ref, creating it (and its row) if needed;
 	// 0 when a person deleted it.
 	ensure := func(ref, power string, parents []int64) int64 {
 		o, ok := objs[ref]
 		if !ok {
-			s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO proxmox_objects(ref,power,rtime,first_seen) VALUES(?,?,?,?)`, ref, power, rtimes[ref], now)
-			o = object{power: power, watch: true, rtime: rtimes[ref]}
+			s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO proxmox_objects(ref,power,rtime,name,first_seen) VALUES(?,?,?,?,?)`, ref, power, rtimes[ref], names[ref], now)
+			o = object{power: power, watch: true, rtime: rtimes[ref], name: names[ref]}
 			objs[ref] = o
 		}
 		if !o.watch {
@@ -133,11 +249,11 @@ func (s *Service) ensureMonitors(ctx context.Context) {
 				s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET watch=0, monitor_id=NULL WHERE ref=?`, ref)
 				return 0
 			}
-			if v.Name != name || !slices.Equal(v.ParentIDs, parents) {
-				cfg := v.Config
-				cfg.Name, cfg.ParentIDs = name, parents
-				if _, err := s.Engine.Update(ctx, cfg); err != nil {
-					s.Log.Warn("proxmox monitor", "ref", ref, "err", err)
+			if next, _ := mergeParents(v.ParentIDs, o.auto, parents); v.Name != name || !slices.Equal(next, v.ParentIDs) {
+				if added := s.setParents(ctx, o.monitorID, name, o.auto, parents); !slices.Equal(added, o.auto) {
+					s.saveAuto(ctx, ref, added)
+					o.auto = added
+					objs[ref] = o
 				}
 			}
 			return o.monitorID
@@ -151,8 +267,9 @@ func (s *Service) ensureMonitors(ctx context.Context) {
 			s.Log.Warn("proxmox monitor", "ref", ref, "err", err)
 			return 0
 		}
-		s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET monitor_id=? WHERE ref=?`, v.ID, ref)
-		o.monitorID = v.ID
+		b, _ := json.Marshal(parents)
+		s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET monitor_id=?, parents=? WHERE ref=?`, v.ID, string(b), ref)
+		o.monitorID, o.auto = v.ID, parents
 		objs[ref] = o
 		views[v.ID] = v
 		pve[v.ID] = true
@@ -198,34 +315,25 @@ func (s *Service) ensureMonitors(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		w := want[m.ID]
-		prev := added[m.ID]
-		next := []int64{}
-		for _, p := range v.ParentIDs {
-			// Take away only what an earlier link added and the link no
-			// longer wants; parents a person chose stay.
-			if slices.Contains(prev, p) && !slices.Contains(w, p) {
-				continue
-			}
-			next = append(next, p)
+		w, prev := want[m.ID], added[m.ID]
+		if next, _ := mergeParents(v.ParentIDs, prev, w); slices.Equal(next, v.ParentIDs) && slices.Equal(prev, sorted(w)) {
+			continue
 		}
-		for _, p := range w {
-			if !slices.Contains(next, p) {
-				next = append(next, p)
-			}
-		}
-		if !slices.Equal(next, v.ParentIDs) {
-			cfg := v.Config
-			cfg.ParentIDs = next
-			if _, err := s.Engine.Update(ctx, cfg); err != nil {
-				s.Log.Warn("proxmox machine link", "machine", m.ID, "err", err)
-				continue
-			}
-		}
-		if !slices.Equal(w, prev) {
-			s.saveLinkedParents(ctx, m.ID, w)
+		if now := s.setParents(ctx, m.MonitorID, "", prev, w); !slices.Equal(now, prev) {
+			s.saveLinkedParents(ctx, m.ID, now)
 		}
 	}
+}
+
+func sorted(ids []int64) []int64 {
+	out := slices.Clone(ids)
+	slices.Sort(out)
+	return out
+}
+
+func (s *Service) saveAuto(ctx context.Context, ref string, parents []int64) {
+	b, _ := json.Marshal(parents)
+	s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET parents=? WHERE ref=?`, string(b), ref)
 }
 
 func nonZero(ids ...int64) []int64 {

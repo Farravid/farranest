@@ -402,7 +402,7 @@ func TestMonitorsFollowTheCluster(t *testing.T) {
 		t.Fatalf("locked: %+v", o)
 	}
 
-	// A guest that left the cluster retires; one a person deleted is not created again.
+	// A monitor a person deleted is not created again.
 	pve.set(func(f *fakePVE) { f.body = "" })
 	if err := e.eng.Delete(ctx, dns.ID); err != nil {
 		t.Fatal(err)
@@ -413,9 +413,10 @@ func TestMonitorsFollowTheCluster(t *testing.T) {
 	if _, ok := e.monitors()["lxc/200"]; ok {
 		t.Fatal("a deleted monitor came back")
 	}
+	// Not in the read: unknown until it has been missing long enough to forget.
 	gone := uptime.Config{Type: "pve", Target: "qemu/555"}
-	if o := e.svc.Observe(gone); o.Outcome != uptime.OutcomeGone {
-		t.Fatalf("gone: %+v", o)
+	if o := e.svc.Observe(gone); o.Outcome != uptime.OutcomeInconclusive {
+		t.Fatalf("missing: %+v", o)
 	}
 
 	// The API stops answering: its monitor fails, the rest can't tell.
@@ -579,18 +580,30 @@ func TestDeadHostWithAgentInsideIsOneNotice(t *testing.T) {
 	}
 }
 
-// Proxmox reuses VMIDs: a guest that is gone takes its row and monitor with
-// it, and a new registration under the same VMID starts clean.
+// poller serves a body and reads it, the clock moved on by step.
+func (e env) poller(t *testing.T, pve *fakePVE, step time.Duration) func(body string) map[string]uptime.View {
+	return func(body string) map[string]uptime.View {
+		t.Helper()
+		pve.set(func(f *fakePVE) { f.body = body })
+		e.clk.add(step)
+		e.svc.Poll(context.Background())
+		return e.monitors()
+	}
+}
+
+func (e env) row(ref string) (o object, ok bool) {
+	o, ok = e.svc.objects(context.Background())[ref]
+	return o, ok
+}
+
+// Proxmox reuses VMIDs: a new registration under a VMID starts clean at
+// once; so does one with another name after the API's URL changed, or after
+// the old guest was forgotten.
 func TestReusedVMIDStartsClean(t *testing.T) {
 	pve := newFakePVE(t)
 	e := newEnv(t, pve, nil)
 	ctx := context.Background()
-	poll := func(body string) map[string]uptime.View {
-		pve.set(func(f *fakePVE) { f.body = body })
-		e.clk.add(30 * time.Second)
-		e.svc.Poll(ctx)
-		return e.monitors()
-	}
+	poll := e.poller(t, pve, 5*time.Minute)
 	first := poll(resourcesWith(t, [2]string{`"vmid":100,`, `"vmid":100,"rtime":1700000000000,`}))
 	if _, err := e.svc.SetPower(ctx, "qemu/100", "intermittent"); err != nil {
 		t.Fatal(err)
@@ -606,27 +619,139 @@ func TestReusedVMIDStartsClean(t *testing.T) {
 	if _, ok := e.eng.View(first["qemu/100"].ID); ok {
 		t.Fatal("the old guest's monitor is still there")
 	}
-	// games (stopped, so intermittent) disappears; a running VM takes its VMID.
-	poll(resourcesWith(t, [2]string{`"vmid":101,`, `"vmid":999,`}, [2]string{`"id":"qemu/101"`, `"id":"qemu/999"`}))
-	var n int
-	e.svc.DB.QueryRow(`SELECT count(*) FROM proxmox_objects WHERE ref='qemu/101'`).Scan(&n)
-	if n != 0 {
-		t.Fatal("the row of a guest that is gone is kept")
+
+	// games (stopped, so intermittent) is gone long enough to be forgotten;
+	// a running VM with another name takes its VMID (no rtime: older Proxmox).
+	withoutGames := resourcesWith(t, [2]string{`"vmid":101,`, `"vmid":999,`}, [2]string{`"id":"qemu/101"`, `"id":"qemu/999"`})
+	for i := 0; i < forgetReads; i++ {
+		poll(withoutGames)
+	}
+	if o, _ := e.row("qemu/101"); !o.forgotten() {
+		t.Fatalf("games not forgotten: %+v", o)
 	}
 	reborn := poll(resourcesWith(t, [2]string{`"vmid":101,"name":"games","status":"stopped"`, `"vmid":101,"name":"games2","status":"running"`}))
 	if p := e.svc.power("qemu/101"); p != "always" || reborn["qemu/101"].ID == first["qemu/101"].ID {
 		t.Fatalf("a new guest with a reused VMID: power %q, monitor %d (old %d)", p, reborn["qemu/101"].ID, first["qemu/101"].ID)
 	}
 
-	// The address now points to another cluster: nothing of the old one stays.
-	other := poll(`{"data":[{"id":"node/alpha","type":"node","node":"alpha","status":"online","maxcpu":4},
-		{"id":"qemu/100","type":"qemu","node":"alpha","vmid":100,"name":"web","status":"running","maxcpu":2}]}`)
-	if len(other) != 3 || other["qemu/100"].ID == reborn["qemu/100"].ID || other[refAPI].ID != first[refAPI].ID {
-		t.Fatalf("after switching clusters: %v", other)
+	// The API's URL changed (maybe another cluster, maybe another node of
+	// the same one): a guest under a known VMID with another name is
+	// another guest; a node with the same name is kept.
+	e.svc.DB.Exec(`UPDATE proxmox_objects SET name='https://old.home.arpa:8006' WHERE ref='api'`)
+	other := poll(resourcesWith(t, [2]string{`"vmid":200,"name":"dns"`, `"vmid":200,"name":"proxy"`}))
+	if other["lxc/200"].ID == reborn["lxc/200"].ID || other["node/pve1"].ID != first["node/pve1"].ID || other[refAPI].ID != first[refAPI].ID {
+		t.Fatalf("after the URL changed: lxc/200 %d (was %d), node %d (was %d)", other["lxc/200"].ID, reborn["lxc/200"].ID, other["node/pve1"].ID, first["node/pve1"].ID)
 	}
-	e.svc.DB.QueryRow(`SELECT count(*) FROM proxmox_objects WHERE ref LIKE 'node/pve%'`).Scan(&n)
-	if n != 0 {
-		t.Fatal("the old cluster's nodes are kept")
+}
+
+// A read with no nodes or no guests, where there were some, forgets
+// nothing: monitors, history and incidents stay, however long it lasts.
+func TestEmptyReadForgetsNothing(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	poll := e.poller(t, pve, 5*time.Minute)
+	before := poll("")
+	for _, body := range []string{`{"data":[]}`, resourcesWith(t, [2]string{`"type":"node","node":"pve1"`, `"type":"pool","node":"pve1"`}, [2]string{`"type":"node","node":"pve2"`, `"type":"pool","node":"pve2"`})} {
+		for i := 0; i < 2*forgetReads; i++ {
+			poll(body)
+		}
+		after := poll("")
+		for ref, v := range before {
+			if after[ref].ID != v.ID {
+				t.Fatalf("%s: monitor %d became %d after %q", ref, v.ID, after[ref].ID, body[:min(len(body), 40)])
+			}
+		}
+	}
+	if n := e.rec.titles(); len(n) != 0 {
+		t.Fatalf("notices %q", n)
+	}
+}
+
+// One read that misses a guest changes nothing; it is forgotten only after
+// forgetReads reads and forgetAfter. A guest that comes back after that
+// keeps its settings: stopped now and then stays so, a monitor a person
+// deleted stays deleted.
+func TestMissingGuestIsForgottenSlowly(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	fast := e.poller(t, pve, 30*time.Second)
+	first := fast("")
+	if err := e.eng.Delete(ctx, first["lxc/200"].ID); err != nil {
+		t.Fatal(err)
+	}
+	fast("")
+	without := resourcesWith(t, [2]string{`{"id":"qemu/100"`, `{"id":"pool/x"`}, [2]string{`"id":"qemu/101"`, `"id":"pool/y"`}, [2]string{`"id":"lxc/200"`, `"id":"pool/z"`})
+	without = strings.NewReplacer(`"type":"qemu"`, `"type":"pool"`, `"type":"lxc"`, `"type":"pool"`).Replace(without)
+	// Missing from some reads, but with one guest still seen.
+	without = strings.Replace(without, `{"id":"pool/x"`, `{"id":"qemu/300","type":"qemu","node":"pve1","vmid":300,"name":"new","status":"running","maxcpu":1},{"id":"pool/x"`, 1)
+	fast(without)
+	if back := fast(""); back["qemu/100"].ID != first["qemu/100"].ID {
+		t.Fatal("one read without it replaced web's monitor")
+	}
+	// Many reads, but quick ones: not yet.
+	for i := 0; i < 2*forgetReads; i++ {
+		fast(without)
+	}
+	if m := e.monitors(); m["qemu/100"].ID != first["qemu/100"].ID {
+		t.Fatal("forgotten before forgetAfter")
+	}
+	slow := e.poller(t, pve, forgetAfter)
+	gone := slow(without)
+	if _, ok := gone["qemu/100"]; ok {
+		t.Fatal("still watched after forgetReads reads and forgetAfter")
+	}
+	if _, ok := gone["qemu/101"]; ok {
+		t.Fatal("games still watched")
+	}
+	// games comes back running: a new row would take it as one that always runs.
+	back := fast(resourcesWith(t, [2]string{`"name":"games","status":"stopped"`, `"name":"games","status":"running"`}))
+	if v, ok := back["qemu/101"]; !ok || v.ID == first["qemu/101"].ID {
+		t.Fatalf("games came back without a monitor: %+v", v)
+	}
+	if p := e.svc.power("qemu/101"); p != "intermittent" {
+		t.Fatalf("games came back as %q, it was stopped now and then", p)
+	}
+	if _, ok := back["lxc/200"]; ok {
+		t.Fatal("a monitor a person deleted came back with its guest")
+	}
+}
+
+// A token that cannot see the nodes: the connection says so, what it sees
+// is checked, and nothing is forgotten for being out of its sight.
+func TestTokenThatSeesPartOfTheCluster(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	poll := e.poller(t, pve, 5*time.Minute)
+	before := poll("")
+	pve.set(func(f *fakePVE) { f.perms = "permissions_vms_only.json" })
+	e.svc.Settings.Update(ctx, func(a *settings.All) error { a.Proxmox.Secret = sealTest(t, testSecret); return nil })
+	guestsOnly := strings.NewReplacer(`"type":"node"`, `"type":"pool"`).Replace(resourcesWith(t))
+	var after map[string]uptime.View
+	for i := 0; i < 2*forgetReads; i++ {
+		after = poll(guestsOnly)
+	}
+	inv := e.svc.Inventory()
+	if inv.State != "insufficient" || fmt.Sprint(inv.Missing) != "[Sys.Audit]" || !strings.Contains(inv.Error, "PVEAuditor") {
+		t.Fatalf("state %q missing %v error %q", inv.State, inv.Missing, inv.Error)
+	}
+	for ref, v := range before {
+		if after[ref].ID != v.ID {
+			t.Fatalf("%s forgotten with a token that cannot see it", ref)
+		}
+	}
+	if o := e.svc.Observe(after[refAPI].Config); o.Outcome != uptime.OutcomeDegraded {
+		t.Fatalf("API with a partial token: %+v", o)
+	}
+	if o := e.svc.Observe(after["node/pve1"].Config); o.Outcome != uptime.OutcomeInconclusive {
+		t.Fatalf("a node out of sight: %+v", o)
+	}
+	sealed := sealTest(t, testSecret)
+	c := e.svc.Settings.Get().Proxmox
+	c.Secret = sealed
+	if r := e.svc.Test(ctx, c, testSecret); r.OK || fmt.Sprint(r.Missing) != "[Sys.Audit]" {
+		t.Fatalf("test: %+v", r)
 	}
 }
 
@@ -724,5 +849,71 @@ func TestHandChosenParentsStay(t *testing.T) {
 	e.svc.Poll(ctx)
 	if v, _ := e.eng.View(mach.ID); !slices.Equal(v.ParentIDs, []int64{pve2.ID}) {
 		t.Fatalf("after the link went away: %v, want only the hand-chosen %d", v.ParentIDs, pve2.ID)
+	}
+}
+
+// The usual ambiguity: a clone with the machine's name. Not linked, and said.
+func TestCloneWithTheMachinesNameIsAmbiguous(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	mach, _ := e.eng.Create(ctx, uptime.Config{Name: "web", Type: "machine", Target: "7", MachineID: 7, Interval: 30, Retries: 3, RetryInterval: 20, Notify: true, System: true})
+	e.svc.Machines = func() []MachineRef { return []MachineRef{{ID: 7, Name: "web", MonitorID: mach.ID}} }
+	e.poller(t, pve, 30*time.Second)(resourcesWith(t, [2]string{`"name":"games"`, `"name":"web"`}))
+	inv := e.svc.View(ctx)
+	if len(inv.Ambiguous) != 1 || fmt.Sprint(inv.Ambiguous[0].Guests) != "[{qemu/100 web} {qemu/101 web}]" || inv.Ambiguous[0].MachineName != "web" {
+		t.Fatalf("ambiguous %+v", inv.Ambiguous)
+	}
+	for _, g := range inv.Guests {
+		if g.MachineID != 0 {
+			t.Fatalf("%s linked", g.Ref)
+		}
+	}
+}
+
+// Parents a person gives a node or guest monitor stay through the reads.
+func TestHandChosenParentsOfProxmoxMonitorsStay(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	e.svc.Poll(ctx)
+	m := e.monitors()
+	extra, _ := e.eng.Create(ctx, uptime.Config{Name: "switch", Type: "ping", Target: "192.0.2.1", Interval: 30, Retries: 1, RetryInterval: 20})
+	cfg := m["qemu/100"].Config
+	cfg.ParentIDs = append(cfg.ParentIDs, extra.ID)
+	if _, err := e.eng.Update(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	e.clk.add(30 * time.Second)
+	e.svc.Poll(ctx)
+	if v, _ := e.eng.View(m["qemu/100"].ID); !slices.Equal(v.ParentIDs, []int64{m["node/pve1"].ID, extra.ID}) {
+		t.Fatalf("parents %v", v.ParentIDs)
+	}
+	// It migrates to pve2: the old node goes, the hand-chosen parent stays.
+	e.poller(t, pve, 30*time.Second)(resourcesWith(t, [2]string{`"id":"qemu/100","type":"qemu","node":"pve1"`, `"id":"qemu/100","type":"qemu","node":"pve2"`}))
+	if v, _ := e.eng.View(m["qemu/100"].ID); !slices.Equal(v.ParentIDs, []int64{extra.ID, m["node/pve2"].ID}) {
+		t.Fatalf("after migrating: %v", v.ParentIDs)
+	}
+}
+
+// A parent a person set that the link also wants is still theirs: it stays
+// when the link goes.
+func TestHandChosenParentThatTheLinkAlsoWantsStays(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	e.svc.Poll(ctx)
+	node := e.monitors()["node/pve1"]
+	mach, _ := e.eng.Create(ctx, uptime.Config{Name: "web", Type: "machine", Target: "7", MachineID: 7, Interval: 30, Retries: 3, RetryInterval: 20, Notify: true, System: true, ParentIDs: []int64{node.ID}})
+	name := "web"
+	e.svc.Machines = func() []MachineRef { return []MachineRef{{ID: 7, Name: name, MonitorID: mach.ID}} }
+	e.svc.Poll(ctx)
+	if v, _ := e.eng.View(mach.ID); len(v.ParentIDs) != 3 {
+		t.Fatalf("linked: %v", v.ParentIDs)
+	}
+	name = "renamed"
+	e.svc.Poll(ctx)
+	if v, _ := e.eng.View(mach.ID); !slices.Equal(v.ParentIDs, []int64{node.ID}) {
+		t.Fatalf("after the link went away: %v, want the hand-chosen %d", v.ParentIDs, node.ID)
 	}
 }

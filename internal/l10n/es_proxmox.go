@@ -30,7 +30,6 @@ func init() {
 		"The Proxmox connection is off":             "La conexión con Proxmox está desactivada",
 		"No fresh reading from Proxmox":             "Sin lectura reciente de Proxmox",
 		"Node %s is %s":                             "El nodo %s está %s",
-		"The node is no longer in the cluster":      "El nodo ya no está en el clúster",
 		"Node %s does not answer":                   "El nodo %s no responde",
 		"Online":                                    "En línea",
 		"Running":                                   "En marcha",
@@ -38,8 +37,9 @@ func init() {
 		"Stopped: normal for this guest":            "Parada: es normal en esta VM o contenedor",
 		"Stopped":                                   "Parada",
 		"Proxmox says %s":                           "Proxmox dice %s",
-		"It no longer exists in Proxmox":            "Ya no existe en Proxmox",
-		"Stopped or offline: %s":                    "Parada o desconectada: %s",
-		"Running again: %s":                         "De nuevo en marcha: %s",
+		"Not in the last read from Proxmox":         "No está en la última lectura de Proxmox",
+		"The token cannot see the whole cluster (it lacks %s on /): give it the PVEAuditor role on /, with propagate": "El token no ve todo el clúster (le falta %s sobre /): dale el rol PVEAuditor sobre /, con propagación",
+		"Stopped or offline: %s": "Parada o desconectada: %s",
+		"Running again: %s":      "De nuevo en marcha: %s",
 	})
 }

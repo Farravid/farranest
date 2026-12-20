@@ -11,7 +11,7 @@ import { plainRich } from '../lib/rich'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
 import { useStateLine } from './Updates'
-import { Ambiguous } from './SettingsProxmox'
+import { Ambiguous, Missing } from './SettingsProxmox'
 
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v)} %`)
 
@@ -219,7 +219,7 @@ function MachineRow({ m, open, guest }: { m: Machine; open: Incident[]; guest?: 
         </span>
       </td>
       <td className="mon-table__name">
-        <span className="row" style={{ gap: 'var(--s-2)' }}>
+        <span className="row" style={{ gap: 'var(--s-2)', flexWrap: 'wrap', rowGap: 4 }}>
           {m.status === 'pending' ? (
             <span className="cell-name">{m.name}</span>
           ) : (
@@ -347,8 +347,9 @@ function ProxmoxInventory({ v }: { v: ProxmoxView }) {
           </span>
         </div>
       )}
-      {(v.ambiguous ?? []).length > 0 && (
+      {(v.state === 'insufficient' || (v.ambiguous ?? []).length > 0) && (
         <div className="stack" style={{ gap: 'var(--s-2)', marginBottom: 'var(--s-3)' }}>
+          <Missing v={v} />
           <Ambiguous v={v} />
         </div>
       )}

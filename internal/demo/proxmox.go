@@ -51,6 +51,9 @@ func (demoPVE) Resources(context.Context) ([]proxmox.Resource, error) {
 		{ID: "lxc/202", Type: "lxc", Node: "birch", VMID: 202, Name: "paperless", Status: "running", CPU: wave(0.06, 0.04, 330), MaxCPU: 2, Mem: 2 * gib, MaxMem: 4 * gib, Disk: 14 * gib, MaxDisk: 32 * gib, Uptime: up(9 * day), Tags: "docs"},
 		{ID: "qemu/110", Type: "qemu", Node: "birch", VMID: 110, Name: "win11-games", Status: "stopped", MaxCPU: 6, MaxMem: 16 * gib, MaxDisk: 200 * gib, Tags: "gpu"},
 		{ID: "qemu/120", Type: "qemu", Node: "birch", VMID: 120, Name: "debian-lab", Status: "stopped", MaxCPU: 2, MaxMem: 4 * gib, MaxDisk: 32 * gib, Tags: "test"},
+		// tower and its clone share the agent machine's name: the demo shows the ambiguity notice.
+		{ID: "qemu/130", Type: "qemu", Node: "birch", VMID: 130, Name: "tower", Status: "stopped", MaxCPU: 8, MaxMem: 32 * gib, MaxDisk: 500 * gib, Tags: "gpu"},
+		{ID: "qemu/131", Type: "qemu", Node: "oak", VMID: 131, Name: "tower", Status: "stopped", MaxCPU: 8, MaxMem: 32 * gib, MaxDisk: 500 * gib, Tags: "clone"},
 		{ID: "qemu/9000", Type: "qemu", Node: "oak", VMID: 9000, Name: "debian-13-template", Status: "stopped", MaxCPU: 2, MaxMem: 2 * gib, MaxDisk: 16 * gib, Template: true},
 
 		{ID: "storage/oak/local", Type: "storage", Node: "oak", Storage: "local", PluginType: "dir", Status: "available", Disk: 38 * gib, MaxDisk: 94 * gib},

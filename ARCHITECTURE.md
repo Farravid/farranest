@@ -641,23 +641,33 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   `lxc/<vmid>`): node under the API, guest under its node, kept in step on
   every read (renames, migrations). `proxmox_objects` remembers each one's
   monitor, `power` (a guest stopped at first sight starts `intermittent`),
-  `watch` (0 once a person deleted the monitor: not recreated) and `rtime`
-  (the guest's registration time, PVE 9). Stopped and `intermittent` →
-  `host_off` (off); stopped with a `lock` (stop-mode backup, migration) →
-  inconclusive; guest on an offline node → inconclusive. After a good read,
-  `prune` deletes the row and monitor of anything not in the cluster, of a
-  guest whose `rtime` changed (Proxmox reused the VMID), and of every node and
-  guest when no stored node is in the read (another cluster); the API row
-  stays. With the connection off the monitors are archived.
+  `watch` (0 once a person deleted the monitor: not recreated), `rtime` (the
+  guest's registration time, PVE 9.3+), `name` (for `api`, the URL),
+  `parents` (the ones Farranest set; others are a person's and stay, see
+  `mergeParents`) and the reads it has been missing. Stopped and
+  `intermittent` → `host_off` (off); stopped with a `lock` → inconclusive;
+  guest on an offline node, or missing from the read → inconclusive.
+- **Forgetting** (`reconcile`, only after a read in state `ok`): a missing
+  object's monitor is deleted after `forgetReads` reads and `forgetAfter`;
+  its row stays, so power and `watch` survive if it comes back. A read
+  without nodes or without guests where there were some changes nothing. An
+  object under a known ref is another one (row and monitor dropped, starts
+  clean) when its `rtime` differs, or, without `rtime`, its name differs and
+  either it had been forgotten or the API's URL changed.
+- **Insufficient token.** Without `Sys.Audit` and `VM.Audit` on `/` (or
+  `/nodes`, `/vms`), propagated, `/cluster/resources` leaves things out:
+  state `insufficient`, the API monitor degraded, what is seen is checked,
+  and `reconcile` does not run.
 - **Machines with an agent** are linked by name (machine name, host name or
   its first label; only when one guest and one machine share it; a machine
-  that fits several guests is linked to none and listed in `ambiguous`). The
-  guest's, node's and API's monitors become parents of the machine's monitor
-  (`envLocked` looks at direct parents only); `proxmox_links` records which
-  parents Proxmox added, so parents set by hand survive each read. A `pve`
-  parent that is `off` gives its children `Env.HostOff`, so a machine inside a
-  VM stopped on purpose is off too. The UI shows the guest as a badge on the
-  machine instead of a second row.
+  that fits several guests, a clone with its name included, is linked to
+  none and listed in `ambiguous`). The guest's, node's and API's monitors
+  become parents of the machine's monitor (`envLocked` looks at direct
+  parents only); `proxmox_links` records which parents Proxmox added, so
+  parents set by hand survive each read, even one the link also wants. A
+  `pve` parent that is `off` gives its children `Env.HostOff`, so a machine
+  inside a VM stopped on purpose is off too. The UI shows the guest as a
+  badge on the machine instead of a second row.
 
 ## Network scanner
 

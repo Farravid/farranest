@@ -1119,6 +1119,7 @@ const pveStorage = (node: string, second: [string, string], used: number[]): Pro
 on('GET', '/proxmox', (): ProxmoxView => ({
   state: settings.proxmox.enabled ? 'ok' : 'off',
   excess: [],
+  missing: [],
   version: '9.1.2',
   lastRead: iso(now() - 12000),
   apiMonitorId: 499,
@@ -1149,8 +1150,8 @@ on('PUT', '/proxmox/settings', (_m, b) => {
 on('POST', '/proxmox/test', async (_m, b): Promise<ProxmoxTest> => {
   pveInput({ ...b, enabled: true })
   await sleep(600)
-  if (b.secret === '' || (b.secret === undefined && !settings.proxmox.hasSecret)) return { ok: false, error: 'Proxmox rejected the token: check the ID and the secret', nodes: 0, guests: 0, excess: [] }
-  return { ok: true, version: '9.1.2', nodes: 2, guests: pveGuests.length, excess: [] }
+  if (b.secret === '' || (b.secret === undefined && !settings.proxmox.hasSecret)) return { ok: false, error: 'Proxmox rejected the token: check the ID and the secret', nodes: 0, guests: 0, excess: [], missing: [] }
+  return { ok: true, version: '9.1.2', nodes: 2, guests: pveGuests.length, excess: [], missing: [] }
 })
 on('PUT', '/proxmox/guests/{kind}/{vmid}/power', (m, b) => {
   const g = pveGuests.find((x) => x.ref === `${m[1]}/${m[2]}`) ?? fail(404, 'not_found')

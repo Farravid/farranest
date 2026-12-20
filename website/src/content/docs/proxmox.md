@@ -24,6 +24,8 @@ With `--privsep 1` the token has only the permissions you give it, not the user'
 
 Farranest reads the token's permissions (`GET /access/permissions`) when it connects, whenever the address, token ID or secret changes, and every 10 minutes. If the token holds any privilege that is not an `.Audit` one, such as `VM.PowerMgmt` or `Datastore.Allocate`, Farranest refuses to use it: the connection shows the privileges it found and reads nothing until you give it a read-only token. A token from `root@pam` without privilege separation is refused for the same reason.
 
+Proxmox only lists what the token may see. If the token lacks `Sys.Audit` or `VM.Audit` on `/` (with propagate), the connection shows that it cannot see the whole cluster and which privilege is missing. Farranest still checks what it sees, but it does not forget anything for being out of the token's sight.
+
 ## Connect
 
 In *Settings → Proxmox VE*:
@@ -33,7 +35,7 @@ In *Settings → Proxmox VE*:
 - **Secret**: the token's UUID. It is stored encrypted with `FARRANEST_SECRET_KEY` and never sent back to the browser or the API. Leave it blank to keep the saved one. If you change the address to another server, or the token ID, Farranest asks for the secret again.
 - **Certificate**: Proxmox uses a self-signed certificate unless you set up your own, so Farranest needs to know which one to trust. Paste either its **fingerprint** (SHA-256, shown in the node's *System → Certificates*, or with `pvenode cert info` on the node) or the **CA** that signed it, in PEM. With a fingerprint, Farranest accepts exactly that certificate and no other, whatever name it carries. With neither, the system's trusted authorities are used, which only works with a certificate from a public CA.
 
-**Test** tries the connection without saving it and says how many nodes and guests it sees, or what went wrong. With a token that can change things it stops after reading the permissions, and lists the privileges to remove. When the certificate is not trusted, the message includes the fingerprint the server presented; compare it with the one Proxmox shows before you paste it.
+**Test** tries the connection without saving it and says how many nodes and guests it sees, or what went wrong. With a token that can change things it stops after reading the permissions, and lists the privileges to remove; with one that cannot see the whole cluster it says which privilege is missing. When the certificate is not trusted, the message includes the fingerprint the server presented; compare it with the one Proxmox shows before you paste it.
 
 ## What Farranest reads
 
@@ -49,9 +51,11 @@ Farranest does not read the backups stored in Proxmox Backup Server through Prox
 
 Farranest creates one system monitor for the API itself, one per node and one per guest, and keeps them in step with the cluster: a guest that moves to another node, or is renamed, keeps its monitor. They nest, so that a dead host sends one notice instead of one per guest:
 
-- The **API** monitor fails when Proxmox does not answer, refuses the token or the token can change things.
+- The **API** monitor fails when Proxmox does not answer, refuses the token or the token can change things, and is degraded when the token cannot see the whole cluster.
 - A **node** depends on the API, and fails when Proxmox reports it offline.
 - A **guest** depends on its node. It fails when it is stopped and must always run. A guest on an offline node, or one Proxmox holds with a lock (a stop-mode backup, a migration, a snapshot), is not counted as down.
+
+Parents you add to one of these monitors by hand stay; Farranest only adds and removes the ones it set.
 
 Confirmation, notices, severity, maintenance windows, acknowledging and silencing work as for every other monitor: a stopped guest is down, and its notice is critical. See [Notifications](../notifications/).
 
@@ -63,13 +67,15 @@ A guest that is already stopped the first time Farranest sees it is marked that 
 
 If you delete one of these monitors, Farranest does not create it again while the guest exists.
 
-A guest or node that disappears from the cluster is forgotten: Farranest deletes its monitor, with its history, and its settings, without an alert. Proxmox reuses VMIDs, so a new guest that takes the VMID of a deleted one starts clean, always running, rather than inheriting the old guest's settings. Farranest tells them apart by the registration time Proxmox VE 9 reports for each guest. If the address now points to another cluster (none of the nodes it knew are there), it forgets every node and guest and starts again; the API monitor stays.
+A guest or node that is missing from a read is unknown, not down. If it is still missing after three reads in a row and at least 10 minutes, Farranest forgets it: it deletes its monitor, with its history, without an alert. A read with no nodes or no guests at all, where there were some, forgets nothing, however long it lasts. Farranest keeps a forgotten guest's settings: if it comes back, it is still stopped now and then, and a monitor you deleted stays deleted.
+
+Proxmox reuses VMIDs, so a new guest under the VMID of a deleted one must not inherit the old guest's settings. Proxmox VE 9.3 and later report when each guest was registered: a new registration under a known VMID starts clean at once, with a new monitor. With older versions, Farranest goes by the name, but only when the old guest had been forgotten or the API's address changed (it may be another cluster); otherwise a guest that changes name is the same one, renamed.
 
 ## Guests that also run an agent
 
-If a VM or container runs a Farranest agent, it is shown once, as a machine, with a badge that says which guest and node it is. Farranest links them when the guest's name is the machine's name or host name (or the host name's first label), and only one guest and one machine share it. When a machine's name fits two or more guests, Farranest links it to none of them and says so in *Settings → Proxmox VE* and above the guest list; rename one of the guests to fix it.
+If a VM or container runs a Farranest agent, it is shown once, as a machine, with a badge that says which guest and node it is. Farranest links them when the guest's name is the machine's name or host name (or the host name's first label), and only one guest and one machine share it. When a machine's name fits two or more guests (a clone with the same name, say), Farranest links it to none of them and says so in *Settings → Proxmox VE* and above the guest list; rename one of the guests to fix it.
 
-The machine's own monitor then depends on the guest's, the node's and the API's. If the VM stops, the node goes offline or Proxmox stops answering, you get one notice about that, not a second one about the machine that stopped reporting. If the VM is stopped on purpose, the machine inside is off as well. Parents you add to the machine's monitor by hand stay; Farranest only adds and removes the ones it set.
+The machine's own monitor then depends on the guest's, the node's and the API's. If the VM stops, the node goes offline or Proxmox stops answering, you get one notice about that, not a second one about the machine that stopped reporting. If the VM is stopped on purpose, the machine inside is off as well. Parents you add to the machine's monitor by hand stay, even one that Farranest would also add; Farranest only takes away the ones it set.
 
 ## Network and airgap mode
 

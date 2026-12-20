@@ -213,7 +213,7 @@ type Resource struct {
 	Lock       string  `json:"lock"`
 	HAState    string  `json:"hastate"`
 	// RTime: when the guest was registered in this cluster, in ms (Proxmox
-	// VE 9); 0 when the server does not send it.
+	// VE 9.3); 0 when the server does not send it.
 	RTime int64 `json:"rtime"`
 }
 
@@ -242,6 +242,20 @@ func (c *Client) Permissions(ctx context.Context) (map[string]map[string]Flag, e
 	var p map[string]map[string]Flag
 	err := c.get(ctx, "/access/permissions", &p)
 	return p, err
+}
+
+// Missing lists what the token lacks to see the whole cluster: Sys.Audit
+// for the nodes and VM.Audit for the guests, on / (or /nodes, /vms) and
+// propagated. Without them /cluster/resources leaves things out, and a
+// thing left out would look gone.
+func Missing(perms map[string]map[string]Flag) []string {
+	var out []string
+	for _, need := range [][2]string{{"Sys.Audit", "/nodes"}, {"VM.Audit", "/vms"}} {
+		if !bool(perms["/"][need[0]]) && !bool(perms[need[1]][need[0]]) {
+			out = append(out, need[0])
+		}
+	}
+	return out
 }
 
 // Excess lists the privileges that change something: every one Proxmox has

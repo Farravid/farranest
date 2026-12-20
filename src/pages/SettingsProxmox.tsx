@@ -205,6 +205,17 @@ export function Ambiguous({ v }: { v: ProxmoxView }) {
   ))
 }
 
+export function Missing({ v }: { v: ProxmoxView }) {
+  const { t } = useI18n()
+  if (v.state !== 'insufficient') return null
+  return (
+    <div className="callout" data-tone="warn" role="alert">
+      <AlertTriangle aria-hidden="true" />
+      <span>{t('pve.missing', { list: (v.missing ?? []).join(', ') })}</span>
+    </div>
+  )
+}
+
 function ConnectionState() {
   const { t, fmt } = useI18n()
   const { data } = useQuery<ProxmoxView>('/proxmox')
@@ -225,8 +236,9 @@ function ConnectionState() {
             <Link to="/infrastructure/machines">{t('pve.seeInventory')}</Link>
           </p>
         )}
+        <Missing v={data} />
         <Ambiguous v={data} />
-        {data.state !== 'ok' && <p className="set-note">{data.lastRead ? t('pve.lastRead', { when: fmt.rel(data.lastRead) }) : t('pve.neverRead')}</p>}
+        {data.state !== 'ok' && data.state !== 'insufficient' && <p className="set-note">{data.lastRead ? t('pve.lastRead', { when: fmt.rel(data.lastRead) }) : t('pve.neverRead')}</p>}
       </div>
     </Block>
   )

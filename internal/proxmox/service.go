@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -67,6 +68,7 @@ type Service struct {
 	// with. Other credentials are checked before anything else is read.
 	permsFor string
 	excess   []string
+	missing  []string
 	// src is reused between reads while srcFor (the whole connection) holds.
 	src     Source
 	srcFor  string
@@ -82,10 +84,13 @@ type Service struct {
 type Inventory struct {
 	// State: off (not configured or turned off), ok, error (the last read
 	// failed; the lists are the previous ones) or refused (the token can
-	// change things, so Farranest does not use it).
+	// change things, so Farranest does not use it) or insufficient (the token
+	// cannot see the whole cluster: what it sees is shown and checked, but
+	// nothing missing from it is forgotten).
 	State    string     `json:"state"`
 	Error    string     `json:"error,omitempty"`
 	Excess   []string   `json:"excess"`
+	Missing  []string   `json:"missing"`
 	Version  string     `json:"version,omitempty"`
 	LastRead *time.Time `json:"lastRead"`
 	// APIMonitorID: the monitor of the connection itself.
@@ -278,7 +283,7 @@ func (s *Service) Poll(ctx context.Context) {
 		}
 		v, _ := src.Version(ctx)
 		s.mu.Lock()
-		s.excess, s.permsAt, s.permsFor, s.version = Excess(perms), s.now(), creds, v.Version
+		s.excess, s.missing, s.permsAt, s.permsFor, s.version = Excess(perms), Missing(perms), s.now(), creds, v.Version
 		s.mu.Unlock()
 	}
 	s.mu.Lock()
@@ -302,7 +307,7 @@ func (s *Service) fail(ctx context.Context, state string, err error) {
 	var oe *net.OpError
 	s.inv.State, s.inv.Error = state, Explain(err)
 	s.inv.netErr = errors.As(err, &oe) || errors.Is(err, context.DeadlineExceeded)
-	s.inv.Excess = nonNil(s.excess)
+	s.inv.Excess, s.inv.Missing = nonNil(s.excess), nonNil(s.missing)
 	if state == "refused" {
 		s.inv.Nodes, s.inv.Guests, s.inv.Storage = []Node{}, []Guest{}, []Storage{}
 		s.resAt = time.Time{}
@@ -336,6 +341,10 @@ func Explain(err error) string {
 	return err.Error()
 }
 
+func missingMsg(missing []string) string {
+	return fmt.Sprintf("The token cannot see the whole cluster (it lacks %s on /): give it the PVEAuditor role on /, with propagate", strings.Join(missing, ", "))
+}
+
 func nonNil(s []string) []string {
 	if s == nil {
 		return []string{}
@@ -346,6 +355,11 @@ func nonNil(s []string) []string {
 // store turns the resources into the inventory and the monitors.
 func (s *Service) store(ctx context.Context, res []Resource) {
 	inv := Inventory{State: "ok", Nodes: []Node{}, Guests: []Guest{}, Storage: []Storage{}}
+	s.mu.Lock()
+	if len(s.missing) > 0 {
+		inv.State, inv.Error = "insufficient", missingMsg(s.missing)
+	}
+	s.mu.Unlock()
 	for _, r := range res {
 		switch r.Type {
 		case "node":
@@ -369,7 +383,7 @@ func (s *Service) store(ctx context.Context, res []Resource) {
 	sort.Slice(inv.Storage, func(i, j int) bool { return inv.Storage[i].ID < inv.Storage[j].ID })
 	now := s.now()
 	s.mu.Lock()
-	inv.Excess, inv.Version = nonNil(s.excess), s.version
+	inv.Excess, inv.Missing, inv.Version = nonNil(s.excess), nonNil(s.missing), s.version
 	inv.LastRead = &now
 	s.inv, s.resAt = inv, now
 	s.mu.Unlock()
@@ -412,7 +426,7 @@ func (s *Service) Inventory() Inventory {
 	inv.Nodes = append([]Node{}, inv.Nodes...)
 	inv.Guests = append([]Guest{}, inv.Guests...)
 	inv.Storage = append([]Storage{}, inv.Storage...)
-	inv.Excess = nonNil(inv.Excess)
+	inv.Excess, inv.Missing = nonNil(inv.Excess), nonNil(inv.Missing)
 	inv.Ambiguous = []Ambiguity{}
 	return inv
 }
@@ -471,19 +485,30 @@ type object struct {
 	monitorID int64
 	watch     bool
 	rtime     int64
+	name      string
+	// auto: the parents Farranest gave the monitor (others are a person's).
+	auto []int64
+	// missingReads and missingSince count the reads without it.
+	missingReads int
+	missingSince int64
 }
+
+// forgotten: gone long enough that its monitor was deleted; the row stays
+// in case the same object comes back.
+func (o object) forgotten() bool { return o.monitorID == 0 && o.missingSince != 0 }
 
 func (s *Service) objects(ctx context.Context) map[string]object {
 	out := map[string]object{}
-	rows, err := s.DB.QueryContext(ctx, `SELECT ref, power, coalesce(monitor_id,0), watch, rtime FROM proxmox_objects`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT ref, power, coalesce(monitor_id,0), watch, rtime, name, parents, missing_reads, missing_since FROM proxmox_objects`)
 	if err != nil {
 		return out
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var ref string
+		var ref, parents string
 		var o object
-		if rows.Scan(&ref, &o.power, &o.monitorID, &o.watch, &o.rtime) == nil {
+		if rows.Scan(&ref, &o.power, &o.monitorID, &o.watch, &o.rtime, &o.name, &parents, &o.missingReads, &o.missingSince) == nil {
+			json.Unmarshal([]byte(parents), &o.auto)
 			out[ref] = o
 		}
 	}
@@ -519,47 +544,40 @@ func (s *Service) SetPower(ctx context.Context, ref, power string) (string, erro
 
 // links finds, for each guest, the machine with an agent that runs in it:
 // the same name (or host name, or its first label), when only one guest and
-// one machine have it. A machine that fits more than one guest (by its name
-// one, by its host name another) is linked to none and listed as ambiguous.
+// one machine have it. A machine that fits more than one guest (a clone with
+// the same name, or its name one guest and its host name another) is linked
+// to none and listed as ambiguous.
 func (s *Service) links(guests []Guest) (map[string]MachineRef, []Ambiguity) {
 	out := map[string]MachineRef{}
 	if s.Machines == nil {
 		return out, nil
 	}
-	byName := map[string][]MachineRef{}
+	machinesOf := map[string][]MachineRef{} // guest name → machines it fits
+	fits := map[int64][]GuestName{}         // machine → guests it fits
+	byID := map[int64]MachineRef{}
 	for _, m := range s.Machines() {
+		byID[m.ID] = m
 		keys := map[string]bool{}
 		for _, k := range []string{m.Name, m.Hostname, strings.SplitN(m.Hostname, ".", 2)[0]} {
 			if k = strings.ToLower(strings.TrimSpace(k)); k != "" {
 				keys[k] = true
 			}
 		}
-		for k := range keys {
-			byName[k] = append(byName[k], m)
-		}
-	}
-	count := map[string]int{}
-	for _, g := range guests {
-		count[strings.ToLower(g.Name)]++
-	}
-	byMachine := map[int64][]GuestName{}
-	for _, g := range guests { // guests come sorted by VMID: the order is stable
-		k := strings.ToLower(g.Name)
-		if ms := byName[k]; len(ms) == 1 && count[k] == 1 {
-			out[g.Ref] = ms[0]
-			byMachine[ms[0].ID] = append(byMachine[ms[0].ID], GuestName{g.Ref, g.Name})
+		for _, g := range guests { // sorted by VMID: the order is stable
+			if keys[strings.ToLower(g.Name)] {
+				fits[m.ID] = append(fits[m.ID], GuestName{g.Ref, g.Name})
+				machinesOf[g.Ref] = append(machinesOf[g.Ref], m)
+			}
 		}
 	}
 	var amb []Ambiguity
-	for id, gs := range byMachine {
-		if len(gs) < 2 {
-			continue
+	for id, gs := range fits {
+		switch {
+		case len(gs) > 1:
+			amb = append(amb, Ambiguity{MachineID: id, MachineName: byID[id].Name, Guests: gs})
+		case len(machinesOf[gs[0].Ref]) == 1:
+			out[gs[0].Ref] = byID[id]
 		}
-		name := out[gs[0].Ref].Name
-		for _, g := range gs {
-			delete(out, g.Ref)
-		}
-		amb = append(amb, Ambiguity{MachineID: id, MachineName: name, Guests: gs})
 	}
 	sort.Slice(amb, func(i, j int) bool { return amb[i].MachineID < amb[j].MachineID })
 	return out, amb
@@ -577,6 +595,8 @@ func (s *Service) Observe(cfg uptime.Config) uptime.Observation {
 		switch inv.State {
 		case "ok":
 			o.Outcome, o.Message = uptime.OutcomeOK, "Proxmox answers"
+		case "insufficient":
+			o.Outcome, o.Kind, o.Message = uptime.OutcomeDegraded, "proxmox_token", inv.Error
 		case "refused":
 			o.Outcome, o.Kind, o.Message = uptime.OutcomeFail, "proxmox_token", inv.Error
 		case "error":
@@ -586,7 +606,7 @@ func (s *Service) Observe(cfg uptime.Config) uptime.Observation {
 		}
 		return o
 	}
-	if inv.State != "ok" || now.Sub(resAt) > 3*s.every() {
+	if inv.State != "ok" && inv.State != "insufficient" || now.Sub(resAt) > 3*s.every() {
 		o.Outcome, o.Message = uptime.OutcomeInconclusive, "No fresh reading from Proxmox"
 		return o
 	}
@@ -601,7 +621,8 @@ func (s *Service) Observe(cfg uptime.Config) uptime.Observation {
 				return o
 			}
 		}
-		o.Outcome, o.Message = uptime.OutcomeGone, "The node is no longer in the cluster"
+		// Forgotten (its monitor deleted) only after several reads without it.
+		o.Outcome, o.Message = uptime.OutcomeInconclusive, "Not in the last read from Proxmox"
 		return o
 	}
 	for _, g := range inv.Guests {
@@ -629,7 +650,7 @@ func (s *Service) Observe(cfg uptime.Config) uptime.Observation {
 		}
 		return o
 	}
-	o.Outcome, o.Message = uptime.OutcomeGone, "It no longer exists in Proxmox"
+	o.Outcome, o.Message = uptime.OutcomeInconclusive, "Not in the last read from Proxmox"
 	return o
 }
 
@@ -657,11 +678,12 @@ type TestResult struct {
 	Nodes   int      `json:"nodes"`
 	Guests  int      `json:"guests"`
 	Excess  []string `json:"excess"`
+	Missing []string `json:"missing"`
 }
 
 // Test reads a configuration once without keeping anything.
 func (s *Service) Test(ctx context.Context, c settings.Proxmox, secret string) TestResult {
-	out := TestResult{Excess: []string{}}
+	out := TestResult{Excess: []string{}, Missing: []string{}}
 	var src Source
 	var err error
 	if s.NewSource != nil {
@@ -680,7 +702,7 @@ func (s *Service) Test(ctx context.Context, c settings.Proxmox, secret string) T
 		out.Error = Explain(err)
 		return out
 	}
-	out.Excess = Excess(perms)
+	out.Excess, out.Missing = Excess(perms), nonNil(Missing(perms))
 	if v, err := src.Version(ctx); err == nil {
 		out.Version = v.Version
 	}
@@ -702,6 +724,10 @@ func (s *Service) Test(ctx context.Context, c settings.Proxmox, secret string) T
 			out.Guests++
 		}
 	}
-	out.OK = true
+	// What it sees is counted, but a partial view is not a working connection.
+	out.OK = len(out.Missing) == 0
+	if !out.OK {
+		out.Error = missingMsg(out.Missing)
+	}
 	return out
 }

@@ -8345,6 +8345,13 @@
         "items": {
           "type": "string"
         }
+      },
+      "missing": {
+        "type": "array",
+        "description": "Audit privileges the token lacks to see the whole cluster.",
+        "items": {
+          "type": "string"
+        }
       }
     }
   },
@@ -8357,13 +8364,20 @@
           "off",
           "ok",
           "error",
-          "refused"
+          "refused",
+          "insufficient"
         ]
       },
       "error": {
         "type": "string"
       },
       "excess": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "missing": {
         "type": "array",
         "items": {
           "type": "string"

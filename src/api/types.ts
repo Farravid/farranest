@@ -452,10 +452,12 @@ export interface ProxmoxStorage {
 }
 
 export interface ProxmoxView {
-  /** refused: the token can do more than read, and Farranest will not use it. */
-  state: 'off' | 'ok' | 'error' | 'refused'
+  /** refused: the token can do more than read, and Farranest will not use it.
+   * insufficient: it cannot see the whole cluster; what it sees is checked, nothing out of sight is forgotten. */
+  state: 'off' | 'ok' | 'error' | 'refused' | 'insufficient'
   error?: string
   excess: string[] | null
+  missing: string[] | null
   version?: string
   lastRead: string | null
   apiMonitorId?: number
@@ -479,6 +481,7 @@ export interface ProxmoxTest {
   nodes: number
   guests: number
   excess: string[] | null
+  missing: string[] | null
 }
 
 export interface Gpu {
