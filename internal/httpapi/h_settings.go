@@ -674,11 +674,11 @@ func (s *Server) registerUndo() {
 			return err
 		}
 		if d.Monitor != nil {
-			kept, err := s.Engine.Restore(ctx, d.Monitor.Config, d.Monitor.Token)
+			kept, cleared, err := s.Engine.Restore(ctx, d.Monitor.Config, d.Monitor.Token)
 			if err != nil {
 				return err
 			}
-			s.warnKept(ctx, fmt.Sprintf("monitor:%d", d.Monitor.Config.ID), kept)
+			s.warnKept(ctx, fmt.Sprintf("monitor:%d", d.Monitor.Config.ID), kept, cleared)
 		}
 		_, err := s.saveService(ctx, &d.Service)
 		if d.Service.Source != "manual" {
@@ -736,11 +736,11 @@ func (s *Server) registerUndo() {
 		if err := json.Unmarshal(data, &d); err != nil {
 			return err
 		}
-		kept, err := s.Engine.Restore(ctx, d.Config, d.Token)
+		kept, cleared, err := s.Engine.Restore(ctx, d.Config, d.Token)
 		if err != nil {
 			return err
 		}
-		s.warnKept(ctx, fmt.Sprintf("monitor:%d", d.Config.ID), kept)
+		s.warnKept(ctx, fmt.Sprintf("monitor:%d", d.Config.ID), kept, cleared)
 		if d.Config.ServiceID != nil {
 			db.ExecContext(ctx, `UPDATE services SET monitor_id=? WHERE id=? AND monitor_id IS NULL`, d.Config.ID, *d.Config.ServiceID)
 		}
@@ -762,25 +762,30 @@ func (s *Server) registerUndo() {
 		if err := json.Unmarshal(data, &a); err != nil {
 			return err
 		}
-		kept := s.Settings.KeepUnreadable(&a)
+		kept, cleared := s.Settings.KeepUnreadable(&a)
 		if err := s.Settings.Replace(ctx, a); err != nil {
 			return err
 		}
-		s.warnKept(ctx, "settings", kept)
+		s.warnKept(ctx, "settings", kept, cleared)
 		return nil
 	})
 }
 
-// warnKept tells the person, in the log and the audit log, that an undo kept
-// the current value of secrets whose saved value no longer opens (sealed by
-// an older key or format): they are not set back.
-func (s *Server) warnKept(ctx context.Context, target string, kept []string) {
-	if len(kept) == 0 {
-		return
+// warnKept tells the person, in the log and the audit log, which secrets an
+// undo could not put back because their saved value no longer opens (sealed by
+// an older key or format): kept holds the current value, cleared is empty
+// because there was no current one that surely matches.
+func (s *Server) warnKept(ctx context.Context, target string, kept, cleared []string) {
+	if len(kept) > 0 {
+		s.Log.Warn("undo kept current secrets; the saved ones no longer open", "target", target, "fields", kept)
+		s.Audit.Record(ctx, "system", "undo.secrets_kept", target,
+			fmt.Sprintf("Undo kept the current value of %s: the saved one can no longer be decrypted. Enter it again if it should change.", strings.Join(kept, ", ")), nil)
 	}
-	s.Log.Warn("undo kept current secrets: the saved ones no longer open", "target", target, "fields", kept)
-	s.Audit.Record(ctx, "system", "undo.secrets_kept", target,
-		fmt.Sprintf("Undo kept the current value of %s: the saved one can no longer be decrypted. Enter it again if it should change.", strings.Join(kept, ", ")), nil)
+	if len(cleared) > 0 {
+		s.Log.Warn("undo cleared secrets; the saved ones no longer open", "target", target, "fields", cleared)
+		s.Audit.Record(ctx, "system", "undo.secrets_cleared", target,
+			fmt.Sprintf("Undo left %s empty: the saved value can no longer be decrypted and there is no current one to keep. Enter it again.", strings.Join(cleared, ", ")), nil)
+	}
 }
 
 func nilIfEmpty(s string) any {

@@ -70,3 +70,23 @@ func TestUndoMonitorKeepsSecretAndLiftsCredentials(t *testing.T) {
 		t.Fatalf("header secret not kept: %s", stored)
 	}
 }
+
+// With no current value to keep, the undo says it left the secret empty,
+// not that it kept it.
+func TestUndoSaysWhenItClearsASecret(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	ctx := context.Background()
+	old := c.srv.Settings.Get()
+	old.Notifications.Ntfy.Token = "v2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" // does not open
+	id := c.srv.Audit.Record(ctx, "admin", "settings.notifications", "settings:notifications", "x", audit.NewUndo("settings.restore", old))
+	if resp, out := c.do("POST", fmt.Sprintf("/api/v1/audit/%d/undo", id), nil, true); resp.StatusCode != 204 {
+		t.Fatalf("undo: %d %v", resp.StatusCode, out)
+	}
+	var kept, cleared int
+	c.srv.Store.DB.QueryRow(`SELECT count(*) FROM audit WHERE action='undo.secrets_kept'`).Scan(&kept)
+	c.srv.Store.DB.QueryRow(`SELECT count(*) FROM audit WHERE action='undo.secrets_cleared'`).Scan(&cleared)
+	if kept != 0 || cleared != 1 {
+		t.Fatalf("kept %d, cleared %d", kept, cleared)
+	}
+}

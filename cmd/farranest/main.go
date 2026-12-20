@@ -225,6 +225,9 @@ func serve() error {
 	if err := resealSecrets(ctx, st, box, set, cfg.Demo, log); err != nil {
 		return err
 	}
+	if err := warnAmbiguousActors(ctx, st.DB, log); err != nil {
+		return err
+	}
 	// The AI agents' profiles: their prompts and connections (page "Agentes").
 	prof := &perfiles.Store{DB: st.DB, Lang: func() string { return set.Get().General.Lang() }}
 	if err := prof.Load(ctx); err != nil {

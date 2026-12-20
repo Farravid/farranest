@@ -45,9 +45,16 @@ func (c *Config) validateRequest() error {
 	if len(c.Headers) > maxHeaders {
 		return errors.New("invalid_header")
 	}
-	for _, h := range c.Headers {
+	for i, h := range c.Headers {
 		if !httpguts.ValidHeaderFieldName(h.Name) || (!h.Secret && !httpguts.ValidHeaderFieldValue(h.Value)) || (h.Secret && h.Value == "") {
 			return errors.New("invalid_header")
+		}
+		// Requests send only the last of a repeated name, and keeping a
+		// secret on save or undo matches by name: one name, one header.
+		for _, p := range c.Headers[:i] {
+			if strings.EqualFold(p.Name, h.Name) {
+				return errors.New("invalid_header")
+			}
 		}
 	}
 	switch c.Auth {

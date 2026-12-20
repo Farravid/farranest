@@ -56,6 +56,8 @@ func (s *Server) secureRequest(r *http.Request) bool {
 
 const maxUsername = auth.MaxUsername
 
+const usernameRule = "A username cannot contain a comma, end with “)”, be “system” or start with “key:” or “agent:”"
+
 func (s *Server) setupAdmin(w http.ResponseWriter, r *http.Request) {
 	var body struct{ Username, Password, Language string }
 	if !decode(w, r, &body) {
@@ -64,6 +66,10 @@ func (s *Server) setupAdmin(w http.ResponseWriter, r *http.Request) {
 	body.Username = strings.TrimSpace(body.Username)
 	if body.Username == "" || len(body.Username) > maxUsername {
 		writeErr(w, 400, "invalid_username", "Enter a username")
+		return
+	}
+	if !auth.ActorSafeName(body.Username) {
+		writeErr(w, 400, "invalid_username", usernameRule)
 		return
 	}
 	u, err := s.Auth.CreateFirstAdmin(r.Context(), body.Username, body.Password, body.Language)
@@ -314,6 +320,10 @@ func (s *Server) usersCreate(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	if name := strings.TrimSpace(body.Username); name == "" || len(name) > maxUsername {
 		writeErr(w, 400, "invalid_username", "Enter a username of up to 64 characters")
+		return
+	}
+	if !auth.ActorSafeName(strings.TrimSpace(body.Username)) {
+		writeErr(w, 400, "invalid_username", usernameRule)
 		return
 	}
 	u, err := s.Auth.CreateUser(r.Context(), strings.TrimSpace(body.Username), body.Password, body.Role, body.Scopes, body.AllowRestartWithDestructive)

@@ -954,9 +954,9 @@ func (e *Engine) Snapshot(id int64) (Config, string, bool) {
 // Restore brings a monitor back to a snapshot (undo of an update or delete).
 // Restore puts back a monitor saved for undo. A saved secret that no longer
 // opens (sealed by an older key or format) gives way to the current one, and
-// kept names them so the caller can tell the person; credentials in the
+// kept and cleared name them so the caller can tell the person; credentials in the
 // saved target move to sealed basic auth, as on any save.
-func (e *Engine) Restore(ctx context.Context, cfg Config, token string) (kept []string, err error) {
+func (e *Engine) Restore(ctx context.Context, cfg Config, token string) (kept, cleared []string, err error) {
 	e.mu.Lock()
 	st := NewState()
 	var cur *Config
@@ -971,34 +971,40 @@ func (e *Engine) Restore(ctx context.Context, cfg Config, token string) (kept []
 		}
 	}
 	e.mu.Unlock()
-	kept = e.keepOpenable(&cfg, cur)
+	kept, cleared = e.keepOpenable(&cfg, cur)
 	before := cfg.AuthSecret
 	cfg.liftURLCredentials()
 	if cfg.AuthSecret != before {
 		if e.Seal == nil {
-			return kept, errors.New("secrets_unavailable")
+			return kept, cleared, errors.New("secrets_unavailable")
 		}
 		if cfg.AuthSecret, err = e.Seal(FieldAuthSecret, cfg.AuthSecret); err != nil {
-			return kept, err
+			return kept, cleared, err
 		}
 	}
 	_, err = e.insert(ctx, cfg, token, st)
-	return kept, err
+	return kept, cleared, err
 }
 
 // keepOpenable replaces each secret of cfg that Reveal cannot open with the
-// current monitor's (cur, may be nil), or blanks it.
-func (e *Engine) keepOpenable(cfg *Config, cur *Config) []string {
+// current monitor's (cur, may be nil), or blanks it when there is none.
+func (e *Engine) keepOpenable(cfg *Config, cur *Config) (kept, cleared []string) {
 	if e.Reveal == nil {
-		return nil
+		return nil, nil
 	}
-	var kept []string
+	note := func(v, name string) {
+		if v == "" {
+			cleared = append(cleared, name)
+		} else {
+			kept = append(kept, name)
+		}
+	}
 	if cfg.AuthSecret != "" && e.Reveal(FieldAuthSecret, cfg.AuthSecret) == "" {
 		cfg.AuthSecret = ""
 		if cur != nil && cur.Auth == cfg.Auth {
 			cfg.AuthSecret = cur.AuthSecret
 		}
-		kept = append(kept, "auth")
+		note(cfg.AuthSecret, "auth")
 	}
 	for i := range cfg.Headers {
 		h := &cfg.Headers[i]
@@ -1009,13 +1015,13 @@ func (e *Engine) keepOpenable(cfg *Config, cur *Config) []string {
 		if cur != nil {
 			for _, p := range cur.Headers {
 				if p.Secret && strings.EqualFold(p.Name, h.Name) {
-					h.Value = p.Value
+					h.Value = p.Value // the last one, as requests send
 				}
 			}
 		}
-		kept = append(kept, "header "+h.Name)
+		note(h.Value, "header "+h.Name)
 	}
-	return kept
+	return kept, cleared
 }
 
 func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {

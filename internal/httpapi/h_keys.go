@@ -36,7 +36,7 @@ func (s *Server) keysCreate(w http.ResponseWriter, r *http.Request, c *req) {
 	k, token, err := s.Auth.CreateKey(r.Context(), body.Name, body.Scopes, body.AllowRestartWithDestructive, body.ExpiresAt, c.actor())
 	switch {
 	case errors.Is(err, auth.ErrKeyName):
-		writeErr(w, 400, "invalid_name", "Give the key a name (for example, hermes)")
+		writeErr(w, 400, "invalid_name", "Give the key a name, without commas (for example, hermes)")
 		return
 	case errors.Is(err, auth.ErrKeyTaken):
 		writeErr(w, 409, "name_taken", "A key with that name already exists")

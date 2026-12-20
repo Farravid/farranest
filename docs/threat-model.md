@@ -615,8 +615,9 @@ an optional container. Without a model the hub lays them out by rules.
   overwriting them. Undoing is only for a person with a session, and so is undoing "machine
   added" in Review, which deletes the machine's tasks and repositories.
 - Snapshots keep secrets sealed. The secrets migration and a key change
-  reseal them too, and an undo whose secret no longer opens keeps the current
-  value and records `undo.secrets_kept`. A restored check moves credentials
+  reseal them too. An undo whose secret no longer opens keeps the current
+  value of that same entry and records `undo.secrets_kept`, or leaves it empty
+  and records `undo.secrets_cleared` when no current entry surely matches. A restored check moves credentials
   in its URL to sealed basic auth, as when it is saved.
 - Deleting a check is a soft delete for 30 days, so
   undoing it also recovers its history.

@@ -10,6 +10,7 @@ import (
 	"math"
 	"net"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -341,17 +342,22 @@ func planRequest(m *Monitor, cfg *uptime.Config, note func(code, value string)) 
 			names = append(names, n)
 		}
 		sort.Strings(names)
-		var secret []string
 		for _, n := range names {
 			v, ok := hs[n].(string)
 			if !ok {
 				v = fmt.Sprint(hs[n])
 			}
 			hd := uptime.HTTPHeader{Name: strings.TrimSpace(n), Value: v, Secret: secretHeader.MatchString(n)}
+			// Farranest takes each name once: of a repeat in another case,
+			// the last one stays.
+			cfg.Headers = slices.DeleteFunc(cfg.Headers, func(p uptime.HTTPHeader) bool { return strings.EqualFold(p.Name, hd.Name) })
+			cfg.Headers = append(cfg.Headers, hd)
+		}
+		var secret []string
+		for _, hd := range cfg.Headers {
 			if hd.Secret {
 				secret = append(secret, hd.Name)
 			}
-			cfg.Headers = append(cfg.Headers, hd)
 		}
 		if len(secret) > 0 {
 			note("headers_secret", strings.Join(secret, ", "))
