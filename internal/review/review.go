@@ -178,8 +178,9 @@ func (s *Store) Get(ctx context.Context, id int64) (Item, *Action, error) {
 }
 
 // AlreadyDecided is what a handler returns when the thing was decided
-// elsewhere meanwhile: the item closes with that decision, not this one.
-type AlreadyDecided struct{ State string }
+// elsewhere meanwhile (By, as State): the item closes with that decision, not
+// this one, and Decide answers ErrDecided.
+type AlreadyDecided struct{ State, By string }
 
 func (e AlreadyDecided) Error() string { return "already decided: " + e.State }
 
@@ -256,7 +257,15 @@ func (s *Store) Decide(ctx context.Context, id int64, verb, actor string) (Item,
 				s.DB.ExecContext(bg, `UPDATE review_items SET decided_at=NULL, decided_by=NULL `+ours, id, now.UnixMilli(), actor)
 				return it, err
 			}
-			state = other.State
+			res, err := s.DB.ExecContext(bg, `UPDATE review_items SET state=?, decided_by=? `+ours, other.State, other.By, id, now.UnixMilli(), actor)
+			if err != nil {
+				return it, err
+			}
+			if n, _ := res.RowsAffected(); n == 1 {
+				s.Hub.Publish("review", map[string]any{"id": id, "state": other.State})
+			}
+			cur, _, _ := s.Get(bg, id)
+			return cur, ErrDecided
 		}
 		res, err := s.DB.ExecContext(bg, `UPDATE review_items SET state=? `+ours, state, id, now.UnixMilli(), actor)
 		if err != nil {

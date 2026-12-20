@@ -617,12 +617,17 @@ func TestReviewRejectAfterNtfyApprovedKeepsApproved(t *testing.T) {
 	c.srv.Store.DB.QueryRow(`SELECT review_id FROM approvals WHERE id=?`, apID).Scan(&rid)
 	// ntfy won: the approval is decided, its item is still open (it was claimed).
 	c.srv.Store.DB.Exec(`UPDATE approvals SET status='approved', decided_by='ntfy' WHERE id=?`, apID)
-	if resp, _ := c.do("POST", fmt.Sprintf("/api/v1/review/%d/reject", rid), nil, true); resp.StatusCode != 200 {
-		t.Fatalf("reject: %d", resp.StatusCode)
+	if resp, _ := c.do("POST", fmt.Sprintf("/api/v1/review/%d/reject", rid), nil, true); resp.StatusCode != 409 {
+		t.Fatalf("reject of a decided approval: %d", resp.StatusCode)
 	}
-	var state string
-	c.srv.Store.DB.QueryRow(`SELECT state FROM review_items WHERE id=?`, rid).Scan(&state)
-	if state != "approved" {
-		t.Fatalf("review item closed as %s", state)
+	var state, by string
+	c.srv.Store.DB.QueryRow(`SELECT state, decided_by FROM review_items WHERE id=?`, rid).Scan(&state, &by)
+	if state != "approved" || by != "ntfy" {
+		t.Fatalf("review item closed as %s by %s", state, by)
+	}
+	var n int
+	c.srv.Store.DB.QueryRow(`SELECT count(*) FROM audit WHERE action='review.reject'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("the web's losing reject was audited as a decision")
 	}
 }

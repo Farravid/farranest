@@ -1085,6 +1085,11 @@ func (m *Manager) syncReview(ctx context.Context, it *Item) {
 	if m.Review == nil {
 		return
 	}
+	// Any other open «Update?» of this container is stale: one decided while
+	// a newer tag came, then reopened by a failed handler or a restart.
+	defer m.DB.ExecContext(ctx, `UPDATE review_items SET state='acked', decided_at=?, decided_by='system'
+		WHERE kind='approval' AND resource='update' AND resource_id=? AND state='open' AND NOT `+review.Claimed+`
+		AND id IS NOT (SELECT review_id FROM update_policies WHERE container_id=?)`, m.now().UnixMilli(), it.ContainerID, it.ContainerID)
 	var rid sql.NullInt64
 	var rtag string
 	m.DB.QueryRowContext(ctx, `SELECT review_id, review_tag FROM update_policies WHERE container_id=?`, it.ContainerID).Scan(&rid, &rtag)

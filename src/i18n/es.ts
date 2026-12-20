@@ -1008,6 +1008,7 @@ export const es = {
   'review.remove': "Quitar",
   'review.removed': "«{name}» quitado; no volverá a añadirse",
   'review.approved': "«{name}» aprobado",
+  'review.alreadyDecided': '«{name}» ya se decidió en otro sitio',
   'review.deciding': 'En curso: lo decidió {who}',
   'review.approvals': "Necesita tu aprobación",
   'review.res.pilot': "Piloto",

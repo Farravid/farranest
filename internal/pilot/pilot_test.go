@@ -676,6 +676,9 @@ func TestApprovedActionThatFailsClosesItsItem(t *testing.T) {
 	if a, _ := w.p.get(ctx, d.ID); a.State != "failed" {
 		t.Fatalf("action: %s", a.State)
 	}
+	if n := w.notified[len(w.notified)-1]; n.Kind != "pilot.failed" || !strings.Contains(n.Message, "Approved by sam") {
+		t.Fatalf("whoever approved is not told it failed: %+v", n)
+	}
 }
 
 // The hub died after the action ran (verifying) or was rejected, before the
@@ -725,6 +728,36 @@ func TestAutomaticActionInterruptedByARestart(t *testing.T) {
 	w.p.Done(ctx, d.ID, nil)
 	if a, _ := w.p.get(ctx, d.ID); a.State == "failed" {
 		t.Fatal("the flow's own outcome was ignored")
+	}
+}
+
+// An action whose flow is still going (an update waiting for its PR to be
+// merged) is not taken for interrupted at start, nor audited or notified.
+func TestRestartLeavesActionsWhoseFlowIsAlive(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	d := w.p.Decide(ctx, req("pr1"))
+	gone := w.p.Decide(ctx, req("gone1"))
+	w.p.Running = func(_ context.Context, id int64) bool { return id == d.ID }
+	n := len(w.notified)
+	w.p.recoverInterrupted(ctx)
+	if a, _ := w.p.get(ctx, d.ID); a.State != "applying" {
+		t.Fatalf("a live flow's action became %s", a.State)
+	}
+	if a, _ := w.p.get(ctx, gone.ID); a.State != "failed" {
+		t.Fatalf("an interrupted one stays %s", a.State)
+	}
+	if len(w.notified) != n+1 || w.notified[n].Kind != "pilot.failed" {
+		t.Fatalf("notices: %+v", w.notified[n:])
+	}
+	var audits int
+	w.p.DB.QueryRow(`SELECT count(*) FROM audit WHERE summary LIKE '%restarted while applying%'`).Scan(&audits)
+	// Again: nothing new was interrupted, nothing new is audited.
+	w.p.recoverInterrupted(ctx)
+	var again int
+	w.p.DB.QueryRow(`SELECT count(*) FROM audit WHERE summary LIKE '%restarted while applying%'`).Scan(&again)
+	if audits != 1 || again != 1 || len(w.notified) != n+1 {
+		t.Fatalf("audits %d then %d, notices %d", audits, again, len(w.notified)-n)
 	}
 }
 

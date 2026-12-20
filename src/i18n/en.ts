@@ -1010,6 +1010,7 @@ export const en: Record<keyof typeof es, string> = {
   'review.remove': "Remove",
   'review.removed': "“{name}” removed; it won’t be added again",
   'review.approved': "“{name}” approved",
+  'review.alreadyDecided': '“{name}” was already decided elsewhere',
   'review.deciding': 'In progress: decided by {who}',
   'review.approvals': "Needs your approval",
   'review.res.pilot': "Pilot",

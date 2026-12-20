@@ -39,10 +39,13 @@ type Pilot struct {
 	Settings func() settings.Pilot
 	// Update changes the pilot's settings (people only, from the web) and
 	// returns the previous configuration for the audit's undo.
-	Update   func(ctx context.Context, fn func(*settings.Pilot) error) (prev any, err error)
-	Review   *review.Store
-	Audit    *audit.Log
-	Notify   func(notify.Notification)
+	Update func(ctx context.Context, fn func(*settings.Pilot) error) (prev any, err error)
+	Review *review.Store
+	Audit  *audit.Log
+	Notify func(notify.Notification)
+	// Running says whether the flow that owns an applying action is still
+	// going (an update run waiting for its PR): recovery leaves it alone.
+	Running  func(ctx context.Context, actionID int64) bool
 	Publish  func(typ string, data any)
 	Log      *slog.Logger
 	Now      func() time.Time
@@ -270,9 +273,20 @@ func (p *Pilot) recoverInterrupted(ctx context.Context) {
 	}
 	rows.Close()
 	for _, id := range stuck {
-		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='failed', verified_at=?, result=? WHERE id=? AND state='applying'`, p.now().UnixMilli(), interrupted, id)
+		if p.Running != nil && p.Running(ctx, id) {
+			continue
+		}
+		res, err := p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='failed', verified_at=?, result=? WHERE id=? AND state='applying'`, p.now().UnixMilli(), interrupted, id)
+		if err != nil {
+			continue
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			continue
+		}
 		if a, ok := p.get(ctx, id); ok {
 			p.auditReason(ctx, a, "failed: "+interrupted, false)
+			p.notify(notify.Notification{Kind: "pilot.failed", Title: "The pilot did not finish it",
+				Message: fmt.Sprintf("%s. %s", a.Title, interrupted), Severity: notify.SeverityWarning, Tags: []string{"warning"}})
 		}
 		p.publish(map[string]any{"id": id})
 	}
@@ -523,7 +537,9 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 	// audit log. Returned, it would reopen the review item, which then could
 	// only be rejected, on an action that was tried.
 	if err := p.run(ctx, id); err != nil {
-		p.log().Info("pilot: approved action failed", "id", id, "err", err)
+		// Whoever approved got «approved»: the failure reaches them here.
+		p.notify(notify.Notification{Kind: "pilot.failed", Title: "The pilot could not apply it",
+			Message: fmt.Sprintf("%s. Approved by %s, but it failed: %s", a.Title, orSomeone(by), err), Severity: notify.SeverityWarning, Tags: []string{"warning"}})
 	}
 	return nil
 }

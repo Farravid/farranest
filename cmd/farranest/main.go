@@ -467,6 +467,7 @@ func serve() error {
 	pl := newPilot(ctx, pilotDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, disp: disp, homelab: hl, log: log})
 	srv.Pilot = pl
 	upds.Gate = pl
+	pl.Running = upds.PilotRunActive
 	vig := newVigilante(st, srv, agents, prof, mcpSrv, pl, fl, hub, log)
 	fixDocker := disc.After
 	disc.After = func(ctx context.Context) {

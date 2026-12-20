@@ -1426,6 +1426,18 @@ func (m *Manager) gitops() upd.GitOps {
 }
 
 // resumeRuns finishes what a restart interrupted.
+// PilotRunActive says whether a run started for the pilot's action id is
+// still going (a PR waiting to be merged, a run that resumes after a
+// restart): the pilot leaves that action applying.
+func (m *Manager) PilotRunActive(ctx context.Context, pilotID int64) bool {
+	for _, r := range m.queryRuns(ctx, `WHERE state NOT IN ('succeeded','failed','reverted','revert_failed')`) {
+		if r.PilotID == pilotID {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Manager) resumeRuns(ctx context.Context) {
 	for _, r := range m.queryRuns(ctx, `WHERE state NOT IN ('succeeded','failed','reverted','revert_failed','awaiting_approval') ORDER BY id`) {
 		m.enqueue(r.ID)
