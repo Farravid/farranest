@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"os"
 	"strconv"
@@ -89,6 +90,16 @@ func (r row) i(k string) int64 {
 		return n
 	}
 	return 0
+}
+
+// n reads an int field. A value outside 32 bits (a corrupt or hand-edited
+// database) reads as 0 rather than wrapping where int is 32 bits.
+func (r row) n(k string) int {
+	v := r.i(k)
+	if v > math.MaxInt32 || v < math.MinInt32 {
+		return 0
+	}
+	return int(v)
 }
 
 func (r row) f(k string) float64 {
@@ -232,13 +243,13 @@ func (r *reader) kuma() (*Kuma, error) {
 		id := m.i("id")
 		mon := Monitor{
 			ID: id, Name: m.s("name"), Type: m.s("type"), Active: m.b("active"), Parent: m.i("parent"),
-			Interval: int(m.i("interval")), RetryInterval: int(m.i("retry_interval")), MaxRetries: int(m.i("maxretries")), Timeout: m.f("timeout"),
+			Interval: m.n("interval"), RetryInterval: m.n("retry_interval"), MaxRetries: m.n("maxretries"), Timeout: m.f("timeout"),
 			UpsideDown: m.b("upside_down"), URL: m.s("url"), Method: m.s("method"), Body: m.s("body"), Headers: m.s("headers"),
 			AuthMethod: m.s("auth_method"), BasicAuthUser: m.s("basic_auth_user"), BasicAuthPass: m.s("basic_auth_pass"), BearerToken: m.s("bearer_token"), BodyEncoding: m.s("http_body_encoding"), TLSCert: m.s("tls_cert"), ProxyID: m.i("proxy_id"),
 			AcceptedStatus: m.s("accepted_statuscodes_json"), IgnoreTLS: m.b("ignore_tls"),
 			Keyword: m.s("keyword"), InvertKeyword: m.b("invert_keyword"),
 			JSONPath: m.s("json_path"), JSONOperator: m.s("json_path_operator"), ExpectedValue: m.s("expected_value"),
-			Hostname: m.s("hostname"), Port: int(m.i("port")), DNSType: m.s("dns_resolve_type"), DNSServer: m.s("dns_resolve_server"),
+			Hostname: m.s("hostname"), Port: m.n("port"), DNSType: m.s("dns_resolve_type"), DNSServer: m.s("dns_resolve_server"),
 			DockerContainer: m.s("docker_container"), PushToken: m.s("push_token"),
 			Tags: tags[id], NotificationIDs: links[id],
 		}
@@ -276,7 +287,7 @@ func (r *reader) kuma() (*Kuma, error) {
 		k.Maintenance = append(k.Maintenance, Maintenance{
 			ID: m.i("id"), Title: m.s("title"), Strategy: m.s("strategy"), Active: m.b("active"),
 			StartDate: m.s("start_date"), EndDate: m.s("end_date"), StartTime: m.s("start_time"), EndTime: m.s("end_time"),
-			Weekdays: wd, IntervalDay: int(m.i("interval_day")), Timezone: m.s("timezone"), MonitorIDs: mms[m.i("id")],
+			Weekdays: wd, IntervalDay: m.n("interval_day"), Timezone: m.s("timezone"), MonitorIDs: mms[m.i("id")],
 		})
 	}
 	return k, nil
