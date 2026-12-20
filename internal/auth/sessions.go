@@ -124,6 +124,9 @@ var ErrSetupDone = errors.New("setup_done")
 
 // CreateFirstAdmin creates the administrator only while no user exists.
 func (m *Manager) CreateFirstAdmin(ctx context.Context, username, password, lang string) (*User, error) {
+	if !ActorSafeName(username) {
+		return nil, ErrUsername
+	}
 	if err := CheckPasswordPolicy(password, username); err != nil {
 		return nil, err
 	}
@@ -160,6 +163,9 @@ func (m *Manager) CreateFirstAdmin(ctx context.Context, username, password, lang
 // CreateUser adds a user (admin action). Password may be empty for OIDC/proxy users.
 // scopes nil applies the role preset; an explicit list is validated with NormalizeScopes.
 func (m *Manager) CreateUser(ctx context.Context, username, password, role string, scopes []string, allowBoth bool) (*User, error) {
+	if !ActorSafeName(username) {
+		return nil, ErrUsername
+	}
 	if scopes == nil {
 		if role != "admin" && role != "viewer" {
 			return nil, errors.New("invalid_role")
@@ -481,11 +487,22 @@ func (m *Manager) UpdatePrefs(ctx context.Context, userID int64, lang, theme *st
 // MaxUsername is the longest user name, local or external, in bytes.
 const MaxUsername = 64
 
+// ErrUsername: the name could pass for another kind of actor in the audit
+// log and in the checks that compare actors ("key:x, approved by y").
+var ErrUsername = errors.New("invalid_username")
+
+// ActorSafeName says whether a user name cannot be read as another actor:
+// no comma, not "system", and no "key:" or "agent:" prefix.
+func ActorSafeName(name string) bool {
+	l := strings.ToLower(name)
+	return !strings.Contains(name, ",") && l != "system" && !strings.HasPrefix(l, "key:") && !strings.HasPrefix(l, "agent:")
+}
+
 // ValidExternalName accepts a name from the IdP or the trusted header: it
 // becomes a user name and lands in the audit log and the UI, so it has the
 // length of a local one and no control or invisible formatting characters.
 func ValidExternalName(name string) bool {
-	if name == "" || len(name) > MaxUsername || !utf8.ValidString(name) || strings.TrimSpace(name) != name {
+	if name == "" || len(name) > MaxUsername || !utf8.ValidString(name) || strings.TrimSpace(name) != name || !ActorSafeName(name) {
 		return false
 	}
 	for _, r := range name {

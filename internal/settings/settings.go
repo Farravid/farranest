@@ -639,7 +639,7 @@ func ResealAll(box *secrets.Box, a *All) (changed bool, unreadable int) {
 // the current value of every sealed field whose saved value no longer opens
 // (it came from an older key or format): a token that looks set but sends
 // nothing is worse than the one in use. It returns those fields.
-func (s *Service) KeepUnreadable(next *All) []string {
+func (s *Service) KeepUnreadable(next *All) (kept, cleared []string) {
 	cur := s.Get()
 	// An entry matches only if it is the one entry with that field and
 	// identity (two identical ones get nothing): never another's secret.
@@ -652,7 +652,6 @@ func (s *Service) KeepUnreadable(next *All) []string {
 			now[k] = ""
 		}
 	}
-	var kept []string
 	for _, r := range sealed(next) {
 		if *r.v == "" {
 			continue
@@ -660,10 +659,13 @@ func (s *Service) KeepUnreadable(next *All) []string {
 		if _, err := s.Box.Open(r.field, *r.v); err == nil {
 			continue
 		}
-		*r.v = now[r.field+"|"+r.item]
-		kept = append(kept, r.field)
+		if *r.v = now[r.field+"|"+r.item]; *r.v == "" {
+			cleared = append(cleared, r.field)
+		} else {
+			kept = append(kept, r.field)
+		}
 	}
-	return kept
+	return kept, cleared
 }
 
 // ResealLegacy rewrites, as the current format and key, every sealed setting

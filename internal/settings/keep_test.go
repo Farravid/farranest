@@ -38,7 +38,10 @@ func TestKeepUnreadableMatchesTheSameEntry(t *testing.T) {
 	next := s.Get()
 	next.Updates.Registries = []RegistryCred{{Host: "registry.example.com", Username: "sam", Password: "v2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}
 	next.Discovery.Proxies = []ProxyConf{{Kind: "npm", Endpoint: "http://npm.home.arpa", User: "u", Secret: "v2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}
-	s.KeepUnreadable(&next)
+	kept, cleared := s.KeepUnreadable(&next)
+	if len(kept) != 1 || len(cleared) != 1 || cleared[0] != FieldProxySecret {
+		t.Fatalf("kept %v, cleared %v", kept, cleared)
+	}
 	if v, _ := box.Open(FieldRegistryPassword, next.Updates.Registries[0].Password); v != "pw-sam" {
 		t.Fatalf("registry sam got %q", v)
 	}

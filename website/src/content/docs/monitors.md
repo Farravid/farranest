@@ -23,7 +23,7 @@ A monitor checks one thing on a schedule. Create one in *Monitors → New monito
 By default an HTTP monitor sends a plain `GET`. In the monitor's *Request* section you can change:
 
 - **Method**: GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS. Redirects are followed as browsers do (a `POST` answered with 301 or 302 continues as `GET`).
-- **Headers**: any name and value. A header named `Host` sets the virtual host to ask for, which is useful to check one site behind a reverse proxy by its IP address.
+- **Headers**: any name and value, each name once (names are not case sensitive). A header named `Host` sets the virtual host to ask for, which is useful to check one site behind a reverse proxy by its IP address.
 - **Body**: up to 64 KB, for methods other than GET and HEAD. GET and HEAD never send one, and switching to them clears it. A body that is valid JSON goes with `Content-Type: application/json` unless you add your own `Content-Type` header.
 - **Authentication**: basic (user and password) or a bearer token.
 

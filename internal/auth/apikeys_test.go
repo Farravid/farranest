@@ -33,3 +33,21 @@ func TestKeyNameWithoutComma(t *testing.T) {
 		t.Fatalf("comma in name: %v", err)
 	}
 }
+
+// A user name that reads as another actor ("key:a", a comma) could take a
+// key's runbook run or pass for it in the audit log.
+func TestUsernameCannotPassForAnotherActor(t *testing.T) {
+	m := newTestManager(t)
+	ctx := context.Background()
+	for _, n := range []string{"key:hermes", "KEY:hermes", "agent:vm", "system", "a, approved by admin"} {
+		if _, err := m.CreateUser(ctx, n, "", "viewer", nil, false); err != ErrUsername {
+			t.Errorf("%q: %v", n, err)
+		}
+		if ValidExternalName(n) {
+			t.Errorf("%q accepted from the IdP", n)
+		}
+	}
+	if _, err := m.CreateUser(ctx, "alex", "", "viewer", nil, false); err != nil {
+		t.Fatal(err)
+	}
+}
