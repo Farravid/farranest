@@ -79,6 +79,20 @@ if ! $COMPOSE logs farranest 2>&1 | grep -q "farranest-scanner connected"; then
 fi
 echo "scanner connected"
 
+# The prune proxy runs deploy/socket-proxy/prune.cfg: a prune goes through,
+# and the proxy self-check, which tries to tag an image, finds it refused.
+local_id=$(curl -fsS -b "$JAR" "$API/machines" | jq -r '.[] | select(.local) | .id')
+curl -fsS -b "$JAR" -H "X-Farranest-CSRF: $csrf" -H 'Content-Type: application/json' \
+  -d '{"what":"builder"}' "$API/machines/$local_id/docker/prune" >/dev/null
+mon=$(curl -fsS -b "$JAR" "$API/monitors" | jq -r '.[] | select(.type == "proxies") | .id')
+hb=$(curl -fsS -b "$JAR" -H "X-Farranest-CSRF: $csrf" -X POST "$API/monitors/$mon/check")
+if [ "$(printf "%s\n" "$hb" | jq -r .status)" != up ]; then
+  echo "Docker proxy self-check: $hb" >&2
+  $COMPOSE logs socket-proxy-prune | tail -20 >&2
+  exit 1
+fi
+echo "prune proxy prunes and refuses the rest"
+
 if [ "$PROXY" != none ]; then
   export API JAR CSRF="$csrf"
   if ! ".github/e2e/proxy/$PROXY.sh" check; then

@@ -29,6 +29,9 @@ const ghost = "farranest-probe-no-existe"
 type probe struct {
 	method, path, body string
 	route              string // what the message shows; {id} stands for a real container id
+	// mustDeny: the proxy has to refuse it (403); getting through means the
+	// proxy allows more than Farranest needs.
+	mustDeny bool
 }
 
 type proxy struct {
@@ -53,11 +56,13 @@ func proxies(e Endpoints) []proxy {
 			post("/containers/" + ghost + "/stop"),
 			post("/containers/" + ghost + "/restart"),
 		}},
-		// Pruning itself changes things, so it is not probed. Tagging a missing
-		// image is gated by the same proxy rule (IMAGES + POST) and changes
-		// nothing. /build/prune has no such harmless twin and is not covered.
+		// An image prune limited to a label no image has removes nothing.
+		// /build/prune has no such harmless form and is not probed. Tagging
+		// must be denied: a proxy that allows it (tecnativa's IMAGES=1) can
+		// replace any image.
 		{label: "prune", get: e.Prune, probes: []probe{
-			{method: "POST", path: "/images/" + ghost + "/tag?repo=" + ghost, route: "POST /images/{name}/tag"},
+			{method: "POST", path: "/images/prune?filters=" + url.QueryEscape(`{"label":["`+ghost+`"]}`), route: "POST /images/prune"},
+			{method: "POST", path: "/images/" + ghost + "/tag?repo=" + ghost, route: "POST /images/{name}/tag", mustDeny: true},
 		}},
 		{label: "updater", get: e.Updater, probes: []probe{
 			{method: "GET", path: "/containers/json?limit=1", route: "GET /containers/json"},
@@ -77,6 +82,7 @@ func proxies(e Endpoints) []proxy {
 // proxy that is down is the container monitor's business, not a denial.
 type Result struct {
 	Denied      []string // one sentence per proxy that refused something
+	Open        []string // one sentence per proxy that allowed what it must refuse
 	Unreachable []string
 }
 
@@ -90,7 +96,7 @@ func Run(ctx context.Context, e Endpoints) Result {
 		if base == "" {
 			continue
 		}
-		var denied []string
+		var denied, open []string
 		down := false
 		id := ""
 		for _, pr := range p.probes {
@@ -106,7 +112,10 @@ func Run(ctx context.Context, e Endpoints) Result {
 				down = true
 				break
 			}
-			if code == http.StatusForbidden {
+			switch {
+			case pr.mustDeny && code != http.StatusForbidden:
+				open = append(open, pr.route)
+			case !pr.mustDeny && code == http.StatusForbidden:
 				denied = append(denied, pr.route)
 			}
 			if pr.path == "/containers/json?limit=1" && id == "" && code == http.StatusOK {
@@ -115,6 +124,9 @@ func Run(ctx context.Context, e Endpoints) Result {
 					id = list[0].ID
 				}
 			}
+		}
+		if len(open) > 0 {
+			r.Open = append(r.Open, fmt.Sprintf("The %s proxy allows %s, which can replace images run with the Docker socket: give it the restricted config of the current docker-compose.yml (deploy/socket-proxy/prune.cfg)", p.label, strings.Join(open, ", ")))
 		}
 		if len(denied) > 0 {
 			r.Denied = append(r.Denied, fmt.Sprintf("The %s proxy denies %s (403): check its ALLOW_* / CONTAINERS variables in the compose", p.label, strings.Join(denied, ", ")))
@@ -130,7 +142,9 @@ func Observe(ctx context.Context, e Endpoints) uptime.Observation {
 	r := Run(ctx, e)
 	switch {
 	case len(r.Denied) > 0:
-		return uptime.Observation{Outcome: uptime.OutcomeFail, Kind: "proxy_denied", Message: strings.Join(r.Denied, " · ")}
+		return uptime.Observation{Outcome: uptime.OutcomeFail, Kind: "proxy_denied", Message: strings.Join(append(r.Denied, r.Open...), " · ")}
+	case len(r.Open) > 0:
+		return uptime.Observation{Outcome: uptime.OutcomeFail, Kind: "proxy_open", Message: strings.Join(r.Open, " · ")}
 	case len(r.Unreachable) > 0:
 		return uptime.Observation{Outcome: uptime.OutcomeInconclusive, Message: fmt.Sprintf("The %s proxy does not respond: could not check", strings.Join(r.Unreachable, ", "))}
 	}

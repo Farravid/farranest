@@ -91,3 +91,25 @@ func TestNothingConfigured(t *testing.T) {
 		t.Fatal("a unix socket has no proxy to probe")
 	}
 }
+
+func pruneEps(u string) Endpoints {
+	return Endpoints{Prune: func() string { return "tcp://" + strings.TrimPrefix(u, "http://") }}
+}
+
+// S13: the prune proxy that only prunes passes; one that also lets an image be
+// tagged (tecnativa's IMAGES=1, the compose before 1.0) fails as too open.
+func TestPruneProxyMustOnlyPrune(t *testing.T) {
+	ok := fakeProxy(t, "POST /images/"+ghost)
+	if o := Observe(context.Background(), pruneEps(ok.URL)); o.Outcome != uptime.OutcomeOK {
+		t.Fatalf("restricted: %v %s", o.Outcome, o.Message)
+	}
+	open := fakeProxy(t)
+	o := Observe(context.Background(), pruneEps(open.URL))
+	if o.Outcome != uptime.OutcomeFail || o.Kind != "proxy_open" || !strings.Contains(o.Message, "POST /images/{name}/tag") {
+		t.Fatalf("too open: %v %s %s", o.Outcome, o.Kind, o.Message)
+	}
+	denied := fakeProxy(t, "POST /images/")
+	if o := Observe(context.Background(), pruneEps(denied.URL)); o.Outcome != uptime.OutcomeFail || o.Kind != "proxy_denied" || !strings.Contains(o.Message, "POST /images/prune") {
+		t.Fatalf("prune denied: %v %s %s", o.Outcome, o.Kind, o.Message)
+	}
+}

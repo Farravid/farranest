@@ -67,7 +67,7 @@ reads a summary and approves only what is irreversible or changes trust.
 | `farranest` (`cmd/farranest`) | None. UID 65532, `read_only`, `cap_drop: ALL`, `no-new-privileges`. Writes only to `/data` and `/tmp`. | Web UI, API, SSE, MCP, check scheduler, notices, discovery, updates, AI agents, autopilot, audit. |
 | `socket-proxy` | Mounts `docker.sock` read-only; filters by verb and path. | The read path to Docker: containers, images, events, info, networks, logs. No `POST`. |
 | `socket-proxy-ops` | Same, `POST` only for start, stop and restart. | Container actions on the hub's host. |
-| `socket-proxy-prune` | `IMAGES`, `BUILD`, `POST`; nothing else. | `docker prune` of images and build cache. Volumes are never pruned. |
+| `socket-proxy-prune` | Own haproxy config (`deploy/socket-proxy/prune.cfg`): `POST /images/prune` and `POST /build/prune`, nothing else. | `docker prune` of images and build cache. Volumes are never pruned. |
 | `socket-proxy-updater` | `CONTAINERS`, `IMAGES`, `NETWORKS`, `POST`. Compose profile `updater`, off by default. | In-place container updates. |
 | `farranest-scanner` (`cmd/farranest-scanner`) | `network_mode: host`, root inside the container with only `NET_RAW`, `read_only`, no Docker, no database. | ARP/ping/mDNS/NetBIOS/reverse-DNS sweeps of the LAN, reported to the hub. |
 | `farranest-agent` (`cmd/farranest-agent`) | Native systemd unit (preferred) or container. Reads `/proc`, `/sys`, D-Bus, the journal; optional Docker group, SMART capabilities, polkit rules for tasks. | Metrics, containers, units, backups, packages, tasks and restic repositories of one machine. Answers a closed set of commands. |
@@ -85,10 +85,12 @@ commands of their agent.
 **Proxy self-check** (`internal/proxycheck`): a system monitor of type
 `proxies` (every 30 min and at startup) probes each configured proxy without
 changing anything (a read `GET`; a `POST` on a name that does not exist, which
-must answer 404, not 403) and alerts with the proxy and route if any answers
-403. A proxy image update that starts refusing a route would otherwise leave
-logs or restarts silently broken. A network error does not count (the
-container monitor covers it). `/build/prune` is not probed.
+must answer 404, not 403; an image prune limited to a label no image has)
+and alerts with the proxy and route if any answers 403. A proxy image update
+that starts refusing a route would otherwise leave logs or restarts silently
+broken. It also alerts (`proxy_open`) when the prune proxy lets an image be
+tagged, which only the pre-1.0 compose allowed. A network error does not
+count (the container monitor covers it). `/build/prune` is not probed.
 
 **Unprivileged ping**: ICMP monitors use `SOCK_DGRAM` ICMP sockets, which
 Docker allows by default through `net.ipv4.ping_group_range`, so the hub does
