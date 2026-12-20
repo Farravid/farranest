@@ -35,8 +35,11 @@ var version = "0.1.0-dev"
 const (
 	maxBody        = 4 << 20
 	maxDiagnostics = 40
-	queueWait      = 2 * time.Minute
-	runTimeout     = 3 * time.Minute
+	// The files of one finalize, inside its own temporary directory. Fixed
+	// names keep request text out of paths and command arguments.
+	baseName   = "diagram"
+	queueWait  = 2 * time.Minute
+	runTimeout = 3 * time.Minute
 )
 
 var (
@@ -177,9 +180,9 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 }
 
 func (s *server) reference(w http.ResponseWriter, r *http.Request) {
-	t := r.URL.Query().Get("type")
-	if _, ok := examples[t]; !ok {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown diagram type %q", t))
+	t, ok := diagramType(r.URL.Query().Get("type"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown diagram type %q", r.URL.Query().Get("type")))
 		return
 	}
 	s.refMu.Lock()
@@ -230,13 +233,32 @@ func (s *server) loadReference(t string) (archify.Reference, error) {
 	return ref, firstErr
 }
 
+// diagramType returns the examples key equal to t, so callers build paths
+// and arguments from this program's own strings rather than the request's.
+func diagramType(t string) (string, bool) {
+	for k := range examples {
+		if k == t {
+			return k, true
+		}
+	}
+	return "", false
+}
+
+// qualityArg is the --quality value for a quality checkRequest accepted.
+func qualityArg(q string) string {
+	if q == "standard" {
+		return "standard"
+	}
+	return "showcase"
+}
+
 // checkRequest validates what the hub sent and returns the IR to write, with
-// meta.output forced to "<name>.html" beside it.
+// meta.output forced to the page name run uses.
 func checkRequest(req *archify.FinalizeRequest) ([]byte, error) {
 	if !nameRe.MatchString(req.Name) {
 		return nil, fmt.Errorf("invalid name %q", req.Name)
 	}
-	if _, ok := examples[req.Type]; !ok {
+	if _, ok := diagramType(req.Type); !ok {
 		return nil, fmt.Errorf("unknown diagram type %q", req.Type)
 	}
 	switch req.Quality {
@@ -249,7 +271,7 @@ func checkRequest(req *archify.FinalizeRequest) ([]byte, error) {
 	if len(req.Story) > 0 && !bytes.HasPrefix(bytes.TrimSpace(req.Story), []byte("{")) {
 		return nil, errors.New("story is not a JSON object")
 	}
-	return setOutput(req.IR, req.Name+".html")
+	return setOutput(req.IR, baseName+".html")
 }
 
 // setOutput rewrites meta.output so archify writes the page into the work
@@ -326,13 +348,17 @@ func (s *server) run(ctx context.Context, req archify.FinalizeRequest, ir []byte
 			return res, err
 		}
 	}
-	irFile := req.Name + "." + req.Type + ".json"
-	html := req.Name + ".html"
+	typ, ok := diagramType(req.Type)
+	if !ok {
+		return res, fmt.Errorf("unknown diagram type %q", req.Type)
+	}
+	irFile := baseName + "." + typ + ".json"
+	html := baseName + ".html"
 	if err := os.WriteFile(filepath.Join(work, irFile), ir, 0o600); err != nil {
 		return res, err
 	}
 
-	out, err := s.archify(ctx, work, "finalize", req.Type, irFile, html, "--quality", req.Quality, "--json")
+	out, err := s.archify(ctx, work, "finalize", typ, irFile, html, "--quality", qualityArg(req.Quality), "--json")
 	if err != nil {
 		return res, fmt.Errorf("finalize: %w", err)
 	}
@@ -354,7 +380,7 @@ func (s *server) run(ctx context.Context, req archify.FinalizeRequest, ir []byte
 		s.captures(ctx, work, html, &res)
 	}
 	if len(req.Story) > 0 {
-		s.stage(ctx, work, req, html, &res)
+		s.stage(ctx, work, req.Story, html, &res)
 	}
 	return res, nil
 }
@@ -393,10 +419,10 @@ func (s *server) captures(ctx context.Context, work, html string, res *archify.F
 	}
 }
 
-func (s *server) stage(ctx context.Context, work string, req archify.FinalizeRequest, html string, res *archify.FinalizeResult) {
-	brief := req.Name + ".story.json"
-	page := req.Name + "-story.html"
-	if err := os.WriteFile(filepath.Join(work, brief), req.Story, 0o600); err != nil {
+func (s *server) stage(ctx context.Context, work string, story json.RawMessage, html string, res *archify.FinalizeResult) {
+	brief := baseName + ".story.json"
+	page := baseName + "-story.html"
+	if err := os.WriteFile(filepath.Join(work, brief), story, 0o600); err != nil {
 		res.StageError = err.Error()
 		return
 	}

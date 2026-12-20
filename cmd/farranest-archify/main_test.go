@@ -112,6 +112,31 @@ func TestCheckRequest(t *testing.T) {
 	}
 }
 
+// The request's name never reaches a path or an archify argument (CodeQL
+// go/path-injection and go/command-injection): the page has a fixed name and
+// type and quality are this program's own strings.
+func TestRequestTextStaysOutOfPaths(t *testing.T) {
+	req := archify.FinalizeRequest{Name: "lan-2", Type: "dataflow", IR: json.RawMessage(`{"meta":{"output":"x.html"}}`)}
+	b, err := checkRequest(&req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(b, []byte(`"output": "diagram.html"`)) {
+		t.Fatalf("output not fixed: %s", b)
+	}
+	if k, ok := diagramType("dataflow"); !ok || k != "dataflow" {
+		t.Fatalf("diagramType %q %v", k, ok)
+	}
+	if _, ok := diagramType("../dataflow"); ok {
+		t.Fatal("unknown type accepted")
+	}
+	for in, want := range map[string]string{"": "showcase", "showcase": "showcase", "standard": "standard"} {
+		if got := qualityArg(in); got != want {
+			t.Errorf("qualityArg(%q) = %q", in, got)
+		}
+	}
+}
+
 func TestSetOutput(t *testing.T) {
 	b, err := setOutput(json.RawMessage(`{"meta":{"title":"Home","output":"../../x.html"},"n":1.50}`), "lan.html")
 	if err != nil {
