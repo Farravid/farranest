@@ -13,6 +13,7 @@ type Limiter struct {
 	Now    func() time.Time
 	mu     sync.Mutex
 	m      map[string]*limitRec
+	known  map[string]time.Time // "user|ip" of good logins, see Remember
 }
 
 type limitRec struct {
@@ -79,4 +80,37 @@ func (l *Limiter) Success(key string) {
 	l.mu.Lock()
 	delete(l.m, key)
 	l.mu.Unlock()
+}
+
+// knownTTL is how long a good login keeps its IP known to the limiter.
+const knownTTL = 30 * 24 * time.Hour
+
+// Remember records a good login ("user|ip"), so that IP is spared the
+// per-user lock (see Manager.Authenticate). Bounded like the failures.
+func (l *Limiter) Remember(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.Now()
+	if l.known == nil {
+		l.known = map[string]time.Time{}
+	}
+	l.known[key] = now
+	if len(l.known) > 10000 {
+		for k, t := range l.known {
+			if now.Sub(t) > knownTTL {
+				delete(l.known, k)
+			}
+		}
+		if len(l.known) > 10000 {
+			clear(l.known)
+			l.known[key] = now
+		}
+	}
+}
+
+func (l *Limiter) Remembered(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t, ok := l.known[key]
+	return ok && l.Now().Sub(t) <= knownTTL
 }

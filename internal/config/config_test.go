@@ -51,3 +51,16 @@ func TestEveryVariableReadsFile(t *testing.T) {
 		t.Fatalf("_FILE ignored: %+v", c)
 	}
 }
+
+// S35: a trusted network wider than /24 is flagged; single IPs and /24 are not.
+func TestConfigWarnsWideTrustedCIDR(t *testing.T) {
+	t.Setenv("FARRANEST_SECRET_KEY", "0123456789abcdef0123456789abcdef")
+	t.Setenv("FARRANEST_TRUSTED_PROXIES", "192.0.2.10, 198.51.100.0/24, 172.30.0.0/16, 2001:db8::/64")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.TrustedProxies) != 4 || len(c.WideTrustedProxies) != 2 || c.WideTrustedProxies[0] != "172.30.0.0/16" || c.WideTrustedProxies[1] != "2001:db8::/64" {
+		t.Fatalf("wide: %v", c.WideTrustedProxies)
+	}
+}

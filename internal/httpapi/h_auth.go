@@ -54,7 +54,7 @@ func (s *Server) secureRequest(r *http.Request) bool {
 	return h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "[::1]"
 }
 
-const maxUsername = 64
+const maxUsername = auth.MaxUsername
 
 func (s *Server) setupAdmin(w http.ResponseWriter, r *http.Request) {
 	var body struct{ Username, Password, Language string }
@@ -94,6 +94,18 @@ func (s *Server) setupComplete(w http.ResponseWriter, r *http.Request, c *req) {
 	w.WriteHeader(204)
 }
 
+// rateLimited answers 429 when err is a password limit, and says so.
+func rateLimited(w http.ResponseWriter, err error) bool {
+	var rl *auth.RateLimitError
+	if !errors.As(err, &rl) {
+		return false
+	}
+	secs := int(rl.RetryAfter.Seconds()) + 1
+	w.Header().Set("Retry-After", strconv.Itoa(secs))
+	writeJSON(w, 429, map[string]any{"error": "rate_limited", "message": "Too many attempts. Wait a bit before trying again.", "retryAfter": secs})
+	return true
+}
+
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !s.setupDone(r.Context()) {
 		writeErr(w, 409, "setup_required", "The admin account has not been created yet")
@@ -111,12 +123,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := s.clientIP(r)
 	u, err := s.Auth.Authenticate(r.Context(), strings.TrimSpace(body.Username), body.Password, body.TOTP, ip)
-	var rl *auth.RateLimitError
 	switch {
-	case errors.As(err, &rl):
-		secs := int(rl.RetryAfter.Seconds()) + 1
-		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		writeJSON(w, 429, map[string]any{"error": "rate_limited", "message": "Too many attempts. Wait a bit before trying again.", "retryAfter": secs})
+	case rateLimited(w, err):
 		return
 	case errors.Is(err, auth.ErrTOTPRequired):
 		writeErr(w, 401, "totp_required", "Enter the code from your authenticator app")
@@ -209,6 +217,7 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request, c *req)
 	}
 	err := s.Auth.ChangePassword(r.Context(), c.User.ID, c.SessionID, body.Current, body.Next)
 	switch {
+	case rateLimited(w, err):
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		writeErr(w, 400, "invalid_credentials", "The current password is not correct")
 	case errors.Is(err, auth.ErrExternalAccount):
@@ -251,7 +260,9 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if err := s.Auth.DisableTOTP(r.Context(), c.User.ID, body.Password); err != nil {
-		writeErr(w, 400, "invalid_credentials", "The password is not correct")
+		if !rateLimited(w, err) {
+			writeErr(w, 400, "invalid_credentials", "The password is not correct")
+		}
 		return
 	}
 	s.Audit.Record(r.Context(), c.actor(), "account.totp.disable", "user:"+c.User.Username, "Two-step verification disabled", nil)

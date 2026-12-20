@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"strings"
 )
@@ -47,7 +48,11 @@ type Config struct {
 	UpdatesAuto    string
 	CookieSecure   bool
 	TrustedProxies []string
-	LogLevel       slog.Level
+	// WideTrustedProxies are the TrustedProxies networks with more than 256
+	// addresses: every one of them can set X-Forwarded-For, so a container
+	// on that Docker network can pose as any client. The hub warns at start.
+	WideTrustedProxies []string
+	LogLevel           slog.Level
 }
 
 // get reads NAME, or else the file NAME_FILE points to; set says whether
@@ -135,6 +140,11 @@ func Load() (*Config, error) {
 	for _, p := range strings.Split(*vals["FARRANEST_TRUSTED_PROXIES"], ",") {
 		if p = strings.TrimSpace(p); p != "" {
 			c.TrustedProxies = append(c.TrustedProxies, p)
+			if _, n, err := net.ParseCIDR(p); err == nil {
+				if ones, bits := n.Mask.Size(); bits-ones > 8 {
+					c.WideTrustedProxies = append(c.WideTrustedProxies, p)
+				}
+			}
 		}
 	}
 	switch strings.ToLower(*vals["FARRANEST_LOG_LEVEL"]) {

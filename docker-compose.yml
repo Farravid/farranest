@@ -36,8 +36,10 @@ services:
       # FARRANEST_ARCHIFY_SOCKET: /run/farranest-archify/archify.sock
       # Your time zone, for maintenance windows, schedules and summaries.
       TZ: Etc/UTC
-      # Behind a reverse proxy: its IP or network, to read the client's real IP.
-      # FARRANEST_TRUSTED_PROXIES: 172.30.0.0/16
+      # Behind a reverse proxy: its own IP (fix it in the proxy's network), to
+      # read the client's real IP. Not a whole Docker network: any container
+      # in it could then pose as any client.
+      # FARRANEST_TRUSTED_PROXIES: 172.30.0.10
       # Only to try it over http:// on the LAN, never exposed to the internet:
       # FARRANEST_COOKIE_SECURE: "false"
       # Look only: no restart, stop, prune or update, and no real runbooks

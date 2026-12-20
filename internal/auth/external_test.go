@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/farravid/farranest/internal/auth"
@@ -88,4 +89,21 @@ func newManager(t *testing.T) *auth.Manager {
 	t.Cleanup(func() { st.Close() })
 	box, _ := secrets.New([32]byte{1})
 	return auth.NewManager(st.DB, box, false, [32]byte{})
+}
+
+// S36: a name from the IdP or the trusted header has the length of a local
+// one and no control characters, because it goes to the audit log.
+func TestExternalUsernameValidated(t *testing.T) {
+	ctx := context.Background()
+	m := newManager(t)
+	for _, bad := range []string{"", strings.Repeat("a", 65), "eve\nadmin", "eve\x1b[31m", "ev\u200be", " eve"} {
+		if _, err := m.EnsureExternalUser(ctx, bad, "https://idp|"+bad); !errors.Is(err, auth.ErrExternalName) {
+			t.Errorf("%q accepted: %v", bad, err)
+		}
+	}
+	for _, good := range []string{"eve", "Ωmega.user", strings.Repeat("a", 64)} {
+		if _, err := m.EnsureExternalUser(ctx, good, "https://idp|"+good); err != nil {
+			t.Errorf("%q refused: %v", good, err)
+		}
+	}
 }

@@ -11,8 +11,11 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/farravid/farranest/internal/secrets"
 )
@@ -198,6 +201,7 @@ var (
 	ErrTOTPRequired       = errors.New("totp_required")
 	ErrExternalNameTaken  = errors.New("external_name_taken")
 	ErrExternalAccount    = errors.New("external_account")
+	ErrExternalName       = errors.New("external_name_invalid")
 )
 
 type RateLimitError struct{ RetryAfter time.Duration }
@@ -205,8 +209,16 @@ type RateLimitError struct{ RetryAfter time.Duration }
 func (e *RateLimitError) Error() string { return "rate_limited" }
 
 // Authenticate checks a password (and TOTP when enabled), throttling per user and IP.
+//
+// The per-user lock is skipped from an IP where this user has signed in
+// before (an open session from it, or a login since the hub started):
+// someone else on the LAN failing on purpose must not lock the admin out of
+// their own computer during an incident. The per-IP lock still applies.
 func (m *Manager) Authenticate(ctx context.Context, username, password, totp, ip string) (*User, error) {
-	keys := []string{"u:" + strings.ToLower(username), "ip:" + ip}
+	keys := []string{"ip:" + ip}
+	if !m.knownIP(ctx, username, ip) {
+		keys = append(keys, "u:"+strings.ToLower(username))
+	}
 	for _, k := range keys {
 		if ok, wait := m.Limiter.Check(k); !ok {
 			return nil, &RateLimitError{RetryAfter: wait}
@@ -258,11 +270,26 @@ func (m *Manager) Authenticate(ctx context.Context, username, password, totp, ip
 	for _, k := range keys {
 		m.Limiter.Success(k)
 	}
+	m.Limiter.Remember(strings.ToLower(username) + "|" + ip)
 	return m.UserByID(ctx, id)
 }
 
 func (m *Manager) setCookie(w http.ResponseWriter, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{Name: m.CookieName(), Value: value, Path: "/", MaxAge: maxAge, HttpOnly: true, Secure: m.Secure, SameSite: http.SameSiteStrictMode})
+}
+
+// knownIP says whether username has signed in from ip: a session of theirs
+// from it, or a login remembered since the hub started.
+func (m *Manager) knownIP(ctx context.Context, username, ip string) bool {
+	if ip == "" {
+		return false
+	}
+	if m.Limiter.Remembered(strings.ToLower(username) + "|" + ip) {
+		return true
+	}
+	var one int
+	err := m.DB.QueryRowContext(ctx, `SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.username=? AND s.ip=? LIMIT 1`, username, ip).Scan(&one)
+	return err == nil
 }
 
 // Create starts a session and returns its CSRF token.
@@ -351,6 +378,23 @@ func (m *Manager) ProxyCSRF(username string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+// verifyInSession checks the password asked again inside a session (change
+// password, turn TOTP off) under the same limits as a login. The key is its
+// own, not the login's "u:": a stolen session guessing here must not lock the
+// person out of signing in.
+func (m *Manager) verifyInSession(userID int64, password, hash string) error {
+	key := "session:" + strconv.FormatInt(userID, 10)
+	if ok, wait := m.Limiter.Check(key); !ok {
+		return &RateLimitError{RetryAfter: wait}
+	}
+	if !VerifyPassword(password, hash) {
+		m.Limiter.Fail(key)
+		return ErrInvalidCredentials
+	}
+	m.Limiter.Success(key)
+	return nil
+}
+
 // ChangePassword verifies the current password and revokes other sessions.
 // An account without a password signs in through the IdP or the proxy: a
 // password set from that session would outlive its removal from the IdP.
@@ -362,8 +406,8 @@ func (m *Manager) ChangePassword(ctx context.Context, userID, keepSession int64,
 	if hash == "" {
 		return ErrExternalAccount
 	}
-	if !VerifyPassword(current, hash) {
-		return ErrInvalidCredentials
+	if err := m.verifyInSession(userID, current, hash); err != nil {
+		return err
 	}
 	if err := CheckPasswordPolicy(next, name); err != nil {
 		return err
@@ -411,8 +455,8 @@ func (m *Manager) DisableTOTP(ctx context.Context, userID int64, password string
 	if err := m.DB.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id=?`, userID).Scan(&hash); err != nil {
 		return err
 	}
-	if !VerifyPassword(password, hash) {
-		return ErrInvalidCredentials
+	if err := m.verifyInSession(userID, password, hash); err != nil {
+		return err
 	}
 	_, err := m.DB.ExecContext(ctx, `UPDATE users SET totp_enabled=0, totp_secret='', totp_pending='' WHERE id=?`, userID)
 	return err
@@ -434,6 +478,24 @@ func (m *Manager) UpdatePrefs(ctx context.Context, userID int64, lang, theme *st
 	return nil
 }
 
+// MaxUsername is the longest user name, local or external, in bytes.
+const MaxUsername = 64
+
+// ValidExternalName accepts a name from the IdP or the trusted header: it
+// becomes a user name and lands in the audit log and the UI, so it has the
+// length of a local one and no control or invisible formatting characters.
+func ValidExternalName(name string) bool {
+	if name == "" || len(name) > MaxUsername || !utf8.ValidString(name) || strings.TrimSpace(name) != name {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return false
+		}
+	}
+	return true
+}
+
 // EnsureExternalUser finds or provisions (as viewer) a user signed in by OIDC or proxy header.
 func (m *Manager) EnsureExternalUser(ctx context.Context, username, subject string) (*User, error) {
 	if subject != "" {
@@ -441,6 +503,9 @@ func (m *Manager) EnsureExternalUser(ctx context.Context, username, subject stri
 		if err := m.DB.QueryRowContext(ctx, `SELECT id FROM users WHERE oidc_subject=?`, subject).Scan(&id); err == nil {
 			return m.UserByID(ctx, id)
 		}
+	}
+	if !ValidExternalName(username) {
+		return nil, ErrExternalName
 	}
 	u, err := m.UserByName(ctx, username)
 	if errors.Is(err, sql.ErrNoRows) {
