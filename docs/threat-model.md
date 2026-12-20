@@ -289,8 +289,14 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   The plan check protects tasks built from a plan; the same key can still
   rewrite a raw script that runs `restic forget`. Mitigation:
   each save is a restorable version and is in the audit log, and
-  Farranest's AI agents cannot touch tasks (their only effects are
-  `run_runbook` and `restart_unit`).
+  Farranest's AI agents cannot create or edit tasks. Their only effects are
+  the watchdog's `run_runbook`, `restart_unit` and `run_task`. `run_task`
+  launches only a **remedy**: a task of the incident's machine named
+  `remedy-*`, with a manual trigger, enabled and applied (checked by
+  Farranest, not by the model). A remedy runs as root, and with the
+  watchdog's autopilot policy on *auto* it runs without a person: naming a
+  task `remedy-*` is what makes it launchable by the AI, so write only
+  idempotent, narrow fixes under that name.
 - **Majors without approval (accepted risk).** A major change
   whose notes the AI read is updated automatically even if it brings breaking
   changes; it is stopped by the update agent's "before" review only
@@ -320,8 +326,10 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 - **Bounded self-fix loop.** Only reversible actions count; at most
   3 attempts per incident and actor (a runbook run counts as one);
   if it is not resolved, it escalates to the person. A key that does not name the incident
-  counts against the open one it affects. Actions by people do not count
-  as attempts.
+  counts against the open one it affects, and so does a key that names an
+  incident already closed. The attempt is counted and recorded before acting,
+  so requests sent at once cannot all slip under the limit; one that fails
+  without acting is removed. Actions by people do not count as attempts.
 - **Maintenance windows from a key are bounded.** A window silences alerts.
   A key with `restart` opens one window of up to 4 hours over 1 to 50 named
   monitors, without repeating (the same limits as the MCP tool); an empty
@@ -383,6 +391,15 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   door as the API (permissions, audit, idempotency). A read-only user
   has no tools that change anything. The chat routes are only
   for person sessions with CSRF; an API key uses the MCP.
+- **Every tool result is data**: successes, errors and approval summaries
+  alike reach the model inside `<<<untrusted_data>>>` (an error may repeat
+  what Docker, an agent or a forge answered); over MCP, errors mark
+  `$.message`/`$.error` and approvals `$.approval.summary` as untrusted.
+- **MCP sessions**: `initialize` must come alone; a JSON-RPC batch that
+  includes it is refused, so no call rides on it past the session check.
+- **Agent proposals on ntfy**: the notice starts with the action as Farranest
+  writes it; the agent's reason follows, labelled as the AI's, because a
+  hostile log can steer it towards "approve, it is safe".
 - **Nothing with effect without the person**: the AI only proposes; Farranest writes the
   card from the tool and its arguments (not from the AI's text) and
   runs only on confirmation. Scripts, backup plans and agent criteria are

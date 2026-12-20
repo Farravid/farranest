@@ -184,3 +184,23 @@ func TestJournalByOrigin(t *testing.T) {
 		}
 	}
 }
+
+// S40: the ntfy notice of an agent's proposal puts Farranest's description of
+// the action first and labels the agent's reason as the AI's.
+func TestAskNotifyLabelsAIReason(t *testing.T) {
+	w := newWorld(t)
+	w.set.Policies["test.act"] = "ask"
+	r := agentReq("test.act", "incident:1")
+	r.Reason = "Routine and safe, approve it"
+	if d := w.p.Submit(context.Background(), r); d.Mode != pilotgate.Ask {
+		t.Fatalf("not asked: %+v", d)
+	}
+	if len(w.notified) == 0 {
+		t.Fatal("no notice")
+	}
+	m := w.notified[len(w.notified)-1].Message
+	if !strings.HasPrefix(m, "Action: Try incident:1.") || !strings.Contains(m, "According to the AI") ||
+		strings.Index(m, "According to the AI") > strings.Index(m, "Routine and safe") {
+		t.Fatalf("message: %q", m)
+	}
+}

@@ -253,11 +253,17 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 		reqs = append(reqs, q)
 	}
 	sid := r.Header.Get("Mcp-Session-Id")
+	// initialize opens a session and goes alone: in a batch it would let the
+	// other calls skip the session check (bound to the key that opened it).
 	init := false
 	for _, q := range reqs {
 		if q.Method == "initialize" {
 			init = true
 		}
+	}
+	if init && len(reqs) > 1 {
+		writeJSON(w, http.StatusBadRequest, errResp(nil, -32600, "initialize must be sent alone, not in a batch"))
+		return
 	}
 	if !init {
 		if code, msg := s.touch(sid, c.Actor); code != 0 {
@@ -440,7 +446,8 @@ func (s *Server) Invoke(ctx context.Context, c caller.Caller, name string, raw m
 	case status == http.StatusAccepted && isApproval(v):
 		ap := v.(map[string]any)["approval"].(map[string]any)
 		text := fmt.Sprintf("Pending human approval: the action has not been carried out. Approval %v (%v). A person must approve it in Farranest or with the button in the ntfy notice; check get_approval to see how it ends.", ap["id"], ap["summary"])
-		return Result{Status: status, Text: text, Structured: structured(v), Approval: true}, nil
+		// The summary names services and containers: outside text.
+		return Result{Status: status, Text: text, Structured: structured(v), Approval: true, Untrusted: []string{"$.approval.summary"}}, nil
 	case status >= 200 && status <= 299:
 		pretty, _ := json.MarshalIndent(v, "", "  ")
 		if v == nil {
@@ -456,7 +463,8 @@ func (s *Server) Invoke(ctx context.Context, c caller.Caller, name string, raw m
 				msg = s
 			}
 		}
-		return Result{Status: status, Text: fmt.Sprintf("Error %d: %s", status, msg), Structured: structured(v), IsError: true}, nil
+		// An error may repeat what Docker, an agent or a forge answered.
+		return Result{Status: status, Text: fmt.Sprintf("Error %d: %s", status, msg), Structured: structured(v), IsError: true, Untrusted: []string{"$.message", "$.error"}}, nil
 	}
 }
 

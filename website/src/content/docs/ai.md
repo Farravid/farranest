@@ -59,7 +59,7 @@ Besides the assistant, four agents call the model at fixed moments. Each has edi
 | **Watchdog** | When an alert opens | Read the incident, logs and metrics, and propose one reversible action (a restart or a remedy task). Whether that runs alone is the autopilot's policy, which starts at *ask*. |
 | **Diagrams agent** | When the homelab's facts have changed and stayed stable, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
 
-The agents read with their own narrow permissions and never delete anything. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
+The agents read with their own narrow permissions and never delete anything. A remedy task is a task of the incident's machine whose name starts with `remedy-`, with a manual trigger, enabled and applied. Its script runs as root, and if the watchdog's autopilot policy is *automatic* it runs without asking: give that name only to narrow fixes that are safe to repeat. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
 
 ## Test your model
 

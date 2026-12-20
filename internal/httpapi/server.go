@@ -43,6 +43,7 @@ import (
 )
 
 type Server struct {
+	remMu     sync.Mutex // serializes the count and record of fix attempts
 	Cfg       *config.Config
 	Store     *store.Store
 	Settings  *settings.Service

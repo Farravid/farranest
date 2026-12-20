@@ -364,3 +364,23 @@ func TestProposeAgentChange(t *testing.T) {
 		t.Fatalf("autonomy: %v", b)
 	}
 }
+
+// S39: initialize goes alone; bundled with another call it would let that
+// call skip the session check.
+func TestMCPBatchInitializeDoesNotSkipSession(t *testing.T) {
+	s := &Server{Doer: &fakeDoer{}, Version: "test", PublicURL: func() string { return "http://farranest.home.arpa/" }}
+	owner := connect(t, s, opKey)
+	// Another key, on the owner's session, bundles initialize with a call.
+	other := &client{t: t, s: s, c: readKey, sid: owner.sid}
+	rec := other.raw("POST", `[{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}},{"jsonrpc":"2.0","id":2,"method":"tools/list"}]`, nil)
+	if rec.Code == 200 {
+		t.Fatalf("batch with initialize ran: %s", rec.Body)
+	}
+	// Without a session at all, the same.
+	anon := &client{t: t, s: s, c: opKey}
+	if rec := anon.raw("POST", `[{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}},{"jsonrpc":"2.0","id":2,"method":"tools/list"}]`, nil); rec.Code == 200 {
+		t.Fatalf("batch with initialize and no session ran: %s", rec.Body)
+	}
+	// initialize alone still works.
+	connect(t, s, readKey)
+}
