@@ -85,7 +85,7 @@ func (s *Store) Added(ctx context.Context, resource string, resourceID any, titl
 func (s *Store) NeedsApproval(ctx context.Context, resource string, resourceID any, title, summary string, act *Action) int64 {
 	// One open approval per resource.
 	var id int64
-	s.DB.QueryRowContext(ctx, `SELECT id FROM review_items WHERE kind='approval' AND resource=? AND resource_id=? AND state='open'`, resource, fmt.Sprint(resourceID)).Scan(&id)
+	s.DB.QueryRowContext(ctx, `SELECT id FROM review_items WHERE kind='approval' AND resource=? AND resource_id=? AND state='open' AND NOT `+Claimed, resource, fmt.Sprint(resourceID)).Scan(&id)
 	if id != 0 {
 		return id
 	}
@@ -177,6 +177,13 @@ func (s *Store) Get(ctx context.Context, id int64) (Item, *Action, error) {
 	return it, a, nil
 }
 
+// AlreadyDecided is what a handler returns when the thing was decided
+// elsewhere meanwhile (By, as State): the item closes with that decision, not
+// this one, and Decide answers ErrDecided.
+type AlreadyDecided struct{ State, By string }
+
+func (e AlreadyDecided) Error() string { return "already decided: " + e.State }
+
 var (
 	ErrDecided   = errors.New("already resolved")
 	ErrWrongKind = errors.New("this action does not apply to this item")
@@ -245,8 +252,20 @@ func (s *Store) Decide(ctx context.Context, id int64, verb, actor string) (Item,
 		const ours = `WHERE id=? AND state='open' AND decided_at=? AND decided_by=?`
 		bg := context.WithoutCancel(ctx)
 		if err := h(context.WithValue(ctx, decidedByKey{}, actor), act.Data); err != nil {
-			s.DB.ExecContext(bg, `UPDATE review_items SET decided_at=NULL, decided_by=NULL `+ours, id, now.UnixMilli(), actor)
-			return it, err
+			var other AlreadyDecided
+			if !errors.As(err, &other) {
+				s.DB.ExecContext(bg, `UPDATE review_items SET decided_at=NULL, decided_by=NULL `+ours, id, now.UnixMilli(), actor)
+				return it, err
+			}
+			res, err := s.DB.ExecContext(bg, `UPDATE review_items SET state=?, decided_by=? `+ours, other.State, other.By, id, now.UnixMilli(), actor)
+			if err != nil {
+				return it, err
+			}
+			if n, _ := res.RowsAffected(); n == 1 {
+				s.Hub.Publish("review", map[string]any{"id": id, "state": other.State})
+			}
+			cur, _, _ := s.Get(bg, id)
+			return cur, ErrDecided
 		}
 		res, err := s.DB.ExecContext(bg, `UPDATE review_items SET state=? `+ours, state, id, now.UnixMilli(), actor)
 		if err != nil {
@@ -272,8 +291,8 @@ const Claimed = `decided_at IS NOT NULL`
 // for a person to decide again. Deciding again doesn't repeat what was done:
 // Updates.Apply returns the run already going for that container, and
 // Fleet.Approve on an approved machine only approves it again, with no
-// effect. The pilot closes its own items whose action was left applying
-// (Pilot.recoverInterrupted).
+// effect. The pilot closes, before this runs, its own items whose action no
+// longer waits (Pilot.recoverInterrupted).
 func (s *Store) Reopen(ctx context.Context) {
 	res, err := s.DB.ExecContext(ctx, `UPDATE review_items SET decided_at=NULL, decided_by=NULL WHERE state='open' AND decided_at IS NOT NULL`)
 	if err != nil {

@@ -159,3 +159,18 @@ func TestReviewClaimedItemIsLeftAlone(t *testing.T) {
 		t.Fatalf("the handler's end overwrote it: %+v", it)
 	}
 }
+
+// A new approval for a resource whose item is being decided is a new item: the
+// one in progress is about what was decided, not the new thing.
+func TestNeedsApprovalDoesNotReuseAClaimedItem(t *testing.T) {
+	s := newReview(t)
+	ctx := context.Background()
+	id := s.NeedsApproval(ctx, "update", "1:app", "Update app?", "1.2.3", review.NewAction("update", nil))
+	if again := s.NeedsApproval(ctx, "update", "1:app", "Update app?", "1.2.3", review.NewAction("update", nil)); again != id {
+		t.Fatalf("an open item is reused: %d %d", id, again)
+	}
+	s.DB.Exec(`UPDATE review_items SET decided_at=1, decided_by='sam' WHERE id=?`, id)
+	if again := s.NeedsApproval(ctx, "update", "1:app", "Update app?", "1.2.4", review.NewAction("update", nil)); again == id || again == 0 {
+		t.Fatalf("the new version stuck to the approval in progress: %d", again)
+	}
+}

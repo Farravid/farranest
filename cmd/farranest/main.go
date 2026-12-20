@@ -312,7 +312,6 @@ func serve() error {
 		return withPVE(ctx, c)
 	}
 	rev := review.New(st.DB, hub)
-	rev.Reopen(ctx)
 	agents := newAgents(set, prof, out)
 	fl := &fleet.Fleet{DB: st.DB, Hub: hub, Audit: auditLog, Review: rev, Settings: set, Box: box, Log: log, Demo: cfg.Demo, Agents: agents}
 	engine := &uptime.Engine{
@@ -471,6 +470,7 @@ func serve() error {
 	pl := newPilot(ctx, pilotDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, disp: disp, homelab: hl, log: log})
 	srv.Pilot = pl
 	upds.Gate = pl
+	pl.Running = upds.PilotRunActive
 	vig := newVigilante(st, srv, agents, prof, mcpSrv, pl, fl, hub, log)
 	fixDocker := disc.After
 	disc.After = func(ctx context.Context) {
@@ -486,6 +486,8 @@ func serve() error {
 	hlStart(ctx)
 	go mapSvc.Start(ctx)
 	pl.Start(ctx)
+	// After the pilot closed its interrupted items (it needs who decided).
+	rev.Reopen(ctx)
 	vig.Start(ctx)
 
 	go disp.Run(ctx)

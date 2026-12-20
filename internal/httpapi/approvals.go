@@ -539,7 +539,13 @@ func (s *Server) registerApprovalReview() {
 			}
 			_, err := s.decideApproval(ctx, d.ApprovalID, verb, by)
 			if errors.Is(err, errDecided) {
-				return nil // decided elsewhere (ntfy): just close the item
+				// Decided elsewhere (ntfy): the item closes with that decision.
+				var status, who string
+				s.Store.DB.QueryRowContext(ctx, `SELECT status, coalesce(decided_by,'') FROM approvals WHERE id=?`, d.ApprovalID).Scan(&status, &who)
+				if status == "approved" || status == "failed" {
+					return review.AlreadyDecided{State: "approved", By: who}
+				}
+				return review.AlreadyDecided{State: "rejected", By: who}
 			}
 			return err
 		}

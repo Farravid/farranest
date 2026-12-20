@@ -1347,3 +1347,52 @@ func TestInPlaceUndoFailureIsRevertFailed(t *testing.T) {
 		t.Fatalf("%+v", run)
 	}
 }
+
+// An «Update?» (A) being decided when what waits changed (the check moved on
+// from it), then reopened (its handler failed, or a restart): the next check
+// closes A instead of leaving it open forever with the old version.
+func TestStaleUpdateApprovalIsClosed(t *testing.T) {
+	w := newWorld()
+	w.add(gitTarget("1:app", "acme/app:1.2.3"))
+	m, _ := setup(t, w, nil)
+	m.DefaultAuto = "major"
+	m.Notes, m.Assessor = fakeNotes{"1.2.4": "Bug fixes"}, notesAI{}
+	m.Review = review.New(m.DB, events.NewHub())
+	ctx := context.Background()
+	m.Check(ctx)
+	first, _ := m.Review.List(ctx, false)
+	if len(first) != 1 {
+		t.Fatalf("%+v", first)
+	}
+	a := first[0].ID
+	m.DB.Exec(`UPDATE review_items SET decided_at=1, decided_by='sam' WHERE id=?`, a)
+	m.DB.Exec(`UPDATE update_policies SET review_tag='1.9.0@sha256:old' WHERE container_id='1:app'`) // what A was about
+	m.Check(ctx)
+	m.DB.Exec(`UPDATE review_items SET decided_at=NULL, decided_by=NULL WHERE id=?`, a) // A reopened
+	m.Check(ctx)
+	if it, _, _ := m.Review.Get(ctx, a); it.State == "open" {
+		t.Fatalf("the stale «Update?» stays open: %+v", it)
+	}
+}
+
+// A run parked waiting for its PR to be merged keeps its pilot action alive
+// across a restart; a finished one doesn't.
+func TestPilotRunActiveWhilePROpen(t *testing.T) {
+	w := newWorld()
+	w.add(gitTarget("1:app", "acme/app:1.2.3"))
+	m, _ := setup(t, w, nil)
+	ctx := context.Background()
+	run := &Run{ContainerID: "1:app", Name: "app", From: Version{Tag: "1.2.3"}, To: Version{Tag: "1.2.4"}, Mode: "pr", Actor: "pilot",
+		ActorKind: "system", State: RPROpen, StartedAt: time.Now(), PilotID: 7}
+	if err := m.saveRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if !m.PilotRunActive(ctx, 7) || m.PilotRunActive(ctx, 8) {
+		t.Fatal("a PR waiting to be merged is a live flow")
+	}
+	run.State = RSucceeded
+	m.saveRun(ctx, run)
+	if m.PilotRunActive(ctx, 7) {
+		t.Fatal("a finished run is not")
+	}
+}

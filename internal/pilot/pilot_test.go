@@ -657,6 +657,126 @@ func TestRejectDoesNotRewriteAnAppliedAction(t *testing.T) {
 	}
 }
 
+// An approved action whose apply fails stays failed and its item closed: the
+// failure is in the action, and a reopened item could only be rejected.
+func TestApprovedActionThatFailsClosesItsItem(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.set.Policies["test.act"] = "ask"
+	w.doer.fail["POST /apply/bad2"] = 500
+	d := w.p.Decide(ctx, req("bad2"))
+	var rid int64
+	w.p.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&rid)
+	if _, err := w.p.Review.Decide(ctx, rid, "approve", "sam"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if it, _, _ := w.p.Review.Get(ctx, rid); it.State != "approved" {
+		t.Fatalf("review item: %+v", it)
+	}
+	if a, _ := w.p.get(ctx, d.ID); a.State != "failed" {
+		t.Fatalf("action: %s", a.State)
+	}
+	if n := w.notified[len(w.notified)-1]; n.Kind != "pilot.failed" || !strings.Contains(n.Message, "Approved by sam") {
+		t.Fatalf("whoever approved is not told it failed: %+v", n)
+	}
+}
+
+// The hub died after the action ran (verifying) or was rejected, before the
+// review item was closed: at start the item closes with what happened, and
+// with who decided.
+func TestRestartClosesItemsWhoseActionNoLongerWaits(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.set.Policies["test.act"] = "ask"
+	item := func(target, state string) int64 {
+		d := w.p.Decide(ctx, req(target))
+		var rid int64
+		w.p.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&rid)
+		w.p.DB.Exec(`UPDATE review_items SET decided_at=1, decided_by='sam' WHERE id=?`, rid)
+		w.p.DB.Exec(`UPDATE pilot_actions SET state=? WHERE id=?`, state, d.ID)
+		return rid
+	}
+	ran, no, waits := item("ran1", "verifying"), item("no1", "rejected"), item("wait1", "awaiting")
+	w.p.DB.Exec(`UPDATE review_items SET decided_at=NULL, decided_by=NULL WHERE id=?`, waits)
+	w.p.recoverInterrupted(ctx)
+	w.p.Review.Reopen(ctx)
+	for rid, want := range map[int64]string{ran: "approved", no: "rejected", waits: "open"} {
+		it, _, _ := w.p.Review.Get(ctx, rid)
+		if it.State != want || want != "open" && it.DecidedBy != "sam" {
+			t.Errorf("item %d: %s by %q, want %s by sam", rid, it.State, it.DecidedBy, want)
+		}
+	}
+}
+
+// An automatic action (no review item) caught applying by a restart ends
+// failed, so its target can be acted on again; if its flow resumes and
+// reports, the real outcome replaces the restart's.
+func TestAutomaticActionInterruptedByARestart(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	d := w.p.Decide(ctx, req("auto1"))
+	if d.Mode != pilotgate.Auto {
+		t.Fatalf("%+v", d)
+	}
+	w.p.recoverInterrupted(ctx)
+	if a, _ := w.p.get(ctx, d.ID); a.State != "failed" {
+		t.Fatalf("still %s", a.State)
+	}
+	if d2 := w.p.Decide(ctx, req("auto1")); d2.ID == d.ID || d2.Mode != pilotgate.Auto {
+		t.Fatalf("the target stays «in progress»: %+v", d2)
+	}
+	w.p.Done(ctx, d.ID, nil)
+	if a, _ := w.p.get(ctx, d.ID); a.State == "failed" {
+		t.Fatal("the flow's own outcome was ignored")
+	}
+}
+
+// An action whose flow is still going (an update waiting for its PR to be
+// merged) is not taken for interrupted at start, nor audited or notified.
+func TestRestartLeavesActionsWhoseFlowIsAlive(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	d := w.p.Decide(ctx, req("pr1"))
+	gone := w.p.Decide(ctx, req("gone1"))
+	w.p.Running = func(_ context.Context, id int64) bool { return id == d.ID }
+	n := len(w.notified)
+	w.p.recoverInterrupted(ctx)
+	if a, _ := w.p.get(ctx, d.ID); a.State != "applying" {
+		t.Fatalf("a live flow's action became %s", a.State)
+	}
+	if a, _ := w.p.get(ctx, gone.ID); a.State != "failed" {
+		t.Fatalf("an interrupted one stays %s", a.State)
+	}
+	if len(w.notified) != n+1 || w.notified[n].Kind != "pilot.failed" {
+		t.Fatalf("notices: %+v", w.notified[n:])
+	}
+	var audits int
+	w.p.DB.QueryRow(`SELECT count(*) FROM audit WHERE summary LIKE '%restarted while applying%'`).Scan(&audits)
+	// Again: nothing new was interrupted, nothing new is audited.
+	w.p.recoverInterrupted(ctx)
+	var again int
+	w.p.DB.QueryRow(`SELECT count(*) FROM audit WHERE summary LIKE '%restarted while applying%'`).Scan(&again)
+	if audits != 1 || again != 1 || len(w.notified) != n+1 {
+		t.Fatalf("audits %d then %d, notices %d", audits, again, len(w.notified)-n)
+	}
+}
+
+// The digest doesn't list as waiting an approval being carried out.
+func TestDigestSkipsItemsBeingDecided(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.set.Policies["test.act"] = "ask"
+	d := w.p.Decide(ctx, req("dig1"))
+	var rid int64
+	w.p.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&rid)
+	w.p.DB.Exec(`UPDATE review_items SET decided_at=1, decided_by='sam' WHERE id=?`, rid)
+	for _, a := range w.p.BuildDigest(ctx, "day", "en").Awaiting {
+		if a.ID == rid {
+			t.Fatal("an item in progress counted as waiting")
+		}
+	}
+}
+
 // A proposal approved after its incident closed is not run.
 func TestApproveSkipsAClosedIncident(t *testing.T) {
 	w := newWorld(t)

@@ -291,8 +291,11 @@ export function WaitingForYou() {
       ;['/review', '/services', '/monitors', '/machines', '/containers', '/approvals', '/devices', '/widgets/devices', '/pilot'].forEach((k) => invalidate(k))
       if (verb === 'undo') toast({ text: t('review.removed', { name: r.title }) })
       if (verb === 'approve') toast({ text: t('review.approved', { name: r.title }) })
-    } catch {
-      toast({ text: t('error.generic.title'), tone: 'error' })
+    } catch (e) {
+      if ((e as ApiError).status === 409) {
+        invalidate('/review')
+        toast({ text: t('review.alreadyDecided', { name: r.title }) })
+      } else toast({ text: t('error.generic.title'), tone: 'error' })
     } finally {
       setBusy(false)
     }
