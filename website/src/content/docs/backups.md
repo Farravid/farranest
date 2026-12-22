@@ -14,7 +14,7 @@ Farranest finds them without touching your scripts:
 - systemd timers whose service mentions restic, borg, backup, snapshot, vzdump, kopia or rclone in its name or description;
 - Proxmox VE `vzdump` jobs and PBS cleanup, prune and verify jobs.
 
-Every job gets a monitor that alerts when it fails, when it does not run on time, when it ends much earlier than usual, or when it hangs. To add or remove jobs, or to enable the **Run now** button (off by default), edit `/etc/farranest/agent.yml` on the machine:
+Every job gets a monitor that alerts when it fails, when it does not run on time, when a backup ends much earlier than usual, or when it hangs. Farranest keeps the runs it has seen for a year, so a machine whose journal only goes back a few days loses no history. To add or remove jobs, or to enable the **Run now** button (off by default), edit `/etc/farranest/agent.yml` on the machine:
 
 ```yaml
 jobs:
