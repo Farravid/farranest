@@ -166,6 +166,9 @@ func thresholdConfig(id int64, machine string, parent int64, t Template, target 
 // monitors are answered from what the agents report.
 func (f *Fleet) Prober(base uptime.Prober) uptime.Prober {
 	return func(ctx context.Context, cfg uptime.Config) uptime.Observation {
+		if cfg.CheckFrom != 0 && uptime.CheckableFrom(cfg.Type) {
+			return f.probeFrom(ctx, cfg, base)
+		}
 		switch cfg.Type {
 		case "machine":
 			return f.probeMachine(cfg)

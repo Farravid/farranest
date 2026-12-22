@@ -63,7 +63,10 @@ type Config struct {
 	// ("machine"), one of its thresholds, one of its disks ("smart", Target
 	// is the disk id), one of its backup or update jobs ("job", Target is
 	// the job's id) or a container on a remote agent.
-	MachineID int64   `json:"machineId,omitempty"`
+	MachineID int64 `json:"machineId,omitempty"`
+	// CheckFrom is the machine whose agent makes the check (http, tcp, ping and
+	// dns); 0 is Farranest itself.
+	CheckFrom int64   `json:"checkFrom,omitempty"`
 	Metric    string  `json:"metric,omitempty"`   // threshold: cpu, mem, swap, disk, cpuTemp, gpuTemp, gpuMem
 	Above     float64 `json:"above,omitempty"`    // threshold: alert when the window average is above this
 	Window    int     `json:"window,omitempty"`   // threshold: minutes averaged
@@ -122,7 +125,15 @@ func (c *Config) ApplyDefaults() {
 	if c.Tags == nil {
 		c.Tags = []string{}
 	}
+	if !CheckableFrom(c.Type) {
+		c.CheckFrom = 0
+	}
 	c.clearRequest()
+}
+
+// CheckableFrom: monitors of this type can be checked from a machine's agent.
+func CheckableFrom(typ string) bool {
+	return typ == "http" || typ == "tcp" || typ == "ping" || typ == "dns"
 }
 
 func (c *Config) Validate() error {

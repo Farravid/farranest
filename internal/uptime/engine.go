@@ -111,6 +111,9 @@ type Engine struct {
 	// Reveal opens a sealed secret ("" when it can't); Restore uses it to
 	// keep the current secret when the saved one no longer opens.
 	Reveal func(field, sealed string) string
+	// CanCheckFrom says whether a machine may be a monitor's CheckFrom. It is
+	// called without the engine's lock: the fleet calls the engine holding its own.
+	CanCheckFrom func(machineID int64) bool
 
 	mu      sync.Mutex
 	ctx     context.Context
@@ -282,7 +285,7 @@ func (e *Engine) tick(ctx context.Context, id int64) time.Duration {
 		} else {
 			e.markSelf(true)
 		}
-	} else if obs.Outcome == OutcomeOK {
+	} else if obs.Outcome == OutcomeOK && cfg.CheckFrom == 0 {
 		e.markSelf(true)
 	}
 	_, next := e.Apply(id, obs)
@@ -881,6 +884,9 @@ func (e *Engine) Create(ctx context.Context, cfg Config) (View, error) {
 	if err := cfg.Validate(); err != nil {
 		return View{}, err
 	}
+	if err := e.checkMachine(cfg, nil); err != nil {
+		return View{}, err
+	}
 	return e.insert(ctx, cfg, "", NewState())
 }
 
@@ -894,6 +900,9 @@ func (e *Engine) Import(ctx context.Context, cfg Config, token string) (View, er
 		return View{}, err
 	}
 	if err := cfg.Validate(); err != nil {
+		return View{}, err
+	}
+	if err := e.checkMachine(cfg, nil); err != nil {
 		return View{}, err
 	}
 	if cfg.Type != "push" {
@@ -1015,8 +1024,76 @@ func (e *Engine) Restore(ctx context.Context, cfg Config, token string) (kept, c
 			return kept, cleared, err
 		}
 	}
+	if !cfg.Paused && e.checkMachine(cfg, nil) != nil {
+		// The machine left since the snapshot: bring the monitor back, but
+		// don't check it from a place nobody chose.
+		cfg.Paused = true
+		if st.Status.Bad() {
+			st = NewState()
+		}
+		st.LastMessage = "Paused: the machine it was checked from is no longer in Farranest"
+	}
 	_, err = e.insert(ctx, cfg, token, st)
 	return kept, cleared, err
+}
+
+// checkMachine refuses a CheckFrom that can't check. A paused monitor keeps
+// the machine it lost until someone chooses another or resumes it.
+func (e *Engine) checkMachine(cfg Config, prev *Config) error {
+	if cfg.CheckFrom == 0 || e.CanCheckFrom == nil || (cfg.Inactive() && prev != nil && prev.CheckFrom == cfg.CheckFrom) || e.CanCheckFrom(cfg.CheckFrom) {
+		return nil
+	}
+	return errCheckMachine
+}
+
+var errCheckMachine = errors.New("check_machine_unknown")
+
+// PauseCheckedFrom pauses the monitors checked from a machine Farranest no
+// longer has or trusts, the configuration file's included: checking them from
+// the hub instead would answer another question. why is what they show.
+func (e *Engine) PauseCheckedFrom(ctx context.Context, machineID int64, why string) (names []string, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	tx, err := e.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	next := map[int64]*runner{}
+	for id, r := range e.mons {
+		if r.cfg.CheckFrom != machineID || r.cfg.Paused {
+			continue
+		}
+		n := *r
+		n.cfg.Paused, n.cancel, n.wake = true, nil, nil
+		if n.state.Status.Bad() {
+			n.state = NewState()
+		}
+		n.state.LastMessage = why
+		cfgJSON, _ := json.Marshal(n.cfg)
+		stJSON, _ := json.Marshal(n.state)
+		if _, err := tx.ExecContext(ctx, `UPDATE monitors SET config=?, state=? WHERE id=?`, string(cfgJSON), string(stJSON), id); err != nil {
+			return nil, err
+		}
+		if _, err := endIncidents(ctx, tx, id, reasonMachineGone); err != nil {
+			return nil, err
+		}
+		next[id] = &n
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	for id, n := range next {
+		e.stopLocked(id)
+		e.mons[id] = n
+		names = append(names, n.cfg.Name)
+		e.Hub.Publish("monitor", e.viewLocked(n, nil))
+	}
+	if len(names) > 0 {
+		e.Hub.Publish("incident", map[string]any{})
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 // keepOpenable replaces each secret of cfg that Reveal cannot open with the
@@ -1078,6 +1155,9 @@ func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {
 	if err := cfg.Validate(); err != nil {
 		return View{}, err
 	}
+	if err := e.checkMachine(cfg, &prev); err != nil {
+		return View{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	r = e.mons[cfg.ID]
@@ -1111,6 +1191,12 @@ func configTransition(prev, next Config, st State) (State, string) {
 			return NewState(), reasonRetargeted
 		}
 		return NewState(), ""
+	case next.CheckFrom != prev.CheckFrom:
+		// Seen from another place it is another question, like a new target.
+		if st.Status.Bad() {
+			return NewState(), reasonRefrom
+		}
+		return NewState(), ""
 	case next.Type == "domain" && next.DomainWarnDays != prev.DomainWarnDays:
 		// A new warning window, not a renewal: a "domain renewed" notice
 		// would be false. Start over without one.
@@ -1123,11 +1209,13 @@ func configTransition(prev, next Config, st State) (State, string) {
 }
 
 const (
-	reasonPaused     = "closed: the monitor was paused"
-	reasonArchived   = "closed: the monitor was archived"
-	reasonDeleted    = "closed: the monitor was deleted"
-	reasonRetargeted = "closed: the monitor changed target"
-	reasonRewarned   = "closed: the monitor's warning changed"
+	reasonPaused      = "closed: the monitor was paused"
+	reasonArchived    = "closed: the monitor was archived"
+	reasonDeleted     = "closed: the monitor was deleted"
+	reasonRetargeted  = "closed: the monitor changed target"
+	reasonRefrom      = "closed: the monitor is now checked from another machine"
+	reasonMachineGone = "closed: the machine it was checked from left Farranest"
+	reasonRewarned    = "closed: the monitor's warning changed"
 )
 
 // closeIncidents ends a monitor's open incidents without a notice, recording
@@ -1249,6 +1337,12 @@ func (e *Engine) DeleteWith(ctx context.Context, id int64, also func(*sql.Tx) er
 }
 
 func (e *Engine) SetPaused(ctx context.Context, id int64, paused bool) (View, error) {
+	if cfg, _, ok := e.Snapshot(id); ok && !paused {
+		cfg.Paused = false
+		if err := e.checkMachine(cfg, nil); err != nil {
+			return View{}, err
+		}
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	r := e.mons[id]
@@ -1632,7 +1726,7 @@ func (e *Engine) Destinations() []outbound.Destination {
 	defer e.mu.Unlock()
 	byHost := map[string][]string{}
 	for _, r := range e.mons {
-		if r.cfg.Type == "push" || r.cfg.Type == "docker" || r.cfg.Type == "domain" || r.cfg.IsSystem() { // domain checks ask the registry (RDAP lists those)
+		if r.cfg.Type == "push" || r.cfg.Type == "docker" || r.cfg.Type == "domain" || r.cfg.CheckFrom != 0 || r.cfg.IsSystem() { // an agent's checks leave from its machine; domain checks ask the registry (RDAP lists those)
 			continue
 		}
 		h := outbound.Host(r.cfg.Target)

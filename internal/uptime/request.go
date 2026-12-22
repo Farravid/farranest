@@ -21,6 +21,9 @@ var httpMethods = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPT
 // password or token sent to a server of their choice without ever seeing it.
 var errSecretNeeded = errors.New("secret_needed")
 
+// errSecretNeededFrom: a saved secret would travel to another machine.
+var errSecretNeededFrom = errors.New("secret_needed_from")
+
 // validateRequest checks the request fields of an HTTP monitor whose secrets
 // are already sealed (or, in an import plan, still plain).
 func (c *Config) validateRequest() error {
@@ -208,6 +211,11 @@ func sealSecrets(cfg *Config, prev *Config, seal func(field, plain string) (stri
 	}
 	if kept && prev != nil && prev.origin() != cfg.origin() {
 		return errSecretNeeded
+	}
+	// The same address is another server seen from another network, and the
+	// machine itself gets to see the secret.
+	if kept && prev != nil && prev.CheckFrom != cfg.CheckFrom {
+		return errSecretNeededFrom
 	}
 	return nil
 }

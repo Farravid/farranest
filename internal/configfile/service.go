@@ -222,6 +222,11 @@ func (s *Service) resolve(f *File) (items []uptime.ManagedItem, problems []Probl
 				it.Config.MachineID = x.ID
 			}
 		}
+		if m.CheckFrom != "" {
+			if x, ok := find(m, "checkFrom", m.CheckFrom); ok {
+				it.Config.CheckFrom = x.ID
+			}
+		}
 		for _, name := range m.Machines {
 			if x, ok := find(m, "dependsOn", name); ok && x.MonitorID != 0 {
 				it.Config.ParentIDs = append(slices.Clone(it.Config.ParentIDs), x.MonitorID)

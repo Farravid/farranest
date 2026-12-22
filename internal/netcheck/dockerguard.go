@@ -42,31 +42,18 @@ func forbiddenAddr(address string, endpoints []string) bool {
 		return false
 	}
 	for _, e := range endpoints {
-		if !strings.Contains(e, "://") {
+		eh, ep, ok := endpointAddr(e)
+		if !ok || ep != port {
 			continue
 		}
-		u, err := url.Parse(e)
-		if err != nil || u.Scheme == "unix" || u.Hostname() == "" {
-			continue
-		}
-		p := u.Port()
-		if p == "" {
-			p = map[string]string{"http": "80", "https": "443"}[u.Scheme]
-		}
-		if p == "" {
-			p = "2375"
-		}
-		if p != port {
-			continue
-		}
-		if eip := net.ParseIP(u.Hostname()); eip != nil {
+		if eip := net.ParseIP(eh); eip != nil {
 			if eip.Equal(ip) || eip.IsUnspecified() {
 				return true
 			}
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		ips, err := net.DefaultResolver.LookupIP(ctx, "ip", u.Hostname())
+		ips, err := net.DefaultResolver.LookupIP(ctx, "ip", eh)
 		cancel()
 		if err != nil {
 			continue
@@ -78,4 +65,41 @@ func forbiddenAddr(address string, endpoints []string) bool {
 		}
 	}
 	return false
+}
+
+// ResolveEndpoints turns Docker API endpoints into tcp://ip:port, so another
+// machine, which may not resolve their names, can refuse them too.
+func ResolveEndpoints(ctx context.Context, endpoints []string) []string {
+	var out []string
+	for _, e := range endpoints {
+		host, port, ok := endpointAddr(e)
+		if !ok {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		ips, _ := net.DefaultResolver.LookupIP(ctx, "ip", host)
+		cancel()
+		for _, ip := range ips {
+			out = append(out, "tcp://"+net.JoinHostPort(ip.String(), port))
+		}
+	}
+	return out
+}
+
+// endpointAddr splits an endpoint; ok is false for a unix socket.
+func endpointAddr(e string) (host, port string, ok bool) {
+	if !strings.Contains(e, "://") {
+		return "", "", false
+	}
+	u, err := url.Parse(e)
+	if err != nil || u.Scheme == "unix" || u.Hostname() == "" {
+		return "", "", false
+	}
+	if port = u.Port(); port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	}
+	if port == "" {
+		port = "2375"
+	}
+	return u.Hostname(), port, true
 }

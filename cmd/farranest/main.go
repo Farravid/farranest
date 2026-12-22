@@ -339,14 +339,15 @@ func serve() error {
 	}
 	rev := review.New(st.DB, hub)
 	agents := newAgents(set, prof, out)
-	fl := &fleet.Fleet{DB: st.DB, Hub: hub, Audit: auditLog, Review: rev, Settings: set, Box: box, Log: log, Demo: cfg.Demo, Agents: agents, AgentDist: cfg.AgentDist}
+	fl := &fleet.Fleet{DB: st.DB, Hub: hub, Audit: auditLog, Review: rev, Settings: set, Box: box, Log: log, Demo: cfg.Demo, Agents: agents, AgentDist: cfg.AgentDist, DockerAPI: checker.Forbidden}
 	engine := &uptime.Engine{
 		DB: st.DB, Hub: hub, Notifier: disp, Probe: fl.Prober(probe), Log: log,
-		Self:      &uptime.SelfCheck{Target: func() string { return set.Get().General.SelfCheckTarget }},
-		PublicURL: func() string { return set.Get().General.PublicURL },
-		HostPower: fl.HostPower,
-		Seal:      set.Seal,
-		Reveal:    set.Reveal,
+		Self:         &uptime.SelfCheck{Target: func() string { return set.Get().General.SelfCheckTarget }},
+		PublicURL:    func() string { return set.Get().General.PublicURL },
+		HostPower:    fl.HostPower,
+		Seal:         set.Seal,
+		Reveal:       set.Reveal,
+		CanCheckFrom: fl.CanCheckFrom,
 	}
 	if cfg.Demo {
 		engine.Self = nil

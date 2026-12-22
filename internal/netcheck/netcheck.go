@@ -107,7 +107,9 @@ func New() *Checker {
 		MaxIdleConnsPerHost: 1,
 		IdleConnTimeout:     30 * time.Second,
 		TLSHandshakeTimeout: 10 * time.Second,
-		DisableKeepAlives:   true, // every check measures a full connection, like a visitor would
+		// The body is cut at 1 MiB; Go would take 10 MiB of headers.
+		MaxResponseHeaderBytes: 256 << 10,
+		DisableKeepAlives:      true, // every check measures a full connection, like a visitor would
 	}
 	return c
 }

@@ -789,7 +789,9 @@ func (f *Fleet) Reject(ctx context.Context, id int64, fingerprint string) error 
 	}
 	m.approval, m.status = "rejected", "off"
 	f.saveLocked(ctx, m)
+	name := m.name
 	f.mu.Unlock()
+	f.pauseCheckedFrom(ctx, id, name)
 	f.Hub.Publish("machine", map[string]any{"id": id})
 	return nil
 }

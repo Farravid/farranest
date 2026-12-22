@@ -20,6 +20,7 @@ func init() {
 		"The file has more than %d monitors":                                                             "El fichero tiene más de %d monitores",
 		"“%s” has more than %d values":                                                                   "«%s» tiene más de %d valores",
 		"“monitors” is empty: write “monitors: {}” to have none":                                         "«monitors» está vacío: escribe «monitors: {}» para no tener ninguno",
+		"“checkFrom” needs the name of a machine":                                                        "«checkFrom» necesita el nombre de una máquina",
 		"No approved machine is called “%s”":                                                             "Ninguna máquina aprobada se llama «%s»",
 		"More than one machine is called “%s”":                                                           "Hay más de una máquina llamada «%s»",
 		"The file does not exist":                                                                        "El fichero no existe",

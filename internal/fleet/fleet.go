@@ -54,6 +54,8 @@ type Fleet struct {
 	Host     HostDocker // nil: no Docker on this host
 	Log      *slog.Logger
 	Demo     bool
+	// DockerAPI lists the hub's Docker API endpoints, which no check may reach.
+	DockerAPI func() []string
 	// AgentDist holds the agent binaries the hub offers; the enrollment
 	// command carries their hashes.
 	AgentDist string
@@ -441,6 +443,8 @@ type Machine struct {
 	Gateway string            `json:"gateway,omitempty"`
 	// Disk health: the full reading is at /machines/{id}/smart.
 	Smart []SmartSummary `json:"smart"`
+	// Checks: whether monitors can be checked from here (checks.go).
+	Checks string `json:"checks"`
 	// So the list colours a meter with the same thresholds as the detail page.
 	Thresholds []Threshold `json:"thresholds"`
 	// Truncated: lists of its reports that reached the hub's cap (containers,
@@ -452,7 +456,7 @@ func (f *Fleet) view(m *mstate, status string, alerts int, smartMons map[string]
 	v := Machine{ID: m.id, Name: m.name, Hostname: m.hostname, OS: m.os, OSVersion: m.osVersion, Chassis: m.chassis, Arch: m.arch, AgentVersion: m.version,
 		Power: m.power, Status: status, StatusSince: m.statusSince, Local: m.local, Fingerprint: m.fingerprint, SameNameAs: f.sameNameLocked(m), Alerts: alerts, MonitorID: m.monitorID,
 		Disks: []agentproto.Disk{}, GPUs: []agentproto.GPU{}, Series: Series{CPU: []float64{}, Mem: []float64{}},
-		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons), Truncated: m.truncatedLocked()}
+		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons), Checks: m.checks(), Truncated: m.truncatedLocked()}
 	if !m.lastSeen.IsZero() {
 		t := m.lastSeen
 		v.LastSeen = &t
@@ -693,6 +697,7 @@ func (f *Fleet) Forget(ctx context.Context, id int64) error {
 	if m == nil {
 		return sql.ErrNoRows
 	}
+	f.pauseCheckedFrom(ctx, id, m.name)
 	for _, v := range f.Engine.Views() {
 		if v.MachineID == id {
 			f.Engine.Delete(ctx, v.ID)
