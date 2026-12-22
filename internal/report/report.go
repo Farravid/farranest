@@ -27,6 +27,10 @@ const shown = 5
 // sendHour is when the report goes out on the 1st, in the general time zone.
 const sendHour = 9
 
+// grace is how long after its parent a monitor may take to be seen back up
+// without counting as an outage of its own: each is checked at its own time.
+const grace = 5 * time.Minute
+
 // Monthly builds the report and sends it once a month.
 type Monthly struct {
 	Store    *store.Store
@@ -89,6 +93,12 @@ func (m *Monthly) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Settled in a future month: the clock was ahead for a while. Without this
+	// there would be no report until that month. One month ahead is left alone,
+	// since a change of time zone on the 1st is enough for it.
+	if st.Month > last.AddDate(0, 1, 0).Format("2006-01") {
+		return m.Store.PutJSON(ctx, stateName, state{month})
+	}
 	conf := m.Settings.Get()
 	if !conf.Notifications.MonthlyReport || !known {
 		// Months that end while the report is off are not owed: turning it on
@@ -98,19 +108,19 @@ func (m *Monthly) Tick(ctx context.Context) error {
 		}
 		return m.Store.PutJSON(ctx, stateName, state{month})
 	}
-	if st.Month >= month || now.Before(monthStart(now).Add(sendHour*time.Hour)) {
+	if st.Month >= month || now.Before(time.Date(now.Year(), now.Month(), 1, sendHour, 0, 0, 0, now.Location())) {
 		return nil
 	}
 	// Held by quiet hours, the report would arrive as its title alone.
 	if conf.Notifications.Quiet.Active(now, conf.General.Timezone) {
 		return nil
 	}
+	if !m.Notify.Reaches(notify.Notification{Severity: notify.SeverityInfo}) {
+		return nil
+	}
 	n, _, err := m.build(ctx, last, now)
 	if err != nil {
 		return err
-	}
-	if !m.Notify.Reaches(n) {
-		return nil
 	}
 	// Recorded before it is queued: a crash in between loses a report that the
 	// web still shows, where the other order would send it twice.
@@ -141,10 +151,11 @@ func (m *Monthly) build(ctx context.Context, from, now time.Time) (n notify.Noti
 	if to.After(now) {
 		to = now
 	}
-	mons, err := m.Engine.UptimeBetween(ctx, from, to)
+	up, err := m.Engine.UptimeBetween(ctx, from, to)
 	if err != nil {
 		return n, false, err
 	}
+	mons := up.Monitors
 	outages, err := uptime.OutagesBetween(ctx, m.Engine.DB, from, to)
 	if err != nil {
 		return n, false, err
@@ -156,7 +167,7 @@ func (m *Monthly) build(ctx context.Context, from, now time.Time) (n notify.Noti
 	n = notify.Notification{
 		Kind: "report.monthly", Severity: notify.SeverityInfo, Tags: []string{"calendar"}, At: now,
 		Title: title, Click: m.Notify.PageURL("/uptime"),
-		Message: strings.Join([]string{availability(lang, mons), outageList(lang, mons, outages, from, to), backups(lang, m.Backups(), from.Location())}, "\n\n"),
+		Message: strings.Join([]string{availability(lang, up, to.Sub(from)), outageList(lang, mons, outages, from, to), backups(lang, m.Backups(), from.Location())}, "\n\n"),
 	}
 	return n, len(mons) > 0, nil
 }
@@ -169,7 +180,8 @@ func average(mons []uptime.MonitorUptime) float64 {
 	return sum / float64(len(mons))
 }
 
-func availability(lang string, mons []uptime.MonitorUptime) string {
+func availability(lang string, up uptime.PeriodUptime, period time.Duration) string {
+	mons := up.Monitors
 	if len(mons) == 0 {
 		return tr(lang, "There is no availability data for this month.")
 	}
@@ -193,6 +205,46 @@ func availability(lang string, mons []uptime.MonitorUptime) string {
 	if ok := len(mons) - len(worst); ok > 0 && len(worst) > 0 {
 		out += "\n" + tr(lang, "Without failures: %d", ok)
 	}
+	if up.NoData > 0 {
+		out += "\n" + tr(lang, "Without data: %d", up.NoData)
+	}
+	// A hub that was off for a day or more must not pass for a good month.
+	if total := days(period); period-time.Duration(up.Hours)*time.Hour >= 24*time.Hour && total > 1 {
+		out += "\n" + tr(lang, "Data for %d of %d days", min(total-1, max(1, days(time.Duration(up.Hours)*time.Hour))), total)
+	}
+	return out
+}
+
+func days(d time.Duration) int { return int(math.Round(d.Hours() / 24)) }
+
+// ownPart drops the outages that another one in the list explains. A monitor
+// that is still down after its parent came back is down on its own account
+// from then on. One whose parent has no outage to show (a machine, an archived
+// monitor) stays whole, or the report would say that nothing happened.
+func ownPart(names map[int64]string, all []uptime.Outage, to time.Time) []uptime.Outage {
+	var out []uptime.Outage
+next:
+	for _, o := range all {
+		if names[o.MonitorID] == "" {
+			continue // a system or archived monitor
+		}
+		if o.Parent != 0 && names[o.Parent] != "" {
+			end := to
+			if o.End != nil {
+				end = *o.End
+			}
+			for _, p := range all {
+				if p.MonitorID != o.Parent || p.Start.After(o.Start.Add(grace)) || (p.End != nil && !p.End.After(o.Start)) {
+					continue
+				}
+				if p.End == nil || end.Before(p.End.Add(grace)) {
+					continue next
+				}
+				o.Start = *p.End
+			}
+		}
+		out = append(out, o)
+	}
 	return out
 }
 
@@ -207,10 +259,7 @@ func outageList(lang string, mons []uptime.MonitorUptime, all []uptime.Outage, f
 	}
 	var list []item
 	var total time.Duration
-	for _, o := range all {
-		if names[o.MonitorID] == "" {
-			continue // a system or archived monitor
-		}
+	for _, o := range ownPart(names, all, to) {
 		start, end := o.Start, to
 		if start.Before(from) {
 			start = from

@@ -445,7 +445,12 @@ as a title in the summary) and only if some channel takes an info notice. kv
 notice is queued: a crash in between loses that notice instead of sending it
 twice. While the report is off the tick keeps settling months, so turning it
 on owes nothing. Availability is `Engine.UptimeBetween`, the 30 d formula
-(`rollupUptime`) over the hourly rollups, which last a year. A backup counts
+(`rollupUptime`) over the hourly rollups, which last a year; `Compact` fills
+at startup the hours the hub stopped before writing. An outage silenced by
+its parent's (`suppressed_by`) counts from the moment the parent is back, or
+whole when the parent is not in the report (a machine, an archived monitor);
+one with no failed check outside maintenance does not count. A stored month
+more than one ahead means the clock was wrong and is set back. A backup counts
 as fine only with its machine reporting, its job up and a good run on record.
 
 **Calm.** Three things hold notices back from people (ntfy, shoutrrr) but

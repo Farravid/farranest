@@ -140,8 +140,10 @@ func TestReportText(t *testing.T) {
 	f.at("2026-12-01 09:00")
 	web, db, files := f.monitor(t, "Web"), f.monitor(t, "Database"), f.monitor(t, "Files")
 	f.hour(t, web, "2026-11-03 14:00", 9999, 1)
-	f.hour(t, db, "2026-11-30 23:00", 90, 10)
-	f.hour(t, files, "2026-11-10 00:00", 60, 0)
+	f.hour(t, db, "2026-11-01 00:00", 45, 5)
+	f.hour(t, db, "2026-11-30 23:00", 45, 5)
+	f.hour(t, files, "2026-11-03 14:00", 0, 1)
+	f.hour(t, files, "2026-11-10 00:00", 99999, 0)
 	f.hour(t, files, "2026-10-31 23:00", 0, 60) // October
 	f.hour(t, files, "2026-12-01 00:00", 0, 60) // December
 	f.incident(t, web, "down", "2026-11-03 14:05", "2026-11-03 14:30", nil)
@@ -167,7 +169,8 @@ func TestReportText(t *testing.T) {
 	want := `Average availability: 96.66 % (monitors: 3)
 Database: 90.00 %
 Web: 99.99 %
-Without failures: 1
+Files: 99.99 %
+Data for 1 of 30 days
 
 Outages: 3, 3 h 25 min in total
 Database: 2 h, since before this month
@@ -280,5 +283,115 @@ func TestWaitsForQuietHoursAndForAChannel(t *testing.T) {
 	f.tick(t)
 	if n := f.sent(); !strings.HasPrefix(n.Title, "Monthly report, November 2026") || !strings.Contains(n.Message, "No backups are watched") {
 		t.Fatalf("after quiet hours: %+v", n)
+	}
+}
+
+// Each row is the outages of one night, seen by the report of that month.
+func TestOutagesNobodyElseExplains(t *testing.T) {
+	const none = "No outages"
+	for _, c := range []struct {
+		name  string
+		setup func(f *fixture, router, web int64)
+		want  string
+	}{
+		{"back with its parent", func(f *fixture, router, web int64) {
+			f.incident(t, router, "down", "2026-11-03 14:00", "2026-11-03 14:30", nil)
+			f.incident(t, web, "down", "2026-11-03 13:59", "2026-11-03 14:31", router)
+		}, "Outages: 1, 30 min in total\nRouter: 30 min on day 3, 14:00"},
+		{"still down after its parent came back", func(f *fixture, router, web int64) {
+			f.incident(t, router, "down", "2026-11-03 14:00", "2026-11-03 14:30", nil)
+			f.incident(t, web, "down", "2026-11-03 14:01", "2026-11-03 16:30", router)
+		}, "Outages: 2, 2 h 30 min in total\nWeb: 2 h on day 3, 14:30\nRouter: 30 min on day 3, 14:00"},
+		{"its parent is archived", func(f *fixture, router, web int64) {
+			if _, err := f.Engine.SetArchived(context.Background(), router, true); err != nil {
+				t.Fatal(err)
+			}
+			f.incident(t, router, "down", "2026-11-03 14:00", "2026-11-03 14:30", nil)
+			f.incident(t, web, "down", "2026-11-03 14:01", "2026-11-03 14:31", router)
+		}, "Outages: 1, 30 min in total\nWeb: 30 min on day 3, 14:01"},
+		{"in maintenance all along", func(f *fixture, router, web int64) {
+			f.incident(t, web, "down", "2026-11-20 02:00", "2026-11-20 04:00", nil)
+		}, none},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.at("2026-12-01 09:00")
+			router, web := f.monitor(t, "Router"), f.monitor(t, "Web")
+			for _, h := range []string{"14:00", "15:00", "16:00"} {
+				f.hour(t, router, "2026-11-03 "+h, 30, 30)
+				f.hour(t, web, "2026-11-03 "+h, 30, 30)
+			}
+			f.hour(t, web, "2026-11-20 02:00", 60, 0)
+			c.setup(f, router, web)
+			n, err := f.Preview(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if parts := strings.Split(n.Message, "\n\n"); parts[1] != c.want {
+				t.Errorf("got\n%s\n\nwant\n%s", parts[1], c.want)
+			}
+		})
+	}
+}
+
+func TestReportSaysWhatItDoesNotKnow(t *testing.T) {
+	f := newFixture(t)
+	f.at("2036-12-01 09:00") // the monitors exist since today
+	web := f.monitor(t, "Web")
+	f.monitor(t, "Idle")
+	for h := range 3 * 24 {
+		f.hour(t, web, utc("2036-11-05 00:00").Add(time.Duration(h)*time.Hour).Format("2006-01-02 15:04"), 60, 0)
+	}
+	n, err := f.Preview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(n.Message, "(monitors: 1)\nWithout data: 1\nData for 3 of 30 days\n") {
+		t.Errorf("got\n%s", n.Message)
+	}
+	for h := range 30*24 - 23 {
+		at := utc("2036-11-01 00:00").Add(time.Duration(h) * time.Hour)
+		f.Store.DB.Exec(`INSERT OR IGNORE INTO rollups(monitor_id,res,t,n,up_n,degraded_n,down_n,other_n) VALUES(?,3600,?,60,60,0,0,0)`, web, at.UnixMilli())
+	}
+	if n, _ = f.Preview(context.Background()); strings.Contains(n.Message, "Data for") {
+		t.Errorf("less than a day is missing:\n%s", n.Message)
+	}
+}
+
+func TestClockAheadDoesNotSilenceTheReport(t *testing.T) {
+	f := newFixture(t)
+	f.at("2031-05-10 12:00") // wrong clock
+	f.tick(t)
+	f.set(t, func(a *settings.All) { a.Notifications.MonthlyReport = true })
+	f.at("2026-12-10 12:00")
+	f.tick(t)
+	if n := f.sent(); n.Title != "" {
+		t.Fatalf("sent %q when the clock was put right", n.Title)
+	}
+	f.at("2027-01-01 09:00")
+	f.tick(t)
+	if n := f.sent(); !strings.HasPrefix(n.Title, "Monthly report, December 2026") {
+		t.Fatalf("sent %q", n.Title)
+	}
+}
+
+// Summer time ends in New York on 1 November 2026: 09:00 is ten hours after midnight.
+func TestSendsAtNineOnTheDayTheClockChanges(t *testing.T) {
+	f := newFixture(t)
+	f.set(t, func(a *settings.All) {
+		a.General.Timezone = "America/New_York"
+		a.Notifications.MonthlyReport = true
+	})
+	f.at("2026-10-15 12:00")
+	f.tick(t)
+	f.at("2026-11-01 13:30") // 08:30
+	f.tick(t)
+	if n := f.sent(); n.Title != "" {
+		t.Fatalf("sent %q at 08:30", n.Title)
+	}
+	f.at("2026-11-01 14:00")
+	f.tick(t)
+	if n := f.sent(); !strings.HasPrefix(n.Title, "Monthly report, October 2026") {
+		t.Fatalf("sent %q", n.Title)
 	}
 }

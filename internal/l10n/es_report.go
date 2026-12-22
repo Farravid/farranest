@@ -17,6 +17,8 @@ func init() {
 		"Monthly report, December %d":                    "Informe mensual, diciembre de %d",
 		"Average availability: %s (monitors: %d)":        "Disponibilidad media: %s (monitores: %d)",
 		"Without failures: %d":                           "Sin fallos: %d",
+		"Without data: %d":                               "Sin datos: %d",
+		"Data for %d of %d days":                         "Datos de %d de %d días",
 		"There is no availability data for this month.":  "No hay datos de disponibilidad de este mes.",
 		"No outages":                                     "Sin caídas",
 		"Outages: %d, %s in total":                       "Caídas: %d, %s en total",
