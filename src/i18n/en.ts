@@ -2676,7 +2676,7 @@ export const en: Record<keyof typeof es, string> = {
   'pve.power.intermittent': 'Stopped now and then',
   'pve.power.mark': 'Mark as “Stopped now and then”',
   'pve.power.unmark': 'Remove “Stopped now and then”',
-  'pve.power.inherited': 'Stopped now and then, like {machine}',
+  'pve.power.inherited': 'Stopped now and then, like the machine {machine}',
   'pve.power.always': 'Must always run',
   'pve.power.setIntermittent': '{name}: stopped now and then. Off is no longer an alert.',
   'pve.power.setAlways': '{name}: must always run. Off is an alert again.',

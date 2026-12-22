@@ -2674,7 +2674,7 @@ export const es = {
   'pve.power.intermittent': 'Se apaga a ratos',
   'pve.power.mark': 'Marcar como «Se apaga a ratos»',
   'pve.power.unmark': 'Quitar «Se apaga a ratos»',
-  'pve.power.inherited': 'Se apaga a ratos, como {machine}',
+  'pve.power.inherited': 'Se apaga a ratos, como la máquina {machine}',
   'pve.power.always': 'Debe estar siempre en marcha',
   'pve.power.setIntermittent': '{name}: se apaga a ratos. Que se pare ya no avisa.',
   'pve.power.setAlways': '{name}: siempre en marcha. Si se para, vuelve a avisar.',

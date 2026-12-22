@@ -95,7 +95,7 @@ export function ProxmoxSection() {
       {head}
       {saved.enabled && <ConnectionState />}
       {saved.url && !saved.enabled && (
-        <div className="callout" data-tone="warn">
+        <div className="callout" data-tone="warn" style={{ marginBottom: 'var(--s-4)' }}>
           <AlertTriangle aria-hidden="true" /> {t('pve.readingOff')}
         </div>
       )}
