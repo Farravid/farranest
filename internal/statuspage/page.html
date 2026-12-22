@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex, nofollow">
+<title>{{.Overall}} · {{.Title}}</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="stylesheet" href="style.css?v={{.CSS}}">
+</head>
+<body>
+<header class="top">
+<h1>{{.Title}}</h1>
+<a href="?lang={{.OtherLang}}" lang="{{.OtherLang}}" hreflang="{{.OtherLang}}">{{.OtherName}}</a>
+</header>
+<main>
+<section class="now" data-status="{{.State}}">
+<span class="dot" data-status="{{.State}}" aria-hidden="true"></span>
+<div>
+<p class="now__title">{{.Overall}}</p>
+{{with .Detail}}<p>{{.}}</p>
+{{end}}<p class="faint">{{.Updated}}</p>
+</div>
+</section>
+{{if .Open}}<section>
+<h2>{{.T "Open problems"}}</h2>
+<ul class="list">
+{{range .Open}}<li><span class="dot" data-status="{{.State}}" aria-hidden="true"></span><div><strong>{{.Name}}</strong> <span class="word" data-status="{{.State}}">{{.Word}}</span><p>{{.When}}</p></div></li>
+{{end}}</ul>
+</section>
+{{end}}{{if .Maintenance}}<section>
+<h2>{{.T "Maintenance"}}</h2>
+<ul class="list">
+{{range .Maintenance}}<li><span class="dot" data-status="{{if .Active}}maintenance{{else}}planned{{end}}" aria-hidden="true"></span><div><strong>{{.Names}}</strong> <span class="word" data-status="{{if .Active}}maintenance{{else}}planned{{end}}">{{if .Active}}{{$.T "In progress"}}{{else}}{{$.T "Planned"}}{{end}}</span><p>{{.When}}</p></div></li>
+{{end}}</ul>
+</section>
+{{end}}{{if .Groups}}<section>
+<div class="services__head">
+<h2>{{.T "Services"}}</h2>
+<p class="legend">{{.T "Last 30 days, one bar per day; today is on the right."}}
+<span class="key"><span class="days" aria-hidden="true"><i></i></span>{{.T "No outages"}}</span>
+<span class="key"><span class="days" aria-hidden="true"><i class="degraded"></i></span>{{.T "With problems"}}</span>
+<span class="key"><span class="days" aria-hidden="true"><i class="down"></i></span>{{.T "Down"}}</span>
+<span class="key"><span class="days" aria-hidden="true"><i class="none"></i></span>{{.T "No data"}}</span></p>
+</div>
+{{range .Groups}}<div class="group">
+{{with .Name}}<h3>{{.}}</h3>
+{{end}}<ul>
+{{range .Items}}<li class="svc">
+<div class="svc__head"><span class="dot" data-status="{{.State}}" aria-hidden="true"></span><strong>{{.Name}}</strong><span class="word" data-status="{{.State}}">{{.Word}}</span></div>
+<div class="days" aria-hidden="true">{{range .Days}}{{if .Label}}<i class="{{.State}}" title="{{.Label}}"></i>{{else if eq .State "none"}}<i class="none"></i>{{else}}<i></i>{{end}}{{end}}</div>
+<div class="svc__foot"><span>{{.Summary}}</span>{{with .Uptime}}<span>{{$.T "Available %s" .}}</span>{{end}}</div>
+</li>
+{{end}}</ul>
+</div>
+{{end}}</section>
+{{end}}{{if .Groups}}<section>
+<h2>{{.T "Recent incidents"}}</h2>
+{{if .Recent}}<ul class="list">
+{{range .Recent}}<li><span class="dot" data-status="past" aria-hidden="true"></span><div><strong>{{.Name}}</strong> <span class="word">{{.Word}}</span><p>{{.When}}</p></div></li>
+{{end}}</ul>
+{{else}}<p class="none-yet">{{.T "None finished in the last 30 days."}}</p>
+{{end}}</section>
+{{end}}</main>
+<footer>{{.T "This page refreshes by itself every minute."}} <a href="https://github.com/Farravid/farranest" rel="noreferrer">Farranest</a></footer>
+</body>
+</html>

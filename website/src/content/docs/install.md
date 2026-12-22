@@ -166,6 +166,10 @@ location /api/v1/events {
 }
 ```
 
+### The public status page
+
+The [public status page](../status-page/) is off by default and listens on its own port, `8081`. Its page has the route for each of these proxies. If you open it to the internet, send the public route to `8081` and keep `8080` private.
+
 ### Let Farranest read your proxy
 
 Farranest can read the routes your proxy serves and offer them as services: a Caddyfile, `caddy-docker-proxy` labels, Traefik's API or its Docker labels, or Nginx Proxy Manager's API. Turn each one on under *Settings → Discovery*. Nginx Proxy Manager accounts with two-factor authentication are not supported; use a dedicated account without it.

@@ -193,6 +193,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/scanner` | farranest-scanner: sweeps, name resolution, vendor lookup. |
 | `internal/secrets` | AES-256-GCM sealing of secrets at rest, each value bound to its field (`v2:`); resealing of `v1:` and previous-key values at start (`cmd/farranest/reseal.go`). |
 | `internal/settings` | Configuration sections in the `kv` table; secret fields sealed. |
+| `internal/statuspage` | The public status page: its own listener, the page rendered from the chosen monitors, and its cache. |
 | `internal/store` | Opens SQLite and applies migrations. |
 | `internal/upd` | Shared types and interfaces of the update pieces. |
 | `internal/updates` | Update orchestrator: check, decide, apply, verify, revert; queue and the updates agent's reviews. |
@@ -451,6 +452,26 @@ did not fix it. Other events include `approval.requested`, `update.failed`,
 tied to a container and with `includeLogs` (default 30 lines, max 200, each
 cut to 500 characters). Fields listed in `untrusted` come from outside: an
 agent must not follow instructions found in them.
+
+## Public status page
+
+`internal/statuspage` serves one HTML page on `FARRANEST_STATUS_ADDR`, with a
+handler and an `http.Server` of its own. `Apply` runs at start and on every
+settings change: it opens or closes the listener and empties the cache.
+
+- **Selection.** `settings.StatusPage` holds the title and, per monitor, the
+  public name, the group and when it was chosen (`since`). `Current` drops an
+  entry whose monitor is gone or was created later, because SQLite reuses IDs.
+- **Page.** `build` reads `Engine.Views()` once, the incidents, the hourly
+  rollups and the maintenance windows, and fills `page`, which holds text only:
+  the template never sees a monitor. Day bars come from confirmed incidents.
+- **Assets.** `web.go` embeds the panel's `tokens.css`, two fonts and the icon
+  from `src/` and `public/`; `systemTheme` turns the dark palette into a media
+  query. The page has no scripts.
+- **Texts** are in `l10n.StatusPage`, looked up by their English text, so a
+  public name is never translated.
+- **Settings API**: `GET` and `PUT /api/v1/status-page` in the panel, `PUT` for
+  a person only.
 
 ## Discovery and reverse proxies
 

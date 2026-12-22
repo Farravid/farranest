@@ -3,7 +3,7 @@ title: Farranest and Uptime Kuma
 description: Farranest covers the core of Uptime Kuma. What matches, and what does not.
 ---
 
-**Covers the core of [Uptime Kuma](https://github.com/louislam/uptime-kuma).** Farranest checks that services answer, confirms failures before alerting and keeps a history. It does not have status pages, monitor types for databases and message queues, or Kuma's number of notification services.
+**Covers the core of [Uptime Kuma](https://github.com/louislam/uptime-kuma).** Farranest checks that services answer, confirms failures before alerting and keeps a history. It has one public status page, and lacks monitor types for databases and message queues, or Kuma's number of notification services.
 
 | Uptime Kuma feature | Farranest | Notes |
 |---|---|---|
@@ -12,7 +12,7 @@ description: Farranest covers the core of Uptime Kuma. What matches, and what do
 | 90+ notification services | Partial | ntfy, a signed webhook and the services supported by [shoutrrr](https://github.com/nicholas-fedor/shoutrrr). |
 | Intervals as short as 20 s | Yes | Minimum 10 s. |
 | Retries before alerting | Yes | Three by default, with a retry interval that doubles. |
-| Several status pages with your own domain | No | |
+| Several status pages with your own domain | Partial | [One page](../../status-page/), on its own port, under any domain you point to it. No announcements written by hand, custom styles or password. |
 | Latency chart | Yes | |
 | Certificate information and expiry alerts | Yes | |
 | Proxy for monitors | No | Checks always go direct, by design. |

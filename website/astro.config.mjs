@@ -42,6 +42,7 @@ export default defineConfig({
           items: [
             { slug: 'monitors' },
             { slug: 'notifications' },
+            { slug: 'status-page' },
             { slug: 'ai' },
             { slug: 'homelab-map' },
             { slug: 'proxmox' },

@@ -404,6 +404,24 @@ type Proxmox struct {
 	CA          string `json:"ca"`
 }
 
+// StatusPage is the public status page (Settings › Status page), served on
+// its own port. Off by default, and only what a person puts in Items shows.
+type StatusPage struct {
+	Enabled bool         `json:"enabled"`
+	Title   string       `json:"title"`
+	Items   []StatusItem `json:"items"`
+}
+
+// StatusItem is a monitor on the status page, under the name visitors read.
+type StatusItem struct {
+	MonitorID int64  `json:"monitorId"`
+	Name      string `json:"name"`
+	Group     string `json:"group"`
+	// Since is when a person chose it: a later monitor that got the same id
+	// is not the one they published.
+	Since time.Time `json:"since"`
+}
+
 type Setup struct {
 	Completed bool `json:"completed"`
 }
@@ -475,6 +493,7 @@ type All struct {
 	Metrics       Metrics       `json:"metrics"`
 	SelfBackup    SelfBackup    `json:"selfBackup"`
 	Proxmox       Proxmox       `json:"proxmox"`
+	StatusPage    StatusPage    `json:"statusPage"`
 	Setup         Setup         `json:"setup"`
 }
 

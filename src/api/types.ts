@@ -389,6 +389,22 @@ export interface ApiErrorBody {
 export type MachineStatus = 'up' | 'off' | 'down' | 'degraded' | 'pending'
 export type Power = 'always' | 'intermittent'
 
+// ---------- Public status page (website docs: «Public status page») ----------
+export interface StatusPageItem {
+  monitorId: number
+  /** What visitors read instead of the monitor's name. */
+  name: string
+  group: string
+}
+export interface StatusPageSettings {
+  enabled: boolean
+  title: string
+  items: StatusPageItem[]
+  address: string
+  listening: boolean
+  listenError: string
+}
+
 // ---------- Proxmox VE, read through its API (website docs: «Proxmox VE») ----------
 export interface ProxmoxSettings {
   enabled: boolean

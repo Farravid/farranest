@@ -3687,6 +3687,33 @@ details.fold[open] .fold__icon {
   font-size: var(--text-sm);
   color: var(--text-3);
 }
+.sp-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sp-items li {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
+  gap: var(--s-3);
+  align-items: start;
+  padding: var(--s-3) var(--s-4);
+  border-top: 1px solid var(--line);
+}
+/* Level with the inputs, below the 1 line of label. */
+.sp-items__actions {
+  display: flex;
+  padding-top: 22px;
+}
+@media (max-width: 799px) {
+  .sp-items li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sp-items__actions {
+    justify-content: flex-end;
+    padding-top: 0;
+  }
+}
 .set-note--down {
   color: var(--down);
 }

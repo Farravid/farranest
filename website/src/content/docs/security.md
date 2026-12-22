@@ -7,7 +7,9 @@ description: Do not expose Farranest to the internet. The threat model in brief,
 Farranest can restart containers, apply updates and run scripts as root on your machines. It is designed for a trusted home network, behind HTTPS, reachable from your LAN or over a VPN such as WireGuard or Tailscale. Do not forward a port to it, and do not publish it through a public tunnel or a public reverse proxy route.
 :::
 
-Its login has argon2id passwords, TOTP, rate limiting and OIDC, and it is written with care. That is not enough to put a tool with this much reach on the open internet: one bug, or one leaked password, would be a way into your whole network. Keep it private:
+The one part made for people outside is the [public status page](../status-page/). It is off by default and has its own port, which serves that page and nothing of the panel. If you publish it, publish only that port.
+
+The panel's login has argon2id passwords, TOTP, rate limiting and OIDC, and it is written with care. That is not enough to put a tool with this much reach on the open internet: one bug, or one leaked password, would be a way into your whole network. Keep it private:
 
 - The example compose file publishes Farranest on `127.0.0.1:8080` only. Keep it that way and reach it through your reverse proxy.
 - Give the proxy route for Farranest a name that resolves only inside your network (for example under `home.arpa`), and do not port-forward the entry point it uses.
@@ -43,12 +45,14 @@ Out of scope: an attacker with root on the host, a compromised OIDC provider or 
 - **Scoped keys.** Each API key and MCP tool list is limited to the permissions you gave it. Destructive actions requested by a key wait for a person.
 - **Data is not instructions.** Logs, names and release notes reach AI models wrapped as data and are marked untrusted in MCP.
 - **Login limits.** Five wrong passwords in 15 minutes block the account and the address, for longer each time. The account block does not apply from a computer where that person has signed in before, so someone else on the LAN cannot lock the admin out on purpose. Changing the password and turning off two-step verification have the same limit.
+- **A separate public page.** The status page, off by default, is a server of its own: read-only, no sign-in, cookies, scripts or API, and only the names you wrote for the monitors you chose. Its answers are cached and its connections limited, so strangers cannot load the panel through it.
 - **Secrets at rest.** Stored secrets are encrypted with `FARRANEST_SECRET_KEY`. Passwords are hashed with argon2id.
 - **No telemetry.** Farranest connects only to what you configure, and shows every destination under *Settings → Outgoing connections*. Air-gapped mode cuts the optional ones.
 - **New-version check, off by default.** *Settings → Outgoing connections → Check for new Farranest versions* asks `api.github.com` once a day for the latest release and shows a note next to the version. The request carries no token and nothing about your install. Air-gapped mode and demo mode never make it, and without network it fails quietly.
 
 ## Known and accepted risks
 
+- Whoever reads the public status page learns when the services you chose fail and when you plan maintenance. Farranest cannot tell whether a public name you wrote gives something away.
 - Plain HTTP (`FARRANEST_COOKIE_SECURE=false`) sends the session cookie in clear text. Use it only to try Farranest on a LAN.
 - The demo mode has a publicly known password and API key. Never expose it.
 - Push check URLs carry their token. Treat them as passwords.

@@ -52,6 +52,7 @@ import type {
   ProxmoxStorage,
   ProxmoxTest,
   ProxmoxView,
+  StatusPageSettings,
   ReviewItem,
   Threshold,
   Unit,
@@ -1161,6 +1162,23 @@ on('PUT', '/proxmox/guests/{kind}/{vmid}/power', (m, b) => {
   g.power = b.power === 'intermittent' ? 'intermittent' : 'always'
   emit('proxmox', {})
   return g
+})
+let statusPage: StatusPageSettings = {
+  enabled: false, title: 'Home services', address: ':8081', listening: false, listenError: '',
+  items: [['Jellyfin', 'Movies and shows', 'At home'], ['Navidrome', 'Music', 'At home'], ['Immich', 'Photos', 'Files'], ['Nextcloud', 'Shared files', 'Files']].flatMap(([own, name, group]) => {
+    const m = monitors.find((x) => x.name === own)
+    return m ? [{ monitorId: m.id, name, group }] : []
+  }),
+}
+on('GET', '/status-page', () => statusPage)
+on('PUT', '/status-page', (_m, b) => {
+  if (b.enabled && !b.items.length) fail(400, 'nothing_chosen', 'Choose at least one monitor before turning the page on')
+  if (b.items.some((x: { name: string }) => !x.name.trim())) fail(400, 'name_required', 'Write the public name of every monitor')
+  const before = statusPage
+  statusPage = { ...statusPage, ...b, listening: b.enabled }
+  record('settings.statuspage', 'statuspage', 'Public status page: changes saved', () => (statusPage = before))
+  emit('settings', {})
+  return statusPage
 })
 on('GET', '/machines/{id}', (m) => machines.find((x) => x.id === +m[1]) ?? fail(404, 'not_found'))
 on('PATCH', '/machines/{id}', (m, b) => {

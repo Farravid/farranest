@@ -79,6 +79,9 @@ services:
     # first-run page and the login without HTTPS within anyone's reach.
     ports:
       - "127.0.0.1:8080:8080"
+      # The public status page (off until you turn it on in Settings › Status page),
+      # for a proxy that runs on the host. A proxy in Docker uses farranest:8081.
+      # - "127.0.0.1:8081:8081"
     networks: [default, docker-api]
     depends_on: [socket-proxy, socket-proxy-ops, socket-proxy-prune]
     # Farranest alone fits in 256m; every call of an agent using the Claude

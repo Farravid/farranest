@@ -1,4 +1,5 @@
 import {
+  Activity,
   ArrowUpCircle,
   DatabaseBackup,
   Download,
@@ -60,6 +61,7 @@ import { ApiAndMcp, McpSnippets } from './SettingsApi'
 import { AiSection } from './AiConnections'
 import { ImportSection } from './SettingsImport'
 import { ProxmoxSection } from './SettingsProxmox'
+import { StatusPageSection } from './SettingsStatusPage'
 import { MessageEditor, SeveritySelect } from './SettingsNotify'
 import { Block, FormSkeleton, Row, SaveFoot, SectionHead, UnitInput, same } from './settingsKit'
 
@@ -74,6 +76,7 @@ const SECTIONS: { id: string; group: Group; icon: typeof Bell; key: Key; admin?:
   { id: 'discovery', group: 'monitoring', icon: Radar, key: 'settings.discovery', admin: true },
   { id: 'scanner', group: 'monitoring', icon: Network, key: 'settings.network', admin: true },
   { id: 'proxmox', group: 'monitoring', icon: Server, key: 'settings.proxmox', admin: true },
+  { id: 'status-page', group: 'monitoring', icon: Activity, key: 'settings.statusPage', admin: true },
   { id: 'update-policy', group: 'monitoring', icon: ArrowUpCircle, key: 'settings.updates', admin: true },
   { id: 'ai', group: 'monitoring', icon: Bot, key: 'settings.ai', admin: true },
   { id: 'import', group: 'monitoring', icon: FileUp, key: 'settings.import', admin: true },
@@ -100,6 +103,7 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
     discovery: <Discovery />,
     scanner: <Scanner />,
     proxmox: <ProxmoxSection />,
+    'status-page': <StatusPageSection />,
     'update-policy': <UpdatesSettingsSection />,
     weather: <WeatherSettings />,
     users: <Access />,

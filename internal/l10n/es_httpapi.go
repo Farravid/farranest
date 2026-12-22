@@ -4,6 +4,14 @@ package l10n
 // notification texts and approval descriptions.
 func init() {
 	register(map[string]string{
+		"Public status page: changes saved":                                           "Página de estado pública: cambios guardados",
+		"Public status page turned on":                                                "Página de estado pública activada",
+		"Public status page turned off":                                               "Página de estado pública desactivada",
+		"Titles, names and groups can have up to %d characters":                       "Los títulos, nombres y grupos pueden tener hasta %d caracteres",
+		"The status page can show up to %d monitors":                                  "La página de estado puede mostrar hasta %d monitores",
+		"One of the chosen monitors no longer exists or is repeated: reload the page": "Uno de los monitores elegidos ya no existe o está repetido: recarga la página",
+		"Write the public name of %q":                                                 "Escribe el nombre público de %q",
+		"Choose at least one monitor before turning the page on":                      "Elige al menos un monitor antes de activar la página",
 		"Undo kept the current value of %s: the saved one can no longer be decrypted. Enter it again if it should change.":    "Al deshacer se mantuvo el valor actual de %s: el guardado ya no se puede descifrar. Vuelve a escribirlo si debe cambiar.",
 		"Undo left %s empty: the saved value can no longer be decrypted and there is no current one to keep. Enter it again.": "Al deshacer quedó vacío %s: el valor guardado ya no se puede descifrar y no hay uno actual que mantener. Vuelve a escribirlo.",
 		"“%s” added automatically from %s":                           "«%s» añadido solo desde %s",

@@ -135,7 +135,7 @@ const EVENT_KEYS: Record<string, string[]> = {
   discovered: ['/discovered', '/discovery/providers'],
   services: ['/services', '/services?*'],
   audit: ['/audit'],
-  settings: ['/settings', '/outbound', '/widgets', '/chat/status', '/proxmox'],
+  settings: ['/settings', '/outbound', '/widgets', '/chat/status', '/proxmox', '/status-page'],
   machine: ['/machines'],
   container: ['/containers'],
   unit: [],

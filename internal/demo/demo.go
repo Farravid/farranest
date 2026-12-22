@@ -78,6 +78,28 @@ var profiles = []profile{
 	{name: "example.com domain", typ: "domain", target: "example.com", behaviour: "ok"},
 }
 
+// demoStatusItems is the public status page of the demo: what the family uses,
+// under names they know.
+func demoStatusItems(now time.Time) []settings.StatusItem {
+	var out []settings.StatusItem
+	for _, x := range [][3]string{
+		{"Jellyfin", "Movies and shows", "At home"},
+		{"Navidrome", "Music", "At home"},
+		{"Home Assistant", "Lights and heating", "At home"},
+		{"Immich", "Photos", "Files"},
+		{"Nextcloud", "Shared files", "Files"},
+		{"Paperless-ngx", "Scanned documents", "Files"},
+		{"Vaultwarden", "Passwords", "Files"},
+	} {
+		for i := range profiles {
+			if profiles[i].name == x[0] {
+				out = append(out, settings.StatusItem{MonitorID: int64(i + 1), Name: x[1], Group: x[2], Since: now})
+			}
+		}
+	}
+	return out
+}
+
 // demoDomainExpiry: the demo domain stays registered for about seven months.
 func demoDomainExpiry(now time.Time) (time.Time, string) {
 	exp := now.Add(214 * 24 * time.Hour).UTC().Truncate(24 * time.Hour)
@@ -146,6 +168,8 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 		u.Git = settings.Git{Provider: settings.GitProviderGitea, URL: "https://git.home.arpa", Token: gitTok, Repos: []settings.UpdateRepo{{Repo: "alex/homelab", Branch: "main", HostPath: "/srv/stacks", RepoPath: "stacks"}}}
 		u.Registries = []settings.RegistryCred{{Host: "ghcr.io", Username: "alex", Password: regPass}}
 		a.Updates = u
+		// The status page is ready but off, as in a new install.
+		a.StatusPage = settings.StatusPage{Title: "Home services", Items: demoStatusItems(now)}
 		a.Setup.Completed = true
 		return nil
 	}); err != nil {

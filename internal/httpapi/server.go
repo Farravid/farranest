@@ -39,6 +39,7 @@ import (
 	"github.com/farravid/farranest/internal/proxmox"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
+	"github.com/farravid/farranest/internal/statuspage"
 	"github.com/farravid/farranest/internal/store"
 	"github.com/farravid/farranest/internal/updates"
 	"github.com/farravid/farranest/internal/uptime"
@@ -84,7 +85,9 @@ type Server struct {
 	Pilot pilotgate.Gate
 	// Proxmox reads a Proxmox VE cluster; nil hides its routes.
 	Proxmox *proxmox.Service
-	Dist    fs.FS
+	// StatusPage is the public status page and its own port; nil hides its settings.
+	StatusPage *statuspage.Server
+	Dist       fs.FS
 	// AgentScript returns the embedded install.sh.
 	AgentScript func(name string) ([]byte, error)
 	Version     string
