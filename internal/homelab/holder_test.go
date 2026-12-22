@@ -82,3 +82,15 @@ func TestNamesDoNotTakeRoutes(t *testing.T) {
 		t.Fatalf("disputed address: %q", got)
 	}
 }
+
+// Nor does an address as a name take the services that are reached by it.
+func TestAddressAsNameDoesNotTakeServices(t *testing.T) {
+	fx := fixture()
+	fx.Machines = append(fx.Machines, fleet.Machine{ID: 5, Name: "192.168.1.30", Hostname: "192.168.1.30", OS: "linux", Status: "up"})
+	fx.Services = append(fx.Services, InicioService{ID: 900, Name: "Speaker", URL: "http://192.168.1.30:1400"})
+	for _, e := range Build(fx).Edges {
+		if e.Kind == "routes_to" && e.To == machineNode(5) {
+			t.Fatalf("the service goes to the machine that calls itself like its address: %+v", e)
+		}
+	}
+}

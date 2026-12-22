@@ -380,6 +380,12 @@ func TestAddressIsHeldAfterGoodbye(t *testing.T) {
 	if got, _ := f.MachineMonitorAt(ctx, "192.0.2.10"); got != f.ensureMonitor(ctx, nas) {
 		t.Fatalf("monitor %d, want the one of the machine that is on", got)
 	}
+	// The only one with an address answers for it, however long it is off.
+	helloFrom(f, claimer, otherAddr)
+	c.add(24 * time.Hour)
+	if got, _ := f.MachineMonitorAt(ctx, "192.0.2.20"); got != f.ensureMonitor(ctx, claimer) {
+		t.Fatalf("monitor %d, want the one of the machine that is off", got)
+	}
 }
 
 func TestAddressDisputesAreAuditedOnce(t *testing.T) {
