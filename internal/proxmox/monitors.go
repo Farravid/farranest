@@ -2,6 +2,7 @@ package proxmox
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -40,21 +41,40 @@ const (
 	forgetAfter = 10 * time.Minute
 )
 
-// drop deletes an object's monitor (with its history) and its row: another
-// object now has its ref.
-func (s *Service) drop(ctx context.Context, ref string, o object, views map[int64]uptime.View) error {
-	s.deleteMonitor(ctx, ref, o, views)
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM proxmox_objects WHERE ref=?`, ref)
+// deleteMonitor deletes monitor id (with its history), if there is one, and
+// writes query, the change in its object's row, in one transaction. With only
+// the monitor deleted, the next pass would take it for a person's deletion;
+// with only the row written, the monitor would be left without an owner.
+func (s *Service) deleteMonitor(ctx context.Context, id int64, views map[int64]uptime.View, query string, args ...any) error {
+	if _, ok := views[id]; !ok {
+		_, err := s.DB.ExecContext(ctx, query, args...)
+		return err
+	}
+	err := s.Engine.DeleteWith(ctx, id, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, query, args...)
+		return err
+	})
+	if err == nil {
+		delete(views, id)
+	}
 	return err
 }
 
-func (s *Service) deleteMonitor(ctx context.Context, ref string, o object, views map[int64]uptime.View) {
-	if _, ok := views[o.monitorID]; ok && o.monitorID != 0 {
-		if err := s.Engine.Delete(ctx, o.monitorID); err != nil {
-			s.Log.Warn("proxmox monitor", "ref", ref, "err", err)
-		}
-		delete(views, o.monitorID)
+// hidden: the token may not see this guest (NoAccess on it or on its pool),
+// so its absence does not mean it was deleted. Proxmox leaves such a guest
+// out of the token's list of privileges; asked about by itself, it says so.
+func (s *Service) hidden(ctx context.Context, ref string) (bool, error) {
+	_, vmid, _ := strings.Cut(ref, "/")
+	path := "/vms/" + vmid
+	s.mu.Lock()
+	src := s.src
+	s.mu.Unlock()
+	perms, err := src.Permissions(ctx, path)
+	if err != nil {
+		return false, err
 	}
+	_, sees := perms[path]["VM.Audit"]
+	return !sees, nil
 }
 
 // sameObject: whether what the read has under a stored ref is the object
@@ -74,9 +94,9 @@ func sameObject(o object, rtime int64, name string, doubt bool) bool {
 // stored ref that is another one (another registration time; with another
 // URL or after being forgotten, another name) starts clean. One that is
 // missing is counted, and its monitor deleted after forgetReads reads and
-// forgetAfter; its row stays, so if it comes back it keeps its settings,
-// including a monitor a person deleted. It stops at the first database
-// error: the next read starts again from what was written.
+// forgetAfter, unless the token may not see it; its row stays, so if it comes
+// back it keeps its settings, including a monitor a person deleted. It stops
+// at the first error: the next read starts again from what was written.
 func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs map[string]object, views map[int64]uptime.View) error {
 	type seenAs struct {
 		rtime int64
@@ -123,7 +143,7 @@ func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs
 		cur, ok := seen[ref]
 		switch {
 		case ok && !sameObject(o, cur.rtime, cur.name, moved || o.forgotten(now)):
-			if err := s.drop(ctx, ref, o, views); err != nil {
+			if err := s.deleteMonitor(ctx, o.monitorID, views, `DELETE FROM proxmox_objects WHERE ref=?`, ref); err != nil {
 				return err
 			}
 			delete(objs, ref)
@@ -149,11 +169,22 @@ func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs
 				// A person deleted it while it was missing: as when it is seen.
 				o.watch, o.monitorID = false, 0
 			}
-			if o.forgotten(now) {
-				s.deleteMonitor(ctx, ref, o, views)
-				o.monitorID = 0
+			if o.forgotten(now) && !strings.HasPrefix(ref, "node/") {
+				hidden, err := s.hidden(ctx, ref)
+				if err != nil {
+					return err
+				}
+				if hidden {
+					// Counted again from zero, so it is asked about every
+					// forgetAfter, not on every read.
+					o.missingReads, o.missingSince = 0, 0
+				}
 			}
-			if _, err := s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET missing_reads=?, missing_since=?, monitor_id=nullif(?,0), watch=? WHERE ref=?`, o.missingReads, o.missingSince, o.monitorID, o.watch, ref); err != nil {
+			var forget int64
+			if o.forgotten(now) {
+				forget, o.monitorID = o.monitorID, 0
+			}
+			if err := s.deleteMonitor(ctx, forget, views, `UPDATE proxmox_objects SET missing_reads=?, missing_since=?, monitor_id=nullif(?,0), watch=? WHERE ref=?`, o.missingReads, o.missingSince, o.monitorID, o.watch, ref); err != nil {
 				return err
 			}
 			objs[ref] = o

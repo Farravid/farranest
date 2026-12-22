@@ -25,7 +25,7 @@ import (
 // demo has its own.
 type Source interface {
 	Resources(ctx context.Context) ([]Resource, error)
-	Permissions(ctx context.Context) (map[string]map[string]Flag, error)
+	Permissions(ctx context.Context, path string) (map[string]map[string]Flag, error)
 	Version(ctx context.Context) (Version, error)
 }
 
@@ -275,7 +275,7 @@ func (s *Service) Poll(ctx context.Context) {
 	stale := s.permsFor != creds || s.now().Sub(s.permsAt) >= permsEvery
 	s.mu.Unlock()
 	if stale {
-		perms, err := src.Permissions(rctx)
+		perms, err := src.Permissions(rctx, "")
 		if err != nil {
 			s.mu.Lock()
 			s.permsFor = "" // unknown: nothing is read until they are
@@ -344,7 +344,7 @@ func Explain(err error) string {
 }
 
 func missingMsg(missing []string) string {
-	return fmt.Sprintf("The token cannot see the whole cluster (it lacks %s on /): give it the PVEAuditor role on /, with propagate", strings.Join(missing, ", "))
+	return fmt.Sprintf("The token cannot see the whole cluster (it lacks %s): give it the PVEAuditor role on /, with propagate, and remove any other permission it has on /nodes or /vms", strings.Join(missing, ", "))
 }
 
 func nonNil(s []string) []string {
@@ -709,7 +709,7 @@ func (s *Service) Test(ctx context.Context, c settings.Proxmox, secret string) T
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	perms, err := src.Permissions(ctx)
+	perms, err := src.Permissions(ctx, "")
 	if err != nil {
 		out.Error = Explain(err)
 		return out

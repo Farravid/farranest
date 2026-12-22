@@ -2,6 +2,8 @@ package uptime
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -267,5 +269,28 @@ func TestUnarchivedDownMonitorAlertsAgain(t *testing.T) {
 	}
 	if len(te.sent.about(id)) == before {
 		t.Fatal("still down after unarchiving: no alert")
+	}
+}
+
+// A deletion the database refuses, in the monitor or in what its owner
+// writes with it, changes nothing: the monitor stays, in memory and there.
+func TestFailedDeleteKeepsTheMonitor(t *testing.T) {
+	te := newTestEngine(t)
+	ctx := context.Background()
+	id := te.create(t, "web")
+	live := func() bool {
+		return te.running(id) && te.count(t, `SELECT count(*) FROM monitors WHERE id=? AND deleted_at IS NULL`, id) == 1
+	}
+	fails := errors.New("disk full")
+	if err := te.DeleteWith(ctx, id, func(*sql.Tx) error { return fails }); !errors.Is(err, fails) || !live() {
+		t.Fatalf("the owner's write failed: err %v, live %v", err, live())
+	}
+	te.DB.Exec(`CREATE TRIGGER fail BEFORE UPDATE OF deleted_at ON monitors BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+	if err := te.Delete(ctx, id); err == nil || !live() {
+		t.Fatalf("the monitor's write failed: err %v, live %v", err, live())
+	}
+	te.DB.Exec(`DROP TRIGGER fail`)
+	if err := te.Delete(ctx, id); err != nil || live() {
+		t.Fatalf("err %v, live %v", err, live())
 	}
 }

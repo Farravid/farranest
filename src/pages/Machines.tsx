@@ -324,8 +324,7 @@ function ProxmoxInventory({ v }: { v: ProxmoxView }) {
   const guests = (v.guests ?? []).filter((g) => !g.template)
   const storage = v.storage ?? []
   const own = guests.filter((g) => !g.machineId)
-  // A token without Sys.Audit lists no nodes; a guest's node can also be
-  // missing from a read. Those guests go in a group of their own.
+  // Guests whose node is missing from the read go in a group of their own.
   const known = new Set(nodes.map((n) => n.name))
   const orphans = own.filter((g) => !known.has(g.node)).sort((a, b) => a.vmid - b.vmid)
   const problems = guests.filter((g) => ['down', 'degraded'].includes(guestStatus(g))).length + nodes.filter((n) => n.status !== 'online').length

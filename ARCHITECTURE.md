@@ -652,16 +652,25 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   its row stays, so power and `watch` survive if it comes back (a monitor
   deleted while missing sets `watch=0` too). A read without nodes where
   there were some changes nothing; one with nodes and no guests forgets the
-  guests as usual (state `ok` means the token sees them all). Forgotten
+  guests as usual (state `ok` means the token has `VM.Audit` on `/vms`).
+  NoAccess on one guest or its pool does not show in the token's list of
+  privileges (Proxmox leaves out paths without any), so before forgetting a
+  guest `hidden` asks `GET /access/permissions?path=/vms/<vmid>`; one the
+  token may not see starts its count again. Forgotten
   (`object.forgotten`) is the same count and time for every row, watched or
   not. The pass runs under its own 30 s (`ensureMonitors`), stops at the
-  first database error, and deletes a monitor it created but could not
-  record. An
-  object under a known ref is another one (row and monitor dropped, starts
-  clean) when its `rtime` differs, or, without `rtime`, its name differs and
-  either it had been forgotten or the API's URL changed.
-- **Insufficient token.** Without `Sys.Audit` and `VM.Audit` on `/` (or
-  `/nodes`, `/vms`), propagated, `/cluster/resources` leaves things out:
+  first error, and deletes a monitor it created but could not record. A
+  monitor and the change in its row are written in one transaction
+  (`Engine.DeleteWith`): halfway, the next pass would take the deletion for a
+  person's, or leave a monitor without a row. An object under a known ref is
+  another one (row and monitor dropped, starts clean) when its `rtime`
+  differs, or, without `rtime`, its name differs and either it had been
+  forgotten or the API's URL changed.
+- **Insufficient token.** Without `VM.Audit` on `/vms`,
+  `/cluster/resources` leaves guests out; without `Sys.Audit` on `/nodes` it
+  lists the nodes without CPU, memory and uptime. `Missing` looks at those two
+  paths, propagated, never at `/`: an ACL on `/vms` replaces the inherited
+  one, and Proxmox always reports both with what they inherit. Lacking either:
   state `insufficient`, the API monitor degraded, what is seen is checked,
   and `reconcile` does not run.
 - **Machines with an agent** are linked by name (machine name, host name or

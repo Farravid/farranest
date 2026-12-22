@@ -19,8 +19,8 @@ func (stubPVE) Resources(context.Context) ([]proxmox.Resource, error) {
 		{ID: "qemu/100", Type: "qemu", Node: "pve1", VMID: 100, Name: "web", Status: "stopped"},
 	}, nil
 }
-func (stubPVE) Permissions(context.Context) (map[string]map[string]proxmox.Flag, error) {
-	return map[string]map[string]proxmox.Flag{"/": {"VM.Audit": true, "Sys.Audit": true}}, nil
+func (stubPVE) Permissions(context.Context, string) (map[string]map[string]proxmox.Flag, error) {
+	return map[string]map[string]proxmox.Flag{"/nodes": {"Sys.Audit": true}, "/vms": {"VM.Audit": true}}, nil
 }
 func (stubPVE) Version(context.Context) (proxmox.Version, error) {
 	return proxmox.Version{Version: "9.1.2"}, nil
