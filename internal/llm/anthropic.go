@@ -13,6 +13,7 @@ import (
 type anthropic struct {
 	cfg Conn
 	c   *http.Client
+	thinker
 }
 
 type aMsg struct {
@@ -66,6 +67,10 @@ func anthropicMessages(msgs []Msg) []aMsg {
 }
 
 func (a *anthropic) Stream(ctx context.Context, r Request, onText func(string)) (Msg, error) {
+	return a.ask(r, func(r Request) (Msg, error) { return a.send(ctx, r, onText) })
+}
+
+func (a *anthropic) send(ctx context.Context, r Request, onText func(string)) (Msg, error) {
 	base := strings.TrimRight(a.cfg.BaseURL, "/")
 	if base == "" {
 		base = "https://api.anthropic.com"
@@ -155,6 +160,7 @@ func (s *anthropicStream) event(data []byte) (bool, error) {
 			Type        string `json:"type"`
 			Text        string `json:"text"`
 			PartialJSON string `json:"partial_json"`
+			StopReason  string `json:"stop_reason"`
 		} `json:"delta"`
 		Error struct {
 			Message string `json:"message"`
@@ -167,6 +173,9 @@ func (s *anthropicStream) event(data []byte) (bool, error) {
 	case "message_start":
 		out.InTokens, out.OutTokens = ev.Message.Usage.In, ev.Message.Usage.Out
 	case "message_delta":
+		if ev.Delta.StopReason == "max_tokens" {
+			out.CutShort = true
+		}
 		if ev.Usage.Out > 0 {
 			out.OutTokens = ev.Usage.Out
 		}

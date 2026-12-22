@@ -1050,7 +1050,9 @@ func Test(ctx context.Context, p llm.Provider, info Info) settings.AITest {
 	}, nil)
 	res := settings.AITest{OK: err == nil, Model: info.Model, LatencyMs: time.Since(start).Milliseconds(),
 		Tools: slices.ContainsFunc(out.Calls, func(c llm.ToolCall) bool { return c.Name == "ping_farranest" })}
-	if err != nil {
+	if errors.Is(err, llm.ErrOnlyReasoned) {
+		res.OK = true // it answers; whether it can call tools is not known
+	} else if err != nil {
 		res.Error = err.Error()
 	}
 	return res

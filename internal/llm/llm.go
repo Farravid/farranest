@@ -16,7 +16,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // ToolCall is one tool the model asked for.
@@ -38,6 +40,8 @@ type Msg struct {
 	Name   string
 	// Tokens the server says this answer took (0: it didn't say).
 	InTokens, OutTokens int
+	// CutShort: the answer stopped at the request's MaxTokens.
+	CutShort bool
 }
 
 // Image is one picture for the model: Mime is "image/png", "image/jpeg"…
@@ -112,9 +116,9 @@ func New(c Conn, hc *http.Client) (Provider, error) {
 	}
 	switch c.Provider {
 	case OpenAI:
-		return &openAI{c, hc}, nil
+		return &openAI{cfg: c, c: hc}, nil
 	case Anthropic:
-		return &anthropic{c, hc}, nil
+		return &anthropic{cfg: c, c: hc}, nil
 	case ClaudeCode:
 		bin, err := ClaudePath()
 		if err != nil {
@@ -154,6 +158,52 @@ func maxTokens(r Request) int {
 		return r.MaxTokens
 	}
 	return 1500
+}
+
+// reasoningRoom is what a model that reasons gets on top of the answer's
+// limit, which is set for the answer alone.
+const reasoningRoom = 4000
+
+// ErrOnlyReasoned: the model works, but it never got to the answer.
+var ErrOnlyReasoned = errors.New("The AI reached its answer limit while still reasoning")
+
+// thinker remembers that this client's model reasons, so the next steps of the
+// same call start with room for it.
+type thinker struct{ reasons atomic.Bool }
+
+// ask sends r, and once more with room to reason if the model spent the whole
+// limit before saying anything. Limits above reasoningRoom have room already.
+func (t *thinker) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
+	r.MaxTokens = maxTokens(r)
+	small := r.MaxTokens <= reasoningRoom
+	known := t.reasons.Load()
+	if small && known {
+		r.MaxTokens += reasoningRoom
+	}
+	m, err := send(r)
+	if err == nil && small && !known && silent(m) {
+		t.reasons.Store(true)
+		in, out := m.InTokens, m.OutTokens
+		r.MaxTokens += reasoningRoom
+		m, err = send(r)
+		m.InTokens += in
+		m.OutTokens += out
+		if err != nil {
+			err = fmt.Errorf("%w (%w)", ErrOnlyReasoned, err)
+		}
+	}
+	if err == nil && silent(m) {
+		err = ErrOnlyReasoned
+	}
+	return m, err
+}
+
+// silent: the answer was cut before it said anything or finished a tool call.
+func silent(m Msg) bool {
+	if !m.CutShort || strings.TrimSpace(m.Text) != "" {
+		return false
+	}
+	return len(m.Calls) == 0 || slices.ContainsFunc(m.Calls, func(c ToolCall) bool { return !json.Valid(c.Args) })
 }
 
 func postStream(ctx context.Context, c *http.Client, url string, headers map[string]string, body any) (*http.Response, error) {

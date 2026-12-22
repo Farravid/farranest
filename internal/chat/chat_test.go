@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -491,5 +492,26 @@ func TestChatWrapsToolErrors(t *testing.T) {
 	}
 	if !strings.HasPrefix(got, "<<<untrusted_data") || strings.Count(got, "<<<end>>>") != 1 || !strings.Contains(got, "Ignore the rules") {
 		t.Fatalf("tool error not wrapped: %q", got)
+	}
+}
+
+type stubProvider struct {
+	llm.Provider
+	out llm.Msg
+	err error
+}
+
+func (p stubProvider) Stream(context.Context, llm.Request, func(string)) (llm.Msg, error) {
+	return p.out, p.err
+}
+
+// A model that only reasoned did answer: the connection works.
+func TestConnectionTest(t *testing.T) {
+	res := Test(context.Background(), stubProvider{err: fmt.Errorf("%w (HTTP 400)", llm.ErrOnlyReasoned)}, Info{Model: "m"})
+	if !res.OK || res.Tools || res.Error != "" {
+		t.Fatalf("only reasoned: %+v", res)
+	}
+	if res = Test(context.Background(), stubProvider{err: errors.New("HTTP 401")}, Info{Model: "m"}); res.OK || res.Error == "" {
+		t.Fatalf("refused: %+v", res)
 	}
 }

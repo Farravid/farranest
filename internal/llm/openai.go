@@ -14,6 +14,7 @@ import (
 type openAI struct {
 	cfg Conn
 	c   *http.Client
+	thinker
 }
 
 func (o *openAI) messages(r Request) []map[string]any {
@@ -62,6 +63,10 @@ func openAIContent(m Msg) any {
 }
 
 func (o *openAI) Stream(ctx context.Context, r Request, onText func(string)) (Msg, error) {
+	return o.ask(r, func(r Request) (Msg, error) { return o.send(ctx, r, onText) })
+}
+
+func (o *openAI) send(ctx context.Context, r Request, onText func(string)) (Msg, error) {
 	base := strings.TrimRight(o.cfg.BaseURL, "/")
 	if base == "" {
 		return Msg{}, errors.New("The AI base address is missing")
@@ -126,6 +131,7 @@ func parseOpenAI(r io.Reader, onText func(string)) (Msg, error) {
 						} `json:"function"`
 					} `json:"tool_calls"`
 				} `json:"delta"`
+				Finish json.RawMessage `json:"finish_reason"` // a string, but a server may differ
 			} `json:"choices"`
 		}
 		if err := json.Unmarshal(data, &ev); err != nil {
@@ -138,6 +144,9 @@ func parseOpenAI(r io.Reader, onText func(string)) (Msg, error) {
 			out.InTokens, out.OutTokens = ev.Usage.Prompt, ev.Usage.Completion
 		}
 		for _, ch := range ev.Choices {
+			if string(ch.Finish) == `"length"` {
+				out.CutShort = true
+			}
 			if c := ch.Delta.Content; c != nil && *c != "" {
 				text.WriteString(*c)
 				if onText != nil {
