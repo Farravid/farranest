@@ -589,7 +589,7 @@ func (r *Runner) Trigger() {
 }
 
 func (r *Runner) Scan(ctx context.Context) {
-	newOnes, start := 0, time.Now()
+	newOnes := 0
 	ps := r.providers()
 	// A proxy switched off stops giving routes; one that fails, or that
 	// Farranest could not look for (Docker did not answer), keeps its last.
@@ -632,7 +632,6 @@ func (r *Runner) Scan(ctx context.Context) {
 			}
 		}
 	}
-	r.dropOld(start, disc)
 	r.save(ctx)
 	if newOnes > 0 {
 		r.Hub.Publish("discovered", map[string]int{"new": newOnes})

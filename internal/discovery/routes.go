@@ -12,7 +12,6 @@ import (
 
 	"github.com/farravid/farranest/internal/catalog"
 	"github.com/farravid/farranest/internal/proxy"
-	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/store"
 )
 
@@ -124,25 +123,6 @@ func (r *Runner) dropRoutes(kind proxy.Kind) {
 	delete(r.readAt, kind)
 }
 
-// keepRoutes is how long the last routes of a proxy that cannot be read
-// count. Longer, they would say what the proxy no longer does.
-const keepRoutes = 24 * time.Hour
-
-// dropOld forgets the routes of proxies that have not been read for
-// keepRoutes, and at once those from labels when Docker is off: nobody will
-// read them again. scan is when this scan began.
-func (r *Runner) dropOld(scan time.Time, d settings.Discovery) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for k := range r.routes {
-		labels := k == proxy.CaddyLabels || k == proxy.TraefikLabels
-		if at := r.readAt[k]; scan.Sub(at) > keepRoutes || labels && !d.Docker.Enabled && at.Before(scan) {
-			delete(r.routes, k)
-			delete(r.readAt, k)
-		}
-	}
-}
-
 // SetHub keeps the hub's own container (the scan, and the demo).
 func (r *Runner) SetHub(h HubContainer) {
 	r.mu.Lock()
@@ -203,12 +183,25 @@ type Login struct {
 	Provider string `json:"provider"`
 }
 
+// keepLogins is how long the logins of a proxy that cannot be read count.
+// Longer, they would say what the proxy may no longer do.
+const keepLogins = 24 * time.Hour
+
 // Logins reads the proxies' routes once and answers, for each link, the
 // login in front of it, or nil. A link to another port of the same name does
 // not go through the proxy.
+//
+// The routes of a proxy that cannot be read stay, because the pilot archives
+// the card of a route that is gone. Only their logins expire.
 func (r *Runner) Logins() func(link string) *Login {
+	r.mu.Lock()
+	readAt := maps.Clone(r.readAt)
+	r.mu.Unlock()
 	byHost := map[string]*Login{}
 	for _, rt := range r.Routes() {
+		if !r.Demo && time.Since(readAt[rt.Kind]) > keepLogins { // the demo reads no proxy
+			continue
+		}
 		if host := LinkHost(cmp.Or(rt.Scheme, "https") + "://" + rt.Host); rt.Protected && host != "" {
 			byHost[host] = &Login{Provider: rt.Login}
 		}

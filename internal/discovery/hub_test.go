@@ -156,8 +156,19 @@ func TestLoginSurvivesFailedReads(t *testing.T) {
 	}
 }
 
-// A proxy nobody can read any more does not vouch for a login for ever, and
-// labels with Docker off never will be read again.
+// The demo reads no proxy, so its logins do not expire.
+func TestDemoLoginsStay(t *testing.T) {
+	r := newRunner(t)
+	r.Demo = true
+	r.SetRoutes(proxy.Caddyfile, []ProxyRoute{{Route: proxy.Route{Host: "app.example.com", Protected: true}}})
+	r.readAt[proxy.Caddyfile] = time.Now().Add(-48 * time.Hour)
+	if r.Logins()("https://app.example.com") == nil {
+		t.Error("the demo lost its login")
+	}
+}
+
+// The login of a proxy that cannot be read goes away after a day; its routes
+// stay, because the pilot archives the card of a route that is gone.
 func TestLoginExpires(t *testing.T) {
 	ctx := context.Background()
 	for name, c := range map[string]struct {
@@ -171,7 +182,7 @@ func TestLoginExpires(t *testing.T) {
 		"file, Docker off":       {proxy.Caddyfile, false, time.Hour, true},
 		"labels, a while ago":    {proxy.CaddyLabels, true, 23 * time.Hour, true},
 		"labels, days ago":       {proxy.CaddyLabels, true, 25 * time.Hour, false},
-		"labels, Docker off":     {proxy.CaddyLabels, false, time.Minute, false},
+		"labels, Docker off":     {proxy.CaddyLabels, false, time.Minute, true},
 		"other labels, days ago": {proxy.TraefikLabels, true, 25 * time.Hour, false},
 	} {
 		for _, on := range []bool{true, false} { // switched on by a person, or by itself
@@ -197,6 +208,9 @@ func TestLoginExpires(t *testing.T) {
 			r.Scan(ctx)
 			if got := r.Logins()("https://app.example.com") != nil; got != c.want {
 				t.Errorf("%s (on: %v): login %v, want %v", name, on, got, c.want)
+			}
+			if len(r.Routes()) != 1 {
+				t.Errorf("%s (on: %v): a proxy that cannot be read lost its routes", name, on)
 			}
 		}
 	}
