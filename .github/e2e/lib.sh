@@ -1,0 +1,117 @@
+# shellcheck shell=sh
+# Sourced by install.sh and the proxy scripts. E2E_WORK is a scratch folder
+# that install.sh creates.
+
+# The compose files of README.md plus the ones in $E2E_WORK/compose.d, where
+# the scripts put the changes the docs ask for.
+compose() {
+  files="-f docker-compose.yml -f .github/e2e/compose.ci.yml"
+  for f in "$E2E_WORK"/compose.d/*.yml; do
+    [ -e "$f" ] && files="$files -f $f"
+  done
+  # shellcheck disable=SC2086 # a list of options; no path has spaces
+  docker compose $files "$@"
+}
+
+# doc <page> <heading> <n>: the n-th code block under a heading of the docs,
+# so that what is tested is what people copy.
+doc() {
+  awk -v h="$2" -v n="$3" '
+    /^```/ { if (code) code = 0; else { code = 1; if (on) c++ } next }
+    !code && /^#/ { on = ($0 == h) }
+    code && on && c == n { print; found = 1 }
+    END { exit !found }
+  ' "website/src/content/docs/$1.md" || {
+    echo "docs: no code block $3 under «$2» in $1.md" >&2
+    return 1
+  }
+}
+
+# expect <what> <wanted ERE> <got>
+expect() {
+  if printf '%s\n' "$3" | grep -qxE -- "$2"; then
+    echo "ok: $1: $3"
+  else
+    echo "FAILED: $1: expected «$2», got «$3»" >&2
+    return 1
+  fi
+}
+
+# until_ok <what> <command...>: runs it until it succeeds, up to 90 s.
+until_ok() {
+  what=$1
+  shift
+  for _ in $(seq 45); do
+    "$@" >/dev/null 2>&1 && return 0
+    sleep 2
+  done
+  echo "FAILED: $what: still failing after 90 s: $*" >&2
+  "$@" >&2 || true
+  return 1
+}
+
+# req <curl options>: a request with the admin's session.
+req() {
+  curl -fsS -b "$JAR" -H "X-Farranest-CSRF: $CSRF" -H 'Content-Type: application/json' "$@"
+}
+
+# A stand-in for Authelia: with the cookie session=alice it lets the visitor
+# in as alice, with session=guest it lets them in without a name, and it sends
+# everyone else to the login page.
+start_sign_in_service() {
+  cat >"$E2E_WORK/sign-in.Caddyfile" <<'CADDY'
+:9091 {
+	@alice header_regexp Cookie (^|;\s*)session=alice(;|$)
+	@guest header_regexp Cookie (^|;\s*)session=guest(;|$)
+	handle @alice {
+		header Remote-User alice
+		respond 200
+	}
+	handle @guest {
+		respond 200
+	}
+	handle /api/authz/auth-request {
+		header Location https://auth.example.com/
+		respond 401
+	}
+	handle {
+		redir https://auth.example.com/ 302
+	}
+}
+CADDY
+  docker run -d --name authelia --network proxy \
+    -v "$E2E_WORK/sign-in.Caddyfile:/etc/caddy/Caddyfile:ro" \
+    caddy:2.11.4-alpine >/dev/null
+}
+
+# wait_agent: restarts the agent and waits until it is connected again.
+wait_agent() {
+  since=$(date +%s)
+  sudo systemctl restart farranest-agent
+  for _ in $(seq 45); do
+    if sudo journalctl -u farranest-agent --since "@$since" --no-pager | grep -q "connected to the hub"; then
+      echo "ok: the agent connects $1"
+      return 0
+    fi
+    sleep 2
+  done
+  echo "FAILED: the agent does not connect $1" >&2
+  sudo journalctl -u farranest-agent --since "@$since" --no-pager | tail -20 >&2
+  return 1
+}
+
+# sign_in_as_alice: the admin's browser also passes the sign-in service. The
+# admin's own session still says who they are in Farranest.
+sign_in_as_alice() {
+  printf 'farranest.example.com\tFALSE\t/\tTRUE\t0\tsession\talice\n' >>"$JAR"
+}
+
+# start_again <container>: for a proxy that did not start, because now and then
+# something on the runner holds port 443 for a moment.
+start_again() {
+  for _ in 1 2 3 4 5; do
+    sleep 5
+    docker start "$1" >/dev/null && return
+  done
+  return 1
+}

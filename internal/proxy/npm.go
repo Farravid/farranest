@@ -22,7 +22,7 @@ import (
 //   - .../backend/schema/components/proxy-host-object.json
 //     GET /api/nginx/proxy-hosts -> [{domain_names, forward_scheme,
 //     forward_host, forward_port, access_list_id, certificate_id,
-//     advanced_config, enabled}]
+//     advanced_config, enabled, locations: [{path, advanced_config}]}]
 type npm struct {
 	base, user, secret string
 	http               *http.Client
@@ -40,6 +40,22 @@ type npmHost struct {
 	CertificateID  any      `json:"certificate_id"` // integer, or "new" in requests
 	AdvancedConfig string   `json:"advanced_config"`
 	Enabled        bool     `json:"enabled"`
+	Locations      []struct {
+		Path           string `json:"path"`
+		AdvancedConfig string `json:"advanced_config"`
+	} `json:"locations"`
+}
+
+// asksSignIn reports whether visitors of the host's root go through a sign-in
+// service, set in Advanced or in the custom location "/".
+func (h npmHost) asksSignIn() bool {
+	conf := h.AdvancedConfig
+	for _, l := range h.Locations {
+		if l.Path == "/" {
+			conf += l.AdvancedConfig
+		}
+	}
+	return strings.Contains(conf, "auth_request")
 }
 
 var errNPMUnauthorized = errors.New("npm: token rejected")
@@ -65,7 +81,7 @@ func (n *npm) Routes(ctx context.Context) ([]Route, error) {
 		rt := Route{
 			Scheme:    "http",
 			Upstream:  fmt.Sprintf("%s://%s:%d", h.ForwardScheme, h.ForwardHost, h.ForwardPort),
-			Protected: h.AccessListID != 0 || strings.Contains(h.AdvancedConfig, "auth_request"),
+			Protected: h.AccessListID != 0 || h.asksSignIn(),
 		}
 		if id, ok := h.CertificateID.(float64); ok && id != 0 {
 			rt.Scheme = "https"

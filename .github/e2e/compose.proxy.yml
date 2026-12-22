@@ -1,0 +1,20 @@
+# Behind a proxy that has a fixed address on its own network, as the docs ask.
+services:
+  farranest:
+    environment:
+      FARRANEST_TRUSTED_PROXIES: 172.30.0.10
+    networks: [proxy]
+    # The names resolve to the runner, where the proxy listens, as a user's DNS
+    # would send them to their proxy.
+    extra_hosts:
+      - "whoami.example.com:host-gateway"
+      - "whoami-private.example.com:host-gateway"
+      - "whoami-labels.example.com:host-gateway"
+      - "whoami-labels-private.example.com:host-gateway"
+
+networks:
+  proxy:
+    name: proxy
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
