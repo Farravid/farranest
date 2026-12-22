@@ -1609,6 +1609,7 @@ export const en: Record<keyof typeof es, string> = {
   "archive.serviceTitle": "Archive “{name}”?",
   "archive.serviceBody": "It leaves Overview and its check stops alerting. Nothing is deleted: you'll find it under “Archived”.",
   "archive.archived": "Archived: {name}",
+  "archive.archivedKept": "Archived: {name}. The configuration file manages these monitors, which keep checking and alerting: {monitors}",
   "archive.unarchived": "Unarchived: {name}",
   "archive.banner": "Archived on {when}: it isn't checked and doesn't alert",
   "archive.bannerShort": "Archived",

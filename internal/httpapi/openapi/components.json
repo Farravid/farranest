@@ -418,6 +418,13 @@
           "systemd"
         ]
       },
+      "keptMonitors": {
+        "type": "array",
+        "description": "only in the answer of archiving: monitors that go on checking because the configuration file manages them",
+        "items": {
+          "type": "string"
+        }
+      },
       "sourceRef": {
         "type": "string"
       },

@@ -22,12 +22,17 @@ import (
 	"github.com/farravid/farranest/internal/uptime"
 )
 
-const maxFile = 1 << 20
+const (
+	maxFile     = 1 << 20
+	maxMonitors = 1000
+	maxItems    = 50 // in one list of a monitor
+)
 
 // File is a file that passed every check that needs no database.
 type File struct {
 	// HasMonitors tells "monitors: {}" from a file without the section.
 	HasMonitors bool
+	HasChannels bool // the same for "channels: {}"
 	Monitors    []Monitor
 	Quiet       *settings.QuietHours
 	Ntfy        *settings.Ntfy          // Token in plain
@@ -161,6 +166,10 @@ func (p *parser) monitors(f *File, x field) {
 	}
 	f.HasMonitors = true
 	list, _ := p.fields(x.val)
+	if len(list) > maxMonitors {
+		p.fail(x.key, "The file has more than %d monitors", maxMonitors)
+		return
+	}
 	keys := map[string]bool{}
 	adopted := map[int64]bool{}
 	for _, e := range list {
@@ -390,7 +399,7 @@ func secretHeader(name string) bool {
 	if n == "authorization" || n == "proxy-authorization" || n == "cookie" {
 		return true
 	}
-	for _, s := range []string{"token", "secret", "password", "api-key", "apikey"} {
+	for _, s := range []string{"token", "secret", "password", "api-key", "apikey", "auth-key", "access-key"} {
 		if strings.Contains(n, s) {
 			return true
 		}
@@ -458,7 +467,8 @@ func (p *parser) notifications(f *File, x field) {
 		case "ntfy":
 			p.ntfy(f, n)
 		case "channels":
-			list, _ := p.fields(n.val)
+			list, ok := p.fields(n.val)
+			f.HasChannels = ok
 			for _, c := range list {
 				p.entry = "notifications.channels." + c.name
 				if !keyRe.MatchString(c.name) {

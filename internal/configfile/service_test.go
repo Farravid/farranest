@@ -2,12 +2,15 @@ package configfile
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,8 +36,19 @@ type fixture struct {
 	log  *strings.Builder
 }
 
-// start opens a Farranest over dir, as after a restart when dir has one.
+// start opens a Farranest over dir, as after a restart when dir has one, and
+// lets it look at the file twice.
 func start(t *testing.T, dir, path string) *fixture {
+	t.Helper()
+	fx := open(t, dir, path)
+	if path != "" {
+		fx.Check(context.Background())
+	}
+	return fx
+}
+
+// open stops after the first look.
+func open(t *testing.T, dir, path string) *fixture {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	st, err := store.Open(dir)
@@ -88,8 +102,8 @@ func write(t *testing.T, path, body string) {
 func (fx *fixture) change(body string) {
 	fx.t.Helper()
 	write(fx.t, fx.Path, body)
-	fx.check(context.Background(), false)
-	fx.check(context.Background(), false)
+	fx.Check(context.Background())
+	fx.Check(context.Background())
 }
 
 func (fx *fixture) view(key string) uptime.View {
@@ -125,7 +139,7 @@ func TestApplyKeepsIdentity(t *testing.T) {
 	}
 	// One reading is not enough: the file may be half written.
 	write(t, fx.Path, strings.ReplaceAll(two, "name: Blog", "name: Journal"))
-	fx.check(context.Background(), false)
+	fx.Check(context.Background())
 	if fx.view("blog").Name != "Blog" {
 		t.Error("applied after one reading")
 	}
@@ -180,14 +194,14 @@ func TestInvalidFileChangesNothing(t *testing.T) {
 		if n := fx.sent[0]; l10n.Translate("es", n.Title) == n.Title || !strings.HasPrefix(l10n.Translate("es", "Line 3: "+fx.Status().Problems[0].Message), "Línea 3: ") { // spanish:ok, the translation is what is tested
 			t.Errorf("%s: not in Spanish: %+v", name, n)
 		}
-		fx.check(context.Background(), false)
+		fx.Check(context.Background())
 		if len(fx.sent) != 1 {
 			t.Errorf("%s: told twice", name)
 		}
 	}
 	os.Remove(fx.Path)
-	fx.check(context.Background(), false)
-	fx.check(context.Background(), false)
+	fx.Check(context.Background())
+	fx.Check(context.Background())
 	if st := fx.Status(); st.State != "error" || st.Monitors != 2 || fx.view("blog").Name != before.Name {
 		t.Errorf("without the file: %+v", st)
 	}
@@ -293,6 +307,148 @@ func TestAdopt(t *testing.T) {
 	}
 }
 
+// A key that already has a monitor takes over the one "adopt" names.
+func TestAdoptOnAKnownKey(t *testing.T) {
+	ctx := context.Background()
+	fx := start(t, t.TempDir(), fileWith(t, two))
+	old := fx.view("router").ID
+	web, _ := fx.Engine.Create(ctx, uptime.Config{Name: "Router", Type: "ping", Target: "192.0.2.7", Notify: true})
+	adopt := func(id int64) string {
+		return strings.ReplaceAll(two, "target: 192.0.2.1}", fmt.Sprintf("target: 192.0.2.1, adopt: %d}", id))
+	}
+	fx.change(adopt(web.ID))
+	fx.ok()
+	if v := fx.view("router"); v.ID != web.ID {
+		t.Errorf("the entry kept %d", v.ID)
+	}
+	if v, ok := fx.Engine.View(old); !ok || v.ArchivedAt == nil || v.ConfigKey != "" {
+		t.Errorf("the former monitor: %+v", v)
+	}
+	if v := fx.view("blog"); !slices.Equal(v.ParentIDs, []int64{web.ID}) {
+		t.Errorf("blog depends on %v", v.ParentIDs)
+	}
+	// Deleting the line afterwards changes nothing.
+	fx.change(two)
+	fx.ok()
+	if v := fx.view("router"); v.ID != web.ID {
+		t.Errorf("without the line: %d", v.ID)
+	}
+	// The same safeguard as for a new key.
+	fx.change(adopt(fx.view("blog").ID))
+	if st := fx.Status(); st.State != "error" || st.Problems[0].Entry != "monitors.router" {
+		t.Errorf("%+v", st)
+	}
+	// A key that comes back, naming another monitor than the one it had.
+	const one = "version: 1\nmonitors:\n  blog: {name: Blog, type: http, target: https://blog.example.com}\n"
+	fx.change(one)
+	fx.ok()
+	fx.change(adopt(old))
+	fx.ok()
+	if v := fx.view("router"); v.ID != old || v.ArchivedAt != nil {
+		t.Errorf("came back as %+v", v)
+	}
+}
+
+// The number of a monitor of another Farranest is ignored for good, also when
+// a monitor of this one gets it later.
+func TestAdoptIgnoredStaysIgnored(t *testing.T) {
+	file := strings.ReplaceAll(two, "target: 192.0.2.1}", "target: 192.0.2.1, adopt: 3}")
+	fx := start(t, t.TempDir(), fileWith(t, file))
+	fx.ok()
+	id := fx.view("router").ID
+	web, _ := fx.Engine.Create(context.Background(), uptime.Config{Name: "Mail", Type: "tcp", Target: "192.0.2.10:25"})
+	if web.ID != 3 {
+		t.Fatalf("the test needs monitor 3, got %d", web.ID)
+	}
+	fx.change(strings.ReplaceAll(file, "name: Router", "name: Gateway"))
+	fx.ok()
+	if v := fx.view("router"); v.ID != id || v.Name != "Gateway" {
+		t.Errorf("%+v", v)
+	}
+}
+
+// Undoing a change the engine refused leaves no error behind.
+func TestBackToTheAppliedFileAfterARefusal(t *testing.T) {
+	fx := start(t, t.TempDir(), fileWith(t, two))
+	fx.Engine.Create(context.Background(), uptime.Config{Name: "Mail", Type: "tcp", Target: "192.0.2.10:25"})
+	fx.change(two + "  mail: {name: X, type: http, target: https://x.example.com, adopt: 3}\n")
+	if st := fx.Status(); st.State != "error" {
+		t.Fatalf("%+v", st)
+	}
+	fx.sent = nil
+	fx.change(two)
+	fx.ok()
+	if len(fx.sent) != 1 || fx.sent[0].Severity != notify.SeverityInfo {
+		t.Errorf("%+v", fx.sent)
+	}
+}
+
+func TestStartDoesNotTrustOneReading(t *testing.T) {
+	dir, path := t.TempDir(), fileWith(t, two)
+	id := start(t, dir, path).view("router").ID
+	write(t, path, "version: 1\nmonitors:\n  blog: {name: Blog, type: http, target: https://blog.example.com}\n")
+	fx := open(t, dir, path)
+	if v := fx.view("router"); v.ID != id || v.ArchivedAt != nil {
+		t.Errorf("%+v", v)
+	}
+	fx.change(two)
+	fx.ok()
+	if v := fx.view("router"); v.ID != id || v.ArchivedAt != nil {
+		t.Errorf("%+v", v)
+	}
+}
+
+// The web saves a monitor while the file takes it over: whoever is first, the
+// monitor ends up as the file says, in memory and in the database.
+func TestWebChangesDuringAnAdoption(t *testing.T) {
+	ctx := context.Background()
+	fx := start(t, t.TempDir(), fileWith(t, "version: 1\nmonitors: {}\n"))
+	file := "version: 1\nmonitors:\n"
+	for i := range 25 {
+		web, err := fx.Engine.Create(ctx, uptime.Config{Name: "Web", Type: "tcp", Target: "192.0.2.9:22", Notify: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		file += fmt.Sprintf("  k%d: {name: From file, type: tcp, target: \"192.0.2.9:22\", adopt: %d}\n", i, web.ID)
+		stop, wg := make(chan struct{}), sync.WaitGroup{}
+		for _, change := range []func() error{
+			func() error { _, err := fx.Engine.Update(ctx, web.Config); return err },
+			func() error { _, err := fx.Engine.SetPaused(ctx, web.ID, true); return err },
+			func() error { _, err := fx.Engine.SetArchived(ctx, web.ID, true); return err },
+		} {
+			wg.Go(func() {
+				for {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					if err := change(); err == uptime.ErrManaged {
+						return
+					} else if err != nil {
+						t.Error(err)
+						return
+					}
+				}
+			})
+		}
+		fx.change(file)
+		close(stop)
+		wg.Wait()
+		fx.ok()
+		v := fx.view(fmt.Sprintf("k%d", i))
+		var stored string
+		fx.Store.DB.QueryRow(`SELECT config FROM monitors WHERE id=?`, web.ID).Scan(&stored)
+		var c uptime.Config
+		json.Unmarshal([]byte(stored), &c)
+		for where, c := range map[string]uptime.Config{"memory": v.Config, "database": c} {
+			if c.Name != "From file" || c.Paused || c.ArchivedAt != nil {
+				t.Fatalf("round %d, %s: %+v", i, where, c)
+			}
+		}
+	}
+}
+
 func TestCycleThroughAWebMonitor(t *testing.T) {
 	ctx := context.Background()
 	fx := start(t, t.TempDir(), fileWith(t, two))
@@ -395,8 +551,17 @@ notifications:
 	if n := fx.Settings.Get().Notifications; !n.Quiet.Enabled || len(n.Shoutrrr) != 1 || n.Ntfy.Topic != "" {
 		t.Errorf("%+v", n)
 	}
-	// Out of the file: the channel is off and both can be changed again.
+	// Without the section nothing changes: losing it is an error.
 	fx.change("version: 1\nmonitors: {}\n")
+	if st := fx.Status(); st.State != "error" || !strings.Contains(st.Problems[0].Message, "channels: {}") || !fx.Settings.Get().Notifications.Shoutrrr[0].Enabled {
+		t.Errorf("%+v", st)
+	}
+	if m := fx.Status().Problems[0].Message; l10n.Translate("es", m) == m {
+		t.Errorf("not in Spanish: %s", m)
+	}
+	// Out of the file: the channel is off and both can be changed again.
+	fx.change("version: 1\nmonitors: {}\nnotifications: {channels: {}}\n")
+	fx.ok()
 	if n := fx.Settings.Get().Notifications; !n.Quiet.Enabled || n.Shoutrrr[0].Enabled {
 		t.Errorf("%+v", n)
 	}

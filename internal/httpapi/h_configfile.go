@@ -9,7 +9,7 @@ import (
 func (s *Server) configFileRoutes() []Route {
 	return []Route{
 		r("GET", "/config-file", "Settings", "configFileGet", "The configuration file (FARRANEST_CONFIG_PATH): whether it is in use and what is wrong with it", "read").with(s.configFileGet).io("", "ConfigFileStatus"),
-		r("GET", "/config-file/export", "Settings", "configFileExport", "The monitors as a configuration file, with a variable name in place of each secret", "read").with(s.configFileExport).stream("application/yaml"),
+		r("GET", "/config-file/export", "Settings", "configFileExport", "The monitors as a configuration file, with a variable name in place of each secret", "admin").with(s.configFileExport).stream("application/yaml"),
 	}
 }
 

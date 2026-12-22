@@ -4,5 +4,7 @@
 CREATE TABLE config_monitors (
 	key        TEXT PRIMARY KEY,
 	monitor_id INTEGER NOT NULL UNIQUE REFERENCES monitors(id) ON DELETE CASCADE,
-	active     INTEGER NOT NULL DEFAULT 1
+	active     INTEGER NOT NULL DEFAULT 1,
+	-- The entry's "adopt" when it was last applied, so each number is acted on once.
+	adopt      INTEGER NOT NULL DEFAULT 0
 );

@@ -51,6 +51,8 @@ export interface Service {
   update?: { tag: string; change: UpdateChange; state: UpdateState } | null
   /** Phase 8: hidden from Inicio unless asked for with ?archived=1. */
   archived?: boolean
+  /** Only in the answer of archiving: monitors that go on checking because the configuration file manages them. */
+  keptMonitors?: string[]
   /** What its containers use now (its own plus its project's helpers); null without containers. */
   usage?: { cpuPct: number | null; memBytes: number | null; containers: string[] } | null
 }

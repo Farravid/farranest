@@ -1607,6 +1607,7 @@ export const es = {
   "archive.serviceTitle": "¿Archivar «{name}»?",
   "archive.serviceBody": "Desaparece del Resumen y su comprobación deja de avisar. No se borra nada: lo encuentras en «Archivados».",
   "archive.archived": "Archivado: {name}",
+  "archive.archivedKept": "Archivado: {name}. Estos monitores los gestiona el fichero de configuración y siguen comprobando y avisando: {monitors}",
   "archive.unarchived": "Desarchivado: {name}",
   "archive.banner": "Archivada el {when}: no se comprueba ni avisa",
   "archive.bannerShort": "Archivado",

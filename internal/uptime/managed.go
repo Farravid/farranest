@@ -22,7 +22,8 @@ type ManagedItem struct {
 	Config    Config
 	DependsOn []string // keys of the file
 	// Adopt is the monitor this entry takes over the first time it is
-	// applied; 0 creates one.
+	// applied with that number; the one the entry had is archived. 0 keeps
+	// the entry's own, or creates one.
 	Adopt int64
 }
 
@@ -150,12 +151,15 @@ func (e *Engine) ApplyManaged(ctx context.Context, items []ManagedItem, with Man
 	ids := map[string]int64{}
 	now := time.Now()
 	for _, it := range items {
-		id, isKnown := known[it.Key]
-		if !isKnown && it.Adopt != 0 {
+		was := known[it.Key]
+		id := was.id
+		// A number already acted on is not looked at again: in another
+		// Farranest it may by now be the number of an unrelated monitor.
+		if it.Adopt != 0 && it.Adopt != was.id && it.Adopt != was.adopt {
 			r := e.mons[it.Adopt]
 			switch {
 			case r == nil:
-				// Not here: the file came to another Farranest. A new one.
+				// Not here: the file came to another Farranest.
 			case r.cfg.IsSystem() || r.cfg.Type != it.Config.Type || (r.cfg.Name != it.Config.Name && r.cfg.Target != it.Config.Target):
 				return res, &ManagedError{it.Key, ErrAdoptOther}
 			case r.configKey != "" && inFile[r.configKey] || next[it.Adopt] != nil:
@@ -229,8 +233,8 @@ func (e *Engine) ApplyManaged(ctx context.Context, items []ManagedItem, with Man
 		cfgJSON, _ := json.Marshal(cfg)
 		if old != nil && !revived[id] {
 			if was, _ := json.Marshal(old.cfg); string(was) == string(cfgJSON) {
-				if old.configKey != it.Key {
-					if err := claim(ctx, tx, it.Key, id); err != nil {
+				if old.configKey != it.Key || known[it.Key].adopt != it.Adopt {
+					if err := claim(ctx, tx, it, id); err != nil {
 						return res, err
 					}
 				}
@@ -246,7 +250,7 @@ func (e *Engine) ApplyManaged(ctx context.Context, items []ManagedItem, with Man
 		if _, err := tx.ExecContext(ctx, `UPDATE monitors SET config=?, state=?, push_token=?, deleted_at=NULL WHERE id=?`, string(cfgJSON), string(stJSON), tok, id); err != nil {
 			return res, err
 		}
-		if err := claim(ctx, tx, it.Key, id); err != nil {
+		if err := claim(ctx, tx, it, id); err != nil {
 			return res, err
 		}
 		if reason != "" {
@@ -314,30 +318,34 @@ func (e *Engine) ApplyManaged(ctx context.Context, items []ManagedItem, with Man
 	return res, nil
 }
 
-func managedRows(ctx context.Context, tx *sql.Tx) (map[string]int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT key, monitor_id FROM config_monitors`)
+// managedRow is what a key had the last time it was in the file.
+type managedRow struct{ id, adopt int64 }
+
+func managedRows(ctx context.Context, tx *sql.Tx) (map[string]managedRow, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT key, monitor_id, adopt FROM config_monitors`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]int64{}
+	out := map[string]managedRow{}
 	for rows.Next() {
 		var key string
-		var id int64
-		if err := rows.Scan(&key, &id); err != nil {
+		var r managedRow
+		if err := rows.Scan(&key, &r.id, &r.adopt); err != nil {
 			return nil, err
 		}
-		out[key] = id
+		out[key] = r
 	}
 	return out, rows.Err()
 }
 
-// claim records that key manages the monitor, taking it from the key that did.
-func claim(ctx context.Context, tx *sql.Tx, key string, id int64) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM config_monitors WHERE monitor_id=? AND key<>?`, id, key); err != nil {
+// claim records that it manages the monitor, taking it from the key that did.
+func claim(ctx context.Context, tx *sql.Tx, it ManagedItem, id int64) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM config_monitors WHERE monitor_id=? AND key<>?`, id, it.Key); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO config_monitors(key,monitor_id,active) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET monitor_id=excluded.monitor_id, active=1`, key, id)
+	_, err := tx.ExecContext(ctx, `INSERT INTO config_monitors(key,monitor_id,active,adopt) VALUES(?,?,1,?)
+		ON CONFLICT(key) DO UPDATE SET monitor_id=excluded.monitor_id, active=1, adopt=excluded.adopt`, it.Key, id, it.Adopt)
 	return err
 }
 

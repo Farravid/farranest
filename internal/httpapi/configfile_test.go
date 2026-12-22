@@ -44,6 +44,7 @@ func newConfigServer(t *testing.T, body string) *client {
 		if err := s.ConfigFile.Start(ctx); err != nil {
 			t.Fatal(err)
 		}
+		s.ConfigFile.Check(ctx)
 	})
 	c.setup()
 	return c
@@ -111,6 +112,30 @@ func TestConfigFileStatusAndExport(t *testing.T) {
 	}
 	if resp, err := http.Get(c.base + "/api/v1/config-file/export"); err != nil || resp.StatusCode != 401 {
 		t.Errorf("without a session: %v %v", resp.StatusCode, err)
+	}
+}
+
+func TestExportNeedsAnAdmin(t *testing.T) {
+	c := newConfigServer(t, configYAML)
+	if code, _ := c.bearer(c.newKey("reader", []string{"read"}, false), "GET", "/api/v1/config-file/export", nil); code != 403 {
+		t.Errorf("a key that only reads: %d", code)
+	}
+}
+
+// Archiving a card says which of its monitors stay: the file manages them.
+func TestArchivingAServiceWithAManagedMonitor(t *testing.T) {
+	c := newConfigServer(t, configYAML)
+	blog := c.srv.Engine.Views()[0]
+	resp, out := c.do("POST", "/api/v1/services", map[string]any{"name": "Blog", "url": "https://blog.example.com", "monitorId": blog.ID}, true)
+	if resp.StatusCode != 201 {
+		t.Fatalf("%d %v", resp.StatusCode, out)
+	}
+	resp, out = c.do("POST", fmt.Sprintf("/api/v1/services/%v/archive", out["id"]), nil, true)
+	if kept, _ := out["keptMonitors"].([]any); resp.StatusCode != 200 || len(kept) != 1 || kept[0] != "Blog" {
+		t.Errorf("%d %v", resp.StatusCode, out)
+	}
+	if v, _ := c.srv.Engine.View(blog.ID); v.ArchivedAt != nil {
+		t.Error("the managed monitor was archived")
 	}
 }
 

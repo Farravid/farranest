@@ -3,7 +3,10 @@ package configfile
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/farravid/farranest/internal/l10n"
@@ -54,8 +57,14 @@ func TestParseProblems(t *testing.T) {
 		{"credentials in the address", with("name: A\ntype: http\ntarget: https://u:hunter2@a.example.com"), 6, "use “auth”"},
 		{"password in the file", with(web + "auth: {type: basic, user: u, password: hunter2}"), 7, "Do not write “password”"},
 		{"secret header in the file", with(web + "headers:\n  Authorization: Bearer hunter2"), 8, "Do not write “Authorization”"},
-		{"unset variable", with(web + "auth: {type: bearer, token: {env: NOPE}}"), 7, "“NOPE” is not set"},
-		{"unreadable secret", with(web + "auth: {type: bearer, token: {file: /nope}}"), 7, "“/nope” can't be read"},
+		{"access key in the file", with(web + "headers: {CF-Access-Key: hunter2}"), 7, "Do not write “CF-Access-Key”"},
+		{"auth key in the file", with(web + "headers: {X-Auth-Key: hunter2}"), 7, "Do not write “X-Auth-Key”"},
+		{"value pasted as a variable", with(web + "headers: {X-Id: {env: tk_hunter2}}"), 7, "variable of “X-Id” is not set"},
+		{"value pasted as a path", with(web + "headers: {X-Id: {file: /hunter2/abc=}}"), 7, "file of “X-Id” can't be read"},
+		{"process files", with(web + "headers: {X-Id: {file: /run/../proc/self/environ}}"), 7, "Farranest's own"},
+		{"too many tags", with(web + "tags: [" + strings.Repeat("a,", 51) + "]"), 7, "more than 50"},
+		{"unset variable", with(web + "auth: {type: bearer, token: {env: NOPE}}"), 7, "variable of “token” is not set"},
+		{"unreadable secret", with(web + "auth: {type: bearer, token: {file: /nope}}"), 7, "file of “token” can't be read"},
 		{"Farranest's key", with(web + "auth: {type: bearer, token: {env: FARRANEST_SECRET_KEY}}"), 7, "Farranest's own"},
 		{"relative secret", with(web + "auth: {type: bearer, token: {file: nope}}"), 7, "absolute path"},
 		{"body of a GET", with(web + "body: x"), 7, "set “method”"},
@@ -113,6 +122,73 @@ monitors:
 	}
 	if fmt.Sprint(a.Item.DependsOn, a.Machines) != "[b] [atlas]" {
 		t.Errorf("%v %v", a.Item.DependsOn, a.Machines)
+	}
+}
+
+func TestParseLimits(t *testing.T) {
+	many := func(n int, body string) string {
+		b := strings.Builder{}
+		for i := range n {
+			fmt.Fprintf(&b, "  m%d: {name: A, type: tcp, target: \"192.0.2.1:22\"%s}\n", i, body)
+		}
+		return b.String()
+	}
+	// The largest file that is meant to work.
+	most := "version: 1\nx-t: &t [" + strings.Repeat("tag,", 50) + "]\nmonitors:\n"
+	if f, ps := Parse([]byte(most+many(1000, ", tags: *t, dependsOn: r")), nil); f != nil || len(ps) == 0 {
+		t.Error("the dependency is not in the file")
+	} else if strings.Contains(fmt.Sprint(ps), "alias") {
+		t.Errorf("%v", ps[0])
+	}
+	if f, ps := Parse([]byte(most+many(1000, ", tags: *t")), nil); f == nil {
+		t.Errorf("%v", ps[0])
+	}
+	empty := "version: 1\nx-a: &a {}\nx-b: &b {<<: [" + strings.Repeat("*a,", 100) + "]}\nx-c: &c {<<: [" + strings.Repeat("*b,", 100) + "]}\n"
+	for name, c := range map[string]struct{ src, want string }{
+		"monitors":     {"version: 1\nmonitors:\n" + many(1001, ""), "more than 1000"},
+		"long text":    {"version: 1\nx-t: &t " + strings.Repeat("a", 100_000) + "\nmonitors:\n" + many(200, ", group: *t"), "aliases"},
+		"empty merges": {empty + "monitors:\n  m: {<<: [" + strings.Repeat("*c,", 100) + "], name: A, type: tcp, target: \"192.0.2.1:22\"}\n", "aliases"},
+	} {
+		f, ps := Parse([]byte(c.src), nil)
+		if f != nil || len(ps) == 0 || !strings.Contains(fmt.Sprint(ps), c.want) {
+			t.Errorf("%s: accepted, or for another reason: %.300v", name, ps)
+			continue
+		}
+		if l10n.Translate("es", ps[0].Message) == ps[0].Message {
+			t.Errorf("not in the Spanish catalog: %s", ps[0].Message)
+		}
+	}
+}
+
+// No path leads to the key that opens every stored secret.
+func TestReadSecretRefusesFarranestsOwn(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	for _, name := range []string{"key", "other"} {
+		if err := os.WriteFile(at(name), []byte("hunter2"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("FARRANEST_SECRET_KEY_FILE", at("key"))
+	os.Symlink(at("key"), at("link"))
+	os.Symlink("/proc/self/environ", at("environ"))
+	os.Symlink(at("other"), at("fine"))
+	os.Symlink(dir, at("dir"))
+	if err := os.Link(at("key"), at("hard")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(at("pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		at("key"): "Farranest's own", at("link"): "Farranest's own", at("hard"): "Farranest's own", at("dir/key"): "Farranest's own",
+		at("environ"): "Farranest's own", "/proc/self/environ": "Farranest's own", "/dev/stdin": "Farranest's own",
+		at("pipe"): "can't be read", dir: "can't be read", at("fine"): "", at("other"): "",
+	} {
+		_, ps := Parse([]byte(with("name: A\ntype: http\ntarget: https://a.example.com\nheaders: {X-Id: {file: "+path+"}}")), readSecret)
+		if want == "" && len(ps) > 0 || want != "" && (len(ps) == 0 || !strings.Contains(ps[0].Message, want)) {
+			t.Errorf("%s: %v", path, ps)
+		}
 	}
 }
 

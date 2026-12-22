@@ -1,10 +1,12 @@
 package configfile
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,16 +38,30 @@ type Lookup func(kind, name string) (string, error)
 
 const maxProblems = 100
 
-// maxPairs bounds the keys read, counting each use of an alias: merges nested
-// a few levels deep multiply into billions.
-const maxPairs = 200_000
+// maxWork bounds what is read, counting each use of an alias: a small file
+// whose aliases refer to each other multiplies into billions.
+const maxWork = 200_000
 
 type parser struct {
 	lookup   Lookup // nil: references are checked but not read
 	entry    string
 	problems []Problem
 	secrets  []string // every value read, for the fingerprint
-	pairs    int
+	work     int
+}
+
+// spend counts one thing read and the text it carries. It reports false, with
+// the problem written once, when the file has used up what it may.
+func (p *parser) spend(at *yaml.Node, text string) bool {
+	over := p.work > maxWork
+	p.work += 1 + len(text)/64
+	if p.work <= maxWork {
+		return true
+	}
+	if !over {
+		p.fail(at, "Too many nested aliases")
+	}
+	return false
 }
 
 func (p *parser) fail(n *yaml.Node, format string, args ...any) {
@@ -91,8 +107,11 @@ func (p *parser) mapping(n *yaml.Node, depth int) ([]field, bool) {
 		p.fail(at, "This needs a list of “key: value” pairs")
 		return nil, false
 	}
-	if p.pairs += len(n.Content) / 2; depth > 10 || p.pairs > maxPairs {
+	if depth > 10 {
 		p.fail(at, "Too many nested aliases")
+		return nil, false
+	}
+	if !p.spend(at, "") {
 		return nil, false
 	}
 	var own, merged []field
@@ -100,6 +119,9 @@ func (p *parser) mapping(n *yaml.Node, depth int) ([]field, bool) {
 	ok := true
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
+		if !p.spend(at, k.Value) {
+			return nil, false
+		}
 		if k.Kind != yaml.ScalarNode {
 			p.fail(k, "A key must be plain text")
 			ok = false
@@ -115,7 +137,12 @@ func (p *parser) mapping(n *yaml.Node, depth int) ([]field, bool) {
 				if !mok {
 					return nil, false
 				}
-				merged = append(merged, fs...)
+				for _, x := range fs {
+					if !p.spend(at, "") {
+						return nil, false
+					}
+					merged = append(merged, x)
+				}
 			}
 			continue
 		}
@@ -139,6 +166,9 @@ func (p *parser) mapping(n *yaml.Node, depth int) ([]field, bool) {
 func (p *parser) text(f field) string {
 	if f.val.Kind != yaml.ScalarNode || isNull(f.val) {
 		p.fail(f.key, "“%s” needs a text value", f.name)
+		return ""
+	}
+	if !p.spend(f.key, f.val.Value) {
 		return ""
 	}
 	return strings.TrimSpace(f.val.Value)
@@ -173,6 +203,10 @@ func (p *parser) list(f field) []*yaml.Node {
 	}
 	if f.val.Kind != yaml.SequenceNode {
 		p.fail(f.key, "“%s” needs a list", f.name)
+		return nil
+	}
+	if len(f.val.Content) > maxItems {
+		p.fail(f.key, "“%s” has more than %d values", f.name, maxItems)
 		return nil
 	}
 	return f.val.Content
@@ -237,12 +271,20 @@ func (p *parser) secret(f field) string {
 		return checked
 	}
 	v, err := p.lookup(kind, name)
+	if errors.Is(err, errOwn) {
+		p.fail(f.key, "“%s” can't use Farranest's own variables or secret files", f.name)
+		return ""
+	}
 	if v = strings.TrimSpace(v); err != nil || v == "" {
+		// Its name is not quoted, since it may be the credential itself.
 		if kind == "env" {
-			p.fail(f.key, "The environment variable “%s” is not set or is empty", name)
+			p.fail(f.key, "The environment variable of “%s” is not set or is empty", f.name)
 		} else {
-			p.fail(f.key, "The secret file “%s” can't be read or is empty", name)
+			p.fail(f.key, "The secret file of “%s” can't be read or is empty", f.name)
 		}
+		return ""
+	}
+	if !p.spend(f.key, v) {
 		return ""
 	}
 	p.secrets = append(p.secrets, v)
@@ -255,20 +297,53 @@ func ownSecret(kind, name string) bool {
 	if kind == "env" {
 		return strings.HasPrefix(strings.ToUpper(name), "FARRANEST_")
 	}
+	return systemPath(name) || slices.Contains(ownFiles(), filepath.Clean(name))
+}
+
+// systemPath reports whether path is in a directory that shows the environment
+// and the open files of Farranest itself.
+func systemPath(path string) bool {
+	path = filepath.Clean(path) + "/"
+	return strings.HasPrefix(path, "/proc/") || strings.HasPrefix(path, "/sys/") || strings.HasPrefix(path, "/dev/")
+}
+
+// ownFiles are the files Farranest reads its own settings from.
+func ownFiles() (out []string) {
 	for _, kv := range os.Environ() {
 		k, v, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(k, "FARRANEST_") && strings.HasSuffix(k, "_FILE") && filepath.Clean(v) == filepath.Clean(name) {
-			return true
+		if strings.HasPrefix(k, "FARRANEST_") && strings.HasSuffix(k, "_FILE") && v != "" {
+			out = append(out, filepath.Clean(v))
 		}
 	}
-	return false
+	return out
 }
+
+var errOwn = errors.New("a file of Farranest itself")
 
 // readSecret is the Lookup of a running Farranest.
 func readSecret(kind, name string) (string, error) {
 	if kind == "env" {
 		return os.Getenv(name), nil
 	}
-	b, err := readLimited(name, 64<<10)
+	path, err := filepath.EvalSymlinks(name)
+	if err != nil {
+		return "", err
+	}
+	if systemPath(path) {
+		return "", errOwn
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if !st.Mode().IsRegular() {
+		return "", errors.New("not a regular file") // a pipe would block
+	}
+	for _, own := range ownFiles() {
+		if o, err := os.Stat(own); err == nil && os.SameFile(o, st) {
+			return "", errOwn
+		}
+	}
+	b, err := readLimited(path, 64<<10)
 	return string(b), err
 }

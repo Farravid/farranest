@@ -903,6 +903,18 @@ func (e *Engine) Import(ctx context.Context, cfg Config, token string) (View, er
 }
 
 func (e *Engine) insert(ctx context.Context, cfg Config, token string, st State) (View, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.insertLocked(ctx, cfg, token, st, "")
+}
+
+// insertLocked writes a monitor, new or not, and ends its open incidents when
+// closeReason is set, in the database and in memory under one hold of the
+// lock: the configuration file may take the monitor over at any other time.
+func (e *Engine) insertLocked(ctx context.Context, cfg Config, token string, st State, closeReason string) (View, error) {
+	if r := e.mons[cfg.ID]; r != nil && r.configKey != "" {
+		return View{}, ErrManaged
+	}
 	if cfg.Type == "push" && token == "" {
 		token = newToken()
 	}
@@ -910,38 +922,43 @@ func (e *Engine) insert(ctx context.Context, cfg Config, token string, st State)
 	if token != "" {
 		tok = token
 	}
-	cfgJSON, _ := json.Marshal(cfg)
+	tx, err := e.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return View{}, err
+	}
+	defer tx.Rollback()
 	stJSON, _ := json.Marshal(st)
 	now := time.Now()
-	var id int64
-	if cfg.ID != 0 {
-		_, err := e.DB.ExecContext(ctx, `INSERT INTO monitors(id,config,state,push_token,created_at) VALUES(?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET config=excluded.config, push_token=excluded.push_token, deleted_at=NULL`, cfg.ID, string(cfgJSON), string(stJSON), tok, now.UnixMilli())
-		if err != nil {
-			return View{}, err
-		}
-		id = cfg.ID
-	} else {
-		res, err := e.DB.ExecContext(ctx, `INSERT INTO monitors(config,state,push_token,created_at) VALUES(?,?,?,?)`, string(cfgJSON), string(stJSON), tok, now.UnixMilli())
+	id := cfg.ID
+	if id == 0 {
+		res, err := tx.ExecContext(ctx, `INSERT INTO monitors(config,state,created_at) VALUES('{}',?,?)`, string(stJSON), now.UnixMilli())
 		if err != nil {
 			return View{}, err
 		}
 		id, _ = res.LastInsertId()
+		cfg.ID = id
 	}
-	cfg.ID = id
-	cfgJSON, _ = json.Marshal(cfg)
-	e.DB.ExecContext(ctx, `UPDATE monitors SET config=? WHERE id=?`, string(cfgJSON), id)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	key := ""
-	if old := e.mons[id]; old != nil {
-		key = old.configKey
+	cfgJSON, _ := json.Marshal(cfg)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO monitors(id,config,state,push_token,created_at) VALUES(?,?,?,?,?)
+			ON CONFLICT(id) DO UPDATE SET config=excluded.config, push_token=excluded.push_token, deleted_at=NULL`, id, string(cfgJSON), string(stJSON), tok, now.UnixMilli()); err != nil {
+		return View{}, err
+	}
+	closed := false
+	if closeReason != "" {
+		if closed, err = endIncidents(ctx, tx, id, closeReason); err != nil {
+			return View{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return View{}, err
 	}
 	e.stopLocked(id)
 	e.mons[id] = &runner{cfg: cfg, state: st, pushToken: token, created: now}
-	e.mons[id].configKey = key
 	e.startLocked(id)
 	v := e.viewLocked(e.mons[id], nil)
+	if closed {
+		e.Hub.Publish("incident", map[string]any{"monitorId": id})
+	}
 	e.Hub.Publish("monitor", v)
 	return v, nil
 }
@@ -1062,28 +1079,19 @@ func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {
 		return View{}, err
 	}
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	r = e.mons[cfg.ID]
 	if r == nil {
-		e.mu.Unlock()
 		return View{}, sql.ErrNoRows
 	}
-	err := e.cycleCheckLocked(cfg.ID, cfg.ParentIDs)
-	if r.configKey != "" {
-		err = ErrManaged // the file took it over meanwhile
-	}
-	if err != nil {
-		e.mu.Unlock()
+	if err := e.cycleCheckLocked(cfg.ID, cfg.ParentIDs); err != nil {
 		return View{}, err
 	}
 	token := r.pushToken
 	// Archiving changes only through SetArchived (or an undo's Restore).
 	cfg.ArchivedAt = r.cfg.ArchivedAt
 	st, closeReason := configTransition(r.cfg, cfg, r.state)
-	e.mu.Unlock()
-	if closeReason != "" {
-		e.closeIncidents(ctx, cfg.ID, closeReason)
-	}
-	return e.insert(ctx, cfg, token, st)
+	return e.insertLocked(ctx, cfg, token, st, closeReason)
 }
 
 // configTransition is the state a monitor goes on with when its configuration goes
@@ -1241,51 +1249,47 @@ func (e *Engine) DeleteWith(ctx context.Context, id int64, also func(*sql.Tx) er
 }
 
 func (e *Engine) SetPaused(ctx context.Context, id int64, paused bool) (View, error) {
-	cfg, token, ok := e.Snapshot(id)
-	if !ok {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.mons[id]
+	if r == nil {
 		return View{}, sql.ErrNoRows
 	}
-	if e.Managed(id) {
-		return View{}, ErrManaged
-	}
+	cfg, st, reason := r.cfg, r.state, ""
 	cfg.Paused = paused
-	e.mu.Lock()
-	st := e.mons[id].state
-	e.mu.Unlock()
 	if paused {
-		e.closeIncidents(ctx, id, reasonPaused)
+		reason = reasonPaused
 		if st.Status.Bad() {
 			st = NewState()
 		}
 	}
-	return e.insert(ctx, cfg, token, st)
+	return e.insertLocked(ctx, cfg, r.pushToken, st, reason)
 }
 
 // SetArchived archives or restores a monitor. Archiving stops its checks and
 // closes an open incident without a notice: the service is gone, nobody needs
 // to be told it is down.
 func (e *Engine) SetArchived(ctx context.Context, id int64, archived bool) (View, error) {
-	cfg, token, ok := e.Snapshot(id)
-	if !ok {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.mons[id]
+	if r == nil {
 		return View{}, sql.ErrNoRows
 	}
-	if e.Managed(id) {
+	if r.configKey != "" {
 		return View{}, ErrManaged
 	}
+	cfg, st, reason := r.cfg, r.state, ""
 	if archived == (cfg.ArchivedAt != nil) {
-		v, _ := e.View(id)
-		return v, nil
+		return e.viewLocked(r, nil), nil
 	}
 	cfg.ArchivedAt = nil
 	if archived {
 		now := time.Now().UTC().Truncate(time.Second)
 		cfg.ArchivedAt = &now
 	}
-	e.mu.Lock()
-	st := e.mons[id].state
-	e.mu.Unlock()
 	if archived {
-		e.closeIncidents(ctx, id, reasonArchived)
+		reason = reasonArchived
 		if st.Status.Bad() {
 			// Its incident is closed: back from the archive it starts afresh,
 			// so a failure is a new outage and a pass needs no recovery notice.
@@ -1296,7 +1300,7 @@ func (e *Engine) SetArchived(ctx context.Context, id int64, archived bool) (View
 		// pilot's margin starts again instead of archiving it straight back.
 		st.Since = time.Now()
 	}
-	return e.insert(ctx, cfg, token, st)
+	return e.insertLocked(ctx, cfg, r.pushToken, st, reason)
 }
 
 // CheckNow runs a check immediately (for the "check now" button).

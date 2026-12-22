@@ -97,7 +97,9 @@ func (s *Service) Start(ctx context.Context) error {
 		return s.release(ctx)
 	}
 	s.Settings.SetManaged(s.st.Managed)
-	s.check(ctx, true)
+	// Two looks here too: a file that is being written while Farranest starts
+	// must not archive what it does not mention yet.
+	s.Check(ctx)
 	go func() {
 		// Polling: a change of the file a bind mount or a git checkout
 		// replaces gives no reliable file event inside the container.
@@ -108,7 +110,7 @@ func (s *Service) Start(ctx context.Context) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				s.check(ctx, false)
+				s.Check(ctx)
 			}
 		}
 	}()
@@ -129,9 +131,9 @@ func (s *Service) release(ctx context.Context) error {
 	return s.Store.PutJSON(ctx, stateKey, s.st)
 }
 
-// check reads the file and applies it when it changed. Unless now is set, a
-// change waits for the next check, so a file being written is not read halfway.
-func (s *Service) check(ctx context.Context, now bool) {
+// Check reads the file and applies it once two checks in a row read the same,
+// so a file being written is not read halfway.
+func (s *Service) Check(ctx context.Context) {
 	s.poll.Lock()
 	defer s.poll.Unlock()
 	var f *File
@@ -141,9 +143,7 @@ func (s *Service) check(ctx context.Context, now bool) {
 	}
 	var items []uptime.ManagedItem
 	if f != nil {
-		if !f.HasMonitors && s.Engine.ManagedCount() > 0 {
-			problems = []Problem{{Message: "The “monitors” section is missing: write “monitors: {}” to retire them all"}}
-		} else {
+		if problems = s.lost(f); problems == nil {
 			items, problems = s.resolve(f)
 		}
 	}
@@ -153,11 +153,10 @@ func (s *Service) check(ctx context.Context, now bool) {
 		json.NewEncoder(h).Encode(f.secrets)
 	}
 	seen := hex.EncodeToString(h.Sum(nil))
-	if !now && seen != s.pending {
+	if seen != s.pending {
 		s.pending = seen
 		return
 	}
-	s.pending = seen
 	if len(problems) > 0 {
 		s.applied = "" // back to the applied version: check it again and say so
 		s.failed(ctx, problems)
@@ -167,6 +166,7 @@ func (s *Service) check(ctx context.Context, now bool) {
 		return
 	}
 	if err := s.apply(ctx, f, items); err != nil {
+		s.applied = ""
 		var me *uptime.ManagedError
 		if !errors.As(err, &me) {
 			// The database, not the file: the next check tries again.
@@ -184,6 +184,18 @@ func (s *Service) check(ctx context.Context, now bool) {
 		return
 	}
 	s.applied = seen
+}
+
+// lost names the sections that are gone while they manage something: that is
+// more often a mistake than a decision.
+func (s *Service) lost(f *File) (problems []Problem) {
+	if !f.HasMonitors && s.Engine.ManagedCount() > 0 {
+		problems = append(problems, Problem{Message: "The “monitors” section is missing: write “monitors: {}” to retire them all"})
+	}
+	if !f.HasChannels && len(s.Settings.Managed().Channels) > 0 {
+		problems = append(problems, Problem{Message: "The “channels” of “notifications” are missing: write “channels: {}” there to turn them all off"})
+	}
+	return problems
 }
 
 // resolve turns the machines the file names into their monitors.
