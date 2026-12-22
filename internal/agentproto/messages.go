@@ -127,8 +127,8 @@ const (
 // the encrypted session.
 type CheckArgs struct {
 	netcheck.Spec
-	// Forbidden are Farranest's own Docker API endpoints (tcp://ip:port). The
-	// agent on the hub's host can reach them, and never connects a check there.
+	// Forbidden are Farranest's own Docker API endpoints (tcp://ip:port, or
+	// as configured when the hub can't resolve one). The agent on the hub's host can reach them, and never connects a check there.
 	Forbidden []string `json:"forbidden,omitempty"`
 }
 

@@ -1097,10 +1097,14 @@ func (e *Engine) PauseCheckedFrom(ctx context.Context, machineID int64, why stri
 }
 
 // keepOpenable replaces each secret of cfg that Reveal cannot open with the
-// current monitor's (cur, may be nil), or blanks it when there is none.
+// current monitor's (cur, may be nil), or blanks it when there is none or the
+// current one was typed for checks from another machine.
 func (e *Engine) keepOpenable(cfg *Config, cur *Config) (kept, cleared []string) {
 	if e.Reveal == nil {
 		return nil, nil
+	}
+	if cur != nil && cur.CheckFrom != cfg.CheckFrom {
+		cur = nil
 	}
 	note := func(v, name string) {
 		if v == "" {

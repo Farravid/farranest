@@ -48,7 +48,8 @@ The machine has to allow it. Set `checks.enabled: true` in its `/etc/farranest/a
 - **Passwords and headers travel to that machine** over the encrypted connection of its agent, which uses them for the check and does not store or log them. If you change *Check from*, Farranest asks you to type the saved secrets again.
 - **Deleting or rejecting the machine pauses its monitors**, with the reason on their page. They are not deleted and Farranest does not check them from somewhere else, because the same address there may be another service. Choose another machine, or Farranest, to resume them.
 - **Ping** uses unprivileged ICMP sockets, as Farranest does. If the machine's `net.ipv4.ping_group_range` leaves the agent's group out, the monitor says that it cannot ping.
-- **The agent's Docker proxies are out of reach**, and so are Farranest's own, because their answers carry the passwords in your containers' environment.
+- **The agent's Docker proxies are out of reach**, and so are Farranest's own, because their answers carry the passwords in your containers' environment. The port of a proxy on the machine is refused on all of its addresses.
+- **Going back to an older Farranest** that does not have this option makes it ignore *Check from*: it checks the address from itself, with the saved passwords and headers. Pause those monitors first.
 
 ## Domain expiry
 

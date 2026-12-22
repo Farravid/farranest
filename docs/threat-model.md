@@ -387,23 +387,34 @@ without an account, so its port is treated as reachable by anyone
   loopback and networks, and learn which ports answer**, which is why only the
   machine's owner turns it on. What the agent limits, whatever the hub asks:
   - only `http`, `tcp`, `ping` and `dns`; 8 checks at once and 64 waiting;
-    120 s each; 50 headers and 64 KiB of body. There is no limit on checks per
+    120 s each; 50 headers and 64 KiB of body; 256 KiB of headers in the
+    answer. There is no limit on checks per
     minute: a sweep is slower, not impossible;
   - the answer is the outcome, the latency, the certificate's expiry and a
-    message of up to 300 characters, never the response's headers or body. The
+    message of up to 300 characters, never the response's headers or body: an
+    answer that is not valid HTTP gives a fixed message that quotes none of it. The
     message can name a status code, where a redirect went, a resolved DNS
     record or whether the keyword the hub sent was there, so a hub can still
     ask yes or no questions about a page;
   - the machine's Docker proxies (`docker.endpoint`, `docker.actions`) and the
     hub's own, which the hub sends resolved, are refused when connecting, also
-    after a redirect. A container's environment holds passwords.
+    after a redirect. A container's environment holds passwords. A proxy whose
+    endpoint is an address of the machine is refused on that port on every
+    address of the machine (`127.0.0.0/8`, `::1`, `0.0.0.0`, its interfaces). **Not
+    covered**: the address of the proxy's container on its Docker bridge, which
+    nothing in the endpoint `tcp://127.0.0.1:2375` reveals. Whoever controls
+    the hub and finds that address can reach the proxy from a machine
+    with checks on.
 
   The monitor's password, token and secret headers are opened by the hub for each check
   and travel in the encrypted session. The agent keeps them in memory for that
   check and logs neither the command nor its arguments. Changing the machine of a
   monitor asks for them again (`secret_needed_from`), so editing a monitor
-  does not deliver a saved secret to another machine. What an agent answers is
-  untrusted: control characters are removed, it is cut and `lastMessage` is
+  does not deliver a saved secret to another machine. Undoing a change does not
+  either: machine ids are never used again, and a saved secret that no longer
+  opens is not replaced by one typed for another machine. What an agent answers is
+  untrusted: control characters are removed, it is cut, an answer over 16 KiB or a
+  latency longer than the wait is discarded and `lastMessage` is
   marked in MCP. A malicious agent can lie about its own checks, nothing else.
 - **Composes of third-party apps (phase 5)**: only in the folders of
   `compose.roots` in `agent.yml` (empty by default: rejected). Inside

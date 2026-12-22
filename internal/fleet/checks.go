@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -59,6 +58,9 @@ func (f *Fleet) pauseCheckedFrom(ctx context.Context, id int64, name string) {
 // queue and the way there and back.
 const checkMargin = 10 * time.Second
 
+// maxCheckAnswer is far above a verdict with the longest message an agent sends.
+const maxCheckAnswer = 16 << 10
+
 func (f *Fleet) probeFrom(ctx context.Context, cfg uptime.Config, base uptime.Prober) uptime.Observation {
 	unknown := func(format string, a ...any) uptime.Observation {
 		return uptime.Observation{At: f.clock(), Outcome: uptime.OutcomeInconclusive, Message: fmt.Sprintf(format, a...)}
@@ -91,7 +93,8 @@ func (f *Fleet) probeFrom(ctx context.Context, cfg uptime.Config, base uptime.Pr
 	if err != nil {
 		return unknown("%s", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.Timeout)*time.Second+checkMargin)
+	limit := time.Duration(cfg.Timeout)*time.Second + checkMargin
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	data, err := p.Call(ctx, "checks.run", args)
 	var refused *RemoteError
@@ -104,7 +107,7 @@ func (f *Fleet) probeFrom(ctx context.Context, cfg uptime.Config, base uptime.Pr
 		return unknown("%s, the machine it is checked from, is not connected", name)
 	}
 	var r netcheck.Result
-	if json.Unmarshal(data, &r) != nil {
+	if len(data) > maxCheckAnswer || json.Unmarshal(data, &r) != nil {
 		return unknown("%s sent an answer Farranest does not understand", name)
 	}
 	switch r.Outcome {
@@ -112,7 +115,8 @@ func (f *Fleet) probeFrom(ctx context.Context, cfg uptime.Config, base uptime.Pr
 	default:
 		return unknown("%s sent an answer Farranest does not understand", name)
 	}
-	if r.LatencyMs != nil && (*r.LatencyMs < 0 || math.IsInf(*r.LatencyMs, 0) || math.IsNaN(*r.LatencyMs)) {
+	// JSON has no NaN or infinity. More than the wait for the answer is a lie.
+	if r.LatencyMs != nil && (*r.LatencyMs < 0 || *r.LatencyMs > float64(limit.Milliseconds())) {
 		r.LatencyMs = nil
 	}
 	// NetError stays out: it makes the engine doubt the hub's own network.
@@ -143,13 +147,30 @@ func (f *Fleet) checkArgs(ctx context.Context, cfg uptime.Config) (agentproto.Ch
 		}
 	}
 	if f.DockerAPI != nil {
-		a.Forbidden = netcheck.ResolveEndpoints(ctx, f.DockerAPI())
+		var missing []string
+		a.Forbidden, missing = netcheck.ResolveEndpoints(ctx, f.DockerAPI())
+		f.noteUnresolved(missing)
 	}
 	return a, nil
 }
 
+// noteUnresolved logs a Docker endpoint once, not at every check, until it
+// resolves again.
+func (f *Fleet) noteUnresolved(missing []string) {
+	f.mu.Lock()
+	before := f.dockerUnresolved
+	f.dockerUnresolved = missing
+	f.mu.Unlock()
+	for _, e := range missing {
+		if !slices.Contains(before, e) {
+			f.Log.Warn("a Docker endpoint does not resolve: machines that make checks try its name themselves to refuse it", "endpoint", e)
+		}
+	}
+}
+
 // checkText is text from an agent on its way to the history and to notices.
 func checkText(s string) string {
+	s = s[:min(len(s), 4096)]
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return ' '

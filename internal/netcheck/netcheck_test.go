@@ -4,9 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
-	"net"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 )
@@ -68,29 +66,5 @@ func TestSameOrigin(t *testing.T) {
 	u := func(s string) *url.URL { p, _ := url.Parse(s); return p }
 	if !sameOrigin(u("https://a.example.com/x"), u("HTTPS://A.example.com:443/y")) || sameOrigin(u("https://a.example.com/"), u("http://a.example.com/")) {
 		t.Fatal("sameOrigin")
-	}
-}
-
-// Go's error quotes what a service that is not HTTP answered first (an SSH
-// banner, a mail greeting): that never reaches the message.
-func TestHTTPDoesNotEchoOtherProtocols(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			conn.Write([]byte("hello-banner 1.2.3\r\n\r\n"))
-			conn.Close()
-		}
-	}()
-	r := New().Run(context.Background(), Spec{Type: "http", Target: "http://" + ln.Addr().String(), Timeout: 5, ExpectedStatus: "200-399"})
-	if r.Outcome != Fail || strings.Contains(r.Message, "banner") {
-		t.Fatalf("%+v", r)
 	}
 }

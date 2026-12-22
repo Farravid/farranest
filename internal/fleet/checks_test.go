@@ -1,8 +1,10 @@
 package fleet
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/farravid/farranest/internal/agent"
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/netcheck"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/store"
@@ -223,5 +226,139 @@ func TestMachineSaysIfItChecks(t *testing.T) {
 		if m, _ := f.Machine(id); m.Checks != c.want {
 			t.Errorf("%v %v: %s", c.peer != nil, c.features, m.Checks)
 		}
+	}
+}
+
+// What names a machine that left never comes to mean the next one: a monitor
+// checked from it carries secrets.
+func TestMachineIDIsNotReused(t *testing.T) {
+	ctx := context.Background()
+	for _, upgraded := range []bool{false, true} { // machines deleted before the hub kept the last id
+		for _, how := range []string{"resume", "restore", "undo"} {
+			t.Run(fmt.Sprintf("%s, upgraded %v", how, upgraded), func(t *testing.T) {
+				f, id := checkFleet(t, nil)
+				cfg := checkCfg(id, "http://127.0.0.1:1")
+				f.Engine.Seal, f.Engine.Reveal = f.Settings.Seal, f.Settings.Reveal
+				cfg.Headers = []uptime.HTTPHeader{{Name: "X-Api-Key", Value: "k-123", Secret: true}}
+				v, err := f.Engine.Create(ctx, cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				snap, token, _ := f.Engine.Snapshot(v.ID)
+				switch how {
+				case "restore":
+					f.Engine.Delete(ctx, v.ID)
+				case "undo": // only the audit entry still names the machine
+					moved := snap
+					moved.CheckFrom, moved.Headers = 0, nil
+					if _, err := f.Engine.Update(ctx, moved); err != nil {
+						t.Fatal(err)
+					}
+					f.Audit.Record(ctx, "admin", "monitor.update", "", "", audit.NewUndo("monitor.restore", map[string]any{"config": snap, "token": token}))
+				}
+				if err := f.Forget(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+				if upgraded {
+					f.DB.Exec(`DELETE FROM kv WHERE key='machines.last_id'`)
+				}
+
+				next, err := f.PutDemoMachine(ctx, DemoMachine{Name: "tower", OS: "linux", Approval: "approved", Power: "always"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				asked := &checkPeer{func(context.Context, any) (json.RawMessage, error) {
+					t.Error("the new machine got the check")
+					return nil, ErrNotConnected
+				}}
+				f.attach(ctx, next, asked, agentproto.Inventory{OS: "linux", Features: []string{agentproto.FeatureChecks}})
+				if next == id {
+					t.Errorf("machine %d again", id)
+				}
+				if how == "resume" {
+					if _, err := f.Engine.SetPaused(ctx, v.ID, false); err == nil {
+						t.Error("resumed")
+					}
+				} else if _, _, err := f.Engine.Restore(ctx, snap, token); err != nil {
+					t.Fatal(err)
+				}
+				if v, _ := f.Engine.View(v.ID); !v.Paused || v.CheckFrom != id {
+					t.Errorf("%+v", v)
+				}
+				f.Prober(noHub(t))(ctx, snap)
+			})
+		}
+	}
+}
+
+func TestMachineIDsWithoutMonitors(t *testing.T) {
+	ctx := context.Background()
+	f, last := checkFleet(t, nil)
+	for range 3 {
+		if err := f.Forget(ctx, last); err != nil {
+			t.Fatal(err)
+		}
+		id, err := f.PutDemoMachine(ctx, DemoMachine{Name: "tower", OS: "linux", Approval: "approved", Power: "always"})
+		if err != nil || id <= last {
+			t.Fatalf("%d after %d: %v", id, last, err)
+		}
+		last = id
+	}
+}
+
+func TestAgentCheckAnswerIsBounded(t *testing.T) {
+	for latency, keep := range map[string]bool{"12.5": true, "0": true, "11999": true, "12001": false, "1e308": false, "-1": false} {
+		p := &checkPeer{func(context.Context, any) (json.RawMessage, error) {
+			return json.RawMessage(`{"outcome":"ok","latencyMs":` + latency + `}`), nil
+		}}
+		f, id := checkFleet(t, p, agentproto.FeatureChecks)
+		// 2 s of timeout and 10 s of margin.
+		if o := f.Prober(noHub(t))(context.Background(), checkCfg(id, "http://127.0.0.1:1")); o.Outcome != uptime.OutcomeOK || (o.LatencyMs != nil) != keep {
+			t.Errorf("latency %s: %+v", latency, o)
+		}
+	}
+	for _, latency := range []string{"NaN", "1e999"} {
+		p := &checkPeer{func(context.Context, any) (json.RawMessage, error) {
+			return json.RawMessage(`{"outcome":"ok","latencyMs":` + latency + `}`), nil
+		}}
+		f, id := checkFleet(t, p, agentproto.FeatureChecks)
+		if o := f.Prober(noHub(t))(context.Background(), checkCfg(id, "http://127.0.0.1:1")); o.Outcome != uptime.OutcomeInconclusive {
+			t.Errorf("latency %s: %+v", latency, o)
+		}
+	}
+	p := &checkPeer{func(context.Context, any) (json.RawMessage, error) {
+		return json.Marshal(netcheck.Result{Outcome: "ok", Kind: strings.Repeat("a", maxCheckAnswer)})
+	}}
+	f, id := checkFleet(t, p, agentproto.FeatureChecks)
+	if o := f.Prober(noHub(t))(context.Background(), checkCfg(id, "http://127.0.0.1:1")); o.Outcome != uptime.OutcomeInconclusive {
+		t.Errorf("a huge answer: %+v", o)
+	}
+}
+
+// The agent gets a proxy the hub can't resolve, and the log says so once.
+func TestUnresolvedDockerEndpointIsNotLost(t *testing.T) {
+	const lost = "tcp://docker-proxy.invalid:2375"
+	var got []string
+	p := &checkPeer{func(_ context.Context, args any) (json.RawMessage, error) {
+		got = args.(agentproto.CheckArgs).Forbidden
+		return json.RawMessage(`{"outcome":"ok"}`), nil
+	}}
+	f, id := checkFleet(t, p, agentproto.FeatureChecks)
+	var log bytes.Buffer
+	f.Log = slog.New(slog.NewTextHandler(&log, nil))
+	endpoint := lost
+	f.DockerAPI = func() []string { return []string{endpoint} }
+	check := func() { f.Prober(noHub(t))(context.Background(), checkCfg(id, "http://127.0.0.1:1")) }
+	check()
+	check()
+	if len(got) != 1 || got[0] != lost || strings.Count(log.String(), lost) != 1 {
+		t.Errorf("sent %v, log %q", got, log.String())
+	}
+	endpoint = "tcp://192.0.2.7:2375"
+	check()
+	endpoint = lost
+	check()
+	if strings.Count(log.String(), lost) != 2 {
+		t.Errorf("lost again: %q", log.String())
 	}
 }

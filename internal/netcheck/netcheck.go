@@ -107,9 +107,7 @@ func New() *Checker {
 		MaxIdleConnsPerHost: 1,
 		IdleConnTimeout:     30 * time.Second,
 		TLSHandshakeTimeout: 10 * time.Second,
-		// The body is cut at 1 MiB; Go would take 10 MiB of headers.
-		MaxResponseHeaderBytes: 256 << 10,
-		DisableKeepAlives:      true, // every check measures a full connection, like a visitor would
+		DisableKeepAlives:   true, // every check measures a full connection, like a visitor would
 	}
 	return c
 }
@@ -155,16 +153,22 @@ func netFailure(err error, timeout int) Result {
 		return Result{Outcome: Fail, NetError: true, Message: "The name could not be resolved"}
 	case errors.Is(err, context.DeadlineExceeded) || isTimeout(err):
 		return Result{Outcome: Fail, NetError: true, Message: fmt.Sprintf("No response within %d s", timeout)}
-	case strings.Contains(err.Error(), "malformed HTTP"):
-		// Go quotes the first line the server sent: that is its response, and
-		// a check never gives back a response.
-		return Result{Outcome: Fail, Message: "The answer is not HTTP"}
+	case quotesAnswer(err):
+		return Result{Outcome: Fail, NetError: true, Message: "The answer is not valid HTTP"}
 	case strings.Contains(err.Error(), "connection refused"):
 		return Result{Outcome: Fail, NetError: true, Message: "Connection refused: the port is closed"}
 	case strings.Contains(err.Error(), "no route to host"), strings.Contains(err.Error(), "network is unreachable"):
 		return Result{Outcome: Fail, NetError: true, Message: "No route to the machine"}
 	}
 	return Result{Outcome: Fail, NetError: true, Message: ShortErr(err)}
+}
+
+// quotesAnswer: Go quotes the part of an HTTP answer it could not read (a
+// status line, a header, a Content-Length, a Location), and a check never
+// gives back an answer.
+func quotesAnswer(err error) bool {
+	var ue *url.Error
+	return errors.As(err, &ue) && strings.Contains(ue.Err.Error(), `"`)
 }
 
 func isTimeout(err error) bool {
@@ -265,6 +269,10 @@ func (c *Checker) HTTP(ctx context.Context, cfg Spec) Result {
 	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) && len(visited) > 0 {
+			ue.URL = orig.Redacted() // where a redirect went is part of an answer
+		}
 		return netFailure(err, cfg.Timeout)
 	}
 	defer resp.Body.Close()

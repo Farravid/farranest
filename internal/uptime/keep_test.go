@@ -26,3 +26,16 @@ func TestRequestRefusesRepeatedHeader(t *testing.T) {
 		t.Fatalf("repeated header: %v", err)
 	}
 }
+
+// An undo doesn't hand the current secret, typed for one machine, to another.
+func TestKeepOpenableStaysOnItsMachine(t *testing.T) {
+	e := &Engine{Reveal: fieldReveal}
+	cur := &Config{CheckFrom: 3, Auth: "bearer", AuthSecret: "v1:a", Headers: []HTTPHeader{{Name: "X-Key", Value: "v1:b", Secret: true}}}
+	for from, want := range map[int64]int{3: 0, 4: 2, 0: 2} {
+		cfg := Config{CheckFrom: from, Auth: "bearer", AuthSecret: "v2:unreadable", Headers: []HTTPHeader{{Name: "X-Key", Value: "v2:unreadable", Secret: true}}}
+		kept, cleared := e.keepOpenable(&cfg, cur)
+		if len(cleared) != want || len(kept) != 2-want || (want == 2 && cfg.AuthSecret+cfg.Headers[0].Value != "") {
+			t.Errorf("from %d: kept %v, cleared %v", from, kept, cleared)
+		}
+	}
+}

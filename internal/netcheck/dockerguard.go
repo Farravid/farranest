@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/netip"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -31,35 +34,37 @@ func (c *Checker) dialer() *net.Dialer {
 // forbiddenAddr: address (ip:port, as dialed) is one of the endpoints
 // (tcp://host:port or http://host:port; unix sockets can't be dialed by a
 // monitor). A name is resolved now, so a proxy container that got a new IP
-// is still matched.
+// is still matched. An address it can't read is refused.
 func forbiddenAddr(address string, endpoints []string) bool {
-	host, port, err := net.SplitHostPort(address)
+	if strings.HasPrefix(address, ":") {
+		address = "0.0.0.0" + address // no host: Go dials this machine
+	}
+	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
-		return false
+		return true
 	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return false
-	}
+	ip, port := plainIP(ap.Addr()), strconv.Itoa(int(ap.Port()))
 	for _, e := range endpoints {
 		eh, ep, ok := endpointAddr(e)
 		if !ok || ep != port {
 			continue
 		}
-		if eip := net.ParseIP(eh); eip != nil {
-			if eip.Equal(ip) || eip.IsUnspecified() {
-				return true
-			}
-			continue
+		if ip.IsUnspecified() {
+			return true // Linux connects it to loopback
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		ips, err := net.DefaultResolver.LookupIP(ctx, "ip", eh)
-		cancel()
-		if err != nil {
-			continue
+		var ips []netip.Addr
+		if eip, err := netip.ParseAddr(eh); err == nil {
+			ips = []netip.Addr{eip}
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			ips, _ = net.DefaultResolver.LookupNetIP(ctx, "ip", eh)
+			cancel()
 		}
-		for _, x := range ips {
-			if x.Equal(ip) {
+		for _, eip := range ips {
+			eip = plainIP(eip)
+			// A proxy on this machine may listen on more addresses than the
+			// one in the endpoint: its port is refused on all of them.
+			if eip == ip || eip.IsUnspecified() || (thisMachine(eip) && thisMachine(ip)) {
 				return true
 			}
 		}
@@ -67,10 +72,33 @@ func forbiddenAddr(address string, endpoints []string) bool {
 	return false
 }
 
+// plainIP is the address a connection reaches, without the ways to write the
+// same one differently (IPv4 inside IPv6, a zone).
+func plainIP(ip netip.Addr) netip.Addr { return ip.WithZone("").Unmap() }
+
+func thisMachine(ip netip.Addr) bool {
+	if ip.IsLoopback() || ip.IsUnspecified() {
+		return true
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return true // can't tell: refuse
+	}
+	return slices.ContainsFunc(addrs, func(a net.Addr) bool {
+		n, ok := a.(*net.IPNet)
+		if !ok {
+			return false
+		}
+		own, ok := netip.AddrFromSlice(n.IP)
+		return ok && plainIP(own) == ip
+	})
+}
+
 // ResolveEndpoints turns Docker API endpoints into tcp://ip:port, so another
-// machine, which may not resolve their names, can refuse them too.
-func ResolveEndpoints(ctx context.Context, endpoints []string) []string {
-	var out []string
+// machine, which may not resolve their names, can refuse them too. One that
+// doesn't resolve stays as written, for that machine to try, and is also in
+// unresolved.
+func ResolveEndpoints(ctx context.Context, endpoints []string) (out, unresolved []string) {
 	for _, e := range endpoints {
 		host, port, ok := endpointAddr(e)
 		if !ok {
@@ -79,11 +107,14 @@ func ResolveEndpoints(ctx context.Context, endpoints []string) []string {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		ips, _ := net.DefaultResolver.LookupIP(ctx, "ip", host)
 		cancel()
+		if len(ips) == 0 {
+			out, unresolved = append(out, e), append(unresolved, e)
+		}
 		for _, ip := range ips {
 			out = append(out, "tcp://"+net.JoinHostPort(ip.String(), port))
 		}
 	}
-	return out
+	return out, unresolved
 }
 
 // endpointAddr splits an endpoint; ok is false for a unix socket.

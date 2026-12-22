@@ -21,6 +21,8 @@ const (
 	maxCheckArgs   = 512 << 10
 	maxCheckTarget = 2048
 	maxCheckText   = 300 // characters of the message
+	// Of the answer's headers: Go would take 10 MiB, and 8 checks run at once.
+	maxCheckHeaders = 256 << 10
 )
 
 // checkSlots counts the checks running and waiting. Its zero value works.
@@ -75,6 +77,7 @@ func (a *Agent) check(ctx context.Context, data json.RawMessage) (*netcheck.Resu
 	}
 	defer a.checks.release()
 	c := netcheck.New()
+	c.Transport.MaxResponseHeaderBytes = maxCheckHeaders
 	c.Forbidden = func() []string {
 		return append([]string{a.Cfg.Docker.Endpoint, a.Cfg.Docker.Actions}, args.Forbidden...)
 	}

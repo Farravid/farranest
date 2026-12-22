@@ -56,6 +56,8 @@ type Fleet struct {
 	Demo     bool
 	// DockerAPI lists the hub's Docker API endpoints, which no check may reach.
 	DockerAPI func() []string
+	// dockerUnresolved are those that did not resolve at the last check.
+	dockerUnresolved []string
 	// AgentDist holds the agent binaries the hub offers; the enrollment
 	// command carries their hashes.
 	AgentDist string
@@ -594,13 +596,39 @@ func (f *Fleet) create(ctx context.Context, m *mstate) error {
 	if m.status == "" {
 		m.status = "off"
 	}
-	res, err := f.DB.ExecContext(ctx, `INSERT INTO machines(name,hostname,os,os_version,chassis,arch,agent_version,power,local,fingerprint,pubkey,approval,status,status_since,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		m.name, m.hostname, m.os, m.osVersion, m.chassis, m.arch, m.version, m.power, m.local, m.fingerprint, m.pub, m.approval, m.status, now.UnixMilli(), now.UnixMilli())
+	tx, err := f.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	m.id, _ = res.LastInsertId()
+	defer tx.Rollback()
+	id, err := lastMachineID(ctx, tx, 1)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO machines(id,name,hostname,os,os_version,chassis,arch,agent_version,power,local,fingerprint,pubkey,approval,status,status_since,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		id, m.name, m.hostname, m.os, m.osVersion, m.chassis, m.arch, m.version, m.power, m.local, m.fingerprint, m.pub, m.approval, m.status, now.UnixMilli(), now.UnixMilli())
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	m.id = id
 	return nil
+}
+
+// lastMachineID raises the highest machine id ever used by add, saves it and
+// returns it. SQLite alone would give a deleted machine's id to the next one,
+// and with it what still names the old one: the monitors checked from it,
+// deleted ones and those an undo brings back included, carry secrets.
+func lastMachineID(ctx context.Context, tx *sql.Tx, add int) (id int64, err error) {
+	err = tx.QueryRowContext(ctx, `INSERT INTO kv(key,value) SELECT 'machines.last_id', ? + max(
+			coalesce((SELECT CAST(value AS INTEGER) FROM kv WHERE key='machines.last_id'), 0),
+			coalesce((SELECT max(id) FROM machines), 0),
+			coalesce((SELECT max(json_extract(config, '$.checkFrom')) FROM monitors WHERE json_valid(config)), 0),
+			coalesce((SELECT max(json_extract(undo, '$.data.config.checkFrom')) FROM audit WHERE json_valid(undo)), 0))
+		WHERE true ON CONFLICT(key) DO UPDATE SET value=excluded.value RETURNING value`, add).Scan(&id)
+	return id, err
 }
 
 // ensureMonitor creates the machine's own (hidden) reachability monitor.
@@ -708,9 +736,24 @@ func (f *Fleet) Forget(ctx context.Context, id int64) error {
 	f.forgetJobs(ctx, id)
 	f.forgetTasks(ctx, id)
 	f.forgetRepos(ctx, id)
-	_, err := f.DB.ExecContext(ctx, `DELETE FROM machines WHERE id=?`, id)
+	err := f.deleteRow(ctx, id)
 	f.Hub.Publish("machine", map[string]any{"id": id, "deleted": true})
 	return err
+}
+
+func (f *Fleet) deleteRow(ctx context.Context, id int64) error {
+	tx, err := f.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := lastMachineID(ctx, tx, 0); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM machines WHERE id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (f *Fleet) peer(id int64) (Peer, error) {

@@ -2,9 +2,16 @@ package l10n
 
 func init() {
 	register(map[string]string{
-		"busy: too many checks at once":                                             "ocupada: demasiadas comprobaciones a la vez",
+		"the check is too large": "la comprobación es demasiado grande",
+		"invalid check":          "comprobación no válida",
+		"invalid check: the address must start with http:// or https://": "comprobación no válida: la dirección tiene que empezar por http:// o https://",
+		"invalid check: this agent checks http, tcp, ping and dns":       "comprobación no válida: este agente comprueba http, tcp, ping y dns",
+		"invalid check: target":                   "comprobación no válida: destino",
+		"invalid check: timeout":                  "comprobación no válida: tiempo máximo de espera",
+		"invalid check: the request is too large": "comprobación no válida: la petición es demasiado grande",
+		"busy: too many checks at once":           "ocupada: demasiadas comprobaciones a la vez",
 		"this machine does not allow checks (checks.enabled is false in agent.yml)": "esta máquina no permite comprobaciones (checks.enabled es false en agent.yml)",
-		"%d devices on your network":                                                "%d dispositivos en tu red",
+		"%d devices on your network": "%d dispositivos en tu red",
 		"%d hosts answer ping but their MAC was not seen (routed subnet, or no ARP sweep): they cannot be identified.": "%d equipos responden a ping pero no se vio su MAC (subred enrutada, o sin barrido ARP): no se pueden identificar.",
 		"%q: only non-template .service units (adapt @ units by hand)":                                                 "%q: solo unidades .service sin plantilla (las @ hay que adaptarlas a mano)",
 		"%s (the agent needs the permissions from install.sh --smart)":                                                 "%s (el agente necesita los permisos de install.sh --smart)",

@@ -307,6 +307,10 @@ that a failure from a machine never starts Farranest's own network self-check.
   be another target, and a green one could be false.
 - **Changing `checkFrom`** counts as a new target: the state starts over and
   saved secrets must be typed again (`secret_needed_from`).
+- **Machine ids are never reused** (`lastMachineID`, `kv` key `machines.last_id`):
+  a monitor or an undo that names a deleted machine must not mean the next one,
+  which would receive its secrets.
+- **An older hub ignores `checkFrom`** and checks the address from itself.
 
 ### The state machine
 

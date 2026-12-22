@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/netcheck"
 )
 
@@ -96,8 +97,11 @@ func TestChecksRefuseWhatIsNotACheck(t *testing.T) {
 	} {
 		c := ok
 		mod(&c)
-		if m := call(a, "checks.run", c); m.Error == "" {
+		m := call(a, "checks.run", c)
+		if m.Error == "" {
 			t.Errorf("%s: accepted: %s", name, m.Data)
+		} else if l10n.Translate(l10n.ES, m.Error) == m.Error {
+			t.Errorf("%s: %q has no translation", name, m.Error)
 		}
 	}
 }
@@ -229,5 +233,15 @@ func TestChecksStopWithTheSession(t *testing.T) {
 	a.Handle(ctx, m, func(agentproto.Message) {})
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("went on for %v", d)
+	}
+}
+
+func TestChecksLimitHeaders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Large", strings.Repeat("a", maxCheckHeaders+10<<10))
+	}))
+	defer srv.Close()
+	if r := result(t, call(checksAgent(t), "checks.run", httpCheck(srv.URL))); r.Outcome != netcheck.Fail {
+		t.Errorf("%+v", r)
 	}
 }
