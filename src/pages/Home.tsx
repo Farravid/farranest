@@ -5,7 +5,7 @@ import { invalidate, setQueryData, useQuery } from '../api/store'
 import type { Monitor, Service } from '../api/types'
 import { useChatStatus } from '../components/Chat'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, Field, LiveDot, Menu, PageHeader, Skeleton, Switch } from '../components/ui'
+import { EmptyState, ErrorState, Field, LiveDot, LoginMark, Menu, PageHeader, Skeleton, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { openChat } from '../lib/chat'
 import { ServiceIcon } from '../lib/icons'
@@ -310,6 +310,7 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
                           <a className="ov-strong truncate" href={s.url || undefined} target="_blank" rel="noopener noreferrer" title={t('home.open', { name: s.name })}>
                             {s.name}
                           </a>
+                          <LoginMark login={s.login} />
                           <span className="num faint ov-svc__lat">
                             {s.status === 'off' || s.status === 'retired' || s.status === 'paused' || s.status === 'maintenance'
                               ? t(`status.${s.status}` as Key)
@@ -406,8 +407,9 @@ function ArchivedServices({ onError }: { onError: (e: unknown) => void }) {
               <div className="tray__item" key={s.id}>
                 <ServiceIcon icon={s.icon} name={s.name} size="sm" />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="truncate" style={{ fontWeight: 500 }}>
-                    {s.name}
+                  <div className="tray__name">
+                    <span className="truncate">{s.name}</span>
+                    <LoginMark login={s.login} />
                   </div>
                   <div className="tray__meta truncate">
                     {s.group ? `${s.group} · ` : ''}

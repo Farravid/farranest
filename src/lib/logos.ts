@@ -28,6 +28,7 @@ export const LOGOS: Record<string, Logo> = {
   dockge: svg('dockge'),
   emby: svg('emby'),
   excalidraw: svg('excalidraw'),
+  farranest: { src: 'farranest.svg', dark: 'farranest-dark.svg' },
   flaresolverr: svg('flaresolverr'),
   forgejo: svg('forgejo'),
   freshrss: svg('freshrss'),

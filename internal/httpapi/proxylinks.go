@@ -25,14 +25,24 @@ import (
 //     or on the host network) keeps its candidate, tied to that container so
 //     the card gets the container's monitor and usage.
 //
-// Farranest's own route never becomes a card. Links and names a person edited are
-// left alone.
+// Farranest's own route goes to the card of its container, whatever address the
+// proxy reaches it at. Links and names a person edited are left alone.
 func (s *Server) LinkProxyRoutes(ctx context.Context) {
 	if s.Discovery == nil || s.Fleet == nil {
 		return
 	}
+	var hubLinks []string // Farranest's own addresses
+	if u := s.Settings.Get().General.PublicURL; u != "" {
+		hubLinks = append(hubLinks, u)
+	}
+	// Last, when the hub's card has its final link.
+	defer func() { s.oneHubCard(ctx, hubLinks) }()
+	hub := s.hubContainer(ctx)
 	routes := s.Discovery.Routes()
 	if len(routes) == 0 {
+		if s.linkHub(ctx, hub) {
+			s.Hub.Publish("services", map[string]any{})
+		}
 		return
 	}
 	cs := s.Fleet.Containers(s.Fleet.LocalID())
@@ -40,7 +50,7 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 	if u, err := url.Parse(s.Settings.Get().General.PublicURL); err == nil {
 		self = strings.ToLower(u.Hostname())
 	}
-	changed := false
+	changed, hubRoute := false, false
 	for _, rt := range routes {
 		host := strings.ToLower(rt.Host)
 		var candID int64
@@ -52,12 +62,12 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 		if candURL == "" {
 			candURL = "https://" + rt.Host
 		}
-		if host == self {
-			s.setCandidateState(ctx, candID, candState, "accepted")
-			continue
-		}
 		label, _, _ := strings.Cut(host, ".")
 		c := linkedContainer(rt, label, cs)
+		if hub != nil && (host == self || c != nil && c.Name == hub.Name) {
+			c, hubRoute = hub, true
+			hubLinks = append(hubLinks, candURL)
+		}
 		owner := s.containerService(ctx, c)
 		switch {
 		case owner != 0 && !s.serviceFrom(ctx, owner, discovery.ProxySource, rt.Host):
@@ -68,6 +78,9 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 			s.setCandidateState(ctx, candID, candState, "accepted")
 		case c != nil && s.linkPendingDocker(ctx, c.Name, candURL, label):
 			s.setCandidateState(ctx, candID, candState, "accepted")
+		case c != nil && c == hub:
+			// Its card was dismissed, or a label hides it: the route is not another way in.
+			s.setCandidateState(ctx, candID, candState, "accepted")
 		case c != nil:
 			// A card of its own, watched through its container.
 			s.Store.DB.ExecContext(ctx, `UPDATE discovered SET container=? WHERE id=?`, c.Name, candID)
@@ -77,12 +90,99 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 			s.dependOnMachine(ctx, rt)
 		}
 	}
+	if !hubRoute && s.linkHub(ctx, hub) {
+		changed = true
+	}
 	if s.regroupServices(ctx) {
 		changed = true
 	}
 	if changed {
 		s.Hub.Publish("services", map[string]any{})
 	}
+}
+
+// hubContainer is the container this hub runs in, or nil outside Docker.
+func (s *Server) hubContainer(ctx context.Context) *fleet.ContainerView {
+	ref := s.Discovery.HubRef()
+	if ref == "" {
+		return nil
+	}
+	c := &fleet.ContainerView{Name: ref}
+	s.Store.DB.QueryRowContext(ctx, `SELECT container FROM discovered WHERE source='docker' AND source_ref=?`, ref).Scan(&c.Name)
+	return c
+}
+
+// linkHub updates the hub's card when no route leads to it: on a new install
+// the card is there before the person sets general.publicUrl.
+func (s *Server) linkHub(ctx context.Context, hub *fleet.ContainerView) bool {
+	id := s.containerService(ctx, hub)
+	if id == 0 {
+		return false
+	}
+	var link string
+	s.Store.DB.QueryRowContext(ctx, `SELECT url FROM discovered WHERE source='docker' AND source_ref=?`, s.Discovery.HubRef()).Scan(&link)
+	return link != "" && s.linkService(ctx, id, link, "farranest")
+}
+
+// oneHubCard leaves out what discovery found of Farranest itself when there is
+// already a card for one of its addresses, added by hand or by an earlier
+// version, archived or not.
+func (s *Server) oneHubCard(ctx context.Context, links []string) {
+	ref := s.Discovery.HubRef()
+	own := map[string]bool{}
+	for _, l := range links {
+		own[discovery.LinkHost(l)] = true
+	}
+	delete(own, "")
+	list, err := discovery.List(ctx, s.Store.DB)
+	if err != nil {
+		return
+	}
+	var pending []discovery.Discovered
+	for _, d := range list {
+		if d.Source == "docker" && d.SourceRef == ref && ref != "" {
+			own[discovery.LinkHost(d.URL)] = true // farranest.url
+			pending = append(pending, d)
+		} else if d.Source == discovery.ProxySource && own[discovery.LinkHost(d.URL)] {
+			pending = append(pending, d)
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT url FROM services`)
+	if err != nil {
+		return
+	}
+	has := false
+	for rows.Next() {
+		var u string
+		if rows.Scan(&u) == nil && own[discovery.LinkHost(u)] {
+			has = true
+		}
+	}
+	rows.Close()
+	if !has {
+		return
+	}
+	for _, d := range pending {
+		s.setCandidateState(ctx, d.ID, "pending", "accepted")
+	}
+}
+
+// hubCard says whether a card or a candidate is Farranest itself: its container
+// or, outside Docker, the route of its public address.
+func (s *Server) hubCard(source, ref string) bool {
+	if s.Discovery == nil || ref == "" {
+		return false
+	}
+	switch source {
+	case "docker":
+		return ref == s.Discovery.HubRef()
+	case discovery.ProxySource:
+		return strings.EqualFold(ref, discovery.LinkHost(s.Settings.Get().General.PublicURL))
+	}
+	return false
 }
 
 // upstreamMachine is the monitor of the machine with an agent a route sends

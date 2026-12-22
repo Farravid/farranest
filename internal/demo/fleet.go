@@ -200,6 +200,7 @@ func newHost(now time.Time) *host {
 		{"grafana", "grafana/grafana:12.3", "infra", "", 0.25, 0.6, "3002/tcp"},
 		{"stirling-pdf", "stirlingtools/stirling-pdf:1.5", "tools", "", 0.6, 0.2, "8090/tcp"},
 		{"speedtest-tracker", "lscr.io/linuxserver/speedtest-tracker:1.6", "tools", "", 0, 0, ""},
+		{"farranest", "ghcr.io/farravid/farranest:latest", "infra", "healthy", 0.1, 0.4, "8080/tcp"},
 	}
 	h := &host{rng: rand.New(rand.NewPCG(21, 4))}
 	for i, d := range defs {
@@ -211,6 +212,8 @@ func newHost(now time.Time) *host {
 		case "immich-postgres":
 			// Postgres numbers majors with one number: 16.x is the same major.
 			c.labels = map[string]string{"farranest.update.constraint": "~16"}
+		case "farranest":
+			c.labels = map[string]string{"farranest.self": "true"}
 		}
 		if d.port != "" {
 			c.ports = []string{d.port}
@@ -233,7 +236,7 @@ var demoNets = []struct {
 	name, prefix string
 	members      []string
 }{
-	{"proxy", "172.20", []string{"caddy", "adguardhome", "immich-server", "nextcloud", "paperless", "jellyfin", "forgejo", "vaultwarden", "grafana", "sonarr", "radarr", "prowlarr", "navidrome", "syncthing", "stirling-pdf", "gluetun"}},
+	{"proxy", "172.20", []string{"caddy", "adguardhome", "immich-server", "nextcloud", "paperless", "jellyfin", "forgejo", "vaultwarden", "grafana", "sonarr", "radarr", "prowlarr", "navidrome", "syncthing", "stirling-pdf", "gluetun", "farranest"}},
 	{"photos_default", "172.21", []string{"immich-server", "immich-machine-learning", "immich-postgres", "immich-redis"}},
 	{"media_default", "172.22", []string{"sonarr", "radarr", "prowlarr", "gluetun", "navidrome"}},
 	{"home_default", "172.23", []string{"zigbee2mqtt", "mosquitto"}},
@@ -248,7 +251,7 @@ var demoExposed = map[string][]string{
 	"adguardhome": {"3000/tcp", "53/udp"}, "caddy": {"443/tcp", "80/tcp"},
 	"homeassistant": {"8123/tcp"}, "zigbee2mqtt": {"8080/tcp"}, "mosquitto": {"1883/tcp"},
 	"forgejo": {"22/tcp", "3000/tcp"}, "vaultwarden": {"80/tcp"}, "grafana": {"3000/tcp"},
-	"stirling-pdf": {"8080/tcp"}, "speedtest-tracker": {"80/tcp"},
+	"stirling-pdf": {"8080/tcp"}, "speedtest-tracker": {"80/tcp"}, "farranest": {"8080/tcp"},
 }
 
 // The compose service names Immich's own compose file uses.
@@ -670,7 +673,7 @@ func linkServiceContainers(ctx context.Context, f *fleet.Fleet) {
 			return
 		case <-time.After(2 * time.Second):
 		}
-		rows, err := f.DB.QueryContext(ctx, `SELECT id, source_ref FROM services WHERE source='docker'`)
+		rows, err := f.DB.QueryContext(ctx, `SELECT id, source_ref FROM services WHERE source='docker' AND source_ref<>?`, hubRef)
 		if err != nil {
 			return
 		}

@@ -6,7 +6,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/url"
@@ -83,6 +85,25 @@ type ProviderStatus struct {
 type Docker struct {
 	Client   *dockerapi.Client
 	HostName func() string // host used in URLs built from published ports
+	// PublicURL is general.publicUrl, the hub's own link without a farranest.url label.
+	PublicURL string
+	// Hostname is this process's, which Docker sets to the start of the
+	// container's ID unless the compose file says otherwise.
+	Hostname string
+
+	hub string // the hub's SourceRef, once Discover has seen it
+}
+
+// Hub is the SourceRef of the container this hub runs in, "" outside Docker.
+func (d *Docker) Hub() string { return d.hub }
+
+// isHub: the container Farranest itself runs in. Its helpers (the
+// socket-proxies) carry farranest.self too, but not its image.
+func (d *Docker) isHub(c dockerapi.Container) bool {
+	if len(d.Hostname) >= 12 && strings.HasPrefix(c.ID, d.Hostname) {
+		return true
+	}
+	return c.Labels["farranest.self"] == "true" && IconSlug(c.Image) == "farranest"
 }
 
 func (d *Docker) Kind() string { return "docker" }
@@ -123,12 +144,16 @@ func (d *Docker) Discover(ctx context.Context) ([]Candidate, error) {
 	var out []Candidate
 	for _, c := range cs {
 		l := c.Labels
-		if strings.EqualFold(l["farranest.enable"], "false") || l["farranest.self"] == "true" {
-			continue
-		}
+		hub := d.isHub(c)
 		ref := strings.TrimPrefix(firstOr(c.Names, c.ID[:12]), "/")
 		if p, s := l["com.docker.compose.project"], l["com.docker.compose.service"]; p != "" && s != "" {
 			ref = p + "/" + s
+		}
+		if hub {
+			d.hub = ref
+		}
+		if strings.EqualFold(l["farranest.enable"], "false") || l["farranest.self"] == "true" && !hub {
+			continue
 		}
 		var ports []string
 		for _, p := range c.Ports {
@@ -165,10 +190,20 @@ func (d *Docker) Discover(ctx context.Context) ([]Candidate, error) {
 		} else if strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") || strings.HasPrefix(v, "tcp://") {
 			check, noCheck = v, ""
 		}
+		if hub {
+			// If it stopped, nobody would be left to say so.
+			check, noCheck = "", "No check: Farranest cannot tell you that it is down itself."
+			if l["farranest.url"] == "" && d.PublicURL != "" {
+				u = d.PublicURL
+			}
+		}
 		if u == "" && l["farranest.name"] == "" {
 			continue // nothing to open and not asked for explicitly
 		}
 		name := l["farranest.name"]
+		if name == "" && hub {
+			name = "Farranest"
+		}
 		if name == "" {
 			name = titleCase(l["com.docker.compose.service"])
 			// «web», «app», «server»… say nothing: the project names the app (karakeep/web → Karakeep).
@@ -181,6 +216,9 @@ func (d *Docker) Discover(ctx context.Context) ([]Candidate, error) {
 		}
 		name = catalog.Name(name)
 		known, group, _ := catalog.Classify(name, ref, IconSlug(c.Image))
+		if hub {
+			known, group = "farranest", catalog.Infra
+		}
 		icon := l["farranest.icon"]
 		if icon == "" {
 			icon = known
@@ -344,6 +382,7 @@ type Runner struct {
 	mu     sync.Mutex
 	status map[string]ProviderStatus
 	routes map[proxy.Kind][]ProxyRoute // last routes per proxy (homelab map)
+	hub    string                      // SourceRef of the hub's own container
 	kick   chan struct{}
 }
 
@@ -355,13 +394,14 @@ func (r *Runner) providers() []Provider {
 		}
 		return ""
 	}
+	hostname, _ := os.Hostname()
 	var out []Provider
 	if s.Discovery.Docker.Enabled {
-		out = append(out, &Docker{Client: r.Docker, HostName: host})
+		out = append(out, &Docker{Client: r.Docker, HostName: host, PublicURL: s.General.PublicURL, Hostname: hostname})
 	}
 	for _, k := range proxy.Kinds {
 		c := r.proxyConf(s.Discovery, k)
-		if !r.enabled(string(k), c.Enabled, c.Endpoint) {
+		if on, _ := r.enabled(string(k), c.Enabled, c.Endpoint); !on {
 			continue
 		}
 		pc := proxy.Conf{Kind: k, Endpoint: c.Endpoint, User: c.User}
@@ -369,7 +409,7 @@ func (r *Runner) providers() []Provider {
 		src, err := proxy.New(pc, r.proxyDeps())
 		out = append(out, &proxyProvider{kind: k, src: src, err: err})
 	}
-	if r.enabled("systemd", s.Discovery.Systemd.Enabled, s.Discovery.Systemd.Endpoint) {
+	if on, _ := r.enabled("systemd", s.Discovery.Systemd.Enabled, s.Discovery.Systemd.Endpoint); on {
 		out = append(out, &Systemd{Path: s.Discovery.Systemd.Endpoint, HostName: host})
 	}
 	return out
@@ -394,44 +434,45 @@ func (r *Runner) proxyDeps() proxy.Deps {
 }
 
 // seesLabels: some running container carries labels the label adapter of kind reads.
-func (r *Runner) seesLabels(kind string) bool {
+func (r *Runner) seesLabels(kind string) (bool, error) {
 	list := r.proxyDeps().Containers
 	if list == nil {
-		return false
+		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cs, err := list(ctx)
-	return err == nil && proxy.HasLabels(proxy.Kind(kind), cs)
+	return err == nil && proxy.HasLabels(proxy.Kind(kind), cs), err
 }
 
 // enabled: a provider a person switched on, or one that finds its input by
 // itself (a mounted Caddyfile or systemd directory, proxy labels on a
 // container), unless a person switched it off (remembered as ignored). Proxies
 // reached over HTTP need a person to give the address, so they never switch
-// on alone.
-func (r *Runner) enabled(kind string, on bool, endpoint string) bool {
+// on alone. err: it could not look for the input, so off here means unknown.
+func (r *Runner) enabled(kind string, on bool, endpoint string) (_ bool, err error) {
 	if on {
-		return true
+		return true, nil
+	}
+	var n int
+	r.DB.QueryRow(`SELECT count(*) FROM ignored WHERE resource='provider' AND ref=?`, kind).Scan(&n)
+	if n > 0 {
+		return false, nil
 	}
 	switch kind {
 	case string(proxy.Caddyfile), "systemd":
 		if endpoint == "" {
-			return false
+			return false, nil
 		}
-		if _, err := os.Stat(endpoint); err != nil {
-			return false
+		_, err := os.Stat(endpoint)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
 		}
+		return err == nil, err
 	case string(proxy.CaddyLabels), string(proxy.TraefikLabels):
-		if !r.seesLabels(kind) {
-			return false
-		}
-	default:
-		return false
+		return r.seesLabels(kind)
 	}
-	var n int
-	r.DB.QueryRow(`SELECT count(*) FROM ignored WHERE resource='provider' AND ref=?`, kind).Scan(&n)
-	return n == 0
+	return false, nil
 }
 
 func (r *Runner) Destinations() []outbound.Destination {
@@ -489,14 +530,20 @@ func (r *Runner) Trigger() {
 func (r *Runner) Scan(ctx context.Context) {
 	newOnes := 0
 	ps := r.providers()
-	// A proxy switched off stops giving routes; one that fails keeps its last.
-	r.mu.Lock()
-	for k := range r.routes {
-		if !slices.ContainsFunc(ps, func(p Provider) bool { return p.Kind() == string(k) }) {
+	// A proxy switched off stops giving routes; one that fails, or that
+	// Farranest could not look for (Docker did not answer), keeps its last.
+	disc := r.Settings.Get().Discovery
+	for _, k := range proxy.Kinds {
+		if slices.ContainsFunc(ps, func(p Provider) bool { return p.Kind() == string(k) }) {
+			continue
+		}
+		c := r.proxyConf(disc, k)
+		if _, err := r.enabled(string(k), c.Enabled, c.Endpoint); err == nil {
+			r.mu.Lock()
 			delete(r.routes, k)
+			r.mu.Unlock()
 		}
 	}
-	r.mu.Unlock()
 	for _, p := range ps {
 		c, cancel := context.WithTimeout(ctx, 15*time.Second)
 		cands, err := p.Discover(c)
@@ -517,12 +564,16 @@ func (r *Runner) Scan(ctx context.Context) {
 		if rs, ok := p.(routeSource); ok && err == nil {
 			r.SetRoutes(proxy.Kind(p.Kind()), rs.Routes())
 		}
+		if d, ok := p.(*Docker); ok && err == nil {
+			r.SetHub(d.Hub())
+		}
 		for _, cand := range cands {
 			if r.upsert(ctx, cand, now) {
 				newOnes++
 			}
 		}
 	}
+	r.save(ctx)
 	if newOnes > 0 {
 		r.Hub.Publish("discovered", map[string]int{"new": newOnes})
 	}
@@ -583,7 +634,8 @@ func (r *Runner) Status() []ProviderStatus {
 			st = ProviderStatus{Kind: k}
 		}
 		c := conf[k]
-		st.Enabled, st.Endpoint, st.User, st.HasSecret = r.enabled(k, c.Enabled, c.Endpoint), c.Endpoint, c.User, c.Secret != ""
+		st.Endpoint, st.User, st.HasSecret = c.Endpoint, c.User, c.Secret != ""
+		st.Enabled, _ = r.enabled(k, c.Enabled, c.Endpoint)
 		if !st.Enabled {
 			st.Status = "off"
 		} else if st.Status == "" {

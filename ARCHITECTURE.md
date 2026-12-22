@@ -593,9 +593,31 @@ Rules worth knowing:
 - **Routes to an agent machine.** A route whose upstream is the IP of a machine
   with an agent depends on that machine's monitor, so a switched-off machine
   makes its routes `off`, not down.
+- **Login mark.** An adapter sets `Route.Protected` when the proxy restricts a
+  route and `Route.Login` when `catalog.Login` recognizes the sign-in service
+  from its address or middleware name; an access list never has a product. `Runner.Logins()`
+  reads the routes once per request and matches a card's link by host and port
+  (`LinkHost`), so `GET /services` answers `login` (`{provider}` or null) for
+  any card, whatever its source. It is computed, not stored: a login taken off
+  the proxy goes away at the next pass. Nothing knows the sign-in service's own
+  rules (an Authelia `bypass`).
+- **Failed reads.** A proxy that does not answer keeps its last routes, also
+  when Docker was down and the label adapters could not look for labels. The
+  last routes and the hub's own container are kept in `kv` (`discovery.last`)
+  and restored at start.
+- **Farranest itself.** The container whose ID starts with this process's host
+  name, or the one with `farranest.self` and the `farranest` image, is a
+  candidate like any other; the other `farranest.self` containers are not. Its
+  link is the proxy route, `farranest.url` or `general.publicUrl`, in that
+  order. It gets no monitor, since a check that stops with what it watches never fails:
+  its card is `up` because it is answering the request, with no latency or uptime.
+  `LinkProxyRoutes` keeps it to one card (its route, its container and a card
+  added by hand with one of its addresses, archived or not). Outside Docker,
+  the route of `general.publicUrl` is its card.
 - Other labels: `farranest.enable`, `farranest.name`, `farranest.group`,
   `farranest.icon`, `farranest.pilot=off` (the autopilot leaves it alone),
-  `farranest.self` (Farranest's own containers), `farranest.update.*` (see
+  `farranest.self` (Farranest's own containers: never recreated, and only the
+  hub is a service), `farranest.update.*` (see
   "Container updates").
 - After each pass Farranest corrects monitors that older versions created
   against unreachable addresses, unless a person edited them (an audit entry

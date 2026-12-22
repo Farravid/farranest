@@ -31,6 +31,7 @@ func (h *hubHost) Snapshot(context.Context) ([]agentproto.Container, error) {
 		{Name: "karakeep", Image: "karakeep", State: "running", Ports: []string{"3110/tcp"}, ComposeProject: p("karakeep"), ComposeService: p("web")},
 		{Name: "gluetun", Image: "qmcgaw/gluetun", State: "running", Ports: []string{"8989/tcp"}, ComposeProject: p("media"), ComposeService: p("gluetun")},
 		{Name: "sonarr", Image: "lscr.io/linuxserver/sonarr", State: "running", NetworkMode: "container:gluetun", ExposedPorts: []string{"8989/tcp"}, ComposeProject: p("media"), ComposeService: p("sonarr")},
+		{Name: "farranest", Image: "ghcr.io/farravid/farranest:1.0.0", State: "running", Ports: []string{"8180/tcp"}, ComposeProject: p("farranest"), ComposeService: p("farranest")},
 	}, nil
 }
 
@@ -58,8 +59,13 @@ farranest.home.arpa {
 			"Labels": map[string]string{"com.docker.compose.project": project, "com.docker.compose.service": service},
 			"Ports":  []map[string]any{{"IP": "127.0.0.1", "PrivatePort": port, "PublicPort": port, "Type": "tcp"}}}
 	}
+	own := func(c map[string]any) map[string]any {
+		c["Labels"].(map[string]string)["farranest.self"] = "true"
+		return c
+	}
 	dsrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode([]map[string]any{ctr("nextcloud", "nextcloud", "nextcloud", 8282), ctr("karakeep", "web", "karakeep", 3110)})
+		json.NewEncoder(w).Encode([]map[string]any{ctr("nextcloud", "nextcloud", "nextcloud", 8282), ctr("karakeep", "web", "karakeep", 3110),
+			own(ctr("farranest", "farranest", "farranest", 8180)), own(ctr("farranest", "socket-proxy", "farranest-socket-proxy", 2375))})
 	}))
 	t.Cleanup(dsrv.Close)
 	c := newServerWith(t, func(ctx context.Context, s *Server) {
@@ -106,8 +112,21 @@ farranest.home.arpa {
 	for _, s := range svcs {
 		byName[s["name"].(string)] = s
 	}
-	if len(svcs) != 3 {
-		t.Fatalf("Nextcloud, Karakeep and Sonarr, no duplicates and no Farranest: %v", svcs)
+	if len(svcs) != 4 {
+		t.Fatalf("Nextcloud, Karakeep, Sonarr and Farranest, no duplicates and no helpers: %v", svcs)
+	}
+	hub, hubMons := serviceMonitors(c, "Farranest")
+	if hub["url"] != "https://farranest.home.arpa" || hub["icon"] != "farranest" || hub["source"] != "docker" || hub["status"] != "up" || hub["monitorId"] != nil || len(hubMons) != 0 {
+		t.Fatalf("Farranest: its public link, up because it answers, no monitor: %v %v", hub, hubMons)
+	}
+	for name, want := range map[string]any{"Nextcloud": nil, "Karakeep": nil, "Sonarr": "Authelia", "Farranest": "Authelia"} {
+		var got any
+		if l, ok := byName[name]["login"].(map[string]any); ok {
+			got = l["provider"]
+		}
+		if got != want {
+			t.Errorf("%s: login %v, want %v", name, got, want)
+		}
 	}
 	if s := byName["Nextcloud"]; s == nil || s["url"] != "https://nc.home.arpa" || s["group"] != "Photos & files" {
 		t.Fatalf("nextcloud: %v", s)

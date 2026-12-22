@@ -1,10 +1,13 @@
 package proxy
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net"
 	"strings"
+
+	"github.com/farravid/farranest/internal/catalog"
 )
 
 type cfNode struct {
@@ -121,21 +124,43 @@ func commentStart(l string) int {
 	return -1
 }
 
-func hasDirective(nodes []*cfNode, name string) bool {
-	for _, n := range nodes {
-		if len(n.tokens) > 0 && n.tokens[0] == name {
-			return true
-		}
-		if hasDirective(n.children, name) {
-			return true
-		}
-	}
-	return false
-}
-
 type cfScope struct {
 	upstream  string
 	protected bool
+	login     string // who forward_auth asks, if known
+}
+
+// protect marks the scope behind a forward_auth that asks login.
+func (sc *cfScope) protect(login string) {
+	sc.protected = true
+	if sc.login == "" {
+		sc.login = login
+	}
+}
+
+// forwardAuth finds the first forward_auth in nodes and who it asks.
+func forwardAuth(nodes []*cfNode) (login string, found bool) {
+	for _, n := range nodes {
+		if len(n.tokens) > 0 && n.tokens[0] == "forward_auth" {
+			return caddyLogin(n), true
+		}
+		if login, found = forwardAuth(n.children); found {
+			return login, true
+		}
+	}
+	return "", false
+}
+
+// caddyLogin names the service a forward_auth directive asks, from its
+// upstream (on its line or in `to`) and its uri.
+func caddyLogin(n *cfNode) string {
+	target := strings.Join(n.tokens[1:], " ")
+	for _, c := range n.children {
+		if len(c.tokens) > 1 && (c.tokens[0] == "uri" || c.tokens[0] == "to") {
+			target += " " + strings.Join(c.tokens[1:], " ")
+		}
+	}
+	return catalog.Login(target)
 }
 
 func firstUpstream(toks []string) string {
@@ -153,10 +178,12 @@ func firstUpstream(toks []string) string {
 // other files are skipped; imports of local snippets are followed for forward_auth.
 func ParseCaddyfile(src string) []Route {
 	top := parseCaddyTree(src)
-	authSnippets := map[string]bool{}
+	authSnippets := map[string]string{} // snippet with forward_auth -> who it asks
 	for _, n := range top {
 		if len(n.tokens) == 1 && strings.HasPrefix(n.tokens[0], "(") {
-			authSnippets[strings.Trim(n.tokens[0], "()")] = hasDirective(n.children, "forward_auth")
+			if login, ok := forwardAuth(n.children); ok {
+				authSnippets[strings.Trim(n.tokens[0], "()")] = login
+			}
 		}
 	}
 	var out []Route
@@ -166,7 +193,7 @@ func ParseCaddyfile(src string) []Route {
 			return
 		}
 		seen[host] = true
-		out = append(out, Route{Host: host, Scheme: scheme, Upstream: sc.upstream, Protected: sc.protected})
+		out = append(out, Route{Host: host, Scheme: scheme, Upstream: sc.upstream, Protected: sc.protected, Login: sc.login})
 	}
 	for _, n := range top {
 		if len(n.tokens) == 0 || strings.HasPrefix(n.tokens[0], "(") || n.tokens[0] == "import" || n.tokens[0] == "&(" {
@@ -193,9 +220,11 @@ func ParseCaddyfile(src string) []Route {
 				}
 				switch d := c.tokens[0]; {
 				case d == "forward_auth":
-					sc.protected = true
-				case d == "import" && len(c.tokens) > 1 && authSnippets[c.tokens[1]]:
-					sc.protected = true
+					sc.protect(caddyLogin(c))
+				case d == "import" && len(c.tokens) > 1:
+					if login, ok := authSnippets[c.tokens[1]]; ok {
+						sc.protect(login)
+					}
 				case d == "reverse_proxy":
 					if sc.upstream == "" {
 						sc.upstream = firstUpstream(c.tokens)
@@ -239,6 +268,7 @@ func ParseCaddyfile(src string) []Route {
 			for _, h := range matchers[name] {
 				s := *scopes[name]
 				s.protected = s.protected || root.protected
+				s.login = cmp.Or(s.login, root.login)
 				add(h, scheme, s)
 			}
 		}

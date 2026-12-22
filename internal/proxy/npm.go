@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/farravid/farranest/internal/catalog"
 )
 
 // npm reads the proxy hosts of Nginx Proxy Manager, logging in with a user
@@ -47,15 +49,19 @@ type npmHost struct {
 }
 
 // asksSignIn reports whether visitors of the host's root go through a sign-in
-// service, set in Advanced or in the custom location "/".
-func (h npmHost) asksSignIn() bool {
+// service.
+func (h npmHost) asksSignIn() bool { return strings.Contains(h.rootConf(), "auth_request") }
+
+// rootConf is the nginx written by hand for the host's root: Advanced and the
+// custom location "/".
+func (h npmHost) rootConf() string {
 	conf := h.AdvancedConfig
 	for _, l := range h.Locations {
 		if l.Path == "/" {
-			conf += l.AdvancedConfig
+			conf += "\n" + l.AdvancedConfig
 		}
 	}
-	return strings.Contains(conf, "auth_request")
+	return conf
 }
 
 var errNPMUnauthorized = errors.New("npm: token rejected")
@@ -86,6 +92,7 @@ func (n *npm) Routes(ctx context.Context) ([]Route, error) {
 		if id, ok := h.CertificateID.(float64); ok && id != 0 {
 			rt.Scheme = "https"
 		}
+		rt.Login = nginxLogin(h.rootConf())
 		for _, d := range h.DomainNames {
 			if seen[d] || strings.Contains(d, "*") {
 				continue
@@ -155,4 +162,18 @@ func (n *npm) login(ctx context.Context) error {
 	}
 	n.token = tok.Token
 	return nil
+}
+
+// nginxLogin names the service an auth_request in conf asks. The directive
+// only names a location, so what that location passes to and includes counts too.
+func nginxLogin(conf string) string {
+	var target []string
+	for _, l := range strings.Split(conf, "\n") {
+		l, _, _ = strings.Cut(l, "#")
+		target = append(target, l)
+	}
+	if s := strings.Join(target, "\n"); strings.Contains(s, "auth_request") {
+		return catalog.Login(s)
+	}
+	return ""
 }

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/farravid/farranest/internal/catalog"
 	"github.com/farravid/farranest/internal/dockerapi"
 )
 
@@ -52,7 +53,7 @@ func (c caddyLabels) Routes(ctx context.Context) ([]Route, error) {
 				continue
 			}
 			prefix := "caddy" + group + "."
-			var upstream string
+			var upstream, auth string
 			var protected bool
 			for _, k := range sortedKeys(ct.Labels) {
 				rest, ok := strings.CutPrefix(k, prefix)
@@ -63,6 +64,9 @@ func (c caddyLabels) Routes(ctx context.Context) ([]Route, error) {
 				switch caddyOrder.ReplaceAllString(first, "") {
 				case "forward_auth":
 					protected = true
+					if _, sub, _ := strings.Cut(rest, "."); sub == "" || sub == "uri" || sub == "to" {
+						auth += " " + ct.Labels[k]
+					}
 				case "reverse_proxy":
 					if upstream == "" {
 						upstream = caddyUpstreamOf(name, ct.Labels[k])
@@ -74,7 +78,7 @@ func (c caddyLabels) Routes(ctx context.Context) ([]Route, error) {
 					continue
 				}
 				host, scheme := splitCaddyAddress(addr)
-				out = append(out, Route{Host: host, Scheme: scheme, Upstream: upstream, Protected: protected, Container: name})
+				out = append(out, Route{Host: host, Scheme: scheme, Upstream: upstream, Protected: protected, Login: catalog.Login(auth), Container: name})
 			}
 		}
 	}

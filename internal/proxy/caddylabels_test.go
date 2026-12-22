@@ -14,7 +14,7 @@ func init() {
 			{Host: "a.example.com", Scheme: "https", Upstream: "multi", Container: "multi"},
 			{Host: "app.example.com", Scheme: "https", Upstream: "192.0.2.5:8080", Container: "snip"},
 			{Host: "b.example.com", Scheme: "https", Upstream: "multi", Container: "multi"},
-			{Host: "grafana.example.com", Scheme: "https", Upstream: "grafana:3000", Protected: true, Container: "grafana"},
+			{Host: "grafana.example.com", Scheme: "https", Upstream: "grafana:3000", Protected: true, Login: "Authelia", Container: "grafana"},
 			{Host: "metrics.example.com", Scheme: "https", Upstream: "https://grafana:9443", Container: "grafana"},
 			{Host: "whoami.example.com", Scheme: "https", Upstream: "whoami:80", Container: "whoami"},
 		},

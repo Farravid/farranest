@@ -1,9 +1,11 @@
 package proxy
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
+	"github.com/farravid/farranest/internal/catalog"
 	"github.com/farravid/farranest/internal/dockerapi"
 )
 
@@ -37,12 +39,12 @@ func (t traefikLabels) Routes(ctx context.Context) ([]Route, error) {
 	if err != nil {
 		return nil, err
 	}
-	auth := map[string]bool{}
+	auth := map[string]string{} // forwardauth middleware -> who it asks
 	for _, c := range cs {
-		for k := range c.Labels {
+		for k, v := range c.Labels {
 			if rest, ok := strings.CutPrefix(k, traefikMiddlePrefix); ok {
 				if name, ok := strings.CutSuffix(rest, ".forwardauth.address"); ok {
-					auth[name] = true
+					auth[name] = catalog.Login(v)
 				}
 			}
 		}
@@ -57,7 +59,7 @@ func (t traefikLabels) Routes(ctx context.Context) ([]Route, error) {
 	return out, nil
 }
 
-func traefikContainerRoutes(name string, labels map[string]string, auth map[string]bool) []Route {
+func traefikContainerRoutes(name string, labels map[string]string, auth map[string]string) []Route {
 	services := map[string]string{} // service -> upstream
 	for _, k := range sortedKeys(labels) {
 		rest, ok := strings.CutPrefix(k, traefikServicePrefix)
@@ -102,8 +104,9 @@ func traefikContainerRoutes(name string, labels map[string]string, auth map[stri
 		}
 		for _, m := range strings.Split(labels[p+".middlewares"], ",") {
 			m = strings.TrimSuffix(strings.TrimSpace(m), "@docker")
-			if auth[m] {
+			if login, ok := auth[m]; ok {
 				rt.Protected = true
+				rt.Login = cmp.Or(rt.Login, login)
 			}
 		}
 		for _, host := range traefikHosts(labels[k]) {

@@ -180,6 +180,7 @@ defs.forEach((d, i) => {
     description: d.description ?? '',
     source: i % 4 === 3 ? 'proxy' : i === 12 ? 'manual' : 'docker',
     sourceRef: d.icon,
+    login: ['Paperless-ngx', 'Grafana', 'AdGuard Home', 'Sonarr'].includes(d.name) ? { provider: 'Authelia' } : null,
     monitorId: id,
     status,
     uptime24h: monitors[i].uptime24h,
@@ -201,6 +202,24 @@ defs.forEach((d, i) => {
     })
   }
   beats.set(id, list)
+})
+
+// Farranest itself: nothing checks it, but it is answering
+services.push({
+  id: 90,
+  name: 'Farranest',
+  url: 'https://farranest.home.arpa',
+  group: 'Infrastructure',
+  icon: 'farranest',
+  description: '',
+  source: 'docker',
+  sourceRef: 'infra/farranest',
+  login: { provider: 'Authelia' },
+  monitorId: null,
+  status: 'up',
+  uptime24h: null,
+  latency: [],
+  order: services.length,
 })
 
 // Push monitor without a service

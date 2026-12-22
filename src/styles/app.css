@@ -694,6 +694,12 @@ a.ov-map__name:hover {
   padding: var(--s-3) var(--s-4);
   border-top: 1px solid var(--line);
 }
+.tray__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-weight: 500;
+}
 .tray__meta {
   font-size: var(--text-sm);
   color: var(--text-3);
@@ -1158,6 +1164,41 @@ a.ov-map__name:hover {
 }
 .tooltip strong {
   font-size: var(--text-sm);
+}
+/* Above the card's link, which covers the whole cell. */
+.login-mark {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  align-self: center;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px -4px -4px -6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-3);
+  cursor: help;
+}
+.login-mark:focus-visible {
+  outline-offset: -2px;
+}
+.login-mark:hover {
+  color: var(--text);
+}
+.login-mark svg {
+  width: 13px;
+  height: 13px;
+}
+/* Fixed, so the frame of the service list does not clip it. */
+.login-mark__tip {
+  position: fixed;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 16px));
+  white-space: normal;
 }
 .spark {
   display: block;

@@ -29,7 +29,7 @@ The compose file publishes Farranest on `127.0.0.1:8080` only. It starts the hub
 Open `http://127.0.0.1:8080` on the host. From another computer, before you have a proxy, use an SSH tunnel (`ssh -L 8080:127.0.0.1:8080 <host>`) and open the same address. The setup wizard asks for:
 
 1. **An admin account.** Passwords need at least 10 characters.
-2. **Docker.** It is already pointed at the read-only socket proxy (`tcp://socket-proxy:2375`); press *Test connection*, then *Continue*. The test counts the containers that could become services: not Farranest's own, nor containers without a published port, so on a host that runs nothing else it says so. The services Farranest finds in your containers wait for you under *Overview › Waiting for you*, where you accept or dismiss them.
+2. **Docker.** It is already pointed at the read-only socket proxy (`tcp://socket-proxy:2375`); press *Test connection*, then *Continue*. The test counts the containers that could become services: Farranest itself is one, but its helpers and containers without a published port are not. The services Farranest finds in your containers wait for you under *Overview › Waiting for you*, where you accept or dismiss them.
 3. **Alerts.** An ntfy server and topic (your own, or `https://ntfy.sh` with a topic nobody can guess), with a button to send a test. *Skip for now* leaves alerts off; you can add ntfy and other channels later under *Settings → Alerts*.
 4. **AI (optional).** Press *Not now* to skip it, or see [AI](../ai/).
 
@@ -210,6 +210,12 @@ The [public status page](../status-page/) is off by default and listens on its o
 ### Let Farranest read your proxy
 
 Farranest can read the routes your proxy serves and offer them as services: a Caddyfile, `caddy-docker-proxy` labels, Traefik's API or its Docker labels, or Nginx Proxy Manager's API. Turn each one on under *Settings → Discovery*. Nginx Proxy Manager accounts with two-factor authentication are not supported; use a dedicated account without it.
+
+On Overview, a small padlock next to a service's name means that the proxy asks for a sign-in before the link opens. Hover it, tap it or move to it with the keyboard to read which one: «Authelia asks you to sign in before it opens». Farranest recognizes Authelia, Authentik, Tinyauth, oauth2-proxy, Pomerium, Keycloak and Cloudflare Access. For any other, and for a password or an access list of the proxy itself, it says that the proxy controls who can open the service.
+
+The mark goes with the link of the card, so it also appears on services you added by hand, and a link straight to `http://address:port` has none because it does not go through the proxy. It follows the proxy's configuration at each discovery pass. When the proxy cannot be read, the last known mark stays.
+
+Farranest reads the proxy's configuration, not the rules of the sign-in service. If Authelia has a `bypass` rule for a host, the service still shows the padlock although it opens without signing in.
 
 ### Single sign-on
 

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/farravid/farranest/internal/catalog"
 )
 
 // traefikAPI reads Traefik v3's runtime configuration from its API.
@@ -18,7 +21,7 @@ import (
 //     and pkg/config/dynamic/http_config.go: name, provider, status, rule,
 //     service, middlewares, tls
 //   - services:    loadBalancer.servers[].url, name
-//   - middlewares: name, type (lower-cased: "forwardauth")
+//   - middlewares: name, type (lower-cased: "forwardauth"), forwardAuth.address
 //
 // Lists are paginated (per_page, page); the X-Next-Page response header is 1
 // on the last page (pkg/api/criterion.go, func pagination).
@@ -47,8 +50,11 @@ type traefikService struct {
 }
 
 type traefikMiddleware struct {
-	Name string `json:"name"`
-	Type string `json:"type"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	ForwardAuth struct {
+		Address string `json:"address"`
+	} `json:"forwardAuth"`
 }
 
 const traefikPerPage = 100
@@ -75,9 +81,11 @@ func (t traefikAPI) Routes(ctx context.Context) ([]Route, error) {
 			upstream[s.Name] = s.LoadBalancer.Servers[0].URL
 		}
 	}
-	auth := map[string]bool{}
+	auth := map[string]string{} // forwardauth middleware -> who it asks
 	for _, m := range middlewares {
-		auth[m.Name] = strings.EqualFold(m.Type, "forwardauth")
+		if strings.EqualFold(m.Type, "forwardauth") {
+			auth[m.Name] = catalog.Login(m.ForwardAuth.Address)
+		}
 	}
 
 	var out []Route
@@ -97,8 +105,13 @@ func (t traefikAPI) Routes(ctx context.Context) ([]Route, error) {
 			rt.Scheme = "https"
 		}
 		for _, m := range r.Middlewares {
-			if auth[m] || auth[m+"@"+providerOf(r.Name)] {
+			login, ok := auth[m]
+			if !ok {
+				login, ok = auth[m+"@"+providerOf(r.Name)]
+			}
+			if ok {
 				rt.Protected = true
+				rt.Login = cmp.Or(rt.Login, login)
 			}
 		}
 		if name, ok := strings.CutSuffix(svc, "@docker"); ok && rt.Upstream != "" {

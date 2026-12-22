@@ -16,23 +16,30 @@ var demoRoutes = []proxy.Route{
 	{Host: "music.home.arpa", Upstream: "navidrome:4533"},
 	{Host: "photos.home.arpa", Upstream: "immich-server:2283"},
 	{Host: "cloud.home.arpa", Upstream: "nextcloud:80"},
-	{Host: "paperless.home.arpa", Upstream: "paperless:8000", Protected: true},
+	{Host: "paperless.home.arpa", Upstream: "paperless:8000", Protected: true, Login: "Authelia"},
+	// An access list: Farranest cannot name what asks.
 	{Host: "syncthing.home.arpa", Upstream: "syncthing:8384", Protected: true},
-	{Host: "adguard.home.arpa", Upstream: "adguardhome:3000", Protected: true},
+	{Host: "adguard.home.arpa", Upstream: "adguardhome:3000", Protected: true, Login: "Authelia"},
 	{Host: "ha.home.arpa", Upstream: "192.0.2.10:8123"},
-	{Host: "z2m.home.arpa", Upstream: "zigbee2mqtt:8080", Protected: true},
+	{Host: "z2m.home.arpa", Upstream: "zigbee2mqtt:8080", Protected: true, Login: "Authelia"},
 	{Host: "git.home.arpa", Upstream: "forgejo:3000"},
 	{Host: "vault.home.arpa", Upstream: "vaultwarden:80"},
-	{Host: "grafana.home.arpa", Upstream: "grafana:3000", Protected: true},
+	{Host: "grafana.home.arpa", Upstream: "grafana:3000", Protected: true, Login: "Authelia"},
+	{Host: "farranest.home.arpa", Upstream: "farranest:8080", Protected: true, Login: "Authelia"},
 	{Host: "nas.home.arpa", Upstream: "https://192.0.2.11:443"},
-	{Host: "ollama.home.arpa", Upstream: "host.docker.internal:11434", Protected: true},
-	{Host: "cockpit.home.arpa", Upstream: "host.docker.internal:9090", Protected: true},
-	{Host: "wiki.home.arpa", Upstream: "http://bookstack:80", Protected: true},
+	{Host: "ollama.home.arpa", Upstream: "host.docker.internal:11434", Protected: true, Login: "Authelia"},
+	{Host: "cockpit.home.arpa", Upstream: "host.docker.internal:9090", Protected: true, Login: "Authelia"},
+	{Host: "wiki.home.arpa", Upstream: "http://bookstack:80", Protected: true, Login: "Authelia"},
 	{Host: "test.home.arpa", Upstream: "192.0.2.10:8088"},
 }
 
-// SeedRoutes gives the demo's discovery the routes its Caddyfile would list.
+// hubRef is Farranest's own container on atlas.
+const hubRef = "infra/farranest"
+
+// SeedRoutes gives the demo's discovery the routes its Caddyfile would list,
+// and the container Farranest runs in.
 func SeedRoutes(r *discovery.Runner) {
+	r.SetHub(hubRef)
 	var file []discovery.ProxyRoute
 	for _, rt := range demoRoutes {
 		rt.Scheme = "https"

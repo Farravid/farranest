@@ -2,12 +2,14 @@ package discovery
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/farravid/farranest/internal/catalog"
 	"github.com/farravid/farranest/internal/proxy"
+	"github.com/farravid/farranest/internal/store"
 )
 
 // ProxySource is the source of every service and candidate a reverse proxy
@@ -106,4 +108,91 @@ func (r *Runner) SetRoutes(kind proxy.Kind, routes []ProxyRoute) {
 		r.routes = map[proxy.Kind][]ProxyRoute{}
 	}
 	r.routes[kind] = routes
+}
+
+// SetHub keeps the SourceRef of the hub's own container (the scan, and the demo).
+func (r *Runner) SetHub(ref string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.hub = ref
+}
+
+// HubRef is the SourceRef of the container this hub runs in, "" outside
+// Docker or while Docker has never been read.
+func (r *Runner) HubRef() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.hub
+}
+
+// lastRead is what the scans knew, kept in kv: a hub that starts while the
+// proxy or Docker does not answer still has it.
+type lastRead struct {
+	Routes map[proxy.Kind][]ProxyRoute `json:"routes"`
+	Hub    string                      `json:"hub"`
+}
+
+const lastReadKey = "discovery.last"
+
+// Restore loads what the last scan knew, before the first one.
+func (r *Runner) Restore(ctx context.Context) error {
+	var l lastRead
+	if ok, err := (&store.Store{DB: r.DB}).GetJSON(ctx, lastReadKey, &l); !ok {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.routes, r.hub = l.Routes, l.Hub
+	return nil
+}
+
+func (r *Runner) save(ctx context.Context) {
+	r.mu.Lock()
+	l := lastRead{Routes: make(map[proxy.Kind][]ProxyRoute, len(r.routes)), Hub: r.hub}
+	for k, v := range r.routes {
+		l.Routes[k] = v
+	}
+	r.mu.Unlock()
+	if err := (&store.Store{DB: r.DB}).PutJSON(ctx, lastReadKey, l); err != nil {
+		r.Log.Warn("keeping the proxy routes", "err", err)
+	}
+}
+
+// Login is the sign-in a reverse proxy asks for before a link opens.
+type Login struct {
+	// Provider is the sign-in service ("Authelia"), or "" when Farranest
+	// cannot tell or the proxy uses an access list.
+	Provider string `json:"provider"`
+}
+
+// Logins reads the proxies' routes once and answers, for each link, the
+// login in front of it, or nil. A link to another port of the same name does
+// not go through the proxy.
+func (r *Runner) Logins() func(link string) *Login {
+	byHost := map[string]*Login{}
+	for _, rt := range r.Routes() {
+		if rt.Protected {
+			byHost[strings.ToLower(rt.Host)] = &Login{Provider: rt.Login}
+		}
+	}
+	return func(link string) *Login {
+		if len(byHost) == 0 {
+			return nil
+		}
+		return byHost[LinkHost(link)]
+	}
+}
+
+// LinkHost is the host of a link as a route writes it: in lower case, with
+// the port only when it isn't the scheme's own. "" when it has none.
+func LinkHost(link string) string {
+	u, err := url.Parse(link)
+	if err != nil {
+		return ""
+	}
+	host, port := strings.ToLower(u.Hostname()), u.Port()
+	if port == "" || port == "80" && u.Scheme == "http" || port == "443" && u.Scheme == "https" {
+		return host
+	}
+	return host + ":" + port
 }
