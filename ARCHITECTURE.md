@@ -642,7 +642,10 @@ confirming, because its services stop before the silence makes it off.
 - **Addresses.** A machine holds its IPs and MACs until it has been silent for
   10 minutes, also after it says goodbye. Another approved machine that reports
   one of them meanwhile has it stored as contested: the map does not merge a
-  scanned device by it. Every dispute goes to the audit log, once per address.
+  scanned device by it. `contestedPart` says when only the IP or only the MAC
+  is the other machine's: a cloned VM with an IP of its own still answers for
+  that IP, and a machine with a card of its own is still linked to its Proxmox
+  guest by it. Every dispute goes to the audit log, once per address.
   While two machines that are on report the same address, contested or not,
   neither becomes the parent of what the proxy sends there, whichever reported
   it first. A parent set automatically is removed then, and corrected when the
@@ -651,7 +654,14 @@ confirming, because its services stop before the silence makes it off.
   that is off also stays as the parent while none reports the address, and any
   parent stays when the route goes by name. After those 10 minutes a
   claim can't be told apart from DHCP giving the address away, and an address
-  nobody else reports is taken at face value.
+  nobody else reports is taken at face value. Two limits, both extra alerts
+  and never silence: a machine that loses its address while it is on (its
+  network interface goes down first) stops being the parent if a discovery pass
+  runs before it goes off, and is the parent again when it reports the address;
+  and on a computer with two systems, each with its agent and both with the
+  same IP, the address is disputed until the system left behind has been silent
+  for 10 minutes. Switched off before that, and for 10 minutes more, its
+  services count as down.
 - **Each connection**: ephemeral X25519 signed by both ed25519 keys, HKDF-SHA256
   session keys, ChaCha20-Poly1305 frames with a strict counter (a replayed,
   reordered or altered frame ends the session). Encrypted even behind TLS so an

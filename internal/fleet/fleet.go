@@ -767,7 +767,7 @@ func (f *Fleet) Named() []NamedMachine {
 			for _, a := range m.addrs {
 				switch {
 				case a.MAC == "":
-				case a.Contested:
+				case a.ContestedMAC():
 					n.ContestedMACs = append(n.ContestedMACs, a.MAC)
 				default:
 					n.MACs = append(n.MACs, a.MAC)
