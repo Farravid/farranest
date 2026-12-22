@@ -57,12 +57,14 @@ var Commands = map[string]bool{
 	// restic.* read a restic repository (ResticArgs) as root, through a
 	// one-off systemd unit with fixed arguments (only with tasks.enabled).
 	// restore writes only under /var/restores; check may also unlock
-	// stale locks ("Doctor").
+	// stale locks ("Doctor"). init creates a repository, only where restic
+	// says there is none.
 	"restic.snapshots": true,
 	"restic.stats":     true,
 	"restic.ls":        true,
 	"restic.check":     true,
 	"restic.restore":   true,
+	"restic.init":      true,
 }
 
 // Status is the hub's verdict after the handshake.
@@ -93,7 +95,7 @@ type Inventory struct {
 	// Phase 7: the machine's addresses and default gateway (homelab map).
 	Addrs   []Addr `json:"addrs,omitempty"`
 	Gateway string `json:"gateway,omitempty"`
-	// Features the hub can't tell from the version: FeatureTaskTriggers.
+	// Features the hub can't tell from the version: FeatureTaskTriggers, FeatureResticInit.
 	Features []string `json:"features,omitempty"`
 }
 
@@ -101,6 +103,9 @@ type Inventory struct {
 // "manual" schedules and requiresMounts. An older agent would apply a task
 // without its requiresMounts, silently, so the hub refuses to send it one.
 const FeatureTaskTriggers = "tasks.triggers"
+
+// FeatureResticInit: the agent answers restic.init.
+const FeatureResticInit = "restic.init"
 
 // Addr is one address of a network interface (loopback and Docker bridges excluded).
 type Addr struct {
@@ -756,6 +761,21 @@ type ResticCheck struct {
 	Unlocked bool   `json:"unlocked,omitempty"`
 	Output   string `json:"output"` // last lines, untrusted
 }
+
+// ResticInit says what restic.init found. Anything else (network,
+// permissions, no password file) is an error, never one of these.
+type ResticInit struct {
+	State string `json:"state"` // ResticCreated | ResticExists | ResticWrongKey | ResticUnopened
+	// Detail is why it could not be opened (ResticUnopened), untrusted.
+	Detail string `json:"detail,omitempty"`
+}
+
+const (
+	ResticCreated  = "created"
+	ResticUnopened = "unopened"  // created, but it could not be opened afterwards
+	ResticExists   = "exists"    // nothing was touched
+	ResticWrongKey = "wrong_key" // exists, with another password; nothing was touched
+)
 
 // ResticRestore is where a restore went: always a new folder under
 // /var/restores, never over the original files.

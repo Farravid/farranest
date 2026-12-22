@@ -21,7 +21,7 @@ import { ApiError, api } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Heartbeat, History, Incident, IncidentDiagnosis, Machine, Monitor, Range, Service } from '../api/types'
 import { HeartbeatBar, LatencyChart } from '../components/charts'
-import { useFeedback } from '../components/feedback'
+import { useCopy, useFeedback } from '../components/feedback'
 import { useAttention } from '../components/Shell'
 import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
@@ -123,7 +123,6 @@ export function useMonitorActions(m: Monitor) {
 export function MonitorDetail({ id }: { id: number }) {
   const { t, fmt } = useI18n()
   const { isAdmin, can } = useSession()
-  const { toast } = useFeedback()
   const mon = useQuery<Monitor>(`/monitors/${id}`)
   const all = useQuery<Monitor[]>('/monitors')
   const services = useQuery<Service[]>('/services')
@@ -172,10 +171,7 @@ export function MonitorDetail({ id }: { id: number }) {
     m.certExpiresAt && (m.type === 'http' || m.type === 'tls') ? Math.max(0, Math.round((new Date(m.certExpiresAt).getTime() - Date.now()) / 86400000)) : null
   const domainDays = m.domainExpiresAt && m.type === 'domain' ? Math.max(0, Math.floor((new Date(m.domainExpiresAt).getTime() - Date.now()) / 86400000)) : null
   const lastSignal = (beats.data ?? []).filter((b) => b.status === 'up').reduce<number | null>((a, b) => Math.max(a ?? 0, new Date(b.t).getTime()), null)
-  const copy = async (text: string) => {
-    await navigator.clipboard?.writeText(text)
-    toast({ text: t('action.copied') })
-  }
+  const copy = useCopy()
   const note = (() => {
     switch (m.status) {
       case 'maintenance':

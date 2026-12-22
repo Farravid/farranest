@@ -312,7 +312,7 @@ without an account, so its port is treated as reachable by anyone
   - `jobs.run`;
   - `tasks.apply`, `tasks.inspect`;
   - `restic.snapshots`, `restic.stats`, `restic.ls`, `restic.check`,
-    `restic.restore` (only with `tasks.enabled`).
+    `restic.restore`, `restic.init` (only with `tasks.enabled`).
 
   The agent rejects any other name. Without `tasks.enabled` it runs no
   program chosen by the hub: only `journalctl` and

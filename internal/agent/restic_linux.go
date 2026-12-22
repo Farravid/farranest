@@ -53,6 +53,27 @@ func failureError(kind string, stderr, stdout []byte) error {
 	return fmt.Errorf("%s failed: %s", kind, t)
 }
 
+// exitStatus is how the main process of a failed unit exited, or -1 when it
+// didn't: ExecMainStatus of a killed process is the signal number, which
+// would read as an exit status.
+func exitStatus(unit dbus.BusObject) int {
+	const cldExited = 1
+	code, err := unit.GetProperty(sd + ".Service.ExecMainCode")
+	if err != nil {
+		return -1
+	}
+	status, err := unit.GetProperty(sd + ".Service.ExecMainStatus")
+	if err != nil {
+		return -1
+	}
+	c, _ := code.Value().(int32)
+	s, ok := status.Value().(int32)
+	if !ok || c != cldExited {
+		return -1
+	}
+	return int(s)
+}
+
 // sweepTransient resets the failed transient units a previous agent run left
 // behind (killed or restarted before it could read and reset them).
 func sweepTransient(ctx context.Context, log *slog.Logger) {
@@ -138,7 +159,7 @@ func runTransient(ctx context.Context, r resticRun) (bool, error) {
 		case "failed":
 			stderr, _ := os.ReadFile(r.Err)
 			stdout, _ := os.ReadFile(r.Out)
-			err := failureError(kind, stderr, stdout)
+			err := &unitError{Err: failureError(kind, stderr, stdout), Exit: exitStatus(conn.Object(sd, p))}
 			// Stderr goes to a file, not the journal, so the journal only says
 			// «status=1/FAILURE»; log the cause where the agent's logs are read.
 			slog.Warn("unidad transitoria fallida", "unit", name, "error", err.Error())

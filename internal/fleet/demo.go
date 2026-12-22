@@ -32,7 +32,7 @@ func (f *Fleet) PutDemoMachine(ctx context.Context, d DemoMachine) (int64, error
 		m.status = "pending"
 	}
 	if m.os == "linux" {
-		m.features = []string{agentproto.FeatureTaskTriggers}
+		m.features = []string{agentproto.FeatureTaskTriggers, agentproto.FeatureResticInit}
 	}
 	if err := f.create(ctx, m); err != nil {
 		return 0, err

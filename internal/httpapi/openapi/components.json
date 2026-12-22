@@ -7459,6 +7459,47 @@
       "restores"
     ]
   },
+  "InitRepoInput": {
+    "type": "object",
+    "properties": {
+      "passwordSaved": {
+        "type": "boolean",
+        "description": "Must be true: the person confirms the password is kept outside the machine"
+      },
+      "machineId": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string",
+        "description": "rclone:<remote>:<path>, sftp:<user>@<host>:/<path> or an absolute path"
+      },
+      "passwordFile": {
+        "type": "string",
+        "description": "Path of the file with the password, on the machine"
+      },
+      "options": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "rclone.connections=1..8"
+        }
+      },
+      "lock": {
+        "type": "string",
+        "description": "File under /run/lock that is locked while restic uses the repository"
+      }
+    },
+    "required": [
+      "passwordSaved",
+      "machineId",
+      "name",
+      "url",
+      "passwordFile"
+    ]
+  },
   "RepoInput": {
     "type": "object",
     "properties": {

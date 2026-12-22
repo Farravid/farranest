@@ -574,7 +574,7 @@ confirming, because its services stop before the silence makes it off.
 - **Closed commands.** The hub can only ask for `containers.{start,stop,
   restart,logs,stats}`, `units.{status,logs,restart}`, `compose.{read,write,
   restore,forget,up,snapshot,snapshot.restore,snapshot.forget}`, `jobs.run`,
-  `tasks.{apply,inspect}` and `restic.{snapshots,stats,ls,check,restore}`.
+  `tasks.{apply,inspect}` and `restic.{snapshots,stats,ls,check,restore,init}`.
   There is no command to run an arbitrary program; the agent has no such code,
   and a test checks that `shell.exec`, `containers.exec` and similar are
   refused.
@@ -1054,6 +1054,18 @@ a transient unit with root's cache and rclone config; read-only operations use
 `--no-lock`. Restores always go to a new folder under `/var/restores`, never
 over the originals. The hub caches the last reading and refreshes it daily,
 never between 02:00 and 07:00.
+
+`restic.init` creates a repository only when `restic cat config` exits with 10
+(no repository). 0 or 12 (another password) mean there is one, and any other
+status creates nothing. It needs restic 0.17: older versions exit with 1 for
+everything, and their `init` writes over a repository that lost its config
+file. rclone before 1.68 reports every failed read as "not found", which gives a
+false 10; restic's `init` covers it, because it lists the keys first and stops
+if there are any or if the list fails. The hub adds the repository only after
+the agent has created it and opened it again. It refuses a URL it already has
+(on that machine, or from any machine over SFTP) before asking the agent. If the
+agent disconnects or times out, the error and the audit say that the repository
+may have been created.
 
 A backup can be defined by a **plan** (`agentproto.BackupPlan`: what to copy
 and exclude, SQLite databases in use, files that must be present, repository

@@ -87,7 +87,7 @@ func main() {
 		return
 	case "restic":
 		// Read a restic repository as Farranest does, without a hub: farranest-agent
-		// restic snapshots|stats|ls|check|restore ARGS.json (a ResticArgs).
+		// restic snapshots|stats|ls|check|restore|init ARGS.json (a ResticArgs).
 		if err := resticCmd(*cfgPath, fs.Args()); err != nil {
 			fmt.Fprintln(os.Stderr, "farranest-agent:", err)
 			os.Exit(1)
@@ -172,7 +172,7 @@ func tasksCmd(cfgPath string, args []string) error {
 
 func resticCmd(cfgPath string, args []string) error {
 	if len(args) != 2 {
-		return fmt.Errorf("uso: farranest-agent restic snapshots|stats|ls|check|restore ARGS.json")
+		return fmt.Errorf("uso: farranest-agent restic snapshots|stats|ls|check|restore|init ARGS.json")
 	}
 	cfg, err := agent.LoadConfig(cfgPath)
 	if err != nil {
