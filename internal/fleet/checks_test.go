@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/farravid/farranest/internal/agent"
 	"github.com/farravid/farranest/internal/agentproto"
@@ -316,7 +317,8 @@ func TestLastMachineIDSearch(t *testing.T) {
 	cfg := map[string]any{"checkFrom": 70}
 	named := map[string]func(*Fleet){
 		"monitor": func(f *Fleet) {
-			f.DB.Exec(`INSERT INTO monitors(config,created_at,deleted_at) VALUES('{"checkFrom":70}',1,1)`)
+			// Deleted now: the engine purges the old ones as it starts.
+			f.DB.Exec(`INSERT INTO monitors(config,created_at,deleted_at) VALUES('{"checkFrom":70}',1,?)`, time.Now().UnixMilli())
 		},
 		"monitor undo": func(f *Fleet) {
 			f.Audit.Record(ctx, "admin", "monitor.delete", "", "", audit.NewUndo("monitor.restore", map[string]any{"config": cfg}))
