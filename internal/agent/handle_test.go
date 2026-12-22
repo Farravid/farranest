@@ -154,7 +154,8 @@ func TestCommandsSetIsClosed(t *testing.T) {
 		"compose.read": true, "compose.write": true, "compose.restore": true, "compose.forget": true, "compose.up": true,
 		"compose.snapshot": true, "compose.snapshot.restore": true, "compose.snapshot.forget": true,
 		"jobs.run": true, "tasks.apply": true, "tasks.inspect": true,
-		"restic.snapshots": true, "restic.stats": true, "restic.ls": true, "restic.check": true, "restic.restore": true, "restic.init": true}
+		"restic.snapshots": true, "restic.stats": true, "restic.ls": true, "restic.check": true, "restic.restore": true, "restic.init": true,
+		"checks.run": true}
 	if len(agentproto.Commands) != len(want) {
 		t.Fatalf("command set changed: %v", agentproto.Commands)
 	}

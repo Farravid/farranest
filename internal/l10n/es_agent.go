@@ -2,7 +2,9 @@ package l10n
 
 func init() {
 	register(map[string]string{
-		"%d devices on your network": "%d dispositivos en tu red",
+		"busy: too many checks at once":                                             "ocupada: demasiadas comprobaciones a la vez",
+		"this machine does not allow checks (checks.enabled is false in agent.yml)": "esta máquina no permite comprobaciones (checks.enabled es false en agent.yml)",
+		"%d devices on your network":                                                "%d dispositivos en tu red",
 		"%d hosts answer ping but their MAC was not seen (routed subnet, or no ARP sweep): they cannot be identified.": "%d equipos responden a ping pero no se vio su MAC (subred enrutada, o sin barrido ARP): no se pueden identificar.",
 		"%q: only non-template .service units (adapt @ units by hand)":                                                 "%q: solo unidades .service sin plantilla (las @ hay que adaptarlas a mano)",
 		"%s (the agent needs the permissions from install.sh --smart)":                                                 "%s (el agente necesita los permisos de install.sh --smart)",
