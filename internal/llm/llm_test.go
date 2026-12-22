@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -184,6 +186,61 @@ func TestNewRefuses(t *testing.T) {
 	for _, p := range []string{"", "gemini"} {
 		if _, err := New(Conn{Provider: p, Model: "m"}, http.DefaultClient); !errors.Is(err, ErrUnknownProvider) {
 			t.Fatalf("%q: %v", p, err)
+		}
+	}
+}
+
+// A model that reasons can spend the whole limit before it answers: it is asked
+// again with more room, and starts with it from then on.
+func TestReasoningGetsRoom(t *testing.T) {
+	type reply struct{ thought, call, answer string }
+	for provider, r := range map[string]reply{
+		OpenAI: {
+			thought: `data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}` + "\n\n" + `data: {"choices":[{"delta":{},"finish_reason":"length"}],"usage":{"prompt_tokens":10,"completion_tokens":50}}`,
+			call:    `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"x","arguments":"{\"b"}}]},"finish_reason":"length"}],"usage":{"prompt_tokens":10,"completion_tokens":50}}`,
+			answer:  `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":60}}`,
+		},
+		Anthropic: {
+			thought: `data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}` + "\n\n" + `data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":50}}`,
+			call: `data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}` + "\n\n" + `data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"a","name":"x"}}` +
+				"\n\n" + `data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":50}}`,
+			answer: `data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}` + "\n\n" + `data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"ok"}}` +
+				"\n\n" + `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":60}}`,
+		},
+	} {
+		serve := func(replies ...string) (Provider, *[]float64) {
+			limits := &[]float64{}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				var body map[string]any
+				json.NewDecoder(req.Body).Decode(&body)
+				*limits = append(*limits, body["max_tokens"].(float64))
+				io.WriteString(w, replies[min(len(*limits), len(replies))-1]+"\n\n")
+			}))
+			t.Cleanup(srv.Close)
+			return mustNew(t, Conn{Provider: provider, BaseURL: srv.URL, Model: "m"}), limits
+		}
+		ask := func(p Provider, max int) (string, Usage, error) {
+			return Complete(context.Background(), p, "s", "u", max)
+		}
+		for name, first := range map[string]string{"thought": r.thought, "half a tool call": r.call} {
+			p, limits := serve(first, r.answer)
+			out, u, err := ask(p, 50)
+			if err != nil || out != "ok" || u != (Usage{20, 110}) {
+				t.Errorf("%s, %s: %q %+v %v", provider, name, out, u, err)
+			}
+			ask(p, 50)
+			if !slices.Equal(*limits, []float64{50, 4050, 4050}) {
+				t.Errorf("%s, %s: limits %v", provider, name, *limits)
+			}
+		}
+		// Never an endless retry, and a limit with room is asked once.
+		p, limits := serve(r.thought)
+		if _, _, err := ask(p, 50); !errors.Is(err, errOnlyReasoned) || len(*limits) != 2 {
+			t.Errorf("%s: %v after %v", provider, err, *limits)
+		}
+		p, limits = serve(r.thought)
+		if _, _, err := ask(p, 16000); !errors.Is(err, errOnlyReasoned) || len(*limits) != 1 {
+			t.Errorf("%s, large limit: %v after %v", provider, err, *limits)
 		}
 	}
 }
