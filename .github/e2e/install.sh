@@ -84,7 +84,13 @@ echo "scanner connected"
 local_id=$(curl -fsS -b "$JAR" "$API/machines" | jq -r '.[] | select(.local) | .id')
 curl -fsS -b "$JAR" -H "X-Farranest-CSRF: $csrf" -H 'Content-Type: application/json' \
   -d '{"what":"builder"}' "$API/machines/$local_id/docker/prune" >/dev/null
-mon=$(curl -fsS -b "$JAR" "$API/monitors" | jq -r '.[] | select(.type == "proxies") | .id')
+# all=1: the self-check is a system monitor, which the plain list leaves out.
+mon=$(curl -fsS -b "$JAR" "$API/monitors?all=1" | jq -r '.[] | select(.type == "proxies") | .id')
+if [ -z "$mon" ]; then
+  echo "no Docker proxy self-check monitor (type proxies) in GET /monitors?all=1" >&2
+  $COMPOSE logs farranest | tail -50 >&2
+  exit 1
+fi
 hb=$(curl -fsS -b "$JAR" -H "X-Farranest-CSRF: $csrf" -X POST "$API/monitors/$mon/check")
 if [ "$(printf "%s\n" "$hb" | jq -r .status)" != up ]; then
   echo "Docker proxy self-check: $hb" >&2
