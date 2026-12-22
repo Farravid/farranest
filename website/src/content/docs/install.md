@@ -120,7 +120,7 @@ cosign verify-blob --bundle checksums.txt.sigstore.json \
 
 An agent that arrives without a token waits as *pending* with its fingerprint. Approve it only if the fingerprint matches what `sudo -u farranest-agent farranest-agent fingerprint` prints on that machine.
 
-If the agent uses the name of a machine you already approved, the approval says so. That is expected when you have just reinstalled that machine's agent, because it has a new key; otherwise reject it. At most 20 machines wait at once. When there is no room, a new agent takes the place of one that has not tried to connect for 10 minutes; a sign-up token always works.
+If the agent uses the name of a machine you already approved, the approval says so. That is expected when you have just reinstalled that machine's agent, because it has a new key; otherwise reject it. At most 20 machines wait at once. When there is no room, a new agent takes the place of one that has not tried to connect for 10 minutes; a sign-up token always works. The Machines page warns when the list is full: reject the ones you do not recognize, or add your machine with a token from *Add machine*, which skips the list.
 
 When you remove a machine in Farranest, its agent is refused from then on and does not come back as pending. To add the same machine again, give its agent a new sign-up token. The hub's own host, connected through the local socket, is the exception: it is never refused, so removing it does not lock it out and it is added again when its agent reconnects.
 

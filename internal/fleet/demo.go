@@ -55,7 +55,7 @@ func (f *Fleet) PutDemoMachine(ctx context.Context, d DemoMachine) (int64, error
 	case "pending":
 		f.Review.NeedsApproval(ctx, "machine", m.id, fmt.Sprintf("Trust %s?", m.name),
 			trustSummary(d.OSVersion, d.Arch, d.Fingerprint, sameName),
-			review.NewAction("machine", map[string]int64{"machineId": m.id}))
+			review.NewAction("machine", map[string]any{"machineId": m.id, "fingerprint": m.fingerprint}))
 	}
 	return m.id, nil
 }

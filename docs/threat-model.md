@@ -329,6 +329,16 @@ without an account, so its port is treated as reachable by anyone
   without an agent, which no other machine claims, and hide that it has
   stopped. The audit log shows it, and choosing *Must always run* in that
   guest's menu ends it.
+- **An agent is not trusted with the hub**, before or after its approval. The
+  approval carries the fingerprint the person saw, so it can't fall on another
+  machine that took the same id. Everything a report brings has a limit per
+  report, one machine has one connection, and above 10 messages per second the
+  hub stops reading from it (`ARCHITECTURE.md`, *Hub ↔ agent channel*).
+  **Remaining risk**: an approved agent can report addresses that are not its
+  own. While the other machine is on, or was within the last 10 minutes, the
+  address stays contested, the audit log records it and no alert depends on the
+  claimer. After that, the hub can't tell it from DHCP reusing the address, and
+  the claimer could be shown as the machine behind it.
 - **Local socket**: on the Farranest host the agent pairs through
   `/run/farranest/agent.sock` without a token. Trust comes from the file system:
   folder `2770` owned by 65532 (Farranest) and group `farranest-agent`. Whoever can open

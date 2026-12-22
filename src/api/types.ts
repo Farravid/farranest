@@ -569,6 +569,8 @@ export interface Machine {
   fingerprint: string
   /** A pending machine calls itself like this approved one. */
   sameNameAs?: string
+  /** Lists its agent reports longer than Farranest keeps. */
+  truncated?: ('containers' | 'units' | 'jobs' | 'disks')[]
   cpu: { pct: number | null; load1: number | null; cores: number; tempC: number | null }
   mem: { usedBytes: number; totalBytes: number; pct: number | null }
   swap: { usedBytes: number; totalBytes: number; pct: number | null }

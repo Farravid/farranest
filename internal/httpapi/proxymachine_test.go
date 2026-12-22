@@ -88,4 +88,17 @@ git.home.arpa {
 	if _, mons = serviceMonitors(c, "LLM"); !slices.Equal(mons["http"].ParentIDs, []int64{machineMon()}) {
 		t.Fatalf("an old check gets the parent: %+v", mons["http"])
 	}
+
+	// Two machines that are on report the address: the check stops depending
+	// on orion, or switching it off would silence what the other one serves.
+	for _, name := range []string{"altair", "vega"} {
+		if _, err := c.srv.Fleet.PutDemoMachine(ctx, fleet.DemoMachine{Name: name, OS: "linux", Approval: "approved", Power: "always", LastSeen: time.Now(),
+			Addrs: []agentproto.Addr{{Iface: "eth0", CIDR: "192.168.1.30/24"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pass()
+	if _, mons = serviceMonitors(c, "LLM"); len(mons["http"].ParentIDs) != 0 {
+		t.Fatalf("the check of a disputed address still depends on %v", mons["http"].ParentIDs)
+	}
 }

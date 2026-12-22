@@ -615,18 +615,39 @@ confirming, because its services stop before the silence makes it off.
   machine stays pending with its fingerprint until a person approves. A known
   agent that shows up with another key is a new pending machine, not a
   replacement; its approval warns when it uses the name or hostname of an
-  approved machine. At most 20 wait at once, and one that has not tried again
-  for 10 minutes gives up its place (`internal/fleet/limits.go`).
-- **What an agent can make the hub store is limited**, also for an approved
-  one: inventory texts keep 64 printable characters, each list in a report 1000
-  entries, and each machine 2000 monitors created on its own (the audit log
-  says when it gets there). Reports above 10 messages per second per machine
-  wait; answers to the hub and log streams don't count.
-- **Addresses.** An IP or MAC that a machine starts reporting while another
-  approved one holds it (connected, or seen in the last 10 minutes) is stored as
-  contested: the map does not merge a scanned device by it and routes don't
-  depend on that machine. It clears once the other machine stops holding it.
-  An address nobody else reports is taken at face value.
+  approved machine. The decision carries the fingerprint the person saw and is
+  refused with 409 if the machine has another one by then: SQLite gives a freed
+  id to the next machine. At most 20 wait at once, and one that has not tried
+  again for 10 minutes gives up its place, along with its approval
+  (`internal/fleet/limits.go`). The Machines page says when the list is full.
+- **What one report can bring is limited**, also from an approved agent.
+  Inventory texts keep 64 visible characters, 128 addresses and 32 features. In
+  the other reports (`internal/fleet/clamp.go`) names keep 300 bytes and longer
+  texts 4096, without control or text direction characters; maps keep 256
+  entries and lists 1000, except disks (256), GPUs (64), runs of a job (500),
+  pending packages and egress flows (10,000 each), SMART counters (64) and
+  errors (100). A machine gets at most 2000 monitors on its own (the audit log
+  says when it gets there), and a disk one SMART history row per minute. These
+  are limits per report: the rows that history tables gather over time are
+  bounded by the message rate and by retention, not by a total.
+- **A cut list proves nothing missing.** When containers, units, jobs or disks
+  reach their limit, the machine page says so, a container or a failed unit
+  that is not in the list is inconclusive instead of gone or healthy, and the
+  pilot archives nothing for a missing container.
+- **One connection per machine, 10 messages per second.** A new connection
+  closes the previous one, so an agent whose old connection is half closed gets
+  back in. Above the rate (after a burst of 100) the hub waits before reading
+  the next message, so what waits stays with the agent and not in the hub's
+  memory. Answers to the hub and log streams don't count.
+- **Addresses.** A machine holds its IPs and MACs until it has been silent for
+  10 minutes, also after it says goodbye. Another approved machine that reports
+  one of them meanwhile has it stored as contested: the map does not merge a
+  scanned device by it and routes don't depend on that machine. Every dispute
+  goes to the audit log, once per address. If two machines that are on end up
+  holding the same address, neither becomes the parent of what the proxy sends
+  there, and a parent set automatically is removed. After those 10 minutes a
+  claim can't be told apart from DHCP giving the address away, and an address
+  nobody else reports is taken at face value.
 - **Each connection**: ephemeral X25519 signed by both ed25519 keys, HKDF-SHA256
   session keys, ChaCha20-Poly1305 frames with a strict counter (a replayed,
   reordered or altered frame ends the session). Encrypted even behind TLS so an

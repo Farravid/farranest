@@ -294,7 +294,9 @@ export function WaitingForYou() {
     } catch (e) {
       if ((e as ApiError).status === 409) {
         invalidate('/review')
-        toast({ text: t('review.alreadyDecided', { name: r.title }) })
+        const changed = (e as ApiError).code === 'machine_changed'
+        if (changed) invalidate('/machines')
+        toast(changed ? { text: t('machines.changed', { name: r.title }), tone: 'error' } : { text: t('review.alreadyDecided', { name: r.title }) })
       } else toast({ text: t('error.generic.title'), tone: 'error' })
     } finally {
       setBusy(false)

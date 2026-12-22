@@ -243,3 +243,47 @@ func TestKeyCannotUndoMachineAdded(t *testing.T) {
 		t.Fatalf("a person undoes: %d %v", resp.StatusCode, out)
 	}
 }
+
+// The person decides on the fingerprint they saw. Another machine may have
+// taken the id since.
+func TestMachineDecisionNeedsTheFingerprint(t *testing.T) {
+	c, _, _ := newFleetServer(t)
+	c.setup()
+	ctx := context.Background()
+	add := func(name string) string {
+		id, err := c.srv.Fleet.PutDemoMachine(ctx, fleet.DemoMachine{Name: name, OS: "linux", Approval: "pending", Power: "always", Fingerprint: name + "-fp"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "/api/v1/machines/" + strconv.FormatInt(id, 10)
+	}
+	for verb, state := range map[string]string{"approve": "approved", "reject": "rejected"} {
+		m := add(verb)
+		if r, out := c.do("POST", m+"/"+verb, nil, true); r.StatusCode != 400 {
+			t.Fatalf("%s without a body: %d %v", verb, r.StatusCode, out)
+		}
+		if r, out := c.do("POST", m+"/"+verb, map[string]string{}, true); r.StatusCode != 400 || out["error"] != "missing_fingerprint" {
+			t.Fatalf("%s without a fingerprint: %d %v", verb, r.StatusCode, out)
+		}
+		if r, out := c.do("POST", m+"/"+verb, map[string]string{"fingerprint": "other"}, true); r.StatusCode != 409 || out["error"] != "machine_changed" {
+			t.Fatalf("%s of another fingerprint: %d %v", verb, r.StatusCode, out)
+		}
+		if r, out := c.do("POST", m+"/"+verb, map[string]string{"fingerprint": verb + "-fp"}, true); r.StatusCode != 200 {
+			t.Fatalf("%s: %d %v", verb, r.StatusCode, out)
+		}
+		var got string
+		c.srv.Store.DB.QueryRow(`SELECT approval FROM machines WHERE name=?`, verb).Scan(&got)
+		if got != state {
+			t.Fatalf("%s left it %q", verb, got)
+		}
+	}
+
+	// The same from the review list.
+	add("nas")
+	var rid int64
+	c.srv.Store.DB.QueryRow(`SELECT id FROM review_items WHERE resource='machine' AND state='open'`).Scan(&rid)
+	c.srv.Store.DB.Exec(`UPDATE review_items SET undo=replace(undo,'nas-fp','gone-fp') WHERE id=?`, rid)
+	if r, out := c.do("POST", "/api/v1/review/"+strconv.FormatInt(rid, 10)+"/approve", nil, true); r.StatusCode != 409 || out["error"] != "machine_changed" {
+		t.Fatalf("review approval of a machine that changed: %d %v", r.StatusCode, out)
+	}
+}
