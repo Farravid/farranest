@@ -141,7 +141,11 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   limited). It is optional so that updating breaks no one's sign-in, and the
   page warns while the header is on without it. A stored secret that no longer
   opens refuses the header instead of counting as unset. Residual: whoever can
-  read the proxy's configuration has the secret.
+  read the proxy's configuration has the secret, and that includes Caddy's admin
+  API and Traefik's insecure API, which local processes reach by default or by
+  a common setting; the install guide says how to close them. The proxy must
+  also replace the visitor's user header on every route: the secret vouches
+  for the proxy, not for the user.
 - **External accounts have no password**: an OIDC or header account cannot
   set one (`external_account`), so removing it from the IdP removes access.
 

@@ -184,7 +184,7 @@ With a proxy secret, the header only signs in requests that also carry the secre
 
 1. Generate it: `openssl rand -hex 32`. Farranest asks for at least 32 characters, without spaces.
 2. Make the proxy send it on every request to Farranest, as below, and reload the proxy. Until you do step 3, Farranest ignores it.
-3. Paste it in *Proxy secret* and save. From then on, requests without it are not signed in by the header. If you get it wrong, sign in with the admin account and its password; Farranest's log says when the proxy's secret is missing or wrong.
+3. Paste it in *Proxy secret* and save. From then on, requests without it are not signed in by the header. Pages already open keep receiving live events until they reconnect. If you signed in through the header yourself, Farranest refuses a secret that your proxy is not sending yet. If you get it wrong, sign in with an account that has a password, such as the admin you created during setup; Farranest's log says when the proxy's secret is missing or wrong.
 
 The secret is as good as a password to every account that signs in through the header: keep the proxy's configuration readable only by its administrator. Farranest stores it encrypted and never shows it again.
 
@@ -196,6 +196,16 @@ Caddy, with `header_up` in the site's `reverse_proxy`:
     }
 ```
 
+Caddy's admin API, on `localhost:2019` by default, shows its whole configuration, secret included, to any program on the same host or in the same container. If Caddy runs on the host, move the API to a socket only Caddy can open, in the global options at the top of the Caddyfile:
+
+```
+{
+    admin "unix//var/lib/caddy/admin.sock|0600"
+}
+```
+
+Restart Caddy instead of reloading it that first time, because the reload looks for the API at its new address. The folder must be one Caddy can write to; `/var/lib/caddy` is the one its Linux packages use. Then run `chown root:caddy /etc/caddy/Caddyfile && chmod 640 /etc/caddy/Caddyfile`, because the packages leave that file readable by everyone.
+
 Traefik, with a middleware in a [file provider](https://doc.traefik.io/traefik/providers/file/) file rather than in a label, because anyone who can list containers can read their labels:
 
 ```yaml
@@ -206,6 +216,8 @@ http:
         customRequestHeaders:
           X-Farranest-Proxy-Secret: "your-secret"
 ```
+
+Traefik's API shows this value to whoever can reach it, so do not use `api.insecure`: serve the API through a router with a sign-in, as Traefik's documentation describes. Restrict the file too, for example with `chmod 600`.
 
 Then add it to Farranest's router, after your sign-in middleware if it has one:
 
@@ -226,7 +238,9 @@ location /api/v1/events {
 }
 ```
 
-The event stream needs a signed-in user too: if your sign-in service adds lines to `location /` (`auth_request` and the user header), repeat them in `/api/v1/events`.
+If your sign-in service adds lines to `location /` (`auth_request` and the user header), you must repeat them in `/api/v1/events`. Without them nginx passes on whatever user header the visitor sends, now with the right secret next to it, and anyone who reaches the proxy could read the events as another user.
+
+With any proxy, check that every route to Farranest replaces or removes the user header the visitor sends. The secret proves that a request came through the proxy, not that the proxy checked the user.
 
 ## Update Farranest
 

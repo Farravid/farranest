@@ -146,3 +146,16 @@ func TestResealLegacyProxmoxSecret(t *testing.T) {
 		t.Fatal("the proxmox secret opens in another field")
 	}
 }
+
+// Every sealed setting is in the reseal list: one left out would stop opening
+// after a key change.
+func TestSealedCoversProxySecret(t *testing.T) {
+	a := Defaults("")
+	a.Auth.Proxy.Secret = "sealed"
+	for _, r := range sealed(&a) {
+		if r.field == FieldAuthProxySecret && *r.v == "sealed" {
+			return
+		}
+	}
+	t.Fatal("the proxy secret is not resealed on a key change")
+}

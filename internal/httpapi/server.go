@@ -308,10 +308,14 @@ func (s *Server) proxySecretOK(r *http.Request, p settings.Proxy) bool {
 	if want != "" && subtle.ConstantTimeCompare(w[:], g[:]) == 1 {
 		return true
 	}
+	msg := "trusted header refused: the request does not carry the proxy secret set in Settings"
+	if want == "" {
+		msg = "trusted header refused: the saved proxy secret does not open with this secret key; enter it again in Settings"
+	}
 	// Every request of a page fails at once: one line a minute is enough.
 	now := time.Now().Unix()
 	if last := s.proxyWarned.Load(); now-last >= 60 && s.proxyWarned.CompareAndSwap(last, now) {
-		s.Log.Warn("trusted header refused: the request does not carry the proxy secret set in Settings", "header", settings.ProxySecretHeader, "ip", p.TrustedIP)
+		s.Log.Warn(msg, "header", settings.ProxySecretHeader, "ip", p.TrustedIP)
 	}
 	return false
 }

@@ -81,10 +81,54 @@ func TestProxyHeaderNeedsSharedSecret(t *testing.T) {
 		t.Fatal("an empty secret did not remove it")
 	}
 
-	for _, bad := range []string{"short", strings.Repeat("a", 31), strings.Repeat("a b", 20), strings.Repeat("ж", 32)} {
+	for _, bad := range []string{" ", "\n", "short", strings.Repeat("a", 31), strings.Repeat("a b", 20), strings.Repeat("ж", 32)} {
 		if code, out := c.saveProxy(map[string]any{"secret": bad}); code != 400 || out["error"] != "invalid_proxy_secret" {
 			t.Errorf("secret %q: %d %v", bad, code, out)
 		}
+	}
+}
+
+// An admin signed in by the header cannot save a secret their proxy does not
+// send: the next request would leave them out.
+func TestProxySecretKeepsHeaderAdminIn(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	c.saveProxy(nil)
+	if _, err := c.srv.Auth.CreateUser(context.Background(), "guest", "", "admin", nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if !c.viaProxy() {
+		t.Fatal("the header does not sign in")
+	}
+	save := func(sent string) (int, string) {
+		body, _ := json.Marshal(map[string]any{"proxy": map[string]any{"enabled": true, "header": "Remote-User", "trustedIp": "127.0.0.1", "secret": proxySecret}})
+		req, _ := http.NewRequest("PUT", c.base+"/api/v1/settings/auth", bytes.NewReader(body))
+		req.Header.Set("Remote-User", "guest")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Farranest-CSRF", c.srv.Auth.ProxyCSRF("guest"))
+		if sent != "" {
+			req.Header.Set(settings.ProxySecretHeader, sent)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		json.NewDecoder(resp.Body).Decode(&out)
+		code, _ := out["error"].(string)
+		return resp.StatusCode, code
+	}
+	for _, sent := range []string{"", proxySecret + "x"} {
+		if code, e := save(sent); code != 400 || e != "proxy_secret_not_sent" {
+			t.Fatalf("proxy sends %q: %d %s", sent, code, e)
+		}
+	}
+	if !c.viaProxy() {
+		t.Fatal("a refused save still set the secret")
+	}
+	if code, e := save(proxySecret); code != 200 || !c.viaProxy(proxySecret) {
+		t.Fatalf("proxy sends the new secret: %d %s", code, e)
 	}
 }
 
@@ -114,6 +158,7 @@ func TestProxySecretNeverLeaves(t *testing.T) {
 	_, refused := c.saveProxy(map[string]any{"secret": proxySecret + " x"})
 	c.saveProxy(nil) // its undo copy holds the secret
 	c.viaProxy(proxySecret + "x")
+	c.viaProxy(proxySecret + "x") // not logged again within the minute
 	if n := strings.Count(log.String(), "trusted header refused"); n != 1 {
 		t.Fatalf("%d log lines for a wrong secret, want 1: %s", n, log.String())
 	}

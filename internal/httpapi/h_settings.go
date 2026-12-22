@@ -61,12 +61,9 @@ func proxyOnSameHost(ip string) bool {
 	return p.IsLoopback() || gw != nil && gw.Equal(p)
 }
 
-// validProxySecret accepts "" (no secret) or a value that survives an HTTP
-// header and that a local process cannot guess: nothing limits its attempts.
+// validProxySecret accepts a value that survives an HTTP header and that a
+// local process cannot guess: nothing limits its attempts.
 func validProxySecret(v string) bool {
-	if v == "" {
-		return true
-	}
 	return len(v) >= 32 && !strings.ContainsFunc(v, func(r rune) bool { return r <= ' ' || r > '~' })
 }
 
@@ -232,12 +229,20 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 				if in.Proxy.Enabled && (net.ParseIP(in.Proxy.TrustedIP) == nil || in.Proxy.Header == "") {
 					return bad("invalid_proxy", "The trusted header needs the proxy's exact IP and the header name")
 				}
-				if v := in.Proxy.Secret; v != nil && !validProxySecret(strings.TrimSpace(*v)) {
+				// Only an exact "" removes the secret: a blank line from a script
+				// must not.
+				if v := in.Proxy.Secret; v != nil && *v != "" && !validProxySecret(strings.TrimSpace(*v)) {
 					return bad("invalid_proxy_secret", "The proxy secret needs at least 32 characters: letters, digits and symbols, without spaces")
 				}
 				a.Auth.Proxy.Enabled, a.Auth.Proxy.Header, a.Auth.Proxy.TrustedIP = in.Proxy.Enabled, in.Proxy.Header, in.Proxy.TrustedIP
 				if err := s.sealInto(settings.FieldAuthProxySecret, &a.Auth.Proxy.Secret, in.Proxy.Secret); err != nil {
 					return err
+				}
+				// Someone signed in by the header would lock themselves out
+				// with a secret their proxy does not send yet.
+				byHeader := c.User != nil && c.SessionID == 0
+				if v := in.Proxy.Secret; byHeader && in.Proxy.Enabled && v != nil && *v != "" && r.Header.Get(settings.ProxySecretHeader) != strings.TrimSpace(*v) {
+					return bad("proxy_secret_not_sent", "Your proxy does not send this secret yet: set it there and reload it before saving it here")
 				}
 			}
 		case "docker":
