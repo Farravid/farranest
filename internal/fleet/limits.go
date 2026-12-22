@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -266,9 +267,16 @@ type addrKey struct {
 	mac string
 }
 
+// keyOf reads the MAC address as the Proxmox links do: in any of its forms.
+// Otherwise an agent could write another machine's with dashes and take it
+// without a dispute.
 func keyOf(a agentproto.Addr) addrKey {
 	p, _ := netip.ParsePrefix(a.CIDR)
-	return addrKey{p.Addr(), strings.ToLower(a.MAC)}
+	mac := strings.ToLower(strings.TrimSpace(a.MAC))
+	if hw, err := net.ParseMAC(mac); err == nil {
+		mac = hw.String()
+	}
+	return addrKey{p.Addr(), mac}
 }
 
 // holdsLocked: m reported not long ago, also when it said goodbye since then
@@ -278,7 +286,8 @@ func (f *Fleet) holdsLocked(m *mstate) bool {
 }
 
 // claimAddrsLocked marks as contested the addresses that m starts reporting
-// while another machine holds them. m keeps those it already held. What it
+// while another machine holds them, the IP and the MAC address each on its own:
+// a cloned VM shares only the second. m keeps those it already held. What it
 // takes or tries to take from another machine is left in m.disputes for the
 // audit log.
 func (f *Fleet) claimAddrsLocked(m *mstate, addrs []agentproto.Addr) []agentproto.Addr {
@@ -293,34 +302,35 @@ func (f *Fleet) claimAddrsLocked(m *mstate, addrs []agentproto.Addr) []agentprot
 		}
 		ow := owner{o.name, f.holdsLocked(o)}
 		for _, a := range o.addrs {
-			if a.Contested {
-				continue
-			}
 			k := keyOf(a)
-			if k.ip.IsValid() && !ips[k.ip].holds {
+			if k.ip.IsValid() && !a.ContestedIP() && !ips[k.ip].holds {
 				ips[k.ip] = ow
 			}
-			if k.mac != "" && !macs[k.mac].holds {
+			if k.mac != "" && !a.ContestedMAC() && !macs[k.mac].holds {
 				macs[k.mac] = ow
 			}
 		}
 	}
-	before := map[addrKey]bool{} // whether it was contested
+	before := map[addrKey]agentproto.Addr{}
 	for _, a := range m.addrs {
-		before[keyOf(a)] = a.Contested
+		before[keyOf(a)] = a
 	}
 	out := make([]agentproto.Addr, len(addrs))
 	for i, a := range addrs {
 		k := keyOf(a)
-		contested, known := before[k]
-		held := known && !contested
-		ow := ips[k.ip]
+		was, known := before[k]
+		ow, byIP := ips[k.ip], true
 		if o := macs[k.mac]; ow.name == "" || (o.holds && !ow.holds) {
-			ow = o
+			ow, byIP = o, false
 		}
-		a.Contested = !held && ow.holds
-		if ow.name != "" && (!known || a.Contested != contested) && len(m.disputeSaid) < maxDisputesSaid {
-			d := fmt.Sprintf("%s (%s)", firstOf(k.ip.IsValid(), k.ip.String(), k.mac), ow.name)
+		ip := ips[k.ip].holds && (!known || was.ContestedIP())
+		mac := macs[k.mac].holds && (!known || was.ContestedMAC())
+		a.Contested, a.ContestedPart = ip || mac, ""
+		if ip != mac {
+			a.ContestedPart = firstOf(ip, "ip", "mac")
+		}
+		if ow.name != "" && (!known || a.Contested != was.Contested) && len(m.disputeSaid) < maxDisputesSaid {
+			d := fmt.Sprintf("%s (%s)", firstOf(byIP, k.ip.String(), k.mac), ow.name)
 			if !m.disputeSaid[d] {
 				if m.disputeSaid == nil {
 					m.disputeSaid = map[string]bool{}
@@ -379,11 +389,11 @@ func (f *Fleet) machineAt(ip netip.Addr) (id int64, disputed bool) {
 			continue
 		}
 		switch isOn := f.holdsLocked(m); {
-		case isOn && m.addrs[i].Contested:
+		case isOn && m.addrs[i].ContestedIP():
 			disputed = true
 		case isOn:
 			on = append(on, mid)
-		case m.addrs[i].Contested:
+		case m.addrs[i].ContestedIP():
 		case off == nil, m.lastSeen.After(off.lastSeen), m.lastSeen.Equal(off.lastSeen) && mid < off.id:
 			off = m
 		}

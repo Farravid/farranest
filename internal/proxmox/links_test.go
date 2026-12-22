@@ -73,6 +73,8 @@ func TestLinks(t *testing.T) {
 		"its card and a contested one":   {[]Guest{g("qemu/100", "web", macWeb, macOther)}, []MachineRef{{ID: 7, Name: "a", MACs: []string{macWeb}, ContestedMACs: []string{macOther}}}, "map[qemu/100:7]", "", nil},
 		"each has one card of the other": {[]Guest{g("qemu/100", "web", macWeb, macOther)}, []MachineRef{{ID: 7, Name: "a", MACs: []string{macWeb}, ContestedMACs: []string{macOther}}, {ID: 8, Name: "b", MACs: []string{macOther}, ContestedMACs: []string{macWeb}}}, "map[]", "7 machines [{qemu/100 web}] b", nil},
 		"linked, and it reports another": {[]Guest{web, games}, []MachineRef{m(7, "a", macWeb), {ID: 8, Name: "b", MACs: []string{macGames}, ContestedMACs: []string{macWeb}}}, "map[qemu/100:7 qemu/101:8]", "7 contested [{qemu/100 web}] b", nil},
+		"other cards, contested":         {[]Guest{web}, []MachineRef{contested(m(7, "web", macOther))}, "map[]", "7 cards [{qemu/100 web}]", nil},
+		"its card, and the other left":   {[]Guest{web}, []MachineRef{contested(m(7, "web", macWeb))}, "map[qemu/100:7]", "", nil},
 		"copies, and one reports later":  {[]Guest{web, copied}, []MachineRef{m(7, "a", macWeb), contested(m(8, "b", macWeb))}, "map[]", "7 mac [{qemu/100 web} {qemu/101 web-copy}]", nil},
 		"bridge with its card's MAC":     {[]Guest{g("qemu/100", "web", macWeb, macOther)}, []MachineRef{m(7, "docker", macWeb, macWeb, macLocal, macOther)}, "map[qemu/100:7]", "", nil},
 		"only a bridge's own MAC":        {[]Guest{web, games}, []MachineRef{m(7, "web", macLocal)}, "map[qemu/100:7]", "", nil},
@@ -492,10 +494,23 @@ func TestAMarkedMachineDoesNotSilenceAnother(t *testing.T) {
 	}
 }
 
+// The only address machines report is one another machine held: it still says
+// that a machine is not the guest with its name.
+func TestContestedCardIsComparedToo(t *testing.T) {
+	_, e, _ := macEnv(t)
+	e.svc.Machines = func() []MachineRef {
+		return []MachineRef{{ID: 7, Name: "web", ContestedMACs: []string{macOther}}}
+	}
+	e.svc.Poll(context.Background())
+	if g := e.svc.View(context.Background()).Guests[0]; g.MachineID != 0 {
+		t.Fatalf("linked by name to %q, whose card is another", g.MachineName)
+	}
+}
+
 // The same through the fleet, which gives an address only to the machine that
 // reported it first: whichever it was, the guest that stopped is a failure.
 func TestAMarkedMachineThatReportedFirstDoesNotSilenceAnother(t *testing.T) {
-	for _, order := range [][]string{{"prod", "old"}, {"old", "prod"}, {"old"}} {
+	for _, order := range [][]string{{"prod", "old"}, {"old", "prod"}, {"old"}, {"games", "old"}} {
 		t.Run(strings.Join(order, " then "), func(t *testing.T) {
 			pve, e, _ := macEnv(t)
 			ctx := context.Background()
@@ -513,7 +528,11 @@ func TestAMarkedMachineThatReportedFirstDoesNotSilenceAnother(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				f.SetAddrs(ctx, id, []agentproto.Addr{{Iface: "eth0", CIDR: fmt.Sprintf("192.0.2.%d/24", 10+i), MAC: macWeb}}, "")
+				a := agentproto.Addr{Iface: "eth0", CIDR: fmt.Sprintf("192.0.2.%d/24", 10+i), MAC: macWeb}
+				if name == "games" { // the IP of the other one, on its own card
+					a.CIDR, a.MAC = "192.0.2.11/24", macGames
+				}
+				f.SetAddrs(ctx, id, []agentproto.Addr{a}, "")
 			}
 			e.svc.Machines = func() (out []MachineRef) {
 				for _, m := range f.Named() {
@@ -526,23 +545,25 @@ func TestAMarkedMachineThatReportedFirstDoesNotSilenceAnother(t *testing.T) {
 			poll := e.poller(t, pve, 30*time.Second)
 			poll("")
 			web := poll(resourcesWith(t, [2]string{`"name":"web","status":"running"`, `"name":"web","status":"stopped"`}))["qemu/100"]
-			want, log := uptime.OutcomeFail, 0
-			if len(order) == 1 { // on its own, the guest does follow it
+			want, log, first := uptime.OutcomeFail, 0, order[0]
+			alone := len(order) == 1 || first == "games"
+			if alone { // no other has its card: the guest does follow it
+				first = "old"
 				want, log = uptime.OutcomeHostOff, 1
 			}
 			if o := e.svc.Observe(web.Config); o.Outcome != want || len(followedLog(t, e)) != log {
 				t.Fatalf("%v (%s), audit %v", o.Outcome, o.Message, followedLog(t, e))
 			}
 			inv := e.svc.View(ctx)
-			if g := inv.Guests[0]; g.MachineName != order[0] {
-				t.Fatalf("linked to %q, and %q reported the address first", g.MachineName, order[0])
+			if g := inv.Guests[0]; g.MachineName != first {
+				t.Fatalf("linked to %q, and %q reported the address first", g.MachineName, first)
 			}
 			// Settings says why the guest doesn't follow the marked one.
 			said := ""
 			for _, a := range inv.Ambiguous {
 				said += a.By + " " + a.MachineName + " " + strings.Join(a.Others, ",")
 			}
-			if want := "contested " + strings.Join(order, " "); len(order) == 2 && said != want || len(order) == 1 && said != "" {
+			if want := "contested " + strings.Join(order, " "); !alone && said != want || alone && said != "" {
 				t.Fatalf("Settings says %q", said)
 			}
 		})

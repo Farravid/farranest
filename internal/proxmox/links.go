@@ -107,7 +107,7 @@ type guestCards struct {
 // A request that runs out of time says its node hangs: the node's other
 // guests wait for the next read, so they do not use up the time of the rest.
 func (s *Service) readMACs(parent context.Context, src Source, nodes []Node, guests []Guest) {
-	if s.Machines == nil || !slices.ContainsFunc(s.Machines(), func(m MachineRef) bool { return len(normMACs(m.MACs)) > 0 }) {
+	if s.Machines == nil || !slices.ContainsFunc(s.Machines(), func(m MachineRef) bool { return len(normMACs(slices.Concat(m.MACs, m.ContestedMACs))) > 0 }) {
 		for i := range guests {
 			guests[i].macsKnown = true
 		}
@@ -191,6 +191,11 @@ func (m MachineRef) fitsName(g Guest) bool {
 		}
 	}
 	return false
+}
+
+// shares: one of the addresses is the guest's.
+func shares(macs []string, g Guest) bool {
+	return slices.ContainsFunc(macs, func(a string) bool { return slices.Contains(g.macs, a) })
 }
 
 // link is the machine that runs in a guest. byMAC: they share a MAC address;
@@ -293,12 +298,12 @@ func (s *Service) links(guests []Guest, saved map[int64]savedLink) (map[string]l
 		return settled, taken
 	}
 	settled, taken := pair(machines, "mac", func(m MachineRef, g Guest) bool {
-		return slices.ContainsFunc(m.MACs, func(a string) bool { return slices.Contains(g.macs, a) }) ||
+		return shares(m.MACs, g) ||
 			!g.macsKnown && saved[m.ID].guest == g.Ref
 	})
 	rest := slices.DeleteFunc(slices.Clone(machines), func(m MachineRef) bool { return settled[m.ID] })
 	named, _ := pair(rest, "name", func(m MachineRef, g Guest) bool {
-		return m.fitsName(g) && taken[g.Ref] == 0 && (len(g.macs) == 0 || !hardwareMAC(m.MACs))
+		return m.fitsName(g) && taken[g.Ref] == 0 && (len(g.macs) == 0 || shares(m.ContestedMACs, g) || !hardwareMAC(slices.Concat(m.MACs, m.ContestedMACs)))
 	})
 	for _, m := range rest {
 		if named[m.ID] {
@@ -317,7 +322,7 @@ func (s *Service) links(guests []Guest, saved map[int64]savedLink) (map[string]l
 	for _, g := range guests {
 		var others []string
 		for _, m := range machines {
-			if slices.ContainsFunc(m.ContestedMACs, func(a string) bool { return slices.Contains(g.macs, a) }) && out[g.Ref].ID != m.ID {
+			if shares(m.ContestedMACs, g) && out[g.Ref].ID != m.ID {
 				others = append(others, m.Name)
 			}
 		}
@@ -374,7 +379,7 @@ func (s *Service) machines() []MachineRef {
 // other one would hide that this one is down.
 func followed(g Guest, from int64, machines []MachineRef) (m MachineRef, marked bool) {
 	for _, c := range machines {
-		if c.Power != "intermittent" && slices.ContainsFunc(c.ContestedMACs, func(a string) bool { return slices.Contains(g.macs, a) }) {
+		if c.Power != "intermittent" && shares(c.ContestedMACs, g) {
 			return MachineRef{}, false
 		}
 		if !slices.ContainsFunc(c.MACs, func(a string) bool {

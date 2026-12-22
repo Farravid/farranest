@@ -140,7 +140,17 @@ type Addr struct {
 	// Contested is set by the hub, whatever the agent says: another machine
 	// already holds this address, so nothing is attributed to this one by it.
 	Contested bool `json:"contested,omitempty"`
+	// ContestedPart, also the hub's: "ip" or "mac" when only that is another
+	// machine's. Empty in a contested address: both, or stored by a hub that
+	// did not tell them apart.
+	ContestedPart string `json:"contestedPart,omitempty"`
 }
+
+// ContestedIP: another machine holds the IP.
+func (a Addr) ContestedIP() bool { return a.Contested && a.ContestedPart != "mac" }
+
+// ContestedMAC: another machine holds the MAC address.
+func (a Addr) ContestedMAC() bool { return a.Contested && a.ContestedPart != "ip" }
 
 type CPU struct {
 	Pct   *float64 `json:"pct"`

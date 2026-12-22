@@ -626,6 +626,110 @@ func TestAddressIsHeldAfterGoodbye(t *testing.T) {
 	}
 }
 
+// A cloned VM has the MAC address of the original and an IP of its own, and two
+// systems with the same IP have a card each. What only one of them reports is
+// its own; what both do, neither's.
+func TestIPAndMACAreDisputedApart(t *testing.T) {
+	ctx := context.Background()
+	parent := func(t *testing.T, f *Fleet, ip string, want int64, wantDisputed bool) {
+		t.Helper()
+		if want != 0 {
+			want = f.ensureMonitor(ctx, want)
+		}
+		if got, disputed := f.MachineMonitorAt(ctx, ip); got != want || disputed != wantDisputed {
+			t.Fatalf("%s: monitor %d, disputed %v; want %d, %v", ip, got, disputed, want, wantDisputed)
+		}
+	}
+	macs := func(f *Fleet, id int64) string {
+		for _, n := range f.Named() {
+			if n.ID == id {
+				return fmt.Sprint(n.MACs, n.ContestedMACs)
+			}
+		}
+		return ""
+	}
+	two := func(t *testing.T, second agentproto.Addr) (f *Fleet, c *clock, nas, other int64) {
+		f, c = newFleet(t)
+		nas = approved(t, f, DemoMachine{Name: "nas", Fingerprint: "a"})
+		helloFrom(f, nas, nasAddr)
+		other = approved(t, f, DemoMachine{Name: "other", Fingerprint: "b"})
+		for range 2 { // the mark stays in the next report
+			helloFrom(f, other, second)
+		}
+		return f, c, nas, other
+	}
+	t.Run("same MAC", func(t *testing.T) {
+		clone := agentproto.Addr{Iface: "eth0", CIDR: otherAddr.CIDR, MAC: nasAddr.MAC}
+		f, c, nas, other := two(t, clone)
+		parent(t, f, "192.0.2.20", other, false)
+		parent(t, f, "192.0.2.10", nas, false)
+		if got := macs(f, other); got != fmt.Sprint([]string(nil), []string{nasAddr.MAC}) {
+			t.Fatalf("the clone identifies its guest with %s", got)
+		}
+		var text string
+		f.DB.QueryRow(`SELECT summary FROM audit WHERE action='machine.addr_dispute'`).Scan(&text)
+		if !strings.Contains(text, nasAddr.MAC+" (nas)") {
+			t.Fatalf("the audit log blames another address: %q", text)
+		}
+		c.add(addrHold)
+		parent(t, f, "192.0.2.20", other, false) // off: its services are off, not down
+	})
+	// The links with Proxmox guests accept a MAC address in any form.
+	for _, mac := range []string{"00-00-5E-00-53-10", "0000.5e00.5310", " 00:00:5e:00:53:10 "} {
+		t.Run("same MAC as "+mac, func(t *testing.T) {
+			f, _, _, other := two(t, agentproto.Addr{Iface: "eth0", CIDR: otherAddr.CIDR, MAC: mac})
+			if got := macs(f, other); got != fmt.Sprint([]string(nil), []string{strings.TrimSpace(mac)}) {
+				t.Fatalf("the claimer identifies its guest with %s", got)
+			}
+			if n := rowCount(t, f, `SELECT count(*) FROM audit WHERE action='machine.addr_dispute'`); n != 1 {
+				t.Fatalf("%d disputes in the audit log, want 1", n)
+			}
+		})
+	}
+	t.Run("same IP", func(t *testing.T) {
+		f, c, nas, other := two(t, agentproto.Addr{Iface: "eth0", CIDR: nasAddr.CIDR, MAC: otherAddr.MAC})
+		if got := macs(f, other); got != fmt.Sprint([]string{otherAddr.MAC}, []string(nil)) {
+			t.Fatalf("MACs %s", got)
+		}
+		parent(t, f, "192.0.2.10", 0, true)
+		c.add(addrHold)
+		parent(t, f, "192.0.2.10", nas, false) // both off: the claimer silences nothing
+		// The card is held by the one that reported it first, though its IP is not.
+		third := approved(t, f, DemoMachine{Name: "third", Fingerprint: "c"})
+		helloFrom(f, nas, nasAddr)
+		helloFrom(f, other, agentproto.Addr{Iface: "eth0", CIDR: nasAddr.CIDR, MAC: otherAddr.MAC})
+		helloFrom(f, third, agentproto.Addr{Iface: "eth0", CIDR: "192.0.2.30/24", MAC: otherAddr.MAC})
+		if got := macs(f, third); got != fmt.Sprint([]string(nil), []string{otherAddr.MAC}) {
+			t.Fatalf("the third machine took the card: %s", got)
+		}
+	})
+	t.Run("both", func(t *testing.T) {
+		f, _, nas, other := two(t, nasAddr)
+		parent(t, f, "192.0.2.10", 0, true)
+		if got := macs(f, other); got != fmt.Sprint([]string(nil), []string{nasAddr.MAC}) {
+			t.Fatalf("MACs %s", got)
+		}
+		// Stored before the two were told apart, and what an agent says of itself.
+		f.mu.Lock()
+		f.ms[other].addrs[0].ContestedPart = ""
+		f.mu.Unlock()
+		said := nasAddr
+		said.ContestedPart = "ip"
+		helloFrom(f, nas, nasAddr)
+		helloFrom(f, other, said)
+		parent(t, f, "192.0.2.10", 0, true)
+		if got := macs(f, other); got != fmt.Sprint([]string(nil), []string{nasAddr.MAC}) {
+			t.Fatalf("MACs %s", got)
+		}
+		// The holder changes its card, or its IP: the claimer has no right to
+		// what stays the same.
+		helloFrom(f, nas, agentproto.Addr{Iface: "eth0", CIDR: nasAddr.CIDR, MAC: otherAddr.MAC}, agentproto.Addr{Iface: "eth0", CIDR: otherAddr.CIDR, MAC: nasAddr.MAC})
+		if got := contestedOf(f, nas); got[0] || got[1] {
+			t.Fatalf("contested %v: the claimer took the holder's address", got)
+		}
+	})
+}
+
 func TestAddressDisputesAreAuditedOnce(t *testing.T) {
 	f, _ := newFleet(t)
 	claimer := approved(t, f, DemoMachine{Name: "claimer", Fingerprint: "a"})
