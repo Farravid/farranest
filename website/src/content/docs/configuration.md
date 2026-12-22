@@ -27,7 +27,7 @@ Every hub variable in the *Hub*, *Docker access*, *Agent and scanner* and `FARRA
 |---|---|---|
 | `FARRANEST_DOCKER_HOST` | `tcp://socket-proxy:2375` | Docker API for reading (also `unix:///path`). |
 | `FARRANEST_DOCKER_OPS_HOST` | `tcp://socket-proxy-ops:2375` | Proxy that allows only start, stop and restart. Set but empty: those actions are unavailable. |
-| `FARRANEST_DOCKER_PRUNE_HOST` | `tcp://socket-proxy-prune:2375` | Proxy that allows only pruning images and build cache. Set but empty: pruning is unavailable. |
+| `FARRANEST_DOCKER_PRUNE_HOST` | `tcp://socket-proxy-prune:2375` | Proxy that allows only pruning images and build cache (its rules are in `deploy/socket-proxy/prune.cfg`). Set but empty: pruning is unavailable. |
 | `FARRANEST_DOCKER_UPDATER_HOST` | `tcp://socket-proxy-updater:2375` | Proxy for in-place updates (compose profile `updater`, off by default). Set but empty: no in-place updates. |
 
 The read proxy also answers `GET /containers/{id}/json`, which includes each container's environment variables, passwords among them. HTTP, TCP and TLS monitors therefore cannot connect to any of these four addresses: such a check fails and says why.

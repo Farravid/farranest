@@ -18,7 +18,7 @@ func init() {
 		"'%s' is now called '%s'":                                  "«%s» ahora se llama «%s»",
 		"'%s' is switched off (%s)":                                "«%s» está apagada (%s)",
 		"'%s' no longer exists (%s)":                               "«%s» ya no existe (%s)",
-		"A Docker proxy denies routes: %s":                         "Un proxy de Docker niega rutas: %s",
+		"A Docker proxy has the wrong permissions: %s":             "Un proxy de Docker tiene permisos incorrectos: %s",
 		"According to its Docker configuration, %s needs: %s. If one of those goes down, Farranest sends a single notice instead of one per service.": "Según su configuración de Docker, %s necesita: %s. Si uno de ellos cae, Farranest manda un solo aviso en vez de uno por cada servicio.",
 		"All respond normally": "Todos responden con normalidad",
 		"Answers %d":           "Responde %d",

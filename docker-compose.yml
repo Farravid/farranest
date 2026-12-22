@@ -146,26 +146,20 @@ services:
     labels:
       farranest.self: "true"
 
-  # Docker prune: only images and build cache. POST=1 here opens
-  # the POSTs of those two sections and nothing else (CONTAINERS, VOLUMES, EXEC…
-  # stay at 0). Volumes are never pruned from Farranest. To remove pruning,
-  # delete this service and FARRANEST_DOCKER_PRUNE_HOST.
+  # Docker prune: only POST /images/prune and POST /build/prune. It runs its
+  # own haproxy config (deploy/socket-proxy/prune.cfg) instead of tecnativa's
+  # variables: IMAGES=1 and BUILD=1 there would also allow pulling, tagging
+  # and building images. Volumes are never pruned from Farranest. To remove
+  # pruning, delete this service and FARRANEST_DOCKER_PRUNE_HOST.
   socket-proxy-prune:
     image: tecnativa/docker-socket-proxy:latest
     restart: unless-stopped
     read_only: true
     tmpfs: [/run, /var/lib/haproxy, /tmp]
-    environment:
-      IMAGES: 1
-      BUILD: 1
-      POST: 1
-      CONTAINERS: 0
-      VOLUMES: 0
-      NETWORKS: 0
-      EXEC: 0
-      LOG_LEVEL: warning
+    command: ["haproxy", "-f", "/etc/farranest/prune.cfg"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./deploy/socket-proxy/prune.cfg:/etc/farranest/prune.cfg:ro
     networks: [docker-api]
     labels:
       farranest.self: "true"

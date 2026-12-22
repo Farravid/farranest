@@ -188,6 +188,8 @@ docker compose up -d
 
 If you build from source, run `git pull` and `docker compose up -d --build` instead.
 
+`git pull` also brings the compose file's changes. If you keep your own copy of `docker-compose.yml`, compare it with the new one. Since 1.0 the `socket-proxy-prune` service runs `deploy/socket-proxy/prune.cfg`, which allows only pruning: copy that file next to your compose file, in the same `deploy/socket-proxy/` folder, before `docker compose up -d`. Without it Docker creates an empty directory in its place and the prune proxy does not start. The *Docker proxy permissions* monitor fails while that proxy still allows more.
+
 The database is migrated on start. Back up the `farranest-data` volume and `secrets/farranest_secret_key.txt` first if you want a way back.
 
 Version 1.0 also reseals every stored secret in a new format that older versions cannot read. To go back to a version before 1.0, restore the copy made before the update, with the same secret key; starting the old version on the migrated database does not work. If you do start it, it makes a new agent identity, and 1.0 then refuses to start with a message that says so. Restore the copy at that point.

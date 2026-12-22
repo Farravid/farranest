@@ -617,7 +617,7 @@ func (e *Engine) message(r *runner, ef Effect) notify.Notification {
 	case "units":
 		down, recovered = "Unit failed: ", "No failed units: "
 	case "proxies":
-		down, recovered = "A Docker proxy denies routes: ", "Docker proxies in order: "
+		down, recovered = "A Docker proxy has the wrong permissions: ", "Docker proxies in order: "
 	case "domain":
 		down, degraded, recovered = "Domain lost: ", "Domain expiring: ", "Domain renewed: "
 	case "pve":
