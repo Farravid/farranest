@@ -153,6 +153,19 @@ services:
 
 Without labels, Farranest uses the compose service name, the project as the group and the image name as the icon. For the web port it takes the first published one of 80, 443, 8080, 8443, 3000, 8000, 8081 and 8888, else the first published port that is not a known non-web port (SSH, mail, DNS, databases and similar). Every container also gets a monitor on its state; one without a web port gets a TCP check instead of an HTTP one.
 
+| Label | What it sets |
+|---|---|
+| `farranest.name` | The name on the card. |
+| `farranest.group` | The group the card appears under on Overview. Several apps can share one. It does not join containers into one app: Farranest takes the app of a container from its compose project, or from the container's name without one. |
+| `farranest.icon` | The icon on the card. |
+| `farranest.url` | The link on the card, and what Farranest checks. |
+| `farranest.check` | What Farranest checks instead of the link. |
+| `farranest.port` | Which published port is the web interface. |
+| `farranest.pilot` | `"off"`: the autopilot leaves the container alone. |
+| `farranest.enable` | `"false"`: Farranest does not add the container to Overview. |
+
+Farranest reads `farranest.name`, `farranest.group` and `farranest.icon` once, when it first detects the container. Changing them later does not change the card: edit the service instead.
+
 `farranest.url` is both the link on the card and what Farranest checks. If a login or an address list in front of the app answers instead of the app, set `farranest.check` to an address Farranest can reach from its container, such as the app's health page (`http://`, `https://`, or `tcp://host:port` for a plain connection), or to `"false"` for no such check: the container's monitor still watches it. Farranest reads it when it adds the service. To change the check of a service that is already there, edit its monitor.
 
 Farranest lists itself as a service too, with the first address it has: its route in your [reverse proxy](../install/#let-farranest-read-your-proxy), the `farranest.url` label of its container, or the public address in *Settings → General*. It has no check, because it could not tell you that it is down itself: use another tool for that. Its helper containers (the socket proxies, the scanner) stay out. To leave Farranest out as well, dismiss it under *Detected*, archive its card, or set `farranest.enable: "false"` on its container; that hides its proxy route as well.

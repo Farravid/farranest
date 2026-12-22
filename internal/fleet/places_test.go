@@ -36,3 +36,15 @@ func TestGroupAppsShortWordStaysApart(t *testing.T) {
 		t.Errorf("a two-letter first word grouped them: %v", got)
 	}
 }
+
+// farranest.group is the card's group: two apps in "Tools" are two apps.
+func TestGroupLabelIsNotTheApp(t *testing.T) {
+	tools := map[string]string{"farranest.group": "Tools"}
+	notes := "notes"
+	if got := appKey(ContainerView{Name: "notes-web", ComposeProject: &notes, Labels: tools}); got != "notes" {
+		t.Errorf("got %q, want its compose project", got)
+	}
+	if got := appKey(ContainerView{Name: "wiki", Labels: tools}); got != "wiki" {
+		t.Errorf("got %q, want its name", got)
+	}
+}

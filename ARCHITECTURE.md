@@ -629,7 +629,9 @@ Rules worth knowing:
   `LinkProxyRoutes` keeps it to one card (its route, its container and a card
   added by hand with one of its addresses, archived or not). Outside Docker,
   the route of `general.publicUrl` is its card.
-- Other labels: `farranest.enable`, `farranest.name`, `farranest.group`,
+- `farranest.group` is the group of the card only. The app of a container
+  (`place.app`) is its compose project, else its name.
+- Other labels: `farranest.enable`, `farranest.name`,
   `farranest.icon`, `farranest.pilot=off` (the autopilot leaves it alone),
   `farranest.self` (Farranest's own containers: never recreated, and only the
   hub is a service), `farranest.update.*` (see

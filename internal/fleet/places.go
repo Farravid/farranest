@@ -78,12 +78,10 @@ func (f *Fleet) MonitorPlaces(views []uptime.View, dockerRefs map[int64]string) 
 	return out
 }
 
-// appKey is the app a container belongs to: the farranest.group label, else its
-// compose project, else its own name.
+// appKey is the app a container belongs to: its compose project, else its own
+// name. farranest.group is not the app: it is the card's group, which many
+// apps share.
 func appKey(c ContainerView) string {
-	if g := strings.TrimSpace(c.Labels["farranest.group"]); g != "" {
-		return g
-	}
 	if c.ComposeProject != nil && *c.ComposeProject != "" {
 		return *c.ComposeProject
 	}
