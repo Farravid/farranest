@@ -110,7 +110,7 @@ func TestJobPeriod(t *testing.T) {
 	}
 	for sch, want := range map[string]time.Duration{"*-*-* 01:35": 24 * time.Hour, "03:00": 24 * time.Hour, "daily": 24 * time.Hour,
 		"Sun *-*-* 05:10": 7 * 24 * time.Hour, "sat 05:40": 7 * 24 * time.Hour, "Sunday 04:30": 7 * 24 * time.Hour,
-		"Mon,Thu 04:00": 0, "*:0/5": 0, "Sunx 04:00": 0} {
+		"Mon,Thu 04:00": 0, "*:0/5": 5 * time.Minute, "every 6h": 6 * time.Hour, "Sunx 04:00": 0} {
 		if p := JobPeriod(agentproto.Job{Schedule: sch, Runs: one}); p != want {
 			t.Errorf("%q: %s, want %s", sch, p, want)
 		}
@@ -287,5 +287,42 @@ func TestPackagesIngest(t *testing.T) {
 	}
 	if _, err := f.MachinePackages(ctx, 999); err == nil {
 		t.Fatal("unknown machine")
+	}
+}
+
+// A timer with uneven gaps is not late while systemd holds its next run; a
+// regular one is, even so.
+func TestJobNotOverdueBeforeItsNextRun(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.Local) // a Sunday
+	at := func(d time.Duration) agentproto.JobRun {
+		s := now.Add(-d)
+		return agentproto.JobRun{ID: s.String(), Start: s.UnixMilli(), End: s.Add(time.Minute).UnixMilli(), Result: "ok"}
+	}
+	day := 24 * time.Hour
+	weekdays := []agentproto.JobRun{at(5*day + 9*time.Hour), at(4*day + 9*time.Hour), at(3*day + 9*time.Hour), at(2*day + 9*time.Hour)}
+	byHand := []agentproto.JobRun{at(10*day + 30*time.Minute), at(10*day + 15*time.Minute), at(10 * day)}
+	stale := []agentproto.JobRun{at(10*day + 6*time.Hour), at(10 * day)}
+	firstRun := []agentproto.JobRun{{ID: "1", Start: now.Add(-4 * time.Hour).UnixMilli(), Result: "running"}}
+	tomorrow := now.Add(15 * time.Hour).UnixMilli()
+	for name, c := range map[string]struct {
+		source, schedule string
+		next             int64
+		runs             []agentproto.JobRun
+		overdue          bool
+	}{
+		"weekdays, on Sunday":           {"systemd", "Mon..Fri *-*-* 03:00:00", tomorrow, weekdays, false},
+		"weekdays, just fired":          {"systemd", "Mon..Fri *-*-* 03:00:00", now.Add(-4 * time.Minute).UnixMilli(), weekdays, false},
+		"weekdays, not reported since":  {"systemd", "Mon..Fri *-*-* 03:00:00", now.Add(-3 * time.Hour).UnixMilli(), weekdays, true},
+		"every 1 h, long first run":     {"farranest", "every 1h", 0, firstRun, false},
+		"monthly, tried by hand":        {"farranest", "*-*-01 03:00:00", now.Add(2 * day).UnixMilli(), byHand, false},
+		"weekdays, its timer is off":    {"systemd", "Mon..Fri *-*-* 03:00:00", 0, weekdays, true},
+		"daily, fires and never starts": {"systemd", "*-*-* 03:00:00", tomorrow, weekdays, true},
+		"every 6 h, only two runs":      {"farranest", "every 6h", 0, stale, true},
+		"not systemd's":                 {"pbs", "mon..fri 03:00", tomorrow, weekdays, true},
+	} {
+		o := JobObservation(agentproto.Job{Kind: "backup", Source: c.source, Schedule: c.schedule, Next: c.next, Runs: c.runs}, now, time.Time{})
+		if (o.Kind == "job_overdue") != c.overdue {
+			t.Errorf("%s: %s %q", name, o.Kind, o.Message)
+		}
 	}
 }

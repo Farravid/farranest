@@ -279,8 +279,8 @@ func eventJob(s string) bool {
 // JobPeriod is how often the job usually runs: what its calendar says when
 // it fires once a day or once a week (runs started by hand don't shorten
 // it), else the median gap between its last starts or, with fewer than three
-// runs, the gap to the next one. Zero when it can't be told, and for a job
-// that runs at boot, when a folder has something or by hand.
+// runs, its interval or the gap to the next one. Zero when it can't be told,
+// and for a job that runs at boot, when a folder has something or by hand.
 func JobPeriod(j agentproto.Job) time.Duration {
 	if eventJob(j.Schedule) {
 		return 0
@@ -305,10 +305,25 @@ func JobPeriod(j agentproto.Job) time.Duration {
 		sort.Slice(gaps, func(a, b int) bool { return gaps[a] < gaps[b] })
 		return time.Duration(gaps[len(gaps)/2]) * time.Millisecond
 	}
+	// A long first run is running, not late.
+	if p := intervalPeriod(j.Schedule); p > 0 && len(starts) > 0 && j.Runs[len(j.Runs)-1].Result != "running" {
+		return p
+	}
 	if n := len(starts); n > 0 && j.Next > starts[n-1] {
 		return time.Duration(j.Next-starts[n-1]) * time.Millisecond
 	}
 	return 0
+}
+
+// waitingItsTurn: systemd holds a next run ahead for a schedule with uneven
+// gaps ("Mon..Fri 03:00", once a month). The timer is alive and has skipped
+// nothing, whatever the usual gap says. A regular schedule is still judged by
+// its period: its timer can fire without the service starting. The grace
+// covers the minutes between a run and the agent's next report, when the
+// hub still has the old next run.
+func waitingItsTurn(j agentproto.Job, now time.Time) bool {
+	return (j.Source == "systemd" || j.Source == "farranest") && j.Next > now.Add(-jobGrace(0)).UnixMilli() &&
+		calendarPeriod(j.Schedule) == 0 && intervalPeriod(j.Schedule) == 0
 }
 
 var (
@@ -411,7 +426,7 @@ func JobObservation(j agentproto.Job, now, upSince time.Time) uptime.Observation
 	period := JobPeriod(j)
 	ago := func(ms int64) string { return uptime.HumanDuration(now.Sub(time.UnixMilli(ms))) }
 
-	if period > 0 && now.Sub(later(time.UnixMilli(last.Start), upSince)) > period+jobGrace(period) {
+	if period > 0 && !waitingItsTurn(j, now) && now.Sub(later(time.UnixMilli(last.Start), upSince)) > period+jobGrace(period) {
 		o.Outcome, o.Kind = uptime.OutcomeFail, "job_overdue"
 		o.Message = fmt.Sprintf("Has not run for %s; it usually runs every %s", ago(last.Start), uptime.HumanDuration(period))
 		if done != nil && done.Result == "failed" {
