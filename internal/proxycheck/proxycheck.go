@@ -56,12 +56,14 @@ func proxies(e Endpoints) []proxy {
 			post("/containers/" + ghost + "/stop"),
 			post("/containers/" + ghost + "/restart"),
 		}},
-		// An image prune limited to a label no image has removes nothing.
-		// /build/prune has no such harmless form and is not probed. Tagging
-		// must be denied: a proxy that allows it (tecnativa's IMAGES=1) can
-		// replace any image.
+		// Docker answers 400 to a malformed filter before it prunes. A valid
+		// filter that matches nothing is not harmless: with the containerd
+		// store an image prune first drops the leases of the pulls in
+		// progress. /build/prune is not probed: prune.cfg allows both routes
+		// in the same rule. Tagging must be denied: a proxy that allows it
+		// (tecnativa's IMAGES=1) can replace any image.
 		{label: "prune", get: e.Prune, probes: []probe{
-			{method: "POST", path: "/images/prune?filters=" + url.QueryEscape(`{"label":["`+ghost+`"]}`), route: "POST /images/prune"},
+			{method: "POST", path: "/images/prune?filters=x", route: "POST /images/prune"},
 			{method: "POST", path: "/images/" + ghost + "/tag?repo=" + ghost, route: "POST /images/{name}/tag", mustDeny: true},
 		}},
 		{label: "updater", get: e.Updater, probes: []probe{
@@ -129,7 +131,7 @@ func Run(ctx context.Context, e Endpoints) Result {
 			r.Open = append(r.Open, fmt.Sprintf("The %s proxy allows %s, which can replace images run with the Docker socket: give it the restricted config of the current docker-compose.yml (deploy/socket-proxy/prune.cfg)", p.label, strings.Join(open, ", ")))
 		}
 		if len(denied) > 0 {
-			r.Denied = append(r.Denied, fmt.Sprintf("The %s proxy denies %s (403): check its ALLOW_* / CONTAINERS variables in the compose", p.label, strings.Join(denied, ", ")))
+			r.Denied = append(r.Denied, fmt.Sprintf("The %s proxy denies %s (403): compare its service with the current docker-compose.yml", p.label, strings.Join(denied, ", ")))
 		} else if down {
 			r.Unreachable = append(r.Unreachable, p.label)
 		}

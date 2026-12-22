@@ -373,7 +373,9 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 - **Prune.** A third socket proxy is used only to prune dangling images and
   the build cache. Volumes are never pruned from Farranest. It runs its own
   haproxy configuration (`deploy/socket-proxy/prune.cfg`), which allows only
-  `POST /images/prune` and `POST /build/prune` and denies the rest. tecnativa's
+  `POST /images/prune` and `POST /build/prune` and denies the rest. Code
+  running inside the `farranest` container could still ask that route to remove
+  every image no container uses, not only the dangling ones. tecnativa's
   template with `IMAGES=1` and `BUILD=1`, used before 1.0, also let it pull,
   tag, load, delete and build images: code already running inside the
   `farranest` container could replace an image that the next

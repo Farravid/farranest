@@ -67,7 +67,7 @@ func init() {
 		"Requires= is written as Wants=: if %s restarts, the task does not stop":                "Requires= se escribe como Wants=: si %s se reinicia, la tarea no se para",
 		"Requires=%s is not a unit Farranest can require":                                       "Requires=%s no es una unidad que Farranest sepa requerir",
 		"RequiresMountsFor=%s is not a path Farranest can write":                                "RequiresMountsFor=%s no es una ruta que Farranest sepa escribir",
-		"The %s proxy denies %s (403): check its ALLOW_* / CONTAINERS variables in the compose": "El proxy %s niega %s (403): revisa sus variables ALLOW_* / CONTAINERS en el compose",
+		"The %s proxy denies %s (403): compare its service with the current docker-compose.yml": "El proxy %s niega %s (403): compara su servicio con el docker-compose.yml actual",
 		"The %s proxy allows %s, which can replace images run with the Docker socket: give it the restricted config of the current docker-compose.yml (deploy/socket-proxy/prune.cfg)": "El proxy %s permite %s, con lo que se pueden sustituir imágenes que arrancan con el socket de Docker: dale la configuración restringida del docker-compose.yml actual (deploy/socket-proxy/prune.cfg)",
 		"The %s proxy does not respond: could not check":   "No responde el proxy %s: no se pudo comprobar",
 		"The DNS server must be an IP address":             "El servidor DNS debe ser una IP",

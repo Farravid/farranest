@@ -2,6 +2,7 @@ package proxycheck
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -111,5 +112,27 @@ func TestPruneProxyMustOnlyPrune(t *testing.T) {
 	denied := fakeProxy(t, "POST /images/")
 	if o := Observe(context.Background(), pruneEps(denied.URL)); o.Outcome != uptime.OutcomeFail || o.Kind != "proxy_denied" || !strings.Contains(o.Message, "POST /images/prune") {
 		t.Fatalf("prune denied: %v %s %s", o.Outcome, o.Kind, o.Message)
+	}
+}
+
+// The probe must not start a prune: with the containerd store even one that
+// matches no image drops the leases of the pulls in progress. Docker rejects a
+// filter that is not JSON before it prunes.
+func TestPruneProbeNeverPrunes(t *testing.T) {
+	probed := false
+	p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/images/prune" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		probed = true
+		if f := r.URL.Query().Get("filters"); f == "" || json.Valid([]byte(f)) {
+			t.Errorf("the probe would prune: filters=%q", f)
+		}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer p.Close()
+	if o := Observe(context.Background(), pruneEps(p.URL)); o.Outcome != uptime.OutcomeOK || !probed {
+		t.Fatalf("%v %s (probed %v)", o.Outcome, o.Message, probed)
 	}
 }

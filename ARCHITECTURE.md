@@ -85,8 +85,8 @@ commands of their agent.
 **Proxy self-check** (`internal/proxycheck`): a system monitor of type
 `proxies` (every 30 min and at startup) probes each configured proxy without
 changing anything (a read `GET`; a `POST` on a name that does not exist, which
-must answer 404, not 403; an image prune limited to a label no image has)
-and alerts with the proxy and route if any answers 403. A proxy image update
+must answer 404, not 403; an image prune with a malformed filter, which Docker
+rejects before pruning) and alerts with the proxy and route if any answers 403. A proxy image update
 that starts refusing a route would otherwise leave logs or restarts silently
 broken. It also alerts (`proxy_open`) when the prune proxy lets an image be
 tagged, which only the pre-1.0 compose allowed. A network error does not
