@@ -646,7 +646,10 @@ confirming, because its services stop before the silence makes it off.
   While two machines that are on report the same address, contested or not,
   neither becomes the parent of what the proxy sends there, whichever reported
   it first. A parent set automatically is removed then, and corrected when the
-  address changes hands; one a person or the configuration file set stays. After those 10 minutes a
+  address changes hands; one a person or the configuration file set stays. With
+  every machine that reports it off, the last one seen is the parent. A machine
+  that is off also stays as the parent while none reports the address, and any
+  parent stays when the route goes by name. After those 10 minutes a
   claim can't be told apart from DHCP giving the address away, and an address
   nobody else reports is taken at face value.
 - **Each connection**: ephemeral X25519 signed by both ed25519 keys, HKDF-SHA256

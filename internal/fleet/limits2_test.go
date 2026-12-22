@@ -728,3 +728,40 @@ func TestOneConnectionPerMachine(t *testing.T) {
 		t.Fatal("a new connection skipped the wait")
 	}
 }
+
+// The agent was reinstalled and the old record is still approved: switched off,
+// the machine still answers for its address.
+func TestTwoOffWithTheSameAddress(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	is := func(when string, id int64) {
+		t.Helper()
+		for range 20 { // the machines are in a map
+			if got, disputed := f.MachineMonitorAt(ctx, "192.0.2.10"); got != f.ensureMonitor(ctx, id) || disputed {
+				t.Fatalf("%s: monitor %d, disputed %v, want %d", when, got, disputed, f.ensureMonitor(ctx, id))
+			}
+		}
+	}
+	old := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "a"})
+	helloFrom(f, old, nasAddr)
+	c.add(time.Hour)
+	again := approved(t, f, DemoMachine{Name: "nas-2", Fingerprint: "b"})
+	helloFrom(f, again, nasAddr)
+	is("on", again)
+	c.add(addrHold + time.Minute)
+	is("off", again)
+	helloFrom(f, again, nasAddr)
+	is("on again", again)
+
+	// The old record is the one that comes back.
+	c.add(time.Hour)
+	helloFrom(f, old, nasAddr)
+	c.add(addrHold + time.Minute)
+	is("both off, the other one seen last", old)
+
+	// Never seen, or at the same time: always the same one.
+	f.mu.Lock()
+	f.ms[old].lastSeen, f.ms[again].lastSeen = time.Time{}, time.Time{}
+	f.mu.Unlock()
+	is("neither seen", old)
+}

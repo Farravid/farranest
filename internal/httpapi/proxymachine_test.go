@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,6 +117,50 @@ git.home.arpa {
 	_, mons = serviceMonitors(c, "LLM")
 	if !slices.Equal(mons["http"].ParentIDs, []int64{first}) {
 		t.Fatalf("depends on %v, want %d", mons["http"].ParentIDs, first)
+	}
+
+	// Switched off, its last report without the address and nobody else with it.
+	c.srv.Fleet.SetAddrs(ctx, orion, nil, "")
+	pass()
+	if _, mons = serviceMonitors(c, "LLM"); !slices.Equal(mons["http"].ParentIDs, []int64{first}) {
+		t.Fatalf("depends on %v, and orion is only off", mons["http"].ParentIDs)
+	}
+	c.srv.Fleet.SetAddrs(ctx, orion, []agentproto.Addr{orionAddr}, "")
+
+	// The record of the same machine before its agent was reinstalled, both off.
+	old, err := c.srv.Fleet.PutDemoMachine(ctx, fleet.DemoMachine{Name: "orion-old", OS: "linux", Approval: "approved", Power: "intermittent", LastSeen: time.Now().Add(-time.Hour),
+		Addrs: []agentproto.Addr{orionAddr}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass()
+	if _, mons = serviceMonitors(c, "LLM"); len(mons["http"].ParentIDs) != 1 {
+		t.Fatalf("depends on %v with two records of a machine that is off", mons["http"].ParentIDs)
+	}
+	c.srv.Fleet.SetAddrs(ctx, old, nil, "")
+
+	// The route goes by name now, which doesn't say that the machine changed.
+	sm, _ := c.srv.Fleet.MachineMonitorAt(ctx, "192.168.1.31")
+	if sm != 0 {
+		t.Fatal("nobody has that address yet")
+	}
+	c.srv.Fleet.SetAddrs(ctx, sirius, []agentproto.Addr{{Iface: "eth0", CIDR: "192.168.1.31/24"}}, "")
+	sm, _ = c.srv.Fleet.MachineMonitorAt(ctx, "192.168.1.31")
+	cfg = mons["http"].Config
+	cfg.ParentIDs = []int64{sm}
+	if _, err := c.srv.Engine.Update(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	byIP, _ := os.ReadFile(caddyfile)
+	os.WriteFile(caddyfile, []byte(strings.Replace(string(byIP), "192.168.1.30", "sirius.home.arpa", 1)), 0o644)
+	pass()
+	if _, mons = serviceMonitors(c, "LLM"); !slices.Equal(mons["http"].ParentIDs, []int64{sm}) {
+		t.Fatalf("a route by name depends on %v, want %d", mons["http"].ParentIDs, sm)
+	}
+	os.WriteFile(caddyfile, byIP, 0o644)
+	pass()
+	if _, mons = serviceMonitors(c, "LLM"); !slices.Equal(mons["http"].ParentIDs, []int64{first}) {
+		t.Fatalf("by IP again, depends on %v, want %d", mons["http"].ParentIDs, first)
 	}
 
 	// Two machines that are on report the address: the check stops depending

@@ -368,7 +368,8 @@ func (f *Fleet) recordDisputes(ctx context.Context, id int64) {
 func (f *Fleet) machineAt(ip netip.Addr) (id int64, disputed bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var on, off []int64
+	var on []int64
+	var off *mstate
 	for mid, m := range f.ms {
 		if m.local || m.approval != "approved" {
 			continue
@@ -382,21 +383,30 @@ func (f *Fleet) machineAt(ip netip.Addr) (id int64, disputed bool) {
 			disputed = true
 		case isOn:
 			on = append(on, mid)
-		case !m.addrs[i].Contested:
-			off = append(off, mid)
+		case m.addrs[i].Contested:
+		case off == nil, m.lastSeen.After(off.lastSeen), m.lastSeen.Equal(off.lastSeen) && mid < off.id:
+			off = m
 		}
 	}
-	if disputed {
+	switch {
+	case disputed || len(on) > 1:
 		return 0, true
+	case len(on) == 1:
+		return on[0], false
+	// Of those that are off, the last one seen: the others lost the address
+	// through DHCP, or are the same machine before its agent was reinstalled.
+	case off != nil:
+		return off.id, false
 	}
-	// One that is off may have lost its address to another through DHCP.
-	if len(on) == 0 {
-		on = off
-	}
-	if len(on) != 1 {
-		return 0, len(on) > 1
-	}
-	return on[0], false
+	return 0, false
+}
+
+// IsOff: machine id is approved and not talking to the hub.
+func (f *Fleet) IsOff(id int64) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m := f.ms[id]
+	return m != nil && m.approval == "approved" && f.rawLocked(m, f.clock()) != "up"
 }
 
 // MachineMonitorAt is the monitor of the remote machine with that IP among its
