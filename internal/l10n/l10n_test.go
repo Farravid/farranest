@@ -71,6 +71,7 @@ func TestTranslate(t *testing.T) {
 func TestNewCatalogRejectsBadEntries(t *testing.T) {
 	for _, m := range []map[string]string{
 		{"%s: %s": "%s: %s"},             // no literal text: would match anything
+		{"%s running on %s": "%s en %s"}, // the same, in Spanish
 		{"down": "caído"},                // a lowercase word looks like an enum value
 		{"Up %s": "Arriba %s %s"},        // argument count differs
 		{"Moved %s to %s": "%[3]s a %s"}, // index out of range
@@ -241,6 +242,19 @@ func TestLang(t *testing.T) {
 
 func TestDefaultCatalog(t *testing.T) {
 	Default()
+}
+
+// What an AI model writes in Spanish is no catalog message, whatever language
+// the reader asks for.
+func TestSpanishSentenceStaysAsWritten(t *testing.T) {
+	for _, s := range []string{
+		"Rehice el mapa con una disposición compacta en 4 columnas, de unos 1800 px de alto en vez de 3200.",
+		"Quité una flecha repetida: no (era la misma relación).",
+	} {
+		if got := Translate(EN, s); got != s {
+			t.Errorf("Translate(en, %q) = %q", s, got)
+		}
+	}
 }
 
 func TestMonitorNames(t *testing.T) {
