@@ -93,10 +93,14 @@ Or leave it on 443 and answer private addresses only:
 ```
 farranest.example.com {
     @outside not remote_ip private_ranges
-    abort @outside
-    reverse_proxy farranest:8080
+    route {
+        abort @outside
+        reverse_proxy farranest:8080
+    }
 }
 ```
+
+Put everything else the site does inside `route`, after `abort`. Caddy runs `handle` blocks before `abort` wherever you write them, and only inside `route` does it follow the written order. Earlier versions of this page had `abort @outside` without `route`. That works in a site with only a `reverse_proxy`, but not in one with `handle` blocks: they answer visitors from outside before `abort` runs.
 
 If you use Tailscale, whose addresses are not in `private_ranges`, add `100.64.0.0/10` after it.
 
@@ -135,7 +139,7 @@ Add `100.64.0.0/10` for Tailscale, or your IPv6 prefix, if you reach the panel t
 
 Create a proxy host for `status.example.com` with the scheme `http`, forward host `farranest` (or `127.0.0.1`) and port `8081`, and request a certificate. It needs neither *Websockets Support* nor anything in *Advanced*.
 
-Nginx Proxy Manager serves every proxy host on the same ports, so the panel needs a restriction. Under *Access Lists*, create a list with no users, and in its access rules allow `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` (and `100.64.0.0/10` for Tailscale); everything else is denied. Then choose that list in the panel's proxy host. The status page's proxy host stays *Publicly Accessible*.
+Nginx Proxy Manager serves every proxy host on the same ports, so the panel needs a restriction. Under *Access Lists*, create a list with no users, and in its access rules allow `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` (and `100.64.0.0/10` for Tailscale); everything else is denied. Then choose that list in the panel's proxy host. The status page's proxy host stays *Publicly Accessible*. The list does not cover `location` blocks written in *Advanced*, so the panel's proxy host must not have any that send requests to Farranest: use *Custom locations*, as in [the installation page](../install/#nginx-proxy-manager).
 
 To keep them fully apart, leave the panel out of this Nginx Proxy Manager and open it on your LAN or VPN another way.
 

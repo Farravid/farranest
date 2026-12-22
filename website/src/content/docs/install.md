@@ -172,14 +172,11 @@ With the Docker provider, add labels to the `farranest` service and join Traefik
 
 ### Nginx Proxy Manager
 
-Create a proxy host with the scheme `http`, forward host `farranest` (or `127.0.0.1`) and port `8080`, enable *Websockets Support*, and request a certificate. In *Advanced*, add:
+Create a proxy host with the scheme `http`, forward host `farranest` (or `127.0.0.1`) and port `8080`, enable *Websockets Support*, and request a certificate. Live events need nothing else: Farranest tells nginx not to buffer them.
 
-```
-location /api/v1/events {
-    proxy_pass http://farranest:8080;
-    proxy_buffering off;
-}
-```
+:::caution[Remove the old events block]
+Earlier versions of this page asked for a `location /api/v1/events` block in *Advanced*. Delete it if you have it. Nginx Proxy Manager does not apply the proxy host's access list to locations written there, so that path skips the list. Farranest still asks for a session or an API key on it. If you sign in through a [trusted header](#single-sign-on), use the example below for the sign-in service too.
+:::
 
 ### The public status page
 
@@ -248,20 +245,42 @@ Then add it to Farranest's router, after your sign-in middleware if it has one:
       traefik.http.routers.farranest.middlewares: farranest-secret@file
 ```
 
-Nginx Proxy Manager, in two places. nginx ignores headers set outside a `location` that sets its own, so the line goes inside each one:
+Nginx Proxy Manager, with Authelia as the sign-in service at `authelia:9091` and `Remote-User` as the header. With another service, change its address and the header's name.
 
-- In *Custom locations*, add the location `/` with the same scheme, host and port as the proxy host, and in its gear menu write `proxy_set_header X-Farranest-Proxy-Secret "your-secret";`. If you already have a `location /` block in *Advanced* for your sign-in service, add the line there instead.
-- In *Advanced*, replace the `/api/v1/events` block above with this one:
+In the proxy host's *Advanced* tab, add the address where nginx asks Authelia about each request:
 
 ```
-location /api/v1/events {
-    proxy_set_header X-Farranest-Proxy-Secret "your-secret";
-    proxy_buffering off;
-    include conf.d/include/proxy.conf;
+location = /authelia {
+    internal;
+    proxy_pass http://authelia:9091/api/authz/auth-request;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header X-Original-Method $request_method;
+    proxy_set_header X-Original-URL https://$http_host$request_uri;
+    proxy_set_header X-Forwarded-For $remote_addr;
 }
 ```
 
-If your sign-in service adds lines to `location /` (`auth_request` and the user header), you must repeat them in `/api/v1/events`. Without them nginx passes on whatever user header the visitor sends, now with the right secret next to it, and anyone who reaches the proxy could read the events as another user.
+Then, in *Custom locations*, add three locations with the same scheme, host and port as the proxy host, and write their lines in each one's gear menu. For `/`:
+
+```
+auth_request /authelia;
+auth_request_set $user $upstream_http_remote_user;
+auth_request_set $login $upstream_http_location;
+error_page 401 =302 $login;
+proxy_set_header Remote-User $user;
+proxy_set_header X-Farranest-Proxy-Secret "your-secret";
+```
+
+For `/api/v1/agent/`, and the same again for `/api/v1/push/`:
+
+```
+proxy_set_header Remote-User "";
+```
+
+Agents and push monitors cannot sign in to Authelia, so those two paths skip it, without the user header and without the secret. Farranest checks them with the agent's key or the monitor's token. API keys and the approval buttons in ntfy do not pass Authelia either, so they stop working through this address.
+
+Do not write these locations in *Advanced*. There, Nginx Proxy Manager does not apply the proxy host's access list to them. Also, a location that sends requests to Farranest without the lines for `/` passes on whatever user header the visitor sends. If you set no secret in Farranest, or that location adds it, anyone who reaches the proxy can use Farranest on that path under any name, except those of accounts with a password. The events block in earlier versions of this page left the live events open that way.
 
 With any proxy, check that every route to Farranest replaces or removes the user header the visitor sends. The secret proves that a request came through the proxy, not that the proxy checked the user.
 
