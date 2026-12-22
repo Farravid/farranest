@@ -60,7 +60,7 @@ func (f *Fleet) probeUnits(cfg uptime.Config) uptime.Observation {
 		raw = f.rawLocked(m, now)
 		units = append(units, m.units...)
 		for _, j := range m.jobs {
-			if j.Unit != "" {
+			if j.Unit != "" && !j.pastCut { // nobody judges a job past the cut
 				jobUnits[j.Unit] = true
 			}
 		}

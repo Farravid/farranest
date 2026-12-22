@@ -285,9 +285,16 @@ func TestAddrsOfAnotherMachineAreContested(t *testing.T) {
 	if contested(nas)[0] {
 		t.Fatal("the machine that held the address lost it")
 	}
-	if got, _ := f.MachineMonitorAt(ctx, "192.0.2.10"); got != f.ensureMonitor(ctx, nas) {
-		t.Fatalf("monitor %d answers for the address, want the holder's", got)
+	if got, disputed := f.MachineMonitorAt(ctx, "192.0.2.10"); got != 0 || !disputed {
+		t.Fatalf("monitor %d answers for an address two machines report, disputed %v", got, disputed)
 	}
+	// With both off, the one that held it.
+	at := c.now()
+	c.add(addrHold)
+	if got, _ := f.MachineMonitorAt(ctx, "192.0.2.10"); got != f.ensureMonitor(ctx, nas) {
+		t.Fatalf("both off: monitor %d answers for the address, want the holder's", got)
+	}
+	c.add(at.Sub(c.now()))
 	// An agent can't clear or keep the mark by itself, and it survives a restart.
 	hello(claimer, own, byIP, byMAC)
 	f2 := &Fleet{DB: f.DB, ms: map[int64]*mstate{}}

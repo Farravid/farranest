@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
+	"github.com/farravid/farranest/internal/uptime"
 )
 
 // A route to another machine with an agent (llm → orion by IP) depends on
@@ -30,6 +32,7 @@ git.home.arpa {
 }
 `), 0o644)
 	var orion int64
+	orionAddr := agentproto.Addr{Iface: "ens18", CIDR: "192.168.1.30/24"}
 	c := newServerWith(t, func(ctx context.Context, s *Server) {
 		s.Review = review.New(s.Store.DB, s.Hub)
 		f := &fleet.Fleet{DB: s.Store.DB, Hub: s.Hub, Audit: s.Audit, Review: s.Review, Engine: s.Engine, Box: mustBox(), Log: s.Log, Host: &hubHost{}}
@@ -40,7 +43,7 @@ git.home.arpa {
 			time.Sleep(20 * time.Millisecond)
 		}
 		id, err := f.PutDemoMachine(ctx, fleet.DemoMachine{Name: "orion", Hostname: "llm-host", OS: "linux", Approval: "approved", Power: "intermittent",
-			Addrs: []agentproto.Addr{{Iface: "ens18", CIDR: "192.168.1.30/24"}}})
+			Addrs: []agentproto.Addr{orionAddr}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -89,6 +92,32 @@ git.home.arpa {
 		t.Fatalf("an old check gets the parent: %+v", mons["http"])
 	}
 
+	// The address turns out to be another machine's: the parent follows it, and
+	// goes when it is no one's.
+	first := machineMon()
+	sirius, err := c.srv.Fleet.PutDemoMachine(ctx, fleet.DemoMachine{Name: "sirius", OS: "linux", Approval: "approved", Power: "always", LastSeen: time.Now(),
+		Addrs: []agentproto.Addr{orionAddr}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass()
+	_, mons = serviceMonitors(c, "LLM")
+	if p := mons["http"].ParentIDs; len(p) != 1 || p[0] == first {
+		t.Fatalf("the check depends on %v, not on the machine that has the address now", p)
+	}
+	c.srv.Fleet.SetAddrs(ctx, sirius, nil, "")
+	c.srv.Fleet.SetAddrs(ctx, orion, nil, "")
+	pass()
+	if _, mons = serviceMonitors(c, "LLM"); len(mons["http"].ParentIDs) != 0 {
+		t.Fatalf("depends on %v, and no machine has the address", mons["http"].ParentIDs)
+	}
+	c.srv.Fleet.SetAddrs(ctx, orion, []agentproto.Addr{orionAddr}, "")
+	pass()
+	_, mons = serviceMonitors(c, "LLM")
+	if !slices.Equal(mons["http"].ParentIDs, []int64{first}) {
+		t.Fatalf("depends on %v, want %d", mons["http"].ParentIDs, first)
+	}
+
 	// Two machines that are on report the address: the check stops depending
 	// on orion, or switching it off would silence what the other one serves.
 	for _, name := range []string{"altair", "vega"} {
@@ -101,4 +130,27 @@ git.home.arpa {
 	if _, mons = serviceMonitors(c, "LLM"); len(mons["http"].ParentIDs) != 0 {
 		t.Fatalf("the check of a disputed address still depends on %v", mons["http"].ParentIDs)
 	}
+
+	// A parent that is not a machine, more than one, or one a person set: none
+	// is Farranest's to change.
+	other, err := c.srv.Engine.Create(ctx, uptime.Config{Name: "disk", Type: "tcp", Target: "192.0.2.1:80", Interval: 60, Timeout: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keeps := func(why string, parents ...int64) {
+		t.Helper()
+		cfg := mons["http"].Config
+		cfg.ParentIDs = parents
+		if _, err := c.srv.Engine.Update(ctx, cfg); err != nil {
+			t.Fatal(err)
+		}
+		pass()
+		if _, m := serviceMonitors(c, "LLM"); !slices.Equal(m["http"].ParentIDs, parents) {
+			t.Fatalf("%s: depends on %v, want %v", why, m["http"].ParentIDs, parents)
+		}
+	}
+	keeps("not a machine", other.ID)
+	keeps("two parents", first, other.ID)
+	c.srv.Audit.Record(ctx, "user", "monitor.update", fmt.Sprintf("monitor:%d", mons["http"].ID), "edited", nil)
+	keeps("set by a person", first)
 }

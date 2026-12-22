@@ -362,21 +362,32 @@ func (f *Fleet) recordDisputes(ctx context.Context, id int64) {
 		fmt.Sprintf("Machine “%s” reports addresses another machine already has: %s", name, strings.Join(list, ", ")+more), nil)
 }
 
-// machineAt is the remote machine with that IP. disputed: two that report
-// now have it, and Farranest can't tell whose it is.
+// machineAt is the remote machine with that IP. disputed: another one that is
+// on reports it too, and Farranest can't tell whose it is. Which of them came
+// first says nothing: a claimer may have been there before the real owner.
 func (f *Fleet) machineAt(ip netip.Addr) (id int64, disputed bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var on, off []int64
 	for mid, m := range f.ms {
-		if m.local || m.approval != "approved" || !slices.ContainsFunc(m.addrs, func(a agentproto.Addr) bool { return !a.Contested && keyOf(a).ip == ip }) {
+		if m.local || m.approval != "approved" {
 			continue
 		}
-		if f.holdsLocked(m) {
+		i := slices.IndexFunc(m.addrs, func(a agentproto.Addr) bool { return keyOf(a).ip == ip })
+		if i < 0 {
+			continue
+		}
+		switch isOn := f.holdsLocked(m); {
+		case isOn && m.addrs[i].Contested:
+			disputed = true
+		case isOn:
 			on = append(on, mid)
-		} else {
+		case !m.addrs[i].Contested:
 			off = append(off, mid)
 		}
+	}
+	if disputed {
+		return 0, true
 	}
 	// One that is off may have lost its address to another through DHCP.
 	if len(on) == 0 {

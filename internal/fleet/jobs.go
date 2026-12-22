@@ -70,7 +70,8 @@ type jobState struct {
 // storedJob is what jobs.data holds.
 type storedJob struct {
 	agentproto.Job
-	Back int64 `json:"back,omitempty"` // jobState.back, unix ms
+	Back    int64 `json:"back,omitempty"`    // jobState.back, unix ms
+	PastCut bool  `json:"pastCut,omitempty"` // jobState.pastCut
 }
 
 // gone: the machine's last report didn't mention the job (its timer was
@@ -93,6 +94,7 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		boot = time.UnixMilli(l.At).Add(-time.Duration(*l.UptimeSeconds) * time.Second)
 	}
 	known := make(map[string]jobState, len(m.jobs))
+	pastCut := map[string]int64{} // ID → dbID
 	for _, j := range m.jobs {
 		k := *j
 		// A job the agent could not read never went away: it is as late as before.
@@ -100,6 +102,9 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 			k.back = now
 		}
 		known[j.ID] = k
+		if cut(r.Jobs) && !j.gone(m) {
+			pastCut[j.ID] = j.dbID
+		}
 	}
 	f.mu.Unlock()
 
@@ -148,6 +153,15 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		js := &jobState{Job: meta, dbID: dbID, seen: now, back: old.back}
 		js.Runs = recentRuns(mergeRuns(old.Runs, runs), now)
 		states = append(states, js)
+		delete(pastCut, j.ID)
+	}
+	// With the seen_at of the others, neither a restart nor pruneJobs takes
+	// them for removed.
+	for _, dbID := range pastCut {
+		if _, err := tx.ExecContext(ctx, `UPDATE jobs SET seen_at=?, data=json_set(data,'$.pastCut',json('true')) WHERE id=?`, now.UnixMilli(), dbID); err != nil {
+			f.Log.Warn("saving job past the cut", "job", dbID, "err", err)
+			return
+		}
 	}
 	names := make([]any, 0, len(r.Stores)+1)
 	names = append(names, id)
@@ -167,8 +181,8 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		m.jobsGen++
 		byID := map[string]*jobState{}
 		for _, j := range m.jobs {
-			if cut(r.Jobs) && j.gen == m.jobsGen-1 {
-				j.gen, j.pastCut = m.jobsGen, true
+			if _, ok := pastCut[j.ID]; ok {
+				j.gen, j.seen, j.pastCut = m.jobsGen, now, true
 			}
 			byID[j.ID] = j
 		}
@@ -980,7 +994,7 @@ func (f *Fleet) loadJobs(ctx context.Context) error {
 			continue
 		}
 		if m := f.ms[mid]; m != nil {
-			s := &jobState{Job: j.Job, dbID: id, seen: time.UnixMilli(seen)}
+			s := &jobState{Job: j.Job, dbID: id, seen: time.UnixMilli(seen), pastCut: j.PastCut}
 			if j.Back > 0 {
 				s.back = time.UnixMilli(j.Back)
 			}

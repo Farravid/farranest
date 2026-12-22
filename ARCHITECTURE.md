@@ -642,10 +642,11 @@ confirming, because its services stop before the silence makes it off.
 - **Addresses.** A machine holds its IPs and MACs until it has been silent for
   10 minutes, also after it says goodbye. Another approved machine that reports
   one of them meanwhile has it stored as contested: the map does not merge a
-  scanned device by it and routes don't depend on that machine. Every dispute
-  goes to the audit log, once per address. If two machines that are on end up
-  holding the same address, neither becomes the parent of what the proxy sends
-  there, and a parent set automatically is removed. After those 10 minutes a
+  scanned device by it. Every dispute goes to the audit log, once per address.
+  While two machines that are on report the same address, contested or not,
+  neither becomes the parent of what the proxy sends there, whichever reported
+  it first. A parent set automatically is removed then, and corrected when the
+  address changes hands; one a person or the configuration file set stays. After those 10 minutes a
   claim can't be told apart from DHCP giving the address away, and an address
   nobody else reports is taken at face value.
 - **Each connection**: ephemeral X25519 signed by both ed25519 keys, HKDF-SHA256

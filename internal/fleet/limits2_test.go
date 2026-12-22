@@ -232,6 +232,146 @@ func TestCutReportsProveNothing(t *testing.T) {
 	}
 }
 
+// The claimer was there before the real owner of the address, which is then the
+// one marked as contested: neither answers for it, and once the claimer has been
+// off for long, the owner does.
+func TestFirstToClaimIsNotTheOwner(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	claimer := approved(t, f, DemoMachine{Name: "claimer", Fingerprint: "a", Power: "intermittent"})
+	helloFrom(f, claimer, nasAddr)
+	nas := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "b"})
+	helloFrom(f, nas, nasAddr)
+	if !contestedOf(f, nas)[0] {
+		t.Fatal("the test needs the owner to be the contested one")
+	}
+	neither := func(when string) {
+		t.Helper()
+		if got, disputed := f.MachineMonitorAt(ctx, "192.0.2.10"); got != 0 || !disputed {
+			t.Fatalf("%s: monitor %d, disputed %v", when, got, disputed)
+		}
+	}
+	neither("both on")
+	f.Bye(ctx, claimer)
+	neither("the claimer said goodbye")
+	c.add(addrHold)
+	f.Ingest(ctx, nas, metricsAt(c.now(), 10))
+	neither("the claimer is off and the owner has not reported its addresses since")
+	helloFrom(f, nas, nasAddr)
+	if got, _ := f.MachineMonitorAt(ctx, "192.0.2.10"); got != f.ensureMonitor(ctx, nas) {
+		t.Fatalf("monitor %d, want the one of the machine that is on", got)
+	}
+}
+
+// A job past the cut has no one to judge it, so the failure of its unit counts
+// among the units.
+func TestUnitOfJobPastTheCut(t *testing.T) {
+	f, _ := newFleet(t)
+	ctx := context.Background()
+	id := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "a"})
+	f.Ingest(ctx, id, agentproto.Metrics{})
+	f.SetUnits(ctx, id, []agentproto.Unit{{Name: "copy.service", ActiveState: "failed"}})
+	copyJob := agentproto.Job{ID: "copy", Kind: "backup", Unit: "copy.service"}
+	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{copyJob}})
+	if o := f.probeUnits(uptime.Config{MachineID: id}); o.Outcome != uptime.OutcomeOK {
+		t.Fatalf("its own monitor judges the job: %+v", o)
+	}
+	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: jobsNamed("job", maxReported)})
+	if o := f.probeUnits(uptime.Config{MachineID: id}); o.Outcome != uptime.OutcomeFail {
+		t.Fatalf("no one tells that the unit failed: %+v", o)
+	}
+}
+
+func jobsNamed(prefix string, n int) []agentproto.Job {
+	out := make([]agentproto.Job, n)
+	for i := range out {
+		out[i] = agentproto.Job{ID: fmt.Sprintf("%s-%d", prefix, i), Kind: "update"}
+	}
+	return out
+}
+
+// Being past the cut survives a restart of the hub, and however long it lasts
+// the job keeps its history and its monitor. One that was already gone is not
+// brought back by a cut report.
+func TestJobPastTheCutIsKept(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "a", Power: "always"})
+	f.AttachPeer(ctx, id, nil)
+	job := func(name string) agentproto.Job {
+		return agentproto.Job{ID: name, Kind: "backup", Schedule: "*-*-* 04:00:00", Runs: []agentproto.JobRun{{ID: name + "-1", Start: c.now().UnixMilli(), End: c.now().UnixMilli() + 1, Result: "ok"}}}
+	}
+	find := func(f *Fleet, name string) *jobState {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, j := range f.ms[id].jobs {
+			if j.ID == name {
+				k := *j
+				if k.gone(f.ms[id]) {
+					k.gen = -1
+				}
+				return &k
+			}
+		}
+		return nil
+	}
+	restart := func() *Fleet {
+		t.Helper()
+		g := &Fleet{DB: f.DB, Hub: f.Hub, Engine: f.Engine, Log: f.Log, ms: map[int64]*mstate{}, now: f.now}
+		if err := g.load(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.loadJobs(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+
+	copyJob := job("copy")
+	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{copyJob, job("removed")}})
+	c.add(time.Minute)
+	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{copyJob}})
+	many := jobsNamed("job", maxReported)
+	c.add(time.Minute)
+	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: many})
+	c.add(20 * 24 * time.Hour)
+	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: many})
+
+	f = restart()
+	f.Ingest(ctx, id, metricsAt(c.now(), 10))
+	j := find(f, "copy")
+	if j.gen == -1 || !j.pastCut || len(j.Runs) != 1 {
+		t.Fatalf("after a restart: %+v", j)
+	}
+	if o := f.probeJob(uptime.Config{MachineID: id, Target: fmt.Sprint(j.dbID)}); o.Outcome != uptime.OutcomeInconclusive {
+		t.Fatalf("judged by what it said weeks ago: %+v", o)
+	}
+	if find(f, "removed").gen != -1 {
+		t.Fatal("a cut report brought back a job that was gone")
+	}
+
+	if find(f, "job-0").pastCut {
+		t.Fatal("a job within the cut counts as past it after a restart")
+	}
+
+	for range 2 {
+		c.add(20 * 24 * time.Hour)
+		f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: many})
+	}
+	f.pruneJobs(ctx)
+	if find(f, "copy") == nil || rowCount(t, f, `SELECT count(*) FROM job_runs WHERE run_id='copy-1'`) != 1 {
+		t.Fatal("a job past the cut was forgotten with its history")
+	}
+	if find(f, "removed") != nil {
+		t.Fatal("a job gone for a month is still there")
+	}
+
+	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{copyJob}})
+	if j := find(restart(), "copy"); j.pastCut || !j.back.IsZero() {
+		t.Fatalf("reported again: %+v", j)
+	}
+}
+
 // Neither the runs nor the jobs that a cut report leaves out are judged by
 // their absence.
 func TestCutReportsFailNoRunAndLoseNoJob(t *testing.T) {
@@ -421,8 +561,8 @@ func TestAddressIsHeldAfterGoodbye(t *testing.T) {
 	if !contestedOf(f, claimer)[0] {
 		t.Fatal("the address changed hands a minute after the goodbye")
 	}
-	if got, _ := f.MachineMonitorAt(ctx, "192.0.2.10"); got != f.ensureMonitor(ctx, nas) {
-		t.Fatalf("monitor %d answers for the address of the machine that is off", got)
+	if got, disputed := f.MachineMonitorAt(ctx, "192.0.2.10"); got != 0 || !disputed {
+		t.Fatalf("monitor %d answers for a disputed address, disputed %v", got, disputed)
 	}
 	for _, n := range f.Named() {
 		if n.ID == claimer && len(n.MACs) > 0 {

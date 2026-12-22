@@ -336,9 +336,14 @@ without an account, so its port is treated as reachable by anyone
   hub stops reading from it (`ARCHITECTURE.md`, *Hub ↔ agent channel*).
   **Remaining risk**: an approved agent can report addresses that are not its
   own. While the other machine is on, or was within the last 10 minutes, the
-  address stays contested, the audit log records it and no alert depends on the
-  claimer. After that, the hub can't tell it from DHCP reusing the address, and
-  the claimer could be shown as the machine behind it.
+  audit log records the dispute and the checks of what the proxy sends to that
+  address depend on neither machine, whichever reported it first. The claimer
+  can therefore cause alerts about services of a machine that is off on purpose,
+  but not silence them; only a claim made just before it goes off can, until the
+  next discovery pass. An address that no other approved machine that is on
+  reports is taken at face value: the hub can't tell the claim from DHCP reusing
+  the address, the claimer is shown as the machine behind it, and its services
+  are "off" when it is.
 - **Local socket**: on the Farranest host the agent pairs through
   `/run/farranest/agent.sock` without a token. Trust comes from the file system:
   folder `2770` owned by 65532 (Farranest) and group `farranest-agent`. Whoever can open
