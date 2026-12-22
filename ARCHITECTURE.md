@@ -629,6 +629,13 @@ Rules worth knowing:
   `LinkProxyRoutes` keeps it to one card (its route, its container and a card
   added by hand with one of its addresses, archived or not). Outside Docker,
   the route of `general.publicUrl` is its card.
+- An app has one card whichever is seen first, its route or its container. A
+  route's card keeps its name, its check and what a person changed, and takes
+  the container when it appears (`joinRouteCard`); an archived one takes
+  nothing. The container is the one the proxy names or sends to, or the only
+  one whose `farranest.url` is the route's address.
+- HTTP checks Farranest creates for a card expect 200-499: an app that asks
+  for a sign-in answers 401 and is up; a 5xx is a failure.
 - `farranest.group` is the group of the card only. The app of a container
   (`place.app`) is its compose project, else its name.
 - Other labels: `farranest.enable`, `farranest.name`,

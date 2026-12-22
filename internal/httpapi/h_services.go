@@ -198,7 +198,7 @@ func (s *Server) monitorFor(ctx context.Context, name, rawURL string, serviceID 
 		return nil, nil
 	}
 	sid := serviceID
-	v, err := s.Engine.Create(ctx, uptime.Config{Name: name, Type: "http", Target: rawURL, Notify: true, ServiceID: &sid})
+	v, err := s.Engine.Create(ctx, uptime.Config{Name: name, Type: "http", Target: rawURL, ExpectedStatus: appAnswers, Notify: true, ServiceID: &sid})
 	if err != nil {
 		return nil, err
 	}
@@ -570,6 +570,11 @@ func (s *Server) forgetServices(ctx context.Context, data json.RawMessage) error
 	return nil
 }
 
+// appAnswers is what the HTTP checks Farranest creates for a card expect, wherever
+// the card came from. A 5xx says the app fails or the proxy can't reach it;
+// anything else is the app answering (one with its own sign-in says 401).
+const appAnswers = "200-499"
+
 // monitorsForDiscovered creates the checks that fit where the service came from:
 //   - Docker: a container-state monitor (stopped, crash loop, OOM) and, with a
 //     URL, an HTTP monitor that depends on it, so a stopped container is one alert
@@ -621,7 +626,7 @@ func (s *Server) monitorsForDiscovered(ctx context.Context, d discovery.Discover
 			target = d.URL // found by a version before CheckURL: FixDockerChecks corrects it after the next scan
 		}
 		if httpTarget(target) {
-			create(uptime.Config{Name: d.Name, Type: "http", Target: target, ParentIDs: parents})
+			create(uptime.Config{Name: d.Name, Type: "http", Target: target, ExpectedStatus: appAnswers, ParentIDs: parents})
 		} else if hp, ok := strings.CutPrefix(target, "tcp://"); ok {
 			// Only ports that aren't a web (DNS, a database…): check the port takes connections.
 			create(uptime.Config{Name: d.Name, Type: "tcp", Target: hp, ParentIDs: parents})
@@ -645,18 +650,15 @@ func (s *Server) monitorsForDiscovered(ctx context.Context, d discovery.Discover
 				parents = []int64{mid}
 			}
 		}
-		// Through the proxy a 5xx says it can't reach the app; anything else
-		// is the app answering (an API with its own key says 401).
-		const expect = "200-499"
 		switch {
 		case d.Protected && httpTarget(check):
-			create(uptime.Config{Name: d.Name, Type: "http", Target: check, ParentIDs: parents})
+			create(uptime.Config{Name: d.Name, Type: "http", Target: check, ExpectedStatus: appAnswers, ParentIDs: parents})
 		case d.Protected:
 			// Through the proxy the login page answers whether the app is up
 			// or not: that check could never fail. Its container's monitor
 			// (if any) watches it.
 		case httpTarget(d.URL):
-			create(uptime.Config{Name: d.Name, Type: "http", Target: d.URL, ExpectedStatus: expect, ParentIDs: parents})
+			create(uptime.Config{Name: d.Name, Type: "http", Target: d.URL, ExpectedStatus: appAnswers, ParentIDs: parents})
 		}
 	}
 	return out, main
