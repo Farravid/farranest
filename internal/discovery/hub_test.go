@@ -167,6 +167,28 @@ func TestDemoLoginsStay(t *testing.T) {
 	}
 }
 
+// Two proxies serve the host: the one read lately says where it goes, and the
+// other keeps what only it serves.
+func TestOldRoutesDoNotHideNewOnes(t *testing.T) {
+	r := newRunner(t)
+	route := func(host, up string, login bool) ProxyRoute {
+		return ProxyRoute{Route: proxy.Route{Host: host, Upstream: up, Protected: login}}
+	}
+	r.SetRoutes(proxy.TraefikAPI, []ProxyRoute{route("app.example.com", "old:80", false), route("wiki.example.com", "wiki:80", true)})
+	r.SetRoutes(proxy.TraefikLabels, []ProxyRoute{route("app.example.com", "new:80", true)})
+	if got := r.Routes(); len(got) != 2 || got[0].Upstream != "old:80" {
+		t.Fatalf("both read: %+v", got)
+	}
+	r.readAt[proxy.TraefikAPI] = time.Now().Add(-25 * time.Hour)
+	if got := r.Routes(); len(got) != 2 || got[0].Upstream != "new:80" || got[1].Upstream != "wiki:80" {
+		t.Fatalf("one old: %+v", got)
+	}
+	login := r.Logins()
+	if login("https://app.example.com") == nil || login("https://wiki.example.com") != nil {
+		t.Error("the logins are those of the proxy read lately")
+	}
+}
+
 // The login of a proxy that cannot be read goes away after a day; its routes
 // stay, because the pilot archives the card of a route that is gone.
 func TestLoginExpires(t *testing.T) {

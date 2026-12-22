@@ -25,6 +25,8 @@ const ProxySource = "proxy"
 type ProxyRoute struct {
 	proxy.Route
 	Kind proxy.Kind `json:"kind"`
+
+	old bool // its proxy has not been read for keepLogins
 }
 
 // UpstreamURL turns a proxy upstream into a URL Farranest can check directly.
@@ -77,7 +79,11 @@ type routeSource interface {
 }
 
 // Routes joins the last routes of every proxy, one entry per host. When two
-// proxies serve the same host, the first kind in proxy.Kinds wins.
+// proxies serve the same host, one read lately wins, then the first kind in
+// proxy.Kinds.
+//
+// The routes of a proxy that cannot be read stay, because the pilot archives
+// the card of a route that is gone. Only their logins expire.
 func (r *Runner) Routes() []ProxyRoute {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -85,7 +91,11 @@ func (r *Runner) Routes() []ProxyRoute {
 	for k := range r.routes {
 		kinds = append(kinds, k)
 	}
+	old := func(k proxy.Kind) bool { return !r.Demo && time.Since(r.readAt[k]) > keepLogins } // the demo reads no proxy
 	sort.Slice(kinds, func(i, j int) bool {
+		if a, b := old(kinds[i]), old(kinds[j]); a != b {
+			return b
+		}
 		return slices.Index(proxy.Kinds, kinds[i]) < slices.Index(proxy.Kinds, kinds[j])
 	})
 	seen := map[string]bool{}
@@ -94,7 +104,7 @@ func (r *Runner) Routes() []ProxyRoute {
 		for _, rt := range r.routes[k] {
 			if !seen[rt.Host] {
 				seen[rt.Host] = true
-				rt.Kind = k
+				rt.Kind, rt.old = k, old(k)
 				out = append(out, rt)
 			}
 		}
@@ -190,19 +200,10 @@ const keepLogins = 24 * time.Hour
 // Logins reads the proxies' routes once and answers, for each link, the
 // login in front of it, or nil. A link to another port of the same name does
 // not go through the proxy.
-//
-// The routes of a proxy that cannot be read stay, because the pilot archives
-// the card of a route that is gone. Only their logins expire.
 func (r *Runner) Logins() func(link string) *Login {
-	r.mu.Lock()
-	readAt := maps.Clone(r.readAt)
-	r.mu.Unlock()
 	byHost := map[string]*Login{}
 	for _, rt := range r.Routes() {
-		if !r.Demo && time.Since(readAt[rt.Kind]) > keepLogins { // the demo reads no proxy
-			continue
-		}
-		if host := LinkHost(cmp.Or(rt.Scheme, "https") + "://" + rt.Host); rt.Protected && host != "" {
+		if host := LinkHost(cmp.Or(rt.Scheme, "https") + "://" + rt.Host); rt.Protected && !rt.old && host != "" {
 			byHost[host] = &Login{Provider: rt.Login}
 		}
 	}

@@ -607,9 +607,11 @@ Rules worth knowing:
   the proxy goes away at the next pass. Nothing knows the sign-in service's own
   rules (an Authelia `bypass`).
 - **Failed reads.** A proxy that does not answer keeps its last routes, also
-  when Docker was down and the label adapters could not look for labels. After
-  24 hours without a read they are dropped (`keepRoutes`), and routes from
-  labels at once when Docker is switched off. The last routes, when each proxy
+  when Docker was down and the label adapters could not look for labels. They
+  stay until the proxy is switched off, because the pilot archives the card of
+  a route that is gone. After 24 hours without a read (`keepLogins`) their
+  logins stop counting, and a proxy read since wins for the hosts both serve.
+  The last routes, when each proxy
   was read and the hub's own container are kept in `kv` (`discovery.last`) and
   restored at start.
 - **Farranest itself.** `findHub` picks one container: the one whose ID starts
