@@ -76,6 +76,9 @@ type Service struct {
 	wake    chan struct{}
 	// warned: the ambiguous links already logged, so each is logged once.
 	warned map[string]bool
+	// askAgain: when (ms) to ask again about a missing guest Proxmox gave no
+	// answer about. Only reconcile uses it, one pass at a time.
+	askAgain map[string]int64
 	// archived: the "pve" monitors were last set archived (connection off).
 	archived, archivedSet bool
 }
@@ -344,7 +347,7 @@ func Explain(err error) string {
 }
 
 func missingMsg(missing []string) string {
-	return fmt.Sprintf("The token cannot see the whole cluster (it lacks %s): give it the PVEAuditor role on /, with propagate, and remove any other permission it has on /nodes or /vms", strings.Join(missing, ", "))
+	return fmt.Sprintf("The token cannot see the whole cluster (it lacks %s): give the PVEAuditor role on /, with propagate, to the token and to the user it belongs to, and remove any other permission they have on /nodes or /vms", strings.Join(missing, ", "))
 }
 
 func nonNil(s []string) []string {

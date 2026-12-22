@@ -294,3 +294,30 @@ func TestFailedDeleteKeepsTheMonitor(t *testing.T) {
 		t.Fatalf("err %v, live %v", err, live())
 	}
 }
+
+// The open incident is closed with the monitor or the monitor stays: deleted
+// without it, the incident would stay open with nobody left to close it.
+func TestDeleteThatCannotCloseTheIncidentKeepsTheMonitor(t *testing.T) {
+	te := newTestEngine(t)
+	ctx := context.Background()
+	id := te.downWithIncident(t, "web")
+	open := func() int {
+		return te.count(t, openIncidents, id)
+	}
+	live := func() bool {
+		return te.running(id) && te.count(t, `SELECT count(*) FROM monitors WHERE id=? AND deleted_at IS NULL`, id) == 1
+	}
+	te.DB.Exec(`CREATE TRIGGER fail BEFORE UPDATE OF ended_at ON incidents BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+	if err := te.Delete(ctx, id); err == nil || !live() || open() != 1 {
+		t.Fatalf("the incident's write failed: err %v, live %v, open incidents %d", err, live(), open())
+	}
+	te.DB.Exec(`DROP TRIGGER fail`)
+	if err := te.Delete(ctx, id); err != nil || live() || open() != 0 {
+		t.Fatalf("err %v, live %v, open incidents %d", err, live(), open())
+	}
+	// The owner's write fails after it: the incident is open again too.
+	id = te.downWithIncident(t, "mail")
+	if err := te.DeleteWith(ctx, id, func(*sql.Tx) error { return errors.New("disk full") }); err == nil || !live() || open() != 1 {
+		t.Fatalf("the owner's write failed: err %v, live %v, open incidents %d", err, live(), open())
+	}
+}

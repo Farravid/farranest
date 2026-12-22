@@ -1095,13 +1095,22 @@ const (
 // why. It never sends the "resolved" message: the service did not recover, it
 // just stopped being watched.
 func (e *Engine) closeIncidents(ctx context.Context, id int64, reason string) {
-	res, err := e.DB.ExecContext(ctx, `UPDATE incidents SET ended_at=?, end_reason=? WHERE monitor_id=? AND ended_at IS NULL`, time.Now().UnixMilli(), reason, id)
-	if err != nil {
-		return
-	}
-	if n, _ := res.RowsAffected(); n > 0 {
+	if closed, err := endIncidents(ctx, e.DB, id, reason); err == nil && closed {
 		e.Hub.Publish("incident", map[string]any{"monitorId": id})
 	}
+}
+
+// endIncidents writes what closeIncidents says through db, which may be a
+// transaction; closed is whether there was any open.
+func endIncidents(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, id int64, reason string) (closed bool, err error) {
+	res, err := db.ExecContext(ctx, `UPDATE incidents SET ended_at=?, end_reason=? WHERE monitor_id=? AND ended_at IS NULL`, time.Now().UnixMilli(), reason, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // sweepOrphanIncidentsLocked closes incidents left open by a monitor that is
@@ -1153,8 +1162,9 @@ func (e *Engine) cycleCheckLocked(id int64, parents []int64) error {
 	return nil
 }
 
-// Delete deletes a monitor. If the database refuses, the monitor goes on as
-// it was, instead of disappearing until the next start brings it back.
+// Delete deletes a monitor and closes its open incidents. If the database
+// refuses either, the monitor goes on as it was, instead of disappearing
+// until the next start brings it back or leaving an incident nobody closes.
 func (e *Engine) Delete(ctx context.Context, id int64) error {
 	return e.DeleteWith(ctx, id, nil)
 }
@@ -1175,6 +1185,10 @@ func (e *Engine) DeleteWith(ctx context.Context, id int64, also func(*sql.Tx) er
 	if _, err := tx.ExecContext(ctx, `UPDATE monitors SET deleted_at=? WHERE id=?`, time.Now().UnixMilli(), id); err != nil {
 		return err
 	}
+	closed, err := endIncidents(ctx, tx, id, reasonDeleted)
+	if err != nil {
+		return err
+	}
 	if also != nil {
 		if err := also(tx); err != nil {
 			return err
@@ -1184,8 +1198,10 @@ func (e *Engine) DeleteWith(ctx context.Context, id int64, also func(*sql.Tx) er
 		return err
 	}
 	e.stopLocked(id)
-	e.closeIncidents(ctx, id, reasonDeleted)
 	delete(e.mons, id)
+	if closed {
+		e.Hub.Publish("incident", map[string]any{"monitorId": id})
+	}
 	e.Hub.Publish("monitor", map[string]any{"id": id, "deleted": true})
 	return nil
 }

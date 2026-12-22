@@ -41,6 +41,7 @@ type fakePVE struct {
 	body      string // when set, served instead of the resources file
 	perms     string
 	noAccess  string // a path the token has no privileges on, asked by itself
+	permFails string // a path whose privileges Proxmox fails to answer
 	down      bool
 }
 
@@ -51,7 +52,7 @@ func newFakePVE(t *testing.T) *fakePVE {
 		f.mu.Lock()
 		f.hits[r.URL.Path]++
 		file := map[string]string{"/api2/json/cluster/resources": f.resources, "/api2/json/access/permissions": f.perms, "/api2/json/version": "version.json"}[r.URL.Path]
-		down, body, noAccess := f.down, f.body, f.noAccess
+		down, body, noAccess, permFails := f.down, f.body, f.noAccess, f.permFails
 		f.mu.Unlock()
 		if down {
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -71,6 +72,10 @@ func newFakePVE(t *testing.T) *fakePVE {
 			return
 		}
 		if path := r.URL.Query().Get("path"); path != "" {
+			if path == permFails {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 			privs := `{"VM.Audit":1}`
 			if path == noAccess {
 				privs = `{}`
@@ -1180,5 +1185,72 @@ func TestUnreadableRowStopsThePass(t *testing.T) {
 		if after[ref].ID != v.ID {
 			t.Fatalf("%s: monitor %d became %d", ref, v.ID, after[ref].ID)
 		}
+	}
+}
+
+// Proxmox leaves a node out of the read while a guest still names it: the
+// node is there, and its monitor stays however long that lasts.
+func TestNodeAGuestNamesIsNotForgotten(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	poll := e.poller(t, pve, forgetAfter/2)
+	first := poll("")
+	withoutNode := resourcesWith(t, [2]string{`"type":"node","node":"pve1"`, `"type":"pool","node":"pve1"`})
+	var m map[string]uptime.View
+	for i := 0; i < 2*forgetReads; i++ {
+		m = poll(withoutNode)
+	}
+	if m["node/pve1"].ID != first["node/pve1"].ID {
+		t.Fatalf("pve1's monitor %d became %d while its guests were still listed", first["node/pve1"].ID, m["node/pve1"].ID)
+	}
+	// Its guests are gone too: now it is forgotten.
+	for i := 0; i < forgetReads; i++ {
+		m = poll(strings.NewReplacer(`"type":"qemu"`, `"type":"pool"`).Replace(withoutNode))
+	}
+	if _, ok := m["node/pve1"]; ok {
+		t.Fatal("still watched with no guest naming it")
+	}
+}
+
+// Proxmox always fails when asked about one deleted guest: that one stays as
+// it was, asked about now and then, and the rest of the pass goes on.
+func TestGuestProxmoxDoesNotAnswerAboutDoesNotStopTheRest(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	var log strings.Builder
+	e.svc.Log = slog.New(slog.NewTextHandler(&log, nil))
+	poll := e.poller(t, pve, forgetAfter/2)
+	first := poll("")
+	pve.set(func(f *fakePVE) { f.permFails = "/vms/100" })
+	// web and games are deleted, a new VM appears.
+	after := strings.Replace(noGuests(t), `{"id":"qemu/100"`, `{"id":"qemu/300","type":"qemu","node":"pve1","vmid":300,"name":"new","status":"running","maxcpu":1},{"id":"qemu/100"`, 1)
+	var m map[string]uptime.View
+	for i := 0; i < forgetReads; i++ {
+		m = poll(after)
+	}
+	if m["qemu/300"].ID == 0 {
+		t.Fatal("the new VM got no monitor")
+	}
+	if m["qemu/100"].ID != first["qemu/100"].ID {
+		t.Fatal("a guest Proxmox did not answer about was forgotten")
+	}
+	if _, ok := m["qemu/101"]; ok {
+		t.Fatal("the guest after it is still watched")
+	}
+	if n := strings.Count(log.String(), "ref=qemu/100"); n != 1 {
+		t.Fatalf("logged %d times:\n%s", n, log.String())
+	}
+	asked := pve.count("/access/permissions")
+	fast := e.poller(t, pve, time.Second)
+	for i := 0; i < 5; i++ {
+		fast(after)
+	}
+	if n := pve.count("/access/permissions"); n != asked {
+		t.Fatalf("asked %d more times in 5 quick reads", n-asked)
+	}
+	pve.set(func(f *fakePVE) { f.permFails = "" })
+	poll(after)
+	if m = poll(after); m["qemu/100"].ID != 0 {
+		t.Fatal("not forgotten once Proxmox answers")
 	}
 }
