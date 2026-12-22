@@ -281,7 +281,7 @@ func OutagesBetween(ctx context.Context, db *sql.DB, from, to time.Time) ([]Outa
 
 // Compact aggregates raw heartbeats into 15 min and 1 h buckets and applies
 // retention: raw 48 h, 15 min 30 days, 1 h 1 year. Idempotent. With catchUp it
-// first adds, from all the raw checks kept, the buckets that no earlier run
+// first adds, from the raw checks kept, the buckets that no earlier run
 // wrote because the hub stopped before it could. It never replaces one of
 // those: the raw checks of the oldest may be half deleted.
 func Compact(ctx context.Context, db *sql.DB, now time.Time, catchUp bool) error {
@@ -293,7 +293,13 @@ func Compact(ctx context.Context, db *sql.DB, now time.Time, catchUp bool) error
 			from = to - 8*width
 		}
 		if catchUp {
-			if err := rollUp(ctx, db, "IGNORE", res, 0, from); err != nil {
+			// From the newest bucket on: adding up two days of checks again on
+			// every start would hold the write lock for seconds.
+			var last int64
+			if err := db.QueryRowContext(ctx, `SELECT coalesce(max(t),0) FROM rollups WHERE res=?`, res).Scan(&last); err != nil {
+				return err
+			}
+			if err := rollUp(ctx, db, "IGNORE", res, last, from); err != nil {
 				return err
 			}
 		}

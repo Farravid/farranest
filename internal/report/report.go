@@ -47,6 +47,9 @@ const stateName = "report.monthly"
 
 type state struct {
 	Month string `json:"month"` // "2026-11"
+	// The last month reported. Month alone would send it again after a while
+	// with the clock behind.
+	Sent string `json:"sent,omitempty"`
 }
 
 func (m *Monthly) clock() time.Time {
@@ -97,7 +100,7 @@ func (m *Monthly) Tick(ctx context.Context) error {
 	// there would be no report until that month. One month ahead is left alone,
 	// since a change of time zone on the 1st is enough for it.
 	if st.Month > last.AddDate(0, 1, 0).Format("2006-01") {
-		return m.Store.PutJSON(ctx, stateName, state{month})
+		return m.Store.PutJSON(ctx, stateName, state{month, st.Sent})
 	}
 	conf := m.Settings.Get()
 	if !conf.Notifications.MonthlyReport || !known {
@@ -106,9 +109,9 @@ func (m *Monthly) Tick(ctx context.Context) error {
 		if st.Month >= month {
 			return nil
 		}
-		return m.Store.PutJSON(ctx, stateName, state{month})
+		return m.Store.PutJSON(ctx, stateName, state{month, st.Sent})
 	}
-	if st.Month >= month || now.Before(time.Date(now.Year(), now.Month(), 1, sendHour, 0, 0, 0, now.Location())) {
+	if st.Month >= month || st.Sent == month || now.Before(time.Date(now.Year(), now.Month(), 1, sendHour, 0, 0, 0, now.Location())) {
 		return nil
 	}
 	// Held by quiet hours, the report would arrive as its title alone.
@@ -124,7 +127,7 @@ func (m *Monthly) Tick(ctx context.Context) error {
 	}
 	// Recorded before it is queued: a crash in between loses a report that the
 	// web still shows, where the other order would send it twice.
-	if err := m.Store.PutJSON(ctx, stateName, state{month}); err != nil {
+	if err := m.Store.PutJSON(ctx, stateName, state{month, month}); err != nil {
 		return err
 	}
 	m.Notify.Send(n)
@@ -230,7 +233,7 @@ next:
 		}
 		if o.Parent != 0 && names[o.Parent] != "" {
 			end := to
-			if o.End != nil {
+			if o.End != nil && o.End.Before(to) {
 				end = *o.End
 			}
 			for _, p := range all {

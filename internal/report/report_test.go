@@ -309,6 +309,12 @@ func TestOutagesNobodyElseExplains(t *testing.T) {
 			f.incident(t, router, "down", "2026-11-03 14:00", "2026-11-03 14:30", nil)
 			f.incident(t, web, "down", "2026-11-03 14:01", "2026-11-03 14:31", router)
 		}, "Outages: 1, 30 min in total\nWeb: 30 min on day 3, 14:01"},
+		{"its parent came back after the month ended", func(f *fixture, router, web int64) {
+			f.hour(t, router, "2026-11-30 23:00", 60, 60)
+			f.hour(t, web, "2026-11-30 23:00", 60, 60)
+			f.incident(t, router, "down", "2026-11-30 22:00", "2026-12-01 02:00", nil)
+			f.incident(t, web, "down", "2026-11-30 22:01", "2026-12-01 08:00", router)
+		}, "Outages: 1, 2 h in total\nRouter: 2 h on day 30, 22:00"},
 		{"in maintenance all along", func(f *fixture, router, web int64) {
 			f.incident(t, web, "down", "2026-11-20 02:00", "2026-11-20 04:00", nil)
 		}, none},
@@ -372,6 +378,30 @@ func TestClockAheadDoesNotSilenceTheReport(t *testing.T) {
 	f.tick(t)
 	if n := f.sent(); !strings.HasPrefix(n.Title, "Monthly report, December 2026") {
 		t.Fatalf("sent %q", n.Title)
+	}
+}
+
+func TestClockBehindDoesNotRepeatTheReport(t *testing.T) {
+	f := newFixture(t)
+	f.set(t, func(a *settings.All) { a.Notifications.MonthlyReport = true })
+	f.at("2026-10-15 12:00")
+	f.tick(t)
+	f.at("2026-11-01 09:00")
+	f.tick(t)
+	if n := f.sent(); !strings.HasPrefix(n.Title, "Monthly report, October 2026") {
+		t.Fatalf("sent %q", n.Title)
+	}
+	f.at("2023-01-01 00:20") // no battery and no network yet
+	f.tick(t)
+	f.at("2026-11-15 12:00")
+	f.tick(t)
+	if n := f.sent(); n.Title != "" {
+		t.Fatalf("sent again: %q", n.Title)
+	}
+	f.at("2026-12-01 09:00")
+	f.tick(t)
+	if n := f.sent(); !strings.HasPrefix(n.Title, "Monthly report, November 2026") {
+		t.Fatalf("next month: %q", n.Title)
 	}
 }
 
