@@ -177,7 +177,7 @@ func TestInvalidFileChangesNothing(t *testing.T) {
 		if len(fx.sent) != 1 {
 			t.Errorf("%s: %d notices", name, len(fx.sent))
 		}
-		if n := fx.sent[0]; l10n.Translate("es", n.Title) == n.Title || !strings.HasPrefix(l10n.Translate("es", "Line 3: "+fx.Status().Problems[0].Message), "Línea 3: ") {
+		if n := fx.sent[0]; l10n.Translate("es", n.Title) == n.Title || !strings.HasPrefix(l10n.Translate("es", "Line 3: "+fx.Status().Problems[0].Message), "Línea 3: ") { // spanish:ok, the translation is what is tested
 			t.Errorf("%s: not in Spanish: %+v", name, n)
 		}
 		fx.check(context.Background(), false)
@@ -436,7 +436,7 @@ func TestExportRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	fx := start(t, t.TempDir(), "")
 	router, _ := fx.Engine.Create(ctx, uptime.Config{Name: "Router", Type: "ping", Target: "192.0.2.1", Notify: true, ParentIDs: []int64{70}})
-	fx.Engine.Create(ctx, uptime.Config{Name: "Médiathèque: true", Type: "http", Target: "https://m.example.com", Notify: false, Group: "Media", Tags: []string{"no", "tv"},
+	fx.Engine.Create(ctx, uptime.Config{Name: "Büro: true", Type: "http", Target: "https://m.example.com", Notify: false, Group: "Media", Tags: []string{"no", "tv"},
 		Method: "POST", Body: "{\"a\": 1}\n", Headers: []uptime.HTTPHeader{{Name: "X-Api-Key", Value: "hunter2-a", Secret: true}, {Name: "Accept", Value: "text/html"}, {Name: "Cookie", Value: "hunter2-b"}},
 		Auth: "basic", AuthUser: "u", AuthSecret: "hunter2-c", ParentIDs: []int64{router.ID}, DegradedCodes: []int{}, Interval: 300, Keyword: "123"})
 	fx.Engine.Create(ctx, uptime.Config{Name: "Router", Type: "push", Grace: 60, Notify: true})
@@ -453,7 +453,7 @@ func TestExportRoundTrip(t *testing.T) {
 		t.Fatalf("\n%s", out)
 	}
 	f, ps := Parse(out, lookupIn(map[string]string{
-		"env:M_DIATH_QUE_TRUE_X_API_KEY": "hunter2-a", "env:M_DIATH_QUE_TRUE_COOKIE": "hunter2-b", "env:M_DIATH_QUE_TRUE_PASSWORD": "hunter2-c"}))
+		"env:B_RO_TRUE_X_API_KEY": "hunter2-a", "env:B_RO_TRUE_COOKIE": "hunter2-b", "env:B_RO_TRUE_PASSWORD": "hunter2-c"}))
 	if len(ps) > 0 {
 		t.Fatalf("%v\n%s", ps, out)
 	}
@@ -466,7 +466,7 @@ func TestExportRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Only the cookie changes: from now on it is stored as a secret.
-	if len(res.Created)+len(res.Retired) != 0 || !slices.Equal(res.Updated, []string{"Médiathèque: true"}) {
+	if len(res.Created)+len(res.Retired) != 0 || !slices.Equal(res.Updated, []string{"Büro: true"}) {
 		t.Errorf("%+v\n%s", res, out)
 	}
 }
