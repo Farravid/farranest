@@ -31,7 +31,7 @@ func TestPlanScript(t *testing.T) {
 		Lock:    "/run/lock/restic-cloud.lock"}
 	p := webPlan(1)
 	p.Exclude = append(p.Exclude, "it's")
-	s := planScript(p, repo)
+	s := planScript(p, repo, copyLocks{})
 	for _, want := range []string{
 		`R=(restic -o 'sftp.command=ssh -i /root/.ssh/k`,
 		`exec 8>'/run/lock/web-deploy'`,
@@ -56,11 +56,11 @@ func TestPlanScript(t *testing.T) {
 		}
 	}
 	p.ReadDataPct = 5
-	if s := planScript(p, repo); !strings.Contains(s, `check --read-data-subset=5%`+"\n") {
+	if s := planScript(p, repo, copyLocks{}); !strings.Contains(s, `check --read-data-subset=5%`+"\n") {
 		t.Fatalf("readDataPct 5 reads 5%%:\n%s", s)
 	}
 	p.Keep, p.ReadDataOn, p.SQLite, p.Required = agentproto.BackupKeep{}, 0, nil, nil
-	s = planScript(p, agentproto.ResticRepo{URL: "/srv/repo", PasswordFile: "/root/p"})
+	s = planScript(p, agentproto.ResticRepo{URL: "/srv/repo", PasswordFile: "/root/p"}, copyLocks{})
 	if strings.Contains(s, "forget") || strings.Contains(s, "--read-data") || strings.Contains(s, "flock -w 3000 9") || strings.Contains(s, "for f in") {
 		t.Fatalf("keeps everything, no read-data, one lock, nothing required:\n%s", s)
 	}
@@ -98,7 +98,7 @@ exit 0
 	os.WriteFile(pw, []byte("x"), 0o600)
 	p := &agentproto.BackupPlan{Repo: 1, Tag: "sys-config", Paths: []string{"/etc"}, Required: []string{"/etc/pve/x.conf"},
 		Keep: agentproto.BackupKeep{Daily: 30}, PruneOn: int(time.Now().Weekday()+6)%7 + 1, Before: "echo before >>\"$LOG\""}
-	s := planScript(p, agentproto.ResticRepo{URL: "rclone:remote:backups/r", PasswordFile: pw, Options: []string{"rclone.connections=2"}})
+	s := planScript(p, agentproto.ResticRepo{URL: "rclone:remote:backups/r", PasswordFile: pw, Options: []string{"rclone.connections=2"}}, copyLocks{})
 	f := filepath.Join(dir, "s.sh")
 	os.WriteFile(f, []byte(s), 0o600)
 	run := func(free int) (string, error) {
@@ -133,7 +133,7 @@ exit 0
 	if got, err := run(10); err == nil || !strings.Contains(got, "forget") {
 		t.Fatalf("under %d GiB free it fails after forget: %v\n%s", minFreeGiB, err, got)
 	}
-	os.WriteFile(f, []byte(planScript(p, agentproto.ResticRepo{URL: "rclone:other:c/r", PasswordFile: pw})), 0o600)
+	os.WriteFile(f, []byte(planScript(p, agentproto.ResticRepo{URL: "rclone:other:c/r", PasswordFile: pw}, copyLocks{})), 0o600)
 	if got, err := run(200); err != nil || !strings.Contains(got, "prune") || strings.Contains(got, "rclone cleanup") {
 		t.Fatalf("another remote prunes and never runs rclone cleanup: %v\n%s", err, got)
 	}
@@ -207,7 +207,7 @@ var goldenRepos = map[string]agentproto.ResticRepo{
 func TestPlanScriptGolden(t *testing.T) {
 	for name, repo := range goldenRepos {
 		t.Run(name, func(t *testing.T) {
-			got := planScript(goldenPlan(), repo)
+			got := planScript(goldenPlan(), repo, copyLocks{})
 			file := filepath.Join("testdata", "plans", name+".sh")
 			if *updateGolden {
 				os.MkdirAll(filepath.Dir(file), 0o755)
@@ -228,7 +228,7 @@ func TestPlanScriptGolden(t *testing.T) {
 
 func TestPlanScriptNoBackendSpecifics(t *testing.T) {
 	for name, repo := range goldenRepos {
-		s := planScript(goldenPlan(), repo)
+		s := planScript(goldenPlan(), repo, copyLocks{})
 		for _, bad := range []string{"PRO" + "TON", "pro" + "tondrive", "RCLONE_DRI" + "VE_"} {
 			if strings.Contains(s, bad) {
 				t.Errorf("%s: script mentions %q", name, bad)

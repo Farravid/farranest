@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -333,6 +334,11 @@ func planLosesBackups(cur, want *agentproto.BackupPlan) bool {
 	if cur == nil || cur.Repo != want.Repo || cur.Tag != want.Tag {
 		return true
 	}
+	for _, c := range want.CopyTo {
+		if !slices.ContainsFunc(cur.CopyTo, func(o agentproto.PlanCopy) bool { return o.Repo == c.Repo }) {
+			return true // its retention starts in that repository
+		}
+	}
 	o := cur.Keep
 	return o.Daily+o.Weekly+o.Monthly+o.Yearly == 0 ||
 		k.Daily < o.Daily || k.Weekly < o.Weekly || k.Monthly < o.Monthly || k.Yearly < o.Yearly
@@ -376,7 +382,7 @@ func (s *Server) requestedTask(ctx context.Context, op string, id int64, r *http
 		if now != nil {
 			m = now.MachineID
 		}
-		if sc, err := s.Fleet.PlanScript(ctx, m, want.Plan); err == nil {
+		if sc, err := s.Fleet.PlanScript(ctx, m, &want.TaskDef); err == nil {
 			want.Script = sc
 		} else {
 			want.Script = "# The plan is not valid: " + err.Error()
@@ -407,6 +413,18 @@ func (s *Server) describeTask(ctx context.Context, op string, id int64, r *http.
 	return ""
 }
 
+// scripts is everything a task runs: its script and those of its plan's
+// copies.
+func scripts(d agentproto.TaskDef) string {
+	out := d.Script
+	if d.Plan != nil {
+		for _, c := range d.Plan.CopyTo {
+			out += c.Script
+		}
+	}
+	return out
+}
+
 // approvalDetail is the script a task request would run, as a diff against
 // the one it has now.
 func (s *Server) approvalDetail(ctx context.Context, rt Route, r *http.Request, body []byte) string {
@@ -426,10 +444,10 @@ func (s *Server) approvalDetail(ctx context.Context, rt Route, r *http.Request, 
 	}
 	old := ""
 	if now != nil {
-		old = now.Script
+		old = scripts(now.TaskDef)
 	}
 	head := fmt.Sprintf("Horario: %s · tipo: %s · activa: %v\n", want.Schedule, want.Kind, want.Enabled)
-	return head + LineDiff(old, want.Script)
+	return head + LineDiff(old, scripts(want.TaskDef))
 }
 
 // LineDiff is a line diff of two texts: "- " removed, "+ " added, "  " kept,

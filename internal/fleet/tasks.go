@@ -43,7 +43,7 @@ func EventSchedule(s string) bool {
 // newTriggers says whether a task needs an agent with
 // agentproto.FeatureTaskTriggers.
 func newTriggers(d agentproto.TaskDef) bool {
-	return EventSchedule(d.Schedule) || len(d.RequiresMounts) > 0
+	return EventSchedule(d.Schedule) || len(d.RequiresMounts) > 0 || hasCopies(d) // a copy is a "manual" task
 }
 
 const taskScriptMax = 256 << 10
@@ -65,6 +65,8 @@ func ValidateTask(d agentproto.TaskDef) error {
 	switch {
 	case !taskName.MatchString(d.Name):
 		return bad("The name allows lowercase letters, digits and hyphens (40 at most) and starts with a letter or digit")
+	case copyName.MatchString(d.Name):
+		return bad("That name is reserved for the copies of backup plans")
 	case strings.TrimSpace(d.Title) == "" || len(d.Title) > 120 || strings.ContainsAny(d.Title, "\r\n\t") || strings.ContainsFunc(d.Title, func(r rune) bool { return r < 0x20 }):
 		return bad("The title is a single line of up to 120 characters")
 	case d.Kind != "backup" && d.Kind != "update" && d.Kind != "task":
@@ -318,6 +320,7 @@ func (f *Fleet) CreateTask(ctx context.Context, machine int64, d agentproto.Task
 		return Task{}, err
 	}
 	f.Audit.Record(ctx, actor, "task.create", fmt.Sprintf("task:%d", id), fmt.Sprintf("Created the task “%s” on %s", d.Title, name), nil)
+	f.syncCopyLocks(ctx, machine)
 	f.SyncTasks(ctx, machine)
 	t, _, err := f.Task(ctx, id)
 	return t, err
@@ -392,6 +395,9 @@ func (f *Fleet) UpdateTask(ctx context.Context, id int64, expect int, d agentpro
 		what = fmt.Sprintf("Changed the task “%s” (the script too): version %d", d.Title, v)
 	}
 	f.Audit.Record(ctx, actor, "task.update", fmt.Sprintf("task:%d", id), what, nil)
+	if actor != "system" {
+		f.syncCopyLocks(ctx, old.machine)
+	}
 	f.SyncTasks(ctx, old.machine)
 	t, _, err := f.Task(ctx, id)
 	return t, err
@@ -508,6 +514,7 @@ func (f *Fleet) restoreTask(ctx context.Context, data json.RawMessage) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	f.syncCopyLocks(ctx, d.Machine)
 	f.SyncTasks(ctx, d.Machine)
 	return nil
 }
@@ -571,8 +578,11 @@ func (f *Fleet) SyncTasks(ctx context.Context, machine int64) {
 		return
 	}
 	args := agentproto.TasksApplyArgs{Tasks: []agentproto.TaskDef{}}
+	names := f.repoNames(ctx)
+	copies := map[int64][]agentproto.TaskDef{}
 	for _, r := range rows {
-		args.Tasks = append(args.Tasks, r.def)
+		copies[r.id] = copyTasks(r.def, names)
+		args.Tasks = append(append(args.Tasks, r.def), copies[r.id]...)
 	}
 	// Not the caller's cancel: the lock must stay held while the agent may
 	// still be applying this set.
@@ -596,7 +606,13 @@ func (f *Fleet) SyncTasks(ctx context.Context, machine int64) {
 	var res agentproto.TasksApplyResult
 	json.Unmarshal(raw, &res)
 	for _, r := range rows {
-		if e := res.Errors[r.def.Name]; e != "" {
+		e := res.Errors[r.def.Name]
+		for _, c := range copies[r.id] {
+			if x := res.Errors[c.Name]; x != "" && e == "" {
+				e = fmt.Sprintf("“%s”: %s", c.Title, x)
+			}
+		}
+		if e != "" {
 			f.DB.ExecContext(ctx, `UPDATE tasks SET apply_error=? WHERE id=? AND version=?`, e, r.id, r.version)
 		} else {
 			f.DB.ExecContext(ctx, `UPDATE tasks SET applied_version=?, apply_error='' WHERE id=? AND version=?`, r.version, r.id, r.version)
@@ -615,7 +631,9 @@ func (f *Fleet) syncTasksIfNeeded(ctx context.Context, machine int64, r agentpro
 	refused := map[string]bool{}
 	pending := false
 	for _, t := range rows {
-		want[t.def.Name], refused[t.def.Name] = true, t.applyErr != ""
+		for _, d := range append(copyTasks(t.def, nil), t.def) {
+			want[d.Name], refused[d.Name] = true, t.applyErr != ""
+		}
 		pending = pending || (t.applied != t.version && t.applyErr == "")
 	}
 	have := map[string]bool{}

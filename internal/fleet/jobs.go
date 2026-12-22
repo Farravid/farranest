@@ -308,10 +308,12 @@ func (f *Fleet) probeJob(cfg uptime.Config) uptime.Observation {
 	m := f.ms[cfg.MachineID]
 	raw := ""
 	var job *agentproto.Job
+	var others []*jobState
 	var dbID int64
 	var upSince time.Time
 	if m != nil {
 		raw, upSince = f.rawLocked(m, now), m.statusSince
+		others = append(others, m.jobs...)
 		for _, j := range m.jobs {
 			if strconv.FormatInt(j.dbID, 10) == cfg.Target && !j.gone(m) {
 				c := j.Job
@@ -331,6 +333,17 @@ func (f *Fleet) probeJob(cfg uptime.Config) uptime.Observation {
 		upSince = later(upSince, f.taskSince(cfg.MachineID, job.Task, now))
 	}
 	o := JobObservation(*job, now, upSince)
+	if copyName.MatchString(job.Task) {
+		if ref := f.plansWithCopies(context.Background())[planKey(cfg.MachineID, job.Task)]; ref != nil {
+			var plan []agentproto.JobRun
+			for _, j := range others {
+				if j.Task == ref.name {
+					plan = j.Runs
+				}
+			}
+			o = copyObservation(*job, plan, ref.savedAt, now, upSince)
+		}
+	}
 	if job.Kind == "update" {
 		var last *agentproto.JobRun
 		if n := len(job.Runs); n > 0 {
@@ -613,8 +626,11 @@ type JobView struct {
 	Next          int64  `json:"next,omitempty"`
 	Runnable      bool   `json:"runnable"`
 	// Task and TaskID: the Farranest task this job runs (editable in Farranest).
-	Task      string             `json:"task,omitempty"`
-	TaskID    int64              `json:"taskId,omitempty"`
+	Task   string `json:"task,omitempty"`
+	TaskID int64  `json:"taskId,omitempty"`
+	// Places: a plan that saves to several repositories, and what each has.
+	// The plan's job and those of its copies carry the same list.
+	Places    []BackupPlace      `json:"places,omitempty"`
 	PeriodSec int64              `json:"periodSec"`
 	UsualSec  int64              `json:"usualSec"`
 	SeenAt    time.Time          `json:"seenAt"`
@@ -731,23 +747,25 @@ func (f *Fleet) taskIDs() map[string]int64 {
 	return out
 }
 
-func withTaskIDs(vs []JobView, ids map[string]int64) []JobView {
+func (f *Fleet) withTaskIDs(vs []JobView, mons map[string]uptime.View) []JobView {
+	ids := f.taskIDs()
 	for i := range vs {
 		if vs[i].Task != "" {
 			vs[i].TaskID = ids[fmt.Sprintf("%d/%s", vs[i].MachineID, vs[i].Task)]
 		}
+	}
+	if refs := f.plansWithCopies(context.Background()); len(refs) > 0 {
+		f.withPlaces(vs, refs, f.repoNames(context.Background()), mons)
 	}
 	return vs
 }
 
 // Jobs lists the jobs of one kind ("" for all) of every machine.
 func (f *Fleet) Jobs(kind string) []JobView {
-	ids := f.taskIDs()
 	mons := f.jobMonitors(0)
 	now := f.clock()
 	from := now.Add(-overviewRuns).UnixMilli()
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	out := []JobView{}
 	for _, m := range f.sortedLocked() {
 		for _, j := range m.jobs {
@@ -756,7 +774,8 @@ func (f *Fleet) Jobs(kind string) []JobView {
 			}
 		}
 	}
-	return withTaskIDs(out, ids)
+	f.mu.Unlock()
+	return f.withTaskIDs(out, mons)
 }
 
 // sortedLocked: machines by name.
@@ -809,7 +828,7 @@ func (f *Fleet) Job(ctx context.Context, id int64, rng time.Duration) (JobView, 
 	if !found {
 		return v, sql.ErrNoRows
 	}
-	v = withTaskIDs([]JobView{v}, f.taskIDs())[0]
+	v = f.withTaskIDs([]JobView{v}, mons)[0]
 	if v.Kind == "update" {
 		v.Reviews = f.lastReviews(ctx, id)
 	}

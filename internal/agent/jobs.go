@@ -290,6 +290,7 @@ type invocation struct {
 	errLine    string // the last line that reads as an error
 	sinceErr   int    // lines logged after errLine
 	restic     agentproto.ResticStats
+	copied     int64
 	resticSeen bool
 }
 
@@ -480,6 +481,11 @@ func (u *unitJournal) read(data []byte) {
 			in.errLine, in.sinceErr = msg, 0
 		}
 		in.parseRestic(msg)
+		if s, ok := strings.CutPrefix(msg, agentproto.CopiedLine); ok {
+			if t, err := time.Parse(time.RFC3339, s); err == nil {
+				in.copied = t.UnixMilli()
+			}
+		}
 	}
 }
 
@@ -500,7 +506,7 @@ func (u *unitJournal) runs(t timerInfo) []agentproto.JobRun {
 		if in.start.IsZero() {
 			continue // only its last lines are inside the window read
 		}
-		r := agentproto.JobRun{ID: id, Start: in.start.UnixMilli()}
+		r := agentproto.JobRun{ID: id, Start: in.start.UnixMilli(), Copied: in.copied}
 		if !in.end.IsZero() {
 			r.End = in.end.UnixMilli()
 		}

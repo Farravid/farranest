@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/farravid/farranest/internal/agentproto"
@@ -55,6 +56,9 @@ func validatePlan(p *agentproto.BackupPlan) error {
 	case p.WaitLock != "" && (!strings.HasPrefix(p.WaitLock, "/run/lock/") || !cleanAbsPath(p.WaitLock)):
 		return bad("The lock to wait for is a file under /run/lock")
 	}
+	if len(p.CopyTo) > 5 {
+		return bad("A backup can be copied to 5 other repositories at most")
+	}
 	for _, n := range []int{p.Keep.Daily, p.Keep.Weekly, p.Keep.Monthly, p.Keep.Yearly} {
 		if n < 0 || n > 1000 {
 			return bad("How many to keep is from 0 to 1000")
@@ -83,22 +87,43 @@ func validatePlan(p *agentproto.BackupPlan) error {
 // q quotes s for bash.
 func q(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// PlanScript is the script a backup plan runs on machine.
-func (f *Fleet) PlanScript(ctx context.Context, machine int64, p *agentproto.BackupPlan) (string, error) {
+// PlanScript is the script the backup plan of d runs on machine. It also
+// writes the script of each of the plan's copies.
+func (f *Fleet) PlanScript(ctx context.Context, machine int64, d *agentproto.TaskDef) (string, error) {
+	p := d.Plan
 	if err := validatePlan(p); err != nil {
 		return "", err
 	}
-	mid, repo, err := f.repoArgs(ctx, p.Repo)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && mid != machine) {
-		return "", ErrTaskInvalid{"That repository does not belong to this machine"}
-	}
+	repo, err := f.machineRepo(ctx, machine, p.Repo)
 	if err != nil {
 		return "", err
 	}
-	return planScript(p, repo), nil
+	if err := f.writeCopies(ctx, machine, p, repo); err != nil {
+		return "", err
+	}
+	var copies []string
+	for _, c := range p.CopyTo {
+		copies = append(copies, CopyTaskName(d.Name, c.Repo))
+	}
+	locks, err := f.copyLocks(ctx, machine, d)
+	if err != nil {
+		return "", err
+	}
+	return planScript(p, repo, locks, copies...), nil
 }
 
-func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
+// machineRepo is how to open a repository of machine.
+func (f *Fleet) machineRepo(ctx context.Context, machine, id int64) (agentproto.ResticRepo, error) {
+	mid, repo, err := f.repoArgs(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && mid != machine) {
+		return repo, ErrTaskInvalid{"That repository does not belong to this machine"}
+	}
+	return repo, err
+}
+
+// planScript writes the backup's script; copies are the tasks it starts once
+// the backup is made and checked.
+func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo, locks copyLocks, copies ...string) string {
 	var b strings.Builder
 	w := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
 	w("#!/usr/bin/env bash")
@@ -119,12 +144,22 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 	w(`[ -s "$RESTIC_PASSWORD_FILE" ] || { log "repository password file missing: $RESTIC_PASSWORD_FILE"; exit 1; }`)
 	fd := 8
 	for _, l := range []string{p.WaitLock, repo.Lock} {
-		if l == "" {
+		if l == "" || (locks.repo != 0 && l == copyLock(locks.repo)) {
 			continue
 		}
+		wait, text := 3000, "50 min"
+		if slices.Contains(locks.slow, l) {
+			wait, text = 10800, "3 h"
+		}
 		w("exec %d>%s", fd, q(l))
-		w(`flock -w 3000 %d || { log %s; exit 1; }`, fd, q(l+" has been busy for 50 min"))
+		w(`flock -w %d %d || { log %s; exit 1; }`, wait, fd, q(l+" has been busy for "+text))
 		fd++
+	}
+	if locks.repo != 0 {
+		w(`# Copies of other backups come to this repository. They can be written at the`)
+		w(`# same time as this backup, but not during their check and cleanup.`)
+		w("exec %d>%s", fd, q(copyLock(locks.repo)))
+		w(`flock -s -w 10800 %d || { log "a copy has been checking this repository for 3 h"; exit 1; }`, fd)
 	}
 
 	if p.Before != "" {
@@ -175,44 +210,7 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 		V = "watched "
 		w("")
 		w("REMOTE=%s", q(strings.TrimPrefix(repo.URL, "rclone:")))
-		w(`# restic over rclone sometimes hangs after a remote error: no connections`)
-		w(`# and no error, forever. Hung = the process tree moves less than 1 MiB`)
-		w(`# in 10 min (even hung it renews the lock); it is killed and retried, and restic`)
-		w(`# reuses what was uploaded. A real failure is not retried.`)
-		w(`io_tree() {`)
-		w(`  local p s=0 all=("$1") i=0`)
-		w(`  while [ $i -lt ${#all[@]} ]; do all+=($(pgrep -P "${all[$i]}" || true)); i=$((i+1)); done`)
-		w(`  for p in "${all[@]}"; do`)
-		w(`    s=$(( s + $(awk '/^(rchar|wchar)/{t+=$2} END{print t+0}' "/proc/$p/io" 2>/dev/null || echo 0) ))`)
-		w(`  done`)
-		w(`  echo "$s"`)
-		w(`}`)
-		w(`watched() {`)
-		w(`  local attempt pid last now idle rc`)
-		w(`  for attempt in 1 2 3 4 5 6; do`)
-		w(`    "$@" & pid=$!`)
-		w(`    last=$(io_tree "$pid"); idle=0`)
-		w(`    while kill -0 "$pid" 2>/dev/null; do`)
-		w(`      for s in $(seq 60); do sleep 1; kill -0 "$pid" 2>/dev/null || break; done`)
-		w(`      kill -0 "$pid" 2>/dev/null || break`)
-		w(`      now=$(io_tree "$pid")`)
-		w(`      if [ $(( now - last )) -lt 1048576 ]; then idle=$((idle+1)); else idle=0; fi`)
-		w(`      last=$now`)
-		w(`      if [ "$idle" -ge 10 ]; then`)
-		w(`        log "hung for 10 min (attempt $attempt): stopping and retrying"`)
-		w(`        pkill -INT -P "$pid" 2>/dev/null || true; kill -INT "$pid" 2>/dev/null || true; sleep 30`)
-		w(`        for p in $(pgrep -P "$pid"); do pkill -KILL -P "$p" 2>/dev/null || true; done`)
-		w(`        pkill -KILL -P "$pid" 2>/dev/null || true; kill -KILL "$pid" 2>/dev/null || true`)
-		w(`        break`)
-		w(`      fi`)
-		w(`    done`)
-		w(`    wait "$pid" && return 0`)
-		w(`    rc=$?`)
-		w(`    [ "$idle" -ge 10 ] || return "$rc"`)
-		w(`    "${R[@]}" unlock || true`)
-		w(`  done`)
-		w(`  log "still hanging after 6 attempts"; return 1`)
-		w(`}`)
+		writeWatched(w)
 		w(`# rclone sometimes leaves 0-byte files and counts them as uploaded, and`)
 		w(`# restoring fails. check sees them: 0 healthy, 2 if it removed the damaged ones (the`)
 		w(`# backup must be repeated) and 1 if anything else fails. They are deleted and the index rebuilt:`)
@@ -238,6 +236,9 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 	}
 
 	w("")
+	if locks.repo != 0 {
+		w(unlockStale + " # a copy that was killed leaves its own")
+	}
 	b.WriteString(openRepo)
 	b.WriteString(noScan)
 	w(`backup_run() {`)
@@ -265,6 +266,7 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 	}
 	w(`}`)
 	w(`backup_run`)
+	maintenance := b.Len()
 	if cloud {
 		w(`rc=0; check_repo || rc=$?`)
 		w(`if [ "$rc" -eq 2 ]; then`)
@@ -276,21 +278,12 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 		w(`%slog "cleanup"`, ind)
 		w(`%s%s"${R[@]}" prune`, ind, V)
 	}
-	k := p.Keep
-	if k.Daily+k.Weekly+k.Monthly+k.Yearly > 0 {
+	if keep := keepFlags(p.Keep); keep != "" {
 		w("")
 		w(`log "retention"`)
 		// By tag, not by paths (restic's default): changing what a plan saves
 		// must not leave its older snapshots outside the retention.
-		b.WriteString(`"${R[@]}" forget --tag "$TAG" --group-by host,tags`)
-		for _, x := range []struct {
-			flag string
-			n    int
-		}{{"daily", k.Daily}, {"weekly", k.Weekly}, {"monthly", k.Monthly}, {"yearly", k.Yearly}} {
-			if x.n > 0 {
-				fmt.Fprintf(&b, " --keep-%s %d", x.flag, x.n)
-			}
-		}
+		b.WriteString(`"${R[@]}" forget --tag "$TAG" --group-by host,tags` + keep)
 		if p.PruneOn == 0 && !cloud {
 			w(" --prune")
 		} else {
@@ -327,6 +320,28 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 		w(`log "check"`)
 		w(`"${R[@]}" check`)
 	}
+	if locks.repo != 0 {
+		body := strings.TrimSpace(b.String()[maintenance:])
+		head := b.String()[:maintenance]
+		b.Reset()
+		b.WriteString(head)
+		w("")
+		w(`# A copy that is being written can take hours. The backup is made: the rest can wait.`)
+		w(`if flock -w 1800 %d; then`, fd)
+		w(unlockStale)
+		w("%s", body)
+		w(`else`)
+		w(`  log "a copy is being written to this repository: the retention and the check are left for the next backup"`)
+		w(`fi`)
+	}
+	for i, c := range copies {
+		if i == 0 {
+			w("")
+			w(`# The other repositories get this backup from their own tasks: what happens there`)
+			w(`# is told there and does not change the result of this one.`)
+		}
+		w(`systemctl start --no-block %s || log "could not start the copy %s"`, q("farranest-task-"+c+".service"), c)
+	}
 	if cloud {
 		// At the end: before forget and prune, a full cloud would skip exactly what frees space.
 		w(`# Brake: if the cloud fills up, every backup fails at once. Warn before that.`)
@@ -337,6 +352,62 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 		w(`fi`)
 	}
 	w(`log "done"`)
+	return b.String()
+}
+
+// writeWatched defines watched, which runs a restic command that may hang.
+func writeWatched(w func(string, ...any)) {
+	w(`# restic over rclone sometimes hangs after a remote error: no connections`)
+	w(`# and no error, forever. Hung = the process tree moves less than 1 MiB`)
+	w(`# in 10 min (even hung it renews the lock); it is killed and retried, and restic`)
+	w(`# reuses what was uploaded. A real failure is not retried.`)
+	w(`io_tree() {`)
+	w(`  local p s=0 all=("$1") i=0`)
+	w(`  while [ $i -lt ${#all[@]} ]; do all+=($(pgrep -P "${all[$i]}" || true)); i=$((i+1)); done`)
+	w(`  for p in "${all[@]}"; do`)
+	w(`    s=$(( s + $(awk '/^(rchar|wchar)/{t+=$2} END{print t+0}' "/proc/$p/io" 2>/dev/null || echo 0) ))`)
+	w(`  done`)
+	w(`  echo "$s"`)
+	w(`}`)
+	w(`watched() {`)
+	w(`  local attempt pid last now idle rc`)
+	w(`  for attempt in 1 2 3 4 5 6; do`)
+	w(`    "$@" & pid=$!`)
+	w(`    last=$(io_tree "$pid"); idle=0`)
+	w(`    while kill -0 "$pid" 2>/dev/null; do`)
+	w(`      for s in $(seq 60); do sleep 1; kill -0 "$pid" 2>/dev/null || break; done`)
+	w(`      kill -0 "$pid" 2>/dev/null || break`)
+	w(`      now=$(io_tree "$pid")`)
+	w(`      if [ $(( now - last )) -lt 1048576 ]; then idle=$((idle+1)); else idle=0; fi`)
+	w(`      last=$now`)
+	w(`      if [ "$idle" -ge 10 ]; then`)
+	w(`        log "hung for 10 min (attempt $attempt): stopping and retrying"`)
+	w(`        pkill -INT -P "$pid" 2>/dev/null || true; kill -INT "$pid" 2>/dev/null || true; sleep 30`)
+	w(`        for p in $(pgrep -P "$pid"); do pkill -KILL -P "$p" 2>/dev/null || true; done`)
+	w(`        pkill -KILL -P "$pid" 2>/dev/null || true; kill -KILL "$pid" 2>/dev/null || true`)
+	w(`        break`)
+	w(`      fi`)
+	w(`    done`)
+	w(`    wait "$pid" && return 0`)
+	w(`    rc=$?`)
+	w(`    [ "$idle" -ge 10 ] || return "$rc"`)
+	w(`    "${R[@]}" unlock || true`)
+	w(`  done`)
+	w(`  log "still hanging after 6 attempts"; return 1`)
+	w(`}`)
+}
+
+// keepFlags are restic forget's --keep-*, empty when everything is kept.
+func keepFlags(k agentproto.BackupKeep) string {
+	var b strings.Builder
+	for _, x := range []struct {
+		flag string
+		n    int
+	}{{"daily", k.Daily}, {"weekly", k.Weekly}, {"monthly", k.Monthly}, {"yearly", k.Yearly}} {
+		if x.n > 0 {
+			fmt.Fprintf(&b, " --keep-%s %d", x.flag, x.n)
+		}
+	}
 	return b.String()
 }
 
@@ -410,8 +481,11 @@ func (f *Fleet) withPlan(ctx context.Context, machine int64, d *agentproto.TaskD
 	if d.Plan == nil {
 		return nil
 	}
-	s, err := f.PlanScript(ctx, machine, d.Plan)
+	s, err := f.PlanScript(ctx, machine, d)
 	if err != nil {
+		return err
+	}
+	if err := f.checkSharedTag(ctx, machine, d); err != nil {
 		return err
 	}
 	d.Script = s

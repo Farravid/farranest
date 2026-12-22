@@ -2288,6 +2288,14 @@ mark {
   padding: var(--s-3) var(--s-4);
   border-top: 1px solid var(--line);
 }
+.placerow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-top: 1px solid var(--line);
+}
 .jlist > :first-child,
 .list__head + .srow {
   border-top: 0;

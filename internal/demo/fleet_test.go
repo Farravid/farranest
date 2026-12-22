@@ -31,7 +31,7 @@ func TestWaveIsRepeatableAndNoisy(t *testing.T) {
 // Before 04:30 the store's last cleanup is yesterday's, not today's yet to come.
 func TestAtlasJobsPastTimesStayInThePast(t *testing.T) {
 	now := time.Date(2026, 12, 19, 2, 4, 0, 0, time.UTC)
-	r := atlasJobs(now)
+	r := atlasJobs(now, "copy-2-00000000")
 	s := r.Stores[0]
 	if s.GC.At > now.UnixMilli() {
 		t.Errorf("last GC at %v, after now", time.UnixMilli(s.GC.At))

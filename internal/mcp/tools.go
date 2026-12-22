@@ -448,7 +448,7 @@ var Tools = []tool{
 			return call{Method: "PUT", Path: "/api/v1/tasks/" + id(a, "taskId") + "/script", Body: map[string]any{"script": a.str("script")}}
 		}},
 	{Name: "set_backup_plan", Title: "Change a backup's plan", Scopes: admin, Effect: true, Idempotent: true,
-		Description: "Replaces the plan of a Farranest backup (what it keeps, where, for how long and how it is checked); Farranest rewrites its script. It is applied directly, unless it can delete backups (keeping less than before, or another repository or tag): then it waits for a person. Read the current plan with get_task.",
+		Description: "Replaces the plan of a Farranest backup (what it keeps, where, for how long and how it is checked); Farranest rewrites its script. It is applied directly, unless it can delete backups (keeping less than before, or another repository, copy or tag): then it waits for a person. Read the current plan with get_task.",
 		Params: []param{{Name: "taskId", Type: "integer", Desc: "Task id.", Required: true, Min: 1},
 			{Name: "plan", Type: "string", Desc: planDesc, Required: true, MaxLen: 64 << 10}},
 		Build: func(a args) call {
@@ -898,7 +898,7 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-const planDesc = `Restic backup plan, as JSON: {"repo": id from list_repos (of the same machine), "tag": "label-of-its-snapshots", "paths": ["/etc"], "exclude": ["/root/.cache"], "sqlite": ["/srv/app/db.sqlite"] (databases in use: copied with their API and the copy is kept), "required": ["/etc/key-file"] (must be in every snapshot), "keep": {"daily": 30, "weekly": 0, "monthly": 12, "yearly": 0}, "readDataOn": 7 (day 1-7 on which all data is read; 0 none), "readDataPct": 5 (that day only this % of the data is read; 0 all), "pruneOn": 7 (day 1-7 on which forget also prunes the repository; 0 every time), "waitLock": "/run/lock/..." (lock to wait for), "before": "bash commands that run as root before copying"}. On rclone repositories: the backup is watched (retried if it hangs), an empty pack is deleted and the run repeated, and it fails with less than 40 GiB free. Only for tasks of kind backup.`
+const planDesc = `Restic backup plan, as JSON: {"repo": id from list_repos (of the same machine), "tag": "label-of-its-snapshots", "paths": ["/etc"], "exclude": ["/root/.cache"], "sqlite": ["/srv/app/db.sqlite"] (databases in use: copied with their API and the copy is kept), "required": ["/etc/key-file"] (must be in every snapshot), "copyTo": [{"repo": id}] (other repositories of that machine that get a copy of each snapshot; the same retention applies there), "keep": {"daily": 30, "weekly": 0, "monthly": 12, "yearly": 0}, "readDataOn": 7 (day 1-7 on which all data is read; 0 none), "readDataPct": 5 (that day only this % of the data is read; 0 all), "pruneOn": 7 (day 1-7 on which forget also prunes the repository; 0 every time), "waitLock": "/run/lock/..." (lock to wait for), "before": "bash commands that run as root before copying"}. On rclone repositories: the backup is watched (retried if it hangs), an empty pack is deleted and the run repeated, and it fails with less than 40 GiB free. Only for tasks of kind backup.`
 
 // planArg passes the plan on as JSON; what isn't JSON goes as is, for the API to refuse.
 func planArg(s string) any {
