@@ -370,7 +370,7 @@ var Tools = []tool{
 			return call{Method: "GET", Path: "/api/v1/jobs" + q}
 		}},
 	{Name: "get_task", Title: "A Farranest task", Scopes: admin, ReadOnly: true, Idempotent: true,
-		Description: "A Farranest task with its script (runs as root) and the list of saved versions.",
+		Description: "A Farranest task with its script (runs as root) and the list of saved versions. If it was adopted from a hand-made unit the script is left out (scriptHidden), because it may hold passwords: only a person sees it, in the web.",
 		Params:      []param{{Name: "taskId", Type: "integer", Desc: "Task id (from list_tasks).", Required: true, Min: 1}},
 		Untrusted:   []string{"$.applyError"},
 		Build:       func(a args) call { return call{Method: "GET", Path: "/api/v1/tasks/" + id(a, "taskId")} }},

@@ -101,7 +101,7 @@ Other options:
 | `--version v1.2.3` | Install a given release instead of the latest. |
 | `--from-hub` | Download the binary from the hub, for machines without internet access. |
 | `--binary ./farranest-agent` | Use a binary you already have. |
-| `--smart` | Read disk health (SMART). Needs `smartmontools`. The agent gets `CAP_SYS_ADMIN`, `CAP_SYS_RAWIO` and access to the raw disks, so anyone who took over its process would be practically root there. Off by default. |
+| `--smart` | Read disk health (SMART). Needs `smartmontools`. The agent gets `CAP_SYS_ADMIN`, `CAP_SYS_RAWIO` and access to the raw disks, so anyone who took over its process would be practically root there. Off by default. Disks behind a RAID controller need [one more line](#disks-behind-a-raid-controller). |
 | `--tasks` | Let Farranest create scheduled tasks and backup plans on this machine. They run as root, so this is root for Farranest on that machine. Off by default. |
 
 `checksums.txt` is signed with cosign. To check it by hand:
@@ -120,6 +120,16 @@ When you remove a machine in Farranest, its agent is refused from then on and do
 To see and act on that machine's containers, run two `lscr.io/linuxserver/socket-proxy` proxies bound to loopback there (read-only with `CONTAINERS=1`, `NETWORKS=1`, `ALLOW_LOGS=1` and `POST=0` on `127.0.0.1:2375`, and one with only `ALLOW_START`, `ALLOW_STOP` and `ALLOW_RESTARTS` on `127.0.0.1:2376`) and set them as `docker.endpoint` and `docker.actions` in `agent.yml`. `agent.example.yml` has the full command. Any user on the machine can reach those ports, so use linuxserver's proxy rather than tecnativa's: with `CONTAINERS=1`, tecnativa's also lets anyone copy files out of any container through `/archive` and `/export`. The install script does not add the agent to the `docker` group, which is equivalent to root; only updating apps through their compose file on that machine needs it (`compose.roots`). The [agent options](../configuration/#agentyml) are listed on the configuration page.
 
 To run the agent in a container instead, use the *Docker Compose* tab of *Add machine*, which gives a compose block with the hub address, key and token already filled in. A containerized agent cannot see or restart systemd units or read the journal.
+
+#### Disks behind a RAID controller
+
+`--smart` opens disks (`/dev/sd*`, `/dev/mmcblk*`) and NVMe drives, and keeps every other device closed. If `smartctl` reads your disks through a RAID controller's own device, add that device to `/etc/systemd/system/farranest-agent.service.d/smart.conf`, using its name in the *Character devices* list of `/proc/devices`:
+
+```ini
+DeviceAllow=char-NAME rw
+```
+
+Then run `systemctl daemon-reload` and `systemctl restart farranest-agent`. Running `install.sh` again keeps your changes to that file.
 
 ## Put a proxy in front
 

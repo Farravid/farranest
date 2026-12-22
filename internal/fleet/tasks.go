@@ -115,6 +115,8 @@ type Task struct {
 	UpdatedAt  time.Time `json:"updatedAt"`
 	// JobID is the job this task's runs show up as (0 until the agent reports it).
 	JobID int64 `json:"jobId,omitempty"`
+	// ScriptHidden: Script was left out for this caller (TaskAdopted).
+	ScriptHidden bool `json:"scriptHidden,omitempty"`
 }
 
 // TaskVersion is one saved definition.
@@ -123,6 +125,8 @@ type TaskVersion struct {
 	By      string              `json:"by"`
 	At      time.Time           `json:"at"`
 	Def     *agentproto.TaskDef `json:"def,omitempty"`
+	// ScriptHidden: Def.Script was left out for this caller (TaskAdopted).
+	ScriptHidden bool `json:"scriptHidden,omitempty"`
 }
 
 type taskRow struct {
@@ -212,6 +216,15 @@ func (f *Fleet) Task(ctx context.Context, id int64) (Task, []TaskVersion, error)
 		}
 	}
 	return f.taskView(rows[0], f.clock()), vs, vr.Err()
+}
+
+// TaskAdopted says whether a task took over a hand-made unit, whose script and
+// Environment= values may hold passwords. It looks at every saved version:
+// clearing Replaces in the current one doesn't clean the script.
+func (f *Fleet) TaskAdopted(ctx context.Context, id int64) (bool, error) {
+	var yes bool
+	err := f.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_versions WHERE task=? AND coalesce(json_extract(def,'$.replaces'),'')<>'')`, id).Scan(&yes)
+	return yes, err
 }
 
 // TaskVersionDef is a saved definition, script included.

@@ -23,8 +23,8 @@ import (
 func (s *Server) taskRoutes() []Route {
 	return []Route{
 		r("GET", "/tasks", "Tasks", "tasksList", "Farranest tasks of every machine (without the script; machine= filters)", "read").with(s.tasksList).io("", "[]Task"),
-		r("GET", "/tasks/{id}", "Tasks", "tasksGet", "A task with its script and versions", "admin").with(s.tasksGet).io("", "TaskDetail"),
-		r("GET", "/tasks/{id}/versions/{version}", "Tasks", "tasksVersion", "A saved version of a task, with its script", "admin").with(s.tasksVersion).io("", "Object"),
+		r("GET", "/tasks/{id}", "Tasks", "tasksGet", "A task with its script and versions. An API key gets an adopted task without the script (scriptHidden), which may hold passwords", "admin").with(s.tasksGet).io("", "TaskDetail"),
+		r("GET", "/tasks/{id}/versions/{version}", "Tasks", "tasksVersion", "A saved version of a task, with its script (left out for an API key if the task was adopted: scriptHidden)", "admin").with(s.tasksVersion).io("", "Object"),
 		r("POST", "/tasks", "Tasks", "tasksCreate", "Creates a task on a machine (with a key, waits for approval only if its backup plan can delete backups)", "admin").acts().destructiveWhen(s.losesBackups("tasksCreate")).with(s.tasksCreate).io("TaskInput", "Task"),
 		r("PUT", "/tasks/{id}", "Tasks", "tasksUpdate", "Changes title, type, schedule, timeout, dependencies or whether it is enabled (the script does not change)", "admin").acts().with(s.tasksUpdate).io("TaskInput", "Task"),
 		r("PUT", "/tasks/{id}/script", "Tasks", "tasksScript", "Changes the whole task, script or backup plan included (with a key, waits for approval only if the plan can delete backups)", "admin").acts().destructiveWhen(s.losesBackups("tasksScript")).with(s.tasksScript).io("TaskInput", "Task"),
@@ -89,7 +89,7 @@ func (s *Server) tasksGet(w http.ResponseWriter, r *http.Request, c *req) {
 		s.taskErr(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"task": t, "versions": vs})
+	writeJSON(w, 200, map[string]any{"task": s.taskFor(r.Context(), c, t), "versions": vs})
 }
 
 func (s *Server) tasksVersion(w http.ResponseWriter, r *http.Request, c *req) {
@@ -107,7 +107,45 @@ func (s *Server) tasksVersion(w http.ResponseWriter, r *http.Request, c *req) {
 		s.taskErr(w, err)
 		return
 	}
+	if s.hidesScript(r.Context(), c, id) {
+		out.Def.Script, out.ScriptHidden = "", true
+	}
 	writeJSON(w, 200, out)
+}
+
+// hidesScript: only a person on the web sees the script of an adopted task,
+// as with its proposal (adoptProposal).
+func (s *Server) hidesScript(ctx context.Context, c *req, id int64) bool {
+	if c.person() {
+		return false
+	}
+	adopted, err := s.Fleet.TaskAdopted(ctx, id)
+	return adopted || err != nil
+}
+
+func (s *Server) taskFor(ctx context.Context, c *req, t fleet.Task) fleet.Task {
+	if s.hidesScript(ctx, c, t.ID) {
+		t.Script, t.ScriptHidden = "", true
+	}
+	return t
+}
+
+// approvalFor leaves out of an approval the script of an adopted task: the
+// detail is a diff against it, and the result is the saved task.
+func (s *Server) approvalFor(ctx context.Context, c *req, a *approvalRow) Approval {
+	rest, ok := strings.CutPrefix(a.path, "/api/v1/tasks/")
+	if !ok {
+		return a.Approval
+	}
+	num, _, _ := strings.Cut(rest, "/")
+	id, _ := strconv.ParseInt(num, 10, 64)
+	if s.hidesScript(ctx, c, id) {
+		a.Detail = ""
+		if a.Result != nil {
+			a.Result = &ApprovalResult{Status: a.Result.Status, Body: json.RawMessage("null")}
+		}
+	}
+	return a.Approval
 }
 
 func (s *Server) tasksCreate(w http.ResponseWriter, r *http.Request, c *req) {
@@ -122,7 +160,7 @@ func (s *Server) tasksCreate(w http.ResponseWriter, r *http.Request, c *req) {
 		s.taskErr(w, err)
 		return
 	}
-	writeJSON(w, 201, t)
+	writeJSON(w, 201, s.taskFor(ctx, c, t))
 }
 
 func (s *Server) tasksUpdate(w http.ResponseWriter, r *http.Request, c *req) {
@@ -157,7 +195,7 @@ func (s *Server) taskSave(w http.ResponseWriter, r *http.Request, c *req, keepSc
 		s.taskErr(w, err)
 		return
 	}
-	writeJSON(w, 200, t)
+	writeJSON(w, 200, s.taskFor(ctx, c, t))
 }
 
 func (s *Server) tasksRestore(w http.ResponseWriter, r *http.Request, c *req) {
@@ -182,7 +220,7 @@ func (s *Server) tasksRestore(w http.ResponseWriter, r *http.Request, c *req) {
 		s.taskErr(w, err)
 		return
 	}
-	writeJSON(w, 200, t)
+	writeJSON(w, 200, s.taskFor(ctx, c, t))
 }
 
 func (s *Server) tasksDelete(w http.ResponseWriter, r *http.Request, c *req) {
@@ -212,7 +250,7 @@ func (s *Server) jobsAdopt(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	out := adoptProposal{taskInput: taskInput{MachineID: mid, TaskDef: d}}
-	if c.User == nil || c.Via != "" {
+	if !c.person() {
 		out.Script, out.ScriptHidden = "", true
 	}
 	writeJSON(w, 200, out)

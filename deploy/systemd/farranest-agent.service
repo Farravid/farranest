@@ -49,8 +49,11 @@ SystemCallArchitectures=native
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
-# That capability would let it read any file or raw disk of the host, and it
-# needs none of these. Docker's volumes stay readable, to size their copies.
+# This only stops a read by the direct path, such as a flaw that opens a path
+# it was given. It does not stop whoever takes over the process: with
+# CAP_SYS_PTRACE it reads them in /proc/1/root, and adding a user or changing a
+# password brings /etc/shadow back until the agent restarts. Docker's volumes
+# stay readable, to size their copies.
 InaccessiblePaths=-/etc/shadow -/etc/shadow- -/etc/gshadow -/etc/gshadow- -/etc/ssh -/etc/ssl/private
 # The only devices: NVIDIA's (major 195), for NVML. By number, because the
 # driver may load after the agent starts.
