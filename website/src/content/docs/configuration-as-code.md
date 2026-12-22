@@ -167,7 +167,7 @@ Do not write passwords in the file. Point to them instead:
 - `{env: NAME}` reads an environment variable of the Farranest container.
 - `{file: /run/secrets/name}` reads a file, such as a Docker secret. The path is absolute.
 
-`password`, `token`, the `url` of a channel and headers that usually carry a credential (`Authorization`, `Cookie`, `X-Api-Key` and similar) only accept a reference. Any other header, and the ntfy `topic`, accept either. Values are stored encrypted, and they never appear in errors, logs or the API. If a secret's value changes, Farranest applies the new one. Farranest's own variables (`FARRANEST_*`) and secret files cannot be referenced.
+`password`, `token`, the `url` of a channel and headers that usually carry a credential (`Authorization`, `Cookie`, `X-Api-Key` and similar) only accept a reference. Any other header, and the ntfy `topic`, accept either. Values are stored encrypted, and they never appear in errors, logs or the API. If a secret's value changes, Farranest applies the new one. Docker mounts each secret as a single file, so write the new value into the same file; if a tool replaces the file instead, run `docker compose restart farranest`. Farranest's own variables (`FARRANEST_*`) and secret files cannot be referenced.
 
 :::caution
 A monitor's `target` and `body` are not secret: anyone who can sign in to Farranest sees them. Send credentials in `auth` or in a header with a reference.
