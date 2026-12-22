@@ -1,0 +1,6 @@
+# Without a proxy, the runner talks to Farranest over plain http on loopback,
+# the README's «try it over http» setup.
+services:
+  farranest:
+    environment:
+      FARRANEST_COOKIE_SECURE: "false"

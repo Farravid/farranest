@@ -1,51 +1,104 @@
 #!/bin/sh
-# Traefik in front of Farranest (file provider) and of a whoami (Docker
-# labels).
-#   traefik.sh up     start it all, print the URL Farranest is served at
-#   traefik.sh check  discovery finds the route by labels (traefik-labels),
-#                     then, with labels off, by Traefik's API (traefik-api)
+# Traefik in front of Farranest and of two whoami, one of them behind
+# forwardAuth, all by Docker labels. Steps: see install.sh.
 set -eu
-NET=farranest_default
+. .github/e2e/lib.sh
+WHOAMI=traefik/whoami:v1.12.0
+DYN=$E2E_WORK/traefik
+
+# labels <name>: puts a block of the docs (stdin), as printed there, in the
+# farranest service.
+labels() {
+  { printf 'services:\n  farranest:\n'; cat; } >"$E2E_WORK/compose.d/$1.yml"
+}
+# The docs give some labels as lines to add to the ones already there.
+more_labels() { { echo '    labels:'; cat; } | labels "$1"; }
+apply() { compose up -d --wait --wait-timeout 120 farranest >&2; }
 
 case $1 in
 up)
-  dyn=$(mktemp -d)
-  cat >"$dyn/farranest.yml" <<'YAML'
-http:
-  routers:
-    farranest:
-      rule: Host(`farranest.example.com`)
-      service: farranest
-  services:
-    farranest:
-      loadBalancer:
-        servers:
-          - url: http://farranest:8080
+  start_sign_in_service
+  mkdir "$DYN"
+  cat >"$DYN/tls.yml" <<'YAML'
+tls:
+  certificates:
+    - certFile: /certs/tls.crt
+      keyFile: /certs/tls.key
 YAML
-  chmod -R a+rX "$dyn"
-  docker run -d --name whoami --network "$NET" \
+  chmod -R a+rX "$DYN"
+  doc install '### Traefik' 1 | labels 30-traefik
+  apply
+  docker run -d --name whoami --network proxy \
     --label traefik.enable=true \
     --label 'traefik.http.routers.whoami.rule=Host(`whoami.example.com`)' \
+    --label traefik.http.routers.whoami.entrypoints=websecure \
+    --label traefik.http.routers.whoami.tls=true \
     --label traefik.http.services.whoami.loadbalancer.server.port=80 \
-    traefik/whoami:v1.12.0 >/dev/null
-  docker run -d --name traefik --network "$NET" -p 80:80 \
+    "$WHOAMI" >/dev/null
+  docker run -d --name whoami-private --network proxy \
+    --label traefik.enable=true \
+    --label 'traefik.http.routers.whoami-private.rule=Host(`whoami-private.example.com`)' \
+    --label traefik.http.routers.whoami-private.entrypoints=websecure \
+    --label traefik.http.routers.whoami-private.tls=true \
+    --label traefik.http.routers.whoami-private.middlewares=sign-in \
+    --label traefik.http.middlewares.sign-in.forwardauth.address=http://authelia:9091/api/authz/forward-auth \
+    --label traefik.http.services.whoami-private.loadbalancer.server.port=80 \
+    "$WHOAMI" >/dev/null
+  # api.insecure only so that discovery has an API to read on a throwaway
+  # runner; the docs say not to use it.
+  docker run -d --name traefik --network proxy --ip 172.30.0.10 -p 443:443 -p 8443:8443 \
     -v /var/run/docker.sock:/var/run/docker.sock:ro \
-    -v "$dyn:/etc/traefik/dynamic:ro" \
+    -v "$DYN:/etc/traefik/dynamic:ro" \
+    -v "$E2E_WORK/certs:/certs:ro" \
     traefik:v3.8.3 \
-    --entrypoints.web.address=:80 \
+    --entrypoints.websecure.address=:443 \
+    --entrypoints.lan.address=:8443 \
     --api.insecure=true \
     --providers.docker.exposedbydefault=false \
-    --providers.docker.network="$NET" \
+    --providers.docker.network=proxy \
     --providers.file.directory=/etc/traefik/dynamic >/dev/null
-  echo http://farranest.example.com
+  echo https://farranest.example.com
   ;;
 check)
-  .github/e2e/discover.sh traefik-labels "" whoami.example.com 'http://whoami:80'
-  .github/e2e/adopt.sh http://whoami.example.com
-  # Labels off: the route must now come from the API (the server's IP), not
+  .github/e2e/discover.sh traefik-labels "" whoami.example.com 'http://whoami:80' false
+  .github/e2e/discover.sh traefik-labels "" whoami-private.example.com 'http://whoami-private:80' true
+  .github/e2e/adopt.sh https://whoami.example.com
+  .github/e2e/adopt.sh https://whoami-private.example.com whoami-private
+  # Labels off: the routes must now come from the API (the server's IP), not
   # linger from the labels.
-  curl -fsS -b "$JAR" -H "X-Farranest-CSRF: $CSRF" -H 'Content-Type: application/json' \
-    -X PUT -d '{"enabled":false}' "$API/discovery/providers/traefik-labels" >/dev/null
-  .github/e2e/discover.sh traefik-api http://traefik:8080 whoami.example.com 'http://[0-9.]+:80'
+  req -X PUT -d '{"enabled":false}' "$API/discovery/providers/traefik-labels" >/dev/null
+  .github/e2e/discover.sh traefik-api http://traefik:8080 whoami.example.com 'http://[0-9.]+:80' false
+  .github/e2e/discover.sh traefik-api http://traefik:8080 whoami-private.example.com 'http://[0-9.]+:80' true
+  ;;
+header)
+  secret=$(openssl rand -hex 32)
+  h='#### Traefik with a sign-in service'
+  doc install "$h" 1 | sed "s/your-secret/$secret/" >"$DYN/farranest.yml"
+  doc install "$h" 2 | labels 40-sign-in
+  sign_in_as_alice
+  apply
+  until_ok "the panel behind the sign-in service" req "$API/machines"
+  .github/e2e/header.sh traefik "$secret"
+  ;;
+status)
+  page='### Traefik'
+  failed=0
+  .github/e2e/status.sh publish traefik
+  echo "-- the panel on an entry point of its own"
+  rm "$E2E_WORK/compose.d/40-sign-in.yml"
+  doc status-page "$page" 1 | labels 30-traefik
+  apply
+  .github/e2e/status.sh check https://farranest.example.com:8443 || failed=1
+  echo "-- the panel for private addresses only"
+  doc status-page "$page" 2 | more_labels 50-private
+  apply
+  .github/e2e/status.sh check https://farranest.example.com || failed=1
+  echo "-- the same with a sign-in service"
+  doc install '#### Traefik with a sign-in service' 2 | labels 40-sign-in
+  doc status-page "$page" 3 | more_labels 60-both
+  apply
+  .github/e2e/status.sh check https://farranest.example.com || failed=1
+  wait_agent "with the panel for private addresses only" || failed=1
+  exit "$failed"
   ;;
 esac

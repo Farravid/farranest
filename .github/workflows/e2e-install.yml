@@ -21,11 +21,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each proxy but none brings .github/e2e/proxy/<name>.sh: «up» puts
-        # it in front of Farranest and a whoami, «check» configures discovery
-        # through the API and waits for the route, its card and its check
-        # (see .github/e2e/install.sh). Adapters covered: caddy → caddyfile,
-        # caddy-labels; traefik → traefik-labels, traefik-api; npm → npm.
+        # Each proxy but none brings .github/e2e/proxy/<name>.sh, with the
+        # docs' examples over HTTPS: discovery (caddy → caddyfile,
+        # caddy-labels; traefik → traefik-labels, traefik-api; npm → npm),
+        # sign-in by trusted header and the public status page. The steps are
+        # in .github/e2e/install.sh.
         proxy: [none, caddy, traefik, npm]
     runs-on: ubuntu-24.04
     permissions:

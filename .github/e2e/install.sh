@@ -6,26 +6,44 @@ set -eu
 
 HUB=http://127.0.0.1:8080
 JAR=$(mktemp)
-COMPOSE="docker compose -f docker-compose.yml -f .github/e2e/compose.ci.yml"
+E2E_PASSWORD=$(openssl rand -hex 16)
+E2E_WORK=$(mktemp -d)
+export HUB JAR E2E_PASSWORD E2E_WORK
+# The containers of the proxy matrix mount files from here.
+chmod a+rx "$E2E_WORK"
+mkdir "$E2E_WORK/compose.d"
+. .github/e2e/lib.sh
+
+# Proxy matrix (e2e-install.yml), all of it over HTTPS with a CA of its own.
+# Each .github/e2e/proxy/<proxy>.sh has these steps, with the docs' examples:
+#   up      puts the proxy in front of Farranest and of sample services, and
+#           prints the URL to use instead
+#   check   discovery finds the services, and which ones have a sign-in in front
+#   header  sign-in by trusted header, behind a sign-in service
+#   status  the status page is public and the panel is not
+PROXY=${E2E_PROXY:-none}
+if [ "$PROXY" = none ]; then
+  cp .github/e2e/compose.http.yml "$E2E_WORK/compose.d/10-http.yml"
+else
+  cp .github/e2e/compose.proxy.yml "$E2E_WORK/compose.d/10-proxy.yml"
+  .github/e2e/ca.sh
+fi
 
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
-$COMPOSE up -d --build --wait --wait-timeout 300
+compose up -d --build --wait --wait-timeout 300
 
-# Proxy matrix (e2e-install.yml): «<proxy>.sh up» puts that proxy in front of
-# Farranest and of a sample service and prints the URL to use instead;
-# «<proxy>.sh check», once signed in, checks discovery finds the service.
-PROXY=${E2E_PROXY:-none}
 # The proxy's containers are the ones compose did not start.
 proxy_logs() {
   docker ps -a >&2
+  sudo ss -tanp '( sport = :443 or sport = :8443 or sport = :81 )' >&2
   for c in $(docker ps -a --format '{{.Names}}' | grep -v '^farranest-'); do
     docker logs --tail 40 "$c" >&2 2>&1
   done
 }
 if [ "$PROXY" != none ]; then
   # The DNS a user would point at the proxy: this runner, and Farranest's
-  # container (compose.ci.yml).
-  echo "127.0.0.1 farranest.example.com whoami.example.com whoami-labels.example.com" |
+  # container (compose.proxy.yml).
+  echo "127.0.0.1 farranest.example.com status.example.com whoami.example.com whoami-private.example.com whoami-labels.example.com whoami-labels-private.example.com" |
     sudo tee -a /etc/hosts >/dev/null
   if ! HUB=$(".github/e2e/proxy/$PROXY.sh" up); then
     proxy_logs
@@ -41,7 +59,7 @@ done
 curl -fsS "$API/bootstrap" >/dev/null
 
 csrf=$(curl -fsS -c "$JAR" -H 'Content-Type: application/json' \
-  -d '{"username":"e2e","password":"e2e-password-0123"}' "$API/setup/admin" | jq -r .csrf)
+  -d "$(jq -nc --arg p "$E2E_PASSWORD" '{username: "e2e", password: $p}')" "$API/setup/admin" | jq -r .csrf)
 enroll=$(curl -fsS -b "$JAR" -H "X-Farranest-CSRF: $csrf" -X POST "$API/agents/enroll")
 token=$(printf "%s\n" "$enroll" | jq -r .token)
 hubkey=$(printf "%s\n" "$enroll" | jq -r .hubKey)
@@ -84,7 +102,7 @@ done
 if [ "$status" != up ]; then
   echo "agent did not come up (status: ${status:-missing})" >&2
   sudo journalctl -u farranest-agent --no-pager | tail -50 >&2
-  $COMPOSE logs farranest | tail -50 >&2
+  compose logs farranest | tail -50 >&2
   exit 1
 fi
 echo "agent enrolled and up"
@@ -92,13 +110,13 @@ echo "agent enrolled and up"
 # farranest-scanner reaches the hub through its own volume from the first
 # start, with nothing else installed.
 for _ in $(seq 45); do
-  $COMPOSE logs farranest 2>&1 | grep -q "farranest-scanner connected" && break
+  compose logs farranest 2>&1 | grep -q "farranest-scanner connected" && break
   sleep 2
 done
-if ! $COMPOSE logs farranest 2>&1 | grep -q "farranest-scanner connected"; then
+if ! compose logs farranest 2>&1 | grep -q "farranest-scanner connected"; then
   echo "farranest-scanner did not connect" >&2
-  $COMPOSE logs farranest-scanner | tail -20 >&2
-  $COMPOSE logs farranest | tail -50 >&2
+  compose logs farranest-scanner | tail -20 >&2
+  compose logs farranest | tail -50 >&2
   exit 1
 fi
 echo "scanner connected"
@@ -112,22 +130,30 @@ curl -fsS -b "$JAR" -H "X-Farranest-CSRF: $csrf" -H 'Content-Type: application/j
 mon=$(curl -fsS -b "$JAR" "$API/monitors?all=1" | jq -r '.[] | select(.type == "proxies") | .id')
 if [ -z "$mon" ]; then
   echo "no Docker proxy self-check monitor (type proxies) in GET /monitors?all=1" >&2
-  $COMPOSE logs farranest | tail -50 >&2
+  compose logs farranest | tail -50 >&2
   exit 1
 fi
 hb=$(curl -fsS -b "$JAR" -H "X-Farranest-CSRF: $csrf" -X POST "$API/monitors/$mon/check")
 if [ "$(printf "%s\n" "$hb" | jq -r .status)" != up ]; then
   echo "Docker proxy self-check: $hb" >&2
-  $COMPOSE logs socket-proxy-prune | tail -20 >&2
+  compose logs socket-proxy-prune | tail -20 >&2
   exit 1
 fi
 echo "prune proxy prunes and refuses the rest"
 
 if [ "$PROXY" != none ]; then
-  export API JAR CSRF="$csrf"
-  if ! ".github/e2e/proxy/$PROXY.sh" check; then
-    $COMPOSE logs farranest | tail -50 >&2
+  export API CSRF="$csrf"
+  .github/e2e/https.sh "$mon"
+  # Every step runs even if another fails: one run then shows all of it.
+  failed=
+  for step in check header status; do
+    echo "== $PROXY: $step"
+    ".github/e2e/proxy/$PROXY.sh" "$step" || failed="$failed $step"
+  done
+  if [ -n "$failed" ]; then
+    compose logs farranest | tail -50 >&2
     proxy_logs
+    echo "failed with $PROXY:$failed" >&2
     exit 1
   fi
 fi
