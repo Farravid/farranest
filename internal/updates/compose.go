@@ -225,7 +225,7 @@ func (x *exec) revertCompose(ctx context.Context, reason string) {
 		// The new version ran and may have migrated the data: the old one
 		// goes back onto the copy taken before.
 		if err := h.RestoreSnapshot(ctx, *x.run.HostLoc, *s); err != nil {
-			x.revertFailed(ctx, reason, fmt.Sprintf("the compose file is back as before, but its data could not be put back from the backup (%s); the app stays stopped and the backup is still on the machine (%s)", err, s.ID))
+			x.revertFailed(ctx, reason, fmt.Sprintf("the compose file is back as before, but its data could not be put back from the backup (%s); the app stays stopped and the backup stays on the machine (%s) until 7 days after it was made", err, s.ID))
 			return
 		}
 		data = true

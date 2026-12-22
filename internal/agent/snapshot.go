@@ -108,6 +108,10 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 	if err := c.saveManifest(a.ID, man); err != nil {
 		return none, err
 	}
+	if err := c.root(ctx, a.ID, "check", paths); err != nil {
+		c.forgetSnapshot(context.WithoutCancel(ctx), a.ID)
+		return none, err
+	}
 	up := liveIDs(cs, "")
 	err = c.stop(ctx, up)
 	if err == nil {

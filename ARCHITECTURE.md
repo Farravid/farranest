@@ -912,8 +912,13 @@ providers first). A container that keeps running may write in those folders
 too, so root runs the agent's own `app-data` command (`appdata_linux.go`), not
 `cp`: it holds every folder open, reaches each entry from it and never follows
 a link, neither to read nor to write. The copy records the real folder that
-holds each path, and the restore changes nothing if one is elsewhere now. It refuses more than 20 GB or when free space is
-short. With a snapshot, a failed verification restores the compose file and
+holds each path, and the restore changes nothing if one is elsewhere now. A
+folder is emptied and filled again, not replaced, because it may be a mount
+point. Before stopping anything the agent refuses a copy that would not hold
+the data or could not be put back: a path that is itself a link, a folder with
+something else mounted inside, a file that is a mount point, or a volume Docker
+mounts from elsewhere (NFS), which is empty while its app is stopped. It also
+refuses more than 20 GB or when free space is short. With a snapshot, a failed verification restores the compose file and
 the data and brings the previous version back. Without one, a minor proceeds
 as before and a **major does not start**. The snapshot is deleted when
 restored or when the 24 h review accepts the update; the agent deletes any

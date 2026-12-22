@@ -125,7 +125,7 @@ func TestSnapshotLimitsAndFailures(t *testing.T) {
 	os.Chmod(filepath.Join(root, "nc", "db", "base"), 0)
 	defer os.Chmod(filepath.Join(root, "nc", "db", "base"), 0o755)
 	*docker = nil
-	if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-2", Project: "nc"}); err == nil || !strings.Contains(err.Error(), "copy failed") {
+	if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-2", Project: "nc"}); err == nil || !strings.Contains(err.Error(), "copy failed") || !strings.Contains(err.Error(), filepath.Join(root, "nc", "db", "base")) {
 		t.Fatalf("a failed copy: %v", err)
 	}
 	if last := (*docker)[len(*docker)-1]; last != "start aaa bbb" {
@@ -141,6 +141,28 @@ func TestSnapshotLimitsAndFailures(t *testing.T) {
 	}
 	if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "../x", Project: "nc"}); err == nil {
 		t.Error("id not valid")
+	}
+}
+
+// A data folder that is a link is refused with the containers still running,
+// and an error says the whole path.
+func TestSnapshotRefusesALinkBeforeStopping(t *testing.T) {
+	c, root, docker := snapFixture(t)
+	db := filepath.Join(root, "nc", "db")
+	elsewhere := filepath.Join(filepath.Dir(root), "media")
+	os.RemoveAll(db)
+	if err := os.Symlink(elsewhere, db); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.Snapshot(context.Background(), agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"})
+	if err == nil || !strings.Contains(err.Error(), db+" is a link to "+elsewhere) {
+		t.Fatalf("copied a link: %v", err)
+	}
+	if got := strings.Join(*docker, "|"); strings.Contains(got, "stop") {
+		t.Errorf("stopped the app for nothing: %s", got)
+	}
+	if ents, _ := os.ReadDir(c.snapDir()); len(ents) != 0 {
+		t.Errorf("left %v", ents)
 	}
 }
 

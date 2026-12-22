@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -80,8 +81,7 @@ func dataFixture(t *testing.T) (data, etc, copied string, restore func() error) 
 func TestAppDataRestoreSwaps(t *testing.T) {
 	for _, tc := range []struct{ name, step, swap string }{
 		{"file", "conf", "conf"},              // after the old one was deleted
-		{"folder", "db", "db"},                // the same with a folder
-		{"new folder", "db/", "db"},           // once root made it
+		{"folder", "db/", "db"},               // once root emptied it
 		{"folder in use", "db/sub/f", "db"},   // while root fills it
 		{"inner folder", "db/sub/", "db/sub"}, // the same, deeper
 		{"inner file", "db/sub/f", "db/sub/f"},
@@ -115,7 +115,7 @@ func TestAppDataRestoreSwaps(t *testing.T) {
 // What a container puts where root is about to create something is not written
 // into: it may be a hard link, or a file the container keeps open.
 func TestAppDataRestoreRefusesWhatIsAlreadyThere(t *testing.T) {
-	for _, tc := range []struct{ step, plant string }{{"db", "db/mine"}, {"db/sub/f", "db/sub/f"}} {
+	for _, tc := range []struct{ step, plant string }{{"db/", "db/sub/f"}, {"db/sub/f", "db/sub/f"}} {
 		data, _, _, restore := dataFixture(t)
 		attack(t, tc.step, func() { put(t, filepath.Join(data, tc.plant), "x") })
 		if err := restore(); err == nil {
@@ -127,6 +127,266 @@ func TestAppDataRestoreRefusesWhatIsAlreadyThere(t *testing.T) {
 		if got := content(filepath.Join(data, "db", "sub", "f")); got == "v1" {
 			t.Errorf("%s: went on", tc.plant)
 		}
+	}
+}
+
+// The folder or the FIFO root has just made is swapped for one of the
+// container's, which would keep writing in it or gain the owner of another file.
+func TestAppDataRestoreRefusesWhatItDidNotMake(t *testing.T) {
+	chmod := func(p string, mode os.FileMode) {
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		step string
+		swap func(at string)
+	}{
+		"folder open to others": {"db/sub/", func(at string) { os.Mkdir(at, 0o755); chmod(at, 0o755) }},
+		"folder with something": {"db/sub/", func(at string) { put(t, filepath.Join(at, "mine"), "x"); chmod(at, 0o700) }},
+		"FIFO for a file":       {"db/pipe/", func(at string) { put(t, at, "x") }},
+		"FIFO open to others":   {"db/pipe/", func(at string) { syscall.Mkfifo(at, 0o600); chmod(at, 0o666) }},
+		"FIFO with two names":   {"db/pipe/", func(at string) { syscall.Mkfifo(at, 0o600); os.Link(at, at+"2") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, _, copied, restore := dataFixture(t)
+			if err := syscall.Mkfifo(filepath.Join(copied+data, "db", "pipe"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			at := filepath.Join(data, strings.TrimSuffix(tc.step, "/"))
+			attack(t, tc.step, func() {
+				if err := os.Rename(at, at+".moved"); err != nil {
+					t.Fatal(err)
+				}
+				tc.swap(at)
+			})
+			if err := restore(); !errors.Is(err, errNotOurs) || !strings.Contains(err.Error(), at) {
+				t.Errorf("restored into it: %v", err)
+			}
+		})
+	}
+}
+
+// A folder that is gone, or that is now a file or a link, is made again.
+func TestAppDataRestoreMakesTheFolderAgain(t *testing.T) {
+	for _, now := range []string{"nothing", "file", "link"} {
+		data, etc, _, restore := dataFixture(t)
+		db := filepath.Join(data, "db")
+		if err := os.RemoveAll(db); err != nil {
+			t.Fatal(err)
+		}
+		switch now {
+		case "file":
+			put(t, db, "x")
+		case "link":
+			if err := os.Symlink(etc, db); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := restore(); err != nil {
+			t.Errorf("%s: %v", now, err)
+		}
+		if got := content(filepath.Join(db, "sub", "f")); got != "v1" || content(filepath.Join(etc, "f")) != "etc" {
+			t.Errorf("%s: %q", now, got)
+		}
+	}
+}
+
+// The copy of a link would hold no data. One that an older agent made is not
+// given as put back.
+func TestAppDataRefusesALink(t *testing.T) {
+	data, etc, copied, restore := dataFixture(t)
+	link := filepath.Join(data, "link")
+	if err := os.Symlink(etc, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{"check", "copy"} {
+		err := AppData([]string{cmd, copied + "2", link}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), link+" is a link to "+etc) {
+			t.Errorf("%s: %v", cmd, err)
+		}
+	}
+	db := filepath.Join(copied+data, "db")
+	os.RemoveAll(db)
+	os.Symlink(etc, db)
+	put(t, filepath.Join(data, "conf"), "v2")
+	if err := restore(); err == nil || !strings.Contains(err.Error(), "only holds a link") {
+		t.Errorf("restore: %v", err)
+	}
+	if got := content(filepath.Join(data, "conf")); got != "v2" {
+		t.Errorf("something was already changed: %q", got)
+	}
+}
+
+func TestMountProblem(t *testing.T) {
+	mounts := []string{"/", "/srv/app/db", "/srv/app/db2/photos", "/srv/app/conf"}
+	for _, tc := range []struct {
+		p      string
+		folder bool
+		ok     bool
+	}{
+		{"/srv/app/db", true, true}, {"/srv/app/conf", false, false}, {"/srv/app/db2", true, false},
+		{"/srv/app", true, false}, {"/srv/app/other", true, true}, {"/srv/app/file", false, true},
+	} {
+		if err := mountProblem(tc.p, tc.folder, mounts); (err == nil) != tc.ok {
+			t.Errorf("%s: %v", tc.p, err)
+		}
+	}
+	if got := mountEscapes.Replace(`/srv/my\040app\134x`); got != `/srv/my app\x` {
+		t.Errorf("unescaped %q", got)
+	}
+}
+
+// asRoot says whether this is the process that runs the test: it runs the test
+// again as root in a mount namespace of its own,
+// in a user namespace when the tests don't run as root. Where neither can be
+// had it is skipped, except in the CI step that is there to run it.
+func asRoot(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv("FARRANEST_TEST_NS") != "" {
+		return true
+	}
+	args := []string{"--mount"}
+	if os.Geteuid() != 0 {
+		args = append(args, "--user", "--map-auto", "--map-root-user")
+	}
+	if out, err := exec.Command("unshare", append(args, "true")...).CombinedOutput(); err != nil {
+		if os.Getenv("FARRANEST_TEST_ROOT") != "" {
+			t.Fatalf("no namespaces: %v %s", err, out)
+		}
+		t.Skipf("no namespaces here: %v %s", err, out)
+	}
+	cmd := exec.Command("unshare", append(args, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")...)
+	cmd.Env = append(os.Environ(), "FARRANEST_TEST_NS=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("as root: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "--- PASS: "+t.Name()) {
+		t.Fatalf("as root it did not run:\n%s", out)
+	}
+	return false
+}
+
+// Each app writes as its own user: the copy and the data put back keep every
+// owner, that of a link included.
+func TestAppDataKeepsOwners(t *testing.T) {
+	if !asRoot(t) {
+		return
+	}
+	base := t.TempDir()
+	db := filepath.Join(base, "data", "db")
+	put(t, filepath.Join(db, "sub", "f"), "v1")
+	put(t, filepath.Join(db, "suid"), "v1")
+	os.Symlink("sub/f", filepath.Join(db, "link"))
+	syscall.Mkfifo(filepath.Join(db, "pipe"), 0o640)
+	owners := map[string][2]int{"": {70, 71}, "sub": {999, 1000}, "sub/f": {1001, 33}, "suid": {1002, 5}, "link": {34, 35}, "pipe": {6, 7}}
+	for p, o := range owners {
+		if err := os.Lchown(filepath.Join(db, p), o[0], o[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(filepath.Join(db, "suid"), 0o755|os.ModeSetuid); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when, dir string) {
+		t.Helper()
+		for p, o := range owners {
+			var st unix.Stat_t
+			if err := unix.Lstat(filepath.Join(dir, p), &st); err != nil || int(st.Uid) != o[0] || int(st.Gid) != o[1] {
+				t.Errorf("%s: %q is of %d:%d, want %v (%v)", when, p, st.Uid, st.Gid, o, err)
+			}
+			if p == "suid" && st.Mode&0o7777 != 0o4755 {
+				t.Errorf("%s: %q has mode %o", when, p, st.Mode)
+			}
+		}
+	}
+	copied := filepath.Join(base, "copy")
+	if err := AppData([]string{"copy", copied, db}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	check("copied", copied+db)
+	// While it is filled no container gets in, not even the one that owns it.
+	attack(t, "db/", func() {
+		var st unix.Stat_t
+		if err := unix.Stat(db, &st); err != nil || st.Uid != 0 || st.Mode&0o777 != 0o700 {
+			t.Errorf("open while it is filled: %d %o %v", st.Uid, st.Mode, err)
+		}
+	})
+	if err := AppData([]string{"restore", copied, filepath.Dir(db), db}, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("put back", db)
+	// Its folder made by another user, though it looks the same.
+	attack(t, "db/sub/", func() {
+		sub := filepath.Join(db, "sub")
+		os.Rename(sub, sub+".moved")
+		os.Mkdir(sub, 0o700)
+		os.Chown(sub, 1000, 1000)
+	})
+	if err := AppData([]string{"restore", copied, filepath.Dir(db), db}, nil); !errors.Is(err, errNotOurs) {
+		t.Errorf("restored into another user's folder: %v", err)
+	}
+}
+
+func TestAppDataMountPoints(t *testing.T) {
+	if !asRoot(t) {
+		return
+	}
+	mount := func(at string) {
+		t.Helper()
+		if err := unix.Mount("tmpfs", at, "tmpfs", 0, ""); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { unix.Unmount(at, unix.MNT_DETACH) })
+	}
+	base := t.TempDir()
+	db := filepath.Join(base, "my data", "db")
+	copied := filepath.Join(base, "copy")
+	os.MkdirAll(db, 0o755)
+	mount(db)
+	put(t, filepath.Join(db, "sub", "f"), "v1")
+	if err := AppData([]string{"copy", copied, db}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(db, "sub", "f"), "v2")
+	put(t, filepath.Join(db, "new"), "v2")
+	restore := func() error { return AppData([]string{"restore", copied, filepath.Dir(db), db}, nil) }
+	if err := restore(); err != nil {
+		t.Fatal(err)
+	}
+	var in, out unix.Stat_t
+	unix.Stat(db, &in)
+	unix.Stat(filepath.Dir(db), &out)
+	if in.Dev == out.Dev || content(filepath.Join(db, "sub", "f")) != "v1" || content(filepath.Join(db, "new")) != "missing" {
+		t.Errorf("not put back in what is mounted")
+	}
+
+	// A volume of the NFS kind. In a /var/lib of this test's own.
+	mount("/var/lib")
+	vol := "/var/lib/docker/volumes/app_db/_data"
+	os.MkdirAll(vol, 0o755)
+	if err := AppData([]string{"check", copied + "2", vol}, nil); err != nil {
+		t.Errorf("a plain volume: %v", err)
+	}
+	mount(vol)
+	if err := AppData([]string{"check", copied + "2", vol}, nil); err == nil || !strings.Contains(err.Error(), "mounts from elsewhere") {
+		t.Errorf("a volume mounted from elsewhere: %v", err)
+	}
+
+	// Something mounted inside: nothing is touched, and it is not copied.
+	put(t, filepath.Join(db, "sub", "f"), "v3")
+	inner := filepath.Join(db, "photos")
+	os.Mkdir(inner, 0o755)
+	mount(inner)
+	put(t, filepath.Join(inner, "p"), "v3")
+	for cmd, err := range map[string]error{"restore": restore(), "check": AppData([]string{"check", copied + "2", db}, nil), "copy": AppData([]string{"copy", copied + "2", db}, &bytes.Buffer{})} {
+		if err == nil || !strings.Contains(err.Error(), inner+" is mounted inside "+db) {
+			t.Errorf("%s: %v", cmd, err)
+		}
+	}
+	if content(filepath.Join(db, "sub", "f")) != "v3" || content(filepath.Join(inner, "p")) != "v3" {
+		t.Error("the restore had already deleted something")
 	}
 }
 

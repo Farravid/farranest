@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -15,6 +16,7 @@ import (
 
 // AppData is what root runs for the copies of the apps' data:
 //
+//	check <copy's folder> <path>...
 //	copy <copy's folder> <path>...
 //	restore <copy's folder> <real parent> <path> [<real parent> <path>]...
 //
@@ -22,29 +24,101 @@ import (
 // any file or folder for a link at any moment, so cp won't do: it goes back to
 // each file by its path. Here every folder is held open and its entries are
 // reached from it, never through a link: what is read or written is always
-// inside the folder that was checked. copy prints the real folder that held
+// inside the folder that was checked. check says whether the paths can be
+// copied and put back, before their containers are stopped. copy prints the real folder that held
 // each path; restore checks them all before it changes anything.
 func AppData(args []string, stdout io.Writer) error {
 	if len(args) < 3 {
-		return errors.New("usage: farranest-agent app-data copy|restore FOLDER PATHS")
+		return errors.New("usage: farranest-agent app-data check|copy|restore FOLDER PATHS")
 	}
 	cmd, dir, args := args[0], args[1], args[2:]
 	switch {
+	case cmd == "check":
+		return checkPaths(args)
 	case cmd == "copy":
 		return copyAppData(dir, args, stdout)
 	case cmd == "restore" && len(args)%2 == 0:
 		return restoreAppData(dir, args)
 	}
-	return errors.New("usage: farranest-agent app-data copy|restore FOLDER PATHS")
+	return errors.New("usage: farranest-agent app-data check|copy|restore FOLDER PATHS")
+}
+
+// checkPaths refuses the paths whose copy would not hold their data, or could
+// not be put back.
+func checkPaths(paths []string) error {
+	mounts, err := mountPoints()
+	if err != nil {
+		return err
+	}
+	for _, p := range paths {
+		st, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			target, err := filepath.EvalSymlinks(p)
+			if err != nil {
+				target, _ = os.Readlink(p)
+			}
+			return fmt.Errorf("%s is a link to %s: the copy would hold the link, not the data. Use %s in the compose file instead", p, target, target)
+		}
+		parent, err := filepath.EvalSymlinks(filepath.Dir(p))
+		if err != nil {
+			return err
+		}
+		real := filepath.Join(parent, filepath.Base(p))
+		if err := mountProblem(real, st.IsDir(), mounts); err != nil {
+			return err
+		}
+		if volumeData.MatchString(real) && slices.Contains(mounts, real) {
+			return fmt.Errorf("%s is a volume Docker mounts from elsewhere: it is empty while its app is stopped, so it can't be copied", p)
+		}
+	}
+	return nil
+}
+
+// mountProblem: a mount point can be emptied and filled again, but not
+// removed, so what is mounted at real has to be a folder with nothing else
+// mounted inside.
+func mountProblem(real string, folder bool, mounts []string) error {
+	for _, at := range mounts {
+		if at == real && !folder {
+			return fmt.Errorf("%s is a mount point and not a folder: a copy can't be put back there", real)
+		}
+		if strings.HasPrefix(at, real+"/") {
+			return fmt.Errorf("%s is mounted inside %s: a copy can't be put back over it", at, real)
+		}
+	}
+	return nil
+}
+
+var mountEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
+
+func mountPoints() ([]string, error) {
+	b, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return nil, err
+	}
+	var at []string
+	for l := range strings.Lines(string(b)) {
+		if f := strings.Fields(l); len(f) > 4 {
+			at = append(at, mountEscapes.Replace(f[4]))
+		}
+	}
+	return at, nil
 }
 
 func copyAppData(dir string, paths []string, stdout io.Writer) error {
+	// Again: a container may have changed them since check.
+	if err := checkPaths(paths); err != nil {
+		return err
+	}
 	var parents []string
 	for _, p := range paths {
 		if err := os.MkdirAll(dir+filepath.Dir(p), 0o700); err != nil {
 			return err
 		}
-		m := move{base: filepath.Base(p)}
+		m := move{dir: filepath.Dir(p), base: filepath.Base(p)}
 		err := m.open(filepath.Dir(p), dir+filepath.Dir(p))
 		var parent string
 		if err == nil {
@@ -55,7 +129,7 @@ func copyAppData(dir string, paths []string, stdout io.Writer) error {
 		}
 		m.close()
 		if err != nil {
-			return fmt.Errorf("%s: %w", p, err)
+			return err
 		}
 		parents = append(parents, parent)
 	}
@@ -69,38 +143,109 @@ func restoreAppData(dir string, args []string) error {
 			m.close()
 		}
 	}()
+	mounts, err := mountPoints()
+	if err != nil {
+		return err
+	}
 	for ; len(args) > 0; args = args[2:] {
 		parent, p := args[0], args[1]
-		if _, err := os.Lstat(dir + p); err != nil {
+		st, err := os.Lstat(dir + p)
+		if err != nil {
 			return fmt.Errorf("%s is missing from the copy", p)
 		}
-		m := &move{base: filepath.Base(p)}
+		if st.Mode()&os.ModeSymlink != 0 { // made by an older agent
+			return fmt.Errorf("the copy of %s only holds a link, not its data", p)
+		}
+		m := &move{dir: filepath.Dir(p), base: filepath.Base(p)}
 		moves = append(moves, m)
 		if err := m.open(dir+filepath.Dir(p), filepath.Dir(p)); err != nil {
 			return err
 		}
-		if parent == "" {
-			continue
-		}
-		if now, err := fdPath(m.to); err != nil {
+		now, err := fdPath(m.to)
+		if err != nil {
 			return err
-		} else if now != parent {
+		}
+		if parent != "" && now != parent {
 			return fmt.Errorf("%s is not in the folder it was copied from", p)
+		}
+		m.real = filepath.Join(now, m.base)
+		live, err := os.Lstat(p)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		m.refill = err == nil && live.IsDir() && st.IsDir()
+		if err := mountProblem(m.real, m.refill, mounts); err != nil {
+			return err
 		}
 	}
 	for _, m := range moves {
-		root, err := os.OpenRoot(procFD(m.to))
-		if err != nil {
+		if err := m.restore(); err != nil {
 			return err
 		}
-		err = root.RemoveAll(m.base)
-		root.Close()
-		if err != nil {
-			return err
+	}
+	return nil
+}
+
+func (m *move) restore() error {
+	if m.refill {
+		return m.fillAgain()
+	}
+	root, err := os.OpenRoot(procFD(m.to))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.RemoveAll(m.base); err != nil {
+		return m.full(err)
+	}
+	return m.copy()
+}
+
+// fillAgain empties the folder and fills it from the copy. The folder itself
+// stays: it may be a mount point.
+func (m *move) fillAgain() error {
+	out, err := openAt(m.to, m.base, unix.O_RDONLY|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return m.full(err)
+	}
+	defer out.Close()
+	// Closed to the containers until it is whole again.
+	if err := unix.Fchown(int(out.Fd()), os.Geteuid(), os.Getegid()); err != nil && keepsOwners(out) {
+		return m.full(failed("chown", m.base, err))
+	}
+	if err := unix.Fchmod(int(out.Fd()), 0o700); err != nil && keepsOwners(out) {
+		return m.full(failed("chmod", m.base, err))
+	}
+	root, err := os.OpenRoot(procFD(out))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	names, err := out.Readdirnames(-1)
+	if err != nil {
+		return m.full(failed("read", m.base, err))
+	}
+	for _, n := range names {
+		if err := root.RemoveAll(n); err != nil {
+			return m.full(failed("delete", m.base+"/"+n, errors.Unwrap(err)))
 		}
-		if err := m.copy(); err != nil {
-			return err
-		}
+	}
+	in, err := openAt(m.from, m.base, unix.O_PATH, 0)
+	if err != nil {
+		return m.full(err)
+	}
+	defer in.Close()
+	var st unix.Stat_t
+	if err := unix.Fstat(int(in.Fd()), &st); err != nil {
+		return m.full(failed("stat", m.base, err))
+	}
+	appDataStep(m.base + "/")
+	m.first = map[inode]string{}
+	if err := m.fill(in, &st, out, m.base); err != nil {
+		return m.full(err)
+	}
+	if !openedAt(out, m.real) {
+		return fmt.Errorf("%s was moved while its data was being put back", m.real)
 	}
 	return nil
 }
@@ -109,7 +254,10 @@ func restoreAppData(dir string, args []string) error {
 // like cp -a: owners, modes, ACLs and other extended attributes, times, holes
 // and names that are the same file.
 type move struct {
+	dir      string // the live folder, for the errors
 	base     string
+	real     string // restore: dir/base without links
+	refill   bool   // restore: a folder over a folder
 	from, to *os.File
 	first    map[inode]string // where each file with several names was copied first, from to
 }
@@ -131,18 +279,26 @@ func (m *move) close() {
 
 func (m *move) copy() error {
 	m.first = map[inode]string{}
-	return m.entry(m.from, m.to, m.base)
+	return m.full(m.entry(m.from, m.to, m.base))
+}
+
+// full gives the errors, which say the path from dir, the whole one.
+func (m *move) full(err error) error {
+	if pe, ok := err.(*os.PathError); ok {
+		pe.Path = filepath.Join(m.dir, pe.Path)
+	}
+	return err
 }
 
 // appDataStep is called before each entry is copied, with its path, and once
-// its folder exists, with a slash at the end. Tests attack from it.
+// its folder or its FIFO exists, with a slash at the end. Tests attack from it.
 var appDataStep = func(string) {}
 
 // entry copies the entry of from that p ends in to the same name in to.
 func (m *move) entry(from, to *os.File, p string) error {
 	name := path.Base(p)
 	appDataStep(p)
-	in, err := openAt(from, name, unix.O_PATH, 0)
+	in, err := openAt(from, p, unix.O_PATH, 0)
 	if err != nil {
 		return err
 	}
@@ -171,11 +327,15 @@ func (m *move) entry(from, to *os.File, p string) error {
 	if err := unix.Mknodat(int(to.Fd()), name, kind|0o600, int(st.Rdev)); err != nil {
 		return failed("copy", p, err)
 	}
-	out, err := openAt(to, name, unix.O_PATH, 0)
+	appDataStep(p + "/")
+	out, err := openAt(to, p, unix.O_PATH, 0)
 	if err != nil {
 		return err
 	}
 	defer out.Close()
+	if err := justMade(out, kind, 0o600); err != nil {
+		return failed("copy", p, err)
+	}
 	return failed("copy", p, setMeta(in, out, &st))
 }
 
@@ -198,11 +358,19 @@ func (m *move) folder(in *os.File, st *unix.Stat_t, to *os.File, p string) error
 		return failed("mkdir", p, err)
 	}
 	appDataStep(p + "/")
-	out, err := openAt(to, path.Base(p), unix.O_RDONLY|unix.O_DIRECTORY, 0)
+	out, err := openAt(to, p, unix.O_RDONLY|unix.O_DIRECTORY, 0)
 	if err != nil {
 		return err
 	}
 	defer out.Close()
+	if err := justMade(out, unix.S_IFDIR, 0o700); err != nil {
+		return failed("mkdir", p, err)
+	}
+	return m.fill(in, st, out, p)
+}
+
+// fill copies what the folder in has to out, which is empty.
+func (m *move) fill(in *os.File, st *unix.Stat_t, out *os.File, p string) error {
 	src, err := os.Open(procFD(in))
 	if err != nil {
 		return failed("open", p, err)
@@ -220,6 +388,46 @@ func (m *move) folder(in *os.File, st *unix.Stat_t, to *os.File, p string) error
 	return failed("copy", p, setMeta(src, out, st))
 }
 
+var errNotOurs = errors.New("something else was put in its place")
+
+// noOwners are the filesystems that may show another owner and mode than those
+// of whoever creates a file.
+var noOwners = []uint32{unix.MSDOS_SUPER_MAGIC, unix.EXFAT_SUPER_MAGIC, unix.CIFS_SUPER_MAGIC, unix.SMB2_SUPER_MAGIC, unix.NFS_SUPER_MAGIC, unix.FUSE_SUPER_MAGIC}
+
+// justMade: f, opened by its name, is what root has just created there. A
+// container may have swapped it for a folder of its own, where it could go on
+// writing, or for a name of another file, whose owner root would change.
+func justMade(f *os.File, kind, perm uint32) error {
+	var st unix.Stat_t
+	if err := unix.Fstat(int(f.Fd()), &st); err != nil {
+		return err
+	}
+	if st.Mode&unix.S_IFMT != kind {
+		return errNotOurs
+	}
+	if kind == unix.S_IFDIR {
+		if _, err := f.Readdirnames(1); err == nil {
+			return errNotOurs
+		} else if err != io.EOF {
+			return err
+		}
+	} else if st.Nlink != 1 {
+		return errNotOurs
+	}
+	if int(st.Uid) == os.Geteuid() && st.Mode&0o777 == perm {
+		return nil
+	}
+	if keepsOwners(f) {
+		return errNotOurs
+	}
+	return nil
+}
+
+func keepsOwners(f *os.File) bool {
+	var fs unix.Statfs_t
+	return unix.Fstatfs(int(f.Fd()), &fs) != nil || !slices.Contains(noOwners, uint32(fs.Type))
+}
+
 func regular(in *os.File, st *unix.Stat_t, to *os.File, p string) error {
 	src, err := os.Open(procFD(in))
 	if err != nil {
@@ -227,7 +435,7 @@ func regular(in *os.File, st *unix.Stat_t, to *os.File, p string) error {
 	}
 	defer src.Close()
 	// O_EXCL: whatever was put there meanwhile, a link included, is an error.
-	out, err := openAt(to, path.Base(p), unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL, 0o600)
+	out, err := openAt(to, p, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -245,8 +453,8 @@ func regular(in *os.File, st *unix.Stat_t, to *os.File, p string) error {
 func (m *move) link(first string, to *os.File, p string) error {
 	parts := strings.Split(first, "/")
 	at := m.to
-	for _, n := range parts[:len(parts)-1] {
-		next, err := openAt(at, n, unix.O_PATH|unix.O_DIRECTORY, 0)
+	for i := range parts[:len(parts)-1] {
+		next, err := openAt(at, strings.Join(parts[:i+1], "/"), unix.O_PATH|unix.O_DIRECTORY, 0)
 		if err != nil {
 			return err
 		}
@@ -372,17 +580,17 @@ func openFolder(p string) (*os.File, error) {
 	return os.OpenFile(p, unix.O_PATH|unix.O_DIRECTORY, 0)
 }
 
-// openAt opens an entry of dir and never follows a link.
-func openAt(dir *os.File, name string, flags int, mode uint32) (*os.File, error) {
+// openAt opens the entry of dir that p ends in and never follows a link.
+func openAt(dir *os.File, p string, flags int, mode uint32) (*os.File, error) {
 	for {
-		fd, err := unix.Openat(int(dir.Fd()), name, flags|unix.O_NOFOLLOW|unix.O_CLOEXEC, mode)
+		fd, err := unix.Openat(int(dir.Fd()), path.Base(p), flags|unix.O_NOFOLLOW|unix.O_CLOEXEC, mode)
 		if err == unix.EINTR {
 			continue
 		}
 		if err != nil {
-			return nil, failed("open", name, err)
+			return nil, failed("open", p, err)
 		}
-		return os.NewFile(uintptr(fd), name), nil
+		return os.NewFile(uintptr(fd), p), nil
 	}
 }
 
