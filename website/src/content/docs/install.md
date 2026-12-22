@@ -176,7 +176,71 @@ Farranest can read the routes your proxy serves and offer them as services: a Ca
 
 Accounts that sign in through OIDC or the header have no password in Farranest, and they cannot set one: removing someone from your provider removes their access. The first sign-in creates the account as a viewer. To give someone more than that, add their account here before they first sign in, with their username in your provider and the password left empty. With OIDC the username is the provider's `preferred_username`, or its subject ID if it sends none; Farranest does not use the email address. A username longer than 64 bytes, with control or invisible characters, with a comma, ending in `)`, equal to `system`, or starting with `key:` or `agent:` is refused for a new account, local ones too. An account that already has such a name keeps signing in, and Farranest names it in a warning at start. Make sure your provider does not let people pick or change their own `preferred_username`, and limit which of its users may open Farranest, because anyone who can sign in to the provider's Farranest app gets at least a viewer account.
 
-The header never signs in an account that has a password, such as the admin you created during setup. If your proxy runs on the same host as Farranest, its IP is `127.0.0.1` or the Docker network gateway, and any program on that host can send the header from there too; the page warns about it. In that case, keep admin accounts on a password, or run the proxy in Docker with a fixed IP on Farranest's network.
+The header never signs in an account that has a password, such as the admin you created during setup. If your proxy runs on the same host as Farranest, its IP is `127.0.0.1` or the Docker network gateway, and any program on that host can send the header from there too; the page warns about it. Set a proxy secret to close that.
+
+#### Proxy secret
+
+With a proxy secret, the header only signs in requests that also carry the secret in `X-Farranest-Proxy-Secret`, so being able to connect from the proxy's IP is no longer enough. It is optional, and *Settings → Users & sign-in* warns while the header is on without one.
+
+1. Generate it: `openssl rand -hex 32`. Farranest asks for at least 32 characters, without spaces.
+2. Make the proxy send it on every request to Farranest, as below, and reload the proxy. Until you do step 3, Farranest ignores it.
+3. Paste it in *Proxy secret* and save. From then on, requests without it are not signed in by the header. Pages already open keep receiving live events until they reconnect. If you signed in through the header yourself, Farranest refuses a secret that your proxy is not sending yet, so to change an existing secret sign in with a password, or remove the old one first. If you get it wrong, sign in with an account that has a password, such as the admin you created during setup; Farranest's log says when the proxy's secret is missing or wrong.
+
+The secret is as good as a password to every account that signs in through the header: keep the proxy's configuration readable only by its administrator. Farranest stores it encrypted and never shows it again.
+
+Caddy, with `header_up` in the site's `reverse_proxy`:
+
+```
+    reverse_proxy farranest:8080 {
+        header_up X-Farranest-Proxy-Secret "your-secret"
+    }
+```
+
+Caddy's admin API, on `localhost:2019` by default, shows its whole configuration, secret included, to any program on the same host or in the same container. If Caddy runs on the host, move the API to a socket only Caddy can open, in the global options at the top of the Caddyfile:
+
+```
+{
+    admin "unix//var/lib/caddy/admin.sock|0600"
+}
+```
+
+Restart Caddy instead of reloading it that first time, because the reload looks for the API at its new address. The folder must be one Caddy can write to; `/var/lib/caddy` is the one its Linux packages use. Then run `chown root:caddy /etc/caddy/Caddyfile && chmod 640 /etc/caddy/Caddyfile`, because the packages leave that file readable by everyone. If Farranest reads that Caddyfile to discover your routes, let its user read it too: `setfacl -m u:65532:r /etc/caddy/Caddyfile`.
+
+Traefik, with a middleware in a [file provider](https://doc.traefik.io/traefik/providers/file/) file rather than in a label, because anyone who can list containers can read their labels:
+
+```yaml
+http:
+  middlewares:
+    farranest-secret:
+      headers:
+        customRequestHeaders:
+          X-Farranest-Proxy-Secret: "your-secret"
+```
+
+Traefik's API shows this value to whoever can reach it, so do not use `api.insecure`: serve the API through a router with a sign-in, as Traefik's documentation describes. Restrict the file too, for example with `chmod 600`.
+
+Then add it to Farranest's router, after your sign-in middleware if it has one:
+
+```yaml
+      traefik.http.routers.farranest.middlewares: farranest-secret@file
+```
+
+Nginx Proxy Manager, in two places. nginx ignores headers set outside a `location` that sets its own, so the line goes inside each one:
+
+- In *Custom locations*, add the location `/` with the same scheme, host and port as the proxy host, and in its gear menu write `proxy_set_header X-Farranest-Proxy-Secret "your-secret";`. If you already have a `location /` block in *Advanced* for your sign-in service, add the line there instead.
+- In *Advanced*, replace the `/api/v1/events` block above with this one:
+
+```
+location /api/v1/events {
+    proxy_set_header X-Farranest-Proxy-Secret "your-secret";
+    proxy_buffering off;
+    include conf.d/include/proxy.conf;
+}
+```
+
+If your sign-in service adds lines to `location /` (`auth_request` and the user header), you must repeat them in `/api/v1/events`. Without them nginx passes on whatever user header the visitor sends, now with the right secret next to it, and anyone who reaches the proxy could read the events as another user.
+
+With any proxy, check that every route to Farranest replaces or removes the user header the visitor sends. The secret proves that a request came through the proxy, not that the proxy checked the user.
 
 ## Update Farranest
 

@@ -1145,7 +1145,8 @@ the copy.
   warns when cookies cannot work.
 - Login throttling per user and IP with exponential lockout.
 - Optional OIDC (code + PKCE) and trusted-header sign-in from a reverse proxy
-  (`settings.auth.proxy`: header and trusted IP). `FARRANEST_TRUSTED_PROXIES`
+  (`settings.auth.proxy`: header, trusted IP and an optional sealed secret the
+  proxy sends in `X-Farranest-Proxy-Secret`). `FARRANEST_TRUSTED_PROXIES`
   (IPs or CIDRs) says whose `X-Forwarded-For` is believed for the client IP
   used by throttling and the audit.
 - **Scopes**: `read`, `logs`, `restart`, `update`, `destructive`, `admin`. A
@@ -1646,7 +1647,7 @@ network and must not be exposed to the internet.
   exchange, authenticated encryption with strict counters, enrollment token
   sent only after the hub proves its key.
 - **Secrets at rest** (ntfy tokens, webhook secrets, shoutrrr URLs, AI keys,
-  OIDC secrets, registry and forge credentials, the Proxmox VE token secret, HTTP monitors' passwords,
+  the OIDC and proxy secrets, registry and forge credentials, the Proxmox VE token secret, HTTP monitors' passwords,
   tokens and secret headers) are sealed with AES-256-GCM
   (`internal/secrets`) with a key derived by argon2id from
   `FARRANEST_SECRET_KEY` (or `_FILE`), 32 bytes recommended, and the field

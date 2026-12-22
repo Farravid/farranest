@@ -1221,6 +1221,9 @@ function SignInMethods({ s, publicUrl }: { s: ReturnType<typeof useSettingsSecti
   const proxyUnsafe = a.proxy.enabled && !a.proxy.trustedIp.trim()
   const saved = s.q.data?.auth.proxy
   const sameHost = !!saved?.sameHost && saved.trustedIp === a.proxy.trustedIp
+  // undefined keeps the saved secret; '' removes it.
+  const keepsSecret = !!a.proxy.hasSecret && a.proxy.secret === undefined
+  const secretHint = a.proxy.hasSecret && a.proxy.secret === '' ? t('access.proxySecretRemoved') : t(keepsSecret ? 'access.proxySecretSaved' : 'access.proxySecretHint', { header: 'X-Farranest-Proxy-Secret' })
   const callback = publicUrl ? `${publicUrl.replace(/\/+$/, '')}/api/v1/auth/oidc/callback` : ''
   const setOidc = (p: Partial<typeof a.oidc>) => s.setDraft({ ...a, oidc: { ...a.oidc, ...p } })
   const setProxy = (p: Partial<typeof a.proxy>) => s.setDraft({ ...a, proxy: { ...a.proxy, ...p } })
@@ -1265,6 +1268,30 @@ function SignInMethods({ s, publicUrl }: { s: ReturnType<typeof useSettingsSecti
             <Field label={t('access.trustedIp')} hint={sameHost ? t('access.trustedIpSameHost') : t('access.trustedIpHint')} error={proxyUnsafe ? t('access.trustedIpMissing') : undefined}>
               {(id, h) => <input id={id} aria-describedby={h} aria-invalid={proxyUnsafe || undefined} className="input mono" placeholder="192.0.2.10" value={a.proxy.trustedIp} onChange={(e) => setProxy({ trustedIp: e.target.value })} />}
             </Field>
+            <Field label={t('access.proxySecret')} hint={secretHint} className="span-2">
+              {(id, h) => (
+                <input
+                  id={id}
+                  aria-describedby={h}
+                  type="password"
+                  autoComplete="off"
+                  className="input mono"
+                  placeholder={keepsSecret ? '••••••••' : undefined}
+                  value={a.proxy.secret ?? ''}
+                  onChange={(e) => setProxy({ secret: e.target.value || undefined })}
+                />
+              )}
+            </Field>
+            {keepsSecret && (
+              <button type="button" className="btn btn--sm" style={{ justifySelf: 'start' }} onClick={() => setProxy({ secret: '' })}>
+                {t('access.proxySecretRemove')}
+              </button>
+            )}
+            {!keepsSecret && !a.proxy.secret && (
+              <div className="callout span-2" data-tone="warn" role="status">
+                <AlertTriangle aria-hidden="true" /> {t('access.proxySecretNone')}
+              </div>
+            )}
           </div>
         )}
       </Block>

@@ -139,7 +139,14 @@ type Proxy struct {
 	Enabled   bool   `json:"enabled"`
 	Header    string `json:"header"`
 	TrustedIP string `json:"trustedIp"`
+	// Secret, when set, must come in ProxySecretHeader with every request
+	// signed in by the header: the IP alone is shared with any local process
+	// when the proxy runs on the same host.
+	Secret string `json:"secret,omitempty"` // sealed
 }
+
+// ProxySecretHeader carries Proxy.Secret from the reverse proxy.
+const ProxySecretHeader = "X-Farranest-Proxy-Secret"
 
 type Auth struct {
 	OIDC  OIDC  `json:"oidc"`
@@ -572,6 +579,7 @@ func (s *Service) Replace(ctx context.Context, a All) error {
 const (
 	FieldAIKey            = "settings.ai.key"
 	FieldOIDCSecret       = "settings.auth.oidc.secret"
+	FieldAuthProxySecret  = "settings.auth.proxy.secret"
 	FieldNtfyToken        = "settings.notifications.ntfy.token"
 	FieldWebhookSecret    = "settings.notifications.webhook.secret"
 	FieldShoutrrrURL      = "settings.notifications.shoutrrr.url"
@@ -614,6 +622,7 @@ func sealed(a *All) []sealedRef {
 	a.Updates.Registries = slices.Clone(a.Updates.Registries)
 	out := []sealedRef{
 		{FieldOIDCSecret, "", &a.Auth.OIDC.Secret},
+		{FieldAuthProxySecret, "", &a.Auth.Proxy.Secret},
 		{FieldNtfyToken, "", &a.Notifications.Ntfy.Token},
 		{FieldWebhookSecret, "", &a.Notifications.Webhook.Secret},
 		{FieldGitToken, "", &a.Updates.Git.Token},

@@ -39,7 +39,7 @@ func publicSettings(a settings.All) map[string]any {
 		},
 		"auth": map[string]any{
 			"oidc":  map[string]any{"enabled": a.Auth.OIDC.Enabled, "issuer": a.Auth.OIDC.Issuer, "clientId": a.Auth.OIDC.ClientID, "hasSecret": a.Auth.OIDC.Secret != ""},
-			"proxy": map[string]any{"enabled": a.Auth.Proxy.Enabled, "header": a.Auth.Proxy.Header, "trustedIp": a.Auth.Proxy.TrustedIP, "sameHost": proxyOnSameHost(a.Auth.Proxy.TrustedIP)},
+			"proxy": map[string]any{"enabled": a.Auth.Proxy.Enabled, "header": a.Auth.Proxy.Header, "trustedIp": a.Auth.Proxy.TrustedIP, "sameHost": proxyOnSameHost(a.Auth.Proxy.TrustedIP), "hasSecret": a.Auth.Proxy.Secret != ""},
 		},
 		"docker":     a.Docker,
 		"network":    a.Network,
@@ -59,6 +59,12 @@ func proxyOnSameHost(ip string) bool {
 	}
 	gw := uptime.DefaultGateway()
 	return p.IsLoopback() || gw != nil && gw.Equal(p)
+}
+
+// validProxySecret accepts a value that survives an HTTP header and that a
+// local process cannot guess: nothing limits its attempts.
+func validProxySecret(v string) bool {
+	return len(v) >= 32 && !strings.ContainsFunc(v, func(r rune) bool { return r <= ' ' || r > '~' })
 }
 
 func publicNotifications(s *settings.Service, n settings.Notifications) map[string]any {
@@ -197,7 +203,12 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 					ClientID string  `json:"clientId"`
 					Secret   *string `json:"secret"`
 				} `json:"oidc"`
-				Proxy *settings.Proxy `json:"proxy"`
+				Proxy *struct {
+					Enabled   bool    `json:"enabled"`
+					Header    string  `json:"header"`
+					TrustedIP string  `json:"trustedIp"`
+					Secret    *string `json:"secret"`
+				} `json:"proxy"`
 			}
 			if err := json.Unmarshal(raw, &in); err != nil {
 				return err
@@ -218,7 +229,21 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 				if in.Proxy.Enabled && (net.ParseIP(in.Proxy.TrustedIP) == nil || in.Proxy.Header == "") {
 					return bad("invalid_proxy", "The trusted header needs the proxy's exact IP and the header name")
 				}
-				a.Auth.Proxy = *in.Proxy
+				// Only an exact "" removes the secret: a blank line from a script
+				// must not.
+				if v := in.Proxy.Secret; v != nil && *v != "" && !validProxySecret(strings.TrimSpace(*v)) {
+					return bad("invalid_proxy_secret", "The proxy secret needs at least 32 characters: letters, digits and symbols, without spaces")
+				}
+				a.Auth.Proxy.Enabled, a.Auth.Proxy.Header, a.Auth.Proxy.TrustedIP = in.Proxy.Enabled, in.Proxy.Header, in.Proxy.TrustedIP
+				if err := s.sealInto(settings.FieldAuthProxySecret, &a.Auth.Proxy.Secret, in.Proxy.Secret); err != nil {
+					return err
+				}
+				// Someone signed in by the header would lock themselves out
+				// with a secret their proxy does not send yet.
+				byHeader := c.User != nil && c.SessionID == 0
+				if v := in.Proxy.Secret; byHeader && in.Proxy.Enabled && v != nil && *v != "" && r.Header.Get(settings.ProxySecretHeader) != strings.TrimSpace(*v) {
+					return bad("proxy_secret_not_sent", "Your proxy does not send this secret yet: set it there and reload it before saving it here")
+				}
 			}
 		case "docker":
 			if err := json.Unmarshal(raw, &a.Docker); err != nil {
