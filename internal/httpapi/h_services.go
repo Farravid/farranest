@@ -698,7 +698,7 @@ func (s *Server) FixDockerChecks(ctx context.Context) {
 		}
 		reason := noCheck
 		if reason == "" {
-			reason = "its label asks for another check; the container's monitor watches it"
+			reason = "its label does not ask for an HTTP check; the container's monitor watches it"
 		}
 		if old.Hostname() != "localhost" {
 			reason = fmt.Sprintf("%s; the container's monitor watches it", why)

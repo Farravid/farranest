@@ -462,6 +462,9 @@ func (s *Server) decideApproval(ctx context.Context, id int64, verb, by string) 
 		s.Audit.Record(ctx, by, "approval.reject", fmt.Sprintf("approval:%d", id), fmt.Sprintf("Rejected: %s (requested by %s)", a.Summary, a.RequestedBy), nil)
 	} else {
 		status, body := s.runApproved(ctx, a, by)
+		// It ran: the row must say so even if the person left meanwhile, since
+		// it can't be decided again.
+		ctx = context.WithoutCancel(ctx)
 		final := "approved"
 		if status >= 400 || status == 0 {
 			final = "failed"

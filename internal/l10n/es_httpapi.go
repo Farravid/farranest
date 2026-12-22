@@ -294,7 +294,7 @@ func init() {
 		"kind accepts backup, update or task":                                                           "kind admite backup, update o task",
 		"limit goes from 1 to 500":                                                                      "limit va de 1 a 500",
 		"link from %s to %s":                                                                            "enlace de %s a %s",
-		"its label asks for another check; the container's monitor watches it":                          "su etiqueta pide otra comprobación; lo vigila el monitor del contenedor",
+		"its label does not ask for an HTTP check; the container's monitor watches it":                  "su etiqueta no pide una comprobación HTTP; lo vigila el monitor del contenedor",
 		"localhost was Farranest's own container":                                                       "localhost era el propio contenedor de Farranest",
 		"machine %d": "la máquina %d",
 		"move “%s” on %s to Farranest: the task replaces %s, whose timer is stopped (%s)": "pasar a Farranest «%s» en %s: la tarea sustituye a %s, cuyo timer se para (%s)",

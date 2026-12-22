@@ -48,6 +48,10 @@ import (
 )
 
 type Server struct {
+	// Stopping is done when the hub is shutting down. It ends the live streams,
+	// which never end on their own: without it every open tab would make the
+	// shutdown wait for its whole limit. Set before Handler.
+	Stopping  context.Context
 	remMu     sync.Mutex // serializes the count and record of fix attempts
 	Cfg       *config.Config
 	Store     *store.Store
