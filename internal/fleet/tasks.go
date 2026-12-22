@@ -462,10 +462,14 @@ func (f *Fleet) restoreTask(ctx context.Context, data json.RawMessage) error {
 	if err := json.Unmarshal([]byte(d.Def), &def); err != nil {
 		return err
 	}
-	if def, ok, _ := f.planWithoutInit(ctx, d.Machine, def); ok {
-		b, _ := json.Marshal(def)
-		d.Def, d.Version = string(b), d.Version+1
-		d.Versions = append(d.Versions, savedVersion{Version: d.Version, Def: d.Def, By: "system", At: f.clock().UnixMilli()})
+	if def.Plan != nil && createsRepo(def.Script) {
+		if err := f.withPlan(ctx, d.Machine, &def); err != nil {
+			return fmt.Errorf("its saved script creates the repository when it cannot read it, and Farranest could not write a new one from the plan (%w). Create the backup again", err)
+		}
+		if b, _ := json.Marshal(def); string(b) != d.Def {
+			d.Def, d.Version = string(b), d.Version+1
+			d.Versions = append(d.Versions, savedVersion{Version: d.Version, Def: d.Def, By: "system", At: f.clock().UnixMilli()})
+		}
 	}
 	tx, err := f.DB.BeginTx(ctx, nil)
 	if err != nil {

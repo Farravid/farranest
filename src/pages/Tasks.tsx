@@ -629,7 +629,7 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
       {loaded?.createsRepo && (
         <div className="explain" data-status="down">
           <AlertTriangle />
-          <div>{t(loaded.plan ? 'tk.createsRepoPlan' : 'tk.createsRepoScript')}</div>
+          <div>{t(!loaded.plan ? 'tk.createsRepoScript' : /\sinit\b/.test(loaded.plan.before ?? '') ? 'tk.createsRepoBefore' : 'tk.createsRepoPlan')}</div>
         </div>
       )}
       {loaded && !loaded.applied && !loaded.applyError && (

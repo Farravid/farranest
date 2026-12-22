@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -38,6 +39,13 @@ ls*) echo "${@: -1}" ;;
 esac
 exit 0
 `
+
+// openOrInit is what plans had in place of openRepo until 0.1.0.
+const openOrInit = `# Only the first time: if the repository exists and cannot be read, init fails and stops.
+"${R[@]}" cat config >/dev/null 2>&1 || { log "new repository"; "${R[@]}" init; }
+`
+
+func withInit(script string) string { return strings.Replace(script, openRepo, openOrInit, 1) }
 
 // tree is every path under dir with its content.
 func tree(t *testing.T, dir string) map[string]string {
@@ -154,8 +162,18 @@ func TestCreatesRepo(t *testing.T) {
 		openRepo:   false,
 		"restic -r /r snapshots &>/dev/null || restic -r /r init": true,
 		"# restic cat config || restic init\nrestic backup /etc":  false,
-		"restic init || true": false,
-		"restic backup /etc || { echo failed; exit 1; }\nterraform init": false,
+		"restic init || true":                                                             false,
+		"$RESTIC cat config || $RESTIC init":                                              true,
+		"\"$RESTIC\" cat config || \"$RESTIC\" init --repository-version 2":               true,
+		"restic cat config || {\n  # first run\n  echo \"new ${NAME}\"\n  restic init\n}": true,
+		"restic cat config ||\n  restic init":                                             true,
+		"restic cat config || \\\n  restic init":                                          true,
+		"echo \"step #1\"; restic cat config || restic init":                              true,
+		"[ ${#A[@]} -gt 0 ]; restic cat config || restic init":                            true,
+		"restic cat config || exit 1 # it never runs init":                                false,
+		"restic cat config || {\n  # never init here\n  exit 1\n}":                        false,
+		"restic backup /etc || /etc/init.d/x stop":                                        false,
+		"restic backup /etc || { echo failed; exit 1; }\nterraform init":                  false,
 	} {
 		if got := createsRepo(s); got != want {
 			t.Errorf("createsRepo = %v for:\n%s", got, s)
@@ -180,15 +198,16 @@ func TestDropPlanInit(t *testing.T) {
 		t.Fatal(err)
 	}
 	rid, _ := res.LastInsertId()
-	old := func(name string, plan bool, edit string) (int64, string) {
+	old := func(name string, plan bool, before string) (int64, string) {
 		t.Helper()
 		d := agentproto.TaskDef{Name: name, Title: name, Kind: "backup", Schedule: "*-*-* 23:40", Enabled: true, Plan: webPlan(rid)}
+		d.Plan.Before = before
 		tk, err := f.CreateTask(ctx, id, d, "sam")
 		if err != nil {
 			t.Fatal(err)
 		}
 		d = tk.TaskDef
-		d.Script = planScript010.Replace(d.Script) + edit
+		d.Script = withInit(d.Script)
 		if !plan {
 			d.Plan = nil
 		}
@@ -199,7 +218,7 @@ func TestDropPlanInit(t *testing.T) {
 		return tk.ID, d.Script
 	}
 	plan, _ := old("plan", true, "")
-	edited, editedScript := old("edited", true, "echo mine\n")
+	before, _ := old("before", true, "restic cat config || restic init")
 	own, ownScript := old("own", false, "")
 	get := func(id int64) Task {
 		t.Helper()
@@ -222,15 +241,36 @@ func TestDropPlanInit(t *testing.T) {
 	if tk.CreatesRepo || !strings.Contains(tk.Script, openRepo) || tk.Version != 2 || tk.Applied || tk.UpdatedBy != "system" {
 		t.Errorf("the plan has to be rewritten, once, and wait for its agent: version %d applied %v by %s\n%s", tk.Version, tk.Applied, tk.UpdatedBy, tk.Script)
 	}
-	for id, script := range map[int64]string{edited: editedScript, own: ownScript} {
-		if tk := get(id); tk.Script != script || tk.Version != 1 || !tk.CreatesRepo {
-			t.Errorf("%s: a script Farranest did not write is left alone and flagged: version %d flagged %v", tk.Name, tk.Version, tk.CreatesRepo)
-		}
+	if tk := get(own); tk.Script != ownScript || tk.Version != 1 || !tk.CreatesRepo {
+		t.Errorf("a person's script is left alone and flagged: version %d flagged %v", tk.Version, tk.CreatesRepo)
 	}
+	// Its own init goes; the one a person wrote in the plan stays, flagged.
+	if tk := get(before); !strings.Contains(tk.Script, openRepo) || tk.Version != 2 || !tk.CreatesRepo {
+		t.Errorf("init in the plan's own commands: version %d flagged %v", tk.Version, tk.CreatesRepo)
+	}
+}
 
-	// Saving the plan is how a person replaces the edited one.
-	if tk, err := f.UpdateTask(ctx, edited, 0, get(edited).TaskDef, false, "sam"); err != nil || tk.CreatesRepo {
-		t.Errorf("saving the plan replaces its script: %v", err)
+// Why dropPlanInit loses no edits: a script sent with a plan is never saved.
+func TestPlanScriptIsNeverAnEdit(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "mini", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "ne", LastSeen: c.now()})
+	res, err := f.DB.ExecContext(ctx, `INSERT INTO backup_repos(machine_id,name,url,password_file,options,lock,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+		id, "disk", "/mnt/disk/repo", "/root/.restic/p", "[]", "", "t", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rid, _ := res.LastInsertId()
+	const mine = "#!/bin/bash\necho mine\n"
+	d := agentproto.TaskDef{Name: "web", Title: "web", Kind: "backup", Schedule: "*-*-* 23:40", Enabled: true, Plan: webPlan(rid), Script: mine}
+	tk, err := f.CreateTask(ctx, id, d, "sam")
+	if err != nil || tk.Script == mine {
+		t.Fatalf("created with its own script and a plan: %v", err)
+	}
+	for _, keep := range []bool{false, true} {
+		if tk, err = f.UpdateTask(ctx, tk.ID, 0, d, keep, "sam"); err != nil || tk.Script == mine {
+			t.Fatalf("saved with its own script and a plan (keepScript %v): %v", keep, err)
+		}
 	}
 }
 
@@ -250,7 +290,7 @@ func TestUndoDeleteDropsPlanInit(t *testing.T) {
 	if err := f.withPlan(ctx, id, &d); err != nil {
 		t.Fatal(err)
 	}
-	d.Script = planScript010.Replace(d.Script)
+	d.Script = withInit(d.Script)
 	def, _ := json.Marshal(d)
 	p := &taskPeer{}
 	f.AttachPeer(ctx, id, p)
@@ -272,15 +312,54 @@ func TestUndoDeleteDropsPlanInit(t *testing.T) {
 	}
 }
 
-// TestDropPlanInitFrom010: the scripts in plans-v0.1.0 were written by the code of
-// that tag, so they are what an updated installation has saved.
-func TestDropPlanInitFrom010(t *testing.T) {
+// A deleted plan whose repository is gone can't be written again: it stays
+// deleted rather than coming back with its init.
+func TestUndoDeleteRefusedWithoutRepo(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "mini", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "dr", LastSeen: c.now()})
+	p := &taskPeer{}
+	f.AttachPeer(ctx, id, p)
+	undo := func(script string) error {
+		def, _ := json.Marshal(agentproto.TaskDef{Name: "web", Title: "web", Kind: "backup", Schedule: "*-*-* 23:40", Enabled: true, Plan: webPlan(99), Script: script})
+		data, _ := json.Marshal(deletedTask{ID: 40, Machine: id, Name: "web", Def: string(def), Version: 1})
+		return f.restoreTask(ctx, data)
+	}
+	if err := undo("#!/bin/bash\n" + openOrInit); err == nil || !strings.Contains(err.Error(), "Create the backup again") {
+		t.Errorf("undone with its init: %v", err)
+	}
+	if ts, _ := f.Tasks(ctx, id); len(ts) != 0 {
+		t.Error("the task came back")
+	}
+	p.mu.Lock()
+	for _, set := range p.applied {
+		if len(set) > 0 {
+			t.Error("the agent got the task")
+		}
+	}
+	p.mu.Unlock()
+	if err := undo("#!/bin/bash\n" + openRepo); err != nil {
+		t.Errorf("one without init comes back as it was: %v", err)
+	}
+}
+
+// TestDropPlanInitFromOld: each plans-<version> folder has the scripts that the
+// code of that tag or commit wrote, so they are what an installation of then
+// has saved.
+func TestDropPlanInitFromOld(t *testing.T) {
 	f, c := newFleet(t)
 	ctx := context.Background()
 	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "mini", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "d1", LastSeen: c.now()})
 	want := map[int64]string{}
-	for name, repo := range goldenRepos {
-		script, err := os.ReadFile(filepath.Join("testdata", "plans-v0.1.0", name+".sh"))
+	files, _ := filepath.Glob("testdata/plans-*/*.sh")
+	if len(files) != 9 {
+		t.Fatalf("%d old scripts, want 9", len(files))
+	}
+	for i, file := range files {
+		repo := goldenRepos[strings.TrimSuffix(filepath.Base(file), ".sh")]
+		repo.URL += fmt.Sprint(i) // one repository per script
+		name := fmt.Sprintf("old-%d", i)
+		script, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}

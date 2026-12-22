@@ -410,8 +410,8 @@ without an account, so its port is treated as reachable by anyone
   failed read of `config` made `init` write another key and `config` over a good
   repository, leaving its snapshots unreadable. When the hub starts it rewrites
   saved plans that still did this, but a machine keeps its old script until its
-  agent connects. Scripts Farranest did not write are left alone and marked
-  in the UI.
+  agent connects. What a person wrote (their own scripts, and the commands a
+  plan runs before the backup) is left alone and marked in the UI.
 - **Majors without approval (accepted risk).** A major change
   whose notes the AI read is updated automatically even if it brings breaking
   changes; it is stopped by the update agent's "before" review only

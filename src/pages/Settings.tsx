@@ -1630,7 +1630,7 @@ function Audit() {
       toast({ text: t('toast.undone') })
     } catch (err) {
       // E.g. an older settings change while a newer one is still in place.
-      toast({ text: err instanceof ApiError && err.code === 'superseded' ? err.message : t('toast.undoFailed'), tone: 'error' })
+      toast({ text: err instanceof ApiError && ['superseded', 'undo_failed'].includes(err.code) ? err.message : t('toast.undoFailed'), tone: 'error' })
     }
   }
   // Day bands, and a run of identical non-undoable entries (a login every few

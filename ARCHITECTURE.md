@@ -1083,8 +1083,9 @@ on the chosen day). A repository used by plans cannot be removed.
 A plan never runs `restic init`: it cannot tell a missing repository from an
 unmounted disk or a failed read. Scripts saved before that rule still had it, and
 the agents run the saved script, so `dropPlanInit` rewrites them when the hub
-starts. It replaces only a script that is exactly what Farranest wrote; any other
-script with the pattern gets `Task.createsRepo` and a warning in the UI.
+starts. No edit is lost: a task with a plan always has the script written from it.
+What a person wrote, their own script or the plan's `before`, stays; if it has the
+pattern, the task gets `Task.createsRepo` and a warning in the UI.
 
 ## API
 

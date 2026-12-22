@@ -360,37 +360,27 @@ const noScan = `NO_SCAN=()
 if restic backup --help | grep -e --no-scan >/dev/null; then NO_SCAN=(--no-scan); fi # restic 0.15 or newer
 `
 
-// openOrInit is what plans had in place of openRepo until 0.1.0.
-const openOrInit = `# Only the first time: if the repository exists and cannot be read, init fails and stops.
-"${R[@]}" cat config >/dev/null 2>&1 || { log "new repository"; "${R[@]}" init; }
-`
-
-// planScript010 turns a script of planScript into the one 0.1.0 wrote for the
-// same plan.
-var planScript010 = strings.NewReplacer(openRepo, openOrInit, noScan, "", `"${NO_SCAN[@]}"`, "--no-scan")
-
-var initOnFailure = regexp.MustCompile(`(?m)^[^#\n]*(?:\brestic\b|\$\{R\[@\]\}).*\|\|.*\binit\b`)
+var (
+	commentLine = regexp.MustCompile(`(?m)^\s*#.*$`)
+	// After a restic command, "||" and an init on the same line, or on any line
+	// of the { } that follows. A "#" after a space starts a comment.
+	initOnFailure = regexp.MustCompile(`(?:(?i:restic)|\$\{R\[@\]\})[^\n]*\|\|[\s\\]*` +
+		`(?:(?:[^\n#]|\S#)*|\{(?:\$\{[^}]*\}|[^}])*)\sinit(?:[\s;)}&|<>]|$)`)
+)
 
 // createsRepo: the script runs restic init when it can't read the repository.
-func createsRepo(script string) bool { return initOnFailure.MatchString(script) }
-
-// planWithoutInit is d with the script its plan gives now, when the saved one
-// is exactly what 0.1.0 wrote; false leaves d as it is.
-func (f *Fleet) planWithoutInit(ctx context.Context, machine int64, d agentproto.TaskDef) (agentproto.TaskDef, bool, error) {
-	if d.Plan == nil || !createsRepo(d.Script) {
-		return d, false, nil
-	}
-	s, err := f.PlanScript(ctx, machine, d.Plan)
-	if err != nil || d.Script != planScript010.Replace(s) {
-		return d, false, err
-	}
-	d.Script = s
-	return d, true, nil
+// It only decides on a warning and on writing a plan's script again. An init
+// inside an if is not found.
+func createsRepo(script string) bool {
+	return initOnFailure.MatchString(commentLine.ReplaceAllString(script, ""))
 }
 
-// dropPlanInit rewrites the saved plans that still have openOrInit: the agents
-// run the saved script, so changing planScript alone doesn't reach them. Any
-// other script with an init stays as it is and Task.CreatesRepo warns about it.
+// dropPlanInit writes again the saved plans whose script creates the
+// repository: until 0.1.0 all did, and the agents run the saved script, so
+// changing planScript alone doesn't reach them. No edit is lost: a task with a
+// plan has always had its script written from it (withPlan), and one with a
+// script of its own has no plan. Those stay as they are, and Task.CreatesRepo
+// warns about them.
 func (f *Fleet) dropPlanInit(ctx context.Context) {
 	rows, err := f.taskRows(ctx, "")
 	if err != nil {
@@ -401,16 +391,17 @@ func (f *Fleet) dropPlanInit(ctx context.Context) {
 		if !createsRepo(r.def.Script) {
 			continue
 		}
-		d, ok, err := f.planWithoutInit(ctx, r.machine, r.def)
-		if ok {
-			_, err = f.UpdateTask(ctx, r.id, r.version, d, false, "system")
+		if r.def.Plan != nil {
+			t, err := f.UpdateTask(ctx, r.id, r.version, r.def, false, "system")
+			if err != nil {
+				f.Log.Error("could not rewrite a plan that creates its repository", "task", r.def.Name, "machine", r.machine, "err", err)
+				continue
+			}
+			if !t.CreatesRepo {
+				continue
+			}
 		}
-		switch {
-		case err != nil:
-			f.Log.Error("could not rewrite a plan that creates its repository", "task", r.def.Name, "machine", r.machine, "err", err)
-		case !ok:
-			f.Log.Warn("this script runs restic init when it cannot read the repository, and it is not the one Farranest writes: review it", "task", r.def.Name, "machine", r.machine)
-		}
+		f.Log.Warn("this script runs restic init when it cannot read the repository: take it out", "task", r.def.Name, "machine", r.machine, "beforeBackup", r.def.Plan != nil)
 	}
 }
 

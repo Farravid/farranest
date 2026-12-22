@@ -69,7 +69,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
       ;['/services', '/monitors', '/discovered', '/maintenance', '/settings', '/audit', '/uptime'].forEach((k) => invalidate(k))
       toast({ text: t('toast.undone') })
     } catch (err) {
-      toast({ text: err instanceof ApiError && err.code === 'superseded' ? err.message : t('toast.undoFailed'), tone: 'error' })
+      toast({ text: err instanceof ApiError && ['superseded', 'undo_failed'].includes(err.code) ? err.message : t('toast.undoFailed'), tone: 'error' })
     }
   }
 
