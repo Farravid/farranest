@@ -62,6 +62,9 @@ type jobState struct {
 	seen time.Time
 	gen  int       // m.jobsGen of the last report that mentioned it
 	back time.Time // when it was reported again after being gone
+	// pastCut: the last report was cut and doesn't mention it. It may still be
+	// there, but what is known of it is old.
+	pastCut bool
 }
 
 // storedJob is what jobs.data holds.
@@ -132,7 +135,7 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 			return
 		}
 		runs := make([]agentproto.JobRun, 0, len(j.Runs))
-		reported := append(cutRuns(old.Runs, j, boot, len(r.Errors) > 0), j.Runs...)
+		reported := append(cutRuns(old.Runs, j, boot, len(r.Errors) > 0 || len(j.Runs) >= maxRuns), j.Runs...)
 		for _, run := range reported {
 			if run.ID == "" || run.Start <= 0 {
 				continue
@@ -165,7 +168,7 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		byID := map[string]*jobState{}
 		for _, j := range m.jobs {
 			if cut(r.Jobs) && j.gen == m.jobsGen-1 {
-				j.gen = m.jobsGen // it may be past the cut, not gone
+				j.gen, j.pastCut = m.jobsGen, true
 			}
 			byID[j.ID] = j
 		}
@@ -330,7 +333,7 @@ func (f *Fleet) probeJob(cfg uptime.Config) uptime.Observation {
 		raw, upSince = f.rawLocked(m, now), m.statusSince
 		others = append(others, m.jobs...)
 		for _, j := range m.jobs {
-			if strconv.FormatInt(j.dbID, 10) == cfg.Target && !j.gone(m) {
+			if strconv.FormatInt(j.dbID, 10) == cfg.Target && !j.gone(m) && !j.pastCut {
 				c := j.Job
 				c.Runs = append([]agentproto.JobRun(nil), j.Runs...)
 				job, dbID, upSince = &c, j.dbID, later(upSince, j.back)

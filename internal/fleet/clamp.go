@@ -16,6 +16,8 @@ const (
 	maxReportText = 4096
 	maxReportName = 300
 	maxReportMap  = 256
+	// maxRuns caps the runs of one job. agent.JobsMaxRuns is 400.
+	maxRuns = 500
 	// maxReportCommas bounds what decoding a report takes: 8 MiB of "null,"
 	// become hundreds of MB of structs. A real report has more than 20 bytes
 	// per comma, so it reaches the message limit first.
@@ -26,7 +28,7 @@ const (
 var listCaps = map[string]int{
 	"Disks":    maxDisks,
 	"GPUs":     maxGPUs,
-	"Runs":     500, // agent.JobsMaxRuns is 400
+	"Runs":     maxRuns,
 	"Pending":  10_000,
 	"Flows":    10_000,
 	"Counters": 64,
@@ -78,7 +80,11 @@ func clamp(v reflect.Value, field string) {
 		if v.Len() > limit {
 			// Copied, so the rest does not stay in memory behind the cut.
 			short := reflect.MakeSlice(v.Type(), limit, limit)
-			reflect.Copy(short, v)
+			from := 0
+			if field == "Runs" { // oldest first: the last ones tell how the job is
+				from = v.Len() - limit
+			}
+			reflect.Copy(short, v.Slice(from, v.Len()))
 			v.Set(short)
 		}
 		for i := range v.Len() {

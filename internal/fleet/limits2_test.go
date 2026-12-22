@@ -232,6 +232,80 @@ func TestCutReportsProveNothing(t *testing.T) {
 	}
 }
 
+// Neither the runs nor the jobs that a cut report leaves out are judged by
+// their absence.
+func TestCutReportsFailNoRunAndLoseNoJob(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "a", Power: "always"})
+	f.AttachPeer(ctx, id, nil)
+	booted := c.now().Add(-48 * time.Hour)
+	copyJob := agentproto.Job{ID: "copy", Kind: "backup", Source: "systemd", Title: "Copy", Schedule: "*-*-* 04:00:00"}
+	send := func(js ...agentproto.Job) {
+		t.Helper()
+		mt := metricsAt(c.now(), 10)
+		up := int64(c.now().Sub(booted).Seconds())
+		mt.UptimeSeconds = &up
+		f.Ingest(ctx, id, mt)
+		b, _ := json.Marshal(agentproto.JobsReport{Jobs: js})
+		var r agentproto.JobsReport
+		if err := decodeReport(b, &r); err != nil {
+			t.Fatal(err)
+		}
+		f.IngestJobs(ctx, id, r)
+	}
+	stored := func() jobState {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		i := slices.IndexFunc(f.ms[id].jobs, func(j *jobState) bool { return j.ID == copyJob.ID })
+		return *f.ms[id].jobs[i]
+	}
+	probe := func() uptime.Observation {
+		return f.probeJob(uptime.Config{MachineID: id, Target: fmt.Sprint(stored().dbID)})
+	}
+	result := func() string {
+		var data string
+		f.DB.QueryRow(`SELECT data FROM job_runs WHERE run_id='long'`).Scan(&data)
+		var r agentproto.JobRun
+		json.Unmarshal([]byte(data), &r)
+		return r.Result
+	}
+
+	copyJob.Runs = []agentproto.JobRun{{ID: "long", Start: c.now().Add(-time.Hour).UnixMilli(), Result: "running"}}
+	send(copyJob)
+	booted = c.now().Add(-50 * time.Minute)
+	runs := make([]agentproto.JobRun, maxRuns)
+	for i := range runs {
+		s := c.now().Add(time.Duration(i-maxRuns) * time.Second)
+		runs[i] = agentproto.JobRun{ID: fmt.Sprintf("r%d", i), Start: s.UnixMilli(), End: s.UnixMilli() + 1, Result: "ok"}
+	}
+	copyJob.Runs = append(copyJob.Runs, runs...)
+	send(copyJob)
+	if r := result(); r != "running" {
+		t.Fatalf("a run past the cut is given as %q", r)
+	}
+	if rs := stored().Runs; rs[len(rs)-1].ID != runs[maxRuns-1].ID {
+		t.Fatalf("the cut lost the last run: %+v", rs[len(rs)-1])
+	}
+
+	many := make([]agentproto.Job, maxReported, maxReported+1)
+	for i := range many {
+		many[i] = agentproto.Job{ID: fmt.Sprintf("job-%d", i), Kind: "update"}
+	}
+	c.add(4 * 24 * time.Hour)
+	send(append(many, copyJob)...)
+	if o := probe(); o.Outcome != uptime.OutcomeInconclusive {
+		t.Fatalf("judged by what it said days ago: %+v", o)
+	}
+	send(copyJob)
+	if j := stored(); !j.back.IsZero() || j.pastCut {
+		t.Fatalf("a job that was past the cut came back from being gone: %+v", j.back)
+	}
+	if o := probe(); o.Kind != "job_overdue" {
+		t.Fatalf("reported again and late: %+v", o)
+	}
+}
+
 func TestReportTextsAndNestedLists(t *testing.T) {
 	big := strings.Repeat("x", 1<<20)
 	in := agentproto.JobsReport{
@@ -239,16 +313,16 @@ func TestReportTextsAndNestedLists(t *testing.T) {
 		Jobs:   []agentproto.Job{{ID: big, Title: "web\u202e\n\x1bup", Runs: make([]agentproto.JobRun, 600)}},
 		Errors: []string{big, "one\ntwo"},
 	}
-	in.Jobs[0].Runs[0].Message = strings.Repeat("\u00df", 1<<19)
+	in.Jobs[0].Runs[599].Message = strings.Repeat("\u00df", 1<<19)
 	b, _ := json.Marshal(in)
 	var out agentproto.JobsReport
 	if err := decodeReport(b, &out); err != nil {
 		t.Fatal(err)
 	}
 	j := out.Jobs[0]
-	if len(out.Stores) != maxReported || len(j.Runs) != 500 || len(j.ID) != maxReportName || j.Title != "webup" ||
-		j.Runs[0].Message != strings.Repeat("\u00df", maxReportText/2) || len(out.Errors[0]) != maxReportText || out.Errors[1] != "one\ntwo" {
-		t.Fatalf("stores %d, runs %d, id %d, title %q, message %d, errors %d", len(out.Stores), len(j.Runs), len(j.ID), j.Title, len(j.Runs[0].Message), len(out.Errors[0]))
+	if len(out.Stores) != maxReported || len(j.Runs) != maxRuns || len(j.ID) != maxReportName || j.Title != "webup" ||
+		j.Runs[maxRuns-1].Message != strings.Repeat("\u00df", maxReportText/2) || len(out.Errors[0]) != maxReportText || out.Errors[1] != "one\ntwo" {
+		t.Fatalf("stores %d, runs %d, id %d, title %q, message %d, errors %d", len(out.Stores), len(j.Runs), len(j.ID), j.Title, len(j.Runs[maxRuns-1].Message), len(out.Errors[0]))
 	}
 
 	labels := map[string]string{}
