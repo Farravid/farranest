@@ -120,7 +120,7 @@ func (b *jobsBus) timers(ctx context.Context) ([]timerInfo, error) {
 				}
 			}
 		}
-		if b.service(ctx, c, &t) == nil {
+		if b.service(ctx, c, &t) != nil {
 			out = append(out, t)
 		}
 	}
