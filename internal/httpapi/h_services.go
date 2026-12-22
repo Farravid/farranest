@@ -18,6 +18,7 @@ import (
 	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/updates"
 	"github.com/farravid/farranest/internal/uptime"
 )
 
@@ -52,6 +53,8 @@ type serviceView struct {
 	Update map[string]string `json:"update"`
 	// Usage is what its containers use now, or null when it has none.
 	Usage *serviceUsage `json:"usage"`
+	// Login is the sign-in the reverse proxy puts in front of the link, or null.
+	Login *discovery.Login `json:"login"`
 }
 
 // serviceUsage adds up a card's containers: its own and the helpers of its
@@ -140,15 +143,25 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 	}
 	var pending map[int64]map[string]string
 	if s.Updates != nil {
-		pending = s.Updates.ByService(ctx)
+		only := map[int64]updates.ContainerRef{}
+		for _, r := range list {
+			if r.Source == "docker" && s.hubCard(r.Source, r.SourceRef) && s.Fleet != nil {
+				only[r.ID] = updates.ContainerRef{MachineID: s.Fleet.LocalID(), Name: s.Discovery.HubContainer().Name}
+			}
+		}
+		pending = s.Updates.ByService(ctx, only)
 	}
 	var usage map[int64]*serviceUsage
 	if s.Fleet != nil {
 		usage = usageByService(s.Fleet.Containers(0))
 	}
+	login := func(string) *discovery.Login { return nil }
+	if s.Discovery != nil {
+		login = s.Discovery.Logins()
+	}
 	out := make([]serviceView, 0, len(list))
 	for _, r := range list {
-		v := serviceView{serviceRow: r, GroupKey: r.Group, Status: uptime.StatusUnknown, Latency: []float64{}, Update: pending[r.ID], Usage: usage[r.ID]}
+		v := serviceView{serviceRow: r, GroupKey: r.Group, Status: uptime.StatusUnknown, Latency: []float64{}, Update: pending[r.ID], Usage: usage[r.ID], Login: login(r.URL)}
 		if r.MonitorID != nil {
 			if m, ok := mons[*r.MonitorID]; ok {
 				v.Status, v.Uptime24h = m.Status, m.Uptime24h
@@ -156,6 +169,10 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 			} else {
 				v.MonitorID = nil
 			}
+		}
+		if v.MonitorID == nil && s.hubCard(r.Source, r.SourceRef) {
+			// Nothing checks the hub from outside, but it is answering this request.
+			v.Status = uptime.StatusUp
 		}
 		out = append(out, v)
 	}
@@ -435,9 +452,13 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 		actor, pid := "system", int64(0)
 		if s.Pilot != nil {
 			params, _ := json.Marshal(map[string]int64{"discoveredId": d.ID})
+			title := "Add “%s” to Overview with its monitor"
+			if s.hubCard(d.Source, d.SourceRef) {
+				title = "Add “%s” to Overview"
+			}
 			dec := s.Pilot.Decide(ctx, pilotgate.Request{Action: pilotgate.ServicesAccept, Target: fmt.Sprintf("discovered:%d", d.ID),
-				Title:  fmt.Sprintf("Add “%s” to Overview with its monitor", d.Name),
-				Reason: fmt.Sprintf("Detected by %s (%s). %s.", d.Source, d.SourceRef, incorporateSummary(d)),
+				Title:  fmt.Sprintf(title, d.Name),
+				Reason: fmt.Sprintf("Detected by %s (%s). %s.", d.Source, d.SourceRef, s.incorporateSummary(d)),
 				Source: "rule", Params: params})
 			if dec.Mode != pilotgate.Auto {
 				continue // Ask: the pilot queued an approval; Never: it waits in Detected
@@ -469,7 +490,7 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 					d = x
 				}
 			}
-			s.Review.Added(ctx, "service", it.ServiceID, names[i], incorporateSummary(d), review.NewAction("service.forget", map[string]any{"items": []autoItem{it}}))
+			s.Review.Added(ctx, "service", it.ServiceID, names[i], s.incorporateSummary(d), review.NewAction("service.forget", map[string]any{"items": []autoItem{it}}))
 		}
 		return
 	}
@@ -481,7 +502,7 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 	var noCheck []string
 	for _, it := range items {
 		for _, d := range list {
-			if d.ID == it.DiscoveredID && d.NoCheck != "" {
+			if d.ID == it.DiscoveredID && d.NoCheck != "" && !s.hubCard(d.Source, d.SourceRef) {
 				noCheck = append(noCheck, d.Name)
 			}
 		}
@@ -493,18 +514,35 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 		summary, review.NewAction("service.forget", map[string]any{"items": items}))
 }
 
-func incorporateSummary(d discovery.Discovered) string {
+func (s *Server) incorporateSummary(d discovery.Discovered) string {
+	login := ""
+	if d.Protected && s.Discovery != nil {
+		if l := s.Discovery.Logins()(d.URL); l != nil {
+			login = l.Provider
+		}
+	}
 	switch {
+	case s.hubCard(d.Source, d.SourceRef):
+		return "Farranest itself: card on Overview. No check: Farranest cannot tell you that it is down itself"
 	case d.Source == "docker" && d.NoCheck != "":
 		return fmt.Sprintf("New container: card on Overview. %s", strings.TrimSuffix(d.NoCheck, "."))
 	case d.Source == "docker":
 		return "New container: card on Overview, container monitor and HTTP check if it publishes an address"
 	case d.Protected && d.Container != "":
-		return "Caddyfile route behind Authelia: no HTTP check (from outside only the login page answers); its container's monitor watches it"
+		if login == "" {
+			return "Route the proxy restricts: no HTTP check (from outside the proxy answers, not the service); its container's monitor watches it"
+		}
+		return fmt.Sprintf("Route behind the %s login: no HTTP check (from outside only the login page answers); its container's monitor watches it", login)
 	case d.Protected && d.CheckURL != "":
-		return fmt.Sprintf("Caddyfile route behind Authelia: watched from inside at %s", d.CheckURL)
+		if login == "" {
+			return fmt.Sprintf("Route the proxy restricts: watched from inside at %s", d.CheckURL)
+		}
+		return fmt.Sprintf("Route behind the %s login: watched from inside at %s", login, d.CheckURL)
 	case d.Protected:
-		return "Caddyfile route behind Authelia: no HTTP check (from outside only the login page answers)"
+		if login == "" {
+			return "Route the proxy restricts: no HTTP check (from outside the proxy answers, not the service)"
+		}
+		return fmt.Sprintf("Route behind the %s login: no HTTP check (from outside only the login page answers)", login)
 	case d.Source == "systemd":
 		return "systemd service with a port: TCP check"
 	}
@@ -539,7 +577,11 @@ func (s *Server) forgetServices(ctx context.Context, data json.RawMessage) error
 //   - Caddyfile behind forward_auth: HTTP on the upstream (the public URL would
 //     answer with the Authelia login page).
 //   - systemd: TCP on the listening port.
+//   - Farranest itself: none. A check that stops with what it watches never fails.
 func (s *Server) monitorsForDiscovered(ctx context.Context, d discovery.Discovered, sid int64) (out []int64, main int64) {
+	if s.hubCard(d.Source, d.SourceRef) {
+		return nil, 0
+	}
 	create := func(cfg uptime.Config) *int64 {
 		cfg.Notify, cfg.ServiceID = true, &sid
 		v, err := s.Engine.Create(ctx, cfg)

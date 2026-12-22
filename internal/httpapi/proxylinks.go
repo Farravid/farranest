@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/farravid/farranest/internal/catalog"
@@ -25,22 +26,31 @@ import (
 //     or on the host network) keeps its candidate, tied to that container so
 //     the card gets the container's monitor and usage.
 //
-// Farranest's own route never becomes a card. Links and names a person edited are
-// left alone.
+// Farranest's own route goes to the card of its container, whatever address the
+// proxy reaches it at. Links and names a person edited are left alone.
 func (s *Server) LinkProxyRoutes(ctx context.Context) {
 	if s.Discovery == nil || s.Fleet == nil {
 		return
 	}
+	var hubLinks []string // Farranest's own addresses
+	if u := s.Settings.Get().General.PublicURL; u != "" {
+		hubLinks = append(hubLinks, u)
+	}
+	// Last, when the hub's card has its final link.
+	defer func() { s.oneHubCard(ctx, hubLinks) }()
+	hub := s.hubContainer()
 	routes := s.Discovery.Routes()
 	if len(routes) == 0 {
+		if s.linkHub(ctx, hub, nil) {
+			s.Hub.Publish("services", map[string]any{})
+		}
 		return
 	}
 	cs := s.Fleet.Containers(s.Fleet.LocalID())
-	self := ""
-	if u, err := url.Parse(s.Settings.Get().General.PublicURL); err == nil {
-		self = strings.ToLower(u.Hostname())
-	}
+	// Host and port: another app may be on another port of the same name.
+	self := discovery.LinkHost(s.Settings.Get().General.PublicURL)
 	changed := false
+	var hubRoutes []string
 	for _, rt := range routes {
 		host := strings.ToLower(rt.Host)
 		var candID int64
@@ -52,17 +62,20 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 		if candURL == "" {
 			candURL = "https://" + rt.Host
 		}
-		if host == self {
+		label, _, _ := strings.Cut(host, ".")
+		c := linkedContainer(rt, label, cs)
+		if hub != nil && (self != "" && discovery.LinkHost(candURL) == self || c != nil && c.Name == hub.Name || s.hubUpstream(ctx, rt.Upstream, label)) {
+			// Its card takes the link below, once every route is known. If the
+			// card was dismissed or a label hides it, the route is not another way in.
+			hubRoutes = append(hubRoutes, candURL)
 			s.setCandidateState(ctx, candID, candState, "accepted")
 			continue
 		}
-		label, _, _ := strings.Cut(host, ".")
-		c := linkedContainer(rt, label, cs)
 		owner := s.containerService(ctx, c)
 		switch {
 		case owner != 0 && !s.serviceFrom(ctx, owner, discovery.ProxySource, rt.Host):
 			// The container already has its card: it takes the public link.
-			if s.linkService(ctx, owner, candURL, label) {
+			if s.linkService(ctx, owner, candURL, label, false) {
 				changed = true
 			}
 			s.setCandidateState(ctx, candID, candState, "accepted")
@@ -77,12 +90,157 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 			s.dependOnMachine(ctx, rt)
 		}
 	}
+	hubLinks = append(hubLinks, hubRoutes...)
+	if s.linkHub(ctx, hub, hubRoutes) {
+		changed = true
+	}
 	if s.regroupServices(ctx) {
 		changed = true
 	}
 	if changed {
 		s.Hub.Publish("services", map[string]any{})
 	}
+}
+
+// hubContainer is the container this hub runs in, or nil outside Docker.
+func (s *Server) hubContainer() *fleet.ContainerView {
+	h := s.Discovery.HubContainer()
+	if h.Ref == "" {
+		return nil
+	}
+	return &fleet.ContainerView{Name: h.Name}
+}
+
+// hubUpstream: a route sends to a port the hub publishes, by an address of its
+// own host. Without an agent there, nothing says whose the address is: it
+// counts when no other machine has it, the route is named after Farranest and
+// no general.publicUrl says where Farranest is.
+func (s *Server) hubUpstream(ctx context.Context, upstream, label string) bool {
+	h := s.Discovery.HubContainer()
+	u, err := url.Parse(discovery.UpstreamURL(upstream))
+	if err != nil {
+		return false
+	}
+	if port, _ := strconv.Atoi(u.Port()); !slices.Contains(h.Ports, port) {
+		return false
+	}
+	if hostLoopback(u.Hostname()) {
+		return true
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	if err != nil {
+		return false
+	}
+	if slices.Contains(h.IPs, ip.String()) || s.Fleet.IsLocalAddr(ip) {
+		return true
+	}
+	if s.Settings.Get().General.PublicURL != "" || !sameName(label, "farranest") && !sameName(label, h.Name) {
+		return false
+	}
+	machine, disputed, _ := s.upstreamMachine(ctx, upstream)
+	return machine == 0 && !disputed
+}
+
+// linkHub gives the hub's card, or its candidate, its link: the route that is
+// general.publicUrl, the one it already has, or the first; without a route,
+// what discovery found.
+func (s *Server) linkHub(ctx context.Context, hub *fleet.ContainerView, routes []string) bool {
+	if hub == nil {
+		return false
+	}
+	var has string
+	id := s.containerService(ctx, hub)
+	if id != 0 {
+		if row, err := s.loadService(ctx, id); err == nil {
+			has = row.URL
+		}
+	}
+	public := s.Settings.Get().General.PublicURL
+	if len(routes) == 0 {
+		var link string
+		s.Store.DB.QueryRowContext(ctx, `SELECT url FROM discovered WHERE source='docker' AND source_ref=?`, s.Discovery.HubRef()).Scan(&link)
+		if id == 0 || link == "" || public == "" && autoLink(link) && !autoLink(has) {
+			return false // a published port is no better than the address it had
+		}
+		return s.linkService(ctx, id, link, "farranest", true)
+	}
+	link := routes[0]
+	for _, r := range routes {
+		if r == has {
+			link = r
+		}
+	}
+	for _, r := range routes {
+		if discovery.LinkHost(r) == discovery.LinkHost(public) {
+			link = r
+		}
+	}
+	if id == 0 {
+		s.linkPendingDocker(ctx, hub.Name, link, "farranest")
+		return false
+	}
+	return s.linkService(ctx, id, link, "farranest", true)
+}
+
+// oneHubCard leaves out what discovery found of Farranest itself when there is
+// already a card for one of its addresses, added by hand or by an earlier
+// version, archived or not.
+func (s *Server) oneHubCard(ctx context.Context, links []string) {
+	ref := s.Discovery.HubRef()
+	own := map[string]bool{}
+	for _, l := range links {
+		own[discovery.LinkHost(l)] = true
+	}
+	delete(own, "")
+	list, err := discovery.List(ctx, s.Store.DB)
+	if err != nil {
+		return
+	}
+	var pending []discovery.Discovered
+	for _, d := range list {
+		if d.Source == "docker" && d.SourceRef == ref && ref != "" {
+			own[discovery.LinkHost(d.URL)] = true // farranest.url
+			pending = append(pending, d)
+		} else if d.Source == discovery.ProxySource && own[discovery.LinkHost(d.URL)] {
+			pending = append(pending, d)
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT url FROM services`)
+	if err != nil {
+		return
+	}
+	has := false
+	for rows.Next() {
+		var u string
+		if rows.Scan(&u) == nil && own[discovery.LinkHost(u)] {
+			has = true
+		}
+	}
+	rows.Close()
+	if !has {
+		return
+	}
+	for _, d := range pending {
+		s.setCandidateState(ctx, d.ID, "pending", "accepted")
+	}
+}
+
+// hubCard says whether a card or a candidate is Farranest itself: its container
+// or, outside Docker, the route of its public address.
+func (s *Server) hubCard(source, ref string) bool {
+	if s.Discovery == nil || ref == "" {
+		return false
+	}
+	switch source {
+	case "docker":
+		return ref == s.Discovery.HubRef()
+	case discovery.ProxySource:
+		return strings.EqualFold(ref, discovery.LinkHost(s.Settings.Get().General.PublicURL))
+	}
+	return false
 }
 
 // upstreamMachine is the monitor of the machine with an agent a route sends
@@ -194,15 +352,15 @@ func (s *Server) containerService(ctx context.Context, c *fleet.ContainerView) i
 }
 
 // linkService gives a card the route's address, unless a person chose its
-// link or it already has a public one. A name that says nothing ("Web",
-// "App") takes the route's.
-func (s *Server) linkService(ctx context.Context, id int64, link, label string) bool {
+// link or it already has a public one (replace: also then). A name that says
+// nothing ("Web", "App") takes the route's.
+func (s *Server) linkService(ctx context.Context, id int64, link, label string, replace bool) bool {
 	row, err := s.loadService(ctx, id)
 	if err != nil || s.serviceEditedByPerson(ctx, id) {
 		return false
 	}
 	var why []string
-	if row.URL != link && autoLink(row.URL) {
+	if row.URL != link && (replace || autoLink(row.URL)) {
 		why = append(why, fmt.Sprintf("link from %s to %s", row.URL, link))
 		row.URL = link
 	}

@@ -59,11 +59,11 @@ var contractCases = []contractCase{
 		want: []Route{
 			{Host: "cine.home.arpa", Scheme: "https", Upstream: "jellyfin:8096"},
 			{Host: "git.apps.home.arpa", Scheme: "https", Upstream: "forgejo:3000"},
-			{Host: "grafana.apps.home.arpa", Scheme: "https", Upstream: "grafana:3000", Protected: true},
+			{Host: "grafana.apps.home.arpa", Scheme: "https", Upstream: "grafana:3000", Protected: true, Login: "Authelia"},
 			{Host: "jellyfin.home.arpa", Scheme: "https", Upstream: "jellyfin:8096"},
-			{Host: "papeles.home.arpa", Scheme: "https", Upstream: "paperless:8000", Protected: true},
+			{Host: "papeles.home.arpa", Scheme: "https", Upstream: "paperless:8000", Protected: true, Login: "Authelia"},
 			{Host: "router.home.arpa", Scheme: "http", Upstream: "192.0.2.1"},
-			{Host: "wiki.home.arpa", Scheme: "https", Upstream: "http://bookstack:80", Protected: true},
+			{Host: "wiki.home.arpa", Scheme: "https", Upstream: "http://bookstack:80", Protected: true, Login: "Authelia"},
 		},
 	},
 	{
@@ -71,10 +71,10 @@ var contractCases = []contractCase{
 		conf: Conf{Kind: Caddyfile, Endpoint: "authelia.Caddyfile"},
 		deps: fixtureFile(Caddyfile),
 		want: []Route{
-			{Host: "farranest.example.com", Scheme: "https", Upstream: "http://127.0.0.1:8180", Protected: true},
+			{Host: "farranest.example.com", Scheme: "https", Upstream: "http://127.0.0.1:8180", Protected: true, Login: "Authelia"},
 			{Host: "karakeep.example.com", Scheme: "https", Upstream: "http://127.0.0.1:3110"},
 			{Host: "nc.example.com", Scheme: "https", Upstream: "http://127.0.0.1:8282"},
-			{Host: "sonarr.example.com", Scheme: "https", Upstream: "http://127.0.0.1:8989", Protected: true},
+			{Host: "sonarr.example.com", Scheme: "https", Upstream: "http://127.0.0.1:8989", Protected: true, Login: "Authelia"},
 		},
 	},
 }
@@ -107,6 +107,23 @@ func TestSourceContract(t *testing.T) {
 				t.Skip("adapter not implemented yet")
 			}
 		})
+	}
+}
+
+// Which sign-in a Caddyfile route names, when it names one.
+func TestCaddyfileLogin(t *testing.T) {
+	for block, want := range map[string]Route{
+		"forward_auth ak:9000 {\n\t\turi /outpost.goauthentik.io/auth/caddy\n\t}": {Protected: true, Login: "Authentik"},
+		"forward_auth 127.0.0.1:9091 {\n\t\turi /api/authz/forward-auth\n\t}":     {Protected: true, Login: "Authelia"},
+		"forward_auth gate:8080 {\n\t\turi /check\n\t}":                           {Protected: true},
+		"encode gzip": {},
+	} {
+		file := []byte("app.example.com {\n\t" + block + "\n\treverse_proxy app:80\n}\n")
+		src, _ := New(Conf{Kind: Caddyfile, Endpoint: "Caddyfile"}, Deps{ReadFile: func(string) ([]byte, error) { return file, nil }})
+		got, err := src.Routes(context.Background())
+		if err != nil || len(got) != 1 || got[0].Protected != want.Protected || got[0].Login != want.Login {
+			t.Errorf("%s: %+v %v", block, got, err)
+		}
 	}
 }
 

@@ -75,10 +75,11 @@ func init() {
 		"Unarchived on its own: it came back":                                                     "Desarchivado solo: ha vuelto",
 		"'%s' unarchived: '%s' came back. The pilot had archived it because it no longer existed": "«%s» desarchivado: «%s» ha vuelto. El piloto lo había archivado porque ya no existía",
 		"“%s” unarchived: “%s” came back. The pilot had archived it because it no longer existed": "«%s» desarchivado: «%s» ha vuelto. El piloto lo había archivado porque ya no existía",
+		"The service is on Overview":                                                              "El servicio está en el Resumen",
 		"The service is on Overview with its monitor":                                             "El servicio está en el Resumen con su comprobación",
-		"Updated and verified": "Actualizado y verificado",
-		"The alert closed":     "El aviso se cerró",
-		"The remedy ended fine (code 0). The task's alert closes on its next run": "El remedio terminó bien (código 0). El aviso de la tarea se cierra en su próxima ejecución",
+		"Updated and verified":                                                                    "Actualizado y verificado",
+		"The alert closed":                                                                        "El aviso se cerró",
+		"The remedy ended fine (code 0). The task's alert closes on its next run":                 "El remedio terminó bien (código 0). El aviso de la tarea se cierra en su próxima ejecución",
 
 		// Pilot: errors stored as results.
 		"the detected service is missing":                             "falta el servicio detectado",

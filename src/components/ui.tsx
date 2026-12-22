@@ -1,7 +1,7 @@
 import { AlertTriangle, Lock, RotateCw } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { ApiError } from '../api/client'
-import type { Status } from '../api/types'
+import type { Service, Status } from '../api/types'
 import { useI18n, type Key } from '../i18n'
 import { splitRich } from '../lib/rich'
 
@@ -41,6 +41,64 @@ export function StatusBadge({ status }: { status: Status }) {
       <span className="dot" data-status={status} aria-hidden="true" />
       {t(`status.${status}` as Key)}
     </span>
+  )
+}
+
+/** Next to a service's name: the reverse proxy asks for a sign-in before the link opens. */
+export function LoginMark({ login }: { login: Service['login'] }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState({ top: 0, left: 0 })
+  const btn = useRef<HTMLButtonElement>(null)
+  const tip = useRef<HTMLSpanElement>(null)
+
+  useLayoutEffect(() => {
+    if (!open || !btn.current || !tip.current) return
+    const r = btn.current.getBoundingClientRect()
+    const b = tip.current.getBoundingClientRect()
+    const top = r.top - b.height - 4 < 8 ? r.bottom + 4 : r.top - b.height - 4
+    setPos({ top, left: Math.max(8, Math.min(r.left + r.width / 2 - b.width / 2, window.innerWidth - b.width - 8)) })
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: Event) => {
+      if (!btn.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', key)
+    window.addEventListener('scroll', close, true)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', key)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [open])
+
+  if (!login) return null
+  const text = login.provider ? t('home.login', { name: login.provider }) : t('home.loginUnknown')
+  return (
+    <>
+      <button
+        ref={btn}
+        type="button"
+        className="login-mark"
+        aria-label={text}
+        onPointerEnter={(e) => e.pointerType === 'mouse' && setOpen(true)}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && setOpen(false)}
+        onFocus={(e) => e.currentTarget.matches(':focus-visible') && setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen(true)}
+      >
+        <Lock aria-hidden="true" />
+      </button>
+      {open && (
+        <span ref={tip} className="tooltip login-mark__tip" aria-hidden="true" style={pos}>
+          {text}
+        </span>
+      )}
+    </>
   )
 }
 

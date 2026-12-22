@@ -17,6 +17,7 @@ type Route struct {
 	Scheme    string `json:"scheme"`              // "https" | "http"
 	Upstream  string `json:"upstream"`            // as the proxy writes it: "app:80", "http://192.0.2.5:8080"; "" if not a reverse proxy
 	Protected bool   `json:"protected"`           // forward auth / access list in front of it
+	Login     string `json:"login,omitempty"`     // the sign-in service forward auth asks ("Authelia"); "" if unknown or an access list
 	Container string `json:"container,omitempty"` // container that declares the route (label adapters, Traefik @docker); "" if unknown
 }
 

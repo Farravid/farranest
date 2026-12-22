@@ -55,6 +55,8 @@ export interface Service {
   keptMonitors?: string[]
   /** What its containers use now (its own plus its project's helpers); null without containers. */
   usage?: { cpuPct: number | null; memBytes: number | null; containers: string[] } | null
+  /** The sign-in the reverse proxy puts in front of the link; provider is empty when it is not known. */
+  login?: { provider: string } | null
 }
 
 export interface Discovered {

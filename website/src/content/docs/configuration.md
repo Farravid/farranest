@@ -155,6 +155,10 @@ Without labels, Farranest uses the compose service name, the project as the grou
 
 `farranest.url` is both the link on the card and what Farranest checks. If a login or an address list in front of the app answers instead of the app, set `farranest.check` to an address Farranest can reach from its container, such as the app's health page (`http://`, `https://`, or `tcp://host:port` for a plain connection), or to `"false"` for no such check: the container's monitor still watches it. Farranest reads it when it adds the service. To change the check of a service that is already there, edit its monitor.
 
+Farranest lists itself as a service too, with the first address it has: its route in your [reverse proxy](../install/#let-farranest-read-your-proxy), the `farranest.url` label of its container, or the public address in *Settings → General*. It has no check, because it could not tell you that it is down itself: use another tool for that. Its helper containers (the socket proxies, the scanner) stay out. To leave Farranest out as well, dismiss it under *Detected*, archive its card, or set `farranest.enable: "false"` on its container; that hides its proxy route as well.
+
+Farranest finds its own container by the host name Docker gives it, or by the `farranest.self` label. If you set a `hostname` for it and run two Farranests on the same Docker, it cannot tell which one it is and lists neither.
+
 ### Update labels
 
 Update checking is off until you switch it on (*Settings → Update policy*), because asking Docker Hub or GHCR for new versions is an outgoing connection. Air-gapped mode cuts it again.

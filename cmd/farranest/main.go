@@ -383,6 +383,11 @@ func serve() error {
 
 	disc := &discovery.Runner{DB: st.DB, Hub: hub, Settings: set, Docker: docker, Out: out, Log: log, Demo: cfg.Demo,
 		ProxyDeps: proxy.Deps{HTTP: gated(out, "discovery:proxy", false, 15*time.Second)}}
+	if !cfg.Demo {
+		if err := disc.Restore(ctx); err != nil {
+			log.Warn("proxy routes of the last run", "err", err)
+		}
+	}
 	out.AddSource(disc.Destinations)
 	weather := &widgets.Weather{Settings: set, Out: out}
 	machines := &widgets.Machines{}

@@ -504,6 +504,26 @@
       },
       "archived": {
         "type": "boolean"
+      },
+      "login": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": [
+              "provider"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string",
+                "description": "the sign-in service (Authelia), or empty when it is not known or the proxy uses an access list"
+              }
+            }
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The sign-in the reverse proxy puts in front of the link, read from the proxy's configuration; null when it has none"
       }
     }
   },

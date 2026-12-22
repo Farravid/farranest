@@ -2,6 +2,7 @@ package pilot
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -32,5 +33,17 @@ func TestPilotLeavesManagedMonitorsAlone(t *testing.T) {
 	}
 	if n := proposals(`,"configKey":"x"`); n != 0 {
 		t.Errorf("%d proposals for managed monitors", n)
+	}
+}
+
+// Farranest's own card has no monitor, so the result does not claim one.
+func TestAcceptedServiceWithoutMonitor(t *testing.T) {
+	w := newWorld(t)
+	w.doer.resp = map[string]string{"GET /api/v1/services?archived=1": `[{"id":1},{"id":2,"monitorId":7}]`}
+	for id, want := range map[int64]string{1: "The service is on Overview", 2: "The service is on Overview with its monitor"} {
+		undo, _ := json.Marshal(serviceRef{ServiceID: id})
+		if _, got, err := verifyService(context.Background(), w.p, &Action{undo: undo}); got != want || err != nil {
+			t.Errorf("%d: %q %v", id, got, err)
+		}
 	}
 }

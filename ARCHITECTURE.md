@@ -593,9 +593,46 @@ Rules worth knowing:
 - **Routes to an agent machine.** A route whose upstream is the IP of a machine
   with an agent depends on that machine's monitor, so a switched-off machine
   makes its routes `off`, not down.
+- **Login mark.** An adapter sets `Route.Protected` when the proxy restricts the
+  front page (`/`) of a host and `Route.Login` when `catalog.Login` recognizes
+  the sign-in service from its address; a password or an access list never has a
+  product. Several blocks, routers or containers can serve one host: each
+  adapter says whether an entry takes `/` (`tri`: no, maybe, yes) and
+  `pickRoutes` keeps the one that does. It is protected only if no other entry
+  that may take `/` is open: when in doubt there is no mark, because a false one
+  is worse than none. `Runner.Logins()`
+  reads the routes once per request and matches a card's link by host and port
+  (`LinkHost`), so `GET /services` answers `login` (`{provider}` or null) for
+  any card, whatever its source. It is computed, not stored: a login taken off
+  the proxy goes away at the next pass. Nothing knows the sign-in service's own
+  rules (an Authelia `bypass`).
+- **Failed reads.** A proxy that does not answer keeps its last routes, also
+  when Docker was down and the label adapters could not look for labels. They
+  stay until the proxy is switched off, because the pilot archives the card of
+  a route that is gone. After 24 hours without a read (`keepLogins`) their
+  logins stop counting, and a proxy read since wins for the hosts both serve.
+  The last routes, when each proxy
+  was read and the hub's own container are kept in `kv` (`discovery.last`) and
+  restored at start.
+- **Farranest itself.** `findHub` picks one container: the one whose ID starts
+  with this process's host name (or, when that is a sidecar, the Farranest in its
+  network), else the only one with `farranest.self` and the `farranest` image.
+  It is a candidate like any other; the other `farranest.self` containers are
+  not. Its link is the proxy route, `farranest.url` or `general.publicUrl`, in
+  that order, and follows them until a person edits the card. A route is
+  Farranest's when it is `general.publicUrl` (host and port), leads to its
+  container, or sends to its published port by an address of this host: one its
+  agent reports or Docker publishes on. Without either and without a
+  `publicUrl`, only a route named after Farranest counts. Its card shows the
+  update of that container only (`ByService`), not one matched by name. It gets no monitor, since a check that stops with what it watches never fails:
+  its card is `up` because it is answering the request, with no latency or uptime.
+  `LinkProxyRoutes` keeps it to one card (its route, its container and a card
+  added by hand with one of its addresses, archived or not). Outside Docker,
+  the route of `general.publicUrl` is its card.
 - Other labels: `farranest.enable`, `farranest.name`, `farranest.group`,
   `farranest.icon`, `farranest.pilot=off` (the autopilot leaves it alone),
-  `farranest.self` (Farranest's own containers), `farranest.update.*` (see
+  `farranest.self` (Farranest's own containers: never recreated, and only the
+  hub is a service), `farranest.update.*` (see
   "Container updates").
 - After each pass Farranest corrects monitors that older versions created
   against unreachable addresses, unless a person edited them (an audit entry

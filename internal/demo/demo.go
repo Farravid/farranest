@@ -280,6 +280,12 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 		}
 	}
 
+	// Farranest itself, without a monitor: it cannot tell anyone that it is down.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO services(name,url,grp,icon,description,source,source_ref,ord,created_at) VALUES('Farranest','https://farranest.home.arpa',?,'farranest','This dashboard','docker',?,?,?)`,
+		catalog.Infra, hubRef, len(profiles), now.Add(-120*24*time.Hour).UnixMilli()); err != nil {
+		return false, err
+	}
+
 	incidents := []struct {
 		name, status, cause, kind, msg string
 		ago, dur                       time.Duration
@@ -593,7 +599,7 @@ func Weather() widgets.WeatherData {
 // ProviderStatus reports discovery health without contacting anything.
 func ProviderStatus(r *discovery.Runner) {
 	now := time.Now().Add(-90 * time.Second)
-	r.SetStatus(discovery.ProviderStatus{Kind: "docker", Status: "ok", LastRun: &now, Found: 24})
-	r.SetStatus(discovery.ProviderStatus{Kind: string(proxy.Caddyfile), Status: "ok", LastRun: &now, Found: 21})
+	r.SetStatus(discovery.ProviderStatus{Kind: "docker", Status: "ok", LastRun: &now, Found: 25})
+	r.SetStatus(discovery.ProviderStatus{Kind: string(proxy.Caddyfile), Status: "ok", LastRun: &now, Found: 22})
 	r.SetStatus(discovery.ProviderStatus{Kind: "systemd", Status: "ok", LastRun: &now, Found: 4})
 }

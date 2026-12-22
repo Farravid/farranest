@@ -78,7 +78,7 @@ func init() {
 		deps: func(t *testing.T) Deps { return Deps{HTTP: proxyHandlerClient(traefikHandler(t, 100))} },
 		want: []Route{
 			{Host: "cine.home.arpa", Scheme: "https", Upstream: "http://172.18.0.6:8096", Container: "jellyfin"},
-			{Host: "grafana.apps.home.arpa", Scheme: "https", Upstream: "http://172.18.0.5:3000", Protected: true, Container: "grafana"},
+			{Host: "grafana.apps.home.arpa", Scheme: "https", Upstream: "http://172.18.0.5:3000", Protected: true, Login: "Authelia", Container: "grafana"},
 			{Host: "jellyfin.home.arpa", Scheme: "https", Upstream: "http://172.18.0.6:8096", Container: "jellyfin"},
 			{Host: "orphan.home.arpa", Scheme: "http"},
 			{Host: "wiki.home.arpa", Scheme: "http", Upstream: "http://192.0.2.20:8080"},

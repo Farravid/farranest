@@ -69,10 +69,10 @@ func init() {
 		conf: npmConf,
 		deps: func(t *testing.T) Deps { return Deps{HTTP: proxyHandlerClient(newFakeNPM(t))} },
 		want: []Route{
-			{Host: "app.example.com", Scheme: "https", Upstream: "https://192.0.2.11:8443", Protected: true},
+			{Host: "app.example.com", Scheme: "https", Upstream: "https://192.0.2.11:8443", Protected: true, Login: "Authelia"},
 			{Host: "kb.home.arpa", Scheme: "http", Upstream: "http://192.0.2.10:80"},
 			{Host: "papeles.home.arpa", Scheme: "https", Upstream: "http://paperless:8000", Protected: true},
-			{Host: "photos.example.com", Scheme: "https", Upstream: "http://192.0.2.13:80", Protected: true},
+			{Host: "photos.example.com", Scheme: "https", Upstream: "http://192.0.2.13:80", Protected: true, Login: "Authelia"},
 			{Host: "wiki.home.arpa", Scheme: "http", Upstream: "http://192.0.2.10:80"},
 		},
 	})

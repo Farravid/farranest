@@ -419,6 +419,18 @@ func (f *Fleet) IsOff(id int64) bool {
 	return m != nil && m.approval == "approved" && f.rawLocked(m, f.clock()) != "up"
 }
 
+// IsLocalAddr: the agent of the machine Farranest runs on reports that IP.
+func (f *Fleet) IsLocalAddr(ip netip.Addr) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, m := range f.ms {
+		if m.local && slices.ContainsFunc(m.addrs, func(a agentproto.Addr) bool { return keyOf(a).ip == ip }) {
+			return true
+		}
+	}
+	return false
+}
+
 // MachineMonitorAt is the monitor of the remote machine with that IP among its
 // addresses (0: none), for what the proxy sends there to depend on. When the
 // address is disputed there is none: whoever holds the address could silence
