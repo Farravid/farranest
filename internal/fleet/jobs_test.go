@@ -338,9 +338,14 @@ func TestJobRunsOutliveTheJournal(t *testing.T) {
 	ctx := context.Background()
 	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "atlas", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "j", LastSeen: c.now()})
 	f.AttachPeer(ctx, id, nil)
+	booted := c.now().Add(-40 * 24 * time.Hour)
+	var unread []string
 	report := func(rs ...agentproto.JobRun) {
-		f.Ingest(ctx, id, metricsAt(c.now(), 10))
-		f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli(), Jobs: []agentproto.Job{
+		mt := metricsAt(c.now(), 10)
+		up := int64(c.now().Sub(booted).Seconds())
+		mt.UptimeSeconds = &up
+		f.Ingest(ctx, id, mt)
+		f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli(), Errors: unread, Jobs: []agentproto.Job{
 			{ID: "systemd:restic.service", Kind: "backup", Source: "systemd", Title: "Weekly copy", Schedule: "Sun 05:10", Runs: rs}}})
 	}
 	at := func(ago time.Duration, id, result string) agentproto.JobRun {
@@ -370,14 +375,27 @@ func TestJobRunsOutliveTheJournal(t *testing.T) {
 	if rs := f.ms[id].jobs[0].Runs; len(rs) != 3 || rs[2].Result != "ok" {
 		t.Fatalf("runs: %+v", rs)
 	}
-	// The power went out during a copy and its journal was lost: it failed.
-	report(at(time.Minute, "d", "running"))
+	// The journal forgot how a long copy began: it may still be running.
+	report(at(time.Hour/2, "d", "running"))
+	report()
+	if o := probe(f); o.Outcome != uptime.OutcomeOK || !strings.Contains(o.Message, "Running") {
+		t.Fatalf("still running: %s %q", o.Kind, o.Message)
+	}
+	// The power went out and that journal was lost: it failed, though not
+	// before the agent can read everything.
+	booted = c.now().Add(-10 * time.Minute)
+	unread = []string{"a store it cannot read"}
+	report()
+	if o := probe(f); !strings.Contains(o.Message, "Running") {
+		t.Fatalf("not everything read: %s %q", o.Kind, o.Message)
+	}
+	unread = nil
 	report()
 	if o := probe(f); o.Kind != "job_failed" || !strings.Contains(o.Message, "did not finish") {
 		t.Fatalf("after a run nobody finished: %s %q", o.Kind, o.Message)
 	}
-	// The agent had only failed to read it for a while.
-	report(at(time.Minute, "d", "ok"))
+	// Reported again after all.
+	report(at(time.Hour/2, "d", "ok"))
 	if o := probe(f); o.Outcome != uptime.OutcomeOK || len(f.ms[id].jobs[0].Runs) != 4 {
 		t.Fatalf("reported again: %s %q", o.Kind, o.Message)
 	}
@@ -494,5 +512,10 @@ func TestTimerBackIsNotLate(t *testing.T) {
 	}
 	judge("")
 	c.add(2 * 24 * time.Hour)
+	judge("job_overdue")
+	// One reading of the timers that fails doesn't make it any less late.
+	f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli(), Errors: []string{"D-Bus"}})
+	report(copyJob, other)
+	g = f
 	judge("job_overdue")
 }

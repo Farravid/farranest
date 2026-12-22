@@ -84,10 +84,15 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		f.mu.Unlock()
 		return
 	}
+	var boot time.Time
+	if l := m.latest; l != nil && l.UptimeSeconds != nil {
+		boot = time.UnixMilli(l.At).Add(-time.Duration(*l.UptimeSeconds) * time.Second)
+	}
 	known := make(map[string]jobState, len(m.jobs))
 	for _, j := range m.jobs {
 		k := *j
-		if j.gone(m) {
+		// A job the agent could not read never went away: it is as late as before.
+		if j.gone(m) && len(m.jobErrors) == 0 {
 			k.back = now
 		}
 		known[j.ID] = k
@@ -120,7 +125,7 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 			return
 		}
 		runs := make([]agentproto.JobRun, 0, len(j.Runs))
-		reported := append(cutRuns(old.Runs, j, len(r.Errors) > 0), j.Runs...)
+		reported := append(cutRuns(old.Runs, j, boot, len(r.Errors) > 0), j.Runs...)
 		for _, run := range reported {
 			if run.ID == "" || run.Start <= 0 {
 				continue
@@ -189,15 +194,18 @@ func sortJobs(js []*jobState) {
 // mergeRuns adds the reported runs to the known ones. A journal kept for a few
 // days forgets runs the hub has seen: without them a weekly copy that failed
 // would look like one that never ran. A known run still marked as running and
-// no longer reported is dropped: nothing will tell how it ended.
+// no longer reported stays until a later one is: the agent may have failed to
+// read it for a moment, and afterwards nothing will tell how it ended.
 func mergeRuns(known, reported []agentproto.JobRun) []agentproto.JobRun {
 	in := make(map[string]bool, len(reported))
+	var newest int64
 	for _, r := range reported {
 		in[r.ID] = true
+		newest = max(newest, r.Start)
 	}
 	out := make([]agentproto.JobRun, 0, len(known)+len(reported))
 	for _, r := range known {
-		if !in[r.ID] && r.Result != "running" {
+		if !in[r.ID] && (r.Result != "running" || r.Start > newest) {
 			out = append(out, r)
 		}
 	}
@@ -207,16 +215,16 @@ func mergeRuns(known, reported []agentproto.JobRun) []agentproto.JobRun {
 }
 
 // cutRuns returns, as failed, the known runs of a systemd job that were running
-// and that its agent no longer finds: the power went out and the journal of that
-// boot is lost. Not when the agent could not read something, nor for other
-// sources, whose lists can leave out a run for a moment.
-func cutRuns(known []agentproto.JobRun, j agentproto.Job, unread bool) []agentproto.JobRun {
+// when the machine last booted and that its agent no longer finds: the power
+// went out and the journal of that boot is lost. Without a boot since, the
+// journal only forgot how the run began, and it may still be running.
+func cutRuns(known []agentproto.JobRun, j agentproto.Job, boot time.Time, unread bool) []agentproto.JobRun {
 	var out []agentproto.JobRun
 	if unread || (j.Source != "systemd" && j.Source != "farranest") {
 		return out
 	}
 	for _, r := range known {
-		if r.Result == "running" && !slices.ContainsFunc(j.Runs, func(x agentproto.JobRun) bool { return x.ID == r.ID }) {
+		if r.Result == "running" && r.Start < boot.UnixMilli() && !slices.ContainsFunc(j.Runs, func(x agentproto.JobRun) bool { return x.ID == r.ID }) {
 			r.Result, r.Message = "failed", "It did not finish: the machine shut down or rebooted midway"
 			out = append(out, r)
 		}
