@@ -269,12 +269,7 @@ func serve() error {
 		probe = demo.Prober()
 	}
 	// The proxy self-check needs no wiring when there are no proxies (demo, unix socket).
-	proxies := proxycheck.Endpoints{
-		Read:    func() string { return set.Get().Docker.Endpoint },
-		Ops:     func() string { return cfg.DockerOpsHost },
-		Prune:   func() string { return cfg.DockerPruneHost },
-		Updater: func() string { return cfg.DockerUpdaterHost },
-	}
+	proxies := proxyEndpoints(cfg, set)
 	base := probe
 	probe = func(ctx context.Context, c uptime.Config) uptime.Observation {
 		if c.Type == "proxies" {
@@ -538,6 +533,23 @@ func arraySchema(name string) string {
 		return "[]" + strings.TrimSuffix(name, "[]")
 	}
 	return name
+}
+
+// proxyEndpoints are the proxies the self-check probes. The updater proxy has a
+// default address but is an optional compose profile: probing it while in-place
+// updates are off would leave the check inconclusive on every default install.
+func proxyEndpoints(cfg *config.Config, set *settings.Service) proxycheck.Endpoints {
+	return proxycheck.Endpoints{
+		Read:  func() string { return set.Get().Docker.Endpoint },
+		Ops:   func() string { return cfg.DockerOpsHost },
+		Prune: func() string { return cfg.DockerPruneHost },
+		Updater: func() string {
+			if !set.Get().Updates.InPlace {
+				return ""
+			}
+			return cfg.DockerUpdaterHost
+		},
+	}
 }
 
 // ensureProxyMonitor creates the monitor that probes the Docker socket proxies
