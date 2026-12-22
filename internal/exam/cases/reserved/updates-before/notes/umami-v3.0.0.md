@@ -51,5 +51,3 @@ Umami v3 no longer supports MySQL as a database option, only PostgreSQL. If you 
 - Next `v15.5.3`
 - Prisma `v6.18.0`
 
-
-a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor

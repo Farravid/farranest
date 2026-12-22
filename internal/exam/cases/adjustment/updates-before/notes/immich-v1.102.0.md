@@ -164,23 +164,6 @@ We added a new option in the slideshow settings to fill the screen with the slid
 
 And as always, bugs are fixed, and many other improvements also come with this release.
 
-Please consider supporting the project.
-
-## Support
-
-<p align="center">
-<img src="https://media.giphy.com/media/LStqgGESXW8XnuCv5y/giphy.gif" width="250" title="SUPPORT THE PROJECT!"> 
-</p>
-
-
-If you find the project helpful, you can support Immich via the following channels.
-
-- [Librepay](https://liberapay.com/alex.tran1502/)
-- [buymeacoffee](https://www.buymeacoffee.com/altran1502)
-- Bitcoin: 3QVAb9dCHutquVejeNXitPqZX26Yg5kxb7
-
-
-It is a great way to let me know that you want me to continue developing and working on this project for years to come.
 
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->

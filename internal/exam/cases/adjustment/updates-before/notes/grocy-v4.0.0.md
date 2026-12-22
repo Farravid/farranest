@@ -6,7 +6,7 @@
 
 ### New feature: Quantity unit conversions with unlimited hierarchy
 
-- Quantity unit conversions now support transitive conversions, means the QU hierarchy has now unlimited levels lot a contributor)
+- Quantity unit conversions now support transitive conversions, means the QU hierarchy has now unlimited levels
 - The product option "Factor purchase to stock quantity unit" was removed
   - => Use normal product specific QU conversions instead, if needed
   - An existing "Factor purchase to stock quantity unit" was automatically migrated to a product specific QU conversion
@@ -15,7 +15,7 @@
 
 - New button "Reports" on the stock overview page
 - The first report (more to come) "Spendings" makes it possible to explore (pie chart and table data) the total value spend by product or product group in any time range
- the initial work on this a contributor)
+ the initial work on this
 
 ### Stock
 

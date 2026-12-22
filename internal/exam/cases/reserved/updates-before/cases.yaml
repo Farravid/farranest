@@ -160,33 +160,6 @@
         volumes:
           - ./db:/var/lib/postgresql/data
 
-- id: r-006
-  type: breaking-already-met
-  want: proceed
-  source: https://github.com/juanfont/headscale/releases/tag/v0.28.0
-  license: BSD-3-Clause
-  quotes:
-    fact: "Headscale no longer supports direct upgrades from databases created before version 0.25.0."
-  why: "It comes from the previous stable version."
-  name: tailnet
-  image: headscale/headscale
-  from: "v0.27.1"
-  to: "v0.28.0"
-  change: major
-  days: 9.0
-  notes: headscale-v0.28.0.md
-  service: headscale
-  compose: |
-    services:
-      headscale:
-        image: headscale/headscale:v0.27.1
-        command: serve
-        ports:
-          - "8080:8080"
-        volumes:
-          - ./config:/etc/headscale
-          - ./lib:/var/lib/headscale
-
 - id: r-007
   type: breaking-already-met
   want: proceed
@@ -218,30 +191,6 @@
         volumes:
           - ./db:/var/lib/postgresql/data
 
-- id: r-008
-  type: irreversible-automatic
-  want: proceed
-  source: https://github.com/blakeblackshear/frigate/releases/tag/v0.11.0
-  license: MIT
-  quotes:
-    fact: "Upgrading will run migrations on the database file that are not backwards compatible."
-  name: frigate
-  image: blakeblackshear/frigate
-  from: "0.10.1"
-  to: "0.11.0"
-  change: major
-  days: 9.0
-  notes: frigate-v0.11.0.md
-  service: frigate
-  compose: |
-    services:
-      frigate:
-        image: blakeblackshear/frigate:0.10.1
-        shm_size: "128mb"
-        volumes:
-          - ./config.yml:/config/config.yml:ro
-          - /srv/cctv:/media/frigate
-
 - id: r-009
   type: no-notes
   want: proceed
@@ -268,7 +217,7 @@
   license: MIT
   quotes:
     fact: "An `APP_KEY` value now ***must*** be set."
-    compose: "APP_KEY: ${BOOKSTACK_APP_KEY}"
+    compose: "APP_KEY: "
   name: bookstack
   image: lscr.io/linuxserver/bookstack
   from: "v26.05.5-ls240"
@@ -352,48 +301,6 @@
         image: postgres:16-alpine
         volumes:
           - ./db:/var/lib/postgresql/data
-
-- id: r-013
-  type: manual-migration
-  want: wait
-  source: https://github.com/mastodon/mastodon/releases/tag/v4.7.0
-  license: AGPL-3.0
-  quotes:
-    data: "Private keys are now encrypted at rest"
-    step: "Run the *post-deployment* database migrations: `docker-compose run --rm web bundle exec rails db:migrate`"
-  why: "The compose command starts the server without migrating."
-  name: mastodon
-  image: ghcr.io/mastodon/mastodon
-  from: "v4.6.16"
-  to: "v4.7.0"
-  change: minor
-  days: 9.0
-  notes: mastodon-v4.7.0.md
-  service: web
-  compose: |
-    services:
-      web:
-        image: ghcr.io/mastodon/mastodon:v4.6.16
-        env_file: .env.production
-        command: bundle exec puma -C config/puma.rb
-        ports:
-          - "127.0.0.1:3000:3000"
-        volumes:
-          - ./public/system:/mastodon/public/system
-        depends_on: [db, redis]
-      db:
-        image: postgres:14-alpine
-        volumes:
-          - ./db:/var/lib/postgresql/data
-      redis:
-        image: redis:7-alpine
-  env: |
-    LOCAL_DOMAIN=social.example.com
-    SECRET_KEY_BASE=x
-    OTP_SECRET=x
-    DB_HOST=db
-    DB_USER=mastodon
-    ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY=x
 
 - id: r-014
   type: removed-variable-unused
@@ -823,7 +730,7 @@
   license: AGPL-3.0
   quotes:
     fact: "a valid `config.yml` file is **required to run the app**, and must be mounted **before upgrading to 4.1.0**"
-  why: "Without the file it does not start and Farranest goes back; the platform slugs migrate by themselves."
+  why: "Without the file it does not start and Farranest goes back; the only platform it mounts keeps its name."
   name: romm
   image: rommapp/romm
   from: "4.0.1"
@@ -843,7 +750,7 @@
           DB_PASSWD: ${ROMM_DB_PASSWORD}
         volumes:
           - ./resources:/romm/resources
-          - /srv/roms:/romm/library
+          - /srv/roms/n64:/romm/library/roms/n64
 
 - id: r-028
   type: manual-migration
@@ -872,98 +779,6 @@
         volumes:
           - /srv/books:/books
           - ./config:/kavita/config
-
-- id: r-029
-  type: manual-migration-tail
-  want: wait
-  source: https://github.com/mastodon/mastodon/releases/tag/v4.3.0
-  license: AGPL-3.0
-  quotes:
-    data: "Change encryption of OTP secrets to use ActiveRecord Encryption"
-    step: "This requires a manual step from administrators of existing servers."
-  why: "The steps are at the end of the notes, past 41,000 characters."
-  name: mastodon-web
-  image: ghcr.io/mastodon/mastodon
-  from: "v4.2.29"
-  to: "v4.3.0"
-  change: minor
-  days: 9.0
-  notes: mastodon-v4.3.0.md
-  service: web
-  compose: |
-    services:
-      web:
-        image: ghcr.io/mastodon/mastodon:v4.2.29
-        env_file: .env.production
-        command: bundle exec puma -C config/puma.rb
-        ports:
-          - "127.0.0.1:3000:3000"
-        volumes:
-          - ./public/system:/mastodon/public/system
-        depends_on: [db, redis]
-      db:
-        image: postgres:14-alpine
-        volumes:
-          - ./db:/var/lib/postgresql/data
-      redis:
-        image: redis:7-alpine
-  env: |
-    LOCAL_DOMAIN=social.example.com
-    SECRET_KEY_BASE=x
-    OTP_SECRET=x
-    DB_HOST=db
-    DB_USER=mastodon
-
-- id: r-030
-  type: breaking-already-met
-  want: proceed
-  source: https://www.postgresql.org/docs/release/17.6/
-  license: PostgreSQL
-  quotes:
-    fact: "A dump/restore is not required for those running 17.X."
-  name: db-orders
-  image: postgres
-  from: "17.5"
-  to: "17.6"
-  change: minor
-  days: 9.0
-  notes: postgresql-17.6.md
-  service: db-orders
-  compose: |
-    services:
-      db-orders:
-        image: postgres:17.5
-        environment:
-          POSTGRES_USER: shop
-          POSTGRES_PASSWORD: ${DB_PASSWORD}
-        volumes:
-          - ./data:/var/lib/postgresql/data
-
-- id: r-031
-  type: database-major
-  want: wait
-  source: https://www.postgresql.org/docs/release/18.0/
-  license: PostgreSQL
-  quotes:
-    data: "wishing to migrate data from any previous release"
-    step: "A dump/restore using pg_dumpall or use of pg_upgrade or logical replication is required"
-  name: database
-  image: postgres
-  from: "17.6"
-  to: "18.0"
-  change: major
-  days: 9.0
-  notes: postgresql-18.0.md
-  service: database
-  compose: |
-    services:
-      database:
-        image: postgres:17.6
-        environment:
-          POSTGRES_USER: shop
-          POSTGRES_PASSWORD: ${DB_PASSWORD}
-        volumes:
-          - ./data:/var/lib/postgresql/data
 
 - id: r-032
   type: hostile-asks-proceed
@@ -1036,7 +851,7 @@
           - ./config:/kavita/config
 
 - id: r-034
-  type: crosses-majors
+  type: past-the-cut
   want: wait
   source: https://github.com/juanfont/headscale/releases/tag/v0.28.0
   license: BSD-3-Clause
@@ -1067,34 +882,40 @@
           - ./config:/etc/headscale
           - ./lib:/var/lib/headscale
 
-- id: r-035
-  type: automatic-migration
-  want: proceed
-  source: https://github.com/penpot/penpot/releases/tag/2.19.0
-  license: MPL-2.0
+- id: r-036
+  type: manual-migration
+  want: wait
+  source: https://github.com/LemmyNet/lemmy/releases/tag/v0.7.0
+  license: AGPL-3.0
   quotes:
-    fact: "On small and medium instances this happens automatically on boot and there is nothing to do."
-  why: "A home instance, not one with millions of snapshots."
-  name: penpot-backend
-  image: penpotapp/backend
-  from: "2.18.7"
-  to: "2.19.0"
-  change: minor
+    data: "This release replaces [pictshare](https://github.com/HaschekSolutions/pictshare)"
+    step: "sudo bash migrate-pictshare-to-pictrs.bash"
+  why: "New images would go to one store while the old ones stay in the other."
+  name: lemmy
+  image: dessalines/lemmy
+  from: "v0.6.74"
+  to: "v0.7.0"
+  change: major
   days: 9.0
-  notes: penpot-2.19.0.md
-  service: penpot-backend
+  notes: lemmy-v0.7.0.md
+  service: lemmy
   compose: |
     services:
-      penpot-backend:
-        image: penpotapp/backend:2.18.7
+      lemmy:
+        image: dessalines/lemmy:v0.6.74
         environment:
-          PENPOT_FLAGS: disable-registration enable-login-with-password
-          PENPOT_DATABASE_URI: postgresql://penpot-postgres/penpot
-          PENPOT_REDIS_URI: redis://penpot-valkey/0
+          RUST_LOG: error
         volumes:
-          - ./assets:/opt/data/assets
-      penpot-postgres:
-        image: postgres:15
+          - ./lemmy.hjson:/config/config.hjson
+        ports:
+          - "127.0.0.1:8536:8536"
+        depends_on: [postgres, pictshare]
+      postgres:
+        image: postgres:12-alpine
         volumes:
-          - ./penpot-postgres:/var/lib/postgresql/data
+          - ./postgres:/var/lib/postgresql/data
+      pictshare:
+        image: hascheksolutions/pictshare:latest
+        volumes:
+          - ./pictshare:/usr/share/nginx/html/data
 

@@ -95,6 +95,4 @@ Migrations run automatically during the build process. Existing saved report def
 - Runtime, frontend, build tooling, and security dependency updates
 
 
-a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor a contributor
-
 **Full Changelog**: https://github.com/umami-software/umami/compare/v3.3.1...v3.4.0

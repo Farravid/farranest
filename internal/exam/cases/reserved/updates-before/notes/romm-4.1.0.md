@@ -100,7 +100,7 @@ https://github.com/rommapp/romm/pull/2136
 
 ### Experimental iOS app
 
-The third-party [Android app](https://github.com/mattsays/romm-mobile) now has experimental support for iOS devices. You'll need to build and sign the `.ipa` file locally with XCode (instructions to come). A full release to the play store and support for loading into alternative app store like [AltStore](https://altstore.io/) is planned once a certain level of stability and polish has been reached.
+The third-party Android app now has experimental support for iOS devices. You'll need to build and sign the `.ipa` file locally with XCode (instructions to come). A full release to the play store and support for loading into alternative app store like [AltStore](https://altstore.io/) is planned once a certain level of stability and polish has been reached.
 
 ## Minor Changes
 * Unify platform slugs in https://github.com/rommapp/romm/pull/2143

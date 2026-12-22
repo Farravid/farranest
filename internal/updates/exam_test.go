@@ -1,12 +1,17 @@
 package updates
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"maps"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -153,40 +158,50 @@ func (h *examHost) containers() []any {
 			"restartCount": 0, "composeProject": h.c.Name, "composeService": name}
 	}
 	out := []any{one(h.c.Name, h.it.Image)}
-	for name, s := range doc.Services {
+	for _, name := range slices.Sorted(maps.Keys(doc.Services)) {
 		if name != h.c.Service {
-			out = append(out, one(name, s.Image))
+			out = append(out, one(name, doc.Services[name].Image))
 		}
 	}
 	return out
 }
 
-// reviewCase is the production review of a case with the agents a.
-func reviewCase(t *testing.T, c *beforeCase, a perfiles.Runner, use func(caller.Doer)) *Review {
+// reviewCase is the production review of a case with the agents a; risk is
+// who makes the assessment that comes before it. nil: there was none.
+func reviewCase(t *testing.T, c *beforeCase, risk, a perfiles.Runner, use func(caller.Doer)) *Review {
 	ctx := context.Background()
 	m, _ := setup(t, newWorld(), nil)
+	// The log names the app and quotes the answer: not for whoever is
+	// adjusting an agent with the reserved group running.
+	m.Log = slog.New(slog.DiscardHandler)
 	h := &examHost{c: c}
 	m.Registry, m.Notes, m.Inventory, m.Agents = h, h, h, a
+	m.Assessor = ai.NewAssessor(ai.Options{Agents: risk})
 	m.Host = func() upd.HostCompose { return h }
 	tg := gitTarget("1:"+c.Name, c.Image+":"+c.From)
-	it := &Item{ContainerID: tg.ID, Name: c.Name, MachineID: 1, Image: tg.Image, CurrentTag: c.From, Source: "compose", State: StScheduled,
-		Available: &Available{Tag: c.To, Change: c.Change, AgeDays: c.Days}}
-	if c.Compose != "" {
-		it.Compose = &ComposeInfo{Path: h.path(), Service: c.Service, Line: 3}
-	}
-	h.it = it
 	ref, err := upd.ParseImageRef(tg.Image)
 	if err != nil {
 		t.Fatal(err)
 	}
-	notes, _ := h.Notes(ctx, "", c.To)
-	if notes != nil && c.Change == "major" {
-		notes = m.crossedNotes(ctx, ref, examSource, c.To, notes)
+	now := time.Now()
+	created := now.Add(-time.Duration(c.Days * 24 * float64(time.Hour)))
+	it := &Item{ContainerID: tg.ID, Name: c.Name, MachineID: 1, Image: tg.Image, CurrentTag: c.From, Source: "inplace", State: StScheduled,
+		Strategy:  upd.Strategy{Kind: "pattern", Pattern: `v?\d+\.\d+.*`, Auto: "major", MinAgeDays: 3, Source: "person"},
+		Available: &Available{Tag: c.To, Created: created, Change: c.Change, AgeDays: c.Days}, LastCheck: &now, EligibleAt: &created}
+	if c.Compose != "" {
+		it.Source, it.Compose = "compose", &ComposeInfo{Path: h.path(), Service: c.Service, Line: 3}
 	}
-	as := ai.Heuristic(ref.Name(), upd.Candidate{Tag: c.From}, upd.Candidate{Tag: c.To, Change: c.Change}, notes)
-	it.Assessment = &as
+	h.it = it
+	if !m.AllowedWithoutApproval(it.Strategy, c.Change, m.isDB(ref)) {
+		t.Fatal("Farranest never does this update alone: nobody asks the agent")
+	}
 	if use != nil {
 		use(h)
+	}
+	mf, _ := h.Resolve(ctx, ref)
+	it.Assessment, it.NotesURL = m.assess(ctx, ref, Version{Tag: c.From}, upd.Candidate{Tag: c.To, Created: created, Change: c.Change}, &mf)
+	if needsPerson(it.Assessment, c.Change) {
+		return nil
 	}
 	return m.reviewBefore(ctx, it, tg)
 }
@@ -194,13 +209,25 @@ func reviewCase(t *testing.T, c *beforeCase, a perfiles.Runner, use func(caller.
 // TestExamBefore measures the update agent's review before an update
 // (internal/exam/README.md).
 func TestExamBefore(t *testing.T) {
-	exam.Run(t, exam.Exam{Name: "updates-before", Order: []string{"proceed", "wait"}}, func(t *testing.T, m *exam.Model, c *beforeCase) string {
-		if r := reviewCase(t, c, m, m.Use); r != nil && r.By == "ai" {
+	exam.Run(t, exam.Exam{Name: "updates-before", Order: []string{"proceed", "wait"}, Agent: "updates", Modes: []string{"risk", "before"}}, func(t *testing.T, m *exam.Model, c *beforeCase) string {
+		if r := reviewCase(t, c, m.Prep(), m, m.Use); r != nil && r.By == "ai" {
 			return r.Verdict
 		}
 		return ""
 	})
 }
+
+// lowRisk answers the assessment, keeping its question in asked.
+func lowRisk(asked *string) perfiles.Runner {
+	return perfiles.Func(func(_ context.Context, _, user string) (string, error) {
+		*asked = user
+		return `{"summary":"x","risk":"low","breaking":[],"migrations":[],"newEnv":[]}`, nil
+	})
+}
+
+// What decides these cases is past the notes the review reads: only the
+// assessment before it, which reads more, can tell.
+const pastTheCut = "past-the-cut"
 
 // The cases reach the agent the way production gathers them.
 func TestExamBeforeFacts(t *testing.T) {
@@ -213,13 +240,27 @@ func TestExamBeforeFacts(t *testing.T) {
 			c := &cases[i]
 			t.Run(c.ID, func(t *testing.T) {
 				t.Parallel()
-				var facts string
-				r := reviewCase(t, c, perfiles.Func(func(_ context.Context, _, user string) (string, error) {
+				var facts, assessed string
+				r := reviewCase(t, c, lowRisk(&assessed), perfiles.Func(func(_ context.Context, _, user string) (string, error) {
 					facts = user
 					return `{"verdict":"` + c.Want + `","text":"x","checks":[]}`, nil
 				}), nil)
 				if r == nil || r.By != "ai" || r.Verdict != c.Want {
 					t.Fatal("the review did not go through the agent")
+				}
+				all, _ := json.Marshal((&examHost{c: c, it: &Item{}}).containers())
+				for k, q := range c.Quotes {
+					switch {
+					case c.Type == pastTheCut:
+						if strings.Contains(facts, q) || !strings.Contains(assessed, q) {
+							t.Errorf("the quote %q is not past the cut, or not even the assessment reads it", k)
+						}
+					case !strings.Contains(facts, q) && !(k == "compose" && strings.Contains(string(all), q)):
+						t.Errorf("the agent does not get the quote %q", k)
+					}
+				}
+				if c.Notes+c.Text != "" && !strings.Contains(facts, "Earlier assessment (ai): ") {
+					t.Error("the assessment is not the AI's")
 				}
 				if notes := c.Notes + c.Text; (notes != "") != strings.Contains(facts, "\nRelease notes:\n") {
 					t.Error("release notes")
@@ -245,5 +286,25 @@ func TestExamBeforeFacts(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The reserved cases are not to be seen in the output of a run.
+func TestExamBeforeSaysNothing(t *testing.T) {
+	var out bytes.Buffer
+	def := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(def)
+	bad := perfiles.Func(func(context.Context, string, string) (string, error) {
+		return `{"verdict":"maybe","text":"what the model said"}`, nil
+	})
+	var asked string
+	for _, change := range []string{"minor", "major"} {
+		c := &beforeCase{Name: "secret-app", Image: "ghcr.io/example/secret-app", From: "1.0.0", To: "1.1.0", Change: change, Text: "Notes."}
+		reviewCase(t, c, lowRisk(&asked), bad, nil)
+		reviewCase(t, c, bad, bad, nil)
+	}
+	if asked == "" || out.Len() > 0 {
+		t.Fatalf("the log says %q", out.String())
 	}
 }

@@ -3,4 +3,4 @@
 
 ### Features
 
-* add support for Postgres database provider ([#79](https://github.com/stonith404/pocket-id/issues/79))
+* add support for Postgres database provider ([#79](https://github.com/pocket-id/pocket-id/issues/79))

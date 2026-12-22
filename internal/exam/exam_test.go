@@ -16,9 +16,6 @@ type anyCase struct {
 	Rest  map[string]any `yaml:",inline"`
 }
 
-// both: an app allowed in the two groups, with different versions.
-var both = map[string]bool{"postgres": true}
-
 // The messages name a reserved case by its id only: whoever reads them may
 // be adjusting an agent.
 func TestCases(t *testing.T) {
@@ -71,7 +68,7 @@ func TestCases(t *testing.T) {
 							t.Errorf("%s/%s %s: a wait needs both conditions quoted", group, exam, c.ID)
 						}
 					}
-					if g := sources[c.Image]; g != "" && g != group && !both[c.Image] {
+					if g := sources[c.Image]; g != "" && g != group {
 						t.Errorf("%s/%s %s: its app is in the other group", group, exam, c.ID)
 					}
 					sources[c.Image] = group
@@ -124,7 +121,8 @@ func TestReadSkipsCutLines(t *testing.T) {
 	f, _ := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(`{"id":"a-0`)
 	f.Close()
-	if rs := read(t, p); len(rs) != 1 || rs[0].ID != "a-001" {
+	add(t, p, Result{ID: "a-002"})
+	if rs := read(t, p); len(rs) != 2 || rs[1].ID != "a-002" {
 		t.Fatalf("%+v", rs)
 	}
 }
