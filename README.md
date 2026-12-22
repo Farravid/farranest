@@ -109,7 +109,7 @@ Farranest does the main job of these tools, not every feature. Each page lists w
 
 ## Contributing
 
-Issues, fixes, translations and docs are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. The project is maintained with AI help under human review: see [how](https://farravid.github.io/farranest/ai-maintenance/). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+Issues, fixes, translations and docs are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. The [roadmap](ROADMAP.md) lists ideas that wait for people to ask for them. The project is maintained with AI help under human review: see [how](https://farravid.github.io/farranest/ai-maintenance/). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Support
 
