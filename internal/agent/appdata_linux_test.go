@@ -581,11 +581,44 @@ func TestAppDataMountChanges(t *testing.T) {
 			if content(filepath.Join(db, "f")) != "all there is" {
 				t.Error("the disk was emptied")
 			}
-			// A copy that doesn't say where it was is put back as before.
-			if err := restore(""); err != nil {
+			// The empty copy of an older agent, which doesn't say where it was.
+			if err := restore(""); err == nil || !strings.Contains(err.Error(), "doesn't say which disk") {
+				t.Errorf("an empty copy over data: %v", err)
+			}
+			if content(filepath.Join(db, "f")) != "all there is" {
+				t.Error("the disk was emptied by an older copy")
+			}
+			// With data in it, or over an empty folder, it is put back as before.
+			put(t, filepath.Join(copied+db, "f"), "copied")
+			if err := restore(""); err != nil || content(filepath.Join(db, "f")) != "copied" {
 				t.Errorf("a copy of an older agent: %v", err)
 			}
+			os.Remove(filepath.Join(copied+db, "f"))
+			os.Remove(filepath.Join(db, "f"))
+			if err := restore(""); err != nil {
+				t.Errorf("empty over empty: %v", err)
+			}
 		})
+	}
+}
+
+// systemd's automount and autofs list their mount point while the disk is away.
+func TestParseMountsAutofs(t *testing.T) {
+	const root = "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n"
+	const auto = "40 22 0:35 / /mnt/my\\040disk rw,relatime shared:2 - autofs systemd-1 rw,fd=51\n"
+	const disk = "41 40 8:17 / /mnt/my\\040disk rw,relatime shared:3 - ext4 /dev/sdb1 rw\n"
+	for _, tc := range []struct{ info, under string }{
+		{root + auto, "/"},
+		{root + auto + disk, "/mnt/my disk"},
+	} {
+		all, disks := parseMounts(tc.info)
+		if got := mountOf("/mnt/my disk/db", disks); got != tc.under {
+			t.Errorf("under %q, want %q", got, tc.under)
+		}
+		// It can't be deleted, with the disk or without it.
+		if mountProblem("/mnt", true, all) == nil {
+			t.Errorf("a mount point inside went unnoticed: %q", all)
+		}
 	}
 }
 

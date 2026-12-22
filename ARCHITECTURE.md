@@ -915,7 +915,7 @@ a link, neither to read nor to write. The copy records the real folder that
 holds each path and the mount point it is under, and the restore changes
 nothing if either is another one now: a copy made while a disk was not mounted
 holds the empty folder under it. Copies from agents that did not record them
-skip that check. A folder is emptied and filled again, not replaced, because it
+skip that check, but an empty one is not put back over a folder with data. A folder is emptied and filled again, not replaced, because it
 may be a mount point; first the restore makes and removes a folder there with
 the owner and attributes it will need, so a filesystem that refuses them is
 found before anything is deleted. Before stopping anything the agent refuses a copy that would not hold

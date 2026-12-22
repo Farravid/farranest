@@ -48,7 +48,8 @@ func AppData(args []string, stdout io.Writer) error {
 // checkPaths refuses the paths whose copy would not hold their data, or could
 // not be put back. It returns the mount point each one is under.
 func checkPaths(paths []string) ([]string, error) {
-	mounts, err := mountPoints()
+	wake(paths)
+	mounts, disks, err := mountPoints()
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +77,7 @@ func checkPaths(paths []string) ([]string, error) {
 		if err := readOnly(real); err != nil {
 			return nil, err
 		}
-		under = append(under, mountOf(real, mounts))
+		under = append(under, mountOf(real, disks))
 	}
 	return under, nil
 }
@@ -127,18 +128,41 @@ func readOnly(real string) error {
 
 var mountEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
-func mountPoints() ([]string, error) {
+// mountPoints are all of them, and the ones that hold something: autofs is
+// listed where a disk would go even while the disk is away.
+func mountPoints() (all, disks []string, err error) {
 	b, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var at []string
-	for l := range strings.Lines(string(b)) {
-		if f := strings.Fields(l); len(f) > 4 {
-			at = append(at, mountEscapes.Replace(f[4]))
+	all, disks = parseMounts(string(b))
+	return all, disks, nil
+}
+
+func parseMounts(info string) (all, disks []string) {
+	for l := range strings.Lines(info) {
+		where, what, _ := strings.Cut(l, " - ")
+		f := strings.Fields(where)
+		if len(f) < 5 {
+			continue
+		}
+		at := mountEscapes.Replace(f[4])
+		all = append(all, at)
+		if !strings.HasPrefix(what, "autofs ") {
+			disks = append(disks, at)
 		}
 	}
-	return at, nil
+	return all, disks
+}
+
+// wake opens the folders, so that an automounted disk that was idle is mounted
+// before the mount points are read.
+func wake(paths []string) {
+	for _, p := range paths {
+		if fd, err := unix.Open(p, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0); err == nil {
+			unix.Close(fd)
+		}
+	}
 }
 
 // whereWas is where each path of a copy was, in the same order.
@@ -189,7 +213,12 @@ func restoreAppData(dir string, args []string) error {
 			m.close()
 		}
 	}()
-	mounts, err := mountPoints()
+	var paths []string
+	for i := 1; i < len(args); i += 3 {
+		paths = append(paths, args[i])
+	}
+	wake(paths)
+	mounts, disks, err := mountPoints()
 	if err != nil {
 		return err
 	}
@@ -223,8 +252,13 @@ func restoreAppData(dir string, args []string) error {
 		if err := mountProblem(m.real, m.refill, mounts); err != nil {
 			return err
 		}
-		if m.under = mountOf(m.real, mounts); under != "" && m.under != under { // "": made by an older agent
+		if m.under = mountOf(m.real, disks); under != "" && m.under != under { // "": made by an older agent
 			return fmt.Errorf("%s was on the disk mounted at %s when it was copied, and now it is on the one mounted at %s: nothing was touched", p, under, m.under)
+		}
+		if under == "" && m.refill {
+			if err := m.notOverData(p); err != nil {
+				return err
+			}
 		}
 		if err := readOnly(m.real); err != nil {
 			return err
@@ -237,6 +271,28 @@ func restoreAppData(dir string, args []string) error {
 		if err := m.restore(); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// notOverData refuses an empty copy that doesn't say which disk it was on, over
+// a folder with data: the disk may have been away when it was made.
+func (m *move) notOverData(p string) error {
+	var empty [2]bool
+	for i, parent := range []*os.File{m.from, m.to} {
+		f, err := openAt(parent, m.base, unix.O_RDONLY|unix.O_DIRECTORY, 0)
+		if err != nil {
+			return m.full(err)
+		}
+		_, err = f.Readdirnames(1)
+		f.Close()
+		if err != nil && err != io.EOF {
+			return m.full(failed("read", m.base, err))
+		}
+		empty[i] = err == io.EOF
+	}
+	if empty[0] && !empty[1] {
+		return fmt.Errorf("the copy of %s is empty and doesn't say which disk it was on, and there is data there now: nothing was touched", p)
 	}
 	return nil
 }
@@ -359,7 +415,7 @@ func (m *move) sameMounts(out *os.File) error {
 	if err != nil {
 		return err
 	}
-	mounts, err := mountPoints()
+	mounts, disks, err := mountPoints()
 	if err != nil {
 		return err
 	}
@@ -369,7 +425,7 @@ func (m *move) sameMounts(out *os.File) error {
 	if real != m.real {
 		return fmt.Errorf("%s was moved while its data was being put back", m.real)
 	}
-	if mountOf(real, mounts) != m.under {
+	if mountOf(real, disks) != m.under {
 		return fmt.Errorf("a disk was mounted or unmounted at %s while its data was being put back", real)
 	}
 	return nil
