@@ -213,14 +213,7 @@ type link struct {
 // left out for a reason a person can remove are listed as ambiguous.
 func (s *Service) links(guests []Guest, saved map[int64]savedLink) (map[string]link, []Ambiguity) {
 	out := map[string]link{}
-	if s.Machines == nil {
-		return out, nil
-	}
-	machines := slices.Clone(s.Machines())
-	sort.Slice(machines, func(i, j int) bool { return machines[i].ID < machines[j].ID })
-	for i := range machines {
-		machines[i].MACs = normMACs(machines[i].MACs)
-	}
+	machines := s.machines()
 	var amb []Ambiguity
 	// pair links each machine to the guest it fits, if that is one and no
 	// other machine is left fitting it, and returns the machines it settled
@@ -331,6 +324,40 @@ func guestNames(gs []Guest) []GuestName {
 	return out
 }
 
-// inheritsOff: the machine that runs in the guest, by MAC address, is
-// switched off now and then, so the guest is too.
-func inheritsOff(l link) bool { return l.byMAC && l.Power == "intermittent" }
+// machines are those with an agent, by ID and with their MAC addresses as
+// Proxmox writes them.
+func (s *Service) machines() []MachineRef {
+	if s.Machines == nil {
+		return nil
+	}
+	ms := slices.Clone(s.Machines())
+	sort.Slice(ms, func(i, j int) bool { return ms[i].ID < ms[j].ID })
+	for i := range ms {
+		ms[i].MACs = normMACs(ms[i].MACs)
+	}
+	return ms
+}
+
+// followed is the machine whose power a guest follows when nobody chose the
+// guest's: one with its MAC address that is switched off now and then. All
+// the copies with the address follow it, linked or not: which one the machine
+// runs in changes when another copy starts, and a copy that stops then is no
+// failure. from is the machine it followed so far, which stands for the
+// address while it cannot be read.
+//
+// marked: a person said the machine is switched off now and then. The agent
+// chooses both the address and its own power, so without a person's word the
+// guest does not follow it.
+func followed(g Guest, from int64, machines []MachineRef) (m MachineRef, marked bool) {
+	for _, c := range machines {
+		if c.Power != "intermittent" || !slices.ContainsFunc(c.MACs, func(a string) bool {
+			return slices.Contains(g.macs, a) || !g.macsKnown && c.ID == from
+		}) {
+			continue
+		}
+		if m.ID == 0 || c.PowerSet && (!marked || c.ID == from) {
+			m, marked = c, c.PowerSet
+		}
+	}
+	return m, marked
+}

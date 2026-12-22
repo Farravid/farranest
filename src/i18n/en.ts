@@ -2677,6 +2677,7 @@ export const en: Record<keyof typeof es, string> = {
   'pve.power.mark': 'Mark as “Stopped now and then”',
   'pve.power.unmark': 'Remove “Stopped now and then”',
   'pve.power.inherited': 'Stopped now and then, like the machine {machine}',
+  'pve.power.agentOnly': 'Doesn’t follow the machine {machine}: only its agent says that one is sometimes off. To make it follow, choose “Sometimes off” on that machine’s page, even if it is already selected.',
   'pve.power.always': 'Must always run',
   'pve.power.setIntermittent': '{name}: stopped now and then. Off is no longer an alert.',
   'pve.power.setAlways': '{name}: must always run. Off is an alert again.',

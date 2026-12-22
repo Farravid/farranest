@@ -208,6 +208,7 @@ func TestGuestPowerChoicesSurviveTheUpgrade(t *testing.T) {
 	}
 	for _, q := range []string{
 		`ALTER TABLE proxmox_objects DROP COLUMN power_set`,
+		`ALTER TABLE proxmox_objects DROP COLUMN power_from`,
 		`ALTER TABLE proxmox_links DROP COLUMN guest`,
 		`DELETE FROM schema_migrations WHERE name='0009_proxmox_power_links.sql'`,
 		`INSERT INTO proxmox_objects(ref,first_seen) VALUES('qemu/100',0),('qemu/101',0)`,

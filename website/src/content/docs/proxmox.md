@@ -71,7 +71,9 @@ Some guests are switched off most of the time: a Windows VM for games, a test ma
 
 A guest that is already stopped the first time Farranest sees it is marked that way; change it if it should always run.
 
-A guest that runs a Farranest agent follows its machine: if the machine is marked as stopped now and then, so is the guest, and its menu says where that comes from. This needs the two to be linked [by MAC address](#guests-that-also-run-an-agent); sharing a name is not enough. Choosing something in the guest's menu, such as *Must always run*, takes precedence over the machine from then on.
+A guest that runs a Farranest agent follows its machine: if you marked the machine as *Sometimes off*, the guest is stopped now and then too, and its menu says where that comes from. The audit log records when a guest starts to follow a machine. This needs the machine to report the [MAC address](#guests-that-also-run-an-agent) of the guest; sharing a name is not enough. Every copy with that MAC address follows the machine, not only the one it is linked to, so starting a copy gives no notice about the original you stopped. Choosing something in the guest's menu, such as *Must always run*, takes precedence over the machine from then on.
+
+A machine can also be *Sometimes off* without anyone having chosen it: its agent decides from `power` in `agent.yml` or, by default, from the kind of computer. The guest does not follow that, because an agent would then be able to silence the notices about a guest on its own. The guest's menu says so. To make it follow, open the machine's page and choose *Sometimes off*, even if it is already selected, or mark the guest itself.
 
 If you delete one of these monitors, Farranest does not create it again while the guest exists.
 

@@ -368,7 +368,7 @@ func serve() error {
 	if err := fl.Start(ctx); err != nil {
 		return err
 	}
-	px.Engine = engine
+	px.Engine, px.Audit = engine, auditLog
 	px.Machines = func() []proxmox.MachineRef { return machineRefs(fl.Named()) }
 	if cfg.Demo {
 		if err := demo.SeedFleet(ctx, fl, time.Now()); err != nil {

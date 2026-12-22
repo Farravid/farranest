@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
@@ -210,7 +211,7 @@ func newEnv(t *testing.T, pve *fakePVE, edit func(*settings.Proxmox)) env {
 	}
 	out := outbound.NewWithProxy(&httpproxy.Config{})
 	c := &clock{t: time.Now()}
-	svc := &Service{DB: st.DB, Settings: set, Out: out, Engine: eng, Log: log, Now: c.now}
+	svc := &Service{DB: st.DB, Settings: set, Out: out, Engine: eng, Audit: audit.New(st.DB, events.NewHub()), Log: log, Now: c.now}
 	out.AddSource(svc.Destinations)
 	return env{svc, eng, out, c, rec}
 }

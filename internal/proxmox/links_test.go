@@ -482,7 +482,18 @@ func TestGuestFollowsItsMachinesPower(t *testing.T) {
 			t.Fatalf("%s: %v (%s), power %s, inherited %v", when, o.Outcome, o.Message, g.Power, g.PowerInherited)
 		}
 	}
+	// The agent chooses its MAC address and its power: its word is not enough.
+	check("only the agent says so", uptime.OutcomeFail, "always", false)
+	if g := e.svc.View(ctx).Guests[0]; g.PowerMachine != "docker" || len(followedLog(t, e)) != 0 {
+		t.Fatalf("machine %q, audit %v", g.PowerMachine, followedLog(t, e))
+	}
+
+	ref.PowerSet = true
 	check("machine switched off now and then", uptime.OutcomeHostOff, "intermittent", true)
+	check("still", uptime.OutcomeHostOff, "intermittent", true)
+	if l := followedLog(t, e); len(l) != 1 || !strings.Contains(l[0], "qemu/100 (web)") || !strings.Contains(l[0], "“docker”") {
+		t.Fatalf("audit: %q", l)
+	}
 
 	// After a restart, its cards cannot be read.
 	e.svc.cards = nil
@@ -503,6 +514,88 @@ func TestGuestFollowsItsMachinesPower(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("a person chose always", uptime.OutcomeFail, "always", false)
+}
+
+func followedLog(t *testing.T, e env) (out []string) {
+	t.Helper()
+	l, err := e.svc.Audit.List(context.Background(), 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range l {
+		if r.Action == "proxmox.power_follow" {
+			out = append(out, r.Summary)
+		}
+	}
+	return out
+}
+
+// Starting a copy moves the link to it: the original, now stopped, still
+// follows the machine, also with both stopped and after a restart.
+func TestCopiesFollowTheMachinesPowerToo(t *testing.T) {
+	pve, e, mach := macEnv(t)
+	pve.configs["pve1/qemu/101"] = pve.configs["pve1/qemu/100"]
+	e.svc.Machines = func() []MachineRef {
+		return []MachineRef{{ID: 7, Name: "docker", MonitorID: mach, Power: "intermittent", PowerSet: true, MACs: []string{macWeb}}}
+	}
+	poll := e.poller(t, pve, 30*time.Second)
+	status := func(web, copy string) string {
+		return resourcesWith(t, [2]string{`"name":"web","status":"running"`, `"name":"web","status":"` + web + `"`},
+			[2]string{`"name":"games","status":"stopped"`, `"name":"games","status":"` + copy + `"`})
+	}
+	check := func(when, web, copy, linked string) {
+		t.Helper()
+		mons := poll(status(web, copy))
+		for _, g := range e.svc.View(context.Background()).Guests {
+			if g.Ref != "qemu/100" && g.Ref != "qemu/101" {
+				continue
+			}
+			o := e.svc.Observe(mons[g.Ref].Config)
+			if want := map[string]uptime.Outcome{"running": uptime.OutcomeOK, "stopped": uptime.OutcomeHostOff}[g.Status]; o.Outcome != want || !g.PowerInherited || g.PowerMachine != "docker" {
+				t.Errorf("%s: %s is %v (%s), inherited %v from %q", when, g.Ref, o.Outcome, o.Message, g.PowerInherited, g.PowerMachine)
+			}
+			if (g.MachineID == 7) != (g.Ref == linked) {
+				t.Errorf("%s: %s linked to machine %d", when, g.Ref, g.MachineID)
+			}
+		}
+	}
+	check("both running", "running", "running", "")
+	check("the copy running", "stopped", "running", "qemu/101")
+	check("both stopped", "stopped", "stopped", "qemu/101")
+	check("both running again", "running", "running", "")
+	check("both stopped at once", "stopped", "stopped", "")
+	check("the copy running again", "stopped", "running", "qemu/101")
+
+	e.svc.cards = nil // a restart, with the cards unreadable
+	pve.set(func(f *fakePVE) { f.configStatus = 500 })
+	check("cards not read", "stopped", "running", "qemu/101")
+}
+
+func TestFollowedMachine(t *testing.T) {
+	ms := []MachineRef{
+		{ID: 1, Power: "intermittent", MACs: []string{"a"}},
+		{ID: 2, Power: "intermittent", PowerSet: true, MACs: []string{"a"}},
+		{ID: 3, Power: "intermittent", PowerSet: true, MACs: []string{"a"}},
+		{ID: 4, Power: "always", PowerSet: true, MACs: []string{"b"}},
+	}
+	for _, c := range []struct {
+		name   string
+		g      Guest
+		from   int64
+		want   int64
+		marked bool
+	}{
+		{"a person's word first", Guest{macs: []string{"a"}, macsKnown: true}, 0, 2, true},
+		{"the one it follows already", Guest{macs: []string{"a"}, macsKnown: true}, 3, 3, true},
+		{"always on", Guest{macs: []string{"b"}, macsKnown: true}, 4, 0, false},
+		{"address not read", Guest{}, 3, 3, true},
+		{"another address now", Guest{macs: []string{"c"}, macsKnown: true}, 3, 0, false},
+		{"never followed any", Guest{}, 0, 0, false},
+	} {
+		if m, marked := followed(c.g, c.from, ms); m.ID != c.want || marked != c.marked {
+			t.Errorf("%s: machine %d, marked %v", c.name, m.ID, marked)
+		}
+	}
 }
 
 // hangSource never answers about a path; it keeps the time it was given.

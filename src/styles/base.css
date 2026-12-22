@@ -1520,6 +1520,12 @@ dialog {
 .menu .danger svg {
   color: var(--down);
 }
+.menu [aria-disabled='true'] {
+  max-width: 300px;
+  height: auto;
+  min-height: 34px;
+  padding-block: 6px;
+}
 .menu [aria-disabled='true'],
 .menu [aria-disabled='true'] svg {
   color: var(--text-3);

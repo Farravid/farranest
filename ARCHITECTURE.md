@@ -730,8 +730,10 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   `lxc/<vmid>`): node under the API, guest under its node, kept in step on
   every read (renames, migrations). `proxmox_objects` remembers each one's
   monitor, `power` (a guest stopped at first sight starts `intermittent`),
-  `power_set` (a person chose it; otherwise a guest linked by MAC address is
-  also `intermittent` when its machine is, never the other way round),
+  `power_set` (a person chose it), `power_from` (the machine it follows:
+  while nobody chose, a guest with the MAC address of a machine that a person
+  marked `intermittent` is too, copies included, see `followed`; an agent's
+  own `power` does not count, and each start goes to the audit log),
   `watch` (0 once a person deleted the monitor: not recreated), `rtime` (the
   guest's registration time, PVE 9.3+), `name` (for `api`, the URL),
   `parents` (the ones Farranest set; others are a person's and stay, see

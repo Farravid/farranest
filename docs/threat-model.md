@@ -320,6 +320,15 @@ without an account, so its port is treated as reachable by anyone
   send data or receive commands until a person approves it. Trusting
   a machine is one of the few things that asks for approval (principle "Farranest
   configures itself").
+- **An agent's word does not silence a Proxmox guest**: a guest is "stopped now
+  and then" like the machine with its MAC address only if a person marked that
+  machine so in Farranest. The agent chooses the addresses it reports and the
+  `power` of its `agent.yml`, so its own value is not enough. The audit log
+  records when a guest starts to follow a machine. **Remaining risk**: the agent
+  of a machine that a person did mark can report the MAC address of a guest
+  without an agent, which no other machine claims, and hide that it has
+  stopped. The audit log shows it, and choosing *Must always run* in that
+  guest's menu ends it.
 - **Local socket**: on the Farranest host the agent pairs through
   `/run/farranest/agent.sock` without a token. Trust comes from the file system:
   folder `2770` owned by 65532 (Farranest) and group `farranest-agent`. Whoever can open

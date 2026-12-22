@@ -8637,7 +8637,11 @@
             },
             "powerInherited": {
               "type": "boolean",
-              "description": "Nobody chose power: it is intermittent because the machine inside is."
+              "description": "Nobody chose power: it is intermittent because powerMachine is."
+            },
+            "powerMachine": {
+              "type": "string",
+              "description": "The machine the guest follows, with its MAC address. Without powerInherited, one it does not follow because only its agent, not a person, says it goes off now and then."
             },
             "machineName": {
               "type": "string"

@@ -388,6 +388,9 @@ func (s *Service) syncMonitors(ctx context.Context) error {
 	if s.Machines == nil {
 		return nil
 	}
+	if err := s.saveFollowed(ctx, inv.Guests, objs); err != nil {
+		return err
+	}
 	saved, err := s.savedLinks(ctx)
 	if err != nil {
 		return err
@@ -459,6 +462,35 @@ func nonZero(ids ...int64) []int64 {
 type savedLink struct {
 	guest   string  // the guest that has its MAC address; "" for none
 	parents []int64 // the ones the link gave its monitor
+}
+
+// saveFollowed records which machine's power each guest follows, and leaves in
+// the audit log when one starts to: from then on it can stop without a notice.
+func (s *Service) saveFollowed(ctx context.Context, guests []Guest, objs map[string]object) error {
+	machines := s.machines()
+	for _, g := range guests {
+		o, ok := objs[g.Ref]
+		if !ok {
+			continue
+		}
+		var m MachineRef
+		if o.power == "always" && !o.powerSet {
+			if f, marked := followed(g, o.powerFrom, machines); marked {
+				m = f
+			}
+		}
+		if m.ID == o.powerFrom {
+			continue
+		}
+		if _, err := s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET power_from=? WHERE ref=?`, m.ID, g.Ref); err != nil {
+			return err
+		}
+		if m.ID != 0 {
+			s.Audit.Record(ctx, "system", "proxmox.power_follow", "proxmox:"+g.Ref,
+				fmt.Sprintf("Proxmox %s (%s): stopped now and then, like the machine “%s”, which reports its MAC address", g.Ref, g.Name, m.Name), nil)
+		}
+	}
+	return nil
 }
 
 // savedLinks reads the saved links by machine.

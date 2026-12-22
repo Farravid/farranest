@@ -477,8 +477,10 @@ export interface ProxmoxGuest {
   tags: string[] | null
   template: boolean
   power: Power
-  /** Nobody chose it: it is intermittent because the machine inside is. */
+  /** Nobody chose it: it is intermittent because powerMachine is. */
   powerInherited?: boolean
+  /** The machine it follows; without powerInherited, one it does not follow because only its agent says it goes off now and then. */
+  powerMachine?: string
   machineId?: number
   machineName?: string
   monitorId?: number

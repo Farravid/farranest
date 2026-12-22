@@ -1168,7 +1168,7 @@ on('POST', '/proxmox/test', async (_m, b): Promise<ProxmoxTest> => {
 on('PUT', '/proxmox/guests/{kind}/{vmid}/power', (m, b) => {
   const g = pveGuests.find((x) => x.ref === `${m[1]}/${m[2]}`) ?? fail(404, 'not_found')
   g.power = b.power === 'intermittent' ? 'intermittent' : 'always'
-  g.powerInherited = undefined
+  g.powerInherited = g.powerMachine = undefined
   emit('proxmox', {})
   return g
 })
