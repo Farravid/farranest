@@ -1395,6 +1395,8 @@ export interface Task extends TaskDef {
   version: number
   applied: boolean
   applyError?: string
+  /** Its script runs restic init when it can't read the repository. */
+  createsRepo?: boolean
   updatedBy: string
   updatedAt: string
   jobId?: number

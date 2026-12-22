@@ -424,6 +424,14 @@ without an account, so its port is treated as reachable by anyone
   watchdog's autopilot policy on *auto* it runs without a person: naming a
   task `remedy-*` is what makes it launchable by the AI, so write only
   idempotent, narrow fixes under that name.
+- **A backup plan never creates its repository.** The script stops with an error
+  when it cannot open it. Creating it there would back up to an empty
+  repository when the disk is not mounted, and with restic before 0.17 a
+  failed read of `config` made `init` write another key and `config` over a good
+  repository, leaving its snapshots unreadable. When the hub starts it rewrites
+  saved plans that still did this, but a machine keeps its old script until its
+  agent connects. What a person wrote (their own scripts, and the commands a
+  plan runs before the backup) is left alone and marked in the UI.
 - **Majors without approval (accepted risk).** A major change
   whose notes the AI read is updated automatically even if it brings breaking
   changes; it is stopped by the update agent's "before" review only

@@ -1077,9 +1077,16 @@ and exclude, SQLite databases in use, files that must be present, repository
 and tag, retention, which day to read all data, a lock to wait for). The hub
 writes the script from the plan (`fleet.PlanScript`); the agent treats it as
 any task. One engine for all: wait for locks, back up SQLite with its backup API
-and `integrity_check`, `init` if missing, `backup --tag`, verify the required
+and `integrity_check`, stop if the repository cannot be opened, `backup --tag`, verify the required
 files are in the new snapshot, `forget --prune`, `check` (with `--read-data`
 on the chosen day). A repository used by plans cannot be removed.
+
+A plan never runs `restic init`: it cannot tell a missing repository from an
+unmounted disk or a failed read. Scripts saved before that rule still had it, and
+the agents run the saved script, so `dropPlanInit` rewrites them when the hub
+starts. No edit is lost: a task with a plan always has the script written from it.
+What a person wrote, their own script or the plan's `before`, stays; if it has the
+pattern, the task gets `Task.createsRepo` and a warning in the UI.
 
 ## API
 

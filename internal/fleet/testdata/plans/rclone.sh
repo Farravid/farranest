@@ -101,11 +101,13 @@ tolerate_3() {
   return "$rc"
 }
 
-# Only the first time: if the repository exists and cannot be read, init fails and stops.
-"${R[@]}" cat config >/dev/null 2>&1 || { log "new repository"; "${R[@]}" init; }
+# A plan never creates its repository: what cannot be read may still exist.
+"${R[@]}" cat config >/dev/null || { log "cannot open the repository, so nothing was backed up. Check that its disk is mounted, its password and the network. If it does not exist yet, create it in Farranest, under Automation > Backups"; exit 1; }
+NO_SCAN=()
+if restic backup --help | grep -e --no-scan >/dev/null; then NO_SCAN=(--no-scan); fi # restic 0.15 or newer
 backup_run() {
   log "backup"
-  watched "${R[@]}" backup --tag "$TAG" --no-scan \
+  watched "${R[@]}" backup --tag "$TAG" "${NO_SCAN[@]}" \
     '/etc' \
     '/srv/data' \
     '/var/backups/farranest-sqlite/example' \

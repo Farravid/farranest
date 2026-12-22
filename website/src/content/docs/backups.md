@@ -44,6 +44,14 @@ A plan runs restic on a machine's schedule. Create one with **New backup** on *A
 - a hook that runs before the backup;
 - a repository in a local folder, over SFTP, or on any remote rclone supports (S3, B2, Azure, Google Cloud Storage and others).
 
+Plans run the restic installed on the machine. On Debian 12, whose restic is 0.14, they need Farranest newer than 0.1.0.
+
+If a plan cannot open its repository, the run fails and nothing is backed up. Check that the disk is mounted, that the password file is right and that the machine reaches the repository.
+
+Up to 0.1.0, plans created the repository when they could not read it. With an unmounted disk they backed up to an empty repository, and a brief network error could make a good repository unreadable. Farranest rewrites every plan that does this when it starts, and each machine gets the new script when its agent connects.
+
+Farranest does not change scripts of your own, nor the commands that a plan runs before the backup. If one of them has `restic … || restic init`, *Automation → Tasks* shows a warning: take the `restic init` out. It does not detect a `restic init` inside an `if`.
+
 ## Create a repository
 
 *Automation → Backups* → **Add repository** → **Create a new one** runs `restic init` on the machine. It needs the agent's `--tasks` option and restic 0.17 or newer in `/usr/bin/restic`. Debian 12, Ubuntu 22.04 and Ubuntu 24.04 package an older one, and Farranest does not use a newer restic in `/usr/local/bin`: replace `/usr/bin/restic` with the [official binary](https://restic.readthedocs.io/en/stable/020_installation.html#official-binaries).

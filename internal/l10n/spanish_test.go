@@ -30,6 +30,8 @@ var spanishAllowed = []string{
 	// Migrations already applied keep their text: their checksum is recorded.
 	"internal/store/migrations/0001_base.sql",
 	"internal/store/testdata/legacy/",
+	// Scripts from before the move to English, as installations have them saved.
+	"internal/fleet/testdata/plans-2b61b86/",
 }
 
 var (

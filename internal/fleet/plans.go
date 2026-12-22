@@ -238,11 +238,11 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 	}
 
 	w("")
-	w(`# Only the first time: if the repository exists and cannot be read, init fails and stops.`)
-	w(`"${R[@]}" cat config >/dev/null 2>&1 || { log "new repository"; "${R[@]}" init; }`)
+	b.WriteString(openRepo)
+	b.WriteString(noScan)
 	w(`backup_run() {`)
 	w(`  log "backup"`)
-	b.WriteString(`  ` + V + `"${R[@]}" backup --tag "$TAG" --no-scan`)
+	b.WriteString(`  ` + V + `"${R[@]}" backup --tag "$TAG" "${NO_SCAN[@]}"`)
 	for _, x := range paths {
 		b.WriteString(" \\\n    " + q(x))
 	}
@@ -343,6 +343,67 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 // minFreeGiB: below it a cloud repository's backup fails, so the warning
 // comes before every backup sharing the space fails at once.
 const minFreeGiB = 40
+
+// openRepo is how a plan opens its repository, and it never creates one. A
+// repository that can't be read may be on a disk that isn't mounted, where init
+// leaves an empty one that passes every check, or behind a passing network
+// error, where the init of restic before 0.17 writes another key and config over the
+// good one and its snapshots can't be read again. The log leaves the URL out:
+// it can carry a password.
+const openRepo = `# A plan never creates its repository: what cannot be read may still exist.
+"${R[@]}" cat config >/dev/null || { log "cannot open the repository, so nothing was backed up. Check that its disk is mounted, its password and the network. If it does not exist yet, create it in Farranest, under Automation > Backups"; exit 1; }
+`
+
+// noScan skips the walk that only estimates the size for a progress bar.
+// Debian 12 has restic 0.14, which stops at an option it doesn't know.
+const noScan = `NO_SCAN=()
+if restic backup --help | grep -e --no-scan >/dev/null; then NO_SCAN=(--no-scan); fi # restic 0.15 or newer
+`
+
+var (
+	commentLine = regexp.MustCompile(`(?m)^\s*#.*$`)
+	// After a restic command, "||" and an init on the same line, or on any line
+	// of the { } that follows. A "#" after a space starts a comment.
+	initOnFailure = regexp.MustCompile(`(?:(?i:restic)|\$\{R\[@\]\})[^\n]*\|\|[\s\\]*` +
+		`(?:(?:[^\n#]|\S#)*|\{(?:\$\{[^}]*\}|[^}])*)\sinit(?:[\s;)}&|<>]|$)`)
+)
+
+// createsRepo: the script runs restic init when it can't read the repository.
+// It only decides on a warning and on writing a plan's script again. An init
+// inside an if is not found.
+func createsRepo(script string) bool {
+	return initOnFailure.MatchString(commentLine.ReplaceAllString(script, ""))
+}
+
+// dropPlanInit writes again the saved plans whose script creates the
+// repository: until 0.1.0 all did, and the agents run the saved script, so
+// changing planScript alone doesn't reach them. No edit is lost: a task with a
+// plan has always had its script written from it (withPlan), and one with a
+// script of its own has no plan. Those stay as they are, and Task.CreatesRepo
+// warns about them.
+func (f *Fleet) dropPlanInit(ctx context.Context) {
+	rows, err := f.taskRows(ctx, "")
+	if err != nil {
+		f.Log.Error("could not look for plans that create their repository", "err", err)
+		return
+	}
+	for _, r := range rows {
+		if !createsRepo(r.def.Script) {
+			continue
+		}
+		if r.def.Plan != nil {
+			t, err := f.UpdateTask(ctx, r.id, r.version, r.def, false, "system")
+			if err != nil {
+				f.Log.Error("could not rewrite a plan that creates its repository", "task", r.def.Name, "machine", r.machine, "err", err)
+				continue
+			}
+			if !t.CreatesRepo {
+				continue
+			}
+		}
+		f.Log.Warn("this script runs restic init when it cannot read the repository: take it out", "task", r.def.Name, "machine", r.machine, "beforeBackup", r.def.Plan != nil)
+	}
+}
 
 // withPlan writes d's script from its plan (nothing without one).
 func (f *Fleet) withPlan(ctx context.Context, machine int64, d *agentproto.TaskDef) error {
