@@ -21,6 +21,8 @@ const (
 	maintAhead   = 14 * 24 * time.Hour
 	maxMaint     = 10
 	maxIncidents = 20
+	// staleSlack is what a check may be late beyond two of its intervals.
+	staleSlack = 10 * time.Minute
 )
 
 // page is everything the template may print. It holds finished text only, so
@@ -90,14 +92,22 @@ var words = map[uptime.Status]string{
 // chosen is a monitor on the page with the data the page is computed from.
 type chosen struct {
 	settings.StatusItem
-	view uptime.View
+	view  uptime.View // Status is "unknown" when stale
+	stale bool        // its last conclusive check is too old to say how it is now
+}
+
+// location is the time zone the page is read in. "Etc/UTC" is also the
+// setting's default, so then the server's own zone (TZ) counts: the hub's
+// maintenance windows and tasks run on it.
+func location(name string) *time.Location {
+	if loc, err := time.LoadLocation(name); err == nil && name != "" && name != "Etc/UTC" {
+		return loc
+	}
+	return time.Local
 }
 
 func (s *Server) build(ctx context.Context, conf settings.All, lang string, now time.Time) (page, error) {
-	loc, err := time.LoadLocation(conf.General.Timezone)
-	if err != nil {
-		loc = time.UTC
-	}
+	loc := location(conf.General.Timezone)
 	local := now.In(loc)
 	p := page{Lang: lang, OtherLang: l10n.ES, OtherName: "Español", CSS: s.cssVersion, Title: conf.StatusPage.Title} // spanish:ok
 	if lang == l10n.ES {
@@ -108,7 +118,7 @@ func (s *Server) build(ctx context.Context, conf settings.All, lang string, now 
 	}
 	p.Updated = p.T("Updated %s", when(lang, local)+" "+local.Format("MST"))
 
-	list, err := s.chosen(ctx, conf.StatusPage)
+	list, err := s.chosen(ctx, conf.StatusPage, now)
 	if err != nil {
 		return p, err
 	}
@@ -120,20 +130,20 @@ func (s *Server) build(ctx context.Context, conf settings.All, lang string, now 
 	for i := range starts {
 		starts[i] = time.Date(local.Year(), local.Month(), local.Day()-days+1+i, 0, 0, 0, 0, loc)
 	}
-	checked, err := s.checkedDays(ctx, list, starts)
+	seenDays, err := s.checkedDays(ctx, list, starts)
 	if err != nil {
 		return p, err
 	}
 
-	byID := map[int64]string{}
+	byID := map[int64]chosen{}
 	for _, c := range list {
-		byID[c.MonitorID] = c.Name
+		byID[c.MonitorID] = c
 		i := slices.IndexFunc(p.Groups, func(g group) bool { return g.Name == c.Group })
 		if i < 0 {
 			i = len(p.Groups)
 			p.Groups = append(p.Groups, group{Name: c.Group})
 		}
-		p.Groups[i].Items = append(p.Groups[i].Items, p.item(c, incs, starts, checked, now))
+		p.Groups[i].Items = append(p.Groups[i].Items, p.item(c, incs, starts, seenDays, now))
 	}
 	if len(p.Groups) > 1 {
 		for i := range p.Groups {
@@ -143,10 +153,15 @@ func (s *Server) build(ctx context.Context, conf settings.All, lang string, now 
 		}
 	}
 	for _, in := range incs {
-		out := incident{Name: byID[in.monitor], State: in.status, Word: p.T(words[in.status])}
+		c := byID[in.monitor]
+		out := incident{Name: c.Name, State: in.status, Word: p.T(words[in.status])}
 		start := when(lang, in.start.In(loc))
 		if in.end.IsZero() {
 			out.When = p.T("Since %s (%s)", start, span(now.Sub(in.start)))
+			if c.stale {
+				out.When = p.T("Last known state: %s, since %s", strings.ToLower(out.Word), start)
+				out.State, out.Word = uptime.StatusUnknown, p.T("No data")
+			}
 			p.Open = append(p.Open, out)
 		} else if len(p.Recent) < maxIncidents {
 			out.When = p.T("%s, lasted %s", start, span(in.end.Sub(in.start)))
@@ -164,7 +179,7 @@ func (s *Server) build(ctx context.Context, conf settings.All, lang string, now 
 // monitor is gone or archived is left out, and so is one whose monitor was
 // created after a person chose it: SQLite reuses ids, so that is another
 // monitor nobody published.
-func (s *Server) chosen(ctx context.Context, conf settings.StatusPage) ([]chosen, error) {
+func (s *Server) chosen(ctx context.Context, conf settings.StatusPage, now time.Time) ([]chosen, error) {
 	created, err := CreatedAt(ctx, s.DB)
 	if err != nil {
 		return nil, err
@@ -177,19 +192,50 @@ func (s *Server) chosen(ctx context.Context, conf settings.StatusPage) ([]chosen
 	for _, it := range conf.Items {
 		v, ok := views[it.MonitorID]
 		if ok && v.ArchivedAt == nil && Current(it, created) {
-			out = append(out, chosen{it, v})
+			out = append(out, chosen{StatusItem: it, view: v})
 		}
 	}
-	return out, nil
+	return out, s.markStale(ctx, out, now)
 }
 
-func (p page) item(c chosen, incs []incidentRow, starts []time.Time, checked map[[2]int64]bool, now time.Time) item {
+// markStale turns up, degraded and down into "unknown" where the last check
+// that told anything is too old: a monitor keeps its last state through
+// inconclusive checks and while Farranest is off.
+func (s *Server) markStale(ctx context.Context, list []chosen, now time.Time) error {
+	rows, err := s.DB.QueryContext(ctx, `SELECT m.value, coalesce((SELECT h.t FROM heartbeats h
+		WHERE h.monitor_id=m.value AND h.status IN ('up','degraded','down') ORDER BY h.t DESC LIMIT 1),0) FROM json_each(?) m`, idsJSON(list))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	last := map[int64]time.Time{}
+	for rows.Next() {
+		var id, t int64
+		if err := rows.Scan(&id, &t); err != nil {
+			return err
+		}
+		last[id] = time.UnixMilli(t)
+	}
+	for i := range list {
+		c := &list[i]
+		wait := time.Duration(2*c.view.Interval+c.view.Grace)*time.Second + staleSlack
+		if checked(c.view.Status) && now.Sub(last[c.MonitorID]) > wait {
+			c.view.Status, c.stale = uptime.StatusUnknown, true
+		}
+	}
+	return rows.Err()
+}
+
+// checked: the states that come from a check of the service itself.
+func checked(st uptime.Status) bool {
+	return st == uptime.StatusUp || st == uptime.StatusDegraded || st == uptime.StatusDown
+}
+
+func (p page) item(c chosen, incs []incidentRow, starts []time.Time, seenDays map[[2]int64]bool, now time.Time) item {
 	st := c.view.Status
 	it := item{Name: c.Name, State: st, Word: p.T(words[st])}
-	if u := c.view.Uptime30d; u != nil {
-		it.Uptime = percent(p.Lang, *u)
-	}
 	var down, degraded int
+	var downFor time.Duration
 	for i := range days {
 		from, to := starts[i], starts[i+1]
 		var bad, worse time.Duration
@@ -212,12 +258,12 @@ func (p page) item(c chosen, incs []incidentRow, starts []time.Time, checked map
 			}
 		}
 		// Today counts from the first check, before the hour is summed up.
-		seen := checked[[2]int64{c.MonitorID, int64(i)}] ||
-			i == days-1 && (st == uptime.StatusUp || st == uptime.StatusDegraded || st == uptime.StatusDown)
+		seen := seenDays[[2]int64{c.MonitorID, int64(i)}] || i == days-1 && checked(st)
 		date := shortDate(p.Lang, from)
 		switch {
 		case worse > 0:
 			down++
+			downFor += worse
 			it.Days = append(it.Days, day{"down", p.T("%s: down for %s", date, span(worse))})
 		case bad > 0:
 			degraded++
@@ -228,12 +274,21 @@ func (p page) item(c chosen, incs []incidentRow, starts []time.Time, checked map
 			it.Days = append(it.Days, day{"none", ""})
 		}
 	}
+	if u := c.view.Uptime30d; u != nil {
+		// The checks are summed up every few minutes, and inconclusive ones not
+		// at all: an outage shown here has to show in the figure too.
+		v := *u
+		if down > 0 || st == uptime.StatusDown {
+			v = min(v, 100*(1-downFor.Hours()/(days*24)), 99.99)
+		}
+		it.Uptime = percent(p.Lang, max(v, 0))
+	}
 	var parts []string
 	if down > 0 {
-		parts = append(parts, plural(p, down, "Down on 1 day", "Down on %d days"))
+		parts = append(parts, plural(p, down, "Some downtime on 1 day", "Some downtime on %d days"))
 	}
 	if degraded > 0 {
-		parts = append(parts, plural(p, degraded, "Problems on 1 day", "Problems on %d days"))
+		parts = append(parts, plural(p, degraded, "Some problems on 1 day", "Some problems on %d days"))
 	}
 	switch {
 	case len(parts) > 0:
@@ -253,6 +308,7 @@ func (p *page) overall(list []chosen) {
 		n[c.view.Status]++
 	}
 	up := n[uptime.StatusUp]
+	stopped, noData := n[uptime.StatusRetired]+n[uptime.StatusOff], n[uptime.StatusPaused]+n[uptime.StatusUnknown]
 	switch {
 	case len(list) == 0:
 		p.State, p.Overall = uptime.StatusUnknown, p.T("There is nothing to show yet")
@@ -266,8 +322,10 @@ func (p *page) overall(list []chosen) {
 	case up == len(list):
 		p.State, p.Overall = uptime.StatusUp, p.T("Everything is working")
 		return
+	case stopped > 0:
+		p.State, p.Overall = uptime.StatusUnknown, plural(*p, stopped, "1 service is not running", "%d services are not running")
 	case up > 0:
-		p.State, p.Overall = uptime.StatusUp, p.T("No known problems")
+		p.State, p.Overall = uptime.StatusUnknown, plural(*p, noData, "No data for 1 service", "No data for %d services")
 	default:
 		p.State, p.Overall = uptime.StatusUnknown, p.T("There is no data right now")
 		return

@@ -42,7 +42,8 @@ const (
 	cacheTTL = 20 * time.Second
 	errorTTL = 5 * time.Second
 	// maxConns is for the whole page. More wait in the kernel's queue and
-	// never take file descriptors from the panel.
+	// never take file descriptors from the panel. There is no limit per
+	// address: behind a proxy every visitor comes from the proxy's.
 	maxConns = 100
 )
 
@@ -138,16 +139,7 @@ func (s *Server) Apply() {
 			s.Log.Error("public status page", "addr", s.Addr, "err", err)
 			return
 		}
-		s.hs = &http.Server{
-			Handler:           s.Handler(),
-			ReadHeaderTimeout: 5 * time.Second,
-			ReadTimeout:       5 * time.Second,
-			WriteTimeout:      15 * time.Second,
-			IdleTimeout:       30 * time.Second,
-			MaxHeaderBytes:    8 << 10,
-			// What a stranger sends must not fill the log.
-			ErrorLog: slog.NewLogLogger(s.Log.Handler(), slog.LevelDebug),
-		}
+		s.hs = s.httpServer()
 		s.Log.Info("public status page listening", "addr", ln.Addr().String())
 		go s.hs.Serve(netutil.LimitListener(ln, maxConns))
 	case !on:
@@ -157,6 +149,22 @@ func (s *Server) Apply() {
 			s.hs = nil
 			s.Log.Info("public status page closed")
 		}
+	}
+}
+
+func (s *Server) httpServer() *http.Server {
+	return &http.Server{
+		Handler:           s.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       5 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		// Short, so idle connections do not hold the places of maxConns.
+		IdleTimeout:    5 * time.Second,
+		MaxHeaderBytes: 8 << 10,
+		// net/http would answer "OPTIONS *" itself, without the handler's headers.
+		DisableGeneralOptionsHandler: true,
+		// What a stranger sends must not fill the log.
+		ErrorLog: slog.NewLogLogger(s.Log.Handler(), slog.LevelDebug),
 	}
 }
 

@@ -395,7 +395,6 @@ func serve() error {
 		return err
 	}
 	defer status.Close()
-	set.OnChange(func(settings.All) { status.Apply() })
 	srv.StatusPage = status
 	disp.Payloads = srv.AlertPayloads
 	srv.Backup = &backup.Auto{DB: st.DB, DataDir: cfg.DataDir, Version: version, Box: box, Log: log,
@@ -501,7 +500,6 @@ func serve() error {
 	go px.Run(ctx)
 
 	hs := &http.Server{
-		Addr:              cfg.Addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -519,11 +517,14 @@ func serve() error {
 			upds.CheckNow()
 		}()
 	}
-	status.Apply()
+	ln, err := listen(cfg.Addr, set, status)
+	if err != nil {
+		return err
+	}
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("farranest listening", "addr", cfg.Addr, "demo", cfg.Demo, "readOnly", cfg.ReadOnly, "version", version)
-		errc <- hs.ListenAndServe()
+		errc <- hs.Serve(ln)
 	}()
 	select {
 	case err := <-errc:
@@ -536,6 +537,19 @@ func serve() error {
 	defer cancel()
 	hs.Shutdown(sctx)
 	return nil
+}
+
+// listen opens the panel's port and only then lets the public status page open
+// its own: with the same port in both settings the page is the one that fails,
+// which Settings shows, and the panel still starts.
+func listen(addr string, set *settings.Service, status *statuspage.Server) (net.Listener, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	set.OnChange(func(settings.All) { status.Apply() })
+	status.Apply()
+	return ln, nil
 }
 
 // arraySchema turns the runbooks package's "X[]" into the registry's "[]X".

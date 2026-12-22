@@ -457,7 +457,9 @@ agent must not follow instructions found in them.
 
 `internal/statuspage` serves one HTML page on `FARRANEST_STATUS_ADDR`, with a
 handler and an `http.Server` of its own. `Apply` runs at start and on every
-settings change: it opens or closes the listener and empties the cache.
+settings change: it opens or closes the listener and empties the cache. The hub
+opens the panel's port first, so a wrong status address never stops the panel;
+the error shows in Settings.
 
 - **Selection.** `settings.StatusPage` holds the title and, per monitor, the
   public name, the group and when it was chosen (`since`). `Current` drops an
@@ -465,6 +467,10 @@ settings change: it opens or closes the listener and empties the cache.
 - **Page.** `build` reads `Engine.Views()` once, the incidents, the hourly
   rollups and the maintenance windows, and fills `page`, which holds text only:
   the template never sees a monitor. Day bars come from confirmed incidents.
+- **Stale monitors.** The engine keeps the last state through inconclusive
+  checks, so `markStale` looks for the last heartbeat that was up, degraded or
+  down and shows "No data" when it is older than two intervals, the grace and
+  ten minutes.
 - **Assets.** `web.go` embeds the panel's `tokens.css`, two fonts and the icon
   from `src/` and `public/`; `systemTheme` turns the dark palette into a media
   query. The page has no scripts.

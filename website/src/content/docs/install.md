@@ -123,7 +123,7 @@ To run the agent in a container instead, use the *Docker Compose* tab of *Add ma
 
 ## Put a proxy in front
 
-Serve Farranest only on your LAN or VPN. If your proxy also publishes sites to the internet, give Farranest a route that only answers private addresses, or a separate entry point that is not port-forwarded.
+Serve Farranest only on your LAN or VPN. If your proxy also publishes sites to the internet, give Farranest a route that only answers private addresses, or a separate entry point that is not port-forwarded. The [status page guide](../status-page/#let-people-reach-it) has an example of each for Caddy, Traefik and Nginx Proxy Manager.
 
 Whatever proxy you use, these things apply:
 

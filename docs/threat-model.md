@@ -211,8 +211,8 @@ without an account, so its port is treated as reachable by anyone
   the monitor existed when it was chosen. A new monitor never inherits a public
   name.
 - **Anonymous traffic**: one rendering per language every 20 s, whatever the
-  number of visitors; 100 connections, 8 KB of headers, 5 s to read and 15 s to
-  write. Failures answer a fixed 503 and are cached for 5 s. What visitors
+  number of visitors; 100 connections, 8 KB of headers, 5 s to read, 15 s to
+  write and 5 s idle. Failures answer a fixed 503 and are cached for 5 s. What visitors
   send never reaches the log at its normal level.
 - **Browser**: no scripts. CSP `default-src 'none'` with only its own style
   sheet, fonts and icon; `frame-ancestors 'none'`, `nosniff`, `no-referrer`.
@@ -688,7 +688,14 @@ with effect runs until the person presses "Confirm" (see "AI chat").
   and when maintenance is planned, and Farranest cannot know whether a public
   name gives something away. Under the panel's hostname on another port, browsers
   would send it the panel's cookie (it ignores it): the docs ask for a hostname
-  of its own.
+  of its own. One client that keeps its 100 connections busy makes the page
+  unreachable for everyone else: there is no limit per address, because behind
+  a proxy all visitors share the proxy's. The panel has its own listener and is
+  not affected; the proxy is the place for such a limit.
+- **Panel behind the same public proxy**: forwarding 443 for the status page
+  exposes every site of that proxy to whoever sends its `Host`. Farranest cannot
+  prevent it; the guide asks for a separate entry point or a rule on private
+  addresses for the panel, with an example for each proxy.
 - **Push links**: the 144-bit token in the URL is the credential. Treat it
   like a password; you can regenerate it by deleting and recreating the check.
 - **Demo mode**: it uses the known password `farranest-demo` and the known key

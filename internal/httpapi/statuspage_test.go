@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"strings"
 	"testing"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/farravid/farranest/internal/statuspage"
 )
+
+const viewerPass = "a long invented passphrase"
 
 func TestStatusPageSettings(t *testing.T) {
 	c := newServerWith(t, func(ctx context.Context, s *Server) {
@@ -42,6 +45,31 @@ func TestStatusPageSettings(t *testing.T) {
 	}
 	item := func(id any, name string) map[string]any {
 		return map[string]any{"monitorId": id, "name": name, "group": " Files "}
+	}
+
+	// What strangers read is decided by an administrator in person: no API key
+	// saves it, whatever its scopes, and neither does another user.
+	admin := c.newKey("admin", []string{"admin"}, false)
+	if code, _ := c.bearer(admin, "GET", "/api/v1/status-page", nil); code != 200 {
+		t.Fatalf("admin key GET: %d", code)
+	}
+	if code, out := c.bearer(admin, "PUT", "/api/v1/status-page", map[string]any{"title": "x"}); code != 403 {
+		t.Fatalf("admin key PUT: %d %v", code, out)
+	}
+	if resp, out := c.do("POST", "/api/v1/users", map[string]any{"username": "robin", "password": viewerPass, "role": "viewer"}, true); resp.StatusCode != 201 {
+		t.Fatalf("viewer: %d %v", resp.StatusCode, out)
+	}
+	jar, _ := cookiejar.New(nil)
+	v := &client{t: t, base: c.base, hc: &http.Client{Jar: jar}}
+	resp, m = v.do("POST", "/api/v1/auth/login", map[string]string{"username": "robin", "password": viewerPass}, false)
+	if resp.StatusCode != 200 {
+		t.Fatalf("viewer login: %d %v", resp.StatusCode, m)
+	}
+	v.csrf = m["csrf"].(string)
+	for _, method := range []string{"GET", "PUT"} {
+		if resp, out := v.do(method, "/api/v1/status-page", map[string]any{"title": "x"}, true); resp.StatusCode != 403 || out["required"] != "admin" {
+			t.Fatalf("viewer %s: %d %v", method, resp.StatusCode, out)
+		}
 	}
 
 	_, out := c.do("GET", "/api/v1/status-page", nil, false)
