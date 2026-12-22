@@ -2,6 +2,8 @@ package fleet
 
 import (
 	"context"
+	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +67,8 @@ func TestJobObservation(t *testing.T) {
 		{"failed", job(failed), time.Time{}, uptime.OutcomeFail, "job_failed", "Failed 7 h ago: exit-code: Fatal"},
 		// Ended "well" in seconds when it usually takes 40 minutes.
 		{"too short", job(short), time.Time{}, uptime.OutcomeDegraded, "job_short", "it may have backed up nothing"},
+		// A task that found nothing to do is fine.
+		{"short, not a backup", agentproto.Job{Kind: "task", Runs: short}, time.Time{}, uptime.OutcomeOK, "", "Fine"},
 		// The failure notifications never show: the copy didn't run at all.
 		{"overdue", job(gap), time.Time{}, uptime.OutcomeFail, "job_overdue", "it usually runs every 24 h"},
 		{"running", job(running), time.Time{}, uptime.OutcomeOK, "", "Running for"},
@@ -323,6 +327,96 @@ func TestJobNotOverdueBeforeItsNextRun(t *testing.T) {
 		o := JobObservation(agentproto.Job{Kind: "backup", Source: c.source, Schedule: c.schedule, Next: c.next, Runs: c.runs}, now, time.Time{})
 		if (o.Kind == "job_overdue") != c.overdue {
 			t.Errorf("%s: %s %q", name, o.Kind, o.Message)
+		}
+	}
+}
+
+// The journal of the machine only keeps a few days: what the hub saw before
+// still counts, with the hub running or after a restart.
+func TestJobRunsOutliveTheJournal(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "atlas", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "j", LastSeen: c.now()})
+	f.AttachPeer(ctx, id, nil)
+	report := func(rs ...agentproto.JobRun) {
+		f.Ingest(ctx, id, metricsAt(c.now(), 10))
+		f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli(), Jobs: []agentproto.Job{
+			{ID: "systemd:restic.service", Kind: "backup", Source: "systemd", Title: "Weekly copy", Schedule: "Sun 05:10", Runs: rs}}})
+	}
+	at := func(ago time.Duration, id, result string) agentproto.JobRun {
+		s := c.now().Add(-ago)
+		r := agentproto.JobRun{ID: id, Start: s.UnixMilli(), Result: result}
+		if result != "running" {
+			r.End = s.Add(time.Minute).UnixMilli()
+		}
+		return r
+	}
+	probe := func(f *Fleet) uptime.Observation {
+		for _, v := range f.jobMonitors(id) {
+			return f.probeJob(v.Config)
+		}
+		t.Fatal("no monitor")
+		return uptime.Observation{}
+	}
+	report(at(8*24*time.Hour, "a", "ok"), at(24*time.Hour, "b", "failed"))
+	c.add(4 * 24 * time.Hour)
+	report()
+	if o := probe(f); o.Kind != "job_failed" {
+		t.Fatalf("the failure left the journal: %s %q", o.Kind, o.Message)
+	}
+	// The same run reported again is updated, not repeated.
+	report(at(time.Hour, "c", "running"))
+	report(at(time.Hour, "c", "ok"))
+	if rs := f.ms[id].jobs[0].Runs; len(rs) != 3 || rs[2].Result != "ok" {
+		t.Fatalf("runs: %+v", rs)
+	}
+	// One cut short (the machine lost power) doesn't run forever.
+	report(at(time.Minute, "d", "running"))
+	report()
+	if o := probe(f); o.Outcome != uptime.OutcomeOK || !strings.HasPrefix(o.Message, "Fine") {
+		t.Fatalf("after a run nobody finished: %s %q", o.Outcome, o.Message)
+	}
+
+	many := make([]agentproto.JobRun, jobMemoryRuns)
+	for i := range many {
+		many[i] = at(time.Duration(len(many)-i)*time.Minute, "m"+strconv.Itoa(i), "ok")
+	}
+	report(many...)
+	g := &Fleet{DB: f.DB, Hub: f.Hub, Engine: f.Engine, Log: f.Log, ms: map[int64]*mstate{}, now: f.now}
+	if err := g.load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.loadJobs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for name, h := range map[string]*Fleet{"running": f, "restarted": g} {
+		if rs := h.ms[id].jobs[0].Runs; len(rs) != jobMemoryRuns || rs[len(rs)-1].ID != many[len(many)-1].ID {
+			t.Errorf("%s: %d runs in memory", name, len(rs))
+		}
+	}
+}
+
+func TestTaskSwitchedOffIsNotLate(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "atlas", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "j", LastSeen: c.now()})
+	f.AttachPeer(ctx, id, nil)
+	f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli(), Jobs: []agentproto.Job{
+		{ID: "task:tidy", Kind: "task", Source: "farranest", Task: "tidy", Title: "Tidy", Schedule: "*-*-* 04:00:00", Runs: dailyRuns(c.now(), 5, time.Minute)}}})
+	c.add(5 * 24 * time.Hour)
+	f.Ingest(ctx, id, metricsAt(c.now(), 10))
+	for _, on := range []bool{true, false} {
+		def, _ := json.Marshal(agentproto.TaskDef{Name: "tidy", Title: "Tidy", Kind: "task", Schedule: "*-*-* 04:00:00", Enabled: on})
+		if _, err := f.DB.Exec(`DELETE FROM tasks`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.DB.Exec(`INSERT INTO tasks(machine_id,name,def,version,updated_by,updated_at) VALUES(?,?,?,1,'t',0)`, id, "tidy", string(def)); err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range f.jobMonitors(id) {
+			if o := f.probeJob(v.Config); (o.Kind == "job_overdue") != on {
+				t.Errorf("enabled %v: %s %q", on, o.Kind, o.Message)
+			}
 		}
 	}
 }

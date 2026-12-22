@@ -26,7 +26,8 @@ const (
 	jobForget = 30 * 24 * time.Hour  // a job not reported this long was removed
 	// jobMemory is what stays in memory for the monitors and the overview; the
 	// rest is read from the database when asked.
-	jobMemory = 90 * 24 * time.Hour
+	jobMemory     = 90 * 24 * time.Hour
+	jobMemoryRuns = 400 // per job, as many as an agent sends
 	// A run that ends this much faster than usual probably did nothing.
 	jobShortRatio = 0.1
 	jobShortMin   = 5 * time.Minute // only for jobs that usually take longer
@@ -134,6 +135,9 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		}
 		for _, s := range states {
 			s.gen = m.jobsGen
+			if old := byID[s.ID]; old != nil {
+				s.Runs = recentRuns(mergeRuns(old.Runs, s.Runs), now)
+			}
 			byID[s.ID] = s // a job missing from this report stays, gone, until pruneJobs forgets it
 		}
 		m.jobs = m.jobs[:0]
@@ -164,9 +168,30 @@ func sortJobs(js []*jobState) {
 	})
 }
 
+// mergeRuns adds the reported runs to the known ones. A journal kept for a few
+// days forgets runs the hub has seen: without them a weekly copy that failed
+// would look like one that never ran. A known run still marked as running and
+// no longer reported is dropped, because nothing will tell how it ended.
+func mergeRuns(known, reported []agentproto.JobRun) []agentproto.JobRun {
+	in := make(map[string]bool, len(reported))
+	for _, r := range reported {
+		in[r.ID] = true
+	}
+	out := make([]agentproto.JobRun, 0, len(known)+len(reported))
+	for _, r := range known {
+		if !in[r.ID] && r.Result != "running" {
+			out = append(out, r)
+		}
+	}
+	out = append(out, reported...)
+	sortRuns(out)
+	return out
+}
+
 func recentRuns(rs []agentproto.JobRun, now time.Time) []agentproto.JobRun {
 	from := now.Add(-jobMemory).UnixMilli()
 	i := sort.Search(len(rs), func(i int) bool { return rs[i].Start >= from })
+	i = max(i, len(rs)-jobMemoryRuns)
 	return append([]agentproto.JobRun(nil), rs[i:]...)
 }
 
@@ -258,6 +283,9 @@ func (f *Fleet) probeJob(cfg uptime.Config) uptime.Observation {
 	case job == nil:
 		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The agent is not reporting this job right now"}
 	}
+	if job.Task != "" && f.taskOff(cfg.MachineID, job.Task) {
+		job.Schedule = "manual" // its timer is off: it can't be late
+	}
 	o := JobObservation(*job, now, upSince)
 	if job.Kind == "update" {
 		var last *agentproto.JobRun
@@ -267,6 +295,11 @@ func (f *Fleet) probeJob(cfg uptime.Config) uptime.Observation {
 		o = f.reviewObservation(o, dbID, last, job.Next)
 	}
 	return o
+}
+
+func (f *Fleet) taskOff(machine int64, name string) bool {
+	rows, err := f.taskRows(context.Background(), "WHERE machine_id=? AND name=?", machine, name)
+	return err == nil && len(rows) == 1 && !rows[0].def.Enabled
 }
 
 // eventJob: EventSchedule, plus a .path written by hand with other
@@ -393,8 +426,9 @@ func usualDuration(runs []agentproto.JobRun) time.Duration {
 //   - no run started within its usual period plus a grace → down (a copy that
 //     doesn't run is the failure notifications never show); the hours the
 //     machine was off or not reporting, up to upSince, don't count;
-//   - it ended with warnings, ended far faster than usual (it probably did
-//     nothing) or has been running far longer than usual → degraded.
+//   - it ended with warnings, has been running far longer than usual or, for a
+//     backup, ended far faster than usual (it probably copied nothing; any
+//     other job may just have had nothing to do) → degraded.
 func JobObservation(j agentproto.Job, now, upSince time.Time) uptime.Observation {
 	o := uptime.Observation{At: now, Outcome: uptime.OutcomeOK}
 	runs := j.Runs
@@ -465,7 +499,7 @@ func JobObservation(j agentproto.Job, now, upSince time.Time) uptime.Observation
 		o.Outcome, o.Kind = uptime.OutcomeDegraded, "job_warning"
 		o.Message = fmt.Sprintf("Finished with warnings %s ago: %s", ago(last.Start), runMessage(last))
 	default:
-		if usual >= jobShortMin && last.End > last.Start && float64(took) < jobShortRatio*float64(usual) {
+		if j.Kind == "backup" && usual >= jobShortMin && last.End > last.Start && float64(took) < jobShortRatio*float64(usual) {
 			o.Outcome, o.Kind = uptime.OutcomeDegraded, "job_short"
 			o.Message = fmt.Sprintf("Finished well %s ago, but in %s when it usually takes %s: it may have backed up nothing", ago(last.Start), uptime.HumanDuration(took), uptime.HumanDuration(usual))
 			return o
@@ -848,6 +882,9 @@ func (f *Fleet) loadJobs(ctx context.Context) error {
 		if s := byID[id]; s != nil {
 			s.Runs = append(s.Runs, r)
 		}
+	}
+	for _, s := range byID {
+		s.Runs = recentRuns(s.Runs, f.clock())
 	}
 	for _, m := range f.ms {
 		sortJobs(m.jobs)
