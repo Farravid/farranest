@@ -108,6 +108,17 @@ func (f *fakeRun) run(ctx context.Context, r resticRun) (bool, error) {
 	return true, nil
 }
 
+// systemd replaces ${NAME} in a unit's command line.
+func TestUnitArgvKeepsDollars(t *testing.T) {
+	r := resticRun{Argv: []string{"/bin/x", "/srv/${HOME}/a$b"}}
+	if got := strings.Join(unitArgv(r), " "); got != "/bin/x /srv/$${HOME}/a$$b" {
+		t.Errorf("argv %s", got)
+	}
+	if r.Argv[1] != "/srv/${HOME}/a$b" {
+		t.Error("the caller's arguments changed")
+	}
+}
+
 func TestResticCommands(t *testing.T) {
 	cfg := &Config{}
 	cfg.Tasks.Enabled = true

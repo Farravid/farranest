@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
@@ -78,6 +80,9 @@ func sum(b []byte) string {
 
 // resolve returns the real path of p when p (after following symlinks) is
 // inside one of the roots. dir: p must be a folder, else a regular file.
+// Links that stay inside the roots are fine (a compose.yml kept elsewhere and
+// linked, a folder linked to another disk listed as a root). What a path
+// outside them is, or whether it exists at all, is never told.
 func (c *Compose) resolve(p string, dir bool) (string, error) {
 	if len(c.Roots) == 0 {
 		return "", errComposeOff
@@ -85,43 +90,94 @@ func (c *Compose) resolve(p string, dir bool) (string, error) {
 	if !filepath.IsAbs(p) || filepath.Clean(p) != p {
 		return "", fmt.Errorf("invalid path: %q", p)
 	}
+	outside := fmt.Errorf("%s is outside compose.roots", p)
 	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		// Path is as far as the links led: the hub hears why it failed (it
+		// tells a missing file by it) only when that is inside a root.
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			if _, _, ok := c.rootOf(pe.Path); ok {
+				return "", err
+			}
+		}
+		return "", outside
+	}
+	_, rel, ok := c.rootOf(real)
+	if !ok || rel == "." && !dir {
+		return "", outside
+	}
+	st, err := os.Lstat(real)
 	if err != nil {
 		return "", err
 	}
-	inside := false
+	if dir {
+		if !st.IsDir() {
+			return "", fmt.Errorf("%s is not a directory", p)
+		}
+		return real, nil
+	}
+	return real, checkComposeFile(real, p, st)
+}
+
+// checkComposeFile: name is how the errors call it.
+func checkComposeFile(real, name string, st fs.FileInfo) error {
+	switch {
+	case !st.Mode().IsRegular():
+		return fmt.Errorf("%s is not a regular file", name)
+	case !composeName.MatchString(filepath.Base(real)):
+		return fmt.Errorf("%s is not a compose file or a .env", name)
+	case st.Size() > maxComposeFile:
+		return fmt.Errorf("%s is too large", name)
+	}
+	return nil
+}
+
+// rootOf returns the root that holds p, as a real path, and p relative to it.
+func (c *Compose) rootOf(p string) (root, rel string, ok bool) {
 	for _, r := range c.Roots {
 		rr, err := filepath.EvalSymlinks(r)
 		if err != nil {
-			continue
+			rr = r // missing: nothing can be opened there, but p is inside it
 		}
-		if rel, err := filepath.Rel(rr, real); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") && (rel != "." || dir) {
-			inside = true
-			break
+		if rel, err := filepath.Rel(rr, p); err == nil && filepath.IsLocal(rel) {
+			return rr, rel, true
 		}
 	}
-	if !inside {
-		return "", fmt.Errorf("%s is outside compose.roots", p)
+	return "", "", false
+}
+
+// open opens a path resolve returned. The apps' containers write in the roots
+// and may swap a file or a folder for a link after resolve looked at it:
+// os.Root never leaves the root, and what was opened must be the regular file
+// at that path, not one a link anywhere in it leads to.
+func (c *Compose) open(real string, flag int) (*os.File, error) {
+	dir, rel, ok := c.rootOf(real)
+	if !ok {
+		return nil, fmt.Errorf("%s is outside compose.roots", real)
 	}
-	st, err := os.Stat(real)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if dir != st.IsDir() || !dir && !st.Mode().IsRegular() {
-		return "", func() error {
-			if dir {
-				return fmt.Errorf("%s is not a directory", p)
-			}
-			return fmt.Errorf("%s is not a regular file", p)
-		}()
+	defer root.Close()
+	// O_NONBLOCK: a FIFO put in its place must not hang the agent.
+	f, err := root.OpenFile(rel, flag|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", real, err)
 	}
-	if !dir && !composeName.MatchString(filepath.Base(real)) {
-		return "", fmt.Errorf("%s is not a compose file or a .env", p)
+	st, err := f.Stat()
+	if err == nil {
+		err = checkComposeFile(real, real, st)
 	}
-	if !dir && st.Size() > maxComposeFile {
-		return "", fmt.Errorf("%s is too large", p)
+	if err == nil && !openedAt(f, real) {
+		err = fmt.Errorf("%s is not a regular file", real)
 	}
-	return real, nil
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
 }
 
 func (c *Compose) Read(p string) (agentproto.ComposeFile, error) {
@@ -129,15 +185,15 @@ func (c *Compose) Read(p string) (agentproto.ComposeFile, error) {
 	if err != nil {
 		return agentproto.ComposeFile{}, err
 	}
-	b, err := readLimited(real)
+	b, err := c.readReal(real)
 	if err != nil {
 		return agentproto.ComposeFile{}, err
 	}
 	return agentproto.ComposeFile{Path: p, Content: b, SHA: sum(b)}, nil
 }
 
-func readLimited(p string) ([]byte, error) {
-	f, err := os.Open(p)
+func (c *Compose) readReal(real string) ([]byte, error) {
+	f, err := c.open(real, os.O_RDONLY)
 	if err != nil {
 		return nil, err
 	}
@@ -149,9 +205,13 @@ func readLimited(p string) ([]byte, error) {
 var composeWrite = writeInPlace
 
 // writeInPlace keeps the file's owner, mode and ACLs: only its bytes change.
-func writeInPlace(p string, b []byte) error {
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_TRUNC, 0)
+func writeInPlace(c *Compose, real string, b []byte) error {
+	f, err := c.open(real, os.O_WRONLY)
 	if err != nil {
+		return err
+	}
+	if err := f.Truncate(0); err != nil {
+		f.Close()
 		return err
 	}
 	if _, err := f.Write(b); err != nil {
@@ -206,7 +266,7 @@ func (c *Compose) Write(args agentproto.ComposeWriteArgs) (map[string]string, er
 		if err != nil {
 			return nil, err
 		}
-		old, err := readLimited(real)
+		old, err := c.readReal(real)
 		if err != nil {
 			return nil, err
 		}
@@ -240,10 +300,10 @@ func (c *Compose) Write(args agentproto.ComposeWriteArgs) (map[string]string, er
 		return nil, err
 	}
 	for i, t := range list {
-		if err := put(dir, i, t.real, t.new, false); err != nil {
+		if err := c.put(dir, i, t.real, t.new, false); err != nil {
 			undone := true
 			for j, u := range list[:i+1] {
-				undone = put(dir, j, u.real, u.old, true) == nil && undone
+				undone = c.put(dir, j, u.real, u.old, true) == nil && undone
 			}
 			if !undone {
 				// The saved copy is the only one left: it stays for Restore.
@@ -262,12 +322,12 @@ func (c *Compose) Write(args agentproto.ComposeWriteArgs) (map[string]string, er
 // deleted its last lines.
 // undo: putting back old contents, which must happen even without a mark
 // (at worst, a later cut-short file is refused instead of restored).
-func put(dir string, i int, real string, b []byte, undo bool) error {
+func (c *Compose) put(dir string, i int, real string, b []byte, undo bool) error {
 	mark := filepath.Join(dir, strconv.Itoa(i)+".writing")
 	if err := os.WriteFile(mark, nil, 0o600); err != nil && !undo {
 		return err
 	}
-	if err := composeWrite(real, b); err != nil {
+	if err := composeWrite(c, real, b); err != nil {
 		return err
 	}
 	os.Remove(mark) // a mark left behind only lets Restore put back a prefix of what Farranest wrote
@@ -297,7 +357,7 @@ func (c *Compose) Restore(args agentproto.ComposeRestoreArgs) error {
 		if err != nil {
 			return err
 		}
-		cur, err := readLimited(s.Real)
+		cur, err := c.readReal(s.Real)
 		if err != nil {
 			return err
 		}
@@ -309,7 +369,7 @@ func (c *Compose) Restore(args agentproto.ComposeRestoreArgs) error {
 		olds = append(olds, old)
 	}
 	for i, s := range saved {
-		if err := put(dir, i, s.Real, olds[i], true); err != nil {
+		if err := c.put(dir, i, s.Real, olds[i], true); err != nil {
 			return fmt.Errorf("could not restore %s: %w", s.Path, err)
 		}
 	}

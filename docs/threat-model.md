@@ -290,7 +290,8 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   hub is root on that machine**: `tasks.apply` writes bash scripts that
   systemd runs as root, `jobs.run` starts them, and `compose.snapshot*` and
   `restic.*` run as root through one-off systemd units (the snapshot ones as
-  `/bin/sh -c` with a fixed script and the paths as arguments). The closed
+  `farranest-agent app-data` with the paths as arguments, which never follows a
+  link that a container puts inside its data). The closed
   list then limits which messages exist, not what the scripts in them do.
 - **Composes of third-party apps (phase 5)**: only in the folders of
   `compose.roots` in `agent.yml` (empty by default: rejected). Inside

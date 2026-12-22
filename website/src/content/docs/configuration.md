@@ -104,7 +104,7 @@ Each machine's owner decides it; Farranest cannot change it. The full example is
 | `jobs.ignore` | `[]` | Services never reported. |
 | `jobs.runnable` | `[]` | Closed list of services Farranest may start with **Run now**. |
 | `tasks.enabled` | `false` | Lets Farranest create, change and delete its scheduled tasks and restic plans here. They run as root, so the hub is root on this machine; the polkit rule then also lets the agent start and stop any unit, and `units.restartable` and `jobs.runnable` no longer limit it. Set by `install.sh --tasks`. |
-| `compose.roots` | `[]` | Folders whose compose files and `.env` Farranest may edit to update third-party apps, and where it may run `docker compose pull` and `up` for one service. Empty: refused. The agent then needs the `docker` group, which is equivalent to root on that machine. |
+| `compose.roots` | `[]` | Folders whose compose files and `.env` Farranest may edit to update third-party apps, and where it may run `docker compose pull` and `up` for one service. A compose file may be a symbolic link if its target is also inside one of these folders. Empty: refused. The agent then needs the `docker` group, which is equivalent to root on that machine. |
 | `compose.docker` | `docker` | The `docker` CLI with the compose plugin. |
 
 After changing `units.restartable` or `jobs.runnable`, regenerate the polkit rule. The agent and polkit check the same list:

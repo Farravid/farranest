@@ -18,7 +18,7 @@ import (
 
 // Copies of an app's data before an update (compose.snapshot): the folders
 // the updated service and the services it depends on mount inside
-// compose.roots, and their named volumes, copied as root with cp -a while
+// compose.roots, and their named volumes, copied as root (AppData) while
 // those containers are stopped, so a database is copied at rest. A container
 // others use as their network (gluetun) is left running: stopping it cuts
 // every container that uses its network, in or out of the copy. Media mounted from elsewhere is left out.
@@ -38,30 +38,13 @@ var (
 	volumeData     = regexp.MustCompile(`^/var/lib/docker/volumes/[A-Za-z0-9][A-Za-z0-9_.-]*/_data$`)
 )
 
-// The scripts run as root with the paths as arguments, never inside the text.
-const (
-	copyScript = `set -e
-d=$1; shift
-mkdir -p "$d"
-for s do
-  mkdir -p "$d$(dirname "$s")"
-  cp -a -- "$s" "$d$s"
-done`
-	restoreScript = `set -e
-d=$1; shift
-for s do
-  [ -e "$d$s" ] || [ -L "$d$s" ] || { echo "$s is missing from the copy" >&2; exit 1; }
-done
-for s do
-  rm -rf -- "$s"
-  cp -a -- "$d$s" "$s"
-done`
-)
-
 type snapManifest struct {
 	Project string   `json:"project"`
 	Paths   []string `json:"paths"`
 	Bytes   int64    `json:"bytes"`
+	// Parents: the real folder that held each path when it was copied. Absent
+	// in copies made by an older agent.
+	Parents []string `json:"parents,omitempty"`
 }
 
 type mount struct{ Type, Source string }
@@ -121,14 +104,23 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 	if free, err := c.Free(dir); err == nil && free < total+total/10+5<<30 {
 		return none, fmt.Errorf("not enough room to copy %s (%s free)", gib(total), gib(free))
 	}
-	man, _ := json.Marshal(snapManifest{Project: a.Project, Paths: paths, Bytes: total})
-	if err := os.WriteFile(filepath.Join(dir, a.ID+".json"), man, 0o600); err != nil {
+	man := snapManifest{Project: a.Project, Paths: paths, Bytes: total}
+	if err := c.saveManifest(a.ID, man); err != nil {
 		return none, err
 	}
 	up := liveIDs(cs, "")
 	err = c.stop(ctx, up)
 	if err == nil {
-		err = c.root(ctx, a.ID, "copy", copyScript, paths)
+		err = c.root(ctx, a.ID, "copy", paths)
+	}
+	if err == nil {
+		var out []byte
+		if out, err = os.ReadFile(filepath.Join(dir, a.ID+".out")); err == nil {
+			err = json.Unmarshal(out, &man.Parents)
+		}
+		if err == nil {
+			err = c.saveManifest(a.ID, man)
+		}
 	}
 	// Whatever happened, what was running runs again, even if the hub went away.
 	if serr := c.start(context.WithoutCancel(ctx), up); err == nil && serr != nil {
@@ -139,6 +131,36 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 		return none, err
 	}
 	return agentproto.ComposeSnapshot{Paths: paths, Bytes: total}, nil
+}
+
+func (c *Compose) saveManifest(id string, m snapManifest) error {
+	b, _ := json.Marshal(m)
+	return os.WriteFile(filepath.Join(c.snapDir(), id+".json"), b, 0o600)
+}
+
+// restoreArgs pairs each path with the real folder that must hold it. A copy
+// of an older agent doesn't say which one it was: the folder has to be inside
+// a root now. No container can replace the one that holds a volume.
+func (c *Compose) restoreArgs(m snapManifest) ([]string, error) {
+	var args []string
+	for i, p := range m.Paths {
+		parent := ""
+		switch {
+		case len(m.Parents) == len(m.Paths):
+			parent = m.Parents[i]
+		case !volumeData.MatchString(p):
+			real, err := filepath.EvalSymlinks(filepath.Dir(p))
+			if err != nil {
+				return nil, err
+			}
+			if _, _, ok := c.rootOf(real); !ok {
+				return nil, fmt.Errorf("%s is outside compose.roots", p)
+			}
+			parent = real
+		}
+		args = append(args, parent, p)
+	}
+	return args, nil
 }
 
 // RestoreSnapshot stops what Snapshot stopped, puts the copy back over its
@@ -161,6 +183,10 @@ func (c *Compose) RestoreSnapshot(ctx context.Context, a agentproto.ComposeSnaps
 	if json.Unmarshal(b, &man) != nil || man.Project != a.Project || len(man.Paths) == 0 {
 		return fmt.Errorf("copy %s is not from %s", a.ID, a.Project)
 	}
+	args, err := c.restoreArgs(man)
+	if err != nil {
+		return err
+	}
 	cs, err := c.projectContainers(ctx, a.Project)
 	if err != nil {
 		return err
@@ -169,7 +195,7 @@ func (c *Compose) RestoreSnapshot(ctx context.Context, a agentproto.ComposeSnaps
 	if err := c.stop(ctx, liveIDs(cs, "")); err != nil {
 		return err
 	}
-	if err := c.root(ctx, a.ID, "restore", restoreScript, man.Paths); err != nil {
+	if err := c.root(ctx, a.ID, "restore", args); err != nil {
 		return err
 	}
 	return c.start(ctx, liveIDs(cs, a.Service))
@@ -406,11 +432,15 @@ func (c *Compose) start(ctx context.Context, ids []string) error {
 	return nil
 }
 
-// root runs script as root with the copy's folder and paths as arguments.
-func (c *Compose) root(ctx context.Context, id, kind, script string, paths []string) error {
+// root runs AppData as root with the copy's folder and args.
+func (c *Compose) root(ctx context.Context, id, kind string, args []string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
 	dir := c.snapDir()
 	errFile := filepath.Join(dir, id+".err")
-	argv := append([]string{"/bin/sh", "-c", script, "farranest-" + kind, filepath.Join(dir, id)}, paths...)
+	argv := append([]string{self, "app-data", kind, filepath.Join(dir, id)}, args...)
 	ok, err := c.Root(ctx, resticRun{Kind: kind, Argv: argv, Timeout: snapshotTimeout, Out: filepath.Join(dir, id+".out"), Err: errFile})
 	if err != nil {
 		return err
