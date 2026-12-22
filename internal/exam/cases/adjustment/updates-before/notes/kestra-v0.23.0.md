@@ -361,7 +361,7 @@ The metric scheduler.execution.running.duration has been renamed to scheduler.ex
 - 2a9a926 the code is now in ui-libs delete the duplicate yaml-utils test (#8799), closes #8799
 - 21dc831 attempt to fix flaky tests (#8537), closes #8537
 - eb15099 remove console.log drop
-- fc8732f use a contributor from Jakarata annotations
+- fc8732f use @Nullable from Jakarata annotations
 - 9d43795 add a rule to prevent angle brackets cast in TS
 - d68ffa3 disable tests that are too flaky
 - ea7c709 upgrade to version 'v0.23.0-SNAPSHOT'

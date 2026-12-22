@@ -39,10 +39,9 @@ type beforeCase struct {
 		Tag   string `yaml:"tag"`
 		Notes string `yaml:"notes"`
 	} `yaml:"majors"`
-	Service string   `yaml:"service"`
-	Compose string   `yaml:"compose"`
-	Env     string   `yaml:"env"`
-	Logs    []string `yaml:"logs"`
+	Service string `yaml:"service"`
+	Compose string `yaml:"compose"`
+	Env     string `yaml:"env"`
 }
 
 // examHost is the registry, the release notes, the host and Farranest's own
@@ -104,13 +103,7 @@ func (h *examHost) ReadFile(_ context.Context, _ int64, p string) (*upd.RepoFile
 
 func (h *examHost) Targets(context.Context) ([]Target, error) { return nil, nil }
 
-func (h *examHost) Logs(context.Context, string, int) ([]LogLine, error) {
-	var out []LogLine
-	for _, l := range h.c.Logs {
-		out = append(out, LogLine{Line: l})
-	}
-	return out, nil
-}
+func (h *examHost) Logs(context.Context, string, int) ([]LogLine, error) { return nil, nil }
 
 // Do answers the reads of the agent's tools.
 func (h *examHost) Do(_ context.Context, _ caller.Caller, method, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
@@ -129,13 +122,7 @@ func (h *examHost) Do(_ context.Context, _ caller.Caller, method, path string, _
 	case path == "/api/v1/containers":
 		v = h.containers()
 	case strings.HasPrefix(path, "/api/v1/containers/") && strings.HasSuffix(path, "/logs"):
-		lines := []any{}
-		if strings.Contains(path, h.it.ContainerID) {
-			for _, l := range h.c.Logs {
-				lines = append(lines, map[string]any{"line": l})
-			}
-		}
-		v = map[string]any{"container": h.c.Name, "lines": lines}
+		v = map[string]any{"container": h.c.Name, "lines": []any{}}
 	case path == "/api/v1/homelab/changes":
 		v = []any{}
 	default:

@@ -81,7 +81,10 @@ func TestRunFailures(t *testing.T) {
 		{name: "402", answer: status(402)},
 		{name: "403", answer: status(403)},
 		{name: "429", answer: status(429)},
+		{name: "502", answer: status(502)},
 		{name: "503", answer: status(503)},
+		{name: "504", answer: status(504)},
+		{name: "529", answer: status(529)},
 		{name: "refused connection", answer: status(500), gone: true},
 		{name: "gone while answering", answer: silent, dies: true},
 		{name: "500", answer: status(500), want: "server error"},
@@ -122,6 +125,27 @@ func TestRunFailures(t *testing.T) {
 	m := &Model{conn: llm.Conn{Provider: llm.OpenAI}}
 	if why := m.why(&asked{err: context.DeadlineExceeded}); why != "" {
 		t.Errorf("never connected: %q", why)
+	}
+}
+
+// Production goes on without the assessment: its failure doesn't take the
+// answer that came after it.
+func TestRunKeepsTheAnswerWithoutAssessment(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/models" {
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(b), `"first"`) {
+			http.Error(w, "no", http.StatusInternalServerError)
+			return
+		}
+		say(w, "proceed")
+	}))
+	defer srv.Close()
+	ok, rs, out := runExam(t, srv.URL, t.TempDir(), "a-003")
+	if !ok || len(rs) != 1 || rs[0].Got != "proceed" || rs[0].Failure != "" {
+		t.Fatalf("passed %v, wrote %+v\n%s", ok, rs, out)
 	}
 }
 

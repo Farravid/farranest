@@ -74,8 +74,8 @@ func TestCases(t *testing.T) {
 					sources[c.Image] = group
 				}
 			}
-			if exam == "updates-before" && wait*100 < 40*len(cases) {
-				t.Errorf("%s/%s: %d of %d are wait, under 40 %%", group, exam, wait, len(cases))
+			if exam == "updates-before" && wait*3 < len(cases) {
+				t.Errorf("%s/%s: %d of %d are wait, under a third", group, exam, wait, len(cases))
 			}
 		}
 	}

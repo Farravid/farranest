@@ -282,7 +282,7 @@ func newModel(t *testing.T, c llm.Conn) *Model {
 
 // refused: the server's answer is about the account or its load, not about
 // the question.
-var refused = regexp.MustCompile(`HTTP (401|402|403|429|503)\b`)
+var refused = regexp.MustCompile(`HTTP (401|402|403|429|502|503|504|529)\b`)
 
 // failure names why there is no valid answer ("" when got is one). An
 // attempt the connection spoilt says nothing about the model: it doesn't count.
@@ -415,7 +415,11 @@ func Run[T any, P Subject[T]](t *testing.T, e Exam, ask func(t *testing.T, m *Mo
 					mu.Unlock()
 					return
 				}
-				res.Got, res.Failure = "", "server error"
+				// Without the assessment production still asks: if that got
+				// an answer, it is the result.
+				if res.Got == "" {
+					res.Failure = "server error"
+				}
 			}
 			mu.Lock()
 			defer mu.Unlock()

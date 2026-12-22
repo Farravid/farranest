@@ -143,7 +143,7 @@ After three release candidates, we are pleased to announce the official release 
 * Refactor: Better no such name in https://github.com/infiniflow/ragflow/pull/21925
 * Fix: Adjust layout of DatasetFilter component to conditionally render FilterPopover and SearchInput in https://github.com/infiniflow/ragflow/pull/21924
 * Fix: Agent – ​​Incomplete display of blueprint examples when creating a wiki template in Compiler in https://github.com/infiniflow/ragflow/pull/21919
-* fix(agent): populate structured output and resolve deferred a contributor in https://github.com/infiniflow/ragflow/pull/20679
+* fix(agent): populate structured output and resolve deferred @structured in https://github.com/infiniflow/ragflow/pull/20679
 * feat(gpustack): rework provider setup and fix driver issues in https://github.com/infiniflow/ragflow/pull/21903
 * fix(agent): runtime fixes for tool naming, legacy sessions, tenant scoping and MCP SSRF in https://github.com/infiniflow/ragflow/pull/20558
 * fix(ingestion): pass the MinerU timeout to the MonkeyOCR file_parse upload in https://github.com/infiniflow/ragflow/pull/21930
