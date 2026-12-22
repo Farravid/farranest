@@ -22,6 +22,7 @@ import (
 
 var (
 	ErrNotFound       = errors.New("not_found")
+	ErrMachineChanged = errors.New("machine_changed")
 	ErrNotRestartable = errors.New("not_restartable")
 	ErrBadAction      = errors.New("bad_action")
 	ErrNotConnected   = errors.New("not_connected")
@@ -120,7 +121,7 @@ func (f *Fleet) ensureLocal(ctx context.Context) {
 
 // SetContainers stores a container snapshot and incorporates new containers.
 func (f *Fleet) SetContainers(ctx context.Context, id int64, list []agentproto.Container) {
-	list = capped(list)
+	list = capped(list, maxReported)
 	f.mu.Lock()
 	m := f.ms[id]
 	if m == nil {
@@ -138,7 +139,7 @@ func (f *Fleet) SetContainers(ctx context.Context, id int64, list []agentproto.C
 }
 
 func (f *Fleet) SetUnits(ctx context.Context, id int64, list []agentproto.Unit) {
-	list = capped(list)
+	list = capped(list, maxReported)
 	f.mu.Lock()
 	m := f.ms[id]
 	if m == nil {

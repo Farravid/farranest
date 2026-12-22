@@ -83,11 +83,12 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 }
 
 // upstreamMachine is the monitor of the machine with an agent a route sends
-// to by IP (llm → 192.168.1.30:8000, orion), or 0.
-func (s *Server) upstreamMachine(ctx context.Context, upstream string) int64 {
+// to by IP (llm → 192.168.1.30:8000, orion), or 0. disputed: two machines
+// report that address now.
+func (s *Server) upstreamMachine(ctx context.Context, upstream string) (monitor int64, disputed bool) {
 	u, err := url.Parse(discovery.UpstreamURL(upstream))
 	if err != nil || u.Hostname() == "" || s.Fleet == nil {
-		return 0
+		return 0, false
 	}
 	return s.Fleet.MachineMonitorAt(ctx, u.Hostname())
 }
@@ -96,9 +97,11 @@ func (s *Server) upstreamMachine(ctx context.Context, upstream string) int64 {
 // behind it, for those made before monitorsForDiscovered did it: switched off
 // on purpose, its services are off, not down. Checks a person created,
 // edited or gave a parent, or the configuration file manages, are left alone.
+// When two machines dispute the address, the checks stop depending on either:
+// switching one off must not silence what is behind the other.
 func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
-	mid := s.upstreamMachine(ctx, rt.Upstream)
-	if mid == 0 {
+	mid, disputed := s.upstreamMachine(ctx, rt.Upstream)
+	if mid == 0 && !disputed {
 		return
 	}
 	var sid int64
@@ -106,14 +109,28 @@ func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
 		return
 	}
 	machine, _ := s.Engine.View(mid)
+	var parents []int64
+	if mid != 0 {
+		parents = []int64{mid}
+	}
 	for _, v := range s.Engine.Views() {
-		if v.Type != "http" || v.ServiceID == nil || *v.ServiceID != sid || v.ArchivedAt != nil || v.ConfigKey != "" || len(v.ParentIDs) > 0 || s.editedByPerson(ctx, v.ID) {
+		if v.Type != "http" || v.ServiceID == nil || *v.ServiceID != sid || v.ArchivedAt != nil || v.ConfigKey != "" || (len(v.ParentIDs) > 0) == (mid != 0) || s.editedByPerson(ctx, v.ID) {
 			continue
 		}
+		if disputed {
+			if p, ok := s.Engine.View(v.ParentIDs[0]); !ok || len(v.ParentIDs) > 1 || p.Type != "machine" {
+				continue
+			}
+		}
 		cfg := v.Config
-		cfg.ParentIDs = []int64{mid}
+		cfg.ParentIDs = parents
 		if _, err := s.Engine.Update(ctx, cfg); err != nil {
 			s.Log.Warn("depending on the machine", "name", v.Name, "err", err)
+			continue
+		}
+		if disputed {
+			s.Audit.Record(ctx, "system", "monitor.update", fmt.Sprintf("monitor:%d", v.ID),
+				fmt.Sprintf("“%s” no longer depends on a machine: two of them report the address its route leads to", v.Name), nil)
 			continue
 		}
 		s.Audit.Record(ctx, "system", "monitor.update", fmt.Sprintf("monitor:%d", v.ID),

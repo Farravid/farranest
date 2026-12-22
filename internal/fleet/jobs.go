@@ -164,6 +164,9 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		m.jobsGen++
 		byID := map[string]*jobState{}
 		for _, j := range m.jobs {
+			if cut(r.Jobs) && j.gen == m.jobsGen-1 {
+				j.gen = m.jobsGen // it may be past the cut, not gone
+			}
 			byID[j.ID] = j
 		}
 		for _, s := range states {

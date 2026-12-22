@@ -274,6 +274,9 @@ func (f *Fleet) probeRemoteContainer(cfg uptime.Config) uptime.Observation {
 		// An empty list is more likely Docker unreachable on the agent than every container removed.
 		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The machine reports no containers"}
 	}
+	if ct == nil && listed >= maxReported {
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The machine reports more containers than Farranest keeps and this one is not among them"}
+	}
 	if ct == nil {
 		return uptime.ContainerGone(now, "on the machine")
 	}

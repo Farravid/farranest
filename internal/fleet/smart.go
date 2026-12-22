@@ -69,18 +69,21 @@ func (f *Fleet) IngestSmart(ctx context.Context, id int64, r agentproto.SmartRep
 		byID[d.ID] = i
 	}
 	var disks []agentproto.SmartDisk
+	recent := map[string]bool{}
 	for _, d := range r.Disks {
 		if d.ID == "" {
 			continue
 		}
-		if _, ok := byID[d.ID]; !ok && len(m.smart) >= maxReported {
+		if _, ok := byID[d.ID]; !ok && len(m.smart) >= maxDisks {
 			continue
 		}
 		disks = append(disks, d)
 		if i, ok := byID[d.ID]; ok {
 			if m.smart[i].updated.After(at) {
+				recent[d.ID] = true
 				continue // an older reading sent again after a reconnect
 			}
+			recent[d.ID] = at.Sub(m.smart[i].updated) < smartGap
 			m.smart[i] = smartDisk{d, at}
 		} else {
 			byID[d.ID] = len(m.smart)
@@ -101,6 +104,9 @@ func (f *Fleet) IngestSmart(ctx context.Context, id int64, r agentproto.SmartRep
 		tx.ExecContext(ctx, `INSERT INTO smart_disks(machine_id,disk_id,data,updated_at) VALUES(?,?,?,?)
 			ON CONFLICT(machine_id,disk_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at WHERE excluded.updated_at>=updated_at`,
 			id, d.ID, string(b), at.UnixMilli())
+		if recent[d.ID] {
+			continue
+		}
 		tx.ExecContext(ctx, `INSERT INTO smart_history(machine_id,disk_id,t,temp,counters) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING`,
 			id, d.ID, at.UnixMilli(), d.TempC, string(c))
 	}

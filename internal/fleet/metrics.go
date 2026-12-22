@@ -95,7 +95,7 @@ const keepSamples = 2 * time.Hour
 // Ingest records one metrics report from machine id.
 func (f *Fleet) Ingest(ctx context.Context, id int64, m agentproto.Metrics) {
 	now := f.clock()
-	m.Disks, m.GPUs = capped(m.Disks), capped(m.GPUs)
+	m.Disks, m.GPUs = capped(m.Disks, maxDisks), capped(m.GPUs, maxGPUs)
 	if m.At == 0 {
 		m.At = now.UnixMilli()
 	}
@@ -115,6 +115,12 @@ func (f *Fleet) Ingest(ctx context.Context, id int64, m agentproto.Metrics) {
 	cut := 0
 	for cut < len(ms.samples) && t.Sub(ms.samples[cut].t) > keepSamples {
 		cut++
+	}
+	held := 0
+	for i := len(ms.samples) - 1; i >= cut; i-- {
+		if held += len(ms.samples[i].v); held > maxSampleValues {
+			cut = i + 1
+		}
 	}
 	ms.samples = ms.samples[cut:]
 	flush, at := ms.minute.add(t, flat)

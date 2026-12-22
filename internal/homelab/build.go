@@ -205,7 +205,7 @@ func (b *builder) machines() []*mfacts {
 		mf := &mfacts{m: m, id: machineNode(m.ID), off: m.Status == "off"}
 		for _, n := range []string{m.Name, m.Hostname} {
 			n = strings.ToLower(n)
-			if n != "" {
+			if _, err := netip.ParseAddr(n); n != "" && err != nil { // an address is only taken from Addrs
 				mf.names = append(mf.names, n)
 				if short, _, ok := strings.Cut(n, "."); ok {
 					mf.names = append(mf.names, short)
@@ -382,17 +382,40 @@ func (b *builder) networks(ms []*mfacts) {
 	b.lanOf = lanOf
 }
 
+// named is the machine with that name, or nil when several have it: names
+// are not unique, and any agent chooses its own.
+func named(ms []*mfacts, name string) *mfacts {
+	var h *mfacts
+	for _, mf := range ms {
+		if slices.Contains(mf.names, name) {
+			if h != nil {
+				return nil
+			}
+			h = mf
+		}
+	}
+	return h
+}
+
 // holder is the machine with that IP or MAC. Two may have it when one is off
-// and DHCP gave its address to the other: the one that is on wins.
+// and DHCP gave its address to the other: the one that is on wins. Otherwise
+// there is no telling, and neither does.
 func holder(ms []*mfacts, ip netip.Addr, mac string) *mfacts {
 	var h *mfacts
+	tie := false
 	for _, mf := range ms {
 		if !slices.Contains(mf.macs, mac) && !slices.Contains(mf.claims, ip) {
 			continue
 		}
-		if h == nil || (h.off && !mf.off) || (h.off == mf.off && mf.m.ID < h.m.ID) {
-			h = mf
+		switch {
+		case h == nil || (h.off && !mf.off):
+			h, tie = mf, false
+		case h.off == mf.off:
+			tie = true
 		}
+	}
+	if tie {
+		return nil
 	}
 	return h
 }
@@ -842,14 +865,10 @@ func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
 	case "localhost", "127.0.0.1", "::1", "host.docker.internal", "172.17.0.1":
 		onMachine = pm
 	default:
-		ip, _ := netip.ParseAddr(host)
-		onMachine = holder(ms, ip, "")
-		for _, mf := range ms {
-			for _, n := range mf.names {
-				if n == host {
-					onMachine = mf
-				}
-			}
+		if ip, err := netip.ParseAddr(host); err == nil {
+			onMachine = holder(ms, ip, "")
+		} else if pm == nil || b.findCtr(pm, host, nil) == nil { // Docker resolves its containers first
+			onMachine = named(ms, host)
 		}
 	}
 	if onMachine != nil {
@@ -961,12 +980,8 @@ func (b *builder) services(ms []*mfacts) {
 					}
 				}
 			}
-			for _, mf := range ms {
-				for _, nm := range mf.names {
-					if nm == host {
-						b.edge("routes_to", n.ID, mf.id, "", b.src("home", s.URL))
-					}
-				}
+			if mf := named(ms, host); mf != nil {
+				b.edge("routes_to", n.ID, mf.id, "", b.src("home", s.URL))
 			}
 			continue
 		}

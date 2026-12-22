@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -117,9 +116,12 @@ type mstate struct {
 	knocked                                               time.Time // a pending agent's last attempt; not stored
 	nextMessage                                           time.Time // throttle's allowance
 	monitorCapSaid                                        bool
-	smart                                                 []smartDisk // last reading of each disk, by device
-	smartErrors                                           []string    // what the agent could not read
-	jobs                                                  []*jobState // backup and update jobs (jobs.go)
+	conn                                                  *conn           // the open connection, also after a goodbye
+	disputes                                              []string        // address disputes not yet in the audit log
+	disputeSaid                                           map[string]bool // those already there
+	smart                                                 []smartDisk     // last reading of each disk, by device
+	smartErrors                                           []string        // what the agent could not read
+	jobs                                                  []*jobState     // backup and update jobs (jobs.go)
 	stores                                                []agentproto.BackupStore
 	jobErrors                                             []string
 	jobsAt                                                time.Time
@@ -339,38 +341,6 @@ func (f *Fleet) refreshStatuses(ctx context.Context) {
 	}
 }
 
-// MachineMonitorAt is the monitor of the remote machine with that IP among its
-// addresses (0: none), for what the proxy sends there to depend on.
-func (f *Fleet) MachineMonitorAt(ctx context.Context, ip string) int64 {
-	addr, err := netip.ParseAddr(ip)
-	if err != nil {
-		return 0
-	}
-	f.mu.Lock()
-	var id int64
-	var live bool
-	for mid, m := range f.ms {
-		if m.local || m.approval != "approved" {
-			continue
-		}
-		for _, a := range m.addrs {
-			if a.Contested || keyOf(a).ip != addr {
-				continue
-			}
-			// Two machines may hold it: one that is off and the one that got
-			// its address from DHCP.
-			if l := f.liveLocked(m); id == 0 || (l && !live) || (l == live && mid < id) {
-				id, live = mid, l
-			}
-		}
-	}
-	f.mu.Unlock()
-	if id == 0 {
-		return 0
-	}
-	return f.ensureMonitor(ctx, id)
-}
-
 // HostPower is uptime.Engine.HostPower. It reads the snapshot refreshStatuses
 // leaves, without f.mu: the engine asks with its own lock held, and the fleet
 // calls the engine with f.mu held.
@@ -473,13 +443,16 @@ type Machine struct {
 	Smart []SmartSummary `json:"smart"`
 	// So the list colours a meter with the same thresholds as the detail page.
 	Thresholds []Threshold `json:"thresholds"`
+	// Truncated: lists of its reports that reached the hub's cap (containers,
+	// units, jobs, disks). What is missing from them is not judged.
+	Truncated []string `json:"truncated,omitempty"`
 }
 
 func (f *Fleet) view(m *mstate, status string, alerts int, smartMons map[string]uptime.View) Machine {
 	v := Machine{ID: m.id, Name: m.name, Hostname: m.hostname, OS: m.os, OSVersion: m.osVersion, Chassis: m.chassis, Arch: m.arch, AgentVersion: m.version,
 		Power: m.power, Status: status, StatusSince: m.statusSince, Local: m.local, Fingerprint: m.fingerprint, SameNameAs: f.sameNameLocked(m), Alerts: alerts, MonitorID: m.monitorID,
 		Disks: []agentproto.Disk{}, GPUs: []agentproto.GPU{}, Series: Series{CPU: []float64{}, Mem: []float64{}},
-		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons)}
+		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons), Truncated: m.truncatedLocked()}
 	if !m.lastSeen.IsZero() {
 		t := m.lastSeen
 		v.LastSeen = &t
@@ -790,7 +763,7 @@ func (f *Fleet) Named() []NamedMachine {
 		if m.approval == "approved" {
 			n := NamedMachine{ID: m.id, Name: m.name, Hostname: m.hostname, MonitorID: m.monitorID, Power: m.power, PowerSet: m.powerSet}
 			for _, a := range m.addrs {
-				if a.MAC != "" {
+				if a.MAC != "" && !a.Contested {
 					n.MACs = append(n.MACs, a.MAC)
 				}
 			}

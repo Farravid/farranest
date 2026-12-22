@@ -334,7 +334,7 @@ func TestEnrollment(t *testing.T) {
 			MachineID int64 `json:"machineId"`
 		}
 		jsonUnmarshal(data, &d)
-		return f.Approve(ctx, d.MachineID)
+		return f.Approve(ctx, d.MachineID, "")
 	})
 	if _, err := f.Review.Decide(ctx, pending, "approve", "sam"); err != nil {
 		t.Fatal(err)

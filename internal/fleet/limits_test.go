@@ -79,7 +79,7 @@ func TestPendingWithApprovedNameWarns(t *testing.T) {
 		}
 	}
 	// Once approved (a reinstalled agent), there is nothing left to warn about.
-	f.Approve(ctx, id)
+	f.Approve(ctx, id, "")
 	if m, _ := f.Machine(id); m.SameNameAs != "" {
 		t.Fatal("an approved machine still warns")
 	}
@@ -283,8 +283,8 @@ func TestAddrsOfAnotherMachineAreContested(t *testing.T) {
 	if contested(nas)[0] {
 		t.Fatal("the machine that held the address lost it")
 	}
-	if got, want := f.MachineMonitorAt(ctx, "192.0.2.10"), f.ensureMonitor(ctx, nas); got != want {
-		t.Fatalf("monitor %d answers for the address, want %d", got, want)
+	if got, _ := f.MachineMonitorAt(ctx, "192.0.2.10"); got != f.ensureMonitor(ctx, nas) {
+		t.Fatalf("monitor %d answers for the address, want the holder's", got)
 	}
 	// An agent can't clear or keep the mark by itself, and it survives a restart.
 	hello(claimer, own, byIP, byMAC)
@@ -303,7 +303,7 @@ func TestAddrsOfAnotherMachineAreContested(t *testing.T) {
 	if got := fmt.Sprint(contested(claimer)); got != "[false false]" {
 		t.Fatalf("still contested after the holder left: %s", got)
 	}
-	if got, want := f.MachineMonitorAt(ctx, "192.0.2.10"), f.ensureMonitor(ctx, claimer); got != want {
-		t.Fatalf("monitor %d, want the live machine's %d", got, want)
+	if got, _ := f.MachineMonitorAt(ctx, "192.0.2.10"); got != f.ensureMonitor(ctx, claimer) {
+		t.Fatalf("monitor %d, want the live machine's", got)
 	}
 }

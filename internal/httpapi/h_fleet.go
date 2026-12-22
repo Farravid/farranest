@@ -33,6 +33,10 @@ func machineID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
+// machineChanged: SQLite gives the id of a pending machine that gave up its
+// place to the next one, so the id alone could approve another agent.
+const machineChanged = "This is no longer the machine you were looking at: another agent took its place in the queue. Reload and check its fingerprint again"
+
 func (s *Server) fleetErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, fleet.ErrNotFound):
@@ -41,6 +45,8 @@ func (s *Server) fleetErr(w http.ResponseWriter, err error) {
 		writeErr(w, 403, "not_restartable", "This unit is not in the units.restartable list of that machine's agent")
 	case errors.Is(err, fleet.ErrNotRunnable):
 		writeErr(w, 403, "not_runnable", "This task's unit is not in the jobs.runnable list of that machine's agent")
+	case errors.Is(err, fleet.ErrMachineChanged):
+		writeErr(w, 409, "machine_changed", machineChanged)
 	case errors.Is(err, fleet.ErrNotConnected):
 		writeErr(w, 409, "not_connected", "The machine is not connected right now")
 	case errors.Is(err, fleet.ErrBadAction):
@@ -261,6 +267,20 @@ func (s *Server) machineDecide(w http.ResponseWriter, r *http.Request, c *req, v
 	if !ok {
 		return
 	}
+	var in struct {
+		Fingerprint string `json:"fingerprint"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Fingerprint == "" {
+		writeErr(w, 400, "missing_fingerprint", "The fingerprint of the machine you are deciding on is missing: reload the page")
+		return
+	}
+	if m, ok := s.Fleet.Machine(id); ok && m.Fingerprint != in.Fingerprint {
+		s.fleetErr(w, fleet.ErrMachineChanged)
+		return
+	}
 	ctx := r.Context()
 	var rid int64
 	s.Store.DB.QueryRowContext(ctx, `SELECT id FROM review_items WHERE kind='approval' AND resource='machine' AND resource_id=? AND state='open'`, strconv.FormatInt(id, 10)).Scan(&rid)
@@ -268,9 +288,9 @@ func (s *Server) machineDecide(w http.ResponseWriter, r *http.Request, c *req, v
 	if rid != 0 {
 		_, err = s.Review.Decide(ctx, rid, verb, c.actor())
 	} else if verb == "approve" {
-		err = s.Fleet.Approve(ctx, id)
+		err = s.Fleet.Approve(ctx, id, in.Fingerprint)
 	} else {
-		err = s.Fleet.Reject(ctx, id)
+		err = s.Fleet.Reject(ctx, id, in.Fingerprint)
 	}
 	if err != nil {
 		s.fleetErr(w, err)
@@ -530,6 +550,9 @@ func (s *Server) reviewDecide(w http.ResponseWriter, r *http.Request, c *req) {
 	case errors.Is(err, review.ErrDecided):
 		writeErr(w, 409, "already_decided", err.Error())
 		return
+	case errors.Is(err, fleet.ErrMachineChanged):
+		s.fleetErr(w, err)
+		return
 	case errors.Is(err, review.ErrWrongKind):
 		writeErr(w, 400, "wrong_kind", err.Error())
 		return
@@ -542,27 +565,26 @@ func (s *Server) reviewDecide(w http.ResponseWriter, r *http.Request, c *req) {
 	writeJSON(w, 200, it)
 }
 
+// machineItem is what a review item about a machine keeps.
+type machineItem struct {
+	MachineID   int64  `json:"machineId"`
+	Fingerprint string `json:"fingerprint"`
+}
+
 // registerReview wires what undo/approve/reject do for each kind of item.
 func (s *Server) registerReview() {
 	s.Review.HandleApprove("machine", func(ctx context.Context, data json.RawMessage) error {
-		var d struct {
-			MachineID int64 `json:"machineId"`
-		}
+		var d machineItem
 		json.Unmarshal(data, &d)
-		return s.Fleet.Approve(ctx, d.MachineID)
+		return s.Fleet.Approve(ctx, d.MachineID, d.Fingerprint)
 	})
 	s.Review.HandleReject("machine", func(ctx context.Context, data json.RawMessage) error {
-		var d struct {
-			MachineID int64 `json:"machineId"`
-		}
+		var d machineItem
 		json.Unmarshal(data, &d)
-		return s.Fleet.Reject(ctx, d.MachineID)
+		return s.Fleet.Reject(ctx, d.MachineID, d.Fingerprint)
 	})
 	s.Review.HandleUndo("machine.forget", func(ctx context.Context, data json.RawMessage) error {
-		var d struct {
-			MachineID   int64  `json:"machineId"`
-			Fingerprint string `json:"fingerprint"`
-		}
+		var d machineItem
 		json.Unmarshal(data, &d)
 		if d.Fingerprint != "" {
 			review.Ignore(ctx, s.Store.DB, "machine", d.Fingerprint)
