@@ -1789,7 +1789,7 @@ approval) or `never`. A new install starts **paused with every action on
 | `thresholds.tune` | relax thresholds and retries that gave false alarms | restore; undone if it happens again in 24 h |
 | `updates.patch` | patch and digest updates with the update pipeline | the update's own revert |
 | `runbooks.on_alert` | restart the container (with those using its network) or unit when an alert opens; verified by the incident closing in 5 min | restarting is reversible |
-| `monitors.archive` | archive services and checks of what no longer exists (a removed container or a vanished proxy route, after 2 min, `GoneAfter`); a container whose compose is still on its machine is stopped, not gone, and stays. Archived items are deleted after 30 days (`ArchivedKeep`), only with this action on `auto` and the pilot running, at most 10 per hour apart from the main cap | unarchive; also automatic if it returns |
+| `monitors.archive` | archive services and checks of what no longer exists (a removed container or a vanished proxy route, after 2 min, `GoneAfter`); a container whose service is still in its compose file is stopped, not gone, and stays. Archived items are deleted after 30 days (`ArchivedKeep`), only with this action on `auto` and the pilot running, at most 10 per hour apart from the main cap | unarchive; also automatic if it returns |
 
 Limits a person sets and the AI cannot change: nothing destructive or leaving
 home exists as a pilot action; `maxPerHour` (default 10), after which the

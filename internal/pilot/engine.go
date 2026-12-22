@@ -70,7 +70,7 @@ type Pilot struct {
 	// LocalMachine is the hub's own machine: a container monitor without a
 	// machine watches a container there.
 	LocalMachine func() int64
-	// ComposeKept: whether one of loc's files is still on its machine; known
+	// ComposeKept: whether one of loc's files still has its service; known
 	// is false when it can't tell (agent offline, outside compose.roots).
 	ComposeKept func(ctx context.Context, loc ComposeLoc) (kept, known bool)
 	// Subscribe follows the hub's events, to react when something changes.
