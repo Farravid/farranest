@@ -412,16 +412,23 @@ func JobPeriod(j agentproto.Job) time.Duration {
 
 const dayMs = int64(24 * time.Hour / time.Millisecond)
 
-// withoutBursts keeps the first start of each group of runs two hours or less
-// apart, unless the latest group has lasted a day: that job does run that often.
+// withoutBursts keeps the first start of each group of runs about two hours or
+// less apart. When one of the last two groups lasted a day the job does run
+// that often, and every start stays: the group before the last counts because a
+// reboot or an update splits them, and that is when a backup tends to break.
 func withoutBursts(starts []int64) []int64 {
+	near := (jobGrace(0) + 5*time.Minute).Milliseconds() // a two-hourly run may start late
 	var firsts []int64
+	var before, last int64 // how long the last two groups went on
 	for i, s := range starts {
-		if i == 0 || s-starts[i-1] > jobGrace(0).Milliseconds() {
+		if i == 0 || s-starts[i-1] > near {
 			firsts = append(firsts, s)
+			before, last = last, 0
+			continue
 		}
+		last = s - firsts[len(firsts)-1]
 	}
-	if n := len(starts); n > 0 && starts[n-1]-firsts[len(firsts)-1] >= dayMs {
+	if max(before, last) >= dayMs {
 		return starts
 	}
 	return firsts

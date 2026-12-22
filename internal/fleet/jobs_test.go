@@ -148,25 +148,33 @@ func TestJobPeriodWithoutSchedule(t *testing.T) {
 	for i := range 40 {
 		twice = append(twice, every(t0.Add(time.Duration(i)*day), time.Hour, 2)...)
 	}
+	twoHourly := every(t0, 2*time.Hour, 40)
+	for i := range twoHourly { // each starts up to a minute late
+		twoHourly[i].Start += int64(i*37%60) * 1000
+	}
 	for name, c := range map[string]struct {
 		runs []agentproto.JobRun
 		want time.Duration
 	}{
-		"a burst":                         {burst(t0), 0},
-		"three bursts in a day":           {join(burst(t0), burst(t0.Add(3*time.Hour)), burst(t0.Add(6*time.Hour))), 0},
-		"nightly, then a burst":           {join(every(t0, day, 5), burst(t0.Add(4*day+6*time.Hour))), day},
-		"weekly, then a burst":            {join(every(t0, 7*day, 5), burst(t0.Add(30*day))), 7 * day},
-		"two a night for weeks":           {twice, day},
-		"hourly long ago, nightly, burst": {join(every(t0, time.Hour, 30), every(t0.Add(3*day), day, 20), burst(t0.Add(22*day+6*time.Hour))), day},
-		"hourly for less than a day":      {every(t0, time.Hour, 20), 0},
-		"hourly":                          {every(t0, time.Hour, 30), time.Hour},
-		"every six hours":                 {every(t0, 6*time.Hour, 8), 6 * time.Hour},
+		"a burst":                          {burst(t0), 0},
+		"three bursts in a day":            {join(burst(t0), burst(t0.Add(3*time.Hour)), burst(t0.Add(6*time.Hour))), 0},
+		"nightly, then a burst":            {join(every(t0, day, 5), burst(t0.Add(4*day+6*time.Hour))), day},
+		"weekly, then a burst":             {join(every(t0, 7*day, 5), burst(t0.Add(30*day))), 7 * day},
+		"two a night for weeks":            {twice, day},
+		"hourly long ago, nightly, burst":  {join(every(t0, time.Hour, 30), every(t0.Add(3*day), day, 20), burst(t0.Add(22*day+6*time.Hour))), day},
+		"hourly for less than a day":       {every(t0, time.Hour, 20), 0},
+		"hourly":                           {every(t0, time.Hour, 30), time.Hour},
+		"hourly, then off for three hours": {join(every(t0, time.Hour, 60), every(t0.Add(62*time.Hour), time.Hour, 5)), time.Hour},
+		"every six hours":                  {every(t0, 6*time.Hour, 8), 6 * time.Hour},
 	} {
 		for _, src := range []string{"pve", "pbs"} {
 			if p := JobPeriod(agentproto.Job{Source: src, Runs: c.runs}); p != c.want {
 				t.Errorf("%s, %s: %s, want %s", src, name, p, c.want)
 			}
 		}
+	}
+	if p := JobPeriod(agentproto.Job{Source: "pve", Runs: twoHourly}); p < 119*time.Minute || p > 121*time.Minute {
+		t.Errorf("every two hours, some seconds late: %s", p)
 	}
 	if p := JobPeriod(agentproto.Job{Source: "pve", Schedule: "*/1:00", Runs: every(t0, time.Hour, 5)}); p != time.Hour {
 		t.Errorf("with its schedule every run counts: %s", p)
