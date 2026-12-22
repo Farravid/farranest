@@ -153,6 +153,7 @@ const EVENT_KEYS: Record<string, string[]> = {
   tasks: ['/tasks*', '/jobs*', '/backups'],
   repos: ['/backups/repos*'],
   proxmox: ['/proxmox'],
+  'config-file': ['/config-file', '/settings/notifications'],
 }
 
 type StatusListener = (type: string, data: unknown) => void

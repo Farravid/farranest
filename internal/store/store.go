@@ -133,10 +133,21 @@ func (s *Store) GetJSON(ctx context.Context, key string, out any) (bool, error) 
 }
 
 func (s *Store) PutJSON(ctx context.Context, key string, v any) error {
+	return putJSON(ctx, s.DB, key, v)
+}
+
+// PutJSONTx is PutJSON inside a transaction.
+func PutJSONTx(ctx context.Context, tx *sql.Tx, key string, v any) error {
+	return putJSON(ctx, tx, key, v)
+}
+
+func putJSON(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, key string, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, string(b))
+	_, err = db.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, string(b))
 	return err
 }

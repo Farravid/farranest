@@ -7,6 +7,7 @@ import {
   Bot,
   CalendarClock,
   Copy,
+  Eye,
   History as HistoryIcon,
   Info,
   MoreHorizontal,
@@ -28,6 +29,7 @@ import { useI18n, type Key } from '../i18n'
 import { actorName } from '../lib/actor'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
+import { ManagedNote } from './ConfigFile'
 import { foldMonitors, monitorLabel } from './MonitorList'
 
 // Prefix invalidation: the lists, ?archived=1 and the detail.
@@ -231,28 +233,36 @@ export function MonitorDetail({ id }: { id: number }) {
                 </button>
               )}
               <Link to={`/monitors/${m.id}/edit`} className="btn">
-                <Pencil /> {t('action.edit')}
+                {m.configKey ? <Eye /> : <Pencil />} {m.configKey ? t('monitor.viewSettings') : t('action.edit')}
               </Link>
               <Menu
                 label={t('monitor.menu', { name: m.name })}
                 trigger={<MoreHorizontal />}
                 items={[
-                  {
-                    label: m.paused ? t('monitor.resume') : t('monitor.pause'),
-                    icon: m.paused ? <Play /> : <Pause />,
-                    onSelect: actions.pause,
-                  },
+                  ...(m.configKey
+                    ? []
+                    : [
+                        {
+                          label: m.paused ? t('monitor.resume') : t('monitor.pause'),
+                          icon: m.paused ? <Play /> : <Pause />,
+                          onSelect: actions.pause,
+                        },
+                      ]),
                   {
                     label: t('maint.new'),
                     icon: <CalendarClock />,
                     href: `#/monitors/maintenance?new=1&monitor=${m.id}`,
                   },
-                  {
-                    label: t('archive.action'),
-                    icon: <Archive />,
-                    onSelect: actions.archive,
-                  },
-                  ...(can('destructive')
+                  ...(m.configKey
+                    ? []
+                    : [
+                        {
+                          label: t('archive.action'),
+                          icon: <Archive />,
+                          onSelect: actions.archive,
+                        },
+                      ]),
+                  ...(can('destructive') && !m.configKey
                     ? [
                         { separator: true, label: '' },
                         {
@@ -270,6 +280,7 @@ export function MonitorDetail({ id }: { id: number }) {
         }
       />
 
+      {m.configKey && <ManagedNote configKey={m.configKey} />}
       {m.archivedAt ? (
         <div className="explain archived-banner" role="status">
           <Archive />

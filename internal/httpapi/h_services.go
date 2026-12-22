@@ -315,8 +315,9 @@ func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) 
 		return
 	}
 	undo := map[string]any{"service": prev}
-	// The check created for this service goes with it.
-	if prev.MonitorID != nil {
+	// The check created for this service goes with it, unless the
+	// configuration file asks for it.
+	if prev.MonitorID != nil && !s.Engine.Managed(*prev.MonitorID) {
 		if cfg, tok, ok := s.Engine.Snapshot(*prev.MonitorID); ok && cfg.ServiceID != nil && *cfg.ServiceID == id {
 			undo["monitor"] = monitorSnap{cfg, tok}
 			s.Engine.Delete(ctx, cfg.ID)
@@ -627,7 +628,7 @@ func (s *Server) monitorsForDiscovered(ctx context.Context, d discovery.Discover
 // someone other than Farranest) is left alone.
 func (s *Server) FixDockerChecks(ctx context.Context) {
 	for _, v := range s.Engine.Views() {
-		if v.Type != "http" || v.ArchivedAt != nil || v.ServiceID == nil {
+		if v.Type != "http" || v.ArchivedAt != nil || v.ServiceID == nil || v.ConfigKey != "" {
 			continue
 		}
 		old, err := url.Parse(v.Target)

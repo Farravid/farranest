@@ -156,7 +156,7 @@ var Tools = []tool{
 		Untrusted:   []string{"$[*].name", "$[*].description"},
 		Build:       func(a args) call { return call{Method: "GET", Path: "/api/v1/services"} }},
 	{Name: "list_monitors", Title: "Monitors", Scopes: read, ReadOnly: true, Idempotent: true,
-		Description: "Lists the monitors with their status (up, degraded, down, maintenance, paused, unknown, retired: its container no longer exists and it does not alert), since when, and the last check message.",
+		Description: "Lists the monitors with their status (up, degraded, down, maintenance, paused, unknown, retired: its container no longer exists and it does not alert), since when, and the last check message. One with configKey belongs to the configuration file: it can't be changed or deleted here.",
 		Params:      []param{{Name: "all", Type: "boolean", Desc: "Also include the internal machine and threshold monitors."}},
 		Untrusted:   []string{"$[*].lastMessage"},
 		Build: func(a args) call {
@@ -167,7 +167,7 @@ var Tools = []tool{
 			return call{Method: "GET", Path: withQuery("/api/v1/monitors", q)}
 		}},
 	{Name: "get_monitor", Title: "A monitor", Scopes: read, ReadOnly: true, Idempotent: true,
-		Description: "Detail of a monitor: configuration, status, last message, 24 h and 30 day availability, what it depends on.",
+		Description: "Detail of a monitor: configuration, status, last message, 24 h and 30 day availability, what it depends on. With configKey it belongs to the configuration file: it can't be changed or deleted here.",
 		Params:      []param{pMonitor("Monitor id.")},
 		Untrusted:   []string{"$.lastMessage"},
 		Build:       func(a args) call { return call{Method: "GET", Path: "/api/v1/monitors/" + id(a, "monitorId")} }},

@@ -148,6 +148,10 @@ export interface Monitor {
   archivedAt?: string | null
   /** Where the watched thing lives (through its container); read only. */
   place?: { machineId?: number; app?: string }
+  /** Heading in the list; empty, that of its service or compose project. */
+  group?: string
+  /** Its entry in the configuration file, which manages it: read only here. */
+  configKey?: string
 }
 
 export type MonitorInput = Omit<
@@ -167,6 +171,7 @@ export type MonitorInput = Omit<
   | 'hasAuthSecret'
   | 'pushUrl'
   | 'place'
+  | 'configKey'
 >
 
 export interface Heartbeat {
@@ -284,6 +289,27 @@ export interface NotificationSettings {
   maintenanceNotices: boolean
   // url is only sent when the person types it; the server never returns it.
   shoutrrr: ({ id: string; name: string; enabled: boolean; scheme?: string; url?: string } & NotifyRoute)[]
+  /** What the configuration file decides: read only here. */
+  managed?: ManagedNotifications
+}
+
+export interface ManagedNotifications {
+  quietHours: boolean
+  ntfy: boolean
+  /** Ids in shoutrrr. */
+  channels?: string[]
+}
+
+/** GET /config-file */
+export interface ConfigFileStatus {
+  enabled: boolean
+  path?: string
+  /** error: the last good version stays in use. */
+  state: 'off' | 'ok' | 'error'
+  appliedAt?: string
+  monitors: number
+  managed: ManagedNotifications
+  problems: { line?: number; entry?: string; message: string }[]
 }
 
 /** GET /system/new-version: empty unless the check is on in Settings › Outgoing connections. */

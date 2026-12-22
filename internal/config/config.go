@@ -64,6 +64,9 @@ type Config struct {
 	// Docker network can pose as any client. The hub warns at start.
 	WideTrustedProxies []string
 	LogLevel           slog.Level
+	// ConfigPath (FARRANEST_CONFIG_PATH) is the YAML file with the monitors and
+	// notification settings kept as code (internal/configfile); "" for none.
+	ConfigPath string
 }
 
 // get reads NAME, or else the file NAME_FILE points to; set says whether
@@ -98,7 +101,7 @@ func Load() (*Config, error) {
 	set := map[string]bool{}
 	for _, n := range []string{"FARRANEST_ADDR", "FARRANEST_DATA_DIR", "FARRANEST_SECRET_KEY", "FARRANEST_SECRET_KEY_PREVIOUS", "FARRANEST_DEMO", "FARRANEST_DOCKER_HOST", "FARRANEST_COOKIE_SECURE", "FARRANEST_TRUSTED_PROXIES", "FARRANEST_LOG_LEVEL",
 		"FARRANEST_DOCKER_OPS_HOST", "FARRANEST_DOCKER_UPDATER_HOST", "FARRANEST_DOCKER_PRUNE_HOST", "FARRANEST_AGENT_SOCKET", "FARRANEST_SCANNER_SOCKET", "FARRANEST_ARCHIFY_SOCKET", "FARRANEST_AGENT_DIST",
-		"FARRANEST_UPDATES_AUTO", "FARRANEST_READ_ONLY", "FARRANEST_STATUS_ADDR"} {
+		"FARRANEST_UPDATES_AUTO", "FARRANEST_READ_ONLY", "FARRANEST_STATUS_ADDR", "FARRANEST_CONFIG_PATH"} {
 		v, ok, err := get(n)
 		if err != nil {
 			return nil, err
@@ -115,6 +118,7 @@ func Load() (*Config, error) {
 	if v := *vals["FARRANEST_DATA_DIR"]; v != "" {
 		c.DataDir = v
 	}
+	c.ConfigPath = *vals["FARRANEST_CONFIG_PATH"]
 	if v := *vals["FARRANEST_DOCKER_HOST"]; v != "" {
 		c.DockerHost = v
 	}

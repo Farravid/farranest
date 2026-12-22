@@ -733,6 +733,7 @@ on('DELETE', '/maintenance/{id}', (m) => {
 on('GET', '/uptime/summary', () => summary())
 
 on('GET', '/settings/notifications', () => notifications)
+on('GET', '/config-file', () => ({ enabled: false, state: 'off', monitors: 0, managed: { quietHours: false, ntfy: false }, problems: [] }))
 on('PUT', '/settings/notifications', (_m, b) => {
   const before = notifications
   notifications = {

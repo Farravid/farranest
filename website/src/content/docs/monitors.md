@@ -5,6 +5,10 @@ description: The check types Farranest runs, and how domain expiry is watched.
 
 A monitor checks one thing on a schedule. Create one in *Monitors → New monitor*. A failure is confirmed with retries before it opens an incident and sends a notice, and the incident closes with a recovery notice when the check passes again.
 
+Monitors can also come from a YAML file kept in git: see [Configuration as code](../configuration-as-code/). Those are marked **From file** and are changed in the file.
+
+*Group* sets the heading a monitor appears under in the list. Without one, it goes under its service or container app.
+
 ## Types
 
 | Type | What it checks |

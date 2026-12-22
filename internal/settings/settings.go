@@ -523,6 +523,8 @@ type Service struct {
 	mu  sync.RWMutex
 	cur All
 	sub []func(All)
+	// managed is what the configuration file decides (see managed.go).
+	managed Managed
 }
 
 const key = "settings"
@@ -570,15 +572,23 @@ func (s *Service) Get() All {
 func (s *Service) OnChange(f func(All)) { s.mu.Lock(); s.sub = append(s.sub, f); s.mu.Unlock() }
 
 // Update applies fn to a copy and persists it. It returns the previous value for undo.
+// A change to what the configuration file manages is ErrManaged.
 func (s *Service) Update(ctx context.Context, fn func(*All) error) (prev All, err error) {
+	return s.update(ctx, func(a *All) error {
+		if err := fn(a); err != nil {
+			return err
+		}
+		if !s.managed.same(a.Notifications, s.cur.Notifications) {
+			return ErrManaged
+		}
+		return nil
+	})
+}
+
+func (s *Service) update(ctx context.Context, fn func(*All) error) (prev All, err error) {
 	s.mu.Lock()
 	prev = s.cur
-	next := s.cur
-	next.Network.Subnets = append([]string{}, s.cur.Network.Subnets...)
-	next.Updates = s.cur.Updates.Clone()
-	next.Pilot = s.cur.Pilot.Clone()
-	next.AI = s.cur.AI.Clone()
-	next.Discovery.Proxies = slices.Clone(s.cur.Discovery.Proxies)
+	next := s.cur.clone()
 	if err = fn(&next); err != nil {
 		s.mu.Unlock()
 		return prev, err
@@ -596,9 +606,24 @@ func (s *Service) Update(ctx context.Context, fn func(*All) error) (prev All, er
 	return prev, nil
 }
 
-// Replace overwrites the whole configuration (used by undo).
+// clone copies the lists an update edits in place.
+func (a All) clone() All {
+	a.Network.Subnets = append([]string{}, a.Network.Subnets...)
+	a.Updates = a.Updates.Clone()
+	a.Pilot = a.Pilot.Clone()
+	a.AI = a.AI.Clone()
+	a.Discovery.Proxies = slices.Clone(a.Discovery.Proxies)
+	return a
+}
+
+// Replace overwrites the whole configuration (used by undo), except what the
+// configuration file manages.
 func (s *Service) Replace(ctx context.Context, a All) error {
-	_, err := s.Update(ctx, func(x *All) error { *x = a; return nil })
+	_, err := s.update(ctx, func(x *All) error {
+		a.Notifications = s.managed.keep(a.Notifications, s.cur.Notifications)
+		*x = a
+		return nil
+	})
 	return err
 }
 

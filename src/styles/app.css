@@ -4186,6 +4186,13 @@ a.set-note {
   margin: 0;
 }
 /* Settings › Import. */
+.cfgfile-steps {
+  padding-left: calc(var(--s-4) + 1.4em);
+  gap: var(--s-2);
+  font-size: var(--text-sm);
+  color: var(--text-2);
+  list-style: decimal;
+}
 .import-intro {
   gap: var(--s-2);
   font-size: var(--text-sm);

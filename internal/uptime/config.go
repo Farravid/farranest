@@ -55,6 +55,9 @@ type Config struct {
 	Paused     bool         `json:"paused"`
 	Notify     bool         `json:"notify"`
 	Tags       []string     `json:"tags"`
+	// Group is the heading the monitor goes under in the list; empty, that of
+	// its service or its compose project.
+	Group string `json:"group,omitempty"`
 	// Phase 2. MachineID ties a monitor to a machine: the machine itself
 	// ("machine"), one of its thresholds, one of its disks ("smart", Target
 	// is the disk id), one of its backup or update jobs ("job", Target is
@@ -124,6 +127,7 @@ func (c *Config) ApplyDefaults() {
 func (c *Config) Validate() error {
 	c.Name = strings.TrimSpace(c.Name)
 	c.Target = strings.TrimSpace(c.Target)
+	c.Group = strings.TrimSpace(c.Group)
 	if c.Name == "" {
 		return errors.New("name_required")
 	}

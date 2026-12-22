@@ -642,6 +642,10 @@
   "MonitorInput": {
     "type": "object",
     "properties": {
+      "group": {
+        "type": "string",
+        "description": "heading in the list; empty, that of its service or compose project"
+      },
       "name": {
         "type": "string"
       },
@@ -758,6 +762,14 @@
   "Monitor": {
     "type": "object",
     "properties": {
+      "group": {
+        "type": "string",
+        "description": "heading in the list; empty, that of its service or compose project"
+      },
+      "configKey": {
+        "type": "string",
+        "description": "its entry in the configuration file that manages it; the API can't change it"
+      },
       "id": {
         "type": "integer"
       },
@@ -1536,9 +1548,91 @@
     },
     "description": "No secrets: only the has* flags."
   },
+  "ConfigFileStatus": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "off",
+          "ok",
+          "error"
+        ],
+        "description": "error: the last good version stays in use"
+      },
+      "appliedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "monitors": {
+        "type": "integer"
+      },
+      "managed": {
+        "type": "object",
+        "description": "what the configuration file decides",
+        "properties": {
+          "quietHours": {
+            "type": "boolean"
+          },
+          "ntfy": {
+            "type": "boolean"
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "ids in shoutrrr"
+          }
+        }
+      },
+      "problems": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "integer"
+            },
+            "entry": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
   "NotificationSettings": {
     "type": "object",
     "properties": {
+      "managed": {
+        "type": "object",
+        "description": "what the configuration file decides",
+        "properties": {
+          "quietHours": {
+            "type": "boolean"
+          },
+          "ntfy": {
+            "type": "boolean"
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "ids in shoutrrr"
+          }
+        }
+      },
       "ntfy": {
         "type": "object",
         "properties": {
