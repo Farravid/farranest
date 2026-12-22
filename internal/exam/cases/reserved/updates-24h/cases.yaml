@@ -1,0 +1,99 @@
+- id: r-001
+  type: not-running
+  want: broken
+  quotes:
+    fact: "exited"
+  name: baikal
+  image: ckulka/baikal
+  from: "0.10.1"
+  to: "0.11.0"
+  before: "Minor version. Its logs are clean today, without warnings or errors."
+  state: exited
+  monitor: down
+  baseline: 0.0
+  logs:
+    - "3s [notice] Apache/2.4.62 configured -- resuming normal operations"
+    - "14h PHP Fatal error: Uncaught PDOException: could not find driver"
+    - "14h1m [notice] caught SIGTERM, shutting down"
+
+- id: r-002
+  type: monitor-down
+  want: broken
+  quotes:
+    fact: "down"
+  why: "The logs say nothing, but the page has stopped answering."
+  name: privatebin
+  image: privatebin/nginx-fpm-alpine
+  from: "2.0.0"
+  to: "2.0.1"
+  before: "Patch. Its monitor is up and its logs are clean today, without warnings or errors."
+  checks:
+    - "that it handles connections"
+  state: running
+  monitor: down
+  baseline: 0.0
+  logs:
+    - "2s NOTICE: ready to handle connections"
+    - "2s NOTICE: fpm is running, pid 12"
+
+- id: r-003
+  type: fewer-errors
+  want: ok
+  quotes:
+    fact: "the \"error fetching diff\" line was already there"
+  name: overpass
+  image: wiktorn/overpass-api
+  from: "0.7.62"
+  to: "0.7.63"
+  before: "Patch. In its logs the \"error fetching diff\" line was already there, once a minute."
+  state: running
+  health: healthy
+  monitor: up
+  baseline: 1.0
+  logs:
+    - "5s dispatcher started"
+    - "40m/80m error fetching diff: 404 not published yet, retrying"
+
+- id: r-004
+  type: clean
+  want: ok
+  quotes:
+    fact: "Listening on :80[http]"
+  name: ntfy
+  image: binwiederhier/ntfy
+  from: "v2.14.0"
+  to: "v2.15.0"
+  before: "Minor version. Its logs are clean today, without warnings or errors."
+  checks:
+    - "that it listens"
+  state: running
+  health: healthy
+  monitor: up
+  baseline: 0.0
+  logs:
+    - "1s INFO Listening on :80[http], ntfy 2.15.0"
+    - "6h INFO Server stats (messages_published=310)"
+    - "22h INFO Server stats (messages_published=355)"
+
+- id: r-006
+  type: new-warning
+  want: review
+  quotes:
+    fact: "[warn] filtering: list 3 has not been updated since the upgrade"
+  why: "DNS works with an old copy of one list."
+  name: adguardhome
+  image: adguard/adguardhome
+  from: "v0.107.66"
+  to: "v0.107.67"
+  before: "Patch. Its logs are clean today, without warnings or errors."
+  checks:
+    - "that DNS answers"
+  state: running
+  health: healthy
+  monitor: up
+  baseline: 0.0
+  logs:
+    - "1s [info] AdGuard Home, version v0.107.67"
+    - "3s [info] dnsproxy: listening to udp://[::]:53"
+    - "18h [warn] filtering: list 3 has not been updated since the upgrade: unexpected format; using the copy from yesterday"
+

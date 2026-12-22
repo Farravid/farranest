@@ -1676,8 +1676,7 @@ The stream (`text/event-stream`) emits `message`, `delta`, `tool`, `confirm`,
    further rounds.
 
 With AI off, over the hourly cap or on error, the pilot's rule acts as before.
-`internal/vigilante/eval_test.go` (build tag `eval`) runs cases against a real
-model.
+`internal/exam/README.md` explains how to run cases against a real model.
 
 ## Homelab facts
 

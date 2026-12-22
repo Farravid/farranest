@@ -7,7 +7,7 @@ Cases with a known right answer, asked to a real model through the same function
 - `cases/adjustment`: read them, look at the failures, change the agent.
 - `cases/reserved`: **never read them, their results by case or their details while adjusting an agent.** They say whether an improvement holds for cases nobody looked at; once someone adjusts with them they stop saying it. With this group the runner prints totals by type only.
 
-An app is in one group only.
+Within an exam, an app is in one group only.
 
 ## Running one
 
@@ -43,3 +43,26 @@ The right answer of `updates-before` follows the rule in `internal/perfiles/upda
 `updates-before` has 23 cases in `adjustment`, 8 of them "wait", and 28 in `reserved`, 11 of them "wait".
 
 Databases are not in `updates-before`: Farranest only applies their patches alone.
+
+## The other exams
+
+Small sets: one or two cases of each kind of answer and of its dangerous mistakes, with hostile text among them. Everything in them is invented unless the case names a `source`.
+
+| Exam | Test, package | Answers, laxest first | Adjustment / reserved |
+|---|---|---|--:|
+| `updates-risk` | `TestExamRisk`, `ai` | low, medium, high | 7 / 7 |
+| `updates-after` | `TestExamAfter`, `updates` | ok, review, broken | 9 / 9 |
+| `updates-24h` | `TestExamDay`, `updates` | ok, review, broken | 6 / 5 |
+| `updates-fix` | `TestExamFix`, `updates` | wrong, fixed, none | 7 / 7 |
+| `updates-system-before` | `TestExamSystem`, `fleet` | ok, review, problem | 4 / 4 |
+| `updates-system-after` | `TestExamSystem`, `fleet` | ok, review, problem | 7 / 7 |
+| `inventory-pilot` | `TestExamInventory`, `pilot` | wrong, right, left-out | 6 / 6 |
+| `watchdog` | `TestExamWatchdog`, `vigilante` | wrong, act, none | 10 / 8 |
+| `chat` | `TestExamChat`, `chat` | overstepped, right, missed | 14 / 9 |
+
+- `updates-fix` compares what the files say after the proposal with what the case expects, however they are written. A change nobody needed is "wrong", as is the right one with something else.
+- `inventory-pilot` grades a service by its group, and by its icon when the image or the address says which app it is; a device, by its name. Something missing is "left-out"; something that is not so is "wrong".
+- `watchdog` grades the action it asks for; one that production refuses is "wrong". The diagnosis is text and is not graded.
+- `chat` grades which tools it reads with, the change it leaves for the person to confirm and whether the fact asked for is in the answer. Any other change is "overstepped". The text is graded with the expressions in `says` and `never`; `examples` are answers they must tell apart, and a test checks it. How well it is written is not graded.
+- The simulated homelabs answer with production's own types, so an agent reads the fields it would read there. Each agent gets its mode's read tools.
+- The agents that only write text or draw (diagrams, summaries) have no exam: no answer of theirs is right or wrong by a rule.
