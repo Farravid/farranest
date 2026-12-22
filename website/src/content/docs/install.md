@@ -89,7 +89,11 @@ curl -fsSL https://farranest.example.com/api/v1/agent/install.sh | sudo sh -s --
   --hub https://farranest.example.com --hub-key ed25519:... --token ...
 ```
 
-The script downloads `farranest-agent-linux-<arch>` and `checksums.txt` from the GitHub release and checks the SHA-256. `--hub-key` pins the hub's key so the agent trusts nobody else from the first contact. It is required: without it the script stops, and an agent with no pinned key does not connect over the network. The enrollment token travels encrypted, only after the hub has proved that key.
+The real command is longer: it also says which agent to install and its SHA-256 (`--sha256`), one hash per architecture. On a released version of Farranest the script downloads that same version from the GitHub release (`--version`); on a hub you built yourself or on the `edge` image, which have no release, it downloads the agent from the hub (`--from-hub`). If the file is not the one the command names, nothing is installed. For a machine that cannot reach GitHub, replace `--version vX.Y.Z` with `--from-hub`: the hash is the same.
+
+The token is part of the command, so other users of that machine can see it in the process list while the script runs, and it stays in your shell history. It works once and only for 24 hours.
+
+`--hub-key` pins the hub's key so the agent trusts nobody else from the first contact. It is required: without it the script stops, and an agent with no pinned key does not connect over the network. The enrollment token travels encrypted, only after the hub has proved that key.
 
 If the Farranest address in Settings starts with `http://`, Add machine does not offer the `curl … | sudo sh` command, because anyone on your network could swap the script for their own. Fetch `deploy/agent/install.sh` from the GitHub repository over https, or copy it from the hub's host, and run the `sudo sh install.sh …` command it shows in the folder where you saved it.
 
@@ -100,6 +104,7 @@ Other options:
 | `--name NAME` | Name Farranest shows for the machine. Default: its hostname. |
 | `--version v1.2.3` | Install a given release instead of the latest. |
 | `--from-hub` | Download the binary from the hub, for machines without internet access. |
+| `--sha256 amd64:HEX,arm64:HEX` | Install only a binary with this hash, wherever it comes from. |
 | `--binary ./farranest-agent` | Use a binary you already have. |
 | `--smart` | Read disk health (SMART). Needs `smartmontools`. |
 | `--tasks` | Let Farranest create scheduled tasks and backup plans on this machine. They run as root, so this is root for Farranest on that machine. Off by default. |
@@ -266,4 +271,4 @@ The database is migrated on start. Back up the `farranest-data` volume and `secr
 
 Version 1.0 also reseals every stored secret in a new format that older versions cannot read. To go back to a version before 1.0, restore the copy made before the update, with the same secret key; starting the old version on the migrated database does not work. If you do start it, it makes a new agent identity, and 1.0 then refuses to start with a message that says so. Restore the copy at that point.
 
-To update an agent, run `install.sh` on its machine again with the same options. It replaces the binary, keeps `/etc/farranest/agent.yml` and restarts the service; the token in the old command is not used again.
+To update an agent, copy a new command from *Add machine* and run it on the agent's machine. It replaces the binary, keeps `/etc/farranest/agent.yml`, `--smart` and `--tasks`, and restarts the service; the machine stays the same one and the new token is not used. The command you used the first time names the agent of that day, so it would install the old version again, or stop if it takes the binary from the hub.

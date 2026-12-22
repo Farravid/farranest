@@ -50,6 +50,22 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
         -o /out/agents/farranest-agent-$os-$arch ./cmd/farranest-agent; \
     done
 
+# The agents the hub offers. A release takes the files of its GitHub release
+# instead of the ones just built, so the hashes the hub puts in the enrollment
+# command are those of the release too. The file "release" tells the hub.
+FROM build AS agents
+ARG AGENT_RELEASE=
+RUN if [ -n "$AGENT_RELEASE" ]; then \
+      cd /out/agents && rm -f -- * \
+      && for f in farranest-agent-linux-amd64 farranest-agent-linux-arm64 checksums.txt; do \
+        curl -fsSL --retry 3 -o "$f" "https://github.com/farravid/farranest/releases/download/$AGENT_RELEASE/$f" || exit 1; \
+      done \
+      && for f in farranest-agent-linux-amd64 farranest-agent-linux-arm64; do \
+        grep "  $f\$" checksums.txt | sha256sum -c --strict - || exit 1; \
+      done \
+      && rm checksums.txt && chmod 755 farranest-agent-* && echo "$AGENT_RELEASE" > release; \
+    fi
+
 # farranest-agent in a container (compose profile "agent"). Build with --target agent.
 # The native systemd install (deploy/systemd) is preferred on the hub's host.
 # base (not static): the agent loads libnvidia-ml at run time through the
@@ -99,7 +115,7 @@ ENTRYPOINT ["/usr/local/bin/farranest-archify"]
 
 FROM gcr.io/distroless/base-debian12:nonroot AS hub
 COPY --from=build /out/farranest /usr/local/bin/farranest
-COPY --from=build /out/agents /usr/local/share/farranest/agents
+COPY --from=agents /out/agents /usr/local/share/farranest/agents
 # A named volume mounted here inherits this ownership, so the non-root user can write.
 COPY --from=build --chown=65532:65532 /out/data /data
 # All interfaces inside the container, so Docker can publish the port; the

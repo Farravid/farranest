@@ -3,10 +3,14 @@ package fleet
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -452,5 +456,40 @@ func TestMachineViewCarriesItsThresholds(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("/machines must carry the disk thresholds")
+	}
+}
+
+// The command says which agent it installs: a binary changed on the hub or in
+// the release after the command was made does not pass install.sh.
+func TestEnrollCommandPinsAgentSHA256(t *testing.T) {
+	f, _ := newFleet(t)
+	f.AgentDist = t.TempDir()
+	linux := func(url string) string {
+		t.Helper()
+		e, err := f.Enroll(context.Background(), "sam", url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.Commands.Linux
+	}
+	if got := linux("https://farranest.home.arpa"); strings.Contains(got, "--sha256") || strings.Contains(got, "--from-hub") {
+		t.Errorf("without binaries: %q", got)
+	}
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(f.AgentDist, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("farranest-agent-linux-amd64", "x86")
+	write("farranest-agent-linux-arm64", "arm")
+	sums := fmt.Sprintf(" --sha256 amd64:%x,arm64:%x", sha256.Sum256([]byte("x86")), sha256.Sum256([]byte("arm")))
+	for _, url := range []string{"https://farranest.home.arpa", "http://farranest.home.arpa"} {
+		if got := linux(url); !strings.HasSuffix(got, " --from-hub"+sums) {
+			t.Errorf("a hub that is no release: %q", got)
+		}
+	}
+	write("release", "v1.2.3\n")
+	if got := linux("https://farranest.home.arpa"); !strings.HasSuffix(got, " --version v1.2.3"+sums) {
+		t.Errorf("a release: %q", got)
 	}
 }

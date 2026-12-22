@@ -1,6 +1,8 @@
 package farranest
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +46,55 @@ func TestInstallScriptSuggestsWhatWorks(t *testing.T) {
 	out = run("--hub", "https://farranest.example.com", "--hub-key", "ed25519:x")
 	if !strings.Contains(out, "--from-hub or --binary") {
 		t.Errorf("--hub: want --from-hub or --binary:\n%s", out)
+	}
+}
+
+// With --sha256 only that binary is installed, wherever it comes from: a
+// changed release also brings a changed checksums.txt.
+func TestInstallScriptRefusesAnotherBinary(t *testing.T) {
+	if _, err := exec.LookPath("sha256sum"); err != nil {
+		t.Skip("no sha256sum")
+	}
+	bin := t.TempDir()
+	// install stops the script: past it, it would touch the machine.
+	for name, body := range map[string]string{
+		"id":        "echo 0",
+		"uname":     "echo x86_64",
+		"systemctl": "exit 0",
+		"install":   "echo INSTALLED; exit 1",
+		"curl": `while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done
+case "$url" in
+  *checksums.txt) printf '%s  farranest-agent-linux-amd64\n' "$(printf %s "$SERVED" | sha256sum | cut -d' ' -f1)" > "$out" ;;
+  *) printf %s "$SERVED" > "$out" ;;
+esac`,
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	local := filepath.Join(t.TempDir(), "agent")
+	run := func(served string, args ...string) string {
+		os.WriteFile(local, []byte(served), 0o755)
+		cmd := exec.Command("sh", append([]string{"deploy/agent/install.sh", "--hub", "https://farranest.example.com", "--hub-key", "ed25519:x"}, args...)...)
+		cmd.Env = append(os.Environ(), "SERVED="+served, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+	good := fmt.Sprintf("arm64:%x,amd64:%x", sha256.Sum256([]byte("arm")), sha256.Sum256([]byte("good")))
+	for _, from := range [][]string{{"--from-hub"}, {"--version", "v1.2.3"}, {"--binary", local}} {
+		if out := run("good", append(from, "--sha256", good)...); !strings.Contains(out, "INSTALLED") {
+			t.Errorf("%v: the right binary was refused:\n%s", from, out)
+		}
+		if out := run("evil", append(from, "--sha256", good)...); strings.Contains(out, "INSTALLED") || !strings.Contains(out, "nothing was installed") {
+			t.Errorf("%v: another binary was installed:\n%s", from, out)
+		}
+		if out := run("good", append(from, "--sha256", "arm64:00")...); strings.Contains(out, "INSTALLED") || !strings.Contains(out, "no hash for amd64") {
+			t.Errorf("%v: installed without a hash for this architecture:\n%s", from, out)
+		}
+		// The commands from before have no --sha256.
+		if out := run("good", from...); !strings.Contains(out, "INSTALLED") {
+			t.Errorf("%v without --sha256:\n%s", from, out)
+		}
 	}
 }
 

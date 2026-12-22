@@ -56,7 +56,10 @@ jobs:
           context: .
           target: hub
           platforms: linux/${{ matrix.arch }}
-          build-args: VERSION=${{ env.VERSION }}
+          # A release ships the agents of its GitHub release (see Dockerfile).
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            AGENT_RELEASE=${{ inputs.version && format('v{0}', inputs.version) || '' }}
           outputs: type=image,name=ghcr.io/farravid/farranest,push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,scope=${{ matrix.arch }},mode=max

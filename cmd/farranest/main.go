@@ -309,7 +309,7 @@ func serve() error {
 	}
 	rev := review.New(st.DB, hub)
 	agents := newAgents(set, prof, out)
-	fl := &fleet.Fleet{DB: st.DB, Hub: hub, Audit: auditLog, Review: rev, Settings: set, Box: box, Log: log, Demo: cfg.Demo, Agents: agents}
+	fl := &fleet.Fleet{DB: st.DB, Hub: hub, Audit: auditLog, Review: rev, Settings: set, Box: box, Log: log, Demo: cfg.Demo, Agents: agents, AgentDist: cfg.AgentDist}
 	engine := &uptime.Engine{
 		DB: st.DB, Hub: hub, Notifier: disp, Probe: fl.Prober(probe), Log: log,
 		Self:      &uptime.SelfCheck{Target: func() string { return set.Get().General.SelfCheckTarget }},
