@@ -72,6 +72,7 @@ func init() {
 			{Host: "app.example.com", Scheme: "https", Upstream: "https://192.0.2.11:8443", Protected: true},
 			{Host: "kb.home.arpa", Scheme: "http", Upstream: "http://192.0.2.10:80"},
 			{Host: "papeles.home.arpa", Scheme: "https", Upstream: "http://paperless:8000", Protected: true},
+			{Host: "photos.example.com", Scheme: "https", Upstream: "http://192.0.2.13:80", Protected: true},
 			{Host: "wiki.home.arpa", Scheme: "http", Upstream: "http://192.0.2.10:80"},
 		},
 	})
@@ -91,8 +92,8 @@ func TestNPMRelogin401(t *testing.T) {
 	}
 	f.current.Store("revoked") // the token expires on the server
 	got, err := src.Routes(context.Background())
-	if err != nil || len(got) != 4 {
-		t.Fatalf("got %d routes, %v; want 4 after one relogin", len(got), err)
+	if err != nil || len(got) != 5 {
+		t.Fatalf("got %d routes, %v; want 5 after one relogin", len(got), err)
 	}
 	if f.logins.Load() != 2 {
 		t.Fatalf("logins = %d, want 2", f.logins.Load())
