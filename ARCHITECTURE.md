@@ -626,7 +626,8 @@ The agent runs `smartctl --scan-open -j` and per disk `smartctl -j -a -n
 standby` every 5 min (fixed arguments, validated path, no shell); eMMC comes
 from sysfs; virtual disks and sleeping disks are skipped. Health is decided on
 the machine. SATA needs `CAP_SYS_RAWIO` and NVMe `CAP_SYS_ADMIN`, added by
-`install.sh --smart` in a separate drop-in; without them the agent reports the
+`install.sh --smart` in a separate drop-in (the agent holds them too: an
+accepted risk, see `docs/threat-model.md`); without them the agent reports the
 missing permission instead of hiding the disk. The hub keeps the last reading
 and a year of history (the last week whole, hourly before). One `smart`
 monitor per disk: down if health failed or the NVMe spare is under its

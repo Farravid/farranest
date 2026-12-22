@@ -65,3 +65,60 @@ func TestInstallScriptReadsFingerprintBeforeRestart(t *testing.T) {
 		t.Error("install.sh must print the fingerprint it read")
 	}
 }
+
+// The agent's unit is in two places, and CAP_DAC_READ_SEARCH reads any file or
+// raw disk that the unit doesn't hide.
+func TestAgentUnitHardening(t *testing.T) {
+	read := func(p string) string {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	// directives: what systemd reads of a unit, without comments or blanks.
+	directives := func(s string) string {
+		var out []string
+		for _, l := range strings.Split(s, "\n") {
+			if l = strings.TrimSpace(l); l != "" && l[0] != '#' && !strings.HasPrefix(l, "Documentation=") {
+				out = append(out, l)
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	script := read("deploy/agent/install.sh")
+	written := func(file string) string {
+		_, rest, ok := strings.Cut(script, "cat > /etc/systemd/system/"+file+" <<'EOF'\n")
+		if !ok {
+			t.Fatalf("install.sh does not write %s", file)
+		}
+		s, _, _ := strings.Cut(rest, "\nEOF\n")
+		return directives(s)
+	}
+	unit, smart := directives(read("deploy/systemd/farranest-agent.service")), directives(read("deploy/systemd/farranest-agent-smart.conf"))
+	if got := written("farranest-agent.service"); got != unit {
+		t.Errorf("install.sh writes another unit:\n%s\n\nwant:\n%s", got, unit)
+	}
+	if got := written("farranest-agent.service.d/smart.conf"); got != smart {
+		t.Errorf("install.sh writes another smart.conf:\n%s\n\nwant:\n%s", got, smart)
+	}
+	for _, want := range []string{"-/etc/shadow ", "-/etc/gshadow ", "-/etc/ssh ", "ProtectHome=yes", "ProtectSystem=strict", "DevicePolicy=closed", "DeviceAllow=char-195 rw", "NoNewPrivileges=yes"} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("the unit lacks %s", want)
+		}
+	}
+	// Hidden, their copies would be measured as empty and the size limit and
+	// the free space check would mean nothing.
+	if strings.Contains(unit, "/var/lib/docker") {
+		t.Error("the unit hides Docker's volumes")
+	}
+	// smartctl opens every kind of disk, which the unit closes.
+	if !strings.Contains(smart, "DevicePolicy=auto\nDeviceAllow=") {
+		t.Error("smart.conf does not open the disks")
+	}
+	// A smart.conf from before that is written again on an update without --smart.
+	detect := strings.Index(script, "if grep -qs 'install.sh --smart'")
+	if use := strings.Index(script, `if [ "$SMART" -eq 1 ]`); detect < 0 || use < detect {
+		t.Errorf("an existing smart.conf is not brought up to date (%d, %d)", detect, use)
+	}
+}

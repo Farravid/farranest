@@ -17,4 +17,4 @@ description: Farranest generates and manages systemd timers. It does not replace
 | Status, last result, run now, timeouts | Yes | |
 | Dependencies (`After=`, `Wants=`, `RequiresMountsFor=`) | Yes | |
 
-It also detects timers you wrote by hand and can adopt them.
+It also detects timers you wrote by hand and can adopt them, on machines whose agent accepts tasks (`--tasks`).

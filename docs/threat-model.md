@@ -251,10 +251,20 @@ without an account, so its port is treated as reachable by anyone
 - Native `farranest-agent` (`deploy/systemd/farranest-agent.service`): own user without
   login, `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`,
   writes only to `/var/lib/farranest-agent`. Capabilities: `CAP_DAC_READ_SEARCH` and
-  `CAP_SYS_PTRACE`, only to read `/proc/<pid>/fd` and learn which unit
+  `CAP_SYS_PTRACE`, used to read `/proc/<pid>/fd` and learn which unit
   listens on each port and which container or unit owns each connection to the
-  internet (homelab map, "Internet egress"); the `ptrace` call and `process_vm_readv/writev` are
+  internet (homelab map, "Internet egress"). **`CAP_DAC_READ_SEARCH` is not limited
+  to `/proc`**: it lets the process read any file of the host. The unit hides the
+  home folders, `/etc/shadow`, `/etc/gshadow`, `/etc/ssh` and `/etc/ssl/private`, and
+  closes every device but NVIDIA's (no raw disks). Everything else stays readable,
+  Docker's volumes included (the agent sizes them before copying them): a
+  read flaw in the agent reaches the apps' data. The `ptrace` call and `process_vm_readv/writev` are
   forbidden by a syscall filter. Group `systemd-journal` to read logs.
+  **Accepted risk, `install.sh --smart`**: smartctl inherits the agent's
+  capabilities, so the agent itself holds `CAP_SYS_RAWIO` and `CAP_SYS_ADMIN` and
+  can open the raw disks. Whoever takes over the agent's process there is
+  practically root on that machine. It is off by default; use it only where disk
+  health is worth that.
   It is **not** in the `docker` group: on other machines it reads Docker through a proxy
   published only on `127.0.0.1`. Every local user and every container with
   `network_mode: host` reaches that proxy, so `agent.example.yml` recommends
@@ -310,7 +320,9 @@ without an account, so its port is treated as reachable by anyone
   - `compose.snapshot`, `compose.snapshot.restore`, `compose.snapshot.forget`
     (only with `tasks.enabled`);
   - `jobs.run`;
-  - `tasks.apply`, `tasks.inspect`;
+  - `tasks.apply`, `tasks.inspect` (only with `tasks.enabled`; `tasks.inspect`
+    only for the tasks the agent reports. The hub gives an API key and the AI chat
+    its answer without the script, which may hold passwords);
   - `restic.snapshots`, `restic.stats`, `restic.ls`, `restic.check`,
     `restic.restore` (only with `tasks.enabled`).
 

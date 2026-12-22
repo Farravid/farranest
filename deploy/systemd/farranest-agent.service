@@ -39,7 +39,7 @@ ConfigurationDirectory=farranest
 
 # Knowing which unit listens on each port requires reading /proc/<pid>/fd of other
 # users. These are the only two capabilities, and ptrace is forbidden as a
-# system call: the kernel uses them to show /proc, nothing more.
+# system call. CAP_DAC_READ_SEARCH is not limited to /proc: see below.
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
 AmbientCapabilities=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
 SystemCallFilter=@system-service
@@ -49,6 +49,13 @@ SystemCallArchitectures=native
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+# That capability would let it read any file or raw disk of the host, and it
+# needs none of these. Docker's volumes stay readable, to size their copies.
+InaccessiblePaths=-/etc/shadow -/etc/shadow- -/etc/gshadow -/etc/gshadow- -/etc/ssh -/etc/ssl/private
+# The only devices: NVIDIA's (major 195), for NVML. By number, because the
+# driver may load after the agent starts.
+DevicePolicy=closed
+DeviceAllow=char-195 rw
 PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
@@ -65,7 +72,7 @@ MemoryDenyWriteExecute=yes
 # AF_NETLINK: read the interfaces' addresses; without them the map
 # cannot match the machine with its network card and draws it twice.
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-# No PrivateDevices: NVML needs /dev/nvidia*. No PrivateNetwork: the
+# No PrivateDevices: NVML needs /dev/nvidia* (DeviceAllow). No PrivateNetwork: the
 # network metrics and /proc/net must be the host's.
 UMask=0077
 

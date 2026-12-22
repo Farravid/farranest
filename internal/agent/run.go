@@ -482,11 +482,20 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		defer cancel()
 		res(nil, a.Jobs.Start(c, args.ID))
 	case "tasks.inspect":
-		// Only reads: it needs no tasks.enabled.
+		// It reads, but root's scripts and what they hold: only where Farranest
+		// may take the task over, and only units this agent reported as tasks.
 		var args agentproto.UnitArgs
 		json.Unmarshal(m.Data, &args)
 		if a.Tasks == nil {
 			res(nil, errors.New("Farranest tasks only exist on Linux"))
+			return
+		}
+		if !a.Cfg.Tasks.Enabled {
+			res(nil, ErrTasksOff)
+			return
+		}
+		if a.Jobs == nil || !a.Jobs.Watches(args.Unit) {
+			res(nil, fmt.Errorf("%s is not one of this machine's scheduled tasks", args.Unit))
 			return
 		}
 		res(Inspect(a.Cfg, "", args.Unit))

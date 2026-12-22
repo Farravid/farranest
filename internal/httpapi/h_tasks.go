@@ -31,7 +31,7 @@ func (s *Server) taskRoutes() []Route {
 		r("POST", "/tasks/{id}/versions/{version}/restore", "Tasks", "tasksRestore", "Goes back to a saved version (with a key, waits for approval only if its plan can delete backups)", "admin").acts().destructiveWhen(s.losesBackups("tasksRestore")).with(s.tasksRestore).io("", "Task"),
 		r("DELETE", "/tasks/{id}", "Tasks", "tasksDelete", "Deletes a task: the agent stops it and removes its files (with a key, waits for approval)", "admin").acts().destructive().with(s.tasksDelete).io("", "Object"),
 		r("POST", "/tasks/{id}/run", "Tasks", "tasksRun", "Runs a task now (a key without admin: only tasks with a manual trigger)", "restart").acts().with(s.tasksRun).io("", "Object"),
-		r("GET", "/jobs/{id}/adopt", "Tasks", "jobsAdopt", "Proposal of a Farranest task that would replace a hand-made unit: with a timer, a .path or at boot (read-only; create it with POST /tasks)", "admin").with(s.jobsAdopt).io("", "TaskInput"),
+		r("GET", "/jobs/{id}/adopt", "Tasks", "jobsAdopt", "Proposal of a Farranest task that would replace a hand-made unit: with a timer, a .path or at boot (read-only; create it with POST /tasks). An API key gets it without the script (scriptHidden), which may hold passwords", "admin").with(s.jobsAdopt).io("", "TaskInput"),
 	}
 }
 
@@ -211,7 +211,19 @@ func (s *Server) jobsAdopt(w http.ResponseWriter, r *http.Request, c *req) {
 		s.taskErr(w, err)
 		return
 	}
-	writeJSON(w, 200, taskInput{MachineID: mid, TaskDef: d})
+	out := adoptProposal{taskInput: taskInput{MachineID: mid, TaskDef: d}}
+	if c.User == nil || c.Via != "" {
+		out.Script, out.ScriptHidden = "", true
+	}
+	writeJSON(w, 200, out)
+}
+
+// adoptProposal: the script holds what the unit has in Environment= and in
+// its own script, passwords included, so only a person on the web sees it: not
+// an API key, nor the AI chat.
+type adoptProposal struct {
+	taskInput
+	ScriptHidden bool `json:"scriptHidden,omitempty"`
 }
 
 func (s *Server) tasksRun(w http.ResponseWriter, r *http.Request, c *req) {

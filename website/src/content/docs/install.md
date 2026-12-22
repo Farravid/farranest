@@ -101,7 +101,7 @@ Other options:
 | `--version v1.2.3` | Install a given release instead of the latest. |
 | `--from-hub` | Download the binary from the hub, for machines without internet access. |
 | `--binary ./farranest-agent` | Use a binary you already have. |
-| `--smart` | Read disk health (SMART). Needs `smartmontools`. |
+| `--smart` | Read disk health (SMART). Needs `smartmontools`. The agent gets `CAP_SYS_ADMIN`, `CAP_SYS_RAWIO` and access to the raw disks, so anyone who took over its process would be practically root there. Off by default. |
 | `--tasks` | Let Farranest create scheduled tasks and backup plans on this machine. They run as root, so this is root for Farranest on that machine. Off by default. |
 
 `checksums.txt` is signed with cosign. To check it by hand:

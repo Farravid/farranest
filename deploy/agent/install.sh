@@ -189,6 +189,9 @@ SystemCallArchitectures=native
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/etc/shadow -/etc/shadow- -/etc/gshadow -/etc/gshadow- -/etc/ssh -/etc/ssl/private
+DevicePolicy=closed
+DeviceAllow=char-195 rw
 PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
@@ -208,7 +211,10 @@ UMask=0077
 WantedBy=multi-user.target
 EOF
 # SMART: smartctl inherits the agent's capabilities. CAP_SYS_ADMIN is broad,
-# so only with --smart, on machines with physical disks.
+# so only with --smart, on machines with physical disks. A drop-in from an
+# earlier version is written again: without its device lines the unit above
+# would hide the disks.
+if grep -qs 'install.sh --smart' /etc/systemd/system/farranest-agent.service.d/smart.conf; then SMART=1; fi
 if [ "$SMART" -eq 1 ]; then
   mkdir -p /etc/systemd/system/farranest-agent.service.d
   cat > /etc/systemd/system/farranest-agent.service.d/smart.conf <<'EOF'
@@ -218,6 +224,9 @@ if [ "$SMART" -eq 1 ]; then
 [Service]
 CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN
 AmbientCapabilities=CAP_SYS_RAWIO CAP_SYS_ADMIN
+# The disks are block, NVMe and RAID controller devices: no device limit here.
+DevicePolicy=auto
+DeviceAllow=
 EOF
   [ -x /usr/sbin/smartctl ] || command -v smartctl >/dev/null ||
     echo "farranest-agent: WARNING: smartctl is missing; install smartmontools to read the disks' SMART" >&2

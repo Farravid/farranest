@@ -404,10 +404,10 @@ var Tools = []tool{
 			return call{Method: "POST", Path: "/api/v1/tasks", Body: b}
 		}},
 	{Name: "adopt_job", Title: "Propose moving a hand-made task to Farranest", Scopes: admin, ReadOnly: true, Idempotent: true,
-		Description: "Reads a hand-made systemd unit (a job without task, from list_jobs: with a timer, a .path or at boot) and returns the Farranest task that would replace it: title, schedule, mounts, script with its arguments, and replaces. It changes nothing: review it and create it with create_task (with replaces) so the old one stops when it is applied.",
+		Description: "Reads a hand-made systemd unit (a job without task, from list_jobs: with a timer, a .path or at boot) and returns the Farranest task that would replace it: title, schedule, mounts and replaces. The script is left out (scriptHidden), because it may hold passwords: a person adopts the job from its page in the web, or gives you the script for create_task (with replaces, so the old one stops when it is applied). It changes nothing.",
 		Params:      []param{{Name: "jobId", Type: "integer", Desc: "Numeric job id.", Required: true, Min: 1}},
 		// Read from a unit file on the machine.
-		Untrusted: []string{"$.name", "$.title", "$.schedule", "$.requires", "$.requiresMounts", "$.script", "$.replaces"},
+		Untrusted: []string{"$.name", "$.title", "$.schedule", "$.requires", "$.requiresMounts", "$.replaces"},
 		Build:     func(a args) call { return call{Method: "GET", Path: "/api/v1/jobs/" + id(a, "jobId") + "/adopt"} }},
 	{Name: "update_task", Title: "Change a task", Scopes: admin, Effect: true, Idempotent: true,
 		Description: "Changes what is indicated in a Farranest task (title, kind, schedule, enabled, time limit, dependencies). Not the script: for that, use set_task_script.",

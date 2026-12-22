@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/caller"
 )
 
 // tasksPeer accepts every tasks.apply.
@@ -18,6 +19,9 @@ func (p *tasksPeer) Call(ctx context.Context, name string, args any) (json.RawMe
 	if name == "tasks.apply" {
 		p.sets = append(p.sets, args.(agentproto.TasksApplyArgs).Tasks)
 		return json.Marshal(agentproto.TasksApplyResult{})
+	}
+	if name == "tasks.inspect" {
+		return json.Marshal(agentproto.TaskDef{Name: "nightly", Title: "Nightly", Kind: "backup", Schedule: "*-*-* 05:00:00", Script: "#!/bin/bash\nexport TOKEN=hunter2\n", Replaces: "nightly.service"})
 	}
 	return nil, errors.New("unknown_command")
 }
@@ -208,5 +212,31 @@ func TestRestartKeyRunsOnlyRemedies(t *testing.T) {
 	}
 	if st, out := c.bearer(admin, "POST", fmt.Sprintf("/api/v1/tasks/%d/run", sched), map[string]any{}); st == 403 {
 		t.Fatalf("admin key refused: %d %v", st, out)
+	}
+}
+
+// The script of a hand-made unit carries its Environment= values: a person on
+// the web needs it to adopt the task, a key and the AI chat don't get it.
+func TestAdoptHidesTheScriptFromKeysAndChat(t *testing.T) {
+	c, _, local := newFleetServer(t)
+	c.setup()
+	ctx := context.Background()
+	c.srv.Fleet.AttachPeer(ctx, local, &tasksPeer{})
+	c.srv.Fleet.IngestJobs(ctx, local, agentproto.JobsReport{At: 1, Jobs: []agentproto.Job{{ID: "systemd:nightly.timer", Source: "systemd", Unit: "nightly.service", Kind: "backup", Title: "nightly"}}})
+	_, jobs := c.doList("GET", "/api/v1/jobs")
+	if len(jobs) != 1 {
+		t.Fatalf("jobs %v", jobs)
+	}
+	path := fmt.Sprintf("/api/v1/jobs/%v/adopt", jobs[0]["id"])
+	if resp, out := c.do("GET", path, nil, false); resp.StatusCode != 200 || !strings.Contains(fmt.Sprint(out["script"]), "hunter2") || out["scriptHidden"] != nil {
+		t.Errorf("a person: %d %v", resp.StatusCode, out)
+	}
+	st, out := c.bearer(c.newKey("ops", []string{"read", "admin"}, false), "GET", path, nil)
+	if st != 200 || strings.Contains(fmt.Sprint(out), "hunter2") || out["scriptHidden"] != true || out["schedule"] != "*-*-* 05:00:00" || out["replaces"] != "nightly.service" {
+		t.Errorf("a key: %d %v", st, out)
+	}
+	st, body, err := c.srv.Do(ctx, caller.Caller{Kind: "user", UserID: 1, Via: "chat"}, "GET", path, nil, nil)
+	if err != nil || st != 200 || strings.Contains(string(body), "hunter2") || !strings.Contains(string(body), `"scriptHidden":true`) {
+		t.Errorf("the chat: %d %s %v", st, body, err)
 	}
 }

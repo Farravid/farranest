@@ -267,3 +267,33 @@ func TestApplyRetiresReplacedTimer(t *testing.T) {
 }
 
 func d2(d agentproto.TaskDef) agentproto.TaskDef { d.Enabled = true; return d }
+
+// tasks.inspect returns root's scripts: only where Farranest may take tasks
+// over, and only for the tasks this agent reports.
+func TestHandleTasksInspectNeedsTasksEnabled(t *testing.T) {
+	a, _ := testAgent(t)
+	a.Tasks = &Tasks{}
+	a.Jobs = &Jobs{last: &agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "systemd:nightly.timer", Unit: "nightly.service"}}}}
+	inspect := func(unit string) string { return call(a, "tasks.inspect", agentproto.UnitArgs{Unit: unit}).Error }
+	if got := inspect("nightly.service"); got != ErrTasksOff.Error() {
+		t.Errorf("without tasks.enabled: %q", got)
+	}
+	a.Cfg.Tasks.Enabled = true
+	if got := inspect("other.service"); got != "other.service is not one of this machine's scheduled tasks" {
+		t.Errorf("a unit nobody reported: %q", got)
+	}
+	// It got as far as reading the unit, which this machine doesn't have.
+	if got := inspect("nightly.service"); got == "" || strings.Contains(got, "scheduled tasks") || got == ErrTasksOff.Error() {
+		t.Errorf("a reported unit: %q", got)
+	}
+}
+
+func TestInspectDoesNotQuoteABrokenEnvironment(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, handUnitDir)
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "x.service"), []byte("[Service]\nType=oneshot\nEnvironment=PASS=two words\nExecStart=/bin/true\n"), 0o644)
+	if _, err := Inspect(&Config{}, root, "x.service"); err == nil || strings.Contains(err.Error(), "words") {
+		t.Errorf("%v", err)
+	}
+}
