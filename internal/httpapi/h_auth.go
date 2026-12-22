@@ -165,6 +165,7 @@ func (s *Server) oidcConfig() auth.OIDCConfig {
 		ClientSecret: s.Settings.Reveal(settings.FieldOIDCSecret, st.Auth.OIDC.Secret),
 		RedirectURL:  strings.TrimRight(st.General.PublicURL, "/") + "/api/v1/auth/oidc/callback",
 		HTTPClient:   s.Out.Client,
+		KnownOnly:    st.Auth.OIDC.KnownOnly,
 	}
 }
 
@@ -189,7 +190,11 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	u, err := s.Auth.OIDCCallback(w, r, s.oidcConfig())
 	if err != nil {
 		s.Log.Warn("oidc callback", "err", err)
-		http.Redirect(w, r, "/#/login?error=oidc", http.StatusFound)
+		code := "oidc"
+		if errors.Is(err, auth.ErrExternalNoAccount) {
+			code = "oidc_no_account"
+		}
+		http.Redirect(w, r, "/#/login?error="+code, http.StatusFound)
 		return
 	}
 	if _, err := s.Auth.Create(r.Context(), w, u.ID, s.clientIP(r), r.UserAgent()); err != nil {

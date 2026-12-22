@@ -621,6 +621,9 @@ export const en: Record<keyof typeof es, string> = {
 
   'access.oidcIntro': 'Sign in with your identity provider (Authentik, Authelia, Keycloak…)',
   'access.oidcEnable': 'Allow OIDC sign-in',
+  'access.oidcCreate': 'Create accounts on first sign-in',
+  'access.oidcCreateHint': 'When off, only people who already have an account here can sign in. Add the account in Users with the username from your provider and no password.',
+  'access.oidcCreateOn': 'Anyone your provider lets into its Farranest app gets a viewer account here, and viewers see everything.',
   'access.issuer': 'Issuer',
   'access.proxy': 'Trusted proxy header',
   'access.proxyIntro': 'If a proxy already authenticates users, Farranest can trust its header. Only from that IP: from anywhere else it’s ignored.',
@@ -714,6 +717,8 @@ export const en: Record<keyof typeof es, string> = {
   'login.totpHint': 'The 6 digits from your authenticator app',
   'login.submit': 'Sign in',
   'login.oidc': 'Sign in with your identity provider',
+  'login.oidcFailed': 'Sign-in with your identity provider didn’t finish. Try again; if it keeps failing, the reason is in Farranest’s log.',
+  'login.oidcNoAccount': 'Your identity provider recognized you, but you don’t have a Farranest account. Ask an administrator to add one in Settings → Users & sign-in, with your username from the provider and no password. Then sign in again.',
   'login.bad': 'Wrong username or password',
   'login.badTotp': 'The code is invalid or expired',
   'login.rateLimited': 'Too many attempts. Wait {s} min before trying again.',

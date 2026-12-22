@@ -5,6 +5,7 @@ import type { Bootstrap, DiscoveryProvider, User } from '../api/types'
 import { Field, Segmented } from '../components/ui'
 import { useI18n, type Lang } from '../i18n'
 import { FarranestMark } from '../lib/icons'
+import { navigate } from '../lib/router'
 import { resumeStep, setupStepKey, type SetupStep } from '../lib/setupStep'
 import { ConnectionForm } from './AiConnections'
 
@@ -35,7 +36,11 @@ export function Login({ boot, onLogin }: { boot: Bootstrap; onLogin: (u: User) =
   const { t } = useI18n()
   const [form, setForm] = useState({ username: '', password: '', totp: '' })
   const [needTotp, setNeedTotp] = useState(false)
-  const [error, setError] = useState('')
+  // The OIDC callback comes back to /#/login?error=<code>.
+  const [error, setError] = useState(() => {
+    const code = new URLSearchParams(window.location.hash.split('?')[1]).get('error')
+    return code === 'oidc_no_account' ? t('login.oidcNoAccount') : code === 'oidc' ? t('login.oidcFailed') : ''
+  })
   const [busy, setBusy] = useState(false)
 
   const submit = async (e: FormEvent) => {
@@ -45,6 +50,7 @@ export function Login({ boot, onLogin }: { boot: Bootstrap; onLogin: (u: User) =
     try {
       const res = await api.post<{ user: User; csrf: string }>('/auth/login', needTotp ? form : { username: form.username, password: form.password })
       setCsrf(res.csrf)
+      if (window.location.hash.startsWith('#/login')) navigate('/', true)
       onLogin(res.user)
     } catch (err) {
       if (err instanceof ApiError && err.code === 'totp_required') setNeedTotp(true)

@@ -129,10 +129,15 @@ func (a AI) Clone() AI {
 }
 
 type OIDC struct {
-	Enabled  bool   `json:"enabled"`
-	Issuer   string `json:"issuer"`
-	ClientID string `json:"clientId"`
-	Secret   string `json:"secret,omitempty"` // sealed
+	Enabled bool `json:"enabled"`
+	// KnownOnly refuses an identity that has no account here instead of
+	// creating one. It is false when absent, so settings stored before it
+	// existed (and undo copies of them) keep creating accounts; Load sets it
+	// on a new install.
+	KnownOnly bool   `json:"knownOnly"`
+	Issuer    string `json:"issuer"`
+	ClientID  string `json:"clientId"`
+	Secret    string `json:"secret,omitempty"` // sealed
 }
 
 type Proxy struct {
@@ -505,8 +510,12 @@ const key = "settings"
 
 func Load(ctx context.Context, st *store.Store, box *secrets.Box, dockerHost string) (*Service, error) {
 	s := &Service{st: st, Box: box, cur: Defaults(dockerHost)}
-	if _, err := st.GetJSON(ctx, key, &s.cur); err != nil {
+	found, err := st.GetJSON(ctx, key, &s.cur)
+	if err != nil {
 		return nil, err
+	}
+	if !found { // never saved, so OIDC has never been on here
+		s.cur.Auth.OIDC.KnownOnly = true
 	}
 	if s.cur.Network.Interval == 0 { // stored before phase 4
 		s.cur.Network = Defaults(dockerHost).Network

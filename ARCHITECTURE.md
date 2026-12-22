@@ -1144,7 +1144,9 @@ the copy.
   `FARRANEST_COOKIE_SECURE=false` exists for plain-HTTP testing; the bootstrap
   warns when cookies cannot work.
 - Login throttling per user and IP with exponential lockout.
-- Optional OIDC (code + PKCE) and trusted-header sign-in from a reverse proxy
+- Optional OIDC (code + PKCE; `settings.auth.oidc.knownOnly` refuses identities
+  without an account, and is true only on installs that had no saved settings
+  when it appeared) and trusted-header sign-in from a reverse proxy
   (`settings.auth.proxy`: header, trusted IP and an optional sealed secret the
   proxy sends in `X-Farranest-Proxy-Secret`). `FARRANEST_TRUSTED_PROXIES`
   (IPs or CIDRs) says whose `X-Forwarded-For` is believed for the client IP

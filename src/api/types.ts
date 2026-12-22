@@ -303,7 +303,7 @@ export interface Settings {
   weather: { enabled: boolean; latitude: number; longitude: number; label: string; units: 'metric' | 'imperial' }
   ai: { enabled: boolean; default: string | null; connections: AiConnection[]; source?: 'person' | 'auto' | null; autoFrom?: string | null }
   auth: {
-    oidc: { enabled: boolean; issuer: string; clientId: string; hasSecret: boolean; secret?: string }
+    oidc: { enabled: boolean; issuer: string; clientId: string; createAccounts: boolean; hasSecret: boolean; secret?: string }
     proxy: { enabled: boolean; header: string; trustedIp: string; sameHost?: boolean; hasSecret?: boolean; secret?: string }
   }
   docker: { endpoint: string }
