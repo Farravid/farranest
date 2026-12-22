@@ -1041,8 +1041,10 @@ for a backup, a run under 10 % of the usual duration; inconclusive while the
 machine is silent. The time a job was switched off does not count as late. The
 hub adds the reported runs to the ones it knows, because a journal may only go
 back a few days. Jobs that run more often than every 30 min go down only after 3
-failures in a row. The autopilot never relaxes these or restarts anything for
-them.
+failures in a row. A Proxmox or PBS job may come without its schedule; its
+runs about two hours or less apart then count as one, unless they went on for
+a day, so that a backup started by hand several times does not set the period.
+The autopilot never relaxes these or restarts anything for them.
 
 **System update reviewer** (`fleet` review loop, every 5 min): before each
 `update` job runs (about 3 h ahead, with pending packages and the sensitive
