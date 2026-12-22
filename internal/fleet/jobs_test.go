@@ -302,6 +302,7 @@ func TestJobNotOverdueBeforeItsNextRun(t *testing.T) {
 	weekdays := []agentproto.JobRun{at(5*day + 9*time.Hour), at(4*day + 9*time.Hour), at(3*day + 9*time.Hour), at(2*day + 9*time.Hour)}
 	byHand := []agentproto.JobRun{at(10*day + 30*time.Minute), at(10*day + 15*time.Minute), at(10 * day)}
 	stale := []agentproto.JobRun{at(10*day + 6*time.Hour), at(10 * day)}
+	firstRun := []agentproto.JobRun{{ID: "1", Start: now.Add(-4 * time.Hour).UnixMilli(), Result: "running"}}
 	tomorrow := now.Add(15 * time.Hour).UnixMilli()
 	for name, c := range map[string]struct {
 		source, schedule string
@@ -310,6 +311,9 @@ func TestJobNotOverdueBeforeItsNextRun(t *testing.T) {
 		overdue          bool
 	}{
 		"weekdays, on Sunday":           {"systemd", "Mon..Fri *-*-* 03:00:00", tomorrow, weekdays, false},
+		"weekdays, just fired":          {"systemd", "Mon..Fri *-*-* 03:00:00", now.Add(-4 * time.Minute).UnixMilli(), weekdays, false},
+		"weekdays, not reported since":  {"systemd", "Mon..Fri *-*-* 03:00:00", now.Add(-3 * time.Hour).UnixMilli(), weekdays, true},
+		"every 1 h, long first run":     {"farranest", "every 1h", 0, firstRun, false},
 		"monthly, tried by hand":        {"farranest", "*-*-01 03:00:00", now.Add(2 * day).UnixMilli(), byHand, false},
 		"weekdays, its timer is off":    {"systemd", "Mon..Fri *-*-* 03:00:00", 0, weekdays, true},
 		"daily, fires and never starts": {"systemd", "*-*-* 03:00:00", tomorrow, weekdays, true},

@@ -305,7 +305,8 @@ func JobPeriod(j agentproto.Job) time.Duration {
 		sort.Slice(gaps, func(a, b int) bool { return gaps[a] < gaps[b] })
 		return time.Duration(gaps[len(gaps)/2]) * time.Millisecond
 	}
-	if p := intervalPeriod(j.Schedule); p > 0 && len(starts) > 0 {
+	// A long first run is running, not late.
+	if p := intervalPeriod(j.Schedule); p > 0 && len(starts) > 0 && j.Runs[len(j.Runs)-1].Result != "running" {
 		return p
 	}
 	if n := len(starts); n > 0 && j.Next > starts[n-1] {
@@ -317,9 +318,11 @@ func JobPeriod(j agentproto.Job) time.Duration {
 // waitingItsTurn: systemd holds a next run ahead for a schedule with uneven
 // gaps ("Mon..Fri 03:00", once a month). The timer is alive and has skipped
 // nothing, whatever the usual gap says. A regular schedule is still judged by
-// its period: its timer can fire without the service starting.
+// its period: its timer can fire without the service starting. The grace
+// covers the minutes between a run and the agent's next report, when the
+// hub still has the old next run.
 func waitingItsTurn(j agentproto.Job, now time.Time) bool {
-	return (j.Source == "systemd" || j.Source == "farranest") && j.Next > now.UnixMilli() &&
+	return (j.Source == "systemd" || j.Source == "farranest") && j.Next > now.Add(-jobGrace(0)).UnixMilli() &&
 		calendarPeriod(j.Schedule) == 0 && intervalPeriod(j.Schedule) == 0
 }
 
