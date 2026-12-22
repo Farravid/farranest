@@ -370,11 +370,16 @@ func TestJobRunsOutliveTheJournal(t *testing.T) {
 	if rs := f.ms[id].jobs[0].Runs; len(rs) != 3 || rs[2].Result != "ok" {
 		t.Fatalf("runs: %+v", rs)
 	}
-	// One cut short (the machine lost power) doesn't run forever.
+	// The power went out during a copy and its journal was lost: it failed.
 	report(at(time.Minute, "d", "running"))
 	report()
-	if o := probe(f); o.Outcome != uptime.OutcomeOK || !strings.HasPrefix(o.Message, "Fine") {
-		t.Fatalf("after a run nobody finished: %s %q", o.Outcome, o.Message)
+	if o := probe(f); o.Kind != "job_failed" || !strings.Contains(o.Message, "did not finish") {
+		t.Fatalf("after a run nobody finished: %s %q", o.Kind, o.Message)
+	}
+	// The agent had only failed to read it for a while.
+	report(at(time.Minute, "d", "ok"))
+	if o := probe(f); o.Outcome != uptime.OutcomeOK || len(f.ms[id].jobs[0].Runs) != 4 {
+		t.Fatalf("reported again: %s %q", o.Kind, o.Message)
 	}
 
 	many := make([]agentproto.JobRun, jobMemoryRuns)
@@ -396,27 +401,98 @@ func TestJobRunsOutliveTheJournal(t *testing.T) {
 	}
 }
 
+// A task switched off is not late, nor is it the moment it is switched on
+// again. What its last run said doesn't change.
 func TestTaskSwitchedOffIsNotLate(t *testing.T) {
 	f, c := newFleet(t)
 	ctx := context.Background()
 	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "atlas", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "j", LastSeen: c.now()})
 	f.AttachPeer(ctx, id, nil)
-	f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli(), Jobs: []agentproto.Job{
-		{ID: "task:tidy", Kind: "task", Source: "farranest", Task: "tidy", Title: "Tidy", Schedule: "*-*-* 04:00:00", Runs: dailyRuns(c.now(), 5, time.Minute)}}})
-	c.add(5 * 24 * time.Hour)
-	f.Ingest(ctx, id, metricsAt(c.now(), 10))
-	for _, on := range []bool{true, false} {
-		def, _ := json.Marshal(agentproto.TaskDef{Name: "tidy", Title: "Tidy", Kind: "task", Schedule: "*-*-* 04:00:00", Enabled: on})
+	day := 24 * time.Hour
+	often := dailyRuns(c.now(), 3, time.Minute)
+	for i := range often {
+		often[i].Start = c.now().Add(time.Duration(i-3) * 5 * time.Minute).UnixMilli()
+		often[i].End = often[i].Start + 1000
+	}
+	often[2].Result = "failed"
+	jobs := []agentproto.Job{
+		{ID: "task:tidy", Kind: "task", Source: "farranest", Task: "tidy", Title: "Tidy", Schedule: "*-*-* 04:00:00", Runs: dailyRuns(c.now(), 5, time.Minute)},
+		{ID: "task:often", Kind: "task", Source: "farranest", Task: "often", Title: "Often", Schedule: "every 5m", Runs: often}}
+	set := func(on bool, ago time.Duration) {
+		t.Helper()
 		if _, err := f.DB.Exec(`DELETE FROM tasks`); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.DB.Exec(`INSERT INTO tasks(machine_id,name,def,version,updated_by,updated_at) VALUES(?,?,?,1,'t',0)`, id, "tidy", string(def)); err != nil {
-			t.Fatal(err)
-		}
-		for _, v := range f.jobMonitors(id) {
-			if o := f.probeJob(v.Config); (o.Kind == "job_overdue") != on {
-				t.Errorf("enabled %v: %s %q", on, o.Kind, o.Message)
+		for _, j := range jobs {
+			def, _ := json.Marshal(agentproto.TaskDef{Name: j.Task, Title: j.Title, Kind: "task", Schedule: j.Schedule, Enabled: on})
+			if _, err := f.DB.Exec(`INSERT INTO tasks(machine_id,name,def,version,updated_by,updated_at) VALUES(?,?,?,1,'t',?)`, id, j.Task, string(def), c.now().Add(-ago).UnixMilli()); err != nil {
+				t.Fatal(err)
 			}
 		}
 	}
+	f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli(), Jobs: jobs})
+	c.add(20 * day)
+	f.Ingest(ctx, id, metricsAt(c.now(), 10))
+	for _, s := range []struct {
+		name string
+		on   bool
+		ago  time.Duration
+		kind string
+	}{
+		{"on for a month", true, 30 * day, "job_overdue"},
+		{"switched off", false, 20 * day, ""},
+		{"just switched on", true, time.Minute, ""},
+		{"switched on two days ago", true, 2 * day, "job_overdue"},
+	} {
+		set(s.on, s.ago)
+		for _, v := range f.jobMonitors(id) {
+			if o := f.probeJob(v.Config); o.Kind != s.kind {
+				t.Errorf("%s, %s: %q %q", v.Name, s.name, o.Kind, o.Message)
+			}
+		}
+	}
+}
+
+// A timer stopped for days and started again is not late either, also after
+// the hub restarts.
+func TestTimerBackIsNotLate(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "atlas", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "j", LastSeen: c.now()})
+	f.AttachPeer(ctx, id, nil)
+	copyJob := agentproto.Job{ID: "systemd:copy.service", Kind: "backup", Source: "systemd", Title: "Copy", Schedule: "*-*-* 04:00:00", Runs: dailyRuns(c.now(), 5, time.Minute)}
+	other := agentproto.Job{ID: "systemd:apt.service", Kind: "update", Source: "systemd", Title: "Apt"}
+	report := func(js ...agentproto.Job) {
+		f.Ingest(ctx, id, metricsAt(c.now(), 10))
+		f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli(), Jobs: js})
+	}
+	report(copyJob, other)
+	report(other)
+	c.add(15 * 24 * time.Hour)
+	copyJob.Runs = nil
+	report(copyJob, other)
+	report(copyJob, other)
+	g := &Fleet{DB: f.DB, Hub: f.Hub, Engine: f.Engine, Log: f.Log, ms: map[int64]*mstate{}, now: f.now}
+	if err := g.load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.loadJobs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	judge := func(want string) {
+		t.Helper()
+		for name, h := range map[string]*Fleet{"running": f, "restarted": g} {
+			h.Ingest(ctx, id, metricsAt(c.now(), 10))
+			for _, v := range h.jobMonitors(id) {
+				if strings.Contains(v.Name, "Copy") {
+					if o := h.probeJob(v.Config); o.Kind != want {
+						t.Errorf("%s: %q %q, want %q", name, o.Kind, o.Message, want)
+					}
+				}
+			}
+		}
+	}
+	judge("")
+	c.add(2 * 24 * time.Hour)
+	judge("job_overdue")
 }

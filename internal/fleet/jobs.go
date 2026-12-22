@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -58,7 +59,14 @@ type jobState struct {
 	agentproto.Job
 	dbID int64
 	seen time.Time
-	gen  int // m.jobsGen of the last report that mentioned it
+	gen  int       // m.jobsGen of the last report that mentioned it
+	back time.Time // when it was reported again after being gone
+}
+
+// storedJob is what jobs.data holds.
+type storedJob struct {
+	agentproto.Job
+	Back int64 `json:"back,omitempty"` // jobState.back, unix ms
 }
 
 // gone: the machine's last report didn't mention the job (its timer was
@@ -76,6 +84,14 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		f.mu.Unlock()
 		return
 	}
+	known := make(map[string]jobState, len(m.jobs))
+	for _, j := range m.jobs {
+		k := *j
+		if j.gone(m) {
+			k.back = now
+		}
+		known[j.ID] = k
+	}
 	f.mu.Unlock()
 
 	tx, err := f.DB.BeginTx(ctx, nil)
@@ -90,7 +106,12 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		}
 		meta := j
 		meta.Runs = nil
-		b, _ := json.Marshal(meta)
+		old := known[j.ID]
+		stored := storedJob{Job: meta}
+		if !old.back.IsZero() {
+			stored.Back = old.back.UnixMilli()
+		}
+		b, _ := json.Marshal(stored)
 		var dbID int64
 		if err := tx.QueryRowContext(ctx, `INSERT INTO jobs(machine_id,job_id,data,seen_at) VALUES(?,?,?,?)
 			ON CONFLICT(machine_id,job_id) DO UPDATE SET data=excluded.data, seen_at=excluded.seen_at RETURNING id`,
@@ -99,7 +120,8 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 			return
 		}
 		runs := make([]agentproto.JobRun, 0, len(j.Runs))
-		for _, run := range j.Runs {
+		reported := append(cutRuns(old.Runs, j, len(r.Errors) > 0), j.Runs...)
+		for _, run := range reported {
 			if run.ID == "" || run.Start <= 0 {
 				continue
 			}
@@ -108,9 +130,8 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 				ON CONFLICT(job,run_id) DO UPDATE SET start=excluded.start, data=excluded.data`, dbID, run.ID, run.Start, string(rb))
 			runs = append(runs, run)
 		}
-		sortRuns(runs)
-		js := &jobState{Job: meta, dbID: dbID, seen: now}
-		js.Runs = recentRuns(runs, now)
+		js := &jobState{Job: meta, dbID: dbID, seen: now, back: old.back}
+		js.Runs = recentRuns(mergeRuns(old.Runs, runs), now)
 		states = append(states, js)
 	}
 	names := make([]any, 0, len(r.Stores)+1)
@@ -135,9 +156,6 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		}
 		for _, s := range states {
 			s.gen = m.jobsGen
-			if old := byID[s.ID]; old != nil {
-				s.Runs = recentRuns(mergeRuns(old.Runs, s.Runs), now)
-			}
 			byID[s.ID] = s // a job missing from this report stays, gone, until pruneJobs forgets it
 		}
 		m.jobs = m.jobs[:0]
@@ -171,7 +189,7 @@ func sortJobs(js []*jobState) {
 // mergeRuns adds the reported runs to the known ones. A journal kept for a few
 // days forgets runs the hub has seen: without them a weekly copy that failed
 // would look like one that never ran. A known run still marked as running and
-// no longer reported is dropped, because nothing will tell how it ended.
+// no longer reported is dropped: nothing will tell how it ended.
 func mergeRuns(known, reported []agentproto.JobRun) []agentproto.JobRun {
 	in := make(map[string]bool, len(reported))
 	for _, r := range reported {
@@ -185,6 +203,24 @@ func mergeRuns(known, reported []agentproto.JobRun) []agentproto.JobRun {
 	}
 	out = append(out, reported...)
 	sortRuns(out)
+	return out
+}
+
+// cutRuns returns, as failed, the known runs of a systemd job that were running
+// and that its agent no longer finds: the power went out and the journal of that
+// boot is lost. Not when the agent could not read something, nor for other
+// sources, whose lists can leave out a run for a moment.
+func cutRuns(known []agentproto.JobRun, j agentproto.Job, unread bool) []agentproto.JobRun {
+	var out []agentproto.JobRun
+	if unread || (j.Source != "systemd" && j.Source != "farranest") {
+		return out
+	}
+	for _, r := range known {
+		if r.Result == "running" && !slices.ContainsFunc(j.Runs, func(x agentproto.JobRun) bool { return x.ID == r.ID }) {
+			r.Result, r.Message = "failed", "It did not finish: the machine shut down or rebooted midway"
+			out = append(out, r)
+		}
+	}
 	return out
 }
 
@@ -272,7 +308,7 @@ func (f *Fleet) probeJob(cfg uptime.Config) uptime.Observation {
 			if strconv.FormatInt(j.dbID, 10) == cfg.Target && !j.gone(m) {
 				c := j.Job
 				c.Runs = append([]agentproto.JobRun(nil), j.Runs...)
-				job, dbID = &c, j.dbID
+				job, dbID, upSince = &c, j.dbID, later(upSince, j.back)
 			}
 		}
 	}
@@ -283,8 +319,8 @@ func (f *Fleet) probeJob(cfg uptime.Config) uptime.Observation {
 	case job == nil:
 		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The agent is not reporting this job right now"}
 	}
-	if job.Task != "" && f.taskOff(cfg.MachineID, job.Task) {
-		job.Schedule = "manual" // its timer is off: it can't be late
+	if job.Task != "" {
+		upSince = later(upSince, f.taskSince(cfg.MachineID, job.Task, now))
 	}
 	o := JobObservation(*job, now, upSince)
 	if job.Kind == "update" {
@@ -297,9 +333,17 @@ func (f *Fleet) probeJob(cfg uptime.Config) uptime.Observation {
 	return o
 }
 
-func (f *Fleet) taskOff(machine int64, name string) bool {
+// taskSince is when a task's runs start to be due: from its last change, which
+// may have switched it on or changed its schedule, and never while it is off.
+func (f *Fleet) taskSince(machine int64, name string, now time.Time) time.Time {
 	rows, err := f.taskRows(context.Background(), "WHERE machine_id=? AND name=?", machine, name)
-	return err == nil && len(rows) == 1 && !rows[0].def.Enabled
+	switch {
+	case err != nil || len(rows) == 0:
+		return time.Time{}
+	case !rows[0].def.Enabled:
+		return now
+	}
+	return time.UnixMilli(rows[0].at)
 }
 
 // eventJob: EventSchedule, plus a .path written by hand with other
@@ -425,7 +469,8 @@ func usualDuration(runs []agentproto.JobRun) time.Duration {
 //   - the last finished run failed → down;
 //   - no run started within its usual period plus a grace → down (a copy that
 //     doesn't run is the failure notifications never show); the hours the
-//     machine was off or not reporting, up to upSince, don't count;
+//     machine was off or not reporting, or the job switched off, up to
+//     upSince, don't count;
 //   - it ended with warnings, has been running far longer than usual or, for a
 //     backup, ended far faster than usual (it probably copied nothing; any
 //     other job may just have had nothing to do) → degraded.
@@ -851,12 +896,15 @@ func (f *Fleet) loadJobs(ctx context.Context) error {
 	for rows.Next() {
 		var id, mid, seen int64
 		var data string
-		var j agentproto.Job
+		var j storedJob
 		if rows.Scan(&id, &mid, &data, &seen) != nil || json.Unmarshal([]byte(data), &j) != nil {
 			continue
 		}
 		if m := f.ms[mid]; m != nil {
-			s := &jobState{Job: j, dbID: id, seen: time.UnixMilli(seen)}
+			s := &jobState{Job: j.Job, dbID: id, seen: time.UnixMilli(seen)}
+			if j.Back > 0 {
+				s.back = time.UnixMilli(j.Back)
+			}
 			m.jobs = append(m.jobs, s)
 			byID[id] = s
 		}

@@ -990,9 +990,11 @@ One `job` monitor per job (system, child of its machine, every 5 min):
 **down** if the last finished run failed or none started within its period
 plus a margin (`max(period/2, 2 h)`, the period being the median between
 recent starts: a backup that never starts is what OK/fail notifications cannot
-show); **degraded** with warnings, a run under 10 % of the usual duration, or
-running more than three times the usual; inconclusive while the machine is
-silent. Jobs that run more often than every 30 min go down only after 3
+show); **degraded** with warnings, running more than three times the usual or,
+for a backup, a run under 10 % of the usual duration; inconclusive while the
+machine is silent. The time a job was switched off does not count as late. The
+hub adds the reported runs to the ones it knows, because a journal may only go
+back a few days. Jobs that run more often than every 30 min go down only after 3
 failures in a row. The autopilot never relaxes these or restarts anything for
 them.
 
