@@ -210,7 +210,9 @@ type link struct {
 // between two machines that report the same address. A machine without any in
 // common goes by name, except to a guest whose address is another machine's
 // or, when both have network cards to compare, a different one. The machines
-// left out for a reason a person can remove are listed as ambiguous.
+// left out for a reason a person can remove are listed as ambiguous, and so is
+// a link whose address other machines report too: it can stop the guest from
+// following its machine (see followed).
 func (s *Service) links(guests []Guest, saved map[int64]savedLink) (map[string]link, []Ambiguity) {
 	out := map[string]link{}
 	machines := s.machines()
@@ -294,7 +296,7 @@ func (s *Service) links(guests []Guest, saved map[int64]savedLink) (map[string]l
 		return slices.ContainsFunc(m.MACs, func(a string) bool { return slices.Contains(g.macs, a) }) ||
 			!g.macsKnown && saved[m.ID].guest == g.Ref
 	})
-	rest := slices.DeleteFunc(machines, func(m MachineRef) bool { return settled[m.ID] })
+	rest := slices.DeleteFunc(slices.Clone(machines), func(m MachineRef) bool { return settled[m.ID] })
 	named, _ := pair(rest, "name", func(m MachineRef, g Guest) bool {
 		return m.fitsName(g) && taken[g.Ref] == 0 && (len(g.macs) == 0 || !hardwareMAC(m.MACs))
 	})
@@ -310,6 +312,26 @@ func (s *Service) links(guests []Guest, saved map[int64]savedLink) (map[string]l
 		}
 		if len(other) > 0 {
 			amb = append(amb, Ambiguity{MachineID: m.ID, MachineName: m.Name, By: "cards", Guests: guestNames(other)})
+		}
+	}
+	for _, g := range guests {
+		var others []string
+		for _, m := range machines {
+			if slices.ContainsFunc(m.ContestedMACs, func(a string) bool { return slices.Contains(g.macs, a) }) && out[g.Ref].ID != m.ID {
+				others = append(others, m.Name)
+			}
+		}
+		if len(others) == 0 {
+			continue
+		}
+		if l := out[g.Ref]; l.byMAC {
+			amb = append(amb, Ambiguity{MachineID: l.ID, MachineName: l.Name, By: "contested", Guests: guestNames([]Guest{g}), Others: others})
+		} else if i := slices.IndexFunc(amb, func(a Ambiguity) bool { return a.By == "machines" && a.Guests[0].Ref == g.Ref }); i >= 0 {
+			for _, o := range others {
+				if o != amb[i].MachineName && !slices.Contains(amb[i].Others, o) {
+					amb[i].Others = append(amb[i].Others, o)
+				}
+			}
 		}
 	}
 	sort.SliceStable(amb, func(i, j int) bool { return amb[i].MachineID < amb[j].MachineID })
@@ -333,7 +355,7 @@ func (s *Service) machines() []MachineRef {
 	ms := slices.Clone(s.Machines())
 	sort.Slice(ms, func(i, j int) bool { return ms[i].ID < ms[j].ID })
 	for i := range ms {
-		ms[i].MACs = normMACs(ms[i].MACs)
+		ms[i].MACs, ms[i].ContestedMACs = normMACs(ms[i].MACs), normMACs(ms[i].ContestedMACs)
 	}
 	return ms
 }
@@ -348,9 +370,13 @@ func (s *Service) machines() []MachineRef {
 // marked: a person said the machine is switched off now and then. The agent
 // chooses both the address and its own power, so without a person's word the
 // guest does not follow it. Nor does it when a machine with the address is
-// always on: following the other one would hide that this one is down.
+// always on, also if another one reported the address first: following the
+// other one would hide that this one is down.
 func followed(g Guest, from int64, machines []MachineRef) (m MachineRef, marked bool) {
 	for _, c := range machines {
+		if c.Power != "intermittent" && slices.ContainsFunc(c.ContestedMACs, func(a string) bool { return slices.Contains(g.macs, a) }) {
+			return MachineRef{}, false
+		}
 		if !slices.ContainsFunc(c.MACs, func(a string) bool {
 			return slices.Contains(g.macs, a) || !g.macsKnown && c.ID == from
 		}) {

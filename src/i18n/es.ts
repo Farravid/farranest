@@ -2664,6 +2664,7 @@ export const es = {
   'pve.ct': 'CT {id}',
   'pve.ambiguousMac': '{machine} no está enlazada a ninguna VM o contenedor: {guests} tienen su dirección MAC. En Proxmox VE, genera una nueva para la copia en su dispositivo de red; el cambio tarda unos 10 minutos en verse aquí. También sirve renombrar la copia, si así solo uno se llama {machine}.',
   'pve.ambiguousMachines': '{guests} no está enlazada a ninguna máquina: {machine} y {others} dan su dirección MAC. Si una es una entrada antigua de la misma máquina, quítala de Farranest; si son dos máquinas, da a una de ellas otra dirección MAC.',
+  'pve.contestedMac': '{guests} está enlazada a {machine}, que dio primero su dirección MAC, pero también la dan: {others}. Si una de ellas debe estar siempre encendida, la VM o contenedor también cuenta como siempre encendida, aunque otra se apague a ratos. Si una es una entrada antigua de la misma máquina, quítala de Farranest; si son máquinas distintas, da a cada una su propia dirección MAC.',
   'pve.ambiguousCards': '{machine} no está enlazada a {guests}: se llaman igual, pero tienen tarjetas de red distintas. Si la máquina funciona ahí dentro, su dirección MAC tiene que ser la que Proxmox VE muestra en el dispositivo de red; si son dos cosas distintas, renombra una.',
   'pve.readingOff': 'La lectura está apagada. Farranest guarda esta conexión, pero no lee nada de Proxmox VE ni vigila sus nodos, VMs y contenedores.',
   'pve.notConnected': 'Todavía no hay ninguna conexión guardada',

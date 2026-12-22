@@ -8808,7 +8808,7 @@
       },
       "ambiguous": {
         "type": "array",
-        "description": "Machines left unlinked for a reason a person can remove.",
+        "description": "Machines left unlinked, or whose address others report too, for a reason a person can remove.",
         "items": {
           "type": "object",
           "properties": {
@@ -8824,13 +8824,14 @@
                 "mac",
                 "name",
                 "machines",
+                "contested",
                 "cards"
               ],
-              "description": "mac, name: it fits several guests. machines: other machines report the guest's MAC address too. cards: the guest has its name and other network cards."
+              "description": "mac, name: it fits several guests. machines: other machines report the guest's MAC address too, so it has no link. contested: it is linked because it reported that address first, and other machines report it too. cards: the guest has its name and other network cards."
             },
             "others": {
               "type": "array",
-              "description": "With machines: the names of the other machines.",
+              "description": "With machines and contested: the names of the other machines.",
               "items": {
                 "type": "string"
               }

@@ -65,7 +65,7 @@ func (f *Fleet) SetAddrs(ctx context.Context, id int64, addrs []agentproto.Addr,
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if m := f.ms[id]; m != nil {
-		m.addrs, m.gateway = addrs, gateway
+		m.addrs, m.gateway = f.claimAddrsLocked(m, addrs), gateway
 		f.saveLocked(ctx, m)
 	}
 }

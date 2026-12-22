@@ -513,7 +513,7 @@ export interface ProxmoxView {
   nodes: ProxmoxNode[] | null
   guests: ProxmoxGuest[] | null
   storage: ProxmoxStorage[] | null
-  /** Machines left unlinked for a reason a person can remove. */
+  /** Machines left unlinked, or whose address others report too, for a reason a person can remove. */
   ambiguous: ProxmoxAmbiguity[]
 }
 
@@ -521,8 +521,8 @@ export interface ProxmoxAmbiguity {
   machineId: number
   machineName: string
   /** mac, name: it fits several guests. machines: `others` report the guest's MAC address too.
-   * cards: the guest has its name and other network cards. */
-  by: 'mac' | 'name' | 'machines' | 'cards'
+   * contested: it is linked, and `others` report the guest's MAC address too. cards: the guest has its name and other network cards. */
+  by: 'mac' | 'name' | 'machines' | 'contested' | 'cards'
   guests: { ref: string; name: string }[]
   others?: string[]
 }

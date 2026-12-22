@@ -41,6 +41,9 @@ type MachineRef struct {
 	PowerSet  bool   // a person chose Power; otherwise its agent did
 	// MACs of its network interfaces, as its agent reports them.
 	MACs []string
+	// ContestedMACs are those another machine reported first. They link it to
+	// no guest, but it may be the one that runs in it (see followed).
+	ContestedMACs []string
 }
 
 const (
@@ -110,7 +113,8 @@ type Inventory struct {
 	Nodes        []Node    `json:"nodes"`
 	Guests       []Guest   `json:"guests"`
 	Storage      []Storage `json:"storage"`
-	// Ambiguous: machines not linked for a reason a person can remove.
+	// Ambiguous: machines not linked, or whose address others report too, for a
+	// reason a person can remove.
 	Ambiguous []Ambiguity `json:"ambiguous"`
 	// netErr: the last failure was the network (connection, DNS, timeout),
 	// so the engine checks Farranest's own network before counting it.
@@ -166,10 +170,12 @@ type Guest struct {
 	macsKnown     bool     // false: not read yet
 }
 
-// Ambiguity is a machine linked to no guest, and why (By):
+// Ambiguity is a machine linked to no guest, or to one others claim, and why (By):
 //   - mac, name: it fits several guests, by the MAC address they share or by
 //     name;
 //   - machines: other machines (Others) report the guest's MAC address too;
+//   - contested: it is linked, because it reported the guest's MAC address
+//     first, and other machines (Others) report it too;
 //   - cards: the guest has its name and other network cards.
 type Ambiguity struct {
 	MachineID   int64       `json:"machineId"`

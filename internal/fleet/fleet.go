@@ -751,6 +751,8 @@ type NamedMachine struct {
 	Power     string   // always | intermittent
 	PowerSet  bool     // a person chose Power; otherwise its agent did
 	MACs      []string // of its interfaces with an address; may repeat
+	// ContestedMACs: the ones another machine held when this one reported them.
+	ContestedMACs []string
 }
 
 // Named lists the approved machines by name, without building their views
@@ -763,7 +765,11 @@ func (f *Fleet) Named() []NamedMachine {
 		if m.approval == "approved" {
 			n := NamedMachine{ID: m.id, Name: m.name, Hostname: m.hostname, MonitorID: m.monitorID, Power: m.power, PowerSet: m.powerSet}
 			for _, a := range m.addrs {
-				if a.MAC != "" && !a.Contested {
+				switch {
+				case a.MAC == "":
+				case a.Contested:
+					n.ContestedMACs = append(n.ContestedMACs, a.MAC)
+				default:
 					n.MACs = append(n.MACs, a.MAC)
 				}
 			}

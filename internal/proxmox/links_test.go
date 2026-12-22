@@ -12,6 +12,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/uptime"
 )
@@ -46,6 +49,7 @@ func TestLinks(t *testing.T) {
 	m := func(id int64, name string, macs ...string) MachineRef {
 		return MachineRef{ID: id, Name: name, Hostname: name, MACs: macs}
 	}
+	contested := func(m MachineRef) MachineRef { m.MACs, m.ContestedMACs = nil, m.MACs; return m }
 	in := func(status string, g Guest) Guest { g.Status = status; return g }
 	last := func(ref string) map[int64]savedLink { return map[int64]savedLink{7: {guest: ref}} }
 	copied := g("qemu/101", "web-copy", macWeb)
@@ -56,29 +60,35 @@ func TestLinks(t *testing.T) {
 		want, amb string
 		saved     map[int64]savedLink
 	}{
-		"another name inside":           {[]Guest{web, games}, []MachineRef{m(7, "docker", "BC:24:11:00:00:01")}, "map[qemu/100:7]", "", nil},
-		"the MAC beats the name":        {[]Guest{web, games}, []MachineRef{m(7, "games", macWeb)}, "map[qemu/100:7]", "", nil},
-		"clone with its own MAC":        {[]Guest{web, g("qemu/101", "web", macGames)}, []MachineRef{m(7, "web", macWeb)}, "map[qemu/100:7]", "", nil},
-		"copy with the same MAC":        {[]Guest{web, g("qemu/101", "web-copy", macWeb)}, []MachineRef{m(7, "docker", macWeb)}, "map[]", "7 mac [{qemu/100 web} {qemu/101 web-copy}]", nil},
-		"the name tells the copy":       {[]Guest{web, g("qemu/101", "web-copy", macWeb)}, []MachineRef{m(7, "web", macWeb)}, "map[qemu/100:7]", "", nil},
-		"original and copy with agents": {[]Guest{web, g("qemu/101", "web-copy", macWeb)}, []MachineRef{m(7, "web", macWeb), m(8, "web-copy", macWeb)}, "map[qemu/100:7 qemu/101:8]", "", nil},
-		"two machines, one guest":       {[]Guest{web}, []MachineRef{m(8, "b", macWeb), m(7, "a", macWeb)}, "map[]", "7 machines [{qemu/100 web}] b", nil},
-		"two machines, one named":       {[]Guest{web}, []MachineRef{m(7, "a", macWeb), m(8, "web", macWeb)}, "map[qemu/100:8]", "", nil},
-		"bridge with its card's MAC":    {[]Guest{g("qemu/100", "web", macWeb, macOther)}, []MachineRef{m(7, "docker", macWeb, macWeb, macLocal, macOther)}, "map[qemu/100:7]", "", nil},
-		"only a bridge's own MAC":       {[]Guest{web, games}, []MachineRef{m(7, "web", macLocal)}, "map[qemu/100:7]", "", nil},
-		"a Proxmox node":                {[]Guest{web, games}, []MachineRef{m(7, "pve1", macOther, macOther)}, "map[]", "", nil},
-		"same name, other cards":        {[]Guest{web}, []MachineRef{m(7, "web", macOther)}, "map[]", "7 cards [{qemu/100 web}]", nil},
-		"guest that cannot be read":     {[]Guest{g("qemu/100", "web"), games}, []MachineRef{m(7, "web", macWeb)}, "map[qemu/100:7]", "", nil},
-		"agent without MACs":            {[]Guest{web, games}, []MachineRef{m(7, "web")}, "map[qemu/100:7]", "", nil},
-		"a name whose guest is taken":   {[]Guest{web}, []MachineRef{m(7, "docker", macWeb), m(8, "web")}, "map[qemu/100:7]", "", nil},
-		"same name, taken by its MAC":   {[]Guest{web}, []MachineRef{m(7, "docker", macWeb), m(8, "web", macOther)}, "map[qemu/100:7]", "", nil},
-		"only the copy is running":      {[]Guest{in("stopped", web), in("running", copied)}, []MachineRef{m(7, "web", macWeb)}, "map[qemu/101:7]", "", nil},
-		"only the original is running":  {[]Guest{in("running", web), in("stopped", copied)}, []MachineRef{m(7, "docker", macWeb)}, "map[qemu/100:7]", "", nil},
-		"both are running":              {[]Guest{in("running", web), in("running", copied)}, []MachineRef{m(7, "docker", macWeb)}, "map[]", "7 mac [{qemu/100 web} {qemu/101 web-copy}]", last("qemu/100")},
-		"both stopped, one was linked":  {[]Guest{in("stopped", web), in("stopped", copied)}, []MachineRef{m(7, "docker", macWeb)}, "map[qemu/101:7]", "", last("qemu/101")},
-		"one of two with agents stops":  {[]Guest{in("running", web), in("stopped", copied)}, []MachineRef{m(7, "web", macWeb), m(8, "web-copy", macWeb)}, "map[qemu/100:7 qemu/101:8]", "", nil},
-		"cards not read, once linked":   {[]Guest{g("qemu/100", "web"), g("qemu/101", "docker")}, []MachineRef{m(7, "docker", macWeb)}, "map[qemu/100:7]", "", last("qemu/100")},
-		"several names":                 {[]Guest{g("qemu/100", "web"), g("qemu/101", "web")}, []MachineRef{m(7, "web", macWeb)}, "map[]", "7 name [{qemu/100 web} {qemu/101 web}]", nil},
+		"another name inside":            {[]Guest{web, games}, []MachineRef{m(7, "docker", "BC:24:11:00:00:01")}, "map[qemu/100:7]", "", nil},
+		"the MAC beats the name":         {[]Guest{web, games}, []MachineRef{m(7, "games", macWeb)}, "map[qemu/100:7]", "", nil},
+		"clone with its own MAC":         {[]Guest{web, g("qemu/101", "web", macGames)}, []MachineRef{m(7, "web", macWeb)}, "map[qemu/100:7]", "", nil},
+		"copy with the same MAC":         {[]Guest{web, g("qemu/101", "web-copy", macWeb)}, []MachineRef{m(7, "docker", macWeb)}, "map[]", "7 mac [{qemu/100 web} {qemu/101 web-copy}]", nil},
+		"the name tells the copy":        {[]Guest{web, g("qemu/101", "web-copy", macWeb)}, []MachineRef{m(7, "web", macWeb)}, "map[qemu/100:7]", "", nil},
+		"original and copy with agents":  {[]Guest{web, g("qemu/101", "web-copy", macWeb)}, []MachineRef{m(7, "web", macWeb), m(8, "web-copy", macWeb)}, "map[qemu/100:7 qemu/101:8]", "", nil},
+		"two machines, one guest":        {[]Guest{web}, []MachineRef{m(8, "b", macWeb), m(7, "a", macWeb)}, "map[]", "7 machines [{qemu/100 web}] b", nil},
+		"two machines, one named":        {[]Guest{web}, []MachineRef{m(7, "a", macWeb), m(8, "web", macWeb)}, "map[qemu/100:8]", "", nil},
+		"another reported it later":      {[]Guest{web, games}, []MachineRef{contested(m(7, "web", "BC:24:11:00:00:01")), m(8, "b", macWeb)}, "map[qemu/100:8]", "8 contested [{qemu/100 web}] web", nil},
+		"two at once, and one later":     {[]Guest{web}, []MachineRef{m(7, "a", macWeb), m(8, "b", macWeb), contested(m(9, "c", macWeb))}, "map[]", "7 machines [{qemu/100 web}] b,c", nil},
+		"its card and a contested one":   {[]Guest{g("qemu/100", "web", macWeb, macOther)}, []MachineRef{{ID: 7, Name: "a", MACs: []string{macWeb}, ContestedMACs: []string{macOther}}}, "map[qemu/100:7]", "", nil},
+		"each has one card of the other": {[]Guest{g("qemu/100", "web", macWeb, macOther)}, []MachineRef{{ID: 7, Name: "a", MACs: []string{macWeb}, ContestedMACs: []string{macOther}}, {ID: 8, Name: "b", MACs: []string{macOther}, ContestedMACs: []string{macWeb}}}, "map[]", "7 machines [{qemu/100 web}] b", nil},
+		"linked, and it reports another": {[]Guest{web, games}, []MachineRef{m(7, "a", macWeb), {ID: 8, Name: "b", MACs: []string{macGames}, ContestedMACs: []string{macWeb}}}, "map[qemu/100:7 qemu/101:8]", "7 contested [{qemu/100 web}] b", nil},
+		"copies, and one reports later":  {[]Guest{web, copied}, []MachineRef{m(7, "a", macWeb), contested(m(8, "b", macWeb))}, "map[]", "7 mac [{qemu/100 web} {qemu/101 web-copy}]", nil},
+		"bridge with its card's MAC":     {[]Guest{g("qemu/100", "web", macWeb, macOther)}, []MachineRef{m(7, "docker", macWeb, macWeb, macLocal, macOther)}, "map[qemu/100:7]", "", nil},
+		"only a bridge's own MAC":        {[]Guest{web, games}, []MachineRef{m(7, "web", macLocal)}, "map[qemu/100:7]", "", nil},
+		"a Proxmox node":                 {[]Guest{web, games}, []MachineRef{m(7, "pve1", macOther, macOther)}, "map[]", "", nil},
+		"same name, other cards":         {[]Guest{web}, []MachineRef{m(7, "web", macOther)}, "map[]", "7 cards [{qemu/100 web}]", nil},
+		"guest that cannot be read":      {[]Guest{g("qemu/100", "web"), games}, []MachineRef{m(7, "web", macWeb)}, "map[qemu/100:7]", "", nil},
+		"agent without MACs":             {[]Guest{web, games}, []MachineRef{m(7, "web")}, "map[qemu/100:7]", "", nil},
+		"a name whose guest is taken":    {[]Guest{web}, []MachineRef{m(7, "docker", macWeb), m(8, "web")}, "map[qemu/100:7]", "", nil},
+		"same name, taken by its MAC":    {[]Guest{web}, []MachineRef{m(7, "docker", macWeb), m(8, "web", macOther)}, "map[qemu/100:7]", "", nil},
+		"only the copy is running":       {[]Guest{in("stopped", web), in("running", copied)}, []MachineRef{m(7, "web", macWeb)}, "map[qemu/101:7]", "", nil},
+		"only the original is running":   {[]Guest{in("running", web), in("stopped", copied)}, []MachineRef{m(7, "docker", macWeb)}, "map[qemu/100:7]", "", nil},
+		"both are running":               {[]Guest{in("running", web), in("running", copied)}, []MachineRef{m(7, "docker", macWeb)}, "map[]", "7 mac [{qemu/100 web} {qemu/101 web-copy}]", last("qemu/100")},
+		"both stopped, one was linked":   {[]Guest{in("stopped", web), in("stopped", copied)}, []MachineRef{m(7, "docker", macWeb)}, "map[qemu/101:7]", "", last("qemu/101")},
+		"one of two with agents stops":   {[]Guest{in("running", web), in("stopped", copied)}, []MachineRef{m(7, "web", macWeb), m(8, "web-copy", macWeb)}, "map[qemu/100:7 qemu/101:8]", "", nil},
+		"cards not read, once linked":    {[]Guest{g("qemu/100", "web"), g("qemu/101", "docker")}, []MachineRef{m(7, "docker", macWeb)}, "map[qemu/100:7]", "", last("qemu/100")},
+		"several names":                  {[]Guest{g("qemu/100", "web"), g("qemu/101", "web")}, []MachineRef{m(7, "web", macWeb)}, "map[]", "7 name [{qemu/100 web} {qemu/101 web}]", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := &Service{Machines: func() []MachineRef { return c.machines }}
@@ -482,6 +492,63 @@ func TestAMarkedMachineDoesNotSilenceAnother(t *testing.T) {
 	}
 }
 
+// The same through the fleet, which gives an address only to the machine that
+// reported it first: whichever it was, the guest that stopped is a failure.
+func TestAMarkedMachineThatReportedFirstDoesNotSilenceAnother(t *testing.T) {
+	for _, order := range [][]string{{"prod", "old"}, {"old", "prod"}, {"old"}} {
+		t.Run(strings.Join(order, " then "), func(t *testing.T) {
+			pve, e, _ := macEnv(t)
+			ctx := context.Background()
+			f := &fleet.Fleet{DB: e.svc.DB, Hub: events.NewHub(), Audit: e.svc.Audit, Engine: e.eng, Box: testBox(), Log: e.svc.Log}
+			if err := f.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			for i, name := range order {
+				id, err := f.PutDemoMachine(ctx, fleet.DemoMachine{Name: name, OS: "linux", Approval: "approved", Power: "always", Fingerprint: name, LastSeen: time.Now()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if power := "intermittent"; name == "old" {
+					if _, err := f.Patch(ctx, id, nil, &power); err != nil {
+						t.Fatal(err)
+					}
+				}
+				f.SetAddrs(ctx, id, []agentproto.Addr{{Iface: "eth0", CIDR: fmt.Sprintf("192.0.2.%d/24", 10+i), MAC: macWeb}}, "")
+			}
+			e.svc.Machines = func() (out []MachineRef) {
+				for _, m := range f.Named() {
+					if len(m.MACs)+len(m.ContestedMACs) > 0 {
+						out = append(out, MachineRef{ID: m.ID, Name: m.Name, MonitorID: m.MonitorID, Power: m.Power, PowerSet: m.PowerSet, MACs: m.MACs, ContestedMACs: m.ContestedMACs})
+					}
+				}
+				return out
+			}
+			poll := e.poller(t, pve, 30*time.Second)
+			poll("")
+			web := poll(resourcesWith(t, [2]string{`"name":"web","status":"running"`, `"name":"web","status":"stopped"`}))["qemu/100"]
+			want, log := uptime.OutcomeFail, 0
+			if len(order) == 1 { // on its own, the guest does follow it
+				want, log = uptime.OutcomeHostOff, 1
+			}
+			if o := e.svc.Observe(web.Config); o.Outcome != want || len(followedLog(t, e)) != log {
+				t.Fatalf("%v (%s), audit %v", o.Outcome, o.Message, followedLog(t, e))
+			}
+			inv := e.svc.View(ctx)
+			if g := inv.Guests[0]; g.MachineName != order[0] {
+				t.Fatalf("linked to %q, and %q reported the address first", g.MachineName, order[0])
+			}
+			// Settings says why the guest doesn't follow the marked one.
+			said := ""
+			for _, a := range inv.Ambiguous {
+				said += a.By + " " + a.MachineName + " " + strings.Join(a.Others, ",")
+			}
+			if want := "contested " + strings.Join(order, " "); len(order) == 2 && said != want || len(order) == 1 && said != "" {
+				t.Fatalf("Settings says %q", said)
+			}
+		})
+	}
+}
+
 // A guest nobody chose the power of follows its machine, if the MAC address
 // links them.
 func TestGuestFollowsItsMachinesPower(t *testing.T) {
@@ -597,6 +664,8 @@ func TestFollowedMachine(t *testing.T) {
 		{ID: 4, Power: "always", PowerSet: true, MACs: []string{"b"}},
 		{ID: 5, Power: "intermittent", PowerSet: true, MACs: []string{"d"}},
 		{ID: 6, Power: "always", MACs: []string{"d"}},
+		{ID: 7, Power: "intermittent", PowerSet: true, MACs: []string{"e"}},
+		{ID: 8, Power: "intermittent", PowerSet: true, ContestedMACs: []string{"e", "f"}},
 	}
 	for _, c := range []struct {
 		name   string
@@ -610,6 +679,8 @@ func TestFollowedMachine(t *testing.T) {
 		{"always on", Guest{macs: []string{"b"}, macsKnown: true}, 4, 0, false},
 		{"another machine with the address is always on", Guest{macs: []string{"d"}, macsKnown: true}, 5, 0, false},
 		{"address not read", Guest{}, 3, 3, true},
+		{"the one that had it first", Guest{macs: []string{"e"}, macsKnown: true}, 8, 7, true},
+		{"only a contested address", Guest{macs: []string{"f"}, macsKnown: true}, 8, 0, false},
 		{"another address now", Guest{macs: []string{"c"}, macsKnown: true}, 3, 0, false},
 		{"never followed any", Guest{}, 0, 0, false},
 	} {

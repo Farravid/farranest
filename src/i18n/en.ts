@@ -2666,6 +2666,7 @@ export const en: Record<keyof typeof es, string> = {
   'pve.ct': 'CT {id}',
   'pve.ambiguousMac': '{machine} is not linked to any guest: {guests} have its MAC address. In Proxmox VE, generate a new one for the copy in its network device; the change takes about 10 minutes to show here. Renaming the copy also works, if only one of them is then called {machine}.',
   'pve.ambiguousMachines': '{guests} is not linked to any machine: {machine} and {others} report its MAC address. If one of them is an old entry of the same machine, remove it from Farranest; if they are two machines, give one of them another MAC address.',
+  'pve.contestedMac': '{guests} is linked to {machine}, which reported its MAC address first, but {others} also report it. If one of them must always run, the guest counts as always running too, even if another is switched off now and then. If one is an old entry of the same machine, remove it from Farranest; if they are different machines, give each one its own MAC address.',
   'pve.ambiguousCards': '{machine} is not linked to {guests}: they have the same name and different network cards. If the machine runs in that guest, its MAC address has to be the one Proxmox VE shows for the network device; if they are two different ones, rename one.',
   'pve.readingOff': 'Reading is off. Farranest keeps this connection, but reads nothing from Proxmox VE and checks none of its nodes, VMs or containers.',
   'pve.notConnected': 'No connection saved yet',

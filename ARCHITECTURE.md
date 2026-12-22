@@ -770,7 +770,9 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   `power_set` (a person chose it), `power_from` (the machine it follows:
   while nobody chose, a guest with the MAC address of a machine that a person
   marked `intermittent` is too, copies included, see `followed`; an agent's
-  own `power` does not count, and each start goes to the audit log),
+  own `power` does not count, nor does it follow one when another machine that
+  reports the address, even contested, is always on; each start goes to the
+  audit log),
   `watch` (0 once a person deleted the monitor: not recreated), `rtime` (the
   guest's registration time, PVE 9.3+), `name` (for `api`, the URL),
   `parents` (the ones Farranest set; others are a person's and stay, see
@@ -815,7 +817,8 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   locally administered ones (a bridge's; Proxmox before 8.1 made its guests'
   the same way, and nothing tells them apart). What cannot be settled is not
   linked and is listed in `ambiguous`, with `by`: `mac` or `name` (several
-  guests), `machines` (several machines with the guest's address), `cards`
+  guests), `machines` (several machines with the guest's address), `contested`
+  (linked to the machine that had the address first; others report it), `cards`
   (same name, other cards). While some guest's addresses are unread, a machine
   without a link keeps the parents it had, and a link by name does not replace
   them. The guest's, node's and API's monitors

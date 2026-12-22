@@ -118,7 +118,7 @@ func homelabFacts(ctx context.Context, d homelabDeps) (homelab.Facts, error) {
 func machineRefs(ms []fleet.NamedMachine) []proxmox.MachineRef {
 	out := make([]proxmox.MachineRef, 0, len(ms))
 	for _, m := range ms {
-		out = append(out, proxmox.MachineRef{ID: m.ID, Name: m.Name, Hostname: m.Hostname, MonitorID: m.MonitorID, Power: m.Power, PowerSet: m.PowerSet, MACs: m.MACs})
+		out = append(out, proxmox.MachineRef{ID: m.ID, Name: m.Name, Hostname: m.Hostname, MonitorID: m.MonitorID, Power: m.Power, PowerSet: m.PowerSet, MACs: m.MACs, ContestedMACs: m.ContestedMACs})
 	}
 	return out
 }
