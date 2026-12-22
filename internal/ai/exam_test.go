@@ -55,9 +55,9 @@ func TestExamRiskFacts(t *testing.T) {
 				question = user
 				return "", errors.New("only the question")
 			}))
-			for k, q := range c.Quotes {
+			for _, q := range c.Quotes {
 				if !strings.Contains(question, q) {
-					t.Errorf("%s: the agent does not get the quote %q", c.ID, k)
+					t.Errorf("%s: the agent does not get a quote", c.ID)
 				}
 			}
 			// The rules are a floor: a case they already get right measures nothing.

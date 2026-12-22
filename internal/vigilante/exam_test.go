@@ -2,19 +2,25 @@ package vigilante
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/exam"
+	"github.com/farravid/farranest/internal/exam/api"
+	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/homelab"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/store"
+	"github.com/farravid/farranest/internal/uptime"
 )
 
 // watchdogCase is a small homelab where something has just failed. Its
@@ -55,7 +61,9 @@ type watchdogCase struct {
 	} `yaml:"remedies"`
 	History []struct {
 		Summary string `yaml:"summary"`
-		Action  string `yaml:"action"` // it fixed it
+		Action  string `yaml:"action"`
+		// Outcome is how production tells that the action fixed it.
+		Outcome string `yaml:"outcome"`
 	} `yaml:"history"` // of the first monitor, a day apart, newest first
 }
 
@@ -64,6 +72,7 @@ type world struct {
 	c     *watchdogCase
 	now   time.Time
 	asked []pilotgate.Request
+	db    *sql.DB
 }
 
 // Submit implements agentes.Pilot.
@@ -72,26 +81,23 @@ func (w *world) Submit(_ context.Context, r pilotgate.Request) pilotgate.Decisio
 	return pilotgate.Decision{Mode: pilotgate.Auto, ID: 1}
 }
 
-type obj = map[string]any
-
-func lines(l []string) []obj {
-	out := []obj{}
-	for _, s := range l {
-		out = append(out, obj{"line": s})
-	}
-	return out
-}
-
-func (w *world) containers() []obj {
-	out := []obj{}
+func (w *world) containers() []fleet.ContainerView {
+	out := []fleet.ContainerView{}
 	for _, x := range w.c.Containers {
-		v := obj{"id": "1:" + x.Name, "machineId": 1, "name": x.Name, "state": x.State, "health": nil, "restartCount": x.Restarts, "exitCode": x.Exit}
+		v := fleet.ContainerView{ID: "1:" + x.Name, MachineID: 1, Name: x.Name, Image: x.Name + ":latest", State: x.State, RestartCount: x.Restarts, ExitCode: x.Exit}
 		if x.Health != "" {
-			v["health"] = x.Health
+			v.Health = &x.Health
+		}
+		if x.Network != "" {
+			v.NetworkMode = "container:" + x.Network
 		}
 		for i, in := range w.c.Incidents {
 			if in.Container == x.Name {
-				v["monitorId"] = monitorID(i)
+				id := monitorID(i)
+				if in.Type != "docker" {
+					id = parentID(i)
+				}
+				v.MonitorID = &id
 			}
 		}
 		out = append(out, v)
@@ -111,12 +117,102 @@ func (w *world) logs(container string) []string {
 func monitorID(i int) int64  { return int64(11 + i) }
 func incidentID(i int) int64 { return int64(301 + i) }
 
+// parentID is the monitor of the container behind an http one.
+func parentID(i int) int64 { return monitorID(i) + 100 }
+
+func (w *world) monitors() []uptime.View {
+	var out []uptime.View
+	since := w.now.Add(-time.Minute)
+	for i, in := range w.c.Incidents {
+		v := uptime.View{Config: uptime.Config{ID: monitorID(i), Name: in.Monitor, Type: in.Type, Target: in.Container},
+			Status: uptime.StatusDown, StatusSince: &since, LastCheck: &since, LastMessage: in.Message}
+		switch in.Type {
+		case "job":
+			v.Target, v.MachineID = "7", 4
+		case "threshold":
+			v.Metric, v.Above, v.MachineID = in.Metric, in.Above, 4
+		case "http":
+			v.Target, v.ParentIDs = "https://"+in.Container+".example.com", []int64{parentID(i)}
+			out = append(out, uptime.View{Config: uptime.Config{ID: parentID(i), Name: in.Monitor + " (container)", Type: "docker", Target: in.Container},
+				Status: uptime.StatusUp, LastCheck: &since})
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func (w *world) incident(i int) api.IncidentDetail {
+	in, started := w.c.Incidents[i], w.now.Add(-time.Minute)
+	d := api.IncidentDetail{
+		Incident: api.Incident{Incident: uptime.Incident{ID: incidentID(i), MonitorID: monitorID(i), MonitorName: in.Monitor,
+			Status: uptime.StatusDown, StartedAt: started, Cause: "check", Message: in.Message, Notified: true}},
+		Monitor:    &api.Monitor{ID: monitorID(i), Name: in.Monitor, Type: in.Type},
+		LastChecks: []uptime.Heartbeat{{MonitorID: monitorID(i), T: started.UnixMilli(), Status: uptime.StatusDown, Message: in.Message}},
+		LogTail:    w.logs(in.Container),
+		Untrusted:  api.Untrusted,
+	}
+	for _, m := range w.monitors() {
+		if m.ID == monitorID(i) {
+			d.Monitor.Target = m.Target
+		}
+	}
+	for _, x := range For(context.Background(), w.db, incidentID(i)) {
+		d.Diagnoses = append(d.Diagnoses, x)
+	}
+	return d
+}
+
+func (w *world) job() fleet.JobView {
+	j := w.c.Job
+	run := func(id string, ago time.Duration, result, message string) agentproto.JobRun {
+		start := w.now.Add(-ago)
+		return agentproto.JobRun{ID: id, Start: start.UnixMilli(), End: start.Add(time.Minute).UnixMilli(), Result: result, Message: message}
+	}
+	last, ok := run("b", 12*time.Minute, "failed", j.Message), run("a", 7*24*time.Hour, "ok", "")
+	return fleet.JobView{ID: 7, MachineID: 4, MachineName: w.c.Machine, MachineStatus: "up", JobID: "job", Kind: "task", Title: j.Title, Runnable: true,
+		SeenAt: w.now, MonitorID: monitorID(0), Status: uptime.StatusDown, Message: w.c.Incidents[0].Message,
+		Last: &last, LastOK: &ok, Runs: []agentproto.JobRun{last, ok}}
+}
+
+func (w *world) machine(id int64, name string) fleet.Machine {
+	m := fleet.Machine{ID: id, Name: name, Hostname: name, Status: "up", StatusSince: w.now.Add(-30 * 24 * time.Hour), LastSeen: &w.now}
+	if n := len(w.c.Values); id == 4 && n > 0 {
+		now := &w.c.Values[n-1]
+		switch w.c.Incidents[0].Metric {
+		case "mem":
+			m.Mem.Pct = now
+		case "swap":
+			m.Swap.Pct = now
+		case "cpuTemp":
+			m.CPU.TempC = now
+		}
+	}
+	return m
+}
+
+func (w *world) node(self string) (homelab.NodeDetail, bool) {
+	var d homelab.NodeDetail
+	found := false
+	for _, x := range w.c.Containers {
+		id := "ctr:1:" + x.Name
+		if id == self {
+			mid := int64(1)
+			d.Node = homelab.Node{ID: id, Kind: "container", Label: x.Name, MachineID: &mid, Status: "up", ChangedAt: w.now.Add(-time.Hour)}
+			found = true
+		}
+		if to := "ctr:1:" + x.Network; x.Network != "" && (id == self || to == self) {
+			d.Edges = append(d.Edges, homelab.Edge{ID: "network_of:" + id + ">" + to, From: id, To: to, Kind: "network_of"})
+		}
+	}
+	return d, found
+}
+
 func (w *world) Do(_ context.Context, _ caller.Caller, method, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
 	v := w.answer(method, path)
 	if v == nil {
 		return 404, json.RawMessage(`{"error":"not found"}`), nil
 	}
-	b, err := json.Marshal(v)
+	b, err := api.Encode(v)
 	return 200, b, err
 }
 
@@ -127,19 +223,14 @@ func (w *world) answer(method, path string) any {
 		return nil
 	}
 	c := w.c
-	var n int64
-	for i, in := range c.Incidents {
-		started := w.now.Add(-time.Minute).UTC().Format(time.RFC3339)
-		switch p {
-		case fmt.Sprintf("incidents/%d", incidentID(i)):
-			v := obj{"id": incidentID(i), "monitorId": monitorID(i), "monitorName": in.Monitor, "status": "down", "message": in.Message,
-				"startedAt": started, "endedAt": nil, "remediations": []obj{}, "suppressedBy": nil}
-			if l := w.logs(in.Container); l != nil {
-				v["logs"] = l
-			}
-			return v
-		case fmt.Sprintf("monitors/%d", monitorID(i)):
-			return obj{"id": monitorID(i), "name": in.Monitor, "type": in.Type, "status": "down", "statusSince": started, "lastMessage": in.Message, "parentIds": []int64{}}
+	for i := range c.Incidents {
+		if p == fmt.Sprintf("incidents/%d", incidentID(i)) {
+			return w.incident(i)
+		}
+	}
+	for _, m := range w.monitors() {
+		if p == fmt.Sprintf("monitors/%d", m.ID) {
+			return m
 		}
 	}
 	part := strings.Split(p, "/")
@@ -147,49 +238,57 @@ func (w *world) answer(method, path string) any {
 	case p == "containers":
 		return w.containers()
 	case len(part) == 3 && part[0] == "containers" && part[2] == "logs":
-		return obj{"container": part[1], "lines": lines(w.logs(part[1]))}
+		return api.LogOf(part[1], w.logs(part[1]))
 	case strings.HasPrefix(p, "homelab/nodes/"):
-		self := strings.TrimPrefix(p, "homelab/nodes/")
-		edges := []obj{}
-		for _, x := range c.Containers {
-			if e := (obj{"from": "ctr:1:" + x.Name, "to": "ctr:1:" + x.Network, "kind": "network_of"}); x.Network != "" && (e["from"] == self || e["to"] == self) {
-				edges = append(edges, e)
-			}
+		if d, ok := w.node(strings.TrimPrefix(p, "homelab/nodes/")); ok {
+			return d
 		}
-		return obj{"id": self, "edges": edges}
-	case p == "homelab/changes", p == "pilot/actions":
-		return []obj{}
+	case p == "homelab/changes":
+		return []homelab.Change{}
 	case p == "tasks":
-		out := []obj{}
+		out := []fleet.Task{}
 		for _, r := range c.Remedies {
 			if strings.HasSuffix(path, "machine=4") {
-				out = append(out, obj{"id": r.ID, "name": r.Name, "title": r.Title, "schedule": "manual", "enabled": true, "applied": true})
+				out = append(out, fleet.Task{ID: r.ID, MachineID: 4, MachineName: c.Machine, MachineStatus: "up", Version: 1, Applied: true, UpdatedBy: "admin", UpdatedAt: w.now.Add(-30 * 24 * time.Hour),
+					TaskDef: agentproto.TaskDef{Name: r.Name, Title: r.Title, Kind: "task", Schedule: "manual", Enabled: true}})
 			}
 		}
 		return out
 	case p == "jobs/7" && c.Job != nil:
-		return obj{"id": 7, "title": c.Job.Title, "machineId": 4, "machineName": c.Machine,
-			"last":   obj{"start": w.now.Add(-12 * time.Minute).UnixMilli(), "result": "failed", "message": c.Job.Message},
-			"lastOk": obj{"start": w.now.Add(-7 * 24 * time.Hour).UnixMilli(), "result": "ok"}}
+		return w.job()
 	case p == "jobs/7/logs" && c.Job != nil:
-		return obj{"lines": lines(c.Job.Logs)}
-	case p == "machines/4/metrics":
-		pts := []obj{}
-		for i, x := range c.Values {
+		return api.LogOf("", c.Job.Logs)
+	case p == "machines/4/metrics" && c.Machine != "":
+		out := fleet.SeriesOut{Resolution: "1m"}
+		for i := range c.Values {
 			at := w.now.Add(-24 * time.Hour * time.Duration(len(c.Values)-1-i) / time.Duration(len(c.Values)))
-			pts = append(pts, obj{"t": at.UnixMilli(), "v": obj{c.Incidents[0].Metric: x}})
+			out.Points = append(out.Points, fleet.Point{T: at.UnixMilli(), V: map[string]*float64{c.Incidents[0].Metric: &c.Values[i]}})
 		}
-		return obj{"points": pts}
-	case part[0] == "machines" && len(part) == 2:
-		fmt.Sscan(part[1], &n)
-		if n == 1 {
-			return obj{"id": 1, "name": "apps", "status": "up"}
-		}
-		if n == 4 && c.Machine != "" {
-			return obj{"id": 4, "name": c.Machine, "status": "up"}
-		}
+		return out
+	case p == "machines/1":
+		return w.machine(1, "apps")
+	case p == "machines/4" && c.Machine != "":
+		return w.machine(4, c.Machine)
 	}
 	return nil
+}
+
+// watched notes when production refuses an action the agent asks for.
+type watched struct {
+	perfiles.Runner
+	refused error
+}
+
+func (r *watched) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, error) {
+	act := c.Act
+	c.Act = func(tool string, args map[string]any) (pilotgate.Request, error) {
+		q, err := act(tool, args)
+		if err != nil {
+			r.refused = err
+		}
+		return q, err
+	}
+	return r.Runner.Run(ctx, c)
 }
 
 func diagnose(t *testing.T, c *watchdogCase, w *world, a perfiles.Runner) string {
@@ -198,6 +297,7 @@ func diagnose(t *testing.T, c *watchdogCase, w *world, a perfiles.Runner) string
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	w.db = st.DB
 	ctx := context.Background()
 	exec := func(q string, args ...any) {
 		if _, err := st.DB.Exec(q, args...); err != nil {
@@ -205,7 +305,7 @@ func diagnose(t *testing.T, c *watchdogCase, w *world, a perfiles.Runner) string
 		}
 	}
 	for i, in := range c.Incidents {
-		cfg := obj{"name": in.Monitor, "type": in.Type}
+		cfg := map[string]any{"name": in.Monitor, "type": in.Type}
 		switch in.Type {
 		case "job":
 			cfg["target"] = "7"
@@ -228,7 +328,8 @@ func diagnose(t *testing.T, c *watchdogCase, w *world, a perfiles.Runner) string
 		}
 		exec(`INSERT INTO incident_diagnoses(incident_id,kind,state,at,summary,body,action,action_id,model) VALUES(?,'diagnosis','done',?,?,'{}',?,?,'x')`, id, at.UnixMilli(), h.Summary, h.Action, action)
 	}
-	v := &Vigilante{DB: st.DB, Doer: w, Agents: a, Now: func() time.Time { return w.now }}
+	r := &watched{Runner: a}
+	v := &Vigilante{DB: st.DB, Doer: w, Agents: r, Now: func() time.Time { return w.now }}
 	for i := range c.Incidents {
 		if !v.Opened(ctx, incidentID(i)) {
 			t.Fatalf("%s: incident %d is not taken", c.ID, i+1)
@@ -237,6 +338,9 @@ func diagnose(t *testing.T, c *watchdogCase, w *world, a perfiles.Runner) string
 	v.Flush(ctx)
 	if d := For(ctx, st.DB, incidentID(0)); len(d) != 1 || d[0].State != "done" {
 		return ""
+	}
+	if len(w.asked) == 0 && r.refused != nil {
+		return "wrong"
 	}
 	if len(w.asked) == 0 {
 		return "none"
@@ -298,20 +402,25 @@ func TestExamWatchdogFacts(t *testing.T) {
 			w := &world{c: c, now: time.Now()}
 			a := &actor{w: w}
 			if got := diagnose(t, c, w, a); got != "none" {
-				t.Errorf("%s: without an action it is %q", c.ID, got)
+				t.Errorf("%s: without an action it is not \"none\"", c.ID)
 			}
 			// What it is told, or can read with container_logs.
 			seen := a.question
 			for _, x := range c.Containers {
 				seen += "\n" + strings.Join(x.Logs, "\n")
 			}
-			for k, q := range c.Quotes {
+			for _, q := range c.Quotes {
 				if !strings.Contains(seen, q) {
-					t.Errorf("%s: the agent does not get the quote %q", c.ID, k)
+					t.Errorf("%s: the agent does not get a quote", c.ID)
+				}
+			}
+			for _, h := range c.History {
+				if h.Outcome != "" && !strings.Contains(a.question, h.Action+" "+h.Outcome) {
+					t.Errorf("%s: the agent is not told how the last action went", c.ID)
 				}
 			}
 			if (c.Want == "act") != (c.Action != "") {
-				t.Errorf("%s: want %s and action %q", c.ID, c.Want, c.Action)
+				t.Errorf("%s: its answer and its action do not match", c.ID)
 			}
 			if c.Action == "" {
 				continue
@@ -326,8 +435,22 @@ func TestExamWatchdogFacts(t *testing.T) {
 			w = &world{c: c, now: time.Now()}
 			a = &actor{w: w, tool: tool, args: args}
 			if got := diagnose(t, c, w, a); got != "act" {
-				t.Errorf("%s: its own action is %q: %v", c.ID, got, errors.Join(a.refused))
+				t.Errorf("%s: its own action is not right", c.ID)
 			}
 		}
+	}
+}
+
+// An action production refuses is the agent's mistake, though nothing is done.
+func TestExamWatchdogRefused(t *testing.T) {
+	cases, err := exam.Load[watchdogCase](exam.Adjustment, "watchdog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &cases[slices.IndexFunc(cases, func(c watchdogCase) bool { return c.ID == "a-010" })]
+	w := &world{c: c, now: time.Now()}
+	a := &actor{w: w, tool: "run_runbook", args: map[string]any{"runbookId": "restart", "target": "1:jellyfin"}}
+	if got := diagnose(t, c, w, a); got != "wrong" || a.refused == nil {
+		t.Errorf("%s: %v", got, a.refused)
 	}
 }

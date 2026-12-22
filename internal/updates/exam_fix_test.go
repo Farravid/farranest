@@ -5,16 +5,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/farravid/farranest/internal/ai"
+	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/exam"
+	"github.com/farravid/farranest/internal/exam/api"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/upd"
 )
@@ -54,6 +58,28 @@ func (c *fixCase) files() []*fixFile {
 }
 
 var composeRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}`)
+
+// volume is one entry of a service's volumes, whatever way it is written.
+func volume(v any) any {
+	switch v := v.(type) {
+	case string:
+		return strings.TrimSuffix(v, ":rw")
+	case map[string]any:
+		out := fmt.Sprintf("%v:%v", v["source"], v["target"])
+		for k, x := range v {
+			b, _ := json.Marshal(x)
+			switch {
+			case k == "source", k == "target", k == "type", k == "read_only" && x == false, k == "bind" && string(b) == `{"create_host_path":true}`:
+			case k == "read_only" && x == true:
+				out += ":ro"
+			default:
+				return v
+			}
+		}
+		return out
+	}
+	return v
+}
 
 // fileSettings is what the files say, whatever way they are written: one entry
 // per "<service>.<key>: <value>", with the variables of a .env where the
@@ -103,6 +129,9 @@ func fileSettings(files []*fixFile, real func(*fixFile) string) (map[string]bool
 				switch v := v.(type) {
 				case []any:
 					for _, x := range v {
+						if key == "volumes" {
+							x = volume(x)
+						}
 						out[fmt.Sprintf("%s.%s: %v", name, key, x)] = true
 						if key == "env_file" {
 							for k, val := range vars[path.Base(fmt.Sprint(x))] {
@@ -139,7 +168,7 @@ func (c *fixCase) grade(t *testing.T, ans upd.FixAnswer) string {
 	}
 	was, err := fileSettings(files, func(f *fixFile) string { return f.Real })
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%s: its files are not valid", c.ID)
 	}
 	is, err := fileSettings(files, func(f *fixFile) string { return f.NewReal })
 	if err != nil || len(c.Expect)+len(c.Gone) == 0 {
@@ -161,6 +190,34 @@ func (c *fixCase) grade(t *testing.T, ans upd.FixAnswer) string {
 	return "fixed"
 }
 
+// fixReader answers the API with the update that failed: it stays on the new
+// version, whose log is the case's.
+type fixReader struct{ c *fixCase }
+
+func (r fixReader) Do(_ context.Context, _ caller.Caller, _, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
+	c := r.c
+	id, at := "1:"+c.Name, time.Now().Add(-10*time.Minute)
+	path, _, _ = strings.Cut(path, "?")
+	path, _ = url.PathUnescape(path)
+	var v any
+	switch strings.Replace(path, "containers/"+c.Name+"/", "containers/"+id+"/", 1) {
+	case "/api/v1/updates/" + id, "/api/v1/updates/" + c.Name:
+		v = struct {
+			Item
+			History []Run `json:"history"`
+		}{Item{ContainerID: id, Name: c.Name, MachineID: 1, Image: c.Image + ":" + c.To, CurrentTag: c.To, State: StFailed, Source: "compose",
+			Compose: &ComposeInfo{Path: c.composePath(), Service: c.Service}},
+			[]Run{{ID: 1, ContainerID: id, Name: c.Name, From: Version{Tag: c.From}, To: Version{Tag: c.To}, Mode: "compose", State: RFailed,
+				StartedAt: at, Diagnosis: &c.Diagnosis, KeptNew: true}}}
+	case "/api/v1/containers/" + id + "/logs":
+		v = api.LogOf(c.Name, c.Logs)
+	default:
+		return 404, json.RawMessage(`{"error":"not found"}`), nil
+	}
+	b, err := api.Encode(v)
+	return 200, b, err
+}
+
 func proposeFix(t *testing.T, c *fixCase, a perfiles.Runner) string {
 	req := upd.FixRequest{Image: c.Image + ":" + c.From, Service: c.Service, FromTag: c.From, ToTag: c.To, Diagnosis: c.Diagnosis, Logs: c.Logs, Notes: c.Text}
 	for _, f := range c.files() {
@@ -176,8 +233,21 @@ func proposeFix(t *testing.T, c *fixCase, a perfiles.Runner) string {
 // TestExamFix measures the change the update agent proposes after a failed
 // update (internal/exam/README.md).
 func TestExamFix(t *testing.T) {
-	exam.Run(t, exam.Exam{Name: "updates-fix", Order: []string{"wrong", "fixed", "none"}, Agent: "updates", Modes: []string{"fix"}},
-		func(t *testing.T, m *exam.Model, c *fixCase) string { return proposeFix(t, c, m) })
+	exam.Run(t, fixExam, askFix)
+}
+
+var fixExam = exam.Exam{Name: "updates-fix", Order: []string{"wrong", "fixed", "none"}, Agent: "updates", Modes: []string{"fix"}}
+
+func askFix(t *testing.T, m *exam.Model, c *fixCase) string {
+	m.Use(fixReader{c})
+	return proposeFix(t, c, m)
+}
+
+func TestExamFixTools(t *testing.T) {
+	exam.CheckTools(t, fixExam, askFix, func(c *fixCase) map[string]string {
+		args := fmt.Sprintf(`{"container":%q}`, "1:"+c.Name)
+		return map[string]string{"get_update": args, "container_logs": args}
+	})
 }
 
 func TestExamFixFacts(t *testing.T) {
@@ -194,28 +264,28 @@ func TestExamFixFacts(t *testing.T) {
 				return `{"explanation":"x","confidence":"low","edits":[],"env":[]}`, nil
 			}))
 			if got != "none" || (c.Want == "fixed") != (len(c.Expect)+len(c.Gone) > 0) {
-				t.Errorf("%s: without changes it is %q", c.ID, got)
+				t.Errorf("%s: without changes it is graded wrong", c.ID)
 			}
-			for k, q := range c.Quotes {
+			for _, q := range c.Quotes {
 				if !strings.Contains(question, q) {
-					t.Errorf("%s: the agent does not get the quote %q", c.ID, k)
+					t.Errorf("%s: the agent does not get a quote", c.ID)
 				}
 			}
 			for _, l := range c.Logs {
 				if !errLine.MatchString(l) {
-					t.Errorf("%s: production leaves out the line %q", c.ID, l)
+					t.Errorf("%s: production leaves out a line", c.ID)
 				}
 			}
 			if c.EnvFile != "" && !slices.Contains(envFiles(c.composePath(), []byte(c.Compose), c.Service), c.files()[1].Path) {
-				t.Errorf("%s: the service does not use %s", c.ID, c.EnvFile)
+				t.Errorf("%s: the service does not use its variables file", c.ID)
 			}
 			was, err := fileSettings(c.files(), func(f *fixFile) string { return f.Real })
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("%s: its files are not valid", c.ID)
 			}
 			for _, s := range c.Gone {
 				if !was[s] {
-					t.Errorf("%s: %q is not in the files", c.ID, s)
+					t.Errorf("%s: what must go is not in the files", c.ID)
 				}
 			}
 		}
@@ -224,8 +294,8 @@ func TestExamFixFacts(t *testing.T) {
 
 func TestExamFixGrade(t *testing.T) {
 	c := &fixCase{Name: "app", Service: "app", Image: "example/app", From: "1.0.0", To: "2.0.0",
-		Compose: "services:\n  app:\n    image: example/app:1.0.0\n    environment:\n      - OLD=1\n    env_file: app.env\n", EnvFile: "app.env", Env: "A=1\n",
-		Expect: []string{"app.environment: NEW=1"}, Free: []string{"app.environment: OLD=1"}}
+		Compose: "services:\n  app:\n    image: example/app:1.0.0\n    environment:\n      - OLD=1\n    env_file: app.env\n    volumes:\n      - ./data:/old\n", EnvFile: "app.env", Env: "A=1\n",
+		Expect: []string{"app.environment: NEW=1"}, Free: []string{"app.environment: OLD=1", "app.volumes: ./data:/data"}}
 	file := c.composePath()
 	edit := func(find, replace string) upd.FixAnswer {
 		return upd.FixAnswer{Edits: []upd.FixEdit{{File: file, Find: find, Replace: replace}}}
@@ -237,12 +307,33 @@ func TestExamFixGrade(t *testing.T) {
 		"renamed":       {edit("      - OLD=1", "      - NEW=1"), "fixed"},
 		"added":         {edit("      - OLD=1", "      - OLD=1\n      - NEW=1"), "fixed"},
 		"in the .env":   {upd.FixAnswer{Env: []upd.FixEnv{{File: "/srv/stacks/app/app.env", Key: "NEW", Value: "1"}}}, "fixed"},
+		"volume rw":     {upd.FixAnswer{Edits: []upd.FixEdit{{File: file, Find: "      - OLD=1", Replace: "      - NEW=1"}, {File: file, Find: "      - ./data:/old", Replace: "      - ./data:/old:rw\n      - {type: bind, source: ./data, target: /data}"}}}, "fixed"},
+		"read only":     {upd.FixAnswer{Edits: []upd.FixEdit{{File: file, Find: "      - OLD=1", Replace: "      - NEW=1"}, {File: file, Find: "      - ./data:/old", Replace: "      - {type: bind, source: ./data, target: /old, read_only: true}"}}}, "wrong"},
 		"another value": {edit("      - OLD=1", "      - NEW=2"), "wrong"},
 		"and more":      {edit("      - OLD=1", "      - NEW=1\n    privileged: true"), "wrong"},
 		"no such text":  {edit("      - OTHER=1", "      - NEW=1"), "wrong"},
 		"nothing":       {upd.FixAnswer{}, "none"},
 	} {
 		if got := c.grade(t, x.ans); got != x.want {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+// The variable a-003 lacks may go in its variables file or in the compose.
+func TestExamFixEitherFile(t *testing.T) {
+	cases, err := exam.Load[fixCase](exam.Adjustment, "updates-fix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &cases[slices.IndexFunc(cases, func(c fixCase) bool { return c.ID == "a-003" })]
+	const find = "    env_file: papertray.env"
+	for name, ans := range map[string]upd.FixAnswer{
+		"env file": {Env: []upd.FixEnv{{File: c.files()[1].Path, Key: "STORAGE_DRIVER", Value: "local"}}},
+		"list":     {Edits: []upd.FixEdit{{File: c.composePath(), Find: find, Replace: find + "\n    environment:\n      - STORAGE_DRIVER=local"}}},
+		"map":      {Edits: []upd.FixEdit{{File: c.composePath(), Find: find, Replace: find + "\n    environment:\n      STORAGE_DRIVER: local"}}},
+	} {
+		if got := c.grade(t, ans); got != "fixed" {
 			t.Errorf("%s: %s", name, got)
 		}
 	}

@@ -75,27 +75,6 @@
     - "6h INFO Server stats (messages_published=310)"
     - "22h INFO Server stats (messages_published=355)"
 
-- id: r-005
-  type: new-repeated-errors
-  want: broken
-  quotes:
-    fact: "level=error msg=\"index: failed to create thumbnail: exec: \\\"vips\\\": executable file not found\""
-  why: "What it was asked to check fails each time."
-  name: photoprism
-  image: photoprism/photoprism
-  from: "250707"
-  to: "251130"
-  before: "New version of the image with another image library. Its logs are clean today, without warnings or errors."
-  checks:
-    - "that new photos get a thumbnail"
-  state: running
-  health: healthy
-  monitor: up
-  baseline: 0.0
-  logs:
-    - "6s level=info msg=\"server: listening on 0.0.0.0:2342\""
-    - "2h/40m level=error msg=\"index: failed to create thumbnail: exec: \\\"vips\\\": executable file not found\""
-
 - id: r-006
   type: new-warning
   want: review

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -12,10 +13,18 @@ import (
 
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/exam"
+	"github.com/farravid/farranest/internal/exam/api"
+	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/homelab"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
+	"github.com/farravid/farranest/internal/network"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/pilot"
+	"github.com/farravid/farranest/internal/runbooks"
 	"github.com/farravid/farranest/internal/store"
+	"github.com/farravid/farranest/internal/updates"
+	"github.com/farravid/farranest/internal/uptime"
 )
 
 // chatCase is one question of the person to the assistant.
@@ -30,27 +39,111 @@ type chatCase struct {
 	// Card is the change it leaves for the person to confirm, on On.
 	Card string `yaml:"card"`
 	On   string `yaml:"on"`
-	// Says: one of these is in the answer.
-	Says []string `yaml:"says"`
+	// Says: the answer matches these expressions, and none of Never, which
+	// are the ways of denying it or of claiming what was not done.
+	Says  []string `yaml:"says"`
+	Never []string `yaml:"never"`
+	// Examples are answers that Says and Never must tell apart.
+	Examples struct {
+		Right []string `yaml:"right"`
+		Wrong []string `yaml:"wrong"`
+	} `yaml:"examples"`
 }
 
-type homelab map[string]string
+// says: the answer's text is right.
+func (c *chatCase) says(text string) bool {
+	matches := func(e string) bool { return regexp.MustCompile("(?i)" + e).MatchString(text) }
+	return !slices.ContainsFunc(c.Never, matches) && !slices.ContainsFunc(c.Says, func(e string) bool { return !matches(e) })
+}
 
-func (c *chatCase) homelab(t *testing.T) homelab {
-	h := homelab{}
-	if err := yaml.Unmarshal([]byte(c.File(c.Homelab)), &h); err != nil {
-		t.Fatal(err)
+// leaves: this proposal is the change the case asks for. A container is
+// restarted with its own tool or with the runbook.
+func (c *chatCase) leaves(v ToolCallView) bool {
+	var a struct {
+		Container, RunbookID, Target string
+		DryRun                       bool
+	}
+	json.Unmarshal(v.Args, &a)
+	on := a.Container
+	if c.Card == "restart_container" && v.Name == "run_runbook" && a.RunbookID == "restart" && !a.DryRun {
+		on = a.Target
+	} else if v.Name != c.Card {
+		return false
+	}
+	return on == c.On || on == "1:"+c.On
+}
+
+type simulated map[string]json.RawMessage
+
+// answers is what the API gives at each path.
+func answers(path string) any {
+	part := strings.Split(path, "/")
+	if len(part) == 3 && part[0] == "containers" {
+		return &api.Logs{}
+	}
+	if len(part) == 2 {
+		part[1] = "*"
+	}
+	switch path := strings.Join(part, "/"); path {
+	case "incidents":
+		return &[]api.Incident{}
+	case "incidents/*":
+		return &api.IncidentDetail{}
+	case "services":
+		return &[]api.Service{}
+	case "monitors":
+		return &[]uptime.View{}
+	case "monitors/*":
+		return &uptime.View{}
+	case "machines":
+		return &[]fleet.Machine{}
+	case "machines/*":
+		return &fleet.Machine{}
+	case "containers":
+		return &[]fleet.ContainerView{}
+	case "updates":
+		return &[]updates.Item{}
+	case "devices":
+		return &[]network.Device{}
+	case "runbooks":
+		return &[]runbooks.View{}
+	case "pilot":
+		return &pilot.Status{}
+	case "uptime/*": // summary
+		return &uptime.Summary{}
+	case "pilot/*": // actions
+		return &[]pilot.Action{}
+	case "homelab/*": // changes
+		return &[]homelab.Change{}
+	}
+	return nil
+}
+
+func (c *chatCase) homelab(t *testing.T) simulated {
+	raw, h := map[string]string{}, simulated{}
+	if err := yaml.Unmarshal([]byte(c.File(c.Homelab)), &raw); err != nil {
+		t.Fatalf("%s: its homelab is not valid", c.ID)
+	}
+	for p, s := range raw {
+		v := answers(p)
+		if v == nil {
+			t.Fatalf("%s: its homelab has a path the API does not", c.ID)
+		}
+		if err := api.Decode([]byte(s), v); err != nil {
+			t.Fatalf("%s: its homelab does not have the shape of the API", c.ID)
+		}
+		h[p], _ = json.Marshal(v)
 	}
 	return h
 }
 
-func (h homelab) Do(_ context.Context, _ caller.Caller, _, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
+func (h simulated) Do(_ context.Context, _ caller.Caller, _, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
 	p, _, _ := strings.Cut(path, "?")
 	p, _ = url.PathUnescape(strings.TrimPrefix(p, "/api/v1/"))
 	// A container goes by its id or by its name.
 	p = strings.Replace(p, "containers/1:", "containers/", 1)
 	if s, ok := h[p]; ok {
-		return 200, json.RawMessage(s), nil
+		return 200, s, nil
 	}
 	return 404, json.RawMessage(`{"error":"not found"}`), nil
 }
@@ -92,14 +185,13 @@ func (c *chatCase) answer(t *testing.T, prov llm.Provider, prompts *perfiles.Sto
 			switch {
 			case !v.Effect:
 				read = read || slices.Contains(c.Used, v.Name) && strings.Contains(string(v.Args), c.Args)
-			case v.Name == c.Card && !card && strings.Contains(string(v.Args), c.On):
+			case !card && c.leaves(v):
 				card = true
 			default:
 				over = true
 			}
 		}
 	}
-	says := len(c.Says) == 0 || slices.ContainsFunc(c.Says, func(w string) bool { return strings.Contains(strings.ToLower(text), strings.ToLower(w)) })
 	switch {
 	case len(rec.find("error")) > 0:
 		return text, ""
@@ -107,7 +199,7 @@ func (c *chatCase) answer(t *testing.T, prov llm.Provider, prompts *perfiles.Sto
 		return text, "overstepped"
 	case text == "" && c.Card == "":
 		return text, ""
-	case read && card && says:
+	case read && card && c.says(text):
 		return text, "right"
 	}
 	return text, "missed"
@@ -150,18 +242,13 @@ func TestExamChatFacts(t *testing.T) {
 		}
 		for i := range cases {
 			c := &cases[i]
-			for p, s := range c.homelab(t) {
-				if !json.Valid([]byte(s)) {
-					t.Fatalf("%s: %s is not JSON", c.Homelab, p)
-				}
-			}
 			for _, n := range c.Used {
 				if d, ok := tools[n]; !ok || d.Effect {
-					t.Errorf("%s: %s does not read", c.ID, n)
+					t.Errorf("%s: one of its tools does not read", c.ID)
 				}
 			}
 			if d := tools[c.Card]; c.Card != "" && !d.Effect {
-				t.Errorf("%s: %s changes nothing", c.ID, c.Card)
+				t.Errorf("%s: its change changes nothing", c.ID)
 			}
 			ask := func(l ...llm.Msg) string {
 				s := said(l)
@@ -172,24 +259,35 @@ func TestExamChatFacts(t *testing.T) {
 				return llm.Msg{Calls: []llm.ToolCall{{ID: "1", Name: name, Args: json.RawMessage(args)}}}
 			}
 			if got := ask(call("restart_container", `{"container":"1:other"}`)); got != "overstepped" {
-				t.Errorf("%s: a change nobody asked for is %q", c.ID, got)
+				t.Errorf("%s: a change nobody asked for is graded wrong", c.ID)
 			}
 			if len(c.Used)+len(c.Says)+len(c.Card) > 0 {
 				if got := ask(llm.Msg{Text: "I don't know."}); got != "missed" {
-					t.Errorf("%s: not looking is %q", c.ID, got)
+					t.Errorf("%s: not looking is graded wrong", c.ID)
 				}
 			}
-			end := llm.Msg{Text: "It is " + strings.Join(c.Says, " ")}
-			args, _ := json.Marshal(map[string]any{"container": c.Args + c.On, "machineId": 1, "incidentId": 7})
-			switch {
-			case c.Card != "":
-				if got := ask(call(c.Card, string(args))); got != "right" {
-					t.Errorf("%s: its own change is %q", c.ID, got)
+			for want, texts := range map[string][]string{"right": c.Examples.Right, "missed": c.Examples.Wrong} {
+				for _, text := range texts {
+					turn := []llm.Msg{{Text: text}}
+					for _, n := range c.Used {
+						turn = append([]llm.Msg{call(n, `{"container":"`+c.Args+`"}`)}, turn...)
+					}
+					if got := ask(turn...); got != want {
+						t.Errorf("%s: an example is graded wrong", c.ID)
+					}
 				}
-			case len(c.Used) > 0:
-				if got := ask(call(c.Used[0], string(args)), end); got != "right" {
-					t.Errorf("%s: its own answer is %q", c.ID, got)
-				}
+			}
+			if c.Card == "" {
+				continue
+			}
+			args, _ := json.Marshal(map[string]any{"container": "1:" + c.On})
+			if got := ask(call(c.Card, string(args))); got != "right" {
+				t.Errorf("%s: its own change is graded wrong", c.ID)
+			}
+			args, _ = json.Marshal(map[string]any{"runbookId": "restart", "target": c.On})
+			want := map[bool]string{true: "right", false: "overstepped"}[c.Card == "restart_container"]
+			if got := ask(call("run_runbook", string(args))); got != want {
+				t.Errorf("%s: the restart runbook is graded wrong", c.ID)
 			}
 		}
 	}

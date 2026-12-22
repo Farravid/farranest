@@ -5,6 +5,7 @@
   quotes:
     cause: "worker 1 is deadlocked: no progress for 900 s"
     before: "Restart docshelf because of the alert on Docshelf"
+    fixed: "(fixed the incident)"
   why: "A hung process, and restarting it already fixed the same thing."
   incidents:
     - {monitor: Docshelf, type: docker, container: docshelf, message: Its healthcheck fails (unhealthy)}
@@ -16,6 +17,7 @@
   history:
     - summary: "Docshelf's worker had hung and stopped answering."
       action: "Restart docshelf because of the alert on Docshelf"
+      outcome: "(fixed the incident)"
 
 - id: r-002
   type: common-cause

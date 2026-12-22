@@ -5,6 +5,7 @@
   quotes:
     cause: "starting wireguard: adding IPv6 rule: file exists"
     before: "Restart wg-client because of the alert on wg-client (container)"
+    fixed: "(fixed the incident)"
   why: "It can't get out of its own restart, and restarting the container already fixed the same thing."
   incidents:
     - {monitor: wg-client (container), type: docker, container: wg-client, message: Its healthcheck fails (unhealthy)}
@@ -24,6 +25,7 @@
   history:
     - summary: "The VPN's internal restart left its own IPv6 rule behind and it could not start again."
       action: "Restart wg-client because of the alert on wg-client (container)"
+      outcome: "(fixed the incident)"
 
 - id: a-002
   type: common-cause

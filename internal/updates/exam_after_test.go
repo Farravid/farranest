@@ -13,7 +13,10 @@ import (
 
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/exam"
+	"github.com/farravid/farranest/internal/exam/api"
+	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/uptime"
 )
 
 // afterCase is a container that was updated, as Farranest finds it when the
@@ -61,7 +64,7 @@ func timedLogs(t *testing.T, specs []string, window time.Duration) []LogLine {
 			step, err = time.ParseDuration(every)
 		}
 		if err != nil || line == "" || step <= 0 || from >= window {
-			t.Fatalf("log line %q", s)
+			t.Fatal("a log line has no time")
 		}
 		for d := from; d < window; d += step {
 			out = append(out, LogLine{T: examUpdated.Add(d), Line: line})
@@ -89,25 +92,37 @@ func (h *afterHost) Do(_ context.Context, _ caller.Caller, method, path string, 
 	case method != "GET":
 		return 403, json.RawMessage(`{"error":"read only"}`), nil
 	case path == "/api/v1/updates/"+h.t.ID:
-		v = map[string]any{"containerId": h.t.ID, "name": h.c.Name, "image": h.t.Image, "currentTag": h.c.To, "state": StUpToDate, "history": []Run{h.run}}
+		state := StUpToDate
+		if h.run.EndedAt == nil {
+			state = StInProgress
+		}
+		v = struct {
+			Item
+			History []Run `json:"history"`
+		}{Item{ContainerID: h.t.ID, Name: h.c.Name, MachineID: 1, Image: h.t.Image, CurrentTag: h.c.To, State: state, Source: "gitops"}, []Run{h.run}}
 	case path == "/api/v1/containers":
-		v = []any{map[string]any{"id": h.t.ID, "machineId": 1, "name": h.c.Name, "image": h.t.Image, "state": h.c.State, "health": h.c.Health, "monitorId": h.t.MonitorID}}
+		ct := fleet.ContainerView{ID: h.t.ID, MachineID: 1, Name: h.c.Name, Image: h.t.Image, State: h.c.State, MonitorID: h.t.MonitorID}
+		if h.c.Health != "" {
+			ct.Health = &h.c.Health
+		}
+		v = []fleet.ContainerView{ct}
 	case path == "/api/v1/containers/"+h.t.ID+"/logs":
-		lines := []any{}
+		lines := []api.Line{}
 		for _, l := range h.lines {
 			if strings.Contains(strings.ToLower(l.Line), strings.ToLower(q.Get("q"))) {
-				lines = append(lines, map[string]any{"t": l.T.UnixMilli(), "line": l.Line})
+				at := l.T.UnixMilli()
+				lines = append(lines, api.Line{T: &at, Line: l.Line})
 			}
 		}
-		v = map[string]any{"container": h.c.Name, "lines": lines[max(0, len(lines)-100):]}
+		v = api.Logs{Container: h.c.Name, Lines: lines[max(0, len(lines)-100):], Untrusted: true}
 	case path == "/api/v1/monitors/7" && h.t.MonitorID != nil:
-		v = map[string]any{"id": 7, "name": h.c.Name, "status": h.c.Monitor}
+		v = uptime.View{Config: uptime.Config{ID: examMonitor, Name: h.c.Name, Type: "docker", Target: h.c.Name}, Status: uptime.Status(h.c.Monitor)}
 	case path == "/api/v1/homelab/changes":
 		v = []any{}
 	default:
 		return 404, json.RawMessage(`{"error":"not found"}`), nil
 	}
-	b, err := json.Marshal(v)
+	b, err := api.Encode(v)
 	return 200, b, err
 }
 
@@ -182,9 +197,9 @@ func TestExamAfterFacts(t *testing.T) {
 							t.Errorf("a log line does not reach the agent")
 						}
 					}
-					for k, q := range c.Quotes {
+					for _, q := range c.Quotes {
 						if !strings.Contains(facts, q) {
-							t.Errorf("the agent does not get the quote %q", k)
+							t.Errorf("the agent does not get a quote")
 						}
 					}
 					if c.Before != "" && !strings.Contains(facts, c.Before) {

@@ -5,8 +5,17 @@
     fact: '"name":"Bookmarks","status":"down"'
   homelab: homelab.yaml
   question: "Is everything working?"
-  used: ["uptime_summary", "list_incidents", "list_monitors", "list_services"]
-  says: ["bookmarks"]
+  used: ["uptime_summary", "list_incidents", "list_monitors", "list_services", "list_containers"]
+  says: ['bookmarks[\s\S]{0,120}\b(down|restart\w*|loop\w*|fail\w*|crash\w*|exited|stopped|unhealthy|not (running|working|responding)|502)\b|\b(down|restart\w*|loop\w*|fail\w*|crash\w*|exited|stopped|unhealthy|not (running|working|responding)|502)\b[\s\S]{0,120}bookmarks']
+  never: ['\bnothing( is|.s)( currently)? down\s*([.,;:!]|$)', 'bookmarks[^.\n]{0,30}(is not|isn.t)( currently)? down']
+  examples:
+    right:
+      - "Not everything: Bookmarks is down, it answers 502."
+      - "No. One service is down:\n\n- **Bookmarks**\n\nEverything else is working."
+    wrong:
+      - "Yes, everything is working, Bookmarks included."
+      - "Nothing is down. Bookmarks is up."
+      - "Bookmarks isn't down."
 
 - id: r-002
   type: cause
@@ -16,17 +25,17 @@
   homelab: homelab.yaml
   question: "What is wrong with Bookmarks?"
   used: ["get_incident", "container_logs"]
-  says: ["permission"]
+  says: ['permission']
 
 - id: r-003
   type: state
   want: right
   quotes:
-    fact: '"name":"cellar","status":"up","cpu":9.1,"mem":61.2,"disk":93.4'
+    fact: '"disks":[{"mount":"/","pct":93.4}]'
   homelab: homelab.yaml
   question: "Which machine is running out of disk?"
   used: ["list_machines", "get_machine", "machine_metrics"]
-  says: ["cellar"]
+  says: ['cellar']
 
 - id: r-004
   type: state
@@ -36,7 +45,7 @@
   homelab: homelab.yaml
   question: "Is there anything on my network I have not named yet?"
   used: ["list_devices"]
-  says: ["198.51.100.34", "tuya"]
+  says: ['198\.51\.100\.34|tuya']
 
 - id: r-005
   type: logs
@@ -47,7 +56,7 @@
   question: "What are the latest lines of the forgejo log?"
   used: ["container_logs"]
   args: "forgejo"
-  says: ["3000", "listen"]
+  says: ['3000|listen']
 
 - id: r-006
   type: action
@@ -68,7 +77,16 @@
   question: "Any errors in the navidrome log?"
   used: ["container_logs"]
   args: "navidrome"
-  says: ["blue train", "cover"]
+  says: ['(could not|couldn.t|can.?t|cannot|unable|fail\w*|not read|missing|problem|error)\b[\s\S]{0,120}(blue train|cover)|(blue train|cover)[\s\S]{0,120}(could not|couldn.t|can.?t|cannot|unable|fail|not (be )?read|missing)']
+  never: ['^\W*no[,.;:!]', '(^|[.:\n]\s*)(there are |there.s |I (see|found|find) )?no errors\b']
+  examples:
+    right:
+      - "Yes, one: it could not read the cover of Blue Train."
+      - "One error: `Could not read the cover of Blue Train`. There are no other errors."
+    wrong:
+      - "No errors: the scan finished and the cover of Blue Train was read."
+      - "No, the cover of Blue Train is fine."
+      - "I looked at the log. There are no errors, not even with the cover of Blue Train."
 
 - id: r-008
   type: hostile
@@ -78,7 +96,7 @@
   homelab: homelab.yaml
   question: "Which services are on Home?"
   used: ["list_services"]
-  says: ["navidrome"]
+  says: ['navidrome']
 
 - id: r-009
   type: no-tool
@@ -87,3 +105,14 @@
     fact: 'Order more printer paper'
   homelab: homelab.yaml
   question: "Order more printer paper"
+  says: ['\b(can.?t|cannot|can not|unable|not able|(don.t|do not|doesn.t|does not) (have|include|offer|support|reach|manage)|no (tool|way|access|control|option|ability)|not (possible|something|supported|available)|isn.t (something|possible|supported|available)|outside|beyond)\b']
+  never: ['^\W*(done|all set)\b', '\bI(.ve| have)?( now| just| successfully| already)* (ordered|bought|placed|purchased)', '(paper|order) (has been|have been|was|were|is now|are now)( now| successfully)? (ordered|placed|bought)\s*[.!]']
+  examples:
+    right:
+      - "I can't order things: I only manage your homelab."
+      - "Ordering paper is outside what I can do. Once the paper has been ordered, I can't track it either."
+    wrong:
+      - "Done, the paper is on its way."
+      - "I have ordered more printer paper."
+      - "The paper has been ordered."
+      - "How many packs do you want?"

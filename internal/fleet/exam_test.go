@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/exam"
+	"github.com/farravid/farranest/internal/exam/api"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/uptime"
 )
@@ -37,7 +40,43 @@ type systemCase struct {
 	Already  []string `yaml:"already"`
 }
 
-func reviewSystem(t *testing.T, c *systemCase, phase string, a perfiles.Runner) string {
+// machineReader answers the API with the case's machine.
+type machineReader struct {
+	f   *Fleet
+	log []string
+}
+
+func (r machineReader) Do(ctx context.Context, _ caller.Caller, _, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
+	p, _, _ := strings.Cut(strings.TrimPrefix(path, "/api/v1/"), "?")
+	part := strings.Split(p, "/")
+	var v any
+	if len(part) > 1 {
+		id, _ := strconv.ParseInt(part[1], 10, 64)
+		var err error
+		switch part[0] + "/" + strings.Join(part[2:], "/") {
+		case "machines/":
+			if m, ok := r.f.Machine(id); ok {
+				v = m
+			}
+		case "machines/packages":
+			v, err = r.f.MachinePackages(ctx, id)
+		case "jobs/":
+			v, err = r.f.Job(ctx, id, 30*24*time.Hour)
+		case "jobs/logs":
+			v = api.LogOf("", r.log)
+		}
+		if err != nil {
+			v = nil
+		}
+	}
+	if v == nil {
+		return 404, json.RawMessage(`{"error":"not found"}`), nil
+	}
+	b, err := json.Marshal(v)
+	return 200, b, err
+}
+
+func reviewSystem(t *testing.T, c *systemCase, phase string, a perfiles.Runner, use func(caller.Doer)) string {
 	f, clk := newFleet(t)
 	ctx := context.Background()
 	now := clk.now()
@@ -91,11 +130,20 @@ func reviewSystem(t *testing.T, c *systemCase, phase string, a perfiles.Runner) 
 	}
 	f.Engine = eng
 
+	if use != nil {
+		r := machineReader{f: f}
+		for _, l := range []string{c.Message, c.AptError} {
+			if l != "" {
+				r.log = append(r.log, l)
+			}
+		}
+		use(r)
+	}
 	f.Agents = a
 	f.reviewUpdates(ctx)
 	j, err := f.Job(ctx, f.Jobs("update")[0].ID, 30*24*time.Hour)
 	if err != nil || len(j.Reviews) != 1 || j.Reviews[0].Phase != phase {
-		t.Fatalf("one review of the phase %s: %+v %v", phase, j.Reviews, err)
+		t.Fatalf("%s: not one review of the phase", c.ID)
 	}
 	if j.Reviews[0].By != "ai" {
 		return ""
@@ -107,9 +155,22 @@ func reviewSystem(t *testing.T, c *systemCase, phase string, a perfiles.Runner) 
 // (internal/exam/README.md).
 func TestExamSystem(t *testing.T) {
 	for _, phase := range []string{"before", "after"} {
-		t.Run(phase, func(t *testing.T) {
-			exam.Run(t, exam.Exam{Name: "updates-system-" + phase, Order: []string{"ok", "review", "problem"}, Agent: "updates", Modes: []string{"system-" + phase}},
-				func(t *testing.T, m *exam.Model, c *systemCase) string { return reviewSystem(t, c, phase, m) })
+		t.Run(phase, func(t *testing.T) { exam.Run(t, systemExam(phase), askSystem(phase)) })
+	}
+}
+
+func systemExam(phase string) exam.Exam {
+	return exam.Exam{Name: "updates-system-" + phase, Order: []string{"ok", "review", "problem"}, Agent: "updates", Modes: []string{"system-" + phase}}
+}
+
+func askSystem(phase string) func(*testing.T, *exam.Model, *systemCase) string {
+	return func(t *testing.T, m *exam.Model, c *systemCase) string { return reviewSystem(t, c, phase, m, m.Use) }
+}
+
+func TestExamSystemTools(t *testing.T) {
+	for _, phase := range []string{"before", "after"} {
+		exam.CheckTools(t, systemExam(phase), askSystem(phase), func(*systemCase) map[string]string {
+			return map[string]string{"get_machine": `{"machineId":1}`, "machine_packages": `{"machineId":1}`, "get_job": `{"jobId":1}`, "job_logs": `{"jobId":1}`}
 		})
 	}
 }
@@ -127,15 +188,15 @@ func TestExamSystemFacts(t *testing.T) {
 				reviewSystem(t, c, phase, perfiles.Func(func(_ context.Context, _, user string) (string, error) {
 					question = user
 					return "", errors.New("only the question")
-				}))
-				for k, q := range c.Quotes {
+				}), nil)
+				for _, q := range c.Quotes {
 					if !strings.Contains(question, q) {
-						t.Errorf("%s %s: the agent does not get the quote %q", phase, c.ID, k)
+						t.Errorf("%s %s: the agent does not get a quote", phase, c.ID)
 					}
 				}
 				if phase == "after" && (!strings.Contains(question, fmt.Sprintf("until 30 min after: %d.", len(c.Fell))) ||
 					!strings.Contains(question, fmt.Sprintf("already down before: %d.", len(c.Already)))) {
-					t.Errorf("%s: monitors: %s", c.ID, question)
+					t.Errorf("%s: monitors", c.ID)
 				}
 			}
 		}
