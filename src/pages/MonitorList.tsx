@@ -452,13 +452,15 @@ function MonitorRow({ r, beats }: { r: MonitorRowData; beats?: Heartbeat[] }) {
         />
       </td>
       <td className="mon-table__name">
-        <Link to={`/monitors/${m.id}`} className="cell-name">
-          <span className="mon-table__mark" aria-hidden="true">
-            <StatusDot status={r.status} />
-          </span>
-          {monitorLabel(m)}
-        </Link>
-        {m.configKey && <ManagedBadge />}
+        <div className="mon-table__line">
+          <Link to={`/monitors/${m.id}`} className="cell-name">
+            <span className="mon-table__mark" aria-hidden="true">
+              <StatusDot status={r.status} />
+            </span>
+            {monitorLabel(m)}
+          </Link>
+          {m.configKey && <ManagedBadge />}
+        </div>
         {reason && (
           <span className="cell-reason" data-status={r.status} title={reason}>
             {reason}

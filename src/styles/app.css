@@ -2979,6 +2979,19 @@ details.fold[open] .fold__icon {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.mon-table__line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.mon-table__line .cell-name {
+  min-width: 0;
+}
+/* Shorter than a row, so a managed monitor's row is as tall as the rest. */
+.mon-table__line .badge {
+  flex: none;
+  height: 18px;
+}
 /* A long list of checkboxes in a short scrolling box (monitor dependencies). */
 .check-list {
   max-height: 264px;
