@@ -121,10 +121,9 @@ function strength(pw: string) {
 type Step = SetupStep
 const STEPS: Step[] = ['admin', 'docker', 'ntfy', 'ai']
 
-export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: (u?: User) => void }) {
+export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: () => Promise<void> }) {
   const { t, lang, setLang } = useI18n()
   const [step, setStep] = useState<Step>(() => resumeStep(startAt, localStorage.getItem(setupStepKey)))
-  const [user, setUser] = useState<User | undefined>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [admin, setAdmin] = useState({ username: 'admin', password: '', confirm: '' })
@@ -171,7 +170,6 @@ export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: (u?: Use
     void run(async () => {
       const res = await api.post<{ user: User; csrf: string }>('/setup/admin', { username: admin.username, password: admin.password, language: lang })
       setCsrf(res.csrf)
-      setUser(res.user)
       next()
     })
   }
@@ -204,7 +202,7 @@ export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: (u?: Use
     run(async () => {
       await api.post('/setup/complete')
       localStorage.removeItem(setupStepKey)
-      onFinish(user)
+      await onFinish()
     })
 
   const labels: Record<Step, string> = { admin: t('setup.s.admin'), docker: 'Docker', ntfy: t('setup.s.ntfy'), ai: t('setup.s.ai'), done: '' }
@@ -356,7 +354,7 @@ export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: (u?: Use
             {t('setup.doneLead')}
           </p>
           {error && <ErrorCallout>{error}</ErrorCallout>}
-          <button className="btn btn--primary btn--block" onClick={finish} disabled={busy}>
+          <button className="btn btn--primary btn--block" onClick={finish} disabled={busy} aria-busy={busy}>
             {t('setup.open')} <ArrowRight />
           </button>
         </div>

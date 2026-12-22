@@ -95,7 +95,10 @@ func (s *Server) setupAdmin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setupComplete(w http.ResponseWriter, r *http.Request, c *req) {
-	s.Settings.Update(r.Context(), func(a *settings.All) error { a.Setup.Completed = true; return nil })
+	if _, err := s.Settings.Update(r.Context(), func(a *settings.All) error { a.Setup.Completed = true; return nil }); err != nil {
+		writeErr(w, 500, "internal", err.Error())
+		return
+	}
 	s.Audit.Record(r.Context(), c.actor(), "setup.complete", "", "First-run wizard finished", nil)
 	w.WriteHeader(204)
 }

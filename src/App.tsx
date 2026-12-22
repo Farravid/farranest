@@ -177,9 +177,13 @@ export function App() {
     return (
       <Setup
         startAt={boot.setupRequired || isPreview() ? 'admin' : 'docker'}
-        onFinish={(u) => {
-          if (u) onLogin(u)
-          else void session?.refresh()
+        // Ask the server again: "boot" is from before the account existed and
+        // still says the wizard is not completed. Not through load(), which
+        // would take a failed request for a page without a server.
+        onFinish={async () => {
+          const b = await api.get<Bootstrap>('/bootstrap')
+          setCsrf(b.csrf)
+          setBoot(b)
           navigate('/', true)
         }}
       />
