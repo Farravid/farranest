@@ -650,6 +650,18 @@ func TestIPAndMACAreDisputedApart(t *testing.T) {
 		c.add(addrHold)
 		parent(t, f, "192.0.2.20", other, false) // off: its services are off, not down
 	})
+	// The links with Proxmox guests accept a MAC address in any form.
+	for _, mac := range []string{"00-00-5E-00-53-10", "0000.5e00.5310", " 00:00:5e:00:53:10 "} {
+		t.Run("same MAC as "+mac, func(t *testing.T) {
+			f, _, _, other := two(t, agentproto.Addr{Iface: "eth0", CIDR: otherAddr.CIDR, MAC: mac})
+			if got := macs(f, other); got != fmt.Sprint([]string(nil), []string{strings.TrimSpace(mac)}) {
+				t.Fatalf("the claimer identifies its guest with %s", got)
+			}
+			if n := rowCount(t, f, `SELECT count(*) FROM audit WHERE action='machine.addr_dispute'`); n != 1 {
+				t.Fatalf("%d disputes in the audit log, want 1", n)
+			}
+		})
+	}
 	t.Run("same IP", func(t *testing.T) {
 		f, c, nas, other := two(t, agentproto.Addr{Iface: "eth0", CIDR: nasAddr.CIDR, MAC: otherAddr.MAC})
 		if got := macs(f, other); got != fmt.Sprint([]string{otherAddr.MAC}, []string(nil)) {

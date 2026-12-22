@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -266,9 +267,16 @@ type addrKey struct {
 	mac string
 }
 
+// keyOf reads the MAC address as the Proxmox links do: in any of its forms.
+// Otherwise an agent could write another machine's with dashes and take it
+// without a dispute.
 func keyOf(a agentproto.Addr) addrKey {
 	p, _ := netip.ParsePrefix(a.CIDR)
-	return addrKey{p.Addr(), strings.ToLower(a.MAC)}
+	mac := strings.ToLower(strings.TrimSpace(a.MAC))
+	if hw, err := net.ParseMAC(mac); err == nil {
+		mac = hw.String()
+	}
+	return addrKey{p.Addr(), mac}
 }
 
 // holdsLocked: m reported not long ago, also when it said goodbye since then
