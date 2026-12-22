@@ -621,12 +621,19 @@ func (f *Fleet) create(ctx context.Context, m *mstate) error {
 // returns it. SQLite alone would give a deleted machine's id to the next one,
 // and with it what still names the old one: the monitors checked from it,
 // deleted ones and those an undo brings back included, carry secrets.
+// Those are only searched when the hub has no saved id yet (it has just been
+// updated): the audit log is long, and an agent without an account gets here.
 func lastMachineID(ctx context.Context, tx *sql.Tx, add int) (id int64, err error) {
 	err = tx.QueryRowContext(ctx, `INSERT INTO kv(key,value) SELECT 'machines.last_id', ? + max(
-			coalesce((SELECT CAST(value AS INTEGER) FROM kv WHERE key='machines.last_id'), 0),
 			coalesce((SELECT max(id) FROM machines), 0),
-			coalesce((SELECT max(json_extract(config, '$.checkFrom')) FROM monitors WHERE json_valid(config)), 0),
-			coalesce((SELECT max(json_extract(undo, '$.data.config.checkFrom')) FROM audit WHERE json_valid(undo)), 0))
+			coalesce(
+				(SELECT CAST(value AS INTEGER) FROM kv WHERE key='machines.last_id'
+					AND value GLOB '[1-9]*' AND value NOT GLOB '*[^0-9]*' AND length(value) < 19),
+				(SELECT max(
+					coalesce((SELECT max(json_extract(config, '$.checkFrom')) FROM monitors WHERE json_valid(config)), 0),
+					coalesce((SELECT max(max(
+						coalesce(json_extract(undo, '$.data.config.checkFrom'), 0),
+						coalesce(json_extract(undo, '$.data.monitor.config.checkFrom'), 0))) FROM audit WHERE json_valid(undo)), 0)))))
 		WHERE true ON CONFLICT(key) DO UPDATE SET value=excluded.value RETURNING value`, add).Scan(&id)
 	return id, err
 }

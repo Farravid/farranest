@@ -309,6 +309,44 @@ func TestMachineIDsWithoutMonitors(t *testing.T) {
 	}
 }
 
+// Without a saved id, everything that can bring a check back counts. With one,
+// the monitors and the audit log are not read.
+func TestLastMachineIDSearch(t *testing.T) {
+	ctx := context.Background()
+	cfg := map[string]any{"checkFrom": 70}
+	named := map[string]func(*Fleet){
+		"monitor": func(f *Fleet) {
+			f.DB.Exec(`INSERT INTO monitors(config,created_at,deleted_at) VALUES('{"checkFrom":70}',1,1)`)
+		},
+		"monitor undo": func(f *Fleet) {
+			f.Audit.Record(ctx, "admin", "monitor.delete", "", "", audit.NewUndo("monitor.restore", map[string]any{"config": cfg}))
+		},
+		"service undo": func(f *Fleet) {
+			f.Audit.Record(ctx, "admin", "service.delete", "", "", audit.NewUndo("service.restore",
+				map[string]any{"service": map[string]any{"id": 1}, "monitor": map[string]any{"config": cfg}}))
+		},
+	}
+	saved := map[string]int64{"": 71, "0": 71, "-5": 71, "x": 71, "12x": 71, "99999999999999999999": 71, "40": 41}
+	for what, put := range named {
+		for value, want := range saved {
+			f, _ := checkFleet(t, nil)
+			put(f)
+			f.DB.Exec(`DELETE FROM kv WHERE key='machines.last_id'`)
+			if value != "" {
+				f.DB.Exec(`INSERT INTO kv(key,value) VALUES('machines.last_id',?)`, value)
+			}
+			tx, err := f.DB.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if id, err := lastMachineID(ctx, tx, 1); err != nil || id != want {
+				t.Errorf("%s, saved %q: %d, want %d (%v)", what, value, id, want, err)
+			}
+			tx.Rollback()
+		}
+	}
+}
+
 func TestAgentCheckAnswerIsBounded(t *testing.T) {
 	for latency, keep := range map[string]bool{"12.5": true, "0": true, "11999": true, "12001": false, "1e308": false, "-1": false} {
 		p := &checkPeer{func(context.Context, any) (json.RawMessage, error) {
