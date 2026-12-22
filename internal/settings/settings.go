@@ -216,6 +216,8 @@ type Notifications struct {
 	// MaintenanceNotices: a notice when a planned maintenance window starts
 	// and ends (on by default).
 	MaintenanceNotices bool `json:"maintenanceNotices"`
+	// MonthlyReport: a summary of the previous month on the 1st (off by default).
+	MonthlyReport bool `json:"monthlyReport"`
 }
 
 // QuietHours is a daily span, in General.Timezone, when only critical

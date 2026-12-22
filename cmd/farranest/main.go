@@ -41,6 +41,7 @@ import (
 	"github.com/farravid/farranest/internal/proxmox"
 	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/proxycheck"
+	"github.com/farravid/farranest/internal/report"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/runbooks"
 	"github.com/farravid/farranest/internal/secrets"
@@ -442,6 +443,7 @@ func serve() error {
 	disp.Payloads = srv.AlertPayloads
 	srv.Backup = &backup.Auto{DB: st.DB, DataDir: cfg.DataDir, Version: version, Box: box, Log: log,
 		Conf: func() settings.SelfBackup { return set.Get().SelfBackup }}
+	srv.Report = &report.Monthly{Store: st, Engine: engine, Backups: func() []fleet.JobView { return fl.Jobs("backup") }, Settings: set, Notify: disp, Log: log}
 	if !cfg.Demo && cfg.DockerPruneHost != "" {
 		srv.Prune = dockerapi.New(cfg.DockerPruneHost)
 	}
@@ -537,6 +539,7 @@ func serve() error {
 
 	go disp.Run(ctx)
 	go srv.Backup.Run(ctx)
+	go srv.Report.Run(ctx)
 	go nv.Run(ctx, func(msg string, err error) { log.Info(msg, "err", err) })
 	go disp.RunHeartbeat(ctx)
 	go disc.Run(ctx)

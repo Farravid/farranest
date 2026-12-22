@@ -64,7 +64,7 @@ import { ConfigFileSection, ManagedBadge } from './ConfigFile'
 import { ImportSection } from './SettingsImport'
 import { ProxmoxSection } from './SettingsProxmox'
 import { StatusPageSection } from './SettingsStatusPage'
-import { MessageEditor, SeveritySelect } from './SettingsNotify'
+import { MessageEditor, ReportPreview, SeveritySelect } from './SettingsNotify'
 import { Block, FormSkeleton, Row, SaveFoot, SectionHead, UnitInput, same } from './settingsKit'
 
 type Group = 'personal' | 'monitoring' | 'security' | 'developers'
@@ -512,6 +512,7 @@ function Alerts() {
   const [d, setD] = useState<NotificationSettings | null>(null)
   const [busy, setBusy] = useState(false)
   const [openMsg, setOpenMsg] = useState<Set<string>>(new Set())
+  const [showReport, setShowReport] = useState(false)
   useEffect(() => {
     if (q.data && !d) setD(q.data)
   }, [q.data, d])
@@ -545,6 +546,7 @@ function Alerts() {
         setD(next)
         invalidate('/outbound')
       }
+      invalidate('/settings/notifications/report')
       // Undo reverts one audit entry; offer it only when one part changed.
       const undo = gen.dirty !== notifDirty ? (notifDirty ? { action: 'settings.notifications', target: 'avisos' } : { action: 'settings.general', target: 'general' }) : undefined
       toast({ text: t('settings.saved'), undo })
@@ -804,6 +806,19 @@ function Alerts() {
       </Block>
 
       <Block title={t('notif.maintenance')} hint={t('notif.maintenanceHint')} control={<Switch checked={d.maintenanceNotices} onChange={(v) => setD({ ...d, maintenanceNotices: v })} label={t('notif.maintenance')} />} />
+
+      <Block
+        title={t('notif.report')}
+        hint={t('notif.reportHint', { tz: g.timezone || 'Etc/UTC' })}
+        control={<Switch checked={d.monthlyReport} onChange={(v) => setD({ ...d, monthlyReport: v })} label={t('notif.reportEnable')} />}
+        foot={
+          <button type="button" className="btn btn--sm" aria-expanded={showReport} onClick={() => setShowReport(!showReport)}>
+            {t(showReport ? 'notif.reportHide' : 'notif.reportShow')}
+          </button>
+        }
+      >
+        {showReport && <ReportPreview />}
+      </Block>
 
       <Block title={t('notif.heartbeat')} hint={t('notif.heartbeatIntro')} control={<Switch checked={d.heartbeat.enabled} onChange={(v) => setBeat({ enabled: v })} label={t('notif.heartbeatEnable')} />}>
         {d.heartbeat.enabled && (

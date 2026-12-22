@@ -72,7 +72,7 @@ func publicNotifications(s *settings.Service, n settings.Notifications) map[stri
 		"ntfy":       map[string]any{"enabled": n.Ntfy.Enabled, "server": n.Ntfy.Server, "topic": n.Ntfy.Topic, "hasToken": n.Ntfy.Token != "", "clickBaseUrl": n.Ntfy.ClickBaseURL, "minSeverity": n.Ntfy.MinSeverity, "titleTemplate": n.Ntfy.TitleTemplate, "bodyTemplate": n.Ntfy.BodyTemplate},
 		"webhook":    map[string]any{"enabled": n.Webhook.Enabled, "url": n.Webhook.URL, "hasSecret": n.Webhook.Secret != "", "includeLogs": n.Webhook.IncludeLogs, "logLines": n.Webhook.LogLines, "minSeverity": n.Webhook.MinSeverity},
 		"heartbeat":  n.Heartbeat,
-		"quietHours": n.Quiet, "maintenanceNotices": n.MaintenanceNotices,
+		"quietHours": n.Quiet, "maintenanceNotices": n.MaintenanceNotices, "monthlyReport": n.MonthlyReport,
 		"shoutrrr": publicShoutrrr(s, n.Shoutrrr),
 		"managed":  s.Managed(),
 	}
@@ -344,6 +344,7 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 		Heartbeat          *settings.Heartbeat  `json:"heartbeat"`
 		Quiet              *settings.QuietHours `json:"quietHours"`
 		MaintenanceNotices *bool                `json:"maintenanceNotices"`
+		MonthlyReport      *bool                `json:"monthlyReport"`
 		// The list replaces the stored one; an entry with an id and no url keeps its URL.
 		Shoutrrr *[]struct {
 			ID      string  `json:"id"`
@@ -415,6 +416,9 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 		}
 		if in.MaintenanceNotices != nil {
 			n.MaintenanceNotices = *in.MaintenanceNotices
+		}
+		if in.MonthlyReport != nil {
+			n.MonthlyReport = *in.MonthlyReport
 		}
 		if in.Shoutrrr != nil {
 			old := map[string]settings.ShoutrrrConf{}
@@ -511,6 +515,18 @@ func (s *Server) notificationsPreview(w http.ResponseWriter, r *http.Request, c 
 		return
 	}
 	writeJSON(w, 200, map[string]string{"title": out.Title, "body": out.Message})
+}
+
+// notificationsReport is the monthly report as it would go out now, in the
+// language of the notices.
+func (s *Server) notificationsReport(w http.ResponseWriter, r *http.Request, c *req) {
+	n, err := s.Report.Preview(r.Context())
+	if err != nil {
+		s.Log.Error("monthly report", "err", err)
+		writeErr(w, http.StatusInternalServerError, "report_failed", "The report could not be made; the log says why")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"title": n.Title, "body": n.Message, "reaches": s.Notify.Reaches(n)})
 }
 
 func (s *Server) notificationsTest(w http.ResponseWriter, r *http.Request, c *req) {

@@ -187,6 +187,7 @@ func (s *Server) coreRoutes() []Route {
 		r("GET", "/settings/notifications", "Settings", "notificationsGet", "Notification settings (without secrets; the ntfy topic receives the approve buttons, so people only)", "admin").person().with(s.notificationsGet).io("", "NotificationSettings"),
 		r("PUT", "/settings/notifications", "Settings", "notificationsPut", "Changes the notification settings", "admin").person().with(s.notificationsPut).io("NotificationSettings", "NotificationSettings"),
 		r("POST", "/settings/notifications/preview", "Settings", "notificationsPreview", "Renders a message template over a sample outage", "admin").person().with(s.notificationsPreview).io("Object", "Object"),
+		r("GET", "/settings/notifications/report", "Settings", "notificationsReport", "The monthly report as it would be sent now, and whether any channel would get it", "admin").person().with(s.notificationsReport).io("", "MonthlyReport"),
 		r("POST", "/settings/notifications/test", "Settings", "notificationsTest", "Sends a test notification", "admin").with(s.notificationsTest).io("Object", "Object"),
 		r("GET", "/system/new-version", "System", "newVersion", "Whether a newer Farranest release exists (only when the check is on in Settings › Outgoing connections)", "read").with(s.newVersion).io("", "NewVersion"),
 		r("GET", "/metrics", "System", "metrics", "Prometheus metrics in the text exposition format (off until turned on in Settings; a key with \"read\" as a bearer token)", "read").with(s.metrics).stream("text/plain"),

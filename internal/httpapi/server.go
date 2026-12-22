@@ -38,6 +38,7 @@ import (
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/proxmox"
+	"github.com/farravid/farranest/internal/report"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/statuspage"
@@ -83,6 +84,8 @@ type Server struct {
 	Review *review.Store
 	// Backup makes copies of Farranest's own database; nil hides its routes.
 	Backup *backup.Auto
+	// Report writes and sends the monthly report.
+	Report *report.Monthly
 	// Map is the homelab map's diagrams; nil hides its routes.
 	Map *diagrams.Service
 	// Pilot is the autopilot's gate (phase 8): flows that act on their own

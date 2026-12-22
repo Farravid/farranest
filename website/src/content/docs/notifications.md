@@ -66,6 +66,20 @@ Both are recorded in the audit log and apply to that incident only: a new outage
 
 When a planned maintenance window starts, an info notice says so and until when; another one says when it ends. A window that repeats daily or weekly is announced each time. A start or end that happens while Farranest is stopped is announced when it is back. Windows Farranest opens by itself around an update, a container action or a runbook step are not announced. Turn the notices off with *Settings → Alerts → Announce maintenance*.
 
+## Monthly report
+
+*Settings → Alerts → Monthly report* sends one notice on the 1st with a summary of the month before. It is off by default. *Preview the report* shows the message as it would go out now, before you turn it on; on a new install, where last month has no data, it shows the current month so far.
+
+The report has three parts:
+
+- **Availability**: the average of all monitors, the five with the lowest figure and how many had no failures. The figure counts checks the same way as the 30-day one on each monitor's page: a degraded check counts as available, and maintenance does not count. Percentages are rounded down, so 100 % means that no check failed. Monitors with no check in the month are counted apart, and when Farranest was not running for a day or more in total, the report says how many days it has data for.
+- **Outages**: how many there were, their total time and the five longest, with the day and time each began. Only the part of an outage inside the month counts. An outage caused by another monitor that is in the report is left out; if the service was still down more than five minutes after the other one came back, it counts from then on. An outage that happened entirely during maintenance does not count, unless a check outside the window also failed in the same hour.
+- **Backups**: how many work on the day of the report. Each one that does not is listed with the date of its last good copy. A backup on a machine that is not reporting, or one that has never finished well, does not count as fine.
+
+Archived monitors and the ones Farranest creates by itself for machines, disks and tasks are not in the first two parts.
+
+It goes out from 09:00 in the time zone of *This server*, in the language of the notices, to every channel that accepts info notices, the webhook included (`kind` is `report.monthly`). During quiet hours it waits until they end. If Farranest was stopped on the 1st, the report goes out about ten minutes after it is back. Each month is reported once, whatever the number of restarts, and turning the report on does not send the months that had already ended. If a channel does not answer at that moment, Farranest tries again for less than a minute, as with any other notice; the preview still shows the report until the next month ends. With no channel to take it, the report waits for one.
+
 ## ntfy
 
 [ntfy](https://ntfy.sh) is the main channel. Give it a server (yours, or `https://ntfy.sh`), a topic and, if the topic needs it, a token.

@@ -1427,6 +1427,62 @@ func withFallback(all map[int64]uptimes, ids []int64) map[int64]uptimes {
 	return out
 }
 
+// rollupUptime is the uptime formula over rollups, shared by the 30 d
+// uptime and by UptimeBetween so that every page and report agree.
+const rollupUptime = `SELECT monitor_id, sum(up_n+degraded_n), sum(up_n+degraded_n+down_n) FROM rollups WHERE `
+
+// MonitorUptime is a monitor's uptime over a period, in percent.
+type MonitorUptime struct {
+	ID     int64
+	Name   string
+	Uptime float64
+}
+
+// PeriodUptime is what the hourly rollups know about a period.
+type PeriodUptime struct {
+	Monitors []MonitorUptime
+	NoData   int // monitors that existed in the period and have no check in it
+	Hours    int // hours in which anything at all was checked
+}
+
+// UptimeBetween is the uptime over [from, to) of the monitors the list shows
+// (no system or archived ones) that were checked in that period. It reads the
+// hourly rollups, which are kept for a year.
+func (e *Engine) UptimeBetween(ctx context.Context, from, to time.Time) (PeriodUptime, error) {
+	var out PeriodUptime
+	names := map[int64]string{}
+	e.mu.Lock()
+	for id, r := range e.mons {
+		if !r.cfg.IsSystem() && r.cfg.ArchivedAt == nil {
+			names[id] = r.cfg.Name
+			if r.created.Before(to) {
+				out.NoData++
+			}
+		}
+	}
+	e.mu.Unlock()
+	if err := e.DB.QueryRowContext(ctx, `SELECT count(DISTINCT t) FROM rollups WHERE res=3600 AND t>=? AND t<?`, from.UnixMilli(), to.UnixMilli()).Scan(&out.Hours); err != nil {
+		return out, err
+	}
+	rows, err := e.DB.QueryContext(ctx, rollupUptime+`res=3600 AND t>=? AND t<? GROUP BY monitor_id`, from.UnixMilli(), to.UnixMilli())
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var good, total float64
+		if err := rows.Scan(&id, &good, &total); err != nil {
+			return out, err
+		}
+		if name, ok := names[id]; ok && total > 0 {
+			out.Monitors = append(out.Monitors, MonitorUptime{ID: id, Name: name, Uptime: 100 * good / total})
+		}
+	}
+	out.NoData = max(0, out.NoData-len(out.Monitors))
+	return out, rows.Err()
+}
+
 // queryUptimes reads the uptimes of one monitor (len(ids) == 1) or of all.
 func (e *Engine) queryUptimes(ids []int64) map[int64]uptimes {
 	out := map[int64]uptimes{}
@@ -1451,7 +1507,7 @@ func (e *Engine) queryUptimes(ids []int64) map[int64]uptimes {
 	}
 	q(`SELECT monitor_id, sum(status IN ('up','degraded')), sum(status IN ('up','degraded','down')) FROM heartbeats WHERE t>=?`+filter+` GROUP BY monitor_id`,
 		now.Add(-24*time.Hour).UnixMilli(), func(id int64, v float64) { x := out[id]; x.d1 = &v; out[id] = x })
-	q(`SELECT monitor_id, sum(up_n+degraded_n), sum(up_n+degraded_n+down_n) FROM rollups WHERE res=900 AND t>=?`+filter+` GROUP BY monitor_id`,
+	q(rollupUptime+`res=900 AND t>=?`+filter+` GROUP BY monitor_id`,
 		now.Add(-30*24*time.Hour).UnixMilli(), func(id int64, v float64) { x := out[id]; x.d30 = &v; out[id] = x })
 	return out
 }

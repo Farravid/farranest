@@ -1719,7 +1719,16 @@
         }
       },
       "quietHours": { "type": "object", "description": "daily span in the general timezone when only critical notices reach ntfy and shoutrrr; the rest go out as one summary at its end", "properties": { "enabled": { "type": "boolean" }, "from": { "type": "string", "description": "HH:MM" }, "to": { "type": "string", "description": "HH:MM" } } },
-      "maintenanceNotices": { "type": "boolean", "description": "a notice when a planned maintenance window starts and ends" }
+      "maintenanceNotices": { "type": "boolean", "description": "a notice when a planned maintenance window starts and ends" },
+      "monthlyReport": { "type": "boolean", "description": "an info notice on the 1st with the previous month's availability, outages and the state of the backups; off by default" }
+    }
+  },
+  "MonthlyReport": {
+    "type": "object",
+    "properties": {
+      "title": { "type": "string" },
+      "body": { "type": "string", "description": "the message, in the language of the notices" },
+      "reaches": { "type": "boolean", "description": "false when no channel is on or all of them ask for a higher severity than info" }
     }
   },
   "SelfBackupStatus": {

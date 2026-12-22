@@ -3,10 +3,13 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/report"
 )
 
 func TestIncidentAckAndSilence(t *testing.T) {
@@ -77,5 +80,30 @@ func TestQuietHoursSettings(t *testing.T) {
 	}
 	if resp, _ := c.do("PUT", "/api/v1/settings/notifications", map[string]any{"quietHours": map[string]any{"enabled": true, "from": "25:00", "to": "06:30"}}, true); resp.StatusCode != 400 {
 		t.Errorf("bad hour: %d", resp.StatusCode)
+	}
+}
+
+func TestMonthlyReportSettingAndPreview(t *testing.T) {
+	c := newServerWith(t, func(_ context.Context, s *Server) {
+		s.Report = &report.Monthly{Store: s.Store, Engine: s.Engine, Backups: func() []fleet.JobView { return nil }, Settings: s.Settings, Notify: s.Notify, Log: s.Log}
+	})
+	c.setup()
+	const base = "/api/v1/settings/notifications"
+	if _, m := c.do("GET", base, nil, false); m["monthlyReport"] != false {
+		t.Fatalf("on by default: %v", m)
+	}
+	resp, m := c.do("GET", base+"/report", nil, false)
+	if resp.StatusCode != 200 || !strings.HasPrefix(m["title"].(string), "Monthly report, ") || m["reaches"] != false {
+		t.Fatalf("preview: %d %v", resp.StatusCode, m)
+	}
+	ntfy := map[string]any{"enabled": true, "server": "https://ntfy.example.com", "topic": "t"}
+	if _, m := c.do("PUT", base, map[string]any{"monthlyReport": true, "ntfy": ntfy}, true); m["monthlyReport"] != true {
+		t.Fatalf("save: %v", m)
+	}
+	if _, m := c.do("PUT", base, map[string]any{"maintenanceNotices": false}, true); m["monthlyReport"] != true {
+		t.Errorf("another change turned it off: %v", m)
+	}
+	if _, m := c.do("GET", base+"/report", nil, false); m["reaches"] != true {
+		t.Errorf("reaches: %v", m)
 	}
 }

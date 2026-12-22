@@ -238,9 +238,53 @@ func queryIncidents(ctx context.Context, db *sql.DB, monitorID, machineID, id in
 	return out, rows.Err()
 }
 
+// Outage is an incident in which a monitor was down.
+type Outage struct {
+	MonitorID int64
+	Start     time.Time
+	End       *time.Time // nil: still open
+	Parent    int64      // the monitor whose outage silenced this one, or 0
+}
+
+// OutagesBetween returns the outages that overlap [from, to), oldest first.
+// Without a failed check outside maintenance in that period it is not one. The
+// raw checks are read for the hours that are not in the rollups yet.
+func OutagesBetween(ctx context.Context, db *sql.DB, from, to time.Time) ([]Outage, error) {
+	rows, err := db.QueryContext(ctx, `SELECT i.monitor_id,i.started_at,i.ended_at,coalesce(i.suppressed_by,0) FROM incidents i
+		WHERE i.status='down' AND i.started_at<?2 AND (i.ended_at IS NULL OR i.ended_at>?1) AND (
+			EXISTS (SELECT 1 FROM rollups r WHERE r.monitor_id=i.monitor_id AND r.res=3600 AND r.down_n>0
+				AND r.t>max(?1,i.started_at)-3600000 AND r.t<min(?2,coalesce(i.ended_at,?2)))
+			OR EXISTS (SELECT 1 FROM heartbeats h WHERE h.monitor_id=i.monitor_id AND h.status='down'
+				AND h.t>=max(?1,i.started_at) AND h.t<min(?2,coalesce(i.ended_at,?2))))
+		ORDER BY i.started_at`, from.UnixMilli(), to.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Outage
+	for rows.Next() {
+		var o Outage
+		var start int64
+		var end sql.NullInt64
+		if err := rows.Scan(&o.MonitorID, &start, &end, &o.Parent); err != nil {
+			return nil, err
+		}
+		o.Start = time.UnixMilli(start)
+		if end.Valid {
+			t := time.UnixMilli(end.Int64)
+			o.End = &t
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
 // Compact aggregates raw heartbeats into 15 min and 1 h buckets and applies
-// retention: raw 48 h, 15 min 30 days, 1 h 1 year. Idempotent.
-func Compact(ctx context.Context, db *sql.DB, now time.Time) error {
+// retention: raw 48 h, 15 min 30 days, 1 h 1 year. Idempotent. With catchUp it
+// first adds, from the raw checks kept, the buckets that no earlier run
+// wrote because the hub stopped before it could. It never replaces one of
+// those: the raw checks of the oldest may be half deleted.
+func Compact(ctx context.Context, db *sql.DB, now time.Time, catchUp bool) error {
 	for _, res := range []int64{900, 3600} {
 		width := res * 1000
 		to := (now.UnixMilli() / width) * width
@@ -248,11 +292,18 @@ func Compact(ctx context.Context, db *sql.DB, now time.Time) error {
 		if res == 900 {
 			from = to - 8*width
 		}
-		_, err := db.ExecContext(ctx, `INSERT OR REPLACE INTO rollups(monitor_id,res,t,n,lat_min,lat_avg,lat_max,up_n,degraded_n,down_n,other_n)
-			SELECT monitor_id, ?, (t/?)*?, count(*), min(latency), avg(latency), max(latency),
-				sum(status='up'), sum(status='degraded'), sum(status='down'), sum(status NOT IN ('up','degraded','down'))
-			FROM heartbeats WHERE t>=? AND t<? GROUP BY monitor_id, (t/?)`, res, width, width, from, to, width)
-		if err != nil {
+		if catchUp {
+			// From the newest bucket on: adding up two days of checks again on
+			// every start would hold the write lock for seconds.
+			var last int64
+			if err := db.QueryRowContext(ctx, `SELECT coalesce(max(t),0) FROM rollups WHERE res=?`, res).Scan(&last); err != nil {
+				return err
+			}
+			if err := rollUp(ctx, db, "IGNORE", res, last, from); err != nil {
+				return err
+			}
+		}
+		if err := rollUp(ctx, db, "REPLACE", res, from, to); err != nil {
 			return err
 		}
 	}
@@ -274,11 +325,24 @@ func Compact(ctx context.Context, db *sql.DB, now time.Time) error {
 	return nil
 }
 
+// rollUp writes the buckets of res seconds of the raw checks in [from, to).
+func rollUp(ctx context.Context, db *sql.DB, onConflict string, res, from, to int64) error {
+	width := res * 1000
+	_, err := db.ExecContext(ctx, `INSERT OR `+onConflict+` INTO rollups(monitor_id,res,t,n,lat_min,lat_avg,lat_max,up_n,degraded_n,down_n,other_n)
+		SELECT monitor_id, ?, (t/?)*?, count(*), min(latency), avg(latency), max(latency),
+			sum(status='up'), sum(status='degraded'), sum(status='down'), sum(status NOT IN ('up','degraded','down'))
+		FROM heartbeats WHERE t>=? AND t<? GROUP BY monitor_id, (t/?)`, res, width, width, from, to, width)
+	return err
+}
+
 func (e *Engine) compactLoop(ctx context.Context) {
 	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
+	catchUp := true
 	for {
-		if err := Compact(ctx, e.DB, time.Now()); err != nil && ctx.Err() == nil {
+		if err := Compact(ctx, e.DB, time.Now(), catchUp); err == nil {
+			catchUp = false
+		} else if ctx.Err() == nil {
 			e.Log.Warn("compact", "err", err)
 		}
 		select {

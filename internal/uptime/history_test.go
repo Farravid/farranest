@@ -63,3 +63,31 @@ func TestMachineIncidentsOnlyThoseOfThatMachine(t *testing.T) {
 		t.Fatalf("machine 3: %d incidents, want 0", len(got))
 	}
 }
+
+func TestCompactCatchesUpAfterAStop(t *testing.T) {
+	te := newTestEngine(t)
+	ctx := context.Background()
+	id := te.create(t, "web")
+	const hour = int64(3600_000)
+	now := time.UnixMilli(1_700_000_000_000 / hour * hour)
+	old, missed := now.UnixMilli()-40*hour, now.UnixMilli()-30*hour
+	for _, at := range []int64{old, missed} {
+		if _, err := te.DB.Exec(`INSERT INTO heartbeats(monitor_id,t,status,message) VALUES(?,?,'down','')`, id, at+1000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Written while it was running, from checks that are no longer all there.
+	if _, err := te.DB.Exec(`INSERT INTO rollups(monitor_id,res,t,n,up_n,degraded_n,down_n,other_n) VALUES(?,3600,?,60,59,0,1,0)`, id, old); err != nil {
+		t.Fatal(err)
+	}
+	checks := func(at int64) (n int) {
+		te.DB.QueryRow(`SELECT n FROM rollups WHERE monitor_id=? AND res=3600 AND t=?`, id, at).Scan(&n)
+		return n
+	}
+	if err := Compact(ctx, te.DB, now, false); err != nil || checks(missed) != 0 {
+		t.Fatalf("without catching up: %d checks, %v", checks(missed), err)
+	}
+	if err := Compact(ctx, te.DB, now, true); err != nil || checks(missed) != 1 || checks(old) != 60 {
+		t.Fatalf("missed hour %d checks, written hour %d, %v", checks(missed), checks(old), err)
+	}
+}

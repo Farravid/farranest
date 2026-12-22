@@ -328,15 +328,33 @@ func (d *Dispatcher) prepare(ch routed, n Notification) Notification {
 
 // ClickURL links a notification to the monitor page.
 func (d *Dispatcher) ClickURL(monitorID int64) string {
+	if monitorID == 0 {
+		return ""
+	}
+	return d.PageURL(fmt.Sprintf("/uptime/%d", monitorID))
+}
+
+// PageURL links a notification to a page of the web; "" without a base URL.
+func (d *Dispatcher) PageURL(page string) string {
 	s := d.Settings.Get()
 	base := s.Notifications.Ntfy.ClickBaseURL
 	if base == "" {
 		base = s.General.PublicURL
 	}
-	if base == "" || monitorID == 0 {
+	if base == "" {
 		return ""
 	}
-	return strings.TrimRight(base, "/") + fmt.Sprintf("/#/uptime/%d", monitorID)
+	return strings.TrimRight(base, "/") + "/#" + page
+}
+
+// Reaches reports whether any channel that is on would get n.
+func (d *Dispatcher) Reaches(n Notification) bool {
+	for _, ch := range d.channels("") {
+		if n.Passes(ch.route.MinSeverity) {
+			return true
+		}
+	}
+	return false
 }
 
 // Send queues n without blocking the caller.
