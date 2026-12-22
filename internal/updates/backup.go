@@ -75,7 +75,7 @@ func (x *exec) forgetSnapshot(ctx context.Context) {
 
 func sizeWord(b int64) string {
 	if b < 1<<30 {
-		return fmt.Sprintf("%d MB", max(b>>20, 1))
+		return fmt.Sprintf("%d MB", (b+1<<20-1)>>20) // some data is never 0 MB
 	}
 	return fmt.Sprintf("%.1f GB", float64(b)/(1<<30))
 }

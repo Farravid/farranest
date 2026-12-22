@@ -37,6 +37,12 @@ jobs:
           rm restic
       - run: go vet ./...
       - run: go test ./...
+      # Owners and mount points need root. In the run above these tests skip
+      # themselves, because the runner allows no user namespaces.
+      - name: Test the copies of the apps' data as root
+        run: |
+          go test -c -o /tmp/agent.test ./internal/agent
+          cd internal/agent && sudo FARRANEST_TEST_ROOT=1 /tmp/agent.test -test.v -test.run '^TestAppData(KeepsOwners|MountPoints|MountChanges|ImmutableFolder)$'
 
   web:
     runs-on: ubuntu-24.04

@@ -132,3 +132,11 @@ func TestBackupFollowsTheAgent(t *testing.T) {
 		t.Errorf("after «ok»: %v %+v", h2.snapLog, run.Snapshot)
 	}
 }
+
+func TestSizeWord(t *testing.T) {
+	for b, want := range map[int64]string{0: "0 MB", 5: "1 MB", 1 << 20: "1 MB", 3 << 29: "1.5 GB"} {
+		if got := sizeWord(b); got != want {
+			t.Errorf("%d: %q, want %q", b, got, want)
+		}
+	}
+}

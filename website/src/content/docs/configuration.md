@@ -180,8 +180,25 @@ A version is not applied on its own until it is 3 days old (*Minimum age*), and 
 | The container's compose file… | How Farranest updates it |
 |---|---|
 | is in a git repository on Gitea, Forgejo, Codeberg or GitHub | It changes the `image:` line as a commit, a pull request, or a pull request it merges itself, and your deploy picks it up. A revert is another commit or pull request. |
-| is only on its machine, inside the agent's `compose.roots` | The agent edits the `image:` line and runs `docker compose pull` and `up -d` for that service. Before a version change above a patch it copies the service's data, so a failed update can go back. |
+| is only on its machine, inside the agent's `compose.roots` | The agent edits the `image:` line and runs `docker compose pull` and `up -d` for that service. Before a version change above a patch it copies the service's data, so a failed update can go back. See [what the copy needs](#the-data-copy-before-an-update). |
 | is neither, or only the digest changed | In place: pull and recreate with the same configuration, through the `socket-proxy-updater` proxy. This is off until you start the compose profile `updater`, set `FARRANEST_DOCKER_UPDATER_HOST` and switch on *Update in place* in *Settings → Update policy*, because creating containers is equivalent to root on the host. |
+
+#### The data copy before an update
+
+The copy holds the folders the service mounts inside `compose.roots` and its named volumes. Farranest cannot make it, and leaves the app running and untouched, when:
+
+- the path in the compose file is a link: write the folder it leads to instead, and make sure that folder is inside `compose.roots`, because anything outside is left out of the copy;
+- another disk or share is mounted inside the data folder, or the path is a single file mounted on its own;
+- a folder in the data is read-only, for example a read-only btrfs snapshot kept inside it;
+- the volume is mounted by Docker from elsewhere, such as an NFS volume;
+- the data takes more than 20 GB, or there is not enough free space.
+
+Without a copy, a major version is not installed, and a minor one is installed with a note in its steps saying why there is no copy. If putting the data back fails, the app stays stopped and the copy stays on the machine until 7 days after it was made. Take what you need from it before then. Farranest does not put the data back, and deletes nothing, if a disk was mounted or unmounted between the copy and the restore: the copy may hold the empty folder under a disk that was away. The same goes for an empty copy made by an older agent, if the folder has data now.
+
+This check has two limits:
+
+- It only compares mount points. If a different disk is mounted at the same place during the update, Farranest cannot tell, and empties that disk to put the copy back.
+- If the app has several data paths and a disk is mounted or unmounted while they are being put back, the first ones may already be restored. The restore stops there, the app stays stopped and the copy is kept.
 
 To update through git, open *Settings → Update policy → Git* and set:
 

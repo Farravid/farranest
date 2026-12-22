@@ -45,6 +45,8 @@ type snapManifest struct {
 	// Parents: the real folder that held each path when it was copied. Absent
 	// in copies made by an older agent.
 	Parents []string `json:"parents,omitempty"`
+	// Mounts: the mount point each path was under then. Absent as well.
+	Mounts []string `json:"mounts,omitempty"`
 }
 
 type mount struct{ Type, Source string }
@@ -108,6 +110,10 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 	if err := c.saveManifest(a.ID, man); err != nil {
 		return none, err
 	}
+	if err := c.root(ctx, a.ID, "check", paths); err != nil {
+		c.forgetSnapshot(context.WithoutCancel(ctx), a.ID)
+		return none, err
+	}
 	up := liveIDs(cs, "")
 	err = c.stop(ctx, up)
 	if err == nil {
@@ -116,7 +122,7 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 	if err == nil {
 		var out []byte
 		if out, err = os.ReadFile(filepath.Join(dir, a.ID+".out")); err == nil {
-			err = json.Unmarshal(out, &man.Parents)
+			err = json.Unmarshal(out, &man)
 		}
 		if err == nil {
 			err = c.saveManifest(a.ID, man)
@@ -138,9 +144,10 @@ func (c *Compose) saveManifest(id string, m snapManifest) error {
 	return os.WriteFile(filepath.Join(c.snapDir(), id+".json"), b, 0o600)
 }
 
-// restoreArgs pairs each path with the real folder that must hold it. A copy
-// of an older agent doesn't say which one it was: the folder has to be inside
-// a root now. No container can replace the one that holds a volume.
+// restoreArgs gives each path between the real folder that must hold it and the
+// mount point it must be under ("": not known). A copy of an older agent doesn't
+// say which folder it was: it has to be inside a root now. No container can
+// replace the one that holds a volume.
 func (c *Compose) restoreArgs(m snapManifest) ([]string, error) {
 	var args []string
 	for i, p := range m.Paths {
@@ -158,7 +165,11 @@ func (c *Compose) restoreArgs(m snapManifest) ([]string, error) {
 			}
 			parent = real
 		}
-		args = append(args, parent, p)
+		under := ""
+		if len(m.Mounts) == len(m.Paths) {
+			under = m.Mounts[i]
+		}
+		args = append(args, parent, p, under)
 	}
 	return args, nil
 }
