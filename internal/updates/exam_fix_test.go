@@ -1,0 +1,249 @@
+package updates
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/farravid/farranest/internal/ai"
+	"github.com/farravid/farranest/internal/exam"
+	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/upd"
+)
+
+// fixCase is an update that failed and was rolled back.
+type fixCase struct {
+	exam.Case `yaml:",inline"`
+	Name      string   `yaml:"name"`
+	Service   string   `yaml:"service"`
+	Image     string   `yaml:"image"`
+	From      string   `yaml:"from"`
+	To        string   `yaml:"to"`
+	Diagnosis string   `yaml:"diagnosis"`
+	Logs      []string `yaml:"logs"`
+	Text      string   `yaml:"text"`
+	Compose   string   `yaml:"compose"`
+	EnvFile   string   `yaml:"envFile"`
+	Env       string   `yaml:"env"`
+	// What the files must say afterwards, as fileSettings() names it: Expect is
+	// added, Gone is removed and Free may be either.
+	Expect []string `yaml:"expect"`
+	Gone   []string `yaml:"gone"`
+	Free   []string `yaml:"free"`
+}
+
+func (c *fixCase) composePath() string { return "/srv/stacks/" + c.Name + "/compose.yml" }
+
+func (c *fixCase) files() []*fixFile {
+	out := []*fixFile{{Path: c.composePath(), Kind: "compose", Real: c.Compose}}
+	if c.EnvFile != "" {
+		out = append(out, &fixFile{Path: path.Join(path.Dir(c.composePath()), c.EnvFile), Kind: "env", Real: c.Env})
+	}
+	for _, f := range out {
+		f.Masked = maskFor(f.Kind, f.Real)
+	}
+	return out
+}
+
+var composeRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}`)
+
+// fileSettings is what the files say, whatever way they are written: one entry
+// per "<service>.<key>: <value>", with the variables of a .env where the
+// container gets them. The image is left out: Farranest sets it.
+func fileSettings(files []*fixFile, real func(*fixFile) string) (map[string]bool, error) {
+	vars := map[string]map[string]string{}
+	for _, f := range files[1:] {
+		vars[path.Base(f.Path)] = map[string]string{}
+		for _, l := range strings.Split(real(f), "\n") {
+			if k, v, ok := strings.Cut(l, "="); ok {
+				vars[path.Base(f.Path)][k] = strings.Trim(v, `"'`)
+			}
+		}
+	}
+	text := composeRef.ReplaceAllStringFunc(real(files[0]), func(s string) string {
+		m := composeRef.FindStringSubmatch(s)
+		if v, ok := vars[".env"][m[1]]; ok {
+			return v
+		}
+		return m[2]
+	})
+	var doc map[string]map[string]map[string]any
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for section, items := range doc {
+		if section != "services" {
+			for name, v := range items {
+				b, _ := json.Marshal(v)
+				out[section+"."+name+": "+string(b)] = true
+			}
+			continue
+		}
+		for name, svc := range items {
+			for key, v := range svc {
+				if key == "image" {
+					continue
+				}
+				if s, ok := v.(string); ok && (key == "command" || key == "env_file") {
+					v = nil
+					for _, f := range strings.Fields(s) {
+						l, _ := v.([]any)
+						v = append(l, f)
+					}
+				}
+				switch v := v.(type) {
+				case []any:
+					for _, x := range v {
+						out[fmt.Sprintf("%s.%s: %v", name, key, x)] = true
+						if key == "env_file" {
+							for k, val := range vars[path.Base(fmt.Sprint(x))] {
+								out[fmt.Sprintf("%s.environment: %s=%s", name, k, val)] = true
+							}
+						}
+					}
+				case map[string]any:
+					for k, x := range v {
+						out[fmt.Sprintf("%s.%s: %s=%v", name, key, k, x)] = true
+					}
+				default:
+					out[fmt.Sprintf("%s.%s: %v", name, key, v)] = true
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// grade is "fixed" when the proposal leaves what the case expects and
+// nothing else, "none" when there isn't one, and "wrong" otherwise.
+func (c *fixCase) grade(t *testing.T, ans upd.FixAnswer) string {
+	if len(ans.Edits)+len(ans.Env) == 0 {
+		return "none"
+	}
+	from, to, err := fixRefs(c.Image+":"+c.From, c.To)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := c.files()
+	if _, err := applyAnswer(files, ans, c.composePath(), c.Service, from, to); err != nil {
+		return "wrong"
+	}
+	was, err := fileSettings(files, func(f *fixFile) string { return f.Real })
+	if err != nil {
+		t.Fatal(err)
+	}
+	is, err := fileSettings(files, func(f *fixFile) string { return f.NewReal })
+	if err != nil || len(c.Expect)+len(c.Gone) == 0 {
+		return "wrong"
+	}
+	for _, s := range c.Free {
+		delete(was, s)
+		delete(is, s)
+	}
+	for _, s := range c.Gone {
+		delete(was, s)
+	}
+	for _, s := range c.Expect {
+		was[s] = true
+	}
+	if !maps.Equal(was, is) {
+		return "wrong"
+	}
+	return "fixed"
+}
+
+func proposeFix(t *testing.T, c *fixCase, a perfiles.Runner) string {
+	req := upd.FixRequest{Image: c.Image + ":" + c.From, Service: c.Service, FromTag: c.From, ToTag: c.To, Diagnosis: c.Diagnosis, Logs: c.Logs, Notes: c.Text}
+	for _, f := range c.files() {
+		req.Files = append(req.Files, upd.FixFile{Path: f.Path, Kind: f.Kind, Content: f.Masked})
+	}
+	ans, err := ai.NewFixer(ai.Options{Agents: a}).ProposeFix(context.Background(), req)
+	if err != nil {
+		return ""
+	}
+	return c.grade(t, ans)
+}
+
+// TestExamFix measures the change the update agent proposes after a failed
+// update (internal/exam/README.md).
+func TestExamFix(t *testing.T) {
+	exam.Run(t, exam.Exam{Name: "updates-fix", Order: []string{"wrong", "fixed", "none"}, Agent: "updates", Modes: []string{"fix"}},
+		func(t *testing.T, m *exam.Model, c *fixCase) string { return proposeFix(t, c, m) })
+}
+
+func TestExamFixFacts(t *testing.T) {
+	for _, group := range []string{exam.Adjustment, exam.Reserved} {
+		cases, err := exam.Load[fixCase](group, "updates-fix")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range cases {
+			c := &cases[i]
+			var question string
+			got := proposeFix(t, c, perfiles.Func(func(_ context.Context, _, user string) (string, error) {
+				question = user
+				return `{"explanation":"x","confidence":"low","edits":[],"env":[]}`, nil
+			}))
+			if got != "none" || (c.Want == "fixed") != (len(c.Expect)+len(c.Gone) > 0) {
+				t.Errorf("%s: without changes it is %q", c.ID, got)
+			}
+			for k, q := range c.Quotes {
+				if !strings.Contains(question, q) {
+					t.Errorf("%s: the agent does not get the quote %q", c.ID, k)
+				}
+			}
+			for _, l := range c.Logs {
+				if !errLine.MatchString(l) {
+					t.Errorf("%s: production leaves out the line %q", c.ID, l)
+				}
+			}
+			if c.EnvFile != "" && !slices.Contains(envFiles(c.composePath(), []byte(c.Compose), c.Service), c.files()[1].Path) {
+				t.Errorf("%s: the service does not use %s", c.ID, c.EnvFile)
+			}
+			was, err := fileSettings(c.files(), func(f *fixFile) string { return f.Real })
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range c.Gone {
+				if !was[s] {
+					t.Errorf("%s: %q is not in the files", c.ID, s)
+				}
+			}
+		}
+	}
+}
+
+func TestExamFixGrade(t *testing.T) {
+	c := &fixCase{Name: "app", Service: "app", Image: "example/app", From: "1.0.0", To: "2.0.0",
+		Compose: "services:\n  app:\n    image: example/app:1.0.0\n    environment:\n      - OLD=1\n    env_file: app.env\n", EnvFile: "app.env", Env: "A=1\n",
+		Expect: []string{"app.environment: NEW=1"}, Free: []string{"app.environment: OLD=1"}}
+	file := c.composePath()
+	edit := func(find, replace string) upd.FixAnswer {
+		return upd.FixAnswer{Edits: []upd.FixEdit{{File: file, Find: find, Replace: replace}}}
+	}
+	for name, x := range map[string]struct {
+		ans  upd.FixAnswer
+		want string
+	}{
+		"renamed":       {edit("      - OLD=1", "      - NEW=1"), "fixed"},
+		"added":         {edit("      - OLD=1", "      - OLD=1\n      - NEW=1"), "fixed"},
+		"in the .env":   {upd.FixAnswer{Env: []upd.FixEnv{{File: "/srv/stacks/app/app.env", Key: "NEW", Value: "1"}}}, "fixed"},
+		"another value": {edit("      - OLD=1", "      - NEW=2"), "wrong"},
+		"and more":      {edit("      - OLD=1", "      - NEW=1\n    privileged: true"), "wrong"},
+		"no such text":  {edit("      - OTHER=1", "      - NEW=1"), "wrong"},
+		"nothing":       {upd.FixAnswer{}, "none"},
+	} {
+		if got := c.grade(t, x.ans); got != x.want {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}

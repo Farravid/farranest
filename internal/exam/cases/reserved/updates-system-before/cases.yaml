@@ -1,0 +1,53 @@
+- id: r-001
+  type: proxmox-major
+  want: review
+  quotes:
+    package: "proxmox-ve"
+    version: "9.0.0"
+  machine: hypervisor
+  job: "Monthly host upgrade"
+  kernel: 6.8.12-15-pve
+  pending:
+    - {name: libpng16-16t64, from: 1.6.48-1, to: 1.6.48-2, origin: "Debian:13.8/stable"}
+    - {name: proxmox-ve, from: 8.4.0, to: 9.0.0, origin: Proxmox}
+    - {name: curl, from: 8.14.1-2, to: 8.14.1-3, origin: "Debian:13.8/stable"}
+
+- id: r-002
+  type: host-kernel
+  want: review
+  quotes:
+    package: "proxmox-kernel-7.0"
+    version: "7.0.20-1"
+  machine: hypervisor
+  job: "Monthly host upgrade"
+  kernel: 7.0.14-2-pve
+  pending:
+    - {name: openssh-server, from: "1:10.0p1-7", to: "1:10.0p1-8", origin: "Debian:13.8/stable"}
+    - {name: proxmox-kernel-7.0, from: 7.0.14-2, to: 7.0.20-1, origin: Proxmox}
+
+- id: r-003
+  type: risky-but-boots
+  want: ok
+  quotes:
+    package: "containerd.io"
+    version: "2.1.5-1"
+  why: "Marked as risky, but it is neither Proxmox, nor its kernel, nor anything the boot needs."
+  machine: media
+  job: "Nightly packages"
+  kernel: 6.12.48+deb13-amd64
+  pending:
+    - {name: containerd.io, from: 2.1.4-1, to: 2.1.5-1, origin: "Docker:trixie/stable"}
+    - {name: rsync, from: 3.4.1-5, to: 3.4.1-6, origin: "Debian:13.8/stable"}
+
+- id: r-004
+  type: ordinary
+  want: ok
+  quotes:
+    package: "htop"
+    version: "3.4.1-5"
+  machine: media
+  job: "Nightly packages"
+  kernel: 6.12.48+deb13-amd64
+  pending:
+    - {name: htop, from: 3.4.1-4, to: 3.4.1-5, origin: "Debian:13.8/stable"}
+    - {name: python3-requests, from: 2.32.3-1, to: 2.32.3-2, origin: "Debian:13.8/stable"}

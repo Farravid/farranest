@@ -1,0 +1,54 @@
+- id: a-001
+  type: proxmox-major
+  want: review
+  quotes:
+    package: "pve-manager"
+    version: "10.0.1"
+  machine: pve
+  job: "Update the Proxmox host"
+  kernel: 7.0.14-2-pve
+  pending:
+    - {name: pve-manager, from: 9.4.2, to: 10.0.1, origin: Proxmox}
+    - {name: qemu-server, from: 9.2.3, to: 10.0.4, origin: Proxmox}
+    - {name: tzdata, from: 2026b-0, to: 2026c-0, origin: "Debian:13.8/stable"}
+
+- id: a-002
+  type: host-kernel
+  want: review
+  quotes:
+    package: "proxmox-kernel-7.0.18-1-pve-signed"
+    version: "7.0.18-1"
+  machine: pve
+  job: "Update the Proxmox host"
+  kernel: 7.0.14-2-pve
+  pending:
+    - {name: proxmox-kernel-7.0.18-1-pve-signed, to: 7.0.18-1, origin: Proxmox}
+    - {name: libcurl4t64, from: 8.14.1-2, to: 8.14.1-3, origin: "Debian:13.8/stable"}
+
+- id: a-003
+  type: risky-but-boots
+  want: ok
+  quotes:
+    package: "docker-ce"
+    version: "5:29.1.1-1"
+  why: "Marked as risky, but it is neither Proxmox, nor its kernel, nor anything the boot needs."
+  machine: apps
+  job: "Weekly system update"
+  kernel: 6.12.48+deb13-amd64
+  pending:
+    - {name: docker-ce, from: "5:29.1.0-1", to: "5:29.1.1-1", origin: "Docker:trixie/stable"}
+    - {name: docker-compose-plugin, from: 2.40.0-1, to: 2.40.1-1, origin: "Docker:trixie/stable"}
+
+- id: a-004
+  type: ordinary
+  want: ok
+  quotes:
+    package: "vim-tiny"
+    version: "2:9.1.1230-2"
+  machine: apps
+  job: "Weekly system update"
+  kernel: 6.12.48+deb13-amd64
+  pending:
+    - {name: vim-tiny, from: "2:9.1.1230-1", to: "2:9.1.1230-2", origin: "Debian:13.8/stable"}
+    - {name: libxml2, from: 2.12.7-1, to: 2.12.7-2, origin: "Debian-Security:13/stable-security"}
+    - {name: ca-certificates, from: "20250419", to: "20260203", origin: "Debian:13.8/stable"}

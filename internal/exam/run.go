@@ -92,6 +92,26 @@ func (m *Model) run(ctx context.Context, c perfiles.Call, a *asked) (perfiles.Re
 
 func (m *Model) Correct(context.Context, perfiles.Correction) {}
 
+// Turn is for the agent that doesn't go through perfiles.Runner, the chat:
+// do has the conversation with the model's client and returns its text.
+func (m *Model) Turn(question string, do func(p llm.Provider) string) {
+	m.mu.Lock()
+	m.now = &m.main
+	m.mu.Unlock()
+	m.main.question = question
+	p, err := m.Provider(m.conn, m.Runner.HTTP(turnTime))
+	if err != nil {
+		m.main.err = err
+		return
+	}
+	start := time.Now()
+	m.main.text = do(p)
+	m.main.seconds = time.Since(start).Seconds()
+	m.main.replied = m.main.err == nil
+}
+
+const turnTime = 5 * time.Minute
+
 // Prep is the same model for the call production makes before the one under
 // exam: its time, tokens and failures are kept apart.
 func (m *Model) Prep() perfiles.Runner { return prep{m} }
@@ -131,6 +151,7 @@ func (c counter) Stream(ctx context.Context, r llm.Request, onText func(string))
 	out, err := c.Provider.Stream(ctx, r, onText)
 	c.m.mu.Lock()
 	defer c.m.mu.Unlock()
+	a.err = err // the chat keeps it to itself; Run writes its own over it
 	a.in += out.InTokens
 	a.out += out.OutTokens
 	for _, tc := range out.Calls {
