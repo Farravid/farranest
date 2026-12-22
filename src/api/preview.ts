@@ -1094,9 +1094,9 @@ function logLine(name: string) {
 
 on('GET', '/machines', () => machines)
 
-// Proxmox VE, as in FARRANEST_DEMO=1: two nodes; qemu/101 is the machine atlas, which also runs the agent.
+// Proxmox VE, as in FARRANEST_DEMO=1: two nodes; qemu/101 is the machine atlas, which also runs the agent (linked by MAC address).
 const pveGuests: ProxmoxGuest[] = [
-  ['qemu', 101, 'atlas', 'oak', 'running', 16, 64, ['docker', 'prod']],
+  ['qemu', 101, 'docker-prod', 'oak', 'running', 16, 64, ['docker', 'prod']],
   ['qemu', 102, 'home-assistant', 'oak', 'running', 2, 4, ['home']],
   ['lxc', 200, 'adguard', 'oak', 'running', 1, 0.5, ['dns']],
   ['lxc', 201, 'caddy', 'birch', 'running', 1, 0.5, []],

@@ -400,12 +400,18 @@ func (s *Service) syncMonitors(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Without a read since the start, or with network cards still to read, a
+	// machine without a guest may only be one not found yet: its parents stay.
+	unsure := inv.LastRead == nil || slices.ContainsFunc(inv.Guests, func(g Guest) bool { return !g.macsKnown })
 	for _, m := range s.Machines() {
 		v, ok := views[m.MonitorID]
 		if !ok {
 			continue
 		}
 		w, prev := want[m.ID], added[m.ID]
+		if unsure && len(w) == 0 {
+			continue
+		}
 		if next, _ := mergeParents(v.ParentIDs, prev, w); slices.Equal(next, v.ParentIDs) && slices.Equal(prev, sorted(w)) {
 			continue
 		}
@@ -483,7 +489,7 @@ func (s *Service) warnAmbiguous(amb []Ambiguity) {
 		key := fmt.Sprint(a.MachineID, a.Guests)
 		if !s.warned[key] {
 			s.warned[key] = true
-			s.Log.Warn("proxmox: a machine's name fits several guests; it is linked to none", "machine", a.MachineName, "guests", a.Guests)
+			s.Log.Warn("proxmox: a machine fits several guests; it is linked to none", "machine", a.MachineName, "by", a.By, "guests", a.Guests)
 		}
 	}
 }

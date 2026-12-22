@@ -341,7 +341,7 @@ func serve() error {
 	px.Machines = func() []proxmox.MachineRef {
 		var out []proxmox.MachineRef
 		for _, m := range fl.Named() {
-			out = append(out, proxmox.MachineRef{ID: m.ID, Name: m.Name, Hostname: m.Hostname, MonitorID: m.MonitorID})
+			out = append(out, proxmox.MachineRef{ID: m.ID, Name: m.Name, Hostname: m.Hostname, MonitorID: m.MonitorID, MACs: m.MACs})
 		}
 		return out
 	}

@@ -43,6 +43,9 @@ type fakePVE struct {
 	noAccess  string // a path the token has no privileges on, asked by itself
 	permFails string // a path whose privileges Proxmox fails to answer
 	down      bool
+	// configs: guests' network cards by "node/qemu/100", as the data of
+	// their configuration; a guest without one gets a 403.
+	configs map[string]string
 }
 
 func newFakePVE(t *testing.T) *fakePVE {
@@ -61,6 +64,17 @@ func newFakePVE(t *testing.T) *fakePVE {
 		if r.Header.Get("Authorization") != "PVEAPIToken="+testToken+"="+testSecret {
 			// Proxmox puts the reason in the status line.
 			w.WriteHeader(401)
+			return
+		}
+		if guest, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/api2/json/nodes/"), "/config"); ok {
+			f.mu.Lock()
+			conf := f.configs[guest]
+			f.mu.Unlock()
+			if conf == "" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			fmt.Fprintf(w, `{"data":%s}`, conf)
 			return
 		}
 		if file == "" {

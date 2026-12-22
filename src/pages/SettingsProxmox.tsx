@@ -20,7 +20,8 @@ pveum aclmod / -token 'farranest@pve!monitor' -role PVEAuditor`
 type Draft = Omit<ProxmoxSettings, 'hasSecret'> & { secret: string }
 type Cert = 'fingerprint' | 'ca'
 
-const draftOf = (p: ProxmoxSettings): Draft => ({ enabled: p.enabled, url: p.url, tokenId: p.tokenId, secret: '', fingerprint: p.fingerprint, ca: p.ca })
+/** The first connection starts switched on: saving it is asking for the inventory. */
+const draftOf = (p: ProxmoxSettings): Draft => ({ enabled: p.enabled || !p.url, url: p.url, tokenId: p.tokenId, secret: '', fingerprint: p.fingerprint, ca: p.ca })
 /** An empty secret field keeps the saved one, so it is left out of the request. */
 const bodyOf = ({ secret, ...rest }: Draft) => (secret ? { ...rest, secret } : rest)
 const errText = (err: unknown, fallback: string) => (err instanceof ApiError && err.message && err.message !== err.code ? err.message : fallback)
@@ -200,7 +201,7 @@ export function Ambiguous({ v }: { v: ProxmoxView }) {
   return (v.ambiguous ?? []).map((a) => (
     <div key={a.machineId} className="callout" data-tone="warn">
       <AlertTriangle aria-hidden="true" />
-      <span>{t('pve.ambiguous', { machine: a.machineName, guests: a.guests.map((g) => `${g.name} (${t(g.ref.startsWith('lxc/') ? 'pve.ct' : 'pve.vm', { id: g.ref.split('/')[1] })})`).join(', ') })}</span>
+      <span>{t(a.by === 'mac' ? 'pve.ambiguousMac' : 'pve.ambiguous', { machine: a.machineName, guests: a.guests.map((g) => `${g.name} (${t(g.ref.startsWith('lxc/') ? 'pve.ct' : 'pve.vm', { id: g.ref.split('/')[1] })})`).join(', ') })}</span>
     </div>
   ))
 }

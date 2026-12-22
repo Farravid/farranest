@@ -25,6 +25,7 @@ func (stubPVE) Permissions(context.Context, string) (map[string]map[string]proxm
 func (stubPVE) Version(context.Context) (proxmox.Version, error) {
 	return proxmox.Version{Version: "9.1.2"}, nil
 }
+func (stubPVE) GuestMACs(context.Context, string, string) ([]string, error) { return nil, nil }
 
 func TestProxmoxSettingsAndPower(t *testing.T) {
 	var px *proxmox.Service
