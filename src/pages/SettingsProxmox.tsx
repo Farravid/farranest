@@ -94,6 +94,11 @@ export function ProxmoxSection() {
     <form onSubmit={save} noValidate>
       {head}
       {saved.enabled && <ConnectionState />}
+      {saved.url && !saved.enabled && (
+        <div className="callout" data-tone="warn">
+          <AlertTriangle aria-hidden="true" /> {t('pve.readingOff')}
+        </div>
+      )}
       <Block title={t('pve.connection')} hint={t('pve.enabledHint')} control={<Switch checked={d.enabled} onChange={(v) => set({ enabled: v })} label={t('pve.enabled')} />}>
         <div className="set-block__body form-grid">
           <Field label={t('pve.url')} hint={t('pve.urlHint')}>
@@ -162,7 +167,7 @@ export function ProxmoxSection() {
           <AlertTriangle aria-hidden="true" /> {err}
         </div>
       )}
-      <SaveFoot dirty={dirty} busy={busy} />
+      <SaveFoot dirty={dirty} busy={busy} note={!dirty && !saved.url ? t('pve.notConnected') : undefined} />
     </form>
   )
 }
@@ -195,13 +200,15 @@ function TestResult({ r }: { r: ProxmoxTest | { failed: string } }) {
   )
 }
 
+const AMBIGUOUS = { mac: 'pve.ambiguousMac', name: 'pve.ambiguous', machines: 'pve.ambiguousMachines', cards: 'pve.ambiguousCards' } as const
+
 /** What the last read found, under the form: the person sees whether the saved token works. */
 export function Ambiguous({ v }: { v: ProxmoxView }) {
   const { t } = useI18n()
   return (v.ambiguous ?? []).map((a) => (
-    <div key={a.machineId} className="callout" data-tone="warn">
+    <div key={`${a.machineId} ${a.guests[0]?.ref}`} className="callout" data-tone="warn">
       <AlertTriangle aria-hidden="true" />
-      <span>{t(a.by === 'mac' ? 'pve.ambiguousMac' : 'pve.ambiguous', { machine: a.machineName, guests: a.guests.map((g) => `${g.name} (${t(g.ref.startsWith('lxc/') ? 'pve.ct' : 'pve.vm', { id: g.ref.split('/')[1] })})`).join(', ') })}</span>
+      <span>{t(AMBIGUOUS[a.by], { machine: a.machineName, others: (a.others ?? []).join(', '), guests: a.guests.map((g) => `${g.name} (${t(g.ref.startsWith('lxc/') ? 'pve.ct' : 'pve.vm', { id: g.ref.split('/')[1] })})`).join(', ') })}</span>
     </div>
   ))
 }

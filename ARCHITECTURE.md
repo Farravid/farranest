@@ -710,8 +710,12 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   The exception is each guest's configuration, for its MAC addresses (see
   "Machines with an agent"): Proxmox has no request that returns them all.
   `readMACs` reads it once per new guest and again every `macsEvery`, at most
-  `macsPerRead` per read and in `macsTimeout`, and only if some agent reports a
-  MAC address. `GET /nodes/<node>/<kind>/<vmid>/config` needs `VM.Audit`.
+  `macsPerRead` requests per read, `macTimeout` each and `macsTimeout` in all,
+  and only if some agent reports a MAC address. A guest that timed out makes
+  the pass skip the rest of its node; one cut by the common limit is not
+  postponed. Only a 403 is an answer ("the token may not see it"); any other
+  error is asked again after `macsRetry` and leaves the addresses unknown.
+  Another connection empties the cache. `GET /nodes/<node>/<kind>/<vmid>/config` needs `VM.Audit`.
 - **Read-only token.** `GET /access/permissions` every 10 min and whenever
   URL, token ID or secret change (cached by those): any privilege that does not end in `.Audit` (PVEAuditor
   has only those) makes the connection `refused`; nothing else is read.
@@ -726,6 +730,8 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   `lxc/<vmid>`): node under the API, guest under its node, kept in step on
   every read (renames, migrations). `proxmox_objects` remembers each one's
   monitor, `power` (a guest stopped at first sight starts `intermittent`),
+  `power_set` (a person chose it; otherwise a guest linked by MAC address is
+  also `intermittent` when its machine is, never the other way round),
   `watch` (0 once a person deleted the monitor: not recreated), `rtime` (the
   guest's registration time, PVE 9.3+), `name` (for `api`, the URL),
   `parents` (the ones Farranest set; others are a person's and stay, see
@@ -763,13 +769,17 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   and `reconcile` does not run.
 - **Machines with an agent** are linked by MAC address (`links.go`): one of
   the machine's interfaces has the address of one of the guest's `netN`. When
-  several guests or machines share it, the name chooses among them. By name
+  several guests share it: the only one running, or with all stopped the one
+  linked last (`proxmox_links.guest`), or the only one with the name. By name
   alone (machine name, host name or its first label) only if the addresses
   cannot tell: the guest's are unknown, or the machine reports none or only
-  locally administered ones (a bridge's). A machine that fits several guests
-  is linked to none and listed in `ambiguous`, with `by`. While some guest's
-  addresses have not been read since the start, a machine without a link
-  keeps the parents it had. The guest's, node's and API's monitors
+  locally administered ones (a bridge's; Proxmox before 8.1 made its guests'
+  the same way, and nothing tells them apart). What cannot be settled is not
+  linked and is listed in `ambiguous`, with `by`: `mac` or `name` (several
+  guests), `machines` (several machines with the guest's address), `cards`
+  (same name, other cards). While some guest's addresses are unread, a machine
+  without a link keeps the parents it had, and a link by name does not replace
+  them. The guest's, node's and API's monitors
   become parents of the machine's monitor (`envLocked` looks at direct
   parents only); `proxmox_links` records which parents Proxmox added, so
   parents set by hand survive each read, even one the link also wants. A

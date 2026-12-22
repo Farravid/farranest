@@ -481,6 +481,11 @@ function useGuestPower(g: ProxmoxGuest) {
       toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
     }
   }
+  if (g.powerInherited)
+    return [
+      { label: t('pve.power.inherited', { machine: g.machineName ?? '' }), disabled: true },
+      { label: t('pve.power.always'), onSelect: () => setPower('always') },
+    ]
   return g.power === 'intermittent'
     ? [{ label: t('pve.power.unmark'), onSelect: () => setPower('always') }]
     : [{ label: t('pve.power.mark'), onSelect: () => setPower('intermittent') }]

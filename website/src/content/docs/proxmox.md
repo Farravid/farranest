@@ -39,13 +39,13 @@ In *Settings → Proxmox VE*:
 
 **Test** tries the connection without saving it and says how many nodes and guests it sees, or what went wrong. With a token that can change things it stops after reading the permissions, and lists the privileges to remove; with one that cannot see the whole cluster it says which privilege is missing. When the certificate is not trusted, the message includes the fingerprint the server presented; compare it with the one Proxmox shows before you paste it.
 
-*Read Proxmox VE* is on for the first connection, so saving it starts the reading. While it is off, Farranest keeps the connection and reads nothing.
+*Read Proxmox VE* is on for the first connection, so saving it starts the reading. While it is off, Farranest keeps the connection and reads nothing, and the page says so.
 
 ## What Farranest reads
 
 Every 30 seconds Farranest makes one request, `GET /cluster/resources`, which returns every node, guest and storage of the cluster at once. It does not ask each guest for its state, so a cluster with a hundred guests costs the same request as one with three. The token's permissions and the Proxmox version are read every 10 minutes. Before it forgets a guest that is gone, Farranest also asks Proxmox whether the token may see that guest.
 
-When some machine runs a Farranest agent, Farranest also reads the configuration of each guest, to find which one the machine runs in: once when it first sees the guest, and again every 10 minutes, five guests at most in each read. From the configuration it uses only the MAC addresses of the network cards. Proxmox asks for `VM.Audit` on the guest, which the PVEAuditor role includes.
+When some machine runs a Farranest agent, Farranest also reads the configuration of each guest, to find which one the machine runs in: once when it first sees the guest, and again every 10 minutes, five guests at most in each read. A configuration that cannot be read, because the node does not answer within 3 seconds or Proxmox returns an error, is asked for again a minute later, and what Farranest knew about that guest stays as it was. From the configuration it uses only the MAC addresses of the network cards. Proxmox asks for `VM.Audit` on the guest, which the PVEAuditor role includes.
 
 - **Nodes**: online or offline, CPU, memory and uptime.
 - **VMs and containers**: running or stopped, CPU (as a share of the guest's own cores), memory, disk, uptime and tags. Templates are left out. Proxmox does not report the disk use of a VM without its guest agent, so a VM usually shows only its disk size.
@@ -71,6 +71,8 @@ Some guests are switched off most of the time: a Windows VM for games, a test ma
 
 A guest that is already stopped the first time Farranest sees it is marked that way; change it if it should always run.
 
+A guest that runs a Farranest agent follows its machine: if the machine is marked as stopped now and then, so is the guest, and its menu says where that comes from. This needs the two to be linked [by MAC address](#guests-that-also-run-an-agent); sharing a name is not enough. Choosing something in the guest's menu, such as *Must always run*, takes precedence over the machine from then on.
+
 If you delete one of these monitors, Farranest does not create it again while the guest exists.
 
 A guest or node that is missing from a read is unknown, not down. If it is still missing after three reads in a row and at least 10 minutes, Farranest forgets it: it deletes its monitor, with its history, without an alert. A guest the token may not see is not forgotten, nor is one Proxmox does not answer about: Farranest writes that in its log and asks again 10 minutes later. A node that some guest still names is not forgotten either, even if the read does not list the node. A read with no nodes, where there were some, forgets nothing, however long it lasts. A read with nodes and no guests, from a token that can see the whole cluster, means the guests were deleted: they are forgotten as usual. Farranest keeps a forgotten guest's settings: if it comes back, it is still stopped now and then, and a monitor you deleted stays deleted, also one you deleted while the guest was missing.
@@ -81,12 +83,16 @@ Proxmox reuses VMIDs, so a new guest under the VMID of a deleted one must not in
 
 If a VM or container runs a Farranest agent, it is shown once, as a machine, with a badge that says which guest and node it is. Farranest links them by MAC address: the agent reports the ones of the machine's network interfaces, and Proxmox the ones of the guest's network cards. The names do not have to match.
 
-The name is the fallback, for when the MAC addresses cannot tell: the token cannot read the guest's configuration, its node is offline, the agent reports no MAC address, or it reports only one made up inside the machine, as some bridges have. The guest's name must then be the machine's name or host name (or the host name's first label). A machine and a guest of the same name with different network cards are not linked.
+The name is the fallback, for when the MAC addresses cannot tell: the token may not read the guest's configuration, the agent reports no MAC address, or it reports only one made up inside the machine, as some bridges have. The guest's name must then be the machine's name or host name (or the host name's first label). A machine and a guest of the same name with different network cards are not linked. While a guest's configuration has not been read yet, or its node does not answer, a link that already existed is kept, and a name does not replace it.
 
-When a machine fits two or more guests, Farranest links it to none of them and says so in *Settings → Proxmox VE* and above the guest list:
+Since version 8.1, Proxmox VE gives new network cards an address that starts with `BC:24:11`. Earlier versions gave random ones of the locally administered kind, the same kind bridges make up, and a guest keeps the address it was created with. Those link by MAC address like any other. The difference is only in the fallback: a machine that reports nothing but addresses of that kind can still be linked by its name to a guest with other cards.
 
-- **By MAC address**: a guest was copied or restored with the MAC address of the original. If only one of them has the machine's name, Farranest picks that one. Otherwise, generate a new MAC address for the copy in Proxmox, under *Hardware → Network Device* (*Network* in a container); two running guests with the same address also get in each other's way on the network. Clones made in Proxmox get a new address by themselves. The change shows within about 10 minutes.
-- **By name**: rename one of the guests.
+When Farranest cannot tell which guest a machine runs in, it does not link it, and says why in *Settings → Proxmox VE* and above the guest list:
+
+- **Several guests with the same MAC address**: a guest was copied or restored with the address of the original. Farranest picks the only one that is running; if all are stopped, the one the machine was last linked to; and otherwise the only one with the machine's name. If that does not settle it, generate a new MAC address for the copy in Proxmox, under *Hardware → Network Device* (*Network* in a container); two running guests with the same address also get in each other's way on the network. Clones made in Proxmox get a new address by themselves. The change shows within about 10 minutes. Renaming the copy also works, if only one guest is then left with the machine's name.
+- **Several guests with the same name**, when the MAC addresses cannot tell: rename one of them.
+- **Several machines with the same MAC address**: two agents report the address of one guest. If one is an old entry of the same machine, remove it from Farranest; if they are two machines, give one of them another address.
+- **Same name, different network cards**: the machine and the guest share only the name. If they are two different ones, rename one; if they are the same, the machine must report the address Proxmox shows for the guest's network device.
 
 The machine's own monitor then depends on the guest's, the node's and the API's. If the VM stops, the node goes offline or Proxmox stops answering, you get one notice about that, not a second one about the machine that stopped reporting. If the VM is stopped on purpose, the machine inside is off as well. Parents you add to the machine's monitor by hand stay, even one that Farranest would also add; Farranest only takes away the ones it set.
 

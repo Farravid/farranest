@@ -477,6 +477,8 @@ export interface ProxmoxGuest {
   tags: string[] | null
   template: boolean
   power: Power
+  /** Nobody chose it: it is intermittent because the machine inside is. */
+  powerInherited?: boolean
   machineId?: number
   machineName?: string
   monitorId?: number
@@ -509,16 +511,18 @@ export interface ProxmoxView {
   nodes: ProxmoxNode[] | null
   guests: ProxmoxGuest[] | null
   storage: ProxmoxStorage[] | null
-  /** Machines left unlinked because they fit more than one guest. */
+  /** Machines left unlinked for a reason a person can remove. */
   ambiguous: ProxmoxAmbiguity[]
 }
 
 export interface ProxmoxAmbiguity {
   machineId: number
   machineName: string
-  /** What the guests share with the machine. */
-  by: 'mac' | 'name'
+  /** mac, name: it fits several guests. machines: `others` report the guest's MAC address too.
+   * cards: the guest has its name and other network cards. */
+  by: 'mac' | 'name' | 'machines' | 'cards'
   guests: { ref: string; name: string }[]
+  others?: string[]
 }
 
 export interface ProxmoxTest {
