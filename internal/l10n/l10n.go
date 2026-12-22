@@ -288,6 +288,18 @@ func (c *Catalog) Translate(lang, s string) string {
 	return out
 }
 
+// whole translates s only when it is a message without arguments.
+func (c *Catalog) whole(lang, s string) string {
+	e, ok := c.exact[s]
+	if !ok || !Supported(lang) {
+		return s
+	}
+	if lang == ES {
+		return e.sides[1].exact
+	}
+	return e.sides[0].exact
+}
+
 func (c *Catalog) translate(lang, s string, depth int) string {
 	to := 0
 	if lang == ES {

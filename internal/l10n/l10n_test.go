@@ -247,15 +247,17 @@ func TestDefaultCatalog(t *testing.T) {
 // What an AI model wrote is not a catalog message, in any language: the reader
 // gets its words. The texts of the hub in the same places are translated.
 func TestMiddlewareLeavesAITextAlone(t *testing.T) {
-	const es, en = "Rehice el mapa en 4 columnas. La copia falló: el disco está lleno", "The backup failed: the disk is full"
+	const es, en = "El contenedor db no arranca: depende de la copia, que falló en la máquina atlas", "The db container does not start: it depends on the backup, which failed: disk full"
 	for lang, text := range map[string]string{EN: es, ES: en} {
 		h := Default().Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			writeTestJSON(w, map[string]any{
 				"run":       map[string]any{"by": "ai", "model": "m", "summary": text, "error": "Answered"},
 				"assessed":  map[string]any{"by": "ai", "summary": text, "breaking": []string{text}, "migrations": []string{text}},
 				"diagnosis": map[string]any{"model": "m", "summary": text},
-				"reused":    map[string]any{"model": "reused", "summary": "Same as at 15:04: “" + text + "”"},
+				"reused":    map[string]any{"model": "reused", "summary": "Same as at 15:04: " + text},
 				"rules":     map[string]any{"by": "rules", "summary": "Answered"},
+				// The demo's AI says catalog messages.
+				"demo": map[string]any{"by": "ai", "summary": "Answered", "breaking": []string{"Answered"}},
 			})
 		}))
 		r := httptest.NewRequest("GET", "/", nil)
@@ -276,12 +278,15 @@ func TestMiddlewareLeavesAITextAlone(t *testing.T) {
 				t.Errorf("%s, %s: %v", lang, k, got)
 			}
 		}
-		same, answered := "Same as at 15:04: “"+text+"”", "Answered"
+		same, answered := "Same as at 15:04: "+text, "Answered"
 		if lang == ES {
-			same, answered = "igual que a las 15:04: «"+text+"»", "Respondió"
+			same, answered = "igual que a las 15:04: "+text, "Respondió"
 		}
 		if got := out["reused"]["summary"]; got != same {
 			t.Errorf("%s, reused: %v", lang, got)
+		}
+		if d := out["demo"]; d["summary"] != answered || d["breaking"].([]any)[0] != answered {
+			t.Errorf("%s, demo: %v", lang, d)
 		}
 		if out["rules"]["summary"] != answered || out["run"]["error"] != answered {
 			t.Errorf("%s: the hub's own texts: %v, %v", lang, out["rules"]["summary"], out["run"]["error"])

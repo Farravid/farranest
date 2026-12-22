@@ -67,12 +67,44 @@ var messageKeys = map[string]bool{
 var aiKeys = map[string]bool{"summary": true, "breaking": true, "migrations": true}
 
 // byAI: an AI model wrote the texts of this object: a map run or an assessment
-// ("by": "ai"), or a diagnosis, which says its model ("reused": the hub quotes
-// an earlier one). They stay as the model wrote them: matched against the
-// catalog, a sentence in the other language came out with words of both.
+// ("by": "ai"), or a diagnosis, which says its model. They stay as the model
+// wrote them: matched against the catalog's formats, a sentence in the other
+// language came out with words of both.
 func byAI(o map[string]any) bool {
 	model, _ := o["model"].(string)
-	return o["by"] == "ai" || (model != "" && model != "reused" && o["by"] == nil)
+	return o["by"] == "ai" || (model != "" && o["by"] == nil)
+}
+
+// aiText leaves v, a text or a list of them, as an AI model wrote it. Only a
+// text that is a whole catalog message changes: the demo's pretend AI.
+func (t *jsonWalk) aiText(v any) any {
+	switch x := v.(type) {
+	case string:
+		if out := t.c.whole(t.lang, x); out != x {
+			t.changed = true
+			return out
+		}
+	case []any:
+		for i := range x {
+			x[i] = t.aiText(x[i])
+		}
+	}
+	return v
+}
+
+// reusedText is a diagnosis given again: "Same as at 15:04: " in the hub's
+// words, then what the model wrote.
+func (t *jsonWalk) reusedText(v any) any {
+	s, _ := v.(string)
+	head, text, ok := strings.Cut(s, ": ")
+	if !ok {
+		return v
+	}
+	if out := t.c.Translate(t.lang, head) + ": " + text; out != s {
+		t.changed = true
+		return out
+	}
+	return v
 }
 
 // nameKeys hold names. The server builds some of them as "<machine> · <what>"
@@ -249,7 +281,12 @@ func (t *jsonWalk) walk(v any, path []string) any {
 	case map[string]any:
 		ai := byAI(x)
 		for k := range x {
-			if ai && aiKeys[k] {
+			switch {
+			case ai && k == "summary" && x["model"] == "reused":
+				x[k] = t.reusedText(x[k])
+				continue
+			case ai && aiKeys[k]:
+				x[k] = t.aiText(x[k])
 				continue
 			}
 			x[k] = t.walk(x[k], append(path[:len(path):len(path)], k))

@@ -245,7 +245,7 @@ func (v *Vigilante) reusable(ctx context.Context, incs []*incident) string {
 		Recommendation string   `json:"recommendation"`
 	}
 	json.Unmarshal([]byte(body), &b)
-	out, _ := json.Marshal(Diagnosis{Summary: fmt.Sprintf("Same as at %s: “%s”", time.UnixMilli(at).In(time.Local).Format("15:04"), summary),
+	out, _ := json.Marshal(Diagnosis{Summary: fmt.Sprintf("Same as at %s: %s", time.UnixMilli(at).In(time.Local).Format("15:04"), summary),
 		Cause: b.Cause, Confidence: b.Confidence, Evidence: b.Evidence, Recommendation: b.Recommendation})
 	return string(out)
 }
