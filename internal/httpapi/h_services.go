@@ -697,6 +697,9 @@ func (s *Server) FixDockerChecks(ctx context.Context) {
 			s.Hub.Publish("services", map[string]int64{"id": *v.ServiceID})
 		}
 		reason := noCheck
+		if reason == "" {
+			reason = "its label asks for another check; the container's monitor watches it"
+		}
 		if old.Hostname() != "localhost" {
 			reason = fmt.Sprintf("%s; the container's monitor watches it", why)
 		}

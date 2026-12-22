@@ -12,5 +12,8 @@
     "@fontsource/atkinson-hyperlegible-mono": "^5.3.1",
     "@fontsource/atkinson-hyperlegible-next": "^5.3.1",
     "astro": "^7.5.2"
+  },
+  "overrides": {
+    "css-what": "^8.1.0"
   }
 }

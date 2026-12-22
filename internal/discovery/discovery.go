@@ -160,7 +160,7 @@ func (d *Docker) Discover(ctx context.Context) ([]Candidate, error) {
 		}
 		// A link behind a login or an address list answers Farranest with that,
 		// not with the app: the label moves the check somewhere else.
-		if v := l["farranest.check"]; strings.EqualFold(v, "false") {
+		if v := strings.TrimSpace(l["farranest.check"]); strings.EqualFold(v, "false") {
 			check, noCheck = "", "No HTTP check: the farranest.check label turns it off. The container monitor watches it."
 		} else if strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") || strings.HasPrefix(v, "tcp://") {
 			check, noCheck = v, ""

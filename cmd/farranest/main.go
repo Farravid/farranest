@@ -541,8 +541,11 @@ func serve() error {
 	go disc.Run(ctx)
 	go px.Run(ctx)
 
+	reqCtx, stopReqs := context.WithCancel(context.Background())
+	defer stopReqs()
 	hs := &http.Server{
 		Handler:           srv.Handler(),
+		BaseContext:       func(net.Listener) context.Context { return reqCtx },
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -577,6 +580,9 @@ func serve() error {
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// Live streams never end on their own: without this every open tab makes the
+	// shutdown wait for the whole limit. Other requests get a second to finish.
+	time.AfterFunc(time.Second, stopReqs)
 	hs.Shutdown(sctx)
 	return nil
 }
