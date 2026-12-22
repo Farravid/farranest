@@ -30,6 +30,11 @@ else
 fi
 
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
+# GHCR limits how many images it serves per minute; the next try gets them.
+for _ in 1 2 3; do
+  compose pull -q --ignore-buildable && break
+  sleep 5
+done
 compose up -d --build --wait --wait-timeout 300
 
 # The proxy's containers are the ones compose did not start.

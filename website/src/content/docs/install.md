@@ -259,7 +259,7 @@ farranest.example.com {
 }
 ```
 
-Use Caddy 2.11.2 or later. In earlier versions, `copy_headers` keeps the `Remote-User` that the visitor sent when the sign-in service answers without one.
+Use Caddy 2.11.6 or later. Before 2.11.2, `copy_headers` keeps the `Remote-User` that the visitor sent when the sign-in service answers without one. Before 2.11.6, with many requests at once, Caddy can send some of the sign-in checks to Farranest instead of the sign-in service, and those requests fail with a 404.
 
 Caddy's admin API, on `localhost:2019` by default, shows its whole configuration, secret included, to any program on the same host or in the same container. If Caddy runs on the host, move the API to a socket only Caddy can open, in the global options at the top of the Caddyfile:
 
@@ -341,6 +341,8 @@ proxy_set_header Remote-User "";
 ```
 
 Do not write these locations in *Advanced*. There, Nginx Proxy Manager does not apply the proxy host's access list to them. Also, a location that sends requests to Farranest without the lines for `/` passes on whatever user header the visitor sends. If you set no secret in Farranest, or that location adds it, anyone who reaches the proxy can use Farranest on that path under any name, except those of accounts with a password. The events block in earlier versions of this page left the live events open that way.
+
+Leave *Cache Assets* off in this proxy host. With it on, Nginx Proxy Manager serves the paths that end in `.js`, `.css`, `.png` and the like through a location of its own, which has neither the sign-in nor the access list.
 
 With any proxy, check that every route to Farranest replaces or removes the user header the visitor sends. The secret proves that a request came through the proxy, not that the proxy checked the user.
 

@@ -56,7 +56,7 @@ YAML
     --api.insecure=true \
     --providers.docker.exposedbydefault=false \
     --providers.docker.network=proxy \
-    --providers.file.directory=/etc/traefik/dynamic >/dev/null
+    --providers.file.directory=/etc/traefik/dynamic >/dev/null || start_again traefik
   echo https://farranest.example.com
   ;;
 check)

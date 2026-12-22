@@ -56,7 +56,7 @@ up)
   docker run -d --name npm --network proxy --ip 172.30.0.10 -p 443:443 -p 127.0.0.1:81:81 \
     -v npm-data:/data -v npm-letsencrypt:/etc/letsencrypt \
     -e INITIAL_ADMIN_EMAIL="$NPM_USER" -e INITIAL_ADMIN_PASSWORD="$(cat "$NPM_PASS_FILE")" \
-    jc21/nginx-proxy-manager:2.17.1 >/dev/null
+    jc21/nginx-proxy-manager:2.17.1 >/dev/null || start_again npm
   until_ok "Nginx Proxy Manager starts" curl -fsS "$ADMIN/"
   login
   cert=$(npm_json POST certificates '{"provider":"other","nice_name":"e2e"}' | jq .id)

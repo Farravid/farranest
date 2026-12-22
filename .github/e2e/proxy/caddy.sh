@@ -50,7 +50,7 @@ up)
     -v /var/run/docker.sock:/var/run/docker.sock:ro \
     -v /etc/caddy:/etc/caddy:ro \
     -v "$E2E_WORK/certs:/certs:ro" \
-    lucaslorentz/caddy-docker-proxy:2.13.1-alpine >/dev/null
+    lucaslorentz/caddy-docker-proxy:2.13.1-alpine >/dev/null || start_again caddy
   echo https://farranest.example.com
   ;;
 check)

@@ -105,3 +105,13 @@ wait_agent() {
 sign_in_as_alice() {
   printf 'farranest.example.com\tFALSE\t/\tTRUE\t0\tsession\talice\n' >>"$JAR"
 }
+
+# start_again <container>: for a proxy that did not start, because now and then
+# something on the runner holds port 443 for a moment.
+start_again() {
+  for _ in 1 2 3 4 5; do
+    sleep 5
+    docker start "$1" >/dev/null && return
+  done
+  return 1
+}

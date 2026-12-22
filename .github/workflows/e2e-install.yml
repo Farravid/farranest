@@ -5,9 +5,15 @@ name: E2E install
 on:
   push:
     branches: [dev, main]
-    paths-ignore: ["**.md", "docs/**"]
+    # The proxies are set up with the examples of these two pages.
+    paths: &paths
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - website/src/content/docs/install.md
+      - website/src/content/docs/status-page.md
   pull_request:
-    paths-ignore: ["**.md", "docs/**"]
+    paths: *paths
   workflow_dispatch:
 
 permissions: {}

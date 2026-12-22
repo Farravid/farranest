@@ -52,7 +52,8 @@ check "events, signed in" 200 "$(events -b session=alice)"
 check "events, not signed in, sends a user" 302 "$(events -H 'Remote-User: mallory' -H "$S: $secret")"
 check "events, let in without a name, sends a user" 401 "$(events -b session=guest -H 'Remote-User: mallory')"
 
-# The paths that skip the sign-in service carry no user, with or without it.
+# The paths that skip the sign-in service answer without it, and don't lead to
+# the panel. Nothing here sees whether they still carry the visitor's user.
 code() { curl -s -o /dev/null -w '%{http_code}' --path-as-is "$@"; }
 check "install.sh without signing in" 200 "$(code "$API/agent/install.sh")"
 check "push URL without signing in reaches Farranest" 404 "$(code "$API/push/none")"
