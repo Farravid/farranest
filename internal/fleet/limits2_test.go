@@ -130,7 +130,7 @@ func TestInvisibleCharactersDontMakeAnotherName(t *testing.T) {
 			t.Errorf("%U kept: %q", r, got)
 		}
 	}
-	if got := cleanText("salón 居間"); got != "salón 居間" {
+	if got := cleanText("s\u00e4ule 居間"); got != "s\u00e4ule 居間" {
 		t.Errorf("visible text changed: %q", got)
 	}
 }
@@ -239,7 +239,7 @@ func TestReportTextsAndNestedLists(t *testing.T) {
 		Jobs:   []agentproto.Job{{ID: big, Title: "web\u202e\n\x1bup", Runs: make([]agentproto.JobRun, 600)}},
 		Errors: []string{big, "one\ntwo"},
 	}
-	in.Jobs[0].Runs[0].Message = strings.Repeat("ñ", 1<<19)
+	in.Jobs[0].Runs[0].Message = strings.Repeat("\u00df", 1<<19)
 	b, _ := json.Marshal(in)
 	var out agentproto.JobsReport
 	if err := decodeReport(b, &out); err != nil {
@@ -247,7 +247,7 @@ func TestReportTextsAndNestedLists(t *testing.T) {
 	}
 	j := out.Jobs[0]
 	if len(out.Stores) != maxReported || len(j.Runs) != 500 || len(j.ID) != maxReportName || j.Title != "webup" ||
-		j.Runs[0].Message != strings.Repeat("ñ", maxReportText/2) || len(out.Errors[0]) != maxReportText || out.Errors[1] != "one\ntwo" {
+		j.Runs[0].Message != strings.Repeat("\u00df", maxReportText/2) || len(out.Errors[0]) != maxReportText || out.Errors[1] != "one\ntwo" {
 		t.Fatalf("stores %d, runs %d, id %d, title %q, message %d, errors %d", len(out.Stores), len(j.Runs), len(j.ID), j.Title, len(j.Runs[0].Message), len(out.Errors[0]))
 	}
 
