@@ -108,6 +108,15 @@ func Export(views []uptime.View, machines []Machine) ([]byte, error) {
 				m.HeadComment = "This container runs on another machine: add “machine: NAME”."
 			}
 		}
+		if v.CheckFrom != 0 {
+			name := machine[v.CheckFrom]
+			if name == "" {
+				// Left out, it would be checked from the hub without a word.
+				name = fmt.Sprintf("machine-%d", v.CheckFrom)
+				m.HeadComment = "The machine this is checked from is gone or shares its name with another: change “checkFrom”."
+			}
+			text("checkFrom", name, "")
+		}
 		text("group", v.Group, "")
 		if len(v.Tags) > 0 {
 			add(m, "tags", texts(v.Tags))

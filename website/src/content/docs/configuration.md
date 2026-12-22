@@ -106,6 +106,7 @@ Each machine's owner decides it; Farranest cannot change it. The full example is
 | `jobs.ignore` | `[]` | Services never reported. |
 | `jobs.runnable` | `[]` | Closed list of services Farranest may start with **Run now**. |
 | `tasks.enabled` | `false` | Lets Farranest create, change and delete its scheduled tasks and restic plans here. They run as root, so the hub is root on this machine; the polkit rule then also lets the agent start and stop any unit, and `units.restartable` and `jobs.runnable` no longer limit it. Set by `install.sh --tasks`. |
+| `checks.enabled` | `false` | Lets Farranest make monitor checks (HTTP, TCP, ping and DNS) [from this machine](../monitors/#check-from-another-machine). A compromised hub could use it to send requests to this machine's loopback and networks. The agent runs at most 8 checks at once, 120 seconds each, and never returns the response. Set by `install.sh --checks`. |
 | `compose.roots` | `[]` | Folders whose compose files and `.env` Farranest may edit to update third-party apps, and where it may run `docker compose pull` and `up` for one service. A compose file may be a symbolic link if its target is also inside one of these folders. Empty: refused. The agent then needs the `docker` group, which is equivalent to root on that machine. |
 | `compose.docker` | `docker` | The `docker` CLI with the compose plugin. |
 

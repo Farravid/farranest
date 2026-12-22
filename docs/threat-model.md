@@ -330,8 +330,8 @@ without an account, so its port is treated as reachable by anyone
   stopped. The audit log shows it, and choosing *Must always run* in that
   guest's menu ends it.
 - **An agent is not trusted with the hub**, before or after its approval. The
-  approval carries the fingerprint the person saw, so it can't fall on another
-  machine that took the same id. Everything a report brings has a limit per
+  approval carries the fingerprint the person saw, so it can't fall on an agent
+  that has another key, and machine ids are never reused. Everything a report brings has a limit per
   report, one machine has one connection, and above 10 messages per second the
   hub stops reading from it (`ARCHITECTURE.md`, *Hub ↔ agent channel*).
   **Remaining risk**: an approved agent can report addresses that are not its
@@ -366,6 +366,7 @@ without an account, so its port is treated as reachable by anyone
     only for the tasks the agent reports. The hub gives an API key and the AI chat
     its answer without the script, which may hold passwords. Once adopted, they
     don't get it from the task, its versions or its approvals either);
+  - `checks.run` (only with `checks.enabled`);
   - `restic.snapshots`, `restic.stats`, `restic.ls`, `restic.check`,
     `restic.restore`, `restic.init` (only with `tasks.enabled`).
 
@@ -379,6 +380,42 @@ without an account, so its port is treated as reachable by anyone
   `farranest-agent app-data` with the paths as arguments, which never follows a
   link that a container puts inside its data). The closed
   list then limits which messages exist, not what the scripts in them do.
+- **Monitor checks from a machine** (`checks.run`, `checks.enabled` in
+  `agent.yml`, off by default). The agent makes one HTTP, TCP, ping or DNS check
+  and returns the outcome. **With it on, whoever controls the hub can send
+  requests of their choice (any method, headers and body) to that machine's
+  loopback and networks, and learn which ports answer**, which is why only the
+  machine's owner turns it on. What the agent limits, whatever the hub asks:
+  - only `http`, `tcp`, `ping` and `dns`; 8 checks at once and 64 waiting;
+    120 s each; 50 headers and 64 KiB of body; 256 KiB of headers in the
+    answer. There is no limit on checks per
+    minute: a sweep is slower, not impossible;
+  - the answer is the outcome, the latency, the certificate's expiry and a
+    message of up to 300 characters, never the response's headers or body: an
+    answer that is not valid HTTP gives a fixed message that quotes none of it. The
+    message can name a status code, where a redirect went, a resolved DNS
+    record or whether the keyword the hub sent was there, so a hub can still
+    ask yes or no questions about a page;
+  - the machine's Docker proxies (`docker.endpoint`, `docker.actions`) and the
+    hub's own, which the hub sends resolved, are refused when connecting, also
+    after a redirect. A container's environment holds passwords. A proxy whose
+    endpoint is an address of the machine is refused on that port on every
+    address of the machine (`127.0.0.0/8`, `::1`, `0.0.0.0`, its interfaces). **Not
+    covered**: the address of the proxy's container on its Docker bridge, which
+    nothing in the endpoint `tcp://127.0.0.1:2375` reveals. Whoever controls
+    the hub and finds that address can reach the proxy from a machine
+    with checks on.
+
+  The monitor's password, token and secret headers are opened by the hub for each check
+  and travel in the encrypted session. The agent keeps them in memory for that
+  check and logs neither the command nor its arguments. Changing the machine of a
+  monitor asks for them again (`secret_needed_from`), so editing a monitor
+  does not deliver a saved secret to another machine. Undoing a change does not
+  either: machine ids are never used again, and a saved secret that no longer
+  opens is not replaced by one typed for another machine. What an agent answers is
+  untrusted: control characters are removed, it is cut, an answer over 16 KiB or a
+  latency longer than the wait is discarded and `lastMessage` is
+  marked in MCP. A malicious agent can lie about its own checks, nothing else.
 - **Composes of third-party apps (phase 5)**: only in the folders of
   `compose.roots` in `agent.yml` (empty by default: rejected). Inside
   them, only compose files (`compose*.yml`, `docker-compose*.yml`) and

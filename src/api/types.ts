@@ -108,6 +108,8 @@ export interface Monitor {
   keywordMode?: 'present' | 'absent'
   jsonPath?: string
   jsonExpected?: string
+  /** Machine whose agent makes the check; 0 or absent, Farranest itself. */
+  checkFrom?: number
   dnsRecordType?: string
   dnsServer?: string
   dnsExpected?: string
@@ -551,6 +553,9 @@ export interface Gpu {
   stale: boolean
 }
 
+/** disabled: not allowed in its agent.yml. old: the agent doesn't know how. */
+export type MachineChecks = 'ready' | 'disabled' | 'old' | 'offline'
+
 export interface Machine {
   id: number
   name: string
@@ -566,6 +571,8 @@ export interface Machine {
   lastSeen: string | null
   uptimeSeconds: number | null
   local: boolean
+  /** Whether its agent can make monitor checks. */
+  checks: MachineChecks
   fingerprint: string
   /** A pending machine calls itself like this approved one. */
   sameNameAs?: string

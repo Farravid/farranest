@@ -54,6 +54,10 @@ type Fleet struct {
 	Host     HostDocker // nil: no Docker on this host
 	Log      *slog.Logger
 	Demo     bool
+	// DockerAPI lists the hub's Docker API endpoints, which no check may reach.
+	DockerAPI func() []string
+	// dockerUnresolved are those that did not resolve at the last check.
+	dockerUnresolved []string
 	// AgentDist holds the agent binaries the hub offers; the enrollment
 	// command carries their hashes.
 	AgentDist string
@@ -441,6 +445,8 @@ type Machine struct {
 	Gateway string            `json:"gateway,omitempty"`
 	// Disk health: the full reading is at /machines/{id}/smart.
 	Smart []SmartSummary `json:"smart"`
+	// Checks: whether monitors can be checked from here (checks.go).
+	Checks string `json:"checks"`
 	// So the list colours a meter with the same thresholds as the detail page.
 	Thresholds []Threshold `json:"thresholds"`
 	// Truncated: lists of its reports that reached the hub's cap (containers,
@@ -452,7 +458,7 @@ func (f *Fleet) view(m *mstate, status string, alerts int, smartMons map[string]
 	v := Machine{ID: m.id, Name: m.name, Hostname: m.hostname, OS: m.os, OSVersion: m.osVersion, Chassis: m.chassis, Arch: m.arch, AgentVersion: m.version,
 		Power: m.power, Status: status, StatusSince: m.statusSince, Local: m.local, Fingerprint: m.fingerprint, SameNameAs: f.sameNameLocked(m), Alerts: alerts, MonitorID: m.monitorID,
 		Disks: []agentproto.Disk{}, GPUs: []agentproto.GPU{}, Series: Series{CPU: []float64{}, Mem: []float64{}},
-		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons), Truncated: m.truncatedLocked()}
+		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons), Checks: m.checks(), Truncated: m.truncatedLocked()}
 	if !m.lastSeen.IsZero() {
 		t := m.lastSeen
 		v.LastSeen = &t
@@ -590,13 +596,46 @@ func (f *Fleet) create(ctx context.Context, m *mstate) error {
 	if m.status == "" {
 		m.status = "off"
 	}
-	res, err := f.DB.ExecContext(ctx, `INSERT INTO machines(name,hostname,os,os_version,chassis,arch,agent_version,power,local,fingerprint,pubkey,approval,status,status_since,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		m.name, m.hostname, m.os, m.osVersion, m.chassis, m.arch, m.version, m.power, m.local, m.fingerprint, m.pub, m.approval, m.status, now.UnixMilli(), now.UnixMilli())
+	tx, err := f.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	m.id, _ = res.LastInsertId()
+	defer tx.Rollback()
+	id, err := lastMachineID(ctx, tx, 1)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO machines(id,name,hostname,os,os_version,chassis,arch,agent_version,power,local,fingerprint,pubkey,approval,status,status_since,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		id, m.name, m.hostname, m.os, m.osVersion, m.chassis, m.arch, m.version, m.power, m.local, m.fingerprint, m.pub, m.approval, m.status, now.UnixMilli(), now.UnixMilli())
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	m.id = id
 	return nil
+}
+
+// lastMachineID raises the highest machine id ever used by add, saves it and
+// returns it. SQLite alone would give a deleted machine's id to the next one,
+// and with it what still names the old one: the monitors checked from it,
+// deleted ones and those an undo brings back included, carry secrets.
+// Those are only searched when the hub has no saved id yet (it has just been
+// updated): the audit log is long, and an agent without an account gets here.
+func lastMachineID(ctx context.Context, tx *sql.Tx, add int) (id int64, err error) {
+	err = tx.QueryRowContext(ctx, `INSERT INTO kv(key,value) SELECT 'machines.last_id', ? + max(
+			coalesce((SELECT max(id) FROM machines), 0),
+			coalesce(
+				(SELECT CAST(value AS INTEGER) FROM kv WHERE key='machines.last_id'
+					AND value GLOB '[1-9]*' AND value NOT GLOB '*[^0-9]*' AND length(value) < 19),
+				(SELECT max(
+					coalesce((SELECT max(json_extract(config, '$.checkFrom')) FROM monitors WHERE json_valid(config)), 0),
+					coalesce((SELECT max(max(
+						coalesce(json_extract(undo, '$.data.config.checkFrom'), 0),
+						coalesce(json_extract(undo, '$.data.monitor.config.checkFrom'), 0))) FROM audit WHERE json_valid(undo)), 0)))))
+		WHERE true ON CONFLICT(key) DO UPDATE SET value=excluded.value RETURNING value`, add).Scan(&id)
+	return id, err
 }
 
 // ensureMonitor creates the machine's own (hidden) reachability monitor.
@@ -693,6 +732,7 @@ func (f *Fleet) Forget(ctx context.Context, id int64) error {
 	if m == nil {
 		return sql.ErrNoRows
 	}
+	f.pauseCheckedFrom(ctx, id, m.name)
 	for _, v := range f.Engine.Views() {
 		if v.MachineID == id {
 			f.Engine.Delete(ctx, v.ID)
@@ -703,9 +743,24 @@ func (f *Fleet) Forget(ctx context.Context, id int64) error {
 	f.forgetJobs(ctx, id)
 	f.forgetTasks(ctx, id)
 	f.forgetRepos(ctx, id)
-	_, err := f.DB.ExecContext(ctx, `DELETE FROM machines WHERE id=?`, id)
+	err := f.deleteRow(ctx, id)
 	f.Hub.Publish("machine", map[string]any{"id": id, "deleted": true})
 	return err
+}
+
+func (f *Fleet) deleteRow(ctx context.Context, id int64) error {
+	tx, err := f.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := lastMachineID(ctx, tx, 0); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM machines WHERE id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (f *Fleet) peer(id int64) (Peer, error) {

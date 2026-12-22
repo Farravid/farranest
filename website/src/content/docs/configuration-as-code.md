@@ -142,6 +142,7 @@ Each entry under `monitors` has a key you choose (`blog`, `git`): 1 to 64 letter
 | `ignoreTls` | http | `false` | Accept invalid certificates. |
 | `tlsWarnDays` | http, tls | `14` | Days before the certificate expires. |
 | `dnsRecordType`, `dnsServer`, `dnsExpected` | dns | `A` | Record type, server to ask and expected value. |
+| `checkFrom` | http, tcp, ping, dns | Farranest | Name of the machine whose agent makes the [check](../monitors/#check-from-another-machine). |
 | `machine` | docker | the hub's own | Name of the machine that runs the container. |
 | `domainWarnDays` | domain | `30` | Days before the registration expires. |
 | `grace` | push | `300` | Seconds a signal may be late. |

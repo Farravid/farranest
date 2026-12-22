@@ -2,32 +2,27 @@ package uptime
 
 import (
 	"errors"
-	"net/http"
 	"net/url"
 	"strings"
 
 	"golang.org/x/net/http/httpguts"
+
+	"github.com/farravid/farranest/internal/netcheck"
 )
 
 // HTTPHeader is a header an HTTP monitor sends. The value of a Secret header
 // is stored sealed, never returned by the API and only opened to send it.
-type HTTPHeader struct {
-	Name   string `json:"name"`
-	Value  string `json:"value"`
-	Secret bool   `json:"secret,omitempty"`
-}
+type HTTPHeader = netcheck.Header
 
 var httpMethods = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
-
-const (
-	maxBody    = 64 << 10
-	maxHeaders = 50
-)
 
 // errSecretNeeded: the target moved to another server and a saved secret
 // would follow it. Whoever can edit the address would otherwise get the
 // password or token sent to a server of their choice without ever seeing it.
 var errSecretNeeded = errors.New("secret_needed")
+
+// errSecretNeededFrom: a saved secret would travel to another machine.
+var errSecretNeededFrom = errors.New("secret_needed_from")
 
 // validateRequest checks the request fields of an HTTP monitor whose secrets
 // are already sealed (or, in an import plan, still plain).
@@ -39,10 +34,10 @@ func (c *Config) validateRequest() error {
 	if !ok {
 		return errors.New("invalid_method")
 	}
-	if len(c.Body) > maxBody {
+	if len(c.Body) > netcheck.MaxBody {
 		return errors.New("body_too_large")
 	}
-	if len(c.Headers) > maxHeaders {
+	if len(c.Headers) > netcheck.MaxHeaders {
 		return errors.New("invalid_header")
 	}
 	for i, h := range c.Headers {
@@ -87,7 +82,7 @@ func (c *Config) clearRequest() {
 		for i := range c.Headers {
 			c.Headers[i].Name = strings.TrimSpace(c.Headers[i].Name)
 		}
-		if !methodHasBody(c.Method) {
+		if !netcheck.MethodHasBody(c.Method) {
 			c.Body = ""
 		}
 		return
@@ -151,8 +146,8 @@ func (c *Config) liftURLCredentials() {
 
 // Secrets fields of a monitor: its auth secret and its secret headers.
 const (
-	FieldAuthSecret = "monitors.auth"
-	FieldHeader     = "monitors.header"
+	FieldAuthSecret = netcheck.FieldAuthSecret
+	FieldHeader     = netcheck.FieldHeader
 )
 
 // sealSecrets seals the plain secrets cfg brings. A blank secret, or the
@@ -217,6 +212,11 @@ func sealSecrets(cfg *Config, prev *Config, seal func(field, plain string) (stri
 	if kept && prev != nil && prev.origin() != cfg.origin() {
 		return errSecretNeeded
 	}
+	// The same address is another server seen from another network, and the
+	// machine itself gets to see the secret.
+	if kept && prev != nil && prev.CheckFrom != cfg.CheckFrom {
+		return errSecretNeededFrom
+	}
 	return nil
 }
 
@@ -231,9 +231,6 @@ func (c *Config) origin() string {
 	}
 	return o
 }
-
-// methodHasBody: GET and HEAD send no body; servers may ignore or refuse one.
-func methodHasBody(m string) bool { return m != "" && m != http.MethodGet && m != http.MethodHead }
 
 // origin is scheme://host:port in lower case: http and https differ, since a
 // secret would travel in clear.

@@ -28,46 +28,70 @@ func rowCount(t *testing.T, f *Fleet, query string) (n int) {
 	return n
 }
 
-// SQLite gives the id of an evicted machine to the next one: the person's
-// decision is about the fingerprint they saw.
+// This host's agent, reinstalled, comes back with another key and the same id:
+// the person's decision is about the fingerprint they saw.
 func TestApprovalIsForTheFingerprintSeen(t *testing.T) {
-	f, c := newFleet(t)
+	f, _ := newFleet(t)
 	ctx := context.Background()
-	inv := agentproto.Inventory{Hostname: "nas", OS: "linux"}
-	var last int64
-	for range maxPending {
-		last, _ = knock(f, newKey(), inv)
+	first := handshake(t, f, newKey(), "", true)
+	seen, _ := f.Machine(first.Machine)
+	again := handshake(t, f, newKey(), "", true)
+	now, _ := f.Machine(again.Machine)
+	if now.ID != seen.ID || now.Fingerprint == seen.Fingerprint {
+		t.Fatalf("machine %d %s, then %d %s: this test checks nothing", seen.ID, seen.Fingerprint, now.ID, now.Fingerprint)
 	}
-	seen, _ := f.Machine(last)
-	c.add(pendingSilence + time.Minute)
-	f.mu.Lock()
-	for id, m := range f.ms {
-		if id != last {
-			m.knocked = c.now()
-		}
-	}
-	f.mu.Unlock()
-	id, _ := knock(f, newKey(), inv)
-	if id != last {
-		t.Fatalf("id %d was not reused (%d): this test checks nothing", last, id)
-	}
-	if err := f.Approve(ctx, id, seen.Fingerprint); !errors.Is(err, ErrMachineChanged) {
+	if err := f.Approve(ctx, now.ID, seen.Fingerprint); !errors.Is(err, ErrMachineChanged) {
 		t.Fatalf("approve: %v", err)
 	}
-	if err := f.Reject(ctx, id, seen.Fingerprint); !errors.Is(err, ErrMachineChanged) {
+	if err := f.Reject(ctx, now.ID, seen.Fingerprint); !errors.Is(err, ErrMachineChanged) {
 		t.Fatalf("reject: %v", err)
 	}
-	now, _ := f.Machine(id)
-	if now.Status != "pending" {
-		t.Fatalf("status %s", now.Status)
-	}
-	items, _ := f.Review.List(ctx, false)
-	_, act, err := f.Review.Get(ctx, items[0].ID)
-	if err != nil || !strings.Contains(string(act.Data), now.Fingerprint) {
-		t.Fatalf("the approval does not carry the fingerprint: %v %+v", err, act)
-	}
-	if err := f.Approve(ctx, id, now.Fingerprint); err != nil {
+	if err := f.Reject(ctx, now.ID, now.Fingerprint); err != nil {
 		t.Fatal(err)
+	}
+	if err := f.Approve(ctx, now.ID, now.Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A pending machine that gives up its place takes its id with it, also the
+// first time after an update, when the hub has no last id saved. The approval
+// of the one that takes the place carries its own fingerprint.
+func TestEvictedMachineIDIsNotReused(t *testing.T) {
+	for _, upgraded := range []bool{false, true} {
+		t.Run(fmt.Sprintf("upgraded %v", upgraded), func(t *testing.T) {
+			f, c := newFleet(t)
+			ctx := context.Background()
+			inv := agentproto.Inventory{Hostname: "nas", OS: "linux"}
+			var last int64
+			for range maxPending {
+				last, _ = knock(f, newKey(), inv)
+			}
+			c.add(pendingSilence + time.Minute)
+			f.mu.Lock()
+			for id, m := range f.ms {
+				if id != last {
+					m.knocked = c.now()
+				}
+			}
+			f.mu.Unlock()
+			if upgraded {
+				f.DB.Exec(`DELETE FROM kv WHERE key='machines.last_id'`)
+			}
+			id, st := knock(f, newKey(), inv)
+			if _, ok := f.Machine(last); ok || st.State != "pending" {
+				t.Fatalf("machine %d was not evicted: %+v", last, st)
+			}
+			if id <= last {
+				t.Fatalf("id %d after %d", id, last)
+			}
+			now, _ := f.Machine(id)
+			items, _ := f.Review.List(ctx, false)
+			_, act, err := f.Review.Get(ctx, items[0].ID)
+			if err != nil || !strings.Contains(string(act.Data), now.Fingerprint) {
+				t.Fatalf("the approval does not carry the fingerprint: %v %+v", err, act)
+			}
+		})
 	}
 }
 

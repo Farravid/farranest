@@ -710,6 +710,10 @@
       "jsonExpected": {
         "type": "string"
       },
+      "checkFrom": {
+        "type": "integer",
+        "description": "Id of the machine whose agent makes the check (http, tcp, ping and dns). 0 or absent: Farranest itself. Its agent must allow it (see checks in Machine); changing it asks for the saved secrets again"
+      },
       "dnsRecordType": {
         "type": "string"
       },
@@ -836,6 +840,10 @@
       },
       "jsonExpected": {
         "type": "string"
+      },
+      "checkFrom": {
+        "type": "integer",
+        "description": "Id of the machine whose agent makes the check (http, tcp, ping and dns). 0 or absent: Farranest itself. Its agent must allow it (see checks in Machine); changing it asks for the saved secrets again"
       },
       "dnsRecordType": {
         "type": "string"
@@ -1982,6 +1990,16 @@
       },
       "local": {
         "type": "boolean"
+      },
+      "checks": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "disabled",
+          "old",
+          "offline"
+        ],
+        "description": "Whether its agent can make monitor checks (checkFrom): disabled, not allowed in its agent.yml; old, the agent needs an update; offline, not connected"
       },
       "fingerprint": {
         "type": "string"

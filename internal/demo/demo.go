@@ -45,6 +45,9 @@ type profile struct {
 	ref             string
 	pushToken       string
 	interval, grace int
+	// from is the machine whose agent makes the check; SeedFleet sets it, once
+	// the machine exists.
+	from string
 }
 
 var profiles = []profile{
@@ -76,6 +79,9 @@ var profiles = []profile{
 	// Its container was removed a few minutes ago: retired, no alert.
 	{group: catalog.Tools, name: "Mealie", icon: "mealie", url: "https://recipes.home.arpa", typ: "docker", target: "mealie", latency: 4, behaviour: "retired", description: "Recipes", service: true, ref: "tools/mealie"},
 	{name: "example.com domain", typ: "domain", target: "example.com", behaviour: "ok"},
+	// Both listen on their machine's loopback only. Tower is switched off.
+	{name: "Ollama API", url: "http://127.0.0.1:11434/api/version", latency: 4, behaviour: "ok", from: "atlas"},
+	{name: "Sunshine on tower", typ: "tcp", target: "127.0.0.1:47990", latency: 1, behaviour: "ok", from: "tower"},
 }
 
 // demoStatusItems is the public status page of the demo: what the family uses,

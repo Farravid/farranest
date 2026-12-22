@@ -24,5 +24,7 @@ var ErrorTexts = map[string]string{
 	"invalid_auth":            "Basic authentication needs a user name without ':'",
 	"auth_secret_required":    "Enter the token",
 	"secret_needed":           "You changed the address to another server: enter the password, token and secret headers again (Farranest does not send the saved ones to another server)",
+	"secret_needed_from":      "You changed where this is checked from: enter the password, token and secret headers again (they would be sent from another machine)",
+	"check_machine_unknown":   "The machine this is checked from is not in Farranest, or is not approved: choose another one",
 	"secrets_unavailable":     "Secrets can't be saved here",
 }

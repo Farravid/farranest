@@ -23,6 +23,8 @@ type DemoMachine struct {
 	Gateway                                                                     string
 }
 
+var demoFeatures = []string{agentproto.FeatureTaskTriggers, agentproto.FeatureResticInit, agentproto.FeatureChecks}
+
 // PutDemoMachine stores a machine with the state given.
 func (f *Fleet) PutDemoMachine(ctx context.Context, d DemoMachine) (int64, error) {
 	m := &mstate{name: d.Name, hostname: d.Hostname, os: d.OS, osVersion: d.OSVersion, chassis: d.Chassis, arch: d.Arch, version: d.AgentVersion,
@@ -32,7 +34,7 @@ func (f *Fleet) PutDemoMachine(ctx context.Context, d DemoMachine) (int64, error
 		m.status = "pending"
 	}
 	if m.os == "linux" {
-		m.features = []string{agentproto.FeatureTaskTriggers, agentproto.FeatureResticInit}
+		m.features = demoFeatures
 	}
 	if err := f.create(ctx, m); err != nil {
 		return 0, err
@@ -72,6 +74,11 @@ func (f *Fleet) SetAddrs(ctx context.Context, id int64, addrs []agentproto.Addr,
 
 // AttachPeer marks a machine as connected through p.
 func (f *Fleet) AttachPeer(ctx context.Context, id int64, p Peer) {
+	f.mu.Lock()
+	if m := f.ms[id]; m != nil && m.features == nil { // a restarted demo: features are not stored
+		m.features = demoFeatures
+	}
+	f.mu.Unlock()
 	f.attach(ctx, id, p, agentproto.Inventory{})
 }
 

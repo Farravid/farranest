@@ -4,9 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/farravid/farranest/internal/netcheck"
 )
 
 var Types = []string{"http", "tcp", "ping", "dns", "docker", "tls", "domain", "push", "machine", "threshold", "smart", "job", "units", "proxies", "pve"}
@@ -62,7 +63,10 @@ type Config struct {
 	// ("machine"), one of its thresholds, one of its disks ("smart", Target
 	// is the disk id), one of its backup or update jobs ("job", Target is
 	// the job's id) or a container on a remote agent.
-	MachineID int64   `json:"machineId,omitempty"`
+	MachineID int64 `json:"machineId,omitempty"`
+	// CheckFrom is the machine whose agent makes the check (http, tcp, ping and
+	// dns); 0 is Farranest itself.
+	CheckFrom int64   `json:"checkFrom,omitempty"`
 	Metric    string  `json:"metric,omitempty"`   // threshold: cpu, mem, swap, disk, cpuTemp, gpuTemp, gpuMem
 	Above     float64 `json:"above,omitempty"`    // threshold: alert when the window average is above this
 	Window    int     `json:"window,omitempty"`   // threshold: minutes averaged
@@ -121,7 +125,15 @@ func (c *Config) ApplyDefaults() {
 	if c.Tags == nil {
 		c.Tags = []string{}
 	}
+	if !CheckableFrom(c.Type) {
+		c.CheckFrom = 0
+	}
 	c.clearRequest()
+}
+
+// CheckableFrom: monitors of this type can be checked from a machine's agent.
+func CheckableFrom(typ string) bool {
+	return typ == "http" || typ == "tcp" || typ == "ping" || typ == "dns"
 }
 
 func (c *Config) Validate() error {
@@ -186,7 +198,7 @@ func (c *Config) Validate() error {
 	if c.RetryInterval < 5 {
 		return errors.New("invalid_retry_interval")
 	}
-	if _, err := parseRanges(c.ExpectedStatus); err != nil {
+	if _, err := netcheck.ParseRanges(c.ExpectedStatus); err != nil {
 		return errors.New("invalid_expected_status")
 	}
 	for _, p := range c.ParentIDs {
@@ -233,50 +245,6 @@ func (c Config) Policy() Policy {
 		FlapWindow:    30 * time.Minute,
 		Notify:        c.Notify,
 	}
-}
-
-type statusRange struct{ lo, hi int }
-
-func parseRanges(s string) ([]statusRange, error) {
-	var out []statusRange
-	for _, part := range strings.Split(s, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		lo, hi, found := strings.Cut(part, "-")
-		a, err := strconv.Atoi(strings.TrimSpace(lo))
-		if err != nil {
-			return nil, err
-		}
-		b := a
-		if found {
-			if b, err = strconv.Atoi(strings.TrimSpace(hi)); err != nil {
-				return nil, err
-			}
-		}
-		if a < 100 || b > 599 || a > b {
-			return nil, errors.New("range")
-		}
-		out = append(out, statusRange{a, b})
-	}
-	if len(out) == 0 {
-		return nil, errors.New("empty")
-	}
-	return out, nil
-}
-
-func statusMatches(expected string, code int) bool {
-	rs, err := parseRanges(expected)
-	if err != nil {
-		rs = []statusRange{{200, 299}}
-	}
-	for _, r := range rs {
-		if code >= r.lo && code <= r.hi {
-			return true
-		}
-	}
-	return false
 }
 
 // Window is a maintenance window. Empty MonitorIDs means every monitor.

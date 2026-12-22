@@ -44,6 +44,8 @@ type Agent struct {
 	Log     *slog.Logger
 	Version string
 
+	checks checkSlots // of checks.run
+
 	mu       sync.Mutex
 	sess     *agentproto.Session
 	streams  map[string]context.CancelFunc
@@ -354,6 +356,11 @@ func (a *Agent) inventory() agentproto.Inventory {
 	if a.Restic != nil {
 		inv.Features = append(inv.Features, agentproto.FeatureResticInit)
 	}
+	if a.Cfg.Checks.Enabled {
+		inv.Features = append(inv.Features, agentproto.FeatureChecks)
+	} else {
+		inv.Features = append(inv.Features, agentproto.FeatureChecksOff)
+	}
 	if a.Cfg.Name != "" {
 		inv.Name = a.Cfg.Name
 	}
@@ -392,6 +399,10 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 	}
 	if !agentproto.Commands[m.Name] {
 		res(nil, fmt.Errorf("unknown_command: the agent has no command '%s'", m.Name))
+		return
+	}
+	if m.Name == "checks.run" { // several a minute: not worth a line each
+		res(a.check(ctx, m.Data))
 		return
 	}
 	a.Log.Info("hub command", "command", m.Name)

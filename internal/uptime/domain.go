@@ -18,6 +18,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/farravid/farranest/internal/netcheck"
 	"github.com/farravid/farranest/internal/outbound"
 )
 
@@ -204,7 +205,7 @@ func (r *RDAP) loadBootstrap(ctx context.Context, now time.Time) ([]rdapService,
 		if errors.Is(err, outbound.ErrAirgap) {
 			return nil, unknownf("Air-gapped mode is on, so the domain's registry is not asked")
 		}
-		return nil, unknownf("The list of RDAP servers (IANA) could not be read: %s", shortErr(err))
+		return nil, unknownf("The list of RDAP servers (IANA) could not be read: %s", netcheck.ShortErr(err))
 	}
 	list := v.([]rdapService)
 	r.mu.Lock()
@@ -295,7 +296,7 @@ func (r *RDAP) query(ctx context.Context, base, domain string) (time.Time, error
 	case errors.Is(err, errNotJSON):
 		return time.Time{}, unknownf("The registry's answer is not valid RDAP")
 	case err != nil:
-		return time.Time{}, unknownf("The registry's RDAP server could not be reached: %s", shortErr(err))
+		return time.Time{}, unknownf("The registry's RDAP server could not be reached: %s", netcheck.ShortErr(err))
 	}
 	for _, ev := range doc.Events {
 		if !strings.EqualFold(ev.Action, "expiration") {
@@ -426,7 +427,7 @@ func (c *Checker) Domain(ctx context.Context, cfg Config) Observation {
 	case errors.As(err, &unk):
 		return Observation{Outcome: OutcomeInconclusive, Message: unk.reason, Retry: min(every, domainRetry)}
 	case err != nil:
-		return Observation{Outcome: OutcomeInconclusive, Message: shortErr(err), Retry: min(every, domainRetry)}
+		return Observation{Outcome: OutcomeInconclusive, Message: netcheck.ShortErr(err), Retry: min(every, domainRetry)}
 	}
 	return domainObservation(exp, cfg.DomainWarnDays, now)
 }

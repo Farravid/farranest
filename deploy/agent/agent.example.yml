@@ -99,6 +99,14 @@ tasks:
   # folder and regenerates the polkit rule.
   enabled: false
 
+checks:
+  # Farranest may make monitor checks (HTTP, TCP, ping, DNS) from this machine:
+  # for what only this machine reaches, such as a port on 127.0.0.1. Whoever
+  # controls Farranest could then send requests of their choice, any method
+  # and body, to this machine's loopback and to every network it is on, and learn
+  # what answers. That is why it is off. install.sh --checks turns it on.
+  enabled: false
+
 compose:
   # Folders whose compose files and .env Farranest may change to update third-party
   # apps (the image: line and the AI's fixes), and where it may run

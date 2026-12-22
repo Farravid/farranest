@@ -46,8 +46,10 @@ type Monitor struct {
 	// depends on. Both by name.
 	Machine  string
 	Machines []string
-	line     int
-	lines    map[string]int // where each field is
+	// CheckFrom is the machine whose agent makes the check.
+	CheckFrom string
+	line      int
+	lines     map[string]int // where each field is
 }
 
 func (m Monitor) lineOf(field string) int {
@@ -241,6 +243,7 @@ var only = map[string][]string{
 	"tlsWarnDays":   {"http", "tls"},
 	"dnsRecordType": {"dns"}, "dnsServer": {"dns"}, "dnsExpected": {"dns"},
 	"domainWarnDays": {"domain"}, "grace": {"push"}, "machine": {"docker"},
+	"checkFrom": {"http", "tcp", "ping", "dns"},
 }
 
 // errorField is where to look for each error of Config.Validate.
@@ -250,6 +253,7 @@ var errorField = map[string]string{
 	"invalid_grace": "grace", "invalid_retry_interval": "retryInterval", "invalid_expected_status": "expectedStatus",
 	"invalid_domain_warn": "domainWarnDays", "invalid_method": "method", "invalid_header": "headers",
 	"body_too_large": "body", "invalid_auth": "auth", "auth_secret_required": "auth", "dependency_cycle": "dependsOn",
+	"check_machine_unknown":      "checkFrom",
 	uptime.ErrAdoptOther.Error(): "adopt", uptime.ErrAdoptTaken.Error(): "adopt",
 }
 
@@ -373,6 +377,10 @@ func (p *parser) monitor(e field) (Monitor, bool) {
 			c.Notify = p.flag(x)
 		case "machine":
 			m.Machine = p.text(x)
+		case "checkFrom":
+			if m.CheckFrom = p.text(x); m.CheckFrom == "" {
+				p.fail(x.key, "“checkFrom” needs the name of a machine")
+			}
 		default:
 			p.fail(x.key, "“%s” is not a setting of this section", x.name)
 		}

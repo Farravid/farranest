@@ -608,6 +608,9 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 			Power: "intermittent", Approval: "pending", AgentVersion: "0.2.0", Fingerprint: "SHA256:9cRzdemoanakT40", LastSeen: now.Add(-30 * time.Second), Latest: &sam}); err != nil {
 			return err
 		}
+		if err := checkFromMachines(ctx, f, map[string]int64{"atlas": atlas, "tower": tower}); err != nil {
+			return err
+		}
 	}
 	// Phase 7: addresses as each agent reports them (also for databases from
 	// before the map existed).
@@ -700,4 +703,20 @@ func linkServiceContainers(ctx context.Context, f *fleet.Fleet) {
 			return
 		}
 	}
+}
+
+// checkFromMachines points the profiles with a machine at it.
+func checkFromMachines(ctx context.Context, f *fleet.Fleet, ids map[string]int64) error {
+	for _, v := range f.Engine.Views() {
+		p := byName(v.Name)
+		if p == nil || p.from == "" {
+			continue
+		}
+		cfg := v.Config
+		cfg.CheckFrom = ids[p.from]
+		if _, err := f.Engine.Update(ctx, cfg); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -251,7 +251,7 @@ func (f *Fleet) evictPendingLocked(ctx context.Context) bool {
 	// row stays because SQLite gives the highest id out again.
 	f.DB.ExecContext(ctx, `DELETE FROM review_items WHERE kind='approval' AND resource='machine' AND state='rejected' AND decided_by='system'
 		AND id < (SELECT max(id) FROM review_items)`)
-	if _, err := f.DB.ExecContext(ctx, `DELETE FROM machines WHERE id=?`, old.id); err != nil {
+	if err := f.deleteRow(ctx, old.id); err != nil {
 		return false
 	}
 	delete(f.ms, old.id)

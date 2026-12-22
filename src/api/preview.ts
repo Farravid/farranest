@@ -623,6 +623,7 @@ function addMonitor(b: Partial<Monitor>): Monitor {
     keywordMode: b.keywordMode,
     jsonPath: b.jsonPath,
     jsonExpected: b.jsonExpected,
+    checkFrom: b.checkFrom,
     dnsRecordType: b.dnsRecordType,
     dnsServer: b.dnsServer,
     dnsExpected: b.dnsExpected,
@@ -945,7 +946,7 @@ const atlasCpu = Array.from({ length: 30 }, (_, k) => Math.round(wave(22, 10, k,
 const machines: Machine[] = [
   {
     id: 1, name: 'atlas', hostname: 'atlas.home.arpa', os: 'linux', osVersion: 'Ubuntu 24.04.3 LTS', chassis: 'desktop', arch: 'amd64', agentVersion: '0.2.0',
-    power: 'always', status: 'up', statusSince: iso(now() - 12 * DAY), lastSeen: iso(now() - 8000), uptimeSeconds: 12 * 86400 + 3 * 3600, local: true, fingerprint: 'SHA256:q3Vt…F8a1',
+    power: 'always', status: 'up', statusSince: iso(now() - 12 * DAY), lastSeen: iso(now() - 8000), uptimeSeconds: 12 * 86400 + 3 * 3600, local: true, checks: 'ready', fingerprint: 'SHA256:q3Vt…F8a1',
     cpu: { pct: 23, load1: 1.71, cores: 16, tempC: 64 },
     mem: { usedBytes: 35 * GB, totalBytes: 64 * GB, pct: 54.7 },
     swap: { usedBytes: 0.3 * GB, totalBytes: 8 * GB, pct: 3.8 },
@@ -960,7 +961,7 @@ const machines: Machine[] = [
   },
   {
     id: 2, name: 'torre', hostname: 'TORRE', os: 'linux', osVersion: 'Ubuntu 24.04 LTS', chassis: 'desktop', arch: 'amd64', agentVersion: '0.2.0',
-    power: 'intermittent', status: 'off', statusSince: iso(now() - 7 * HOUR), lastSeen: iso(now() - 7 * HOUR), uptimeSeconds: null, local: false, fingerprint: 'SHA256:Lm0p…7Qe2',
+    power: 'intermittent', status: 'off', statusSince: iso(now() - 7 * HOUR), lastSeen: iso(now() - 7 * HOUR), uptimeSeconds: null, local: false, checks: 'offline', fingerprint: 'SHA256:Lm0p…7Qe2',
     cpu: { pct: null, load1: null, cores: 24, tempC: null },
     mem: { usedBytes: 0, totalBytes: 64 * GB, pct: null },
     swap: { usedBytes: 0, totalBytes: 16 * GB, pct: null },
@@ -972,7 +973,7 @@ const machines: Machine[] = [
   },
   {
     id: 3, name: 'portatil-sam', hostname: 'portatil-sam', os: 'linux', osVersion: 'Fedora 43', chassis: 'laptop', arch: 'amd64', agentVersion: '0.2.0',
-    power: 'intermittent', status: 'pending', statusSince: iso(now() - 25 * MIN), lastSeen: iso(now() - 30000), uptimeSeconds: 5400, local: false, fingerprint: 'SHA256:9cRz…kT40',
+    power: 'intermittent', status: 'pending', statusSince: iso(now() - 25 * MIN), lastSeen: iso(now() - 30000), uptimeSeconds: 5400, local: false, checks: 'disabled', fingerprint: 'SHA256:9cRz…kT40',
     cpu: { pct: 8, load1: 0.4, cores: 16, tempC: 48 }, mem: { usedBytes: 9 * GB, totalBytes: 32 * GB, pct: 28 }, swap: { usedBytes: 0, totalBytes: 0, pct: 0 },
     disks: [], net: { rxBps: 0, txBps: 0 }, gpus: [], series: { cpu: [], mem: [] }, alerts: 0,
   },

@@ -72,6 +72,12 @@ type Config struct {
 		// scripts systemd runs as root (install.sh --tasks). Off by default.
 		Enabled bool `yaml:"enabled"`
 	} `yaml:"tasks"`
+	Checks struct {
+		// Enabled lets the hub make monitor checks (HTTP, TCP, ping, DNS) from
+		// this machine: requests of its choice to loopback and to every network
+		// this machine reaches. Off by default.
+		Enabled bool `yaml:"enabled"`
+	} `yaml:"checks"`
 	Interval int `yaml:"interval"` // seconds between reports; default 30
 }
 

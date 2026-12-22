@@ -8,10 +8,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/farravid/farranest/internal/netcheck"
 )
 
 // fakeSeal stands in for the settings' Box: reversible, and visibly not plain.
@@ -63,7 +64,7 @@ func TestHTTPSendsMethodHeadersBodyAndAuth(t *testing.T) {
 		Headers: []HTTPHeader{{Name: "X-Api-Key", Value: key, Secret: true}, {Name: "Accept-Language", Value: "es"}, {Name: "Host", Value: "api.example.com"}},
 		Auth:    "basic", AuthUser: "ops", AuthSecret: pass}
 	cfg.ApplyDefaults()
-	o := c.HTTP(context.Background(), cfg)
+	o := c.Probe(context.Background(), cfg)
 	if o.Outcome != OutcomeOK {
 		t.Fatalf("got %s %q", o.Outcome, o.Message)
 	}
@@ -75,7 +76,7 @@ func TestHTTPSendsMethodHeadersBodyAndAuth(t *testing.T) {
 	}
 
 	cfg.Method, cfg.Body, cfg.Headers, cfg.Auth, cfg.AuthUser, cfg.AuthSecret = "DELETE", "", nil, "bearer", "", tok
-	o = c.HTTP(context.Background(), cfg)
+	o = c.Probe(context.Background(), cfg)
 	if o.Outcome != OutcomeOK || got.method != "DELETE" || got.auth != "Bearer tok-9" || got.body != "" {
 		t.Fatalf("bearer: %s %+v", o.Outcome, got)
 	}
@@ -88,7 +89,7 @@ func TestHTTPSecretThatCantBeOpenedIsUnknown(t *testing.T) {
 	c.Reveal = func(string, string) string { return "" } // FARRANEST_SECRET_KEY changed
 	cfg := Config{Type: "http", Target: srv.URL, Timeout: 5, Auth: "bearer", AuthSecret: "v1:xxx"}
 	cfg.ApplyDefaults()
-	o := c.HTTP(context.Background(), cfg)
+	o := c.Probe(context.Background(), cfg)
 	if o.Outcome != OutcomeInconclusive || !strings.Contains(o.Message, "can't be decrypted") {
 		t.Fatalf("got %s %q", o.Outcome, o.Message)
 	}
@@ -119,13 +120,13 @@ func TestHTTPRedirectDropsSecretHeadersOffSite(t *testing.T) {
 	cfg := Config{Type: "http", Target: first.URL + "/away", Timeout: 5, AllowLoginPage: true,
 		Headers: []HTTPHeader{{Name: "X-Api-Key", Value: key, Secret: true}, {Name: "Accept-Language", Value: "es"}}}
 	cfg.ApplyDefaults()
-	c.HTTP(context.Background(), cfg)
+	c.Probe(context.Background(), cfg)
 	if got.method == "" || got.apiKey != "" || got.lang != "es" {
 		t.Fatalf("other site saw %+v", got)
 	}
 	got = seen{}
 	cfg.Target = first.URL + "/same"
-	c.HTTP(context.Background(), cfg)
+	c.Probe(context.Background(), cfg)
 	if got.apiKey != "k-123" {
 		t.Fatalf("same site lost the header: %+v", got)
 	}
@@ -136,7 +137,7 @@ func TestRequestValidation(t *testing.T) {
 	for name, mod := range map[string]func(*Config){
 		"invalid_method":       func(c *Config) { c.Method = "CONNECT" },
 		"invalid_header":       func(c *Config) { c.Headers = []HTTPHeader{{Name: "Bad Name", Value: "x"}} },
-		"body_too_large":       func(c *Config) { c.Method, c.Body = "POST", strings.Repeat("a", maxBody+1) },
+		"body_too_large":       func(c *Config) { c.Method, c.Body = "POST", strings.Repeat("a", netcheck.MaxBody+1) },
 		"invalid_auth":         func(c *Config) { c.Auth = "basic" },
 		"auth_secret_required": func(c *Config) { c.Auth = "bearer" },
 	} {
@@ -262,7 +263,7 @@ func TestHTTPNoBodyWithGetOrHead(t *testing.T) {
 		}
 		cfg.Body = `{"ping":1}`
 		got = seen{}
-		c.HTTP(context.Background(), cfg)
+		c.Probe(context.Background(), cfg)
 		if got.method == "" || got.body != "" || got.ctype != "" {
 			t.Fatalf("%q: server saw %+v", m, got)
 		}
@@ -288,14 +289,10 @@ func TestHTTPRedirectToOtherSchemeOrPortDropsSecrets(t *testing.T) {
 			Headers: []HTTPHeader{{Name: "X-Api-Key", Value: key, Secret: true}, {Name: "Accept-Language", Value: "es"}}}
 		cfg.ApplyDefaults()
 		got = seen{}
-		c.HTTP(context.Background(), cfg)
+		c.Probe(context.Background(), cfg)
 		if got.method == "" || got.auth != "" || got.apiKey != "" || got.lang != "es" {
 			t.Fatalf("from %s the redirect carried %+v", start, got)
 		}
-	}
-	u := func(s string) *url.URL { p, _ := url.Parse(s); return p }
-	if !sameOrigin(u("https://a.example.com/x"), u("HTTPS://A.example.com:443/y")) || sameOrigin(u("https://a.example.com/"), u("http://a.example.com/")) {
-		t.Fatal("sameOrigin")
 	}
 }
 

@@ -59,6 +59,7 @@ Out of scope: an attacker with root on the host, a compromised OIDC provider or 
 - ntfy approval buttons approve without a login. Use a private topic with a token.
 - Anyone in the `farranest-agent` group on the hub's host can present itself as "this host" over the local socket. Keep the group empty.
 - `--tasks` lets Farranest run scripts as root on that machine. Enable it only where you want that.
+- `checks.enabled` in a machine's `agent.yml` (`--checks`) lets Farranest send HTTP, TCP, ping and DNS checks from that machine. Whoever controls Farranest could use it to find out what listens on its loopback and networks, and to send requests to it. It is off by default.
 - The agent records which processes and containers on its machine connect to public internet addresses (address, port, protocol and owner, never content), so you can see what talks to the outside. The hub keeps this for 7 days and sends it nowhere.
 - The native agent has `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH` to see which process listens on each port; the `ptrace` call itself is blocked by a system call filter. Together they let the agent read any file on its machine, so anyone who took over its process could too. The unit hides `/etc/shadow`, SSH keys and home folders only from a read by their usual path. Remove both capabilities from the unit if you prefer to lose that link.
 - `--smart` also gives the agent `CAP_SYS_ADMIN`, `CAP_SYS_RAWIO` and the raw disks. Anyone who took over its process would be practically root on that machine. Enable it only where disk health is worth that.

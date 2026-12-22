@@ -1,6 +1,10 @@
 package agentproto
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/farravid/farranest/internal/netcheck"
+)
 
 // Message is the envelope inside an encrypted frame.
 //
@@ -65,6 +69,10 @@ var Commands = map[string]bool{
 	"restic.check":     true,
 	"restic.restore":   true,
 	"restic.init":      true,
+	// checks.run makes one monitor check (CheckArgs) from this machine (only
+	// with checks.enabled in agent.yml) and returns the verdict
+	// (netcheck.Result), never the response.
+	"checks.run": true,
 }
 
 // Status is the hub's verdict after the handshake.
@@ -95,7 +103,7 @@ type Inventory struct {
 	// Phase 7: the machine's addresses and default gateway (homelab map).
 	Addrs   []Addr `json:"addrs,omitempty"`
 	Gateway string `json:"gateway,omitempty"`
-	// Features the hub can't tell from the version: FeatureTaskTriggers, FeatureResticInit.
+	// Features the hub can't tell from the version: the Feature constants below.
 	Features []string `json:"features,omitempty"`
 }
 
@@ -106,6 +114,23 @@ const FeatureTaskTriggers = "tasks.triggers"
 
 // FeatureResticInit: the agent answers restic.init.
 const FeatureResticInit = "restic.init"
+
+// FeatureChecks: the agent answers checks.run. FeatureChecksOff: it could, but
+// checks.enabled is off in its agent.yml, so the web can tell a machine whose
+// owner has not allowed it from one with an older agent.
+const (
+	FeatureChecks    = "checks.run"
+	FeatureChecksOff = "checks.off"
+)
+
+// CheckArgs is one check for checks.run. Its secrets travel in plain inside
+// the encrypted session.
+type CheckArgs struct {
+	netcheck.Spec
+	// Forbidden are Farranest's own Docker API endpoints (tcp://ip:port, or
+	// as configured when the hub can't resolve one). The agent on the hub's host can reach them, and never connects a check there.
+	Forbidden []string `json:"forbidden,omitempty"`
+}
 
 // Addr is one address of a network interface (loopback and Docker bridges excluded).
 type Addr struct {

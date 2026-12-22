@@ -596,6 +596,57 @@ monitors:
 	}
 }
 
+func TestCheckFrom(t *testing.T) {
+	fx := start(t, t.TempDir(), fileWith(t, `version: 1
+monitors:
+  far: {name: Far, type: http, target: "http://127.0.0.1:8080", checkFrom: atlas}
+  near: {name: Near, type: tcp, target: "127.0.0.1:22", checkFrom: hub}
+`))
+	fx.ok()
+	hub := int64(0)
+	for _, m := range fx.Machines() {
+		if m.Local {
+			hub = m.ID
+		}
+	}
+	if far, near := fx.view("far"), fx.view("near"); far.CheckFrom != 7 || near.CheckFrom != hub || hub == 0 {
+		t.Errorf("%d %d (hub %d)", far.CheckFrom, near.CheckFrom, hub)
+	}
+
+	bad := start(t, t.TempDir(), fileWith(t, `version: 1
+monitors:
+  far:
+    type: http
+    target: "http://127.0.0.1:8080"
+    name: Far
+    checkFrom: nowhere
+`))
+	ps := bad.Status().Problems
+	if len(ps) != 1 || ps[0].Line != 7 || !strings.Contains(ps[0].Message, "nowhere") {
+		t.Errorf("%+v", ps)
+	}
+	if _, ps := Parse([]byte("version: 1\nmonitors:\n  a: {name: A, type: tls, target: x, checkFrom: atlas}\n"), lookupIn(nil)); len(ps) != 1 {
+		t.Errorf("a certificate can't be checked from a machine: %+v", ps)
+	}
+}
+
+// Exported without its machine, a monitor must not come back checked from the hub.
+func TestExportCheckFromLostMachine(t *testing.T) {
+	fx := start(t, t.TempDir(), "")
+	fx.Engine.Create(context.Background(), uptime.Config{Name: "Far", Type: "tcp", Target: "127.0.0.1:22", CheckFrom: 99, Paused: true})
+	out, err := Export(fx.Engine.Views(), fx.Machines())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, ps := Parse(out, lookupIn(nil))
+	if len(ps) > 0 {
+		t.Fatalf("%v\n%s", ps, out)
+	}
+	if _, ps := fx.resolve(f); len(ps) != 1 {
+		t.Errorf("%v\n%s", ps, out)
+	}
+}
+
 // The exported file adopts what it was exported from and changes nothing.
 func TestExportRoundTrip(t *testing.T) {
 	ctx := context.Background()
@@ -606,6 +657,7 @@ func TestExportRoundTrip(t *testing.T) {
 		Auth: "basic", AuthUser: "u", AuthSecret: "hunter2-c", ParentIDs: []int64{router.ID}, DegradedCodes: []int{}, Interval: 300, Keyword: "123"})
 	fx.Engine.Create(ctx, uptime.Config{Name: "Router", Type: "push", Grace: 60, Notify: true})
 	fx.Engine.Create(ctx, uptime.Config{Name: "App", Type: "docker", Target: "app", MachineID: 7, Paused: true, Notify: true})
+	fx.Engine.Create(ctx, uptime.Config{Name: "Loopback", Type: "tcp", Target: "127.0.0.1:22", CheckFrom: 7, Notify: true})
 	fx.Engine.Create(ctx, uptime.Config{Name: "example.org", Type: "domain", Target: "example.org", Notify: true})
 	fx.Engine.Create(ctx, uptime.Config{Name: "mx", Type: "dns", Target: "example.org", DNSRecordType: "MX", Notify: true})
 	fx.Engine.Create(ctx, uptime.Config{Name: "Disk", Type: "machine", Target: "x", MachineID: 7, Notify: true})
