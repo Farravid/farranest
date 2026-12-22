@@ -289,10 +289,13 @@ without an account, so its port is treated as reachable by anyone
   `curl … | sudo sh` (anyone on the path could serve their own script, which runs
   as root): it shows a warning and a command that runs an `install.sh` fetched by
   another route. The command also carries the **SHA-256 of the agent** the hub
-  ships, and `install.sh` installs no other: a binary changed later in the
-  release (with its `checksums.txt`), on the hub or on the way does not run. It
-  does not protect from a hub that is already someone else's when it makes the
-  command, because the command and the script come from it. The **token is an argument** of the
+  ships, and `install.sh` installs no other. That protects from a release changed
+  later (with its `checksums.txt`), from a corrupt download and, when the script came
+  by another route, from a binary swapped on an `http://` network. It does **not**
+  protect from a compromised hub, nor from a proxy that terminates its TLS:
+  `install.sh` is downloaded from the hub when the command runs, so either can serve
+  one that ignores the hash. `install.sh --local` and the Docker Compose tab carry no
+  hash. The **token is an argument** of the
   command: while the script runs, any user of that machine can read it in the
   process list, and it stays in the shell history. Accepted: it works once and
   expires in 24 h; whoever used it first would add a machine you would see, and

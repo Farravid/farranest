@@ -52,6 +52,14 @@ docker buildx imagetools inspect ghcr.io/farravid/farranest:X
 docker buildx imagetools inspect ghcr.io/farravid/farranest:latest   # same digest as :X
 ```
 
+If a job failed, use **Re-run failed jobs**, never *Re-run all jobs*: on a second run release-please no longer reports a release created, so `agent` and `images` would be skipped. `images` waits for `agent`, because the hub image carries the binaries attached to the release.
+
+Check also that the enrollment command names those binaries: on a hub running X, the two hashes after `--sha256` in *Add machine* must be the ones in the release's `checksums.txt`:
+
+```sh
+gh release download vX --pattern checksums.txt --output -
+```
+
 The docs site deploys from `main` (`docs.yml`) when the merge changed `website/`; check that run too with `gh run list --workflow docs.yml --branch main --limit 1`.
 
 ## 5. Bring the release back into dev

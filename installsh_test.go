@@ -52,7 +52,8 @@ func TestInstallScriptSuggestsWhatWorks(t *testing.T) {
 // With --sha256 only that binary is installed, wherever it comes from: a
 // changed release also brings a changed checksums.txt.
 func TestInstallScriptRefusesAnotherBinary(t *testing.T) {
-	if _, err := exec.LookPath("sha256sum"); err != nil {
+	sha256sum, err := exec.LookPath("sha256sum")
+	if err != nil {
 		t.Skip("no sha256sum")
 	}
 	bin := t.TempDir()
@@ -61,7 +62,9 @@ func TestInstallScriptRefusesAnotherBinary(t *testing.T) {
 		"id":        "echo 0",
 		"uname":     "echo x86_64",
 		"systemctl": "exit 0",
-		"install":   "echo INSTALLED; exit 1",
+		"install":   `echo "INSTALLED $(cat "$3")"; exit 1`,
+		// Whoever owns the file given to --binary changes it after the check.
+		"sha256sum": sha256sum + ` "$@"; rc=$?; [ -z "${SWAP:-}" ] || printf swapped > "$SWAP"; exit $rc`,
 		"curl": `while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done
 case "$url" in
   *checksums.txt) printf '%s  farranest-agent-linux-amd64\n' "$(printf %s "$SERVED" | sha256sum | cut -d' ' -f1)" > "$out" ;;
@@ -73,10 +76,11 @@ esac`,
 		}
 	}
 	local := filepath.Join(t.TempDir(), "agent")
+	var env []string
 	run := func(served string, args ...string) string {
 		os.WriteFile(local, []byte(served), 0o755)
 		cmd := exec.Command("sh", append([]string{"deploy/agent/install.sh", "--hub", "https://farranest.example.com", "--hub-key", "ed25519:x"}, args...)...)
-		cmd.Env = append(os.Environ(), "SERVED="+served, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		cmd.Env = append(append(os.Environ(), env...), "SERVED="+served, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		out, _ := cmd.CombinedOutput()
 		return string(out)
 	}
@@ -95,6 +99,16 @@ esac`,
 		if out := run("good", from...); !strings.Contains(out, "INSTALLED") {
 			t.Errorf("%v without --sha256:\n%s", from, out)
 		}
+		if out := run("good", append(from, "--sha256", "")...); strings.Contains(out, "INSTALLED") {
+			t.Errorf("%v: installed with an empty --sha256:\n%s", from, out)
+		}
+	}
+	if out := run("evil", "--binary", local, "--sha256", good); !strings.Contains(out, local+" is not the agent") || strings.Contains(out, "downloaded") {
+		t.Errorf("--binary: the message does not name the file:\n%s", out)
+	}
+	env = []string{"SWAP=" + local}
+	if out := run("good", "--binary", local, "--sha256", good); !strings.Contains(out, "INSTALLED good") {
+		t.Errorf("--binary: the file changed after the check was installed:\n%s", out)
 	}
 }
 

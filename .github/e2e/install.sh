@@ -52,11 +52,17 @@ pins=$(printf "%s\n" "$enroll" | jq -r .commands.linux | grep -o -- '--from-hub 
 
 # A binary changed after the command was made is not installed.
 altered=$(mktemp)
+refusal=$(mktemp)
 curl -fsS "$API/agent/download/linux-$(dpkg --print-architecture)" -o "$altered"
 printf x >> "$altered"
 if curl -fsS "$API/agent/install.sh" |
-  sudo sh -s -- --hub "$HUB" --hub-key "$hubkey" --name e2e --binary "$altered" --sha256 "${pins##* }"; then
+  sudo sh -s -- --hub "$HUB" --hub-key "$hubkey" --name e2e --binary "$altered" --sha256 "${pins##* }" 2>"$refusal"; then
   echo "install.sh installed an altered agent" >&2
+  exit 1
+fi
+cat "$refusal"
+if ! grep -q "nothing was installed" "$refusal"; then
+  echo "install.sh failed, but not because of the altered agent" >&2
   exit 1
 fi
 if [ -e /usr/local/bin/farranest-agent ]; then

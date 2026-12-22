@@ -45,3 +45,5 @@ changelog:
 
 release:
   mode: keep-existing
+  # An upload cut halfway would answer 422 when the job is run again.
+  replace_existing_artifacts: true

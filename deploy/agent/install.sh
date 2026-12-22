@@ -44,7 +44,9 @@ while [ $# -gt 0 ]; do
     --name) NAME=$2; shift 2 ;;
     --binary) BINARY=$2; shift 2 ;;
     --version) VERSION=$2; shift 2 ;;
-    --sha256) SHA256=$2; shift 2 ;;
+    --sha256)
+      [ -n "$2" ] || { echo "--sha256 is empty: copy the whole command again" >&2; exit 2; }
+      SHA256=$2; shift 2 ;;
     --from-hub) FROM_HUB=1; shift ;;
     --local) LOCAL=1; shift ;;
     --smart) SMART=1; shift ;;
@@ -65,7 +67,11 @@ command -v systemctl >/dev/null || fail "this script needs systemd"
 [ "$TASKS" -eq 0 ] || [ -d /etc/polkit-1/rules.d ] || fail "--tasks needs polkit: install polkitd (apt install polkitd) and run again"
 case "$HUB" in
   ""|https://*) ;;
-  http://*) echo "farranest-agent: WARNING: --hub without https://, the binary arrives unencrypted and anyone on the network could change it. Use it only for tests." >&2 ;;
+  http://*) if [ -n "$SHA256" ]; then
+      echo "farranest-agent: WARNING: --hub without https://. --sha256 protects the binary only if this script and the command reached you by a trusted route, not over http://." >&2
+    else
+      echo "farranest-agent: WARNING: --hub without https://, the binary arrives unencrypted and anyone on the network could change it. Use it only for tests." >&2
+    fi ;;
   *) fail "--hub must start with https://" ;;
 esac
 
@@ -78,13 +84,19 @@ esac
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 FILE="farranest-agent-linux-$ARCH"
-if [ -z "$BINARY" ] && [ "$FROM_HUB" -eq 1 ]; then
+WHAT="the agent downloaded"
+if [ -n "$BINARY" ]; then
+  # A copy only root can write: what is checked is what is installed.
+  WHAT=$BINARY
+  cp -- "$BINARY" "$TMP/$FILE" || fail "could not read $BINARY"
+  BINARY="$TMP/$FILE"
+elif [ "$FROM_HUB" -eq 1 ]; then
   [ -n "$HUB" ] || fail "--from-hub needs --hub"
   URL="${HUB%/}/api/v1/agent/download/linux-$ARCH"
   echo "Downloading $URL"
   curl -fsSL "$URL" -o "$TMP/$FILE" || fail "could not download the binary; download it by hand and use --binary"
   BINARY="$TMP/$FILE"
-elif [ -z "$BINARY" ]; then
+else
   case "$VERSION" in
     latest) BASE="https://github.com/$REPO/releases/latest/download" ;;
     v*) BASE="https://github.com/$REPO/releases/download/$VERSION" ;;
@@ -107,7 +119,9 @@ fi
 if [ -n "$SHA256" ]; then
   WANT=$(printf '%s\n' "$SHA256" | tr , '\n' | sed -n "s/^$ARCH://p")
   [ -n "$WANT" ] || fail "--sha256 has no hash for $ARCH"
-  [ "$(sha256sum < "$BINARY" | cut -d' ' -f1)" = "$WANT" ] || fail "the agent downloaded is not the one this command was made for; nothing was installed. If Farranest was updated since, copy a new command from Machines → Add machine"
+  [ "$(sha256sum < "$BINARY" | cut -d' ' -f1)" = "$WANT" ] || fail "$WHAT is not the agent this command was made for; nothing was installed.
+If Farranest was updated after you copied the command, copy a new one from Machines → Add machine.
+If it was not, the file may have been tampered with: do not install it, and report it (https://github.com/$REPO/security)."
 fi
 install -m 0755 "$BINARY" /usr/local/bin/farranest-agent
 
