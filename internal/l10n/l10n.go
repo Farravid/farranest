@@ -164,6 +164,17 @@ func letters(s string) int {
 	return n
 }
 
+// litLetters counts the letters of a format outside its arguments.
+func litLetters(s side) int {
+	n := 0
+	for _, ch := range s.chunks {
+		if ch.arg < 0 {
+			n += letters(ch.lit)
+		}
+	}
+	return n
+}
+
 // enumLike: a single lowercase word, like the status values the web
 // compares ("down", "merged"); translating those would break it.
 func enumLike(s string) bool {
@@ -232,12 +243,10 @@ func NewCatalog(es map[string]string) (*Catalog, error) {
 		}
 		e.numArgs = len(argSets[0])
 		e.quoted = quotedArgs(e.sides)
-		for _, ch := range e.sides[0].chunks {
-			if ch.arg < 0 {
-				e.litLen += letters(ch.lit)
-			}
-		}
-		if e.litLen < 4 {
+		e.litLen = litLetters(e.sides[0])
+		// The Spanish side is matched too, for rows written in Spanish: "%s en %s"
+		// would match almost any sentence of an AI model.
+		if e.litLen < 4 || (e.numArgs > 0 && litLetters(e.sides[1]) < 3) {
 			return nil, fmt.Errorf("%q has too little literal text: it would match anything", en)
 		}
 		if e.numArgs == 0 {
@@ -277,6 +286,18 @@ func (c *Catalog) Translate(lang, s string) string {
 	c.cache[key] = out
 	c.mu.Unlock()
 	return out
+}
+
+// whole translates s only when it is a message without arguments.
+func (c *Catalog) whole(lang, s string) string {
+	e, ok := c.exact[s]
+	if !ok || !Supported(lang) {
+		return s
+	}
+	if lang == ES {
+		return e.sides[1].exact
+	}
+	return e.sides[0].exact
 }
 
 func (c *Catalog) translate(lang, s string, depth int) string {

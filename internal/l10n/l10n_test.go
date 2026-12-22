@@ -71,6 +71,7 @@ func TestTranslate(t *testing.T) {
 func TestNewCatalogRejectsBadEntries(t *testing.T) {
 	for _, m := range []map[string]string{
 		{"%s: %s": "%s: %s"},             // no literal text: would match anything
+		{"%s running on %s": "%s en %s"}, // the same, in Spanish
 		{"down": "caído"},                // a lowercase word looks like an enum value
 		{"Up %s": "Arriba %s %s"},        // argument count differs
 		{"Moved %s to %s": "%[3]s a %s"}, // index out of range
@@ -243,6 +244,56 @@ func TestDefaultCatalog(t *testing.T) {
 	Default()
 }
 
+// What an AI model wrote is not a catalog message, in any language: the reader
+// gets its words. The texts of the hub in the same places are translated.
+func TestMiddlewareLeavesAITextAlone(t *testing.T) {
+	const es, en = "El contenedor db no arranca: depende de la copia, que falló en la máquina atlas", "The db container does not start: it depends on the backup, which failed: disk full"
+	for lang, text := range map[string]string{EN: es, ES: en} {
+		h := Default().Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			writeTestJSON(w, map[string]any{
+				"run":       map[string]any{"by": "ai", "model": "m", "summary": text, "error": "Answered"},
+				"assessed":  map[string]any{"by": "ai", "summary": text, "breaking": []string{text}, "migrations": []string{text}},
+				"diagnosis": map[string]any{"model": "m", "summary": text},
+				"reused":    map[string]any{"model": "reused", "summary": "Same as at 15:04: " + text},
+				"rules":     map[string]any{"by": "rules", "summary": "Answered"},
+				// The demo's AI says catalog messages.
+				"demo": map[string]any{"by": "ai", "summary": "Answered", "breaking": []string{"Answered"}},
+			})
+		}))
+		r := httptest.NewRequest("GET", "/", nil)
+		r.AddCookie(&http.Cookie{Name: CookieName, Value: lang})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var out map[string]map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []string{"run", "assessed", "diagnosis"} {
+			if got := out[k]["summary"]; got != text {
+				t.Errorf("%s, %s: %v", lang, k, got)
+			}
+		}
+		for _, k := range []string{"breaking", "migrations"} {
+			if got := out["assessed"][k].([]any)[0]; got != text {
+				t.Errorf("%s, %s: %v", lang, k, got)
+			}
+		}
+		same, answered := "Same as at 15:04: "+text, "Answered"
+		if lang == ES {
+			same, answered = "igual que a las 15:04: "+text, "Respondió"
+		}
+		if got := out["reused"]["summary"]; got != same {
+			t.Errorf("%s, reused: %v", lang, got)
+		}
+		if d := out["demo"]; d["summary"] != answered || d["breaking"].([]any)[0] != answered {
+			t.Errorf("%s, demo: %v", lang, d)
+		}
+		if out["rules"]["summary"] != answered || out["run"]["error"] != answered {
+			t.Errorf("%s: the hub's own texts: %v, %v", lang, out["rules"]["summary"], out["run"]["error"])
+		}
+	}
+}
+
 func TestMonitorNames(t *testing.T) {
 	for in, want := range map[string]string{
 		"atlas · disk /srv > 90 %":                "atlas · disco /srv > 90 %",
@@ -276,6 +327,9 @@ func TestAIDestinations(t *testing.T) {
 	for in, want := range map[string]string{
 		`AI: connection “Local” (the default one)`: "IA: conexión «Local» (la predeterminada)",
 		`AI: connection “Cloud”`:                   "IA: conexión «Cloud»",
+		// The AI that Farranest found (cmd/farranest/chat.go).
+		"Ollama running on atlas":                "Ollama que corre en atlas",
+		"Use Ollama running on atlas as the AI?": "¿Usar Ollama que corre en atlas como IA?",
 	} {
 		if got := Translate(ES, in); got != want {
 			t.Errorf("Translate(es, %q) = %q, want %q", in, got, want)
