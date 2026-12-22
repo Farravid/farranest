@@ -48,7 +48,7 @@ import {
   type Settings as SettingsT,
   type User,
 } from '../api/types'
-import { useFeedback } from '../components/feedback'
+import { useCopy, useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, Forbidden, PageHeader, Segmented, Skeleton, Switch } from '../components/ui'
 import { useI18n, type Key, type Lang, type T } from '../i18n'
 import { actorName } from '../lib/actor'
@@ -179,11 +179,6 @@ function useSettingsSection<K extends keyof SettingsT>(key: K) {
   }
   const dirty = !!q.data && draft !== null && !same(draft, q.data[key])
   return { q, draft, setDraft, save, busy, dirty }
-}
-
-const copyText = async (text: string, toast: ReturnType<typeof useFeedback>['toast'], t: T) => {
-  await navigator.clipboard?.writeText(text)
-  toast({ text: t('action.copied') })
 }
 
 /* ---------- Personal › Appearance ---------- */
@@ -1130,7 +1125,7 @@ docker compose start farranest`
 
 function BackupSection() {
   const { t, fmt } = useI18n()
-  const { toast } = useFeedback()
+  const copy = useCopy()
   const s = useSettingsSection('selfBackup')
   const st = useQuery<SelfBackupStatus>('/system/backup/status')
   const head = <SectionHead title={t('settings.backup')} intro={t('backup.intro')} />
@@ -1160,7 +1155,7 @@ function BackupSection() {
       <Block title={t('backup.restore')} hint={t('backup.restoreHint')}>
         <div className="set-block__body stack" style={{ gap: 'var(--s-2)' }}>
           <pre className="code-block">{RESTORE_STEPS}</pre>
-          <button type="button" className="btn btn--sm" style={{ alignSelf: 'flex-start' }} onClick={() => copyText(RESTORE_STEPS, toast, t)}>
+          <button type="button" className="btn btn--sm" style={{ alignSelf: 'flex-start' }} onClick={() => copy(RESTORE_STEPS)}>
             <Copy /> {t('action.copy')}
           </button>
           <p className="set-note">{t('backup.restoreChecks')}</p>
@@ -1220,7 +1215,7 @@ function Access() {
 
 function SignInMethods({ s, publicUrl }: { s: ReturnType<typeof useSettingsSection<'auth'>>; publicUrl: string }) {
   const { t } = useI18n()
-  const { toast } = useFeedback()
+  const copy = useCopy()
   const a = s.draft!
   const proxyUnsafe = a.proxy.enabled && !a.proxy.trustedIp.trim()
   const saved = s.q.data?.auth.proxy
@@ -1250,7 +1245,7 @@ function SignInMethods({ s, publicUrl }: { s: ReturnType<typeof useSettingsSecti
               {callback ? (
                 <span className="set-copy">
                   <code>{callback}</code>
-                  <button type="button" className="icon-btn" aria-label={t('action.copy')} onClick={() => copyText(callback, toast, t)}>
+                  <button type="button" className="icon-btn" aria-label={t('action.copy')} onClick={() => copy(callback)}>
                     <Copy />
                   </button>
                 </span>
@@ -1757,6 +1752,7 @@ type NewKey = { key: ApiKey; token: string }
 function ApiKeys() {
   const { t, fmt } = useI18n()
   const { confirm, toast } = useFeedback()
+  const copy = useCopy()
   const q = useQuery<ApiKey[]>('/apikeys')
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
@@ -1840,7 +1836,7 @@ function ApiKeys() {
           <div className="set-block__body stack" style={{ gap: 'var(--s-4)' }}>
             <span className="set-copy">
               <code>{fresh.token}</code>
-              <button type="button" className="btn btn--sm" onClick={() => copyText(fresh.token, toast, t)}>
+              <button type="button" className="btn btn--sm" onClick={() => copy(fresh.token)}>
                 <Copy /> {t('action.copy')}
               </button>
             </span>

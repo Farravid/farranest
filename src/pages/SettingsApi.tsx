@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { api, ApiError } from '../api/client'
 import { setQueryData, useQuery } from '../api/store'
 import type { Settings } from '../api/types'
-import { useFeedback } from '../components/feedback'
+import { useCopy, useFeedback } from '../components/feedback'
 import { Segmented, Skeleton, Switch } from '../components/ui'
 import { useI18n } from '../i18n'
 import { Link } from '../lib/router'
@@ -50,7 +50,7 @@ export function mcpSnippet(client: Client, base: string, token = 'farranest_…'
 
 export function McpSnippets({ token }: { token?: string }) {
   const { t } = useI18n()
-  const { toast } = useFeedback()
+  const copy = useCopy()
   const [client, setClient] = useState<Client>('generic')
   const text = mcpSnippet(client, useBase(), token)
   return (
@@ -69,10 +69,7 @@ export function McpSnippets({ token }: { token?: string }) {
       <button
         className="btn btn--sm"
         style={{ alignSelf: 'flex-start' }}
-        onClick={async () => {
-          await navigator.clipboard?.writeText(text)
-          toast({ text: t('action.copied') })
-        }}
+        onClick={() => copy(text)}
       >
         <Copy /> {t('action.copy')}
       </button>
@@ -87,6 +84,7 @@ const PROM_DOCS = 'https://farravid.github.io/farranest/prometheus/'
 function PrometheusBlock({ base }: { base: string }) {
   const { t } = useI18n()
   const { toast } = useFeedback()
+  const copy = useCopy()
   const { isAdmin } = useSession()
   const q = useQuery<Settings>('/settings')
   const [busy, setBusy] = useState(false)
@@ -116,10 +114,7 @@ function PrometheusBlock({ base }: { base: string }) {
           <span className="set-links">
             <button
               className="btn btn--sm"
-              onClick={async () => {
-                await navigator.clipboard?.writeText(snippet)
-                toast({ text: t('action.copied') })
-              }}
+              onClick={() => copy(snippet)}
             >
               <Copy /> {t('action.copy')}
             </button>{' '}
@@ -136,13 +131,9 @@ function PrometheusBlock({ base }: { base: string }) {
 /** Settings › Developers › API & MCP: the two addresses an integration needs and where to read more. */
 export function ApiAndMcp() {
   const { t } = useI18n()
-  const { toast } = useFeedback()
   const { isAdmin } = useSession()
   const base = useBase()
-  const copy = async (text: string) => {
-    await navigator.clipboard?.writeText(text)
-    toast({ text: t('action.copied') })
-  }
+  const copy = useCopy()
   const rows: { label: string; hint: string; url: string; open?: boolean }[] = [
     { label: t('mcp.url'), hint: t('set.mcpUrlHint'), url: mcpUrl(base) },
     { label: t('set.openapiUrl'), hint: t('set.openapiUrlHint'), url: specUrl(base), open: true },

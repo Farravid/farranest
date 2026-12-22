@@ -46,7 +46,7 @@ A plan runs restic on a machine's schedule. Create one with **New backup** on *A
 
 ## Create a repository
 
-*Automation → Backups* → **Add repository** → **Create a new one** runs `restic init` on the machine. It needs restic 0.17 or newer there and the agent's `--tasks` option.
+*Automation → Backups* → **Add repository** → **Create a new one** runs `restic init` on the machine. It needs the agent's `--tasks` option and restic 0.17 or newer in `/usr/bin/restic`. Debian 12, Ubuntu 22.04 and Ubuntu 24.04 package an older one, and Farranest does not use a newer restic in `/usr/local/bin`: replace `/usr/bin/restic` with the [official binary](https://restic.readthedocs.io/en/stable/020_installation.html#official-binaries).
 
 First create the file with the repository's password on that machine. The form shows the command: it generates a random password, prints it, and does not overwrite a file that already exists. Farranest only receives the path of the file.
 
@@ -56,7 +56,11 @@ Keep a copy of the password outside the machine, for example in your password ma
 
 Farranest creates the repository only when restic says there is none in that place. If there is one, it changes nothing and tells you to add it as an existing repository. If restic cannot tell, because the network fails or the password file is missing, it creates nothing and shows the error.
 
-For a repository on an external disk or a network share, check that it is mounted first. Otherwise restic creates the repository in the empty folder where the disk should be.
+For a repository on an external disk or a network share, check that it is mounted first. Otherwise restic creates the repository in the empty folder where the disk should be. Farranest refuses to create one where it already has a repository on that machine, or at the same SFTP address from any machine.
+
+Do not create the same SFTP repository from two machines at the same time. Farranest runs one creation at a time on each machine, but does not coordinate them between machines.
+
+If a creation is cut short, the next attempt says that the folder has the keys of a repository but no readable config. Look in its `snapshots` and `data` folders before deleting anything: files there mean that it holds backups.
 
 ## Existing restic repositories
 

@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowLeft, Copy, Database, Folder, FileText, RefreshCw, 
 import { act, api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Machine, Repo, RepoOp, ResticNode, ResticSnapshot } from '../api/types'
-import { useFeedback } from '../components/feedback'
+import { useCopy, useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type T } from '../i18n'
 import { Link, navigate } from '../lib/router'
@@ -405,6 +405,7 @@ export function passwordCommand(file: string): string | null {
 export function RepoNewPage() {
   const { t } = useI18n()
   const { toast } = useFeedback()
+  const copy = useCopy()
   const machines = useQuery<Machine[]>('/machines')
   const linux = useMemo(() => (machines.data ?? []).filter((m) => m.os === 'linux' && m.status !== 'pending'), [machines.data])
   const [f, setF] = useState({ machineId: 0, name: '', url: '', passwordFile: '/root/.restic/pass', lock: '', options: '' })
@@ -454,7 +455,7 @@ export function RepoNewPage() {
         <div className="form-grid">
           <Field label={t('tk.machine')}>
             {(fid) => (
-              <select id={fid} className="select" value={mid} onChange={(e) => setF({ ...f, machineId: Number(e.target.value) })}>
+              <select id={fid} className="select" value={mid} onChange={(e) => (setF({ ...f, machineId: Number(e.target.value) }), setSaved(false))}>
                 {linux.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -468,7 +469,7 @@ export function RepoNewPage() {
             {(fid, d) => <input id={fid} aria-describedby={d} className="input mono" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value.trim() })} placeholder="rclone:cloud:backups/host" required />}
           </Field>
           <Field label={t('rp.f.pass')} hint={t('rp.f.passHint')}>
-            {(fid, d) => <input id={fid} aria-describedby={d} className="input mono" value={f.passwordFile} onChange={(e) => setF({ ...f, passwordFile: e.target.value.trim() })} required />}
+            {(fid, d) => <input id={fid} aria-describedby={d} className="input mono" value={f.passwordFile} onChange={(e) => (setF({ ...f, passwordFile: e.target.value.trim() }), setSaved(false))} required />}
           </Field>
           <Field label={t('rp.f.lock')} hint={t('rp.f.lockHint')}>
             {(fid, d) => <input id={fid} aria-describedby={d} className="input mono" value={f.lock} placeholder="/run/lock/restic-cloud.lock" onChange={(e) => setF({ ...f, lock: e.target.value.trim() })} />}
@@ -492,10 +493,7 @@ export function RepoNewPage() {
                       <button
                         type="button"
                         className="btn btn--sm"
-                        onClick={async () => {
-                          await navigator.clipboard?.writeText(keyCmd)
-                          toast({ text: t('action.copied') })
-                        }}
+                        onClick={() => copy(keyCmd)}
                       >
                         <Copy /> {t('action.copy')}
                       </button>

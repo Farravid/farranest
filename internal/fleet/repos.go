@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -176,8 +177,16 @@ func (f *Fleet) InitRepo(ctx context.Context, in InitRepoInput, actor string) (R
 	if !in.Saved {
 		return Repo{}, ErrTaskInvalid{"Confirm that the password is saved outside this machine: without it nobody can recover the backups"}
 	}
+	if err := f.repoKnown(ctx, in.MachineID, in.URL); err != nil {
+		return Repo{}, err
+	}
 	if name, ok := f.hasFeature(in.MachineID, agentproto.FeatureResticInit); !ok {
 		return Repo{}, ErrTaskInvalid{fmt.Sprintf("The agent of %s cannot create repositories (it is older, or has not connected since Farranest started): update it with install.sh and try again", name)}
+	}
+	// Checked here so that a lost connection below always means that the
+	// command may have reached the machine.
+	if _, err := f.peer(in.MachineID); err != nil {
+		return Repo{}, ErrNotConnected
 	}
 	// A browser that leaves must not stop it halfway or lose the result.
 	ctx = context.WithoutCancel(ctx)
@@ -186,12 +195,23 @@ func (f *Fleet) InitRepo(ctx context.Context, in InitRepoInput, actor string) (R
 	var res agentproto.ResticInit
 	err := f.callRestic(c, in.MachineID, "restic.init", agentproto.ResticArgs{Repo: agentproto.ResticRepo{
 		URL: in.URL, PasswordFile: in.PasswordFile, Options: in.Options, Lock: in.Lock}}, &res)
-	if err != nil {
-		f.Audit.Record(ctx, actor, "repo.init", fmt.Sprintf("machine:%d", in.MachineID), fmt.Sprintf("Could not create the repository %s", in.URL), nil)
+	audit := func(text string) {
+		f.Audit.Record(ctx, actor, "repo.init", fmt.Sprintf("machine:%d", in.MachineID), text, nil)
+	}
+	var refused *RemoteError
+	if errors.As(err, &refused) {
+		audit(fmt.Sprintf("Could not create the repository %s", in.URL))
 		return Repo{}, err
+	}
+	if err != nil {
+		audit(fmt.Sprintf("Tried to create the repository %s, but the machine did not answer: it may have been created", in.URL))
+		return Repo{}, fmt.Errorf("The machine stopped answering while it created %s, so the repository may have been created. When the machine is connected, try adding it as an existing repository", in.URL)
 	}
 	switch res.State {
 	case agentproto.ResticCreated:
+	case agentproto.ResticUnopened:
+		audit(fmt.Sprintf("Created the repository %s with restic init, but it could not be opened afterwards", in.URL))
+		return Repo{}, fmt.Errorf("The repository %s was created, but it could not be opened afterwards. Add it as an existing repository: %s", in.URL, res.Detail)
 	case agentproto.ResticExists:
 		return Repo{}, ErrRepoThere{fmt.Sprintf("There is already a restic repository in %s and it opens with this password. Nothing was changed: add it as an existing repository", in.URL)}
 	case agentproto.ResticWrongKey:
@@ -199,8 +219,34 @@ func (f *Fleet) InitRepo(ctx context.Context, in InitRepoInput, actor string) (R
 	default:
 		return Repo{}, fmt.Errorf("unknown answer to restic.init: %q", res.State)
 	}
-	f.Audit.Record(ctx, actor, "repo.init", fmt.Sprintf("machine:%d", in.MachineID), fmt.Sprintf("Created the repository %s with restic init", in.URL), nil)
-	return f.CreateRepo(ctx, in.RepoInput, actor)
+	audit(fmt.Sprintf("Created the repository %s with restic init", in.URL))
+	r, err := f.CreateRepo(ctx, in.RepoInput, actor)
+	if err != nil {
+		return Repo{}, fmt.Errorf("The repository %s was created, but Farranest could not add it. Add it as an existing repository: %s", in.URL, err)
+	}
+	return r, nil
+}
+
+// repoKnown refuses to create a repository where Farranest already has one:
+// with its disk unmounted, restic finds an empty folder there. An SFTP URL is
+// the same place from any machine; a path or an rclone remote is not.
+func (f *Fleet) repoKnown(ctx context.Context, machine int64, url string) error {
+	rows, err := f.DB.QueryContext(ctx, `SELECT machine_id,name,url FROM backup_repos`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var mid int64
+		var name, known string
+		if err := rows.Scan(&mid, &name, &known); err != nil {
+			return err
+		}
+		if path.Clean(known) == path.Clean(url) && (mid == machine || strings.HasPrefix(url, "sftp:")) {
+			return ErrRepoThere{fmt.Sprintf("%s is already in Farranest, as the repository “%s”. Nothing was created. If it does not open, check that its disk is mounted", url, name)}
+		}
+	}
+	return rows.Err()
 }
 
 func (f *Fleet) DeleteRepo(ctx context.Context, id int64, actor string) error {

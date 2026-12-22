@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -189,5 +190,22 @@ func TestRetryResetsAfterAcceptedSession(t *testing.T) {
 	}
 	if wait, next := retry(b, false, pendingErr{}); wait != time.Minute || next != b {
 		t.Fatalf("pending: wait %v, next %v", wait, next)
+	}
+}
+
+// The hub offers to create repositories only to agents that announce it.
+func TestResticInitCommand(t *testing.T) {
+	a, _ := testAgent(t)
+	a.Sys = NewSystem()
+	if slices.Contains(a.inventory().Features, agentproto.FeatureResticInit) {
+		t.Fatal("announced without restic")
+	}
+	a.Restic = &Restic{Cfg: a.Cfg, Dir: t.TempDir(), Run: func(context.Context, resticRun) (bool, error) { return true, nil }}
+	if !slices.Contains(a.inventory().Features, agentproto.FeatureResticInit) {
+		t.Fatal("not announced")
+	}
+	r := call(a, "restic.init", agentproto.ResticArgs{Repo: agentproto.ResticRepo{URL: "/srv/repo", PasswordFile: "/root/pw"}})
+	if r.Type != "result" || r.Error != ErrResticOff.Error() {
+		t.Fatalf("restic.init did not reach Init: %+v", r)
 	}
 }

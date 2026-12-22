@@ -4,7 +4,7 @@ import { act, api, ApiError, stream } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Container, Enrollment, Gpu, Incident, Machine, MetricSeries, Power, ProxmoxGuest, ProxmoxView, Range, SmartDisk, SmartView, Status, Threshold, Unit, UpdateItem } from '../api/types'
 import { SeriesChart } from '../components/charts'
-import { useFeedback } from '../components/feedback'
+import { useCopy, useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Rich, Segmented, Skeleton, StatusBadge, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Key, type T } from '../i18n'
 import { plainRich } from '../lib/rich'
@@ -548,7 +548,6 @@ function GuestRow({ g }: { g: ProxmoxGuest }) {
 
 function EnrollDialog({ onClose }: { onClose: () => void }) {
   const { t, fmt } = useI18n()
-  const { toast } = useFeedback()
   const ref = useRef<HTMLDialogElement>(null)
   const [data, setData] = useState<Enrollment | null>(null)
   const [error, setError] = useState(false)
@@ -560,10 +559,7 @@ function EnrollDialog({ onClose }: { onClose: () => void }) {
       .then(setData)
       .catch(() => setError(true))
   }, [])
-  const copy = async (text: string) => {
-    await navigator.clipboard?.writeText(text)
-    toast({ text: t('action.copied') })
-  }
+  const copy = useCopy()
   return (
     <dialog ref={ref} className="dialog dialog--wide" onClose={onClose} aria-labelledby="enroll-title">
       <div className="dialog__body stack">

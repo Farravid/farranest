@@ -7,7 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/godbus/dbus/v5"
 
 	"github.com/farravid/farranest/internal/agentproto"
 )
@@ -17,16 +21,21 @@ type initRepo struct {
 	version string
 	cat     []int // one per call, the last one repeats
 	init    int
+	says    string // what a failed command prints
+	locks   []string
 	subs    []string
 }
 
 func (f *initRepo) run(ctx context.Context, r resticRun) (bool, error) {
 	sub := firstArg(r.Args)
-	f.subs = append(f.subs, sub)
+	f.subs, f.locks = append(f.subs, sub), append(f.locks, r.Lock)
 	exit := 0
 	switch sub {
 	case "version":
 		os.WriteFile(r.Out, []byte(f.version), 0o600)
+		if f.version == "missing" {
+			exit = 203
+		}
 	case "cat":
 		exit = f.cat[0]
 		if len(f.cat) > 1 {
@@ -36,7 +45,7 @@ func (f *initRepo) run(ctx context.Context, r resticRun) (bool, error) {
 		exit = f.init
 	}
 	if exit != 0 {
-		return false, &unitError{Err: errors.New("restic failed: Fatal: boom"), Exit: exit}
+		return false, &unitError{Err: errors.New("restic failed: Fatal: boom" + f.says), Exit: exit}
 	}
 	return true, nil
 }
@@ -56,10 +65,12 @@ func TestResticInitOnlyWhenThereIsNone(t *testing.T) {
 		{"network or permissions", initRepo{version: now, cat: []int{1}}, "", "not certain", false},
 		{"locked", initRepo{version: now, cat: []int{11}}, "", "not certain", false},
 		{"killed", initRepo{version: now, cat: []int{-1}}, "", "not certain", false},
-		{"old restic", initRepo{version: "restic 0.16.4 compiled with go1.21.6 on linux/amd64\n", cat: []int{10, 0}}, "", "too old", false},
+		{"old restic", initRepo{version: "restic 0.16.4 compiled with go1.21.6 on linux/amd64\n", cat: []int{10, 0}}, "", "/usr/bin/restic is restic 0.16, too old", false},
+		{"no restic", initRepo{version: "missing", cat: []int{10, 0}}, "", "/usr/bin/restic is missing", false},
 		{"no version", initRepo{version: "", cat: []int{10, 0}}, "", "did not say its version", false},
-		{"init refuses", initRepo{version: now, cat: []int{10}, init: 1}, "", "boom", true},
-		{"created but does not open", initRepo{version: now, cat: []int{10, 1}}, "", "cannot be opened", true},
+		{"init refuses", initRepo{version: now, cat: []int{10, 0}, init: 1}, "", "boom", true},
+		{"cut short", initRepo{version: now, cat: []int{10, 0}, init: 1, says: ": repository already contains keys"}, "", "do not delete it", true},
+		{"created but does not open", initRepo{version: now, cat: []int{10, 1}}, agentproto.ResticUnopened, "", true},
 	} {
 		cfg := &Config{}
 		cfg.Tasks.Enabled = true
@@ -181,8 +192,8 @@ func TestResticInitReal(t *testing.T) {
 		t.Fatal(err)
 	}
 	before = tree(t, url)
-	if st, err := do(url, pw); err == nil {
-		t.Fatalf("repository without config: %q", st)
+	if st, err := do(url, pw); err == nil || !strings.Contains(err.Error(), "do not delete it") {
+		t.Fatalf("repository without config: %q %v", st, err)
 	}
 	if !same(before, tree(t, url)) {
 		t.Fatal("a repository without config was written over")
@@ -194,6 +205,125 @@ func TestResticInitReal(t *testing.T) {
 		defer os.Chmod(closed, 0o700)
 		if st, err := do(filepath.Join(closed, "repo"), pw); err == nil || !strings.Contains(err.Error(), "not certain") {
 			t.Fatalf("no permission: %q %v", st, err)
+		}
+	}
+}
+
+const testVersion = "restic 0.18.1 compiled with go1.25.1 on linux/amd64\n"
+
+func initArgs(url string) agentproto.ResticArgs {
+	return agentproto.ResticArgs{Repo: agentproto.ResticRepo{URL: url, PasswordFile: "/root/pw", Lock: "/run/lock/restic.lock"}}
+}
+
+// Creating runs restic as root: it needs tasks.enabled and a valid repository.
+func TestResticInitRefusedBeforeRunning(t *testing.T) {
+	f := &initRepo{version: testVersion, cat: []int{10, 0}}
+	cfg := &Config{}
+	rs := &Restic{Cfg: cfg, Dir: t.TempDir(), Run: f.run}
+	if _, err := rs.Init(context.Background(), initArgs("/srv/repo")); !errors.Is(err, ErrResticOff) {
+		t.Errorf("without tasks.enabled: %v", err)
+	}
+	cfg.Tasks.Enabled = true
+	if _, err := rs.Init(context.Background(), initArgs("s3:bucket")); err == nil {
+		t.Error("an unsupported repository was accepted")
+	}
+	if len(f.subs) != 0 {
+		t.Fatalf("restic ran: %v", f.subs)
+	}
+}
+
+// Only what opens the repository waits for its lock.
+func TestResticInitVersionSkipsLock(t *testing.T) {
+	f := &initRepo{version: testVersion, cat: []int{10, 0}}
+	cfg := &Config{}
+	cfg.Tasks.Enabled = true
+	rs := &Restic{Cfg: cfg, Dir: t.TempDir(), Run: f.run}
+	if _, err := rs.Init(context.Background(), initArgs("/srv/repo")); err != nil {
+		t.Fatal(err)
+	}
+	const l = "/run/lock/restic.lock"
+	if got, want := strings.Join(f.locks, " "), strings.Join([]string{"", l, l, l}, " "); got != want {
+		t.Fatalf("%v ran with locks %q, want %q", f.subs, got, want)
+	}
+}
+
+// Two people creating the same repository at once: one creates it, the other
+// is told that it exists.
+func TestResticInitOneAtATime(t *testing.T) {
+	var mu sync.Mutex
+	created, inits := false, 0
+	first := make(chan struct{})
+	var once sync.Once
+	run := func(ctx context.Context, r resticRun) (bool, error) {
+		switch firstArg(r.Args) {
+		case "version":
+			os.WriteFile(r.Out, []byte(testVersion), 0o600)
+		case "cat":
+			mu.Lock()
+			there := created
+			mu.Unlock()
+			if !there {
+				// Gives the other call time to look before this one creates it.
+				once.Do(func() { close(first) })
+				time.Sleep(100 * time.Millisecond)
+				return false, &unitError{Err: errors.New("no repository"), Exit: exitNoRepo}
+			}
+		case "init":
+			mu.Lock()
+			created = true
+			inits++
+			mu.Unlock()
+		}
+		return true, nil
+	}
+	cfg := &Config{}
+	cfg.Tasks.Enabled = true
+	rs := &Restic{Cfg: cfg, Dir: t.TempDir(), Run: run}
+	states := make(chan string, 2)
+	create := func() {
+		res, err := rs.Init(context.Background(), initArgs("/srv/repo"))
+		if err != nil {
+			t.Error(err)
+		}
+		states <- res.State
+	}
+	go create()
+	<-first
+	go create()
+	a, b := <-states, <-states
+	if inits != 1 || a != agentproto.ResticCreated || b != agentproto.ResticExists {
+		t.Fatalf("restic init ran %d times: %q, %q", inits, a, b)
+	}
+}
+
+type fakeUnit struct {
+	dbus.BusObject
+	props map[string]int32
+}
+
+func (u fakeUnit) GetProperty(name string) (dbus.Variant, error) {
+	v, ok := u.props[strings.TrimPrefix(name, sd+".Service.")]
+	if !ok {
+		return dbus.Variant{}, errors.New("no such property")
+	}
+	return dbus.MakeVariant(v), nil
+}
+
+func TestExitStatus(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		props map[string]int32
+		want  int
+	}{
+		{"exited", map[string]int32{"ExecMainCode": 1, "ExecMainStatus": 10}, 10},
+		// Signal 10 or 12 is not "no repository" nor "another password".
+		{"killed", map[string]int32{"ExecMainCode": 2, "ExecMainStatus": 10}, -1},
+		{"core dump", map[string]int32{"ExecMainCode": 3, "ExecMainStatus": 12}, -1},
+		{"no code", map[string]int32{"ExecMainStatus": 10}, -1},
+		{"no status", map[string]int32{"ExecMainCode": 1}, -1},
+	} {
+		if got := exitStatus(fakeUnit{props: c.props}); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
 		}
 	}
 }

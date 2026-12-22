@@ -765,11 +765,14 @@ type ResticCheck struct {
 // ResticInit says what restic.init found. Anything else (network,
 // permissions, no password file) is an error, never one of these.
 type ResticInit struct {
-	State string `json:"state"` // ResticCreated | ResticExists | ResticWrongKey
+	State string `json:"state"` // ResticCreated | ResticExists | ResticWrongKey | ResticUnopened
+	// Detail is why it could not be opened (ResticUnopened), untrusted.
+	Detail string `json:"detail,omitempty"`
 }
 
 const (
 	ResticCreated  = "created"
+	ResticUnopened = "unopened"  // created, but it could not be opened afterwards
 	ResticExists   = "exists"    // nothing was touched
 	ResticWrongKey = "wrong_key" // exists, with another password; nothing was touched
 )

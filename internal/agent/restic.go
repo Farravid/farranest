@@ -390,6 +390,9 @@ const (
 	exitWrongKey = 12
 )
 
+// exitNoExec is systemd's status for a program it could not run (EXIT_EXEC).
+const exitNoExec = 203
+
 var resticVersion = regexp.MustCompile(`^restic (\d+)\.(\d+)`)
 
 // canInit says whether this restic is 0.17 or newer. An older one gives the
@@ -403,7 +406,7 @@ func canInit(version string) error {
 	major, _ := strconv.Atoi(m[1])
 	minor, _ := strconv.Atoi(m[2])
 	if major == 0 && minor < 17 {
-		return fmt.Errorf("restic %s.%s is too old to create a repository safely: 0.17 or newer is needed, because older versions do not tell a missing repository from a network error", m[1], m[2])
+		return fmt.Errorf("%s is restic %s.%s, too old to create a repository safely: 0.17 or newer is needed there, because older versions do not tell a missing repository from a network error. One in /usr/local/bin is not used", resticBin, m[1], m[2])
 	}
 	return nil
 }
@@ -419,7 +422,15 @@ func (rs *Restic) Init(ctx context.Context, a agentproto.ResticArgs) (agentproto
 	}
 	rs.initMu.Lock()
 	defer rs.initMu.Unlock()
-	v, _, err := rs.run(ctx, a.Repo, time.Minute, "version")
+	// Without the lock: a running backup holds it for hours, and the version
+	// doesn't open the repository.
+	unlocked := a.Repo
+	unlocked.Lock = ""
+	var ue *unitError
+	v, _, err := rs.run(ctx, unlocked, time.Minute, "version")
+	if errors.As(err, &ue) && ue.Exit == exitNoExec {
+		return res, fmt.Errorf("%s is missing or cannot be run: install restic 0.17 or newer there. One in /usr/local/bin is not used", resticBin)
+	}
 	if err != nil {
 		return res, err
 	}
@@ -431,7 +442,6 @@ func (rs *Restic) Init(ctx context.Context, a agentproto.ResticArgs) (agentproto
 		return err
 	}
 	err = probe()
-	var ue *unitError
 	switch {
 	case err == nil:
 		res.State = agentproto.ResticExists
@@ -445,10 +455,14 @@ func (rs *Restic) Init(ctx context.Context, a agentproto.ResticArgs) (agentproto
 		return res, fmt.Errorf("nothing was created, because it is not certain that there is no repository there: %w", err)
 	}
 	if _, _, err := rs.run(ctx, a.Repo, 10*time.Minute, "init"); err != nil {
+		if strings.Contains(err.Error(), "already contains keys") {
+			return res, fmt.Errorf("nothing was changed: %s has the keys of a restic repository, but its config could not be read. If there are files in its snapshots or data folders, it holds backups: do not delete it, and try adding it as an existing repository. If both have no files, an earlier creation was cut short: delete that folder and create the repository again: %w", a.Repo.URL, err)
+		}
 		return res, err
 	}
 	if err := probe(); err != nil {
-		return res, fmt.Errorf("the repository was created but cannot be opened: %w", err)
+		res.State, res.Detail = agentproto.ResticUnopened, err.Error()
+		return res, nil
 	}
 	res.State = agentproto.ResticCreated
 	return res, nil

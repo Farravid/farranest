@@ -1062,7 +1062,10 @@ everything, and their `init` writes over a repository that lost its config
 file. rclone before 1.68 reports every failed read as "not found", which gives a
 false 10; restic's `init` covers it, because it lists the keys first and stops
 if there are any or if the list fails. The hub adds the repository only after
-the agent has created it and opened it again.
+the agent has created it and opened it again. It refuses a URL it already has
+(on that machine, or from any machine over SFTP) before asking the agent. If the
+agent disconnects or times out, the error and the audit say that the repository
+may have been created.
 
 A backup can be defined by a **plan** (`agentproto.BackupPlan`: what to copy
 and exclude, SQLite databases in use, files that must be present, repository

@@ -42,6 +42,7 @@ export const en: Record<keyof typeof es, string> = {
   'action.close': 'Close',
   'action.copy': 'Copy',
   'action.copied': 'Copied',
+  'action.copyFailed': 'Could not copy. Select the text and copy it by hand',
   'action.logout': 'Sign out',
 
   'common.none': 'None',

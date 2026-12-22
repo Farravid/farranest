@@ -40,6 +40,7 @@ export const es = {
   'action.close': 'Cerrar',
   'action.copy': 'Copiar',
   'action.copied': 'Copiado',
+  'action.copyFailed': 'No se pudo copiar. Selecciona el texto y cópialo a mano',
   'action.logout': 'Cerrar sesión',
 
   'common.none': 'Ninguno',

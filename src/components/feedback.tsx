@@ -4,6 +4,7 @@ import { api, ApiError } from '../api/client'
 import { invalidate } from '../api/store'
 import type { AuditEntry } from '../api/types'
 import { useI18n } from '../i18n'
+import { writeClipboard } from '../lib/clipboard'
 
 interface ConfirmOpts {
   title: string
@@ -116,4 +117,14 @@ export function useFeedback() {
   const c = useContext(FeedbackCtx)
   if (!c) throw new Error('FeedbackProvider missing')
   return c
+}
+
+/** Copies a text and says whether it worked. */
+export function useCopy() {
+  const { t } = useI18n()
+  const { toast } = useFeedback()
+  return async (text: string) => {
+    if (await writeClipboard(text)) toast({ text: t('action.copied') })
+    else toast({ text: t('action.copyFailed'), tone: 'error' })
+  }
 }
