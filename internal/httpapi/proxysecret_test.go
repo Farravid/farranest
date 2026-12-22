@@ -81,7 +81,7 @@ func TestProxyHeaderNeedsSharedSecret(t *testing.T) {
 		t.Fatal("an empty secret did not remove it")
 	}
 
-	for _, bad := range []string{"short", strings.Repeat("a", 31), strings.Repeat("a b", 20), strings.Repeat("ñ", 32)} {
+	for _, bad := range []string{"short", strings.Repeat("a", 31), strings.Repeat("a b", 20), strings.Repeat("ж", 32)} {
 		if code, out := c.saveProxy(map[string]any{"secret": bad}); code != 400 || out["error"] != "invalid_proxy_secret" {
 			t.Errorf("secret %q: %d %v", bad, code, out)
 		}
