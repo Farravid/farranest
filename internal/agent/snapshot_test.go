@@ -304,8 +304,37 @@ func dropParents(t *testing.T, c *Compose, id string) {
 		t.Fatal("the manifest has no parents")
 	}
 	delete(m, "parents")
+	delete(m, "mounts")
 	b, _ = json.Marshal(m)
 	os.WriteFile(f, b, 0o600)
+}
+
+// The manifest remembers the disk each path was on.
+func TestSnapshotOfAnotherDiskIsNotPutBack(t *testing.T) {
+	c, root, _ := snapFixture(t)
+	ctx := context.Background()
+	if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"}); err != nil {
+		t.Fatal(err)
+	}
+	f := filepath.Join(c.snapDir(), "run-1.json")
+	var m snapManifest
+	b, _ := os.ReadFile(f)
+	if err := json.Unmarshal(b, &m); err != nil || len(m.Mounts) == 0 || len(m.Mounts) != len(m.Paths) {
+		t.Fatalf("mounts %q %v", m.Mounts, err)
+	}
+	m.Mounts[0] = "/mnt/other"
+	if err := c.saveManifest("run-1", m); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(root, "nc", "db", "base", "1")
+	os.WriteFile(data, []byte("v2"), 0o600)
+	err := c.RestoreSnapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"})
+	if err == nil || !strings.Contains(err.Error(), "was on the disk mounted at /mnt/other") {
+		t.Errorf("restored: %v", err)
+	}
+	if b, _ := os.ReadFile(data); string(b) != "v2" {
+		t.Errorf("the data was touched: %q", b)
+	}
 }
 
 // A copy left by an agent from before the parents were saved still goes back.
@@ -325,7 +354,7 @@ func TestSnapshotRestoresOldManifest(t *testing.T) {
 		t.Errorf("data after restore: %q", b)
 	}
 	args, err := c.restoreArgs(snapManifest{Paths: []string{"/var/lib/docker/volumes/nc_db/_data"}})
-	if err != nil || strings.Join(args, ",") != ",/var/lib/docker/volumes/nc_db/_data" {
+	if err != nil || strings.Join(args, ",") != ",/var/lib/docker/volumes/nc_db/_data," {
 		t.Errorf("a volume of an old copy: %q %v", args, err)
 	}
 }

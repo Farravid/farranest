@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -68,12 +69,12 @@ func dataFixture(t *testing.T) (data, etc, copied string, restore func() error) 
 	if err := AppData(append([]string{"copy", copied}, paths...), &out); err != nil {
 		t.Fatal(err)
 	}
-	var parents []string
-	if err := json.Unmarshal(out.Bytes(), &parents); err != nil || len(parents) != 2 || parents[0] != data {
-		t.Fatalf("parents %q %v", out.String(), err)
+	var was whereWas
+	if err := json.Unmarshal(out.Bytes(), &was); err != nil || len(was.Parents) != 2 || was.Parents[0] != data || len(was.Mounts) != 2 {
+		t.Fatalf("where it was: %q %v", out.String(), err)
 	}
 	return data, etc, copied, func() error {
-		return AppData([]string{"restore", copied, data, paths[0], data, paths[1]}, nil)
+		return AppData([]string{"restore", copied, data, paths[0], was.Mounts[0], data, paths[1], was.Mounts[1]}, nil)
 	}
 }
 
@@ -130,6 +131,63 @@ func TestAppDataRestoreRefusesWhatIsAlreadyThere(t *testing.T) {
 	}
 }
 
+// A folder may give what is made in it an ACL that says neither 0700 nor 0600.
+// It is still put back, and closed to the others while it is filled.
+func TestAppDataRestoreUnderAnotherMode(t *testing.T) {
+	data, _, copied, restore := dataFixture(t)
+	if err := syscall.Mkfifo(filepath.Join(copied+data, "db", "pipe"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(data, "db", "sub")
+	appDataStep = func(p string) {
+		switch p {
+		case "db/sub/", "db/pipe/":
+			os.Chmod(filepath.Join(data, strings.TrimSuffix(p, "/")), 0o555)
+		case "db/sub/f":
+			if st, err := os.Stat(sub); err != nil || st.Mode().Perm() != 0o700 {
+				t.Errorf("open while it is filled: %v %v", st.Mode(), err)
+			}
+		}
+	}
+	t.Cleanup(func() { appDataStep = func(string) {} })
+	if err := restore(); err != nil {
+		t.Fatal(err)
+	}
+	if got := content(filepath.Join(sub, "f")); got != "v1" {
+		t.Errorf("put back %q", got)
+	}
+}
+
+// A restore that this filesystem would not let finish is refused before
+// anything is deleted.
+func TestAppDataRestoreRehearses(t *testing.T) {
+	for _, now := range []string{"folder", "nothing"} {
+		data, _, _, restore := dataFixture(t)
+		db := filepath.Join(data, "db")
+		at := "db/.farranest-restore"
+		if now == "nothing" {
+			os.RemoveAll(db)
+			at = ".farranest-restore"
+		}
+		put(t, filepath.Join(data, "conf"), "v2")
+		attack(t, at+"/", func() { put(t, filepath.Join(data, at, "x"), "x") })
+		if err := restore(); !errors.Is(err, errNotOurs) || !strings.Contains(err.Error(), filepath.Join(data, at)) {
+			t.Errorf("%s: %v", now, err)
+		}
+		if now == "folder" && content(filepath.Join(db, "sub", "f")) != "v1" || content(filepath.Join(data, "conf")) != "v2" {
+			t.Errorf("%s: something was already deleted", now)
+		}
+	}
+	data, _, _, restore := dataFixture(t)
+	os.MkdirAll(filepath.Join(data, "db", ".farranest-restore"), 0o700) // of one cut short
+	if err := restore(); err != nil {
+		t.Error(err)
+	}
+	if ents, _ := os.ReadDir(data); len(ents) != 2 {
+		t.Errorf("left behind: %v", ents)
+	}
+}
+
 // The folder or the FIFO root has just made is swapped for one of the
 // container's, which would keep writing in it or gain the owner of another file.
 func TestAppDataRestoreRefusesWhatItDidNotMake(t *testing.T) {
@@ -142,10 +200,8 @@ func TestAppDataRestoreRefusesWhatItDidNotMake(t *testing.T) {
 		step string
 		swap func(at string)
 	}{
-		"folder open to others": {"db/sub/", func(at string) { os.Mkdir(at, 0o755); chmod(at, 0o755) }},
 		"folder with something": {"db/sub/", func(at string) { put(t, filepath.Join(at, "mine"), "x"); chmod(at, 0o700) }},
 		"FIFO for a file":       {"db/pipe/", func(at string) { put(t, at, "x") }},
-		"FIFO open to others":   {"db/pipe/", func(at string) { syscall.Mkfifo(at, 0o600); chmod(at, 0o666) }},
 		"FIFO with two names":   {"db/pipe/", func(at string) { syscall.Mkfifo(at, 0o600); os.Link(at, at+"2") }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -313,7 +369,7 @@ func TestAppDataKeepsOwners(t *testing.T) {
 			t.Errorf("open while it is filled: %d %o %v", st.Uid, st.Mode, err)
 		}
 	})
-	if err := AppData([]string{"restore", copied, filepath.Dir(db), db}, nil); err != nil {
+	if err := AppData([]string{"restore", copied, filepath.Dir(db), db, ""}, nil); err != nil {
 		t.Fatal(err)
 	}
 	check("put back", db)
@@ -324,8 +380,44 @@ func TestAppDataKeepsOwners(t *testing.T) {
 		os.Mkdir(sub, 0o700)
 		os.Chown(sub, 1000, 1000)
 	})
-	if err := AppData([]string{"restore", copied, filepath.Dir(db), db}, nil); !errors.Is(err, errNotOurs) {
+	restore := func() error { return AppData([]string{"restore", copied, filepath.Dir(db), db, ""}, nil) }
+	if err := restore(); !errors.Is(err, errNotOurs) {
 		t.Errorf("restored into another user's folder: %v", err)
+	}
+	// Where whoever creates a file may not show as its owner, that proves nothing.
+	var fs unix.Statfs_t
+	if err := unix.Statfs(db, &fs); err != nil {
+		t.Fatal(err)
+	}
+	defer func(was []uint32) { noOwners = was }(noOwners)
+	noOwners = append(noOwners[:len(noOwners):len(noOwners)], uint32(fs.Type))
+	attack(t, "db/sub/", func() { os.Chown(filepath.Join(db, "sub"), 1000, 1000) })
+	if err := restore(); err != nil {
+		t.Errorf("on a filesystem without owners: %v", err)
+	}
+	check("put back without owners", db)
+
+	// Where root can't give files to others, as in a share that squashes it, the
+	// restore could not finish: it does not start.
+	if err := os.Lchown(db, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(db, "new"), "kept")
+	runtime.LockOSThread() // and never unlocked: the thread ends with the test
+	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var caps [2]unix.CapUserData
+	if err := unix.Capget(&hdr, &caps[0]); err != nil {
+		t.Fatal(err)
+	}
+	caps[0].Effective &^= 1 << unix.CAP_CHOWN
+	if err := unix.Capset(&hdr, &caps[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := restore(); !errors.Is(err, unix.EPERM) {
+		t.Errorf("restored without the owners: %v", err)
+	}
+	if got := content(filepath.Join(db, "new")); got != "kept" {
+		t.Errorf("the data was deleted before finding out: %q", got)
 	}
 }
 
@@ -351,7 +443,7 @@ func TestAppDataMountPoints(t *testing.T) {
 	}
 	put(t, filepath.Join(db, "sub", "f"), "v2")
 	put(t, filepath.Join(db, "new"), "v2")
-	restore := func() error { return AppData([]string{"restore", copied, filepath.Dir(db), db}, nil) }
+	restore := func() error { return AppData([]string{"restore", copied, filepath.Dir(db), db, ""}, nil) }
 	if err := restore(); err != nil {
 		t.Fatal(err)
 	}
@@ -362,6 +454,38 @@ func TestAppDataMountPoints(t *testing.T) {
 		t.Errorf("not put back in what is mounted")
 	}
 
+	// Read-only, what is there can't be deleted.
+	if err := unix.Mount("", db, "", unix.MS_REMOUNT|unix.MS_RDONLY, ""); err != nil {
+		t.Fatal(err)
+	}
+	for cmd, err := range map[string]error{"restore": restore(), "check": AppData([]string{"check", copied + "2", db}, nil)} {
+		if err == nil || !strings.Contains(err.Error(), db+" is read-only") {
+			t.Errorf("%s: %v", cmd, err)
+		}
+	}
+	if err := unix.Mount("", db, "", unix.MS_REMOUNT, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// A file mounted on its own: it can be neither deleted nor filled again.
+	conf := filepath.Join(base, "my data", "conf")
+	put(t, conf, "v1")
+	if err := AppData([]string{"copy", copied, conf}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	over := filepath.Join(base, "over")
+	put(t, over, "v2")
+	if err := unix.Mount(over, conf, "", unix.MS_BIND, ""); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { unix.Unmount(conf, unix.MNT_DETACH) })
+	if err := AppData([]string{"restore", copied, filepath.Dir(conf), conf, ""}, nil); err == nil || !strings.Contains(err.Error(), "is a mount point and not a folder") {
+		t.Errorf("a file mounted on its own: %v", err)
+	}
+	if content(conf) != "v2" {
+		t.Error("the mounted file was changed")
+	}
+
 	// A volume of the NFS kind. In a /var/lib of this test's own.
 	mount("/var/lib")
 	vol := "/var/lib/docker/volumes/app_db/_data"
@@ -369,7 +493,14 @@ func TestAppDataMountPoints(t *testing.T) {
 	if err := AppData([]string{"check", copied + "2", vol}, nil); err != nil {
 		t.Errorf("a plain volume: %v", err)
 	}
+	if err := AppData([]string{"copy", copied, vol}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
 	mount(vol)
+	put(t, filepath.Join(vol, "f"), "v2")
+	if err := AppData([]string{"restore", copied, filepath.Dir(vol), vol, ""}, nil); err == nil || !strings.Contains(err.Error(), "mounts from elsewhere") || content(filepath.Join(vol, "f")) != "v2" {
+		t.Errorf("restored over a volume mounted from elsewhere: %v", err)
+	}
 	if err := AppData([]string{"check", copied + "2", vol}, nil); err == nil || !strings.Contains(err.Error(), "mounts from elsewhere") {
 		t.Errorf("a volume mounted from elsewhere: %v", err)
 	}
@@ -387,6 +518,108 @@ func TestAppDataMountPoints(t *testing.T) {
 	}
 	if content(filepath.Join(db, "sub", "f")) != "v3" || content(filepath.Join(inner, "p")) != "v3" {
 		t.Error("the restore had already deleted something")
+	}
+}
+
+// The disk with the data was not mounted when it was copied, so the copy holds
+// the empty folder under it: putting it back would empty the disk.
+func TestAppDataMountChanges(t *testing.T) {
+	if !asRoot(t) {
+		return
+	}
+	base := t.TempDir()
+	disk := filepath.Join(base, "disk")
+	copied := filepath.Join(base, "copy")
+	mount := func(t *testing.T, at string) {
+		t.Helper()
+		if err := unix.Mount("tmpfs", at, "tmpfs", 0, ""); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { unix.Unmount(at, unix.MNT_DETACH) })
+	}
+	// The data is the disk, or a folder in it that Docker made while it was away.
+	for _, db := range []string{disk, filepath.Join(disk, "app", "db")} {
+		t.Run(filepath.Base(db), func(t *testing.T) {
+			os.RemoveAll(copied)
+			os.MkdirAll(db, 0o755)
+			var out bytes.Buffer
+			if err := AppData([]string{"copy", copied, db}, &out); err != nil {
+				t.Fatal(err)
+			}
+			var was whereWas
+			if err := json.Unmarshal(out.Bytes(), &was); err != nil {
+				t.Fatal(err)
+			}
+			restore := func(under string) error {
+				return AppData([]string{"restore", copied, was.Parents[0], db, under}, nil)
+			}
+			if err := restore(was.Mounts[0]); err != nil {
+				t.Fatalf("nothing changed: %v", err)
+			}
+
+			// Mounted between the check and the emptying.
+			os.Chmod(db, 0o751)
+			attack(t, filepath.Base(db), func() { mount(t, disk) })
+			if err := restore(was.Mounts[0]); err == nil || !strings.Contains(err.Error(), "while its data was being put back") {
+				t.Errorf("mounted meanwhile: %v", err)
+			}
+			unix.Unmount(disk, unix.MNT_DETACH)
+			if st, err := os.Stat(db); err != nil || st.Mode().Perm() != 0o751 {
+				t.Errorf("left closed: %v %v", st, err)
+			}
+			attack(t, filepath.Base(db), func() { mount(t, disk) })
+			if err := AppData([]string{"copy", copied + "2", db}, &bytes.Buffer{}); err == nil {
+				t.Error("copied while its disk was being mounted")
+			}
+			unix.Unmount(disk, unix.MNT_DETACH)
+
+			mount(t, disk)
+			put(t, filepath.Join(db, "f"), "all there is")
+			if err := restore(was.Mounts[0]); err == nil || !strings.Contains(err.Error(), "was on the disk mounted at") {
+				t.Errorf("restored over the disk: %v", err)
+			}
+			if content(filepath.Join(db, "f")) != "all there is" {
+				t.Error("the disk was emptied")
+			}
+			// A copy that doesn't say where it was is put back as before.
+			if err := restore(""); err != nil {
+				t.Errorf("a copy of an older agent: %v", err)
+			}
+		})
+	}
+}
+
+// A folder that can't be changed inside the data, like a read-only btrfs
+// subvolume: the restore would stop halfway.
+func TestAppDataImmutableFolder(t *testing.T) {
+	data, _, copied, restore := dataFixture(t)
+	db := filepath.Join(data, "db")
+	sub, err := os.Open(filepath.Join(db, "sub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sub.Close() })
+	const immutable = 0x10
+	flags := func(v int) error { return unix.IoctlSetPointerInt(int(sub.Fd()), unix.FS_IOC_SETFLAGS, v) }
+	if err := flags(immutable); err != nil {
+		if os.Getenv("FARRANEST_TEST_ROOT") != "" {
+			t.Fatal(err)
+		}
+		t.Skipf("only root can make it: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := flags(0); err != nil {
+			t.Error(err)
+		}
+	})
+	put(t, filepath.Join(data, "conf"), "v2")
+	for cmd, err := range map[string]error{"restore": restore(), "check": AppData([]string{"check", copied + "2", db}, nil)} {
+		if err == nil || !strings.Contains(err.Error(), "db/sub is read-only") {
+			t.Errorf("%s: %v", cmd, err)
+		}
+	}
+	if content(filepath.Join(data, "conf")) != "v2" {
+		t.Error("something was already changed")
 	}
 }
 
@@ -432,7 +665,7 @@ func TestAppDataRestoreChecksEveryPathFirst(t *testing.T) {
 			}
 		} else {
 			run = func() error {
-				return AppData([]string{"restore", copied, data, filepath.Join(data, "conf"), etc, filepath.Join(data, "db")}, nil)
+				return AppData([]string{"restore", copied, data, filepath.Join(data, "conf"), "", etc, filepath.Join(data, "db"), ""}, nil)
 			}
 		}
 		if err := run(); err == nil {
@@ -528,7 +761,7 @@ func TestAppDataKeepsWhatCpDoes(t *testing.T) {
 		// The folder now gives an ACL to what is created in it.
 		must(exec.Command("setfacl", "-d", "-m", "u:54321:rwx", filepath.Dir(src)).Run())
 	}
-	must(AppData([]string{"restore", copied, filepath.Dir(src), src}, nil))
+	must(AppData([]string{"restore", copied, filepath.Dir(src), src, ""}, nil))
 	if after := describe(); after != before {
 		t.Errorf("before\n%s\nafter\n%s", before, after)
 	}

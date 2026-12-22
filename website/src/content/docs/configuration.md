@@ -189,10 +189,11 @@ The copy holds the folders the service mounts inside `compose.roots` and its nam
 
 - the path in the compose file is a link: write the folder it leads to instead, and make sure that folder is inside `compose.roots`, because anything outside is left out of the copy;
 - another disk or share is mounted inside the data folder, or the path is a single file mounted on its own;
+- a folder in the data is read-only, for example a read-only btrfs snapshot kept inside it;
 - the volume is mounted by Docker from elsewhere, such as an NFS volume;
 - the data takes more than 20 GB, or there is not enough free space.
 
-Without a copy, a major version is not installed, and a minor one is installed with a note in its steps saying why there is no copy. If putting the data back fails, the app stays stopped and the copy stays on the machine until 7 days after it was made. Take what you need from it before then.
+Without a copy, a major version is not installed, and a minor one is installed with a note in its steps saying why there is no copy. If putting the data back fails, the app stays stopped and the copy stays on the machine until 7 days after it was made. Take what you need from it before then. Farranest does not put the data back, and deletes nothing, if a disk was mounted or unmounted between the copy and the restore: the copy may hold the empty folder under a disk that was away.
 
 To update through git, open *Settings → Update policy → Git* and set:
 

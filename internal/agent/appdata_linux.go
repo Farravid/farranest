@@ -18,15 +18,16 @@ import (
 //
 //	check <copy's folder> <path>...
 //	copy <copy's folder> <path>...
-//	restore <copy's folder> <real parent> <path> [<real parent> <path>]...
+//	restore <copy's folder> [<real parent> <path> <mount point>]...
 //
 // The apps' containers write in those folders, and one still running may swap
 // any file or folder for a link at any moment, so cp won't do: it goes back to
 // each file by its path. Here every folder is held open and its entries are
 // reached from it, never through a link: what is read or written is always
 // inside the folder that was checked. check says whether the paths can be
-// copied and put back, before their containers are stopped. copy prints the real folder that held
-// each path; restore checks them all before it changes anything.
+// copied and put back, before their containers are stopped. copy prints, for each
+// path, the real folder that held it and the mount point it was under (whereWas);
+// restore checks them all before it changes anything.
 func AppData(args []string, stdout io.Writer) error {
 	if len(args) < 3 {
 		return errors.New("usage: farranest-agent app-data check|copy|restore FOLDER PATHS")
@@ -34,47 +35,50 @@ func AppData(args []string, stdout io.Writer) error {
 	cmd, dir, args := args[0], args[1], args[2:]
 	switch {
 	case cmd == "check":
-		return checkPaths(args)
+		_, err := checkPaths(args)
+		return err
 	case cmd == "copy":
 		return copyAppData(dir, args, stdout)
-	case cmd == "restore" && len(args)%2 == 0:
+	case cmd == "restore" && len(args)%3 == 0:
 		return restoreAppData(dir, args)
 	}
 	return errors.New("usage: farranest-agent app-data check|copy|restore FOLDER PATHS")
 }
 
 // checkPaths refuses the paths whose copy would not hold their data, or could
-// not be put back.
-func checkPaths(paths []string) error {
+// not be put back. It returns the mount point each one is under.
+func checkPaths(paths []string) ([]string, error) {
 	mounts, err := mountPoints()
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var under []string
 	for _, p := range paths {
 		st, err := os.Lstat(p)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if st.Mode()&os.ModeSymlink != 0 {
 			target, err := filepath.EvalSymlinks(p)
 			if err != nil {
 				target, _ = os.Readlink(p)
 			}
-			return fmt.Errorf("%s is a link to %s: the copy would hold the link, not the data. Use %s in the compose file instead", p, target, target)
+			return nil, fmt.Errorf("%s is a link to %s: the copy would hold the link, not the data. Use %s in the compose file instead, inside compose.roots: outside, its data is not copied", p, target, target)
 		}
 		parent, err := filepath.EvalSymlinks(filepath.Dir(p))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		real := filepath.Join(parent, filepath.Base(p))
 		if err := mountProblem(real, st.IsDir(), mounts); err != nil {
-			return err
+			return nil, err
 		}
-		if volumeData.MatchString(real) && slices.Contains(mounts, real) {
-			return fmt.Errorf("%s is a volume Docker mounts from elsewhere: it is empty while its app is stopped, so it can't be copied", p)
+		if err := readOnly(real); err != nil {
+			return nil, err
 		}
+		under = append(under, mountOf(real, mounts))
 	}
-	return nil
+	return under, nil
 }
 
 // mountProblem: a mount point can be emptied and filled again, but not
@@ -89,7 +93,36 @@ func mountProblem(real string, folder bool, mounts []string) error {
 			return fmt.Errorf("%s is mounted inside %s: a copy can't be put back over it", at, real)
 		}
 	}
+	if volumeData.MatchString(real) && slices.Contains(mounts, real) {
+		return fmt.Errorf("%s is a volume Docker mounts from elsewhere: it is empty while its app is stopped, so it can't be copied or put back", real)
+	}
 	return nil
+}
+
+// mountOf is the mount point real is under, itself included.
+func mountOf(real string, mounts []string) string {
+	under := "/"
+	for _, at := range mounts {
+		if (at == real || strings.HasPrefix(real, at+"/")) && len(at) > len(under) {
+			under = at
+		}
+	}
+	return under
+}
+
+// readOnly refuses what holds a folder whose entries not even root can delete:
+// one of a read-only btrfs subvolume, which is not a mount point, or an
+// immutable one. Emptying it would stop halfway.
+func readOnly(real string) error {
+	return filepath.WalkDir(real, func(p string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		if err := unix.Access(p, unix.W_OK); err == unix.EROFS || err == unix.EPERM {
+			return fmt.Errorf("%s is read-only: a copy can't be put back over it", p)
+		}
+		return nil
+	})
 }
 
 var mountEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
@@ -108,9 +141,16 @@ func mountPoints() ([]string, error) {
 	return at, nil
 }
 
+// whereWas is where each path of a copy was, in the same order.
+type whereWas struct {
+	Parents []string `json:"parents"`
+	Mounts  []string `json:"mounts"`
+}
+
 func copyAppData(dir string, paths []string, stdout io.Writer) error {
 	// Again: a container may have changed them since check.
-	if err := checkPaths(paths); err != nil {
+	under, err := checkPaths(paths)
+	if err != nil {
 		return err
 	}
 	var parents []string
@@ -133,7 +173,13 @@ func copyAppData(dir string, paths []string, stdout io.Writer) error {
 		}
 		parents = append(parents, parent)
 	}
-	return json.NewEncoder(stdout).Encode(parents)
+	// A disk that came or went meanwhile: what was copied may be the empty folder under it.
+	if now, err := checkPaths(paths); err != nil {
+		return err
+	} else if !slices.Equal(now, under) {
+		return errors.New("a disk was mounted or unmounted while the data was being copied")
+	}
+	return json.NewEncoder(stdout).Encode(whereWas{parents, under})
 }
 
 func restoreAppData(dir string, args []string) error {
@@ -147,8 +193,8 @@ func restoreAppData(dir string, args []string) error {
 	if err != nil {
 		return err
 	}
-	for ; len(args) > 0; args = args[2:] {
-		parent, p := args[0], args[1]
+	for ; len(args) > 0; args = args[3:] {
+		parent, p, under := args[0], args[1], args[2]
 		st, err := os.Lstat(dir + p)
 		if err != nil {
 			return fmt.Errorf("%s is missing from the copy", p)
@@ -177,6 +223,15 @@ func restoreAppData(dir string, args []string) error {
 		if err := mountProblem(m.real, m.refill, mounts); err != nil {
 			return err
 		}
+		if m.under = mountOf(m.real, mounts); under != "" && m.under != under { // "": made by an older agent
+			return fmt.Errorf("%s was on the disk mounted at %s when it was copied, and now it is on the one mounted at %s: nothing was touched", p, under, m.under)
+		}
+		if err := readOnly(m.real); err != nil {
+			return err
+		}
+		if err := m.rehearse(); err != nil {
+			return err
+		}
 	}
 	for _, m := range moves {
 		if err := m.restore(); err != nil {
@@ -184,6 +239,42 @@ func restoreAppData(dir string, args []string) error {
 		}
 	}
 	return nil
+}
+
+// rehearse makes and removes a folder where the data goes, with the owner and
+// the attributes of what was copied: if this filesystem refuses any of it, that
+// has to come out before the data is deleted.
+func (m *move) rehearse() error {
+	const name = ".farranest-restore"
+	at, p := m.to, name
+	if m.refill {
+		live, err := openAt(m.to, m.base, unix.O_RDONLY|unix.O_DIRECTORY, 0)
+		if err != nil {
+			return m.full(err)
+		}
+		defer live.Close()
+		at, p = live, m.base+"/"+name
+	}
+	in, err := openAt(m.from, m.base, unix.O_PATH, 0)
+	if err != nil {
+		return m.full(err)
+	}
+	defer in.Close()
+	var st unix.Stat_t
+	if err := unix.Fstat(int(in.Fd()), &st); err != nil {
+		return m.full(failed("stat", m.base, err))
+	}
+	remove := func() error { return unix.Unlinkat(int(at.Fd()), name, unix.AT_REMOVEDIR) }
+	remove() // left by one that was cut short
+	out, err := m.mkdir(at, p)
+	if err == nil {
+		err = failed("copy", p, setMeta(in, out, &st))
+		out.Close()
+	}
+	if rerr := remove(); err == nil {
+		err = failed("delete", p, rerr)
+	}
+	return m.full(err)
 }
 
 func (m *move) restore() error {
@@ -209,12 +300,23 @@ func (m *move) fillAgain() error {
 		return m.full(err)
 	}
 	defer out.Close()
+	var was unix.Stat_t
+	if err := unix.Fstat(int(out.Fd()), &was); err != nil {
+		return m.full(failed("stat", m.base, err))
+	}
 	// Closed to the containers until it is whole again.
 	if err := unix.Fchown(int(out.Fd()), os.Geteuid(), os.Getegid()); err != nil && keepsOwners(out) {
 		return m.full(failed("chown", m.base, err))
 	}
 	if err := unix.Fchmod(int(out.Fd()), 0o700); err != nil && keepsOwners(out) {
 		return m.full(failed("chmod", m.base, err))
+	}
+	appDataStep(m.base)
+	// Something may have been mounted since the first check.
+	if err := m.sameMounts(out); err != nil {
+		unix.Fchown(int(out.Fd()), int(was.Uid), int(was.Gid))
+		unix.Fchmod(int(out.Fd()), was.Mode&0o7777)
+		return err
 	}
 	root, err := os.OpenRoot(procFD(out))
 	if err != nil {
@@ -250,6 +352,29 @@ func (m *move) fillAgain() error {
 	return nil
 }
 
+// sameMounts: out is still the folder that was checked, with nothing mounted
+// over it, inside it or taken from under it since.
+func (m *move) sameMounts(out *os.File) error {
+	real, err := fdPath(out)
+	if err != nil {
+		return err
+	}
+	mounts, err := mountPoints()
+	if err != nil {
+		return err
+	}
+	if err := mountProblem(real, true, mounts); err != nil {
+		return err
+	}
+	if real != m.real {
+		return fmt.Errorf("%s was moved while its data was being put back", m.real)
+	}
+	if mountOf(real, mounts) != m.under {
+		return fmt.Errorf("a disk was mounted or unmounted at %s while its data was being put back", real)
+	}
+	return nil
+}
+
 // move copies the entry base of one folder to another that doesn't have it,
 // like cp -a: owners, modes, ACLs and other extended attributes, times, holes
 // and names that are the same file.
@@ -257,6 +382,7 @@ type move struct {
 	dir      string // the live folder, for the errors
 	base     string
 	real     string // restore: dir/base without links
+	under    string // restore: the mount point real is under
 	refill   bool   // restore: a folder over a folder
 	from, to *os.File
 	first    map[inode]string // where each file with several names was copied first, from to
@@ -291,7 +417,8 @@ func (m *move) full(err error) error {
 }
 
 // appDataStep is called before each entry is copied, with its path, and once
-// its folder or its FIFO exists, with a slash at the end. Tests attack from it.
+// its folder or its FIFO exists, with a slash at the end; and before a folder is
+// emptied. Tests attack from it.
 var appDataStep = func(string) {}
 
 // entry copies the entry of from that p ends in to the same name in to.
@@ -333,7 +460,7 @@ func (m *move) entry(from, to *os.File, p string) error {
 		return err
 	}
 	defer out.Close()
-	if err := justMade(out, kind, 0o600); err != nil {
+	if err := justMade(out, kind); err != nil {
 		return failed("copy", p, err)
 	}
 	return failed("copy", p, setMeta(in, out, &st))
@@ -354,19 +481,28 @@ func symlink(in *os.File, st *unix.Stat_t, to *os.File, name string) error {
 }
 
 func (m *move) folder(in *os.File, st *unix.Stat_t, to *os.File, p string) error {
-	if err := unix.Mkdirat(int(to.Fd()), path.Base(p), 0o700); err != nil {
-		return failed("mkdir", p, err)
-	}
-	appDataStep(p + "/")
-	out, err := openAt(to, p, unix.O_RDONLY|unix.O_DIRECTORY, 0)
+	out, err := m.mkdir(to, p)
 	if err != nil {
 		return err
 	}
 	defer out.Close()
-	if err := justMade(out, unix.S_IFDIR, 0o700); err != nil {
-		return failed("mkdir", p, err)
-	}
 	return m.fill(in, st, out, p)
+}
+
+func (m *move) mkdir(to *os.File, p string) (*os.File, error) {
+	if err := unix.Mkdirat(int(to.Fd()), path.Base(p), 0o700); err != nil {
+		return nil, failed("mkdir", p, err)
+	}
+	appDataStep(p + "/")
+	out, err := openAt(to, p, unix.O_RDONLY|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := justMade(out, unix.S_IFDIR); err != nil {
+		out.Close()
+		return nil, failed("mkdir", p, err)
+	}
+	return out, nil
 }
 
 // fill copies what the folder in has to out, which is empty.
@@ -390,21 +526,27 @@ func (m *move) fill(in *os.File, st *unix.Stat_t, out *os.File, p string) error 
 
 var errNotOurs = errors.New("something else was put in its place")
 
-// noOwners are the filesystems that may show another owner and mode than those
-// of whoever creates a file.
+// noOwners are the filesystems that may show another owner than whoever creates
+// a file, and refuse to change its mode.
 var noOwners = []uint32{unix.MSDOS_SUPER_MAGIC, unix.EXFAT_SUPER_MAGIC, unix.CIFS_SUPER_MAGIC, unix.SMB2_SUPER_MAGIC, unix.NFS_SUPER_MAGIC, unix.FUSE_SUPER_MAGIC}
 
 // justMade: f, opened by its name, is what root has just created there. A
 // container may have swapped it for a folder of its own, where it could go on
-// writing, or for a name of another file, whose owner root would change.
-func justMade(f *os.File, kind, perm uint32) error {
+// writing, or for a name of another file, whose owner root would change. It
+// leaves it closed to the others: the mode it was created with does not count
+// where the folder gives its own ACL to what is made in it.
+func justMade(f *os.File, kind uint32) error {
 	var st unix.Stat_t
 	if err := unix.Fstat(int(f.Fd()), &st); err != nil {
 		return err
 	}
-	if st.Mode&unix.S_IFMT != kind {
+	if st.Mode&unix.S_IFMT != kind || int(st.Uid) != os.Geteuid() && keepsOwners(f) {
 		return errNotOurs
 	}
+	if err := unix.Chmod(procFD(f), 0o700); err != nil && keepsOwners(f) {
+		return err
+	}
+	// Looked at once closed, so no one adds anything afterwards.
 	if kind == unix.S_IFDIR {
 		if _, err := f.Readdirnames(1); err == nil {
 			return errNotOurs
@@ -412,12 +554,6 @@ func justMade(f *os.File, kind, perm uint32) error {
 			return err
 		}
 	} else if st.Nlink != 1 {
-		return errNotOurs
-	}
-	if int(st.Uid) == os.Geteuid() && st.Mode&0o777 == perm {
-		return nil
-	}
-	if keepsOwners(f) {
 		return errNotOurs
 	}
 	return nil
