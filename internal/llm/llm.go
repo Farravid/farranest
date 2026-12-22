@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -163,7 +164,8 @@ func maxTokens(r Request) int {
 // limit, which is set for the answer alone.
 const reasoningRoom = 4000
 
-var errOnlyReasoned = errors.New("The AI reached its answer limit while still reasoning")
+// ErrOnlyReasoned: the model works, but it never got to the answer.
+var ErrOnlyReasoned = errors.New("The AI reached its answer limit while still reasoning")
 
 // thinker remembers that this client's model reasons, so the next steps of the
 // same call start with room for it.
@@ -172,7 +174,6 @@ type thinker struct{ reasons atomic.Bool }
 // ask sends r, and once more with room to reason if the model spent the whole
 // limit before saying anything. Limits above reasoningRoom have room already.
 func (t *thinker) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
-	silent := func(m Msg) bool { return m.CutShort && strings.TrimSpace(m.Text) == "" }
 	r.MaxTokens = maxTokens(r)
 	small := r.MaxTokens <= reasoningRoom
 	known := t.reasons.Load()
@@ -187,11 +188,22 @@ func (t *thinker) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 		m, err = send(r)
 		m.InTokens += in
 		m.OutTokens += out
+		if err != nil {
+			err = fmt.Errorf("%w (%w)", ErrOnlyReasoned, err)
+		}
 	}
 	if err == nil && silent(m) {
-		err = errOnlyReasoned
+		err = ErrOnlyReasoned
 	}
 	return m, err
+}
+
+// silent: the answer was cut before it said anything or finished a tool call.
+func silent(m Msg) bool {
+	if !m.CutShort || strings.TrimSpace(m.Text) != "" {
+		return false
+	}
+	return len(m.Calls) == 0 || slices.ContainsFunc(m.Calls, func(c ToolCall) bool { return !json.Valid(c.Args) })
 }
 
 func postStream(ctx context.Context, c *http.Client, url string, headers map[string]string, body any) (*http.Response, error) {

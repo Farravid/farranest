@@ -131,7 +131,7 @@ func parseOpenAI(r io.Reader, onText func(string)) (Msg, error) {
 						} `json:"function"`
 					} `json:"tool_calls"`
 				} `json:"delta"`
-				Finish string `json:"finish_reason"`
+				Finish json.RawMessage `json:"finish_reason"` // a string, but a server may differ
 			} `json:"choices"`
 		}
 		if err := json.Unmarshal(data, &ev); err != nil {
@@ -144,7 +144,7 @@ func parseOpenAI(r io.Reader, onText func(string)) (Msg, error) {
 			out.InTokens, out.OutTokens = ev.Usage.Prompt, ev.Usage.Completion
 		}
 		for _, ch := range ev.Choices {
-			if ch.Finish == "length" {
+			if string(ch.Finish) == `"length"` {
 				out.CutShort = true
 			}
 			if c := ch.Delta.Content; c != nil && *c != "" {

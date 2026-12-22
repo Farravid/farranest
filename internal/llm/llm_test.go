@@ -235,12 +235,44 @@ func TestReasoningGetsRoom(t *testing.T) {
 		}
 		// Never an endless retry, and a limit with room is asked once.
 		p, limits := serve(r.thought)
-		if _, _, err := ask(p, 50); !errors.Is(err, errOnlyReasoned) || len(*limits) != 2 {
+		if _, _, err := ask(p, 50); !errors.Is(err, ErrOnlyReasoned) || len(*limits) != 2 {
 			t.Errorf("%s: %v after %v", provider, err, *limits)
 		}
 		p, limits = serve(r.thought)
-		if _, _, err := ask(p, 16000); !errors.Is(err, errOnlyReasoned) || len(*limits) != 1 {
+		if _, _, err := ask(p, 16000); !errors.Is(err, ErrOnlyReasoned) || len(*limits) != 1 {
 			t.Errorf("%s, large limit: %v after %v", provider, err, *limits)
+		}
+	}
+}
+
+func TestReasoningRetryFails(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n++; n > 1 {
+			http.Error(w, "the context is 4096 tokens", http.StatusBadRequest)
+			return
+		}
+		io.WriteString(w, `data: {"choices":[{"delta":{},"finish_reason":"length"}]}`+"\n\n")
+	}))
+	defer srv.Close()
+	_, _, err := Complete(context.Background(), mustNew(t, Conn{Provider: OpenAI, BaseURL: srv.URL, Model: "m"}), "s", "u", 50)
+	if !errors.Is(err, ErrOnlyReasoned) || !strings.Contains(err.Error(), "4096") {
+		t.Fatalf("both reasons: %v", err)
+	}
+}
+
+// A tool call that arrived whole is kept even if the server says "length", and
+// a finish_reason that is not a string doesn't lose the text.
+func TestWholeAnswersAreKept(t *testing.T) {
+	for name, line := range map[string]string{
+		"call":  `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"x","arguments":"{}"}}]},"finish_reason":"length"}]}`,
+		"other": `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":0}]}`,
+	} {
+		n := 0
+		srv := sseServer(t, func(*http.Request, map[string]any) { n++ }, line, `data: [DONE]`)
+		out, err := mustNew(t, Conn{Provider: OpenAI, BaseURL: srv.URL, Model: "m"}).Stream(context.Background(), Request{MaxTokens: 50}, nil)
+		if err != nil || n != 1 || (len(out.Calls) != 1 && out.Text != "ok") {
+			t.Errorf("%s: %+v %v after %d requests", name, out, err, n)
 		}
 	}
 }
