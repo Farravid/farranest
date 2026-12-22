@@ -201,6 +201,7 @@ func init() {
 		"The machine is off: this is the last known state":                         "La máquina está apagada: es el último estado conocido",
 		"The name could not be resolved":                                           "No se pudo resolver el nombre",
 		"The name does not exist in DNS":                                           "El nombre no existe en DNS",
+		"The answer is not HTTP":                                                   "La respuesta no es HTTP",
 		"The port accepts connections":                                             "El puerto acepta conexiones",
 		"The response contains '%s', which should not appear":                      "La respuesta contiene «%s», que no debería aparecer",
 		"The response is not valid JSON":                                           "La respuesta no es JSON válido",

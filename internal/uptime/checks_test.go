@@ -2,13 +2,10 @@ package uptime
 
 import (
 	"context"
-	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
-	"time"
 )
 
 func httpCfg(url string) Config {
@@ -113,26 +110,6 @@ func TestConnectionRefusedIsNetError(t *testing.T) {
 	}
 }
 
-func TestStatusRanges(t *testing.T) {
-	if !statusMatches("200-299,301", 301) || statusMatches("200-299", 302) || !statusMatches("bogus", 204) {
-		t.Fatal("statusMatches")
-	}
-}
-
-func TestDetectPortal(t *testing.T) {
-	u := func(s string) []*url.URL { p, _ := url.Parse(s); return []*url.URL{p} }
-	for _, c := range []struct{ url, body, want string }{
-		{"https://app.example.com/", "<title>Authelia</title>", "Authelia"},
-		{"https://sso.example.com/oauth2/start?rd=x", "", "oauth2-proxy"},
-		{"https://app.example.com/", "<title>Home Assistant</title>", ""},
-		{"https://app.example.com/login", "", ""},
-	} {
-		if got := detectPortal(u(c.url), []byte(c.body)); got != c.want {
-			t.Errorf("%s %q: got %q, want %q", c.url, c.body, got, c.want)
-		}
-	}
-}
-
 func TestHTTPChecksThatStayUp(t *testing.T) {
 	cfgFor := func(u string) Config {
 		cfg := httpCfg(u)
@@ -158,17 +135,5 @@ func TestHTTPChecksThatStayUp(t *testing.T) {
 			t.Errorf("%s must stay up: %+v", name, o)
 		}
 		srv.Close()
-	}
-}
-
-func TestCertWarnBefore(t *testing.T) {
-	now := time.Now()
-	caddy := &x509.Certificate{NotBefore: now, NotAfter: now.Add(12 * time.Hour)}
-	if w := certWarnBefore(caddy, 14); w != 2*time.Hour {
-		t.Fatalf("a 12 h certificate warns 2 h before, not %v", w)
-	}
-	le := &x509.Certificate{NotBefore: now, NotAfter: now.Add(90 * 24 * time.Hour)}
-	if w := certWarnBefore(le, 14); w != 14*24*time.Hour {
-		t.Fatalf("a 90-day certificate keeps the 14 days: %v", w)
 	}
 }

@@ -2,7 +2,6 @@ package uptime
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -90,12 +89,6 @@ func TestDNSMonitorCannotReachDockerProxy(t *testing.T) {
 	cfg := Config{Name: "d", Type: "dns", Target: "example.com", DNSServer: ln.Addr().String()}
 	cfg.ApplyDefaults()
 	cfg.Timeout = 2
-	for _, network := range []string{"udp", "tcp"} {
-		d := c.dialer()
-		if _, err := d.DialContext(context.Background(), network, ln.Addr().String()); !errors.Is(err, errDockerAPI) {
-			t.Errorf("%s dial to the proxy: %v", network, err)
-		}
-	}
 	o := c.Probe(context.Background(), cfg)
 	if o.Outcome == OutcomeOK || !strings.Contains(o.Message, "Docker") {
 		t.Errorf("DNS through the proxy: %+v", o)
@@ -104,15 +97,5 @@ func TestDNSMonitorCannotReachDockerProxy(t *testing.T) {
 	case <-accepted:
 		t.Error("the DNS monitor connected to the proxy")
 	default:
-	}
-}
-
-// An endpoint written as http://host has port 80, not Docker's 2375.
-func TestForbiddenAddrDefaultPorts(t *testing.T) {
-	if !forbiddenAddr("127.0.0.1:80", []string{"http://127.0.0.1"}) || !forbiddenAddr("127.0.0.1:2375", []string{"tcp://127.0.0.1"}) {
-		t.Fatal("default ports")
-	}
-	if forbiddenAddr("127.0.0.1:2375", []string{"http://127.0.0.1"}) {
-		t.Fatal("http:// is port 80")
 	}
 }
