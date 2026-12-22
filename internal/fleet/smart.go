@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -67,10 +68,15 @@ func (f *Fleet) IngestSmart(ctx context.Context, id int64, r agentproto.SmartRep
 	for i, d := range m.smart {
 		byID[d.ID] = i
 	}
+	var disks []agentproto.SmartDisk
 	for _, d := range r.Disks {
 		if d.ID == "" {
 			continue
 		}
+		if _, ok := byID[d.ID]; !ok && len(m.smart) >= maxReported {
+			continue
+		}
+		disks = append(disks, d)
 		if i, ok := byID[d.ID]; ok {
 			if m.smart[i].updated.After(at) {
 				continue // an older reading sent again after a reconnect
@@ -89,10 +95,7 @@ func (f *Fleet) IngestSmart(ctx context.Context, id int64, r agentproto.SmartRep
 		return
 	}
 	defer tx.Rollback()
-	for _, d := range r.Disks {
-		if d.ID == "" {
-			continue
-		}
+	for _, d := range disks {
 		b, _ := json.Marshal(d)
 		c, _ := json.Marshal(d.Counters)
 		tx.ExecContext(ctx, `INSERT INTO smart_disks(machine_id,disk_id,data,updated_at) VALUES(?,?,?,?)
@@ -104,7 +107,7 @@ func (f *Fleet) IngestSmart(ctx context.Context, id int64, r agentproto.SmartRep
 	if tx.Commit() != nil {
 		return
 	}
-	f.ensureSmartMonitors(ctx, id, r.Disks)
+	f.ensureSmartMonitors(ctx, id, disks)
 	f.Hub.Publish("machine", map[string]any{"id": id})
 }
 
@@ -130,7 +133,9 @@ func (f *Fleet) ensureSmartMonitors(ctx context.Context, id int64, disks []agent
 	name := m.name
 	f.mu.Unlock()
 	have := map[string]bool{}
-	for _, v := range f.Engine.Views() {
+	views := f.Engine.Views()
+	create := f.monitorCreator(ctx, id, views)
+	for _, v := range views {
 		if v.Type == "smart" && v.MachineID == id {
 			have[v.Target] = true
 		}
@@ -145,12 +150,15 @@ func (f *Fleet) ensureSmartMonitors(ctx context.Context, id int64, disks []agent
 				return
 			}
 		}
-		_, err := f.Engine.Create(ctx, uptime.Config{
+		_, err := create(uptime.Config{
 			Name: name + " · " + diskLabel(d), Type: "smart", Target: d.ID, MachineID: id,
 			// The reading changes every 30 min; a check every 5 is plenty, and
 			// one confirmation is enough: the disk itself is the witness.
 			Interval: 300, Retries: 1, RetryInterval: 60, Notify: true, System: true, ParentIDs: []int64{parent},
 		})
+		if errors.Is(err, errMonitorCap) {
+			return
+		}
 		if err != nil {
 			f.Log.Warn("disk monitor", "disk", d.ID, "err", err)
 		}

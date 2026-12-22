@@ -235,6 +235,11 @@ function MachineRow({ m, open, guest }: { m: Machine; open: Incident[]; guest?: 
             {reason}
           </span>
         )}
+        {m.sameNameAs && (
+          <span className="cell-reason" data-status="degraded">
+            {t('machine.pendingSameName', { name: m.sameNameAs })}
+          </span>
+        )}
         {m.status === 'pending' && isAdmin && (
           <span className="row" style={{ gap: 'var(--s-2)', marginTop: 4 }}>
             <button className="btn btn--sm" onClick={() => decide(true)}>
@@ -794,6 +799,9 @@ function PendingBox({ m, onDecided }: { m: Machine; onDecided: (approved: boolea
         <div>
           <strong>{t('machine.pendingTitle')}</strong>
           <div>{t('machine.pendingBody')}</div>
+          {m.sameNameAs && (
+            <div style={{ color: 'var(--warn)' }}>{t('machine.pendingSameName', { name: m.sameNameAs })}</div>
+          )}
         </div>
         <div style={{ fontSize: 'var(--text-sm)' }}>
           {t('machine.fingerprint')} <span className="mono">{m.fingerprint}</span>

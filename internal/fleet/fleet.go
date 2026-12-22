@@ -114,6 +114,9 @@ type mstate struct {
 	features                                              []string // what the agent said in its last hello
 	peer                                                  Peer
 	createdAt                                             time.Time
+	knocked                                               time.Time // a pending agent's last attempt; not stored
+	nextMessage                                           time.Time // throttle's allowance
+	monitorCapSaid                                        bool
 	smart                                                 []smartDisk // last reading of each disk, by device
 	smartErrors                                           []string    // what the agent could not read
 	jobs                                                  []*jobState // backup and update jobs (jobs.go)
@@ -234,7 +237,7 @@ func (f *Fleet) load(ctx context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for rows.Next() {
-		m := &mstate{}
+		m := &mstate{knocked: f.clock()}
 		var since, seen, bye, created int64
 		var latest, cts, units, addrs string
 		if err := rows.Scan(&m.id, &m.name, &m.hostname, &m.os, &m.osVersion, &m.chassis, &m.arch, &m.version, &m.power, &m.powerSet, &m.nameSet, &m.local, &m.fingerprint, &m.pub, &m.approval, &m.status, &since, &seen, &bye, &m.monitorID, &latest, &cts, &units, &created, &addrs, &m.gateway); err != nil {
@@ -345,13 +348,19 @@ func (f *Fleet) MachineMonitorAt(ctx context.Context, ip string) int64 {
 	}
 	f.mu.Lock()
 	var id int64
+	var live bool
 	for mid, m := range f.ms {
 		if m.local || m.approval != "approved" {
 			continue
 		}
 		for _, a := range m.addrs {
-			if p, err := netip.ParsePrefix(a.CIDR); err == nil && p.Addr() == addr {
-				id = mid
+			if a.Contested || keyOf(a).ip != addr {
+				continue
+			}
+			// Two machines may hold it: one that is off and the one that got
+			// its address from DHCP.
+			if l := f.liveLocked(m); id == 0 || (l && !live) || (l == live && mid < id) {
+				id, live = mid, l
 			}
 		}
 	}
@@ -431,30 +440,32 @@ type Series struct {
 
 // Machine is the API view (ARCHITECTURE.md, "API de la fase 2").
 type Machine struct {
-	ID            int64             `json:"id"`
-	Name          string            `json:"name"`
-	Hostname      string            `json:"hostname"`
-	OS            string            `json:"os"`
-	OSVersion     string            `json:"osVersion"`
-	Chassis       string            `json:"chassis"`
-	Arch          string            `json:"arch"`
-	AgentVersion  string            `json:"agentVersion"`
-	Power         string            `json:"power"`
-	Status        string            `json:"status"`
-	StatusSince   time.Time         `json:"statusSince"`
-	LastSeen      *time.Time        `json:"lastSeen"`
-	UptimeSeconds *int64            `json:"uptimeSeconds"`
-	Local         bool              `json:"local"`
-	Fingerprint   string            `json:"fingerprint"`
-	CPU           agentproto.CPU    `json:"cpu"`
-	Mem           agentproto.Mem    `json:"mem"`
-	Swap          agentproto.Mem    `json:"swap"`
-	Disks         []agentproto.Disk `json:"disks"`
-	Net           agentproto.Net    `json:"net"`
-	GPUs          []agentproto.GPU  `json:"gpus"`
-	Series        Series            `json:"series"`
-	Alerts        int               `json:"alerts"`
-	MonitorID     int64             `json:"monitorId,omitempty"`
+	ID            int64      `json:"id"`
+	Name          string     `json:"name"`
+	Hostname      string     `json:"hostname"`
+	OS            string     `json:"os"`
+	OSVersion     string     `json:"osVersion"`
+	Chassis       string     `json:"chassis"`
+	Arch          string     `json:"arch"`
+	AgentVersion  string     `json:"agentVersion"`
+	Power         string     `json:"power"`
+	Status        string     `json:"status"`
+	StatusSince   time.Time  `json:"statusSince"`
+	LastSeen      *time.Time `json:"lastSeen"`
+	UptimeSeconds *int64     `json:"uptimeSeconds"`
+	Local         bool       `json:"local"`
+	Fingerprint   string     `json:"fingerprint"`
+	// SameNameAs: a pending machine calls itself like this approved one.
+	SameNameAs string            `json:"sameNameAs,omitempty"`
+	CPU        agentproto.CPU    `json:"cpu"`
+	Mem        agentproto.Mem    `json:"mem"`
+	Swap       agentproto.Mem    `json:"swap"`
+	Disks      []agentproto.Disk `json:"disks"`
+	Net        agentproto.Net    `json:"net"`
+	GPUs       []agentproto.GPU  `json:"gpus"`
+	Series     Series            `json:"series"`
+	Alerts     int               `json:"alerts"`
+	MonitorID  int64             `json:"monitorId,omitempty"`
 	// Phase 7: addresses and default gateway the agent reports.
 	Addrs   []agentproto.Addr `json:"addrs"`
 	Gateway string            `json:"gateway,omitempty"`
@@ -466,7 +477,7 @@ type Machine struct {
 
 func (f *Fleet) view(m *mstate, status string, alerts int, smartMons map[string]uptime.View) Machine {
 	v := Machine{ID: m.id, Name: m.name, Hostname: m.hostname, OS: m.os, OSVersion: m.osVersion, Chassis: m.chassis, Arch: m.arch, AgentVersion: m.version,
-		Power: m.power, Status: status, StatusSince: m.statusSince, Local: m.local, Fingerprint: m.fingerprint, Alerts: alerts, MonitorID: m.monitorID,
+		Power: m.power, Status: status, StatusSince: m.statusSince, Local: m.local, Fingerprint: m.fingerprint, SameNameAs: f.sameNameLocked(m), Alerts: alerts, MonitorID: m.monitorID,
 		Disks: []agentproto.Disk{}, GPUs: []agentproto.GPU{}, Series: Series{CPU: []float64{}, Mem: []float64{}},
 		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons)}
 	if !m.lastSeen.IsZero() {

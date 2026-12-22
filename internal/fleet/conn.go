@@ -235,6 +235,7 @@ func (f *Fleet) serveTransport(ctx context.Context, t agentproto.Transport, loca
 		return
 	}
 	c := &conn{f: f, sess: sess, machine: id, pending: map[string]chan agentproto.Message{}, streams: map[string]func(agentproto.Message){}, gone: make(chan struct{})}
+	f.throttle(ctx, id)
 	f.attach(ctx, id, c, sess.Hello.Inventory)
 	defer f.detach(ctx, id, c)
 	defer close(c.gone)
@@ -242,6 +243,9 @@ func (f *Fleet) serveTransport(ctx context.Context, t agentproto.Transport, loca
 		m, err := sess.RecvMsg()
 		if err != nil {
 			return
+		}
+		if !c.asked(m) {
+			f.throttle(ctx, id)
 		}
 		f.onMessage(ctx, c, m)
 	}
@@ -262,7 +266,7 @@ func tokenHash(tok string) []byte {
 //   - anything else: pending, with its fingerprint, until a person approves
 func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool) (int64, agentproto.Status) {
 	fp := agentproto.Fingerprint(sess.PeerKey)
-	inv := sess.Hello.Inventory
+	inv := cleanInventory(sess.Hello.Inventory)
 	f.mu.Lock()
 	var m *mstate
 	for _, x := range f.ms {
@@ -301,10 +305,13 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 		f.saveLocked(ctx, m)
 		f.mu.Unlock()
 		if wasPending {
-			f.closeApprovals(ctx, m.id)
+			f.closeApprovals(ctx, m.id, "approved")
 		}
 		return m.id, agentproto.Status{State: "accepted", Machine: m.id, Containers: !local}
 	case m != nil:
+		f.mu.Lock()
+		m.knocked = f.clock()
+		f.mu.Unlock()
 		return m.id, agentproto.Status{State: "pending", Message: fmt.Sprintf("Waiting for approval in Farranest · %s", fp)}
 	}
 
@@ -322,12 +329,13 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 	if nm.power != "intermittent" {
 		nm.power = "always"
 	}
+	var sameName string
 	if !local && !tokenOK {
 		// /agent/ws needs no login: without a cap, anyone who reaches it
 		// could fill the database and the review list with fake machines.
 		// Counting and adding under one lock, or parallel hellos all see
 		// room under the cap.
-		nm.approval, nm.status = "pending", "pending"
+		nm.approval, nm.status, nm.knocked = "pending", "pending", f.clock()
 		f.mu.Lock()
 		pending := 0
 		for _, x := range f.ms {
@@ -339,13 +347,14 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 				pending++
 			}
 		}
-		if pending >= maxPending {
+		if pending >= maxPending && !f.evictPendingLocked(ctx) {
 			f.mu.Unlock()
 			return 0, agentproto.Status{State: "rejected", Message: "There are too many machines waiting for approval; resolve them or use a sign-up token"}
 		}
 		err := f.create(ctx, nm)
 		if err == nil {
 			f.ms[nm.id] = nm
+			sameName = f.sameNameLocked(nm)
 		}
 		f.mu.Unlock()
 		if err != nil {
@@ -361,7 +370,7 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 	}
 	if nm.approval == "pending" {
 		f.Review.NeedsApproval(ctx, "machine", nm.id, fmt.Sprintf("Trust %s?", nm.name),
-			fmt.Sprintf("An agent without a sign-up token wants to send data and accept container and service commands. System: %s %s. Fingerprint: %s. Approve it only if you recognise the machine.", inv.OSVersion, inv.Arch, fp),
+			trustSummary(inv.OSVersion, inv.Arch, fp, sameName),
 			review.NewAction("machine", map[string]int64{"machineId": nm.id}))
 		f.Hub.Publish("machine", map[string]any{"id": nm.id})
 		return nm.id, agentproto.Status{State: "pending", Message: fmt.Sprintf("Waiting for approval in Farranest · %s", fp)}
@@ -413,8 +422,8 @@ func chassisWord(ch string, local bool) string {
 	return "a machine of unknown type"
 }
 
-func (f *Fleet) closeApprovals(ctx context.Context, id int64) {
-	f.DB.ExecContext(ctx, `UPDATE review_items SET state='approved', decided_at=?, decided_by='system' WHERE kind='approval' AND resource='machine' AND resource_id=? AND state='open' AND NOT `+review.Claimed, f.clock().UnixMilli(), strconv.FormatInt(id, 10))
+func (f *Fleet) closeApprovals(ctx context.Context, id int64, state string) {
+	f.DB.ExecContext(ctx, `UPDATE review_items SET state=?, decided_at=?, decided_by='system' WHERE kind='approval' AND resource='machine' AND resource_id=? AND state='open' AND NOT `+review.Claimed, state, f.clock().UnixMilli(), strconv.FormatInt(id, 10))
 	f.Hub.Publish("review", map[string]any{"machineId": id})
 }
 
@@ -452,6 +461,7 @@ func (f *Fleet) syncTasksOnConnect(ctx context.Context, id int64) {
 // agent connects, named after the hostname Farranest sees, which in a container is
 // the container ID.
 func (f *Fleet) applyInventoryLocked(m *mstate, inv agentproto.Inventory) (renamedFrom string) {
+	inv = cleanInventory(inv)
 	if inv.Hostname != "" {
 		m.hostname = inv.Hostname
 	}
@@ -485,7 +495,7 @@ func (f *Fleet) applyInventoryLocked(m *mstate, inv agentproto.Inventory) (renam
 	}
 	// An agent that reports no addresses (older version) keeps the last ones.
 	if len(inv.Addrs) > 0 {
-		m.addrs, m.gateway = inv.Addrs, inv.Gateway
+		m.addrs, m.gateway = f.claimAddrsLocked(m, inv.Addrs), inv.Gateway
 	}
 	return renamedFrom
 }

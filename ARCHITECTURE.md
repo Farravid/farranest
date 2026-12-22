@@ -614,7 +614,19 @@ confirming, because its services stop before the silence makes it off.
   first encrypted frame, after the hub proves its key. Without a token the
   machine stays pending with its fingerprint until a person approves. A known
   agent that shows up with another key is a new pending machine, not a
-  replacement.
+  replacement; its approval warns when it uses the name or hostname of an
+  approved machine. At most 20 wait at once, and one that has not tried again
+  for 10 minutes gives up its place (`internal/fleet/limits.go`).
+- **What an agent can make the hub store is limited**, also for an approved
+  one: inventory texts keep 64 printable characters, each list in a report 1000
+  entries, and each machine 2000 monitors created on its own (the audit log
+  says when it gets there). Reports above 10 messages per second per machine
+  wait; answers to the hub and log streams don't count.
+- **Addresses.** An IP or MAC that a machine starts reporting while another
+  approved one holds it (connected, or seen in the last 10 minutes) is stored as
+  contested: the map does not merge a scanned device by it and routes don't
+  depend on that machine. It clears once the other machine stops holding it.
+  An address nobody else reports is taken at face value.
 - **Each connection**: ephemeral X25519 signed by both ed25519 keys, HKDF-SHA256
   session keys, ChaCha20-Poly1305 frames with a strict counter (a replayed,
   reordered or altered frame ends the session). Encrypted even behind TLS so an

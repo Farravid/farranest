@@ -95,6 +95,7 @@ const keepSamples = 2 * time.Hour
 // Ingest records one metrics report from machine id.
 func (f *Fleet) Ingest(ctx context.Context, id int64, m agentproto.Metrics) {
 	now := f.clock()
+	m.Disks, m.GPUs = capped(m.Disks), capped(m.GPUs)
 	if m.At == 0 {
 		m.At = now.UnixMilli()
 	}

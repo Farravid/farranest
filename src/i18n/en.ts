@@ -880,6 +880,7 @@ export const en: Record<keyof typeof es, string> = {
   'machine.power.intermittentHint': "No alert when it goes off",
   'machine.pendingTitle': "Waiting for your approval",
   'machine.pendingBody': "It showed up without an enrolment token. Approve it only if its fingerprint matches the one the agent shows on that machine.",
+  'machine.pendingSameName': "“{name}” is already an approved machine and this agent has a different key. Unless you have just reinstalled its agent, reject it: another device may be using its name.",
   'machine.fingerprint': "Fingerprint",
   'machine.noHistory': "No history in this range",
   'machine.noHistoryBody': "The machine sent no metrics in this period.",

@@ -878,6 +878,7 @@ export const es = {
   'machine.power.intermittentHint': "No avisa si se apaga",
   'machine.pendingTitle': "Esperando tu aprobación",
   'machine.pendingBody': "Se presentó sin token de alta. Apruébala solo si su huella coincide con la que muestra el agente en esa máquina.",
+  'machine.pendingSameName': "«{name}» ya es una máquina aprobada y este agente tiene otra clave. Si no acabas de reinstalar su agente, recházalo: otro dispositivo puede estar usando su nombre.",
   'machine.fingerprint': "Huella",
   'machine.noHistory': "Sin historial en este periodo",
   'machine.noHistoryBody': "La máquina no envió métricas en este periodo.",

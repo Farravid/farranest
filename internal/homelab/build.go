@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -189,7 +190,8 @@ type mfacts struct {
 	ips     []netip.Addr // LAN addresses
 	prefix  []netip.Prefix
 	macs    []string
-	names   []string // name, hostname, short hostname (lower case)
+	claims  []netip.Addr // ips no other machine holds
+	names   []string     // name, hostname, short hostname (lower case)
 	tailnet bool
 	off     bool
 }
@@ -228,6 +230,10 @@ func (b *builder) machines() []*mfacts {
 			}
 			mf.ips = append(mf.ips, ip)
 			mf.prefix = append(mf.prefix, p.Masked())
+			if a.Contested {
+				continue
+			}
+			mf.claims = append(mf.claims, ip)
 			if a.MAC != "" {
 				mf.macs = append(mf.macs, strings.ToLower(a.MAC))
 			}
@@ -376,6 +382,21 @@ func (b *builder) networks(ms []*mfacts) {
 	b.lanOf = lanOf
 }
 
+// holder is the machine with that IP or MAC. Two may have it when one is off
+// and DHCP gave its address to the other: the one that is on wins.
+func holder(ms []*mfacts, ip netip.Addr, mac string) *mfacts {
+	var h *mfacts
+	for _, mf := range ms {
+		if !slices.Contains(mf.macs, mac) && !slices.Contains(mf.claims, ip) {
+			continue
+		}
+		if h == nil || (h.off && !mf.off) || (h.off == mf.off && mf.m.ID < h.m.ID) {
+			h = mf
+		}
+	}
+	return h
+}
+
 func (b *builder) devices(ms []*mfacts) {
 	for _, d := range b.f.Devices {
 		mac := strings.ToLower(d.MAC)
@@ -383,19 +404,7 @@ func (b *builder) devices(ms []*mfacts) {
 		if b.isRouter(d.IP) {
 			continue
 		}
-		var merged *mfacts
-		for _, mf := range ms {
-			for _, m := range mf.macs {
-				if m == mac {
-					merged = mf
-				}
-			}
-			for _, mip := range mf.ips {
-				if ip.IsValid() && mip == ip {
-					merged = mf
-				}
-			}
-		}
+		merged := holder(ms, ip, mac)
 		if merged != nil {
 			b.merged[devNode(mac)] = merged.id
 			n := b.nodes[merged.id]
@@ -834,12 +843,8 @@ func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
 		onMachine = pm
 	default:
 		ip, _ := netip.ParseAddr(host)
+		onMachine = holder(ms, ip, "")
 		for _, mf := range ms {
-			for _, mip := range mf.ips {
-				if ip.IsValid() && ip == mip {
-					onMachine = mf
-				}
-			}
 			for _, n := range mf.names {
 				if n == host {
 					onMachine = mf

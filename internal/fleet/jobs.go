@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -108,6 +109,12 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 	for _, j := range r.Jobs {
 		if j.ID == "" || (j.Kind != "backup" && j.Kind != "update" && j.Kind != "task") {
 			continue
+		}
+		if _, ok := known[j.ID]; !ok {
+			if len(known) >= maxReported {
+				continue
+			}
+			known[j.ID] = jobState{}
 		}
 		meta := j
 		meta.Runs = nil
@@ -253,7 +260,9 @@ func (f *Fleet) ensureJobMonitors(ctx context.Context, id int64, jobs []*jobStat
 	name := m.name
 	f.mu.Unlock()
 	have := map[string]bool{}
-	for _, v := range f.Engine.Views() {
+	views := f.Engine.Views()
+	create := f.monitorCreator(ctx, id, views)
+	for _, v := range views {
 		if v.Type == "job" && v.MachineID == id {
 			have[v.Target] = true
 		}
@@ -269,12 +278,15 @@ func (f *Fleet) ensureJobMonitors(ctx context.Context, id int64, jobs []*jobStat
 				return
 			}
 		}
-		_, err := f.Engine.Create(ctx, uptime.Config{
+		_, err := create(uptime.Config{
 			Name: name + " · " + jobLabel(j.Job), Type: "job", Target: target, MachineID: id,
 			// Runs are hours apart: a check every 5 min is plenty, and one
 			// confirmation is enough, the job's own result is the witness.
 			Interval: 300, Retries: 1, RetryInterval: 60, Notify: true, System: true, ParentIDs: []int64{parent},
 		})
+		if errors.Is(err, errMonitorCap) {
+			return
+		}
 		if err != nil {
 			f.Log.Warn("job monitor", "job", j.ID, "err", err)
 		}
