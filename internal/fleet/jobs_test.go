@@ -122,6 +122,34 @@ func TestJobPeriod(t *testing.T) {
 	if p := JobPeriod(agentproto.Job{Runs: one}); p != 0 {
 		t.Fatalf("unknown: %s", p)
 	}
+	// A Proxmox backup, which comes without its schedule, started by hand 18
+	// times in 50 minutes.
+	burst := func(from time.Time) (rs []agentproto.JobRun) {
+		for i := range 18 {
+			s := from.Add(time.Duration(i) * 50 * time.Minute / 17)
+			rs = append(rs, agentproto.JobRun{Start: s.UnixMilli(), End: s.Add(30 * time.Second).UnixMilli(), Result: "ok"})
+		}
+		return rs
+	}
+	tests := agentproto.Job{ID: "vzdump:nightly", Source: "pve", Kind: "backup", Runs: burst(now.Add(-5 * time.Hour))}
+	if p := JobPeriod(tests); p != 0 {
+		t.Errorf("only runs by hand: %s", p)
+	}
+	if o := JobObservation(tests, now, time.Time{}); o.Kind == "job_overdue" {
+		t.Errorf("nobody has to start it again: %s", o.Message)
+	}
+	nights := dailyRuns(now.AddDate(0, 0, -1), 5, time.Minute)
+	afterwards := append(nights, burst(time.UnixMilli(nights[4].Start).Add(6*time.Hour))...)
+	if p := JobPeriod(agentproto.Job{Source: "pve", Runs: afterwards}); p != 24*time.Hour {
+		t.Errorf("nightly, then by hand: %s", p)
+	}
+	var hourly []agentproto.JobRun
+	for i := 30; i > 0; i-- {
+		hourly = append(hourly, agentproto.JobRun{Start: now.Add(-time.Duration(i) * time.Hour).UnixMilli(), Result: "ok"})
+	}
+	if p := JobPeriod(agentproto.Job{Source: "pve", Runs: hourly}); p != time.Hour {
+		t.Errorf("every hour for more than a day: %s", p)
+	}
 	for _, sch := range []string{"boot", "path /x", "PathChanged /var/lib/app/app.config.json", "PathModified /a; PathExists /b"} {
 		if p := JobPeriod(agentproto.Job{Schedule: sch, Runs: dailyRuns(now, 5, time.Minute)}); p != 0 {
 			t.Errorf("%q runs on an event, never late: %s", sch, p)

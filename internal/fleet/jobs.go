@@ -366,6 +366,11 @@ func eventJob(s string) bool {
 // it), else the median gap between its last starts or, with fewer than three
 // runs, its interval or the gap to the next one. Zero when it can't be told,
 // and for a job that runs at boot, when a folder has something or by hand.
+//
+// Proxmox's own backups come without their schedule, so several started by hand
+// in a row (a backup being tested) look like a job that runs every few
+// minutes. Their gaps under the least grace don't count until they add up to a
+// day, as those of a backup that does run every hour do.
 func JobPeriod(j agentproto.Job) time.Duration {
 	if eventJob(j.Schedule) {
 		return 0
@@ -377,14 +382,26 @@ func JobPeriod(j agentproto.Job) time.Duration {
 	for _, r := range j.Runs {
 		starts = append(starts, r.Start)
 	}
-	if n := len(starts); n > 16 {
-		starts = starts[n-16:]
+	least := 10 * time.Second // two starts this close are one run seen twice
+	if j.Source == "pve" {
+		var short int64
+		for i := 1; i < len(starts); i++ {
+			if g := starts[i] - starts[i-1]; g <= jobGrace(0).Milliseconds() {
+				short += g
+			}
+		}
+		if short < (24 * time.Hour).Milliseconds() {
+			least = jobGrace(0)
+		}
 	}
 	var gaps []int64
 	for i := 1; i < len(starts); i++ {
-		if g := starts[i] - starts[i-1]; g > int64(10*time.Second/time.Millisecond) { // two starts this close are one run seen twice
+		if g := starts[i] - starts[i-1]; g > least.Milliseconds() {
 			gaps = append(gaps, g)
 		}
+	}
+	if n := len(gaps); n > 15 {
+		gaps = gaps[n-15:]
 	}
 	if len(gaps) >= 2 {
 		sort.Slice(gaps, func(a, b int) bool { return gaps[a] < gaps[b] })
