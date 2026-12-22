@@ -11,7 +11,7 @@ import (
 
 // The agent answers a missing file with the os error; anything else is not
 // knowing.
-func TestExists(t *testing.T) {
+func TestHasServiceWithoutOneLooksForTheFile(t *testing.T) {
 	answer := map[string]error{
 		"/srv/a/compose.yaml": nil,
 		"/srv/b/compose.yaml": errors.New("lstat /srv/b/compose.yaml: no such file or directory"),
@@ -28,9 +28,33 @@ func TestExists(t *testing.T) {
 		return json.RawMessage(`{"path":"` + a.Path + `"}`), nil
 	}
 	for p, want := range map[string][2]bool{"/srv/a/compose.yaml": {true, true}, "/srv/b/compose.yaml": {false, true}, "/srv/c/compose.yaml": {false, false}} {
-		ok, err := c.Exists(context.Background(), 1, p)
+		ok, err := c.HasService(context.Background(), 1, p, "")
 		if ok != want[0] || (err == nil) != want[1] {
 			t.Errorf("%s: %v %v", p, ok, err)
+		}
+	}
+}
+
+// A compose file with several apps outlives each of them: an app is gone when
+// its service leaves the file.
+func TestHasServiceLooksInsideTheFile(t *testing.T) {
+	files := map[string]string{
+		"/srv/media/compose.yaml":   "services:\n  player:\n    image: acme/player:1\n  # indexer:\n  #   image: acme/indexer:1\n",
+		"/srv/media/include.yaml":   "include:\n  - indexer/compose.yaml\nservices:\n  player:\n    image: acme/player:1\n",
+		"/srv/media/malformed.yaml": "services:\n  player: [\n",
+	}
+	c := agent(files, nil)
+	for _, x := range []struct {
+		file, service string
+		want          bool
+	}{
+		{"/srv/media/compose.yaml", "player", true},
+		{"/srv/media/compose.yaml", "indexer", false},
+		{"/srv/media/include.yaml", "indexer", true},
+		{"/srv/media/malformed.yaml", "indexer", true},
+	} {
+		if ok, err := c.HasService(context.Background(), 1, x.file, x.service); ok != x.want || err != nil {
+			t.Errorf("%s in %s: %v %v", x.service, x.file, ok, err)
 		}
 	}
 }

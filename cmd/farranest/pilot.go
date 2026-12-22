@@ -83,14 +83,14 @@ func newPilot(ctx context.Context, d pilotDeps) *pilot.Pilot {
 					files = append(files, f)
 				}
 				if len(files) > 0 {
-					out[fmt.Sprintf("%d:%s", c.MachineID, c.Name)] = pilot.ComposeLoc{MachineID: c.MachineID, Files: files}
+					out[fmt.Sprintf("%d:%s", c.MachineID, c.Name)] = pilot.ComposeLoc{MachineID: c.MachineID, Files: files, Service: c.Labels["com.docker.compose.service"]}
 				}
 			}
 			return out
 		},
 		ComposeKept: func(ctx context.Context, loc pilot.ComposeLoc) (bool, bool) {
 			hc := hostcompose.Client{Call: d.fl.Call}
-			return pilot.KeptAny(loc.Files, func(f string) (bool, error) { return hc.Exists(ctx, loc.MachineID, f) })
+			return pilot.KeptAny(loc.Files, func(f string) (bool, error) { return hc.HasService(ctx, loc.MachineID, f, loc.Service) })
 		},
 		LocalMachine: d.fl.LocalID,
 		ProxyHosts: func() map[string]bool {

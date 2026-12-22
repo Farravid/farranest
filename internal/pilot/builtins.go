@@ -842,10 +842,9 @@ func undoArchive(ctx context.Context, p *Pilot, a *Action) error {
 //   - A removed container: its monitor is retired (Docker no longer knows it)
 //     and stays quiet; then the service and its checks are archived, or the
 //     monitor alone when it belongs to no service. This holds for a service
-//     found by its proxy route too: the app is its container. An app whose
-//     compose file is still on its machine is only stopped (docker compose
-//     down): it stays, retired and quiet, until it comes back or its compose
-//     goes.
+//     found by its proxy route too: the app is its container. An app that
+//     is still in its compose file is only stopped (docker compose down): it
+//     stays, retired and quiet, until it comes back or leaves the compose.
 //   - A route gone from the proxy, or a Docker service without a container
 //     monitor: archived once its source stopped reporting it. A source that
 //     reports nothing at all (Docker unreachable, proxy down) is skipped:

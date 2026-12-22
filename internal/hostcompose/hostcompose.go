@@ -11,6 +11,8 @@ import (
 	"path"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/gitops"
 	"github.com/farravid/farranest/internal/upd"
@@ -32,18 +34,33 @@ func (c *Client) read(ctx context.Context, machineID int64, p string) (*agentpro
 	return &f, json.Unmarshal(raw, &f)
 }
 
-// Exists says whether the file p is on the machine. The agent answers a
+// HasService says whether the compose file p is on the machine and still has
+// service; with service empty, whether the file is there. The agent answers a
 // missing file with the os error text, the only sign it gives: any other
 // error (agent offline, outside compose.roots) is returned as one.
-func (c *Client) Exists(ctx context.Context, machineID int64, p string) (bool, error) {
-	_, err := c.read(ctx, machineID, p)
+func (c *Client) HasService(ctx context.Context, machineID int64, p, service string) (bool, error) {
+	f, err := c.read(ctx, machineID, p)
 	switch {
 	case err == nil:
-		return true, nil
+		return service == "" || mayHaveService(f.Content, service), nil
 	case strings.Contains(err.Error(), "no such file or directory"):
 		return false, nil
 	}
 	return false, err
+}
+
+// mayHaveService is false only when the file certainly doesn't have the
+// service: one that includes others, or doesn't parse, may.
+func mayHaveService(content []byte, service string) bool {
+	var f struct {
+		Include  any            `yaml:"include"`
+		Services map[string]any `yaml:"services"`
+	}
+	if yaml.Unmarshal(content, &f) != nil || f.Include != nil {
+		return true
+	}
+	_, ok := f.Services[service]
+	return ok
 }
 
 func (c *Client) Locate(ctx context.Context, machineID int64, project, workingDir string, configFiles []string, service, image string) (*upd.HostLocation, error) {

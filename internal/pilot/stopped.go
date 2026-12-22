@@ -12,20 +12,22 @@ import (
 	"github.com/farravid/farranest/internal/pilotgate"
 )
 
-// ComposeLoc is where a container's compose files live: what docker compose
-// down leaves behind and deleting the app takes away.
+// ComposeLoc is where a container's compose files live and its service in
+// them: what docker compose down leaves behind and deleting the app takes
+// away. Service is empty in one remembered before it was recorded.
 type ComposeLoc struct {
 	MachineID int64    `json:"machineId"`
 	Files     []string `json:"files"`
+	Service   string   `json:"service,omitempty"`
 }
 
-// KeptAny says whether one of files is still on its machine; known is false
-// when none was found and at least one couldn't be looked at (agent offline,
-// outside compose.roots).
-func KeptAny(files []string, exists func(file string) (bool, error)) (kept, known bool) {
+// KeptAny says whether one of files still has the app; known is false when
+// none does and at least one couldn't be looked at (agent offline, outside
+// compose.roots).
+func KeptAny(files []string, has func(file string) (bool, error)) (kept, known bool) {
 	known = true
 	for _, f := range files {
-		ok, err := exists(f)
+		ok, err := has(f)
 		if err != nil {
 			known = false
 			continue
