@@ -244,15 +244,47 @@ func TestDefaultCatalog(t *testing.T) {
 	Default()
 }
 
-// What an AI model writes in Spanish is no catalog message, whatever language
-// the reader asks for.
-func TestSpanishSentenceStaysAsWritten(t *testing.T) {
-	for _, s := range []string{
-		"Rehice el mapa con una disposición compacta en 4 columnas, de unos 1800 px de alto en vez de 3200.",
-		"Quité una flecha repetida: no (era la misma relación).",
-	} {
-		if got := Translate(EN, s); got != s {
-			t.Errorf("Translate(en, %q) = %q", s, got)
+// What an AI model wrote is not a catalog message, in any language: the reader
+// gets its words. The texts of the hub in the same places are translated.
+func TestMiddlewareLeavesAITextAlone(t *testing.T) {
+	const es, en = "Rehice el mapa en 4 columnas. La copia falló: el disco está lleno", "The backup failed: the disk is full"
+	for lang, text := range map[string]string{EN: es, ES: en} {
+		h := Default().Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			writeTestJSON(w, map[string]any{
+				"run":       map[string]any{"by": "ai", "model": "m", "summary": text, "error": "Answered"},
+				"assessed":  map[string]any{"by": "ai", "summary": text, "breaking": []string{text}, "migrations": []string{text}},
+				"diagnosis": map[string]any{"model": "m", "summary": text},
+				"reused":    map[string]any{"model": "reused", "summary": "Same as at 15:04: “" + text + "”"},
+				"rules":     map[string]any{"by": "rules", "summary": "Answered"},
+			})
+		}))
+		r := httptest.NewRequest("GET", "/", nil)
+		r.AddCookie(&http.Cookie{Name: CookieName, Value: lang})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var out map[string]map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []string{"run", "assessed", "diagnosis"} {
+			if got := out[k]["summary"]; got != text {
+				t.Errorf("%s, %s: %v", lang, k, got)
+			}
+		}
+		for _, k := range []string{"breaking", "migrations"} {
+			if got := out["assessed"][k].([]any)[0]; got != text {
+				t.Errorf("%s, %s: %v", lang, k, got)
+			}
+		}
+		same, answered := "Same as at 15:04: “"+text+"”", "Answered"
+		if lang == ES {
+			same, answered = "igual que a las 15:04: «"+text+"»", "Respondió"
+		}
+		if got := out["reused"]["summary"]; got != same {
+			t.Errorf("%s, reused: %v", lang, got)
+		}
+		if out["rules"]["summary"] != answered || out["run"]["error"] != answered {
+			t.Errorf("%s: the hub's own texts: %v, %v", lang, out["rules"]["summary"], out["run"]["error"])
 		}
 	}
 }
@@ -290,6 +322,9 @@ func TestAIDestinations(t *testing.T) {
 	for in, want := range map[string]string{
 		`AI: connection “Local” (the default one)`: "IA: conexión «Local» (la predeterminada)",
 		`AI: connection “Cloud”`:                   "IA: conexión «Cloud»",
+		// The AI that Farranest found (cmd/farranest/chat.go).
+		"Ollama running on atlas":                "Ollama que corre en atlas",
+		"Use Ollama running on atlas as the AI?": "¿Usar Ollama que corre en atlas como IA?",
 	} {
 		if got := Translate(ES, in); got != want {
 			t.Errorf("Translate(es, %q) = %q, want %q", in, got, want)

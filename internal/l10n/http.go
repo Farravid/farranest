@@ -63,6 +63,18 @@ var messageKeys = map[string]bool{
 	"toolsNote":   true,
 }
 
+// aiKeys are the messageKeys that an AI model fills in an object it wrote.
+var aiKeys = map[string]bool{"summary": true, "breaking": true, "migrations": true}
+
+// byAI: an AI model wrote the texts of this object: a map run or an assessment
+// ("by": "ai"), or a diagnosis, which says its model ("reused": the hub quotes
+// an earlier one). They stay as the model wrote them: matched against the
+// catalog, a sentence in the other language came out with words of both.
+func byAI(o map[string]any) bool {
+	model, _ := o["model"].(string)
+	return o["by"] == "ai" || (model != "" && model != "reused" && o["by"] == nil)
+}
+
 // nameKeys hold names. The server builds some of them as "<machine> · <what>"
 // ("atlas · disk /srv > 90 %"); in those only the parts after the first are
 // translated. A name without that shape is never translated.
@@ -235,7 +247,11 @@ func (t *jsonWalk) walk(v any, path []string) any {
 			x[i] = t.walk(x[i], path)
 		}
 	case map[string]any:
+		ai := byAI(x)
 		for k := range x {
+			if ai && aiKeys[k] {
+				continue
+			}
 			x[k] = t.walk(x[k], append(path[:len(path):len(path)], k))
 		}
 	}

@@ -338,7 +338,7 @@ func TestHistoryAndReuse(t *testing.T) {
 	c := a.calls[0]
 	var d Diagnosis
 	json.Unmarshal([]byte(c.Reused), &d)
-	if !strings.HasPrefix(d.Summary, "Same as at "+old.Format("15:04")+": chronic swap") || d.Cause != "vm that does not fit" {
+	if !strings.HasPrefix(d.Summary, "Same as at "+old.Format("15:04")+": “chronic swap") || d.Cause != "vm that does not fit" {
 		t.Fatalf("reused: %q", c.Reused)
 	}
 	if !strings.Contains(c.User, "chronic swap") {
