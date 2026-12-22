@@ -535,7 +535,7 @@ func (s *Service) warnAmbiguous(amb []Ambiguity) {
 		key := fmt.Sprint(a.MachineID, a.By, a.Guests, a.Others)
 		if !s.warned[key] {
 			s.warned[key] = true
-			s.Log.Warn("proxmox: a machine is linked to no guest (see Settings › Proxmox VE)", "machine", a.MachineName, "by", a.By, "guests", a.Guests, "others", a.Others)
+			s.Log.Warn("proxmox: the machine a guest runs in is not clear (see Settings › Proxmox VE)", "machine", a.MachineName, "by", a.By, "guests", a.Guests, "others", a.Others)
 		}
 	}
 }

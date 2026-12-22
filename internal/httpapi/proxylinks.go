@@ -4,12 +4,15 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/farravid/farranest/internal/catalog"
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/uptime"
 )
 
 // LinkProxyRoutes joins what the reverse proxy publishes with the containers
@@ -83,22 +86,33 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 }
 
 // upstreamMachine is the monitor of the machine with an agent a route sends
-// to by IP (llm → 192.168.1.30:8000, orion), or 0.
-func (s *Server) upstreamMachine(ctx context.Context, upstream string) int64 {
+// to by IP (llm → 192.168.1.30:8000, orion), or 0. disputed: two machines
+// report that address now. byIP is false for a name, which says nothing about
+// the machine behind it.
+func (s *Server) upstreamMachine(ctx context.Context, upstream string) (monitor int64, disputed, byIP bool) {
 	u, err := url.Parse(discovery.UpstreamURL(upstream))
-	if err != nil || u.Hostname() == "" || s.Fleet == nil {
-		return 0
+	if err != nil || s.Fleet == nil {
+		return 0, false, false
 	}
-	return s.Fleet.MachineMonitorAt(ctx, u.Hostname())
+	if _, err := netip.ParseAddr(u.Hostname()); err != nil {
+		return 0, false, false
+	}
+	monitor, disputed = s.Fleet.MachineMonitorAt(ctx, u.Hostname())
+	return monitor, disputed, true
 }
 
 // dependOnMachine makes the checks of a route's card depend on the machine
 // behind it, for those made before monitorsForDiscovered did it: switched off
 // on purpose, its services are off, not down. Checks a person created,
 // edited or gave a parent, or the configuration file manages, are left alone.
+// A machine Farranest set as the parent stops being it when the address is no
+// longer its own, and when two machines dispute the address no one is:
+// switching one off must not silence what is behind the other. One that is off
+// stays while no machine reports the address: its last report may have left
+// without it, with the network already down.
 func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
-	mid := s.upstreamMachine(ctx, rt.Upstream)
-	if mid == 0 {
+	mid, disputed, byIP := s.upstreamMachine(ctx, rt.Upstream)
+	if !byIP {
 		return
 	}
 	var sid int64
@@ -106,18 +120,38 @@ func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
 		return
 	}
 	machine, _ := s.Engine.View(mid)
+	var parents []int64
+	if mid != 0 {
+		parents = []int64{mid}
+	}
 	for _, v := range s.Engine.Views() {
-		if v.Type != "http" || v.ServiceID == nil || *v.ServiceID != sid || v.ArchivedAt != nil || v.ConfigKey != "" || len(v.ParentIDs) > 0 || s.editedByPerson(ctx, v.ID) {
+		if v.Type != "http" || v.ServiceID == nil || *v.ServiceID != sid || v.ArchivedAt != nil || v.ConfigKey != "" || slices.Equal(v.ParentIDs, parents) || s.editedByPerson(ctx, v.ID) {
 			continue
 		}
+		var old uptime.View
+		if len(v.ParentIDs) > 0 {
+			var ok bool
+			if old, ok = s.Engine.View(v.ParentIDs[0]); !ok || len(v.ParentIDs) > 1 || old.Type != "machine" {
+				continue
+			}
+			if mid == 0 && !disputed && s.Fleet.IsOff(old.MachineID) {
+				continue
+			}
+		}
 		cfg := v.Config
-		cfg.ParentIDs = []int64{mid}
+		cfg.ParentIDs = parents
 		if _, err := s.Engine.Update(ctx, cfg); err != nil {
 			s.Log.Warn("depending on the machine", "name", v.Name, "err", err)
 			continue
 		}
-		s.Audit.Record(ctx, "system", "monitor.update", fmt.Sprintf("monitor:%d", v.ID),
-			fmt.Sprintf("“%s” now depends on “%s”: the route leads to that machine, and a machine that is off is not an outage", v.Name, machine.Name), nil)
+		why := fmt.Sprintf("“%s” now depends on “%s”: the route leads to that machine, and a machine that is off is not an outage", v.Name, machine.Name)
+		switch {
+		case disputed:
+			why = fmt.Sprintf("“%s” no longer depends on a machine: two of them report the address its route leads to", v.Name)
+		case mid == 0:
+			why = fmt.Sprintf("“%s” no longer depends on “%s”: its route does not lead to an address of that machine", v.Name, old.Name)
+		}
+		s.Audit.Record(ctx, "system", "monitor.update", fmt.Sprintf("monitor:%d", v.ID), why, nil)
 	}
 }
 

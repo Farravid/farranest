@@ -322,6 +322,16 @@ func (s *Session) RecvMsg() (Message, error) {
 
 func (s *Session) Close() error { return s.T.Close() }
 
+// CloseNow closes without the goodbye of a WebSocket, which waits several
+// seconds for a peer that may be gone.
+func (s *Session) CloseNow() {
+	if t, ok := s.T.(*WSTransport); ok {
+		t.C.CloseNow()
+		return
+	}
+	s.T.Close()
+}
+
 // --- local Unix socket framing ---
 
 // StreamTransport frames messages on a byte stream with a 4-byte length.

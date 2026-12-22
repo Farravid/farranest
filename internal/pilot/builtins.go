@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -866,6 +867,9 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 		}
 	}
 	names := p.containerRefs(ctx)
+	if p.containersCut(ctx) {
+		names = nil // a container that is not listed may still exist
+	}
 	hosts := p.proxyHosts()
 	now := p.now()
 	p.rememberComposes(ctx, mons)
@@ -962,6 +966,20 @@ func (p *Pilot) containerRefs(ctx context.Context) map[string]bool {
 		}
 	}
 	return names
+}
+
+// containersCut: some machine reports more containers than Farranest keeps.
+func (p *Pilot) containersCut(ctx context.Context) bool {
+	var ms []struct {
+		Truncated []string `json:"truncated"`
+	}
+	p.read(ctx, "/api/v1/machines", &ms)
+	for _, m := range ms {
+		if slices.Contains(m.Truncated, "containers") {
+			return true
+		}
+	}
+	return false
 }
 
 // RestoreReturned unarchives what the pilot archived because its container

@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -189,7 +190,8 @@ type mfacts struct {
 	ips     []netip.Addr // LAN addresses
 	prefix  []netip.Prefix
 	macs    []string
-	names   []string // name, hostname, short hostname (lower case)
+	claims  []netip.Addr // ips no other machine holds
+	names   []string     // name, hostname, short hostname (lower case)
 	tailnet bool
 	off     bool
 }
@@ -203,7 +205,7 @@ func (b *builder) machines() []*mfacts {
 		mf := &mfacts{m: m, id: machineNode(m.ID), off: m.Status == "off"}
 		for _, n := range []string{m.Name, m.Hostname} {
 			n = strings.ToLower(n)
-			if n != "" {
+			if _, err := netip.ParseAddr(n); n != "" && err != nil { // an address is only taken from Addrs
 				mf.names = append(mf.names, n)
 				if short, _, ok := strings.Cut(n, "."); ok {
 					mf.names = append(mf.names, short)
@@ -228,6 +230,10 @@ func (b *builder) machines() []*mfacts {
 			}
 			mf.ips = append(mf.ips, ip)
 			mf.prefix = append(mf.prefix, p.Masked())
+			if a.Contested {
+				continue
+			}
+			mf.claims = append(mf.claims, ip)
 			if a.MAC != "" {
 				mf.macs = append(mf.macs, strings.ToLower(a.MAC))
 			}
@@ -376,6 +382,44 @@ func (b *builder) networks(ms []*mfacts) {
 	b.lanOf = lanOf
 }
 
+// named is the machine with that name, or nil when several have it: names
+// are not unique, and any agent chooses its own.
+func named(ms []*mfacts, name string) *mfacts {
+	var h *mfacts
+	for _, mf := range ms {
+		if slices.Contains(mf.names, name) {
+			if h != nil {
+				return nil
+			}
+			h = mf
+		}
+	}
+	return h
+}
+
+// holder is the machine with that IP or MAC. Two may have it when one is off
+// and DHCP gave its address to the other: the one that is on wins. Otherwise
+// there is no telling, and neither does.
+func holder(ms []*mfacts, ip netip.Addr, mac string) *mfacts {
+	var h *mfacts
+	tie := false
+	for _, mf := range ms {
+		if !slices.Contains(mf.macs, mac) && !slices.Contains(mf.claims, ip) {
+			continue
+		}
+		switch {
+		case h == nil || (h.off && !mf.off):
+			h, tie = mf, false
+		case h.off == mf.off:
+			tie = true
+		}
+	}
+	if tie {
+		return nil
+	}
+	return h
+}
+
 func (b *builder) devices(ms []*mfacts) {
 	for _, d := range b.f.Devices {
 		mac := strings.ToLower(d.MAC)
@@ -383,19 +427,7 @@ func (b *builder) devices(ms []*mfacts) {
 		if b.isRouter(d.IP) {
 			continue
 		}
-		var merged *mfacts
-		for _, mf := range ms {
-			for _, m := range mf.macs {
-				if m == mac {
-					merged = mf
-				}
-			}
-			for _, mip := range mf.ips {
-				if ip.IsValid() && mip == ip {
-					merged = mf
-				}
-			}
-		}
+		merged := holder(ms, ip, mac)
 		if merged != nil {
 			b.merged[devNode(mac)] = merged.id
 			n := b.nodes[merged.id]
@@ -833,18 +865,10 @@ func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
 	case "localhost", "127.0.0.1", "::1", "host.docker.internal", "172.17.0.1":
 		onMachine = pm
 	default:
-		ip, _ := netip.ParseAddr(host)
-		for _, mf := range ms {
-			for _, mip := range mf.ips {
-				if ip.IsValid() && ip == mip {
-					onMachine = mf
-				}
-			}
-			for _, n := range mf.names {
-				if n == host {
-					onMachine = mf
-				}
-			}
+		if ip, err := netip.ParseAddr(host); err == nil {
+			onMachine = holder(ms, ip, "")
+		} else if pm == nil || b.findCtr(pm, host, nil) == nil { // Docker resolves its containers first
+			onMachine = named(ms, host)
 		}
 	}
 	if onMachine != nil {
@@ -956,12 +980,8 @@ func (b *builder) services(ms []*mfacts) {
 					}
 				}
 			}
-			for _, mf := range ms {
-				for _, nm := range mf.names {
-					if nm == host {
-						b.edge("routes_to", n.ID, mf.id, "", b.src("home", s.URL))
-					}
-				}
+			if mf := named(ms, host); mf != nil {
+				b.edge("routes_to", n.ID, mf.id, "", b.src("home", s.URL))
 			}
 			continue
 		}

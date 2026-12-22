@@ -141,3 +141,26 @@ func TestUpstreamURL(t *testing.T) {
 		}
 	}
 }
+
+// A host in two matchers gets the first block's upstream, in every pass.
+func TestCaddyfileHostInTwoMatchers(t *testing.T) {
+	const src = `*.home.arpa {
+	@zeta host app.home.arpa
+	@alfa host app.home.arpa
+	@mid host app.home.arpa
+	handle @zeta {
+		reverse_proxy 192.0.2.1:80
+	}
+	handle @alfa {
+		reverse_proxy 192.0.2.2:80
+	}
+	handle @mid {
+		reverse_proxy 192.0.2.3:80
+	}
+}`
+	for range 50 {
+		if got := ParseCaddyfile(src); len(got) != 1 || got[0].Upstream != "192.0.2.1:80" {
+			t.Fatalf("%+v", got)
+		}
+	}
+}

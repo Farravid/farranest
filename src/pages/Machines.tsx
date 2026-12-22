@@ -115,6 +115,15 @@ export function Machines() {
           )
         }
       />
+      {count('pending') >= pendingLimit && (
+        <div className="explain" data-status="degraded" role="status">
+          <Info />
+          <div>
+            <strong>{t('machines.queueFull', { n: pendingLimit })}</strong>
+            <div>{t('machines.queueFullBody')}</div>
+          </div>
+        </div>
+      )}
       {error ? (
         <ErrorState error={error} onRetry={reload} />
       ) : !data ? (
@@ -163,6 +172,9 @@ export function Machines() {
   )
 }
 
+/** As many as Farranest keeps waiting (maxPending in internal/fleet/conn.go). */
+const pendingLimit = 20
+
 /** Approve or reject a machine that showed up without an enrolment token. */
 function useDecide(m: Machine, after?: (approved: boolean) => void) {
   const { t } = useI18n()
@@ -176,7 +188,15 @@ function useDecide(m: Machine, after?: (approved: boolean) => void) {
       })
       if (!yes) return
     }
-    await api.post(`/machines/${m.id}/${ok ? 'approve' : 'reject'}`)
+    try {
+      await api.post(`/machines/${m.id}/${ok ? 'approve' : 'reject'}`, { fingerprint: m.fingerprint })
+    } catch (e) {
+      const changed = e instanceof ApiError && e.code === 'machine_changed'
+      toast({ text: changed ? t('machines.changed', { name: m.name }) : t('error.generic.title'), tone: 'error' })
+      invalidate('/machines')
+      invalidate('/review')
+      return
+    }
     invalidate('/machines')
     invalidate('/review')
     toast({
@@ -235,8 +255,13 @@ function MachineRow({ m, open, guest }: { m: Machine; open: Incident[]; guest?: 
             {reason}
           </span>
         )}
+        {m.sameNameAs && (
+          <span className="cell-reason" data-status="degraded">
+            {t('machine.pendingSameName', { name: m.sameNameAs })}
+          </span>
+        )}
         {m.status === 'pending' && isAdmin && (
-          <span className="row" style={{ gap: 'var(--s-2)', marginTop: 4 }}>
+          <span className="row" style={{ gap: 'var(--s-2)', marginTop: 4, flexWrap: 'wrap' }}>
             <button className="btn btn--sm" onClick={() => decide(true)}>
               <Check /> {t('machines.approve')}
             </button>
@@ -762,6 +787,12 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
           <div>{m.power === 'intermittent' ? t('machine.offNormal') : t('machine.offAlert')}</div>
         </div>
       )}
+      {m.truncated && m.truncated.length > 0 && (
+        <div className="explain" data-status="degraded">
+          <Info />
+          <div>{t('machine.truncated', { list: m.truncated.map((k) => t(`machine.truncated.${k}`)).join(', ') })}</div>
+        </div>
+      )}
       {m.status === 'pending' ? (
         <PendingBox m={m} onDecided={(ok) => (ok ? q.reload() : navigate('/infrastructure/machines'))} />
       ) : (
@@ -794,12 +825,15 @@ function PendingBox({ m, onDecided }: { m: Machine; onDecided: (approved: boolea
         <div>
           <strong>{t('machine.pendingTitle')}</strong>
           <div>{t('machine.pendingBody')}</div>
+          {m.sameNameAs && (
+            <div style={{ color: 'var(--warn)' }}>{t('machine.pendingSameName', { name: m.sameNameAs })}</div>
+          )}
         </div>
         <div style={{ fontSize: 'var(--text-sm)' }}>
           {t('machine.fingerprint')} <span className="mono">{m.fingerprint}</span>
         </div>
         {isAdmin && (
-          <div className="row" style={{ gap: 'var(--s-2)' }}>
+          <div className="row" style={{ gap: 'var(--s-2)', flexWrap: 'wrap' }}>
             <button className="btn btn--sm" onClick={() => decide(true)}>
               <Check /> {t('machines.approve')}
             </button>

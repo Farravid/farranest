@@ -614,7 +614,44 @@ confirming, because its services stop before the silence makes it off.
   first encrypted frame, after the hub proves its key. Without a token the
   machine stays pending with its fingerprint until a person approves. A known
   agent that shows up with another key is a new pending machine, not a
-  replacement.
+  replacement; its approval warns when it uses the name or hostname of an
+  approved machine. The decision carries the fingerprint the person saw and is
+  refused with 409 if the machine has another one by then: SQLite gives a freed
+  id to the next machine. At most 20 wait at once, and one that has not tried
+  again for 10 minutes gives up its place, along with its approval
+  (`internal/fleet/limits.go`). The Machines page says when the list is full.
+- **What one report can bring is limited**, also from an approved agent.
+  Inventory texts keep 64 visible characters, 128 addresses and 32 features. In
+  the other reports (`internal/fleet/clamp.go`) names keep 300 bytes and longer
+  texts 4096, without control or text direction characters; maps keep 256
+  entries and lists 1000, except disks (256), GPUs (64), runs of a job (500),
+  pending packages and egress flows (10,000 each), SMART counters (64) and
+  errors (100). A machine gets at most 2000 monitors on its own (the audit log
+  says when it gets there), and a disk one SMART history row per minute. These
+  are limits per report: the rows that history tables gather over time are
+  bounded by the message rate and by retention, not by a total.
+- **A cut list proves nothing missing.** When containers, units, jobs or disks
+  reach their limit, the machine page says so, a container or a failed unit
+  that is not in the list is inconclusive instead of gone or healthy, and the
+  pilot archives nothing for a missing container.
+- **One connection per machine, 10 messages per second.** A new connection
+  closes the previous one, so an agent whose old connection is half closed gets
+  back in. Above the rate (after a burst of 100) the hub waits before reading
+  the next message, so what waits stays with the agent and not in the hub's
+  memory. Answers to the hub and log streams don't count.
+- **Addresses.** A machine holds its IPs and MACs until it has been silent for
+  10 minutes, also after it says goodbye. Another approved machine that reports
+  one of them meanwhile has it stored as contested: the map does not merge a
+  scanned device by it. Every dispute goes to the audit log, once per address.
+  While two machines that are on report the same address, contested or not,
+  neither becomes the parent of what the proxy sends there, whichever reported
+  it first. A parent set automatically is removed then, and corrected when the
+  address changes hands; one a person or the configuration file set stays. With
+  every machine that reports it off, the last one seen is the parent. A machine
+  that is off also stays as the parent while none reports the address, and any
+  parent stays when the route goes by name. After those 10 minutes a
+  claim can't be told apart from DHCP giving the address away, and an address
+  nobody else reports is taken at face value.
 - **Each connection**: ephemeral X25519 signed by both ed25519 keys, HKDF-SHA256
   session keys, ChaCha20-Poly1305 frames with a strict counter (a replayed,
   reordered or altered frame ends the session). Encrypted even behind TLS so an
@@ -733,7 +770,9 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   `power_set` (a person chose it), `power_from` (the machine it follows:
   while nobody chose, a guest with the MAC address of a machine that a person
   marked `intermittent` is too, copies included, see `followed`; an agent's
-  own `power` does not count, and each start goes to the audit log),
+  own `power` does not count, nor does it follow one when another machine that
+  reports the address, even contested, is always on; each start goes to the
+  audit log),
   `watch` (0 once a person deleted the monitor: not recreated), `rtime` (the
   guest's registration time, PVE 9.3+), `name` (for `api`, the URL),
   `parents` (the ones Farranest set; others are a person's and stay, see
@@ -778,7 +817,8 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   locally administered ones (a bridge's; Proxmox before 8.1 made its guests'
   the same way, and nothing tells them apart). What cannot be settled is not
   linked and is listed in `ambiguous`, with `by`: `mac` or `name` (several
-  guests), `machines` (several machines with the guest's address), `cards`
+  guests), `machines` (several machines with the guest's address), `contested`
+  (linked to the machine that had the address first; others report it), `cards`
   (same name, other cards). While some guest's addresses are unread, a machine
   without a link keeps the parents it had, and a link by name does not replace
   them. The guest's, node's and API's monitors

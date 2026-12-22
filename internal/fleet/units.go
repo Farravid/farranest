@@ -60,7 +60,7 @@ func (f *Fleet) probeUnits(cfg uptime.Config) uptime.Observation {
 		raw = f.rawLocked(m, now)
 		units = append(units, m.units...)
 		for _, j := range m.jobs {
-			if j.Unit != "" {
+			if j.Unit != "" && !j.pastCut { // nobody judges a job past the cut
 				jobUnits[j.Unit] = true
 			}
 		}
@@ -69,7 +69,11 @@ func (f *Fleet) probeUnits(cfg uptime.Config) uptime.Observation {
 	if raw != "up" {
 		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The machine is not reporting right now"}
 	}
-	return UnitsObservation(units, jobUnits, now)
+	o := UnitsObservation(units, jobUnits, now)
+	if o.Outcome == uptime.OutcomeOK && cut(units) {
+		o.Outcome, o.Message = uptime.OutcomeInconclusive, "The machine reports more units than Farranest keeps: a failed one could be missing"
+	}
+	return o
 }
 
 // UnitsObservation: down with the failed units that aren't jobs.

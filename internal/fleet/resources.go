@@ -22,6 +22,7 @@ import (
 
 var (
 	ErrNotFound       = errors.New("not_found")
+	ErrMachineChanged = errors.New("machine_changed")
 	ErrNotRestartable = errors.New("not_restartable")
 	ErrBadAction      = errors.New("bad_action")
 	ErrNotConnected   = errors.New("not_connected")
@@ -120,6 +121,7 @@ func (f *Fleet) ensureLocal(ctx context.Context) {
 
 // SetContainers stores a container snapshot and incorporates new containers.
 func (f *Fleet) SetContainers(ctx context.Context, id int64, list []agentproto.Container) {
+	list = capped(list, maxReported)
 	f.mu.Lock()
 	m := f.ms[id]
 	if m == nil {
@@ -137,6 +139,7 @@ func (f *Fleet) SetContainers(ctx context.Context, id int64, list []agentproto.C
 }
 
 func (f *Fleet) SetUnits(ctx context.Context, id int64, list []agentproto.Unit) {
+	list = capped(list, maxReported)
 	f.mu.Lock()
 	m := f.ms[id]
 	if m == nil {
@@ -185,6 +188,7 @@ type forgetItem struct {
 // job: its monitor starts paused, and the summary says so.
 func (f *Fleet) incorporate(ctx context.Context, id int64, machine string, local bool, list []agentproto.Container) {
 	views := f.Engine.Views()
+	create := f.monitorCreator(ctx, id, views)
 	var items []forgetItem
 	var names, paused []string
 	var parent int64
@@ -204,8 +208,11 @@ func (f *Fleet) incorporate(ctx context.Context, id int64, machine string, local
 				return
 			}
 		}
-		v, err := f.Engine.Create(ctx, uptime.Config{Name: c.Name, Type: "docker", Target: c.Name, MachineID: id,
+		v, err := create(uptime.Config{Name: c.Name, Type: "docker", Target: c.Name, MachineID: id,
 			Interval: 60, Timeout: 10, Retries: 3, RetryInterval: 15, Notify: true, ParentIDs: []int64{parent}})
+		if errors.Is(err, errMonitorCap) {
+			break
+		}
 		if err != nil {
 			f.Log.Warn("container monitor", "container", c.Name, "err", err)
 			continue

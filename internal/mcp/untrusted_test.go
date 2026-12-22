@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,5 +58,17 @@ func TestJobLogsMarkedUntrusted(t *testing.T) {
 	meta, _ := toolText(res.Text, res.Structured, false, res.Untrusted)["_meta"].(map[string]any)
 	if meta == nil {
 		t.Fatal("no _meta.untrusted")
+	}
+}
+
+// A pending agent picks its name, and that of the approved machine it calls
+// itself like comes back with it.
+func TestMachineNamesAreUntrusted(t *testing.T) {
+	for tool, prefix := range map[string]string{"list_machines": "$[*]", "get_machine": "$"} {
+		for _, field := range []string{"name", "hostname", "sameNameAs"} {
+			if !slices.Contains(find(tool).Untrusted, prefix+"."+field) {
+				t.Errorf("%s: %s is not marked untrusted", tool, field)
+			}
+		}
 	}
 }

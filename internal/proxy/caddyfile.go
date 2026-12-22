@@ -184,6 +184,7 @@ func ParseCaddyfile(src string) []Route {
 		matchers := map[string][]string{}
 		root := cfScope{}
 		scopes := map[string]*cfScope{}
+		var order []string // of scopes: the first one with a host decides
 		var walk func(nodes []*cfNode, sc *cfScope)
 		walk = func(nodes []*cfNode, sc *cfScope) {
 			for _, c := range nodes {
@@ -215,6 +216,7 @@ func ParseCaddyfile(src string) []Route {
 					if s == nil {
 						s = &cfScope{}
 						scopes[name] = s
+						order = append(order, name)
 					}
 					walk(c.children, s)
 				default:
@@ -229,13 +231,13 @@ func ParseCaddyfile(src string) []Route {
 				add(host, scheme, root)
 			}
 		}
-		for name, sc := range scopes {
+		for _, name := range order {
 			scheme := "https"
 			if len(addrs) > 0 {
 				_, scheme = splitCaddyAddress(addrs[0])
 			}
 			for _, h := range matchers[name] {
-				s := *sc
+				s := *scopes[name]
 				s.protected = s.protected || root.protected
 				add(h, scheme, s)
 			}

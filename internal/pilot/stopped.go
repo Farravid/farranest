@@ -211,10 +211,13 @@ func (p *Pilot) purgeArchived(ctx context.Context) {
 		return
 	}
 	var names, hosts map[string]bool
-	for _, s := range svcs {
-		if names == nil {
-			names, hosts = p.containerRefs(ctx), p.proxyHosts()
+	if len(svcs) > 0 {
+		names, hosts = p.containerRefs(ctx), p.proxyHosts()
+		if p.containersCut(ctx) {
+			names = nil // a container that is not listed may still exist
 		}
+	}
+	for _, s := range svcs {
 		id, stop := p.purgeStart(ctx, fmt.Sprintf("service:%d", s.id), fmt.Sprintf("Delete %s and its checks", s.name))
 		if stop {
 			return

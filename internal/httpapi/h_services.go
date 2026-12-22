@@ -599,7 +599,7 @@ func (s *Server) monitorsForDiscovered(ctx context.Context, d discovery.Discover
 		}
 		if parents == nil {
 			// On another machine with an agent: switched off, it is off, not down.
-			if mid := s.upstreamMachine(ctx, d.CheckURL); mid != 0 {
+			if mid, _, _ := s.upstreamMachine(ctx, d.CheckURL); mid != 0 {
 				parents = []int64{mid}
 			}
 		}

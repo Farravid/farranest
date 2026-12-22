@@ -513,7 +513,7 @@ export interface ProxmoxView {
   nodes: ProxmoxNode[] | null
   guests: ProxmoxGuest[] | null
   storage: ProxmoxStorage[] | null
-  /** Machines left unlinked for a reason a person can remove. */
+  /** Machines left unlinked, or whose address others report too, for a reason a person can remove. */
   ambiguous: ProxmoxAmbiguity[]
 }
 
@@ -521,8 +521,8 @@ export interface ProxmoxAmbiguity {
   machineId: number
   machineName: string
   /** mac, name: it fits several guests. machines: `others` report the guest's MAC address too.
-   * cards: the guest has its name and other network cards. */
-  by: 'mac' | 'name' | 'machines' | 'cards'
+   * contested: it is linked, and `others` report the guest's MAC address too. cards: the guest has its name and other network cards. */
+  by: 'mac' | 'name' | 'machines' | 'contested' | 'cards'
   guests: { ref: string; name: string }[]
   others?: string[]
 }
@@ -567,6 +567,10 @@ export interface Machine {
   uptimeSeconds: number | null
   local: boolean
   fingerprint: string
+  /** A pending machine calls itself like this approved one. */
+  sameNameAs?: string
+  /** Lists its agent reports longer than Farranest keeps. */
+  truncated?: ('containers' | 'units' | 'jobs' | 'disks')[]
   cpu: { pct: number | null; load1: number | null; cores: number; tempC: number | null }
   mem: { usedBytes: number; totalBytes: number; pct: number | null }
   swap: { usedBytes: number; totalBytes: number; pct: number | null }

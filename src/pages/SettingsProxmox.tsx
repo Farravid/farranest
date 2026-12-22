@@ -200,7 +200,7 @@ function TestResult({ r }: { r: ProxmoxTest | { failed: string } }) {
   )
 }
 
-const AMBIGUOUS = { mac: 'pve.ambiguousMac', name: 'pve.ambiguous', machines: 'pve.ambiguousMachines', cards: 'pve.ambiguousCards' } as const
+const AMBIGUOUS = { mac: 'pve.ambiguousMac', name: 'pve.ambiguous', machines: 'pve.ambiguousMachines', contested: 'pve.contestedMac', cards: 'pve.ambiguousCards' } as const
 
 /** What the last read found, under the form: the person sees whether the saved token works. */
 export function Ambiguous({ v }: { v: ProxmoxView }) {

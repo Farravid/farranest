@@ -44,6 +44,7 @@ func (f *Fleet) PutDemoMachine(ctx context.Context, d DemoMachine) (int64, error
 	f.mu.Lock()
 	f.ms[m.id] = m
 	f.saveLocked(ctx, m)
+	sameName := f.sameNameLocked(m)
 	f.mu.Unlock()
 	switch m.approval {
 	case "approved":
@@ -53,8 +54,8 @@ func (f *Fleet) PutDemoMachine(ctx context.Context, d DemoMachine) (int64, error
 		}
 	case "pending":
 		f.Review.NeedsApproval(ctx, "machine", m.id, fmt.Sprintf("Trust %s?", m.name),
-			fmt.Sprintf("An agent without a sign-up token wants to send data and accept container and service commands. System: %s %s. Fingerprint: %s. Approve it only if you recognise the machine.", d.OSVersion, d.Arch, d.Fingerprint),
-			review.NewAction("machine", map[string]int64{"machineId": m.id}))
+			trustSummary(d.OSVersion, d.Arch, d.Fingerprint, sameName),
+			review.NewAction("machine", map[string]any{"machineId": m.id, "fingerprint": m.fingerprint}))
 	}
 	return m.id, nil
 }
@@ -64,7 +65,7 @@ func (f *Fleet) SetAddrs(ctx context.Context, id int64, addrs []agentproto.Addr,
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if m := f.ms[id]; m != nil {
-		m.addrs, m.gateway = addrs, gateway
+		m.addrs, m.gateway = f.claimAddrsLocked(m, addrs), gateway
 		f.saveLocked(ctx, m)
 	}
 }

@@ -198,3 +198,31 @@ func TestListBeforePagesByActivityTime(t *testing.T) {
 		t.Fatalf("pages gave %v, want %s", got, want)
 	}
 }
+
+// A machine that reports more containers than Farranest keeps proves nothing
+// about the ones that are not listed: nothing is archived or forgotten.
+func TestCutContainerListProvesNothingGone(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.doer.resp = map[string]string{
+		"GET /api/v1/services":       `[{"id":1,"name":"App","source":"docker","sourceRef":"media/app"}]`,
+		"GET /api/v1/monitors?all=1": `[]`,
+		"GET " + allMonitors:         `[]`,
+		"GET /api/v1/containers":     `[{"id":"1:other","name":"other"}]`,
+		"GET /api/v1/machines":       `[{"id":1,"truncated":["containers"]}]`,
+		"DELETE /api/v1/services/2":  `{}`,
+	}
+	w.p.putState(ctx, "missing:1", w.now.Add(-GoneAfter-time.Hour).Format(time.RFC3339))
+	w.archivedService(t, 2, "media/hidden")
+	if got := w.p.detectGone(ctx); len(got) != 0 {
+		t.Fatalf("archives with a cut list: %+v", got)
+	}
+	w.p.purgeArchived(ctx)
+	if !w.discovered(t, "media/hidden") {
+		t.Fatal("the tray forgot a container that may still run")
+	}
+	w.doer.resp["GET /api/v1/machines"] = `[{"id":1}]`
+	if got := w.p.detectGone(ctx); len(got) != 1 {
+		t.Fatalf("with the whole list it is gone: %+v", got)
+	}
+}

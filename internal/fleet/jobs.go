@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -61,12 +62,16 @@ type jobState struct {
 	seen time.Time
 	gen  int       // m.jobsGen of the last report that mentioned it
 	back time.Time // when it was reported again after being gone
+	// pastCut: the last report was cut and doesn't mention it. It may still be
+	// there, but what is known of it is old.
+	pastCut bool
 }
 
 // storedJob is what jobs.data holds.
 type storedJob struct {
 	agentproto.Job
-	Back int64 `json:"back,omitempty"` // jobState.back, unix ms
+	Back    int64 `json:"back,omitempty"`    // jobState.back, unix ms
+	PastCut bool  `json:"pastCut,omitempty"` // jobState.pastCut
 }
 
 // gone: the machine's last report didn't mention the job (its timer was
@@ -89,6 +94,7 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		boot = time.UnixMilli(l.At).Add(-time.Duration(*l.UptimeSeconds) * time.Second)
 	}
 	known := make(map[string]jobState, len(m.jobs))
+	pastCut := map[string]int64{} // ID → dbID
 	for _, j := range m.jobs {
 		k := *j
 		// A job the agent could not read never went away: it is as late as before.
@@ -96,6 +102,9 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 			k.back = now
 		}
 		known[j.ID] = k
+		if cut(r.Jobs) && !j.gone(m) {
+			pastCut[j.ID] = j.dbID
+		}
 	}
 	f.mu.Unlock()
 
@@ -108,6 +117,12 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 	for _, j := range r.Jobs {
 		if j.ID == "" || (j.Kind != "backup" && j.Kind != "update" && j.Kind != "task") {
 			continue
+		}
+		if _, ok := known[j.ID]; !ok {
+			if len(known) >= maxReported {
+				continue
+			}
+			known[j.ID] = jobState{}
 		}
 		meta := j
 		meta.Runs = nil
@@ -125,7 +140,7 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 			return
 		}
 		runs := make([]agentproto.JobRun, 0, len(j.Runs))
-		reported := append(cutRuns(old.Runs, j, boot, len(r.Errors) > 0), j.Runs...)
+		reported := append(cutRuns(old.Runs, j, boot, len(r.Errors) > 0 || len(j.Runs) >= maxRuns), j.Runs...)
 		for _, run := range reported {
 			if run.ID == "" || run.Start <= 0 {
 				continue
@@ -138,6 +153,15 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		js := &jobState{Job: meta, dbID: dbID, seen: now, back: old.back}
 		js.Runs = recentRuns(mergeRuns(old.Runs, runs), now)
 		states = append(states, js)
+		delete(pastCut, j.ID)
+	}
+	// With the seen_at of the others, neither a restart nor pruneJobs takes
+	// them for removed.
+	for _, dbID := range pastCut {
+		if _, err := tx.ExecContext(ctx, `UPDATE jobs SET seen_at=?, data=json_set(data,'$.pastCut',json('true')) WHERE id=?`, now.UnixMilli(), dbID); err != nil {
+			f.Log.Warn("saving job past the cut", "job", dbID, "err", err)
+			return
+		}
 	}
 	names := make([]any, 0, len(r.Stores)+1)
 	names = append(names, id)
@@ -157,6 +181,9 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 		m.jobsGen++
 		byID := map[string]*jobState{}
 		for _, j := range m.jobs {
+			if _, ok := pastCut[j.ID]; ok {
+				j.gen, j.seen, j.pastCut = m.jobsGen, now, true
+			}
 			byID[j.ID] = j
 		}
 		for _, s := range states {
@@ -253,7 +280,9 @@ func (f *Fleet) ensureJobMonitors(ctx context.Context, id int64, jobs []*jobStat
 	name := m.name
 	f.mu.Unlock()
 	have := map[string]bool{}
-	for _, v := range f.Engine.Views() {
+	views := f.Engine.Views()
+	create := f.monitorCreator(ctx, id, views)
+	for _, v := range views {
 		if v.Type == "job" && v.MachineID == id {
 			have[v.Target] = true
 		}
@@ -269,12 +298,15 @@ func (f *Fleet) ensureJobMonitors(ctx context.Context, id int64, jobs []*jobStat
 				return
 			}
 		}
-		_, err := f.Engine.Create(ctx, uptime.Config{
+		_, err := create(uptime.Config{
 			Name: name + " · " + jobLabel(j.Job), Type: "job", Target: target, MachineID: id,
 			// Runs are hours apart: a check every 5 min is plenty, and one
 			// confirmation is enough, the job's own result is the witness.
 			Interval: 300, Retries: 1, RetryInterval: 60, Notify: true, System: true, ParentIDs: []int64{parent},
 		})
+		if errors.Is(err, errMonitorCap) {
+			return
+		}
 		if err != nil {
 			f.Log.Warn("job monitor", "job", j.ID, "err", err)
 		}
@@ -315,7 +347,7 @@ func (f *Fleet) probeJob(cfg uptime.Config) uptime.Observation {
 		raw, upSince = f.rawLocked(m, now), m.statusSince
 		others = append(others, m.jobs...)
 		for _, j := range m.jobs {
-			if strconv.FormatInt(j.dbID, 10) == cfg.Target && !j.gone(m) {
+			if strconv.FormatInt(j.dbID, 10) == cfg.Target && !j.gone(m) && !j.pastCut {
 				c := j.Job
 				c.Runs = append([]agentproto.JobRun(nil), j.Runs...)
 				job, dbID, upSince = &c, j.dbID, later(upSince, j.back)
@@ -962,7 +994,7 @@ func (f *Fleet) loadJobs(ctx context.Context) error {
 			continue
 		}
 		if m := f.ms[mid]; m != nil {
-			s := &jobState{Job: j.Job, dbID: id, seen: time.UnixMilli(seen)}
+			s := &jobState{Job: j.Job, dbID: id, seen: time.UnixMilli(seen), pastCut: j.PastCut}
 			if j.Back > 0 {
 				s.back = time.UnixMilli(j.Back)
 			}

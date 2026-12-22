@@ -112,6 +112,9 @@ type Addr struct {
 	Iface string `json:"iface"`
 	CIDR  string `json:"cidr"` // 192.168.1.10/24, 100.64.12.10/32
 	MAC   string `json:"mac,omitempty"`
+	// Contested is set by the hub, whatever the agent says: another machine
+	// already holds this address, so nothing is attributed to this one by it.
+	Contested bool `json:"contested,omitempty"`
 }
 
 type CPU struct {

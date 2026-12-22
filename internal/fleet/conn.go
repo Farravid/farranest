@@ -235,16 +235,31 @@ func (f *Fleet) serveTransport(ctx context.Context, t agentproto.Transport, loca
 		return
 	}
 	c := &conn{f: f, sess: sess, machine: id, pending: map[string]chan agentproto.Message{}, streams: map[string]func(agentproto.Message){}, gone: make(chan struct{})}
+	f.throttle(ctx, id) // reconnecting without pause waits too
 	f.attach(ctx, id, c, sess.Hello.Inventory)
 	defer f.detach(ctx, id, c)
 	defer close(c.gone)
 	for {
 		m, err := sess.RecvMsg()
-		if err != nil {
+		if err != nil || f.superseded(c) {
 			return
 		}
+		asked := c.asked(m)
 		f.onMessage(ctx, c, m)
+		// The wait comes before reading the next one: a message that waits
+		// after being read is up to 8 MiB of memory.
+		if m = (agentproto.Message{}); !asked {
+			f.throttle(ctx, id)
+		}
 	}
+}
+
+// superseded: the machine has connected again since c.
+func (f *Fleet) superseded(c *conn) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m := f.ms[c.machine]
+	return m == nil || m.conn != c
 }
 
 // maxPending caps machines waiting for approval (agents without a token).
@@ -262,7 +277,7 @@ func tokenHash(tok string) []byte {
 //   - anything else: pending, with its fingerprint, until a person approves
 func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool) (int64, agentproto.Status) {
 	fp := agentproto.Fingerprint(sess.PeerKey)
-	inv := sess.Hello.Inventory
+	inv := cleanInventory(sess.Hello.Inventory)
 	f.mu.Lock()
 	var m *mstate
 	for _, x := range f.ms {
@@ -301,10 +316,13 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 		f.saveLocked(ctx, m)
 		f.mu.Unlock()
 		if wasPending {
-			f.closeApprovals(ctx, m.id)
+			f.closeApprovals(ctx, m.id, "approved")
 		}
 		return m.id, agentproto.Status{State: "accepted", Machine: m.id, Containers: !local}
 	case m != nil:
+		f.mu.Lock()
+		m.knocked = f.clock()
+		f.mu.Unlock()
 		return m.id, agentproto.Status{State: "pending", Message: fmt.Sprintf("Waiting for approval in Farranest · %s", fp)}
 	}
 
@@ -322,12 +340,13 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 	if nm.power != "intermittent" {
 		nm.power = "always"
 	}
+	var sameName string
 	if !local && !tokenOK {
 		// /agent/ws needs no login: without a cap, anyone who reaches it
 		// could fill the database and the review list with fake machines.
 		// Counting and adding under one lock, or parallel hellos all see
 		// room under the cap.
-		nm.approval, nm.status = "pending", "pending"
+		nm.approval, nm.status, nm.knocked = "pending", "pending", f.clock()
 		f.mu.Lock()
 		pending := 0
 		for _, x := range f.ms {
@@ -339,13 +358,14 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 				pending++
 			}
 		}
-		if pending >= maxPending {
+		if pending >= maxPending && !f.evictPendingLocked(ctx) {
 			f.mu.Unlock()
 			return 0, agentproto.Status{State: "rejected", Message: "There are too many machines waiting for approval; resolve them or use a sign-up token"}
 		}
 		err := f.create(ctx, nm)
 		if err == nil {
 			f.ms[nm.id] = nm
+			sameName = f.sameNameLocked(nm)
 		}
 		f.mu.Unlock()
 		if err != nil {
@@ -361,8 +381,8 @@ func (f *Fleet) admit(ctx context.Context, sess *agentproto.Session, local bool)
 	}
 	if nm.approval == "pending" {
 		f.Review.NeedsApproval(ctx, "machine", nm.id, fmt.Sprintf("Trust %s?", nm.name),
-			fmt.Sprintf("An agent without a sign-up token wants to send data and accept container and service commands. System: %s %s. Fingerprint: %s. Approve it only if you recognise the machine.", inv.OSVersion, inv.Arch, fp),
-			review.NewAction("machine", map[string]int64{"machineId": nm.id}))
+			trustSummary(inv.OSVersion, inv.Arch, fp, sameName),
+			review.NewAction("machine", map[string]any{"machineId": nm.id, "fingerprint": fp}))
 		f.Hub.Publish("machine", map[string]any{"id": nm.id})
 		return nm.id, agentproto.Status{State: "pending", Message: fmt.Sprintf("Waiting for approval in Farranest · %s", fp)}
 	}
@@ -413,8 +433,8 @@ func chassisWord(ch string, local bool) string {
 	return "a machine of unknown type"
 }
 
-func (f *Fleet) closeApprovals(ctx context.Context, id int64) {
-	f.DB.ExecContext(ctx, `UPDATE review_items SET state='approved', decided_at=?, decided_by='system' WHERE kind='approval' AND resource='machine' AND resource_id=? AND state='open' AND NOT `+review.Claimed, f.clock().UnixMilli(), strconv.FormatInt(id, 10))
+func (f *Fleet) closeApprovals(ctx context.Context, id int64, state string) {
+	f.DB.ExecContext(ctx, `UPDATE review_items SET state=?, decided_at=?, decided_by='system' WHERE kind='approval' AND resource='machine' AND resource_id=? AND state='open' AND NOT `+review.Claimed, state, f.clock().UnixMilli(), strconv.FormatInt(id, 10))
 	f.Hub.Publish("review", map[string]any{"machineId": id})
 }
 
@@ -422,14 +442,24 @@ func (f *Fleet) attach(ctx context.Context, id int64, p Peer, inv agentproto.Inv
 	f.mu.Lock()
 	m := f.ms[id]
 	var old, name string
+	var prev *conn
 	if m != nil {
+		if c, ok := p.(*conn); ok {
+			prev, m.conn = m.conn, c
+		}
 		m.peer, m.byeAt, m.lastSeen = p, time.Time{}, f.clock()
 		old = f.applyInventoryLocked(m, inv)
 		name = m.name
 		f.saveLocked(ctx, m)
 	}
 	f.mu.Unlock()
+	// One connection per machine. The previous one is usually half closed
+	// (the machine lost its network), so nothing waits for its goodbye.
+	if prev != nil && prev.sess != nil {
+		prev.sess.CloseNow()
+	}
 	f.renamed(ctx, id, old, name)
+	f.recordDisputes(ctx, id)
 	f.ensureMonitor(ctx, id)
 	f.Hub.Publish("machine", map[string]any{"id": id})
 	if p != nil {
@@ -452,6 +482,7 @@ func (f *Fleet) syncTasksOnConnect(ctx context.Context, id int64) {
 // agent connects, named after the hostname Farranest sees, which in a container is
 // the container ID.
 func (f *Fleet) applyInventoryLocked(m *mstate, inv agentproto.Inventory) (renamedFrom string) {
+	inv = cleanInventory(inv)
 	if inv.Hostname != "" {
 		m.hostname = inv.Hostname
 	}
@@ -485,7 +516,7 @@ func (f *Fleet) applyInventoryLocked(m *mstate, inv agentproto.Inventory) (renam
 	}
 	// An agent that reports no addresses (older version) keeps the last ones.
 	if len(inv.Addrs) > 0 {
-		m.addrs, m.gateway = inv.Addrs, inv.Gateway
+		m.addrs, m.gateway = f.claimAddrsLocked(m, inv.Addrs), inv.Gateway
 	}
 	return renamedFrom
 }
@@ -502,19 +533,33 @@ func (f *Fleet) renamed(ctx context.Context, id int64, old, name string) {
 
 func (f *Fleet) detach(ctx context.Context, id int64, p Peer) {
 	f.mu.Lock()
-	if m := f.ms[id]; m != nil && m.peer == p {
-		m.peer = nil
-		f.saveLocked(ctx, m)
+	if m := f.ms[id]; m != nil {
+		if c, ok := p.(*conn); ok && m.conn == c {
+			m.conn = nil
+		}
+		if m.peer == p {
+			m.peer = nil
+			f.saveLocked(ctx, m)
+		}
 	}
 	f.mu.Unlock()
 	f.Hub.Publish("machine", map[string]any{"id": id})
+}
+
+// report decodes a report into v, cut down to the limits (clamp.go).
+func (f *Fleet) report(c *conn, m agentproto.Message, v any) bool {
+	if err := decodeReport(m.Data, v); err != nil {
+		f.Log.Warn("agent: report refused", "machine", c.machine, "type", m.Type, "err", err)
+		return false
+	}
+	return true
 }
 
 func (f *Fleet) onMessage(ctx context.Context, c *conn, m agentproto.Message) {
 	switch m.Type {
 	case "hello":
 		var inv agentproto.Inventory
-		if json.Unmarshal(m.Data, &inv) == nil {
+		if f.report(c, m, &inv) {
 			f.mu.Lock()
 			var old, name string
 			if ms := f.ms[c.machine]; ms != nil {
@@ -529,6 +574,7 @@ func (f *Fleet) onMessage(ctx context.Context, c *conn, m agentproto.Message) {
 				}
 			}
 			f.mu.Unlock()
+			f.recordDisputes(ctx, c.machine)
 			if old != "" {
 				f.renamed(ctx, c.machine, old, name)
 				f.Hub.Publish("machine", map[string]any{"id": c.machine})
@@ -536,37 +582,37 @@ func (f *Fleet) onMessage(ctx context.Context, c *conn, m agentproto.Message) {
 		}
 	case "metrics":
 		var mt agentproto.Metrics
-		if json.Unmarshal(m.Data, &mt) == nil {
+		if f.report(c, m, &mt) {
 			f.Ingest(ctx, c.machine, mt)
 		}
 	case "containers":
 		var list []agentproto.Container
-		if json.Unmarshal(m.Data, &list) == nil {
+		if f.report(c, m, &list) {
 			f.SetContainers(ctx, c.machine, list)
 		}
 	case "egress":
 		var e agentproto.Egress
-		if json.Unmarshal(m.Data, &e) == nil {
+		if f.report(c, m, &e) {
 			f.IngestEgress(ctx, c.machine, e)
 		}
 	case "smart":
 		var r agentproto.SmartReport
-		if json.Unmarshal(m.Data, &r) == nil {
+		if f.report(c, m, &r) {
 			f.IngestSmart(ctx, c.machine, r)
 		}
 	case "jobs":
 		var r agentproto.JobsReport
-		if json.Unmarshal(m.Data, &r) == nil {
+		if f.report(c, m, &r) {
 			f.IngestJobs(ctx, c.machine, r)
 		}
 	case "packages":
 		var r agentproto.PackagesReport
-		if json.Unmarshal(m.Data, &r) == nil {
+		if f.report(c, m, &r) {
 			f.IngestPackages(ctx, c.machine, r)
 		}
 	case "units":
 		var list []agentproto.Unit
-		if json.Unmarshal(m.Data, &list) == nil {
+		if f.report(c, m, &list) {
 			f.SetUnits(ctx, c.machine, list)
 		}
 	case "bye":
@@ -705,13 +751,19 @@ func (f *Fleet) useToken(ctx context.Context, tok string) bool {
 }
 
 // Approve trusts a pending machine (review approval). The agent retries every
-// minute and is accepted on its next attempt.
-func (f *Fleet) Approve(ctx context.Context, id int64) error {
+// minute and is accepted on its next attempt. fingerprint is the one the
+// person saw: a machine that gave up its place leaves its id to the next one.
+// Empty only for approvals stored before they carried it.
+func (f *Fleet) Approve(ctx context.Context, id int64, fingerprint string) error {
 	f.mu.Lock()
 	m := f.ms[id]
 	if m == nil {
 		f.mu.Unlock()
 		return sql.ErrNoRows
+	}
+	if fingerprint != "" && m.fingerprint != fingerprint {
+		f.mu.Unlock()
+		return ErrMachineChanged
 	}
 	m.approval, m.status = "approved", "off"
 	f.saveLocked(ctx, m)
@@ -724,12 +776,16 @@ func (f *Fleet) Approve(ctx context.Context, id int64) error {
 }
 
 // Reject keeps the key on record as rejected, so the same agent stays out.
-func (f *Fleet) Reject(ctx context.Context, id int64) error {
+func (f *Fleet) Reject(ctx context.Context, id int64, fingerprint string) error {
 	f.mu.Lock()
 	m := f.ms[id]
 	if m == nil {
 		f.mu.Unlock()
 		return sql.ErrNoRows
+	}
+	if fingerprint != "" && m.fingerprint != fingerprint {
+		f.mu.Unlock()
+		return ErrMachineChanged
 	}
 	m.approval, m.status = "rejected", "off"
 	f.saveLocked(ctx, m)

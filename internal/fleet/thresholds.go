@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -122,7 +123,9 @@ func (f *Fleet) ensureThresholds(ctx context.Context, id int64, disks []agentpro
 		}
 	}
 	have := map[string]bool{}
-	for _, v := range f.Engine.Views() {
+	views := f.Engine.Views()
+	create := f.monitorCreator(ctx, id, views)
+	for _, v := range views {
 		if v.Type == "threshold" && v.MachineID == id {
 			have[thresholdRef(id, v.Metric, thresholdTarget(v.Config), v.Severity)] = true
 		}
@@ -132,7 +135,9 @@ func (f *Fleet) ensureThresholds(ctx context.Context, id int64, disks []agentpro
 		if have[ref] || review.Ignored(ctx, f.DB, "threshold", ref) {
 			continue
 		}
-		f.createThreshold(ctx, id, name, parent, w.Template, w.target)
+		if _, err := create(thresholdConfig(id, name, parent, w.Template, w.target)); errors.Is(err, errMonitorCap) {
+			return
+		}
 	}
 }
 
@@ -143,16 +148,16 @@ func thresholdTarget(c uptime.Config) string {
 	return c.Target
 }
 
-func (f *Fleet) createThreshold(ctx context.Context, id int64, machine string, parent int64, t Template, target string) (uptime.View, error) {
+func thresholdConfig(id int64, machine string, parent int64, t Template, target string) uptime.Config {
 	tg := target
 	if tg == "" {
 		tg = t.Metric
 	}
-	return f.Engine.Create(ctx, uptime.Config{
+	return uptime.Config{
 		Name: fmt.Sprintf("%s · %s > %g%s", machine, label(t.Metric, target), t.Above, unit(t.Metric)),
 		Type: "threshold", Target: tg, MachineID: id, Metric: t.Metric, Above: t.Above, Window: t.Window, Severity: t.Severity,
 		Interval: 60, Retries: 2, RetryInterval: 30, Notify: true, System: true, ParentIDs: []int64{parent},
-	})
+	}
 }
 
 // --- probes for machine, threshold and remote container monitors ---
@@ -269,6 +274,9 @@ func (f *Fleet) probeRemoteContainer(cfg uptime.Config) uptime.Observation {
 		// An empty list is more likely Docker unreachable on the agent than every container removed.
 		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The machine reports no containers"}
 	}
+	if ct == nil && listed >= maxReported {
+		return uptime.Observation{At: now, Outcome: uptime.OutcomeInconclusive, Message: "The machine reports more containers than Farranest keeps and this one is not among them"}
+	}
 	if ct == nil {
 		return uptime.ContainerGone(now, "on the machine")
 	}
@@ -349,7 +357,7 @@ func (f *Fleet) PutThresholds(ctx context.Context, id int64, list []Threshold) (
 			}
 			continue
 		}
-		v, err := f.createThreshold(ctx, id, m.name, parent, Template{t.Metric, t.Above, t.Window, t.Severity}, target)
+		v, err := f.Engine.Create(ctx, thresholdConfig(id, m.name, parent, Template{t.Metric, t.Above, t.Window, t.Severity}, target))
 		if err != nil {
 			return nil, err
 		}
