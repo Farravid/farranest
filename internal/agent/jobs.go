@@ -204,9 +204,10 @@ var (
 	jobBackupWords = regexp.MustCompile(`restic|borg|backup|snapshot|vzdump|kopia|rsnapshot|duplicati|rclone|copias?[-_ ]?(de[-_ ])?seguridad`) // spanish:ok matches units named in Spanish
 	// Timers of the system that match the words but are not backups or
 	// updates: dpkg's own database copy, apt's list refresh, PVE and PBS's
-	// daily subscription and list checks, housekeeping.
+	// daily subscription and list checks, snapper's local snapshots and their
+	// cleanup, housekeeping.
 	jobSkip = []string{"apt-daily.service", "dpkg-db-backup.service", "pve-daily-update.service", "proxmox-backup-daily-update.service",
-		"man-db.service", "logrotate.service", "fstrim.service", "e2scrub*", "xfs_scrub*", "systemd-tmpfiles-*"}
+		"man-db.service", "logrotate.service", "fstrim.service", "e2scrub*", "xfs_scrub*", "systemd-tmpfiles-*", "snapper-*"}
 	aptWords = regexp.MustCompile(`\bapt\b|unattended`)
 )
 
@@ -680,20 +681,26 @@ func journalMessage(v any) string {
 
 // intervalSchedule writes a timer's monotonic triggers (TimersMonotonic,
 // a(stt): base, µs, next) the way Farranest's tasks write them: «every 5min»
-// from each start, «after 30min» from each end. The boot delay is left out.
+// from each start, «after 30min» from each end. The boot delay is left out,
+// unless it is all there is: that timer runs once, at boot.
 func intervalSchedule(rows [][]any) string {
 	var out []string
+	boot := false
 	for _, r := range rows {
 		if len(r) < 2 {
 			continue
 		}
 		base, _ := r[0].(string)
 		us, _ := r[1].(uint64)
+		boot = boot || base == "OnBootUSec" || base == "OnStartupUSec"
 		word := map[string]string{"OnUnitActiveUSec": "every", "OnUnitInactiveUSec": "after"}[base]
 		if word == "" || us == 0 {
 			continue
 		}
 		out = append(out, word+" "+spanText(time.Duration(us)*time.Microsecond))
+	}
+	if len(out) == 0 && boot {
+		return schedBoot
 	}
 	return strings.Join(out, "; ")
 }

@@ -117,7 +117,7 @@ func TestTimersAreReported(t *testing.T) {
 		props: map[dbus.ObjectPath]map[string]any{
 			unitPath("photos-backup.timer"):   timer("photos-backup.service"),
 			unitPath("photos-backup.service"): {sd + ".Unit.Description": "Copy the photos", sd + ".Unit.ActiveState": "inactive"},
-			// systemd can't load this one's service.
+			// LoadUnit fails for this one's service.
 			unitPath("orphan.timer"): timer("orphan.service"),
 			unitPath("off.timer"):    timer("photos-backup.service"),
 		},

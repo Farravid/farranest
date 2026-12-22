@@ -613,6 +613,9 @@ func TestIntervalSchedule(t *testing.T) {
 	if s := intervalSchedule(rows); s != "every 5min" {
 		t.Errorf("%q", s)
 	}
+	if s := intervalSchedule([][]any{{"OnBootUSec", uint64(120e6), uint64(0)}}); s != "boot" {
+		t.Errorf("only a boot delay = %q", s)
+	}
 	if s := intervalSchedule([][]any{{"OnUnitInactiveUSec", uint64(1800e6), uint64(0)}}); s != "after 30min" {
 		t.Errorf("%q", s)
 	}

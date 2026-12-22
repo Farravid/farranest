@@ -36,6 +36,7 @@ func TestClassifyJob(t *testing.T) {
 		{"upgrade-nas.service", "Upgrade the NAS", "update", "script"},
 		{"apt-daily-upgrade.service", "Daily apt upgrade and clean activities", "update", "apt"},
 		{"apt-daily.service", "Daily apt download activities", "", ""},
+		{"snapper-cleanup.service", "Daily Cleanup of Snapper Snapshots", "", ""},
 		{"dpkg-db-backup.service", "Daily dpkg database backup service", "", ""},
 		{"proxmox-backup-daily-update.service", "Daily Proxmox Backup Server update and maintenance activities", "", ""},
 		{"pve-daily-update.service", "Daily PVE download activities", "", ""},
