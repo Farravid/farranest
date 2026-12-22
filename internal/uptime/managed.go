@@ -250,7 +250,7 @@ func (e *Engine) ApplyManaged(ctx context.Context, items []ManagedItem, with Man
 			return res, err
 		}
 		if reason != "" {
-			if err := endIncidents(ctx, tx, id, reason, now); err != nil {
+			if _, err := endIncidents(ctx, tx, id, reason); err != nil {
 				return res, err
 			}
 		}
@@ -282,7 +282,7 @@ func (e *Engine) ApplyManaged(ctx context.Context, items []ManagedItem, with Man
 		if _, err := tx.ExecContext(ctx, `UPDATE config_monitors SET active=0 WHERE monitor_id=?`, id); err != nil {
 			return res, err
 		}
-		if err := endIncidents(ctx, tx, id, reasonArchived, now); err != nil {
+		if _, err := endIncidents(ctx, tx, id, reasonArchived); err != nil {
 			return res, err
 		}
 		next[id], changed[id] = n, true
@@ -338,11 +338,6 @@ func claim(ctx context.Context, tx *sql.Tx, key string, id int64) error {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO config_monitors(key,monitor_id,active) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET monitor_id=excluded.monitor_id, active=1`, key, id)
-	return err
-}
-
-func endIncidents(ctx context.Context, tx *sql.Tx, id int64, reason string, now time.Time) error {
-	_, err := tx.ExecContext(ctx, `UPDATE incidents SET ended_at=?, end_reason=? WHERE monitor_id=? AND ended_at IS NULL`, now.UnixMilli(), reason, id)
 	return err
 }
 

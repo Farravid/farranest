@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/farravid/farranest/internal/configfile"
+	"github.com/farravid/farranest/internal/statuspage"
 )
 
 const configYAML = `version: 1
@@ -32,6 +33,12 @@ func newConfigServer(t *testing.T, body string) *client {
 		t.Fatal(err)
 	}
 	c := newServerWith(t, func(ctx context.Context, s *Server) {
+		sp, err := statuspage.New(&statuspage.Server{Addr: "127.0.0.1:0", DB: s.Store.DB, Views: s.Engine.Views, Settings: s.Settings.Get, Log: s.Log}, os.DirFS("../.."))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.StatusPage = sp
+		t.Cleanup(sp.Close)
 		s.ConfigFile = &configfile.Service{Path: path, Store: s.Store, Engine: s.Engine, Settings: s.Settings, Notify: s.Notify.Send, Audit: s.Audit, Hub: s.Hub,
 			Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Machines: func() []configfile.Machine { return nil }}
 		if err := s.ConfigFile.Start(ctx); err != nil {
@@ -121,4 +128,32 @@ func TestConfigFileBrokenAtStart(t *testing.T) {
 	if !strings.Contains(string(b), `"state":"error"`) || !strings.Contains(string(b), `"line":3`) {
 		t.Errorf("%s", b)
 	}
+}
+
+// The public status page has its own names and groups: choosing a managed
+// monitor for it, and undoing that, changes neither the monitor nor the
+// settings the file decides.
+func TestManagedMonitorOnTheStatusPage(t *testing.T) {
+	c := newConfigServer(t, configYAML)
+	before := c.srv.Engine.Views()[0]
+	resp, out := c.do("PUT", "/api/v1/status-page", map[string]any{"enabled": true, "items": []any{map[string]any{"monitorId": before.ID, "name": "News", "group": "Family"}}}, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %v", resp.StatusCode, out)
+	}
+	unchanged := func(when string) {
+		t.Helper()
+		v, _ := c.srv.Engine.View(before.ID)
+		if v.Name != "Blog" || v.Group != before.Group || v.ConfigKey != "blog" || !c.srv.Settings.Get().Notifications.Quiet.Enabled {
+			t.Errorf("%s: %+v", when, v)
+		}
+	}
+	unchanged("published")
+	var entry int64
+	if err := c.srv.Store.DB.QueryRow(`SELECT id FROM audit WHERE action='settings.statuspage' ORDER BY id DESC`).Scan(&entry); err != nil {
+		t.Fatal(err)
+	}
+	if resp, out := c.do("POST", fmt.Sprintf("/api/v1/audit/%d/undo", entry), nil, true); resp.StatusCode != 204 || c.srv.Settings.Get().StatusPage.Enabled {
+		t.Fatalf("undo: %d %v", resp.StatusCode, out)
+	}
+	unchanged("undone")
 }
