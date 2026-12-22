@@ -38,12 +38,12 @@ func countMonitors(f *Fleet, id int64) int {
 // A pending agent writes its own inventory, and nobody has trusted it yet.
 func TestAdmitClampsInventoryText(t *testing.T) {
 	f, _ := newFleet(t)
-	inv := agentproto.Inventory{Hostname: "nas\n\u202e" + strings.Repeat("ñ", 500), OS: "linux", OSVersion: strings.Repeat("v", 500) + "\x00", Arch: strings.Repeat("a", 500)}
+	inv := agentproto.Inventory{Hostname: "nas\n\u202e" + strings.Repeat("ü", 500), OS: "linux", OSVersion: strings.Repeat("v", 500) + "\x00", Arch: strings.Repeat("a", 500)}
 	id, st := knock(f, newKey(), inv)
 	if st.State != "pending" {
 		t.Fatalf("status %+v", st)
 	}
-	want := "nas" + strings.Repeat("ñ", maxInventoryText-3)
+	want := "nas" + strings.Repeat("ü", maxInventoryText-3)
 	m, _ := f.Machine(id)
 	if m.Name != want || m.Hostname != want || len(m.OSVersion) != maxInventoryText || len(m.Arch) != maxInventoryText {
 		t.Fatalf("stored as sent: %+v", m)
