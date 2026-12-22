@@ -294,7 +294,10 @@ func TestMachineIDIsNotReused(t *testing.T) {
 func TestMachineIDsWithoutMonitors(t *testing.T) {
 	ctx := context.Background()
 	f, last := checkFleet(t, nil)
-	for range 3 {
+	for i := range 3 {
+		if i == 0 { // a hub that has just been updated has no last id yet
+			f.DB.Exec(`DELETE FROM kv WHERE key='machines.last_id'`)
+		}
 		if err := f.Forget(ctx, last); err != nil {
 			t.Fatal(err)
 		}
