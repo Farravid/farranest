@@ -279,18 +279,19 @@ func TestResticInitOneAtATime(t *testing.T) {
 	cfg := &Config{}
 	cfg.Tasks.Enabled = true
 	rs := &Restic{Cfg: cfg, Dir: t.TempDir(), Run: run}
-	states := make(chan string, 2)
-	create := func() {
+	create := func(state chan<- string) {
 		res, err := rs.Init(context.Background(), initArgs("/srv/repo"))
 		if err != nil {
 			t.Error(err)
 		}
-		states <- res.State
+		state <- res.State
 	}
-	go create()
+	// One channel each: the second can report before the first one does.
+	one, two := make(chan string, 1), make(chan string, 1)
+	go create(one)
 	<-first
-	go create()
-	a, b := <-states, <-states
+	go create(two)
+	a, b := <-one, <-two
 	if inits != 1 || a != agentproto.ResticCreated || b != agentproto.ResticExists {
 		t.Fatalf("restic init ran %d times: %q, %q", inits, a, b)
 	}
