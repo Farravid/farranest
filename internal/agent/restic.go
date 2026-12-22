@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -388,14 +389,18 @@ func (rs *Restic) Do(ctx context.Context, name string, a agentproto.ResticArgs) 
 }
 
 // unitArgv is the command line of the unit: flock around restic when the
-// repository has a lock.
+// repository has a lock. systemd replaces ${NAME} in it, and a path may have
+// one: $$ is a plain $.
 func unitArgv(r resticRun) []string {
-	if len(r.Argv) > 0 {
-		return r.Argv
+	argv := slices.Clone(r.Argv)
+	if len(argv) == 0 {
+		argv = append([]string{resticBin}, r.Args...)
+		if r.Lock != "" {
+			argv = append([]string{"/usr/bin/flock", "-w", "900", r.Lock}, argv...)
+		}
 	}
-	argv := append([]string{resticBin}, r.Args...)
-	if r.Lock != "" {
-		argv = append([]string{"/usr/bin/flock", "-w", "900", r.Lock}, argv...)
+	for i := range argv {
+		argv[i] = strings.ReplaceAll(argv[i], "$", "$$")
 	}
 	return argv
 }

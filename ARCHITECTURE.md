@@ -789,7 +789,8 @@ The agent accepts only paths that, after resolving links, stay inside
 `compose.roots` of its `agent.yml`; with the list empty (default) it refuses
 everything. A linked `compose.yml` works when what it links to is inside a root.
 Containers write in those folders, so the file is opened through `os.Root` and
-must still be the regular file that was checked; outside the roots, a missing
+refused if, once open, it is not at the path that was checked (a file or a
+folder of the path swapped for a link meanwhile); outside the roots, a missing
 path and an existing one get the same answer. `compose.up` runs only `docker compose -p <project>
 --project-directory <dir> -f <files> pull|up -d --no-deps <service>` and, to
 revert, `docker image tag <image>@<digest> <image>:<tag>`. Running Docker
@@ -813,9 +814,12 @@ version up, or the tag did not change (digest only).
 service and what it needs through `depends_on` (never the rest of the project,
 never a container that lends its network unless it is the service itself),
 copies the folders they mount inside `compose.roots` and their named volumes
-with `cp -a` as root in a transient unit, and starts again what was running
-(network providers first). The copy records the real folder that holds each
-path, and the restore changes nothing if a link now leads elsewhere. It refuses more than 20 GB or when free space is
+as root in a transient unit, and starts again what was running (network
+providers first). A container that keeps running may write in those folders
+too, so root runs the agent's own `app-data` command (`appdata_linux.go`), not
+`cp`: it holds every folder open, reaches each entry from it and never follows
+a link, neither to read nor to write. The copy records the real folder that
+holds each path, and the restore changes nothing if one is elsewhere now. It refuses more than 20 GB or when free space is
 short. With a snapshot, a failed verification restores the compose file and
 the data and brings the previous version back. Without one, a minor proceeds
 as before and a **major does not start**. The snapshot is deleted when

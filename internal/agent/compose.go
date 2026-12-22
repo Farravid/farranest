@@ -150,7 +150,7 @@ func (c *Compose) rootOf(p string) (root, rel string, ok bool) {
 // open opens a path resolve returned. The apps' containers write in the roots
 // and may swap a file or a folder for a link after resolve looked at it:
 // os.Root never leaves the root, and what was opened must be the regular file
-// of that name, not one a link leads to.
+// at that path, not one a link anywhere in it leads to.
 func (c *Compose) open(real string, flag int) (*os.File, error) {
 	dir, rel, ok := c.rootOf(real)
 	if !ok {
@@ -170,11 +170,8 @@ func (c *Compose) open(real string, flag int) (*os.File, error) {
 	if err == nil {
 		err = checkComposeFile(real, real, st)
 	}
-	if err == nil {
-		var at fs.FileInfo
-		if at, err = root.Lstat(rel); err == nil && !os.SameFile(at, st) {
-			err = fmt.Errorf("%s is not a regular file", real)
-		}
+	if err == nil && !openedAt(f, real) {
+		err = fmt.Errorf("%s is not a regular file", real)
 	}
 	if err != nil {
 		f.Close()

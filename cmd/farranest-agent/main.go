@@ -34,6 +34,13 @@ func main() {
 	case "version":
 		fmt.Println(version)
 		return
+	case "app-data":
+		// Run by the agent itself as root, in a one-off unit (snapshot.go).
+		if err := agent.AppData(fs.Args(), os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	case "smart":
 		// What the agent would send about the disks, to check the permissions
 		// of install.sh --smart: systemd-run -p User=farranest-agent … farranest-agent smart

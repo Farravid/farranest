@@ -18,7 +18,7 @@ import (
 
 // Copies of an app's data before an update (compose.snapshot): the folders
 // the updated service and the services it depends on mount inside
-// compose.roots, and their named volumes, copied as root with cp -a while
+// compose.roots, and their named volumes, copied as root (AppData) while
 // those containers are stopped, so a database is copied at rest. A container
 // others use as their network (gluetun) is left running: stopping it cuts
 // every container that uses its network, in or out of the copy. Media mounted from elsewhere is left out.
@@ -36,45 +36,6 @@ var startRetry = 10 * time.Second
 var (
 	errSnapshotOff = errors.New("this machine does not let Farranest copy the apps' data: tasks.enabled is needed in agent.yml (install.sh --tasks)")
 	volumeData     = regexp.MustCompile(`^/var/lib/docker/volumes/[A-Za-z0-9][A-Za-z0-9_.-]*/_data$`)
-)
-
-// The scripts run as root with the paths as arguments, never inside the text.
-// The apps' containers write in the roots, and one still running may swap a
-// folder of a path for a link: each script enters the folder that holds the
-// path and works from there, so what it checked is what it changes. The copy
-// prints the real path of those folders; the restore takes them in pairs
-// (folder, path) and touches nothing if one leads elsewhere now.
-const (
-	copyScript = `set -e
-d=$1; shift
-mkdir -p "$d"
-for s do
-  mkdir -p "$d$(dirname -- "$s")"
-  cd -P -- "$(dirname -- "$s")"
-  pwd -P
-  cp -aT -- "./$(basename -- "$s")" "$d$s"
-done`
-	restoreScript = `set -e
-d=$1; shift
-enter() {
-  cd -P -- "$(dirname -- "$2")"
-  [ -z "$1" ] || [ "$(pwd -P)" = "$1" ] || { echo "$2 is not in the folder it was copied from" >&2; exit 1; }
-}
-check() {
-  while [ $# -gt 0 ]; do
-    [ -e "$d$2" ] || [ -L "$d$2" ] || { echo "$2 is missing from the copy" >&2; exit 1; }
-    enter "$1" "$2"
-    shift 2
-  done
-}
-check "$@"
-while [ $# -gt 0 ]; do
-  enter "$1" "$2"
-  b=./$(basename -- "$2")
-  rm -rf -- "$b"
-  cp -aT -- "$d$2" "$b"
-  shift 2
-done`
 )
 
 type snapManifest struct {
@@ -150,14 +111,14 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 	up := liveIDs(cs, "")
 	err = c.stop(ctx, up)
 	if err == nil {
-		err = c.root(ctx, a.ID, "copy", copyScript, paths)
+		err = c.root(ctx, a.ID, "copy", paths)
 	}
 	if err == nil {
-		out, _ := os.ReadFile(filepath.Join(dir, a.ID+".out"))
-		// Another count is a folder with a line break in its name: the
-		// restore then checks it as a copy of an older agent.
-		if ps := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n"); len(ps) == len(paths) && ps[0] != "" {
-			man.Parents = ps
+		var out []byte
+		if out, err = os.ReadFile(filepath.Join(dir, a.ID+".out")); err == nil {
+			err = json.Unmarshal(out, &man.Parents)
+		}
+		if err == nil {
 			err = c.saveManifest(a.ID, man)
 		}
 	}
@@ -234,7 +195,7 @@ func (c *Compose) RestoreSnapshot(ctx context.Context, a agentproto.ComposeSnaps
 	if err := c.stop(ctx, liveIDs(cs, "")); err != nil {
 		return err
 	}
-	if err := c.root(ctx, a.ID, "restore", restoreScript, args); err != nil {
+	if err := c.root(ctx, a.ID, "restore", args); err != nil {
 		return err
 	}
 	return c.start(ctx, liveIDs(cs, a.Service))
@@ -471,11 +432,15 @@ func (c *Compose) start(ctx context.Context, ids []string) error {
 	return nil
 }
 
-// root runs script as root with the copy's folder and args as arguments.
-func (c *Compose) root(ctx context.Context, id, kind, script string, args []string) error {
+// root runs AppData as root with the copy's folder and args.
+func (c *Compose) root(ctx context.Context, id, kind string, args []string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
 	dir := c.snapDir()
 	errFile := filepath.Join(dir, id+".err")
-	argv := append([]string{"/bin/sh", "-c", script, "farranest-" + kind, filepath.Join(dir, id)}, args...)
+	argv := append([]string{self, "app-data", kind, filepath.Join(dir, id)}, args...)
 	ok, err := c.Root(ctx, resticRun{Kind: kind, Argv: argv, Timeout: snapshotTimeout, Out: filepath.Join(dir, id+".out"), Err: errFile})
 	if err != nil {
 		return err

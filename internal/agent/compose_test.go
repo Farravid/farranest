@@ -404,6 +404,33 @@ func TestComposeReadSymlinkSwap(t *testing.T) {
 	}
 }
 
+// A folder in the middle of the path swapped for a link to another one of the
+// same root doesn't lead the agent to another app's file either.
+func TestComposeFolderSwap(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	env := filepath.Join(app, "sub", ".env")
+	other := filepath.Join(app, "other", ".env")
+	os.MkdirAll(filepath.Dir(env), 0o755)
+	os.MkdirAll(filepath.Dir(other), 0o755)
+	os.WriteFile(env, []byte("A=1\n"), 0o600)
+	os.WriteFile(other, []byte("KEY=x\n"), 0o600)
+	real, err := c.resolve(env, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Rename(filepath.Dir(env), filepath.Join(app, "moved"))
+	os.Symlink("other", filepath.Join(app, "sub"))
+	if b, err := c.readReal(real); err == nil {
+		t.Errorf("read %q through the link", b)
+	}
+	if err := writeInPlace(c, real, []byte("evil")); err == nil {
+		t.Error("wrote through the link")
+	}
+	if b, _ := os.ReadFile(other); string(b) != "KEY=x\n" {
+		t.Errorf("the other app's file now holds %q", b)
+	}
+}
+
 // Outside the roots, a path that exists and one that doesn't give the same
 // answer; inside, the hub still learns that a file is missing.
 func TestComposeResolveOutsideRootGenericError(t *testing.T) {

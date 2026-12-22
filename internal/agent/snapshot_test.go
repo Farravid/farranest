@@ -16,7 +16,7 @@ import (
 )
 
 // snapFixture: a project «nc» with an app and a db; the db and a config file
-// are in the root, the media outside it. Root runs the scripts with sh here.
+// are in the root, the media outside it. Root runs AppData in the test itself.
 func snapFixture(t *testing.T) (*Compose, string, *[]string) {
 	t.Helper()
 	base := t.TempDir()
@@ -44,9 +44,16 @@ func snapFixture(t *testing.T) (*Compose, string, *[]string) {
 		},
 		Root: func(_ context.Context, r resticRun) (bool, error) {
 			var stdout, stderr bytes.Buffer
-			cmd := exec.Command(r.Argv[0], r.Argv[1:]...)
-			cmd.Stdout, cmd.Stderr = &stdout, &stderr
-			err := cmd.Run()
+			var err error
+			if r.Argv[1] == "app-data" {
+				if err = AppData(r.Argv[2:], &stdout); err != nil {
+					fmt.Fprintln(&stderr, err)
+				}
+			} else {
+				cmd := exec.Command(r.Argv[0], r.Argv[1:]...)
+				cmd.Stdout, cmd.Stderr = &stdout, &stderr
+				err = cmd.Run()
+			}
 			os.WriteFile(r.Out, stdout.Bytes(), 0o644)
 			os.WriteFile(r.Err, stderr.Bytes(), 0o644)
 			return err == nil, nil
