@@ -359,3 +359,17 @@ func TestFailureReasonSkipsCleanup(t *testing.T) {
 		t.Errorf("%q", msgs)
 	}
 }
+
+func TestCopySaysWhatItCopied(t *testing.T) {
+	const at = "2026-03-10T03:00:07.123456789+01:00"
+	want, _ := time.Parse(time.RFC3339, at)
+	for line, n := range map[string]int64{agentproto.CopiedLine + at: want.UnixMilli(), agentproto.CopiedLine: 0, "x " + agentproto.CopiedLine + at: 0} {
+		b, _ := json.Marshal(map[string]string{"_SYSTEMD_INVOCATION_ID": "c1", "_PID": "50", "__REALTIME_TIMESTAMP": "1773108010000000", "MESSAGE": line})
+		start := `{"INVOCATION_ID":"c1","_PID":"1","__REALTIME_TIMESTAMP":"1773108009000000","JOB_TYPE":"start","MESSAGE_ID":"7d4958e842da4a758f6c1cdc7b36dcc5","MESSAGE":"Starting"}`
+		u := &unitJournal{inv: map[string]*invocation{}}
+		u.read([]byte(start + "\n" + string(b) + "\n"))
+		if rs := u.runs(timerInfo{}); len(rs) != 1 || rs[0].Copied != n {
+			t.Errorf("%q: %+v, want %d", line, rs, n)
+		}
+	}
+}

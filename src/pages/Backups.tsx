@@ -11,7 +11,7 @@ import { Link, navigate, usePath } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
 import { LogViewer, Meter } from './Machines'
 import { ReposPanel } from './Repos'
-import { scheduleLabel } from './Tasks'
+import { jobSchedule } from './Tasks'
 
 const DAY = 86_400_000
 
@@ -579,7 +579,7 @@ export function JobDetailPage({ id }: { id: number }) {
   // At boot, by folder or by hand: there is no period nor next run to show.
   const byEvent = /^(boot$|manual$|path )/.test(j.schedule ?? '')
   // A schedule Farranest can put in words («every day at 03:00») needs no raw timer row beside it.
-  const readable = !!j.schedule && scheduleLabel(t, fmt, j.schedule) !== j.schedule
+  const readable = !!j.schedule && jobSchedule(t, fmt, j) !== j.schedule
 
   const run = async () => {
     const ok = await confirm({ title: t('bk.runTitle', { name: jobTitle(j) }), body: t('bk.runBody', { machine: j.machineName }), action: t('bk.run') })
@@ -706,12 +706,12 @@ export function JobDetailPage({ id }: { id: number }) {
         <div>
           <dt>{t('bk.k.every')}</dt>
           <dd title={j.schedule ? t('bk.k.schedule', { s: j.schedule }) : t('bk.k.measured')}>
-            {readable ? scheduleLabel(t, fmt, j.schedule) : j.periodSec ? periodLabel(t, fmt, j.periodSec) : scheduleLabel(t, fmt, j.schedule) || '—'}
+            {readable ? jobSchedule(t, fmt, j) : j.periodSec ? periodLabel(t, fmt, j.periodSec) : jobSchedule(t, fmt, j) || '—'}
           </dd>
         </div>
         <div>
           <dt>{t('bk.k.next')}</dt>
-          <dd title={j.next ? fmt.dateTime(j.next) : undefined}>{j.next ? fmt.rel(j.next) : byEvent ? scheduleLabel(t, fmt, j.schedule) : t('bk.k.nextUnknown')}</dd>
+          <dd title={j.next ? fmt.dateTime(j.next) : undefined}>{j.next ? fmt.rel(j.next) : byEvent ? jobSchedule(t, fmt, j) : t('bk.k.nextUnknown')}</dd>
         </div>
         {j.schedule && !readable && (
           <div>
@@ -720,6 +720,38 @@ export function JobDetailPage({ id }: { id: number }) {
           </div>
         )}
       </dl>
+      {j.places && (
+        <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
+          <div className="panel__header">
+            <h2 className="panel__title">{t('bk.places')}</h2>
+          </div>
+          <div className="jlist">
+            {j.places.map((p) => (
+              <div key={p.repoId} className="placerow" data-status={p.status}>
+                <div className="jrow__main">
+                  <StatusDot status={p.status} />
+                  <div style={{ minWidth: 0 }}>
+                    {p.jobId && p.jobId !== j.id ? (
+                      <Link to={`/automation/backups/${p.jobId}`} className="jrow__name">
+                        {p.repoName}
+                      </Link>
+                    ) : (
+                      <span className="jrow__name">{p.repoName}</span>
+                    )}
+                    <div className="jrow__meta">
+                      {p.primary ? t('bk.place.main') : t('bk.place.copy')} · {t(JOB_STATUS[p.status] ?? 'bk.status.unknown')}
+                    </div>
+                  </div>
+                </div>
+                <div className="jrow__last" title={p.goodAt ? fmt.dateTime(p.goodAt) : undefined}>
+                  <span>{p.goodAt ? fmt.rel(p.goodAt) : t('bk.place.none')}</span>
+                  <span className="faint">{t('bk.place.good')}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {logs && j.unit && (
         <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
           <LogViewer path={`/jobs/${j.id}/logs`} />

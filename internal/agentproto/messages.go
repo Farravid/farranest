@@ -417,6 +417,16 @@ type BackupPlan struct {
 	WaitLock string `json:"waitLock,omitempty"`
 	// Before: bash run as root before the copy, e.g. dumping the package list.
 	Before string `json:"before,omitempty"`
+	// CopyTo: other repositories that get this plan's snapshots after each
+	// backup, with the same retention.
+	CopyTo []PlanCopy `json:"copyTo,omitempty"`
+}
+
+// PlanCopy is another repository of a plan. The hub writes Script and runs
+// it as a task of its own; what a client sends in it is ignored.
+type PlanCopy struct {
+	Repo   int64  `json:"repo"`
+	Script string `json:"script,omitempty"`
 }
 
 // BackupKeep is restic forget's policy; all zero keeps everything.
@@ -449,7 +459,13 @@ type JobRun struct {
 	// It comes from the job's own output: untrusted.
 	Message string       `json:"message,omitempty"`
 	Restic  *ResticStats `json:"restic,omitempty"`
+	// Copied is the date (unix ms) of the newest snapshot that a copy to
+	// another repository saw there; 0 for other jobs and from older agents.
+	Copied int64 `json:"copied,omitempty"`
 }
+
+// CopiedLine starts the line where a copy's script says that date.
+const CopiedLine = "newest backup in this repository: "
 
 // ResticStats sums up the summary lines restic printed in one run. A script
 // may back up the same data to several repositories in one run: snapshots

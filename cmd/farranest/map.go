@@ -71,7 +71,11 @@ func mapJobs(ctx context.Context, fl *fleet.Fleet) ([]diagrams.Job, []diagrams.B
 		if t, ok := plans[fmt.Sprintf("%d/%s", j.MachineID, j.Task)]; ok && j.Task != "" {
 			p := t.Plan
 			dj.Paths = append(append([]string{}, p.Paths...), p.SQLite...)
-			dj.To = repos[p.Repo]
+			to := []string{repos[p.Repo]}
+			for _, c := range p.CopyTo {
+				to = append(to, repos[c.Repo])
+			}
+			dj.To = strings.Join(to, ", ")
 			var keep []string
 			for _, k := range []struct {
 				n    int

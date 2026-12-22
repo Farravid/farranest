@@ -101,7 +101,7 @@ func TestPlanNeverCreatesItsRepository(t *testing.T) {
 			rr := agentproto.ResticRepo{URL: repo}
 			rr.PasswordFile = pw
 			os.WriteFile(script, []byte(planScript(&agentproto.BackupPlan{Repo: 1, Tag: "docs", Paths: []string{src},
-				Required: []string{filepath.Join(src, "a.txt")}, Keep: agentproto.BackupKeep{Daily: 7}}, rr)), 0o600)
+				Required: []string{filepath.Join(src, "a.txt")}, Keep: agentproto.BackupKeep{Daily: 7}}, rr, copyLocks{})), 0o600)
 			run := func(extra ...string) (string, string, error) {
 				os.Remove(calls)
 				cmd := exec.Command(bash, script)
@@ -180,7 +180,7 @@ func TestCreatesRepo(t *testing.T) {
 		}
 	}
 	for name, repo := range goldenRepos {
-		if createsRepo(planScript(goldenPlan(), repo)) {
+		if createsRepo(planScript(goldenPlan(), repo, copyLocks{})) {
 			t.Errorf("%s: a plan's script creates its repository", name)
 		}
 	}
@@ -377,7 +377,7 @@ func TestDropPlanInitFromOld(t *testing.T) {
 			t.Fatal(err)
 		}
 		tid, _ := res.LastInsertId()
-		want[tid] = planScript(p, repo)
+		want[tid] = planScript(p, repo, copyLocks{})
 	}
 	if err := f.Start(ctx); err != nil {
 		t.Fatal(err)

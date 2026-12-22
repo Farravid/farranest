@@ -6529,6 +6529,42 @@
       "message": {
         "type": "string"
       },
+      "places": {
+        "type": "array",
+        "description": "Jobs of a backup plan that saves to several repositories: what each one has, the main one first",
+        "items": {
+          "type": "object",
+          "properties": {
+            "repoId": {
+              "type": "integer"
+            },
+            "repoName": {
+              "type": "string"
+            },
+            "primary": {
+              "type": "boolean",
+              "description": "The backup goes here; the others get copies of it"
+            },
+            "jobId": {
+              "type": "integer",
+              "description": "Id of the job that writes here; absent until the agent reports it"
+            },
+            "status": {
+              "type": "string"
+            },
+            "goodAt": {
+              "type": "integer",
+              "description": "When the newest good backup in this repository was made (not copied), Unix ms; absent when it has none"
+            }
+          },
+          "required": [
+            "repoId",
+            "repoName",
+            "primary",
+            "status"
+          ]
+        }
+      },
       "last": {
         "anyOf": [
           {
@@ -6578,6 +6614,10 @@
                     "type": "integer"
                   }
                 }
+              },
+              "copied": {
+                "type": "integer",
+                "description": "Copies to another repository: date of the newest snapshot seen there, Unix ms"
               }
             },
             "required": [
@@ -6640,6 +6680,10 @@
                     "type": "integer"
                   }
                 }
+              },
+              "copied": {
+                "type": "integer",
+                "description": "Copies to another repository: date of the newest snapshot seen there, Unix ms"
               }
             },
             "required": [
@@ -6702,6 +6746,10 @@
                   "type": "integer"
                 }
               }
+            },
+            "copied": {
+              "type": "integer",
+              "description": "Copies to another repository: date of the newest snapshot seen there, Unix ms"
             }
           },
           "required": [
@@ -7405,6 +7453,28 @@
         "minimum": 0,
         "maximum": 7,
         "description": "Day (1 Monday … 7 Sunday) on which the check reads all the data; 0 = none"
+      },
+      "copyTo": {
+        "type": "array",
+        "maxItems": 5,
+        "description": "Other repositories of the same machine that get a copy of the snapshots (restic copy) after each backup. Each copy is its own job, with its own alert, and applies the plan's retention there",
+        "items": {
+          "type": "object",
+          "properties": {
+            "repo": {
+              "type": "integer",
+              "description": "Id of the Farranest repository"
+            },
+            "script": {
+              "type": "string",
+              "readOnly": true,
+              "description": "The script Farranest writes for this copy; ignored when sent"
+            }
+          },
+          "required": [
+            "repo"
+          ]
+        }
       },
       "waitLock": {
         "type": "string",

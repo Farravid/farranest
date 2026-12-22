@@ -619,11 +619,14 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 	f.Host = h
 	f.AttachPeer(ctx, atlas, ag)
 	f.SetUnits(ctx, atlas, ag.units)
-	for _, d := range atlasTasks() {
+	f.CreateRepo(ctx, fleet.RepoInput{MachineID: atlas, Name: "Photos and documents (B2)", URL: "rclone:b2:atlas-backups", PasswordFile: "/root/.restic/pass"}, User) // already there after the first run
+	f.CreateRepo(ctx, fleet.RepoInput{MachineID: atlas, Name: "USB disk", URL: "/mnt/usb/restic", PasswordFile: "/root/usb.pass"}, User)
+	documents := documentsTask(ctx, f, atlas)
+	for _, d := range append(atlasTasks(), documents) {
 		f.CreateTask(ctx, atlas, d, User) // already there after the first run: ErrTaskExists
 	}
-	f.CreateRepo(ctx, fleet.RepoInput{MachineID: atlas, Name: "Photos and documents (B2)", URL: "rclone:b2:atlas-backups", PasswordFile: "/root/.restic/pass"}, User) // already there after the first run
-	f.IngestJobs(ctx, atlas, atlasJobs(now))
+	copyTask := fleet.CopyTaskName(documents.Name, documents.Plan.CopyTo[0].Repo)
+	f.IngestJobs(ctx, atlas, atlasJobs(now, copyTask))
 	f.IngestPackages(ctx, atlas, atlasPackages(now))
 	f.StartHost(ctx)
 	go func() {
@@ -640,7 +643,7 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 				f.Ingest(ctx, atlas, m)
 				// The five-minute jobs need fresh runs, or their next run is soon in the past and shows as unknown.
 				if t.Sub(lastJobs) >= time.Minute {
-					f.IngestJobs(ctx, atlas, atlasJobs(t))
+					f.IngestJobs(ctx, atlas, atlasJobs(t, copyTask))
 					lastJobs = t
 				}
 				if t.Sub(lastSmart) >= 30*time.Minute {

@@ -255,7 +255,7 @@ func (f *Fleet) DeleteRepo(ctx context.Context, id int64, actor string) error {
 		return err
 	}
 	var plan string
-	if f.DB.QueryRowContext(ctx, `SELECT json_extract(def,'$.title') FROM tasks WHERE json_extract(def,'$.plan.repo')=? LIMIT 1`, id).Scan(&plan) == nil {
+	if f.DB.QueryRowContext(ctx, `SELECT json_extract(def,'$.title') FROM tasks WHERE json_extract(def,'$.plan.repo')=?1 OR EXISTS(SELECT 1 FROM json_each(def,'$.plan.copyTo') WHERE json_extract(value,'$.repo')=?1) LIMIT 1`, id).Scan(&plan) == nil {
 		return ErrTaskInvalid{fmt.Sprintf("The backup “%s” saves to this repository: change or delete it first", plan)}
 	}
 	f.DB.ExecContext(ctx, `DELETE FROM repo_cache WHERE repo=?`, id)

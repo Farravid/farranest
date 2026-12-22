@@ -1,21 +1,24 @@
 package demo
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/fleet"
 )
 
 // atlasJobs: what atlas's agent would report about its backups and updates.
 // The nightly restic copy failed nine days ago (B2 answered 503) and didn't
 // run seventeen days ago (atlas was off), so the 35-day strip shows both.
-func atlasJobs(now time.Time) agentproto.JobsReport {
+// copyTask is the task that copies the documents to the USB disk.
+func atlasJobs(now time.Time, copyTask string) agentproto.JobsReport {
 	day := func(i, h, m int) time.Time {
 		return time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, now.Location()).AddDate(0, 0, -i)
 	}
-	var restic, zfs, gc, apt, sync, kuma []agentproto.JobRun
+	var restic, zfs, gc, apt, sync, kuma, docs, usb []agentproto.JobRun
 	for i := 89; i >= 0; i-- {
 		start, end, added := resticRun(now, i)
 		if !end.After(now) && i != resticOff {
@@ -26,6 +29,18 @@ func atlasJobs(now time.Time) agentproto.JobsReport {
 				r.Message = "exit-code: Fatal: unable to open repository at b2:atlas-backups: 503 Service Unavailable"
 			}
 			restic = append(restic, r)
+		}
+		if s := day(i, 1, 15); s.Before(now) && i < 40 {
+			end := s.Add(time.Duration(95+i*13%50) * time.Second)
+			docs = append(docs, agentproto.JobRun{ID: fmt.Sprintf("d%02d", i), Start: s.UnixMilli(), End: end.UnixMilli(), Result: "ok",
+				Restic: &agentproto.ResticStats{Snapshots: 1, Files: 8_120 + int64(i*3), ProcessedBytes: 21 << 30, AddedBytes: int64(20+i*17%60) << 20, StoredBytes: int64(18+i*15%50) << 20}})
+			// The USB disk was unplugged two days ago.
+			r := agentproto.JobRun{ID: fmt.Sprintf("u%02d", i), Start: end.UnixMilli(), End: end.Add(time.Duration(40+i*11%30) * time.Second).UnixMilli(), Result: "ok", Copied: s.Add(3 * time.Second).UnixMilli()}
+			if i < 2 {
+				r.Copied = 0
+				r.End, r.Result, r.Message = end.Add(2*time.Second).UnixMilli(), "failed", "exit-code: ERROR: cannot open /mnt/usb/restic: check that it is mounted or reachable. Nothing was created there"
+			}
+			usb = append(usb, r)
 		}
 		if s := day(i, 2, 0); s.Before(now) {
 			zfs = append(zfs, agentproto.JobRun{ID: fmt.Sprintf("z%02d", i), Start: s.UnixMilli(), End: s.Add(4 * time.Second).UnixMilli(), Result: "ok"})
@@ -72,6 +87,10 @@ func atlasJobs(now time.Time) agentproto.JobsReport {
 			Schedule: "04:30", Next: next(4, 30), Runs: gc},
 		{ID: "task:photos-to-nas", Kind: "task", Source: "farranest", Tool: "script", Title: "Copy new phone photos to the NAS folder",
 			Unit: "farranest-task-photos-to-nas.service", Schedule: "every 5m", Runnable: true, Task: "photos-to-nas", Runs: sync},
+		{ID: "task:documents", Kind: "backup", Source: "farranest", Tool: "restic", Title: "Documents",
+			Unit: "farranest-task-documents.service", Schedule: "*-*-* 01:15:00", Next: next(1, 15), Runnable: true, Task: "documents", Runs: docs},
+		{ID: "task:" + copyTask, Kind: "backup", Source: "farranest", Tool: "restic", Title: "Documents → USB disk",
+			Unit: "farranest-task-" + copyTask + ".service", Schedule: "manual", Runnable: true, Task: copyTask, Runs: usb},
 		{ID: "systemd:kuma-push.service", Kind: "task", Source: "systemd", Tool: "script", Title: "Push heartbeats to Uptime Kuma",
 			Unit: "kuma-push.service", Schedule: "*:0/5", Runs: kuma},
 		{ID: "systemd:apt-daily-upgrade.service", Kind: "update", Source: "systemd", Tool: "apt", Title: "unattended-upgrades (security patches)",
@@ -130,6 +149,20 @@ func atlasTasks() []agentproto.TaskDef {
 	return []agentproto.TaskDef{{Name: "photos-to-nas", Title: "Copy new phone photos to the NAS folder", Kind: "task",
 		Schedule: "every 5m", Enabled: true, Timeout: "30min",
 		Script: "#!/bin/bash\n# New photos from the phone's upload folder to /srv/nas/photos\nset -euo pipefail\nrsync -a --ignore-existing /srv/uploads/phone/ /srv/nas/photos/\n"}}
+}
+
+// documentsTask is a backup plan that saves to both of atlas's repositories.
+func documentsTask(ctx context.Context, f *fleet.Fleet, atlas int64) agentproto.TaskDef {
+	p := &agentproto.BackupPlan{Tag: "documents", Paths: []string{"/srv/documents"}, Exclude: []string{"*.tmp"}, Keep: agentproto.BackupKeep{Daily: 30, Monthly: 12}, ReadDataOn: 7, CopyTo: make([]agentproto.PlanCopy, 1)}
+	rs, _ := f.Repos(ctx)
+	for _, r := range rs {
+		if r.MachineID == atlas && r.Name == "USB disk" {
+			p.CopyTo[0].Repo = r.ID
+		} else if r.MachineID == atlas {
+			p.Repo = r.ID
+		}
+	}
+	return agentproto.TaskDef{Name: "documents", Title: "Documents", Kind: "backup", Schedule: "*-*-* 01:15:00", Persistent: true, Enabled: true, Plan: p}
 }
 
 // The days, counted back from today, when the nightly copy failed and when

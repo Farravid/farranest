@@ -110,6 +110,12 @@ func TestPlanLosesBackups(t *testing.T) {
 	plan := func(repo int64, tag string, d, m int) *agentproto.BackupPlan {
 		return &agentproto.BackupPlan{Repo: repo, Tag: tag, Keep: agentproto.BackupKeep{Daily: d, Monthly: m}}
 	}
+	copied := func(p *agentproto.BackupPlan, to ...int64) *agentproto.BackupPlan {
+		for _, r := range to {
+			p.CopyTo = append(p.CopyTo, agentproto.PlanCopy{Repo: r})
+		}
+		return p
+	}
 	for _, c := range []struct {
 		name      string
 		cur, want *agentproto.BackupPlan
@@ -125,6 +131,10 @@ func TestPlanLosesBackups(t *testing.T) {
 		{"another repository", plan(1, "a", 30, 12), plan(2, "a", 30, 12), true},
 		{"another tag", plan(1, "a", 30, 12), plan(1, "b", 30, 12), true},
 		{"forget where it kept all", plan(1, "a", 0, 0), plan(1, "a", 30, 12), true},
+		{"a new copy", copied(plan(1, "a", 30, 12), 2), copied(plan(1, "a", 30, 12), 2, 3), true},
+		{"a new copy that keeps everything", plan(1, "a", 0, 0), copied(plan(1, "a", 0, 0), 2), false},
+		{"the same copies", copied(plan(1, "a", 30, 12), 2, 3), copied(plan(1, "a", 30, 12), 3, 2), false},
+		{"one copy less", copied(plan(1, "a", 30, 12), 2, 3), copied(plan(1, "a", 30, 12), 2), false},
 	} {
 		if got := planLosesBackups(c.cur, c.want); got != c.loses {
 			t.Errorf("%s: %v, want %v", c.name, got, c.loses)

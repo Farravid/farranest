@@ -38,6 +38,11 @@ export function scheduleLabel(t: T, fmt: Fmt, s?: string) {
   return s
 }
 
+/** A job's schedule in words. The copies of a plan have none of their own: its backup starts them. */
+export function jobSchedule(t: T, fmt: Fmt, j: Job) {
+  return j.places?.some((p) => !p.primary && p.jobId === j.id) ? t('bk.afterMain') : scheduleLabel(t, fmt, j.schedule)
+}
+
 type Kind = 'all' | 'backup' | 'update' | 'task'
 type Origin = 'all' | 'farranest' | 'proxmox' | 'manual'
 const KINDS: Kind[] = ['all', 'backup', 'update', 'task']
@@ -91,7 +96,7 @@ function JobTr({ j, showKind }: { j: Job; showKind: boolean }) {
       </td>
       {showKind && <td className="muted ax-hide-sm">{t(KIND_KEY[j.kind])}</td>}
       <td className="muted ax-hide-sm">{t(ORIGIN_KEY[origin(j)])}</td>
-      <td className="ax-hide-sm">{scheduleLabel(t, fmt, j.schedule) || (j.periodSec ? periodLabel(t, fmt, j.periodSec) : '—')}</td>
+      <td className="ax-hide-sm">{jobSchedule(t, fmt, j) || (j.periodSec ? periodLabel(t, fmt, j.periodSec) : '—')}</td>
       <td className="ax-nowrap">{lastCell(t, fmt, j)}</td>
       <td className="ax-nowrap ax-hide-sm">{j.next ? fmt.rel(j.next) : '—'}</td>
       <td className="ax-strip ax-hide-sm">
@@ -322,13 +327,17 @@ function newPlan(repos: Repo[], machineId: number, name: string): BackupPlan {
 /** A plan list in a textarea: one per line (empty lines stay while typing, go on save). */
 const lines = (l?: string[]) => (l ?? []).join('\n')
 const unlines = (s: string) => s.split('\n')
+/** A plan's script and those of its copies to other repositories. */
+const allScripts = (d: TaskDef) => [d.script, ...(d.plan?.copyTo ?? []).map((c) => c.script ?? '')].join('\n')
 const clean = (l?: string[]) => (l ?? []).map((x) => x.trim()).filter(Boolean)
 const cleanPlan = (p?: BackupPlan | null): BackupPlan | null =>
-  p ? { ...p, paths: clean(p.paths), exclude: clean(p.exclude), sqlite: clean(p.sqlite), required: clean(p.required), waitLock: p.waitLock?.trim() || undefined, before: p.before?.trim() || undefined } : null
+  p ? { ...p, copyTo: p.copyTo?.length ? p.copyTo.map(({ repo }) => ({ repo })) : undefined, paths: clean(p.paths), exclude: clean(p.exclude), sqlite: clean(p.sqlite), required: clean(p.required), waitLock: p.waitLock?.trim() || undefined, before: p.before?.trim() || undefined } : null
 
 function PlanFields({ part, plan, set, repos, machineId, readOnly }: { part: 'what' | 'where' | 'advanced'; plan: BackupPlan; set: (p: BackupPlan) => void; repos: Repo[]; machineId: number; readOnly: boolean }) {
   const { t } = useI18n()
   const mine = repos.filter((r) => r.machineId === machineId)
+  const others = mine.filter((r) => r.id !== plan.repo)
+  const copies = plan.copyTo ?? []
   const up = (p: Partial<BackupPlan>) => set({ ...plan, ...p })
   const list = (k: 'paths' | 'exclude' | 'sqlite' | 'required', label: Key, hint: Key, rows: number, placeholder: string) => (
     <Field label={t(label)} hint={t(hint)}>
@@ -401,7 +410,7 @@ function PlanFields({ part, plan, set, repos, machineId, readOnly }: { part: 'wh
       <Field label={t('pl.repo')} hint={mine.length ? t('pl.repoHint') : undefined}>
         {(fid, d) =>
           mine.length ? (
-            <select id={fid} aria-describedby={d} className="select" value={plan.repo} onChange={(e) => up({ repo: Number(e.target.value) })} disabled={readOnly}>
+            <select id={fid} aria-describedby={d} className="select" value={plan.repo} onChange={(e) => up({ repo: Number(e.target.value), copyTo: plan.copyTo?.filter((c) => c.repo !== Number(e.target.value)) })} disabled={readOnly}>
               {!mine.some((r) => r.id === plan.repo) && <option value={0}>—</option>}
               {mine.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -430,6 +439,35 @@ function PlanFields({ part, plan, set, repos, machineId, readOnly }: { part: 'wh
           />
         )}
       </Field>
+      {mine.length > 0 && (
+        <div className="field span-2" role="group" aria-label={t('pl.copyTo')}>
+          <span className="field__label">{t('pl.copyTo')}</span>
+          {others.length > 0 && (
+            <div className="row" style={{ gap: 'var(--s-2) var(--s-4)', flexWrap: 'wrap', minHeight: 36 }}>
+              {others.map((r) => (
+                <label key={r.id} className="row" style={{ gap: 'var(--s-2)' }}>
+                  <input
+                    type="checkbox"
+                    checked={copies.some((c) => c.repo === r.id)}
+                    onChange={(e) => up({ copyTo: e.target.checked ? [...copies, { repo: r.id }] : copies.filter((c) => c.repo !== r.id) })}
+                    disabled={readOnly}
+                  />
+                  {r.name}
+                </label>
+              ))}
+            </div>
+          )}
+          <span className="field__hint">
+            {others.length > 0 ? t('pl.copyToHint') : t('pl.copyToNone')}
+            {others.length === 0 && (
+              <>
+                {' '}
+                <Link to="/automation/backups/repos/new">{t('pl.addRepo')}</Link>
+              </>
+            )}
+          </span>
+        </div>
+      )}
       <div className="field span-2">
         <span className="field__label">{t('pl.keep')}</span>
         <div className="row" style={{ gap: 'var(--s-4)', flexWrap: 'wrap', minHeight: 36 }}>
@@ -650,7 +688,7 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
                     value={f.machineId}
                     onChange={(e) => {
                       const m = Number(e.target.value)
-                      set({ machineId: m, plan: f.plan && { ...f.plan, repo: newPlan(repos.data ?? [], m, '').repo } })
+                      set({ machineId: m, plan: f.plan && { ...f.plan, repo: newPlan(repos.data ?? [], m, '').repo, copyTo: undefined } })
                     }}
                     disabled={readOnly}
                   >
@@ -816,7 +854,7 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
           {f.plan && loaded?.plan && (
             <details className="span-2 pscript">
               <summary>{t('pl.script')}</summary>
-              <pre className="code-block">{loaded.script}</pre>
+              <pre className="code-block">{allScripts(loaded)}</pre>
             </details>
           )}
         </div>
@@ -866,7 +904,7 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
                 </div>
                 {shown?.version === v.version && shown.def && (
                   <pre className="code-block" style={{ margin: '0 var(--s-4) var(--s-3)', whiteSpace: 'pre-wrap' }}>
-                    {`${scheduleLabel(t, fmt, shown.def.schedule)} · ${shown.def.enabled ? t('tk.on') : t('tk.off')}\n\n${shown.def.script}`}
+                    {`${scheduleLabel(t, fmt, shown.def.schedule)} · ${shown.def.enabled ? t('tk.on') : t('tk.off')}\n\n${allScripts(shown.def)}`}
                   </pre>
                 )}
               </div>

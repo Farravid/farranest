@@ -412,7 +412,7 @@ without an account, so its port is treated as reachable by anyone
 - **Tasks without approval (accepted risk).** A key with
   `admin` creates and changes tasks directly, and its script runs as root on
   machines with `--tasks`: that key is root on them. Only deletion and a backup plan that can delete backups
-  (keeping fewer snapshots, or another repository or tag) wait for a person.
+  (keeping fewer snapshots, or another repository, copy or tag) wait for a person.
   The plan check protects tasks built from a plan; the same key can still
   rewrite a raw script that runs `restic forget`. Mitigation:
   each save is a restorable version and is in the audit log, and

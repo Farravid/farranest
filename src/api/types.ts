@@ -1261,6 +1261,8 @@ export interface JobRun {
   /** From the job's own log: untrusted. */
   message?: string
   restic?: ResticStats
+  /** Date of the newest backup a copy saw in its repository. */
+  copied?: number
 }
 
 export interface Job {
@@ -1289,6 +1291,8 @@ export interface Job {
   last: JobRun | null
   lastOk: JobRun | null
   runs: JobRun[]
+  /** Backups that save to several repositories: what each one has, the main one first. */
+  places?: BackupPlace[]
   /** Update jobs: the reviewer's newest «before» and «after» (detail only). */
   reviews?: UpdateReview[]
 }
@@ -1395,8 +1399,20 @@ export interface TaskDef {
   plan?: BackupPlan | null
 }
 
+export interface BackupPlace {
+  repoId: number
+  repoName: string
+  primary: boolean
+  jobId?: number
+  status: Status
+  /** When the newest good backup in it was made (not copied). */
+  goodAt?: number
+}
+
 export interface BackupPlan {
   repo: number
+  /** Other repositories that get a copy of each snapshot. The script is Farranest's. */
+  copyTo?: { repo: number; script?: string }[]
   tag: string
   paths: string[]
   exclude?: string[]
