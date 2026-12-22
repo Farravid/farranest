@@ -26,6 +26,10 @@
 #                    This is the same as giving Farranest root on this machine. It sets
 #                    tasks.enabled in agent.yml and a separate drop-in; both stay
 #                    even if you run the script again without --tasks.
+#   --checks         let Farranest check monitors from here: HTTP, TCP, ping and
+#                    DNS requests to this machine's loopback and networks. It sets
+#                    checks.enabled in agent.yml, which stays even if you run
+#                    the script again without --checks.
 #
 # Without --binary it downloads farranest-agent and checksums.txt from the
 # GitHub release and checks the SHA-256 (with --from-hub, from --hub instead,
@@ -34,7 +38,7 @@
 # /var/lib/farranest-agent and the agent's systemd/polkit files.
 set -eu
 
-HUB="" TOKEN="" HUBKEY="" NAME="" BINARY="" VERSION=latest SHA256="" FROM_HUB=0 LOCAL=0 SMART=0 TASKS=0
+HUB="" TOKEN="" HUBKEY="" NAME="" BINARY="" VERSION=latest SHA256="" FROM_HUB=0 LOCAL=0 SMART=0 TASKS=0 CHECKS=0
 REPO=farravid/farranest
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -51,6 +55,7 @@ while [ $# -gt 0 ]; do
     --local) LOCAL=1; shift ;;
     --smart) SMART=1; shift ;;
     --tasks) TASKS=1; shift ;;
+    --checks) CHECKS=1; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -177,6 +182,14 @@ if [ "$TASKS" -eq 1 ]; then
 [Service]
 ReadWritePaths=-/etc/farranest/tasks
 EOF
+fi
+
+if [ "$CHECKS" -eq 1 ]; then
+  if ! grep -q '^checks:' /etc/farranest/agent.yml; then
+    printf '\nchecks:\n  # Farranest checks monitors from here (install.sh --checks).\n  enabled: true\n' >> /etc/farranest/agent.yml
+  elif ! sed -n '/^checks:/,/^[a-z]/p' /etc/farranest/agent.yml | grep -q '^ *enabled: *true'; then
+    echo "farranest-agent: WARNING: agent.yml already has a checks section: set checks.enabled to true there and restart the agent" >&2
+  fi
 fi
 
 # Create the identity as the agent's user before anything runs the agent as

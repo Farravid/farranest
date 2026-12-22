@@ -156,7 +156,7 @@ var Tools = []tool{
 		Untrusted:   []string{"$[*].name", "$[*].description"},
 		Build:       func(a args) call { return call{Method: "GET", Path: "/api/v1/services"} }},
 	{Name: "list_monitors", Title: "Monitors", Scopes: read, ReadOnly: true, Idempotent: true,
-		Description: "Lists the monitors with their status (up, degraded, down, maintenance, paused, unknown, retired: its container no longer exists and it does not alert), since when, and the last check message. One with configKey belongs to the configuration file: it can't be changed or deleted here.",
+		Description: "Lists the monitors with their status (up, degraded, down, maintenance, paused, unknown, retired: its container no longer exists and it does not alert), since when, and the last check message. checkFrom is the id of the machine whose agent makes the check (absent: Farranest itself). One with configKey belongs to the configuration file: it can't be changed or deleted here.",
 		Params:      []param{{Name: "all", Type: "boolean", Desc: "Also include the internal machine and threshold monitors."}},
 		Untrusted:   []string{"$[*].lastMessage"},
 		Build: func(a args) call {
@@ -167,7 +167,7 @@ var Tools = []tool{
 			return call{Method: "GET", Path: withQuery("/api/v1/monitors", q)}
 		}},
 	{Name: "get_monitor", Title: "A monitor", Scopes: read, ReadOnly: true, Idempotent: true,
-		Description: "Detail of a monitor: configuration, status, last message, 24 h and 30 day availability, what it depends on. With configKey it belongs to the configuration file: it can't be changed or deleted here.",
+		Description: "Detail of a monitor: configuration, status, last message, 24 h and 30 day availability, what it depends on, the machine it is checked from (checkFrom). With configKey it belongs to the configuration file: it can't be changed or deleted here.",
 		Params:      []param{pMonitor("Monitor id.")},
 		Untrusted:   []string{"$.lastMessage"},
 		Build:       func(a args) call { return call{Method: "GET", Path: "/api/v1/monitors/" + id(a, "monitorId")} }},
@@ -197,7 +197,7 @@ var Tools = []tool{
 			return call{Method: "GET", Path: withQuery("/api/v1/incidents/"+id(a, "incidentId"), q)}
 		}},
 	{Name: "list_machines", Title: "Machines", Scopes: read, ReadOnly: true, Idempotent: true,
-		Description: "Machines with their status (up, off, down, degraded, pending), CPU, RAM, disks, GPU and triggered thresholds. \"off\" on an intermittent machine is normal, not a fault.",
+		Description: "Machines with their status (up, off, down, degraded, pending), CPU, RAM, disks, GPU, triggered thresholds and whether its agent can make monitor checks (checks). \"off\" on an intermittent machine is normal, not a fault.",
 		// The agent reports these, and a pending agent picks its own name.
 		Untrusted: []string{"$[*].name", "$[*].hostname", "$[*].sameNameAs", "$[*].osVersion", "$[*].disks[*].mount", "$[*].gpus[*].name", "$[*].smart[*].model", "$[*].smart[*].warnings"},
 		Build:     func(a args) call { return call{Method: "GET", Path: "/api/v1/machines"} }},

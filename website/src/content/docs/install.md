@@ -108,6 +108,7 @@ Other options:
 | `--binary ./farranest-agent` | Use a binary you already have. |
 | `--smart` | Read disk health (SMART). Needs `smartmontools`. The agent gets `CAP_SYS_ADMIN`, `CAP_SYS_RAWIO` and access to the raw disks, so anyone who took over its process would be practically root there. Off by default. Disks behind a RAID controller need [one more line](#disks-behind-a-raid-controller). |
 | `--tasks` | Let Farranest create scheduled tasks and backup plans on this machine. They run as root, so this is root for Farranest on that machine. Off by default. |
+| `--checks` | Let Farranest check monitors [from this machine](../monitors/#check-from-another-machine), for what only it reaches. Off by default. |
 
 `checksums.txt` is signed with cosign. To check it by hand:
 

@@ -168,6 +168,9 @@ export function MonitorDetail({ id }: { id: number }) {
     )
 
   const typeLabel = t(`type.${m.type}` as Key)
+  const from = machines.data?.find((x) => x.id === m.checkFrom)
+  // Its machine can't check right now, or left: the last message says why.
+  const cannotCheck = !!m.checkFrom && !!m.lastMessage && (m.paused ? !!machines.data && !from : m.status === 'unknown' || beats.data?.at(-1)?.status === 'unknown')
   const problem = m.status === 'down' || m.status === 'degraded'
   const certDays =
     m.certExpiresAt && (m.type === 'http' || m.type === 'tls') ? Math.max(0, Math.round((new Date(m.certExpiresAt).getTime() - Date.now()) / 86400000)) : null
@@ -185,7 +188,7 @@ export function MonitorDetail({ id }: { id: number }) {
       case 'off':
         return t('explain.off', { d: fmt.since(m.statusSince) })
       case 'unknown':
-        return t('explain.unknown')
+        return cannotCheck ? '' : t('explain.unknown')
       default:
         return ''
     }
@@ -292,7 +295,7 @@ export function MonitorDetail({ id }: { id: number }) {
           </div>
         </div>
       ) : (
-        (problem || note || m.suppressedBy || m.flapping) && (
+        (problem || note || cannotCheck || m.suppressedBy || m.flapping) && (
           <div className="explain" data-status={m.status}>
             <Info />
             <div>
@@ -301,6 +304,7 @@ export function MonitorDetail({ id }: { id: number }) {
                   {m.lastMessage}
                 </div>
               )}
+              {cannotCheck && !problem && <div>{m.lastMessage}</div>}
               {note && <div>{note}</div>}
               {m.suppressedBy != null && <div className="muted">{t('explain.suppressed', { parent: nameOf(m.suppressedBy) })}</div>}
               {m.flapping && <div className="muted">{t('explain.flapping')}</div>}
@@ -472,6 +476,12 @@ export function MonitorDetail({ id }: { id: number }) {
               <dl className="kv">
                 <dt>{t('monitor.f.type')}</dt>
                 <dd>{typeLabel}</dd>
+                {!!m.checkFrom && (
+                  <>
+                    <dt>{t('monitor.f.checkFrom')}</dt>
+                    <dd>{from ? <Link to={`/infrastructure/machines/${from.id}`}>{from.name}</Link> : machines.data ? t('monitor.from.gone') : '…'}</dd>
+                  </>
+                )}
                 <dt>{t('monitor.f.interval')}</dt>
                 <dd>{fmt.dur(m.interval * 1000)}</dd>
                 {m.type === 'push' && (

@@ -2,11 +2,12 @@ import { AlertTriangle, ArrowLeft, Info, Plus, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
-import type { Monitor, MonitorInput, MonitorType, Service } from '../api/types'
+import type { Machine, Monitor, MonitorInput, MonitorType, Service } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Field, Forbidden, PageHeader, Skeleton, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { Link, navigate } from '../lib/router'
+import { checkableFrom, checkFromChoices } from '../lib/checkFrom'
 import { methodHasBody, requestPayload, savedSecretHeaders } from '../lib/request'
 import { useSession } from '../session'
 import { ManagedNote } from './ConfigFile'
@@ -28,6 +29,7 @@ const blank: MonitorInput = {
   keywordMode: 'present',
   jsonPath: '',
   jsonExpected: '',
+  checkFrom: 0,
   dnsRecordType: 'A',
   dnsServer: '',
   dnsExpected: '',
@@ -51,6 +53,7 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
   const existing = useQuery<Monitor>(id ? `/monitors/${id}` : null)
   const monitors = useQuery<Monitor[]>('/monitors')
   const services = useQuery<Service[]>('/services')
+  const machines = useQuery<Machine[]>('/machines')
   const [form, setForm] = useState<MonitorInput | null>(id ? null : blank)
   const [err, setErr] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
@@ -152,6 +155,7 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
     domain: 'monitor.target.domain',
     push: 'monitor.target.http',
   }
+  const moved = !!id && (form.checkFrom ?? 0) !== (existing.data?.checkFrom ?? 0)
   const others = (monitors.data ?? []).filter((m) => m.id !== id)
   const configKey = existing.data?.configKey
 
@@ -200,6 +204,15 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
                   {(fid, d) => <input id={fid} aria-describedby={d} className="input mono" value={form.target} onChange={(e) => set('target', e.target.value)} aria-invalid={!!err.target} />}
                 </Field>
               )}
+              {checkableFrom(form.type) && (
+                <CheckFromField
+                  machines={machines.data}
+                  value={form.checkFrom ?? 0}
+                  onChange={(v) => set('checkFrom', v)}
+                  http={form.type === 'http'}
+                  retype={moved && (!!existing.data?.hasAuthSecret || savedSecretHeaders(existing.data?.headers).size > 0)}
+                />
+              )}
               <Field label={t('monitor.f.group')} hint={t('monitor.f.groupHint')}>
                 {(fid, d) => <input id={fid} aria-describedby={d} className="input" value={form.group ?? ''} onChange={(e) => set('group', e.target.value)} />}
               </Field>
@@ -218,7 +231,7 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
           </div>
         </section>
 
-        {form.type === 'http' && <RequestPanel form={form} set={set} saved={!!existing.data?.hasAuthSecret} savedHeaders={savedSecretHeaders(existing.data?.headers)} />}
+        {form.type === 'http' && <RequestPanel form={form} set={set} saved={!moved && !!existing.data?.hasAuthSecret} savedHeaders={savedSecretHeaders(moved ? [] : existing.data?.headers)} />}
 
         {form.type === 'http' && (
           <section className="panel">
@@ -406,6 +419,53 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
       </fieldset>
       </form>
     </div>
+  )
+}
+
+/** Where the check runs: Farranest or a machine whose agent allows it. */
+function CheckFromField({ machines, value, onChange, http, retype }: { machines?: Machine[]; value: number; onChange: (v: number) => void; http: boolean; retype: boolean }) {
+  const { t } = useI18n()
+  const { offered, unavailable } = checkFromChoices(machines ?? [], value)
+  const chosen = machines?.find((m) => m.id === value)
+  const name = chosen?.name ?? t('monitor.from.gone')
+  return (
+    <>
+      <Field label={t('monitor.f.checkFrom')} hint={t('monitor.f.checkFromHint')} className="span-2">
+        {(fid, d) => (
+          <select id={fid} aria-describedby={d} className="select" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+            <option value={0}>Farranest</option>
+            {value !== 0 && machines && !offered.some((m) => m.id === value) && <option value={value}>{name}</option>}
+            {offered.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {unavailable.length > 0 && (
+        <ul className="field__hint span-2 stack" style={{ gap: 'var(--s-1)', margin: 0, padding: 0, listStyle: 'none' }}>
+          {unavailable.map((m) => (
+            <li key={m.id}>{t(`monitor.from.${m.why}`, { name: m.name })}</li>
+          ))}
+        </ul>
+      )}
+      {value !== 0 && http && (
+        <div className="callout span-2">
+          <Info />
+          <span>
+            {t('monitor.from.secrets', { name })}
+            {retype && ` ${t('monitor.from.retype')}`}
+          </span>
+        </div>
+      )}
+      {value === 0 && retype && (
+        <div className="callout span-2">
+          <Info />
+          <span>{t('monitor.from.retype')}</span>
+        </div>
+      )}
+    </>
   )
 }
 

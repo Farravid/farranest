@@ -179,6 +179,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/llm` | One client for language models: OpenAI-compatible, Anthropic, Claude Code CLI; `Wrap` for untrusted text. |
 | `internal/mcp` | MCP server over streamable HTTP; each tool is one API route. |
 | `internal/network` | Hub side of the scanner link, device inventory, unknown-device alerts. |
+| `internal/netcheck` | One HTTP, TCP, ping, DNS or TLS check, used by the hub and by the agent. |
 | `internal/notify` | ntfy, webhook and shoutrrr channels, per-channel queues and retries, Farranest's own heartbeat. |
 | `internal/oui` | IEEE OUI registries bundled in the binary, MAC → vendor. |
 | `internal/outbound` | Registry and HTTP client for every connection Farranest starts; airgap mode; `IsLocal`. |
@@ -276,12 +277,36 @@ HTTP, TCP, TLS and DNS monitors (the latter when they have their own
 `dnsServer`) connect directly (no proxy, see "Outbound
 connections") through `Checker.dialer()`, whose `Control` hook refuses at
 connect time any address that is one of Farranest's Docker API endpoints
-(`internal/uptime/dockerguard.go`, `Checker.Forbidden`, wired in
+(`internal/netcheck/dockerguard.go`, `Checker.Forbidden`, wired in
 `cmd/farranest/main.go` with the read, ops, prune and updater proxies). The read
 proxy answers `GET /containers/{id}/json`, which includes every container's
 environment; a monitor that could reach it would expose those values in its
 history. Checking the resolved address at dial time, not the URL when saved,
 also covers redirects and DNS names that change.
+
+### Checks from a machine
+
+`checkFrom` (http, tcp, ping, dns) is the id of the machine whose agent makes the
+check. `internal/netcheck` holds the check itself, one implementation for hub
+and agent: `Checker.Run(ctx, Spec) Result`, with no database, settings or engine.
+`fleet.Prober` sends those monitors to `probeFrom`, which calls `checks.run`
+with the `Spec` and turns the `Result` into an `Observation`. Everything after that
+(`Step`, retries, incidents) does not know where the check was made, except
+that a failure from a machine never starts Farranest's own network self-check.
+
+- **No answer is inconclusive**, with the cause as `lastMessage`: machine
+  offline, agent without the feature, `checks.enabled` off, busy, or no reply within the
+  check's timeout plus 10 s. The machine's own monitor reports the machine.
+- **Permission** is `checks.enabled` in `agent.yml`. The agent announces `checks.run` or
+  `checks.off` in its hello features, which `Machine.checks` shows as `ready`,
+  `disabled`, `old` or `offline`. The limits are in `internal/agent/checks.go`.
+- **A machine forgotten or rejected** pauses its monitors
+  (`Engine.PauseCheckedFrom`), those of the configuration file too, keeps
+  `checkFrom` and closes their incidents. They cannot resume until
+  `CanCheckFrom` accepts their machine: checking the same address from the hub would
+  be another target, and a green one could be false.
+- **Changing `checkFrom`** counts as a new target: the state starts over and
+  saved secrets must be typed again (`secret_needed_from`).
 
 ### The state machine
 
@@ -659,7 +684,8 @@ confirming, because its services stop before the silence makes it off.
 - **Closed commands.** The hub can only ask for `containers.{start,stop,
   restart,logs,stats}`, `units.{status,logs,restart}`, `compose.{read,write,
   restore,forget,up,snapshot,snapshot.restore,snapshot.forget}`, `jobs.run`,
-  `tasks.{apply,inspect}` and `restic.{snapshots,stats,ls,check,restore,init}`.
+  `tasks.{apply,inspect}`, `checks.run` and
+  `restic.{snapshots,stats,ls,check,restore,init}`.
   There is no command to run an arbitrary program; the agent has no such code,
   and a test checks that `shell.exec`, `containers.exec` and similar are
   refused.
@@ -1862,7 +1888,7 @@ network and must not be exposed to the internet.
   scanner has only `NET_RAW`; the agent has no root by default and a closed
   command set with no program execution.
 - **Trust that only the machine owner grants**: `units.restartable`,
-  `jobs.runnable` and `compose.roots` live in each machine's `agent.yml`; the
+  `jobs.runnable`, `checks.enabled` and `compose.roots` live in each machine's `agent.yml`; the
   hub cannot extend them. `tasks.enabled` makes Farranest root on that machine,
   and says so.
 - **Agent channel**: pinned ed25519 keys both ways, signed ephemeral key

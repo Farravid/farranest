@@ -37,6 +37,19 @@ A user and password written in the address (`https://user:password@host/`) are m
 
 If `FARRANEST_SECRET_KEY` changes without the old key in `FARRANEST_SECRET_KEY_PREVIOUS`, Farranest does not start (see [Configuration](../configuration/#changing-the-secret-key)). If a saved secret still can't be read, the monitor shows unknown, with that reason, until you enter it again.
 
+## Check from another machine
+
+Farranest makes the checks itself by default. An HTTP, TCP, Ping or DNS monitor can instead be checked from a machine with [the agent](../install/#add-machines-with-the-agent): choose it in *Check from*. Use it for what Farranest cannot reach, such as a port that listens only on `127.0.0.1`, a separate network or a machine in another house. The address is then the one that machine would use, so `http://127.0.0.1:8080` is its own port 8080.
+
+The machine has to allow it. Set `checks.enabled: true` in its `/etc/farranest/agent.yml` and restart the agent, or install the agent with `--checks`. It is off by default because whoever controls Farranest could use it to send requests of their choice to that machine's loopback and networks. *Check from* lists the machines that can check and says what is missing on the others: the permission, a newer agent or the connection.
+
+- **The rest stays the same.** Farranest still decides when to check, retries, confirms and opens incidents. The agent makes one check at a time for each monitor and sends back whether it passed, the time it took, a short message and the certificate's expiry date, never the response.
+- **Not being able to check is not an outage.** If the machine is off, its agent is disconnected or old, the permission is removed or no answer arrives in time, the monitor opens no incident and keeps its last state. Its page says what is wrong. The machine has its own monitor, which warns you when it goes down.
+- **Passwords and headers travel to that machine** over the encrypted connection of its agent, which uses them for the check and does not store or log them. If you change *Check from*, Farranest asks you to type the saved secrets again.
+- **Deleting or rejecting the machine pauses its monitors**, with the reason on their page. They are not deleted and Farranest does not check them from somewhere else, because the same address there may be another service. Choose another machine, or Farranest, to resume them.
+- **Ping** uses unprivileged ICMP sockets, as Farranest does. If the machine's `net.ipv4.ping_group_range` leaves the agent's group out, the monitor says that it cannot ping.
+- **The agent's Docker proxies are out of reach**, and so are Farranest's own, because their answers carry the passwords in your containers' environment.
+
 ## Domain expiry
 
 A domain expiry monitor asks the domain's registry when the registration ends. Write the domain name, such as `example.com`. A hostname or an address also works: `https://photos.example.com/` is read as `example.com`, the name the registry knows. Shared hosting names are read the same way: `files.s3.amazonaws.com` is read as `amazonaws.com`. IP addresses are not accepted.
