@@ -48,6 +48,9 @@ type Mode struct {
 	Output    string
 	MaxTokens int
 	Timeout   time.Duration
+	// Reasoning is how much a model that reasons may do it here (llm.Reasoning*);
+	// "": as much as its server says.
+	Reasoning string
 	Contract  string
 	// Tools are the MCP tools that only read which a call of this mode may
 	// use (nil: none, one call with the facts). Effects are the tools that
@@ -174,7 +177,7 @@ var All = []Profile{
 			{ID: "risk", Title: "Risk of a version",
 				When:      "Whenever Farranest finds a new version of a container and has its release notes.",
 				Output:    "The summary and the risk of the update (low, medium or high). It can only raise the risk the rules give, never lower it.",
-				MaxTokens: 700, Timeout: 90 * time.Second},
+				MaxTokens: 700, Timeout: 3 * time.Minute},
 			{ID: "before", Title: "Before updating",
 				When:      "In the update window, before each automatic update that changes version.",
 				Output:    "\"seguir\" (go ahead) or \"esperar\" (wait; only if going back to the previous version would not undo what it would do to its data; the version waits for a person) and what to check afterwards.",
@@ -190,7 +193,7 @@ var All = []Profile{
 			{ID: "fix", Title: "Fix after a failure",
 				When:      "After a failed and rolled-back update, or when \"Propose fix\" is requested.",
 				Output:    "A proposal (explanation, confidence and changes) that Farranest validates against the files. It never applies on its own: a person reviews and applies it.",
-				MaxTokens: 1500, Timeout: 2 * time.Minute, Tools: []string{"get_update", "container_logs"}},
+				MaxTokens: 1500, Timeout: 4 * time.Minute, Tools: []string{"get_update", "container_logs"}},
 			{ID: "system-before", Title: "System: before",
 				When:      "About 3 h before the next run of each system update task (apt).",
 				Output:    "\"ok\" or \"revisar\" (needs a look) with 2-4 sentences, in the task's detail. Anything other than \"ok\" degrades the task's monitor and notifies.",
@@ -209,7 +212,7 @@ var All = []Profile{
 			{ID: "pilot", Title: "Pilot",
 				When:      "On each pilot round with unnamed services or devices, if the pilot has the AI on.",
 				Output:    "Suggestions the pilot applies according to its policy (automatic, ask or never), with \"Undo\" in its journal.",
-				MaxTokens: 1200, Timeout: 2 * time.Minute, Tools: []string{"list_services", "list_devices", "list_containers", "get_homelab_node"}},
+				MaxTokens: 1200, Timeout: 4 * time.Minute, Tools: []string{"list_services", "list_devices", "list_containers", "get_homelab_node"}},
 		}}),
 	profile(Profile{ID: "assistant", Title: "Assistant", Decides: DecidesConfirm,
 		Purpose: "Answers in the chat, and does or proposes actions with the tools.",

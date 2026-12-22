@@ -76,7 +76,26 @@ type Request struct {
 	// Temperature fixes the sampling (nil: the adapter's default). The
 	// Claude Code CLI has no way to set it.
 	Temperature *float64
+	// Schema is the JSON schema the answer must follow (nil: free text). A
+	// server that refuses it is asked again without it, and the Claude Code
+	// CLI never gets it: the prompt must describe the answer too, and the
+	// caller must check it.
+	Schema map[string]any
+	// Reasoning is how much the model may reason before it answers: one of the
+	// Reasoning* levels, "" for the server's own. A server that refuses it is
+	// asked again without it; the Claude Code CLI never gets it.
+	Reasoning string
 }
+
+// Levels of Request.Reasoning. An OpenAI-compatible server gets them as
+// reasoning_effort, and "off" also as thinking_budget_tokens 0, which is what
+// llama.cpp servers understand. Anthropic gets output_config.effort, where
+// "off" is "low": its current models always reason.
+const (
+	ReasoningOff  = "off"
+	ReasoningLow  = "low"
+	ReasoningHigh = "high"
+)
 
 // Zero is temperature 0: the same question gets the same answer.
 func Zero() *float64 { z := 0.0; return &z }
@@ -142,7 +161,15 @@ func Complete(ctx context.Context, p Provider, system, user string, maxTokens in
 // CompleteImages is Complete with images in the user message. A model that
 // does not take them fails with ErrNoImages.
 func CompleteImages(ctx context.Context, p Provider, system, user string, images []Image, maxTokens int) (string, Usage, error) {
-	m, err := p.Stream(ctx, Request{System: system, Messages: []Msg{{Role: "user", Text: user, Images: images}}, MaxTokens: maxTokens, Temperature: Zero()}, nil)
+	return answer(ctx, p, Request{System: system, Messages: []Msg{{Role: "user", Text: user, Images: images}}, MaxTokens: maxTokens, Temperature: Zero()})
+}
+
+// Ask is Complete for a request with more to say (its schema, how much to
+// reason).
+func Ask(ctx context.Context, p Provider, r Request) (string, Usage, error) { return answer(ctx, p, r) }
+
+func answer(ctx context.Context, p Provider, r Request) (string, Usage, error) {
+	m, err := p.Stream(ctx, r, nil)
 	u := Usage{m.InTokens, m.OutTokens}
 	if err != nil {
 		return "", u, err
@@ -164,24 +191,37 @@ func maxTokens(r Request) int {
 // limit, which is set for the answer alone.
 const reasoningRoom = 4000
 
+// ErrSchema: the server says the answer it gave does not follow the schema.
+var ErrSchema = errors.New("The AI's answer does not have the shape it was asked for")
+
 // ErrOnlyReasoned: the model works, but it never got to the answer.
 var ErrOnlyReasoned = errors.New("The AI reached its answer limit while still reasoning")
 
-// thinker remembers that this client's model reasons, so the next steps of the
-// same call start with room for it.
-type thinker struct{ reasons atomic.Bool }
+// thinker gives an answer's limit room to reason. A limit is only a ceiling, so
+// the room goes in the first request: finding out that the model reasons by
+// letting it spend the whole limit would throw that answer away.
+type thinker struct{ reasons, noRoom atomic.Bool }
 
-// ask sends r, and once more with room to reason if the model spent the whole
-// limit before saying anything. Limits above reasoningRoom have room already.
+// ask sends r with room to reason, unless its limit has it already, the
+// server refused a limit that large, or r asks for no reasoning; a model that
+// reasons all the same, up to the limit, is asked once more with the room.
 func (t *thinker) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 	r.MaxTokens = maxTokens(r)
-	small := r.MaxTokens <= reasoningRoom
-	known := t.reasons.Load()
-	if small && known {
+	tight := r
+	small := r.MaxTokens <= reasoningRoom && !t.noRoom.Load()
+	roomy := small && (r.Reasoning != ReasoningOff || t.reasons.Load())
+	if roomy {
 		r.MaxTokens += reasoningRoom
 	}
 	m, err := send(r)
-	if err == nil && small && !known && silent(m) {
+	var he *httpError
+	if roomy && errors.As(err, &he) && (he.status == 400 || he.status == 422) && strings.Contains(strings.ToLower(he.body), "token") {
+		if m2, err2 := send(tight); err2 == nil {
+			t.noRoom.Store(true)
+			m, err = m2, nil
+		}
+	}
+	if err == nil && small && !roomy && silent(m) {
 		t.reasons.Store(true)
 		in, out := m.InTokens, m.OutTokens
 		r.MaxTokens += reasoningRoom
@@ -196,6 +236,56 @@ func (t *thinker) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 		err = ErrOnlyReasoned
 	}
 	return m, err
+}
+
+// options remembers what this client's server refuses of a request.
+type options struct{ noSchema, noTemperature, noReasoning atomic.Bool }
+
+// ask sends r, and again without the option the server's refusal names. A
+// refusal that names none may still be about the schema or the reasoning
+// (servers word it in many ways), so they go too, one by one; a request that is
+// wrong for another reason fails again the same.
+func (o *options) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
+	if o.noSchema.Load() {
+		r.Schema = nil
+	}
+	if o.noTemperature.Load() {
+		r.Temperature = nil
+	}
+	if o.noReasoning.Load() {
+		r.Reasoning = ""
+	}
+	first := error(nil)
+	var dropped []*atomic.Bool
+	for {
+		m, err := send(r)
+		if err == nil {
+			for _, d := range dropped {
+				d.Store(true)
+			}
+			return m, nil
+		}
+		if first == nil {
+			first = err
+		}
+		var he *httpError
+		if !errors.As(err, &he) || !slices.Contains([]int{400, 404, 415, 422, 500, 501}, he.status) {
+			return m, first
+		}
+		body := strings.ToLower(he.body)
+		switch {
+		case r.Temperature != nil && strings.Contains(body, "temperature"):
+			r.Temperature, dropped = nil, append(dropped, &o.noTemperature)
+		case r.Reasoning != "" && (strings.Contains(body, "effort") || strings.Contains(body, "reason") || strings.Contains(body, "thinking")):
+			r.Reasoning, dropped = "", append(dropped, &o.noReasoning)
+		case r.Schema != nil:
+			r.Schema, dropped = nil, append(dropped, &o.noSchema)
+		case r.Reasoning != "":
+			r.Reasoning, dropped = "", append(dropped, &o.noReasoning)
+		default:
+			return m, first
+		}
+	}
 }
 
 // silent: the answer was cut before it said anything or finished a tool call.

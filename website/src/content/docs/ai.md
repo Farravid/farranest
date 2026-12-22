@@ -17,7 +17,9 @@ Add connections under *Settings → AI*. Each has a name, and the default one is
 
 The model must support tool calling (Qwen, Llama 3.1 or later, Mistral and similar). With Ollama, raise `num_ctx` to 8192 or more so tools and logs fit.
 
-Models that reason before they answer work too, if the server sends the reasoning apart from the answer. When one spends its whole answer limit on reasoning, Farranest asks again with room for 4,000 more tokens. That makes the call slower, and with a paid model both attempts count towards the budget.
+Models that reason before they answer work too, if the server sends the reasoning apart from the answer. Farranest leaves them 4,000 tokens to reason on top of the limit of each answer. A server that refuses such a large limit gets the smaller one.
+
+Some agents ask the model to reason less than it would by itself, because reasoning takes most of the time. Farranest sends that as `reasoning_effort` (and `thinking_budget_tokens` to turn it off) to an OpenAI-compatible server and as `output_config.effort` to Anthropic. A server that refuses one of these fields, or the temperature, is asked again without it.
 
 If you have not set one up and Farranest finds Ollama or llama.cpp on your network, it saves the connection but leaves it **off** and asks you under *Overview › Waiting for you*. Until a person with a session approves it, it receives nothing. API keys and the autopilot cannot approve it.
 

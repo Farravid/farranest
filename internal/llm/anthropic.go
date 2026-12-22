@@ -14,6 +14,7 @@ type anthropic struct {
 	cfg Conn
 	c   *http.Client
 	thinker
+	options
 }
 
 type aMsg struct {
@@ -67,7 +68,9 @@ func anthropicMessages(msgs []Msg) []aMsg {
 }
 
 func (a *anthropic) Stream(ctx context.Context, r Request, onText func(string)) (Msg, error) {
-	return a.ask(r, func(r Request) (Msg, error) { return a.send(ctx, r, onText) })
+	return a.thinker.ask(r, func(r Request) (Msg, error) {
+		return a.options.ask(r, func(r Request) (Msg, error) { return a.send(ctx, r, onText) })
+	})
 }
 
 func (a *anthropic) send(ctx context.Context, r Request, onText func(string)) (Msg, error) {
@@ -79,6 +82,20 @@ func (a *anthropic) send(ctx context.Context, r Request, onText func(string)) (M
 	body := map[string]any{"model": a.cfg.Model, "max_tokens": maxTokens(r), "stream": true, "system": r.System, "messages": anthropicMessages(r.Messages)}
 	if r.Temperature != nil {
 		body["temperature"] = *r.Temperature
+	}
+	conf := map[string]any{}
+	if r.Schema != nil {
+		conf["format"] = map[string]any{"type": "json_schema", "schema": r.Schema}
+	}
+	switch r.Reasoning {
+	case "":
+	case ReasoningOff:
+		conf["effort"] = "low"
+	default:
+		conf["effort"] = r.Reasoning
+	}
+	if len(conf) > 0 {
+		body["output_config"] = conf
 	}
 	if len(r.Tools) > 0 {
 		var tools []map[string]any
@@ -175,6 +192,9 @@ func (s *anthropicStream) event(data []byte) (bool, error) {
 	case "message_delta":
 		if ev.Delta.StopReason == "max_tokens" {
 			out.CutShort = true
+		}
+		if ev.Delta.StopReason == "schema_enforcement_failed" {
+			return true, ErrSchema
 		}
 		if ev.Usage.Out > 0 {
 			out.OutTokens = ev.Usage.Out

@@ -164,7 +164,7 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 		act.Tokens = u.In + u.Out
 	default:
 		var u llm.Usage
-		out, u, err = llm.Complete(cctx, prov, system, c.User, max)
+		out, u, err = llm.Ask(cctx, prov, llm.Request{System: system, Messages: []llm.Msg{{Role: "user", Text: c.User}}, MaxTokens: max, Temperature: llm.Zero(), Reasoning: mode.Reasoning})
 		act.Tokens = u.In + u.Out
 	}
 	act.Model, act.Duration = cfg.Model, r.now().Sub(act.At)
@@ -268,10 +268,12 @@ type loop struct {
 	steps   []perfiles.Step
 	pending *pilotgate.Request
 	tokens  int
+	// reasoning: see perfiles.Mode.
+	reasoning string
 }
 
 func (r *Runner) newLoop(p perfiles.Profile, mode perfiles.Mode, c perfiles.Call, prov llm.Provider) *loop {
-	l := &loop{r: r, who: caller.Agent(p.ID, p.Scopes...), reads: map[string]bool{}, effects: map[string]bool{}, act: c.Act, check: c.Check, prov: prov}
+	l := &loop{r: r, who: caller.Agent(p.ID, p.Scopes...), reads: map[string]bool{}, effects: map[string]bool{}, act: c.Act, check: c.Check, prov: prov, reasoning: mode.Reasoning}
 	for _, d := range r.Tools.Defs(l.who) {
 		if slices.Contains(mode.Tools, d.Name) && !d.Effect {
 			l.reads[d.Name] = true
@@ -326,7 +328,7 @@ func (l *loop) run(ctx context.Context, system, user string, max int) (string, e
 	for step := 0; step < perfiles.MaxSteps; step++ {
 		// An agent decides (is this update safe, what to restart): the same
 		// facts must get the same answer.
-		req := llm.Request{System: system, Messages: msgs, Tools: l.defs, MaxTokens: max, Temperature: llm.Zero()}
+		req := llm.Request{System: system, Messages: msgs, Tools: l.defs, MaxTokens: max, Temperature: llm.Zero(), Reasoning: l.reasoning}
 		if step == perfiles.MaxSteps-1 {
 			req.Tools = nil // the last step must give the answer
 		}

@@ -26,6 +26,8 @@ FARRANEST_EVAL_OUT=/tmp/exam go test -count=1 -run 'TestExamBefore$' -v -timeout
 | `FARRANEST_EVAL_PARALLEL` | Requests at a time (1) |
 | `FARRANEST_EVAL_ONLY` | Case ids, separated by commas |
 | `FARRANEST_EVAL_MIN` | Fail below this percentage |
+| `FARRANEST_EVAL_REASONING`, `_REASONING_PREP` | How much the model may reason (`off`, `low`, `high`, or empty for the server's own) instead of what the agent asks for; `_PREP`, only for the call before the one under exam |
+| `FARRANEST_EVAL_TEMPERATURE` | Another temperature |
 | `FARRANEST_EVAL_DETAILS=1` | With `reserved`, also write what the model saw and said |
 
 `<exam>.<group>.jsonl` has one line per attempt; `<exam>.<group>.details.jsonl`, the question and the answer.

@@ -15,6 +15,7 @@ type openAI struct {
 	cfg Conn
 	c   *http.Client
 	thinker
+	options
 }
 
 func (o *openAI) messages(r Request) []map[string]any {
@@ -63,7 +64,9 @@ func openAIContent(m Msg) any {
 }
 
 func (o *openAI) Stream(ctx context.Context, r Request, onText func(string)) (Msg, error) {
-	return o.ask(r, func(r Request) (Msg, error) { return o.send(ctx, r, onText) })
+	return o.thinker.ask(r, func(r Request) (Msg, error) {
+		return o.options.ask(r, func(r Request) (Msg, error) { return o.send(ctx, r, onText) })
+	})
 }
 
 func (o *openAI) send(ctx context.Context, r Request, onText func(string)) (Msg, error) {
@@ -78,6 +81,17 @@ func (o *openAI) send(ctx context.Context, r Request, onText func(string)) (Msg,
 	body := map[string]any{"model": o.cfg.Model, "stream": true, "max_tokens": maxTokens(r), "temperature": temp, "messages": o.messages(r)}
 	if o.cfg.Usage {
 		body["stream_options"] = map[string]any{"include_usage": true}
+	}
+	switch r.Reasoning {
+	case "":
+	case ReasoningOff:
+		body["reasoning_effort"], body["thinking_budget_tokens"] = "none", 0
+	default:
+		body["reasoning_effort"] = r.Reasoning
+	}
+	if r.Schema != nil {
+		body["response_format"] = map[string]any{"type": "json_schema",
+			"json_schema": map[string]any{"name": "answer", "strict": true, "schema": r.Schema}}
 	}
 	if len(r.Tools) > 0 {
 		var tools []map[string]any

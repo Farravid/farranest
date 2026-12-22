@@ -1627,7 +1627,10 @@ object of the call.
 
 The agents are a fixed registry in `internal/perfiles` (`All`). Each has
 modes; a mode is a moment when the agent acts, with its contract, token limit,
-timeout and tools.
+timeout, tools and how much the model may reason (`Mode.Reasoning`, empty for
+the server's own). The token limit is for the answer: `internal/llm` adds 4,000
+to reason, and remembers per call what the server refuses (that room, the
+reasoning level, the temperature).
 
 | Agent | Modes | Called from | Reads with | May request |
 |---|---|---|---|---|

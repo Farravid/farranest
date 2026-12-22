@@ -148,6 +148,16 @@ func (c counter) Stream(ctx context.Context, r llm.Request, onText func(string))
 		a.connected = true
 		c.m.mu.Unlock()
 	}})
+	if t, err := strconv.ParseFloat(os.Getenv("FARRANEST_EVAL_TEMPERATURE"), 64); err == nil {
+		r.Temperature = &t
+	}
+	level, ok := os.LookupEnv("FARRANEST_EVAL_REASONING")
+	if l, set := os.LookupEnv("FARRANEST_EVAL_REASONING_PREP"); set && a == &c.m.prep {
+		level, ok = l, true
+	}
+	if ok {
+		r.Reasoning = level
+	}
 	out, err := c.Provider.Stream(ctx, r, onText)
 	c.m.mu.Lock()
 	defer c.m.mu.Unlock()
