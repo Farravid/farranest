@@ -18,6 +18,7 @@ func init() {
 		"%s is not a directory":                                               "%s no es un directorio",
 		"%s is not a regular file":                                            "%s no es un fichero normal",
 		"%s is not a valid report: %w":                                        "%s no es un informe válido: %w",
+		"%s is not in the folder it was copied from":                          "%s no está en la carpeta de la que se copió",
 		"%s is not in %s: only hand-written units are adopted":                "%s no está en %s: solo se adoptan unidades escritas a mano",
 		"%s is outside compose.roots":                                         "%s está fuera de compose.roots",
 		"%s is too large":                                                     "%s es demasiado grande",

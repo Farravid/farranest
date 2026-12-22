@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -42,10 +43,11 @@ func snapFixture(t *testing.T) (*Compose, string, *[]string) {
 			return nil, nil
 		},
 		Root: func(_ context.Context, r resticRun) (bool, error) {
-			var stderr bytes.Buffer
+			var stdout, stderr bytes.Buffer
 			cmd := exec.Command(r.Argv[0], r.Argv[1:]...)
-			cmd.Stderr = &stderr
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			err := cmd.Run()
+			os.WriteFile(r.Out, stdout.Bytes(), 0o644)
 			os.WriteFile(r.Err, stderr.Bytes(), 0o644)
 			return err == nil, nil
 		}}
@@ -206,5 +208,119 @@ func TestSnapshotTriesTheStartAgain(t *testing.T) {
 	}
 	if got := strings.Join(*docker, "|"); !strings.Contains(got, "stop -t 120 aaa bbb|") || !strings.HasSuffix(got, "|start aaa bbb|start aaa bbb") {
 		t.Errorf("docker %s", got)
+	}
+}
+
+// swapForLink moves dir away and leaves a link to another folder in its place,
+// as a container that can write in the parent would.
+func swapForLink(t *testing.T, dir, target string) {
+	t.Helper()
+	if err := os.Rename(dir, dir+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// S26: root must not delete or write through a folder that became a link after
+// the copy, whether it leads out of the roots or to another app inside them.
+func TestSnapshotRestoreRefusesSymlinkedParent(t *testing.T) {
+	for _, old := range []bool{false, true} { // old: a copy made by an agent that didn't save the parents
+		for _, inside := range []bool{false, true} {
+			if old && inside {
+				continue // an old copy only knows the roots
+			}
+			c, root, _ := snapFixture(t)
+			ctx := context.Background()
+			if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"}); err != nil {
+				t.Fatal(err)
+			}
+			if old {
+				dropParents(t, c, "run-1")
+			}
+			victim := filepath.Join(filepath.Dir(root), "etc")
+			if inside {
+				victim = filepath.Join(root, "other")
+			}
+			os.MkdirAll(filepath.Join(victim, "db"), 0o755)
+			os.WriteFile(filepath.Join(victim, "db", "keep"), []byte("x"), 0o600)
+			swapForLink(t, filepath.Join(root, "nc"), victim)
+			if err := c.RestoreSnapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"}); err == nil {
+				t.Errorf("old=%v inside=%v: restored through a link", old, inside)
+			}
+			if _, err := os.Stat(filepath.Join(victim, "db", "keep")); err != nil {
+				t.Errorf("old=%v inside=%v: the other folder lost its data: %v", old, inside, err)
+			}
+			if _, err := os.Stat(filepath.Join(victim, "config.php")); err == nil {
+				t.Errorf("old=%v inside=%v: wrote in the other folder", old, inside)
+			}
+		}
+	}
+}
+
+// dropParents rewrites the manifest the way agents before the parents did.
+func dropParents(t *testing.T, c *Compose, id string) {
+	t.Helper()
+	f := filepath.Join(c.snapDir(), id+".json")
+	b, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m["parents"] == nil {
+		t.Fatal("the manifest has no parents")
+	}
+	delete(m, "parents")
+	b, _ = json.Marshal(m)
+	os.WriteFile(f, b, 0o600)
+}
+
+// A copy left by an agent from before the parents were saved still goes back.
+func TestSnapshotRestoresOldManifest(t *testing.T) {
+	c, root, _ := snapFixture(t)
+	ctx := context.Background()
+	if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"}); err != nil {
+		t.Fatal(err)
+	}
+	dropParents(t, c, "run-1")
+	data := filepath.Join(root, "nc", "db", "base", "1")
+	os.WriteFile(data, []byte("v2"), 0o600)
+	if err := c.RestoreSnapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(data); string(b) != "v1" {
+		t.Errorf("data after restore: %q", b)
+	}
+	args, err := c.restoreArgs(snapManifest{Paths: []string{"/var/lib/docker/volumes/nc_db/_data"}})
+	if err != nil || strings.Join(args, ",") != ",/var/lib/docker/volumes/nc_db/_data" {
+		t.Errorf("a volume of an old copy: %q %v", args, err)
+	}
+}
+
+// An app's folder that the owner links to another disk was copied through the
+// link and must go back through it.
+func TestSnapshotRestoresThroughTheOwnersLink(t *testing.T) {
+	c, root, _ := snapFixture(t)
+	ctx := context.Background()
+	disk := filepath.Join(filepath.Dir(root), "disk")
+	if err := os.Rename(filepath.Join(root, "nc"), disk); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(disk, filepath.Join(root, "nc")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Snapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"}); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(disk, "db", "base", "1"), []byte("v2"), 0o600)
+	if err := c.RestoreSnapshot(ctx, agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(disk, "db", "base", "1")); string(b) != "v1" {
+		t.Errorf("data after restore: %q", b)
 	}
 }

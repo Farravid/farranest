@@ -255,10 +255,10 @@ func TestComposeWriteFailureKeepsTheCopyWhenUndoFails(t *testing.T) {
 	y, _ := c.Read(yml)
 	e, _ := c.Read(env)
 	calls := 0
-	composeWrite = func(p string, b []byte) error {
+	composeWrite = func(c *Compose, p string, b []byte) error {
 		calls++
 		if calls == 1 {
-			return writeInPlace(p, b)
+			return writeInPlace(c, p, b)
 		}
 		return errors.New("no space left on device")
 	}
@@ -281,12 +281,12 @@ func TestComposeWriteFailureUndoneDropsTheCopy(t *testing.T) {
 	y, _ := c.Read(yml)
 	e, _ := c.Read(env)
 	calls := 0
-	composeWrite = func(p string, b []byte) error {
+	composeWrite = func(c *Compose, p string, b []byte) error {
 		calls++
 		if calls == 2 {
 			return errors.New("no space left on device")
 		}
-		return writeInPlace(p, b)
+		return writeInPlace(c, p, b)
 	}
 	t.Cleanup(func() { composeWrite = writeInPlace })
 	_, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-7", Files: []agentproto.ComposeFile{
@@ -334,14 +334,14 @@ func TestComposeWriteUndoWithoutMark(t *testing.T) {
 	e, _ := c.Read(env)
 	copyDir := filepath.Join(c.StateDir, "compose", "run-9")
 	calls := 0
-	composeWrite = func(p string, b []byte) error {
+	composeWrite = func(c *Compose, p string, b []byte) error {
 		calls++
 		if calls == 2 {
 			// A folder where file 0's mark goes: the undo can't write it.
 			os.MkdirAll(filepath.Join(copyDir, "0.writing", "x"), 0o700)
 			return errors.New("no space left on device")
 		}
-		return writeInPlace(p, b)
+		return writeInPlace(c, p, b)
 	}
 	t.Cleanup(func() { composeWrite = writeInPlace })
 	_, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-9", Files: []agentproto.ComposeFile{
@@ -351,5 +351,117 @@ func TestComposeWriteUndoWithoutMark(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(yml); string(got) != string(y.Content) {
 		t.Fatalf("not put back: %s", got)
+	}
+}
+
+// S25: a container that can write in the root swaps a file for a link right
+// after the agent looked at it. Nothing the link leads to is read or written.
+func TestComposeReadSymlinkSwap(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	yml, env := filepath.Join(app, "docker-compose.yml"), filepath.Join(app, ".env")
+	outside := filepath.Join(filepath.Dir(c.Roots[0]), "secreto")
+	key := filepath.Join(app, "secret_key")
+	os.WriteFile(key, []byte("x"), 0o600)
+	for _, target := range []string{outside, key, "secret_key", "../../secreto"} {
+		real, err := c.resolve(env, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Remove(env)
+		os.Symlink(target, env)
+		if b, err := c.readReal(real); err == nil {
+			t.Errorf("read %q through a link to %s", b, target)
+		}
+		os.Remove(env)
+		os.WriteFile(env, []byte("DB=nc\n"), 0o600)
+
+		// The same while writing: the swap comes between the two files.
+		y, _ := c.Read(yml)
+		e, _ := c.Read(env)
+		calls := 0
+		composeWrite = func(c *Compose, p string, b []byte) error {
+			if calls++; calls == 1 {
+				os.Remove(env)
+				os.Symlink(target, env)
+			}
+			return writeInPlace(c, p, b)
+		}
+		_, err = c.Write(agentproto.ComposeWriteArgs{ID: "swap", Files: []agentproto.ComposeFile{
+			{Path: yml, Content: []byte("services: {}\n"), SHA: y.SHA}, {Path: env, Content: []byte("DB=evil\n"), SHA: e.SHA}}})
+		composeWrite = writeInPlace
+		if err == nil {
+			t.Errorf("wrote through a link to %s", target)
+		}
+		for _, f := range []string{outside, key} {
+			if b, _ := os.ReadFile(f); string(b) != "x" {
+				t.Errorf("link to %s: %s now holds %q", target, f, b)
+			}
+		}
+		os.Remove(env)
+		os.WriteFile(env, []byte("DB=nc\n"), 0o600)
+		os.WriteFile(yml, y.Content, 0o640)
+		c.Forget("swap")
+	}
+}
+
+// Outside the roots, a path that exists and one that doesn't give the same
+// answer; inside, the hub still learns that a file is missing.
+func TestComposeResolveOutsideRootGenericError(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	base := filepath.Dir(c.Roots[0])
+	os.Symlink(filepath.Join(base, "secreto"), filepath.Join(app, "compose.yml"))
+	os.Symlink(filepath.Join(base, "nothing"), filepath.Join(app, "compose.yaml"))
+	for _, p := range []string{
+		filepath.Join(base, "secreto"), filepath.Join(base, "nothing"), filepath.Join(base, "secreto", "x"),
+		filepath.Join(app, "compose.yml"), filepath.Join(app, "compose.yaml"),
+	} {
+		if _, err := c.Read(p); err == nil || err.Error() != p+" is outside compose.roots" {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	for _, p := range []string{filepath.Join(app, "docker-compose.yaml"), filepath.Join(c.Roots[0], "gone", "compose.yml")} {
+		if _, err := c.Read(p); err == nil || !strings.Contains(err.Error(), "no such file or directory") {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+}
+
+// Links people use keep working as long as they end inside a root.
+func TestComposeLinksInsideTheRoots(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	base := filepath.Dir(c.Roots[0])
+	dots := filepath.Join(base, "dotfiles")
+	os.MkdirAll(filepath.Join(dots, "nc"), 0o755)
+	os.WriteFile(filepath.Join(dots, "nc", "compose.yml"), []byte("a"), 0o600)
+	os.Symlink(dots, filepath.Join(base, "dots-link"))
+	os.Symlink(c.Roots[0], filepath.Join(base, "apps"))
+	c.Roots = append(c.Roots, filepath.Join(base, "dots-link"))                             // a root that is a link itself
+	os.Symlink(filepath.Join(dots, "nc", "compose.yml"), filepath.Join(app, "compose.yml")) // absolute, to another root
+	os.Symlink("docker-compose.yml", filepath.Join(app, "compose.yaml"))                    // relative, same folder
+	for _, p := range []string{
+		filepath.Join(app, "compose.yml"), filepath.Join(app, "compose.yaml"),
+		filepath.Join(base, "dots-link", "nc", "compose.yml"), filepath.Join(dots, "nc", "compose.yml"),
+		filepath.Join(base, "apps", "nextcloud", "docker-compose.yml"), // reached through a link outside the roots
+	} {
+		f, err := c.Read(p)
+		if err != nil {
+			t.Errorf("%s: %v", p, err)
+			continue
+		}
+		after, err := c.Write(agentproto.ComposeWriteArgs{ID: "links", Files: []agentproto.ComposeFile{{Path: p, Content: []byte("new"), SHA: f.SHA}}})
+		if err != nil {
+			t.Errorf("write %s: %v", p, err)
+			continue
+		}
+		if err := c.Restore(agentproto.ComposeRestoreArgs{ID: "links", After: after}); err != nil {
+			t.Errorf("restore %s: %v", p, err)
+		}
+		c.Forget("links")
+		if b, _ := os.ReadFile(p); string(b) != string(f.Content) {
+			t.Errorf("%s holds %q", p, b)
+		}
+	}
+	if st, _ := os.Lstat(filepath.Join(app, "compose.yml")); st.Mode()&os.ModeSymlink == 0 {
+		t.Error("the link was replaced by a file")
 	}
 }

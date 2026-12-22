@@ -787,7 +787,10 @@ Gitea-compatible host.
 The hub never touches the host's disk; it asks the agent with closed commands.
 The agent accepts only paths that, after resolving links, stay inside
 `compose.roots` of its `agent.yml`; with the list empty (default) it refuses
-everything. `compose.up` runs only `docker compose -p <project>
+everything. A linked `compose.yml` works when what it links to is inside a root.
+Containers write in those folders, so the file is opened through `os.Root` and
+must still be the regular file that was checked; outside the roots, a missing
+path and an existing one get the same answer. `compose.up` runs only `docker compose -p <project>
 --project-directory <dir> -f <files> pull|up -d --no-deps <service>` and, to
 revert, `docker image tag <image>@<digest> <image>:<tag>`. Running Docker
 needs the `docker` group, which is root-equivalent on that machine.
@@ -811,7 +814,8 @@ service and what it needs through `depends_on` (never the rest of the project,
 never a container that lends its network unless it is the service itself),
 copies the folders they mount inside `compose.roots` and their named volumes
 with `cp -a` as root in a transient unit, and starts again what was running
-(network providers first). It refuses more than 20 GB or when free space is
+(network providers first). The copy records the real folder that holds each
+path, and the restore changes nothing if a link now leads elsewhere. It refuses more than 20 GB or when free space is
 short. With a snapshot, a failed verification restores the compose file and
 the data and brings the previous version back. Without one, a minor proceeds
 as before and a **major does not start**. The snapshot is deleted when
