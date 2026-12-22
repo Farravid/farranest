@@ -183,7 +183,7 @@ func TestHubDockerIsForbiddenToAgents(t *testing.T) {
 func TestMachineLeavesPausesItsChecks(t *testing.T) {
 	for name, leave := range map[string]func(*Fleet, int64) error{
 		"forgotten": func(f *Fleet, id int64) error { return f.Forget(context.Background(), id) },
-		"rejected":  func(f *Fleet, id int64) error { return f.Reject(context.Background(), id) },
+		"rejected":  func(f *Fleet, id int64) error { return f.Reject(context.Background(), id, "") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, id := checkFleet(t, realAgent(true), agentproto.FeatureChecks)

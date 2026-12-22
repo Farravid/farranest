@@ -645,8 +645,8 @@ confirming, because its services stop before the silence makes it off.
   agent that shows up with another key is a new pending machine, not a
   replacement; its approval warns when it uses the name or hostname of an
   approved machine. The decision carries the fingerprint the person saw and is
-  refused with 409 if the machine has another one by then: SQLite gives a freed
-  id to the next machine. At most 20 wait at once, and one that has not tried
+  refused with 409 if the machine has another one by then: this host's own
+  agent keeps its id when it is reinstalled with a new key. At most 20 wait at once, and one that has not tried
   again for 10 minutes gives up its place, along with its approval
   (`internal/fleet/limits.go`). The Machines page says when the list is full.
 - **What one report can bring is limited**, also from an approved agent.

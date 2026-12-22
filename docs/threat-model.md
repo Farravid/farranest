@@ -330,8 +330,8 @@ without an account, so its port is treated as reachable by anyone
   stopped. The audit log shows it, and choosing *Must always run* in that
   guest's menu ends it.
 - **An agent is not trusted with the hub**, before or after its approval. The
-  approval carries the fingerprint the person saw, so it can't fall on another
-  machine that took the same id. Everything a report brings has a limit per
+  approval carries the fingerprint the person saw, so it can't fall on an agent
+  that has another key, and machine ids are never reused. Everything a report brings has a limit per
   report, one machine has one connection, and above 10 messages per second the
   hub stops reading from it (`ARCHITECTURE.md`, *Hub ↔ agent channel*).
   **Remaining risk**: an approved agent can report addresses that are not its

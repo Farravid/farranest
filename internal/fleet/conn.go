@@ -752,7 +752,7 @@ func (f *Fleet) useToken(ctx context.Context, tok string) bool {
 
 // Approve trusts a pending machine (review approval). The agent retries every
 // minute and is accepted on its next attempt. fingerprint is the one the
-// person saw: a machine that gave up its place leaves its id to the next one.
+// person saw: this host's agent keeps its id when it comes back with a new key.
 // Empty only for approvals stored before they carried it.
 func (f *Fleet) Approve(ctx context.Context, id int64, fingerprint string) error {
 	f.mu.Lock()
