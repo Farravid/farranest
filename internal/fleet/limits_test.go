@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -170,7 +171,7 @@ func TestReportsCapTheirLists(t *testing.T) {
 		disks[i].Mount = fmt.Sprintf("/m%d", i)
 	}
 	f.SetUnits(ctx, id, units)
-	f.Ingest(ctx, id, agentproto.Metrics{Disks: disks})
+	f.Ingest(ctx, id, agentproto.Metrics{Disks: disks, GPUs: make([]agentproto.GPU, over)})
 	// Disks and jobs are remembered between reports, so the cap is on the total.
 	for r := range 2 {
 		smart := make([]agentproto.SmartDisk, maxReported-r)
@@ -184,19 +185,20 @@ func TestReportsCapTheirLists(t *testing.T) {
 	}
 	f.mu.Lock()
 	m := f.ms[id]
-	got := []int{len(m.units), len(m.latest.Disks), len(m.smart), len(m.jobs)}
+	got := []int{len(m.units), len(m.latest.Disks), len(m.smart), len(m.jobs), len(m.latest.GPUs)}
 	f.mu.Unlock()
-	for i, n := range got {
-		if n != maxReported {
-			t.Fatalf("list %d has %d entries, cap %d", i, n, maxReported)
-		}
+	if want := []int{maxReported, maxDisks, maxDisks, maxReported, maxGPUs}; !slices.Equal(got, want) {
+		t.Fatalf("units, disks, smart, jobs, gpus: %v, want %v", got, want)
 	}
-	for _, table := range []string{"smart_disks", "jobs"} {
+	for table, want := range map[string]int{"smart_disks": maxDisks, "jobs": maxReported} {
 		var n int
 		f.DB.QueryRow(`SELECT count(*) FROM ` + table).Scan(&n)
-		if n != maxReported {
-			t.Fatalf("%s has %d rows, cap %d", table, n, maxReported)
+		if n != want {
+			t.Fatalf("%s has %d rows, cap %d", table, n, want)
 		}
+	}
+	if m, _ := f.Machine(id); !slices.Equal(m.Truncated, []string{"units", "jobs", "disks"}) {
+		t.Fatalf("truncated %v", m.Truncated)
 	}
 }
 
