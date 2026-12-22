@@ -506,6 +506,7 @@ Rules worth knowing:
   container: `host.docker.internal:<port>` if published on all interfaces,
   that address if published on one, and nothing if published only on the
   host's loopback (`noCheck` explains why; the container monitor watches it).
+  The `farranest.check` label replaces that target, or removes it (`false`).
 - **Web port.** The `farranest.url` or `farranest.port` label; else the first
   published of 80, 443, 8080, 8443, 3000, 8000, 8081, 8888; else the first
   published port that is not known non-HTTP (`discovery.NotHTTPPort`: SSH,

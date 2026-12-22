@@ -143,12 +143,15 @@ services:
       farranest.group: "Media"
       farranest.icon: "jellyfin"
       farranest.url: "https://jellyfin.example.com"
+      # farranest.check: "http://jellyfin:8096/health"   # what Farranest checks, if not the link
       # farranest.port: "8096"      # the web port, if Farranest picks the wrong one
       # farranest.pilot: "off"      # the autopilot leaves this container alone
       # farranest.enable: "false"   # Farranest ignores this container
 ```
 
 Without labels, Farranest uses the compose service name, the project as the group and the image name as the icon. For the web port it takes the first published one of 80, 443, 8080, 8443, 3000, 8000, 8081 and 8888, else the first published port that is not a known non-web port (SSH, mail, DNS, databases and similar). Every container also gets a monitor on its state; one without a web port gets a TCP check instead of an HTTP one.
+
+`farranest.url` is both the link on the card and what Farranest checks. If a login or an address list in front of the app answers instead of the app, set `farranest.check` to an address Farranest can reach from its container, such as the app's health page (`http://`, `https://`, or `tcp://host:port` for a plain connection), or to `"false"` for no such check: the container's monitor still watches it. Farranest reads it when it adds the service. To change the check of a service that is already there, edit its monitor.
 
 ### Update labels
 

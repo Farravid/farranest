@@ -34,8 +34,8 @@ type Candidate struct {
 	// or a Docker published port as seen from Farranest's container.
 	CheckURL string
 	// NoCheck says why there is no HTTP check: a Docker port published only
-	// on the host's loopback, or only ports that aren't a web (then CheckURL
-	// is tcp://host:port).
+	// on the host's loopback, only ports that aren't a web (then CheckURL is
+	// tcp://host:port), or the farranest.check label.
 	NoCheck   string
 	Protected bool   // behind forward_auth (Authelia): the public URL shows a login page
 	Unit      string // systemd unit
@@ -157,6 +157,13 @@ func (d *Docker) Discover(ctx context.Context) ([]Candidate, error) {
 			if check, noCheck = checkTarget("tcp", other, c.Ports); check != "" {
 				noCheck = fmt.Sprintf("No HTTP check: port %d is not a web port. Farranest checks that it accepts connections (TCP) and the container monitor watches it.", other)
 			}
+		}
+		// A link behind a login or an address list answers Farranest with that,
+		// not with the app: the label moves the check somewhere else.
+		if v := l["farranest.check"]; strings.EqualFold(v, "false") {
+			check, noCheck = "", "No HTTP check: the farranest.check label turns it off. The container monitor watches it."
+		} else if strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") || strings.HasPrefix(v, "tcp://") {
+			check, noCheck = v, ""
 		}
 		if u == "" && l["farranest.name"] == "" {
 			continue // nothing to open and not asked for explicitly

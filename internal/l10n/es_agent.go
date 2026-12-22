@@ -59,6 +59,7 @@ func init() {
 		"Neighbour table: %v":                "Tabla de vecinos: %v",
 		"Network baseline: %d known devices": "Línea base de la red: %d dispositivos conocidos",
 		"Nice=%s is not a number":            "Nice=%s no es un número",
+		"No HTTP check: the farranest.check label turns it off. The container monitor watches it.":                                                                                                     "Sin comprobación HTTP: la etiqueta farranest.check la quita. Lo vigila el monitor del contenedor.",
 		"No HTTP check: port %d is not a web port. Farranest checks that it accepts connections (TCP) and the container monitor watches it.":                                                           "Sin comprobación HTTP: el puerto %d no es de una web. Se comprueba que acepta conexiones (TCP) y lo vigila el monitor del contenedor.",
 		"No HTTP check: port %d is published only on %s of the host, and Farranest, from its container, cannot reach it there. The container monitor watches it (state, health, restarts and memory).": "Sin comprobación HTTP: el puerto %d solo está publicado en %s del host y Farranest, desde su contenedor, no llega ahí. Lo vigila el monitor del contenedor (estado, salud, reinicios y memoria).",
 		"OnActiveSec= (Farranest cannot express it)": "OnActiveSec= (Farranest no lo expresa)",
