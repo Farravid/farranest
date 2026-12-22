@@ -167,7 +167,7 @@ Do not write passwords in the file. Point to them instead:
 - `{env: NAME}` reads an environment variable of the Farranest container.
 - `{file: /run/secrets/name}` reads a file, such as a Docker secret. The path is absolute.
 
-`password`, `token`, the `url` of a channel and headers that usually carry a credential (`Authorization`, `Cookie`, `X-Api-Key` and similar) only accept a reference. Any other header, and the ntfy `topic`, accept either. Values are stored encrypted, and they never appear in errors, logs or the API. If a secret's value changes, Farranest applies the new one. Docker mounts each secret as a single file, so write the new value into the same file; if a tool replaces the file instead, run `docker compose restart farranest`. Farranest's own variables (`FARRANEST_*`) and secret files cannot be referenced.
+`password`, `token`, the `url` of a channel and headers that usually carry a credential (`Authorization`, `Cookie`, `X-Api-Key` and similar) only accept a reference. Any other header, and the ntfy `topic`, accept either. Values are stored encrypted, except the ntfy topic, which is stored as it is and shown in *Settings → Alerts* like one you type there. No secret value appears in errors or logs. If a secret's value changes, Farranest applies the new one. Docker mounts each secret as a single file, so write the new value into the same file; if a tool replaces the file instead, run `docker compose restart farranest`. Farranest's own variables (`FARRANEST_*`) and secret files cannot be referenced, nor can anything under `/proc`, `/sys` or `/dev`.
 
 :::caution
 A monitor's `target` and `body` are not secret: anyone who can sign in to Farranest sees them. Send credentials in `auth` or in a header with a reference.
@@ -175,15 +175,17 @@ A monitor's `target` and `body` are not secret: anyone who can sign in to Farran
 
 ## Changes and errors
 
-Farranest looks at the file every 10 seconds and applies a change once two looks in a row read the same content, so allow up to 20 seconds. It checks the whole file first and applies all of it or nothing.
+Farranest looks at the file every 10 seconds and applies a change once two looks in a row read the same content, so allow up to 20 seconds. The same holds when Farranest starts: until the second look it works with the last good version. It checks the whole file first and applies all of it or nothing.
 
 If the file is invalid, empty, unreadable or missing, or a secret it names is not set, **nothing is changed or removed**: the last good version stays in use. The web shows a warning on *Monitors*, with every problem and its line in *Settings → Configuration file*. The log lists them too, and one notice goes to your alert channels. Another notice says when the file is valid again. This also holds across restarts.
+
+A file can be up to 1 MB, with 1000 monitors and 50 values in each list. Aliases count each time they are used, so a file whose aliases multiply is refused.
 
 ## Remove something
 
 - **A monitor** you delete from the file is archived: it stops checking and alerting, and its history is kept. The *Archived* filter of *Monitors* lists it; there you can unarchive it, which makes it a normal monitor, or delete it. Put the same key back in the file and the same monitor returns with its history.
 - **All of them**: write `monitors: {}`. A file that loses its `monitors` section while it manages some is treated as an error, because that is more often a mistake than a decision.
-- **A channel** is turned off and kept. **ntfy** and **quiet hours** keep their last values. All of them can be edited in the web again.
+- **A channel** is turned off and kept. To remove the last one, write `channels: {}`: as with monitors, losing the section is an error. **ntfy** and **quiet hours** keep their last values. All of them can be edited in the web again.
 - **The file itself**: remove `FARRANEST_CONFIG_PATH` and recreate the container. Every monitor and setting stays as it is and can be edited in the web. Deleting the file while the variable is still set counts as an error, as above.
 
 ## Check the file before applying it
@@ -205,4 +207,4 @@ It cannot know what is in your Farranest, so machine names and `adopt` numbers a
 - Secrets are not exported. Each one becomes an `{env: NAME}`, and the top of the file lists the variables to set.
 - Keep only the entries you want in the file. The others stay in the web.
 
-`adopt` also renames a key: change the key, add `adopt` with the monitor's number (it is in the address of its page), and the history follows. As a safeguard, the monitor must have the same type, and the same name or target, as the entry. On a Farranest without that monitor, `adopt` is ignored and a new one is created.
+`adopt` also renames a key: change the key, add `adopt` with the monitor's number (it is in the address of its page), and the history follows. As a safeguard, the monitor must have the same type, and the same name or target, as the entry. If the key already had another monitor, that one is archived. On a Farranest without that monitor, `adopt` is ignored and the entry keeps its own monitor or gets a new one.
