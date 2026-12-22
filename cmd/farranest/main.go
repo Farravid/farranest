@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"github.com/farravid/farranest/internal/backup"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/config"
+	"github.com/farravid/farranest/internal/configfile"
 	"github.com/farravid/farranest/internal/demo"
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/dockerapi"
@@ -75,6 +77,8 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Println(h)
+	case "config":
+		os.Exit(checkConfig(os.Args[2:], os.Stdout, os.Stderr))
 	case "hostscan":
 		os.Exit(runHostscan(os.Args[2:]))
 	case "scanner":
@@ -86,9 +90,34 @@ func main() {
 	case "version", "--version":
 		fmt.Println(version)
 	default:
-		fmt.Fprintf(os.Stderr, "usage: farranest [serve|healthcheck|restore FILE|hash-password|hostscan --out PATH|version]\n")
+		fmt.Fprintf(os.Stderr, "usage: farranest [serve|healthcheck|restore FILE|config validate FILE|hash-password|hostscan --out PATH|version]\n")
 		os.Exit(2)
 	}
+}
+
+// checkConfig checks a configuration file without applying it or needing a
+// running Farranest: for a person before they commit it, or for their CI.
+func checkConfig(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 2 || args[0] != "validate" {
+		fmt.Fprintln(stderr, "usage: farranest config validate FILE")
+		return 2
+	}
+	f, problems := configfile.Read(args[1], nil)
+	for _, p := range problems {
+		at := args[1]
+		if p.Line > 0 {
+			at = fmt.Sprintf("%s:%d", at, p.Line)
+		}
+		if p.Entry != "" {
+			at += ": " + p.Entry
+		}
+		fmt.Fprintf(stderr, "%s: %s\n", at, p.Message)
+	}
+	if len(problems) > 0 {
+		return 1
+	}
+	fmt.Fprintf(stdout, "%s is valid: %s\n", args[1], f.Summary())
+	return 0
 }
 
 // restore replaces the database with a copy made by Settings › Backup and
@@ -385,10 +414,23 @@ func serve() error {
 		return []outbound.Destination{{ID: "newversion", Destination: "api.github.com", Purpose: "Check for a new Farranest version (once a day)", Module: "system", Optional: true, Enabled: set.Get().VersionCheck && !cfg.Demo, URL: newversion.LatestURL}}
 	})
 
+	confFile := &configfile.Service{Path: cfg.ConfigPath, Store: st, Engine: engine, Settings: set, Notify: disp.Send, Audit: auditLog, Hub: hub, Log: log,
+		Machines: func() []configfile.Machine {
+			var out []configfile.Machine
+			local := fl.LocalID()
+			for _, m := range fl.Named() {
+				out = append(out, configfile.Machine{ID: m.ID, MonitorID: m.MonitorID, Name: m.Name, Local: m.ID == local})
+			}
+			return out
+		}}
+	if err := confFile.Start(ctx); err != nil {
+		return err
+	}
+
 	srv := &httpapi.Server{
 		Cfg: cfg, Store: st, Settings: set, Auth: authMgr, Audit: auditLog, Hub: hub, Engine: engine,
 		Discovery: disc, Notify: disp, Out: out, Weather: weather, Machines: machines, Docker: docker, Fleet: fl, Review: rev,
-		Proxmox: px, Dist: farranest.Dist(), AgentScript: farranest.AgentScript, Version: version, NewVersion: nv, Log: log,
+		Proxmox: px, ConfigFile: confFile, Dist: farranest.Dist(), AgentScript: farranest.AgentScript, Version: version, NewVersion: nv, Log: log,
 	}
 	status, err := statuspage.New(&statuspage.Server{Addr: cfg.StatusAddr, DB: st.DB, Views: engine.Views, Settings: set.Get, Log: log}, farranest.StatusAssets())
 	if err != nil {

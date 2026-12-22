@@ -98,7 +98,7 @@ const fetchTransport: Transport = {
     let retry = 1000
     let closed = false
     let timer: number | undefined
-    const types = ['monitor', 'heartbeat', 'incident', 'discovered', 'services', 'audit', 'settings', 'machine', 'container', 'unit', 'review', 'runbook', 'approval', 'device', 'scanner', 'update', 'chat', 'homelab', 'pilot', 'proxmox']
+    const types = ['monitor', 'heartbeat', 'incident', 'discovered', 'services', 'audit', 'settings', 'machine', 'container', 'unit', 'review', 'runbook', 'approval', 'device', 'scanner', 'update', 'chat', 'homelab', 'pilot', 'proxmox', 'config-file']
     const open = () => {
       es = new EventSource(`${BASE}/events`, { withCredentials: true })
       es.onopen = () => (retry = 1000)

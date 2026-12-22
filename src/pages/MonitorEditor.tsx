@@ -9,6 +9,7 @@ import { useI18n, type Key } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { methodHasBody, requestPayload, savedSecretHeaders } from '../lib/request'
 import { useSession } from '../session'
+import { ManagedNote } from './ConfigFile'
 import { monitorLabel } from './MonitorList'
 
 const TYPES: MonitorType[] = ['http', 'tcp', 'ping', 'dns', 'docker', 'tls', 'domain', 'push']
@@ -40,6 +41,7 @@ const blank: MonitorInput = {
   paused: false,
   notify: true,
   tags: [],
+  group: '',
 }
 
 export function MonitorEditor({ id, query }: { id?: number; query: URLSearchParams }) {
@@ -151,11 +153,14 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
     push: 'monitor.target.http',
   }
   const others = (monitors.data ?? []).filter((m) => m.id !== id)
+  const configKey = existing.data?.configKey
 
   return (
     <div className="page">
-      <PageHeader back={back} title={id ? t('monitor.editTitle') : t('uptime.new')} sub={t('monitor.editorSub')} />
-      <form onSubmit={submit} noValidate className="stack" style={{ gap: 'var(--s-6)', maxWidth: 880 }}>
+      <PageHeader back={back} title={configKey ? t('monitor.viewSettings') : id ? t('monitor.editTitle') : t('uptime.new')} sub={t('monitor.editorSub')} />
+      {configKey && <ManagedNote configKey={configKey} />}
+      <form onSubmit={submit} noValidate>
+      <fieldset className="set-fieldset stack" disabled={!!configKey} style={{ gap: 'var(--s-6)', maxWidth: 880 }}>
         <section className="panel">
           <div className="panel__header">
             <h2 className="panel__title">{t('monitor.sec.what')}</h2>
@@ -195,6 +200,9 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
                   {(fid, d) => <input id={fid} aria-describedby={d} className="input mono" value={form.target} onChange={(e) => set('target', e.target.value)} aria-invalid={!!err.target} />}
                 </Field>
               )}
+              <Field label={t('monitor.f.group')} hint={t('monitor.f.groupHint')}>
+                {(fid, d) => <input id={fid} aria-describedby={d} className="input" value={form.group ?? ''} onChange={(e) => set('group', e.target.value)} />}
+              </Field>
               {form.type === 'push' && (
                 <Field label={t('monitor.fe.grace')} hint={t('monitor.fe.graceHint')}>
                   {(fid, d) => <input id={fid} aria-describedby={d} type="number" min={0} className="input num" value={form.grace ?? 300} onChange={(e) => set('grace', Number(e.target.value))} />}
@@ -385,14 +393,17 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
             {err.form}
           </div>
         )}
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <Link to={id ? `/monitors/${id}` : '/monitors'} className="btn btn--ghost">
-            {t('action.cancel')}
-          </Link>
-          <button className="btn btn--primary" disabled={busy} aria-busy={busy}>
-            {id ? t('action.save') : t('monitor.create')}
-          </button>
-        </div>
+        {!configKey && (
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <Link to={id ? `/monitors/${id}` : '/monitors'} className="btn btn--ghost">
+              {t('action.cancel')}
+            </Link>
+            <button className="btn btn--primary" disabled={busy} aria-busy={busy}>
+              {id ? t('action.save') : t('monitor.create')}
+            </button>
+          </div>
+        )}
+      </fieldset>
       </form>
     </div>
   )

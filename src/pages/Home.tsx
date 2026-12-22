@@ -220,13 +220,15 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
   const archive = async (s: Service) => {
     const ok = await confirm({ title: t('archive.serviceTitle', { name: s.name }), body: t('archive.serviceBody'), action: t('archive.serviceAction') })
     if (!ok) return
+    let kept: string[]
     try {
-      await api.post<Service>(`/services/${s.id}/archive`)
+      kept = (await api.post<Service>(`/services/${s.id}/archive`)).keptMonitors ?? []
     } catch (e) {
       return fail(e)
     }
     ;['/services', '/monitors', '/uptime'].forEach((k) => invalidate(k))
-    toast({ text: t('archive.archived', { name: s.name }), undo: { action: 'service.archive', target: s.name } })
+    const text = kept.length ? t('archive.archivedKept', { name: s.name, monitors: kept.join(', ') }) : t('archive.archived', { name: s.name })
+    toast({ text, undo: { action: 'service.archive', target: s.name } })
   }
   const remove = async (s: Service) => {
     const ok = await confirm({ title: t('home.removeTitle', { name: s.name }), body: t('home.removeBody'), action: t('home.remove'), danger: true })

@@ -8,6 +8,7 @@ import {
   Bot,
   Globe,
   Info,
+  FileCode,
   FileUp,
   History,
   KeyRound,
@@ -59,6 +60,7 @@ import { useSession } from '../session'
 import { UpdatesSettingsSection } from './SettingsUpdatePolicy'
 import { ApiAndMcp, McpSnippets } from './SettingsApi'
 import { AiSection } from './AiConnections'
+import { ConfigFileSection, ManagedBadge } from './ConfigFile'
 import { ImportSection } from './SettingsImport'
 import { ProxmoxSection } from './SettingsProxmox'
 import { StatusPageSection } from './SettingsStatusPage'
@@ -80,6 +82,7 @@ const SECTIONS: { id: string; group: Group; icon: typeof Bell; key: Key; admin?:
   { id: 'update-policy', group: 'monitoring', icon: ArrowUpCircle, key: 'settings.updates', admin: true },
   { id: 'ai', group: 'monitoring', icon: Bot, key: 'settings.ai', admin: true },
   { id: 'import', group: 'monitoring', icon: FileUp, key: 'settings.import', admin: true },
+  { id: 'config-file', group: 'monitoring', icon: FileCode, key: 'settings.configFile', admin: true },
   // Shared by everyone; whether a person sees it is their Overview choice (section «weather»).
   { id: 'weather', group: 'monitoring', icon: CloudSun, key: 'settings.widgets', admin: true },
   { id: 'users', group: 'security', icon: ShieldCheck, key: 'settings.access', admin: true },
@@ -110,6 +113,7 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
     outbound: <OutboundSection />,
     ai: <AiSection />,
     import: <ImportSection />,
+    'config-file': <ConfigFileSection />,
     'api-keys': <ApiKeys />,
     developers: <ApiAndMcp />,
     audit: <Audit />,
@@ -565,6 +569,7 @@ function Alerts() {
       <Send /> {t('notif.test')}
     </button>
   )
+  const managed = d.managed
   const setNtfy = (p: Partial<NotificationSettings['ntfy']>) => setD({ ...d, ntfy: { ...d.ntfy, ...p } })
   const setHook = (p: Partial<NotificationSettings['webhook']>) => setD({ ...d, webhook: { ...d.webhook, ...p } })
   const setBeat = (p: Partial<NotificationSettings['heartbeat']>) => setD({ ...d, heartbeat: { ...d.heartbeat, ...p } })
@@ -607,7 +612,12 @@ function Alerts() {
       <Block
         title="ntfy"
         hint={t('set.ntfyHint')}
-        control={<Switch checked={d.ntfy.enabled} onChange={(v) => setNtfy({ enabled: v })} label={t('notif.ntfyEnable')} />}
+        control={
+          <span className="row" style={{ gap: 'var(--s-3)' }}>
+            {managed?.ntfy && <ManagedBadge />}
+            <Switch checked={d.ntfy.enabled} disabled={managed?.ntfy} onChange={(v) => setNtfy({ enabled: v })} label={t('notif.ntfyEnable')} />
+          </span>
+        }
         foot={
           d.ntfy.enabled && (
             <div className="row">
@@ -618,6 +628,7 @@ function Alerts() {
         }
       >
         {d.ntfy.enabled && (
+          <fieldset className="set-fieldset" disabled={managed?.ntfy}>
           <div className="set-block__body form-grid">
             <Field label={t('notif.server')} hint={t('notif.serverHint')}>
               {(id, h) => <input id={id} aria-describedby={h} className="input mono" value={d.ntfy.server} onChange={(e) => setNtfy({ server: e.target.value })} />}
@@ -639,6 +650,7 @@ function Alerts() {
               <MessageEditor channel="ntfy" route={d.ntfy} onChange={setNtfy} />
             </details>
           </div>
+          </fieldset>
         )}
       </Block>
 
@@ -705,11 +717,12 @@ function Alerts() {
                   const set = (patch: Partial<typeof c>) => setD({ ...d, shoutrrr: d.shoutrrr.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
                   const key = c.id || `new-${i}`
                   const editing = openMsg.has(key)
+                  const fixed = !!managed?.channels?.includes(c.id)
                   return (
                     <Fragment key={key}>
                       <tr>
                         <td>
-                          <input className="input" aria-label={t('notif.shoutrrrName')} placeholder="Telegram" value={c.name} onChange={(e) => set({ name: e.target.value })} />
+                          <input className="input" aria-label={t('notif.shoutrrrName')} placeholder="Telegram" value={c.name} disabled={fixed} onChange={(e) => set({ name: e.target.value })} />
                         </td>
                         <td>
                           <input
@@ -720,11 +733,12 @@ function Alerts() {
                             title={c.id ? t('notif.shoutrrrUrlSaved', { scheme: c.scheme ?? '' }) : t('notif.shoutrrrUrlHint')}
                             placeholder={c.id ? t('set.savedScheme', { scheme: c.scheme ?? '' }) : 'telegram://token@telegram?chats=…'}
                             value={c.url ?? ''}
+                            disabled={fixed}
                             onChange={(e) => set({ url: e.target.value })}
                           />
                         </td>
                         <td>
-                          <Switch checked={c.enabled} onChange={(v) => set({ enabled: v })} label={t('notif.shoutrrrEnable')} />
+                          <Switch checked={c.enabled} disabled={fixed} onChange={(v) => set({ enabled: v })} label={t('notif.shoutrrrEnable')} />
                         </td>
                         <td data-align="end">
                           <span className="row" style={{ gap: 'var(--s-1)', justifyContent: 'flex-end' }}>
@@ -734,19 +748,25 @@ function Alerts() {
                             <button type="button" className="btn btn--sm" disabled={!c.id || notifDirty} title={!c.id || notifDirty ? t('notif.shoutrrrSaveFirst') : undefined} onClick={() => test(`shoutrrr:${c.id}`)}>
                               <Send /> {t('notif.test')}
                             </button>
-                            <button type="button" className="icon-btn" aria-label={t('set.removeChannel', { name: c.name || t('set.unnamed') })} onClick={() => setD({ ...d, shoutrrr: d.shoutrrr.filter((_, j) => j !== i) })}>
-                              <Trash2 />
-                            </button>
+                            {fixed ? (
+                              <ManagedBadge />
+                            ) : (
+                              <button type="button" className="icon-btn" aria-label={t('set.removeChannel', { name: c.name || t('set.unnamed') })} onClick={() => setD({ ...d, shoutrrr: d.shoutrrr.filter((_, j) => j !== i) })}>
+                                <Trash2 />
+                              </button>
+                            )}
                           </span>
                         </td>
                       </tr>
                       {editing && (
                         <tr className="msg-row">
                           <td colSpan={4}>
+                            <fieldset className="set-fieldset" disabled={fixed}>
                             <Field label={t('notif.minSeverity')} hint={t('notif.minSeverityHint')} className="msg-row__severity">
                               {(id, h) => <SeveritySelect id={id} describedBy={h} value={c.minSeverity} onChange={(v) => set({ minSeverity: v })} />}
                             </Field>
                             <MessageEditor channel="shoutrrr" route={c} onChange={set} />
+                            </fieldset>
                           </td>
                         </tr>
                       )}
@@ -762,9 +782,15 @@ function Alerts() {
       <Block
         title={t('notif.quiet')}
         hint={t('notif.quietHint', { tz: g.timezone || 'Etc/UTC' })}
-        control={<Switch checked={d.quietHours.enabled} onChange={(v) => setD({ ...d, quietHours: { ...d.quietHours, enabled: v } })} label={t('notif.quietEnable')} />}
+        control={
+          <span className="row" style={{ gap: 'var(--s-3)' }}>
+            {managed?.quietHours && <ManagedBadge />}
+            <Switch checked={d.quietHours.enabled} disabled={managed?.quietHours} onChange={(v) => setD({ ...d, quietHours: { ...d.quietHours, enabled: v } })} label={t('notif.quietEnable')} />
+          </span>
+        }
       >
         {d.quietHours.enabled && (
+          <fieldset className="set-fieldset" disabled={managed?.quietHours}>
           <div className="set-block__body form-grid">
             <Field label={t('notif.quietFrom')}>
               {(id) => <input id={id} type="time" className="input num" value={d.quietHours.from} onChange={(e) => setD({ ...d, quietHours: { ...d.quietHours, from: e.target.value } })} />}
@@ -773,6 +799,7 @@ function Alerts() {
               {(id) => <input id={id} type="time" className="input num" value={d.quietHours.to} onChange={(e) => setD({ ...d, quietHours: { ...d.quietHours, to: e.target.value } })} />}
             </Field>
           </div>
+          </fieldset>
         )}
       </Block>
 

@@ -1,4 +1,4 @@
-import { Activity, Archive, ArchiveRestore, MoreHorizontal, Pause, Pencil, Play, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { Activity, Archive, ArchiveRestore, Eye, MoreHorizontal, Pause, Pencil, Play, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 import { useQuery } from '../api/store'
 import type { Heartbeat, Incident, Machine, Monitor, Service, Status, UptimeSummary } from '../api/types'
@@ -9,6 +9,7 @@ import { useI18n, type Key } from '../i18n'
 import { groupRank } from '../lib/groups'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
+import { ConfigFileProblem, ManagedBadge } from './ConfigFile'
 import { useMonitorActions } from './Uptime'
 
 type Filter = 'all' | 'attention' | 'up' | 'maintenance' | 'paused' | 'retired' | 'archived'
@@ -88,8 +89,8 @@ export function foldMonitors(monitors: Monitor[], services: Service[]): MonitorR
         m,
         parts: ps,
         status,
-        group: svc?.group || project,
-        groupKey: svc?.groupKey || project,
+        group: m.group || svc?.group || project,
+        groupKey: m.group || svc?.groupKey || project,
         machineId: m.place?.machineId ?? ps.find((p) => p.place?.machineId)?.place?.machineId,
       }
     })
@@ -160,8 +161,8 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
             m,
             parts: [],
             status: 'off',
-            group: m.place?.app ?? '',
-            groupKey: m.place?.app ?? '',
+            group: m.group || m.place?.app || '',
+            groupKey: m.group || m.place?.app || '',
             machineId: m.place?.machineId,
           }))
         : rows
@@ -254,6 +255,7 @@ export function MonitorList({ query }: { query: URLSearchParams }) {
           )
         }
       />
+      <ConfigFileProblem />
       <div className="toolbar">
         <div className="filter-tabs" role="group" aria-label={t('uptime.filter')}>
           {chips.map(([f, key]) =>
@@ -450,12 +452,15 @@ function MonitorRow({ r, beats }: { r: MonitorRowData; beats?: Heartbeat[] }) {
         />
       </td>
       <td className="mon-table__name">
-        <Link to={`/monitors/${m.id}`} className="cell-name">
-          <span className="mon-table__mark" aria-hidden="true">
-            <StatusDot status={r.status} />
-          </span>
-          {monitorLabel(m)}
-        </Link>
+        <div className="mon-table__line">
+          <Link to={`/monitors/${m.id}`} className="cell-name">
+            <span className="mon-table__mark" aria-hidden="true">
+              <StatusDot status={r.status} />
+            </span>
+            {monitorLabel(m)}
+          </Link>
+          {m.configKey && <ManagedBadge />}
+        </div>
         {reason && (
           <span className="cell-reason" data-status={r.status} title={reason}>
             {reason}
@@ -480,16 +485,20 @@ function MonitorRow({ r, beats }: { r: MonitorRowData; beats?: Heartbeat[] }) {
                 onSelect: actions.check,
               },
               {
-                label: t('action.edit'),
-                icon: <Pencil />,
+                label: m.configKey ? t('monitor.viewSettings') : t('action.edit'),
+                icon: m.configKey ? <Eye /> : <Pencil />,
                 href: `#/monitors/${m.id}/edit`,
               },
-              {
-                label: m.paused ? t('monitor.resume') : t('monitor.pause'),
-                icon: m.paused ? <Play /> : <Pause />,
-                onSelect: actions.pause,
-              },
-              ...(can('destructive')
+              ...(m.configKey
+                ? []
+                : [
+                    {
+                      label: m.paused ? t('monitor.resume') : t('monitor.pause'),
+                      icon: m.paused ? <Play /> : <Pause />,
+                      onSelect: actions.pause,
+                    },
+                  ]),
+              ...(can('destructive') && !m.configKey
                 ? [
                     { separator: true, label: '' },
                     {

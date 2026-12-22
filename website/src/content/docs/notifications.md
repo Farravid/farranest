@@ -5,7 +5,7 @@ description: Send alerts to ntfy, to dozens of services through shoutrrr, or to 
 
 Farranest alerts only on confirmed failures. A check retries (three times by default, with an interval that doubles) before an alert opens, and a recovery message follows when it closes. Flapping services are grouped into one alert.
 
-Set channels under *Settings → Alerts*. Each has a test button.
+Set channels under *Settings → Alerts*. Each has a test button. ntfy, the shoutrrr channels and the quiet hours can also be set from a YAML file: see [Configuration as code](../configuration-as-code/).
 
 Notices are written in English. To get them in Spanish, set *Language of notices* under *Settings → Alerts → This server*. The same setting decides the language of summaries and AI answers that leave the web. The web itself follows each person's language choice.
 

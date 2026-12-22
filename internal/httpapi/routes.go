@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/uptime"
 )
 
 // routes mounts every registered operation (registry.go).
@@ -81,6 +82,11 @@ func (s *Server) wrap(rt Route) http.HandlerFunc {
 			return
 		}
 		if (rt.Destructive || rt.destructiveIf != nil && rt.destructiveIf(r)) && c.Key != nil && !c.approved {
+			// Nobody should be asked to approve what will be refused anyway.
+			if id, _ := pathID(r); rt.OperationID == "monitorsDelete" && s.Engine.Managed(id) {
+				monitorErr(w, uptime.ErrManaged)
+				return
+			}
 			s.requestApproval(w, r, c, rt)
 			return
 		}

@@ -42,6 +42,9 @@ services:
       # FARRANEST_TRUSTED_PROXIES: 172.30.0.10
       # Only to try it over http:// on the LAN, never exposed to the internet:
       # FARRANEST_COOKIE_SECURE: "false"
+      # Monitors and alert settings kept in a YAML file (docs: Configuration as
+      # code). Also uncomment its volume below.
+      # FARRANEST_CONFIG_PATH: /config/farranest.yaml
       # Look only: no restart, stop, prune or update, and no real runbooks
       # (docs: Configuration, "Read-only mode"). Also remove the action
       # socket-proxy-* services and their depends_on.
@@ -63,6 +66,8 @@ services:
       # path if yours is elsewhere; without Caddy it stays an empty folder. The
       # folder is mounted, not the file, so a deploy that replaces the file is seen.
       - /etc/caddy:/host/caddy:ro
+      # Folder of FARRANEST_CONFIG_PATH. The folder, not the file, as above.
+      # - ./config:/config:ro
       # Optional report of systemd services with open ports, written by the
       # farranest-hostscan timer (deploy/systemd/). The container only reads it.
       - /var/lib/farranest:/host/farranest:ro

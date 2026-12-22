@@ -449,6 +449,7 @@ type monRow struct {
 	Target      string     `json:"target"`
 	Status      string     `json:"status"`
 	StatusSince *time.Time `json:"statusSince"`
+	ConfigKey   string     `json:"configKey"` // the configuration file manages it: hands off
 }
 
 type tuneParams struct {
@@ -512,7 +513,7 @@ func (p *Pilot) detectTune(ctx context.Context) []pilotgate.Request {
 	now := p.now()
 	var out []pilotgate.Request
 	for _, m := range mons {
-		if m.Paused || m.ArchivedAt != nil {
+		if m.Paused || m.ArchivedAt != nil || m.ConfigKey != "" {
 			continue
 		}
 		target := fmt.Sprintf("monitor:%d", m.ID)
@@ -882,6 +883,9 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 	for _, s := range svcs {
 		key := fmt.Sprintf("missing:%d", s.ID)
 		if m, ok := ctrMon[s.ID]; ok {
+			if m.ConfigKey != "" {
+				continue // the file still asks for this check
+			}
 			p.DB.ExecContext(ctx, `DELETE FROM pilot_state WHERE key=?`, key)
 			since, gone, wait := p.containerGone(ctx, m, names, now)
 			waiting = waiting || wait
@@ -924,7 +928,7 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 	}
 	// Container monitors Farranest added on its own, without a service.
 	for _, m := range mons {
-		if m.Type != "docker" || m.ServiceID != nil {
+		if m.Type != "docker" || m.ServiceID != nil || m.ConfigKey != "" {
 			continue
 		}
 		since, gone, wait := p.containerGone(ctx, m, names, now)

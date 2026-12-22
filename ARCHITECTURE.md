@@ -141,7 +141,7 @@ Code engine starts a CLI process per step.
 ## Go package map
 
 ```
-cmd/farranest           hub: serve | healthcheck | hash-password | hostscan | scanner | agent | version
+cmd/farranest           hub: serve | healthcheck | config validate | hash-password | hostscan | scanner | agent | version
 cmd/farranest-agent     per-machine agent
 cmd/farranest-scanner   LAN scanner
 web.go                  //go:embed of dist/
@@ -161,6 +161,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/chat` | AI chat service, AI server autodetection, provider opening and connection tests. |
 | `internal/config` | Environment variables; every one also as `NAME_FILE` (Docker secrets). |
 | `internal/containers` | Builds the container list (state, health, restarts, stats) from the Docker API; used by hub and agent. |
+| `internal/configfile` | The optional YAML file with monitors and notification settings: parse, apply, watch, export. |
 | `internal/demo` | Demo dataset and probe simulator for `FARRANEST_DEMO=1`. |
 | `internal/discovery` | Service discovery providers (Docker, systemd, reverse proxies) and the detected-services tray. |
 | `internal/dockerapi` | Minimal read-only Docker Engine API client (socket proxy or Unix socket). |
@@ -381,6 +382,33 @@ after 30 days.
 
 `Engine.Views()` queries the database for every monitor: call it once per
 request, never per item.
+
+### Configuration file
+
+`internal/configfile` applies the YAML file at `FARRANEST_CONFIG_PATH`. It
+polls every 10 s and acts when two reads match, also at start, because a bind
+mount or a git checkout gives no reliable file event. The whole file is parsed
+and checked before anything is written; monitors (`Engine.ApplyManaged`), notification
+settings and the file's state then go in one transaction. Locks are taken in
+the order engine, settings, transaction.
+
+`config_monitors` maps each key of the file to a monitor id. That row outlives
+the entry (`active=0`), so a key that returns finds its monitor and history.
+An entry that leaves the file archives its monitor. Any problem keeps the last
+good version, which is simply what the database holds, and is notified once
+(the state in `kv` remembers which one was told).
+
+The read-only rule lives in the engine and in `settings`, not in the handlers,
+so the API, MCP, autopilot and undo all meet it (`uptime.ErrManaged`, 409
+`managed`). `ApplyManaged` and the web's changes each check, write and update
+memory under one hold of the engine's lock, so neither overwrites the other.
+
+`config_monitors.adopt` is the number the entry carried when it was last
+applied: each number is acted on once, so an exported file taken to another
+Farranest does not later grab an unrelated monitor.
+
+Problems never quote a value from the file or the name in a secret reference,
+since either may be a password in the wrong place.
 
 ## Notifications
 

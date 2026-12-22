@@ -44,6 +44,9 @@ type View struct {
 	DomainExpiresAt *time.Time `json:"domainExpiresAt,omitempty"`
 	// HasAuthSecret: a password or token is saved (the value itself is never sent).
 	HasAuthSecret bool `json:"hasAuthSecret,omitempty"`
+	// ConfigKey is the monitor's entry in the configuration file that manages
+	// it: only the file changes it (see managed.go).
+	ConfigKey string `json:"configKey,omitempty"`
 }
 
 type Heartbeat struct {
@@ -87,6 +90,7 @@ type runner struct {
 	// openIncident / closedIncident link notices to incidents (the webhook's alertId).
 	openIncident   int64
 	closedIncident int64
+	configKey      string // see View.ConfigKey
 }
 
 type Engine struct {
@@ -148,6 +152,9 @@ func (e *Engine) Start(ctx context.Context) error {
 		ids = append(ids, r.cfg.ID)
 	}
 	rows.Close()
+	if err := e.loadManaged(ctx); err != nil {
+		return err
+	}
 	e.mu.Lock()
 	for _, id := range ids {
 		e.sweepOrphanIncidentsLocked(ctx, e.mons[id])
@@ -896,6 +903,18 @@ func (e *Engine) Import(ctx context.Context, cfg Config, token string) (View, er
 }
 
 func (e *Engine) insert(ctx context.Context, cfg Config, token string, st State) (View, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.insertLocked(ctx, cfg, token, st, "")
+}
+
+// insertLocked writes a monitor, new or not, and ends its open incidents when
+// closeReason is set, in the database and in memory under one hold of the
+// lock: the configuration file may take the monitor over at any other time.
+func (e *Engine) insertLocked(ctx context.Context, cfg Config, token string, st State, closeReason string) (View, error) {
+	if r := e.mons[cfg.ID]; r != nil && r.configKey != "" {
+		return View{}, ErrManaged
+	}
 	if cfg.Type == "push" && token == "" {
 		token = newToken()
 	}
@@ -903,33 +922,43 @@ func (e *Engine) insert(ctx context.Context, cfg Config, token string, st State)
 	if token != "" {
 		tok = token
 	}
-	cfgJSON, _ := json.Marshal(cfg)
+	tx, err := e.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return View{}, err
+	}
+	defer tx.Rollback()
 	stJSON, _ := json.Marshal(st)
 	now := time.Now()
-	var id int64
-	if cfg.ID != 0 {
-		_, err := e.DB.ExecContext(ctx, `INSERT INTO monitors(id,config,state,push_token,created_at) VALUES(?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET config=excluded.config, push_token=excluded.push_token, deleted_at=NULL`, cfg.ID, string(cfgJSON), string(stJSON), tok, now.UnixMilli())
-		if err != nil {
-			return View{}, err
-		}
-		id = cfg.ID
-	} else {
-		res, err := e.DB.ExecContext(ctx, `INSERT INTO monitors(config,state,push_token,created_at) VALUES(?,?,?,?)`, string(cfgJSON), string(stJSON), tok, now.UnixMilli())
+	id := cfg.ID
+	if id == 0 {
+		res, err := tx.ExecContext(ctx, `INSERT INTO monitors(config,state,created_at) VALUES('{}',?,?)`, string(stJSON), now.UnixMilli())
 		if err != nil {
 			return View{}, err
 		}
 		id, _ = res.LastInsertId()
+		cfg.ID = id
 	}
-	cfg.ID = id
-	cfgJSON, _ = json.Marshal(cfg)
-	e.DB.ExecContext(ctx, `UPDATE monitors SET config=? WHERE id=?`, string(cfgJSON), id)
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	cfgJSON, _ := json.Marshal(cfg)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO monitors(id,config,state,push_token,created_at) VALUES(?,?,?,?,?)
+			ON CONFLICT(id) DO UPDATE SET config=excluded.config, push_token=excluded.push_token, deleted_at=NULL`, id, string(cfgJSON), string(stJSON), tok, now.UnixMilli()); err != nil {
+		return View{}, err
+	}
+	closed := false
+	if closeReason != "" {
+		if closed, err = endIncidents(ctx, tx, id, closeReason); err != nil {
+			return View{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return View{}, err
+	}
 	e.stopLocked(id)
 	e.mons[id] = &runner{cfg: cfg, state: st, pushToken: token, created: now}
 	e.startLocked(id)
 	v := e.viewLocked(e.mons[id], nil)
+	if closed {
+		e.Hub.Publish("incident", map[string]any{"monitorId": id})
+	}
 	e.Hub.Publish("monitor", v)
 	return v, nil
 }
@@ -961,6 +990,10 @@ func (e *Engine) Restore(ctx context.Context, cfg Config, token string) (kept, c
 	st := NewState()
 	var cur *Config
 	if r := e.mons[cfg.ID]; r != nil {
+		if r.configKey != "" {
+			e.mu.Unlock()
+			return nil, nil, ErrManaged
+		}
 		st = r.state
 		c := r.cfg
 		cur = &c
@@ -1032,6 +1065,10 @@ func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {
 		e.mu.Unlock()
 		return View{}, sql.ErrNoRows
 	}
+	if r.configKey != "" {
+		e.mu.Unlock()
+		return View{}, ErrManaged
+	}
 	prev := r.cfg
 	e.mu.Unlock()
 	cfg.liftURLCredentials()
@@ -1042,45 +1079,47 @@ func (e *Engine) Update(ctx context.Context, cfg Config) (View, error) {
 		return View{}, err
 	}
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	r = e.mons[cfg.ID]
 	if r == nil {
-		e.mu.Unlock()
 		return View{}, sql.ErrNoRows
 	}
 	if err := e.cycleCheckLocked(cfg.ID, cfg.ParentIDs); err != nil {
-		e.mu.Unlock()
 		return View{}, err
 	}
-	token, st := r.pushToken, r.state
+	token := r.pushToken
 	// Archiving changes only through SetArchived (or an undo's Restore).
 	cfg.ArchivedAt = r.cfg.ArchivedAt
-	closeReason := ""
-	if cfg.Paused && !r.cfg.Paused {
+	st, closeReason := configTransition(r.cfg, cfg, r.state)
+	return e.insertLocked(ctx, cfg, token, st, closeReason)
+}
+
+// configTransition is the state a monitor goes on with when its configuration goes
+// from prev to next, and why its open incident ends ("" when it stays open).
+func configTransition(prev, next Config, st State) (State, string) {
+	switch {
+	case next.Paused && !prev.Paused:
 		// A paused monitor never checks, so it would never leave "down".
-		closeReason = reasonPaused
 		if st.Status.Bad() {
 			st = NewState()
 		}
-	} else if cfg.Type != r.cfg.Type || cfg.Target != r.cfg.Target {
+		return st, reasonPaused
+	case next.Type != prev.Type || next.Target != prev.Target:
 		// What was down is no longer watched: its incident ends here, or it
 		// would stay open (the fresh state never transitions out of "down").
 		if st.Status.Bad() {
-			closeReason = reasonRetargeted
+			return NewState(), reasonRetargeted
 		}
-		st = NewState()
-	} else if cfg.Type == "domain" && cfg.DomainWarnDays != r.cfg.DomainWarnDays {
+		return NewState(), ""
+	case next.Type == "domain" && next.DomainWarnDays != prev.DomainWarnDays:
 		// A new warning window, not a renewal: a "domain renewed" notice
 		// would be false. Start over without one.
 		if st.Status.Bad() {
-			closeReason = reasonRewarned
+			return NewState(), reasonRewarned
 		}
-		st = NewState()
+		return NewState(), ""
 	}
-	e.mu.Unlock()
-	if closeReason != "" {
-		e.closeIncidents(ctx, cfg.ID, closeReason)
-	}
-	return e.insert(ctx, cfg, token, st)
+	return st, ""
 }
 
 const (
@@ -1177,6 +1216,9 @@ func (e *Engine) DeleteWith(ctx context.Context, id int64, also func(*sql.Tx) er
 	if e.mons[id] == nil {
 		return sql.ErrNoRows
 	}
+	if e.mons[id].configKey != "" {
+		return ErrManaged
+	}
 	tx, err := e.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -1207,45 +1249,47 @@ func (e *Engine) DeleteWith(ctx context.Context, id int64, also func(*sql.Tx) er
 }
 
 func (e *Engine) SetPaused(ctx context.Context, id int64, paused bool) (View, error) {
-	cfg, token, ok := e.Snapshot(id)
-	if !ok {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.mons[id]
+	if r == nil {
 		return View{}, sql.ErrNoRows
 	}
+	cfg, st, reason := r.cfg, r.state, ""
 	cfg.Paused = paused
-	e.mu.Lock()
-	st := e.mons[id].state
-	e.mu.Unlock()
 	if paused {
-		e.closeIncidents(ctx, id, reasonPaused)
+		reason = reasonPaused
 		if st.Status.Bad() {
 			st = NewState()
 		}
 	}
-	return e.insert(ctx, cfg, token, st)
+	return e.insertLocked(ctx, cfg, r.pushToken, st, reason)
 }
 
 // SetArchived archives or restores a monitor. Archiving stops its checks and
 // closes an open incident without a notice: the service is gone, nobody needs
 // to be told it is down.
 func (e *Engine) SetArchived(ctx context.Context, id int64, archived bool) (View, error) {
-	cfg, token, ok := e.Snapshot(id)
-	if !ok {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.mons[id]
+	if r == nil {
 		return View{}, sql.ErrNoRows
 	}
+	if r.configKey != "" {
+		return View{}, ErrManaged
+	}
+	cfg, st, reason := r.cfg, r.state, ""
 	if archived == (cfg.ArchivedAt != nil) {
-		v, _ := e.View(id)
-		return v, nil
+		return e.viewLocked(r, nil), nil
 	}
 	cfg.ArchivedAt = nil
 	if archived {
 		now := time.Now().UTC().Truncate(time.Second)
 		cfg.ArchivedAt = &now
 	}
-	e.mu.Lock()
-	st := e.mons[id].state
-	e.mu.Unlock()
 	if archived {
-		e.closeIncidents(ctx, id, reasonArchived)
+		reason = reasonArchived
 		if st.Status.Bad() {
 			// Its incident is closed: back from the archive it starts afresh,
 			// so a failure is a new outage and a pass needs no recovery notice.
@@ -1256,7 +1300,7 @@ func (e *Engine) SetArchived(ctx context.Context, id int64, archived bool) (View
 		// pilot's margin starts again instead of archiving it straight back.
 		st.Since = time.Now()
 	}
-	return e.insert(ctx, cfg, token, st)
+	return e.insertLocked(ctx, cfg, r.pushToken, st, reason)
 }
 
 // CheckNow runs a check immediately (for the "check now" button).
@@ -1320,6 +1364,7 @@ type uptimes struct{ d1, d30 *float64 }
 
 func (e *Engine) viewLocked(r *runner, u map[int64]uptimes) View {
 	v := View{Config: r.cfg.redacted(), HasAuthSecret: r.cfg.AuthSecret != "", Status: r.state.Visible(r.cfg.Inactive()), LastMessage: r.state.LastMessage, LatencyMs: r.state.LatencyMs, Flapping: r.state.Flapping, CertExpiresAt: r.state.CertExpiresAt, DomainExpiresAt: r.state.DomainExpires}
+	v.ConfigKey = r.configKey
 	if r.pushToken != "" {
 		v.PushURL = e.pushURL(r.pushToken)
 	}

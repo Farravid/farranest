@@ -43,6 +43,7 @@ export default defineConfig({
             { slug: 'monitors' },
             { slug: 'notifications' },
             { slug: 'status-page' },
+            { slug: 'configuration-as-code' },
             { slug: 'ai' },
             { slug: 'homelab-map' },
             { slug: 'proxmox' },

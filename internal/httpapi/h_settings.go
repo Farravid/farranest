@@ -74,6 +74,7 @@ func publicNotifications(s *settings.Service, n settings.Notifications) map[stri
 		"heartbeat":  n.Heartbeat,
 		"quietHours": n.Quiet, "maintenanceNotices": n.MaintenanceNotices,
 		"shoutrrr": publicShoutrrr(s, n.Shoutrrr),
+		"managed":  s.Managed(),
 	}
 }
 
@@ -457,6 +458,10 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request, c *req
 		writeErr(w, 400, fe.code, fe.msg)
 		return
 	}
+	if errors.Is(err, settings.ErrManaged) {
+		writeErr(w, 409, "managed", "The configuration file manages that notification setting: change it there")
+		return
+	}
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
 		return
@@ -673,6 +678,8 @@ func (s *Server) auditUndo(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 409, "not_undoable", "This action cannot be undone or was already undone")
 	case errors.Is(err, audit.ErrSuperseded):
 		writeErr(w, 409, "superseded", "There are more recent settings changes: undo the latest first, one at a time")
+	case errors.Is(err, uptime.ErrManaged):
+		writeErr(w, 409, "managed", "The configuration file manages this monitor: change it there")
 	case err != nil:
 		writeErr(w, 400, "undo_failed", fmt.Sprintf("Could not undo: %s", err.Error()))
 	default:

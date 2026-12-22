@@ -95,7 +95,7 @@ func (s *Server) upstreamMachine(ctx context.Context, upstream string) int64 {
 // dependOnMachine makes the checks of a route's card depend on the machine
 // behind it, for those made before monitorsForDiscovered did it: switched off
 // on purpose, its services are off, not down. Checks a person created,
-// edited or gave a parent are left alone.
+// edited or gave a parent, or the configuration file manages, are left alone.
 func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
 	mid := s.upstreamMachine(ctx, rt.Upstream)
 	if mid == 0 {
@@ -107,7 +107,7 @@ func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
 	}
 	machine, _ := s.Engine.View(mid)
 	for _, v := range s.Engine.Views() {
-		if v.Type != "http" || v.ServiceID == nil || *v.ServiceID != sid || v.ArchivedAt != nil || len(v.ParentIDs) > 0 || s.editedByPerson(ctx, v.ID) {
+		if v.Type != "http" || v.ServiceID == nil || *v.ServiceID != sid || v.ArchivedAt != nil || v.ConfigKey != "" || len(v.ParentIDs) > 0 || s.editedByPerson(ctx, v.ID) {
 			continue
 		}
 		cfg := v.Config

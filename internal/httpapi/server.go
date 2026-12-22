@@ -26,6 +26,7 @@ import (
 	"github.com/farravid/farranest/internal/backup"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/config"
+	"github.com/farravid/farranest/internal/configfile"
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/events"
@@ -87,6 +88,8 @@ type Server struct {
 	Proxmox *proxmox.Service
 	// StatusPage is the public status page and its own port; nil hides its settings.
 	StatusPage *statuspage.Server
+	// ConfigFile applies the YAML configuration file; nil hides its routes.
+	ConfigFile *configfile.Service
 	Dist       fs.FS
 	// AgentScript returns the embedded install.sh.
 	AgentScript func(name string) ([]byte, error)
