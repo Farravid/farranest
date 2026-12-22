@@ -14,6 +14,7 @@ Every hub variable in the *Hub*, *Docker access*, *Agent and scanner* and `FARRA
 | `FARRANEST_SECRET_KEY` | none, required | Key that encrypts stored secrets. At least 16 characters; use 32 random bytes (`openssl rand -base64 32`). A key shorter than 32 characters still works, and the log asks you to change it. Only `FARRANEST_DEMO=1` may start without one. |
 | `FARRANEST_SECRET_KEY_PREVIOUS` | empty | Only while changing the key: the old key. At start, Farranest re-encrypts every stored secret with the new one. Remove it after that start. |
 | `FARRANEST_ADDR` | `127.0.0.1:8080` | Address to listen on. The Docker image listens on `:8080` inside the container. |
+| `FARRANEST_STATUS_ADDR` | `127.0.0.1:8081` | Address of the [public status page](../status-page/), open only while the page is on. It must differ from `FARRANEST_ADDR`: with the same port the panel starts and the page stays closed, with the reason in its settings. The Docker image uses `:8081` inside the container. |
 | `FARRANEST_DATA_DIR` | `/data` | Folder of the SQLite database. |
 | `FARRANEST_COOKIE_SECURE` | `true` | `false` only to try it over plain HTTP on a LAN. |
 | `FARRANEST_TRUSTED_PROXIES` | none | IPs or CIDR networks of your reverse proxies, comma separated. Prefer the proxy's own IP: every trusted address can set `X-Forwarded-For`. A network, rather than a single IP, logs a warning at start. |

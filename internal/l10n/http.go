@@ -23,6 +23,11 @@ func Lang(r *http.Request) string {
 		}
 		return EN
 	}
+	return AcceptLang(r)
+}
+
+// AcceptLang is the browser's first language, else English.
+func AcceptLang(r *http.Request) string {
 	first, _, _ := strings.Cut(r.Header.Get("Accept-Language"), ",")
 	first, _, _ = strings.Cut(strings.TrimSpace(first), ";")
 	first, _, _ = strings.Cut(first, "-")

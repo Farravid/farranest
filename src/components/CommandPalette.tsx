@@ -163,6 +163,7 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
       ['/settings/discovery', Radar, t('settings.discovery'), 'docker systemd proxy caddy traefik nginx'],
       ['/settings/scanner', Network, t('settings.network'), 'subredes subnets scanner'],
       ['/settings/proxmox', Server, t('settings.proxmox'), 'proxmox pve vm lxc qemu token hipervisor hypervisor'],
+      ['/settings/status-page', Globe, t('settings.statusPage'), 'estado publica pública public status page familia family'],
       ['/settings/update-policy', Settings, t('settings.updates'), 'git forgejo ventana window'],
       ['/settings/import', Settings, t('settings.import'), 'uptime kuma importar import migrar migrate'],
       ['/settings/users', Settings, t('settings.access'), 'oidc usuarios users proxy'],

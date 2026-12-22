@@ -40,6 +40,7 @@ configure, and physical attacks.
 Internet ─▶ [HTTPS proxy] ─▶ farranest (unprivileged) ─▶ socket-proxy (internal network) ─▶ docker.sock   (GET only)
                                    │                  ─▶ socket-proxy-ops (internal network) ─▶ docker.sock   (start/stop/restart only)
 LAN ───────────────────────────────┘
+anyone, no account ─▶ farranest, public status page   (off by default; its own port, one read-only page)
 farranest ─▶ destinations you configure: ntfy, webhook, Open-Meteo, AI, heartbeat   (listed in «Outgoing connections»;
          they honor HTTP_PROXY/HTTPS_PROXY/NO_PROXY to leave through a VPN)
 AI agent ─▶ farranest    (Authorization: Bearer farranest_…, granular permissions)
@@ -189,6 +190,32 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 - `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`,
   HSTS when cookies are secure.
+
+### Public status page
+The panel stays off the internet. This page is the exception, made for people
+without an account, so its port is treated as reachable by anyone
+(`internal/statuspage`).
+- **Off by default, on its own port** (`FARRANEST_STATUS_ADDR`). While it is off
+  the port is closed. Turning it on takes a person with an administrator
+  session, not an API key, and is audited. The example compose file does not
+  publish the port.
+- **Its own handler**: it shares no route with the panel. No session, no
+  cookies (it neither sets nor reads them), no API, and only `GET` and `HEAD`
+  without a body.
+- **Only what a person wrote.** The template receives finished text: public
+  names, groups, states and times. It never receives a monitor, so an address,
+  a port, an error message, an ID or a window's name or reason cannot reach
+  it. The overall state counts the chosen monitors only. A test compares the
+  whole answer, headers included, with data full of all of that.
+- **Deleted monitors**: SQLite can reuse an ID, so an entry is valid only if
+  the monitor existed when it was chosen. A new monitor never inherits a public
+  name.
+- **Anonymous traffic**: one rendering per language every 20 s, whatever the
+  number of visitors; 100 connections, 8 KB of headers, 5 s to read, 15 s to
+  write and 5 s idle. Failures answer a fixed 503 and are cached for 5 s. What visitors
+  send never reaches the log at its normal level.
+- **Browser**: no scripts. CSP `default-src 'none'` with only its own style
+  sheet, fonts and icon; `frame-ancestors 'none'`, `nosniff`, `no-referrer`.
 
 ### Containers and privileges
 - `farranest`: user 65532, `read_only: true`, `cap_drop: [ALL]`,
@@ -657,6 +684,18 @@ with effect runs until the person presses "Confirm" (see "AI chat").
 
 - **HTTP without TLS**: with `FARRANEST_COOKIE_SECURE=false` the cookie travels in clear. It is
   only for LAN testing; the interface warns if it detects HTTP.
+- **Public status page**: whoever reads it learns when the chosen services fail
+  and when maintenance is planned, and Farranest cannot know whether a public
+  name gives something away. Under the panel's hostname on another port, browsers
+  would send it the panel's cookie (it ignores it): the docs ask for a hostname
+  of its own. One client that keeps its 100 connections busy makes the page
+  unreachable for everyone else: there is no limit per address, because behind
+  a proxy all visitors share the proxy's. The panel has its own listener and is
+  not affected; the proxy is the place for such a limit.
+- **Panel behind the same public proxy**: forwarding 443 for the status page
+  exposes every site of that proxy to whoever sends its `Host`. Farranest cannot
+  prevent it; the guide asks for a separate entry point or a rule on private
+  addresses for the panel, with an example for each proxy.
 - **Push links**: the 144-bit token in the URL is the credential. Treat it
   like a password; you can regenerate it by deleting and recreating the check.
 - **Demo mode**: it uses the known password `farranest-demo` and the known key

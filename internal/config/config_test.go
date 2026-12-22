@@ -41,13 +41,14 @@ func TestEveryVariableReadsFile(t *testing.T) {
 	file("FARRANEST_UPDATES_AUTO", "minor")
 	file("FARRANEST_SCANNER_SOCKET", "/run/x/scanner.sock")
 	file("FARRANEST_AGENT_DIST", "/opt/agents")
+	file("FARRANEST_STATUS_ADDR", "192.0.2.10:9000")
 	file("FARRANEST_DOCKER_UPDATER_HOST", "tcp://updater:2375")
 	file("FARRANEST_DOCKER_PRUNE_HOST", "")
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.UpdatesAuto != "minor" || c.ScannerSocket != "/run/x/scanner.sock" || c.AgentDist != "/opt/agents" ||
+	if c.UpdatesAuto != "minor" || c.ScannerSocket != "/run/x/scanner.sock" || c.AgentDist != "/opt/agents" || c.StatusAddr != "192.0.2.10:9000" ||
 		c.DockerUpdaterHost != "tcp://updater:2375" || c.DockerPruneHost != "" || c.DockerOpsHost == "" {
 		t.Fatalf("_FILE ignored: %+v", c)
 	}

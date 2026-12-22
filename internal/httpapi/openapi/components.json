@@ -8611,5 +8611,84 @@
         }
       }
     }
+  },
+  "StatusPageInput": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "title": {
+        "type": "string"
+      },
+      "items": {
+        "type": "array",
+        "maxItems": 100,
+        "items": {
+          "type": "object",
+          "required": [
+            "monitorId",
+            "name"
+          ],
+          "properties": {
+            "monitorId": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string",
+              "description": "The name visitors read; the monitor's own name never shows"
+            },
+            "group": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "StatusPage": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "title": {
+        "type": "string"
+      },
+      "items": {
+        "type": "array",
+        "maxItems": 100,
+        "items": {
+          "type": "object",
+          "required": [
+            "monitorId",
+            "name"
+          ],
+          "properties": {
+            "monitorId": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string",
+              "description": "The name visitors read; the monitor's own name never shows"
+            },
+            "group": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "address": {
+        "type": "string",
+        "description": "Address the page listens on (FARRANEST_STATUS_ADDR)"
+      },
+      "listening": {
+        "type": "boolean"
+      },
+      "listenError": {
+        "type": "string",
+        "description": "Why the port could not be opened"
+      }
+    }
   }
 }

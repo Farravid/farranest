@@ -106,7 +106,7 @@ Times are read in the maintenance's time zone. Kuma's "same as server" is read i
 ## What is not imported
 
 - The check history (heartbeats), uptime percentages and incidents.
-- Status pages, users, API keys, proxies and Kuma's settings.
+- Status pages (choose the monitors again in *Settings → Status page*; see [Public status page](../status-page/)), users, API keys, proxies and Kuma's settings.
 
 ## Security
 

@@ -22,6 +22,10 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY web.go agentdist.go ./
 COPY deploy/agent ./deploy/agent
+# The public status page reuses the web's colors, fonts and icon (web.go).
+COPY public/icon.svg ./public/
+COPY src/styles/tokens.css ./src/styles/
+COPY src/assets/fonts ./src/assets/fonts
 COPY cmd ./cmd
 COPY internal ./internal
 COPY --from=web /src/dist ./dist
@@ -101,10 +105,12 @@ COPY --from=build --chown=65532:65532 /out/data /data
 # All interfaces inside the container, so Docker can publish the port; the
 # compose publishes it on the host's loopback only.
 ENV FARRANEST_ADDR=:8080 \
+    FARRANEST_STATUS_ADDR=:8081 \
     FARRANEST_DATA_DIR=/data \
     GOMEMLIMIT=120MiB
 USER 65532:65532
-EXPOSE 8080
+# 8081 is the public status page: closed until a person turns it on.
+EXPOSE 8080 8081
 VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["/usr/local/bin/farranest", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/farranest"]

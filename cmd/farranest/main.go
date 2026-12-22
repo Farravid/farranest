@@ -43,6 +43,7 @@ import (
 	"github.com/farravid/farranest/internal/runbooks"
 	"github.com/farravid/farranest/internal/secrets"
 	"github.com/farravid/farranest/internal/settings"
+	"github.com/farravid/farranest/internal/statuspage"
 	"github.com/farravid/farranest/internal/store"
 	"github.com/farravid/farranest/internal/uptime"
 	"github.com/farravid/farranest/internal/widgets"
@@ -389,6 +390,12 @@ func serve() error {
 		Discovery: disc, Notify: disp, Out: out, Weather: weather, Machines: machines, Docker: docker, Fleet: fl, Review: rev,
 		Proxmox: px, Dist: farranest.Dist(), AgentScript: farranest.AgentScript, Version: version, NewVersion: nv, Log: log,
 	}
+	status, err := statuspage.New(&statuspage.Server{Addr: cfg.StatusAddr, DB: st.DB, Views: engine.Views, Settings: set.Get, Log: log}, farranest.StatusAssets())
+	if err != nil {
+		return err
+	}
+	defer status.Close()
+	srv.StatusPage = status
 	disp.Payloads = srv.AlertPayloads
 	srv.Backup = &backup.Auto{DB: st.DB, DataDir: cfg.DataDir, Version: version, Box: box, Log: log,
 		Conf: func() settings.SelfBackup { return set.Get().SelfBackup }}
@@ -493,7 +500,6 @@ func serve() error {
 	go px.Run(ctx)
 
 	hs := &http.Server{
-		Addr:              cfg.Addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -511,10 +517,14 @@ func serve() error {
 			upds.CheckNow()
 		}()
 	}
+	ln, err := listen(cfg.Addr, set, status)
+	if err != nil {
+		return err
+	}
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("farranest listening", "addr", cfg.Addr, "demo", cfg.Demo, "readOnly", cfg.ReadOnly, "version", version)
-		errc <- hs.ListenAndServe()
+		errc <- hs.Serve(ln)
 	}()
 	select {
 	case err := <-errc:
@@ -527,6 +537,19 @@ func serve() error {
 	defer cancel()
 	hs.Shutdown(sctx)
 	return nil
+}
+
+// listen opens the panel's port and only then lets the public status page open
+// its own: with the same port in both settings the page is the one that fails,
+// which Settings shows, and the panel still starts.
+func listen(addr string, set *settings.Service, status *statuspage.Server) (net.Listener, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	set.OnChange(func(settings.All) { status.Apply() })
+	status.Apply()
+	return ln, nil
 }
 
 // arraySchema turns the runbooks package's "X[]" into the registry's "[]X".
