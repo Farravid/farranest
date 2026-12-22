@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/settings"
@@ -36,6 +37,8 @@ type MachineRef struct {
 	Name      string
 	Hostname  string
 	MonitorID int64
+	Power     string // always | intermittent
+	PowerSet  bool   // a person chose Power; otherwise its agent did
 	// MACs of its network interfaces, as its agent reports them.
 	MACs []string
 }
@@ -55,6 +58,7 @@ type Service struct {
 	Out      *outbound.Registry
 	Engine   *uptime.Engine
 	Hub      *events.Hub
+	Audit    *audit.Log
 	Log      *slog.Logger
 	// Machines lists the machines with an agent (fleet), for linking.
 	Machines func() []MachineRef
@@ -106,7 +110,7 @@ type Inventory struct {
 	Nodes        []Node    `json:"nodes"`
 	Guests       []Guest   `json:"guests"`
 	Storage      []Storage `json:"storage"`
-	// Ambiguous: machines not linked because they fit several guests.
+	// Ambiguous: machines not linked for a reason a person can remove.
 	Ambiguous []Ambiguity `json:"ambiguous"`
 	// netErr: the last failure was the network (connection, DNS, timeout),
 	// so the engine checks Farranest's own network before counting it.
@@ -145,6 +149,11 @@ type Guest struct {
 	Template bool     `json:"template"`
 	// Power: always | intermittent (stopped is off, not down).
 	Power string `json:"power"`
+	// PowerInherited: nobody chose it; it is intermittent because PowerMachine
+	// is. PowerMachine without it: that machine is only by its agent's word,
+	// so the guest does not follow it.
+	PowerInherited bool   `json:"powerInherited,omitempty"`
+	PowerMachine   string `json:"powerMachine,omitempty"`
 	// Machine: the machine with a Farranest agent that runs in this guest.
 	MachineID     int64  `json:"machineId,omitempty"`
 	MachineName   string `json:"machineName,omitempty"`
@@ -157,13 +166,17 @@ type Guest struct {
 	macsKnown     bool     // false: not read yet
 }
 
-// Ambiguity is a machine that fits more than one guest, by the MAC address
-// they share or by name: Farranest links it to none of them.
+// Ambiguity is a machine linked to no guest, and why (By):
+//   - mac, name: it fits several guests, by the MAC address they share or by
+//     name;
+//   - machines: other machines (Others) report the guest's MAC address too;
+//   - cards: the guest has its name and other network cards.
 type Ambiguity struct {
 	MachineID   int64       `json:"machineId"`
 	MachineName string      `json:"machineName"`
-	By          string      `json:"by"` // mac | name
+	By          string      `json:"by"`
 	Guests      []GuestName `json:"guests"`
+	Others      []string    `json:"others,omitempty"`
 }
 
 type GuestName struct {
@@ -252,6 +265,7 @@ func (s *Service) open(c settings.Proxmox) (Source, error) {
 	}
 	s.mu.Lock()
 	s.src, s.srcFor = src, key
+	s.cards = nil // they may be another cluster's
 	s.mu.Unlock()
 	return src, nil
 }
@@ -466,7 +480,9 @@ func (s *Service) View(ctx context.Context) Inventory {
 			n.MonitorStatus = string(v.Status)
 		}
 	}
-	links, amb := s.links(inv.Guests)
+	saved, _ := s.savedLinks(ctx)
+	links, amb := s.links(inv.Guests, saved)
+	machines := s.machines()
 	inv.Ambiguous = amb
 	if inv.Ambiguous == nil {
 		inv.Ambiguous = []Ambiguity{}
@@ -480,6 +496,13 @@ func (s *Service) View(ctx context.Context) Inventory {
 		}
 		if m, ok := links[g.Ref]; ok {
 			g.MachineID, g.MachineName = m.ID, m.Name
+		}
+		if g.Power == "always" && !o.powerSet {
+			m, marked := followed(*g, o.powerFrom, machines)
+			g.PowerMachine = m.Name
+			if marked {
+				g.Power, g.PowerInherited = "intermittent", true
+			}
 		}
 		if v, ok := mons[g.MonitorID]; ok {
 			g.MonitorStatus = string(v.Status)
@@ -496,6 +519,8 @@ func (s *Service) View(ctx context.Context) Inventory {
 
 type object struct {
 	power     string
+	powerSet  bool  // a person chose it
+	powerFrom int64 // the machine it follows
 	monitorID int64
 	watch     bool
 	rtime     int64
@@ -522,7 +547,7 @@ func (o object) forgotten(now int64) bool {
 // objects that are gone.
 func (s *Service) objects(ctx context.Context) (map[string]object, error) {
 	out := map[string]object{}
-	rows, err := s.DB.QueryContext(ctx, `SELECT ref, power, coalesce(monitor_id,0), watch, rtime, name, parents, missing_reads, missing_since FROM proxmox_objects`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT ref, power, power_set, power_from, coalesce(monitor_id,0), watch, rtime, name, parents, missing_reads, missing_since FROM proxmox_objects`)
 	if err != nil {
 		return nil, err
 	}
@@ -530,7 +555,7 @@ func (s *Service) objects(ctx context.Context) (map[string]object, error) {
 	for rows.Next() {
 		var ref, parents string
 		var o object
-		if err := rows.Scan(&ref, &o.power, &o.monitorID, &o.watch, &o.rtime, &o.name, &parents, &o.missingReads, &o.missingSince); err != nil {
+		if err := rows.Scan(&ref, &o.power, &o.powerSet, &o.powerFrom, &o.monitorID, &o.watch, &o.rtime, &o.name, &parents, &o.missingReads, &o.missingSince); err != nil {
 			return nil, err
 		}
 		json.Unmarshal([]byte(parents), &o.auto)
@@ -552,7 +577,7 @@ func (s *Service) SetPower(ctx context.Context, ref, power string) (string, erro
 	if err := s.DB.QueryRowContext(ctx, `SELECT power FROM proxmox_objects WHERE ref=?`, ref).Scan(&prev); err != nil {
 		return "", err
 	}
-	if _, err := s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET power=? WHERE ref=?`, power, ref); err != nil {
+	if _, err := s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET power=?, power_set=1 WHERE ref=?`, power, ref); err != nil {
 		return "", err
 	}
 	if s.Engine != nil {
@@ -624,7 +649,7 @@ func (s *Service) Observe(cfg uptime.Config) uptime.Observation {
 		case g.Status == "stopped" && g.Lock != "":
 			// A stop-mode backup, a migration or a snapshot stops it for a while.
 			o.Outcome, o.Message = uptime.OutcomeInconclusive, fmt.Sprintf("Stopped while Proxmox holds it (lock: %s)", g.Lock)
-		case g.Status == "stopped" && s.power(g.Ref) == "intermittent":
+		case g.Status == "stopped" && s.offIsNormal(g):
 			o.Outcome, o.Message = uptime.OutcomeHostOff, "Stopped: normal for this guest"
 		case g.Status == "stopped":
 			o.Outcome, o.Kind, o.Message = uptime.OutcomeFail, "guest_stopped", "Stopped"
@@ -637,10 +662,18 @@ func (s *Service) Observe(cfg uptime.Config) uptime.Observation {
 	return o
 }
 
-func (s *Service) power(ref string) string {
-	var p string
-	s.DB.QueryRow(`SELECT power FROM proxmox_objects WHERE ref=?`, ref).Scan(&p)
-	return p
+// offIsNormal: the guest is stopped now and then, because a person said so,
+// because it was stopped when first seen, or because the machine it follows is.
+func (s *Service) offIsNormal(g Guest) bool {
+	var power string
+	var set bool
+	var from int64
+	s.DB.QueryRow(`SELECT power, power_set, power_from FROM proxmox_objects WHERE ref=?`, g.Ref).Scan(&power, &set, &from)
+	if set || power == "intermittent" {
+		return power == "intermittent"
+	}
+	_, marked := followed(g, from, s.machines())
+	return marked
 }
 
 // Destinations is the Proxmox API in Outbound connections.

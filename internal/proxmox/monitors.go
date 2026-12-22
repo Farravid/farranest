@@ -155,6 +155,10 @@ func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs
 		cur, ok := seen[ref]
 		switch {
 		case ok && !sameObject(o, cur.rtime, cur.name, moved || o.forgotten(now)):
+			// The old guest's machine does not run in the new one.
+			if _, err := s.DB.ExecContext(ctx, `UPDATE proxmox_links SET guest='' WHERE guest=?`, ref); err != nil {
+				return err
+			}
 			if err := s.deleteMonitor(ctx, o.monitorID, views, `DELETE FROM proxmox_objects WHERE ref=?`, ref); err != nil {
 				return err
 			}
@@ -384,39 +388,47 @@ func (s *Service) syncMonitors(ctx context.Context) error {
 	if s.Machines == nil {
 		return nil
 	}
-	links, amb := s.links(inv.Guests)
+	if err := s.saveFollowed(ctx, inv.Guests, objs); err != nil {
+		return err
+	}
+	saved, err := s.savedLinks(ctx)
+	if err != nil {
+		return err
+	}
+	links, amb := s.links(inv.Guests, saved)
 	s.warnAmbiguous(amb)
 	nodeOf := map[string]string{}
 	for _, g := range inv.Guests {
 		nodeOf[g.Ref] = g.Node
 	}
-	want := map[int64][]int64{}
+	want, byMAC := map[int64][]int64{}, map[int64]string{}
 	for ref, m := range links {
+		if m.byMAC {
+			byMAC[m.ID] = ref
+		}
 		if g := guests[ref]; g != 0 {
 			want[m.ID] = nonZero(g, nodes[nodeOf[ref]], api)
 		}
 	}
-	added, err := s.linkedParents(ctx)
-	if err != nil {
-		return err
-	}
 	// Without a read since the start, or with network cards still to read, a
-	// machine without a guest may only be one not found yet: its parents stay.
+	// machine without a guest may only be one not found yet, and one with the
+	// name of a guest may run in another: their parents stay.
 	unsure := inv.LastRead == nil || slices.ContainsFunc(inv.Guests, func(g Guest) bool { return !g.macsKnown })
 	for _, m := range s.Machines() {
 		v, ok := views[m.MonitorID]
 		if !ok {
 			continue
 		}
-		w, prev := want[m.ID], added[m.ID]
-		if unsure && len(w) == 0 {
+		w, prev := want[m.ID], saved[m.ID].parents
+		next := savedLink{guest: byMAC[m.ID], parents: prev}
+		if unsure && next.guest == "" && (len(w) == 0 || len(prev) > 0 && !slices.Contains(prev, w[0])) {
 			continue
 		}
-		if next, _ := mergeParents(v.ParentIDs, prev, w); slices.Equal(next, v.ParentIDs) && slices.Equal(prev, sorted(w)) {
-			continue
+		if ps, _ := mergeParents(v.ParentIDs, prev, w); !slices.Equal(ps, v.ParentIDs) || !slices.Equal(prev, sorted(w)) {
+			next.parents = s.setParents(ctx, m.MonitorID, "", prev, w)
 		}
-		if now := s.setParents(ctx, m.MonitorID, "", prev, w); !slices.Equal(now, prev) {
-			if err := s.saveLinkedParents(ctx, m.ID, now); err != nil {
+		if next.guest != saved[m.ID].guest || !slices.Equal(next.parents, prev) {
+			if err := s.saveLink(ctx, m.ID, next); err != nil {
 				return err
 			}
 		}
@@ -446,10 +458,45 @@ func nonZero(ids ...int64) []int64 {
 	return out
 }
 
-// linkedParents: by machine, the parents a Proxmox link gave its monitor.
-func (s *Service) linkedParents(ctx context.Context) (map[int64][]int64, error) {
-	out := map[int64][]int64{}
-	rows, err := s.DB.QueryContext(ctx, `SELECT machine_id, parents FROM proxmox_links`)
+// savedLink is what is remembered of a machine's link.
+type savedLink struct {
+	guest   string  // the guest that has its MAC address; "" for none
+	parents []int64 // the ones the link gave its monitor
+}
+
+// saveFollowed records which machine's power each guest follows, and leaves in
+// the audit log when one starts to: from then on it can stop without a notice.
+func (s *Service) saveFollowed(ctx context.Context, guests []Guest, objs map[string]object) error {
+	machines := s.machines()
+	for _, g := range guests {
+		o, ok := objs[g.Ref]
+		if !ok {
+			continue
+		}
+		var m MachineRef
+		if o.power == "always" && !o.powerSet {
+			if f, marked := followed(g, o.powerFrom, machines); marked {
+				m = f
+			}
+		}
+		if m.ID == o.powerFrom {
+			continue
+		}
+		if _, err := s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET power_from=? WHERE ref=?`, m.ID, g.Ref); err != nil {
+			return err
+		}
+		if m.ID != 0 {
+			s.Audit.Record(ctx, "system", "proxmox.power_follow", "proxmox:"+g.Ref,
+				fmt.Sprintf("Proxmox %s (%s): stopped now and then, like the machine “%s”, which reports its MAC address", g.Ref, g.Name, m.Name), nil)
+		}
+	}
+	return nil
+}
+
+// savedLinks reads the saved links by machine.
+func (s *Service) savedLinks(ctx context.Context) (map[int64]savedLink, error) {
+	out := map[int64]savedLink{}
+	rows, err := s.DB.QueryContext(ctx, `SELECT machine_id, parents, guest FROM proxmox_links`)
 	if err != nil {
 		return nil, err
 	}
@@ -457,24 +504,23 @@ func (s *Service) linkedParents(ctx context.Context) (map[int64][]int64, error) 
 	for rows.Next() {
 		var id int64
 		var raw string
-		var ps []int64
-		if err := rows.Scan(&id, &raw); err != nil {
+		var l savedLink
+		if err := rows.Scan(&id, &raw, &l.guest); err != nil {
 			return nil, err
 		}
-		if json.Unmarshal([]byte(raw), &ps) == nil {
-			out[id] = ps
-		}
+		json.Unmarshal([]byte(raw), &l.parents)
+		out[id] = l
 	}
 	return out, rows.Err()
 }
 
-func (s *Service) saveLinkedParents(ctx context.Context, machine int64, parents []int64) error {
-	if len(parents) == 0 {
+func (s *Service) saveLink(ctx context.Context, machine int64, l savedLink) error {
+	if len(l.parents) == 0 && l.guest == "" {
 		_, err := s.DB.ExecContext(ctx, `DELETE FROM proxmox_links WHERE machine_id=?`, machine)
 		return err
 	}
-	b, _ := json.Marshal(parents)
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO proxmox_links(machine_id,parents) VALUES(?,?) ON CONFLICT(machine_id) DO UPDATE SET parents=excluded.parents`, machine, string(b))
+	b, _ := json.Marshal(nonZero(l.parents...))
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO proxmox_links(machine_id,parents,guest) VALUES(?,?,?) ON CONFLICT(machine_id) DO UPDATE SET parents=excluded.parents, guest=excluded.guest`, machine, string(b), l.guest)
 	return err
 }
 
@@ -486,10 +532,10 @@ func (s *Service) warnAmbiguous(amb []Ambiguity) {
 		s.warned = map[string]bool{}
 	}
 	for _, a := range amb {
-		key := fmt.Sprint(a.MachineID, a.Guests)
+		key := fmt.Sprint(a.MachineID, a.By, a.Guests, a.Others)
 		if !s.warned[key] {
 			s.warned[key] = true
-			s.Log.Warn("proxmox: a machine fits several guests; it is linked to none", "machine", a.MachineName, "by", a.By, "guests", a.Guests)
+			s.Log.Warn("proxmox: a machine is linked to no guest (see Settings › Proxmox VE)", "machine", a.MachineName, "by", a.By, "guests", a.Guests, "others", a.Others)
 		}
 	}
 }

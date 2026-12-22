@@ -3,8 +3,9 @@ package l10n
 // Proxmox VE: connection, inventory and its monitors.
 func init() {
 	register(map[string]string{
-		"Proxmox VE connection: changes saved":                                                      "Conexión con Proxmox VE: cambios guardados",
-		"Proxmox %s: must always run":                                                               "Proxmox %s: debe estar siempre encendida",
+		"Proxmox VE connection: changes saved": "Conexión con Proxmox VE: cambios guardados",
+		"Proxmox %s: must always run":          "Proxmox %s: debe estar siempre encendida",
+		"Proxmox %s (%s): stopped now and then, like the machine “%s”, which reports its MAC address": "Proxmox %s (%s): se apaga a ratos, como la máquina «%s», que da su dirección MAC",
 		"Proxmox %s: stopped now and then":                                                          "Proxmox %s: se apaga a ratos",
 		"Read nodes, VMs and containers from Proxmox VE (read-only)":                                "Leer nodos, VMs y contenedores de Proxmox VE (solo lectura)",
 		"The address must start with https:// (Proxmox listens on https://host:8006)":               "La dirección debe empezar por https:// (Proxmox escucha en https://host:8006)",

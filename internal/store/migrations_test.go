@@ -198,3 +198,33 @@ func TestMigrateEmpty(t *testing.T) {
 		}
 	}
 }
+
+// Choices of a guest's power made before power_set are in the audit log.
+func TestGuestPowerChoicesSurviveTheUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`ALTER TABLE proxmox_objects DROP COLUMN power_set`,
+		`ALTER TABLE proxmox_objects DROP COLUMN power_from`,
+		`ALTER TABLE proxmox_links DROP COLUMN guest`,
+		`DELETE FROM schema_migrations WHERE name='0009_proxmox_power_links.sql'`,
+		`INSERT INTO proxmox_objects(ref,first_seen) VALUES('qemu/100',0),('qemu/101',0)`,
+		`INSERT INTO audit(at,actor,action,target) VALUES(0,'admin','proxmox.power','proxmox:qemu/100')`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	s.Close()
+	if s, err = Open(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var chosen string
+	if err := s.DB.QueryRow(`SELECT group_concat(ref) FROM proxmox_objects WHERE power_set=1`).Scan(&chosen); err != nil || chosen != "qemu/100" {
+		t.Fatalf("chosen %q, %v", chosen, err)
+	}
+}

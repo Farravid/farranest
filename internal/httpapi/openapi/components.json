@@ -8705,6 +8705,14 @@
             "power": {
               "type": "string"
             },
+            "powerInherited": {
+              "type": "boolean",
+              "description": "Nobody chose power: it is intermittent because powerMachine is."
+            },
+            "powerMachine": {
+              "type": "string",
+              "description": "The machine the guest follows, with its MAC address. Without powerInherited, one it does not follow because only its agent, not a person, says it goes off now and then."
+            },
             "machineName": {
               "type": "string"
             },
@@ -8800,7 +8808,7 @@
       },
       "ambiguous": {
         "type": "array",
-        "description": "Machines left unlinked because they fit more than one guest.",
+        "description": "Machines left unlinked for a reason a person can remove.",
         "items": {
           "type": "object",
           "properties": {
@@ -8814,9 +8822,18 @@
               "type": "string",
               "enum": [
                 "mac",
-                "name"
+                "name",
+                "machines",
+                "cards"
               ],
-              "description": "What the guests share with the machine: a MAC address or the name."
+              "description": "mac, name: it fits several guests. machines: other machines report the guest's MAC address too. cards: the guest has its name and other network cards."
+            },
+            "others": {
+              "type": "array",
+              "description": "With machines: the names of the other machines.",
+              "items": {
+                "type": "string"
+              }
             },
             "guests": {
               "type": "array",
