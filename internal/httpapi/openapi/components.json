@@ -8575,7 +8575,7 @@
       },
       "ambiguous": {
         "type": "array",
-        "description": "Machines left unlinked because their name fits more than one guest.",
+        "description": "Machines left unlinked because they fit more than one guest.",
         "items": {
           "type": "object",
           "properties": {
@@ -8584,6 +8584,14 @@
             },
             "machineName": {
               "type": "string"
+            },
+            "by": {
+              "type": "string",
+              "enum": [
+                "mac",
+                "name"
+              ],
+              "description": "What the guests share with the machine: a MAC address or the name."
             },
             "guests": {
               "type": "array",

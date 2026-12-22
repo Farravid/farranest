@@ -760,6 +760,7 @@ type NamedMachine struct {
 	Name      string
 	Hostname  string
 	MonitorID int64
+	MACs      []string // of its interfaces with an address; may repeat
 }
 
 // Named lists the approved machines by name, without building their views
@@ -770,7 +771,13 @@ func (f *Fleet) Named() []NamedMachine {
 	out := make([]NamedMachine, 0, len(f.ms))
 	for _, m := range f.ms {
 		if m.approval == "approved" {
-			out = append(out, NamedMachine{ID: m.id, Name: m.name, Hostname: m.hostname, MonitorID: m.monitorID})
+			n := NamedMachine{ID: m.id, Name: m.name, Hostname: m.hostname, MonitorID: m.monitorID}
+			for _, a := range m.addrs {
+				if a.MAC != "" {
+					n.MACs = append(n.MACs, a.MAC)
+				}
+			}
+			out = append(out, n)
 		}
 	}
 	return out

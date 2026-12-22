@@ -627,6 +627,11 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   read that cache (`Service.Observe`), so there is no request per guest.
   Templates are left out. PBS backup contents would need one request per
   storage and node, so they are not read (the agent covers `vzdump`/PBS jobs).
+  The exception is each guest's configuration, for its MAC addresses (see
+  "Machines with an agent"): Proxmox has no request that returns them all.
+  `readMACs` reads it once per new guest and again every `macsEvery`, at most
+  `macsPerRead` per read and in `macsTimeout`, and only if some agent reports a
+  MAC address. `GET /nodes/<node>/<kind>/<vmid>/config` needs `VM.Audit`.
 - **Read-only token.** `GET /access/permissions` every 10 min and whenever
   URL, token ID or secret change (cached by those): any privilege that does not end in `.Audit` (PVEAuditor
   has only those) makes the connection `refused`; nothing else is read.
@@ -673,10 +678,15 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   one, and Proxmox always reports both with what they inherit. Lacking either:
   state `insufficient`, the API monitor degraded, what is seen is checked,
   and `reconcile` does not run.
-- **Machines with an agent** are linked by name (machine name, host name or
-  its first label; only when one guest and one machine share it; a machine
-  that fits several guests, a clone with its name included, is linked to
-  none and listed in `ambiguous`). The guest's, node's and API's monitors
+- **Machines with an agent** are linked by MAC address (`links.go`): one of
+  the machine's interfaces has the address of one of the guest's `netN`. When
+  several guests or machines share it, the name chooses among them. By name
+  alone (machine name, host name or its first label) only if the addresses
+  cannot tell: the guest's are unknown, or the machine reports none or only
+  locally administered ones (a bridge's). A machine that fits several guests
+  is linked to none and listed in `ambiguous`, with `by`. While some guest's
+  addresses have not been read since the start, a machine without a link
+  keeps the parents it had. The guest's, node's and API's monitors
   become parents of the machine's monitor (`envLocked` looks at direct
   parents only); `proxmox_links` records which parents Proxmox added, so
   parents set by hand survive each read, even one the link also wants. A

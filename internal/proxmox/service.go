@@ -27,14 +27,17 @@ type Source interface {
 	Resources(ctx context.Context) ([]Resource, error)
 	Permissions(ctx context.Context, path string) (map[string]map[string]Flag, error)
 	Version(ctx context.Context) (Version, error)
+	GuestMACs(ctx context.Context, node, ref string) ([]string, error)
 }
 
-// MachineRef is a machine with an agent, to link a guest of the same name.
+// MachineRef is a machine with an agent, to link it to the guest it runs in.
 type MachineRef struct {
 	ID        int64
 	Name      string
 	Hostname  string
 	MonitorID int64
+	// MACs of its network interfaces, as its agent reports them.
+	MACs []string
 }
 
 const (
@@ -74,6 +77,8 @@ type Service struct {
 	srcFor  string
 	version string
 	wake    chan struct{}
+	// cards: the guests' network cards as last read, by ref. Only Poll uses it.
+	cards map[string]guestCards
 	// warned: the ambiguous links already logged, so each is logged once.
 	warned map[string]bool
 	// archived: the "pve" monitors were last set archived (connection off).
@@ -98,7 +103,7 @@ type Inventory struct {
 	Nodes        []Node    `json:"nodes"`
 	Guests       []Guest   `json:"guests"`
 	Storage      []Storage `json:"storage"`
-	// Ambiguous: machines not linked because their name fits several guests.
+	// Ambiguous: machines not linked because they fit several guests.
 	Ambiguous []Ambiguity `json:"ambiguous"`
 	// netErr: the last failure was the network (connection, DNS, timeout),
 	// so the engine checks Farranest's own network before counting it.
@@ -145,13 +150,16 @@ type Guest struct {
 	MonitorSince  string `json:"monitorSince,omitempty"`
 	Reason        string `json:"reason,omitempty"` // the monitor's last message when it is not up
 	rtime         int64
+	macs          []string // of its network cards
+	macsKnown     bool     // false: not read yet
 }
 
-// Ambiguity is a machine whose name fits more than one guest: Farranest
-// links it to none of them.
+// Ambiguity is a machine that fits more than one guest, by the MAC address
+// they share or by name: Farranest links it to none of them.
 type Ambiguity struct {
 	MachineID   int64       `json:"machineId"`
 	MachineName string      `json:"machineName"`
+	By          string      `json:"by"` // mac | name
 	Guests      []GuestName `json:"guests"`
 }
 
@@ -300,7 +308,7 @@ func (s *Service) Poll(ctx context.Context) {
 		s.fail(ctx, "error", err)
 		return
 	}
-	s.store(ctx, res)
+	s.store(ctx, src, res)
 }
 
 // fail keeps the last lists (marked by State) and records why.
@@ -355,7 +363,7 @@ func nonNil(s []string) []string {
 }
 
 // store turns the resources into the inventory and the monitors.
-func (s *Service) store(ctx context.Context, res []Resource) {
+func (s *Service) store(ctx context.Context, src Source, res []Resource) {
 	inv := Inventory{State: "ok", Nodes: []Node{}, Guests: []Guest{}, Storage: []Storage{}}
 	s.mu.Lock()
 	if len(s.missing) > 0 {
@@ -383,6 +391,7 @@ func (s *Service) store(ctx context.Context, res []Resource) {
 	sort.Slice(inv.Nodes, func(i, j int) bool { return inv.Nodes[i].Name < inv.Nodes[j].Name })
 	sort.Slice(inv.Guests, func(i, j int) bool { return inv.Guests[i].VMID < inv.Guests[j].VMID })
 	sort.Slice(inv.Storage, func(i, j int) bool { return inv.Storage[i].ID < inv.Storage[j].ID })
+	s.readMACs(ctx, src, inv.Nodes, inv.Guests)
 	now := s.now()
 	s.mu.Lock()
 	inv.Excess, inv.Missing, inv.Version = nonNil(s.excess), nonNil(s.missing), s.version
@@ -552,47 +561,6 @@ func (s *Service) SetPower(ctx context.Context, ref, power string) (string, erro
 	}
 	s.publish()
 	return prev, nil
-}
-
-// links finds, for each guest, the machine with an agent that runs in it:
-// the same name (or host name, or its first label), when only one guest and
-// one machine have it. A machine that fits more than one guest (a clone with
-// the same name, or its name one guest and its host name another) is linked
-// to none and listed as ambiguous.
-func (s *Service) links(guests []Guest) (map[string]MachineRef, []Ambiguity) {
-	out := map[string]MachineRef{}
-	if s.Machines == nil {
-		return out, nil
-	}
-	machinesOf := map[string][]MachineRef{} // guest name → machines it fits
-	fits := map[int64][]GuestName{}         // machine → guests it fits
-	byID := map[int64]MachineRef{}
-	for _, m := range s.Machines() {
-		byID[m.ID] = m
-		keys := map[string]bool{}
-		for _, k := range []string{m.Name, m.Hostname, strings.SplitN(m.Hostname, ".", 2)[0]} {
-			if k = strings.ToLower(strings.TrimSpace(k)); k != "" {
-				keys[k] = true
-			}
-		}
-		for _, g := range guests { // sorted by VMID: the order is stable
-			if keys[strings.ToLower(g.Name)] {
-				fits[m.ID] = append(fits[m.ID], GuestName{g.Ref, g.Name})
-				machinesOf[g.Ref] = append(machinesOf[g.Ref], m)
-			}
-		}
-	}
-	var amb []Ambiguity
-	for id, gs := range fits {
-		switch {
-		case len(gs) > 1:
-			amb = append(amb, Ambiguity{MachineID: id, MachineName: byID[id].Name, Guests: gs})
-		case len(machinesOf[gs[0].Ref]) == 1:
-			out[gs[0].Ref] = byID[id]
-		}
-	}
-	sort.Slice(amb, func(i, j int) bool { return amb[i].MachineID < amb[j].MachineID })
-	return out, amb
 }
 
 // Observe is the check of a "pve" monitor, from the last read: the API

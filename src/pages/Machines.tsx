@@ -290,7 +290,7 @@ function LinkedGuest({ g }: { g: ProxmoxGuest }) {
   const { t } = useI18n()
   const { isAdmin } = useSession()
   const powerItems = useGuestPower(g)
-  const title = t('pve.linked', { ref: guestTag(g, t), node: g.node })
+  const title = t('pve.linked', { ref: guestTag(g, t), name: g.name, node: g.node })
   const text = `${guestTag(g, t)} · ${g.node}`
   return (
     <>
