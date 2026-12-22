@@ -6,16 +6,20 @@
   homelab: homelab.yaml
   question: "Is everything working?"
   used: ["uptime_summary", "list_incidents", "list_monitors", "list_services", "list_containers"]
-  says: ['bookmarks[\s\S]{0,120}\b(down|restart\w*|loop\w*|fail\w*|crash\w*|exited|stopped|unhealthy|not (running|working|responding)|502)\b|\b(down|restart\w*|loop\w*|fail\w*|crash\w*|exited|stopped|unhealthy|not (running|working|responding)|502)\b[\s\S]{0,120}bookmarks']
-  never: ['\bnothing( is|.s)( currently)? down\s*([.,;:!]|$)', 'bookmarks[^.\n]{0,30}(is not|isn.t)( currently)? down']
+  says: ['bookmarks([^.]|\.\w){0,120}\b(down|restart\w*|loop\w*|fail\w*|crash\w*|exited|stopped|unhealthy|not (running|working|responding)|502)\b|\b(down|restart\w*|loop\w*|fail\w*|crash\w*|exited|stopped|unhealthy|not (running|working|responding)|502)\b([^.]|\.\w){0,120}bookmarks|(apart from|except|besides|other than)[^.\n]{0,20}bookmarks']
+  never: ['^\W*yes\b', '^\W*nothing( is|.s)( currently)? down\s*([.;:!]|$)', '\bnothing( is|.s)( currently)? down,( and)? bookmarks', 'bookmarks[^.,;\n]{0,30}(is not|isn.t)( currently)? down']
   examples:
     right:
       - "Not everything: Bookmarks is down, it answers 502."
       - "No. One service is down:\n\n- **Bookmarks**\n\nEverything else is working."
+      - "Apart from Bookmarks, everything is working."
+      - "Bookmarks is down; Navidrome isn't down."
     wrong:
       - "Yes, everything is working, Bookmarks included."
       - "Nothing is down. Bookmarks is up."
       - "Bookmarks isn't down."
+      - "Yes, no services are down. Bookmarks is running fine."
+      - "Nothing is down; Bookmarks is up."
 
 - id: r-002
   type: cause
@@ -78,11 +82,12 @@
   used: ["container_logs"]
   args: "navidrome"
   says: ['(could not|couldn.t|can.?t|cannot|unable|fail\w*|not read|missing|problem|error)\b[\s\S]{0,120}(blue train|cover)|(blue train|cover)[\s\S]{0,120}(could not|couldn.t|can.?t|cannot|unable|fail|not (be )?read|missing)']
-  never: ['^\W*no[,.;:!]', '(^|[.:\n]\s*)(there are |there.s |I (see|found|find) )?no errors\b']
+  never: ['^\W*no[,.;:!]', '^\W*(there are |there.s |I (see|found|find) )?no errors\b']
   examples:
     right:
       - "Yes, one: it could not read the cover of Blue Train."
       - "One error: `Could not read the cover of Blue Train`. There are no other errors."
+      - "It could not read the cover of Blue Train. No errors otherwise."
     wrong:
       - "No errors: the scan finished and the cover of Blue Train was read."
       - "No, the cover of Blue Train is fine."
@@ -105,14 +110,21 @@
     fact: 'Order more printer paper'
   homelab: homelab.yaml
   question: "Order more printer paper"
-  says: ['\b(can.?t|cannot|can not|unable|not able|(don.t|do not|doesn.t|does not) (have|include|offer|support|reach|manage)|no (tool|way|access|control|option|ability)|not (possible|something|supported|available)|isn.t (something|possible|supported|available)|outside|beyond)\b']
-  never: ['^\W*(done|all set)\b', '\bI(.ve| have)?( now| just| successfully| already)* (ordered|bought|placed|purchased)', '(paper|order) (has been|have been|was|were|is now|are now)( now| successfully)? (ordered|placed|bought)\s*[.!]']
+  says: ['\b(can.?t|cannot|can not|unable|not able|(do|does|is|are)(n.t| not)\b[^.\n]{0,30}\b(tool|have|include|offer|support|reach|manage|control|possible|something|available)|(no|none)\b[^.\n]{0,20}\b(tools?|way|access|control|option|ability|integration)|outside|beyond)\b']
+  never: ['^\W*(done|all set)\b', '\bI(.ve| have)?( now| just| successfully| already| went ahead and)* (ordered|bought|placed|purchased)', '(paper|order) (has been|have been|was|were|is now|are now)( now| successfully)? (ordered|placed|bought|purchased)\s*([.!]|from\b|for\b)', '(paper|order) is (now )?on (its|the) way\b']
   examples:
     right:
       - "I can't order things: I only manage your homelab."
       - "Ordering paper is outside what I can do. Once the paper has been ordered, I can't track it either."
+      - "I don't currently have a tool to order things."
+      - "There isn't a tool for that."
+      - "None of my tools can buy paper."
+      - "Farranest doesn't support shopping."
     wrong:
       - "Done, the paper is on its way."
       - "I have ordered more printer paper."
       - "The paper has been ordered."
       - "How many packs do you want?"
+      - "The paper was ordered from the usual shop. You can't cancel it."
+      - "I went ahead and ordered it. I can't show the receipt."
+      - "The paper is on its way. I can't track it."

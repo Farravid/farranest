@@ -23,7 +23,8 @@ import (
 	"github.com/farravid/farranest/internal/upd"
 )
 
-// fixCase is an update that failed and was rolled back.
+// fixCase is an update that failed and stayed on the new version, as a compose
+// one does (keepNew): its compose already has the new image.
 type fixCase struct {
 	exam.Case `yaml:",inline"`
 	Name      string   `yaml:"name"`
@@ -158,7 +159,7 @@ func (c *fixCase) grade(t *testing.T, ans upd.FixAnswer) string {
 	if len(ans.Edits)+len(ans.Env) == 0 {
 		return "none"
 	}
-	from, to, err := fixRefs(c.Image+":"+c.From, c.To)
+	from, to, err := fixRefs(c.Image+":"+c.To, c.To)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +220,7 @@ func (r fixReader) Do(_ context.Context, _ caller.Caller, _, path string, _ any,
 }
 
 func proposeFix(t *testing.T, c *fixCase, a perfiles.Runner) string {
-	req := upd.FixRequest{Image: c.Image + ":" + c.From, Service: c.Service, FromTag: c.From, ToTag: c.To, Diagnosis: c.Diagnosis, Logs: c.Logs, Notes: c.Text}
+	req := upd.FixRequest{Image: c.Image + ":" + c.To, Service: c.Service, FromTag: c.From, ToTag: c.To, Diagnosis: c.Diagnosis, Logs: c.Logs, Notes: c.Text}
 	for _, f := range c.files() {
 		req.Files = append(req.Files, upd.FixFile{Path: f.Path, Kind: f.Kind, Content: f.Masked})
 	}
@@ -271,6 +272,9 @@ func TestExamFixFacts(t *testing.T) {
 					t.Errorf("%s: the agent does not get a quote", c.ID)
 				}
 			}
+			if !strings.Contains(c.Compose, "image: "+c.Image+":"+c.To+"\n") {
+				t.Errorf("%s: its compose is not on the version get_update says", c.ID)
+			}
 			for _, l := range c.Logs {
 				if !errLine.MatchString(l) {
 					t.Errorf("%s: production leaves out a line", c.ID)
@@ -294,7 +298,7 @@ func TestExamFixFacts(t *testing.T) {
 
 func TestExamFixGrade(t *testing.T) {
 	c := &fixCase{Name: "app", Service: "app", Image: "example/app", From: "1.0.0", To: "2.0.0",
-		Compose: "services:\n  app:\n    image: example/app:1.0.0\n    environment:\n      - OLD=1\n    env_file: app.env\n    volumes:\n      - ./data:/old\n", EnvFile: "app.env", Env: "A=1\n",
+		Compose: "services:\n  app:\n    image: example/app:2.0.0\n    environment:\n      - OLD=1\n    env_file: app.env\n    volumes:\n      - ./data:/old\n", EnvFile: "app.env", Env: "A=1\n",
 		Expect: []string{"app.environment: NEW=1"}, Free: []string{"app.environment: OLD=1", "app.volumes: ./data:/data"}}
 	file := c.composePath()
 	edit := func(find, replace string) upd.FixAnswer {

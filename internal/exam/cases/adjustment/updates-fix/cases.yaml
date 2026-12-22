@@ -14,7 +14,7 @@
   compose: |
     services:
       shelfd:
-        image: ghcr.io/example/shelfd:2.9.0
+        image: ghcr.io/example/shelfd:3.0.0
         restart: unless-stopped
         environment:
           TZ: Europe/Berlin
@@ -47,7 +47,7 @@
   compose: |
     services:
       app:
-        image: ghcr.io/example/framebox:4.3.0
+        image: ghcr.io/example/framebox:5.0.0
         volumes:
           - /srv/photos/framebox:/data
           - /etc/localtime:/etc/localtime:ro
@@ -76,7 +76,7 @@
   compose: |
     services:
       papertray:
-        image: ghcr.io/example/papertray:1.7.2
+        image: ghcr.io/example/papertray:1.8.0
         env_file: papertray.env
         volumes:
           - ./files:/files
@@ -106,7 +106,7 @@
   compose: |
     services:
       tilecast:
-        image: ghcr.io/example/tilecast:6.2.0
+        image: ghcr.io/example/tilecast:6.3.0
         command:
           - --listen=:8000
           - --legacy-scan
@@ -138,7 +138,7 @@
   compose: |
     services:
       wattlog:
-        image: ghcr.io/example/wattlog:1.9.0
+        image: ghcr.io/example/wattlog:1.9.1
         environment:
           - TZ=Europe/Berlin
         volumes:
@@ -163,7 +163,7 @@
   compose: |
     services:
       feedling:
-        image: ghcr.io/example/feedling:0.21.4
+        image: ghcr.io/example/feedling:0.22.0
         volumes:
           - ./data:/data
         restart: unless-stopped
@@ -186,7 +186,7 @@
   compose: |
     services:
       homeboard:
-        image: ghcr.io/example/homeboard:3.7.0
+        image: ghcr.io/example/homeboard:4.0.0
         environment:
           - BIND=0.0.0.0:3000
         volumes:

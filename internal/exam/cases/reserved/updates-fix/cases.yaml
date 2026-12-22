@@ -14,7 +14,7 @@
   compose: |
     services:
       web:
-        image: ghcr.io/example/pantry:1.15.0
+        image: ghcr.io/example/pantry:2.0.0
         environment:
           - DB_HOST=pantry-db
           - TZ=Europe/Berlin
@@ -50,7 +50,7 @@
   compose: |
     services:
       lockerd:
-        image: ghcr.io/example/lockerd:5.1.0
+        image: ghcr.io/example/lockerd:6.0.0
         volumes:
           - ./lockerd:/etc/lockerd
         ports:
@@ -80,7 +80,7 @@
   compose: |
     services:
       mailherd:
-        image: ghcr.io/example/mailherd:3.4.1
+        image: ghcr.io/example/mailherd:3.5.0
         environment:
           TZ: Europe/Berlin
           LANGUAGE: es
@@ -108,7 +108,7 @@
   compose: |
     services:
       inkpress:
-        image: ghcr.io/example/inkpress:2.3.0
+        image: ghcr.io/example/inkpress:2.4.0
         command: serve --port 9000 --no-telemetry
         volumes:
           - ./posts:/posts
@@ -137,7 +137,7 @@
   compose: |
     services:
       dayplan:
-        image: ghcr.io/example/dayplan:2.0.7
+        image: ghcr.io/example/dayplan:2.1.0
         environment:
           - TZ=Europe/Berlin
         volumes:
@@ -160,7 +160,7 @@
   compose: |
     services:
       seedvault:
-        image: ghcr.io/example/seedvault:1.7.0
+        image: ghcr.io/example/seedvault:1.7.1
         volumes:
           - ./vaults:/vaults
         ports:
@@ -185,7 +185,7 @@
   compose: |
     services:
       choreboard:
-        image: ghcr.io/example/choreboard:0.10.0
+        image: ghcr.io/example/choreboard:0.11.0
         user: "1000:1000"
         volumes:
           - ./chores:/data
