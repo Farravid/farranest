@@ -208,6 +208,7 @@ func init() {
 		"The password is not correct":                                                                                                             "La contraseña no es correcta",
 		"The password needs at least 10 characters":                                                                                               "La contraseña necesita al menos 10 caracteres",
 		"The password needs at least 10 characters and cannot be the username":                                                                    "La contraseña necesita al menos 10 caracteres y no puede ser el nombre de usuario",
+		"The proxy secret needs at least 32 characters: letters, digits and symbols, without spaces":                                              "El secreto del proxy necesita al menos 32 caracteres: letras, dígitos y símbolos, sin espacios",
 		"The public URL must start with http:// or https://":                                                                                      "La URL pública debe empezar por http:// o https://",
 		"The request body is not valid JSON":                                                                                                      "El cuerpo de la petición no es JSON válido",
 		"The request has no valid CSRF token; reload the page":                                                                                    "La petición no lleva un token CSRF válido; recarga la página",

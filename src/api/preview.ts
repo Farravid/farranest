@@ -817,7 +817,10 @@ on('PUT', '/settings/{section}', (m, b) => {
     const def = b.default ?? settings.ai.default
     settings = { ...settings, ai: { ...settings.ai, enabled: b.enabled ?? settings.ai.enabled, default: def, connections: settings.ai.connections.map((c) => ({ ...c, default: c.id === def })), source: 'person', autoFrom: null } }
   } else if ((section as string) === 'versioncheck') settings = { ...settings, versionCheck: !!b.enabled }
-  else settings = { ...settings, [section]: section === 'airgap' ? !!b.enabled : { ...(settings[section] as object), ...b } }
+  else if (section === 'auth') {
+    const { secret, ...proxy } = b.proxy
+    settings = { ...settings, auth: { ...settings.auth, ...b, proxy: { ...proxy, hasSecret: secret === undefined ? settings.auth.proxy.hasSecret : !!secret } } }
+  } else settings = { ...settings, [section]: section === 'airgap' ? !!b.enabled : { ...(settings[section] as object), ...b } }
   record(`settings.${section}`, section, section === 'airgap' ? (b.enabled ? 'Turned on air-gap mode' : 'Turned off air-gap mode') : 'Changed the settings', () => (settings = before))
   emit('settings', {})
   return settings

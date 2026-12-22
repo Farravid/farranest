@@ -3,6 +3,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"github.com/farravid/farranest/internal/diagrams"
@@ -90,7 +92,8 @@ type Server struct {
 	NewVersion *newversion.Checker
 	Log        *slog.Logger
 
-	hasUsers atomic.Bool
+	hasUsers    atomic.Bool
+	proxyWarned atomic.Int64 // when the last wrong proxy secret was logged (Unix seconds)
 
 	extra     []Route
 	mounted   []Route
@@ -282,7 +285,7 @@ func (s *Server) identify(r *http.Request) *req {
 	if p.Enabled && p.TrustedIP != "" && p.Header != "" {
 		host, _, _ := net.SplitHostPort(r.RemoteAddr)
 		if host == p.TrustedIP {
-			if name := strings.TrimSpace(r.Header.Get(p.Header)); name != "" {
+			if name := strings.TrimSpace(r.Header.Get(p.Header)); name != "" && s.proxySecretOK(r, p) {
 				if u, err := s.Auth.EnsureExternalUser(r.Context(), name, ""); err == nil {
 					c.User, c.CSRF = u, s.Auth.ProxyCSRF(u.Username)
 				}
@@ -290,6 +293,27 @@ func (s *Server) identify(r *http.Request) *req {
 		}
 	}
 	return c
+}
+
+// proxySecretOK checks the secret shared with the proxy, if one is set. A
+// stored secret that no longer opens refuses everyone: it must not turn into
+// "no secret".
+func (s *Server) proxySecretOK(r *http.Request, p settings.Proxy) bool {
+	if p.Secret == "" {
+		return true
+	}
+	want := s.Settings.Reveal(settings.FieldAuthProxySecret, p.Secret)
+	// Hashed so the comparison does not depend on the length either.
+	w, g := sha256.Sum256([]byte(want)), sha256.Sum256([]byte(r.Header.Get(settings.ProxySecretHeader)))
+	if want != "" && subtle.ConstantTimeCompare(w[:], g[:]) == 1 {
+		return true
+	}
+	// Every request of a page fails at once: one line a minute is enough.
+	now := time.Now().Unix()
+	if last := s.proxyWarned.Load(); now-last >= 60 && s.proxyWarned.CompareAndSwap(last, now) {
+		s.Log.Warn("trusted header refused: the request does not carry the proxy secret set in Settings", "header", settings.ProxySecretHeader, "ip", p.TrustedIP)
+	}
+	return false
 }
 
 func mutating(r *http.Request) bool {

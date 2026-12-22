@@ -11,7 +11,7 @@ This page is about backing up Farranest itself. To watch the backups of your hom
 
 A copy is a single SQLite file made with `VACUUM INTO`. SQLite writes it from one consistent snapshot while Farranest keeps running, so it is never half-written. Copying `farranest.db` with `cp` while Farranest runs can give you a file that doesn't open.
 
-The copy includes the settings. Secrets in it (notification tokens, Git and registry tokens, AI keys, the OIDC client secret) stay encrypted with `FARRANEST_SECRET_KEY`, and that key is **not** in the file. Keep the key with the copy, but not in the same place: a restore needs the same key, and refuses to run without it.
+The copy includes the settings. Secrets in it (notification tokens, Git and registry tokens, AI keys, the OIDC client secret, the proxy secret) stay encrypted with `FARRANEST_SECRET_KEY`, and that key is **not** in the file. Keep the key with the copy, but not in the same place: a restore needs the same key, and refuses to run without it.
 
 ## Download a copy
 
