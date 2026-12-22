@@ -2548,7 +2548,7 @@ export const es = {
   'pve.state': 'Última lectura',
   'pve.stateOk': 'Proxmox VE {v} · nodos: {nodes} · VMs y contenedores: {guests}',
   'pve.seeInventory': 'Verlos en Máquinas',
-  'pve.missing': 'Este token no ve todo el clúster (le falta {list}). Se vigila lo que ve y no se olvida nada de lo que no ve. Dale el rol PVEAuditor sobre /, con propagación, y quita cualquier otro permiso que tenga sobre /nodes o /vms.',
+  'pve.missing': 'Este token no ve todo el clúster (le falta {list}). Se vigila lo que ve y no se olvida nada de lo que no ve. Da el rol PVEAuditor sobre /, con propagación, al token y al usuario al que pertenece, y quita cualquier otro permiso que tengan sobre /nodes o /vms.',
   'pve.ambiguous': '{machine} no está enlazada a ninguna VM o contenedor: su nombre encaja con {guests}. Renombra uno para que el nombre señale a uno solo.',
   'pve.lastRead': 'leído {when}',
   'pve.neverRead': 'Todavía no se ha leído.',

@@ -2550,7 +2550,7 @@ export const en: Record<keyof typeof es, string> = {
   'pve.state': 'Last read',
   'pve.stateOk': 'Proxmox VE {v} · nodes: {nodes} · VMs and containers: {guests}',
   'pve.seeInventory': 'See them in Machines',
-  'pve.missing': 'This token cannot see the whole cluster (it lacks {list}). What it sees is checked; nothing out of its sight is forgotten. Give it the PVEAuditor role on /, with propagate, and remove any other permission it has on /nodes or /vms.',
+  'pve.missing': 'This token cannot see the whole cluster (it lacks {list}). What it sees is checked; nothing out of its sight is forgotten. Give the PVEAuditor role on /, with propagate, to the token and to the user it belongs to, and remove any other permission they have on /nodes or /vms.',
   'pve.ambiguous': '{machine} is not linked to any guest: its name fits {guests}. Rename one of them so the name points to a single guest.',
   'pve.lastRead': 'read {when}',
   'pve.neverRead': 'Not read yet.',

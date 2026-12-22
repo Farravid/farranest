@@ -656,12 +656,15 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   NoAccess on one guest or its pool does not show in the token's list of
   privileges (Proxmox leaves out paths without any), so before forgetting a
   guest `hidden` asks `GET /access/permissions?path=/vms/<vmid>`; one the
-  token may not see starts its count again. Forgotten
-  (`object.forgotten`) is the same count and time for every row, watched or
-  not. The pass runs under its own 30 s (`ensureMonitors`), stops at the
-  first error, and deletes a monitor it created but could not record. A
-  monitor and the change in its row are written in one transaction
-  (`Engine.DeleteWith`): halfway, the next pass would take the deletion for a
+  token may not see starts its count again, and one it gets no answer about
+  stays as it is and is asked about again after `forgetAfter` (10 s of asking
+  per pass at most). A node that a guest of the read names counts as seen.
+  Forgotten (`object.forgotten`) is the same count and time for every row,
+  watched or not. The pass runs under its own 30 s (`ensureMonitors`), stops
+  at the first database error, and deletes a monitor it created but could not
+  record. A monitor, its open incidents and the change in its row are written
+  in one transaction (`Engine.DeleteWith`): halfway, the next pass would take
+  the deletion for a
   person's, or leave a monitor without a row. An object under a known ref is
   another one (row and monitor dropped, starts clean) when its `rtime`
   differs, or, without `rtime`, its name differs and either it had been

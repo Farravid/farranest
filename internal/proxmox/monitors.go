@@ -39,6 +39,9 @@ const (
 	// that misses it (a token that sees less for a while) changes nothing.
 	forgetReads = 3
 	forgetAfter = 10 * time.Minute
+	// Asking Proxmox whether the token may see the missing guests takes at
+	// most this long per pass, so the rest of it always has time.
+	askTimeout = 10 * time.Second
 )
 
 // deleteMonitor deletes monitor id (with its history), if there is one, and
@@ -95,8 +98,10 @@ func sameObject(o object, rtime int64, name string, doubt bool) bool {
 // URL or after being forgotten, another name) starts clean. One that is
 // missing is counted, and its monitor deleted after forgetReads reads and
 // forgetAfter, unless the token may not see it; its row stays, so if it comes
-// back it keeps its settings, including a monitor a person deleted. It stops
-// at the first error: the next read starts again from what was written.
+// back it keeps its settings, including a monitor a person deleted. A guest
+// Proxmox does not answer about stays as it is and is asked about again
+// after forgetAfter. It stops at the first error of the database: the next
+// read starts again from what was written.
 func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs map[string]object, views map[int64]uptime.View) error {
 	type seenAs struct {
 		rtime int64
@@ -108,6 +113,8 @@ func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs
 	}
 	for _, g := range inv.Guests {
 		seen[g.Ref] = seenAs{g.rtime, g.Name}
+		// A node some guest still runs on is there, listed or not.
+		seen["node/"+g.Node] = seenAs{0, g.Node}
 	}
 	// A read without nodes, where there were some, is not a cluster without
 	// nodes (Proxmox always lists the node it answers from): nothing is
@@ -135,6 +142,11 @@ func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs
 		refs = append(refs, ref)
 	}
 	sort.Strings(refs)
+	if s.askAgain == nil {
+		s.askAgain = map[string]int64{}
+	}
+	ask, cancel := context.WithTimeout(ctx, askTimeout)
+	defer cancel()
 	for _, ref := range refs {
 		if ref == refAPI {
 			continue
@@ -170,10 +182,16 @@ func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs
 				o.watch, o.monitorID = false, 0
 			}
 			if o.forgotten(now) && !strings.HasPrefix(ref, "node/") {
-				hidden, err := s.hidden(ctx, ref)
-				if err != nil {
-					return err
+				if now < s.askAgain[ref] || ask.Err() != nil {
+					continue
 				}
+				hidden, err := s.hidden(ask, ref)
+				if err != nil {
+					s.Log.Warn("proxmox: cannot tell whether a missing guest was deleted; its monitor stays", "ref", ref, "err", err)
+					s.askAgain[ref] = now + forgetAfter.Milliseconds()
+					continue
+				}
+				delete(s.askAgain, ref)
 				if hidden {
 					// Counted again from zero, so it is asked about every
 					// forgetAfter, not on every read.

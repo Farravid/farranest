@@ -38,7 +38,7 @@ func init() {
 		"Stopped":                                   "Parada",
 		"Proxmox says %s":                           "Proxmox dice %s",
 		"Not in the last read from Proxmox":         "No está en la última lectura de Proxmox",
-		"The token cannot see the whole cluster (it lacks %s): give it the PVEAuditor role on /, with propagate, and remove any other permission it has on /nodes or /vms": "El token no ve todo el clúster (le falta %s): dale el rol PVEAuditor sobre /, con propagación, y quita cualquier otro permiso que tenga sobre /nodes o /vms",
+		"The token cannot see the whole cluster (it lacks %s): give the PVEAuditor role on /, with propagate, to the token and to the user it belongs to, and remove any other permission they have on /nodes or /vms": "El token no ve todo el clúster (le falta %s): da el rol PVEAuditor sobre /, con propagación, al token y al usuario al que pertenece, y quita cualquier otro permiso que tengan sobre /nodes o /vms",
 		"Stopped or offline: %s": "Parada o desconectada: %s",
 		"Running again: %s":      "De nuevo en marcha: %s",
 	})
