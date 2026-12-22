@@ -464,6 +464,24 @@ func TestReusedVMIDDropsTheSavedLink(t *testing.T) {
 	}
 }
 
+// An old machine marked as switched off now and then, with the address of one
+// that is always on, does not hide that the guest stopped.
+func TestAMarkedMachineDoesNotSilenceAnother(t *testing.T) {
+	pve, e, mach := macEnv(t)
+	prod := MachineRef{ID: 7, Name: "docker", MonitorID: mach, Power: "always", MACs: []string{macWeb}}
+	old := MachineRef{ID: 8, Name: "old", Power: "intermittent", PowerSet: true, MACs: []string{macWeb}}
+	stopped := resourcesWith(t, [2]string{`"name":"web","status":"running"`, `"name":"web","status":"stopped"`})
+	poll := e.poller(t, pve, 30*time.Second)
+	for _, ms := range [][]MachineRef{{prod, old}, {old, prod}} {
+		e.svc.Machines = func() []MachineRef { return ms }
+		poll("")
+		web := poll(stopped)["qemu/100"]
+		if o := e.svc.Observe(web.Config); o.Outcome != uptime.OutcomeFail || len(followedLog(t, e)) != 0 {
+			t.Fatalf("%s first: %v (%s), audit %v", ms[0].Name, o.Outcome, o.Message, followedLog(t, e))
+		}
+	}
+}
+
 // A guest nobody chose the power of follows its machine, if the MAC address
 // links them.
 func TestGuestFollowsItsMachinesPower(t *testing.T) {
@@ -577,6 +595,8 @@ func TestFollowedMachine(t *testing.T) {
 		{ID: 2, Power: "intermittent", PowerSet: true, MACs: []string{"a"}},
 		{ID: 3, Power: "intermittent", PowerSet: true, MACs: []string{"a"}},
 		{ID: 4, Power: "always", PowerSet: true, MACs: []string{"b"}},
+		{ID: 5, Power: "intermittent", PowerSet: true, MACs: []string{"d"}},
+		{ID: 6, Power: "always", MACs: []string{"d"}},
 	}
 	for _, c := range []struct {
 		name   string
@@ -588,6 +608,7 @@ func TestFollowedMachine(t *testing.T) {
 		{"a person's word first", Guest{macs: []string{"a"}, macsKnown: true}, 0, 2, true},
 		{"the one it follows already", Guest{macs: []string{"a"}, macsKnown: true}, 3, 3, true},
 		{"always on", Guest{macs: []string{"b"}, macsKnown: true}, 4, 0, false},
+		{"another machine with the address is always on", Guest{macs: []string{"d"}, macsKnown: true}, 5, 0, false},
 		{"address not read", Guest{}, 3, 3, true},
 		{"another address now", Guest{macs: []string{"c"}, macsKnown: true}, 3, 0, false},
 		{"never followed any", Guest{}, 0, 0, false},

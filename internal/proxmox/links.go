@@ -347,13 +347,17 @@ func (s *Service) machines() []MachineRef {
 //
 // marked: a person said the machine is switched off now and then. The agent
 // chooses both the address and its own power, so without a person's word the
-// guest does not follow it.
+// guest does not follow it. Nor does it when a machine with the address is
+// always on: following the other one would hide that this one is down.
 func followed(g Guest, from int64, machines []MachineRef) (m MachineRef, marked bool) {
 	for _, c := range machines {
-		if c.Power != "intermittent" || !slices.ContainsFunc(c.MACs, func(a string) bool {
+		if !slices.ContainsFunc(c.MACs, func(a string) bool {
 			return slices.Contains(g.macs, a) || !g.macsKnown && c.ID == from
 		}) {
 			continue
+		}
+		if c.Power != "intermittent" {
+			return MachineRef{}, false
 		}
 		if m.ID == 0 || c.PowerSet && (!marked || c.ID == from) {
 			m, marked = c, c.PowerSet
