@@ -1258,6 +1258,18 @@ function SignInMethods({ s, publicUrl }: { s: ReturnType<typeof useSettingsSecti
             </div>
           </div>
         )}
+        {a.oidc.enabled && (
+          <Row label={t('access.oidcCreate')} hint={t('access.oidcCreateHint')}>
+            <Switch checked={a.oidc.createAccounts} onChange={(v) => setOidc({ createAccounts: v })} label={t('access.oidcCreate')} />
+          </Row>
+        )}
+        {a.oidc.enabled && a.oidc.createAccounts && (
+          <div className="set-block__body">
+            <div className="callout" data-tone="warn" role="status">
+              <AlertTriangle aria-hidden="true" /> {t('access.oidcCreateOn')}
+            </div>
+          </div>
+        )}
       </Block>
       <Block title={t('access.proxy')} hint={t('access.proxyIntro')} control={<Switch checked={a.proxy.enabled} onChange={(v) => setProxy({ enabled: v })} label={t('access.proxyEnable')} />}>
         {a.proxy.enabled && (

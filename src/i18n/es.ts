@@ -619,6 +619,9 @@ export const es = {
 
   'access.oidcIntro': 'Entra con tu proveedor de identidad (Authentik, Authelia, Keycloak…)',
   'access.oidcEnable': 'Permitir acceso con OIDC',
+  'access.oidcCreate': 'Crear cuentas en el primer inicio de sesión',
+  'access.oidcCreateHint': 'Apagado, solo entra quien ya tiene cuenta aquí. Añade la cuenta en Usuarios con el nombre de usuario de tu proveedor y sin contraseña.',
+  'access.oidcCreateOn': 'Cualquiera a quien tu proveedor deje abrir Farranest recibe aquí una cuenta de lector, y los lectores lo ven todo.',
   'access.issuer': 'Emisor (issuer)',
   'access.proxy': 'Cabecera de un proxy de confianza',
   'access.proxyIntro': 'Si un proxy ya autentica a los usuarios, Farranest puede fiarse de su cabecera. Solo de esa IP: de cualquier otra se ignora.',
@@ -712,6 +715,8 @@ export const es = {
   'login.totpHint': 'Las 6 cifras de tu app de autenticación',
   'login.submit': 'Entrar',
   'login.oidc': 'Entrar con tu proveedor de identidad',
+  'login.oidcFailed': 'No se ha completado el inicio de sesión con tu proveedor de identidad. Prueba otra vez; si sigue fallando, el motivo está en el log de Farranest.',
+  'login.oidcNoAccount': 'Tu proveedor de identidad te ha reconocido, pero no tienes cuenta en Farranest. Pide a un administrador que la añada en Ajustes → Usuarios y acceso, con tu nombre de usuario del proveedor y sin contraseña. Después, vuelve a entrar.',
   'login.bad': 'Usuario o contraseña incorrectos',
   'login.badTotp': 'El código no es válido o ha caducado',
   'login.rateLimited': 'Demasiados intentos. Espera {s} min antes de volver a probar.',

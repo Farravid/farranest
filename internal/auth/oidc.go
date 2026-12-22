@@ -14,6 +14,8 @@ import (
 type OIDCConfig struct {
 	Issuer, ClientID, ClientSecret, RedirectURL string
 	HTTPClient                                  *http.Client
+	// KnownOnly refuses an identity without an account instead of creating one.
+	KnownOnly bool
 }
 
 type oidcPending struct {
@@ -105,5 +107,5 @@ func (m *Manager) OIDCCallback(w http.ResponseWriter, r *http.Request, c OIDCCon
 	if name == "" {
 		name = idt.Subject
 	}
-	return m.EnsureExternalUser(ctx, name, c.Issuer+"|"+idt.Subject)
+	return m.externalUser(ctx, name, c.Issuer+"|"+idt.Subject, !c.KnownOnly)
 }

@@ -349,7 +349,7 @@ let settings: Settings = {
     autoFrom: null,
   },
   auth: {
-    oidc: { enabled: false, issuer: '', clientId: '', hasSecret: false },
+    oidc: { enabled: false, issuer: '', clientId: '', createAccounts: false, hasSecret: false },
     proxy: { enabled: false, header: 'Remote-User', trustedIp: '' },
   },
   docker: { endpoint: 'tcp://socket-proxy:2375' },

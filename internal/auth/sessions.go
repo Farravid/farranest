@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -208,6 +209,7 @@ var (
 	ErrExternalNameTaken  = errors.New("external_name_taken")
 	ErrExternalAccount    = errors.New("external_account")
 	ErrExternalName       = errors.New("external_name_invalid")
+	ErrExternalNoAccount  = errors.New("external_no_account")
 )
 
 type RateLimitError struct{ RetryAfter time.Duration }
@@ -519,6 +521,12 @@ func ValidExternalName(name string) bool {
 
 // EnsureExternalUser finds or provisions (as viewer) a user signed in by OIDC or proxy header.
 func (m *Manager) EnsureExternalUser(ctx context.Context, username, subject string) (*User, error) {
+	return m.externalUser(ctx, username, subject, true)
+}
+
+// externalUser is EnsureExternalUser; without create, a user with no account
+// gets ErrExternalNoAccount.
+func (m *Manager) externalUser(ctx context.Context, username, subject string, create bool) (*User, error) {
 	if subject != "" {
 		var id int64
 		if err := m.DB.QueryRowContext(ctx, `SELECT id FROM users WHERE oidc_subject=?`, subject).Scan(&id); err == nil {
@@ -530,6 +538,9 @@ func (m *Manager) EnsureExternalUser(ctx context.Context, username, subject stri
 	}
 	u, err := m.UserByName(ctx, username)
 	if errors.Is(err, sql.ErrNoRows) {
+		if !create {
+			return nil, fmt.Errorf("%w: %q", ErrExternalNoAccount, username)
+		}
 		// Only new accounts get the actor rule: one made before it keeps
 		// signing in (the start-up log names it).
 		if !ActorSafeName(username) {

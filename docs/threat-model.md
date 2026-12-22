@@ -119,13 +119,17 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   `actorKind` (`user`, `apikey`, `system`).
 - **OIDC** (optional): code flow with PKCE (S256), `state` and `nonce`
   stored in a 10-minute encrypted cookie; the ID token signature is verified.
-  New users join as `viewer`. The username is `preferred_username`, else the
+  An identity without an account is refused (`knownOnly`) unless *Create
+  accounts on first sign-in* is on, which adds it as `viewer`. New installs
+  start with it off; installs that saved their settings before the option
+  existed keep creating accounts, and the page warns while it is on.
+  The username is `preferred_username`, else the
   subject; never the email's local part (with a shared provider anyone has
   `bob@somewhere`). A first sign-in can only take an account without a
   password and without a subject (one an admin prepared for that person);
   whoever controls `preferred_username` in the IdP decides who gets it, and
-  any IdP account that may open the client gets `viewer`: restrict both in the
-  IdP. Allow-lists and person-confirmed linking are not implemented. A name
+  with account creation on any IdP account that may open the client gets
+  `viewer`: restrict both in the IdP. Allow-lists and person-confirmed linking are not implemented. A name
   from the IdP or the trusted header is at most 64 bytes, with no control or
   invisible formatting characters (it lands in the audit log), or the sign-in
   is refused.

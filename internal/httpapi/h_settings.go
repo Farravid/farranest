@@ -38,7 +38,7 @@ func publicSettings(a settings.All) map[string]any {
 			"source": nilIfEmpty(a.AI.Source), "autoFrom": nilIfEmpty(a.AI.AutoFrom),
 		},
 		"auth": map[string]any{
-			"oidc":  map[string]any{"enabled": a.Auth.OIDC.Enabled, "issuer": a.Auth.OIDC.Issuer, "clientId": a.Auth.OIDC.ClientID, "hasSecret": a.Auth.OIDC.Secret != ""},
+			"oidc":  map[string]any{"enabled": a.Auth.OIDC.Enabled, "issuer": a.Auth.OIDC.Issuer, "clientId": a.Auth.OIDC.ClientID, "createAccounts": !a.Auth.OIDC.KnownOnly, "hasSecret": a.Auth.OIDC.Secret != ""},
 			"proxy": map[string]any{"enabled": a.Auth.Proxy.Enabled, "header": a.Auth.Proxy.Header, "trustedIp": a.Auth.Proxy.TrustedIP, "sameHost": proxyOnSameHost(a.Auth.Proxy.TrustedIP), "hasSecret": a.Auth.Proxy.Secret != ""},
 		},
 		"docker":     a.Docker,
@@ -198,10 +198,13 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 		case "auth":
 			var in struct {
 				OIDC *struct {
-					Enabled  bool    `json:"enabled"`
-					Issuer   string  `json:"issuer"`
-					ClientID string  `json:"clientId"`
-					Secret   *string `json:"secret"`
+					Enabled  bool   `json:"enabled"`
+					Issuer   string `json:"issuer"`
+					ClientID string `json:"clientId"`
+					// Absent keeps the saved value: a client from before
+					// the field must not turn it on or off.
+					CreateAccounts *bool   `json:"createAccounts"`
+					Secret         *string `json:"secret"`
 				} `json:"oidc"`
 				Proxy *struct {
 					Enabled   bool    `json:"enabled"`
@@ -221,6 +224,9 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request, c *req) {
 					return err
 				}
 				a.Auth.OIDC.Enabled, a.Auth.OIDC.Issuer, a.Auth.OIDC.ClientID = in.OIDC.Enabled, in.OIDC.Issuer, in.OIDC.ClientID
+				if v := in.OIDC.CreateAccounts; v != nil {
+					a.Auth.OIDC.KnownOnly = !*v
+				}
 				if err := s.sealInto(settings.FieldOIDCSecret, &a.Auth.OIDC.Secret, in.OIDC.Secret); err != nil {
 					return err
 				}
