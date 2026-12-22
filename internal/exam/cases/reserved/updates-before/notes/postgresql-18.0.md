@@ -354,7 +354,7 @@ This also adds column pg_constraint.conenforced.
 
 The restore of a pg_dump, also used by pg_upgrade, will fail if these requirements are not met; schema changes must be made for these upgrade methods to succeed.
 
-- Store column NOT NULL specifications in pg_constraint (Álvaro Herrera, Bernd Helmle) § §
+- Store column NOT NULL specifications in pg_constraint § §
 
 This allows names to be specified for NOT NULL constraint. This also adds NOT NULL constraints to foreign tables and NOT NULL inheritance control to local tables.
 
@@ -366,7 +366,7 @@ The syntax is ALTER TABLE ... ALTER CONSTRAINT ... [NO] INHERIT.
 
 - Allow NOT VALID foreign key constraints on partitioned tables §
 
-- Allow dropping of constraints ONLY on partitioned tables (Álvaro Herrera) §
+- Allow dropping of constraints ONLY on partitioned tables §
 
 This was previously erroneously prohibited.
 
@@ -502,7 +502,7 @@ The new prompt character is %P and the new psql variables are PIPELINE_SYNC_COUN
 
 Adding backslash suffix x enables this.
 
-- Change psql's \conninfo to use tabular format and include more information (Álvaro Herrera, Maiquel Grassi, Hunaid Sohail) §
+- Change psql's \conninfo to use tabular format and include more information §
 
 - Add function's leakproof indicator to psql's \df+, \do+, \dAo+, and \dC+ outputs §
 

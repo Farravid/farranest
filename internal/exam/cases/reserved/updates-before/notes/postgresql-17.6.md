@@ -109,7 +109,7 @@ This error seems to manifest only with not-very-compressible input data, which m
 
 - Avoid a rare scenario where a btree index scan could mark the wrong index entries as dead §
 
-- Avoid re-distributing cache invalidation messages from other transactions during logical replication (vignesh C) §
+- Avoid re-distributing cache invalidation messages from other transactions during logical replication §
 
 Our previous round of minor releases included a bug fix to ensure that replication receiver processes would respond to cross-process cache invalidation messages, preventing them from using stale catalog data while performing replication updates. However, the fix unintentionally made them also redistribute those messages again, leading to an exponential increase in the number of invalidation messages, which would often end in a memory allocation failure. Fix by not redistributing received messages.
 
@@ -153,7 +153,7 @@ This could result in an assertion failure or “cannot fetch toast data without 
 
 - Avoid assertion failure during cross-table constraint updates § §
 
-- Remove faulty assertion that a command tag must have been determined by the end of PortalRunMulti() (Álvaro Herrera) §
+- Remove faulty assertion that a command tag must have been determined by the end of PortalRunMulti() §
 
 This failed in edge cases such as an empty prepared statement.
 
