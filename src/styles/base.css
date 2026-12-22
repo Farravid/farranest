@@ -1525,6 +1525,7 @@ dialog {
   height: auto;
   min-height: 34px;
   padding-block: 6px;
+  white-space: normal;
 }
 .menu [aria-disabled='true'],
 .menu [aria-disabled='true'] svg {

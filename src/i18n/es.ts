@@ -2675,7 +2675,7 @@ export const es = {
   'pve.power.mark': 'Marcar como «Se apaga a ratos»',
   'pve.power.unmark': 'Quitar «Se apaga a ratos»',
   'pve.power.inherited': 'Se apaga a ratos, como la máquina {machine}',
-  'pve.power.agentOnly': 'No sigue a la máquina {machine}: que esa está encendida «A ratos» solo lo dice su agente. Para que la siga, elige «A ratos» en la página de esa máquina, aunque ya salga elegido.',
+  'pve.power.agentOnly': 'No sigue a la máquina {machine}: solo su agente dice que está «A ratos». Para que la siga, elige «A ratos» en la página de esa máquina, aunque ya salga elegido.',
   'pve.power.always': 'Debe estar siempre en marcha',
   'pve.power.setIntermittent': '{name}: se apaga a ratos. Que se pare ya no avisa.',
   'pve.power.setAlways': '{name}: siempre en marcha. Si se para, vuelve a avisar.',
