@@ -330,6 +330,7 @@ let notifications: NotificationSettings = {
   shoutrrr: [{ id: 'tg1', name: 'Telegram', enabled: true, scheme: 'telegram' }],
   quietHours: { enabled: false, from: '22:00', to: '07:00' },
   maintenanceNotices: true,
+  monthlyReport: false,
 }
 
 let settings: Settings = {
@@ -751,6 +752,7 @@ on('PUT', '/settings/notifications', (_m, b) => {
     })),
     quietHours: b.quietHours ?? notifications.quietHours,
     maintenanceNotices: b.maintenanceNotices ?? notifications.maintenanceNotices,
+    monthlyReport: b.monthlyReport ?? notifications.monthlyReport,
   }
   record('settings.notifications', 'notifications', 'Changed the notification settings', () => (notifications = before))
   return notifications
@@ -805,6 +807,11 @@ on('POST', '/settings/notifications/preview', (_m, b) => {
   const body = b.bodyTemplate ? fill(b.bodyTemplate) : vars.Message + (b.channel === 'shoutrrr' ? `\n${link}` : '')
   return { title: b.titleTemplate ? fill(b.titleTemplate) : vars.Title, body }
 })
+on('GET', '/settings/notifications/report', () => ({
+  title: 'Monthly report, November 2026: 99.94 %',
+  body: 'Average availability: 99.94 % (monitors: 32)\nNextcloud: 98.61 %\nImmich: 99.72 %\nWithout failures: 30\n\nOutages: 2, 36 min in total\nNextcloud: 25 min on day 19, 14:05\nImmich: 11 min on day 7, 03:40\n\nBackups today: 7 of 8 fine\nDocuments (atlas): not working, last good copy 2026-11-29',
+  reaches: notifications.ntfy.enabled || notifications.webhook.enabled || notifications.shoutrrr.some((c) => c.enabled),
+}))
 on('POST', '/settings/notifications/test', (_m, b) => {
   if (b.channel === 'webhook' && !notifications.webhook.url) fail(400, 'not_configured', 'The webhook URL is missing')
   return {}

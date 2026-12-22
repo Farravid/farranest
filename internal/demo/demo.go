@@ -287,6 +287,7 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 		{"Home Assistant", "down", "dependency", "down", "No route to the machine", 6*24*time.Hour + 2*time.Hour, 12 * time.Minute, false, false},
 		{"Proxmox VE", "down", "check", "down", "No response within 10 s", 6*24*time.Hour + 2*time.Hour + time.Minute, 11 * time.Minute, false, true},
 		{"Immich", "degraded", "check", "degraded", "Answers 503 (Service Unavailable): the service is up, but limited", 26 * time.Hour, 8 * time.Minute, false, true},
+		{"Immich", "down", "check", "down", "No response within 10 s", demoOldOutage, 50 * time.Minute, false, true},
 		{"qBittorrent", "down", "flapping", "flapping", msgRefused, 11 * 24 * time.Hour, 34 * time.Minute, false, true},
 	}
 	for _, in := range incidents {
@@ -357,6 +358,10 @@ var demoDiscovered = []struct {
 	{"Cockpit", "http://farranest.home.arpa:9090", "", "cockpit", "systemd", "cockpit.service", "", `["9090/tcp"]`, "tcp://host.docker.internal:9090", "cockpit.service", "", false},
 }
 
+// demoOldOutage is how long ago Immich failed for 50 minutes: far enough to
+// give last month's report an outage on almost any day.
+const demoOldOutage = 30*24*time.Hour + 2*time.Hour
+
 // seedHistory writes 24 h of minute heartbeats, 30 days of 15 min rollups and
 // 90 days of hourly rollups that tell the same story as the incidents.
 func seedHistory(ctx context.Context, hb, ru *sql.Stmt, id int64, p profile, typ string, now time.Time, rng *rand.Rand) error {
@@ -379,6 +384,8 @@ func seedHistory(ctx context.Context, hb, ru *sql.Stmt, id int64, p profile, typ
 		case p.name == "Nextcloud" && ago > 2*24*time.Hour+4*time.Hour+35*time.Minute && ago < 2*24*time.Hour+5*time.Hour:
 			return "down"
 		case (p.name == "Proxmox VE" || p.name == "Home Assistant") && ago > 6*24*time.Hour+110*time.Minute && ago < 6*24*time.Hour+2*time.Hour:
+			return "down"
+		case p.name == "Immich" && ago > demoOldOutage-50*time.Minute && ago < demoOldOutage:
 			return "down"
 		case p.name == "Immich" && ago > 26*time.Hour-8*time.Minute && ago < 26*time.Hour:
 			return "degraded"

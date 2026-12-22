@@ -238,6 +238,40 @@ func queryIncidents(ctx context.Context, db *sql.DB, monitorID, machineID, id in
 	return out, rows.Err()
 }
 
+// Outage is an incident in which a monitor was down.
+type Outage struct {
+	MonitorID int64
+	Start     time.Time
+	End       *time.Time // nil: still open
+}
+
+// OutagesBetween returns the outages that overlap [from, to), oldest first.
+// One caused by another monitor's outage is left out: that one is in the list.
+func OutagesBetween(ctx context.Context, db *sql.DB, from, to time.Time) ([]Outage, error) {
+	rows, err := db.QueryContext(ctx, `SELECT monitor_id,started_at,ended_at FROM incidents
+		WHERE status='down' AND suppressed_by IS NULL AND started_at<? AND (ended_at IS NULL OR ended_at>?) ORDER BY started_at`, to.UnixMilli(), from.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Outage
+	for rows.Next() {
+		var o Outage
+		var start int64
+		var end sql.NullInt64
+		if err := rows.Scan(&o.MonitorID, &start, &end); err != nil {
+			return nil, err
+		}
+		o.Start = time.UnixMilli(start)
+		if end.Valid {
+			t := time.UnixMilli(end.Int64)
+			o.End = &t
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
 // Compact aggregates raw heartbeats into 15 min and 1 h buckets and applies
 // retention: raw 48 h, 15 min 30 days, 1 h 1 year. Idempotent.
 func Compact(ctx context.Context, db *sql.DB, now time.Time) error {

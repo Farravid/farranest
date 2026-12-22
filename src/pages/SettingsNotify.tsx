@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api/client'
 import type { NotifyRoute, Severity } from '../api/types'
 import { Field } from '../components/ui'
+import { useQuery } from '../api/store'
 import { useI18n } from '../i18n'
 
 // Pieces of Settings › Notifications shared by every channel: what it receives and how its messages read.
@@ -15,6 +16,32 @@ export function SeveritySelect({ id, value, onChange, describedBy }: { id?: stri
       <option value="warning">{t('notif.sevWarning')}</option>
       <option value="critical">{t('notif.sevCritical')}</option>
     </select>
+  )
+}
+
+/** The monthly report as it would go out now, with the saved settings. */
+export function ReportPreview() {
+  const { t } = useI18n()
+  const q = useQuery<{ title: string; body: string; reaches: boolean }>('/settings/notifications/report')
+  return (
+    <div className="set-block__body">
+      {q.data && !q.data.reaches && (
+        <p className="callout" data-tone="warn">
+          {t('notif.reportNobody')}
+        </p>
+      )}
+      <figure className="msg-preview" aria-live="polite">
+        <figcaption>{t('notif.reportCaption')}</figcaption>
+        {q.data ? (
+          <>
+            <strong>{q.data.title}</strong>
+            <p>{q.data.body}</p>
+          </>
+        ) : (
+          <p className="muted">{q.error ? (q.error instanceof ApiError ? q.error.message : String(q.error)) : '…'}</p>
+        )}
+      </figure>
+    </div>
   )
 }
 

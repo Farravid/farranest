@@ -289,6 +289,7 @@ export interface NotificationSettings {
   heartbeat: { enabled: boolean; url: string; interval: number }
   quietHours: { enabled: boolean; from: string; to: string }
   maintenanceNotices: boolean
+  monthlyReport: boolean
   // url is only sent when the person types it; the server never returns it.
   shoutrrr: ({ id: string; name: string; enabled: boolean; scheme?: string; url?: string } & NotifyRoute)[]
   /** What the configuration file decides: read only here. */
