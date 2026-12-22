@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/farravid/farranest/internal/catalog"
@@ -124,37 +125,28 @@ func commentStart(l string) int {
 	return -1
 }
 
-type cfScope struct {
-	upstream  string
-	protected bool
-	login     string // who forward_auth asks, if known
+// isAuth: directives that stop a visitor who has not signed in.
+func isAuth(d string) bool {
+	return d == "forward_auth" || d == "basic_auth" || d == "basicauth"
 }
 
-// protect marks the scope behind a forward_auth that asks login.
-func (sc *cfScope) protect(login string) {
-	sc.protected = true
-	if sc.login == "" {
-		sc.login = login
+// splitMatcher separates a directive's matcher ("/admin*", "@name", "*"), if
+// it has one, from its arguments.
+func splitMatcher(toks []string) (matcher string, args []string) {
+	if len(toks) > 1 && (toks[1] == "*" || strings.HasPrefix(toks[1], "/") || strings.HasPrefix(toks[1], "@")) {
+		return toks[1], toks[2:]
 	}
-}
-
-// forwardAuth finds the first forward_auth in nodes and who it asks.
-func forwardAuth(nodes []*cfNode) (login string, found bool) {
-	for _, n := range nodes {
-		if len(n.tokens) > 0 && n.tokens[0] == "forward_auth" {
-			return caddyLogin(n), true
-		}
-		if login, found = forwardAuth(n.children); found {
-			return login, true
-		}
-	}
-	return "", false
+	return "", toks[1:]
 }
 
 // caddyLogin names the service a forward_auth directive asks, from its
 // upstream (on its line or in `to`) and its uri.
 func caddyLogin(n *cfNode) string {
-	target := strings.Join(n.tokens[1:], " ")
+	if n.tokens[0] != "forward_auth" {
+		return ""
+	}
+	_, args := splitMatcher(n.tokens)
+	target := strings.Join(args, " ")
 	for _, c := range n.children {
 		if len(c.tokens) > 1 && (c.tokens[0] == "uri" || c.tokens[0] == "to") {
 			target += " " + strings.Join(c.tokens[1:], " ")
@@ -173,107 +165,312 @@ func firstUpstream(toks []string) string {
 	return ""
 }
 
-// ParseCaddyfile lists the hosts a Caddyfile serves, with their upstream and
-// whether forward_auth guards them. Global options, snippets and imports of
-// other files are skipped; imports of local snippets are followed for forward_auth.
-func ParseCaddyfile(src string) []Route {
-	top := parseCaddyTree(src)
-	authSnippets := map[string]string{} // snippet with forward_auth -> who it asks
-	for _, n := range top {
-		if len(n.tokens) == 1 && strings.HasPrefix(n.tokens[0], "(") {
-			if login, ok := forwardAuth(n.children); ok {
-				authSnippets[strings.Trim(n.tokens[0], "()")] = login
+// cfSnippets are the reusable blocks, "(name)" and "&(name)", by name.
+type cfSnippets map[string][]*cfNode
+
+func snippetName(toks []string) (string, bool) {
+	if len(toks) != 1 || !strings.HasPrefix(strings.TrimPrefix(toks[0], "&"), "(") {
+		return "", false
+	}
+	return strings.Trim(toks[0], "&()"), true
+}
+
+// expand writes the snippets in place of their imports. The import of a file
+// stays as it is: only the mounted Caddyfile is read.
+func (s cfSnippets) expand(nodes []*cfNode, args []string, depth int) []*cfNode {
+	var pairs []string
+	for i, a := range args {
+		pairs = append(pairs, fmt.Sprintf("{args[%d]}", i), a, fmt.Sprintf("{args.%d}", i), a)
+	}
+	rep := strings.NewReplacer(pairs...)
+	var out []*cfNode
+	for _, n := range nodes {
+		toks := make([]string, len(n.tokens))
+		for i, t := range n.tokens {
+			toks[i] = rep.Replace(t)
+		}
+		if len(toks) > 1 && (toks[0] == "import" || toks[0] == "invoke") && depth < 8 {
+			if body, ok := s[strings.Trim(toks[1], "&()")]; ok {
+				out = append(out, s.expand(body, toks[2:], depth+1)...)
+				continue
+			}
+		}
+		c := *n
+		c.tokens = toks
+		c.children = s.expand(n.children, args, depth)
+		out = append(out, &c)
+	}
+	return out
+}
+
+// cfSite reads what one site block does with the front page of a host.
+type cfSite struct {
+	matchers map[string][]*cfNode // "@name" -> its conditions
+}
+
+// collect gathers the named matchers, and the hosts that some block serves
+// through one, in order.
+func (s *cfSite) collect(nodes []*cfNode) (hosts []string) {
+	var blocks []string
+	var walk func([]*cfNode)
+	walk = func(nodes []*cfNode) {
+		for _, n := range nodes {
+			if len(n.tokens) == 0 {
+				continue
+			}
+			if d := n.tokens[0]; strings.HasPrefix(d, "@") {
+				if len(n.tokens) > 1 {
+					s.matchers[d] = append(s.matchers[d], &cfNode{tokens: n.tokens[1:], children: n.children})
+				} else {
+					s.matchers[d] = append(s.matchers[d], n.children...)
+				}
+				continue
+			}
+			if m, _ := splitMatcher(n.tokens); isBlock(n.tokens[0]) && strings.HasPrefix(m, "@") {
+				blocks = append(blocks, m)
+			}
+			walk(n.children)
+		}
+	}
+	walk(nodes)
+	for _, m := range blocks {
+		for _, c := range s.matchers[m] {
+			if len(c.tokens) > 1 && c.tokens[0] == "host" {
+				hosts = append(hosts, c.tokens[1:]...)
 			}
 		}
 	}
-	var out []Route
-	seen := map[string]bool{}
-	add := func(host, scheme string, sc cfScope) {
-		if host == "" || strings.Contains(host, "*") || seen[host] {
-			return
+	return hosts
+}
+
+func isBlock(d string) bool { return d == "handle" || d == "handle_path" || d == "route" }
+
+// front: whether a matcher lets the front page of host through.
+func (s *cfSite) front(matcher, host string) tri {
+	switch {
+	case matcher == "":
+		return yes
+	case strings.HasPrefix(matcher, "@"):
+		conds, ok := s.matchers[matcher]
+		if !ok {
+			return maybe
 		}
-		seen[host] = true
-		out = append(out, Route{Host: host, Scheme: scheme, Upstream: sc.upstream, Protected: sc.protected, Login: sc.login})
+		return allConds(conds, host)
 	}
-	for _, n := range top {
-		if len(n.tokens) == 0 || strings.HasPrefix(n.tokens[0], "(") || n.tokens[0] == "import" || n.tokens[0] == "&(" {
-			continue // global options, snippet or file import
+	return anyPath([]string{matcher})
+}
+
+// allConds: every kind of condition has to hold; lines of the same kind add up.
+func allConds(conds []*cfNode, host string) tri {
+	var paths, hosts []string
+	out := yes
+	for _, c := range conds {
+		if len(c.tokens) == 0 {
+			continue
 		}
-		// Site addresses: "a.com, b.com" or "a.com b.com".
-		var addrs []string
-		for _, t := range n.tokens {
-			for _, a := range strings.Split(t, ",") {
-				if a = strings.TrimSpace(a); a != "" {
-					addrs = append(addrs, a)
-				}
+		switch args := c.tokens[1:]; c.tokens[0] {
+		case "host":
+			hosts = append(hosts, args...)
+		case "path":
+			paths = append(paths, args...)
+		case "not":
+			inner := c.children
+			if len(args) > 0 {
+				inner = []*cfNode{{tokens: args}}
 			}
+			out = min(out, yes-allConds(inner, host))
+		default:
+			out = min(out, maybe) // an address, a header, an expression…
 		}
-		matchers := map[string][]string{}
-		root := cfScope{}
-		scopes := map[string]*cfScope{}
-		var order []string // of scopes: the first one with a host decides
-		var walk func(nodes []*cfNode, sc *cfScope)
-		walk = func(nodes []*cfNode, sc *cfScope) {
-			for _, c := range nodes {
-				if len(c.tokens) == 0 {
-					continue
-				}
-				switch d := c.tokens[0]; {
-				case d == "forward_auth":
-					sc.protect(caddyLogin(c))
-				case d == "import" && len(c.tokens) > 1:
-					if login, ok := authSnippets[c.tokens[1]]; ok {
-						sc.protect(login)
-					}
-				case d == "reverse_proxy":
-					if sc.upstream == "" {
-						sc.upstream = firstUpstream(c.tokens)
-					}
-				case strings.HasPrefix(d, "@"):
-					name := d[1:]
-					if len(c.tokens) > 2 && c.tokens[1] == "host" {
-						matchers[name] = append(matchers[name], c.tokens[2:]...)
-					}
-					for _, m := range c.children {
-						if len(m.tokens) > 1 && m.tokens[0] == "host" {
-							matchers[name] = append(matchers[name], m.tokens[1:]...)
-						}
-					}
-				case (d == "handle" || d == "route" || d == "handle_path") && len(c.tokens) > 1 && strings.HasPrefix(c.tokens[1], "@"):
-					name := c.tokens[1][1:]
-					s := scopes[name]
-					if s == nil {
-						s = &cfScope{}
-						scopes[name] = s
-						order = append(order, name)
-					}
-					walk(c.children, s)
-				default:
-					walk(c.children, sc)
-				}
+	}
+	if len(paths) > 0 {
+		out = min(out, anyPath(paths))
+	}
+	if len(hosts) > 0 {
+		hit := no
+		for _, h := range hosts {
+			_, parent, _ := strings.Cut(host, ".")
+			if strings.EqualFold(h, host) || h == "*."+parent {
+				hit = yes
+			} else if strings.Contains(h, "{") {
+				hit = max(hit, maybe)
 			}
 		}
-		walk(n.children, &root)
-		for _, a := range addrs {
-			host, scheme := splitCaddyAddress(a)
-			if len(scopes) == 0 || root.upstream != "" {
-				add(host, scheme, root)
-			}
-		}
-		for _, name := range order {
-			scheme := "https"
-			if len(addrs) > 0 {
-				_, scheme = splitCaddyAddress(addrs[0])
-			}
-			for _, h := range matchers[name] {
-				s := *scopes[name]
-				s.protected = s.protected || root.protected
-				s.login = cmp.Or(s.login, root.login)
-				add(h, scheme, s)
-			}
+		out = min(out, hit)
+	}
+	return out
+}
+
+func anyPath(patterns []string) tri {
+	out := no
+	for _, p := range patterns {
+		switch {
+		case p == "*" || p == "/" || p == "/*":
+			return yes
+		case strings.Contains(p, "{"):
+			out = maybe
 		}
 	}
 	return out
+}
+
+// cfFront is what happens to a visitor who opens the front page of a host.
+type cfFront struct {
+	upstream  string // who serves it, "" if it is not a reverse proxy
+	elsewhere string // first upstream of other paths
+	served    bool   // something answers: a proxy, files, a redirect
+	protected bool
+	login     string
+}
+
+// caddyRank puts directives in the order Caddy runs them, which is not the one
+// they are written in. Matched blocks go before the ones that take the rest.
+// https://caddyserver.com/docs/caddyfile/directives#directive-order
+func caddyRank(n *cfNode) int {
+	m, _ := splitMatcher(n.tokens)
+	rank := map[string]int{"redir": 0, "basic_auth": 1, "basicauth": 1, "forward_auth": 1, "handle": 2, "handle_path": 2, "route": 4}
+	r, ok := rank[n.tokens[0]]
+	switch {
+	case !ok:
+		return 6
+	case r >= 2 && m == "":
+		return r + 1
+	}
+	return r
+}
+
+// serve follows the front page of host through nodes. asWritten: inside a
+// route, directives run in the order they are written in.
+func (s *cfSite) serve(nodes []*cfNode, host string, asWritten bool) cfFront {
+	nodes = slices.DeleteFunc(slices.Clone(nodes), func(n *cfNode) bool { return len(n.tokens) == 0 })
+	if !asWritten {
+		slices.SortStableFunc(nodes, func(a, b *cfNode) int { return caddyRank(a) - caddyRank(b) })
+	}
+	var out cfFront
+	handled := false // of several handles, only the first that matches runs
+	open := false    // some visitors may take another way in, without signing in
+	for _, n := range nodes {
+		d := n.tokens[0]
+		m, _ := splitMatcher(n.tokens)
+		hit := s.front(m, host)
+		switch {
+		case isAuth(d):
+			if hit == yes && !out.served {
+				out.protected = true
+				out.login = cmp.Or(out.login, caddyLogin(n))
+			}
+		case isBlock(d):
+			b := s.serve(n.children, host, d == "route")
+			out.elsewhere = cmp.Or(out.elsewhere, b.upstream, b.elsewhere)
+			exclusive := d != "route"
+			if out.served || hit == no || exclusive && handled {
+				continue
+			}
+			if hit == maybe {
+				open = open || !b.protected
+				continue
+			}
+			handled = handled || exclusive
+			out.served, out.upstream = b.served, b.upstream
+			out.protected = out.protected || b.protected && !open
+			out.login = cmp.Or(out.login, b.login)
+		case d == "reverse_proxy":
+			up := firstUpstream(n.tokens)
+			out.elsewhere = cmp.Or(out.elsewhere, up)
+			if hit == yes && !out.served {
+				out.served, out.upstream = true, up
+			}
+		case d == "redir" || d == "respond" || d == "file_server" || d == "php_fastcgi" || d == "abort" || d == "error":
+			// A redirect of the front page runs before the sign-in, but where
+			// it sends the visitor is not known to be behind one or not.
+			if d == "redir" && !asWritten {
+				continue
+			}
+			out.served = out.served || hit == yes
+		}
+	}
+	if !out.protected {
+		out.login = ""
+	}
+	return out
+}
+
+// caddySites turns one site block into routes, for the best one per host to
+// be picked. body has its snippets expanded.
+func caddySites(addrs []string, body []*cfNode, container string) []hostRoute {
+	s := &cfSite{matchers: map[string][]*cfNode{}}
+	named := s.collect(body)
+	var out []hostRoute
+	add := func(host, scheme string, wholeSite, always bool) {
+		if host == "" || strings.Contains(host, "*") {
+			return
+		}
+		name := host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			name = h
+		}
+		name = strings.Trim(name, "[]")
+		f := s.serve(body, name, false)
+		rt := Route{Host: host, Scheme: scheme, Upstream: cmp.Or(f.upstream, f.elsewhere), Container: container}
+		if !always && rt.Upstream == "" {
+			return
+		}
+		if wholeSite {
+			rt.Protected, rt.Login = f.protected, f.login
+		}
+		rank := 0
+		if rt.Upstream != "" {
+			rank += 2
+		}
+		if wholeSite && f.upstream != "" {
+			rank += 4
+		}
+		if scheme == "https" {
+			rank++
+		}
+		out = append(out, hostRoute{Route: rt, front: yes, rank: rank})
+	}
+	for _, a := range addrs {
+		host, scheme := splitCaddyAddress(a)
+		_, path, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a, "http://"), "https://"), "/")
+		add(host, scheme, path == "" || path == "*", len(named) == 0)
+	}
+	scheme := "https"
+	if len(addrs) > 0 {
+		_, scheme = splitCaddyAddress(addrs[0])
+	}
+	for _, h := range named {
+		if !slices.ContainsFunc(out, func(r hostRoute) bool { return r.Host == h }) {
+			add(h, scheme, true, true)
+		}
+	}
+	return out
+}
+
+// ParseCaddyfile lists the hosts a Caddyfile serves, with their upstream and
+// whether a sign-in guards their front page. Global options and imports of
+// other files are skipped; imports of local snippets are followed.
+func ParseCaddyfile(src string) []Route {
+	top := parseCaddyTree(src)
+	snippets := cfSnippets{}
+	for _, n := range top {
+		if name, ok := snippetName(n.tokens); ok {
+			snippets[name] = n.children
+		}
+	}
+	var out []hostRoute
+	for _, n := range top {
+		if _, ok := snippetName(n.tokens); ok || len(n.tokens) == 0 || n.tokens[0] == "import" {
+			continue // global options, snippet or file import
+		}
+		out = append(out, caddySites(caddyAddresses(strings.Join(n.tokens, " ")), snippets.expand(n.children, nil, 0), "")...)
+	}
+	return pickRoutes(out)
+}
+
+// caddyAddresses splits "a.com, b.com" or "a.com b.com".
+func caddyAddresses(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
 func splitCaddyAddress(a string) (host, scheme string) {
@@ -290,6 +487,9 @@ func splitCaddyAddress(a string) (host, scheme string) {
 	if h, p, err := net.SplitHostPort(a); err == nil {
 		if p == "80" {
 			scheme = "http"
+		}
+		if strings.Contains(h, ":") {
+			h = "[" + h + "]"
 		}
 		if p != "80" && p != "443" && h != "" {
 			return h + ":" + p, scheme

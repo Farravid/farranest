@@ -12,7 +12,7 @@ func init() {
 		deps: containersFixture(CaddyLabels),
 		want: []Route{
 			{Host: "a.example.com", Scheme: "https", Upstream: "multi", Container: "multi"},
-			{Host: "app.example.com", Scheme: "https", Upstream: "192.0.2.5:8080", Container: "snip"},
+			{Host: "app.example.com", Scheme: "https", Upstream: "192.0.2.5:8080", Protected: true, Login: "Authelia", Container: "snip"},
 			{Host: "b.example.com", Scheme: "https", Upstream: "multi", Container: "multi"},
 			{Host: "grafana.example.com", Scheme: "https", Upstream: "grafana:3000", Protected: true, Login: "Authelia", Container: "grafana"},
 			{Host: "metrics.example.com", Scheme: "https", Upstream: "https://grafana:9443", Container: "grafana"},

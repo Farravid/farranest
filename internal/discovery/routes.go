@@ -1,14 +1,18 @@
 package discovery
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/farravid/farranest/internal/catalog"
 	"github.com/farravid/farranest/internal/proxy"
+	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/store"
 )
 
@@ -54,7 +58,7 @@ func (p *proxyProvider) Discover(ctx context.Context) ([]Candidate, error) {
 	for _, s := range routes {
 		p.last = append(p.last, ProxyRoute{Route: s, Kind: p.kind})
 		label := s.Host
-		if i := strings.IndexAny(label, ".:"); i > 0 {
+		if i := strings.IndexAny(label, ".:"); i > 0 && label[0] != '[' {
 			label = label[:i]
 		}
 		icon, group := proxyIcon(label, s.Host)
@@ -107,29 +111,63 @@ func (r *Runner) SetRoutes(kind proxy.Kind, routes []ProxyRoute) {
 	if r.routes == nil {
 		r.routes = map[proxy.Kind][]ProxyRoute{}
 	}
-	r.routes[kind] = routes
+	if r.readAt == nil {
+		r.readAt = map[proxy.Kind]time.Time{}
+	}
+	r.routes[kind], r.readAt[kind] = routes, time.Now()
 }
 
-// SetHub keeps the SourceRef of the hub's own container (the scan, and the demo).
-func (r *Runner) SetHub(ref string) {
+func (r *Runner) dropRoutes(kind proxy.Kind) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.hub = ref
+	delete(r.routes, kind)
+	delete(r.readAt, kind)
 }
 
-// HubRef is the SourceRef of the container this hub runs in, "" outside
-// Docker or while Docker has never been read.
-func (r *Runner) HubRef() string {
+// keepRoutes is how long the last routes of a proxy that cannot be read
+// count. Longer, they would say what the proxy no longer does.
+const keepRoutes = 24 * time.Hour
+
+// dropOld forgets the routes of proxies that have not been read for
+// keepRoutes, and at once those from labels when Docker is off: nobody will
+// read them again. scan is when this scan began.
+func (r *Runner) dropOld(scan time.Time, d settings.Discovery) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for k := range r.routes {
+		labels := k == proxy.CaddyLabels || k == proxy.TraefikLabels
+		if at := r.readAt[k]; scan.Sub(at) > keepRoutes || labels && !d.Docker.Enabled && at.Before(scan) {
+			delete(r.routes, k)
+			delete(r.readAt, k)
+		}
+	}
+}
+
+// SetHub keeps the hub's own container (the scan, and the demo).
+func (r *Runner) SetHub(h HubContainer) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.hub = h
+}
+
+// HubContainer is the container this hub runs in, zero outside Docker or
+// while Docker has never been read.
+func (r *Runner) HubContainer() HubContainer {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.hub
 }
 
+// HubRef is the SourceRef of the container this hub runs in, "" outside
+// Docker or while Docker has never been read.
+func (r *Runner) HubRef() string { return r.HubContainer().Ref }
+
 // lastRead is what the scans knew, kept in kv: a hub that starts while the
 // proxy or Docker does not answer still has it.
 type lastRead struct {
 	Routes map[proxy.Kind][]ProxyRoute `json:"routes"`
-	Hub    string                      `json:"hub"`
+	ReadAt map[proxy.Kind]time.Time    `json:"readAt"`
+	Hub    HubContainer                `json:"hub"`
 }
 
 const lastReadKey = "discovery.last"
@@ -142,13 +180,13 @@ func (r *Runner) Restore(ctx context.Context) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.routes, r.hub = l.Routes, l.Hub
+	r.routes, r.readAt, r.hub = l.Routes, l.ReadAt, l.Hub
 	return nil
 }
 
 func (r *Runner) save(ctx context.Context) {
 	r.mu.Lock()
-	l := lastRead{Routes: make(map[proxy.Kind][]ProxyRoute, len(r.routes)), Hub: r.hub}
+	l := lastRead{Routes: make(map[proxy.Kind][]ProxyRoute, len(r.routes)), ReadAt: maps.Clone(r.readAt), Hub: r.hub}
 	for k, v := range r.routes {
 		l.Routes[k] = v
 	}
@@ -171,8 +209,8 @@ type Login struct {
 func (r *Runner) Logins() func(link string) *Login {
 	byHost := map[string]*Login{}
 	for _, rt := range r.Routes() {
-		if rt.Protected {
-			byHost[strings.ToLower(rt.Host)] = &Login{Provider: rt.Login}
+		if host := LinkHost(cmp.Or(rt.Scheme, "https") + "://" + rt.Host); rt.Protected && host != "" {
+			byHost[host] = &Login{Provider: rt.Login}
 		}
 	}
 	return func(link string) *Login {
@@ -191,7 +229,10 @@ func LinkHost(link string) string {
 		return ""
 	}
 	host, port := strings.ToLower(u.Hostname()), u.Port()
-	if port == "" || port == "80" && u.Scheme == "http" || port == "443" && u.Scheme == "https" {
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if host == "" || port == "" || port == "80" && u.Scheme == "http" || port == "443" && u.Scheme == "https" {
 		return host
 	}
 	return host + ":" + port

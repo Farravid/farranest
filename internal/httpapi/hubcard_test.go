@@ -8,20 +8,25 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
+	"github.com/farravid/farranest/internal/updates"
 )
 
 // hubServer is a new install that runs nothing but Farranest and its socket
 // proxy. pass is one discovery pass.
-func hubServer(t *testing.T) (c *client, pass func()) {
+func hubServer(t *testing.T, mod ...func(hub map[string]any)) (c *client, pass func()) {
 	t.Helper()
 	dsrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctr := func(id, service, image string, port int) map[string]any {
@@ -29,8 +34,12 @@ func hubServer(t *testing.T) (c *client, pass func()) {
 				"Labels": map[string]string{"com.docker.compose.project": "farranest", "com.docker.compose.service": service, "farranest.self": "true"},
 				"Ports":  []map[string]any{{"IP": "0.0.0.0", "PrivatePort": port, "PublicPort": port, "Type": "tcp"}}}
 		}
+		hub := ctr("aaaaaaaaaaaaaaaa", "hub", "ghcr.io/farravid/farranest:1.0.0", 8080)
+		for _, m := range mod {
+			m(hub)
+		}
 		json.NewEncoder(w).Encode([]map[string]any{
-			ctr("aaaaaaaaaaaaaaaa", "hub", "ghcr.io/farravid/farranest:1.0.0", 8080),
+			hub,
 			ctr("bbbbbbbbbbbbbbbb", "socket-proxy", "tecnativa/docker-socket-proxy", 2375),
 		})
 	}))
@@ -65,6 +74,29 @@ func setPublicURL(c *client, u string) {
 		a.General.PublicURL = u
 		return nil
 	})
+}
+
+// setCaddyfile gives the hub a Caddyfile to read.
+func setCaddyfile(t *testing.T, c *client, text string) {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "Caddyfile")
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.srv.Settings.Update(context.Background(), func(a *settings.All) error {
+		a.Discovery.Proxies = []settings.ProxyConf{{Kind: string(proxy.Caddyfile), Enabled: true, Endpoint: file}}
+		return nil
+	})
+}
+
+// urls lists the links on Overview, in order.
+func urls(c *client) string {
+	var out []string
+	for _, s := range services(c, "") {
+		out = append(out, s["url"].(string))
+	}
+	slices.Sort(out)
+	return strings.Join(out, " ")
 }
 
 func services(c *client, query string) []map[string]any {
@@ -121,12 +153,7 @@ func TestHubCardStaysAway(t *testing.T) {
 			if res, body := c.do(method, path, nil, true); res.StatusCode >= 300 {
 				t.Fatal(res.StatusCode, body)
 			}
-			caddyfile := filepath.Join(t.TempDir(), "Caddyfile")
-			os.WriteFile(caddyfile, []byte("farranest.example.com {\n\treverse_proxy farranest:8080\n}\n"), 0o644)
-			c.srv.Settings.Update(context.Background(), func(a *settings.All) error {
-				a.Discovery.Proxies = []settings.ProxyConf{{Kind: string(proxy.Caddyfile), Enabled: true, Endpoint: caddyfile}}
-				return nil
-			})
+			setCaddyfile(t, c, "farranest.example.com {\n\treverse_proxy farranest:8080\n}\n")
 			pass()
 			pass()
 			if svcs := services(c, ""); len(svcs) != 0 {
@@ -176,5 +203,152 @@ func TestServiceLoginFollowsLink(t *testing.T) {
 		if s["login"] != nil {
 			t.Errorf("login taken off: %v", s)
 		}
+	}
+}
+
+// The public address changes: the card follows, unless a person chose its link.
+func TestHubCardFollowsPublicURL(t *testing.T) {
+	c, pass := hubServer(t)
+	for _, u := range []string{"https://one.example.com", "https://two.example.com"} {
+		setPublicURL(c, u)
+		pass()
+		if got := urls(c); got != u {
+			t.Fatalf("public address %s: %s", u, got)
+		}
+	}
+	setCaddyfile(t, c, "two.example.com, three.example.com {\n\treverse_proxy 127.0.0.1:8080\n}\n")
+	setPublicURL(c, "https://three.example.com")
+	pass()
+	pass()
+	if got := urls(c); got != "https://three.example.com" {
+		t.Fatalf("behind the proxy: %s", got)
+	}
+	if res, body := c.do("PATCH", "/api/v1/services/"+serviceID(services(c, "")[0]), map[string]any{"url": "https://mine.example.com"}, true); res.StatusCode >= 300 {
+		t.Fatal(res.StatusCode, body)
+	}
+	setPublicURL(c, "https://two.example.com")
+	pass()
+	if got := urls(c); got != "https://mine.example.com" {
+		t.Fatalf("a person chose the link: %s", got)
+	}
+}
+
+// Another app on the same host name and another port is not Farranest.
+func TestHubCardLeavesTheSameHostName(t *testing.T) {
+	c, pass := hubServer(t)
+	setPublicURL(c, "http://server.example.com:8080")
+	setCaddyfile(t, c, "server.example.com {\n\treverse_proxy 192.0.2.40:5000\n}\n")
+	pass()
+	pass()
+	if got := urls(c); got != "http://server.example.com:8080 https://server.example.com" {
+		t.Fatalf("%s", got)
+	}
+}
+
+// farranest.enable: "false" on the hub's container hides its route too.
+func TestHubCardHiddenByLabel(t *testing.T) {
+	c, pass := hubServer(t, func(hub map[string]any) {
+		hub["Names"] = []string{"/farranest"}
+		hub["Labels"].(map[string]string)["farranest.enable"] = "false"
+	})
+	setCaddyfile(t, c, "panel.example.com {\n\treverse_proxy 127.0.0.1:8180\n}\n")
+	pass()
+	pass()
+	if got := urls(c); got != "" {
+		t.Fatalf("%s", got)
+	}
+}
+
+// The proxy reaches Farranest by an address of the host: one card, and none
+// is taken from another machine that uses the same port.
+func TestHubCardBehindLANAddress(t *testing.T) {
+	for name, x := range map[string]struct {
+		route       string
+		local, nas  string // the address the agent of each reports
+		bound, want string
+	}{
+		"named after it":              {"farranest.example.com", "", "", "", "https://farranest.example.com"},
+		"the host's agent says so":    {"panel.example.com", "192.0.2.10", "", "", "https://panel.example.com"},
+		"published on that address":   {"panel.example.com", "", "", "192.0.2.10", "https://panel.example.com"},
+		"another machine's":           {"farranest.example.com", "", "192.0.2.10", "", "http://localhost:8080 https://farranest.example.com"},
+		"nobody knows whose, another": {"wiki.example.com", "", "", "", "http://localhost:8080 https://wiki.example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, pass := hubServer(t, func(hub map[string]any) {
+				if x.bound != "" {
+					hub["Ports"].([]map[string]any)[0]["IP"] = x.bound
+				}
+			})
+			ctx := context.Background()
+			f := c.srv.Fleet
+			if x.local != "" {
+				f.SetAddrs(ctx, f.LocalID(), []agentproto.Addr{{Iface: "eth0", CIDR: x.local + "/24"}}, "")
+			}
+			if x.nas != "" {
+				if _, err := f.PutDemoMachine(ctx, fleet.DemoMachine{Name: "nas", Hostname: "nas", OS: "linux", Approval: "approved", Power: "always", LastSeen: time.Now(), Addrs: []agentproto.Addr{{Iface: "eth0", CIDR: x.nas + "/24"}}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			setCaddyfile(t, c, x.route+" {\n\treverse_proxy 192.0.2.10:8080\n}\n")
+			pass()
+			pass()
+			if got := urls(c); got != x.want {
+				t.Fatalf("got %s, want %s", got, x.want)
+			}
+		})
+	}
+}
+
+type titles struct{ got []string }
+
+func (p *titles) Decide(_ context.Context, r pilotgate.Request) pilotgate.Decision {
+	p.got = append(p.got, r.Title)
+	return pilotgate.Decision{Mode: pilotgate.Auto}
+}
+func (p *titles) Done(context.Context, int64, error) {}
+
+// It has no monitor, so the pilot does not promise one.
+func TestHubCardPilotTitle(t *testing.T) {
+	c, pass := hubServer(t)
+	p := &titles{}
+	c.srv.Pilot = p
+	pass()
+	if len(p.got) != 1 || p.got[0] != "Add “Farranest” to Overview" {
+		t.Fatalf("%q", p.got)
+	}
+}
+
+type noTargets struct{ updates.Inventory }
+
+func (noTargets) Targets(context.Context) ([]updates.Target, error) { return nil, nil }
+
+// The scanner's update is not Farranest's.
+func TestHubCardShowsItsOwnUpdate(t *testing.T) {
+	c, pass := hubServer(t)
+	pass()
+	id := int64(services(c, "")[0]["id"].(float64))
+	m := &updates.Manager{DB: c.srv.Store.DB, Settings: func() settings.Updates { return settings.DefaultUpdates() }, Inventory: noTargets{}}
+	ctx := context.Background()
+	put := func(name, tag string) {
+		it := updates.Item{ContainerID: name, Name: name, MachineID: c.srv.Fleet.LocalID(), Service: &updates.Ref{ID: id}, State: updates.StAvailable, Available: &updates.Available{Tag: tag}}
+		data, _ := json.Marshal(it)
+		if _, err := c.srv.Store.DB.ExecContext(ctx, `INSERT INTO update_items(container_id,data,checked_at) VALUES(?,?,0)`, name, string(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("farranest-scanner", "9.9.9")
+	update := func() any {
+		run, cancel := context.WithCancel(ctx)
+		m.Start(run)
+		defer func() { cancel(); m.Wait() }()
+		c.srv.Updates = m
+		return services(c, "")[0]["update"]
+	}
+	if u := update(); u != nil {
+		t.Fatalf("the scanner's: %v", u)
+	}
+	put("farranest-hub-1", "1.1.0")
+	if u, _ := update().(map[string]any); u["tag"] != "1.1.0" {
+		t.Fatalf("its own: %v", u)
 	}
 }

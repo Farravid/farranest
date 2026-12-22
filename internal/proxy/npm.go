@@ -2,12 +2,14 @@ package proxy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -48,21 +50,73 @@ type npmHost struct {
 	} `json:"locations"`
 }
 
-// asksSignIn reports whether visitors of the host's root go through a sign-in
-// service.
-func (h npmHost) asksSignIn() bool { return strings.Contains(h.rootConf(), "auth_request") }
-
-// rootConf is the nginx written by hand for the host's root: Advanced and the
-// custom location "/".
-func (h npmHost) rootConf() string {
-	conf := h.AdvancedConfig
+// signIn reports whether visitors of the host's front page go through a
+// sign-in service, and which. The nginx written by hand for it is in the
+// custom location "/" and in Advanced, where a location "/" goes first.
+func (h npmHost) signIn() (login string, asks bool) {
+	conf := nginxComment.ReplaceAllString(h.AdvancedConfig, "$1")
+	server, front := nginxAuthRequest(conf)
 	for _, l := range h.Locations {
 		if l.Path == "/" {
-			conf += "\n" + l.AdvancedConfig
+			own := nginxComment.ReplaceAllString(l.AdvancedConfig, "$1")
+			conf += "\n" + own
+			front, _ = nginxAuthRequest(own)
 		}
 	}
-	return conf
+	if cmp.Or(front, server, "off") == "off" {
+		return "", false
+	}
+	// The directive only names a location, so what that location passes to and
+	// includes counts too.
+	return catalog.Login(conf), true
 }
+
+var (
+	nginxComment = regexp.MustCompile(`(?m)(^|[\s;{}])#.*$`)
+	nginxToken   = regexp.MustCompile(`"[^"]*"|'[^']*'|[;{}]|[^\s;{}"']+`)
+)
+
+// nginxAuthRequest returns the auth_request in force in conf outside any block
+// and in its location "/": where it asks, "off", or "" when there is none.
+func nginxAuthRequest(conf string) (outside, front string) {
+	var blocks [][]string
+	var line []string
+	for _, t := range nginxToken.FindAllString(conf, -1) {
+		switch t {
+		case "{":
+			blocks = append(blocks, line)
+		case "}":
+			if len(blocks) > 0 {
+				blocks = blocks[:len(blocks)-1]
+			}
+		case ";":
+			v := ""
+			if len(line) > 1 && line[0] == "auth_request" {
+				v = line[1]
+			} else if len(line) > 1 && line[0] == "include" && nginxAuthSnippet.MatchString(line[1]) {
+				v = line[1]
+			}
+			switch {
+			case v == "":
+			case len(blocks) == 0:
+				outside = v
+			case len(blocks) == 1 && len(blocks[0]) > 1 && blocks[0][0] == "location" && blocks[0][len(blocks[0])-1] == "/":
+				front = v
+			}
+		default:
+			line = append(line, t)
+			continue
+		}
+		line = nil
+	}
+	return outside, front
+}
+
+// nginxAuthSnippet is the file that Authelia's guide keeps auth_request in.
+// The other one, authelia-location.conf, only declares where it asks.
+//
+// https://www.authelia.com/integration/proxies/nginx-proxy-manager/
+var nginxAuthSnippet = regexp.MustCompile(`auth[-_]?request[^/]*$`)
 
 var errNPMUnauthorized = errors.New("npm: token rejected")
 
@@ -84,15 +138,16 @@ func (n *npm) Routes(ctx context.Context) ([]Route, error) {
 		if !h.Enabled {
 			continue
 		}
+		login, asks := h.signIn()
 		rt := Route{
 			Scheme:    "http",
 			Upstream:  fmt.Sprintf("%s://%s:%d", h.ForwardScheme, h.ForwardHost, h.ForwardPort),
-			Protected: h.AccessListID != 0 || h.asksSignIn(),
+			Protected: h.AccessListID != 0 || asks,
+			Login:     login,
 		}
 		if id, ok := h.CertificateID.(float64); ok && id != 0 {
 			rt.Scheme = "https"
 		}
-		rt.Login = nginxLogin(h.rootConf())
 		for _, d := range h.DomainNames {
 			if seen[d] || strings.Contains(d, "*") {
 				continue
@@ -162,18 +217,4 @@ func (n *npm) login(ctx context.Context) error {
 	}
 	n.token = tok.Token
 	return nil
-}
-
-// nginxLogin names the service an auth_request in conf asks. The directive
-// only names a location, so what that location passes to and includes counts too.
-func nginxLogin(conf string) string {
-	var target []string
-	for _, l := range strings.Split(conf, "\n") {
-		l, _, _ = strings.Cut(l, "#")
-		target = append(target, l)
-	}
-	if s := strings.Join(target, "\n"); strings.Contains(s, "auth_request") {
-		return catalog.Login(s)
-	}
-	return ""
 }

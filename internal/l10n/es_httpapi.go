@@ -46,6 +46,7 @@ func init() {
 		"API key “%s” created (%s)":                                          "Clave de API «%s» creada (%s)",
 		"API key “%s” revoked":                                               "Clave de API «%s» revocada",
 		"Action not allowed":                                                 "Acción no permitida",
+		"Add “%s” to Overview":                                               "Añadir «%s» al Resumen",
 		"Add “%s” to Overview with its monitor":                              "Añadir «%s» al Resumen con su comprobación",
 		"Admin account created":                                              "Cuenta de administración creada",
 		"Agent enrollment token created (24 h, single use)":                  "Token de alta de agente creado (24 h, un solo uso)",

@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/farravid/farranest/internal/catalog"
 	"github.com/farravid/farranest/internal/dockerapi"
 )
 
@@ -18,15 +17,16 @@ import (
 //   - an empty `caddy` is global options and `(name)` is a snippet: neither is a site.
 //
 // https://github.com/lucaslorentz/caddy-docker-proxy#labels-to-caddyfile-conversion
-// Only a `forward_auth` directive on the site marks it protected: an `import`
-// of a snippet declared in another container cannot be resolved here.
+// The rest of the key nests directives, `caddy.handle.forward_auth`. Snippets
+// are looked up in the labels of every container; one that lives in a base
+// Caddyfile cannot be seen here and counts as not protecting.
 type caddyLabels struct {
 	containers func(context.Context) ([]dockerapi.Container, error)
 }
 
 var (
 	caddySiteKey  = regexp.MustCompile(`^caddy(_\d+)?$`)
-	caddyUpstream = regexp.MustCompile(`^\{\{\s*upstreams(?:\s+(https?))?(?:\s+(\w+))?\s*\}\}$`)
+	caddyUpstream = regexp.MustCompile(`\{\{\s*upstreams(?:\s+(https?))?(?:\s+(\w+))?\s*\}\}`)
 	caddyOrder    = regexp.MustCompile(`^\d+_|_\d+$`)
 )
 
@@ -44,7 +44,12 @@ func (c caddyLabels) Routes(ctx context.Context) ([]Route, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []Route
+	type site struct {
+		addrs, container string
+		body             []*cfNode
+	}
+	var sites []site
+	snippets := cfSnippets{}
 	for _, ct := range cs {
 		name := containerName(ct)
 		for _, key := range sortedKeys(ct.Labels) {
@@ -52,52 +57,62 @@ func (c caddyLabels) Routes(ctx context.Context) ([]Route, error) {
 			if !ok {
 				continue
 			}
-			prefix := "caddy" + group + "."
-			var upstream, auth string
-			var protected bool
-			for _, k := range sortedKeys(ct.Labels) {
-				rest, ok := strings.CutPrefix(k, prefix)
-				if !ok {
-					continue
-				}
-				first, _, _ := strings.Cut(rest, ".")
-				switch caddyOrder.ReplaceAllString(first, "") {
-				case "forward_auth":
-					protected = true
-					if _, sub, _ := strings.Cut(rest, "."); sub == "" || sub == "uri" || sub == "to" {
-						auth += " " + ct.Labels[k]
-					}
-				case "reverse_proxy":
-					if upstream == "" {
-						upstream = caddyUpstreamOf(name, ct.Labels[k])
-					}
-				}
+			body := caddyLabelTree(name, "caddy"+group+".", ct.Labels)
+			if snippet, ok := snippetName(strings.Fields(ct.Labels[key])); ok {
+				snippets[snippet] = append(snippets[snippet], body...)
+				continue
 			}
-			for _, addr := range strings.FieldsFunc(ct.Labels[key], func(r rune) bool { return r == ',' || r == ' ' }) {
-				if strings.HasPrefix(addr, "(") {
-					continue
-				}
-				host, scheme := splitCaddyAddress(addr)
-				out = append(out, Route{Host: host, Scheme: scheme, Upstream: upstream, Protected: protected, Login: catalog.Login(auth), Container: name})
-			}
+			sites = append(sites, site{ct.Labels[key], name, body})
 		}
 	}
-	return out, nil
+	var out []hostRoute
+	for _, s := range sites {
+		out = append(out, caddySites(caddyAddresses(s.addrs), snippets.expand(s.body, nil, 0), s.container)...)
+	}
+	return pickRoutes(out), nil
 }
 
-// caddyUpstreamOf writes a reverse_proxy label value the way a Caddyfile would.
-func caddyUpstreamOf(container, value string) string {
-	value = strings.TrimSpace(value)
-	m := caddyUpstream.FindStringSubmatch(value)
-	if m == nil {
-		return firstUpstream(append([]string{""}, strings.Fields(value)...))
+// caddyLabelTree nests the labels under prefix the way the Caddyfile they
+// stand for does.
+func caddyLabelTree(container, prefix string, labels map[string]string) []*cfNode {
+	root := &cfNode{}
+	nodes := map[string]*cfNode{"": root}
+	var node func(path string) *cfNode
+	node = func(path string) *cfNode {
+		if n := nodes[path]; n != nil {
+			return n
+		}
+		parent, name := "", path
+		if i := strings.LastIndexByte(path, '.'); i >= 0 {
+			parent, name = path[:i], path[i+1:]
+		}
+		n := &cfNode{}
+		n.tokens = []string{caddyOrder.ReplaceAllString(name, "")}
+		nodes[path] = n
+		p := node(parent)
+		p.children = append(p.children, n)
+		return n
 	}
-	up := container
-	if m[2] != "" && m[2][0] >= '0' && m[2][0] <= '9' {
-		up += ":" + m[2]
+	for _, k := range sortedKeys(labels) {
+		if path, ok := strings.CutPrefix(k, prefix); ok && path != "" {
+			n := node(path)
+			n.tokens = append(n.tokens, strings.Fields(caddyUpstreams(container, labels[k]))...)
+		}
 	}
-	if m[1] == "https" {
-		up = "https://" + up
-	}
-	return up
+	return root.children
+}
+
+// caddyUpstreams writes the container's address where value asks for it.
+func caddyUpstreams(container, value string) string {
+	return caddyUpstream.ReplaceAllStringFunc(value, func(tpl string) string {
+		m := caddyUpstream.FindStringSubmatch(tpl)
+		up := container
+		if m[2] != "" && m[2][0] >= '0' && m[2][0] <= '9' {
+			up += ":" + m[2]
+		}
+		if m[1] == "https" {
+			up = "https://" + up
+		}
+		return up
+	})
 }

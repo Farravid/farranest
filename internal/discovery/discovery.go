@@ -91,19 +91,77 @@ type Docker struct {
 	// container's ID unless the compose file says otherwise.
 	Hostname string
 
-	hub string // the hub's SourceRef, once Discover has seen it
+	hub HubContainer // set once Discover has seen it
 }
 
-// Hub is the SourceRef of the container this hub runs in, "" outside Docker.
-func (d *Docker) Hub() string { return d.hub }
+// HubContainer is the container this hub runs in, zero outside Docker.
+type HubContainer struct {
+	Ref  string `json:"ref"` // its SourceRef
+	Name string `json:"name"`
+	// Ports are the TCP ports it publishes, and IPs the addresses of this
+	// host it publishes them on, when it isn't on all of them.
+	Ports []int    `json:"ports,omitempty"`
+	IPs   []string `json:"ips,omitempty"`
+}
 
-// isHub: the container Farranest itself runs in. Its helpers (the
-// socket-proxies) carry farranest.self too, but not its image.
-func (d *Docker) isHub(c dockerapi.Container) bool {
-	if len(d.Hostname) >= 12 && strings.HasPrefix(c.ID, d.Hostname) {
-		return true
+// Hub is the container this hub runs in.
+func (d *Docker) Hub() HubContainer { return d.hub }
+
+// findHub is the index of the container Farranest itself runs in, or -1. The
+// host name says which one, unless the compose file sets another; in the
+// network of a sidecar it is the sidecar's. Then the farranest.self label
+// does, but its helpers (the socket proxies) carry it too, and a second
+// Farranest on the same Docker carries it with the same image: between two,
+// none is better than the wrong one.
+func findHub(cs []dockerapi.Container, hostname string) int {
+	image := func(c dockerapi.Container) bool { return IconSlug(c.Image) == "farranest" }
+	self := func(c dockerapi.Container) bool { return c.Labels["farranest.self"] == "true" }
+	if len(hostname) >= 12 {
+		if i := slices.IndexFunc(cs, func(c dockerapi.Container) bool { return strings.HasPrefix(c.ID, hostname) }); i >= 0 {
+			if image(cs[i]) {
+				return i
+			}
+			guest := func(is func(dockerapi.Container) bool) int {
+				return slices.IndexFunc(cs, func(c dockerapi.Container) bool {
+					return c.HostConfig.NetworkMode == "container:"+cs[i].ID && is(c)
+				})
+			}
+			if g := guest(image); g >= 0 {
+				return g
+			}
+			if g := guest(self); g >= 0 && !self(cs[i]) {
+				return g
+			}
+			return i
+		}
 	}
-	return c.Labels["farranest.self"] == "true" && IconSlug(c.Image) == "farranest"
+	found := -1
+	for i, c := range cs {
+		if self(c) && image(c) {
+			if found >= 0 {
+				return -1
+			}
+			found = i
+		}
+	}
+	return found
+}
+
+// hubContainer is what the routes are compared with.
+func hubContainer(c dockerapi.Container, ref string) HubContainer {
+	h := HubContainer{Ref: ref, Name: strings.TrimPrefix(firstOr(c.Names, c.ID[:12]), "/")}
+	for _, p := range c.Ports {
+		if p.PublicPort == 0 || p.Type != "tcp" {
+			continue
+		}
+		if !slices.Contains(h.Ports, p.PublicPort) {
+			h.Ports = append(h.Ports, p.PublicPort)
+		}
+		if ip := net.ParseIP(p.IP); ip != nil && !ip.IsUnspecified() && !ip.IsLoopback() && !slices.Contains(h.IPs, p.IP) {
+			h.IPs = append(h.IPs, p.IP)
+		}
+	}
+	return h
 }
 
 func (d *Docker) Kind() string { return "docker" }
@@ -142,15 +200,17 @@ func (d *Docker) Discover(ctx context.Context) ([]Candidate, error) {
 		host = d.HostName()
 	}
 	var out []Candidate
-	for _, c := range cs {
+	d.hub = HubContainer{}
+	own := findHub(cs, d.Hostname)
+	for i, c := range cs {
 		l := c.Labels
-		hub := d.isHub(c)
+		hub := i == own
 		ref := strings.TrimPrefix(firstOr(c.Names, c.ID[:12]), "/")
 		if p, s := l["com.docker.compose.project"], l["com.docker.compose.service"]; p != "" && s != "" {
 			ref = p + "/" + s
 		}
 		if hub {
-			d.hub = ref
+			d.hub = hubContainer(c, ref)
 		}
 		if strings.EqualFold(l["farranest.enable"], "false") || l["farranest.self"] == "true" && !hub {
 			continue
@@ -382,7 +442,8 @@ type Runner struct {
 	mu     sync.Mutex
 	status map[string]ProviderStatus
 	routes map[proxy.Kind][]ProxyRoute // last routes per proxy (homelab map)
-	hub    string                      // SourceRef of the hub's own container
+	readAt map[proxy.Kind]time.Time    // when each was last read
+	hub    HubContainer
 	kick   chan struct{}
 }
 
@@ -528,7 +589,7 @@ func (r *Runner) Trigger() {
 }
 
 func (r *Runner) Scan(ctx context.Context) {
-	newOnes := 0
+	newOnes, start := 0, time.Now()
 	ps := r.providers()
 	// A proxy switched off stops giving routes; one that fails, or that
 	// Farranest could not look for (Docker did not answer), keeps its last.
@@ -539,9 +600,7 @@ func (r *Runner) Scan(ctx context.Context) {
 		}
 		c := r.proxyConf(disc, k)
 		if _, err := r.enabled(string(k), c.Enabled, c.Endpoint); err == nil {
-			r.mu.Lock()
-			delete(r.routes, k)
-			r.mu.Unlock()
+			r.dropRoutes(k)
 		}
 	}
 	for _, p := range ps {
@@ -573,6 +632,7 @@ func (r *Runner) Scan(ctx context.Context) {
 			}
 		}
 	}
+	r.dropOld(start, disc)
 	r.save(ctx)
 	if newOnes > 0 {
 		r.Hub.Publish("discovered", map[string]int{"new": newOnes})
@@ -625,6 +685,12 @@ func (r *Runner) Status() []ProviderStatus {
 	for _, k := range proxy.Kinds {
 		conf[string(k)] = r.proxyConf(s, k)
 	}
+	// Looking for a proxy's labels asks Docker: not while holding the lock
+	// that every page's services wait for.
+	enabled := map[string]bool{}
+	for _, k := range ProviderKinds {
+		enabled[k], _ = r.enabled(k, conf[k].Enabled, conf[k].Endpoint)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []ProviderStatus
@@ -635,7 +701,7 @@ func (r *Runner) Status() []ProviderStatus {
 		}
 		c := conf[k]
 		st.Endpoint, st.User, st.HasSecret = c.Endpoint, c.User, c.Secret != ""
-		st.Enabled, _ = r.enabled(k, c.Enabled, c.Endpoint)
+		st.Enabled = enabled[k]
 		if !st.Enabled {
 			st.Status = "off"
 		} else if st.Status == "" {

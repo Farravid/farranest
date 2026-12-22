@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,9 +18,10 @@ import (
 // Schema, from Traefik's source (v3.1):
 //   - routers:     https://github.com/traefik/traefik/blob/v3.1/pkg/api/handler_http.go
 //     and pkg/config/dynamic/http_config.go: name, provider, status, rule,
-//     service, middlewares, tls
+//     service, middlewares, priority, tls
 //   - services:    loadBalancer.servers[].url, name
-//   - middlewares: name, type (lower-cased: "forwardauth"), forwardAuth.address
+//   - middlewares: name, type (lower-cased: "forwardauth"), forwardAuth.address,
+//     chain.middlewares
 //
 // Lists are paginated (per_page, page); the X-Next-Page response header is 1
 // on the last page (pkg/api/criterion.go, func pagination).
@@ -37,6 +37,7 @@ type traefikRouter struct {
 	Service     string          `json:"service"`
 	Middlewares []string        `json:"middlewares"`
 	Status      string          `json:"status"`
+	Priority    int             `json:"priority"`
 	TLS         json.RawMessage `json:"tls"`
 }
 
@@ -55,6 +56,9 @@ type traefikMiddleware struct {
 	ForwardAuth struct {
 		Address string `json:"address"`
 	} `json:"forwardAuth"`
+	Chain struct {
+		Middlewares []string `json:"middlewares"`
+	} `json:"chain"`
 }
 
 const traefikPerPage = 100
@@ -81,15 +85,22 @@ func (t traefikAPI) Routes(ctx context.Context) ([]Route, error) {
 			upstream[s.Name] = s.LoadBalancer.Servers[0].URL
 		}
 	}
-	auth := map[string]string{} // forwardauth middleware -> who it asks
+	guards := newTraefikGuards()
 	for _, m := range middlewares {
-		if strings.EqualFold(m.Type, "forwardauth") {
-			auth[m.Name] = catalog.Login(m.ForwardAuth.Address)
+		name := strings.ToLower(m.Name)
+		switch strings.ToLower(m.Type) {
+		case "forwardauth":
+			guards.auth[name] = catalog.Login(m.ForwardAuth.Address)
+		case "basicauth", "digestauth":
+			guards.auth[name] = ""
+		case "chain":
+			guards.chains[name] = m.Chain.Middlewares
+		case "redirectscheme", "redirectregex":
+			guards.redirect[name] = true
 		}
 	}
 
-	var out []Route
-	seen := map[string]bool{}
+	var out []hostRoute
 	for _, r := range routers {
 		if r.Status == "disabled" {
 			continue
@@ -104,29 +115,13 @@ func (t traefikAPI) Routes(ctx context.Context) ([]Route, error) {
 		if len(r.TLS) > 0 && string(r.TLS) != "null" {
 			rt.Scheme = "https"
 		}
-		for _, m := range r.Middlewares {
-			login, ok := auth[m]
-			if !ok {
-				login, ok = auth[m+"@"+providerOf(r.Name)]
-			}
-			if ok {
-				rt.Protected = true
-				rt.Login = cmp.Or(rt.Login, login)
-			}
-		}
+		redirects := guards.apply(&rt, r.Middlewares, providerOf(r.Name))
 		if name, ok := strings.CutSuffix(svc, "@docker"); ok && rt.Upstream != "" {
 			rt.Container = name
 		}
-		for _, host := range traefikHosts(r.Rule) {
-			if seen[host] {
-				continue
-			}
-			seen[host] = true
-			rt.Host = host
-			out = append(out, rt)
-		}
+		out = append(out, traefikRoutes(rt, r.Rule, r.Priority, redirects)...)
 	}
-	return out, nil
+	return pickRoutes(out), nil
 }
 
 func providerOf(qualified string) string {

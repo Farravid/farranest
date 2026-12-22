@@ -18,6 +18,7 @@ import (
 	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/updates"
 	"github.com/farravid/farranest/internal/uptime"
 )
 
@@ -142,7 +143,13 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 	}
 	var pending map[int64]map[string]string
 	if s.Updates != nil {
-		pending = s.Updates.ByService(ctx)
+		only := map[int64]updates.ContainerRef{}
+		for _, r := range list {
+			if r.Source == "docker" && s.hubCard(r.Source, r.SourceRef) && s.Fleet != nil {
+				only[r.ID] = updates.ContainerRef{MachineID: s.Fleet.LocalID(), Name: s.Discovery.HubContainer().Name}
+			}
+		}
+		pending = s.Updates.ByService(ctx, only)
 	}
 	var usage map[int64]*serviceUsage
 	if s.Fleet != nil {
@@ -445,8 +452,12 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 		actor, pid := "system", int64(0)
 		if s.Pilot != nil {
 			params, _ := json.Marshal(map[string]int64{"discoveredId": d.ID})
+			title := "Add “%s” to Overview with its monitor"
+			if s.hubCard(d.Source, d.SourceRef) {
+				title = "Add “%s” to Overview"
+			}
 			dec := s.Pilot.Decide(ctx, pilotgate.Request{Action: pilotgate.ServicesAccept, Target: fmt.Sprintf("discovered:%d", d.ID),
-				Title:  fmt.Sprintf("Add “%s” to Overview with its monitor", d.Name),
+				Title:  fmt.Sprintf(title, d.Name),
 				Reason: fmt.Sprintf("Detected by %s (%s). %s.", d.Source, d.SourceRef, s.incorporateSummary(d)),
 				Source: "rule", Params: params})
 			if dec.Mode != pilotgate.Auto {

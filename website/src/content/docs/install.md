@@ -211,9 +211,22 @@ The [public status page](../status-page/) is off by default and listens on its o
 
 Farranest can read the routes your proxy serves and offer them as services: a Caddyfile, `caddy-docker-proxy` labels, Traefik's API or its Docker labels, or Nginx Proxy Manager's API. Turn each one on under *Settings → Discovery*. Nginx Proxy Manager accounts with two-factor authentication are not supported; use a dedicated account without it.
 
-On Overview, a small padlock next to a service's name means that the proxy asks for a sign-in before the link opens. Hover it, tap it or move to it with the keyboard to read which one: «Authelia asks you to sign in before it opens». Farranest recognizes Authelia, Authentik, Tinyauth, oauth2-proxy, Pomerium, Keycloak and Cloudflare Access. For any other, and for a password or an access list of the proxy itself, it says that the proxy controls who can open the service.
+On Overview, a small padlock next to a service's name means that the proxy asks for a sign-in before its front page opens. Hover it, tap it or move to it with the keyboard to read which one: «Authelia asks you to sign in before it opens». Farranest recognizes Authelia, Authentik, Tinyauth, oauth2-proxy, Pomerium, Keycloak and Cloudflare Access by the address the proxy asks. For any other, and for a password or an access list of the proxy itself, it says that the proxy controls who can open the service.
 
-The mark goes with the link of the card, so it also appears on services you added by hand, and a link straight to `http://address:port` has none because it does not go through the proxy. It follows the proxy's configuration at each discovery pass. When the proxy cannot be read, the last known mark stays.
+The mark goes with the link of the card, so it also appears on services you added by hand, and a link straight to `http://address:port` has none because it does not go through the proxy. It follows the proxy's configuration at each discovery pass. When the proxy cannot be read, the last known mark stays for a day.
+
+What Farranest looks for in each proxy:
+
+- **Caddy**, in a Caddyfile or in labels: `forward_auth` and `basic_auth`, also inside `handle` and `route` blocks and in snippets.
+- **Traefik**, through its API or its labels: the `forwardAuth`, `basicAuth` and `digestAuth` middlewares, also inside a `chain`.
+- **Nginx Proxy Manager**: an access list, and `auth_request` in the advanced configuration of the host or of its `/` location, written there or through Authelia's `authelia-authrequest.conf` snippet.
+
+The padlock is about the front page (`/`) only. A service that asks for a sign-in just under `/admin` has none. Farranest also leaves it out when it cannot be sure, so a missing padlock does not prove that a service is open:
+
+- The sign-in depends on who is asking, for example when it is skipped for the addresses at home.
+- Traefik's labels name a middleware defined somewhere else, such as `authelia@file`. Read Traefik through its API to see those.
+- The Caddyfile imports the sign-in from another file, or labels import a snippet that is not in the labels of any container.
+- The sign-in is a `reverse_proxy` written by hand instead of `forward_auth`, or comes from another Caddy or Traefik plugin.
 
 Farranest reads the proxy's configuration, not the rules of the sign-in service. If Authelia has a `bypass` rule for a host, the service still shows the padlock although it opens without signing in.
 

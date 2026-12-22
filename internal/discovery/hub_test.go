@@ -6,11 +6,15 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/settings"
+	"github.com/farravid/farranest/internal/store"
 )
 
 // discoverHub lists the hub, with labels, next to its socket proxy.
@@ -55,8 +59,8 @@ func TestDockerFindsHubWithoutItsHelpers(t *testing.T) {
 		d := x.d
 		d.HostName = func() string { return "atlas.lan" }
 		got := discoverHub(t, &d, x.image, x.labels)
-		if d.Hub() != "nest" {
-			t.Errorf("%s: hub %q", name, d.Hub())
+		if d.Hub().Ref != "nest" || d.Hub().Name != "nest" {
+			t.Errorf("%s: hub %+v", name, d.Hub())
 		}
 		if x.url == "" {
 			if len(got) != 0 {
@@ -76,6 +80,9 @@ func TestLogins(t *testing.T) {
 		{Route: proxy.Route{Host: "Wiki.home.arpa", Protected: true, Login: "Authelia"}},
 		{Route: proxy.Route{Host: "nas.home.arpa:8443", Protected: true}},
 		{Route: proxy.Route{Host: "open.home.arpa"}},
+		{Route: proxy.Route{Host: "[fd00::5]", Protected: true}},
+		{Route: proxy.Route{Host: "[fd00::5]:8443", Protected: true}},
+		{Route: proxy.Route{Protected: true}},
 	})
 	login := r.Logins()
 	for link, want := range map[string]*Login{
@@ -83,6 +90,9 @@ func TestLogins(t *testing.T) {
 		"https://WIKI.home.arpa:443/a?b": {Provider: "Authelia"},
 		"http://wiki.home.arpa":          {Provider: "Authelia"},
 		"https://nas.home.arpa:8443/":    {},
+		"https://[fd00::5]/":             {},
+		"https://[fd00::5]:8443":         {},
+		"https://[FD00::5]:3000":         nil,
 		"https://wiki.home.arpa:3000":    nil,
 		"https://nas.home.arpa":          nil,
 		"https://open.home.arpa":         nil,
@@ -101,6 +111,7 @@ func TestLogins(t *testing.T) {
 // without the login takes it off.
 func TestLoginSurvivesFailedReads(t *testing.T) {
 	r := newRunner(t)
+	r.Docker = dockerapi.New("tcp://127.0.0.1:1")
 	ctx := context.Background()
 	labels := map[string]string{"caddy": "app.example.com", "caddy.forward_auth": "authelia:9091", "caddy.reverse_proxy": "{{upstreams 80}}"}
 	var down error
@@ -111,7 +122,7 @@ func TestLoginSurvivesFailedReads(t *testing.T) {
 		return []dockerapi.Container{{ID: "0123456789abcdef", Names: []string{"/app"}, State: "running", Labels: labels}}, nil
 	}
 	r.Settings.Update(ctx, func(a *settings.All) error {
-		a.Discovery.Docker.Enabled = false
+		a.Discovery.Docker.Enabled = true
 		return nil
 	})
 	provider := func(r *Runner) string {
@@ -129,7 +140,7 @@ func TestLoginSurvivesFailedReads(t *testing.T) {
 	if got := provider(r); got != "Authelia" {
 		t.Fatalf("Docker down: %q", got)
 	}
-	again := &Runner{DB: r.DB, Hub: r.Hub, Settings: r.Settings, Out: r.Out, Log: r.Log, ProxyDeps: r.ProxyDeps}
+	again := &Runner{DB: r.DB, Hub: r.Hub, Settings: r.Settings, Out: r.Out, Docker: r.Docker, Log: r.Log, ProxyDeps: r.ProxyDeps}
 	if err := again.Restore(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -142,5 +153,116 @@ func TestLoginSurvivesFailedReads(t *testing.T) {
 	again.Scan(ctx)
 	if got := provider(again); got != "none" {
 		t.Fatalf("login taken off: %q", got)
+	}
+}
+
+// A proxy nobody can read any more does not vouch for a login for ever, and
+// labels with Docker off never will be read again.
+func TestLoginExpires(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		kind   proxy.Kind
+		docker bool
+		age    time.Duration
+		want   bool
+	}{
+		"file, a while ago":      {proxy.Caddyfile, true, 23 * time.Hour, true},
+		"file, days ago":         {proxy.Caddyfile, true, 25 * time.Hour, false},
+		"file, Docker off":       {proxy.Caddyfile, false, time.Hour, true},
+		"labels, a while ago":    {proxy.CaddyLabels, true, 23 * time.Hour, true},
+		"labels, days ago":       {proxy.CaddyLabels, true, 25 * time.Hour, false},
+		"labels, Docker off":     {proxy.CaddyLabels, false, time.Minute, false},
+		"other labels, days ago": {proxy.TraefikLabels, true, 25 * time.Hour, false},
+	} {
+		for _, on := range []bool{true, false} { // switched on by a person, or by itself
+			r := newRunner(t)
+			r.Docker = dockerapi.New("tcp://127.0.0.1:1")
+			r.ProxyDeps.Containers = func(context.Context) ([]dockerapi.Container, error) { return nil, errors.New("connection refused") }
+			endpoint := filepath.Join(strings.Repeat("x", 300), "Caddyfile") // os.Stat fails, and not because it is missing
+			r.Settings.Update(ctx, func(a *settings.All) error {
+				a.Discovery.Docker.Enabled = c.docker
+				a.Discovery.Proxies = []settings.ProxyConf{{Kind: string(c.kind), Enabled: on, Endpoint: endpoint}}
+				return nil
+			})
+			last := map[string]any{
+				"routes": map[string]any{string(c.kind): []ProxyRoute{{Route: proxy.Route{Host: "app.example.com", Protected: true}}}},
+				"readAt": map[string]any{string(c.kind): time.Now().Add(-c.age)},
+			}
+			if err := (&store.Store{DB: r.DB}).PutJSON(ctx, lastReadKey, last); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Restore(ctx); err != nil {
+				t.Fatal(err)
+			}
+			r.Scan(ctx)
+			if got := r.Logins()("https://app.example.com") != nil; got != c.want {
+				t.Errorf("%s (on: %v): login %v, want %v", name, on, got, c.want)
+			}
+		}
+	}
+}
+
+// Settings asks Docker for a proxy's labels; Overview does not wait for it.
+func TestStatusDoesNotHoldLogins(t *testing.T) {
+	r := newRunner(t)
+	asked, answer := make(chan struct{}, 9), make(chan struct{})
+	r.ProxyDeps.Containers = func(context.Context) ([]dockerapi.Container, error) {
+		asked <- struct{}{}
+		<-answer
+		return nil, nil
+	}
+	finished := make(chan struct{})
+	go func() { r.Status(); close(finished) }()
+	<-asked
+	got := make(chan struct{})
+	go func() { r.Logins(); close(got) }()
+	select {
+	case <-got:
+	case <-time.After(5 * time.Second):
+		t.Error("Logins waits for Docker")
+	}
+	close(answer)
+	<-finished
+}
+
+func TestFindHub(t *testing.T) {
+	const image = "ghcr.io/farravid/farranest:1.0.0"
+	const id1, id2, id3 = "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "cccccccccccccccc"
+	ctr := func(id, image, network string, self bool) map[string]any {
+		c := map[string]any{"Id": id, "Names": []string{"/" + id[:1]}, "Image": image, "Labels": map[string]string{"farranest.name": id[:1]}, "HostConfig": map[string]string{"NetworkMode": network}}
+		if self {
+			c["Labels"] = map[string]string{"farranest.self": "true", "farranest.name": id[:1]}
+		}
+		return c
+	}
+	for name, c := range map[string]struct {
+		hostname string
+		list     []map[string]any
+		want     string
+	}{
+		"in a sidecar's network":              {id1[:12], []map[string]any{ctr(id1, "tailscale/tailscale", "bridge", false), ctr(id2, image, "container:"+id1, true)}, "b"},
+		"in a sidecar's network, unlabelled":  {id2[:12], []map[string]any{ctr(id1, image, "container:"+id2, false), ctr(id2, "tailscale/tailscale", "bridge", false)}, "a"},
+		"own build in a sidecar's network":    {id1[:12], []map[string]any{ctr(id1, "tailscale/tailscale", "bridge", false), ctr(id2, "nest", "container:"+id1, true)}, "b"},
+		"two, the first is this one":          {id1[:12], []map[string]any{ctr(id1, image, "bridge", true), ctr(id2, image, "bridge", true)}, "a"},
+		"two, the last is this one":           {id2[:12], []map[string]any{ctr(id1, image, "bridge", true), ctr(id2, image, "bridge", true)}, "b"},
+		"two, and a host name of its own":     {"nest", []map[string]any{ctr(id1, image, "bridge", true), ctr(id2, image, "bridge", true)}, ""},
+		"another's sidecar is not this one's": {id3[:12], []map[string]any{ctr(id1, image, "bridge", true), ctr(id3, "nest", "bridge", false)}, "c"},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(c.list) }))
+		d := Docker{Hostname: c.hostname, Client: dockerapi.New("tcp://" + srv.Listener.Addr().String())}
+		got, err := d.Discover(context.Background())
+		srv.Close()
+		if err != nil || d.Hub().Ref != c.want {
+			t.Errorf("%s: hub %+v, want %q (%v)", name, d.Hub(), c.want, err)
+		}
+		n := 0
+		for _, x := range got {
+			if x.NoCheck != "" && strings.Contains(x.NoCheck, "itself") {
+				n++
+			}
+		}
+		if want := len(c.want); n != want {
+			t.Errorf("%s: %d candidates are Farranest, want %d", name, n, want)
+		}
 	}
 }

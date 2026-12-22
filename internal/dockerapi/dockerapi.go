@@ -78,13 +78,16 @@ type Port struct {
 }
 
 type Container struct {
-	ID      string            `json:"Id"`
-	Names   []string          `json:"Names"`
-	Image   string            `json:"Image"`
-	ImageID string            `json:"ImageID"`
-	State   string            `json:"State"`
-	Labels  map[string]string `json:"Labels"`
-	Ports   []Port            `json:"Ports"`
+	ID         string            `json:"Id"`
+	Names      []string          `json:"Names"`
+	Image      string            `json:"Image"`
+	ImageID    string            `json:"ImageID"`
+	State      string            `json:"State"`
+	Labels     map[string]string `json:"Labels"`
+	Ports      []Port            `json:"Ports"`
+	HostConfig struct {
+		NetworkMode string `json:"NetworkMode"` // "container:<id>" in another's network
+	} `json:"HostConfig"`
 }
 
 func (c *Client) Containers(ctx context.Context) ([]Container, error) {

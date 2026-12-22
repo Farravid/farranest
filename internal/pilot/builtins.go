@@ -112,6 +112,9 @@ func verifyService(ctx context.Context, p *Pilot, a *Action) (bool, string, erro
 	}
 	for _, s := range svcs {
 		if s.ID == ref.ServiceID {
+			if s.MonitorID == nil {
+				return false, "The service is on Overview", nil // Farranest itself has none
+			}
 			return false, "The service is on Overview with its monitor", nil
 		}
 	}

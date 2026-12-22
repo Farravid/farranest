@@ -39,7 +39,7 @@ const hubRef = "infra/farranest"
 // SeedRoutes gives the demo's discovery the routes its Caddyfile would list,
 // and the container Farranest runs in.
 func SeedRoutes(r *discovery.Runner) {
-	r.SetHub(hubRef)
+	r.SetHub(discovery.HubContainer{Ref: hubRef, Name: "farranest", Ports: []int{8080}})
 	var file []discovery.ProxyRoute
 	for _, rt := range demoRoutes {
 		rt.Scheme = "https"

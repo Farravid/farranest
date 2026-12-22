@@ -1,8 +1,8 @@
 package proxy
 
 import (
-	"cmp"
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/farravid/farranest/internal/catalog"
@@ -12,10 +12,11 @@ import (
 // traefikLabels reads the routers declared with Traefik v3 Docker labels.
 //
 // Format, from Traefik's Docker provider reference:
-//   - traefik.http.routers.<r>.{rule,service,middlewares,tls...}
+//   - traefik.http.routers.<r>.{rule,service,middlewares,priority,tls...}
 //   - traefik.http.services.<s>.loadbalancer.server.{port,scheme}
-//   - traefik.http.middlewares.<m>.forwardauth.address
+//   - traefik.http.middlewares.<m>.{forwardauth.address,basicauth...,digestauth...,chain.middlewares}
 //   - traefik.enable=false hides a container
+//   - case does not matter in keys: Authelia's guide writes forwardAuth
 //
 // A router without `service` uses the container's only service when it
 // declares one. A middleware referenced as `name@docker` or `name` is resolved
@@ -39,27 +40,47 @@ func (t traefikLabels) Routes(ctx context.Context) ([]Route, error) {
 	if err != nil {
 		return nil, err
 	}
-	auth := map[string]string{} // forwardauth middleware -> who it asks
-	for _, c := range cs {
+	guards := newTraefikGuards()
+	for i, c := range cs {
+		labels := make(map[string]string, len(c.Labels))
 		for k, v := range c.Labels {
-			if rest, ok := strings.CutPrefix(k, traefikMiddlePrefix); ok {
-				if name, ok := strings.CutSuffix(rest, ".forwardauth.address"); ok {
-					auth[name] = catalog.Login(v)
+			labels[strings.ToLower(k)] = v
+		}
+		cs[i].Labels = labels
+		for k, v := range labels {
+			rest, ok := strings.CutPrefix(k, traefikMiddlePrefix)
+			if !ok {
+				continue
+			}
+			name, field, _ := strings.Cut(rest, ".")
+			name += "@docker"
+			switch kind, _, _ := strings.Cut(field, "."); kind {
+			case "forwardauth":
+				if field == "forwardauth.address" {
+					guards.auth[name] = catalog.Login(v)
 				}
+			case "basicauth", "digestauth":
+				guards.auth[name] = ""
+			case "chain":
+				if field == "chain.middlewares" {
+					guards.chains[name] = strings.Split(v, ",")
+				}
+			case "redirectscheme", "redirectregex":
+				guards.redirect[name] = true
 			}
 		}
 	}
-	var out []Route
+	var out []hostRoute
 	for _, c := range cs {
-		if c.Labels["traefik.enable"] == "false" {
+		if strings.EqualFold(c.Labels["traefik.enable"], "false") {
 			continue
 		}
-		out = append(out, traefikContainerRoutes(containerName(c), c.Labels, auth)...)
+		out = append(out, traefikContainerRoutes(containerName(c), c.Labels, guards)...)
 	}
-	return out, nil
+	return pickRoutes(out), nil
 }
 
-func traefikContainerRoutes(name string, labels map[string]string, auth map[string]string) []Route {
+func traefikContainerRoutes(name string, labels map[string]string, guards traefikGuards) []hostRoute {
 	services := map[string]string{} // service -> upstream
 	for _, k := range sortedKeys(labels) {
 		rest, ok := strings.CutPrefix(k, traefikServicePrefix)
@@ -76,7 +97,7 @@ func traefikContainerRoutes(name string, labels map[string]string, auth map[stri
 		}
 		services[svc] = scheme + "://" + name + ":" + labels[k]
 	}
-	var out []Route
+	var out []hostRoute
 	for _, k := range sortedKeys(labels) {
 		rest, ok := strings.CutPrefix(k, traefikRouterPrefix)
 		if !ok {
@@ -88,12 +109,12 @@ func traefikContainerRoutes(name string, labels map[string]string, auth map[stri
 		}
 		rt := Route{Scheme: "http", Upstream: "http://" + name, Container: name}
 		p := traefikRouterPrefix + router
-		for key := range labels {
-			if key == p+".tls" || strings.HasPrefix(key, p+".tls.") {
+		for key, v := range labels {
+			if key == p+".tls" && !strings.EqualFold(v, "false") || strings.HasPrefix(key, p+".tls.") {
 				rt.Scheme = "https"
 			}
 		}
-		svc := labels[p+".service"]
+		svc := strings.ToLower(strings.TrimSuffix(labels[p+".service"], "@docker"))
 		if svc == "" && len(services) == 1 {
 			for s := range services {
 				svc = s
@@ -102,17 +123,13 @@ func traefikContainerRoutes(name string, labels map[string]string, auth map[stri
 		if up, ok := services[svc]; ok {
 			rt.Upstream = up
 		}
-		for _, m := range strings.Split(labels[p+".middlewares"], ",") {
-			m = strings.TrimSuffix(strings.TrimSpace(m), "@docker")
-			if login, ok := auth[m]; ok {
-				rt.Protected = true
-				rt.Login = cmp.Or(rt.Login, login)
-			}
+		priority, _ := strconv.Atoi(labels[p+".priority"])
+		var middlewares []string
+		if v := labels[p+".middlewares"]; v != "" {
+			middlewares = strings.Split(v, ",")
 		}
-		for _, host := range traefikHosts(labels[k]) {
-			rt.Host = host
-			out = append(out, rt)
-		}
+		redirects := guards.apply(&rt, middlewares, "docker")
+		out = append(out, traefikRoutes(rt, labels[k], priority, redirects)...)
 	}
 	return out
 }

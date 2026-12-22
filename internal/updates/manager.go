@@ -907,8 +907,16 @@ func (m *Manager) Item(ctx context.Context, id string) (Item, []Run, error) {
 	return *it, runs, nil
 }
 
-// ByService maps service ids to their pending update (tiles in Inicio).
-func (m *Manager) ByService(ctx context.Context) map[int64]map[string]string {
+// ContainerRef names one container of a machine.
+type ContainerRef struct {
+	MachineID int64
+	Name      string
+}
+
+// ByService maps service ids to their pending update (tiles in Inicio). only
+// names, for a service that is one container and no other, that container:
+// others are matched to it by the start of their name (farranest-scanner).
+func (m *Manager) ByService(ctx context.Context, only map[int64]ContainerRef) map[int64]map[string]string {
 	out := map[int64]map[string]string{}
 	chosen := map[int64]Item{}
 	for _, it := range m.Items(ctx, "") {
@@ -918,6 +926,9 @@ func (m *Manager) ByService(ctx context.Context) map[int64]map[string]string {
 		switch it.State {
 		case StAvailable, StAwaiting, StScheduled, StWaitingAge, StInProgress, StFailed:
 		default:
+			continue
+		}
+		if c, ok := only[it.Service.ID]; ok && c != (ContainerRef{it.MachineID, it.Name}) {
 			continue
 		}
 		// Several containers can belong to one service (immich-server and its
