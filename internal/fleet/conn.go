@@ -649,6 +649,7 @@ func (f *Fleet) Enroll(ctx context.Context, actor, publicURL string) (Enrollment
 	} else {
 		e.Commands.Linux = fmt.Sprintf("curl -fsSL %s/api/v1/agent/install.sh | sudo sh -s -- --hub %s --hub-key %s --token %s", hub, hub, e.HubKey, tok)
 	}
+	e.Commands.Linux += f.agentPins()
 	e.Commands.Compose = fmt.Sprintf(`services:
   farranest-agent:
     image: ghcr.io/farravid/farranest-agent:latest
@@ -668,6 +669,29 @@ volumes:
   farranest-agent:
 `, hub, e.HubKey, tok)
 	return e, nil
+}
+
+// agentPins are the options that make install.sh accept only the agent this
+// hub ships: its hashes, and the release it came from (the image leaves its tag
+// in "release") or the hub itself when it was built apart from one. Empty
+// without binaries, as when running from source.
+func (f *Fleet) agentPins() string {
+	var sums []string
+	for _, arch := range []string{"amd64", "arm64"} {
+		b, err := os.ReadFile(filepath.Join(f.AgentDist, "farranest-agent-linux-"+arch))
+		if err != nil {
+			continue
+		}
+		sums = append(sums, fmt.Sprintf("%s:%x", arch, sha256.Sum256(b)))
+	}
+	if f.AgentDist == "" || len(sums) == 0 {
+		return ""
+	}
+	from := " --from-hub"
+	if tag, err := os.ReadFile(filepath.Join(f.AgentDist, "release")); err == nil {
+		from = " --version " + strings.TrimSpace(string(tag))
+	}
+	return from + " --sha256 " + strings.Join(sums, ",")
 }
 
 // useToken spends a token if it exists, is unused and has not expired.

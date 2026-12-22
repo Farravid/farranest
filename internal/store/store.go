@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -47,7 +48,15 @@ func Open(dir string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) Close() error { return s.DB.Close() }
+// Close also waits for the queries under way: sql.DB.Close leaves their
+// connections open, and they still write the database's files.
+func (s *Store) Close() error {
+	err := s.DB.Close()
+	for end := time.Now().Add(5 * time.Second); s.DB.Stats().OpenConnections > 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+	return err
+}
 
 func (s *Store) migrate() error {
 	if _, err := s.DB.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)`); err != nil {

@@ -106,7 +106,9 @@ message, never "down".
   are `linux/amd64` and `linux/arm64`: the hub and agent on
   `distroless/base-debian12:nonroot`, the scanner on `distroless/static`.
   The hub image carries the agent binaries for download
-  (`/usr/local/share/farranest/agents`). The image build runs `go test ./...`
+  (`/usr/local/share/farranest/agents`): in a release, the very files attached
+  to the GitHub release (`AGENT_RELEASE`), with its tag in the file `release`.
+  The image build runs `go test ./...`
   without network, so a failing test stops a deploy.
 - **SQLite** through `modernc.org/sqlite` (pure Go): WAL,
   `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`,
@@ -580,7 +582,9 @@ confirming, because its services stop before the silence makes it off.
   refused.
 - Install: the hub serves `/api/v1/agent/install.sh` and
   `/api/v1/agent/download/{linux-amd64,linux-arm64}` without a session. They
-  hold no secrets; the token is in the command. In a container the agent reads
+  hold no secrets; the token is in the command. So are the SHA-256 of the
+  agents the hub ships (`--sha256`), with `--version` on a release and
+  `--from-hub` on any other build. In a container the agent reads
   `FARRANEST_HUB`, `FARRANEST_HUB_KEY`, `FARRANEST_TOKEN` and `FARRANEST_NAME` when
   there is no `agent.yml`.
 - The hub's own host gets a machine record before any agent connects

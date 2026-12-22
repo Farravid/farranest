@@ -55,6 +55,9 @@ type Fleet struct {
 	Host     HostDocker // nil: no Docker on this host
 	Log      *slog.Logger
 	Demo     bool
+	// AgentDist holds the agent binaries the hub offers; the enrollment
+	// command carries their hashes.
+	AgentDist string
 	// Interval is how often agents report (default 30 s).
 	Interval time.Duration
 	// Agents asks the update agent in its system modes (internal/agentes);

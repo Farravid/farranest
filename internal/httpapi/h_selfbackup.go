@@ -40,6 +40,9 @@ func (s *Server) selfBackupDownload(w http.ResponseWriter, r *http.Request, c *r
 		return
 	}
 	defer f.Close()
+	// Out of the folder already: it stays readable while open, and nothing is
+	// left behind if Farranest stops halfway.
+	os.Remove(tmp)
 	if fi, err := f.Stat(); err == nil {
 		w.Header().Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
 	}

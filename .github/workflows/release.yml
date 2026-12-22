@@ -62,7 +62,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   images:
-    needs: release-please
+    # After agent: the hub image downloads the binaries that job attaches.
+    needs: [release-please, agent]
     if: needs.release-please.outputs.created == 'true'
     permissions:
       contents: read

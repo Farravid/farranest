@@ -46,9 +46,33 @@ enroll=$(curl -fsS -b "$JAR" -H "X-Farranest-CSRF: $csrf" -X POST "$API/agents/e
 token=$(printf "%s\n" "$enroll" | jq -r .token)
 hubkey=$(printf "%s\n" "$enroll" | jq -r .hubKey)
 
-# --from-hub until there are GitHub releases; then also the default path.
+# This image is no release, so the command downloads from the hub and pins the
+# agent this image ships.
+pins=$(printf "%s\n" "$enroll" | jq -r .commands.linux | grep -o -- '--from-hub --sha256 [^ ]*')
+
+# A binary changed after the command was made is not installed.
+altered=$(mktemp)
+refusal=$(mktemp)
+curl -fsS "$API/agent/download/linux-$(dpkg --print-architecture)" -o "$altered"
+printf x >> "$altered"
+if curl -fsS "$API/agent/install.sh" |
+  sudo sh -s -- --hub "$HUB" --hub-key "$hubkey" --name e2e --binary "$altered" --sha256 "${pins##* }" 2>"$refusal"; then
+  echo "install.sh installed an altered agent" >&2
+  exit 1
+fi
+cat "$refusal"
+if ! grep -q "nothing was installed" "$refusal"; then
+  echo "install.sh failed, but not because of the altered agent" >&2
+  exit 1
+fi
+if [ -e /usr/local/bin/farranest-agent ]; then
+  echo "install.sh left an altered agent behind" >&2
+  exit 1
+fi
+
+# shellcheck disable=SC2086 # two options in one variable
 curl -fsS "$API/agent/install.sh" |
-  sudo sh -s -- --hub "$HUB" --hub-key "$hubkey" --token "$token" --name e2e --from-hub
+  sudo sh -s -- --hub "$HUB" --hub-key "$hubkey" --token "$token" --name e2e $pins
 
 for _ in $(seq 60); do
   status=$(curl -fsS -b "$JAR" "$API/machines" | jq -r '.[] | select(.name == "e2e") | .status')
