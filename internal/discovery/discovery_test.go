@@ -117,3 +117,28 @@ func TestDockerOnlyNonWebPorts(t *testing.T) {
 		t.Fatalf("a database on loopback: no check at all: %+v", got[1])
 	}
 }
+
+// farranest.url alone is link and check; farranest.check moves the check or removes it.
+func TestDockerCheckLabel(t *testing.T) {
+	for label, want := range map[string]string{
+		"":                       "https://app.example.com",
+		"typo":                   "https://app.example.com",
+		"http://app:8080/health": "http://app:8080/health",
+		"tcp://app:8080":         "tcp://app:8080",
+		"False":                  "",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode([]map[string]any{{"Id": "aaaaaaaaaaaaaaaa", "Names": []string{"/app"}, "Image": "app",
+				"Labels": map[string]string{"farranest.url": "https://app.example.com", "farranest.check": label}}})
+		}))
+		d := &Docker{Client: dockerapi.New("tcp://" + srv.Listener.Addr().String())}
+		got, err := d.Discover(context.Background())
+		srv.Close()
+		if err != nil || len(got) != 1 {
+			t.Fatalf("%q: %+v %v", label, got, err)
+		}
+		if got[0].URL != "https://app.example.com" || got[0].CheckURL != want || (got[0].NoCheck != "") != (want == "") {
+			t.Errorf("%q: %+v", label, got[0])
+		}
+	}
+}

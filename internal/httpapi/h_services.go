@@ -481,7 +481,7 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 		}
 	}
 	if len(noCheck) > 0 {
-		summary = fmt.Sprintf("With their card and monitors: %s. No HTTP check for these, because their port is not a web one or is published only on the host's loopback (127.0.0.1 or ::1), which Farranest cannot reach from its container (the container's monitor watches them): %s.", strings.Join(shown, ", "), strings.Join(noCheck, ", "))
+		summary = fmt.Sprintf("With their card and monitors: %s. No HTTP check for these, because their label turns it off, their port is not a web one or it is published only on the host's loopback (127.0.0.1 or ::1), which Farranest cannot reach from its container (the container's monitor watches them): %s.", strings.Join(shown, ", "), strings.Join(noCheck, ", "))
 	}
 	s.Review.Added(ctx, "service", "batch", fmt.Sprintf("%d services added to Overview", len(items)),
 		summary, review.NewAction("service.forget", map[string]any{"items": items}))
