@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -122,38 +123,57 @@ func TestJobPeriod(t *testing.T) {
 	if p := JobPeriod(agentproto.Job{Runs: one}); p != 0 {
 		t.Fatalf("unknown: %s", p)
 	}
-	// A Proxmox backup, which comes without its schedule, started by hand 18
-	// times in 50 minutes.
-	burst := func(from time.Time) (rs []agentproto.JobRun) {
-		for i := range 18 {
-			s := from.Add(time.Duration(i) * 50 * time.Minute / 17)
-			rs = append(rs, agentproto.JobRun{Start: s.UnixMilli(), End: s.Add(30 * time.Second).UnixMilli(), Result: "ok"})
-		}
-		return rs
-	}
-	tests := agentproto.Job{ID: "vzdump:nightly", Source: "pve", Kind: "backup", Runs: burst(now.Add(-5 * time.Hour))}
-	if p := JobPeriod(tests); p != 0 {
-		t.Errorf("only runs by hand: %s", p)
-	}
-	if o := JobObservation(tests, now, time.Time{}); o.Kind == "job_overdue" {
-		t.Errorf("nobody has to start it again: %s", o.Message)
-	}
-	nights := dailyRuns(now.AddDate(0, 0, -1), 5, time.Minute)
-	afterwards := append(nights, burst(time.UnixMilli(nights[4].Start).Add(6*time.Hour))...)
-	if p := JobPeriod(agentproto.Job{Source: "pve", Runs: afterwards}); p != 24*time.Hour {
-		t.Errorf("nightly, then by hand: %s", p)
-	}
-	var hourly []agentproto.JobRun
-	for i := 30; i > 0; i-- {
-		hourly = append(hourly, agentproto.JobRun{Start: now.Add(-time.Duration(i) * time.Hour).UnixMilli(), Result: "ok"})
-	}
-	if p := JobPeriod(agentproto.Job{Source: "pve", Runs: hourly}); p != time.Hour {
-		t.Errorf("every hour for more than a day: %s", p)
-	}
 	for _, sch := range []string{"boot", "path /x", "PathChanged /var/lib/app/app.config.json", "PathModified /a; PathExists /b"} {
 		if p := JobPeriod(agentproto.Job{Schedule: sch, Runs: dailyRuns(now, 5, time.Minute)}); p != 0 {
 			t.Errorf("%q runs on an event, never late: %s", sch, p)
 		}
+	}
+}
+
+// A Proxmox or PBS job that comes without its schedule: runs started by hand
+// must not pass for one.
+func TestJobPeriodWithoutSchedule(t *testing.T) {
+	t0 := time.Date(2026, 6, 1, 1, 0, 0, 0, time.UTC)
+	every := func(from time.Time, gap time.Duration, n int) (rs []agentproto.JobRun) {
+		for i := range n {
+			s := from.Add(time.Duration(i) * gap)
+			rs = append(rs, agentproto.JobRun{Start: s.UnixMilli(), End: s.Add(30 * time.Second).UnixMilli(), Result: "ok"})
+		}
+		return rs
+	}
+	day := 24 * time.Hour
+	burst := func(from time.Time) []agentproto.JobRun { return every(from, 3*time.Minute, 18) }
+	join := slices.Concat[[]agentproto.JobRun]
+	var twice []agentproto.JobRun // one job at 01:00 and another at 02:00, reported as one
+	for i := range 40 {
+		twice = append(twice, every(t0.Add(time.Duration(i)*day), time.Hour, 2)...)
+	}
+	for name, c := range map[string]struct {
+		runs []agentproto.JobRun
+		want time.Duration
+	}{
+		"a burst":                         {burst(t0), 0},
+		"three bursts in a day":           {join(burst(t0), burst(t0.Add(3*time.Hour)), burst(t0.Add(6*time.Hour))), 0},
+		"nightly, then a burst":           {join(every(t0, day, 5), burst(t0.Add(4*day+6*time.Hour))), day},
+		"weekly, then a burst":            {join(every(t0, 7*day, 5), burst(t0.Add(30*day))), 7 * day},
+		"two a night for weeks":           {twice, day},
+		"hourly long ago, nightly, burst": {join(every(t0, time.Hour, 30), every(t0.Add(3*day), day, 20), burst(t0.Add(22*day+6*time.Hour))), day},
+		"hourly for less than a day":      {every(t0, time.Hour, 20), 0},
+		"hourly":                          {every(t0, time.Hour, 30), time.Hour},
+		"every six hours":                 {every(t0, 6*time.Hour, 8), 6 * time.Hour},
+	} {
+		for _, src := range []string{"pve", "pbs"} {
+			if p := JobPeriod(agentproto.Job{Source: src, Runs: c.runs}); p != c.want {
+				t.Errorf("%s, %s: %s, want %s", src, name, p, c.want)
+			}
+		}
+	}
+	if p := JobPeriod(agentproto.Job{Source: "pve", Schedule: "*/1:00", Runs: every(t0, time.Hour, 5)}); p != time.Hour {
+		t.Errorf("with its schedule every run counts: %s", p)
+	}
+	j := agentproto.Job{ID: "vzdump:201", Kind: "backup", Source: "pve", Runs: burst(t0)}
+	if o := JobObservation(j, t0.Add(4*time.Hour), time.Time{}); o.Kind == "job_overdue" {
+		t.Errorf("nobody has to start it again: %s", o.Message)
 	}
 }
 
