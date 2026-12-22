@@ -315,8 +315,10 @@ func (f *Fleet) copyLocks(ctx context.Context, machine int64, d *agentproto.Task
 
 // syncCopyLocks writes again the other plans of a machine that share a
 // repository or a lock with a copy: their saved scripts are from before it.
-// One that no longer shares them keeps the locks, which do no harm.
+// One that no longer shares them keeps the locks, which do no harm. It goes on
+// if the person closes the page: nothing else would write the rest.
 func (f *Fleet) syncCopyLocks(ctx context.Context, machine int64) {
+	ctx = context.WithoutCancel(ctx)
 	rows, err := f.taskRows(ctx, "WHERE machine_id=?", machine)
 	if err != nil {
 		f.Log.Error("could not look for plans that share a repository with a copy", "machine", machine, "err", err)

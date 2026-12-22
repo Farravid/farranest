@@ -1139,7 +1139,8 @@ pattern, the task gets `Task.createsRepo` and a warning in the UI.
 A plan can save to **several repositories** (`copyTo`, `internal/fleet/copies.go`).
 Each extra one is a task of its own on the agent, `copy-<repo>-<hash of the
 plan's name>`, with a manual trigger; the hub derives it from the plan and never
-stores it as a task. The backup starts them after its check, without waiting, so
+stores it as a task. The backup starts them once it has ended well (after its check,
+unless a copy in progress put that off), without waiting, so
 a copy can neither fail nor delay the backup that started it. A copy never runs
 `restic init`, reads the plan's repository with `--no-lock`, and refuses two
 paths to the same repository (same id). `restic copy` exits with 0 even when it

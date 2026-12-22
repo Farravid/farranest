@@ -740,6 +740,53 @@ func TestAddingACopyRewritesThePlansItTouches(t *testing.T) {
 	}
 }
 
+// Closing the page while the first plan is sent doesn't leave the rest with a
+// script from before the copy.
+func TestAddingACopyRewritesEveryPlanAfterTheCallerLeft(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "mini", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "pl", LastSeen: c.now()})
+	peer := &slowPeer{}
+	f.AttachPeer(ctx, id, peer)
+	f.connectSyncs.Wait()
+	f.mu.Lock()
+	f.ms[id].features = []string{agentproto.FeatureTaskTriggers}
+	f.mu.Unlock()
+	var repos []int64
+	for _, name := range []string{"main", "usb"} {
+		r, err := f.DB.ExecContext(ctx, `INSERT INTO backup_repos(machine_id,name,url,password_file,options,lock,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+			id, name, "/srv/"+name, "/root/"+name, "[]", "", "t", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, _ := r.LastInsertId()
+		repos = append(repos, n)
+	}
+	main, usb := repos[0], repos[1]
+	create := func(ctx context.Context, name string, repo int64, to ...agentproto.PlanCopy) Task {
+		tk, err := f.CreateTask(ctx, id, agentproto.TaskDef{Name: name, Title: name, Kind: "backup", Schedule: "*-*-* 23:40", Enabled: true,
+			Plan: &agentproto.BackupPlan{Repo: repo, Tag: name, Paths: []string{"/etc"}, CopyTo: to}}, "sam")
+		if err != nil && ctx.Err() == nil {
+			t.Fatal(err)
+		}
+		return tk
+	}
+	plans := []Task{create(ctx, "photos", usb), create(ctx, "music", usb), create(ctx, "books", usb)}
+	req, cancel := context.WithCancel(ctx)
+	defer cancel()
+	peer.during = cancel
+	create(req, "docs", main, agentproto.PlanCopy{Repo: usb})
+	if req.Err() == nil {
+		t.Fatal("the request was never cancelled")
+	}
+	for _, p := range plans {
+		got, _, err := f.Task(ctx, p.ID)
+		if err != nil || got.Version != 2 || !got.Applied || !strings.Contains(got.Script, copyLock(usb)) {
+			t.Errorf("%s: version %d, applied %v, err %v", p.Name, got.Version, got.Applied, err)
+		}
+	}
+}
+
 func TestCloudPlanWithCopiesComingIn(t *testing.T) {
 	s := planScript(goldenPlan(), agentproto.ResticRepo{URL: "rclone:remote:x", PasswordFile: "/root/pw"}, copyLocks{repo: 3}, "copy-4-aaaaaaaa")
 	guard, end := strings.Index(s, "\nif flock -w 1800 "), strings.Index(s, "left for the next backup")

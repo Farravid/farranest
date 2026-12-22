@@ -62,7 +62,7 @@ Under **Also copy to**, choose other repositories of the same machine. After eac
 - A copy never creates a repository. If an external disk is not mounted, the copy fails and says so.
 - You can restore from any of them, even if the main one is lost. Open the repository and choose the snapshot.
 
-Copies start when the backup has been checked, and each one can take up to 20 hours. If the network fails in the middle of a copy, or the machine shuts down, the next one continues with what is missing.
+Copies start when the backup has ended well, and each one can take up to 20 hours. If the network fails in the middle of a copy, or the machine shuts down, the next one continues with what is missing.
 
 Another plan can back up to a repository while a copy is being written there. Its backup is made as usual. Its retention and check need the repository to themselves, so they wait up to 30 minutes for the copy. After that they are left for the next backup, the log says so, and the run ends well. If the plan cleans up or reads all the data on a chosen day, that waits for the same day of the next week.
 
@@ -71,6 +71,8 @@ At the end of a copy, its check and cleanup also need the repository to themselv
 A copy does not lock the main repository. If another plan or a script of yours cleans that repository during a copy, the copy can fail; the next one continues.
 
 The first copy takes every snapshot of the plan, so it can take long. Adding a repository changes nothing in the main one. If you remove a repository from the plan, the snapshots already there stay.
+
+Before a copy or a plan that shares its repository with one, restic removes the locks of processes that no longer run on that machine. It recognizes them by the machine's name and the process number. If you also run restic in a container against the same repository, give the container a host name different from the machine's, so that its lock is respected.
 
 Two SFTP repositories cannot be copied to each other when one of them has its own `sftp.command` option, because restic would use it for both. Put the key and the host in root's SSH configuration instead.
 
