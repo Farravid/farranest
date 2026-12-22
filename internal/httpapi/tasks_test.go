@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/caller"
 )
 
 // tasksPeer accepts every tasks.apply.
@@ -18,6 +21,9 @@ func (p *tasksPeer) Call(ctx context.Context, name string, args any) (json.RawMe
 	if name == "tasks.apply" {
 		p.sets = append(p.sets, args.(agentproto.TasksApplyArgs).Tasks)
 		return json.Marshal(agentproto.TasksApplyResult{})
+	}
+	if name == "tasks.inspect" {
+		return json.Marshal(agentproto.TaskDef{Name: "nightly", Title: "Nightly", Kind: "backup", Schedule: "*-*-* 05:00:00", Script: "#!/bin/bash\nexport TOKEN=hunter2\n", Replaces: "nightly.service"})
 	}
 	return nil, errors.New("unknown_command")
 }
@@ -208,5 +214,134 @@ func TestRestartKeyRunsOnlyRemedies(t *testing.T) {
 	}
 	if st, out := c.bearer(admin, "POST", fmt.Sprintf("/api/v1/tasks/%d/run", sched), map[string]any{}); st == 403 {
 		t.Fatalf("admin key refused: %d %v", st, out)
+	}
+}
+
+// The script of a hand-made unit carries its Environment= values: a person on
+// the web needs it to adopt the task, a key and the AI chat don't get it.
+func TestAdoptHidesTheScriptFromKeysAndChat(t *testing.T) {
+	c, _, local := newFleetServer(t)
+	c.setup()
+	ctx := context.Background()
+	c.srv.Fleet.AttachPeer(ctx, local, &tasksPeer{})
+	c.srv.Fleet.IngestJobs(ctx, local, agentproto.JobsReport{At: 1, Jobs: []agentproto.Job{{ID: "systemd:nightly.timer", Source: "systemd", Unit: "nightly.service", Kind: "backup", Title: "nightly"}}})
+	_, jobs := c.doList("GET", "/api/v1/jobs")
+	if len(jobs) != 1 {
+		t.Fatalf("jobs %v", jobs)
+	}
+	path := fmt.Sprintf("/api/v1/jobs/%v/adopt", jobs[0]["id"])
+	if resp, out := c.do("GET", path, nil, false); resp.StatusCode != 200 || !strings.Contains(fmt.Sprint(out["script"]), "hunter2") || out["scriptHidden"] != nil {
+		t.Errorf("a person: %d %v", resp.StatusCode, out)
+	}
+	st, out := c.bearer(c.newKey("ops", []string{"read", "admin"}, false), "GET", path, nil)
+	if st != 200 || strings.Contains(fmt.Sprint(out), "hunter2") || out["scriptHidden"] != true || out["schedule"] != "*-*-* 05:00:00" || out["replaces"] != "nightly.service" {
+		t.Errorf("a key: %d %v", st, out)
+	}
+	st, body, err := c.srv.Do(ctx, caller.Caller{Kind: "user", UserID: 1, Via: "chat"}, "GET", path, nil, nil)
+	if err != nil || st != 200 || strings.Contains(string(body), "hunter2") || !strings.Contains(string(body), `"scriptHidden":true`) {
+		t.Errorf("the chat: %d %s %v", st, body, err)
+	}
+}
+
+// Once adopted, the script stays hidden from keys and the chat on every route
+// that returns the task, also after a key clears "replaces".
+func TestAdoptedTaskHidesItsScript(t *testing.T) {
+	c, _, local := newFleetServer(t)
+	c.setup()
+	ctx := context.Background()
+	c.srv.Fleet.AttachPeer(ctx, local, &tasksPeer{})
+	def := agentproto.TaskDef{Name: "nightly", Title: "Nightly", Kind: "backup", Schedule: "*-*-* 05:00:00", Enabled: true,
+		Script: "#!/bin/bash\nPASS=hunter2\n", Replaces: "nightly.service"}
+	tk, err := c.srv.Fleet.CreateTask(ctx, local, def, "sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	def.Name, def.Replaces = "plain", ""
+	plain, err := c.srv.Fleet.CreateTask(ctx, local, def, "sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.srv.Store.DB.ExecContext(ctx, `INSERT INTO backup_repos(machine_id,name,url,password_file,options,lock,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+		local, "a", "sftp:u@192.0.2.10:/repo", "/root/.restic/p", "[]", "", "t", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, _ := res.LastInsertId()
+
+	key, reader := c.newKey("ops", []string{"read", "admin"}, false), c.newKey("viewer", []string{"read"}, false)
+	chat := func(method, path string, body any) (int, string) {
+		var b []byte
+		if body != nil {
+			b, _ = json.Marshal(body)
+		}
+		st, out, err := c.srv.Do(ctx, caller.Caller{Kind: "user", UserID: 1, Via: "chat"}, method, path, b, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st, string(out)
+	}
+	base := fmt.Sprintf("/api/v1/tasks/%d", tk.ID)
+	hidden := func(what string, st int, out string) {
+		t.Helper()
+		if st != 200 || strings.Contains(out, "hunter2") || !strings.Contains(out, "scriptHidden") {
+			t.Errorf("%s: %d %s", what, st, out)
+		}
+	}
+	for _, r := range []struct {
+		method, path string
+		body         map[string]any
+	}{
+		{"GET", base, nil},
+		{"GET", base + "/versions/1", nil},
+		{"PUT", base, map[string]any{"title": "Renamed", "replaces": ""}},
+		{"GET", base, nil}, // "replaces" cleared
+		{"PUT", base + "/script", map[string]any{"title": "Again"}},
+		{"POST", base + "/versions/1/restore", map[string]any{}},
+	} {
+		var body any
+		if r.body != nil {
+			body = r.body
+		}
+		st, out := c.bearer(key, r.method, r.path, body)
+		hidden("key "+r.method+" "+r.path, st, fmt.Sprint(out))
+		st, s := chat(r.method, r.path, body)
+		hidden("chat "+r.method+" "+r.path, st, s)
+	}
+
+	// The approval of a change shows a diff against the script.
+	st, out := c.bearer(key, "PUT", base+"/script", map[string]any{"plan": agentproto.BackupPlan{Repo: repo, Tag: "etc", Paths: []string{"/etc"}, Keep: agentproto.BackupKeep{Daily: 1}}})
+	if st != 202 {
+		t.Fatalf("the plan did not wait for a person: %d %v", st, out)
+	}
+	one := fmt.Sprintf("/api/v1/approvals/%v", out["approval"].(map[string]any)["id"])
+	if _, a := c.do("GET", one, nil, false); !strings.Contains(fmt.Sprint(a["detail"]), "hunter2") {
+		t.Errorf("a person must see the diff: %v", a)
+	}
+	// Its result is the saved task: as if it had been approved.
+	c.srv.Store.DB.ExecContext(ctx, `UPDATE approvals SET status='approved',result_status=200,result_body='{"script":"hunter2"}'`)
+	for _, path := range []string{one, "/api/v1/approvals"} {
+		st, s := chat("GET", path, nil)
+		if st != 200 || strings.Contains(s, "hunter2") || !strings.Contains(s, "approved") {
+			t.Errorf("chat %s: %d %s", path, st, s)
+		}
+		req, _ := http.NewRequest("GET", c.base+path, nil)
+		req.Header.Set("Authorization", "Bearer "+reader)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || strings.Contains(string(b), "hunter2") || !strings.Contains(string(b), "approved") {
+			t.Errorf("key %s: %d %s", path, resp.StatusCode, b)
+		}
+	}
+
+	// A person, and a task that was never adopted, keep the script.
+	if _, out := c.do("GET", base, nil, false); !strings.Contains(fmt.Sprint(out), "hunter2") {
+		t.Errorf("a person lost the script: %v", out)
+	}
+	if _, out := c.bearer(key, "GET", fmt.Sprintf("/api/v1/tasks/%d", plain.ID), nil); !strings.Contains(fmt.Sprint(out), "hunter2") {
+		t.Errorf("a key lost the script of a task that was not adopted: %v", out)
 	}
 }

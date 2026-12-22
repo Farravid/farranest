@@ -145,6 +145,10 @@ func (c *req) actor() string {
 	return "system"
 }
 
+// person: someone signed in on the web, not a key, an AI agent or the chat
+// acting for them.
+func (c *req) person() bool { return c.User != nil && c.Via == "" }
+
 func (c *req) has(scope string) bool {
 	switch {
 	case c.Key != nil:

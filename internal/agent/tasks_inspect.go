@@ -418,7 +418,8 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 		for _, a := range assigns {
 			k, v, ok := strings.Cut(a, "=")
 			if !ok || !regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(k) {
-				return d, fmt.Errorf("Environment: %q is not NAME=value", a)
+				// Not a word of it: it may be part of a password.
+				return d, errors.New("Environment: something in it is not NAME=value")
 			}
 			prelude = append(prelude, "export "+k+"="+shellQuote(v))
 		}

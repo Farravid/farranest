@@ -179,6 +179,14 @@ ReadWritePaths=-/etc/farranest/tasks
 EOF
 fi
 
+# Create the identity as the agent's user before anything runs the agent as
+# root (polkit, below), which would leave identity.json unreadable for it. And
+# before the service starts, or both would write it at once. chown: an earlier
+# version of this script did leave it to root.
+install -d -m 0700 -o farranest-agent -g farranest-agent /var/lib/farranest-agent
+[ ! -f /var/lib/farranest-agent/identity.json ] || chown -h farranest-agent:farranest-agent /var/lib/farranest-agent/identity.json
+FINGERPRINT=$(runuser -u farranest-agent -- /usr/local/bin/farranest-agent fingerprint -config /etc/farranest/agent.yml 2>/dev/null) || FINGERPRINT=""
+
 # Polkit rule generated from units.restartable (empty: restarts nothing).
 if [ -d /etc/polkit-1/rules.d ]; then
   /usr/local/bin/farranest-agent polkit -config /etc/farranest/agent.yml > /etc/polkit-1/rules.d/50-farranest-agent.rules
@@ -213,6 +221,9 @@ SystemCallArchitectures=native
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/etc/shadow -/etc/shadow- -/etc/gshadow -/etc/gshadow- -/etc/ssh -/etc/ssl/private
+DevicePolicy=closed
+DeviceAllow=char-195 rw
 PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
@@ -232,26 +243,43 @@ UMask=0077
 WantedBy=multi-user.target
 EOF
 # SMART: smartctl inherits the agent's capabilities. CAP_SYS_ADMIN is broad,
-# so only with --smart, on machines with physical disks.
-if [ "$SMART" -eq 1 ]; then
-  mkdir -p /etc/systemd/system/farranest-agent.service.d
-  cat > /etc/systemd/system/farranest-agent.service.d/smart.conf <<'EOF'
+# so only with --smart, on machines with physical disks. An existing drop-in
+# keeps what its owner changed; it only gains the device lines, without which
+# the unit above hides the disks.
+SMART_CONF=/etc/systemd/system/farranest-agent.service.d/smart.conf
+if [ -f "$SMART_CONF" ]; then
+  SMART=1
+  if ! grep -q '^DeviceAllow=' "$SMART_CONF"; then
+    cat >> "$SMART_CONF" <<'EOF'
+
+# Added by install.sh: the agent's unit closes every device not named here.
+[Service]
+DeviceAllow=block-* r
+DeviceAllow=char-nvme rw
+EOF
+    echo "farranest-agent: added the disks (DeviceAllow) to $SMART_CONF"
+  fi
+  echo "$SMART_CONF already exists: the rest is left as it is. To write it again, delete it and run this with --smart"
+elif [ "$SMART" -eq 1 ]; then
+  mkdir -p "${SMART_CONF%/*}"
+  cat > "$SMART_CONF" <<'EOF'
 # Written by install.sh --smart: read the health of the disks (SMART).
 # smartctl inherits these capabilities: SATA needs CAP_SYS_RAWIO and NVMe
 # CAP_SYS_ADMIN. Delete it (and daemon-reload) to take them away.
 [Service]
 CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN
 AmbientCapabilities=CAP_SYS_RAWIO CAP_SYS_ADMIN
+# systemd 251 and earlier close every device as soon as ProtectClock= is on,
+# so the disks are named: SATA, SAS and eMMC are block devices, NVMe is not.
+# A RAID controller needs a line of its own (its name is in /proc/devices).
+DeviceAllow=block-* r
+DeviceAllow=char-nvme rw
 EOF
+fi
+if [ "$SMART" -eq 1 ]; then
   [ -x /usr/sbin/smartctl ] || command -v smartctl >/dev/null ||
     echo "farranest-agent: WARNING: smartctl is missing; install smartmontools to read the disks' SMART" >&2
 fi
-
-# Create the identity before the service starts and read the fingerprint now:
-# after the restart the service may not have made its state folder yet, and
-# both would write identity.json at once.
-install -d -m 0700 -o farranest-agent -g farranest-agent /var/lib/farranest-agent
-FINGERPRINT=$(runuser -u farranest-agent -- /usr/local/bin/farranest-agent fingerprint -config /etc/farranest/agent.yml 2>/dev/null) || FINGERPRINT=""
 
 systemctl daemon-reload
 systemctl enable farranest-agent.service

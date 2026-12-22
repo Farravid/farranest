@@ -347,14 +347,19 @@ func (s *Server) approvalsList(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	defer rows.Close()
-	out := []Approval{}
+	var list []*approvalRow
 	for rows.Next() {
 		a, err := scanApproval(rows)
 		if err != nil {
 			writeErr(w, 500, "internal", err.Error())
 			return
 		}
-		out = append(out, a.Approval)
+		list = append(list, a)
+	}
+	rows.Close()
+	out := []Approval{}
+	for _, a := range list {
+		out = append(out, s.approvalFor(ctx, c, a))
 	}
 	writeJSON(w, 200, out)
 }
@@ -370,7 +375,7 @@ func (s *Server) approvalsGet(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 404, "not_found", "That approval does not exist")
 		return
 	}
-	writeJSON(w, 200, a.Approval)
+	writeJSON(w, 200, s.approvalFor(r.Context(), c, a))
 }
 
 // approvalDecide is public at the router: it accepts either the ntfy button's
