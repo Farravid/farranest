@@ -39,9 +39,11 @@ chmod -R go-rwx "$COPIES"
 
 # A plan never creates its repository: what cannot be read may still exist.
 "${R[@]}" cat config >/dev/null || { log "cannot open the repository, so nothing was backed up. Check that its disk is mounted, its password and the network. If it does not exist yet, create it in Farranest, under Automation > Backups"; exit 1; }
+NO_SCAN=()
+if restic backup --help | grep -e --no-scan >/dev/null; then NO_SCAN=(--no-scan); fi # restic 0.15 or newer
 backup_run() {
   log "backup"
-  "${R[@]}" backup --tag "$TAG" --no-scan \
+  "${R[@]}" backup --tag "$TAG" "${NO_SCAN[@]}" \
     '/etc' \
     '/srv/data' \
     '/var/backups/farranest-sqlite/example' \

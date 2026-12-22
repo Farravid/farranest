@@ -239,9 +239,10 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 
 	w("")
 	b.WriteString(openRepo)
+	b.WriteString(noScan)
 	w(`backup_run() {`)
 	w(`  log "backup"`)
-	b.WriteString(`  ` + V + `"${R[@]}" backup --tag "$TAG" --no-scan`)
+	b.WriteString(`  ` + V + `"${R[@]}" backup --tag "$TAG" "${NO_SCAN[@]}"`)
 	for _, x := range paths {
 		b.WriteString(" \\\n    " + q(x))
 	}
@@ -353,10 +354,20 @@ const openRepo = `# A plan never creates its repository: what cannot be read may
 "${R[@]}" cat config >/dev/null || { log "cannot open the repository, so nothing was backed up. Check that its disk is mounted, its password and the network. If it does not exist yet, create it in Farranest, under Automation > Backups"; exit 1; }
 `
 
+// noScan skips the walk that only estimates the size for a progress bar.
+// Debian 12 has restic 0.14, which stops at an option it doesn't know.
+const noScan = `NO_SCAN=()
+if restic backup --help | grep -e --no-scan >/dev/null; then NO_SCAN=(--no-scan); fi # restic 0.15 or newer
+`
+
 // openOrInit is what plans had in place of openRepo until 0.1.0.
 const openOrInit = `# Only the first time: if the repository exists and cannot be read, init fails and stops.
 "${R[@]}" cat config >/dev/null 2>&1 || { log "new repository"; "${R[@]}" init; }
 `
+
+// planScript010 turns a script of planScript into the one 0.1.0 wrote for the
+// same plan.
+var planScript010 = strings.NewReplacer(openRepo, openOrInit, noScan, "", `"${NO_SCAN[@]}"`, "--no-scan")
 
 var initOnFailure = regexp.MustCompile(`(?m)^[^#\n]*(?:\brestic\b|\$\{R\[@\]\}).*\|\|.*\binit\b`)
 
@@ -364,13 +375,13 @@ var initOnFailure = regexp.MustCompile(`(?m)^[^#\n]*(?:\brestic\b|\$\{R\[@\]\}).
 func createsRepo(script string) bool { return initOnFailure.MatchString(script) }
 
 // planWithoutInit is d with the script its plan gives now, when the saved one
-// is exactly what Farranest wrote with openOrInit; false leaves d as it is.
+// is exactly what 0.1.0 wrote; false leaves d as it is.
 func (f *Fleet) planWithoutInit(ctx context.Context, machine int64, d agentproto.TaskDef) (agentproto.TaskDef, bool, error) {
 	if d.Plan == nil || !createsRepo(d.Script) {
 		return d, false, nil
 	}
 	s, err := f.PlanScript(ctx, machine, d.Plan)
-	if err != nil || d.Script != strings.Replace(s, openRepo, openOrInit, 1) {
+	if err != nil || d.Script != planScript010.Replace(s) {
 		return d, false, err
 	}
 	d.Script = s

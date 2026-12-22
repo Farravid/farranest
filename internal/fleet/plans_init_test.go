@@ -26,11 +26,16 @@ if [ -n "$FAIL_CAT" ]; then
   esac
 fi
 [ -n "$REAL" ] && exec "$REAL" "$@"
-case "$1" in
+[ "$*" = "backup --help" ] || case "$1" in
 init) mkdir -p "$RESTIC_REPOSITORY"; new key; echo id >"$RESTIC_REPOSITORY/config" ;;
 *) [ -f "$RESTIC_REPOSITORY/config" ] || { echo "Fatal: unable to open config file" >&2; exit 1; } ;;
 esac
-[ "$1" = backup ] && new snapshot
+case "$*" in
+"backup --help") [ -n "$OLD" ] || echo "  --no-scan" ;;
+backup*--no-scan*) [ -z "$OLD" ] || { echo "unknown flag: --no-scan" >&2; exit 1; }; new snapshot ;;
+backup*) new snapshot ;;
+ls*) echo "${@: -1}" ;;
+esac
 exit 0
 `
 
@@ -64,11 +69,7 @@ func TestPlanNeverCreatesItsRepository(t *testing.T) {
 		t.Skip("no bash")
 	}
 	fakes := map[string]string{"fake restic": ""}
-	if p, err := exec.LookPath("restic"); err != nil {
-		t.Log("no restic here: only the fake one")
-	} else if help, _ := exec.Command(p, "backup", "--help").Output(); !strings.Contains(string(help), "--no-scan") {
-		t.Log("this restic is too old for a plan (0.15 or newer)")
-	} else {
+	if p, err := exec.LookPath("restic"); err == nil {
 		fakes["real restic"] = p
 	}
 	for name, real := range fakes {
@@ -91,7 +92,8 @@ func TestPlanNeverCreatesItsRepository(t *testing.T) {
 			script := filepath.Join(dir, "s.sh")
 			rr := agentproto.ResticRepo{URL: repo}
 			rr.PasswordFile = pw
-			os.WriteFile(script, []byte(planScript(&agentproto.BackupPlan{Repo: 1, Tag: "docs", Paths: []string{src}}, rr)), 0o600)
+			os.WriteFile(script, []byte(planScript(&agentproto.BackupPlan{Repo: 1, Tag: "docs", Paths: []string{src},
+				Required: []string{filepath.Join(src, "a.txt")}, Keep: agentproto.BackupKeep{Daily: 7}}, rr)), 0o600)
 			run := func(extra ...string) (string, string, error) {
 				os.Remove(calls)
 				cmd := exec.Command(bash, script)
@@ -127,6 +129,12 @@ func TestPlanNeverCreatesItsRepository(t *testing.T) {
 			healthy := len(tree(t, mount))
 			if out, _, err := run(); err != nil || len(tree(t, mount)) <= healthy {
 				t.Fatalf("a repository that opens is backed up: %v\n%s", err, out)
+			}
+			if _, calls, _ := run(); real == "" && !strings.Contains(calls, " --no-scan ") {
+				t.Errorf("without --no-scan restic walks the folders twice:\n%s", calls)
+			}
+			if out, _, err := run("OLD=1"); err != nil {
+				t.Errorf("restic 0.14 has no --no-scan: %v\n%s", err, out)
 			}
 			t.Run("config can't be read", func(t *testing.T) { refuses(t, mount, "FAIL_CAT=1") })
 			t.Run("disk not mounted", func(t *testing.T) {
@@ -180,7 +188,7 @@ func TestDropPlanInit(t *testing.T) {
 			t.Fatal(err)
 		}
 		d = tk.TaskDef
-		d.Script = strings.Replace(d.Script, openRepo, openOrInit, 1) + edit
+		d.Script = planScript010.Replace(d.Script) + edit
 		if !plan {
 			d.Plan = nil
 		}
@@ -242,7 +250,7 @@ func TestUndoDeleteDropsPlanInit(t *testing.T) {
 	if err := f.withPlan(ctx, id, &d); err != nil {
 		t.Fatal(err)
 	}
-	d.Script = strings.Replace(d.Script, openRepo, openOrInit, 1)
+	d.Script = planScript010.Replace(d.Script)
 	def, _ := json.Marshal(d)
 	p := &taskPeer{}
 	f.AttachPeer(ctx, id, p)
@@ -260,6 +268,45 @@ func TestUndoDeleteDropsPlanInit(t *testing.T) {
 			if createsRepo(d.Script) {
 				t.Error("the agent got the script with init")
 			}
+		}
+	}
+}
+
+// TestDropPlanInitFrom010: the scripts in plans-v0.1.0 were written by the code of
+// that tag, so they are what an updated installation has saved.
+func TestDropPlanInitFrom010(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "mini", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "d1", LastSeen: c.now()})
+	want := map[int64]string{}
+	for name, repo := range goldenRepos {
+		script, err := os.ReadFile(filepath.Join("testdata", "plans-v0.1.0", name+".sh"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts, _ := json.Marshal(repo.Options)
+		res, err := f.DB.ExecContext(ctx, `INSERT INTO backup_repos(machine_id,name,url,password_file,options,lock,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+			id, name, repo.URL, repo.PasswordFile, string(opts), repo.Lock, "t", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := goldenPlan()
+		p.Repo, _ = res.LastInsertId()
+		d := agentproto.TaskDef{Name: name, Title: name, Kind: "backup", Schedule: "*-*-* 23:40", Enabled: true, Plan: p, Script: string(script)}
+		b, _ := json.Marshal(d)
+		if res, err = f.DB.ExecContext(ctx, `INSERT INTO tasks(machine_id,name,def,version,applied_version,updated_by,updated_at) VALUES(?,?,?,1,1,'sam',1)`, id, name, string(b)); err != nil {
+			t.Fatal(err)
+		}
+		tid, _ := res.LastInsertId()
+		want[tid] = planScript(p, repo)
+	}
+	if err := f.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for id, script := range want {
+		tk, _, err := f.Task(ctx, id)
+		if err != nil || tk.Version != 2 || tk.Script != script || tk.CreatesRepo {
+			t.Errorf("%s was not rewritten: version %d %v", tk.Name, tk.Version, err)
 		}
 	}
 }

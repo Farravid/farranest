@@ -81,6 +81,7 @@ func TestPlanScriptCloud(t *testing.T) {
 echo "restic $*" >>"$LOG"
 n() { c=$(cat "$LOG.$1" 2>/dev/null || echo 0); echo $((c+1)) >"$LOG.$1"; echo $((c+1)); }
 case " $* " in
+*" --help "*) echo "  --no-scan" ;;
 *" backup "*) [ "$(n backup)" = 1 ] || exit 3 ;;
 *" ls "*) echo "${@: -1}" ;;
 *" check "*) [ "$(n check)" = 1 ] && { echo "restic repair packs abcdef12"; exit 1; } ;;
@@ -125,7 +126,7 @@ exit 0
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
 	}
-	if n := strings.Count(got, " backup "); n != 2 {
+	if n := strings.Count(got, " backup --tag "); n != 2 {
 		t.Errorf("backups: %d, want 2 (the second after the repair)", n)
 	}
 	// Under the limit it fails, but after forget and prune, which free space.
