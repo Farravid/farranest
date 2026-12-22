@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
@@ -30,6 +32,8 @@ type Restic struct {
 	Dir string
 	// Run starts the unit and waits for it (nil off Linux).
 	Run ResticRunner
+	// initMu: two inits of one path at once would both find it free.
+	initMu sync.Mutex
 }
 
 // resticRun is one restic invocation as a one-off root unit.
@@ -47,6 +51,16 @@ type resticRun struct {
 
 // ResticRunner runs r to completion; ok is restic's exit status 0.
 type ResticRunner func(ctx context.Context, r resticRun) (ok bool, err error)
+
+// unitError is a one-off unit that ended badly. Exit is the exit status of
+// its process, -1 if it didn't exit by itself.
+type unitError struct {
+	Err  error
+	Exit int
+}
+
+func (e *unitError) Error() string { return e.Err.Error() }
+func (e *unitError) Unwrap() error { return e.Err }
 
 // Where restores go: always a new folder here, never over the originals.
 const RestoreDir = "/var/restores"
@@ -368,6 +382,78 @@ func (rs *Restic) Restore(ctx context.Context, a agentproto.ResticArgs) (agentpr
 	return res, nil
 }
 
+// --- init ---
+
+// Exit statuses of restic since 0.17. Before it, every failure is 1.
+const (
+	exitNoRepo   = 10
+	exitWrongKey = 12
+)
+
+var resticVersion = regexp.MustCompile(`^restic (\d+)\.(\d+)`)
+
+// canInit says whether this restic is 0.17 or newer. An older one gives the
+// same exit status for a missing repository and for a network error, and its
+// init writes over a repository that lost its config file.
+func canInit(version string) error {
+	m := resticVersion.FindStringSubmatch(version)
+	if m == nil {
+		return fmt.Errorf("restic did not say its version: %q", lastLines(version, 1))
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	if major == 0 && minor < 17 {
+		return fmt.Errorf("restic %s.%s is too old to create a repository safely: 0.17 or newer is needed, because older versions do not tell a missing repository from a network error", m[1], m[2])
+	}
+	return nil
+}
+
+// Init creates the repository only when restic says there is none. That
+// answer alone is not enough with rclone before 1.68, which reports any
+// failure to read the config as "not found": restic's own init then lists the
+// keys and stops if there are any or if the list fails.
+func (rs *Restic) Init(ctx context.Context, a agentproto.ResticArgs) (agentproto.ResticInit, error) {
+	var res agentproto.ResticInit
+	if err := rs.ready(a.Repo); err != nil {
+		return res, err
+	}
+	rs.initMu.Lock()
+	defer rs.initMu.Unlock()
+	v, _, err := rs.run(ctx, a.Repo, time.Minute, "version")
+	if err != nil {
+		return res, err
+	}
+	if err := canInit(string(v)); err != nil {
+		return res, err
+	}
+	probe := func() error {
+		_, _, err := rs.run(ctx, a.Repo, 5*time.Minute, "cat", "config", "--no-lock")
+		return err
+	}
+	err = probe()
+	var ue *unitError
+	switch {
+	case err == nil:
+		res.State = agentproto.ResticExists
+		return res, nil
+	case !errors.As(err, &ue):
+		return res, err
+	case ue.Exit == exitWrongKey:
+		res.State = agentproto.ResticWrongKey
+		return res, nil
+	case ue.Exit != exitNoRepo:
+		return res, fmt.Errorf("nothing was created, because it is not certain that there is no repository there: %w", err)
+	}
+	if _, _, err := rs.run(ctx, a.Repo, 10*time.Minute, "init"); err != nil {
+		return res, err
+	}
+	if err := probe(); err != nil {
+		return res, fmt.Errorf("the repository was created but cannot be opened: %w", err)
+	}
+	res.State = agentproto.ResticCreated
+	return res, nil
+}
+
 // Do runs one restic.* command by name (the agent's Handle and the CLI).
 func (rs *Restic) Do(ctx context.Context, name string, a agentproto.ResticArgs) (any, error) {
 	if rs == nil {
@@ -384,6 +470,8 @@ func (rs *Restic) Do(ctx context.Context, name string, a agentproto.ResticArgs) 
 		return rs.Check(ctx, a)
 	case "restic.restore":
 		return rs.Restore(ctx, a)
+	case "restic.init":
+		return rs.Init(ctx, a)
 	}
 	return nil, fmt.Errorf("unknown restic command: %s", name)
 }

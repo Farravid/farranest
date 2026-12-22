@@ -83,7 +83,8 @@ func TestReposReadCheckRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.CreateRepo(ctx, RepoInput{MachineID: id, Name: "again", URL: r.URL, PasswordFile: "/root/.restic/pass"}, "sam"); !errors.Is(err, ErrTaskExists) {
+	var dup ErrRepoThere
+	if _, err := f.CreateRepo(ctx, RepoInput{MachineID: id, Name: "again", URL: r.URL, PasswordFile: "/root/.restic/pass"}, "sam"); !errors.As(err, &dup) {
 		t.Fatalf("same repository twice: %v", err)
 	}
 	// Creating it starts the first read in the background.
@@ -172,5 +173,70 @@ func TestReposReadAnyHour(t *testing.T) {
 	p.mu.Unlock()
 	if after <= before {
 		t.Fatalf("stale repository not read at 03:00: %d calls before, %d after", before, after)
+	}
+}
+
+type initPeer struct {
+	resticPeer
+	state string
+	err   error
+}
+
+func (p *initPeer) Call(ctx context.Context, name string, args any) (json.RawMessage, error) {
+	if name != "restic.init" {
+		return p.resticPeer.Call(ctx, name, args)
+	}
+	p.mu.Lock()
+	p.names = append(p.names, name)
+	p.mu.Unlock()
+	if p.err != nil {
+		return nil, p.err
+	}
+	return json.Marshal(agentproto.ResticInit{State: p.state})
+}
+
+// A repository is added only when the agent says it created it.
+func TestInitRepo(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "atlas", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "in", LastSeen: c.now()})
+	p := &initPeer{}
+	f.AttachPeer(ctx, id, p)
+	in := InitRepoInput{RepoInput: RepoInput{MachineID: id, Name: "New", URL: "/srv/repo", PasswordFile: "/etc/restic/pw"}}
+	count := func() (n int) {
+		f.DB.QueryRow(`SELECT count(*) FROM backup_repos`).Scan(&n)
+		return
+	}
+	var invalid ErrTaskInvalid
+	if _, err := f.InitRepo(ctx, in, "sam"); !errors.As(err, &invalid) || len(p.names) != 0 {
+		t.Fatalf("without confirming the password is saved: %v %v", err, p.names)
+	}
+	in.Saved = true
+	var there ErrRepoThere
+	for _, st := range []string{agentproto.ResticExists, agentproto.ResticWrongKey} {
+		p.state = st
+		if _, err := f.InitRepo(ctx, in, "sam"); !errors.As(err, &there) || count() != 0 {
+			t.Fatalf("%s: %v, %d repositories", st, err, count())
+		}
+	}
+	p.state = "something new"
+	if _, err := f.InitRepo(ctx, in, "sam"); err == nil || count() != 0 {
+		t.Fatalf("unknown state: %v", err)
+	}
+	p.err = errors.New("restic failed: dial tcp: i/o timeout")
+	if _, err := f.InitRepo(ctx, in, "sam"); err == nil || errors.As(err, &there) || count() != 0 {
+		t.Fatalf("network error: %v", err)
+	}
+	p.state, p.err = agentproto.ResticCreated, nil
+	if r, err := f.InitRepo(ctx, in, "sam"); err != nil || r.URL != "/srv/repo" || count() != 1 {
+		t.Fatalf("created: %+v %v", r, err)
+	}
+
+	f.mu.Lock()
+	f.ms[id].features = nil
+	f.mu.Unlock()
+	in.URL = "/srv/other"
+	if _, err := f.InitRepo(ctx, in, "sam"); !errors.As(err, &invalid) || count() != 1 {
+		t.Fatalf("older agent: %v", err)
 	}
 }

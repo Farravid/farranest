@@ -234,17 +234,23 @@ func (f *Fleet) TaskVersionDef(ctx context.Context, id int64, version int) (Task
 // machine whose agent didn't say it knows them: an older agent would apply
 // it without its mounts, silently, and retire the unit it replaces.
 func (f *Fleet) needTriggers(machine int64) error {
+	name, ok := f.hasFeature(machine, agentproto.FeatureTaskTriggers)
+	if ok {
+		return nil
+	}
+	return ErrTaskInvalid{fmt.Sprintf("The agent of %s does not know the \"boot\", \"path\" and \"manual\" schedules or required mounts (it is older, or has not connected since Farranest started): update it with install.sh and try again", name)}
+}
+
+// hasFeature says whether the machine's agent reported feature, and the
+// machine's name.
+func (f *Fleet) hasFeature(machine int64, feature string) (string, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	m := f.ms[machine]
-	if m != nil && slices.Contains(m.features, agentproto.FeatureTaskTriggers) {
-		return nil
+	if m == nil {
+		return "", false
 	}
-	name := ""
-	if m != nil {
-		name = m.name
-	}
-	return ErrTaskInvalid{fmt.Sprintf("The agent of %s does not know the \"boot\", \"path\" and \"manual\" schedules or required mounts (it is older, or has not connected since Farranest started): update it with install.sh and try again", name)}
+	return m.name, slices.Contains(m.features, feature)
 }
 
 func (f *Fleet) approvedMachine(id int64) (string, bool) {

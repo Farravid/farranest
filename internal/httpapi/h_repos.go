@@ -17,6 +17,7 @@ func (s *Server) repoRoutes() []Route {
 	return []Route{
 		r("GET", "/backups/repos", "Backups", "reposList", "Restic repositories with the latest Farranest read from them (snapshots, size, check, restores)", "read").with(s.reposList).io("", "[]Repo"),
 		r("POST", "/backups/repos", "Backups", "reposCreate", "Adds a restic repository that Farranest reads through its machine's agent (paths only: the password never leaves the machine)", "admin").with(s.reposCreate).io("RepoInput", "Repo"),
+		r("POST", "/backups/repos/init", "Backups", "reposInit", "Creates a restic repository with restic init on its machine and adds it. Never touches a repository that already exists (409)", "admin").person().acts().with(s.reposInit).io("InitRepoInput", "Repo"),
 		r("GET", "/backups/repos/{id}", "Backups", "reposGet", "A repository", "read").with(s.reposGet).io("", "Repo"),
 		r("DELETE", "/backups/repos/{id}", "Backups", "reposDelete", "Removes a repository from Farranest (the repository itself is untouched)", "admin").with(s.reposDelete).io("", "Object"),
 		r("POST", "/backups/repos/{id}/refresh", "Backups", "reposRefresh", "Reads snapshots and size again (in the background)", "admin").acts().with(s.reposRefresh).io("", "Object"),
@@ -51,6 +52,19 @@ func (s *Server) reposCreate(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	out, err := s.Fleet.CreateRepo(r.Context(), in, c.actor())
+	if err != nil {
+		s.taskErr(w, err)
+		return
+	}
+	writeJSON(w, 201, out)
+}
+
+func (s *Server) reposInit(w http.ResponseWriter, r *http.Request, c *req) {
+	var in fleet.InitRepoInput
+	if !decode(w, r, &in) {
+		return
+	}
+	out, err := s.Fleet.InitRepo(r.Context(), in, c.actor())
 	if err != nil {
 		s.taskErr(w, err)
 		return

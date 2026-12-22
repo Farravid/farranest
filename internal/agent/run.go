@@ -351,6 +351,9 @@ func (a *Agent) inventory() agentproto.Inventory {
 	if a.Tasks != nil {
 		inv.Features = append(inv.Features, agentproto.FeatureTaskTriggers)
 	}
+	if a.Restic != nil {
+		inv.Features = append(inv.Features, agentproto.FeatureResticInit)
+	}
 	if a.Cfg.Name != "" {
 		inv.Name = a.Cfg.Name
 	}
@@ -490,7 +493,7 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 			return
 		}
 		res(Inspect(a.Cfg, "", args.Unit))
-	case "restic.snapshots", "restic.stats", "restic.ls", "restic.check", "restic.restore":
+	case "restic.snapshots", "restic.stats", "restic.ls", "restic.check", "restic.restore", "restic.init":
 		var args agentproto.ResticArgs
 		json.Unmarshal(m.Data, &args)
 		res(a.Restic.Do(ctx, m.Name, args))

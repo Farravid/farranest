@@ -42,13 +42,25 @@ A plan runs restic on a machine's schedule. Create one with **New backup** on *A
 - retention (daily, weekly, monthly and yearly) with `forget` and `prune`;
 - `check`, optionally reading part of the data;
 - a hook that runs before the backup;
-- any repository restic supports: S3, B2, Azure, GCS, SFTP, or rclone.
+- a repository in a local folder, over SFTP, or on any remote rclone supports (S3, B2, Azure, Google Cloud Storage and others).
 
-Farranest does not create repositories. Run `restic init` yourself first.
+## Create a repository
+
+*Automation → Backups* → **Add repository** → **Create a new one** runs `restic init` on the machine. It needs restic 0.17 or newer there and the agent's `--tasks` option.
+
+First create the file with the repository's password on that machine. The form shows the command: it generates a random password, prints it, and does not overwrite a file that already exists. Farranest only receives the path of the file.
+
+:::caution
+Keep a copy of the password outside the machine, for example in your password manager. Without it nobody can read the backups, and if the machine's disk fails the file is lost with it.
+:::
+
+Farranest creates the repository only when restic says there is none in that place. If there is one, it changes nothing and tells you to add it as an existing repository. If restic cannot tell, because the network fails or the password file is missing, it creates nothing and shows the error.
+
+For a repository on an external disk or a network share, check that it is mounted first. Otherwise restic creates the repository in the empty folder where the disk should be.
 
 ## Existing restic repositories
 
-On *Automation → Backups*, **Add repository** takes the repository URL and the path to its password file on that machine. The password never leaves the machine. Restic runs as root there, so this also needs the agent's `--tasks` option. From there you can:
+On *Automation → Backups*, **Add repository** → **It already exists** takes the repository URL and the path to its password file on that machine. The password never leaves the machine. Restic runs as root there, so this also needs the agent's `--tasks` option. From there you can:
 
 - list the snapshots and see how much space the repository uses;
 - check it (**Check repository**, which also removes locks a dead backup left behind);

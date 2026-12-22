@@ -528,6 +528,8 @@ func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessag
 			{Name: "tax-return-2025.pdf", Type: "file", Path: a.Path + "/tax-return-2025.pdf", Size: 812_331, Mtime: time.Now().AddDate(0, -5, 0).UnixMilli()},
 			{Name: "lease-agreement.pdf", Type: "file", Path: a.Path + "/lease-agreement.pdf", Size: 2_331_004, Mtime: time.Now().AddDate(-1, 0, 0).UnixMilli()},
 		})
+	case "restic.init":
+		return json.Marshal(agentproto.ResticInit{State: agentproto.ResticCreated})
 	case "restic.check":
 		return json.Marshal(agentproto.ResticCheck{OK: true, Unlocked: false, Output: "no errors were found"})
 	case "restic.restore":

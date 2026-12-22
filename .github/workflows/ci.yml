@@ -23,6 +23,18 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # The runner image has no restic: without this the tests that create and
+      # read real repositories skip themselves.
+      - name: Install restic
+        env:
+          VERSION: 0.18.1
+          SHA256: 680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d
+        run: |
+          curl -fsSLo restic.bz2 "https://github.com/restic/restic/releases/download/v${VERSION}/restic_${VERSION}_linux_amd64.bz2"
+          echo "$SHA256  restic.bz2" | sha256sum -c -
+          bunzip2 restic.bz2
+          sudo install -m 755 restic /usr/local/bin/restic
+          rm restic
       - run: go vet ./...
       - run: go test ./...
 

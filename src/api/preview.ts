@@ -1535,6 +1535,8 @@ on('GET', '/backups/repos/{id}/ls', (_m, _b, q) => {
     : [{ name: 'invoice-2025-03.pdf', type: 'file', path: p + '/invoice-2025-03.pdf', size: 812331, mtime: now() - 150 * DAY }, { name: 'rental-agreement.pdf', type: 'file', path: p + '/rental-agreement.pdf', size: 2331004, mtime: now() - 365 * DAY }]
   return { nodes, untrusted: true }
 })
+on('POST', '/backups/repos', () => demoRepo)
+on('POST', '/backups/repos/init', () => demoRepo)
 on('POST', '/backups/repos/{id}/refresh', () => ({ refreshing: true }))
 on('POST', '/backups/repos/{id}/check', () => demoRepo.check)
 on('POST', '/backups/repos/{id}/restore', () => ({ id: 'r1', state: 'running', started: iso(now()), by: 'admin' }))

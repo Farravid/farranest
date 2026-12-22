@@ -42,7 +42,10 @@ type taskInput struct {
 
 func (s *Server) taskErr(w http.ResponseWriter, err error) {
 	var inv fleet.ErrTaskInvalid
+	var there fleet.ErrRepoThere
 	switch {
+	case errors.As(err, &there):
+		writeErr(w, 409, "repo_exists", there.Msg)
 	case errors.As(err, &inv):
 		writeErr(w, 400, "invalid_task", inv.Msg)
 	case errors.Is(err, fleet.ErrTaskExists):

@@ -1,10 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { AlertTriangle, ArrowLeft, Database, Folder, FileText, RefreshCw, Stethoscope, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Copy, Database, Folder, FileText, RefreshCw, Stethoscope, Trash2 } from 'lucide-react'
 import { act, api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Machine, Repo, RepoOp, ResticNode, ResticSnapshot } from '../api/types'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot } from '../components/ui'
+import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type T } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
@@ -395,6 +395,13 @@ export function RepoPage({ id }: { id: number }) {
   )
 }
 
+/** Makes the password file without ever replacing one (set -C), and prints it to be saved. */
+export function passwordCommand(file: string): string | null {
+  if (!/^(\/[A-Za-z0-9_.-]+)+$/.test(file) || file.includes('..')) return null
+  const dir = file.slice(0, file.lastIndexOf('/')) || '/'
+  return `sudo sh -c 'umask 077; set -C; mkdir -p ${dir}; head -c 32 /dev/urandom | base64 > ${file}; cat ${file}'`
+}
+
 export function RepoNewPage() {
   const { t } = useI18n()
   const { toast } = useFeedback()
@@ -402,17 +409,25 @@ export function RepoNewPage() {
   const linux = useMemo(() => (machines.data ?? []).filter((m) => m.os === 'linux' && m.status !== 'pending'), [machines.data])
   const [f, setF] = useState({ machineId: 0, name: '', url: '', passwordFile: '/root/.restic/pass', lock: '', options: '' })
   const [err, setErr] = useState('')
+  const [mode, setMode] = useState<'existing' | 'new'>('existing')
+  const [saved, setSaved] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const create = mode === 'new'
+  const keyCmd = passwordCommand(f.passwordFile)
   const mid = f.machineId || linux[0]?.id || 0
   const save = async (e: FormEvent) => {
     e.preventDefault()
     setErr('')
+    setBusy(true)
     try {
-      const r = await api.post<Repo>('/backups/repos', { ...f, machineId: mid, options: f.options.split(/\n|,(?=\s*(?:rclone|sftp)\.)/).map((s) => s.trim()).filter(Boolean) })
+      const r = await api.post<Repo>(create ? '/backups/repos/init' : '/backups/repos', { ...f, machineId: mid, ...(create && { passwordSaved: saved }), options: f.options.split(/\n|,(?=\s*(?:rclone|sftp)\.)/).map((s) => s.trim()).filter(Boolean) })
       invalidate('/backups/repos')
-      toast({ text: t('rp.added') })
+      toast({ text: create ? t('rp.created') : t('rp.added') })
       navigate(`/automation/backups/repos/${r.id}`)
     } catch (x) {
       setErr(x instanceof ApiError ? x.message : String(x))
+    } finally {
+      setBusy(false)
     }
   }
   return (
@@ -422,6 +437,20 @@ export function RepoNewPage() {
       </Link>
       <PageHeader title={t('rp.add')} sub={t('rp.addSub')} />
       <form className="panel panel__body" onSubmit={save}>
+        <div className="row" style={{ marginBottom: 'var(--s-4)' }}>
+          <Segmented<'existing' | 'new'>
+            label={t('rp.f.mode')}
+            value={mode}
+            onChange={(m) => {
+              setMode(m)
+              setErr('')
+            }}
+            options={[
+              { value: 'existing', label: t('rp.mode.existing') },
+              { value: 'new', label: t('rp.mode.new') },
+            ]}
+          />
+        </div>
         <div className="form-grid">
           <Field label={t('tk.machine')}>
             {(fid) => (
@@ -435,7 +464,7 @@ export function RepoNewPage() {
             )}
           </Field>
           <Field label={t('rp.f.name')}>{(fid) => <input id={fid} className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={80} />}</Field>
-          <Field label={t('rp.f.url')} hint={t('rp.f.urlHint')} className="span-2">
+          <Field label={t('rp.f.url')} hint={create ? t('rp.f.urlHintNew') : t('rp.f.urlHint')} className="span-2">
             {(fid, d) => <input id={fid} aria-describedby={d} className="input mono" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value.trim() })} placeholder="rclone:cloud:backups/host" required />}
           </Field>
           <Field label={t('rp.f.pass')} hint={t('rp.f.passHint')}>
@@ -447,6 +476,39 @@ export function RepoNewPage() {
           <Field label={t('rp.f.options')} hint={t('rp.f.optionsHint')}>
             {(fid, d) => <input id={fid} aria-describedby={d} className="input mono" value={f.options} placeholder="rclone.connections=2" onChange={(e) => setF({ ...f, options: e.target.value })} />}
           </Field>
+          {create && (
+            <div className="callout span-2" data-tone="warn">
+              <AlertTriangle />
+              <div className="stack" style={{ minWidth: 0, flex: 1 }}>
+                <strong>{t('rp.key.title')}</strong>
+                <span>{t('rp.key.body')}</span>
+                {keyCmd && (
+                  <>
+                    <span>{t('rp.key.cmd')}</span>
+                    <pre className="code-block" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: 0 }}>
+                      {keyCmd}
+                    </pre>
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        onClick={async () => {
+                          await navigator.clipboard?.writeText(keyCmd)
+                          toast({ text: t('action.copied') })
+                        }}
+                      >
+                        <Copy /> {t('action.copy')}
+                      </button>
+                    </div>
+                  </>
+                )}
+                <label className="row" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+                  <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} required style={{ marginTop: 3 }} />
+                  <span>{t('rp.key.saved')}</span>
+                </label>
+              </div>
+            </div>
+          )}
         </div>
         {err && (
           <div className="field__error" role="alert" style={{ marginTop: 'var(--s-3)' }}>
@@ -454,8 +516,13 @@ export function RepoNewPage() {
           </div>
         )}
         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 'var(--s-4)' }}>
-          <button type="submit" className="btn btn--primary">
-            {t('rp.add')}
+          {busy && create && (
+            <span className="faint" role="status">
+              {t('rp.creatingHint')}
+            </span>
+          )}
+          <button type="submit" className="btn btn--primary" disabled={busy} aria-busy={busy}>
+            {create ? (busy ? t('rp.creating') : t('rp.create')) : t('rp.add')}
           </button>
         </div>
       </form>
