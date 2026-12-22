@@ -1,0 +1,6 @@
+- [Release notes](https://zammad.com/en/releases/7-0)
+- [Breaking changes](https://github.com/zammad/zammad/blob/7.0.0/BREAKING_CHANGES.md#70)
+- [Implemented enhancements](https://github.com/zammad/zammad/issues?q=is%3Aclosed+milestone%3A7.0+(-type%3ABug+AND+-label%3Abug))
+- [Closed bugs](https://github.com/zammad/zammad/issues?q=is%3Aclosed+milestone%3A7.0+(type%3ABug+OR+label%3Abug))
+- [Full commit log](https://github.com/zammad/zammad/compare/6.5.2...7.0.0)
+- [File tree](https://github.com/zammad/zammad/tree/7.0.0)

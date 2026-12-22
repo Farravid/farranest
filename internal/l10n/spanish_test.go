@@ -27,6 +27,7 @@ var spanishAllowed = []string{
 	"CHANGELOG.md",            // history, written by release-please
 	"public/",
 	"package-lock.json",
+	"internal/exam/cases/", // release notes, quoted as published
 	// Migrations already applied keep their text: their checksum is recorded.
 	"internal/store/migrations/0001_base.sql",
 	"internal/store/testdata/legacy/",
