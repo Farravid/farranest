@@ -40,6 +40,7 @@ type fakePVE struct {
 	resources string // file under testdata
 	body      string // when set, served instead of the resources file
 	perms     string
+	noAccess  string // a path the token has no privileges on, asked by itself
 	down      bool
 }
 
@@ -50,7 +51,7 @@ func newFakePVE(t *testing.T) *fakePVE {
 		f.mu.Lock()
 		f.hits[r.URL.Path]++
 		file := map[string]string{"/api2/json/cluster/resources": f.resources, "/api2/json/access/permissions": f.perms, "/api2/json/version": "version.json"}[r.URL.Path]
-		down, body := f.down, f.body
+		down, body, noAccess := f.down, f.body, f.noAccess
 		f.mu.Unlock()
 		if down {
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -67,6 +68,14 @@ func newFakePVE(t *testing.T) *fakePVE {
 		}
 		if body != "" && strings.HasSuffix(r.URL.Path, "/cluster/resources") {
 			w.Write([]byte(body))
+			return
+		}
+		if path := r.URL.Query().Get("path"); path != "" {
+			privs := `{"VM.Audit":1}`
+			if path == noAccess {
+				privs = `{}`
+			}
+			fmt.Fprintf(w, `{"data":{%q:%s}}`, path, privs)
 			return
 		}
 		b, err := os.ReadFile("testdata/" + file)
@@ -592,7 +601,11 @@ func (e env) poller(t *testing.T, pve *fakePVE, step time.Duration) func(body st
 }
 
 func (e env) row(ref string) (o object, ok bool) {
-	o, ok = e.svc.objects(context.Background())[ref]
+	objs, err := e.svc.objects(context.Background())
+	if err != nil {
+		panic(err)
+	}
+	o, ok = objs[ref]
 	return o, ok
 }
 
@@ -626,7 +639,7 @@ func TestReusedVMIDStartsClean(t *testing.T) {
 	for i := 0; i < forgetReads; i++ {
 		poll(withoutGames)
 	}
-	if o, _ := e.row("qemu/101"); !o.forgotten() {
+	if o, _ := e.row("qemu/101"); !o.forgotten(e.clk.now().UnixMilli()) {
 		t.Fatalf("games not forgotten: %+v", o)
 	}
 	reborn := poll(resourcesWith(t, [2]string{`"vmid":101,"name":"games","status":"stopped"`, `"vmid":101,"name":"games2","status":"running"`}))
@@ -717,8 +730,8 @@ func TestMissingGuestIsForgottenSlowly(t *testing.T) {
 	}
 }
 
-// A token that cannot see the nodes: the connection says so, what it sees
-// is checked, and nothing is forgotten for being out of its sight.
+// A token without Sys.Audit, and a read without nodes: the connection says
+// so, what it sees is checked, and nothing is forgotten.
 func TestTokenThatSeesPartOfTheCluster(t *testing.T) {
 	pve := newFakePVE(t)
 	e := newEnv(t, pve, nil)
@@ -745,7 +758,7 @@ func TestTokenThatSeesPartOfTheCluster(t *testing.T) {
 		t.Fatalf("API with a partial token: %+v", o)
 	}
 	if o := e.svc.Observe(after["node/pve1"].Config); o.Outcome != uptime.OutcomeInconclusive {
-		t.Fatalf("a node out of sight: %+v", o)
+		t.Fatalf("a node missing from the read: %+v", o)
 	}
 	sealed := sealTest(t, testSecret)
 	c := e.svc.Settings.Get().Proxmox
@@ -915,5 +928,257 @@ func TestHandChosenParentThatTheLinkAlsoWantsStays(t *testing.T) {
 	e.svc.Poll(ctx)
 	if v, _ := e.eng.View(mach.ID); !slices.Equal(v.ParentIDs, []int64{node.ID}) {
 		t.Fatalf("after the link went away: %v, want the hand-chosen %d", v.ParentIDs, node.ID)
+	}
+}
+
+// noGuests is the documented cluster after every guest was deleted.
+func noGuests(t *testing.T) string {
+	return strings.NewReplacer(`"type":"qemu"`, `"type":"pool"`, `"type":"lxc"`, `"type":"pool"`).Replace(resourcesWith(t))
+}
+
+// A token that sees everything reads a cluster whose guests were all
+// deleted: they are forgotten as usual, and a new VM under a VMID (older
+// Proxmox, no rtime) with another name starts clean.
+func TestClusterWithoutGuestsForgetsThem(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	slow := e.poller(t, pve, forgetAfter/2)
+	first := slow("")
+	if _, err := e.svc.SetPower(ctx, "qemu/100", "intermittent"); err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]uptime.View
+	for i := 0; i < forgetReads; i++ {
+		m = slow(noGuests(t))
+	}
+	for _, ref := range []string{"qemu/100", "qemu/101", "lxc/200"} {
+		if _, ok := m[ref]; ok {
+			t.Fatalf("%s still watched in a cluster without guests", ref)
+		}
+	}
+	if m["node/pve1"].ID != first["node/pve1"].ID {
+		t.Fatal("the nodes are still there")
+	}
+	again := slow(resourcesWith(t, [2]string{`"vmid":100,"name":"web"`, `"vmid":100,"name":"mail"`}))
+	if p := e.svc.power("qemu/100"); p != "always" || again["qemu/100"].Name != "mail (VM 100)" {
+		t.Fatalf("the new guest kept the old power: %q", p)
+	}
+}
+
+// A monitor a person deletes while its guest is missing stays deleted when
+// the guest comes back.
+func TestMonitorDeletedWhileMissingStaysDeleted(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	slow := e.poller(t, pve, forgetAfter/2)
+	first := slow("")
+	without := resourcesWith(t, [2]string{`{"id":"qemu/100","type":"qemu"`, `{"id":"pool/x","type":"pool"`})
+	slow(without)
+	if err := e.eng.Delete(ctx, first["qemu/100"].ID); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < forgetReads; i++ {
+		slow(without)
+	}
+	if back := slow(""); back["qemu/100"].ID != 0 {
+		t.Fatalf("a monitor deleted while its guest was missing came back: %d", back["qemu/100"].ID)
+	}
+}
+
+// A guest whose monitor a person deleted misses one read and comes back
+// renamed (no rtime): it is the same guest, and stays without a monitor.
+func TestWatchOffSurvivesOneMissedReadAndARename(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	ctx := context.Background()
+	fast := e.poller(t, pve, 30*time.Second)
+	first := fast("")
+	if err := e.eng.Delete(ctx, first["lxc/200"].ID); err != nil {
+		t.Fatal(err)
+	}
+	fast("")
+	fast(resourcesWith(t, [2]string{`{"id":"lxc/200","type":"lxc"`, `{"id":"pool/z","type":"pool"`}))
+	if back := fast(resourcesWith(t, [2]string{`"name":"dns"`, `"name":"resolver"`})); back["lxc/200"].ID != 0 {
+		t.Fatal("a renamed guest got back the monitor a person deleted")
+	}
+}
+
+// When the monitor's id cannot be recorded, the monitor just created is
+// deleted: the next pass would otherwise create a second one.
+func TestUnrecordedMonitorIsNotLeftBehind(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	if _, err := e.svc.DB.Exec(`CREATE TRIGGER no_monitor BEFORE UPDATE OF monitor_id ON proxmox_objects BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	poll := e.poller(t, pve, 30*time.Second)
+	poll("")
+	poll("")
+	e.svc.DB.Exec(`DROP TRIGGER no_monitor`)
+	m := poll("")
+	n := 0
+	for _, v := range e.eng.Views() {
+		if v.Type == "pve" {
+			n++
+		}
+	}
+	if n != len(m) || n != 6 {
+		t.Fatalf("%d pve monitors for %d objects, want 6", n, len(m))
+	}
+}
+
+// PVEAuditor on / and NoAccess on /vms: the ACL on /vms replaces the
+// inherited one, and Proxmox leaves /vms out of the token's privileges. The
+// token sees no guest, which does not mean they were deleted.
+func TestTokenWithoutAccessToTheGuestsForgetsNothing(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	poll := e.poller(t, pve, forgetAfter/2)
+	before := poll("")
+	pve.set(func(f *fakePVE) { f.perms = "permissions_vms_noaccess.json" })
+	var after map[string]uptime.View
+	for i := 0; i < 2*forgetReads; i++ {
+		after = poll(noGuests(t))
+	}
+	if inv := e.svc.Inventory(); inv.State != "insufficient" || fmt.Sprint(inv.Missing) != "[VM.Audit]" {
+		t.Fatalf("state %q missing %v", inv.State, inv.Missing)
+	}
+	for ref, v := range before {
+		if after[ref].ID != v.ID {
+			t.Fatalf("%s forgotten with a token that cannot see it", ref)
+		}
+	}
+}
+
+// NoAccess on one guest (or on its pool) does not show in the token's
+// privileges: the guest is asked about by itself before it is forgotten.
+func TestGuestTheTokenMayNotSeeIsNotForgotten(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	poll := e.poller(t, pve, forgetAfter/2)
+	first := poll("")
+	pve.set(func(f *fakePVE) { f.noAccess = "/vms/100" })
+	var m map[string]uptime.View
+	for i := 0; i < 3*forgetReads; i++ {
+		m = poll(noGuests(t))
+	}
+	if m["qemu/100"].ID != first["qemu/100"].ID {
+		t.Fatal("a guest the token may not see was forgotten")
+	}
+	if _, ok := m["qemu/101"]; ok {
+		t.Fatal("a deleted guest is still watched")
+	}
+	pve.set(func(f *fakePVE) { f.noAccess = "" })
+	for i := 0; i < forgetReads; i++ {
+		m = poll(noGuests(t))
+	}
+	if _, ok := m["qemu/100"]; ok {
+		t.Fatal("still watched once the token may see it and it is not there")
+	}
+}
+
+// orphans are the live "pve" monitors in the database that no row refers to.
+func (e env) orphans(t *testing.T) (n int) {
+	t.Helper()
+	if err := e.svc.DB.QueryRow(`SELECT count(*) FROM monitors WHERE deleted_at IS NULL AND json_extract(config,'$.type')='pve'
+		AND id NOT IN (SELECT monitor_id FROM proxmox_objects WHERE monitor_id IS NOT NULL)`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// Forgetting a guest fails halfway, at either write: nothing is taken for a
+// person's deletion, no monitor is left without its row, and the next read
+// finishes the job.
+func TestForgettingThatFailsHalfwayIsRetried(t *testing.T) {
+	for name, trigger := range map[string]string{
+		"the row":     `CREATE TRIGGER fail BEFORE UPDATE ON proxmox_objects WHEN NEW.monitor_id IS NULL BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+		"the monitor": `CREATE TRIGGER fail BEFORE UPDATE OF deleted_at ON monitors WHEN NEW.deleted_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			pve := newFakePVE(t)
+			e := newEnv(t, pve, nil)
+			poll := e.poller(t, pve, forgetAfter/2)
+			first := poll("")
+			without := resourcesWith(t, [2]string{`{"id":"qemu/100","type":"qemu"`, `{"id":"pool/x","type":"pool"`})
+			if _, err := e.svc.DB.Exec(trigger); err != nil {
+				t.Fatal(err)
+			}
+			var m map[string]uptime.View
+			for i := 0; i < 2*forgetReads; i++ {
+				m = poll(without)
+			}
+			if o, _ := e.row("qemu/100"); m["qemu/100"].ID != first["qemu/100"].ID || o.monitorID != first["qemu/100"].ID || !o.watch {
+				t.Fatalf("after the failure: monitor %d (was %d), row %+v", m["qemu/100"].ID, first["qemu/100"].ID, o)
+			}
+			if _, err := e.svc.DB.Exec(`DROP TRIGGER fail`); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < forgetReads; i++ {
+				m = poll(without)
+			}
+			if _, ok := m["qemu/100"]; ok {
+				t.Fatal("not forgotten once the database works again")
+			}
+			if n := e.orphans(t); n != 0 {
+				t.Fatalf("%d monitors without a row", n)
+			}
+			if back := poll(""); back["qemu/100"].ID == 0 {
+				t.Fatal("the guest came back and is not watched")
+			}
+		})
+	}
+}
+
+// The same for a guest replaced by another one under its VMID.
+func TestReplacingThatFailsHalfwayIsRetried(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	poll := e.poller(t, pve, 30*time.Second)
+	first := poll(resourcesWith(t, [2]string{`"vmid":100,`, `"vmid":100,"rtime":1700000000000,`}))
+	e.svc.DB.Exec(`CREATE TRIGGER fail BEFORE UPDATE OF deleted_at ON monitors BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+	other := resourcesWith(t, [2]string{`"vmid":100,"name":"web"`, `"vmid":100,"rtime":1800000000000,"name":"mail"`})
+	poll(other)
+	e.svc.DB.Exec(`DROP TRIGGER fail`)
+	m := poll(other)
+	if m["qemu/100"].ID == first["qemu/100"].ID || m["qemu/100"].Name != "mail (VM 100)" {
+		t.Fatalf("the new guest: %+v", m["qemu/100"])
+	}
+	if n := e.orphans(t); n != 0 {
+		t.Fatalf("%d monitors without a row", n)
+	}
+}
+
+// A row that cannot be read stops the pass: with part of the rows, the
+// others would look new and get a second monitor.
+func TestUnreadableRowStopsThePass(t *testing.T) {
+	pve := newFakePVE(t)
+	e := newEnv(t, pve, nil)
+	poll := e.poller(t, pve, 30*time.Second)
+	first := poll("")
+	if _, err := e.svc.DB.Exec(`UPDATE proxmox_objects SET missing_reads='x' WHERE ref='qemu/100'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.objects(context.Background()); err == nil {
+		t.Fatal("a row that cannot be read is not an error")
+	}
+	poll("")
+	e.svc.DB.Exec(`UPDATE proxmox_objects SET missing_reads=0 WHERE ref='qemu/100'`)
+	after := poll("")
+	n := 0
+	for _, v := range e.eng.Views() {
+		if v.Type == "pve" {
+			n++
+		}
+	}
+	if n != len(first) || e.orphans(t) != 0 {
+		t.Fatalf("%d pve monitors, want %d; %d without a row", n, len(first), e.orphans(t))
+	}
+	for ref, v := range first {
+		if after[ref].ID != v.ID {
+			t.Fatalf("%s: monitor %d became %d", ref, v.ID, after[ref].ID)
+		}
 	}
 }

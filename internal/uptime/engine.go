@@ -1153,18 +1153,41 @@ func (e *Engine) cycleCheckLocked(id int64, parents []int64) error {
 	return nil
 }
 
+// Delete deletes a monitor. If the database refuses, the monitor goes on as
+// it was, instead of disappearing until the next start brings it back.
 func (e *Engine) Delete(ctx context.Context, id int64) error {
+	return e.DeleteWith(ctx, id, nil)
+}
+
+// DeleteWith deletes a monitor and runs also in the same transaction, for an
+// owner that records the deletion: both are written or neither is.
+func (e *Engine) DeleteWith(ctx context.Context, id int64, also func(*sql.Tx) error) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.mons[id] == nil {
 		return sql.ErrNoRows
 	}
+	tx, err := e.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE monitors SET deleted_at=? WHERE id=?`, time.Now().UnixMilli(), id); err != nil {
+		return err
+	}
+	if also != nil {
+		if err := also(tx); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	e.stopLocked(id)
 	e.closeIncidents(ctx, id, reasonDeleted)
 	delete(e.mons, id)
-	_, err := e.DB.ExecContext(ctx, `UPDATE monitors SET deleted_at=? WHERE id=?`, time.Now().UnixMilli(), id)
 	e.Hub.Publish("monitor", map[string]any{"id": id, "deleted": true})
-	return err
+	return nil
 }
 
 func (e *Engine) SetPaused(ctx context.Context, id int64, paused bool) (View, error) {

@@ -5,7 +5,7 @@ description: Watch the nodes, VMs and containers of a Proxmox VE cluster through
 
 Farranest can read a Proxmox VE cluster through its API: every node, VM and LXC container, with its state, CPU, memory, disk, uptime and tags, and the storage the cluster reports. Nothing is installed inside the guests, and the API token only needs to read.
 
-The guests appear in *Infrastructure → Machines*, under the machines that run a Farranest agent, grouped by node. Each node and each guest gets a monitor that follows the same alert rules as any other check.
+The guests appear in *Infrastructure → Machines*, under the machines that run a Farranest agent, grouped by node; guests whose node is not in the read are grouped under *Unknown node*. Each node and each guest gets a monitor that follows the same alert rules as any other check.
 
 ## Create a read-only token
 
@@ -24,7 +24,9 @@ With `--privsep 1` the token has only the permissions you give it, not the user'
 
 Farranest reads the token's permissions (`GET /access/permissions`) when it connects, whenever the address, token ID or secret changes, and every 10 minutes. If the token holds any privilege that is not an `.Audit` one, such as `VM.PowerMgmt` or `Datastore.Allocate`, Farranest refuses to use it: the connection shows the privileges it found and reads nothing until you give it a read-only token. A token from `root@pam` without privilege separation is refused for the same reason.
 
-Proxmox only lists what the token may see. If the token lacks `Sys.Audit` or `VM.Audit` on `/` (with propagate), the connection shows that it cannot see the whole cluster and which privilege is missing. Farranest still checks what it sees, but it does not forget anything for being out of the token's sight.
+Proxmox leaves out the guests the token may not see, and without `Sys.Audit` it lists the nodes without their CPU, memory and uptime. Farranest needs `VM.Audit` on `/vms` and `Sys.Audit` on `/nodes`, both with propagate; the PVEAuditor role on `/` gives both. In Proxmox a permission on `/vms` or `/nodes` replaces the one inherited from `/`, so a token with PVEAuditor on `/` and NoAccess on `/vms` sees no guests. When one of the two is missing, the connection says so and names the privilege. Farranest still checks what it sees, but it does not forget anything for being out of the token's sight.
+
+You can hide a single guest from Farranest with NoAccess on it (`/vms/100`) or on its pool. The connection does not show it as a problem: a guest that already had a monitor keeps it, with its history, and its state is unknown.
 
 ## Connect
 
@@ -39,7 +41,7 @@ In *Settings → Proxmox VE*:
 
 ## What Farranest reads
 
-Every 30 seconds Farranest makes one request, `GET /cluster/resources`, which returns every node, guest and storage of the cluster at once. It does not ask each guest separately, so a cluster with a hundred guests costs the same request as one with three. The token's permissions and the Proxmox version are read every 10 minutes.
+Every 30 seconds Farranest makes one request, `GET /cluster/resources`, which returns every node, guest and storage of the cluster at once. It does not ask each guest separately, so a cluster with a hundred guests costs the same request as one with three. The token's permissions and the Proxmox version are read every 10 minutes. Before it forgets a guest that is gone, Farranest also asks Proxmox whether the token may see that guest.
 
 - **Nodes**: online or offline, CPU, memory and uptime.
 - **VMs and containers**: running or stopped, CPU (as a share of the guest's own cores), memory, disk, uptime and tags. Templates are left out. Proxmox does not report the disk use of a VM without its guest agent, so a VM usually shows only its disk size.
@@ -67,7 +69,7 @@ A guest that is already stopped the first time Farranest sees it is marked that 
 
 If you delete one of these monitors, Farranest does not create it again while the guest exists.
 
-A guest or node that is missing from a read is unknown, not down. If it is still missing after three reads in a row and at least 10 minutes, Farranest forgets it: it deletes its monitor, with its history, without an alert. A read with no nodes or no guests at all, where there were some, forgets nothing, however long it lasts. Farranest keeps a forgotten guest's settings: if it comes back, it is still stopped now and then, and a monitor you deleted stays deleted.
+A guest or node that is missing from a read is unknown, not down. If it is still missing after three reads in a row and at least 10 minutes, Farranest forgets it: it deletes its monitor, with its history, without an alert. A guest the token may not see is not forgotten. A read with no nodes, where there were some, forgets nothing, however long it lasts. A read with nodes and no guests, from a token that can see the whole cluster, means the guests were deleted: they are forgotten as usual. Farranest keeps a forgotten guest's settings: if it comes back, it is still stopped now and then, and a monitor you deleted stays deleted, also one you deleted while the guest was missing.
 
 Proxmox reuses VMIDs, so a new guest under the VMID of a deleted one must not inherit the old guest's settings. Proxmox VE 9.3 and later report when each guest was registered: a new registration under a known VMID starts clean at once, with a new monitor. With older versions, Farranest goes by the name, but only when the old guest had been forgotten or the API's address changed (it may be another cluster); otherwise a guest that changes name is the same one, renamed.
 

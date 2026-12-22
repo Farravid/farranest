@@ -29,8 +29,9 @@ func (demoPVE) Version(context.Context) (proxmox.Version, error) {
 	return proxmox.Version{Release: "9.1", Version: "9.1.2"}, nil
 }
 
-func (demoPVE) Permissions(context.Context) (map[string]map[string]proxmox.Flag, error) {
-	return map[string]map[string]proxmox.Flag{"/": {"Datastore.Audit": true, "Mapping.Audit": true, "Pool.Audit": true, "SDN.Audit": true, "Sys.Audit": true, "VM.Audit": true}}, nil
+func (demoPVE) Permissions(context.Context, string) (map[string]map[string]proxmox.Flag, error) {
+	audit := map[string]proxmox.Flag{"Datastore.Audit": true, "Mapping.Audit": true, "Pool.Audit": true, "SDN.Audit": true, "Sys.Audit": true, "VM.Audit": true}
+	return map[string]map[string]proxmox.Flag{"/": audit, "/nodes": audit, "/vms": audit}, nil
 }
 
 func (demoPVE) Resources(context.Context) ([]proxmox.Resource, error) {

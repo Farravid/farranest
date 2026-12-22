@@ -237,21 +237,30 @@ func (c *Client) Version(ctx context.Context) (Version, error) {
 }
 
 // Permissions is GET /access/permissions for the token itself: path →
-// privilege → propagate.
-func (c *Client) Permissions(ctx context.Context) (map[string]map[string]Flag, error) {
+// privilege → propagate. With no path, it is every path Proxmox knows of
+// where the token has some privilege; with one, only that path, empty when
+// it has none.
+func (c *Client) Permissions(ctx context.Context, path string) (map[string]map[string]Flag, error) {
+	q := "/access/permissions"
+	if path != "" {
+		q += "?path=" + url.QueryEscape(path)
+	}
 	var p map[string]map[string]Flag
-	err := c.get(ctx, "/access/permissions", &p)
+	err := c.get(ctx, q, &p)
 	return p, err
 }
 
-// Missing lists what the token lacks to see the whole cluster: Sys.Audit
-// for the nodes and VM.Audit for the guests, on / (or /nodes, /vms) and
-// propagated. Without them /cluster/resources leaves things out, and a
-// thing left out would look gone.
+// Missing lists what the token lacks to see the whole cluster: VM.Audit on
+// /vms, without which /cluster/resources leaves guests out (and a guest left
+// out would look gone), and Sys.Audit on /nodes, without which the nodes come
+// without CPU, memory and uptime. Both propagated. What the token has on / is
+// not enough: a permission on /vms (NoAccess, say) replaces it. Proxmox
+// always answers with /vms and /nodes, inherited privileges included, and
+// leaves out a path without any.
 func Missing(perms map[string]map[string]Flag) []string {
 	var out []string
 	for _, need := range [][2]string{{"Sys.Audit", "/nodes"}, {"VM.Audit", "/vms"}} {
-		if !bool(perms["/"][need[0]]) && !bool(perms[need[1]][need[0]]) {
+		if !bool(perms[need[1]][need[0]]) {
 			out = append(out, need[0])
 		}
 	}

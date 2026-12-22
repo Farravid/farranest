@@ -2,6 +2,7 @@ package proxmox
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -40,26 +41,47 @@ const (
 	forgetAfter = 10 * time.Minute
 )
 
-// drop deletes an object's monitor (with its history) and its row: another
-// object now has its ref.
-func (s *Service) drop(ctx context.Context, ref string, o object, views map[int64]uptime.View) {
-	s.deleteMonitor(ctx, ref, o, views)
-	s.DB.ExecContext(ctx, `DELETE FROM proxmox_objects WHERE ref=?`, ref)
+// deleteMonitor deletes monitor id (with its history), if there is one, and
+// writes query, the change in its object's row, in one transaction. With only
+// the monitor deleted, the next pass would take it for a person's deletion;
+// with only the row written, the monitor would be left without an owner.
+func (s *Service) deleteMonitor(ctx context.Context, id int64, views map[int64]uptime.View, query string, args ...any) error {
+	if _, ok := views[id]; !ok {
+		_, err := s.DB.ExecContext(ctx, query, args...)
+		return err
+	}
+	err := s.Engine.DeleteWith(ctx, id, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, query, args...)
+		return err
+	})
+	if err == nil {
+		delete(views, id)
+	}
+	return err
 }
 
-func (s *Service) deleteMonitor(ctx context.Context, ref string, o object, views map[int64]uptime.View) {
-	if _, ok := views[o.monitorID]; ok && o.monitorID != 0 {
-		if err := s.Engine.Delete(ctx, o.monitorID); err != nil {
-			s.Log.Warn("proxmox monitor", "ref", ref, "err", err)
-		}
-		delete(views, o.monitorID)
+// hidden: the token may not see this guest (NoAccess on it or on its pool),
+// so its absence does not mean it was deleted. Proxmox leaves such a guest
+// out of the token's list of privileges; asked about by itself, it says so.
+func (s *Service) hidden(ctx context.Context, ref string) (bool, error) {
+	_, vmid, _ := strings.Cut(ref, "/")
+	path := "/vms/" + vmid
+	s.mu.Lock()
+	src := s.src
+	s.mu.Unlock()
+	perms, err := src.Permissions(ctx, path)
+	if err != nil {
+		return false, err
 	}
+	_, sees := perms[path]["VM.Audit"]
+	return !sees, nil
 }
 
 // sameObject: whether what the read has under a stored ref is the object
 // stored. The registration time decides when both are known; otherwise the
 // name does, but only when there is reason to doubt (the API's URL changed,
-// or the object had been forgotten), since a guest can be renamed.
+// or the object had been gone long enough to be forgotten), since a guest
+// can be renamed.
 func sameObject(o object, rtime int64, name string, doubt bool) bool {
 	if o.rtime != 0 && rtime != 0 {
 		return o.rtime == rtime
@@ -67,13 +89,15 @@ func sameObject(o object, rtime int64, name string, doubt bool) bool {
 	return !doubt || o.name == "" || o.name == name
 }
 
-// reconcile runs after a read that saw the whole cluster. An object under a
+// reconcile runs after a read that saw the whole cluster (state ok: the
+// token has the privileges to see every node and guest). An object under a
 // stored ref that is another one (another registration time; with another
 // URL or after being forgotten, another name) starts clean. One that is
 // missing is counted, and its monitor deleted after forgetReads reads and
-// forgetAfter; its row stays, so if it comes back it keeps its settings,
-// including a monitor a person deleted.
-func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs map[string]object, views map[int64]uptime.View) {
+// forgetAfter, unless the token may not see it; its row stays, so if it comes
+// back it keeps its settings, including a monitor a person deleted. It stops
+// at the first error: the next read starts again from what was written.
+func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs map[string]object, views map[int64]uptime.View) error {
 	type seenAs struct {
 		rtime int64
 		name  string
@@ -85,29 +109,27 @@ func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs
 	for _, g := range inv.Guests {
 		seen[g.Ref] = seenAs{g.rtime, g.Name}
 	}
-	nodes, guests := 0, 0
-	for ref, o := range objs {
-		switch {
-		case ref == refAPI || o.forgotten():
-		case strings.HasPrefix(ref, "node/"):
-			nodes++
-		default:
-			guests++
+	// A read without nodes, where there were some, is not a cluster without
+	// nodes (Proxmox always lists the node it answers from): nothing is
+	// counted against them. A read with nodes and no guests is a cluster
+	// whose guests were deleted, since the token sees them all (state ok).
+	now := s.now().UnixMilli()
+	if len(inv.Nodes) == 0 {
+		for ref, o := range objs {
+			if strings.HasPrefix(ref, "node/") && !o.forgotten(now) {
+				return nil
+			}
 		}
-	}
-	// No nodes or no guests where there were some: a token that sees less,
-	// not an empty cluster. Nothing is counted against them.
-	if nodes > 0 && len(inv.Nodes) == 0 || guests > 0 && len(inv.Guests) == 0 {
-		return
 	}
 	api, apiOK := objs[refAPI]
 	moved := apiOK && api.name != "" && api.name != url
 	if apiOK && api.name != url {
-		s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET name=? WHERE ref=?`, url, refAPI)
+		if _, err := s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET name=? WHERE ref=?`, url, refAPI); err != nil {
+			return err
+		}
 		api.name = url
 		objs[refAPI] = api
 	}
-	now := s.now().UnixMilli()
 	refs := make([]string, 0, len(objs))
 	for ref := range objs {
 		refs = append(refs, ref)
@@ -120,8 +142,10 @@ func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs
 		o := objs[ref]
 		cur, ok := seen[ref]
 		switch {
-		case ok && !sameObject(o, cur.rtime, cur.name, moved || o.forgotten()):
-			s.drop(ctx, ref, o, views)
+		case ok && !sameObject(o, cur.rtime, cur.name, moved || o.forgotten(now)):
+			if err := s.deleteMonitor(ctx, o.monitorID, views, `DELETE FROM proxmox_objects WHERE ref=?`, ref); err != nil {
+				return err
+			}
 			delete(objs, ref)
 		case ok:
 			if o.missingReads != 0 || o.missingSince != 0 || o.name != cur.name || o.rtime == 0 && cur.rtime != 0 {
@@ -129,23 +153,44 @@ func (s *Service) reconcile(ctx context.Context, url string, inv Inventory, objs
 				if o.rtime == 0 {
 					o.rtime = cur.rtime
 				}
-				s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET missing_reads=0, missing_since=0, name=?, rtime=? WHERE ref=?`, o.name, o.rtime, ref)
+				if _, err := s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET missing_reads=0, missing_since=0, name=?, rtime=? WHERE ref=?`, o.name, o.rtime, ref); err != nil {
+					return err
+				}
 				objs[ref] = o
 			}
-		case o.forgotten():
+		case o.forgotten(now) && o.monitorID == 0:
+			// Forgotten already: nothing left to count or delete.
 		default:
 			o.missingReads++
 			if o.missingSince == 0 {
 				o.missingSince = now
 			}
-			if o.missingReads >= forgetReads && now-o.missingSince >= forgetAfter.Milliseconds() {
-				s.deleteMonitor(ctx, ref, o, views)
-				o.monitorID = 0
+			if _, ok := views[o.monitorID]; o.monitorID != 0 && !ok {
+				// A person deleted it while it was missing: as when it is seen.
+				o.watch, o.monitorID = false, 0
 			}
-			s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET missing_reads=?, missing_since=?, monitor_id=nullif(?,0) WHERE ref=?`, o.missingReads, o.missingSince, o.monitorID, ref)
+			if o.forgotten(now) && !strings.HasPrefix(ref, "node/") {
+				hidden, err := s.hidden(ctx, ref)
+				if err != nil {
+					return err
+				}
+				if hidden {
+					// Counted again from zero, so it is asked about every
+					// forgetAfter, not on every read.
+					o.missingReads, o.missingSince = 0, 0
+				}
+			}
+			var forget int64
+			if o.forgotten(now) {
+				forget, o.monitorID = o.monitorID, 0
+			}
+			if err := s.deleteMonitor(ctx, forget, views, `UPDATE proxmox_objects SET missing_reads=?, missing_since=?, monitor_id=nullif(?,0), watch=? WHERE ref=?`, o.missingReads, o.missingSince, o.monitorID, o.watch, ref); err != nil {
+				return err
+			}
 			objs[ref] = o
 		}
 	}
+	return nil
 }
 
 // mergeParents puts want into a monitor's parents cur, takes away what
@@ -203,23 +248,31 @@ func (s *Service) setParents(ctx context.Context, id int64, name string, prev, w
 // guest under its node, node under the API, so a dead host sends one notice.
 // A machine with an agent inside a guest goes under the guest's, the node's
 // and the API's monitors: whichever of them is down explains its silence.
-func (s *Service) ensureMonitors(ctx context.Context) {
+// It has its own time limit, not what a read left of its own.
+func (s *Service) ensureMonitors(parent context.Context) {
 	if s.Engine == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	if err := s.syncMonitors(ctx); err != nil {
+		s.Log.Warn("proxmox monitors", "err", err)
+	}
+}
+
+func (s *Service) syncMonitors(ctx context.Context) error {
 	inv := s.Inventory()
-	objs := s.objects(ctx)
+	objs, err := s.objects(ctx)
+	if err != nil {
+		return err
+	}
 	views := map[int64]uptime.View{}
 	for _, v := range s.Engine.Views() {
 		views[v.ID] = v
 	}
 	if inv.State == "ok" {
-		s.reconcile(ctx, s.Settings.Get().Proxmox.URL, inv, objs, views)
-	}
-	pve := map[int64]bool{}
-	for id, v := range views {
-		if v.Type == "pve" {
-			pve[id] = true
+		if err := s.reconcile(ctx, s.Settings.Get().Proxmox.URL, inv, objs, views); err != nil {
+			return err
 		}
 	}
 	now := s.now().UnixMilli()
@@ -232,31 +285,35 @@ func (s *Service) ensureMonitors(ctx context.Context) {
 	}
 	// ensure returns the monitor of ref, creating it (and its row) if needed;
 	// 0 when a person deleted it.
-	ensure := func(ref, power string, parents []int64) int64 {
+	ensure := func(ref, power string, parents []int64) (int64, error) {
 		o, ok := objs[ref]
 		if !ok {
-			s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO proxmox_objects(ref,power,rtime,name,first_seen) VALUES(?,?,?,?,?)`, ref, power, rtimes[ref], names[ref], now)
+			if _, err := s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO proxmox_objects(ref,power,rtime,name,first_seen) VALUES(?,?,?,?,?)`, ref, power, rtimes[ref], names[ref], now); err != nil {
+				return 0, err
+			}
 			o = object{power: power, watch: true, rtime: rtimes[ref], name: names[ref]}
 			objs[ref] = o
 		}
 		if !o.watch {
-			return 0
+			return 0, nil
 		}
 		name := monitorName(ref, inv)
 		if o.monitorID != 0 {
 			v, ok := views[o.monitorID]
 			if !ok { // a person deleted it: do not bring it back
-				s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET watch=0, monitor_id=NULL WHERE ref=?`, ref)
-				return 0
+				_, err := s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET watch=0, monitor_id=NULL WHERE ref=?`, ref)
+				return 0, err
 			}
 			if next, _ := mergeParents(v.ParentIDs, o.auto, parents); v.Name != name || !slices.Equal(next, v.ParentIDs) {
 				if added := s.setParents(ctx, o.monitorID, name, o.auto, parents); !slices.Equal(added, o.auto) {
-					s.saveAuto(ctx, ref, added)
+					if err := s.saveAuto(ctx, ref, added); err != nil {
+						return 0, err
+					}
 					o.auto = added
 					objs[ref] = o
 				}
 			}
-			return o.monitorID
+			return o.monitorID, nil
 		}
 		cfg := uptime.Config{Name: name, Type: "pve", Target: ref, Interval: 30, Retries: 2, RetryInterval: 30, Notify: true, System: true, ParentIDs: parents}
 		if ref == refAPI {
@@ -265,20 +322,30 @@ func (s *Service) ensureMonitors(ctx context.Context) {
 		v, err := s.Engine.Create(ctx, cfg)
 		if err != nil {
 			s.Log.Warn("proxmox monitor", "ref", ref, "err", err)
-			return 0
+			return 0, nil
 		}
 		b, _ := json.Marshal(parents)
-		s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET monitor_id=?, parents=? WHERE ref=?`, v.ID, string(b), ref)
+		if _, err := s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET monitor_id=?, parents=? WHERE ref=?`, v.ID, string(b), ref); err != nil {
+			// Unrecorded, the next pass would create a second one.
+			if derr := s.Engine.Delete(context.WithoutCancel(ctx), v.ID); derr != nil {
+				s.Log.Warn("proxmox monitor", "ref", ref, "err", derr)
+			}
+			return 0, err
+		}
 		o.monitorID, o.auto = v.ID, parents
 		objs[ref] = o
 		views[v.ID] = v
-		pve[v.ID] = true
-		return v.ID
+		return v.ID, nil
 	}
-	api := ensure(refAPI, "always", []int64{})
+	api, err := ensure(refAPI, "always", []int64{})
+	if err != nil {
+		return err
+	}
 	nodes := map[string]int64{}
 	for _, n := range inv.Nodes {
-		nodes[n.Name] = ensure("node/"+n.Name, "always", nonZero(api))
+		if nodes[n.Name], err = ensure("node/"+n.Name, "always", nonZero(api)); err != nil {
+			return err
+		}
 	}
 	guests := map[string]int64{}
 	for _, g := range inv.Guests {
@@ -292,10 +359,12 @@ func (s *Service) ensureMonitors(ctx context.Context) {
 		if g.Status == "stopped" {
 			power = "intermittent"
 		}
-		guests[g.Ref] = ensure(g.Ref, power, nonZero(parent))
+		if guests[g.Ref], err = ensure(g.Ref, power, nonZero(parent)); err != nil {
+			return err
+		}
 	}
 	if s.Machines == nil {
-		return
+		return nil
 	}
 	links, amb := s.links(inv.Guests)
 	s.warnAmbiguous(amb)
@@ -309,7 +378,10 @@ func (s *Service) ensureMonitors(ctx context.Context) {
 			want[m.ID] = nonZero(g, nodes[nodeOf[ref]], api)
 		}
 	}
-	added := s.linkedParents(ctx)
+	added, err := s.linkedParents(ctx)
+	if err != nil {
+		return err
+	}
 	for _, m := range s.Machines() {
 		v, ok := views[m.MonitorID]
 		if !ok {
@@ -320,9 +392,12 @@ func (s *Service) ensureMonitors(ctx context.Context) {
 			continue
 		}
 		if now := s.setParents(ctx, m.MonitorID, "", prev, w); !slices.Equal(now, prev) {
-			s.saveLinkedParents(ctx, m.ID, now)
+			if err := s.saveLinkedParents(ctx, m.ID, now); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func sorted(ids []int64) []int64 {
@@ -331,9 +406,10 @@ func sorted(ids []int64) []int64 {
 	return out
 }
 
-func (s *Service) saveAuto(ctx context.Context, ref string, parents []int64) {
+func (s *Service) saveAuto(ctx context.Context, ref string, parents []int64) error {
 	b, _ := json.Marshal(parents)
-	s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET parents=? WHERE ref=?`, string(b), ref)
+	_, err := s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET parents=? WHERE ref=?`, string(b), ref)
+	return err
 }
 
 func nonZero(ids ...int64) []int64 {
@@ -347,31 +423,35 @@ func nonZero(ids ...int64) []int64 {
 }
 
 // linkedParents: by machine, the parents a Proxmox link gave its monitor.
-func (s *Service) linkedParents(ctx context.Context) map[int64][]int64 {
+func (s *Service) linkedParents(ctx context.Context) (map[int64][]int64, error) {
 	out := map[int64][]int64{}
 	rows, err := s.DB.QueryContext(ctx, `SELECT machine_id, parents FROM proxmox_links`)
 	if err != nil {
-		return out
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id int64
 		var raw string
 		var ps []int64
-		if rows.Scan(&id, &raw) == nil && json.Unmarshal([]byte(raw), &ps) == nil {
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		if json.Unmarshal([]byte(raw), &ps) == nil {
 			out[id] = ps
 		}
 	}
-	return out
+	return out, rows.Err()
 }
 
-func (s *Service) saveLinkedParents(ctx context.Context, machine int64, parents []int64) {
+func (s *Service) saveLinkedParents(ctx context.Context, machine int64, parents []int64) error {
 	if len(parents) == 0 {
-		s.DB.ExecContext(ctx, `DELETE FROM proxmox_links WHERE machine_id=?`, machine)
-		return
+		_, err := s.DB.ExecContext(ctx, `DELETE FROM proxmox_links WHERE machine_id=?`, machine)
+		return err
 	}
 	b, _ := json.Marshal(parents)
-	s.DB.ExecContext(ctx, `INSERT INTO proxmox_links(machine_id,parents) VALUES(?,?) ON CONFLICT(machine_id) DO UPDATE SET parents=excluded.parents`, machine, string(b))
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO proxmox_links(machine_id,parents) VALUES(?,?) ON CONFLICT(machine_id) DO UPDATE SET parents=excluded.parents`, machine, string(b))
+	return err
 }
 
 // warnAmbiguous logs each ambiguous machine once.

@@ -25,7 +25,7 @@ import (
 // demo has its own.
 type Source interface {
 	Resources(ctx context.Context) ([]Resource, error)
-	Permissions(ctx context.Context) (map[string]map[string]Flag, error)
+	Permissions(ctx context.Context, path string) (map[string]map[string]Flag, error)
 	Version(ctx context.Context) (Version, error)
 }
 
@@ -263,7 +263,9 @@ func (s *Service) Poll(ctx context.Context) {
 		s.fail(ctx, "error", err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	// The requests get 20 s; the monitors' bookkeeping after them gets its
+	// own time (ensureMonitors), not what the requests left.
+	rctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	// The privileges belong to these credentials: new ones are checked
 	// before anything is read with them. The same ones are checked again
@@ -273,7 +275,7 @@ func (s *Service) Poll(ctx context.Context) {
 	stale := s.permsFor != creds || s.now().Sub(s.permsAt) >= permsEvery
 	s.mu.Unlock()
 	if stale {
-		perms, err := src.Permissions(ctx)
+		perms, err := src.Permissions(rctx, "")
 		if err != nil {
 			s.mu.Lock()
 			s.permsFor = "" // unknown: nothing is read until they are
@@ -281,7 +283,7 @@ func (s *Service) Poll(ctx context.Context) {
 			s.fail(ctx, "error", err)
 			return
 		}
-		v, _ := src.Version(ctx)
+		v, _ := src.Version(rctx)
 		s.mu.Lock()
 		s.excess, s.missing, s.permsAt, s.permsFor, s.version = Excess(perms), Missing(perms), s.now(), creds, v.Version
 		s.mu.Unlock()
@@ -293,7 +295,7 @@ func (s *Service) Poll(ctx context.Context) {
 		s.fail(ctx, "refused", fmt.Errorf("The token can change things in Proxmox (%s): give Farranest a token with only the PVEAuditor role", strings.Join(excess, ", ")))
 		return
 	}
-	res, err := src.Resources(ctx)
+	res, err := src.Resources(rctx)
 	if err != nil {
 		s.fail(ctx, "error", err)
 		return
@@ -342,7 +344,7 @@ func Explain(err error) string {
 }
 
 func missingMsg(missing []string) string {
-	return fmt.Sprintf("The token cannot see the whole cluster (it lacks %s on /): give it the PVEAuditor role on /, with propagate", strings.Join(missing, ", "))
+	return fmt.Sprintf("The token cannot see the whole cluster (it lacks %s): give it the PVEAuditor role on /, with propagate, and remove any other permission it has on /nodes or /vms", strings.Join(missing, ", "))
 }
 
 func nonNil(s []string) []string {
@@ -435,7 +437,7 @@ func (s *Service) Inventory() Inventory {
 // it reads the monitors and the objects table once.
 func (s *Service) View(ctx context.Context) Inventory {
 	inv := s.Inventory()
-	objs := s.objects(ctx)
+	objs, _ := s.objects(ctx) // without them, the inventory shows no monitors
 	mons := map[int64]uptime.View{}
 	if s.Engine != nil {
 		for _, v := range s.Engine.Views() {
@@ -495,24 +497,34 @@ type object struct {
 
 // forgotten: gone long enough that its monitor was deleted; the row stays
 // in case the same object comes back.
-func (o object) forgotten() bool { return o.monitorID == 0 && o.missingSince != 0 }
+//
+// Gone this long, a guest that comes back under its VMID with another name
+// and no registration time is taken as another guest. Watched or not: a row
+// with watch=0 counts the same reads, so its watch=0 is not lost to one
+// missed read and a rename.
+func (o object) forgotten(now int64) bool {
+	return o.missingReads >= forgetReads && now-o.missingSince >= forgetAfter.Milliseconds()
+}
 
-func (s *Service) objects(ctx context.Context) map[string]object {
+// objects reads every row, or fails whole: a partial map would look like
+// objects that are gone.
+func (s *Service) objects(ctx context.Context) (map[string]object, error) {
 	out := map[string]object{}
 	rows, err := s.DB.QueryContext(ctx, `SELECT ref, power, coalesce(monitor_id,0), watch, rtime, name, parents, missing_reads, missing_since FROM proxmox_objects`)
 	if err != nil {
-		return out
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var ref, parents string
 		var o object
-		if rows.Scan(&ref, &o.power, &o.monitorID, &o.watch, &o.rtime, &o.name, &parents, &o.missingReads, &o.missingSince) == nil {
-			json.Unmarshal([]byte(parents), &o.auto)
-			out[ref] = o
+		if err := rows.Scan(&ref, &o.power, &o.monitorID, &o.watch, &o.rtime, &o.name, &parents, &o.missingReads, &o.missingSince); err != nil {
+			return nil, err
 		}
+		json.Unmarshal([]byte(parents), &o.auto)
+		out[ref] = o
 	}
-	return out
+	return out, rows.Err()
 }
 
 // SetPower marks a guest that is stopped on purpose now and then
@@ -697,7 +709,7 @@ func (s *Service) Test(ctx context.Context, c settings.Proxmox, secret string) T
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	perms, err := src.Permissions(ctx)
+	perms, err := src.Permissions(ctx, "")
 	if err != nil {
 		out.Error = Explain(err)
 		return out
