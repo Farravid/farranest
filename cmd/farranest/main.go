@@ -369,13 +369,7 @@ func serve() error {
 		return err
 	}
 	px.Engine = engine
-	px.Machines = func() []proxmox.MachineRef {
-		var out []proxmox.MachineRef
-		for _, m := range fl.Named() {
-			out = append(out, proxmox.MachineRef{ID: m.ID, Name: m.Name, Hostname: m.Hostname, MonitorID: m.MonitorID, MACs: m.MACs})
-		}
-		return out
-	}
+	px.Machines = func() []proxmox.MachineRef { return machineRefs(fl.Named()) }
 	if cfg.Demo {
 		if err := demo.SeedFleet(ctx, fl, time.Now()); err != nil {
 			return fmt.Errorf("demo machines: %w", err)

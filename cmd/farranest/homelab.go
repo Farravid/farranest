@@ -18,6 +18,7 @@ import (
 	"github.com/farravid/farranest/internal/homelab"
 	"github.com/farravid/farranest/internal/httpapi"
 	"github.com/farravid/farranest/internal/outbound"
+	"github.com/farravid/farranest/internal/proxmox"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/store"
@@ -111,4 +112,13 @@ func homelabFacts(ctx context.Context, d homelabDeps) (homelab.Facts, error) {
 		f.Monitors[m.ID] = homelab.Monitor{ID: m.ID, Name: m.Name, Status: m.Status, Message: m.LastMessage, ParentIDs: m.ParentIDs}
 	}
 	return f, nil
+}
+
+// machineRefs gives the Proxmox module the machines it links to its guests.
+func machineRefs(ms []fleet.NamedMachine) []proxmox.MachineRef {
+	out := make([]proxmox.MachineRef, 0, len(ms))
+	for _, m := range ms {
+		out = append(out, proxmox.MachineRef{ID: m.ID, Name: m.Name, Hostname: m.Hostname, MonitorID: m.MonitorID, Power: m.Power, MACs: m.MACs})
+	}
+	return out
 }

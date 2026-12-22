@@ -31,7 +31,7 @@ func TestAddrsFromInventoryPersist(t *testing.T) {
 	if !reflect.DeepEqual(m.addrs, addrs) || m.gateway != "192.168.1.1" {
 		t.Fatalf("after reload: %+v %q", m.addrs, m.gateway)
 	}
-	if n := f.Named(); len(n) != 1 || !reflect.DeepEqual(n[0].MACs, []string{"00:11:32:9a:bc:01"}) {
+	if n := f.Named(); len(n) != 1 || n[0].Power != "always" || !reflect.DeepEqual(n[0].MACs, []string{"00:11:32:9a:bc:01"}) {
 		t.Fatalf("named %+v", n)
 	}
 	v, _ := f.Machine(id)

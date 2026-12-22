@@ -46,6 +46,8 @@ type fakePVE struct {
 	// configs: guests' network cards by "node/qemu/100", as the data of
 	// their configuration; a guest without one gets a 403.
 	configs map[string]string
+	// configStatus: when set, what it answers for every configuration.
+	configStatus int
 }
 
 func newFakePVE(t *testing.T) *fakePVE {
@@ -68,8 +70,15 @@ func newFakePVE(t *testing.T) *fakePVE {
 		}
 		if guest, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/api2/json/nodes/"), "/config"); ok {
 			f.mu.Lock()
-			conf := f.configs[guest]
+			conf, status := f.configs[guest], f.configStatus
 			f.mu.Unlock()
+			if status != 0 {
+				w.WriteHeader(status)
+				return
+			}
+			if conf != "" && r.URL.Query().Get("current") != "1" {
+				conf = `{"net0":"virtio=BC:24:11:00:00:98"}` // a change that waits for a restart
+			}
 			if conf == "" {
 				w.WriteHeader(http.StatusForbidden)
 				return
@@ -628,6 +637,9 @@ func (e env) row(ref string) (o object, ok bool) {
 	return o, ok
 }
 
+// power is the guest's own, not one its machine lends it.
+func (e env) power(ref string) string { o, _ := e.row(ref); return o.power }
+
 // Proxmox reuses VMIDs: a new registration under a VMID starts clean at
 // once; so does one with another name after the API's URL changed, or after
 // the old guest was forgotten.
@@ -645,7 +657,7 @@ func TestReusedVMIDStartsClean(t *testing.T) {
 	if again["qemu/100"].ID == first["qemu/100"].ID || again["qemu/100"].Name != "mail (VM 100)" {
 		t.Fatalf("the new guest kept the old monitor: %+v", again["qemu/100"])
 	}
-	if p := e.svc.power("qemu/100"); p != "always" {
+	if p := e.power("qemu/100"); p != "always" {
 		t.Fatalf("the new guest inherited power %q", p)
 	}
 	if _, ok := e.eng.View(first["qemu/100"].ID); ok {
@@ -662,7 +674,7 @@ func TestReusedVMIDStartsClean(t *testing.T) {
 		t.Fatalf("games not forgotten: %+v", o)
 	}
 	reborn := poll(resourcesWith(t, [2]string{`"vmid":101,"name":"games","status":"stopped"`, `"vmid":101,"name":"games2","status":"running"`}))
-	if p := e.svc.power("qemu/101"); p != "always" || reborn["qemu/101"].ID == first["qemu/101"].ID {
+	if p := e.power("qemu/101"); p != "always" || reborn["qemu/101"].ID == first["qemu/101"].ID {
 		t.Fatalf("a new guest with a reused VMID: power %q, monitor %d (old %d)", p, reborn["qemu/101"].ID, first["qemu/101"].ID)
 	}
 
@@ -741,7 +753,7 @@ func TestMissingGuestIsForgottenSlowly(t *testing.T) {
 	if v, ok := back["qemu/101"]; !ok || v.ID == first["qemu/101"].ID {
 		t.Fatalf("games came back without a monitor: %+v", v)
 	}
-	if p := e.svc.power("qemu/101"); p != "intermittent" {
+	if p := e.power("qemu/101"); p != "intermittent" {
 		t.Fatalf("games came back as %q, it was stopped now and then", p)
 	}
 	if _, ok := back["lxc/200"]; ok {
@@ -980,7 +992,7 @@ func TestClusterWithoutGuestsForgetsThem(t *testing.T) {
 		t.Fatal("the nodes are still there")
 	}
 	again := slow(resourcesWith(t, [2]string{`"vmid":100,"name":"web"`, `"vmid":100,"name":"mail"`}))
-	if p := e.svc.power("qemu/100"); p != "always" || again["qemu/100"].Name != "mail (VM 100)" {
+	if p := e.power("qemu/100"); p != "always" || again["qemu/100"].Name != "mail (VM 100)" {
 		t.Fatalf("the new guest kept the old power: %q", p)
 	}
 }

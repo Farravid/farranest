@@ -764,6 +764,7 @@ type NamedMachine struct {
 	Name      string
 	Hostname  string
 	MonitorID int64
+	Power     string   // always | intermittent
 	MACs      []string // of its interfaces with an address; may repeat
 }
 
@@ -775,7 +776,7 @@ func (f *Fleet) Named() []NamedMachine {
 	out := make([]NamedMachine, 0, len(f.ms))
 	for _, m := range f.ms {
 		if m.approval == "approved" {
-			n := NamedMachine{ID: m.id, Name: m.name, Hostname: m.hostname, MonitorID: m.monitorID}
+			n := NamedMachine{ID: m.id, Name: m.name, Hostname: m.hostname, MonitorID: m.monitorID, Power: m.power}
 			for _, a := range m.addrs {
 				if a.MAC != "" {
 					n.MACs = append(n.MACs, a.MAC)
