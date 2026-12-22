@@ -238,8 +238,7 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 	}
 
 	w("")
-	w(`# Only the first time: if the repository exists and cannot be read, init fails and stops.`)
-	w(`"${R[@]}" cat config >/dev/null 2>&1 || { log "new repository"; "${R[@]}" init; }`)
+	b.WriteString(openRepo)
 	w(`backup_run() {`)
 	w(`  log "backup"`)
 	b.WriteString(`  ` + V + `"${R[@]}" backup --tag "$TAG" --no-scan`)
@@ -343,6 +342,66 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo) string {
 // minFreeGiB: below it a cloud repository's backup fails, so the warning
 // comes before every backup sharing the space fails at once.
 const minFreeGiB = 40
+
+// openRepo is how a plan opens its repository, and it never creates one. A
+// repository that can't be read may be on a disk that isn't mounted, where init
+// leaves an empty one that passes every check, or behind a passing network
+// error, where the init of restic before 0.17 writes another key and config over the
+// good one and its snapshots can't be read again. The log leaves the URL out:
+// it can carry a password.
+const openRepo = `# A plan never creates its repository: what cannot be read may still exist.
+"${R[@]}" cat config >/dev/null || { log "cannot open the repository, so nothing was backed up. Check that its disk is mounted, its password and the network. If it does not exist yet, create it in Farranest, under Automation > Backups"; exit 1; }
+`
+
+// openOrInit is what plans had in place of openRepo until 0.1.0.
+const openOrInit = `# Only the first time: if the repository exists and cannot be read, init fails and stops.
+"${R[@]}" cat config >/dev/null 2>&1 || { log "new repository"; "${R[@]}" init; }
+`
+
+var initOnFailure = regexp.MustCompile(`(?m)^[^#\n]*(?:\brestic\b|\$\{R\[@\]\}).*\|\|.*\binit\b`)
+
+// createsRepo: the script runs restic init when it can't read the repository.
+func createsRepo(script string) bool { return initOnFailure.MatchString(script) }
+
+// planWithoutInit is d with the script its plan gives now, when the saved one
+// is exactly what Farranest wrote with openOrInit; false leaves d as it is.
+func (f *Fleet) planWithoutInit(ctx context.Context, machine int64, d agentproto.TaskDef) (agentproto.TaskDef, bool, error) {
+	if d.Plan == nil || !createsRepo(d.Script) {
+		return d, false, nil
+	}
+	s, err := f.PlanScript(ctx, machine, d.Plan)
+	if err != nil || d.Script != strings.Replace(s, openRepo, openOrInit, 1) {
+		return d, false, err
+	}
+	d.Script = s
+	return d, true, nil
+}
+
+// dropPlanInit rewrites the saved plans that still have openOrInit: the agents
+// run the saved script, so changing planScript alone doesn't reach them. Any
+// other script with an init stays as it is and Task.CreatesRepo warns about it.
+func (f *Fleet) dropPlanInit(ctx context.Context) {
+	rows, err := f.taskRows(ctx, "")
+	if err != nil {
+		f.Log.Error("could not look for plans that create their repository", "err", err)
+		return
+	}
+	for _, r := range rows {
+		if !createsRepo(r.def.Script) {
+			continue
+		}
+		d, ok, err := f.planWithoutInit(ctx, r.machine, r.def)
+		if ok {
+			_, err = f.UpdateTask(ctx, r.id, r.version, d, false, "system")
+		}
+		switch {
+		case err != nil:
+			f.Log.Error("could not rewrite a plan that creates its repository", "task", r.def.Name, "machine", r.machine, "err", err)
+		case !ok:
+			f.Log.Warn("this script runs restic init when it cannot read the repository, and it is not the one Farranest writes: review it", "task", r.def.Name, "machine", r.machine)
+		}
+	}
+}
 
 // withPlan writes d's script from its plan (nothing without one).
 func (f *Fleet) withPlan(ctx context.Context, machine int64, d *agentproto.TaskDef) error {

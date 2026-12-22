@@ -101,8 +101,8 @@ tolerate_3() {
   return "$rc"
 }
 
-# Only the first time: if the repository exists and cannot be read, init fails and stops.
-"${R[@]}" cat config >/dev/null 2>&1 || { log "new repository"; "${R[@]}" init; }
+# A plan never creates its repository: what cannot be read may still exist.
+"${R[@]}" cat config >/dev/null || { log "cannot open the repository, so nothing was backed up. Check that its disk is mounted, its password and the network. If it does not exist yet, create it in Farranest, under Automation > Backups"; exit 1; }
 backup_run() {
   log "backup"
   watched "${R[@]}" backup --tag "$TAG" --no-scan \

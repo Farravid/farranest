@@ -161,6 +161,7 @@ func (f *Fleet) Start(ctx context.Context) error {
 	if err := f.loadPackages(ctx); err != nil {
 		return err
 	}
+	f.dropPlanInit(ctx)
 	if f.Audit != nil {
 		f.Audit.Handle("task.restore", f.restoreTask)
 	}

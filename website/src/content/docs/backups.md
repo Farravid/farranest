@@ -62,6 +62,10 @@ Do not create the same SFTP repository from two machines at the same time. Farra
 
 If a creation is cut short, the next attempt says that the folder has the keys of a repository but no readable config. Look in its `snapshots` and `data` folders before deleting anything: files there mean that it holds backups.
 
+If a plan cannot open its repository, the run fails and nothing is backed up. Check that the disk is mounted, that the password file is right and that the machine reaches the repository.
+
+Plans saved in 0.1.0 or earlier created the repository when they could not read it. With an unmounted disk they backed up to an empty repository, and a brief network error could make a good repository unreadable. Farranest rewrites those plans when it starts, and each machine gets the new script when its agent connects. Any other script that does the same shows a warning on *Automation → Tasks*. For a plan, open it and save it. For a script of your own, take the `restic init` out.
+
 ## Existing restic repositories
 
 On *Automation → Backups*, **Add repository** → **It already exists** takes the repository URL and the path to its password file on that machine. The password never leaves the machine. Restic runs as root there, so this also needs the agent's `--tasks` option. From there you can:

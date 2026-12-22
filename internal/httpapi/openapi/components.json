@@ -7099,6 +7099,10 @@
       "applyError": {
         "type": "string"
       },
+      "createsRepo": {
+        "type": "boolean",
+        "description": "Its script runs restic init when it cannot read the repository. With an unmounted disk that backs up to an empty repository, and after a passing network error it can make a good one unreadable. Save the plan again, or take the init out of the script."
+      },
       "updatedBy": {
         "type": "string"
       },

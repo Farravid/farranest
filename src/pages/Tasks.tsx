@@ -238,6 +238,14 @@ export function TasksPage({ filter: initial }: { filter?: string | null }) {
         </div>
       </div>
       {backups && <BackupsErrors />}
+      {(tasks.data ?? []).filter((tk) => tk.createsRepo && ofKind(tk)).map((tk) => (
+        <div key={tk.id} className="explain" data-status="down">
+          <AlertTriangle />
+          <div>
+            <Link to={`/automation/tasks/${tk.id}/edit`}>{tk.title}</Link> ({tk.machineName}): {t('tk.createsRepo')}
+          </div>
+        </div>
+      ))}
       {jobs.error ? (
         <ErrorState error={jobs.error} onRetry={jobs.reload} />
       ) : !jobs.data ? (
@@ -616,6 +624,12 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
         <div className="explain" data-status="down">
           <AlertTriangle />
           <div>{t('tk.refused', { e: loaded.applyError })}</div>
+        </div>
+      )}
+      {loaded?.createsRepo && (
+        <div className="explain" data-status="down">
+          <AlertTriangle />
+          <div>{t(loaded.plan ? 'tk.createsRepoPlan' : 'tk.createsRepoScript')}</div>
         </div>
       )}
       {loaded && !loaded.applied && !loaded.applyError && (
