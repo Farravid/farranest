@@ -48,6 +48,16 @@ func (s *Server) wrap(rt Route) http.HandlerFunc {
 		handle := rt.Handle
 		h = func(w http.ResponseWriter, r *http.Request, c *req) { handle(w, r, c.caller()) }
 	}
+	// Only the ones that just read: a chat turn (POST) may be in the middle of an action.
+	if rt.Method == http.MethodGet && rt.ContentType == "text/event-stream" && s.Stopping != nil {
+		live := h
+		h = func(w http.ResponseWriter, r *http.Request, c *req) {
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			defer context.AfterFunc(s.Stopping, cancel)()
+			live(w, r.WithContext(ctx), c)
+		}
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.setupDone(r.Context()) {
 			writeErr(w, http.StatusConflict, "setup_required", "The admin account has not been created yet")

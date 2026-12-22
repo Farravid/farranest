@@ -82,7 +82,8 @@ func (l *Log) Record(ctx context.Context, actor, action, target, summary string,
 		b, _ := json.Marshal(undo)
 		u = string(b)
 	}
-	res, err := l.DB.ExecContext(ctx, `INSERT INTO audit(at,actor,actor_kind,action,target,summary,undo) VALUES(?,?,?,?,?,?,?)`, time.Now().UnixMilli(), actor, ActorKind(actor), action, target, summary, u)
+	// What is recorded has happened, even if whoever asked is no longer there.
+	res, err := l.DB.ExecContext(context.WithoutCancel(ctx), `INSERT INTO audit(at,actor,actor_kind,action,target,summary,undo) VALUES(?,?,?,?,?,?,?)`, time.Now().UnixMilli(), actor, ActorKind(actor), action, target, summary, u)
 	if err != nil {
 		return 0
 	}

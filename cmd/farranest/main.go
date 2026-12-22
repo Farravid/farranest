@@ -428,7 +428,8 @@ func serve() error {
 	}
 
 	srv := &httpapi.Server{
-		Cfg: cfg, Store: st, Settings: set, Auth: authMgr, Audit: auditLog, Hub: hub, Engine: engine,
+		Stopping: ctx,
+		Cfg:      cfg, Store: st, Settings: set, Auth: authMgr, Audit: auditLog, Hub: hub, Engine: engine,
 		Discovery: disc, Notify: disp, Out: out, Weather: weather, Machines: machines, Docker: docker, Fleet: fl, Review: rev,
 		Proxmox: px, ConfigFile: confFile, Dist: farranest.Dist(), AgentScript: farranest.AgentScript, Version: version, NewVersion: nv, Log: log,
 	}

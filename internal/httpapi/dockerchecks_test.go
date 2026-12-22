@@ -184,3 +184,30 @@ func TestDockerChecksOnLocalhostCorrected(t *testing.T) {
 		t.Fatalf("audit: %d fixed, %d archived: %v", fixed, archived, list)
 	}
 }
+
+// The label farranest.check now asks for a TCP check: the old HTTP one on
+// localhost is archived with a reason, and the container's monitor stays.
+func TestDockerCheckOnLocalhostWithATCPLabel(t *testing.T) {
+	c := dockerServer(t)
+	ctx := context.Background()
+	if _, err := c.srv.Store.DB.ExecContext(ctx, `INSERT INTO discovered(name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container)
+		VALUES('Cache','http://localhost:6380','','','docker','data/cache','','[]',1,1,'',0,'','cache')`); err != nil {
+		t.Fatal(err)
+	}
+	c.srv.AutoIncorporate(ctx)
+	if _, m := serviceMonitors(c, "Cache"); m["http"].Target != "http://localhost:6380" {
+		t.Fatalf("setup: %+v", m)
+	}
+	c.srv.Store.DB.ExecContext(ctx, `UPDATE discovered SET check_url='tcp://192.0.2.10:6380' WHERE source_ref='data/cache'`)
+	c.srv.FixDockerChecks(ctx)
+	if _, m := serviceMonitors(c, "Cache"); m["http"].ArchivedAt == nil || m["docker"].ArchivedAt != nil {
+		t.Fatalf("monitors: %+v", m)
+	}
+	_, list := c.doList("GET", "/api/v1/audit?limit=50")
+	for _, e := range list {
+		if s, _ := e["summary"].(string); e["action"] == "monitor.archive" && strings.Contains(s, "its label does not ask for an HTTP check") {
+			return
+		}
+	}
+	t.Fatalf("no reason in the audit log: %v", list)
+}

@@ -184,6 +184,8 @@ fi
 # before the service starts, or both would write it at once. chown: an earlier
 # version of this script did leave it to root.
 install -d -m 0700 -o farranest-agent -g farranest-agent /var/lib/farranest-agent
+KNOWN=0
+[ ! -f /var/lib/farranest-agent/identity.json ] || KNOWN=1
 [ ! -f /var/lib/farranest-agent/identity.json ] || chown -h farranest-agent:farranest-agent /var/lib/farranest-agent/identity.json
 FINGERPRINT=$(runuser -u farranest-agent -- /usr/local/bin/farranest-agent fingerprint -config /etc/farranest/agent.yml 2>/dev/null) || FINGERPRINT=""
 
@@ -289,6 +291,9 @@ systemctl restart farranest-agent.service
 echo
 echo "farranest-agent installed. Fingerprint of this machine:"
 if [ -n "$FINGERPRINT" ]; then echo "$FINGERPRINT"; else echo "(it will show in: journalctl -u farranest-agent)"; fi
-if [ -z "$TOKEN" ] && [ "$LOCAL" -eq 0 ]; then
+if [ "$KNOWN" -eq 1 ] && [ "$LOCAL" -eq 0 ]; then
+  echo "This machine keeps its identity. If Farranest doesn't show it yet, approve it there after checking that the fingerprint matches."
+  echo "If it was removed from Farranest, delete /var/lib/farranest-agent/identity.json and /etc/farranest/agent.yml and run this again with a new token."
+elif [ -z "$TOKEN" ] && [ "$LOCAL" -eq 0 ]; then
   echo "No sign-up token: approve the machine in Farranest after checking that the fingerprint matches."
 fi

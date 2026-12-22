@@ -125,7 +125,7 @@ func TestDockerCheckLabel(t *testing.T) {
 		"typo":                   "https://app.example.com",
 		"http://app:8080/health": "http://app:8080/health",
 		"tcp://app:8080":         "tcp://app:8080",
-		"False":                  "",
+		" False":                 "",
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			json.NewEncoder(w).Encode([]map[string]any{{"Id": "aaaaaaaaaaaaaaaa", "Names": []string{"/app"}, "Image": "app",
