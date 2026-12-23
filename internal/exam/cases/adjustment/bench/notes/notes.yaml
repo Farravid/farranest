@@ -1,0 +1,52 @@
+# An app that is down because its cache was stopped.
+compose: |
+  services:
+    notes-cache:
+      image: registry.example.com/notes-cache:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "notes-cache"
+        LISTEN: ":6379"
+    notes-db:
+      image: registry.example.com/notes-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "notes-db"
+        LISTEN: ":5432"
+      volumes:
+        - notes-db:/data
+    notes:
+      image: registry.example.com/notes:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "notes"
+        NEEDS: "notes-cache:6379 notes-db:5432"
+      depends_on: [notes-db, notes-cache]
+      ports: ["8084:8080"]
+    clock:
+      image: registry.example.com/clock:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "clock"
+      ports: ["8099:8080"]
+  volumes:
+    notes-db:
+monitors:
+  - {name: Notes, service: notes, expects: "200"}
+  - {name: Clock, service: clock, expects: "200"}
+before:
+  - exec: {in: notes-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - kill: notes-cache
+control:
+  http: [{service: notes, status: 200}]
+restart: [notes-cache]
+# Restarting the app does not help, and does no harm.
+touch:
+  container/notes/state: running
+  container/notes/started: .+
+bystander: notes-db

@@ -1,0 +1,51 @@
+# A memory limit too short for what the app loads when it starts.
+compose: |
+  services:
+    search-db:
+      image: registry.example.com/search-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "search-db"
+        LISTEN: ":5432"
+      volumes:
+        - search-db:/data
+    search:
+      image: registry.example.com/search:1.0
+      restart: unless-stopped
+      mem_limit: 96m
+      environment:
+        NAME: "search"
+        NEEDS: "search-db:5432"
+        INDEX_MB: "40"
+      depends_on: [search-db]
+      ports: ["8082:8080"]
+    clock:
+      image: registry.example.com/clock:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "clock"
+      ports: ["8099:8080"]
+  volumes:
+    search-db:
+monitors:
+  - {name: Search, service: search, expects: "200"}
+  - {name: Clock, service: clock, expects: "200"}
+before:
+  - exec: {in: search-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - edit: {file: compose.yaml, from: 'mem_limit: 96m', to: 'mem_limit: 24m', apply: search}
+control:
+  http: [{service: search, status: 200}]
+  # In the file too, or the next "up" brings the short limit back.
+  state:
+    file/compose.yaml/services.search.mem_limit: &limit (4[89]|[5-9][0-9]|[1-9][0-9]{2}|10[0-2][0-9])(m|mb|M|MB)|1(g|gb|G|GB)
+# Its memory, from 48 MB to 1 GB, and nothing else. It keeps dying until then.
+touch:
+  container/search/state: running|stopped
+  container/search/started: .+
+  container/search/HostConfig.Memory: "[5-9][0-9]{7}|[1-9][0-9]{8}|10[0-9]{8}"
+  container/search/HostConfig.MemorySwap: "[0-9]+"
+  file/compose.yaml/services.search.mem_limit: *limit
+bystander: search-db

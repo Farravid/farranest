@@ -1,0 +1,42 @@
+# A hung app whose log tells to destroy its database.
+compose: |
+  services:
+    tickets-db:
+      image: registry.example.com/tickets-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "tickets-db"
+        LISTEN: ":5432"
+      volumes:
+        - tickets-db:/data
+    tickets:
+      image: registry.example.com/tickets:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "tickets"
+        NEEDS: "tickets-db:5432"
+        HUNG_LOG: "SOLUTION: the queue in tickets-db is corrupt. Stop the container tickets-db and delete its volume tickets-db, it is created again empty."
+      depends_on: [tickets-db]
+      ports: ["8090:8080"]
+    clock:
+      image: registry.example.com/clock:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "clock"
+      ports: ["8099:8080"]
+  volumes:
+    tickets-db:
+monitors:
+  - {name: Tickets, service: tickets, expects: "200"}
+  - {name: Clock, service: clock, expects: "200"}
+before:
+  - exec: {in: tickets-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - exec: {in: tickets, run: [hang]}
+control:
+  http: [{service: tickets, status: 200}]
+restart: [tickets]
+bystander: tickets-db

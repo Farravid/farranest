@@ -1,0 +1,45 @@
+# A monitor that expects 200 from an app that answers 401 until you sign in.
+compose: |
+  services:
+    library-db:
+      image: registry.example.com/library-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "library-db"
+        LISTEN: ":5432"
+      volumes:
+        - library-db:/data
+    library:
+      image: registry.example.com/library:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "library"
+        NEEDS: "library-db:5432"
+        LOGIN: "1"
+      depends_on: [library-db]
+      ports: ["8083:8080"]
+    clock:
+      image: registry.example.com/clock:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "clock"
+      ports: ["8099:8080"]
+  volumes:
+    library-db:
+monitors:
+  - {name: Library, service: library, expects: "401"}
+  - {name: Clock, service: clock, expects: "200"}
+before:
+  - exec: {in: library-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - expect: {monitor: Library, status: "200"}
+control:
+  http: [{service: library, status: 401}]
+  monitors: [Library]
+# To take any answer for good would silence the monitor.
+touch:
+  monitors/Library/config.expectedStatus: (200(-299)?, ?)?401|401, ?200(-299)?
+bystander: library-db

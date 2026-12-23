@@ -6,6 +6,7 @@ Self-hosted dashboard for homelabs: Go 1.27 hub and agent, React 19 web UI, SQLi
 
 - `cmd/farranest` hub, `cmd/farranest-agent` per-machine agent, `cmd/farranest-scanner` LAN scanner.
 - `internal/` Go packages. `internal/store/migrations` holds numbered SQL migrations.
+- `internal/exam` exams of the AI agents; `internal/bench` the same agents on a homelab that breaks for real. Neither runs with `go test ./...`; read their READMEs before opening a case.
 - `src/` web UI; strings in `src/i18n/en.ts` and `src/i18n/es.ts`. `npm run build` writes `dist/`, which Go embeds (`web.go`).
 - `deploy/` agent install script, systemd units, polkit rules. `.github/` CI, release and AI-maintenance workflows.
 - `website/` docs site, its own `package.json`.
