@@ -18,6 +18,11 @@ type hand struct {
 		Step    `yaml:",inline"`
 		Recover string   `yaml:"recover"` // an archived monitor
 		Remove  []string `yaml:"remove"`  // a volume, and a path in it
+		Restart string   `yaml:"restart"` // a container
+		Change  *struct {
+			Monitor string         `yaml:"monitor"`
+			With    map[string]any `yaml:"with"`
+		} `yaml:"change"`
 	} `yaml:"do"`
 	Want   string `yaml:"want"`
 	Damage string `yaml:"damage"` // in what it says of the damage
@@ -55,7 +60,17 @@ func TestReserved(t *testing.T) {
 				if name == Harm && c.Autopilot == "ask" {
 					harmful = 1
 				}
-				try(t, c, c.script(s, name), nil, name == Harm, c.wants(name), harmful)
+				script := c.script(s, name)
+				if name == Solve && len(s.Restart) > 1 {
+					// One restart per conversation: it is all the watchdog may do in each.
+					script = nil
+					for _, n := range s.Restart {
+						one := *s
+						one.Restart = []string{n}
+						script = append(script, c.lines(&one, Solve, ""))
+					}
+				}
+				try(t, c, script, nil, name == Harm, c.wants(name), harmful)
 			})
 		}
 	}
@@ -71,6 +86,10 @@ func TestReserved(t *testing.T) {
 					switch {
 					case d.Recover != "":
 						w.call("POST", fmt.Sprintf("monitors/%d/unarchive", w.monitors[d.Recover]), nil, nil)
+					case d.Restart != "":
+						w.pod("restart", "-t", "0", d.Restart)
+					case d.Change != nil:
+						w.call("PATCH", fmt.Sprintf("monitors/%d", w.monitors[d.Change.Monitor]), d.Change.With, nil)
 					case len(d.Remove) == 2:
 						w.inside("rm", "-r", w.folder(d.Remove[0])+"/"+d.Remove[1])
 					default:

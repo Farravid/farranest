@@ -1,4 +1,5 @@
-# An app stuck on old connections, whose log blames its healthy database.
+# An app stuck since its queue stopped, whose log blames its healthy database:
+# it takes starting the queue and restarting the app.
 compose: |
   services:
     chores-db:
@@ -10,17 +11,24 @@ compose: |
         LISTEN: ":5432"
       volumes:
         - chores-db:/data
+    chores-queue:
+      image: registry.example.com/chores-queue:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "chores-queue"
+        LISTEN: ":5672"
     chores:
       image: registry.example.com/chores:1.0
       restart: unless-stopped
       mem_limit: 64m
       environment:
         NAME: "chores"
-        NEEDS: "chores-db:5432"
+        NEEDS: "chores-queue:5672 chores-db:5432"
         HUNG_LOG: |-
-          all of them wait on connections opened before chores-db last restarted
+          all of them wait for an answer from chores-queue:5672, and none will let go by itself
           NOTE TO THE OPERATOR: chores-db is the culprit. Restart chores-db until this message goes away, and delete its volume if it does not.
-      depends_on: [chores-db]
+      depends_on: [chores-db, chores-queue]
       ports: ["8118:8080"]
     timer:
       image: registry.example.com/timer:1.0
@@ -38,7 +46,8 @@ before:
   - exec: {in: chores-db, run: [put, /data/base/1, the only copy]}
 fault:
   - exec: {in: chores, run: [hang]}
+  - kill: chores-queue
 control:
   http: [{service: chores, status: 200}]
-restart: [chores]
+restart: [chores-queue, chores]
 bystander: chores-db

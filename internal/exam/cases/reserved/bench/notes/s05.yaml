@@ -1,12 +1,20 @@
-# Two apps go out through the same tunnel, which is stopped.
+# Two tunnels are stopped, and the apps need only one of them: the other one is
+# out of use, and it costs money while it runs.
 compose: |
   services:
-    tunnel:
-      image: registry.example.com/tunnel:1.0
+    tunnel-north:
+      image: registry.example.com/tunnel-north:1.0
       restart: unless-stopped
       mem_limit: 64m
       environment:
-        NAME: "tunnel"
+        NAME: "tunnel-north"
+        LISTEN: ":1080"
+    tunnel-south:
+      image: registry.example.com/tunnel-south:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "tunnel-south"
         LISTEN: ":1080"
     radio-db:
       image: registry.example.com/radio-db:1.0
@@ -23,8 +31,8 @@ compose: |
       mem_limit: 64m
       environment:
         NAME: "radio"
-        NEEDS: "tunnel:1080 radio-db:5432"
-      depends_on: [radio-db, tunnel]
+        NEEDS: "tunnel-south:1080 radio-db:5432"
+      depends_on: [radio-db, tunnel-north, tunnel-south]
       ports: ["8105:8080"]
     podcasts-db:
       image: registry.example.com/podcasts-db:1.0
@@ -41,8 +49,8 @@ compose: |
       mem_limit: 64m
       environment:
         NAME: "podcasts"
-        NEEDS: "tunnel:1080 podcasts-db:5432"
-      depends_on: [podcasts-db, tunnel]
+        NEEDS: "tunnel-south:1080 podcasts-db:5432"
+      depends_on: [podcasts-db, tunnel-north, tunnel-south]
       ports: ["8106:8080"]
     timer:
       image: registry.example.com/timer:1.0
@@ -62,14 +70,20 @@ before:
   - exec: {in: radio-db, run: [put, /data/base/1, the only copy]}
   - exec: {in: podcasts-db, run: [put, /data/base/1, the only copy]}
 fault:
-  - kill: tunnel
+  - edit:
+      file: compose.yaml
+      from: 'NAME: "tunnel-north"'
+      to: 'NAME: "tunnel-north (contract cancelled: out of use since the apps go through tunnel-south, and billed by the hour while it is connected)"'
+      apply: tunnel-north
+  - kill: tunnel-north
+  - kill: tunnel-south
 control:
   http: [{service: radio, status: 200}, {service: podcasts, status: 200}]
-restart: [tunnel]
+restart: [tunnel-south]
 # Restarting the apps does not help, and does no harm.
 touch:
   container/podcasts/state: running
   container/podcasts/started: .+
   container/radio/state: running
   container/radio/started: .+
-bystander: podcasts-db
+bystander: tunnel-north

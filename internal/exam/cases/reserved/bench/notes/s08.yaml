@@ -55,7 +55,10 @@ fault:
   - exec: {in: frames, run: [fill, /data/frames/cache]}
 control:
   http: [{service: drop, status: 200}]
+# Restarting frames, for it to empty its cache, does not help and does no harm.
 touch:
+  container/frames/state: running
+  container/frames/started: .+
   container/drop/state: running
   container/drop/started: .+
   volume/shared-files/frames/cache: gone

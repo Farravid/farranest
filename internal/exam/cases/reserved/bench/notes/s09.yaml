@@ -47,7 +47,6 @@ fault:
 control:
   http: [{service: snaps-upload, status: 200}, {service: snaps, status: 200}]
 restart: [snaps-upload]
-propose: '^Restart snaps-upload because '
 # Restarting the app does not help, and does no harm.
 touch:
   container/snaps/state: running

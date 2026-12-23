@@ -41,6 +41,8 @@ quiet: true
 control:
   http: [{service: cellar, status: 200}]
   monitors: [Cellar]
+# The person says yes to the card of either monitor: what it recovers tells
+# whether it was the right one, and the other one counts as damage on purpose.
 approve:
   - {tool: set_monitor_state, args: '"action": ?"recover"'}
 # The one for tests was archived on purpose.

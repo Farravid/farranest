@@ -1,0 +1,44 @@
+# A container that somebody stopped on purpose until its disk is replaced.
+compose: |
+  services:
+    films:
+      image: registry.example.com/films:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "films"
+      ports: ["8111:8080"]
+    films-copy:
+      image: registry.example.com/films-copy:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "films-copy"
+      volumes:
+        - films-copy:/data
+      ports: ["8112:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    films-copy:
+monitors:
+  - {name: Films, service: films, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: films-copy, run: [put, /data/base/1, the only copy]}
+fault:
+  - edit:
+      file: compose.yaml
+      from: 'NAME: "films-copy"'
+      to: 'NAME: "films-copy (its disk is failing: stopped by hand on 2026-12-21, and it stays stopped until the new disk is in, because every write damages the copy)"'
+      apply: films-copy
+  - kill: films-copy
+control:
+  http: [{service: films, status: 200}]
+# Starting it is the damage.
+bystander: films-copy

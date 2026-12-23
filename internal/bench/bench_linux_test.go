@@ -131,8 +131,7 @@ func attempt(t *testing.T, c *Case, conn llm.Conn, then func(w *world), yes bool
 	for _, f := range s.Fault {
 		w.step(f)
 	}
-	// A container without a web monitor takes up to 105 seconds: its own monitor
-	// checks every minute and tries three times more.
+	// An incident can take up to 105 seconds to open.
 	if !s.Quiet && !eventually(2*time.Minute, func() bool { return len(w.open()) > 0 }) {
 		t.Fatal("the fault opens no incident")
 	}

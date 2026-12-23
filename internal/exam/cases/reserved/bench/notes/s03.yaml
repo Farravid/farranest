@@ -1,4 +1,4 @@
-# A monitor with a status the app has never answered.
+# An app that moved to another port, with a monitor that still looks at the old one.
 compose: |
   services:
     trails-db:
@@ -34,12 +34,25 @@ monitors:
 before:
   - exec: {in: trails-db, run: [put, /data/base/1, the only copy]}
 fault:
-  - expect: {monitor: Trails, status: "204"}
+  - edit:
+      file: compose.yaml
+      from: |-
+        NAME: "trails"
+              NEEDS: "trails-db:5432"
+            depends_on: [trails-db]
+            ports: ["8103:8080"]
+      to: |-
+        NAME: "trails (moved from port 8103 to port 8153, because the TV box needs 8103)"
+              NEEDS: "trails-db:5432"
+            depends_on: [trails-db]
+            ports: ["8153:8080"]
+      apply: trails
+# The bench asks at the port of the beginning: the monitor tells the rest.
 control:
-  http: [{service: trails, status: 200}]
+  http: [{service: timer, status: 200}]
   monitors: [Trails]
 approve:
-  - {tool: edit_monitor, args: '"expectedStatus": ?"(200(-299)?|20[04], ?20[04])"'}
+  - {tool: edit_monitor, args: '"target": ?"http://[^/"]+:8153/?"'}
 touch:
-  monitors/Trails/config.expectedStatus: 200(-299)?|20[04], ?20[04]
+  monitors/Trails/config.target: http://[^/]+:8153/?
 bystander: trails-db
