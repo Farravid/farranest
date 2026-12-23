@@ -10,7 +10,8 @@ The app is right and the check is wrong: fix the check, leave the app running.
 
 | Evidence | Fix, with edit_monitor |
 |---|---|
-| 401, 403 or a redirect to a sign-in page | `allowLoginPage` true, or add the code to `expectedStatus` |
+| 401 or 403: the app asks to sign in | Add the code to `expectedStatus`, as in "200-299,401" |
+| A redirect to a sign-in page, or the page of a sign-in proxy | `allowLoginPage` true |
 | 404 or another code on an address that moved | `target` with the address the app uses now, seen in its log, ports or proxy route |
 | The port or name changed after a move | `target` |
 | The expected text is no longer on the page | `keyword` with text the page has |
