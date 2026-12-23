@@ -770,7 +770,7 @@ func (s *Server) registerUndo() {
 		}
 		if d.Created != nil && s.onlyOf(ctx, *d.Created, d.Service.ID) {
 			if cfg, tok, ok := s.Engine.Snapshot(*d.Created); ok {
-				now.Monitor = &monitorSnap{cfg, tok}
+				now.Monitor = &monitorSnap{Config: cfg, Token: tok, Created: s.Engine.CreatedAt(ctx, cfg.ID)}
 			}
 		}
 		if d.Monitor != nil {
@@ -794,7 +794,7 @@ func (s *Server) registerUndo() {
 			}
 		}
 		if d.Monitor != nil {
-			kept, cleared, err := s.Engine.Restore(ctx, d.Monitor.Config, d.Monitor.Token)
+			kept, cleared, err := s.Engine.Restore(ctx, d.Monitor.Config, d.Monitor.Token, d.Monitor.Created)
 			if err != nil {
 				return err
 			}
@@ -863,7 +863,7 @@ func (s *Server) registerUndo() {
 			ID int64 `json:"id"`
 		}
 		json.Unmarshal(data, &d)
-		_, err := db.ExecContext(ctx, `UPDATE discovered SET state='pending' WHERE id=?`, d.ID)
+		_, err := db.ExecContext(ctx, `UPDATE discovered SET state='pending' WHERE id=? AND state='dismissed'`, d.ID)
 		s.Hub.Publish("discovered", map[string]int64{"id": d.ID})
 		return err
 	})
@@ -881,23 +881,40 @@ func (s *Server) registerUndo() {
 		if !ok {
 			return nil
 		}
-		return audit.NewUndo("monitor.restore", monitorSnap{cfg, tok})
+		back := monitorSnap{Config: cfg, Token: tok}
+		if d.Card != nil {
+			back.Card = &cardMove{From: d.Card.To, To: d.Card.From}
+		}
+		return audit.NewUndo("monitor.restore", back)
 	}, func(ctx context.Context, data json.RawMessage) error {
 		var d monitorSnap
 		if err := json.Unmarshal(data, &d); err != nil {
 			return err
 		}
-		kept, cleared, err := s.Engine.Restore(ctx, d.Config, d.Token)
+		if err := s.Engine.NewerThan(ctx, d.Config.ID, audit.RecordedAt(ctx)); err != nil {
+			return err
+		}
+		kept, cleared, err := s.Engine.Restore(ctx, d.Config, d.Token, d.Created)
 		if err != nil {
 			return err
 		}
 		s.warnKept(ctx, fmt.Sprintf("monitor:%d", d.Config.ID), kept, cleared)
-		if d.Config.ServiceID != nil {
+		switch {
+		case d.Config.ServiceID == nil:
+		case d.Card != nil:
+			// Only if nobody has chosen another main monitor for it since.
+			db.ExecContext(ctx, `UPDATE services SET monitor_id=? WHERE id=? AND monitor_id IS ?`, d.Card.To, *d.Config.ServiceID, d.Card.From)
+		default:
 			db.ExecContext(ctx, `UPDATE services SET monitor_id=? WHERE id=? AND monitor_id IS NULL`, d.Config.ID, *d.Config.ServiceID)
 		}
 		return nil
 	})
 	s.Audit.Handle("ignored.restore", s.restoreIgnored)
+	if s.Knowledge != nil {
+		s.registerSkillUndo()
+	}
+	s.Audit.HandleBack("incident.mute", s.incidentMuteBack, s.restoreIncidentMute)
+	s.Audit.HandleBack("proxmox.power", s.proxmoxPowerBack, s.restoreProxmoxPower)
 	s.Audit.Handle("maintenance.remove", func(ctx context.Context, data json.RawMessage) error {
 		var d struct {
 			ID int64 `json:"id"`

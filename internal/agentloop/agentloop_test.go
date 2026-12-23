@@ -288,6 +288,34 @@ func TestTurnUnderWayMakesRoom(t *testing.T) {
 	}
 }
 
+// A skill comes without data markers. It outlives older data, and goes too when
+// the server refuses the conversation.
+func TestGuidanceIsShortenedLast(t *testing.T) {
+	skill := strings.Repeat("look at the log. ", 500)
+	h := &memory{do: func(c llm.ToolCall) llm.Msg {
+		if c.Name == "read_knowledge" {
+			return llm.Msg{Text: skill}
+		}
+		return llm.Msg{Text: llm.Wrap(c.Name, string(c.Args)+strings.Repeat("x", 11_000))}
+	}}
+	steps := []func(llm.Request) (llm.Msg, error){calls("read_knowledge", `{"ref":"app-down"}`)}
+	for i := range 14 {
+		steps = append(steps, calls("look", fmt.Sprintf(`{"n":%d}`, i)))
+	}
+	steps = append(steps, fails(fmt.Errorf("%w (HTTP 400)", llm.ErrTooLong)), says("ok"))
+	s, out, err := run(t, Loop{Host: h}, steps...)
+	if err != nil || out != "ok" {
+		t.Fatal(out, err)
+	}
+	refused, again := s.reqs[len(s.reqs)-2].Messages, last(s).Messages
+	if refused[2].Text != skill || len(refused[4].Text) > 1000 {
+		t.Errorf("before: the skill has %d characters, the first result %d", len(refused[2].Text), len(refused[4].Text))
+	}
+	if got := again[2].Text; len(got) > 1000 || !strings.HasPrefix(got, "look at the log.") || strings.Contains(got, "<<<") {
+		t.Errorf("after: the skill is %.80q… %d characters", got, len(got))
+	}
+}
+
 func TestOldResultsMakeRoom(t *testing.T) {
 	h := &memory{do: func(c llm.ToolCall) llm.Msg {
 		return llm.Msg{Text: llm.Wrap(c.Name, string(c.Args)+strings.Repeat("x", 11_000))}

@@ -66,6 +66,8 @@ type Verdict struct {
 	// InCase: every target was named by the person, is the page they have open,
 	// or depends directly on one of those.
 	InCase bool
+	// Refused is why Farranest won't do it, with no card either.
+	Refused string
 	// Says is what the arguments do not tell a person about it.
 	Says string
 }
@@ -86,6 +88,11 @@ func (s *Server) Judge(ctx context.Context, c caller.Caller, name string, raw ma
 		return v
 	}
 	w := &world{ctx: ctx, c: c, doer: s.Doer, cs: cs}
+	if t.Refuses != nil {
+		if v.Refused = t.Refuses(w, a); v.Refused != "" {
+			return v
+		}
+	}
 	v.Targets = t.On(w, a)
 	if t.Says != nil {
 		v.Says = t.Says(w, a)
@@ -155,7 +162,10 @@ type (
 	monitorRef struct {
 		ID        int64
 		Name      string
+		Type      string
 		ServiceID *int64
+		MachineID int64
+		CheckFrom int64
 		ParentIDs []int64
 		Place     *struct{ MachineID int64 }
 	}
@@ -334,6 +344,12 @@ func (w *world) inCase(k string) bool {
 		return w.theCase()[k]
 	case "address":
 		return w.wrote(id)
+	case "machine":
+		return w.page("/machines/") == id || w.onlyOneSaid(w.machs(), id)
+	case "guest":
+		return w.guestSaid(id)
+	case "incident":
+		return w.incidentInCase(id)
 	case "discovered":
 		var list []named
 		w.get("discovered", &list)

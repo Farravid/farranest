@@ -393,3 +393,31 @@ func TestReadToolsKeepIncidentID(t *testing.T) {
 		}
 	}
 }
+
+type doer func(path string) any
+
+func (d doer) Do(_ context.Context, _ caller.Caller, _, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
+	b, _ := json.Marshal(d(path))
+	return 200, b, nil
+}
+
+// With the real tools, the watchdog is told which skills there are and reads one
+// as guidance, not as data from outside.
+func TestWatchdogReadsSkills(t *testing.T) {
+	srv, reqs := fakeModel(t, "openai", []step{{calls: []call{{"read_knowledge", `{"ref":"app-down"}`}}}, {text: answer}})
+	r, _, _, _ := loopRunner(t, "openai", srv.URL, pilotgate.Decision{})
+	r.Tools = &mcp.Server{
+		Doer:    doer(func(string) any { return map[string]any{"text": "Look at the log first."} }),
+		Catalog: func() string { return "Skills:\n- app-down: x" },
+	}
+	if _, err := r.Run(context.Background(), diagnose()); err != nil {
+		t.Fatal(err)
+	}
+	if tools, _ := json.Marshal((*reqs)[0]["tools"]); !strings.Contains(string(tools), "- app-down: x") {
+		t.Error("the catalog of skills did not reach the model")
+	}
+	msgs := (*reqs)[1]["messages"].([]any)
+	if got := msgs[len(msgs)-1].(map[string]any)["content"]; got != "Look at the log first." {
+		t.Errorf("the skill reached the model as %q", got)
+	}
+}

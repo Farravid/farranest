@@ -32,8 +32,8 @@ func (s *Server) Do(ctx context.Context, c caller.Caller, method, path string, b
 }
 
 func (s *Server) do(ctx context.Context, rq *req, method, path string, body any, headers map[string]string) (int, json.RawMessage, error) {
-	s.Handler() // builds the mux on first use
-	var rd io.Reader
+	s.Handler()                    // builds the mux on first use
+	var rd io.Reader = http.NoBody // handlers read the body without asking if there is one
 	switch b := body.(type) {
 	case nil:
 	case json.RawMessage:

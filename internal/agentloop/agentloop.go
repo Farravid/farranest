@@ -336,6 +336,12 @@ func (c *conversation) fit() {
 		return
 	}
 	for i := 0; i < c.last && size > c.room/2; i++ {
+		if !guidance(c.msgs[i].Text) {
+			size -= c.cut(i, oldResult)
+		}
+	}
+	// A skill it is following goes only when the rest was not enough.
+	for i := 0; i < c.last && size > c.room; i++ {
 		size -= c.cut(i, oldResult)
 	}
 }
@@ -367,20 +373,31 @@ func (c *conversation) cut(i, limit int) int {
 	return before - len(m.Text)
 }
 
-// Shorten leaves the beginning of a wrapped tool result, inside its data
-// markers. A text of Farranest's own, without them, stays whole.
+const dataStart, dataEnd = ">>>\n", "\n<<<end>>>"
+
+// guidance: what a skill or the docs say comes without data markers
+// (mcp.Result.ForModel).
+func guidance(text string) bool {
+	return !strings.HasPrefix(text, "<<<") || !strings.Contains(text, dataStart) || !strings.HasSuffix(text, dataEnd)
+}
+
+// Shorten leaves the beginning of a tool result, inside its data markers when
+// it has them.
 func Shorten(text string) string { return shortenTo(text, oldResult) }
 
 func shortenTo(text string, limit int) string {
-	const open, end = ">>>\n", "\n<<<end>>>"
-	i := strings.Index(text, open)
-	if i < 0 || !strings.HasSuffix(text, end) || len(text) < i+len(open)+len(end) {
-		return text
+	head, body, end := "", text, ""
+	if !guidance(text) {
+		i := strings.Index(text, dataStart) + len(dataStart)
+		if i > len(text)-len(dataEnd) {
+			return text
+		}
+		head, body, end = text[:i], text[i:len(text)-len(dataEnd)], dataEnd
 	}
-	head, body := text[:i+len(open)], []rune(text[i+len(open):len(text)-len(end)])
+	r := []rune(body)
 	// The note takes some room too.
-	if len(body) <= limit+200 {
+	if len(r) <= limit+200 {
 		return text
 	}
-	return head + string(body[:limit]) + fmt.Sprintf("\n… (earlier result: %d characters, cut; call the tool again if you need the detail)", len(body)) + end
+	return head + string(r[:limit]) + fmt.Sprintf("\n… (earlier result: %d characters, cut; call the tool again if you need the detail)", len(r)) + end
 }

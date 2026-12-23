@@ -280,7 +280,7 @@ func TestMachineIDIsNotReused(t *testing.T) {
 					if _, err := f.Engine.SetPaused(ctx, v.ID, false); err == nil {
 						t.Error("resumed")
 					}
-				} else if _, _, err := f.Engine.Restore(ctx, snap, token); err != nil {
+				} else if _, _, err := f.Engine.Restore(ctx, snap, token, 0); err != nil {
 					t.Fatal(err)
 				}
 				if v, _ := f.Engine.View(v.ID); !v.Paused || v.CheckFrom != id {

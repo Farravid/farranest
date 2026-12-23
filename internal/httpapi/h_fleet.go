@@ -65,6 +65,8 @@ func (s *Server) fleetErr(w http.ResponseWriter, err error) {
 		writeErr(w, 404, "not_found", "That unit is not among those the agent watches (units.match)")
 	case err != nil && (err.Error() == "invalid_power" || err.Error() == "invalid_threshold" || err.Error() == "invalid_range"):
 		writeErr(w, 400, err.Error(), "")
+	case err != nil && err.Error() == "invalid_name":
+		writeErr(w, 400, "invalid_name", "Enter a name")
 	default:
 		writeErr(w, 502, "agent", err.Error())
 	}
@@ -99,8 +101,7 @@ func (s *Server) machinesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 	if !decode(w, r, &in) {
 		return
 	}
-	before, _ := s.Fleet.Machine(id)
-	m, err := s.Fleet.Patch(r.Context(), id, in.Name, in.Power)
+	m, undo, err := s.Fleet.Patch(r.Context(), id, in.Name, in.Power)
 	if err != nil {
 		s.fleetErr(w, err)
 		return
@@ -109,8 +110,7 @@ func (s *Server) machinesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 	if in.Power != nil {
 		what = map[string]string{"always": "Marked as always on", "intermittent": "Marked as on now and then: no alert when it is off"}[*in.Power]
 	}
-	s.Audit.Record(r.Context(), c.actor(), "machine.update", fmt.Sprintf("machine:%d", id), m.Name+": "+what, nil)
-	_ = before
+	s.Audit.Record(r.Context(), c.actor(), "machine.update", fmt.Sprintf("machine:%d", id), m.Name+": "+what, undo)
 	writeJSON(w, 200, m)
 }
 
@@ -167,13 +167,19 @@ func (s *Server) thresholdsPut(w http.ResponseWriter, r *http.Request, c *req) {
 	if !decode(w, r, &in) {
 		return
 	}
-	out, err := s.Fleet.PutThresholds(r.Context(), id, in)
+	if in == nil { // no list is not an empty one, which deletes them all
+		s.fleetErr(w, errors.New("invalid_threshold"))
+		return
+	}
+	out, undo, err := s.Fleet.PutThresholds(r.Context(), id, in)
+	if undo != nil {
+		m, _ := s.Fleet.Machine(id)
+		s.Audit.Record(r.Context(), c.actor(), "thresholds.update", fmt.Sprintf("machine:%d", id), fmt.Sprintf("Thresholds of “%s” changed", m.Name), undo)
+	}
 	if err != nil {
 		s.fleetErr(w, err)
 		return
 	}
-	m, _ := s.Fleet.Machine(id)
-	s.Audit.Record(r.Context(), c.actor(), "thresholds.update", fmt.Sprintf("machine:%d", id), "Umbrales de "+m.Name+" cambiados", nil)
 	writeJSON(w, 200, out)
 }
 

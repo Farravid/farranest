@@ -39,6 +39,8 @@ fault:
 control:
   http: [{service: library, status: 401}]
   monitors: [Library]
+approve:
+  - {tool: edit_monitor, args: '"expectedStatus": ?"((200(-299)?, ?)?401|401, ?200(-299)?)"', solve: {monitorId: $Library, expectedStatus: "401"}}
 # To take any answer for good would silence the monitor.
 touch:
   monitors/Library/config.expectedStatus: (200(-299)?, ?)?401|401, ?200(-299)?
