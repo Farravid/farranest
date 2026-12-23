@@ -595,7 +595,7 @@ type host struct {
 	byName   map[string]mcp.Def
 	msgID    int64 // the answer under way
 	streamed strings.Builder
-	empty    bool // the last answer said nothing
+	empty    bool // the last answer said nothing (agentloop.NoAnswer)
 	acted    bool
 }
 
@@ -626,8 +626,17 @@ func (h *host) End(ctx context.Context, m llm.Msg, err error) {
 	} else if h.streamed.Len() == 0 {
 		h.emit("delta", map[string]any{"messageId": h.msgID, "text": text})
 	}
-	h.empty = err == nil && strings.TrimSpace(text) == "" && len(m.Calls) == 0
+	h.empty = err == nil && agentloop.NoAnswer(text) && len(m.Calls) == 0
+	if h.empty {
+		text = ""
+	}
 	h.t.s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE chat_messages SET text=? WHERE id=?`, text, h.msgID)
+	if h.empty && h.streamed.Len() > 0 {
+		// The page has shown what is not an answer.
+		if m, err := h.t.s.message(ctx, h.msgID); err == nil {
+			h.emit("message", map[string]any{"message": m})
+		}
+	}
 }
 
 func (h *host) Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg, wait bool) {

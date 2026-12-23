@@ -502,6 +502,13 @@ func TestEmptyAnswerIsAskedAgain(t *testing.T) {
 	if len(msgs) != 2 || msgs[1].Text != "fin" || len(e.prov.reqs) != 2 || len(rec.find("error")) != 0 {
 		t.Fatalf("%+v after %d requests", msgs, len(e.prov.reqs))
 	}
+	// Neither is a call written as text, which leaves the page too.
+	e.prov.steps = []func(llm.Request) llm.Msg{func(llm.Request) llm.Msg { return llm.Msg{Role: "assistant", Text: "<tool_call>…"} }}
+	rec = e.send(t, sam, conv.ID, "and now?")
+	_, msgs, _ = e.svc.Get(context.Background(), sam.UserID, conv.ID)
+	if len(msgs) != 4 || msgs[3].Text != "fin" || len(rec.find("message")) != 3 {
+		t.Fatalf("%+v, %d messages", msgs, len(rec.find("message")))
+	}
 }
 
 func TestPickModel(t *testing.T) {

@@ -96,7 +96,7 @@ func failure(ctx context.Context, err error) error {
 	return &Failure{Server, err}
 }
 
-const noToolsLeft = "You have repeated calls, or several steps in a row brought nothing new or only errors, so there are no tools left in this turn: give your final answer now with what you have, and say what you could not find out."
+const noToolsLeft = "[Farranest] You have repeated calls, or several steps in a row brought nothing new or only errors, so there are no tools left in this turn: give your final answer now with what you have, and say what you could not find out."
 
 // Run asks the model until it answers. req.Messages may already hold steps of
 // this turn, after its last user message: they count. waits: a person has to
@@ -109,12 +109,17 @@ func (l *Loop) Run(ctx context.Context, req llm.Request) (answer string, waits b
 		}
 	}
 	p := begun(c.msgs)
-	checked, corrected := false, false
+	told, checked, corrected := false, false, false
 	for {
 		step := req
 		if p.stuck {
 			step.Tools = nil
-			step.System += "\n\n" + noToolsLeft
+			if !told {
+				// Last, where a model heeds it, and where what the server has already
+				// read of the conversation stays the same.
+				told = true
+				c.msgs = append(c.msgs, llm.Msg{Role: "user", Text: noToolsLeft})
+			}
 		}
 		if corrected {
 			step.Tools, step.Schema = nil, l.Schema
@@ -152,13 +157,19 @@ func (l *Loop) Run(ctx context.Context, req llm.Request) (answer string, waits b
 }
 
 func (l *Loop) valid(text string) error {
-	if strings.TrimSpace(text) == "" {
+	if NoAnswer(text) {
 		return errors.New("The AI answer has no content")
 	}
 	if l.Valid != nil {
 		return l.Valid(text)
 	}
 	return nil
+}
+
+// NoAnswer: a final answer that says nothing, or that is a call written out as
+// text, as some models do when they have no tools left.
+func NoAnswer(text string) bool {
+	return strings.TrimSpace(text) == "" || strings.Contains(text, "<tool_call>") || strings.Contains(text, "<function=")
 }
 
 func correction(out llm.Msg, wrong error) string {
@@ -198,7 +209,7 @@ func said(m llm.Msg) llm.Msg { return llm.Msg{Role: "assistant", Text: strings.T
 // progress is what the turn has already done and read.
 type progress struct {
 	calls  map[string]int
-	read   map[string]bool
+	read   map[string]bool // lines
 	idle   int
 	failed int
 	stuck  bool
@@ -233,8 +244,8 @@ func (p *progress) step(calls []llm.ToolCall, results []llm.Msg) {
 		if !r.Failed {
 			p.failed = 0
 		}
-		if !p.read[r.Text] {
-			p.read[r.Text], p.idle = true, 0
+		if p.news(r, calls) {
+			p.idle = 0
 		}
 	}
 	for _, c := range calls {
@@ -243,6 +254,32 @@ func (p *progress) step(calls []llm.ToolCall, results []llm.Msg) {
 		p.stuck = p.stuck || p.calls[k] >= sameCall
 	}
 	p.stuck = p.stuck || p.idle >= idleSteps || p.failed >= failedSteps
+}
+
+// news: a result has some line not read before in this turn. What was asked for
+// does not count, because many results repeat it: a log searched for one word
+// after another says nothing new when its lines were already read.
+func (p *progress) news(r llm.Msg, calls []llm.ToolCall) bool {
+	var asked []string
+	for _, c := range calls {
+		var args map[string]any
+		if c.ID == r.CallID && json.Unmarshal(c.Args, &args) == nil {
+			for _, v := range args {
+				if s, ok := v.(string); ok && s != "" {
+					asked = append(asked, s, "")
+				}
+			}
+		}
+	}
+	without := strings.NewReplacer(asked...)
+	found := false
+	for line := range strings.Lines(r.Text) {
+		line = strings.TrimRight(strings.TrimSpace(line), ",")
+		bare := without.Replace(line)
+		found = found || !p.read[line] && !p.read[bare]
+		p.read[line], p.read[bare] = true, true
+	}
+	return found
 }
 
 // canonical: the same arguments in another order or with other spaces are the

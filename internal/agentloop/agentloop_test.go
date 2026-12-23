@@ -93,7 +93,7 @@ func TestSameCallThreeTimes(t *testing.T) {
 	if err != nil || out != "I could not" || len(s.reqs) != 4 {
 		t.Fatalf("%q %v after %d steps", out, err, len(s.reqs))
 	}
-	if last(s).Tools != nil || !strings.Contains(last(s).System, "no tools left") || s.reqs[2].Tools == nil {
+	if last(s).Tools != nil || !strings.Contains(last(s).Messages[len(last(s).Messages)-1].Text, "no tools left") || s.reqs[2].Tools == nil {
 		t.Fatal("the tools must go on the step after the third call, and the model be told")
 	}
 }
@@ -110,6 +110,45 @@ func TestNothingNewThreeSteps(t *testing.T) {
 	}
 	// The first one is new.
 	if s, out, err := run(t, Loop{Host: h}, other); err != nil || out != "no idea" || len(s.reqs) != 5 {
+		t.Fatalf("%q %v after %d steps", out, err, len(s.reqs))
+	}
+}
+
+// Searching what was already read for one word after another brings nothing new,
+// although each result repeats the word.
+func TestSearchingInCircles(t *testing.T) {
+	log := []string{"loading 16 of 40", "killed", "loading 17 of 40"}
+	words := []string{"", "16", "17", "18", "19", "20", "21", "22"}
+	h := &memory{do: func(c llm.ToolCall) llm.Msg {
+		var a struct{ Query string }
+		json.Unmarshal(c.Args, &a)
+		found := []string{}
+		for _, l := range log {
+			if strings.Contains(l, a.Query) {
+				found = append(found, l)
+			}
+		}
+		b, _ := json.MarshalIndent(map[string]any{"query": a.Query, "lines": found}, "", " ")
+		return llm.Msg{Text: llm.Wrap(c.Name, string(b))}
+	}}
+	i := 0
+	search := func(r llm.Request) (llm.Msg, error) {
+		if i++; r.Tools == nil {
+			return says("it runs out of memory")(r)
+		}
+		return calls("look", fmt.Sprintf(`{"query":%q}`, words[i-1]))(r)
+	}
+	// Only two bring something: the log itself and the first search that finds
+	// nothing.
+	if s, out, err := run(t, Loop{Host: h}, search); err != nil || out != "it runs out of memory" || len(s.reqs) != 8 {
+		t.Fatalf("%q %v after %d steps", out, err, len(s.reqs))
+	}
+}
+
+// Without tools, some models write the call as text: that is no answer.
+func TestCallWrittenAsText(t *testing.T) {
+	s, out, err := run(t, Loop{}, says("<tool_call>\n<function=look>\n</function>\n</tool_call>"), says("the disk"))
+	if err != nil || out != "the disk" || len(s.reqs) != 2 {
 		t.Fatalf("%q %v after %d steps", out, err, len(s.reqs))
 	}
 }
@@ -236,8 +275,9 @@ func TestTooLongIsShortenedOnce(t *testing.T) {
 // The results read before a card count as old ones, but the last ones do not.
 func TestTurnUnderWayMakesRoom(t *testing.T) {
 	r := ask
-	big := llm.Wrap("look", strings.Repeat("log line ", 5000))
+	var big string
 	for i := range 12 {
+		big = llm.Wrap("look", fmt.Sprint(i)+strings.Repeat("log line ", 5000))
 		r.Messages = append(r.Messages[:len(r.Messages):len(r.Messages)], llm.Msg{Role: "assistant", Calls: []llm.ToolCall{{ID: "x", Name: "look", Args: json.RawMessage(fmt.Sprintf(`{"n":%d}`, i))}}},
 			llm.Msg{Role: "tool", CallID: "x", Text: big})
 	}
