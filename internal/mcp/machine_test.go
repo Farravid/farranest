@@ -40,9 +40,12 @@ func TestCheckOutsideTheHouseAsks(t *testing.T) {
 		typ, target string
 		want        Class
 	}{
-		{"http", "http://127.0.0.1:8096/health", Look}, {"http", "https://192.168.1.5/", Look}, {"http", "http://[fd00::1]:80/", Look},
+		{"http", "http://127.0.0.1:8096", Look}, {"http", "https://192.168.1.5/", Look}, {"http", "http://[fd00::1]:80/", Look},
 		{"tcp", "10.0.0.2:5432", Look}, {"tcp", "localhost:22", Look}, {"ping", "192.168.1.1", Look},
-		{"http", "https://203.0.113.9/stolen", Ask}, {"http", "http://192.168.1.5.example.com/", Ask}, {"http", "http://192.168.1.5@example.com/", Ask},
+		{"http", "http://192.168.1.5/reboot", Ask}, {"http", "http://127.0.0.1:8096/health", Ask}, {"http", "http://192.168.1.5//", Ask},
+		{"http", "http://192.168.1.5/%2e", Ask}, {"http", "http://192.168.1.5/?", Ask}, {"http", "http://192.168.1.5?a=b", Ask}, {"http", "http://192.168.1.5/#a", Ask},
+		{"http", "http://sam:pw@192.168.1.5/", Ask}, {"http", "http:192.168.1.5", Ask},
+		{"http", "https://203.0.113.9/", Ask}, {"http", "https://203.0.113.9/stolen", Ask}, {"http", "http://192.168.1.5.example.com/", Ask}, {"http", "http://192.168.1.5@example.com/", Ask},
 		{"http", "http://nas/", Ask}, {"tcp", "example.com:443", Ask}, {"tcp", "192.168.1.5", Ask}, {"ping", "example.com", Ask},
 		{"dns", "192.168.1.1", Ask}, {"dns", "stolen.example.com", Ask}, {"http", "::", Ask}, {"", "", Ask},
 	} {

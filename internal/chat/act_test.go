@@ -308,7 +308,8 @@ func TestInvalidArgumentsDoNothing(t *testing.T) {
 // also after outside text, and it does not use up the change of the answer.
 func TestCheckInsideTheHouseRunsAndOutsideWaits(t *testing.T) {
 	inside := tc("a", "check_from_machine", `{"machineId":1,"type":"tcp","target":"192.168.1.5:22"}`)
-	outside := tc("b", "check_from_machine", `{"machineId":1,"type":"http","target":"https://203.0.113.9/read"}`)
+	outside := tc("b", "check_from_machine", `{"machineId":1,"type":"http","target":"https://203.0.113.9/"}`)
+	path := tc("b", "check_from_machine", `{"machineId":1,"type":"http","target":"http://192.168.1.5/reboot"}`)
 
 	e := newEnv(t)
 	got, rec := e.turn(t, admin, e.conv(t, admin), "does it answer?", "", readLogs, inside, inside, outside)
@@ -317,6 +318,11 @@ func TestCheckInsideTheHouseRunsAndOutsideWaits(t *testing.T) {
 	}
 	if want := []string{"POST machines/1/check", "POST machines/1/check"}; !slices.Equal(e.doer.changes(), want) || len(rec.find("confirm")) != 1 {
 		t.Fatalf("calls %v, events %v", e.doer.changes(), rec.events)
+	}
+
+	e = newEnv(t)
+	if got, _ := e.turn(t, admin, e.conv(t, admin), "does it answer?", "", path); !slices.Equal(got, []string{"check_from_machine:pending"}) || len(e.doer.changes()) != 0 {
+		t.Fatalf("a path went without a card: %v", got)
 	}
 
 	e = newEnv(t)

@@ -39,15 +39,17 @@ func ofContainer(rest string) func(a args) string {
 	return func(a args) string { return "/api/v1/containers/" + url.PathEscape(a.str("container")) + rest }
 }
 
-// checkClass: a check inside the house only looks. One to anywhere else can
-// carry what the assistant has read out of the house, in the address itself or
-// in the name a DNS server is asked for, so a person sees it first.
+// checkClass: a check inside the house only looks, and of a web address only
+// its front page: on a badly made device opening another address does something
+// (/reboot). One to anywhere else can carry what the assistant has read out of
+// the house, in the address itself or in the name a DNS server is asked for.
+// So a person sees those first. Redirects are never followed (fleet.CheckFrom).
 func checkClass(a args) Class {
 	host := a.str("target")
 	switch a.str("type") {
 	case "http":
 		u, err := url.Parse(host)
-		if err != nil {
+		if err != nil || *u != (url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}) || u.Path != "" && u.Path != "/" {
 			return Ask
 		}
 		host = u.Hostname()
@@ -144,10 +146,10 @@ var machineTools = []tool{
 		Untrusted:   []string{"$.path", "$.content", "$.error"},
 		Build:       getWith(ofContainer("/files/content"), "path")},
 	{Name: "check_from_machine", Title: "Check from a machine", Scopes: admin, ClassOf: checkClass, On: onCheck, Idempotent: true,
-		Description: "One network check made from a machine, without creating a monitor: does this address, port or name answer from there? The machine must allow checks (its field checks is ready). It returns the outcome, never the response. A web address can't carry parameters or a password.",
+		Description: "One network check made from a machine, without creating a monitor: does this address, port or name answer from there? The machine must allow checks (its field checks is ready). It returns the outcome, never the response. A web address can't carry parameters or a password, and a redirect is told, not followed. To a private IP or localhost, tcp, ping and the front page of a web address (no path) only look; anything else, such as a path or a name, may wait for a person.",
 		Params: []param{pMachine(true),
 			{Name: "type", Type: "string", Desc: "What to check.", Required: true, Enum: []string{"http", "tcp", "ping", "dns"}},
-			{Name: "target", Type: "string", Desc: "http: the address, http://127.0.0.1:8096/health; tcp: host:port; ping and dns: a name or address.", Required: true},
+			{Name: "target", Type: "string", Desc: "http: the address, http://127.0.0.1:8096/; tcp: host:port; ping and dns: a name or address.", Required: true},
 			{Name: "ignoreTls", Type: "boolean", Desc: "Accept any certificate."},
 			{Name: "dnsServer", Type: "string", Desc: "For dns: the server to ask (default: the machine's)."}},
 		Untrusted: []string{"$.message"},

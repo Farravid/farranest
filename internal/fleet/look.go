@@ -373,8 +373,9 @@ type CheckOnceResult struct {
 }
 
 // CheckFrom makes one check from a machine whose agent.yml allows checks. A
-// web address is only asked for: no body, no headers, no password and no
-// parameters, which is what makes an address do something.
+// web address is only asked for: no body, no headers, no password, no
+// parameters, which is what makes an address do something, and no redirects,
+// which would take it to an address nobody gave.
 func (f *Fleet) CheckFrom(ctx context.Context, id int64, q CheckOnce) (CheckOnceResult, error) {
 	if !f.CanCheckFrom(id) {
 		return CheckOnceResult{}, ErrNotFound
@@ -388,6 +389,15 @@ func (f *Fleet) CheckFrom(ctx context.Context, id int64, q CheckOnce) (CheckOnce
 		if u, err := url.Parse(cfg.Target); err != nil || u.User != nil || u.RawQuery != "" {
 			return CheckOnceResult{}, ErrLookArgs
 		}
+		// An agent from before the look.* commands follows redirects whatever it is told.
+		f.mu.Lock()
+		m := f.ms[id]
+		old := m != nil && m.look() == checksOld
+		f.mu.Unlock()
+		if old {
+			return CheckOnceResult{}, ErrLookOld
+		}
+		cfg.NoRedirects = true
 	}
 	o := f.probeFrom(ctx, cfg, func(context.Context, uptime.Config) uptime.Observation {
 		ms := 12.0 // the demo's machines reach everything

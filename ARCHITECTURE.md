@@ -1522,7 +1522,7 @@ else decides it (`internal/mcp/class.go`):
 
 | Class | In the chat | Tools |
 |---|---|---|
-| `look` | runs | everything that only reads, `check_monitor`, and `check_from_machine` to a literal private or loopback address |
+| `look` | runs | everything that only reads, `check_monitor`, and `check_from_machine` to a literal private or loopback address (tcp, ping, or the root of a web address) |
 | `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix` |
 | `ask` | a card the person confirms | everything else |
 

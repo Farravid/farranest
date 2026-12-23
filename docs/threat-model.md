@@ -468,10 +468,13 @@ without an account, so its port is treated as reachable by anyone
 
   `POST /machines/{id}/check` makes one `checks.run` without a monitor. It
   needs `admin`, like creating a monitor, and `checks.enabled` on the machine,
-  and takes no method, headers, body, password or parameters. A web address
-  can still do something on a badly made device. In the chat, only a check of a
-  literal private or loopback address runs without a card: a name or a public
-  address could carry what the AI has read out of the house.
+  and takes no method, headers, body, password or parameters. It is one GET, and
+  a redirect is told, not followed; an agent too old to know that is refused. In
+  the chat, only a check of a literal private or loopback address runs without a
+  card: a name or a public address could carry what the AI has read out of the
+  house. Of a web address, only its root: on a badly made device, opening
+  another path (`/reboot`) does something, so a path asks too. A device that
+  does something when its front page is opened is an accepted risk.
 - **Composes of third-party apps (phase 5)**: only in the folders of
   `compose.roots` in `agent.yml` (empty by default: rejected). Inside
   them, only compose files (`compose*.yml`, `docker-compose*.yml`) and

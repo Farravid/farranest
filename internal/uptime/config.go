@@ -51,11 +51,13 @@ type Config struct {
 	Auth       string       `json:"auth,omitempty"` // "" | basic | bearer
 	AuthUser   string       `json:"authUser,omitempty"`
 	AuthSecret string       `json:"authSecret,omitempty"`
-	ParentIDs  []int64      `json:"parentIds"`
-	ServiceID  *int64       `json:"serviceId"`
-	Paused     bool         `json:"paused"`
-	Notify     bool         `json:"notify"`
-	Tags       []string     `json:"tags"`
+	// NoRedirects is only for checks made once (fleet.CheckFrom), never saved.
+	NoRedirects bool     `json:"-"`
+	ParentIDs   []int64  `json:"parentIds"`
+	ServiceID   *int64   `json:"serviceId"`
+	Paused      bool     `json:"paused"`
+	Notify      bool     `json:"notify"`
+	Tags        []string `json:"tags"`
 	// Group is the heading the monitor goes under in the list; empty, that of
 	// its service or its compose project.
 	Group string `json:"group,omitempty"`

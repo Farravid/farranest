@@ -65,7 +65,7 @@ It only reads, and each read has a time and size limit. The agent replaces secre
 
 Reading logs, processes, unit definitions, container details and files needs the `logs` permission. The rest needs `read`. This is on by default. To refuse it on a machine, set `allow.look: false` in its `agent.yml` and restart the agent: Farranest cannot change that.
 
-A one-off network check from a machine needs the `admin` permission and `checks.enabled` on that machine. In the chat, a check of a private address runs without asking, and any other shows you a card first, because an address outside could carry away what the AI has read.
+A one-off network check from a machine needs the `admin` permission and `checks.enabled` on that machine. It never follows a redirect. In the chat, a check of a private IP address or of the machine itself runs without asking: a port, a ping, or the front page of a web address. Any other shows you a card first, because an address outside could carry away what the AI has read, and opening a path such as `/reboot` does something on some devices.
 
 ## Known and accepted risks
 

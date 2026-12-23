@@ -261,12 +261,19 @@ func TestCheckFromOnce(t *testing.T) {
 		if r.Method != "GET" {
 			t.Errorf("%s", r.Method)
 		}
+		if r.URL.Path == "/" {
+			http.Redirect(w, r, "/reboot", http.StatusFound)
+		}
 	}))
 	defer srv.Close()
 	ctx := context.Background()
-	f, id := checkFleet(t, realAgent(true), agentproto.FeatureChecks)
+	f, id := checkFleet(t, realAgent(true), agentproto.FeatureChecks, agentproto.FeatureLookOff)
 	if r, err := f.CheckFrom(ctx, id, CheckOnce{Type: "http", Target: srv.URL + "/health"}); err != nil || r.Outcome != "ok" || hits != 1 {
 		t.Errorf("%v %+v", err, r)
+	}
+	hits = 0
+	if r, err := f.CheckFrom(ctx, id, CheckOnce{Type: "http", Target: srv.URL + "/"}); err != nil || r.Outcome != "ok" || !strings.Contains(r.Message, "302") || hits != 1 {
+		t.Errorf("a redirect: %v %+v, %d requests", err, r, hits)
 	}
 	for _, q := range []CheckOnce{
 		{Type: "http", Target: srv.URL + "/?restart=1"},
@@ -286,7 +293,15 @@ func TestCheckFromOnce(t *testing.T) {
 	if _, err := f.CheckFrom(ctx, 999, CheckOnce{Type: "http", Target: srv.URL}); !errors.Is(err, ErrNotFound) {
 		t.Error(err)
 	}
-	f, id = checkFleet(t, realAgent(true), agentproto.FeatureChecksOff)
+	// An older agent would follow redirects, so it gets no web address.
+	f, id = checkFleet(t, realAgent(true), agentproto.FeatureChecks)
+	if _, err := f.CheckFrom(ctx, id, CheckOnce{Type: "http", Target: srv.URL}); !errors.Is(err, ErrLookOld) || hits != 1 {
+		t.Errorf("an old agent: %v, %d requests", err, hits)
+	}
+	if r, err := f.CheckFrom(ctx, id, CheckOnce{Type: "tcp", Target: strings.TrimPrefix(srv.URL, "http://")}); err != nil || r.Outcome != "ok" {
+		t.Errorf("an old agent, tcp: %v %+v", err, r)
+	}
+	f, id = checkFleet(t, realAgent(true), agentproto.FeatureChecksOff, agentproto.FeatureLook)
 	if r, err := f.CheckFrom(ctx, id, CheckOnce{Type: "http", Target: srv.URL}); err != nil || r.Outcome != "inconclusive" || !strings.Contains(r.Message, "checks.enabled") || hits != 1 {
 		t.Errorf("not allowed: %v %+v", err, r)
 	}
