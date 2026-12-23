@@ -30,12 +30,16 @@ else
 fi
 
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
-# GHCR limits how many images it serves per minute; the next try gets them.
-for _ in 1 2 3; do
-  compose pull -q --ignore-buildable && break
-  sleep 5
+# GHCR limits how many images it serves per minute: wait longer each time,
+# about three minutes in all, and ask only for what is still missing.
+pull() { compose pull -q --ignore-buildable --policy missing; }
+for wait in 5 10 20 40 80; do
+  pull && break
+  echo "pull failed, trying again in $wait s" >&2
+  sleep "$wait"
 done
-compose up -d --build --wait --wait-timeout 300
+pull
+compose up -d --build --pull never --wait --wait-timeout 300
 
 # The proxy's containers are the ones compose did not start.
 proxy_logs() {
@@ -46,9 +50,13 @@ proxy_logs() {
   done
 }
 if [ "$PROXY" != none ]; then
-  # The DNS a user would point at the proxy: this runner, and Farranest's
-  # container (compose.proxy.yml).
-  echo "127.0.0.1 farranest.example.com status.example.com whoami.example.com whoami-private.example.com whoami-labels.example.com whoami-labels-private.example.com" |
+  # The proxy listens here only: the runner's own programs hold port 443 on
+  # loopback addresses, and Docker cannot publish on all of them then. It is
+  # also what «host-gateway» means to a container (compose.proxy.yml).
+  PROXY_IP=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
+  export PROXY_IP
+  # The DNS a user would point at the proxy: this runner.
+  echo "$PROXY_IP farranest.example.com status.example.com whoami.example.com whoami-private.example.com whoami-labels.example.com whoami-labels-private.example.com" |
     sudo tee -a /etc/hosts >/dev/null
   if ! HUB=$(".github/e2e/proxy/$PROXY.sh" up); then
     proxy_logs

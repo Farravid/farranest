@@ -46,7 +46,7 @@ YAML
     "$WHOAMI" >/dev/null
   # api.insecure only so that discovery has an API to read on a throwaway
   # runner; the docs say not to use it.
-  docker run -d --name traefik --network proxy --ip 172.30.0.10 -p 443:443 -p 8443:8443 \
+  docker run -d --name traefik --network proxy --ip 172.30.0.10 -p "$PROXY_IP:443:443" -p "$PROXY_IP:8443:8443" \
     -v /var/run/docker.sock:/var/run/docker.sock:ro \
     -v "$DYN:/etc/traefik/dynamic:ro" \
     -v "$E2E_WORK/certs:/certs:ro" \
@@ -56,7 +56,7 @@ YAML
     --api.insecure=true \
     --providers.docker.exposedbydefault=false \
     --providers.docker.network=proxy \
-    --providers.file.directory=/etc/traefik/dynamic >/dev/null || start_again traefik
+    --providers.file.directory=/etc/traefik/dynamic >/dev/null
   echo https://farranest.example.com
   ;;
 check)
