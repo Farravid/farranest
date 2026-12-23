@@ -303,3 +303,31 @@ func TestInvalidArgumentsDoNothing(t *testing.T) {
 		t.Fatalf("the model was told %+v", m)
 	}
 }
+
+// The class of a check depends on where it goes: inside the house it is a read,
+// also after outside text, and it does not use up the change of the answer.
+func TestCheckInsideTheHouseRunsAndOutsideWaits(t *testing.T) {
+	inside := tc("a", "check_from_machine", `{"machineId":1,"type":"tcp","target":"192.168.1.5:22"}`)
+	outside := tc("b", "check_from_machine", `{"machineId":1,"type":"http","target":"https://203.0.113.9/read"}`)
+
+	e := newEnv(t)
+	got, rec := e.turn(t, admin, e.conv(t, admin), "does it answer?", "", readLogs, inside, inside, outside)
+	if want := []string{"container_logs:ran", "check_from_machine:ran", "check_from_machine:ran", "check_from_machine:pending"}; !slices.Equal(got, want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+	if want := []string{"POST machines/1/check", "POST machines/1/check"}; !slices.Equal(e.doer.changes(), want) || len(rec.find("confirm")) != 1 {
+		t.Fatalf("calls %v, events %v", e.doer.changes(), rec.events)
+	}
+
+	e = newEnv(t)
+	conv := e.conv(t, admin)
+	e.prov.steps = []func(llm.Request) llm.Msg{calls(inside, restart)}
+	e.send(t, admin, conv, "check it and restart jellyfin")
+	if got := e.states(t, admin, conv); !slices.Equal(got, []string{"check_from_machine:ran", "restart_container:ran"}) {
+		t.Fatalf("a check counted as a change: %v", got)
+	}
+	_, msgs, _ := e.svc.Get(context.Background(), admin.UserID, conv)
+	if c := msgs[1].Tools[0]; c.Effect || c.Action != nil {
+		t.Fatalf("a check is told as a change: %+v", c)
+	}
+}

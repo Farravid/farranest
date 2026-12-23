@@ -1522,7 +1522,7 @@ else decides it (`internal/mcp/class.go`):
 
 | Class | In the chat | Tools |
 |---|---|---|
-| `look` | runs | everything that only reads, and `check_monitor` |
+| `look` | runs | everything that only reads, `check_monitor`, and `check_from_machine` to a literal private or loopback address |
 | `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix` |
 | `ask` | a card the person confirms | everything else |
 
@@ -1549,7 +1549,8 @@ else decides it (`internal/mcp/class.go`):
 
 Tool groups: services and monitors (`list_services`, `list_monitors`,
 `get_monitor`, `uptime_summary`, `check_monitor`), incidents, machines,
-containers and units (including logs, start/stop/restart), maintenance
+containers and units (including logs, start/stop/restart), reads inside a
+machine (`internal/mcp/machine.go`), maintenance
 windows, backups/jobs/tasks/restic repositories, system packages, runbooks,
 devices, approvals, homelab facts, autopilot (read-only), container updates
 and fixes, AI agents and connections (`propose_agent_change`), and the
