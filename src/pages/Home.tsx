@@ -12,6 +12,7 @@ import { ServiceIcon } from '../lib/icons'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
 import { groupRank } from '../lib/groups'
+import { ignoredName } from '../lib/ignored'
 import { HALF, Jobs, MapSummary, Machines, NeedsAttention, Sec, StatusStrip, Updates, WaitingForYou, Weather, host, type LayoutSection, type OverviewLayout, type SectionId } from './OverviewSections'
 
 const LAYOUT = '/account/overview'
@@ -446,7 +447,7 @@ function IgnoredItems({ onError }: { onError: (e: unknown) => void }) {
     try {
       await api.post('/ignored/stop', { kind: it.kind, ref: it.ref })
       invalidate('/ignored')
-      toast({ text: t('ignored.stopped', { name: it.name }), undo: { action: 'ignored.stop', target: it.name } })
+      toast({ text: t('ignored.stopped', { name: ignoredName(it, t) }), undo: { action: 'ignored.stop', target: it.name } })
     } catch (e) {
       onError(e)
     } finally {
@@ -466,14 +467,14 @@ function IgnoredItems({ onError }: { onError: (e: unknown) => void }) {
               <div className="tray__item" key={it.kind + it.ref}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="tray__name">
-                    <span className="truncate">{it.name}</span>
+                    <span className="truncate">{ignoredName(it, t)}</span>
                   </div>
                   <div className="tray__meta truncate">
                     {[t(`ignored.kind.${it.kind}`), it.severity && t(`threshold.${it.severity}`).toLowerCase(), it.machine].filter(Boolean).join(' · ')}
                   </div>
                 </div>
                 {isAdmin && (
-                  <button className="btn btn--sm" disabled={busy === it.kind + it.ref} aria-busy={busy === it.kind + it.ref} aria-label={t('ignored.stopOf', { name: it.name })} onClick={() => stop(it)}>
+                  <button className="btn btn--sm" disabled={busy === it.kind + it.ref} aria-busy={busy === it.kind + it.ref} aria-label={t('ignored.stopOf', { name: ignoredName(it, t) })} onClick={() => stop(it)}>
                     <RotateCcw /> {t('ignored.stop')}
                   </button>
                 )}

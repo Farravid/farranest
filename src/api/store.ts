@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { api, ApiError, subscribe } from './client'
 import { appendBeats, type BeatEvent, type BeatsByMonitor } from '../lib/beats'
+import { EVENT_KEYS } from '../lib/eventKeys'
 
 // A small query cache keyed by API path. SSE events invalidate by path prefix.
 interface Entry {
@@ -128,34 +129,6 @@ export function useMutation<A, R>(fn: (arg: A) => Promise<R>) {
 }
 
 // Live updates: batch invalidations so a burst of heartbeats causes one refetch.
-// Exact keys: a heartbeat for one monitor must not refetch every other monitor's history.
-const EVENT_KEYS: Record<string, string[]> = {
-  monitor: ['/monitors', '/monitors?*', '/services', '/services?*', '/uptime/summary', '/backups', '/jobs*', '/packages'],
-  incident: ['/incidents*', '/uptime/summary'],
-  discovered: ['/discovered', '/discovery/providers'],
-  services: ['/services', '/services?*'],
-  audit: ['/audit'],
-  settings: ['/settings', '/outbound', '/widgets', '/chat/status', '/proxmox', '/status-page'],
-  machine: ['/machines'],
-  container: ['/containers'],
-  unit: [],
-  review: ['/review', '/services', '/monitors'],
-  runbook: ['/runbooks*'],
-  approval: ['/approvals*', '/review', '/tasks*'],
-  device: ['/devices*', '/widgets/devices'],
-  scanner: ['/network/scanner'],
-  update: ['/updates*', '/widgets/updates', '/services'],
-  chat: ['/chat/conversations'],
-  homelab: ['/homelab*'],
-  pilot: ['/pilot*', '/review', '/monitors*', '/services*', '/devices*'],
-  jobs: ['/backups', '/jobs*', '/packages'],
-  packages: ['/packages'],
-  tasks: ['/tasks*', '/jobs*', '/backups'],
-  repos: ['/backups/repos*'],
-  proxmox: ['/proxmox'],
-  'config-file': ['/config-file', '/settings/notifications'],
-}
-
 type StatusListener = (type: string, data: unknown) => void
 const eventListeners = new Set<StatusListener>()
 
