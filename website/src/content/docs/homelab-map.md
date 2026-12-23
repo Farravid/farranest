@@ -65,11 +65,11 @@ The facts behind them: the container whose network another uses and whether it i
 
 The agent analyzes when you choose **Regenerate now** with scope **All**, on the first AI generation, and once a week on its own when the AI is on. Outside an analysis it keeps the topic diagrams it already drew up to date and adds new ones only if you ask in the instructions.
 
-The prompts are large. Small local models may fail to produce valid diagrams, and the visual review needs a model that accepts images. When the AI fails or is off, the rule-based diagrams stay. The agent has a monthly token budget like the others.
+The prompts are large. Small local models may fail to produce valid diagrams, and the visual review needs a model that accepts images. When the AI fails, the diagrams in force stay; on a new install, the rules draw the first ones. The agent has a monthly token budget like the others.
 
 ## When it redraws
 
-The hub checks the facts every minute. After a change has been stable for 10 minutes, it redraws only the diagrams that change affects. AI passes run automatically at most every 6 hours. With no change, nothing is redrawn and the model is not called, except for the weekly analysis. A change in backups or tasks redraws only the topic diagrams that name a backup or task of that machine. Statuses and versions do not count as changes.
+The hub checks the facts every minute. After a change has been stable for 10 minutes, it redraws only the diagrams that change affects. AI passes run automatically at most every 6 hours, counting those whose result was not kept. A model that cannot be reached is tried again a minute later. With no change, nothing is redrawn and the model is not called, except for the weekly analysis. A change in backups or tasks redraws only the topic diagrams that name a backup or task of that machine. Statuses and versions do not count as changes.
 
 **Regenerate now** (admins) lets you choose the scope: what changed, this diagram, or all. You can also add instructions for the AI, up to 1500 characters, such as "group the media apps together". They reach the model as your request, separate from the facts.
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/farravid/farranest/internal/archify"
 	"github.com/farravid/farranest/internal/homelab"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/store"
 )
@@ -522,7 +524,8 @@ func TestAutomaticAIPassesWaitWithoutTokenCounts(t *testing.T) {
 		{name: "kept", waits: true},
 		{name: "refused", hide: "sonarr", waits: true},
 		{name: "out of time", fail: fmt.Errorf("asking: %w", context.DeadlineExceeded), waits: true},
-		{name: "refused connection", fail: errors.New("connection refused")},
+		{name: "cut halfway", fail: io.ErrUnexpectedEOF, waits: true},
+		{name: "only reasoned", fail: llm.ErrOnlyReasoned, waits: true},
 		{name: "machine off", fail: &net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -537,6 +540,13 @@ func TestAutomaticAIPassesWaitWithoutTokenCounts(t *testing.T) {
 			before := len(model.modes())
 			if before == 0 {
 				t.Fatal("the first generation did not ask the model")
+			}
+			want := "rules"
+			if c.name == "kept" {
+				want = "ai"
+			}
+			if ds, _ := s.Store.List(ctx); len(ds) != 2 || ds[0].By != want {
+				t.Fatalf("a new install should have a map by %s: %+v", want, ds)
 			}
 			for i := range g.Nodes {
 				if g.Nodes[i].ID == "ctr:1:grafana" {
@@ -579,8 +589,8 @@ func TestAIPassSecondPassThenRejects(t *testing.T) {
 	if regen != 2 {
 		t.Fatalf("regenerate calls: %d", regen)
 	}
-	if ds, _ := s.Store.List(ctx); len(ds) != 0 {
-		t.Fatalf("a refused result was kept: %+v", ds)
+	if ds, _ := s.Store.List(ctx); len(ds) != 2 || ds[0].By != "rules" || ds[1].By != "rules" {
+		t.Fatalf("a refused result was kept, or left no map: %+v", ds)
 	}
 	if st := s.Store.State(ctx); st.Last == nil || st.Last.Error == "" || st.Fingerprint != "" {
 		t.Fatalf("state %+v", st)

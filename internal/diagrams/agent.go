@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"sort"
 	"strings"
 
@@ -57,14 +56,12 @@ func parseDelivery(a string) (delivery, error) {
 	return d, nil
 }
 
-// count adds a call to the run. A model that ran out of time worked too; one
-// that could not be reached did not.
+// count adds a call to the run. The model worked unless it could not be
+// reached: a local one reports no tokens, and running out of time, being cut
+// halfway or answering nothing took it as long as a good answer.
 func (r *Run) count(rep perfiles.Reply, err error) {
 	r.Tokens += rep.Tokens
-	// A dial that times out is a DeadlineExceeded too.
-	var op *net.OpError
-	unreachable := errors.As(err, &op) && op.Op == "dial"
-	r.worked = r.worked || rep.Tokens > 0 || rep.Text != "" || errors.Is(err, context.DeadlineExceeded) && !unreachable
+	r.worked = r.worked || !llm.Unreached(err)
 }
 
 // ask makes one call of the diagrams agent and counts its tokens. When the

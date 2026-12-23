@@ -1752,8 +1752,10 @@ light and dark screenshots (images when the provider accepts them, archify's
 text signals otherwise), one placement round kept only if it adds no
 crossings, and the coverage check: every app of the facts visible in a node's
 `label`, `sublabel` or `tag`, with one more pass using the exact list. A result
-that fails any step is dropped and the diagrams in force stay. AI passes run
-automatically at most every 6 hours; "Regenerate now" bypasses that and takes a
+that fails any step is dropped and the diagrams in force stay (with none yet,
+the rules draw them and the AI still owes its first generation). AI passes run
+automatically at most every 6 hours, counting any in which the model worked
+(`llm.Unreached` says when it did not); "Regenerate now" bypasses that and takes a
 scope (changed, one, all) and instructions of up to 1500 characters.
 
 **Analysis.** A run with scope `all`, the first generation, and a weekly pass

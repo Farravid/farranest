@@ -266,6 +266,14 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 	if s.aiOn() {
 		run.By = "ai"
 		put, deleted, err = s.aiPass(ctx, p, &run)
+		if err != nil && len(p.current) == 0 {
+			// Nothing drawn yet and the next try may be hours away: the
+			// rules' diagrams until then. The baseline stays, so the AI
+			// still has its first generation to do.
+			if draft, _, derr := s.rulesPass(ctx, p, &Run{}); derr == nil {
+				err = errors.Join(err, s.Store.Save(ctx, draft, nil))
+			}
+		}
 	} else {
 		put, deleted, err = s.rulesPass(ctx, p, &run)
 	}

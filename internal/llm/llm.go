@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -240,6 +241,19 @@ type httpError struct {
 
 func (e *httpError) Error() string {
 	return fmt.Sprintf("The AI answered HTTP %d: %s", e.status, e.body)
+}
+
+// Unreached says that err came before the model did any work: nobody answered
+// at its address, or the server refused the request (an HTTP 504 is a proxy
+// that got tired of waiting for a model at work). After any other error the
+// model may have spent minutes on the answer.
+func Unreached(err error) bool {
+	if errors.Is(err, ErrOnlyReasoned) {
+		return false
+	}
+	var he *httpError
+	var op *net.OpError
+	return errors.As(err, &he) && he.status != http.StatusGatewayTimeout || errors.As(err, &op) && op.Op == "dial"
 }
 
 // imageRefusal turns a server's refusal of the request's images into
