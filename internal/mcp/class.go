@@ -155,7 +155,10 @@ type (
 	monitorRef struct {
 		ID        int64
 		Name      string
+		Type      string
 		ServiceID *int64
+		MachineID int64
+		CheckFrom int64
 		ParentIDs []int64
 		Place     *struct{ MachineID int64 }
 	}
@@ -334,6 +337,12 @@ func (w *world) inCase(k string) bool {
 		return w.theCase()[k]
 	case "address":
 		return w.wrote(id)
+	case "machine":
+		return w.page("/machines/") == id || w.onlyOneSaid(w.machs(), id)
+	case "guest":
+		return w.guestSaid(id)
+	case "incident":
+		return w.incidentInCase(id)
 	case "discovered":
 		var list []named
 		w.get("discovered", &list)

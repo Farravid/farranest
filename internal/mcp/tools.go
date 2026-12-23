@@ -166,7 +166,7 @@ func containerAction(class Class, action, verb, title string) tool {
 }
 
 // Tools is the table of ARCHITECTURE.md "MCP". Every tool is one API route.
-var Tools = slices.Concat(baseTools, monitorTools, serviceTools, auditTools, readTools)
+var Tools = slices.Concat(baseTools, monitorTools, serviceTools, auditTools, readTools, effectTools, machineTools)
 
 var baseTools = []tool{
 	{Name: "list_services", Title: "Home services", Scopes: read, Class: Look, Idempotent: true,
@@ -817,7 +817,9 @@ var baseTools = []tool{
 
 // fixNothing change what Farranest watches, not what fails: no incident ends with them.
 var fixNothing = []string{"create_monitor", "edit_monitor", "set_monitor_state", "create_service", "edit_service", "set_service_state",
-	"decide_discovered", "scan_services", "stop_ignoring", "undo_change"}
+	"decide_discovered", "scan_services", "stop_ignoring", "undo_change",
+	"edit_machine", "set_thresholds", "mark_guest_power", "mute_incident", "scan_network", "skip_update", "discard_update_fix",
+	"restore_agent_version", "undo_pilot_action"}
 
 func init() {
 	for i := range Tools {

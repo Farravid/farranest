@@ -9,19 +9,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/redact"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/upd"
 )
 
 func TestMasking(t *testing.T) {
 	env := "# comentario\nDB_PASSWORD=hunter2\nexport LOG_LEVEL=info\nEMPTY=\r\nAPI_TOKEN=abc\r\n"
-	got := maskEnv(env)
+	got := redact.Env(env)
 	want := "# comentario\nDB_PASSWORD=‹hidden›\nexport LOG_LEVEL=‹hidden›\nEMPTY=\r\nAPI_TOKEN=‹hidden›\r\n"
 	if got != want {
 		t.Fatalf("env:\n%q\n%q", got, want)
 	}
 	comp := "services:\n  app:\n    image: acme/app:1.2.3\n    environment:\n      DB_PASSWORD: hunter2\n      MODE: prod\n      - \"SECRET_KEY=xyz\"\n      DATABASE_URL: postgres://u:p@db/app\n    secrets:\n      - db_pass\n"
-	m := maskCompose(comp)
+	m := redact.Compose(comp)
 	for _, leak := range []string{"hunter2", "xyz", "u:p@db"} {
 		if strings.Contains(m, leak) {
 			t.Fatalf("leaked %s:\n%s", leak, m)
@@ -37,7 +38,7 @@ func TestMasking(t *testing.T) {
 	}
 	// A block value: the secret is on the lines under the key.
 	block := "services:\n  app:\n    environment:\n      DB_PASSWORD: |\n        hunter3\n\n        more\n      MODE: prod\n"
-	mb := maskCompose(block)
+	mb := redact.Compose(block)
 	if strings.Contains(mb, "hunter3") || strings.Contains(mb, "more") || !strings.Contains(mb, "      MODE: prod\n") || strings.Count(mb, "\n") != strings.Count(block, "\n") {
 		t.Fatalf("block:\n%s", mb)
 	}
@@ -69,7 +70,7 @@ func TestMaskComposeValues(t *testing.T) {
 		"      - --debug",
 		"",
 	}, "\n")
-	m := maskCompose(comp)
+	m := redact.Compose(comp)
 	for i := 1; i <= 11; i++ {
 		if leak := fmt.Sprintf("leak%d", i); strings.Contains(m, leak) {
 			t.Errorf("leaked %s:\n%s", leak, m)
@@ -187,7 +188,7 @@ func TestApplyAnswer(t *testing.T) {
 	// value the AI never saw, and in a .env the last one wins.
 	commented := testFiles()
 	commented[1].Real = "# app\n" + testEnv
-	commented[1].Masked = maskEnv(commented[1].Real)
+	commented[1].Masked = redact.Env(commented[1].Real)
 	repeat := upd.FixAnswer{Edits: []upd.FixEdit{{File: "stacks/app/app.env", Find: "# app", Replace: "# app\nAPI_TOKEN=mine"}}}
 	if _, err := applyAnswer(commented, repeat, "stacks/app/compose.yaml", "app", from, to); err == nil || !strings.Contains(err.Error(), "only new variables") {
 		t.Errorf("free edit of a .env: %v", err)

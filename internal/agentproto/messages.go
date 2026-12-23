@@ -73,6 +73,18 @@ var Commands = map[string]bool{
 	// with checks.enabled in agent.yml) and returns the verdict
 	// (netcheck.Result), never the response.
 	"checks.run": true,
+	// look.* read the machine to find out why something fails (look.go):
+	// allowed unless allow.look is false in agent.yml.
+	"look.logs":      true,
+	"look.processes": true,
+	"look.disk":      true,
+	"look.usage":     true,
+	"look.units":     true,
+	"look.unit":      true,
+	"look.ports":     true,
+	"look.container": true,
+	"look.files":     true,
+	"look.file":      true,
 }
 
 // Status is the hub's verdict after the handshake.

@@ -635,6 +635,14 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		d, ok := byName[c.Name]
 		var args map[string]any
 		argsOK := len(c.Args) == 0 || json.Unmarshal(c.Args, &args) == nil
+		var judged mcp.Verdict
+		if d.Effect && argsOK {
+			delete(args, "idempotencyKey")
+			judged = s.Tools.Judge(ctx, t.c, c.Name, args, about)
+			// With these arguments it only looks.
+			d.Effect = judged.Class != mcp.Look
+			v.Effect = d.Effect
+		}
 		switch {
 		case !ok:
 			v.State, v.Summary = "failed", "Tool not available to your user"
@@ -644,14 +652,12 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			text = "Error: the arguments are not valid JSON."
 		case d.Effect:
 			changes++
-			delete(args, "idempotencyKey")
 			b, _ := json.Marshal(args)
 			if args == nil {
 				b = []byte("{}")
 			}
 			v.Args = b
 			v.Action = &Action{Description: describe(d, args)}
-			judged := s.Tools.Judge(ctx, t.c, c.Name, args, about)
 			if judged.Says != "" {
 				v.Action.Description += ": " + judged.Says
 			}
@@ -1086,7 +1092,7 @@ func describe(d mcp.Def, args map[string]any) string {
 	return desc
 }
 
-var blockArgs = map[string]bool{"script": true, "plan": true, "criteria": true}
+var blockArgs = map[string]bool{"script": true, "plan": true, "criteria": true, "thresholds": true}
 
 var argLabels = map[string]string{
 	"unit": "unit", "machineId": "machine", "monitorId": "monitor", "monitorIds": "monitors",
@@ -1094,6 +1100,7 @@ var argLabels = map[string]string{
 	"dryRun": "dry run", "runId": "update", "fixId": "proposal", "tag": "version",
 	"mac": "device", "known": "known", "name": "name", "incidentId": "incident",
 	"serviceId": "service", "discoveredId": "discovered service", "auditId": "audit entry",
+	"vmid": "number", "taskId": "task", "agentId": "agent", "actionId": "autopilot action",
 }
 
 func argText(v any) string {

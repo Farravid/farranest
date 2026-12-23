@@ -17,10 +17,13 @@ func TestEveryToolDeclaresItsClass(t *testing.T) {
 		"create_monitor": Reversible, "edit_monitor": Reversible, "set_monitor_state": Reversible,
 		"create_service": Reversible, "edit_service": Reversible, "set_service_state": Reversible,
 		"decide_discovered": Reversible, "scan_services": Reversible, "stop_ignoring": Reversible, "undo_change": Reversible,
+		"edit_machine": Reversible, "set_thresholds": Reversible, "mark_guest_power": Reversible, "mute_incident": Reversible,
 
 		"stop_container": Ask, "run_job": Ask, "create_task": Ask, "update_task": Ask, "set_task_script": Ask, "set_backup_plan": Ask,
 		"run_task": Ask, "delete_task": Ask, "propose_agent_change": Ask, "check_repo": Ask, "restore_from_repo": Ask, "apply_update": Ask,
 		"open_fix_pr": Ask, "delete_service": Ask, "delete_monitor": Ask, "docker_prune": Ask, "run_runbook": Ask, "mark_device_known": Ask,
+		"scan_network": Ask, "skip_update": Ask, "discard_update_fix": Ask, "restore_task_version": Ask, "restore_agent_version": Ask, "undo_pilot_action": Ask,
+		"check_from_machine": Ask,
 	}
 	for i := range Tools {
 		tl := &Tools[i]
@@ -112,6 +115,9 @@ var lab = map[string]string{
 	"/api/v1/updates/1:immich-server":             `{"currentTag":"5","history":[{"id":10,"to":{"tag":"4"}}]}`,
 	"/api/v1/backups/repos":                       `[{"id":1,"name":"cloud"},{"id":2,"name":"local"}]`,
 	"/api/v1/devices/aa:bb:cc:dd:ee:ff":           `{"mac":"aa:bb:cc:dd:ee:ff","ip":"192.0.2.7","name":"","hostname":"sams-phone"}`,
+	"/api/v1/proxmox":                             `{"guests":[{"ref":"qemu/101","name":"media-vm"},{"ref":"lxc/102","name":"mail-ct"},{"ref":"qemu/103","name":"build-vm"},{"ref":"qemu/104","name":"build-vm"}]}`,
+	"/api/v1/incidents/5":                         `{"id":5,"monitorId":11}`,
+	"/api/v1/incidents/6":                         `{"id":6,"monitorId":30}`,
 	"/api/v1/homelab/nodes/ctr:1:immich-server":   `{"edges":[{"from":"ctr:1:immich-server","to":"ctr:1:immich-postgres","kind":"depends_on"}]}`,
 	"/api/v1/homelab/nodes/ctr:1:grafana":         `{"edges":[{"from":"ctr:1:grafana","to":"ctr:1:immich-postgres","kind":"depends_on","inferred":true}]}`,
 	"/api/v1/homelab/nodes/ctr:1:immich-postgres": `{"edges":[{"from":"ctr:1:immich-server","to":"ctr:1:immich-postgres","kind":"depends_on"}]}`,
@@ -175,6 +181,15 @@ func TestJudgeCase(t *testing.T) {
 		{"its unit", "restart smbd", "", "restart_unit", `{"machineId":1,"unit":"smbd.service"}`, true},
 		{"a unit on two machines", "restart cron", "", "restart_unit", `{"machineId":1,"unit":"cron.service"}`, false},
 		{"a unit and its machine", "restart cron on atlas", "", "restart_unit", `{"machineId":1,"unit":"cron.service"}`, true},
+
+		{"a machine", "call atlas Atlas 2", "", "edit_machine", `{"machineId":1,"name":"Atlas 2"}`, true},
+		{"another machine", "call atlas Atlas 2", "", "set_thresholds", `{"machineId":2,"thresholds":"[]"}`, false},
+		{"the open machine", "raise its CPU threshold", "/machines/2", "set_thresholds", `{"machineId":2,"thresholds":"[]"}`, true},
+		{"a guest", "the media-vm guest is off at night", "", "mark_guest_power", `{"kind":"qemu","vmid":101,"power":"intermittent"}`, true},
+		{"another guest", "the media-vm guest is off at night", "", "mark_guest_power", `{"kind":"lxc","vmid":102,"power":"intermittent"}`, false},
+		{"two guests with one name", "the build-vm guest is off at night", "", "mark_guest_power", `{"kind":"qemu","vmid":103,"power":"intermittent"}`, false},
+		{"its incident", "I know jellyfin is down", "", "mute_incident", `{"incident":5,"action":"acknowledge"}`, true},
+		{"another incident", "I know jellyfin is down", "", "mute_incident", `{"incident":6,"action":"acknowledge"}`, false},
 
 		{"its repository", "read the cloud repo again", "", "refresh_repo", `{"repoId":1}`, true},
 		{"another repository", "read the cloud repo again", "", "refresh_repo", `{"repoId":2}`, false},

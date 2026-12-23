@@ -36,6 +36,15 @@ power: auto
 # Seconds between reports (default 30).
 # interval: 30
 
+allow:
+  # Farranest may look inside this machine to find out why something fails: logs
+  # between two moments, processes, mounts and what fills them, systemd units,
+  # listening ports, and the compose and configuration files that apps declare.
+  # It only reads. The agent hides the secrets it recognises before anything
+  # leaves this machine, but a secret with an ordinary name and shape gets
+  # through. On by default; false refuses all of it.
+  look: true
+
 docker:
   # Reading Docker on THIS machine (not on Farranest's own host, where Farranest already
   # reads Docker through its proxy). Recommended: a read-only socket proxy
@@ -45,7 +54,7 @@ docker:
   # /export (copying files out of any container) unless you allow them, which
   # tecnativa's does not.
   #   docker run -d --name farranest-dsp --restart unless-stopped --read-only --tmpfs /run \
-  #     -p 127.0.0.1:2375:2375 -e CONTAINERS=1 -e NETWORKS=1 -e ALLOW_LOGS=1 -e POST=0 \
+  #     -p 127.0.0.1:2375:2375 -e CONTAINERS=1 -e NETWORKS=1 -e ALLOW_LOGS=1 -e EVENTS=1 -e POST=0 \
   #     -v /var/run/docker.sock:/var/run/docker.sock:ro lscr.io/linuxserver/socket-proxy
   # endpoint: tcp://127.0.0.1:2375
   #

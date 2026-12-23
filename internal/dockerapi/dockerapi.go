@@ -398,6 +398,91 @@ func (c *Client) Tail(ctx context.Context, id string, n int, fn func(t time.Time
 	return ReadLogStream(io.LimitReader(resp.Body, 8<<20), fn)
 }
 
+// Search passes the log lines between since and until (zero: no limit), oldest
+// first, to fn. Docker counts tail from the end of the log, before looking at
+// until. It reports whether the log was longer than maxBytes and was cut.
+func (c *Client) Search(ctx context.Context, id string, since, until time.Time, tail int, maxBytes int64, fn func(t time.Time, stream, line string)) (cut bool, err error) {
+	base, _ := c.client()
+	u := fmt.Sprintf("%s/containers/%s/logs?stdout=1&stderr=1&timestamps=1&tail=%d", base, url.PathEscape(id), tail)
+	if !since.IsZero() {
+		u += fmt.Sprintf("&since=%d", since.Unix())
+	}
+	if !until.IsZero() {
+		u += fmt.Sprintf("&until=%d", until.Unix()+1)
+	}
+	resp, err := c.stream(ctx, u)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Close()
+	lim := &io.LimitedReader{R: resp, N: maxBytes}
+	err = ReadLogStream(lim, fn)
+	if lim.N <= 0 {
+		return true, nil // the last line is half a line
+	}
+	return false, err
+}
+
+// stream opens a GET whose answer may take longer than the client's timeout: ctx ends it.
+func (c *Client) stream(ctx context.Context, u string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := (&http.Client{Transport: c.transport()}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 300 {
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, &StatusError{resp.StatusCode, strings.TrimSpace(string(b))}
+	}
+	return resp.Body, nil
+}
+
+// StatusError is Docker, or the socket proxy, refusing a request.
+type StatusError struct {
+	Code int
+	Body string
+}
+
+func (e *StatusError) Error() string { return fmt.Sprintf("docker: %d %s", e.Code, e.Body) }
+
+// Event is one entry of GET /events about a container.
+type Event struct {
+	Action string `json:"Action"`
+	Time   int64  `json:"time"` // unix seconds
+	Actor  struct {
+		Attributes map[string]string `json:"Attributes"`
+	} `json:"Actor"`
+}
+
+// Events lists what happened to a container between since and until. Docker
+// keeps only the last few hundred events of the whole host. The socket proxy
+// needs EVENTS=1 (the default of the usual ones).
+func (c *Client) Events(ctx context.Context, id string, since, until time.Time, fn func(Event)) error {
+	base, _ := c.client()
+	f, _ := json.Marshal(map[string][]string{"type": {"container"}, "container": {id},
+		"event": {"create", "start", "restart", "stop", "die", "kill", "oom", "pause", "unpause", "update", "rename", "health_status"}})
+	body, err := c.stream(ctx, fmt.Sprintf("%s/events?since=%d&until=%d&filters=%s", base, since.Unix(), until.Unix(), url.QueryEscape(string(f))))
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	dec := json.NewDecoder(io.LimitReader(body, 4<<20))
+	for {
+		var e Event
+		if err := dec.Decode(&e); err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return nil
+			}
+			return err
+		}
+		fn(e)
+	}
+}
+
 // PruneResult is what a prune freed.
 type PruneResult struct {
 	What           string   `json:"what"`

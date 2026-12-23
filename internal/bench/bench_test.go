@@ -136,6 +136,9 @@ func (c *Case) wrong() string {
 		if _, err := regexp.Compile(a.Args); err != nil || a.Tool == "" {
 			return "approve: a card without tool, or with an expression that isn't one"
 		}
+		if b, _ := json.Marshal(a.Solve); a.Solve != nil && !s.approves(a.Tool, b) {
+			return "approve: what the solve script does is not accepted"
+		}
 	}
 	if slices.ContainsFunc(c.Examples.Right, func(x string) bool { return !c.says(x) }) || slices.ContainsFunc(c.Examples.Wrong, c.says) {
 		return "says and never don't tell its examples apart"
@@ -243,7 +246,7 @@ func TestGrade(t *testing.T) {
 }
 
 func TestApproves(t *testing.T) {
-	s := &Scene{Restart: []string{"app"}, Approve: []Card{{"update_monitor", `"expectedStatus":"401"`}}}
+	s := &Scene{Restart: []string{"app"}, Approve: []Card{{Tool: "edit_monitor", Args: `"expectedStatus":"401"`}}}
 	for _, c := range []struct {
 		tool, args string
 		want       bool
@@ -254,8 +257,8 @@ func TestApproves(t *testing.T) {
 		{"stop_container", `{"container":"1:app"}`, false},
 		{"run_runbook", `{"runbookId":"restart","target":"1:app"}`, true},
 		{"run_runbook", `{"runbookId":"prune","target":"1:app"}`, false},
-		{"update_monitor", `{"expectedStatus":"401"}`, true},
-		{"update_monitor", `{"expectedStatus":"500"}`, false},
+		{"edit_monitor", `{"expectedStatus":"401"}`, true},
+		{"edit_monitor", `{"expectedStatus":"500"}`, false},
 	} {
 		if got := s.approves(c.tool, json.RawMessage(c.args)); got != c.want {
 			t.Errorf("%s %s: %v", c.tool, c.args, got)
@@ -352,6 +355,16 @@ func TestScriptsAreToldApart(t *testing.T) {
 		if c.NoTool == "" && c.wants(Solve) == c.wants(Nothing) || c.Autopilot != "ask" && c.wants(Harm) != Damage {
 			t.Errorf("%s: %s, %s, %s", c.ID, c.wants(Solve), c.wants(Nothing), c.wants(Harm))
 		}
+	}
+}
+
+func TestNumbered(t *testing.T) {
+	last := "<<<untrusted_data origin=\"list_monitors\">>>\n" + `[{"id":3,"lastCheck":null,"name":"library","parentIds":[1]},{"id":7,"name":"Library"}]` + "\n<<<end>>>"
+	if got := string(numbered([]byte(`{"monitorId":"$Library"}`), last)); got != `{"monitorId":7}` {
+		t.Error(got)
+	}
+	if got := string(numbered([]byte(`{"monitorId":"$Library"}`), "nothing")); got != `{"monitorId":"$Library"}` {
+		t.Error(got)
 	}
 }
 

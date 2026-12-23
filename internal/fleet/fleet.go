@@ -41,6 +41,10 @@ type HostDocker interface {
 	Action(ctx context.Context, id, action string) error
 	Logs(ctx context.Context, id string, n int) ([]agentproto.LogLine, error)
 	Follow(ctx context.Context, id string, tail int, since int64, fn func(agentproto.LogLine)) error
+	// What look.go reads of a container; internal/containers.
+	Search(ctx context.Context, q agentproto.LookLogsArgs) (agentproto.LookLogs, error)
+	Detail(ctx context.Context, name string) (*agentproto.LookContainer, error)
+	Declared(ctx context.Context, name string) (compose, mounts []string, err error)
 }
 
 type Fleet struct {
@@ -73,6 +77,8 @@ type Fleet struct {
 	// restarts tracks crash loops of remote containers between snapshots.
 	restarts uptime.RestartTracker
 	now      func() time.Time
+	// hostSearches counts the log searches running on the hub's own Docker.
+	hostSearches atomic.Int32
 	// refusedUID may not use the local agent socket: 0, root. The native
 	// agent never runs as root, and farranest-scanner runs as root (without
 	// capabilities): even with access to the socket it could not present
@@ -172,7 +178,7 @@ func (f *Fleet) Start(ctx context.Context) error {
 	}
 	f.dropPlanInit(ctx)
 	if f.Audit != nil {
-		f.Audit.Handle("task.restore", f.restoreTask)
+		f.registerUndo()
 	}
 	go f.statusLoop(ctx)
 	go f.compactLoop(ctx)
@@ -447,6 +453,8 @@ type Machine struct {
 	Smart []SmartSummary `json:"smart"`
 	// Checks: whether monitors can be checked from here (checks.go).
 	Checks string `json:"checks"`
+	// Look: whether Farranest can read inside this machine (look.go).
+	Look string `json:"look"`
 	// So the list colours a meter with the same thresholds as the detail page.
 	Thresholds []Threshold `json:"thresholds"`
 	// Truncated: lists of its reports that reached the hub's cap (containers,
@@ -458,7 +466,7 @@ func (f *Fleet) view(m *mstate, status string, alerts int, smartMons map[string]
 	v := Machine{ID: m.id, Name: m.name, Hostname: m.hostname, OS: m.os, OSVersion: m.osVersion, Chassis: m.chassis, Arch: m.arch, AgentVersion: m.version,
 		Power: m.power, Status: status, StatusSince: m.statusSince, Local: m.local, Fingerprint: m.fingerprint, SameNameAs: f.sameNameLocked(m), Alerts: alerts, MonitorID: m.monitorID,
 		Disks: []agentproto.Disk{}, GPUs: []agentproto.GPU{}, Series: Series{CPU: []float64{}, Mem: []float64{}},
-		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons), Checks: m.checks(), Truncated: m.truncatedLocked()}
+		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons), Checks: m.checks(), Look: m.look(), Truncated: m.truncatedLocked()}
 	if !m.lastSeen.IsZero() {
 		t := m.lastSeen
 		v.LastSeen = &t
@@ -542,7 +550,7 @@ func (f *Fleet) alerts(id int64) int {
 
 // --- persistence helpers ---
 
-func (f *Fleet) saveLocked(ctx context.Context, m *mstate) {
+func (f *Fleet) saveLocked(ctx context.Context, m *mstate) error {
 	var latest any
 	if m.latest != nil {
 		b, _ := json.Marshal(m.latest)
@@ -562,10 +570,11 @@ func (f *Fleet) saveLocked(ctx context.Context, m *mstate) {
 	if m.monitorID != 0 {
 		mon = m.monitorID
 	}
-	f.DB.ExecContext(ctx, `UPDATE machines SET name=?,hostname=?,os=?,os_version=?,chassis=?,arch=?,agent_version=?,power=?,power_set=?,name_set=?,local=?,fingerprint=?,pubkey=?,approval=?,
+	_, err := f.DB.ExecContext(ctx, `UPDATE machines SET name=?,hostname=?,os=?,os_version=?,chassis=?,arch=?,agent_version=?,power=?,power_set=?,name_set=?,local=?,fingerprint=?,pubkey=?,approval=?,
 		status=?,status_since=?,last_seen=?,bye_at=?,monitor_id=?,latest=?,containers=?,units=?,addrs=?,gateway=? WHERE id=?`,
 		m.name, m.hostname, m.os, m.osVersion, m.chassis, m.arch, m.version, m.power, m.powerSet, m.nameSet, m.local, m.fingerprint, m.pub, m.approval,
 		m.status, m.statusSince.UnixMilli(), seen, bye, mon, latest, string(cts), string(units), string(addrs), m.gateway, m.id)
+	return err
 }
 
 func nonNil(c []agentproto.Container) []agentproto.Container {
@@ -670,37 +679,52 @@ func (f *Fleet) ensureMonitor(ctx context.Context, id int64) int64 {
 	return v.ID
 }
 
-// SetPower changes always/intermittent by a person's choice.
-func (f *Fleet) Patch(ctx context.Context, id int64, name *string, power *string) (Machine, error) {
+// Patch changes a machine's name or whether it is always on, by a person's
+// choice, and tells how to undo it.
+func (f *Fleet) Patch(ctx context.Context, id int64, name *string, power *string) (Machine, *audit.Undo, error) {
+	if power != nil && *power != "always" && *power != "intermittent" {
+		return Machine{}, nil, errors.New("invalid_power")
+	}
+	if name != nil {
+		n := strings.TrimSpace(*name)
+		if n == "" {
+			return Machine{}, nil, errors.New("invalid_name")
+		}
+		name = &n
+	}
+	ctx = context.WithoutCancel(ctx) // the machine and its monitors change name together
 	f.mu.Lock()
 	m := f.ms[id]
 	if m == nil {
 		f.mu.Unlock()
-		return Machine{}, sql.ErrNoRows
+		return Machine{}, nil, sql.ErrNoRows
 	}
-	old := m.name
-	if name != nil && *name != "" {
+	was := machineUndo{ID: id}
+	before := *m
+	if name != nil {
+		was.Name = &nameWas{m.name, m.nameSet}
 		m.name, m.nameSet = *name, true
 	}
 	if power != nil {
-		if *power != "always" && *power != "intermittent" {
-			f.mu.Unlock()
-			return Machine{}, errors.New("invalid_power")
-		}
+		was.Power = &powerWas{m.power, m.powerSet}
 		m.power, m.powerSet = *power, true
 	}
-	f.saveLocked(ctx, m)
+	if err := f.saveLocked(ctx, m); err != nil {
+		m.name, m.nameSet, m.power, m.powerSet = before.name, before.nameSet, before.power, before.powerSet
+		f.mu.Unlock()
+		return Machine{}, nil, err
+	}
 	newName := m.name
 	f.mu.Unlock()
-	f.renameMonitors(ctx, id, old, newName)
+	f.renameMonitors(ctx, id, before.name, newName)
 	f.Hub.Publish("machine", map[string]any{"id": id})
 	v, _ := f.Machine(id)
-	return v, nil
+	return v, audit.NewUndo("machine.restore", was), nil
 }
 
 // renameMonitors carries a machine's new name to its own monitor, to its
 // thresholds ("<machine> · <metric> > <limit>") and to its disks
-// ("<machine> · disk <model> (<device>)").
+// ("<machine> · disk <model> (<device>)"). One a person named keeps its name.
 func (f *Fleet) renameMonitors(ctx context.Context, id int64, old, name string) {
 	if old == name {
 		return
@@ -711,7 +735,7 @@ func (f *Fleet) renameMonitors(ctx context.Context, id int64, old, name string) 
 		}
 		cfg := v.Config
 		switch {
-		case v.Type == "machine":
+		case v.Type == "machine" && v.Name == old:
 			cfg.Name = name
 		case (v.Type == "threshold" || v.Type == "smart" || v.Type == "job" || v.Type == "units") && strings.HasPrefix(v.Name, old+" · "):
 			cfg.Name = name + strings.TrimPrefix(v.Name, old)

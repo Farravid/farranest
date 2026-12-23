@@ -210,17 +210,26 @@ var (
 
 type undoerKey struct{}
 
+type recordedKey struct{}
+
 // UndoneBy is, inside an undo handler, who asked for the undo.
 func UndoneBy(ctx context.Context) string {
 	s, _ := ctx.Value(undoerKey{}).(string)
 	return s
 }
 
+// RecordedAt is, inside an undo handler, when the entry being undone was recorded.
+func RecordedAt(ctx context.Context) time.Time {
+	t, _ := ctx.Value(recordedKey{}).(time.Time)
+	return t
+}
+
 func (l *Log) Undo(ctx context.Context, id int64, actor string) error {
 	var raw sql.NullString
 	var undone sql.NullInt64
 	var target, summary string
-	err := l.DB.QueryRowContext(ctx, `SELECT undo, undone_at, target, summary FROM audit WHERE id=?`, id).Scan(&raw, &undone, &target, &summary)
+	var at int64
+	err := l.DB.QueryRowContext(ctx, `SELECT undo, undone_at, target, summary, at FROM audit WHERE id=?`, id).Scan(&raw, &undone, &target, &summary, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -261,11 +270,12 @@ func (l *Log) Undo(ctx context.Context, id int64, actor string) error {
 	if n, _ := res.RowsAffected(); n != 1 {
 		return ErrNotUndoable
 	}
+	in := context.WithValue(context.WithValue(ctx, undoerKey{}, actor), recordedKey{}, time.UnixMilli(at))
 	var back *Undo
 	if now != nil {
-		back = now(ctx, u.Data)
+		back = now(in, u.Data)
 	}
-	if err := fn(context.WithValue(ctx, undoerKey{}, actor), u.Data); err != nil {
+	if err := fn(in, u.Data); err != nil {
 		l.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE audit SET undone_at=NULL, undone_by=NULL WHERE id=?`, id)
 		return err
 	}
