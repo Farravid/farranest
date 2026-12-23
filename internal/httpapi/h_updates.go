@@ -223,7 +223,7 @@ func (s *Server) updateRunsGet(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) updateRunsRevert(w http.ResponseWriter, r *http.Request, c *req) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	run, err := s.Updates.Revert(r.Context(), id, updActor(c), c.User != nil || c.approved)
+	run, err := s.Updates.Revert(r.Context(), id, updActor(c), c.User != nil && !c.Unasked || c.approved)
 	var ae *updates.ApplyError
 	if errors.As(err, &ae) && ae.Code == "approval_required" && c.Key != nil {
 		s.requestApproval(w, r, c, s.routeByOp("updateRunsRevert"))

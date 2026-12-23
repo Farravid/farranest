@@ -76,6 +76,14 @@ func ActorKind(actor string) string {
 	return "user"
 }
 
+type watchKey struct{}
+
+// Watch gives a context in which fn learns the id of each entry recorded that
+// can be undone.
+func Watch(ctx context.Context, fn func(id int64)) context.Context {
+	return context.WithValue(ctx, watchKey{}, fn)
+}
+
 func (l *Log) Record(ctx context.Context, actor, action, target, summary string, undo *Undo) int64 {
 	var u any
 	if undo != nil {
@@ -88,6 +96,9 @@ func (l *Log) Record(ctx context.Context, actor, action, target, summary string,
 		return 0
 	}
 	id, _ := res.LastInsertId()
+	if fn, _ := ctx.Value(watchKey{}).(func(int64)); fn != nil && undo != nil {
+		fn(id)
+	}
 	l.Hub.Publish("audit", map[string]any{"id": id})
 	return id
 }

@@ -12,15 +12,18 @@ import {
   SendHorizontal,
   ShieldAlert,
   Square,
+  Undo2,
   X,
 } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { ApiError } from '../api/client'
 import { useQuery } from '../api/store'
 import type { AiServerStats, ChatMessage, ChatStatus, ChatToolCall } from '../api/types'
 import { useI18n, type Key } from '../i18n'
 import { closeChat, setDrawerConversation, useChat, useChatDrawer, type Chat } from '../lib/chat'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
+import { useFeedback } from './feedback'
 import { EmptyState, ErrorState, Skeleton } from './ui'
 
 // ---------- model text: a small, safe markdown subset (never HTML, never links) ----------
@@ -172,25 +175,77 @@ const FINAL_ICON: Partial<Record<ChatToolCall['state'], ReactNode>> = {
   failed: <AlertTriangle />,
 }
 
+const STATE_KEY: Partial<Record<ChatToolCall['state'], Key>> = {
+  confirmed: 'chat.card.confirmed',
+  ran: 'chat.card.confirmed',
+  rejected: 'chat.card.rejected',
+  expired: 'chat.card.expired',
+  approval: 'chat.card.approval',
+  failed: 'chat.card.failed',
+  running: 'chat.card.running',
+}
+
+/** How a change ended, or that it is under way. */
+function Outcome({ call }: { call: ChatToolCall }) {
+  const { t } = useI18n()
+  const key = STATE_KEY[call.state]
+  if (!key) return null
+  const text = t(key)
+  const said = call.action?.result || call.summary
+  const result = said === 'Done' ? '' : said // the hub's plain result, in English, repeats the state
+  return (
+    <div className="chat-confirm__result" data-state={call.state}>
+      {call.state === 'running' ? <Loader2 className="spin" /> : FINAL_ICON[call.state]}
+      <span>
+        {text}
+        {result && <span className="muted"> · {result}</span>}
+      </span>
+    </div>
+  )
+}
+
+/** A change done without asking: what it was, how it went and, if there is one, its undo. */
+function DoneCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
+  const { t } = useI18n()
+  const { toast } = useFeedback()
+  const [busy, setBusy] = useState(false)
+  const undo = call.action?.undo
+  const run = async () => {
+    setBusy(true)
+    try {
+      await chat.undo(undo!.auditId)
+    } catch (err) {
+      toast({ text: err instanceof ApiError && ['superseded', 'undo_failed'].includes(err.code) ? err.message : t('toast.undoFailed'), tone: 'error' })
+      chat.reload()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="chat-confirm chat-done" data-state={call.state} aria-label={t('chat.done.label', { title: call.title })}>
+      <p className="chat-confirm__desc">{call.action?.description || call.title}</p>
+      <div className="chat-done__foot">
+        <Outcome call={call} />
+        {undo &&
+          (undo.undoneAt ? (
+            <span className="chat-done__undone" role="status">
+              <Undo2 aria-hidden="true" /> {t('toast.undone')}
+            </span>
+          ) : (
+            <button className="btn btn--sm" disabled={busy || chat.streaming} aria-label={t('chat.done.undo', { title: call.title })} onClick={() => void run()}>
+              {busy ? <Loader2 className="spin" /> : <Undo2 />} {t('action.undo')}
+            </button>
+          ))}
+      </div>
+    </section>
+  )
+}
+
 function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
   const { t } = useI18n()
   const action = call.action
   const pending = call.state === 'pending'
   const busy = action != null && chat.deciding === action.id
-  const stateKey: Key | null =
-    call.state === 'confirmed' || call.state === 'ran'
-      ? 'chat.card.confirmed'
-      : call.state === 'rejected'
-        ? 'chat.card.rejected'
-        : call.state === 'expired'
-          ? 'chat.card.expired'
-          : call.state === 'approval'
-            ? 'chat.card.approval'
-            : call.state === 'failed'
-              ? 'chat.card.failed'
-              : call.state === 'running'
-                ? 'chat.card.running'
-                : null
   return (
     <section
       className="chat-confirm"
@@ -227,15 +282,7 @@ function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
           </button>
         </div>
       ) : (
-        stateKey && (
-          <div className="chat-confirm__result" data-state={call.state}>
-            {call.state === 'running' ? <Loader2 className="spin" /> : FINAL_ICON[call.state]}
-            <span>
-              {t(stateKey)}
-              {(action?.result || call.summary) && <span className="muted"> · {action?.result || call.summary}</span>}
-            </span>
-          </div>
-        )
+        <Outcome call={call} />
       )}
     </section>
   )
@@ -266,9 +313,7 @@ function Message({ m, chat, live }: { m: ChatMessage; chat: Chat; live: boolean 
         )}
         {m.text ? <ChatText text={m.text} /> : live && !m.tools.length ? <span className="chat-typing">{t('chat.thinking')}</span> : null}
         {live && m.text && <span className="chat-caret" aria-hidden="true" />}
-        {effects.map((c) => (
-          <ConfirmCard key={c.id} call={c} chat={chat} />
-        ))}
+        {effects.map((c) => (c.action?.id ? <ConfirmCard key={c.id} call={c} chat={chat} /> : <DoneCard key={c.id} call={c} chat={chat} />))}
         {m.error && (
           <div className="chat-error" role="note">
             <AlertTriangle /> {m.error}

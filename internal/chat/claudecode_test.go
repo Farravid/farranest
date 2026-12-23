@@ -15,7 +15,7 @@ import (
 const claudeCard = `{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":1}}}}
 {"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
 {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"I will restart it."}}}
-{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_0","name":"mcp__farranest__restart_container","input":{}}}}
+{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_0","name":"mcp__farranest__stop_container","input":{}}}}
 {"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"container\":\"1:jellyfin\"}"}}}
 {"type":"stream_event","event":{"type":"message_stop"}}
 `
@@ -43,9 +43,9 @@ func TestClaudeCodeChatCard(t *testing.T) {
 		return p, Info{Enabled: true, Provider: "claude-code", Model: "sonnet"}
 	}
 	conv, _ := e.svc.Create(context.Background(), sam.UserID, "")
-	rec := e.send(t, sam, conv.ID, "Restart jellyfin")
-	if len(e.doer.list()) != 0 {
-		t.Fatalf("ran %+v", e.doer.list())
+	rec := e.send(t, sam, conv.ID, "Stop jellyfin")
+	if len(e.doer.changes()) != 0 {
+		t.Fatalf("ran %+v", e.doer.changes())
 	}
 	if done := rec.find("done"); len(done) != 1 || done[0]["awaiting"] != true || len(rec.find("delta")) == 0 {
 		t.Fatalf("%v", rec.events)

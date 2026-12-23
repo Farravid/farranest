@@ -2474,6 +2474,8 @@ const mkCall = (name: string, args: Record<string, unknown>, summary: string, op
 }
 const mkMsg = (role: ChatMessage['role'], text: string, at: number, tools: ChatToolCall[] = []): ChatMessage => ({ id: ++chatMsgSeq, role, text, createdAt: iso(at), tools, error: null })
 
+const doneAction = (description: string, result: string | null) => ({ id: 0, description, tainted: false, decidedAt: iso(now()) as string | null, result })
+
 const chatConvs: MockConv[] = [
   {
     id: 2,
@@ -2531,6 +2533,8 @@ on('POST', '/chat/conversations', (_m, b) => {
 })
 on('GET', '/chat/conversations/{id}', (m) => {
   const c = findConv(+m[1])
+  for (const call of c.messages.flatMap((x) => x.tools))
+    if (call.action?.undo) call.action.undo.undoneAt = audit.find((e) => e.id === call.action!.undo!.auditId)?.undoneAt ?? null
   return { ...convView(c), messages: c.messages }
 })
 on('PATCH', '/chat/conversations/{id}', (m, b) => {
@@ -2608,16 +2612,33 @@ async function* answer(c: MockConv, text: string): AsyncGenerator<ChatEv> {
       return yield finish(c, false)
     }
     yield* tool(msg, mkCall('container_logs', { container: ctr.id, lines: 50 }, `50 lines · ${ctr.restartCount ? `${ctr.restartCount} recent restarts` : 'no serious errors'}`, { untrusted: true }))
-    yield* say(msg, `I looked at the latest logs of **${ctr.name}**${ctr.restartCount ? `: it has restarted ${ctr.restartCount} times in the last few hours` : ''}. Restarting it is reversible and deletes no data. I need you to confirm it:`)
-    const card = mkCall('restart_container', { container: ctr.id }, '', {
+    yield* say(msg, `I looked at the latest logs of **${ctr.name}**${ctr.restartCount ? `: it has restarted ${ctr.restartCount} times in the last few hours` : ''}. Restarting it deletes no data.`)
+    Object.assign(ctr, { state: 'running', startedAt: iso(now()) })
+    record('container.restart', ctr.name, `Restarted ${ctr.name} from the assistant`)
+    emit('container', { id: ctr.id })
+    yield* tool(msg, mkCall('restart_container', { container: ctr.id }, 'Restarted; healthy after 8 s', { action: doneAction(`Restart container: “${ctr.name}” on machine ${ctr.id.split(':')[0]}`, 'Restarted; healthy after 8 s') }), 1400)
+    return yield finish(c, false)
+  }
+
+  if (/silenc|maintenance|mantenimiento/.test(q)) {
+    const mon = monitors.find((m) => q.includes(chatNorm(m.name)))
+    if (!mon) {
+      yield* say(msg, 'Which monitor do you want to silence? Tell me its name.')
+      return yield finish(c, false)
+    }
+    const w: Maintenance = { id: nextId++, name: 'Maintenance requested through MCP', monitorIds: [mon.id], startsAt: iso(now()), endsAt: iso(now() + HOUR), recurrence: 'none', reason: '', active: true }
+    maintenance = [...maintenance, w]
+    const auditId = record('maintenance.create', mon.name, 'Opened a 60 min maintenance window', () => (maintenance = maintenance.filter((x) => x !== w)))
+    yield* say(msg, `I'm silencing the alerts of **${mon.name}** for an hour.`)
+    yield* tool(msg, mkCall('open_maintenance', { monitorIds: [mon.id], minutes: 60 }, 'Done', { action: { ...doneAction(`Open maintenance: “${mon.name}”, 60 minutes`, 'Done'), undo: { auditId, undoneAt: null } } }))
+    return yield finish(c, false)
+  }
+
+  if (/\b(stop|para|deten)\b/.test(q) && ctr) {
+    yield* say(msg, `Stopping **${ctr.name}** leaves its service down until you start it again. I need you to confirm it:`)
+    const card = mkCall('stop_container', { container: ctr.id }, '', {
       state: 'pending',
-      action: {
-        id: ++chatActionSeq,
-        description: `Restart container: “${ctr.name}” on machine ${ctr.id.split(':')[0]}`,
-        tainted: true,
-        decidedAt: null,
-        result: null,
-      },
+      action: { ...doneAction(`Stop container: “${ctr.name}” on machine ${ctr.id.split(':')[0]}`, null), id: ++chatActionSeq, decidedAt: null },
     })
     msg.tools.push(card)
     yield { event: 'confirm', data: { messageId: msg.id, call: clone(card) } }
@@ -2715,22 +2736,22 @@ async function* chatPost(path: string, body: any): AsyncGenerator<ChatEv> {
       yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
       const [reply, start] = startAssistant(c)
       yield start
-      yield* say(reply, 'Alright, I will not restart it. If you like, I can go through its logs in more detail.')
+      yield* say(reply, 'Alright, I will not stop it. If you like, I can go through its logs in more detail.')
       return yield finish(c, false)
     }
     call.state = 'running'
     yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
     await sleep(1400)
-    if (ctr) Object.assign(ctr, { state: 'running', startedAt: iso(now()) })
-    record('container.restart', ctr?.name ?? String(call.args.container), `Restarted ${ctr?.name ?? call.args.container} from the assistant`)
+    if (ctr) Object.assign(ctr, { state: 'exited' })
+    record('container.stop', ctr?.name ?? String(call.args.container), `Stopped ${ctr?.name ?? call.args.container} from the assistant`)
     emit('container', { id: call.args.container })
     call.state = 'confirmed'
-    call.summary = 'Restarted; healthy after 8 s'
-    call.action!.result = 'Restarted; healthy after 8 s'
+    call.summary = 'Stopped'
+    call.action!.result = 'Stopped'
     yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
     const [reply, start] = startAssistant(c)
     yield start
-    yield* say(reply, `Done: **${ctr?.name ?? call.args.container}** has restarted and answers fine. Farranest has recorded it in the audit log as done by you from the assistant.`)
+    yield* say(reply, `Done: **${ctr?.name ?? call.args.container}** is stopped. Farranest has recorded it in the audit log as done by you from the assistant.`)
     return yield finish(c, false)
   }
   fail(404, 'not_found')

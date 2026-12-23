@@ -600,11 +600,32 @@ without an account, so its port is treated as reachable by anyone
 - **Agent proposals on ntfy**: the notice starts with the action as Farranest
   writes it; the agent's reason follows, labelled as the AI's, because a
   hostile log can steer it towards "approve, it is safe".
-- **Nothing with effect without the person**: the AI only proposes; Farranest writes the
-  card from the tool and its arguments (not from the AI's text) and
+- **Changes with effect**: each tool declares its class in one table
+  (ARCHITECTURE.md, "Action classes"), and a tool that declares none asks.
+  Reversible changes (start and restart, maintenance windows, going back from an
+  update, marking a device known, checks, proposals another person decides) are
+  done without a card and told, with an undo when there really is one. Everything else
+  (stop, update, delete, prune, tasks, jobs, backups, pull requests) waits on a card
+  that Farranest writes from the tool and its arguments (not from the AI's text) and
   runs only on confirmation. Scripts, backup plans and agent criteria are
   shown whole, with their line breaks, so a comment line cannot hide the
   rest. The audit log says `sam (AI chat)`.
+- **Outside text cannot choose the target**: once the conversation holds data from
+  outside, a reversible change goes without a card only on something the person
+  named, on the page they have open, or on a container that depends directly on one of those.
+  Farranest checks it with its own data, not with what the AI says; a name that is
+  on two machines or a dependency it only guesses does not count. This lasts for the whole
+  conversation, because the AI keeps reading what earlier turns brought.
+  What the person pastes counts as said by them: a pasted log that names a container
+  lets the AI restart that container.
+- **A stuck AI cannot loop**: one change per answer goes without a card, and a second one on
+  the same thing in the same turn asks, whichever tool it uses and also after a
+  rejection. What is left is that a hostile log can get the thing the person asked about
+  restarted, or silenced for up to 4 hours, once per message; the conversation and the
+  audit log show it.
+- **Doing is not approving**: a change done without a card does not count as the
+  person's approval. Going back from an update that
+  an API key would need approval for (a pinned image, a database, a major version) becomes a card.
 - **Prompt injection**: the system message is fixed and carries no outside data;
   tool results go in `<<<untrusted_data>>>` blocks from which Farranest strips any identical
   marker; the card warns if the proposal comes after reading untrusted data. The
@@ -780,8 +801,9 @@ What Farranest hands to an agent says so explicitly: the webhook and
 `/containers/{name}/logs` responds `untrusted: true`. Log lines are
 truncated to 500 characters. An agent must treat those fields as text, never
 as commands; the underlying defense is permissions: a key without `destructive`
-cannot delete anything however much a log asks it to. In the chat, in addition, nothing
-with effect runs until the person presses "Confirm" (see "AI chat").
+cannot delete anything however much a log asks it to. In the chat, in addition, only a
+reversible change on what the person is asking about runs without them pressing
+"Confirm" (see "AI chat").
 
 ## Known and accepted risks
 

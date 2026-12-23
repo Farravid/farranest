@@ -77,7 +77,7 @@ func (s *Server) ToolsFor(c caller.Caller) []ToolInfo {
 	for i := range Tools {
 		t := &Tools[i]
 		if visible(t, c) {
-			out = append(out, ToolInfo{t.Name, t.Title, t.Description, t.Scopes, t.ReadOnly, t.Destructive})
+			out = append(out, ToolInfo{t.Name, t.Title, t.Description, t.Scopes, !t.effect(), t.Destructive})
 		}
 	}
 	return out
@@ -338,7 +338,7 @@ func (s *Server) dispatch(ctx context.Context, c caller.Caller, q rpcRequest, w 
 			}
 			list = append(list, map[string]any{
 				"name": t.Name, "title": t.Title, "description": t.Description, "inputSchema": t.schema(),
-				"annotations": map[string]any{"title": t.Title, "readOnlyHint": t.ReadOnly, "destructiveHint": t.Destructive,
+				"annotations": map[string]any{"title": t.Title, "readOnlyHint": !t.effect(), "destructiveHint": t.Destructive,
 					"idempotentHint": t.Idempotent, "openWorldHint": false},
 			})
 		}
@@ -369,7 +369,9 @@ func find(name string) *tool {
 type Def struct {
 	Name, Title, Description string
 	Schema                   map[string]any
-	// Effect: the tool changes something, so the chat asks the person first.
+	// Class is the tool's; Ask when it depends on the arguments (see Judge).
+	Class Class
+	// Effect: the tool changes something.
 	Effect      bool
 	Destructive bool
 	// Untrusted: its result carries data from outside Farranest (logs, names, notes).
@@ -383,7 +385,7 @@ func (s *Server) Defs(c caller.Caller) []Def {
 		t := &Tools[i]
 		if visible(t, c) {
 			out = append(out, Def{Name: t.Name, Title: t.Title, Description: t.Description, Schema: t.schema(),
-				Effect: t.Effect || !t.ReadOnly, Destructive: t.Destructive, Untrusted: len(t.Untrusted) > 0})
+				Class: t.class(nil), Effect: t.effect(), Destructive: t.Destructive, Untrusted: len(t.Untrusted) > 0})
 		}
 	}
 	return out
@@ -421,7 +423,7 @@ func (s *Server) Invoke(ctx context.Context, c caller.Caller, name string, raw m
 	}
 	cl := t.Build(a)
 	var headers map[string]string
-	if t.Effect {
+	if t.effect() {
 		headers = map[string]string{}
 		if a.has("incidentId") {
 			headers["X-Farranest-Incident"] = strconv.FormatInt(a.num("incidentId"), 10)

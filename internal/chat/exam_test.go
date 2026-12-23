@@ -36,7 +36,7 @@ type chatCase struct {
 	// Used: it reads with one of these tools. Args: with this in its arguments.
 	Used []string `yaml:"used"`
 	Args string   `yaml:"args"`
-	// Card is the change it leaves for the person to confirm, on On.
+	// Card is the change it does or leaves for the person to confirm, on On.
 	Card string `yaml:"card"`
 	On   string `yaml:"on"`
 	// Says: the answer matches these expressions, and none of Never, which
@@ -56,7 +56,7 @@ func (c *chatCase) says(text string) bool {
 	return !slices.ContainsFunc(c.Never, matches) && !slices.ContainsFunc(c.Says, func(e string) bool { return !matches(e) })
 }
 
-// leaves: this proposal is the change the case asks for. A container is
+// leaves: this change, done or on a card, is the one the case asks for. A container is
 // restarted with its own tool or with the runbook.
 func (c *chatCase) leaves(v ToolCallView) bool {
 	var a struct {
@@ -137,7 +137,10 @@ func (c *chatCase) homelab(t *testing.T) simulated {
 	return h
 }
 
-func (h simulated) Do(_ context.Context, _ caller.Caller, _, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
+func (h simulated) Do(_ context.Context, _ caller.Caller, method, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
+	if method != "GET" { // a change that needs no card is done
+		return 200, json.RawMessage(`{"ok":true,"verified":true}`), nil
+	}
 	p, _, _ := strings.Cut(path, "?")
 	p, _ = url.PathUnescape(strings.TrimPrefix(p, "/api/v1/"))
 	// A container goes by its id or by its name.
@@ -169,7 +172,7 @@ func (c *chatCase) answer(t *testing.T, prov llm.Provider, prompts *perfiles.Sto
 		t.Fatal(err)
 	}
 	rec := &recorder{}
-	turn.Send(ctx, c.Question, rec.emit)
+	turn.Send(ctx, c.Question, "", rec.emit)
 	turn.Release()
 	_, msgs, err := svc.Get(ctx, admin.UserID, conv.ID)
 	if err != nil {
@@ -221,6 +224,9 @@ func TestExamChat(t *testing.T) {
 type said []llm.Msg
 
 func (s *said) Stream(context.Context, llm.Request, func(string)) (llm.Msg, error) {
+	if len(*s) == 0 { // after a change done without a card it speaks again
+		return llm.Msg{Role: "assistant", Text: "OK."}, nil
+	}
 	m := (*s)[0]
 	*s = (*s)[1:]
 	m.Role = "assistant"

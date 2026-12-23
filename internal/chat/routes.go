@@ -207,6 +207,7 @@ func (s *Service) hSend(w http.ResponseWriter, r *http.Request, c caller.Caller)
 	}
 	var in struct {
 		Text string `json:"text"`
+		Page string `json:"page"` // route of the page the person has open
 	}
 	if !decode(w, r, &in) {
 		return
@@ -216,13 +217,16 @@ func (s *Service) hSend(w http.ResponseWriter, r *http.Request, c caller.Caller)
 		writeErr(w, http.StatusBadRequest, "invalid_text", "The message must be between 1 and 4000 characters")
 		return
 	}
+	if len(in.Page) > 500 {
+		in.Page = ""
+	}
 	t, err := s.Begin(r.Context(), c, id)
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	defer t.Release()
-	t.Send(r.Context(), in.Text, newStream(w).emit)
+	t.Send(r.Context(), in.Text, in.Page, newStream(w).emit)
 }
 
 func (s *Service) hDecide(w http.ResponseWriter, r *http.Request, c caller.Caller) {

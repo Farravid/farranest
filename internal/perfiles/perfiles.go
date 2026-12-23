@@ -212,13 +212,13 @@ var All = []Profile{
 				MaxTokens: 1200, Timeout: 2 * time.Minute, Tools: []string{"list_services", "list_devices", "list_containers", "get_homelab_node"}},
 		}}),
 	profile(Profile{ID: "assistant", Title: "Assistant", Decides: DecidesConfirm,
-		Purpose: "Answers in the chat and proposes actions with the tools.",
-		Tools:   "The Farranest MCP tools the person chatting can use (according to their permissions). Read-only ones run on their own; those that change something wait for the person to confirm their card.",
+		Purpose: "Answers in the chat, and does or proposes actions with the tools.",
+		Tools:   "The Farranest MCP tools the person chatting can use (according to their permissions). Read-only ones run on their own, and so do reversible changes; the others wait for the person to confirm their card.",
 		MCP:     true,
 		Modes: []Mode{
 			{ID: "chat", Title: "Chat",
 				When:   "When a person writes to it in the chat.",
-				Output: "Answers in the chat. Anything that changes something is a card the person confirms.",
+				Output: "Answers in the chat. Reversible changes are done and told; any other is a card the person confirms.",
 				// Long answers from a local model can take minutes.
 				MaxTokens: 1500, Timeout: 5 * time.Minute},
 		}}),

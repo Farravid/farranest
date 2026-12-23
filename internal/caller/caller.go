@@ -19,6 +19,9 @@ type Caller struct {
 	// Via is how a person acts when it isn't the web directly: "chat" for the
 	// in-panel AI chat (the audit shows «sam (chat IA)»).
 	Via string
+	// Unasked: the assistant acts for the person without having asked them, so
+	// it does not count as their approval.
+	Unasked bool
 }
 
 func (c Caller) Has(scope string) bool { return slices.Contains(c.Scopes, scope) }

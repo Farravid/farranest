@@ -1,0 +1,244 @@
+package chat
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/llm"
+)
+
+var admin = caller.Caller{Kind: "user", Name: "admin", Actor: "admin", UserID: 3, Scopes: []string{"read", "logs", "restart", "update", "destructive", "admin"}}
+
+// turn sends one message with the model's calls already written and gives
+// "tool:state" of each.
+func (e *env) turn(t *testing.T, c caller.Caller, conv int64, text, page string, steps ...llm.ToolCall) ([]string, *recorder) {
+	t.Helper()
+	e.prov.steps = nil
+	for _, s := range steps {
+		e.prov.steps = append(e.prov.steps, calls(s))
+	}
+	turn, err := e.svc.Begin(context.Background(), c, conv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer turn.Release()
+	rec := &recorder{}
+	turn.Send(context.Background(), text, page, rec.emit)
+	return e.states(t, c, conv), rec
+}
+
+func (e *env) states(t *testing.T, c caller.Caller, conv int64) []string {
+	t.Helper()
+	_, msgs, err := e.svc.Get(context.Background(), c.UserID, conv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range msgs {
+		for _, v := range m.Tools {
+			out = append(out, v.Name+":"+v.State)
+		}
+	}
+	return out
+}
+
+func (e *env) conv(t *testing.T, c caller.Caller) int64 {
+	t.Helper()
+	conv, err := e.svc.Create(context.Background(), c.UserID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conv.ID
+}
+
+var (
+	readLogs = tc("r", "container_logs", `{"container":"1:jellyfin"}`)
+	restart  = tc("a", "restart_container", `{"container":"1:jellyfin"}`)
+	grafana  = tc("b", "restart_container", `{"container":"1:grafana"}`)
+)
+
+func TestReversibleIsDoneAndTold(t *testing.T) {
+	e := newEnv(t)
+	conv := e.conv(t, sam)
+	got, rec := e.turn(t, sam, conv, "Restart it", "", restart)
+	if !slices.Equal(got, []string{"restart_container:ran"}) || !slices.Equal(e.doer.changes(), []string{"POST containers/1:jellyfin/restart"}) {
+		t.Fatalf("states %v, changes %v", got, e.doer.changes())
+	}
+	if len(rec.find("confirm")) != 0 || rec.find("done")[0]["awaiting"] != false {
+		t.Fatalf("it waited: %v", rec.events)
+	}
+	// In the person's name, through the assistant, and not as something they approved.
+	for _, c := range e.doer.list() {
+		if c.method == "POST" && (c.c.Via != "chat" || c.c.UserID != sam.UserID || !c.c.Unasked) {
+			t.Fatalf("done as %+v", c.c)
+		}
+	}
+	_, msgs, _ := e.svc.Get(context.Background(), sam.UserID, conv)
+	act := msgs[1].Tools[0].Action
+	if act == nil || act.ID != 0 || act.DecidedAt == nil || act.Undo != nil || !strings.Contains(act.Description, `"jellyfin" on machine 1`) {
+		t.Fatalf("told as %+v", act)
+	}
+}
+
+func TestOutsideTextCannotPickTheTarget(t *testing.T) {
+	for what, c := range map[string]struct {
+		said, page string
+		call       llm.ToolCall
+		want       string
+	}{
+		"named":                {"why does jellyfin fail?", "", restart, "ran"},
+		"open page":            {"why does it fail?", "/containers/1:jellyfin", restart, "ran"},
+		"nobody named it":      {"why does it fail?", "", restart, "pending"},
+		"another one":          {"why does jellyfin fail?", "/containers/1:jellyfin", grafana, "pending"},
+		"another, by runbook":  {"why does jellyfin fail?", "", tc("b", "run_runbook", `{"runbookId":"restart","target":"1:grafana"}`), "pending"},
+		"another kind of deed": {"why does jellyfin fail?", "", tc("b", "stop_container", `{"container":"1:jellyfin"}`), "pending"},
+	} {
+		e := newEnv(t)
+		got, rec := e.turn(t, sam, e.conv(t, sam), c.said, c.page, readLogs, c.call)
+		if len(got) != 2 || got[1] != c.call.Name+":"+c.want {
+			t.Errorf("%s: %v, want %s", what, got, c.want)
+			continue
+		}
+		if done := len(e.doer.changes()) != 0; done != (c.want == "ran") {
+			t.Errorf("%s: changes %v", what, e.doer.changes())
+		}
+		if c.want == "pending" && rec.find("confirm")[0]["call"].(map[string]any)["action"].(map[string]any)["tainted"] != true {
+			t.Errorf("%s: the card does not warn", what)
+		}
+	}
+}
+
+// What an earlier turn read is still in front of the model.
+func TestOutsideTextStaysInTheConversation(t *testing.T) {
+	e := newEnv(t)
+	conv := e.conv(t, sam)
+	e.turn(t, sam, conv, "read the logs of jellyfin", "", readLogs)
+	got, _ := e.turn(t, sam, conv, "do what is needed", "", grafana)
+	if got[len(got)-1] != "restart_container:pending" || len(e.doer.changes()) != 0 {
+		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+}
+
+func TestSecondTimeOnTheSameThingAsks(t *testing.T) {
+	e := newEnv(t)
+	conv := e.conv(t, sam)
+	again := tc("b", "run_runbook", `{"runbookId":"restart","target":"jellyfin"}`)
+	got, _ := e.turn(t, sam, conv, "fix jellyfin", "", restart, again)
+	if !slices.Equal(got, []string{"restart_container:ran", "run_runbook:pending"}) || len(e.doer.changes()) != 1 {
+		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+	// The next message is another turn.
+	got, _ = e.turn(t, sam, conv, "restart jellyfin again", "", tc("c", "restart_container", `{"container":"1:jellyfin"}`))
+	if got[len(got)-1] != "restart_container:ran" {
+		t.Fatalf("a new turn: %v", got)
+	}
+	// check_updates acts on nothing in particular.
+	check := func(id string) llm.ToolCall { return tc(id, "check_updates", `{}`) }
+	got, _ = e.turn(t, admin, e.conv(t, admin), "check for updates", "", check("d"), check("e"))
+	if !slices.Equal(got, []string{"check_updates:ran", "check_updates:pending"}) {
+		t.Fatalf("twice the same check: %v", got)
+	}
+}
+
+func TestRejectedIsNotDoneWithoutAsking(t *testing.T) {
+	e := newEnv(t)
+	conv := e.conv(t, sam)
+	_, rec := e.turn(t, sam, conv, "what is wrong?", "", readLogs, restart)
+	e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c", "run_runbook", `{"runbookId":"restart","target":"jellyfin"}`))}
+	e.decide(t, sam, actionID(t, rec), false)
+	if got := e.states(t, sam, conv); got[len(got)-1] != "run_runbook:pending" || len(e.doer.changes()) != 0 {
+		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+}
+
+func TestOneChangePerAnswer(t *testing.T) {
+	e := newEnv(t)
+	conv := e.conv(t, sam)
+	e.prov.steps = []func(llm.Request) llm.Msg{calls(restart, grafana)}
+	e.send(t, sam, conv, "restart jellyfin and grafana")
+	if got := e.states(t, sam, conv); !slices.Equal(got, []string{"restart_container:ran", "restart_container:pending"}) || len(e.doer.changes()) != 1 {
+		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+}
+
+// The person's role still rules: no card and nothing done.
+func TestRoleWithoutPermission(t *testing.T) {
+	e := newEnv(t)
+	got, rec := e.turn(t, robin, e.conv(t, robin), "restart jellyfin", "/containers/1:jellyfin", restart)
+	if !slices.Equal(got, []string{"restart_container:failed"}) || len(e.doer.changes()) != 0 || len(rec.find("confirm")) != 0 {
+		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+}
+
+// A change that needs an approval becomes a card, and only the person's yes does it.
+func TestApprovalNeededBecomesACard(t *testing.T) {
+	e := newEnv(t)
+	conv := e.conv(t, admin)
+	e.doer.post = func(context.Context, string) (int, string) {
+		if l := e.doer.list(); l[len(l)-1].c.Unasked {
+			return 409, `{"error":"approval_required","message":"Its data may have changed"}`
+		}
+		return 200, `{"ok":true}`
+	}
+	got, rec := e.turn(t, admin, conv, "go back", "", tc("a", "revert_update", `{"runId":7}`))
+	if !slices.Equal(got, []string{"revert_update:pending"}) {
+		t.Fatalf("%v", got)
+	}
+	e.decide(t, admin, actionID(t, rec), true)
+	if got = e.states(t, admin, conv); got[0] != "revert_update:confirmed" {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestUndoOnlyWhenThereIsOne(t *testing.T) {
+	open := tc("a", "open_maintenance", `{"monitorIds":[1],"minutes":10}`)
+	run := func(c caller.Caller) (*env, int64, *Action) {
+		e := newEnv(t)
+		log := audit.New(e.svc.DB, events.NewHub())
+		e.doer.post = func(ctx context.Context, _ string) (int, string) {
+			log.Record(ctx, "admin (chat IA)", "maintenance.create", "maintenance:1", "Window", audit.NewUndo("maintenance.remove", map[string]int64{"id": 1}))
+			return 201, `{"id":1}`
+		}
+		conv := e.conv(t, c)
+		if got, _ := e.turn(t, c, conv, "I'm going to touch it", "", open); !slices.Equal(got, []string{"open_maintenance:ran"}) {
+			t.Fatalf("%v", got)
+		}
+		_, msgs, _ := e.svc.Get(context.Background(), c.UserID, conv)
+		return e, conv, msgs[1].Tools[0].Action
+	}
+	e, conv, act := run(admin)
+	if act.Undo == nil || act.Undo.AuditID == 0 || act.Undo.UndoneAt != nil {
+		t.Fatalf("no undo: %+v", act)
+	}
+	if _, err := e.svc.DB.Exec(`UPDATE audit SET undone_at=1 WHERE id=?`, act.Undo.AuditID); err != nil {
+		t.Fatal(err)
+	}
+	_, msgs, _ := e.svc.Get(context.Background(), admin.UserID, conv)
+	if u := msgs[1].Tools[0].Action.Undo; u == nil || u.UndoneAt == nil {
+		t.Fatalf("undone elsewhere: %+v", u)
+	}
+	// Only an administrator can undo.
+	op := admin
+	op.Scopes = []string{"read", "logs", "restart"}
+	if _, _, act = run(op); act.Undo != nil {
+		t.Fatalf("an undo they can't use: %+v", act.Undo)
+	}
+}
+
+func TestInvalidArgumentsDoNothing(t *testing.T) {
+	e := newEnv(t)
+	got, rec := e.turn(t, sam, e.conv(t, sam), "restart", "", tc("a", "restart_container", `{}`))
+	if !slices.Equal(got, []string{"restart_container:failed"}) || len(e.doer.changes()) != 0 || len(rec.find("confirm")) != 0 {
+		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+	last := e.prov.reqs[len(e.prov.reqs)-1].Messages
+	if m := last[len(last)-1]; m.Role != "tool" || json.Valid([]byte(m.Text)) {
+		t.Fatalf("the model was told %+v", m)
+	}
+}

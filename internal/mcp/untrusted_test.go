@@ -20,7 +20,7 @@ var trustedReads = map[string]string{
 // A new read tool must decide whether it carries outside data.
 func TestToolsUntrustedCoverage(t *testing.T) {
 	for _, tl := range Tools {
-		if !tl.ReadOnly {
+		if tl.effect() {
 			continue
 		}
 		_, trusted := trustedReads[tl.Name]

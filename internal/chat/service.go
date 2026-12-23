@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
@@ -33,6 +34,7 @@ const (
 // Tools is the MCP server seen from the chat.
 type Tools interface {
 	Defs(c caller.Caller) []mcp.Def
+	Judge(ctx context.Context, c caller.Caller, name string, args map[string]any, cs mcp.Case) mcp.Verdict
 	Invoke(ctx context.Context, c caller.Caller, name string, args map[string]any) (mcp.Result, error)
 }
 
@@ -87,12 +89,22 @@ type Conversation struct {
 	Pending   int       `json:"pending"`
 }
 
+// Action is a change: a card the person decides, or, with no id, one that was
+// done without asking.
 type Action struct {
 	ID          int64      `json:"id"`
 	Description string     `json:"description"`
 	Tainted     bool       `json:"tainted"`
 	DecidedAt   *time.Time `json:"decidedAt"`
 	Result      *string    `json:"result"`
+	// Undo is there only when what was done can really be undone.
+	Undo *ActionUndo `json:"undo,omitempty"`
+}
+
+// ActionUndo is the audit entry that undoes an action.
+type ActionUndo struct {
+	AuditID  int64      `json:"auditId"`
+	UndoneAt *time.Time `json:"undoneAt"`
 }
 
 type ToolCallView struct {
@@ -106,6 +118,8 @@ type ToolCallView struct {
 	Summary     string          `json:"summary"`
 	Untrusted   bool            `json:"untrusted"`
 	Action      *Action         `json:"action"`
+	// Targets are the things it acts on (mcp.Verdict), to notice a repeat.
+	Targets []string `json:"targets,omitempty"`
 }
 
 type Message struct {
@@ -246,7 +260,32 @@ func (s *Service) Get(ctx context.Context, userID, id int64) (Conversation, []Me
 		}
 		msgs = append(msgs, m)
 	}
-	return c, msgs, rows.Err()
+	if err := rows.Err(); err != nil {
+		return c, nil, err
+	}
+	rows.Close()
+	for _, m := range msgs {
+		for _, v := range m.Tools {
+			if v.Action != nil && v.Action.Undo != nil {
+				s.undoState(ctx, v.Action)
+			}
+		}
+	}
+	return c, msgs, nil
+}
+
+// undoState brings an action's undo up to date with the audit log, where it may
+// have been undone from another page.
+func (s *Service) undoState(ctx context.Context, a *Action) {
+	var at sql.NullInt64
+	if s.DB.QueryRowContext(ctx, `SELECT undone_at FROM audit WHERE id=?`, a.Undo.AuditID).Scan(&at) != nil {
+		a.Undo = nil
+		return
+	}
+	if at.Valid {
+		t := time.UnixMilli(at.Int64)
+		a.Undo.UndoneAt = &t
+	}
 }
 
 func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
@@ -361,8 +400,9 @@ func (e *UnavailableError) Error() string {
 	return "The AI is not set up: configure it in Settings → AI"
 }
 
-// Send stores the person's message and runs the turn.
-func (t *Turn) Send(ctx context.Context, text string, emit Emit) {
+// Send stores the person's message, with the page they have open, and runs the
+// turn.
+func (t *Turn) Send(ctx context.Context, text, page string, emit Emit) {
 	s := t.s
 	s.expire(ctx, t.conv)
 	s.rejectPending(ctx, t.conv, emit)
@@ -377,6 +417,7 @@ func (t *Turn) Send(ctx context.Context, text string, emit Emit) {
 		t.done(ctx, false, emit)
 		return
 	}
+	s.DB.ExecContext(ctx, `UPDATE chat_messages SET page=? WHERE id=?`, page, id)
 	if m, err := s.message(ctx, id); err == nil {
 		emit("message", map[string]any{"message": m})
 	}
@@ -422,7 +463,7 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 	var callID, tool, args string
 	s.DB.QueryRowContext(ctx, `SELECT message_id,call_id,tool,args FROM chat_actions WHERE id=?`, t.action).Scan(&msgID, &callID, &tool, &args)
 	if !confirm {
-		s.resolve(ctx, t.action, "rejected", "Cancelled", "The person rejected it: it was not done. Do not propose it again unless they ask.", emit)
+		s.resolve(ctx, t.action, "rejected", "Cancelled", "The person rejected it: it was not done. Do not propose it again unless they ask.", false, emit)
 	} else {
 		var a map[string]any
 		json.Unmarshal([]byte(args), &a)
@@ -430,20 +471,11 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 		actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 		res, err := s.Tools.Invoke(actx, t.c, tool, a)
 		cancel()
-		state, summary, text := "confirmed", "", ""
-		switch {
-		// Errors and approval summaries may carry outside text (Docker, an
-		// agent, a forge, a service name): wrapped like any result.
-		case err != nil:
-			state, summary, text = "failed", err.Error(), llm.Wrap(tool, "Error: "+err.Error())
-		case res.Approval:
-			state, summary, text = "approval", summarize(tool, res), llm.Wrap(tool, res.Text)
-		case res.IsError:
-			state, summary, text = "failed", summarize(tool, res), llm.Wrap(tool, res.Text)
-		default:
-			summary, text = summarize(tool, res), llm.Wrap(tool, res.Text)
+		state, summary, text := outcome(tool, res, err)
+		if state == "ran" {
+			state = "confirmed"
 		}
-		s.resolve(ctx, t.action, state, summary, text, emit)
+		s.resolve(ctx, t.action, state, summary, text, len(res.Untrusted) > 0, emit)
 	}
 	var pending int
 	s.DB.QueryRowContext(ctx, `SELECT count(*) FROM chat_actions WHERE message_id=? AND state='pending'`, msgID).Scan(&pending)
@@ -457,6 +489,23 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 		return
 	}
 	t.loop(ctx, emit)
+}
+
+// outcome is how a change ended and what the model reads of it. Errors and
+// approval summaries may carry outside text (Docker, an agent, a forge, a
+// service name): wrapped like any result.
+func outcome(tool string, res mcp.Result, err error) (state, summary, text string) {
+	switch {
+	case err != nil:
+		return "failed", err.Error(), llm.Wrap(tool, "Error: "+err.Error())
+	case res.Approval:
+		state = "approval"
+	case res.IsError:
+		state = "failed"
+	default:
+		state = "ran"
+	}
+	return state, summarize(tool, res), llm.Wrap(tool, res.Text)
 }
 
 func (t *Turn) done(ctx context.Context, awaiting bool, emit Emit) {
@@ -550,7 +599,11 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		if len(out.Calls) == 0 {
 			break
 		}
-		if t.runCalls(ctx, msgID, out.Calls, byName, emit) {
+		pending, acted := t.runCalls(ctx, msgID, out.Calls, byName, emit)
+		if acted {
+			act.Verdict = "Did an action"
+		}
+		if pending {
 			act.Verdict = "Proposes an action"
 			t.done(ctx, true, emit)
 			return
@@ -559,12 +612,15 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 	t.done(ctx, false, emit)
 }
 
-// runCalls runs the read-only calls and turns the others into cards; it
-// reports whether any card waits for the person.
-func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, byName map[string]mcp.Def, emit Emit) bool {
+// runCalls runs the calls that only read and the changes that don't need
+// asking, and turns the other changes into cards. It reports whether a card
+// waits for the person and whether something was done.
+func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, byName map[string]mcp.Def, emit Emit) (pending, acted bool) {
 	s := t.s
-	tainted := s.turnTainted(ctx, t.conv)
-	views := make([]ToolCallView, len(calls))
+	rs := s.rows(ctx, t.conv)
+	tainted := readOutside(rs)
+	changes := 0
+	list := make([]ToolCallView, len(calls))
 	for i, c := range calls {
 		args := c.Args
 		if len(args) == 0 || !json.Valid(args) {
@@ -575,12 +631,11 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		if ok {
 			title = d.Title
 		}
-		views[i] = ToolCallView{ID: c.ID, Name: c.Name, Title: title, Args: args, Effect: d.Effect, Destructive: d.Destructive, State: "running"}
+		list[i] = ToolCallView{ID: c.ID, Name: c.Name, Title: title, Args: args, Effect: d.Effect, Destructive: d.Destructive, State: "running"}
 	}
-	s.saveCalls(ctx, msgID, views)
-	pending := false
+	s.saveCalls(ctx, msgID, list)
 	for i, c := range calls {
-		v := &views[i]
+		v := &list[i]
 		d, ok := byName[c.Name]
 		var args map[string]any
 		argsOK := len(c.Args) == 0 || json.Unmarshal(c.Args, &args) == nil
@@ -592,25 +647,43 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			v.State, v.Summary = "failed", "Invalid arguments"
 			s.insertTool(ctx, t.conv, c.ID, c.Name, "Error: the arguments are not valid JSON.")
 		case d.Effect:
-			v.State = "pending"
+			changes++
 			delete(args, "idempotencyKey")
 			b, _ := json.Marshal(args)
 			if args == nil {
 				b = []byte("{}")
 			}
 			v.Args = b
+			v.Action = &Action{Description: describe(d, args)}
+			judged := s.Tools.Judge(ctx, t.c, c.Name, args, theCase(rs))
+			v.Targets = judged.Targets
+			if len(v.Targets) == 0 {
+				v.Targets = []string{"tool:" + c.Name}
+			}
+			// One change per answer goes alone; after reading outside text, only on
+			// what the case is about; and never twice on the same thing in a turn.
+			if judged.Class == mcp.Reversible && changes == 1 && (!tainted || judged.InCase) && !repeats(rs, v.Targets) &&
+				ctx.Err() == nil && t.act(ctx, v, args, func() {
+				s.saveCalls(context.WithoutCancel(ctx), msgID, list)
+				emit("tool", map[string]any{"messageId": msgID, "call": *v})
+			}) {
+				acted = true
+				tainted = tainted || v.Untrusted
+				continue
+			}
+			v.State = "pending"
 			res, err := s.DB.ExecContext(ctx, `INSERT INTO chat_actions(conversation_id,message_id,call_id,tool,args,created_at) VALUES(?,?,?,?,?,?)`,
 				t.conv, msgID, c.ID, c.Name, string(b), s.now().UnixMilli())
 			if err != nil {
-				v.State, v.Summary = "failed", "Could not prepare the confirmation"
+				v.State, v.Summary, v.Action = "failed", "Could not prepare the confirmation", nil
 				s.insertTool(ctx, t.conv, c.ID, c.Name, "Error: the confirmation could not be prepared.")
 				break
 			}
 			id, _ := res.LastInsertId()
 			v.Summary = "Waiting for your confirmation"
-			v.Action = &Action{ID: id, Description: describe(d, args), Tainted: tainted}
+			v.Action.ID, v.Action.Tainted = id, tainted
 			pending = true
-			s.saveCalls(ctx, msgID, views)
+			s.saveCalls(ctx, msgID, list)
 			emit("confirm", map[string]any{"messageId": msgID, "call": *v})
 			continue
 		default:
@@ -621,7 +694,8 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 				v.State, v.Summary = "failed", err.Error()
 				s.insertTool(ctx, t.conv, c.ID, c.Name, llm.Wrap(c.Name, "Error: "+err.Error()))
 			case res.IsError:
-				v.State, v.Summary = "failed", summarize(c.Name, res)
+				v.State, v.Summary, v.Untrusted = "failed", summarize(c.Name, res), len(res.Untrusted) > 0
+				tainted = tainted || v.Untrusted
 				s.insertTool(ctx, t.conv, c.ID, c.Name, llm.Wrap(c.Name, res.Text))
 			default:
 				v.State, v.Summary, v.Untrusted = "ran", summarize(c.Name, res), len(res.Untrusted) > 0
@@ -631,14 +705,66 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 				s.insertTool(ctx, t.conv, c.ID, c.Name, llm.Wrap(c.Name, res.Text))
 			}
 		}
-		s.saveCalls(ctx, msgID, views)
+		s.saveCalls(ctx, msgID, list)
 		emit("tool", map[string]any{"messageId": msgID, "call": *v})
 	}
-	return pending
+	return pending, acted
+}
+
+// act runs a change without a card and tells it. False: a person has to decide
+// it after all, and nothing was done.
+func (t *Turn) act(ctx context.Context, v *ToolCallView, args map[string]any, show func()) bool {
+	s := t.s
+	show()
+	who := t.c
+	who.Unasked = true
+	var undo []int64
+	// Begun, it finishes even if the page goes away, and what was done is kept.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	defer cancel()
+	res, err := s.Tools.Invoke(audit.Watch(ctx, func(id int64) { undo = append(undo, id) }), who, v.Name, args)
+	if code, _ := res.Structured["error"].(string); res.IsError && code == "approval_required" {
+		return false
+	}
+	var text string
+	v.State, v.Summary, text = outcome(v.Name, res, err)
+	v.Untrusted = len(res.Untrusted) > 0
+	now, result := s.now(), v.Summary
+	v.Action.DecidedAt, v.Action.Result = &now, &result
+	// Only an administrator can undo (POST /audit/{id}/undo).
+	if v.State == "ran" && len(undo) == 1 && who.Has("admin") {
+		v.Action.Undo = &ActionUndo{AuditID: undo[0]}
+	}
+	s.insertTool(context.WithoutCancel(ctx), t.conv, v.ID, v.Name, text)
+	show()
+	return true
+}
+
+// theCase is what the conversation is about: what the person wrote and the
+// page they had open when they last wrote.
+func theCase(rs []row) mcp.Case {
+	var cs mcp.Case
+	for _, r := range rs {
+		if r.role == "user" {
+			cs.Said, cs.Page = append(cs.Said, r.text), r.page
+		}
+	}
+	return cs
+}
+
+// repeats: this turn already changed, or tried to, one of these. Something the
+// person has just rejected counts too.
+func repeats(rs []row, targets []string) bool {
+	for _, v := range views(rs[lastUser(rs)+1:]) {
+		if v.Effect && slices.ContainsFunc(v.Targets, func(k string) bool { return slices.Contains(targets, k) }) {
+			return true
+		}
+	}
+	return false
 }
 
 // resolve records a card's outcome and the tool result the model will read.
-func (s *Service) resolve(ctx context.Context, actionID int64, state, summary, toolText string, emit Emit) {
+func (s *Service) resolve(ctx context.Context, actionID int64, state, summary, toolText string, outside bool, emit Emit) {
 	ctx = context.WithoutCancel(ctx)
 	var conv, msgID int64
 	var callID, tool string
@@ -663,27 +789,13 @@ func (s *Service) resolve(ctx context.Context, actionID int64, state, summary, t
 		v.Action.DecidedAt = &now
 		r := summary
 		v.Action.Result = &r
-		if state == "confirmed" {
-			// A confirmed read of outside data taints the rest of the turn too.
-			if d := s.def(tool); d != nil && d.Untrusted {
-				v.Untrusted = true
-			}
-		}
+		v.Untrusted = outside
 		s.saveCalls(ctx, msgID, m.Tools)
 		if emit != nil {
 			emit("tool", map[string]any{"messageId": msgID, "call": *v})
 		}
 	}
 	s.insertTool(ctx, conv, callID, tool, toolText)
-}
-
-func (s *Service) def(name string) *mcp.Def {
-	for _, d := range s.Tools.Defs(caller.System("read", "logs", "restart", "update", "destructive", "admin")) {
-		if d.Name == name {
-			return &d
-		}
-	}
-	return nil
 }
 
 // expire closes cards nobody answered within an hour.
@@ -700,7 +812,7 @@ func (s *Service) expire(ctx context.Context, conv int64) {
 	}
 	rows.Close()
 	for _, id := range ids {
-		s.resolve(ctx, id, "expired", "Expired without an answer", "The confirmation expired without an answer: it was not done.", nil)
+		s.resolve(ctx, id, "expired", "Expired without an answer", "The confirmation expired without an answer: it was not done.", false, nil)
 	}
 }
 
@@ -718,18 +830,18 @@ func (s *Service) rejectPending(ctx context.Context, conv int64, emit Emit) {
 	}
 	rows.Close()
 	for _, id := range ids {
-		s.resolve(ctx, id, "rejected", "Not confirmed", "The person did not confirm it (they kept writing): it was not done.", emit)
+		s.resolve(ctx, id, "rejected", "Not confirmed", "The person did not confirm it (they kept writing): it was not done.", false, emit)
 	}
 }
 
 type row struct {
 	id                        int64
 	role, text, calls, callID string
-	name                      string
+	name, page                string
 }
 
 func (s *Service) rows(ctx context.Context, conv int64) []row {
-	rs, err := s.DB.QueryContext(ctx, `SELECT id,role,text,calls,call_id,tool_name FROM (
+	rs, err := s.DB.QueryContext(ctx, `SELECT id,role,text,calls,call_id,tool_name,page FROM (
 		SELECT * FROM chat_messages WHERE conversation_id=? ORDER BY id DESC LIMIT 400) ORDER BY id`, conv)
 	if err != nil {
 		return nil
@@ -738,7 +850,7 @@ func (s *Service) rows(ctx context.Context, conv int64) []row {
 	var out []row
 	for rs.Next() {
 		var r row
-		if rs.Scan(&r.id, &r.role, &r.text, &r.calls, &r.callID, &r.name) == nil {
+		if rs.Scan(&r.id, &r.role, &r.text, &r.calls, &r.callID, &r.name, &r.page) == nil {
 			out = append(out, r)
 		}
 	}
@@ -765,22 +877,22 @@ func (s *Service) stepsSinceUser(ctx context.Context, conv int64) int {
 	return n
 }
 
-// turnTainted: this turn already read data from outside Farranest.
-func (s *Service) turnTainted(ctx context.Context, conv int64) bool {
-	rs := s.rows(ctx, conv)
-	for _, r := range rs[lastUser(rs)+1:] {
-		if r.role != "assistant" {
-			continue
-		}
-		var calls []ToolCallView
-		json.Unmarshal([]byte(r.calls), &calls)
-		for _, c := range calls {
-			if c.Untrusted {
-				return true
-			}
+// readOutside: the conversation holds data from outside Farranest. Not only
+// this turn: the model still reads what earlier ones brought.
+func readOutside(rs []row) bool {
+	return slices.ContainsFunc(views(rs), func(v ToolCallView) bool { return v.Untrusted })
+}
+
+func views(rs []row) []ToolCallView {
+	var out []ToolCallView
+	for _, r := range rs {
+		if r.role == "assistant" {
+			var calls []ToolCallView
+			json.Unmarshal([]byte(r.calls), &calls)
+			out = append(out, calls...)
 		}
 	}
-	return false
+	return out
 }
 
 // history is what the model reads: the last messages, starting at a question

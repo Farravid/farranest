@@ -136,6 +136,8 @@ type req struct {
 	IP         string
 	// Via: "chat" when a person acts through the in-panel AI chat.
 	Via string
+	// Unasked: caller.Caller.Unasked.
+	Unasked bool
 }
 
 func (c *req) actor() string {
