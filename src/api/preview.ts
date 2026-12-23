@@ -2845,7 +2845,7 @@ const PILOT_POLICIES: [string, string, string][] = [
   ['thresholds.tune', 'Tune thresholds that give false alarms', 'When a threshold or a check often alerts about things that fix themselves within minutes, loosens it one step (up to a limit) and undoes that if it keeps alerting.'],
   ['updates.patch', 'Apply patch updates', 'Applies low-risk patch and digest updates within the window, with the verification and automatic rollback of Updates.'],
   ['runbooks.on_alert', 'Run runbooks on an alert', 'When a container raises an alert, restarts it once (along with those that use its network) and checks that the alert closes.'],
-  ['monitors.archive', 'Archive checks of services that no longer exist', 'When a service disappears from its source for 24 h (container deleted, route removed from the proxy), archives the service and its checks. Nothing is deleted.'],
+  ['monitors.archive', 'Archive checks of services that no longer exist', 'When a service disappears from its source for 24 h (container deleted, route removed from the proxy), archives the service and its checks. While this action is on automatic, what the pilot archived is deleted 30 days later; what anyone else archived stays.'],
 ]
 let pilotSet = {
   paused: false,
@@ -2874,7 +2874,7 @@ pilotAdd(5 * DAY + 20 * HOUR, 'devices.name', 'device:48:a6:b8:0e:71:30', 'Name 
 pilotAdd(5 * DAY + 2 * HOUR, 'thresholds.tune', 'monitor:61', 'Tune “atlas CPU”: raise the limit from 85 % to 90 %', '5 alerts in 7 days that lasted under 10 min and closed on their own, without anyone doing anything', 'done', { result: 'No false alarms in the last 24 h', link: '/machines/1', undoable: true })
 pilotAdd(4 * DAY + 7 * HOUR, 'runbooks.on_alert', 'incident:17', 'Restart vaultwarden because of the alert on Vaultwarden', '“Vaultwarden” has been down since 03:12 and its container is vaultwarden', 'done', { result: 'The alert closed', link: '/runbooks/runs/42' })
 pilotAdd(3 * DAY + 4 * HOUR, 'updates.patch', 'update:atlas:sonarr', 'Update sonarr from 4.0.15 to 4.0.16', 'Low-risk patch, released 5 days ago, within the 03:00–06:00 window', 'done', { result: 'Updated and verified', link: '/updates/atlas%3Asonarr' })
-pilotAdd(2 * DAY + 9 * HOUR, 'monitors.archive', 'service:22', 'Archive Uptime Kuma and its checks', 'Docker has not listed container “infra/uptime-kuma” since Tuesday (over 24 h). It is archived, not deleted: it can be unarchived', 'done', { link: '/uptime', undoable: true })
+pilotAdd(2 * DAY + 9 * HOUR, 'monitors.archive', 'service:22', 'Archive Uptime Kuma and its checks', 'Docker has not listed container “infra/uptime-kuma” since Tuesday (over 24 h). It is archived and can be unarchived', 'done', { link: '/uptime', undoable: true })
 pilotAdd(2 * DAY + 3 * HOUR, 'thresholds.tune', 'monitor:63', 'Tune “tower GPU temperature”: average over 10 min instead of 5', '4 alerts in 7 days that lasted under 10 min and closed on their own', 'undone', { result: 'kept giving 3 false alarms in 24 h', note: 'Undone by the pilot, because the verification failed', link: '/machines/2' })
 pilotAdd(1 * DAY + 5 * HOUR, 'devices.name', 'device:a4:cf:12:3b:77:47', 'Name device 192.0.2.47 “Nspanel Kitchen”', 'Announces itself as “nspanel-kitchen.local” over mDNS', 'done', { link: '/network/a4:cf:12:3b:77:47', undoable: true })
 pilotAdd(40 * MIN, 'services.classify', 'service:31', 'Give Ollama the icon “ollama” and the group “Local AI”', '“Ollama” matches ollama', 'done', { link: '/', undoable: true })

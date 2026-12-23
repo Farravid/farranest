@@ -718,10 +718,13 @@ an optional container. Without a model the hub lays them out by rules.
 ### Autopilot (phase 8)
 
 - **Only the reversible acts on its own**: the pilot's seven actions can be
-  undone or undo themselves (updates roll back). Deleting or
-  opening new connections is not part of the pilot. Archiving replaces
-  deleting. The only destructive path it uses is to undo what it itself
-  added (removing a service it onboarded).
+  undone or undo themselves (updates roll back). Opening new connections is not
+  part of the pilot, and archiving replaces deleting. It deletes in two cases
+  only, both of what it did itself: undoing what it added (removing a service it
+  onboarded), and the purge of what its own `monitors.archive` archived more
+  than 30 days ago, while that action is on automatic and the pilot is not
+  paused. What a person archived, or nobody knows who, stays, and so does a
+  service with a check that is active or that someone else archived.
 - **Through the same door**: it acts through `caller.Doer` as `system`, with the
   minimum permissions of each action, and leaves its reasoning in the audit log with the
   actor `pilot`.

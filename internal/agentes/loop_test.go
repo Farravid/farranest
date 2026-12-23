@@ -29,8 +29,10 @@ type fakeTools struct {
 
 func (f *fakeTools) Defs(c caller.Caller) []mcp.Def {
 	obj := map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer"}, "idempotencyKey": map[string]any{"type": "string"}, "incidentId": map[string]any{"type": "integer"}}, "required": []string{"incidentId"}}
+	// A read has no idempotency key.
+	read := map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer"}, "incidentId": map[string]any{"type": "integer"}}, "required": []string{"incidentId"}}
 	return []mcp.Def{
-		{Name: "get_incident", Schema: obj},
+		{Name: "get_incident", Schema: read},
 		{Name: "list_tasks", Schema: obj}, // not in the mode
 		{Name: "run_runbook", Schema: obj, Effect: true},
 		{Name: "restart_unit", Schema: obj, Effect: true},
@@ -174,8 +176,8 @@ func TestLoop(t *testing.T) {
 			if len(tools.callers) != 1 || tools.callers[0] != "agent:watchdog" {
 				t.Fatalf("reads as %v", tools.callers)
 			}
-			// Offered: the mode's read and effects, no idempotency key or
-			// incident; never the destructive one or one outside the mode.
+			// Offered: the mode's read and effects, no idempotency key; never
+			// the destructive one or one outside the mode.
 			first := (*reqs)[0]
 			offered := fmt.Sprint(first["tools"])
 			for _, want := range []string{"get_incident", "run_runbook", "restart_unit"} {
@@ -183,7 +185,7 @@ func TestLoop(t *testing.T) {
 					t.Fatalf("%s not offered: %s", want, offered)
 				}
 			}
-			for _, no := range []string{"docker_prune", "list_tasks", "idempotencyKey", "incidentId"} {
+			for _, no := range []string{"docker_prune", "list_tasks", "idempotencyKey"} {
 				if strings.Contains(offered, no) {
 					t.Fatalf("%s offered: %s", no, offered)
 				}
@@ -322,5 +324,22 @@ func TestLoopCheck(t *testing.T) {
 	c.Check = func(string, []string) string { return "" }
 	if _, err := r.Run(context.Background(), c); err != nil || len(*reqs) != 1 {
 		t.Fatalf("%v %d", err, len(*reqs))
+	}
+}
+
+// incidentId is Farranest's to fill in only on an effect tool: get_incident
+// takes it from the model.
+func TestReadToolsKeepIncidentID(t *testing.T) {
+	r := &Runner{Tools: &fakeTools{}, Pilot: &fakePilot{}}
+	l := r.newLoop(perfiles.Profile{}, perfiles.Mode{Tools: []string{"get_incident"}, Effects: []string{"run_runbook"}},
+		perfiles.Call{Act: func(string, map[string]any) (pilotgate.Request, error) { return pilotgate.Request{}, nil }}, nil)
+	if len(l.defs) != 2 {
+		t.Fatalf("tools: %+v", l.defs)
+	}
+	for _, d := range l.defs {
+		b, _ := json.Marshal(d.Schema)
+		if got, want := strings.Contains(string(b), "incidentId"), d.Name == "get_incident"; got != want {
+			t.Errorf("%s offers incidentId=%v, want %v: %s", d.Name, got, want, b)
+		}
 	}
 }

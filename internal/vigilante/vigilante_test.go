@@ -456,6 +456,34 @@ func TestFollowUpActs(t *testing.T) {
 	}
 }
 
+// The facts list what the pilot did about an incident, the follow-up's action
+// included.
+func TestFactsShowTheFollowUpAction(t *testing.T) {
+	v, _, _ := setup(t)
+	ctx := context.Background()
+	in := &incident{}
+	var raw json.RawMessage
+	v.get(ctx, "/api/v1/incidents/1", &raw)
+	json.Unmarshal(raw, in)
+	in.raw, in.mon = raw, v.monitorOf(ctx, in.MonitorID)
+	ts, cts := v.targets(ctx, []*incident{in})
+	act := map[string]any{"runbookId": "restart", "target": "1:gluetun"}
+	for title, failed := range map[string]*runbookParams{"First try": nil, "Second try": {Target: "other"}} {
+		ts[0].incident = in
+		r, err := bind("run_runbook", act, ts, failed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.DB.Exec(`INSERT INTO pilot_actions(action,target,title,source,mode,state,created_at) VALUES(?,?,?,'agent:watchdog','auto','done',0)`, r.Action, r.Target, title)
+	}
+	got := v.facts(ctx, []*incident{in}, ts, cts, nil)
+	for _, want := range []string{"First try", "Second try"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+}
+
 type fnAgent func(perfiles.Call) perfiles.Reply
 
 func (f fnAgent) Run(_ context.Context, c perfiles.Call) (perfiles.Reply, error) { return f(c), nil }

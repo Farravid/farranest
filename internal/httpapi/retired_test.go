@@ -661,48 +661,54 @@ func TestStoppedAppIsKeptDeletedAppIsArchived(t *testing.T) {
 	}
 }
 
-// What is archived is deleted after ArchivedKeep, with its checks. Its
-// container still runs (archived by hand to hide it): it stays dismissed, so
-// Farranest doesn't add it back on its own. What is not archived, or archived
-// recently, stays.
-func TestArchivedIsDeletedAfterAMonth(t *testing.T) {
+// What the pilot archived is deleted after ArchivedKeep, with its checks. What
+// a person archived stays, as do its checks.
+func TestPilotArchiveIsDeletedAfterAMonth(t *testing.T) {
 	w := newRetiredWorld(t)
 	ctx := context.Background()
-	svc, web := serviceMonitors(w.c, "Shop Web")
+	svc, byHand := serviceMonitors(w.c, "Shop Web")
 	id := strconv.FormatInt(int64(svc["id"].(float64)), 10)
 	if resp, out := w.c.do("POST", "/api/v1/services/"+id+"/archive", nil, true); resp.StatusCode != 200 {
 		t.Fatalf("archive by hand: %d %v", resp.StatusCode, out)
 	}
+	_, gone := serviceMonitors(w.c, "Shop Api")
+	w.remove("shop-api-1", gone)
+	w.offset = pilot.GoneAfter + time.Minute
+	w.pilot.Detect(ctx)
+	if !w.archived("Shop Api") {
+		t.Fatal("its container is gone: archived")
+	}
+	// The pilot's clock is ahead here and the server's is not: outside the test
+	// they are one.
+	if _, err := w.c.srv.Store.DB.Exec(`UPDATE pilot_actions SET created_at=created_at-?, applied_at=applied_at-?`, w.offset.Milliseconds(), w.offset.Milliseconds()); err != nil {
+		t.Fatal(err)
+	}
+	listed := func(name string) bool {
+		_, all := w.c.doList("GET", "/api/v1/services?archived=1")
+		return slices.ContainsFunc(all, func(s map[string]any) bool { return s["name"] == name })
+	}
 	w.offset = pilot.ArchivedKeep - time.Hour
 	w.pilot.Detect(ctx)
-	if !w.archived("Shop Web") {
-		t.Fatal("within the month it stays archived")
+	if !listed("Shop Api") {
+		t.Fatal("within the month it stays")
 	}
 	w.offset = pilot.ArchivedKeep + time.Hour
 	w.pilot.Detect(ctx)
-	_, all := w.c.doList("GET", "/api/v1/services?archived=1")
-	for _, s := range all {
-		if s["name"] == "Shop Web" {
-			t.Fatalf("past the month it is deleted: %v", s)
-		}
+	if listed("Shop Api") {
+		t.Fatal("past the month what the pilot archived is deleted")
 	}
-	if !w.archived("Shop Api") && w.archived("Jellyfin") {
-		t.Fatal("the rest is untouched")
-	}
-	for _, m := range web {
+	for _, m := range gone {
 		if _, ok := w.c.srv.Engine.View(m.ID); ok {
 			t.Fatalf("with its checks: %+v", m)
 		}
 	}
-	var state string
-	w.c.srv.Store.DB.QueryRow(`SELECT state FROM discovered WHERE source_ref LIKE 'shop%web%'`).Scan(&state)
-	if state != "dismissed" {
-		t.Fatalf("still running: it stays dismissed, got %q", state)
+	if !listed("Shop Web") || !w.archived("Shop Web") {
+		t.Fatal("archived by hand: it stays")
 	}
-	w.c.srv.Discovery.Scan(ctx)
-	w.c.srv.AutoIncorporate(ctx)
-	if _, all = w.c.doList("GET", "/api/v1/services?archived=1"); slices.ContainsFunc(all, func(s map[string]any) bool { return s["name"] == "Shop Web" }) {
-		t.Fatal("the next scan must not add it back")
+	for _, m := range byHand {
+		if _, ok := w.c.srv.Engine.View(m.ID); !ok {
+			t.Fatalf("its checks stay: %+v", m)
+		}
 	}
 }
 
