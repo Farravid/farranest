@@ -45,6 +45,7 @@ type Agent struct {
 	Version string
 
 	checks checkSlots // of checks.run
+	look   Look
 
 	mu       sync.Mutex
 	sess     *agentproto.Session
@@ -361,6 +362,11 @@ func (a *Agent) inventory() agentproto.Inventory {
 	} else {
 		inv.Features = append(inv.Features, agentproto.FeatureChecksOff)
 	}
+	if a.Cfg.CanLook() {
+		inv.Features = append(inv.Features, agentproto.FeatureLook)
+	} else {
+		inv.Features = append(inv.Features, agentproto.FeatureLookOff)
+	}
 	if a.Cfg.Name != "" {
 		inv.Name = a.Cfg.Name
 	}
@@ -406,6 +412,10 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		return
 	}
 	a.Log.Info("hub command", "command", m.Name)
+	if strings.HasPrefix(m.Name, "look.") {
+		res(a.lookFor(ctx, m.Name, m.Data))
+		return
+	}
 	switch m.Name {
 	case "containers.start", "containers.stop", "containers.restart":
 		var args agentproto.ContainerArgs

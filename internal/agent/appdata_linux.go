@@ -786,6 +786,27 @@ func openAt(dir *os.File, p string, flags int, mode uint32) (*os.File, error) {
 	}
 }
 
+// openReal opens root/p with O_PATH, which reads nothing and so neither waits
+// nor wakes a device. No link is followed after root: with one anywhere in p
+// it fails, or gives the link itself when it is the last part.
+func openReal(root, p string) (*os.File, error) {
+	h, err := openFolder(root)
+	for part := range strings.SplitSeq(strings.Trim(p, "/"), "/") {
+		if err != nil || part == "" {
+			break
+		}
+		next, e := openAt(h, part, unix.O_PATH, 0)
+		h.Close()
+		h, err = next, e
+	}
+	return h, err
+}
+
+// reopen opens to read what openReal found. h must stay open meanwhile.
+func reopen(h *os.File) (*os.File, error) {
+	return os.OpenFile(procFD(h), os.O_RDONLY|unix.O_NONBLOCK, 0)
+}
+
 func failed(op, p string, err error) error {
 	if err == nil {
 		return nil

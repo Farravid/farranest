@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/farravid/farranest/internal/redact"
 )
 
 // ImageRef is a parsed image reference: registry/repository:tag@digest.
@@ -343,7 +345,7 @@ type Snapshot struct {
 // --- Phase 6: the update assistant (ARCHITECTURE.md, "Update assistant") ---
 
 // Masked replaces a secret value wherever the AI or the person would see it.
-const Masked = "‹hidden›"
+const Masked = redact.Masked
 
 // ErrAIOff: the AI isn't configured or is turned off.
 var ErrAIOff = errors.New("AI is off or not configured (Settings → AI)")

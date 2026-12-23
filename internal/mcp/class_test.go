@@ -21,6 +21,7 @@ func TestEveryToolDeclaresItsClass(t *testing.T) {
 		"stop_container": Ask, "run_job": Ask, "create_task": Ask, "update_task": Ask, "set_task_script": Ask, "set_backup_plan": Ask,
 		"run_task": Ask, "delete_task": Ask, "propose_agent_change": Ask, "check_repo": Ask, "restore_from_repo": Ask, "apply_update": Ask,
 		"open_fix_pr": Ask, "delete_service": Ask, "delete_monitor": Ask, "docker_prune": Ask, "run_runbook": Ask, "mark_device_known": Ask,
+		"check_from_machine": Ask,
 	}
 	for i := range Tools {
 		tl := &Tools[i]

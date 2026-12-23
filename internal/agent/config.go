@@ -78,6 +78,12 @@ type Config struct {
 		// this machine reaches. Off by default.
 		Enabled bool `yaml:"enabled"`
 	} `yaml:"checks"`
+	Allow struct {
+		// Look lets the hub read this machine to find out why something
+		// fails: logs, processes, disk, units, ports and the apps' configuration,
+		// with secrets hidden. On unless it says false.
+		Look *bool `yaml:"look"`
+	} `yaml:"allow"`
 	Interval int `yaml:"interval"` // seconds between reports; default 30
 }
 
@@ -156,6 +162,9 @@ func (c *Config) validate() error {
 	}
 	return nil
 }
+
+// CanLook says whether the hub may use the look.* commands.
+func (c *Config) CanLook() bool { return c.Allow.Look == nil || *c.Allow.Look }
 
 // CanRun: only exact names from jobs.runnable.
 func (c *Config) CanRun(unit string) bool {

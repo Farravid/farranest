@@ -478,6 +478,13 @@ func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessag
 	if b, err := json.Marshal(args); err == nil {
 		json.Unmarshal(b, &u)
 	}
+	if strings.HasPrefix(name, "look.") {
+		v, err := a.look(name, args)
+		if err != nil {
+			return nil, &fleet.RemoteError{Msg: err.Error()}
+		}
+		return json.Marshal(v)
+	}
 	switch name {
 	case "units.status":
 		return json.Marshal(a.units)

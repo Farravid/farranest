@@ -763,8 +763,11 @@ confirming, because its services stop before the silence makes it off.
 - **Closed commands.** The hub can only ask for `containers.{start,stop,
   restart,logs,stats}`, `units.{status,logs,restart}`, `compose.{read,write,
   restore,forget,up,snapshot,snapshot.restore,snapshot.forget}`, `jobs.run`,
-  `tasks.{apply,inspect}`, `checks.run` and
-  `restic.{snapshots,stats,ls,check,restore,init}`.
+  `tasks.{apply,inspect}`, `checks.run`,
+  `restic.{snapshots,stats,ls,check,restore,init}` and
+  `look.{logs,processes,disk,usage,units,unit,ports,container,files,file}`,
+  which only read (`internal/agent/look*.go`; `fleet.Look*` on the hub, one
+  function per read; `allow.look` in `agent.yml`).
   There is no command to run an arbitrary program; the agent has no such code,
   and a test checks that `shell.exec`, `containers.exec` and similar are
   refused.
@@ -1527,7 +1530,7 @@ else decides it (`internal/mcp/class.go`):
 
 | Class | In the chat | Tools |
 |---|---|---|
-| `look` | runs | everything that only reads, and `check_monitor` |
+| `look` | runs | everything that only reads, `check_monitor`, and `check_from_machine` to a literal private IPv4 or loopback address (tcp, ping, or the root of a web address) |
 | `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `undo_change` when nothing changed later in the target or in what is archived with it, and it loses nothing and is no setting |
 | `ask` | a card the person confirms | everything else |
 
@@ -1563,7 +1566,7 @@ in `partRoutes` (`cmd/farranest/routes.go`), which `run()` and the test share.
 `TestToolsMarkTheSameDataAlike` fails if two tools return the same type of response and only one
 marks its outside fields in `Untrusted`. `pending` holds the ones that will
 get a tool; it only gets shorter. Families live in their own file (`monitors.go`,
-`services.go`, `audit.go`) and `Tools` joins them.
+`services.go`, `audit.go`, `machine.go`) and `Tools` joins them.
 
 An empty list from `list_monitors`, `list_services` or `list_discovered` says where else it is:
 "1 archived monitor (list_monitors state=archived)". The `Empty` field of the tool writes it. A list
@@ -1575,7 +1578,8 @@ Tool groups: monitors (`list_monitors`, `get_monitor`, `monitor_history`, `uptim
 (`list_services`, `create_service`, `edit_service`, `set_service_state`, `list_discovered`,
 `decide_discovered`, `scan_services`, `list_ignored`, `stop_ignoring`), the audit log
 (`list_audit`, `undo_change`), incidents, machines,
-containers and units (including logs, start/stop/restart), maintenance
+containers and units (including logs, start/stop/restart), reads inside a
+machine, maintenance
 windows, backups/jobs/tasks/restic repositories, system packages, runbooks,
 devices, approvals, homelab facts, autopilot (read-only), container updates
 and fixes, AI agents and connections (`propose_agent_change`), and the

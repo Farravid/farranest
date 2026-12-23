@@ -2085,6 +2085,16 @@
         ],
         "description": "Whether its agent can make monitor checks (checkFrom): disabled, not allowed in its agent.yml; old, the agent needs an update; offline, not connected"
       },
+      "look": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "disabled",
+          "old",
+          "offline"
+        ],
+        "description": "Whether Farranest can read inside it (logs, processes, disk, units, ports, files): disabled, allow.look is false in its agent.yml; old, the agent needs an update; offline, not connected"
+      },
       "fingerprint": {
         "type": "string"
       },
@@ -9071,5 +9081,827 @@
         "description": "Why the port could not be opened"
       }
     }
+  },
+  "LookLine": {
+    "type": "object",
+    "properties": {
+      "t": {
+        "type": "integer",
+        "description": "unix ms"
+      },
+      "stream": {
+        "type": "string",
+        "description": "stdout | stderr"
+      },
+      "priority": {
+        "type": "string",
+        "description": "journald's name"
+      },
+      "unit": {
+        "type": "string"
+      },
+      "process": {
+        "type": "string"
+      },
+      "line": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "t",
+      "line"
+    ]
+  },
+  "LookLogs": {
+    "type": "object",
+    "properties": {
+      "lines": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookLine"
+        },
+        "description": "oldest first"
+      },
+      "truncated": {
+        "type": "boolean"
+      },
+      "note": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "lines",
+      "truncated"
+    ]
+  },
+  "LookProcess": {
+    "type": "object",
+    "properties": {
+      "pid": {
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "user": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string",
+        "description": "R, S, D, Z, T…"
+      },
+      "cpuPct": {
+        "type": "number",
+        "description": "of one core, over a second"
+      },
+      "memBytes": {
+        "type": "integer"
+      },
+      "started": {
+        "type": "integer",
+        "description": "unix ms"
+      },
+      "command": {
+        "type": "string"
+      },
+      "unit": {
+        "type": "string"
+      },
+      "container": {
+        "type": "string",
+        "description": "id; the hub puts the name"
+      }
+    },
+    "required": [
+      "pid",
+      "name",
+      "user",
+      "state",
+      "cpuPct",
+      "memBytes"
+    ]
+  },
+  "LookProcesses": {
+    "type": "object",
+    "properties": {
+      "total": {
+        "type": "integer"
+      },
+      "cores": {
+        "type": "integer"
+      },
+      "memBytes": {
+        "type": "integer",
+        "description": "the machine's"
+      },
+      "byCpu": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookProcess"
+        }
+      },
+      "byMemory": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookProcess"
+        }
+      },
+      "blocked": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookProcess"
+        }
+      }
+    },
+    "required": [
+      "total",
+      "cores",
+      "memBytes",
+      "byCpu",
+      "byMemory",
+      "blocked"
+    ]
+  },
+  "LookFilesystem": {
+    "type": "object",
+    "properties": {
+      "mount": {
+        "type": "string"
+      },
+      "device": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string"
+      },
+      "error": {
+        "type": "string"
+      },
+      "readOnly": {
+        "type": "boolean"
+      },
+      "network": {
+        "type": "boolean"
+      },
+      "totalBytes": {
+        "type": "integer"
+      },
+      "usedBytes": {
+        "type": "integer"
+      },
+      "freeBytes": {
+        "type": "integer"
+      },
+      "inodes": {
+        "type": "integer",
+        "description": "0: this filesystem has no fixed number"
+      },
+      "inodesUsed": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "mount",
+      "device",
+      "type",
+      "state",
+      "totalBytes",
+      "usedBytes",
+      "freeBytes",
+      "inodes",
+      "inodesUsed"
+    ]
+  },
+  "LookDisk": {
+    "type": "object",
+    "properties": {
+      "filesystems": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookFilesystem"
+        }
+      }
+    },
+    "required": [
+      "filesystems"
+    ]
+  },
+  "LookSize": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "bytes": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "path",
+      "bytes"
+    ]
+  },
+  "LookDeleted": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "bytes": {
+        "type": "integer"
+      },
+      "pid": {
+        "type": "integer"
+      },
+      "process": {
+        "type": "string"
+      },
+      "container": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "bytes",
+      "pid",
+      "process"
+    ]
+  },
+  "LookUsage": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "mount": {
+        "type": "string"
+      },
+      "bytes": {
+        "type": "integer",
+        "description": "counted under Path"
+      },
+      "usedBytes": {
+        "type": "integer",
+        "description": "of the whole filesystem"
+      },
+      "folders": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookSize"
+        }
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookSize"
+        }
+      },
+      "deleted": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookDeleted"
+        }
+      },
+      "unread": {
+        "type": "integer",
+        "description": "folders the agent could not open"
+      },
+      "truncated": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "path",
+      "mount",
+      "bytes",
+      "usedBytes",
+      "folders",
+      "files",
+      "deleted",
+      "unread",
+      "truncated"
+    ]
+  },
+  "LookUnitRow": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "load": {
+        "type": "string"
+      },
+      "active": {
+        "type": "string"
+      },
+      "sub": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "string",
+        "description": "enabled, disabled, static, masked…"
+      },
+      "next": {
+        "type": "integer",
+        "description": "unix ms"
+      },
+      "last": {
+        "type": "integer"
+      },
+      "triggers": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "description",
+      "load",
+      "active",
+      "sub"
+    ]
+  },
+  "LookUnits": {
+    "type": "object",
+    "properties": {
+      "units": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookUnitRow"
+        }
+      }
+    },
+    "required": [
+      "units"
+    ]
+  },
+  "LookUnitLink": {
+    "type": "object",
+    "properties": {
+      "relation": {
+        "type": "string",
+        "description": "Requires, Wants, After, RequiredBy…"
+      },
+      "name": {
+        "type": "string"
+      },
+      "load": {
+        "type": "string"
+      },
+      "active": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "relation",
+      "name"
+    ]
+  },
+  "LookFile": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "description": "compose | env | config | unit"
+      },
+      "bytes": {
+        "type": "integer"
+      },
+      "modified": {
+        "type": "integer",
+        "description": "unix ms"
+      },
+      "content": {
+        "type": "string",
+        "description": "with its secrets hidden"
+      },
+      "error": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "kind",
+      "bytes"
+    ]
+  },
+  "LookUnit": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "load": {
+        "type": "string"
+      },
+      "active": {
+        "type": "string"
+      },
+      "sub": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "string",
+        "description": "enabled, disabled, static, masked…"
+      },
+      "next": {
+        "type": "integer",
+        "description": "unix ms"
+      },
+      "last": {
+        "type": "integer"
+      },
+      "triggers": {
+        "type": "string"
+      },
+      "properties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "links": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookUnitLink"
+        }
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookFile"
+        }
+      }
+    },
+    "required": [
+      "name",
+      "description",
+      "load",
+      "active",
+      "sub",
+      "properties",
+      "links",
+      "files"
+    ]
+  },
+  "LookPort": {
+    "type": "object",
+    "properties": {
+      "proto": {
+        "type": "string",
+        "description": "tcp | udp"
+      },
+      "address": {
+        "type": "string"
+      },
+      "port": {
+        "type": "integer"
+      },
+      "pid": {
+        "type": "integer"
+      },
+      "process": {
+        "type": "string"
+      },
+      "unit": {
+        "type": "string"
+      },
+      "container": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "proto",
+      "address",
+      "port"
+    ]
+  },
+  "LookPorts": {
+    "type": "object",
+    "properties": {
+      "ports": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookPort"
+        }
+      }
+    },
+    "required": [
+      "ports"
+    ]
+  },
+  "LookMount": {
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "description": "bind, volume, tmpfs"
+      },
+      "name": {
+        "type": "string"
+      },
+      "source": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string"
+      },
+      "rw": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "type",
+      "source",
+      "target",
+      "rw"
+    ]
+  },
+  "LookHealthCheck": {
+    "type": "object",
+    "properties": {
+      "at": {
+        "type": "string"
+      },
+      "exitCode": {
+        "type": "integer"
+      },
+      "output": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "at",
+      "exitCode",
+      "output"
+    ]
+  },
+  "LookHealth": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string"
+      },
+      "failing": {
+        "type": "integer",
+        "description": "in a row"
+      },
+      "test": {
+        "type": "string"
+      },
+      "checks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookHealthCheck"
+        }
+      }
+    },
+    "required": [
+      "status",
+      "failing",
+      "checks"
+    ]
+  },
+  "LookEvent": {
+    "type": "object",
+    "properties": {
+      "at": {
+        "type": "integer",
+        "description": "unix ms"
+      },
+      "action": {
+        "type": "string"
+      },
+      "exitCode": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "at",
+      "action"
+    ]
+  },
+  "LookContainer": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "image": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string"
+      },
+      "exitCode": {
+        "type": "integer"
+      },
+      "oomKilled": {
+        "type": "boolean"
+      },
+      "error": {
+        "type": "string",
+        "description": "Docker's, when it could not start"
+      },
+      "startedAt": {
+        "type": "string"
+      },
+      "finishedAt": {
+        "type": "string"
+      },
+      "restartCount": {
+        "type": "integer"
+      },
+      "restart": {
+        "type": "string",
+        "description": "no, always, unless-stopped, on-failure[:n]"
+      },
+      "user": {
+        "type": "string"
+      },
+      "workingDir": {
+        "type": "string"
+      },
+      "command": {
+        "type": "string",
+        "description": "with its entrypoint"
+      },
+      "privileged": {
+        "type": "boolean"
+      },
+      "readOnly": {
+        "type": "boolean"
+      },
+      "memoryLimit": {
+        "type": "integer"
+      },
+      "networkMode": {
+        "type": "string"
+      },
+      "envNames": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "never their values…"
+      },
+      "envHints": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Object"
+        }
+      },
+      "mounts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookMount"
+        }
+      },
+      "health": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LookHealth"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "events": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookEvent"
+        },
+        "description": "of the last day, oldest first"
+      },
+      "note": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "name",
+      "image",
+      "state",
+      "exitCode",
+      "oomKilled",
+      "restartCount",
+      "restart",
+      "privileged",
+      "readOnly",
+      "envNames",
+      "envHints",
+      "mounts",
+      "health",
+      "events"
+    ]
+  },
+  "LookFiles": {
+    "type": "object",
+    "properties": {
+      "files": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LookFile"
+        },
+        "description": "without content"
+      },
+      "skipped": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "what was not looked into, and why"
+      },
+      "truncated": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "files",
+      "skipped",
+      "truncated"
+    ]
+  },
+  "CheckOnce": {
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "description": "http | tcp | ping | dns"
+      },
+      "target": {
+        "type": "string"
+      },
+      "timeout": {
+        "type": "integer",
+        "description": "seconds, 10 by default and 20 at most"
+      },
+      "ignoreTls": {
+        "type": "boolean"
+      },
+      "dnsServer": {
+        "type": "string"
+      },
+      "dnsRecordType": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "type",
+      "target"
+    ]
+  },
+  "CheckOnceResult": {
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "description": "ok | degraded | fail | inconclusive"
+      },
+      "latencyMs": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "message": {
+        "type": "string"
+      },
+      "certExpiresAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "outcome",
+      "latencyMs",
+      "message"
+    ]
   }
 }

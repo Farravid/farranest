@@ -54,7 +54,8 @@ func (c Config) Spec() netcheck.Spec {
 		Keyword: c.Keyword, KeywordMode: c.KeywordMode, JSONPath: c.JSONPath, JSONExpected: c.JSONExpected,
 		DNSRecordType: c.DNSRecordType, DNSServer: c.DNSServer, DNSExpected: c.DNSExpected,
 		TLSWarnDays: c.TLSWarnDays, IgnoreTLS: c.IgnoreTLS, AllowLoginPage: c.AllowLoginPage,
-		Method: c.Method, Headers: c.Headers, Body: c.Body, Auth: c.Auth, AuthUser: c.AuthUser, AuthSecret: c.AuthSecret,
+		NoRedirects: c.NoRedirects,
+		Method:      c.Method, Headers: c.Headers, Body: c.Body, Auth: c.Auth, AuthUser: c.AuthUser, AuthSecret: c.AuthSecret,
 	}
 }
 

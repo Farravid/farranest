@@ -42,6 +42,16 @@ var skipComm = map[string]bool{"docker-proxy": true, "dockerd": true, "container
 
 // ParseProcNetTCP returns listening sockets (state 0A) as inode → address:port.
 func ParseProcNetTCP(r *bufio.Scanner, v6 bool) map[string]Port {
+	return parseProcNet(r, v6, "tcp")
+}
+
+// ParseProcNetUDP returns the UDP sockets that take datagrams from anyone
+// (bound, and not connected to one peer).
+func ParseProcNetUDP(r *bufio.Scanner, v6 bool) map[string]Port {
+	return parseProcNet(r, v6, "udp")
+}
+
+func parseProcNet(r *bufio.Scanner, v6 bool, proto string) map[string]Port {
 	out := map[string]Port{}
 	first := true
 	for r.Scan() {
@@ -50,7 +60,7 @@ func ParseProcNetTCP(r *bufio.Scanner, v6 bool) map[string]Port {
 			continue
 		}
 		f := strings.Fields(r.Text())
-		if len(f) < 10 || f[3] != "0A" {
+		if len(f) < 10 || proto == "tcp" && f[3] != "0A" || proto == "udp" && (f[3] != "07" || !strings.HasSuffix(f[2], ":0000")) {
 			continue
 		}
 		hostHex, portHex, ok := strings.Cut(f[1], ":")
@@ -61,7 +71,7 @@ func ParseProcNetTCP(r *bufio.Scanner, v6 bool) map[string]Port {
 		if err != nil {
 			continue
 		}
-		out[f[9]] = Port{Port: int(port), Address: decodeAddr(hostHex, v6), Proto: "tcp"}
+		out[f[9]] = Port{Port: int(port), Address: decodeAddr(hostHex, v6), Proto: proto}
 	}
 	return out
 }
