@@ -15,6 +15,8 @@ var markerRE = regexp.MustCompile(`(?i)<<<\s*/?\s*(untrusted_data[^>]*|end)\s*>>
 
 // stripMarkers removes anything that could open or close a data block.
 func stripMarkers(s string) string {
+	// First, or taking out a broken byte later would put a marker together.
+	s = strings.ToValidUTF8(s, "\uFFFD")
 	s = markerRE.ReplaceAllString(s, "")
 	for strings.Contains(s, "<<<") || strings.Contains(s, ">>>") {
 		s = strings.ReplaceAll(s, "<<<", "<<")

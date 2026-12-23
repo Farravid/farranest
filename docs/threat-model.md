@@ -478,13 +478,16 @@ without an account, so its port is treated as reachable by anyone
   provider and the first password qBittorrent or MySQL writes in its log. A
   container's variables come as names only, and the ones that point to another
   service as host and port.
-  **Shown on purpose**, because the fault is often there: a secret-looking name
-  whose value is a switch (`DISABLE_AUTH: true`), a limit (`max_tokens: 4096`,
-  `session_timeout: 30m`), a `*_FILE` path or a request variable of nginx, and
-  the names and paths under `secrets:` in a compose file.
+  **Shown on purpose**, because the fault is often there, and only when the
+  whole name and the whole value match: a switch (`DISABLE_AUTH: true`),
+  `max_tokens` and `session_timeout` with a number, a `*_FILE` with a path, a
+  request variable of nginx in a header, the user and group of `docker run -u`,
+  and in a compose file the names its `secrets:` defines, with their `file:`
+  and `external:`.
   **Not guaranteed**: it goes by names and shapes. A password under an ordinary
-  name (`rootpw`, `bindpw`, a `.netrc`, a Redis ACL, a push link), inside a sentence of a log, as a bare argument of a program, or in a
-  format it does not know gets through, and so does personal data in logs. Some
+  name (`rootpw`, `bindpw`, a `.netrc`, a Redis ACL, a push link), inside a
+  sentence of a log, as a bare argument of a program, or in a format it does not
+  know gets through, and so does personal data in logs. Some
   cases need a full parser and are left out: a `value:` of several lines written
   before the `name:` that makes it secret, or a password flag at the end of one
   line with its value on the next, in a command continued over several lines. An

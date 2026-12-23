@@ -116,6 +116,8 @@ const (
 	atLine         // at the end of the line, or of the text in quotes it is in
 )
 
+var nextParam = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*=`)
+
 const glueStops = " \t\r\n,;)]}>|&/?\\"
 
 // value finds the value at i: with quotes, a list or a map in brackets, or
@@ -189,8 +191,8 @@ func (q *quotes) bare(s string, i int, end ending) int {
 			if end != atLine {
 				return i
 			}
-		case '&', '#':
-			if end == atQuery {
+		case '&':
+			if end == atQuery && nextParam.MatchString(s[i+1:min(i+41, len(s))]) {
 				return i
 			}
 		case ',', ']', '}':

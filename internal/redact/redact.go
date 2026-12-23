@@ -98,20 +98,29 @@ func compose(s string, keep bool) string {
 			}
 		}
 		m := composeVar.FindStringSubmatch(l)
-		if m == nil || !secretKey.MatchString(m[2]) || strings.TrimSpace(m[4]) == "" || keep && (!secretName(m[2]) || plain(m[2], m[4])) {
+		if m == nil || !secretKey.MatchString(m[2]) || strings.TrimSpace(m[4]) == "" || keep && plain(m[2], m[4]) {
 			flagItem = secretFlagItem.MatchString(l)
 			l = urlUserinfo.ReplaceAllString(l, "${1}"+Masked+"@")
-			return secretFlagArg.ReplaceAllStringFunc(l, func(f string) string {
-				m := secretFlagArg.FindStringSubmatch(f)
-				if keep && (plain(m[1], m[3]) || strings.HasSuffix(m[1], "-u") && userIDs.MatchString(" "+m[3]) && runsContainer(l)) {
-					return f
-				}
-				return m[1] + m[2] + Masked
-			})
+			return hideFlagArgs(l, keep)
 		}
 		if v := strings.TrimSpace(m[4]); v[0] == '|' || v[0] == '>' {
 			block = indent(l)
 		}
 		return m[1] + m[2] + m[3] + Masked
 	})
+}
+
+func hideFlagArgs(l string, keep bool) string {
+	var b strings.Builder
+	done := 0
+	for _, m := range secretFlagArg.FindAllStringSubmatchIndex(l, -1) {
+		flag, v := l[m[2]:m[3]], l[m[6]:m[7]]
+		if keep && (plain(flag, v) || strings.HasSuffix(flag, "-u") && containerIDs(l[:m[0]], v)) {
+			continue
+		}
+		b.WriteString(l[done:m[6]])
+		b.WriteString(Masked)
+		done = m[7]
+	}
+	return b.String() + l[done:]
 }

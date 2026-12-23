@@ -33,28 +33,19 @@ var (
 	// What follows «token:» in a log when it says what happened to it.
 	state = regexp.MustCompile(`(?i)^["']?(?:|null|nil|none|empty|unset|true|false|yes|no|not|is|was|the|a|an|for|in|expired|expires|invalid|missing|required|incorrect|wrong|failed|failure|error|rejected|denied|unknown|unauthorized|mismatch|ok|valid|accepted|changed|\[?redacted\]?|\*+|‹hidden›)["']?$`)
 	count = regexp.MustCompile(`^[0-9]{1,7}$`)
-	// … and when what follows is an error, or what a parser did not expect.
-	tokenError = regexp.MustCompile(`(?i)^(?:[45][0-9]{2}|context|dial|connection|connect|unexpected|timeout|EOF|cannot|could|can't|request|response|status|server|lookup|net/http|(?:Get|Post) "https?)[ :,"]`)
-	unexpected = regexp.MustCompile(`(?i)unexpected $`)
-	noToken    = regexp.MustCompile(`^["'\\]*(?:<|[^A-Za-z0-9\s"'\\]{1,3}["'\s\\]|[^A-Za-z0-9\s"'\\]{1,3}$)`)
-	testCount  = regexp.MustCompile(`(?i)^[0-9]{1,6}(?:[ ,;]+[a-z]+[=:] ?[0-9]{1,6})*[ ,;]+fail(?:ed|ures?)?[=:] ?[0-9]`)
-	ports      = regexp.MustCompile(`^[0-9.:]*[0-9]:[0-9]+$`)
+	ports = regexp.MustCompile(`^[0-9.:]*[0-9]:[0-9]+$`)
 )
 
 var (
 	named = rule{
 		re: regexp.MustCompile(`(?i)(` + narrowKey + `)(` + assign + `)`),
 		name: func(s string, m []int) (ending, bool) {
-			name, sep, rest := s[m[2]:m[3]], s[m[4]:m[5]], s[m[1]:min(m[1]+80, len(s))]
-			low := strings.ToLower(name)
-			switch {
-			case innocent.MatchString(name) && !narrowName.MatchString(innocent.ReplaceAllString(name, "")),
-				(name == "PWD" || name == "OLDPWD") && strings.HasPrefix(rest, "/"),
-				low == "pass" && testCount.MatchString(rest),
-				sep == ": " && strings.HasSuffix(low, "token") && tokenError.MatchString(rest),
-				low == "token" && unexpected.MatchString(s[max(0, m[2]-11):m[2]]) && noToken.MatchString(rest):
+			if noSecret(s, m[2], m[3], m[5]) {
 				return 0, false
-			case sep == "=" && m[2] > 0 && (s[m[2]-1] == '?' || s[m[2]-1] == '&'):
+			}
+			sep := s[m[4]:m[5]]
+			// The count of tokens that keep shows is a whole value, never a part.
+			if sep == "=" && !strings.HasSuffix(strings.ToLower(s[m[2]:m[3]]), "tokens") && m[2] > 0 && (s[m[2]-1] == '?' || s[m[2]-1] == '&') && inAddress(s, m[2]) {
 				return atQuery, true
 			}
 			return bareEnd(sep), true
@@ -73,14 +64,11 @@ var (
 	// curl -u user:pw, curl --user user:pw, smbclient -U user%pw. Not the ids
 	// of docker run -u 1000:1000.
 	userFlag = rule{
-		re: regexp.MustCompile(`((?:^|[\s"'\[,])(?:-[uU]|--(?:proxy-)?user)["']?[ \t=]*,?[ \t]*["']?[^\s"':%]+)([:%])`),
+		re: regexp.MustCompile(`((?:^|[\s"'\[,])(?:-[uU]|--(?:proxy-)?user)["']?[ \t=]*,?[ \t]*["']?)([^\s"':%]+[:%])`),
 		name: func(s string, m []int) (ending, bool) {
-			ids := userIDs.MatchString(s[m[2]:min(m[1]+16, len(s))]) && runsContainer(s[max(0, m[0]-400):m[0]])
-			// systemctl --user status x.service: failed
-			return atSpace, !ids && m[1] < len(s) && s[m[1]] != ' '
+			return atSpace, !containerIDs(s[:m[0]], s[m[4]:min(m[5]+16, len(s))])
 		},
 	}
-	userIDs = regexp.MustCompile(`[\s"'=][0-9]+:[0-9]+(?:$|[\s"',\]])`)
 
 	// Without a name next to it: what a program says of the password it made
 	// for the first start, SQL, Go's MySQL addresses and Caddy's DNS providers.
@@ -115,7 +103,7 @@ var (
 		{
 			re:   regexp.MustCompile(`(?i)((?:_header|header_up|header_down|requestheader[ \t]+[a-z]+)[ \t]+["']?[a-z0-9_-]*(?:authorization|cookie|token|secret|key|auth|password)[a-z0-9_-]*["']?)([ \t]+)`),
 			name: func(string, []int) (ending, bool) { return atLine, true },
-			keep: func(name, _, v string) bool { return plain(name, v) },
+			keep: func(_, _, v string) bool { return requestVar.MatchString(v) },
 		},
 		{
 			re:   regexp.MustCompile(`(?i)(authorization)(["', \t]+)((?:basic|bearer|digest|token|apikey)[ \t])`),
@@ -131,17 +119,6 @@ func bareEnd(sep string) ending {
 		return atComma
 	}
 	return atSpace
-}
-
-var narrowName = regexp.MustCompile(`(?i)` + narrowKey)
-
-var container = regexp.MustCompile(`\b(?:docker|podman|nerdctl)\b`)
-
-// runsContainer says that what follows are docker's own flags, where -u takes
-// ids, and not those of a client run through it.
-func runsContainer(before string) bool {
-	m := container.FindAllStringIndex(before, -1)
-	return m != nil && !strings.Contains(before[m[len(m)-1][1]:], "curl") && !strings.Contains(before[m[len(m)-1][1]:], "smb")
 }
 
 // client is a program that takes its password in a short flag.
@@ -176,8 +153,10 @@ func init() {
 			sep = `(` + nextArg + `|)`
 		}
 		f.rule = rule{
-			re:   regexp.MustCompile(`((?:^|[\s"'\[,])` + f.flag + `)` + sep),
-			keep: func(_, _, v string) bool { return v == Masked || ports.MatchString(v) || v == "27017" }, // docker run --name mongo -p 80:80
+			re: regexp.MustCompile(`((?:^|[\s"'\[,])` + f.flag + `)` + sep),
+			keep: func(_, _, v string) bool {
+				return v == Masked || ports.MatchString(v) || f.prog == "mongo" && v == "27017"
+			}, // docker run --name mongo -p 80:80
 		}
 	}
 }
@@ -337,7 +316,7 @@ func Command(argv []string) string {
 	for i, a := range argv {
 		if hide {
 			hide = false
-			if len(out) > 0 && out[len(out)-1] == "-u" && userIDs.MatchString(" "+a) && runsContainer(strings.Join(out, " ")) {
+			if len(out) > 0 && out[len(out)-1] == "-u" && containerIDs(strings.Join(out[max(0, len(out)-20):len(out)-1], " "), a) {
 				out = append(out, a)
 				continue
 			}
@@ -350,7 +329,7 @@ func Command(argv []string) string {
 		switch m := assignArgv.FindStringSubmatch(a); {
 		case i > 0 && (next || secretFlagArgv.MatchString(a)):
 			hide = true
-		case m != nil && secretName(m[2]) && !plain(m[2], m[3]):
+		case m != nil && secretKey.MatchString(m[2]) && !plain(m[2], m[3]):
 			a = m[1] + m[2] + "=" + Masked
 		case masked != "":
 			a = masked

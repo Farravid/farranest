@@ -11,7 +11,7 @@ var (
 		re: regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_.-]*)(` + assign + `)`),
 		name: func(s string, m []int) (ending, bool) {
 			sep := s[m[4]:m[5]]
-			if !secretName(s[m[2]:m[3]]) {
+			if !secretKey.MatchString(s[m[2]:m[3]]) {
 				return 0, false
 			}
 			if quotedAssignment(s, m) {
@@ -28,9 +28,9 @@ var (
 		re: regexp.MustCompile(`([A-Z][A-Z0-9_]{2,})(=)`),
 		name: func(s string, m []int) (ending, bool) {
 			if quotedAssignment(s, m) {
-				return atLine, secretName(s[m[2]:m[3]])
+				return atLine, secretKey.MatchString(s[m[2]:m[3]])
 			}
-			return atSpace, secretName(s[m[2]:m[3]])
+			return atSpace, secretKey.MatchString(s[m[2]:m[3]])
 		},
 		keep: func(name, _, v string) bool { return v == Masked || plain(name, v) || name == "PWD" && v[0] == '/' },
 	}
@@ -46,8 +46,9 @@ var (
 	keyLine     = regexp.MustCompile(`^(\s*(?:-\s+)*)["']?([A-Za-z0-9_][A-Za-z0-9_./-]*)["']?\s*[:=]\s*(.*)$`)
 	composeFile = regexp.MustCompile(`(?m)^services:\s*$`)
 	// What the «secrets:» of a compose file say: their names and where they are.
-	secretRef  = regexp.MustCompile(`^\s*(?:-\s+)?(?:[A-Za-z0-9_.-]+:|(?:source|target|file|environment|name|external|uid|gid|mode):\s+["']?[A-Za-z0-9_./~-]+["']?)\s*$`)
-	secretItem = regexp.MustCompile(`^\s*-\s+["']?[A-Za-z0-9_.-]+["']?\s*$`)
+	secretDef  = regexp.MustCompile(`^\s*([A-Za-z0-9_.-]+):\s*$`)
+	secretFrom = regexp.MustCompile(`^\s*(?:file:\s+["']?(?:\.{0,2}|~)/[A-Za-z0-9_./-]+["']?|external:\s+(?:true|false))\s*$`)
+	secretUse  = regexp.MustCompile(`^\s*(?:-\s+)?(?:(?:source:\s+)?["']?([A-Za-z0-9_.-]+)["']?|target:\s+["']?/[A-Za-z0-9_./-]+["']?|mode:\s+["']?0[0-7]{3}["']?)\s*$`)
 	noValue    = regexp.MustCompile(`^(?:[&!]\S+\s*)*(?:#.*)?$`)
 	item       = regexp.MustCompile(`^(\s*(?:-\s+)?)(["']?)(.*?)(["']?\s*,?\s*)$`)
 
@@ -67,7 +68,7 @@ func indent(l string) int { return len(l) - len(strings.TrimLeft(l, " \t")) }
 // (compose included), JSON, TOML, INI, XML or «name value» lines. It goes line
 // by line, without a parser of each format, and would rather hide too much.
 func Config(s string) string {
-	c := config{col: -1, service: -1, secrets: -1, compose: composeFile.MatchString(s)}
+	c := config{col: -1, service: -1, secrets: -1, declared: declaredSecrets(s)}
 	c.lines = strings.Split(xmlValues(s), "\n")
 	for i, l := range c.lines {
 		t := strings.TrimSuffix(l, "\r")
@@ -79,15 +80,16 @@ func Config(s string) string {
 type config struct {
 	lines     []string
 	pem       bool
-	rest      *unclosed // a value in quotes or brackets that goes on
-	cont      bool      // a value that goes on after a \
-	col       int       // column of the secret name whose lines below are hidden, or -1
-	list      bool      // its list may start in the same column
-	commented bool      // the name was in a comment
-	top       string    // the name in the first column
-	compose   bool      // it has «services:»
-	secrets   int       // column of its «secrets:», which only names them, or -1
-	service   int       // column of the names of a compose file's services
+	rest      *unclosed       // a value in quotes or brackets that goes on
+	cont      bool            // a value that goes on after a \
+	col       int             // column of the secret name whose lines below are hidden, or -1
+	list      bool            // its list may start in the same column
+	commented bool            // the name was in a comment
+	top       string          // the name in the first column
+	declared  map[string]bool // the secrets a compose file defines; nil in any other file
+	secrets   int             // column of its «secrets:», which only names them, or -1
+	under     int             // column of a line hidden in it, with all below, or -1
+	service   int             // column of the names of a compose file's services
 
 	prog string // client whose arguments are the lines below
 	arg  bool   // the next one is its password
@@ -128,14 +130,16 @@ func (c *config) line(i int, l string) string {
 		c.cont = goesOn
 		return hidden
 	}
-	if c.secrets >= 0 && mark == "" {
+	if c.secrets >= 0 {
 		if n > c.secrets || c.secrets > 0 && n == c.secrets && plain[n] == '-' {
-			if !secretRef.MatchString(plain) && !(c.secrets > 0 && secretItem.MatchString(plain)) {
-				return hidden
+			if c.ofSecrets(plain, n) {
+				return l
 			}
-			return l
+			return hidden
 		}
-		c.secrets = -1
+		if mark == "" {
+			c.secrets = -1
+		}
 	}
 	if c.col >= 0 {
 		if n > c.col || c.list && n == c.col && strings.HasPrefix(plain[n:], "-") {
@@ -170,13 +174,13 @@ func (c *config) line(i int, l string) string {
 		} else if c.top == "services" && c.service < 0 {
 			c.service = n
 		}
-		if c.compose && name == "secrets" && noValue.MatchString(k[3]) && (n == 0 || c.top == "services" && n > c.service) {
-			c.secrets = n
+		if c.declared != nil && mark == "" && name == "secrets" && noValue.MatchString(k[3]) && (n == 0 || c.top == "services" && n > c.service) {
+			c.secrets, c.under = n, -1
 			return l
 		}
 		// A service of a compose file called «auth» is no secret.
 		service := c.top == "services" && n == c.service && noValue.MatchString(k[3])
-		if (secretName(name) || value && c.named) && !service {
+		if (secretKey.MatchString(name) || value && c.named) && !service {
 			c.open(col, noValue.MatchString(k[3]), mark != "", goesOn)
 		}
 	}
@@ -185,6 +189,51 @@ func (c *config) line(i int, l string) string {
 	}
 	_, c.rest = wide.hideFrom(plain, 0)
 	return mark + configLine(compose(c.pairs(body), true))
+}
+
+// declaredSecrets are the names under the «secrets:» of a compose file.
+func declaredSecrets(s string) map[string]bool {
+	if !composeFile.MatchString(s) {
+		return nil
+	}
+	names, in, col := map[string]bool{}, false, 0
+	for l := range strings.SplitSeq(s, "\n") {
+		l = strings.TrimRight(l, " \t\r")
+		if l == "" || strings.HasPrefix(strings.TrimLeft(l, " \t"), "#") {
+			continue
+		}
+		n := indent(l)
+		if n == 0 {
+			in, col = l == "secrets:", 0
+		} else if in && (col == 0 || n == col) {
+			col = n
+			if m := secretDef.FindStringSubmatch(l); m != nil {
+				names[m[1]] = true
+			}
+		}
+	}
+	return names
+}
+
+// ofSecrets says whether a line under «secrets:» only names a secret or says
+// where it is. What is below one that does not is part of its value.
+func (c *config) ofSecrets(l string, n int) bool {
+	if c.under >= 0 && n > c.under {
+		return false
+	}
+	c.under = -1
+	ok := false
+	if c.secrets == 0 {
+		m := secretDef.FindStringSubmatch(l)
+		ok = m != nil && c.declared[m[1]] || secretFrom.MatchString(l)
+	} else {
+		m := secretUse.FindStringSubmatch(l)
+		ok = m != nil && (m[1] == "" || c.declared[m[1]])
+	}
+	if !ok {
+		c.under = n
+	}
+	return ok
 }
 
 func (c *config) open(col int, list, commented, goesOn bool) {
@@ -266,7 +315,7 @@ func configLine(l string) string {
 	if m := caddyDNS.FindStringSubmatch(l); m != nil && !caddyEnv.MatchString(m[2]) {
 		return m[1] + Masked
 	}
-	if m := directive.FindStringSubmatch(l); m != nil && !nginxPass.MatchString(m[1]) && secretName(m[1]) && !plain(m[1], m[3]) {
+	if m := directive.FindStringSubmatch(l); m != nil && !nginxPass.MatchString(m[1]) && !plain(m[1], m[3]) {
 		return m[1] + m[2] + Masked
 	}
 	return Text(l)
@@ -327,7 +376,7 @@ func xmlValues(s string) string {
 			b.WriteString(tag)
 			continue
 		}
-		secret := secretName(name)
+		secret := secretKey.MatchString(name)
 		if a := xmlName.FindStringSubmatch(attrs); a != nil && secretKey.MatchString(a[1]+a[2]) {
 			secret = true
 		}
@@ -430,7 +479,7 @@ func unitVars(s string) string {
 		}
 		word := s[start:i]
 		open := word[:len(word)-len(strings.TrimLeft(word, `"'`))]
-		if name, v, ok := strings.Cut(word[len(open):], "="); ok && strings.Trim(v, `"'`) != "" && secretName(name) && !plain(name, v) {
+		if name, v, ok := strings.Cut(word[len(open):], "="); ok && strings.Trim(v, `"'`) != "" && secretKey.MatchString(name) && !plain(name, v) {
 			word = open + name + "=" + Masked + open
 		}
 		b.WriteString(word)
