@@ -59,8 +59,15 @@ func TestAIPassGivesUpAfterOneMoreCall(t *testing.T) {
 	if got := model.modes(); fmt.Sprint(got) != "[regenerate regenerate]" {
 		t.Fatalf("calls %v", got)
 	}
-	if ds, _ := s.Store.List(ctx); len(ds) != 0 {
-		t.Fatalf("stored %+v", ds)
+	// Nothing was drawn before, so the rules' diagrams stand in.
+	ds, _ := s.Store.List(ctx)
+	if len(ds) == 0 {
+		t.Fatal("nothing stored")
+	}
+	for _, d := range ds {
+		if d.By != "rules" {
+			t.Fatalf("stored %+v", d)
+		}
 	}
 }
 
