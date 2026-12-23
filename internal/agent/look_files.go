@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
-	"syscall"
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/containers"
@@ -21,11 +21,17 @@ import (
 // appFiles is what may be read of one app: the compose and .env files it was
 // created from, and the configuration files inside what it mounts.
 type appFiles struct {
-	compose []string
-	mounts  []string
+	compose []appPath
+	mounts  []appPath
 	skipped []string
 	network []string // mount points a read could hang on
+	own     []string // the agent's own folder
 }
+
+// appPath is a path the app declares. It is followed once, when the vetoes look
+// at it, and what is opened later is real, without following any link: the app
+// can write in its folders and swap a file for a link at any moment.
+type appPath struct{ name, real, why string } // why it is left out, if it is
 
 const (
 	maxAppFiles   = 300
@@ -42,6 +48,9 @@ var (
 	skipDirs   = map[string]bool{".git": true, ".ssh": true, ".gnupg": true, "node_modules": true, "secrets": true, "private": true, "certs": true}
 	// Folders where a mount means «the whole machine», not an app's files.
 	broadDirs = []string{"/var/lib", "/var/log", "/var/lib/docker", "/var/lib/docker/volumes", "/usr/local", "/etc/systemd", "/etc/systemd/system"}
+	// Where Docker and Podman keep, for each container, all its environment.
+	stores         = []string{"/var/lib/docker", "/var/lib/containers/storage"}
+	containerStore = regexp.MustCompile(`/(overlay-)?containers/[0-9a-f]{64}(/|$)`)
 	// Folders with the machine's own keys and sockets.
 	privateDirs = []string{"/proc", "/sys", "/dev", "/run", "/var/run", "/boot", "/root/.ssh", "/etc/ssh", "/etc/ssl", "/etc/shadow", "/etc/gshadow", "/etc/farranest"}
 )
@@ -52,10 +61,17 @@ func under(p, dir string) bool {
 
 func (a *Agent) appFiles(ctx context.Context, q agentproto.LookFilesArgs) (*appFiles, error) {
 	app := &appFiles{network: a.look.networkMounts()}
-	compose, mounts := q.Compose, q.Mounts
+	if d := a.Cfg.StateDir; d != "" {
+		app.own = append(app.own, filepath.Clean(d))
+		if real, err := filepath.EvalSymlinks(d); err == nil {
+			app.own = append(app.own, real)
+		}
+	}
+	dir, compose, mounts := "", q.Compose, q.Mounts
+	var roots *Compose
 	if a.Docker != nil {
 		var err error
-		if compose, mounts, err = containers.Declared(ctx, a.Docker.Client, q.Container); err != nil {
+		if dir, compose, mounts, err = containers.Declared(ctx, a.Docker.Client, q.Container); err != nil {
 			return nil, err
 		}
 	} else {
@@ -63,51 +79,67 @@ func (a *Agent) appFiles(ctx context.Context, q agentproto.LookFilesArgs) (*appF
 		if len(a.Cfg.Compose.Roots) == 0 {
 			return nil, errors.New("this agent cannot tell what files the app declares: it needs docker.endpoint, or the app's folder in compose.roots, in agent.yml")
 		}
-		roots := &Compose{Roots: a.Cfg.Compose.Roots}
-		inRoots := func(p string) bool {
-			if !filepath.IsAbs(p) || filepath.Clean(p) != p || app.onNetwork(p) {
-				return false
-			}
-			real, err := filepath.EvalSymlinks(p)
-			if err != nil {
-				return false
-			}
-			_, _, ok := roots.rootOf(real)
-			return ok
-		}
-		keep := func(in []string) (out []string) {
-			for _, p := range in {
-				if inRoots(p) {
-					out = append(out, p)
-				} else {
-					app.skip(p, "outside compose.roots, or missing")
-				}
-			}
-			return
-		}
-		compose, mounts = keep(compose), keep(mounts)
+		roots = &Compose{Roots: a.Cfg.Compose.Roots}
 	}
-	for _, p := range compose {
-		if app.onNetwork(p) {
-			app.skip(p, "on a network mount")
-		} else if !slices.Contains(app.compose, p) {
-			app.compose = append(app.compose, p)
+	resolve := func(p string) appPath {
+		x := appPath{name: p}
+		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
+			x.why = "not a valid path"
+			return x
 		}
+		if app.onNetwork(p) {
+			x.why = onNetwork
+			return x
+		}
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			if x.why = a.look.closed(p); x.why == "" {
+				x.why = missing
+			}
+			return x
+		}
+		if roots != nil {
+			if _, _, ok := roots.rootOf(real); !ok {
+				x.why = "outside compose.roots"
+				return x
+			}
+		}
+		x.real = real
+		return x
 	}
 	for _, m := range mounts {
-		real, why := app.mount(m, a.Cfg.StateDir)
-		if why != "" {
-			app.skip(m, why)
-		} else if !slices.Contains(app.mounts, real) {
-			app.mounts = append(app.mounts, real)
+		x := resolve(m)
+		if x.why == "" {
+			x.why = app.vetoMount(x.real)
+		}
+		app.mounts = append(app.mounts, x)
+	}
+	for _, p := range compose {
+		x := resolve(p)
+		if x.why == "" {
+			x.why = app.vetoCompose(x, dir)
+		}
+		if x.why == missing && filepath.Base(p) == ".env" { // optional: added by guess
+			continue
+		}
+		app.compose = append(app.compose, x)
+	}
+	for _, x := range append(slices.Clone(app.compose), app.mounts...) {
+		if x.why != "" {
+			app.skip(x.name, x.why)
 		}
 	}
 	return app, nil
 }
 
+const (
+	missing   = "cannot be opened"
+	onNetwork = "on a network mount"
+)
+
 func (f *appFiles) skip(p, why string) {
-	if len(f.skipped) < 100 {
-		f.skipped = append(f.skipped, p+": "+why)
+	if s := p + ": " + why; len(f.skipped) < 100 && !slices.Contains(f.skipped, s) {
+		f.skipped = append(f.skipped, s)
 	}
 }
 
@@ -115,28 +147,79 @@ func (f *appFiles) onNetwork(p string) bool {
 	return slices.ContainsFunc(f.network, func(m string) bool { return under(p, m) })
 }
 
-// mount returns the real path of something the app mounts, or why it is left out.
-func (f *appFiles) mount(p, stateDir string) (real, why string) {
-	if f.onNetwork(p) {
-		return "", "on a network mount"
+// closed says that the machine has p and the agent's own systemd unit hides it.
+func (l *Look) closed(p string) string {
+	if _, err := os.Lstat(filepath.Join(l.proc(), "1", "root", p)); err != nil {
+		return ""
 	}
-	real, err := filepath.EvalSymlinks(p)
-	if err != nil {
-		return "", "cannot be opened"
+	setting := "ProtectHome=yes"
+	if under(p, "/tmp") || under(p, "/var/tmp") {
+		setting = "PrivateTmp=yes"
 	}
+	return "the agent's systemd unit closes that folder to it (" + setting + "): move the app elsewhere, or change that setting in a drop-in of farranest-agent.service (ProtectHome=read-only is enough to read)"
+}
+
+// veto says why nothing at real is read, whoever declares it.
+func (f *appFiles) veto(real string) string {
 	if f.onNetwork(real) {
-		return "", "on a network mount"
+		return onNetwork
 	}
-	home := filepath.Dir(real) == "/home"
-	if strings.Count(real, "/") < 2 || home || slices.Contains(broadDirs, real) {
-		return "", "too broad: it is not only this app's"
-	}
-	for _, d := range append([]string{stateDir}, privateDirs...) {
-		if d != "" && (under(real, d) || under(d, real)) {
-			return "", "holds the machine's own keys or sockets"
+	for _, d := range slices.Concat(f.own, privateDirs) {
+		if under(real, d) {
+			return "it is among the machine's own keys or sockets"
 		}
 	}
-	return real, ""
+	const config = "it is where Docker keeps the whole configuration of the containers"
+	for _, s := range stores {
+		if under(real, s) {
+			if parts := strings.Split(strings.TrimPrefix(real, s), "/"); len(parts) < 4 || parts[1] != "volumes" {
+				return config
+			}
+		}
+	}
+	// The same with another data-root.
+	if b := filepath.Base(real); containerStore.MatchString(real) || b == "config.v2.json" || b == "hostconfig.json" {
+		return config
+	}
+	for part := range strings.SplitSeq(real, "/") {
+		if skipDirs[part] {
+			return "it is inside " + part
+		}
+	}
+	return ""
+}
+
+func (f *appFiles) vetoMount(real string) string {
+	if strings.Count(real, "/") < 2 || filepath.Dir(real) == "/home" || slices.Contains(broadDirs, real) {
+		return "too broad: it is not only this app's"
+	}
+	for _, d := range slices.Concat(f.own, privateDirs) {
+		if under(d, real) {
+			return "it holds the machine's own keys or sockets"
+		}
+	}
+	return f.veto(real)
+}
+
+// vetoCompose: the paths come from the container's labels, which its image can
+// set too, and an app that mounts its own project can swap a file in it for a
+// link. So a link is followed only inside the project's folder.
+func (f *appFiles) vetoCompose(x appPath, dir string) string {
+	if !filepath.IsAbs(dir) || !under(x.name, filepath.Clean(dir)) || filepath.Clean(dir) == "/" {
+		dir = filepath.Dir(x.name)
+	}
+	if project, err := filepath.EvalSymlinks(dir); err != nil || !under(x.real, project) {
+		return "it is a link that leaves the app's folder"
+	}
+	for _, m := range f.mounts {
+		if m.real != "" && under(x.name, m.name) && !under(x.real, m.real) {
+			return "it is a link that leaves the app's folder"
+		}
+	}
+	if !composeExt.MatchString(filepath.Base(x.real)) {
+		return "it is not a compose file or a .env"
+	}
+	return f.veto(x.real)
 }
 
 func (f *appFiles) list(ctx context.Context) agentproto.LookFiles {
@@ -148,55 +231,91 @@ func (f *appFiles) list(ctx context.Context) agentproto.LookFiles {
 			out.Files = append(out.Files, agentproto.LookFile{Path: p, Kind: kind, Bytes: st.Size(), Modified: st.ModTime().UnixMilli()})
 		}
 	}
-	for _, p := range f.compose {
-		st, err := os.Stat(p)
-		if err != nil {
-			if filepath.Base(p) != ".env" { // optional: added by guess
-				f.skip(p, "cannot be opened")
-			}
+	for _, x := range f.compose {
+		if x.why != "" {
 			continue
 		}
-		add(p, composeKind(p), st)
+		if st, err := os.Lstat(x.real); err != nil || !st.Mode().IsRegular() {
+			f.skip(x.name, missing)
+		} else {
+			add(x.name, composeKind(x.real), st)
+		}
 	}
 	for _, m := range f.mounts {
-		st, err := os.Lstat(m)
+		if m.why != "" {
+			continue
+		}
+		st, err := os.Lstat(m.real)
 		if err != nil {
-			f.skip(m, "cannot be opened")
+			f.skip(m.name, missing)
 			continue
 		}
 		if !st.IsDir() {
-			if configFile(m, st) == nil {
-				add(m, configKind(m), st)
+			if configFile(m.real, st) == nil {
+				add(m.real, configKind(m.real), st)
 			}
 			continue
 		}
-		n := 0
-		filepath.WalkDir(m, func(p string, d fs.DirEntry, err error) error {
-			if n++; n > maxAppEntries || len(out.Files) >= maxAppFiles || ctx.Err() != nil {
-				out.Truncated = true
-				return fs.SkipAll
-			}
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() {
-				rel, _ := filepath.Rel(m, p)
-				if p != m && (skipDirs[d.Name()] || f.onNetwork(p) || strings.Count(rel, "/") >= maxAppDepth-1) {
-					return fs.SkipDir
+		// Breadth first: when it is cut, every folder has had its share.
+		n, queue := 0, []string{m.real}
+		for len(queue) > 0 {
+			dir := queue[0]
+			queue = queue[1:]
+			eachEntry("/", dir, func(e fs.DirEntry) bool {
+				if n++; n > maxAppEntries || len(out.Files) >= maxAppFiles || ctx.Err() != nil {
+					out.Truncated, queue = true, nil
+					return false
 				}
-				return nil
-			}
-			if !configExt.MatchString(d.Name()) || !d.Type().IsRegular() {
-				return nil
-			}
-			if st, err := d.Info(); err == nil && configFile(p, st) == nil {
-				add(p, configKind(p), st)
-			}
-			return nil
-		})
+				p := filepath.Join(dir, e.Name())
+				if !e.IsDir() && !(e.Type().IsRegular() && configExt.MatchString(e.Name())) || f.veto(p) != "" {
+					return true
+				}
+				if !e.IsDir() {
+					if st, err := e.Info(); err == nil && configFile(p, st) == nil {
+						add(p, configKind(p), st)
+					}
+				} else if rel, _ := filepath.Rel(m.real, p); strings.Count(rel, "/") < maxAppDepth-1 {
+					queue = append(queue, p)
+				}
+				return true
+			})
+		}
 	}
+	sort.SliceStable(out.Files, func(i, j int) bool { return out.Files[i].Path < out.Files[j].Path })
 	out.Skipped = append([]string{}, f.skipped...)
 	return out
+}
+
+// eachEntry gives the entries of root/dir without holding them all in memory: a
+// folder can have millions. It follows no link inside root.
+func eachEntry(root, dir string, fn func(fs.DirEntry) bool) error {
+	h, err := openReal(root, dir)
+	if err != nil {
+		return err
+	}
+	defer h.Close()
+	if st, err := h.Stat(); err != nil || !st.IsDir() {
+		return fmt.Errorf("%s is not a folder", dir)
+	}
+	f, err := reopen(h)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	for {
+		ents, err := f.ReadDir(1024)
+		for _, e := range ents {
+			if !fn(e) {
+				return nil
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }
 
 func composeKind(p string) string {
@@ -234,68 +353,68 @@ func (f *appFiles) read(p string) (agentproto.LookFile, error) {
 	if !filepath.IsAbs(p) || filepath.Clean(p) != p {
 		return none, fmt.Errorf("invalid path: %q", p)
 	}
-	if slices.Contains(f.compose, p) {
-		// Docker says the app was made from this very path, so a link in it is
-		// the owner's. What it leads to must still look like a compose file.
-		real, err := filepath.EvalSymlinks(p)
-		if err != nil {
-			return none, fmt.Errorf("%s cannot be opened", p)
+	refused := func(why string) error { return fmt.Errorf("%s is not read: %s", p, why) }
+	for _, x := range f.compose {
+		switch {
+		case x.name != p:
+		case x.why != "":
+			return none, refused(x.why)
+		default:
+			return readMasked(x.real, p, composeKind(x.real))
 		}
-		if f.onNetwork(real) || !composeExt.MatchString(filepath.Base(real)) {
-			return none, fmt.Errorf("%s is not a compose file or a .env", p)
-		}
-		return readMasked(filepath.Dir(real), filepath.Base(real), p, composeKind(real))
 	}
+	err := fmt.Errorf("%s is not among the files this app declares", p)
 	for _, m := range f.mounts {
-		if !under(p, m) {
+		if m.why != "" {
+			if under(p, m.name) || m.real != "" && under(p, m.real) {
+				err = refused(m.why)
+			}
 			continue
 		}
-		rel, err := filepath.Rel(m, p)
-		if err != nil || f.onNetwork(p) || strings.Count(rel, "/") >= maxAppDepth {
-			break
+		if !under(p, m.real) {
+			continue
 		}
-		dir := filepath.Dir(rel)
-		if slices.ContainsFunc(strings.Split(dir, "/"), func(s string) bool { return skipDirs[s] }) {
-			break
+		if why := f.veto(p); why != "" {
+			return none, refused(why)
 		}
-		if rel == "." { // the mount is the file
-			return readMasked(filepath.Dir(m), filepath.Base(m), p, configKind(p))
+		if rel, _ := filepath.Rel(m.real, p); strings.Count(rel, "/") >= maxAppDepth {
+			err = refused("it is too deep inside what the app mounts")
+			continue
 		}
-		return readMasked(m, rel, p, configKind(p))
+		return readMasked(p, p, configKind(p))
 	}
-	return none, fmt.Errorf("%s is not among the files this app declares", p)
+	return none, err
 }
 
-// readMasked opens dir/rel. The app's containers can write in there and swap a
-// file for a link at any moment: os.Root never leaves dir, and what was opened
-// must be the file at that very path.
-func readMasked(dir, rel, name, kind string) (agentproto.LookFile, error) {
+// readMasked reads the file at real, which must have no link in its path.
+func readMasked(real, name, kind string) (agentproto.LookFile, error) {
 	none := agentproto.LookFile{}
-	fail := fmt.Errorf("%s cannot be opened", name)
-	root, err := os.OpenRoot(dir)
+	h, err := openReal("/", real)
 	if err != nil {
-		return none, fail
-	}
-	defer root.Close()
-	h, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0) // a FIFO must not hang it
-	if err != nil {
-		return none, fail
+		return none, fmt.Errorf("%s cannot be opened, or there is a link in its path", name)
 	}
 	defer h.Close()
+	// Looked at before opening it to read: that alone does something to a FIFO
+	// or a device.
 	st, err := h.Stat()
-	if err != nil || !openedAt(h, filepath.Join(dir, rel)) {
-		return none, fmt.Errorf("%s is a link, or was moved while it was being read", name)
+	if err != nil {
+		return none, fmt.Errorf("%s cannot be opened", name)
 	}
 	if kind == "compose" || kind == "unit" {
 		if !st.Mode().IsRegular() || st.Size() > agentproto.MaxLookFile {
 			return none, fmt.Errorf("%s is not a regular file, or is too large", name)
 		}
-	} else if err := configFile(filepath.Join(filepath.Dir(name), filepath.Base(rel)), st); err != nil {
+	} else if err := configFile(filepath.Join(filepath.Dir(name), filepath.Base(real)), st); err != nil {
 		return none, err
 	}
-	b, err := io.ReadAll(io.LimitReader(h, agentproto.MaxLookFile))
+	f, err := reopen(h)
 	if err != nil {
-		return none, fail
+		return none, fmt.Errorf("%s cannot be opened", name)
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, agentproto.MaxLookFile))
+	if err != nil {
+		return none, fmt.Errorf("%s cannot be read", name)
 	}
 	out := agentproto.LookFile{Path: name, Kind: kind, Bytes: st.Size(), Modified: st.ModTime().UnixMilli()}
 	text := strings.ToValidUTF8(string(b), "�")

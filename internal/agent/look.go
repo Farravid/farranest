@@ -18,6 +18,7 @@ import (
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/containers"
+	"github.com/farravid/farranest/internal/redact"
 )
 
 // Look answers the look.* commands. Its zero value reads this machine.
@@ -320,15 +321,19 @@ func (l *Look) journal(ctx context.Context, q agentproto.LookLogsArgs) (agentpro
 	rctx, cancel := context.WithTimeout(ctx, lookTimeout-7*time.Second)
 	defer cancel()
 	r, err := open(rctx, journalArgs(q))
+	if errors.Is(err, exec.ErrNotFound) {
+		return out, errors.New("this machine has no journalctl: it does not use systemd's journal, or the agent runs where it cannot see it")
+	}
 	if err != nil {
 		return out, err
 	}
+	keys := map[string]*redact.KeyLines{}
 	text, size := strings.ToLower(q.Text), 0
 	br := bufio.NewReaderSize(r, 64<<10)
 	for {
 		raw, tooLong, rerr := readLine(br, 1<<20)
 		if len(raw) > 0 && !tooLong {
-			if e, ok := journalLine(raw); ok && e.T >= q.Since && (q.Until == 0 || e.T <= q.Until) && (text == "" || strings.Contains(strings.ToLower(e.Line), text)) {
+			if e, ok := journalLine(raw, keys); ok && e.T >= q.Since && (q.Until == 0 || e.T <= q.Until) && (text == "" || strings.Contains(strings.ToLower(e.Line), text)) {
 				if len(out.Lines) == q.Lines || size+len(e.Line) > maxJournal {
 					out.Truncated = true
 					break
@@ -342,15 +347,39 @@ func (l *Look) journal(ctx context.Context, q agentproto.LookLogsArgs) (agentpro
 		}
 	}
 	late := rctx.Err() != nil
-	why := r.Close()
+	why := journalError(r.Close())
 	switch {
 	case late:
 		out.Truncated, out.Note = true, "Stopped after 18 seconds of looking: narrow the times"
 	case len(out.Lines) == 0 && why != nil:
-		return out, why // «no persistent journal», «no such boot»…
+		return out, why
+	case errors.Is(why, errJournalClosed):
+		out.Note = "Only part of the journal: " + why.Error()
 	}
 	slices.Reverse(out.Lines)
 	return out, nil
+}
+
+var errJournalClosed = errors.New("the agent may not read the whole journal: add its user to the systemd-journal group (usermod -aG systemd-journal farranest-agent) and restart the agent")
+
+// journalError says what to do about what journalctl complains of.
+func journalError(err error) error {
+	if err == nil {
+		return nil
+	}
+	s := strings.ToLower(err.Error())
+	has := func(subs ...string) bool {
+		return slices.ContainsFunc(subs, func(sub string) bool { return strings.Contains(s, sub) })
+	}
+	switch {
+	case has("not seeing messages from other users", "insufficient permissions", "permission denied"):
+		return errJournalClosed
+	case has("no persistent journal", "boot id", "boot entry", "specified boot"):
+		return errors.New("the journal of that boot is not kept: with Storage=persistent in /etc/systemd/journald.conf the next ones will be")
+	case has("no journal files"):
+		return errors.New("this machine keeps no journal: journald does not run here, or stores nothing (Storage=none)")
+	}
+	return err
 }
 
 // readLine reads up to a line break, keeping at most limit bytes in memory.
@@ -372,7 +401,9 @@ func readLine(br *bufio.Reader, limit int) (line []byte, tooLong bool, err error
 	}
 }
 
-func journalLine(raw []byte) (agentproto.LookLine, bool) {
+// journalLine reads an entry. keys follows, for each process, a private key
+// written over several of them.
+func journalLine(raw []byte, keys map[string]*redact.KeyLines) (agentproto.LookLine, bool) {
 	var e map[string]any
 	if json.Unmarshal(raw, &e) != nil {
 		return agentproto.LookLine{}, false
@@ -388,7 +419,11 @@ func journalLine(raw []byte) (agentproto.LookLine, bool) {
 	if m, ok := e["MESSAGE"]; ok && m == nil {
 		l.Line = "(a message too long for journalctl to show)"
 	} else {
-		l.Line = containers.Message(journalMessage(m))
+		from := l.Unit + "|" + l.Process
+		if keys[from] == nil {
+			keys[from] = &redact.KeyLines{Backwards: true}
+		}
+		l.Line = containers.Message(keys[from].Line(journalMessage(m)))
 	}
 	return l, true
 }

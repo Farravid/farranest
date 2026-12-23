@@ -112,7 +112,7 @@ func decodeAddrPort(s string) (netip.AddrPort, bool) {
 }
 
 var (
-	reDockerScope = regexp.MustCompile(`docker-([0-9a-f]{64})\.scope`)
+	reDockerScope = regexp.MustCompile(`(?:docker|libpod(?:-payload)?)-([0-9a-f]{64})\.scope`)
 	reDockerPath  = regexp.MustCompile(`/docker/([0-9a-f]{64})`)
 	reUnit        = regexp.MustCompile(`/system\.slice/([^/]+\.service)`)
 )

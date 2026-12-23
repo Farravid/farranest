@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -76,6 +78,25 @@ func (b systemBus) Properties(ctx context.Context, unit string) (map[string]any,
 	return out, nil
 }
 
+// systemdError says what to do about systemd not answering.
+func systemdError(err error) error {
+	name := ""
+	var e dbus.Error
+	var p *dbus.Error
+	if errors.As(err, &e) {
+		name = e.Name
+	} else if errors.As(err, &p) {
+		name = p.Name
+	}
+	switch name = strings.TrimPrefix(name, "org.freedesktop.DBus.Error."); {
+	case name == "ServiceUnknown", name == "NameHasNoOwner", strings.HasPrefix(name, "Spawn."), errors.Is(err, fs.ErrNotExist), errors.Is(err, unix.ECONNREFUSED):
+		return errors.New("systemd does not answer: this machine does not use systemd, or the agent cannot reach its D-Bus socket (/run/dbus/system_bus_socket)")
+	case name == "AccessDenied", name == "AuthFailed", errors.Is(err, fs.ErrPermission):
+		return errors.New("D-Bus does not let the agent read systemd: check the policies in /etc/dbus-1/system.d and that the agent runs from its own systemd unit")
+	}
+	return fmt.Errorf("systemd: %w", err)
+}
+
 func (l *Look) bus() unitBus {
 	l.gate.mu.Lock()
 	defer l.gate.mu.Unlock()
@@ -91,11 +112,11 @@ func (l *Look) units(ctx context.Context, q agentproto.LookUnitsArgs) (*agentpro
 	bus := l.bus()
 	all, err := bus.Units(ctx)
 	if err != nil {
-		return nil, err
+		return nil, systemdError(err)
 	}
 	enabled, err := bus.Enabled(ctx)
 	if err != nil {
-		return nil, err
+		return nil, systemdError(err)
 	}
 	out := &agentproto.LookUnits{Units: []agentproto.LookUnitRow{}}
 	for _, u := range all {
@@ -116,6 +137,7 @@ func (l *Look) units(ctx context.Context, q agentproto.LookUnitsArgs) (*agentpro
 		out.Units = append(out.Units, r)
 	}
 	sort.Slice(out.Units, func(i, j int) bool { return out.Units[i].Name < out.Units[j].Name })
+	out.Truncated = len(out.Units) > maxLookTotal
 	out.Units = out.Units[:min(len(out.Units), maxLookTotal)]
 	return out, nil
 }
@@ -157,7 +179,7 @@ func (l *Look) unit(ctx context.Context, name string) (*agentproto.LookUnit, err
 	bus := l.bus()
 	p, err := bus.Properties(ctx, name)
 	if err != nil {
-		return nil, fmt.Errorf("systemd: %w", err)
+		return nil, systemdError(err)
 	}
 	str := func(k string) string { s, _ := p[k].(string); return s }
 	if str("LoadState") == "not-found" {
@@ -182,15 +204,18 @@ func (l *Look) unit(ctx context.Context, name string) (*agentproto.LookUnit, err
 	for _, rel := range unitRelations {
 		list, _ := p[rel].([]string)
 		for _, n := range list {
-			if len(out.Links) < 300 {
-				out.Links = append(out.Links, agentproto.LookUnitLink{Relation: rel, Name: n, Load: states[n].Load, Active: states[n].Active})
+			if len(out.Links) == 300 {
+				out.Truncated = true
+				break
 			}
+			out.Links = append(out.Links, agentproto.LookUnitLink{Relation: rel, Name: n, Load: states[n].Load, Active: states[n].Active})
 		}
 	}
 	paths, _ := p["DropInPaths"].([]string)
 	if f := str("FragmentPath"); f != "" {
 		paths = append([]string{f}, paths...)
 	}
+	out.Truncated = out.Truncated || len(paths) > 30
 	for _, f := range paths[:min(len(paths), 30)] {
 		out.Files = append(out.Files, l.unitFile(f))
 	}
@@ -221,7 +246,7 @@ func (l *Look) unitFile(p string) agentproto.LookFile {
 		out.Error = "on a network mount"
 		return out
 	}
-	f, err := readMasked(filepath.Dir(real), filepath.Base(real), p, "unit")
+	f, err := readMasked(real, p, "unit")
 	if err != nil {
 		out.Error = err.Error()
 		return out

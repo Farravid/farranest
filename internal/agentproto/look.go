@@ -80,6 +80,7 @@ type LookProcess struct {
 
 type LookDisk struct {
 	Filesystems []LookFilesystem `json:"filesystems"`
+	Truncated   bool             `json:"truncated"`
 }
 
 type LookFilesystem struct {
@@ -119,6 +120,8 @@ type LookUsage struct {
 	Unread  int           `json:"unread"` // folders the agent could not open
 	// Truncated: too many files; the sizes are what was counted until then.
 	Truncated bool `json:"truncated"`
+	// Note: what could not be looked at, and why.
+	Note string `json:"note,omitempty"`
 }
 
 type LookSize struct {
@@ -142,7 +145,8 @@ type LookUnitsArgs struct {
 }
 
 type LookUnits struct {
-	Units []LookUnitRow `json:"units"`
+	Units     []LookUnitRow `json:"units"`
+	Truncated bool          `json:"truncated"`
 }
 
 type LookUnitRow struct {
@@ -168,6 +172,7 @@ type LookUnit struct {
 	Properties map[string]string `json:"properties"`
 	Links      []LookUnitLink    `json:"links"`
 	Files      []LookFile        `json:"files"`
+	Truncated  bool              `json:"truncated"` // more links or files than told
 }
 
 // LookUnitLink is a unit this one depends on, or that depends on it.
@@ -179,7 +184,8 @@ type LookUnitLink struct {
 }
 
 type LookPorts struct {
-	Ports []LookPort `json:"ports"`
+	Ports     []LookPort `json:"ports"`
+	Truncated bool       `json:"truncated"`
 }
 
 type LookPort struct {

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/godbus/dbus/v5"
 	"golang.org/x/sys/unix"
 
 	"github.com/farravid/farranest/internal/agentproto"
@@ -184,7 +185,8 @@ func TestLookUsage(t *testing.T) {
 	// The real /proc: this very process keeps the deleted file.
 	rows, _ := a.look.mountTable()
 	real := &Look{}
-	if !slices.ContainsFunc(real.deleted(context.Background(), rows), func(d agentproto.LookDeleted) bool { return d.PID == os.Getpid() && d.Path == f.Name() }) {
+	gone, _ := real.deleted(context.Background(), rows)
+	if !slices.ContainsFunc(gone, func(d agentproto.LookDeleted) bool { return d.PID == os.Getpid() && d.Path == f.Name() }) {
 		t.Error("the deleted file still open was not found")
 	}
 	for _, p := range []string{dir + "/nas", dir + "/nas/deep", dir + "/link", dir + "/link/ssh", dir + "/missing", dir + "/small/x.bin"} {
@@ -287,5 +289,199 @@ func TestLookUnits(t *testing.T) {
 	}
 	if err := ask(t, a, "look.unit", agentproto.LookUnitArgs{Unit: "nope.service"}, nil); err == nil {
 		t.Error("a unit that does not exist")
+	}
+}
+
+// The agent's unit hides /home, /root and /tmp from it: they must not look empty.
+func TestLookUsageOfWhatTheUnitCloses(t *testing.T) {
+	a := lookAgent()
+	a.look.sys.statfs = func(string, *unix.Statfs_t) error { return nil }
+	machine := "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+	a.look.Proc = procTree(t, map[string]string{"1/mountinfo": machine, "1/root/home/sam/big.bin": strings.Repeat("x", 3<<20), "1/root/tmp/a/b.bin": strings.Repeat("x", 2<<20)}, nil)
+	var out agentproto.LookUsage
+	if err := ask(t, a, "look.usage", agentproto.LookUsageArgs{Path: "/home"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Path != "/home" || out.Bytes < 3<<20 || len(out.Files) != 1 || out.Files[0].Path != "/home/sam/big.bin" || len(out.Folders) != 1 || out.Folders[0].Path != "/home/sam" {
+		t.Errorf("%+v", out)
+	}
+	if err := ask(t, a, "look.usage", agentproto.LookUsageArgs{Path: "/tmp"}, &out); err != nil || len(out.Files) != 1 || out.Files[0].Path != "/tmp/a/b.bin" {
+		t.Errorf("%v %+v", err, out)
+	}
+	// Without a way in, it says so instead of measuring what the unit put there.
+	own := machine + "2 1 0:9 /systemd/inaccessible/dir /home ro - tmpfs tmpfs rw\n3 1 8:1 /var/tmp/systemd-private-x/tmp /tmp rw - ext4 /dev/sda1 rw\n4 1 8:1 /var /var rw - ext4 /dev/sda1 rw\n"
+	a.look.Proc = procTree(t, map[string]string{"1/mountinfo": machine, "self/mountinfo": own}, nil)
+	for _, p := range []string{"/home", "/tmp"} {
+		if err := ask(t, a, "look.usage", agentproto.LookUsageArgs{Path: p}, nil); err == nil || !strings.Contains(err.Error(), "systemd unit") {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	a.look.sys.budget = 5
+	if err := ask(t, a, "look.usage", agentproto.LookUsageArgs{Path: "/"}, &out); err != nil || !strings.Contains(out.Note, "/home, /tmp") {
+		t.Errorf("%v %q", err, out.Note)
+	}
+	if err := ask(t, a, "look.usage", agentproto.LookUsageArgs{Path: "/var"}, nil); err != nil {
+		t.Errorf("a folder mounted on itself: %v", err)
+	}
+}
+
+func TestTwoReadsOfTheDisksAtOnce(t *testing.T) {
+	a := lookAgent()
+	a.look.Proc = procTree(t, map[string]string{"1/mountinfo": "3 1 0:40 / /mnt/nas rw - nfs4 nas.home.arpa:/data rw\n"}, nil)
+	a.look.sys.fstab = "/nonexistent"
+	calls := make(chan int, 10)
+	a.look.sys.statfs = func(p string, st *unix.Statfs_t) error {
+		calls <- 1
+		time.Sleep(300 * time.Millisecond)
+		*st = unix.Statfs_t{Bsize: 4096, Blocks: 100}
+		return nil
+	}
+	states := make(chan string, 2)
+	for range 2 {
+		go func() {
+			d, err := a.look.disk(context.Background())
+			if err != nil {
+				states <- err.Error()
+				return
+			}
+			states <- fmt.Sprint(d.Filesystems[0].State, d.Filesystems[0].TotalBytes)
+		}()
+		time.Sleep(50 * time.Millisecond)
+	}
+	for range 2 {
+		if s := <-states; s != "ok 409600" && s != "ok409600" {
+			t.Errorf("a mount that works: %s", s)
+		}
+	}
+	if len(calls) != 1 {
+		t.Errorf("asked %d times", len(calls))
+	}
+}
+
+func TestLookProcessesThatDoNotAnswer(t *testing.T) {
+	files := map[string]string{}
+	const n = 30
+	for i := range n {
+		files[fmt.Sprintf("%d/stat", 100+i)] = stat(100+i, "stuck", "D", 100, 50)
+	}
+	a := lookAgent()
+	a.look.sys.wait = 20 * time.Millisecond
+	a.look.Proc = procTree(t, files, nil)
+	for i := range n { // reading them never ends
+		p := filepath.Join(a.look.Proc, fmt.Sprint(100+i), "cmdline")
+		if err := unix.Mkfifo(p, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if fd, err := unix.Open(p, unix.O_WRONLY|unix.O_NONBLOCK, 0); err == nil {
+				unix.Close(fd)
+			}
+		}()
+	}
+	start := time.Now()
+	var out agentproto.LookProcesses
+	if err := ask(t, a, "look.processes", nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Blocked) != 25 || len(out.ByMemory) != 25 || time.Since(start) > 10*time.Second {
+		t.Errorf("%d blocked, %d by memory in %v", len(out.Blocked), len(out.ByMemory), time.Since(start))
+	}
+}
+
+// A container with a dead mount of its own: what it keeps open cannot be measured.
+func TestDeletedFilesOnADeadMount(t *testing.T) {
+	links := map[string]string{}
+	for pid := 40; pid < 50; pid++ {
+		for fd := range 5 {
+			links[fmt.Sprintf("%d/fd/%d", pid, fd)] = "/data/x.log (deleted)"
+		}
+	}
+	a := lookAgent()
+	dir := realTemp(t)
+	a.look.Proc = procTree(t, map[string]string{"1/mountinfo": "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"}, links)
+	a.look.sys.wait = 20 * time.Millisecond
+	a.look.sys.statfs = func(string, *unix.Statfs_t) error { return nil }
+	dead := make(chan struct{})
+	defer close(dead)
+	calls := make(chan string, 100)
+	a.look.sys.stat = func(p string) (os.FileInfo, error) { calls <- p; <-dead; return nil, os.ErrNotExist }
+	start := time.Now()
+	var out agentproto.LookUsage
+	if err := ask(t, a, "look.usage", agentproto.LookUsageArgs{Path: dir}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || time.Since(start) > 8*time.Second || !strings.Contains(out.Note, "deleted") {
+		t.Errorf("%d calls in %v: %q", len(calls), time.Since(start), out.Note)
+	}
+}
+
+func TestPodmanScopes(t *testing.T) {
+	id := strings.Repeat("ab", 32)
+	for _, s := range []string{"docker-", "libpod-", "libpod-payload-"} {
+		if c, _ := ownerOf("0::/machine.slice/" + s + id + ".scope"); c != id {
+			t.Errorf("%s: %q", s, c)
+		}
+		if c, _ := ownerOf("0::/machine.slice/" + s + id + ".scope/container"); c != id {
+			t.Errorf("%s/container: %q", s, c)
+		}
+	}
+}
+
+func TestCutListsSaySo(t *testing.T) {
+	a := lookAgent()
+	var mounts, socks strings.Builder
+	socks.WriteString("head\n")
+	bus := fakeBus{props: map[string]map[string]any{"app.service": {"LoadState": "loaded"}, "few.service": {"LoadState": "loaded", "After": []string{"a.service"}}, "files.service": {"LoadState": "loaded", "DropInPaths": make([]string, 40)}}}
+	var after []string
+	for i := range maxLookTotal + 1 {
+		fmt.Fprintf(&mounts, "1 0 0:%d / /mnt/%d rw - ext4 /dev/x%d rw\n", i, i, i)
+		fmt.Fprintf(&socks, " 0: 0100007F:%04X 00000000:0000 0A 0:0 00:0 0 0 0 %d 1\n", i+1, i+1)
+		bus.units = append(bus.units, unitStatus{Name: fmt.Sprintf("u%d.service", i), Load: "loaded", Active: "active"})
+		after = append(after, fmt.Sprintf("u%d.service", i))
+	}
+	bus.props["app.service"]["After"] = after
+	a.look.Proc = procTree(t, map[string]string{"1/mountinfo": mounts.String(), "net/tcp": socks.String()}, nil)
+	a.look.sys.statfs = func(string, *unix.Statfs_t) error { return nil }
+	a.look.sys.fstab = "/nonexistent"
+	a.look.sys.bus = bus
+	for _, c := range []struct {
+		name string
+		args any
+		want bool
+	}{{"look.disk", nil, true}, {"look.ports", nil, true}, {"look.units", agentproto.LookUnitsArgs{}, true}, {"look.units", agentproto.LookUnitsArgs{State: "failed"}, false},
+		{"look.unit", agentproto.LookUnitArgs{Unit: "app.service"}, true}, {"look.unit", agentproto.LookUnitArgs{Unit: "files.service"}, true}, {"look.unit", agentproto.LookUnitArgs{Unit: "few.service"}, false}} {
+		var out struct{ Truncated bool }
+		if err := ask(t, a, c.name, c.args, &out); err != nil || out.Truncated != c.want {
+			t.Errorf("%s %v: truncated %v %v", c.name, c.args, out.Truncated, err)
+		}
+	}
+}
+
+type brokenBus struct {
+	fakeBus
+	err error
+}
+
+func (b brokenBus) Units(context.Context) ([]unitStatus, error) { return nil, b.err }
+func (b brokenBus) Properties(context.Context, string) (map[string]any, error) {
+	return nil, b.err
+}
+
+func TestSystemdErrorsSayWhatToDo(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{&os.PathError{Op: "dial", Path: "/run/dbus/system_bus_socket", Err: syscall.ENOENT}, "does not use systemd"},
+		{dbus.Error{Name: "org.freedesktop.DBus.Error.ServiceUnknown"}, "does not use systemd"},
+		{dbus.Error{Name: "org.freedesktop.DBus.Error.AccessDenied", Body: []any{"no"}}, "does not let the agent"},
+	} {
+		a := lookAgent()
+		a.look.sys.bus = brokenBus{err: c.err}
+		for name, args := range map[string]any{"look.units": agentproto.LookUnitsArgs{}, "look.unit": agentproto.LookUnitArgs{Unit: "a.service"}} {
+			if err := ask(t, a, name, args, nil); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
 	}
 }

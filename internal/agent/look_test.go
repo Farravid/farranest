@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -404,5 +405,65 @@ func TestLookFilesByTheHubsWord(t *testing.T) {
 	q.Path = dir + "/other/other.yml"
 	if err := ask(t, a, "look.file", q, nil); err == nil {
 		t.Error("read outside compose.roots")
+	}
+}
+
+type failingJournal struct {
+	io.Reader
+	why string
+}
+
+func (j failingJournal) Close() error { return errors.New(j.why) }
+
+func TestJournalErrorsSayWhatToDo(t *testing.T) {
+	a := lookAgent()
+	line := `{"__REALTIME_TIMESTAMP":"1000000","MESSAGE":"mine"}` + "\n"
+	a.look.Journal = func(context.Context, []string) (io.ReadCloser, error) {
+		return nil, &exec.Error{Name: "journalctl", Err: exec.ErrNotFound}
+	}
+	if err := ask(t, a, "look.logs", agentproto.LookLogsArgs{Source: "system"}, nil); err == nil || !strings.Contains(err.Error(), "has no journalctl") {
+		t.Error(err)
+	}
+	const hint = "Hint: You are currently not seeing messages from other users and the system."
+	for why, want := range map[string]string{
+		hint: "systemd-journal group", "No journal files were opened due to insufficient permissions.": "systemd-journal group",
+		"No journal files were found.": "keeps no journal",
+		"Specifying boot ID or boot offset has no effect, no persistent journal was found.": "Storage=persistent",
+		"Data from the specified boot (-1) is not available: No such boot ID in journal":    "Storage=persistent",
+		"No journal boot entry found from the specified boot offset (-1).":                  "Storage=persistent",
+	} {
+		a.look.Journal = func(context.Context, []string) (io.ReadCloser, error) {
+			return failingJournal{strings.NewReader(""), why}, nil
+		}
+		if err := ask(t, a, "look.logs", agentproto.LookLogsArgs{Source: "system", Boot: "previous"}, nil); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", why, err)
+		}
+	}
+	a.look.Journal = func(context.Context, []string) (io.ReadCloser, error) {
+		return failingJournal{strings.NewReader(line), hint}, nil
+	}
+	var out agentproto.LookLogs
+	if err := ask(t, a, "look.logs", agentproto.LookLogsArgs{Source: "system"}, &out); err != nil || len(out.Lines) != 1 || !strings.Contains(out.Note, "systemd-journal group") {
+		t.Errorf("%+v %v", out, err)
+	}
+}
+
+// Newest first, as journalctl gives them: the end of the key comes before its start.
+func TestAKeyOverSeveralJournalLines(t *testing.T) {
+	a := lookAgent()
+	body := strings.Repeat("QUJDREVG", 8)
+	entry := func(process, s string) string {
+		return `{"__REALTIME_TIMESTAMP":"1000000","SYSLOG_IDENTIFIER":"` + process + `","MESSAGE":"` + s + `"}`
+	}
+	begin, end := "-----BEGIN RSA PRIVATE "+"KEY-----", "-----END RSA PRIVATE "+"KEY-----"
+	a.look.Journal, _ = fakeJournal(entry("app", "after"), entry("app", end), entry("other", "hello"), entry("app", body), entry("app", body), entry("app", begin), entry("app", "before"))
+	var out agentproto.LookLogs
+	for _, text := range []string{"", "qujd"} {
+		if err := ask(t, a, "look.logs", agentproto.LookLogsArgs{Source: "system", Text: text}, &out); err != nil {
+			t.Fatal(err)
+		}
+		if s := fmt.Sprint(out.Lines); strings.Contains(s, body) || text == "" && (!strings.Contains(s, "hello") || !strings.Contains(s, "before") || !strings.Contains(s, "after")) {
+			t.Errorf("%q: %s", text, s)
+		}
 	}
 }

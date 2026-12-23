@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"sort"
@@ -19,11 +20,12 @@ import (
 // uses it on its machine and the hub on its own, so both hide the same.
 
 const (
-	searchTail    = 50_000 // lines looked through when Docker can't filter
-	searchBytes   = 32 << 20
+	searchTail    = 50_000  // lines looked through when Docker can't filter
 	maxAnswer     = 1 << 20 // bytes of lines returned
 	maxLookEvents = 200
 )
+
+var searchBytes int64 = 32 << 20 // read of one log at a time
 
 // Search returns the newest log lines that match.
 func Search(ctx context.Context, c *dockerapi.Client, a agentproto.LookLogsArgs) (agentproto.LookLogs, error) {
@@ -31,7 +33,6 @@ func Search(ctx context.Context, c *dockerapi.Client, a agentproto.LookLogsArgs)
 	if a.Priority != "" || a.Boot != "" {
 		return out, errors.New("a container's log has no priority nor boot: use the text and the times")
 	}
-	n := a.Lines
 	var since, until time.Time
 	if a.Since > 0 {
 		since = time.UnixMilli(a.Since)
@@ -39,15 +40,67 @@ func Search(ctx context.Context, c *dockerapi.Client, a agentproto.LookLogsArgs)
 	if a.Until > 0 {
 		until = time.UnixMilli(a.Until)
 	}
-	tail := n + 1 // one more tells whether there are older ones
+	tail := a.Lines + 1 // one more tells whether there are older ones
 	if a.Text != "" || a.Until > 0 {
 		tail = searchTail
 	}
-	text, seen := strings.ToLower(a.Text), 0
-	var ring []agentproto.LookLine
-	at, dropped := 0, false
-	cut, err := c.Search(ctx, a.Container, since, until, tail, searchBytes, func(t time.Time, stream, line string) {
-		seen++
+	read := func(tail int) *logRead { return readLog(ctx, c, a, since, until, tail) }
+	r := read(tail)
+	// Docker gives the oldest first, so what a cut loses is the newest, which is
+	// what tells most. How many lines fit is known now: ask for fewer.
+	kept := false
+	for next, tries := r, 0; next.cut && next.seen > 1 && tries < 4; tries++ {
+		if next = read(next.seen / 2); next.err != nil {
+			break
+		}
+		if !next.cut && next.seen > 0 {
+			r, kept = next, true
+		}
+	}
+	if r.err != nil && len(r.ring) == 0 {
+		return out, r.err
+	}
+	lines, dropped := append(r.ring[r.at:len(r.ring):len(r.ring)], r.ring[:r.at]...), r.dropped
+	size := 0
+	for i := len(lines) - 1; i >= 0; i-- {
+		if size += len(lines[i].Line); size > maxAnswer {
+			lines, dropped = lines[i+1:], true
+			break
+		}
+	}
+	out.Lines = append(out.Lines, lines...)
+	out.Truncated = dropped || kept || r.cut || r.err != nil
+	switch {
+	case kept:
+		out.Note = fmt.Sprintf("The log is too large to look through whole: only its last %d lines were looked at", r.seen)
+	case r.cut:
+		out.Note = "The log is too large to look through whole, and its newest lines are missing here: ask for a later start"
+	case r.err != nil:
+		out.Note = "Docker stopped answering before the end of the log"
+	case tail == searchTail && (r.seen >= searchTail || a.Until > 0):
+		out.Note = fmt.Sprintf("Looked through the last %d lines of the log", searchTail)
+		out.Truncated = out.Truncated || r.seen >= searchTail
+	}
+	return out, nil
+}
+
+// logRead is the newest matching lines of one read, as a ring that starts at at.
+type logRead struct {
+	ring         []agentproto.LookLine
+	at, seen     int
+	dropped, cut bool
+	err          error
+}
+
+func readLog(ctx context.Context, c *dockerapi.Client, a agentproto.LookLogsArgs, since, until time.Time, tail int) *logRead {
+	r, text, keys := &logRead{}, strings.ToLower(a.Text), map[string]*redact.KeyLines{}
+	r.cut, r.err = c.Search(ctx, a.Container, since, until, tail, searchBytes, func(t time.Time, stream, line string) {
+		r.seen++
+		// Every line, also those left out: one of them can be where a key starts.
+		if keys[stream] == nil {
+			keys[stream] = &redact.KeyLines{}
+		}
+		line = keys[stream].Line(line)
 		ms := t.UnixMilli()
 		if ms < a.Since || a.Until > 0 && ms > a.Until {
 			return
@@ -58,35 +111,13 @@ func Search(ctx context.Context, c *dockerapi.Client, a agentproto.LookLogsArgs)
 			return
 		}
 		l := agentproto.LookLine{T: ms, Stream: stream, Line: line}
-		if len(ring) < n {
-			ring = append(ring, l)
+		if len(r.ring) < a.Lines {
+			r.ring = append(r.ring, l)
 			return
 		}
-		ring[at], at, dropped = l, (at+1)%n, true
+		r.ring[r.at], r.at, r.dropped = l, (r.at+1)%a.Lines, true
 	})
-	if err != nil && len(ring) == 0 {
-		return out, err
-	}
-	lines := append(ring[at:len(ring):len(ring)], ring[:at]...)
-	size := 0
-	for i := len(lines) - 1; i >= 0; i-- {
-		if size += len(lines[i].Line); size > maxAnswer {
-			lines, dropped = lines[i+1:], true
-			break
-		}
-	}
-	out.Lines = append(out.Lines, lines...)
-	out.Truncated = dropped || cut || err != nil
-	switch {
-	case cut:
-		out.Note = "The log is too large to look through whole: narrow the times"
-	case err != nil:
-		out.Note = "Docker stopped answering before the end of the log"
-	case tail == searchTail && (seen >= searchTail || a.Until > 0):
-		out.Note = fmt.Sprintf("Looked through the last %d lines of the log", searchTail)
-		out.Truncated = out.Truncated || seen >= searchTail
-	}
-	return out, nil
+	return r
 }
 
 // Message hides the secrets of a log message and shortens it. It shortens
@@ -214,7 +245,9 @@ func Detail(ctx context.Context, c *dockerapi.Client, ref string) (*agentproto.L
 	})
 	var refused *dockerapi.StatusError
 	switch {
-	case errors.As(err, &refused):
+	case errors.As(err, &refused) && refused.Code != http.StatusForbidden:
+		out.Note = fmt.Sprintf("Could not read Docker's events: it answered %d", refused.Code)
+	case refused != nil:
 		out.Note = "The Docker socket proxy does not let Farranest read events: it needs EVENTS=1"
 	case err != nil:
 		out.Note = "Could not read Docker's events"
@@ -231,14 +264,14 @@ func realTime(s string) string {
 }
 
 // Declared is what a container says about the files of its app: its compose
-// files (and .env files) and the folders and files it mounts from the machine.
-func Declared(ctx context.Context, c *dockerapi.Client, ref string) (compose, mounts []string, err error) {
+// project's folder and files (and .env files), and what it mounts from the machine.
+func Declared(ctx context.Context, c *dockerapi.Client, ref string) (dir string, compose, mounts []string, err error) {
 	in, err := inspect(ctx, c, ref)
 	if err != nil {
-		return nil, nil, err
+		return "", nil, nil, err
 	}
 	const label = "com.docker.compose.project."
-	dir := in.Config.Labels[label+"working_dir"]
+	dir = in.Config.Labels[label+"working_dir"]
 	for _, l := range []string{"config_files", "environment_file"} {
 		for _, p := range strings.Split(in.Config.Labels[label+l], ",") {
 			if p = strings.TrimSpace(p); p == "" {
@@ -258,5 +291,5 @@ func Declared(ctx context.Context, c *dockerapi.Client, ref string) (compose, mo
 			mounts = append(mounts, filepath.Clean(m.Source))
 		}
 	}
-	return compose, mounts, nil
+	return dir, compose, mounts, nil
 }

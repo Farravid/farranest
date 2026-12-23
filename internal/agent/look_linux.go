@@ -32,6 +32,15 @@ type lookSystem struct {
 	bus    unitBus
 	dirs   []string // of unit files; default unitDirs
 	budget int      // files counted by usage; default maxUsageFiles
+	stat   func(path string) (os.FileInfo, error)
+	asked  map[string]*statfsCall // by mount, while they run
+}
+
+type statfsCall struct {
+	done  chan struct{}
+	since time.Time
+	st    unix.Statfs_t
+	err   error
 }
 
 // --- processes ---
@@ -114,6 +123,7 @@ func (l *Look) processes(ctx context.Context) (*agentproto.LookProcesses, error)
 	}
 	out := &agentproto.LookProcesses{Total: len(all), Cores: runtime.NumCPU(), MemBytes: mem, ByCPU: []agentproto.LookProcess{}, ByMemory: []agentproto.LookProcess{}, Blocked: []agentproto.LookProcess{}}
 	full := map[int]agentproto.LookProcess{}
+	slow := 0
 	describe := func(r row) agentproto.LookProcess {
 		if p, ok := full[r.pid]; ok {
 			return p
@@ -128,11 +138,20 @@ func (l *Look) processes(ctx context.Context) (*agentproto.LookProcesses, error)
 		}
 		cg, _ := os.ReadFile(filepath.Join(dir, "cgroup"))
 		p.Container, p.Unit = ownerOf(string(cg))
-		// The command line of a process stuck on a mount can block too.
-		p.Command, _ = bounded(ctx, &l.gate, "cmdline:"+strconv.Itoa(r.pid), 1, l.answerIn(), func(context.Context) (string, error) {
+		full[r.pid] = p
+		// The command line of a process stuck on a mount can block too, and
+		// there can be hundreds: after two, the rest go without.
+		if slow == 2 {
+			return p
+		}
+		var err error
+		p.Command, err = bounded(ctx, &l.gate, "cmdline:"+strconv.Itoa(r.pid), 1, l.answerIn(), func(context.Context) (string, error) {
 			b, err := os.ReadFile(filepath.Join(dir, "cmdline"))
 			return commandLine(b), err
 		})
+		if errors.Is(err, errLookSlow) {
+			slow++
+		}
 		full[r.pid] = p
 		return p
 	}
@@ -149,9 +168,10 @@ func (l *Look) processes(ctx context.Context) (*agentproto.LookProcesses, error)
 		}
 		return list
 	}
+	// First: with a dead mount it is what tells most, and the rest can be late.
+	out.Blocked = top(func(a, b row) bool { return a.pid < b.pid }, func(r row) bool { return r.state == "D" })
 	out.ByCPU = top(func(a, b row) bool { return a.cpu > b.cpu }, func(r row) bool { return r.cpu > 0 })
 	out.ByMemory = top(func(a, b row) bool { return a.rss > b.rss }, func(r row) bool { return r.rss > 0 })
-	out.Blocked = top(func(a, b row) bool { return a.pid < b.pid }, func(r row) bool { return r.state == "D" })
 	return out, nil
 }
 
@@ -204,6 +224,7 @@ func memTotal(root string) uint64 {
 
 type mountRow struct {
 	mount, device, fstype string
+	dev, root             string // the filesystem, and the folder of it that is mounted
 	readOnly              bool
 }
 
@@ -229,11 +250,17 @@ func unescapeMount(s string) string {
 // mountTable reads the machine's mounts, not the agent's: its unit hides some
 // from it. The last mount on a path is the one seen there.
 func (l *Look) mountTable() ([]mountRow, error) {
-	b, err := os.ReadFile(filepath.Join(l.proc(), "1", "mountinfo"))
+	rows, err := l.mountsOf("1")
 	if err != nil {
-		if b, err = os.ReadFile(filepath.Join(l.proc(), "self", "mountinfo")); err != nil {
-			return nil, err
-		}
+		return l.mountsOf("self")
+	}
+	return rows, nil
+}
+
+func (l *Look) mountsOf(pid string) ([]mountRow, error) {
+	b, err := os.ReadFile(filepath.Join(l.proc(), pid, "mountinfo"))
+	if err != nil {
+		return nil, err
 	}
 	at := map[string]int{}
 	var out []mountRow
@@ -243,7 +270,7 @@ func (l *Look) mountTable() ([]mountRow, error) {
 		if !ok || len(lf) < 6 || len(rf) < 2 {
 			continue
 		}
-		m := mountRow{mount: unescapeMount(lf[4]), device: redact.Text(unescapeMount(rf[1])), fstype: rf[0],
+		m := mountRow{mount: unescapeMount(lf[4]), device: redact.Text(unescapeMount(rf[1])), fstype: rf[0], dev: lf[2], root: unescapeMount(lf[3]),
 			readOnly: slices.Contains(strings.Split(lf[5], ","), "ro") || len(rf) > 2 && slices.Contains(strings.Split(rf[2], ","), "ro")}
 		if i, ok := at[m.mount]; ok {
 			out[i] = m
@@ -253,6 +280,23 @@ func (l *Look) mountTable() ([]mountRow, error) {
 		out = append(out, m)
 	}
 	return out, nil
+}
+
+// rowOf returns the mount that holds path.
+func rowOf(rows []mountRow, path string) (on mountRow) {
+	for _, m := range rows {
+		if under(path, m.mount) && len(m.mount) >= len(on.mount) {
+			on = m
+		}
+	}
+	return
+}
+
+// place is where path really is: two tables that agree on it show the same folder.
+func place(rows []mountRow, path string) string {
+	m := rowOf(rows, path)
+	rel, _ := filepath.Rel(m.mount, path)
+	return m.dev + ":" + filepath.Join(m.root, rel)
 }
 
 // networkMounts are the paths where a read may never return. An automount
@@ -282,6 +326,14 @@ func (l *Look) disk(ctx context.Context) (*agentproto.LookDisk, error) {
 	}
 	mounted, seen := map[string]bool{}, map[string]bool{}
 	var list []agentproto.LookFilesystem
+	truncated := false
+	add := func(x agentproto.LookFilesystem) {
+		if len(list) == maxLookTotal {
+			truncated = true
+			return
+		}
+		list = append(list, x)
+	}
 	for _, m := range rows {
 		mounted[m.mount] = true
 		if pseudoFS[m.fstype] || m.fstype == "overlay" && m.mount != "/" || strings.HasPrefix(m.mount, "/run/credentials/") || strings.HasPrefix(m.mount, "/var/lib/docker/") {
@@ -294,9 +346,7 @@ func (l *Look) disk(ctx context.Context) (*agentproto.LookDisk, error) {
 			}
 			seen[key] = true
 		}
-		if len(list) < maxLookTotal {
-			list = append(list, agentproto.LookFilesystem{Mount: m.mount, Device: m.device, Type: m.fstype, State: "ok", ReadOnly: m.readOnly, Network: networkFS(m.fstype)})
-		}
+		add(agentproto.LookFilesystem{Mount: m.mount, Device: m.device, Type: m.fstype, State: "ok", ReadOnly: m.readOnly, Network: networkFS(m.fstype)})
 	}
 	done := make(chan struct{}, len(list))
 	slots := make(chan struct{}, 32)
@@ -311,12 +361,12 @@ func (l *Look) disk(ctx context.Context) (*agentproto.LookDisk, error) {
 		<-done // measure always returns: each has its own deadline
 	}
 	for _, m := range l.fstab() {
-		if !mounted[m.mount] && len(list) < maxLookTotal {
-			list = append(list, agentproto.LookFilesystem{Mount: m.mount, Device: m.device, Type: m.fstype, State: "unmounted", Network: networkFS(m.fstype), Error: "it is in /etc/fstab but not mounted"})
+		if !mounted[m.mount] {
+			add(agentproto.LookFilesystem{Mount: m.mount, Device: m.device, Type: m.fstype, State: "unmounted", Network: networkFS(m.fstype), Error: "it is in /etc/fstab but not mounted"})
 		}
 	}
 	sort.SliceStable(list, func(i, j int) bool { return list[i].Mount < list[j].Mount })
-	return &agentproto.LookDisk{Filesystems: append([]agentproto.LookFilesystem{}, list...)}, nil
+	return &agentproto.LookDisk{Filesystems: append([]agentproto.LookFilesystem{}, list...), Truncated: truncated}, nil
 }
 
 func (l *Look) measure(ctx context.Context, x *agentproto.LookFilesystem) {
@@ -334,19 +384,25 @@ func (l *Look) measure(ctx context.Context, x *agentproto.LookFilesystem) {
 			return unix.Statfs(p, st)
 		}
 	}
-	mount := x.Mount // a stuck call outlives x
-	st, err := bounded(ctx, &l.gate, "statfs:"+mount, 1, l.answerIn(), func(context.Context) (unix.Statfs_t, error) {
-		var st unix.Statfs_t
-		return st, statfs(mount, &st)
-	})
-	switch {
-	case errors.Is(err, errLookSlow), errors.Is(err, errLookBusy), errors.Is(err, context.Canceled):
-		x.State, x.Error = "timeout", "it does not answer"
-		return
-	case err != nil:
-		x.State, x.Error = "error", err.Error()
+	call := l.ask(x.Mount, statfs)
+	select {
+	case <-call.done:
+	default:
+		select {
+		case <-call.done:
+		case <-time.After(l.answerIn() - time.Since(call.since)):
+			x.State, x.Error = "timeout", "it does not answer"
+			return
+		case <-ctx.Done():
+			x.State, x.Error = "timeout", "it did not answer before the time ran out"
+			return
+		}
+	}
+	if call.err != nil {
+		x.State, x.Error = "error", call.err.Error()
 		return
 	}
+	st := call.st
 	bs := uint64(st.Frsize)
 	if bs == 0 {
 		bs = uint64(st.Bsize)
@@ -355,6 +411,29 @@ func (l *Look) measure(ctx context.Context, x *agentproto.LookFilesystem) {
 	if st.Files > 0 && st.Files >= st.Ffree {
 		x.Inodes, x.InodesUsed = st.Files, st.Files-st.Ffree
 	}
+}
+
+// ask starts a statfs, or joins the one that already runs on that mount: a dead
+// one never ends, and must not take one more goroutine each time.
+func (l *Look) ask(mount string, statfs func(string, *unix.Statfs_t) error) *statfsCall {
+	l.gate.mu.Lock()
+	defer l.gate.mu.Unlock()
+	if c := l.sys.asked[mount]; c != nil {
+		return c
+	}
+	if l.sys.asked == nil {
+		l.sys.asked = map[string]*statfsCall{}
+	}
+	c := &statfsCall{done: make(chan struct{}), since: time.Now()}
+	l.sys.asked[mount] = c
+	go func() {
+		c.err = statfs(mount, &c.st)
+		l.gate.mu.Lock()
+		delete(l.sys.asked, mount)
+		l.gate.mu.Unlock()
+		close(c.done)
+	}()
+	return c
 }
 
 // fstab lists what should be mounted at boot.
@@ -400,12 +479,9 @@ func (l *Look) usage(ctx context.Context, path string) (*agentproto.LookUsage, e
 	if err != nil {
 		return nil, err
 	}
-	nested, on := map[string]bool{}, mountRow{}
+	nested, on := map[string]bool{}, rowOf(rows, path)
 	for _, m := range rows {
 		nested[m.mount] = true
-		if under(path, m.mount) && len(m.mount) >= len(on.mount) {
-			on = m
-		}
 	}
 	if on.fstype == "autofs" || networkFS(on.fstype) {
 		return nil, fmt.Errorf("%s is on a network mount: its files are not counted from here", path)
@@ -413,16 +489,27 @@ func (l *Look) usage(ctx context.Context, path string) (*agentproto.LookUsage, e
 	if pseudoFS[on.fstype] {
 		return nil, fmt.Errorf("%s holds no files on a disk", path)
 	}
-	// Component by component, so that no link leads to a mount not looked at.
-	for p := path; p != "/"; p = filepath.Dir(p) {
-		st, err := os.Lstat(p)
+	root, hidden, err := l.machineRoot(rows, path, nested)
+	if err != nil {
+		return nil, err
+	}
+	// From the top, so that no link leads to a mount not looked at.
+	p := "/"
+	for part := range strings.SplitSeq(path, "/") {
+		p = filepath.Join(p, part)
+		h, err := openReal(root, p)
+		if err != nil {
+			return nil, fmt.Errorf("%s cannot be opened", path)
+		}
+		st, err := h.Stat()
+		h.Close()
 		switch {
 		case err != nil:
 			return nil, fmt.Errorf("%s cannot be opened", path)
 		case st.Mode()&fs.ModeSymlink != 0:
 			return nil, fmt.Errorf("%s is a link: ask for the folder it leads to", p)
-		case p == path && !st.IsDir():
-			return nil, fmt.Errorf("%s is not a folder", path)
+		case !st.IsDir():
+			return nil, fmt.Errorf("%s is not a folder", p)
 		}
 	}
 	// Idle priority for disk and processor. Both belong to the thread, which
@@ -470,26 +557,21 @@ func (l *Look) usage(ctx context.Context, path string) (*agentproto.LookUsage, e
 	seen := 0
 	// Breadth first: when it is cut, every folder has had its share.
 	queue := []string{path}
-walk:
-	for len(queue) > 0 {
+	for len(queue) > 0 && !out.Truncated {
 		dir := queue[0]
 		queue = queue[1:]
-		ents, err := os.ReadDir(dir)
-		if err != nil {
-			out.Unread++
-		}
-		for _, e := range ents {
+		err := eachEntry(root, dir, func(e fs.DirEntry) bool {
 			if seen++; seen > budget || seen%256 == 0 && (time.Now().After(deadline) || ctx.Err() != nil) {
 				out.Truncated = true
-				break walk
+				return false
 			}
 			p := filepath.Join(dir, e.Name())
 			if nested[p] { // before lstat, which would wait on a dead mount
-				continue
+				return true
 			}
 			st, err := e.Info()
 			if err != nil {
-				continue
+				return true
 			}
 			n := count(p, st)
 			if e.IsDir() {
@@ -499,6 +581,10 @@ walk:
 					files = biggest(files)
 				}
 			}
+			return true
+		})
+		if err != nil {
+			out.Unread++
 		}
 	}
 	out.Files = biggest(files)
@@ -510,8 +596,42 @@ walk:
 	fsys := agentproto.LookFilesystem{Mount: on.mount, Type: on.fstype}
 	l.measure(ctx, &fsys)
 	out.UsedBytes = fsys.UsedBytes
-	out.Deleted = l.deleted(ctx, rows)
+	var notes []string
+	if len(hidden) > 0 {
+		notes = append(notes, "The agent's systemd unit hides these from it, so they are not counted: "+strings.Join(hidden, ", "))
+	}
+	var stuck bool
+	if out.Deleted, stuck = l.deleted(ctx, rows); stuck {
+		notes = append(notes, "Some deleted files still open could not be measured: they are on a mount that does not answer")
+	}
+	out.Note = strings.Join(notes, ". ")
 	return out, nil
+}
+
+// machineRoot says where to walk the machine's files from. The agent's own unit
+// closes /home and /root to it and gives it another /tmp, so it goes through
+// process 1, which sees them all. When it cannot, it refuses what is hidden
+// instead of measuring what the unit put there, and tells what else is.
+func (l *Look) machineRoot(rows []mountRow, path string, nested map[string]bool) (root string, hidden []string, err error) {
+	root = filepath.Join(l.proc(), "1", "root")
+	if st, err := os.Stat(root); err == nil && st.IsDir() {
+		return root, nil, nil
+	}
+	own, err := l.mountsOf("self")
+	if err != nil {
+		return "/", nil, nil
+	}
+	if place(own, path) != place(rows, path) {
+		return "", nil, fmt.Errorf("the agent's systemd unit hides %s from it, and it cannot go through process 1: it needs CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH, as in the unit Farranest installs", path)
+	}
+	for _, m := range own {
+		if !nested[m.mount] && under(m.mount, path) && place(own, m.mount) != place(rows, m.mount) {
+			nested[m.mount] = true
+			hidden = append(hidden, m.mount)
+		}
+	}
+	sort.Strings(hidden)
+	return "/", hidden[:min(len(hidden), 20)], nil
 }
 
 func biggest(in []agentproto.LookSize) []agentproto.LookSize {
@@ -525,7 +645,13 @@ func biggest(in []agentproto.LookSize) []agentproto.LookSize {
 }
 
 // deleted finds the large files a process keeps open after they were deleted.
-func (l *Look) deleted(ctx context.Context, rows []mountRow) []agentproto.LookDeleted {
+// stuck: some could not be measured, because they are on a dead mount.
+func (l *Look) deleted(ctx context.Context, rows []mountRow) (out []agentproto.LookDeleted, stuck bool) {
+	stat := l.sys.stat
+	if stat == nil {
+		stat = os.Stat
+	}
+	slow := 0
 	root := l.proc()
 	var network []string
 	for _, m := range rows {
@@ -535,9 +661,8 @@ func (l *Look) deleted(ctx context.Context, rows []mountRow) []agentproto.LookDe
 	}
 	type inode struct{ dev, ino uint64 }
 	seen := map[inode]bool{}
-	out := []agentproto.LookDeleted{}
 	for _, pid := range pids(root) {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || slow == 2 {
 			break
 		}
 		dir := filepath.Join(root, strconv.Itoa(pid))
@@ -553,7 +678,15 @@ func (l *Look) deleted(ctx context.Context, rows []mountRow) []agentproto.LookDe
 				slices.ContainsFunc(network, func(m string) bool { return under(p, m) }) {
 				continue
 			}
-			st, err := os.Stat(link)
+			// A container can have a dead mount that the machine does not.
+			st, err := bounded(ctx, &l.gate, "deleted:"+strconv.Itoa(pid), 1, l.answerIn(), func(context.Context) (os.FileInfo, error) { return stat(link) })
+			if errors.Is(err, errLookSlow) || errors.Is(err, errLookBusy) {
+				stuck = true
+				if errors.Is(err, errLookSlow) {
+					slow++
+				}
+				break // the rest of this process, most likely, too
+			}
 			if err != nil {
 				continue
 			}
@@ -569,7 +702,7 @@ func (l *Look) deleted(ctx context.Context, rows []mountRow) []agentproto.LookDe
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Bytes > out[j].Bytes })
-	return out[:min(len(out), topSizes)]
+	return append([]agentproto.LookDeleted{}, out[:min(len(out), topSizes)]...), stuck
 }
 
 // --- ports ---
@@ -653,6 +786,7 @@ func (l *Look) ports(ctx context.Context) (*agentproto.LookPorts, error) {
 		}
 		return a.PID < b.PID
 	})
+	out.Truncated = len(out.Ports) > maxLookTotal
 	out.Ports = out.Ports[:min(len(out.Ports), maxLookTotal)]
 	return out, nil
 }
