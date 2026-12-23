@@ -1,8 +1,8 @@
-import { Activity, AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronDown, LayoutGrid, MessageSquare, MoreHorizontal, Pencil, Plus, Radar, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Activity, AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronDown, EyeOff, LayoutGrid, MessageSquare, MoreHorizontal, Pencil, Plus, Radar, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { ApiError, api } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
-import type { Monitor, Service } from '../api/types'
+import type { IgnoredItem, Monitor, Service } from '../api/types'
 import { useChatStatus } from '../components/Chat'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, LiveDot, LoginMark, Menu, PageHeader, Skeleton, Switch } from '../components/ui'
@@ -368,6 +368,7 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
         </div>
       )}
       <ArchivedServices onError={fail} />
+      <IgnoredItems onError={fail} />
     </Sec>
   )
 }
@@ -430,6 +431,60 @@ function ArchivedServices({ onError }: { onError: (e: unknown) => void }) {
   )
 }
 
+/** What Farranest would add on its own and does not, because someone removed it. */
+function IgnoredItems({ onError }: { onError: (e: unknown) => void }) {
+  const { t } = useI18n()
+  const { isAdmin } = useSession()
+  const { toast } = useFeedback()
+  const { data } = useQuery<IgnoredItem[]>('/ignored')
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState('')
+  const list = data ?? []
+  if (list.length === 0) return null
+  const stop = async (it: IgnoredItem) => {
+    setBusy(it.kind + it.ref)
+    try {
+      await api.post('/ignored/stop', { kind: it.kind, ref: it.ref })
+      invalidate('/ignored')
+      toast({ text: t('ignored.stopped', { name: it.name }), undo: { action: 'ignored.stop', target: it.name } })
+    } catch (e) {
+      onError(e)
+    } finally {
+      setBusy('')
+    }
+  }
+  return (
+    <section className="archived" aria-labelledby="ignored-title">
+      <button className="btn btn--ghost btn--sm archived__toggle" aria-expanded={open} aria-controls="ignored-list" onClick={() => setOpen((o) => !o)}>
+        <EyeOff /> <span id="ignored-title">{open ? t('ignored.hide') : t('ignored.show', { n: list.length })}</span>
+      </button>
+      {open && (
+        <div className="panel tray" id="ignored-list">
+          <p className="muted archived__hint">{t('ignored.hint')}</p>
+          <div className="tray__list">
+            {list.map((it) => (
+              <div className="tray__item" key={it.kind + it.ref}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="tray__name">
+                    <span className="truncate">{it.name}</span>
+                  </div>
+                  <div className="tray__meta truncate">
+                    {[t(`ignored.kind.${it.kind}`), it.severity && t(`threshold.${it.severity}`).toLowerCase(), it.machine].filter(Boolean).join(' · ')}
+                  </div>
+                </div>
+                {isAdmin && (
+                  <button className="btn btn--sm" disabled={busy === it.kind + it.ref} aria-busy={busy === it.kind + it.ref} aria-label={t('ignored.stopOf', { name: it.name })} onClick={() => stop(it)}>
+                    <RotateCcw /> {t('ignored.stop')}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
 
 function ServiceDialog({ service, onClose }: { service: Service | null; onClose: () => void }) {
   const { t } = useI18n()

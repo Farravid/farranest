@@ -66,7 +66,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
       const hit = entries.find((e) => e.undoable && !e.undoneAt && e.action === item.undo!.action)
       if (!hit) throw new Error('none')
       await api.post(`/audit/${hit.id}/undo`)
-      ;['/services', '/monitors', '/discovered', '/maintenance', '/settings', '/audit', '/uptime'].forEach((k) => invalidate(k))
+      ;['/services', '/monitors', '/discovered', '/ignored', '/maintenance', '/settings', '/audit', '/uptime'].forEach((k) => invalidate(k))
       toast({ text: t('toast.undone') })
     } catch (err) {
       toast({ text: err instanceof ApiError && ['superseded', 'undo_failed'].includes(err.code) ? err.message : t('toast.undoFailed'), tone: 'error' })

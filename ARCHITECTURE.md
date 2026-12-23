@@ -23,7 +23,11 @@ reads a summary and approves only what is irreversible or changes trust.
    labels).
 3. **Everything automatic is reversible and audited** with `actorKind: system`.
    "Remove" in the summary undoes the incorporation and remembers the
-   decision (`ignored(resource, ref)`), so it is not added again.
+   decision (`ignored(resource, ref)`), so it is not added again. `GET /ignored`
+   lists those of services, containers and thresholds and `POST /ignored/stop`
+   forgets one, which has an undo: ignoring it again removes only what came back since.
+   The table's other kinds stay out: a rejected machine comes back by enrolling, a
+   discovery source has its switch, and the rest are questions already asked.
 4. **Only what is irreversible or changes trust asks for approval**: trusting
    a machine without an enrollment token, deleting data, combining the
    `restart` and `destructive` scopes, and the cases each subsystem marks.
@@ -1488,7 +1492,10 @@ the copy.
   Approval decisions authenticate inside (a person's session, or an ntfy
   button token).
 - Audit entries carry `actorKind` (`user`, `apikey`, `system`) and `actor`.
-  Undo from the audit is person-only; 409 `not_undoable` or `superseded`.
+  Undo from the audit is person-only; 409 `not_undoable` or `superseded`. The
+  chat counts as the person: `undo_change` is `PersonOnly` in `mcp.Tools`, so keys
+  and agents neither see it nor can call it. `GET /audit` filters by `id`, `target`
+  (one thing, or a kind: `monitor`), `action` (one, or a family), `q`, `since` and `until`.
 
 ## MCP
 
@@ -1520,7 +1527,7 @@ else decides it (`internal/mcp/class.go`):
 | Class | In the chat | Tools |
 |---|---|---|
 | `look` | runs | everything that only reads, and `check_monitor` |
-| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix` |
+| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `undo_change` of the last change of a target when it deletes nothing and is no setting |
 | `ask` | a card the person confirms | everything else |
 
 - The class may depend on the arguments (`ClassOf`) or on what Farranest knows of the
@@ -1539,13 +1546,29 @@ else decides it (`internal/mcp/class.go`):
   check of a service, the ones in its `parentIds`, or the service's only one). A name on several machines needs the machine too, and everyday words
   (`web`, `docker.service`) never count as a name. Only the person's messages that the model still
   receives count. It reads Farranest's data as the caller and never the model's text.
+- What has no name the person could have said is in the case by something else: a new monitor
+  or card, or a new address in one, when a person's message contains the address whole;
+  something discovered or ignored, when it was named and nothing else on its list has that name.
+  Between an archived one and one in use with the same name, the name means the one in use.
 - `mark_device_known` asks because the device chooses its own name. `check_repo` asks because it locks the repository, and `propose_agent_change` because
   a person's proposal applies at once.
 - API keys do not go by classes: their permissions and the approvals decide, as in
   REST. The autopilot's agents keep the effects of their profile.
 
-Tool groups: services and monitors (`list_services`, `list_monitors`,
-`get_monitor`, `uptime_summary`, `check_monitor`), incidents, machines,
+**Coverage.** `TestEveryOperationHasATool` (`cmd/farranest/coverage_test.go`) walks the
+registered routes, calls every tool to see which ones it reaches, and fails if one has neither a tool nor
+a reason in its list `noTool`. A new route needs one of the two. `pending` holds the ones that will
+get a tool; it only gets shorter. Families live in their own file (`monitors.go`,
+`services.go`, `audit.go`) and `Tools` joins them.
+
+An empty list from `list_monitors`, `list_services` or `list_discovered` says where else it is:
+"1 archived monitor (list_monitors state=archived)". The `Empty` field of the tool writes it.
+
+Tool groups: monitors (`list_monitors`, `get_monitor`, `monitor_history`, `uptime_summary`,
+`check_monitor`, `create_monitor`, `edit_monitor`, `set_monitor_state`), services
+(`list_services`, `create_service`, `edit_service`, `set_service_state`, `list_discovered`,
+`decide_discovered`, `scan_services`, `list_ignored`, `stop_ignoring`), the audit log
+(`list_audit`, `undo_change`), incidents, machines,
 containers and units (including logs, start/stop/restart), maintenance
 windows, backups/jobs/tasks/restic repositories, system packages, runbooks,
 devices, approvals, homelab facts, autopilot (read-only), container updates

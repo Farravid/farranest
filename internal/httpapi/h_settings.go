@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/l10n"
@@ -679,7 +680,18 @@ func (s *Server) widgetMachines(w http.ResponseWriter, r *http.Request, c *req) 
 func (s *Server) auditList(w http.ResponseWriter, r *http.Request, c *req) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	out, err := s.Audit.List(r.Context(), limit, before)
+	q := r.URL.Query()
+	f := audit.Filter{Target: q.Get("target"), Action: q.Get("action"), Text: q.Get("q")}
+	f.ID, _ = strconv.ParseInt(q.Get("id"), 10, 64)
+	var ok bool
+	if f.Since, ok = auditDate(q.Get("since"), false); ok {
+		f.Until, ok = auditDate(q.Get("until"), true)
+	}
+	if !ok {
+		writeErr(w, 400, "invalid_date", "since and until are a day (2026-01-31) or a moment (2026-01-31T18:00:00Z)")
+		return
+	}
+	out, err := s.Audit.Find(r.Context(), f, limit, before)
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
 		return
@@ -687,10 +699,27 @@ func (s *Server) auditList(w http.ResponseWriter, r *http.Request, c *req) {
 	writeJSON(w, 200, out)
 }
 
+// auditDate reads a day, in Farranest's time zone, or a moment. A day as the end counts whole.
+func auditDate(v string, end bool) (time.Time, bool) {
+	if v == "" {
+		return time.Time{}, true
+	}
+	if d, err := time.ParseInLocation(time.DateOnly, v, time.Local); err == nil {
+		if end {
+			d = d.AddDate(0, 0, 1)
+		}
+		return d, true
+	}
+	d, err := time.Parse(time.RFC3339, v)
+	return d, err == nil
+}
+
 func (s *Server) auditUndo(w http.ResponseWriter, r *http.Request, c *req) {
 	id, _ := pathID(r)
 	err := s.Audit.Undo(r.Context(), id, c.actor())
 	switch {
+	case errors.Is(err, audit.ErrNotFound):
+		writeErr(w, 404, "not_found", "There is no such entry in the audit log")
 	case errors.Is(err, audit.ErrNotUndoable):
 		writeErr(w, 409, "not_undoable", "This action cannot be undone or was already undone")
 	case errors.Is(err, audit.ErrSuperseded):
@@ -816,6 +845,7 @@ func (s *Server) registerUndo() {
 		}
 		return nil
 	})
+	s.Audit.Handle("ignored.restore", s.restoreIgnored)
 	s.Audit.Handle("maintenance.remove", func(ctx context.Context, data json.RawMessage) error {
 		var d struct {
 			ID int64 `json:"id"`

@@ -14,6 +14,9 @@ func TestEveryToolDeclaresItsClass(t *testing.T) {
 		"open_maintenance": Reversible, "close_maintenance": Reversible, "start_container": Reversible, "restart_container": Reversible,
 		"restart_unit": Reversible, "refresh_repo": Reversible, "revert_update": Reversible,
 		"propose_update_fix": Reversible, "check_updates": Reversible,
+		"create_monitor": Reversible, "edit_monitor": Reversible, "set_monitor_state": Reversible,
+		"create_service": Reversible, "edit_service": Reversible, "set_service_state": Reversible,
+		"decide_discovered": Reversible, "scan_services": Reversible, "stop_ignoring": Reversible, "undo_change": Reversible,
 
 		"stop_container": Ask, "run_job": Ask, "create_task": Ask, "update_task": Ask, "set_task_script": Ask, "set_backup_plan": Ask,
 		"run_task": Ask, "delete_task": Ask, "propose_agent_change": Ask, "check_repo": Ask, "restore_from_repo": Ask, "apply_update": Ask,
@@ -39,8 +42,8 @@ func TestEveryToolDeclaresItsClass(t *testing.T) {
 		if class == Reversible && tl.Destructive {
 			t.Errorf("%s destroys and does not ask", tl.Name)
 		}
-		// check_updates acts on everything.
-		if class == Reversible && tl.On == nil && tl.Name != "check_updates" {
+		// These two act on everything.
+		if class == Reversible && tl.On == nil && tl.Name != "check_updates" && tl.Name != "scan_services" {
 			t.Errorf("%s does not say what it acts on", tl.Name)
 		}
 	}

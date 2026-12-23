@@ -1016,6 +1016,8 @@ var nouns = map[string][2]string{
 	"list_devices":    {"device", "devices"},
 	"list_approvals":  {"approval", "approvals"},
 	"list_updates":    {"update", "updates"},
+	"list_discovered": {"service", "services"},
+	"list_audit":      {"change", "changes"},
 }
 
 func count(n int, one, many string) string {
@@ -1037,7 +1039,7 @@ func summarize(tool string, res mcp.Result) string {
 		return t
 	}
 	sc := res.Structured
-	if items, ok := sc["items"].([]any); ok && len(sc) == 1 {
+	if items, ok := sc["items"].([]any); ok && (len(sc) == 1 || sc["note"] != nil) {
 		if n, ok := nouns[tool]; ok {
 			return count(len(items), n[0], n[1])
 		}
@@ -1103,7 +1105,7 @@ var argLabels = map[string]string{
 	"minutes": "minutes", "reason": "reason", "maintenanceId": "window", "runbookId": "runbook", "target": "container",
 	"dryRun": "dry run", "runId": "update", "fixId": "proposal", "tag": "version",
 	"mac": "device", "known": "known", "name": "name", "incidentId": "incident",
-	"serviceId": "service",
+	"serviceId": "service", "discoveredId": "discovered service", "auditId": "audit entry",
 }
 
 func argText(v any) string {

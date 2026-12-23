@@ -143,20 +143,22 @@ func (s *Server) coreRoutes() []Route {
 		r("POST", "/apikeys", "Keys", "keysCreate", "Creates an API key; the token is shown only once", "admin").person().with(s.keysCreate).io("ApiKeyCreate", "ApiKeyCreated"),
 		r("DELETE", "/apikeys/{id}", "Keys", "keysDelete", "Revokes an API key", "admin").person().with(s.keysDelete).io("", "Object"),
 
-		r("GET", "/services", "Services", "servicesList", "Lists the Home services with their state", "read").with(s.servicesList).io("", "[]Service"),
+		r("GET", "/services", "Services", "servicesList", "Lists the Home services with their state (?q= in the name, address or group; ?archived=1 also the archived; ?state=archived only those)", "read").with(s.servicesList).io("", "[]Service"),
 		r("POST", "/services", "Services", "servicesCreate", "Adds a service by hand", "admin").with(s.servicesCreate).io("ServiceInput", "Service"),
 		r("PATCH", "/services/{id}", "Services", "servicesPatch", "Edits a service", "admin").with(s.servicesPatch).io("ServiceInput", "Service"),
 		r("POST", "/services/{id}/archive", "Services", "servicesArchive", "Archives a service and its monitors: it leaves Overview, nothing is deleted", "admin").with(s.servicesArchive).io("", "Service"),
 		r("POST", "/services/{id}/unarchive", "Services", "servicesUnarchive", "Unarchives a service and the monitors that were archived with it", "admin").with(s.servicesUnarchive).io("", "Service"),
 		r("DELETE", "/services/{id}", "Services", "servicesDelete", "Removes a service from Overview (with a key, waits for approval)", "destructive").with(s.servicesDelete).destructive().io("", "Object"),
-		r("GET", "/discovered", "Discovery", "discoveredList", "Discovered services still pending", "read").with(s.discoveredList).io("", "[]Discovered"),
+		r("GET", "/discovered", "Discovery", "discoveredList", "Discovered services still pending (?q= in the name or address)", "read").with(s.discoveredList).io("", "[]Discovered"),
 		r("POST", "/discovered/{id}/accept", "Discovery", "discoveredAccept", "Adds a discovered service", "admin").with(s.discoveredAccept).io("Object", "Object"),
 		r("POST", "/discovered/{id}/dismiss", "Discovery", "discoveredDismiss", "Dismisses a discovered service for good", "admin").with(s.discoveredDismiss).io("", "Object"),
 		r("POST", "/discovery/scan", "Discovery", "discoveryScan", "Looks for new services now", "admin").with(s.discoveryScan).io("", "Object"),
+		r("GET", "/ignored", "Discovery", "ignoredList", "What Farranest does not add again because a person removed it: services, containers and thresholds (?q= in the name or machine)", "read").with(s.ignoredList).io("", "[]Ignored"),
+		r("POST", "/ignored/stop", "Discovery", "ignoredStop", "Stops ignoring one: Farranest adds it again when it finds it", "admin").with(s.ignoredStop).io("IgnoredInput", "Ignored"),
 		r("GET", "/discovery/providers", "Discovery", "providersList", "Discovery sources and their state", "read").with(s.providersList).io("", "[]DiscoveryProvider"),
 		r("PUT", "/discovery/providers/{kind}", "Discovery", "providersPut", "Turns on or configures a discovery source", "admin").person().with(s.providersPut).io("DiscoveryProviderInput", "DiscoveryProvider"),
 
-		r("GET", "/monitors", "Monitors", "monitorsList", "Lists the monitors with their state", "read").with(s.monitorsList).io("", "[]Monitor"),
+		r("GET", "/monitors", "Monitors", "monitorsList", "Lists the monitors with their state (?q= in the name, address or group; ?state=active, paused, archived or any; ?all=1 also Farranest's own; ?archived=1 also the archived)", "read").with(s.monitorsList).io("", "[]Monitor"),
 		r("POST", "/monitors", "Monitors", "monitorsCreate", "Creates a monitor", "admin").with(s.monitorsCreate).io("MonitorInput", "Monitor"),
 		r("GET", "/monitors/{id}", "Monitors", "monitorsGet", "A monitor", "read").with(s.monitorsGet).io("", "Monitor"),
 		r("PATCH", "/monitors/{id}", "Monitors", "monitorsPatch", "Edits a monitor", "admin").with(s.monitorsPatch).io("MonitorInput", "Monitor"),
@@ -198,7 +200,7 @@ func (s *Server) coreRoutes() []Route {
 
 		r("GET", "/containers/{id}/logs", "Containers", "containerLogs", "Latest log lines of a container (untrusted data)", "logs").with(s.containerLogs).io("", "LogLines"),
 
-		r("GET", "/audit", "Audit", "auditList", "Audit log, newest first (limit, before or offset)", "read").with(s.auditList).io("", "[]AuditEntry"),
+		r("GET", "/audit", "Audit", "auditList", "Audit log, newest first (limit, before; filters target=monitor:12 or monitor, action=monitor.update or monitor, q= in the summary, since= and until= a day or a moment, id=)", "read").with(s.auditList).io("", "[]AuditEntry"),
 		r("POST", "/audit/{id}/undo", "Audit", "auditUndo", "Undoes an action from the audit log", "admin").person().with(s.auditUndo).io("", "Object"),
 
 		r("GET", "/events", "Events", "events", "Live events (SSE): monitor, heartbeat, incident, machine, container, review, approval…", "read").with(s.events).stream("text/event-stream"),

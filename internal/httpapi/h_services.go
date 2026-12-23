@@ -202,11 +202,16 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 }
 
 func (s *Server) servicesList(w http.ResponseWriter, r *http.Request, c *req) {
-	out, err := s.serviceViews(r.Context(), r.URL.Query().Get("archived") == "1")
+	q := r.URL.Query()
+	only := q.Get("state") == "archived"
+	out, err := s.serviceViews(r.Context(), only || q.Get("archived") == "1")
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
+	out = slices.DeleteFunc(out, func(v serviceView) bool {
+		return only && !v.Archived || !matches(q.Get("q"), v.Name, v.URL, v.Group)
+	})
 	// Farranest's own group names (catalog.Groups) read in the person's
 	// language; groupKey keeps the stored one, to group by.
 	l10n.Keys(r, "group")
@@ -409,7 +414,8 @@ func (s *Server) discoveredList(w http.ResponseWriter, r *http.Request, c *req) 
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	writeJSON(w, 200, out)
+	q := r.URL.Query().Get("q")
+	writeJSON(w, 200, slices.DeleteFunc(out, func(d discovery.Discovered) bool { return !matches(q, d.Name, d.URL) }))
 }
 
 func (s *Server) discoveredByID(ctx context.Context, id int64) (discovery.Discovered, string, error) {

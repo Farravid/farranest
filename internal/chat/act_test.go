@@ -303,3 +303,45 @@ func TestInvalidArgumentsDoNothing(t *testing.T) {
 		t.Fatalf("the model was told %+v", m)
 	}
 }
+
+// "The Library monitor is lost": looking for it reads outside text, and it is
+// still recovered without a card because the person named it.
+func TestLostMonitorComesBackWithoutACard(t *testing.T) {
+	look := tc("l", "list_monitors", `{"query":"library"}`)
+	archived := tc("m", "list_monitors", `{"query":"library","state":"archived"}`)
+	bringBack := func(id string) llm.ToolCall {
+		return tc("a", "set_monitor_state", `{"monitorId":`+id+`,"action":"recover"}`)
+	}
+	e := newEnv(t)
+	got, _ := e.turn(t, admin, e.conv(t, admin), "the Library monitor is lost", "", look, archived, bringBack("20"))
+	if got[len(got)-1] != "set_monitor_state:ran" || !slices.Equal(e.doer.changes(), []string{"POST monitors/20/unarchive"}) {
+		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+	var told bool
+	for _, r := range e.prov.reqs {
+		for _, m := range r.Messages {
+			told = told || m.Role == "tool" && strings.Contains(m.Text, "archived monitors (list_monitors state=archived)")
+		}
+	}
+	if !told {
+		t.Error("the model was not told where else to look")
+	}
+	e = newEnv(t)
+	got, _ = e.turn(t, admin, e.conv(t, admin), "the Library monitor is lost", "", archived, bringBack("23"))
+	if got[len(got)-1] != "set_monitor_state:pending" || len(e.doer.changes()) != 0 {
+		t.Fatalf("another one: %v, changes %v", got, e.doer.changes())
+	}
+}
+
+func TestUndoTakesTheRoleOfThePerson(t *testing.T) {
+	undo := tc("u", "undo_change", `{"auditId":1}`)
+	e := newEnv(t)
+	got, _ := e.turn(t, admin, e.conv(t, admin), "Library was archived by mistake", "", undo)
+	if !slices.Equal(got, []string{"undo_change:ran"}) || !slices.Equal(e.doer.changes(), []string{"POST audit/1/undo"}) {
+		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+	e = newEnv(t)
+	if got, _ = e.turn(t, sam, e.conv(t, sam), "Library was archived by mistake", "", undo); len(e.doer.changes()) != 0 {
+		t.Fatalf("without the admin permission: %v, changes %v", got, e.doer.changes())
+	}
+}

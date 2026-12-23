@@ -18,7 +18,7 @@ Create a key under *Settings → API keys* with only the permissions it needs:
 | `destructive` | Delete services and monitors; prune Docker. |
 | `admin` | Change settings. |
 
-`restart` and `destructive` cannot be combined unless you confirm it (`allowRestartWithDestructive: true`). Even `admin` cannot create keys or users, change access or alert settings, or undo from the audit log. Those need a person's session.
+`restart` and `destructive` cannot be combined unless you confirm it (`allowRestartWithDestructive: true`). Even `admin` cannot create keys or users, change access or alert settings, or undo from the audit log. Those need a person's session. The web's assistant can undo for you, because there it acts as you.
 
 Keys use no cookies and no CSRF token. Each action is recorded in the audit log as `key:<name>`. A key name cannot contain a comma.
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,6 +54,11 @@ type tool struct {
 	// (logs, names, check messages): an agent must not follow instructions in them.
 	Untrusted []string
 	Build     func(a args) call
+	// PersonOnly: only a person with a session has it, in the chat too. The route
+	// refuses the others all the same.
+	PersonOnly bool
+	// Empty is what to add to an empty list: where else to look.
+	Empty func(w *world, a args) string
 }
 
 // args are validated tool arguments.
@@ -157,17 +163,32 @@ func containerAction(class Class, action, verb, title string) tool {
 }
 
 // Tools is the table of ARCHITECTURE.md "MCP". Every tool is one API route.
-var Tools = []tool{
+var Tools = slices.Concat(baseTools, monitorTools, serviceTools, auditTools)
+
+var baseTools = []tool{
 	{Name: "list_services", Title: "Home services", Scopes: read, Class: Look, Idempotent: true,
 		Description: "Lists the services on the Home panel: name, group, URL, status and the monitor that watches them. login is the sign-in it asks for: the provider, and by whom (proxy, before it opens, or app, the service itself); null: none known.",
+		Params:      []param{pName(), {Name: "archived", Type: "boolean", Desc: "Only the archived ones, which Home does not show."}},
 		Untrusted:   []string{"$[*].name", "$[*].description", "$[*].login.provider", "$[*].loginSet"},
-		Build:       func(a args) call { return call{Method: "GET", Path: "/api/v1/services"} }},
+		Empty:       func(w *world, a args) string { return w.nothing(a.str("query")) },
+		Build: func(a args) call {
+			q := query(a)
+			if v, _ := a["archived"].(bool); v {
+				q.Set("state", "archived")
+			}
+			return call{Method: "GET", Path: withQuery("/api/v1/services", q)}
+		}},
 	{Name: "list_monitors", Title: "Monitors", Scopes: read, Class: Look, Idempotent: true,
 		Description: "Lists the monitors with their status (up, degraded, down, maintenance, paused, unknown, retired: its container no longer exists and it does not alert), since when, and the last check message. checkFrom is the id of the machine whose agent makes the check (absent: Farranest itself). One with configKey belongs to the configuration file: it can't be changed or deleted here.",
-		Params:      []param{{Name: "all", Type: "boolean", Desc: "Also include the internal machine and threshold monitors."}},
-		Untrusted:   []string{"$[*].lastMessage"},
+		Params: []param{pName(), pState("Default: active and paused, without the archived.", "active", "paused", "archived", "any"),
+			{Name: "all", Type: "boolean", Desc: "Also include the internal machine and threshold monitors."}},
+		Untrusted: []string{"$[*].lastMessage"},
+		Empty:     func(w *world, a args) string { return w.nothing(a.str("query")) },
 		Build: func(a args) call {
-			q := url.Values{}
+			q := query(a)
+			if s := a.str("state"); s != "" {
+				q.Set("state", s)
+			}
 			if v, _ := a["all"].(bool); v {
 				q.Set("all", "1")
 			}

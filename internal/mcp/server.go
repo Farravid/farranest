@@ -69,7 +69,9 @@ type ToolInfo struct {
 	Destructive bool     `json:"destructive"`
 }
 
-func visible(t *tool, c caller.Caller) bool { return slices.ContainsFunc(t.Scopes, c.Has) }
+func visible(t *tool, c caller.Caller) bool {
+	return slices.ContainsFunc(t.Scopes, c.Has) && (!t.PersonOnly || c.Kind == "user")
+}
 
 // ToolsFor lists what c can see: a read-only key gets no tool that changes anything.
 func (s *Server) ToolsFor(c caller.Caller) []ToolInfo {
@@ -455,7 +457,12 @@ func (s *Server) Invoke(ctx context.Context, c caller.Caller, name string, raw m
 		if v == nil {
 			pretty = []byte("Hecho.")
 		}
-		return Result{Status: status, Text: string(pretty), Structured: structured(v), Untrusted: t.Untrusted}, nil
+		res := Result{Status: status, Text: string(pretty), Structured: structured(v), Untrusted: t.Untrusted}
+		if l, ok := v.([]any); ok && len(l) == 0 && t.Empty != nil {
+			note := t.Empty(&world{ctx: ctx, c: c, doer: s.Doer}, a)
+			res.Text, res.Structured["note"] = note, note
+		}
+		return res, nil
 	default:
 		msg := http.StatusText(status)
 		if m, ok := v.(map[string]any); ok {

@@ -74,6 +74,7 @@ import type {
   Range,
   SmartView,
   Service,
+  IgnoredItem,
   Settings,
   Status,
   User,
@@ -916,6 +917,19 @@ on('GET', '/widgets/machines', () => ({
     .filter((m) => m.status !== 'pending')
     .map((m) => ({ id: m.id, name: m.name, status: m.status, cpu: m.cpu.pct ?? 0, mem: m.mem.pct ?? 0, disk: m.disks[0]?.pct ?? 0, cpuSeries: m.series.cpu })),
 }))
+let ignored: IgnoredItem[] = [
+  { kind: 'container', ref: '1:watchtower', name: 'watchtower', machineId: 1, machine: 'atlas', at: iso(now() - 2 * DAY) },
+  { kind: 'service', ref: 'proxy:whoami.home.arpa', name: 'whoami', at: iso(now() - 6 * DAY) },
+  { kind: 'threshold', ref: '1:disk:/srv/media:warning', name: 'disk /srv/media', machineId: 1, machine: 'atlas', metric: 'disk', target: '/srv/media', severity: 'warning', at: iso(now() - 9 * DAY) },
+]
+on('GET', '/ignored', () => ignored)
+on('POST', '/ignored/stop', (_m, b) => {
+  const it = ignored.find((x) => x.kind === b.kind && x.ref === b.ref) ?? fail(404, 'not_found')
+  const before = ignored
+  ignored = ignored.filter((x) => x !== it)
+  record('ignored.stop', it.name, `“${it.name}” is no longer ignored: Farranest adds it again when it finds it`, () => (ignored = before))
+  return it
+})
 on('GET', '/audit', (_m, _b, q) => pageOf(audit, q, 100))
 on('POST', '/audit/{id}/undo', (m) => {
   const id = +m[1]
@@ -1787,6 +1801,8 @@ DELETE /api/v1/apikeys/{id}|settings|admin|Revoke a key
 GET /api/v1/users|settings|admin|Users
 GET /api/v1/audit|settings|read|Audit
 POST /api/v1/audit/{id}/undo|settings|admin|Undo an action
+GET /api/v1/ignored|settings|read|What Farranest does not add again
+POST /api/v1/ignored/stop|settings|admin|Stop ignoring something
 GET /api/v1/events|settings|read|Live events (SSE)
 GET /api/v1/openapi.json|settings||This specification`
 

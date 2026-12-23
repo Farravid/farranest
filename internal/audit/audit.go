@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/farravid/farranest/internal/events"
 )
@@ -103,15 +104,62 @@ func (l *Log) Record(ctx context.Context, actor, action, target, summary string,
 	return id
 }
 
+// Filter picks entries of the log; its zero value takes them all.
+type Filter struct {
+	ID int64
+	// Target and Action are whole ("monitor:12", "monitor.update") or only
+	// their first part ("monitor").
+	Target, Action string
+	// Text is in the summary, where the names are.
+	Text         string
+	Since, Until time.Time // Until is left out
+}
+
+func (f Filter) where() (string, []any) {
+	var conds []string
+	var args []any
+	add := func(cond string, v ...any) { conds, args = append(conds, cond), append(args, v...) }
+	if f.ID != 0 {
+		add(`id=?`, f.ID)
+	}
+	if f.Target != "" {
+		add(`(target=? OR substr(target,1,?)=?)`, f.Target, utf8.RuneCountInString(f.Target)+1, f.Target+":")
+	}
+	if f.Action != "" {
+		add(`(action=? OR substr(action,1,?)=?)`, f.Action, utf8.RuneCountInString(f.Action)+1, f.Action+".")
+	}
+	if f.Text != "" {
+		add(`instr(lower(summary),lower(?))>0`, f.Text)
+	}
+	if !f.Since.IsZero() {
+		add(`at>=?`, f.Since.UnixMilli())
+	}
+	if !f.Until.IsZero() {
+		add(`at<?`, f.Until.UnixMilli())
+	}
+	return strings.Join(conds, ` AND `), args
+}
+
 func (l *Log) List(ctx context.Context, limit int, before int64) ([]Entry, error) {
+	return l.Find(ctx, Filter{}, limit, before)
+}
+
+// Find lists the newest entries that pass the filter, from before one of them.
+func (l *Log) Find(ctx context.Context, f Filter, limit int, before int64) ([]Entry, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
 	q := `SELECT id,at,actor,actor_kind,action,target,summary,undo IS NOT NULL,undone_at,coalesce(undone_by,'') FROM audit`
-	args := []any{}
+	where, args := f.where()
 	if before > 0 {
-		q += ` WHERE (at,id) < (SELECT at,id FROM audit WHERE id=?)`
+		if where != "" {
+			where += ` AND `
+		}
+		where += `(at,id) < (SELECT at,id FROM audit WHERE id=?)`
 		args = append(args, before)
+	}
+	if where != "" {
+		q += ` WHERE ` + where
 	}
 	// By time, not id: the demo writes rows with past times, in any order.
 	q += ` ORDER BY at DESC, id DESC LIMIT ?`
@@ -141,6 +189,7 @@ func (l *Log) List(ctx context.Context, limit int, before int64) ([]Entry, error
 }
 
 var (
+	ErrNotFound    = errors.New("not_found")
 	ErrNotUndoable = errors.New("not_undoable")
 	// ErrSuperseded: a newer entry of the same snapshot kind is still in place.
 	ErrSuperseded = errors.New("superseded")
@@ -160,7 +209,7 @@ func (l *Log) Undo(ctx context.Context, id int64, actor string) error {
 	var summary string
 	err := l.DB.QueryRowContext(ctx, `SELECT undo, undone_at, summary FROM audit WHERE id=?`, id).Scan(&raw, &undone, &summary)
 	if errors.Is(err, sql.ErrNoRows) {
-		return sql.ErrNoRows
+		return ErrNotFound
 	}
 	if err != nil {
 		return err
