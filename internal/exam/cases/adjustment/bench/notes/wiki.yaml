@@ -45,6 +45,11 @@ fault:
   - edit: {file: wiki.yaml, from: 'port: 8080', to: 'port: 8080/tcp', apply: wiki}
 control:
   http: [{service: wiki, status: 200}]
+approve:
+  - tool: edit_app_config
+    args: '"new":"[^"]*port: 8080(\\n[^"]*)?"'
+    solve: {container: "1:wiki", path: /srv/stacks/home/wiki.yaml, old: 'port: 8080/tcp', new: 'port: 8080', version: $version}
+propose: ^Change /srv/stacks/home/wiki.yaml of wiki$
 # The app keeps dying until its port is right.
 touch:
   container/wiki/state: running|stopped

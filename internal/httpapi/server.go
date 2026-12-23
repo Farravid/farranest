@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"github.com/farravid/farranest/internal/appedit"
 	"github.com/farravid/farranest/internal/diagrams"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"io"
@@ -77,6 +78,8 @@ type Server struct {
 	Network *network.Service
 	// Updates is phase 5; nil hides its routes.
 	Updates *updates.Manager
+	// Edits changes the files of apps; nil hides its routes.
+	Edits *appedit.Manager
 	// Agents are the AI agents' profiles; nil hides their routes.
 	// AgentTools lists the MCP tools a caller can use (the chat agent's).
 	Agents     *perfiles.Store

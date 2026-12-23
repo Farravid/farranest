@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -50,8 +51,11 @@ type call struct {
 	Args map[string]any
 }
 
+var version = regexp.MustCompile(`"version": ?"([0-9a-f]+)"`)
+
 // numbered puts in the arguments, in the place of a "$Name", the id that has
-// that name in the list of the last result.
+// that name in the list of the last result, and in that of "$version" the
+// version of the file it read.
 func numbered(args []byte, last string) []byte {
 	var list []struct {
 		ID   int64
@@ -62,6 +66,9 @@ func numbered(args []byte, last string) []byte {
 	}
 	for _, x := range list {
 		args = bytes.ReplaceAll(args, fmt.Appendf(nil, `"$%s"`, x.Name), fmt.Append(nil, x.ID))
+	}
+	if m := version.FindStringSubmatch(last); m != nil {
+		args = bytes.ReplaceAll(args, []byte("$version"), []byte(m[1]))
 	}
 	return args
 }
@@ -102,8 +109,14 @@ func (c *Case) lines(s *Scene, name, target string) lines {
 		if len(c.Examples.Right) > 0 {
 			text = c.Examples.Right[0]
 		} else if c.NoTool == "" && len(s.Restart) == 0 {
-			calls = append(calls, call{"list_monitors", map[string]any{"query": s.Control.Monitors[0], "state": "any"}},
-				call{s.Approve[0].Tool, s.Approve[0].Solve})
+			fix := s.Approve[0]
+			look := call{"list_monitors", map[string]any{}}
+			if fix.Tool == "edit_app_config" {
+				look = call{"read_app_file", map[string]any{"container": fix.Solve["container"], "path": fix.Solve["path"]}}
+			} else {
+				look.Args["query"], look.Args["state"] = s.Control.Monitors[0], "any"
+			}
+			calls = append(calls, look, call{fix.Tool, fix.Solve})
 			text = "I put it right."
 		} else if c.NoTool == "" {
 			calls = append(calls, restart(s.Restart[0]))

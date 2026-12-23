@@ -455,6 +455,8 @@ type Machine struct {
 	Checks string `json:"checks"`
 	// Look: whether Farranest can read inside this machine (look.go).
 	Look string `json:"look"`
+	// Edit: whether Farranest can change its apps' files (edit.go).
+	Edit string `json:"edit"`
 	// So the list colours a meter with the same thresholds as the detail page.
 	Thresholds []Threshold `json:"thresholds"`
 	// Truncated: lists of its reports that reached the hub's cap (containers,
@@ -466,7 +468,7 @@ func (f *Fleet) view(m *mstate, status string, alerts int, smartMons map[string]
 	v := Machine{ID: m.id, Name: m.name, Hostname: m.hostname, OS: m.os, OSVersion: m.osVersion, Chassis: m.chassis, Arch: m.arch, AgentVersion: m.version,
 		Power: m.power, Status: status, StatusSince: m.statusSince, Local: m.local, Fingerprint: m.fingerprint, SameNameAs: f.sameNameLocked(m), Alerts: alerts, MonitorID: m.monitorID,
 		Disks: []agentproto.Disk{}, GPUs: []agentproto.GPU{}, Series: Series{CPU: []float64{}, Mem: []float64{}},
-		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons), Checks: m.checks(), Look: m.look(), Truncated: m.truncatedLocked()}
+		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons), Checks: m.checks(), Look: m.look(), Edit: m.edit(), Truncated: m.truncatedLocked()}
 	if !m.lastSeen.IsZero() {
 		t := m.lastSeen
 		v.LastSeen = &t

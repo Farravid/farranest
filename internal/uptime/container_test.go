@@ -63,6 +63,24 @@ func TestRestartLoopCaughtBetweenChecks(t *testing.T) {
 	}
 }
 
+func TestRestartsBeforeAFixDoNotCount(t *testing.T) {
+	var tr RestartTracker
+	now := time.Now()
+	look := func(count int, after time.Duration) Outcome {
+		return ContainerObservation(inspect("running", true, func(i *dockerapi.Inspect) { i.RestartCount = count }), &tr, 7, now.Add(after)).Outcome
+	}
+	look(0, 0)
+	if got := look(4, time.Minute); got != OutcomeFail {
+		t.Fatalf("looping: %s", got)
+	}
+	if got := look(0, 2*time.Minute); got != OutcomeOK {
+		t.Errorf("just made anew: %s", got)
+	}
+	if got := look(3, 3*time.Minute); got != OutcomeFail {
+		t.Errorf("looping again: %s", got)
+	}
+}
+
 func TestContainerHealthOnTop(t *testing.T) {
 	health := func(s string) *dockerapi.Inspect {
 		return inspect("running", true, func(i *dockerapi.Inspect) {

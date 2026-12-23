@@ -20,6 +20,7 @@ type param struct {
 	Type     string // string | integer | boolean | integer[]
 	Desc     string
 	Required bool
+	Empty    bool // a required text may be ""
 	Enum     []string
 	Min, Max int // integers (and array length for integer[]); 0 = unbounded
 	// MaxLen: longest string (0 = 512); scripts and plans are longer.
@@ -743,7 +744,7 @@ var baseTools = []tool{
 		Description: "The autopilot's journal, most recent first: what it did or proposed (action, target, title), why (reason; source=ai if the AI suggested it), how it ended (state: applying, verifying, done, failed, undone, awaiting, rejected, skipped) and the result of its verification.",
 		Params: []param{
 			{Name: "state", Type: "string", Desc: "Only those in this state.", Enum: []string{"applying", "verifying", "done", "failed", "undone", "awaiting", "rejected", "skipped"}},
-			{Name: "action", Type: "string", Desc: "Only those of this kind.", Enum: []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "monitors.archive"}},
+			{Name: "action", Type: "string", Desc: "Only those of this kind.", Enum: []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "config.edit", "monitors.archive"}},
 			{Name: "limit", Type: "integer", Desc: "How many (default 50).", Min: 1, Max: 500},
 		},
 		Untrusted: []string{"$[*].title", "$[*].reason", "$[*].result", "$[*].note"},
@@ -919,7 +920,7 @@ func (t *tool) validate(raw map[string]any) (args, error) {
 			if len(p.Enum) > 0 && !contains(p.Enum, s) {
 				return nil, fmt.Errorf("%s is %q, and it must be one of: %s", p.Name, s, strings.Join(p.Enum, ", "))
 			}
-			if p.Required && s == "" {
+			if p.Required && !p.Empty && s == "" {
 				return nil, fmt.Errorf("%s cannot be empty: %s", p.Name, p.Desc)
 			}
 		case "boolean":

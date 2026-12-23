@@ -106,6 +106,9 @@ func (m *Manager) activeRunFor(ctx context.Context, id string) *Run {
 	return &runs[0]
 }
 
+// Busy says whether an update of the container is under way.
+func (m *Manager) Busy(ctx context.Context, id string) bool { return m.activeRunFor(ctx, id) != nil }
+
 func (m *Manager) awaitingRunFor(ctx context.Context, id string) *Run {
 	runs := m.queryRuns(ctx, `WHERE container_id=? AND state='awaiting_approval' ORDER BY id DESC LIMIT 1`, id)
 	if len(runs) == 0 {

@@ -25,6 +25,7 @@ const (
 	ThresholdsTune   = "thresholds.tune"   // relax thresholds and retries that give false alarms
 	UpdatesPatch     = "updates.patch"     // patch and digest updates, with revert
 	RunbooksOnAlert  = "runbooks.on_alert" // run the container's/unit's runbook when an alert opens
+	ConfigEdit       = "config.edit"       // change a file of the app that fails, always with a person's approval
 	MonitorsArchive  = "monitors.archive"  // archive (never delete) checks of services that are gone
 )
 
@@ -42,6 +43,8 @@ type Request struct {
 	Target string `json:"target"` // "discovered:12", "update:1:sonarr", "monitor:40"…
 	Title  string `json:"title"`  // what will happen, in plain words
 	Reason string `json:"reason"` // why: the rule or the AI's reasoning
+	// Detail is what the person who decides has to see, as lines of text.
+	Detail string `json:"detail,omitempty"`
 	Source string `json:"source"` // rule | ai | agent:<id>
 	// Params let the pilot apply it later when a person approves (Ask).
 	Params json.RawMessage `json:"params,omitempty"`

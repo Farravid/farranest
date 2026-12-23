@@ -50,5 +50,5 @@ exec unshare -m sh -euc '
   for f in meminfo loadavg stat uptime; do mount --bind $fake/$f /proc/$f; done
   for d in hwmon drm dmi; do [ ! -d /sys/class/$d ] || mount -t tmpfs tmpfs /sys/class/$d; done
   if [ -d /sys/class/dmi ]; then mkdir /sys/class/dmi/id; echo 3 >/sys/class/dmi/id/chassis_type; fi
-  exec taskset -c "$cpus" setpriv --reuid 1000 --regid 1000 --clear-groups /opt/farranest/farranest-agent
+  exec taskset -c "$cpus" setpriv --reuid 1000 --regid 1000 --clear-groups --inh-caps=+chown,+fowner,+dac_override --ambient-caps=+chown,+fowner,+dac_override /opt/farranest/farranest-agent
 '

@@ -1,0 +1,632 @@
+// Package appedit changes a file of an app (its compose, its .env or its own
+// configuration), checks that the app still works and, if not, puts the file
+// back. Its agent writes the file and keeps the copy (internal/agent/edit.go);
+// here is where each change stands, so that a hub that stops halfway knows
+// what to do when it comes back.
+package appedit
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/maskedit"
+	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/upd"
+)
+
+// How a change stands. After writing, the file is one of the two that the
+// agent knows; from restarting on, the audit log has its entry.
+const (
+	Writing      = "writing"
+	Restarting   = "restarting"
+	Checking     = "checking"
+	Done         = "done"
+	Reverting    = "reverting"
+	Reverted     = "reverted"
+	RevertFailed = "revert_failed"
+	Failed       = "failed" // nothing changed
+	Proposed     = "pr"     // the file is in git: a person merges
+)
+
+// Edit is a change of a file.
+type Edit struct {
+	ID        string                `json:"id"`
+	Container string                `json:"container"`
+	Path      string                `json:"path"`
+	Service   string                `json:"service"`
+	Diff      []agentproto.DiffLine `json:"diff"` // with the secrets hidden
+	Status    string                `json:"status"`
+	Message   string                `json:"message"`
+	PRURL     string                `json:"prUrl,omitempty"`
+	At        time.Time             `json:"at"`
+	AuditID   int64                 `json:"auditId,omitempty"` // to undo it
+
+	machine int64
+	data    data
+}
+
+type data struct {
+	Service string                `json:"service"`
+	Diff    []agentproto.DiffLine `json:"diff"`
+	// Worked: the app was running before the change.
+	Worked bool              `json:"worked"`
+	Change *upd.Change       `json:"change,omitempty"`
+	Expect map[string]string `json:"expect,omitempty"`
+}
+
+// Input is a change someone asks for, on the file as Farranest shows it.
+type Input struct {
+	Path    string `json:"path"`
+	Old     string `json:"old"`
+	New     string `json:"new"`
+	Version string `json:"version"`
+}
+
+// Preview is what it would do.
+type Preview struct {
+	agentproto.EditPreview
+	// Repo: the file is in this git repository, where a pull request is opened.
+	Repo string `json:"repo,omitempty"`
+}
+
+var (
+	ErrOwn  = errors.New("Farranest does not change its own files")
+	ErrBusy = errors.New("Another change of this app is under way: wait for it to end")
+	ErrOnly = errors.New("read_only")
+)
+
+// ApprovalError: a person has to see the change first.
+type ApprovalError struct{ Preview Preview }
+
+func (e *ApprovalError) Error() string {
+	return "This change needs a person's approval: " + strings.Join(e.Preview.Why, "; ")
+}
+
+type Fleet interface {
+	Container(id string) (fleet.ContainerView, error)
+	LookContainer(ctx context.Context, id string) (agentproto.LookContainer, error)
+	EditPreview(ctx context.Context, id string, q agentproto.EditArgs) (agentproto.EditPreview, error)
+	EditApply(ctx context.Context, id string, q agentproto.EditArgs) (agentproto.EditPreview, error)
+	EditUp(ctx context.Context, machine int64, id string) error
+	EditRestore(ctx context.Context, machine int64, id string) error
+}
+
+type Git interface {
+	upd.GitOps
+	upd.FixGit
+}
+
+// Times are how long each part of a check may take.
+type Times struct {
+	Poll    time.Duration // between two looks
+	Settle  time.Duration // running all this time without a restart is running
+	Start   time.Duration // to get there
+	Health  time.Duration // for its healthcheck to pass
+	Monitor time.Duration // for its monitors to pass
+	Up      time.Duration // to reach the machine and have the app started
+}
+
+var DefaultTimes = Times{Poll: 2 * time.Second, Settle: 10 * time.Second, Start: 45 * time.Second, Health: 3 * time.Minute, Monitor: time.Minute, Up: 6 * time.Minute}
+
+type Manager struct {
+	DB       *sql.DB
+	Fleet    Fleet
+	Audit    *audit.Log
+	Git      func() Git // nil: no git
+	ReadOnly bool
+	// Monitors of a container and of its service.
+	Monitors func(container string) []int64
+	// Probe checks one of them now. ok is also true when it can't be told.
+	Probe func(ctx context.Context, id int64) (ok bool, what string)
+	// Updating: an update of the container is under way.
+	Updating func(ctx context.Context, container string) bool
+	Notify   func(notify.Notification)
+	Log      *slog.Logger
+	Times    Times
+
+	ctx  context.Context
+	mu   sync.Mutex
+	busy map[string]bool // by container
+}
+
+// Start finishes what was halfway when the hub stopped. ctx is the hub's.
+func (m *Manager) Start(ctx context.Context) error {
+	m.ctx, m.busy = ctx, map[string]bool{}
+	m.Audit.Handle("app.edit", m.undo)
+	list, err := m.query(ctx, `status IN (?,?,?,?)`, Writing, Restarting, Checking, Reverting)
+	if err != nil {
+		return err
+	}
+	for _, e := range list {
+		if !m.claim(e.Container) {
+			continue // one at a time: there are never two
+		}
+		go func() {
+			defer m.release(e.Container)
+			switch e.Status {
+			case Writing:
+				m.unwrite(e)
+			case Reverting:
+				m.revert(e, e.Message)
+			default:
+				m.finish(e)
+			}
+		}()
+	}
+	return nil
+}
+
+func (m *Manager) claim(container string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.busy[container] {
+		return false
+	}
+	m.busy[container] = true
+	return true
+}
+
+func (m *Manager) release(container string) {
+	m.mu.Lock()
+	delete(m.busy, container)
+	m.mu.Unlock()
+}
+
+// Preview says what a change would do and whether a person has to see it.
+func (m *Manager) Preview(ctx context.Context, ref string, in Input) (Preview, error) {
+	v, err := m.Fleet.Container(ref)
+	if err != nil {
+		return Preview{}, err
+	}
+	p, _, err := m.preview(ctx, v, in)
+	return p, err
+}
+
+func (m *Manager) preview(ctx context.Context, v fleet.ContainerView, in Input) (Preview, *upd.Location, error) {
+	if v.Self {
+		return Preview{}, nil, ErrOwn
+	}
+	p, err := m.Fleet.EditPreview(ctx, v.ID, agentproto.EditArgs{Path: in.Path, Old: in.Old, New: in.New, Version: in.Version})
+	out := Preview{EditPreview: p}
+	if err != nil {
+		return out, nil, err
+	}
+	var loc *upd.Location
+	if g := m.git(); g != nil {
+		// Only where the file is counts: its image line, and the error about
+		// it, are for updates.
+		loc, err = g.Locate(ctx, path.Dir(in.Path), []string{in.Path}, p.Service, "none/none:0")
+		if loc == nil && err != nil {
+			return out, nil, fmt.Errorf("It could not be told whether this file is in git: %w", err)
+		}
+	}
+	if loc != nil {
+		out.Repo, out.Free = loc.Repo, false
+		out.Why = append(out.Why, "the file is in git: a pull request is opened")
+	}
+	return out, loc, nil
+}
+
+func (m *Manager) git() Git {
+	if m.Git == nil {
+		return nil
+	}
+	return m.Git()
+}
+
+// Apply makes a change and waits for how it ends, or for ctx: then it goes on
+// by itself. person: someone has seen what it does.
+func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string, person bool) (Edit, error) {
+	if m.ReadOnly {
+		return Edit{}, ErrOnly
+	}
+	v, err := m.Fleet.Container(ref)
+	if err != nil {
+		return Edit{}, err
+	}
+	if !m.claim(v.ID) {
+		return Edit{}, ErrBusy
+	}
+	held := false
+	defer func() {
+		if !held {
+			m.release(v.ID)
+		}
+	}()
+	if m.Updating != nil && m.Updating(ctx, v.ID) {
+		return Edit{}, ErrBusy
+	}
+	p, loc, err := m.preview(ctx, v, in)
+	if err != nil {
+		return Edit{}, err
+	}
+	if !p.Free && !person {
+		return Edit{}, &ApprovalError{p}
+	}
+	e := &Edit{ID: newID(), Container: v.ID, Path: in.Path, Status: Writing, At: time.Now(), machine: v.MachineID,
+		data: data{Service: p.Service, Diff: p.Diff}}
+	e.Service, e.Diff = p.Service, p.Diff
+	if loc != nil {
+		err := m.propose(ctx, e, p, *loc, in, actor)
+		return *e, err
+	}
+	if d, err := m.Fleet.LookContainer(ctx, v.ID); err == nil {
+		e.data.Worked = d.State == "running" && (d.Health == nil || d.Health.Status != "unhealthy")
+	}
+	if err := m.insert(ctx, e, actor); err != nil {
+		return Edit{}, err
+	}
+	// From here on, whoever asked may leave.
+	_, err = m.Fleet.EditApply(context.WithoutCancel(ctx), v.ID, agentproto.EditArgs{
+		ID: e.ID, Path: in.Path, Old: in.Old, New: in.New, Version: p.Version, Approved: person})
+	if err != nil {
+		if refused(err) {
+			m.set(e, Failed, err.Error())
+			return *e, err
+		}
+		held = true
+		now := *e
+		go func() {
+			defer m.release(e.Container)
+			m.unwrite(e)
+		}()
+		return now, fmt.Errorf("The machine stopped answering while the file was being written. Farranest leaves it as it was as soon as it answers: %w", err)
+	}
+	e.AuditID = m.Audit.Record(ctx, actor, "app.edit", "container:"+e.Container, fmt.Sprintf("Changed %s of %s", e.Path, v.Name), audit.NewUndo("app.edit", undoData{e.ID}))
+	m.set(e, Restarting, "")
+	held = true
+	end := make(chan Edit, 1)
+	now := *e
+	go func() {
+		m.finish(e)
+		out := *e
+		m.release(e.Container)
+		end <- out
+	}()
+	select {
+	case out := <-end:
+		if out.Status != Done && out.Status != Restarting && out.Status != Checking {
+			return out, errors.New(out.Message)
+		}
+		return out, nil
+	case <-ctx.Done():
+		return now, nil
+	}
+}
+
+// propose opens the pull request of a file that is in git. What is deployed
+// changes when someone merges it.
+func (m *Manager) propose(ctx context.Context, e *Edit, p Preview, loc upd.Location, in Input, actor string) error {
+	g := m.git()
+	f, err := g.ReadFile(ctx, loc.Repo, loc.Branch, loc.Path)
+	if err != nil {
+		return err
+	}
+	if f == nil {
+		return fmt.Errorf("%s is no longer in %s", loc.Path, loc.Repo)
+	}
+	c, err := maskedit.Apply(p.Kind, loc.Path, string(f.Content), in.Old, in.New)
+	if err != nil {
+		return fmt.Errorf("In git the file is not the same as on the machine: %w", err)
+	}
+	f.Content = []byte(c.Raw)
+	what := fmt.Sprintf("Change %s", loc.Path)
+	ch, err := g.ProposeFiles(ctx, loc.Repo, loc.Branch, "edit-"+e.ID[:8], []upd.RepoFile{*f}, what, "Proposed from Farranest for "+e.Container+".")
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(f.Content)
+	e.PRURL, e.Status = ch.PRURL, Proposed
+	e.data.Change, e.data.Expect = &ch, map[string]string{loc.Path: hex.EncodeToString(sum[:])}
+	e.Diff = maskedit.Diff(c.Before, c.After)
+	e.data.Diff = e.Diff
+	if err := m.insert(ctx, e, actor); err != nil {
+		return err
+	}
+	e.AuditID = m.Audit.Record(ctx, actor, "app.edit", "container:"+e.Container, fmt.Sprintf("Opened a pull request to change %s", e.Path), audit.NewUndo("app.edit", undoData{e.ID}))
+	m.set(e, Proposed, "A pull request is open: the change is deployed once someone merges it")
+	return nil
+}
+
+// refused: the agent answered that it did not do it, or never will.
+func refused(err error) bool {
+	var said *fleet.LookError
+	return errors.As(err, &said) || errors.Is(err, fleet.ErrEditOff) || errors.Is(err, fleet.ErrEditOld) || errors.Is(err, fleet.ErrNotFound)
+}
+
+// insist repeats what only fails because the machine can't be reached.
+func (m *Manager) insist(ctx context.Context, fn func(context.Context) error) error {
+	for wait := m.Times.Poll; ; wait = min(2*wait, time.Minute) {
+		err := fn(ctx)
+		if err == nil || refused(err) || !sleep(ctx, wait) {
+			return err
+		}
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
+// unwrite ends a change nobody knows whether it got written.
+func (m *Manager) unwrite(e *Edit) {
+	err := m.insist(m.ctx, func(ctx context.Context) error { return m.Fleet.EditRestore(ctx, e.machine, e.ID) })
+	switch {
+	case m.ctx.Err() != nil:
+	case err == nil || strings.Contains(err.Error(), agentproto.NoEdit):
+		m.set(e, Failed, "It was cut short while writing: the file is as it was")
+	default:
+		m.lost(e, "It was cut short while writing", err)
+	}
+}
+
+// finish has the app take the change and checks it. If the hub stops, it
+// starts again from here.
+func (m *Manager) finish(e *Edit) {
+	why := m.up(e)
+	if why == "" {
+		m.set(e, Checking, "")
+		why = m.check(e, true)
+	}
+	switch {
+	case m.ctx.Err() != nil:
+	case why != "":
+		m.revert(e, why)
+	default:
+		m.set(e, Done, "The app is running with the change")
+	}
+}
+
+func (m *Manager) up(e *Edit) string {
+	ctx, cancel := context.WithTimeout(m.ctx, m.Times.Up)
+	defer cancel()
+	if err := m.insist(ctx, func(ctx context.Context) error { return m.Fleet.EditUp(ctx, e.machine, e.ID) }); err != nil {
+		return "The app did not start: " + err.Error()
+	}
+	return ""
+}
+
+// check says what is wrong with the app, "" if nothing.
+func (m *Manager) check(e *Edit, monitors bool) string {
+	began := time.Now()
+	var since time.Time // running like this
+	var id string
+	why := "The container could not be looked at"
+	for {
+		d, err := m.Fleet.LookContainer(m.ctx, e.Container)
+		now := time.Now()
+		switch run := fmt.Sprint(d.ID, d.StartedAt, d.RestartCount); {
+		case err != nil:
+			since = time.Time{}
+		case d.State != "running":
+			since, why = time.Time{}, fmt.Sprintf("The container does not stay running (%s, exit code %d)", d.State, d.ExitCode)
+		case d.Health != nil && d.Health.Status == "unhealthy":
+			return "The container's healthcheck says it is unhealthy"
+		case since.IsZero() || run != id:
+			since, id, why = now, run, "The container keeps restarting"
+		case now.Sub(since) >= m.Times.Settle:
+			if d.Health == nil || d.Health.Status != "starting" {
+				if monitors {
+					return m.probe(e)
+				}
+				return ""
+			}
+			if now.Sub(began) >= m.Times.Health {
+				return "The container's healthcheck did not pass in time"
+			}
+		}
+		if since.IsZero() || now.Sub(since) < m.Times.Settle {
+			if now.Sub(began) >= m.Times.Start {
+				return why
+			}
+		}
+		if !sleep(m.ctx, m.Times.Poll) {
+			return ""
+		}
+	}
+}
+
+func (m *Manager) probe(e *Edit) string {
+	end := time.Now().Add(m.Times.Monitor)
+	for _, id := range m.Monitors(e.Container) {
+		for {
+			ok, what := m.Probe(m.ctx, id)
+			if ok {
+				break
+			}
+			if time.Now().After(end) {
+				return "Its monitor still fails: " + what
+			}
+			if !sleep(m.ctx, m.Times.Poll) {
+				return ""
+			}
+		}
+	}
+	return ""
+}
+
+// revert puts the file back and has the app take it.
+func (m *Manager) revert(e *Edit, why string) {
+	m.set(e, Reverting, why)
+	err := m.insist(m.ctx, func(ctx context.Context) error { return m.Fleet.EditRestore(ctx, e.machine, e.ID) })
+	if m.ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		m.lost(e, why, err)
+		return
+	}
+	bad := m.up(e)
+	if bad == "" && e.data.Worked {
+		bad = m.check(e, false)
+	}
+	if m.ctx.Err() != nil {
+		return
+	}
+	m.Audit.Reverted(m.ctx, e.AuditID, "system")
+	m.Audit.Record(m.ctx, "system", "app.edit.reverted", "container:"+e.Container, fmt.Sprintf("Put %s back as it was: %s", e.Path, why), nil)
+	if bad != "" {
+		m.lost(e, why, errors.New("the file is as it was, but the app is not: "+bad))
+		return
+	}
+	m.set(e, Reverted, why+". The file is back as it was and the app runs with it")
+}
+
+// lost: a person has to look at it.
+func (m *Manager) lost(e *Edit, why string, err error) {
+	m.set(e, RevertFailed, fmt.Sprintf("%s. It could not be undone: %v", why, err))
+	if m.Notify != nil {
+		m.Notify(notify.Notification{Kind: "app.edit", Severity: notify.SeverityWarning, Tags: []string{"warning"},
+			Title: fmt.Sprintf("A change of %s could not be undone", name(e.Container)), Message: e.Message})
+	}
+}
+
+func name(container string) string {
+	_, n, _ := strings.Cut(container, ":")
+	return n
+}
+
+type undoData struct {
+	ID string `json:"id"`
+}
+
+// undo is the handler of the audit log.
+func (m *Manager) undo(ctx context.Context, raw json.RawMessage) error {
+	if m.ReadOnly {
+		return ErrOnly
+	}
+	var d undoData
+	json.Unmarshal(raw, &d)
+	list, err := m.query(ctx, `id=?`, d.ID)
+	if err != nil || len(list) != 1 {
+		return errors.Join(errors.New("This change is no longer known"), err)
+	}
+	e := list[0]
+	if !m.claim(e.Container) {
+		return ErrBusy
+	}
+	defer m.release(e.Container)
+	// It may have ended meanwhile.
+	if list, err = m.query(ctx, `id=?`, d.ID); err != nil || len(list) != 1 {
+		return errors.Join(errors.New("This change is no longer known"), err)
+	}
+	switch e = list[0]; e.Status {
+	case Done, RevertFailed:
+	case Proposed:
+		return m.undoGit(ctx, e)
+	default:
+		return errors.New("This change is already undone")
+	}
+	status, message := e.Status, e.Message
+	m.set(e, Reverting, "Undone")
+	if err := m.Fleet.EditRestore(context.WithoutCancel(ctx), e.machine, e.ID); err != nil {
+		m.set(e, status, message)
+		return err
+	}
+	why := m.up(e)
+	if why == "" && e.data.Worked {
+		why = m.check(e, false)
+	}
+	if m.ctx.Err() != nil {
+		return m.ctx.Err()
+	}
+	if why != "" {
+		err := fmt.Errorf("The file is as it was, but the app is not: %s", why)
+		m.set(e, RevertFailed, err.Error())
+		return err
+	}
+	m.set(e, Reverted, "Undone")
+	return nil
+}
+
+func (m *Manager) undoGit(ctx context.Context, e *Edit) error {
+	g := m.git()
+	if g == nil || e.data.Change == nil {
+		return errors.New("There is no git server set up now")
+	}
+	st, err := g.Status(ctx, *e.data.Change)
+	if err != nil {
+		return err
+	}
+	switch {
+	case st.Merged:
+		if _, err := g.RestoreFiles(ctx, *e.data.Change, e.data.Expect, "Undo the change of "+path.Base(e.Path)); err != nil {
+			return err
+		}
+	case !st.Closed:
+		return errors.New("Its pull request is still open: close it instead")
+	}
+	m.set(e, Reverted, "Undone")
+	return nil
+}
+
+func (m *Manager) insert(ctx context.Context, e *Edit, actor string) error {
+	b, _ := json.Marshal(e.data)
+	_, err := m.DB.ExecContext(ctx, `INSERT INTO app_edits(id,container,machine,path,status,message,actor,data,at) VALUES(?,?,?,?,?,?,?,?,?)`,
+		e.ID, e.Container, e.machine, e.Path, e.Status, e.Message, actor, string(b), e.At.UnixMilli())
+	return err
+}
+
+func (m *Manager) set(e *Edit, status, message string) {
+	e.Status, e.Message = status, message
+	var finished any
+	switch status {
+	case Writing, Restarting, Checking, Reverting:
+	default:
+		finished = time.Now().UnixMilli()
+	}
+	if _, err := m.DB.Exec(`UPDATE app_edits SET status=?, message=?, audit_id=?, finished=? WHERE id=?`, status, message, e.AuditID, finished, e.ID); err != nil {
+		m.Log.Error("app edit not saved", "id", e.ID, "status", status, "err", err)
+	}
+}
+
+func (m *Manager) query(ctx context.Context, where string, args ...any) ([]*Edit, error) {
+	rows, err := m.DB.QueryContext(ctx, `SELECT id,container,machine,path,status,message,data,at,audit_id FROM app_edits WHERE `+where+` ORDER BY at`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Edit
+	for rows.Next() {
+		e := &Edit{}
+		var raw string
+		var at int64
+		if err := rows.Scan(&e.ID, &e.Container, &e.machine, &e.Path, &e.Status, &e.Message, &raw, &at, &e.AuditID); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(raw), &e.data); err != nil {
+			return nil, err
+		}
+		e.At, e.Service, e.Diff = time.UnixMilli(at), e.data.Service, e.data.Diff
+		if e.data.Change != nil {
+			e.PRURL = e.data.Change.PRURL
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func newID() string {
+	b := make([]byte, 12)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}

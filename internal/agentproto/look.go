@@ -284,5 +284,7 @@ type LookFile struct {
 	Bytes    int64  `json:"bytes"`
 	Modified int64  `json:"modified,omitempty"` // unix ms
 	Content  string `json:"content,omitempty"`  // with its secrets hidden
-	Error    string `json:"error,omitempty"`
+	// Version changes with any write to the file. It says nothing of what is in it.
+	Version string `json:"version,omitempty"`
+	Error   string `json:"error,omitempty"`
 }

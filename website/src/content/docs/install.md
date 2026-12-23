@@ -131,6 +131,34 @@ To see and act on that machine's containers, run two `lscr.io/linuxserver/socket
 
 From then on Farranest can also [look inside the machine](../security/#what-farranest-reads-inside-a-machine) when something fails. Set `allow.look: false` in `agent.yml` to refuse it.
 
+#### Changing the apps' files
+
+Farranest can [change an app's compose file, `.env` or configuration](../security/#changing-an-apps-files), but not until you allow it on the machine. The agent needs Docker, which is equivalent to root, and permission to write in the folders of your apps and to leave each file with the owner it had:
+
+1. Add the agent to the Docker group: `sudo usermod -aG docker farranest-agent`.
+2. Run `sudo systemctl edit farranest-agent` and add these lines, with your folders:
+
+   ```ini
+   [Service]
+   SupplementaryGroups=docker
+   ReadWritePaths=/opt/appdata
+   CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE
+   AmbientCapabilities=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE
+   ```
+
+3. In `/etc/farranest/agent.yml`, set the same folders and allow it:
+
+   ```yaml
+   allow:
+     edit: true
+   compose:
+     roots: [/opt/appdata]
+   ```
+
+4. Run `sudo systemctl restart farranest-agent`.
+
+Without the write permission the agent refuses the change and says which file it could not write. It needs Docker Compose version 2.
+
 To run the agent in a container instead, use the *Docker Compose* tab of *Add machine*, which gives a compose block with the hub address, key and token already filled in. A containerized agent cannot see or restart systemd units or read the journal.
 
 #### Disks behind a RAID controller

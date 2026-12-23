@@ -39,7 +39,7 @@ func (c *Case) wrong() string {
 	if err != nil {
 		return "its scene can't be read"
 	}
-	if _, err := s.stack.order(); err != nil {
+	if _, err := s.stack.Order(); err != nil {
 		return "a service depends on one that isn't there, or on itself"
 	}
 	service := func(n string) bool { _, ok := s.stack.Services[n]; return ok }

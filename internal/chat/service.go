@@ -740,7 +740,10 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			v.Args = b
 			v.Action = &Action{Description: describe(d, args)}
 			if judged.Says != "" {
-				v.Action.Description += ": " + judged.Says
+				if judged.Says[0] != '\n' {
+					v.Action.Description += ": "
+				}
+				v.Action.Description += judged.Says
 			}
 			v.Targets = judged.Targets
 			if len(v.Targets) == 0 {
@@ -1125,7 +1128,7 @@ func describe(d mcp.Def, args map[string]any) string {
 	for k, v := range args {
 		// A script squeezed into one line hides what it does; the card shows
 		// these whole, with their line breaks, under the description.
-		if s, _ := v.(string); k == "idempotencyKey" || blockArgs[k] || strings.ContainsAny(s, "\r\n") {
+		if s, _ := v.(string); k == "idempotencyKey" || blockArgs[k] || d.Name == "edit_app_config" && k != "container" && k != "path" || strings.ContainsAny(s, "\r\n") {
 			continue
 		}
 		keys = append(keys, k)

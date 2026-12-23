@@ -372,11 +372,13 @@ without an account, so its port is treated as reachable by anyone
     `restic.restore`, `restic.init` (only with `tasks.enabled`),
   - `look.logs`, `look.processes`, `look.disk`, `look.usage`, `look.units`,
     `look.unit`, `look.ports`, `look.container`, `look.files`, `look.file`
-    (unless `allow.look` is false).
+    (unless `allow.look` is false),
+  - `edit.preview`, `edit.apply`, `edit.up`, `edit.restore` (only with
+    `allow.edit` and folders in `compose.roots`).
 
   The agent rejects any other name. Without `tasks.enabled` it runs no
   program chosen by the hub: only `journalctl` and
-  `docker compose`/`docker image tag`, with fixed arguments and validated names
+  `docker compose`, `docker image tag`, `docker inspect` and `docker restart`, with fixed arguments and validated names
   (container, unit, compose project and service). **With `tasks.enabled` the
   hub is root on that machine**: `tasks.apply` writes bash scripts that
   systemd runs as root, `jobs.run` starts them, and `compose.snapshot*` and
@@ -507,6 +509,28 @@ without an account, so its port is treated as reachable by anyone
   could carry what the AI has read out of the house. Of a web address, only its root: on a badly made device, opening
   another path (`/reboot`) does something, so a path asks too. A device that
   does something when its front page is opened is an accepted risk.
+- **Changing an app's files** (`edit.*`, `allow.edit` in `agent.yml`, **off by
+  default** and separate from `allow.look`; the hub cannot change it, and it
+  does nothing without folders in `compose.roots`). **With it on, a compromised hub is root on
+  that machine**, as with `compose.roots` alone: a compose file can mount the disk.
+  What the agent guarantees to an honest hub whose AI model has been misled:
+  - the file is one that the container's app declares, inside `compose.roots` after
+    resolving links. A link put in the path meanwhile is not followed, and a file with
+    another hard link is left alone;
+  - the change is refused if the file is not the version that was read;
+  - the model never sees a secret and cannot write, change, move or copy a hidden value,
+    not even to another key or through a variable of an `.env`. A secret that
+    `internal/redact` does not recognise is not protected, as when reading;
+  - it says that a change needs a person unless every setting that changes, once Docker
+    Compose has read both versions, is in a short list: limits, restart and
+    healthcheck times of that service. An unknown key needs a person. `.env` files and an app's own
+    files always do. The hub asks again when it applies, so nothing the model says
+    avoids the card;
+  - the file is replaced whole, with a copy kept first, the same owner, mode and ACL, or not at all.
+    A change that leaves the app without working is put back.
+
+  An API key needs `admin`, and what needs a person becomes a pending approval. **Accepted**: a change of the free list can still
+  make an app worse, such as a limit too low that only fails later; it is in the audit log with its undo.
 - **Composes of third-party apps (phase 5)**: only in the folders of
   `compose.roots` in `agent.yml` (empty by default: rejected). Inside
   them, only compose files (`compose*.yml`, `docker-compose*.yml`) and
@@ -577,7 +601,9 @@ without an account, so its port is treated as reachable by anyone
   rewrite a raw script that runs `restic forget`. Mitigation:
   each save is a restorable version and is in the audit log, and
   Farranest's AI agents cannot create or edit tasks. Their only effects are
-  the watchdog's `run_runbook`, `restart_unit` and `run_task`. `run_task`
+  the watchdog's `run_runbook`, `restart_unit`, `run_task` and `edit_app_config`.
+  The last one only leaves a change of an app's file waiting for a person, whatever
+  the autopilot's policy. `run_task`
   launches only a **remedy**: a task of the incident's machine named
   `remedy-*`, with a manual trigger, enabled and applied (checked by
   Farranest, not by the model). A remedy runs as root, and with the

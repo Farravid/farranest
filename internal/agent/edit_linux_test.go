@@ -1,0 +1,573 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+	"gopkg.in/yaml.v3"
+
+	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/redact"
+)
+
+// fakeDocker is the docker CLI of a machine with one app. Its «compose config»
+// merges the files and follows extends, as the real one does.
+type fakeDocker struct {
+	t       *testing.T
+	inspect map[string]any
+	hash    string
+	image   string
+	ran     []string
+	fail    string // what «up» says when it fails
+}
+
+func (d *fakeDocker) run(_ context.Context, stdin []byte, args ...string) ([]byte, []byte, error) {
+	line := strings.Join(args, " ")
+	switch {
+	case strings.HasPrefix(line, "container inspect "):
+		b, _ := json.Marshal([]any{d.inspect})
+		return b, nil, nil
+	case strings.HasPrefix(line, "image inspect "):
+		return []byte(d.image + "\n"), nil, nil
+	case strings.Contains(line, " config --hash "):
+		return []byte(args[len(args)-1] + " " + d.hash + "\n"), nil, nil
+	case strings.HasSuffix(line, " config --format json"):
+		var files []string
+		for i, a := range args {
+			if a == "-f" {
+				files = append(files, args[i+1])
+			}
+		}
+		m, err := d.config(files, stdin)
+		if err != nil {
+			return nil, []byte(err.Error()), errors.New("exit status 1")
+		}
+		b, _ := json.Marshal(m)
+		return b, nil, nil
+	}
+	d.ran = append(d.ran, line)
+	if d.fail != "" {
+		return nil, []byte(d.fail), errors.New("exit status 1")
+	}
+	return nil, nil, nil
+}
+
+func (d *fakeDocker) config(files []string, stdin []byte) (map[string]any, error) {
+	out := map[string]any{"services": map[string]any{}}
+	for _, f := range files {
+		b := stdin
+		if f != "-" {
+			b, _ = os.ReadFile(f)
+		}
+		var v map[string]any
+		if err := yaml.Unmarshal(b, &v); err != nil {
+			return nil, err
+		}
+		services, _ := v["services"].(map[string]any)
+		for name, s := range services {
+			m, ok := s.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("services.%s must be a mapping", name)
+			}
+			if m["mem_limit"] == "a lot" {
+				return nil, fmt.Errorf("services.%s.mem_limit is not a size, near hunter22", name)
+			}
+			if e, ok := m["extends"].(map[string]any); ok {
+				dir := filepath.Dir(files[0])
+				if files[0] == "-" {
+					dir = filepath.Dir(d.inspect["dir"].(string) + "/x")
+				}
+				b, _ := os.ReadFile(filepath.Join(dir, e["file"].(string)))
+				var base map[string]any
+				yaml.Unmarshal(b, &base)
+				t := base["services"].(map[string]any)[e["service"].(string)].(map[string]any)
+				delete(m, "extends")
+				m = both(t, m)
+			}
+			if old, ok := out["services"].(map[string]any)[name].(map[string]any); ok {
+				for k, v := range m {
+					old[k] = v
+				}
+				m = old
+			}
+			out["services"].(map[string]any)[name] = m
+		}
+	}
+	return out, nil
+}
+
+const editCompose = `x-limits: &limits
+  mem_limit: 24m
+x-open: &open
+  privileged: true
+services:
+  app:
+    <<: *limits
+    image: example/app:1
+    restart: "no"
+    ports: ["8080:80"]
+    environment:
+      DB_PASSWORD: hunter22
+      TITLE: App
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 5s
+  db:
+    image: example/db:1
+    mem_limit: 50m
+`
+
+type editing struct {
+	*testing.T
+	a    *Agent
+	d    *fakeDocker
+	dir  string
+	file string
+}
+
+func newEditing(t *testing.T) *editing {
+	dir := realTemp(t)
+	app := filepath.Join(dir, "apps/app")
+	e := &editing{T: t, dir: app, file: write(t, app+"/compose.yaml", editCompose), a: lookAgent()}
+	write(t, app+"/.env", "TZ=UTC\nDB=hunter22\n")
+	write(t, app+"/data/app.yaml", "port: 8o80\npassword: hunter22\n")
+	in := inspected(app, e.file, app+"/data")
+	in["dir"] = app
+	in["Image"] = "sha256:aaa"
+	in["Config"].(map[string]any)["Image"] = "example/app:1"
+	l := in["Config"].(map[string]any)["Labels"].(map[string]string)
+	l["com.docker.compose.project"], l["com.docker.compose.service"], l["com.docker.compose.config-hash"] = "home", "app", "h1"
+	e.d = &fakeDocker{t: t, inspect: in, hash: "h1", image: "sha256:aaa"}
+	e.a.runDocker = e.d.run
+	e.a.Cfg.Allow.Edit = true
+	e.a.Cfg.StateDir = filepath.Join(dir, "state")
+	e.a.Cfg.Compose.Roots = []string{filepath.Join(dir, "apps")}
+	e.a.Compose = NewCompose(e.a.Cfg)
+	return e
+}
+
+func (e *editing) preview(path, old, new string) (agentproto.EditPreview, error) {
+	var p agentproto.EditPreview
+	err := ask(e.T, e.a, "edit.preview", agentproto.EditArgs{Container: "app", Path: path, Old: old, New: new}, &p)
+	return p, err
+}
+
+func (e *editing) apply(id, path, old, new string, approved bool) error {
+	e.Helper()
+	p, err := e.preview(path, old, new)
+	if err != nil {
+		e.Fatal(err)
+	}
+	return ask(e.T, e.a, "edit.apply", agentproto.EditArgs{ID: id, Container: "app", Path: path, Old: old, New: new, Version: p.Version, Approved: approved}, nil)
+}
+
+func (e *editing) content(p string) string {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		e.Fatal(err)
+	}
+	return string(b)
+}
+
+func (e *editing) noLitter() {
+	e.Helper()
+	filepath.WalkDir(filepath.Dir(e.dir), func(p string, d os.DirEntry, err error) error {
+		if strings.Contains(p, ".farranest-") {
+			e.Errorf("left behind: %s", p)
+		}
+		return nil
+	})
+}
+
+func TestEditIsOffUnlessAllowed(t *testing.T) {
+	e := newEditing(t)
+	e.a.Cfg.Allow.Edit = false
+	if _, err := e.preview(e.file, "24m", "96m"); err == nil || !strings.Contains(err.Error(), "edit_off") {
+		t.Errorf("%v", err)
+	}
+	e.a.Cfg.Allow.Edit = true
+	no := false
+	if e.a.Cfg.Allow.Look = &no; e.a.Cfg.CanEdit() {
+		t.Error("it can't look and it can change")
+	}
+	if e.a.Cfg.Allow.Look = nil; !e.a.Cfg.CanEdit() {
+		t.Error("allowed and refused")
+	}
+	if e.a.Cfg.Compose.Roots = nil; e.a.Cfg.CanEdit() {
+		t.Error("nothing is open to changes and it can change")
+	}
+}
+
+// Only what is known to be harmless goes without a person, however it is written.
+func TestEditWhatNeedsAPerson(t *testing.T) {
+	service := func(line string) (string, string) {
+		return "    restart: \"no\"\n", "    restart: \"no\"\n    " + line + "\n"
+	}
+	danger := []string{
+		"network_mode: host", "networks: [lan]", "volumes: [\"/:/host\"]", "tmpfs: /x", "privileged: true", "devices: [\"/dev/sda\"]",
+		"cap_add: [ALL]", "cap_drop: [ALL]", "security_opt: [\"seccomp:unconfined\"]", "user: root", "command: sh", "entrypoint: sh", "pid: host", "ipc: host", "uts: host",
+		"userns_mode: host", "cgroup_parent: x", "cgroup: host", "group_add: [docker]", "sysctls: {net.core.somaxconn: 1}", "ulimits: {nofile: 1}", "extra_hosts: [\"a:192.0.2.1\"]",
+		"dns: 192.0.2.1", "env_file: x.env", "labels: {a: b}", "logging: {driver: none}", "depends_on: [db]", "runtime: x", "build: .", "pull_policy: always", "secrets: [a]",
+		"configs: [a]", "working_dir: /", "init: true", "read_only: false", "container_name: x", "hostname: x", "expose: [\"1\"]", "profiles: [a]", "oom_kill_disable: true",
+		"oom_score_adj: -1000", "stop_signal: SIGKILL", "gpus: all", "post_start: [{command: x}]", "develop: {}", "deploy: {replicas: 0}", "an_option_of_tomorrow: 1", "blkio_config: {weight: 1}",
+		"<<: *open",
+	}
+	for _, l := range danger {
+		t.Run(l, func(t *testing.T) {
+			e := newEditing(t)
+			old, new := service(l)
+			if strings.HasPrefix(l, "<<") {
+				old, new = "<<: *limits", "<<: [*limits, *open]"
+			}
+			p, err := e.preview(e.file, old, new)
+			// Their name reads as that of a secret, so nobody may write them.
+			if strings.HasPrefix(l, "secrets") || strings.HasPrefix(l, "security_opt") {
+				if err == nil || !strings.Contains(err.Error(), "does not write secrets") {
+					t.Errorf("%+v %v", p, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Free || len(p.Why) == 0 {
+				t.Errorf("without a person: %+v", p)
+			}
+			if err := e.apply("e1", e.file, old, new, false); err == nil || !strings.Contains(err.Error(), "needs_person") {
+				t.Errorf("applied: %v", err)
+			}
+			if e.content(e.file) != editCompose {
+				t.Error("written")
+			}
+		})
+	}
+	for _, c := range []struct{ name, old, new, key string }{
+		{"port", "8080:80", "0.0.0.0:80:80", "services.app.ports"},
+		{"image", "example/app:1", "example/app:2", "services.app.image"},
+		{"environment", "TITLE: App", "TITLE: Other", "services.app.environment.TITLE"},
+		{"health check that runs something", `"true"`, `"rm"`, "services.app.healthcheck.test"},
+		{"through an anchor", "x-limits: &limits\n  mem_limit: 24m", "x-limits: &limits\n  mem_limit: 24m\n  privileged: true", "services.app.privileged"},
+		{"a block swapped", "<<: *limits", "<<: *open", "services.app.privileged"},
+		{"another service", "mem_limit: 50m", "mem_limit: 60m", "services.db.mem_limit"},
+		{"another service's as well", "services:\n  app:", "networks:\n  lan: {}\nservices:\n  app:", "networks.lan"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, err := newEditing(t).with(c.old, c.new)
+			if err != nil || p.Free || !slices.ContainsFunc(p.Keys, func(k string) bool { return strings.HasPrefix(k, c.key) }) {
+				t.Errorf("%+v %v", p, err)
+			}
+			if b, _ := json.Marshal(p); strings.Contains(string(b), "hunter") {
+				t.Errorf("a secret left the machine: %s", b)
+			}
+		})
+	}
+	t.Run("only a comment", func(t *testing.T) {
+		if p, err := newEditing(t).with("services:", "# x\nservices:"); err != nil || p.Free {
+			t.Errorf("%+v %v", p, err)
+		}
+	})
+	for _, c := range []struct{ name, old, new string }{
+		{"memory", "mem_limit: 24m", "mem_limit: 96m"},
+		{"restart", `restart: "no"`, "restart: unless-stopped"},
+		{"health check times", "interval: 5s", "interval: 30s\n      retries: 5"},
+		{"deploy limits", `restart: "no"`, "restart: \"no\"\n    deploy: {resources: {limits: {memory: 96m, cpus: \"1\"}}}"},
+	} {
+		t.Run("free: "+c.name, func(t *testing.T) {
+			if p, err := newEditing(t).with(c.old, c.new); err != nil || !p.Free || len(p.Keys) == 0 {
+				t.Errorf("%+v %v", p, err)
+			}
+		})
+	}
+}
+
+func (e *editing) with(old, new string) (agentproto.EditPreview, error) {
+	return e.preview(e.file, old, new)
+}
+
+func TestEditWithExtendsAndSeveralFiles(t *testing.T) {
+	e := newEditing(t)
+	write(t, e.dir+"/base.yaml", "services:\n  tpl:\n    privileged: true\n    mem_limit: 5m\n")
+	p, err := e.with(`restart: "no"`, "restart: \"no\"\n    extends: {file: base.yaml, service: tpl}")
+	if err != nil || p.Free || !slices.Contains(p.Keys, "services.app.privileged") {
+		t.Errorf("extends: %+v %v", p, err)
+	}
+
+	// The second file is the one that changes, and the first keeps its own.
+	e = newEditing(t)
+	over := write(t, e.dir+"/compose.override.yaml", "services:\n  app:\n    mem_limit: 30m\n")
+	l := e.d.inspect["Config"].(map[string]any)["Labels"].(map[string]string)
+	l[projectLabel+"config_files"] = e.file + "," + over
+	if p, err := e.preview(over, "30m", "40m"); err != nil || !p.Free {
+		t.Errorf("%+v %v", p, err)
+	}
+	if p, err := e.preview(over, "mem_limit: 30m", "mem_limit: 30m\n    user: root"); err != nil || p.Free {
+		t.Errorf("%+v %v", p, err)
+	}
+	// Overridden: the text says one thing and the project another.
+	if p, err := e.preview(e.file, "24m", "96m"); err != nil || !p.Free || !slices.Equal(p.Keys, []string{"services.app.mem_limit"}) {
+		t.Errorf("%+v %v", p, err)
+	}
+}
+
+func TestEditStateOfTheApp(t *testing.T) {
+	for _, c := range []struct {
+		name, why string
+		do        func(e *editing)
+	}{
+		{"a pending change of a person", "not running with these files", func(e *editing) { e.d.hash = "h2" }},
+		{"another image under the tag", "also updates it", func(e *editing) { e.d.image = "sha256:bbb" }},
+		{"others on its network", "use its network", func(e *editing) {
+			write(e.T, e.file, editCompose+"  side:\n    image: x\n    network_mode: service:app\n")
+		}},
+	} {
+		e := newEditing(t)
+		c.do(e)
+		if p, err := e.with("24m", "96m"); err != nil || p.Free || !strings.Contains(strings.Join(p.Why, "\n"), c.why) {
+			t.Errorf("%s: %+v %v", c.name, p, err)
+		}
+	}
+}
+
+func TestEditRefuses(t *testing.T) {
+	e := newEditing(t)
+	outside := write(t, filepath.Dir(filepath.Dir(e.dir))+"/other/conf.yaml", "a: 1\n")
+	for _, c := range []struct{ name, path, old, new, err string }{
+		{"a file of nobody", outside, "a: 1", "a: 2", "not among the files"},
+		{"no path", "compose.yaml", "a", "b", "invalid path"},
+		{"a value docker compose rejects", e.file, "24m", "a lot", "does not accept"},
+		{"a secret", e.file, "DB_PASSWORD: " + redact.Masked, "DB_PASSWORD: x", "hidden"},
+	} {
+		_, err := e.preview(c.path, c.old, c.new)
+		if err == nil || !strings.Contains(err.Error(), c.err) {
+			t.Errorf("%s: %v", c.name, err)
+		} else if strings.Contains(err.Error(), "hunter") {
+			t.Errorf("%s: the error tells a secret: %v", c.name, err)
+		}
+	}
+	// A mounted folder outside compose.roots can be read, not changed.
+	e.d.inspect["Mounts"] = []any{map[string]any{"Type": "bind", "Source": filepath.Dir(outside)}}
+	if _, err := e.preview(outside, "a: 1", "a: 2"); err == nil || !strings.Contains(err.Error(), "outside compose.roots") {
+		t.Errorf("%v", err)
+	}
+	// A link that leaves the app, as its file or as its folder.
+	link := filepath.Join(e.dir, "data/link.yaml")
+	os.Symlink(outside, link)
+	os.Symlink(filepath.Dir(outside), filepath.Join(e.dir, "data/linked"))
+	e.d.inspect["Mounts"] = []any{map[string]any{"Type": "bind", "Source": e.dir + "/data"}}
+	for _, p := range []string{link, e.dir + "/data/linked/conf.yaml"} {
+		if _, err := e.preview(p, "a: 1", "a: 2"); err == nil {
+			t.Errorf("%s was followed", p)
+		}
+	}
+	os.Remove(e.file)
+	os.Symlink(outside, e.file)
+	if _, err := e.preview(e.file, "a: 1", "a: 2"); err == nil {
+		t.Error("a compose file that is a link out of the app")
+	}
+	if e.content(outside) != "a: 1\n" {
+		t.Error("written outside")
+	}
+	// Two names for one file.
+	e = newEditing(t)
+	os.Link(e.file, e.dir+"/twin.yaml")
+	if _, err := e.with("24m", "96m"); err == nil || !strings.Contains(err.Error(), "hard link") {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestEditApplyAndRestore(t *testing.T) {
+	e := newEditing(t)
+	os.Chmod(e.file, 0o640)
+	if err := unix.Setxattr(e.file, "user.note", []byte("kept"), 0); err != nil {
+		t.Logf("no extended attributes here: %v", err)
+	}
+	var before, after unix.Stat_t
+	unix.Stat(e.file, &before)
+	same := func(what string) {
+		t.Helper()
+		unix.Stat(e.file, &after)
+		v := make([]byte, 16)
+		n, _ := unix.Getxattr(e.file, "user.note", v)
+		if after.Mode != before.Mode || after.Uid != before.Uid || after.Gid != before.Gid || n > 0 && string(v[:n]) != "kept" {
+			t.Errorf("%s: %+v %+v %q", what, before, after, v[:max(n, 0)])
+		}
+		e.noLitter()
+	}
+	if err := e.apply("e1", e.file, "24m", "96m", false); err != nil {
+		t.Fatal(err)
+	}
+	same("written")
+	if want := strings.Replace(editCompose, "24m", "96m", 1); e.content(e.file) != want {
+		t.Errorf("%s", e.content(e.file))
+	}
+	if err := ask(t, e.a, "edit.up", agentproto.EditIDArgs{ID: "e1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if want := "compose -p home --project-directory " + e.dir + " -f " + e.file + " up -d --no-deps --no-build --pull never app"; !slices.Equal(e.d.ran, []string{want}) {
+		t.Errorf("%q", e.d.ran)
+	}
+	for i, want := range []bool{true, false} { // the second time there is nothing to do
+		var r agentproto.EditRestored
+		if err := ask(t, e.a, "edit.restore", agentproto.EditIDArgs{ID: "e1"}, &r); err != nil || r.Changed != want {
+			t.Errorf("%d: %+v %v", i, r, err)
+		}
+		if e.content(e.file) != editCompose {
+			t.Error("not put back")
+		}
+	}
+	same("put back")
+	if err := e.apply("e1", e.file, "24m", "96m", false); err == nil {
+		t.Error("an id twice loses the first copy")
+	}
+	if err := ask(t, e.a, "edit.restore", agentproto.EditIDArgs{ID: "e9"}, nil); err == nil || !strings.HasPrefix(err.Error(), agentproto.NoEdit) {
+		t.Errorf("%v", err)
+	}
+	// What docker says when it fails has no secrets.
+	e.d.fail = "bad: hunter22"
+	if err := ask(t, e.a, "edit.up", agentproto.EditIDArgs{ID: "e1"}, nil); err == nil || strings.Contains(err.Error(), "hunter") {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestEditConfigFile(t *testing.T) {
+	e := newEditing(t)
+	p := e.dir + "/data/app.yaml"
+	if v, err := e.preview(p, "8o80", "8080"); err != nil || v.Free || v.Kind != "config" {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if err := e.apply("c1", p, "8o80", "8080", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.content(p); got != "port: 8080\npassword: hunter22\n" {
+		t.Errorf("%q", got)
+	}
+	if err := ask(t, e.a, "edit.up", agentproto.EditIDArgs{ID: "c1"}, nil); err != nil || !strings.HasSuffix(e.d.ran[0], " restart app") {
+		t.Errorf("%v %q", err, e.d.ran)
+	}
+	if err := e.apply("c2", e.dir+"/.env", "TZ="+redact.Masked, "TZ="+redact.Masked+"\nPORT=1", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.content(e.dir + "/.env"); got != "TZ=UTC\nPORT=1\nDB=hunter22\n" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestEditFileChangedMeanwhile(t *testing.T) {
+	e := newEditing(t)
+	p, err := e.with("24m", "96m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := strings.Replace(editCompose, "example/db:1", "example/db:2", 1)
+	os.WriteFile(e.file, []byte(mine), 0o644)
+	err = ask(t, e.a, "edit.apply", agentproto.EditArgs{ID: "e1", Container: "app", Path: e.file, Old: "24m", New: "96m", Version: p.Version, Approved: true}, nil)
+	if err == nil || err.Error() != errEdited.Error() || e.content(e.file) != mine {
+		t.Errorf("%v", err)
+	}
+	// At the last moment.
+	if err := replaceFile(e.file, "e1", []byte("x"), p.Version); !errors.Is(err, errEdited) || e.content(e.file) != mine {
+		t.Errorf("%v", err)
+	}
+	e.noLitter()
+	// And after it was written: neither put back nor brought up.
+	if err := e.apply("e2", e.file, "24m", "96m", false); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(e.file, []byte(mine+"# a person\n"), 0o644)
+	for _, c := range []string{"edit.restore", "edit.up"} {
+		if err := ask(t, e.a, c, agentproto.EditIDArgs{ID: "e2"}, nil); err == nil || !strings.Contains(err.Error(), "has changed since") {
+			t.Errorf("%s: %v", c, err)
+		}
+	}
+	if e.content(e.file) != mine+"# a person\n" || len(e.d.ran) > 0 {
+		t.Error("a person's change was lost")
+	}
+}
+
+// The machine goes off at any point: the file is whole, and restoring works.
+func TestEditCutShort(t *testing.T) {
+	e := newEditing(t)
+	if err := e.apply("e1", e.file, "24m", "96m", false); err != nil {
+		t.Fatal(err)
+	}
+	// Before the new file took its place: the copy is there and so is the temporary.
+	os.WriteFile(e.file, []byte(editCompose), 0o644)
+	write(t, filepath.Join(e.dir, tempName("e1")), "serv")
+	var r agentproto.EditRestored
+	if err := ask(t, e.a, "edit.restore", agentproto.EditIDArgs{ID: "e1"}, &r); err != nil || r.Changed || e.content(e.file) != editCompose {
+		t.Errorf("%+v %v", r, err)
+	}
+	e.noLitter()
+	// Before the copy was complete: nothing had been written.
+	os.Remove(filepath.Join(e.a.editDir("e1"), "manifest.json"))
+	if err := ask(t, e.a, "edit.restore", agentproto.EditIDArgs{ID: "e1"}, nil); err == nil || !strings.HasPrefix(err.Error(), agentproto.NoEdit) {
+		t.Errorf("%v", err)
+	}
+}
+
+// Docker Compose reads something else once the file is in place.
+func TestEditUnexpectedOnceWritten(t *testing.T) {
+	e := newEditing(t)
+	p, err := e.with("24m", "96m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.a.runDocker = func(ctx context.Context, stdin []byte, args ...string) ([]byte, []byte, error) {
+		b, m, err := e.d.run(ctx, stdin, args...)
+		if len(stdin) == 0 && strings.Contains(e.content(e.file), "96m") {
+			b = []byte(strings.Replace(string(b), "example/db:1", "example/db:9", 1))
+		}
+		return b, m, err
+	}
+	err = ask(t, e.a, "edit.apply", agentproto.EditArgs{ID: "e1", Container: "app", Path: e.file, Old: "24m", New: "96m", Version: p.Version}, nil)
+	if err == nil || !strings.Contains(err.Error(), "The file is as it was") || e.content(e.file) != editCompose {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestEditKeepsTheOwnerOrRefuses(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can keep any owner")
+	}
+	groups, _ := os.Getgroups()
+	e := newEditing(t)
+	i := slices.IndexFunc(groups, func(g int) bool { return g != os.Getgid() })
+	if i >= 0 && os.Chown(e.file, -1, groups[i]) == nil {
+		if err := e.apply("e1", e.file, "24m", "96m", false); err != nil {
+			t.Fatal(err)
+		}
+		var st unix.Stat_t
+		if unix.Stat(e.file, &st); int(st.Gid) != groups[i] {
+			t.Errorf("group %d", st.Gid)
+		}
+	}
+	os.Chmod(e.dir, 0o555)
+	defer os.Chmod(e.dir, 0o755)
+	if _, err := e.with("App", "Other"); err == nil || !strings.Contains(err.Error(), "keeping its owner") {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestPruneEdits(t *testing.T) {
+	e := newEditing(t)
+	if err := e.apply("e1", e.file, "24m", "96m", false); err != nil {
+		t.Fatal(err)
+	}
+	e.a.pruneEdits(time.Now())
+	if _, err := os.Stat(e.a.editDir("e1")); err != nil {
+		t.Fatal(err)
+	}
+	e.a.pruneEdits(time.Now().Add(keepEdits + time.Hour))
+	if _, err := os.Stat(e.a.editDir("e1")); err == nil {
+		t.Error("kept for ever")
+	}
+}

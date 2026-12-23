@@ -447,7 +447,7 @@ type PilotDigest struct {
 }
 
 // PilotActions are the autopilot's action ids, in the order the web lists them.
-var PilotActions = []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "monitors.archive"}
+var PilotActions = []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "config.edit", "monitors.archive"}
 
 func DefaultPilot() Pilot {
 	// A new install does nothing on its own: paused, and every rule asks

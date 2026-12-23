@@ -71,8 +71,11 @@ func (h *hostDocker) Detail(ctx context.Context, name string) (*agentproto.LookC
 	return containers.Detail(ctx, h.read, name)
 }
 func (h *hostDocker) Declared(ctx context.Context, name string) (compose, mounts []string, err error) {
-	_, compose, mounts, err = containers.Declared(ctx, h.read, name)
-	return
+	d, err := containers.Declared(ctx, h.read, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	return d.Compose, d.Mounts, nil
 }
 
 // --- snapshots ---

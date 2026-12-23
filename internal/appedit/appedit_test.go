@@ -1,0 +1,384 @@
+package appedit
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/store"
+	"github.com/farravid/farranest/internal/upd"
+)
+
+// machine is an app on a machine with an agent.
+type machine struct {
+	mu       sync.Mutex
+	file     string
+	kept     map[string]string
+	running  string // the file the app started with
+	starts   int
+	free     bool
+	offline  bool
+	cut      bool            // the answer to the write is lost
+	breaks   map[string]bool // files the app does not run with
+	restored int
+}
+
+func (m *machine) Container(id string) (fleet.ContainerView, error) {
+	return fleet.ContainerView{ID: "1:web", Name: "web", MachineID: 1, Self: id == "1:farranest"}, nil
+}
+
+func (m *machine) LookContainer(context.Context, string) (agentproto.LookContainer, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.offline {
+		return agentproto.LookContainer{}, fleet.ErrNotConnected
+	}
+	d := agentproto.LookContainer{ID: "x", Name: "web", State: "running", RestartCount: m.starts}
+	if m.breaks[m.running] {
+		d.State, d.ExitCode = "exited", 78
+	}
+	return d, nil
+}
+
+func (m *machine) EditPreview(_ context.Context, _ string, q agentproto.EditArgs) (agentproto.EditPreview, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := agentproto.EditPreview{Path: q.Path, Kind: "compose", Service: "web", Version: m.file, Free: m.free,
+		Diff: []agentproto.DiffLine{{Op: "-", Text: q.Old}, {Op: "+", Text: q.New}}}
+	if !m.free {
+		p.Why = []string{"it changes services.web.ports"}
+	}
+	if q.Version != m.file {
+		return p, &fleet.LookError{Msg: "the file has changed since it was read: read it again"}
+	}
+	return p, nil
+}
+
+func (m *machine) EditApply(ctx context.Context, id string, q agentproto.EditArgs) (agentproto.EditPreview, error) {
+	p, err := m.EditPreview(ctx, id, q)
+	if err != nil {
+		return p, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.free && !q.Approved {
+		return p, &fleet.LookError{Msg: "needs_person: ports"}
+	}
+	m.kept[q.ID], m.file = m.file, strings.Replace(m.file, q.Old, q.New, 1)
+	if m.cut {
+		return p, fleet.ErrNotConnected
+	}
+	return p, nil
+}
+
+func (m *machine) EditUp(context.Context, int64, string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.offline {
+		return fleet.ErrNotConnected
+	}
+	m.running, m.starts = m.file, m.starts+1
+	return nil
+}
+
+func (m *machine) EditRestore(_ context.Context, _ int64, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.offline {
+		return fleet.ErrNotConnected
+	}
+	old, ok := m.kept[id]
+	if !ok {
+		return &fleet.LookError{Msg: agentproto.NoEdit + " " + id}
+	}
+	m.file, m.restored = old, m.restored+1
+	return nil
+}
+
+func (m *machine) is(t *testing.T, file, running string) {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.file != file || m.running != running {
+		t.Errorf("file %q, running with %q; want %q and %q", m.file, m.running, file, running)
+	}
+}
+
+type house struct {
+	*Manager
+	app      *machine
+	failing  bool // its monitor
+	notified []notify.Notification
+	stop     context.CancelFunc
+}
+
+func newHouse(t *testing.T) *house {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	h := &house{app: &machine{file: "a", running: "a", kept: map[string]string{}, breaks: map[string]bool{}, free: true}}
+	h.Manager = &Manager{DB: st.DB, Fleet: h.app, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Monitors: func(string) []int64 { return []int64{7} },
+		Probe:    func(context.Context, int64) (bool, string) { return !h.failing, "connection refused" },
+		Notify:   func(n notify.Notification) { h.notified = append(h.notified, n) },
+		Times:    Times{Poll: time.Millisecond, Settle: 5 * time.Millisecond, Start: 40 * time.Millisecond, Health: 40 * time.Millisecond, Monitor: 10 * time.Millisecond, Up: 40 * time.Millisecond}}
+	h.start(t)
+	return h
+}
+
+// start is the hub starting.
+func (h *house) start(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	h.stop = cancel
+	t.Cleanup(cancel)
+	h.Audit = audit.New(h.DB, events.NewHub())
+	if err := h.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (h *house) change(person bool) (Edit, error) {
+	return h.Apply(context.Background(), "1:web", Input{Path: "/srv/web/compose.yaml", Old: "a", New: "b", Version: "a"}, "sam", person)
+}
+
+func (h *house) row(t *testing.T) *Edit {
+	t.Helper()
+	l, err := h.query(context.Background(), "1=1")
+	if err != nil || len(l) != 1 {
+		t.Fatal(l, err)
+	}
+	return l[0]
+}
+
+func (h *house) wait(t *testing.T, status string) *Edit {
+	t.Helper()
+	for range 2000 {
+		if e := h.row(t); e.Status == status {
+			return e
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("still %+v, want %s", h.row(t), status)
+	return nil
+}
+
+func TestApplyAndUndo(t *testing.T) {
+	h := newHouse(t)
+	e, err := h.change(false)
+	if err != nil || e.Status != Done || e.AuditID == 0 {
+		t.Fatalf("%+v %v", e, err)
+	}
+	h.app.is(t, "b", "b")
+	if err := h.Audit.Undo(context.Background(), e.AuditID, "sam"); err != nil {
+		t.Fatal(err)
+	}
+	h.app.is(t, "a", "a")
+	if e := h.row(t); e.Status != Reverted {
+		t.Errorf("%+v", e)
+	}
+	if err := h.Audit.Undo(context.Background(), e.AuditID, "sam"); err == nil {
+		t.Error("undone twice")
+	}
+}
+
+func TestWhatDoesNotGetWritten(t *testing.T) {
+	h := newHouse(t)
+	h.app.free = false
+	var ask *ApprovalError
+	if _, err := h.change(false); !errors.As(err, &ask) || len(ask.Preview.Why) != 1 {
+		t.Errorf("without a person: %v", err)
+	}
+	if _, err := h.Apply(context.Background(), "1:web", Input{Path: "/x", Old: "a", New: "b", Version: "older"}, "sam", true); err == nil || !strings.Contains(err.Error(), "has changed") {
+		t.Errorf("over a newer file: %v", err)
+	}
+	if _, err := h.Apply(context.Background(), "1:farranest", Input{}, "sam", true); err != ErrOwn {
+		t.Errorf("its own: %v", err)
+	}
+	h.Updating = func(context.Context, string) bool { return true }
+	if _, err := h.change(true); err != ErrBusy {
+		t.Errorf("during an update: %v", err)
+	}
+	h.Updating, h.ReadOnly = nil, true
+	if _, err := h.change(true); err != ErrOnly {
+		t.Errorf("read only: %v", err)
+	}
+	h.app.is(t, "a", "a")
+	h.ReadOnly = false
+	if e, err := h.change(true); err != nil || e.Status != Done {
+		t.Errorf("with a person: %+v %v", e, err)
+	}
+}
+
+func TestGoesBackWhenItDoesNotWork(t *testing.T) {
+	for name, spoil := range map[string]func(*house){
+		"the container does not start": func(h *house) { h.app.breaks["b"] = true },
+		"its monitor fails":            func(h *house) { h.failing = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHouse(t)
+			spoil(h)
+			e, err := h.change(false)
+			if err == nil || e.Status != Reverted || !strings.Contains(e.Message, "back as it was") {
+				t.Fatalf("%+v %v", e, err)
+			}
+			h.app.is(t, "a", "a")
+			if err := h.Audit.Undo(context.Background(), e.AuditID, "sam"); err == nil {
+				t.Error("something left to undo")
+			}
+			if len(h.notified) != 0 {
+				t.Errorf("%+v", h.notified)
+			}
+		})
+	}
+}
+
+func TestSaysWhenItCanNotGoBack(t *testing.T) {
+	h := newHouse(t)
+	h.app.breaks["a"], h.app.breaks["b"] = true, true
+	h.app.running = "" // it runs now, and will not start again with either
+	e, err := h.change(false)
+	if err == nil || e.Status != RevertFailed || len(h.notified) != 1 {
+		t.Fatalf("%+v %v %v", e, err, h.notified)
+	}
+	h.app.is(t, "a", "a")
+}
+
+// An app that was already down has nothing to go back to: the file does.
+func TestAppThatWasDown(t *testing.T) {
+	h := newHouse(t)
+	h.app.breaks["a"], h.app.breaks["b"] = true, true
+	if e, err := h.change(false); err == nil || e.Status != Reverted || len(h.notified) != 0 {
+		t.Fatalf("%+v %v %v", e, err, h.notified)
+	}
+	h.app.is(t, "a", "a")
+}
+
+func TestMachineLostWhileWriting(t *testing.T) {
+	h := newHouse(t)
+	h.app.cut, h.app.offline = true, true
+	if _, err := h.change(false); err == nil {
+		t.Fatal("no error")
+	}
+	if _, err := h.change(false); err != ErrBusy {
+		t.Errorf("another at once: %v", err)
+	}
+	h.app.mu.Lock()
+	h.app.offline = false
+	h.app.mu.Unlock()
+	h.wait(t, Failed)
+	h.app.is(t, "a", "a")
+}
+
+// The hub stops at each step, and starts again.
+func TestHubStopsHalfway(t *testing.T) {
+	for _, c := range []struct {
+		status, file, running string
+		breaks                bool
+		want, endFile         string
+	}{
+		{Writing, "a", "a", false, Failed, "a"},     // it did not get to write
+		{Writing, "b", "a", false, Failed, "a"},     // it did, and nobody was told
+		{Restarting, "b", "a", false, Done, "b"},    //
+		{Restarting, "b", "a", true, Reverted, "a"}, //
+		{Checking, "b", "b", false, Done, "b"},      //
+		{Checking, "b", "b", true, Reverted, "a"},   //
+		{Reverting, "b", "b", true, Reverted, "a"},  // the file not yet back
+		{Reverting, "a", "b", true, Reverted, "a"},  // back, but the app not
+	} {
+		t.Run(c.status+" "+c.file+" "+c.want, func(t *testing.T) {
+			h := newHouse(t)
+			h.stop()
+			h.app.file, h.app.running, h.app.breaks["b"] = c.file, c.running, c.breaks
+			if c.file == "b" || c.status != Writing {
+				h.app.kept["e1"] = "a"
+			}
+			e := &Edit{ID: "e1", Container: "1:web", Path: "/srv/web/compose.yaml", Status: c.status, At: time.Now(), machine: 1, data: data{Service: "web", Worked: true}}
+			if err := h.insert(context.Background(), e, "sam"); err != nil {
+				t.Fatal(err)
+			}
+			h.start(t)
+			h.wait(t, c.want)
+			want := c.endFile
+			if c.status == Writing {
+				want = "a"
+			}
+			h.app.is(t, c.endFile, want)
+		})
+	}
+}
+
+// Whoever asked leaves: the check goes on by itself.
+func TestAskerLeaves(t *testing.T) {
+	h := newHouse(t)
+	h.app.breaks["b"] = true
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+	defer cancel()
+	e, err := h.Apply(ctx, "1:web", Input{Path: "/x", Old: "a", New: "b", Version: "a"}, "sam", true)
+	if err != nil || e.Status != Restarting {
+		t.Fatalf("%+v %v", e, err)
+	}
+	h.wait(t, Reverted)
+	h.app.is(t, "a", "a")
+}
+
+type repo struct {
+	Git      // what this package does not call
+	content  string
+	proposed []upd.RepoFile
+	status   upd.ChangeStatus
+	restored bool
+}
+
+func (g *repo) Locate(context.Context, string, []string, string, string) (*upd.Location, error) {
+	return &upd.Location{Repo: "alex/homelab", Branch: "main", Path: "web/compose.yaml"}, nil
+}
+func (g *repo) ReadFile(context.Context, string, string, string) (*upd.RepoFile, error) {
+	return &upd.RepoFile{Path: "web/compose.yaml", Content: []byte(g.content), SHA: "1"}, nil
+}
+func (g *repo) ProposeFiles(_ context.Context, _, _, _ string, f []upd.RepoFile, _, _ string) (upd.Change, error) {
+	g.proposed = f
+	return upd.Change{Mode: "pr", PRNumber: 3, PRURL: "https://git.home.arpa/3"}, nil
+}
+func (g *repo) Status(context.Context, upd.Change) (upd.ChangeStatus, error) { return g.status, nil }
+func (g *repo) RestoreFiles(_ context.Context, _ upd.Change, expect map[string]string, _ string) (upd.Change, error) {
+	g.restored = len(expect) == 1
+	return upd.Change{}, nil
+}
+
+func TestFileInGit(t *testing.T) {
+	h := newHouse(t)
+	g := &repo{content: "services:\n  web:\n    mem_limit: 24m\n"}
+	h.Git = func() Git { return g }
+	in := Input{Path: "/srv/web/compose.yaml", Old: "24m", New: "96m", Version: "a"}
+	var ask *ApprovalError
+	if _, err := h.Apply(context.Background(), "1:web", in, "sam", false); !errors.As(err, &ask) || ask.Preview.Repo != "alex/homelab" {
+		t.Fatalf("a pull request without a person: %v", err)
+	}
+	e, err := h.Apply(context.Background(), "1:web", in, "sam", true)
+	if err != nil || e.Status != Proposed || e.PRURL == "" || len(g.proposed) != 1 || !strings.Contains(string(g.proposed[0].Content), "96m") {
+		t.Fatalf("%+v %v %+v", e, err, g.proposed)
+	}
+	h.app.is(t, "a", "a") // the machine is not touched
+	raw, _ := json.Marshal(undoData{e.ID})
+	if err := h.undo(context.Background(), raw); err == nil {
+		t.Error("undone while it is open")
+	}
+	g.status.Merged = true
+	if err := h.undo(context.Background(), raw); err != nil || !g.restored || h.row(t).Status != Reverted {
+		t.Errorf("%v %+v", err, h.row(t))
+	}
+}

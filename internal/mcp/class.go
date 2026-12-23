@@ -193,6 +193,7 @@ type world struct {
 	known      map[string]bool
 	texts      []text // what the person wrote
 	names      [][]string
+	edits      *editPreview // of the call judged
 }
 
 func (w *world) get(path string, v any) bool {

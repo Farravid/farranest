@@ -224,6 +224,12 @@ func RecordedAt(ctx context.Context) time.Time {
 	return t
 }
 
+// Reverted marks an entry whose change was put back without anyone undoing it.
+func (l *Log) Reverted(ctx context.Context, id int64, by string) {
+	l.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE audit SET undone_at=?, undone_by=? WHERE id=? AND undone_at IS NULL`, time.Now().UnixMilli(), by, id)
+	l.Hub.Publish("audit", map[string]any{"id": id})
+}
+
 func (l *Log) Undo(ctx context.Context, id int64, actor string) error {
 	var raw sql.NullString
 	var undone sql.NullInt64

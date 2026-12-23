@@ -33,7 +33,7 @@ func onUndone(w *world, a args) []string {
 	e, _ := w.entry(id(a, "auditId"))
 	kind, rest, _ := strings.Cut(e.Target, ":")
 	switch kind {
-	case "monitor", "service", "machine", "incident":
+	case "monitor", "service", "machine", "incident", "container":
 		return []string{e.Target}
 	case "proxmox":
 		return []string{key("guest", rest)}
@@ -48,7 +48,7 @@ func onUndone(w *world, a args) []string {
 // one of them: only those that put an edit back can be undone.
 var undoneFreely = []string{"audit.undo", "monitor.update", "monitor.pause", "monitor.archive", "monitor.unarchive",
 	"service.update", "service.login", "service.archive", "service.unarchive", "service.delete", "discovered.dismiss",
-	"machine.update", "thresholds.update", "proxmox.power", "incident.ack", "incident.unack", "incident.silence"}
+	"machine.update", "thresholds.update", "proxmox.power", "incident.ack", "incident.unack", "incident.silence", "app.edit"}
 
 // undoAsks: also when something else happened later to it or to what moves with it,
 // because undoing puts back how all of it was before.

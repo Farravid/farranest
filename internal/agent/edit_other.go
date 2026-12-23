@@ -1,0 +1,21 @@
+//go:build !linux
+
+package agent
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+)
+
+var errEditLinux = errors.New("changing an app's files only works on Linux")
+
+func fileVersion(st fs.FileInfo) string {
+	return fmt.Sprintf("%d-%d", st.Size(), st.ModTime().UnixNano())
+}
+
+func writable(string) error { return errEditLinux }
+
+func dropTemp(string, string) {}
+
+func replaceFile(string, string, []byte, string) error { return errEditLinux }
