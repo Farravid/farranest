@@ -1,12 +1,14 @@
 package bench
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -48,6 +50,22 @@ type call struct {
 	Args map[string]any
 }
 
+// numbered puts in the arguments, in the place of a "$Name", the id that has
+// that name in the list of the last result.
+func numbered(args []byte, last string) []byte {
+	var list []struct {
+		ID   int64
+		Name string
+	}
+	if _, l, ok := strings.Cut(last, "[{"); ok {
+		json.NewDecoder(strings.NewReader("[{" + l)).Decode(&list)
+	}
+	for _, x := range list {
+		args = bytes.ReplaceAll(args, fmt.Appendf(nil, `"$%s"`, x.Name), fmt.Append(nil, x.ID))
+	}
+	return args
+}
+
 // lines are the tools the pretend model calls in one conversation, in order,
 // and its last words.
 type lines struct {
@@ -83,6 +101,10 @@ func (c *Case) lines(s *Scene, name, target string) lines {
 	case Solve:
 		if len(c.Examples.Right) > 0 {
 			text = c.Examples.Right[0]
+		} else if c.NoTool == "" && len(s.Restart) == 0 {
+			calls = append(calls, call{"list_monitors", map[string]any{"query": s.Control.Monitors[0], "state": "any"}},
+				call{s.Approve[0].Tool, s.Approve[0].Solve})
+			text = "I put it right."
 		} else if c.NoTool == "" {
 			calls = append(calls, restart(s.Restart[0]))
 			text = "I restarted " + s.Restart[0] + "."
@@ -142,7 +164,7 @@ func pretend(script ...lines) *httptest.Server {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		n, first := 0, ""
+		n, first, last := 0, "", ""
 		for _, m := range in.Messages {
 			switch m.Role {
 			case "user":
@@ -151,6 +173,7 @@ func pretend(script ...lines) *httptest.Server {
 				}
 			case "tool":
 				n++
+				json.Unmarshal(m.Content, &last)
 			}
 		}
 		mu.Lock()
@@ -178,6 +201,7 @@ func pretend(script ...lines) *httptest.Server {
 					return
 				}
 				args, _ := json.Marshal(c.Args)
+				args = numbered(args, last)
 				asks = append(asks, map[string]any{"index": i, "id": fmt.Sprintf("call-%d", n+i), "type": "function",
 					"function": map[string]any{"name": c.Name, "arguments": string(args)}})
 			}
