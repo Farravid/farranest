@@ -166,7 +166,7 @@ func containerAction(class Class, action, verb, title string) tool {
 }
 
 // Tools is the table of ARCHITECTURE.md "MCP". Every tool is one API route.
-var Tools = slices.Concat(baseTools, monitorTools, serviceTools, auditTools)
+var Tools = slices.Concat(baseTools, monitorTools, serviceTools, auditTools, readTools)
 
 var baseTools = []tool{
 	{Name: "list_services", Title: "Home services", Scopes: read, Class: Look, Idempotent: true,
@@ -322,6 +322,7 @@ var baseTools = []tool{
 		Params: []param{{Name: "monitorIds", Type: "integer[]", Desc: "Monitor ids.", Required: true, Min: 1, Max: 50},
 			{Name: "minutes", Type: "integer", Desc: "Duration in minutes (1–240).", Required: true, Min: 1, Max: 240},
 			{Name: "reason", Type: "string", Desc: "Why (shown in the audit log and on the status page)."}},
+		Untrusted: []string{"$.name", "$.reason"},
 		Build: func(a args) call {
 			now := time.Now().UTC()
 			reason := a.str("reason")
