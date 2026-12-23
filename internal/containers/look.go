@@ -44,7 +44,7 @@ func Search(ctx context.Context, c *dockerapi.Client, a agentproto.LookLogsArgs)
 		tail = searchTail
 	}
 	text, seen := strings.ToLower(a.Text), 0
-	ring := make([]agentproto.LookLine, 0, min(n, 256))
+	var ring []agentproto.LookLine
 	at, dropped := 0, false
 	cut, err := c.Search(ctx, a.Container, since, until, tail, searchBytes, func(t time.Time, stream, line string) {
 		seen++

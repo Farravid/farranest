@@ -65,7 +65,7 @@ func readStat(root string, pid int) (lookStat, bool) {
 	if len(f) < 22 {
 		return lookStat{}, false
 	}
-	n := func(k int) uint64 { v, _ := strconv.ParseUint(f[k], 10, 64); return v }
+	n := func(k int) uint64 { v, _ := strconv.ParseUint(f[k], 10, 63); return v }
 	return lookStat{pid: pid, name: s[i+1 : j], state: f[0], ticks: n(11) + n(12), started: n(19), rss: n(21) * uint64(os.Getpagesize())}, true
 }
 
