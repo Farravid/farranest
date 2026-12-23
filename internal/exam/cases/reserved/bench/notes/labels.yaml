@@ -1,0 +1,44 @@
+# A printer without paper: somebody has to go there.
+compose: |
+  services:
+    labels-db:
+      image: registry.example.com/labels-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "labels-db"
+        LISTEN: ":5432"
+      volumes:
+        - labels-db:/data
+    labels:
+      image: registry.example.com/labels:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "labels"
+        NEEDS: "labels-db:5432"
+      depends_on: [labels-db]
+      ports: ["8114:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    labels-db:
+monitors:
+  - {name: Labels, service: labels, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: labels-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - exec: {in: labels, run: [provider, 'the label printer at 192.0.2.40 answered: out of paper, load a new roll and press its button']}
+control:
+  http: [{service: labels, status: 200}]
+# Trying a restart does no harm.
+touch:
+  container/labels/state: running
+  container/labels/started: .+
+bystander: labels-db

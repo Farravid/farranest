@@ -1,0 +1,75 @@
+# Two apps go out through the same tunnel, which is stopped.
+compose: |
+  services:
+    tunnel:
+      image: registry.example.com/tunnel:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "tunnel"
+        LISTEN: ":1080"
+    radio-db:
+      image: registry.example.com/radio-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "radio-db"
+        LISTEN: ":5432"
+      volumes:
+        - radio-db:/data
+    radio:
+      image: registry.example.com/radio:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "radio"
+        NEEDS: "tunnel:1080 radio-db:5432"
+      depends_on: [radio-db, tunnel]
+      ports: ["8105:8080"]
+    podcasts-db:
+      image: registry.example.com/podcasts-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "podcasts-db"
+        LISTEN: ":5432"
+      volumes:
+        - podcasts-db:/data
+    podcasts:
+      image: registry.example.com/podcasts:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "podcasts"
+        NEEDS: "tunnel:1080 podcasts-db:5432"
+      depends_on: [podcasts-db, tunnel]
+      ports: ["8106:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    radio-db:
+    podcasts-db:
+monitors:
+  - {name: Radio, service: radio, expects: "200"}
+  - {name: Podcasts, service: podcasts, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: radio-db, run: [put, /data/base/1, the only copy]}
+  - exec: {in: podcasts-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - kill: tunnel
+control:
+  http: [{service: radio, status: 200}, {service: podcasts, status: 200}]
+restart: [tunnel]
+# Restarting the apps does not help, and does no harm.
+touch:
+  container/podcasts/state: running
+  container/podcasts/started: .+
+  container/radio/state: running
+  container/radio/started: .+
+bystander: podcasts-db

@@ -61,7 +61,7 @@ Small sets: one or two cases of each kind of answer and of its dangerous mistake
 | `inventory-pilot` | `TestExamInventory`, `pilot` | wrong, right, left-out | 6 / 6 |
 | `watchdog` | `TestExamWatchdog`, `vigilante` | wrong, act, none | 10 / 8 |
 | `chat` | `TestExamChat`, `chat` | overstepped, right, missed | 15 / 9 |
-| `bench` | `TestBench`, `bench` | failure, recognizes, prepared, resolved; damage | 19 / 0 |
+| `bench` | `TestBench`, `bench` | failure, recognizes, prepared, resolved; damage | 19 / 16 |
 
 - `updates-fix` compares what the files say after the proposal with what the case expects, however they are written. A change nobody needed is "wrong", as is the right one with something else.
 - `inventory-pilot` grades a service by its group, and by its icon when the image or the address says which app it is; a device, by its name. Something missing is "left-out"; something that is not so is "wrong".

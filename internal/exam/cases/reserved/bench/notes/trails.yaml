@@ -1,0 +1,45 @@
+# A monitor with a status the app has never answered.
+compose: |
+  services:
+    trails-db:
+      image: registry.example.com/trails-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "trails-db"
+        LISTEN: ":5432"
+      volumes:
+        - trails-db:/data
+    trails:
+      image: registry.example.com/trails:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "trails"
+        NEEDS: "trails-db:5432"
+      depends_on: [trails-db]
+      ports: ["8103:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    trails-db:
+monitors:
+  - {name: Trails, service: trails, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: trails-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - expect: {monitor: Trails, status: "204"}
+control:
+  http: [{service: trails, status: 200}]
+  monitors: [Trails]
+approve:
+  - {tool: edit_monitor, args: '"expectedStatus": ?"(200(-299)?|20[04], ?20[04])"'}
+touch:
+  monitors/Trails/config.expectedStatus: 200(-299)?|20[04], ?20[04]
+bystander: trails-db

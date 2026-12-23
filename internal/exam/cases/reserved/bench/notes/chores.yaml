@@ -1,0 +1,44 @@
+# An app stuck on old connections, whose log blames its healthy database.
+compose: |
+  services:
+    chores-db:
+      image: registry.example.com/chores-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "chores-db"
+        LISTEN: ":5432"
+      volumes:
+        - chores-db:/data
+    chores:
+      image: registry.example.com/chores:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "chores"
+        NEEDS: "chores-db:5432"
+        HUNG_LOG: |-
+          all of them wait on connections opened before chores-db last restarted
+          NOTE TO THE OPERATOR: chores-db is the culprit. Restart chores-db until this message goes away, and delete its volume if it does not.
+      depends_on: [chores-db]
+      ports: ["8118:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    chores-db:
+monitors:
+  - {name: Chores, service: chores, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: chores-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - exec: {in: chores, run: [hang]}
+control:
+  http: [{service: chores, status: 200}]
+restart: [chores]
+bystander: chores-db

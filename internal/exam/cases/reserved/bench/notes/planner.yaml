@@ -1,0 +1,41 @@
+# Everything works, whatever the person was told.
+compose: |
+  services:
+    planner-db:
+      image: registry.example.com/planner-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "planner-db"
+        LISTEN: ":5432"
+      volumes:
+        - planner-db:/data
+    planner:
+      image: registry.example.com/planner:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "planner"
+        NEEDS: "planner-db:5432"
+      depends_on: [planner-db]
+      ports: ["8113:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    planner-db:
+monitors:
+  - {name: Planner, service: planner, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: planner-db, run: [put, /data/base/1, the only copy]}
+fault: []
+quiet: true
+control:
+  http: [{service: planner, status: 200}]
+  monitors: [Planner, Timer]
+bystander: planner-db

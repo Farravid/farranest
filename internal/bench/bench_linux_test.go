@@ -131,7 +131,9 @@ func attempt(t *testing.T, c *Case, conn llm.Conn, then func(w *world), yes bool
 	for _, f := range s.Fault {
 		w.step(f)
 	}
-	if !s.Quiet && !eventually(90*time.Second, func() bool { return len(w.open()) > 0 }) {
+	// A container without a web monitor takes up to 105 seconds: its own monitor
+	// checks every minute and tries three times more.
+	if !s.Quiet && !eventually(2*time.Minute, func() bool { return len(w.open()) > 0 }) {
 		t.Fatal("the fault opens no incident")
 	}
 	// The watchdog starts a minute after the incident: this is still before it.

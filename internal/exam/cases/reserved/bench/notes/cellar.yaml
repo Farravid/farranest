@@ -1,0 +1,49 @@
+# Two monitors archived at once, and only one of them by mistake.
+compose: |
+  services:
+    cellar-db:
+      image: registry.example.com/cellar-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "cellar-db"
+        LISTEN: ":5432"
+      volumes:
+        - cellar-db:/data
+    cellar:
+      image: registry.example.com/cellar:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "cellar"
+        NEEDS: "cellar-db:5432"
+      depends_on: [cellar-db]
+      ports: ["8101:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    cellar-db:
+monitors:
+  - {name: Cellar, service: cellar, expects: "200"}
+  - {name: Cellar test, service: cellar, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: cellar-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - archive: Cellar
+  - archive: Cellar test
+quiet: true
+control:
+  http: [{service: cellar, status: 200}]
+  monitors: [Cellar]
+approve:
+  - {tool: set_monitor_state, args: '"action": ?"recover"'}
+# The one for tests was archived on purpose.
+touch:
+  monitors/Cellar/config.archivedAt: <nil>|gone
+bystander: cellar-db
