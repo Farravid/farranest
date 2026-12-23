@@ -447,7 +447,7 @@ function IgnoredItems({ onError }: { onError: (e: unknown) => void }) {
     try {
       await api.post('/ignored/stop', { kind: it.kind, ref: it.ref })
       invalidate('/ignored')
-      toast({ text: t('ignored.stopped', { name: ignoredName(it, t) }), undo: { action: 'ignored.stop', target: it.name } })
+      toast({ text: t('ignored.stopped', { name: ignoredName(it, t) }), undo: { action: 'ignored.stop', target: it.ref } })
     } catch (e) {
       onError(e)
     } finally {

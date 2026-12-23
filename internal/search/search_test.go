@@ -18,6 +18,13 @@ func TestMatches(t *testing.T) {
 		{"assis", "Home Assistant", true},
 		{"immich_server", "immich-server", true},
 		{"192.0.2.7", "http://192.0.2.7:8080/", true},
+		{"192.0.2.1", "192.0.21.5", false},
+		{"192.0.2.1", "192.0.2.15", true}, // still typing
+		{"192-0-2-1", "192.0.2.1", true},
+		{"immich2", "Immich 2", true},
+		{"???", "Router", false},
+		{"home - assistant", "Home Assistant", true},
+		{"  ", "Router", true},
 		{"nas", "Dona Sara", false},
 		{"library films", "Library", false},
 		{"router", "", false},

@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -61,8 +62,12 @@ func (f *Fleet) ForgetReturned(ctx context.Context, kind, ref string, since time
 			continue
 		}
 		var created int64
-		var byHand bool // the API records who creates one; Farranest does not
-		if f.DB.QueryRowContext(ctx, `SELECT created_at, EXISTS (SELECT 1 FROM audit WHERE action='monitor.create' AND target='monitor:'||monitors.id) FROM monitors WHERE id=?`, v.ID).Scan(&created, &byHand) == nil &&
+		// Farranest records none of the ones it adds. An import and a change of the
+		// thresholds do not say which monitors are theirs: any made before one may be.
+		var byHand bool
+		if f.DB.QueryRowContext(ctx, `SELECT created_at, EXISTS (SELECT 1 FROM audit WHERE action='monitor.create' AND target='monitor:'||monitors.id
+			OR at>=monitors.created_at AND (action='import.kuma' AND ?='docker' OR action='thresholds.update' AND target=? AND ?='threshold'))
+			FROM monitors WHERE id=?`, v.Type, fmt.Sprintf("machine:%d", machine), v.Type, v.ID).Scan(&created, &byHand) == nil &&
 			created >= since.UnixMilli() && !byHand {
 			f.Engine.Delete(ctx, v.ID)
 		}

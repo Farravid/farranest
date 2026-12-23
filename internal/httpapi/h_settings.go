@@ -734,6 +734,17 @@ func (s *Server) auditUndo(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 }
 
+// onlyOf: the monitor is there, was made for this card and no other card uses it.
+func (s *Server) onlyOf(ctx context.Context, monitor, service int64) bool {
+	cfg, _, ok := s.Engine.Snapshot(monitor)
+	if !ok || cfg.ServiceID == nil || *cfg.ServiceID != service {
+		return false
+	}
+	var others int
+	err := s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM services WHERE monitor_id=? AND id<>?`, monitor, service).Scan(&others)
+	return err == nil && others == 0
+}
+
 // registerUndo teaches the audit log how to reverse each kind of change.
 func (s *Server) registerUndo() {
 	db := s.Store.DB
@@ -743,7 +754,8 @@ func (s *Server) registerUndo() {
 			MonitorID *int64 `json:"monitorId"`
 		}
 		json.Unmarshal(data, &d)
-		if d.MonitorID != nil {
+		// Entries from before name any monitor the card had, not only its own.
+		if d.MonitorID != nil && s.onlyOf(ctx, *d.MonitorID, d.ID) {
 			s.Engine.Delete(ctx, *d.MonitorID)
 		}
 		_, err := db.ExecContext(ctx, `DELETE FROM services WHERE id=?`, d.ID)
@@ -756,7 +768,7 @@ func (s *Server) registerUndo() {
 		if now.Service, err = s.loadService(ctx, d.Service.ID); err != nil {
 			return nil
 		}
-		if d.Created != nil {
+		if d.Created != nil && s.onlyOf(ctx, *d.Created, d.Service.ID) {
 			if cfg, tok, ok := s.Engine.Snapshot(*d.Created); ok {
 				now.Monitor = &monitorSnap{cfg, tok}
 			}
@@ -770,7 +782,13 @@ func (s *Server) registerUndo() {
 		if err := json.Unmarshal(data, &d); err != nil {
 			return err
 		}
-		if d.Created != nil {
+		if d.Monitor != nil {
+			// SQLite gives the number of a purged monitor to the next one.
+			if cur, _, ok := s.Engine.Snapshot(d.Monitor.Config.ID); ok && (cur.ServiceID == nil || *cur.ServiceID != d.Service.ID) {
+				return fmt.Errorf("its monitor no longer exists and “%s” has its number now", cur.Name)
+			}
+		}
+		if d.Created != nil && s.onlyOf(ctx, *d.Created, d.Service.ID) {
 			if err := s.Engine.Delete(ctx, *d.Created); err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}

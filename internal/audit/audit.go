@@ -270,6 +270,6 @@ func (l *Log) Undo(ctx context.Context, id int64, actor string) error {
 		return err
 	}
 	// On the same target: undoing is one more change of it.
-	l.Record(ctx, actor, "audit.undo", target, "Undone: "+summary, back)
+	l.Record(ctx, actor, "audit.undo", target, "Undone: "+strings.TrimPrefix(summary, "Undone: "), back)
 	return nil
 }

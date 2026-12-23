@@ -819,7 +819,8 @@ an optional container. Without a model the hub lays them out by rules.
   went with. The card quotes the entry and its target, not only its number.
 - **Undoing an edit of a monitor or a service can be undone too**: before putting the old values
   back, Farranest keeps the ones it replaces. The undo is recorded on the same target, so it counts
-  as its last change.
+  as its last change. Undoing where a monitor came from deletes it only if it was made for that
+  card and no other card uses it, and putting one back is refused if its number is another's now.
 - Snapshots keep secrets sealed. The secrets migration and a key change
   reseal them too. An undo whose secret no longer opens keeps the current
   value of that same entry and records `undo.secrets_kept`, or leaves it empty
