@@ -1528,14 +1528,15 @@ else decides it (`internal/mcp/class.go`):
   a revert and its version is still the one running). A tool that declares
   nothing is `ask`, and a test fails.
 - A target that would stop Farranest is always `ask`: containers with the
-  `farranest.self` label, the one whose network they use, `farranest*` units, and the
+  `farranest.self` label, every one their network goes through, `farranest*` units, and the
   Docker, containerd or Podman unit of their machine.
 - `On` gives the call's **targets**, spelled the same whichever tool names them
   (`container:1:jellyfin`). `Server.Judge` tells whether they are all **in the
   case**: named in the person's messages, the page they have open, or a container with a
   known (not inferred) direct dependency on one of those. Naming a service covers its containers
-  and monitors; naming a container, or its monitor, covers only that container and
-  its monitor. A name on several machines needs the machine too, and everyday words
+  and monitors; naming a container covers it and the monitors that watch nothing else; a
+  monitor, named or open, covers the containers it watches (`watches`: its own or, for the web
+  check of a service, the ones in its `parentIds`, or the service's only one). A name on several machines needs the machine too, and everyday words
   (`web`, `docker.service`) never count as a name. Only the person's messages that the model still
   receives count. It reads Farranest's data as the caller and never the model's text.
 - `mark_device_known` asks because the device chooses its own name. `check_repo` asks because it locks the repository, and `propose_agent_change` because

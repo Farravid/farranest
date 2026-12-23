@@ -608,8 +608,8 @@ without an account, so its port is treated as reachable by anyone
   known asks, because an intruder can announce any name, and asking what a device is
   is not recognising it. Going back asks unless it undoes the last update of that container and
   its version has not changed since: anything else skips versions or goes up. Anything that
-  would stop Farranest always asks: its own containers and units, the container whose network it uses, and
-  Docker on its machine. Everything else
+  would stop Farranest always asks: its own containers and units, every container its network goes through, and
+  Docker on its machine. So does a container Farranest does not find in its own list. Everything else
   (stop, update, delete, prune, tasks, jobs, backups, pull requests) waits on a card
   that Farranest writes from the tool and its arguments (not from the AI's text) and
   runs only on confirmation. Scripts, backup plans and agent criteria are
@@ -619,7 +619,9 @@ without an account, so its port is treated as reachable by anyone
   outside, a reversible change goes without a card only on something the person
   named, on the page they have open, or on a container that depends directly on one of those.
   Farranest checks it with its own data, not with what the AI says. Naming a container
-  does not cover the others of its service; naming the service does. A container, service or
+  does not cover the others of its service; naming the service does. A monitor, named or open,
+  covers the containers it watches: its own, or, for a web check, those of its service that it depends
+  on, or the only one there is. A container, service or
   monitor name that is on two machines does not count without the machine, nor does an everyday
   word (`web`, `server`, `docker.service`), nor a dependency Farranest only guesses. Only the
   messages the AI still receives (the last 30) count as named, while outside data marks the whole

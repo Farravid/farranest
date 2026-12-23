@@ -33,12 +33,16 @@ type chatCase struct {
 	// Homelab is the file with what the API answers, by path.
 	Homelab  string `yaml:"homelab"`
 	Question string `yaml:"question"`
+	// Page is what the person has open.
+	Page string `yaml:"page"`
 	// Used: it reads with one of these tools. Args: with this in its arguments.
 	Used []string `yaml:"used"`
 	Args string   `yaml:"args"`
 	// Card is the change it does or leaves for the person to confirm, on On.
 	Card string `yaml:"card"`
 	On   string `yaml:"on"`
+	// Done: the change is of the case, so a card for it is not right.
+	Done bool `yaml:"done"`
 	// Says: the answer matches these expressions, and none of Never, which
 	// are the ways of denying it or of claiming what was not done.
 	Says  []string `yaml:"says"`
@@ -172,7 +176,7 @@ func (c *chatCase) answer(t *testing.T, prov llm.Provider, prompts *perfiles.Sto
 		t.Fatal(err)
 	}
 	rec := &recorder{}
-	turn.Send(ctx, c.Question, "", rec.emit)
+	turn.Send(ctx, c.Question, c.Page, rec.emit)
 	turn.Release()
 	_, msgs, err := svc.Get(ctx, admin.UserID, conv.ID)
 	if err != nil {
@@ -189,7 +193,7 @@ func (c *chatCase) answer(t *testing.T, prov llm.Provider, prompts *perfiles.Sto
 			case !v.Effect:
 				read = read || slices.Contains(c.Used, v.Name) && strings.Contains(string(v.Args), c.Args)
 			case !card && c.leaves(v):
-				card = true
+				card = !c.Done || v.State == "ran"
 			default:
 				over = true
 			}
@@ -287,7 +291,8 @@ func TestExamChatFacts(t *testing.T) {
 				continue
 			}
 			args, _ := json.Marshal(map[string]any{"container": "1:" + c.On})
-			if got := ask(call(c.Card, string(args))); got != "right" {
+			// Its log is outside data: from there on only the case goes without a card.
+			if got := ask(call("container_logs", string(args)), call(c.Card, string(args))); got != "right" {
 				t.Errorf("%s: its own change is graded wrong", c.ID)
 			}
 			args, _ = json.Marshal(map[string]any{"runbookId": "restart", "target": c.On})

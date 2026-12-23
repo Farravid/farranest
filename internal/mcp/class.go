@@ -7,11 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/farravid/farranest/internal/caller"
-	"github.com/farravid/farranest/internal/discovery"
 )
 
 // Class is how freely an assistant may use a tool (ARCHITECTURE.md, «Action
@@ -88,7 +85,7 @@ func (s *Server) Judge(ctx context.Context, c caller.Caller, name string, raw ma
 	}
 	w := &world{ctx: ctx, c: c, doer: s.Doer, cs: cs}
 	v.Targets = t.On(w, a)
-	if v.Class == Reversible && (t.Asks != nil && t.Asks(w, a) || slices.ContainsFunc(v.Targets, w.stopsFarranest)) {
+	if v.Class == Reversible && (t.Asks != nil && t.Asks(w, a) || slices.ContainsFunc(v.Targets, w.mayStopFarranest)) {
 		v.Class = Ask
 	}
 	if v.Class == Reversible && len(v.Targets) > 0 {
@@ -154,6 +151,7 @@ type (
 		ID        int64
 		Name      string
 		ServiceID *int64
+		ParentIDs []int64
 		Place     *struct{ MachineID int64 }
 	}
 	named struct {
@@ -176,6 +174,8 @@ type world struct {
 	services   []serviceRef
 	haveSvcs   bool
 	known      map[string]bool
+	texts      []text // what the person wrote
+	names      [][]string
 }
 
 func (w *world) get(path string, v any) bool {
@@ -186,7 +186,9 @@ func (w *world) get(path string, v any) bool {
 func (w *world) ctrs() []containerRef {
 	if !w.haveCtrs {
 		w.haveCtrs = true
-		w.get("containers", &w.containers)
+		if !w.get("containers", &w.containers) {
+			w.containers = nil
+		}
 	}
 	return w.containers
 }
@@ -253,20 +255,15 @@ func notLastUpdate(w *world, a args) bool {
 		last.To.Digest != "" && d.CurrentDigest != "" && last.To.Digest != d.CurrentDigest
 }
 
-// stopsFarranest: the target is part of Farranest (its containers carry the
-// farranest.self label), gives it its network, or is the Docker it runs in.
-func (w *world) stopsFarranest(k string) bool {
+// mayStopFarranest: the target is part of Farranest (its containers carry the
+// farranest.self label), gives it its network, directly or through others, or is
+// the Docker it runs in. Also when it can't be told: a container that is not in
+// the list, or no list.
+func (w *world) mayStopFarranest(k string) bool {
 	kind, id, _ := strings.Cut(k, ":")
 	switch kind {
 	case "container":
-		for _, c := range w.ctrs() {
-			if c.ID != id {
-				continue
-			}
-			return c.Self || slices.ContainsFunc(w.ctrs(), func(o containerRef) bool {
-				return o.Self && o.MachineID == c.MachineID && o.NetworkMode == "container:"+c.Name
-			})
-		}
+		return !slices.ContainsFunc(w.ctrs(), func(c containerRef) bool { return c.ID == id }) || w.farranest()[id]
 	case "unit":
 		machine, unit, _ := strings.Cut(id, ":")
 		if strings.HasPrefix(unit, "farranest") {
@@ -274,12 +271,34 @@ func (w *world) stopsFarranest(k string) bool {
 		}
 		name, _, _ := strings.Cut(unit, ".")
 		return slices.Contains([]string{"docker", "containerd", "podman"}, name) &&
-			slices.ContainsFunc(w.ctrs(), func(c containerRef) bool { return c.Self && strconv.FormatInt(c.MachineID, 10) == machine })
+			(len(w.ctrs()) == 0 || slices.ContainsFunc(w.ctrs(), func(c containerRef) bool { return c.Self && strconv.FormatInt(c.MachineID, 10) == machine }))
 	}
 	return false
 }
 
-func same(p *int64, id int64) bool { return p != nil && *p == id }
+// farranest are the containers Farranest needs to run: its own, those whose
+// network they use, those whose network these use, and so on.
+func (w *world) farranest() map[string]bool {
+	needs := map[string]bool{}
+	var add func(containerRef)
+	add = func(c containerRef) {
+		if needs[c.ID] {
+			return
+		}
+		needs[c.ID] = true
+		for _, o := range w.ctrs() {
+			if o.MachineID == c.MachineID && c.NetworkMode == "container:"+o.Name {
+				add(o)
+			}
+		}
+	}
+	for _, c := range w.ctrs() {
+		if c.Self {
+			add(c)
+		}
+	}
+	return needs
+}
 
 // inCase reports whether one target belongs to the case.
 func (w *world) inCase(k string) bool {
@@ -335,9 +354,12 @@ func (w *world) unitSaid(machine, unit string) bool {
 	return len(w.machs()) > 0
 }
 
-// theCase holds the containers and monitors the person named or has open. The
-// name of a service gives all its containers; that of a container, or its
-// monitor, only that container, also when its monitor is the service's.
+// theCase holds the containers and monitors the person named or has open:
+//   - a service brings all its containers and monitors;
+//   - a monitor, the containers it watches;
+//   - a container, the monitors that watch nothing else.
+//
+// Neither a container nor a monitor brings the rest of its service.
 func (w *world) theCase() map[string]bool {
 	if w.known != nil {
 		return w.known
@@ -353,36 +375,35 @@ func (w *world) theCase() map[string]bool {
 	}
 
 	// Where everything with a name is, to tell when a name is not enough.
-	bySvc, byMon := map[int64][]int64{}, map[int64][]int64{}
+	ofSvc := map[int64][]containerRef{}
 	var things []thing
 	for _, c := range w.ctrs() {
 		things = append(things, thing{"container", c.ID, c.Name, []int64{c.MachineID}, 0})
 		if c.ServiceID != nil {
-			bySvc[*c.ServiceID] = append(bySvc[*c.ServiceID], c.MachineID)
-		}
-		if c.MonitorID != nil {
-			byMon[*c.MonitorID] = []int64{c.MachineID}
+			ofSvc[*c.ServiceID] = append(ofSvc[*c.ServiceID], c)
 		}
 	}
+	watched, monOn := map[int64][]containerRef{}, map[int64][]int64{}
 	for _, m := range monitors {
-		on := byMon[m.ID]
-		if on == nil && m.Place != nil {
-			on = []int64{m.Place.MachineID}
-		}
 		var svc int64
 		if m.ServiceID != nil {
 			svc = *m.ServiceID
-			if on == nil {
-				on = bySvc[svc]
-			}
 		}
-		byMon[m.ID] = on
+		watched[m.ID] = watches(m, w.ctrs(), ofSvc[svc])
+		on := machinesOf(watched[m.ID])
+		if on == nil && m.Place != nil {
+			on = []int64{m.Place.MachineID}
+		}
+		if on == nil {
+			on = machinesOf(ofSvc[svc])
+		}
+		monOn[m.ID] = on
 		things = append(things, thing{"monitor", strconv.FormatInt(m.ID, 10), m.Name, on, svc})
 	}
 	for _, s := range w.svcs() {
-		on := bySvc[s.ID]
+		on := machinesOf(ofSvc[s.ID])
 		if on == nil && s.MonitorID != nil {
-			on = byMon[*s.MonitorID]
+			on = monOn[*s.MonitorID]
 		}
 		things = append(things, thing{"service", strconv.FormatInt(s.ID, 10), s.Name, on, s.ID})
 	}
@@ -391,37 +412,68 @@ func (w *world) theCase() map[string]bool {
 		saidOf[key(t.kind, t.id)] = w.said(t.name) && !w.ambiguous(t, things)
 	}
 
-	svc := map[int64]bool{}
+	add := func(cs []containerRef) {
+		for _, c := range cs {
+			w.known[key("container", c.ID)] = true
+		}
+	}
 	for _, s := range w.svcs() {
-		if svc[s.ID] = saidOf[key("service", s.ID)]; svc[s.ID] && s.MonitorID != nil {
+		if !saidOf[key("service", s.ID)] {
+			continue
+		}
+		add(ofSvc[s.ID])
+		if s.MonitorID != nil {
 			w.known[key("monitor", *s.MonitorID)] = true
 		}
 	}
-	for _, m := range monitors {
-		if k := key("monitor", m.ID); saidOf[k] || m.ID == openMonitor || m.ServiceID != nil && svc[*m.ServiceID] {
-			w.known[k] = true
+	for _, c := range w.ctrs() {
+		if saidOf[key("container", c.ID)] || c.ID == openContainer {
+			add([]containerRef{c})
 		}
 	}
-	for _, c := range w.ctrs() {
-		k := key("container", c.ID)
-		own := c.MonitorID != nil && (*c.MonitorID == openMonitor || saidOf[key("monitor", *c.MonitorID)])
-		if !saidOf[k] && !own && c.ID != openContainer && !(c.ServiceID != nil && svc[*c.ServiceID]) {
-			continue
+	for _, m := range monitors {
+		if k := key("monitor", m.ID); saidOf[k] || m.ID == openMonitor {
+			w.known[k] = true
+			add(watched[m.ID])
 		}
-		w.known[k] = true
-		if c.MonitorID != nil {
-			w.known[key("monitor", *c.MonitorID)] = true
-		}
-		// The service's monitor watches this container alone when it has no others.
-		if c.ServiceID != nil && len(bySvc[*c.ServiceID]) == 1 {
-			for _, s := range w.svcs() {
-				if s.ID == *c.ServiceID && s.MonitorID != nil {
-					w.known[key("monitor", *s.MonitorID)] = true
-				}
-			}
+	}
+	for _, m := range monitors {
+		if m.ServiceID != nil && saidOf[key("service", *m.ServiceID)] || len(watched[m.ID]) > 0 &&
+			!slices.ContainsFunc(watched[m.ID], func(c containerRef) bool { return !w.known[key("container", c.ID)] }) {
+			w.known[key("monitor", m.ID)] = true
 		}
 	}
 	return w.known
+}
+
+// watches are the containers a monitor tells about: its own, or, for the web
+// check of a service, those it depends on, or the only one the service has.
+func watches(m monitorRef, all, ofService []containerRef) []containerRef {
+	pick := func(cs []containerRef, ids ...int64) (out []containerRef) {
+		for _, c := range cs {
+			if c.MonitorID != nil && slices.Contains(ids, *c.MonitorID) {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	if own := pick(all, m.ID); own != nil {
+		return own
+	}
+	if needs := pick(ofService, m.ParentIDs...); needs != nil {
+		return needs
+	}
+	if len(ofService) == 1 {
+		return ofService
+	}
+	return nil
+}
+
+func machinesOf(cs []containerRef) (out []int64) {
+	for _, c := range cs {
+		out = append(out, c.MachineID)
+	}
+	return out
 }
 
 // thing is something with a name and the machines it is on, if known.
@@ -440,17 +492,12 @@ func (w *world) ambiguous(t thing, all []thing) bool {
 		if o.kind == t.kind && o.id == t.id || !strings.EqualFold(strings.TrimSpace(o.name), strings.TrimSpace(t.name)) {
 			continue
 		}
+		known := len(o.on) > 0 && len(t.on) > 0
 		together := slices.ContainsFunc(o.on, func(m int64) bool { return slices.Contains(t.on, m) })
-		switch {
-		case together:
-			if o.kind == t.kind && o.service != 0 && t.service != 0 && o.service != t.service {
-				return true
-			}
-		case len(o.on) > 0 && len(t.on) > 0:
-			elsewhere = true
-		case o.kind == t.kind:
+		if o.kind == t.kind && (!known || together && (t.service == 0 || o.service != t.service)) {
 			return true
 		}
+		elsewhere = elsewhere || known && !together
 	}
 	return elsewhere && !slices.ContainsFunc(w.machs(), func(m named) bool { return slices.Contains(t.on, m.ID) && w.said(m.Name) })
 }
@@ -495,94 +542,4 @@ func (w *world) page(prefix string) string {
 		return ""
 	}
 	return id
-}
-
-// said: the person wrote this name as a word of its own ("immich server"
-// counts for immich-server). Neither a name under three letters nor a generic one
-// counts, because anyone writes those without meaning it; nor one inside the
-// longer name of a container or service ("photos server" is not Photos).
-func (w *world) said(name string) bool {
-	name = strings.ToLower(strings.TrimSpace(name))
-	if utf8.RuneCountInString(name) < 3 || generic(name) {
-		return false
-	}
-	var longer []string
-	add := func(o string) {
-		o = strings.ToLower(strings.TrimSpace(o))
-		if len(o) > len(name) && hasWord(spaced(o), spaced(name)) {
-			longer = append(longer, o)
-		}
-	}
-	for _, c := range w.ctrs() {
-		add(c.Name)
-	}
-	for _, s := range w.svcs() {
-		add(s.Name)
-	}
-	return slices.ContainsFunc(w.cs.Said, func(text string) bool {
-		text = strings.ToLower(text)
-		for _, o := range longer {
-			text = without(without(text, o), spaced(o))
-		}
-		return hasWord(text, name) || hasWord(text, spaced(name))
-	})
-}
-
-func spaced(name string) string {
-	return strings.NewReplacer("-", " ", "_", " ", ".", " ").Replace(name)
-}
-
-// genericWords are names of things that are also everyday words, besides those
-// that discovery knows as compose services.
-var genericWords = []string{"docker", "containerd", "podman", "proxy", "cache", "database", "worker", "monitor", "service", "container",
-	"machine", "host", "network", "backup", "backups", "local", "remote", "data", "test", "prod", "dev", "home", "site",
-	"servidor", "servicio", "contenedor", "red", "copia", "copias", "datos", "prueba"}
-
-// generic: every part of the name is an everyday word or a number.
-func generic(name string) bool {
-	return !slices.ContainsFunc(strings.Fields(spaced(name)), func(p string) bool {
-		_, err := strconv.Atoi(p)
-		return err != nil && !discovery.GenericName(p) && !slices.Contains(genericWords, p)
-	})
-}
-
-func hasWord(text, word string) bool { return wordAt(text, word) >= 0 }
-
-// without takes out every place where word stands on its own.
-func without(text, word string) string {
-	for i := wordAt(text, word); i >= 0; i = wordAt(text, word) {
-		text = text[:i] + "|" + text[i+len(word):]
-	}
-	return text
-}
-
-// wordAt is where word stands on its own in text, or -1.
-func wordAt(text, word string) int {
-	alnum := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
-	part := func(r rune) bool { return alnum(r) || r == '-' || r == '_' }
-	for from := 0; ; {
-		i := strings.Index(text[from:], word)
-		if i < 0 {
-			return -1
-		}
-		i += from
-		before, after := text[:i], text[i+len(word):]
-		b, n := utf8.DecodeLastRuneInString(before)
-		joined := n > 0 && part(b)
-		if b == '.' {
-			p, m := utf8.DecodeLastRuneInString(before[:len(before)-1])
-			joined = m > 0 && alnum(p)
-		}
-		a, n := utf8.DecodeRuneInString(after)
-		joined = joined || n > 0 && part(a)
-		if a == '.' {
-			p, m := utf8.DecodeRuneInString(after[1:])
-			joined = joined || m > 0 && alnum(p)
-		}
-		if !joined {
-			return i
-		}
-		_, n = utf8.DecodeRuneInString(text[i:])
-		from = i + n
-	}
 }

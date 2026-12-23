@@ -62,7 +62,10 @@ func TestRunbookClassDependsOnTheRunbook(t *testing.T) {
 // lab: jellyfin and its service on atlas, nginx on two machines, immich that
 // needs its database and a guess that grafana does too. photos is a service of
 // two containers whose main monitor is that of one of them; Notes and "Shop" are
-// on both machines; web has a generic name; farranest is on tunnel's network.
+// on both machines; web has a generic name; farranest is on proxy2's network, and that one on
+// tunnel's. wiki and albums have the web check Farranest gives a container: the
+// service's main monitor, with the container's as its parent. twin-a and twin-b
+// have monitors of the same name on one machine.
 var lab = map[string]string{
 	"/api/v1/containers": `[{"id":"1:jellyfin","name":"jellyfin","machineId":1,"serviceId":1,"monitorId":11},
 		{"id":"1:nginx","name":"nginx","machineId":1,"monitorId":12},{"id":"2:nginx","name":"nginx","machineId":2,"monitorId":13},
@@ -71,12 +74,21 @@ var lab = map[string]string{
 		{"id":"1:photos-postgres","name":"photos-postgres","machineId":1,"serviceId":3,"monitorId":42},{"id":"1:photos-server","name":"photos-server","machineId":1,"serviceId":3,"monitorId":41},
 		{"id":"1:notes-app","name":"notes-app","machineId":1,"serviceId":4,"monitorId":51},{"id":"2:notes-web","name":"notes-web","machineId":2,"serviceId":5,"monitorId":52},
 		{"id":"1:web","name":"web","machineId":1},{"id":"1:web-server-1","name":"web-server-1","machineId":1},{"id":"1:tunnel","name":"tunnel","machineId":1},
-		{"id":"1:farranest","name":"farranest","machineId":1,"networkMode":"container:tunnel","self":true}]`,
+		{"id":"1:farranest","name":"farranest","machineId":1,"networkMode":"container:proxy2","self":true},
+		{"id":"1:proxy2","name":"proxy2","machineId":1,"networkMode":"container:tunnel"},
+		{"id":"1:loop-a","name":"loop-a","machineId":1,"networkMode":"container:loop-b"},{"id":"1:loop-b","name":"loop-b","machineId":1,"networkMode":"container:loop-a"},
+		{"id":"1:wiki","name":"wiki","machineId":1,"serviceId":6,"monitorId":71},
+		{"id":"1:albums-server","name":"albums-server","machineId":1,"serviceId":7,"monitorId":73},{"id":"1:albums-redis","name":"albums-redis","machineId":1,"serviceId":7,"monitorId":74},
+		{"id":"1:twin-a","name":"twin-a","machineId":1,"serviceId":8,"monitorId":81},{"id":"1:twin-b","name":"twin-b","machineId":1,"serviceId":9,"monitorId":82}]`,
 	"/api/v1/services": `[{"id":1,"name":"Films","monitorId":20},{"id":2,"name":"Immich","monitorId":21},
-		{"id":3,"name":"Photos","monitorId":41},{"id":4,"name":"Notes","monitorId":51},{"id":5,"name":"Notes","monitorId":52}]`,
+		{"id":3,"name":"Photos","monitorId":41},{"id":4,"name":"Notes","monitorId":51},{"id":5,"name":"Notes","monitorId":52},
+		{"id":6,"name":"Handbook","monitorId":72},{"id":7,"name":"Albums","monitorId":75},{"id":8,"name":"First","monitorId":81},{"id":9,"name":"Second","monitorId":82}]`,
 	"/api/v1/monitors?all=1": `[{"id":11,"name":"jellyfin"},{"id":12,"name":"nginx"},{"id":13,"name":"nginx"},{"id":20,"name":"Films web","serviceId":1},{"id":21,"name":"Immich web","serviceId":2},{"id":30,"name":"Router"},
 		{"id":41,"name":"photos-server","serviceId":3},{"id":42,"name":"photos-postgres","serviceId":3},{"id":51,"name":"notes-app","serviceId":4},{"id":52,"name":"notes-web","serviceId":5},
-		{"id":61,"name":"Shop","place":{"machineId":1}},{"id":62,"name":"Shop","place":{"machineId":2}},{"id":63,"name":"Gate"},{"id":64,"name":"gate"}]`,
+		{"id":61,"name":"Shop","place":{"machineId":1}},{"id":62,"name":"Shop","place":{"machineId":2}},{"id":63,"name":"Gate"},{"id":64,"name":"gate"},
+		{"id":71,"name":"wiki","serviceId":6,"parentIds":[1]},{"id":72,"name":"Handbook","serviceId":6,"parentIds":[71]},
+		{"id":73,"name":"albums-server","serviceId":7,"parentIds":[1]},{"id":74,"name":"albums-redis","serviceId":7,"parentIds":[73]},{"id":75,"name":"Gallery","serviceId":7,"parentIds":[73]},
+		{"id":81,"name":"Twin","serviceId":8},{"id":82,"name":"Twin","serviceId":9}]`,
 	"/api/v1/machines":                            `[{"id":1,"name":"atlas"},{"id":2,"name":"tower"}]`,
 	"/api/v1/machines/1/units":                    `[{"name":"smbd.service"},{"name":"cron.service"},{"name":"docker.service"},{"name":"farranest-agent.service"}]`,
 	"/api/v1/machines/2/units":                    `[{"name":"cron.service"},{"name":"docker.service"}]`,
@@ -84,6 +96,8 @@ var lab = map[string]string{
 	"/api/v1/updates/runs/6":                      `{"id":6,"containerId":"1:jellyfin"}`,
 	"/api/v1/updates/runs/7":                      `{"id":7,"containerId":"1:jellyfin"}`,
 	"/api/v1/updates/runs/9":                      `{"id":9,"containerId":"1:grafana","revertOf":8}`,
+	"/api/v1/updates/runs/11":                     `{"id":11,"containerId":"1:wiki"}`,
+	"/api/v1/updates/1:wiki":                      `{"currentTag":"2","currentDigest":"sha256:bb","history":[{"id":11,"to":{"tag":"2","digest":"sha256:aa"}}]}`,
 	"/api/v1/updates/runs/10":                     `{"id":10,"containerId":"1:immich-server"}`,
 	"/api/v1/updates/1:jellyfin":                  `{"currentTag":"3","history":[{"id":7,"to":{"tag":"3"}},{"id":6,"to":{"tag":"2"}}]}`,
 	"/api/v1/updates/1:grafana":                   `{"currentTag":"1","history":[{"id":9,"to":{"tag":"1"},"revertOf":8},{"id":8,"to":{"tag":"2"}}]}`,
@@ -124,7 +138,6 @@ func TestJudgeCase(t *testing.T) {
 		{"part of a longer name", "look at immich-server-old and grafana.example.com", "", "restart_container", `{"container":"1:grafana"}`, false},
 		{"a name too short to mean it", "the db is slow", "", "restart_container", `{"container":"1:db"}`, false},
 		{"nobody named anything", "is everything all right?", "", "restart_container", `{"container":"1:jellyfin"}`, false},
-		{"it does not exist", "restart ghost", "", "restart_container", `{"container":"1:ghost"}`, false},
 
 		{"on two machines", "restart nginx", "", "restart_container", `{"container":"1:nginx"}`, false},
 		{"on two machines, bare", "restart nginx on atlas", "", "restart_container", `{"container":"nginx"}`, false},
@@ -166,6 +179,29 @@ func TestJudgeCase(t *testing.T) {
 		{"the open incident's own container", "fix it", "/monitors/41", "restart_container", `{"container":"1:photos-server"}`, true},
 		{"the service is all of them", "Photos fails", "", "restart_container", `{"container":"1:photos-postgres"}`, true},
 
+		{"the open web check of a container", "fix this incident", "/monitors/72", "restart_container", `{"container":"1:wiki"}`, true},
+		{"the open web check of one of several", "fix this incident", "/monitors/75", "restart_container", `{"container":"1:albums-server"}`, true},
+		{"and not its sibling", "fix this incident", "/monitors/75", "restart_container", `{"container":"1:albums-redis"}`, false},
+		{"the web check, named", "Gallery is down", "", "restart_container", `{"container":"1:albums-server"}`, true},
+		{"its sibling, with the web check named", "Gallery is down", "", "restart_container", `{"container":"1:albums-redis"}`, false},
+		{"a container's own check is not what it depends on", "fix this incident", "/monitors/74", "restart_container", `{"container":"1:albums-server"}`, false},
+		{"silence a container and its web check", "I'm going to touch albums-server", "", "open_maintenance", `{"monitorIds":[73,75],"minutes":10}`, true},
+		{"the web check of another", "I'm going to touch albums-redis", "", "open_maintenance", `{"monitorIds":[75],"minutes":10}`, false},
+
+		{"two spaces", "photos  server fails", "", "restart_container", `{"container":"1:photos-postgres"}`, false},
+		{"a line break", "photos\nserver fails", "", "restart_container", `{"container":"1:photos-postgres"}`, false},
+		{"a slash", "photos/server fails", "", "restart_container", `{"container":"1:photos-postgres"}`, false},
+		{"in bold", "**photos**-server fails", "", "restart_container", `{"container":"1:photos-postgres"}`, false},
+		{"a Unicode hyphen", "photos\u2011server fails", "", "restart_container", `{"container":"1:photos-postgres"}`, false},
+		{"a Unicode hyphen in an unknown name", "photos\u2011old fails", "", "restart_container", `{"container":"1:photos-postgres"}`, false},
+		{"in bold, an unknown name", "**photos**-old fails", "", "restart_container", `{"container":"1:photos-postgres"}`, false},
+		{"however it is written, it is that one", "photos\u2011server fails", "", "restart_container", `{"container":"1:photos-server"}`, true},
+		{"the service, and one of its containers", "Photos fails, look at photos-server", "", "restart_container", `{"container":"1:photos-postgres"}`, true},
+
+		{"two monitors with one name on one machine", "Twin is noisy on atlas", "", "open_maintenance", `{"monitorIds":[81],"minutes":10}`, false},
+		{"nor their containers", "Twin is down on atlas", "", "restart_container", `{"container":"1:twin-a"}`, false},
+		{"a network that goes round", "restart loop-a", "", "restart_container", `{"container":"1:loop-a"}`, true},
+
 		{"a service on two machines", "Notes is down", "", "restart_container", `{"container":"1:notes-app"}`, false},
 		{"a service and its machine", "Notes is down on atlas", "", "restart_container", `{"container":"1:notes-app"}`, true},
 		{"a service on the other machine", "Notes is down on atlas", "", "restart_container", `{"container":"2:notes-web"}`, false},
@@ -195,17 +231,23 @@ func TestJudgeCase(t *testing.T) {
 func TestJudgeAsks(t *testing.T) {
 	admin := caller.Caller{Kind: "user", Name: "sam", Scopes: []string{"read", "logs", "restart", "update", "destructive", "admin"}}
 	s := &Server{Doer: labDoer{t}}
-	said := Case{Said: []string{"jellyfin grafana immich-server tunnel farranest atlas docker.service farranest-agent"}, Page: "/containers/1:farranest"}
+	said := Case{Said: []string{"jellyfin grafana immich-server tunnel proxy2 farranest wiki ghost atlas docker.service farranest-agent"}, Page: "/containers/1:farranest"}
 	for _, c := range []struct{ what, tool, args string }{
 		{"an earlier update goes down several versions", "revert_update", `{"runId":6}`},
 		{"going back from a going back goes up", "revert_update", `{"runId":9}`},
 		{"the version changed since", "revert_update", `{"runId":10}`},
+		{"the image changed since, with the same tag", "revert_update", `{"runId":11}`},
 		{"an unknown update", "revert_update", `{"runId":8}`},
 		{"a device", "mark_device_known", `{"mac":"aa:bb:cc:dd:ee:ff","known":true}`},
 		{"Farranest", "restart_container", `{"container":"1:farranest"}`},
 		{"Farranest, bare", "restart_container", `{"container":"Farranest"}`},
 		{"Farranest, by runbook", "run_runbook", `{"runbookId":"restart","target":"farranest"}`},
-		{"the network Farranest uses", "restart_container", `{"container":"1:tunnel"}`},
+		{"the network Farranest uses", "restart_container", `{"container":"1:proxy2"}`},
+		{"the network of that network", "restart_container", `{"container":"1:tunnel"}`},
+		{"the network of that network, by runbook", "run_runbook", `{"runbookId":"restart","target":"tunnel"}`},
+		{"it does not exist", "restart_container", `{"container":"1:ghost"}`},
+		{"Farranest's id, with a zero", "restart_container", `{"container":"01:farranest"}`},
+		{"Farranest's id, with a sign", "restart_container", `{"container":"+1:farranest"}`},
 		{"its agent", "restart_unit", `{"machineId":1,"unit":"farranest-agent.service"}`},
 		{"the Docker it runs in", "restart_unit", `{"machineId":1,"unit":"docker.service"}`},
 	} {
@@ -221,6 +263,27 @@ func TestJudgeAsks(t *testing.T) {
 	if v := s.Judge(context.Background(), admin, "restart_unit", map[string]any{"machineId": float64(2), "unit": "docker.service"}, said); v.Class != Reversible || v.InCase {
 		t.Errorf("another Docker: %+v", v)
 	}
+}
+
+// Without the list of containers nobody knows what is Farranest's.
+func TestJudgeAsksWithoutTheContainers(t *testing.T) {
+	admin := caller.Caller{Kind: "user", Name: "sam", Scopes: []string{"read", "restart"}}
+	s := &Server{Doer: brokenDoer{}}
+	for tool, a := range map[string]map[string]any{
+		"restart_container": {"container": "1:jellyfin"},
+		"run_runbook":       {"runbookId": "restart", "target": "jellyfin"},
+		"restart_unit":      {"machineId": float64(1), "unit": "docker.service"},
+	} {
+		if v := s.Judge(context.Background(), admin, tool, a, Case{Said: []string{"jellyfin docker"}}); v.Class != Ask || len(v.Targets) == 0 {
+			t.Errorf("%s: %+v, want a card", tool, v)
+		}
+	}
+}
+
+type brokenDoer struct{}
+
+func (brokenDoer) Do(context.Context, caller.Caller, string, string, any, map[string]string) (int, json.RawMessage, error) {
+	return 500, json.RawMessage(`{"error":"internal"}`), nil
 }
 
 // The same container is one target, whoever names it.
