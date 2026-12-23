@@ -667,6 +667,8 @@ export interface Container {
   memLimitBytes: number | null
   netRxBps: number | null
   netTxBps: number | null
+  /** Part of Farranest (farranest.self label). */
+  self?: boolean
 }
 
 export interface Unit {

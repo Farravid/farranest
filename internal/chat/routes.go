@@ -217,9 +217,6 @@ func (s *Service) hSend(w http.ResponseWriter, r *http.Request, c caller.Caller)
 		writeErr(w, http.StatusBadRequest, "invalid_text", "The message must be between 1 and 4000 characters")
 		return
 	}
-	if len(in.Page) > 500 {
-		in.Page = ""
-	}
 	t, err := s.Begin(r.Context(), c, id)
 	if err != nil {
 		fail(w, err)

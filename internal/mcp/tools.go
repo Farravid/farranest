@@ -42,7 +42,10 @@ type tool struct {
 	ClassOf func(a args) Class
 	// On names what the call acts on, so that Judge can tell whether it belongs
 	// to the case and the chat can tell a repeat.
-	On          func(w *world, a args) []string
+	On func(w *world, a args) []string
+	// Asks makes a reversible call wait for a person, by what Farranest knows of
+	// its target.
+	Asks        func(w *world, a args) bool
 	Destructive bool
 	Idempotent  bool
 	Params      []param
@@ -614,7 +617,7 @@ var Tools = []tool{
 		Params:      []param{pMAC()},
 		Untrusted:   []string{"$.hostname", "$.names", "$.vendor"},
 		Build:       func(a args) call { return call{Method: "GET", Path: "/api/v1/devices/" + url.PathEscape(a.str("mac"))} }},
-	{Name: "mark_device_known", Title: "Mark a device as known", Scopes: admin, Class: Reversible, On: onDevice, Idempotent: true,
+	{Name: "mark_device_known", Title: "Mark a device as known", Scopes: admin, Class: Ask, On: onDevice, Idempotent: true,
 		Description: "Marks a device as known (or unknown) and, if you wish, gives it a name. Only if the person has recognised it: never deduce that a device is theirs from the name it announces.",
 		Params: []param{pMAC(), {Name: "known", Type: "boolean", Desc: "true: known; false: unknown.", Required: true},
 			{Name: "name", Type: "string", Desc: "A name of your own for the device."}},
@@ -726,7 +729,7 @@ var Tools = []tool{
 		Build: func(a args) call {
 			return call{Method: "POST", Path: "/api/v1/updates/" + url.PathEscape(a.str("container")) + "/apply", Body: map[string]any{"tag": a.str("tag")}}
 		}},
-	{Name: "revert_update", Title: "Revert update", Scopes: update, Class: Reversible, On: onRun,
+	{Name: "revert_update", Title: "Revert update", Scopes: update, Class: Reversible, On: onRun, Asks: notLastUpdate,
 		Description: "Returns a container to the version an earlier update started from, by the same path (a new commit in Git, or in place). The version it leaves behind is not applied again on its own. Going back over a major, a pinned image or a database beyond a patch returns 202 with an approval pending from a person.",
 		Params:      []param{{Name: "runId", Type: "integer", Desc: "Update id (from get_update or list_updates).", Required: true, Min: 1}},
 		Build: func(a args) call {

@@ -125,6 +125,67 @@ func TestOutsideTextStaysInTheConversation(t *testing.T) {
 	}
 }
 
+// Only what the model still reads can put a target in the case.
+func TestForgottenMessagesDoNotName(t *testing.T) {
+	e := newEnv(t)
+	conv := e.conv(t, sam)
+	e.turn(t, sam, conv, "read the logs of jellyfin", "", readLogs)
+	for range historySize / 2 {
+		e.turn(t, sam, conv, "thanks", "")
+	}
+	got, _ := e.turn(t, sam, conv, "do what is needed", "", restart)
+	for _, m := range e.prov.reqs[len(e.prov.reqs)-1].Messages {
+		if m.Role == "user" && strings.Contains(m.Text, "jellyfin") {
+			t.Fatal("the model still reads the first message")
+		}
+	}
+	if got[len(got)-1] != "restart_container:pending" || len(e.doer.changes()) != 0 {
+		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+}
+
+func TestPageIsKeptWithoutItsQuery(t *testing.T) {
+	e := newEnv(t)
+	// One write: nothing may see the message without its page.
+	if _, err := e.svc.DB.Exec(`CREATE TRIGGER no_page BEFORE UPDATE OF page ON chat_messages BEGIN SELECT RAISE(ABORT,'second write'); END`); err != nil {
+		t.Fatal(err)
+	}
+	e.turn(t, sam, e.conv(t, sam), "hello", "/monitors?q=private")
+	var page string
+	e.svc.DB.QueryRow(`SELECT page FROM chat_messages WHERE role='user'`).Scan(&page)
+	if page != "/monitors" {
+		t.Fatalf("page %q", page)
+	}
+}
+
+// If Farranest stops between the two writes, the result must not be there
+// without its mark: the conversation would look clean.
+func TestOutsideMarkIsSavedBeforeTheResult(t *testing.T) {
+	for _, c := range []llm.ToolCall{readLogs, restart} {
+		e := newEnv(t)
+		e.doer.post = func(context.Context, string) (int, string) { return 502, `{"error":"agent_error","message":"outside"}` }
+		if _, err := e.svc.DB.Exec(`CREATE TABLE seen(calls TEXT); CREATE TRIGGER probe BEFORE INSERT ON chat_messages WHEN NEW.role='tool'
+			BEGIN INSERT INTO seen SELECT calls FROM chat_messages WHERE role='assistant' ORDER BY id DESC LIMIT 1; END`); err != nil {
+			t.Fatal(err)
+		}
+		e.turn(t, sam, e.conv(t, sam), "look at jellyfin", "", c)
+		var seen string
+		e.svc.DB.QueryRow(`SELECT calls FROM seen`).Scan(&seen)
+		if !strings.Contains(seen, `"untrusted":true`) {
+			t.Errorf("%s: when its result was saved, the calls were %s", c.Name, seen)
+		}
+	}
+}
+
+// Farranest itself always asks, also before anything from outside is read.
+func TestFarranestItselfAsks(t *testing.T) {
+	e := newEnv(t)
+	got, _ := e.turn(t, sam, e.conv(t, sam), "restart farranest", "", tc("a", "restart_container", `{"container":"1:farranest"}`))
+	if !slices.Equal(got, []string{"restart_container:pending"}) || len(e.doer.changes()) != 0 {
+		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+}
+
 func TestSecondTimeOnTheSameThingAsks(t *testing.T) {
 	e := newEnv(t)
 	conv := e.conv(t, sam)

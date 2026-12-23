@@ -291,6 +291,8 @@ type ContainerView struct {
 	Networks     []agentproto.ContainerNet `json:"networks"`
 	NetworkMode  string                    `json:"networkMode,omitempty"`
 	ExposedPorts []string                  `json:"exposedPorts,omitempty"`
+	// Self: part of Farranest (farranest.self label).
+	Self bool `json:"self,omitempty"`
 	// For the update checks (phase 5) and the map (phase 7); not part of the API shape.
 	Local        bool                 `json:"-"`
 	Labels       map[string]string    `json:"-"`
@@ -303,7 +305,8 @@ func (f *Fleet) containerView(views []uptime.View, mid int64, local bool, c agen
 		RestartCount: c.RestartCount, ExitCode: c.ExitCode, StartedAt: c.StartedAt, Ports: c.Ports, ComposeProject: c.ComposeProject, ComposeService: c.ComposeService,
 		CPUPct: c.CPUPct, MemBytes: c.MemBytes, MemLimitBytes: c.MemLimitBytes, NetRxBps: c.NetRxBps, NetTxBps: c.NetTxBps,
 		Local: local, Labels: c.Labels, ImageDigests: c.ImageDigests,
-		Networks: c.Networks, NetworkMode: c.NetworkMode, ExposedPorts: c.ExposedPorts, EnvHints: c.EnvHints}
+		Networks: c.Networks, NetworkMode: c.NetworkMode, ExposedPorts: c.ExposedPorts, EnvHints: c.EnvHints,
+		Self: c.Labels["farranest.self"] == "true"}
 	if v.Ports == nil {
 		v.Ports = []string{}
 	}

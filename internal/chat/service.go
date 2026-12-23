@@ -310,9 +310,9 @@ func (s *Service) message(ctx context.Context, id int64) (Message, error) {
 	return scanMessage(s.DB.QueryRowContext(ctx, `SELECT id,role,text,calls,error,created_at FROM chat_messages WHERE id=?`, id))
 }
 
-func (s *Service) insert(ctx context.Context, conv int64, role, text string) (int64, error) {
+func (s *Service) insert(ctx context.Context, conv int64, role, text, page string) (int64, error) {
 	now := s.now().UnixMilli()
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO chat_messages(conversation_id,role,text,created_at) VALUES(?,?,?,?)`, conv, role, text, now)
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO chat_messages(conversation_id,role,text,page,created_at) VALUES(?,?,?,?,?)`, conv, role, text, page, now)
 	if err != nil {
 		return 0, err
 	}
@@ -325,9 +325,19 @@ func (s *Service) insertTool(ctx context.Context, conv int64, callID, name, text
 		conv, "tool", text, callID, name, s.now().UnixMilli())
 }
 
-func (s *Service) saveCalls(ctx context.Context, msgID int64, calls []ToolCallView) {
+func (s *Service) saveCalls(ctx context.Context, msgID int64, calls []ToolCallView) error {
 	b, _ := json.Marshal(calls)
-	s.DB.ExecContext(ctx, `UPDATE chat_messages SET calls=? WHERE id=?`, string(b), msgID)
+	_, err := s.DB.ExecContext(ctx, `UPDATE chat_messages SET calls=? WHERE id=?`, string(b), msgID)
+	return err
+}
+
+// saveResult keeps a call's outcome and then what the model reads of it. In
+// that order: a result without its outside-data mark would make the
+// conversation look clean.
+func (s *Service) saveResult(ctx context.Context, conv, msgID int64, calls []ToolCallView, v *ToolCallView, text string) {
+	if s.saveCalls(ctx, msgID, calls) == nil {
+		s.insertTool(ctx, conv, v.ID, v.Name, text)
+	}
 }
 
 // --- the turn ---
@@ -411,13 +421,16 @@ func (t *Turn) Send(ctx context.Context, text, page string, emit Emit) {
 	if title == "" {
 		s.DB.ExecContext(ctx, `UPDATE chat_conversations SET title=? WHERE id=?`, cleanTitle(text), t.conv)
 	}
-	id, err := s.insert(ctx, t.conv, "user", text)
+	page, _, _ = strings.Cut(page, "?") // the query may hold what they searched for
+	if len(page) > 500 {
+		page = ""
+	}
+	id, err := s.insert(ctx, t.conv, "user", text, page)
 	if err != nil {
 		emit("error", map[string]any{"message": "Could not save the message"})
 		t.done(ctx, false, emit)
 		return
 	}
-	s.DB.ExecContext(ctx, `UPDATE chat_messages SET page=? WHERE id=?`, page, id)
 	if m, err := s.message(ctx, id); err == nil {
 		emit("message", map[string]any{"message": m})
 	}
@@ -564,7 +577,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		if steps == maxSteps-1 {
 			req.Tools = nil // the last step must answer in words
 		}
-		msgID, err := s.insert(ctx, t.conv, "assistant", "")
+		msgID, err := s.insert(ctx, t.conv, "assistant", "", "")
 		if err != nil {
 			emit("error", map[string]any{"message": "Could not save the answer"})
 			break
@@ -618,7 +631,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, byName map[string]mcp.Def, emit Emit) (pending, acted bool) {
 	s := t.s
 	rs := s.rows(ctx, t.conv)
-	tainted := readOutside(rs)
+	tainted, about := readOutside(rs), theCase(rs, msgID)
 	changes := 0
 	list := make([]ToolCallView, len(calls))
 	for i, c := range calls {
@@ -636,16 +649,17 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 	s.saveCalls(ctx, msgID, list)
 	for i, c := range calls {
 		v := &list[i]
+		var text string
 		d, ok := byName[c.Name]
 		var args map[string]any
 		argsOK := len(c.Args) == 0 || json.Unmarshal(c.Args, &args) == nil
 		switch {
 		case !ok:
 			v.State, v.Summary = "failed", "Tool not available to your user"
-			s.insertTool(ctx, t.conv, c.ID, c.Name, "Error: that tool does not exist or this person has no permission to use it.")
+			text = "Error: that tool does not exist or this person has no permission to use it."
 		case !argsOK:
 			v.State, v.Summary = "failed", "Invalid arguments"
-			s.insertTool(ctx, t.conv, c.ID, c.Name, "Error: the arguments are not valid JSON.")
+			text = "Error: the arguments are not valid JSON."
 		case d.Effect:
 			changes++
 			delete(args, "idempotencyKey")
@@ -655,7 +669,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			}
 			v.Args = b
 			v.Action = &Action{Description: describe(d, args)}
-			judged := s.Tools.Judge(ctx, t.c, c.Name, args, theCase(rs))
+			judged := s.Tools.Judge(ctx, t.c, c.Name, args, about)
 			v.Targets = judged.Targets
 			if len(v.Targets) == 0 {
 				v.Targets = []string{"tool:" + c.Name}
@@ -663,10 +677,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			// One change per answer goes alone; after reading outside text, only on
 			// what the case is about; and never twice on the same thing in a turn.
 			if judged.Class == mcp.Reversible && changes == 1 && (!tainted || judged.InCase) && !repeats(rs, v.Targets) &&
-				ctx.Err() == nil && t.act(ctx, v, args, func() {
-				s.saveCalls(context.WithoutCancel(ctx), msgID, list)
-				emit("tool", map[string]any{"messageId": msgID, "call": *v})
-			}) {
+				ctx.Err() == nil && t.act(ctx, msgID, list, v, args, emit) {
 				acted = true
 				tainted = tainted || v.Untrusted
 				continue
@@ -676,7 +687,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 				t.conv, msgID, c.ID, c.Name, string(b), s.now().UnixMilli())
 			if err != nil {
 				v.State, v.Summary, v.Action = "failed", "Could not prepare the confirmation", nil
-				s.insertTool(ctx, t.conv, c.ID, c.Name, "Error: the confirmation could not be prepared.")
+				text = "Error: the confirmation could not be prepared."
 				break
 			}
 			id, _ := res.LastInsertId()
@@ -692,20 +703,20 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			switch {
 			case err != nil:
 				v.State, v.Summary = "failed", err.Error()
-				s.insertTool(ctx, t.conv, c.ID, c.Name, llm.Wrap(c.Name, "Error: "+err.Error()))
+				text = llm.Wrap(c.Name, "Error: "+err.Error())
 			case res.IsError:
 				v.State, v.Summary, v.Untrusted = "failed", summarize(c.Name, res), len(res.Untrusted) > 0
 				tainted = tainted || v.Untrusted
-				s.insertTool(ctx, t.conv, c.ID, c.Name, llm.Wrap(c.Name, res.Text))
+				text = llm.Wrap(c.Name, res.Text)
 			default:
 				v.State, v.Summary, v.Untrusted = "ran", summarize(c.Name, res), len(res.Untrusted) > 0
 				if v.Untrusted {
 					tainted = true
 				}
-				s.insertTool(ctx, t.conv, c.ID, c.Name, llm.Wrap(c.Name, res.Text))
+				text = llm.Wrap(c.Name, res.Text)
 			}
 		}
-		s.saveCalls(ctx, msgID, list)
+		s.saveResult(ctx, t.conv, msgID, list, v, text)
 		emit("tool", map[string]any{"messageId": msgID, "call": *v})
 	}
 	return pending, acted
@@ -713,9 +724,10 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 
 // act runs a change without a card and tells it. False: a person has to decide
 // it after all, and nothing was done.
-func (t *Turn) act(ctx context.Context, v *ToolCallView, args map[string]any, show func()) bool {
+func (t *Turn) act(ctx context.Context, msgID int64, list []ToolCallView, v *ToolCallView, args map[string]any, emit Emit) bool {
 	s := t.s
-	show()
+	s.saveCalls(context.WithoutCancel(ctx), msgID, list)
+	emit("tool", map[string]any{"messageId": msgID, "call": *v})
 	who := t.c
 	who.Unasked = true
 	var undo []int64
@@ -735,17 +747,22 @@ func (t *Turn) act(ctx context.Context, v *ToolCallView, args map[string]any, sh
 	if v.State == "ran" && len(undo) == 1 && who.Has("admin") {
 		v.Action.Undo = &ActionUndo{AuditID: undo[0]}
 	}
-	s.insertTool(context.WithoutCancel(ctx), t.conv, v.ID, v.Name, text)
-	show()
+	s.saveResult(context.WithoutCancel(ctx), t.conv, msgID, list, v, text)
+	emit("tool", map[string]any{"messageId": msgID, "call": *v})
 	return true
 }
 
-// theCase is what the conversation is about: what the person wrote and the
-// page they had open when they last wrote.
-func theCase(rs []row) mcp.Case {
+// theCase is what the conversation is about: what the person wrote, of what
+// the model had read when it wrote answer, and the page they had open when
+// they last wrote.
+func theCase(rs []row, answer int64) mcp.Case {
+	if i := slices.IndexFunc(rs, func(r row) bool { return r.id == answer }); i >= 0 {
+		rs = rs[:i]
+	}
+	_, from := modelReads(rs)
 	var cs mcp.Case
 	for _, r := range rs {
-		if r.role == "user" {
+		if r.role == "user" && r.id >= from {
 			cs.Said, cs.Page = append(cs.Said, r.text), r.page
 		}
 	}
@@ -895,17 +912,22 @@ func views(rs []row) []ToolCallView {
 	return out
 }
 
-// history is what the model reads: the last messages, starting at a question
-// of the person, with every tool call paired with its result.
 func (s *Service) history(ctx context.Context, conv int64) []llm.Msg {
-	rs := s.rows(ctx, conv)
+	msgs, _ := modelReads(s.rows(ctx, conv))
+	return msgs
+}
+
+// modelReads is what the model reads: the last messages, starting at a question
+// of the person, with every tool call paired with its result. from is the id
+// of the first.
+func modelReads(rs []row) (msgs []llm.Msg, from int64) {
 	answered := map[string]bool{}
 	for _, r := range rs {
 		if r.role == "tool" {
 			answered[r.callID] = true
 		}
 	}
-	var msgs []llm.Msg
+	var ids []int64
 	for _, r := range rs {
 		switch r.role {
 		case "user":
@@ -926,6 +948,9 @@ func (s *Service) history(ctx context.Context, conv int64) []llm.Msg {
 		case "tool":
 			msgs = append(msgs, llm.Msg{Role: "tool", CallID: r.callID, Name: r.name, Text: r.text})
 		}
+		if len(msgs) > len(ids) {
+			ids = append(ids, r.id)
+		}
 	}
 	// Tool results whose call was dropped (unanswered calls are dropped above,
 	// so this only trims the window start).
@@ -942,6 +967,9 @@ func (s *Service) history(ctx context.Context, conv int64) []llm.Msg {
 			}
 		}
 	}
+	if start < len(msgs) {
+		from = ids[start]
+	}
 	msgs = msgs[start:]
 	// Results from earlier turns are sent as an excerpt: the model already
 	// answered with them, and a long chat would otherwise resend every log on
@@ -957,7 +985,7 @@ func (s *Service) history(ctx context.Context, conv int64) []llm.Msg {
 			msgs[i].Text = excerpt(msgs[i].Text)
 		}
 	}
-	return msgs
+	return msgs, from
 }
 
 // excerpt shortens a wrapped tool result from an earlier turn, keeping the

@@ -317,6 +317,9 @@ func uniqueNames(cs []Candidate) {
 var genericNames = map[string]bool{"web": true, "app": true, "server": true, "frontend": true, "backend": true,
 	"main": true, "ui": true, "api": true, "www": true, "http": true}
 
+// GenericName: a compose service name that doesn't name the app.
+func GenericName(s string) bool { return genericNames[strings.ToLower(s)] }
+
 // notHTTP are ports that speak something other than HTTP, so an HTTP check
 // against them always fails: FTP, SSH, SMTP, DNS, POP3, IMAP, SMTPS,
 // submission, DNS over TLS, IMAPS, POP3S, MQTT, MySQL/MariaDB, PostgreSQL,

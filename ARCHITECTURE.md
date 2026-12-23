@@ -1520,18 +1520,25 @@ else decides it (`internal/mcp/class.go`):
 | Class | In the chat | Tools |
 |---|---|---|
 | `look` | runs | everything that only reads, and `check_monitor` |
-| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update`, `mark_device_known`, `check_updates`, `refresh_repo`, `propose_update_fix` |
+| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix` |
 | `ask` | a card the person confirms | everything else |
 
-- The class may depend on the arguments (`ClassOf`). A tool that declares
+- The class may depend on the arguments (`ClassOf`) or on what Farranest knows of the
+  target (`Asks`: `revert_update` asks unless the run is the container's last, is not itself
+  a revert and its version is still the one running). A tool that declares
   nothing is `ask`, and a test fails.
+- A target that would stop Farranest is always `ask`: containers with the
+  `farranest.self` label, the one whose network they use, `farranest*` units, and the
+  Docker, containerd or Podman unit of their machine.
 - `On` gives the call's **targets**, spelled the same whichever tool names them
   (`container:1:jellyfin`). `Server.Judge` tells whether they are all **in the
   case**: named in the person's messages, the page they have open, or a container with a
-  known (not inferred) direct dependency on one of those. A container, its
-  service and their monitors are the same thing; a name on several machines needs
-  the machine too. It reads Farranest's data as the caller and never the model's text.
-- `check_repo` asks because it locks the repository, and `propose_agent_change` because
+  known (not inferred) direct dependency on one of those. Naming a service covers its containers
+  and monitors; naming a container, or its monitor, covers only that container and
+  its monitor. A name on several machines needs the machine too, and everyday words
+  (`web`, `docker.service`) never count as a name. Only the person's messages that the model still
+  receives count. It reads Farranest's data as the caller and never the model's text.
+- `mark_device_known` asks because the device chooses its own name. `check_repo` asks because it locks the repository, and `propose_agent_change` because
   a person's proposal applies at once.
 - API keys do not go by classes: their permissions and the approvals decide, as in
   REST. The autopilot's agents keep the effects of their profile.
