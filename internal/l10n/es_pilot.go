@@ -26,8 +26,9 @@ func init() {
 		"Applies low-risk patch and digest updates within the window, with the verification and automatic rollback of Updates.": "Aplica parches y cambios de digest de riesgo bajo dentro de la ventana, con la verificación y la vuelta atrás automática de Actualizaciones.",
 		"Run runbooks on an alert": "Ejecutar runbooks ante un aviso",
 		"When a container raises an alert and has a runbook (for example, restarting it), runs it once and checks that the alert closes. With the AI on, the Vigilante agent decides after its diagnosis (it may pick the usual cause, or leave things alone); if the AI fails, the rule decides.": "Cuando un contenedor da un aviso y tiene runbook (por ejemplo, reiniciarlo), lo ejecuta una vez y comprueba que el aviso se cierra. Con la IA encendida lo decide el agente vigilante después de diagnosticar (puede elegir la causa común, o no tocar nada); si la IA falla, la regla.",
-		"Archive checks of services that no longer exist":                                                                         "Archivar comprobaciones de servicios que ya no existen",
-		"When a container or a proxy route has been gone for 2 minutes, archives the service and its checks. Nothing is deleted.": "Si un contenedor o una ruta del proxy ya no existen desde hace 2 minutos, archiva el servicio y sus comprobaciones. No borra nada.",
+		"Archive checks of services that no longer exist": "Archivar comprobaciones de servicios que ya no existen",
+		"When a container or a proxy route has been gone for 2 minutes, archives the service and its checks. While this action is on automatic, what the pilot archived is deleted 30 days later; what anyone else archived stays.": "Si un contenedor o una ruta del proxy ya no existen desde hace 2 minutos, archiva el servicio y sus comprobaciones. Con esta acción en automático, lo que archivó el piloto se borra a los 30 días; lo que archivó cualquier otro se queda.",
+		"When a container or a proxy route has been gone for 2 minutes, archives the service and its checks. Nothing is deleted.":                                                                                                   "Si un contenedor o una ruta del proxy ya no existen desde hace 2 minutos, archiva el servicio y sus comprobaciones. No borra nada.",
 
 		// Pilot: proposals, their reasons and results.
 		"Give %s the icon '%s' and the group '%s'":               "Poner a %s icono «%s» y grupo «%s»",
@@ -66,6 +67,9 @@ func init() {
 		"Delete %s and its checks":                            "Borrar %s y sus comprobaciones",
 		"Delete %s":                                           "Borrar %s",
 		"Archived for more than 30 days":                      "Lleva archivado más de 30 días",
+		"Container “%s” has been gone since %s (%s ago). It is archived and can be unarchived":              "El contenedor «%s» ya no existe desde %s (hace %s). Se archiva y se puede desarchivar",
+		"Docker has not listed container “%s” since %s. It is archived and can be unarchived":               "Docker ya no tiene el contenedor «%s» desde %s. Se archiva y se puede desarchivar",
+		"The proxy has not had route “%s” since %s. It is archived and can be unarchived":                   "el proxy ya no tiene la ruta «%s» desde %s. Se archiva y se puede desarchivar",
 		"Container '%s' has been gone since %s (%s ago). It is archived, not deleted: it can be unarchived": "El contenedor «%s» ya no existe desde %s (hace %s). Se archiva, no se borra: se puede desarchivar",
 		"Container “%s” has been gone since %s (%s ago). It is archived, not deleted: it can be unarchived": "El contenedor «%s» ya no existe desde %s (hace %s). Se archiva, no se borra: se puede desarchivar",
 		"Docker has not listed container '%s' since %s. It is archived, not deleted: it can be unarchived":  "Docker ya no tiene el contenedor «%s» desde %s. Se archiva, no se borra: se puede desarchivar",

@@ -528,7 +528,8 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 	// What was already done, in Farranest's words.
 	var done []string
 	for _, in := range incs {
-		rows, err := v.DB.QueryContext(ctx, `SELECT title, state, source FROM pilot_actions WHERE target IN (?,?) ORDER BY id`, fmt.Sprintf("incident:%d", in.ID), fmt.Sprintf("incident:%d/seguimiento", in.ID))
+		first, followUp := actionTargets(in.ID)
+		rows, err := v.DB.QueryContext(ctx, `SELECT title, state, source FROM pilot_actions WHERE target IN (?,?) ORDER BY id`, first, followUp)
 		if err == nil {
 			for rows.Next() {
 				var t, st, src string
@@ -561,6 +562,13 @@ type runbookParams struct {
 	Unit        string `json:"unit,omitempty"`
 	TaskID      int64  `json:"taskId,omitempty"`
 	Task        string `json:"task,omitempty"`
+}
+
+// actionTargets are the pilot targets of the actions on an incident: the
+// vigilante's first one and its follow-up's.
+func actionTargets(incidentID int64) (first, followUp string) {
+	first = fmt.Sprintf("incident:%d", incidentID)
+	return first, first + "/follow-up"
 }
 
 // bind turns an effect tool into the pilot's runbooks.on_alert, only when
@@ -630,12 +638,12 @@ func bind(tool string, args map[string]any, targets []target, failed *runbookPar
 	}
 	// A follow-up's action has its own target: the pilot runs an action once
 	// per target and the first one is already in the journal.
-	target := fmt.Sprintf("incident:%d", t.incident.ID)
+	target, followUp := actionTargets(t.incident.ID)
 	if failed != nil {
 		if p.RunbookID == failed.RunbookID && p.Target == failed.Target && p.Unit == failed.Unit && p.TaskID == failed.TaskID {
 			return pilotgate.Request{}, errors.New("that is the same action that already failed: ask for a different one or ask for nothing")
 		}
-		target += "/follow-up"
+		target = followUp
 	}
 	p.IncidentID, p.MonitorID = t.incident.ID, t.incident.MonitorID
 	b, _ := json.Marshal(p)

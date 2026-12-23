@@ -40,7 +40,7 @@ func builtins() []*Handler {
 			Reversible:  true, Once: true, Apply: applyRunbook,
 			VerifyAfter: 5 * time.Minute, Verify: verifyRunbook},
 		{ID: pilotgate.MonitorsArchive, Title: "Archive checks of services that no longer exist",
-			Description: "When a container or a proxy route has been gone for 2 minutes, archives the service and its checks. Nothing is deleted.",
+			Description: "When a container or a proxy route has been gone for 2 minutes, archives the service and its checks. While this action is on automatic, what the pilot archived is deleted 30 days later; what anyone else archived stays.",
 			Reversible:  true, Apply: applyArchive, Undo: undoArchive},
 	}
 }
@@ -883,7 +883,7 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 			Reason: reason, Source: "rule", Params: b})
 	}
 	ctrReason := func(m monRow, since time.Time) string {
-		return fmt.Sprintf("Container “%s” has been gone since %s (%s ago). It is archived, not deleted: it can be unarchived",
+		return fmt.Sprintf("Container “%s” has been gone since %s (%s ago). It is archived and can be unarchived",
 			m.Target, since.In(p.loc()).Format(stamp), humanSince(now.Sub(since)))
 	}
 	for _, s := range svcs {
@@ -925,9 +925,9 @@ func (p *Pilot) detectGone(ctx context.Context) []pilotgate.Request {
 			waiting = true
 			continue
 		}
-		reason := "Docker has not listed container “%s” since %s. It is archived, not deleted: it can be unarchived"
+		reason := "Docker has not listed container “%s” since %s. It is archived and can be unarchived"
 		if s.Source == discovery.ProxySource {
-			reason = "The proxy has not had route “%s” since %s. It is archived, not deleted: it can be unarchived"
+			reason = "The proxy has not had route “%s” since %s. It is archived and can be unarchived"
 		}
 		propose(archiveParams{ServiceID: s.ID, Name: s.Name, Ref: s.SourceRef}, fmt.Sprintf("service:%d", s.ID), fmt.Sprintf("Archive %s and its checks", s.Name),
 			fmt.Sprintf(reason, s.SourceRef, first.In(p.loc()).Format(stamp)))

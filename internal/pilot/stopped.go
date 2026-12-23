@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -179,8 +180,9 @@ func (p *Pilot) stopped(ctx context.Context, m monRow) bool {
 // ArchivedKeep is how long what is archived is kept before it is deleted.
 const ArchivedKeep = 30 * 24 * time.Hour
 
-// purgeArchived deletes the services and monitors archived more than
-// ArchivedKeep ago, by any actor. It is part of monitors.archive: it only runs with
+// purgeArchived deletes what the pilot archived more than ArchivedKeep ago
+// (archivedByPilot); what anyone else archived stays. A service that holds a
+// monitor someone else archived stays whole. It is part of monitors.archive: it only runs with
 // that action on "auto" and the pilot not paused, within its own hourly
 // budget, and leaves a line in the journal. A service its source no longer
 // reports is forgotten by discovery too, so if the app is installed again it
@@ -193,17 +195,17 @@ func (p *Pilot) purgeArchived(ctx context.Context) {
 	}
 	cut := p.now().Add(-ArchivedKeep)
 	type svc struct {
-		id                      int64
+		id, archivedAt          int64
 		name, source, sourceRef string
 	}
 	var svcs []svc
-	rows, err := p.DB.QueryContext(ctx, `SELECT id, name, source, source_ref FROM services WHERE archived_at IS NOT NULL AND archived_at<?`, cut.UnixMilli())
+	rows, err := p.DB.QueryContext(ctx, `SELECT id, archived_at, name, source, source_ref FROM services WHERE archived_at IS NOT NULL AND archived_at<?`, cut.UnixMilli())
 	if err != nil {
 		return
 	}
 	for rows.Next() {
 		var s svc
-		if rows.Scan(&s.id, &s.name, &s.source, &s.sourceRef) == nil {
+		if rows.Scan(&s.id, &s.archivedAt, &s.name, &s.source, &s.sourceRef) == nil {
 			svcs = append(svcs, s)
 		}
 	}
@@ -220,7 +222,15 @@ func (p *Pilot) purgeArchived(ctx context.Context) {
 		}
 	}
 	for _, s := range svcs {
-		id, stop := p.purgeStart(ctx, fmt.Sprintf("service:%d", s.id), fmt.Sprintf("Delete %s and its checks", s.name))
+		target := fmt.Sprintf("service:%d", s.id)
+		if !p.archivedByPilot(ctx, target, time.UnixMilli(s.archivedAt)) || slices.ContainsFunc(mons, func(m monRow) bool {
+			// Archived neither along with the service nor by Farranest.
+			return m.ServiceID != nil && *m.ServiceID == s.id && m.ArchivedAt != nil &&
+				!p.archivedByPilot(ctx, target, *m.ArchivedAt) && !p.lastArchivedByFarranest(ctx, fmt.Sprintf("monitor:%d", m.ID))
+		}) {
+			continue
+		}
+		id, stop := p.purgeStart(ctx, target, fmt.Sprintf("Delete %s and its checks", s.name))
 		if stop {
 			return
 		}
@@ -244,7 +254,7 @@ func (p *Pilot) purgeArchived(ctx context.Context) {
 		p.purgeDone(ctx, id, err)
 	}
 	for _, m := range mons {
-		if m.ServiceID == nil && m.ArchivedAt != nil && m.ArchivedAt.Before(cut) {
+		if m.ServiceID == nil && m.ArchivedAt != nil && m.ArchivedAt.Before(cut) && p.archivedByPilot(ctx, fmt.Sprintf("monitor:%d", m.ID), *m.ArchivedAt) {
 			id, stop := p.purgeStart(ctx, fmt.Sprintf("monitor:%d", m.ID), fmt.Sprintf("Delete %s", m.Name))
 			if stop {
 				return
@@ -259,6 +269,18 @@ func (p *Pilot) purgeArchived(ctx context.Context) {
 			p.purgeDone(ctx, id, err)
 		}
 	}
+}
+
+// archivedByPilot says the pilot's latest archive of target is what archived
+// something at at, and nobody has archived or unarchived the target since. A
+// person's archive, or one nobody knows about, is not the pilot's to delete.
+// Seconds: a monitor's archive time is kept without the rest.
+func (p *Pilot) archivedByPilot(ctx context.Context, target string, at time.Time) bool {
+	var n int
+	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM pilot_actions
+		WHERE id=(SELECT max(id) FROM pilot_actions WHERE action=? AND target=? AND params IS NOT NULL)
+		AND state='done' AND created_at/1000<=? AND applied_at/1000>=?`, pilotgate.MonitorsArchive, target, at.Unix(), at.Unix()).Scan(&n)
+	return n == 1 && p.lastArchivedByFarranest(ctx, target)
 }
 
 // sourceDropped: the service's source has been looked at and no longer has

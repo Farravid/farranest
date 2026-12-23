@@ -275,7 +275,7 @@ func (r *Runner) newLoop(p perfiles.Profile, mode perfiles.Mode, c perfiles.Call
 	for _, d := range r.Tools.Defs(l.who) {
 		if slices.Contains(mode.Tools, d.Name) && !d.Effect {
 			l.reads[d.Name] = true
-			l.defs = append(l.defs, llm.ToolDef{Name: d.Name, Description: d.Description, Schema: schema(d.Schema)})
+			l.defs = append(l.defs, llm.ToolDef{Name: d.Name, Description: d.Description, Schema: d.Schema})
 		}
 	}
 	if c.Act != nil && r.Pilot != nil && len(mode.Effects) > 0 {
@@ -298,8 +298,8 @@ func (r *Runner) provider(c llm.Conn, timeout time.Duration) (llm.Provider, erro
 	return llm.New(c, r.HTTP(timeout))
 }
 
-// schema drops what Farranest fills in itself: the idempotency key and the
-// incident (the call's own).
+// schema drops from an effect tool what Farranest fills in itself: the
+// idempotency key and the incident (the call's own).
 func schema(in map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range in {

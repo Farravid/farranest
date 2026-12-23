@@ -40,7 +40,7 @@ func SeedPilot(ctx context.Context, db *sql.DB, rev *review.Store, now time.Time
 		{3*d + 4*h, "updates.patch", "update:1:sonarr", "Update sonarr from 4.0.15 to 4.0.16",
 			"Low-risk patch, released 5 days ago, within the 03:00–06:00 window", "done", "rule", "Updated and verified", "/updates/1%3Asonarr", "", time.Minute},
 		{2*d + 9*h, "monitors.archive", "service:22", "Archive Uptime Kuma and its checks",
-			"Docker has not listed container “infra/uptime-kuma” since " + kumaGone + ". It is archived, not deleted: it can be unarchived", "done", "rule", "", "/settings/services", "", 0},
+			"Docker has not listed container “infra/uptime-kuma” since " + kumaGone + ". It is archived and can be unarchived", "done", "rule", "", "/settings/services", "", 0},
 		{2*d + 3*h, "thresholds.tune", "monitor:63", "Tune “tower GPU temperature”: average over 10 min instead of 5",
 			"4 alerts in 7 days that lasted under 10 min and closed on their own, without anyone doing anything", "undone", "rule", "kept giving 3 false alarms in 24 h", "/machines/2", "Undone by the pilot, because the verification failed", 24 * h},
 		{1*d + 5*h, "devices.name", "device:a4:cf:12:3b:77:47", "Name device 192.0.2.47 “Nspanel Kitchen”",
