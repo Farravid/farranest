@@ -56,10 +56,10 @@ func TestFitSharesTheRoomAmongLists(t *testing.T) {
 }
 
 func TestFitCutsALongText(t *testing.T) {
-	file, _ := json.Marshal(map[string]any{"path": "/srv/a.yml", "content": strings.Repeat("a: \"é\"\n", 9000), "zz": 1})
+	file, _ := json.Marshal(map[string]any{"path": "/srv/a.yml", "content": strings.Repeat("a: \"ž\"\n", 9000), "zz": 1})
 	w := fit(string(file))
 	out, note := cutJSON(t, w)
-	if c := out["content"].(string); len(w) > maxToolText+300 || len(c) < 5000 || !strings.HasPrefix(c, "a: \"é\"\n") || out["path"] != "/srv/a.yml" || out["zz"] != 1.0 || !strings.Contains(note, "content: the first") {
+	if c := out["content"].(string); len(w) > maxToolText+300 || len(c) < 5000 || !strings.HasPrefix(c, "a: \"ž\"\n") || out["path"] != "/srv/a.yml" || out["zz"] != 1.0 || !strings.Contains(note, "content: the first") {
 		t.Errorf("%d bytes, %d of content, %q", len(w), len(c), note)
 	}
 	// Nothing to shorten: cut as text, never longer than the limit.
