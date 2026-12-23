@@ -53,7 +53,8 @@ type Server struct {
 	// which never end on their own: without it every open tab would make the
 	// shutdown wait for its whole limit. Set before Handler.
 	Stopping  context.Context
-	remMu     sync.Mutex // serializes the count and record of fix attempts
+	remMu     sync.Mutex                      // serializes the count and record of fix attempts
+	linkable  atomic.Pointer[map[string]bool] // local containers the last LinkProxyRoutes could give a card; nil before the first one
 	Cfg       *config.Config
 	Store     *store.Store
 	Settings  *settings.Service

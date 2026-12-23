@@ -19,6 +19,7 @@ type Route struct {
 	Protected bool   `json:"protected"`           // forward auth / access list in front of it
 	Login     string `json:"login,omitempty"`     // the sign-in service forward auth asks ("Authelia"); "" if unknown or an access list
 	Container string `json:"container,omitempty"` // container that declares the route (label adapters, Traefik @docker); "" if unknown
+	PathOnly  bool   `json:"pathOnly,omitempty"`  // Upstream serves some paths of the host, not its front page
 }
 
 // Source reads the routes of one reverse proxy. Routes never returns a

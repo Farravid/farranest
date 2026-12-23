@@ -765,6 +765,7 @@ func (s *Server) registerUndo() {
 			s.Engine.Delete(ctx, d.MonitorIDs[i])
 		}
 		db.ExecContext(ctx, `DELETE FROM services WHERE id=?`, d.ServiceID)
+		s.untie(ctx, d.ServiceID)
 		_, err := db.ExecContext(ctx, `UPDATE discovered SET state='pending' WHERE id=?`, d.DiscoveredID)
 		s.Hub.Publish("discovered", map[string]int64{"id": d.DiscoveredID})
 		return err

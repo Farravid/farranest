@@ -24,7 +24,9 @@ import (
 //   - the route is then not a second card: its candidate is marked accepted;
 //   - a route to a container without a card (an app inside gluetun's network,
 //     or on the host network) keeps its candidate, tied to that container so
-//     the card gets the container's monitor and usage.
+//     the card gets the container's monitor and usage;
+//   - a route that got its card before its container was seen keeps that card,
+//     which takes the container (joinRouteCard).
 //
 // Farranest's own route goes to the card of its container, whatever address the
 // proxy reaches it at. Links and names a person edited are left alone.
@@ -38,6 +40,17 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 	}
 	// Last, when the hub's card has its final link.
 	defer func() { s.oneHubCard(ctx, hubLinks) }()
+	cs := s.Fleet.Containers(s.Fleet.LocalID())
+	linkable := map[string]bool{}
+	for i := range cs {
+		if cs[i].MonitorID != nil {
+			linkable[cs[i].Name] = true
+		}
+		if cs[i].ServiceID != nil && s.cardGone(ctx, *cs[i].ServiceID) {
+			cs[i].ServiceID = nil
+		}
+	}
+	s.linkable.Store(&linkable)
 	hub := s.hubContainer()
 	routes := s.Discovery.Routes()
 	if len(routes) == 0 {
@@ -46,7 +59,6 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 		}
 		return
 	}
-	cs := s.Fleet.Containers(s.Fleet.LocalID())
 	// Host and port: another app may be on another port of the same name.
 	self := discovery.LinkHost(s.Settings.Get().General.PublicURL)
 	changed := false
@@ -64,6 +76,9 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 		}
 		label, _, _ := strings.Cut(host, ".")
 		c := linkedContainer(rt, label, cs)
+		if c == nil {
+			c = labelledContainer(candURL, cs)
+		}
 		if hub != nil && (self != "" && discovery.LinkHost(candURL) == self || c != nil && c.Name == hub.Name || s.hubUpstream(ctx, rt.Upstream, label)) {
 			// Its card takes the link below, once every route is known. If the
 			// card was dismissed or a label hides it, the route is not another way in.
@@ -72,16 +87,24 @@ func (s *Server) LinkProxyRoutes(ctx context.Context) {
 			continue
 		}
 		owner := s.containerService(ctx, c)
+		card := s.routeCard(ctx, rt.Host, c, cs)
 		switch {
+		case rt.PathOnly && s.serviceFrom(ctx, 0, discovery.ProxySource, rt.Host):
+			// The host's card is not the app behind one of its paths.
+			s.dependOnMachine(ctx, rt)
 		case owner != 0 && !s.serviceFrom(ctx, owner, discovery.ProxySource, rt.Host):
 			// The container already has its card: it takes the public link.
 			if s.linkService(ctx, owner, candURL, label, false) {
 				changed = true
 			}
 			s.setCandidateState(ctx, candID, candState, "accepted")
+		case card != nil:
+			if s.joinRouteCard(ctx, card, c) {
+				changed = true
+			}
 		case c != nil && s.linkPendingDocker(ctx, c.Name, candURL, label):
 			s.setCandidateState(ctx, candID, candState, "accepted")
-		case c != nil:
+		case c != nil && !rt.PathOnly:
 			// A card of its own, watched through its container.
 			s.Store.DB.ExecContext(ctx, `UPDATE discovered SET container=? WHERE id=?`, c.Name, candID)
 			s.unmerge(ctx, candID, candState, rt)
@@ -351,6 +374,143 @@ func (s *Server) containerService(ctx context.Context, c *fleet.ContainerView) i
 	return id
 }
 
+// routeCard is the card made from a route, archived or not, when container c
+// may be its app. A card with another container that is still there is not
+// c's; nor is an archived card that had another one, there or not.
+func (s *Server) routeCard(ctx context.Context, host string, c *fleet.ContainerView, cs []fleet.ContainerView) *serviceRow {
+	if c == nil {
+		return nil
+	}
+	row, err := scanService(s.Store.DB.QueryRowContext(ctx, `SELECT `+serviceCols+` FROM services WHERE source=? AND source_ref=? ORDER BY id LIMIT 1`, discovery.ProxySource, host))
+	if err != nil {
+		return nil
+	}
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT json_extract(config,'$.target'), coalesce(json_extract(config,'$.machineId'),0) FROM monitors WHERE deleted_at IS NULL AND json_extract(config,'$.serviceId')=? AND json_extract(config,'$.type')='docker'`, row.ID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		var machine int64
+		if rows.Scan(&name, &machine) != nil {
+			return nil
+		}
+		if machine != 0 && machine != s.Fleet.LocalID() { // cs does not say whether it is there
+			return nil
+		}
+		if name != c.Name && (row.Archived || slices.ContainsFunc(cs, func(o fleet.ContainerView) bool { return o.Name == name })) {
+			return nil
+		}
+	}
+	return &row
+}
+
+// joinRouteCard gives a route's card the container behind it, seen after the
+// card was made, or in place of one that is gone. The card stays as it is,
+// with its name and its check, and the container is no second card. An archived
+// card takes nothing, and its app does not come back as another one. A
+// container whose monitor the configuration file manages can't be given a
+// card: it stays detected.
+func (s *Server) joinRouteCard(ctx context.Context, row *serviceRow, c *fleet.ContainerView) bool {
+	noCard := func() bool {
+		res, err := s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state='accepted' WHERE source='docker' AND container=? AND state='pending'`, c.Name)
+		if err != nil {
+			return false
+		}
+		n, _ := res.RowsAffected()
+		return n > 0
+	}
+	if row.Archived {
+		if noCard() {
+			// It may be another app that took the address: nothing tells.
+			s.Audit.Record(ctx, "system", "discovered.archived", fmt.Sprintf("service:%d", row.ID),
+				fmt.Sprintf("Container “%s” gets no card: it answers at the address of “%s”, which is archived", c.Name, row.Name), nil)
+		}
+		return false
+	}
+	if c.ServiceID != nil { // it already has it
+		noCard()
+		return false
+	}
+	if c.MonitorID == nil {
+		return false
+	}
+	ctr, ok := s.Engine.View(*c.MonitorID)
+	if !ok || ctr.ConfigKey != "" {
+		return false
+	}
+	cfg := ctr.Config
+	cfg.ServiceID = &row.ID
+	if _, err := s.Engine.Update(ctx, cfg); err != nil {
+		s.Log.Warn("giving a card its container", "name", row.Name, "err", err)
+		return false
+	}
+	c.ServiceID = &row.ID // another route to the same container must not take it
+	noCard()
+	views := s.Engine.Views()
+	var gone []int64 // the monitors of the containers this one replaces
+	for _, v := range views {
+		if v.Type != "docker" || v.ServiceID == nil || *v.ServiceID != row.ID || v.ID == ctr.ID {
+			continue
+		}
+		gone = append(gone, v.ID)
+		cfg := v.Config
+		cfg.ServiceID = nil
+		if _, err := s.Engine.Update(ctx, cfg); err != nil {
+			s.Log.Warn("letting go of a container that is gone", "name", v.Name, "err", err)
+		}
+	}
+	if row.MonitorID == nil && !s.serviceEditedByPerson(ctx, row.ID) || row.MonitorID != nil && slices.Contains(gone, *row.MonitorID) {
+		row.MonitorID = &ctr.ID
+		s.saveService(ctx, row)
+	}
+	for _, v := range views {
+		if v.Type == "docker" || v.ServiceID == nil || *v.ServiceID != row.ID || v.ConfigKey != "" {
+			continue
+		}
+		cfg := v.Config
+		cfg.ParentIDs = slices.Clone(v.ParentIDs)
+		for i, p := range cfg.ParentIDs {
+			if slices.Contains(gone, p) {
+				cfg.ParentIDs[i] = ctr.ID // left, a retired parent would silence the check
+			}
+		}
+		if len(cfg.ParentIDs) == 0 && v.Type == "http" && !s.editedByPerson(ctx, v.ID) {
+			cfg.ParentIDs = []int64{ctr.ID} // a stopped container is one alert, as in monitorsForDiscovered
+		}
+		if slices.Equal(cfg.ParentIDs, v.ParentIDs) {
+			continue
+		}
+		if _, err := s.Engine.Update(ctx, cfg); err != nil {
+			s.Log.Warn("depending on the container", "name", v.Name, "err", err)
+		}
+	}
+	s.Audit.Record(ctx, "system", "service.link", fmt.Sprintf("service:%d", row.ID), fmt.Sprintf("“%s” now has its container, “%s”", row.Name, c.Name), nil)
+	return true
+}
+
+// cardGone: no card has that id any more.
+func (s *Server) cardGone(ctx context.Context, id int64) bool {
+	var n int
+	return s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM services WHERE id=?`, id).Scan(&n) == nil && n == 0
+}
+
+// untie frees the monitors left by a card that was deleted. SQLite gives its id
+// to the next card, which would take them for its own.
+func (s *Server) untie(ctx context.Context, service int64) {
+	for _, v := range s.Engine.Views() {
+		if v.ServiceID == nil || *v.ServiceID != service || v.ConfigKey != "" {
+			continue
+		}
+		cfg := v.Config
+		cfg.ServiceID = nil
+		if _, err := s.Engine.Update(ctx, cfg); err != nil {
+			s.Log.Warn("freeing the monitor of a deleted card", "name", v.Name, "err", err)
+		}
+	}
+}
+
 // linkService gives a card the route's address, unless a person chose its
 // link or it already has a public one (replace: also then). A name that says
 // nothing ("Web", "App") takes the route's.
@@ -480,6 +640,22 @@ func (s *Server) regroupServices(ctx context.Context) bool {
 		changed = true
 	}
 	return changed
+}
+
+// labelledContainer is the only container whose farranest.url is that address,
+// for a route that leads to an address that names no container.
+func labelledContainer(link string, cs []fleet.ContainerView) *fleet.ContainerView {
+	var found *fleet.ContainerView
+	for i := range cs {
+		if strings.EqualFold(cs[i].Labels["farranest.enable"], "false") || !strings.EqualFold(strings.TrimRight(cs[i].Labels["farranest.url"], "/"), strings.TrimRight(link, "/")) {
+			continue
+		}
+		if found != nil {
+			return nil
+		}
+		found = &cs[i]
+	}
+	return found
 }
 
 // linkedContainer is the container behind a route: the one the adapter

@@ -45,6 +45,7 @@ func pickRoutes(in []hostRoute) []Route {
 		if b.front != yes {
 			rt.Protected = false
 		}
+		rt.PathOnly = rt.PathOnly || b.front == no
 		for _, h := range in {
 			// Same rank: nothing says which one answers. maybe: some visitors
 			// (an address, a header) go that way.

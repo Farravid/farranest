@@ -1021,7 +1021,7 @@
           },
           "app": {
             "type": "string",
-            "description": "compose project, farranest.group label or group by prefix"
+            "description": "compose project, container name or group by prefix"
           }
         }
       }
