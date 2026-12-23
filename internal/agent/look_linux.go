@@ -334,9 +334,10 @@ func (l *Look) measure(ctx context.Context, x *agentproto.LookFilesystem) {
 			return unix.Statfs(p, st)
 		}
 	}
-	st, err := bounded(ctx, &l.gate, "statfs:"+x.Mount, 1, l.answerIn(), func(context.Context) (unix.Statfs_t, error) {
+	mount := x.Mount // a stuck call outlives x
+	st, err := bounded(ctx, &l.gate, "statfs:"+mount, 1, l.answerIn(), func(context.Context) (unix.Statfs_t, error) {
 		var st unix.Statfs_t
-		return st, statfs(x.Mount, &st)
+		return st, statfs(mount, &st)
 	})
 	switch {
 	case errors.Is(err, errLookSlow), errors.Is(err, errLookBusy), errors.Is(err, context.Canceled):
