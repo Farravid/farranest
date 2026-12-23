@@ -224,7 +224,8 @@ func TestConfigKeepsWhatIsNoSecret(t *testing.T) {
 	}
 }
 
-// A line of a megabyte must not take more than its length.
+// A line of a megabyte must not take more than its length. This takes 0.1 s;
+// the limit leaves room for -race on a busy machine.
 func TestMaskingIsLinear(t *testing.T) {
 	for _, piece := range []string{`password=`, `password="`, `"token":[`, `{`, `\"`, `"'`, `authorization `, `authorization: a `, `mysql -p`, `--token -`, `<Password>`,
 		`name: SECRET value `, `value: x name: a `, `redis-cli -a ok `, `password: ok `, `?key=`, `Environment="`, `a=b `, "- -a\n", `cookie: "a`, `password="a"b`} {
@@ -234,7 +235,7 @@ func TestMaskingIsLinear(t *testing.T) {
 		Config(s)
 		Unit("[Service]\nEnvironment=" + s)
 		d := time.Since(start)
-		if d > 3*time.Second {
+		if d > 10*time.Second {
 			t.Errorf("%q took %s", piece, d)
 		}
 	}
