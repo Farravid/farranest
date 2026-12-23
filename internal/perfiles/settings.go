@@ -2,6 +2,8 @@ package perfiles
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/farravid/farranest/internal/llm"
@@ -43,17 +45,23 @@ func (s *Store) loadSettings(ctx context.Context) (map[string]Settings, error) {
 	out := map[string]Settings{}
 	for rows.Next() {
 		var id string
-		var v Settings
-		var set int64
-		if err := rows.Scan(&id, &v.DailyAt, &set, &v.Reasoning); err != nil {
+		v, err := scanSettings(rows, &id)
+		if err != nil {
 			return nil, err
-		}
-		if set > 0 {
-			v.DailySet = time.UnixMilli(set)
 		}
 		out[id] = v
 	}
 	return out, rows.Err()
+}
+
+func scanSettings(row interface{ Scan(...any) error }, id *string) (Settings, error) {
+	var v Settings
+	var set int64
+	err := row.Scan(id, &v.DailyAt, &set, &v.Reasoning)
+	if set > 0 {
+		v.DailySet = time.UnixMilli(set)
+	}
+	return v, err
 }
 
 // Settings are those of agent id, or its profile's when nobody changed them.
@@ -70,31 +78,68 @@ func (s *Store) Settings(id string) Settings {
 	return Settings{DailyAt: p.DailyAt}
 }
 
-// SaveSettings keeps v for agent id. It doesn't validate: CheckSettings.
-func (s *Store) SaveSettings(ctx context.Context, id string, v Settings) error {
-	if _, ok := Get(id); !ok {
-		return ErrUnknown
+// SettingsChange is what a request changes of an agent's settings (nil: it
+// stays).
+type SettingsChange struct{ DailyAt, Reasoning *string }
+
+// Over is v with the change made.
+func (c SettingsChange) Over(v Settings) Settings {
+	if c.DailyAt != nil {
+		v.DailyAt = *c.DailyAt
 	}
-	cur := s.Settings(id)
-	if v.DailySet = cur.DailySet; v.DailyAt != cur.DailyAt {
-		v.DailySet = s.now()
+	if c.Reasoning != nil {
+		v.Reasoning = *c.Reasoning
 	}
-	var set int64
-	if !v.DailySet.IsZero() {
-		set = v.DailySet.UnixMilli()
+	return v
+}
+
+// ChangeSettings makes the change in agent id's settings and returns them
+// before and after. What another request changed meanwhile stays. It doesn't
+// validate: CheckSettings.
+func (s *Store) ChangeSettings(ctx context.Context, id string, c SettingsChange) (was, now Settings, err error) {
+	p, ok := Get(id)
+	if !ok {
+		return was, now, ErrUnknown
 	}
+	at := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.DB.ExecContext(ctx, `INSERT INTO agent_settings(agent,daily_at,daily_set,reasoning) VALUES(?,?,?,?)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return was, now, err
+	}
+	defer tx.Rollback()
+	was, err = scanSettings(tx.QueryRowContext(ctx, `SELECT agent,daily_at,daily_set,reasoning FROM agent_settings WHERE agent=?`, id), new(string))
+	if errors.Is(err, sql.ErrNoRows) {
+		was, err = Settings{DailyAt: p.DailyAt}, nil
+	}
+	if err != nil {
+		return was, now, err
+	}
+	now = c.Over(was)
+	if now == was {
+		return was, now, nil
+	}
+	if now.DailyAt != was.DailyAt {
+		now.DailySet = at
+	}
+	var set int64
+	if !now.DailySet.IsZero() {
+		set = now.DailySet.UnixMilli()
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_settings(agent,daily_at,daily_set,reasoning) VALUES(?,?,?,?)
 		ON CONFLICT(agent) DO UPDATE SET daily_at=excluded.daily_at,daily_set=excluded.daily_set,reasoning=excluded.reasoning`,
-		id, v.DailyAt, set, v.Reasoning); err != nil {
-		return err
+		id, now.DailyAt, set, now.Reasoning); err != nil {
+		return was, now, err
+	}
+	if err := tx.Commit(); err != nil {
+		return was, now, err
 	}
 	if s.set == nil {
 		s.set = map[string]Settings{}
 	}
-	s.set[id] = v
-	return nil
+	s.set[id] = now
+	return was, now, nil
 }
 
 // Daily is agent id's time of day in loc.

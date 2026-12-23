@@ -41,7 +41,7 @@ func TestThePersonsReasoningReachesTheModel(t *testing.T) {
 	img := llm.Image{Mime: "image/png", Data: []byte("png")}
 	_, before := call()
 	for _, level := range []string{llm.ReasoningHigh, llm.ReasoningLow} {
-		if err := r.Store.SaveSettings(ctx, "updates", perfiles.Settings{Reasoning: level}); err != nil {
+		if _, _, err := r.Store.ChangeSettings(ctx, "updates", perfiles.SettingsChange{Reasoning: &level}); err != nil {
 			t.Fatal(err)
 		}
 		if got, _ := call(); got != level {

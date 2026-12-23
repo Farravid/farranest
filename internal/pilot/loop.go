@@ -13,8 +13,12 @@ import (
 // events that can give the pilot something to do.
 var watched = map[string]bool{"discovered": true, "services": true, "device": true, "incident": true, "monitor": true, "container": true, "update": true}
 
+// detectEvery is how often the detectors run on their own.
+const detectEvery = 10 * time.Minute
+
 // Start runs the loop: due verifications every 15 s, the detectors every 10
-// min and shortly after something changes, the digests at their time. While
+// min and shortly after something changes, the digests and the inventory
+// agent's daily pass at their time. While
 // something is missing but not yet for GoneAfter, detectGone runs every 15 s
 // too, so a removed app is archived soon after the margin.
 func (p *Pilot) Start(ctx context.Context) {
@@ -53,7 +57,7 @@ func (p *Pilot) Start(ctx context.Context) {
 	}
 	go func() {
 		verify := time.NewTicker(15 * time.Second)
-		detect := time.NewTicker(10 * time.Minute)
+		detect := time.NewTicker(detectEvery)
 		digest := time.NewTicker(time.Minute)
 		defer verify.Stop()
 		defer detect.Stop()
@@ -83,10 +87,20 @@ func (p *Pilot) Start(ctx context.Context) {
 			case <-detect.C:
 				p.Detect(ctx)
 			case <-digest.C:
-				p.digestDue(ctx)
+				p.minute(ctx)
 			}
 		}
 	}()
+}
+
+// minute is what goes out at a time of day. The day's pass of the inventory
+// agent doesn't wait for the next round of the detectors: near midnight that
+// round falls on another day, and the pass would never go out.
+func (p *Pilot) minute(ctx context.Context) {
+	p.digestDue(ctx)
+	if p.aiRound(ctx, false).owed {
+		p.Detect(ctx)
+	}
 }
 
 // --- digest ---

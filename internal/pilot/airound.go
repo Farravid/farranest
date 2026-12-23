@@ -14,6 +14,10 @@ import (
 // maxItems is how many things one question to the inventory agent carries.
 const maxItems = 40
 
+// aiEvery is the longest wait before a day's pass that failed is tried again,
+// and the one with the budget spent.
+const aiEvery = 6 * time.Hour
+
 // State keys of the inventory agent's daily pass (pilot_state).
 const (
 	aiLast  = "ai_last"  // when the last one was settled
@@ -32,6 +36,7 @@ type aiRound struct {
 	owed  bool // this round is the day's pass
 	// failed: something could not be asked, so the day's pass is still owed.
 	failed bool
+	off    bool // it cannot be asked: its budget is spent
 	start  time.Time
 }
 
@@ -85,6 +90,9 @@ func (r *aiRound) ask(ctx context.Context, kind string, items []map[string]strin
 		ans, _ = r.sug.Suggest(ctx, kind, items[:min(len(items), maxItems)])
 		return ans, false
 	}
+	if r.off {
+		return nil, false
+	}
 	ids := make([]string, 0, len(items))
 	for _, it := range items {
 		ids = append(ids, it["id"])
@@ -100,7 +108,7 @@ func (r *aiRound) ask(ctx context.Context, kind string, items []map[string]strin
 		some, err := r.sug.Suggest(ctx, kind, part)
 		if errors.Is(err, perfiles.ErrOff) {
 			// Its budget is spent: the rules decide, as without AI.
-			r.failed = true
+			r.off = true
 			return ans, false
 		}
 		if err != nil {
@@ -120,8 +128,11 @@ func (r *aiRound) end(ctx context.Context) {
 	now := r.p.now()
 	switch {
 	case !r.owed || ctx.Err() != nil:
+	case r.off:
+		r.p.putState(ctx, aiRetry, now.Add(aiEvery).Format(time.RFC3339))
 	case r.failed:
-		r.p.putState(ctx, aiRetry, now.Add(schedule.Retry(now.Sub(r.start), 6*time.Hour)).Format(time.RFC3339))
+		// Every try leaves an entry in its activity: not sooner than a round.
+		r.p.putState(ctx, aiRetry, now.Add(max(detectEvery, schedule.Retry(now.Sub(r.start), aiEvery))).Format(time.RFC3339))
 	default:
 		r.p.putState(ctx, aiLast, now.Format(time.RFC3339))
 	}

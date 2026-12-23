@@ -85,7 +85,9 @@ type Request struct {
 // Levels of Request.Reasoning. An OpenAI-compatible server gets them as
 // reasoning_effort, and "off" also as thinking_budget_tokens 0, which is what
 // llama.cpp servers understand. Anthropic gets output_config.effort, where
-// "off" is "low": its current models always reason.
+// "off" is "low" (most of its models cannot stop reasoning), and "high" also
+// asks for adaptive thinking: Opus 4.6 to 4.8 and Sonnet 4.6 do not reason
+// without it, and the later ones do so anyway.
 const (
 	ReasoningOff  = "off"
 	ReasoningLow  = "low"
@@ -218,6 +220,8 @@ func (t *thinker) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 		if m2, err2 := send(tight); err2 == nil {
 			t.noRoom.Store(true)
 			m, err = m2, nil
+		} else if !refusesOption(err2) {
+			m, err = m2, err2
 		}
 	}
 	if err == nil && small && !roomy && silent(m) {
@@ -264,10 +268,11 @@ func (o *options) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 		if first == nil {
 			first = err
 		}
-		var he *httpError
-		if !errors.As(err, &he) || !slices.Contains([]int{400, 404, 415, 422, 500, 501}, he.status) {
-			return m, first
+		if !refusesOption(err) {
+			return m, err
 		}
+		var he *httpError
+		errors.As(err, &he)
 		body := strings.ToLower(he.body)
 		switch {
 		case r.Temperature != nil && strings.Contains(body, "temperature"):
@@ -278,6 +283,14 @@ func (o *options) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 			return m, first
 		}
 	}
+}
+
+// refusesOption: err may be a server's refusal of an option of the request.
+// The images, a key or a limit of use are something else, which the caller has
+// to see.
+func refusesOption(err error) bool {
+	var he *httpError
+	return !errors.Is(err, ErrNoImages) && errors.As(err, &he) && slices.Contains([]int{400, 404, 415, 422, 500, 501}, he.status)
 }
 
 // silent: the answer was cut before it said anything or finished a tool call.

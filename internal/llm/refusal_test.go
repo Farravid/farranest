@@ -1,0 +1,92 @@
+package llm
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// refusing is a server that answers what refuse does not.
+func refusing(t *testing.T, provider string, refuse func(body map[string]any) (int, string)) Provider {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body map[string]any
+		json.NewDecoder(req.Body).Decode(&body)
+		if code, words := refuse(body); code != 0 {
+			http.Error(w, words, code)
+			return
+		}
+		io.WriteString(w, "data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"text\",\"text\":\"ok\"}}\n\n")
+	}))
+	t.Cleanup(srv.Close)
+	return mustNew(t, Conn{Provider: provider, BaseURL: srv.URL, Model: "m"})
+}
+
+// Some Anthropic models only reason when asked to: a lot asks for it, and a
+// model that has no adaptive thinking answers without.
+func TestAnthropicThinksWhenAskedALot(t *testing.T) {
+	ask := func(p Provider, reasoning string) error {
+		_, _, err := Ask(context.Background(), p, Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, Reasoning: reasoning})
+		return err
+	}
+	var last map[string]any
+	p := refusing(t, Anthropic, func(b map[string]any) (int, string) { last = b; return 0, "" })
+	for _, level := range []string{"", ReasoningLow, ReasoningHigh} {
+		if err := ask(p, level); err != nil {
+			t.Fatal(err)
+		}
+		th, _ := last["thinking"].(map[string]any)
+		if (th["type"] == "adaptive") != (level == ReasoningHigh) {
+			t.Errorf("%q: thinking %v", level, last["thinking"])
+		}
+	}
+	n := 0
+	p = refusing(t, Anthropic, func(b map[string]any) (int, string) {
+		if n++; b["thinking"] != nil {
+			return 400, "adaptive thinking is not supported on this model"
+		}
+		return 0, ""
+	})
+	if err := ask(p, ReasoningHigh); err != nil || n != 2 {
+		t.Errorf("a model without it: %v, %d requests", err, n)
+	}
+}
+
+// After a refused option, what the server says next is what the caller needs to
+// know, unless it is another refusal.
+func TestErrorAfterARefusedOption(t *testing.T) {
+	image := []Image{{Mime: "image/png", Data: []byte("png")}}
+	for name, c := range map[string]struct {
+		first  string // what the server refuses first, and its words
+		code   int
+		second string
+		want   string
+	}{
+		"images":           {"effort", 400, "image input is not supported", "image"},
+		"key":              {"effort", 401, "bad key", "401"},
+		"rate":             {"effort", 429, "slow down", "429"},
+		"another refusal":  {"effort", 400, "bad request", "first refusal"},
+		"images, no room":  {"limit", 400, "image input is not supported", "image"},
+		"key, no room":     {"limit", 401, "bad key", "401"},
+		"refusal, no room": {"limit", 400, "bad request", "first refusal"},
+	} {
+		p := refusing(t, OpenAI, func(b map[string]any) (int, string) {
+			if c.first == "effort" && b["reasoning_effort"] != nil || c.first == "limit" && b["max_tokens"].(float64) > 4000 {
+				return 400, "first refusal: tokens"
+			}
+			return c.code, c.second
+		})
+		r := Request{System: "s", Messages: []Msg{{Role: "user", Text: "u", Images: image}}, MaxTokens: 50}
+		if c.first == "effort" {
+			r.Reasoning = ReasoningLow
+		}
+		_, _, err := Ask(context.Background(), p, r)
+		if err == nil || !strings.Contains(err.Error(), c.want) || errors.Is(err, ErrNoImages) != (c.want == "image") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

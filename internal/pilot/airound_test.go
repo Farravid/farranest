@@ -122,12 +122,60 @@ func TestInventoryModelDown(t *testing.T) {
 	ai.want(t, "once")
 }
 
-// With the budget spent the rules decide, as without AI.
-func TestInventoryBudgetSpent(t *testing.T) {
+// hub runs the loop's work until a time of another day: the detectors at the
+// minutes that end in 3, and what goes out every minute. It returns when the AI
+// was asked.
+func (w *world) hub(ai *fakeAI, days, h, m int) []string {
+	var at []string
+	for end := time.Date(2026, 11, w.now.Day()+days, h, m, 0, 0, time.UTC); w.now.Before(end); w.now = w.now.Add(time.Minute) {
+		n := len(ai.asked)
+		w.p.minute(context.Background())
+		if w.now.Minute()%10 == 3 {
+			w.p.Detect(context.Background())
+		}
+		for range len(ai.asked) - n {
+			at = append(at, w.now.Format("02 15:04"))
+		}
+	}
+	ai.asked = nil
+	return at
+}
+
+func wantAt(t *testing.T, what string, got []string, want ...string) {
+	t.Helper()
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("%s: asked at %v, expected %v", what, got, want)
+	}
+}
+
+// The last minutes of the day have no round of the detectors after them.
+func TestInventoryJustBeforeMidnight(t *testing.T) {
+	for m := 50; m < 60; m++ {
+		w, ai := aiWorld(t, fmt.Sprintf("23:%d", m), 2)
+		w.now = time.Date(2026, 11, 28, 23, 40, 0, 0, time.UTC)
+		wantAt(t, "the first day", w.hub(ai, 1, 1, 0), fmt.Sprintf("28 23:%d", m))
+		w.devices(3)
+		wantAt(t, "the second", w.hub(ai, 1, 1, 0), fmt.Sprintf("29 23:%d", m))
+	}
+}
+
+// A model that is off fails at once: it is tried again with each round of the
+// detectors, not every minute.
+func TestInventoryModelDownWaits(t *testing.T) {
 	w, ai := aiWorld(t, "20:00", 2)
+	ai.fail = errors.New("connection refused")
+	wantAt(t, "down", w.hub(ai, 0, 20, 25), "28 20:00", "28 20:10", "28 20:20")
+	ai.fail = nil
+	wantAt(t, "back", w.hub(ai, 0, 23, 0), "28 20:30")
+}
+
+// With the budget spent the rules decide, as without AI, and it is not asked
+// again for hours.
+func TestInventoryBudgetSpent(t *testing.T) {
+	w, ai := aiWorld(t, "10:30", 2)
+	w.doer.resp["GET /api/v1/services"] = `[{"id":1,"name":"zzz"}]`
 	ai.fail = fmt.Errorf("%w: monthly budget used up", perfiles.ErrOff)
-	w.round(20, 0)
-	ai.want(t, "no budget", "device 2")
+	wantAt(t, "no budget", w.hub(ai, 1, 10, 0), "28 10:30", "28 16:30", "28 22:30")
 	if w.named() == 0 {
 		t.Fatal("the rules did not decide")
 	}

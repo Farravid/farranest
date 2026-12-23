@@ -2,11 +2,15 @@ package perfiles
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/farravid/farranest/internal/llm"
 )
+
+func change(at, reasoning string) SettingsChange { return SettingsChange{&at, &reasoning} }
 
 func TestSettings(t *testing.T) {
 	ctx := context.Background()
@@ -19,11 +23,11 @@ func TestSettings(t *testing.T) {
 	if v := (*Store)(nil).Settings("inventory"); v != (Settings{}) {
 		t.Fatalf("%+v", v)
 	}
-	if err := s.SaveSettings(ctx, "diagrams", Settings{DailyAt: "05:30", Reasoning: llm.ReasoningHigh}); err != nil {
+	if _, _, err := s.ChangeSettings(ctx, "diagrams", change("05:30", llm.ReasoningHigh)); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Hour)
-	if err := s.SaveSettings(ctx, "diagrams", Settings{DailyAt: "05:30", Reasoning: llm.ReasoningLow}); err != nil {
+	if _, _, err := s.ChangeSettings(ctx, "diagrams", change("05:30", llm.ReasoningLow)); err != nil {
 		t.Fatal(err)
 	}
 	// A new Store reads them back; another reasoning does not move the time.
@@ -36,11 +40,11 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("%+v", s2.Settings("diagrams"))
 	}
 	// Right away is a choice too, not a return to the default.
-	s2.SaveSettings(ctx, "diagrams", Settings{})
+	s2.ChangeSettings(ctx, "diagrams", change("", ""))
 	if s2.Daily("diagrams", time.UTC).On() || s2.Current("diagrams").Version != 0 {
 		t.Fatal("right away, and no version")
 	}
-	if err := s.SaveSettings(ctx, "nobody", Settings{}); err != ErrUnknown {
+	if _, _, err := s.ChangeSettings(ctx, "nobody", SettingsChange{}); err != ErrUnknown {
 		t.Fatal(err)
 	}
 }
@@ -67,18 +71,44 @@ func TestCheckSettings(t *testing.T) {
 	}
 }
 
+// Two people who change one setting each at the same time do not undo each
+// other's.
+func TestSettingsChangedAtOnce(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	for i := range 30 {
+		at, level := fmt.Sprintf("05:%02d", i), []string{llm.ReasoningLow, llm.ReasoningHigh}[i%2]
+		var wg sync.WaitGroup
+		for _, c := range []SettingsChange{{DailyAt: &at}, {Reasoning: &level}} {
+			wg.Go(func() {
+				if _, _, err := s.ChangeSettings(ctx, "diagrams", c); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		if v := s.Settings("diagrams"); v.DailyAt != at || v.Reasoning != level {
+			t.Fatalf("%+v, expected %s and %s", v, at, level)
+		}
+	}
+}
+
 // The person's level beats the mode's, and reasoning a lot gets more time.
 func TestReasoningOfTheAgent(t *testing.T) {
 	s := openStore(t)
-	own := mustMode("updates", "risk").Reasoning
-	if s.Reasoning("updates", "risk") != own {
-		t.Fatal("the mode's")
+	mode := &mustGet("updates").Modes[0]
+	was := mode.Reasoning
+	mode.Reasoning = llm.ReasoningLow
+	t.Cleanup(func() { mode.Reasoning = was })
+	if got := s.Reasoning("updates", mode.ID); got != llm.ReasoningLow {
+		t.Fatalf("nobody chose: %q, expected the mode's", got)
 	}
-	s.SaveSettings(context.Background(), "updates", Settings{Reasoning: llm.ReasoningHigh})
-	if s.Reasoning("updates", "risk") != llm.ReasoningHigh || s.Reasoning("watchdog", "diagnosis") != mustMode("watchdog", "diagnosis").Reasoning {
+	high := llm.ReasoningHigh
+	s.ChangeSettings(context.Background(), "updates", SettingsChange{Reasoning: &high})
+	if s.Reasoning("updates", mode.ID) != high || s.Reasoning("watchdog", "diagnosis") != mustMode("watchdog", "diagnosis").Reasoning {
 		t.Fatal("the person's, for that agent only")
 	}
-	if TimeToReason(time.Minute, llm.ReasoningHigh) != 7*time.Minute || TimeToReason(20*time.Minute, llm.ReasoningHigh) != 40*time.Minute || TimeToReason(time.Minute, own) != time.Minute {
+	if TimeToReason(time.Minute, high) != 7*time.Minute || TimeToReason(20*time.Minute, high) != 40*time.Minute || TimeToReason(time.Minute, llm.ReasoningLow) != time.Minute {
 		t.Fatal("time")
 	}
 }

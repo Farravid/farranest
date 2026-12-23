@@ -89,6 +89,9 @@ func (a *anthropic) send(ctx context.Context, r Request, onText func(string)) (M
 		body["output_config"] = map[string]any{"effort": "low"}
 	default:
 		body["output_config"] = map[string]any{"effort": r.Reasoning}
+		if r.Reasoning == ReasoningHigh {
+			body["thinking"] = map[string]any{"type": "adaptive"}
+		}
 	}
 	if len(r.Tools) > 0 {
 		var tools []map[string]any

@@ -1632,7 +1632,7 @@ timeout, tools and how much the model may reason (`Mode.Reasoning`, empty for
 the server's own; what a person chose for the agent wins). The token limit is
 for the answer: `internal/llm` adds 4,000 to reason (16,000 at `high`), and
 remembers per call what the server refuses (that room, the reasoning level, the
-temperature).
+temperature). On Anthropic, `high` also asks for adaptive thinking.
 
 | Agent | Modes | Called from | Reads with | May request |
 |---|---|---|---|---|
@@ -1886,7 +1886,8 @@ pilot stops, alerts once and resumes the next hour (proposals are not piled
 up); a global pause; `farranest.pilot=off` on a container; pilot settings are
 person-only from the web.
 
-**Loop**: observe (hub events and a pass every 10 min) → propose (deterministic
+**Loop**: observe (hub events, a pass every 10 min, and one at the inventory
+agent's time when it works once a day) → propose (deterministic
 rules; the AI only suggests names, icons, groups and the reasoning text, and
 only if its server is local unless `allowExternalAI`) → apply if policy, pause
 and cap allow (always through `caller.Doer` as system) → verify (pending

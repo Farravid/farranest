@@ -145,6 +145,31 @@ func TestDailyAnswerNotKept(t *testing.T) {
 	d.want("the change is still owed", d.until(3, 7, 0), "03 06:00")
 }
 
+// The same after a day with nothing to do, whose pass was settled without
+// asking.
+func TestDailyAnswerNotKeptAfterAQuietDay(t *testing.T) {
+	d := newDay(t)
+	d.want("a quiet day", d.until(2, 9, 0))
+	setPort(d.g, "3999/tcp")
+	d.model.reply = deliver(t, "sonarr", "")
+	d.want("refused", d.until(4, 5, 0), "03 06:00")
+}
+
+// With the budget spent the rules draw what the AI has not: a machine that is
+// new since its last pass.
+func TestBudgetSpentRulesDrawWhatIsNew(t *testing.T) {
+	d := newDay(t)
+	d.model.fail = fmt.Errorf("%w: monthly budget used up", perfiles.ErrOff)
+	mid := int64(9)
+	d.g.Nodes = append(d.g.Nodes, homelab.Node{ID: "machine:9", Kind: "machine", Label: "borea", MachineID: &mid},
+		homelab.Node{ID: "ctr:9:mealie", Kind: "container", Label: "mealie", MachineID: &mid, Props: map[string]any{"image": "mealie:1", "project": "food"}})
+	d.until(2, 7, 0)
+	ds, _ := d.s.Store.All(context.Background())
+	if ds["machine-borea"].By != "rules" || ds[Overview].By != "ai" {
+		t.Fatalf("borea by %q, overview by %q", ds["machine-borea"].By, ds[Overview].By)
+	}
+}
+
 // What a person asks for does not wait, and leaves the day's pass with nothing
 // to do if it drew everything.
 func TestDailyPersonDoesNotWait(t *testing.T) {

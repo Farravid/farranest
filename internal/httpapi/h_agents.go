@@ -478,7 +478,7 @@ type agentState struct {
 	// setAutonomy: the person chose it (so "auto" lifts a brake).
 	setAutonomy bool
 	// settings are kept apart from the version too.
-	settings perfiles.Settings
+	settings perfiles.SettingsChange
 }
 
 // versionChanged: the change needs a new version of the agent (an
@@ -491,7 +491,7 @@ func versionChanged(cur perfiles.Version, next agentState) bool {
 func (s *Server) agentNext(id string, in agentInput) (agentState, error) {
 	cur := s.Agents.Current(id)
 	p, _ := perfiles.Get(id)
-	st := agentState{criteria: cur.Criteria, model: cur.Model, budget: cur.Budget, autonomy: s.agentAutonomy(p), settings: s.Agents.Settings(id)}
+	st := agentState{criteria: cur.Criteria, model: cur.Model, budget: cur.Budget, autonomy: s.agentAutonomy(p), settings: perfiles.SettingsChange{DailyAt: in.DailyAt, Reasoning: in.Reasoning}}
 	switch {
 	case in.Original:
 		st.criteria = ""
@@ -510,13 +510,7 @@ func (s *Server) agentNext(id string, in agentInput) (agentState, error) {
 	if in.Budget != nil {
 		st.budget = *in.Budget
 	}
-	if in.DailyAt != nil {
-		st.settings.DailyAt = *in.DailyAt
-	}
-	if in.Reasoning != nil {
-		st.settings.Reasoning = *in.Reasoning
-	}
-	if err := perfiles.CheckSettings(p, st.settings); err != nil {
+	if err := perfiles.CheckSettings(p, st.settings.Over(s.Agents.Settings(id))); err != nil {
 		return st, err
 	}
 	if len(in.Note) > 500 {
@@ -587,7 +581,7 @@ func agentChange(ai settings.AI, p perfiles.Profile, cur perfiles.Version, curAu
 	if next.budget != cur.Budget {
 		parts = append(parts, fmt.Sprintf("budget %s", budgetLabel(next.budget)))
 	}
-	parts = append(parts, settingsChange(curSet, next.settings)...)
+	parts = append(parts, settingsChange(curSet, next.settings.Over(curSet))...)
 	if len(parts) == 0 {
 		parts = append(parts, "no changes")
 	}
@@ -680,7 +674,7 @@ func (s *Server) agentsRestore(w http.ResponseWriter, r *http.Request, c *req) {
 		note = fmt.Sprintf("Back to version %d", n)
 	}
 	// A version doesn't carry the autonomy: that is the pilot's policy now.
-	s.agentSave(w, r, c, p, agentState{criteria: v.Criteria, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p), settings: s.Agents.Settings(p.ID)}, note)
+	s.agentSave(w, r, c, p, agentState{criteria: v.Criteria, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p)}, note)
 }
 
 func (s *Server) agentSave(w http.ResponseWriter, r *http.Request, c *req, p perfiles.Profile, next agentState, note string) {
@@ -693,17 +687,17 @@ func (s *Server) agentSave(w http.ResponseWriter, r *http.Request, c *req, p per
 			return
 		}
 	}
-	curSet := s.Agents.Settings(p.ID)
-	if parts := settingsChange(curSet, next.settings); len(parts) > 0 {
-		if err := s.Agents.SaveSettings(ctx, p.ID, next.settings); err != nil {
-			s.agentErr(w, err)
-			return
-		}
+	was, set, err := s.Agents.ChangeSettings(ctx, p.ID, next.settings)
+	if err != nil {
+		s.agentErr(w, err)
+		return
+	}
+	if parts := settingsChange(was, set); len(parts) > 0 {
 		s.Audit.Record(ctx, c.actor(), "agent.update", "agent:"+p.ID, fmt.Sprintf("Changes agent “%s”: %s", p.Title, joinChanges(parts)), nil)
 		s.Hub.Publish("agent", map[string]any{"id": p.ID})
 	}
 	if versionChanged(cur, next) {
-		change := agentChange(s.Settings.Get().AI, p, cur, curAu, curSet, agentState{criteria: next.criteria, model: next.model, budget: next.budget, autonomy: curAu, settings: curSet})
+		change := agentChange(s.Settings.Get().AI, p, cur, curAu, set, agentState{criteria: next.criteria, model: next.model, budget: next.budget, autonomy: curAu})
 		v, err := s.Agents.Save(ctx, p.ID, next.criteria, next.model, cur.Autonomy, next.budget, c.actor(), strings.TrimSpace(note))
 		if err != nil {
 			s.agentErr(w, err)
@@ -786,7 +780,7 @@ func (s *Server) requestedAgent(ctx context.Context, op string, r *http.Request,
 		}
 		var in struct{ Note string }
 		json.Unmarshal(body, &in)
-		return p, agentState{criteria: v.Criteria, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p), settings: s.Agents.Settings(p.ID)}, firstNonEmptyStr(in.Note, fmt.Sprintf("Back to version %d", n)), true
+		return p, agentState{criteria: v.Criteria, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p)}, firstNonEmptyStr(in.Note, fmt.Sprintf("Back to version %d", n)), true
 	}
 	return p, next, "", false
 }
@@ -821,7 +815,8 @@ func (s *Server) agentApprovalDetail(ctx context.Context, op string, r *http.Req
 		fmt.Fprintf(&b, "Autonomy: %s → %s (pilot policy of %s)\n", au, next.autonomy, strings.Join(p.Actions, ", "))
 	}
 	fmt.Fprintf(&b, "Budget: %s → %s\n", budgetLabel(cur.Budget), budgetLabel(next.budget))
-	if parts := settingsChange(s.Agents.Settings(p.ID), next.settings); len(parts) > 0 {
+	set := s.Agents.Settings(p.ID)
+	if parts := settingsChange(set, next.settings.Over(set)); len(parts) > 0 {
 		fmt.Fprintf(&b, "When and how much it reasons: %s\n", joinChanges(parts))
 	}
 	b.WriteString("Criterion:\n")
