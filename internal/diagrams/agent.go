@@ -117,11 +117,6 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 		if rep.Model != "" {
 			run.Model = rep.Model
 		}
-		if errors.Is(err, perfiles.ErrOff) {
-			// The AI went off (or its budget ran out) in the meantime.
-			run.By = "rules"
-			return s.rulesPass(ctx, p, run)
-		}
 		if err != nil {
 			return nil, nil, err
 		}

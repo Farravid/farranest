@@ -140,6 +140,8 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	if max <= 0 {
 		max = mode.MaxTokens
 	}
+	reasoning := r.Store.Reasoning(c.Agent, c.Mode)
+	timeout = perfiles.TimeToReason(timeout, reasoning)
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	system := r.Store.System(c.Agent, c.Mode)
@@ -151,20 +153,18 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	switch {
 	case err != nil:
 	case r.Tools != nil && len(mode.Tools)+len(mode.Effects) > 0:
-		lp = r.newLoop(p, mode, c, prov)
+		lp = r.newLoop(p, mode, c, prov, reasoning)
 		out, err = lp.run(cctx, system, c.User, max)
 		act.Tools, act.Tokens = lp.uses, lp.tokens
-	case len(c.Images) > 0:
-		var u llm.Usage
-		out, u, err = llm.CompleteImages(cctx, prov, system, c.User, c.Images, max)
-		if errors.Is(err, llm.ErrNoImages) {
-			imagesNote = "images not supported: reviewed without them"
-			out, u, err = llm.Complete(cctx, prov, system, c.User, max)
-		}
-		act.Tokens = u.In + u.Out
 	default:
 		var u llm.Usage
-		out, u, err = llm.Complete(cctx, prov, system, c.User, max)
+		req := llm.Request{System: system, Messages: []llm.Msg{{Role: "user", Text: c.User, Images: c.Images}}, MaxTokens: max, Temperature: llm.Zero(), Reasoning: reasoning}
+		out, u, err = llm.Ask(cctx, prov, req)
+		if errors.Is(err, llm.ErrNoImages) {
+			imagesNote = "images not supported: reviewed without them"
+			req.Messages[0].Images = nil
+			out, u, err = llm.Ask(cctx, prov, req)
+		}
 		act.Tokens = u.In + u.Out
 	}
 	act.Model, act.Duration = cfg.Model, r.now().Sub(act.At)
@@ -268,10 +268,12 @@ type loop struct {
 	steps   []perfiles.Step
 	pending *pilotgate.Request
 	tokens  int
+	// reasoning: see llm.Request.
+	reasoning string
 }
 
-func (r *Runner) newLoop(p perfiles.Profile, mode perfiles.Mode, c perfiles.Call, prov llm.Provider) *loop {
-	l := &loop{r: r, who: caller.Agent(p.ID, p.Scopes...), reads: map[string]bool{}, effects: map[string]bool{}, act: c.Act, check: c.Check, prov: prov}
+func (r *Runner) newLoop(p perfiles.Profile, mode perfiles.Mode, c perfiles.Call, prov llm.Provider, reasoning string) *loop {
+	l := &loop{r: r, who: caller.Agent(p.ID, p.Scopes...), reads: map[string]bool{}, effects: map[string]bool{}, act: c.Act, check: c.Check, prov: prov, reasoning: reasoning}
 	for _, d := range r.Tools.Defs(l.who) {
 		if slices.Contains(mode.Tools, d.Name) && !d.Effect {
 			l.reads[d.Name] = true
@@ -326,7 +328,7 @@ func (l *loop) run(ctx context.Context, system, user string, max int) (string, e
 	for step := 0; step < perfiles.MaxSteps; step++ {
 		// An agent decides (is this update safe, what to restart): the same
 		// facts must get the same answer.
-		req := llm.Request{System: system, Messages: msgs, Tools: l.defs, MaxTokens: max, Temperature: llm.Zero()}
+		req := llm.Request{System: system, Messages: msgs, Tools: l.defs, MaxTokens: max, Temperature: llm.Zero(), Reasoning: l.reasoning}
 		if step == perfiles.MaxSteps-1 {
 			req.Tools = nil // the last step must give the answer
 		}

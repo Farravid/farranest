@@ -14,6 +14,7 @@ type anthropic struct {
 	cfg Conn
 	c   *http.Client
 	thinker
+	options
 }
 
 type aMsg struct {
@@ -67,7 +68,9 @@ func anthropicMessages(msgs []Msg) []aMsg {
 }
 
 func (a *anthropic) Stream(ctx context.Context, r Request, onText func(string)) (Msg, error) {
-	return a.ask(r, func(r Request) (Msg, error) { return a.send(ctx, r, onText) })
+	return a.thinker.ask(r, func(r Request) (Msg, error) {
+		return a.options.ask(r, func(r Request) (Msg, error) { return a.send(ctx, r, onText) })
+	})
 }
 
 func (a *anthropic) send(ctx context.Context, r Request, onText func(string)) (Msg, error) {
@@ -79,6 +82,16 @@ func (a *anthropic) send(ctx context.Context, r Request, onText func(string)) (M
 	body := map[string]any{"model": a.cfg.Model, "max_tokens": maxTokens(r), "stream": true, "system": r.System, "messages": anthropicMessages(r.Messages)}
 	if r.Temperature != nil {
 		body["temperature"] = *r.Temperature
+	}
+	switch r.Reasoning {
+	case "":
+	case ReasoningOff:
+		body["output_config"] = map[string]any{"effort": "low"}
+	default:
+		body["output_config"] = map[string]any{"effort": r.Reasoning}
+		if r.Reasoning == ReasoningHigh {
+			body["thinking"] = map[string]any{"type": "adaptive"}
+		}
 	}
 	if len(r.Tools) > 0 {
 		var tools []map[string]any

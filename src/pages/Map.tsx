@@ -116,6 +116,8 @@ export function MapPage({ query }: { query: URLSearchParams }) {
           }
         />
       )
+    else if (s.last?.error && !s.running)
+      body = <EmptyState icon={<AlertTriangle />} title={t('map.failed.title')} body={t('map.failed.body', { error: s.last.error })} />
     else if (s.running || s.pending) body = <EmptyState icon={<MapIcon />} title={t('map.drawing.title')} body={t('map.drawing.body')} />
     else
       body = (
@@ -173,7 +175,7 @@ export function MapPage({ query }: { query: URLSearchParams }) {
           <span>{by}</span>
           <span>{t('map.generated', { when: fmt.rel(current.generatedAt) })}</span>
           {s.last && s.last.by === 'ai' && s.last.tokens > 0 && <span className="num">{t('map.tokens', { n: fmt.int(s.last.tokens) })}</span>}
-          {s.pending && !s.running && <span>{t('map.pending')}</span>}
+          {s.pending && !s.running && <span>{s.next ? t('map.pendingAt', { when: fmt.dateTime(s.next) }) : t('map.pending')}</span>}
           {s.running && <span>{t('map.running')}</span>}
         </p>
         <div className="map-frame" id="map-frame" role="tabpanel">

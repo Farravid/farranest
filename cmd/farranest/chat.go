@@ -206,7 +206,7 @@ func chatProvider(d chatDeps, a perfiles.Endpoint) (llm.Provider, chat.Info) {
 		if d.cfg.Demo {
 			return demo.ChatProvider{}, nil
 		}
-		return llm.New(c, gatedAI(d.out, perfiles.Timeout("assistant", "chat")))
+		return llm.New(c, gatedAI(d.out, perfiles.TimeToReason(perfiles.Timeout("assistant", "chat"), d.agents.Store.Reasoning("assistant", "chat"))))
 	})
 	if a.Default {
 		info.Source = d.set.Get().AI.Source

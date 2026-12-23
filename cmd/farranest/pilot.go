@@ -24,6 +24,7 @@ import (
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilot"
 	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/schedule"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/store"
 )
@@ -134,6 +135,9 @@ func newPilot(ctx context.Context, d pilotDeps) *pilot.Pilot {
 			}
 			return pilot.AISuggester{Agents: d.agents}, info
 		},
+	}
+	p.AIDaily = func() schedule.Daily {
+		return d.agents.Store.Daily("inventory", schedule.Location(set.Get().General.Timezone))
 	}
 	p.Init()
 	if d.cfg.Demo {

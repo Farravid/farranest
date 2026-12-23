@@ -26,6 +26,7 @@ import (
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/schedule"
 	"github.com/farravid/farranest/internal/settings"
 )
 
@@ -55,6 +56,9 @@ type Pilot struct {
 	// AI returns the suggester when the pilot may use the AI, and what to say
 	// about it in the status.
 	AI func() (Suggester, AIInfo)
+	// AIDaily is the time of day the inventory agent works at (nil or zero:
+	// on every round).
+	AIDaily func() schedule.Daily
 	// Language is the language set in Settings for what Farranest writes
 	// outside the web (the digest). Nil: English.
 	Language func() string
@@ -948,12 +952,14 @@ func (p *Pilot) capReachedLocked(ctx context.Context, max int) {
 		Severity: notify.SeverityWarning, Tags: []string{"stop_sign"}})
 }
 
-func (p *Pilot) stateTime(ctx context.Context, key string) *time.Time {
+func (p *Pilot) stateText(ctx context.Context, key string) string {
 	var v string
-	if err := p.DB.QueryRowContext(ctx, `SELECT value FROM pilot_state WHERE key=?`, key).Scan(&v); err != nil {
-		return nil
-	}
-	t, err := time.Parse(time.RFC3339, v)
+	p.DB.QueryRowContext(ctx, `SELECT value FROM pilot_state WHERE key=?`, key).Scan(&v)
+	return v
+}
+
+func (p *Pilot) stateTime(ctx context.Context, key string) *time.Time {
+	t, err := time.Parse(time.RFC3339, p.stateText(ctx, key))
 	if err != nil {
 		return nil
 	}

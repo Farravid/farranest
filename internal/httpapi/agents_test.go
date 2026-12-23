@@ -18,7 +18,7 @@ import (
 	"github.com/farravid/farranest/internal/settings"
 )
 
-func newAgentsServer(t *testing.T) *client {
+func newAgentsServer(t *testing.T, with ...func(*Server)) *client {
 	c := newServerWith(t, func(ctx context.Context, s *Server) {
 		s.Agents = &perfiles.Store{DB: s.Store.DB}
 		if err := s.Agents.Load(ctx); err != nil {
@@ -33,6 +33,9 @@ func newAgentsServer(t *testing.T) *client {
 				{ID: "c3", Name: "Anthropic", Provider: "anthropic", Model: "claude", Key: seal("sk-propia")}}}
 			return nil
 		})
+		for _, f := range with {
+			f(s)
+		}
 	})
 	c.setup()
 	return c

@@ -555,7 +555,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 	steps := s.stepsSinceUser(ctx, t.conv)
 	for steps < maxSteps {
 		hist := s.history(ctx, t.conv)
-		req := llm.Request{System: s.Agents.System("assistant", "chat"), Messages: hist, Tools: tools, MaxTokens: perfiles.MaxTokens("assistant", "chat")}
+		req := llm.Request{System: s.Agents.System("assistant", "chat"), Messages: hist, Tools: tools, MaxTokens: perfiles.MaxTokens("assistant", "chat"), Reasoning: s.Agents.Reasoning("assistant", "chat")}
 		if steps == maxSteps-1 {
 			req.Tools = nil // the last step must answer in words
 		}

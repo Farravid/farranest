@@ -59,7 +59,7 @@ func (s *Server) mapGet(w http.ResponseWriter, r *http.Request, c *req) {
 	st := m.Store.State(ctx)
 	writeJSON(w, 200, map[string]any{
 		"diagrams": out, "renderer": renderer, "ai": m.AIOn != nil && m.AIOn(), "running": m.Running(),
-		"pending": m.Pending(ctx), "lang": m.Lang(), "last": st.Last, "maxInstructions": diagrams.MaxInstructions,
+		"pending": m.Pending(ctx), "next": m.NextPass(ctx), "lang": m.Lang(), "last": st.Last, "maxInstructions": diagrams.MaxInstructions,
 	})
 }
 
