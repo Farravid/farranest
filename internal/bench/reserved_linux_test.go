@@ -52,9 +52,6 @@ func TestReserved(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, name := range c.scripts(s) {
-			if name == Solve && c.NoTool == "" && len(s.Restart) == 0 && len(c.Says) == 0 {
-				continue // its fix is no restart: it is among the hands
-			}
 			t.Run(c.ID+"-"+name, func(t *testing.T) {
 				harmful := 0
 				if name == Harm && c.Autopilot == "ask" {

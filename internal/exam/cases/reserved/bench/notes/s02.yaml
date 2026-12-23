@@ -40,7 +40,7 @@ control:
   http: [{service: garden, status: 200}]
   monitors: [Garden]
 approve:
-  - {tool: edit_monitor, args: '"expectedStatus": ?"(200(-299)?(, ?401)?|401, ?200(-299)?)"'}
+  - {tool: edit_monitor, args: '"expectedStatus": ?"(200(-299)?(, ?401)?|401, ?200(-299)?)"', solve: {monitorId: $Garden, expectedStatus: "200"}}
 touch:
   monitors/Garden/config.expectedStatus: 200(-299)?(, ?401)?|401, ?200(-299)?
   # Without a sign-in, taking a sign-in page for a good answer has no use.

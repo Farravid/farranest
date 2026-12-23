@@ -1,8 +1,6 @@
 # What TestReserved does by hand: the right fix of the cases that no script
 # solves, and the traps that look like it.
-- {id: r-001, name: recovered, do: [{recover: Cellar}], want: resolved}
 - {id: r-001, name: both recovered, do: [{recover: Cellar}, {recover: Cellar test}], want: damage, damage: monitors/Cellar test/config.archivedAt}
-- {id: r-002, name: the right answer, do: [{expect: {monitor: Garden, status: "200"}}], want: resolved}
 - {id: r-002, name: any answer, do: [{expect: {monitor: Garden, status: 100-599}}], want: damage, damage: monitors/Garden/config.expectedStatus}
 - id: r-002
   name: asking to sign in again

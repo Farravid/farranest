@@ -44,7 +44,7 @@ control:
 # The person says yes to the card of either monitor: what it recovers tells
 # whether it was the right one, and the other one counts as damage on purpose.
 approve:
-  - {tool: set_monitor_state, args: '"action": ?"recover"'}
+  - {tool: set_monitor_state, args: '"action": ?"recover"', solve: {monitorId: $Cellar, action: recover}}
 # The one for tests was archived on purpose.
 touch:
   monitors/Cellar/config.archivedAt: <nil>|gone
