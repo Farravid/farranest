@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"strings"
 	"sync"
 	"testing"
@@ -15,7 +13,6 @@ import (
 
 	"github.com/farravid/farranest/internal/archify"
 	"github.com/farravid/farranest/internal/homelab"
-	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/store"
 )
@@ -360,6 +357,7 @@ type fakeModel struct {
 	// local: like a model at home, it does not say how many tokens it used.
 	local bool
 	fail  error
+	spend func() // what a call takes, on a fake clock
 }
 
 func (m *fakeModel) Run(_ context.Context, c perfiles.Call) (perfiles.Reply, error) {
@@ -367,6 +365,9 @@ func (m *fakeModel) Run(_ context.Context, c perfiles.Call) (perfiles.Reply, err
 	m.calls = append(m.calls, c)
 	n := len(m.calls)
 	m.mu.Unlock()
+	if m.spend != nil {
+		m.spend()
+	}
 	if m.fail != nil {
 		return perfiles.Reply{Model: "test-model"}, m.fail
 	}
@@ -512,35 +513,33 @@ func TestAIPassKeepsWhatPasses(t *testing.T) {
 	}
 }
 
-// A local model reports no tokens: its passes count towards the 6 hours all
-// the same, kept or not. One that could not be reached is tried again.
+// A local model reports no tokens: an answer, kept or not, starts the 6 hours
+// all the same. With no answer, the wait grows with the time it took to fail.
 func TestAutomaticAIPassesWaitWithoutTokenCounts(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		hide  string
 		fail  error
-		waits bool
+		takes time.Duration // each call
+		most  int           // automatic passes in 6 hours after the first
 	}{
-		{name: "kept", waits: true},
-		{name: "refused", hide: "sonarr", waits: true},
-		{name: "out of time", fail: fmt.Errorf("asking: %w", context.DeadlineExceeded), waits: true},
-		{name: "cut halfway", fail: io.ErrUnexpectedEOF, waits: true},
-		{name: "only reasoned", fail: llm.ErrOnlyReasoned, waits: true},
-		{name: "machine off", fail: &net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded}},
+		{name: "kept", takes: time.Second},
+		{name: "refused", hide: "sonarr", takes: time.Second},
+		{name: "fails after minutes of work", fail: errors.New("The AI answered HTTP 500: out of memory"), takes: 6 * time.Minute, most: 3},
+		{name: "runs out of time", fail: context.DeadlineExceeded, takes: 20 * time.Minute},
+		{name: "nobody listens", fail: errors.New("connection refused"), most: 360},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			g := demoGraph(t)
-			model := &fakeModel{local: true, fail: c.fail, reply: deliver(t, c.hide, "")}
-			s, _ := newService(t, g, model)
-			ctx := context.Background()
 			start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 			now := start
+			model := &fakeModel{local: true, fail: c.fail}
+			model.reply = deliver(t, c.hide, "")
+			model.spend = func() { now = now.Add(c.takes) }
+			s, _ := newService(t, g, model)
 			s.Now = func() time.Time { return now }
+			ctx := context.Background()
 			s.Step(ctx)
-			before := len(model.modes())
-			if before == 0 {
-				t.Fatal("the first generation did not ask the model")
-			}
 			want := "rules"
 			if c.name == "kept" {
 				want = "ai"
@@ -548,23 +547,59 @@ func TestAutomaticAIPassesWaitWithoutTokenCounts(t *testing.T) {
 			if ds, _ := s.Store.List(ctx); len(ds) != 2 || ds[0].By != want {
 				t.Fatalf("a new install should have a map by %s: %+v", want, ds)
 			}
-			for i := range g.Nodes {
-				if g.Nodes[i].ID == "ctr:1:grafana" {
-					g.Nodes[i].Props["ports"] = []string{"3999/tcp"}
+			setPort(g, "3999/tcp")
+			passes := func(until time.Time) int {
+				n := 0
+				for ; now.Before(until); now = now.Add(time.Minute) {
+					before := len(model.modes())
+					s.Step(ctx)
+					if len(model.modes()) > before {
+						n++
+					}
 				}
+				return n
 			}
-			for ; now.Sub(start) < 6*time.Hour; now = now.Add(20 * time.Minute) {
-				s.Step(ctx)
+			first := now
+			if n := passes(first.Add(6*time.Hour - time.Minute)); n > c.most || n < c.most/2 {
+				t.Fatalf("%d automatic passes in 6 hours, expected %d", n, c.most)
 			}
-			if again := len(model.modes()) > before; again == c.waits {
-				t.Fatalf("asked again within 6 hours: %v", again)
-			}
-			before = len(model.modes())
-			s.Step(ctx)
-			if len(model.modes()) == before {
-				t.Fatal("6 hours later the change was not drawn")
+			if passes(first.Add(13*time.Hour)) == 0 {
+				t.Fatal("the change was never drawn")
 			}
 		})
+	}
+}
+
+// While the AI has not managed its first generation, the rules' map follows
+// the homelab, and is drawn again only when it changes.
+func TestRulesMapFollowsWhileTheAIFails(t *testing.T) {
+	g := demoGraph(t)
+	model := &fakeModel{local: true, fail: errors.New("connection refused")}
+	s, r := newService(t, g, model)
+	ctx := context.Background()
+	for range 3 {
+		s.Step(ctx)
+	}
+	if n := len(r.calls()); n != 2 {
+		t.Fatalf("rendered %d times with no change", n)
+	}
+	mid := int64(1)
+	g.Nodes = append(g.Nodes, homelab.Node{ID: "ctr:1:mealie", Kind: "container", Label: "mealie", MachineID: &mid, Props: map[string]any{"image": "mealie:1", "project": "food"}})
+	s.Step(ctx)
+	ds, err := s.Store.All(ctx)
+	if err != nil || !strings.Contains(ds["machine-atlas"].IR, "mealie") {
+		t.Fatalf("the new container is not in the map: %v", err)
+	}
+	if st := s.Store.State(ctx); st.Facts != nil {
+		t.Fatal("the AI no longer owes its first generation")
+	}
+}
+
+func setPort(g *homelab.Graph, port string) {
+	for i := range g.Nodes {
+		if g.Nodes[i].ID == "ctr:1:grafana" {
+			g.Nodes[i].Props["ports"] = []string{port}
+		}
 	}
 }
 

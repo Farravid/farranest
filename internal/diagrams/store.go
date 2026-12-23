@@ -38,8 +38,10 @@ type Run struct {
 	Error    string    `json:"error,omitempty"`
 	// Instructions a person gave, kept to offer them again.
 	Instructions string `json:"instructions,omitempty"`
-	// worked: the model spent time on this run, kept or not.
-	worked bool
+	// answered: the model gave some answer, kept or not. asking: the time
+	// spent waiting for it.
+	answered bool
+	asking   time.Duration
 }
 
 // State is kept in kv (map.state): the facts the diagrams in force were
@@ -52,6 +54,8 @@ type State struct {
 	// they don't): the debounce before regenerating.
 	Changed time.Time `json:"changed,omitzero"`
 	LastAI  time.Time `json:"lastAi,omitzero"`
+	// NextAI is when an automatic AI pass may run again (aiWait).
+	NextAI time.Time `json:"nextAi,omitzero"`
 	// LastAnalysis is the last AI pass over the whole homelab (analysisDue).
 	LastAnalysis time.Time `json:"lastAnalysis,omitzero"`
 	Last         *Run      `json:"last,omitempty"`

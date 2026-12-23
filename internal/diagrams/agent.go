@@ -56,20 +56,22 @@ func parseDelivery(a string) (delivery, error) {
 	return d, nil
 }
 
-// count adds a call to the run. The model worked unless it could not be
-// reached: a local one reports no tokens, and running out of time, being cut
-// halfway or answering nothing took it as long as a good answer.
-func (r *Run) count(rep perfiles.Reply, err error) {
-	r.Tokens += rep.Tokens
-	r.worked = r.worked || !llm.Unreached(err)
+// call makes one call and adds it to the run. A local model reports no
+// tokens, so an answer is what says that it worked.
+func (s *Service) call(ctx context.Context, c perfiles.Call, run *Run) (perfiles.Reply, error) {
+	start := s.now()
+	rep, err := s.Agents.Run(ctx, c)
+	run.asking += s.now().Sub(start)
+	run.Tokens += rep.Tokens
+	run.answered = run.answered || err == nil || rep.Text != "" || rep.Tokens > 0
+	return rep, err
 }
 
 // ask makes one call of the diagrams agent and counts its tokens. When the
 // answer is not the contract's JSON, it asks once more with the same message
 // and the answer it gave, for that answer as the JSON alone.
 func (s *Service) ask(ctx context.Context, c perfiles.Call, run *Run) (perfiles.Reply, error) {
-	rep, err := s.Agents.Run(ctx, c)
-	run.count(rep, err)
+	rep, err := s.call(ctx, c, run)
 	if !errors.Is(err, errAnswer) {
 		return rep, err
 	}
@@ -79,9 +81,7 @@ func (s *Service) ask(ctx context.Context, c perfiles.Call, run *Run) (perfiles.
 		". Give the same decision again as exactly the JSON object your contract asks for, with no text around it" +
 		" (if you decided that nothing needs to change, that is the JSON with nothing delivered and the reason in it). Your previous answer:\n" +
 		llm.WrapWhole("your previous answer", rep.Text)
-	rep, err = s.Agents.Run(ctx, again)
-	run.count(rep, err)
-	return rep, err
+	return s.call(ctx, again, run)
 }
 
 func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []string, error) {

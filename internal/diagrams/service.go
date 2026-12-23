@@ -137,7 +137,7 @@ func (s *Service) Step(ctx context.Context) {
 	if !first && now.Sub(st.Changed) < or(s.Settle, 10*time.Minute) {
 		return
 	}
-	if s.aiOn() && !st.LastAI.IsZero() && now.Sub(st.LastAI) < or(s.AIEvery, 6*time.Hour) {
+	if s.aiOn() && now.Before(st.NextAI) {
 		return
 	}
 	if _, err := s.Renderer.Health(ctx); err != nil {
@@ -151,7 +151,7 @@ func (s *Service) Step(ctx context.Context) {
 // analysisDue: the AI is on, has drawn before, and its last look at the
 // whole homelab (or, before the first, its last pass) is AnalyzeEvery old.
 func (s *Service) analysisDue(st State, now time.Time) bool {
-	if !s.aiOn() || st.LastAI.IsZero() || now.Sub(st.LastAI) < or(s.AIEvery, 6*time.Hour) {
+	if !s.aiOn() || st.LastAI.IsZero() || now.Before(st.NextAI) {
 		return false
 	}
 	last := st.LastAnalysis
@@ -266,23 +266,23 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 	if s.aiOn() {
 		run.By = "ai"
 		put, deleted, err = s.aiPass(ctx, p, &run)
-		if err != nil && len(p.current) == 0 {
-			// Nothing drawn yet and the next try may be hours away: the
-			// rules' diagrams until then. The baseline stays, so the AI
-			// still has its first generation to do.
-			if draft, _, derr := s.rulesPass(ctx, p, &Run{}); derr == nil {
-				err = errors.Join(err, s.Store.Save(ctx, draft, nil))
-			}
+		if err != nil && p.prev == nil {
+			err = errors.Join(err, s.standIn(ctx, p))
 		}
 	} else {
 		put, deleted, err = s.rulesPass(ctx, p, &run)
 	}
 	run.Duration = s.now().Sub(start).Milliseconds()
 	st := s.Store.State(ctx)
-	if run.By == "ai" && run.worked {
-		st.LastAI = s.now()
-		if p.analysis {
-			st.LastAnalysis = st.LastAI
+	if run.By == "ai" {
+		if run.answered {
+			st.LastAI = s.now()
+			if p.analysis {
+				st.LastAnalysis = st.LastAI
+			}
+		}
+		if next := s.now().Add(s.aiWait(run)); next.After(st.NextAI) {
+			st.NextAI = next
 		}
 	}
 	if err == nil {
@@ -304,6 +304,34 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 	st.Last = &run
 	s.Store.SetState(ctx, st)
 	return err
+}
+
+// aiWait is how long after a run the next automatic AI pass may come. When
+// the model did not answer, the wait grows with the time it took to fail: one
+// that is off is tried again soon, and one that fails after minutes of work
+// is kept busy 5% of the time at most.
+func (s *Service) aiWait(run Run) time.Duration {
+	every := or(s.AIEvery, 6*time.Hour)
+	if run.answered {
+		return every
+	}
+	return min(every, 20*run.asking)
+}
+
+// standIn keeps a map by the rules while the AI has not managed its first
+// generation. The baseline stays, so the AI still owes it.
+func (s *Service) standIn(ctx context.Context, p *plan) error {
+	p.affected = map[string]string{}
+	for n, sp := range p.specs {
+		if d, ok := p.current[n]; !ok || d.By == "rules" && d.IR != string(sp.IR) {
+			p.affected[n] = "waiting for the AI"
+		}
+	}
+	put, deleted, err := s.rulesPass(ctx, p, &Run{})
+	if err != nil || len(put)+len(deleted) == 0 {
+		return err
+	}
+	return s.Store.Save(ctx, put, deleted)
 }
 
 func (s *Service) plan(ctx context.Context, o Options) (*plan, error) {
