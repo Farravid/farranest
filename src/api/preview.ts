@@ -919,7 +919,7 @@ const skillOf = (text: string, origin: Skill['origin']): Skill => {
     : !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(field('name')) ? 'The name takes lowercase letters, digits and single hyphens, up to 64'
     : !field('description') ? 'The header has no description: it tells the assistant when to read the skill'
     : !body.trim() ? 'There is nothing below the header' : ''
-  return { name: field('name'), description: field('description'), origin, text, enabled: true, replaces: false, error }
+  return { name: field('name'), description: field('description'), origin, text, whole: true, enabled: true, replaces: false, error }
 }
 const guide = (name: string, description: string) => skillOf(`---\nname: ${name}\ndescription: ${description}\n---\n\n1. Look at what fails and since when.\n2. Match the evidence with its cause, and fix that one.\n3. Check it with check_monitor.\n`, 'builtin')
 const builtinSkills = [
@@ -953,8 +953,10 @@ on('PUT', '/skills/{name}', (m, b) => saveSkill(b.text, decodeURIComponent(m[1])
 on('DELETE', '/skills/{name}', (m) => {
   const name = decodeURIComponent(m[1])
   const before = ownSkills
+  const off = skillsOff
   ownSkills = ownSkills.filter((s) => s.name !== name)
-  record('skill.delete', `skill:${name}`, `Skill “${name}” deleted`, () => (ownSkills = before))
+  skillsOff = skillsOff.filter((n) => n !== name)
+  record('skill.delete', `skill:${name}`, `Skill “${name}” deleted`, () => ((ownSkills = before), (skillsOff = off)))
   emit('settings', {})
   return { ok: true }
 })

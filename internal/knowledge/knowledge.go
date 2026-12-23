@@ -34,7 +34,7 @@ const (
 	// MaxText is the longest skill, in bytes: a model at home reads it whole.
 	MaxText        = 16 << 10
 	maxDescription = 1024
-	// maxOwn is how many folders of the person's are read.
+	// maxOwn is how many skills of the person's are used.
 	maxOwn = 100
 )
 
@@ -47,8 +47,11 @@ type Skill struct {
 	Description string `json:"description"`
 	Origin      string `json:"origin"`
 	// Text is the whole file, header included.
-	Text    string `json:"text"`
-	Enabled bool   `json:"enabled"`
+	Text string `json:"text"`
+	// Whole: Text is all the file holds. False, it could not be read or shown, and
+	// deleting or replacing it can't be undone.
+	Whole   bool `json:"whole"`
+	Enabled bool `json:"enabled"`
 	// Replaces: it is the person's and stands in for the built-in of the same name.
 	Replaces bool `json:"replaces"`
 	// Error says why it is not used, "" when it is right.
@@ -64,6 +67,8 @@ type Store struct {
 	// Off are the names a person turned off.
 	Off func() []string
 
+	// writing: one change of the person's files at a time.
+	writing sync.Mutex
 	mu      sync.Mutex
 	db      *sql.DB
 	indexed string
@@ -79,15 +84,26 @@ var ErrNotFound = errors.New("no such skill")
 
 var nameRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
+// ValidName: a skill, and so its folder, can be called that.
+func ValidName(name string) bool { return len(name) <= 64 && nameRE.MatchString(name) }
+
+// BadFolder is for a folder no header can match: its name isn't valid.
+const BadFolder = "The folder's name is not valid: rename it with lowercase letters, digits and single hyphens, up to 64"
+
+const (
+	isLink     = "It is a link: put the folder and its SKILL.md themselves here"
+	unreadable = "SKILL.md can't be read: check its permissions"
+)
+
 // Parse reads a SKILL.md. It returns what it could read along with the error.
 func Parse(text string) (Skill, error) {
-	s := Skill{Text: text}
+	s := Skill{Text: text, Whole: true}
 	if len(text) > MaxText {
-		s.Text = ""
+		s.Text, s.Whole = "", false
 		return s, ErrInvalid{"The file is longer than 16 KB"}
 	}
 	if !utf8.ValidString(text) {
-		s.Text = ""
+		s.Text, s.Whole = "", false
 		return s, ErrInvalid{"The file is not UTF-8 text"}
 	}
 	header, body, ok := cutHeader(text)
@@ -102,7 +118,7 @@ func Parse(text string) (Skill, error) {
 	switch {
 	case s.Name == "":
 		return s, ErrInvalid{"The header has no name"}
-	case len(s.Name) > 64 || !nameRE.MatchString(s.Name):
+	case !ValidName(s.Name):
 		return s, ErrInvalid{"The name takes lowercase letters, digits and single hyphens, up to 64"}
 	case s.Description == "":
 		return s, ErrInvalid{"The header has no description: it tells the assistant when to read the skill"}
@@ -153,18 +169,28 @@ func (s *Store) own() []Skill {
 	dirs, _ := fs.ReadDir(root.FS(), ".")
 	var out []Skill
 	for _, d := range dirs {
-		if len(out) == maxOwn {
-			break
+		link := d.Type()&fs.ModeSymlink != 0
+		if !link && !d.IsDir() {
+			continue
 		}
-		text, err := readFile(root, path.Join(d.Name(), file))
-		if errors.Is(err, fs.ErrNotExist) || !d.IsDir() {
+		var text string
+		err := error(ErrInvalid{isLink})
+		if !link {
+			text, err = readFile(root, path.Join(d.Name(), file))
+		}
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		var k Skill
 		if err == nil {
 			k, err = Parse(text)
 		}
-		if err == nil && k.Name != d.Name() {
+		switch {
+		case !link && !ValidName(d.Name()):
+			err = ErrInvalid{BadFolder}
+		case err == nil && len(out) >= maxOwn:
+			err = ErrInvalid{"Only 100 skills of yours are used, in order of name: delete another one"}
+		case err == nil && k.Name != d.Name():
 			err = ErrInvalid{fmt.Sprintf("The header says “%s” and the folder “%s”: they must be the same", k.Name, d.Name())}
 		}
 		if err != nil {
@@ -178,18 +204,25 @@ func (s *Store) own() []Skill {
 
 func readFile(root *os.Root, name string) (string, error) {
 	// Asked first: opening a pipe would wait forever.
-	if st, err := root.Stat(name); err != nil {
+	if st, err := root.Lstat(name); errors.Is(err, fs.ErrNotExist) {
 		return "", err
+	} else if err != nil {
+		return "", ErrInvalid{unreadable}
+	} else if st.Mode()&fs.ModeSymlink != 0 {
+		return "", ErrInvalid{isLink}
 	} else if !st.Mode().IsRegular() {
 		return "", ErrInvalid{"SKILL.md is not a file"}
 	}
 	f, err := root.Open(name)
 	if err != nil {
-		return "", err
+		return "", ErrInvalid{unreadable}
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, MaxText+1))
-	return string(b), err
+	if err != nil {
+		return "", ErrInvalid{unreadable}
+	}
+	return string(b), nil
 }
 
 // Skills are all of them, the person's first. A built-in replaced by one of the
@@ -217,14 +250,13 @@ func (s *Store) active() []Skill {
 	return slices.DeleteFunc(s.Skills(), func(k Skill) bool { return k.Error != "" || !k.Enabled })
 }
 
-// OwnText is the person's file of that name, whatever is wrong with it.
-func (s *Store) OwnText(name string) (string, bool) {
-	for _, k := range s.own() {
-		if k.Name == name {
-			return k.Text, true
-		}
+// Own is the person's skill of that name, whatever is wrong with it.
+func (s *Store) Own(name string) (Skill, bool) {
+	list := s.own()
+	if i := slices.IndexFunc(list, func(k Skill) bool { return k.Name == name }); i >= 0 {
+		return list[i], true
 	}
-	return "", false
+	return Skill{}, false
 }
 
 // Save writes one of the person's skills; its header says its name.
@@ -233,7 +265,9 @@ func (s *Store) Save(text string) (Skill, error) {
 	if err != nil {
 		return k, err
 	}
-	if _, there := s.OwnText(k.Name); !there && len(s.own()) >= maxOwn {
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	if _, there := s.Own(k.Name); !there && len(s.own()) >= maxOwn {
 		return k, ErrInvalid{"There are already 100 skills of yours"}
 	}
 	if err := s.write(k.Name, text); err != nil {
@@ -256,6 +290,9 @@ func (s *Store) write(name, text string) error {
 		return err
 	}
 	defer root.Close()
+	if st, err := root.Lstat(name); err == nil && st.Mode()&fs.ModeSymlink != 0 {
+		return ErrInvalid{isLink}
+	}
 	if err := root.Mkdir(name, 0o750); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
@@ -272,12 +309,17 @@ func (s *Store) Restore(name, text string) error {
 	if !fs.ValidPath(name) || strings.Contains(name, "/") || name == "." {
 		return ErrNotFound
 	}
+	s.writing.Lock()
+	defer s.writing.Unlock()
 	return s.write(name, text)
 }
 
-// Delete removes one of the person's skills. Other files in its folder stay.
+// Delete removes one of the person's skills. Other files in its folder stay, and
+// so does what a link points to.
 func (s *Store) Delete(name string) error {
-	if _, ok := s.OwnText(name); !ok {
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	if _, ok := s.Own(name); !ok {
 		return ErrNotFound
 	}
 	root, err := os.OpenRoot(s.Dir)
@@ -285,6 +327,9 @@ func (s *Store) Delete(name string) error {
 		return err
 	}
 	defer root.Close()
+	if st, err := root.Lstat(name); err == nil && st.Mode()&fs.ModeSymlink != 0 {
+		return root.Remove(name)
+	}
 	if err := root.Remove(path.Join(name, file)); err != nil {
 		return err
 	}

@@ -739,11 +739,12 @@
       "description": { "type": "string", "description": "When to read it: the assistants always see it" },
       "origin": { "type": "string", "enum": ["builtin", "own"], "description": "It comes with Farranest, or it is yours" },
       "text": { "type": "string", "description": "The whole SKILL.md" },
+      "whole": { "type": "boolean", "description": "text is all the file holds. False: it could not be read or shown, and deleting or replacing it can't be undone" },
       "enabled": { "type": "boolean" },
       "replaces": { "type": "boolean", "description": "It is yours and stands in for the one of the same name that comes with Farranest" },
       "error": { "type": "string", "description": "What is wrong with the file, empty if nothing: with an error it is not used" }
     },
-    "required": ["name", "description", "origin", "text", "enabled", "replaces", "error"]
+    "required": ["name", "description", "origin", "text", "whole", "enabled", "replaces", "error"]
   },
   "SkillInput": {
     "type": "object",

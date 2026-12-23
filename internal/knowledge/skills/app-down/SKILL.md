@@ -23,4 +23,4 @@ Find the lowest thing that is broken and act on that one. Restarting what depend
 3. Act once, passing incidentId when there is an incident. Container: run_runbook with runbook "restart" and the container as target: it also starts a stopped one. Unit: restart_unit. When the evidence says hung or stopped, call the tool: a restart that you only recommend, or say you asked for, leaves the app down.
 4. Check: check_monitor on the app, not only on what you restarted. Done when it answers again. If it fails with the same error, go back to step 2 with the new log instead of restarting again.
 
-Farranest does not edit an app's compose file or its configuration. Those are changed on the app's machine, in the compose project's folder, and applied with `docker compose up -d`.
+Farranest does not edit an app's compose file or its configuration, except for the fix of a failed update (the skill failed-update). Those are changed on the app's machine, in the compose project's folder, and applied with `docker compose up -d`.

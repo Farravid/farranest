@@ -1670,7 +1670,9 @@ outside data. Their errors are wrapped like any other.
 - A **skill** is a `SKILL.md`: a YAML header with `name` (the folder's) and `description`, and
   a body. One of the person's replaces the built-in of the same name; a file with an error is
   listed with it, is not used, and replaces nothing. The names turned off are in
-  `settings.Skills.Off`.
+  `settings.Skills.Off`; a name leaves it when the person's file is deleted, and undoing that
+  puts it back. A file that can't be read whole (`whole: false`) leaves no undo when it is
+  deleted or replaced.
 - **Catalog**: the name and description of every skill in use go in the description of
   `read_knowledge`, so the chat, the watchdog and MCP clients have them without their loops
   knowing. It has 1,400 characters: when they don't fit, descriptions are shortened and then
@@ -1679,7 +1681,7 @@ outside data. Their errors are wrapped like any other.
   and per section of the docs. The tokenizer removes accents, and only the beginning of a long
   word has to match, because the docs are in English and people ask in other languages.
 - **Trust**: a skill is followed as the person's words. So only a person's session writes one
-  (`.person()` routes), and no tool does. It guides and never authorizes: the class of each
+  (`.person()` routes), and no tool does: `undo_change` refuses the entries of a skill. It guides and never authorizes: the class of each
   tool («Action classes») decides, whatever a skill says.
 - Every tool a built-in skill names must exist (`internal/mcp/knowledge_test.go`).
 

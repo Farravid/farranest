@@ -77,16 +77,23 @@ func (s *Server) saveSkill(w http.ResponseWriter, r *http.Request, c *req, name 
 		case name == "" && exists:
 			writeErr(w, 409, "exists", fmt.Sprintf("There is already a skill called “%s”: edit it, or use another name", k.Name))
 			return
+		case name != "" && !knowledge.ValidName(name):
+			writeErr(w, 400, "invalid_skill", knowledge.BadFolder)
+			return
 		case name != "" && name != k.Name:
 			writeErr(w, 400, "invalid_skill", fmt.Sprintf("The header says “%s” and the folder “%s”: they must be the same", k.Name, name))
 			return
 		}
 	}
-	var before *string
-	if text, ok := s.Knowledge.OwnText(k.Name); ok {
-		before = &text
-	}
+	var undo *audit.Undo
 	if err == nil {
+		if name == "" { // a skill of that name deleted by hand may have left it off
+			if err := s.turnSkill(r.Context(), k.Name, true); err != nil {
+				writeErr(w, 500, "internal", err.Error())
+				return
+			}
+		}
+		undo = s.skillBefore(k.Name, true)
 		k, err = s.Knowledge.Save(in.Text)
 	}
 	var inv knowledge.ErrInvalid
@@ -98,24 +105,64 @@ func (s *Server) saveSkill(w http.ResponseWriter, r *http.Request, c *req, name 
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.recordSkill(r.Context(), c, "skill.save", k.Name, "Skill “%s” saved", before)
+	s.recordSkill(r.Context(), c, "skill.save", k.Name, "Skill “%s” saved", undo)
 	writeJSON(w, 200, k)
 }
 
-// skillUndo is the person's file as it was; nil: there was none.
+// skillUndo is the person's file as it was; Text nil: there was none. Enabled is
+// only there when the file comes or goes, which is when the switch changes with it.
 type skillUndo struct {
-	Name string  `json:"name"`
-	Text *string `json:"text"`
+	Name    string  `json:"name"`
+	Text    *string `json:"text"`
+	Enabled *bool   `json:"enabled,omitempty"`
 }
 
-func (s *Server) recordSkill(ctx context.Context, c *req, action, name, summary string, before *string) {
-	s.Audit.Record(ctx, c.actor(), action, "skill:"+name, fmt.Sprintf(summary, name), audit.NewUndo("skill.restore", skillUndo{name, before}))
+// skillBefore is how to put a skill back as it is now, before a change that
+// leaves a file of the person's or none. Nil: its file can't be put back.
+func (s *Server) skillBefore(name string, leavesFile bool) *audit.Undo {
+	u := skillUndo{Name: name}
+	k, there := s.Knowledge.Own(name)
+	if there {
+		if !k.Whole {
+			return nil
+		}
+		u.Text = &k.Text
+	}
+	if there != leavesFile {
+		on := !slices.Contains(s.Settings.Get().Skills.Off, name)
+		u.Enabled = &on
+	}
+	return audit.NewUndo("skill.restore", u)
+}
+
+// turnSkill does nothing if the switch is already there.
+func (s *Server) turnSkill(ctx context.Context, name string, on bool) error {
+	if on != slices.Contains(s.Settings.Get().Skills.Off, name) {
+		return nil
+	}
+	_, err := s.updateSkillSwitch(ctx, name, on)
+	return err
+}
+
+func (s *Server) updateSkillSwitch(ctx context.Context, name string, on bool) (settings.All, error) {
+	return s.Settings.Update(ctx, func(all *settings.All) error {
+		off := slices.DeleteFunc(slices.Clone(all.Skills.Off), func(n string) bool { return n == name })
+		if !on {
+			off = append(off, name)
+		}
+		all.Skills.Off = off
+		return nil
+	})
+}
+
+func (s *Server) recordSkill(ctx context.Context, c *req, action, name, summary string, undo *audit.Undo) {
+	s.Audit.Record(ctx, c.actor(), action, "skill:"+name, fmt.Sprintf(summary, name), undo)
 	s.Hub.Publish("settings", map[string]string{"section": "skills"})
 }
 
 func (s *Server) skillsDelete(w http.ResponseWriter, r *http.Request, c *req) {
 	name := r.PathValue("name")
-	text, _ := s.Knowledge.OwnText(name)
+	undo := s.skillBefore(name, false)
 	if err := s.Knowledge.Delete(name); errors.Is(err, knowledge.ErrNotFound) {
 		writeErr(w, 404, "not_found", "There is no skill of yours with that name; one that comes with Farranest can be turned off")
 		return
@@ -123,7 +170,12 @@ func (s *Server) skillsDelete(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.recordSkill(r.Context(), c, "skill.delete", name, "Skill “%s” deleted", &text)
+	s.recordSkill(r.Context(), c, "skill.delete", name, "Skill “%s” deleted", undo)
+	// The switch goes with the file: the included one, or a new one, starts on.
+	if err := s.turnSkill(r.Context(), name, true); err != nil {
+		writeErr(w, 500, "internal", err.Error())
+		return
+	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -143,14 +195,7 @@ func (s *Server) skillsEnable(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 404, "not_found", "There is no skill with that name")
 		return
 	}
-	prev, err := s.Settings.Update(r.Context(), func(all *settings.All) error {
-		off := slices.DeleteFunc(slices.Clone(all.Skills.Off), func(n string) bool { return n == name })
-		if !*in.Enabled {
-			off = append(off, name)
-		}
-		all.Skills.Off = off
-		return nil
-	})
+	prev, err := s.updateSkillSwitch(r.Context(), name, *in.Enabled)
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
 		return
@@ -168,22 +213,25 @@ func (s *Server) registerSkillUndo() {
 	s.Audit.HandleBack("skill.restore", func(_ context.Context, data json.RawMessage) *audit.Undo {
 		var d skillUndo
 		json.Unmarshal(data, &d)
-		now := skillUndo{Name: d.Name}
-		if text, ok := s.Knowledge.OwnText(d.Name); ok {
-			now.Text = &text
-		}
-		return audit.NewUndo("skill.restore", now)
-	}, func(_ context.Context, data json.RawMessage) error {
+		return s.skillBefore(d.Name, d.Text != nil)
+	}, func(ctx context.Context, data json.RawMessage) error {
 		var d skillUndo
 		if err := json.Unmarshal(data, &d); err != nil {
 			return err
 		}
 		defer s.Hub.Publish("settings", map[string]string{"section": "skills"})
-		if d.Text != nil {
-			return s.Knowledge.Restore(d.Name, *d.Text)
+		if k, ok := s.Knowledge.Own(d.Name); ok && !k.Whole {
+			return errors.New("the file there now can't be read whole and would be lost: delete it first")
 		}
-		if err := s.Knowledge.Delete(d.Name); !errors.Is(err, knowledge.ErrNotFound) {
+		if d.Text != nil {
+			if err := s.Knowledge.Restore(d.Name, *d.Text); err != nil {
+				return err
+			}
+		} else if err := s.Knowledge.Delete(d.Name); err != nil && !errors.Is(err, knowledge.ErrNotFound) {
 			return err
+		}
+		if d.Enabled != nil {
+			return s.turnSkill(ctx, d.Name, *d.Enabled)
 		}
 		return nil
 	})

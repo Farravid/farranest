@@ -76,9 +76,9 @@ description: Photos are slow to load or thumbnails are missing.
 - **Description**: says when to read it. This is what the assistant decides by, so name the problem and the app. Keep it to a sentence: the list of skills has a fixed size, and when there are many, descriptions are shortened.
 - **Body**: up to 16 KB with the header. A skill can name the tools the [MCP server](../mcp/) lists.
 
-The files are in the data directory, in `skills/<name>/SKILL.md`, and you can also create or edit them there: changes are used at once. If a file has a mistake, *Settings → Skills* shows it with what is wrong, it is not used, and everything else keeps working.
+The files are in the data directory, in `skills/<name>/SKILL.md`, and you can also create or edit them there: changes are used at once. If a file has a mistake, *Settings → Skills* shows it with what is wrong, it is not used, and everything else keeps working. Links are not followed, and up to 100 skills of yours are used.
 
-You can turn off any skill. If you edit one that comes with Farranest, yours is used instead, also after an update. Delete yours to go back to the included one.
+You can turn off any skill. If you edit one that comes with Farranest, yours is used instead, also after an update. Delete yours to go back to the included one. Deleting or changing a skill can be undone from the audit log, by a person and not by the assistant. The exception is a file that Farranest could not read whole, because it is longer than 16 KB or is not UTF-8 text: it says so before you delete or replace it.
 
 A skill guides and never gives permission. What needs your confirmation still needs it, even if a skill says to do it without asking. Its text is followed as yours, unlike a log or a container name, so only a person signed in as an administrator can change skills from the web: not an API key, and not the assistant. With a hosted model, the text of a skill goes to it like the rest of the conversation, so don't write passwords in one.
 

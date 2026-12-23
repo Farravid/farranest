@@ -754,6 +754,9 @@ export const en: Record<keyof typeof es, string> = {
   'skills.delete': 'Delete',
   'skills.deleteTitle': 'Delete “{name}”?',
   'skills.deleteBody': 'The assistant will no longer read it. It can be undone from the audit log.',
+  'skills.deleteForGood': 'It can’t be undone: Farranest couldn’t read the whole file, so it has no copy to put back.',
+  'skills.overwriteTitle': 'Replace “{name}”?',
+  'skills.overwriteBody': 'Farranest couldn’t read the whole file. What it holds now is lost, and it can’t be undone.',
   'skills.deleteReplaces': 'The one included with Farranest will be used again. It can be undone from the audit log.',
 
   'audit.undoTitle': 'Undo this change?',

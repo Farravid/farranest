@@ -29,13 +29,14 @@ function SkillForm({ skill, onDone }: { skill?: Skill; onDone: () => void }) {
       setBusy(false)
     }
   }
-  const save = (e: FormEvent) => {
+  const save = async (e: FormEvent) => {
     e.preventDefault()
+    if (skill && !skill.whole && !(await confirm({ title: t('skills.overwriteTitle', { name: skill.name }), body: t('skills.overwriteBody'), action: t('action.save'), danger: true }))) return
     run(() => (skill ? api.put(`/skills/${encodeURIComponent(skill.name)}`, { text }) : api.post('/skills', { text })), t('skills.saved'))
   }
   const remove = async () => {
     if (!skill) return
-    const body = skill.replaces ? t('skills.deleteReplaces') : t('skills.deleteBody')
+    const body = !skill.whole ? t('skills.deleteForGood') : skill.replaces ? t('skills.deleteReplaces') : t('skills.deleteBody')
     if (!(await confirm({ title: t('skills.deleteTitle', { name: skill.name }), body, action: t('skills.delete'), danger: true }))) return
     run(() => api.del(`/skills/${encodeURIComponent(skill.name)}`), t('skills.deleted'))
   }

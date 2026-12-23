@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 )
@@ -208,5 +209,107 @@ func TestCatalogFits(t *testing.T) {
 	got := s.Catalog()
 	if utf8.RuneCountInString(got) > maxCatalog || !strings.Contains(got, "more: search_knowledge finds them") {
 		t.Fatalf("%d characters\n%s", utf8.RuneCountInString(got), got)
+	}
+}
+
+func TestConcurrentSaves(t *testing.T) {
+	s := newStore(t)
+	a, b := skill("boiler", "A.", strings.Repeat("a", 15000)), skill("boiler", "B.", "short")
+	s.put(t, "boiler", a)
+	var wg sync.WaitGroup
+	for i := range 40 {
+		wg.Go(func() {
+			var err error
+			if text := []string{a, b}[i%2]; i%4 < 2 {
+				_, err = s.Save(text)
+			} else {
+				err = s.Restore("boiler", text)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+			if k, _ := s.Own("boiler"); k.Text != a && k.Text != b {
+				t.Errorf("neither of the two: %d bytes, %s", len(k.Text), k.Error)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func TestOnly100AreUsedAndTheRestAreShown(t *testing.T) {
+	s := newStore(t)
+	for i := range maxOwn + 1 {
+		n := fmt.Sprintf("s-%03d", i)
+		s.put(t, n, skill(n, "x.", "y"))
+	}
+	if k := get(t, s, "s-099"); k.Error != "" {
+		t.Errorf("the hundredth: %s", k.Error)
+	}
+	if k := get(t, s, "s-100"); !strings.Contains(k.Error, "100 skills") || !k.Whole {
+		t.Errorf("%+v", k)
+	}
+	if _, ok := s.Read("s-100"); ok {
+		t.Error("shown as not used, and used")
+	}
+	if _, err := s.Save(skill("another", "x", "y")); err == nil {
+		t.Error("one more was saved")
+	}
+}
+
+// Whatever is in the folder is listed with an error in Farranest's own words, and
+// no link is read, written through or followed to delete.
+func TestOddFilesAreShown(t *testing.T) {
+	s := newStore(t)
+	mk := func(n string) string {
+		d := filepath.Join(s.Dir, n)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	s.put(t, "real", skill("real", "x.", "y"))
+	out := t.TempDir()
+	away := filepath.Join(out, file)
+	os.WriteFile(away, []byte(skill("away", "x.", "y")), 0o600)
+	os.WriteFile(filepath.Join(s.Dir, "notes.txt"), []byte("x"), 0o600)
+	os.WriteFile(filepath.Join(mk("closed"), file), []byte(skill("closed", "x.", "y")), 0o000)
+	mk("empty")
+	for link, to := range map[string]string{
+		"away": out, "inside": "real", "nowhere": "gone",
+		filepath.Join(mk("file-away"), file): away, filepath.Join(mk("file-gone"), file): "gone",
+	} {
+		if !filepath.IsAbs(link) {
+			link = filepath.Join(s.Dir, link)
+		}
+		if err := os.Symlink(to, link); err != nil {
+			t.Skip(err)
+		}
+	}
+	want := map[string]string{"away": isLink, "inside": isLink, "nowhere": isLink, "file-away": isLink, "file-gone": isLink, "closed": unreadable, "real": ""}
+	if os.Geteuid() == 0 {
+		want["closed"] = "" // root reads it all the same
+	}
+	for _, k := range s.own() {
+		if e, ok := want[k.Name]; !ok || k.Error != e || k.Whole != (e == "") {
+			t.Errorf("%s: whole %v, %q", k.Name, k.Whole, k.Error)
+		}
+		delete(want, k.Name)
+	}
+	if len(want) > 0 {
+		t.Errorf("not listed: %v", want)
+	}
+	for _, n := range []string{"away", "inside"} {
+		if _, err := s.Save(skill(n, "x.", "written")); err == nil {
+			t.Errorf("written through the link %s", n)
+		}
+		if err := s.Delete(n); err != nil {
+			t.Errorf("%s: %v", n, err)
+		}
+		if _, there := s.Own(n); there {
+			t.Errorf("%s is still there", n)
+		}
+	}
+	if b, _ := os.ReadFile(away); string(b) != skill("away", "x.", "y") || get(t, s, "real").Error != "" {
+		t.Error("what a link pointed to was touched")
 	}
 }

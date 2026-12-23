@@ -752,6 +752,9 @@ export const es = {
   'skills.delete': 'Borrar',
   'skills.deleteTitle': '¿Borrar «{name}»?',
   'skills.deleteBody': 'El asistente dejará de leerla. Se puede deshacer desde la auditoría.',
+  'skills.deleteForGood': 'No se puede deshacer: Farranest no pudo leer el fichero entero y no tiene copia que devolver.',
+  'skills.overwriteTitle': '¿Sustituir «{name}»?',
+  'skills.overwriteBody': 'Farranest no pudo leer el fichero entero. Lo que contiene ahora se pierde, y no se puede deshacer.',
   'skills.deleteReplaces': 'Volverá a usarse la incluida con Farranest. Se puede deshacer desde la auditoría.',
 
   'audit.undoTitle': '¿Deshacer este cambio?',
