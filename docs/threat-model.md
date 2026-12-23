@@ -600,11 +600,46 @@ without an account, so its port is treated as reachable by anyone
 - **Agent proposals on ntfy**: the notice starts with the action as Farranest
   writes it; the agent's reason follows, labelled as the AI's, because a
   hostile log can steer it towards "approve, it is safe".
-- **Nothing with effect without the person**: the AI only proposes; Farranest writes the
-  card from the tool and its arguments (not from the AI's text) and
+- **Changes with effect**: each tool declares its class in one table
+  (ARCHITECTURE.md, "Action classes"), and a tool that declares none asks.
+  Reversible changes (start and restart, maintenance windows, going back from the
+  last update, checks, proposals another person decides) are
+  done without a card and told, with an undo when there really is one. Marking a device
+  known asks, because an intruder can announce any name, and asking what a device is
+  is not recognising it. Going back asks unless it undoes the last update of that container and
+  its version has not changed since: anything else skips versions or goes up. Anything that
+  would stop Farranest always asks: its own containers and units, every container its network goes through, and
+  Docker on its machine. So does a container Farranest does not find in its own list, and any
+  Docker while its own container is not in it. Everything else
+  (stop, update, delete, prune, tasks, jobs, backups, pull requests) waits on a card
+  that Farranest writes from the tool and its arguments (not from the AI's text) and
   runs only on confirmation. Scripts, backup plans and agent criteria are
   shown whole, with their line breaks, so a comment line cannot hide the
   rest. The audit log says `sam (AI chat)`.
+- **Outside text cannot choose the target**: once the conversation holds data from
+  outside, a reversible change goes without a card only on something the person
+  named, on the page they have open, or on a container that depends directly on one of those.
+  Farranest checks it with its own data, not with what the AI says. Naming a container
+  does not cover the others of its service; naming the service does. A monitor, named or open,
+  covers the containers it watches: its own, or, for a web check, those of its service that it depends
+  on, or the only one there is. A container, service or
+  monitor name that is on two machines does not count without the machine, nor does an everyday
+  word (`web`, `server`, `docker.service`), nor a dependency Farranest only guesses. Only the
+  messages the AI still receives (the last 30) count as named, while outside data marks the whole
+  conversation.
+  Naming is not agreeing: «do not touch jellyfin» names it too. The code does not tell
+  them apart; there only the AI's reading of the message holds it back.
+  What the person pastes counts as said by them: a pasted log that names a container
+  lets the AI restart that container.
+- **A stuck AI cannot loop**: one change per answer goes without a card, and a second one on
+  the same thing in the same turn asks, whichever tool it uses and also after a
+  rejection. What is left is that a hostile log can get the thing the person asked about
+  restarted, silenced for up to 4 hours, or taken back to the version before its last
+  update (with its commit, when the compose is in Git), once per message; the conversation
+  and the audit log show it.
+- **Doing is not approving**: a change done without a card does not count as the
+  person's approval. Going back from an update that
+  an API key would need approval for (a pinned image, a database, a major version) becomes a card.
 - **Prompt injection**: the system message is fixed and carries no outside data;
   tool results go in `<<<untrusted_data>>>` blocks from which Farranest strips any identical
   marker; the card warns if the proposal comes after reading untrusted data. The
@@ -780,8 +815,9 @@ What Farranest hands to an agent says so explicitly: the webhook and
 `/containers/{name}/logs` responds `untrusted: true`. Log lines are
 truncated to 500 characters. An agent must treat those fields as text, never
 as commands; the underlying defense is permissions: a key without `destructive`
-cannot delete anything however much a log asks it to. In the chat, in addition, nothing
-with effect runs until the person presses "Confirm" (see "AI chat").
+cannot delete anything however much a log asks it to. In the chat, in addition, only a
+reversible change on what the person is asking about runs without them pressing
+"Confirm" (see "AI chat").
 
 ## Known and accepted risks
 

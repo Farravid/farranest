@@ -667,6 +667,8 @@ export interface Container {
   memLimitBytes: number | null
   netRxBps: number | null
   netTxBps: number | null
+  /** Part of Farranest (farranest.self label). */
+  self?: boolean
 }
 
 export interface Unit {
@@ -1088,6 +1090,7 @@ export interface ChatConversation {
 }
 
 export interface ChatAction {
+  /** 0 when it was done without a card. */
   id: number
   /** Written by Farranest from the tool and its arguments, never by the model. */
   description: string
@@ -1095,6 +1098,8 @@ export interface ChatAction {
   tainted: boolean
   decidedAt: string | null
   result: string | null
+  /** Only when what was done can be undone. */
+  undo?: { auditId: number; undoneAt: string | null }
 }
 
 export type ChatToolState = 'running' | 'ran' | 'failed' | 'pending' | 'confirmed' | 'rejected' | 'expired' | 'approval'

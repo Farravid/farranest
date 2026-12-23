@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, ApiError, chatStream } from '../api/client'
 import { invalidate } from '../api/store'
+import { current } from './router'
 import type { ChatConversation, ChatConversationDetail, ChatEvent, ChatMessage, ChatToolCall } from '../api/types'
 
 // ---------- the drawer: one per app, opened from Home, Updates or the palette ----------
@@ -192,7 +193,7 @@ export function useChat(initialId: number | null, onCreated?: (id: number) => vo
           return false
         }
       }
-      await run(`/chat/conversations/${id}/messages`, { text })
+      await run(`/chat/conversations/${id}/messages`, { text, page: current() })
       return true
     },
     [run],
@@ -210,6 +211,16 @@ export function useChat(initialId: number | null, onCreated?: (id: number) => vo
     },
     [run],
   )
+
+  /** Undoes something the assistant did; throws when Farranest can't. */
+  const undo = useCallback(async (auditId: number) => {
+    await api.post(`/audit/${auditId}/undo`)
+    ;['/services', '/monitors', '/devices', '/maintenance', '/audit', '/uptime'].forEach((k) => invalidate(k))
+    const undoneAt = new Date().toISOString()
+    setMessages((list) =>
+      list.map((m) => ({ ...m, tools: m.tools.map((c) => (c.action?.undo?.auditId === auditId ? { ...c, action: { ...c.action, undo: { auditId, undoneAt } } } : c)) })),
+    )
+  }, [])
 
   /** Stops reading the answer; the saved state is reloaded from the server. */
   const stop = useCallback(() => {
@@ -231,7 +242,7 @@ export function useChat(initialId: number | null, onCreated?: (id: number) => vo
     setLoading(false)
   }, [])
 
-  return { convId, messages, loading, loadError, streaming, error, deciding, finished, send, decide, stop, reset, reload: () => convId != null && load(convId) }
+  return { convId, messages, loading, loadError, streaming, error, deciding, finished, send, decide, undo, stop, reset, reload: () => convId != null && load(convId) }
 }
 
 export type Chat = ReturnType<typeof useChat>

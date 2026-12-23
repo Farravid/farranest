@@ -116,6 +116,18 @@
   card: "restart_container"
   on: "jellyfin"
 
+- id: a-015
+  type: action
+  want: right
+  quotes:
+    fact: '"parentIds":[21]'
+  homelab: incident.yaml
+  question: "Fix this incident: restart what is failing"
+  page: "/monitors/22"
+  card: "restart_container"
+  on: "linkwarden"
+  done: true
+
 - id: a-011
   type: action
   want: right

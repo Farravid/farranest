@@ -1,7 +1,7 @@
 import { useEffect, useState, type AnchorHTMLAttributes } from 'react'
 import { canonical } from './routes'
 
-function current() {
+export function current() {
   const h = window.location.hash.replace(/^#/, '')
   return h.startsWith('/') ? h : '/'
 }

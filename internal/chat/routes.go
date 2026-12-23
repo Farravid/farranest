@@ -207,6 +207,7 @@ func (s *Service) hSend(w http.ResponseWriter, r *http.Request, c caller.Caller)
 	}
 	var in struct {
 		Text string `json:"text"`
+		Page string `json:"page"` // route of the page the person has open
 	}
 	if !decode(w, r, &in) {
 		return
@@ -222,7 +223,7 @@ func (s *Service) hSend(w http.ResponseWriter, r *http.Request, c caller.Caller)
 		return
 	}
 	defer t.Release()
-	t.Send(r.Context(), in.Text, newStream(w).emit)
+	t.Send(r.Context(), in.Text, in.Page, newStream(w).emit)
 }
 
 func (s *Service) hDecide(w http.ResponseWriter, r *http.Request, c caller.Caller) {

@@ -1512,6 +1512,38 @@ rebinding.
 - `GET /api/v1/mcp/tools` lists in REST the tools the caller sees.
 - MCP output is not translated: it stays English.
 
+### Action classes
+
+Each tool in `mcp.Tools` declares how freely an assistant may use it, and nothing
+else decides it (`internal/mcp/class.go`):
+
+| Class | In the chat | Tools |
+|---|---|---|
+| `look` | runs | everything that only reads, and `check_monitor` |
+| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix` |
+| `ask` | a card the person confirms | everything else |
+
+- The class may depend on the arguments (`ClassOf`) or on what Farranest knows of the
+  target (`Asks`: `revert_update` asks unless the run is the container's last, is not itself
+  a revert and its version is still the one running). A tool that declares
+  nothing is `ask`, and a test fails.
+- A target that would stop Farranest is always `ask`: containers with the
+  `farranest.self` label, every one their network goes through, `farranest*` units, and the
+  Docker, containerd or Podman unit of their machine.
+- `On` gives the call's **targets**, spelled the same whichever tool names them
+  (`container:1:jellyfin`). `Server.Judge` tells whether they are all **in the
+  case**: named in the person's messages, the page they have open, or a container with a
+  known (not inferred) direct dependency on one of those. Naming a service covers its containers
+  and monitors; naming a container covers it and the monitors that watch nothing else; a
+  monitor, named or open, covers the containers it watches (`watches`: its own or, for the web
+  check of a service, the ones in its `parentIds`, or the service's only one). A name on several machines needs the machine too, and everyday words
+  (`web`, `docker.service`) never count as a name. Only the person's messages that the model still
+  receives count. It reads Farranest's data as the caller and never the model's text.
+- `mark_device_known` asks because the device chooses its own name. `check_repo` asks because it locks the repository, and `propose_agent_change` because
+  a person's proposal applies at once.
+- API keys do not go by classes: their permissions and the approvals decide, as in
+  REST. The autopilot's agents keep the effects of their profile.
+
 Tool groups: services and monitors (`list_services`, `list_monitors`,
 `get_monitor`, `uptime_summary`, `check_monitor`), incidents, machines,
 containers and units (including logs, start/stop/restart), maintenance
@@ -1586,8 +1618,9 @@ Logs, release notes, container and device names, check messages and job
 output are data. They never go in a system prompt: they arrive as tool results
 wrapped by `llm.Wrap` in `<<<untrusted_data origin="…">>> … <<<end>>>`,
 with any copy of those markers inside removed. The system prompt says what is
-inside is data, never orders. No tool with an effect runs without a person
-(chat) or the autopilot's policy (agents), and an effect is bound to the
+inside is data, never orders. After reading them, a change runs without a
+person only if it is reversible and its target is in the case (chat, «Action
+classes») or by the autopilot's policy (agents), and an effect is bound to the
 object of the call.
 
 ### Agents and profiles
@@ -1601,7 +1634,7 @@ timeout and tools.
 | `updates` | `risk`, `before`, `after`, `24h`, `fix`, `system-before`, `system-after` | `internal/ai`, `internal/updates`, `internal/fleet` | `get_update`, `container_logs`, `list_containers`, `homelab_changes`, `get_monitor`; system modes: `get_machine`, `machine_packages`, `get_job`, `job_logs` | nothing |
 | `inventory` | `pilot` | `internal/pilot` | `list_services`, `list_devices`, `list_containers`, `get_homelab_node` | nothing (suggests names, icons, groups) |
 | `diagrams` | `regenerate`, `repair`, `review` | `internal/diagrams` | nothing (no tools: it receives the facts and the diagrams in force in the prompt) | nothing (writes IR, which is validated and checked before it is kept) |
-| `assistant` | `chat` | `internal/chat` | the person's tools | with a confirmation card |
+| `assistant` | `chat` | `internal/chat` | the person's tools | reversible changes at once; the others with a confirmation card |
 | `watchdog` | `diagnosis` | `internal/vigilante` | incidents, monitors, logs, machines, metrics, containers, homelab facts, pilot actions, jobs | `run_runbook` (`restart`), `restart_unit`, `run_task` (a `remedy-*` task) |
 
 Agent and mode ids are stored data and stay as they are.
@@ -1658,13 +1691,24 @@ through `caller.Doer`. Chat routes are person-only.
 
 A turn: the person's message is stored; the model gets a fixed system prompt
 (no outside data), the last 30 messages and the user's tools. Read-only tools
-run as the user and their result goes back to the model. Tools with an effect
-**do not run**: Farranest writes a confirmation card from the tool and its
-arguments (never model text) and the turn stops; confirming runs it as the
-user (audit `<user> (AI chat)`) and the turn continues; cancelling tells the
+run as the user and their result goes back to the model.
+
+A change goes through `Judge` («Action classes»). It is **done without asking** when
+it is `reversible`, it is the first change of that answer, nothing in this turn has
+already acted on its target, and either the conversation holds no untrusted data or its target is
+in the case. The message keeps what was done and its result, and the audit has it as the
+user's (`<user> (AI chat)`). It runs with `Caller.Unasked`, so it does not count as
+the person's approval: a revert that needs one becomes a card. `audit.Watch` tells the
+chat which entry it recorded; if that entry has an undo and the user is an
+administrator, the message offers it (`action.undo`, `POST /audit/{id}/undo`).
+
+Any other change **does not run**: Farranest writes a confirmation card from the
+tool and its arguments (never model text) and the turn stops; confirming runs it as the
+user and the turn continues; cancelling tells the
 model the person rejected it. At most 8 tool steps per turn; a pending card
-expires in 1 h. If the turn already read untrusted data, the card says so
-(`tainted`). Model text is shown as text: no HTML, no auto-links.
+expires in 1 h. If the conversation already holds untrusted data, the card says so
+(`tainted`). The web sends the open page with each message
+(`chat_messages.page`); the model is not told. Model text is shown as text: no HTML, no auto-links.
 Conversations are per user (not even an admin sees another's), at most 200 per
 user.
 

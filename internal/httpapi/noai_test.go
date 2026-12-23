@@ -34,6 +34,9 @@ func (n noAI) RoundTrip(r *http.Request) (*http.Response, error) {
 type noTools struct{}
 
 func (noTools) Defs(caller.Caller) []mcp.Def { return nil }
+func (noTools) Judge(context.Context, caller.Caller, string, map[string]any, mcp.Case) mcp.Verdict {
+	return mcp.Verdict{Class: mcp.Ask}
+}
 func (noTools) Invoke(context.Context, caller.Caller, string, map[string]any) (mcp.Result, error) {
 	return mcp.Result{}, errors.New("no tools")
 }

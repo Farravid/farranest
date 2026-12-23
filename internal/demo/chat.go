@@ -156,6 +156,23 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 		return true
 	}
 	switch {
+	case hasAny(q, "maintenance", "mantenimiento", "silenc", "mute"): // spanish:ok keywords of a Spanish question
+		if r := findResult(rs, "open_maintenance"); r != nil || last {
+			return maintenanceAnswer(tr, r), nil
+		}
+		if r := findResult(rs, "list_services"); r != nil {
+			id, name := matchMonitor(q, r.data)
+			if id == 0 {
+				return tr("Which service do you want to silence? Tell me its name as it appears in Overview."), nil
+			}
+			if !need("open_maintenance") {
+				return tr("Your user doesn't let me open maintenance windows. Ask whoever runs Farranest."), nil
+			}
+			return tr(fmt.Sprintf("Silencing the alerts of %s for an hour…", name)),
+				[]llm.ToolCall{newCall("open_maintenance", map[string]any{"monitorIds": []int64{id}, "minutes": 60})}
+		}
+		return tr("Looking for that service…"), []llm.ToolCall{newCall("list_services", map[string]any{})}
+
 	case hasAny(q, "reinici", "restart", "rearranca"):
 		if r := findResult(rs, "restart_container"); r != nil || last {
 			return restartAnswer(tr, r), nil
@@ -168,7 +185,7 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 			if !need("restart_container") {
 				return tr("Your user doesn't let me restart containers. Ask whoever runs Farranest."), nil
 			}
-			return tr(fmt.Sprintf("I found %s. I propose restarting it; Farranest first opens a short maintenance window and then checks that it comes back healthy. Confirm it on the card.", name)),
+			return tr(fmt.Sprintf("Restarting %s. Farranest first opens a short maintenance window and then checks that it comes back healthy.", name)),
 				[]llm.ToolCall{newCall("restart_container", map[string]any{"container": id})}
 		}
 		return tr("Looking for that container…"), []llm.ToolCall{newCall("list_containers", map[string]any{})}
@@ -236,7 +253,8 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 		"- look at your machines (CPU, memory, temperature, GPU);",
 		"- read a container's logs;",
 		"- explain the risk of an update;",
-		"- propose restarting a container (always with your confirmation).",
+		"- restart a container or silence its alerts while you work on it;",
+		"- propose anything bigger, which waits for your confirmation.",
 		"Try \"How is everything?\" or \"Restart immich-server\"."), nil
 }
 
@@ -286,6 +304,31 @@ func matchContainer(q string, data any) (string, string) {
 		return jstr(best, "id"), jstr(best, "name")
 	}
 	return "", ""
+}
+
+// matchMonitor finds the monitor of the service named in the question (longest
+// name first). The list of services fits whole in a tool result; that of monitors doesn't.
+func matchMonitor(q string, data any) (id int64, name string) {
+	for _, m := range jitems(data) {
+		if n := jstr(m, "name"); n != "" && len(n) > len(name) && strings.Contains(q, normQ(n)) {
+			if f, ok := jnum(m, "monitorId"); ok {
+				id, name = int64(f), n
+			}
+		}
+	}
+	return id, name
+}
+
+func maintenanceAnswer(tr teller, r *chatResult) string {
+	switch {
+	case r == nil:
+		return tr("I didn't get to silence anything.")
+	case strings.Contains(r.text, "rejected") || strings.Contains(r.text, "did not confirm"):
+		return tr("All right, its alerts stay on.")
+	case strings.HasPrefix(r.text, "Error"):
+		return tr(fmt.Sprintf("It could not be silenced: %s", r.text))
+	}
+	return tr("Done: it won't alert for an hour. Tell me when you finish and I'll close the window, or undo it here.")
 }
 
 func firstUnhealthy(data any) (string, string) {
@@ -349,7 +392,7 @@ func logsAnswer(tr teller, r *chatResult) string {
 	for _, b := range bad[max(len(bad)-3, 0):] {
 		out += "- " + b + "\n" // log lines are data: never translated
 	}
-	return out + tr("If you see something odd, I can propose restarting it.")
+	return out + tr("If you see something odd, I can restart it.")
 }
 
 var chatStateWords = map[string]string{"available": "available", "waiting_age": "waiting for the version to mature", "awaiting_approval": "awaiting your approval",
