@@ -229,7 +229,8 @@ func (p *Pilot) purgeArchived(ctx context.Context) {
 		if !p.archivedByPilot(ctx, target, time.UnixMilli(s.archivedAt)) || slices.ContainsFunc(mons, func(m monRow) bool {
 			// Active, or archived neither along with the service nor by Farranest.
 			// Seconds: a monitor's archive time is kept without the rest.
-			return m.ServiceID != nil && *m.ServiceID == s.id && (m.ArchivedAt == nil ||
+			// The card's own check may not belong to the service.
+			return m.ArchivedAt == nil && slices.Contains(s.taken, m.ID) || m.ServiceID != nil && *m.ServiceID == s.id && (m.ArchivedAt == nil ||
 				!(slices.Contains(s.taken, m.ID) && m.ArchivedAt.Unix() <= s.archivedAt/1000) &&
 					!p.lastArchivedByFarranest(ctx, fmt.Sprintf("monitor:%d", m.ID)))
 		}) {

@@ -147,6 +147,8 @@ func TestPurgeDeletesOnlyWhatThePilotArchived(t *testing.T) {
 	service(9, at, 91) // a person brought its check back and archived it again
 	w.pilotArchive(t, "service:9", at)
 	w.auditArchive(t, "ana", "monitor:91")
+	service(15, at, 151) // a person brought back the check its card shows, which is not the service's
+	w.pilotArchive(t, "service:15", at)
 	// Purged once, then brought back by undoing the deletion.
 	w.pilotArchive(t, "monitor:14", at)
 	if _, err := w.p.DB.Exec(`INSERT INTO pilot_actions(action,target,title,mode,state,created_at) VALUES(?,'monitor:14','Delete','auto','done',?)`,
@@ -170,7 +172,8 @@ func TestPurgeDeletesOnlyWhatThePilotArchived(t *testing.T) {
 		{"id":71,"name":"g","type":"http","serviceId":7,"archivedAt":"` + stamp + `"},
 		{"id":72,"name":"h","type":"http","serviceId":7},
 		{"id":81,"name":"i","type":"http","serviceId":8,"archivedAt":"` + meanwhile + `"},
-		{"id":91,"name":"j","type":"http","serviceId":9,"archivedAt":"` + later + `"}]`,
+		{"id":91,"name":"j","type":"http","serviceId":9,"archivedAt":"` + later + `"},
+		{"id":151,"name":"k","type":"http"}]`,
 		"GET /api/v1/containers": `[]`}
 	w.p.purgeArchived(context.Background())
 	for path, want := range map[string]bool{
@@ -178,6 +181,7 @@ func TestPurgeDeletesOnlyWhatThePilotArchived(t *testing.T) {
 		"monitors/10": true, "monitors/11": false, "monitors/12": false, "monitors/13": true, "monitors/61": false,
 		"services/7": false, "monitors/71": false, "monitors/72": false, "services/8": false, "monitors/81": false,
 		"services/9": false, "monitors/91": false, "monitors/14": false,
+		"services/15": false, "monitors/151": false,
 	} {
 		if got := w.doer.called("DELETE /api/v1/" + path); got != want {
 			t.Errorf("%s deleted=%v, want %v", path, got, want)
