@@ -17,6 +17,9 @@ var trustedReads = map[string]string{
 	"get_pilot":       "settings and counters",
 
 	"get_device_timeline": "times and IP addresses",
+	// Guidance: only a person writes a skill (internal/httpapi/h_knowledge.go).
+	"search_knowledge": "Farranest's docs and the person's skills",
+	"read_knowledge":   "Farranest's docs and the person's skills",
 }
 
 // A new read tool must decide whether it carries outside data.

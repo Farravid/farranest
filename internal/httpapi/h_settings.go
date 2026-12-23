@@ -898,6 +898,9 @@ func (s *Server) registerUndo() {
 		return nil
 	})
 	s.Audit.Handle("ignored.restore", s.restoreIgnored)
+	if s.Knowledge != nil {
+		s.registerSkillUndo()
+	}
 	s.Audit.Handle("maintenance.remove", func(ctx context.Context, data json.RawMessage) error {
 		var d struct {
 			ID int64 `json:"id"`

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -20,6 +22,7 @@ import (
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/knowledge"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/secrets"
@@ -71,6 +74,8 @@ func newServerWith(t *testing.T, extra func(ctx context.Context, s *Server)) *cl
 		Notify: disp, Out: out, Weather: &widgets.Weather{Settings: set, Out: out}, Machines: &widgets.Machines{},
 		Dist: fstest.MapFS{"index.html": {Data: []byte("<html>farranest</html>")}}, Version: "test", Log: log,
 	}
+	srv.Knowledge = &knowledge.Store{Docs: os.DirFS("../../website/src/content/docs"), Dir: filepath.Join(t.TempDir(), "skills"),
+		Off: func() []string { return set.Get().Skills.Off }}
 	if extra != nil {
 		extra(ctx, srv)
 	}

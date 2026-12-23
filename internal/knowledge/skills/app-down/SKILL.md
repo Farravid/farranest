@@ -1,0 +1,25 @@
+---
+name: app-down
+description: An app, container or systemd unit that is down, hung, or restarting over and over.
+---
+
+Find the lowest thing that is broken and act on that one. Restarting what depends on it fixes nothing.
+
+1. Read the failure: get_incident for the monitor, its error and earlier attempts; list_containers for the state of the app and of its neighbours (same compose project); container_logs or unit_logs for the last error before it stopped. Done when you can quote the line that explains the failure.
+2. Match the evidence:
+
+| Evidence | Cause | Fix |
+|---|---|---|
+| Its log names another container: "no such host", "connection refused" to a database or cache | That dependency is stopped | Start the dependency, then check the app |
+| Stopped, exit 0 or 137 or 143, no error of its own in the log | Something stopped or killed it | Start it. If 137 comes with an out-of-memory sign, read the skill memory-limits |
+| Running, but every request times out; workers, pool or queue exhausted in the log | Hung | Restart it |
+| It lost the network of the container it shares (network_mode) | The network container restarted | Restart the network container: its dependants go with it |
+| Restarting in a loop, log says a variable, file, permission or port is wrong | Configuration | A restart repeats the error. Name the setting, the file and the value it needs |
+| "no space left on device" | Full disk | Read the skill full-disk |
+| It broke right after a new version | Update | Read the skill failed-update |
+| Several apps of one machine at once | The machine or its network | get_machine; read the skill network-dns or proxmox |
+
+3. Act once, passing incidentId when there is an incident. Container: run_runbook with runbook "restart" and the container as target, or start_container if it is stopped. Unit: restart_unit. When the evidence says hung or stopped, ask for the restart: recommending it leaves the app down.
+4. Check: check_monitor on the app, not only on what you restarted. Done when it answers again. If it fails with the same error, go back to step 2 with the new log instead of restarting again.
+
+Farranest does not edit an app's compose file or its configuration. Those are changed on the app's machine, in the compose project's folder, and applied with `docker compose up -d`.

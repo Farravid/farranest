@@ -53,6 +53,39 @@ The assistant opens from its button in the top bar, or from the command palette 
 - Conversations are stored in your Farranest, and each person sees only their own.
 - Temperature is 0 for tool use and the agent loop, so decisions repeat.
 
+## Skills
+
+A skill is a short guide that the assistant and the watchdog read before they fix something: what to look at and in what order, what tells one cause from another, what fixes each one, and how to check that it worked. The assistant always has the name and description of every skill in front of it, and reads the whole text when the description matches the problem. The same goes for an agent of yours that connects by [MCP](../mcp/).
+
+Farranest includes skills for an app that is down, a false alarm, network and DNS, the reverse proxy, memory limits, a full disk, a failed update, an overdue backup and Proxmox.
+
+Add your own in *Settings → Skills*, for what only you know about your homelab. A skill is one text file, `SKILL.md`, with a header and a body:
+
+```markdown
+---
+name: photos-slow
+description: Photos are slow to load or thumbnails are missing.
+---
+
+1. Look at the memory and the disk of the machine it runs on.
+2. If the log says that the database does not answer, the cause is the database: look at that one.
+3. Restart nothing during the backup, from 03:00 to 04:00.
+```
+
+- **Name**: lowercase letters, digits and single hyphens. It is also the name of its folder.
+- **Description**: says when to read it. This is what the assistant decides by, so name the problem and the app. Keep it to a sentence: the list of skills has a fixed size, and when there are many, descriptions are shortened.
+- **Body**: up to 16 KB with the header. A skill can name the tools the [MCP server](../mcp/) lists.
+
+The files are in the data directory, in `skills/<name>/SKILL.md`, and you can also create or edit them there: changes are used at once. If a file has a mistake, *Settings → Skills* shows it with what is wrong, it is not used, and everything else keeps working.
+
+You can turn off any skill. If you edit one that comes with Farranest, yours is used instead, also after an update. Delete yours to go back to the included one.
+
+A skill guides and never gives permission. What needs your confirmation still needs it, even if a skill says to do it without asking. Its text is followed as yours, unlike a log or a container name, so only a person signed in as an administrator can change skills from the web: not an API key, and not the assistant. With a hosted model, the text of a skill goes to it like the rest of the conversation, so don't write passwords in one.
+
+### Looking things up
+
+The assistant also searches this documentation, which comes inside Farranest and matches the version you run. Ask it "where do I set the quiet hours?" or "how do I recover an archived monitor?". Before it answers that something can't be done, it looks there, and if Farranest really can't do it, it says where it is done.
+
 ## Update assistant
 
 - **Ask the AI** on an update opens the chat with a question about its risk. The model reads the release notes.
@@ -69,7 +102,7 @@ Besides the assistant, four agents call the model at fixed moments. Each has edi
 | **Watchdog** | When an alert opens | Read the incident, logs and metrics, and propose one reversible action (a restart or a remedy task). Whether that runs alone is the autopilot's policy, which starts at *ask*. |
 | **Diagrams agent** | When the homelab's facts have changed: once a day (06:00) or as soon as they are stable. Also once a week, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
 
-The agents read with their own narrow permissions and never delete anything. A remedy task is a task of the incident's machine whose name starts with `remedy-`, with a manual trigger, enabled and applied. Its script runs as root, and if the watchdog's autopilot policy is *automatic* it runs without asking: give that name only to narrow fixes that are safe to repeat. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
+The watchdog reads the [skills](#skills) and the documentation too. The agents read with their own narrow permissions and never delete anything. A remedy task is a task of the incident's machine whose name starts with `remedy-`, with a manual trigger, enabled and applied. Its script runs as root, and if the watchdog's autopilot policy is *automatic* it runs without asking: give that name only to narrow fixes that are safe to repeat. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
 
 ### When an agent works and how much it reasons
 

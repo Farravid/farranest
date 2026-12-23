@@ -1166,6 +1166,20 @@ export interface AiTestResult {
 export type AiProvider = 'openai' | 'anthropic' | 'claude-code'
 
 /** A connection of Settings › AI. Its key never comes back: only hasKey. */
+/** A guide the assistants read (Settings › Skills). */
+export interface Skill {
+  name: string
+  description: string
+  origin: 'builtin' | 'own'
+  /** The whole SKILL.md, header included. */
+  text: string
+  enabled: boolean
+  /** Yours, used instead of the included one of the same name. */
+  replaces: boolean
+  /** Why it isn't used; empty when it is right. */
+  error: string
+}
+
 export interface AiConnection {
   id: string
   name: string

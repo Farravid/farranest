@@ -165,6 +165,7 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
       ['/settings/proxmox', Server, t('settings.proxmox'), 'proxmox pve vm lxc qemu token hipervisor hypervisor'],
       ['/settings/status-page', Globe, t('settings.statusPage'), 'estado publica pública public status page familia family'],
       ['/settings/update-policy', Settings, t('settings.updates'), 'git forgejo ventana window'],
+      ['/settings/skills', Settings, t('settings.skills'), 'skill habilidad guide guía asistente assistant ia ai'],
       ['/settings/import', Settings, t('settings.import'), 'uptime kuma importar import migrar migrate'],
       ['/settings/users', Settings, t('settings.access'), 'oidc usuarios users proxy'],
       ['/settings/outbound', Globe, t('settings.outbound'), 'airgap aislado'],

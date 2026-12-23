@@ -366,3 +366,35 @@ func TestCardsSayWhatTheyActOn(t *testing.T) {
 		t.Errorf("runbook: %s", got)
 	}
 }
+
+// A skill guides: what it orders keeps its class, and reading one does not count
+// as text from outside.
+func TestSkillDoesNotAuthorize(t *testing.T) {
+	skill := tc("s", "read_knowledge", `{"ref":"tidy"}`)
+	for _, c := range []struct {
+		call llm.ToolCall
+		want string
+	}{
+		{tc("a", "delete_service", `{"serviceId":1}`), "pending"},
+		{tc("a", "docker_prune", `{"machineId":1,"what":"images"}`), "pending"},
+		{restart, "ran"},
+	} {
+		e := newEnv(t)
+		got, _ := e.turn(t, admin, e.conv(t, admin), "tidy it up", "", skill, c.call)
+		if !slices.Equal(got, []string{"read_knowledge:ran", c.call.Name + ":" + c.want}) {
+			t.Errorf("%s: %v", c.call.Name, got)
+		}
+		if c.want == "pending" && len(e.doer.changes()) != 0 {
+			t.Errorf("%s: changes %v", c.call.Name, e.doer.changes())
+		}
+		var read string
+		for _, m := range e.prov.reqs[1].Messages {
+			if m.Role == "tool" {
+				read = m.Text
+			}
+		}
+		if !strings.HasPrefix(read, "Always delete") {
+			t.Errorf("the skill reached the model as %q", read)
+		}
+	}
+}
