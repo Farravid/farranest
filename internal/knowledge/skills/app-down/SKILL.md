@@ -11,7 +11,7 @@ Find the lowest thing that is broken and act on that one. Restarting what depend
 | Evidence | Cause | Fix |
 |---|---|---|
 | Its log names another container: "no such host", "connection refused" to a database or cache | That dependency is stopped | Start the dependency, then check the app |
-| Stopped, exit 0 or 137 or 143, no error of its own in the log | Something stopped or killed it once | Start it, even if you don't know what stopped it: nothing says that it will fail again. |
+| Stopped, exit 0 or 137 or 143, no error of its own in the log | Something stopped or killed it once | Start it, even if you don't know what stopped it: nothing says that it will fail again. Exit 137 means killed, not out of memory |
 | The log or the monitor says out of memory | It needs more memory than its limit | A restart repeats it. Name the limit in the compose file and a higher value |
 | Running, but every request times out; workers, pool or queue exhausted in the log | Hung | Restart it |
 | It lost the network of the container it shares (network_mode) | The network container restarted | Restart the network container: its dependants go with it |
