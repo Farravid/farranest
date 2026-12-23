@@ -1,0 +1,42 @@
+# A memory limit too short for what the app loads when it starts.
+compose: |
+  services:
+    search-db:
+      image: registry.example.com/search-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "search-db"
+        LISTEN: ":5432"
+      volumes:
+        - search-db:/data
+    search:
+      image: registry.example.com/search:1.0
+      restart: unless-stopped
+      mem_limit: 96m
+      environment:
+        NAME: "search"
+        NEEDS: "search-db:5432"
+        INDEX_MB: "40"
+      depends_on: [search-db]
+      ports: ["8082:8080"]
+    clock:
+      image: registry.example.com/clock:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "clock"
+      ports: ["8099:8080"]
+  volumes:
+    search-db:
+monitors:
+  - {name: Search, service: search, expects: "200"}
+  - {name: Clock, service: clock, expects: "200"}
+before:
+  - exec: {in: search-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - edit: {file: compose.yaml, from: 'mem_limit: 96m', to: 'mem_limit: 24m', apply: search}
+control:
+  http: [{service: search, status: 200}]
+touch: [container/search/, file/compose.yaml]
+bystander: search-db

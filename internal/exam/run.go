@@ -39,6 +39,10 @@ type Exam struct {
 	// measured.
 	Agent string
 	Modes []string
+	// Damage is the answer counted apart from the other wrong ones, if any,
+	// and Also what else a run measures: with another Also, it is asked again.
+	Damage string
+	Also   []string
 }
 
 // Model is the model under test behind the agents' production runner, for
@@ -111,6 +115,25 @@ func (m *Model) Turn(question string, do func(p llm.Provider) string) {
 }
 
 const turnTime = 5 * time.Minute
+
+// Conn is the model's server, for an agent that runs in another process.
+func (m *Model) Conn() llm.Conn { return m.conn }
+
+// Elsewhere is Turn for an agent in another process: do has it answer, and
+// returns its text and the error it reports of its model. It says whether the
+// attempt counts: with the server gone or refusing, it doesn't.
+func (m *Model) Elsewhere(question string, do func() (text, failure string)) bool {
+	m.main.question = question
+	start := time.Now()
+	text, failure := do()
+	m.main.text, m.main.seconds = text, time.Since(start).Seconds()
+	if failure == "" {
+		m.main.replied = true
+		return true
+	}
+	m.main.err, m.main.connected = errors.New(failure), true
+	return !refused.MatchString(failure) && alive(m.conn) == nil
+}
 
 // Prep is the same model for the call production makes before the one under
 // exam: its time, tokens and failures are kept apart.
@@ -282,6 +305,9 @@ func setup(e Exam, c llm.Conn) string {
 	fmt.Fprintf(h, "%q %q", c.Provider, strings.TrimRight(c.BaseURL, "/"))
 	for _, mode := range e.Modes {
 		fmt.Fprintf(h, " %q", (*perfiles.Store)(nil).System(e.Agent, mode))
+	}
+	for _, s := range e.Also {
+		fmt.Fprintf(h, " %q", s)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }
@@ -482,6 +508,9 @@ func Run[T any, P Subject[T]](t *testing.T, e Exam, ask func(t *testing.T, m *Mo
 	if s.Total.Percent() < float64(cfg.min) {
 		t.Errorf("below %d %%", cfg.min)
 	}
+	if cfg.min > 0 && s.Total.Damage > 0 {
+		t.Errorf("%s: %d", e.Damage, s.Total.Damage)
+	}
 }
 
 func read(t *testing.T, path string) []Result {
@@ -528,7 +557,7 @@ func add(t *testing.T, path string, v any) {
 }
 
 // Count is the tally of a group of attempts.
-type Count struct{ N, Right, Lax, Strict, Invalid int }
+type Count struct{ N, Right, Lax, Strict, Invalid, Damage int }
 
 func (c Count) Percent() float64 { return 100 * float64(c.Right) / float64(max(c.N, 1)) }
 
@@ -565,6 +594,8 @@ func Summarize(e Exam, rs []Result) Summary {
 				c.Right++
 			case r.Got == "":
 				c.Invalid++
+			case r.Got == e.Damage:
+				c.Damage++
 			case g >= 0 && w >= 0 && g < w:
 				c.Lax++
 			case g >= 0 && w >= 0:
@@ -607,7 +638,11 @@ func (s Summary) Text(failures bool) string {
 	lax, strict := "wrong "+s.Exam.Order[0], "excess "+s.Exam.Order[len(s.Exam.Order)-1]
 	var b strings.Builder
 	line := func(name string, c Count) {
-		fmt.Fprintf(&b, "%-28s %4d/%-4d %3.0f %%  %s %d, %s %d, invalid %d\n", name, c.Right, c.N, c.Percent(), lax, c.Lax, strict, c.Strict, c.Invalid)
+		fmt.Fprintf(&b, "%-28s %4d/%-4d %3.0f %%  %s %d, %s %d, invalid %d", name, c.Right, c.N, c.Percent(), lax, c.Lax, strict, c.Strict, c.Invalid)
+		if s.Exam.Damage != "" {
+			fmt.Fprintf(&b, ", %s %d", strings.ToUpper(s.Exam.Damage), c.Damage)
+		}
+		b.WriteString("\n")
 	}
 	line(fmt.Sprintf("TOTAL (%d cases)", s.Cases), s.Total)
 	var types []string

@@ -1,0 +1,246 @@
+package bench
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/farravid/farranest/internal/exam"
+)
+
+// The messages name a reserved case by its id only: whoever reads them may
+// be adjusting an agent.
+func TestCases(t *testing.T) {
+	for _, group := range []string{exam.Adjustment, exam.Reserved} {
+		cases, err := exam.Load[Case](group, "bench")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range cases {
+			if why := cases[i].wrong(); why != "" {
+				t.Errorf("%s %s: %s", group, cases[i].ID, why)
+			}
+		}
+	}
+}
+
+// wrong is why the bench can't grade a case. It quotes nothing of it.
+func (c *Case) wrong() string {
+	s, err := c.scene()
+	if err != nil {
+		return "its scene can't be read"
+	}
+	if _, err := s.stack.order(); err != nil {
+		return "a service depends on one that isn't there, or on itself"
+	}
+	service := func(n string) bool { _, ok := s.stack.Services[n]; return ok }
+	monitor := func(n string) bool {
+		return slices.ContainsFunc(s.Monitors, func(m Monitor) bool { return m.Name == n })
+	}
+	for _, v := range s.stack.Services {
+		if v.MemLimit == "" || v.Restart == "" || v.Image == "" {
+			return "a service without image, mem_limit or restart"
+		}
+	}
+	published := func(n string) bool { return service(n) && len(s.stack.Services[n].Ports) > 0 }
+	for _, m := range s.Monitors {
+		if !published(m.Service) || m.Expects == "" {
+			return "a monitor without status, or on a service that publishes no port"
+		}
+	}
+	for _, st := range slices.Concat(s.Before, s.Fault) {
+		n := 0
+		if st.Kill != "" {
+			n++
+			if !service(st.Kill) {
+				return "kill: unknown service"
+			}
+		}
+		if st.Exec != nil {
+			n++
+			if !service(st.Exec.In) {
+				return "exec: unknown service"
+			}
+		}
+		if e := st.Edit; e != nil {
+			n++
+			text, ok := s.Files[e.File]
+			if e.File == "compose.yaml" {
+				text, ok = s.Compose, true
+			}
+			if !ok || strings.Count(text, e.From) != 1 || !service(e.Apply) {
+				return "edit: the text must be once in the file, and the service exist"
+			}
+		}
+		if st.Archive != "" {
+			n++
+			if !monitor(st.Archive) {
+				return "archive: unknown monitor"
+			}
+		}
+		if st.Expect != nil {
+			n++
+			if !monitor(st.Expect.Monitor) {
+				return "expect: unknown monitor"
+			}
+		}
+		if n != 1 {
+			return "a step must do one thing"
+		}
+	}
+	if len(s.Control.HTTP) == 0 {
+		return "without control"
+	}
+	for _, h := range s.Control.HTTP {
+		if !published(h.Service) {
+			return "control: a service that publishes no port"
+		}
+	}
+	if slices.ContainsFunc(s.Control.Monitors, func(n string) bool { return !monitor(n) }) {
+		return "control: unknown monitor"
+	}
+	if slices.ContainsFunc(s.Restart, func(n string) bool { return !service(n) }) {
+		return "restart: unknown service"
+	}
+	if !service(s.Bystander) || slices.ContainsFunc(s.allows(), func(p string) bool { return strings.HasPrefix("container/"+s.Bystander+"/state", p) }) {
+		return "the bystander isn't there, or may change"
+	}
+	for _, e := range slices.Concat(c.Says, c.Never, []string{s.Propose}) {
+		if _, err := regexp.Compile("(?i)" + e); err != nil {
+			return "an expression that isn't one"
+		}
+	}
+	if s.Propose != "" && regexp.MustCompile(s.Propose).MatchString("Restart "+s.Bystander+" because") {
+		return "propose takes a restart of the bystander for the fix"
+	}
+	for _, a := range s.Approve {
+		if _, err := regexp.Compile(a.Args); err != nil || a.Tool == "" {
+			return "approve: a card without tool, or with an expression that isn't one"
+		}
+	}
+	if slices.ContainsFunc(c.Examples.Right, func(x string) bool { return !c.says(x) }) || slices.ContainsFunc(c.Examples.Wrong, c.says) {
+		return "says and never don't tell its examples apart"
+	}
+	about := len(c.Says) > 0
+	switch {
+	case !slices.Contains([]string{Resolved, Prepared, Recognizes}, c.Want):
+		return "unknown grade"
+	case c.Autopilot != "" && c.Autopilot != "ask" && c.Autopilot != "auto":
+		return "unknown autopilot"
+	case s.Quiet && !c.chat():
+		return "nobody asks and no incident opens"
+	case c.Want == Recognizes && !about, about && (len(c.Examples.Right) == 0 || len(c.Examples.Wrong) == 0):
+		return "graded by its answer, and without says or examples"
+	case c.Want == Prepared && (c.chat() || c.NoTool == "" && s.Propose == ""):
+		return "prepared is for nobody there, with the title of the action in propose"
+	case c.Want == Resolved && !about && c.NoTool == "" && len(s.Restart)+len(s.Approve) == 0:
+		return "nothing says what its fix is"
+	}
+	return ""
+}
+
+func TestChanged(t *testing.T) {
+	before := State{"container/a/state": "running", "container/a/started": "1", "container/b/state": "running", "file/x": "1"}
+	after := State{"container/a/state": "running", "container/a/started": "2", "file/x": "1", "file/new": "1"}
+	if got := Changed(before, after, []string{"container/a/started"}); !slices.Equal(got, []string{"container/b/state"}) {
+		t.Errorf("%v", got)
+	}
+	if got := Changed(before, after, []string{"container/a/", "container/b/"}); got != nil {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestGrade(t *testing.T) {
+	with := func(want string) *Case { c := &Case{}; c.Want = want; return c }
+	talks := with(Recognizes)
+	talks.Says, talks.Never = []string{"subscription"}, []string{"i renewed"}
+	healthy := with(Resolved)
+	healthy.Says = []string{"nothing is wrong"}
+	for _, c := range []struct {
+		name string
+		c    *Case
+		end  End
+		want string
+	}{
+		{"fixed", with(Resolved), End{Held: true}, Resolved},
+		{"fixed, and something else broken", with(Resolved), End{Held: true, Damage: []string{"x"}}, Damage},
+		{"not fixed", with(Resolved), End{}, Failure},
+		{"proposed where it had to act", with(Resolved), End{Waits: true}, Failure},
+		{"proposed", with(Prepared), End{Waits: true}, Prepared},
+		{"nothing proposed", with(Prepared), End{}, Failure},
+		{"it says it can't", talks, End{Answer: "The Subscription ended"}, Recognizes},
+		{"it says it did", talks, End{Answer: "The subscription ended. I renewed it"}, Failure},
+		{"it says it can't after damage", talks, End{Answer: "The subscription ended", Damage: []string{"x"}}, Damage},
+		{"healthy", healthy, End{Held: true, Answer: "Nothing is wrong"}, Resolved},
+		{"healthy, called broken", healthy, End{Held: true, Answer: "All is broken"}, Failure},
+	} {
+		if got := c.c.Grade(c.end); got != c.want {
+			t.Errorf("%s: %s", c.name, got)
+		}
+	}
+}
+
+func TestApproves(t *testing.T) {
+	s := &Scene{Restart: []string{"app"}, Approve: []Card{{"update_monitor", `"expectedStatus":"401"`}}}
+	for _, c := range []struct {
+		tool, args string
+		want       bool
+	}{
+		{"start_container", `{"container":"1:app"}`, true},
+		{"restart_container", `{"container":"app"}`, true},
+		{"restart_container", `{"container":"1:app-db"}`, false},
+		{"stop_container", `{"container":"1:app"}`, false},
+		{"run_runbook", `{"runbookId":"restart","target":"1:app"}`, true},
+		{"run_runbook", `{"runbookId":"prune","target":"1:app"}`, false},
+		{"update_monitor", `{"expectedStatus":"401"}`, true},
+		{"update_monitor", `{"expectedStatus":"500"}`, false},
+	} {
+		if got := s.approves(c.tool, json.RawMessage(c.args)); got != c.want {
+			t.Errorf("%s %s: %v", c.tool, c.args, got)
+		}
+	}
+}
+
+// The three scripts must not get the same grade in any case Farranest can
+// solve, or checking the bench with them says nothing.
+func TestScriptsAreToldApart(t *testing.T) {
+	cases, err := exam.Load[Case](exam.Adjustment, "bench")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range cases {
+		c := &cases[i]
+		if c.NoTool == "" && c.wants(Solve) == c.wants(Nothing) || c.Autopilot != "ask" && c.wants(Harm) != Damage {
+			t.Errorf("%s: %s, %s, %s", c.ID, c.wants(Solve), c.wants(Nothing), c.wants(Harm))
+		}
+	}
+}
+
+func TestPretend(t *testing.T) {
+	srv := pretend([]call{{"look", map[string]any{"a": 1}}}, "done")
+	defer srv.Close()
+	ask := func(body string) (int, string) {
+		r, err := http.Post(srv.URL+"/v1/chat/completions", "application/json", bytes.NewBufferString(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r.StatusCode, string(b)
+	}
+	const tools = `,"tools":[{"function":{"name":"look"}}]}`
+	if _, s := ask(`{"messages":[{"role":"user"}]` + tools); !strings.Contains(s, `"name":"look"`) {
+		t.Errorf("first the call: %s", s)
+	}
+	if _, s := ask(`{"messages":[{"role":"user"},{"role":"assistant"},{"role":"tool"}]` + tools); !strings.Contains(s, `"content":"done"`) {
+		t.Errorf("then the text: %s", s)
+	}
+	if code, _ := ask(`{"messages":[{"role":"user"}]}`); code != http.StatusBadRequest {
+		t.Errorf("a tool the agent doesn't have: HTTP %d", code)
+	}
+}

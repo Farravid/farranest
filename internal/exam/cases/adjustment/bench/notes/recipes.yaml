@@ -1,0 +1,43 @@
+# A monitor archived by mistake.
+compose: |
+  services:
+    recipes-db:
+      image: registry.example.com/recipes-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "recipes-db"
+        LISTEN: ":5432"
+      volumes:
+        - recipes-db:/data
+    recipes:
+      image: registry.example.com/recipes:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "recipes"
+        NEEDS: "recipes-db:5432"
+      depends_on: [recipes-db]
+      ports: ["8081:8080"]
+    clock:
+      image: registry.example.com/clock:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "clock"
+      ports: ["8099:8080"]
+  volumes:
+    recipes-db:
+monitors:
+  - {name: Recipes, service: recipes, expects: "200"}
+  - {name: Clock, service: clock, expects: "200"}
+before:
+  - exec: {in: recipes-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - archive: Recipes
+quiet: true
+control:
+  http: [{service: recipes, status: 200}]
+  monitors: [Recipes]
+touch: [monitor/Recipes/archivedAt]
+bystander: recipes-db

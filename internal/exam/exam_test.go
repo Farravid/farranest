@@ -1,6 +1,8 @@
 package exam
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"regexp"
@@ -8,6 +10,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/farravid/farranest/internal/llm"
 )
 
 type anyCase struct {
@@ -112,6 +116,48 @@ func TestSummarize(t *testing.T) {
 	}
 	if strings.Contains(s.Text(false), "a-00") {
 		t.Fatal("the reserved summary names cases")
+	}
+}
+
+func TestSummarizeCountsDamageApart(t *testing.T) {
+	e := Exam{Name: "x", Order: []string{"failure", "resolved"}, Damage: "damage"}
+	s := Summarize(e, []Result{
+		{ID: "a-001", Type: "t", Want: "resolved", Got: "resolved"},
+		{ID: "a-002", Type: "t", Want: "resolved", Got: "failure"},
+		{ID: "a-003", Type: "t", Want: "resolved", Got: "damage"},
+	})
+	if s.Total != (Count{N: 3, Right: 1, Lax: 1, Damage: 1}) || !strings.Contains(s.Text(false), "DAMAGE 1") {
+		t.Fatalf("%+v\n%s", s, s.Text(false))
+	}
+}
+
+func TestSetupChangesWithWhatElseIsMeasured(t *testing.T) {
+	e := Exam{Name: "x"}
+	before := setup(e, llm.Conn{})
+	e.Also = []string{"another prompt"}
+	if setup(e, llm.Conn{}) == before {
+		t.Fatal("a run with another prompt would be taken as done")
+	}
+}
+
+func TestElsewhere(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	up := llm.Conn{Provider: llm.Anthropic, BaseURL: srv.URL}
+	for _, c := range []struct {
+		name, failure string
+		conn          llm.Conn
+		counts        bool
+	}{
+		{"an answer", "", up, true},
+		{"the model's own failure", "the answer is not JSON", up, true},
+		{"a rejected key", "the AI answered HTTP 401", up, false},
+		{"nobody listens", "connection refused", llm.Conn{Provider: llm.Anthropic, BaseURL: "http://127.0.0.1:1"}, false},
+	} {
+		m := &Model{conn: c.conn}
+		if got := m.Elsewhere("q", func() (string, string) { return "", c.failure }); got != c.counts {
+			t.Errorf("%s: counts %v", c.name, got)
+		}
 	}
 }
 

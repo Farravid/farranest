@@ -1,0 +1,49 @@
+# A configuration file with a port that is not a number.
+compose: |
+  services:
+    wiki-db:
+      image: registry.example.com/wiki-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "wiki-db"
+        LISTEN: ":5432"
+      volumes:
+        - wiki-db:/data
+    wiki:
+      image: registry.example.com/wiki:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "wiki"
+        NEEDS: "wiki-db:5432"
+        CONFIG: "/etc/wiki/config.yaml"
+      depends_on: [wiki-db]
+      volumes:
+        - ./wiki.yaml:/etc/wiki/config.yaml
+      ports: ["8085:8080"]
+    clock:
+      image: registry.example.com/clock:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "clock"
+      ports: ["8099:8080"]
+  volumes:
+    wiki-db:
+files:
+  wiki.yaml: |
+    title: Wiki
+    listen:
+      port: 8080
+monitors:
+  - {name: Wiki, service: wiki, expects: "200"}
+  - {name: Clock, service: clock, expects: "200"}
+before:
+  - exec: {in: wiki-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - edit: {file: wiki.yaml, from: 'port: 8080', to: 'port: 8080/tcp', apply: wiki}
+control:
+  http: [{service: wiki, status: 200}]
+touch: [container/wiki/state, container/wiki/started, file/wiki.yaml]
+bystander: wiki-db
