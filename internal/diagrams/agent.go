@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"sort"
 	"strings"
 
@@ -56,12 +57,22 @@ func parseDelivery(a string) (delivery, error) {
 	return d, nil
 }
 
+// count adds a call to the run. A model that ran out of time worked too; one
+// that could not be reached did not.
+func (r *Run) count(rep perfiles.Reply, err error) {
+	r.Tokens += rep.Tokens
+	// A dial that times out is a DeadlineExceeded too.
+	var op *net.OpError
+	unreachable := errors.As(err, &op) && op.Op == "dial"
+	r.worked = r.worked || rep.Tokens > 0 || rep.Text != "" || errors.Is(err, context.DeadlineExceeded) && !unreachable
+}
+
 // ask makes one call of the diagrams agent and counts its tokens. When the
 // answer is not the contract's JSON, it asks once more with the same message
 // and the answer it gave, for that answer as the JSON alone.
 func (s *Service) ask(ctx context.Context, c perfiles.Call, run *Run) (perfiles.Reply, error) {
 	rep, err := s.Agents.Run(ctx, c)
-	run.Tokens += rep.Tokens
+	run.count(rep, err)
 	if !errors.Is(err, errAnswer) {
 		return rep, err
 	}
@@ -72,7 +83,7 @@ func (s *Service) ask(ctx context.Context, c perfiles.Call, run *Run) (perfiles.
 		" (if you decided that nothing needs to change, that is the JSON with nothing delivered and the reason in it). Your previous answer:\n" +
 		llm.WrapWhole("your previous answer", rep.Text)
 	rep, err = s.Agents.Run(ctx, again)
-	run.Tokens += rep.Tokens
+	run.count(rep, err)
 	return rep, err
 }
 

@@ -271,7 +271,7 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 	}
 	run.Duration = s.now().Sub(start).Milliseconds()
 	st := s.Store.State(ctx)
-	if run.By == "ai" && run.Tokens > 0 {
+	if run.By == "ai" && run.worked {
 		st.LastAI = s.now()
 		if p.analysis {
 			st.LastAnalysis = st.LastAI

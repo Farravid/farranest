@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"testing"
@@ -354,6 +355,9 @@ type fakeModel struct {
 	mu    sync.Mutex
 	calls []perfiles.Call
 	reply func(c perfiles.Call, n int) string
+	// local: like a model at home, it does not say how many tokens it used.
+	local bool
+	fail  error
 }
 
 func (m *fakeModel) Run(_ context.Context, c perfiles.Call) (perfiles.Reply, error) {
@@ -361,13 +365,19 @@ func (m *fakeModel) Run(_ context.Context, c perfiles.Call) (perfiles.Reply, err
 	m.calls = append(m.calls, c)
 	n := len(m.calls)
 	m.mu.Unlock()
-	text := m.reply(c, n)
+	if m.fail != nil {
+		return perfiles.Reply{Model: "test-model"}, m.fail
+	}
+	text, tokens := m.reply(c, n), 100
+	if m.local {
+		tokens = 0
+	}
 	if c.Outcome != nil {
 		if _, err := c.Outcome(text); err != nil {
-			return perfiles.Reply{Text: text, Model: "test-model", Tokens: 100}, err
+			return perfiles.Reply{Text: text, Model: "test-model", Tokens: tokens}, err
 		}
 	}
-	return perfiles.Reply{Text: text, Model: "test-model", Tokens: 100}, nil
+	return perfiles.Reply{Text: text, Model: "test-model", Tokens: tokens}, nil
 }
 
 func (m *fakeModel) Correct(context.Context, perfiles.Correction) {}
@@ -497,6 +507,54 @@ func TestAIPassKeepsWhatPasses(t *testing.T) {
 	s.Step(ctx)
 	if len(model.modes()) != before || len(r.calls()) != 2 {
 		t.Fatalf("an unchanged homelab called the model")
+	}
+}
+
+// A local model reports no tokens: its passes count towards the 6 hours all
+// the same, kept or not. One that could not be reached is tried again.
+func TestAutomaticAIPassesWaitWithoutTokenCounts(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		hide  string
+		fail  error
+		waits bool
+	}{
+		{name: "kept", waits: true},
+		{name: "refused", hide: "sonarr", waits: true},
+		{name: "out of time", fail: fmt.Errorf("asking: %w", context.DeadlineExceeded), waits: true},
+		{name: "refused connection", fail: errors.New("connection refused")},
+		{name: "machine off", fail: &net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := demoGraph(t)
+			model := &fakeModel{local: true, fail: c.fail, reply: deliver(t, c.hide, "")}
+			s, _ := newService(t, g, model)
+			ctx := context.Background()
+			start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+			now := start
+			s.Now = func() time.Time { return now }
+			s.Step(ctx)
+			before := len(model.modes())
+			if before == 0 {
+				t.Fatal("the first generation did not ask the model")
+			}
+			for i := range g.Nodes {
+				if g.Nodes[i].ID == "ctr:1:grafana" {
+					g.Nodes[i].Props["ports"] = []string{"3999/tcp"}
+				}
+			}
+			for ; now.Sub(start) < 6*time.Hour; now = now.Add(20 * time.Minute) {
+				s.Step(ctx)
+			}
+			if again := len(model.modes()) > before; again == c.waits {
+				t.Fatalf("asked again within 6 hours: %v", again)
+			}
+			before = len(model.modes())
+			s.Step(ctx)
+			if len(model.modes()) == before {
+				t.Fatal("6 hours later the change was not drawn")
+			}
+		})
 	}
 }
 

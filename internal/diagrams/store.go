@@ -38,6 +38,9 @@ type Run struct {
 	Error    string    `json:"error,omitempty"`
 	// Instructions a person gave, kept to offer them again.
 	Instructions string `json:"instructions,omitempty"`
+	// worked: the model did work in this run, whether or not its result was
+	// kept. A local model reports no tokens, so Tokens cannot tell.
+	worked bool
 }
 
 // State is kept in kv (map.state): the facts the diagrams in force were
