@@ -47,6 +47,9 @@ type tool struct {
 	// Asks makes a reversible call wait for a person, by what Farranest knows of
 	// its target.
 	Asks func(w *world, a args) bool
+	// Refuses says why a call is not done at all, not even with a person's yes; ""
+	// when it can be.
+	Refuses func(w *world, a args) string
 	// Says is what the card adds to the arguments (Verdict.Says).
 	Says        func(w *world, a args) string
 	Destructive bool

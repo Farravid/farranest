@@ -595,7 +595,8 @@ without an account, so its port is treated as reachable by anyone
 - **Skills are guidance, not data**: a skill's text reaches the model unmarked, like the person's
   words, and so do Farranest's docs. Whoever can write one steers the assistants, so only an
   administrator's session (or whoever can write in the data directory) does: no tool, no API key
-  and no agent. Farranest does not follow links out of the skills folder. A skill never authorizes:
+  and no agent. `undo_change` refuses a skill's entries, because undoing one writes or deletes the
+  file. Farranest does not follow links in the skills folder. A skill never authorizes:
   the class of each tool decides, so one that orders a deletion still gets a card. What is left is
   that a skill copied from the internet without reading it can mislead the assistant's reversible
   changes on what the person asks about.

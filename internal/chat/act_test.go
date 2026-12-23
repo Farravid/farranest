@@ -398,3 +398,15 @@ func TestSkillDoesNotAuthorize(t *testing.T) {
 		}
 	}
 }
+
+// Neither at once nor with a card, which a person could confirm without knowing
+// that it writes what the assistants follow.
+func TestAssistantDoesNotUndoASkill(t *testing.T) {
+	for _, before := range [][]llm.ToolCall{nil, {readLogs}} {
+		e := newEnv(t)
+		got, rec := e.turn(t, admin, e.conv(t, admin), "undo change 3", "", append(before, tc("u", "undo_change", `{"auditId":3}`))...)
+		if got[len(got)-1] != "undo_change:failed" || len(e.doer.changes()) != 0 || len(rec.find("confirm")) != 0 {
+			t.Errorf("%v, changes %v", got, e.doer.changes())
+		}
+	}
+}

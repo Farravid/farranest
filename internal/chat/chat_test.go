@@ -53,6 +53,8 @@ func (f *fakeDoer) Do(ctx context.Context, c caller.Caller, method, path string,
 		return 200, json.RawMessage(`[{"id":1,"action":"monitor.archive","target":"monitor:20"}]`), nil
 	case strings.HasPrefix(path, "/api/v1/audit?id=2"):
 		return 200, json.RawMessage(`[{"id":2,"action":"monitor.create","target":"monitor:20","summary":"Monitor “Library” created"}]`), nil
+	case strings.HasPrefix(path, "/api/v1/audit?id=3"):
+		return 200, json.RawMessage(`[{"id":3,"action":"audit.undo","target":"skill:boiler"}]`), nil
 	case strings.HasPrefix(path, "/api/v1/audit?"):
 		return 200, json.RawMessage(`[{"id":1}]`), nil
 	case strings.HasPrefix(path, "/api/v1/containers") && method == "GET":

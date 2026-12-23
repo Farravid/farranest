@@ -106,6 +106,15 @@ func (w *world) movesWith(target string) (out []string, ok bool) {
 	return out, true
 }
 
+// refusesUndone: a skill is read as guidance because no tool writes one, and
+// undoing its change would.
+func refusesUndone(w *world, a args) string {
+	if e, _ := w.entry(id(a, "auditId")); strings.HasPrefix(e.Target, "skill:") {
+		return "The assistant can't undo a change to a skill: the person does it in Settings › Skills or in the audit log"
+	}
+	return ""
+}
+
 // sayUndone tells the entry on the card: its number says nothing to a person.
 func sayUndone(w *world, a args) string {
 	e, ok := w.entry(id(a, "auditId"))
@@ -142,7 +151,7 @@ var auditTools = []tool{
 			}
 			return call{Method: "GET", Path: withQuery("/api/v1/audit", q)}
 		}},
-	{Name: "undo_change", Title: "Undo a change", Scopes: admin, PersonOnly: true, Class: Reversible, On: onUndone, Asks: undoAsks, Says: sayUndone,
+	{Name: "undo_change", Title: "Undo a change", Scopes: admin, PersonOnly: true, Class: Reversible, On: onUndone, Asks: undoAsks, Refuses: refusesUndone, Says: sayUndone,
 		Description: "Undoes one entry of the audit log that says undoable.",
 		Params:      []param{{Name: "auditId", Type: "integer", Desc: "Entry id (from list_audit).", Required: true, Min: 1}},
 		Build: func(a args) call {

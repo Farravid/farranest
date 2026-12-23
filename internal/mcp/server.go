@@ -431,6 +431,11 @@ func (s *Server) Invoke(ctx context.Context, c caller.Caller, name string, raw m
 	if err != nil {
 		return Result{}, &ErrTool{"Invalid arguments for " + name + ": " + err.Error()}
 	}
+	if t.Refuses != nil {
+		if why := t.Refuses(&world{ctx: ctx, c: c, doer: s.Doer}, a); why != "" {
+			return Result{Status: http.StatusForbidden, Text: why, IsError: true}, nil
+		}
+	}
 	cl := t.Build(a)
 	var headers map[string]string
 	if t.effect() {

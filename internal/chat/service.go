@@ -652,6 +652,11 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			v.Args = b
 			v.Action = &Action{Description: describe(d, args)}
 			judged := s.Tools.Judge(ctx, t.c, c.Name, args, about)
+			if judged.Refused != "" {
+				v.State, v.Summary, v.Action = "failed", judged.Refused, nil
+				text = "Error: " + judged.Refused
+				break
+			}
 			if judged.Says != "" {
 				v.Action.Description += ": " + judged.Says
 			}
