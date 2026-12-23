@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -302,6 +303,16 @@ type Threshold struct {
 	Message  string        `json:"message,omitempty"`
 }
 
+// UnmarshalJSON: one that does not say whether it is on is on. Saved as off, it
+// would never alert and nobody would have asked for that.
+func (t *Threshold) UnmarshalJSON(b []byte) error {
+	type plain Threshold
+	p := plain{Enabled: true}
+	err := json.Unmarshal(b, &p)
+	*t = Threshold(p)
+	return err
+}
+
 func (f *Fleet) Thresholds(id int64) []Threshold {
 	out := []Threshold{}
 	for _, v := range f.Engine.Views() {
@@ -321,14 +332,18 @@ var metrics = map[string]bool{"cpu": true, "mem": true, "swap": true, "disk": tr
 
 // PutThresholds replaces the machine's list: entries with an id are updated,
 // new ones created, missing ones deleted (and remembered, so the template
-// does not bring them back). It tells how to undo it.
+// does not bring them back). It tells how to undo what it changed, nil when
+// that is nothing: with an error too, if it had already changed something.
 func (f *Fleet) PutThresholds(ctx context.Context, id int64, list []Threshold) ([]Threshold, *audit.Undo, error) {
 	f.mu.Lock()
 	m := f.ms[id]
-	f.mu.Unlock()
 	if m == nil {
+		f.mu.Unlock()
 		return nil, nil, sql.ErrNoRows
 	}
+	name := m.name
+	f.mu.Unlock()
+	ctx = context.WithoutCancel(ctx) // whoever asked may leave with half of them saved
 	parent := f.ensureMonitor(ctx, id)
 	cur := map[int64]uptime.Config{}
 	for _, v := range f.Engine.Views() {
@@ -349,48 +364,74 @@ func (f *Fleet) PutThresholds(ctx context.Context, id int64, list []Threshold) (
 			keep[t.ID] = true
 		}
 	}
-	was := thresholdsUndo{Machine: id, Name: m.name}
+	was := thresholdsUndo{Machine: id, Name: name}
+	err := f.putThresholds(ctx, &was, list, cur, keep, parent)
+	f.Hub.Publish("machine", map[string]any{"id": id})
+	if was.empty() {
+		return f.Thresholds(id), nil, err
+	}
+	return f.Thresholds(id), audit.NewUndo("thresholds.restore", was), err
+}
+
+// putThresholds saves a checked list, and notes in was each change once it is made.
+func (f *Fleet) putThresholds(ctx context.Context, was *thresholdsUndo, list []Threshold, cur map[int64]uptime.Config, keep map[int64]bool, parent int64) error {
 	for _, t := range list {
-		target := ""
-		if t.Target != nil {
-			target = *t.Target
-		}
-		if t.ID != 0 {
-			cfg := cur[t.ID]
-			if cfg.Above != t.Above || cfg.Window != t.Window || cfg.Severity != t.Severity || cfg.Paused == t.Enabled {
-				was.Put = append(was.Put, oldThreshold{Config: cfg})
+		if t.ID == 0 {
+			target := ""
+			if t.Target != nil {
+				target = *t.Target
 			}
-			cfg.Above, cfg.Window, cfg.Severity = t.Above, t.Window, t.Severity
-			cfg.Name = thresholdName(m.name, cfg)
-			if _, err := f.Engine.Update(ctx, cfg); err != nil {
-				return nil, nil, err
+			v, err := f.Engine.Create(ctx, thresholdConfig(was.Machine, was.Name, parent, Template{t.Metric, t.Above, t.Window, t.Severity}, target))
+			if err != nil {
+				return err
 			}
-			if cfg.Paused == t.Enabled {
-				f.Engine.SetPaused(ctx, t.ID, !t.Enabled)
+			was.Drop = append(was.Drop, v.ID)
+			if !t.Enabled {
+				if _, err := f.Engine.SetPaused(ctx, v.ID, true); err != nil {
+					return err
+				}
 			}
 			continue
 		}
-		v, err := f.Engine.Create(ctx, thresholdConfig(id, m.name, parent, Template{t.Metric, t.Above, t.Window, t.Severity}, target))
-		if err != nil {
-			return nil, nil, err
+		old := cur[t.ID]
+		next := old
+		next.Above, next.Window, next.Severity = t.Above, t.Window, t.Severity
+		if ch := changed(old, next); len(ch) > 0 {
+			if _, err := f.Engine.Update(ctx, follow(was.Name, old, next)); err != nil {
+				return err
+			}
+			was.Put = append(was.Put, oldThreshold{Config: old, Changed: ch})
 		}
-		was.Drop = append(was.Drop, v.ID)
-		if !t.Enabled {
-			f.Engine.SetPaused(ctx, v.ID, true)
+		if old.Paused == t.Enabled {
+			if _, err := f.Engine.SetPaused(ctx, t.ID, !t.Enabled); err != nil {
+				return err
+			}
+			was.Put = append(was.Put, oldThreshold{Config: old, Changed: []string{"paused"}})
 		}
 	}
 	for tid, cfg := range cur {
-		if !keep[tid] {
-			was.Put = append(was.Put, oldThreshold{cfg, true})
-			if ref := cfgRef(cfg); !review.Ignored(ctx, f.DB, "threshold", ref) {
-				was.Unignore = append(was.Unignore, ref)
-				review.Ignore(ctx, f.DB, "threshold", ref)
-			}
-			f.Engine.Delete(ctx, tid)
+		if keep[tid] {
+			continue
+		}
+		ref := cfgRef(cfg)
+		ignored := review.Ignored(ctx, f.DB, "threshold", ref)
+		created := f.Engine.CreatedAt(ctx, tid)
+		err := f.Engine.DeleteWith(ctx, tid, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO ignored(resource,ref,at) VALUES('threshold',?,?)`, ref, time.Now().UnixMilli())
+			return err
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			continue // someone else deleted it meanwhile
+		}
+		if err != nil {
+			return err
+		}
+		was.Put = append(was.Put, oldThreshold{Config: cfg, Gone: true, Created: created})
+		if !ignored {
+			was.Unignore = append(was.Unignore, ref)
 		}
 	}
-	f.Hub.Publish("machine", map[string]any{"id": id})
-	return f.Thresholds(id), audit.NewUndo("thresholds.restore", was), nil
+	return nil
 }
 
 // ThresholdValue is the current window average of a threshold monitor (for

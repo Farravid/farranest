@@ -381,6 +381,8 @@ type monitorSnap struct {
 	Config uptime.Config `json:"config"`
 	Token  string        `json:"token"`
 	Card   *cardMove     `json:"card,omitempty"`
+	// Created is when, for one that was deleted (Engine.Restore).
+	Created int64 `json:"created,omitempty"`
 }
 
 // cardMove: the change also took the monitor's card from one main monitor to another.
@@ -414,7 +416,7 @@ func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) 
 	// configuration file asks for it.
 	if prev.MonitorID != nil && !s.Engine.Managed(*prev.MonitorID) {
 		if cfg, tok, ok := s.Engine.Snapshot(*prev.MonitorID); ok && cfg.ServiceID != nil && *cfg.ServiceID == id {
-			undo.Monitor = &monitorSnap{Config: cfg, Token: tok}
+			undo.Monitor = &monitorSnap{Config: cfg, Token: tok, Created: s.Engine.CreatedAt(ctx, cfg.ID)}
 			s.Engine.Delete(ctx, cfg.ID)
 		}
 	}

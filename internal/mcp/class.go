@@ -155,7 +155,10 @@ type (
 	monitorRef struct {
 		ID        int64
 		Name      string
+		Type      string
 		ServiceID *int64
+		MachineID int64
+		CheckFrom int64
 		ParentIDs []int64
 		Place     *struct{ MachineID int64 }
 	}

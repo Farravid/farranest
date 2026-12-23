@@ -770,7 +770,7 @@ func (s *Server) registerUndo() {
 		}
 		if d.Created != nil && s.onlyOf(ctx, *d.Created, d.Service.ID) {
 			if cfg, tok, ok := s.Engine.Snapshot(*d.Created); ok {
-				now.Monitor = &monitorSnap{Config: cfg, Token: tok}
+				now.Monitor = &monitorSnap{Config: cfg, Token: tok, Created: s.Engine.CreatedAt(ctx, cfg.ID)}
 			}
 		}
 		if d.Monitor != nil {
@@ -794,7 +794,7 @@ func (s *Server) registerUndo() {
 			}
 		}
 		if d.Monitor != nil {
-			kept, cleared, err := s.Engine.Restore(ctx, d.Monitor.Config, d.Monitor.Token)
+			kept, cleared, err := s.Engine.Restore(ctx, d.Monitor.Config, d.Monitor.Token, d.Monitor.Created)
 			if err != nil {
 				return err
 			}
@@ -863,7 +863,7 @@ func (s *Server) registerUndo() {
 			ID int64 `json:"id"`
 		}
 		json.Unmarshal(data, &d)
-		_, err := db.ExecContext(ctx, `UPDATE discovered SET state='pending' WHERE id=?`, d.ID)
+		_, err := db.ExecContext(ctx, `UPDATE discovered SET state='pending' WHERE id=? AND state='dismissed'`, d.ID)
 		s.Hub.Publish("discovered", map[string]int64{"id": d.ID})
 		return err
 	})
@@ -894,7 +894,7 @@ func (s *Server) registerUndo() {
 		if err := s.Engine.NewerThan(ctx, d.Config.ID, audit.RecordedAt(ctx)); err != nil {
 			return err
 		}
-		kept, cleared, err := s.Engine.Restore(ctx, d.Config, d.Token)
+		kept, cleared, err := s.Engine.Restore(ctx, d.Config, d.Token, d.Created)
 		if err != nil {
 			return err
 		}

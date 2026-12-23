@@ -105,9 +105,25 @@ func (s *Server) incidentMute(ctx context.Context, id int64, ack bool) (muteWas,
 	return w, err
 }
 
+// heir is the incident where what d put on one goes on: down and degraded are
+// different incidents, and the next one inherits both marks (Engine) unless it is worse.
+// Not one where someone has changed the mark since.
+func (s *Server) heir(ctx context.Context, d muteWas) muteWas {
+	mark := `n.silenced_until IS p.silenced_until`
+	if d.Ack != nil {
+		mark = `n.acked_at IS p.acked_at AND n.acked_by=p.acked_by`
+	}
+	for s.Store.DB.QueryRowContext(ctx, `SELECT n.id, n.started_at FROM incidents p JOIN incidents n
+		ON n.monitor_id=p.monitor_id AND n.id>p.id AND n.started_at=p.ended_at AND (n.status<>'down' OR p.status='down')
+		WHERE p.id=? AND p.started_at=? AND p.end_reason='' AND `+mark, d.ID, d.Started).Scan(&d.ID, &d.Started) == nil {
+	}
+	return d
+}
+
 func (s *Server) incidentMuteBack(ctx context.Context, data json.RawMessage) *audit.Undo {
 	var d muteWas
 	json.Unmarshal(data, &d)
+	d = s.heir(ctx, d)
 	now, err := s.incidentMute(ctx, d.ID, d.Ack != nil)
 	if err != nil {
 		return nil
@@ -120,6 +136,7 @@ func (s *Server) restoreIncidentMute(ctx context.Context, data json.RawMessage) 
 	if err := json.Unmarshal(data, &d); err != nil {
 		return err
 	}
+	d = s.heir(ctx, d)
 	q, args := `UPDATE incidents SET silenced_until=?`, []any{}
 	if d.Ack != nil {
 		q, args = `UPDATE incidents SET acked_at=?, acked_by=?`, []any{d.Ack.At, d.Ack.By}

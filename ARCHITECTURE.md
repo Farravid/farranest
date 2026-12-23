@@ -1528,7 +1528,7 @@ else decides it (`internal/mcp/class.go`):
 | Class | In the chat | Tools |
 |---|---|---|
 | `look` | runs | everything that only reads, and `check_monitor` |
-| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `edit_machine`, `set_thresholds`, `mark_guest_power`, `mute_incident`, `undo_change` when nothing changed later in the target or in what is archived with it, and it loses nothing and is no setting |
+| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `edit_machine`, `set_thresholds`, `mark_guest_power`, `mute_incident`, `undo_change` when nothing changed later in the target or in what moves with it (below), and it loses nothing and is no setting |
 | `ask` | a card the person confirms | everything else |
 
 - The class may depend on the arguments (`ClassOf`) or on what Farranest knows of the
@@ -1554,6 +1554,12 @@ else decides it (`internal/mcp/class.go`):
 - An open incident is in the case when its monitor is, and a Proxmox guest when a message has its
   name and no other guest shares it.
 - `mark_guest_power` never starts or stops a guest: it only says whether it should always be on.
+- `undo_change` asks when the audit log has a later entry of something the change also writes to, or
+  that writes to its target (`undoAsks`, `movesWith`): a service and its monitors; a machine and its
+  own monitors (thresholds, disks, jobs and units included) or the ones checked from it, both ways;
+  the ignored list for a threshold, a service or a dismissal; another incident of the same monitor,
+  which inherits the marks. When it can't tell, it asks: a deleted monitor no longer says
+  whose it was, so any later deletion counts.
 - `scan_network` asks because it sends traffic to every address of the network and has no undo;
   `skip_update`, `discard_update_fix` and `undo_pilot_action` because the audit log cannot undo them;
   `restore_task_version` because the script runs on a machine; `restore_agent_version` because it

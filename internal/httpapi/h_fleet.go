@@ -55,6 +55,8 @@ func (s *Server) fleetErr(w http.ResponseWriter, err error) {
 		writeErr(w, 404, "not_found", "That unit is not among those the agent watches (units.match)")
 	case err != nil && (err.Error() == "invalid_power" || err.Error() == "invalid_threshold" || err.Error() == "invalid_range"):
 		writeErr(w, 400, err.Error(), "")
+	case err != nil && err.Error() == "invalid_name":
+		writeErr(w, 400, "invalid_name", "Enter a name")
 	default:
 		writeErr(w, 502, "agent", err.Error())
 	}
@@ -155,13 +157,19 @@ func (s *Server) thresholdsPut(w http.ResponseWriter, r *http.Request, c *req) {
 	if !decode(w, r, &in) {
 		return
 	}
+	if in == nil { // no list is not an empty one, which deletes them all
+		s.fleetErr(w, errors.New("invalid_threshold"))
+		return
+	}
 	out, undo, err := s.Fleet.PutThresholds(r.Context(), id, in)
+	if undo != nil {
+		m, _ := s.Fleet.Machine(id)
+		s.Audit.Record(r.Context(), c.actor(), "thresholds.update", fmt.Sprintf("machine:%d", id), fmt.Sprintf("Thresholds of “%s” changed", m.Name), undo)
+	}
 	if err != nil {
 		s.fleetErr(w, err)
 		return
 	}
-	m, _ := s.Fleet.Machine(id)
-	s.Audit.Record(r.Context(), c.actor(), "thresholds.update", fmt.Sprintf("machine:%d", id), fmt.Sprintf("Thresholds of “%s” changed", m.Name), undo)
 	writeJSON(w, 200, out)
 }
 

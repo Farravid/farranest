@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -56,24 +57,76 @@ func undoAsks(w *world, a args) bool {
 	if !ok || !slices.Contains(undoneFreely, e.Action) {
 		return true
 	}
-	last := func(target string) (l []audited, ok bool) {
-		return l, w.get("audit?limit=1&target="+url.QueryEscape(target), &l)
+	last := func(filter, v string) (l []audited, ok bool) {
+		return l, w.get("audit?limit=1&"+filter+"="+url.QueryEscape(v), &l)
 	}
-	if l, ok := last(e.Target); !ok || len(l) != 1 || l[0].ID != e.ID {
+	if l, ok := last("target", e.Target); !ok || len(l) != 1 || l[0].ID != e.ID {
 		return true
 	}
-	others, ok := w.movesWith(e.Target)
-	return !ok || slices.ContainsFunc(others, func(target string) bool {
-		l, ok := last(target)
+	later := func(filter, v string) bool {
+		l, ok := last(filter, v)
 		return !ok || len(l) > 0 && l[0].after(e)
-	})
+	}
+	switch kind, id, _ := strings.Cut(e.Target, ":"); kind {
+	case "incident":
+		return w.laterInOutage(e)
+	case "machine":
+		// A deleted monitor no longer says whose it was.
+		if later("target", "ignored:threshold:"+id) || later("action", "monitor.delete") {
+			return true
+		}
+	case "service":
+		if later("target", "ignored:service") || later("action", "monitor.delete") {
+			return true
+		}
+	case "discovered":
+		return later("target", "ignored:service")
+	}
+	others, ok := w.movesWith(e.Target)
+	return !ok || slices.ContainsFunc(others, func(target string) bool { return later("target", target) })
 }
 
-// movesWith are the service of a monitor, or the monitors of a service: archiving a
-// service archives them too. False when it can't be told.
+// laterInOutage: something happened later to another incident of the same monitor. When
+// it goes from down to degraded, the next one inherits the acknowledgement and the silence,
+// and undoing them in the first changes the one still open.
+func (w *world) laterInOutage(e audited) bool {
+	const most = 50
+	monitor := func(target string) (id int64, ok bool) {
+		var in struct{ MonitorID int64 }
+		ok = w.get("incidents/"+strings.TrimPrefix(target, "incident:"), &in)
+		return in.MonitorID, ok
+	}
+	mine, ok := monitor(e.Target)
+	var l []audited
+	if !ok || !w.get(fmt.Sprintf("audit?target=incident&limit=%d", most), &l) {
+		return true
+	}
+	seen := map[string]bool{e.Target: true}
+	for _, o := range l {
+		if !o.after(e) {
+			return false
+		}
+		if seen[o.Target] {
+			continue
+		}
+		seen[o.Target] = true
+		if m, ok := monitor(o.Target); !ok || m == mine {
+			return true
+		}
+	}
+	return len(l) == most
+}
+
+// ofMachine are the monitors a change of their machine writes to: its thresholds are
+// monitors, and its new name goes to all of these.
+var ofMachine = []string{"machine", "threshold", "smart", "job", "units"}
+
+// movesWith are what a change of the target also writes to, and what writes to it: a
+// service and its monitors (archiving it archives them), a machine and its own. False
+// when it can't be told.
 func (w *world) movesWith(target string) (out []string, ok bool) {
 	kind, id, _ := strings.Cut(target, ":")
-	if kind != "monitor" && kind != "service" {
+	if kind != "monitor" && kind != "service" && kind != "machine" {
 		return nil, true
 	}
 	var cards []serviceRef
@@ -89,16 +142,22 @@ func (w *world) movesWith(target string) (out []string, ok bool) {
 	} else if !w.get("monitors?all=1&state=any", &mons) {
 		return nil, false
 	}
-	link := func(monitor, service string) {
+	link := func(monitor, owner string) {
 		if monitor == target {
-			out = append(out, service)
-		} else if service == target {
+			out = append(out, owner)
+		} else if owner == target {
 			out = append(out, monitor)
 		}
 	}
 	for _, m := range mons {
 		if m.ServiceID != nil {
 			link(key("monitor", m.ID), key("service", *m.ServiceID))
+		}
+		if m.MachineID != 0 && slices.Contains(ofMachine, m.Type) {
+			link(key("monitor", m.ID), key("machine", m.MachineID))
+		}
+		if m.CheckFrom != 0 { // paused when that machine leaves
+			link(key("monitor", m.ID), key("machine", m.CheckFrom))
 		}
 	}
 	for _, s := range cards {

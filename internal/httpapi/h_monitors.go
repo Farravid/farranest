@@ -173,7 +173,7 @@ func (s *Server) monitorsDelete(w http.ResponseWriter, r *http.Request, c *req) 
 	}
 	s.Store.DB.ExecContext(r.Context(), `UPDATE services SET monitor_id=NULL WHERE monitor_id=?`, id)
 	s.Audit.Record(r.Context(), c.actor(), "monitor.delete", fmt.Sprintf("monitor:%d", id), fmt.Sprintf("Monitor “%s” deleted", prev.Name),
-		audit.NewUndo("monitor.restore", monitorSnap{Config: prev, Token: tok}))
+		audit.NewUndo("monitor.restore", monitorSnap{Config: prev, Token: tok, Created: s.Engine.CreatedAt(r.Context(), id)}))
 	s.Hub.Publish("services", map[string]int64{"monitorId": id})
 	w.WriteHeader(204)
 }

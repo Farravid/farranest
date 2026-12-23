@@ -949,7 +949,7 @@ func (e *Engine) insertLocked(ctx context.Context, cfg Config, token string, st 
 	}
 	cfgJSON, _ := json.Marshal(cfg)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO monitors(id,config,state,push_token,created_at) VALUES(?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET config=excluded.config, push_token=excluded.push_token, deleted_at=NULL`, id, string(cfgJSON), string(stJSON), tok, now.UnixMilli()); err != nil {
+			ON CONFLICT(id) DO UPDATE SET config=excluded.config, state=excluded.state, push_token=excluded.push_token, deleted_at=NULL`, id, string(cfgJSON), string(stJSON), tok, now.UnixMilli()); err != nil {
 		return View{}, err
 	}
 	closed := false
@@ -989,12 +989,12 @@ func (e *Engine) Snapshot(id int64) (Config, string, bool) {
 	return cfg, r.pushToken, true
 }
 
-// Restore brings a monitor back to a snapshot (undo of an update or delete).
 // Restore puts back a monitor saved for undo. A saved secret that no longer
 // opens (sealed by an older key or format) gives way to the current one, and
 // kept and cleared name them so the caller can tell the person; credentials in the
-// saved target move to sealed basic auth, as on any save.
-func (e *Engine) Restore(ctx context.Context, cfg Config, token string) (kept, cleared []string, err error) {
+// saved target move to sealed basic auth, as on any save. created is when it was
+// (CreatedAt), 0 if not known: one purged since is not a new monitor (NewerThan).
+func (e *Engine) Restore(ctx context.Context, cfg Config, token string, created int64) (kept, cleared []string, err error) {
 	e.mu.Lock()
 	st := NewState()
 	var cur *Config
@@ -1010,6 +1010,10 @@ func (e *Engine) Restore(ctx context.Context, cfg Config, token string) (kept, c
 		var stJSON string
 		if e.DB.QueryRowContext(ctx, `SELECT state FROM monitors WHERE id=?`, cfg.ID).Scan(&stJSON) == nil {
 			json.Unmarshal([]byte(stJSON), &st)
+		}
+		// Deleting it closed its incident: a failure from now on is a new outage.
+		if st.Status.Bad() {
+			st = NewState()
 		}
 	}
 	e.mu.Unlock()
@@ -1033,8 +1037,16 @@ func (e *Engine) Restore(ctx context.Context, cfg Config, token string) (kept, c
 		}
 		st.LastMessage = "Paused: the machine it was checked from is no longer in Farranest"
 	}
-	_, err = e.insert(ctx, cfg, token, st)
+	if _, err = e.insert(ctx, cfg, token, st); err == nil && created != 0 {
+		_, err = e.DB.ExecContext(ctx, `UPDATE monitors SET created_at=? WHERE id=? AND created_at>?`, created, cfg.ID, created)
+	}
 	return kept, cleared, err
+}
+
+// CreatedAt is when a monitor was created, in milliseconds; 0 when it can't be told.
+func (e *Engine) CreatedAt(ctx context.Context, id int64) (at int64) {
+	e.DB.QueryRowContext(ctx, `SELECT created_at FROM monitors WHERE id=?`, id).Scan(&at)
+	return at
 }
 
 // NewerThan refuses to put back a monitor as it was at a moment when its number

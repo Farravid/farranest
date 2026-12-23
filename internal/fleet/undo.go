@@ -67,17 +67,21 @@ func (f *Fleet) restoreMachine(ctx context.Context, data json.RawMessage) error 
 		f.mu.Unlock()
 		return errMachineGone
 	}
-	old := m.name
+	before := *m
 	if d.Name != nil {
 		m.name, m.nameSet = d.Name.Name, d.Name.Set
 	}
 	if d.Power != nil {
 		m.power, m.powerSet = d.Power.Power, d.Power.Set
 	}
-	f.saveLocked(ctx, m)
+	if err := f.saveLocked(ctx, m); err != nil {
+		m.name, m.nameSet, m.power, m.powerSet = before.name, before.nameSet, before.power, before.powerSet
+		f.mu.Unlock()
+		return err
+	}
 	name := m.name
 	f.mu.Unlock()
-	f.renameMonitors(ctx, d.ID, old, name)
+	f.renameMonitors(ctx, d.ID, before.name, name)
 	f.Hub.Publish("machine", map[string]any{"id": d.ID})
 	return nil
 }
@@ -99,6 +103,34 @@ type thresholdsUndo struct {
 type oldThreshold struct {
 	Config uptime.Config `json:"config"`
 	Gone   bool          `json:"gone,omitempty"` // it was deleted, not edited
+	// Created is when, for one that was deleted (Engine.Restore).
+	Created int64 `json:"created,omitempty"`
+	// Changed is what of it the save changed: undoing puts back only that.
+	Changed []string `json:"changed,omitempty"`
+}
+
+// changed lists what differs between two versions of a threshold. Not the name:
+// it follows the limit, unless a person chose it (follow).
+func changed(a, b uptime.Config) (out []string) {
+	for k, differs := range map[string]bool{"above": a.Above != b.Above, "window": a.Window != b.Window,
+		"severity": a.Severity != b.Severity, "paused": a.Paused != b.Paused} {
+		if differs {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// follow is the threshold to with the name its limit gives it, if from had one like that.
+func follow(machine string, from, to uptime.Config) uptime.Config {
+	if from.Name == thresholdName(machine, from) {
+		to.Name = thresholdName(machine, to)
+	}
+	return to
+}
+
+func (t thresholdsUndo) empty() bool {
+	return len(t.Put)+len(t.Drop)+len(t.Ignore)+len(t.Unignore) == 0
 }
 
 func cfgRef(c uptime.Config) string {
@@ -121,14 +153,14 @@ func (f *Fleet) thresholdsNow(ctx context.Context, data json.RawMessage) *audit.
 	now := thresholdsUndo{Machine: d.Machine, Name: m.Name}
 	for _, p := range d.Put {
 		if cfg, ok := f.thresholdNow(p.Config.ID, d.Machine); ok {
-			now.Put = append(now.Put, oldThreshold{Config: cfg})
+			now.Put = append(now.Put, oldThreshold{Config: cfg, Changed: p.Changed})
 		} else if p.Gone {
 			now.Drop = append(now.Drop, p.Config.ID)
 		}
 	}
 	for _, id := range d.Drop {
 		if cfg, ok := f.thresholdNow(id, d.Machine); ok {
-			now.Put = append(now.Put, oldThreshold{cfg, true})
+			now.Put = append(now.Put, oldThreshold{Config: cfg, Gone: true, Created: f.Engine.CreatedAt(ctx, id)})
 		}
 	}
 	for _, ref := range d.Unignore {
@@ -169,19 +201,30 @@ func (f *Fleet) restoreThresholds(ctx context.Context, data json.RawMessage) err
 			if !p.Gone {
 				continue // deleted later: that is another change
 			}
-			if _, _, err := f.Engine.Restore(ctx, was, ""); err != nil {
+			if _, _, err := f.Engine.Restore(ctx, was, "", p.Created); err != nil {
 				return err
 			}
 			continue
 		}
-		if cur.Name == thresholdName(m.Name, cur) {
-			cur.Name = was.Name
+		next, paused := cur, cur.Paused
+		for _, k := range p.Changed {
+			switch k {
+			case "above":
+				next.Above = was.Above
+			case "window":
+				next.Window = was.Window
+			case "severity":
+				next.Severity = was.Severity
+				// With the other one, Farranest missed the template and made it again.
+				f.ForgetReturned(ctx, "threshold", cfgRef(was), at)
+			case "paused":
+				paused = was.Paused
+			}
 		}
-		cur.Above, cur.Window, cur.Severity = was.Above, was.Window, was.Severity
-		if _, err := f.Engine.Update(ctx, cur); err != nil {
+		if _, err := f.Engine.Update(ctx, follow(m.Name, cur, next)); err != nil {
 			return err
 		}
-		if cur.Paused != was.Paused {
+		if cur.Paused != paused {
 			if _, err := f.Engine.SetPaused(ctx, cur.ID, was.Paused); err != nil {
 				return err
 			}
