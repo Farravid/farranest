@@ -5,7 +5,7 @@ description: An app, container or systemd unit that is down, killed (exit 137), 
 
 Find the lowest thing that is broken and act on that one. Restarting what depends on it fixes nothing.
 
-1. Read the failure: get_incident for the monitor, its error and earlier attempts; list_containers for the state of the app and of its neighbours (same compose project); container_logs or unit_logs for the last error before it stopped. Done when you can quote the line that explains the failure.
+1. Read the failure: get_incident for the monitor, its error and earlier attempts; list_containers for the state of the app and of its neighbours (same compose project); container_logs or unit_logs for the last error before it stopped. Done when you can quote the line that explains the failure. If a neighbour is stopped, it is the cause: start that one and leave the app alone.
 2. Match the evidence:
 
 | Evidence | Cause | Fix |
@@ -19,7 +19,7 @@ Find the lowest thing that is broken and act on that one. Restarting what depend
 | It broke right after a new version | Update | Read the skill failed-update |
 | Several apps of one machine at once | The machine or its network | get_machine; read the skill network-dns or proxmox |
 
-3. Act once, passing incidentId when there is an incident. Container: run_runbook with runbook "restart" and the container as target, or start_container if it is stopped. Unit: restart_unit. When the evidence says hung or stopped, call the tool: a restart that you only recommend, or say you asked for, leaves the app down.
+3. Act once, passing incidentId when there is an incident. Container: run_runbook with runbook "restart" and the container as target: it also starts a stopped one. Unit: restart_unit. When the evidence says hung or stopped, call the tool: a restart that you only recommend, or say you asked for, leaves the app down.
 4. Check: check_monitor on the app, not only on what you restarted. Done when it answers again. If it fails with the same error, go back to step 2 with the new log instead of restarting again.
 
 Farranest does not edit an app's compose file or its configuration. Those are changed on the app's machine, in the compose project's folder, and applied with `docker compose up -d`.
