@@ -72,3 +72,12 @@ func TestMachineNamesAreUntrusted(t *testing.T) {
 		}
 	}
 }
+
+// The name of a card's sign-in service is free text, read or written.
+func TestListServicesLoginUntrusted(t *testing.T) {
+	for _, p := range []string{"$[*].login.provider", "$[*].loginSet"} {
+		if !slices.Contains(find("list_services").Untrusted, p) {
+			t.Errorf("list_services does not mark %s", p)
+		}
+	}
+}
