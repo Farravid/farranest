@@ -258,7 +258,7 @@ func notLastUpdate(w *world, a args) bool {
 // mayStopFarranest: the target is part of Farranest (its containers carry the
 // farranest.self label), gives it its network, directly or through others, or is
 // the Docker it runs in. Also when it can't be told: a container that is not in
-// the list, or no list.
+// the list, or a Docker when Farranest is not in it.
 func (w *world) mayStopFarranest(k string) bool {
 	kind, id, _ := strings.Cut(k, ":")
 	switch kind {
@@ -270,8 +270,17 @@ func (w *world) mayStopFarranest(k string) bool {
 			return true
 		}
 		name, _, _ := strings.Cut(unit, ".")
-		return slices.Contains([]string{"docker", "containerd", "podman"}, name) &&
-			(len(w.ctrs()) == 0 || slices.ContainsFunc(w.ctrs(), func(c containerRef) bool { return c.Self && strconv.FormatInt(c.MachineID, 10) == machine }))
+		if !slices.Contains([]string{"docker", "containerd", "podman"}, name) {
+			return false
+		}
+		listed := false
+		for _, c := range w.ctrs() {
+			if c.Self && strconv.FormatInt(c.MachineID, 10) == machine {
+				return true
+			}
+			listed = listed || c.Self
+		}
+		return !listed
 	}
 	return false
 }
@@ -489,7 +498,7 @@ type thing struct {
 func (w *world) ambiguous(t thing, all []thing) bool {
 	elsewhere := false
 	for _, o := range all {
-		if o.kind == t.kind && o.id == t.id || !strings.EqualFold(strings.TrimSpace(o.name), strings.TrimSpace(t.name)) {
+		if o.kind == t.kind && o.id == t.id || !slices.Equal(split(o.name).words, split(t.name).words) {
 			continue
 		}
 		known := len(o.on) > 0 && len(t.on) > 0

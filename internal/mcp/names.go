@@ -47,7 +47,8 @@ func (w *world) said(name string) bool {
 	})
 }
 
-// text is something written, as its words in lower case.
+// text is something written, as its words in lower case. An empty word is where
+// a phrase ends: no name goes across it.
 type text struct {
 	words []string
 	// joined[i]: a hyphen, underscore or dot makes words i-1 and i one name.
@@ -72,8 +73,17 @@ func split(s string) text {
 		if i < 0 {
 			i = len(s)
 		}
+		if len(t.words) > 0 && endsPhrase(sep) {
+			t.words, t.joined = append(t.words, ""), append(t.joined, false)
+		}
 		t.words, s = append(t.words, s[:i]), s[i:]
 	}
+}
+
+// endsPhrase: a dot or a colon only does before a space, because names and ids have
+// them inside ("app.v2", "1:jellyfin").
+func endsPhrase(sep string) bool {
+	return strings.ContainsAny(sep, ",;!?…") || strings.ContainsAny(sep, ".:") && strings.ContainsFunc(sep, unicode.IsSpace)
 }
 
 // places is every place where these words are together, in order.
@@ -96,6 +106,6 @@ var genericWords = []string{"docker", "containerd", "podman", "proxy", "cache", 
 func generic(name string) bool {
 	return !slices.ContainsFunc(split(name).words, func(p string) bool {
 		_, err := strconv.Atoi(p)
-		return err != nil && !discovery.GenericName(p) && !slices.Contains(genericWords, p)
+		return p != "" && err != nil && !discovery.GenericName(p) && !slices.Contains(genericWords, p)
 	})
 }

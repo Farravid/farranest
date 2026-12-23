@@ -609,7 +609,8 @@ without an account, so its port is treated as reachable by anyone
   is not recognising it. Going back asks unless it undoes the last update of that container and
   its version has not changed since: anything else skips versions or goes up. Anything that
   would stop Farranest always asks: its own containers and units, every container its network goes through, and
-  Docker on its machine. So does a container Farranest does not find in its own list. Everything else
+  Docker on its machine. So does a container Farranest does not find in its own list, and any
+  Docker while its own container is not in it. Everything else
   (stop, update, delete, prune, tasks, jobs, backups, pull requests) waits on a card
   that Farranest writes from the tool and its arguments (not from the AI's text) and
   runs only on confirmation. Scripts, backup plans and agent criteria are
