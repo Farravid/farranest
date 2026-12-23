@@ -61,7 +61,9 @@ func (f *Fleet) ForgetReturned(ctx context.Context, kind, ref string, since time
 			continue
 		}
 		var created int64
-		if f.DB.QueryRowContext(ctx, `SELECT created_at FROM monitors WHERE id=?`, v.ID).Scan(&created) == nil && created >= since.UnixMilli() {
+		var byHand bool // the API records who creates one; Farranest does not
+		if f.DB.QueryRowContext(ctx, `SELECT created_at, EXISTS (SELECT 1 FROM audit WHERE action='monitor.create' AND target='monitor:'||monitors.id) FROM monitors WHERE id=?`, v.ID).Scan(&created, &byHand) == nil &&
+			created >= since.UnixMilli() && !byHand {
 			f.Engine.Delete(ctx, v.ID)
 		}
 	}

@@ -23,10 +23,20 @@ func pService() param {
 
 func onService(_ *world, a args) []string { return []string{key("service", a.num("serviceId"))} }
 
-func onNewService(_ *world, a args) []string { return []string{key("address", a.str("url"))} }
+func onNewService(_ *world, a args) []string {
+	return append([]string{key("address", a.str("url"))}, givenMonitor(a)...)
+}
+
+// givenMonitor: a card that takes a monitor takes it along when it is archived.
+func givenMonitor(a args) []string {
+	if m := a.num("monitorId"); m != 0 {
+		return []string{key("monitor", m)}
+	}
+	return nil
+}
 
 func onEditedService(w *world, a args) []string {
-	out := onService(w, a)
+	out := append(onService(w, a), givenMonitor(a)...)
 	if u := a.str("url"); u != "" {
 		for _, s := range append(w.svcs(), w.archivedSvcs()...) {
 			if s.ID == a.num("serviceId") && s.URL == u {
@@ -46,16 +56,22 @@ func onIgnored(_ *world, a args) []string {
 	return []string{key("ignored", a.str("kind")+":"+a.str("ref"))}
 }
 
+// serviceText is what of a card may come from outside: discovery takes its name and
+// description from the network.
+var serviceText = []string{"$.name", "$.description", "$.login.provider", "$.loginSet"}
+
 var serviceTools = []tool{
 	{Name: "create_service", Title: "Add service", Scopes: admin, Class: Reversible, On: onNewService,
 		Description: "Adds a card to Home. Look first with list_services archived=true, list_discovered and list_ignored: one that was there is recovered, not added again.",
 		Params:      serviceFields(true),
+		Untrusted:   serviceText,
 		Build: func(a args) call {
 			return call{Method: "POST", Path: "/api/v1/services", Body: bodyOf(a, serviceFields(true))}
 		}},
 	{Name: "edit_service", Title: "Edit service", Scopes: admin, Class: Reversible, On: onEditedService, Idempotent: true,
 		Description: "Changes a Home card: only the fields you pass.",
 		Params:      append([]param{pService()}, serviceFields(false)...),
+		Untrusted:   serviceText,
 		Build: func(a args) call {
 			return call{Method: "PATCH", Path: "/api/v1/services/" + id(a, "serviceId"), Body: bodyOf(a, serviceFields(false))}
 		}},
@@ -63,6 +79,7 @@ var serviceTools = []tool{
 		Description: "archive takes a service and its monitors off Home without deleting anything; recover brings them back.",
 		Params: []param{pService(),
 			{Name: "action", Type: "string", Desc: "What to do.", Required: true, Enum: []string{"archive", "recover"}}},
+		Untrusted: serviceText,
 		Build: func(a args) call {
 			route := "/archive"
 			if a.str("action") == "recover" {
@@ -82,6 +99,7 @@ var serviceTools = []tool{
 		Params: []param{{Name: "discoveredId", Type: "integer", Desc: "Its id (from list_discovered).", Required: true, Min: 1},
 			{Name: "action", Type: "string", Desc: "What to do.", Required: true, Enum: []string{"accept", "dismiss"}},
 			{Name: "createMonitor", Type: "boolean", Desc: "accept: also watch it (default true)."}},
+		Untrusted: serviceText,
 		Build: func(a args) call {
 			p := "/api/v1/discovered/" + id(a, "discoveredId")
 			if a.str("action") == "dismiss" {
@@ -115,6 +133,7 @@ var serviceTools = []tool{
 		Description: "Farranest adds it again, with its monitor, when it next finds it: within a minute or so if it still exists.",
 		Params: []param{{Name: "kind", Type: "string", Desc: "As list_ignored gives it.", Required: true, Enum: []string{"service", "container", "threshold"}},
 			{Name: "ref", Type: "string", Desc: "As list_ignored gives it.", Required: true}},
+		Untrusted: []string{"$.name", "$.ref", "$.target"},
 		Build: func(a args) call {
 			return call{Method: "POST", Path: "/api/v1/ignored/stop", Body: map[string]any{"kind": a.str("kind"), "ref": a.str("ref")}}
 		}},
@@ -169,9 +188,23 @@ func (w *world) nothing(q string) string {
 	case len(found) > 0:
 		return "None here. There are: " + strings.Join(found, "; ") + "."
 	case q != "":
-		return "No monitor, service, discovered or ignored one matches, archived included. Try one word of the name, or list_containers and list_audit."
+		return "No monitor, service, discovered or ignored one matches, archived included. Try one word of the name, list them without query (state=any, archived=true), or look in list_containers and list_audit."
 	}
 	return "None here, nor anywhere else."
+}
+
+// archivedToo: things with that name are also archived, where the list that was
+// asked for does not look.
+func (w *world) archivedToo(kind, q, how string) string {
+	v := url.Values{"state": {"archived"}}
+	if q != "" {
+		v.Set("q", q)
+	}
+	var l []struct{}
+	if w.get(withQuery(kind+"s", v), &l); len(l) == 0 {
+		return ""
+	}
+	return "There is also: " + count(len(l), "archived "+kind, "archived "+kind+"s") + " (" + how + ")."
 }
 
 func count(n int, one, many string) string {

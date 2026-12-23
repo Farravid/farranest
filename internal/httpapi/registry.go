@@ -150,7 +150,7 @@ func (s *Server) coreRoutes() []Route {
 		r("POST", "/services/{id}/unarchive", "Services", "servicesUnarchive", "Unarchives a service and the monitors that were archived with it", "admin").with(s.servicesUnarchive).io("", "Service"),
 		r("DELETE", "/services/{id}", "Services", "servicesDelete", "Removes a service from Overview (with a key, waits for approval)", "destructive").with(s.servicesDelete).destructive().io("", "Object"),
 		r("GET", "/discovered", "Discovery", "discoveredList", "Discovered services still pending (?q= in the name or address)", "read").with(s.discoveredList).io("", "[]Discovered"),
-		r("POST", "/discovered/{id}/accept", "Discovery", "discoveredAccept", "Adds a discovered service", "admin").with(s.discoveredAccept).io("Object", "Object"),
+		r("POST", "/discovered/{id}/accept", "Discovery", "discoveredAccept", "Adds a discovered service", "admin").with(s.discoveredAccept).io("Object", "Service"),
 		r("POST", "/discovered/{id}/dismiss", "Discovery", "discoveredDismiss", "Dismisses a discovered service for good", "admin").with(s.discoveredDismiss).io("", "Object"),
 		r("POST", "/discovery/scan", "Discovery", "discoveryScan", "Looks for new services now", "admin").with(s.discoveryScan).io("", "Object"),
 		r("GET", "/ignored", "Discovery", "ignoredList", "What Farranest does not add again because a person removed it: services, containers and thresholds (?q= in the name or machine)", "read").with(s.ignoredList).io("", "[]Ignored"),

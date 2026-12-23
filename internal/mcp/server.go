@@ -380,13 +380,16 @@ type Def struct {
 	Untrusted bool
 }
 
-// Defs lists the tools c can use, with their argument schemas.
+// Defs lists the tools c can use, with their argument schemas: without
+// idempotencyKey, because Farranest makes one per call.
 func (s *Server) Defs(c caller.Caller) []Def {
 	out := []Def{}
 	for i := range Tools {
 		t := &Tools[i]
 		if visible(t, c) {
-			out = append(out, Def{Name: t.Name, Title: t.Title, Description: t.Description, Schema: t.schema(),
+			schema := t.schema()
+			delete(schema["properties"].(map[string]any), "idempotencyKey")
+			out = append(out, Def{Name: t.Name, Title: t.Title, Description: t.Description, Schema: schema,
 				Class: t.class(nil), Effect: t.effect(), Destructive: t.Destructive, Untrusted: len(t.Untrusted) > 0})
 		}
 	}
@@ -458,9 +461,17 @@ func (s *Server) Invoke(ctx context.Context, c caller.Caller, name string, raw m
 			pretty = []byte("Hecho.")
 		}
 		res := Result{Status: status, Text: string(pretty), Structured: structured(v), Untrusted: t.Untrusted}
-		if l, ok := v.([]any); ok && len(l) == 0 && t.Empty != nil {
-			note := t.Empty(&world{ctx: ctx, c: c, doer: s.Doer}, a)
-			res.Text, res.Structured["note"] = note, note
+		if l, ok := v.([]any); ok {
+			w := &world{ctx: ctx, c: c, doer: s.Doer}
+			if len(l) == 0 && t.Empty != nil {
+				note := t.Empty(w, a)
+				res.Text, res.Structured["note"] = note, note
+			} else if len(l) > 0 && t.More != nil {
+				if note := t.More(w, a); note != "" {
+					// First: a long list may reach the model cut.
+					res.Text, res.Structured["note"] = note+"\n"+res.Text, note
+				}
+			}
 		}
 		return res, nil
 	default:
@@ -515,7 +526,7 @@ func toolText(text string, sc map[string]any, isErr bool, untrusted []string) ma
 		paths := untrusted
 		// Arrays are wrapped in {"items": …} in structuredContent; the text
 		// content keeps the original shape, so give both spellings.
-		if _, wrapped := sc["items"]; wrapped && len(sc) == 1 {
+		if _, wrapped := sc["items"]; wrapped && strings.HasPrefix(untrusted[0], "$[*]") {
 			paths = nil
 			for _, p := range untrusted {
 				paths = append(paths, p, strings.Replace(p, "$[*]", "$.items[*]", 1))

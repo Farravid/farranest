@@ -624,6 +624,7 @@ without an account, so its port is treated as reachable by anyone
   editing one with an address is done without a card only if a person's message
   contains that same address whole; `/?k=…` added to it is another address. The tools
   don't offer a service's icon, which the browser would load, or a monitor's credentials.
+  A service that is given a monitor has that monitor as a target too.
 - **Outside text cannot choose the target**: once the conversation holds data from
   outside, a reversible change goes without a card only on something the person
   named, on the page they have open, or on a container that depends directly on one of those.
@@ -811,9 +812,14 @@ an optional container. Without a model the hub lays them out by rules.
   what it does by mistake should be as easy to put right as it was to do. What the ban protected
   stays: API keys and automatic agents have no `undo_change` and the route refuses them, so
   neither can bring back a deleted user or an old destination for the alerts. In the chat, undoing
-  without a card is limited to an entry that is the last one of its target and whose undo deletes
-  nothing and is no setting (editing, pausing, archiving, recovering or deleting a monitor or a
-  service, dismissing a discovered one). Any other undo is a card.
+  without a card is limited to an entry with no later change of its target, nor of the service or
+  the monitors that move with it, and whose undo is no setting and loses nothing: it puts back an
+  edit, a pause, an archive or a recovery, a deleted service or a dismissed one. Any other undo is
+  a card, one of a deleted monitor included, because Farranest can no longer tell which service it
+  went with. The card quotes the entry and its target, not only its number.
+- **Undoing an edit of a monitor or a service can be undone too**: before putting the old values
+  back, Farranest keeps the ones it replaces. The undo is recorded on the same target, so it counts
+  as its last change.
 - Snapshots keep secrets sealed. The secrets migration and a key change
   reseal them too. An undo whose secret no longer opens keeps the current
   value of that same entry and records `undo.secrets_kept`, or leaves it empty

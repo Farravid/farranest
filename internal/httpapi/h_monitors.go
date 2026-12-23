@@ -14,6 +14,7 @@ import (
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/search"
 	"github.com/farravid/farranest/internal/uptime"
 	"github.com/farravid/farranest/internal/vigilante"
 )
@@ -58,7 +59,7 @@ func (s *Server) monitorsList(w http.ResponseWriter, r *http.Request, c *req) {
 		case "any":
 			in = true
 		}
-		if in && (all || !v.IsSystem()) && matches(q.Get("q"), v.Name, v.Target, v.Group) {
+		if in && (all || !v.IsSystem()) && search.Matches(q.Get("q"), v.Name, v.Target, v.Group) {
 			views = append(views, v)
 		}
 	}

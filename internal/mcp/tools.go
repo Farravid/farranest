@@ -46,7 +46,9 @@ type tool struct {
 	On func(w *world, a args) []string
 	// Asks makes a reversible call wait for a person, by what Farranest knows of
 	// its target.
-	Asks        func(w *world, a args) bool
+	Asks func(w *world, a args) bool
+	// Says is what the card adds to the arguments (Verdict.Says).
+	Says        func(w *world, a args) string
 	Destructive bool
 	Idempotent  bool
 	Params      []param
@@ -57,8 +59,9 @@ type tool struct {
 	// PersonOnly: only a person with a session has it, in the chat too. The route
 	// refuses the others all the same.
 	PersonOnly bool
-	// Empty is what to add to an empty list: where else to look.
-	Empty func(w *world, a args) string
+	// Empty is what an empty list says: where else to look. More is what one with
+	// results adds, "" for nothing.
+	Empty, More func(w *world, a args) string
 }
 
 // args are validated tool arguments.
@@ -171,6 +174,12 @@ var baseTools = []tool{
 		Params:      []param{pName(), {Name: "archived", Type: "boolean", Desc: "Only the archived ones, which Home does not show."}},
 		Untrusted:   []string{"$[*].name", "$[*].description", "$[*].login.provider", "$[*].loginSet"},
 		Empty:       func(w *world, a args) string { return w.nothing(a.str("query")) },
+		More: func(w *world, a args) string {
+			if v, _ := a["archived"].(bool); v {
+				return ""
+			}
+			return w.archivedToo("service", a.str("query"), "list_services archived=true")
+		},
 		Build: func(a args) call {
 			q := query(a)
 			if v, _ := a["archived"].(bool); v {
@@ -184,6 +193,12 @@ var baseTools = []tool{
 			{Name: "all", Type: "boolean", Desc: "Also include the internal machine and threshold monitors."}},
 		Untrusted: []string{"$[*].lastMessage"},
 		Empty:     func(w *world, a args) string { return w.nothing(a.str("query")) },
+		More: func(w *world, a args) string {
+			if s := a.str("state"); s == "archived" || s == "any" {
+				return ""
+			}
+			return w.archivedToo("monitor", a.str("query"), "list_monitors state=archived")
+		},
 		Build: func(a args) call {
 			q := query(a)
 			if s := a.str("state"); s != "" {
@@ -417,6 +432,7 @@ var baseTools = []tool{
 			{Name: "script", Type: "string", Desc: "Bash script (without a plan). It runs without arguments or a terminal.", MaxLen: 256 << 10},
 			{Name: "plan", Type: "string", Desc: planDesc, MaxLen: 64 << 10},
 			{Name: "replaces", Type: "string", Desc: "Hand-made .service unit it replaces (from adopt_job): what started it (timer, .path or boot) is stopped when this is applied."}},
+		Untrusted: []string{"$.applyError"},
 		Build: func(a args) call {
 			b := map[string]any{"machineId": a.num("machineId"), "name": a.str("name"), "title": a.str("title"), "kind": a.str("kind"),
 				"schedule": a.str("schedule"), "persistent": a["persistent"] == true, "enabled": a["enabled"] != false, "timeout": a.str("timeout"), "script": a.str("script"), "replaces": a.str("replaces")}
@@ -448,6 +464,7 @@ var baseTools = []tool{
 			{Name: "timeout", Type: "string", Desc: "Time limit."},
 			{Name: "requires", Type: "string", Desc: "Units it needs, comma-separated."},
 			{Name: "requiresMounts", Type: "string", Desc: "Paths whose mounts it needs, comma-separated (empty: none)."}},
+		Untrusted: []string{"$.applyError"},
 		Build: func(a args) call {
 			b := map[string]any{}
 			for _, k := range []string{"title", "kind", "schedule", "timeout"} {
@@ -472,6 +489,7 @@ var baseTools = []tool{
 		Description: "Replaces the script of a Farranest task (runs as root). It is applied directly; if something goes wrong, you can go back to the previous version.",
 		Params: []param{{Name: "taskId", Type: "integer", Desc: "Task id.", Required: true, Min: 1},
 			{Name: "script", Type: "string", Desc: "El script bash completo.", Required: true, MaxLen: 256 << 10}},
+		Untrusted: []string{"$.applyError"},
 		Build: func(a args) call {
 			return call{Method: "PUT", Path: "/api/v1/tasks/" + id(a, "taskId") + "/script", Body: map[string]any{"script": a.str("script")}}
 		}},
@@ -479,6 +497,7 @@ var baseTools = []tool{
 		Description: "Replaces the plan of a Farranest backup (what it keeps, where, for how long and how it is checked); Farranest rewrites its script. It is applied directly, unless it can delete backups (keeping less than before, or another repository, copy or tag): then it waits for a person. Read the current plan with get_task.",
 		Params: []param{{Name: "taskId", Type: "integer", Desc: "Task id.", Required: true, Min: 1},
 			{Name: "plan", Type: "string", Desc: planDesc, Required: true, MaxLen: 64 << 10}},
+		Untrusted: []string{"$.applyError"},
 		Build: func(a args) call {
 			return call{Method: "PUT", Path: "/api/v1/tasks/" + id(a, "taskId") + "/script", Body: map[string]any{"plan": planArg(a.str("plan"))}}
 		}},
@@ -528,6 +547,8 @@ var baseTools = []tool{
 			{Name: "autonomy", Type: "string", Desc: "Only for an agent that acts (autonomy not null in get_agent): it is the autopilot policy for its actions. auto: the autopilot does it and checks it; ask: waits for a person; never: only diagnoses. \"auto\" also removes its brake.", Enum: []string{"never", "ask", "auto"}},
 			{Name: "budget", Type: "integer", Desc: "Tokens per month with a paid model (Anthropic or a server outside the home); 0 = no limit.", Max: 1_000_000_000},
 			{Name: "reason", Type: "string", Desc: "Why: what it does wrong now and what the proposal changes.", Required: true, MaxLen: 500}},
+		Untrusted: []string{"$.activity.last.subject", "$.activity.last.verdict", "$.activity.last.error", "$.activity.last.tools[*].note",
+			"$.recent[*].subject", "$.recent[*].verdict", "$.recent[*].error", "$.recent[*].tools[*].note", "$.versions[*].note"},
 		Build: func(a args) call {
 			b := map[string]any{"note": a.str("reason")}
 			if a.has("criteria") {
@@ -603,6 +624,7 @@ var baseTools = []tool{
 		Params: []param{{Name: "runbookId", Type: "string", Desc: "Runbook id (from list_runbooks).", Required: true},
 			{Name: "target", Type: "string", Desc: "Only with \"" + restartRunbook + "\": the container, \"<machineId>:<name>\" (from list_containers) or its name if there is only one."},
 			{Name: "dryRun", Type: "boolean", Desc: "Simulate without acting."}},
+		Untrusted: []string{"$.steps[*].summary", "$.steps[*].message"},
 		Build: func(a args) call {
 			body := map[string]any{"dryRun": a["dryRun"] == true}
 			if a.has("target") {
@@ -642,6 +664,7 @@ var baseTools = []tool{
 		Description: "Marks a device as known (or unknown) and, if you wish, gives it a name. Only if the person has recognised it: never deduce that a device is theirs from the name it announces.",
 		Params: []param{pMAC(), {Name: "known", Type: "boolean", Desc: "true: known; false: unknown.", Required: true},
 			{Name: "name", Type: "string", Desc: "A name of your own for the device."}},
+		Untrusted: []string{"$.hostname", "$.names", "$.vendor"},
 		Build: func(a args) call {
 			body := map[string]any{"known": a["known"] == true}
 			if n := a.str("name"); n != "" {
@@ -753,6 +776,7 @@ var baseTools = []tool{
 	{Name: "revert_update", Title: "Revert update", Scopes: update, Class: Reversible, On: onRun, Asks: notLastUpdate,
 		Description: "Returns a container to the version an earlier update started from, by the same path (a new commit in Git, or in place). The version it leaves behind is not applied again on its own. Going back over a major, a pinned image or a database beyond a patch returns 202 with an approval pending from a person.",
 		Params:      []param{{Name: "runId", Type: "integer", Desc: "Update id (from get_update or list_updates).", Required: true, Min: 1}},
+		Untrusted:   []string{"$.assessment", "$.diagnosis"},
 		Build: func(a args) call {
 			return call{Method: "POST", Path: "/api/v1/updates/runs/" + id(a, "runId") + "/revert"}
 		}},
@@ -790,13 +814,18 @@ var baseTools = []tool{
 		}},
 }
 
+// fixNothing change what Farranest watches, not what fails: no incident ends with them.
+var fixNothing = []string{"create_monitor", "edit_monitor", "set_monitor_state", "create_service", "edit_service", "set_service_state",
+	"decide_discovered", "scan_services", "stop_ignoring", "undo_change"}
+
 func init() {
 	for i := range Tools {
 		t := &Tools[i]
 		if t.effect() { // sent as headers
-			t.Params = append(t.Params,
-				param{Name: "incidentId", Type: "integer", Desc: "Incident you are trying to fix: Farranest will check whether it resolves and notify the person if not.", Min: 1},
-				param{Name: "idempotencyKey", Type: "string", Desc: "Key to retry without repeating the action; if missing, Farranest generates one."})
+			if !slices.Contains(fixNothing, t.Name) {
+				t.Params = append(t.Params, param{Name: "incidentId", Type: "integer", Desc: "Incident this fixes.", Min: 1})
+			}
+			t.Params = append(t.Params, param{Name: "idempotencyKey", Type: "string", Desc: "Key to retry without repeating the action; if missing, Farranest generates one."})
 		}
 	}
 }

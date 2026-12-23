@@ -1527,7 +1527,7 @@ else decides it (`internal/mcp/class.go`):
 | Class | In the chat | Tools |
 |---|---|---|
 | `look` | runs | everything that only reads, and `check_monitor` |
-| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `undo_change` of the last change of a target when it deletes nothing and is no setting |
+| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `undo_change` when nothing changed later in the target or in what is archived with it, and it loses nothing and is no setting |
 | `ask` | a card the person confirms | everything else |
 
 - The class may depend on the arguments (`ClassOf`) or on what Farranest knows of the
@@ -1557,12 +1557,17 @@ else decides it (`internal/mcp/class.go`):
 
 **Coverage.** `TestEveryOperationHasATool` (`cmd/farranest/coverage_test.go`) walks the
 registered routes, calls every tool to see which ones it reaches, and fails if one has neither a tool nor
-a reason in its list `noTool`. A new route needs one of the two. `pending` holds the ones that will
+a reason in its list `noTool`. A new route needs one of the two. The parts outside `httpapi` add theirs
+in `partRoutes` (`cmd/farranest/routes.go`), which `run()` and the test share.
+`TestToolsMarkTheSameDataAlike` fails if two tools return the same type of response and only one
+marks its outside fields in `Untrusted`. `pending` holds the ones that will
 get a tool; it only gets shorter. Families live in their own file (`monitors.go`,
 `services.go`, `audit.go`) and `Tools` joins them.
 
 An empty list from `list_monitors`, `list_services` or `list_discovered` says where else it is:
-"1 archived monitor (list_monitors state=archived)". The `Empty` field of the tool writes it.
+"1 archived monitor (list_monitors state=archived)". The `Empty` field of the tool writes it. A list
+with results says it too when some of what matches is archived (`More`). Searching ignores accents,
+case and separators (`internal/search`): "homeassistant" finds "Home Assistant".
 
 Tool groups: monitors (`list_monitors`, `get_monitor`, `monitor_history`, `uptime_summary`,
 `check_monitor`, `create_monitor`, `edit_monitor`, `set_monitor_state`), services

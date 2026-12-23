@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/search"
 )
 
 type Entry struct {
@@ -47,15 +48,24 @@ type Log struct {
 	Hub    *events.Hub
 	mu     sync.Mutex
 	h      map[string]Handler
+	now    map[string]func(context.Context, json.RawMessage) *Undo
 	latest map[string]bool
 }
 
 func New(db *sql.DB, hub *events.Hub) *Log {
-	return &Log{DB: db, Hub: hub, h: map[string]Handler{}, latest: map[string]bool{}}
+	return &Log{DB: db, Hub: hub, h: map[string]Handler{}, now: map[string]func(context.Context, json.RawMessage) *Undo{}, latest: map[string]bool{}}
 }
 
 // Handle registers how to undo one kind of change.
 func (l *Log) Handle(kind string, fn Handler) { l.mu.Lock(); l.h[kind] = fn; l.mu.Unlock() }
+
+// HandleBack is Handle for a kind whose undo can be undone: now is how things are
+// before it runs, nil when there is nothing to put back.
+func (l *Log) HandleBack(kind string, now func(ctx context.Context, data json.RawMessage) *Undo, fn Handler) {
+	l.mu.Lock()
+	l.h[kind], l.now[kind] = fn, now
+	l.mu.Unlock()
+}
 
 // HandleLatest registers a kind whose undo data is a snapshot of the whole
 // state: only its newest entry can be undone, or restoring an older snapshot
@@ -110,7 +120,7 @@ type Filter struct {
 	// Target and Action are whole ("monitor:12", "monitor.update") or only
 	// their first part ("monitor").
 	Target, Action string
-	// Text is in the summary, where the names are.
+	// Text is in the summary, where the names are (search.Matches).
 	Text         string
 	Since, Until time.Time // Until is left out
 }
@@ -127,9 +137,6 @@ func (f Filter) where() (string, []any) {
 	}
 	if f.Action != "" {
 		add(`(action=? OR substr(action,1,?)=?)`, f.Action, utf8.RuneCountInString(f.Action)+1, f.Action+".")
-	}
-	if f.Text != "" {
-		add(`instr(lower(summary),lower(?))>0`, f.Text)
 	}
 	if !f.Since.IsZero() {
 		add(`at>=?`, f.Since.UnixMilli())
@@ -162,20 +169,26 @@ func (l *Log) Find(ctx context.Context, f Filter, limit int, before int64) ([]En
 		q += ` WHERE ` + where
 	}
 	// By time, not id: the demo writes rows with past times, in any order.
-	q += ` ORDER BY at DESC, id DESC LIMIT ?`
-	args = append(args, limit)
+	q += ` ORDER BY at DESC, id DESC`
+	if f.Text == "" {
+		q += ` LIMIT ?`
+		args = append(args, limit)
+	}
 	rows, err := l.DB.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []Entry{}
-	for rows.Next() {
+	for len(out) < limit && rows.Next() {
 		var e Entry
 		var at int64
 		var undone sql.NullInt64
 		if err := rows.Scan(&e.ID, &at, &e.Actor, &e.ActorKind, &e.Action, &e.Target, &e.Summary, &e.Undoable, &undone, &e.UndoneBy); err != nil {
 			return nil, err
+		}
+		if !search.Matches(f.Text, e.Summary) {
+			continue
 		}
 		e.At = time.UnixMilli(at)
 		if undone.Valid {
@@ -206,8 +219,8 @@ func UndoneBy(ctx context.Context) string {
 func (l *Log) Undo(ctx context.Context, id int64, actor string) error {
 	var raw sql.NullString
 	var undone sql.NullInt64
-	var summary string
-	err := l.DB.QueryRowContext(ctx, `SELECT undo, undone_at, summary FROM audit WHERE id=?`, id).Scan(&raw, &undone, &summary)
+	var target, summary string
+	err := l.DB.QueryRowContext(ctx, `SELECT undo, undone_at, target, summary FROM audit WHERE id=?`, id).Scan(&raw, &undone, &target, &summary)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -222,7 +235,7 @@ func (l *Log) Undo(ctx context.Context, id int64, actor string) error {
 		return err
 	}
 	l.mu.Lock()
-	fn, latest := l.h[u.Kind], l.latest[u.Kind]
+	fn, now, latest := l.h[u.Kind], l.now[u.Kind], l.latest[u.Kind]
 	l.mu.Unlock()
 	if fn == nil {
 		return fmt.Errorf("no undo handler for %s", u.Kind)
@@ -248,10 +261,15 @@ func (l *Log) Undo(ctx context.Context, id int64, actor string) error {
 	if n, _ := res.RowsAffected(); n != 1 {
 		return ErrNotUndoable
 	}
+	var back *Undo
+	if now != nil {
+		back = now(ctx, u.Data)
+	}
 	if err := fn(context.WithValue(ctx, undoerKey{}, actor), u.Data); err != nil {
 		l.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE audit SET undone_at=NULL, undone_by=NULL WHERE id=?`, id)
 		return err
 	}
-	l.Record(ctx, actor, "audit.undo", fmt.Sprintf("audit:%d", id), "Undone: "+summary, nil)
+	// On the same target: undoing is one more change of it.
+	l.Record(ctx, actor, "audit.undo", target, "Undone: "+summary, back)
 	return nil
 }

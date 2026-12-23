@@ -30,8 +30,8 @@ var noTool = map[string][]string{
 		"machineApprove", "machineReject", "agentsEnroll", "mapToken", "mapPage"},
 	"an approval is a person's yes, so no assistant gives it": {"approvalsApprove", "approvalsReject", "pilotActionApprove", "pilotActionReject", "reviewDecide"},
 	"carries or decides where credentials go": {"providersPut", "aiConnsCreate", "aiConnsUpdate", "aiConnsDelete", "aiConnsTest", "proxmoxSettingsPut", "proxmoxTest",
-		"reposCreate", "reposInit", "selfBackupDownload", "selfBackupStatus", "configFileExport"},
-	"sets what Farranest does without asking, or whom it tells": {"settingsPut", "notificationsGet", "notificationsPut", "notificationsPreview", "notificationsReport", "notificationsTest",
+		"reposCreate", "reposInit", "selfBackupDownload"},
+	"sets what Farranest does without asking, or whom it tells": {"settingsPut", "notificationsGet", "notificationsPut", "notificationsPreview", "notificationsTest",
 		"networkSettingsPut", "updatesPolicy", "updatesSettingsPut", "pilotPut", "pilotRun", "pilotDigestSend", "statusPagePut"},
 	"takes a file from the person's computer": {"kumaImportPreview", "kumaImport"},
 	"the assistant's own conversations":       {"chatStatus", "chatServer", "chatList", "chatCreate", "chatDeleteAll", "chatGet", "chatRename", "chatDelete", "chatSend", "chatDecide"},
@@ -39,13 +39,13 @@ var noTool = map[string][]string{
 		"mapGet", "mapSummary", "mcpTools"},
 	"a drawing for people: the facts are in get_homelab_map": {"mapRegenerate"},
 	"the weather": {"widgetWeather"},
-	"there is nothing to do with it but wait for the next":          {"devicesDelete", "networkScan"},
-	"forgets a backup repository":                                   {"reposDelete"},
-	"turns a machine of Proxmox off, for people and their approval": {"proxmoxGuestPower"},
+	"deletes the history of a device; mark_device_known is what puts one right": {"devicesDelete"},
+	"forgets a backup repository": {"reposDelete"},
 }
 
 // pending are the ones that will have a tool (card 2A2). It only gets shorter.
 var pending = []string{
+	"proxmoxGuestPower", "networkScan", "selfBackupStatus", "configFileExport", "notificationsReport",
 	"proxmoxInventory", "thresholdsGet", "thresholdsPut", "machinesPatch", "settingsGet", "networkSettingsGet", "updatesSettingsGet", "providersList", "configFileGet",
 	"statusPageGet", "outboundList", "newVersion", "scannerStatus", "updateRunsList", "updateRunsGet", "updateFixGet", "updateFixDiscard", "updatesSkip",
 	"maintenanceList", "incidentAck", "incidentUnack", "incidentSilence", "devicesTimeline", "listRunbookRuns", "reviewList", "reposGet",
@@ -72,8 +72,19 @@ func TestEveryOperationHasATool(t *testing.T) {
 	}
 	used := toolRoutes(t)
 	routes := allRoutes()
+	has := map[string]bool{}
+	for tool, requests := range used {
+		for _, u := range requests {
+			rt := routeOf(routes, u)
+			if rt == nil { // a tool that calls no route is broken
+				t.Errorf("%s calls %s, which is no route", tool, u)
+				continue
+			}
+			has[rt.OperationID] = true
+		}
+	}
 	for _, rt := range routes {
-		has := slices.ContainsFunc(used, func(u string) bool { return fits(rt.Method+" "+rt.Path, u) })
+		has := has[rt.OperationID]
 		switch {
 		case !has && why[rt.OperationID] == "":
 			t.Errorf("%s (%s %s) has no tool: write it in internal/mcp, or its reason in noTool", rt.OperationID, rt.Method, rt.Path)
@@ -85,10 +96,50 @@ func TestEveryOperationHasATool(t *testing.T) {
 	for op := range why {
 		t.Errorf("%s is on a list and there is no such operation", op)
 	}
-	// And the other way round: a tool that calls no route is broken.
-	for _, u := range used {
-		if !slices.ContainsFunc(routes, func(rt httpapi.Route) bool { return fits(rt.Method+" "+rt.Path, u) }) {
-			t.Errorf("a tool calls %s, which is no route", u)
+}
+
+// The literal route answers, as in the server's own router.
+func TestRequestGoesToTheLiteralRoute(t *testing.T) {
+	routes := []httpapi.Route{{Method: "POST", Path: "/ignored/{id}", OperationID: "one"}, {Method: "POST", Path: "/ignored/stop", OperationID: "stop"}}
+	for request, want := range map[string]string{"POST /ignored/stop": "stop", "POST /ignored/7": "one"} {
+		if rt := routeOf(routes, request); rt == nil || rt.OperationID != want {
+			t.Errorf("%s: %+v, want %s", request, rt, want)
+		}
+	}
+	if rt := routeOf(routes, "GET /ignored/7"); rt != nil {
+		t.Errorf("no such route: %+v", rt)
+	}
+}
+
+// What a tool returns is outside text or not whichever tool returns it: one that
+// changes a monitor gives back the same monitor as the one that reads it.
+func TestToolsMarkTheSameDataAlike(t *testing.T) {
+	marked := map[string]string{} // response type → a tool that marks it
+	of := map[string][]string{}
+	routes := allRoutes()
+	outside := map[string]bool{}
+	for _, tl := range mcp.Tools {
+		outside[tl.Name] = len(tl.Untrusted) > 0
+	}
+	for tool, requests := range toolRoutes(t) {
+		for _, u := range requests {
+			rt := routeOf(routes, u)
+			if rt == nil || rt.Response == "" || rt.Response == "Object" {
+				continue
+			}
+			typ := strings.TrimPrefix(rt.Response, "[]")
+			of[typ] = append(of[typ], tool)
+			if outside[tool] {
+				marked[typ] = tool
+			}
+		}
+	}
+	for typ, tools := range of {
+		slices.Sort(tools)
+		for _, tool := range slices.Compact(tools) {
+			if marked[typ] != "" && !outside[tool] {
+				t.Errorf("%s returns a %s without Untrusted, and %s marks it", tool, typ, marked[typ])
+			}
 		}
 	}
 }
@@ -104,22 +155,7 @@ func allRoutes() []httpapi.Route {
 			f.Set(reflect.New(f.Type().Elem()))
 		}
 	}
-	out := srv.Routes()
-	// What run() adds with AddRoutes.
-	for _, r := range (&runbooks.Runner{}).Routes() {
-		out = append(out, httpapi.Route{Method: r.Method, Path: r.Path, OperationID: r.OperationID})
-	}
-	for _, r := range (&homelab.Service{}).Routes() {
-		out = append(out, httpapi.Route{Method: r.Method, Path: r.Path, OperationID: r.OperationID})
-	}
-	for _, r := range (&chat.Service{}).Routes() {
-		out = append(out, httpapi.Route{Method: r.Method, Path: r.Path, OperationID: r.OperationID})
-	}
-	for _, m := range []string{"Post", "Get", "Delete"} {
-		out = append(out, httpapi.Route{Method: strings.ToUpper(m), Path: "/api/v1/mcp", OperationID: "mcp" + m})
-	}
-	out = append(out, httpapi.Route{Method: "GET", Path: "/api/v1/mcp/tools", OperationID: "mcpTools"})
-	return append(out, pilotRoutes(&pilot.Pilot{})...)
+	return append(srv.Routes(), partRoutes(&runbooks.Runner{}, &mcp.Server{}, &chat.Service{}, &homelab.Service{}, &pilot.Pilot{})...)
 }
 
 type recorder struct{ calls []string }
@@ -131,12 +167,13 @@ func (r *recorder) Do(_ context.Context, _ caller.Caller, method, path string, _
 }
 
 // toolRoutes calls every tool with each value of its options and gives back the
-// requests they make.
-func toolRoutes(t *testing.T) []string {
-	rec := &recorder{}
-	srv := &mcp.Server{Doer: rec}
+// requests each one makes.
+func toolRoutes(t *testing.T) map[string][]string {
+	out := map[string][]string{}
 	person := caller.Caller{Kind: "user", Scopes: []string{"read", "logs", "restart", "update", "destructive", "admin"}}
-	for _, d := range srv.Defs(person) {
+	for _, d := range (&mcp.Server{}).Defs(person) {
+		rec := &recorder{}
+		srv := &mcp.Server{Doer: rec}
 		props := d.Schema["properties"].(map[string]any)
 		full, enums := map[string]any{}, map[string][]string{}
 		for name, v := range props {
@@ -168,8 +205,22 @@ func toolRoutes(t *testing.T) []string {
 				t.Fatalf("%s %v: %v", d.Name, a, err)
 			}
 		}
+		out[d.Name] = rec.calls
 	}
-	return rec.calls
+	return out
+}
+
+// routeOf is the route that answers a request; nil when none does.
+func routeOf(routes []httpapi.Route, request string) *httpapi.Route {
+	var found *httpapi.Route
+	for i, rt := range routes {
+		if route := rt.Method + " " + rt.Path; route == request {
+			return &routes[i]
+		} else if found == nil && fits(route, request) {
+			found = &routes[i]
+		}
+	}
+	return found
 }
 
 // fits: the request is one of this route ("GET /monitors/{id}").

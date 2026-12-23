@@ -80,6 +80,7 @@ var monitorTools = []tool{
 	{Name: "create_monitor", Title: "Create monitor", Scopes: admin, Class: Reversible, On: onNewMonitor,
 		Description: "Creates a monitor. Look first with list_monitors state=any: an archived one is recovered, not created again. Containers get theirs on their own (if one is missing, list_ignored). Passwords, headers and the rest of the options are set in the web.",
 		Params:      append([]param{{Name: "type", Type: "string", Desc: "Kind of check.", Required: true, Enum: monitorTypes}}, monitorFields(true)...),
+		Untrusted:   []string{"$.lastMessage"},
 		Build: func(a args) call {
 			b := bodyOf(a, monitorFields(true))
 			b["type"] = a.str("type")
@@ -88,6 +89,7 @@ var monitorTools = []tool{
 	{Name: "edit_monitor", Title: "Edit monitor", Scopes: admin, Class: Reversible, On: onEditedMonitor, Idempotent: true,
 		Description: "Changes a monitor: only the fields you pass.",
 		Params:      append([]param{pMonitor("Monitor id.")}, monitorFields(false)...),
+		Untrusted:   []string{"$.lastMessage"},
 		Build: func(a args) call {
 			return call{Method: "PATCH", Path: "/api/v1/monitors/" + id(a, "monitorId"), Body: bodyOf(a, monitorFields(false))}
 		}},
@@ -95,6 +97,7 @@ var monitorTools = []tool{
 		Description: "pause stops its checks and resume starts them again. archive takes it off the lists and keeps its history; recover brings an archived one back.",
 		Params: []param{pMonitor("Monitor id."),
 			{Name: "action", Type: "string", Desc: "What to do.", Required: true, Enum: []string{"pause", "resume", "archive", "recover"}}},
+		Untrusted: []string{"$.lastMessage"},
 		Build: func(a args) call {
 			p := "/api/v1/monitors/" + id(a, "monitorId")
 			switch a.str("action") {

@@ -66,6 +66,8 @@ type Verdict struct {
 	// InCase: every target was named by the person, is the page they have open,
 	// or depends directly on one of those.
 	InCase bool
+	// Says is what the arguments do not tell a person about it.
+	Says string
 }
 
 // Judge classifies one call and checks its targets against the case with
@@ -85,6 +87,9 @@ func (s *Server) Judge(ctx context.Context, c caller.Caller, name string, raw ma
 	}
 	w := &world{ctx: ctx, c: c, doer: s.Doer, cs: cs}
 	v.Targets = t.On(w, a)
+	if t.Says != nil {
+		v.Says = t.Says(w, a)
+	}
 	if v.Class == Reversible && (t.Asks != nil && t.Asks(w, a) || slices.ContainsFunc(v.Targets, w.mayStopFarranest)) {
 		v.Class = Ask
 	}

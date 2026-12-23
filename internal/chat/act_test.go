@@ -345,3 +345,24 @@ func TestUndoTakesTheRoleOfThePerson(t *testing.T) {
 		t.Fatalf("without the admin permission: %v, changes %v", got, e.doer.changes())
 	}
 }
+
+func TestCardsSayWhatTheyActOn(t *testing.T) {
+	card := func(call llm.ToolCall) string {
+		e := newEnv(t)
+		_, rec := e.turn(t, admin, e.conv(t, admin), "what about jellyfin?", "", readLogs, call)
+		cards := rec.find("confirm")
+		if len(cards) != 1 {
+			t.Fatalf("%s: %d cards", call.Name, len(cards))
+		}
+		return cards[0]["call"].(map[string]any)["action"].(map[string]any)["description"].(string)
+	}
+	if got := card(tc("u", "undo_change", `{"auditId":2}`)); !strings.Contains(got, "Monitor “Library” created") || !strings.Contains(got, "monitor:20") {
+		t.Errorf("undo: %s", got)
+	}
+	if got := card(tc("m", "create_monitor", `{"name":"Wiki","type":"http","target":"https://wiki.example.com"}`)); !strings.Contains(got, `address "https://wiki.example.com"`) || strings.Contains(got, "container") {
+		t.Errorf("monitor: %s", got)
+	}
+	if got := card(tc("r", "run_runbook", `{"runbookId":"restart","target":"1:grafana"}`)); !strings.Contains(got, `container "1:grafana"`) {
+		t.Errorf("runbook: %s", got)
+	}
+}

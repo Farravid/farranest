@@ -24,8 +24,10 @@ var putAway = attic{
 	"containers": `[]`, "machines": `[{"id":1,"name":"atlas"},{"id":2,"name":"tower"}]`,
 	"services":                        `[{"id":1,"name":"Films","url":"https://films.example.com"}]`,
 	"services?state=archived":         `[{"id":2,"name":"Recipes","url":"https://recipes.example.com"},{"id":3,"name":"Films"}]`,
+	"services?archived=1":             `[{"id":1,"name":"Films"},{"id":2,"name":"Recipes"},{"id":3,"name":"Films"}]`,
 	"monitors?all=1":                  `[{"id":10,"name":"Films web"},{"id":11,"name":"Router","target":"192.0.2.1"}]`,
 	"monitors?all=1&state=archived":   `[{"id":20,"name":"Library"},{"id":21,"name":"Recipes web","serviceId":2},{"id":22,"name":"Router"},{"id":23,"name":"Attic"},{"id":24,"name":"attic"}]`,
+	"monitors/20":                     `{"id":20,"name":"Library"}`,
 	"monitors/11":                     `{"id":11,"name":"Router","target":"192.0.2.1"}`,
 	"discovered":                      `[{"id":5,"name":"Wiki"},{"id":6,"name":"Notes"},{"id":7,"name":"notes"}]`,
 	"ignored":                         `[{"kind":"container","ref":"1:grafana","name":"grafana","machine":"atlas"},{"kind":"container","ref":"1:nginx","name":"nginx","machine":"atlas"},{"kind":"container","ref":"2:nginx","name":"nginx","machine":"tower"}]`,
@@ -69,6 +71,10 @@ func TestJudgeWhatWasPutAway(t *testing.T) {
 		{"the address it had", "Router fails too soon", "edit_monitor", `{"monitorId":11,"target":"192.0.2.1","retries":5}`, Reversible, true},
 		{"a card's address nobody wrote", "Films is wrong", "edit_service", `{"serviceId":1,"url":"https://example.net"}`, Reversible, false},
 		{"the address the card had", "rename Films", "edit_service", `{"serviceId":1,"url":"https://films.example.com","name":"Movies"}`, Reversible, true},
+		{"another's monitor for a card", "Films has no status", "edit_service", `{"serviceId":1,"monitorId":11}`, Reversible, false},
+		{"the monitor they said", "give Films the Router monitor", "edit_service", `{"serviceId":1,"monitorId":11}`, Reversible, true},
+		{"a card without one", "take the status off Films", "edit_service", `{"serviceId":1,"monitorId":0}`, Reversible, true},
+		{"another's monitor for a new card", "add films.example.net", "create_service", `{"name":"Films","url":"https://films.example.net","monitorId":11}`, Reversible, false},
 		{"a card's new address", "add films.example.net", "create_service", `{"name":"Films","url":"https://films.example.net"}`, Reversible, true},
 
 		{"discovered, named", "add the wiki", "decide_discovered", `{"discoveredId":5,"action":"accept"}`, Reversible, true},
@@ -115,5 +121,29 @@ func TestOnlyAPersonUndoes(t *testing.T) {
 	reader := caller.Caller{Kind: "user", Scopes: []string{"read"}}
 	if visible(find("undo_change"), reader) {
 		t.Error("undoing takes the admin permission, in the chat too")
+	}
+}
+
+// Every character of the catalog is paid in every conversation.
+func TestCatalogLeavesOutWhatNobodyUses(t *testing.T) {
+	for _, d := range (&Server{}).Defs(person) {
+		props := d.Schema["properties"].(map[string]any)
+		if _, ok := props["idempotencyKey"]; ok {
+			t.Errorf("%s: Farranest makes the idempotencyKey", d.Name)
+		}
+		in, ok := props["incidentId"].(map[string]any)
+		switch d.Name {
+		case "create_monitor", "edit_monitor", "set_monitor_state", "create_service", "edit_service", "set_service_state", "decide_discovered", "scan_services", "stop_ignoring", "undo_change":
+			if ok {
+				t.Errorf("%s takes an incidentId and fixes no incident", d.Name)
+			}
+		case "restart_container", "run_runbook":
+			if !ok || in["description"] != "Incident this fixes." {
+				t.Errorf("%s: incidentId %v", d.Name, in)
+			}
+		}
+	}
+	if _, ok := find("restart_container").schema()["properties"].(map[string]any)["idempotencyKey"]; !ok {
+		t.Error("MCP clients retry with an idempotencyKey")
 	}
 }

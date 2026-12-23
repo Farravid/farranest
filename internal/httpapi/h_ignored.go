@@ -12,6 +12,7 @@ import (
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/search"
 )
 
 // ignoredItem is something Farranest would add on its own and does not, because
@@ -73,7 +74,7 @@ func (s *Server) ignoredList(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	q := r.URL.Query().Get("q")
-	out := slices.DeleteFunc(list, func(it ignoredItem) bool { return !matches(q, it.Name, it.Ref, it.Machine) })
+	out := slices.DeleteFunc(list, func(it ignoredItem) bool { return !search.Matches(q, it.Name, it.Ref, it.Machine) })
 	writeJSON(w, 200, out)
 }
 
@@ -134,8 +135,10 @@ func (s *Server) restoreIgnored(ctx context.Context, data json.RawMessage) error
 	s.Store.DB.QueryRowContext(ctx, `SELECT id FROM discovered WHERE source||':'||source_ref=?`, d.Ref).Scan(&item.DiscoveredID)
 	s.Store.DB.QueryRowContext(ctx, `SELECT id FROM services WHERE source||':'||source_ref=? AND created_at>=?`, d.Ref, d.Since.UnixMilli()).Scan(&item.ServiceID)
 	if item.ServiceID != 0 {
-		// Not every monitor of the card: accepting it also takes in the one its container had.
-		rows, err := s.Store.DB.QueryContext(ctx, `SELECT id FROM monitors WHERE deleted_at IS NULL AND created_at>=? AND json_valid(config) AND json_extract(config,'$.serviceId')=?`, d.Since.UnixMilli(), item.ServiceID)
+		// Not every monitor of the card: accepting it also takes in the one its container
+		// had, and a person may have added another.
+		rows, err := s.Store.DB.QueryContext(ctx, `SELECT id FROM monitors WHERE deleted_at IS NULL AND created_at>=? AND json_valid(config) AND json_extract(config,'$.serviceId')=?
+			AND NOT EXISTS (SELECT 1 FROM audit WHERE action='monitor.create' AND target='monitor:'||monitors.id)`, d.Since.UnixMilli(), item.ServiceID)
 		if err != nil {
 			return err
 		}
@@ -149,10 +152,4 @@ func (s *Server) restoreIgnored(ctx context.Context, data json.RawMessage) error
 	}
 	b, _ := json.Marshal(map[string]any{"items": []autoItem{item}})
 	return s.forgetServices(ctx, b)
-}
-
-// matches: every word of q is in one of the fields. Nothing asked matches all.
-func matches(q string, fields ...string) bool {
-	text := strings.ToLower(strings.Join(fields, "\n"))
-	return !slices.ContainsFunc(strings.Fields(strings.ToLower(q)), func(w string) bool { return !strings.Contains(text, w) })
 }

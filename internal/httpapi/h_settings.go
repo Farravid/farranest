@@ -749,13 +749,31 @@ func (s *Server) registerUndo() {
 		_, err := db.ExecContext(ctx, `DELETE FROM services WHERE id=?`, d.ID)
 		return err
 	})
-	s.Audit.Handle("service.restore", func(ctx context.Context, data json.RawMessage) error {
-		var d struct {
-			Service serviceRow   `json:"service"`
-			Monitor *monitorSnap `json:"monitor"`
+	s.Audit.HandleBack("service.restore", func(ctx context.Context, data json.RawMessage) *audit.Undo {
+		var d, now serviceSnap
+		json.Unmarshal(data, &d)
+		var err error
+		if now.Service, err = s.loadService(ctx, d.Service.ID); err != nil {
+			return nil
 		}
+		if d.Created != nil {
+			if cfg, tok, ok := s.Engine.Snapshot(*d.Created); ok {
+				now.Monitor = &monitorSnap{cfg, tok}
+			}
+		}
+		if d.Monitor != nil {
+			now.Created = &d.Monitor.Config.ID
+		}
+		return audit.NewUndo("service.restore", now)
+	}, func(ctx context.Context, data json.RawMessage) error {
+		var d serviceSnap
 		if err := json.Unmarshal(data, &d); err != nil {
 			return err
+		}
+		if d.Created != nil {
+			if err := s.Engine.Delete(ctx, *d.Created); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
 		if d.Monitor != nil {
 			kept, cleared, err := s.Engine.Restore(ctx, d.Monitor.Config, d.Monitor.Token)
@@ -770,7 +788,15 @@ func (s *Server) registerUndo() {
 		}
 		return err
 	})
-	s.Audit.Handle("service.login", func(ctx context.Context, data json.RawMessage) error {
+	s.Audit.HandleBack("service.login", func(ctx context.Context, data json.RawMessage) *audit.Undo {
+		var d loginUndo
+		json.Unmarshal(data, &d)
+		now, err := s.loadService(ctx, d.ID)
+		if err != nil {
+			return nil
+		}
+		return audit.NewUndo("service.login", loginUndo{now.ID, now.CreatedAt, now.LoginSet})
+	}, func(ctx context.Context, data json.RawMessage) error {
 		var d loginUndo
 		if err := json.Unmarshal(data, &d); err != nil {
 			return err
@@ -830,7 +856,15 @@ func (s *Server) registerUndo() {
 		json.Unmarshal(data, &d)
 		return s.Engine.Delete(ctx, d.ID)
 	})
-	s.Audit.Handle("monitor.restore", func(ctx context.Context, data json.RawMessage) error {
+	s.Audit.HandleBack("monitor.restore", func(_ context.Context, data json.RawMessage) *audit.Undo {
+		var d monitorSnap
+		json.Unmarshal(data, &d)
+		cfg, tok, ok := s.Engine.Snapshot(d.Config.ID)
+		if !ok {
+			return nil
+		}
+		return audit.NewUndo("monitor.restore", monitorSnap{cfg, tok})
+	}, func(ctx context.Context, data json.RawMessage) error {
 		var d monitorSnap
 		if err := json.Unmarshal(data, &d); err != nil {
 			return err

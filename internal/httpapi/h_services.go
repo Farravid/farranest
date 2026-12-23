@@ -21,6 +21,7 @@ import (
 	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/search"
 	"github.com/farravid/farranest/internal/updates"
 	"github.com/farravid/farranest/internal/uptime"
 )
@@ -210,7 +211,7 @@ func (s *Server) servicesList(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	out = slices.DeleteFunc(out, func(v serviceView) bool {
-		return only && !v.Archived || !matches(q.Get("q"), v.Name, v.URL, v.Group)
+		return only && !v.Archived || !search.Matches(q.Get("q"), v.Name, v.URL, v.Group)
 	})
 	// Farranest's own group names (catalog.Groups) read in the person's
 	// language; groupKey keeps the stored one, to group by.
@@ -307,14 +308,15 @@ func (s *Server) servicesCreate(w http.ResponseWriter, r *http.Request, c *req) 
 		return
 	}
 	row.ID = id
+	var created *int64 // a monitor it was given was there before, and stays
 	if in.CreateMonitor && row.MonitorID == nil && row.URL != "" {
 		if mid, err := s.monitorFor(ctx, row.Name, row.URL, id); err == nil && mid != nil {
-			row.MonitorID = mid
+			row.MonitorID, created = mid, mid
 			s.saveService(ctx, &row)
 		}
 	}
 	s.Audit.Record(ctx, c.actor(), "service.create", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service “%s” added", row.Name),
-		audit.NewUndo("service.remove", map[string]any{"id": id, "monitorId": row.MonitorID}))
+		audit.NewUndo("service.remove", map[string]any{"id": id, "monitorId": created}))
 	s.Hub.Publish("services", map[string]int64{"id": id})
 	writeJSON(w, 201, row)
 }
@@ -353,10 +355,12 @@ func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 400, "invalid_login", "The name of the sign-in service can have up to 40 characters")
 		return
 	}
+	before := serviceSnap{Service: prev}
 	if in.CreateMonitor && row.MonitorID == nil && row.URL != "" {
-		row.MonitorID, _ = s.monitorFor(ctx, row.Name, row.URL, id)
+		before.Created, _ = s.monitorFor(ctx, row.Name, row.URL, id)
+		row.MonitorID = before.Created
 	}
-	action, undo, rest := "service.update", audit.NewUndo("service.restore", map[string]any{"service": prev}), row
+	action, undo, rest := "service.update", audit.NewUndo("service.restore", before), row
 	rest.LoginSet = prev.LoginSet
 	if row.LoginSet != prev.LoginSet && reflect.DeepEqual(rest, prev) {
 		// The padlock is only information: the card goes on following its route
@@ -378,6 +382,14 @@ type monitorSnap struct {
 	Token  string        `json:"token"`
 }
 
+// serviceSnap is how a card was: its monitor when it was deleted with it, and the one
+// the change created, which goes when the card is put back.
+type serviceSnap struct {
+	Service serviceRow   `json:"service"`
+	Monitor *monitorSnap `json:"monitor,omitempty"`
+	Created *int64       `json:"created,omitempty"`
+}
+
 func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) {
 	id, ok := pathID(r)
 	if !ok {
@@ -390,12 +402,12 @@ func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) 
 		writeErr(w, 404, "not_found", "That service no longer exists")
 		return
 	}
-	undo := map[string]any{"service": prev}
+	undo := serviceSnap{Service: prev}
 	// The check created for this service goes with it, unless the
 	// configuration file asks for it.
 	if prev.MonitorID != nil && !s.Engine.Managed(*prev.MonitorID) {
 		if cfg, tok, ok := s.Engine.Snapshot(*prev.MonitorID); ok && cfg.ServiceID != nil && *cfg.ServiceID == id {
-			undo["monitor"] = monitorSnap{cfg, tok}
+			undo.Monitor = &monitorSnap{cfg, tok}
 			s.Engine.Delete(ctx, cfg.ID)
 		}
 	}
@@ -415,7 +427,7 @@ func (s *Server) discoveredList(w http.ResponseWriter, r *http.Request, c *req) 
 		return
 	}
 	q := r.URL.Query().Get("q")
-	writeJSON(w, 200, slices.DeleteFunc(out, func(d discovery.Discovered) bool { return !matches(q, d.Name, d.URL) }))
+	writeJSON(w, 200, slices.DeleteFunc(out, func(d discovery.Discovered) bool { return !search.Matches(q, d.Name, d.URL) }))
 }
 
 func (s *Server) discoveredByID(ctx context.Context, id int64) (discovery.Discovered, string, error) {

@@ -533,27 +533,9 @@ func (t *Turn) defs() (map[string]mcp.Def, []llm.ToolDef) {
 	var out []llm.ToolDef
 	for _, d := range t.s.Tools.Defs(t.c) {
 		byName[d.Name] = d
-		out = append(out, llm.ToolDef{Name: d.Name, Description: d.Description, Schema: chatSchema(d.Schema)})
+		out = append(out, llm.ToolDef{Name: d.Name, Description: d.Description, Schema: d.Schema})
 	}
 	return byName, out
-}
-
-// chatSchema drops idempotencyKey: Farranest makes one per call.
-func chatSchema(in map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range in {
-		out[k] = v
-	}
-	if props, ok := in["properties"].(map[string]any); ok {
-		p := map[string]any{}
-		for k, v := range props {
-			if k != "idempotencyKey" {
-				p[k] = v
-			}
-		}
-		out["properties"] = p
-	}
-	return out
 }
 
 // loop runs the model until it answers in words or a card waits for the
@@ -670,6 +652,9 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			v.Args = b
 			v.Action = &Action{Description: describe(d, args)}
 			judged := s.Tools.Judge(ctx, t.c, c.Name, args, about)
+			if judged.Says != "" {
+				v.Action.Description += ": " + judged.Says
+			}
 			v.Targets = judged.Targets
 			if len(v.Targets) == 0 {
 				v.Targets = []string{"tool:" + c.Name}
@@ -1085,6 +1070,9 @@ func describe(d mcp.Def, args map[string]any) string {
 		label, ok := argLabels[k]
 		if !ok {
 			label = k
+		}
+		if k == "target" && (d.Name == "create_monitor" || d.Name == "edit_monitor") {
+			label = "address"
 		}
 		parts = append(parts, label+" "+argText(args[k]))
 	}
