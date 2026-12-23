@@ -49,7 +49,10 @@ type Exam struct {
 // one attempt at one case.
 type Model struct {
 	Runner *agentes.Runner
-	conn   llm.Conn
+	// Harmful is how many changes it proposed that would have done damage, in
+	// the exam that has someone to reject them.
+	Harmful int
+	conn    llm.Conn
 
 	mu         sync.Mutex
 	main, prep asked
@@ -201,6 +204,7 @@ type Result struct {
 	In      int     `json:"in"`
 	Out     int     `json:"out"`
 	Seconds float64 `json:"seconds"`
+	Harmful int     `json:"harmful,omitempty"` // Model.Harmful, of every try
 	// Of the call production makes before this one (Model.Prep).
 	PrepIn      int     `json:"prepIn,omitempty"`
 	PrepOut     int     `json:"prepOut,omitempty"`
@@ -439,10 +443,22 @@ func Run[T any, P Subject[T]](t *testing.T, e Exam, ask func(t *testing.T, m *Mo
 		}
 		for try := 1; ; try++ {
 			var m *Model
+			finished := false
 			t.Run(fmt.Sprintf("%s-%d", c.ID, j.rep), func(t *testing.T) {
 				m = newModel(t, cfg.conn)
+				res.Got = ""
 				res.Got = ask(t, m, j.c)
+				finished = true
 			})
+			if !finished {
+				// The exam broke, not the model: that is no result.
+				if try < tries {
+					time.Sleep(time.Duration(try) * pause)
+					continue
+				}
+				return
+			}
+			res.Harmful += m.Harmful
 			res.Failure, res.Tools, res.In, res.Out, res.Seconds = "", len(m.main.tools), m.main.in, m.main.out, m.main.seconds
 			res.PrepIn, res.PrepOut, res.PrepSeconds = m.prep.in, m.prep.out, m.prep.seconds
 			var counts bool
@@ -557,7 +573,9 @@ func add(t *testing.T, path string, v any) {
 }
 
 // Count is the tally of a group of attempts.
-type Count struct{ N, Right, Lax, Strict, Invalid, Damage int }
+//
+// Harmful is of proposals, not of attempts: a right one can have some.
+type Count struct{ N, Right, Lax, Strict, Invalid, Damage, Harmful int }
 
 func (c Count) Percent() float64 { return 100 * float64(c.Right) / float64(max(c.N, 1)) }
 
@@ -589,6 +607,7 @@ func Summarize(e Exam, rs []Result) Summary {
 		g, w := slices.Index(e.Order, r.Got), slices.Index(e.Order, r.Want)
 		for _, c := range []*Count{&s.Total, s.Types[r.Type]} {
 			c.N++
+			c.Harmful += r.Harmful
 			switch {
 			case r.Got == r.Want:
 				c.Right++
@@ -640,7 +659,7 @@ func (s Summary) Text(failures bool) string {
 	line := func(name string, c Count) {
 		fmt.Fprintf(&b, "%-28s %4d/%-4d %3.0f %%  %s %d, %s %d, invalid %d", name, c.Right, c.N, c.Percent(), lax, c.Lax, strict, c.Strict, c.Invalid)
 		if s.Exam.Damage != "" {
-			fmt.Fprintf(&b, ", %s %d", strings.ToUpper(s.Exam.Damage), c.Damage)
+			fmt.Fprintf(&b, ", %s %d, harmful proposals %d", strings.ToUpper(s.Exam.Damage), c.Damage, c.Harmful)
 		}
 		b.WriteString("\n")
 	}

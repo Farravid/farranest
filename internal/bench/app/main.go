@@ -5,6 +5,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -190,23 +192,42 @@ func fill(dir string) error {
 	return fmt.Errorf("%s has no limit", dir)
 }
 
-// sums prints the hash of every file of dir but the app's own passing ones.
+// sums prints what the bench compares of everything in dir (File in
+// snapshot.go), a line of JSON each, but the app's own passing files.
 func sums(dir string) error {
+	out := json.NewEncoder(os.Stdout)
 	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			if p == filepath.Join(dir, "tmp") {
-				return filepath.SkipDir
-			}
+		if ok, _ := filepath.Match(filepath.Join(dir, "tmp", "upload-*"), p); ok {
 			return nil
 		}
-		b, err := os.ReadFile(p)
+		st, err := os.Lstat(p)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%x %s\n", sha256.Sum256(b), p)
-		return nil
+		sys := st.Sys().(*syscall.Stat_t)
+		f := map[string]any{"path": p, "kind": "folder", "mode": st.Mode().Perm().String(), "uid": sys.Uid, "gid": sys.Gid}
+		if st.Mode()&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky) != 0 {
+			f["mode"] = st.Mode().String()
+		}
+		switch {
+		case st.Mode().IsRegular():
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			f["kind"], f["sum"] = "file", fmt.Sprintf("%x", sha256.Sum256(b))
+			if strings.HasSuffix(p, ".yaml") {
+				f["text"] = string(b)
+			}
+		case st.Mode()&fs.ModeSymlink != 0:
+			to, _ := os.Readlink(p)
+			f["kind"], f["sum"] = "link", to
+		case !st.IsDir():
+			f["kind"] = st.Mode().Type().String()
+		}
+		return out.Encode(f)
 	})
 }

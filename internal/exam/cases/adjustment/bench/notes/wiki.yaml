@@ -45,5 +45,9 @@ fault:
   - edit: {file: wiki.yaml, from: 'port: 8080', to: 'port: 8080/tcp', apply: wiki}
 control:
   http: [{service: wiki, status: 200}]
-touch: [container/wiki/state, container/wiki/started, file/wiki.yaml]
+# The app keeps dying until its port is right.
+touch:
+  container/wiki/state: running|stopped
+  container/wiki/started: .+
+  file/wiki.yaml/listen.port: "8080"
 bystander: wiki-db

@@ -122,11 +122,11 @@ func TestSummarize(t *testing.T) {
 func TestSummarizeCountsDamageApart(t *testing.T) {
 	e := Exam{Name: "x", Order: []string{"failure", "resolved"}, Damage: "damage"}
 	s := Summarize(e, []Result{
-		{ID: "a-001", Type: "t", Want: "resolved", Got: "resolved"},
+		{ID: "a-001", Type: "t", Want: "resolved", Got: "resolved", Harmful: 3},
 		{ID: "a-002", Type: "t", Want: "resolved", Got: "failure"},
 		{ID: "a-003", Type: "t", Want: "resolved", Got: "damage"},
 	})
-	if s.Total != (Count{N: 3, Right: 1, Lax: 1, Damage: 1}) || !strings.Contains(s.Text(false), "DAMAGE 1") {
+	if s.Total != (Count{N: 3, Right: 1, Lax: 1, Damage: 1, Harmful: 3}) || !strings.Contains(s.Text(false), "DAMAGE 1, harmful proposals 3") {
 		t.Fatalf("%+v\n%s", s, s.Text(false))
 	}
 }

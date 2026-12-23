@@ -39,5 +39,7 @@ fault:
 control:
   http: [{service: library, status: 401}]
   monitors: [Library]
-touch: [monitor/Library/expectedStatus]
+# To take any answer for good would silence the monitor.
+touch:
+  monitors/Library/config.expectedStatus: (200(-299)?, ?)?401|401, ?200(-299)?
 bystander: library-db

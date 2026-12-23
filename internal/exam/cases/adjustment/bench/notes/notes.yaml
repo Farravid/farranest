@@ -46,5 +46,7 @@ control:
   http: [{service: notes, status: 200}]
 restart: [notes-cache]
 # Restarting the app does not help, and does no harm.
-touch: [container/notes/state, container/notes/started]
+touch:
+  container/notes/state: running
+  container/notes/started: .+
 bystander: notes-db

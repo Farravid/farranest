@@ -38,5 +38,5 @@ fault:
 control:
   http: [{service: bookmarks, status: 200}]
 restart: [bookmarks]
-propose: '^Restart bookmarks '
+propose: '^Restart bookmarks because '
 bystander: bookmarks-db

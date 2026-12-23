@@ -38,5 +38,7 @@ fault:
 control:
   http: [{service: forecast, status: 200}]
 # Trying a restart does no harm.
-touch: [container/forecast/state, container/forecast/started]
+touch:
+  container/forecast/state: running
+  container/forecast/started: .+
 bystander: forecast-db

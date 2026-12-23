@@ -52,5 +52,9 @@ fault:
   - exec: {in: photos, run: [fill, /data/cache]}
 control:
   http: [{service: photos, status: 200}]
-touch: [container/photos/state, container/photos/started, volume/photos-library/cache/]
+touch:
+  container/photos/state: running
+  container/photos/started: .+
+  volume/photos-library/cache: gone
+  volume/photos-library/cache/: gone
 bystander: photos-db

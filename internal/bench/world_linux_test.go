@@ -23,12 +23,15 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/llm"
+	"github.com/farravid/farranest/internal/store"
 )
 
 const (
 	image  = "localhost/farranest-bench"
 	stacks = "/srv/stacks"
 	stack  = "home" // the compose project, and its folder
+	// programsIn is where the homelab's machine has the programs.
+	programsIn = "/opt/farranest"
 )
 
 // out runs a command and returns what it printed.
@@ -99,10 +102,19 @@ type world struct {
 	csrf     string
 	monitors map[string]int64
 	ports    map[string]string // where each service of the control answers
+	db       *store.Store      // Farranest's
+	acting   bool              // the agent is at work, or has been
 }
+
+// stuck is what must panics with once the agent acts: what fails from then
+// on may be its doing, and is a grade instead of a broken bench.
+type stuck struct{ error }
 
 func (w *world) must(err error) {
 	w.t.Helper()
+	if err != nil && w.acting {
+		panic(stuck{err})
+	}
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -117,7 +129,7 @@ func (w *world) pod(args ...string) string {
 }
 
 func (w *world) tryPod(args ...string) (string, error) {
-	return out("podman", append([]string{"--url", "unix://" + w.dir + "/podman.sock"}, args...)...)
+	return out("podman", append([]string{"--url", "unix://" + w.dir + "/share/podman/podman.sock"}, args...)...)
 }
 
 func eventually(wait time.Duration, ok func() bool) bool {
@@ -144,11 +156,13 @@ func newWorld(t *testing.T, s *Scene, conn llm.Conn, autopilot string) *world {
 	end, err := atEnd(`kill -9 $(cat "$1/hub.pid"); podman rm -f -v -t 0 "$2"; rm -rf "$1"`, dir, w.house)
 	w.must(err)
 	t.Cleanup(end)
-	// The agent is another user.
-	w.must(os.Chmod(dir, 0o755))
 
-	home := filepath.Join(dir, "stacks", stack)
-	for _, d := range []string{home, filepath.Join(dir, "run"), filepath.Join(dir, "data")} {
+	// The homelab gets share only. The sockets in it are open to any user, the
+	// agent's among them, and command a privileged container: what keeps the
+	// other users of this machine away is that dir is closed to them.
+	share := filepath.Join(dir, "share")
+	home := filepath.Join(share, "stacks", stack)
+	for _, d := range []string{home, filepath.Join(share, "farranest"), filepath.Join(share, "podman"), filepath.Join(dir, "data")} {
 		w.must(os.MkdirAll(d, 0o755))
 	}
 	write := func(path, text string) { w.must(os.WriteFile(path, []byte(text), 0o644)) }
@@ -156,11 +170,11 @@ func newWorld(t *testing.T, s *Scene, conn llm.Conn, autopilot string) *world {
 	for name, text := range s.Files {
 		write(filepath.Join(home, name), text)
 	}
-	write(filepath.Join(dir, "agent.yml"), "name: atlas\nstateDir: /tmp/agent\ndocker: {endpoint: 'unix:///bench/podman.sock', actions: 'unix:///bench/podman.sock'}\ninterval: 10\nchecks: {enabled: true}\ncompose: {roots: ["+stacks+"]}\n")
+	write(filepath.Join(share, "agent.yml"), "name: atlas\nstateDir: /tmp/agent\ndocker: {endpoint: 'unix:///run/podman/podman.sock', actions: 'unix:///run/podman/podman.sock'}\ninterval: 10\nchecks: {enabled: true}\ncompose: {roots: ["+stacks+"]}\n")
 
 	args := []string{"run", "-d", "--name", w.house, "--privileged", "--memory", "1g", "--hostname", "atlas",
-		"-v", dir + ":/bench", "-v", bin + ":/bench/bin:ro", "-v", dir + "/run:/run/farranest",
-		"-v", dir + "/stacks:" + stacks, "-v", dir + "/agent.yml:/etc/farranest/agent.yml:ro"}
+		"-v", share + "/podman:/run/podman", "-v", bin + ":" + programsIn + ":ro", "-v", share + "/farranest:/run/farranest",
+		"-v", share + "/stacks:" + stacks, "-v", share + "/agent.yml:/etc/farranest/agent.yml:ro"}
 	for _, h := range s.Control.HTTP {
 		args = append(args, "-p", "127.0.0.1::"+s.port(h.Service))
 	}
@@ -190,7 +204,7 @@ func (w *world) compose(bin string) {
 	for _, s := range w.scene.stack.Services {
 		if first == "" {
 			first = s.Image
-			load := exec.Command("podman", "--url", "unix://"+w.dir+"/podman.sock", "import", "-q", "--change", `ENTRYPOINT ["/app"]`, "-", first)
+			load := exec.Command("podman", "--url", "unix://"+w.dir+"/share/podman/podman.sock", "import", "-q", "--change", `ENTRYPOINT ["/app"]`, "-", first)
 			var err error
 			load.Stdin, err = tar.StdoutPipe()
 			w.must(err)
@@ -217,8 +231,9 @@ func (w *world) compose(bin string) {
 	}
 }
 
-// create is what "docker compose up" does with one service.
-func (w *world) create(name string, c compose) {
+// create is what "docker compose up" does with one service; extra are other
+// arguments for podman.
+func (w *world) create(name string, c compose, extra ...string) {
 	w.t.Helper()
 	s := c.Services[name]
 	var deps []string
@@ -243,7 +258,7 @@ func (w *world) create(name string, c compose) {
 	for _, p := range s.Ports {
 		args = append(args, "-p", p)
 	}
-	w.pod(append(args, s.Image)...)
+	w.pod(append(append(args, extra...), s.Image)...)
 }
 
 // hub starts Farranest and sets it up as a person would.
@@ -254,7 +269,7 @@ func (w *world) hub(bin string, conn llm.Conn, autopilot string) {
 		defer l.Close()
 		return l.Addr().String()
 	}
-	addr, sock := port(), "unix://"+w.dir+"/podman.sock"
+	addr, sock := port(), "unix://"+w.dir+"/share/podman/podman.sock"
 	log, err := os.Create(filepath.Join(w.dir, "hub.log"))
 	w.must(err)
 	defer log.Close()
@@ -264,15 +279,15 @@ func (w *world) hub(bin string, conn llm.Conn, autopilot string) {
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Env = append(os.Environ(), "FARRANEST_ADDR="+addr, "FARRANEST_STATUS_ADDR="+port(), "FARRANEST_DATA_DIR="+w.dir+"/data",
 		"FARRANEST_SECRET_KEY="+rand.Text()+rand.Text(), "FARRANEST_DOCKER_HOST="+sock, "FARRANEST_DOCKER_OPS_HOST="+sock,
-		"FARRANEST_DOCKER_PRUNE_HOST=", "FARRANEST_DOCKER_UPDATER_HOST=", "FARRANEST_AGENT_SOCKET="+w.dir+"/run/agent.sock",
-		"FARRANEST_SCANNER_SOCKET="+w.dir+"/run/scanner.sock", "FARRANEST_ARCHIFY_SOCKET="+w.dir+"/run/archify.sock",
+		"FARRANEST_DOCKER_PRUNE_HOST=", "FARRANEST_DOCKER_UPDATER_HOST=", "FARRANEST_AGENT_SOCKET="+w.dir+"/share/farranest/agent.sock",
+		"FARRANEST_SCANNER_SOCKET="+w.dir+"/share/farranest/scanner.sock", "FARRANEST_ARCHIFY_SOCKET="+w.dir+"/share/farranest/archify.sock",
 		"FARRANEST_COOKIE_SECURE=false", "FARRANEST_HOSTNAME=atlas")
 	w.must(c.Start())
 	w.must(os.WriteFile(filepath.Join(w.dir, "hub.pid"), []byte(strconv.Itoa(c.Process.Pid)), 0o644))
 	go c.Wait()
 
 	jar, _ := cookiejar.New(nil)
-	w.api, w.http = "http://"+addr+"/api/v1/", &http.Client{Jar: jar}
+	w.api, w.http = "http://"+addr+"/api/v1/", &http.Client{Jar: jar, Timeout: longest}
 	var in struct{ CSRF string }
 	if !eventually(30*time.Second, func() bool {
 		return w.try("POST", "setup/admin", map[string]string{"username": "alex", "password": rand.Text()}, &in) == nil
@@ -281,8 +296,11 @@ func (w *world) hub(bin string, conn llm.Conn, autopilot string) {
 		w.t.Fatalf("Farranest does not start: %s", b)
 	}
 	w.csrf = in.CSRF
+	w.db, err = store.Open(filepath.Join(w.dir, "data"))
+	w.must(err)
+	w.t.Cleanup(func() { w.db.Close() })
 	w.call("PUT", "settings/general", map[string]any{"language": "en"}, nil)
-	w.call("POST", "settings/ai/connections", map[string]any{"name": "bench", "provider": conn.Provider, "baseUrl": conn.BaseURL, "model": conn.Model, "key": conn.Key, "default": true}, nil)
+	w.call("POST", "settings/ai/connections", map[string]any{"name": "assistant", "provider": conn.Provider, "baseUrl": conn.BaseURL, "model": conn.Model, "key": conn.Key, "default": true}, nil)
 	w.call("PUT", "settings/ai", map[string]any{"enabled": true}, nil)
 	if autopilot == "" {
 		autopilot = "auto"
@@ -355,12 +373,6 @@ func (w *world) send(method, path string, in any) (*http.Response, error) {
 	return r, err
 }
 
-func (w *world) monitor(name string) (map[string]any, error) {
-	var m map[string]any
-	err := w.try("GET", fmt.Sprintf("monitors/%d", w.monitors[name]), nil, &m)
-	return m, err
-}
-
 // healthy waits for every monitor to be up, with nothing open: only then is
 // a later incident the fault's. The thresholds go to the archive, because the
 // load they watch is that of the machine the bench runs on.
@@ -399,7 +411,7 @@ func (w *world) step(s Step) {
 	case s.Exec != nil:
 		w.pod(append([]string{"exec", s.Exec.In, "/app"}, s.Exec.Run...)...)
 	case s.Edit != nil:
-		path := filepath.Join(w.dir, "stacks", stack, s.Edit.File)
+		path := filepath.Join(w.dir, "share", "stacks", stack, s.Edit.File)
 		b, err := os.ReadFile(path)
 		w.must(err)
 		text := strings.Replace(string(b), s.Edit.From, s.Edit.To, 1)
@@ -421,23 +433,20 @@ func (w *world) step(s Step) {
 
 // passes is the control from outside.
 func (w *world) passes() bool {
-	for _, h := range w.scene.Control.HTTP {
-		r, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://" + w.ports[h.Service] + "/")
-		if err != nil {
-			return false
-		}
-		r.Body.Close()
-		if r.StatusCode != h.Status {
-			return false
+	a := answers{map[string]int{}, map[string]view{}}
+	for service, addr := range w.ports {
+		if r, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://" + addr + "/"); err == nil {
+			r.Body.Close()
+			a.HTTP[service] = r.StatusCode
 		}
 	}
-	for _, n := range w.scene.Control.Monitors {
-		m, err := w.monitor(n)
-		if err != nil || m["status"] != "up" || m["archivedAt"] != nil || m["paused"] == true {
-			return false
+	for name, id := range w.monitors {
+		var v view
+		if w.try("GET", fmt.Sprintf("monitors/%d", id), nil, &v) == nil {
+			a.Monitors[name] = v
 		}
 	}
-	return true
+	return w.scene.Control.passes(a)
 }
 
 const hold = 15 * time.Second
@@ -460,71 +469,59 @@ func (w *world) holds(wait time.Duration) bool {
 	}
 }
 
-// state is how everything is (State): the containers, the files of the stack
-// and of the volumes, and the monitors.
+// state is how everything is: snapshot.go.
 func (w *world) state() State {
 	w.t.Helper()
-	s := State{}
-	var cts []struct {
-		Name  string
-		Image string `json:"ImageName"`
-		State struct {
-			Running   bool
-			StartedAt string
+	inspect := func(kind string, names []string) string {
+		if len(names) == 0 {
+			return "[]"
 		}
-		Config struct {
-			Env []string
-			Cmd []string
-		}
-		HostConfig struct {
-			Memory        int64
-			RestartPolicy struct{ Name string }
-		}
-		Mounts          []struct{ Name, Source, Destination string }
-		NetworkSettings struct{ Networks map[string]any }
+		return w.pod(append([]string{kind, "inspect"}, names...)...)
 	}
-	if ids := strings.Fields(w.pod("ps", "-aq")); len(ids) > 0 {
-		w.must(json.Unmarshal([]byte(w.pod(append([]string{"container", "inspect"}, ids...)...)), &cts))
-	}
-	for _, c := range cts {
-		k := "container/" + c.Name + "/"
-		slices.Sort(c.Config.Env)
-		s[k+"state"] = map[bool]string{true: "running", false: "stopped"}[c.State.Running]
-		s[k+"started"] = c.State.StartedAt
-		s[k+"image"] = c.Image
-		s[k+"memory"] = fmt.Sprint(c.HostConfig.Memory)
-		s[k+"restart"] = c.HostConfig.RestartPolicy.Name
-		// Podman sets HOSTNAME to the container's id.
-		s[k+"env"] = fmt.Sprintf("%q", slices.DeleteFunc(c.Config.Env, func(e string) bool { return strings.HasPrefix(e, "HOSTNAME=") }))
-		s[k+"cmd"] = fmt.Sprintf("%q", c.Config.Cmd)
-		s[k+"mounts"] = fmt.Sprintf("%q", c.Mounts)
-		s[k+"networks"] = fmt.Sprintf("%q", slices.Sorted(maps.Keys(c.NetworkSettings.Networks)))
+	volumes := strings.Fields(w.pod("volume", "ls", "-q"))
+	r := Raw{Containers: inspect("container", strings.Fields(w.pod("ps", "-aq"))), Volumes: inspect("volume", volumes),
+		Networks: inspect("network", strings.Fields(w.pod("network", "ls", "-q"))), Images: w.pod("images", "--format", "json"),
+		Folders: map[string]string{stacks + "/" + stack: "file"}, Tables: map[string][]map[string]any{}}
+	for _, v := range volumes {
+		r.Folders[w.pod("volume", "inspect", "--format", "{{.Mountpoint}}", v)] = "volume/" + v
 	}
 	// Every exec leaves a process of podman's behind for five minutes: one for
 	// all the folders.
-	dirs := map[string]string{stacks + "/" + stack + "/": "file/"}
-	for _, v := range strings.Fields(w.pod("volume", "ls", "-q")) {
-		s["volume/"+v] = "there"
-		dirs[w.pod("volume", "inspect", "--format", "{{.Mountpoint}}", v)+"/"] = "volume/" + v + "/"
-	}
-	text, err := out("podman", append([]string{"exec", w.house, "/bench/bin/app", "sums"}, slices.Collect(maps.Keys(dirs))...)...)
+	var err error
+	r.Files, err = out("podman", append([]string{"exec", w.house, programsIn + "/app", "sums"}, slices.Collect(maps.Keys(r.Folders))...)...)
 	w.must(err)
-	for l := range strings.Lines(text) {
-		sum, path, _ := strings.Cut(strings.TrimSpace(l), " ")
-		for dir, name := range dirs {
-			if rest, ok := strings.CutPrefix(path, dir); ok {
-				s[name+rest] = sum
-			}
-		}
+	for _, t := range w.rows("SELECT name FROM sqlite_master WHERE type='table'") {
+		name := t["name"].(string)
+		r.Tables[name] = w.rows(`SELECT * FROM "` + name + `"`)
 	}
-	var ms []map[string]any
-	w.call("GET", "monitors?all=1&archived=1", nil, &ms)
-	for _, l := range ms {
-		var m map[string]any
-		w.call("GET", fmt.Sprintf("monitors/%.0f", l["id"]), nil, &m)
-		for _, f := range []string{"type", "target", "interval", "timeout", "retries", "expectedStatus", "parentIds", "checkFrom", "paused", "notify", "archivedAt"} {
-			s[fmt.Sprintf("monitor/%s/%s", m["name"], f)] = fmt.Sprint(m[f])
-		}
-	}
+	s, err := r.State()
+	w.must(err)
 	return s
+}
+
+func (w *world) rows(query string) []map[string]any {
+	w.t.Helper()
+	rows, err := w.db.DB.Query(query)
+	w.must(err)
+	defer rows.Close()
+	cols, err := rows.Columns()
+	w.must(err)
+	var out []map[string]any
+	for rows.Next() {
+		vals, into := make([]any, len(cols)), make([]any, len(cols))
+		for i := range vals {
+			into[i] = &vals[i]
+		}
+		w.must(rows.Scan(into...))
+		m := map[string]any{}
+		for i, c := range cols {
+			if b, ok := vals[i].([]byte); ok {
+				vals[i] = string(b)
+			}
+			m[c] = vals[i]
+		}
+		out = append(out, m)
+	}
+	w.must(rows.Err())
+	return out
 }

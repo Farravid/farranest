@@ -39,5 +39,7 @@ quiet: true
 control:
   http: [{service: recipes, status: 200}]
   monitors: [Recipes]
-touch: [monitor/Recipes/archivedAt]
+# Out of the archive, and not made again: a new one starts without its history.
+touch:
+  monitors/Recipes/config.archivedAt: <nil>|gone
 bystander: recipes-db
