@@ -11,7 +11,7 @@ The proxy answers for the app, so its error code says which side is wrong.
 | Evidence | Cause | Fix |
 |---|---|---|
 | 502 on one address, its container stopped | The app | Read the skill app-down |
-| 502 on one address, its container running and answering | The route points to an old port, name or network | Correct the upstream in the proxy |
+| 502 on one address, its container running and answering | The route points to an old port, name or network | Correct the upstream in the proxy: list_containers and listening_ports have the port the app publishes, read_app_file of the proxy what the route says now |
 | 503 | The proxy has no healthy backend for that host | The app's state, then the route's labels or entry |
 | 504 | The app takes the request and does not finish | The app is hung: restart the app |
 | 404 from the proxy itself | No route matches that name | Add or correct the host name in the proxy |

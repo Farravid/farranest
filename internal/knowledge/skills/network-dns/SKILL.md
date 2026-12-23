@@ -6,6 +6,7 @@ description: Names that don't resolve, timeouts, no route, or several apps or ma
 Find how far the traffic gets. What fails at the same time tells more than each error.
 
 1. Scope it: list_incidents for everything failing and since when, homelab_changes for what changed just before. Done when you can say which of these it is: one app, one machine, one network, or everything.
+   If you have the tools that read inside a machine, check_from_machine tries the same address, port or name from another machine (dns with dnsServer asks one DNS server): what answers from one and not from the other says where it is cut. Checking a name may wait for a person's yes.
 2. Match the evidence:
 
 | Evidence | Cause | Fix |
@@ -14,7 +15,7 @@ Find how far the traffic gets. What fails at the same time tells more than each 
 | "no such host" for public names, from everywhere | The DNS server of the house | Restart it; until it answers, everything that uses names fails |
 | Names fail on one machine only | That machine's resolver | Its DNS setting, on the machine |
 | By IP it works, by name it does not | A DNS record is missing or old | Fix it in the DNS server |
-| "connection refused" | The host answers, nothing listens on that port | Read the skill app-down |
+| "connection refused" | The host answers, nothing listens on that port and address | listening_ports shows whether the app listens on another port, or only on 127.0.0.1; if it does not listen at all, read the skill app-down |
 | "i/o timeout", "no route to host" | Firewall, or the machine is off | get_machine: is it on and reporting? |
 | Only the apps behind one VPN container fail | The VPN container | Restart that container: its dependants go with it |
 | Only outside addresses fail | The internet connection | Nothing to restart at home; say since when |

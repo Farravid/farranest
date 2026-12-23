@@ -3,13 +3,13 @@ name: failed-update
 description: An app that broke after updating, an update that failed, was reverted or does not appear.
 ---
 
-1. Look: list_update_runs and get_update_run for the versions and the step it stopped in; get_update for the release notes; homelab_changes to see that the failure started with it; container_logs since the new version started. Done when you have both versions and the first error of the new one.
+1. Look: list_update_runs and get_update_run for the versions and the step it stopped in; get_update for the release notes; homelab_changes to see that the failure started with it; container_logs since the new version started, or search_container_logs from that moment if they no longer reach it. Done when you have both versions and the first error of the new one.
 2. Match the evidence:
 
 | Evidence | Cause | Fix |
 |---|---|---|
 | Farranest already went back to the old version | The check after the update failed | The app is fine: explain the error, and what the new version asks for |
-| The log asks for a renamed or missing variable, or a new path | A breaking change in the release | propose_update_fix; or the change in the compose file |
+| The log asks for a renamed or missing variable, or a new path | A breaking change in the release | propose_update_fix; or the change in the compose file, which read_app_file shows as it is now |
 | "migration failed", "database version is newer" | The data was already converted | The old version may not read it: restore the data from before, with the old version |
 | It broke and nothing else changed | A bug of the new version | revert_update |
 | The image could not be downloaded | Registry, network or rate limit | Try again later with apply_update; nothing changed in the app |

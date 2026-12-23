@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -36,6 +37,25 @@ func TestSkillsNameRealTools(t *testing.T) {
 				t.Errorf("%s: %q is not there", k.Name, m[0])
 			}
 		}
+	}
+}
+
+// What a skill says of the tools and of the other skills, where it was once wrong.
+func TestSkillsSendToWhatCanAnswer(t *testing.T) {
+	know := &knowledge.Store{Dir: filepath.Join(t.TempDir(), "none")}
+	text := map[string]string{}
+	for _, k := range know.Skills() {
+		text[k.Name] = k.Text
+	}
+	// list_units has services only: a timer is in search_units.
+	if s := text["overdue-backup"]; strings.Contains(s, "list_units") || !strings.Contains(s, "search_units with type `timer`") {
+		t.Error("overdue-backup does not look for the timer where it is")
+	}
+	if !strings.Contains(fmt.Sprint(find("search_units").Params), "timer") {
+		t.Error("search_units has no type timer")
+	}
+	if s := text["app-down"]; !strings.Contains(s, "except for the fix of a failed update") || !strings.Contains(text["failed-update"], "propose_update_fix") {
+		t.Error("app-down and failed-update disagree on who edits a compose file")
 	}
 }
 

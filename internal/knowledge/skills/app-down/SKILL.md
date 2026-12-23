@@ -6,17 +6,18 @@ description: An app, container or systemd unit that is down, killed (exit 137), 
 Find the lowest thing that is broken and act on that one. Restarting what depends on it fixes nothing.
 
 1. Read the failure: get_incident for the monitor, its error and earlier attempts; list_containers for the state of the app and of its neighbours (same compose project); container_logs or unit_logs for the last error before it stopped. Done when you can quote the line that explains the failure. If a neighbour is stopped, it is the cause: start that one and leave the app alone.
+   If you have the tools that read inside a machine, use them for what the log does not say: inspect_container (exit code, out of memory, Docker's own error when it could not start, output of the last health checks, network_mode), get_unit for a unit, search_container_logs or search_machine_logs for the moment it failed.
 2. Match the evidence:
 
 | Evidence | Cause | Fix |
 |---|---|---|
 | Its log names another container: "no such host", "connection refused" to a database or cache | That dependency is stopped | Start the dependency, then check the app |
 | Stopped, exit 0 or 137 or 143, no error of its own in the log | Something stopped or killed it once | Start it, even if you don't know what stopped it: nothing says that it will fail again. Exit 137 means killed, not out of memory |
-| The log or the monitor says out of memory | It needs more memory than its limit | A restart repeats it. Name the limit in the compose file and a higher value |
+| The log, the monitor or inspect_container says out of memory | It needs more memory than its limit | A restart repeats it. Name the limit in the compose file and a higher value |
 | Running, but every request times out; workers, pool or queue exhausted in the log | Hung | Restart it |
 | It lost the network of the container it shares (network_mode) | The network container restarted | Restart the network container: its dependants go with it |
-| Restarting in a loop, log says a variable, file, permission or port is wrong | Configuration | A restart repeats the error. Name the setting, the file and the value it needs |
-| "no space left on device" | Full disk | Make room first, then restart it: get_machine says which volume |
+| Restarting in a loop, log says a variable, file, permission or port is wrong | Configuration | A restart repeats the error. Name the setting, the file and the value it needs: read_app_file shows the file (list_app_files gives its path), listening_ports who holds a taken port |
+| "no space left on device" | Full disk | Make room first, then restart it: get_machine says which volume, folder_sizes what fills it |
 | It broke right after a new version | Update | Read the skill failed-update |
 | Several apps of one machine at once | The machine or its network | get_machine; read the skill network-dns or proxmox |
 
