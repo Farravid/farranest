@@ -180,6 +180,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/inplace` | In-place container update through the updater socket proxy: pull and recreate with the same configuration. |
 | `internal/kumaimport` | Reads an Uptime Kuma 2 database and plans monitors, notification channels and maintenance windows. |
 | `internal/l10n` | Translates the server's English messages to the reader's language. |
+| `internal/knowledge` | Docs and skills the assistants look up: parsing, catalog, search. |
 | `internal/llm` | One client for language models: OpenAI-compatible, Anthropic, Claude Code CLI; `Wrap` for untrusted text. |
 | `internal/mcp` | MCP server over streamable HTTP; each tool is one API route. |
 | `internal/network` | Hub side of the scanner link, device inventory, unknown-device alerts. |
@@ -1670,6 +1671,38 @@ person only if it is reversible and its target is in the case (chat, «Action
 classes») or by the autopilot's policy (agents), and an effect is bound to the
 object of the call.
 
+The two tools that return guidance (`search_knowledge`, `read_knowledge`) are the
+exception: `Trusted` in `mcp.Tools`, so they are neither wrapped nor count as reading
+outside data. Their errors are wrapped like any other.
+
+### Knowledge
+
+`internal/knowledge` holds what an assistant can look up, from three origins:
+
+| `origin` | What | Where |
+|---|---|---|
+| `docs` | the website's pages | `website/src/content/docs/*.md`, embedded by `docs.go` |
+| `builtin` | the skills that come with Farranest | `internal/knowledge/skills/<name>/SKILL.md`, embedded |
+| `own` | the person's skills | `<data dir>/skills/<name>/SKILL.md`, read at each use |
+
+- A **skill** is a `SKILL.md`: a YAML header with `name` (the folder's) and `description`, and
+  a body. One of the person's replaces the built-in of the same name; a file with an error is
+  listed with it, is not used, and replaces nothing. The names turned off are in
+  `settings.Skills.Off`; a name leaves it when the person's file is deleted, and undoing that
+  puts it back. A file that can't be read whole (`whole: false`) leaves no undo when it is
+  deleted or replaced.
+- **Catalog**: the name and description of every skill in use go in the description of
+  `read_knowledge`, so the chat, the watchdog and MCP clients have them without their loops
+  knowing. It has 1,400 characters: when they don't fit, descriptions are shortened and then
+  names left out, the person's last. The docs are not in it; they are searched.
+- **Search**: one FTS5 table in memory, rebuilt when a skill changes, with one row per skill
+  and per section of the docs. The tokenizer removes accents, and only the beginning of a long
+  word has to match, because the docs are in English and people ask in other languages.
+- **Trust**: a skill is followed as the person's words. So only a person's session writes one
+  (`.person()` routes), and no tool does: `undo_change` refuses the entries of a skill. It guides and never authorizes: the class of each
+  tool («Action classes») decides, whatever a skill says.
+- Every tool a built-in skill names must exist (`internal/mcp/knowledge_test.go`).
+
 ### Agents and profiles
 
 The agents are a fixed registry in `internal/perfiles` (`All`). Each has
@@ -1686,7 +1719,7 @@ temperature). On Anthropic, `high` also asks for adaptive thinking.
 | `inventory` | `pilot` | `internal/pilot` | `list_services`, `list_devices`, `list_containers`, `get_homelab_node` | nothing (suggests names, icons, groups) |
 | `diagrams` | `regenerate`, `repair`, `review` | `internal/diagrams` | nothing (no tools: it receives the facts and the diagrams in force in the prompt) | nothing (writes IR, which is validated and checked before it is kept) |
 | `assistant` | `chat` | `internal/chat` | the person's tools | reversible changes at once; the others with a confirmation card |
-| `watchdog` | `diagnosis` | `internal/vigilante` | incidents, monitors, logs, machines, metrics, containers, homelab facts, pilot actions, jobs | `run_runbook` (`restart`), `restart_unit`, `run_task` (a `remedy-*` task) |
+| `watchdog` | `diagnosis` | `internal/vigilante` | incidents, monitors, logs, machines, metrics, containers, homelab facts, pilot actions, jobs, skills and docs | `run_runbook` (`restart`), `restart_unit`, `run_task` (a `remedy-*` task) |
 
 Agent and mode ids are stored data and stay as they are.
 

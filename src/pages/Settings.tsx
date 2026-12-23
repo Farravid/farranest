@@ -5,6 +5,7 @@ import {
   Download,
   AlertTriangle,
   Bell,
+  BookOpen,
   Bot,
   Globe,
   Info,
@@ -59,6 +60,7 @@ import { applyTheme, getThemePref, type ThemePref } from '../lib/theme'
 import { useSession } from '../session'
 import { UpdatesSettingsSection } from './SettingsUpdatePolicy'
 import { ApiAndMcp, McpSnippets } from './SettingsApi'
+import { SkillsSection } from './Skills'
 import { AiSection } from './AiConnections'
 import { ConfigFileSection, ManagedBadge } from './ConfigFile'
 import { ImportSection } from './SettingsImport'
@@ -81,6 +83,7 @@ const SECTIONS: { id: string; group: Group; icon: typeof Bell; key: Key; admin?:
   { id: 'status-page', group: 'monitoring', icon: Activity, key: 'settings.statusPage', admin: true },
   { id: 'update-policy', group: 'monitoring', icon: ArrowUpCircle, key: 'settings.updates', admin: true },
   { id: 'ai', group: 'monitoring', icon: Bot, key: 'settings.ai', admin: true },
+  { id: 'skills', group: 'monitoring', icon: BookOpen, key: 'settings.skills', admin: true },
   { id: 'import', group: 'monitoring', icon: FileUp, key: 'settings.import', admin: true },
   { id: 'config-file', group: 'monitoring', icon: FileCode, key: 'settings.configFile', admin: true },
   // Shared by everyone; whether a person sees it is their Overview choice (section «weather»).
@@ -112,6 +115,7 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
     users: <Access />,
     outbound: <OutboundSection />,
     ai: <AiSection />,
+    skills: <SkillsSection />,
     import: <ImportSection />,
     'config-file': <ConfigFileSection />,
     'api-keys': <ApiKeys />,

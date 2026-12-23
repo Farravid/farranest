@@ -33,11 +33,12 @@ var noTool = map[string][]string{
 		"reposCreate", "reposInit", "selfBackupDownload"},
 	"sets what Farranest does without asking, or whom it tells": {"settingsPut", "notificationsGet", "notificationsPut", "notificationsPreview", "notificationsTest",
 		"networkSettingsPut", "updatesPolicy", "updatesSettingsPut", "pilotPut", "pilotRun", "pilotDigestSend", "statusPagePut", "notificationsReport"},
+	"writes what the assistants are told: only a person does":                         {"skillsCreate", "skillsUpdate", "skillsDelete", "skillsEnable"},
 	"a file for the person to keep: list_monitors and get_monitor give what it holds": {"configFileExport"},
 	"takes a file from the person's computer":                                         {"kumaImportPreview", "kumaImport"},
 	"the assistant's own conversations":                                               {"chatStatus", "chatServer", "chatList", "chatCreate", "chatDeleteAll", "chatGet", "chatRename", "chatDelete", "chatSend", "chatDecide"},
 	"feeds the web with what a tool already gives": {"events", "containerLogStream", "containersGet", "monitorsHeartbeatsAll", "widgetDevices", "widgetMachines", "widgetUpdates",
-		"mapGet", "mapSummary", "mcpTools"},
+		"mapGet", "mapSummary", "mcpTools", "skillsList"},
 	"a drawing for people: the facts are in get_homelab_map": {"mapRegenerate"},
 	"the weather": {"widgetWeather"},
 	"deletes the history of a device; mark_device_known is what puts one right": {"devicesDelete"},
@@ -190,8 +191,9 @@ func toolRoutes(t *testing.T) map[string][]string {
 			if _, err := srv.Invoke(context.Background(), person, d.Name, a); err != nil {
 				t.Fatalf("%s %v: %v", d.Name, a, err)
 			}
+			// Its own request is the last one: it may have read something before.
+			out[d.Name] = append(out[d.Name], rec.calls[len(rec.calls)-1])
 		}
-		out[d.Name] = rec.calls
 	}
 	return out
 }

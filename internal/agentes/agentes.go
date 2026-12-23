@@ -383,7 +383,7 @@ func (l *loop) call(ctx context.Context, tc llm.ToolCall) string {
 			return llm.Wrap(tc.Name, res.Text)
 		}
 		l.use(tc.Name, "")
-		return llm.Wrap(tc.Name, res.Text)
+		return res.ForModel(tc.Name)
 	case l.effects[tc.Name]:
 		if l.pending != nil {
 			l.use(tc.Name, "rejected: only one action per call")

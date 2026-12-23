@@ -650,6 +650,9 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		case !argsOK:
 			v.State, v.Summary = "failed", "Invalid arguments"
 			text = "Error: the arguments are not valid JSON."
+		case judged.Refused != "":
+			v.State, v.Summary = "failed", judged.Refused
+			text = "Error: " + judged.Refused
 		case d.Effect:
 			changes++
 			b, _ := json.Marshal(args)
@@ -704,7 +707,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 				if v.Untrusted {
 					tainted = true
 				}
-				text = llm.Wrap(c.Name, res.Text)
+				text = res.ForModel(c.Name)
 			}
 		}
 		s.saveResult(ctx, t.conv, msgID, list, v, text)
@@ -1042,7 +1045,7 @@ func summarize(tool string, res mcp.Result) string {
 	if lines, ok := sc["lines"].([]any); ok {
 		return count(len(lines), "line", "lines")
 	}
-	if strings.HasPrefix(tool, "get_") || strings.HasPrefix(tool, "list_") || strings.HasSuffix(tool, "_summary") || strings.HasSuffix(tool, "_metrics") || strings.HasSuffix(tool, "_logs") {
+	if strings.HasPrefix(tool, "get_") || tool == "read_knowledge" || strings.HasPrefix(tool, "list_") || strings.HasSuffix(tool, "_summary") || strings.HasSuffix(tool, "_metrics") || strings.HasSuffix(tool, "_logs") {
 		return "Queried"
 	}
 	return "Done"

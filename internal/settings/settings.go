@@ -477,6 +477,11 @@ func (p Pilot) Mode(action string) string {
 	return "auto"
 }
 
+// Skills is which skills a person turned off, by name (internal/knowledge).
+type Skills struct {
+	Off []string `json:"off"`
+}
+
 // All is the full configuration. Secrets inside are sealed.
 type All struct {
 	General General `json:"general"`
@@ -496,6 +501,7 @@ type All struct {
 	SelfBackup    SelfBackup    `json:"selfBackup"`
 	Proxmox       Proxmox       `json:"proxmox"`
 	StatusPage    StatusPage    `json:"statusPage"`
+	Skills        Skills        `json:"skills"`
 	Setup         Setup         `json:"setup"`
 }
 
