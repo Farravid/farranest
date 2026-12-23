@@ -32,9 +32,10 @@ var noTool = map[string][]string{
 	"carries or decides where credentials go": {"providersPut", "aiConnsCreate", "aiConnsUpdate", "aiConnsDelete", "aiConnsTest", "proxmoxSettingsPut", "proxmoxTest",
 		"reposCreate", "reposInit", "selfBackupDownload"},
 	"sets what Farranest does without asking, or whom it tells": {"settingsPut", "notificationsGet", "notificationsPut", "notificationsPreview", "notificationsTest",
-		"networkSettingsPut", "updatesPolicy", "updatesSettingsPut", "pilotPut", "pilotRun", "pilotDigestSend", "statusPagePut"},
-	"takes a file from the person's computer": {"kumaImportPreview", "kumaImport"},
-	"the assistant's own conversations":       {"chatStatus", "chatServer", "chatList", "chatCreate", "chatDeleteAll", "chatGet", "chatRename", "chatDelete", "chatSend", "chatDecide"},
+		"networkSettingsPut", "updatesPolicy", "updatesSettingsPut", "pilotPut", "pilotRun", "pilotDigestSend", "statusPagePut", "notificationsReport"},
+	"a file for the person to keep: list_monitors and get_monitor give what it holds": {"configFileExport"},
+	"takes a file from the person's computer":                                         {"kumaImportPreview", "kumaImport"},
+	"the assistant's own conversations":                                               {"chatStatus", "chatServer", "chatList", "chatCreate", "chatDeleteAll", "chatGet", "chatRename", "chatDelete", "chatSend", "chatDecide"},
 	"feeds the web with what a tool already gives": {"events", "containerLogStream", "containersGet", "monitorsHeartbeatsAll", "widgetDevices", "widgetMachines", "widgetUpdates",
 		"mapGet", "mapSummary", "mcpTools"},
 	"a drawing for people: the facts are in get_homelab_map": {"mapRegenerate"},
@@ -45,11 +46,11 @@ var noTool = map[string][]string{
 
 // pending are the ones that will have a tool (card 2A2). It only gets shorter.
 var pending = []string{
-	"proxmoxGuestPower", "networkScan", "selfBackupStatus", "configFileExport", "notificationsReport",
-	"proxmoxInventory", "thresholdsGet", "thresholdsPut", "machinesPatch", "settingsGet", "networkSettingsGet", "updatesSettingsGet", "providersList", "configFileGet",
-	"statusPageGet", "outboundList", "newVersion", "scannerStatus", "updateRunsList", "updateRunsGet", "updateFixGet", "updateFixDiscard", "updatesSkip",
-	"maintenanceList", "incidentAck", "incidentUnack", "incidentSilence", "devicesTimeline", "listRunbookRuns", "reviewList", "reposGet",
-	"tasksVersion", "tasksRestore", "agentsActivity", "agentsVersion", "agentsRestore", "pilotDigest", "pilotUndo",
+	"proxmoxGuestPower", "networkScan",
+	"thresholdsPut", "machinesPatch",
+	"updateFixDiscard", "updatesSkip",
+	"incidentAck", "incidentUnack", "incidentSilence",
+	"tasksRestore", "agentsRestore", "pilotUndo",
 }
 
 // Whatever a person can do in Farranest, an assistant can too, or it is written
