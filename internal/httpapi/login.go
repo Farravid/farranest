@@ -67,15 +67,16 @@ func loginOf(person, label string, proxy *discovery.Login) *discovery.Login {
 // ownApp tells the containers that are an app of their own, although cardOf
 // counts them for the only card of their compose project: Farranest, the ones
 // farranest.enable hides, and the ones that have, had or will have a card, by
-// the rule of discovery.Docker or by a route.
+// the rule of discovery.Docker or by what it found before: Docker does not list
+// the ports of a stopped container.
 func (s *Server) ownApp(ctx context.Context) func(fleet.ContainerView) bool {
-	routed := map[string]bool{}
-	if rows, err := s.Store.DB.QueryContext(ctx, `SELECT container FROM discovered WHERE source<>'docker' AND container<>''`); err == nil {
+	found := map[string]bool{}
+	if rows, err := s.Store.DB.QueryContext(ctx, `SELECT container FROM discovered WHERE container<>''`); err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var name string
 			if rows.Scan(&name) == nil {
-				routed[name] = true
+				found[name] = true
 			}
 		}
 	}
@@ -85,7 +86,7 @@ func (s *Server) ownApp(ctx context.Context) func(fleet.ContainerView) bool {
 	}
 	return func(c fleet.ContainerView) bool {
 		l := c.Labels
-		return c.MachineID == s.Fleet.LocalID() && (c.Name == hub || routed[c.Name]) ||
+		return c.MachineID == s.Fleet.LocalID() && (c.Name == hub || found[c.Name]) ||
 			l["farranest.self"] == "true" || strings.EqualFold(l["farranest.enable"], "false") ||
 			l["farranest.url"] != "" || l["farranest.name"] != "" ||
 			slices.ContainsFunc(c.Ports, func(p string) bool { return strings.HasSuffix(p, "/tcp") })

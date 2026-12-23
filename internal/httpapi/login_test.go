@@ -290,6 +290,22 @@ func TestLoginLabelOfAnotherAppOfTheProject(t *testing.T) {
 	}
 }
 
+// A stopped app lists no ports, but it was found before.
+func TestLoginLabelOfAStoppedAppOfTheProject(t *testing.T) {
+	c, run, pass := lateServer(t)
+	run(notes("a"))
+	pass()
+	pass()
+	wiki := lateContainer{id: "w", project: "notes", name: "wiki", port: 8091, labels: map[string]string{"farranest.login": "Authelia"}}
+	run(notes("a"), wiki)
+	c.srv.Discovery.Scan(context.Background())
+	wiki.port = 0
+	run(notes("a"), wiki)
+	if svc, _ := serviceMonitors(c, "Notes"); loginText(svc) != "" {
+		t.Fatalf("notes takes the sign-in of wiki: %v", svc["login"])
+	}
+}
+
 func undoLast(c *client, action string) int {
 	var entry int64
 	c.srv.Store.DB.QueryRow(`SELECT max(id) FROM audit WHERE action=?`, action).Scan(&entry)
