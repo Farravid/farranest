@@ -2,62 +2,260 @@ package redact
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // narrowKey are the names that hold a secret also in prose: a log says «auth:
 // failed» or «session: opened», and hiding that would hide the fault.
-const narrowKey = `[A-Za-z0-9_.-]*(?:pass(?:word|wd|phrase|code)?|passwd|pwd|secret|token|credential|api[_-]?key|access[_-]?key|private[_-]?key|encryption[_-]?key|master[_-]?key|auth[_-]?key|webhook[_-]?url)[A-Za-z0-9_-]*`
+const narrowKey = `[A-Za-z0-9_.-]*(?:pass(?:word|wd|phrase|code)?|passwd|pwd|psk|secret|token|credential|pre[_-]?shared[_-]?key|(?:api|access|private|encryption|master|auth|client|signing|shared|session)[_-]?key|webhook[_-]?url)[A-Za-z0-9_-]*`
 
-const value = `("(?:[^"\\]|\\.)*"|'[^']*'|[^\s"',;&<>\])}]+)`
+// assign is what goes between a name and its value, also in JSON that is
+// itself inside a text in quotes.
+const assign = `\\*["']?[ \t]*(?::=|=>|[:=])[ \t]*`
+
+// space also takes the end of a line that goes on in the next.
+const space = `(?:[ \t]|\\\r?\n)+`
+
+// nextArg goes between a flag and its value, in a command or in a list.
+const nextArg = `(?:` + space + `|\\*["']?[ \t]*,[ \t]*)`
 
 var (
 	pemInline = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)`)
 	pemBegin  = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY`)
 	pemEnd    = regexp.MustCompile(`-----END [A-Z0-9 ]*PRIVATE KEY`)
-	// Shapes of well-known tokens, and JWTs.
-	knownToken = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{16,}|tskey-[A-Za-z0-9-]{10,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)`)
-	authHeader = regexp.MustCompile(`(?i)((?:authorization|cookie)["']?\s*[:=]\s*["']?)([^"'\r\n]+)`)
+	// Shapes of well-known tokens, JWTs and password hashes.
+	knownToken = regexp.MustCompile(`(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{16,}|tskey-[A-Za-z0-9-]{10,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)|\$(?:2[aby]|5|6|y|argon2[a-z]*)\$[A-Za-z0-9./$=,+-]{20,})`)
 	bearer     = regexp.MustCompile(`(?i)\b(bearer\s+)([A-Za-z0-9+/_.=~-]{8,})`)
-	inline     = regexp.MustCompile(`(?i)(` + narrowKey + `)(["']?\s*(?::=|=>|[:=])\s*)` + value)
-	longFlag   = regexp.MustCompile(`(?i)((?:^|[\s"'\[,])--?[A-Za-z0-9_-]*(?:pass|pwd|token|secret|key|auth|credential)[A-Za-z0-9_-]*)(=|\s+|["']\s*,\s*["']?)` + value)
-	// curl -u user:pass, smbclient -U user%pass.
-	userFlag = regexp.MustCompile(`((?:^|[\s"'\[,])-[uU]["']?\s*,?\s*["']?[^\s"':%]+[:%])([^\s"',\]]+)`)
+	colours    = regexp.MustCompile(`\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\\(?:u001[bB]|x1[bB]|033|e)\[[0-9;]*m`)
+	botToken   = regexp.MustCompile(`(/bot[0-9]+:|\b[0-9]{8,10}:AA)[A-Za-z0-9_-]+`)
+	urlSecret  = regexp.MustCompile(`(?i)([?&](?:key|auth|[a-z0-9_-]*sig(?:nature)?)=|hooks\.slack\.com/[a-z]+/|discord(?:app)?\.com/api/(?:v[0-9]+/)?webhooks/[0-9]+/)[^\s"'<>&#/][^\s"'<>&#]*`)
 	// What follows «token:» in a log when it says what happened to it.
 	state = regexp.MustCompile(`(?i)^["']?(?:|null|nil|none|empty|unset|true|false|yes|no|not|is|was|the|a|an|for|in|expired|expires|invalid|missing|required|incorrect|wrong|failed|failure|error|rejected|denied|unknown|unauthorized|mismatch|ok|valid|accepted|changed|\[?redacted\]?|\*+|‹hidden›)["']?$`)
 	count = regexp.MustCompile(`^[0-9]{1,7}$`)
+	ports = regexp.MustCompile(`^[0-9.:]*[0-9]:[0-9]+$`)
 )
 
+var (
+	named = rule{
+		re: regexp.MustCompile(`(?i)(` + narrowKey + `)(` + assign + `)`),
+		name: func(s string, m []int) (ending, bool) {
+			return bareEnd(s[m[4]:m[5]]), true
+		},
+		keep: func(name, _, v string) bool {
+			return state.MatchString(v) || strings.HasSuffix(strings.ToLower(name), "tokens") && count.MatchString(v) ||
+				(name == "PWD" || name == "OLDPWD") && v[0] == '/'
+		},
+	}
+	longFlag = rule{
+		re: regexp.MustCompile(`(?i)((?:^|[\s"'\[,])--?[A-Za-z0-9_-]*(?:pass|pwd|token|secret|key|auth|credential)[A-Za-z0-9_-]*)(=|` + nextArg + `)`),
+		keep: func(_, sep, v string) bool {
+			return state.MatchString(v) || sep != "=" && v[0] == '-' // the flag took no value
+		},
+	}
+	// curl -u user:x, smbclient -U user%x.
+	userFlag = rule{re: regexp.MustCompile(`((?:^|[\s"'\[,])-[uU]["']?[ \t]*,?[ \t]*["']?[^\s"':%]+)([:%])`)}
+
+	// Authorization and Cookie take the rest of the line, or of the text in
+	// quotes they are in; also as nginx, Apache or Caddy set them.
+	headers = []rule{
+		{
+			re: regexp.MustCompile(`(?i)(authorization|cookie)(` + assign + `)`),
+			name: func(s string, m []int) (ending, bool) {
+				if bareEnd(s[m[4]:m[5]]) == atComma {
+					return atComma, true
+				}
+				word, _, _ := strings.Cut(s[m[1]:min(m[1]+40, len(s))], " ")
+				return atLine, !state.MatchString(strings.TrimRight(word, ",;."))
+			},
+		},
+		{
+			re:   regexp.MustCompile(`(?i)((?:_header|header_up|header_down|requestheader[ \t]+[a-z]+)[ \t]+["']?[a-z0-9_-]*(?:authorization|cookie|token|secret|key|auth|password)[a-z0-9_-]*["']?)([ \t]+)`),
+			name: func(string, []int) (ending, bool) { return atLine, true },
+		},
+		{
+			re:   regexp.MustCompile(`(?i)(authorization)(["', \t]+)((?:basic|bearer|digest|token|apikey)[ \t])`),
+			name: func(string, []int) (ending, bool) { return atLine, true },
+		},
+	}
+)
+
+// bareEnd says how a value without quotes ends after this separator: in JSON
+// ({"pin":1234,"n":1}) at the comma.
+func bareEnd(sep string) ending {
+	if t := strings.TrimLeft(sep, `\`); t[0] == '"' || t[0] == '\'' {
+		return atComma
+	}
+	return atSpace
+}
+
+// client is a program that takes its password in a short flag.
+var client = regexp.MustCompile("(?:^|[\\s\"'/=,(\\[;&|`])(mysql[a-z_]*|mariadb[a-z-]*|sshpass|7z[ar]?|unrar|rar|(?:redis|valkey|keydb)-cli|ldap[a-z]+|mongo[a-z]*|mosquitto_[a-z]+|sqlcmd)(?:$|[\"'\\s,])")
+
+// clientFlags are those flags, by the start of the program's name: stuck to
+// its value (-pX), in the next argument (-a X) or either.
+var clientFlags = []struct {
+	prog, flag  string
+	stuck, next bool
+	rule        rule
+}{
+	{prog: "mysql", flag: "-p", stuck: true}, {prog: "mariadb", flag: "-p", stuck: true},
+	{prog: "7z", flag: "-p", stuck: true}, {prog: "unrar", flag: "-p", stuck: true},
+	{prog: "rar", flag: "-hp", stuck: true}, {prog: "rar", flag: "-p", stuck: true},
+	{prog: "sshpass", flag: "-p", stuck: true, next: true}, {prog: "ldap", flag: "-w", stuck: true, next: true},
+	{prog: "redis-cli", flag: "-a", next: true}, {prog: "valkey-cli", flag: "-a", next: true}, {prog: "keydb-cli", flag: "-a", next: true},
+	{prog: "mongo", flag: "-p", next: true}, {prog: "mosquitto_", flag: "-P", next: true}, {prog: "sqlcmd", flag: "-P", stuck: true, next: true},
+}
+
+func init() {
+	for i := range clientFlags {
+		f := &clientFlags[i]
+		sep := `()`
+		if f.next {
+			sep = `(` + nextArg + `)`
+			if f.stuck {
+				sep += `?`
+			}
+		}
+		if f.stuck && f.next {
+			sep = `(` + nextArg + `|)`
+		}
+		f.rule = rule{
+			re:   regexp.MustCompile(`((?:^|[\s"'\[,])` + f.flag + `)` + sep),
+			keep: func(_, _, v string) bool { return v == Masked || ports.MatchString(v) }, // docker run --name mongo -p 80:80
+		}
+	}
+}
+
+// hideClientFlags hides the passwords in the flags of the clients a text
+// calls. prog is one called before, in the lines above; it returns the last.
+func hideClientFlags(s, prog string) (string, string) {
+	if prog == "" && !client.MatchString(s) {
+		return s, ""
+	}
+	ls := strings.SplitAfter(s, "\n")
+	for i := 0; i < len(ls); i++ {
+		for i+1 < len(ls) && strings.HasSuffix(strings.TrimRight(ls[i], "\r\n"), `\`) {
+			ls[i+1] = ls[i] + ls[i+1]
+			ls[i] = ""
+			i++
+		}
+		first := map[string]int{}
+		if prog != "" {
+			first[prog] = 0
+		}
+		prog = ""
+		for _, m := range client.FindAllStringSubmatchIndex(ls[i], -1) {
+			prog = ls[i][m[2]:m[3]]
+			if _, seen := first[prog]; !seen {
+				first[prog] = m[3]
+			}
+		}
+		for _, f := range clientFlags {
+			from := -1
+			for p, at := range first {
+				if strings.HasPrefix(p, f.prog) && (from < 0 || at < from) {
+					from = at
+				}
+			}
+			if from >= 0 {
+				ls[i], _ = f.rule.hideFrom(ls[i], from)
+				for p, at := range first { // what was hidden moved the rest
+					first[p] = min(at, from)
+				}
+			}
+		}
+	}
+	return strings.Join(ls, ""), prog
+}
+
 // Text hides the secrets a log line, a unit's definition or any other text
-// shows by its shape or by the name next to it.
+// shows by its shape or by the name next to it. It also drops the colours of
+// a terminal, which would come between a name and its value.
 func Text(s string) string {
+	if strings.ContainsAny(s, "\x1b\\") {
+		s = colours.ReplaceAllString(s, "")
+	}
 	if strings.Contains(s, "PRIVATE KEY") {
 		s = pemInline.ReplaceAllString(s, Masked)
 	}
-	s = urlUserinfo.ReplaceAllString(s, "${1}"+Masked+"@")
-	s = authHeader.ReplaceAllString(s, "${1}"+Masked)
-	s = bearer.ReplaceAllString(s, "${1}"+Masked)
-	s = knownToken.ReplaceAllString(s, Masked)
-	s = named(inline, s)
-	s = named(longFlag, s)
-	return userFlag.ReplaceAllString(s, "${1}"+Masked)
-}
-
-func named(re *regexp.Regexp, s string) string {
-	return re.ReplaceAllStringFunc(s, func(m string) string {
-		p := re.FindStringSubmatch(m)
-		if state.MatchString(p[3]) || strings.HasSuffix(strings.ToLower(p[1]), "tokens") && count.MatchString(p[3]) {
-			return m
-		}
-		return p[1] + p[2] + quoted(p[3])
-	})
-}
-
-func quoted(v string) string {
-	if v[0] == '"' || v[0] == '\'' {
-		return v[:1] + Masked + v[:1]
+	// Most lines of a log have nothing to hide: looking first for a word of
+	// each expression is what lets a whole log be searched.
+	low := strings.ToLower(s)
+	has := func(words ...string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(low, w) })
 	}
-	return Masked
+	if has("@") {
+		s = urlUserinfo.ReplaceAllString(s, "${1}"+Masked+"@")
+	}
+	if has("/bot", ":aa") {
+		s = botToken.ReplaceAllString(s, "${1}"+Masked)
+	}
+	if has("?", "&", "hooks") {
+		s = urlSecret.ReplaceAllString(s, "${1}"+Masked)
+	}
+	names := has("pass", "pwd", "psk", "secret", "token", "key", "auth", "credential", "cookie", "webhook")
+	if names {
+		for _, r := range headers {
+			s = r.hide(s)
+		}
+	}
+	if has("bearer") {
+		s = bearer.ReplaceAllString(s, "${1}"+Masked)
+	}
+	if has("gh", "glpat-", "sk-", "tskey-", "xox", "akia", "eyj", "$") {
+		s = knownToken.ReplaceAllString(s, Masked)
+	}
+	if names {
+		s = longFlag.hide(named.hide(s))
+	}
+	if has("-p", "-hp", "-a", "-w") {
+		s, _ = hideClientFlags(s, "")
+	}
+	if has("-u") {
+		s = userFlag.hide(s)
+	}
+	return s
+}
+
+// KeyLines hides a private key that a log spreads over several lines: feed it
+// every line, in order. Backwards is for a log read from its end.
+type KeyLines struct {
+	Backwards bool
+	left      int
+}
+
+// maxKeyLines is the most lines of one key: a log cut in the middle of a key
+// must not hide the rest.
+const maxKeyLines = 120
+
+var (
+	keyBody = regexp.MustCompile(`(?:^|\s)[A-Za-z0-9+/=]*\s*$`)
+	keyOnly = regexp.MustCompile(`^\s*[A-Za-z0-9+/]{60,}={0,2}\s*$`)
+	hexOnly = regexp.MustCompile(`^\s*[0-9a-fA-F]+\s*$`)
+)
+
+// Line returns the line with what is part of a key hidden.
+func (k *KeyLines) Line(l string) string {
+	start, end := pemBegin, pemEnd
+	if k.Backwards {
+		start, end = end, start
+	}
+	switch {
+	case start.MatchString(l) && !end.MatchString(l):
+		k.left = maxKeyLines
+		return Masked
+	case k.left > 0 && end.MatchString(l):
+		k.left = 0
+		return Masked
+	case k.left > 0 && (keyBody.MatchString(l) || strings.Contains(l, "Proc-Type:") || strings.Contains(l, "DEK-Info:")):
+		k.left--
+		return Masked
+	case keyOnly.MatchString(l) && !hexOnly.MatchString(l):
+		return Masked
+	}
+	k.left = 0
+	return l
 }
 
 var (
@@ -73,27 +271,25 @@ func Command(argv []string) string {
 	prog := ""
 	hide := false
 	for i, a := range argv {
-		if i == 0 {
-			prog = a[strings.LastIndexByte(a, '/')+1:]
-		}
-		switch m := assignArgv.FindStringSubmatch(a); {
-		case hide:
+		if hide {
 			hide = false
-			if strings.HasPrefix(a, "-") && len(a) > 1 && !strings.ContainsAny(a, " \t") {
-				hide = secretFlagArgv.MatchString(a) // the flag before took no value
-				a = Text(a)
-			} else {
-				a = Masked
-			}
-		case i > 0 && secretFlagArgv.MatchString(a):
+			if !strings.HasPrefix(a, "-") || len(a) == 1 || strings.ContainsAny(a, " \t") {
+				out = append(out, Masked)
+				continue
+			} // else the flag before took no value
+		}
+		masked, next := clientArg(prog, a)
+		switch m := assignArgv.FindStringSubmatch(a); {
+		case i > 0 && (next || secretFlagArgv.MatchString(a)):
 			hide = true
 		case m != nil && secretKey.MatchString(m[2]):
 			a = m[1] + m[2] + "=" + Masked
-		case i > 0 && len(a) > 2 && strings.HasPrefix(a, "-p") && !strings.HasPrefix(a, "-port") && shortPass(prog):
-			a = "-p" + Masked
-		case i > 0 && (a == "-p" && prog == "sshpass" || a == "-a" && prog == "redis-cli" || a == "-w" && strings.HasPrefix(prog, "ldap")):
-			hide = true
+		case masked != "":
+			a = masked
 		default:
+			if base := a[strings.LastIndexByte(a, '/')+1:]; client.FindString(base) == base && base != "" {
+				prog = base
+			}
 			a = Text(a)
 		}
 		out = append(out, a)
@@ -101,132 +297,19 @@ func Command(argv []string) string {
 	return Text(strings.Join(out, " "))
 }
 
-func shortPass(prog string) bool {
-	return prog == "sshpass" || prog == "7z" || strings.HasPrefix(prog, "mysql") || strings.HasPrefix(prog, "mariadb")
-}
-
-var (
-	// {"password": "x"} and password="x" anywhere in a line, by the wide list of names.
-	jsonPair = regexp.MustCompile(`(["']?)([A-Za-z_][A-Za-z0-9_.-]*)(["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'[^']*')`)
-	xmlValue = regexp.MustCompile(`(<([A-Za-z_][\w:.-]*)(?:\s[^>]*)?>)([^<]+)`)
-	// requirepass x, auth-token x: name and value apart by spaces (redis, nginx, openvpn).
-	directive = regexp.MustCompile(`(?i)^(\s*` + narrowKey + `|\s*masterauth)(\s+)([^\s=:].*)$`)
-	// A secret-looking name with its values on the lines below.
-	openKey  = regexp.MustCompile(`^\s*(?:-\s*)?["']?([A-Za-z_][A-Za-z0-9_.-]*)["']?\s*[:=]\s*(\[|"""|''')?\s*$`)
-	bareItem = regexp.MustCompile(`^(\s*(?:-\s+)?)("[^"]*"|'[^']*'|[^\s:={}\[\]#][^\s:={}\[\]]*)(\s*,?\s*)$`)
-	comment  = regexp.MustCompile(`^(\s*(?:#|//|;)+\s?)(.*)$`)
-)
-
-// Config hides the secrets of a configuration file, whatever its format: YAML
-// (compose included), JSON, TOML, INI, XML or «name value» lines. It would
-// rather hide too much.
-func Config(s string) string {
-	pem, open, triple := false, -1, ""
-	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " \t")) }
-	s = maskLines(s, func(l string) string {
-		if pem {
-			pem = !pemEnd.MatchString(l)
-			return Masked
+// clientArg looks at one argument of a client: masked is it without the
+// password it carries, and next says that the following one is a password.
+func clientArg(prog, a string) (masked string, next bool) {
+	for _, f := range clientFlags {
+		if prog == "" || !strings.HasPrefix(prog, f.prog) || !strings.HasPrefix(a, f.flag) {
+			continue
 		}
-		if pemBegin.MatchString(l) && !pemEnd.MatchString(l) {
-			pem = true
-			return Masked
+		if a == f.flag {
+			return "", f.next
 		}
-		if triple != "" {
-			if strings.Contains(l, triple) {
-				triple = ""
-			}
-			return Masked
+		if f.stuck {
+			return f.flag + Masked, false
 		}
-		if open >= 0 && strings.TrimSpace(l) != "" {
-			m := bareItem.FindStringSubmatch(l)
-			if m != nil && (indent(l) > open || strings.HasPrefix(strings.TrimSpace(l), "- ") && indent(l) == open) {
-				return m[1] + Masked + m[3]
-			}
-			open = -1
-		}
-		if m := openKey.FindStringSubmatch(l); m != nil && secretKey.MatchString(m[1]) && !strings.EqualFold(m[1], "secrets") {
-			if len(m[2]) == 3 {
-				triple = m[2]
-			} else {
-				open = indent(l)
-			}
-			return l
-		}
-		return l
-	})
-	s = maskLines(s, func(l string) string {
-		if m := comment.FindStringSubmatch(l); m != nil {
-			return m[1] + configLine(Compose(m[2]))
-		}
-		return l
-	})
-	return maskLines(Compose(s), configLine)
-}
-
-func configLine(l string) string {
-	l = jsonPair.ReplaceAllStringFunc(l, func(m string) string {
-		p := jsonPair.FindStringSubmatch(m)
-		if !secretKey.MatchString(p[2]) || len(p[4]) == 2 {
-			return m
-		}
-		return p[1] + p[2] + p[3] + quoted(p[4])
-	})
-	l = xmlValue.ReplaceAllStringFunc(l, func(m string) string {
-		p := xmlValue.FindStringSubmatch(m)
-		if !secretKey.MatchString(p[2]) || strings.TrimSpace(p[3]) == "" {
-			return m
-		}
-		return p[1] + Masked
-	})
-	if m := directive.FindStringSubmatch(l); m != nil {
-		return m[1] + m[2] + Masked
 	}
-	return Text(l)
-}
-
-var (
-	unitAssign = regexp.MustCompile(`("?)([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^"'\s\\][^"\s]*)`)
-	unitEnv    = regexp.MustCompile(`^\s*Environment\s*=`)
-	unitCred   = regexp.MustCompile(`^(\s*SetCredential(?:Encrypted)?\s*=\s*[^:\s]+:)(.+)$`)
-	directives = regexp.MustCompile(`^\s*[A-Z][A-Za-z]*\s*=`)
-	quotedEnv  = regexp.MustCompile(`(["'])([A-Za-z_][A-Za-z0-9_]*)=([^"']+)(["'])`)
-)
-
-// Unit hides the secrets of a systemd unit file: what its Environment= lines
-// give to secret-looking names, its credentials and what Text recognises.
-func Unit(s string) string {
-	env, cred := false, false
-	return Text(maskLines(s, func(l string) string {
-		more := strings.HasSuffix(strings.TrimRight(l, " \t\r"), `\`)
-		defer func() { env, cred = env && more, cred && more }()
-		if cred {
-			return Masked
-		}
-		if m := unitCred.FindStringSubmatch(l); m != nil {
-			cred = true
-			return m[1] + Masked
-		}
-		head := ""
-		if unitEnv.MatchString(l) {
-			env = true
-			head = l[:strings.IndexByte(l, '=')+1]
-		} else if !env || directives.MatchString(l) {
-			return l
-		}
-		l = quotedEnv.ReplaceAllStringFunc(l[len(head):], func(m string) string {
-			p := quotedEnv.FindStringSubmatch(m)
-			if !secretKey.MatchString(p[2]) {
-				return m
-			}
-			return p[1] + p[2] + "=" + Masked + p[4]
-		})
-		return head + unitAssign.ReplaceAllStringFunc(l, func(m string) string {
-			p := unitAssign.FindStringSubmatch(m)
-			if !secretKey.MatchString(p[2]) || strings.HasPrefix(p[3], Masked) {
-				return m
-			}
-			return p[1] + p[2] + "=" + Masked
-		})
-	}))
+	return "", false
 }

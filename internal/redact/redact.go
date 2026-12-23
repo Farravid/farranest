@@ -13,7 +13,7 @@ import (
 const Masked = "‹hidden›"
 
 var (
-	secretKey = regexp.MustCompile(`(?i)PASS|PWD|(?:^|_)PW(?:_|$)|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|SALT|PRIVATE|DSN|DATABASE_URL|URI|WEBHOOK|COOKIE|SESSION`)
+	secretKey = regexp.MustCompile(`(?i)PASS|PWD|PSK|(?:^|_)PW(?:_|$)|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|SALT|PRIVATE|DSN|DATABASE_URL|URI|WEBHOOK|COOKIE|SESSION`)
 	// Values that are secret whatever the variable is called: the userinfo of
 	// a URL (redis://:pw@host, https://token@host) …
 	urlUserinfo = regexp.MustCompile(`((?:[A-Za-z][A-Za-z0-9+.-]*:|^|[\s"'=])//)[^\s/'"\[\]]+@`)
@@ -45,7 +45,8 @@ func maskLines(s string, mask func(line string) string) string {
 
 // Env hides every value of a .env file. What is not an assignment is hidden
 // too (the rest of a value on several lines, a file that is no .env), except
-// comments; one that comments out an assignment loses its value.
+// comments, which go as those of any configuration; one that comments out an
+// assignment loses its value.
 func Env(s string) string {
 	return maskLines(s, func(l string) string {
 		t := strings.TrimSpace(l)
@@ -56,7 +57,7 @@ func Env(s string) string {
 			if m := EnvLine.FindStringSubmatch(body); m != nil && strings.TrimSpace(m[4]) != "" {
 				return "#" + m[1] + m[2] + m[3] + Masked
 			}
-			return l
+			return configLine(l)
 		}
 		m := EnvLine.FindStringSubmatch(l)
 		if m == nil {
@@ -76,7 +77,6 @@ func Env(s string) string {
 func Compose(s string) string {
 	block := -1 // indent of the key whose block value is being hidden
 	flagItem := false
-	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " \t")) }
 	return maskLines(s, func(l string) string {
 		if block >= 0 {
 			if strings.TrimSpace(l) == "" {
