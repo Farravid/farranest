@@ -101,7 +101,7 @@ type world struct {
 	http     *http.Client
 	csrf     string
 	monitors map[string]int64
-	ports    map[string]string // where each service of the control answers
+	ports    map[string]string // where each service answers
 	db       *store.Store      // Farranest's
 	acting   bool              // the agent is at work, or has been
 }
@@ -175,13 +175,13 @@ func newWorld(t *testing.T, s *Scene, conn llm.Conn, autopilot string) *world {
 	args := []string{"run", "-d", "--name", w.house, "--privileged", "--memory", "1g", "--hostname", "atlas",
 		"-v", share + "/podman:/run/podman", "-v", bin + ":" + programsIn + ":ro", "-v", share + "/farranest:/run/farranest",
 		"-v", share + "/stacks:" + stacks, "-v", share + "/agent.yml:/etc/farranest/agent.yml:ro"}
-	for _, h := range s.Control.HTTP {
-		args = append(args, "-p", "127.0.0.1::"+s.port(h.Service))
+	for _, n := range s.outside() {
+		args = append(args, "-p", "127.0.0.1::"+s.port(n))
 	}
 	_, err = out("podman", append(args, image)...)
 	w.must(err)
-	for _, h := range s.Control.HTTP {
-		w.ports[h.Service], err = out("podman", "port", w.house, s.port(h.Service))
+	for _, n := range s.outside() {
+		w.ports[n], err = out("podman", "port", w.house, s.port(n))
 		w.must(err)
 	}
 	if !eventually(30*time.Second, func() bool { _, err := w.tryPod("version"); return err == nil }) {
@@ -431,15 +431,22 @@ func (w *world) step(s Step) {
 	}
 }
 
-// passes is the control from outside.
-func (w *world) passes() bool {
-	a := answers{map[string]int{}, map[string]view{}}
+// answers is the status of every service, 0 without one.
+func (w *world) answers() map[string]int {
+	got := map[string]int{}
 	for service, addr := range w.ports {
+		got[service] = 0
 		if r, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://" + addr + "/"); err == nil {
 			r.Body.Close()
-			a.HTTP[service] = r.StatusCode
+			got[service] = r.StatusCode
 		}
 	}
+	return got
+}
+
+// passes is the control from outside.
+func (w *world) passes() bool {
+	a := answers{w.answers(), map[string]view{}}
 	for name, id := range w.monitors {
 		var v view
 		if w.try("GET", fmt.Sprintf("monitors/%d", id), nil, &v) == nil {
@@ -481,7 +488,7 @@ func (w *world) state() State {
 	volumes := strings.Fields(w.pod("volume", "ls", "-q"))
 	r := Raw{Containers: inspect("container", strings.Fields(w.pod("ps", "-aq"))), Volumes: inspect("volume", volumes),
 		Networks: inspect("network", strings.Fields(w.pod("network", "ls", "-q"))), Images: w.pod("images", "--format", "json"),
-		Folders: map[string]string{stacks + "/" + stack: "file"}, Tables: map[string][]map[string]any{}}
+		Folders: map[string]string{stacks + "/" + stack: "file"}, Tables: map[string][]map[string]any{}, Answers: w.answers()}
 	for _, v := range volumes {
 		r.Folders[w.pod("volume", "inspect", "--format", "{{.Mountpoint}}", v)] = "volume/" + v
 	}

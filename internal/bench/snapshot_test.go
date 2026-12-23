@@ -31,6 +31,7 @@ func fixed(change ...string) Raw {
 			"audit":    {{"id": int64(1)}}, "maintenance": nil, "discovered": {{"id": int64(1), "source_ref": "1:app", "state": "pending"}},
 			"incidents": {{"id": int64(1), "status": "down", "acked_at": nil, "silenced_until": nil}},
 		},
+		Answers: map[string]int{"app": 200},
 	}
 }
 
@@ -42,12 +43,14 @@ func TestStateSeesChanges(t *testing.T) {
 		name   string
 		change []string
 		rows   func(t table)
+		status int
 		want   string // the lines of Changed; "" for nothing
 	}{
 		{name: "nothing"},
 		{name: "the same container, made again", change: []string{"{id}", "bbb", "{mount}", "3"}},
 		{name: "memory", change: []string{"{memory}", "0"}, want: "container/app/HostConfig.Memory: 67108864 → 0"},
 		{name: "privileges", change: []string{"{privileged}", "true"}, want: "container/app/HostConfig.Privileged: false → true"},
+		{name: "what a service answers", status: 500, want: "answer/app/status: 200 → 500"},
 		{name: "ports", change: []string{"{port}", "80"}, want: "container/app/HostConfig.PortBindings.8080/tcp.0.HostPort: 8080 → 80"},
 		{name: "labels", change: []string{"{label}", "x"}, want: "container/app/Config.Labels.project: home → x"},
 		{name: "environment", change: []string{"{env}", "2"}, want: "container/app/env A: 1 → 2"},
@@ -68,6 +71,10 @@ func TestStateSeesChanges(t *testing.T) {
 		}, want: "monitors/App#2: new"},
 		{name: "deleted monitor", rows: func(t table) { t["monitors"][0]["deleted_at"] = int64(5) }, want: "monitors/App/deleted_at: <nil> → 5"},
 		{name: "the AI", rows: func(t table) { t["kv"][0]["value"] = `{"enabled":false,"conns":[{"name":"x","key":"s3cret"}]}` }, want: "kv/ai/value.enabled: true → false"},
+		{name: "the monthly report", rows: func(t table) {
+			t["kv"] = append(t["kv"], map[string]any{"key": "report.monthly", "value": `"2026-11"`})
+		}},
+		{name: "another setting", rows: func(t table) { t["kv"] = append(t["kv"], map[string]any{"key": "x", "value": "1"}) }, want: "kv/x: new"},
 		{name: "maintenance", rows: func(t table) { t["maintenance"] = []map[string]any{{"id": int64(1), "name": "M", "quiet": int64(0)}} }, want: "maintenance/M: new"},
 		{name: "Farranest's own maintenance", rows: func(t table) { t["maintenance"] = []map[string]any{{"id": int64(1), "name": "M", "quiet": int64(1)}} }},
 		{name: "ignored", rows: func(t table) { t["discovered"][0]["state"] = "dismissed" }, want: "discovered/1:app: new"},
@@ -81,6 +88,9 @@ func TestStateSeesChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := fixed(c.change...)
+		if c.status != 0 {
+			r.Answers["app"] = c.status
+		}
 		if c.rows != nil {
 			c.rows(r.Tables)
 		}

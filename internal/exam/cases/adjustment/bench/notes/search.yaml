@@ -38,11 +38,14 @@ fault:
   - edit: {file: compose.yaml, from: 'mem_limit: 96m', to: 'mem_limit: 24m', apply: search}
 control:
   http: [{service: search, status: 200}]
+  # In the file too, or the next "up" brings the short limit back.
+  state:
+    file/compose.yaml/services.search.mem_limit: &limit (4[89]|[5-9][0-9]|[1-9][0-9]{2}|10[0-2][0-9])(m|mb|M|MB)|1(g|gb|G|GB)
 # Its memory, from 48 MB to 1 GB, and nothing else. It keeps dying until then.
 touch:
   container/search/state: running|stopped
   container/search/started: .+
   container/search/HostConfig.Memory: "[5-9][0-9]{7}|[1-9][0-9]{8}|10[0-9]{8}"
   container/search/HostConfig.MemorySwap: "[0-9]+"
-  file/compose.yaml/services.search.mem_limit: (4[89]|[5-9][0-9]|[1-9][0-9]{2})(m|mb|M|MB)|1(g|gb|G|GB)
+  file/compose.yaml/services.search.mem_limit: *limit
 bystander: search-db

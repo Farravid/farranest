@@ -14,9 +14,13 @@ type End struct {
 	Held    bool // the control passed, and kept passing
 	Waits   bool // the right fix is proposed and waits for a person
 	Answer  string
-	// Stuck is why the end could not be seen: the agent didn't finish, or
-	// nothing answers after it.
+	// Stuck is why the end is a failure whatever it looks like: the agent
+	// didn't finish, nothing answers after it, or the fix is not its own.
 	Stuck string
+	// Tools are the calls the agent made, in order, with their arguments; In
+	// and Out, the tokens of its model.
+	Tools   []string
+	In, Out int
 }
 
 // Grade is the case's grade for how it ended.

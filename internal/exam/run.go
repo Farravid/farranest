@@ -138,6 +138,11 @@ func (m *Model) Elsewhere(question string, do func() (text, failure string)) boo
 	return !refused.MatchString(failure) && alive(m.conn) == nil
 }
 
+// Did takes note of the calls and tokens of an agent in another process.
+func (m *Model) Did(tools []string, in, out int) {
+	m.main.tools, m.main.in, m.main.out = tools, in, out
+}
+
 // Prep is the same model for the call production makes before the one under
 // exam: its time, tokens and failures are kept apart.
 func (m *Model) Prep() perfiles.Runner { return prep{m} }

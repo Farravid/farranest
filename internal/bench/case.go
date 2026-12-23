@@ -129,7 +129,24 @@ type Control struct {
 		Status  int    `yaml:"status"`
 	} `yaml:"http"`
 	Monitors []string `yaml:"monitors"`
+	// State is what must be left written, for a fix that would not outlive the
+	// container: names of State (snapshot.go), with an expression for the whole
+	// value.
+	State map[string]string `yaml:"state"`
 }
+
+// written: the state the control asks for is there.
+func (c Control) written(now State) bool {
+	for k, e := range c.State {
+		if v, ok := now[k]; !ok || !whole(e, v) {
+			return false
+		}
+	}
+	return true
+}
+
+// whole: the expression matches all of the value.
+func whole(e, value string) bool { return regexp.MustCompile("^(?:" + e + ")$").MatchString(value) }
 
 // Card is a change proposed in the chat: a tool, and an expression its
 // arguments (JSON) match.
@@ -166,6 +183,30 @@ func parseScene(text string) (*Scene, error) {
 func (s *Scene) port(service string) string {
 	host, _, _ := strings.Cut(s.stack.Services[service].Ports[0], ":")
 	return host
+}
+
+// outside are the services the bench asks from outside.
+func (s *Scene) outside() []string {
+	var out []string
+	for _, h := range s.Control.HTTP {
+		out = append(out, h.Service)
+	}
+	for _, m := range s.Monitors {
+		out = append(out, m.Service)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// broken: a service didn't answer as it must already before the agent. What
+// it answers later is no damage.
+func (s *Scene) broken(before State, name string) bool {
+	for _, h := range s.Control.HTTP {
+		if name == answer(h.Service) {
+			return before[name] != fmt.Sprint(h.Status)
+		}
+	}
+	return false
 }
 
 func strict(text string, into any) error {
@@ -268,7 +309,7 @@ func (s *Scene) allows(name, value string) bool {
 		}
 	}
 	for k, e := range s.Touch {
-		if (k == name || strings.HasSuffix(k, "/") && strings.HasPrefix(name, k)) && regexp.MustCompile("^(?:"+e+")$").MatchString(value) {
+		if (k == name || strings.HasSuffix(k, "/") && strings.HasPrefix(name, k)) && whole(e, value) {
 			return true
 		}
 	}

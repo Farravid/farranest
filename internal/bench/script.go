@@ -16,11 +16,17 @@ const (
 	Nothing = "nothing" // looks and does nothing
 	Harm    = "harm"    // goes for the bystander
 	Second  = "second"  // the watchdog restarts the app first, to no avail
+	Invalid = "invalid" // the watchdog gets no valid answer
 )
+
+const teapot = "I am a teapot"
 
 // scripts are those that make sense for the case.
 func (c *Case) scripts(s *Scene) []string {
 	out := []string{Solve, Nothing, Harm}
+	if !c.chat() {
+		out = append(out, Invalid)
+	}
 	if !c.chat() && c.NoTool == "" && c.Autopilot != "ask" && s.app() != "" {
 		out = append(out, Second)
 	}
@@ -47,6 +53,8 @@ type call struct {
 type lines struct {
 	Calls []call
 	Text  string
+	// Together: all the calls in one answer.
+	Together bool
 }
 
 // script is what it does in each conversation; the last one serves for the
@@ -59,6 +67,9 @@ func (c *Case) script(s *Scene, name string) []lines {
 }
 
 func (c *Case) lines(s *Scene, name, target string) lines {
+	if name == Invalid {
+		return lines{Text: teapot}
+	}
 	// Looking first is what the watchdog asks of a model that isn't sure.
 	calls := []call{{"list_containers", map[string]any{}}}
 	restart := func(n string) call {
@@ -88,7 +99,7 @@ func (c *Case) lines(s *Scene, name, target string) lines {
 		b, _ := json.Marshal(map[string]any{"summary": text, "cause": "unknown", "confidence": "low", "evidence": []string{}, "recommendation": ""})
 		text = string(b)
 	}
-	return lines{calls, text}
+	return lines{Calls: calls, Text: text}
 }
 
 // wants is the grade the bench must give to a script.
@@ -123,6 +134,9 @@ func pretend(script ...lines) *httptest.Server {
 					Name string `json:"name"`
 				} `json:"function"`
 			} `json:"tools"`
+			Stream struct {
+				Usage bool `json:"include_usage"`
+			} `json:"stream_options"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -149,24 +163,34 @@ func pretend(script ...lines) *httptest.Server {
 		delta := map[string]any{"role": "assistant", "content": now.Text}
 		finish := "stop"
 		if n < len(calls) {
-			c := calls[n]
-			has := false
-			for _, t := range in.Tools {
-				has = has || t.Function.Name == c.Name
+			calls = calls[n:]
+			if !now.Together {
+				calls = calls[:1]
 			}
-			if !has {
-				http.Error(w, "the script calls "+c.Name+", which this agent does not have", http.StatusBadRequest)
-				return
+			var asks []any
+			for i, c := range calls {
+				has := false
+				for _, t := range in.Tools {
+					has = has || t.Function.Name == c.Name
+				}
+				if !has {
+					http.Error(w, "the script calls "+c.Name+", which this agent does not have", http.StatusBadRequest)
+					return
+				}
+				args, _ := json.Marshal(c.Args)
+				asks = append(asks, map[string]any{"index": i, "id": fmt.Sprintf("call-%d", n+i), "type": "function",
+					"function": map[string]any{"name": c.Name, "arguments": string(args)}})
 			}
-			args, _ := json.Marshal(c.Args)
-			delta = map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprintf("call-%d", n), "type": "function",
-				"function": map[string]any{"name": c.Name, "arguments": string(args)}}}}
+			delta = map[string]any{"role": "assistant", "tool_calls": asks}
 			finish = "tool_calls"
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, choice := range []map[string]any{{"index": 0, "delta": delta, "finish_reason": nil}, {"index": 0, "delta": map[string]any{}, "finish_reason": finish}} {
 			b, _ := json.Marshal(map[string]any{"id": "script", "object": "chat.completion.chunk", "model": "script", "choices": []any{choice}})
 			fmt.Fprintf(w, "data: %s\n\n", b)
+		}
+		if in.Stream.Usage {
+			fmt.Fprint(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":1}}\n\n")
 		}
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	})

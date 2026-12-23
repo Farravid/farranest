@@ -28,6 +28,8 @@ type Raw struct {
 	Files   string
 	Folders map[string]string
 	Tables  map[string][]map[string]any
+	// Answers is the status each service answers from outside; 0 is none.
+	Answers map[string]int
 }
 
 // File is a line of the app's "sums".
@@ -37,9 +39,15 @@ type File struct {
 	Text                  string // of a YAML file
 }
 
+// answer is the name in State of what a service answers.
+func answer(service string) string { return "answer/" + service + "/status" }
+
 // State reads it all. What it leaves out changes by itself.
 func (r Raw) State() (State, error) {
 	s := State{}
+	for service, status := range r.Answers {
+		s[answer(service)] = fmt.Sprint(status)
+	}
 	return s, errors.Join(s.containers(r.Containers), s.things("volume", "Name", r.Volumes, volumeNoise),
 		s.things("network", "name", r.Networks, networkNoise), s.images(r.Images), s.files(r.Files, r.Folders), s.farranest(r.Tables))
 }
@@ -184,6 +192,9 @@ func kept(table string, r map[string]any) bool {
 	switch table {
 	case "discovered":
 		return r["state"] != "pending"
+	case "kv":
+		// Farranest notes the month of its last report 10 minutes after it starts.
+		return r["key"] != "report.monthly"
 	case "incidents":
 		return r["acked_at"] != nil || r["silenced_until"] != nil
 	case "maintenance":

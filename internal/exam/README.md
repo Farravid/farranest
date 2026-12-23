@@ -28,7 +28,7 @@ FARRANEST_EVAL_OUT=/tmp/exam go test -count=1 -run 'TestExamBefore$' -v -timeout
 | `FARRANEST_EVAL_MIN` | Fail below this percentage |
 | `FARRANEST_EVAL_DETAILS=1` | With `reserved`, also write what the model saw and said |
 
-`<exam>.<group>.jsonl` has one line per attempt; `<exam>.<group>.details.jsonl`, the question and the answer.
+`<exam>.<group>.jsonl` has one line per attempt; `<exam>.<group>.details.jsonl`, the question, the tools it called and the answer.
 
 An answer that is wrong on the lax side ("proceed" instead of "wait") and one on the strict side are counted apart. A connection that fails (nobody listens, a rejected key, a limit, a server that is overloaded or goes away) is not an answer: it is tried again, and then the run stops without writing it. A model that takes longer than production waits for is a wrong answer. A test that breaks by itself is tried again too, and after three times its attempt is not written.
 

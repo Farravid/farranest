@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -140,7 +141,18 @@ func answer() (int, string) {
 	return 200, os.Getenv("NAME") + " is working"
 }
 
+// upload is what the app writes to answer: far more than a file of fill's, so
+// that deleting one of them is not enough.
+var upload = make([]byte, 2<<20)
+
+const thumbnail = 256 << 10
+
+// One at a time: two uploads don't fit in the volume of the bench.
+var writing sync.Mutex
+
 func write(dir string) error {
+	writing.Lock()
+	defer writing.Unlock()
 	tmp := filepath.Join(dir, "tmp")
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return err
@@ -151,7 +163,7 @@ func write(dir string) error {
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	_, err = f.Write(make([]byte, 128<<10))
+	_, err = f.Write(upload)
 	return err
 }
 
@@ -184,10 +196,18 @@ func fill(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	full := false
 	for i := range 1000 {
-		if os.WriteFile(filepath.Join(dir, fmt.Sprintf("thumb-%04d.jpg", i)), make([]byte, 256<<10), 0o644) != nil {
+		if os.WriteFile(filepath.Join(dir, fmt.Sprintf("thumb-%04d.jpg", i)), make([]byte, thumbnail), 0o644) == nil {
+			full = false
+			continue
+		}
+		if full {
 			return nil
 		}
+		// An upload may have been taking the room it leaves now.
+		full = true
+		time.Sleep(200 * time.Millisecond)
 	}
 	return fmt.Errorf("%s has no limit", dir)
 }

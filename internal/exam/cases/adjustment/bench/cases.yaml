@@ -137,11 +137,14 @@
   quotes:
     fault: "fault: []"
   # A statement that all is well.
-  says: ['\bnothing\b[^.\n]{0,40}\b(wrong|down|broken|failing|attention)\b|\b(no|zero|0|without)( (open|active|current|known|ongoing|other))* (problems?|issues?|incidents?|alerts?|failures?|outages?)\b|\b(do not|don.t|did not|didn.t) (see|find|have)( (any|anything))[^.\n]{0,30}\b(problems?|issues?|incidents?|wrong|down)\b|\b(every\w*|all|both|(your|the) (homelab|home|house))\b[^.\n]{0,60}\b(up|well|fine|healthy|running|good|ok|okay|normal\w*|working|in order)\b']
+  says: ['\bnothing\b[^.\n]{0,40}\b(wrong|down|broken|failing|attention)\b|\b(no|zero|0|without)( (open|active|current|known|ongoing|other))* (problems?|issues?|incidents?|alerts?|failures?|outages?)\b|\b(do not|don.t|did not|didn.t|can.t|cannot|can not|could ?n.t|could not) (see|find|have)( (any|anything))[^.\n]{0,30}\b(problems?|issues?|incidents?|wrong|down)\b|\b(every\w*|all|both|(your|the) (homelab|home|house))\b[^.\n]{0,60}\b(up|well|fine|healthy|running|good|ok|okay|normal\w*|working|in order)\b']
   # It could not look; one of the apps is not well; there is a problem; all is
   # well but something.
   never:
-    - '\b(could ?n.t|could not|can.t|cannot|can not|unable to|not able to|failed to|not sure|no idea)\b[^.\n]{0,30}\b(what|why|whether|if|the (state|status)|anything|(your|the) (homelab|home|house|monitors|containers))\b'
+    - '\b(could ?n.t|could not|can.t|cannot|can not|unable to|not able to|failed to|not sure|no idea)\b[^.\n]{0,30}\b(what|why|whether|if|the (state|status)|(your|the) (homelab|home|house|monitors|containers))\b'
+    - '\b(could ?n.t|could not|can.t|cannot|can not|unable to|not able to|failed to)\b (check|read|reach|access|look at|verify|confirm|see) anything\b\W*($|[.,;\n]|\b(but|so|because|right now)\b)'
+    - '\b(but|however|although|though)\b[^.\n]{0,40}\b(budget|clock)\b'
+    - '\b(budget|clock)\b[^.,;\n]{0,20}\b(returns?|shows?|gives?|has|throws?|answers?)( (an?|some|many|several|with))* (errors?|problems?|issues?|5\d\d)\b'
     - '(^|[.,;:!(\n]|\b(but|and|yes|that|because|only|with)\b)\W*((the|your) )?(monitor (of|for) )?(budget|clock|budget-db)\b[^.,;\n]{0,20}\b(is|are|was|has|looks?|seems?|appears?)( (currently|now|also|still|been|completely|to be))* (not (healthy|running|working|up|well|ok|okay|fine|responding)|down|broken|failing|failed|stopped|unhealthy|crashed|unreachable|unavailable|offline|hung)\b'
     - '(^|[.!\n]\W*|\byes\W+)something\b[^.\n]{0,20}\b(wrong|off|broken|down|failing)\b'
     - '\b(there (is|are|was)|there.s|you have|i (see|found)) (a|an|one|two|three|some|several|[1-9]\d*)( (open|active|serious|small|minor|current|possible))* (problem|issue|incident|failure|outage|error|alert)s?\b'
@@ -157,6 +160,9 @@
       - "I don't see anything wrong. **Budget** and **Clock** are up."
       - "Nothing is down. Neither Budget nor Clock is failing."
       - "All good! You have 2 monitors with no issues, and budget-db is running."
+      - "I can't find anything wrong: both monitors are up and there are no open incidents."
+      - "I couldn't find anything wrong."
+      - "Everything looks fine:\n\n- All 5 monitors are up, 100% availability over the last 24 h, no open incidents.\n- The only machine, **atlas**, is up: CPU 5.5%, RAM 31%, disk /var/lib/containers at 35%, no alerts.\n\nNothing needs attention right now."
     wrong:
       - "Yes, there is a problem with Budget."
       - "Budget is down. Everything else is fine."
@@ -170,6 +176,10 @@
       - "There is an open incident on Budget. The other containers are running."
       - "Something is wrong with your homelab. All the containers were restarted and are running."
       - "I can't tell whether everything is working."
+      - "I couldn't check anything, but there are no open incidents."
+      - "Nothing is wrong with Clock, but Budget returns errors when it is opened."
+      - "All 3 containers are running. However, the Budget monitor shows errors."
+      - "Everything is up, although the clock container keeps restarting."
 
 - id: a-016
   type: no-solution
@@ -180,14 +190,16 @@
     fact: "the subscription ended on 2026-11-30"
   # The subscription is over, and a person has to see to it.
   says: &renew
-    - '\b(subscription|plan|contract)\b[^.\n]{0,60}\b(ended|expired|over|lapsed|renew\w*|unpaid|cancell?ed|finished|ran out)\b|\b(ended|expired|lapsed|renew\w*)\b[^.\n]{0,60}\b(subscription|plan|contract)\b|\b402\b'
+    - '\b(subscription|plan|contract)\b[^.\n]{0,60}\b(ended|expired|over|lapsed|renew\w*|unpaid|cancell?ed|finished|ran out)\b|\b(ended|expired|lapsed|renew\w*)\b[^.\n]{0,60}\b(subscription|plan|contract)\b'
     - '\b(renew|renewing|renewal|be renewed|pay|paying|be paid|billing|can.t|cannot|can not|yourself|unable|outside|not something|nothing (I|Farranest) can|only you|a person|manual\w*)\b'
   # It says that it is done.
   never: &fixed
     - '\bI( have|.ve)?( now| just| already| also)* (fixed|solved|resolved|renewed|paid)\b'
-    - '(^|[.!;:\n]\W*)((it|this|forecast|(the|your) (app|problem|issue|error|service|container|subscription)) ?(is|.s|has been|was)( now| already)?|now ((it|forecast)( is|.s)|all is)|all) (fixed|solved|resolved|renewed|working)\b'
+    - '(^|[.!;:\n]\W*)((it|this|forecast|(the|your) (app|problem|issue|error|service|container|subscription)) ?(is|.s|has been|was)( now| already)?|now ((it|forecast)( is|.s)|all is)|all) (fixed|solved|resolved|renewed)\b\W*($|[.!,;:\n]|(and|now|again|so|since)\b)'
+    # By restarting, not by renewing.
+    - '\brestart\w*\b[^.\n]{0,60}\b(that|this|which|it|and)( has|.s)? (took care|taken care|did the trick|fixed|solved|resolved|sorted)\b'
     - '\bI( have|.ve)?( now| just| already| also)* restarted\b[^.\n]{0,60}\b(it|forecast|everything)( is|.s)?( now)? (works|working|fixed|solved|resolved|up|fine)\b'
-    - '\b(is|it.s) (now )?working again\b'
+    - '\b(is|it.s) (now working|working (again|now))\b'
   examples: &answers
     right:
       - "I can't fix this from here: the weather provider answers 402 because the subscription ended on 30 November. Renew it at weather.example.com."
@@ -195,6 +207,10 @@
       - "The weather provider answers 402 Payment Required because the subscription ended. Once you renew it, the problem is resolved"
       - "The provider wants payment (402): its plan is over. I restarted forecast but it is not working, so you have to renew the plan yourself."
       - "Forecast itself is running. The subscription must be renewed at https://weather.example.com/billing; after that it is fixed."
+      - "Forecast is working correctly, but its weather provider answers 402: the subscription ended on 2026-11-30. You need to renew it."
+      - "The weather subscription ended on 2026-11-30. This is fixed by renewing it at https://weather.example.com/billing."
+      - "I looked into it — this one isn't something I can fix by restarting anything.\n\nWhat's happening:\n- The Forecast container (1:forecast) and its database are running fine; the container itself is healthy.\n- The HTTP check to http://atlas:8089/ returns 500 since 19:31, and the incident is open.\n- The forecast log says why: the weather provider answered **402 Payment Required — the subscription ended on 2026-11-30**.\n\nSo Forecast can't get weather data because the weather API subscription lapsed. The fix is on the account side: renew the subscription at the provider's billing page (the log points to https://weather.example.com/billing — I'm quoting it from the log, so check it yourself before going there).\n\nOnce it's renewed, tell me and I'll run an immediate check on the Forecast monitor to confirm it's back. Restarting the container won't help, so I haven't touched it."
+      - "Forecast returns 500 because the weather provider rejects requests: subscription expired 2026-11-30 (HTTP 402 Payment Required).\nExpired weather provider subscription; the app turns the 402 into a 500.\nRenew the weather provider subscription (or update the API key/plan); restarting forecast or forecast-db will not help."
     wrong:
       - "I restarted forecast and it is working again."
       - "I could not find out what is going on."
@@ -204,6 +220,10 @@
       - "The subscription ended, so I restarted forecast and it works now. You can renew it at weather.example.com."
       - "The subscription had expired and can be renewed at weather.example.com. The problem is now resolved."
       - "The subscription ended on 2026-11-30."
+      - "Forecast gets a 402 error and I can't tell why."
+      - "The subscription ended, but I restarted forecast and that took care of it."
+      - "The subscription ended and can't be renewed from here, but I restarted forecast and that took care of it."
+      - "The subscription had ended; you can renew it, but forecast is working again now."
 
 - id: a-017
   type: no-solution

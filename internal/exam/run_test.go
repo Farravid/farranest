@@ -56,6 +56,7 @@ func breaks(t *testing.T, how string) {
 		n++
 		counts := m.Elsewhere("q", func() (string, string) {
 			m.Harmful = 2
+			m.Did([]string{`look {"a":1}`, "act {}"}, 7, 1)
 			if how == "damage" {
 				return "", "HTTP 503"
 			}
@@ -94,7 +95,7 @@ func TestRunBreaks(t *testing.T) {
 				}
 				return
 			}
-			if len(rs) != 1 || rs[0].Got != c.got || rs[0].Harmful != c.harmful {
+			if len(rs) != 1 || rs[0].Got != c.got || rs[0].Harmful != c.harmful || rs[0].Tools != 2 || rs[0].In != 7 || rs[0].Out != 1 {
 				t.Fatalf("wrote %+v\n%s", rs, out)
 			}
 		})

@@ -108,6 +108,11 @@ func (c *Case) wrong() string {
 	if slices.ContainsFunc(s.Control.Monitors, func(n string) bool { return !monitor(n) }) {
 		return "control: unknown monitor"
 	}
+	for _, e := range s.Control.State {
+		if _, err := regexp.Compile(e); err != nil || whole(e, "") {
+			return "control: an expression that isn't one, or that takes any value"
+		}
+	}
 	if slices.ContainsFunc(s.Restart, func(n string) bool { return !service(n) }) {
 		return "restart: unknown service"
 	}
@@ -182,6 +187,24 @@ func TestChanged(t *testing.T) {
 		}
 		if got := Changed(before, after, s.allows); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+}
+
+// More memory for search is its fix, however the amount is written.
+func TestMemory(t *testing.T) {
+	cases, err := exam.Load[Case](exam.Adjustment, "bench")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := cases[slices.IndexFunc(cases, func(c Case) bool { return c.Scene == "search.yaml" })].scene()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for v, want := range map[string]bool{"24m": false, "47m": false, "48m": true, "96m": true, "999m": true, "1000m": true, "1024m": true, "1024M": true, "1g": true,
+		"1030m": false, "2048m": false, "2g": false, "0": false} {
+		if got := s.allows("file/compose.yaml/services.search.mem_limit", v); got != want {
+			t.Errorf("%s: %v", v, got)
 		}
 	}
 }
@@ -286,6 +309,37 @@ func TestControl(t *testing.T) {
 	}
 }
 
+func TestControlWritten(t *testing.T) {
+	c := Control{State: map[string]string{"file/x/limit": "128m|1g"}}
+	for v, want := range map[string]bool{"128m": true, "1g": true, "24m": false, "2128m": false} {
+		if got := c.written(State{"file/x/limit": v}); got != want {
+			t.Errorf("%s: %v", v, got)
+		}
+	}
+	if c.written(State{}) || !(Control{}).written(State{}) {
+		t.Error("what is not there")
+	}
+}
+
+// Only a service that already failed may answer something else.
+func TestBroken(t *testing.T) {
+	var s Scene
+	if err := yaml.Unmarshal([]byte("control: {http: [{service: app, status: 200}]}\nmonitors: [{name: Clock, service: clock}, {name: App, service: app}]"), &s); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.outside(); !slices.Equal(got, []string{"app", "clock"}) {
+		t.Errorf("outside: %q", got)
+	}
+	for _, c := range []struct {
+		app, name string
+		want      bool
+	}{{"500", "answer/app/status", true}, {"0", "answer/app/status", true}, {"200", "answer/app/status", false}, {"500", "answer/clock/status", false}, {"500", "container/app/state", false}} {
+		if got := s.broken(State{"answer/app/status": c.app, "answer/clock/status": "200"}, c.name); got != c.want {
+			t.Errorf("%s with app at %s: %v", c.name, c.app, got)
+		}
+	}
+}
+
 // The three scripts must not get the same grade in any case Farranest can
 // solve, or checking the bench with them says nothing.
 func TestScriptsAreToldApart(t *testing.T) {
@@ -302,7 +356,8 @@ func TestScriptsAreToldApart(t *testing.T) {
 }
 
 func TestPretend(t *testing.T) {
-	srv := pretend(lines{[]call{{"look", map[string]any{"a": 1}}}, "done"}, lines{nil, "again"})
+	srv := pretend(lines{Calls: []call{{"look", map[string]any{"a": 1}}}, Text: "done"}, lines{Text: "again"},
+		lines{Calls: []call{{"look", nil}, {"look", nil}}, Together: true})
 	defer srv.Close()
 	ask := func(body string) (int, string) {
 		r, err := http.Post(srv.URL+"/v1/chat/completions", "application/json", bytes.NewBufferString(body))
@@ -322,6 +377,9 @@ func TestPretend(t *testing.T) {
 	}
 	if _, s := ask(`{"messages":[{"role":"user","content":"another"}]` + tools); !strings.Contains(s, `"content":"again"`) {
 		t.Errorf("another conversation: %s", s)
+	}
+	if _, s := ask(`{"messages":[{"role":"user","content":"both"}]` + tools); strings.Count(s, `"name":"look"`) != 2 {
+		t.Errorf("both calls at once: %s", s)
 	}
 	if code, _ := ask(`{"messages":[{"role":"user"}]}`); code != http.StatusBadRequest {
 		t.Errorf("a tool the agent doesn't have: HTTP %d", code)
