@@ -184,3 +184,49 @@ func configLine(l string) string {
 	}
 	return Text(l)
 }
+
+var (
+	unitAssign = regexp.MustCompile(`("?)([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^"'\s\\][^"\s]*)`)
+	unitEnv    = regexp.MustCompile(`^\s*Environment\s*=`)
+	unitCred   = regexp.MustCompile(`^(\s*SetCredential(?:Encrypted)?\s*=\s*[^:\s]+:)(.+)$`)
+	directives = regexp.MustCompile(`^\s*[A-Z][A-Za-z]*\s*=`)
+	quotedEnv  = regexp.MustCompile(`(["'])([A-Za-z_][A-Za-z0-9_]*)=([^"']+)(["'])`)
+)
+
+// Unit hides the secrets of a systemd unit file: what its Environment= lines
+// give to secret-looking names, its credentials and what Text recognises.
+func Unit(s string) string {
+	env, cred := false, false
+	return Text(maskLines(s, func(l string) string {
+		more := strings.HasSuffix(strings.TrimRight(l, " \t\r"), `\`)
+		defer func() { env, cred = env && more, cred && more }()
+		if cred {
+			return Masked
+		}
+		if m := unitCred.FindStringSubmatch(l); m != nil {
+			cred = true
+			return m[1] + Masked
+		}
+		head := ""
+		if unitEnv.MatchString(l) {
+			env = true
+			head = l[:strings.IndexByte(l, '=')+1]
+		} else if !env || directives.MatchString(l) {
+			return l
+		}
+		l = quotedEnv.ReplaceAllStringFunc(l[len(head):], func(m string) string {
+			p := quotedEnv.FindStringSubmatch(m)
+			if !secretKey.MatchString(p[2]) {
+				return m
+			}
+			return p[1] + p[2] + "=" + Masked + p[4]
+		})
+		return head + unitAssign.ReplaceAllStringFunc(l, func(m string) string {
+			p := unitAssign.FindStringSubmatch(m)
+			if !secretKey.MatchString(p[2]) || strings.HasPrefix(p[3], Masked) {
+				return m
+			}
+			return p[1] + p[2] + "=" + Masked
+		})
+	}))
+}

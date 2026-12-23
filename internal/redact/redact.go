@@ -16,7 +16,7 @@ var (
 	secretKey = regexp.MustCompile(`(?i)PASS|PWD|(?:^|_)PW(?:_|$)|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|SALT|PRIVATE|DSN|DATABASE_URL|URI|WEBHOOK|COOKIE|SESSION`)
 	// Values that are secret whatever the variable is called: the userinfo of
 	// a URL (redis://:pw@host, https://token@host) …
-	urlUserinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/'"\[\]]+@`)
+	urlUserinfo = regexp.MustCompile(`((?:[A-Za-z][A-Za-z0-9+.-]*:|^|[\s"'=])//)[^\s/'"\[\]]+@`)
 	// … and the argument after a secret-looking flag or curl's -u, inline
 	// (--db-pass=x, --db-pass x, "--db-pass","x", -u admin:pw).
 	secretFlag    = `(?i)(?:--?[A-Za-z0-9_-]*(?:pass|pwd|token|secret|key|auth|credential)[A-Za-z0-9_-]*|-u)`

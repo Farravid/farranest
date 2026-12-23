@@ -98,3 +98,22 @@ func TestConfigHidesSecretsInEveryFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestUnitHidesSecrets(t *testing.T) {
+	got := Unit(`[Service]
+PrivateTmp=yes
+Environment=TZ=UTC JWT_AUTH=hunter22 PORT=8080
+Environment="SMTP_PASSWORD=hunter22 with hunter23" "COLOR=red"
+Environment=A=1 \
+  "SESSION_KEY=hunter22" \
+  COOKIE=hunter22
+SetCredential=db:hunter22
+ExecStart=/usr/bin/app --token hunter22 --port 80
+`)
+	leaks(t, "unit", got)
+	for _, keep := range []string{"PrivateTmp=yes", "TZ=UTC", "PORT=8080", "COLOR=red", "A=1", "--port 80"} {
+		if !strings.Contains(got, keep) {
+			t.Errorf("unit lost %q:\n%s", keep, got)
+		}
+	}
+}
