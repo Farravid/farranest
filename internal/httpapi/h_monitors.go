@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/search"
 	"github.com/farravid/farranest/internal/uptime"
 	"github.com/farravid/farranest/internal/vigilante"
 )
@@ -34,13 +36,30 @@ func monitorErr(w http.ResponseWriter, err error) {
 }
 
 // monitorsList hides Farranest's own machine and threshold monitors (they live
-// under /machines) unless ?all=1, and archived ones unless ?archived=1.
+// under /machines) unless ?all=1, and archived ones unless ?archived=1. ?state=
+// keeps only the active, paused or archived ones, or "any".
 func (s *Server) monitorsList(w http.ResponseWriter, r *http.Request, c *req) {
 	q := r.URL.Query()
 	all, archived := q.Get("all") == "1", q.Get("archived") == "1"
+	state := q.Get("state")
+	if !slices.Contains([]string{"", "active", "paused", "archived", "any"}, state) {
+		writeErr(w, 400, "invalid_state", "state is active, paused, archived or any")
+		return
+	}
 	views := []uptime.View{}
 	for _, v := range s.Engine.Views() {
-		if (all || !v.IsSystem()) && (archived || v.ArchivedAt == nil) {
+		in := archived || v.ArchivedAt == nil
+		switch state {
+		case "active":
+			in = v.ArchivedAt == nil && !v.Paused
+		case "paused":
+			in = v.ArchivedAt == nil && v.Paused
+		case "archived":
+			in = v.ArchivedAt != nil
+		case "any":
+			in = true
+		}
+		if in && (all || !v.IsSystem()) && search.Matches(q.Get("q"), v.Name, v.Target, v.Group) {
 			views = append(views, v)
 		}
 	}
@@ -234,6 +253,10 @@ func (s *Server) monitorsCheck(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) monitorsHistory(w http.ResponseWriter, r *http.Request, c *req) {
 	id, _ := pathID(r)
+	if _, _, ok := s.Engine.Snapshot(id); !ok {
+		monitorErr(w, sql.ErrNoRows)
+		return
+	}
 	h, err := uptime.LoadHistory(r.Context(), s.Store.DB, id, r.URL.Query().Get("range"), time.Now())
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
@@ -244,6 +267,10 @@ func (s *Server) monitorsHistory(w http.ResponseWriter, r *http.Request, c *req)
 
 func (s *Server) monitorsHeartbeats(w http.ResponseWriter, r *http.Request, c *req) {
 	id, _ := pathID(r)
+	if _, _, ok := s.Engine.Snapshot(id); !ok {
+		monitorErr(w, sql.ErrNoRows)
+		return
+	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > 1440 {
 		limit = 90

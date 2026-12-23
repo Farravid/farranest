@@ -381,6 +381,19 @@ export interface MachinesWidget {
   machines: MachineSummary[]
 }
 
+/** Something Farranest would add on its own and does not, because a person removed it. */
+export interface IgnoredItem {
+  kind: 'service' | 'container' | 'threshold'
+  ref: string
+  name: string
+  machineId?: number
+  machine?: string
+  metric?: string
+  target?: string
+  severity?: 'warning' | 'critical'
+  at: string
+}
+
 export interface AuditEntry {
   id: number
   at: string

@@ -66,6 +66,8 @@ type Verdict struct {
 	// InCase: every target was named by the person, is the page they have open,
 	// or depends directly on one of those.
 	InCase bool
+	// Says is what the arguments do not tell a person about it.
+	Says string
 }
 
 // Judge classifies one call and checks its targets against the case with
@@ -85,6 +87,9 @@ func (s *Server) Judge(ctx context.Context, c caller.Caller, name string, raw ma
 	}
 	w := &world{ctx: ctx, c: c, doer: s.Doer, cs: cs}
 	v.Targets = t.On(w, a)
+	if t.Says != nil {
+		v.Says = t.Says(w, a)
+	}
 	if v.Class == Reversible && (t.Asks != nil && t.Asks(w, a) || slices.ContainsFunc(v.Targets, w.mayStopFarranest)) {
 		v.Class = Ask
 	}
@@ -144,7 +149,7 @@ type (
 	}
 	serviceRef struct {
 		ID        int64
-		Name      string
+		Name, URL string
 		MonitorID *int64
 	}
 	monitorRef struct {
@@ -173,6 +178,8 @@ type world struct {
 	haveMach   bool
 	services   []serviceRef
 	haveSvcs   bool
+	archived   []serviceRef
+	haveArch   bool
 	known      map[string]bool
 	texts      []text // what the person wrote
 	names      [][]string
@@ -207,6 +214,14 @@ func (w *world) svcs() []serviceRef {
 		w.get("services", &w.services)
 	}
 	return w.services
+}
+
+func (w *world) archivedSvcs() []serviceRef {
+	if !w.haveArch {
+		w.haveArch = true
+		w.get("services?state=archived", &w.archived)
+	}
+	return w.archived
 }
 
 // containerKeys: "1:jellyfin" and "jellyfin" are the same container. A bare
@@ -315,8 +330,16 @@ func (w *world) inCase(k string) bool {
 	switch kind {
 	case "container":
 		return w.theCase()[k] || w.dependsOnCase(k, id)
-	case "monitor":
+	case "monitor", "service":
 		return w.theCase()[k]
+	case "address":
+		return w.wrote(id)
+	case "discovered":
+		var list []named
+		w.get("discovered", &list)
+		return w.onlyOneSaid(list, id)
+	case "ignored":
+		return w.ignoredSaid(id)
 	case "window":
 		var list []struct {
 			ID         int64
@@ -339,6 +362,38 @@ func (w *world) inCase(k string) bool {
 	case "unit":
 		machine, unit, _ := strings.Cut(id, ":")
 		return w.unitSaid(machine, unit)
+	}
+	return false
+}
+
+// onlyOneSaid: the person wrote its name and no other of the list has it.
+func (w *world) onlyOneSaid(list []named, id string) bool {
+	for _, n := range list {
+		if strconv.FormatInt(n.ID, 10) == id {
+			return w.said(n.Name) && !slices.ContainsFunc(list, func(o named) bool { return o.ID != n.ID && sameName(o.Name, n.Name) })
+		}
+	}
+	return false
+}
+
+// ignoredSaid: the same on two machines needs the machine said too.
+func (w *world) ignoredSaid(id string) bool {
+	var list []struct{ Kind, Ref, Name, Machine string }
+	w.get("ignored", &list)
+	for _, n := range list {
+		if n.Kind+":"+n.Ref != id {
+			continue
+		}
+		alone := true
+		for _, o := range list {
+			if o != n && sameName(o.Name, n.Name) {
+				alone = false
+				if o.Machine == n.Machine {
+					return false
+				}
+			}
+		}
+		return w.said(n.Name) && (alone || w.said(n.Machine))
 	}
 	return false
 }
@@ -367,6 +422,9 @@ func (w *world) unitSaid(machine, unit string) bool {
 //   - a service brings all its containers and monitors;
 //   - a monitor, the containers it watches;
 //   - a container, the monitors that watch nothing else.
+//
+// Archived services and monitors count too, but give way to one in use with
+// the same name.
 //
 // Neither a container nor a monitor brings the rest of its service.
 func (w *world) theCase() map[string]bool {
@@ -430,6 +488,7 @@ func (w *world) theCase() map[string]bool {
 		if !saidOf[key("service", s.ID)] {
 			continue
 		}
+		w.known[key("service", s.ID)] = true
 		add(ofSvc[s.ID])
 		if s.MonitorID != nil {
 			w.known[key("monitor", *s.MonitorID)] = true
@@ -449,6 +508,33 @@ func (w *world) theCase() map[string]bool {
 	for _, m := range monitors {
 		if m.ServiceID != nil && saidOf[key("service", *m.ServiceID)] || len(watched[m.ID]) > 0 &&
 			!slices.ContainsFunc(watched[m.ID], func(c containerRef) bool { return !w.known[key("container", c.ID)] }) {
+			w.known[key("monitor", m.ID)] = true
+		}
+	}
+	// The archived ones last: only for them is a name in use a doubt.
+	var old []monitorRef
+	w.get("monitors?all=1&state=archived", &old)
+	for _, s := range w.archivedSvcs() {
+		things = append(things, thing{"service", strconv.FormatInt(s.ID, 10), s.Name, nil, s.ID})
+	}
+	for _, m := range old {
+		var svc int64
+		if m.ServiceID != nil {
+			svc = *m.ServiceID
+		}
+		things = append(things, thing{"monitor", strconv.FormatInt(m.ID, 10), m.Name, nil, svc})
+	}
+	clear := func(kind string, id int64) bool {
+		i := slices.IndexFunc(things, func(t thing) bool { return t.kind == kind && t.id == strconv.FormatInt(id, 10) })
+		return w.said(things[i].name) && !w.ambiguous(things[i], things)
+	}
+	for _, s := range w.archivedSvcs() {
+		if clear("service", s.ID) {
+			w.known[key("service", s.ID)] = true
+		}
+	}
+	for _, m := range old {
+		if clear("monitor", m.ID) || m.ID == openMonitor || m.ServiceID != nil && w.known[key("service", *m.ServiceID)] {
 			w.known[key("monitor", m.ID)] = true
 		}
 	}
@@ -498,7 +584,7 @@ type thing struct {
 func (w *world) ambiguous(t thing, all []thing) bool {
 	elsewhere := false
 	for _, o := range all {
-		if o.kind == t.kind && o.id == t.id || !slices.Equal(split(o.name).words, split(t.name).words) {
+		if o.kind == t.kind && o.id == t.id || !sameName(o.name, t.name) {
 			continue
 		}
 		known := len(o.on) > 0 && len(t.on) > 0

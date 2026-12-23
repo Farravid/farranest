@@ -666,6 +666,70 @@
       }
     }
   },
+  "Ignored": {
+    "type": "object",
+    "description": "Something Farranest would add on its own and does not, because a person removed it.",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "service",
+          "container",
+          "threshold"
+        ]
+      },
+      "ref": {
+        "type": "string",
+        "description": "with kind, what POST /ignored/stop takes"
+      },
+      "name": {
+        "type": "string"
+      },
+      "machineId": {
+        "type": "integer"
+      },
+      "machine": {
+        "type": "string"
+      },
+      "metric": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string"
+      },
+      "severity": {
+        "type": "string",
+        "enum": [
+          "warning",
+          "critical"
+        ]
+      },
+      "at": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  },
+  "IgnoredInput": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "service",
+          "container",
+          "threshold"
+        ]
+      },
+      "ref": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "kind",
+      "ref"
+    ]
+  },
   "MonitorInput": {
     "type": "object",
     "properties": {

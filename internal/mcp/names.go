@@ -26,7 +26,7 @@ func (w *world) said(name string) bool {
 		for _, c := range w.ctrs() {
 			w.names = append(w.names, split(c.Name).words)
 		}
-		for _, s := range w.svcs() {
+		for _, s := range append(w.svcs(), w.archivedSvcs()...) {
 			w.names = append(w.names, split(s.Name).words)
 		}
 	}
@@ -43,6 +43,24 @@ func (w *world) said(name string) bool {
 			return !t.joined[i] && !t.joined[end] && !slices.ContainsFunc(longer, func(o []string) bool {
 				return slices.ContainsFunc(places(t.words, o), func(j int) bool { return j <= i && end <= j+len(o) })
 			})
+		})
+	})
+}
+
+func sameName(a, b string) bool { return slices.Equal(split(a).words, split(b).words) }
+
+// wrote: the person wrote this whole address. Unlike a name, it is compared to the
+// letter: a page read during the turn must not get data out inside a longer one.
+func (w *world) wrote(address string) bool {
+	bare := func(s string) string {
+		s = strings.TrimPrefix(strings.TrimPrefix(s, "https://"), "http://")
+		return strings.TrimRight(s, "/")
+	}
+	around := func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '/' } // quotes, brackets, a full stop
+	want := bare(address)
+	return want != "" && slices.ContainsFunc(w.cs.Said, func(said string) bool {
+		return slices.ContainsFunc(strings.Fields(said), func(word string) bool {
+			return bare(strings.TrimFunc(word, around)) == want
 		})
 	})
 }

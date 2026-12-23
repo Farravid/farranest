@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/l10n"
@@ -679,7 +680,18 @@ func (s *Server) widgetMachines(w http.ResponseWriter, r *http.Request, c *req) 
 func (s *Server) auditList(w http.ResponseWriter, r *http.Request, c *req) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	out, err := s.Audit.List(r.Context(), limit, before)
+	q := r.URL.Query()
+	f := audit.Filter{Target: q.Get("target"), Action: q.Get("action"), Text: q.Get("q")}
+	f.ID, _ = strconv.ParseInt(q.Get("id"), 10, 64)
+	var ok bool
+	if f.Since, ok = auditDate(q.Get("since"), false); ok {
+		f.Until, ok = auditDate(q.Get("until"), true)
+	}
+	if !ok {
+		writeErr(w, 400, "invalid_date", "since and until are a day (2026-01-31) or a moment (2026-01-31T18:00:00Z)")
+		return
+	}
+	out, err := s.Audit.Find(r.Context(), f, limit, before)
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
 		return
@@ -687,10 +699,27 @@ func (s *Server) auditList(w http.ResponseWriter, r *http.Request, c *req) {
 	writeJSON(w, 200, out)
 }
 
+// auditDate reads a day, in Farranest's time zone, or a moment. A day as the end counts whole.
+func auditDate(v string, end bool) (time.Time, bool) {
+	if v == "" {
+		return time.Time{}, true
+	}
+	if d, err := time.ParseInLocation(time.DateOnly, v, time.Local); err == nil {
+		if end {
+			d = d.AddDate(0, 0, 1)
+		}
+		return d, true
+	}
+	d, err := time.Parse(time.RFC3339, v)
+	return d, err == nil
+}
+
 func (s *Server) auditUndo(w http.ResponseWriter, r *http.Request, c *req) {
 	id, _ := pathID(r)
 	err := s.Audit.Undo(r.Context(), id, c.actor())
 	switch {
+	case errors.Is(err, audit.ErrNotFound):
+		writeErr(w, 404, "not_found", "There is no such entry in the audit log")
 	case errors.Is(err, audit.ErrNotUndoable):
 		writeErr(w, 409, "not_undoable", "This action cannot be undone or was already undone")
 	case errors.Is(err, audit.ErrSuperseded):
@@ -705,6 +734,17 @@ func (s *Server) auditUndo(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 }
 
+// onlyOf: the monitor is there, was made for this card and no other card uses it.
+func (s *Server) onlyOf(ctx context.Context, monitor, service int64) bool {
+	cfg, _, ok := s.Engine.Snapshot(monitor)
+	if !ok || cfg.ServiceID == nil || *cfg.ServiceID != service {
+		return false
+	}
+	var others int
+	err := s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM services WHERE monitor_id=? AND id<>?`, monitor, service).Scan(&others)
+	return err == nil && others == 0
+}
+
 // registerUndo teaches the audit log how to reverse each kind of change.
 func (s *Server) registerUndo() {
 	db := s.Store.DB
@@ -714,19 +754,44 @@ func (s *Server) registerUndo() {
 			MonitorID *int64 `json:"monitorId"`
 		}
 		json.Unmarshal(data, &d)
-		if d.MonitorID != nil {
+		// Entries from before name any monitor the card had, not only its own.
+		if d.MonitorID != nil && s.onlyOf(ctx, *d.MonitorID, d.ID) {
 			s.Engine.Delete(ctx, *d.MonitorID)
 		}
 		_, err := db.ExecContext(ctx, `DELETE FROM services WHERE id=?`, d.ID)
 		return err
 	})
-	s.Audit.Handle("service.restore", func(ctx context.Context, data json.RawMessage) error {
-		var d struct {
-			Service serviceRow   `json:"service"`
-			Monitor *monitorSnap `json:"monitor"`
+	s.Audit.HandleBack("service.restore", func(ctx context.Context, data json.RawMessage) *audit.Undo {
+		var d, now serviceSnap
+		json.Unmarshal(data, &d)
+		var err error
+		if now.Service, err = s.loadService(ctx, d.Service.ID); err != nil {
+			return nil
 		}
+		if d.Created != nil && s.onlyOf(ctx, *d.Created, d.Service.ID) {
+			if cfg, tok, ok := s.Engine.Snapshot(*d.Created); ok {
+				now.Monitor = &monitorSnap{cfg, tok}
+			}
+		}
+		if d.Monitor != nil {
+			now.Created = &d.Monitor.Config.ID
+		}
+		return audit.NewUndo("service.restore", now)
+	}, func(ctx context.Context, data json.RawMessage) error {
+		var d serviceSnap
 		if err := json.Unmarshal(data, &d); err != nil {
 			return err
+		}
+		if d.Monitor != nil {
+			// SQLite gives the number of a purged monitor to the next one.
+			if cur, _, ok := s.Engine.Snapshot(d.Monitor.Config.ID); ok && (cur.ServiceID == nil || *cur.ServiceID != d.Service.ID) {
+				return fmt.Errorf("its monitor no longer exists and “%s” has its number now", cur.Name)
+			}
+		}
+		if d.Created != nil && s.onlyOf(ctx, *d.Created, d.Service.ID) {
+			if err := s.Engine.Delete(ctx, *d.Created); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
 		if d.Monitor != nil {
 			kept, cleared, err := s.Engine.Restore(ctx, d.Monitor.Config, d.Monitor.Token)
@@ -741,7 +806,15 @@ func (s *Server) registerUndo() {
 		}
 		return err
 	})
-	s.Audit.Handle("service.login", func(ctx context.Context, data json.RawMessage) error {
+	s.Audit.HandleBack("service.login", func(ctx context.Context, data json.RawMessage) *audit.Undo {
+		var d loginUndo
+		json.Unmarshal(data, &d)
+		now, err := s.loadService(ctx, d.ID)
+		if err != nil {
+			return nil
+		}
+		return audit.NewUndo("service.login", loginUndo{now.ID, now.CreatedAt, now.LoginSet})
+	}, func(ctx context.Context, data json.RawMessage) error {
 		var d loginUndo
 		if err := json.Unmarshal(data, &d); err != nil {
 			return err
@@ -801,7 +874,15 @@ func (s *Server) registerUndo() {
 		json.Unmarshal(data, &d)
 		return s.Engine.Delete(ctx, d.ID)
 	})
-	s.Audit.Handle("monitor.restore", func(ctx context.Context, data json.RawMessage) error {
+	s.Audit.HandleBack("monitor.restore", func(_ context.Context, data json.RawMessage) *audit.Undo {
+		var d monitorSnap
+		json.Unmarshal(data, &d)
+		cfg, tok, ok := s.Engine.Snapshot(d.Config.ID)
+		if !ok {
+			return nil
+		}
+		return audit.NewUndo("monitor.restore", monitorSnap{cfg, tok})
+	}, func(ctx context.Context, data json.RawMessage) error {
 		var d monitorSnap
 		if err := json.Unmarshal(data, &d); err != nil {
 			return err
@@ -816,6 +897,7 @@ func (s *Server) registerUndo() {
 		}
 		return nil
 	})
+	s.Audit.Handle("ignored.restore", s.restoreIgnored)
 	s.Audit.Handle("maintenance.remove", func(ctx context.Context, data json.RawMessage) error {
 		var d struct {
 			ID int64 `json:"id"`

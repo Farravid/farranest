@@ -490,27 +490,12 @@ func serve() error {
 		}
 		return names
 	}
-	var extra []httpapi.Route
-	for _, r := range rn.Routes() {
-		extra = append(extra, httpapi.Route{Method: r.Method, Path: r.Path, Scopes: r.Scopes, Tag: "Runbooks", Summary: r.Summary,
-			OperationID: r.OperationID, Request: arraySchema(r.Request), Response: arraySchema(r.Response), Handle: r.Handler})
-	}
-	// MCP is a stream of JSON-RPC: it can't be re-entered through Do.
-	for _, m := range []string{"POST", "GET", "DELETE"} {
-		extra = append(extra, httpapi.Route{Method: m, Path: "/api/v1/mcp", Scopes: []string{"read"}, Tag: "MCP", Stream: true,
-			Summary:     "MCP server (streamable HTTP): the visible tools depend on the key's permissions",
-			OperationID: "mcp" + strings.ToUpper(m[:1]) + strings.ToLower(m[1:]), Response: "Object", Handle: mcpSrv.ServeHTTP})
-	}
-	extra = append(extra, httpapi.Route{Method: "GET", Path: "/api/v1/mcp/tools", Scopes: []string{"read"}, Tag: "MCP",
-		Summary: "MCP tools the caller can see", OperationID: "mcpTools", Response: "[]McpTool", Handle: mcpSrv.ServeTools})
 	// Phase 6: the in-panel chat uses the same MCP tools as the person chatting.
 	cd := chatDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, doer: srv, mcp: mcpSrv, hub: hub, audit: auditLog, rev: rev, log: log}
-	chatRoutes, chatStart := newChat(ctx, cd)
-	extra = append(extra, chatRoutes...)
+	chatSvc, chatStart := newChat(ctx, cd)
 	srv.TestAI = aiTester(cd)
 	// Phase 7: the homelab map.
-	hlRoutes, hlStart, hl := newHomelab(homelabDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, log: log})
-	extra = append(extra, hlRoutes...)
+	hl := newHomelab(homelabDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, log: log})
 	mapSvc := newMap(cfg, st, set, agents, hl, fl, log)
 	srv.Map = mapSvc
 	// Phase 8: the autopilot. Flows that act on their own ask it first.
@@ -524,13 +509,12 @@ func serve() error {
 		fixDocker(ctx)
 		pl.RestoreReturned(ctx)
 	}
-	extra = append(extra, pilotRoutes(pl)...)
-	srv.AddRoutes(extra...)
+	srv.AddRoutes(partRoutes(rn, mcpSrv, chatSvc, hl, pl)...)
 	// Everything that calls srv.Do starts after the last AddRoutes: the first
 	// call builds the route table, and routes added later would never be served.
 	rn.Start(ctx)
 	chatStart(ctx)
-	hlStart(ctx)
+	hl.Start(ctx)
 	go mapSvc.Start(ctx)
 	pl.Start(ctx)
 	// After the pilot closed its interrupted items (it needs who decided).

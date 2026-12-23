@@ -63,3 +63,11 @@ The registry is asked over RDAP, the protocol that replaces WHOIS. Farranest fin
 - **Outgoing connections.** These requests leave your network, so they are listed on *Settings → Outgoing connections*, go through the outgoing proxy if one is set, and stop while air-gapped mode is on (the monitor is unknown in the meantime).
 
 Domain expiry is about the registration, not the certificate. To watch a certificate, use an HTTP or Certificate monitor.
+
+## Removed, archived and ignored
+
+An **archived** monitor stops checking and alerting and keeps its history. The *Archived* filter of *Monitors* lists them, and there you can unarchive or delete them. Archived services are under *Show archived*, at the end of the services on Overview.
+
+When you remove something Farranest had added on its own (with **Remove** where Overview tells what it added, or a threshold you delete from its machine), Farranest remembers it and does not add it again. *Show ignored*, next to the archived services, lists what it is ignoring. **Stop ignoring** lets Farranest add it again: a container or a threshold comes back with the machine's next report, and a service with the search that starts at that moment, if it is still there. The history of the removed monitor does not come back. Only an administrator can stop ignoring something, and it can be undone.
+
+You can also ask [the assistant](../ai/#the-assistant): "why does grafana have no monitor?" finds it in either place.

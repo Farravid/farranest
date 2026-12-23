@@ -16,7 +16,6 @@ import (
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/homelab"
-	"github.com/farravid/farranest/internal/httpapi"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/proxmox"
 	"github.com/farravid/farranest/internal/review"
@@ -39,23 +38,19 @@ type homelabDeps struct {
 	log    *slog.Logger
 }
 
-// newHomelab wires phase 7 (ARCHITECTURE.md, «Homelab facts»). Its
-// routes must be added before the API's handler is built; start runs after.
-func newHomelab(d homelabDeps) (routes []httpapi.Route, start func(context.Context), svc *homelab.Service) {
+// newHomelab wires phase 7 (ARCHITECTURE.md, «Homelab facts»). It starts after
+// AddRoutes, because it calls the API.
+func newHomelab(d homelabDeps) *homelab.Service {
 	if d.cfg.Demo {
 		demo.SeedRoutes(d.disc)
 	}
-	svc = &homelab.Service{DB: d.st.DB, Publish: d.hub.Publish, Subscribe: d.hub.Subscribe, Doer: d.doer, Review: d.rev, Log: d.log,
+	svc := &homelab.Service{DB: d.st.DB, Publish: d.hub.Publish, Subscribe: d.hub.Subscribe, Doer: d.doer, Review: d.rev, Log: d.log,
 		Audit: func(ctx context.Context, actor, action, target, summary string) {
 			d.audit.Record(ctx, actor, action, target, summary, nil)
 		},
 		Facts: func(ctx context.Context) (homelab.Facts, error) { return homelabFacts(ctx, d) }}
 	d.rev.HandleUndo("homelab.parents", svc.UndoParents)
-	for _, r := range svc.Routes() {
-		routes = append(routes, httpapi.Route{Method: r.Method, Path: r.Path, Scopes: []string{r.Scope}, Tag: "Homelab", Summary: r.Summary,
-			OperationID: r.OperationID, Request: arraySchema(r.Request), Response: arraySchema(r.Response), Handle: r.Handler})
-	}
-	return routes, svc.Start, svc
+	return svc
 }
 
 // homelabFacts gathers what the map is built from: the fleet directly, the
