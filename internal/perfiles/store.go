@@ -152,9 +152,9 @@ func checkModelName(provider, model string) error {
 	return nil
 }
 
-// Store keeps the versions of the agents' profiles (agent_versions), the
-// current one of each in memory (every AI call asks for it), and their
-// activity (activity.go). A nil Store is the originals and records nothing.
+// Store keeps the versions of the agents' profiles (agent_versions) and their
+// settings (settings.go), the current ones in memory (every AI call asks for
+// them), and their activity (activity.go). A nil Store is the originals and records nothing.
 type Store struct {
 	DB  *sql.DB
 	Now func() time.Time
@@ -164,6 +164,7 @@ type Store struct {
 
 	mu     sync.RWMutex
 	cur    map[string]Version
+	set    map[string]Settings
 	pruned time.Time
 }
 
@@ -176,7 +177,7 @@ func (s *Store) now() time.Time {
 
 const versionCols = `agent,version,criteria,model,autonomy,by,at,note,budget`
 
-// Load reads the newest version of every agent.
+// Load reads the newest version of every agent and its settings.
 func (s *Store) Load(ctx context.Context) error {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+versionCols+` FROM agent_versions a
 		WHERE version=(SELECT max(version) FROM agent_versions b WHERE b.agent=a.agent)`)
@@ -195,8 +196,12 @@ func (s *Store) Load(ctx context.Context) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	set, err := s.loadSettings(ctx)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
-	s.cur = cur
+	s.cur, s.set = cur, set
 	s.mu.Unlock()
 	return nil
 }

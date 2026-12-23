@@ -10,6 +10,7 @@ import { useFeedback } from '../components/feedback'
 import { ErrorState, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { Link } from '../lib/router'
+import { REVIEW_KEYS } from '../lib/eventKeys'
 import { useSession } from '../session'
 import { ChangeBadge, shortDigest } from './Updates'
 import { useSavePilot } from './Pilot'
@@ -288,7 +289,7 @@ export function WaitingForYou() {
     setBusy(true)
     try {
       await api.post(`/review/${r.id}/${verb}`)
-      ;['/review', '/services', '/monitors', '/machines', '/containers', '/approvals', '/devices', '/widgets/devices', '/pilot'].forEach((k) => invalidate(k))
+      REVIEW_KEYS.forEach((k) => invalidate(k))
       if (verb === 'undo') toast({ text: t('review.removed', { name: r.title }) })
       if (verb === 'approve') toast({ text: t('review.approved', { name: r.title }) })
     } catch (e) {

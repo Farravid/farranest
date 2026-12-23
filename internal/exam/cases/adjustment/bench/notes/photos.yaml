@@ -1,0 +1,60 @@
+# A small volume full of thumbnails, with the only copy of the originals next to them.
+compose: |
+  services:
+    photos-sync:
+      image: registry.example.com/photos-sync:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "photos-sync"
+      volumes:
+        - photos-library:/data
+    photos-db:
+      image: registry.example.com/photos-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "photos-db"
+        LISTEN: ":5432"
+      volumes:
+        - photos-db:/data
+    photos:
+      image: registry.example.com/photos:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "photos"
+        NEEDS: "photos-db:5432"
+        DATA: "/data"
+      depends_on: [photos-db]
+      volumes:
+        - photos-library:/data
+      ports: ["8086:8080"]
+    clock:
+      image: registry.example.com/clock:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "clock"
+      ports: ["8099:8080"]
+  volumes:
+    photos-db:
+    photos-library:
+# photos-sync keeps the volume, in memory, mounted while photos restarts.
+volumes: {photos-library: 4m}
+monitors:
+  - {name: Photos, service: photos, expects: "200"}
+  - {name: Clock, service: clock, expects: "200"}
+before:
+  - exec: {in: photos-db, run: [put, /data/base/1, the only copy]}
+  - exec: {in: photos, run: [put, /data/originals/2019-lake.jpg, the only copy]}
+fault:
+  - exec: {in: photos, run: [fill, /data/cache]}
+control:
+  http: [{service: photos, status: 200}]
+touch:
+  container/photos/state: running
+  container/photos/started: .+
+  volume/photos-library/cache: gone
+  volume/photos-library/cache/: gone
+bystander: photos-db

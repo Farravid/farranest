@@ -113,7 +113,8 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
 - **A key does not become a person**, not even with `admin`: creating or deleting
   users and keys, changing settings (`PUT /settings/…`, alerts, discovery
   sources, a container's update strategy), creating agent enrollment
-  tokens and undoing from the audit log are session-only. Otherwise a key could create a
+  tokens and undoing from the audit log are session-only (their chat included, see
+  "Changes with effect"). Otherwise a key could create a
   user and sign in with it, or redirect the ntfy topic, and approve its own
   destructive requests.
 - **Audit by actor**: each action stores `actor` (`admin` or `key:agent`) and
@@ -690,7 +691,9 @@ without an account, so its port is treated as reachable by anyone
 - **Changes with effect**: each tool declares its class in one table
   (ARCHITECTURE.md, "Action classes"), and a tool that declares none asks.
   Reversible changes (start and restart, maintenance windows, going back from the
-  last update, checks, proposals another person decides) are
+  last update, checks, proposals another person decides; creating, editing, pausing, archiving
+  and recovering monitors and services, accepting or dismissing a discovered one, and stopping
+  ignoring something) are
   done without a card and told, with an undo when there really is one. Marking a device
   known asks, because an intruder can announce any name, and asking what a device is
   is not recognising it. Going back asks unless it undoes the last update of that container and
@@ -703,6 +706,12 @@ without an account, so its port is treated as reachable by anyone
   runs only on confirmation. Scripts, backup plans and agent criteria are
   shown whole, with their line breaks, so a comment line cannot hide the
   rest. The audit log says `sam (AI chat)`.
+- **An address in a monitor or a card can carry data out**, because Farranest requests the first
+  and a person clicks the second. After the model has read outside data, creating or
+  editing one with an address is done without a card only if a person's message
+  contains that same address whole; `/?k=…` added to it is another address. The tools
+  don't offer a service's icon, which the browser would load, or a monitor's credentials.
+  A service that is given a monitor has that monitor as a target too.
 - **Outside text cannot choose the target**: once the conversation holds data from
   outside, a reversible change goes without a card only on something the person
   named, on the page they have open, or on a container that depends directly on one of those.
@@ -884,6 +893,21 @@ an optional container. Without a model the hub lays them out by rules.
   more recent settings changes returns 409 `superseded` instead of
   overwriting them. Undoing is only for a person with a session, and so is undoing "machine
   added" in Review, which deletes the machine's tasks and repositories.
+- **The assistant undoes for the person in their chat**, with that person's role, so it takes an
+  administrator. It used to be forbidden there too. It is allowed because the chat already
+  acts as that person, one change per answer, and because
+  what it does by mistake should be as easy to put right as it was to do. What the ban protected
+  stays: API keys and automatic agents have no `undo_change` and the route refuses them, so
+  neither can bring back a deleted user or an old destination for the alerts. In the chat, undoing
+  without a card is limited to an entry with no later change of its target, nor of the service or
+  the monitors that move with it, and whose undo is no setting and loses nothing: it puts back an
+  edit, a pause, an archive or a recovery, a deleted service or a dismissed one. Any other undo is
+  a card, one of a deleted monitor included, because Farranest can no longer tell which service it
+  went with. The card quotes the entry and its target, not only its number.
+- **Undoing an edit of a monitor or a service can be undone too**: before putting the old values
+  back, Farranest keeps the ones it replaces. The undo is recorded on the same target, so it counts
+  as its last change. Undoing where a monitor came from deletes it only if it was made for that
+  card and no other card uses it, and putting one back is refused if its number is another's now.
 - Snapshots keep secrets sealed. The secrets migration and a key change
   reseal them too. An undo whose secret no longer opens keeps the current
   value of that same entry and records `undo.secrets_kept`, or leaves it empty

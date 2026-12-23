@@ -25,6 +25,10 @@ func TestRunHelper(t *testing.T) {
 		t.Skip("started by the other tests")
 	}
 	pause = time.Millisecond
+	if how := os.Getenv("EXAM_BREAKS"); how != "" {
+		breaks(t, how)
+		return
+	}
 	e := Exam{Name: "updates-before", Order: []string{"proceed", "wait"}, Agent: "updates", Modes: []string{"risk", "before"}}
 	Run(t, e, func(t *testing.T, m *Model, c *anyCase) string {
 		got := ""
@@ -42,6 +46,60 @@ func TestRunHelper(t *testing.T) {
 		m.Run(context.Background(), call)
 		return got
 	})
+}
+
+// breaks is a run whose exam proposes harm and breaks at the first try, or
+// always; or whose model does damage and then loses its server.
+func breaks(t *testing.T, how string) {
+	n := 0
+	Run(t, Exam{Name: "updates-before", Order: []string{"proceed", "wait"}, Damage: "damage", Agent: "updates"}, func(t *testing.T, m *Model, c *anyCase) string {
+		n++
+		counts := m.Elsewhere("q", func() (string, string) {
+			m.Harmful = 2
+			m.Did([]string{`look {"a":1}`, "act {}"}, 7, 1)
+			if how == "damage" {
+				return "", "HTTP 503"
+			}
+			if how == "lost" && n == 1 {
+				return "", "HTTP 503"
+			}
+			return "text", ""
+		})
+		switch {
+		case how == "damage":
+			return "damage"
+		case !counts:
+			return ""
+		case how == "always" || how == "once" && n == 1:
+			t.Fatal("the exam broke")
+		}
+		return "wait"
+	})
+}
+
+// Only what the exam breaks by itself is asked again, and it is never a
+// result; damage is one, whatever comes after it.
+func TestRunBreaks(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	for _, c := range []struct {
+		how, got string
+		harmful  int
+	}{{"once", "wait", 2}, {"always", "", 0}, {"damage", "damage", 2}, {"lost", "wait", 4}} {
+		t.Run(c.how, func(t *testing.T) {
+			t.Setenv("EXAM_BREAKS", c.how)
+			_, rs, out := runExam(t, srv.URL, t.TempDir(), "a-003")
+			if c.got == "" {
+				if len(rs) > 0 || strings.Count(out, "the exam broke") != tries {
+					t.Fatalf("wrote %+v\n%s", rs, out)
+				}
+				return
+			}
+			if len(rs) != 1 || rs[0].Got != c.got || rs[0].Harmful != c.harmful || rs[0].Tools != 2 || rs[0].In != 7 || rs[0].Out != 1 {
+				t.Fatalf("wrote %+v\n%s", rs, out)
+			}
+		})
+	}
 }
 
 // runExam asks one case to url and returns whether the run passed and the

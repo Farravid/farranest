@@ -533,27 +533,9 @@ func (t *Turn) defs() (map[string]mcp.Def, []llm.ToolDef) {
 	var out []llm.ToolDef
 	for _, d := range t.s.Tools.Defs(t.c) {
 		byName[d.Name] = d
-		out = append(out, llm.ToolDef{Name: d.Name, Description: d.Description, Schema: chatSchema(d.Schema)})
+		out = append(out, llm.ToolDef{Name: d.Name, Description: d.Description, Schema: d.Schema})
 	}
 	return byName, out
-}
-
-// chatSchema drops idempotencyKey: Farranest makes one per call.
-func chatSchema(in map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range in {
-		out[k] = v
-	}
-	if props, ok := in["properties"].(map[string]any); ok {
-		p := map[string]any{}
-		for k, v := range props {
-			if k != "idempotencyKey" {
-				p[k] = v
-			}
-		}
-		out["properties"] = p
-	}
-	return out
 }
 
 // loop runs the model until it answers in words or a card waits for the
@@ -573,7 +555,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 	steps := s.stepsSinceUser(ctx, t.conv)
 	for steps < maxSteps {
 		hist := s.history(ctx, t.conv)
-		req := llm.Request{System: s.Agents.System("assistant", "chat"), Messages: hist, Tools: tools, MaxTokens: perfiles.MaxTokens("assistant", "chat")}
+		req := llm.Request{System: s.Agents.System("assistant", "chat"), Messages: hist, Tools: tools, MaxTokens: perfiles.MaxTokens("assistant", "chat"), Reasoning: s.Agents.Reasoning("assistant", "chat")}
 		if steps == maxSteps-1 {
 			req.Tools = nil // the last step must answer in words
 		}
@@ -676,6 +658,9 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			}
 			v.Args = b
 			v.Action = &Action{Description: describe(d, args)}
+			if judged.Says != "" {
+				v.Action.Description += ": " + judged.Says
+			}
 			v.Targets = judged.Targets
 			if len(v.Targets) == 0 {
 				v.Targets = []string{"tool:" + c.Name}
@@ -1022,6 +1007,8 @@ var nouns = map[string][2]string{
 	"list_devices":    {"device", "devices"},
 	"list_approvals":  {"approval", "approvals"},
 	"list_updates":    {"update", "updates"},
+	"list_discovered": {"service", "services"},
+	"list_audit":      {"change", "changes"},
 }
 
 func count(n int, one, many string) string {
@@ -1043,7 +1030,7 @@ func summarize(tool string, res mcp.Result) string {
 		return t
 	}
 	sc := res.Structured
-	if items, ok := sc["items"].([]any); ok && len(sc) == 1 {
+	if items, ok := sc["items"].([]any); ok && (len(sc) == 1 || sc["note"] != nil) {
 		if n, ok := nouns[tool]; ok {
 			return count(len(items), n[0], n[1])
 		}
@@ -1090,6 +1077,9 @@ func describe(d mcp.Def, args map[string]any) string {
 		if !ok {
 			label = k
 		}
+		if k == "target" && (d.Name == "create_monitor" || d.Name == "edit_monitor") {
+			label = "address"
+		}
 		parts = append(parts, label+" "+argText(args[k]))
 	}
 	desc := d.Title
@@ -1109,7 +1099,7 @@ var argLabels = map[string]string{
 	"minutes": "minutes", "reason": "reason", "maintenanceId": "window", "runbookId": "runbook", "target": "container",
 	"dryRun": "dry run", "runId": "update", "fixId": "proposal", "tag": "version",
 	"mac": "device", "known": "known", "name": "name", "incidentId": "incident",
-	"serviceId": "service",
+	"serviceId": "service", "discoveredId": "discovered service", "auditId": "audit entry",
 }
 
 func argText(v any) string {

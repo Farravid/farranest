@@ -17,7 +17,9 @@ Add connections under *Settings → AI*. Each has a name, and the default one is
 
 The model must support tool calling (Qwen, Llama 3.1 or later, Mistral and similar). With Ollama, raise `num_ctx` to 8192 or more so tools and logs fit.
 
-Models that reason before they answer work too, if the server sends the reasoning apart from the answer. When one spends its whole answer limit on reasoning, Farranest asks again with room for 4,000 more tokens. That makes the call slower, and with a paid model both attempts count towards the budget.
+Models that reason before they answer work too, if the server sends the reasoning apart from the answer. Farranest leaves them 4,000 tokens to reason on top of the limit of each answer. A server that refuses such a large limit gets the smaller one.
+
+How much each agent reasons is on its page (see [When an agent works and how much it reasons](#when-an-agent-works-and-how-much-it-reasons)). Farranest sends the level as `reasoning_effort` to an OpenAI-compatible server and as `output_config.effort` to Anthropic, where *A lot* also turns on adaptive thinking, because some models do not reason without it. A server that refuses one of these fields, or the temperature, is asked again without it.
 
 If you have not set one up and Farranest finds Ollama or llama.cpp on your network, it saves the connection but leaves it **off** and asks you under *Overview › Waiting for you*. Until a person with a session approves it, it receives nothing. API keys and the autopilot cannot approve it.
 
@@ -41,9 +43,11 @@ The assistant opens from its button in the top bar, or from the command palette 
 
 - It uses the same tools as the [MCP server](../mcp/), with **your** permissions. If your user can only read, the chat can only look.
 - Reading is done without asking.
-- Changes that are easy to put right are done at once, and the conversation shows what was done: start or restart a container or a unit, open or close a maintenance window, go back from the last update of a container, check for updates, reread a backup repository, and prepare a fix for you to decide on. When the change can be undone and you are an administrator, it has an **Undo** button. A restart has none.
+- Changes that are easy to put right are done at once, and the conversation shows what was done: start or restart a container or a unit, open or close a maintenance window, go back from the last update of a container, check for updates, reread a backup repository, prepare a fix for you to decide on, create, edit, pause, archive or recover a monitor or a service, accept or dismiss a discovered one, and stop ignoring something you removed. When the change can be undone and you are an administrator, it has an **Undo** button. A restart has none.
 - Everything else (stop, update, delete, mark a device as known, clean up Docker, tasks, jobs, backups, pull requests) appears as a card that Farranest writes, not the model, and only happens when you press **Confirm**. So does anything that would stop Farranest itself, such as restarting its container or Docker on its machine. A script, backup plan or agent criteria on the card is shown in full with its line breaks.
-- Logs, names and release notes reach the model marked as data. After it has read any, it only acts without a card on what you are asking about: something you named, the page you have open, or a container that depends directly on it. Naming a service covers all its containers; naming a container covers only that one. An open incident covers the container it is about. A name that is on two machines needs the machine too, and an everyday word such as `web` or `server` does not count as a name. For anything else you get a card, which warns you. Naming something to say "do not touch it" also counts as naming it, so read what the chat says it did.
+- It finds things that are not in the lists: archived and paused monitors, archived services, and what Farranest stopped adding because you removed it. "The Library monitor is lost" is enough; you don't need its number, nor the exact spelling: accents, capitals and separators don't matter.
+- It reads the audit log and undoes a change for you, if you are an administrator. It asks first when undoing would delete something, change a setting, or go back past a later change of the same thing or of the service it belongs to. The card says which change it undoes. If undoing an edit was the mistake, that can be undone too. API keys and the automatic agents can't undo.
+- Logs, names and release notes reach the model marked as data. After it has read any, it only acts without a card on what you are asking about: something you named, the page you have open, or a container that depends directly on it. Naming a service covers all its containers; naming a container covers only that one. An open incident covers the container it is about. A name that is on two machines needs the machine too, and an everyday word such as `web` or `server` does not count as a name. An address for a monitor or a service counts only if you wrote that same address. For anything else you get a card, which warns you. Naming something to say "do not touch it" also counts as naming it, so read what the chat says it did.
 - It makes one change at a time. If it wants to change the same thing twice while answering one message, or if going back from an update is a delicate change (a pinned image, a new version of a database, a major version), it asks you.
 - The audit log records every change under your name, marked as done through the AI chat.
 - Conversations are stored in your Farranest, and each person sees only their own.
@@ -61,11 +65,31 @@ Besides the assistant, four agents call the model at fixed moments. Each has edi
 | Agent | When it runs | What it may do |
 |---|---|---|
 | **Updates agent** | Before and after an update, a day later, and after a failure | Judge the risk and decide on its own whether to wait before an update (it holds the version for you) and whether an update broke after it (which rolls it back). A fix after a failure is only proposed. |
-| **Inventory agent** | When the autopilot names and groups new things | Suggest names, icons and groups. The autopilot applies them according to its policy for those actions (automatic, ask or never). |
+| **Inventory agent** | When there are unnamed services or devices: on each autopilot round or once a day, and when you start a round | Suggest names, icons and groups. The autopilot applies them according to its policy for those actions (automatic, ask or never). |
 | **Watchdog** | When an alert opens | Read the incident, logs and metrics, and propose one reversible action (a restart or a remedy task). Whether that runs alone is the autopilot's policy, which starts at *ask*. |
-| **Diagrams agent** | When the homelab's facts have changed and stayed stable, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
+| **Diagrams agent** | When the homelab's facts have changed: once a day (06:00) or as soon as they are stable. Also once a week, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
 
 The agents read with their own narrow permissions and never delete anything. A remedy task is a task of the incident's machine whose name starts with `remedy-`, with a manual trigger, enabled and applied. Its script runs as root, and if the watchdog's autopilot policy is *automatic* it runs without asking: give that name only to narrow fixes that are safe to repeat. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
+
+### When an agent works and how much it reasons
+
+Both are settings of each agent's page (*Automation → Pilot*, then the agent). They apply from its next call, without a restart, and are not part of its versions: going back to an earlier version leaves them as they are.
+
+**When it works.** The diagrams and inventory agents can wait, so you can choose between *Right away* and *Once a day* at a time of day. The diagrams agent comes set to once a day at 06:00, and the inventory agent to right away. The other agents answer something that has just happened (an alert, an update, your message), so they always work right away.
+
+Once a day means:
+
+- What comes up during the day waits and goes out in one pass. If there is nothing to do, the model is not called.
+- The time is in the time zone of *Settings → General*, also when the clocks change. If that is left at UTC, the server's own time zone counts.
+- If Farranest was off at that time, the pass goes out when it is back on, once, that same day.
+- If the model does not answer, Farranest tries again the same day. It waits longer the longer the failed try took, up to 6 hours. An answer that Farranest could not use counts as the day's pass.
+- What you ask for goes right away: *Regenerate now* on the map, or a round of the autopilot.
+
+The page says when the next pass is due.
+
+**How much it reasons.** *The server decides*, *A little* or *A lot*. *A lot* suits an agent that works at night: it gets 16,000 tokens to reason instead of 4,000, and at least 6 more minutes for each call. A server that does not support this option is asked again without it. Claude Code decides on its own, so there the setting has no effect.
+
+An API key that changes either setting waits for your approval, like any other change to an agent.
 
 ## Test your model
 

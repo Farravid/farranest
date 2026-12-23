@@ -19,7 +19,6 @@ import (
 	"github.com/farravid/farranest/internal/demo"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/fleet"
-	"github.com/farravid/farranest/internal/httpapi"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/outbound"
@@ -44,11 +43,9 @@ type chatDeps struct {
 	log    *slog.Logger
 }
 
-// newChat wires phase 6 (ARCHITECTURE.md, «Chat») and returns
-// its API routes.
-// newChat returns the chat's routes and a start func that looks for an AI on
-// the network; it calls the API, so it runs after the last AddRoutes.
-func newChat(ctx context.Context, d chatDeps) ([]httpapi.Route, func(context.Context)) {
+// newChat wires phase 6 (ARCHITECTURE.md, «Chat») and returns the chat and a start
+// func that looks for an AI on the network; it calls the API, so it runs after AddRoutes.
+func newChat(ctx context.Context, d chatDeps) (*chat.Service, func(context.Context)) {
 	set := d.set
 	svc := &chat.Service{DB: d.st.DB, Tools: d.mcp, Publish: d.hub.Publish, Log: d.log, Agents: d.agents.Store}
 	// The chat uses the asistente's connection.
@@ -117,19 +114,7 @@ func newChat(ctx context.Context, d chatDeps) ([]httpapi.Route, func(context.Con
 		disc.Probe = demo.ProbeAI
 	}
 
-	var routes []httpapi.Route
-	for _, r := range svc.Routes() {
-		rt := httpapi.Route{Method: r.Method, Path: r.Path, Tag: "Chat", Summary: r.Summary, OperationID: r.OperationID,
-			Request: arraySchema(r.Request), Response: arraySchema(r.Response), PersonOnly: true, Handle: r.Handler}
-		if r.Admin {
-			rt.Scopes = []string{"admin"}
-		}
-		if r.Stream {
-			rt.Stream, rt.ContentType = true, "text/event-stream"
-		}
-		routes = append(routes, rt)
-	}
-	return routes, func(ctx context.Context) { go disc.Run(ctx) }
+	return svc, func(ctx context.Context) { go disc.Run(ctx) }
 }
 
 // aiCandidates lists the servers on the network that may be an AI endpoint:
@@ -221,7 +206,7 @@ func chatProvider(d chatDeps, a perfiles.Endpoint) (llm.Provider, chat.Info) {
 		if d.cfg.Demo {
 			return demo.ChatProvider{}, nil
 		}
-		return llm.New(c, gatedAI(d.out, perfiles.Timeout("assistant", "chat")))
+		return llm.New(c, gatedAI(d.out, perfiles.TimeToReason(perfiles.Timeout("assistant", "chat"), d.agents.Store.Reasoning("assistant", "chat"))))
 	})
 	if a.Default {
 		info.Source = d.set.Get().AI.Source

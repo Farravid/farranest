@@ -63,15 +63,21 @@ The agent adds one only when the facts support it and it tells something the ove
 
 The facts behind them: the container whose network another uses and whether it is a VPN client, compose dependencies, environment variables that name another container, the proxy's routes and whether they ask for a login, scheduled backups and tasks (title, tool and schedule; for a Farranest backup plan also the folders it saves, its repository and how many snapshots it keeps), and backup stores with the guests they keep.
 
-The agent analyzes when you choose **Regenerate now** with scope **All**, on the first AI generation, and once a week on its own when the AI is on. Outside an analysis it keeps the topic diagrams it already drew up to date and adds new ones only if you ask in the instructions.
+The agent analyzes on its daily pass, when you choose **Regenerate now** with scope **All**, on the first AI generation, and once a week on its own even if nothing changed. Outside an analysis it keeps the topic diagrams it already drew up to date and adds new ones only if you ask in the instructions.
 
-The prompts are large. Small local models may fail to produce valid diagrams, and the visual review needs a model that accepts images. When the AI fails or is off, the rule-based diagrams stay. The agent has a monthly token budget like the others.
+The prompts are large. Small local models may fail to produce valid diagrams, and the visual review needs a model that accepts images. When the AI fails, the diagrams in force stay; on a new install, the rules draw the first ones. The agent has a monthly token budget like the others. Once it is spent, the diagrams the AI drew stay as they are and the changes wait until it can be asked again; Farranest tries every 6 hours.
 
 ## When it redraws
 
-The hub checks the facts every minute. After a change has been stable for 10 minutes, it redraws only the diagrams that change affects. AI passes run automatically at most every 6 hours. With no change, nothing is redrawn and the model is not called, except for the weekly analysis. A change in backups or tasks redraws only the topic diagrams that name a backup or task of that machine. Statuses and versions do not count as changes.
+The first map is drawn right away. After that, it depends on who draws:
 
-**Regenerate now** (admins) lets you choose the scope: what changed, this diagram, or all. You can also add instructions for the AI, up to 1500 characters, such as "group the media apps together". They reach the model as your request, separate from the facts.
+- **With AI, once a day** (how it comes): the changes of the day wait and the agent goes over the whole homelab in one pass at 06:00. You can choose another time, or *Right away*, on the page of the **Diagrams agent** in *Automation → Pilot*. See [When an agent works](../ai/#when-an-agent-works-and-how-much-it-reasons) for what happens if the hub was off or the model did not answer. The map says when the pending changes will be drawn.
+- **With AI, right away**: after a change has been stable for 10 minutes, the agent redraws only the diagrams that change affects, at most every 6 hours, counting the passes whose result was not kept. When the model gives no answer, the next try comes sooner the faster it failed: within minutes if nothing listens at its address, and up to 6 hours later if it failed after minutes of work.
+- **Without AI**: after a change has been stable for 10 minutes, the rules redraw the diagrams that change affects.
+
+The hub checks the facts every minute. With no change, nothing is redrawn and the model is not called, except for the weekly analysis. A change in backups or tasks redraws only the topic diagrams that name a backup or task of that machine. Statuses and versions do not count as changes.
+
+**Regenerate now** (admins) lets you choose the scope: what changed, this diagram, or all. You can also add instructions for the AI, up to 1500 characters, such as "group the media apps together". They reach the model as your request, separate from the facts. It does not wait for the time of day, and is stopped after 2 hours.
 
 ## Privacy and security
 

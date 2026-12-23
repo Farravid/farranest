@@ -152,7 +152,7 @@ func TestCompleteSameForAllProviders(t *testing.T) {
 		t.Run(provider, func(t *testing.T) {
 			srv := sseServer(t, func(r *http.Request, body map[string]any) {
 				// Complete is for decisions: the same question gets the same answer.
-				if body["max_tokens"] != float64(50) || body["tools"] != nil || body["temperature"] != float64(0) {
+				if body["max_tokens"] != float64(50+reasoningRoom) || body["tools"] != nil || body["temperature"] != float64(0) {
 					t.Errorf("body %v", body)
 				}
 			}, lines...)
@@ -219,27 +219,40 @@ func TestReasoningGetsRoom(t *testing.T) {
 			t.Cleanup(srv.Close)
 			return mustNew(t, Conn{Provider: provider, BaseURL: srv.URL, Model: "m"}), limits
 		}
-		ask := func(p Provider, max int) (string, Usage, error) {
-			return Complete(context.Background(), p, "s", "u", max)
+		ask := func(p Provider, max int, reasoning string) (string, Usage, error) {
+			return Ask(context.Background(), p, Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, MaxTokens: max, Reasoning: reasoning})
 		}
+		// The room goes in the first request: no answer is thrown away.
+		p, limits := serve(r.answer)
+		if out, _, err := ask(p, 50, ""); err != nil || out != "ok" || !slices.Equal(*limits, []float64{4050}) {
+			t.Errorf("%s: %q %v, limits %v", provider, out, err, *limits)
+		}
+		// Asked to reason a lot, it gets more, however large the answer may be.
+		for _, max := range []int{50, 32000} {
+			p, limits = serve(r.answer)
+			if _, _, err := ask(p, max, ReasoningHigh); err != nil || !slices.Equal(*limits, []float64{float64(max + moreRoom)}) {
+				t.Errorf("%s, reasoning a lot: %v, limits %v", provider, err, *limits)
+			}
+		}
+		// Asked not to reason, it gets the room only if it reasons all the same.
 		for name, first := range map[string]string{"thought": r.thought, "half a tool call": r.call} {
 			p, limits := serve(first, r.answer)
-			out, u, err := ask(p, 50)
+			out, u, err := ask(p, 50, ReasoningOff)
 			if err != nil || out != "ok" || u != (Usage{20, 110}) {
 				t.Errorf("%s, %s: %q %+v %v", provider, name, out, u, err)
 			}
-			ask(p, 50)
+			ask(p, 50, ReasoningOff)
 			if !slices.Equal(*limits, []float64{50, 4050, 4050}) {
 				t.Errorf("%s, %s: limits %v", provider, name, *limits)
 			}
 		}
 		// Never an endless retry, and a limit with room is asked once.
-		p, limits := serve(r.thought)
-		if _, _, err := ask(p, 50); !errors.Is(err, ErrOnlyReasoned) || len(*limits) != 2 {
+		p, limits = serve(r.thought)
+		if _, _, err := ask(p, 50, ReasoningOff); !errors.Is(err, ErrOnlyReasoned) || len(*limits) != 2 {
 			t.Errorf("%s: %v after %v", provider, err, *limits)
 		}
 		p, limits = serve(r.thought)
-		if _, _, err := ask(p, 16000); !errors.Is(err, ErrOnlyReasoned) || len(*limits) != 1 {
+		if _, _, err := ask(p, 16000, ""); !errors.Is(err, ErrOnlyReasoned) || len(*limits) != 1 {
 			t.Errorf("%s, large limit: %v after %v", provider, err, *limits)
 		}
 	}
@@ -255,7 +268,8 @@ func TestReasoningRetryFails(t *testing.T) {
 		io.WriteString(w, `data: {"choices":[{"delta":{},"finish_reason":"length"}]}`+"\n\n")
 	}))
 	defer srv.Close()
-	_, _, err := Complete(context.Background(), mustNew(t, Conn{Provider: OpenAI, BaseURL: srv.URL, Model: "m"}), "s", "u", 50)
+	_, _, err := Ask(context.Background(), mustNew(t, Conn{Provider: OpenAI, BaseURL: srv.URL, Model: "m"}),
+		Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, MaxTokens: 50, Reasoning: ReasoningOff})
 	if !errors.Is(err, ErrOnlyReasoned) || !strings.Contains(err.Error(), "4096") {
 		t.Fatalf("both reasons: %v", err)
 	}
@@ -274,5 +288,46 @@ func TestWholeAnswersAreKept(t *testing.T) {
 		if err != nil || n != 1 || (len(out.Calls) != 1 && out.Text != "ok") {
 			t.Errorf("%s: %+v %v after %d requests", name, out, err, n)
 		}
+	}
+}
+
+// A server that refuses an option works without it, and is not offered it again.
+func TestRefusedOptions(t *testing.T) {
+	full := Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, MaxTokens: 50, Temperature: Zero(), Reasoning: ReasoningLow}
+	for _, provider := range []string{OpenAI, Anthropic} {
+		for refused, words := range map[string]string{"temperature": "temperature is deprecated", "effort": "bad request", "limit": "max_tokens: 4050 > 4000", "": ""} {
+			var seen []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				var body map[string]any
+				json.NewDecoder(req.Body).Decode(&body)
+				conf, _ := body["output_config"].(map[string]any)
+				has := map[string]bool{
+					"temperature": body["temperature"] == float64(0),
+					"effort":      body["reasoning_effort"] != nil || conf["effort"] != nil,
+					"limit":       body["max_tokens"].(float64) > 4000,
+				}
+				seen = append(seen, fmt.Sprint(has[refused]))
+				if has[refused] {
+					http.Error(w, words, 400)
+					return
+				}
+				io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"text\",\"text\":\"ok\"}}\n\n")
+			}))
+			p := mustNew(t, Conn{Provider: provider, BaseURL: srv.URL, Model: "m"})
+			for range 2 {
+				if out, _, err := Ask(context.Background(), p, full); err != nil || out != "ok" {
+					t.Errorf("%s without %s: %q %v", provider, refused, out, err)
+				}
+			}
+			if n := len(seen); refused != "" && (n < 3 || seen[n-1] != "false" || seen[n-2] != "false") {
+				t.Errorf("%s, %s: %v", provider, refused, seen)
+			}
+			srv.Close()
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no such model", 404) }))
+	defer srv.Close()
+	if _, _, err := Ask(context.Background(), mustNew(t, Conn{Provider: OpenAI, BaseURL: srv.URL, Model: "m"}), full); err == nil || !strings.Contains(err.Error(), "no such model") {
+		t.Errorf("another failure stays as it was: %v", err)
 	}
 }

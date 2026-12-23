@@ -238,9 +238,10 @@ func (p *Pilot) findService(ctx context.Context, id int64, out *svcRow) error {
 	return errors.New("the service no longer exists")
 }
 
-func (p *Pilot) detectClassify(ctx context.Context) []pilotgate.Request {
+func (p *Pilot) detectClassify(ctx context.Context, ai *aiRound) []pilotgate.Request {
 	var svcs []svcRow
 	if err := p.read(ctx, "/api/v1/services", &svcs); err != nil {
+		ai.failed = true
 		return nil
 	}
 	var out []pilotgate.Request
@@ -256,30 +257,29 @@ func (p *Pilot) detectClassify(ctx context.Context) []pilotgate.Request {
 		}
 		out = append(out, classifyRequest(s, icon, group, "rule", fmt.Sprintf("“%s” matches %s", s.Name, icon)))
 	}
-	if sug := p.suggester(); sug != nil && len(unknown) > 0 {
+	if len(unknown) > 0 {
 		items := make([]map[string]string, 0, len(unknown))
 		for _, s := range unknown {
 			items = append(items, map[string]string{"id": strconv.FormatInt(s.ID, 10), "name": s.Name, "ref": s.SourceRef, "url": s.URL})
 		}
-		if ans, err := sug.Suggest(ctx, "service", items); err == nil {
-			for _, s := range unknown {
-				x := ans[strconv.FormatInt(s.ID, 10)]
-				icon, group := x["icon"], x["group"]
-				if _, ok := Icons[icon]; !ok {
-					icon = ""
-				}
-				if !validGroup(group) {
-					group = ""
-				}
-				if icon == "" && group == "" {
-					continue
-				}
-				why := x["why"]
-				if len([]rune(why)) > 160 {
-					why = string([]rune(why)[:160])
-				}
-				out = append(out, classifyRequest(s, icon, group, "ai", strings.TrimSpace("The AI suggests it. "+why)))
+		ans, _ := ai.ask(ctx, "service", items)
+		for _, s := range unknown {
+			x := ans[strconv.FormatInt(s.ID, 10)]
+			icon, group := x["icon"], x["group"]
+			if _, ok := Icons[icon]; !ok {
+				icon = ""
 			}
+			if !validGroup(group) {
+				group = ""
+			}
+			if icon == "" && group == "" {
+				continue
+			}
+			why := x["why"]
+			if len([]rune(why)) > 160 {
+				why = string([]rune(why)[:160])
+			}
+			out = append(out, classifyRequest(s, icon, group, "ai", strings.TrimSpace("The AI suggests it. "+why)))
 		}
 	}
 	return out
@@ -354,9 +354,10 @@ func undoName(ctx context.Context, p *Pilot, a *Action) error {
 	return p.call(ctx, []string{"admin"}, "PATCH", "/api/v1/devices/"+esc(prev.MAC), map[string]any{"name": ""}, nil, nil)
 }
 
-func (p *Pilot) detectNames(ctx context.Context) []pilotgate.Request {
+func (p *Pilot) detectNames(ctx context.Context, ai *aiRound) []pilotgate.Request {
 	var devs []devRow
 	if err := p.read(ctx, "/api/v1/devices?filter=all", &devs); err != nil {
+		ai.failed = true
 		return nil
 	}
 	var out []pilotgate.Request
@@ -388,22 +389,25 @@ func (p *Pilot) detectNames(ctx context.Context) []pilotgate.Request {
 			unknown = append(unknown, d)
 		}
 	}
-	suggested := map[string]bool{}
-	if sug := p.suggester(); sug != nil && len(unknown) > 0 {
+	suggested, waits := map[string]bool{}, false
+	if len(unknown) > 0 {
 		items := make([]map[string]string, 0, len(unknown))
 		for _, d := range unknown {
 			items = append(items, map[string]string{"id": d.MAC, "vendor": d.Vendor, "ip": d.IP})
 		}
-		if ans, err := sug.Suggest(ctx, "device", items); err == nil {
-			for _, d := range unknown {
-				n := cleanName(ans[d.MAC]["name"])
-				if n == "" {
-					continue
-				}
-				suggested[d.MAC] = true
-				out = append(out, nameRequest(d, n, "ai", "The AI infers it from the maker (“"+d.Vendor+"”) and the address"))
+		ans, wait := ai.ask(ctx, "device", items)
+		waits = wait
+		for _, d := range unknown {
+			n := cleanName(ans[d.MAC]["name"])
+			if n == "" {
+				continue
 			}
+			suggested[d.MAC] = true
+			out = append(out, nameRequest(d, n, "ai", "The AI infers it from the maker (“"+d.Vendor+"”) and the address"))
 		}
+	}
+	if waits {
+		return out
 	}
 	for _, d := range unknown {
 		if suggested[d.MAC] {
@@ -1105,17 +1109,25 @@ func (p *Pilot) DetectGone(ctx context.Context) {
 
 // Detect runs every detector and submits what it proposes. It returns how
 // many proposals it made.
-func (p *Pilot) Detect(ctx context.Context) int {
+func (p *Pilot) Detect(ctx context.Context) int { return p.detect(ctx, false) }
+
+// detect is Detect; person: someone asked for it, so the AI does not wait for
+// its time of day.
+func (p *Pilot) detect(ctx context.Context, person bool) int {
 	// First, before detectGone could see the returned container's monitor still retired.
 	p.RestoreReturned(ctx)
 	n := 0
-	for _, d := range []func(context.Context) []pilotgate.Request{p.detectRunbooks, p.detectNames, p.detectClassify, p.detectTune, p.detectGone} {
+	ai := p.aiRound(ctx, person)
+	names := func(ctx context.Context) []pilotgate.Request { return p.detectNames(ctx, ai) }
+	classify := func(ctx context.Context) []pilotgate.Request { return p.detectClassify(ctx, ai) }
+	for _, d := range []func(context.Context) []pilotgate.Request{p.detectRunbooks, names, classify, p.detectTune, p.detectGone} {
 		for _, r := range d(ctx) {
 			if dec := p.Submit(ctx, r); dec.ID != 0 && dec.Mode != pilotgate.Never {
 				n++
 			}
 		}
 	}
+	ai.end(ctx)
 	// Last: what an alert needs goes first.
 	p.purgeArchived(ctx)
 	return n

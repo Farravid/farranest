@@ -337,3 +337,66 @@ func TestCheckInsideTheHouseRunsAndOutsideWaits(t *testing.T) {
 		t.Fatalf("a check is told as a change: %+v", c)
 	}
 }
+
+// "The Library monitor is lost": looking for it reads outside text, and it is
+// still recovered without a card because the person named it.
+func TestLostMonitorComesBackWithoutACard(t *testing.T) {
+	look := tc("l", "list_monitors", `{"query":"library"}`)
+	archived := tc("m", "list_monitors", `{"query":"library","state":"archived"}`)
+	bringBack := func(id string) llm.ToolCall {
+		return tc("a", "set_monitor_state", `{"monitorId":`+id+`,"action":"recover"}`)
+	}
+	e := newEnv(t)
+	got, _ := e.turn(t, admin, e.conv(t, admin), "the Library monitor is lost", "", look, archived, bringBack("20"))
+	if got[len(got)-1] != "set_monitor_state:ran" || !slices.Equal(e.doer.changes(), []string{"POST monitors/20/unarchive"}) {
+		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+	var told bool
+	for _, r := range e.prov.reqs {
+		for _, m := range r.Messages {
+			told = told || m.Role == "tool" && strings.Contains(m.Text, "archived monitors (list_monitors state=archived)")
+		}
+	}
+	if !told {
+		t.Error("the model was not told where else to look")
+	}
+	e = newEnv(t)
+	got, _ = e.turn(t, admin, e.conv(t, admin), "the Library monitor is lost", "", archived, bringBack("23"))
+	if got[len(got)-1] != "set_monitor_state:pending" || len(e.doer.changes()) != 0 {
+		t.Fatalf("another one: %v, changes %v", got, e.doer.changes())
+	}
+}
+
+func TestUndoTakesTheRoleOfThePerson(t *testing.T) {
+	undo := tc("u", "undo_change", `{"auditId":1}`)
+	e := newEnv(t)
+	got, _ := e.turn(t, admin, e.conv(t, admin), "Library was archived by mistake", "", undo)
+	if !slices.Equal(got, []string{"undo_change:ran"}) || !slices.Equal(e.doer.changes(), []string{"POST audit/1/undo"}) {
+		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+	e = newEnv(t)
+	if got, _ = e.turn(t, sam, e.conv(t, sam), "Library was archived by mistake", "", undo); len(e.doer.changes()) != 0 {
+		t.Fatalf("without the admin permission: %v, changes %v", got, e.doer.changes())
+	}
+}
+
+func TestCardsSayWhatTheyActOn(t *testing.T) {
+	card := func(call llm.ToolCall) string {
+		e := newEnv(t)
+		_, rec := e.turn(t, admin, e.conv(t, admin), "what about jellyfin?", "", readLogs, call)
+		cards := rec.find("confirm")
+		if len(cards) != 1 {
+			t.Fatalf("%s: %d cards", call.Name, len(cards))
+		}
+		return cards[0]["call"].(map[string]any)["action"].(map[string]any)["description"].(string)
+	}
+	if got := card(tc("u", "undo_change", `{"auditId":2}`)); !strings.Contains(got, "Monitor “Library” created") || !strings.Contains(got, "monitor:20") {
+		t.Errorf("undo: %s", got)
+	}
+	if got := card(tc("m", "create_monitor", `{"name":"Wiki","type":"http","target":"https://wiki.example.com"}`)); !strings.Contains(got, `address "https://wiki.example.com"`) || strings.Contains(got, "container") {
+		t.Errorf("monitor: %s", got)
+	}
+	if got := card(tc("r", "run_runbook", `{"runbookId":"restart","target":"1:grafana"}`)); !strings.Contains(got, `container "1:grafana"`) {
+		t.Errorf("runbook: %s", got)
+	}
+}

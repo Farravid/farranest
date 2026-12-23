@@ -44,8 +44,8 @@ func init() {
 		"Keeps the homelab map's diagrams clear and true when the homelab changes.": "Mantiene los diagramas del mapa del homelab claros y fieles cuando el homelab cambia.",
 		"None. Farranest gathers the facts and hands them over; the agent only judges, so notes or logs containing instructions can at most skew its answer. It never acts on the homelab: what it writes is a diagram, which Farranest validates with archify and checks against the facts before keeping it.": "Ninguna. Farranest reúne los hechos y se los da; el agente solo juzga, así que unas notas o unos logs con instrucciones como mucho tuercen su respuesta. Nunca actúa sobre el homelab: lo que escribe es un diagrama, que Farranest valida con archify y contrasta con los hechos antes de guardarlo.",
 		"Regenerate": "Regenerar",
-		"When the homelab's facts change (after they have been stable for a while, at most every few hours), once a week to look at the whole homelab, or when a person asks for it in Infrastructure › Map.": "Cuando cambian los hechos del homelab (cuando llevan un rato estables, como mucho cada pocas horas), una vez a la semana para mirar el homelab entero, o cuando una persona lo pide en Infraestructura › Mapa.",
-		"The archify IR of the diagrams it changes or adds, and those it deletes. Farranest keeps them only if archify passes them and every app of the facts is visible in some diagram.":                    "El IR de archify de los diagramas que cambia o añade, y los que borra. Farranest solo los guarda si archify los da por buenos y cada app de los hechos se ve en algún diagrama.",
+		"When the homelab's facts have changed: once a day over the whole homelab, or right away once they are stable, as set here. Also once a week without changes, and when a person asks for it in Infrastructure › Map.": "Cuando han cambiado los datos del homelab: una vez al día sobre el homelab entero, o en cuanto llevan un rato estables, según lo elegido aquí. También una vez a la semana aunque no haya cambios, y cuando una persona lo pide en Infraestructura › Mapa.",
+		"The archify IR of the diagrams it changes or adds, and those it deletes. Farranest keeps them only if archify passes them and every app of the facts is visible in some diagram.":                                    "El IR de archify de los diagramas que cambia o añade, y los que borra. Farranest solo los guarda si archify los da por buenos y cada app de los hechos se ve en algún diagrama.",
 		"Repair": "Reparar",
 		"When archify refuses a diagram the agent delivered (at most twice per diagram).": "Cuando archify rechaza un diagrama que entregó el agente (como mucho dos veces por diagrama).",
 		"The same diagram with what archify reported fixed.":                              "El mismo diagrama con lo que señaló archify arreglado.",
@@ -55,6 +55,7 @@ func init() {
 
 		// Errors
 		"Nothing has changed since the last generation":                                         "Nada ha cambiado desde la última generación",
+		"The generation took too long and was stopped":                                          "La generación tardó demasiado y se ha parado",
 		"The map is already being regenerated":                                                  "El mapa ya se está regenerando",
 		"Farranest has no facts about the homelab yet: add a machine first":                     "Farranest aún no tiene datos del homelab: añade primero una máquina",
 		"There is no diagram %q":                                                                "No hay ningún diagrama %q",

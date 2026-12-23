@@ -1,0 +1,10 @@
+# The machine of the bench's homelab: a podman of its own, and glibc for
+# farranest-agent.
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends podman crun netavark aardvark-dns nftables ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY containers.conf /etc/containers/containers.conf
+COPY start.sh /start.sh
+VOLUME /var/lib/containers
+CMD ["/bin/sh", "/start.sh"]

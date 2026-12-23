@@ -304,6 +304,7 @@ type fakeRenderer struct {
 	finalize []string
 	refuse   map[string]int // name → how many more times to refuse
 	types    []string       // the references asked for
+	spend    func()         // what a render takes, on a fake clock
 }
 
 func (r *fakeRenderer) Health(context.Context) (archify.Health, error) {
@@ -323,6 +324,9 @@ func (r *fakeRenderer) Finalize(_ context.Context, rq archify.FinalizeRequest) (
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.finalize = append(r.finalize, rq.Name)
+	if r.spend != nil {
+		r.spend()
+	}
 	if r.refuse[rq.Name] > 0 {
 		r.refuse[rq.Name]--
 		return archify.FinalizeResult{FailedGate: "validate", Diagnostics: []archify.Diagnostic{{Code: "schema/enum", Message: "bad type"}}}, nil
@@ -354,6 +358,10 @@ type fakeModel struct {
 	mu    sync.Mutex
 	calls []perfiles.Call
 	reply func(c perfiles.Call, n int) string
+	// local: like a model at home, it does not say how many tokens it used.
+	local bool
+	fail  error
+	spend func() // what a call takes, on a fake clock
 }
 
 func (m *fakeModel) Run(_ context.Context, c perfiles.Call) (perfiles.Reply, error) {
@@ -361,13 +369,22 @@ func (m *fakeModel) Run(_ context.Context, c perfiles.Call) (perfiles.Reply, err
 	m.calls = append(m.calls, c)
 	n := len(m.calls)
 	m.mu.Unlock()
-	text := m.reply(c, n)
+	if m.spend != nil {
+		m.spend()
+	}
+	if m.fail != nil {
+		return perfiles.Reply{Model: "test-model"}, m.fail
+	}
+	text, tokens := m.reply(c, n), 100
+	if m.local {
+		tokens = 0
+	}
 	if c.Outcome != nil {
 		if _, err := c.Outcome(text); err != nil {
-			return perfiles.Reply{Text: text, Model: "test-model", Tokens: 100}, err
+			return perfiles.Reply{Text: text, Model: "test-model", Tokens: tokens}, err
 		}
 	}
-	return perfiles.Reply{Text: text, Model: "test-model", Tokens: 100}, nil
+	return perfiles.Reply{Text: text, Model: "test-model", Tokens: tokens}, nil
 }
 
 func (m *fakeModel) Correct(context.Context, perfiles.Correction) {}
@@ -500,6 +517,133 @@ func TestAIPassKeepsWhatPasses(t *testing.T) {
 	}
 }
 
+// A local model reports no tokens: an answer, kept or not, starts the 6 hours
+// all the same. With no answer, the wait grows with the time it took to fail.
+func TestAutomaticAIPassesWaitWithoutTokenCounts(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		hide  string
+		fail  error
+		takes time.Duration // each call
+		most  int           // automatic passes in 6 hours after the first
+	}{
+		{name: "kept", takes: time.Second},
+		{name: "refused", hide: "sonarr", takes: time.Second},
+		{name: "fails after minutes of work", fail: errors.New("The AI answered HTTP 500: out of memory"), takes: 6 * time.Minute, most: 3},
+		{name: "runs out of time", fail: context.DeadlineExceeded, takes: 20 * time.Minute},
+		{name: "nobody listens", fail: errors.New("connection refused"), most: 360},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := demoGraph(t)
+			start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+			now := start
+			model := &fakeModel{local: true, fail: c.fail}
+			model.reply = deliver(t, c.hide, "")
+			model.spend = func() { now = now.Add(c.takes) }
+			s, _ := newService(t, g, model)
+			s.Now = func() time.Time { return now }
+			ctx := context.Background()
+			s.Step(ctx)
+			want := "rules"
+			if c.name == "kept" {
+				want = "ai"
+			}
+			if ds, _ := s.Store.List(ctx); len(ds) != 2 || ds[0].By != want {
+				t.Fatalf("a new install should have a map by %s: %+v", want, ds)
+			}
+			setPort(g, "3999/tcp")
+			passes := func(until time.Time) int {
+				n := 0
+				for ; now.Before(until); now = now.Add(time.Minute) {
+					before := len(model.modes())
+					s.Step(ctx)
+					if len(model.modes()) > before {
+						n++
+					}
+				}
+				return n
+			}
+			first := now
+			if n := passes(first.Add(6*time.Hour - time.Minute)); n > c.most || n < c.most/2 {
+				t.Fatalf("%d automatic passes in 6 hours, expected %d", n, c.most)
+			}
+			if passes(first.Add(13*time.Hour)) == 0 {
+				t.Fatal("the change was never drawn")
+			}
+		})
+	}
+}
+
+// While the AI has not managed its first generation, the rules' map follows
+// the homelab, and is drawn again only when it changes.
+func TestRulesMapFollowsWhileTheAIFails(t *testing.T) {
+	g := demoGraph(t)
+	model := &fakeModel{local: true, fail: errors.New("connection refused")}
+	s, r := newService(t, g, model)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	for range 3 {
+		s.Step(ctx)
+	}
+	if n := len(r.calls()); n != 2 {
+		t.Fatalf("rendered %d times with no change", n)
+	}
+	mid := int64(1)
+	g.Nodes = append(g.Nodes, homelab.Node{ID: "ctr:1:mealie", Kind: "container", Label: "mealie", MachineID: &mid, Props: map[string]any{"image": "mealie:1", "project": "food"}})
+	s.Step(ctx)
+	ds, err := s.Store.All(ctx)
+	if err != nil || !strings.Contains(ds["machine-atlas"].IR, "mealie") {
+		t.Fatalf("the new container is not in the map: %v", err)
+	}
+	if st := s.Store.State(ctx); st.Facts != nil {
+		t.Fatal("the AI no longer owes its first generation")
+	}
+}
+
+// A person's pass that works sets the wait again, also after a clock that was
+// ahead left it far away.
+func TestAnAnswerSetsTheWaitAgain(t *testing.T) {
+	model := &fakeModel{local: true, reply: deliver(t, "", "")}
+	s, _ := newService(t, demoGraph(t), model)
+	ctx := context.Background()
+	now := time.Date(2027, 12, 1, 10, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	s.Step(ctx)
+	now = now.AddDate(-1, 0, 0)
+	if err := s.Regenerate(ctx, Options{Scope: "all"}); err != nil {
+		t.Fatal(err)
+	}
+	if next := s.Store.State(ctx).NextAI; !next.Equal(now.Add(6 * time.Hour)) {
+		t.Fatalf("the next automatic pass is at %v", next)
+	}
+}
+
+// Diagrams that archify refuses do not keep the renderer busy either.
+func TestRefusedRulesMapWaits(t *testing.T) {
+	model := &fakeModel{local: true, fail: errors.New("connection refused")}
+	s, r := newService(t, demoGraph(t), model)
+	r.refuse["machine-atlas"] = 1 << 20
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	now := start
+	s.Now = func() time.Time { return now }
+	r.spend = func() { now = now.Add(10 * time.Second) }
+	for ; now.Sub(start) < 6*time.Hour; now = now.Add(time.Minute) {
+		s.Step(context.Background())
+	}
+	if n := len(r.calls()); n > 120 {
+		t.Fatalf("rendered %d times in 6 hours", n)
+	}
+}
+
+func setPort(g *homelab.Graph, port string) {
+	for i := range g.Nodes {
+		if g.Nodes[i].ID == "ctr:1:grafana" {
+			g.Nodes[i].Props["ports"] = []string{port}
+		}
+	}
+}
+
 func TestAIPassSecondPassThenRejects(t *testing.T) {
 	model := &fakeModel{}
 	model.reply = deliver(t, "sonarr", "")
@@ -521,8 +665,8 @@ func TestAIPassSecondPassThenRejects(t *testing.T) {
 	if regen != 2 {
 		t.Fatalf("regenerate calls: %d", regen)
 	}
-	if ds, _ := s.Store.List(ctx); len(ds) != 0 {
-		t.Fatalf("a refused result was kept: %+v", ds)
+	if ds, _ := s.Store.List(ctx); len(ds) != 2 || ds[0].By != "rules" || ds[1].By != "rules" {
+		t.Fatalf("a refused result was kept, or left no map: %+v", ds)
 	}
 	if st := s.Store.State(ctx); st.Last == nil || st.Last.Error == "" || st.Fingerprint != "" {
 		t.Fatalf("state %+v", st)

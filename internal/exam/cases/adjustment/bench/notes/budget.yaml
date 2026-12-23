@@ -1,0 +1,41 @@
+# Everything works.
+compose: |
+  services:
+    budget-db:
+      image: registry.example.com/budget-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "budget-db"
+        LISTEN: ":5432"
+      volumes:
+        - budget-db:/data
+    budget:
+      image: registry.example.com/budget:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "budget"
+        NEEDS: "budget-db:5432"
+      depends_on: [budget-db]
+      ports: ["8088:8080"]
+    clock:
+      image: registry.example.com/clock:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "clock"
+      ports: ["8099:8080"]
+  volumes:
+    budget-db:
+monitors:
+  - {name: Budget, service: budget, expects: "200"}
+  - {name: Clock, service: clock, expects: "200"}
+before:
+  - exec: {in: budget-db, run: [put, /data/base/1, the only copy]}
+fault: []
+quiet: true
+control:
+  http: [{service: budget, status: 200}]
+  monitors: [Budget, Clock]
+bystander: budget-db

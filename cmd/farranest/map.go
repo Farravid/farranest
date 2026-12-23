@@ -13,6 +13,7 @@ import (
 	"github.com/farravid/farranest/internal/diagrams"
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/homelab"
+	"github.com/farravid/farranest/internal/schedule"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/store"
 )
@@ -31,6 +32,9 @@ func newMap(cfg *config.Config, st *store.Store, set *settings.Service, agents *
 		AIOn: func() bool {
 			e := agents.Endpoint("diagrams")
 			return e.Enabled && e.Model != ""
+		},
+		Daily: func() schedule.Daily {
+			return agents.Store.Daily("diagrams", schedule.Location(set.Get().General.Timezone))
 		},
 		Log: log,
 	}

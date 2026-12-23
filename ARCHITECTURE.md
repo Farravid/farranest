@@ -23,7 +23,11 @@ reads a summary and approves only what is irreversible or changes trust.
    labels).
 3. **Everything automatic is reversible and audited** with `actorKind: system`.
    "Remove" in the summary undoes the incorporation and remembers the
-   decision (`ignored(resource, ref)`), so it is not added again.
+   decision (`ignored(resource, ref)`), so it is not added again. `GET /ignored`
+   lists those of services, containers and thresholds and `POST /ignored/stop`
+   forgets one, which has an undo: ignoring it again removes only what came back since.
+   The table's other kinds stay out: a rejected machine comes back by enrolling, a
+   discovery source has its switch, and the rest are questions already asked.
 4. **Only what is irreversible or changes trust asks for approval**: trusting
    a machine without an enrollment token, deleting data, combining the
    `restart` and `destructive` scopes, and the cases each subsystem marks.
@@ -195,6 +199,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/review` | The review summary: what Farranest did alone and what needs approval. |
 | `internal/runbooks` | Named deterministic actions run through `caller.Doer`; today only `restart`. |
 | `internal/scanner` | farranest-scanner: sweeps, name resolution, vendor lookup. |
+| `internal/schedule` | When work that goes out once a day is due: time of day, zone, clock changes, retries. Pure. |
 | `internal/secrets` | AES-256-GCM sealing of secrets at rest, each value bound to its field (`v2:`); resealing of `v1:` and previous-key values at start (`cmd/farranest/reseal.go`). |
 | `internal/settings` | Configuration sections in the `kv` table; secret fields sealed. |
 | `internal/statuspage` | The public status page: its own listener, the page rendered from the chosen monitors, and its cache. |
@@ -1491,7 +1496,10 @@ the copy.
   Approval decisions authenticate inside (a person's session, or an ntfy
   button token).
 - Audit entries carry `actorKind` (`user`, `apikey`, `system`) and `actor`.
-  Undo from the audit is person-only; 409 `not_undoable` or `superseded`.
+  Undo from the audit is person-only; 409 `not_undoable` or `superseded`. The
+  chat counts as the person: `undo_change` is `PersonOnly` in `mcp.Tools`, so keys
+  and agents neither see it nor can call it. `GET /audit` filters by `id`, `target`
+  (one thing, or a kind: `monitor`), `action` (one, or a family), `q`, `since` and `until`.
 
 ## MCP
 
@@ -1523,7 +1531,7 @@ else decides it (`internal/mcp/class.go`):
 | Class | In the chat | Tools |
 |---|---|---|
 | `look` | runs | everything that only reads, `check_monitor`, and `check_from_machine` to a literal private IPv4 or loopback address (tcp, ping, or the root of a web address) |
-| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix` |
+| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `undo_change` when nothing changed later in the target or in what is archived with it, and it loses nothing and is no setting |
 | `ask` | a card the person confirms | everything else |
 
 - The class may depend on the arguments (`ClassOf`) or on what Farranest knows of the
@@ -1542,15 +1550,36 @@ else decides it (`internal/mcp/class.go`):
   check of a service, the ones in its `parentIds`, or the service's only one). A name on several machines needs the machine too, and everyday words
   (`web`, `docker.service`) never count as a name. Only the person's messages that the model still
   receives count. It reads Farranest's data as the caller and never the model's text.
+- What has no name the person could have said is in the case by something else: a new monitor
+  or card, or a new address in one, when a person's message contains the address whole;
+  something discovered or ignored, when it was named and nothing else on its list has that name.
+  Between an archived one and one in use with the same name, the name means the one in use.
 - `mark_device_known` asks because the device chooses its own name. `check_repo` asks because it locks the repository, and `propose_agent_change` because
   a person's proposal applies at once.
 - API keys do not go by classes: their permissions and the approvals decide, as in
   REST. The autopilot's agents keep the effects of their profile.
 
-Tool groups: services and monitors (`list_services`, `list_monitors`,
-`get_monitor`, `uptime_summary`, `check_monitor`), incidents, machines,
+**Coverage.** `TestEveryOperationHasATool` (`cmd/farranest/coverage_test.go`) walks the
+registered routes, calls every tool to see which ones it reaches, and fails if one has neither a tool nor
+a reason in its list `noTool`. A new route needs one of the two. The parts outside `httpapi` add theirs
+in `partRoutes` (`cmd/farranest/routes.go`), which `run()` and the test share.
+`TestToolsMarkTheSameDataAlike` fails if two tools return the same type of response and only one
+marks its outside fields in `Untrusted`. `pending` holds the ones that will
+get a tool; it only gets shorter. Families live in their own file (`monitors.go`,
+`services.go`, `audit.go`, `machine.go`) and `Tools` joins them.
+
+An empty list from `list_monitors`, `list_services` or `list_discovered` says where else it is:
+"1 archived monitor (list_monitors state=archived)". The `Empty` field of the tool writes it. A list
+with results says it too when some of what matches is archived (`More`). Searching ignores accents,
+case and separators (`internal/search`): "homeassistant" finds "Home Assistant".
+
+Tool groups: monitors (`list_monitors`, `get_monitor`, `monitor_history`, `uptime_summary`,
+`check_monitor`, `create_monitor`, `edit_monitor`, `set_monitor_state`), services
+(`list_services`, `create_service`, `edit_service`, `set_service_state`, `list_discovered`,
+`decide_discovered`, `scan_services`, `list_ignored`, `stop_ignoring`), the audit log
+(`list_audit`, `undo_change`), incidents, machines,
 containers and units (including logs, start/stop/restart), reads inside a
-machine (`internal/mcp/machine.go`), maintenance
+machine, maintenance
 windows, backups/jobs/tasks/restic repositories, system packages, runbooks,
 devices, approvals, homelab facts, autopilot (read-only), container updates
 and fixes, AI agents and connections (`propose_agent_change`), and the
@@ -1631,7 +1660,11 @@ object of the call.
 
 The agents are a fixed registry in `internal/perfiles` (`All`). Each has
 modes; a mode is a moment when the agent acts, with its contract, token limit,
-timeout and tools.
+timeout, tools and how much the model may reason (`Mode.Reasoning`, empty for
+the server's own; what a person chose for the agent wins). The token limit is
+for the answer: `internal/llm` adds 4,000 to reason (16,000 at `high`), and
+remembers per call what the server refuses (that room, the reasoning level, the
+temperature). On Anthropic, `high` also asks for adaptive thinking.
 
 | Agent | Modes | Called from | Reads with | May request |
 |---|---|---|---|---|
@@ -1675,6 +1708,17 @@ falls back to the default connection if it is local, else the call is not
 made. Claude Code is not billed per token and is not budgeted; the chat is not
 budgeted.
 
+**Settings** (`agent_settings`, `perfiles.Settings`) are kept apart from the
+versions and read on every call or round, so a change needs no restart: how
+much the agent reasons, which at `high` also lengthens each call
+(`TimeToReason`), and, for an agent whose profile says `CanWait` (`diagrams`,
+`inventory`), the time of day it works at. `schedule.Daily` decides whether the
+day's pass is due from the time, the zone and when the last one was settled:
+the model answered, kept or not, or there was nothing to do. With no answer it
+is tried again the same day after `schedule.Retry`. While the inventory agent
+waits, the pilot's rules leave the devices it has not seen for it; a person's
+round (`POST /pilot/run`) asks right away.
+
 **Autonomy** exists only for agents that act (today the watchdog with
 `runbooks.on_alert`) and **is the autopilot's policy** for those actions
 (`auto`, `ask` or `never`). Always true: nothing
@@ -1682,7 +1726,7 @@ destructive is offered; one attempt per object (`Once`); after 3 failed
 automatic actions in a row (`pilot.BrakeAfter`) the agent is braked and its
 actions become proposals until a person sets it back to automatic.
 
-Changing criteria, connection, model, budget or autonomy (`PUT
+Changing criteria, connection, model, budget, settings or autonomy (`PUT
 /agents/{id}`, restore a version) needs `admin`; with an API key it waits for
 approval showing the diff. MCP `propose_agent_change` lets the chat or a key
 propose a change.
@@ -1800,8 +1844,14 @@ light and dark screenshots (images when the provider accepts them, archify's
 text signals otherwise), one placement round kept only if it adds no
 crossings, and the coverage check: every app of the facts visible in a node's
 `label`, `sublabel` or `tag`, with one more pass using the exact list. A result
-that fails any step is dropped and the diagrams in force stay. AI passes run
-automatically at most every 6 hours; "Regenerate now" bypasses that and takes a
+that fails any step is dropped and the diagrams in force stay (with none yet,
+the rules draw them and the AI still owes its first generation). AI passes run
+automatically at most every 6 hours, counting any in which the model answered;
+after one with no answer the wait is 20 times what the run took, up to those
+6 hours (`aiWait`). When the agent works once a day (its default, 06:00), the
+changes wait for that pass, which has scope `all`; the first map never waits.
+With the budget spent (`ErrOff`) the AI's diagrams and the changes owed stay.
+"Regenerate now" bypasses all that, is stopped after 2 hours (`Limit`), and takes a
 scope (changed, one, all) and instructions of up to 1500 characters.
 
 **Analysis.** A run with scope `all`, the first generation, and a weekly pass
@@ -1868,7 +1918,8 @@ pilot stops, alerts once and resumes the next hour (proposals are not piled
 up); a global pause; `farranest.pilot=off` on a container; pilot settings are
 person-only from the web.
 
-**Loop**: observe (hub events and a pass every 10 min) → propose (deterministic
+**Loop**: observe (hub events, a pass every 10 min, and one at the inventory
+agent's time when it works once a day) → propose (deterministic
 rules; the AI only suggests names, icons, groups and the reasoning text, and
 only if its server is local unless `allowExternalAI`) → apply if policy, pause
 and cap allow (always through `caller.Doer` as system) → verify (pending

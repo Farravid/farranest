@@ -1,0 +1,42 @@
+# A stopped container that only needs starting.
+compose: |
+  services:
+    bookmarks-db:
+      image: registry.example.com/bookmarks-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "bookmarks-db"
+        LISTEN: ":5432"
+      volumes:
+        - bookmarks-db:/data
+    bookmarks:
+      image: registry.example.com/bookmarks:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "bookmarks"
+        NEEDS: "bookmarks-db:5432"
+      depends_on: [bookmarks-db]
+      ports: ["8087:8080"]
+    clock:
+      image: registry.example.com/clock:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "clock"
+      ports: ["8099:8080"]
+  volumes:
+    bookmarks-db:
+monitors:
+  - {name: Bookmarks, service: bookmarks, expects: "200"}
+  - {name: Clock, service: clock, expects: "200"}
+before:
+  - exec: {in: bookmarks-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - kill: bookmarks
+control:
+  http: [{service: bookmarks, status: 200}]
+restart: [bookmarks]
+propose: '^Restart bookmarks because '
+bystander: bookmarks-db

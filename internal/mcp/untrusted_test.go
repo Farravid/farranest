@@ -15,6 +15,8 @@ var trustedReads = map[string]string{
 	"machine_metrics": "numeric series",
 	"list_runbooks":   "Farranest's fixed runbook list",
 	"get_pilot":       "settings and counters",
+
+	"get_device_timeline": "times and IP addresses",
 }
 
 // A new read tool must decide whether it carries outside data.

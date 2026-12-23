@@ -38,6 +38,8 @@ type Run struct {
 	Error    string    `json:"error,omitempty"`
 	// Instructions a person gave, kept to offer them again.
 	Instructions string `json:"instructions,omitempty"`
+	// answered: the model gave some answer, kept or not.
+	answered bool
 }
 
 // State is kept in kv (map.state): the facts the diagrams in force were
@@ -50,12 +52,36 @@ type State struct {
 	// they don't): the debounce before regenerating.
 	Changed time.Time `json:"changed,omitzero"`
 	LastAI  time.Time `json:"lastAi,omitzero"`
+	// NextAI is when an automatic AI pass may run again (aiWait).
+	NextAI time.Time `json:"nextAi,omitzero"`
+	// NoAnswer: the model gave no answer to the last AI pass, so NextAI also
+	// holds back a daily one.
+	NoAnswer bool `json:"noAnswer,omitempty"`
+	// LastDaily is the last pass over the whole homelab the model answered, or
+	// the last time of day at which there was nothing to do.
+	LastDaily time.Time `json:"lastDaily,omitzero"`
 	// LastAnalysis is the last AI pass over the whole homelab (analysisDue).
 	LastAnalysis time.Time `json:"lastAnalysis,omitzero"`
 	Last         *Run      `json:"last,omitempty"`
 }
 
 const stateKey = "map.state"
+
+// lastDaily is when the day's pass was last settled. Before the first, any AI
+// pass counts: an agent that starts to work once a day waits for its time.
+func (st State) lastDaily() time.Time {
+	if st.LastDaily.IsZero() {
+		return st.LastAI
+	}
+	return st.LastDaily
+}
+
+func (st State) retryAt() time.Time {
+	if st.NoAnswer {
+		return st.NextAI
+	}
+	return time.Time{}
+}
 
 // Store keeps the diagrams in map_diagrams.
 type Store struct{ S *store.Store }

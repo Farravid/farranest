@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { AlertTriangle, ArrowLeft, Bot, ChevronRight, OctagonPause, Power, RotateCcw } from 'lucide-react'
 import { act, api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
-import type { AgentActivity, AgentActivityCounts, AgentAutonomy, AgentDetail, AgentMode, AgentModel, AgentSummary, AgentVersionDetail, AiConnection, PilotStatus } from '../api/types'
+import type { AgentActivity, AgentActivityCounts, AgentAutonomy, AgentDetail, AgentMode, AgentModel, AgentReasoning, AgentSummary, AgentVersionDetail, AiConnection, PilotStatus } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { useDecisions } from '../components/Shell'
 import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton } from '../components/ui'
@@ -322,6 +322,9 @@ export function AgentDetailPage({ id }: { id: string }) {
   const [model, setModel] = useState<ModelDraft | null>(null)
   const [autonomy, setAutonomy] = useState<AgentAutonomy | null>(null)
   const [budget, setBudget] = useState<string | null>(null)
+  const [daily, setDaily] = useState<boolean | null>(null)
+  const [time, setTime] = useState<string | null>(null)
+  const [reasoning, setReasoning] = useState<AgentReasoning | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -359,6 +362,10 @@ export function AgentDetailPage({ id }: { id: string }) {
   const bu = budget ?? String(a.budget.tokens)
   const buN = Number(bu)
   const budgetOk = bu.trim() !== '' && Number.isInteger(buN) && buN >= 0 && buN <= 1e9
+  const once = daily ?? a.schedule.dailyAt !== ''
+  const at = time ?? (a.schedule.dailyAt || '06:00')
+  const dailyAt = once ? at : ''
+  const re = reasoning ?? a.reasoning
   const setM = (p: Partial<ModelDraft>) => setModel({ ...md, ...p })
   const connList = conns.data ?? []
   const def = connList.find((x) => x.default)
@@ -367,7 +374,7 @@ export function AgentDetailPage({ id }: { id: string }) {
   const base = modelDraft(a.model)
   const modelDirty = md.connection !== base.connection || md.model !== base.model
   const budgetDirty = budgetOk && buN !== a.budget.tokens
-  const dirty = criteriaDirty || modelDirty || au !== a.autonomy || budgetDirty
+  const dirty = criteriaDirty || modelDirty || au !== a.autonomy || budgetDirty || (dailyAt !== a.schedule.dailyAt && (!once || at !== '')) || re !== a.reasoning
 
   const after = (res: Saved, ok: string) => {
     invalidate('/agents')
@@ -375,6 +382,9 @@ export function AgentDetailPage({ id }: { id: string }) {
     setModel(null)
     setAutonomy(null)
     setBudget(null)
+    setDaily(null)
+    setTime(null)
+    setReasoning(null)
     setNote('')
     setShown(null)
     q.reload()
@@ -389,6 +399,9 @@ export function AgentDetailPage({ id }: { id: string }) {
     const body: Record<string, unknown> = { note: note.trim() }
     if (criteriaDirty) body.criteria = c
     if (au !== a.autonomy) body.autonomy = au
+    if (once && !at) return setErr(t('ag.dailyAtEmpty'))
+    if (dailyAt !== a.schedule.dailyAt) body.dailyAt = dailyAt
+    if (re !== a.reasoning) body.reasoning = re
     if (budgetDirty) body.budget = buN
     if (modelDirty) body.model = md.connection ? { connection: md.connection, model: md.model.trim() } : null
     setBusy(true)
@@ -532,6 +545,55 @@ export function AgentDetailPage({ id }: { id: string }) {
               {a.budget.tokens ? t('ag.spentOf', { n: fmt.int(a.budget.spent), max: fmt.int(a.budget.tokens) }) : t('ag.spent', { n: fmt.int(a.budget.spent) })}{' '}
               {!a.budget.paid && t(a.model.provider === 'claude-code' ? 'ag.notPaidSub' : 'ag.notPaid')}
             </p>
+          </div>
+        </section>
+
+        <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
+          <div className="panel__header">
+            <h2 className="panel__title">{t('ag.work')}</h2>
+          </div>
+          <div className="panel__body stack">
+            <div className="field">
+              <span className="field__label">{t('ag.workWhen')}</span>
+              {a.schedule.canWait ? (
+                <>
+                  <div className="row" style={{ flexWrap: 'wrap', gap: 'var(--s-3)' }}>
+                    <Segmented<'now' | 'daily'>
+                      label={t('ag.workWhen')}
+                      value={once ? 'daily' : 'now'}
+                      onChange={(v) => !readOnly && setDaily(v === 'daily')}
+                      options={[
+                        { value: 'now', label: t('ag.rightAway') },
+                        { value: 'daily', label: t('ag.onceADay') },
+                      ]}
+                    />
+                    {once && (
+                      <input className="input num" type="time" aria-label={t('ag.dailyAt')} value={at} onChange={(e) => setTime(e.target.value)} aria-invalid={!at} readOnly={readOnly} style={{ width: 'auto' }} />
+                    )}
+                  </div>
+                  <span className="field__hint">
+                    {t(once ? 'ag.onceADayHint' : 'ag.rightAwayHint')}
+                    {once && dailyAt === a.schedule.dailyAt && a.schedule.next && ` ${t('ag.nextPass', { when: fmt.dateTime(a.schedule.next) })}`}
+                  </span>
+                </>
+              ) : (
+                <span className="field__hint">{t('ag.cannotWait')}</span>
+              )}
+            </div>
+            <div className="field">
+              <span className="field__label">{t('ag.reasoning')}</span>
+              <Segmented<AgentReasoning>
+                label={t('ag.reasoning')}
+                value={re}
+                onChange={(v) => !readOnly && setReasoning(v)}
+                options={[
+                  { value: '', label: t('ag.reasoning.server') },
+                  { value: 'low', label: t('ag.reasoning.low') },
+                  { value: 'high', label: t('ag.reasoning.high') },
+                ]}
+              />
+              <span className="field__hint">{t(a.model.provider === 'claude-code' ? 'ag.reasoningClaudeCode' : 'ag.reasoningHint')}</span>
+            </div>
           </div>
         </section>
 

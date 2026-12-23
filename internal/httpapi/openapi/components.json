@@ -666,6 +666,70 @@
       }
     }
   },
+  "Ignored": {
+    "type": "object",
+    "description": "Something Farranest would add on its own and does not, because a person removed it.",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "service",
+          "container",
+          "threshold"
+        ]
+      },
+      "ref": {
+        "type": "string",
+        "description": "with kind, what POST /ignored/stop takes"
+      },
+      "name": {
+        "type": "string"
+      },
+      "machineId": {
+        "type": "integer"
+      },
+      "machine": {
+        "type": "string"
+      },
+      "metric": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string"
+      },
+      "severity": {
+        "type": "string",
+        "enum": [
+          "warning",
+          "critical"
+        ]
+      },
+      "at": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  },
+  "IgnoredInput": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "service",
+          "container",
+          "threshold"
+        ]
+      },
+      "ref": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "kind",
+      "ref"
+    ]
+  },
   "MonitorInput": {
     "type": "object",
     "properties": {
@@ -7935,6 +7999,29 @@
         ],
         "description": "What the agent settles on its own"
       },
+      "schedule": {
+        "type": "object",
+        "description": "When it works",
+        "properties": {
+          "canWait": { "type": "boolean", "description": "It may work once a day; otherwise it answers what has just happened" },
+          "dailyAt": { "type": "string", "description": "Time of day (HH:MM, in the installation's time zone); empty: right away" },
+          "next": { "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }], "description": "When the next daily pass goes out; null: none is waiting for its time" }
+        },
+        "required": [
+          "canWait",
+          "dailyAt",
+          "next"
+        ]
+      },
+      "reasoning": {
+        "type": "string",
+        "enum": [
+          "",
+          "low",
+          "high"
+        ],
+        "description": "How much its model reasons; empty: the server decides"
+      },
       "budget": {
         "type": "object",
         "properties": {
@@ -8424,6 +8511,19 @@
           "never"
         ],
         "description": "The pilot's policy of the agent's actions; only for an agent that acts. With a key, like any change, it waits for approval."
+      },
+      "dailyAt": {
+        "type": "string",
+        "description": "Time of day (HH:MM, in the installation's time zone) an agent that can wait works at; empty: right away. It makes no version."
+      },
+      "reasoning": {
+        "type": "string",
+        "enum": [
+          "",
+          "low",
+          "high"
+        ],
+        "description": "How much its model reasons; empty: the server decides. It makes no version."
       },
       "note": {
         "type": "string",
