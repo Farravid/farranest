@@ -1755,7 +1755,7 @@ crossings, and the coverage check: every app of the facts visible in a node's
 that fails any step is dropped and the diagrams in force stay (with none yet,
 the rules draw them and the AI still owes its first generation). AI passes run
 automatically at most every 6 hours, counting any in which the model answered;
-after one with no answer the wait is 20 times what it took to fail, up to those
+after one with no answer the wait is 20 times what the run took, up to those
 6 hours (`aiWait`). "Regenerate now" bypasses that and takes a
 scope (changed, one, all) and instructions of up to 1500 characters.
 

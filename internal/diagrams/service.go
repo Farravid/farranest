@@ -266,7 +266,7 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 	if s.aiOn() {
 		run.By = "ai"
 		put, deleted, err = s.aiPass(ctx, p, &run)
-		if err != nil && p.prev == nil {
+		if err != nil && run.By == "ai" && p.prev == nil {
 			err = errors.Join(err, s.standIn(ctx, p))
 		}
 	} else {
@@ -281,7 +281,8 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 				st.LastAnalysis = st.LastAI
 			}
 		}
-		if next := s.now().Add(s.aiWait(run)); next.After(st.NextAI) {
+		// A quick failure does not shorten a wait already set.
+		if next := s.now().Add(s.aiWait(run)); run.answered || next.After(st.NextAI) {
 			st.NextAI = next
 		}
 	}
@@ -307,15 +308,15 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 }
 
 // aiWait is how long after a run the next automatic AI pass may come. When
-// the model did not answer, the wait grows with the time it took to fail: one
-// that is off is tried again soon, and one that fails after minutes of work
-// is kept busy 5% of the time at most.
+// the model did not answer, the wait grows with the time the run took: a model
+// that is off is tried again soon, and neither one that fails after minutes
+// of work nor the renderer is busy more than 5% of the time.
 func (s *Service) aiWait(run Run) time.Duration {
 	every := or(s.AIEvery, 6*time.Hour)
 	if run.answered {
 		return every
 	}
-	return min(every, 20*run.asking)
+	return min(every, 20*time.Duration(run.Duration)*time.Millisecond)
 }
 
 // standIn keeps a map by the rules while the AI has not managed its first

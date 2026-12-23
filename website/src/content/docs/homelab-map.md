@@ -69,7 +69,7 @@ The prompts are large. Small local models may fail to produce valid diagrams, an
 
 ## When it redraws
 
-The hub checks the facts every minute. After a change has been stable for 10 minutes, it redraws only the diagrams that change affects. AI passes run automatically at most every 6 hours, counting those whose result was not kept. When the model gives no answer, the next try comes sooner the faster it failed: about a minute later if nothing listens at its address, and up to 6 hours later if it failed after minutes of work. With no change, nothing is redrawn and the model is not called, except for the weekly analysis. A change in backups or tasks redraws only the topic diagrams that name a backup or task of that machine. Statuses and versions do not count as changes.
+The hub checks the facts every minute. After a change has been stable for 10 minutes, it redraws only the diagrams that change affects. AI passes run automatically at most every 6 hours, counting those whose result was not kept. When the model gives no answer, the next try comes sooner the faster it failed: within minutes if nothing listens at its address, and up to 6 hours later if it failed after minutes of work. With no change, nothing is redrawn and the model is not called, except for the weekly analysis. A change in backups or tasks redraws only the topic diagrams that name a backup or task of that machine. Statuses and versions do not count as changes.
 
 **Regenerate now** (admins) lets you choose the scope: what changed, this diagram, or all. You can also add instructions for the AI, up to 1500 characters, such as "group the media apps together". They reach the model as your request, separate from the facts.
 

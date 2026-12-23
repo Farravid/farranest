@@ -59,9 +59,7 @@ func parseDelivery(a string) (delivery, error) {
 // call makes one call and adds it to the run. A local model reports no
 // tokens, so an answer is what says that it worked.
 func (s *Service) call(ctx context.Context, c perfiles.Call, run *Run) (perfiles.Reply, error) {
-	start := s.now()
 	rep, err := s.Agents.Run(ctx, c)
-	run.asking += s.now().Sub(start)
 	run.Tokens += rep.Tokens
 	run.answered = run.answered || err == nil || rep.Text != "" || rep.Tokens > 0
 	return rep, err

@@ -304,6 +304,7 @@ type fakeRenderer struct {
 	finalize []string
 	refuse   map[string]int // name → how many more times to refuse
 	types    []string       // the references asked for
+	spend    func()         // what a render takes, on a fake clock
 }
 
 func (r *fakeRenderer) Health(context.Context) (archify.Health, error) {
@@ -323,6 +324,9 @@ func (r *fakeRenderer) Finalize(_ context.Context, rq archify.FinalizeRequest) (
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.finalize = append(r.finalize, rq.Name)
+	if r.spend != nil {
+		r.spend()
+	}
 	if r.refuse[rq.Name] > 0 {
 		r.refuse[rq.Name]--
 		return archify.FinalizeResult{FailedGate: "validate", Diagnostics: []archify.Diagnostic{{Code: "schema/enum", Message: "bad type"}}}, nil
@@ -577,6 +581,8 @@ func TestRulesMapFollowsWhileTheAIFails(t *testing.T) {
 	model := &fakeModel{local: true, fail: errors.New("connection refused")}
 	s, r := newService(t, g, model)
 	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
 	for range 3 {
 		s.Step(ctx)
 	}
@@ -592,6 +598,41 @@ func TestRulesMapFollowsWhileTheAIFails(t *testing.T) {
 	}
 	if st := s.Store.State(ctx); st.Facts != nil {
 		t.Fatal("the AI no longer owes its first generation")
+	}
+}
+
+// A person's pass that works sets the wait again, also after a clock that was
+// ahead left it far away.
+func TestAnAnswerSetsTheWaitAgain(t *testing.T) {
+	model := &fakeModel{local: true, reply: deliver(t, "", "")}
+	s, _ := newService(t, demoGraph(t), model)
+	ctx := context.Background()
+	now := time.Date(2027, 12, 1, 10, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	s.Step(ctx)
+	now = now.AddDate(-1, 0, 0)
+	if err := s.Regenerate(ctx, Options{Scope: "all"}); err != nil {
+		t.Fatal(err)
+	}
+	if next := s.Store.State(ctx).NextAI; !next.Equal(now.Add(6 * time.Hour)) {
+		t.Fatalf("the next automatic pass is at %v", next)
+	}
+}
+
+// Diagrams that archify refuses do not keep the renderer busy either.
+func TestRefusedRulesMapWaits(t *testing.T) {
+	model := &fakeModel{local: true, fail: errors.New("connection refused")}
+	s, r := newService(t, demoGraph(t), model)
+	r.refuse["machine-atlas"] = 1 << 20
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	now := start
+	s.Now = func() time.Time { return now }
+	r.spend = func() { now = now.Add(10 * time.Second) }
+	for ; now.Sub(start) < 6*time.Hour; now = now.Add(time.Minute) {
+		s.Step(context.Background())
+	}
+	if n := len(r.calls()); n > 120 {
+		t.Fatalf("rendered %d times in 6 hours", n)
 	}
 }
 

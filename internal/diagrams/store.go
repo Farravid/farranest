@@ -38,10 +38,8 @@ type Run struct {
 	Error    string    `json:"error,omitempty"`
 	// Instructions a person gave, kept to offer them again.
 	Instructions string `json:"instructions,omitempty"`
-	// answered: the model gave some answer, kept or not. asking: the time
-	// spent waiting for it.
+	// answered: the model gave some answer, kept or not.
 	answered bool
-	asking   time.Duration
 }
 
 // State is kept in kv (map.state): the facts the diagrams in force were
