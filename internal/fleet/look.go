@@ -23,7 +23,7 @@ import (
 // Machine.Look has the values of Machine.Checks. disabled: allow.look is false
 // in its agent.yml.
 
-// LookError is a read the machine's agent did not do. Its text comes from outside.
+// LookError is a read that was not done. The agent's text comes from outside.
 type LookError struct{ Msg string }
 
 func (e *LookError) Error() string { return e.Msg }
@@ -38,6 +38,10 @@ var (
 
 // lookWait is what a read may take: the agent gives up at 25 seconds and says why.
 const lookWait = 32 * time.Second
+
+// maxHostSearches is how many logs of its own Docker the hub searches at once,
+// the same as an agent.
+const maxHostSearches = 2
 
 func (m *mstate) look() string {
 	switch {
@@ -88,15 +92,21 @@ func look[T any](ctx context.Context, f *Fleet, id int64, name string, args any)
 }
 
 // lookHost: the hub reads this container's Docker by itself, unless the owner
-// of the machine turned looking off.
+// of the machine turned looking off. Until its agent says so after a restart
+// of the hub, that is not known.
 func (f *Fleet) lookHost(t target) (bool, error) {
 	if !f.useHost(t) {
 		return false, nil
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if m := f.ms[t.mid]; m != nil && m.look() == checksDisabled {
-		return true, ErrLookOff
+	if m := f.ms[t.mid]; m != nil {
+		switch {
+		case m.look() == checksDisabled:
+			return true, ErrLookOff
+		case m.version != "" && m.peer == nil && len(m.features) == 0:
+			return true, ErrNotConnected
+		}
 	}
 	return true, nil
 }
@@ -159,6 +169,11 @@ func (f *Fleet) LookContainerLogs(ctx context.Context, ref string, q agentproto.
 		}
 		ctx, cancel := context.WithTimeout(ctx, lookWait)
 		defer cancel()
+		if f.hostSearches.Add(1) > maxHostSearches {
+			f.hostSearches.Add(-1)
+			return agentproto.LookLogs{}, &LookError{"busy: two logs are already being searched on this machine"}
+		}
+		defer f.hostSearches.Add(-1)
 		return f.Host.Search(ctx, q)
 	}
 	return lookLines(look[agentproto.LookLogs](ctx, f, t.mid, "look.logs", q))

@@ -43,7 +43,8 @@ func ofContainer(rest string) func(a args) string {
 // its front page: on a badly made device opening another address does something
 // (/reboot). One to anywhere else can carry what the assistant has read out of
 // the house, in the address itself or in the name a DNS server is asked for.
-// So a person sees those first. Redirects are never followed (fleet.CheckFrom).
+// So a person sees those first, and so do private IPv6 addresses (fc00::/7):
+// half of one is free to write in, and a router may log it. Redirects are never followed (fleet.CheckFrom).
 func checkClass(a args) Class {
 	host := a.str("target")
 	switch a.str("type") {
@@ -64,7 +65,8 @@ func checkClass(a args) Class {
 		return Ask
 	}
 	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
-	if host == "localhost" || err == nil && ip.Zone() == "" && (ip.Unmap().IsPrivate() || ip.Unmap().IsLoopback()) {
+	ip = ip.Unmap()
+	if host == "localhost" || err == nil && ip.Zone() == "" && (ip.Is4() && ip.IsPrivate() || ip.IsLoopback()) {
 		return Look
 	}
 	return Ask
@@ -106,10 +108,10 @@ var machineTools = []tool{
 		Params:      []param{pMachine(true)},
 		Untrusted:   []string{"$.filesystems"},
 		Build:       getWith(ofMachine("/storage"))},
-	{Name: "folder_sizes", Title: "What takes the space", Scopes: read, Class: Look, Idempotent: true,
+	{Name: "folder_sizes", Title: "What takes the space", Scopes: logs, Class: Look, Idempotent: true,
 		Description: "What takes the space under a folder of a machine: its largest folders and files, and deleted files that a process still holds. Start with the mount that machine_storage shows full. It takes up to 25 seconds.",
 		Params:      []param{pMachine(true), {Name: "path", Type: "string", Desc: "Folder, e.g. /var.", Required: true}},
-		Untrusted:   []string{"$.path", "$.mount", "$.folders", "$.files", "$.deleted"},
+		Untrusted:   []string{"$.path", "$.mount", "$.folders", "$.files", "$.deleted", "$.note"},
 		Build:       getWith(ofMachine("/storage/usage"), "path")},
 	{Name: "search_units", Title: "All systemd units", Scopes: read, Class: Look, Idempotent: true,
 		Description: "All systemd units of a machine with their state, also those Farranest does not watch, and when each timer last ran and runs next.",
@@ -121,7 +123,7 @@ var machineTools = []tool{
 	{Name: "get_unit", Title: "A systemd unit", Scopes: logs, Class: Look, Idempotent: true,
 		Description: "A systemd unit of a machine: how it ended, how often it restarted, what it depends on and the state of each, and its definition files." + lookNote,
 		Params:      []param{pMachine(true), {Name: "unit", Type: "string", Desc: "Unit name, e.g. ollama.service.", Required: true}},
-		Untrusted:   []string{"$.description", "$.properties", "$.links", "$.files"},
+		Untrusted:   []string{"$.name", "$.description", "$.load", "$.active", "$.sub", "$.enabled", "$.triggers", "$.properties", "$.links", "$.files"},
 		Build: func(a args) call {
 			return call{Method: "GET", Path: ofMachine("/systemd/")(a) + url.PathEscape(a.str("unit"))}
 		}},
@@ -133,7 +135,7 @@ var machineTools = []tool{
 	{Name: "inspect_container", Title: "Container detail", Scopes: logs, Class: Look, Idempotent: true,
 		Description: "How a container is set up and what happened to it: mounts, command, user, restart policy, exit code, whether it ran out of memory, output of its last health checks and Docker events of the last day. Of its variables it gives only the names." + lookNote,
 		Params:      []param{pContainer()},
-		Untrusted:   []string{"$.name", "$.image", "$.error", "$.user", "$.workingDir", "$.command", "$.envNames", "$.envHints", "$.mounts", "$.health", "$.events", "$.note"},
+		Untrusted:   []string{"$.id", "$.name", "$.image", "$.state", "$.startedAt", "$.finishedAt", "$.restart", "$.networkMode", "$.error", "$.user", "$.workingDir", "$.command", "$.envNames", "$.envHints", "$.mounts", "$.health", "$.events", "$.note"},
 		Build:       getWith(ofContainer("/detail"))},
 	{Name: "list_app_files", Title: "Configuration files of an app", Scopes: logs, Class: Look, Idempotent: true,
 		Description: "Configuration files that a container's app declares: its compose file, its .env and what is inside the folders it mounts. Read one with read_app_file. skipped says what was left out and why.",
@@ -143,10 +145,10 @@ var machineTools = []tool{
 	{Name: "read_app_file", Title: "Read a configuration file", Scopes: logs, Class: Look, Idempotent: true,
 		Description: "One of the files list_app_files gives. Its secret values are replaced with ‹hidden›, and so is every value of a .env." + lookNote,
 		Params:      []param{pContainer(), {Name: "path", Type: "string", Desc: "Path as list_app_files gives it.", Required: true, MaxLen: 4096}},
-		Untrusted:   []string{"$.path", "$.content", "$.error"},
+		Untrusted:   []string{"$.path", "$.kind", "$.content", "$.error"},
 		Build:       getWith(ofContainer("/files/content"), "path")},
 	{Name: "check_from_machine", Title: "Check from a machine", Scopes: admin, ClassOf: checkClass, On: onCheck, Idempotent: true,
-		Description: "One network check made from a machine, without creating a monitor: does this address, port or name answer from there? The machine must allow checks (its field checks is ready). It returns the outcome, never the response. A web address can't carry parameters or a password, and a redirect is told, not followed. To a private IP or localhost, tcp, ping and the front page of a web address (no path) only look; anything else, such as a path or a name, may wait for a person.",
+		Description: "One network check made from a machine, without creating a monitor: does this address, port or name answer from there? The machine must allow checks (its field checks is ready). It returns the outcome, never the response. A web address can't carry parameters or a password, and a redirect is told, not followed. To a private IPv4 address or localhost, tcp, ping and the front page of a web address (no path) only look; anything else, such as a path, a name or another IPv6 address, may wait for a person.",
 		Params: []param{pMachine(true),
 			{Name: "type", Type: "string", Desc: "What to check.", Required: true, Enum: []string{"http", "tcp", "ping", "dns"}},
 			{Name: "target", Type: "string", Desc: "http: the address, http://127.0.0.1:8096/; tcp: host:port; ping and dns: a name or address.", Required: true},

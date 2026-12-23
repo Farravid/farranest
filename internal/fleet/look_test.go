@@ -170,9 +170,16 @@ func TestLookPortsBelongToTheirContainer(t *testing.T) {
 type ownDocker struct {
 	HostDocker
 	searched agentproto.LookLogsArgs
+	inside   chan struct{} // told when a search begins, if set; it then waits for free
+	free     chan struct{}
 }
 
 func (d *ownDocker) Search(_ context.Context, q agentproto.LookLogsArgs) (agentproto.LookLogs, error) {
+	if d.inside != nil {
+		d.inside <- struct{}{}
+		<-d.free
+		return agentproto.LookLogs{Lines: []agentproto.LookLine{}}, nil
+	}
 	d.searched = q
 	return agentproto.LookLogs{Lines: []agentproto.LookLine{}}, nil
 }
@@ -224,6 +231,73 @@ func TestLookOnTheHubsHost(t *testing.T) {
 	_, err3 := f.LookFiles(ctx, ref)
 	if !errors.Is(err1, ErrLookOff) || !errors.Is(err2, ErrLookOff) || !errors.Is(err3, ErrLookOff) || d.searched.Source != "" || len(p.asked) > 0 {
 		t.Errorf("turned off: %v, %v, %v", err1, err2, err3)
+	}
+}
+
+// After a restart the hub does not know yet what the owner of its own host
+// allows: it waits for the agent instead of assuming.
+func TestLookOnTheHubsHostWaitsForItsAgent(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name, version string
+		peer          Peer
+		want          error
+	}{
+		{"not connected yet", "1.2.3", nil, ErrNotConnected},
+		{"no agent ever", "", nil, nil},
+		{"an old agent", "1.2.3", answers(nil), nil},
+	} {
+		f, id := checkFleet(t, nil)
+		d := &ownDocker{}
+		f.Host = d
+		f.mu.Lock()
+		m := f.ms[id]
+		m.local, m.version, m.features, m.peer = true, c.version, nil, c.peer
+		f.mu.Unlock()
+		_, err1 := f.LookContainerLogs(ctx, webOf(id), agentproto.LookLogsArgs{})
+		_, err2 := f.LookContainer(ctx, webOf(id))
+		if !errors.Is(err1, c.want) || !errors.Is(err2, c.want) || (d.searched.Source == "") != (c.want != nil) {
+			t.Errorf("%s: %v, %v, asked %+v", c.name, err1, err2, d.searched)
+		}
+	}
+}
+
+// Like the agent, the hub reads two logs at once and no more.
+func TestLookOnTheHubsHostTwoAtOnce(t *testing.T) {
+	f, id := checkFleet(t, answers(nil), agentproto.FeatureLook)
+	d := &ownDocker{inside: make(chan struct{}, 3), free: make(chan struct{})}
+	f.Host = d
+	f.mu.Lock()
+	f.ms[id].local = true
+	f.mu.Unlock()
+	search := func() error {
+		_, err := f.LookContainerLogs(context.Background(), webOf(id), agentproto.LookLogsArgs{})
+		return err
+	}
+	done := make(chan error, 3)
+	for range 2 {
+		go func() { done <- search() }()
+		<-d.inside
+	}
+	go func() { done <- search() }()
+	select {
+	case <-d.inside:
+		t.Error("a third search began")
+	case err := <-done:
+		var le *LookError
+		if !errors.As(err, &le) || !strings.Contains(le.Msg, "busy") {
+			t.Errorf("the third: %v", err)
+		}
+		done <- nil
+	}
+	close(d.free)
+	for range 3 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	if err := search(); err != nil {
+		t.Errorf("after them: %v", err)
 	}
 }
 

@@ -2,9 +2,12 @@ package mcp
 
 import (
 	"context"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/caller"
 )
 
@@ -40,7 +43,9 @@ func TestCheckOutsideTheHouseAsks(t *testing.T) {
 		typ, target string
 		want        Class
 	}{
-		{"http", "http://127.0.0.1:8096", Look}, {"http", "https://192.168.1.5/", Look}, {"http", "http://[fd00::1]:80/", Look},
+		{"http", "http://127.0.0.1:8096", Look}, {"http", "https://192.168.1.5/", Look}, {"http", "http://[::1]:80/", Look},
+		// Half of an IPv6 address is free: it can carry data to a router that logs it.
+		{"http", "http://[fd00::1]:80/", Ask}, {"tcp", "[fd00::7365:6372:6574]:80", Ask}, {"ping", "fd00::7365:6372:6574", Ask}, {"tcp", "[::1]:22", Look}, {"ping", "::1", Look}, {"ping", "::ffff:192.168.1.1", Look},
 		{"tcp", "10.0.0.2:5432", Look}, {"tcp", "localhost:22", Look}, {"ping", "192.168.1.1", Look},
 		{"http", "http://192.168.1.5/reboot", Ask}, {"http", "http://127.0.0.1:8096/health", Ask}, {"http", "http://192.168.1.5//", Ask},
 		{"http", "http://192.168.1.5/%2e", Ask}, {"http", "http://192.168.1.5/?", Ask}, {"http", "http://192.168.1.5?a=b", Ask}, {"http", "http://192.168.1.5/#a", Ask},
@@ -51,6 +56,34 @@ func TestCheckOutsideTheHouseAsks(t *testing.T) {
 	} {
 		if got := find("check_from_machine").class(args{"type": c.typ, "target": c.target}); got != c.want {
 			t.Errorf("%s %s: %s", c.typ, c.target, got)
+		}
+	}
+}
+
+// Names and paths of a machine are read there, so they need the same as its logs.
+func TestFolderSizesNeedLogs(t *testing.T) {
+	if s := find("folder_sizes").Scopes; !slices.Equal(s, []string{"logs"}) {
+		t.Errorf("%v", s)
+	}
+}
+
+// Every text an agent sends about its machine is marked as coming from outside.
+func TestLookToolsMarkEveryText(t *testing.T) {
+	for name, v := range map[string]any{
+		"search_machine_logs": agentproto.LookLogs{}, "search_container_logs": agentproto.LookLogs{},
+		"machine_processes": agentproto.LookProcesses{}, "machine_storage": agentproto.LookDisk{},
+		"folder_sizes": agentproto.LookUsage{}, "search_units": agentproto.LookUnits{}, "get_unit": agentproto.LookUnit{},
+		"listening_ports": agentproto.LookPorts{}, "inspect_container": agentproto.LookContainer{},
+		"list_app_files": agentproto.LookFiles{}, "read_app_file": agentproto.LookFile{},
+	} {
+		for _, f := range reflect.VisibleFields(reflect.TypeOf(v)) {
+			switch f.Type.Kind() {
+			case reflect.String, reflect.Slice, reflect.Map, reflect.Pointer:
+				field, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+				if !slices.Contains(find(name).Untrusted, "$."+field) {
+					t.Errorf("%s: %s is not marked", name, field)
+				}
+			}
 		}
 	}
 }

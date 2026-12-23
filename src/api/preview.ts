@@ -1701,7 +1701,7 @@ GET /api/v1/machines/{id}/units|machines|read|systemd units
 GET /api/v1/machines/{id}/logs|machines|logs|Search a machine's journal
 GET /api/v1/machines/{id}/processes|machines|logs|Processes using most CPU and memory
 GET /api/v1/machines/{id}/storage|machines|read|Mounts, space and inodes
-GET /api/v1/machines/{id}/storage/usage|machines|read|What takes the space under a folder
+GET /api/v1/machines/{id}/storage/usage|machines|logs|What takes the space under a folder
 GET /api/v1/machines/{id}/systemd|machines|read|All systemd units and timers
 GET /api/v1/machines/{id}/systemd/{unit}|machines|logs|A unit's state, dependencies and definition
 GET /api/v1/machines/{id}/ports|machines|read|Listening ports
@@ -1838,7 +1838,7 @@ const MCP_TOOLS: McpTool[] = [
   ['machine_metrics', 'Metric series of a machine', ['read'], true],
   ['machine_disks', 'Disk health (SMART) of a machine', ['read'], true],
   ['machine_storage', 'Mounts of a machine, with space and inodes', ['read'], true],
-  ['folder_sizes', 'What takes the space under a folder', ['read'], true],
+  ['folder_sizes', 'What takes the space under a folder', ['logs'], true],
   ['listening_ports', 'Ports a machine listens on', ['read'], true],
   ['search_units', 'All systemd units of a machine', ['read'], true],
   ['get_unit', 'A systemd unit: state, dependencies and definition', ['logs'], true],

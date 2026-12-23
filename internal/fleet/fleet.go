@@ -77,6 +77,8 @@ type Fleet struct {
 	// restarts tracks crash loops of remote containers between snapshots.
 	restarts uptime.RestartTracker
 	now      func() time.Time
+	// hostSearches counts the log searches running on the hub's own Docker.
+	hostSearches atomic.Int32
 	// refusedUID may not use the local agent socket: 0, root. The native
 	// agent never runs as root, and farranest-scanner runs as root (without
 	// capabilities): even with access to the socket it could not present

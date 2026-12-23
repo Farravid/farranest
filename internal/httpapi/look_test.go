@@ -42,7 +42,7 @@ func TestLookRoutes(t *testing.T) {
 	logs := c.newKey("looker", []string{"read", "logs"}, false)
 	m := "/api/v1/machines/" + strconv.FormatInt(local, 10)
 	web := "/api/v1/containers/" + strconv.FormatInt(local, 10) + "%3Aweb"
-	for _, p := range []string{m + "/logs", m + "/processes", m + "/systemd/a.service", web + "/logs/search", web + "/detail", web + "/files", web + "/files/content?path=/x"} {
+	for _, p := range []string{m + "/logs", m + "/processes", m + "/storage/usage?path=/srv", m + "/systemd/a.service", web + "/logs/search", web + "/detail", web + "/files", web + "/files/content?path=/x"} {
 		if st, out := c.bearer(read, "GET", p, nil); st != 403 || out["required"] != "logs" {
 			t.Errorf("%s without the logs permission: %d %v", p, st, out)
 		}
@@ -62,7 +62,7 @@ func TestLookRoutes(t *testing.T) {
 	if st, _ := c.bearer(logs, "GET", "/api/v1/machines/999/processes", nil); st != 404 {
 		t.Errorf("unknown machine: %d", st)
 	}
-	for _, p := range []string{"/storage", "/storage/usage?path=/srv", "/systemd", "/ports"} {
+	for _, p := range []string{"/storage", "/systemd", "/ports"} {
 		if st, _ := c.bearer(read, "GET", m+p, nil); st == 403 || st == 404 || st == 200 { // its agent is not connected
 			t.Errorf("%s: %d", p, st)
 		}

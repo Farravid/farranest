@@ -421,7 +421,8 @@ without an account, so its port is treated as reachable by anyone
   marked in MCP. A malicious agent can lie about its own checks, nothing else.
 - **Looking inside a machine** (`look.*`, `allow.look` in `agent.yml`, on by
   default; the hub cannot change it, and the hub also honours it for the Docker
-  it reads itself). They read what a person would to find out why something
+  it reads itself; after a restart it waits for that machine's agent to say it
+  before reading). They read what a person would to find out why something
   fails. **Whoever controls the hub, or holds a key with `logs`, can read the
   logs, command lines and app configuration of every machine that allows it,
   minus the secrets the agent recognises.** What the agent limits, whatever the
@@ -429,9 +430,10 @@ without an account, so its port is treated as reachable by anyone
   - no command takes a shell line, a pattern or an option. Unit and container
     names, times, priorities and types are checked against closed forms, and
     `journalctl` gets fixed arguments;
-  - 25 s and two at once of each command, 2000 log lines, 1 MiB of log text,
+  - 25 s and two at once of each command (also of the log searches the hub does
+    in its own Docker), 2000 log lines, 1 MiB of log text,
     256 KiB per file, 1000 rows per list. Folder sizes stop at 400,000 files
-    and do not leave the filesystem;
+    and do not leave the filesystem, and a huge folder is read in pieces;
   - a dead network mount cannot hang the agent: each mount is asked on its own,
     with a deadline, and one that is still stuck is not asked again. Files and
     folder sizes are never read through a network mount or an automount;
@@ -440,25 +442,40 @@ without an account, so its port is treated as reachable by anyone
     levels down. Left out: files named after a secret, `.ssh`, `secrets`,
     `private` and `certs` folders, mounts that are not only the app's (`/`,
     `/etc`, `/var/lib`, a home folder), and those with the machine's keys, its
-    sockets or the agent's identity. The app's containers can write in those
-    folders and swap a file for a link at any moment: the file is opened with
-    `os.Root`, which does not leave the mount, and must be the one at that very
-    path. A compose file may be a link, because its owner made the app from
-    that path. An agent that does not read Docker (the hub's own host) takes
+    sockets or the agent's identity. Those folder names count in the whole real
+    path, also when the mount is that folder. Of Docker's own folder only
+    `volumes/<name>/…` is read, and `config.v2.json` and `hostconfig.json`,
+    which hold every variable, nowhere. The app's containers can write in their
+    folders and swap a file for a link at any moment: the path is resolved
+    first, every rule applies to the real one, and it is then opened folder by
+    folder without following links. It is opened without reading (`O_PATH`)
+    until it is known to be a regular file, so a FIFO or a device is not
+    touched;
+  - compose files obey the same rules. Their path is a label, and a label is
+    not proof of who wrote it: it can come from the image, and a container that
+    mounts its project can replace the file. A link is followed only inside
+    the project's folder. What remains: an image can name the `.yml` of another
+    app, and it is then listed as its own, with its secrets hidden. An agent that does not read Docker (the hub's own host) takes
     the list from the hub, and then only inside `compose.roots`;
   - folder sizes give names and sizes of anything on the disk, never content.
+    They need `logs`, because a name can tell a lot. What the service cannot
+    see (`ProtectHome`, `PrivateTmp`) is said, never counted as empty.
 
   **Masking** (`internal/redact`) happens on the machine, before the answer
   leaves it, and before the text of a log search is compared, so a search does
   not tell what a hidden secret holds. It covers every value of a `.env`; in
   compose, configuration and unit files, values whose name looks secret,
-  including lists and blocks under it; anywhere, passwords in URLs,
-  `Authorization` and `Cookie` headers, private keys, well-known token formats
-  and secret-looking flags of command lines. A container's variables come as
+  including lists and blocks under it; anywhere, JSON too (also escaped inside
+  a log), passwords in URLs, `Authorization`, `Cookie` and key headers, private
+  keys (also one split over log lines), well-known token formats and
+  secret-looking flags of command lines and health checks. A container's variables come as
   names only, and the ones that point to another service as host and port.
   **Not guaranteed**: it goes by names and shapes. A password under an ordinary
   name, inside a sentence of a log, as a bare argument of a program, or in a
-  format it does not know gets through, and so does personal data in logs. An
+  format it does not know gets through, and so does personal data in logs. Some
+  cases need a full parser and are left out: a `value:` of several lines written
+  before the `name:` that makes it secret, or a password flag at the end of one
+  line with its value on the next, in a command continued over several lines. An
   agent of ours that reads it sends it to the AI provider the person chose. A
   machine where that is not acceptable sets `allow.look: false`.
 
@@ -470,9 +487,9 @@ without an account, so its port is treated as reachable by anyone
   needs `admin`, like creating a monitor, and `checks.enabled` on the machine,
   and takes no method, headers, body, password or parameters. It is one GET, and
   a redirect is told, not followed; an agent too old to know that is refused. In
-  the chat, only a check of a literal private or loopback address runs without a
-  card: a name or a public address could carry what the AI has read out of the
-  house. Of a web address, only its root: on a badly made device, opening
+  the chat, only a check of a literal private IPv4 or loopback address runs without a
+  card: a name, a public address or a private IPv6 one, half of which is free,
+  could carry what the AI has read out of the house. Of a web address, only its root: on a badly made device, opening
   another path (`/reboot`) does something, so a path asks too. A device that
   does something when its front page is opened is an accepted risk.
 - **Composes of third-party apps (phase 5)**: only in the folders of
