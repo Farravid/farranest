@@ -631,11 +631,15 @@ Rules worth knowing:
   the route of `general.publicUrl` is its card.
 - An app has one card whichever is seen first, its route or its container. A
   route's card keeps its name, its check and what a person changed, and takes
-  the container when it appears (`joinRouteCard`); an archived one takes
-  nothing. The container is the one the proxy names or sends to, or the only
-  one whose `farranest.url` is the route's address.
-- HTTP checks Farranest creates for a card expect 200-499: an app that asks
-  for a sign-in answers 401 and is up; a 5xx is a failure.
+  the container when it appears, or the one that replaces it under another
+  name (`joinRouteCard`); an archived one takes nothing. The container is the
+  one the proxy names or sends to, else the only one whose `farranest.url` is
+  the route's address. The card of a host that only serves paths
+  (`Route.PathOnly`) takes none. A container the fleet does not list yet waits
+  for the next pass (`waitsForFleet`), at most 5 min.
+- HTTP checks Farranest creates for a card expect `200-403,405-499`: an app
+  that asks for a sign-in answers 401 and is up; a 5xx is a failure, and so is
+  a 404, which is what Traefik says of a host it has no route for.
 - `farranest.group` is the group of the card only. The app of a container
   (`place.app`) is its compose project, else its name.
 - Other labels: `farranest.enable`, `farranest.name`,

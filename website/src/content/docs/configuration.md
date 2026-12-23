@@ -164,9 +164,9 @@ Without labels, Farranest uses the compose service name, the project as the grou
 | `farranest.pilot` | `"off"`: the autopilot leaves the container alone. |
 | `farranest.enable` | `"false"`: Farranest does not add the container to Overview. |
 
-Farranest reads `farranest.name`, `farranest.group` and `farranest.icon` once, when it first detects the container. Changing them later does not change the card: edit the service instead. If the app already has a card from its reverse proxy route, that card stays as it is and takes the container, so these labels do not apply to it.
+Farranest reads `farranest.name`, `farranest.group` and `farranest.icon` once, when it first detects the container. Changing them later does not change the card: edit the service instead. If the app already has a card from its reverse proxy route, that card stays as it is and takes the container, so these labels do not apply to it. Neither do `farranest.url`, `farranest.check` and `farranest.port`: the card keeps the address of the route and the check it had. Edit the service or its monitor to change them.
 
-The HTTP checks Farranest creates count any answer from 200 to 499 as up, because an app that asks for a sign-in answers 401. A 5xx answer is a failure, except 503, which shows as degraded, like 429. You can change the codes in the monitor.
+The HTTP checks Farranest creates count any answer from 200 to 499 as up, except 404: an app that asks for a sign-in answers 401, but a proxy that has lost the route to an app answers 404. A 5xx answer is a failure too, except 503, which shows as degraded, like 429. If your app answers 404 at `/`, set `farranest.check` to an address where it answers something else, or change the codes in the monitor.
 
 `farranest.url` is both the link on the card and what Farranest checks. If a login or an address list in front of the app answers instead of the app, set `farranest.check` to an address Farranest can reach from its container, such as the app's health page (`http://`, `https://`, or `tcp://host:port` for a plain connection), or to `"false"` for no such check: the container's monitor still watches it. Farranest reads it when it adds the service. To change the check of a service that is already there, edit its monitor.
 

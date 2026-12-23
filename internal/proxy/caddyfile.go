@@ -317,7 +317,8 @@ func anyPath(patterns []string) tri {
 // cfFront is what happens to a visitor who opens the front page of a host.
 type cfFront struct {
 	upstream  string // who serves it, "" if it is not a reverse proxy
-	elsewhere string // first upstream of other paths
+	elsewhere string // first upstream of other paths, or of some visitors
+	path      bool   // elsewhere is of other paths
 	served    bool   // something answers: a proxy, files, a redirect
 	protected bool
 	login     string
@@ -361,7 +362,10 @@ func (s *cfSite) serve(nodes []*cfNode, host string, asWritten bool) cfFront {
 			}
 		case isBlock(d):
 			b := s.serve(n.children, host, d == "route")
-			out.elsewhere = cmp.Or(out.elsewhere, b.upstream, b.elsewhere)
+			if out.elsewhere == "" {
+				out.elsewhere = cmp.Or(b.upstream, b.elsewhere)
+				out.path = hit == no || b.upstream == "" && b.path
+			}
 			exclusive := d != "route"
 			if out.served || hit == no || exclusive && handled {
 				continue
@@ -376,7 +380,9 @@ func (s *cfSite) serve(nodes []*cfNode, host string, asWritten bool) cfFront {
 			out.login = cmp.Or(out.login, b.login)
 		case d == "reverse_proxy":
 			up := firstUpstream(n.tokens)
-			out.elsewhere = cmp.Or(out.elsewhere, up)
+			if out.elsewhere == "" {
+				out.elsewhere, out.path = up, hit == no
+			}
 			if hit == yes && !out.served {
 				out.served, out.upstream = true, up
 			}
@@ -412,6 +418,7 @@ func caddySites(addrs []string, body []*cfNode, container string) []hostRoute {
 		name = strings.Trim(name, "[]")
 		f := s.serve(body, name, false)
 		rt := Route{Host: host, Scheme: scheme, Upstream: cmp.Or(f.upstream, f.elsewhere), Container: container}
+		rt.PathOnly = rt.Upstream != "" && (!wholeSite || f.upstream == "" && f.path)
 		if !always && rt.Upstream == "" {
 			return
 		}

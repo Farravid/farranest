@@ -23,6 +23,7 @@ func init() {
 		"“%s” no longer depends on “%s”: its route does not lead to an address of that machine":                                                "«%s» ya no depende de «%s»: su ruta no lleva a una dirección de esa máquina",
 		"This is no longer the machine you were looking at: another agent took its place in the queue. Reload and check its fingerprint again": "Ya no es la máquina que estabas viendo: otro agente ha ocupado su sitio en la cola. Recarga y vuelve a comprobar su huella",
 		"The fingerprint of the machine you are deciding on is missing: reload the page":                                                       "Falta la huella de la máquina sobre la que decides: recarga la página",
+		"Container “%s” gets no card: it answers at the address of “%s”, which is archived":                                                    "El contenedor «%s» se queda sin tarjeta: responde en la dirección de «%s», que está archivada",
 		"“%s” now depends on “%s”: the route leads to that machine, and a machine that is off is not an outage":                                "«%s» depende ahora de «%s»: la ruta lleva a esa máquina, y apagada no es una caída",
 		"“%s” updated: %s":                 "«%s» actualizado: %s",
 		"“%s”: %s (proxy route)":           "«%s»: %s (ruta del proxy)",

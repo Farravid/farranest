@@ -444,6 +444,9 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 	var items []autoItem
 	var names []string
 	for _, d := range list {
+		if s.waitsForFleet(d) {
+			continue
+		}
 		ref := d.Source + ":" + d.SourceRef
 		if review.Ignored(ctx, s.Store.DB, "service", ref) {
 			s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state='dismissed' WHERE id=?`, d.ID)
@@ -514,6 +517,17 @@ func (s *Server) AutoIncorporate(ctx context.Context) {
 		summary, review.NewAction("service.forget", map[string]any{"items": items}))
 }
 
+// fleetWait is how long a container waits for the fleet to list it. The fleet
+// reads Docker every 30 s, so past this it is not going to.
+const fleetWait = 5 * time.Minute
+
+// waitsForFleet: the last LinkProxyRoutes did not have this container yet, so
+// it could not tell whether a route's card is its card. The next pass will.
+func (s *Server) waitsForFleet(d discovery.Discovered) bool {
+	known := s.linkable.Load()
+	return known != nil && d.Source == "docker" && !s.hubCard(d.Source, d.SourceRef) && !(*known)[d.Container] && time.Since(d.FirstSeen) < fleetWait
+}
+
 func (s *Server) incorporateSummary(d discovery.Discovered) string {
 	login := ""
 	if d.Protected && s.Discovery != nil {
@@ -563,6 +577,7 @@ func (s *Server) forgetServices(ctx context.Context, data json.RawMessage) error
 			s.Engine.Delete(ctx, mid)
 		}
 		s.Store.DB.ExecContext(ctx, `DELETE FROM services WHERE id=?`, it.ServiceID)
+		s.untie(ctx, it.ServiceID)
 		s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state='dismissed' WHERE id=?`, it.DiscoveredID)
 	}
 	s.Hub.Publish("services", map[string]any{})
@@ -572,8 +587,9 @@ func (s *Server) forgetServices(ctx context.Context, data json.RawMessage) error
 
 // appAnswers is what the HTTP checks Farranest creates for a card expect, wherever
 // the card came from. A 5xx says the app fails or the proxy can't reach it;
-// anything else is the app answering (one with its own sign-in says 401).
-const appAnswers = "200-499"
+// a 404 is what a proxy without a route for the host says (Traefik). Anything
+// else is the app answering (one with its own sign-in says 401).
+const appAnswers = "200-403,405-499"
 
 // monitorsForDiscovered creates the checks that fit where the service came from:
 //   - Docker: a container-state monitor (stopped, crash loop, OOM) and, with a
@@ -605,7 +621,7 @@ func (s *Server) monitorsForDiscovered(ctx context.Context, d discovery.Discover
 		for _, v := range s.Engine.Views() {
 			if v.Type == "docker" && v.Target == d.Container && (v.MachineID == 0 || s.Fleet == nil || v.MachineID == s.Fleet.LocalID()) {
 				parents, main = []int64{v.ID}, v.ID
-				if v.ServiceID == nil {
+				if v.ServiceID == nil || s.cardGone(ctx, *v.ServiceID) {
 					cfg := v.Config
 					cfg.ServiceID = &sid
 					s.Engine.Update(ctx, cfg)

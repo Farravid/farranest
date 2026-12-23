@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -126,7 +128,7 @@ func TestRouteCardTakesLateContainer(t *testing.T) {
 	if svc["name"] != "My notes" || svc["group"] != "Mine" || svc["monitorId"] != check {
 		t.Fatalf("what the person changed and the check stay: %v", svc)
 	}
-	if h := mons["http"]; len(h.ParentIDs) != 1 || h.ParentIDs[0] != mons["docker"].ID || h.ExpectedStatus != "200-499" {
+	if h := mons["http"]; len(h.ParentIDs) != 1 || h.ParentIDs[0] != mons["docker"].ID || h.ExpectedStatus != "200-403,405-499" {
 		t.Fatalf("a stopped container is one alert: %+v", h)
 	}
 }
@@ -206,12 +208,226 @@ func TestSameExpectedStatusFromAnySource(t *testing.T) {
 	for _, v := range c.srv.Engine.Views() {
 		if v.Type == "http" {
 			n++
-			if v.ExpectedStatus != "200-499" {
+			if v.ExpectedStatus != "200-403,405-499" {
 				t.Errorf("%s expects %s", v.Name, v.ExpectedStatus)
 			}
 		}
 	}
 	if n != 3 {
 		t.Fatalf("%d HTTP checks: the route's, the container's and the one added by hand", n)
+	}
+}
+
+func notes(id string) lateContainer {
+	return lateContainer{id: id, project: "notes", name: "notes", port: 8090}
+}
+
+// Discovery reads Docker now and the fleet every 30 s: the container is a
+// candidate before the fleet has it.
+func TestContainerWaitsForTheFleet(t *testing.T) {
+	c, run, pass := lateServer(t)
+	setCaddyfile(t, c, notesRoute)
+	pass()
+	id := serviceID(services(c, "")[0])
+	ctx := context.Background()
+	run(notes("a"))
+	mon := c.srv.Fleet.Containers(0)[0].MonitorID
+	c.srv.Engine.Delete(ctx, *mon)
+	c.srv.Fleet.SetContainers(ctx, c.srv.Fleet.LocalID(), nil)
+	pass()
+	if svcs := services(c, ""); len(svcs) != 1 {
+		t.Fatalf("the container is not in the fleet yet: %v", svcs)
+	}
+	run(notes("a"))
+	pass()
+	oneCard(t, c, id)
+	// One the fleet never lists is added all the same.
+	run(notes("a"), lateContainer{id: "b", project: "wiki", name: "wiki", port: 8091})
+	for _, v := range c.srv.Fleet.Containers(0) {
+		if v.Name == "wiki" {
+			c.srv.Engine.Delete(ctx, *v.MonitorID)
+		}
+	}
+	c.srv.Discovery.Scan(ctx)
+	c.srv.Store.DB.Exec(`UPDATE discovered SET first_seen=first_seen-600000 WHERE source_ref='wiki/wiki'`)
+	pass()
+	if svcs := services(c, ""); len(svcs) != 2 {
+		t.Fatalf("Notes and Wiki: %v", svcs)
+	}
+}
+
+// The container is replaced by one with another name: the card takes the new
+// one, and its check no longer depends on the one that is gone.
+func TestRouteCardTakesRenamedContainer(t *testing.T) {
+	c, run, pass := lateServer(t)
+	setCaddyfile(t, c, notesRoute)
+	pass()
+	id := serviceID(services(c, "")[0])
+	run(lateContainer{id: "a", project: "notes", name: "notes-old", port: 8090})
+	pass()
+	old := *c.srv.Fleet.Containers(0)[0].MonitorID
+	run(notes("b"))
+	pass()
+	pass()
+	_, mons := oneCard(t, c, id)
+	if h := mons["http"]; len(h.ParentIDs) != 1 || h.ParentIDs[0] != mons["docker"].ID {
+		t.Fatalf("the check depends on the new container: %+v", h)
+	}
+	if v, _ := c.srv.Engine.View(old); v.ServiceID != nil {
+		t.Fatalf("the old container is not the card's: %+v", v)
+	}
+}
+
+// A container of another machine is not gone because this one does not list it.
+func TestRouteCardKeepsContainerOfAnotherMachine(t *testing.T) {
+	c, run, pass := lateServer(t)
+	setCaddyfile(t, c, notesRoute)
+	pass()
+	id, _ := strconv.ParseInt(serviceID(services(c, "")[0]), 10, 64)
+	remote, err := c.srv.Engine.Create(context.Background(), uptime.Config{Name: "Notes", Type: "docker", Target: "notes-far", MachineID: 99, ServiceID: &id, Interval: 60, Timeout: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(notes("a"))
+	pass()
+	if v, _ := c.srv.Engine.View(remote.ID); v.ServiceID == nil || *v.ServiceID != id {
+		t.Fatalf("still the card's container: %+v", v)
+	}
+}
+
+// A person's change to the container's monitor does not keep it from the card.
+func TestRouteCardTakesContainerWithEditedMonitor(t *testing.T) {
+	c, run, pass := lateServer(t)
+	setCaddyfile(t, c, notesRoute)
+	pass()
+	id := serviceID(services(c, "")[0])
+	run(notes("a"))
+	mon := *c.srv.Fleet.Containers(0)[0].MonitorID
+	if res, body := c.do("PATCH", fmt.Sprintf("/api/v1/monitors/%d", mon), map[string]any{"interval": 120}, true); res.StatusCode != 200 {
+		t.Fatal(res.StatusCode, body)
+	}
+	pass()
+	pass()
+	if _, mons := oneCard(t, c, id); mons["docker"].Interval != 120 {
+		t.Fatalf("the person's interval stays: %+v", mons["docker"])
+	}
+}
+
+// noFile is a configuration file that changes only monitors.
+type noFile struct{}
+
+func (noFile) Begin() error                         { return nil }
+func (noFile) Write(context.Context, *sql.Tx) error { return nil }
+func (noFile) End(bool)                             {}
+
+// A monitor the configuration file manages cannot be given a card: its
+// container is not left without one.
+func TestContainerWithManagedMonitorKeepsItsCandidate(t *testing.T) {
+	c, run, pass := lateServer(t)
+	setCaddyfile(t, c, notesRoute)
+	pass()
+	run(notes("a"))
+	mon := *c.srv.Fleet.Containers(0)[0].MonitorID
+	v, _ := c.srv.Engine.View(mon)
+	cfg := v.Config
+	cfg.ID = 0
+	if _, err := c.srv.Engine.ApplyManaged(context.Background(), []uptime.ManagedItem{{Key: "notes", Config: cfg, Adopt: mon}}, noFile{}); err != nil {
+		t.Fatal(err)
+	}
+	c.srv.Discovery.Scan(context.Background())
+	c.srv.LinkProxyRoutes(context.Background())
+	if _, l := c.doList("GET", "/api/v1/discovered"); len(l) != 1 || l[0]["source"] != "docker" {
+		t.Fatalf("still detected: %v", l)
+	}
+}
+
+// Where the proxy leads counts more than an old container's label.
+func TestProxyWinsOverLabel(t *testing.T) {
+	c, run, pass := lateServer(t)
+	setCaddyfile(t, c, notesRoute)
+	pass()
+	id := serviceID(services(c, "")[0])
+	old := lateContainer{id: "b", project: "old", name: "old", labels: map[string]string{"farranest.url": "https://notes.home.arpa", "farranest.enable": "false"}}
+	run(old, notes("a"))
+	pass()
+	pass()
+	oneCard(t, c, id)
+}
+
+// Undoing "added from discovered" leaves the app in the tray, and added again
+// it has its container.
+func TestUndoneCardComesBack(t *testing.T) {
+	c, run, pass := lateServer(t)
+	setCaddyfile(t, c, notesRoute)
+	ctx := context.Background()
+	c.srv.Discovery.Scan(ctx)
+	_, l := c.doList("GET", "/api/v1/discovered")
+	c.do("POST", fmt.Sprintf("/api/v1/discovered/%v/accept", l[0]["id"]), map[string]any{"createMonitor": true}, true)
+	run(notes("a"))
+	pass()
+	oneCard(t, c, serviceID(services(c, "")[0]))
+	var entry int64
+	c.srv.Store.DB.QueryRow(`SELECT id FROM audit WHERE action='discovered.accept'`).Scan(&entry)
+	if res, body := c.do("POST", fmt.Sprintf("/api/v1/audit/%d/undo", entry), nil, true); res.StatusCode >= 300 {
+		t.Fatal(res.StatusCode, body)
+	}
+	if v := c.srv.Fleet.Containers(0)[0]; v.ServiceID != nil {
+		t.Fatalf("its monitor keeps a card that is gone: %d", *v.ServiceID)
+	}
+	// As an earlier version left it.
+	mon, _ := c.srv.Engine.View(*c.srv.Fleet.Containers(0)[0].MonitorID)
+	gone := int64(99)
+	mon.Config.ServiceID = &gone
+	c.srv.Engine.Update(ctx, mon.Config)
+	c.srv.Discovery.Scan(ctx)
+	c.srv.LinkProxyRoutes(ctx)
+	if _, l := c.doList("GET", "/api/v1/discovered"); len(l) != 1 {
+		t.Fatalf("back in the tray: %v", l)
+	}
+	pass()
+	svcs := services(c, "")
+	if len(svcs) != 1 || svcs[0]["usage"] == nil {
+		t.Fatalf("one card with its container: %v", svcs)
+	}
+}
+
+// Another app takes the address of an archived card. If the card had a
+// container, this is not it, and gets its own card; if not, the audit says why
+// there is none.
+func TestOtherAppAtArchivedCardsAddress(t *testing.T) {
+	for _, had := range []bool{true, false} {
+		c, run, pass := lateServer(t)
+		setCaddyfile(t, c, notesRoute)
+		pass()
+		if had {
+			run(notes("a"))
+			pass()
+		}
+		c.do("POST", "/api/v1/services/"+serviceID(services(c, "")[0])+"/archive", nil, true)
+		run(lateContainer{id: "b", project: "wiki", name: "wiki", port: 8090})
+		pass()
+		pass()
+		var said int
+		c.srv.Store.DB.QueryRow(`SELECT count(*) FROM audit WHERE action='discovered.archived'`).Scan(&said)
+		if svcs := services(c, ""); had && (len(svcs) != 1 || svcs[0]["name"] != "Wiki" || said != 0) || !had && (len(svcs) != 0 || said != 1) {
+			t.Errorf("the archived card had a container: %v; cards %v, audit entries %d", had, svcs, said)
+		}
+	}
+}
+
+// A host that only serves paths: its card is none of the apps behind them.
+func TestPathRouteCardTakesNoContainer(t *testing.T) {
+	c, run, pass := lateServer(t)
+	setCaddyfile(t, c, "apps.home.arpa {\n\thandle /wiki/* {\n\t\treverse_proxy http://127.0.0.1:8091\n\t}\n\thandle /notes/* {\n\t\treverse_proxy http://127.0.0.1:8090\n\t}\n}\n")
+	pass()
+	run(lateContainer{id: "a", project: "notes", name: "notes", port: 8090, labels: map[string]string{"farranest.url": "https://apps.home.arpa/notes"}},
+		lateContainer{id: "b", project: "wiki", name: "wiki", port: 8091, labels: map[string]string{"farranest.url": "https://apps.home.arpa/wiki"}})
+	pass()
+	pass()
+	if got := urls(c); got != "https://apps.home.arpa https://apps.home.arpa/notes https://apps.home.arpa/wiki" {
+		t.Fatalf("the host and its two apps: %s", got)
+	}
+	if _, mons := serviceMonitors(c, "Wiki"); mons["docker"].Target != "wiki" || mons["http"].Target != "https://apps.home.arpa/wiki" {
+		t.Fatalf("the wiki keeps its container and its check: %+v", mons)
 	}
 }
