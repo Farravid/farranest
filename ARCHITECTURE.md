@@ -167,6 +167,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/containers` | Builds the container list (state, health, restarts, stats) from the Docker API; used by hub and agent. |
 | `internal/configfile` | The optional YAML file with monitors and notification settings: parse, apply, watch, export. |
 | `internal/demo` | Demo dataset and probe simulator for `FARRANEST_DEMO=1`. |
+| `internal/diagnose` | What a person would look at first when something fails, in one report: state, logs of the failure, changes, dependencies, signs, attempts. |
 | `internal/discovery` | Service discovery providers (Docker, systemd, reverse proxies) and the detected-services tray. |
 | `internal/dockerapi` | Minimal read-only Docker Engine API client (socket proxy or Unix socket). |
 | `internal/events` | SSE fan-out with a buffer per client; a slow client is dropped. |
@@ -1790,7 +1791,8 @@ The stream (`text/event-stream`) emits `message`, `delta`, `tool`, `confirm`,
 3. It gathers facts as `agent:watchdog`: each incident with log lines, its
    container or unit and what it depends on, and per kind the extra facts
    (container state and exit code; a job's last runs; a metric's 24 h summary
-   and top memory users). Recent diagnoses of the same monitor go along. If the
+   and top memory users). For the first three it adds the report of `diagnose`
+   (below). Recent diagnoses of the same monitor go along. If the
    same monitor had a real diagnosis under 6 h ago that asked for nothing and
    nothing changed on its machine since, the model is not called and the
    diagnosis is reused.
@@ -1806,6 +1808,30 @@ The stream (`text/event-stream`) emits `message`, `delta`, `tool`, `confirm`,
 
 With AI off, over the hourly cap or on error, the pilot's rule acts as before.
 `internal/exam/README.md` explains how to run cases against a real model.
+
+### Diagnose
+
+`internal/diagnose` answers `GET /diagnose` and the MCP tool `diagnose`, for the
+chat, the watchdog and outside agents. It calls no model.
+
+- It reads Farranest's own API through `caller.Doer` **as whoever asks**, so it
+  shows nothing that caller could not read route by route. What they may not
+  read is said in `unread`.
+- The moment of the failure is the incident's start, or when the container
+  stopped. Logs are read around it, and the changes before it.
+- The list of containers can be a minute old, so when something fails the state
+  of what it depends on is read again from its machine.
+- Limits: 10 s per read and 25 s in all; 12 reads at once, 2 per machine, for
+  all the diagnoses together. A machine that is offline is not asked.
+- A report fits in 6,000 characters. Each line has a priority: what is healthy
+  goes first, and what points at the cause never goes; it is shortened if it
+  does not fit by itself.
+- Every text goes through `internal/redact` again and is marked untrusted, in
+  `_meta.untrusted` for MCP and with `llm.Wrap` for the watchdog.
+
+`TestDiagnose` in `internal/bench` breaks each homelab of the bench and checks
+that the report has the proof of the cause, and that a healthy one gives nothing
+abnormal.
 
 ## Homelab facts
 

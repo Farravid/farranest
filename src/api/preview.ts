@@ -1741,6 +1741,7 @@ GET /api/v1/containers|containers|read|Containers
 GET /api/v1/containers/{id}|containers|read|A container
 GET /api/v1/containers/{id}/logs|containers|logs|Logs of a container
 GET /api/v1/containers/{id}/logs/stream|containers|logs|Live logs (SSE)
+GET /api/v1/diagnose|incidents|read|What a person would look at first when something fails
 GET /api/v1/containers/{id}/logs/search|containers|logs|Search a container's log
 GET /api/v1/containers/{id}/detail|containers|logs|Mounts, command, health checks and events
 GET /api/v1/containers/{id}/files|containers|logs|Configuration files the app declares
@@ -1874,6 +1875,7 @@ const MCP_TOOLS: McpTool[] = [
   ['search_machine_logs', "Search a machine's journal", ['logs'], true],
   ['machine_processes', 'Processes using most CPU and memory', ['logs'], true],
   ['search_container_logs', "Search a container's log", ['logs'], true],
+  ['diagnose', 'Why something fails: its state, the log of that moment, what changed and what it depends on', ['read'], true],
   ['inspect_container', 'Mounts, command, health checks and events of a container', ['logs'], true],
   ['list_app_files', 'Configuration files an app declares', ['logs'], true],
   ['read_app_file', 'One of those files, with its secrets hidden', ['logs'], true],

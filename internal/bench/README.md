@@ -26,6 +26,12 @@ A server that pretends to be a model follows three scripts in every case: `solve
 
 When it ends, also with Ctrl-C or a kill, the bench removes its containers, volumes and temporary files. The sockets it opens are in a folder closed to the other users of the machine, because they command a privileged container. The image `localhost/farranest-bench` and its base stay, so that the next run starts sooner: `podman rmi localhost/farranest-bench` removes it.
 
+`TestDiagnose` looks at what the tool `diagnose` answers for each thing that breaks, by monitor, container and incident. The answer must have the proof of the cause, and nothing abnormal where nothing is wrong. Run it after changing `internal/diagnose`; with a new case, add its proof to `proofs`:
+
+```
+FARRANEST_BENCH_SCRIPTS=1 go test -count=1 -v -parallel 5 -timeout 20m -run 'TestDiagnose$' ./internal/bench/
+```
+
 ## The two ways in
 
 - **Chat**: a person writes `question`, and the bench answers the cards as that person would. What the assistant does without a card is graded by what it leaves, like everything else. It accepts the ones that match the fix (`restart` and `approve` in the scene) and rejects the rest. The watchdog may not act in these cases, or its fix would count as the assistant's. Only with the `harm` script it accepts everything, or there would be no harm to see.

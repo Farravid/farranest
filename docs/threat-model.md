@@ -546,6 +546,12 @@ without an account, so its port is treated as reachable by anyone
   against Farranest's public URL, not against `Host`, which in a DNS rebinding
   is the attacker's; without `Origin` (non-browser clients) it passes. Fields that come from services
   (logs, names, messages) are marked in `_meta.untrusted`.
+- **`diagnose` has no permission of its own.** It gathers in one answer what
+  other routes give, and reads each of them as the key or agent that asked: one
+  without `logs` gets neither logs nor what is read inside a machine. All of it
+  is redacted again and marked as untrusted text. One call reads from several
+  machines, so its time and the reads at once are limited, for all callers
+  together.
 - **No shell, except tasks.** No MCP tool, runbook step or agent command
   takes a command line. Scripts exist only as Farranest tasks, which a
   person or an `admin` key writes and which run as root on machines with
