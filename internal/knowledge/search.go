@@ -184,8 +184,8 @@ func (s *Store) Search(ctx context.Context, q string) ([]Hit, error) {
 }
 
 // matchOf asks for any of the words. Of a long one the beginning is enough:
-// the docs are in English and a person may ask in another language, so
-// "archivado" also finds "archived".
+// the docs are in English and a person may ask in another language, whose word
+// often starts the same.
 func matchOf(q string) string {
 	var out []string
 	for _, w := range strings.FieldsFunc(q, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) }) {

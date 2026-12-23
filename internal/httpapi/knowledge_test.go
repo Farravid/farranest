@@ -90,7 +90,7 @@ func TestSkillsInSettings(t *testing.T) {
 	if hits := a.list("search_knowledge", map[string]any{"query": "archivado"}); !slices.ContainsFunc(hits, func(h map[string]any) bool {
 		return h["ref"] == "docs/monitors#removed-archived-and-ignored" && h["origin"] == "docs"
 	}) {
-		t.Fatalf("archivado: %v", hits)
+		t.Fatalf("the archived monitor: %v", hits)
 	}
 }
 

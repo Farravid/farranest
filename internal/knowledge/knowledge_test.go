@@ -58,7 +58,7 @@ func TestSearch(t *testing.T) {
 	for q, want := range map[string]string{
 		"archivado":                         "docs/monitors#removed-archived-and-ignored",
 		"ARCHIVED monitor":                  "docs/monitors#removed-archived-and-ignored",
-		"árchived":                          "docs/monitors#removed-archived-and-ignored",
+		"árchived":                          "docs/monitors#removed-archived-and-ignored", // spanish:ok
 		"PVEAuditor":                        "docs/proxmox#create-a-read-only-token",
 		"container killed out of memory":    "memory-limits",
 		`"unbalanced AND ( restic* OR NEAR`: "docs/backups#restic-plans",
@@ -73,7 +73,7 @@ func TestSearch(t *testing.T) {
 		}
 	}
 	// What the person writes is found at once, without its accents.
-	if _, err := s.Save(skill("boiler", "The boiler.", "La calefacción está en el sótano.")); err != nil {
+	if _, err := s.Save(skill("boiler", "The boiler.", "La calefacción está en el sótano.")); err != nil { // spanish:ok
 		t.Fatal(err)
 	}
 	if got := refs(t, s, "sotano"); !slices.Equal(got, []string{"boiler"}) {
@@ -203,7 +203,7 @@ func TestCatalogFits(t *testing.T) {
 	}
 	for i := range 60 {
 		name := fmt.Sprintf("own-%02d-%s", i, strings.Repeat("z", 40))
-		s.put(t, name, skill(name, strings.Repeat("ñ", 1000), "Body"))
+		s.put(t, name, skill(name, strings.Repeat("ñ", 1000), "Body")) // spanish:ok
 	}
 	got := s.Catalog()
 	if utf8.RuneCountInString(got) > maxCatalog || !strings.Contains(got, "more: search_knowledge finds them") {
