@@ -30,15 +30,20 @@ else
 fi
 
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
-# GHCR limits how many images it serves per minute: wait longer each time,
-# about three minutes in all, and ask only for what is still missing.
+# GHCR limits how many images it serves per minute: ask only for what is still
+# missing and wait longer after each failure, about three minutes in all. If all
+# five tries fail, a sixth and last one decides whether the script goes on.
 pull() { compose pull -q --ignore-buildable --policy missing; }
+pulled=
 for wait in 5 10 20 40 80; do
-  pull && break
+  if pull; then
+    pulled=1
+    break
+  fi
   echo "pull failed, trying again in $wait s" >&2
   sleep "$wait"
 done
-pull
+[ -n "$pulled" ] || pull
 compose up -d --build --pull never --wait --wait-timeout 300
 
 # The proxy's containers are the ones compose did not start.
