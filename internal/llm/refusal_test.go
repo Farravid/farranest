@@ -30,7 +30,7 @@ func refusing(t *testing.T, provider string, refuse func(body map[string]any) (i
 // model that has no adaptive thinking answers without.
 func TestAnthropicThinksWhenAskedALot(t *testing.T) {
 	ask := func(p Provider, reasoning string) error {
-		_, _, err := Ask(context.Background(), p, Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, Reasoning: reasoning})
+		_, _, err := answer(context.Background(), p, Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, Reasoning: reasoning})
 		return err
 	}
 	var last map[string]any
@@ -84,9 +84,47 @@ func TestErrorAfterARefusedOption(t *testing.T) {
 		if c.first == "effort" {
 			r.Reasoning = ReasoningLow
 		}
-		_, _, err := Ask(context.Background(), p, r)
+		_, _, err := answer(context.Background(), p, r)
 		if err == nil || !strings.Contains(err.Error(), c.want) || errors.Is(err, ErrNoImages) != (c.want == "image") {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A conversation that does not fit is told apart from any other failure, however
+// the server says it. One that counts tokens is asked once more without the room to
+// reason, which may be what did not fit.
+func TestTooLong(t *testing.T) {
+	ask := func(p Provider) error {
+		_, err := p.Stream(context.Background(), Request{Messages: []Msg{{Role: "user", Text: "u"}}, Reasoning: ReasoningLow}, nil)
+		return err
+	}
+	for name, c := range map[string]struct {
+		code  int
+		words string
+		want  bool
+	}{
+		"llama.cpp":  {400, `{"error":{"message":"the request exceeds the available context size, try increasing it"}}`, true},
+		"vLLM":       {400, `{"message":"This model's maximum context length is 8192 tokens. However, you requested 9000 tokens"}`, true},
+		"Anthropic":  {400, `{"error":{"message":"prompt is too long: 210000 tokens > 200000 maximum"}}`, true},
+		"by size":    {413, "too big", true},
+		"on failure": {500, "context size has been exceeded", true},
+		"max tokens": {400, "max_tokens is too large", false},
+		"key":        {401, "maximum context", false},
+	} {
+		n := 0
+		err := ask(refusing(t, OpenAI, func(map[string]any) (int, string) { n++; return c.code, c.words }))
+		if errors.Is(err, ErrTooLong) != c.want || c.want && n > 2 {
+			t.Errorf("%s: %v after %d requests", name, err, n)
+		}
+	}
+	for provider, line := range map[string]string{
+		OpenAI:    `data: {"error":{"message":"Context size has been exceeded."}}`,
+		Anthropic: `data: {"type":"error","error":{"message":"prompt is too long"}}`,
+	} {
+		srv := sseServer(t, func(*http.Request, map[string]any) {}, line)
+		if err := ask(mustNew(t, Conn{Provider: provider, BaseURL: srv.URL, Model: "m"})); !errors.Is(err, ErrTooLong) {
+			t.Errorf("%s, halfway: %v", provider, err)
 		}
 	}
 }

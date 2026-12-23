@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentloop"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/perfiles"
@@ -221,11 +222,44 @@ func TestLoopLastStepHasNoTools(t *testing.T) {
 	srv, reqs := fakeModel(t, "openai", []step{{calls: []call{{"get_incident", `{}`}}}})
 	r, _, pl, _ := loopRunner(t, "openai", srv.URL, pilotgate.Decision{})
 	_, err := r.Run(context.Background(), diagnose())
-	if err == nil || len(*reqs) != perfiles.MaxSteps || len(pl.got) != 0 {
+	if err == nil || len(*reqs) != 5 || len(pl.got) != 0 {
 		t.Fatalf("%v %d %d", err, len(*reqs), len(pl.got))
 	}
-	if _, ok := (*reqs)[perfiles.MaxSteps-1]["tools"]; ok {
+	if _, ok := (*reqs)[3]["tools"]; ok {
 		t.Fatal("tools on the last step")
+	}
+}
+
+// An answer the caller cannot use goes back once with the reason and, then, with
+// the shape it must have; the action asked for before still goes to the pilot.
+func TestLoopCorrectsTheAnswer(t *testing.T) {
+	act := step{calls: []call{{"run_runbook", `{"runbook":"restart","target":"gluetun"}`}}}
+	srv, reqs := fakeModel(t, "openai", []step{act, {text: "It was the VPN"}, {text: answer}})
+	r, _, pl, _ := loopRunner(t, "openai", srv.URL, pilotgate.Decision{})
+	rep, err := r.Run(context.Background(), diagnose())
+	if err != nil || rep.Text != answer || len(pl.got) != 1 || len(*reqs) != 3 {
+		t.Fatalf("%+v %v, %d actions, %d requests", rep, err, len(pl.got), len(*reqs))
+	}
+	if !strings.Contains(fmt.Sprint((*reqs)[2]["messages"]), "invalid answer") {
+		t.Errorf("the model is not told why: %v", (*reqs)[2]["messages"])
+	}
+	for i, want := range []bool{false, false, true} {
+		if _, ok := (*reqs)[i]["response_format"]; ok != want {
+			t.Errorf("request %d: schema %v", i, ok)
+		}
+	}
+	// Wrong again: the AI's failure, and nothing is done.
+	srv, _ = fakeModel(t, "openai", []step{act, {text: "It was the VPN"}})
+	r, _, pl, _ = loopRunner(t, "openai", srv.URL, pilotgate.Decision{})
+	_, err = r.Run(context.Background(), diagnose())
+	var ai *agentloop.Failure
+	if !errors.As(err, &ai) || ai.Why != agentloop.Answer || len(pl.got) != 0 {
+		t.Fatalf("%v, %d actions", err, len(pl.got))
+	}
+	// A server that is down is another one.
+	srv.Close()
+	if _, err = r.Run(context.Background(), diagnose()); !errors.As(err, &ai) || ai.Why != agentloop.Server {
+		t.Fatalf("server down: %v", err)
 	}
 }
 
@@ -332,7 +366,7 @@ func TestLoopCheck(t *testing.T) {
 func TestReadToolsKeepIncidentID(t *testing.T) {
 	r := &Runner{Tools: &fakeTools{}, Pilot: &fakePilot{}}
 	l := r.newLoop(perfiles.Profile{}, perfiles.Mode{Tools: []string{"get_incident"}, Effects: []string{"run_runbook"}},
-		perfiles.Call{Act: func(string, map[string]any) (pilotgate.Request, error) { return pilotgate.Request{}, nil }}, nil, "")
+		perfiles.Call{Act: func(string, map[string]any) (pilotgate.Request, error) { return pilotgate.Request{}, nil }})
 	if len(l.defs) != 2 {
 		t.Fatalf("tools: %+v", l.defs)
 	}

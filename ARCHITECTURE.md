@@ -155,7 +155,8 @@ agentdist.go            agent binaries the hub serves for download
 | Package | Role |
 |---|---|
 | `internal/agent` | farranest-agent itself: collectors, closed command set, compose edits, snapshots, jobs, packages, SMART, egress, tasks, restic. |
-| `internal/agentes` | Runner for every AI agent call: prompt and model from the profile, AI gate, tool loop, activity log. |
+| `internal/agentes` | Runner for every AI agent call: prompt and model from the profile, AI gate, action for the autopilot, activity log. |
+| `internal/agentloop` | The one loop of a model with tools, for the chat and the agents ("The agent loop"). |
 | `internal/agentproto` | Hub ↔ agent/scanner channel: signed X25519 handshake, pinned ed25519 identities, ChaCha20-Poly1305 frames; message types. |
 | `internal/ai` | Update risk assessment from release notes and fix proposals for failed updates, through the updates agent. |
 | `internal/audit` | Audit log of every action with an effect, with the snapshot needed to undo it. |
@@ -1686,14 +1687,14 @@ reads and the untrusted-data rules; it goes after the criteria so it wins).
 **Runner** (`internal/agentes`, `perfiles.Runner`): takes the criteria, contract
 and model, checks the AI switch and airgap, calls the model, logs the call in
 the agent's activity and returns text and model. With AI off it returns
-`perfiles.ErrOff` and the caller's rule-based fallback decides. A mode with
-tools is a loop of at most `perfiles.MaxSteps` (6) steps, the last without
-tools. Reads run through `mcp` as `caller.Agent(id, scopes…)` with the
+`perfiles.ErrOff` and the caller's rule-based fallback decides. Every call runs on
+the loop below. Reads run through `mcp` as `caller.Agent(id, scopes…)` with the
 profile's scopes only (`read`, plus `logs` for updates and watchdog). Effects
 never run in the loop: `Call.Act` binds the request to the call's object
 (logs saying "restart X" cannot make it touch X), a second action is refused,
 and the bound action goes to the autopilot with `Source` `agent:<id>` only if
-the final answer is valid.
+the final answer is valid. `Call.Once` is for a caller that asks again itself, with
+all the time of another call (`diagrams`).
 
 **Activity and corrections**: `agent_activity` (one row per call: verdict,
 error, tools, action, tokens, paid), `agent_calls` (full input, tool results and
@@ -1731,6 +1732,35 @@ Changing criteria, connection, model, budget, settings or autonomy (`PUT
 approval showing the diff. MCP `propose_agent_change` lets the chat or a key
 propose a change.
 
+### The agent loop
+
+`internal/agentloop` asks the model, has the tools it calls run, and goes on until it
+answers. The chat and the agents give it a `Host`, which says where the text goes and
+where it is kept (`Begin`, `End`), and runs the calls or leaves them to the person or
+the autopilot (`Do`). What may run without asking is decided there, never in the loop.
+
+- **It goes on while it learns.** There is no fixed number of steps. When a turn makes
+  the same call with the same arguments three times, or three steps in a row bring
+  nothing it had not read, the next request has no tools and the model answers with
+  what it has. The time of the call and the budget still apply.
+- **It fits in the model.** Over 120,000 characters, the oldest results are shortened
+  to their first 600, down to half of that size. If the server says that the conversation does not fit
+  (`llm.ErrTooLong`), it is shortened and sent once more. The message the turn starts
+  with, what the person said and the results of actions (`llm.Msg.Kept`) stay whole.
+- **It corrects once.** An answer that is empty or that the caller's check refuses
+  goes back to the model with the reason. Only that second request carries the
+  answer's JSON schema (`Mode.Schema`), without tools: imposed from the start, it would keep
+  the model from reasoning and from calling tools. A server that refuses schemas
+  is asked without it, and Claude Code never gets it.
+- **It tells the AI's failures apart.** `agentloop.Failure` says that the AI's server
+  failed (`Server`), ran out of time (`Time`) or gave no valid answer (`Answer`): the
+  same question may be answered later. A cancelled call or a conversation that does not
+  fit is not one.
+
+A call that cannot run teaches the model what to change. `mcp` says which argument is
+wrong and what it accepts, and offers the closest names for a tool, an argument, a
+container, a machine or a unit that does not exist.
+
 ### Chat
 
 A chat for the person looking at the panel. It is not another door: it uses
@@ -1738,7 +1768,8 @@ A chat for the person looking at the panel. It is not another door: it uses
 through `caller.Doer`. Chat routes are person-only.
 
 A turn: the person's message is stored; the model gets a fixed system prompt
-(no outside data), the last 30 messages and the user's tools. Read-only tools
+(no outside data), the 30 messages before the last question, everything since it, and
+the user's tools. The results of earlier turns are shortened. Read-only tools
 run as the user and their result goes back to the model.
 
 A change goes through `Judge` («Action classes»). It is **done without asking** when
@@ -1753,7 +1784,7 @@ administrator, the message offers it (`action.undo`, `POST /audit/{id}/undo`).
 Any other change **does not run**: Farranest writes a confirmation card from the
 tool and its arguments (never model text) and the turn stops; confirming runs it as the
 user and the turn continues; cancelling tells the
-model the person rejected it. At most 8 tool steps per turn; a pending card
+model the person rejected it. A pending card
 expires in 1 h. If the conversation already holds untrusted data, the card says so
 (`tainted`). The web sends the open page with each message
 (`chat_messages.page`); the model is not told. Model text is shown as text: no HTML, no auto-links.

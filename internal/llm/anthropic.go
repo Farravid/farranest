@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -83,15 +82,22 @@ func (a *anthropic) send(ctx context.Context, r Request, onText func(string)) (M
 	if r.Temperature != nil {
 		body["temperature"] = *r.Temperature
 	}
+	conf := map[string]any{}
+	if r.Schema != nil {
+		conf["format"] = map[string]any{"type": "json_schema", "schema": r.Schema}
+	}
 	switch r.Reasoning {
 	case "":
 	case ReasoningOff:
-		body["output_config"] = map[string]any{"effort": "low"}
+		conf["effort"] = "low"
 	default:
-		body["output_config"] = map[string]any{"effort": r.Reasoning}
+		conf["effort"] = r.Reasoning
 		if r.Reasoning == ReasoningHigh {
 			body["thinking"] = map[string]any{"type": "adaptive"}
 		}
+	}
+	if len(conf) > 0 {
+		body["output_config"] = conf
 	}
 	if len(r.Tools) > 0 {
 		var tools []map[string]any
@@ -102,7 +108,7 @@ func (a *anthropic) send(ctx context.Context, r Request, onText func(string)) (M
 	}
 	resp, err := postStream(ctx, a.c, base+"/v1/messages", map[string]string{"x-api-key": a.cfg.Key, "anthropic-version": "2023-06-01"}, body)
 	if err != nil {
-		return Msg{}, imageRefusal(err, r)
+		return Msg{}, refusal(err, r)
 	}
 	defer resp.Body.Close()
 	return parseAnthropic(resp.Body, onText)
@@ -212,7 +218,7 @@ func (s *anthropicStream) event(data []byte) (bool, error) {
 	case "message_stop":
 		return true, nil
 	case "error":
-		return true, fmt.Errorf("The AI returned an error: %s", ev.Error.Message)
+		return true, streamError(ev.Error.Message)
 	}
 	return false, nil
 }

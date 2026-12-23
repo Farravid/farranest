@@ -3,6 +3,7 @@ package mcp
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -876,9 +877,9 @@ func (t *tool) validate(raw map[string]any) (args, error) {
 	for _, p := range t.Params {
 		known[p.Name] = p
 	}
-	for k := range raw {
+	for _, k := range slices.Sorted(maps.Keys(raw)) {
 		if _, ok := known[k]; !ok {
-			return nil, fmt.Errorf("unknown argument %q", k)
+			return nil, fmt.Errorf("unknown argument %q.%s This tool takes %s", k, Closest(k, slices.Sorted(maps.Keys(known))), t.takes())
 		}
 	}
 	out := args{}
@@ -886,7 +887,7 @@ func (t *tool) validate(raw map[string]any) (args, error) {
 		v, ok := raw[p.Name]
 		if !ok || v == nil {
 			if p.Required {
-				return nil, fmt.Errorf("missing argument %q", p.Name)
+				return nil, fmt.Errorf("missing argument %q (%s): %s", p.Name, p.Type, p.Desc)
 			}
 			continue
 		}
@@ -894,24 +895,24 @@ func (t *tool) validate(raw map[string]any) (args, error) {
 		case "string":
 			s, ok := v.(string)
 			if !ok {
-				return nil, fmt.Errorf("%s debe ser texto", p.Name)
+				return nil, fmt.Errorf("%s must be text, not %s: %s", p.Name, kind(v), p.Desc)
 			}
 			limit := 512
 			if p.MaxLen > 0 {
 				limit = p.MaxLen
 			}
 			if len(s) > limit {
-				return nil, fmt.Errorf("%s is too long", p.Name)
+				return nil, fmt.Errorf("%s is too long: %d bytes, and it may have %d", p.Name, len(s), limit)
 			}
 			if len(p.Enum) > 0 && !contains(p.Enum, s) {
-				return nil, fmt.Errorf("%s must be one of %v", p.Name, p.Enum)
+				return nil, fmt.Errorf("%s is %q, and it must be one of: %s", p.Name, s, strings.Join(p.Enum, ", "))
 			}
 			if p.Required && s == "" {
-				return nil, fmt.Errorf("%s cannot be empty", p.Name)
+				return nil, fmt.Errorf("%s cannot be empty: %s", p.Name, p.Desc)
 			}
 		case "boolean":
 			if _, ok := v.(bool); !ok {
-				return nil, fmt.Errorf("%s must be true or false", p.Name)
+				return nil, fmt.Errorf("%s must be true or false, not %s", p.Name, kind(v))
 			}
 		case "integer":
 			if err := checkInt(p, v); err != nil {
@@ -920,7 +921,7 @@ func (t *tool) validate(raw map[string]any) (args, error) {
 		case "integer[]":
 			list, ok := v.([]any)
 			if !ok {
-				return nil, fmt.Errorf("%s must be a list of numbers", p.Name)
+				return nil, fmt.Errorf("%s must be a list of numbers, not %s", p.Name, kind(v))
 			}
 			if (p.Min > 0 && len(list) < p.Min) || (p.Max > 0 && len(list) > p.Max) {
 				return nil, fmt.Errorf("%s must have between %d and %d elements", p.Name, p.Min, p.Max)
@@ -939,12 +940,48 @@ func (t *tool) validate(raw map[string]any) (args, error) {
 func checkInt(p param, v any) error {
 	f, ok := v.(float64)
 	if !ok || f != float64(int64(f)) {
-		return fmt.Errorf("%s must be an integer", p.Name)
+		return fmt.Errorf("%s must be a whole number, not %s: %s", p.Name, kind(v), p.Desc)
 	}
 	if (p.Min > 0 && f < float64(p.Min)) || (p.Max > 0 && f > float64(p.Max)) {
-		return fmt.Errorf("%s out of range", p.Name)
+		if p.Max > 0 {
+			return fmt.Errorf("%s is %v, and it must be between %d and %d", p.Name, f, p.Min, p.Max)
+		}
+		return fmt.Errorf("%s is %v, and it must be %d or more", p.Name, f, p.Min)
 	}
 	return nil
+}
+
+// takes lists the tool's arguments for a caller that got one wrong.
+func (t *tool) takes() string {
+	var out []string
+	for _, p := range t.Params {
+		switch {
+		case p.Name == "idempotencyKey":
+		case p.Required:
+			out = append(out, p.Name+" (required)")
+		default:
+			out = append(out, p.Name)
+		}
+	}
+	if len(out) == 0 {
+		return "no arguments"
+	}
+	return strings.Join(out, ", ")
+}
+
+// kind names a JSON value as a caller would.
+func kind(v any) string {
+	switch v.(type) {
+	case string:
+		return "text"
+	case bool:
+		return "true or false"
+	case []any:
+		return "a list"
+	case map[string]any:
+		return "an object"
+	}
+	return fmt.Sprintf("the number %v", v)
 }
 
 func contains(list []string, s string) bool {

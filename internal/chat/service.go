@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/farravid/farranest/internal/agentloop"
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/llm"
@@ -23,10 +25,8 @@ import (
 )
 
 const (
-	maxSteps       = 8
 	historySize    = 30
 	actionTTL      = time.Hour
-	staleToolText  = 600
 	maxConvPerUser = 200
 	titleLen       = 60
 )
@@ -552,65 +552,88 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		s.Agents.Record(ctx, act)
 	}()
 	byName, tools := t.defs()
-	steps := s.stepsSinceUser(ctx, t.conv)
-	for steps < maxSteps {
-		hist := s.history(ctx, t.conv)
-		req := llm.Request{System: s.Agents.System("assistant", "chat"), Messages: hist, Tools: tools, MaxTokens: perfiles.MaxTokens("assistant", "chat"), Reasoning: s.Agents.Reasoning("assistant", "chat")}
-		if steps == maxSteps-1 {
-			req.Tools = nil // the last step must answer in words
+	h := &host{t: t, emit: emit, byName: byName}
+	l := agentloop.Loop{Provider: t.prov, Host: h}
+	_, waits, err := l.Run(ctx, llm.Request{System: s.Agents.System("assistant", "chat"), Messages: s.history(ctx, t.conv), Tools: tools,
+		MaxTokens: perfiles.MaxTokens("assistant", "chat"), Reasoning: s.Agents.Reasoning("assistant", "chat")})
+	switch {
+	case waits:
+		act.Verdict = "Proposes an action"
+	case h.acted:
+		act.Verdict = "Did an action"
+	}
+	if err != nil {
+		// A cancelled page is not the AI's fault.
+		msg := "The AI did not answer: " + err.Error()
+		switch {
+		case errors.Is(err, errNotSaved):
+			msg = err.Error()
+		case ctx.Err() != nil:
+			msg = "Answer interrupted"
 		}
-		msgID, err := s.insert(ctx, t.conv, "assistant", "", "")
+		s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE chat_messages SET error=? WHERE id=?`, msg, h.msgID)
+		emit("error", map[string]any{"message": msg})
+		act.Verdict, act.Error = "", msg
+	}
+	t.done(ctx, waits, emit)
+}
+
+var errNotSaved = errors.New("Could not save the answer")
+
+// host keeps the steps of a turn in the conversation and tells the page about
+// them (agentloop.Host).
+type host struct {
+	t        *Turn
+	emit     Emit
+	byName   map[string]mcp.Def
+	msgID    int64 // the answer under way
+	streamed strings.Builder
+	empty    bool // the last answer said nothing
+	acted    bool
+}
+
+func (h *host) Begin(ctx context.Context) (func(string), error) {
+	s := h.t.s
+	if !h.empty { // an answer that said nothing is asked for again in its place
+		id, err := s.insert(ctx, h.t.conv, "assistant", "", "")
 		if err != nil {
-			emit("error", map[string]any{"message": "Could not save the answer"})
-			break
+			return nil, errNotSaved
 		}
-		if m, err := s.message(ctx, msgID); err == nil {
-			emit("message", map[string]any{"message": m})
-		}
-		var streamed strings.Builder
-		out, err := t.prov.Stream(ctx, req, func(d string) {
-			streamed.WriteString(d)
-			emit("delta", map[string]any{"messageId": msgID, "text": d})
-		})
-		text := out.Text
-		if text == "" {
-			text = streamed.String()
-		} else if streamed.Len() == 0 {
-			emit("delta", map[string]any{"messageId": msgID, "text": text})
-		}
-		steps++
-		if err != nil {
-			// Keep what arrived; a cancelled page is not the AI's fault.
-			msg := "The AI did not answer: " + err.Error()
-			if ctx.Err() != nil {
-				msg = "Answer interrupted"
-			}
-			s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE chat_messages SET text=?, error=? WHERE id=?`, text, msg, msgID)
-			emit("error", map[string]any{"message": msg})
-			act.Verdict, act.Error = "", msg
-			break
-		}
-		s.DB.ExecContext(ctx, `UPDATE chat_messages SET text=? WHERE id=?`, text, msgID)
-		if len(out.Calls) == 0 {
-			break
-		}
-		pending, acted := t.runCalls(ctx, msgID, out.Calls, byName, emit)
-		if acted {
-			act.Verdict = "Did an action"
-		}
-		if pending {
-			act.Verdict = "Proposes an action"
-			t.done(ctx, true, emit)
-			return
+		h.msgID = id
+		if m, err := s.message(ctx, id); err == nil {
+			h.emit("message", map[string]any{"message": m})
 		}
 	}
-	t.done(ctx, false, emit)
+	h.streamed.Reset()
+	return func(d string) {
+		h.streamed.WriteString(d)
+		h.emit("delta", map[string]any{"messageId": h.msgID, "text": d})
+	}, nil
+}
+
+// End keeps what arrived, also of an answer that failed halfway.
+func (h *host) End(ctx context.Context, m llm.Msg, err error) {
+	text := m.Text
+	if text == "" {
+		text = h.streamed.String()
+	} else if h.streamed.Len() == 0 {
+		h.emit("delta", map[string]any{"messageId": h.msgID, "text": text})
+	}
+	h.empty = err == nil && strings.TrimSpace(text) == "" && len(m.Calls) == 0
+	h.t.s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE chat_messages SET text=? WHERE id=?`, text, h.msgID)
+}
+
+func (h *host) Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg, wait bool) {
+	results, wait, acted := h.t.runCalls(ctx, h.msgID, calls, h.byName, h.emit)
+	h.acted = h.acted || acted
+	return results, wait
 }
 
 // runCalls runs the calls that only read and the changes that don't need
-// asking, and turns the other changes into cards. It reports whether a card
-// waits for the person and whether something was done.
-func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, byName map[string]mcp.Def, emit Emit) (pending, acted bool) {
+// asking, and turns the other changes into cards. It returns what the model reads
+// of the calls that ran, whether a card waits for the person and whether something
+// was done.
+func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, byName map[string]mcp.Def, emit Emit) (results []llm.Msg, pending, acted bool) {
 	s := t.s
 	rs := s.rows(ctx, t.conv)
 	tainted, about := readOutside(rs), theCase(rs, msgID)
@@ -629,6 +652,9 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		list[i] = ToolCallView{ID: c.ID, Name: c.Name, Title: title, Args: args, Effect: d.Effect, Destructive: d.Destructive, State: "running"}
 	}
 	s.saveCalls(ctx, msgID, list)
+	answer := func(c llm.ToolCall, v *ToolCallView, text string) {
+		results = append(results, llm.Msg{Role: "tool", CallID: c.ID, Name: c.Name, Text: text, Kept: v.Effect})
+	}
 	for i, c := range calls {
 		v := &list[i]
 		var text string
@@ -646,7 +672,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		switch {
 		case !ok:
 			v.State, v.Summary = "failed", "Tool not available to your user"
-			text = "Error: that tool does not exist or this person has no permission to use it."
+			text = "Error: that tool does not exist or this person has no permission to use it." + mcp.Closest(c.Name, slices.Sorted(maps.Keys(byName)))
 		case !argsOK:
 			v.State, v.Summary = "failed", "Invalid arguments"
 			text = "Error: the arguments are not valid JSON."
@@ -668,10 +694,13 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			// One change per answer goes alone; after reading outside text, only on
 			// what the case is about; and never twice on the same thing in a turn.
 			if judged.Class == mcp.Reversible && changes == 1 && (!tainted || judged.InCase) && !repeats(rs, v.Targets) &&
-				ctx.Err() == nil && t.act(ctx, msgID, list, v, args, emit) {
-				acted = true
-				tainted = tainted || v.Untrusted
-				continue
+				ctx.Err() == nil {
+				if did, ok := t.act(ctx, msgID, list, v, args, emit); ok {
+					acted = true
+					tainted = tainted || v.Untrusted
+					answer(c, v, did)
+					continue
+				}
 			}
 			v.State = "pending"
 			res, err := s.DB.ExecContext(ctx, `INSERT INTO chat_actions(conversation_id,message_id,call_id,tool,args,created_at) VALUES(?,?,?,?,?,?)`,
@@ -709,13 +738,14 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		}
 		s.saveResult(ctx, t.conv, msgID, list, v, text)
 		emit("tool", map[string]any{"messageId": msgID, "call": *v})
+		answer(c, v, text)
 	}
-	return pending, acted
+	return results, pending, acted
 }
 
-// act runs a change without a card and tells it. False: a person has to decide
+// act runs a change without a card and returns what the model reads of it. False: a person has to decide
 // it after all, and nothing was done.
-func (t *Turn) act(ctx context.Context, msgID int64, list []ToolCallView, v *ToolCallView, args map[string]any, emit Emit) bool {
+func (t *Turn) act(ctx context.Context, msgID int64, list []ToolCallView, v *ToolCallView, args map[string]any, emit Emit) (text string, done bool) {
 	s := t.s
 	s.saveCalls(context.WithoutCancel(ctx), msgID, list)
 	emit("tool", map[string]any{"messageId": msgID, "call": *v})
@@ -727,9 +757,8 @@ func (t *Turn) act(ctx context.Context, msgID int64, list []ToolCallView, v *Too
 	defer cancel()
 	res, err := s.Tools.Invoke(audit.Watch(ctx, func(id int64) { undo = append(undo, id) }), who, v.Name, args)
 	if code, _ := res.Structured["error"].(string); res.IsError && code == "approval_required" {
-		return false
+		return "", false
 	}
-	var text string
 	v.State, v.Summary, text = outcome(v.Name, res, err)
 	v.Untrusted = len(res.Untrusted) > 0
 	now, result := s.now(), v.Summary
@@ -740,7 +769,7 @@ func (t *Turn) act(ctx context.Context, msgID int64, list []ToolCallView, v *Too
 	}
 	s.saveResult(context.WithoutCancel(ctx), t.conv, msgID, list, v, text)
 	emit("tool", map[string]any{"messageId": msgID, "call": *v})
-	return true
+	return text, true
 }
 
 // theCase is what the conversation is about: what the person wrote, of what
@@ -848,9 +877,13 @@ type row struct {
 	name, page                string
 }
 
+// rows are the last messages, with the whole of the turn under way however long
+// it is: what it has read and done decides what may still go without asking.
 func (s *Service) rows(ctx context.Context, conv int64) []row {
-	rs, err := s.DB.QueryContext(ctx, `SELECT id,role,text,calls,call_id,tool_name,page FROM (
-		SELECT * FROM chat_messages WHERE conversation_id=? ORDER BY id DESC LIMIT 400) ORDER BY id`, conv)
+	rs, err := s.DB.QueryContext(ctx, `SELECT id,role,text,calls,call_id,tool_name,page FROM chat_messages
+		WHERE conversation_id=?1 AND id>=min(
+			coalesce((SELECT id FROM chat_messages WHERE conversation_id=?1 ORDER BY id DESC LIMIT 1 OFFSET 399),0),
+			coalesce((SELECT max(id) FROM chat_messages WHERE conversation_id=?1 AND role='user'),0)) ORDER BY id`, conv)
 	if err != nil {
 		return nil
 	}
@@ -872,17 +905,6 @@ func lastUser(rs []row) int {
 		}
 	}
 	return -1
-}
-
-func (s *Service) stepsSinceUser(ctx context.Context, conv int64) int {
-	rs := s.rows(ctx, conv)
-	n := 0
-	for _, r := range rs[lastUser(rs)+1:] {
-		if r.role == "assistant" {
-			n++
-		}
-	}
-	return n
 }
 
 // readOutside: the conversation holds data from outside Farranest. Not only
@@ -908,11 +930,11 @@ func (s *Service) history(ctx context.Context, conv int64) []llm.Msg {
 	return msgs
 }
 
-// modelReads is what the model reads: the last messages, starting at a question
-// of the person, with every tool call paired with its result. from is the id
-// of the first.
+// modelReads is what the model reads: the last question and all that came after
+// it, and before it the last messages, starting at a question too, with every
+// tool call paired with its result. from is the id of the first.
 func modelReads(rs []row) (msgs []llm.Msg, from int64) {
-	answered := map[string]bool{}
+	answered, done := map[string]bool{}, map[string]bool{}
 	for _, r := range rs {
 		if r.role == "tool" {
 			answered[r.callID] = true
@@ -928,6 +950,7 @@ func modelReads(rs []row) (msgs []llm.Msg, from int64) {
 			json.Unmarshal([]byte(r.calls), &calls)
 			m := llm.Msg{Role: "assistant", Text: r.text}
 			for _, c := range calls {
+				done[c.ID] = c.Effect
 				if answered[c.ID] {
 					m.Calls = append(m.Calls, llm.ToolCall{ID: c.ID, Name: c.Name, Args: c.Args})
 				}
@@ -937,61 +960,35 @@ func modelReads(rs []row) (msgs []llm.Msg, from int64) {
 			}
 			msgs = append(msgs, m)
 		case "tool":
-			msgs = append(msgs, llm.Msg{Role: "tool", CallID: r.callID, Name: r.name, Text: r.text})
+			msgs = append(msgs, llm.Msg{Role: "tool", CallID: r.callID, Name: r.name, Text: r.text, Kept: done[r.callID]})
 		}
 		if len(msgs) > len(ids) {
 			ids = append(ids, r.id)
 		}
 	}
-	// Tool results whose call was dropped (unanswered calls are dropped above,
-	// so this only trims the window start).
-	start := max(len(msgs)-historySize, 0)
-	for start < len(msgs) && msgs[start].Role != "user" {
-		start++
-	}
-	if start == len(msgs) {
-		// No question in the window (a very long turn): keep the last question.
-		for i := len(msgs) - 1; i >= 0; i-- {
-			if msgs[i].Role == "user" {
-				start = i
-				break
-			}
-		}
-	}
-	if start < len(msgs) {
-		from = ids[start]
-	}
-	msgs = msgs[start:]
-	// Results from earlier turns are sent as an excerpt: the model already
-	// answered with them, and a long chat would otherwise resend every log on
-	// every turn.
 	last := 0
 	for i, m := range msgs {
 		if m.Role == "user" {
 			last = i
 		}
 	}
-	for i := range msgs[:last] {
-		if msgs[i].Role == "tool" {
-			msgs[i].Text = excerpt(msgs[i].Text)
+	// From a question on: a tool result cannot come without its call.
+	start := max(last-historySize, 0)
+	for start < last && msgs[start].Role != "user" {
+		start++
+	}
+	if start < len(msgs) {
+		from = ids[start]
+	}
+	// Results from earlier turns are sent as an excerpt: the model already
+	// answered with them, and a long chat would otherwise resend every log on
+	// every turn.
+	for i := start; i < last; i++ {
+		if msgs[i].Role == "tool" && !msgs[i].Kept {
+			msgs[i].Text = agentloop.Shorten(msgs[i].Text)
 		}
 	}
-	return msgs, from
-}
-
-// excerpt shortens a wrapped tool result from an earlier turn, keeping the
-// data markers around it.
-func excerpt(text string) string {
-	const open, end = ">>>\n", "\n<<<end>>>"
-	i := strings.Index(text, open)
-	if i < 0 || !strings.HasSuffix(text, end) {
-		return text
-	}
-	head, body := text[:i+len(open)], []rune(text[i+len(open):len(text)-len(end)])
-	if len(body) <= staleToolText {
-		return text
-	}
-	return head + string(body[:staleToolText]) + fmt.Sprintf("\n… (result of an earlier question: %d characters, cut; call the tool again if you need the detail)", len(body)) + end
+	return msgs[start:], from
 }
 
 // --- texts Farranest writes (never the model) ---

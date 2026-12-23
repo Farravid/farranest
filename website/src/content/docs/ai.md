@@ -50,6 +50,8 @@ The assistant opens from its button in the top bar, or from the command palette 
 - Logs, names and release notes reach the model marked as data. After it has read any, it only acts without a card on what you are asking about: something you named, the page you have open, or a container that depends directly on it. Naming a service covers all its containers; naming a container covers only that one. An open incident covers the container it is about. A name that is on two machines needs the machine too, and an everyday word such as `web` or `server` does not count as a name. An address for a monitor or a service counts only if you wrote that same address. For anything else you get a card, which warns you. Naming something to say "do not touch it" also counts as naming it, so read what the chat says it did.
 - It makes one change at a time. If it wants to change the same thing twice while answering one message, or if going back from an update is a delicate change (a pinned image, a new version of a database, a major version), it asks you.
 - The audit log records every change under your name, marked as done through the AI chat.
+- It keeps looking for as long as it finds something new, without a fixed number of steps. When it repeats itself, it stops and answers with what it has.
+- It answers in the language of your last message.
 - Conversations are stored in your Farranest, and each person sees only their own.
 - Temperature is 0 for tool use and the agent loop, so decisions repeat.
 
@@ -70,6 +72,8 @@ Besides the assistant, four agents call the model at fixed moments. Each has edi
 | **Diagrams agent** | When the homelab's facts have changed: once a day (06:00) or as soon as they are stable. Also once a week, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
 
 The agents read with their own narrow permissions and never delete anything. A remedy task is a task of the incident's machine whose name starts with `remedy-`, with a manual trigger, enabled and applied. Its script runs as root, and if the watchdog's autopilot policy is *automatic* it runs without asking: give that name only to narrow fixes that are safe to repeat. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
+
+An agent reads for as long as it finds something new and its time allows. If its answer is not in the shape Farranest needs, Farranest tells it what is wrong and asks once more. If the model's server is down, runs out of time or still gives no usable answer, the call fails with that reason in the log and Farranest's rules decide.
 
 ### When an agent works and how much it reasons
 

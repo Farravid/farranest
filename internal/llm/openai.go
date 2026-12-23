@@ -89,6 +89,9 @@ func (o *openAI) send(ctx context.Context, r Request, onText func(string)) (Msg,
 	default:
 		body["reasoning_effort"] = r.Reasoning
 	}
+	if r.Schema != nil {
+		body["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "answer", "strict": true, "schema": r.Schema}}
+	}
 	if len(r.Tools) > 0 {
 		var tools []map[string]any
 		for _, t := range r.Tools {
@@ -102,7 +105,7 @@ func (o *openAI) send(ctx context.Context, r Request, onText func(string)) (Msg,
 	}
 	resp, err := postStream(ctx, o.c, base+"/chat/completions", h, body)
 	if err != nil {
-		return Msg{}, imageRefusal(err, r)
+		return Msg{}, refusal(err, r)
 	}
 	defer resp.Body.Close()
 	return parseOpenAI(resp.Body, onText)
@@ -148,7 +151,7 @@ func parseOpenAI(r io.Reader, onText func(string)) (Msg, error) {
 			return false, nil // a line we don't understand
 		}
 		if ev.Error != nil {
-			return true, fmt.Errorf("The AI returned an error: %s", ev.Error.Message)
+			return true, streamError(ev.Error.Message)
 		}
 		if ev.Usage != nil {
 			out.InTokens, out.OutTokens = ev.Usage.Prompt, ev.Usage.Completion

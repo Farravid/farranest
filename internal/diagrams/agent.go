@@ -69,6 +69,7 @@ func (s *Service) call(ctx context.Context, c perfiles.Call, run *Run) (perfiles
 // answer is not the contract's JSON, it asks once more with the same message
 // and the answer it gave, for that answer as the JSON alone.
 func (s *Service) ask(ctx context.Context, c perfiles.Call, run *Run) (perfiles.Reply, error) {
+	c.Once = true // asked again here, with the whole of the mode's time
 	rep, err := s.call(ctx, c, run)
 	if !errors.Is(err, errAnswer) {
 		return rep, err

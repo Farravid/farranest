@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,13 +66,16 @@ func (m *Manager) ask(ctx context.Context, phase, facts string, c perfiles.Call)
 		if json.Unmarshal([]byte(agentJSON.FindString(out)), &a) != nil {
 			return "", errors.New("the agent did not return JSON")
 		}
-		valid := map[string]bool{"ok": true, "review": true, "broken": true}
+		valid := []string{"ok", "review", "broken"}
 		if phase == "before" {
-			valid = map[string]bool{"proceed": true, "wait": true}
+			valid = []string{"proceed", "wait"}
 		}
 		a.Text = strings.TrimSpace(a.Text)
-		if !valid[a.Verdict] || a.Text == "" {
-			return "", fmt.Errorf("invalid agent answer: %q", clip(out, 200))
+		if !slices.Contains(valid, a.Verdict) {
+			return "", fmt.Errorf("invalid agent answer: the verdict is %q, and it must be one of %s", clip(a.Verdict, 60), strings.Join(valid, ", "))
+		}
+		if a.Text == "" {
+			return "", errors.New("invalid agent answer: it has no text")
 		}
 		verdict, text, checks = a.Verdict, clip(a.Text, 800), nil
 		for _, ch := range a.Checks {

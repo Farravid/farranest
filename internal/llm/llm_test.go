@@ -220,7 +220,7 @@ func TestReasoningGetsRoom(t *testing.T) {
 			return mustNew(t, Conn{Provider: provider, BaseURL: srv.URL, Model: "m"}), limits
 		}
 		ask := func(p Provider, max int, reasoning string) (string, Usage, error) {
-			return Ask(context.Background(), p, Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, MaxTokens: max, Reasoning: reasoning})
+			return answer(context.Background(), p, Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, MaxTokens: max, Reasoning: reasoning})
 		}
 		// The room goes in the first request: no answer is thrown away.
 		p, limits := serve(r.answer)
@@ -268,7 +268,7 @@ func TestReasoningRetryFails(t *testing.T) {
 		io.WriteString(w, `data: {"choices":[{"delta":{},"finish_reason":"length"}]}`+"\n\n")
 	}))
 	defer srv.Close()
-	_, _, err := Ask(context.Background(), mustNew(t, Conn{Provider: OpenAI, BaseURL: srv.URL, Model: "m"}),
+	_, _, err := answer(context.Background(), mustNew(t, Conn{Provider: OpenAI, BaseURL: srv.URL, Model: "m"}),
 		Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, MaxTokens: 50, Reasoning: ReasoningOff})
 	if !errors.Is(err, ErrOnlyReasoned) || !strings.Contains(err.Error(), "4096") {
 		t.Fatalf("both reasons: %v", err)
@@ -293,9 +293,9 @@ func TestWholeAnswersAreKept(t *testing.T) {
 
 // A server that refuses an option works without it, and is not offered it again.
 func TestRefusedOptions(t *testing.T) {
-	full := Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, MaxTokens: 50, Temperature: Zero(), Reasoning: ReasoningLow}
+	full := Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, MaxTokens: 50, Temperature: Zero(), Reasoning: ReasoningLow, Schema: map[string]any{"type": "object"}}
 	for _, provider := range []string{OpenAI, Anthropic} {
-		for refused, words := range map[string]string{"temperature": "temperature is deprecated", "effort": "bad request", "limit": "max_tokens: 4050 > 4000", "": ""} {
+		for refused, words := range map[string]string{"temperature": "temperature is deprecated", "effort": "bad request", "schema": "bad request", "limit": "max_tokens: 4050 > 4000", "": ""} {
 			var seen []string
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				var body map[string]any
@@ -304,6 +304,7 @@ func TestRefusedOptions(t *testing.T) {
 				has := map[string]bool{
 					"temperature": body["temperature"] == float64(0),
 					"effort":      body["reasoning_effort"] != nil || conf["effort"] != nil,
+					"schema":      body["response_format"] != nil || conf["format"] != nil,
 					"limit":       body["max_tokens"].(float64) > 4000,
 				}
 				seen = append(seen, fmt.Sprint(has[refused]))
@@ -315,7 +316,7 @@ func TestRefusedOptions(t *testing.T) {
 			}))
 			p := mustNew(t, Conn{Provider: provider, BaseURL: srv.URL, Model: "m"})
 			for range 2 {
-				if out, _, err := Ask(context.Background(), p, full); err != nil || out != "ok" {
+				if out, _, err := answer(context.Background(), p, full); err != nil || out != "ok" {
 					t.Errorf("%s without %s: %q %v", provider, refused, out, err)
 				}
 			}
@@ -327,7 +328,7 @@ func TestRefusedOptions(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no such model", 404) }))
 	defer srv.Close()
-	if _, _, err := Ask(context.Background(), mustNew(t, Conn{Provider: OpenAI, BaseURL: srv.URL, Model: "m"}), full); err == nil || !strings.Contains(err.Error(), "no such model") {
+	if _, _, err := answer(context.Background(), mustNew(t, Conn{Provider: OpenAI, BaseURL: srv.URL, Model: "m"}), full); err == nil || !strings.Contains(err.Error(), "no such model") {
 		t.Errorf("another failure stays as it was: %v", err)
 	}
 }
