@@ -74,7 +74,11 @@ func Env(s string) string {
 // a YAML block value: after "DB_PASSWORD: |" the secret is on the lines below.
 // It also hides URL credentials and flag arguments on any line. A line with a
 // hidden value can't be edited by the AI (updates.applyEdit).
-func Compose(s string) string {
+func Compose(s string) string { return compose(s, false) }
+
+// compose shows what plain says may be shown if keep, which is for reading:
+// what the AI edits stays as it was.
+func compose(s string, keep bool) string {
 	block := -1 // indent of the key whose block value is being hidden
 	flagItem := false
 	return maskLines(s, func(l string) string {
@@ -94,10 +98,16 @@ func Compose(s string) string {
 			}
 		}
 		m := composeVar.FindStringSubmatch(l)
-		if m == nil || !secretKey.MatchString(m[2]) || strings.TrimSpace(m[4]) == "" {
+		if m == nil || !secretKey.MatchString(m[2]) || strings.TrimSpace(m[4]) == "" || keep && (!secretName(m[2]) || plain(m[2], m[4])) {
 			flagItem = secretFlagItem.MatchString(l)
 			l = urlUserinfo.ReplaceAllString(l, "${1}"+Masked+"@")
-			return secretFlagArg.ReplaceAllString(l, "${1}${2}"+Masked)
+			return secretFlagArg.ReplaceAllStringFunc(l, func(f string) string {
+				m := secretFlagArg.FindStringSubmatch(f)
+				if keep && (plain(m[1], m[3]) || strings.HasSuffix(m[1], "-u") && userIDs.MatchString(" "+m[3]) && runsContainer(l)) {
+					return f
+				}
+				return m[1] + m[2] + Masked
+			})
 		}
 		if v := strings.TrimSpace(m[4]); v[0] == '|' || v[0] == '>' {
 			block = indent(l)

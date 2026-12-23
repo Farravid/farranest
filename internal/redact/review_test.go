@@ -228,15 +228,20 @@ func TestConfigKeepsWhatIsNoSecret(t *testing.T) {
 // the limit leaves room for -race on a busy machine.
 func TestMaskingIsLinear(t *testing.T) {
 	for _, piece := range []string{`password=`, `password="`, `"token":[`, `{`, `\"`, `"'`, `authorization `, `authorization: a `, `mysql -p`, `--token -`, `<Password>`,
-		`name: SECRET value `, `value: x name: a `, `redis-cli -a ok `, `password: ok `, `?key=`, `Environment="`, `a=b `, "- -a\n", `cookie: "a`, `password="a"b`} {
-		s := strings.Repeat(piece, 100_000/len(piece))
-		start := time.Now()
-		Text(s)
-		Config(s)
-		Unit("[Service]\nEnvironment=" + s)
-		d := time.Since(start)
-		if d > 10*time.Second {
-			t.Errorf("%q took %s", piece, d)
+		`name: SECRET value `, `value: x name: a `, `redis-cli -a ok `, `password: ok `, `?key=`, `Environment="`, `a=b `, "- -a\n", `cookie: "a`, `<![CDATA[`, `<a><![CDATA[`, `key,-p`, `PWD=/`, `?key=a&key=`, `identified by `, `--user a`, `password="a"b`} {
+		took := func(size int) time.Duration {
+			s := strings.Repeat(piece, size/len(piece))
+			start := time.Now()
+			Text(s)
+			Config(s)
+			Unit("[Service]\nEnvironment=" + s)
+			return time.Since(start)
+		}
+		// Eight times the text takes eight times as long, or 64 if every piece
+		// looks at all the rest.
+		small, large := took(16_000), took(128_000)
+		if large > 300*time.Millisecond && large > 24*small {
+			t.Errorf("%q: 16 KB took %s and 128 KB %s", piece, small, large)
 		}
 	}
 }

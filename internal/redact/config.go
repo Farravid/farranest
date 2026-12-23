@@ -11,7 +11,7 @@ var (
 		re: regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_.-]*)(` + assign + `)`),
 		name: func(s string, m []int) (ending, bool) {
 			sep := s[m[4]:m[5]]
-			if !secretKey.MatchString(s[m[2]:m[3]]) {
+			if !secretName(s[m[2]:m[3]]) {
 				return 0, false
 			}
 			if quotedAssignment(s, m) {
@@ -21,28 +21,35 @@ var (
 			bare := m[1] < len(s) && strings.IndexByte(`"'[{\`, s[m[1]]) < 0
 			return bareEnd(sep), !bare || bareEnd(sep) == atComma || strings.Contains(sep, "=") || strings.HasSuffix(sep, " ")
 		},
-		keep: func(_, _, v string) bool { return v == Masked },
+		keep: func(name, _, v string) bool { return v == Masked || plain(name, v) },
 	}
 	// The variables of a command line, by the same list.
 	shellVar = rule{
 		re: regexp.MustCompile(`([A-Z][A-Z0-9_]{2,})(=)`),
 		name: func(s string, m []int) (ending, bool) {
 			if quotedAssignment(s, m) {
-				return atLine, secretKey.MatchString(s[m[2]:m[3]])
+				return atLine, secretName(s[m[2]:m[3]])
 			}
-			return atSpace, secretKey.MatchString(s[m[2]:m[3]])
+			return atSpace, secretName(s[m[2]:m[3]])
 		},
-		keep: func(name, _, v string) bool { return v == Masked || name == "PWD" && v[0] == '/' },
+		keep: func(name, _, v string) bool { return v == Masked || plain(name, v) || name == "PWD" && v[0] == '/' },
 	}
 	// requirepass x, auth-token x: name and value apart by spaces (redis, nginx, openvpn).
 	directive = regexp.MustCompile(`(?i)^(\s*` + narrowKey + `|\s*masterauth)(\s+)([^\s=:].*)$`)
 	nginxPass = regexp.MustCompile(`(?:proxy|fastcgi|uwsgi|scgi|grpc|memcached)_pass$`) // where to, not a password
-	comment   = regexp.MustCompile(`^(\s*(?:#|//|;)+\s?)(.*)$`)
+	// tls { dns cloudflare TOKEN }
+	caddyDNS = regexp.MustCompile(`^(\s*(?:acme_)?dns\s+[a-z][a-z0-9_]*\s+)([^\s{].*|\{.+)$`)
+	caddyEnv = regexp.MustCompile(`^\{(?:env\.|\$)[A-Za-z0-9_]+\}$`)
+	comment  = regexp.MustCompile(`^(\s*(?:#|//|;)+\s?)(.*)$`)
 
 	// A line that starts with a name: «name: value», «- name = value».
-	keyLine = regexp.MustCompile(`^(\s*(?:-\s+)*)["']?([A-Za-z0-9_][A-Za-z0-9_./-]*)["']?\s*[:=]\s*(.*)$`)
-	noValue = regexp.MustCompile(`^(?:[&!]\S+\s*)*(?:#.*)?$`)
-	item    = regexp.MustCompile(`^(\s*(?:-\s+)?)(["']?)(.*?)(["']?\s*,?\s*)$`)
+	keyLine     = regexp.MustCompile(`^(\s*(?:-\s+)*)["']?([A-Za-z0-9_][A-Za-z0-9_./-]*)["']?\s*[:=]\s*(.*)$`)
+	composeFile = regexp.MustCompile(`(?m)^services:\s*$`)
+	// What the «secrets:» of a compose file say: their names and where they are.
+	secretRef  = regexp.MustCompile(`^\s*(?:-\s+)?(?:[A-Za-z0-9_.-]+:|(?:source|target|file|environment|name|external|uid|gid|mode):\s+["']?[A-Za-z0-9_./~-]+["']?)\s*$`)
+	secretItem = regexp.MustCompile(`^\s*-\s+["']?[A-Za-z0-9_.-]+["']?\s*$`)
+	noValue    = regexp.MustCompile(`^(?:[&!]\S+\s*)*(?:#.*)?$`)
+	item       = regexp.MustCompile(`^(\s*(?:-\s+)?)(["']?)(.*?)(["']?\s*,?\s*)$`)
 
 	// {name: DB_PASSWORD, value: x}, on one line or on several.
 	pairName  = regexp.MustCompile(`(?i)(?:^|[\s{,\["'-])(?:name|key|id|variable)["']?\s*[:=]\s*["']?([A-Za-z_][A-Za-z0-9_.-]*)`)
@@ -60,7 +67,7 @@ func indent(l string) int { return len(l) - len(strings.TrimLeft(l, " \t")) }
 // (compose included), JSON, TOML, INI, XML or «name value» lines. It goes line
 // by line, without a parser of each format, and would rather hide too much.
 func Config(s string) string {
-	c := config{col: -1, service: -1}
+	c := config{col: -1, service: -1, secrets: -1, compose: composeFile.MatchString(s)}
 	c.lines = strings.Split(xmlValues(s), "\n")
 	for i, l := range c.lines {
 		t := strings.TrimSuffix(l, "\r")
@@ -78,6 +85,8 @@ type config struct {
 	list      bool      // its list may start in the same column
 	commented bool      // the name was in a comment
 	top       string    // the name in the first column
+	compose   bool      // it has «services:»
+	secrets   int       // column of its «secrets:», which only names them, or -1
 	service   int       // column of the names of a compose file's services
 
 	prog string // client whose arguments are the lines below
@@ -119,6 +128,15 @@ func (c *config) line(i int, l string) string {
 		c.cont = goesOn
 		return hidden
 	}
+	if c.secrets >= 0 && mark == "" {
+		if n > c.secrets || c.secrets > 0 && n == c.secrets && plain[n] == '-' {
+			if !secretRef.MatchString(plain) && !(c.secrets > 0 && secretItem.MatchString(plain)) {
+				return hidden
+			}
+			return l
+		}
+		c.secrets = -1
+	}
 	if c.col >= 0 {
 		if n > c.col || c.list && n == c.col && strings.HasPrefix(plain[n:], "-") {
 			return hidden
@@ -132,8 +150,8 @@ func (c *config) line(i int, l string) string {
 	if strings.HasPrefix(plain[n:], "-") || plain[n] == '}' || k != nil && len(k[1]) < c.namedCol {
 		c.named = false
 	}
-	secretName := c.pairNames(plain, k)
-	if secretName && c.lastValue == i-1 && i > 0 && c.masked != "" {
+	found := c.pairNames(plain, k)
+	if found && c.lastValue == i-1 && i > 0 && c.masked != "" {
 		c.lines[i-1] = c.masked
 	}
 	if k != nil {
@@ -152,9 +170,13 @@ func (c *config) line(i int, l string) string {
 		} else if c.top == "services" && c.service < 0 {
 			c.service = n
 		}
+		if c.compose && name == "secrets" && noValue.MatchString(k[3]) && (n == 0 || c.top == "services" && n > c.service) {
+			c.secrets = n
+			return l
+		}
 		// A service of a compose file called «auth» is no secret.
 		service := c.top == "services" && n == c.service && noValue.MatchString(k[3])
-		if (secretKey.MatchString(name) || value && c.named) && !service {
+		if (secretName(name) || value && c.named) && !service {
 			c.open(col, noValue.MatchString(k[3]), mark != "", goesOn)
 		}
 	}
@@ -162,7 +184,7 @@ func (c *config) line(i int, l string) string {
 		return out
 	}
 	_, c.rest = wide.hideFrom(plain, 0)
-	return mark + configLine(Compose(c.pairs(body)))
+	return mark + configLine(compose(c.pairs(body), true))
 }
 
 func (c *config) open(col int, list, commented, goesOn bool) {
@@ -241,14 +263,17 @@ func (c *config) pairs(l string) string {
 
 func configLine(l string) string {
 	l = wide.hide(l)
-	if m := directive.FindStringSubmatch(l); m != nil && !nginxPass.MatchString(m[1]) {
+	if m := caddyDNS.FindStringSubmatch(l); m != nil && !caddyEnv.MatchString(m[2]) {
+		return m[1] + Masked
+	}
+	if m := directive.FindStringSubmatch(l); m != nil && !nginxPass.MatchString(m[1]) && secretName(m[1]) && !plain(m[1], m[3]) {
 		return m[1] + m[2] + Masked
 	}
 	return Text(l)
 }
 
 var (
-	xmlTag  = regexp.MustCompile(`(?s)<!\[CDATA\[.*?\]\]>|<(/?)([A-Za-z_][\w:.-]*)((?:"[^"]*"|'[^']*'|[^<>"'])*)>`)
+	xmlTag  = regexp.MustCompile(`(?s)<!\[CDATA\[|<(/?)([A-Za-z_][\w:.-]*)((?:"[^"]*"|'[^']*'|[^<>"'])*)>`)
 	xmlName = regexp.MustCompile(`(?i)(?:^|\s)(?:key|name|id)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 	xmlAttr = regexp.MustCompile(`(?i)((?:^|\s)value\s*=\s*)("[^"]*"|'[^']*')`)
 )
@@ -262,7 +287,24 @@ func xmlValues(s string) string {
 	unclosed := map[string]bool{} // names with no closing tag after them
 	var b strings.Builder
 	done, until := 0, "" // until is the element being hidden
-	for _, m := range xmlTag.FindAllStringSubmatchIndex(s, -1) {
+	cdata := strings.LastIndex(s, "]]>")
+	for pos := 0; ; pos = done {
+		m := xmlTag.FindStringSubmatchIndex(s[pos:])
+		if m == nil {
+			break
+		}
+		for i := range m {
+			if m[i] >= 0 {
+				m[i] += pos
+			}
+		}
+		if m[4] < 0 {
+			if cdata < m[1] { // it never ends: no such thing
+				m[1] = m[0] + 1
+			} else {
+				m[1] += strings.Index(s[m[1]:], "]]>") + 3
+			}
+		}
 		text := s[done:m[0]]
 		if until != "" {
 			text = hideText(text)
@@ -285,7 +327,7 @@ func xmlValues(s string) string {
 			b.WriteString(tag)
 			continue
 		}
-		secret := secretKey.MatchString(name)
+		secret := secretName(name)
 		if a := xmlName.FindStringSubmatch(attrs); a != nil && secretKey.MatchString(a[1]+a[2]) {
 			secret = true
 		}
@@ -388,7 +430,7 @@ func unitVars(s string) string {
 		}
 		word := s[start:i]
 		open := word[:len(word)-len(strings.TrimLeft(word, `"'`))]
-		if name, v, ok := strings.Cut(word[len(open):], "="); ok && strings.Trim(v, `"'`) != "" && secretKey.MatchString(name) {
+		if name, v, ok := strings.Cut(word[len(open):], "="); ok && strings.Trim(v, `"'`) != "" && secretName(name) && !plain(name, v) {
 			word = open + name + "=" + Masked + open
 		}
 		b.WriteString(word)

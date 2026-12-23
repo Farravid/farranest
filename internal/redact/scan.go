@@ -112,6 +112,7 @@ type ending int
 const (
 	atSpace ending = iota
 	atComma        // or at a bracket: a number in JSON
+	atQuery        // or at the next parameter of an address
 	atLine         // at the end of the line, or of the text in quotes it is in
 )
 
@@ -186,6 +187,10 @@ func (q *quotes) bare(s string, i int, end ending) int {
 			return i
 		case ' ', '\t', '\r':
 			if end != atLine {
+				return i
+			}
+		case '&', '#':
+			if end == atQuery {
 				return i
 			}
 		case ',', ']', '}':

@@ -25,7 +25,7 @@ var (
 	pemBegin  = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY`)
 	pemEnd    = regexp.MustCompile(`-----END [A-Z0-9 ]*PRIVATE KEY`)
 	// Shapes of well-known tokens, JWTs and password hashes.
-	knownToken = regexp.MustCompile(`(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{16,}|tskey-[A-Za-z0-9-]{10,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)|\$(?:2[aby]|5|6|y|argon2[a-z]*)\$[A-Za-z0-9./$=,+-]{20,})`)
+	knownToken = regexp.MustCompile(`(?:\b(?:tk_[A-Za-z0-9]{20,}|[rs]k_(?:live|test)_[A-Za-z0-9]{10,}|AIza[A-Za-z0-9_-]{30,}|npm_[A-Za-z0-9]{30,}|hvs\.[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{16,}|tskey-[A-Za-z0-9-]{10,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)|\$(?:2[aby]|5|6|y|argon2[a-z]*)\$[A-Za-z0-9./$=,+-]{20,})`)
 	bearer     = regexp.MustCompile(`(?i)\b(bearer\s+)([A-Za-z0-9+/_.=~-]{8,})`)
 	colours    = regexp.MustCompile(`\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\\(?:u001[bB]|x1[bB]|033|e)\[[0-9;]*m`)
 	botToken   = regexp.MustCompile(`(/bot[0-9]+:|\b[0-9]{8,10}:AA)[A-Za-z0-9_-]+`)
@@ -33,28 +33,69 @@ var (
 	// What follows «token:» in a log when it says what happened to it.
 	state = regexp.MustCompile(`(?i)^["']?(?:|null|nil|none|empty|unset|true|false|yes|no|not|is|was|the|a|an|for|in|expired|expires|invalid|missing|required|incorrect|wrong|failed|failure|error|rejected|denied|unknown|unauthorized|mismatch|ok|valid|accepted|changed|\[?redacted\]?|\*+|‹hidden›)["']?$`)
 	count = regexp.MustCompile(`^[0-9]{1,7}$`)
-	ports = regexp.MustCompile(`^[0-9.:]*[0-9]:[0-9]+$`)
+	// … and when what follows is an error, or what a parser did not expect.
+	tokenError = regexp.MustCompile(`(?i)^(?:[45][0-9]{2}|context|dial|connection|connect|unexpected|timeout|EOF|cannot|could|can't|request|response|status|server|lookup|net/http|(?:Get|Post) "https?)[ :,"]`)
+	unexpected = regexp.MustCompile(`(?i)unexpected $`)
+	noToken    = regexp.MustCompile(`^["'\\]*(?:<|[^A-Za-z0-9\s"'\\]{1,3}["'\s\\]|[^A-Za-z0-9\s"'\\]{1,3}$)`)
+	testCount  = regexp.MustCompile(`(?i)^[0-9]{1,6}(?:[ ,;]+[a-z]+[=:] ?[0-9]{1,6})*[ ,;]+fail(?:ed|ures?)?[=:] ?[0-9]`)
+	ports      = regexp.MustCompile(`^[0-9.:]*[0-9]:[0-9]+$`)
 )
 
 var (
 	named = rule{
 		re: regexp.MustCompile(`(?i)(` + narrowKey + `)(` + assign + `)`),
 		name: func(s string, m []int) (ending, bool) {
-			return bareEnd(s[m[4]:m[5]]), true
+			name, sep, rest := s[m[2]:m[3]], s[m[4]:m[5]], s[m[1]:min(m[1]+80, len(s))]
+			low := strings.ToLower(name)
+			switch {
+			case innocent.MatchString(name) && !narrowName.MatchString(innocent.ReplaceAllString(name, "")),
+				(name == "PWD" || name == "OLDPWD") && strings.HasPrefix(rest, "/"),
+				low == "pass" && testCount.MatchString(rest),
+				sep == ": " && strings.HasSuffix(low, "token") && tokenError.MatchString(rest),
+				low == "token" && unexpected.MatchString(s[max(0, m[2]-11):m[2]]) && noToken.MatchString(rest):
+				return 0, false
+			case sep == "=" && m[2] > 0 && (s[m[2]-1] == '?' || s[m[2]-1] == '&'):
+				return atQuery, true
+			}
+			return bareEnd(sep), true
 		},
 		keep: func(name, _, v string) bool {
-			return state.MatchString(v) || strings.HasSuffix(strings.ToLower(name), "tokens") && count.MatchString(v) ||
-				(name == "PWD" || name == "OLDPWD") && v[0] == '/'
+			return plain(name, v) || state.MatchString(v) || strings.HasSuffix(strings.ToLower(name), "tokens") && count.MatchString(v)
 		},
 	}
 	longFlag = rule{
 		re: regexp.MustCompile(`(?i)((?:^|[\s"'\[,])--?[A-Za-z0-9_-]*(?:pass|pwd|token|secret|key|auth|credential)[A-Za-z0-9_-]*)(=|` + nextArg + `)`),
-		keep: func(_, sep, v string) bool {
-			return state.MatchString(v) || sep != "=" && v[0] == '-' // the flag took no value
+		name: func(s string, m []int) (ending, bool) {
+			return atSpace, s[m[4]:m[5]] == "=" || m[1] == len(s) || s[m[1]] != '-' // the flag took no value
+		},
+		keep: func(name, _, v string) bool { return state.MatchString(v) || plain(name, v) },
+	}
+	// curl -u user:pw, curl --user user:pw, smbclient -U user%pw. Not the ids
+	// of docker run -u 1000:1000.
+	userFlag = rule{
+		re: regexp.MustCompile(`((?:^|[\s"'\[,])(?:-[uU]|--(?:proxy-)?user)["']?[ \t=]*,?[ \t]*["']?[^\s"':%]+)([:%])`),
+		name: func(s string, m []int) (ending, bool) {
+			ids := userIDs.MatchString(s[m[2]:min(m[1]+16, len(s))]) && runsContainer(s[max(0, m[0]-400):m[0]])
+			// systemctl --user status x.service: failed
+			return atSpace, !ids && m[1] < len(s) && s[m[1]] != ' '
 		},
 	}
-	// curl -u user:x, smbclient -U user%x.
-	userFlag = rule{re: regexp.MustCompile(`((?:^|[\s"'\[,])-[uU]["']?[ \t]*,?[ \t]*["']?[^\s"':%]+)([:%])`)}
+	userIDs = regexp.MustCompile(`[\s"'=][0-9]+:[0-9]+(?:$|[\s"',\]])`)
+
+	// Without a name next to it: what a program says of the password it made
+	// for the first start, SQL, Go's MySQL addresses and Caddy's DNS providers.
+	firstPassword = rule{
+		re:   regexp.MustCompile(`(?i)((?:temporary|initial|generated|default|random|admin|root)[a-z ]{0,30}password (?:is|was|has been|generated|provided|set|for)\b[^\n:=]{0,60})(:[ \t]+)`),
+		keep: func(_, _, v string) bool { return state.MatchString(v) },
+	}
+	sqlPassword = rule{
+		re: regexp.MustCompile(`(?i)(identified(?:\s+with\s+\S+)?\s+(?:by|as)(?:\s+password)?|\bpassword)([ \t]+)`),
+		name: func(s string, m []int) (ending, bool) {
+			q := strings.TrimLeft(s[m[1]:min(m[1]+8, len(s))], `\`)
+			return atSpace, q != "" && (q[0] == '\'' || q[0] == '"')
+		},
+	}
+	goMySQL = regexp.MustCompile(`([A-Za-z0-9_.-]+:)\S+@((?:tcp[46]?|unix)\()`)
 
 	// Authorization and Cookie take the rest of the line, or of the text in
 	// quotes they are in; also as nginx, Apache or Caddy set them.
@@ -66,12 +107,15 @@ var (
 					return atComma, true
 				}
 				word, _, _ := strings.Cut(s[m[1]:min(m[1]+40, len(s))], " ")
-				return atLine, !state.MatchString(strings.TrimRight(word, ",;."))
+				// A rule before this one may have hidden only «Bearer».
+				word = strings.TrimRight(word, ",;.")
+				return atLine, strings.HasPrefix(word, Masked) || !state.MatchString(word)
 			},
 		},
 		{
 			re:   regexp.MustCompile(`(?i)((?:_header|header_up|header_down|requestheader[ \t]+[a-z]+)[ \t]+["']?[a-z0-9_-]*(?:authorization|cookie|token|secret|key|auth|password)[a-z0-9_-]*["']?)([ \t]+)`),
 			name: func(string, []int) (ending, bool) { return atLine, true },
+			keep: func(name, _, v string) bool { return plain(name, v) },
 		},
 		{
 			re:   regexp.MustCompile(`(?i)(authorization)(["', \t]+)((?:basic|bearer|digest|token|apikey)[ \t])`),
@@ -87,6 +131,17 @@ func bareEnd(sep string) ending {
 		return atComma
 	}
 	return atSpace
+}
+
+var narrowName = regexp.MustCompile(`(?i)` + narrowKey)
+
+var container = regexp.MustCompile(`\b(?:docker|podman|nerdctl)\b`)
+
+// runsContainer says that what follows are docker's own flags, where -u takes
+// ids, and not those of a client run through it.
+func runsContainer(before string) bool {
+	m := container.FindAllStringIndex(before, -1)
+	return m != nil && !strings.Contains(before[m[len(m)-1][1]:], "curl") && !strings.Contains(before[m[len(m)-1][1]:], "smb")
 }
 
 // client is a program that takes its password in a short flag.
@@ -122,7 +177,7 @@ func init() {
 		}
 		f.rule = rule{
 			re:   regexp.MustCompile(`((?:^|[\s"'\[,])` + f.flag + `)` + sep),
-			keep: func(_, _, v string) bool { return v == Masked || ports.MatchString(v) }, // docker run --name mongo -p 80:80
+			keep: func(_, _, v string) bool { return v == Masked || ports.MatchString(v) || v == "27017" }, // docker run --name mongo -p 80:80
 		}
 	}
 }
@@ -203,11 +258,20 @@ func Text(s string) string {
 	if has("bearer") {
 		s = bearer.ReplaceAllString(s, "${1}"+Masked)
 	}
-	if has("gh", "glpat-", "sk-", "tskey-", "xox", "akia", "eyj", "$") {
+	if has("tk_", "k_live_", "k_test_", "aiza", "npm_", "hvs.", "gh", "glpat-", "sk-", "tskey-", "xox", "akia", "eyj", "$") {
 		s = knownToken.ReplaceAllString(s, Masked)
 	}
 	if names {
 		s = longFlag.hide(named.hide(s))
+		if has("password") {
+			s = sqlPassword.hide(firstPassword.hide(s))
+		}
+	}
+	if has("identified") {
+		s = sqlPassword.hide(s)
+	}
+	if has("@tcp", "@unix(") {
+		s = goMySQL.ReplaceAllString(s, "${1}"+Masked+"@${2}")
 	}
 	if has("-p", "-hp", "-a", "-w") {
 		s, _ = hideClientFlags(s, "")
@@ -273,6 +337,10 @@ func Command(argv []string) string {
 	for i, a := range argv {
 		if hide {
 			hide = false
+			if len(out) > 0 && out[len(out)-1] == "-u" && userIDs.MatchString(" "+a) && runsContainer(strings.Join(out, " ")) {
+				out = append(out, a)
+				continue
+			}
 			if !strings.HasPrefix(a, "-") || len(a) == 1 || strings.ContainsAny(a, " \t") {
 				out = append(out, Masked)
 				continue
@@ -282,7 +350,7 @@ func Command(argv []string) string {
 		switch m := assignArgv.FindStringSubmatch(a); {
 		case i > 0 && (next || secretFlagArgv.MatchString(a)):
 			hide = true
-		case m != nil && secretKey.MatchString(m[2]):
+		case m != nil && secretName(m[2]) && !plain(m[2], m[3]):
 			a = m[1] + m[2] + "=" + Masked
 		case masked != "":
 			a = masked
