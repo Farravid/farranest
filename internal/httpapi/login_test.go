@@ -142,7 +142,7 @@ func TestLoginLabelOfAnAppWithSeveralContainers(t *testing.T) {
 		{Name: "movies", ComposeProject: &p, ServiceID: &one, Labels: label("Authelia")},
 		{Name: "music", ComposeProject: &p, ServiceID: &two},
 		{Name: "helper", ComposeProject: &p, Labels: label("Authentik")},
-	})
+	}, func(fleet.ContainerView) bool { return false })
 	if !reflect.DeepEqual(got, map[int64]string{1: "Authelia"}) {
 		t.Fatalf("each app its own: %v", got)
 	}
@@ -221,5 +221,159 @@ func TestLoginLabelOfFarranestItself(t *testing.T) {
 	pass()
 	if svcs := services(c, ""); len(svcs) != 1 || loginText(svcs[0]) != "Authelia app" {
 		t.Fatalf("%v", svcs)
+	}
+}
+
+// A container with no card may be another app of the project: its label says
+// nothing about the only card there.
+func TestLoginLabelOfAnotherAppOfTheProject(t *testing.T) {
+	const behindAuthelia = "notes.home.arpa {\n\tforward_auth authelia:9091 {\n\t\turi /api/authz/forward-auth\n\t}\n\treverse_proxy http://127.0.0.1:8090\n}\n"
+	labels := func(kv ...string) map[string]string {
+		m := map[string]string{}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return m
+	}
+	hub := func(login string) lateContainer {
+		return lateContainer{id: "f", project: "notes", name: "farranest", port: 8080, labels: labels("farranest.self", "true", "farranest.url", "https://farranest.example.com", "farranest.login", login)}
+	}
+	for name, x := range map[string]struct {
+		other lateContainer
+		caddy string
+		want  string // of notes
+		scan  func(c *client, pass func())
+	}{
+		"farranest":                 {other: hub("Authelia")},
+		"farranest without sign-in": {other: hub("none"), caddy: behindAuthelia, want: "Authelia proxy"},
+		"hidden":                    {other: lateContainer{id: "w", project: "notes", name: "wiki", labels: labels("farranest.enable", "false", "farranest.login", "Authelia")}},
+		"not scanned yet":           {other: lateContainer{id: "w", project: "notes", name: "wiki", port: 8091, labels: labels("farranest.login", "Authelia")}, scan: func(*client, func()) {}},
+		"not accepted yet": {other: lateContainer{id: "w", project: "notes", name: "wiki", port: 8091, labels: labels("farranest.login", "Authelia")},
+			scan: func(c *client, _ func()) { c.srv.Discovery.Scan(context.Background()) }},
+		"a route not accepted yet": {other: lateContainer{id: "w", project: "notes", name: "wiki", labels: labels("farranest.login", "Authelia")},
+			scan: func(c *client, _ func()) {
+				c.srv.Store.DB.Exec(`INSERT INTO discovered(name,source,source_ref,container,first_seen,last_seen) VALUES('Wiki','caddy','wiki.home.arpa','wiki',1,1)`)
+			}},
+		"a helper": {other: lateContainer{id: "w", project: "notes", name: "notes-auth", labels: labels("farranest.login", "Authelia")}, want: "Authelia app"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, run, pass := lateServer(t)
+			if x.caddy != "" {
+				setCaddyfile(t, c, x.caddy)
+			}
+			run(notes("a"))
+			pass()
+			pass()
+			run(notes("a"), x.other)
+			if x.scan != nil {
+				x.scan(c, pass)
+			} else {
+				pass()
+			}
+			svc, _ := serviceMonitors(c, "Notes")
+			if got := loginText(svc); got != x.want {
+				t.Fatalf("notes: %q, want %q", got, x.want)
+			}
+			if usage, _ := json.Marshal(svc["usage"]); !strings.Contains(string(usage), x.other.name) {
+				t.Fatalf("CPU and memory go on counting it: %s", usage)
+			}
+			if x.other.name == "farranest" {
+				want := "Authelia app"
+				if x.other.labels["farranest.login"] == "none" {
+					want = ""
+				}
+				if svc, _ := serviceMonitors(c, "Farranest"); loginText(svc) != want {
+					t.Fatalf("Farranest: %v", svc)
+				}
+			}
+		})
+	}
+}
+
+func undoLast(c *client, action string) int {
+	var entry int64
+	c.srv.Store.DB.QueryRow(`SELECT max(id) FROM audit WHERE action=?`, action).Scan(&entry)
+	res, _ := c.do("POST", fmt.Sprintf("/api/v1/audit/%d/undo", entry), nil, true)
+	return res.StatusCode
+}
+
+// Undoing a change of the sign-in leaves what was edited after it, and does
+// not reach a later card with the same id.
+func TestUndoLoginOnly(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	add := func(name string) string {
+		_, svc := c.do("POST", "/api/v1/services", map[string]any{"name": name, "url": "https://" + name + ".example.com"}, true)
+		return serviceID(svc)
+	}
+	id := add("notes")
+	c.do("PATCH", "/api/v1/services/"+id, map[string]any{"loginSet": "Authelia"}, true)
+	c.do("PATCH", "/api/v1/services/"+id, map[string]any{"name": "Mine"}, true)
+	if code := undoLast(c, "service.login"); code != 204 {
+		t.Fatal(code)
+	}
+	if svc := services(c, "")[0]; svc["name"] != "Mine" || svc["loginSet"] != "" {
+		t.Fatalf("only the sign-in goes back: %v", svc)
+	}
+
+	c.do("PATCH", "/api/v1/services/"+id, map[string]any{"loginSet": "none"}, true)
+	c.do("PATCH", "/api/v1/services/"+id, map[string]any{"loginSet": "Authelia"}, true)
+	c.do("DELETE", "/api/v1/services/"+id, nil, true)
+	if again := add("wiki"); again != id {
+		t.Fatalf("the id is used again: %s, was %s", again, id)
+	}
+	if code := undoLast(c, "service.login"); code != 400 {
+		t.Fatalf("another card: %d", code)
+	}
+	if svc := services(c, "")[0]; svc["name"] != "wiki" || svc["loginSet"] != "" {
+		t.Fatalf("the new card: %v", svc)
+	}
+}
+
+// SQLite gives the id of the last card, once deleted, to the next one.
+func TestNewCardDoesNotInheritADeletedOne(t *testing.T) {
+	c, run, pass := lateServer(t)
+	x := notes("a")
+	x.labels = map[string]string{"farranest.login": "Authelia"}
+	run(x)
+	pass()
+	id := serviceID(services(c, "")[0])
+	c.do("DELETE", "/api/v1/services/"+id, nil, true)
+	if code := undoLast(c, "service.delete"); code != 204 {
+		t.Fatal(code)
+	}
+	if svc := services(c, "")[0]; loginText(svc) != "Authelia app" || svc["usage"] == nil {
+		t.Fatalf("undoing the deletion brings its container back: %v", svc)
+	}
+	c.do("DELETE", "/api/v1/services/"+id, nil, true)
+	_, svc := c.do("POST", "/api/v1/services", map[string]any{"name": "Blog", "url": "https://blog.example.com"}, true)
+	if serviceID(svc) != id {
+		t.Fatalf("the id is used again: %v, was %s", svc["id"], id)
+	}
+	if svc := services(c, "")[0]; svc["login"] != nil || svc["usage"] != nil {
+		t.Fatalf("a new card has nothing of the deleted one: %v", svc)
+	}
+	if _, mons := serviceMonitors(c, "Blog"); len(mons) != 0 {
+		t.Fatalf("nor its monitors: %v", mons)
+	}
+}
+
+// A monitor made in the same call is more than the padlock.
+func TestLoginWithAMonitorIsAnUpdate(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	_, svc := c.do("POST", "/api/v1/services", map[string]any{"name": "notes", "url": "https://notes.example.com"}, true)
+	last := func() (a string) {
+		c.srv.Store.DB.QueryRow(`SELECT action FROM audit WHERE target=? ORDER BY id DESC LIMIT 1`, "service:"+serviceID(svc)).Scan(&a)
+		return a
+	}
+	for i, want := range []string{"service.update", "service.login"} { // the second time it has its monitor
+		c.do("PATCH", "/api/v1/services/"+serviceID(svc), map[string]any{"loginSet": []string{"Authelia", "none"}[i], "createMonitor": true}, true)
+		if got := last(); got != want {
+			t.Fatalf("change %d: %s, want %s", i+1, got, want)
+		}
+	}
+	if services(c, "")[0]["monitorId"] == nil {
+		t.Fatal("the monitor was made")
 	}
 }

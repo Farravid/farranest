@@ -241,7 +241,7 @@ Farranest reads the proxy's configuration, not the rules of the sign-in service.
 
 There are two ways, and neither changes what opens or how the service is monitored:
 
-- **On the container**, the `farranest.login` label: the name of the sign-in service, such as `"Authelia"`, or `"none"` for no padlock. Any container of the app can have it. Farranest reads it again every 30 seconds, so adding, changing or removing it is enough, also when the service is already on Overview.
+- **On the container**, the `farranest.login` label: the name of the sign-in service, such as `"Authelia"`, or `"none"` for no padlock. Put it on the container the card is about, or on a helper of the same compose project that publishes no port and has no address of its own. Farranest reads it again every 30 seconds, so adding, changing or removing it is enough, also when the service is already on Overview.
 - **On the card**, *Edit* → *Sign-in*: *With a sign-in service* and its name, *None*, or *Automatic* to go by the label and the proxy.
 
 The card wins over the label, and the label over the proxy. There is one exception: when the proxy already asks for a sign-in, a label with a name changes nothing, because the proxy asks first.

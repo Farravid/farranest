@@ -608,11 +608,14 @@ Rules worth knowing:
   own rules (an Authelia `bypass`), nor what an app asks for itself (OIDC).
   Those are said by hand, and `loginOf` puts them in order: the card
   (`services.login`, `loginSet` in the API), the `farranest.login` label of any
-  container of the card (`cardOf`, its own first), the proxy. `none` in the
+  container of the card (`cardOf`, its own first; a container without a card
+  that is an app of its own, `ownApp`, says nothing about its neighbour's), the
+  proxy. `none` in the
   first two means no mark. A label that names a service gives way to a proxy
   that asks; `by` says who asks, `proxy` or `app`. It is only information: it
   never touches `Protected` or a check, and a change of `loginSet` alone is
-  audited as `service.login`, which `serviceEditedByPerson` does not count.
+  audited as `service.login`, which `serviceEditedByPerson` does not count and
+  whose undo puts back only `loginSet`.
 - **Failed reads.** A proxy that does not answer keeps its last routes, also
   when Docker was down and the label adapters could not look for labels. They
   stay until the proxy is switched off, because the pilot archives the card of

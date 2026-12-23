@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strings"
 	"unicode"
@@ -63,9 +64,37 @@ func loginOf(person, label string, proxy *discovery.Login) *discovery.Login {
 	}
 }
 
-// labelLogins is the farranest.login of each card, from any of its containers.
-// The card's own container counts before the others of its app.
-func labelLogins(cs []fleet.ContainerView) map[int64]string {
+// ownApp tells the containers that are an app of their own, although cardOf
+// counts them for the only card of their compose project: Farranest, the ones
+// farranest.enable hides, and the ones that have, had or will have a card, by
+// the rule of discovery.Docker or by a route.
+func (s *Server) ownApp(ctx context.Context) func(fleet.ContainerView) bool {
+	routed := map[string]bool{}
+	if rows, err := s.Store.DB.QueryContext(ctx, `SELECT container FROM discovered WHERE source<>'docker' AND container<>''`); err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var name string
+			if rows.Scan(&name) == nil {
+				routed[name] = true
+			}
+		}
+	}
+	hub := ""
+	if s.Discovery != nil {
+		hub = s.Discovery.HubContainer().Name
+	}
+	return func(c fleet.ContainerView) bool {
+		l := c.Labels
+		return c.MachineID == s.Fleet.LocalID() && (c.Name == hub || routed[c.Name]) ||
+			l["farranest.self"] == "true" || strings.EqualFold(l["farranest.enable"], "false") ||
+			l["farranest.url"] != "" || l["farranest.name"] != "" ||
+			slices.ContainsFunc(c.Ports, func(p string) bool { return strings.HasSuffix(p, "/tcp") })
+	}
+}
+
+// labelLogins is the farranest.login of each card, from its own container or,
+// after it, from the helpers of its app (cardOf, without ownApp).
+func labelLogins(cs []fleet.ContainerView, ownApp func(fleet.ContainerView) bool) map[int64]string {
 	cs = slices.Clone(cs)
 	slices.SortStableFunc(cs, func(a, b fleet.ContainerView) int {
 		if (a.ServiceID != nil) != (b.ServiceID != nil) {
@@ -79,7 +108,7 @@ func labelLogins(cs []fleet.ContainerView) map[int64]string {
 	card := cardOf(cs)
 	out := map[int64]string{}
 	for _, c := range cs {
-		if name := labelLogin(c); name != "" {
+		if name := labelLogin(c); name != "" && (c.ServiceID != nil || !ownApp(c)) {
 			if id := card(c); id != 0 && out[id] == "" {
 				out[id] = name
 			}

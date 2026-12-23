@@ -586,7 +586,8 @@ on('PATCH', '/services/{id}', (m, b) => {
   const before = { ...s }
   Object.assign(s, b)
   if (b.loginSet !== undefined) s.login = b.loginSet === 'none' || !b.loginSet ? null : { provider: b.loginSet, by: 'app' }
-  record(Object.keys(b).join() === 'loginSet' ? 'service.login' : 'service.update', s.name, 'Edited the service', () => Object.assign(s, before))
+  if (Object.keys(b).join() === 'loginSet') record('service.login', s.name, 'Edited the service', () => Object.assign(s, { login: before.login, loginSet: before.loginSet }))
+  else record('service.update', s.name, 'Edited the service', () => Object.assign(s, before))
   return s
 })
 on('DELETE', '/services/{id}', (m) => {

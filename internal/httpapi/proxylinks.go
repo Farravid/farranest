@@ -499,14 +499,28 @@ func (s *Server) cardGone(ctx context.Context, id int64) bool {
 // untie frees the monitors left by a card that was deleted. SQLite gives its id
 // to the next card, which would take them for its own.
 func (s *Server) untie(ctx context.Context, service int64) {
-	for _, v := range s.Engine.Views() {
-		if v.ServiceID == nil || *v.ServiceID != service || v.ConfigKey != "" {
+	// Not Engine.Views: this runs for every card created.
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT id FROM monitors WHERE json_valid(config) AND json_extract(config,'$.serviceId')=?`, service)
+	if err != nil {
+		s.Log.Warn("looking for the monitors of a deleted card", "err", err)
+		return
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		cfg, _, ok := s.Engine.Snapshot(id)
+		if !ok || s.Engine.Managed(id) {
 			continue
 		}
-		cfg := v.Config
 		cfg.ServiceID = nil
 		if _, err := s.Engine.Update(ctx, cfg); err != nil {
-			s.Log.Warn("freeing the monitor of a deleted card", "name", v.Name, "err", err)
+			s.Log.Warn("freeing the monitor of a deleted card", "name", cfg.Name, "err", err)
 		}
 	}
 }

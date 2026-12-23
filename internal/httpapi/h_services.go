@@ -120,7 +120,12 @@ func (s *Server) saveService(ctx context.Context, row *serviceRow) (int64, error
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err == nil {
+		// Here and not when a card is deleted, so undoing that finds its monitors.
+		s.untie(ctx, id)
+	}
+	return id, err
 }
 
 // serviceViews lists Inicio's services; archived ones only with archived.
@@ -162,7 +167,7 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 	var hubLabel string
 	if s.Fleet != nil {
 		cs := s.Fleet.Containers(0)
-		usage, labels = usageByService(cs), labelLogins(cs)
+		usage, labels = usageByService(cs), labelLogins(cs, s.ownApp(ctx))
 		if s.Discovery != nil {
 			hubLabel = s.hubLogin(cs)
 		}
@@ -309,6 +314,14 @@ func (s *Server) servicesCreate(w http.ResponseWriter, r *http.Request, c *req) 
 	writeJSON(w, 201, row)
 }
 
+// loginUndo is what the card said about its sign-in. createdAt tells the card
+// from a later one with the same id.
+type loginUndo struct {
+	ID        int64  `json:"id"`
+	CreatedAt int64  `json:"createdAt"`
+	LoginSet  string `json:"loginSet"`
+}
+
 func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 	id, ok := pathID(r)
 	if !ok {
@@ -335,22 +348,22 @@ func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 400, "invalid_login", "The name of the sign-in service can have up to 40 characters")
 		return
 	}
-	action, rest := "service.update", row
+	if in.CreateMonitor && row.MonitorID == nil && row.URL != "" {
+		row.MonitorID, _ = s.monitorFor(ctx, row.Name, row.URL, id)
+	}
+	action, undo, rest := "service.update", audit.NewUndo("service.restore", map[string]any{"service": prev}), row
 	rest.LoginSet = prev.LoginSet
 	if row.LoginSet != prev.LoginSet && reflect.DeepEqual(rest, prev) {
 		// The padlock is only information: the card goes on following its route
 		// and its container (serviceEditedByPerson).
 		action = "service.login"
-	}
-	if in.CreateMonitor && row.MonitorID == nil && row.URL != "" {
-		row.MonitorID, _ = s.monitorFor(ctx, row.Name, row.URL, id)
+		undo = audit.NewUndo("service.login", loginUndo{id, prev.CreatedAt, prev.LoginSet})
 	}
 	if _, err := s.saveService(ctx, &row); err != nil {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(ctx, c.actor(), action, fmt.Sprintf("service:%d", id), fmt.Sprintf("Service “%s” edited", row.Name),
-		audit.NewUndo("service.restore", map[string]any{"service": prev}))
+	s.Audit.Record(ctx, c.actor(), action, fmt.Sprintf("service:%d", id), fmt.Sprintf("Service “%s” edited", row.Name), undo)
 	s.Hub.Publish("services", map[string]int64{"id": id})
 	writeJSON(w, 200, row)
 }
