@@ -98,6 +98,7 @@ Each machine's owner decides it; Farranest cannot change it. The full example is
 | `power` | `auto` | `auto`, `always` (silence raises an alert) or `intermittent` (being off is normal). `auto` decides from the chassis: laptops and desktops are intermittent. |
 | `stateDir` | `/var/lib/farranest-agent` | The agent's identity. |
 | `interval` | `30` | Seconds between reports. |
+| `allow.look` | `true` | Lets Farranest [look inside this machine](../security/#what-farranest-reads-inside-a-machine) to find out why something fails: logs, processes, disks, units, ports and the configuration files of apps. It only reads, and the agent hides the secrets it recognises. `false` refuses all of it. |
 | `docker.endpoint` | none | Read-only Docker proxy on this machine. |
 | `docker.actions` | none | Proxy that allows start, stop and restart. Empty: those commands are refused here. |
 | `units.match` | `[auto]` | systemd units to watch, as globs. `auto` means units listening on a port plus failed ones. |

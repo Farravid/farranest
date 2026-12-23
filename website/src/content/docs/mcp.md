@@ -56,6 +56,8 @@ In n8n, use the *MCP Client Tool* node with "HTTP Streamable", that URL and the 
 
 Each key sees only the tools its permissions allow. A `read` key never sees a tool that changes anything. Your MCP client lists the ones its key can see; *Settings → API & MCP* has the MCP and OpenAPI addresses.
 
+To find out why something fails, there are tools that [read inside a machine](../security/#what-farranest-reads-inside-a-machine): `search_machine_logs`, `search_container_logs`, `machine_processes`, `machine_storage`, `folder_sizes`, `search_units`, `get_unit`, `listening_ports`, `inspect_container`, `list_app_files`, `read_app_file` and `check_from_machine`. They need an agent of this version or later on the machine; an older one answers `409` with the code `look_old`.
+
 A monitor with a `configKey` comes from the [configuration file](../configuration-as-code/). Changing or deleting it through the API or MCP answers `409` with the code `managed`, whatever the key's permissions.
 
 Besides services, monitors, containers and backups, the tools read what the web shows elsewhere: Proxmox, thresholds, settings (without secrets), update history and proposed fixes, maintenance windows, a device's presence, runbook runs, Review, saved versions of tasks and agents, and the autopilot summary. The status page and Farranest's own copies need `admin`, and the latter a signed-in person, not a key.

@@ -66,6 +66,8 @@ type Spec struct {
 	Auth           string   `json:"auth,omitempty"`
 	AuthUser       string   `json:"authUser,omitempty"`
 	AuthSecret     string   `json:"authSecret,omitempty"`
+	// NoRedirects: a redirect is the answer, and nothing else is asked for.
+	NoRedirects bool `json:"noRedirects,omitempty"`
 }
 
 const (
@@ -251,6 +253,9 @@ func (c *Checker) HTTP(ctx context.Context, cfg Spec) Result {
 	}
 	var visited []*url.URL
 	client := &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if cfg.NoRedirects {
+			return http.ErrUseLastResponse
+		}
 		if len(via) >= 5 {
 			return errors.New("too many redirects")
 		}
@@ -285,6 +290,11 @@ func (c *Checker) HTTP(ctx context.Context, cfg Spec) Result {
 		warnBefore = certWarnBefore(cert, cfg.TLSWarnDays)
 	}
 	code := resp.StatusCode
+	if cfg.NoRedirects && code/100 == 3 && resp.Header.Get("Location") != "" {
+		o.Outcome = OK
+		o.Message = fmt.Sprintf("Answers %d: it redirects elsewhere, and that was not followed", code)
+		return o
+	}
 	final := resp.Request.URL
 	portal := detectPortal(append(visited, final), body)
 	if portal != "" && strings.Contains(strings.ToLower(cfg.Target), strings.ToLower(portal)) {

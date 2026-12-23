@@ -50,6 +50,23 @@ Out of scope: an attacker with root on the host, a compromised OIDC provider or 
 - **No telemetry.** Farranest connects only to what you configure, and shows every destination under *Settings → Outgoing connections*. Air-gapped mode cuts the optional ones.
 - **New-version check, off by default.** *Settings → Outgoing connections → Check for new Farranest versions* asks `api.github.com` once a day for the latest release and shows a note next to the version. The request carries no token and nothing about your install. Air-gapped mode and demo mode never make it, and without network it fails quietly.
 
+## What Farranest reads inside a machine
+
+To find out why something fails, you, an API key with permission or an AI agent can ask a machine's agent for:
+
+- **Logs** between two moments, by severity and text: of a container, any systemd unit, the kernel, or the time before the last restart.
+- **Processes** using most CPU and memory, with their command line.
+- **Disks**: every mount with its space and inodes, the ones that do not answer, and which folders and files take the space (names and sizes, never their content).
+- **systemd units and timers**, with their state, dependencies and definition, and the **ports** the machine listens on.
+- **Containers**: mounts, command, user, restart policy, health check output and the last day's events. Of their variables, only the names, and the host and port of those that point to another service.
+- **Configuration files of an app**: its compose file, its `.env`, and the configuration files in the folders it mounts. The agent leaves out files named after a secret (keys, certificates, `secrets` folders), network mounts, folders that hold more than the app, such as `/var/lib`, Docker's own files, and links that lead outside. An agent installed as a service cannot open files under `/home`, so it says so for an app kept there.
+
+It only reads, and each read has a time and size limit. The agent replaces secrets with `‹hidden›` before anything leaves the machine: every value of a `.env`, values whose name looks like a password, token or key, `Authorization` and `Cookie` headers, passwords in addresses and command lines, private keys and well-known token formats. It goes by names and shapes, so **a password stored under an ordinary name gets through**. An AI agent that reads it sends it to the AI provider you chose.
+
+Reading logs, processes, folder sizes, unit definitions, container details and files needs the `logs` permission. The rest needs `read`. This is on by default. To refuse it on a machine, set `allow.look: false` in its `agent.yml` and restart the agent: Farranest cannot change that.
+
+A one-off network check from a machine needs the `admin` permission and `checks.enabled` on that machine. It never follows a redirect. In the chat, a check of a private IPv4 address or of the machine itself runs without asking: a port, a ping, or the front page of a web address. Any other shows you a card first, because an address outside could carry away what the AI has read, and opening a path such as `/reboot` does something on some devices.
+
 ## Known and accepted risks
 
 - Whoever reads the public status page learns when the services you chose fail and when you plan maintenance. Farranest cannot tell whether a public name you wrote gives something away.

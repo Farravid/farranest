@@ -20,6 +20,7 @@ type fakeHost struct {
 	mu      sync.Mutex
 	actions []string
 	state   string
+	looked  agentproto.LookLogsArgs
 }
 
 func (h *fakeHost) Snapshot(context.Context) ([]agentproto.Container, error) {
@@ -40,6 +41,19 @@ func (h *fakeHost) Logs(context.Context, string, int) ([]agentproto.LogLine, err
 func (h *fakeHost) Follow(ctx context.Context, _ string, _ int, _ int64, fn func(agentproto.LogLine)) error {
 	<-ctx.Done()
 	return nil
+}
+
+func (h *fakeHost) Search(_ context.Context, q agentproto.LookLogsArgs) (agentproto.LookLogs, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.looked = q
+	return agentproto.LookLogs{Lines: []agentproto.LookLine{{T: 1, Line: "hello"}}}, nil
+}
+func (h *fakeHost) Detail(_ context.Context, name string) (*agentproto.LookContainer, error) {
+	return &agentproto.LookContainer{Name: name, Restart: "always"}, nil
+}
+func (h *fakeHost) Declared(context.Context, string) (compose, mounts []string, err error) {
+	return []string{"/srv/web/compose.yml"}, nil, nil
 }
 
 func newFleetServer(t *testing.T) (*client, *fakeHost, int64) {
