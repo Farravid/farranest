@@ -63,6 +63,7 @@ export const LOGOS: Record<string, Logo> = {
   ollama: svg('ollama', { dark: 'ollama-dark.svg' }),
   'open-webui': svg('open-webui', { dark: 'open-webui-light.svg' }),
   'paperless-ngx': svg('paperless-ngx'),
+  paseo: svg('paseo', { invertOnDark: true }),
   photoprism: svg('photoprism'),
   'pi-hole': svg('pi-hole'),
   plex: svg('plex'),
