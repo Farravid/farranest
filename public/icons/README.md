@@ -9,7 +9,7 @@ Before copying them, every SVG was checked for `<script>`, `foreignObject`, exte
 These come from the projects themselves, because dashboard-icons doesn't have them. They passed the same check:
 
 - `excalidash` and `excalidash-dark`: [ZimengXiong/ExcaliDash](https://github.com/ZimengXiong/ExcaliDash) (`frontend/public/favicon-light.svg` and `favicon-dark.svg`), LGPL-3.0.
-- `mcphub`: [samanhappy/mcphub](https://github.com/samanhappy/mcphub) (`docs/favicon.svg`), Apache 2.0.
+- `mcphub`: [samanhappy/mcphub](https://github.com/samanhappy/mcphub) (`frontend/favicon.ico`, its 32x32 image; there is no larger one), Apache 2.0. `docs/favicon.svg` in that repository is the logo of the Mintlify docs template, not MCPHub's.
 - `sharp-search` and `sharp-search-dark`: the mark in [Belluxx/sharp-search](https://github.com/Belluxx/sharp-search) (`docs/banner.svg`), cropped, one file per theme, MIT.
 
 `farranest` and `farranest-dark` are Farranest's own mark (`public/icon.svg`), one file per theme.

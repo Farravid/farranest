@@ -47,7 +47,7 @@ export const LOGOS: Record<string, Logo> = {
   lidarr: svg('lidarr'),
   mailcow: svg('mailcow'),
   mariadb: svg('mariadb'),
-  mcphub: svg('mcphub'),
+  mcphub: { src: 'mcphub.png' },
   mealie: svg('mealie'),
   memos: svg('memos', { invertOnDark: true }),
   miniflux: svg('miniflux', { dark: 'miniflux-light.svg' }),
