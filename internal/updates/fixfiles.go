@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/farravid/farranest/internal/gitops"
+	"github.com/farravid/farranest/internal/redact"
 	"github.com/farravid/farranest/internal/upd"
 )
 
@@ -17,93 +18,20 @@ import (
 // (ARCHITECTURE.md, "Update assistant").
 
 var (
-	secretKey = regexp.MustCompile(`(?i)PASS|PWD|(?:^|_)PW(?:_|$)|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|SALT|PRIVATE|DSN|DATABASE_URL|URI|WEBHOOK|COOKIE|SESSION`)
-	// Values that are secret whatever the variable is called: the userinfo of
-	// a URL (redis://:pw@host, https://token@host) …
-	urlUserinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/'"\[\]]+@`)
-	// … and the argument after a secret-looking flag or curl's -u, inline
-	// (--db-pass=x, --db-pass x, "--db-pass","x", -u admin:pw).
-	secretFlag    = `(?i)(?:--?[A-Za-z0-9_-]*(?:pass|pwd|token|secret|key|auth|credential)[A-Za-z0-9_-]*|-u)`
-	secretFlagArg = regexp.MustCompile(`((?:^|[\s"'\[,])` + secretFlag + `)(=|\s+|["']\s*,\s*["']?)([^\s"',\]]+)`)
-	// A list item that is only the flag: its value is the next item.
-	secretFlagItem = regexp.MustCompile(`^\s*-\s*["']?` + secretFlag + `["']?\s*$`)
-	envLine        = regexp.MustCompile(`^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)(.*)$`)
-	// A compose variable: "KEY: value", "- KEY=value", quoted or not.
-	composeVar = regexp.MustCompile(`^(\s*(?:-\s*)?["']?)([A-Za-z_][A-Za-z0-9_.-]*)(["']?\s*[:=]\s*)(.*)$`)
 	envKey     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	plainValue = regexp.MustCompile(`^[A-Za-z0-9_./:@,+-]*$`)
+	// envLine is an assignment of a .env file.
+	envLine = redact.EnvLine
 )
 
 // splitKeep splits into lines, keeping a trailing "\r" out of the text.
 func splitKeep(s string) []string { return strings.Split(s, "\n") }
 
-func maskLines(s string, mask func(line string) string) string {
-	ls := splitKeep(s)
-	for i, l := range ls {
-		cr := strings.HasSuffix(l, "\r")
-		l = strings.TrimSuffix(l, "\r")
-		l = mask(l)
-		if cr {
-			l += "\r"
-		}
-		ls[i] = l
-	}
-	return strings.Join(ls, "\n")
-}
-
-// maskEnv hides every value of a .env file.
-func maskEnv(s string) string {
-	return maskLines(s, func(l string) string {
-		m := envLine.FindStringSubmatch(l)
-		if m == nil || strings.TrimSpace(m[4]) == "" {
-			return l
-		}
-		return m[1] + m[2] + m[3] + upd.Masked
-	})
-}
-
-// maskCompose hides the values of variables whose name looks secret, also
-// a YAML block value: after "DB_PASSWORD: |" the secret is on the lines below.
-// It also hides URL credentials and flag arguments on any line. A line with a
-// hidden value can't be edited by the AI (applyEdit).
-func maskCompose(s string) string {
-	block := -1 // indent of the key whose block value is being hidden
-	flagItem := false
-	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " \t")) }
-	return maskLines(s, func(l string) string {
-		if block >= 0 {
-			if strings.TrimSpace(l) == "" {
-				return l
-			}
-			if n := indent(l); n > block {
-				return l[:n] + upd.Masked
-			}
-			block = -1
-		}
-		if flagItem && strings.TrimSpace(l) != "" {
-			flagItem = false
-			if t := strings.TrimLeft(l, " \t"); strings.HasPrefix(t, "-") {
-				return l[:indent(l)] + "- " + upd.Masked
-			}
-		}
-		m := composeVar.FindStringSubmatch(l)
-		if m == nil || !secretKey.MatchString(m[2]) || strings.TrimSpace(m[4]) == "" {
-			flagItem = secretFlagItem.MatchString(l)
-			l = urlUserinfo.ReplaceAllString(l, "${1}"+upd.Masked+"@")
-			return secretFlagArg.ReplaceAllString(l, "${1}${2}"+upd.Masked)
-		}
-		if v := strings.TrimSpace(m[4]); v[0] == '|' || v[0] == '>' {
-			block = indent(l)
-		}
-		return m[1] + m[2] + m[3] + upd.Masked
-	})
-}
-
 func maskFor(kind, s string) string {
 	if kind == "env" {
-		return maskEnv(s)
+		return redact.Env(s)
 	}
-	return maskCompose(s)
+	return redact.Compose(s)
 }
 
 // envFiles lists the env files a service of a compose uses: its env_file
