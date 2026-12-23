@@ -35,7 +35,8 @@ func Wrap(origin, text string) string {
 }
 
 // fit cuts a long result: a list keeps its first elements as valid JSON and
-// says how many were left out; anything else is cut at maxToolText.
+// says how many were left out, an object has its longest parts cut (shorten),
+// and anything else is cut at maxToolText.
 func fit(text string) string {
 	if len(text) <= maxToolText {
 		return text
@@ -58,11 +59,10 @@ func fit(text string) string {
 		b.WriteString("]")
 		return b.String() + fmt.Sprintf("\n(Showing %d of %d items: the rest does not fit. Ask for a narrower filter if you need it.)", n, len(arr))
 	}
-	r := []rune(text)
-	if len(r) > maxToolText {
-		r = r[:maxToolText]
+	if s, ok := shorten(text); ok {
+		return s
 	}
-	return string(r) + "\n… (cut)"
+	return strings.ToValidUTF8(text[:maxToolText], "") + "\n… (cut)"
 }
 
 // WrapWhole is Wrap without the length cut, for data the model must read
