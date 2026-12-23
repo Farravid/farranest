@@ -117,9 +117,9 @@ func (w *world) laterInOutage(e audited) bool {
 	return len(l) == most
 }
 
-// ofMachine are the monitors a change of their machine writes to: its thresholds are
+// machineWrites are the monitors a change of their machine writes to: its thresholds are
 // monitors, and its new name goes to all of these.
-var ofMachine = []string{"machine", "threshold", "smart", "job", "units"}
+var machineWrites = []string{"machine", "threshold", "smart", "job", "units"}
 
 // movesWith are what a change of the target also writes to, and what writes to it: a
 // service and its monitors (archiving it archives them), a machine and its own. False
@@ -153,7 +153,7 @@ func (w *world) movesWith(target string) (out []string, ok bool) {
 		if m.ServiceID != nil {
 			link(key("monitor", m.ID), key("service", *m.ServiceID))
 		}
-		if m.MachineID != 0 && slices.Contains(ofMachine, m.Type) {
+		if m.MachineID != 0 && slices.Contains(machineWrites, m.Type) {
 			link(key("monitor", m.ID), key("machine", m.MachineID))
 		}
 		if m.CheckFrom != 0 { // paused when that machine leaves
