@@ -116,6 +116,43 @@ func TestComposePathsAreVetoedToo(t *testing.T) {
 	}
 }
 
+// Links that stay in the project are still refused when the app can write
+// where they are, or when they lead to a file of another kind.
+func TestComposeLinksInsideTheProject(t *testing.T) {
+	project := filepath.Join(realTemp(t), "app")
+	write(t, filepath.Join(project, "private.yml"), "a: 1\n")
+	write(t, filepath.Join(project, "notes.txt"), "a: 1\n")
+	inMount := filepath.Join(project, "data", "compose.yml")
+	os.MkdirAll(filepath.Dir(inMount), 0o755)
+	os.Symlink("../private.yml", inMount)
+	toNotes := filepath.Join(project, "compose.yml")
+	os.Symlink("notes.txt", toNotes)
+	a := lookAgent()
+	a.Docker = dockerStub(t, inspected(project, inMount+","+toNotes, filepath.Dir(inMount)), nil)
+	if why := refusesFile(t, a, inMount); !strings.Contains(why, "it is a link that leaves") {
+		t.Error(why)
+	}
+	if why := refusesFile(t, a, toNotes); !strings.Contains(why, "not a compose file") {
+		t.Error(why)
+	}
+}
+
+// The folder being listed can become a link too.
+func TestEntriesFollowNoLink(t *testing.T) {
+	dir := realTemp(t)
+	write(t, filepath.Join(dir, "other", "sub", "a.yml"), "a: 1\n")
+	os.Symlink("other", filepath.Join(dir, "app"))
+	for _, p := range []string{"app", "app/sub"} {
+		err := eachEntry("/", filepath.Join(dir, p), func(e os.DirEntry) bool {
+			t.Errorf("%s gave %s", p, e.Name())
+			return true
+		})
+		if err == nil {
+			t.Errorf("%s was opened", p)
+		}
+	}
+}
+
 // Between looking at a path and opening it, a container swaps it for a link.
 func TestTheFileReadIsTheOneChecked(t *testing.T) {
 	dir := realTemp(t)

@@ -450,13 +450,17 @@ without an account, so its port is treated as reachable by anyone
     first, every rule applies to the real one, and it is then opened folder by
     folder without following links. It is opened without reading (`O_PATH`)
     until it is known to be a regular file, so a FIFO or a device is not
-    touched;
+    touched. The rules go by the path the app declares: a folder left out here
+    and mounted again inside an app's folder (a bind mount of the machine, or a
+    Docker volume with `device:`) is read as part of that app. Mounting it takes
+    root on the machine, so it is the owner's decision;
   - compose files obey the same rules. Their path is a label, and a label is
     not proof of who wrote it: it can come from the image, and a container that
     mounts its project can replace the file. A link is followed only inside
     the project's folder. What remains: an image can name the `.yml` of another
-    app, and it is then listed as its own, with its secrets hidden. An agent that does not read Docker (the hub's own host) takes
-    the list from the hub, and then only inside `compose.roots`;
+    app, and it is then listed as its own, with its secrets hidden. An agent
+    that does not read Docker (the hub's own host) takes the list from the hub,
+    and then only inside `compose.roots`;
   - folder sizes give names and sizes of anything on the disk, never content.
     They need `logs`, because a name can tell a lot. What the service cannot
     see (`ProtectHome`, `PrivateTmp`) is said, never counted as empty.
@@ -467,11 +471,18 @@ without an account, so its port is treated as reachable by anyone
   compose, configuration and unit files, values whose name looks secret,
   including lists and blocks under it; anywhere, JSON too (also escaped inside
   a log), passwords in URLs, `Authorization`, `Cookie` and key headers, private
-  keys (also one split over log lines), well-known token formats and
-  secret-looking flags of command lines and health checks. A container's variables come as
-  names only, and the ones that point to another service as host and port.
+  keys (also one split over log lines), well-known token formats,
+  secret-looking flags of command lines and health checks, `user:password` of
+  `curl`, passwords in SQL and in MySQL addresses, the token of a Caddy DNS
+  provider and the first password qBittorrent or MySQL writes in its log. A
+  container's variables come as names only, and the ones that point to another
+  service as host and port.
+  **Shown on purpose**, because the fault is often there: a secret-looking name
+  whose value is a switch (`DISABLE_AUTH: true`), a limit (`max_tokens: 4096`,
+  `session_timeout: 30m`), a `*_FILE` path or a request variable of nginx, and
+  the names and paths under `secrets:` in a compose file.
   **Not guaranteed**: it goes by names and shapes. A password under an ordinary
-  name, inside a sentence of a log, as a bare argument of a program, or in a
+  name (`rootpw`, `bindpw`, a `.netrc`, a Redis ACL, a push link), inside a sentence of a log, as a bare argument of a program, or in a
   format it does not know gets through, and so does personal data in logs. Some
   cases need a full parser and are left out: a `value:` of several lines written
   before the `name:` that makes it secret, or a password flag at the end of one
