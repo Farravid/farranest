@@ -11,11 +11,12 @@ Find the lowest thing that is broken and act on that one. Restarting what depend
 | Evidence | Cause | Fix |
 |---|---|---|
 | Its log names another container: "no such host", "connection refused" to a database or cache | That dependency is stopped | Start the dependency, then check the app |
-| Stopped, exit 0 or 137 or 143, no error of its own in the log | Something stopped or killed it once | Start it, even if you don't know what stopped it: nothing says that it will fail again. Only if the log or the monitor says out of memory, read the skill memory-limits |
+| Stopped, exit 0 or 137 or 143, no error of its own in the log | Something stopped or killed it once | Start it, even if you don't know what stopped it: nothing says that it will fail again. |
+| The log or the monitor says out of memory | It needs more memory than its limit | A restart repeats it. Name the limit in the compose file and a higher value |
 | Running, but every request times out; workers, pool or queue exhausted in the log | Hung | Restart it |
 | It lost the network of the container it shares (network_mode) | The network container restarted | Restart the network container: its dependants go with it |
 | Restarting in a loop, log says a variable, file, permission or port is wrong | Configuration | A restart repeats the error. Name the setting, the file and the value it needs |
-| "no space left on device" | Full disk | Read the skill full-disk |
+| "no space left on device" | Full disk | Make room first, then restart it: get_machine says which volume |
 | It broke right after a new version | Update | Read the skill failed-update |
 | Several apps of one machine at once | The machine or its network | get_machine; read the skill network-dns or proxmox |
 

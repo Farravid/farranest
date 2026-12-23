@@ -924,8 +924,8 @@ const skillOf = (text: string, origin: Skill['origin']): Skill => {
 const guide = (name: string, description: string) => skillOf(`---\nname: ${name}\ndescription: ${description}\n---\n\n1. Look at what fails and since when.\n2. Match the evidence with its cause, and fix that one.\n3. Check it with check_monitor.\n`, 'builtin')
 const builtinSkills = [
   guide('app-down', 'An app, container or systemd unit that is down, hung, or restarting over and over.'),
-  guide('false-alarm', 'The app works but its monitor fails, or its notices are wrong, repeated or missing (archived or paused monitor).'),
-  guide('full-disk', 'A disk or volume that is full or filling up, or "no space left on device" and read-only errors.'),
+  guide('network-dns', 'Names that don\'t resolve, timeouts, no route, or several apps or machines unreachable at once.'),
+  guide('overdue-backup', 'A backup that failed, is late, hangs, ends too soon, or has a locked or unreachable repository.'),
 ]
 let ownSkills = [
   skillOf("---\nname: photos-slow\ndescription: \"Photos are slow to load or thumbnails are missing in Immich.\"\n---\n\n1. Look at the open incidents and at the machine immich-server runs on: its memory and its disk.\n2. Look at the log of immich-machine-learning. While it indexes new photos, everything else is slow, and it ends on its own.\n3. If the log of immich-server says that the database does not answer, the cause is immich-postgres: look at that one.\n\nTell me which of the three it is, and restart nothing during a backup (03:00 to 04:00).\n", 'own'),

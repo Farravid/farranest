@@ -57,7 +57,7 @@ The assistant opens from its button in the top bar, or from the command palette 
 
 A skill is a short guide that the assistant and the watchdog read before they fix something: what to look at and in what order, what tells one cause from another, what fixes each one, and how to check that it worked. The assistant always has the name and description of every skill in front of it, and reads the whole text when the description matches the problem. The same goes for an agent of yours that connects by [MCP](../mcp/).
 
-Farranest includes skills for an app that is down, a false alarm, network and DNS, the reverse proxy, memory limits, a full disk, a failed update, an overdue backup and Proxmox.
+Farranest includes skills for an app that is down, network and DNS, the reverse proxy, a failed update, an overdue backup and Proxmox.
 
 Add your own in *Settings → Skills*, for what only you know about your homelab. A skill is one text file, `SKILL.md`, with a header and a body:
 

@@ -71,9 +71,6 @@ function SkillForm({ skill, onDone }: { skill?: Skill; onDone: () => void }) {
 const about: Record<string, Key> = {
   'app-down': 'skills.about.app-down',
   'failed-update': 'skills.about.failed-update',
-  'false-alarm': 'skills.about.false-alarm',
-  'full-disk': 'skills.about.full-disk',
-  'memory-limits': 'skills.about.memory-limits',
   'network-dns': 'skills.about.network-dns',
   'overdue-backup': 'skills.about.overdue-backup',
   proxmox: 'skills.about.proxmox',

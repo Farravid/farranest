@@ -13,7 +13,7 @@ description: A backup that failed, is late, hangs, ends too soon, or has a locke
 | "repository is already locked" | A run that died left its lock, or another one is running | First that no backup is running; then check_repo with `unlock` |
 | "unable to open config file", "no such file" on the repository | The disk is not mounted, or the network folder is missing | Mount it, then run it. Never create the repository again there |
 | "wrong password", 401, "token expired" | The repository's access | The password file or the remote's sign-in, on the machine |
-| "no space left" | The repository's volume | Retention in set_backup_plan; read the skill full-disk |
+| "no space left" | The repository's volume | Retention in set_backup_plan |
 | It ends much sooner than usual, with success | It copied less: a path is empty or unmounted | Compare sizes with repo_snapshots |
 | It takes hours more than usual | A first copy, a slow network or a check | Wait if its log still moves |
 

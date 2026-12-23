@@ -60,7 +60,7 @@ func TestSearch(t *testing.T) {
 		"ARCHIVED monitor":                  "docs/monitors#removed-archived-and-ignored",
 		"árchived":                          "docs/monitors#removed-archived-and-ignored", // spanish:ok
 		"PVEAuditor":                        "docs/proxmox#create-a-read-only-token",
-		"container killed out of memory":    "memory-limits",
+		"container killed over and over":    "app-down",
 		`"unbalanced AND ( restic* OR NEAR`: "docs/backups#restic-plans",
 	} {
 		if got := refs(t, s, q); !slices.Contains(got, want) {
