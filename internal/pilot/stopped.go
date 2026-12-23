@@ -181,8 +181,8 @@ func (p *Pilot) stopped(ctx context.Context, m monRow) bool {
 const ArchivedKeep = 30 * 24 * time.Hour
 
 // purgeArchived deletes what the pilot archived more than ArchivedKeep ago
-// (archivedByPilot); what anyone else archived stays. A service that holds a
-// monitor someone else archived stays whole. It is part of monitors.archive: it only runs with
+// (archivedByPilot); what anyone else archived stays. A service that holds an
+// active monitor, or one someone else archived, stays whole. It is part of monitors.archive: it only runs with
 // that action on "auto" and the pilot not paused, within its own hourly
 // budget, and leaves a line in the journal. A service its source no longer
 // reports is forgotten by discovery too, so if the app is installed again it
@@ -197,15 +197,18 @@ func (p *Pilot) purgeArchived(ctx context.Context) {
 	type svc struct {
 		id, archivedAt          int64
 		name, source, sourceRef string
+		taken                   []int64 // the monitors its archive archived
 	}
 	var svcs []svc
-	rows, err := p.DB.QueryContext(ctx, `SELECT id, archived_at, name, source, source_ref FROM services WHERE archived_at IS NOT NULL AND archived_at<?`, cut.UnixMilli())
+	rows, err := p.DB.QueryContext(ctx, `SELECT id, archived_at, archived_monitors, name, source, source_ref FROM services WHERE archived_at IS NOT NULL AND archived_at<?`, cut.UnixMilli())
 	if err != nil {
 		return
 	}
 	for rows.Next() {
 		var s svc
-		if rows.Scan(&s.id, &s.archivedAt, &s.name, &s.source, &s.sourceRef) == nil {
+		var taken string
+		if rows.Scan(&s.id, &s.archivedAt, &taken, &s.name, &s.source, &s.sourceRef) == nil {
+			json.Unmarshal([]byte(taken), &s.taken)
 			svcs = append(svcs, s)
 		}
 	}
@@ -224,9 +227,11 @@ func (p *Pilot) purgeArchived(ctx context.Context) {
 	for _, s := range svcs {
 		target := fmt.Sprintf("service:%d", s.id)
 		if !p.archivedByPilot(ctx, target, time.UnixMilli(s.archivedAt)) || slices.ContainsFunc(mons, func(m monRow) bool {
-			// Archived neither along with the service nor by Farranest.
-			return m.ServiceID != nil && *m.ServiceID == s.id && m.ArchivedAt != nil &&
-				!p.archivedByPilot(ctx, target, *m.ArchivedAt) && !p.lastArchivedByFarranest(ctx, fmt.Sprintf("monitor:%d", m.ID))
+			// Active, or archived neither along with the service nor by Farranest.
+			// Seconds: a monitor's archive time is kept without the rest.
+			return m.ServiceID != nil && *m.ServiceID == s.id && (m.ArchivedAt == nil ||
+				!(slices.Contains(s.taken, m.ID) && m.ArchivedAt.Unix() <= s.archivedAt/1000) &&
+					!p.lastArchivedByFarranest(ctx, fmt.Sprintf("monitor:%d", m.ID)))
 		}) {
 			continue
 		}
@@ -273,13 +278,17 @@ func (p *Pilot) purgeArchived(ctx context.Context) {
 
 // archivedByPilot says the pilot's latest archive of target is what archived
 // something at at, and nobody has archived or unarchived the target since. A
-// person's archive, or one nobody knows about, is not the pilot's to delete.
-// Seconds: a monitor's archive time is kept without the rest.
+// person's archive, or one nobody knows about, is not the pilot's to delete,
+// nor is what a person brought back by undoing a purge (it keeps its old
+// date). Seconds: a monitor's archive time is kept without the rest.
 func (p *Pilot) archivedByPilot(ctx context.Context, target string, at time.Time) bool {
 	var n int
-	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM pilot_actions
+	// A purge is a row without params.
+	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM pilot_actions a
 		WHERE id=(SELECT max(id) FROM pilot_actions WHERE action=? AND target=? AND params IS NOT NULL)
-		AND state='done' AND created_at/1000<=? AND applied_at/1000>=?`, pilotgate.MonitorsArchive, target, at.Unix(), at.Unix()).Scan(&n)
+		AND state='done' AND created_at/1000<=? AND applied_at/1000>=?
+		AND NOT EXISTS (SELECT 1 FROM pilot_actions WHERE action=a.action AND target=a.target AND params IS NULL AND state='done' AND id>a.id)`,
+		pilotgate.MonitorsArchive, target, at.Unix(), at.Unix()).Scan(&n)
 	return n == 1 && p.lastArchivedByFarranest(ctx, target)
 }
 

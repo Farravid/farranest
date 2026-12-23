@@ -2024,7 +2024,7 @@ export const es = {
   "rp.f.lockHint": "Fichero de /run/lock que bloquean también tus copias (para un remoto que no tolera dos sesiones a la vez)",
   "rp.f.options": "Opciones",
   "rp.f.optionsHint": "Opciones extra de restic como clave=valor; las conexiones de rclone admiten de 1 a 8",
-  "ag.sub": "Lo que Farranest hace solo. Nada se borra sin tu aprobación y lo hecho se puede deshacer.",
+  "ag.sub": "Lo que Farranest hace solo. Nada se borra sin tu aprobación, salvo lo que archivó el propio piloto: con esa acción en automático, se borra a los 30 días.",
   "ag.list": "Agentes de IA",
   "ag.card.auto": "Actúa solo",
   "ag.card.ask": "Propone",

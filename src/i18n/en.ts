@@ -2026,7 +2026,7 @@ export const en: Record<keyof typeof es, string> = {
   "rp.f.lockHint": "A /run/lock file your backups also lock (for a remote that doesn't take two sessions at once)",
   "rp.f.options": "Options",
   "rp.f.optionsHint": "Extra restic options as key=value; rclone connections accepts 1 to 8",
-  "ag.sub": "What Farranest does on its own. Nothing is deleted without your approval and what was done can be undone.",
+  "ag.sub": "What Farranest does on its own. Nothing is deleted without your approval, except what the pilot itself archived: with that action on automatic, it is deleted after 30 days.",
   "ag.list": "AI agents",
   "ag.card.auto": "Acts on its own",
   "ag.card.ask": "Proposes",

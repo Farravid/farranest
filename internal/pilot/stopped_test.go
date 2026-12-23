@@ -2,6 +2,7 @@ package pilot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -116,12 +117,14 @@ func TestPurgeDeletesOnlyWhatThePilotArchived(t *testing.T) {
 	old := w.now.Add(-ArchivedKeep - time.Hour)
 	// The pilot's times have milliseconds; a monitor's archive time has not.
 	at := old.UnixMilli() + 387
-	service := func(id, archivedAt int64) {
-		if _, err := w.p.DB.Exec(`INSERT INTO services(id,name,url,source,source_ref,archived_at,created_at) VALUES(?,'App','','manual','',?,0)`, id, archivedAt); err != nil {
+	// taken are the checks the service's archive took with it.
+	service := func(id, archivedAt int64, taken ...int64) {
+		b, _ := json.Marshal(append([]int64{}, taken...))
+		if _, err := w.p.DB.Exec(`INSERT INTO services(id,name,url,source,source_ref,archived_at,archived_monitors,created_at) VALUES(?,'App','','manual','',?,?,0)`, id, archivedAt, string(b)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	service(1, at) // the pilot's
+	service(1, at, 13) // the pilot's
 	w.pilotArchive(t, "service:1", at)
 	service(2, at) // a person's
 	w.auditArchive(t, "ana", "service:2")
@@ -134,22 +137,47 @@ func TestPurgeDeletesOnlyWhatThePilotArchived(t *testing.T) {
 	service(6, at) // the pilot's, holding a monitor a person had archived
 	w.pilotArchive(t, "service:6", at)
 	w.auditArchive(t, "ana", "monitor:61")
+	service(7, at, 71, 72) // the pilot's, and a person brought one of its checks back
+	w.pilotArchive(t, "service:7", at)
+	// A person archived its check while the pilot's proposal waited for them.
+	service(8, at)
+	w.pilotArchive(t, "service:8", at)
+	w.p.DB.Exec(`UPDATE pilot_actions SET created_at=created_at-3600000 WHERE target='service:8'`)
+	w.auditArchive(t, "ana", "monitor:81")
+	service(9, at, 91) // a person brought its check back and archived it again
+	w.pilotArchive(t, "service:9", at)
+	w.auditArchive(t, "ana", "monitor:91")
+	// Purged once, then brought back by undoing the deletion.
+	w.pilotArchive(t, "monitor:14", at)
+	if _, err := w.p.DB.Exec(`INSERT INTO pilot_actions(action,target,title,mode,state,created_at) VALUES(?,'monitor:14','Delete','auto','done',?)`,
+		pilotgate.MonitorsArchive, at+1000); err != nil {
+		t.Fatal(err)
+	}
 
 	w.pilotArchive(t, "monitor:10", at)
 	w.auditArchive(t, "ana", "monitor:11")
 	stamp := old.UTC().Format(time.RFC3339Nano)
 	before := old.Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+	meanwhile := old.Add(-30 * time.Minute).UTC().Format(time.RFC3339Nano)
+	later := old.Add(time.Minute).UTC().Format(time.RFC3339Nano)
 	w.doer.resp = map[string]string{"GET " + allMonitors: `[
 		{"id":10,"name":"a","type":"docker","archivedAt":"` + stamp + `"},
 		{"id":11,"name":"b","type":"docker","archivedAt":"` + stamp + `"},
 		{"id":12,"name":"c","type":"docker","archivedAt":"` + stamp + `"},
 		{"id":13,"name":"d","type":"http","serviceId":1,"archivedAt":"` + stamp + `"},
-		{"id":61,"name":"e","type":"http","serviceId":6,"archivedAt":"` + before + `"}]`,
+		{"id":14,"name":"f","type":"docker","archivedAt":"` + stamp + `"},
+		{"id":61,"name":"e","type":"http","serviceId":6,"archivedAt":"` + before + `"},
+		{"id":71,"name":"g","type":"http","serviceId":7,"archivedAt":"` + stamp + `"},
+		{"id":72,"name":"h","type":"http","serviceId":7},
+		{"id":81,"name":"i","type":"http","serviceId":8,"archivedAt":"` + meanwhile + `"},
+		{"id":91,"name":"j","type":"http","serviceId":9,"archivedAt":"` + later + `"}]`,
 		"GET /api/v1/containers": `[]`}
 	w.p.purgeArchived(context.Background())
 	for path, want := range map[string]bool{
 		"services/1": true, "services/2": false, "services/3": false, "services/4": false, "services/5": false, "services/6": false,
 		"monitors/10": true, "monitors/11": false, "monitors/12": false, "monitors/13": true, "monitors/61": false,
+		"services/7": false, "monitors/71": false, "monitors/72": false, "services/8": false, "monitors/81": false,
+		"services/9": false, "monitors/91": false, "monitors/14": false,
 	} {
 		if got := w.doer.called("DELETE /api/v1/" + path); got != want {
 			t.Errorf("%s deleted=%v, want %v", path, got, want)
