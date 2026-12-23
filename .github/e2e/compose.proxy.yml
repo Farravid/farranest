@@ -4,8 +4,8 @@ services:
     environment:
       FARRANEST_TRUSTED_PROXIES: 172.30.0.10
     networks: [proxy]
-    # The names resolve to the runner, where the proxy listens, as a user's DNS
-    # would send them to their proxy.
+    # The names resolve to the runner, at the address where the proxy listens
+    # (PROXY_IP in install.sh), as a user's DNS would send them to their proxy.
     extra_hosts:
       - "whoami.example.com:host-gateway"
       - "whoami-private.example.com:host-gateway"

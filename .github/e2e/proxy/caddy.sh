@@ -44,13 +44,13 @@ up)
     --label caddy.forward_auth=authelia:9091 \
     --label caddy.forward_auth.uri=/api/authz/forward-auth \
     --label 'caddy.reverse_proxy={{upstreams 80}}' "$WHOAMI" >/dev/null
-  docker run -d --name caddy --network proxy --ip 172.30.0.10 -p 443:443 -p 8443:8443 \
+  docker run -d --name caddy --network proxy --ip 172.30.0.10 -p "$PROXY_IP:443:443" -p "$PROXY_IP:8443:8443" \
     -e CADDY_INGRESS_NETWORKS=proxy \
     -e CADDY_DOCKER_CADDYFILE_PATH=/etc/caddy/Caddyfile \
     -v /var/run/docker.sock:/var/run/docker.sock:ro \
     -v /etc/caddy:/etc/caddy:ro \
     -v "$E2E_WORK/certs:/certs:ro" \
-    lucaslorentz/caddy-docker-proxy:2.13.1-alpine >/dev/null || start_again caddy
+    lucaslorentz/caddy-docker-proxy:2.13.1-alpine >/dev/null
   echo https://farranest.example.com
   ;;
 check)
