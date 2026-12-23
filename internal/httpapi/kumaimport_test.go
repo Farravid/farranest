@@ -124,7 +124,7 @@ func TestKumaImportPreviewThenApply(t *testing.T) {
 		t.Fatalf("channels: %d", len(sh))
 	}
 	for _, ch := range sh {
-		if strings.Contains(ch.URL, "://") || !strings.Contains(c.srv.Settings.Reveal(settings.FieldShoutrrrURL, ch.URL), "://") {
+		if !strings.HasPrefix(ch.URL, "v2:") || !strings.Contains(c.srv.Settings.Reveal(settings.FieldShoutrrrURL, ch.URL), "://") {
 			t.Fatalf("channel %s not sealed", ch.Name)
 		}
 	}
