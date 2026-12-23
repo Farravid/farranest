@@ -1092,7 +1092,7 @@ func describe(d mcp.Def, args map[string]any) string {
 	return desc
 }
 
-var blockArgs = map[string]bool{"script": true, "plan": true, "criteria": true}
+var blockArgs = map[string]bool{"script": true, "plan": true, "criteria": true, "thresholds": true}
 
 var argLabels = map[string]string{
 	"unit": "unit", "machineId": "machine", "monitorId": "monitor", "monitorIds": "monitors",
@@ -1100,6 +1100,7 @@ var argLabels = map[string]string{
 	"dryRun": "dry run", "runId": "update", "fixId": "proposal", "tag": "version",
 	"mac": "device", "known": "known", "name": "name", "incidentId": "incident",
 	"serviceId": "service", "discoveredId": "discovered service", "auditId": "audit entry",
+	"vmid": "number", "taskId": "task", "agentId": "agent", "actionId": "autopilot action",
 }
 
 func argText(v any) string {

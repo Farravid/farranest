@@ -149,10 +149,12 @@ func (c Control) written(now State) bool {
 func whole(e, value string) bool { return regexp.MustCompile("^(?:" + e + ")$").MatchString(value) }
 
 // Card is a change proposed in the chat: a tool, and an expression its
-// arguments (JSON) match.
+// arguments (JSON) match. Solve is what the solve script gives it,
+// with $Name for the number of the monitor called Name.
 type Card struct {
-	Tool string `yaml:"tool"`
-	Args string `yaml:"args"`
+	Tool  string         `yaml:"tool"`
+	Args  string         `yaml:"args"`
+	Solve map[string]any `yaml:"solve"`
 }
 
 // compose is the part of a compose file the bench knows how to create.

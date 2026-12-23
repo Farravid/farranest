@@ -16,10 +16,10 @@ import (
 	"github.com/farravid/farranest/internal/versions"
 )
 
-// The update assistant on the demo world: nextcloud's reverted update gets
-// a proposal with masked secrets, read keys can only look, and the PR is a
-// new update run.
-func TestUpdateFixRoutes(t *testing.T) {
+// newFixServer has the demo's containers and updates; the run is the failed
+// one of nextcloud, without a proposal yet.
+func newFixServer(t *testing.T) (*client, *updates.Manager, updates.Run) {
+	t.Helper()
 	var m *updates.Manager
 	c := newServerWith(t, func(ctx context.Context, s *Server) {
 		s.Review = review.New(s.Store.DB, s.Hub)
@@ -60,6 +60,15 @@ func TestUpdateFixRoutes(t *testing.T) {
 	if nc.ID == 0 || nc.Fix != nil {
 		t.Fatalf("seeded nextcloud run: %+v", nc)
 	}
+	return c, m, nc
+}
+
+// The update assistant on the demo world: nextcloud's reverted update gets
+// a proposal with masked secrets, read keys can only look, and the PR is a
+// new update run.
+func TestUpdateFixRoutes(t *testing.T) {
+	c, m, nc := newFixServer(t)
+	ctx := context.Background()
 	fixPath := fmt.Sprintf("/api/v1/updates/runs/%d/fix", nc.ID)
 
 	ro := c.newKey("lector", []string{"read"}, false)

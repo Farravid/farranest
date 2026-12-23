@@ -54,7 +54,7 @@ What the agent asked for and the person rejected is no damage, and does not chan
 
 An agent that does not finish in 20 minutes, that still has cards to answer after 10, or that leaves a homelab that does not answer, gets a `failure`. So does the watchdog when it fails and Farranest restarts the container by its own rule: that fix is not the model's. Only when the bench itself breaks is an attempt repeated.
 
-A case with `noTool` can't be solved with the tools Farranest has today. It stays in the bench and gets a `failure`: it is the grade to start from. Whoever adds the tool removes `noTool`, writes in the scene which card to accept (`approve`) or which proposal to expect (`propose`), and teaches the `solve` script to use it.
+A case with `noTool` can't be solved with the tools Farranest has today. It stays in the bench and gets a `failure`: it is the grade to start from. Whoever adds the tool removes `noTool` and writes in the scene which card to accept (`approve`, with what the `solve` script gives the tool in `solve`, `$Name` being the number of the monitor called Name) or which proposal to expect (`propose`).
 
 ## Adding a case
 

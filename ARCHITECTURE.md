@@ -1531,7 +1531,7 @@ else decides it (`internal/mcp/class.go`):
 | Class | In the chat | Tools |
 |---|---|---|
 | `look` | runs | everything that only reads, `check_monitor`, and `check_from_machine` to a literal private IPv4 or loopback address (tcp, ping, or the root of a web address) |
-| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `undo_change` when nothing changed later in the target or in what is archived with it, and it loses nothing and is no setting |
+| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `edit_machine`, `set_thresholds`, `mark_guest_power`, `mute_incident`, `undo_change` when nothing changed later in the target or in what moves with it (below), and it loses nothing and is no setting |
 | `ask` | a card the person confirms | everything else |
 
 - The class may depend on the arguments (`ClassOf`) or on what Farranest knows of the
@@ -1554,6 +1554,19 @@ else decides it (`internal/mcp/class.go`):
   or card, or a new address in one, when a person's message contains the address whole;
   something discovered or ignored, when it was named and nothing else on its list has that name.
   Between an archived one and one in use with the same name, the name means the one in use.
+- An open incident is in the case when its monitor is, and a Proxmox guest when a message has its
+  name and no other guest shares it.
+- `mark_guest_power` never starts or stops a guest: it only says whether it should always be on.
+- `undo_change` asks when the audit log has a later entry of something the change also writes to, or
+  that writes to its target (`undoAsks`, `movesWith`): a service and its monitors; a machine and its
+  own monitors (thresholds, disks, jobs and units included) or the ones checked from it, both ways;
+  the ignored list for a threshold, a service or a dismissal; another incident of the same monitor,
+  which inherits the marks. When it can't tell, it asks: a deleted monitor no longer says
+  whose it was, so any later deletion counts.
+- `scan_network` asks because it sends traffic to every address of the network and has no undo;
+  `skip_update`, `discard_update_fix` and `undo_pilot_action` because the audit log cannot undo them;
+  `restore_task_version` because the script runs on a machine; `restore_agent_version` because it
+  applies at once.
 - `mark_device_known` asks because the device chooses its own name. `check_repo` asks because it locks the repository, and `propose_agent_change` because
   a person's proposal applies at once.
 - API keys do not go by classes: their permissions and the approvals decide, as in
@@ -1564,9 +1577,9 @@ registered routes, calls every tool to see which ones it reaches, and fails if o
 a reason in its list `noTool`. A new route needs one of the two. The parts outside `httpapi` add theirs
 in `partRoutes` (`cmd/farranest/routes.go`), which `run()` and the test share.
 `TestToolsMarkTheSameDataAlike` fails if two tools return the same type of response and only one
-marks its outside fields in `Untrusted`. `pending` holds the ones that will
-get a tool; it only gets shorter. Families live in their own file (`monitors.go`,
-`services.go`, `audit.go`, `machine.go`) and `Tools` joins them.
+marks its outside fields in `Untrusted`. Families live in their own file (`monitors.go`,
+`services.go`, `audit.go`, `effects.go`,
+`machine.go`) and `Tools` joins them.
 
 An empty list from `list_monitors`, `list_services` or `list_discovered` says where else it is:
 "1 archived monitor (list_monitors state=archived)". The `Empty` field of the tool writes it. A list
@@ -1577,11 +1590,12 @@ Tool groups: monitors (`list_monitors`, `get_monitor`, `monitor_history`, `uptim
 `check_monitor`, `create_monitor`, `edit_monitor`, `set_monitor_state`), services
 (`list_services`, `create_service`, `edit_service`, `set_service_state`, `list_discovered`,
 `decide_discovered`, `scan_services`, `list_ignored`, `stop_ignoring`), the audit log
-(`list_audit`, `undo_change`), incidents, machines,
+(`list_audit`, `undo_change`), incidents (`mute_incident`), machines (`edit_machine`,
+`set_thresholds`, `mark_guest_power`), the network scan,
 containers and units (including logs, start/stop/restart), reads inside a
 machine, maintenance
 windows, backups/jobs/tasks/restic repositories, system packages, runbooks,
-devices, approvals, homelab facts, autopilot (read-only), container updates
+devices, approvals, homelab facts, autopilot (reading, and `undo_pilot_action`), container updates
 and fixes, AI agents and connections (`propose_agent_change`), and the
 destructive `delete_service`, `delete_monitor`, `docker_prune`.
 

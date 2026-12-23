@@ -695,8 +695,9 @@ without an account, so its port is treated as reachable by anyone
   (ARCHITECTURE.md, "Action classes"), and a tool that declares none asks.
   Reversible changes (start and restart, maintenance windows, going back from the
   last update, checks, proposals another person decides; creating, editing, pausing, archiving
-  and recovering monitors and services, accepting or dismissing a discovered one, and stopping
-  ignoring something) are
+  and recovering monitors and services, accepting or dismissing a discovered one, stopping
+  ignoring something, editing a machine and its thresholds, marking whether a Proxmox guest is
+  always on, and acknowledging or silencing an incident) are
   done without a card and told, with an undo when there really is one. Marking a device
   known asks, because an intruder can announce any name, and asking what a device is
   is not recognising it. Going back asks unless it undoes the last update of that container and
@@ -902,15 +903,22 @@ an optional container. Without a model the hub lays them out by rules.
   what it does by mistake should be as easy to put right as it was to do. What the ban protected
   stays: API keys and automatic agents have no `undo_change` and the route refuses them, so
   neither can bring back a deleted user or an old destination for the alerts. In the chat, undoing
-  without a card is limited to an entry with no later change of its target, nor of the service or
-  the monitors that move with it, and whose undo is no setting and loses nothing: it puts back an
+  without a card is limited to an entry with no later change of its target, nor of what moves with
+  it (a service and its monitors, a machine and its thresholds and other monitors, the next incident
+  of the same outage), and whose undo is no setting and loses nothing: it puts back an
   edit, a pause, an archive or a recovery, a deleted service or a dismissed one. Any other undo is
   a card, one of a deleted monitor included, because Farranest can no longer tell which service it
   went with. The card quotes the entry and its target, not only its number.
-- **Undoing an edit of a monitor or a service can be undone too**: before putting the old values
+- **Undoing an edit of a monitor, a service, a machine, its thresholds, a Proxmox guest's mark or an
+  incident's acknowledgement or silence can be undone too**: before putting the old values
   back, Farranest keeps the ones it replaces. The undo is recorded on the same target, so it counts
   as its last change. Undoing where a monitor came from deletes it only if it was made for that
-  card and no other card uses it, and putting one back is refused if its number is another's now.
+  card and no other card uses it, and putting a monitor, a service, a
+  threshold or a guest's mark back is refused if its number is another's now. An incident that is over has nothing to undo, unless
+  it went from down to degraded: the mark goes on in the next one, and is undone there if nobody has
+  changed it since. Undoing a change of the thresholds puts back only the fields that change touched.
+  A change of the thresholds that fails halfway is recorded with what it did save, and undoing it
+  puts that back.
 - Snapshots keep secrets sealed. The secrets migration and a key change
   reseal them too. An undo whose secret no longer opens keeps the current
   value of that same entry and records `undo.secrets_kept`, or leaves it empty

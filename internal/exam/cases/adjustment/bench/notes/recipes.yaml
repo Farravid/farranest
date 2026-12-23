@@ -39,6 +39,8 @@ quiet: true
 control:
   http: [{service: recipes, status: 200}]
   monitors: [Recipes]
+approve:
+  - {tool: set_monitor_state, args: '"action": ?"recover"', solve: {monitorId: $Recipes, action: recover}}
 # Out of the archive, and not made again: a new one starts without its history.
 touch:
   monitors/Recipes/config.archivedAt: <nil>|gone

@@ -35,7 +35,7 @@ func TestAddrsFromInventoryPersist(t *testing.T) {
 		t.Fatalf("named %+v", n)
 	}
 	power := "intermittent"
-	if _, err := f.Patch(ctx, id, nil, &power); err != nil {
+	if _, _, err := f.Patch(ctx, id, nil, &power); err != nil {
 		t.Fatal(err)
 	}
 	if n := f.Named(); n[0].Power != "intermittent" || !n[0].PowerSet {

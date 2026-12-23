@@ -156,7 +156,7 @@ func (s *Server) monitorsPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	s.Audit.Record(r.Context(), c.actor(), "monitor.update", fmt.Sprintf("monitor:%d", id), fmt.Sprintf("Monitor “%s” edited", v.Name),
-		audit.NewUndo("monitor.restore", monitorSnap{prev, tok}))
+		audit.NewUndo("monitor.restore", monitorSnap{Config: prev, Token: tok}))
 	writeJSON(w, 200, v)
 }
 
@@ -173,7 +173,7 @@ func (s *Server) monitorsDelete(w http.ResponseWriter, r *http.Request, c *req) 
 	}
 	s.Store.DB.ExecContext(r.Context(), `UPDATE services SET monitor_id=NULL WHERE monitor_id=?`, id)
 	s.Audit.Record(r.Context(), c.actor(), "monitor.delete", fmt.Sprintf("monitor:%d", id), fmt.Sprintf("Monitor “%s” deleted", prev.Name),
-		audit.NewUndo("monitor.restore", monitorSnap{prev, tok}))
+		audit.NewUndo("monitor.restore", monitorSnap{Config: prev, Token: tok, Created: s.Engine.CreatedAt(r.Context(), id)}))
 	s.Hub.Publish("services", map[string]int64{"monitorId": id})
 	w.WriteHeader(204)
 }
@@ -201,7 +201,7 @@ func (s *Server) monitorsPause(w http.ResponseWriter, r *http.Request, c *req) {
 		msg = fmt.Sprintf("Monitor “%s” paused", v.Name)
 	}
 	s.Audit.Record(r.Context(), c.actor(), "monitor.pause", fmt.Sprintf("monitor:%d", id), msg,
-		audit.NewUndo("monitor.restore", monitorSnap{prev, tok}))
+		audit.NewUndo("monitor.restore", monitorSnap{Config: prev, Token: tok}))
 	writeJSON(w, 200, v)
 }
 
@@ -232,7 +232,7 @@ func (s *Server) monitorArchiveRoute(w http.ResponseWriter, r *http.Request, c *
 			action, msg = "monitor.unarchive", fmt.Sprintf("Monitor “%s” unarchived", v.Name)
 		}
 		s.Audit.Record(r.Context(), c.actor(), action, fmt.Sprintf("monitor:%d", id), msg,
-			audit.NewUndo("monitor.restore", monitorSnap{prev, tok}))
+			audit.NewUndo("monitor.restore", monitorSnap{Config: prev, Token: tok}))
 	}
 	writeJSON(w, 200, v)
 }
