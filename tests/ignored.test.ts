@@ -8,8 +8,9 @@ const t = (k: string) => (es as Record<string, string>)[k]
 
 test('an ignored threshold is named in the language of the page', () => {
   const it = { kind: 'threshold', ref: '1:disk:/srv/media:warning', name: 'disk /srv/media', metric: 'disk', target: '/srv/media', at } as const
-  assert.equal(ignoredName(it, t), 'Disco /srv/media')
-  assert.equal(ignoredName({ ...it, metric: 'cpuTemp', target: '' }, t), 'Temperatura de CPU')
+  assert.notEqual(ignoredName(it, t), it.name)
+  assert.equal(ignoredName(it, t), `${es['metric.disk']} /srv/media`)
+  assert.equal(ignoredName({ ...it, metric: 'cpuTemp', target: '' }, t), es['metric.cpuTemp'])
 })
 
 test('the rest keep the name they have', () => {
