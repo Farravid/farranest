@@ -128,10 +128,9 @@ func TestLookDiskWithADeadMount(t *testing.T) {
 			t.Errorf("round %d: %v", round, got)
 		}
 	}
-	close(calls)
 	n := 0
-	for p := range calls {
-		if p == "/mnt/nas" {
+	for range len(calls) { // not closed: the stuck call is still running
+		if <-calls == "/mnt/nas" {
 			n++
 		}
 	}
