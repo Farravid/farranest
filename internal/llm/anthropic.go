@@ -83,19 +83,12 @@ func (a *anthropic) send(ctx context.Context, r Request, onText func(string)) (M
 	if r.Temperature != nil {
 		body["temperature"] = *r.Temperature
 	}
-	conf := map[string]any{}
-	if r.Schema != nil {
-		conf["format"] = map[string]any{"type": "json_schema", "schema": r.Schema}
-	}
 	switch r.Reasoning {
 	case "":
 	case ReasoningOff:
-		conf["effort"] = "low"
+		body["output_config"] = map[string]any{"effort": "low"}
 	default:
-		conf["effort"] = r.Reasoning
-	}
-	if len(conf) > 0 {
-		body["output_config"] = conf
+		body["output_config"] = map[string]any{"effort": r.Reasoning}
 	}
 	if len(r.Tools) > 0 {
 		var tools []map[string]any
@@ -192,9 +185,6 @@ func (s *anthropicStream) event(data []byte) (bool, error) {
 	case "message_delta":
 		if ev.Delta.StopReason == "max_tokens" {
 			out.CutShort = true
-		}
-		if ev.Delta.StopReason == "schema_enforcement_failed" {
-			return true, ErrSchema
 		}
 		if ev.Usage.Out > 0 {
 			out.OutTokens = ev.Usage.Out

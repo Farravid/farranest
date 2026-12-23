@@ -76,11 +76,6 @@ type Request struct {
 	// Temperature fixes the sampling (nil: the adapter's default). The
 	// Claude Code CLI has no way to set it.
 	Temperature *float64
-	// Schema is the JSON schema the answer must follow (nil: free text). A
-	// server that refuses it is asked again without it, and the Claude Code
-	// CLI never gets it: the prompt must describe the answer too, and the
-	// caller must check it.
-	Schema map[string]any
 	// Reasoning is how much the model may reason before it answers: one of the
 	// Reasoning* levels, "" for the server's own. A server that refuses it is
 	// asked again without it; the Claude Code CLI never gets it.
@@ -164,8 +159,7 @@ func CompleteImages(ctx context.Context, p Provider, system, user string, images
 	return answer(ctx, p, Request{System: system, Messages: []Msg{{Role: "user", Text: user, Images: images}}, MaxTokens: maxTokens, Temperature: Zero()})
 }
 
-// Ask is Complete for a request with more to say (its schema, how much to
-// reason).
+// Ask is Complete for a request with more to say (how much to reason).
 func Ask(ctx context.Context, p Provider, r Request) (string, Usage, error) { return answer(ctx, p, r) }
 
 func answer(ctx context.Context, p Provider, r Request) (string, Usage, error) {
@@ -191,8 +185,9 @@ func maxTokens(r Request) int {
 // limit, which is set for the answer alone.
 const reasoningRoom = 4000
 
-// ErrSchema: the server says the answer it gave does not follow the schema.
-var ErrSchema = errors.New("The AI's answer does not have the shape it was asked for")
+// moreRoom is the same for a model asked to reason a lot, whatever the answer's
+// limit is.
+const moreRoom = 16000
 
 // ErrOnlyReasoned: the model works, but it never got to the answer.
 var ErrOnlyReasoned = errors.New("The AI reached its answer limit while still reasoning")
@@ -208,10 +203,14 @@ type thinker struct{ reasons, noRoom atomic.Bool }
 func (t *thinker) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 	r.MaxTokens = maxTokens(r)
 	tight := r
-	small := r.MaxTokens <= reasoningRoom && !t.noRoom.Load()
+	room := reasoningRoom
+	if r.Reasoning == ReasoningHigh {
+		room = moreRoom
+	}
+	small := (r.MaxTokens <= reasoningRoom || r.Reasoning == ReasoningHigh) && !t.noRoom.Load()
 	roomy := small && (r.Reasoning != ReasoningOff || t.reasons.Load())
 	if roomy {
-		r.MaxTokens += reasoningRoom
+		r.MaxTokens += room
 	}
 	m, err := send(r)
 	var he *httpError
@@ -224,7 +223,7 @@ func (t *thinker) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 	if err == nil && small && !roomy && silent(m) {
 		t.reasons.Store(true)
 		in, out := m.InTokens, m.OutTokens
-		r.MaxTokens += reasoningRoom
+		r.MaxTokens += room
 		m, err = send(r)
 		m.InTokens += in
 		m.OutTokens += out
@@ -239,16 +238,13 @@ func (t *thinker) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 }
 
 // options remembers what this client's server refuses of a request.
-type options struct{ noSchema, noTemperature, noReasoning atomic.Bool }
+type options struct{ noTemperature, noReasoning atomic.Bool }
 
 // ask sends r, and again without the option the server's refusal names. A
-// refusal that names none may still be about the schema or the reasoning
-// (servers word it in many ways), so they go too, one by one; a request that is
-// wrong for another reason fails again the same.
+// refusal that names none may still be about the reasoning (servers word it in
+// many ways), so it goes too; a request that is wrong for another reason fails
+// again the same.
 func (o *options) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
-	if o.noSchema.Load() {
-		r.Schema = nil
-	}
 	if o.noTemperature.Load() {
 		r.Temperature = nil
 	}
@@ -276,10 +272,6 @@ func (o *options) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 		switch {
 		case r.Temperature != nil && strings.Contains(body, "temperature"):
 			r.Temperature, dropped = nil, append(dropped, &o.noTemperature)
-		case r.Reasoning != "" && (strings.Contains(body, "effort") || strings.Contains(body, "reason") || strings.Contains(body, "thinking")):
-			r.Reasoning, dropped = "", append(dropped, &o.noReasoning)
-		case r.Schema != nil:
-			r.Schema, dropped = nil, append(dropped, &o.noSchema)
 		case r.Reasoning != "":
 			r.Reasoning, dropped = "", append(dropped, &o.noReasoning)
 		default:

@@ -262,7 +262,7 @@ func (p *Pilot) hUndo(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 }
 
 func (p *Pilot) hRun(w http.ResponseWriter, r *http.Request, c caller.Caller) {
-	n := p.Detect(r.Context())
+	n := p.detect(r.Context(), true)
 	writeJSON(w, 200, map[string]int{"proposed": n})
 }
 

@@ -89,10 +89,6 @@ func (o *openAI) send(ctx context.Context, r Request, onText func(string)) (Msg,
 	default:
 		body["reasoning_effort"] = r.Reasoning
 	}
-	if r.Schema != nil {
-		body["response_format"] = map[string]any{"type": "json_schema",
-			"json_schema": map[string]any{"name": "answer", "strict": true, "schema": r.Schema}}
-	}
 	if len(r.Tools) > 0 {
 		var tools []map[string]any
 		for _, t := range r.Tools {

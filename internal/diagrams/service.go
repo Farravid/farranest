@@ -13,6 +13,7 @@ import (
 	"github.com/farravid/farranest/internal/archify"
 	"github.com/farravid/farranest/internal/homelab"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/schedule"
 )
 
 // Renderer is the farranest-archify container (internal/archify.Client).
@@ -39,14 +40,17 @@ type Service struct {
 	// (nil or false: rules only).
 	Agents perfiles.Runner
 	AIOn   func() bool
-	Now    func() time.Time
-	Log    *slog.Logger
+	// Daily is the time of day the agent works at (nil or zero: right away).
+	Daily func() schedule.Daily
+	Now   func() time.Time
+	Log   *slog.Logger
 	// Settle is how long the facts must stay the same before a redraw
 	// (default 10 min); AIEvery the least time between automatic AI passes
 	// (default 6 h); Tick how often the graph is looked at (default 1 min).
 	// AnalyzeEvery is how often, with the AI on and nothing changed, the
 	// agent looks at the whole homelab again (default 7 days).
-	Settle, AIEvery, Tick, AnalyzeEvery time.Duration
+	// Limit is how long a generation a person asked for may take (default 2 h).
+	Settle, AIEvery, Tick, AnalyzeEvery, Limit time.Duration
 
 	mu      sync.Mutex
 	running bool
@@ -85,6 +89,30 @@ func (s *Service) facts(ctx context.Context) Facts {
 
 func (s *Service) aiOn() bool { return s.Agents != nil && s.AIOn != nil && s.AIOn() }
 
+// daily is the agent's time of day (not On: there is no AI, or it works right
+// away).
+func (s *Service) daily() schedule.Daily {
+	if s.Daily == nil || !s.aiOn() {
+		return schedule.Daily{}
+	}
+	return s.Daily()
+}
+
+// NextPass is when the agent's next daily pass goes out; nil when it works
+// right away, has no model or has not drawn its first map.
+func (s *Service) NextPass(ctx context.Context) *time.Time {
+	d := s.daily()
+	if !d.On() {
+		return nil
+	}
+	st := s.Store.State(ctx)
+	if st.Fingerprint == "" {
+		return nil // the first map doesn't wait
+	}
+	t := d.Next(s.now(), st.lastDaily(), st.retryAt())
+	return &t
+}
+
 // Start looks at the facts every Tick until ctx ends.
 func (s *Service) Start(ctx context.Context) {
 	s.mu.Lock()
@@ -105,7 +133,9 @@ func (s *Service) Start(ctx context.Context) {
 	}
 }
 
-// Step redraws when the facts changed and have settled.
+// Step redraws when the facts changed and have settled. When the agent works
+// once a day, the changes wait for its time and go out in one pass over the
+// whole homelab; the first map never waits.
 func (s *Service) Step(ctx context.Context) {
 	f := s.facts(ctx)
 	if f.Empty() {
@@ -113,10 +143,16 @@ func (s *Service) Step(ctx context.Context) {
 	}
 	st := s.Store.State(ctx)
 	now := s.now()
+	daily := s.daily()
+	waits := daily.On() && st.Fingerprint != ""
+	early := waits && (now.Before(st.retryAt()) || !daily.Due(now, st.lastDaily()))
 	if f.Fingerprint() == st.Fingerprint && s.Lang() == st.Lang {
 		if !st.Changed.IsZero() {
 			st.Changed = time.Time{}
 			s.Store.SetState(ctx, st)
+		}
+		if early {
+			return
 		}
 		if s.analysisDue(st, now) {
 			if _, err := s.Renderer.Health(ctx); err != nil {
@@ -125,6 +161,11 @@ func (s *Service) Step(ctx context.Context) {
 			if err := s.Regenerate(ctx, Options{Scope: "all"}); err != nil && !errors.Is(err, ErrBusy) {
 				s.log().Warn("homelab map: weekly analysis failed", "err", err)
 			}
+		} else if waits {
+			// Nothing to do at its time: what changes from now on waits for
+			// tomorrow's.
+			st.LastDaily = now
+			s.Store.SetState(ctx, st)
 		}
 		return
 	}
@@ -134,16 +175,20 @@ func (s *Service) Step(ctx context.Context) {
 		s.Store.SetState(ctx, st)
 		return
 	}
-	if !first && now.Sub(st.Changed) < or(s.Settle, 10*time.Minute) {
+	if early || !first && now.Sub(st.Changed) < or(s.Settle, 10*time.Minute) {
 		return
 	}
-	if s.aiOn() && now.Before(st.NextAI) {
+	if !waits && s.aiOn() && now.Before(st.NextAI) {
 		return
 	}
 	if _, err := s.Renderer.Health(ctx); err != nil {
 		return
 	}
-	if err := s.Regenerate(ctx, Options{Scope: "auto"}); err != nil && !errors.Is(err, ErrBusy) {
+	o := Options{Scope: "auto"}
+	if waits {
+		o.Scope = "all"
+	}
+	if err := s.Regenerate(ctx, o); err != nil && !errors.Is(err, ErrBusy) {
 		s.log().Warn("homelab map: regeneration failed", "err", err)
 	}
 }
@@ -151,14 +196,22 @@ func (s *Service) Step(ctx context.Context) {
 // analysisDue: the AI is on, has drawn before, and its last look at the
 // whole homelab (or, before the first, its last pass) is AnalyzeEvery old.
 func (s *Service) analysisDue(st State, now time.Time) bool {
-	if !s.aiOn() || st.LastAI.IsZero() || now.Before(st.NextAI) {
+	every := or(s.AnalyzeEvery, 7*24*time.Hour)
+	if s.daily().On() {
+		// It comes at a time of day, a while after the last one began: without
+		// some slack a week would be eight days.
+		every -= 12 * time.Hour
+	} else if now.Before(st.NextAI) {
+		return false
+	}
+	if !s.aiOn() || st.LastAI.IsZero() {
 		return false
 	}
 	last := st.LastAnalysis
 	if last.IsZero() {
 		last = st.LastAI
 	}
-	return now.Sub(last) >= or(s.AnalyzeEvery, 7*24*time.Hour)
+	return now.Sub(last) >= every
 }
 
 // Options of a regeneration. Scope: auto (the service's), changed, one, all.
@@ -171,6 +224,7 @@ type Options struct {
 var (
 	ErrBusy      = errors.New("The map is already being regenerated")
 	ErrUnchanged = errors.New("Nothing has changed since the last generation")
+	errTooLong   = errors.New("The generation took too long and was stopped")
 	ErrNoFacts   = errors.New("Farranest has no facts about the homelab yet: add a machine first")
 )
 
@@ -219,7 +273,7 @@ func (s *Service) RegenerateNow(o Options) error {
 		return ErrBusy
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+		ctx, cancel := context.WithTimeout(context.Background(), or(s.Limit, 2*time.Hour))
 		defer cancel()
 		if err := s.Regenerate(ctx, o); err != nil && !errors.Is(err, ErrBusy) {
 			s.log().Warn("homelab map: regeneration failed", "err", err)
@@ -266,23 +320,35 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 	if s.aiOn() {
 		run.By = "ai"
 		put, deleted, err = s.aiPass(ctx, p, &run)
-		if err != nil && run.By == "ai" && p.prev == nil {
+		if err != nil && (p.prev == nil || errors.Is(err, perfiles.ErrOff)) {
 			err = errors.Join(err, s.standIn(ctx, p))
 		}
 	} else {
 		put, deleted, err = s.rulesPass(ctx, p, &run)
 	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		// Out of time is a failure like any other: it is told and waited
+		// after. A hub that stops cancels ctx instead, and nothing is kept.
+		ctx = context.WithoutCancel(ctx)
+		if err != nil {
+			err = errTooLong
+		}
+	}
 	run.Duration = s.now().Sub(start).Milliseconds()
 	st := s.Store.State(ctx)
 	if run.By == "ai" {
+		st.NoAnswer = !run.answered
 		if run.answered {
 			st.LastAI = s.now()
 			if p.analysis {
 				st.LastAnalysis = st.LastAI
 			}
+			if o.Scope == "all" {
+				st.LastDaily = st.LastAI
+			}
 		}
 		// A quick failure does not shorten a wait already set.
-		if next := s.now().Add(s.aiWait(run)); run.answered || next.After(st.NextAI) {
+		if next := s.now().Add(s.aiWait(run, err)); run.answered || next.After(st.NextAI) {
 			st.NextAI = next
 		}
 	}
@@ -307,20 +373,19 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 	return err
 }
 
-// aiWait is how long after a run the next automatic AI pass may come. When
-// the model did not answer, the wait grows with the time the run took: a model
-// that is off is tried again soon, and neither one that fails after minutes
-// of work nor the renderer is busy more than 5% of the time.
-func (s *Service) aiWait(run Run) time.Duration {
+// aiWait is how long after a run the next automatic AI pass may come. Asking
+// again soon helps neither after an answer nor with the month's budget spent.
+func (s *Service) aiWait(run Run, err error) time.Duration {
 	every := or(s.AIEvery, 6*time.Hour)
-	if run.answered {
+	if run.answered || errors.Is(err, perfiles.ErrOff) {
 		return every
 	}
-	return min(every, 20*time.Duration(run.Duration)*time.Millisecond)
+	return schedule.Retry(time.Duration(run.Duration)*time.Millisecond, every)
 }
 
-// standIn keeps a map by the rules while the AI has not managed its first
-// generation. The baseline stays, so the AI still owes it.
+// standIn keeps the rules' diagrams up to date while the AI has not managed its
+// first generation or cannot be asked (its budget is spent). The AI's own stay
+// as they are, and so does the baseline: the AI still owes the changes.
 func (s *Service) standIn(ctx context.Context, p *plan) error {
 	p.affected = map[string]string{}
 	for n, sp := range p.specs {

@@ -16,6 +16,7 @@ import (
 	"github.com/farravid/farranest/internal/agentes"
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/l10n"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/settings"
 )
@@ -87,6 +88,16 @@ type agentBudgetView struct {
 	Paid   bool `json:"paid"`   // the model it uses now counts
 }
 
+// agentScheduleView is when the agent works.
+type agentScheduleView struct {
+	// CanWait: it may work once a day; else it answers what just happened.
+	CanWait bool   `json:"canWait"`
+	DailyAt string `json:"dailyAt"` // "HH:MM"; "": right away
+	// Next is when the next daily pass goes out (nil: none is waiting for
+	// its time).
+	Next *time.Time `json:"next"`
+}
+
 // agentDecidesView is what an agent settles on its own. Policy is the
 // pilot's policy that governs it ("": none; the kind says it all).
 type agentDecidesView struct {
@@ -106,13 +117,17 @@ type agentView struct {
 	Autonomy *string        `json:"autonomy"`
 	Acts     *agentActsView `json:"acts"`
 	// Decides is what it settles on its own, with the policy that governs it.
-	Decides   *agentDecidesView `json:"decides"`
-	Budget    agentBudgetView   `json:"budget"`
-	Modified  bool              `json:"modified"`
-	Version   int               `json:"version"`
-	UpdatedBy *string           `json:"updatedBy"`
-	UpdatedAt *time.Time        `json:"updatedAt"`
-	Activity  perfiles.Counts   `json:"activity"`
+	Decides  *agentDecidesView `json:"decides"`
+	Budget   agentBudgetView   `json:"budget"`
+	Schedule agentScheduleView `json:"schedule"`
+	// Reasoning is how much its model reasons: "" (the server decides), low
+	// or high.
+	Reasoning string          `json:"reasoning"`
+	Modified  bool            `json:"modified"`
+	Version   int             `json:"version"`
+	UpdatedBy *string         `json:"updatedBy"`
+	UpdatedAt *time.Time      `json:"updatedAt"`
+	Activity  perfiles.Counts `json:"activity"`
 }
 
 type agentVersionView struct {
@@ -228,6 +243,24 @@ type pilotBrakes interface {
 	Release(ctx context.Context, source, by string)
 }
 
+// agentSchedule is when the agent works, with its next daily pass.
+func (s *Server) agentSchedule(ctx context.Context, p perfiles.Profile) agentScheduleView {
+	v := agentScheduleView{CanWait: p.CanWait, DailyAt: s.Agents.Settings(p.ID).DailyAt}
+	switch p.ID {
+	case "diagrams":
+		if s.Map != nil {
+			v.Next = s.Map.NextPass(ctx)
+		}
+	case "inventory":
+		if d, ok := s.Pilot.(interface {
+			NextAI(context.Context) *time.Time
+		}); ok {
+			v.Next = d.NextAI(ctx)
+		}
+	}
+	return v
+}
+
 func (s *Server) agentView(ctx context.Context, p perfiles.Profile, c *req) agentView {
 	cur := s.Agents.Current(p.ID)
 	ai := s.Settings.Get().AI
@@ -244,6 +277,7 @@ func (s *Server) agentView(ctx context.Context, p perfiles.Profile, c *req) agen
 		v.Modes = append(v.Modes, agentModeView{ID: m.ID, Title: m.Title, When: m.When, Output: m.Output, MaxTokens: m.MaxTokens, Contract: m.Contract,
 			Tools: append([]string{}, m.Tools...), Effects: append([]string{}, m.Effects...)})
 	}
+	v.Schedule, v.Reasoning = s.agentSchedule(ctx, p), s.Agents.Settings(p.ID).Reasoning
 	v.Decides = s.agentDecides(p)
 	if au := s.agentAutonomy(p); au != "" {
 		v.Autonomy = &au
@@ -419,8 +453,14 @@ type agentInput struct {
 	// a version of the agent.
 	Autonomy *string `json:"autonomy"`
 	// Budget: tokens a month on a paid model (0: no limit).
-	Budget *int   `json:"budget"`
-	Note   string `json:"note"`
+	Budget *int `json:"budget"`
+	// DailyAt is the time of day ("06:00") an agent that can wait works at
+	// ("": right away), and Reasoning how much its model reasons (low, high
+	// or "", the server decides). Neither makes a version.
+	DailyAt   *string `json:"dailyAt"`
+	Reasoning *string `json:"reasoning"`
+
+	Note string `json:"note"`
 }
 
 type agentModelInput struct {
@@ -437,6 +477,8 @@ type agentState struct {
 	autonomy string
 	// setAutonomy: the person chose it (so "auto" lifts a brake).
 	setAutonomy bool
+	// settings are kept apart from the version too.
+	settings perfiles.Settings
 }
 
 // versionChanged: the change needs a new version of the agent (an
@@ -449,7 +491,7 @@ func versionChanged(cur perfiles.Version, next agentState) bool {
 func (s *Server) agentNext(id string, in agentInput) (agentState, error) {
 	cur := s.Agents.Current(id)
 	p, _ := perfiles.Get(id)
-	st := agentState{criteria: cur.Criteria, model: cur.Model, budget: cur.Budget, autonomy: s.agentAutonomy(p)}
+	st := agentState{criteria: cur.Criteria, model: cur.Model, budget: cur.Budget, autonomy: s.agentAutonomy(p), settings: s.Agents.Settings(id)}
 	switch {
 	case in.Original:
 		st.criteria = ""
@@ -467,6 +509,15 @@ func (s *Server) agentNext(id string, in agentInput) (agentState, error) {
 	}
 	if in.Budget != nil {
 		st.budget = *in.Budget
+	}
+	if in.DailyAt != nil {
+		st.settings.DailyAt = *in.DailyAt
+	}
+	if in.Reasoning != nil {
+		st.settings.Reasoning = *in.Reasoning
+	}
+	if err := perfiles.CheckSettings(p, st.settings); err != nil {
+		return st, err
 	}
 	if len(in.Note) > 500 {
 		return st, perfiles.ErrInvalid{Msg: "The note cannot be longer than 500 characters"}
@@ -518,7 +569,7 @@ func joinChanges(parts []string) string {
 	return fmt.Sprintf("%s; also %s", parts[0], joinChanges(parts[1:]))
 }
 
-func agentChange(ai settings.AI, p perfiles.Profile, cur perfiles.Version, curAu string, next agentState) string {
+func agentChange(ai settings.AI, p perfiles.Profile, cur perfiles.Version, curAu string, curSet perfiles.Settings, next agentState) string {
 	var parts []string
 	switch {
 	case next.criteria == cur.Criteria:
@@ -536,10 +587,35 @@ func agentChange(ai settings.AI, p perfiles.Profile, cur perfiles.Version, curAu
 	if next.budget != cur.Budget {
 		parts = append(parts, fmt.Sprintf("budget %s", budgetLabel(next.budget)))
 	}
+	parts = append(parts, settingsChange(curSet, next.settings)...)
 	if len(parts) == 0 {
 		parts = append(parts, "no changes")
 	}
 	return fmt.Sprintf("agent “%s”: %s", p.Title, joinChanges(parts))
+}
+
+// settingsChange says what changes in when an agent works and how much it
+// reasons.
+func settingsChange(cur, next perfiles.Settings) []string {
+	var parts []string
+	if next.DailyAt != cur.DailyAt {
+		if next.DailyAt == "" {
+			parts = append(parts, "works right away")
+		} else {
+			parts = append(parts, fmt.Sprintf("works once a day at %s", next.DailyAt))
+		}
+	}
+	if next.Reasoning != cur.Reasoning {
+		switch next.Reasoning {
+		case llm.ReasoningLow:
+			parts = append(parts, "reasons a little")
+		case llm.ReasoningHigh:
+			parts = append(parts, "reasons a lot")
+		default:
+			parts = append(parts, "the server decides how much it reasons")
+		}
+	}
+	return parts
 }
 
 func (s *Server) agentsUpdate(w http.ResponseWriter, r *http.Request, c *req) {
@@ -604,7 +680,7 @@ func (s *Server) agentsRestore(w http.ResponseWriter, r *http.Request, c *req) {
 		note = fmt.Sprintf("Back to version %d", n)
 	}
 	// A version doesn't carry the autonomy: that is the pilot's policy now.
-	s.agentSave(w, r, c, p, agentState{criteria: v.Criteria, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p)}, note)
+	s.agentSave(w, r, c, p, agentState{criteria: v.Criteria, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p), settings: s.Agents.Settings(p.ID)}, note)
 }
 
 func (s *Server) agentSave(w http.ResponseWriter, r *http.Request, c *req, p perfiles.Profile, next agentState, note string) {
@@ -617,8 +693,17 @@ func (s *Server) agentSave(w http.ResponseWriter, r *http.Request, c *req, p per
 			return
 		}
 	}
+	curSet := s.Agents.Settings(p.ID)
+	if parts := settingsChange(curSet, next.settings); len(parts) > 0 {
+		if err := s.Agents.SaveSettings(ctx, p.ID, next.settings); err != nil {
+			s.agentErr(w, err)
+			return
+		}
+		s.Audit.Record(ctx, c.actor(), "agent.update", "agent:"+p.ID, fmt.Sprintf("Changes agent “%s”: %s", p.Title, joinChanges(parts)), nil)
+		s.Hub.Publish("agent", map[string]any{"id": p.ID})
+	}
 	if versionChanged(cur, next) {
-		change := agentChange(s.Settings.Get().AI, p, cur, curAu, agentState{criteria: next.criteria, model: next.model, budget: next.budget, autonomy: curAu})
+		change := agentChange(s.Settings.Get().AI, p, cur, curAu, curSet, agentState{criteria: next.criteria, model: next.model, budget: next.budget, autonomy: curAu, settings: curSet})
 		v, err := s.Agents.Save(ctx, p.ID, next.criteria, next.model, cur.Autonomy, next.budget, c.actor(), strings.TrimSpace(note))
 		if err != nil {
 			s.agentErr(w, err)
@@ -701,7 +786,7 @@ func (s *Server) requestedAgent(ctx context.Context, op string, r *http.Request,
 		}
 		var in struct{ Note string }
 		json.Unmarshal(body, &in)
-		return p, agentState{criteria: v.Criteria, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p)}, firstNonEmptyStr(in.Note, fmt.Sprintf("Back to version %d", n)), true
+		return p, agentState{criteria: v.Criteria, model: v.Model, budget: v.Budget, autonomy: s.agentAutonomy(p), settings: s.Agents.Settings(p.ID)}, firstNonEmptyStr(in.Note, fmt.Sprintf("Back to version %d", n)), true
 	}
 	return p, next, "", false
 }
@@ -711,7 +796,7 @@ func (s *Server) describeAgent(ctx context.Context, op string, r *http.Request, 
 	if !ok {
 		return ""
 	}
-	change := agentChange(s.Settings.Get().AI, p, s.Agents.Current(p.ID), s.agentAutonomy(p), next)
+	change := agentChange(s.Settings.Get().AI, p, s.Agents.Current(p.ID), s.agentAutonomy(p), s.Agents.Settings(p.ID), next)
 	if note != "" {
 		return fmt.Sprintf("change %s. Reason: %s", change, note)
 	}
@@ -736,6 +821,9 @@ func (s *Server) agentApprovalDetail(ctx context.Context, op string, r *http.Req
 		fmt.Fprintf(&b, "Autonomy: %s → %s (pilot policy of %s)\n", au, next.autonomy, strings.Join(p.Actions, ", "))
 	}
 	fmt.Fprintf(&b, "Budget: %s → %s\n", budgetLabel(cur.Budget), budgetLabel(next.budget))
+	if parts := settingsChange(s.Agents.Settings(p.ID), next.settings); len(parts) > 0 {
+		fmt.Fprintf(&b, "When and how much it reasons: %s\n", joinChanges(parts))
+	}
 	b.WriteString("Criterion:\n")
 	b.WriteString(LineDiff(firstNonEmptyStr(cur.Criteria, p.Criteria), firstNonEmptyStr(next.criteria, p.Criteria)))
 	return b.String()

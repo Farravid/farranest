@@ -195,6 +195,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/review` | The review summary: what Farranest did alone and what needs approval. |
 | `internal/runbooks` | Named deterministic actions run through `caller.Doer`; today only `restart`. |
 | `internal/scanner` | farranest-scanner: sweeps, name resolution, vendor lookup. |
+| `internal/schedule` | When work that goes out once a day is due: time of day, zone, clock changes, retries. Pure. |
 | `internal/secrets` | AES-256-GCM sealing of secrets at rest, each value bound to its field (`v2:`); resealing of `v1:` and previous-key values at start (`cmd/farranest/reseal.go`). |
 | `internal/settings` | Configuration sections in the `kv` table; secret fields sealed. |
 | `internal/statuspage` | The public status page: its own listener, the page rendered from the chosen monitors, and its cache. |
@@ -1628,9 +1629,10 @@ object of the call.
 The agents are a fixed registry in `internal/perfiles` (`All`). Each has
 modes; a mode is a moment when the agent acts, with its contract, token limit,
 timeout, tools and how much the model may reason (`Mode.Reasoning`, empty for
-the server's own). The token limit is for the answer: `internal/llm` adds 4,000
-to reason, and remembers per call what the server refuses (that room, the
-reasoning level, the temperature).
+the server's own; what a person chose for the agent wins). The token limit is
+for the answer: `internal/llm` adds 4,000 to reason (16,000 at `high`), and
+remembers per call what the server refuses (that room, the reasoning level, the
+temperature).
 
 | Agent | Modes | Called from | Reads with | May request |
 |---|---|---|---|---|
@@ -1674,6 +1676,17 @@ falls back to the default connection if it is local, else the call is not
 made. Claude Code is not billed per token and is not budgeted; the chat is not
 budgeted.
 
+**Settings** (`agent_settings`, `perfiles.Settings`) are kept apart from the
+versions and read on every call or round, so a change needs no restart: how
+much the agent reasons, which at `high` also lengthens each call
+(`TimeToReason`), and, for an agent whose profile says `CanWait` (`diagrams`,
+`inventory`), the time of day it works at. `schedule.Daily` decides whether the
+day's pass is due from the time, the zone and when the last one was settled:
+the model answered, kept or not, or there was nothing to do. With no answer it
+is tried again the same day after `schedule.Retry`. While the inventory agent
+waits, the pilot's rules leave the devices it has not seen for it; a person's
+round (`POST /pilot/run`) asks right away.
+
 **Autonomy** exists only for agents that act (today the watchdog with
 `runbooks.on_alert`) and **is the autopilot's policy** for those actions
 (`auto`, `ask` or `never`). Always true: nothing
@@ -1681,7 +1694,7 @@ destructive is offered; one attempt per object (`Once`); after 3 failed
 automatic actions in a row (`pilot.BrakeAfter`) the agent is braked and its
 actions become proposals until a person sets it back to automatic.
 
-Changing criteria, connection, model, budget or autonomy (`PUT
+Changing criteria, connection, model, budget, settings or autonomy (`PUT
 /agents/{id}`, restore a version) needs `admin`; with an API key it waits for
 approval showing the diff. MCP `propose_agent_change` lets the chat or a key
 propose a change.
@@ -1803,7 +1816,10 @@ that fails any step is dropped and the diagrams in force stay (with none yet,
 the rules draw them and the AI still owes its first generation). AI passes run
 automatically at most every 6 hours, counting any in which the model answered;
 after one with no answer the wait is 20 times what the run took, up to those
-6 hours (`aiWait`). "Regenerate now" bypasses that and takes a
+6 hours (`aiWait`). When the agent works once a day (its default, 06:00), the
+changes wait for that pass, which has scope `all`; the first map never waits.
+With the budget spent (`ErrOff`) the AI's diagrams and the changes owed stay.
+"Regenerate now" bypasses all that, is stopped after 2 hours (`Limit`), and takes a
 scope (changed, one, all) and instructions of up to 1500 characters.
 
 **Analysis.** A run with scope `all`, the first generation, and a weekly pass

@@ -882,6 +882,8 @@ export interface MapState {
   ai: boolean
   running: boolean
   pending: boolean
+  /** When the agent's next daily pass draws the pending changes; null = right away, or without AI. */
+  next: string | null
   lang: 'en' | 'es'
   last: MapRun | null
   maxInstructions: number
@@ -1646,6 +1648,18 @@ export interface AgentBudget {
   paid: boolean
 }
 
+export interface AgentSchedule {
+  /** It may work once a day; otherwise it answers what has just happened. */
+  canWait: boolean
+  /** "HH:MM" in the installation's time zone; "" = right away. */
+  dailyAt: string
+  /** When the next daily pass goes out; null = none is waiting for its time. */
+  next: string | null
+}
+
+/** "" = the server decides. */
+export type AgentReasoning = '' | 'low' | 'high'
+
 export interface AgentSummary {
   id: string
   title: string
@@ -1659,6 +1673,8 @@ export interface AgentSummary {
   acts: AgentActs | null
   decides: AgentDecides | null
   budget: AgentBudget
+  schedule: AgentSchedule
+  reasoning: AgentReasoning
   modified: boolean
   version: number
   updatedBy: string | null

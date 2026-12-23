@@ -227,6 +227,13 @@ func TestReasoningGetsRoom(t *testing.T) {
 		if out, _, err := ask(p, 50, ""); err != nil || out != "ok" || !slices.Equal(*limits, []float64{4050}) {
 			t.Errorf("%s: %q %v, limits %v", provider, out, err, *limits)
 		}
+		// Asked to reason a lot, it gets more, however large the answer may be.
+		for _, max := range []int{50, 32000} {
+			p, limits = serve(r.answer)
+			if _, _, err := ask(p, max, ReasoningHigh); err != nil || !slices.Equal(*limits, []float64{float64(max + moreRoom)}) {
+				t.Errorf("%s, reasoning a lot: %v, limits %v", provider, err, *limits)
+			}
+		}
 		// Asked not to reason, it gets the room only if it reasons all the same.
 		for name, first := range map[string]string{"thought": r.thought, "half a tool call": r.call} {
 			p, limits := serve(first, r.answer)
@@ -286,9 +293,9 @@ func TestWholeAnswersAreKept(t *testing.T) {
 
 // A server that refuses an option works without it, and is not offered it again.
 func TestRefusedOptions(t *testing.T) {
-	full := Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, MaxTokens: 50, Temperature: Zero(), Reasoning: ReasoningLow, Schema: map[string]any{"type": "object"}}
+	full := Request{System: "s", Messages: []Msg{{Role: "user", Text: "u"}}, MaxTokens: 50, Temperature: Zero(), Reasoning: ReasoningLow}
 	for _, provider := range []string{OpenAI, Anthropic} {
-		for refused, words := range map[string]string{"temperature": "temperature is deprecated", "effort": "unknown field reasoning_effort", "schema": "bad request", "limit": "max_tokens: 4050 > 4000", "": ""} {
+		for refused, words := range map[string]string{"temperature": "temperature is deprecated", "effort": "bad request", "limit": "max_tokens: 4050 > 4000", "": ""} {
 			var seen []string
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				var body map[string]any
@@ -297,7 +304,6 @@ func TestRefusedOptions(t *testing.T) {
 				has := map[string]bool{
 					"temperature": body["temperature"] == float64(0),
 					"effort":      body["reasoning_effort"] != nil || conf["effort"] != nil,
-					"schema":      body["response_format"] != nil || conf["format"] != nil,
 					"limit":       body["max_tokens"].(float64) > 4000,
 				}
 				seen = append(seen, fmt.Sprint(has[refused]))

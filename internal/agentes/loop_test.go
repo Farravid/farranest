@@ -332,7 +332,7 @@ func TestLoopCheck(t *testing.T) {
 func TestReadToolsKeepIncidentID(t *testing.T) {
 	r := &Runner{Tools: &fakeTools{}, Pilot: &fakePilot{}}
 	l := r.newLoop(perfiles.Profile{}, perfiles.Mode{Tools: []string{"get_incident"}, Effects: []string{"run_runbook"}},
-		perfiles.Call{Act: func(string, map[string]any) (pilotgate.Request, error) { return pilotgate.Request{}, nil }}, nil)
+		perfiles.Call{Act: func(string, map[string]any) (pilotgate.Request, error) { return pilotgate.Request{}, nil }}, nil, "")
 	if len(l.defs) != 2 {
 		t.Fatalf("tools: %+v", l.defs)
 	}

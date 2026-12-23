@@ -14,7 +14,8 @@ import (
 // Its answer is only a suggestion; the detectors validate it like a rule's.
 type Suggester interface {
 	// Suggest gets items keyed by "id" and returns, per id, the fields it
-	// suggests: "icon", "group", "why" for services; "name" for devices.
+	// suggests: "icon", "group", "why" for services; "name" for devices. An
+	// error means the model did not answer.
 	Suggest(ctx context.Context, kind string, items []map[string]string) (map[string]map[string]string, error)
 }
 
@@ -36,9 +37,6 @@ func (s AISuggester) Suggest(ctx context.Context, kind string, items []map[strin
 	if len(items) == 0 {
 		return nil, nil
 	}
-	if len(items) > 40 {
-		items = items[:40]
-	}
 	data, _ := json.Marshal(items)
 	clean := strings.NewReplacer("<<<", "", ">>>", "").Replace(string(data))
 	var ask string
@@ -55,7 +53,7 @@ func (s AISuggester) Suggest(ctx context.Context, kind string, items []map[strin
 		subject = fmt.Sprintf("%d unnamed devices", len(items))
 	}
 	var ans map[string]map[string]string
-	_, err := s.Agents.Run(ctx, perfiles.Call{Agent: "inventory", Mode: "pilot", User: ask + "\n<<<data>>>\n" + clean + "\n<<<end>>>",
+	rep, err := s.Agents.Run(ctx, perfiles.Call{Agent: "inventory", Mode: "pilot", User: ask + "\n<<<data>>>\n" + clean + "\n<<<end>>>",
 		Subject: subject, Link: "/agents",
 		Outcome: func(out string) (string, error) {
 			out = strings.TrimSpace(out)
@@ -70,7 +68,7 @@ func (s AISuggester) Suggest(ctx context.Context, kind string, items []map[strin
 			}
 			return fmt.Sprintf("%d suggestions", len(ans)), nil
 		}})
-	if err != nil {
+	if err != nil && strings.TrimSpace(rep.Text) == "" {
 		return nil, err
 	}
 	return ans, nil

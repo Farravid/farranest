@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/l10n"
+	"github.com/farravid/farranest/internal/schedule"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/uptime"
 )
@@ -96,18 +97,8 @@ type chosen struct {
 	stale bool        // its last conclusive check is too old to say how it is now
 }
 
-// location is the time zone the page is read in. "Etc/UTC" is also the
-// setting's default, so then the server's own zone (TZ) counts: the hub's
-// maintenance windows and tasks run on it.
-func location(name string) *time.Location {
-	if loc, err := time.LoadLocation(name); err == nil && name != "" && name != "Etc/UTC" {
-		return loc
-	}
-	return time.Local
-}
-
 func (s *Server) build(ctx context.Context, conf settings.All, lang string, now time.Time) (page, error) {
-	loc := location(conf.General.Timezone)
+	loc := schedule.Location(conf.General.Timezone)
 	local := now.In(loc)
 	p := page{Lang: lang, OtherLang: l10n.ES, OtherName: "Español", CSS: s.cssVersion, Title: conf.StatusPage.Title} // spanish:ok
 	if lang == l10n.ES {

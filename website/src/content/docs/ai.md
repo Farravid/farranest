@@ -19,7 +19,7 @@ The model must support tool calling (Qwen, Llama 3.1 or later, Mistral and simil
 
 Models that reason before they answer work too, if the server sends the reasoning apart from the answer. Farranest leaves them 4,000 tokens to reason on top of the limit of each answer. A server that refuses such a large limit gets the smaller one.
 
-Some agents ask the model to reason less than it would by itself, because reasoning takes most of the time. Farranest sends that as `reasoning_effort` (and `thinking_budget_tokens` to turn it off) to an OpenAI-compatible server and as `output_config.effort` to Anthropic. A server that refuses one of these fields, or the temperature, is asked again without it.
+How much each agent reasons is on its page (see [When an agent works and how much it reasons](#when-an-agent-works-and-how-much-it-reasons)). With *The server decides*, some agents still ask the model to reason less in some of their tasks, because reasoning takes most of the time. Farranest sends the level as `reasoning_effort` (and `thinking_budget_tokens` to turn it off) to an OpenAI-compatible server and as `output_config.effort` to Anthropic. A server that refuses one of these fields, or the temperature, is asked again without it.
 
 If you have not set one up and Farranest finds Ollama or llama.cpp on your network, it saves the connection but leaves it **off** and asks you under *Overview › Waiting for you*. Until a person with a session approves it, it receives nothing. API keys and the autopilot cannot approve it.
 
@@ -63,11 +63,31 @@ Besides the assistant, four agents call the model at fixed moments. Each has edi
 | Agent | When it runs | What it may do |
 |---|---|---|
 | **Updates agent** | Before and after an update, a day later, and after a failure | Judge the risk and decide on its own whether to wait before an update (it holds the version for you) and whether an update broke after it (which rolls it back). A fix after a failure is only proposed. |
-| **Inventory agent** | When the autopilot names and groups new things | Suggest names, icons and groups. The autopilot applies them according to its policy for those actions (automatic, ask or never). |
+| **Inventory agent** | When there are unnamed services or devices: on each autopilot round or once a day, and when you start a round | Suggest names, icons and groups. The autopilot applies them according to its policy for those actions (automatic, ask or never). |
 | **Watchdog** | When an alert opens | Read the incident, logs and metrics, and propose one reversible action (a restart or a remedy task). Whether that runs alone is the autopilot's policy, which starts at *ask*. |
-| **Diagrams agent** | When the homelab's facts have changed and stayed stable, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
+| **Diagrams agent** | When the homelab's facts have changed: once a day (06:00) or as soon as they are stable. Also once a week, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
 
 The agents read with their own narrow permissions and never delete anything. A remedy task is a task of the incident's machine whose name starts with `remedy-`, with a manual trigger, enabled and applied. Its script runs as root, and if the watchdog's autopilot policy is *automatic* it runs without asking: give that name only to narrow fixes that are safe to repeat. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
+
+### When an agent works and how much it reasons
+
+Both are settings of each agent's page (*Automation → Pilot*, then the agent). They apply from its next call, without a restart, and are not part of its versions: going back to an earlier version leaves them as they are.
+
+**When it works.** The diagrams and inventory agents can wait, so you can choose between *Right away* and *Once a day* at a time of day. The diagrams agent comes set to once a day at 06:00, and the inventory agent to right away. The other agents answer something that has just happened (an alert, an update, your message), so they always work right away.
+
+Once a day means:
+
+- What comes up during the day waits and goes out in one pass. If there is nothing to do, the model is not called.
+- The time is in the time zone of *Settings → General*, also when the clocks change. If that is left at UTC, the server's own time zone counts.
+- If Farranest was off at that time, the pass goes out when it is back on, once, that same day.
+- If the model does not answer, Farranest tries again the same day. It waits longer the longer the failed try took, up to 6 hours. An answer that Farranest could not use counts as the day's pass.
+- What you ask for goes right away: *Regenerate now* on the map, or a round of the autopilot.
+
+The page says when the next pass is due.
+
+**How much it reasons.** *The server decides*, *A little* or *A lot*. *A lot* suits an agent that works at night: it gets 16,000 tokens to reason instead of 4,000, and at least 6 more minutes for each call. A server that does not support this option is asked again without it. Claude Code decides on its own, so there the setting has no effect.
+
+An API key that changes either setting waits for your approval, like any other change to an agent.
 
 ## Test your model
 

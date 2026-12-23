@@ -81,8 +81,13 @@ type Profile struct {
 	// Decides is what the agent settles on its own (one of the Decides*
 	// kinds), for the Agents page. Applies are the pilot's action ids whose
 	// policy says what its suggestions do ("applies" kind).
-	Decides  string
-	Applies  []string
+	Decides string
+	Applies []string
+	// CanWait: its work may wait for a time of day (Settings.DailyAt); the
+	// others answer something that has just happened. DailyAt is the time it
+	// starts with ("": right away).
+	CanWait  bool
+	DailyAt  string
 	Modes    []Mode
 	Criteria string // the original
 }
@@ -203,14 +208,14 @@ var All = []Profile{
 				Output:    "\"ok\", \"revisar\" (needs a look) or \"problema\" (a problem) with 2-4 sentences, in the task's detail. Anything other than \"ok\" degrades the task's monitor and notifies.",
 				MaxTokens: 700, Timeout: 3 * time.Minute, file: "system", Tools: systemTools},
 		}}),
-	profile(Profile{ID: "inventory", Title: "Inventory agent", Decides: DecidesApplies,
+	profile(Profile{ID: "inventory", Title: "Inventory agent", Decides: DecidesApplies, CanWait: true,
 		Applies: []string{pilotgate.ServicesClassify, pilotgate.DevicesName},
 		Purpose: "Gives names, icons and groups to new services and devices.",
 		Tools:   readTools + "  In addition to the data, each pilot message says which fields it asks for (icon, group and reason for services; name for devices).",
 		Scopes:  []string{"read"},
 		Modes: []Mode{
 			{ID: "pilot", Title: "Pilot",
-				When:      "On each pilot round with unnamed services or devices, if the pilot has the AI on.",
+				When:      "When there are unnamed services or devices, if the pilot has the AI on: on each pilot round or once a day, as set here, and when a person starts a round.",
 				Output:    "Suggestions the pilot applies according to its policy (automatic, ask or never), with \"Undo\" in its journal.",
 				MaxTokens: 1200, Timeout: 4 * time.Minute, Tools: []string{"list_services", "list_devices", "list_containers", "get_homelab_node"}},
 		}}),
@@ -240,11 +245,14 @@ var All = []Profile{
 				Effects: []string{"run_runbook", "restart_unit", "run_task"}},
 		}}),
 	profile(Profile{ID: "diagrams", Title: "Diagrams agent", Decides: DecidesDiagrams,
+		// The time the default update window ends at (settings.go): one pass
+		// draws what the night changed.
+		CanWait: true, DailyAt: "06:00",
 		Purpose: "Keeps the homelab map's diagrams clear and true when the homelab changes.",
 		Tools:   noTools + " It never acts on the homelab: what it writes is a diagram, which Farranest validates with archify and checks against the facts before keeping it.",
 		Modes: []Mode{
 			{ID: "regenerate", Title: "Regenerate",
-				When:      "When the homelab's facts change (after they have been stable for a while, at most every few hours), once a week to look at the whole homelab, or when a person asks for it in Infrastructure › Map.",
+				When:      "When the homelab's facts have changed: once a day over the whole homelab, or right away once they are stable, as set here. Also once a week without changes, and when a person asks for it in Infrastructure › Map.",
 				Output:    "The archify IR of the diagrams it changes or adds, and those it deletes. Farranest keeps them only if archify passes them and every app of the facts is visible in some diagram.",
 				MaxTokens: 32000, Timeout: 15 * time.Minute},
 			{ID: "repair", Title: "Repair",
