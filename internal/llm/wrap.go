@@ -57,6 +57,11 @@ func fit(text string) string {
 			n++
 		}
 		b.WriteString("]")
+		if n == 0 { // the first element alone is too long
+			if s, ok := shorten(text); ok {
+				return s
+			}
+		}
 		return b.String() + fmt.Sprintf("\n(Showing %d of %d items: the rest does not fit. Ask for a narrower filter if you need it.)", n, len(arr))
 	}
 	if s, ok := shorten(text); ok {
