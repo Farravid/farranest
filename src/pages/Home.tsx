@@ -436,14 +436,17 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
   const groups = [...new Set((useQuery<Service[]>('/services').data ?? []).map((s) => s.group).filter(Boolean))]
   const { toast } = useFeedback()
   const ref = useRef<HTMLDialogElement>(null)
-  const [form, setForm] = useState({
+  const initial = {
     name: service?.name ?? '',
     url: service?.url ?? 'https://',
     group: service?.group ?? '',
     icon: service?.icon ?? '',
     description: service?.description ?? '',
     createMonitor: true,
-  })
+    loginSet: service?.loginSet ?? '',
+  }
+  const [form, setForm] = useState(initial)
+  const [login, setLogin] = useState<'auto' | 'with' | 'none'>(!initial.loginSet ? 'auto' : initial.loginSet === 'none' ? 'none' : 'with')
   const [err, setErr] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
@@ -464,17 +467,22 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
     } catch {
       errors.url = t('form.invalidUrl')
     }
+    if (login === 'with' && !form.loginSet.trim()) errors.login = t('form.required')
     setErr(errors)
     if (Object.keys(errors).length) return
     setBusy(true)
+    const values = { ...form, loginSet: login === 'with' ? form.loginSet.trim() : login === 'none' ? 'none' : '' }
+    // Only what changed: the server tells a change of the sign-in alone from an
+    // edit, and the group shown may be a translation of the stored one.
+    const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== initial[k as keyof typeof initial]))
     try {
-      if (service) await api.patch(`/services/${service.id}`, form)
-      else await api.post('/services', form)
+      if (service) await api.patch(`/services/${service.id}`, changed)
+      else await api.post('/services', values)
       invalidate('/services')
       invalidate('/monitors')
       toast({
         text: service ? t('home.saved', { name: form.name }) : t('home.added', { name: form.name }),
-        undo: { action: service ? 'service.update' : 'service.create', target: form.name },
+        undo: { action: !service ? 'service.create' : Object.keys(changed).join() === 'loginSet' ? 'service.login' : 'service.update', target: form.name },
       })
       ref.current?.close()
       onClose()
@@ -520,6 +528,32 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
             <Field label={t('form.description')}>
               {(id) => <input id={id} className="input" value={form.description} onChange={set('description')} />}
             </Field>
+            <Field label={t('form.login')} hint={t('form.loginHint')} className={login === 'with' ? undefined : 'span-2'}>
+              {(id, d) => (
+                <select id={id} aria-describedby={d} className="select" value={login} onChange={(e) => {
+                  setLogin(e.target.value as typeof login)
+                  if (form.loginSet === 'none') setForm((f) => ({ ...f, loginSet: '' }))
+                }}>
+                  <option value="auto">{t('form.loginAuto')}</option>
+                  <option value="with">{t('form.loginWith')}</option>
+                  <option value="none">{t('form.loginNone')}</option>
+                </select>
+              )}
+            </Field>
+            {login === 'with' && (
+              <Field label={t('form.loginName')} error={err.login}>
+                {(id, d) => (
+                  <>
+                    <input id={id} aria-describedby={d} className="input" list="logins" maxLength={40} value={form.loginSet} onChange={set('loginSet')} placeholder="Authelia" aria-invalid={!!err.login} />
+                    <datalist id="logins">
+                      {['Authelia', 'Authentik', 'Keycloak', 'Pocket ID'].map((n) => (
+                        <option key={n} value={n} />
+                      ))}
+                    </datalist>
+                  </>
+                )}
+              </Field>
+            )}
             {!service && (
               <label className="row span-2" style={{ gap: 10 }}>
                 <input type="checkbox" checked={form.createMonitor} onChange={set('createMonitor')} />

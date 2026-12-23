@@ -602,10 +602,17 @@ Rules worth knowing:
   that may take `/` is open: when in doubt there is no mark, because a false one
   is worse than none. `Runner.Logins()`
   reads the routes once per request and matches a card's link by host and port
-  (`LinkHost`), so `GET /services` answers `login` (`{provider}` or null) for
-  any card, whatever its source. It is computed, not stored: a login taken off
-  the proxy goes away at the next pass. Nothing knows the sign-in service's own
-  rules (an Authelia `bypass`).
+  (`LinkHost`), so `GET /services` answers `login` (`{provider, by}` or null)
+  for any card, whatever its source. It is computed, not stored: a login taken
+  off the proxy goes away at the next pass. Nothing knows the sign-in service's
+  own rules (an Authelia `bypass`), nor what an app asks for itself (OIDC).
+  Those are said by hand, and `loginOf` puts them in order: the card
+  (`services.login`, `loginSet` in the API), the `farranest.login` label of any
+  container of the card (`cardOf`, its own first), the proxy. `none` in the
+  first two means no mark. A label that names a service gives way to a proxy
+  that asks; `by` says who asks, `proxy` or `app`. It is only information: it
+  never touches `Protected` or a check, and a change of `loginSet` alone is
+  audited as `service.login`, which `serviceEditedByPerson` does not count.
 - **Failed reads.** A proxy that does not answer keeps its last routes, also
   when Docker was down and the label adapters could not look for labels. They
   stay until the proxy is switched off, because the pilot archives the card of
@@ -643,7 +650,7 @@ Rules worth knowing:
 - `farranest.group` is the group of the card only. The app of a container
   (`place.app`) is its compose project, else its name.
 - Other labels: `farranest.enable`, `farranest.name`,
-  `farranest.icon`, `farranest.pilot=off` (the autopilot leaves it alone),
+  `farranest.icon`, `farranest.login` (see "Login mark"), `farranest.pilot=off` (the autopilot leaves it alone),
   `farranest.self` (Farranest's own containers: never recreated, and only the
   hub is a service), `farranest.update.*` (see
   "Container updates").

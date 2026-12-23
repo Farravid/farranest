@@ -202,6 +202,7 @@ func init() {
 		"The Docker address looks like tcp://socket-proxy:2375":                                                                          "La dirección de Docker tiene la forma tcp://socket-proxy:2375",
 		"The Idempotency-Key is too long":                                                                                                "La Idempotency-Key es demasiado larga",
 		"The URL of %s is not valid: %s":                                                                                                 "La URL de %s no es válida: %s",
+		"The name of the sign-in service can have up to 40 characters":                                                                   "El nombre del servicio de inicio de sesión puede tener hasta 40 caracteres",
 		"The address must start with http:// or https://":                                                                                "La dirección debe empezar por http:// o https://",
 		"The admin account already exists":                                                                                               "La cuenta de administración ya existe",
 		"The admin account has not been created yet":                                                                                     "Falta crear la cuenta de administración",

@@ -55,8 +55,10 @@ export interface Service {
   keptMonitors?: string[]
   /** What its containers use now (its own plus its project's helpers); null without containers. */
   usage?: { cpuPct: number | null; memBytes: number | null; containers: string[] } | null
-  /** The sign-in the reverse proxy puts in front of the link; provider is empty when it is not known. */
-  login?: { provider: string } | null
+  /** The sign-in the proxy or the app itself asks for; provider is empty when the proxy's is not known. */
+  login?: { provider: string; by: 'proxy' | 'app' } | null
+  /** What a person says about it: a provider, "none", or empty to go by the container's label and the proxy. */
+  loginSet?: string
 }
 
 export interface Discovered {

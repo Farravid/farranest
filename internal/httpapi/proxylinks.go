@@ -774,12 +774,11 @@ func sameName(a, b string) bool {
 	return a != "" && b != "" && norm(strings.ToLower(a)) == norm(strings.ToLower(b))
 }
 
-// usageByService adds up the CPU and memory of each card's containers. A
-// container belongs to the card its monitor names. The other containers of
+// cardOf tells the card of a container, or 0. A container belongs to the card its monitor names. The other containers of
 // its compose project, on the same machine and with no card of their own,
 // count for the card whose container is named like the project (nextcloud,
 // paperless), or for the only card in the project.
-func usageByService(cs []fleet.ContainerView) map[int64]*serviceUsage {
+func cardOf(cs []fleet.ContainerView) func(fleet.ContainerView) int64 {
 	type key struct {
 		m int64
 		p string
@@ -805,24 +804,34 @@ func usageByService(cs []fleet.ContainerView) map[int64]*serviceUsage {
 			named[k] = *c.ServiceID
 		}
 	}
+	return func(c fleet.ContainerView) int64 {
+		k := key{c.MachineID, project(c)}
+		switch {
+		case c.ServiceID != nil:
+			return *c.ServiceID
+		case k.p == "":
+			return 0
+		case named[k] != 0:
+			return named[k]
+		case len(cards[k]) == 1:
+			for only := range cards[k] {
+				return only
+			}
+		}
+		return 0
+	}
+}
+
+// usageByService adds up the CPU and memory of each card's containers (cardOf).
+func usageByService(cs []fleet.ContainerView) map[int64]*serviceUsage {
+	card := cardOf(cs)
 	out := map[int64]*serviceUsage{}
 	for _, c := range cs {
 		if c.State != "running" {
 			continue
 		}
-		var id int64
-		switch k := (key{c.MachineID, project(c)}); {
-		case c.ServiceID != nil:
-			id = *c.ServiceID
-		case k.p == "":
-			continue
-		case named[k] != 0:
-			id = named[k]
-		case len(cards[k]) == 1:
-			for only := range cards[k] {
-				id = only
-			}
-		default:
+		id := card(c)
+		if id == 0 {
 			continue
 		}
 		u := out[id]

@@ -44,7 +44,7 @@ export function StatusBadge({ status }: { status: Status }) {
   )
 }
 
-/** Next to a service's name: the reverse proxy asks for a sign-in before the link opens. */
+/** Next to a service's name: the reverse proxy or the app itself asks for a sign-in. */
 export function LoginMark({ login }: { login: Service['login'] }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -77,7 +77,7 @@ export function LoginMark({ login }: { login: Service['login'] }) {
   }, [open])
 
   if (!login) return null
-  const text = login.provider ? t('home.login', { name: login.provider }) : t('home.loginUnknown')
+  const text = !login.provider ? t('home.loginUnknown') : t(login.by === 'app' ? 'home.loginApp' : 'home.login', { name: login.provider })
   return (
     <>
       <button

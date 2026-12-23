@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,10 +9,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/discovery"
@@ -41,6 +44,9 @@ type serviceRow struct {
 	// KeptMonitors, only in the answer of archiving, names the monitors that go
 	// on checking because the configuration file manages them.
 	KeptMonitors []string `json:"keptMonitors,omitempty"`
+	// LoginSet is what a person says about its sign-in: a provider, "none", or
+	// "" to go by the farranest.login label and the proxy.
+	LoginSet string `json:"loginSet"`
 }
 
 type serviceView struct {
@@ -53,7 +59,7 @@ type serviceView struct {
 	Update map[string]string `json:"update"`
 	// Usage is what its containers use now, or null when it has none.
 	Usage *serviceUsage `json:"usage"`
-	// Login is the sign-in the reverse proxy puts in front of the link, or null.
+	// Login is the sign-in the proxy or the app asks for, or null.
 	Login *discovery.Login `json:"login"`
 }
 
@@ -65,13 +71,13 @@ type serviceUsage struct {
 	Containers []string `json:"containers"`
 }
 
-const serviceCols = `id,name,url,grp,icon,description,source,source_ref,monitor_id,ord,created_at,archived_at,archived_monitors`
+const serviceCols = `id,name,url,grp,icon,description,source,source_ref,monitor_id,ord,created_at,archived_at,archived_monitors,login`
 
 func scanService(row interface{ Scan(...any) error }) (serviceRow, error) {
 	var s serviceRow
 	var mid, archived sql.NullInt64
 	var archivedMons string
-	err := row.Scan(&s.ID, &s.Name, &s.URL, &s.Group, &s.Icon, &s.Description, &s.Source, &s.SourceRef, &mid, &s.Order, &s.CreatedAt, &archived, &archivedMons)
+	err := row.Scan(&s.ID, &s.Name, &s.URL, &s.Group, &s.Icon, &s.Description, &s.Source, &s.SourceRef, &mid, &s.Order, &s.CreatedAt, &archived, &archivedMons, &s.LoginSet)
 	if mid.Valid {
 		v := mid.Int64
 		s.MonitorID = &v
@@ -100,17 +106,17 @@ func (s *Server) saveService(ctx context.Context, row *serviceRow) (int64, error
 	if row.ArchivedMonitors == nil {
 		mons = []byte("[]")
 	}
-	args := []any{row.Name, row.URL, row.Group, row.Icon, row.Description, row.Source, row.SourceRef, row.MonitorID, row.Order, row.CreatedAt, archived, string(mons)}
+	args := []any{row.Name, row.URL, row.Group, row.Icon, row.Description, row.Source, row.SourceRef, row.MonitorID, row.Order, row.CreatedAt, archived, string(mons), row.LoginSet}
 	if row.ID != 0 {
-		_, err := s.Store.DB.ExecContext(ctx, `INSERT INTO services(id,`+strings.TrimPrefix(serviceCols, "id,")+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+		_, err := s.Store.DB.ExecContext(ctx, `INSERT INTO services(id,`+strings.TrimPrefix(serviceCols, "id,")+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(id) DO UPDATE SET name=excluded.name,url=excluded.url,grp=excluded.grp,icon=excluded.icon,description=excluded.description,
-			source=excluded.source,source_ref=excluded.source_ref,monitor_id=excluded.monitor_id,ord=excluded.ord,
+			source=excluded.source,source_ref=excluded.source_ref,monitor_id=excluded.monitor_id,ord=excluded.ord,login=excluded.login,
 			archived_at=CASE WHEN excluded.archived_at IS NULL THEN NULL ELSE coalesce(services.archived_at, excluded.archived_at) END,
 			archived_monitors=CASE WHEN excluded.archived_at IS NULL THEN '[]'
 				WHEN excluded.archived_monitors='[]' THEN services.archived_monitors ELSE excluded.archived_monitors END`, append([]any{row.ID}, args...)...)
 		return row.ID, err
 	}
-	res, err := s.Store.DB.ExecContext(ctx, `INSERT INTO services(`+strings.TrimPrefix(serviceCols, "id,")+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, args...)
+	res, err := s.Store.DB.ExecContext(ctx, `INSERT INTO services(`+strings.TrimPrefix(serviceCols, "id,")+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -152,8 +158,14 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 		pending = s.Updates.ByService(ctx, only)
 	}
 	var usage map[int64]*serviceUsage
+	var labels map[int64]string
+	var hubLabel string
 	if s.Fleet != nil {
-		usage = usageByService(s.Fleet.Containers(0))
+		cs := s.Fleet.Containers(0)
+		usage, labels = usageByService(cs), labelLogins(cs)
+		if s.Discovery != nil {
+			hubLabel = s.hubLogin(cs)
+		}
 	}
 	login := func(string) *discovery.Login { return nil }
 	if s.Discovery != nil {
@@ -161,7 +173,12 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 	}
 	out := make([]serviceView, 0, len(list))
 	for _, r := range list {
-		v := serviceView{serviceRow: r, GroupKey: r.Group, Status: uptime.StatusUnknown, Latency: []float64{}, Update: pending[r.ID], Usage: usage[r.ID], Login: login(r.URL)}
+		v := serviceView{serviceRow: r, GroupKey: r.Group, Status: uptime.StatusUnknown, Latency: []float64{}, Update: pending[r.ID], Usage: usage[r.ID]}
+		label := labels[r.ID]
+		if s.hubCard(r.Source, r.SourceRef) {
+			label = cmp.Or(label, hubLabel)
+		}
+		v.Login = loginOf(r.LoginSet, label, login(r.URL))
 		if r.MonitorID != nil {
 			if m, ok := mons[*r.MonitorID]; ok {
 				v.Status, v.Uptime24h = m.Status, m.Uptime24h
@@ -213,6 +230,7 @@ type serviceInput struct {
 	Description   *string `json:"description"`
 	MonitorID     *int64  `json:"monitorId"`
 	Order         *int    `json:"order"`
+	LoginSet      *string `json:"loginSet"`
 	CreateMonitor bool    `json:"createMonitor"`
 }
 
@@ -227,6 +245,9 @@ func (in serviceInput) apply(row *serviceRow) {
 	set(&row.Group, in.Group)
 	set(&row.Icon, in.Icon)
 	set(&row.Description, in.Description)
+	if in.LoginSet != nil {
+		row.LoginSet = loginName(*in.LoginSet)
+	}
 	if in.Order != nil {
 		row.Order = *in.Order
 	}
@@ -260,6 +281,10 @@ func (s *Server) servicesCreate(w http.ResponseWriter, r *http.Request, c *req) 
 	}
 	if !validURL(row.URL) {
 		writeErr(w, 400, "invalid_url", "The address must start with http:// or https://")
+		return
+	}
+	if utf8.RuneCountInString(row.LoginSet) > maxLogin {
+		writeErr(w, 400, "invalid_login", "The name of the sign-in service can have up to 40 characters")
 		return
 	}
 	if row.Icon == "" {
@@ -306,6 +331,17 @@ func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 400, "invalid", "Check the name and the address")
 		return
 	}
+	if utf8.RuneCountInString(row.LoginSet) > maxLogin {
+		writeErr(w, 400, "invalid_login", "The name of the sign-in service can have up to 40 characters")
+		return
+	}
+	action, rest := "service.update", row
+	rest.LoginSet = prev.LoginSet
+	if row.LoginSet != prev.LoginSet && reflect.DeepEqual(rest, prev) {
+		// The padlock is only information: the card goes on following its route
+		// and its container (serviceEditedByPerson).
+		action = "service.login"
+	}
 	if in.CreateMonitor && row.MonitorID == nil && row.URL != "" {
 		row.MonitorID, _ = s.monitorFor(ctx, row.Name, row.URL, id)
 	}
@@ -313,7 +349,7 @@ func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	s.Audit.Record(ctx, c.actor(), "service.update", fmt.Sprintf("service:%d", id), fmt.Sprintf("Service “%s” edited", row.Name),
+	s.Audit.Record(ctx, c.actor(), action, fmt.Sprintf("service:%d", id), fmt.Sprintf("Service “%s” edited", row.Name),
 		audit.NewUndo("service.restore", map[string]any{"service": prev}))
 	s.Hub.Publish("services", map[string]int64{"id": id})
 	writeJSON(w, 200, row)

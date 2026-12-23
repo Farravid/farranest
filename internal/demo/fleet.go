@@ -214,6 +214,8 @@ func newHost(now time.Time) *host {
 			c.labels = map[string]string{"farranest.update.constraint": "~16"}
 		case "farranest":
 			c.labels = map[string]string{"farranest.self": "true"}
+		case "immich-server":
+			c.labels = map[string]string{"farranest.login": "Authelia"} // it asks for it itself (OIDC)
 		}
 		if d.port != "" {
 			c.ports = []string{d.port}

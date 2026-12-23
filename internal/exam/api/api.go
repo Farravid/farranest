@@ -30,6 +30,7 @@ type Service struct {
 	CreatedAt    int64             `json:"createdAt"`
 	Archived     bool              `json:"archived"`
 	KeptMonitors []string          `json:"keptMonitors,omitempty"`
+	LoginSet     string            `json:"loginSet"`
 	GroupKey     string            `json:"groupKey"`
 	Status       uptime.Status     `json:"status"`
 	Uptime24h    *float64          `json:"uptime24h"`
