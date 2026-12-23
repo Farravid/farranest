@@ -32,8 +32,10 @@ func onUndone(w *world, a args) []string {
 	e, _ := w.entry(id(a, "auditId"))
 	kind, rest, _ := strings.Cut(e.Target, ":")
 	switch kind {
-	case "monitor", "service":
+	case "monitor", "service", "machine", "incident":
 		return []string{e.Target}
+	case "proxmox":
+		return []string{key("guest", rest)}
 	case "maintenance":
 		return []string{key("window", rest)}
 	}
@@ -44,7 +46,8 @@ func onUndone(w *world, a args) []string {
 // Undoing the rest deletes what it added or touches settings and access. An undo is
 // one of them: only those that put an edit back can be undone.
 var undoneFreely = []string{"audit.undo", "monitor.update", "monitor.pause", "monitor.archive", "monitor.unarchive",
-	"service.update", "service.login", "service.archive", "service.unarchive", "service.delete", "discovered.dismiss"}
+	"service.update", "service.login", "service.archive", "service.unarchive", "service.delete", "discovered.dismiss",
+	"machine.update", "thresholds.update", "proxmox.power", "incident.ack", "incident.unack", "incident.silence"}
 
 // undoAsks: also when something else happened later to it or to what moves with it,
 // because undoing puts back how all of it was before.

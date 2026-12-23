@@ -172,7 +172,7 @@ func (f *Fleet) Start(ctx context.Context) error {
 	}
 	f.dropPlanInit(ctx)
 	if f.Audit != nil {
-		f.Audit.Handle("task.restore", f.restoreTask)
+		f.registerUndo()
 	}
 	go f.statusLoop(ctx)
 	go f.compactLoop(ctx)
@@ -670,23 +670,26 @@ func (f *Fleet) ensureMonitor(ctx context.Context, id int64) int64 {
 	return v.ID
 }
 
-// SetPower changes always/intermittent by a person's choice.
-func (f *Fleet) Patch(ctx context.Context, id int64, name *string, power *string) (Machine, error) {
+// Patch changes a machine's name or whether it is always on, by a person's
+// choice, and tells how to undo it.
+func (f *Fleet) Patch(ctx context.Context, id int64, name *string, power *string) (Machine, *audit.Undo, error) {
+	if power != nil && *power != "always" && *power != "intermittent" {
+		return Machine{}, nil, errors.New("invalid_power")
+	}
 	f.mu.Lock()
 	m := f.ms[id]
 	if m == nil {
 		f.mu.Unlock()
-		return Machine{}, sql.ErrNoRows
+		return Machine{}, nil, sql.ErrNoRows
 	}
+	was := machineUndo{ID: id}
 	old := m.name
 	if name != nil && *name != "" {
+		was.Name = &nameWas{m.name, m.nameSet}
 		m.name, m.nameSet = *name, true
 	}
 	if power != nil {
-		if *power != "always" && *power != "intermittent" {
-			f.mu.Unlock()
-			return Machine{}, errors.New("invalid_power")
-		}
+		was.Power = &powerWas{m.power, m.powerSet}
 		m.power, m.powerSet = *power, true
 	}
 	f.saveLocked(ctx, m)
@@ -695,7 +698,7 @@ func (f *Fleet) Patch(ctx context.Context, id int64, name *string, power *string
 	f.renameMonitors(ctx, id, old, newName)
 	f.Hub.Publish("machine", map[string]any{"id": id})
 	v, _ := f.Machine(id)
-	return v, nil
+	return v, audit.NewUndo("machine.restore", was), nil
 }
 
 // renameMonitors carries a machine's new name to its own monitor, to its

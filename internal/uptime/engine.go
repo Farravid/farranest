@@ -1037,6 +1037,20 @@ func (e *Engine) Restore(ctx context.Context, cfg Config, token string) (kept, c
 	return kept, cleared, err
 }
 
+// NewerThan refuses to put back a monitor as it was at a moment when its number
+// is now another one's: SQLite gives the number of a purged monitor to the next.
+func (e *Engine) NewerThan(ctx context.Context, id int64, at time.Time) error {
+	var name string
+	err := e.DB.QueryRowContext(ctx, `SELECT coalesce(json_extract(config,'$.name'),'') FROM monitors WHERE id=? AND created_at>?`, id, at.UnixMilli()).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("the monitor no longer exists and “%s” has its number now", name)
+}
+
 // checkMachine refuses a CheckFrom that can't check. A paused monitor keeps
 // the machine it lost until someone chooses another or resumes it.
 func (e *Engine) checkMachine(cfg Config, prev *Config) error {

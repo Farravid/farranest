@@ -380,6 +380,13 @@ func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 type monitorSnap struct {
 	Config uptime.Config `json:"config"`
 	Token  string        `json:"token"`
+	Card   *cardMove     `json:"card,omitempty"`
+}
+
+// cardMove: the change also took the monitor's card from one main monitor to another.
+type cardMove struct {
+	From *int64 `json:"from"` // the main monitor the card has now
+	To   *int64 `json:"to"`   // the one it goes back to
 }
 
 // serviceSnap is how a card was: its monitor when it was deleted with it, and the one
@@ -407,7 +414,7 @@ func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) 
 	// configuration file asks for it.
 	if prev.MonitorID != nil && !s.Engine.Managed(*prev.MonitorID) {
 		if cfg, tok, ok := s.Engine.Snapshot(*prev.MonitorID); ok && cfg.ServiceID != nil && *cfg.ServiceID == id {
-			undo.Monitor = &monitorSnap{cfg, tok}
+			undo.Monitor = &monitorSnap{Config: cfg, Token: tok}
 			s.Engine.Delete(ctx, cfg.ID)
 		}
 	}
@@ -810,16 +817,19 @@ func (s *Server) FixDockerChecks(ctx context.Context) {
 			}
 			continue
 		}
+		var snap monitorSnap
+		snap.Config, snap.Token, _ = s.Engine.Snapshot(v.ID)
 		if _, err := s.Engine.SetArchived(ctx, v.ID, true); err != nil {
 			s.Log.Warn("archiving Docker monitor", "name", v.Name, "err", err)
 			continue
 		}
 		if mainID.Valid && mainID.Int64 == v.ID {
 			// The card follows the container monitor, which still watches the service.
-			var parent any
+			var parent *int64
 			if len(v.ParentIDs) > 0 {
-				parent = v.ParentIDs[0]
+				parent = &v.ParentIDs[0]
 			}
+			snap.Card = &cardMove{From: parent, To: &v.ID}
 			s.Store.DB.ExecContext(ctx, `UPDATE services SET monitor_id=? WHERE id=?`, parent, *v.ServiceID)
 			s.Hub.Publish("services", map[string]int64{"id": *v.ServiceID})
 		}
@@ -830,7 +840,7 @@ func (s *Server) FixDockerChecks(ctx context.Context) {
 		if old.Hostname() != "localhost" {
 			reason = fmt.Sprintf("%s; the container's monitor watches it", why)
 		}
-		s.Audit.Record(ctx, "system", "monitor.archive", target, fmt.Sprintf("Monitor “%s” archived: %s", v.Name, reason), nil)
+		s.Audit.Record(ctx, "system", "monitor.archive", target, fmt.Sprintf("Monitor “%s” archived: %s", v.Name, reason), audit.NewUndo("monitor.restore", snap))
 	}
 }
 

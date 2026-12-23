@@ -334,6 +334,12 @@ func (w *world) inCase(k string) bool {
 		return w.theCase()[k]
 	case "address":
 		return w.wrote(id)
+	case "machine":
+		return w.page("/machines/") == id || w.onlyOneSaid(w.machs(), id)
+	case "guest":
+		return w.guestSaid(id)
+	case "incident":
+		return w.incidentInCase(id)
 	case "discovered":
 		var list []named
 		w.get("discovered", &list)

@@ -54,7 +54,7 @@ func TestUndoMonitorKeepsSecretAndLiftsCredentials(t *testing.T) {
 	saved := v.Config
 	saved.Headers = []uptime.HTTPHeader{{Name: "X-Key", Value: "v2:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", Secret: true}}
 	saved.Target = "https://alex:hunter2@api.example.com/"
-	id := c.srv.Audit.Record(ctx, "admin", "monitor.update", "monitor", "x", audit.NewUndo("monitor.restore", monitorSnap{saved, ""}))
+	id := c.srv.Audit.Record(ctx, "admin", "monitor.update", "monitor", "x", audit.NewUndo("monitor.restore", monitorSnap{Config: saved}))
 	if resp, out := c.do("POST", fmt.Sprintf("/api/v1/audit/%d/undo", id), nil, true); resp.StatusCode != 204 {
 		t.Fatalf("undo: %d %v", resp.StatusCode, out)
 	}

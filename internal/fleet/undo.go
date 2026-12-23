@@ -1,0 +1,214 @@
+package fleet
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/review"
+	"github.com/farravid/farranest/internal/uptime"
+)
+
+func (f *Fleet) registerUndo() {
+	f.Audit.Handle("task.restore", f.restoreTask)
+	f.Audit.HandleBack("machine.restore", f.machineNow, f.restoreMachine)
+	f.Audit.HandleBack("thresholds.restore", f.thresholdsNow, f.restoreThresholds)
+}
+
+// machineUndo is what a change of a machine replaced: only that, so that
+// undoing it keeps a later change of the rest.
+type machineUndo struct {
+	ID    int64     `json:"id"`
+	Name  *nameWas  `json:"name,omitempty"`
+	Power *powerWas `json:"power,omitempty"`
+}
+
+type nameWas struct {
+	Name string `json:"name"`
+	Set  bool   `json:"set"` // by a person: the agent's hostname does not replace it
+}
+
+type powerWas struct {
+	Power string `json:"power"`
+	Set   bool   `json:"set"`
+}
+
+func (f *Fleet) machineNow(_ context.Context, data json.RawMessage) *audit.Undo {
+	var d machineUndo
+	json.Unmarshal(data, &d)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m := f.ms[d.ID]
+	if m == nil {
+		return nil
+	}
+	now := machineUndo{ID: d.ID}
+	if d.Name != nil {
+		now.Name = &nameWas{m.name, m.nameSet}
+	}
+	if d.Power != nil {
+		now.Power = &powerWas{m.power, m.powerSet}
+	}
+	return audit.NewUndo("machine.restore", now)
+}
+
+func (f *Fleet) restoreMachine(ctx context.Context, data json.RawMessage) error {
+	var d machineUndo
+	if err := json.Unmarshal(data, &d); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	m := f.ms[d.ID]
+	if m == nil {
+		f.mu.Unlock()
+		return errMachineGone
+	}
+	old := m.name
+	if d.Name != nil {
+		m.name, m.nameSet = d.Name.Name, d.Name.Set
+	}
+	if d.Power != nil {
+		m.power, m.powerSet = d.Power.Power, d.Power.Set
+	}
+	f.saveLocked(ctx, m)
+	name := m.name
+	f.mu.Unlock()
+	f.renameMonitors(ctx, d.ID, old, name)
+	f.Hub.Publish("machine", map[string]any{"id": d.ID})
+	return nil
+}
+
+var errMachineGone = errors.New("the machine is no longer in Farranest")
+
+// thresholdsUndo is what one save of a machine's thresholds changed. Those it
+// left alone, and any added later, are not in it.
+type thresholdsUndo struct {
+	Machine int64          `json:"machine"`
+	Name    string         `json:"name"` // the machine's, which starts the thresholds' names
+	Put     []oldThreshold `json:"put,omitempty"`
+	Drop    []int64        `json:"drop,omitempty"` // the ones it created
+	// Refs of the ignored list: deleting a threshold adds its own there.
+	Ignore   []string `json:"ignore,omitempty"`
+	Unignore []string `json:"unignore,omitempty"`
+}
+
+type oldThreshold struct {
+	Config uptime.Config `json:"config"`
+	Gone   bool          `json:"gone,omitempty"` // it was deleted, not edited
+}
+
+func cfgRef(c uptime.Config) string {
+	return thresholdRef(c.MachineID, c.Metric, thresholdTarget(c), c.Severity)
+}
+
+// thresholdNow: a threshold of the machine that still exists.
+func (f *Fleet) thresholdNow(id, machine int64) (uptime.Config, bool) {
+	cfg, _, ok := f.Engine.Snapshot(id)
+	return cfg, ok && cfg.Type == "threshold" && cfg.MachineID == machine
+}
+
+func (f *Fleet) thresholdsNow(ctx context.Context, data json.RawMessage) *audit.Undo {
+	var d thresholdsUndo
+	json.Unmarshal(data, &d)
+	m, ok := f.Machine(d.Machine)
+	if !ok {
+		return nil
+	}
+	now := thresholdsUndo{Machine: d.Machine, Name: m.Name}
+	for _, p := range d.Put {
+		if cfg, ok := f.thresholdNow(p.Config.ID, d.Machine); ok {
+			now.Put = append(now.Put, oldThreshold{Config: cfg})
+		} else if p.Gone {
+			now.Drop = append(now.Drop, p.Config.ID)
+		}
+	}
+	for _, id := range d.Drop {
+		if cfg, ok := f.thresholdNow(id, d.Machine); ok {
+			now.Put = append(now.Put, oldThreshold{cfg, true})
+		}
+	}
+	for _, ref := range d.Unignore {
+		if review.Ignored(ctx, f.DB, "threshold", ref) {
+			now.Ignore = append(now.Ignore, ref)
+		}
+	}
+	for _, ref := range d.Ignore {
+		if !review.Ignored(ctx, f.DB, "threshold", ref) {
+			now.Unignore = append(now.Unignore, ref)
+		}
+	}
+	return audit.NewUndo("thresholds.restore", now)
+}
+
+func (f *Fleet) restoreThresholds(ctx context.Context, data json.RawMessage) error {
+	var d thresholdsUndo
+	if err := json.Unmarshal(data, &d); err != nil {
+		return err
+	}
+	m, ok := f.Machine(d.Machine)
+	if !ok {
+		return errMachineGone
+	}
+	at := audit.RecordedAt(ctx)
+	for _, p := range d.Put {
+		if err := f.Engine.NewerThan(ctx, p.Config.ID, at); err != nil {
+			return err
+		}
+	}
+	for _, p := range d.Put {
+		was := p.Config
+		if rest, ok := strings.CutPrefix(was.Name, d.Name+" · "); ok {
+			was.Name = m.Name + " · " + rest
+		}
+		cur, there := f.thresholdNow(was.ID, d.Machine)
+		if !there {
+			if !p.Gone {
+				continue // deleted later: that is another change
+			}
+			if _, _, err := f.Engine.Restore(ctx, was, ""); err != nil {
+				return err
+			}
+			continue
+		}
+		if cur.Name == thresholdName(m.Name, cur) {
+			cur.Name = was.Name
+		}
+		cur.Above, cur.Window, cur.Severity = was.Above, was.Window, was.Severity
+		if _, err := f.Engine.Update(ctx, cur); err != nil {
+			return err
+		}
+		if cur.Paused != was.Paused {
+			if _, err := f.Engine.SetPaused(ctx, cur.ID, was.Paused); err != nil {
+				return err
+			}
+		}
+	}
+	for _, ref := range d.Ignore {
+		review.Ignore(ctx, f.DB, "threshold", ref)
+	}
+	for _, ref := range d.Unignore {
+		if _, err := f.DB.ExecContext(ctx, `DELETE FROM ignored WHERE resource='threshold' AND ref=?`, ref); err != nil {
+			return err
+		}
+		// Were it no longer ignored since, Farranest would have made one like it.
+		f.ForgetReturned(ctx, "threshold", ref, at)
+	}
+	for _, id := range d.Drop {
+		if _, ok := f.thresholdNow(id, d.Machine); !ok || f.Engine.NewerThan(ctx, id, at) != nil {
+			continue
+		}
+		if err := f.Engine.Delete(ctx, id); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	f.Hub.Publish("machine", map[string]any{"id": d.Machine})
+	return nil
+}
+
+func thresholdName(machine string, c uptime.Config) string {
+	return fmt.Sprintf("%s · %s > %g%s", machine, label(c.Metric, thresholdTarget(c)), c.Above, unit(c.Metric))
+}

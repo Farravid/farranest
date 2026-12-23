@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/containers"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/uptime"
@@ -320,13 +321,13 @@ var metrics = map[string]bool{"cpu": true, "mem": true, "swap": true, "disk": tr
 
 // PutThresholds replaces the machine's list: entries with an id are updated,
 // new ones created, missing ones deleted (and remembered, so the template
-// does not bring them back).
-func (f *Fleet) PutThresholds(ctx context.Context, id int64, list []Threshold) ([]Threshold, error) {
+// does not bring them back). It tells how to undo it.
+func (f *Fleet) PutThresholds(ctx context.Context, id int64, list []Threshold) ([]Threshold, *audit.Undo, error) {
 	f.mu.Lock()
 	m := f.ms[id]
 	f.mu.Unlock()
 	if m == nil {
-		return nil, sql.ErrNoRows
+		return nil, nil, sql.ErrNoRows
 	}
 	parent := f.ensureMonitor(ctx, id)
 	cur := map[int64]uptime.Config{}
@@ -336,24 +337,33 @@ func (f *Fleet) PutThresholds(ctx context.Context, id int64, list []Threshold) (
 		}
 	}
 	keep := map[int64]bool{}
+	// All of the list first: a wrong entry must not leave the ones before it applied.
 	for _, t := range list {
 		if !metrics[t.Metric] || t.Above <= 0 || t.Window < 1 || t.Window > 240 || (t.Severity != "warning" && t.Severity != "critical") {
-			return nil, fmt.Errorf("invalid_threshold")
+			return nil, nil, fmt.Errorf("invalid_threshold")
 		}
+		if t.ID != 0 {
+			if _, ok := cur[t.ID]; !ok || keep[t.ID] {
+				return nil, nil, fmt.Errorf("invalid_threshold")
+			}
+			keep[t.ID] = true
+		}
+	}
+	was := thresholdsUndo{Machine: id, Name: m.name}
+	for _, t := range list {
 		target := ""
 		if t.Target != nil {
 			target = *t.Target
 		}
 		if t.ID != 0 {
-			cfg, ok := cur[t.ID]
-			if !ok {
-				return nil, fmt.Errorf("invalid_threshold")
+			cfg := cur[t.ID]
+			if cfg.Above != t.Above || cfg.Window != t.Window || cfg.Severity != t.Severity || cfg.Paused == t.Enabled {
+				was.Put = append(was.Put, oldThreshold{Config: cfg})
 			}
-			keep[t.ID] = true
 			cfg.Above, cfg.Window, cfg.Severity = t.Above, t.Window, t.Severity
-			cfg.Name = fmt.Sprintf("%s · %s > %g%s", m.name, label(cfg.Metric, thresholdTarget(cfg)), t.Above, unit(cfg.Metric))
+			cfg.Name = thresholdName(m.name, cfg)
 			if _, err := f.Engine.Update(ctx, cfg); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if cfg.Paused == t.Enabled {
 				f.Engine.SetPaused(ctx, t.ID, !t.Enabled)
@@ -362,21 +372,25 @@ func (f *Fleet) PutThresholds(ctx context.Context, id int64, list []Threshold) (
 		}
 		v, err := f.Engine.Create(ctx, thresholdConfig(id, m.name, parent, Template{t.Metric, t.Above, t.Window, t.Severity}, target))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		keep[v.ID] = true
+		was.Drop = append(was.Drop, v.ID)
 		if !t.Enabled {
 			f.Engine.SetPaused(ctx, v.ID, true)
 		}
 	}
 	for tid, cfg := range cur {
 		if !keep[tid] {
-			review.Ignore(ctx, f.DB, "threshold", thresholdRef(id, cfg.Metric, thresholdTarget(cfg), cfg.Severity))
+			was.Put = append(was.Put, oldThreshold{cfg, true})
+			if ref := cfgRef(cfg); !review.Ignored(ctx, f.DB, "threshold", ref) {
+				was.Unignore = append(was.Unignore, ref)
+				review.Ignore(ctx, f.DB, "threshold", ref)
+			}
 			f.Engine.Delete(ctx, tid)
 		}
 	}
 	f.Hub.Publish("machine", map[string]any{"id": id})
-	return f.Thresholds(id), nil
+	return f.Thresholds(id), audit.NewUndo("thresholds.restore", was), nil
 }
 
 // ThresholdValue is the current window average of a threshold monitor (for
