@@ -145,6 +145,7 @@ services:
       farranest.group: "Media"
       farranest.icon: "jellyfin"
       farranest.url: "https://jellyfin.example.com"
+      farranest.login: "Authelia"   # the app signs you in with it (OIDC)
       # farranest.check: "http://jellyfin:8096/health"   # what Farranest checks, if not the link
       # farranest.port: "8096"      # the web port, if Farranest picks the wrong one
       # farranest.pilot: "off"      # the autopilot leaves this container alone
@@ -161,10 +162,11 @@ Without labels, Farranest uses the compose service name, the project as the grou
 | `farranest.url` | The link on the card, and what Farranest checks. |
 | `farranest.check` | What Farranest checks instead of the link. |
 | `farranest.port` | Which published port is the web interface. |
+| `farranest.login` | The sign-in service the app itself uses, such as `"Authelia"`, for the [padlock on the card](../install/#say-how-an-app-signs-you-in), up to 40 characters. `"none"`: no padlock, whatever the proxy asks. It changes nothing else. |
 | `farranest.pilot` | `"off"`: the autopilot leaves the container alone. |
 | `farranest.enable` | `"false"`: Farranest does not add the container to Overview. |
 
-Farranest reads `farranest.name`, `farranest.group` and `farranest.icon` once, when it first detects the container. Changing them later does not change the card: edit the service instead. If the app already has a card from its reverse proxy route, that card stays as it is and takes the container, so these labels do not apply to it. Neither do `farranest.url`, `farranest.check` and `farranest.port`: the card keeps the address of the route and the check it had. Edit the service or its monitor to change them.
+Farranest reads `farranest.name`, `farranest.group` and `farranest.icon` once, when it first detects the container. Changing them later does not change the card: edit the service instead. `farranest.login` is different: Farranest follows it on every card. If the app already has a card from its reverse proxy route, that card stays as it is and takes the container, so those three labels do not apply to it. Neither do `farranest.url`, `farranest.check` and `farranest.port`: the card keeps the address of the route and the check it had. Edit the service or its monitor to change them.
 
 The HTTP checks Farranest creates count any answer from 200 to 499 as up, except 404: an app that asks for a sign-in answers 401, but a proxy that has lost the route to an app answers 404. A 5xx answer is a failure too, except 503, which shows as degraded, like 429. If your app answers 404 at `/`, set `farranest.check` to an address where it answers something else, or change the codes in the monitor.
 

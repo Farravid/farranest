@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -739,6 +740,20 @@ func (s *Server) registerUndo() {
 			db.ExecContext(ctx, `UPDATE discovered SET state='accepted' WHERE source=? AND source_ref=?`, d.Service.Source, d.Service.SourceRef)
 		}
 		return err
+	})
+	s.Audit.Handle("service.login", func(ctx context.Context, data json.RawMessage) error {
+		var d loginUndo
+		if err := json.Unmarshal(data, &d); err != nil {
+			return err
+		}
+		res, err := db.ExecContext(ctx, `UPDATE services SET login=? WHERE id=? AND created_at=?`, d.LoginSet, d.ID, d.CreatedAt)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return sql.ErrNoRows
+		}
+		return nil
 	})
 	for kind, archived := range map[string]bool{"service.archive": true, "service.unarchive": false} {
 		s.Audit.Handle(kind, func(ctx context.Context, data json.RawMessage) error {

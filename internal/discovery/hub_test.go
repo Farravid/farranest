@@ -86,12 +86,12 @@ func TestLogins(t *testing.T) {
 	})
 	login := r.Logins()
 	for link, want := range map[string]*Login{
-		"https://wiki.home.arpa":         {Provider: "Authelia"},
-		"https://WIKI.home.arpa:443/a?b": {Provider: "Authelia"},
-		"http://wiki.home.arpa":          {Provider: "Authelia"},
-		"https://nas.home.arpa:8443/":    {},
-		"https://[fd00::5]/":             {},
-		"https://[fd00::5]:8443":         {},
+		"https://wiki.home.arpa":         {Provider: "Authelia", By: LoginProxy},
+		"https://WIKI.home.arpa:443/a?b": {Provider: "Authelia", By: LoginProxy},
+		"http://wiki.home.arpa":          {Provider: "Authelia", By: LoginProxy},
+		"https://nas.home.arpa:8443/":    {By: LoginProxy},
+		"https://[fd00::5]/":             {By: LoginProxy},
+		"https://[fd00::5]:8443":         {By: LoginProxy},
 		"https://[FD00::5]:3000":         nil,
 		"https://wiki.home.arpa:3000":    nil,
 		"https://nas.home.arpa":          nil,

@@ -38,6 +38,7 @@ type profile struct {
 	parent                                       string
 	description                                  string
 	service                                      bool
+	login                                        string // what a person said on the card about its sign-in
 	// ref is the service's compose project/service on atlas's simulated
 	// Docker (newHost); "" for an app that is not a container there, which
 	// the demo adds by hand. The pilot archives a Docker service whose ref
@@ -58,7 +59,7 @@ var profiles = []profile{
 	{group: catalog.Media, name: "qBittorrent", icon: "qbittorrent", url: "https://qbittorrent.home.arpa", latency: 29, behaviour: "blips", description: "Downloads", service: true, ref: "media/qbittorrent"},
 	{group: catalog.Media, name: "Navidrome", icon: "navidrome", url: "https://music.home.arpa", latency: 33, behaviour: "maintenance", description: "Music", service: true, ref: "media/navidrome"},
 	{group: catalog.Files, name: "Immich", icon: "immich", url: "https://photos.home.arpa", latency: 75, behaviour: "ok", description: "Phone photos", service: true, ref: "photos/immich-server"},
-	{group: catalog.Files, name: "Nextcloud", icon: "nextcloud", url: "https://cloud.home.arpa", latency: 140, behaviour: "ok", description: "Files and calendar", service: true, ref: "files/nextcloud"},
+	{group: catalog.Files, name: "Nextcloud", icon: "nextcloud", url: "https://cloud.home.arpa", latency: 140, behaviour: "ok", description: "Files and calendar", login: "Authelia", service: true, ref: "files/nextcloud"},
 	{group: catalog.Files, name: "Paperless-ngx", icon: "paperless-ngx", url: "https://paperless.home.arpa", keyword: "Paperless", latency: 58, behaviour: "down", description: "Scanned documents", service: true, ref: "files/paperless"},
 	{group: catalog.Files, name: "Syncthing", icon: "syncthing", url: "https://syncthing.home.arpa", latency: 22, behaviour: "ok", description: "File sync", service: true, ref: "files/syncthing"},
 	{group: catalog.Network, name: "AdGuard Home", icon: "adguard", url: "https://adguard.home.arpa", latency: 12, behaviour: "ok", description: "DNS and ad blocking", service: true, ref: "network/adguardhome"},
@@ -270,8 +271,8 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 			return false, err
 		}
 		if p.service {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO services(id,name,url,grp,icon,description,source,source_ref,monitor_id,ord,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-				id, p.name, p.url, p.group, p.icon, p.description, p.source(), p.ref, id, i, now.Add(-120*24*time.Hour).UnixMilli()); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO services(id,name,url,grp,icon,description,source,source_ref,monitor_id,ord,created_at,login) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+				id, p.name, p.url, p.group, p.icon, p.description, p.source(), p.ref, id, i, now.Add(-120*24*time.Hour).UnixMilli(), p.login); err != nil {
 				return false, err
 			}
 		}

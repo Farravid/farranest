@@ -152,8 +152,8 @@ func containerAction(action, verb, title string) tool {
 // Tools is the table of ARCHITECTURE.md "MCP". Every tool is one API route.
 var Tools = []tool{
 	{Name: "list_services", Title: "Home services", Scopes: read, ReadOnly: true, Idempotent: true,
-		Description: "Lists the services on the Home panel: name, group, URL, status and the monitor that watches them.",
-		Untrusted:   []string{"$[*].name", "$[*].description"},
+		Description: "Lists the services on the Home panel: name, group, URL, status and the monitor that watches them. login is the sign-in it asks for: the provider, and by whom (proxy, before it opens, or app, the service itself); null: none known.",
+		Untrusted:   []string{"$[*].name", "$[*].description", "$[*].login.provider", "$[*].loginSet"},
 		Build:       func(a args) call { return call{Method: "GET", Path: "/api/v1/services"} }},
 	{Name: "list_monitors", Title: "Monitors", Scopes: read, ReadOnly: true, Idempotent: true,
 		Description: "Lists the monitors with their status (up, degraded, down, maintenance, paused, unknown, retired: its container no longer exists and it does not alert), since when, and the last check message. checkFrom is the id of the machine whose agent makes the check (absent: Farranest itself). One with configKey belongs to the configuration file: it can't be changed or deleted here.",

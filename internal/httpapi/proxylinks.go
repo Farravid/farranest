@@ -499,14 +499,28 @@ func (s *Server) cardGone(ctx context.Context, id int64) bool {
 // untie frees the monitors left by a card that was deleted. SQLite gives its id
 // to the next card, which would take them for its own.
 func (s *Server) untie(ctx context.Context, service int64) {
-	for _, v := range s.Engine.Views() {
-		if v.ServiceID == nil || *v.ServiceID != service || v.ConfigKey != "" {
+	// Not Engine.Views: this runs for every card created.
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT id FROM monitors WHERE json_valid(config) AND json_extract(config,'$.serviceId')=?`, service)
+	if err != nil {
+		s.Log.Warn("looking for the monitors of a deleted card", "err", err)
+		return
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		cfg, _, ok := s.Engine.Snapshot(id)
+		if !ok || s.Engine.Managed(id) {
 			continue
 		}
-		cfg := v.Config
 		cfg.ServiceID = nil
 		if _, err := s.Engine.Update(ctx, cfg); err != nil {
-			s.Log.Warn("freeing the monitor of a deleted card", "name", v.Name, "err", err)
+			s.Log.Warn("freeing the monitor of a deleted card", "name", cfg.Name, "err", err)
 		}
 	}
 }
@@ -774,12 +788,11 @@ func sameName(a, b string) bool {
 	return a != "" && b != "" && norm(strings.ToLower(a)) == norm(strings.ToLower(b))
 }
 
-// usageByService adds up the CPU and memory of each card's containers. A
-// container belongs to the card its monitor names. The other containers of
+// cardOf tells the card of a container, or 0. A container belongs to the card its monitor names. The other containers of
 // its compose project, on the same machine and with no card of their own,
 // count for the card whose container is named like the project (nextcloud,
 // paperless), or for the only card in the project.
-func usageByService(cs []fleet.ContainerView) map[int64]*serviceUsage {
+func cardOf(cs []fleet.ContainerView) func(fleet.ContainerView) int64 {
 	type key struct {
 		m int64
 		p string
@@ -805,24 +818,34 @@ func usageByService(cs []fleet.ContainerView) map[int64]*serviceUsage {
 			named[k] = *c.ServiceID
 		}
 	}
+	return func(c fleet.ContainerView) int64 {
+		k := key{c.MachineID, project(c)}
+		switch {
+		case c.ServiceID != nil:
+			return *c.ServiceID
+		case k.p == "":
+			return 0
+		case named[k] != 0:
+			return named[k]
+		case len(cards[k]) == 1:
+			for only := range cards[k] {
+				return only
+			}
+		}
+		return 0
+	}
+}
+
+// usageByService adds up the CPU and memory of each card's containers (cardOf).
+func usageByService(cs []fleet.ContainerView) map[int64]*serviceUsage {
+	card := cardOf(cs)
 	out := map[int64]*serviceUsage{}
 	for _, c := range cs {
 		if c.State != "running" {
 			continue
 		}
-		var id int64
-		switch k := (key{c.MachineID, project(c)}); {
-		case c.ServiceID != nil:
-			id = *c.ServiceID
-		case k.p == "":
-			continue
-		case named[k] != 0:
-			id = named[k]
-		case len(cards[k]) == 1:
-			for only := range cards[k] {
-				id = only
-			}
-		default:
+		id := card(c)
+		if id == 0 {
 			continue
 		}
 		u := out[id]

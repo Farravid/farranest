@@ -180,7 +180,8 @@ defs.forEach((d, i) => {
     description: d.description ?? '',
     source: i % 4 === 3 ? 'proxy' : i === 12 ? 'manual' : 'docker',
     sourceRef: d.icon,
-    login: ['Paperless-ngx', 'Grafana', 'AdGuard Home', 'Sonarr'].includes(d.name) ? { provider: 'Authelia' } : null,
+    login: ['Paperless-ngx', 'Grafana', 'AdGuard Home', 'Sonarr'].includes(d.name) ? { provider: 'Authelia', by: 'proxy' } : ['Immich', 'Nextcloud'].includes(d.name) ? { provider: 'Authelia', by: 'app' } : null,
+    loginSet: d.name === 'Nextcloud' ? 'Authelia' : '',
     monitorId: id,
     status,
     uptime24h: monitors[i].uptime24h,
@@ -214,7 +215,7 @@ services.push({
   description: '',
   source: 'docker',
   sourceRef: 'infra/farranest',
-  login: { provider: 'Authelia' },
+  login: { provider: 'Authelia', by: 'proxy' },
   monitorId: null,
   status: 'up',
   uptime24h: null,
@@ -584,7 +585,9 @@ on('PATCH', '/services/{id}', (m, b) => {
   const s = services.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')
   const before = { ...s }
   Object.assign(s, b)
-  record('service.update', s.name, 'Edited the service', () => Object.assign(s, before))
+  if (b.loginSet !== undefined) s.login = b.loginSet === 'none' || !b.loginSet ? null : { provider: b.loginSet, by: 'app' }
+  if (Object.keys(b).join() === 'loginSet') record('service.login', s.name, 'Edited the service', () => Object.assign(s, { login: before.login, loginSet: before.loginSet }))
+  else record('service.update', s.name, 'Edited the service', () => Object.assign(s, before))
   return s
 })
 on('DELETE', '/services/{id}', (m) => {

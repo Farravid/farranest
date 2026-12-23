@@ -186,11 +186,18 @@ func (r *Runner) save(ctx context.Context) {
 	}
 }
 
-// Login is the sign-in a reverse proxy asks for before a link opens.
+// Who asks for a sign-in.
+const (
+	LoginProxy = "proxy" // before the link opens
+	LoginApp   = "app"   // the app itself, with a sign-in service (OIDC)
+)
+
+// Login is the sign-in someone who opens a link is asked for.
 type Login struct {
 	// Provider is the sign-in service ("Authelia"), or "" when Farranest
 	// cannot tell or the proxy uses an access list.
 	Provider string `json:"provider"`
+	By       string `json:"by"` // LoginProxy or LoginApp
 }
 
 // keepLogins is how long the logins of a proxy that cannot be read count.
@@ -204,7 +211,7 @@ func (r *Runner) Logins() func(link string) *Login {
 	byHost := map[string]*Login{}
 	for _, rt := range r.Routes() {
 		if host := LinkHost(cmp.Or(rt.Scheme, "https") + "://" + rt.Host); rt.Protected && !rt.old && host != "" {
-			byHost[host] = &Login{Provider: rt.Login}
+			byHost[host] = &Login{Provider: rt.Login, By: LoginProxy}
 		}
 	}
 	return func(link string) *Login {
