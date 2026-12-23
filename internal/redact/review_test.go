@@ -228,13 +228,14 @@ func TestConfigKeepsWhatIsNoSecret(t *testing.T) {
 // the limit leaves room for -race on a busy machine.
 func TestMaskingIsLinear(t *testing.T) {
 	for _, piece := range []string{`password=`, `password="`, `"token":[`, `{`, `\"`, `"'`, `authorization `, `authorization: a `, `mysql -p`, `--token -`, `<Password>`,
-		`name: SECRET value `, `value: x name: a `, `redis-cli -a ok `, `password: ok `, `?key=`, `Environment="`, `a=b `, "- -a\n", `cookie: "a`, `<![CDATA[`, `<a><![CDATA[`, `key,-p`, `PWD=/`, `?key=a&key=`, `identified by `, `--user a`, `password="a"b`} {
+		`name: SECRET value `, `value: x name: a `, `redis-cli -a ok `, `password: ok `, `?key=`, `Environment="`, `a=b `, "- -a\n", `cookie: "a`, `<![CDATA[`, `<a><![CDATA[`, `key,-p`, `PWD=/`, `?key=a&key=`, `identified by `, `--user a`, `-u 1:1 `, `docker run -u 1:1 `, `curl -u 1:1 `, `password="a"b`} {
 		took := func(size int) time.Duration {
 			s := strings.Repeat(piece, size/len(piece))
 			start := time.Now()
 			Text(s)
 			Config(s)
 			Unit("[Service]\nEnvironment=" + s)
+			Command(strings.Fields(s))
 			return time.Since(start)
 		}
 		// Eight times the text takes eight times as long, or 64 if every piece
@@ -243,6 +244,15 @@ func TestMaskingIsLinear(t *testing.T) {
 		if large > 300*time.Millisecond && large > 24*small {
 			t.Errorf("%q: 16 KB took %s and 128 KB %s", piece, small, large)
 		}
+	}
+}
+
+// An end that never comes is looked for once.
+func TestOpenCDATAIsLinear(t *testing.T) {
+	start := time.Now()
+	xmlValues(strings.Repeat("<![CDATA[", 150_000))
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("took %s", d)
 	}
 }
 
