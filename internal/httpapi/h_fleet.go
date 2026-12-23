@@ -49,6 +49,16 @@ func (s *Server) fleetErr(w http.ResponseWriter, err error) {
 		writeErr(w, 409, "machine_changed", machineChanged)
 	case errors.Is(err, fleet.ErrNotConnected):
 		writeErr(w, 409, "not_connected", "The machine is not connected right now")
+	case errors.Is(err, fleet.ErrLookOff):
+		writeErr(w, 403, "look_off", "This machine does not let Farranest look inside it: allow.look is false in its agent.yml")
+	case errors.Is(err, fleet.ErrLookOld):
+		writeErr(w, 409, "look_old", "The agent on this machine is too old to do this: update it")
+	case errors.Is(err, fleet.ErrLookArgs):
+		writeErr(w, 400, "invalid_look", "Something in the request is not valid")
+	case errors.Is(err, fleet.ErrLookSlow):
+		writeErr(w, 504, "look_slow", "The machine did not answer in time")
+	case errors.Is(err, fleet.ErrLookAnswer):
+		writeErr(w, 502, "look_answer", "The machine sent an answer Farranest does not understand")
 	case errors.Is(err, fleet.ErrBadAction):
 		writeErr(w, 400, "bad_action", "Action not allowed")
 	case err != nil && err.Error() == "unit_not_watched":

@@ -64,6 +64,16 @@ func (h *hostDocker) Follow(ctx context.Context, id string, tail int, since int6
 	})
 }
 
+func (h *hostDocker) Search(ctx context.Context, q agentproto.LookLogsArgs) (agentproto.LookLogs, error) {
+	return containers.Search(ctx, h.read, q)
+}
+func (h *hostDocker) Detail(ctx context.Context, name string) (*agentproto.LookContainer, error) {
+	return containers.Detail(ctx, h.read, name)
+}
+func (h *hostDocker) Declared(ctx context.Context, name string) (compose, mounts []string, err error) {
+	return containers.Declared(ctx, h.read, name)
+}
+
 // --- snapshots ---
 
 // hostLoop reads the hub's own Docker every 30 s into the local machine.
