@@ -40,6 +40,8 @@ type Msg struct {
 	Name   string
 	// Kept: the result of an action, never shortened to make room.
 	Kept bool
+	// Failed: the call could not be done, or was refused.
+	Failed bool
 	// Tokens the server says this answer took (0: it didn't say).
 	InTokens, OutTokens int
 	// CutShort: the answer stopped at the request's MaxTokens.

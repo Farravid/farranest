@@ -15,6 +15,7 @@ import (
 
 	"github.com/farravid/farranest/internal/agentloop"
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilotgate"
@@ -260,6 +261,21 @@ func TestLoopCorrectsTheAnswer(t *testing.T) {
 	srv.Close()
 	if _, err = r.Run(context.Background(), diagnose()); !errors.As(err, &ai) || ai.Why != agentloop.Server {
 		t.Fatalf("server down: %v", err)
+	}
+}
+
+// broken loses the connection halfway through its answer.
+type broken struct{}
+
+func (broken) Stream(context.Context, llm.Request, func(string)) (llm.Msg, error) {
+	return llm.Msg{Role: "assistant", Text: `{"summary":"glue`}, errors.New("connection reset")
+}
+
+func TestHalfAnAnswerIsNone(t *testing.T) {
+	r, _, _, _ := loopRunner(t, "openai", "http://ai.example.com", pilotgate.Decision{})
+	r.Provider = func(llm.Conn, *http.Client) (llm.Provider, error) { return broken{}, nil }
+	if rep, err := r.Run(context.Background(), diagnose()); err == nil || rep.Text != "" {
+		t.Fatalf("%+v %v", rep, err)
 	}
 }
 

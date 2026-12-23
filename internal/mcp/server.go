@@ -490,7 +490,7 @@ func (s *Server) Invoke(ctx context.Context, c caller.Caller, name string, raw m
 			}
 		}
 		if status == http.StatusNotFound {
-			msg += (&world{ctx: ctx, c: c, doer: s.Doer}).instead(a)
+			msg += (&world{ctx: ctx, c: c, doer: s.Doer}).instead(name, a)
 		}
 		// An error may repeat what Docker, an agent or a forge answered.
 		return Result{Status: status, Text: fmt.Sprintf("Error %d: %s", status, msg), Structured: structured(v), IsError: true, Untrusted: []string{"$.message", "$.error"}}, nil

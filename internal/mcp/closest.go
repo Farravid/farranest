@@ -62,8 +62,11 @@ func distance(a, b string) int {
 
 // instead is the end of a "does not exist" about a container, a unit or a
 // machine: those there are, as the caller has to write them.
-func (w *world) instead(a args) string {
+func (w *world) instead(tool string, a args) string {
 	for _, arg := range []string{"container", "target"} {
+		if arg == "target" && tool != "run_runbook" { // an address, say
+			continue
+		}
 		ref := a.str(arg)
 		if ref == "" {
 			continue

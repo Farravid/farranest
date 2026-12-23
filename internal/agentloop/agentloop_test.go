@@ -114,6 +114,25 @@ func TestNothingNewThreeSteps(t *testing.T) {
 	}
 }
 
+// Errors that change with the arguments are always new, and lead nowhere.
+func TestNothingButErrors(t *testing.T) {
+	n, works := 0, 0
+	h := &memory{do: func(llm.ToolCall) llm.Msg { return llm.Msg{Text: fmt.Sprint("Error ", n), Failed: n != works} }}
+	guess := func(r llm.Request) (llm.Msg, error) {
+		if n++; r.Tools == nil {
+			return says("no idea")(r)
+		}
+		return calls("look", fmt.Sprintf(`{"n":%d}`, n))(r)
+	}
+	if s, out, err := run(t, Loop{Host: h}, guess); err != nil || out != "no idea" || len(s.reqs) != 7 {
+		t.Fatalf("%q %v after %d steps", out, err, len(s.reqs))
+	}
+	n, works = 0, 5
+	if s, _, _ := run(t, Loop{Host: h}, guess); len(s.reqs) != 12 {
+		t.Fatalf("one that works starts the count again: %d steps", len(s.reqs))
+	}
+}
+
 // The chat goes on with a turn after the person decides: what was done before
 // counts.
 func TestTurnUnderWay(t *testing.T) {
@@ -211,6 +230,21 @@ func TestTooLongIsShortenedOnce(t *testing.T) {
 	// With nothing to shorten it is not sent again.
 	if s, _, err = run(t, Loop{}, fails(tooLong)); err == nil || len(s.reqs) != 1 {
 		t.Fatalf("%v after %d steps", err, len(s.reqs))
+	}
+}
+
+// The results read before a card count as old ones, but the last ones do not.
+func TestTurnUnderWayMakesRoom(t *testing.T) {
+	r := ask
+	big := llm.Wrap("look", strings.Repeat("log line ", 5000))
+	for i := range 12 {
+		r.Messages = append(r.Messages[:len(r.Messages):len(r.Messages)], llm.Msg{Role: "assistant", Calls: []llm.ToolCall{{ID: "x", Name: "look", Args: json.RawMessage(fmt.Sprintf(`{"n":%d}`, i))}}},
+			llm.Msg{Role: "tool", CallID: "x", Text: big})
+	}
+	s := &script{steps: []func(llm.Request) (llm.Msg, error){says("done")}}
+	(&Loop{Provider: s, Host: &memory{}}).Run(context.Background(), r)
+	if ms := s.reqs[0].Messages; len(ms[2].Text) > 1000 || ms[len(ms)-1].Text != big {
+		t.Fatalf("the first result has %d characters, the last %d", len(ms[2].Text), len(ms[len(ms)-1].Text))
 	}
 }
 

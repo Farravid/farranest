@@ -1740,9 +1740,10 @@ where it is kept (`Begin`, `End`), and runs the calls or leaves them to the pers
 the autopilot (`Do`). What may run without asking is decided there, never in the loop.
 
 - **It goes on while it learns.** There is no fixed number of steps. When a turn makes
-  the same call with the same arguments three times, or three steps in a row bring
-  nothing it had not read, the next request has no tools and the model answers with
-  what it has. The time of the call and the budget still apply.
+  the same call with the same arguments three times, three steps in a row bring
+  nothing it had not read, or six in a row do nothing but fail, the next request has
+  no tools and the model answers with what it has. The time of an agent's call and its
+  budget still apply; a turn of the chat has 15 minutes.
 - **It fits in the model.** Over 120,000 characters, the oldest results are shortened
   to their first 600, down to half of that size. If the server says that the conversation does not fit
   (`llm.ErrTooLong`), it is shortened and sent once more. The message the turn starts

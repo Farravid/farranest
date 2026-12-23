@@ -23,6 +23,9 @@ const (
 	sameCall = 3
 	// idleSteps is how many steps in a row may bring nothing not read already.
 	idleSteps = 3
+	// failedSteps is how many steps in a row may do nothing but fail: each error
+	// is new to read when the arguments change.
+	failedSteps = 6
 	// roomChars is how much a conversation may hold before its old results are
 	// shortened: some 40,000 tokens, which leaves room in most models.
 	roomChars = 120_000
@@ -93,13 +96,18 @@ func failure(ctx context.Context, err error) error {
 	return &Failure{Server, err}
 }
 
-const noToolsLeft = "You have repeated calls or read nothing new for several steps, so there are no tools left in this turn: give your final answer now with what you have, and say what you could not find out."
+const noToolsLeft = "You have repeated calls, or several steps in a row brought nothing new or only errors, so there are no tools left in this turn: give your final answer now with what you have, and say what you could not find out."
 
 // Run asks the model until it answers. req.Messages may already hold steps of
 // this turn, after its last user message: they count. waits: a person has to
 // decide something first. With an error, answer is what the model had said.
 func (l *Loop) Run(ctx context.Context, req llm.Request) (answer string, waits bool, err error) {
 	c := conversation{msgs: slices.Clone(req.Messages), room: roomChars}
+	for i, m := range c.msgs {
+		if m.Role == "user" || len(m.Calls) > 0 {
+			c.last = i + 1
+		}
+	}
 	p := begun(c.msgs)
 	checked, corrected := false, false
 	for {
@@ -183,16 +191,17 @@ func (l *Loop) ask(ctx context.Context, step llm.Request, c *conversation) (llm.
 }
 
 // said is an answer without calls nobody will answer.
-func said(m llm.Msg) llm.Msg { return llm.Msg{Role: "assistant", Text: m.Text} }
+func said(m llm.Msg) llm.Msg { return llm.Msg{Role: "assistant", Text: strings.TrimSpace(m.Text)} }
 
 // --- progress ---
 
 // progress is what the turn has already done and read.
 type progress struct {
-	calls map[string]int
-	read  map[string]bool
-	idle  int
-	stuck bool
+	calls  map[string]int
+	read   map[string]bool
+	idle   int
+	failed int
+	stuck  bool
 }
 
 // begun is the progress of a turn some steps of which are in msgs.
@@ -219,7 +228,11 @@ func begun(msgs []llm.Msg) *progress {
 
 func (p *progress) step(calls []llm.ToolCall, results []llm.Msg) {
 	p.idle++
+	p.failed++
 	for _, r := range results {
+		if !r.Failed {
+			p.failed = 0
+		}
 		if !p.read[r.Text] {
 			p.read[r.Text], p.idle = true, 0
 		}
@@ -229,7 +242,7 @@ func (p *progress) step(calls []llm.ToolCall, results []llm.Msg) {
 		p.calls[k]++
 		p.stuck = p.stuck || p.calls[k] >= sameCall
 	}
-	p.stuck = p.stuck || p.idle >= idleSteps
+	p.stuck = p.stuck || p.idle >= idleSteps || p.failed >= failedSteps
 }
 
 // canonical: the same arguments in another order or with other spaces are the

@@ -436,6 +436,62 @@ func TestLongTurn(t *testing.T) {
 	}
 }
 
+// A turn that has read outside data asks before it acts, even when the database
+// could not keep what it read.
+func TestOutsideDataNotSaved(t *testing.T) {
+	e := newEnv(t)
+	conv, _ := e.svc.Create(context.Background(), sam.UserID, "")
+	e.prov.steps = []func(llm.Request) llm.Msg{
+		calls(tc("a", "list_services", `{}`)),
+		func(r llm.Request) llm.Msg {
+			if _, err := e.svc.DB.Exec(`DELETE FROM chat_messages WHERE role='tool'; UPDATE chat_messages SET calls='[]'`); err != nil {
+				t.Fatal(err)
+			}
+			return calls(tc("b", "run_runbook", `{"runbook":"restart","target":"1:jellyfin"}`))(r)
+		},
+	}
+	rec := e.send(t, sam, conv.ID, "what is there?")
+	if got := e.doer.changes(); len(got) != 0 || len(rec.find("confirm")) != 1 {
+		t.Fatalf("done without asking: %v", got)
+	}
+}
+
+// A long turn does not push out what the model still reads from before it.
+func TestLongTurnKeepsWhatCameBefore(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	conv, _ := e.svc.Create(ctx, sam.UserID, "")
+	e.svc.insert(ctx, conv.ID, "user", "about Jellyfin", "")
+	e.svc.insert(ctx, conv.ID, "user", "go on", "")
+	for range 450 {
+		e.svc.insert(ctx, conv.ID, "assistant", "step", "")
+	}
+	if rs := e.svc.rows(ctx, conv.ID); len(rs) != 452 || rs[0].text != "about Jellyfin" {
+		t.Fatalf("%d rows", len(rs))
+	}
+}
+
+// A page that goes away while a tool runs interrupts the turn, and says so.
+func TestPageGoesAwayDuringATool(t *testing.T) {
+	e := newEnv(t)
+	conv, _ := e.svc.Create(context.Background(), sam.UserID, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	e.prov.steps = []func(llm.Request) llm.Msg{func(r llm.Request) llm.Msg {
+		cancel()
+		return calls(tc("a", "list_services", `{}`))(r)
+	}}
+	turn, err := e.svc.Begin(ctx, sam, conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer turn.Release()
+	rec := &recorder{}
+	turn.Send(ctx, "what is there?", "", rec.emit)
+	if es := rec.find("error"); len(es) != 1 || es[0]["message"] != "Answer interrupted" {
+		t.Fatalf("%v", es)
+	}
+}
+
 // An answer without a word is asked for again, in its own place.
 func TestEmptyAnswerIsAskedAgain(t *testing.T) {
 	e := newEnv(t)

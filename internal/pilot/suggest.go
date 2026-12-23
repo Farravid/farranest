@@ -56,6 +56,7 @@ func (s AISuggester) Suggest(ctx context.Context, kind string, items []map[strin
 	rep, err := s.Agents.Run(ctx, perfiles.Call{Agent: "inventory", Mode: "pilot", User: ask + "\n<<<data>>>\n" + clean + "\n<<<end>>>",
 		Subject: subject, Link: "/agents",
 		Outcome: func(out string) (string, error) {
+			ans = nil // the answer may come twice
 			out = strings.TrimSpace(out)
 			if i := strings.IndexByte(out, '{'); i > 0 {
 				out = out[i:]

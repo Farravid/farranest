@@ -177,6 +177,10 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 		act.Tools, act.Tokens = lp.uses, lp.tokens
 	}
 	act.Model, act.Duration = cfg.Model, r.now().Sub(act.At)
+	act.Output = out
+	if f := (*agentloop.Failure)(nil); err != nil && (!errors.As(err, &f) || f.Why != agentloop.Answer) {
+		out = "" // half an answer is none: only the activity shows it
+	}
 	if err != nil {
 		act.Verdict = ""
 	} else if c.Outcome == nil {
@@ -194,7 +198,7 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 		rep.Action, rep.ActionID, rep.Decision = r.submit(ctx, c, *lp.pending, out)
 		act.Action, act.ActionID = rep.Action, rep.ActionID
 	}
-	act.Input, act.Output = c.User, out
+	act.Input = c.User
 	if n := len(c.Images); n > 0 {
 		act.Input += fmt.Sprintf(" (+%d images)", n)
 	}
@@ -335,7 +339,7 @@ func (l *loop) Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg,
 	for _, tc := range calls {
 		res := l.call(ctx, tc)
 		l.steps = append(l.steps, perfiles.Step{Tool: tc.Name, Args: string(tc.Args), Result: res})
-		results = append(results, llm.Msg{Role: "tool", CallID: tc.ID, Name: tc.Name, Text: res, Kept: l.effects[tc.Name]})
+		results = append(results, llm.Msg{Role: "tool", CallID: tc.ID, Name: tc.Name, Text: res, Kept: l.effects[tc.Name], Failed: l.uses[len(l.uses)-1].Note != ""})
 	}
 	return results, false
 }

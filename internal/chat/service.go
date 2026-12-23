@@ -27,6 +27,7 @@ import (
 const (
 	historySize    = 30
 	actionTTL      = time.Hour
+	turnTime       = 15 * time.Minute // a person is waiting for it
 	maxConvPerUser = 200
 	titleLen       = 60
 )
@@ -350,6 +351,9 @@ type Turn struct {
 	prov   llm.Provider
 	info   Info
 	action int64 // Decide: the card being decided
+	// outside: the model has read outside data in this turn, whether or not the
+	// database could keep the result that says so.
+	outside bool
 }
 
 func (t *Turn) Release() {
@@ -488,7 +492,8 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 		if state == "ran" {
 			state = "confirmed"
 		}
-		s.resolve(ctx, t.action, state, summary, text, len(res.Untrusted) > 0, emit)
+		t.outside = len(res.Untrusted) > 0
+		s.resolve(ctx, t.action, state, summary, text, t.outside, emit)
 	}
 	var pending int
 	s.DB.QueryRowContext(ctx, `SELECT count(*) FROM chat_actions WHERE message_id=? AND state='pending'`, msgID).Scan(&pending)
@@ -554,7 +559,9 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 	byName, tools := t.defs()
 	h := &host{t: t, emit: emit, byName: byName}
 	l := agentloop.Loop{Provider: t.prov, Host: h}
-	_, waits, err := l.Run(ctx, llm.Request{System: s.Agents.System("assistant", "chat"), Messages: s.history(ctx, t.conv), Tools: tools,
+	tctx, cancel := context.WithTimeout(ctx, turnTime)
+	defer cancel()
+	_, waits, err := l.Run(tctx, llm.Request{System: s.Agents.System("assistant", "chat"), Messages: s.history(ctx, t.conv), Tools: tools,
 		MaxTokens: perfiles.MaxTokens("assistant", "chat"), Reasoning: s.Agents.Reasoning("assistant", "chat")})
 	switch {
 	case waits:
@@ -566,10 +573,10 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		// A cancelled page is not the AI's fault.
 		msg := "The AI did not answer: " + err.Error()
 		switch {
+		case tctx.Err() != nil:
+			msg = "Answer interrupted"
 		case errors.Is(err, errNotSaved):
 			msg = err.Error()
-		case ctx.Err() != nil:
-			msg = "Answer interrupted"
 		}
 		s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE chat_messages SET error=? WHERE id=?`, msg, h.msgID)
 		emit("error", map[string]any{"message": msg})
@@ -636,7 +643,7 @@ func (h *host) Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg,
 func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, byName map[string]mcp.Def, emit Emit) (results []llm.Msg, pending, acted bool) {
 	s := t.s
 	rs := s.rows(ctx, t.conv)
-	tainted, about := readOutside(rs), theCase(rs, msgID)
+	tainted, about := t.outside || readOutside(rs), theCase(rs, msgID)
 	changes := 0
 	list := make([]ToolCallView, len(calls))
 	for i, c := range calls {
@@ -653,7 +660,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 	}
 	s.saveCalls(ctx, msgID, list)
 	answer := func(c llm.ToolCall, v *ToolCallView, text string) {
-		results = append(results, llm.Msg{Role: "tool", CallID: c.ID, Name: c.Name, Text: text, Kept: v.Effect})
+		results = append(results, llm.Msg{Role: "tool", CallID: c.ID, Name: c.Name, Text: text, Kept: v.Effect, Failed: v.State == "failed"})
 	}
 	for i, c := range calls {
 		v := &list[i]
@@ -740,6 +747,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		emit("tool", map[string]any{"messageId": msgID, "call": *v})
 		answer(c, v, text)
 	}
+	t.outside = tainted
 	return results, pending, acted
 }
 
@@ -877,13 +885,14 @@ type row struct {
 	name, page                string
 }
 
-// rows are the last messages, with the whole of the turn under way however long
-// it is: what it has read and done decides what may still go without asking.
+// rows are the turn under way, however long it is, and the last messages before
+// it: what it has read and done decides what may still go without asking.
 func (s *Service) rows(ctx context.Context, conv int64) []row {
 	rs, err := s.DB.QueryContext(ctx, `SELECT id,role,text,calls,call_id,tool_name,page FROM chat_messages
-		WHERE conversation_id=?1 AND id>=min(
-			coalesce((SELECT id FROM chat_messages WHERE conversation_id=?1 ORDER BY id DESC LIMIT 1 OFFSET 399),0),
-			coalesce((SELECT max(id) FROM chat_messages WHERE conversation_id=?1 AND role='user'),0)) ORDER BY id`, conv)
+		WHERE conversation_id=?1 AND id>=coalesce((
+			SELECT id FROM chat_messages WHERE conversation_id=?1
+				AND id<=(SELECT max(id) FROM chat_messages WHERE conversation_id=?1 AND role='user')
+			ORDER BY id DESC LIMIT 1 OFFSET 399),0) ORDER BY id`, conv)
 	if err != nil {
 		return nil
 	}

@@ -196,3 +196,22 @@ func TestUnreadableAnswerCountsAsAnswered(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// twice answers with a shape that is only half right, and then well.
+type twice struct{}
+
+func (twice) Run(_ context.Context, c perfiles.Call) (perfiles.Reply, error) {
+	c.Outcome(`{"a":{"name":"Wrong"},"b":7}`)
+	const good = `{"c":{"name":"Shelly plug"}}`
+	_, err := c.Outcome(good)
+	return perfiles.Reply{Text: good}, err
+}
+
+func (twice) Correct(context.Context, perfiles.Correction) {}
+
+func TestCorrectedAnswerStandsAlone(t *testing.T) {
+	got, err := (AISuggester{Agents: twice{}}).Suggest(context.Background(), "device", []map[string]string{{"id": "c"}})
+	if err != nil || len(got) != 1 || got["c"]["name"] != "Shelly plug" {
+		t.Fatalf("%v %v", got, err)
+	}
+}
