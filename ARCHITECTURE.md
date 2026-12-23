@@ -758,8 +758,11 @@ confirming, because its services stop before the silence makes it off.
 - **Closed commands.** The hub can only ask for `containers.{start,stop,
   restart,logs,stats}`, `units.{status,logs,restart}`, `compose.{read,write,
   restore,forget,up,snapshot,snapshot.restore,snapshot.forget}`, `jobs.run`,
-  `tasks.{apply,inspect}`, `checks.run` and
-  `restic.{snapshots,stats,ls,check,restore,init}`.
+  `tasks.{apply,inspect}`, `checks.run`,
+  `restic.{snapshots,stats,ls,check,restore,init}` and
+  `look.{logs,processes,disk,usage,units,unit,ports,container,files,file}`,
+  which only read (`internal/agent/look*.go`; `fleet.Look*` on the hub, one
+  function per read; `allow.look` in `agent.yml`).
   There is no command to run an arbitrary program; the agent has no such code,
   and a test checks that `shell.exec`, `containers.exec` and similar are
   refused.

@@ -157,7 +157,7 @@ func containerAction(class Class, action, verb, title string) tool {
 }
 
 // Tools is the table of ARCHITECTURE.md "MCP". Every tool is one API route.
-var Tools = []tool{
+var Tools = append([]tool{
 	{Name: "list_services", Title: "Home services", Scopes: read, Class: Look, Idempotent: true,
 		Description: "Lists the services on the Home panel: name, group, URL, status and the monitor that watches them. login is the sign-in it asks for: the provider, and by whom (proxy, before it opens, or app, the service itself); null: none known.",
 		Untrusted:   []string{"$[*].name", "$[*].description", "$[*].login.provider", "$[*].loginSet"},
@@ -767,7 +767,7 @@ var Tools = []tool{
 		Build: func(a args) call {
 			return call{Method: "POST", Path: "/api/v1/machines/" + id(a, "machineId") + "/docker/prune", Body: map[string]any{"what": a.str("what")}}
 		}},
-}
+}, machineTools...)
 
 func init() {
 	for i := range Tools {
