@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,8 +38,11 @@ func newLab(t *testing.T) thLab {
 // reading is a report of the machine: the one that creates the templates it misses.
 func (l thLab) reading() { l.c.srv.Fleet.Ingest(context.Background(), l.local, agentproto.Metrics{}) }
 
-func (l thLab) thresholds() (out []map[string]any) {
-	return l.list("get_thresholds", map[string]any{"machineId": l.local})
+// thresholds, by number: the tool sorts them by name, and theirs begins with the host's.
+func (l thLab) thresholds() []map[string]any {
+	out := l.list("get_thresholds", map[string]any{"machineId": l.local})
+	slices.SortFunc(out, func(a, b map[string]any) int { return cmp.Compare(a["id"].(float64), b["id"].(float64)) })
+	return out
 }
 
 func (l thLab) show() (out []string) {
