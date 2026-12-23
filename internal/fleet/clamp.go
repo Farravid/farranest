@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/farravid/farranest/internal/agentproto"
 )
 
 // What one report of an agent may hold. A real machine stays far below.
@@ -33,7 +35,12 @@ var listCaps = map[string]int{
 	"Flows":    10_000,
 	"Counters": 64,
 	"Errors":   100,
+	"Lines":    agentproto.MaxLookLines,
 }
+
+// textCaps are the texts whose cap is not maxReportText: a file, whose hidden
+// secrets may take more than what they replace.
+var textCaps = map[string]int{"Content": 2 * agentproto.MaxLookFile}
 
 // nameFields are the texts capped at maxReportName, which also lose their
 // line breaks. They end up in titles, monitor names and database keys.
@@ -101,7 +108,7 @@ func clamp(v reflect.Value, field string) {
 		out := reflect.MakeMap(v.Type())
 		for it := v.MapRange(); it.Next() && out.Len() < limit; {
 			k := reflect.New(v.Type().Key()).Elem()
-			k.SetString(reportText(it.Key().String(), true))
+			k.SetString(reportText(it.Key().String(), maxReportName, true))
 			e := reflect.New(v.Type().Elem()).Elem()
 			e.Set(it.Value())
 			clamp(e, field)
@@ -109,18 +116,24 @@ func clamp(v reflect.Value, field string) {
 		}
 		v.Set(out)
 	case reflect.String:
-		v.SetString(reportText(v.String(), nameFields[field]))
+		v.SetString(reportText(v.String(), textLimit(field), nameFields[field]))
 	}
+}
+
+func textLimit(field string) int {
+	if nameFields[field] {
+		return maxReportName
+	}
+	if n := textCaps[field]; n > 0 {
+		return n
+	}
+	return maxReportText
 }
 
 // reportText drops the characters of s that are not text (control ones and
 // those that change its direction, which could make a title say something
 // else) and cuts it.
-func reportText(s string, name bool) string {
-	limit := maxReportText
-	if name {
-		limit = maxReportName
-	}
+func reportText(s string, limit int, name bool) string {
 	s = strings.Map(func(r rune) rune {
 		switch {
 		case !name && (r == '\n' || r == '\t'):

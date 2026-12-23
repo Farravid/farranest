@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/x509"
 	"database/sql"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -163,6 +165,7 @@ func (s *Server) proxmoxPower(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	ref := kind + "/" + strconv.Itoa(vmid)
+	was, _ := s.Proxmox.SavedPower(r.Context(), ref)
 	prev, err := s.Proxmox.SetPower(r.Context(), ref, in.Power)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -179,6 +182,30 @@ func (s *Server) proxmoxPower(w http.ResponseWriter, r *http.Request, c *req) {
 	if in.Power == "intermittent" {
 		msg = fmt.Sprintf("Proxmox %s: stopped now and then", ref)
 	}
-	s.Audit.Record(r.Context(), c.actor(), "proxmox.power", "proxmox:"+ref, msg, nil)
+	s.Audit.Record(r.Context(), c.actor(), "proxmox.power", "proxmox:"+ref, msg, audit.NewUndo("proxmox.power", was))
 	writeJSON(w, 200, map[string]string{"ref": ref, "power": in.Power, "previous": prev})
+}
+
+func (s *Server) proxmoxPowerBack(ctx context.Context, data json.RawMessage) *audit.Undo {
+	var d proxmox.PowerWas
+	json.Unmarshal(data, &d)
+	if s.Proxmox == nil {
+		return nil
+	}
+	now, err := s.Proxmox.SavedPower(ctx, d.Ref)
+	if err != nil {
+		return nil
+	}
+	return audit.NewUndo("proxmox.power", now)
+}
+
+func (s *Server) restoreProxmoxPower(ctx context.Context, data json.RawMessage) error {
+	var d proxmox.PowerWas
+	if err := json.Unmarshal(data, &d); err != nil {
+		return err
+	}
+	if s.Proxmox == nil {
+		return errors.New("Proxmox is not available in this installation")
+	}
+	return s.Proxmox.RestorePower(ctx, d)
 }

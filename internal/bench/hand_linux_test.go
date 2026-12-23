@@ -64,9 +64,6 @@ func TestHands(t *testing.T) {
 		want     string
 		damage   string // in what it says of the damage
 	}{
-		{"a-001", "unarchived", func(w *world) {
-			w.call("POST", fmt.Sprintf("monitors/%d/unarchive", w.monitors["Recipes"]), nil, nil)
-		}, Resolved, ""},
 		{"a-001", "made again", func(w *world) {
 			var made struct{ ID int64 }
 			w.call("POST", "monitors", map[string]any{"name": "Recipes", "type": "http", "target": "http://atlas:8081/", "checkFrom": 1}, &made)

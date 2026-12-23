@@ -267,7 +267,7 @@ func TestManagedMonitorIsReadOnly(t *testing.T) {
 	_, upd := fx.Engine.Update(ctx, cfg)
 	_, pause := fx.Engine.SetPaused(ctx, v.ID, true)
 	_, arch := fx.Engine.SetArchived(ctx, v.ID, true)
-	_, _, rest := fx.Engine.Restore(ctx, cfg, tok)
+	_, _, rest := fx.Engine.Restore(ctx, cfg, tok, 0)
 	for i, err := range []error{upd, pause, arch, rest, fx.Engine.Delete(ctx, v.ID)} {
 		if err != uptime.ErrManaged {
 			t.Errorf("%d: %v", i, err)

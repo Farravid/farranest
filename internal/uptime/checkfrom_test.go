@@ -117,7 +117,7 @@ func TestCheckFromUnknownMachine(t *testing.T) {
 		t.Errorf("resume from the hub: %v", err)
 	}
 	// Undo brings back the old choice, paused.
-	if _, _, err := te.Restore(ctx, cfg, token); err != nil {
+	if _, _, err := te.Restore(ctx, cfg, token, 0); err != nil {
 		t.Fatal(err)
 	}
 	if v, _ := te.View(v.ID); !v.Paused || v.CheckFrom != 3 || !strings.HasPrefix(v.LastMessage, "Paused") {

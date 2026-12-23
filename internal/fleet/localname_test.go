@@ -78,7 +78,7 @@ func TestLocalMachineTakesTheAgentsHostname(t *testing.T) {
 	}
 
 	name := "Servidor"
-	if _, err := f.Patch(ctx, id, &name, nil); err != nil {
+	if _, _, err := f.Patch(ctx, id, &name, nil); err != nil {
 		t.Fatal(err)
 	}
 	connectLocal(t, f, key, inv)

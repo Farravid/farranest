@@ -45,15 +45,6 @@ var noTool = map[string][]string{
 	"forgets a backup repository": {"reposDelete"},
 }
 
-// pending are the ones that will have a tool (card 2A2). It only gets shorter.
-var pending = []string{
-	"proxmoxGuestPower", "networkScan",
-	"thresholdsPut", "machinesPatch",
-	"updateFixDiscard", "updatesSkip",
-	"incidentAck", "incidentUnack", "incidentSilence",
-	"tasksRestore", "agentsRestore", "pilotUndo",
-}
-
 // Whatever a person can do in Farranest, an assistant can too, or it is written
 // here why not.
 func TestEveryOperationHasATool(t *testing.T) {
@@ -65,12 +56,6 @@ func TestEveryOperationHasATool(t *testing.T) {
 			}
 			why[op] = reason
 		}
-	}
-	for _, op := range pending {
-		if why[op] != "" {
-			t.Errorf("%s is pending and also has a reason not to have a tool", op)
-		}
-		why[op] = "pending"
 	}
 	used := toolRoutes(t)
 	routes := allRoutes()
@@ -206,8 +191,9 @@ func toolRoutes(t *testing.T) map[string][]string {
 			if _, err := srv.Invoke(context.Background(), person, d.Name, a); err != nil {
 				t.Fatalf("%s %v: %v", d.Name, a, err)
 			}
+			// Its own request is the last one: it may have read something before.
+			out[d.Name] = append(out[d.Name], rec.calls[len(rec.calls)-1])
 		}
-		out[d.Name] = rec.calls
 	}
 	return out
 }

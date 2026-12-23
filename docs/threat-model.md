@@ -369,7 +369,10 @@ without an account, so its port is treated as reachable by anyone
     don't get it from the task, its versions or its approvals either);
   - `checks.run` (only with `checks.enabled`);
   - `restic.snapshots`, `restic.stats`, `restic.ls`, `restic.check`,
-    `restic.restore`, `restic.init` (only with `tasks.enabled`).
+    `restic.restore`, `restic.init` (only with `tasks.enabled`),
+  - `look.logs`, `look.processes`, `look.disk`, `look.usage`, `look.units`,
+    `look.unit`, `look.ports`, `look.container`, `look.files`, `look.file`
+    (unless `allow.look` is false).
 
   The agent rejects any other name. Without `tasks.enabled` it runs no
   program chosen by the hub: only `journalctl` and
@@ -417,6 +420,93 @@ without an account, so its port is treated as reachable by anyone
   untrusted: control characters are removed, it is cut, an answer over 16 KiB or a
   latency longer than the wait is discarded and `lastMessage` is
   marked in MCP. A malicious agent can lie about its own checks, nothing else.
+- **Looking inside a machine** (`look.*`, `allow.look` in `agent.yml`, on by
+  default; the hub cannot change it, and the hub also honours it for the Docker
+  it reads itself; after a restart it waits for that machine's agent to say it
+  before reading). They read what a person would to find out why something
+  fails. **Whoever controls the hub, or holds a key with `logs`, can read the
+  logs, command lines and app configuration of every machine that allows it,
+  minus the secrets the agent recognises.** What the agent limits, whatever the
+  hub asks:
+  - no command takes a shell line, a pattern or an option. Unit and container
+    names, times, priorities and types are checked against closed forms, and
+    `journalctl` gets fixed arguments;
+  - 25 s and two at once of each command (also of the log searches the hub does
+    in its own Docker), 2000 log lines, 1 MiB of log text,
+    256 KiB per file, 1000 rows per list. Folder sizes stop at 400,000 files
+    and do not leave the filesystem, and a huge folder is read in pieces;
+  - a dead network mount cannot hang the agent: each mount is asked on its own,
+    with a deadline, and one that is still stuck is not asked again. Files and
+    folder sizes are never read through a network mount or an automount;
+  - files: only the compose and `.env` files Docker says a container was made
+    from, and configuration files (by extension) inside what it mounts, four
+    levels down. Left out: files named after a secret, `.ssh`, `secrets`,
+    `private` and `certs` folders, mounts that are not only the app's (`/`,
+    `/etc`, `/var/lib`, a home folder), and those with the machine's keys, its
+    sockets or the agent's identity. Those folder names count in the whole real
+    path, also when the mount is that folder. Of Docker's own folder only
+    `volumes/<name>/…` is read, and `config.v2.json` and `hostconfig.json`,
+    which hold every variable, nowhere. The app's containers can write in their
+    folders and swap a file for a link at any moment: the path is resolved
+    first, every rule applies to the real one, and it is then opened folder by
+    folder without following links. It is opened without reading (`O_PATH`)
+    until it is known to be a regular file, so a FIFO or a device is not
+    touched. The rules go by the path the app declares: a folder left out here
+    and mounted again inside an app's folder (a bind mount of the machine, or a
+    Docker volume with `device:`) is read as part of that app. Mounting it takes
+    root on the machine, so it is the owner's decision;
+  - compose files obey the same rules. Their path is a label, and a label is
+    not proof of who wrote it: it can come from the image, and a container that
+    mounts its project can replace the file. A link is followed only inside
+    the project's folder. What remains: an image can name the `.yml` of another
+    app, and it is then listed as its own, with its secrets hidden. An agent
+    that does not read Docker (the hub's own host) takes the list from the hub,
+    and then only inside `compose.roots`;
+  - folder sizes give names and sizes of anything on the disk, never content.
+    They need `logs`, because a name can tell a lot. What the service cannot
+    see (`ProtectHome`, `PrivateTmp`) is said, never counted as empty.
+
+  **Masking** (`internal/redact`) happens on the machine, before the answer
+  leaves it, and before the text of a log search is compared, so a search does
+  not tell what a hidden secret holds. It covers every value of a `.env`; in
+  compose, configuration and unit files, values whose name looks secret,
+  including lists and blocks under it; anywhere, JSON too (also escaped inside
+  a log), passwords in URLs, `Authorization`, `Cookie` and key headers, private
+  keys (also one split over log lines), well-known token formats,
+  secret-looking flags of command lines and health checks, `user:password` of
+  `curl`, passwords in SQL and in MySQL addresses, the token of a Caddy DNS
+  provider and the first password qBittorrent or MySQL writes in its log. A
+  container's variables come as names only, and the ones that point to another
+  service as host and port.
+  **Shown on purpose**, because the fault is often there, and only when the
+  whole name and the whole value match: a switch (`DISABLE_AUTH: true`),
+  `max_tokens` and `session_timeout` with a number, a `*_FILE` with a path, a
+  request variable of nginx in a header, the user and group of `docker run -u`,
+  and in a compose file the names its `secrets:` defines, with their `file:`
+  and `external:`.
+  **Not guaranteed**: it goes by names and shapes. A password under an ordinary
+  name (`rootpw`, `bindpw`, a `.netrc`, a Redis ACL, a push link), inside a
+  sentence of a log, as a bare argument of a program, or in a format it does not
+  know gets through, and so does personal data in logs. Some
+  cases need a full parser and are left out: a `value:` of several lines written
+  before the `name:` that makes it secret, or a password flag at the end of one
+  line with its value on the next, in a command continued over several lines. An
+  agent of ours that reads it sends it to the AI provider the person chose. A
+  machine where that is not acceptable sets `allow.look: false`.
+
+  What comes back is untrusted: the hub decodes it by type, removes control
+  characters, cuts it again, and MCP marks it in `_meta.untrusted`. A malicious
+  agent can lie about its own machine, nothing else.
+
+  `POST /machines/{id}/check` makes one `checks.run` without a monitor. It
+  needs `admin`, like creating a monitor, and `checks.enabled` on the machine,
+  and takes no method, headers, body, password or parameters. It is one GET, and
+  a redirect is told, not followed; an agent too old to know that is refused. In
+  the chat, only a check of a literal private IPv4 or loopback address runs without a
+  card: a name, a public address or a private IPv6 one, half of which is free,
+  could carry what the AI has read out of the house. Of a web address, only its root: on a badly made device, opening
+  another path (`/reboot`) does something, so a path asks too. A device that
+  does something when its front page is opened is an accepted risk.
 - **Composes of third-party apps (phase 5)**: only in the folders of
   `compose.roots` in `agent.yml` (empty by default: rejected). Inside
   them, only compose files (`compose*.yml`, `docker-compose*.yml`) and
@@ -613,8 +703,9 @@ without an account, so its port is treated as reachable by anyone
   (ARCHITECTURE.md, "Action classes"), and a tool that declares none asks.
   Reversible changes (start and restart, maintenance windows, going back from the
   last update, checks, proposals another person decides; creating, editing, pausing, archiving
-  and recovering monitors and services, accepting or dismissing a discovered one, and stopping
-  ignoring something) are
+  and recovering monitors and services, accepting or dismissing a discovered one, stopping
+  ignoring something, editing a machine and its thresholds, marking whether a Proxmox guest is
+  always on, and acknowledging or silencing an incident) are
   done without a card and told, with an undo when there really is one. Marking a device
   known asks, because an intruder can announce any name, and asking what a device is
   is not recognising it. Going back asks unless it undoes the last update of that container and
@@ -820,15 +911,22 @@ an optional container. Without a model the hub lays them out by rules.
   what it does by mistake should be as easy to put right as it was to do. What the ban protected
   stays: API keys and automatic agents have no `undo_change` and the route refuses them, so
   neither can bring back a deleted user or an old destination for the alerts. In the chat, undoing
-  without a card is limited to an entry with no later change of its target, nor of the service or
-  the monitors that move with it, and whose undo is no setting and loses nothing: it puts back an
+  without a card is limited to an entry with no later change of its target, nor of what moves with
+  it (a service and its monitors, a machine and its thresholds and other monitors, the next incident
+  of the same outage), and whose undo is no setting and loses nothing: it puts back an
   edit, a pause, an archive or a recovery, a deleted service or a dismissed one. Any other undo is
   a card, one of a deleted monitor included, because Farranest can no longer tell which service it
   went with. The card quotes the entry and its target, not only its number.
-- **Undoing an edit of a monitor or a service can be undone too**: before putting the old values
+- **Undoing an edit of a monitor, a service, a machine, its thresholds, a Proxmox guest's mark or an
+  incident's acknowledgement or silence can be undone too**: before putting the old values
   back, Farranest keeps the ones it replaces. The undo is recorded on the same target, so it counts
   as its last change. Undoing where a monitor came from deletes it only if it was made for that
-  card and no other card uses it, and putting one back is refused if its number is another's now.
+  card and no other card uses it, and putting a monitor, a service, a
+  threshold or a guest's mark back is refused if its number is another's now. An incident that is over has nothing to undo, unless
+  it went from down to degraded: the mark goes on in the next one, and is undone there if nobody has
+  changed it since. Undoing a change of the thresholds puts back only the fields that change touched.
+  A change of the thresholds that fails halfway is recorded with what it did save, and undoing it
+  puts that back.
 - Snapshots keep secrets sealed. The secrets migration and a key change
   reseal them too. An undo whose secret no longer opens keeps the current
   value of that same entry and records `undo.secrets_kept`, or leaves it empty

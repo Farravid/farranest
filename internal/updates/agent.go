@@ -12,6 +12,7 @@ import (
 
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/redact"
 	"github.com/farravid/farranest/internal/upd"
 )
 
@@ -191,7 +192,7 @@ func (m *Manager) factsBefore(ctx context.Context, it *Item, t Target) string {
 	if it.Compose != nil && m.host() != nil {
 		if f, err := m.host().ReadFile(ctx, t.MachineID, it.Compose.Path); err == nil {
 			if blk := serviceBlock(string(f.Content), it.Compose.Service); blk != "" {
-				b.WriteString("\nIts service in the compose file (secrets hidden):\n" + untrusted(it.Compose.Path, maskCompose(blk)) + "\n")
+				b.WriteString("\nIts service in the compose file (secrets hidden):\n" + untrusted(it.Compose.Path, redact.Compose(blk)) + "\n")
 			}
 			var keys []string
 			for _, p := range envFiles(it.Compose.Path, f.Content, it.Compose.Service) {

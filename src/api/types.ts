@@ -590,6 +590,8 @@ export interface Machine {
   local: boolean
   /** Whether its agent can make monitor checks. */
   checks: MachineChecks
+  /** Whether Farranest can read inside it; disabled: allow.look is false in its agent.yml. */
+  look: MachineChecks
   fingerprint: string
   /** A pending machine calls itself like this approved one. */
   sameNameAs?: string

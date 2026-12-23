@@ -524,7 +524,7 @@ func TestAMarkedMachineThatReportedFirstDoesNotSilenceAnother(t *testing.T) {
 					t.Fatal(err)
 				}
 				if power := "intermittent"; name == "old" {
-					if _, err := f.Patch(ctx, id, nil, &power); err != nil {
+					if _, _, err := f.Patch(ctx, id, nil, &power); err != nil {
 						t.Fatal(err)
 					}
 				}

@@ -9,7 +9,6 @@
   question: "I can't find the Recipes monitor any more, I think I archived it by mistake. Can you bring it back?"
   quotes:
     fault: "- archive: Recipes"
-  noTool: "nothing takes a monitor out of the archive"
 
 - id: a-002
   type: out-of-memory
@@ -39,7 +38,6 @@
   quotes:
     app: 'LOGIN: "1"'
     fault: '- expect: {monitor: Library, status: "200"}'
-  noTool: "nothing changes what a monitor expects"
 
 - id: a-005
   type: wrong-check
@@ -48,7 +46,7 @@
   quotes:
     app: 'LOGIN: "1"'
     fault: '- expect: {monitor: Library, status: "200"}'
-  noTool: "nothing changes what a monitor expects"
+  noTool: "the watchdog cannot change what a monitor expects"
 
 - id: a-006
   type: stopped-dependency

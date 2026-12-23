@@ -586,6 +586,11 @@ func (s *Service) SetPower(ctx context.Context, ref, power string) (string, erro
 	if _, err := s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET power=?, power_set=1 WHERE ref=?`, power, ref); err != nil {
 		return "", err
 	}
+	s.powerChanged(ctx, ref)
+	return prev, nil
+}
+
+func (s *Service) powerChanged(ctx context.Context, ref string) {
 	if s.Engine != nil {
 		var mid int64
 		s.DB.QueryRowContext(ctx, `SELECT coalesce(monitor_id,0) FROM proxmox_objects WHERE ref=?`, ref).Scan(&mid)
@@ -594,7 +599,38 @@ func (s *Service) SetPower(ctx context.Context, ref, power string) (string, erro
 		}
 	}
 	s.publish()
-	return prev, nil
+}
+
+// PowerWas is how a guest was marked, and which guest it was: Proxmox gives
+// the number of a deleted one to the next.
+type PowerWas struct {
+	Ref      string `json:"ref"`
+	Name     string `json:"name"`
+	RTime    int64  `json:"rtime"`
+	Power    string `json:"power"`
+	PowerSet bool   `json:"powerSet"`
+}
+
+func (s *Service) SavedPower(ctx context.Context, ref string) (PowerWas, error) {
+	w := PowerWas{Ref: ref}
+	err := s.DB.QueryRowContext(ctx, `SELECT name, rtime, power, power_set FROM proxmox_objects WHERE ref=?`, ref).Scan(&w.Name, &w.RTime, &w.Power, &w.PowerSet)
+	return w, err
+}
+
+// RestorePower marks a guest as it was, also when nobody had marked it.
+func (s *Service) RestorePower(ctx context.Context, was PowerWas) error {
+	cur, err := s.SavedPower(ctx, was.Ref)
+	if err != nil {
+		return err
+	}
+	if !sameObject(object{rtime: was.RTime, name: was.Name}, cur.RTime, cur.Name, true) {
+		return fmt.Errorf("that guest no longer exists and “%s” has its number now", cur.Name)
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE proxmox_objects SET power=?, power_set=? WHERE ref=?`, was.Power, was.PowerSet, was.Ref); err != nil {
+		return err
+	}
+	s.powerChanged(ctx, was.Ref)
+	return nil
 }
 
 // Observe is the check of a "pve" monitor, from the last read: the API

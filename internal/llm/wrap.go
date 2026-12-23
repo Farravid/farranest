@@ -15,6 +15,8 @@ var markerRE = regexp.MustCompile(`(?i)<<<\s*/?\s*(untrusted_data[^>]*|end)\s*>>
 
 // stripMarkers removes anything that could open or close a data block.
 func stripMarkers(s string) string {
+	// First, or taking out a broken byte later would put a marker together.
+	s = strings.ToValidUTF8(s, "\uFFFD")
 	s = markerRE.ReplaceAllString(s, "")
 	for strings.Contains(s, "<<<") || strings.Contains(s, ">>>") {
 		s = strings.ReplaceAll(s, "<<<", "<<")
@@ -35,7 +37,8 @@ func Wrap(origin, text string) string {
 }
 
 // fit cuts a long result: a list keeps its first elements as valid JSON and
-// says how many were left out; anything else is cut at maxToolText.
+// says how many were left out, an object has its longest parts cut (shorten),
+// and anything else is cut at maxToolText.
 func fit(text string) string {
 	if len(text) <= maxToolText {
 		return text
@@ -56,13 +59,17 @@ func fit(text string) string {
 			n++
 		}
 		b.WriteString("]")
+		if n == 0 { // the first element alone is too long
+			if s, ok := shorten(text); ok {
+				return s
+			}
+		}
 		return b.String() + fmt.Sprintf("\n(Showing %d of %d items: the rest does not fit. Ask for a narrower filter if you need it.)", n, len(arr))
 	}
-	r := []rune(text)
-	if len(r) > maxToolText {
-		r = r[:maxToolText]
+	if s, ok := shorten(text); ok {
+		return s
 	}
-	return string(r) + "\n… (cut)"
+	return strings.ToValidUTF8(text[:maxToolText], "") + "\n… (cut)"
 }
 
 // WrapWhole is Wrap without the length cut, for data the model must read
