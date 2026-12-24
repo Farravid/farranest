@@ -448,7 +448,7 @@ func TestSizeKeepsTheSignal(t *testing.T) {
 	h.container("app", "exited", 1, nil)
 	rep := ask(t, h, "incident", "9")
 	got := text(rep)
-	for _, w := range []string{"<refused>", "killed for lack of memory", "no space left on device"} {
+	for _, w := range []string{"<refused>", "for lack of memory", "no space left on device"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("without %q:\n%s", w, got)
 		}

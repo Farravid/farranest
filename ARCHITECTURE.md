@@ -1858,8 +1858,18 @@ chat, the watchdog and outside agents. It calls no model.
   log included, goes in `unread` with its reason, so an empty `abnormal` with
   something in `unread` does not mean healthy. Without a known moment of the
   failure, nothing is called "before" it.
-- `match` in `collect.go` says which container and monitor go together, both
-  ways: its own monitor, then the same service, then one that depends on it.
+- `fit` in `collect.go` says which container and monitor go together, both
+  ways: its own monitor, then the same service, then one that depends on it. Of
+  two that fit as well, the one that is wrong; if that does not decide, `about`
+  names both.
+- Every container, the subject or not, goes through `signs` in `signs.go`, which
+  says what is wrong with it. `suspect` then decides if that goes in `abnormal`,
+  by what it has to do with the subject and how close to the failure it was.
+- `bad` is the only way into `abnormal`. In the diagnosis of an incident that is
+  over, it marks what is so today.
+- Docker keeps 256 events of the whole machine. The agent sends the time of the
+  oldest one (`eventsSince`), and the report says from when it knows them. With
+  an older agent it says that it does not know.
 - Limits: 10 s per read and 25 s in all; 12 reads at once, 2 per machine, for
   all the diagnoses together, and 2 diagnoses at once per caller. The state and
   the log of the subject are read first. A machine that is offline is not asked.

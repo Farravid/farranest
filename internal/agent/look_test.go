@@ -242,6 +242,8 @@ func dockerStub(t *testing.T, inspect map[string]any, logs func(w http.ResponseW
 			json.NewEncoder(w).Encode(inspect)
 		case r.URL.Path == "/containers/app/logs" && logs != nil:
 			logs(w, r)
+		case r.URL.Path == "/events" && inspect["others"] != nil && r.URL.Query().Get("filters") == "{}":
+			io.WriteString(w, inspect["others"].(string))
 		case r.URL.Path == "/events" && inspect["events"] != nil:
 			io.WriteString(w, inspect["events"].(string))
 		default:
@@ -301,8 +303,13 @@ func TestLookContainer(t *testing.T) {
 		t.Errorf("a secret left the machine: %s", b)
 	}
 	if out.Restart != "on-failure:5" || out.User != "1000" || out.FinishedAt != "" || len(out.Mounts) != 1 || out.Health == nil || len(out.Health.Checks[0].Output) > 5000 ||
-		len(out.Events) != 1 || out.Events[0].ExitCode != "137" || !slices.Equal(out.EnvNames, []string{"DB_HOST", "DB_PASSWORD"}) || len(out.EnvHints) != 1 || out.Note != "" {
+		len(out.Events) != 1 || out.Events[0].ExitCode != "137" || !slices.Equal(out.EnvNames, []string{"DB_HOST", "DB_PASSWORD"}) || len(out.EnvHints) != 1 || out.Note != "" || out.EventsSince != 1767323045000 {
 		t.Errorf("%s", b)
+	}
+	// Docker has events of others, and none of this one.
+	in["others"] = `{"Action":"exec_start","time":1767320000}` + "\n" + `{"Action":"exec_die","time":1767320009}` + "\n"
+	if err := ask(t, a, "look.container", agentproto.LookContainerArgs{Container: "app"}, &out); err != nil || out.EventsSince != 1767320000000 {
+		t.Errorf("the oldest event of the machine: %d %v", out.EventsSince, err)
 	}
 	delete(in, "events")
 	if err := ask(t, a, "look.container", agentproto.LookContainerArgs{Container: "app"}, &out); err != nil || !strings.Contains(out.Note, "EVENTS=1") {

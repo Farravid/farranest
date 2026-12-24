@@ -243,6 +243,17 @@ func Detail(ctx context.Context, c *dockerapi.Client, ref string) (*agentproto.L
 			out.Events = out.Events[1:]
 		}
 	})
+	if err == nil {
+		// The first one is enough: ending the read there is no error.
+		first, stop := context.WithCancel(ectx)
+		defer stop()
+		c.Events(first, "", now.Add(-24*time.Hour), now, func(e dockerapi.Event) {
+			if out.EventsSince == 0 {
+				out.EventsSince = e.Time * 1000
+			}
+			stop()
+		})
+	}
 	var refused *dockerapi.StatusError
 	switch {
 	case errors.As(err, &refused) && refused.Code != http.StatusForbidden:

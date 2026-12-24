@@ -25,7 +25,10 @@ const (
 	fileAge = 7 * 24 * time.Hour
 )
 
-var errCut = errors.New("there are more than fit in one read")
+var (
+	errCut  = errors.New("there are more than fit in one read")
+	errMany = fmt.Errorf("only %d of the containers around it are looked into", maxLinked)
+)
 
 type incident struct {
 	uptime.Incident
@@ -46,6 +49,8 @@ type subject struct {
 	monitor   *uptime.View
 	container *fleet.ContainerView
 	machine   *fleet.Machine
+	// rivals are other containers that the monitor may watch just as well.
+	rivals []string
 
 	incidents  []incident
 	monitors   []uptime.View
@@ -134,7 +139,7 @@ func (r *run) collect(s Subject) error {
 	// be no time for the rest.
 	fs := []func(){r.changesInFarranest, r.updates, r.attempts, r.linked}
 	if r.container != nil {
-		fs = append(fs, func() { r.inside(*r.container, 0) })
+		fs = append(fs, func() { r.inside(*r.container) })
 	} else if r.monitor != nil {
 		fs = append(fs, r.unitOrJob)
 	}
@@ -196,23 +201,38 @@ const (
 	own     = 8
 )
 
-// watched is the container a monitor watches.
-func (r *run) watched(m uptime.View) *fleet.ContainerView {
-	var out *fleet.ContainerView
-	best := 0
+// fit is match, and of two that match as much, the one that is wrong.
+func (r *run) fit(c fleet.ContainerView, m uptime.View) int {
+	sure := 2 * match(c, m)
+	if sure == 0 {
+		return 0
+	}
+	if w := c.MonitorID; broken(c) || w != nil && *w != m.ID && slices.ContainsFunc(r.monitors, func(o uptime.View) bool { return o.ID == *w && o.Status.Bad() }) {
+		sure++
+	}
+	return sure
+}
+
+// watched is the container a monitor watches, and others it may watch just as
+// well.
+func (r *run) watched(m uptime.View) (out *fleet.ContainerView, rivals []string) {
+	best := 1
 	for i, c := range r.containers {
-		if sure := match(c, m); sure > best {
-			best, out = sure, &r.containers[i]
+		switch sure := r.fit(c, m); {
+		case sure > best:
+			best, out, rivals = sure, &r.containers[i], nil
+		case sure == best:
+			rivals = append(rivals, c.ID)
 		}
 	}
-	return out
+	return out, rivals
 }
 
 // relate finds the container a monitor watches, or the monitor that watches a
 // container from outside.
 func (r *run) relate() {
 	if r.monitor != nil && r.container == nil {
-		r.container = r.watched(*r.monitor)
+		r.container, r.rivals = r.watched(*r.monitor)
 		return
 	}
 	c := r.container
@@ -221,10 +241,13 @@ func (r *run) relate() {
 	}
 	best := -1
 	for i, m := range r.monitors {
-		// One that only depends on this container is of another one, if it has it.
-		if sure := match(*c, m); sure == 0 {
+		// One that watches another container better is of that one.
+		sure := r.fit(*c, m)
+		if sure == 0 {
 			continue
-		} else if w := r.watched(m); sure < service && w != nil && w.ID != c.ID {
+		}
+		w, rivals := r.watched(m)
+		if w != nil && r.fit(*w, m) > sure {
 			continue
 		}
 		// The one that fails; then one in use; then the one that sees it from outside.
@@ -239,7 +262,10 @@ func (r *run) relate() {
 			rank++
 		}
 		if rank > best {
-			best, r.monitor = rank, &r.monitors[i]
+			best, r.monitor, r.rivals = rank, &r.monitors[i], nil
+			if w != nil && len(rivals) > 0 {
+				r.rivals = slices.DeleteFunc(append(rivals, w.ID), func(id string) bool { return id == c.ID })
+			}
 		}
 	}
 }
@@ -285,12 +311,13 @@ func (r *run) close(t time.Time) bool {
 	return r.dated && !t.IsZero() && t.After(r.t0.Add(-recent)) && t.Before(r.t0.Add(recent)) && !t.After(r.end)
 }
 
-// today marks what is so now, in the diagnosis of an incident that is over.
-func (r *run) today(at time.Time, text string) string {
+// bad is the only way into abnormal. In the diagnosis of an incident that is
+// over it marks what is so now.
+func (r *run) bad(rank int, at time.Time, source, text string) {
 	if r.past && (at.IsZero() || at.After(r.end)) {
-		return "now, not during the incident: " + text
+		text = "now, not during the incident: " + text
 	}
-	return text
+	r.add(item{in: abnormal, rank: rank, at: at, source: source, text: text})
 }
 
 // broke is when a container that no monitor saw fail did, or zero if it can't
@@ -303,7 +330,8 @@ func (r *run) broke(c fleet.ContainerView) time.Time {
 	if d.State != "running" {
 		return parse(d.FinishedAt)
 	}
-	if h := d.Health; h != nil && len(h.Checks) > 0 {
+	// Docker keeps the last five checks: it may have failed since long before.
+	if h := d.Health; h != nil && len(h.Checks) > 0 && h.Failing <= len(h.Checks) {
 		return parse(h.Checks[min(max(0, len(h.Checks)-h.Failing), len(h.Checks)-1)].At)
 	}
 	return time.Time{}
@@ -312,14 +340,14 @@ func (r *run) broke(c fleet.ContainerView) time.Time {
 // broken is a container that is not as it should: one that finished well may
 // be a job that has done its work.
 func broken(c fleet.ContainerView) bool {
-	return unhealthy(c) || c.State == "restarting" || c.State == "dead" || c.State == "paused" || c.State == "exited" && c.ExitCode != 0
+	return unhealthy(c) || c.State == "restarting" || c.State == "dead" || c.State == "paused" || (c.State == "exited" || c.State == "created") && c.ExitCode != 0
 }
 
 func unhealthy(c fleet.ContainerView) bool { return c.Health != nil && *c.Health == "unhealthy" }
 
 func state(c fleet.ContainerView) string {
 	s := c.State
-	if c.State == "exited" || c.State == "restarting" || c.State == "dead" {
+	if c.State == "exited" || c.State == "restarting" || c.State == "dead" || c.State == "created" && c.ExitCode != 0 {
 		s += fmt.Sprintf(", exit code %d", c.ExitCode)
 	}
 	if c.Health != nil && *c.Health != "" && *c.Health != "none" {
@@ -379,6 +407,9 @@ func (r *run) describe() {
 	}
 	if m := r.monitor; m != nil {
 		r.describeMonitor(*m)
+		if len(r.rivals) > 0 {
+			r.add(item{in: about, drop: signal, source: "container " + r.container.ID, text: "Farranest can't tell if this is the container of the monitor or it is " + strings.Join(r.rivals, ", ")})
+		}
 	}
 	r.alsoFailing()
 }
@@ -397,7 +428,7 @@ func (r *run) describeMonitor(m uptime.View) {
 	case m.ArchivedAt != nil:
 		r.add(item{in: about, drop: signal, at: *m.ArchivedAt, source: source, text: "archived: nothing checks it since then (" + what + ")"})
 	case m.Status.Bad():
-		r.add(item{in: abnormal, at: since, source: source, text: r.today(since, string(m.Status)+": "+cmp.Or(m.LastMessage, "without a message")+" ("+what+")")})
+		r.bad(0, since, source, string(m.Status)+": "+cmp.Or(m.LastMessage, "without a message")+" ("+what+")")
 	default:
 		r.add(item{in: about, drop: signal, at: since, source: source, text: string(m.Status) + " since then (" + what + ")"})
 	}
@@ -405,16 +436,16 @@ func (r *run) describeMonitor(m uptime.View) {
 		return
 	}
 	if m.Flapping {
-		r.add(item{in: abnormal, at: since, source: source, text: "it keeps going down and coming back"})
+		r.bad(0, time.Time{}, source, "it keeps going down and coming back")
 	}
 	for what, at := range map[string]*time.Time{"certificate": m.CertExpiresAt, "domain": m.DomainExpiresAt} {
 		if at == nil {
 			continue
 		}
 		if left := at.Sub(r.now); left < 0 {
-			r.add(item{in: abnormal, at: *at, source: source, text: "its " + what + " expired " + span(-left) + " ago"})
+			r.bad(0, *at, source, "its "+what+" expired "+span(-left)+" ago")
 		} else if left < 3*24*time.Hour {
-			r.add(item{in: abnormal, at: *at, source: source, text: "its " + what + " expires in " + span(left)})
+			r.bad(0, *at, source, "its "+what+" expires in "+span(left))
 		} else {
 			r.add(item{in: working, drop: healthy, text: what + " valid until " + at.Local().Format("2006-01-02")})
 		}
@@ -453,7 +484,7 @@ func (r *run) dependency(source, how, now string, since time.Time, v verdict) {
 	case unsure:
 		r.add(item{in: depends, drop: useful, at: since, source: source, text: how + ": " + now})
 	case wrong:
-		r.add(item{in: abnormal, rank: 1, at: since, source: source, text: r.today(since, how+": "+now+r.away(since))})
+		r.bad(1, since, source, how+": "+now+r.away(since))
 	}
 }
 
@@ -644,10 +675,7 @@ func (r *run) attempts() {
 
 type link struct{ id, how string }
 
-const (
-	sameProject = "same project"
-	maxLinked   = 8 // containers around the subject that are looked into
-)
+const maxLinked = 8 // containers around the subject that are looked into
 
 // linked reads what the subject depends on, and its neighbours.
 func (r *run) linked() {
@@ -728,101 +756,87 @@ func (r *run) linked() {
 
 // topology looks at what the subject depends on, and inside what fails.
 func (r *run) topology() {
-	type seen struct {
-		*fleet.ContainerView
-		stopped time.Time
-	}
-	now := make([]seen, len(r.links))
+	around := make([]*seen, len(r.links))
 	var reads []func()
 	for i, l := range r.links {
 		o := r.containerOf(l.id)
-		now[i].ContainerView = o
-		if o == nil || !r.failing && !r.past || r.offline() {
+		if o == nil {
+			continue
+		}
+		around[i] = &seen{ContainerView: *o}
+		if r.offline() || !r.failing && !r.past && (l.how == sameProject || !broken(*o)) {
 			continue
 		}
 		if len(reads) == maxLinked {
 			if broken(*o) {
-				r.miss("container "+l.id, fmt.Errorf("only %d of the containers around it are looked into", maxLinked))
+				r.miss("container "+l.id, errMany)
 			}
 			continue
 		}
-		reads = append(reads, func() {
-			var d agentproto.LookContainer
-			if r.get(o.MachineID, "container "+l.id, "/containers/"+escape(l.id)+"/detail", &d) {
-				f := fresh(*o, d)
-				now[i].ContainerView = &f
-				if f.State == "exited" || f.State == "dead" {
-					now[i].stopped = parse(d.FinishedAt)
-				}
-			}
-		})
+		reads = append(reads, func() { *around[i] = r.look(*o) })
 	}
 	together(reads...)
 	var look []func()
 	for i, l := range r.links {
-		o, at := now[i].ContainerView, now[i].stopped
-		if o == nil {
+		c := around[i]
+		if c == nil {
 			// The list itself may be what could not be read.
 			if len(r.containers) > 0 {
 				r.dependency("container "+l.id, l.how, "it does not exist", time.Time{}, wrong)
 			}
 			continue
 		}
-		over := o.State == "exited" || o.State == "dead"
-		v := verdictOf(o.State == "running", broken(*o))
-		// A neighbour is no suspect because it is stopped, but because it
-		// stopped when this broke. Nor is, of an incident that is over, what
-		// is so today.
-		if v == wrong && (l.how == sameProject || r.past) && !r.close(at) && (over || !r.failing) {
-			v = unsure
+		if c.d != nil && l.how != sameProject {
+			r.missing(*c)
 		}
-		r.dependency("container "+o.ID, l.how, state(*o), at, v)
-		if (v == wrong || v == unsure && l.how != sameProject && !r.past) && len(look) < 3 {
-			look = append(look, func() { r.inside(*o, 1) })
+		if r.beside(l.how, *c) && len(look) < 3 && !r.offline() {
+			look = append(look, func() {
+				r.readLogs(c.MachineID, "container "+c.ID, "/containers/"+escape(c.ID)+"/logs/search", 2)
+			})
 		}
 	}
 	together(look...)
 }
 
-// inside reads a container and the moment it failed. rank 0 is the subject.
-func (r *run) inside(c fleet.ContainerView, rank int) {
+// inside reads the subject and the moment it failed.
+func (r *run) inside(c fleet.ContainerView) {
 	source := "container " + c.ID
 	if r.offline() {
-		if rank == 0 {
-			r.add(item{in: about, drop: signal, source: source, text: state(c) + " the last time its machine answered"})
-		}
+		r.add(item{in: about, drop: signal, source: source, text: state(c) + " the last time its machine answered"})
 		return
 	}
-	base := "/containers/" + escape(c.ID)
 	together(
 		func() {
-			c := c // the other reads use it meanwhile
-			var d agentproto.LookContainer
-			if r.get(c.MachineID, source, base+"/detail", &d) {
-				if d.Note != "" {
-					r.miss("events of "+source, errors.New(d.Note))
+			c := r.look(c)
+			bad, acts := r.signs(c)
+			for _, s := range bad {
+				if r.suspect(itself, s) {
+					r.bad(0, s.at, source, s.text)
+				} else {
+					r.add(item{in: about, drop: useful, at: s.at, source: source, text: s.text})
 				}
-				r.signs(c, d, rank)
-				c = fresh(c, d)
-				c.RestartCount = d.RestartCount
-			} else if rank == 0 && broken(c) {
-				r.add(item{in: abnormal, source: source, text: r.today(time.Time{}, state(c)+", as its machine last reported")})
 			}
-			if rank == 0 {
-				text := state(c) + ", started then"
-				if c.RestartCount > 0 {
-					text += fmt.Sprintf("; Docker has restarted it %d times since it was created", c.RestartCount)
+			for _, a := range acts {
+				drop := useful
+				if a.name == "create" && r.failing {
+					a.name, drop = "created: it is a new container", signal
 				}
-				r.add(item{in: about, drop: signal, at: parse(val(c.StartedAt)), source: source, text: text})
+				if !r.failing {
+					drop = aside
+				}
+				r.add(item{in: changes, drop: drop, at: a.last, source: "Docker, " + c.Name, text: a.String() + r.away(a.last)})
+			}
+			text := state(c.ContainerView) + ", started then"
+			if c.RestartCount > 0 {
+				text += restarted(c.RestartCount)
+			}
+			r.add(item{in: about, drop: signal, at: parse(val(c.StartedAt)), source: source, text: text})
+			if c.d != nil {
+				r.missing(c)
+				r.mounts = c.d.Mounts
 			}
 		},
-		func() {
-			most := 5
-			if rank > 0 {
-				most = 2
-			}
-			r.readLogs(c.MachineID, source, base+"/logs/search", most)
-		})
+		func() { r.readLogs(c.MachineID, source, "/containers/"+escape(c.ID)+"/logs/search", 5) })
 }
 
 // offline: its machine does not answer, and every read inside it would wait
@@ -862,124 +876,6 @@ func (r *run) modified(files []agentproto.LookFile) {
 	}
 }
 
-// signs are what the state of a container and its last day say of a failure.
-func (r *run) signs(c fleet.ContainerView, d agentproto.LookContainer, rank int) {
-	source := "container " + c.ID
-	bad := func(at time.Time, text string) {
-		r.add(item{in: abnormal, rank: rank, at: at, source: source, text: r.today(at, text)})
-	}
-	// Docker keeps few events, and the agent reads those of the last day.
-	oldest := r.now.Add(-24 * time.Hour)
-	if len(d.Events) >= 200 {
-		oldest = time.UnixMilli(d.Events[0].At)
-	}
-	if r.dated && r.t0.Before(oldest) && d.Note == "" {
-		r.miss("events of "+source+" before "+oldest.Local().Format(stamp), errors.New("only the latest ones can be read"))
-	}
-	finished := parse(d.FinishedAt)
-	deaths, asked, codes := 0, false, map[string]bool{}
-	var died time.Time
-	oom := d.OOMKilled
-	type did struct {
-		last  time.Time
-		count int
-	}
-	acts := map[string]*did{}
-	var stops []time.Time
-	for _, e := range d.Events {
-		if name, _, _ := strings.Cut(e.Action, ":"); name == "kill" || name == "stop" {
-			stops = append(stops, time.UnixMilli(e.At))
-		}
-	}
-	for _, e := range d.Events {
-		at := time.UnixMilli(e.At)
-		name, _, _ := strings.Cut(e.Action, ":")
-		if at.Before(r.t0.Add(-recent)) || at.After(r.end) || strings.HasPrefix(name, "exec") || strings.HasPrefix(name, "health_status") {
-			continue
-		}
-		switch name {
-		case "die", "died":
-			// Someone who restarts what works is no failure.
-			if r.failing || r.past || !slices.ContainsFunc(stops, func(s time.Time) bool { return at.Sub(s).Abs() < 30*time.Second }) {
-				deaths, died = deaths+1, at
-				codes[e.ExitCode] = true
-			}
-			name = "died with exit code " + e.ExitCode
-		case "kill", "stop":
-			asked = true
-		case "oom":
-			oom = true
-		}
-		if acts[name] == nil {
-			acts[name] = &did{}
-		}
-		acts[name].last = at
-		acts[name].count++
-	}
-	limit := ""
-	if d.MemoryLimit > 0 {
-		limit = "; its memory limit is " + size(uint64(d.MemoryLimit))
-	}
-	_, killed := codes["137"]
-	stopped := d.State == "exited" || d.State == "dead" || d.State == "created" || d.State == "stopped"
-	keeps := d.Restart == "always" || d.Restart == "unless-stopped"
-	loops := deaths >= 3 || r.failing && deaths >= 2
-	switch {
-	case oom:
-		bad(cmp.Or(died, finished), "killed for lack of memory"+limit)
-	case loops && killed && !asked && len(codes) == 1:
-		bad(died, "killed again and again (exit code 137) without anyone asking Docker for it: what a lack of memory looks like"+limit)
-	case stopped && d.ExitCode == 137:
-		bad(finished, "stopped, killed from outside (exit code 137); Docker records no lack of memory"+r.away(finished))
-	case stopped && (d.ExitCode != 0 || keeps):
-		bad(finished, fmt.Sprintf("%s with exit code %d%s", d.State, d.ExitCode, r.away(finished)))
-	case d.State == "restarting" || d.State == "paused":
-		bad(finished, fmt.Sprintf("%s, last exit code %d", d.State, d.ExitCode))
-	}
-	if loops {
-		window := "since " + r.t0.Add(-recent).Local().Format(stamp)
-		if r.past {
-			window = "between " + r.t0.Add(-recent).Local().Format(stamp) + " and " + r.end.Local().Format(stamp)
-		}
-		bad(died, fmt.Sprintf("it died %d times %s; restart policy %s", deaths, window, cmp.Or(d.Restart, "no")))
-	}
-	// Between two deaths of a loop it runs, and there may be no events of them.
-	if started := parse(d.StartedAt); r.failing && r.dated && deaths == 0 && d.RestartCount >= 2 && started.After(r.t0.Add(-recent)) {
-		bad(started, fmt.Sprintf("it started again then%s; Docker has restarted it %d times since it was created", r.away(started), d.RestartCount))
-	}
-	if d.Error != "" {
-		bad(finished, "Docker: "+d.Error)
-	}
-	if h := d.Health; h != nil && h.Status == "unhealthy" {
-		text, at := fmt.Sprintf("its health check fails %d times in a row", h.Failing), time.Time{}
-		if n := len(h.Checks); n > 0 {
-			text, at = text+": "+h.Checks[n-1].Output, parse(h.Checks[n-1].At)
-		}
-		bad(at, text)
-	}
-	if c.MemBytes != nil && c.MemLimitBytes != nil && *c.MemLimitBytes > 0 && *c.MemBytes*100 >= *c.MemLimitBytes*95 {
-		bad(time.Time{}, "it uses "+size(*c.MemBytes)+" of the "+size(*c.MemLimitBytes)+" of memory it may use")
-	}
-	for name, a := range acts {
-		text := name
-		if a.count > 1 {
-			text = fmt.Sprintf("%s ×%d, the last at this time", name, a.count)
-		}
-		drop := useful
-		if name == "create" && r.failing {
-			text, drop = "created: it is a new container", signal
-		}
-		if !r.failing {
-			drop = aside
-		}
-		r.add(item{in: changes, drop: drop, at: a.last, source: "Docker, " + c.Name, text: text + r.away(a.last)})
-	}
-	if rank > 0 {
-		return
-	}
-	r.mounts = d.Mounts
-}
-
 // mounted checks the disk behind a mount of the subject.
 func (r *run) mounted(m agentproto.LookMount) {
 	if m.Type != "bind" {
@@ -987,7 +883,7 @@ func (r *run) mounted(m agentproto.LookMount) {
 	}
 	for _, f := range r.disks() {
 		if f.State == "unmounted" && (m.HostPath == f.Mount || strings.HasPrefix(m.HostPath, f.Mount+"/")) {
-			r.add(item{in: abnormal, rank: 1, source: "disk", text: f.Mount + ", where its " + m.Target + " is, is not mounted"})
+			r.bad(1, time.Time{}, "disk", f.Mount+", where its "+m.Target+" is, is not mounted")
 		}
 	}
 }
@@ -1013,9 +909,7 @@ func (r *run) host() {
 	m := r.machine
 	source := "machine " + m.Name
 	alone := r.container == nil && (r.monitor == nil || r.monitor.System)
-	bad := func(at time.Time, text string) {
-		r.add(item{in: abnormal, rank: 2, at: at, source: source, text: r.today(at, text)})
-	}
+	bad := func(at time.Time, text string) { r.bad(2, at, source, text) }
 	if m.Status == "down" || m.Status == "off" {
 		text := "it does not answer"
 		if m.Status == "off" {
@@ -1060,16 +954,18 @@ func (r *run) host() {
 		})
 	if alone {
 		r.heaviest()
+		var reads []func()
 		for _, c := range r.containers {
 			if c.MachineID != m.ID || !broken(c) {
 				continue
 			}
-			if c.State == "exited" && c.ExitCode == 143 { // it obeyed whoever asked it to stop
-				r.add(item{in: depends, drop: useful, source: source, text: "container " + c.Name + ": " + state(c)})
+			if len(reads) == maxLinked {
+				r.miss("container "+c.ID, errMany)
 				continue
 			}
-			bad(time.Time{}, "container "+c.Name+": "+state(c))
+			reads = append(reads, func() { r.beside(onMachine, r.look(c)) })
 		}
+		together(reads...)
 	}
 }
 
@@ -1156,14 +1052,14 @@ func (r *run) failedUnits() {
 	var logs []func()
 	for i, u := range us.Units {
 		if i < 4 {
-			r.add(item{in: abnormal, rank: 1, source: "systemd of " + r.machine.Name, text: u.Name + " has failed (" + u.Description + ")"})
+			r.bad(1, time.Time{}, "systemd of "+r.machine.Name, u.Name+" has failed ("+u.Description+")")
 		}
 		if i < 2 {
 			logs = append(logs, func() { r.unitLog(id, u.Name) })
 		}
 	}
 	if len(us.Units) > 4 {
-		r.add(item{in: abnormal, rank: 1, source: "systemd of " + r.machine.Name, text: fmt.Sprintf("and %d more failed units", len(us.Units)-4)})
+		r.bad(1, time.Time{}, "systemd of "+r.machine.Name, fmt.Sprintf("and %d more failed units", len(us.Units)-4))
 	}
 	together(logs...)
 }
@@ -1216,7 +1112,7 @@ func (r *run) unit(machine int64, name string) {
 			if u.Active == "active" {
 				r.add(item{in: working, drop: healthy, text: name + ": " + now})
 			} else {
-				r.add(item{in: abnormal, source: name, text: fmt.Sprintf("%s, result %s, exit status %s, restarts %s", now, u.Properties["Result"], u.Properties["ExecMainStatus"], u.Properties["NRestarts"])})
+				r.bad(0, time.Time{}, name, fmt.Sprintf("%s, result %s, exit status %s, restarts %s", now, u.Properties["Result"], u.Properties["ExecMainStatus"], u.Properties["NRestarts"]))
 			}
 			for _, l := range u.Links {
 				if l.Active == "failed" && l.Relation != "RequiredBy" && l.Relation != "WantedBy" {
@@ -1241,7 +1137,7 @@ func (r *run) job(id string) {
 	source := "task “" + j.Title + "” of " + j.MachineName
 	at := time.UnixMilli(cmp.Or(j.Last.End, j.Last.Start))
 	if j.Last.Result == "failed" || j.Last.Result == "warning" {
-		r.add(item{in: abnormal, at: at, source: source, text: "its last run ended as " + j.Last.Result + ": " + j.Last.Message})
+		r.bad(0, at, source, "its last run ended as "+j.Last.Result+": "+j.Last.Message)
 	} else {
 		r.add(item{in: about, drop: signal, at: at, source: source, text: "its last run: " + j.Last.Result})
 	}

@@ -111,6 +111,7 @@ type run struct {
 var (
 	errTimeout = errors.New("it did not answer in time")
 	errTurn    = errors.New("there was no turn to read it: other reads took all the time")
+	errLate    = errors.New("the time for the whole diagnosis ended before it answered")
 )
 
 // fetch reads one route. machine is the one read inside, or 0 when Farranest
@@ -141,6 +142,12 @@ func (r *run) fetch(machine int64, path string, out any) error {
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, r.c.read)
 	defer cancel()
+	late := func() error {
+		if r.ctx.Err() != nil {
+			return errLate
+		}
+		return errTimeout
+	}
 	type answer struct {
 		status int
 		body   json.RawMessage
@@ -158,11 +165,11 @@ func (r *run) fetch(machine int64, path string, out any) error {
 	select {
 	case a = <-done:
 	case <-ctx.Done():
-		return errTimeout
+		return late()
 	}
 	switch {
 	case ctx.Err() != nil:
-		return errTimeout
+		return late()
 	case a.err != nil:
 		return a.err
 	case a.status != http.StatusOK:

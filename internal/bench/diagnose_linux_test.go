@@ -3,10 +3,13 @@ package bench
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/diagnose"
 	"github.com/farravid/farranest/internal/exam"
 	"github.com/farravid/farranest/internal/llm"
@@ -15,7 +18,6 @@ import (
 // proof is what the report of a failure must say, and in which of its parts.
 type proof struct {
 	about, abnormal, logs, changes []string
-	never                          []string // in any of them
 }
 
 // The cause goes in abnormal when Farranest can know that it is one. When only
@@ -26,9 +28,8 @@ var proofs = map[string]proof{
 	"library.yaml": {abnormal: []string{"401", "expects status 200"}, changes: []string{"by alex · Monitor “Library” edited"}},
 	"notes.yaml": {abnormal: []string{"container 1:notes-cache · depends on: exited, exit code 137", "notes-cache · stopped, killed from outside"},
 		logs: []string{"can't connect to notes-cache:6379"}},
-	"wiki.yaml": {abnormal: []string{"container 1:wiki · "}, logs: []string{"config.yaml: ", "cannot unmarshal"}, changes: []string{"wiki.yaml was modified"}},
-	// The full disk is one that the agent may not see.
-	"photos.yaml":    {logs: []string{"no space left on device"}, never: []string{"disks with room"}},
+	"wiki.yaml":      {abnormal: []string{"container 1:wiki · "}, logs: []string{"config.yaml: ", "cannot unmarshal"}, changes: []string{"wiki.yaml was modified"}},
+	"photos.yaml":    {logs: []string{"no space left on device"}},
 	"bookmarks.yaml": {abnormal: []string{"bookmarks · stopped, killed from outside"}},
 	"budget.yaml":    {about: []string{"“Budget” · up since then", "budget · running"}},
 	"forecast.yaml":  {logs: []string{"402 Payment Required", "subscription ended on 2026-11-30"}},
@@ -80,11 +81,7 @@ func TestDiagnose(t *testing.T) {
 				if s.Quiet != (len(rep.Abnormal) == 0) {
 					t.Errorf("%s: abnormal %q", ask, rep.Abnormal)
 				}
-				for _, not := range want.never {
-					if strings.Contains(string(b), not) {
-						t.Errorf("%s: it says %q", ask, not)
-					}
-				}
+				room(t, w, rep.Working)
 				if c.Scene == "recipes.yaml" && strings.HasPrefix(ask, "container") {
 					continue // the archived monitor is not the container's any more
 				}
@@ -112,4 +109,34 @@ func TestDiagnose(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d reserved cases are not checked here", len(reserved))
+}
+
+var withRoom = regexp.MustCompile(`room in the disk at ([^;]+?)(?: and (\d+) more)?(?:;|$)`)
+
+// room checks that only the disks that could be read are said to have room. The
+// one that is full in photos.yaml is one that the agent may not see.
+func room(t *testing.T, w *world, working string) {
+	t.Helper()
+	said := withRoom.FindStringSubmatch(working)
+	if said == nil {
+		return
+	}
+	var d agentproto.LookDisk
+	w.call("GET", "machines/"+machine+"/storage", nil, &d)
+	read := map[string]bool{}
+	for _, f := range d.Filesystems {
+		if f.State == "ok" {
+			read[f.Mount] = true
+		}
+	}
+	names := strings.Split(said[1], ", ")
+	more, _ := strconv.Atoi(said[2])
+	if len(names)+more > len(read) {
+		t.Errorf("%d disks with room and only %d could be read", len(names)+more, len(read))
+	}
+	for _, n := range names {
+		if !read[n] {
+			t.Errorf("it says there is room at %s, which could not be read", n)
+		}
+	}
 }

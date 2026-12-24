@@ -268,7 +268,7 @@ func TestDeathsOfAnAppThatWorks(t *testing.T) {
 	if rep := ask(t, h, "monitor", "5"); len(rep.Abnormal) > 0 || !strings.Contains(joined(rep.About), "restarted it 7 times") {
 		t.Error(text(rep))
 	}
-	h.routes["/containers/1:app/detail"] = detail("running", 0, m{"events": alone})
+	h.routes["/containers/1:app/detail"] = detail("running", 0, m{"events": alone, "eventsSince": now.Add(-20 * time.Hour).UnixMilli()})
 	if rep := ask(t, h, "monitor", "5"); !strings.Contains(joined(rep.Abnormal), "it died 3 times since "+now.Add(-recent).Local().Format(stamp)) {
 		t.Error(text(rep))
 	}
@@ -299,7 +299,7 @@ func TestIncidentThatIsOver(t *testing.T) {
 	ended := now.Add(-2 * time.Hour)
 	h.routes["/incidents/9"] = m{"id": 9, "monitorId": 5, "startedAt": broke, "endedAt": ended, "message": "HTTP 500"}
 	es = append([]m{event(broke, "die", "1"), event(broke.Add(time.Minute), "die", "1"), event(broke.Add(2*time.Minute), "die", "1")}, es...)
-	h.routes["/containers/1:app/detail"] = detail("running", 0, m{"events": es})
+	h.routes["/containers/1:app/detail"] = detail("running", 0, m{"events": es, "eventsSince": now.Add(-20 * time.Hour).UnixMilli()})
 	if rep := ask(t, h, "incident", "9"); !strings.Contains(joined(rep.Abnormal), "it died 3 times between "+broke.Add(-recent).Local().Format(stamp)+" and ") {
 		t.Error(text(rep))
 	}

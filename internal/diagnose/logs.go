@@ -28,7 +28,7 @@ var (
 		`unmarshal|syntax error|parse error|parsing|invalid (config|value|option|yaml|json)|unknown (field|key|option|directive)|missing (required|config)|` +
 		`address already in use|corrupt|database is locked|deadlock|too many (open files|connections)|\bbusy\b|\bstuck\b|\bhung\b|segmentation fault|segfault|` +
 		`no such file`)
-	vague = regexp.MustCompile(`(?i)\b(fatal|panic|errors?|exception|traceback|fail(ed|ure|s)?|critical|refused|denied|unable|abort(ed)?|killed|timed? ?out|unhealthy|crash(ed)?)\b|\b(40[1-3]|429|50[0-4])\b`)
+	vague = regexp.MustCompile(`(?i)\b(fatal|panic|errors?|exception|traceback|fail(ed|ure|s)?|critical|refused|denied|unable|abort(ed)?|killed|timed? ?out|unhealthy|crash(ed)?)\b|\b(40[1-3]|429|50[0-4])\b|\bexit(ed|s)?\b[^0-9]{0,20}\b[1-9][0-9]{0,2}\b`)
 	// Of the kernel's log only its own troubles: the rest is noise.
 	hardware = regexp.MustCompile(`(?i)out of memory|oom-kill|killed process|i/o error|ext4-fs error|btrfs.*error|xfs.*(error|corrupt)|remounting filesystem read-only|blocked for more than|\bata\d.*(error|fail)|nvme.*(timeout|reset|error)|machine check|hardware error|link is down|segfault`)
 	digits   = regexp.MustCompile(`[0-9]+`)
@@ -176,7 +176,7 @@ func (r *run) readLogs(machine int64, source, path string, most int) {
 		}
 		why := "part of it was not read"
 		if full {
-			why, until = fmt.Sprintf("too many lines: only the last %d of each stretch were read", n), time.UnixMilli(out.Lines[0].T)
+			why, until = fmt.Sprintf("too many lines: only the last %d of the stretch were read", n), time.UnixMilli(out.Lines[0].T)
 		}
 		if out.Note != "" {
 			why += ". " + out.Note
@@ -212,7 +212,12 @@ func (r *run) readLogs(machine int64, source, path string, most int) {
 			break
 		}
 		reads = append(reads, func() {
-			ls, ok := search(edges[i], earliest(edges[i+1], soon), stretchLines)
+			most := stretchLines
+			if i == 0 && r.dated {
+				// An incident opens a minute or two after the failure.
+				most = agentproto.MaxLookLines
+			}
+			ls, ok := search(edges[i], earliest(edges[i+1], soon), most)
 			if i > 0 { // both ends of a stretch are in it
 				ls = slices.DeleteFunc(ls, func(l agentproto.LookLine) bool { return l.T <= edges[i].UnixMilli() })
 			}
