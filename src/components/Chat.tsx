@@ -8,6 +8,7 @@ import {
   Database,
   Loader2,
   Maximize2,
+  Play,
   Plus,
   SendHorizontal,
   ShieldAlert,
@@ -15,10 +16,10 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
-import { ApiError } from '../api/client'
+import { Fragment, useEffect, useRef, useState, type Dispatch, type FormEvent, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
+import { api, ApiError } from '../api/client'
 import { useQuery } from '../api/store'
-import type { AiServerStats, ChatMessage, ChatStatus, ChatToolCall } from '../api/types'
+import type { AiServerStats, ChatConversation, ChatMessage, ChatStatus, ChatToolCall } from '../api/types'
 import { useI18n, type Key } from '../i18n'
 import { closeChat, setDrawerConversation, useChat, useChatDrawer, type Chat } from '../lib/chat'
 import { Link, navigate } from '../lib/router'
@@ -173,6 +174,7 @@ const FINAL_ICON: Partial<Record<ChatToolCall['state'], ReactNode>> = {
   expired: <Clock />,
   approval: <Clock />,
   failed: <AlertTriangle />,
+  interrupted: <AlertTriangle />,
 }
 
 const STATE_KEY: Partial<Record<ChatToolCall['state'], Key>> = {
@@ -183,6 +185,7 @@ const STATE_KEY: Partial<Record<ChatToolCall['state'], Key>> = {
   approval: 'chat.card.approval',
   failed: 'chat.card.failed',
   running: 'chat.card.running',
+  interrupted: 'chat.card.interrupted',
 }
 
 /** How a change ended, or that it is under way. */
@@ -290,6 +293,12 @@ function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
           <span>{t('chat.card.tainted')}</span>
         </div>
       )}
+      {action?.unsure && pending && (
+        <div className="chat-confirm__warn" role="note">
+          <AlertTriangle aria-hidden="true" />
+          <span>{t('chat.card.unsure')}</span>
+        </div>
+      )}
       {pending && action ? (
         <div className="chat-confirm__actions">
           <button className="btn btn--sm" disabled={chat.streaming || busy} onClick={() => void chat.decide(action.id, false)}>
@@ -312,12 +321,14 @@ function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
 
 function Message({ m, chat, live }: { m: ChatMessage; chat: Chat; live: boolean }) {
   const { t } = useI18n()
-  if (m.role === 'user')
+  if (m.role !== 'assistant')
     return (
-      <div className="chat-msg chat-msg--user">
+      <div className="chat-msg chat-msg--user" data-queued={m.role === 'queued' || undefined}>
         <div className="chat-bubble">{m.text}</div>
+        {m.role === 'queued' && <span className="chat-msg__queued faint">{t('chat.queued')}</span>}
       </div>
     )
+  if (live && !m.text && !m.tools.length) return null // the status line says what it is doing
   const reads = m.tools.filter((c) => !c.effect)
   const effects = m.tools.filter((c) => c.effect)
   return (
@@ -333,14 +344,19 @@ function Message({ m, chat, live }: { m: ChatMessage; chat: Chat; live: boolean 
             ))}
           </div>
         )}
-        {m.text ? <ChatText text={m.text} /> : live && !m.tools.length ? <span className="chat-typing">{t('chat.thinking')}</span> : null}
+        {m.text && <ChatText text={m.text} />}
         {live && m.text && <span className="chat-caret" aria-hidden="true" />}
         {effects.map((c) => (c.action?.id ? <ConfirmCard key={c.id} call={c} chat={chat} /> : <DoneCard key={c.id} call={c} chat={chat} />))}
-        {m.error && (
-          <div className="chat-error" role="note">
-            <AlertTriangle /> {m.error}
-          </div>
-        )}
+        {m.error &&
+          (m.stopped ? (
+            <p className="chat-note">
+              <Square aria-hidden="true" /> {m.error}
+            </p>
+          ) : (
+            <div className="chat-error" role="note">
+              <AlertTriangle /> {m.error}
+            </div>
+          ))}
       </div>
     </div>
   )
@@ -417,7 +433,7 @@ function Disabled({ status }: { status: ChatStatus }) {
   )
 }
 
-const SUGGESTIONS: Key[] = ['chat.suggest.status', 'chat.suggest.updates', 'chat.suggest.machines']
+const SUGGESTIONS: Key[] = ['chat.suggest.status', 'chat.suggest.updates', 'chat.suggest.machines', 'chat.suggest.review']
 
 function Intro({ status, onPick }: { status: ChatStatus; onPick: (text: string) => void }) {
   const { t } = useI18n()
@@ -447,7 +463,37 @@ function Intro({ status, onPick }: { status: ChatStatus; onPick: (text: string) 
 
 // ---------- the thread ----------
 
-export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; compact?: boolean; draft: string; setDraft: (s: string) => void }) {
+/** What the AI is doing at this moment, for how long it has worked, and how to stop it. */
+function NowLine({ chat }: { chat: Chat }) {
+  const { t } = useI18n()
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const id = window.setInterval(() => tick((n) => n + 1), 1000)
+    return () => window.clearInterval(id)
+  }, [])
+  const m = [...chat.messages].reverse().find((x) => x.role === 'assistant')
+  const call = m?.tools.find((c) => c.state === 'running')
+  const arg = call && mainArg(call)
+  const writing = chat.turn && m?.text && !m.tools.length && chat.messages[chat.messages.length - 1] === m
+  const secs = chat.turn ? Math.max(0, Math.floor((Date.now() - chat.turn.since) / 1000)) : 0
+  return (
+    <div className="chat__now">
+      <Loader2 className="spin" aria-hidden="true" />
+      <span className="truncate" style={{ flex: 1 }}>
+        {chat.turn?.stopping ? t('chat.stopping') : call ? t('chat.tool.running', { title: call.title }) : writing ? t('chat.writing') : t('chat.thinking')}
+        {arg && <span className="mono faint"> · {arg}</span>}
+      </span>
+      <span className="mono faint" role="timer" aria-label={t('chat.elapsed')}>
+        {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}
+      </span>
+      <button type="button" className="btn btn--sm" disabled={!chat.turn || chat.turn.stopping} onClick={() => void chat.stop()}>
+        <Square /> {t('chat.stop')}
+      </button>
+    </div>
+  )
+}
+
+export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; compact?: boolean; draft: string; setDraft: Dispatch<SetStateAction<string>> }) {
   const { t } = useI18n()
   const status = useChatStatus()
   const box = useRef<HTMLTextAreaElement>(null)
@@ -463,7 +509,8 @@ export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; com
   }, [chat.messages.length, lastText, chat.error])
 
   useEffect(() => {
-    if (!chat.streaming) box.current?.focus({ preventScroll: true })
+    // The answer may be another page's: never take the focus from what the person is on.
+    if (!chat.streaming && document.activeElement === document.body) box.current?.focus({ preventScroll: true })
   }, [chat.streaming])
 
   useEffect(() => {
@@ -475,12 +522,12 @@ export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; com
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault()
-    if (!draft.trim() || chat.streaming || !enabled) return
+    if (!draft.trim() || !enabled) return
     const text = draft
     setDraft('')
     stick.current = true
     const ok = await chat.send(text)
-    if (!ok) setDraft(text)
+    if (!ok) setDraft((since) => (since.trim() ? `${text}\n${since}` : text))
   }
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -490,7 +537,8 @@ export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; com
   }
 
   const pending = chat.messages.flatMap((m) => m.tools).filter((c) => c.state === 'pending').length
-  const liveId = chat.streaming ? [...chat.messages].reverse().find((m) => m.role === 'assistant')?.id : undefined
+  const liveId = chat.turn ? [...chat.messages].reverse().find((m) => m.role === 'assistant')?.id : undefined
+  const cut = !chat.streaming && !pending && last && last.id > 0 && (last.role === 'user' || !!last.error)
 
   let body: ReactNode
   if (status.error) body = <ErrorState error={status.error} onRetry={status.reload} />
@@ -520,13 +568,10 @@ export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; com
         {chat.messages.map((m) => (
           <Message key={m.id} m={m} chat={chat} live={m.id === liveId} />
         ))}
-        {chat.streaming && !liveId && (
-          <div className="chat-msg chat-msg--ai">
-            <span className="chat-avatar" aria-hidden="true">
-              <Bot />
-            </span>
-            <span className="chat-typing">{t('chat.thinking')}</span>
-          </div>
+        {cut && enabled && (
+          <button className="btn btn--sm chat__continue" onClick={() => void chat.resume()}>
+            <Play /> {t('chat.continue')}
+          </button>
         )}
       </>
     )
@@ -545,7 +590,7 @@ export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; com
         }}
       >
         {body}
-        {chat.error && (
+        {chat.error && (!chat.error.message || !chat.messages.some((m) => m.error === chat.error?.message)) && (
           <div className="chat-error" role="alert">
             <AlertTriangle />
             <span>{chat.error.network ? t('chat.errNetwork') : chat.error.message || t('chat.errGeneric')}</span>
@@ -558,6 +603,7 @@ export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; com
       <div className="sr-only" aria-live="assertive">
         {pending ? t('chat.pendingAnnounce', { n: pending }) : ''}
       </div>
+      {chat.streaming && <NowLine chat={chat} />}
       <form className="chat__composer" onSubmit={submit}>
         <label htmlFor={compact ? 'chat-box-drawer' : 'chat-box'} className="sr-only">
           {t('chat.placeholder')}
@@ -568,22 +614,16 @@ export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; com
           className="input chat__input"
           rows={1}
           maxLength={4000}
-          placeholder={pending ? t('chat.placeholderPending') : t('chat.placeholder')}
+          placeholder={chat.turn ? t('chat.placeholderWorking') : pending ? t('chat.placeholderPending') : t('chat.placeholder')}
           value={draft}
           disabled={!enabled}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKey}
           aria-describedby={compact ? undefined : 'chat-hint'}
         />
-        {chat.streaming ? (
-          <button type="button" className="icon-btn chat__send" onClick={chat.stop} aria-label={t('chat.stop')} title={t('chat.stop')}>
-            <Square />
-          </button>
-        ) : (
-          <button type="submit" className="icon-btn chat__send" disabled={!enabled || !draft.trim()} aria-label={t('chat.send')} title={t('chat.send')}>
-            <SendHorizontal />
-          </button>
-        )}
+        <button type="submit" className="icon-btn chat__send" disabled={!enabled || !draft.trim()} aria-label={t('chat.send')} title={t('chat.send')}>
+          <SendHorizontal />
+        </button>
       </form>
       {!compact && (
         <p className="chat__hint faint" id="chat-hint">
@@ -600,7 +640,7 @@ export function ChatDrawer() {
   const { t } = useI18n()
   const d = useChatDrawer()
   const status = useChatStatus()
-  const chat = useChat(d.convId, (id) => setDrawerConversation(id))
+  const chat = useChat(d.convId, d.open, (id) => setDrawerConversation(id))
   const [draft, setDraft] = useState('')
   const panel = useRef<HTMLElement>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -628,6 +668,24 @@ export function ChatDrawer() {
     if (r.send && status.data?.enabled) void chat.send(r.text)
     else setDraft(r.text)
   }, [d.open, d.request, status.data]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The first time it opens on this page, it goes back to what was under way or has
+  // just ended, on this device or on another.
+  const looked = useRef(false)
+  const began = useRef(false)
+  began.current = chat.convId != null || chat.messages.length > 0
+  useEffect(() => {
+    if (!d.open || looked.current) return
+    looked.current = true
+    if (d.convId != null || d.request) return
+    api
+      .get<ChatConversation[]>('/chat/conversations')
+      .then(([c]) => {
+        const recent = c && Date.now() - Date.parse(c.updatedAt) < 3_600_000
+        if (c && (c.running || c.pending > 0 || recent) && !began.current) setDrawerConversation(c.id)
+      })
+      .catch(() => {})
+  }, [d.open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!d.open) return null
   return (

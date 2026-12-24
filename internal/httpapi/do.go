@@ -14,10 +14,11 @@ import (
 )
 
 var (
-	errKeyGone  = errors.New("the API key no longer exists or has expired")
-	errUserGone = errors.New("the user no longer exists")
-	errStream   = errors.New("this route is a live stream; it cannot be called from inside")
-	timeNow     = time.Now
+	errKeyGone     = errors.New("the API key no longer exists or has expired")
+	errUserGone    = errors.New("the user no longer exists")
+	errSessionGone = errors.New("the person closed this session")
+	errStream      = errors.New("this route is a live stream; it cannot be called from inside")
+	timeNow        = time.Now
 )
 
 // Do runs one API route in-process as c (caller.Doer). It goes through the

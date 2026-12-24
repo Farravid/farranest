@@ -250,6 +250,7 @@ func init() {
 		"The key that requested it has expired":                                                                                                   "La clave que lo pidió ha caducado",
 		"The key that requested it no longer exists":                                                                                              "La clave que lo pidió ya no existe",
 		"The key that requested it no longer has the \"destructive\" permission":                                                                  "La clave que lo pidió ya no tiene el permiso «destructive»",
+		"The machine did not answer in time or its connection was lost: this may have been done":                                                  "La máquina no respondió a tiempo o se perdió su conexión: puede que esto se haya hecho",
 		"The machine is missing":                                                                                                                  "Falta la máquina",
 		"The machine is not connected right now":                                                                                                  "La máquina no está conectada ahora mismo",
 		"The minimum age goes from 0 to 90 days":                                                                                                  "La antigüedad mínima va de 0 a 90 días",

@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"bufio"
 	"context"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/updates"
@@ -61,5 +63,65 @@ func TestChatCannotApplyHostFix(t *testing.T) {
 	st, body, err := c.srv.Do(ctx, sam, "POST", "/api/v1/updates/fixes/5/pr", nil, nil)
 	if err != nil || st != 409 || !strings.Contains(string(body), "apply_from_update") {
 		t.Fatalf("chat applying a host fix: %d %s %v", st, body, err)
+	}
+}
+
+// A chat turn goes on without its page, but not past the session it was asked from.
+func TestChatEndsWithItsSession(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	ctx := context.Background()
+	var session, user int64
+	if err := c.srv.Store.DB.QueryRow(`SELECT id,user_id FROM sessions ORDER BY id DESC LIMIT 1`).Scan(&session, &user); err != nil {
+		t.Fatal(err)
+	}
+	sam := caller.Caller{Kind: "user", UserID: user, SessionID: session, Via: "chat"}
+	if st, _, err := c.srv.Do(ctx, sam, "GET", "/api/v1/monitors", nil, nil); err != nil || st != 200 {
+		t.Fatalf("signed in: %d %v", st, err)
+	}
+	c.srv.Store.DB.Exec(`DELETE FROM sessions WHERE id=?`, session)
+	if _, _, err := c.srv.Do(ctx, sam, "GET", "/api/v1/monitors", nil, nil); err != errSessionGone {
+		t.Fatalf("signed out: %v", err)
+	}
+	sam.SessionID = 0 // a proxy signs them in: there is no session to look at
+	if st, _, err := c.srv.Do(ctx, sam, "GET", "/api/v1/monitors", nil, nil); err != nil || st != 200 {
+		t.Fatalf("by proxy: %d %v", st, err)
+	}
+}
+
+// A session closed from another device: its open page is cut before the chat reaches it.
+func TestClosedSessionHearsNothing(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	var session, user int64
+	if err := c.srv.Store.DB.QueryRow(`SELECT id,user_id FROM sessions ORDER BY id DESC LIMIT 1`).Scan(&session, &user); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.hc.Get(c.base + "/api/v1/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := make(chan string, 100)
+	go func() {
+		for sc := bufio.NewScanner(resp.Body); sc.Scan(); {
+			lines <- sc.Text()
+		}
+	}()
+	<-lines
+	c.srv.Auth.RevokeSession(t.Context(), user, session)
+	if r, _ := c.do("GET", "/api/v1/services", nil, false); r.StatusCode != 401 {
+		t.Fatalf("still signed in: %d", r.StatusCode)
+	}
+	c.srv.Hub.PublishTo(user, "chat-turn", map[string]any{"data": map[string]any{"text": "private words"}})
+	for end := time.After(time.Second); ; {
+		select {
+		case l := <-lines:
+			if strings.Contains(l, "private words") {
+				t.Fatal("a closed session received the text of the chat")
+			}
+		case <-end:
+			return
+		}
 	}
 }

@@ -1106,6 +1106,8 @@ export interface ChatConversation {
   updatedAt: string
   /** Confirmation cards not decided yet. */
   pending: number
+  /** An answer is under way. */
+  running: boolean
 }
 
 export interface ChatAction {
@@ -1115,13 +1117,15 @@ export interface ChatAction {
   description: string
   /** The turn had already read untrusted data (logs, names…). */
   tainted: boolean
+  /** An earlier change on the same thing was cut: nobody knows whether it was done. */
+  unsure?: boolean
   decidedAt: string | null
   result: string | null
   /** Only when what was done can be undone. */
   undo?: { auditId: number; undoneAt: string | null }
 }
 
-export type ChatToolState = 'running' | 'ran' | 'failed' | 'pending' | 'confirmed' | 'rejected' | 'expired' | 'approval'
+export type ChatToolState = 'running' | 'ran' | 'failed' | 'pending' | 'confirmed' | 'rejected' | 'expired' | 'approval' | 'interrupted'
 
 export interface ChatToolCall {
   id: string
@@ -1139,24 +1143,41 @@ export interface ChatToolCall {
 
 export interface ChatMessage {
   id: number
-  role: 'user' | 'assistant'
+  /** queued: written with an answer under way, which has not read it yet. */
+  role: 'user' | 'assistant' | 'queued'
   text: string
   createdAt: string
   tools: ChatToolCall[]
   error: string | null
+  /** error says the person stopped it: nothing failed. */
+  stopped: boolean
+}
+
+/** The answer under way, as it was when the conversation was read. */
+export interface ChatTurnState {
+  id: number
+  /** Last event in what was read; the ones to come have a higher one. */
+  seq: number
+  elapsedMs: number
+  stopping: boolean
 }
 
 export interface ChatConversationDetail extends ChatConversation {
   messages: ChatMessage[]
+  turn: ChatTurnState | null
 }
 
 export type ChatEvent =
-  | { event: 'message'; data: { message: ChatMessage } }
+  | { event: 'message'; data: { message: ChatMessage; /** The queued message it was. */ replaces?: number } }
   | { event: 'delta'; data: { messageId: number; text: string } }
   | { event: 'tool'; data: { messageId: number; call: ChatToolCall } }
   | { event: 'confirm'; data: { messageId: number; call: ChatToolCall } }
   | { event: 'error'; data: { message: string } }
+  | { event: 'stopping'; data: object }
   | { event: 'done'; data: { conversation: ChatConversation; awaiting: boolean } }
+
+/** The chat-turn event of /events: one step of an answer under way, only for the person who asked. */
+export type ChatTurnEvent = ChatEvent & { conversationId: number; turn: number; seq: number }
 
 export interface AiTestResult {
   ok: boolean

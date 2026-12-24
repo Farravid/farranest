@@ -21,6 +21,7 @@ import (
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
+	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/review"
@@ -38,6 +39,7 @@ type chatDeps struct {
 	doer   caller.Doer
 	mcp    *mcp.Server
 	hub    *events.Hub
+	disp   *notify.Dispatcher
 	audit  *audit.Log
 	rev    *review.Store
 	log    *slog.Logger
@@ -47,7 +49,18 @@ type chatDeps struct {
 // func that looks for an AI on the network; it calls the API, so it runs after AddRoutes.
 func newChat(ctx context.Context, d chatDeps) (*chat.Service, func(context.Context)) {
 	set := d.set
-	svc := &chat.Service{DB: d.st.DB, Tools: d.mcp, Publish: d.hub.Publish, Log: d.log, Agents: d.agents.Store}
+	svc := &chat.Service{DB: d.st.DB, Tools: d.mcp, Publish: d.hub.Publish, PublishTo: d.hub.PublishTo, Ctx: ctx, Log: d.log, Agents: d.agents.Store}
+	svc.Notify = func(n notify.Notification) {
+		n.Click = d.disp.PageURL(n.Click)
+		d.disp.Send(n)
+	}
+	svc.House = func(ctx context.Context, c caller.Caller, page string) string {
+		now := time.Now()
+		if tz, err := time.LoadLocation(set.Get().General.Timezone); err == nil && set.Get().General.Timezone != "" {
+			now = now.In(tz)
+		}
+		return chat.House(ctx, d.doer, c, page, now)
+	}
 	// The chat uses the asistente's connection.
 	svc.Provider = func() (llm.Provider, chat.Info) { return chatProvider(d, d.agents.Endpoint("assistant")) }
 

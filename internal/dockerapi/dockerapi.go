@@ -265,6 +265,25 @@ func (c *Client) Stats(ctx context.Context, id string) (*Stats, error) {
 	return &out, nil
 }
 
+// ErrNoAnswer: the order was sent and Docker's answer did not come, so it may have
+// been done. The hub also looks for this text in what an agent answers.
+var ErrNoAnswer = errors.New("no answer from Docker")
+
+// send posts an order.
+func send(hc *http.Client, req *http.Request) (*http.Response, error) {
+	resp, err := hc.Do(req)
+	var op *net.OpError
+	if err != nil && !(errors.As(err, &op) && op.Op == "dial") {
+		return nil, fmt.Errorf("%w: %w", ErrNoAnswer, err)
+	}
+	// The socket proxy answers these when Docker does not.
+	if err == nil && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout) {
+		resp.Body.Close()
+		return nil, fmt.Errorf("%w: %s", ErrNoAnswer, resp.Status)
+	}
+	return resp, err
+}
+
 // Action posts start, stop or restart. Only these three exist here, and the
 // ops socket proxy refuses every other POST anyway.
 func (c *Client) Action(ctx context.Context, id, action string) error {
@@ -279,7 +298,7 @@ func (c *Client) Action(ctx context.Context, id, action string) error {
 		return err
 	}
 	hc := &http.Client{Transport: c.transport(), Timeout: 90 * time.Second}
-	resp, err := hc.Do(req)
+	resp, err := send(hc, req)
 	if err != nil {
 		return err
 	}
@@ -513,7 +532,7 @@ func (c *Client) Prune(ctx context.Context, what string) (*PruneResult, error) {
 		return nil, err
 	}
 	hc := &http.Client{Transport: c.transport(), Timeout: 10 * time.Minute}
-	resp, err := hc.Do(req)
+	resp, err := send(hc, req)
 	if err != nil {
 		return nil, err
 	}

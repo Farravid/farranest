@@ -1725,6 +1725,28 @@ mark {
   padding: var(--s-3) var(--s-4);
   border-top: 1px solid var(--line);
 }
+.chat__now {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-4);
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.chat__now > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.chat__now + .chat__composer {
+  border-top: 0;
+  padding-top: 0;
+}
+.chat__continue {
+  align-self: flex-start;
+  margin-left: calc(26px + var(--s-3));
+}
 .chat__input {
   flex: 1;
   resize: none;
@@ -1770,6 +1792,18 @@ mark {
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.chat-msg[data-queued] {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--s-1);
+}
+.chat-msg[data-queued] .chat-bubble {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.chat-msg__queued {
+  font-size: var(--text-xs);
 }
 .chat-avatar {
   flex: none;
@@ -1825,11 +1859,6 @@ mark {
 .chat-text pre code {
   padding: 0;
   background: none;
-}
-.chat-typing {
-  color: var(--text-3);
-  font-size: var(--text-sm);
-  padding-top: var(--s-1);
 }
 .chat-caret {
   display: inline-block;
@@ -2010,6 +2039,7 @@ mark {
 .chat-confirm__result[data-state='running'] {
   color: var(--text-2);
 }
+.chat-confirm__result[data-state='interrupted'],
 .chat-confirm__result[data-state='failed'] {
   color: var(--down);
 }
@@ -2048,6 +2078,17 @@ mark {
   border-radius: var(--r-md);
   background: var(--down-soft);
   font-size: var(--text-sm);
+}
+.chat-note {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.chat-note svg {
+  width: 12px;
+  height: 12px;
 }
 .chat-error svg {
   width: 16px;

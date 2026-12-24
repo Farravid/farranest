@@ -34,9 +34,6 @@ func partRoutes(rn *runbooks.Runner, m *mcp.Server, ch *chat.Service, hl *homela
 		if r.Admin {
 			rt.Scopes = []string{"admin"}
 		}
-		if r.Stream {
-			rt.Stream, rt.ContentType = true, "text/event-stream"
-		}
 		out = append(out, rt)
 	}
 	for _, r := range hl.Routes() {

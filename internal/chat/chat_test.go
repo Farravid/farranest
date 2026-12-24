@@ -63,7 +63,7 @@ func (f *fakeDoer) Do(ctx context.Context, c caller.Caller, method, path string,
 	case strings.HasPrefix(path, "/api/v1/audit?"):
 		return 200, json.RawMessage(`[{"id":1}]`), nil
 	case strings.HasPrefix(path, "/api/v1/containers") && method == "GET":
-		return 200, json.RawMessage(`[{"id":"1:jellyfin","name":"jellyfin"},{"id":"1:farranest","name":"farranest","self":true}]`), nil
+		return 200, json.RawMessage(`[{"id":"1:jellyfin","name":"jellyfin"},{"id":"1:farranest","name":"farranest","self":true},{"id":"1:sonarr","name":"sonarr"},{"id":"1:radarr","name":"radarr"},{"id":"1:lidarr","name":"lidarr"}]`), nil
 	case path == "/api/v1/updates/runs/7":
 		return 200, json.RawMessage(`{"id":7,"containerId":"1:jellyfin"}`), nil
 	case path == "/api/v1/updates/1:jellyfin":
@@ -288,6 +288,8 @@ func TestReadToolRunsEffectToolWaits(t *testing.T) {
 	}
 }
 
+func first(msgs []llm.Msg, _ int) []llm.Msg { return msgs }
+
 // What a person says yes to is tied to what the card showed them.
 func TestConfirmedIsWhatWasShown(t *testing.T) {
 	e := newEnv(t)
@@ -509,7 +511,7 @@ func TestLongTurn(t *testing.T) {
 	if len(e.prov.reqs) != 41 || len(rec.find("error")) != 0 {
 		t.Fatalf("%d model calls, errors %v", len(e.prov.reqs), rec.find("error"))
 	}
-	for name, msgs := range map[string][]llm.Msg{"in the turn": e.prov.reqs[40].Messages, "read back": e.svc.history(context.Background(), conv.ID)} {
+	for name, msgs := range map[string][]llm.Msg{"in the turn": e.prov.reqs[40].Messages, "read back": first(e.svc.history(context.Background(), conv.ID))} {
 		if msgs[0].Text != "look at every incident" || !strings.Contains(msgs[2].Text, `"id":1`) {
 			t.Errorf("%s: %+v", name, msgs[:3])
 		}
@@ -919,7 +921,7 @@ func TestHistoryShortensEarlierResults(t *testing.T) {
 		e.svc.insertTool(ctx, conv.ID, cid, "container_logs", long)
 	}
 	var tools []llm.Msg
-	for _, m := range e.svc.history(ctx, conv.ID) {
+	for _, m := range first(e.svc.history(ctx, conv.ID)) {
 		if m.Role == "tool" {
 			tools = append(tools, m)
 		}

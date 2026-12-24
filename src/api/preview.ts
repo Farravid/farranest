@@ -1,6 +1,6 @@
 // In-browser stand-in for the Go API, used only when dist/ is served without the
 // binary (static preview). Same dataset as FARRANEST_DEMO=1. Nothing leaves the browser.
-import { ApiError, type SseFrame, type Transport } from './client'
+import type { Transport } from './client'
 import type {
   KumaItem,
   MapSummary,
@@ -1856,8 +1856,11 @@ POST /api/v1/chat/conversations|chat||Start a conversation
 GET /api/v1/chat/conversations/{id}|chat||A conversation with its messages
 PATCH /api/v1/chat/conversations/{id}|chat||Rename a conversation
 DELETE /api/v1/chat/conversations/{id}|chat||Delete a conversation
-POST /api/v1/chat/conversations/{id}/messages|chat||Send a message (streamed reply)
-POST /api/v1/chat/actions/{id}|chat||Confirm or cancel a proposed action (also streamed)
+POST /api/v1/chat/conversations/{id}/messages|chat||Send a message; the answer arrives as events
+POST /api/v1/chat/actions/{id}|chat||Confirm or cancel a proposed action
+POST /api/v1/chat/conversations/{id}/stop|chat||Stop the answer under way
+POST /api/v1/chat/conversations/{id}/continue|chat||Continue an answer that was cut
+POST /api/v1/chat/conversations/{id}/seen|chat||Say that you saw the answer end
 GET /api/v1/settings/updates|updates|read|Update settings
 PUT /api/v1/settings/updates|updates|admin|Change update settings
 GET /api/v1/widgets/updates|updates|read|Update summary for Overview
@@ -2596,7 +2599,7 @@ const mkCall = (name: string, args: Record<string, unknown>, summary: string, op
     ...opts,
   }
 }
-const mkMsg = (role: ChatMessage['role'], text: string, at: number, tools: ChatToolCall[] = []): ChatMessage => ({ id: ++chatMsgSeq, role, text, createdAt: iso(at), tools, error: null })
+const mkMsg = (role: ChatMessage['role'], text: string, at: number, tools: ChatToolCall[] = []): ChatMessage => ({ id: ++chatMsgSeq, role, text, createdAt: iso(at), tools, error: null, stopped: false })
 
 const doneAction = (description: string, result: string | null) => ({ id: 0, description, tainted: false, decidedAt: iso(now()) as string | null, result })
 
@@ -2607,6 +2610,7 @@ const chatConvs: MockConv[] = [
     createdAt: iso(now() - 26 * HOUR),
     updatedAt: iso(now() - 26 * HOUR + 40_000),
     pending: 0,
+    running: false,
     messages: [
       mkMsg('user', 'Why is Paperless failing?', now() - 26 * HOUR),
       mkMsg(
@@ -2631,6 +2635,7 @@ const convView = (c: MockConv): ChatConversation => ({
   createdAt: c.createdAt,
   updatedAt: c.updatedAt,
   pending: c.messages.flatMap((m) => m.tools).filter((x) => x.state === 'pending').length,
+  running: liveChats.has(c.id),
 })
 const findConv = (id: number) => chatConvs.find((c) => c.id === id) ?? fail(404, 'not_found', 'That conversation does not exist')
 
@@ -2651,7 +2656,7 @@ on('GET', '/chat/status', () => {
 on('GET', '/chat/server', () => ({ model: aiModel(), loading: false, busy: 0, slots: 2, tokensPerSec: 41.3, prefillMs: 380, cachedPct: 82, vramUsed: 19_600_000_000, vramTotal: 24_000_000_000, device: 'NVIDIA GeForce RTX 3090' }))
 on('GET', '/chat/conversations', () => [...chatConvs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(convView))
 on('POST', '/chat/conversations', (_m, b) => {
-  const c: MockConv = { id: ++chatConvSeq, title: (b.title ?? '').slice(0, 120), createdAt: iso(now()), updatedAt: iso(now()), pending: 0, messages: [] }
+  const c: MockConv = { id: ++chatConvSeq, title: (b.title ?? '').slice(0, 120), createdAt: iso(now()), updatedAt: iso(now()), pending: 0, running: false, messages: [] }
   chatConvs.push(c)
   return convView(c)
 })
@@ -2659,7 +2664,8 @@ on('GET', '/chat/conversations/{id}', (m) => {
   const c = findConv(+m[1])
   for (const call of c.messages.flatMap((x) => x.tools))
     if (call.action?.undo) call.action.undo.undoneAt = audit.find((e) => e.id === call.action!.undo!.auditId)?.undoneAt ?? null
-  return { ...convView(c), messages: c.messages }
+  const l = liveChats.get(c.id)
+  return { ...convView(c), messages: c.messages, turn: l ? { id: l.id, seq: l.seq, elapsedMs: now() - l.id, stopping: l.stopping } : null }
 })
 on('PATCH', '/chat/conversations/{id}', (m, b) => {
   const c = findConv(+m[1])
@@ -2690,6 +2696,42 @@ function findContainer(text: string) {
 }
 
 type ChatEv = { event: string; data: unknown }
+
+/** The answers under way, by conversation: they go on without the page, as in the hub. */
+const liveChats = new Map<number, { id: number; seq: number; stopping: boolean }>()
+
+async function runChat(c: MockConv, turn: AsyncGenerator<ChatEv>) {
+  const l = { id: now(), seq: 0, stopping: false }
+  liveChats.set(c.id, l)
+  const send = (e: ChatEv) => emit('chat-turn', clone({ conversationId: c.id, turn: l.id, seq: ++l.seq, ...e }))
+  let end: ChatEv = { event: 'done', data: { conversation: convView(c), awaiting: false } }
+  for (let gen: AsyncGenerator<ChatEv> | null = turn; gen; ) {
+    for await (const e of gen) {
+      if (l.stopping) break
+      if (e.event === 'done') end = e
+      else send(e)
+    }
+    gen = null
+    let said = ''
+    for (const old of c.messages.filter((m) => m.role === 'queued')) {
+      c.messages.splice(c.messages.indexOf(old), 1)
+      const m = mkMsg('user', old.text, now())
+      c.messages.push(m)
+      send({ event: 'message', data: { message: m, replaces: old.id } })
+      said = m.text
+    }
+    if (said && !l.stopping) gen = answer(c, said)
+  }
+  const last = [...c.messages].reverse().find((m) => m.role === 'assistant')
+  if (l.stopping && last) {
+    last.error = 'You stopped it'
+    last.stopped = true
+    for (const call of last.tools) if (call.state === 'running') Object.assign(call, { state: 'failed', summary: 'Not done: the answer was cut' })
+    send({ event: 'message', data: { message: last } })
+  }
+  liveChats.delete(c.id)
+  send(end)
+}
 
 async function* say(msg: ChatMessage, text: string): AsyncGenerator<ChatEv> {
   for (const chunk of text.match(/\S+\s*|\s+/g) ?? []) {
@@ -2729,6 +2771,20 @@ async function* answer(c: MockConv, text: string): AsyncGenerator<ChatEv> {
   const [msg, start] = startAssistant(c)
   yield start
   await sleep(400)
+
+  if (/go over|repasa/.test(q)) {
+    const steps: [string, Record<string, unknown>, string][] = [
+      ['uptime_summary', {}, `${services.length} services`],
+      ['list_machines', {}, `${machines.length} machines`],
+      ['list_containers', {}, `${containers.length} containers`],
+      ['list_updates', {}, `${updItems.filter((i) => i.available).length} with a new version`],
+    ]
+    yield* say(msg, 'I will go over it step by step.')
+    for (const [name, args, sum] of steps) yield* tool(msg, mkCall(name, args, sum), 6000)
+    const bad = services.filter((s) => s.status === 'down' || s.status === 'degraded')
+    yield* say(msg, `\n\n**${bad.length}** services need attention${bad.length ? `: ${bad.map((s) => s.name).join(', ')}` : ''}. The rest is in order.`)
+    return yield finish(c, false)
+  }
 
   if (/reinici|restart|rearranc|reboot/.test(q)) {
     if (!ctr) {
@@ -2850,70 +2906,95 @@ async function* answer(c: MockConv, text: string): AsyncGenerator<ChatEv> {
   return yield finish(c, false)
 }
 
-async function* chatPost(path: string, body: any): AsyncGenerator<ChatEv> {
-  let m = path.match(/^\/chat\/conversations\/(\d+)\/messages$/)
-  if (m) {
-    const c = findConv(+m[1])
-    const text = String(body.text ?? '').trim()
-    if (!text) fail(400, 'invalid', 'Write something')
-    // Writing something else rejects the cards still waiting.
-    for (const msg of c.messages)
-      for (const call of msg.tools)
-        if (call.state === 'pending') {
-          call.state = 'rejected'
-          if (call.action) call.action.decidedAt = iso(now())
-          yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
-        }
-    const um = mkMsg('user', text, now())
-    c.messages.push(um)
-    if (!c.title) c.title = text.slice(0, 60)
-    yield { event: 'message', data: { message: clone(um) } }
-    yield* answer(c, text)
-    return
+on('POST', '/chat/conversations/{id}/messages', (m, b) => {
+  const c = findConv(+m[1])
+  const text = String(b.text ?? '').trim()
+  if (!text) fail(400, 'invalid', 'Write something')
+  const l = liveChats.get(c.id)
+  if (l) {
+    const q = mkMsg('queued', text, now())
+    c.messages.push(q)
+    emit('chat-turn', clone({ conversationId: c.id, turn: l.id, seq: ++l.seq, event: 'message', data: { message: q } }))
+  } else void runChat(c, question(c, text))
+  return { ok: true }
+})
+on('POST', '/chat/conversations/{id}/stop', (m) => {
+  const l = liveChats.get(findConv(+m[1]).id)
+  if (l && !l.stopping) {
+    l.stopping = true
+    emit('chat-turn', { conversationId: +m[1], turn: l.id, seq: ++l.seq, event: 'stopping', data: {} })
   }
-  m = path.match(/^\/chat\/actions\/(\d+)$/)
-  if (m) {
-    const id = +m[1]
-    const c = chatConvs.find((x) => x.messages.some((mm) => mm.tools.some((t) => t.action?.id === id))) ?? fail(404, 'not_found', 'That action does not exist')
-    const msg = c.messages.find((mm) => mm.tools.some((t) => t.action?.id === id))!
-    const call = msg.tools.find((t) => t.action?.id === id)!
-    if (call.state !== 'pending') fail(409, 'decided', 'That action has already been decided')
-    const ctr = containers.find((x) => x.id === call.args.container)
-    call.action!.decidedAt = iso(now())
-    if (!body.confirm) {
-      call.state = 'rejected'
-      yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
-      const [reply, start] = startAssistant(c)
-      yield start
-      yield* say(reply, call.name === 'edit_app_config' ? 'Alright, the file stays as it is.' : 'Alright, I will not stop it. If you like, I can go through its logs in more detail.')
-      return yield finish(c, false)
-    }
-    call.state = 'running'
-    yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
-    await sleep(1400)
-    if (call.name === 'edit_app_config') {
-      record('app.edit', ctr?.name ?? '', `Changed ${call.args.path} of ${ctr?.name}`, () => {})
-      call.state = 'confirmed'
-      call.summary = call.action!.result = 'The app is running with the change'
-      yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
-      const [reply, start] = startAssistant(c)
-      yield start
-      yield* say(reply, 'Done: the app is running with the change. You can undo it from the audit log.')
-      return yield finish(c, false)
-    }
-    if (ctr) Object.assign(ctr, { state: 'exited' })
-    record('container.stop', ctr?.name ?? String(call.args.container), `Stopped ${ctr?.name ?? call.args.container} from the assistant`)
-    emit('container', { id: call.args.container })
-    call.state = 'confirmed'
-    call.summary = 'Stopped'
-    call.action!.result = 'Stopped'
+  return { ok: true }
+})
+on('POST', '/chat/conversations/{id}/continue', (m) => {
+  const c = findConv(+m[1])
+  const asked = [...c.messages].reverse().find((x) => x.role === 'user')
+  if (liveChats.has(c.id) || !asked) fail(409, 'nothing_to_continue', 'There is nothing to continue in this conversation')
+  void runChat(c, answer(c, asked!.text))
+  return { ok: true }
+})
+on('POST', '/chat/conversations/{id}/seen', () => ({ ok: true }))
+on('POST', '/chat/actions/{id}', (m, b) => {
+  const id = +m[1]
+  const c = chatConvs.find((x) => x.messages.some((mm) => mm.tools.some((t) => t.action?.id === id && t.state === 'pending')))
+  if (!c || liveChats.has(c.id)) return fail(409, 'decided', 'This card is already decided')
+  void runChat(c, decision(c, id, !!b.confirm))
+  return { ok: true }
+})
+
+async function* question(c: MockConv, text: string): AsyncGenerator<ChatEv> {
+  // Writing something else rejects the cards still waiting.
+  for (const msg of c.messages)
+    for (const call of msg.tools)
+      if (call.state === 'pending') {
+        call.state = 'rejected'
+        if (call.action) call.action.decidedAt = iso(now())
+        yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
+      }
+  const um = mkMsg('user', text, now())
+  c.messages.push(um)
+  if (!c.title) c.title = text.slice(0, 60)
+  yield { event: 'message', data: { message: clone(um) } }
+  yield* answer(c, text)
+}
+
+async function* decision(c: MockConv, id: number, confirm: boolean): AsyncGenerator<ChatEv> {
+  const msg = c.messages.find((mm) => mm.tools.some((t) => t.action?.id === id))!
+  const call = msg.tools.find((t) => t.action?.id === id)!
+  const ctr = containers.find((x) => x.id === call.args.container)
+  call.action!.decidedAt = iso(now())
+  if (!confirm) {
+    call.state = 'rejected'
     yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
     const [reply, start] = startAssistant(c)
     yield start
-    yield* say(reply, `Done: **${ctr?.name ?? call.args.container}** is stopped. Farranest has recorded it in the audit log as done by you from the assistant.`)
+    yield* say(reply, call.name === 'edit_app_config' ? 'Alright, the file stays as it is.' : 'Alright, I will not stop it. If you like, I can go through its logs in more detail.')
     return yield finish(c, false)
   }
-  fail(404, 'not_found')
+  call.state = 'running'
+  yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
+  await sleep(1400)
+  if (call.name === 'edit_app_config') {
+    record('app.edit', ctr?.name ?? '', `Changed ${call.args.path} of ${ctr?.name}`, () => {})
+    call.state = 'confirmed'
+    call.summary = call.action!.result = 'The app is running with the change'
+    yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
+    const [reply, start] = startAssistant(c)
+    yield start
+    yield* say(reply, 'Done: the app is running with the change. You can undo it from the audit log.')
+    return yield finish(c, false)
+  }
+  if (ctr) Object.assign(ctr, { state: 'exited' })
+  record('container.stop', ctr?.name ?? String(call.args.container), `Stopped ${ctr?.name ?? call.args.container} from the assistant`)
+  emit('container', { id: call.args.container })
+  call.state = 'confirmed'
+  call.summary = 'Stopped'
+  call.action!.result = 'Stopped'
+  yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
+  const [reply, start] = startAssistant(c)
+  yield start
+  yield* say(reply, `Done: **${ctr?.name ?? call.args.container}** is stopped. Farranest has recorded it in the audit log as done by you from the assistant.`)
+  return yield finish(c, false)
 }
 
 // ---------- phase 6: AI fix proposal for a failed update ----------
@@ -3294,18 +3375,6 @@ export const previewTransport: Transport = {
     subscribers.add(onEvent)
     startSimulator()
     return () => subscribers.delete(onEvent)
-  },
-  async *post(path, body, signal): AsyncGenerator<SseFrame> {
-    await new Promise((r) => setTimeout(r, 150))
-    try {
-      for await (const ev of chatPost(path, body ?? {})) {
-        if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
-        yield ev
-      }
-    } catch (e) {
-      if (e instanceof HttpErr) throw new ApiError(e.status, e.body as { error: string })
-      throw e
-    }
   },
   stream(path, onData) {
     const m = path.match(/^\/containers\/([^/]+)\/logs\/stream(?:\?q=(.*))?$/)

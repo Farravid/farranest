@@ -30,7 +30,17 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-func (s *Server) events(w http.ResponseWriter, r *http.Request, _ *req) { s.Hub.ServeHTTP(w, r) }
+func (s *Server) events(w http.ResponseWriter, r *http.Request, c *req) {
+	var user int64
+	if c.User != nil {
+		user = c.User.ID
+	}
+	var live func() bool
+	if c.SessionID != 0 {
+		live = func() bool { return s.Auth.SessionLive(r.Context(), c.SessionID) }
+	}
+	s.Hub.Serve(w, r, user, live)
+}
 
 // doKey marks a request made in-process by Do: the caller is already known.
 type doKey struct{}
@@ -48,7 +58,7 @@ func (s *Server) wrap(rt Route) http.HandlerFunc {
 		handle := rt.Handle
 		h = func(w http.ResponseWriter, r *http.Request, c *req) { handle(w, r, c.caller()) }
 	}
-	// Only the ones that just read: a chat turn (POST) may be in the middle of an action.
+	// Only the ones that just read.
 	if rt.Method == http.MethodGet && rt.ContentType == "text/event-stream" && s.Stopping != nil {
 		live := h
 		h = func(w http.ResponseWriter, r *http.Request, c *req) {
@@ -119,7 +129,7 @@ func (c *req) caller() caller.Caller {
 	case c.Key != nil:
 		return caller.Caller{Kind: "apikey", Name: c.Key.Name, Actor: c.actor(), Scopes: c.Key.Scopes, KeyID: c.Key.ID}
 	case c.User != nil:
-		return caller.Caller{Kind: "user", Name: c.User.Username, Actor: c.actor(), Scopes: c.User.Scopes, UserID: c.User.ID, Via: c.Via, Unasked: c.Unasked}
+		return caller.Caller{Kind: "user", Name: c.User.Username, Actor: c.actor(), Scopes: c.User.Scopes, UserID: c.User.ID, SessionID: c.SessionID, Via: c.Via, Unasked: c.Unasked}
 	case c.Agent != "":
 		return caller.Agent(c.Agent, c.Sys...)
 	}
@@ -143,6 +153,11 @@ func (s *Server) reqFor(ctx context.Context, c caller.Caller) (*req, error) {
 		u, err := s.Auth.UserByID(ctx, c.UserID)
 		if err != nil {
 			return nil, errUserGone
+		}
+		// A chat turn goes on without its page: signing out, or closing that
+		// session from another device, ends what it may do.
+		if c.Via == "chat" && c.SessionID != 0 && !s.Auth.SessionLive(ctx, c.SessionID) {
+			return nil, errSessionGone
 		}
 		return &req{User: u, IP: "internal", Via: c.Via, Unasked: c.Unasked}, nil
 	}

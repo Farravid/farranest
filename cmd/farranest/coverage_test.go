@@ -37,7 +37,7 @@ var noTool = map[string][]string{
 	"shows a change before making it: edit_app_config asks it by itself, and gives what it says in its card": {"containerFilePreview"},
 	"a file for the person to keep: list_monitors and get_monitor give what it holds":                        {"configFileExport"},
 	"takes a file from the person's computer":                                                                {"kumaImportPreview", "kumaImport"},
-	"the assistant's own conversations":                                                                      {"chatStatus", "chatServer", "chatList", "chatCreate", "chatDeleteAll", "chatGet", "chatRename", "chatDelete", "chatSend", "chatDecide"},
+	"the assistant's own conversations":                                                                      {"chatStatus", "chatServer", "chatList", "chatCreate", "chatDeleteAll", "chatGet", "chatRename", "chatDelete", "chatSend", "chatDecide", "chatStop", "chatContinue", "chatSeen"},
 	"feeds the web with what a tool already gives": {"events", "containerLogStream", "containersGet", "monitorsHeartbeatsAll", "widgetDevices", "widgetMachines", "widgetUpdates",
 		"mapGet", "mapSummary", "mcpTools", "skillsList"},
 	"a drawing for people: the facts are in get_homelab_map": {"mapRegenerate"},

@@ -348,6 +348,14 @@ func (m *Manager) Lookup(ctx context.Context, r *http.Request) (*Session, error)
 	return &s, nil
 }
 
+// SessionLive says whether a session is still open.
+func (m *Manager) SessionLive(ctx context.Context, id int64) bool {
+	now := time.Now()
+	var n int
+	m.DB.QueryRowContext(ctx, `SELECT count(*) FROM sessions WHERE id=? AND expires_at>=? AND last_seen>=?`, id, now.UnixMilli(), now.Add(-m.Idle).UnixMilli()).Scan(&n)
+	return n > 0
+}
+
 func (m *Manager) Destroy(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(m.CookieName()); err == nil {
 		m.DB.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash=?`, hashToken(c.Value))
