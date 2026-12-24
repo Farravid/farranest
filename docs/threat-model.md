@@ -548,10 +548,12 @@ without an account, so its port is treated as reachable by anyone
   (logs, names, messages) are marked in `_meta.untrusted`.
 - **`diagnose` has no permission of its own.** It gathers in one answer what
   other routes give, and reads each of them as the key or agent that asked: one
-  without `logs` gets neither logs nor what is read inside a machine. All of it
+  without `logs` gets no logs, nor the inside of a container or its files. It
+  does get the space of the disks and the names of the failed systemd units,
+  whose routes only need `read`. All of it
   is redacted again and marked as untrusted text. One call reads from several
   machines, so its time and the reads at once are limited, for all callers
-  together.
+  together, and each caller has at most two diagnoses in progress.
 - **No shell, except tasks.** No MCP tool, runbook step or agent command
   takes a command line. Scripts exist only as Farranest tasks, which a
   person or an `admin` key writes and which run as root on machines with

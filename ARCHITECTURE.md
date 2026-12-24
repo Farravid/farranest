@@ -1854,17 +1854,24 @@ chat, the watchdog and outside agents. It calls no model.
   stopped. Logs are read around it, and the changes before it.
 - The list of containers can be a minute old, so when something fails the state
   of what it depends on is read again from its machine.
+- It never says what it did not check. What could not be read, a stretch of the
+  log included, goes in `unread` with its reason, so an empty `abnormal` with
+  something in `unread` does not mean healthy. Without a known moment of the
+  failure, nothing is called "before" it.
+- `match` in `collect.go` says which container and monitor go together, both
+  ways: its own monitor, then the same service, then one that depends on it.
 - Limits: 10 s per read and 25 s in all; 12 reads at once, 2 per machine, for
-  all the diagnoses together. A machine that is offline is not asked.
+  all the diagnoses together, and 2 diagnoses at once per caller. The state and
+  the log of the subject are read first. A machine that is offline is not asked.
 - A report fits in 6,000 characters. Each line has a priority: what is healthy
-  goes first, and what points at the cause never goes; it is shortened if it
-  does not fit by itself.
+  is dropped first and what is abnormal last. It keeps at most 12 abnormal
+  lines, those of the subject first, and counts in `omitted` all it dropped.
 - Every text goes through `internal/redact` again and is marked untrusted, in
   `_meta.untrusted` for MCP and with `llm.Wrap` for the watchdog.
 
 `TestDiagnose` in `internal/bench` breaks each homelab of the bench and checks
-that the report has the proof of the cause, and that a healthy one gives nothing
-abnormal.
+that the report has the proof of the cause where it belongs, and that a healthy
+one gives nothing abnormal.
 
 ## Homelab facts
 

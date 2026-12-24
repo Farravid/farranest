@@ -26,7 +26,8 @@ const (
 // fields are named so that their alphabetical order, the one MCP gives them, is
 // also the order to read them in.
 type Report struct {
-	// Abnormal is what points at the cause. Empty when nothing is wrong.
+	// Abnormal is what points at the cause. Empty when nothing wrong was seen,
+	// which is not the same as healthy if Unread says that something was not.
 	Abnormal []string `json:"abnormal"`
 	About    []string `json:"about"`
 	At       string   `json:"at"`
@@ -129,7 +130,7 @@ func (r *run) report() *Report {
 	for _, why := range slices.Sorted(maps.Keys(r.unread)) {
 		what := r.unread[why]
 		slices.Sort(what)
-		items = append(items, item{in: unread, drop: useful, source: strings.Join(what, ", "), text: why})
+		items = append(items, item{in: unread, drop: signal, source: strings.Join(what, ", "), text: why})
 	}
 	slices.SortStableFunc(items, func(a, b item) int {
 		return cmp.Or(cmp.Compare(a.in, b.in), cmp.Compare(a.rank, b.rank), a.at.Compare(b.at), strings.Compare(a.source+a.text, b.source+b.text))
@@ -182,7 +183,7 @@ func (r *run) render(items []item, left int) *Report {
 		case tried:
 			rep.Tried = append(rep.Tried, it.line())
 		case unread:
-			rep.Unread = append(rep.Unread, clean(it.source, 160)+" · "+clean(it.text, maxLine))
+			rep.Unread = append(rep.Unread, clean(it.source, maxLine)+" · "+clean(it.text, maxLine))
 		case working:
 			fine = append(fine, clean(it.text, 100))
 		}
@@ -193,7 +194,7 @@ func (r *run) render(items []item, left int) *Report {
 
 // away says how far t is from the failure.
 func (r *run) away(t time.Time) string {
-	if !r.failing && !r.past || t.IsZero() {
+	if !r.dated || t.IsZero() {
 		return ""
 	}
 	d := r.t0.Sub(t)

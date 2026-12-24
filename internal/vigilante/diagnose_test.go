@@ -39,3 +39,27 @@ func TestThePromptCarriesTheDiagnosis(t *testing.T) {
 		}
 	}
 }
+
+type firstFails struct{ *doer }
+
+func (d firstFails) Do(ctx context.Context, c caller.Caller, method, path string, body any, h map[string]string) (int, json.RawMessage, error) {
+	switch path {
+	case "/api/v1/diagnose?incident=1":
+		return 504, json.RawMessage(`{"error":"slow"}`), nil
+	case "/api/v1/diagnose?incident=2":
+		return 200, json.RawMessage(`{"abnormal":["only the diagnosis of 2 says this"]}`), nil
+	}
+	return d.doer.Do(ctx, c, method, path, body, h)
+}
+
+func TestADiagnosisThatFailsHidesNoOther(t *testing.T) {
+	v, a, now := setup(t)
+	ctx := context.Background()
+	v.Doer = firstFails{&doer{now: *now}}
+	v.Opened(ctx, 1)
+	v.Opened(ctx, 2)
+	v.Flush(ctx)
+	if len(a.calls) != 1 || !strings.Contains(a.calls[0].User, "only the diagnosis of 2 says this") {
+		t.Errorf("%+v", a.calls)
+	}
+}

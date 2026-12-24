@@ -43,6 +43,11 @@ jobs:
         run: |
           go test -c -o /tmp/agent.test ./internal/agent
           cd internal/agent && sudo FARRANEST_TEST_ROOT=1 /tmp/agent.test -test.v -test.run '^TestAppData(KeepsOwners|MountPoints|MountChanges|ImmutableFolder)$'
+      # The homelabs of the bench run in a podman of root's.
+      - name: Break the bench's homelabs and diagnose them
+        run: |
+          sudo env "PATH=$PATH" "GOCACHE=$(go env GOCACHE)" "GOMODCACHE=$(go env GOMODCACHE)" FARRANEST_BENCH_SCRIPTS=1 \
+            go test -count=1 -v -parallel 4 -timeout 10m -run 'TestDiagnose$' ./internal/bench/
 
   web:
     runs-on: ubuntu-24.04

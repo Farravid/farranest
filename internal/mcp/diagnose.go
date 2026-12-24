@@ -4,7 +4,7 @@ import "net/url"
 
 var diagnoseTools = []tool{
 	{Name: "diagnose", Title: "Diagnose a failure", Scopes: read, Class: Look, Idempotent: true,
-		Description: "Why does something fail: START HERE. Give ONE of a monitor, container, machine or incident. In one call: its state and since when, the log of the moment it broke, what changed just before, what it depends on and how that is, what else failed at the same time and what was already tried. “abnormal” is what points at the cause, and it is empty when nothing is wrong; “unread” is what could not be read, and why. The other tools are for the details it doesn't give." + lookNote,
+		Description: "Why does something fail: START HERE. Give ONE of a monitor, container, machine or incident. In one call: its state and since when, the log of the moment it broke, what changed just before, what it depends on and how that is, what else failed at the same time and what was already tried. “abnormal” is what points at the cause; “unread” is what could not be read, and why. An empty “abnormal” means that nothing wrong was seen: with something in “unread” it does not mean healthy. The other tools are for the details it doesn't give." + lookNote,
 		Params: []param{
 			{Name: "monitorId", Type: "integer", Desc: "Monitor id, from list_monitors."},
 			{Name: "container", Type: "string", Desc: "Container id (<machineId>:<name>), from list_containers.", MaxLen: 200},

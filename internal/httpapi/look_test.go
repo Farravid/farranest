@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
@@ -9,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/review"
 )
 
 func TestLookTime(t *testing.T) {
@@ -114,5 +117,33 @@ func TestDiagnoseRoute(t *testing.T) {
 		if st, out := c.bearer(looker, "GET", "/api/v1/diagnose"+q, nil); st != want {
 			t.Errorf("%q: %d %v", q, st, out)
 		}
+	}
+}
+
+type stoppedWeb struct{ *fakeHost }
+
+func (stoppedWeb) Snapshot(context.Context) ([]agentproto.Container, error) {
+	return []agentproto.Container{{Name: "web", Image: "nginx", State: "exited", ExitCode: 137}}, nil
+}
+
+// A key that may only read is told that the container is down, although it may
+// not know why.
+func TestDiagnoseStoppedContainerWithoutLogs(t *testing.T) {
+	var local int64
+	c := newServerWith(t, func(ctx context.Context, s *Server) {
+		s.Review = review.New(s.Store.DB, s.Hub)
+		f := &fleet.Fleet{DB: s.Store.DB, Hub: s.Hub, Audit: s.Audit, Review: s.Review, Engine: s.Engine, Box: mustBox(), Log: s.Log, Host: stoppedWeb{&fakeHost{}}}
+		if err := f.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 100 && len(f.Containers(0)) == 0; i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+		local, s.Fleet = f.LocalID(), f
+	})
+	c.setup()
+	st, out := c.bearer(c.newKey("reader", []string{"read"}, false), "GET", "/api/v1/diagnose?container="+strconv.FormatInt(local, 10)+"%3Aweb", nil)
+	if b, _ := json.Marshal(out["abnormal"]); st != 200 || !strings.Contains(string(b), "exited, exit code 137") {
+		t.Errorf("%d %v", st, out)
 	}
 }

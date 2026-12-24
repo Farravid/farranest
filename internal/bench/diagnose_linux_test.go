@@ -8,33 +8,49 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/diagnose"
+	"github.com/farravid/farranest/internal/exam"
 	"github.com/farravid/farranest/internal/llm"
 )
+
+// proof is what the report of a failure must say, and in which of its parts.
+type proof struct {
+	about, abnormal, logs, changes []string
+	never                          []string // in any of them
+}
+
+// The cause goes in abnormal when Farranest can know that it is one. When only
+// the app's own words tell it, it goes in logs.
+var proofs = map[string]proof{
+	"recipes.yaml": {about: []string{"archived: nothing checks it"}, changes: []string{"by alex · Monitor “Recipes” archived"}},
+	"search.yaml":  {abnormal: []string{"lack of memory", "its memory limit is 24 MiB"}, changes: []string{"compose.yaml was modified"}},
+	"library.yaml": {abnormal: []string{"401", "expects status 200"}, changes: []string{"by alex · Monitor “Library” edited"}},
+	"notes.yaml": {abnormal: []string{"container 1:notes-cache · depends on: exited, exit code 137", "notes-cache · stopped, killed from outside"},
+		logs: []string{"can't connect to notes-cache:6379"}},
+	"wiki.yaml": {abnormal: []string{"container 1:wiki · "}, logs: []string{"config.yaml: ", "cannot unmarshal"}, changes: []string{"wiki.yaml was modified"}},
+	// The full disk is one that the agent may not see.
+	"photos.yaml":    {logs: []string{"no space left on device"}, never: []string{"disks with room"}},
+	"bookmarks.yaml": {abnormal: []string{"bookmarks · stopped, killed from outside"}},
+	"budget.yaml":    {about: []string{"“Budget” · up since then", "budget · running"}},
+	"forecast.yaml":  {logs: []string{"402 Payment Required", "subscription ended on 2026-11-30"}},
+	"tickets.yaml":   {logs: []string{"every worker is busy"}},
+}
 
 // TestDiagnose breaks each homelab and asks the diagnose tool about it, without
 // a model: what it returns must have the proof that points at the cause, and
 // say that nothing is wrong when nothing is.
 func TestDiagnose(t *testing.T) {
-	proofs := map[string][]string{
-		"recipes.yaml":   {"archived: nothing checks it", "by alex · Monitor “Recipes” archived"},
-		"search.yaml":    {"lack of memory", "its memory limit is 24 MiB", "compose.yaml was modified"},
-		"library.yaml":   {"401", "expects status 200", "by alex · Monitor “Library” edited"},
-		"notes.yaml":     {"container 1:notes-cache · depends on: exited, exit code 137", "notes-cache · stopped, killed from outside", "can't connect to notes-cache:6379"},
-		"wiki.yaml":      {"config.yaml: ", "cannot unmarshal", "wiki.yaml was modified"},
-		"photos.yaml":    {"no space left on device"},
-		"bookmarks.yaml": {"bookmarks · stopped, killed from outside"},
-		"budget.yaml":    {"“Budget” · up since then", "budget · running"},
-		"forecast.yaml":  {"402 Payment Required", "subscription ended on 2026-11-30"},
-		"tickets.yaml":   {"every worker is busy"},
-	}
+	asked := map[string]bool{}
 	for _, c := range checked(t) {
-		proof := proofs[c.Scene]
-		if proof == nil {
-			continue // another case has asked about the same homelab
+		if asked[c.Scene] {
+			continue
 		}
-		delete(proofs, c.Scene)
+		asked[c.Scene] = true
 		t.Run(c.Scene, func(t *testing.T) {
 			t.Parallel()
+			want, ok := proofs[c.Scene]
+			if !ok {
+				t.Fatal("this failure has no proof in proofs")
+			}
 			s, err := c.scene()
 			if err != nil {
 				t.Fatal(err)
@@ -45,17 +61,14 @@ func TestDiagnose(t *testing.T) {
 			for _, f := range s.Fault {
 				w.step(f)
 			}
-			var asks []string
-			if s.Quiet {
-				asks = append(asks, fmt.Sprintf("monitor=%d", w.monitors[s.Monitors[0].Name]))
-			} else {
+			asks := []string{fmt.Sprintf("monitor=%d", w.monitors[s.Monitors[0].Name]), "container=" + machine + ":" + s.Monitors[0].Service}
+			if !s.Quiet {
 				if !eventually(90*time.Second, func() bool { return len(w.open()) > 0 }) {
 					t.Fatal("the fault opens no incident")
 				}
 				asks = append(asks, fmt.Sprintf("incident=%d", w.open()[0].ID))
 			}
-			asks = append(asks, "container="+machine+":"+s.Monitors[0].Service)
-			for i, ask := range asks {
+			for _, ask := range asks {
 				var rep diagnose.Report
 				w.call("GET", "diagnose?"+ask, nil, &rep)
 				b, _ := json.MarshalIndent(rep, "", "  ")
@@ -66,17 +79,36 @@ func TestDiagnose(t *testing.T) {
 				if s.Quiet != (len(rep.Abnormal) == 0) {
 					t.Errorf("%s: abnormal %q", ask, rep.Abnormal)
 				}
-				all := strings.Join(append(append(append(append(rep.Abnormal, rep.About...), rep.Logs...), rep.Changes...), rep.Working), "\n")
-				for _, p := range proof {
-					// The archived monitor is not the container's any more.
-					if !strings.Contains(all, p) && !(i > 0 && c.Scene == "recipes.yaml") {
-						t.Errorf("%s: without %q", ask, p)
+				for _, not := range want.never {
+					if strings.Contains(string(b), not) {
+						t.Errorf("%s: it says %q", ask, not)
+					}
+				}
+				if c.Scene == "recipes.yaml" && strings.HasPrefix(ask, "container") {
+					continue // the archived monitor is not the container's any more
+				}
+				for _, part := range []struct {
+					name       string
+					want, said []string
+				}{{"about", want.about, rep.About}, {"abnormal", want.abnormal, rep.Abnormal}, {"logs", want.logs, rep.Logs}, {"changes", want.changes, rep.Changes}} {
+					for _, p := range part.want {
+						if !strings.Contains(strings.Join(part.said, "\n"), p) {
+							t.Errorf("%s: %s without %q", ask, part.name, p)
+						}
 					}
 				}
 			}
 		})
 	}
-	if len(proofs) > 0 {
-		t.Errorf("without a case: %v", proofs)
+	for scene := range proofs {
+		if !asked[scene] {
+			t.Errorf("%s has a proof and no case", scene)
+		}
 	}
+	// Those stay out of sight: only how many there are.
+	reserved, err := exam.Load[Case](exam.Reserved, "bench")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%d reserved cases are not checked here", len(reserved))
 }

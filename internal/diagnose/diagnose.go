@@ -28,6 +28,8 @@ const (
 	// machine: a machine that hangs must not hold up the others.
 	allReads     = 12
 	machineReads = 2
+	// Diagnoses at once of one caller, so that none takes everyone's turns.
+	callerRuns = 2
 )
 
 // Subject is what to diagnose: a monitor, container, machine or incident.
@@ -45,10 +47,11 @@ type Collector struct {
 
 	mu       sync.Mutex
 	machines map[int64]chan struct{}
+	callers  map[string]chan struct{}
 }
 
 func New(d caller.Doer, now func() time.Time) *Collector {
-	return &Collector{doer: d, now: now, read: readTimeout, all: allTimeout, slots: make(chan struct{}, allReads), machines: map[int64]chan struct{}{}}
+	return &Collector{doer: d, now: now, read: readTimeout, all: allTimeout, slots: make(chan struct{}, allReads), machines: map[int64]chan struct{}{}, callers: map[string]chan struct{}{}}
 }
 
 // Error is why the subject itself could not be read, as the API said it.
@@ -64,19 +67,27 @@ func notFound(what string) error {
 	return &Error{Status: http.StatusNotFound, Code: "not_found", Message: what + " does not exist"}
 }
 
-func (c *Collector) machine(id int64) chan struct{} {
+// turns are those of one machine or caller.
+func turns[K comparable](c *Collector, all map[K]chan struct{}, of K, most int) chan struct{} {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.machines[id] == nil {
-		c.machines[id] = make(chan struct{}, machineReads)
+	if all[of] == nil {
+		all[of] = make(chan struct{}, most)
 	}
-	return c.machines[id]
+	return all[of]
 }
 
 // Diagnose never fails because of a part it could not read: the report says so.
 func (c *Collector) Diagnose(ctx context.Context, who caller.Caller, s Subject) (*Report, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.all)
 	defer cancel()
+	turn := turns(c, c.callers, fmt.Sprintf("%+v", who), callerRuns)
+	select {
+	case turn <- struct{}{}:
+		defer func() { <-turn }()
+	case <-ctx.Done():
+		return nil, &Error{Status: http.StatusTooManyRequests, Code: "busy", Message: "Too many diagnoses at once: wait for the others to end"}
+	}
 	r := &run{c: c, ctx: ctx, who: who, now: c.now(), unread: map[string][]string{}}
 	if err := r.collect(s); err != nil {
 		return nil, err
@@ -97,27 +108,39 @@ type run struct {
 	unread map[string][]string // reason → what was not read
 }
 
-var errTimeout = errors.New("it did not answer in time")
+var (
+	errTimeout = errors.New("it did not answer in time")
+	errTurn    = errors.New("there was no turn to read it: other reads took all the time")
+)
 
 // fetch reads one route. machine is the one read inside, or 0 when Farranest
 // answers by itself.
 func (r *run) fetch(machine int64, path string, out any) error {
-	ctx, cancel := context.WithTimeout(r.ctx, r.c.read)
-	defer cancel()
-	turns := []chan struct{}{r.c.slots}
+	needs := []chan struct{}{r.c.slots}
 	if machine != 0 {
-		turns = []chan struct{}{r.c.machine(machine), r.c.slots}
+		needs = []chan struct{}{turns(r.c, r.c.machines, machine, machineReads), r.c.slots}
 	}
-	for i, t := range turns {
+	for i, t := range needs {
 		select {
 		case t <- struct{}{}:
-		case <-ctx.Done():
-			for _, held := range turns[:i] {
+		case <-r.ctx.Done():
+			for _, held := range needs[:i] {
 				<-held
 			}
-			return errTimeout
+			return errTurn
 		}
 	}
+	giveBack := func() {
+		for _, t := range needs {
+			<-t
+		}
+	}
+	if r.ctx.Err() != nil {
+		giveBack()
+		return errTurn
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, r.c.read)
+	defer cancel()
 	type answer struct {
 		status int
 		body   json.RawMessage
@@ -127,11 +150,7 @@ func (r *run) fetch(machine int64, path string, out any) error {
 	go func() {
 		// The turns are given back when the read is really over, even if
 		// nobody waits for it any more.
-		defer func() {
-			for _, t := range turns {
-				<-t
-			}
-		}()
+		defer giveBack()
 		st, body, err := r.c.doer.Do(ctx, r.who, "GET", "/api/v1"+path, nil, nil)
 		done <- answer{st, body, err}
 	}()
