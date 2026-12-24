@@ -47,6 +47,9 @@ type tool struct {
 	// Asks makes a reversible call wait for a person, by what Farranest knows of
 	// its target.
 	Asks func(w *world, a args) bool
+	// Refuses says why a call is not done at all, not even with a person's yes; ""
+	// when it can be.
+	Refuses func(w *world, a args) string
 	// Says is what the card adds to the arguments (Verdict.Says).
 	Says        func(w *world, a args) string
 	Destructive bool
@@ -62,6 +65,13 @@ type tool struct {
 	// Empty is what an empty list says: where else to look. More is what one with
 	// results adds, "" for nothing.
 	Empty, More func(w *world, a args) string
+	// Trusted: what it returns is guidance written by Farranest or by the person
+	// who runs it, not data from outside.
+	Trusted bool
+	// Plain is the field of the answer that is the text to read, without JSON.
+	Plain string
+	// Catalog adds the skills to the description.
+	Catalog bool
 }
 
 // args are validated tool arguments.
@@ -166,7 +176,7 @@ func containerAction(class Class, action, verb, title string) tool {
 }
 
 // Tools is the table of ARCHITECTURE.md "MCP". Every tool is one API route.
-var Tools = slices.Concat(baseTools, monitorTools, serviceTools, auditTools, readTools, effectTools, machineTools)
+var Tools = slices.Concat(baseTools, monitorTools, serviceTools, auditTools, readTools, effectTools, machineTools, knowledgeTools)
 
 var baseTools = []tool{
 	{Name: "list_services", Title: "Home services", Scopes: read, Class: Look, Idempotent: true,

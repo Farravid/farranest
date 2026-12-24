@@ -1295,6 +1295,7 @@ a.ov-map__name:hover {
   white-space: nowrap;
 }
 .ai-conn__form {
+  padding: var(--s-4);
   border-top: 1px solid var(--line);
   background: var(--bg-sunken);
 }

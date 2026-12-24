@@ -18,6 +18,7 @@ import type {
   AgentModel,
   AiConnection,
   AiTestResult,
+  Skill,
   AptRun,
   BackupsView,
   Job,
@@ -909,6 +910,63 @@ on('POST', '/settings/ai/connections/{id}/test', async (m) => {
     : { ok: false, model: c.model, latencyMs: 0, tools: false, at: iso(now()), error: 'The Claude Code token is missing' }
   setConns(settings.ai.connections.map((x) => (x.id === c.id ? { ...x, test } : x)))
   return test
+})
+// Settings › Skills: two of the person's (one broken) and a few of the included ones.
+const skillOf = (text: string, origin: Skill['origin']): Skill => {
+  const [, header = '', body = ''] = text.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/) ?? []
+  const field = (k: string) => header.match(new RegExp(`^${k}: *"?(.*?)"?$`, 'm'))?.[1] ?? ''
+  const error = !header ? 'The header is missing: the file starts with a line ---, name and description, and another line ---'
+    : !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(field('name')) ? 'The name takes lowercase letters, digits and single hyphens, up to 64'
+    : !field('description') ? 'The header has no description: it tells the assistant when to read the skill'
+    : !body.trim() ? 'There is nothing below the header' : ''
+  return { name: field('name'), description: field('description'), origin, text, whole: true, enabled: true, replaces: false, error }
+}
+const guide = (name: string, description: string) => skillOf(`---\nname: ${name}\ndescription: ${description}\n---\n\n1. Look at what fails and since when.\n2. Match the evidence with its cause, and fix that one.\n3. Check it with check_monitor.\n`, 'builtin')
+const builtinSkills = [
+  guide('app-down', 'An app, container or systemd unit that is down, hung, or restarting over and over.'),
+  guide('network-dns', 'Names that don\'t resolve, timeouts, no route, or several apps or machines unreachable at once.'),
+  guide('overdue-backup', 'A backup that failed, is late, hangs, ends too soon, or has a locked or unreachable repository.'),
+]
+let ownSkills = [
+  skillOf("---\nname: photos-slow\ndescription: \"Photos are slow to load or thumbnails are missing in Immich.\"\n---\n\n1. Look at the open incidents and at the machine immich-server runs on: its memory and its disk.\n2. Look at the log of immich-machine-learning. While it indexes new photos, everything else is slow, and it ends on its own.\n3. If the log of immich-server says that the database does not answer, the cause is immich-postgres: look at that one.\n\nTell me which of the three it is, and restart nothing during a backup (03:00 to 04:00).\n", 'own'),
+  skillOf("---\nname: movie-night\n---\n\nBefore 23:00, don't restart jellyfin: we are watching something.\n", 'own'),
+]
+let skillsOff: string[] = []
+const allSkills = () => [
+  ...ownSkills.map((s) => ({ ...s, replaces: !s.error && builtinSkills.some((b) => b.name === s.name) })),
+  ...builtinSkills.filter((b) => !ownSkills.some((s) => !s.error && s.name === b.name)),
+].map((s) => ({ ...s, enabled: !skillsOff.includes(s.name) }))
+const saveSkill = (text: string, name?: string) => {
+  const s = skillOf(text, 'own')
+  if (s.error) fail(400, 'invalid_skill', s.error)
+  if (name === undefined && allSkills().some((x) => x.name === s.name)) fail(409, 'exists', `There is already a skill called “${s.name}”: edit it, or use another name`)
+  if (name !== undefined && name !== s.name) fail(400, 'invalid_skill', `The header says “${s.name}” and the folder “${name}”: they must be the same`)
+  const before = ownSkills
+  ownSkills = [...ownSkills.filter((x) => x.name !== s.name), s].sort((a, b) => a.name.localeCompare(b.name))
+  record('skill.save', `skill:${s.name}`, `Skill “${s.name}” saved`, () => (ownSkills = before))
+  emit('settings', {})
+  return allSkills().find((x) => x.name === s.name)
+}
+on('GET', '/skills', () => allSkills())
+on('POST', '/skills', (_m, b) => saveSkill(b.text))
+on('PUT', '/skills/{name}', (m, b) => saveSkill(b.text, decodeURIComponent(m[1])))
+on('DELETE', '/skills/{name}', (m) => {
+  const name = decodeURIComponent(m[1])
+  const before = ownSkills
+  const off = skillsOff
+  ownSkills = ownSkills.filter((s) => s.name !== name)
+  skillsOff = skillsOff.filter((n) => n !== name)
+  record('skill.delete', `skill:${name}`, `Skill “${name}” deleted`, () => ((ownSkills = before), (skillsOff = off)))
+  emit('settings', {})
+  return { ok: true }
+})
+on('PUT', '/skills/{name}/enabled', (m, b) => {
+  const name = decodeURIComponent(m[1])
+  const before = skillsOff
+  skillsOff = [...skillsOff.filter((n) => n !== name), ...(b.enabled ? [] : [name])]
+  record('settings.skills', 'settings:skills', `Skill “${name}” turned ${b.enabled ? 'on' : 'off'}`, () => (skillsOff = before))
+  emit('settings', {})
+  return { ok: true }
 })
 on('GET', '/widgets/weather', () => weather())
 on('GET', '/widgets/machines', () => ({
@@ -1816,6 +1874,13 @@ POST /api/v1/settings/ai/connections|settings|admin|Add an AI connection (people
 PUT /api/v1/settings/ai/connections/{id}|settings|admin|Change an AI connection (people only)
 DELETE /api/v1/settings/ai/connections/{id}|settings|admin|Delete an AI connection nobody uses (people only)
 POST /api/v1/settings/ai/connections/{id}/test|settings|admin|Test an AI connection (people only)
+GET /api/v1/knowledge/search|knowledge|read|Search the docs and the skills
+GET /api/v1/knowledge/read|knowledge|read|A skill, or a page or section of the docs
+GET /api/v1/skills|knowledge|read|The skills
+POST /api/v1/skills|knowledge|admin|Add a skill (people only)
+PUT /api/v1/skills/{name}|knowledge|admin|Change a skill (people only)
+DELETE /api/v1/skills/{name}|knowledge|admin|Delete one of your skills (people only)
+PUT /api/v1/skills/{name}/enabled|knowledge|admin|Turn a skill on or off (people only)
 GET /api/v1/settings/notifications|settings|read|Notifications
 PUT /api/v1/settings/notifications|settings|admin|Change notifications
 GET /api/v1/outbound|settings|read|Outbound connections
@@ -1833,7 +1898,7 @@ GET /api/v1/openapi.json|settings||This specification`
 
 const TAGS: Record<string, string> = {
   startup: 'Startup and session', services: 'Services and Overview', uptime: 'Uptime', machines: 'Machines', network: 'Network', map: 'Homelab map',
-  containers: 'Containers', runbooks: 'Runbooks', updates: 'Updates', pilot: 'Pilot', approvals: 'Approvals', mcp: 'MCP', agents: 'AI agents', chat: 'Assistant (people only)', settings: 'Settings and audit',
+  containers: 'Containers', runbooks: 'Runbooks', updates: 'Updates', pilot: 'Pilot', approvals: 'Approvals', mcp: 'MCP', agents: 'AI agents', chat: 'Assistant (people only)', knowledge: 'Docs and skills', settings: 'Settings and audit',
 }
 
 function openapi(): OpenApiDoc {
@@ -1858,6 +1923,8 @@ const MCP_TOOLS: McpTool[] = [
   ['get_device', 'A device with its IP and name history', ['read'], true],
   ['mark_device_known', 'Mark a device as known (stops alerting)', ['admin'], false],
   ['list_monitors', 'Monitors and their status', ['read'], true],
+  ['search_knowledge', 'Searches the docs and the skills', ['read'], true],
+  ['read_knowledge', 'Reads a skill or the docs', ['read'], true],
   ['get_monitor', 'A monitor with its latest checks', ['read'], true],
   ['uptime_summary', 'Uptime summary', ['read'], true],
   ['list_incidents', 'Open and recent incidents', ['read'], true],

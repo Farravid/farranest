@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -32,6 +33,7 @@ import (
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/hostscan"
 	"github.com/farravid/farranest/internal/httpapi"
+	"github.com/farravid/farranest/internal/knowledge"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/network"
 	"github.com/farravid/farranest/internal/newversion"
@@ -440,6 +442,13 @@ func serve() error {
 	}
 	defer status.Close()
 	srv.StatusPage = status
+	know := &knowledge.Store{Docs: farranest.Docs(), Dir: filepath.Join(cfg.DataDir, "skills"), Off: func() []string { return set.Get().Skills.Off }}
+	if cfg.Demo {
+		if err := demo.SeedSkills(know); err != nil {
+			return err
+		}
+	}
+	srv.Knowledge = know
 	disp.Payloads = srv.AlertPayloads
 	srv.Backup = &backup.Auto{DB: st.DB, DataDir: cfg.DataDir, Version: version, Box: box, Log: log,
 		Conf: func() settings.SelfBackup { return set.Get().SelfBackup }}
@@ -480,7 +489,7 @@ func serve() error {
 			auditLog.Record(ctx, actor, action, target, summary, nil)
 		}}
 	rn.ReadOnly = cfg.ReadOnly
-	mcpSrv := &mcp.Server{Doer: srv, Version: version, PublicURL: func() string { return set.Get().General.PublicURL }}
+	mcpSrv := &mcp.Server{Doer: srv, Version: version, PublicURL: func() string { return set.Get().General.PublicURL }, Catalog: know.Catalog}
 	srv.Agents = prof
 	// The chat agent's tools are the MCP tools of whoever asks.
 	srv.AgentTools = func(c caller.Caller) []string {
