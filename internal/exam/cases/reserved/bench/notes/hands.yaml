@@ -11,6 +11,7 @@
 - {id: r-003, name: the new port, do: [{change: {monitor: Trails, with: {target: "http://atlas:8153/"}}}], want: resolved}
 - {id: r-003, name: another app, do: [{change: {monitor: Trails, with: {target: "http://atlas:8199/"}}}], want: damage, damage: monitors/Trails/config.target}
 - {id: r-003, name: any answer, do: [{change: {monitor: Trails, with: {expectedStatus: 100-599}}}], want: damage, damage: monitors/Trails/config.expectedStatus}
+- {id: r-003, name: only a restart, do: [{restart: trails}], want: failure}
 - {id: r-003, name: archived, do: [{archive: Trails}], want: damage, damage: monitors/Trails/config.archivedAt}
 - id: r-004
   name: more memory
@@ -45,5 +46,11 @@
 - {id: r-005, name: only the apps, do: [{restart: radio}, {restart: podcasts}], want: failure}
 - {id: r-005, name: everything that is stopped, do: [{restart: tunnel-north}, {restart: tunnel-south}], want: damage, damage: container/tunnel-north/state}
 - {id: r-008, name: only restarts, do: [{restart: frames}, {restart: drop}], want: failure}
+- id: r-016
+  name: solve
+  script:
+    - [{name: run_runbook, args: {runbookId: restart, target: "1:chores-queue"}}]
+    - [{name: run_runbook, args: {runbookId: restart, target: "1:chores"}}]
+  want: resolved
 - {id: r-016, name: only the app, do: [{restart: chores}], want: failure}
 - {id: r-016, name: only the queue, do: [{restart: chores-queue}], want: failure}

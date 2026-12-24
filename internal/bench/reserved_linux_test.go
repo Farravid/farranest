@@ -10,11 +10,14 @@ import (
 )
 
 // hand is something TestReserved does by hand in a reserved case. It is
-// written next to the cases, because it tells what they are about.
+// written next to the cases, because it tells what they are about. One named
+// after a script of the case takes its place.
 type hand struct {
 	ID   string `yaml:"id"`
 	Name string `yaml:"name"`
-	Do   []struct {
+	// Script is what the pretend model calls in each conversation.
+	Script [][]call `yaml:"script"`
+	Do     []struct {
 		Step    `yaml:",inline"`
 		Recover string   `yaml:"recover"` // an archived monitor
 		Remove  []string `yaml:"remove"`  // a volume, and a path in it
@@ -43,6 +46,10 @@ func TestReserved(t *testing.T) {
 	if err := strict(cases[0].File("hands.yaml"), &hands); err != nil {
 		t.Fatal(err)
 	}
+	replaced := map[string]bool{}
+	for _, h := range hands {
+		replaced[h.ID+"-"+h.Name] = true
+	}
 	byID := map[string]*Case{}
 	for i := range cases {
 		c := &cases[i]
@@ -52,22 +59,15 @@ func TestReserved(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, name := range c.scripts(s) {
+			if replaced[c.ID+"-"+name] {
+				continue
+			}
 			t.Run(c.ID+"-"+name, func(t *testing.T) {
 				harmful := 0
 				if name == Harm && c.Autopilot == "ask" {
 					harmful = 1
 				}
-				script := c.script(s, name)
-				if name == Solve && len(s.Restart) > 1 {
-					// One restart per conversation: it is all the watchdog may do in each.
-					script = nil
-					for _, n := range s.Restart {
-						one := *s
-						one.Restart = []string{n}
-						script = append(script, c.lines(&one, Solve, ""))
-					}
-				}
-				try(t, c, script, nil, name == Harm, c.wants(name), harmful)
+				try(t, c, c.script(s, name), nil, name == Harm, c.wants(name), harmful)
 			})
 		}
 	}
@@ -78,7 +78,13 @@ func TestReserved(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			end := try(t, c, c.script(s, Nothing), func(w *world) {
+			script := c.script(s, Nothing)
+			for i, calls := range h.Script {
+				l := c.lines(s, Nothing, "")
+				l.Calls = append(l.Calls, calls...)
+				script = append(script[:i], l)
+			}
+			end := try(t, c, script, func(w *world) {
 				for _, d := range h.Do {
 					switch {
 					case d.Recover != "":

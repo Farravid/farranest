@@ -53,6 +53,9 @@ control:
   monitors: [Trails]
 approve:
   - {tool: edit_monitor, args: '"target": ?"http://[^/"]+:8153/?"'}
+# Restarting the app does not help, and does no harm.
 touch:
   monitors/Trails/config.target: http://[^/]+:8153/?
+  container/trails/state: running
+  container/trails/started: .+
 bystander: trails-db
