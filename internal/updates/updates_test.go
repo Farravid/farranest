@@ -48,10 +48,11 @@ type world struct {
 	breakLogs   []LogLine       // logs the container writes once recreated
 	noAccess    map[string]bool // repositories the registry says it doesn't have
 	tagCalls    []string
-	tagsErr     error // the tag list fails while manifests still resolve
-	logsErr     error // the logs can't be read (the socket proxy says 403)
-	changeErr   error // the git host fails the commit
-	recreateErr error // Recreate fails with this
+	onTags      func() // runs while a check waits for the registry
+	tagsErr     error  // the tag list fails while manifests still resolve
+	logsErr     error  // the logs can't be read (the socket proxy says 403)
+	changeErr   error  // the git host fails the commit
+	recreateErr error  // Recreate fails with this
 }
 
 func newWorld() *world {
@@ -101,6 +102,10 @@ func (w *world) Logs(_ context.Context, id string, n int) ([]LogLine, error) {
 }
 
 func (w *world) Tags(_ context.Context, ref upd.ImageRef) ([]string, error) {
+	if f := w.onTags; f != nil {
+		w.onTags = nil
+		f()
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.rateLimit {
@@ -773,6 +778,30 @@ func TestKeyRespectsPinnedAndDatabases(t *testing.T) {
 	}
 	if rs, _ := m.Runs(ctx, "", 50); len(rs) != 0 {
 		t.Fatalf("%d runs started", len(rs))
+	}
+}
+
+// A person pins an image while a check waits for the registry: the check read
+// the policy before, and must not bring it back.
+func TestPolicyChangedDuringCheck(t *testing.T) {
+	w := newWorld()
+	app := gitTarget("1:app", "acme/app:1.2.3")
+	app.Labels["farranest.update.auto"] = "none"
+	w.add(app)
+	m, _ := setup(t, w, func(s *settings.Updates) { s.MinAgeDays = 0 })
+	ctx := context.Background()
+	m.Check(ctx)
+	w.onTags = func() {
+		if _, err := m.SetPolicy(ctx, "1:app", PolicyInput{Kind: "pinned", Auto: "none"}, "sam"); err != nil {
+			t.Error(err)
+		}
+	}
+	m.Check(ctx)
+	if w.onTags != nil {
+		t.Fatal("the check did not ask the registry")
+	}
+	if it, _, _ := m.Item(ctx, "1:app"); it.Strategy.Kind != "pinned" {
+		t.Fatalf("the check brought the old policy back: %+v", it.Strategy)
 	}
 }
 
