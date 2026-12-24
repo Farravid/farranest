@@ -7,11 +7,11 @@ import { es } from '../src/i18n/es.ts'
 const action = (names: Record<string, string>) => ({ id: 1, description: '', tainted: false, decidedAt: null, result: null, names })
 
 test('a card shows the name of a thing instead of its id', () => {
-  const args = cardArgs({ name: 'mute_incident', args: { incident: 12, action: 'silence', minutes: 60, idempotencyKey: 'x' }, action: action({ incident: 'Cámara (12)' }) })
+  const args = cardArgs({ name: 'mute_incident', args: { incident: 12, action: 'silence', minutes: 60, idempotencyKey: 'x' }, action: action({ incident: 'Cámara (12)' }) }) // spanish:ok a name with an accent
   assert.deepEqual(
     args.map((a) => [a.arg, a.text]),
     [
-      ['incident', 'Cámara (12)'],
+      ['incident', 'Cámara (12)'], // spanish:ok a name with an accent
       ['action', 'silence'],
       ['minutes', '60'],
     ],

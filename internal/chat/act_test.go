@@ -427,8 +427,8 @@ func TestCardInTheLanguageOfThePerson(t *testing.T) {
 		v := d.Messages[1].Tools[0]
 		return v.Title, v.Action
 	}
-	if title, act := read("es"); title != "Borrar un servicio" || *act.Result != "Hecho" || act.Names["serviceId"] != "Monitors" || act.Names["agentId"] != "Agente de actualizaciones" ||
-		act.Names["runbookId"] != "Reiniciar un servicio" || act.Why != "cambia services.web.ports; no cambia ningún ajuste que Farranest reconozca" || !strings.HasSuffix(act.Description, "\n+ Monitors") {
+	if title, act := read("es"); title != "Borrar un servicio" || *act.Result != "Hecho" || act.Names["serviceId"] != "Monitors" || act.Names["agentId"] != "Agente de actualizaciones" || // spanish:ok the card in Spanish
+		act.Names["runbookId"] != "Reiniciar un servicio" || act.Why != "cambia services.web.ports; no cambia ningún ajuste que Farranest reconozca" || !strings.HasSuffix(act.Description, "\n+ Monitors") { // spanish:ok the card in Spanish
 		t.Errorf("%s: %+v", title, act)
 	}
 	if title, act := read("en"); title != "Delete service" || !strings.HasPrefix(act.Why, "it changes") {

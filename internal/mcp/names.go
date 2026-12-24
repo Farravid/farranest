@@ -57,7 +57,7 @@ func (t text) has(n text, longer [][]string) bool {
 }
 
 // in is where t has this name, with its accents or without them. The other way
-// round it is another word: "cómo" does not name Como.
+// round it is another word: the Spanish for "how" does not name Como.
 func (n text) in(t text) (at []int) {
 	for _, i := range places(t.plain, n.plain) {
 		if n.fits(t, i) {
@@ -98,7 +98,7 @@ func (w *world) saidAddress(address string) bool {
 // incidentNumber is "incident 12", up to what follows. What may follow is short on
 // purpose: "the incident 12 minutes ago", "12:30" or "12 de marzo" are not incident 12.
 var incidentNumber = regexp.MustCompile(`(?:^|[^\p{L}\p{N}_-])(incident|incidencia)[ \t]+(?:(?:number|numero)[ \t]+|nº[ \t]*|#)?(\d+)` +
-	`(?:[.,;:!?)]*(?:[ \t]*(?:\n|$)|[.,;:!?)][ \t])|[ \t]+(?:for|until|because|please|is|durante|hasta|porque|por|esta)(?:[^\p{L}\p{N}]|$))`)
+	`(?:[.,;:!?)]*(?:[ \t]*(?:\n|$)|[.,;:!?)][ \t])|[ \t]+(?:for|until|because|please|is|durante|hasta|porque|por|esta)(?:[^\p{L}\p{N}]|$))`) // spanish:ok what a person writes
 
 // incidentSaid: the person named the incident by its number, and nothing else is
 // called that.
@@ -144,7 +144,7 @@ var (
 	fenced = regexp.MustCompile("(?s)```.*?(?:```|$)|(?m:^[ \\t]*)~~~.*?(?:~~~|$)")
 	// Between quotes or as code, with a space inside: a single word is a name, or
 	// not, as without them.
-	quotes = regexp.MustCompile("`[^`]+`|\"[^\"]+\"|“[^”]+”|«[^»]+»|(?:^|[\\s(¿¡])'[^'\\n]+'")
+	quotes = regexp.MustCompile("`[^`]+`|\"[^\"]+\"|“[^”]+”|«[^»]+»|(?:^|[\\s(¿¡])'[^'\\n]+'") // spanish:ok the opening marks before a quote
 	// pasted are the lines that nobody writes in a chat: a quote of a message, a
 	// date and an hour or a level first, fields, JSON, compose's logs, a terminal.
 	pasted = regexp.MustCompile(`(?i)^[ \t]*(?:>|\$ |[{\[]*"[^"]*"[ \t]*:|[\w.@-]+[ \t]+\| ` +
@@ -170,7 +170,7 @@ func ownWords(s string) (own string, quoted []string) {
 		}
 	}
 	own = quotes.ReplaceAllStringFunc(strings.Join(lines, "\n"), func(q string) string {
-		in := strings.TrimSpace(strings.Trim(strings.TrimLeft(q, " \t\n(¿¡"), "`\"“”«»'"))
+		in := strings.TrimSpace(strings.Trim(strings.TrimLeft(q, " \t\n(¿¡"), "`\"“”«»'")) // spanish:ok the same marks
 		if !strings.ContainsFunc(in, unicode.IsSpace) {
 			return q
 		}
@@ -180,7 +180,7 @@ func ownWords(s string) (own string, quoted []string) {
 	return own, quoted
 }
 
-// fold takes the accents off, but not the tilde of ñ, which is another letter.
+// fold takes the accents off, but not the tilde of an n, which makes another letter.
 func fold(s string) string {
 	var b strings.Builder
 	for _, r := range norm.NFD.String(s) {

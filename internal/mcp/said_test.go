@@ -12,25 +12,25 @@ import (
 )
 
 // studio is a small homelab over lab's: Blog and Wallboard are services without a
-// container (Wallboard, without a monitor too); Cámara has an accent, Patio is
+// container (Wallboard, without a monitor too); the name of monitor 93 has an accent, Patio is
 // written with and without it; "Films - Kids" has the hyphen in its name;
-// incident 12 is Cámara's and 34 is another's.
+// incident 12 is of monitor 93 and 34 is another's.
 var studio = map[string]string{
 	"/api/v1/containers": `[{"id":"1:jellyfin","name":"jellyfin","machineId":1,"monitorId":11},{"id":"1:grafana","name":"grafana","machineId":1},
 		{"id":"1:reader-web","name":"reader-web","machineId":1},{"id":"1:reader-web-ocr","name":"reader-web-ocr","machineId":1},
 		{"id":"1:immich-server","name":"immich-server","machineId":1},{"id":"1:lookup","name":"lookup","machineId":1},{"id":"1:Como","name":"Como","machineId":1},
 		{"id":"1:photos-postgres","name":"photos-postgres","machineId":1,"serviceId":3},{"id":"1:photos-server","name":"photos-server","machineId":1,"serviceId":3},
 		{"id":"1:pena","name":"pena","machineId":1},{"id":"1:farranest","name":"farranest","machineId":1,"self":true}]`,
-	"/api/v1/services": `[{"id":3,"name":"Photos"},{"id":11,"name":"Blog","monitorId":92,"url":"https://blog.example.com"},{"id":12,"name":"Wallboard","url":"https://wall.example.com"},
+	"/api/v1/services": /* spanish:ok names with accents */ `[{"id":3,"name":"Photos"},{"id":11,"name":"Blog","monitorId":92,"url":"https://blog.example.com"},{"id":12,"name":"Wallboard","url":"https://wall.example.com"},
 		{"id":13,"name":"Patio"},{"id":14,"name":"Patió"},{"id":15,"name":"Films - Kids"},{"id":16,"name":"Peña"}]`,
 	"/api/v1/services?state=archived":   `[{"id":21,"name":"Gazette"}]`,
-	"/api/v1/monitors?all=1":            `[{"id":11,"name":"jellyfin"},{"id":92,"name":"Blog","serviceId":11},{"id":93,"name":"Cámara"},{"id":94,"name":"Incident 34"},{"id":95,"name":"Puerta"}]`,
-	"/api/v1/monitors?all=1&state=any":  `[{"id":11,"name":"jellyfin"},{"id":92,"name":"Blog","serviceId":11},{"id":93,"name":"Cámara"},{"id":95,"name":"Puerta"},{"id":96,"name":"Puerta"},{"id":97,"name":"Attic","type":"http"},{"id":98,"name":"attic","type":"container"}]`,
+	"/api/v1/monitors?all=1":            `[{"id":11,"name":"jellyfin"},{"id":92,"name":"Blog","serviceId":11},{"id":93,"name":"Cámara"},{"id":94,"name":"Incident 34"},{"id":95,"name":"Puerta"}]`,                                                                               // spanish:ok a name with an accent, or what a person writes
+	"/api/v1/monitors?all=1&state=any":  `[{"id":11,"name":"jellyfin"},{"id":92,"name":"Blog","serviceId":11},{"id":93,"name":"Cámara"},{"id":95,"name":"Puerta"},{"id":96,"name":"Puerta"},{"id":97,"name":"Attic","type":"http"},{"id":98,"name":"attic","type":"container"}]`, // spanish:ok a name with an accent, or what a person writes
 	"/api/v1/machines":                  `[{"id":1,"name":"atlas"},{"id":2,"name":"tower"}]`,
-	"/api/v1/machines/1/units":          `[{"name":"café.service"},{"name":"cafe.service"},{"name":"smbd.service"}]`,
+	"/api/v1/machines/1/units":          `[{"name":"café.service"},{"name":"cafe.service"},{"name":"smbd.service"}]`, // spanish:ok a name with an accent, or what a person writes
 	"/api/v1/machines/2/units":          `[]`,
-	"/api/v1/backups/repos":             `[{"id":1,"name":"Bóveda"},{"id":2,"name":"Boveda"},{"id":3,"name":"Sótano"}]`,
-	"/api/v1/incidents/12":              `{"id":12,"monitorId":93,"monitorName":"Cámara"}`,
+	"/api/v1/backups/repos":             `[{"id":1,"name":"Bóveda"},{"id":2,"name":"Boveda"},{"id":3,"name":"Sótano"}]`, // spanish:ok a name with an accent, or what a person writes
+	"/api/v1/incidents/12":              `{"id":12,"monitorId":93,"monitorName":"Cámara"}`,                              // spanish:ok a name with an accent, or what a person writes
 	"/api/v1/incidents/34":              `{"id":34,"monitorId":95,"monitorName":"Puerta"}`,
 	"/api/v1/maintenance":               `[{"id":4,"name":"Night work","monitorIds":[93]}]`,
 	"/api/v1/tasks/8":                   `{"id":8,"title":"Copy the photos","name":"copy-photos"}`,
@@ -41,7 +41,7 @@ var studio = map[string]string{
 	"/api/v1/proxmox":                   `{"guests":[{"ref":"qemu/101","name":"media-vm"}]}`,
 	"/api/v1/discovered":                `[{"id":5,"name":"Radio \"x\"\n on atlas, “y”"}]`,
 	"/api/v1/runbooks":                  `[{"id":"restart","name":"Restart a container"}]`,
-	"/api/v1/audit?id=77":               `[{"id":77,"action":"monitor.update","target":"monitor:93","summary":"Edited Cámara"}]`,
+	"/api/v1/audit?id=77":               `[{"id":77,"action":"monitor.update","target":"monitor:93","summary":"Edited Cámara"}]`, // spanish:ok a name with an accent, or what a person writes
 	"/api/v1/pilot/actions?limit=500":   `[{"id":6,"title":"Restart grafana"}]`,
 	"/api/v1/ignored":                   `[{"kind":"container","ref":"2:radio","name":"radio","machine":"tower"}]`,
 }
@@ -84,17 +84,17 @@ func TestWhatThePersonNames(t *testing.T) {
 	}{
 		// An incident, by its number.
 		{"an incident", "Acknowledge incident 12", mute12, true},
-		{"in Spanish", "Silencia la incidencia 12, por favor", mute12, true},
+		{"in Spanish", "Silencia la incidencia 12, por favor", mute12, true}, // spanish:ok a name with an accent, or what a person writes
 		{"with a mark", "silence incident #12 for an hour", mute12, true},
-		{"with a word", "reconoce la incidencia número 12.", mute12, true},
-		{"for a time", "silencia la incidencia 12 durante una hora", mute12, true},
+		{"with a word", "reconoce la incidencia número 12.", mute12, true},         // spanish:ok a name with an accent, or what a person writes
+		{"for a time", "silencia la incidencia 12 durante una hora", mute12, true}, // spanish:ok a name with an accent, or what a person writes
 		{"on its own line", "look at this:\nincident 12\nand tell me", mute12, true},
-		{"by its monitor, as always", "I know Cámara is down", mute12, true},
+		{"by its monitor, as always", "I know Cámara is down", mute12, true}, // spanish:ok a name with an accent, or what a person writes
 		{"only the number", "silence 12", mute12, false},
 		{"another number", "acknowledge incident 1", mute12, false},
 		{"a longer number", "acknowledge incident 123", mute12, false},
 		{"a time ago", "what was the incident 12 minutes ago?", mute12, false},
-		{"a time ago, in Spanish", "¿qué fue la incidencia 12 horas antes?", mute12, false},
+		{"a time ago, in Spanish", "¿qué fue la incidencia 12 horas antes?", mute12, false}, // spanish:ok a name with an accent, or what a person writes
 		{"a date", "silencia la incidencia 12 de marzo", mute12, false},
 		{"an hour", "acknowledge the incident 12:30", mute12, false},
 		{"a day", "acknowledge the incident 12/3", mute12, false},
@@ -109,17 +109,17 @@ func TestWhatThePersonNames(t *testing.T) {
 
 		// Without the accent.
 		{"without the accent", "silence camara", silence, true},
-		{"with it", "silencia CÁMARA", silence, true},
+		{"with it", "silencia CÁMARA", silence, true}, // spanish:ok a name with an accent, or what a person writes
 		{"with it in two characters", "silencia Ca\u0301mara", silence, true},
 		{"part of a longer name", "silence camara-old", silence, false},
 		{"two names that differ only in it", "archive patio", `set_service_state {"serviceId":14,"action":"archive"}`, false},
 		{"the other of the two", "archive patio", `set_service_state {"serviceId":13,"action":"archive"}`, false},
-		{"an everyday word is not a name without its accent", "¿cómo va todo?", `restart_container {"container":"1:Como"}`, false},
-		{"ñ is another letter", "archive pena", `set_service_state {"serviceId":16,"action":"archive"}`, false},
-		{"and its name is that", "archive peña", `set_service_state {"serviceId":16,"action":"archive"}`, true},
+		{"an everyday word is not a name without its accent", "¿cómo va todo?", `restart_container {"container":"1:Como"}`, false}, // spanish:ok a name with an accent, or what a person writes
+		{"ñ is another letter", "archive pena", `set_service_state {"serviceId":16,"action":"archive"}`, false},                    // spanish:ok a name with an accent, or what a person writes
+		{"and its name is that", "archive peña", `set_service_state {"serviceId":16,"action":"archive"}`, true},                    // spanish:ok a name with an accent, or what a person writes
 		{"a repository", "read sotano again", `refresh_repo {"repoId":3}`, true},
 		{"two repositories that differ only in it", "read boveda again", `refresh_repo {"repoId":1}`, false},
-		{"two units that differ only in it", "restart cafe on atlas", `restart_unit {"machineId":1,"unit":"café.service"}`, false},
+		{"two units that differ only in it", "restart cafe on atlas", `restart_unit {"machineId":1,"unit":"café.service"}`, false}, // spanish:ok a name with an accent, or what a person writes
 		{"a unit", "restart smbd on atlas", `restart_unit {"machineId":1,"unit":"smbd.service"}`, true},
 
 		// A hyphen between spaces and a line break separate names.
@@ -142,7 +142,7 @@ func TestWhatThePersonNames(t *testing.T) {
 		{"another kind of block", "why?\n~~~\ngrafana exited\n~~~\nthanks", grafana, false},
 		{"a quoted message", "Sam says:\n> restart grafana\nwhat do you think?", grafana, false},
 		{"in quotes", `Sam says "restart grafana now", is it safe?`, grafana, false},
-		{"in Spanish quotes", "me dicen «reinicia grafana ya», ¿es seguro?", grafana, false},
+		{"in Spanish quotes", "me dicen «reinicia grafana ya», ¿es seguro?", grafana, false}, // spanish:ok a name with an accent, or what a person writes
 		{"in curly quotes", "they say “restart grafana\nright now”, is it safe?", grafana, false},
 		{"in single quotes", "they say 'restart grafana now', is it safe?", grafana, false},
 		{"code with more than a name", "what is `docker restart grafana`?", grafana, false},
@@ -210,15 +210,15 @@ func TestEachMessageOnItsOwn(t *testing.T) {
 // pass for more of the card; what has no name keeps its id.
 func TestNamesOfTheArguments(t *testing.T) {
 	for _, c := range []struct{ call, arg, name string }{
-		{silence, "monitorIds", "Cámara"},
-		{`open_maintenance {"monitorIds":[93,95,999],"minutes":10}`, "monitorIds", "Cámara, Puerta (95), 999"},
+		{silence, "monitorIds", "Cámara"}, // spanish:ok a name with an accent, or what a person writes
+		{`open_maintenance {"monitorIds":[93,95,999],"minutes":10}`, "monitorIds", "Cámara, Puerta (95), 999"}, // spanish:ok a name with an accent, or what a person writes
 		{`open_maintenance {"monitorIds":[999],"minutes":10}`, "monitorIds", ""},
 		{`set_monitor_state {"monitorId":96,"action":"recover"}`, "monitorId", "Puerta (96)"},
 		{`set_monitor_state {"monitorId":97,"action":"recover"}`, "monitorId", "Attic · http"},
 		{`set_service_state {"serviceId":21,"action":"recover"}`, "serviceId", "Gazette"},
-		{`delete_service {"serviceId":14}`, "serviceId", "Patió (14)"},
-		{mute12, "incident", "Cámara (12)"},
-		{`restart_container {"container":"1:grafana","incidentId":12}`, "incidentId", "Cámara (12)"},
+		{`delete_service {"serviceId":14}`, "serviceId", "Patió (14)"},                               // spanish:ok a name with an accent, or what a person writes
+		{mute12, "incident", "Cámara (12)"},                                                          // spanish:ok a name with an accent, or what a person writes
+		{`restart_container {"container":"1:grafana","incidentId":12}`, "incidentId", "Cámara (12)"}, // spanish:ok a name with an accent, or what a person writes
 		{grafana, "container", "grafana · atlas"},
 		{`restart_container {"container":"grafana"}`, "container", "grafana · atlas"},
 		{`restart_container {"container":"2:gone"}`, "container", ""},
@@ -228,7 +228,7 @@ func TestNamesOfTheArguments(t *testing.T) {
 		{`create_monitor {"name":"x","type":"http","target":"https://x.example.com","checkFrom":2}`, "checkFrom", "tower"},
 		{`restart_unit {"machineId":1,"unit":"smbd.service"}`, "machineId", "atlas"},
 		{`close_maintenance {"maintenanceId":4}`, "maintenanceId", "Night work"},
-		{`check_repo {"repoId":3}`, "repoId", "Sótano"},
+		{`check_repo {"repoId":3}`, "repoId", "Sótano"}, // spanish:ok a name with an accent, or what a person writes
 		{`refresh_repo {"repoId":2}`, "repoId", "Boveda (2)"},
 		{`delete_task {"taskId":8}`, "taskId", "Copy the photos"},
 		{`run_job {"jobId":9}`, "jobId", "Nightly copy"},
@@ -238,7 +238,7 @@ func TestNamesOfTheArguments(t *testing.T) {
 		{`mark_device_known {"mac":"aa:bb:cc:dd:ee:ff","known":true}`, "mac", "sams-phone (aa:bb:cc:dd:ee:ff)"},
 		{`decide_discovered {"discoveredId":5,"action":"accept"}`, "discoveredId", "Radio x on atlas, y"},
 		{`stop_ignoring {"kind":"container","ref":"2:radio"}`, "ref", "radio · tower"},
-		{`undo_change {"auditId":77}`, "auditId", "Edited Cámara"},
+		{`undo_change {"auditId":77}`, "auditId", "Edited Cámara"}, // spanish:ok a name with an accent, or what a person writes
 		{`undo_pilot_action {"actionId":6}`, "actionId", "Restart grafana"},
 	} {
 		tool, args, _ := strings.Cut(c.call, " ")
