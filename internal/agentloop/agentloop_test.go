@@ -61,7 +61,7 @@ func (m *memory) Do(_ context.Context, cs []llm.ToolCall) (out []llm.Msg, wait b
 	return out, m.wait
 }
 
-var ask = llm.Request{System: "S", Messages: []llm.Msg{{Role: "user", Text: "what fails?"}}, Tools: []llm.ToolDef{{Name: "look"}}}
+var ask = llm.Request{System: "S", Messages: []llm.Msg{{Role: "user", Text: "what fails?"}}, Tools: []llm.ToolDef{{Name: "look"}, {Name: "restart"}}}
 
 func run(t *testing.T, l Loop, steps ...func(llm.Request) (llm.Msg, error)) (*script, string, error) {
 	t.Helper()
@@ -148,10 +148,13 @@ func TestFacts(t *testing.T) {
 		`{"state":"up","cpu":12.5,"ok":true,"none":null}`:                                           "up|cpu=12.5|ok=true|none=null",
 		`{"at":"2026-12-24T10:00:00.5+01:00","tookMs":40,"startedAt":1798106400000,"up":"3 hours"}`: "",
 		`{"text":"10:00:01 one\ntwo took 1m2.5s\nsaid \"no\""}`:                                     `one|two took|said \"no\"`,
-		`["a","a <b>",3]`:               `a|a <b>|=3`,
-		`{"text":"cut in the mid`:       "cut in the mid",
-		"plain\n  text 2 of 3 \n":       "plain|text 2 of 3",
-		`{"tag":"2026-12-24","n":"5m"}`: "2026-12-24",
+		`["a","a <b>",3]`:                                         `a|a <b>|=3`,
+		`{"text":"cut in the mid`:                                 "cut in the mid",
+		"plain\n  text 2 of 3 \n":                                 "plain|text 2 of 3",
+		`{"tag":"2026-12-24","n":"5m"}`:                           "2026-12-24|5m",
+		`{"memLimit":"512m","retention":"7d","bytes":1700000000}`: "512m|7d|bytes=1700000000",
+		`{"lastSeen":"3 days","age":3}`:                           "",
+		"[ERROR] disk full\n[INFO] retry":                         "[ERROR] disk full|[INFO] retry",
 	} {
 		if got := strings.Join(facts(llm.Wrap("look", in)), "|"); got != want {
 			t.Errorf("%s: %s", in, got)
@@ -263,14 +266,17 @@ func TestCallWrittenAsText(t *testing.T) {
 	if err != nil || out != "restarted" || len(s.reqs) != 3 || s.reqs[1].Tools == nil {
 		t.Fatalf("%q %v after %d steps", out, err, len(s.reqs))
 	}
-	if ms := s.reqs[1].Messages; ms[len(ms)-1].Role != "user" || !strings.Contains(ms[len(ms)-1].Text, "has not been run") {
+	if ms := s.reqs[1].Messages; ms[len(ms)-1].Role != "user" || !strings.Contains(ms[len(ms)-1].Text, "has been run") {
 		t.Errorf("%+v", ms)
 	}
 	// An action that is written again, or that it stops talking about, was not done.
-	for name, end := range map[string]string{"again": hermes, "forgotten": "I have restarted it"} {
-		s, _, err = run(t, acts, says(hermes), calls("look", `{}`), says(end))
+	for name, c := range map[string]struct {
+		end   string
+		steps int
+	}{"again": {hermes, 5}, "forgotten": {"I have restarted it", 3}} {
+		s, _, err = run(t, acts, says(hermes), calls("look", `{}`), says(c.end))
 		var f *Failure
-		if !errors.As(err, &f) || f.Why != Answer || !errors.Is(err, ErrNotRun) || len(s.reqs) != 3 {
+		if !errors.As(err, &f) || f.Why != Answer || !errors.Is(err, ErrNotRun) || len(s.reqs) != c.steps {
 			t.Errorf("%s: %v after %d steps", name, err, len(s.reqs))
 		}
 	}
@@ -303,7 +309,7 @@ func TestCallWithNoToolsLeft(t *testing.T) {
 func TestAnswerAboutACall(t *testing.T) {
 	for _, text := range []string{
 		"Your llama.cpp log prints <tool_call> because the server runs without --jinja. Add it.",
-		"The template writes this:\n```\n<tool_call>\n{\"name\":\"restart\"}\n</tool_call>\n```\nso it needs --jinja.",
+		"The template writes this:\n```\n<tool_call>\n{\"name\":\"get_weather\"}\n</tool_call>\n```\nso it needs --jinja.",
 	} {
 		if s, out, err := run(t, Loop{Acts: func(string) bool { return true }}, says(text)); err != nil || out != text || len(s.reqs) != 1 {
 			t.Errorf("%q %v after %d steps", out, err, len(s.reqs))
@@ -395,21 +401,21 @@ func TestInvalidAnswerIsCorrected(t *testing.T) {
 		}
 		return nil
 	}
-	s, out, err := run(t, Loop{Valid: valid, Schema: schema}, calls("look", `{}`), says("it is the disk"), says("{}"))
-	if err != nil || out != "{}" || len(s.reqs) != 3 {
+	s, out, err := run(t, Loop{Valid: valid, Schema: schema}, calls("look", `{}`), says("it is the disk"), says("the disk"), says("{}"))
+	if err != nil || out != "{}" || len(s.reqs) != 4 {
 		t.Fatalf("%q %v after %d steps", out, err, len(s.reqs))
 	}
-	if s.reqs[0].Schema != nil || s.reqs[1].Schema != nil || last(s).Schema == nil || last(s).Tools != nil {
-		t.Fatal("the schema goes with the second answer only, and without tools")
+	if s.reqs[2].Schema != nil || s.reqs[2].Tools == nil || last(s).Schema == nil || last(s).Tools != nil {
+		t.Fatal("first with its tools, and then with the schema alone")
 	}
 	ms := last(s).Messages
-	if n := len(ms); ms[n-2].Text != "it is the disk" || ms[n-1].Role != "user" || !strings.Contains(ms[n-1].Text, "the summary is missing") {
+	if n := len(ms); ms[n-2].Text != "the disk" || ms[n-1].Role != "user" || !strings.Contains(ms[n-1].Text, "the summary is missing") {
 		t.Fatalf("%+v", ms)
 	}
-	// Once only, and it is the AI's failure.
+	// Twice only, and it is the AI's failure.
 	s, out, err = run(t, Loop{Valid: valid}, says("no"))
 	var f *Failure
-	if !errors.As(err, &f) || f.Why != Answer || err.Error() != "the summary is missing" || out != "no" || len(s.reqs) != 2 {
+	if !errors.As(err, &f) || f.Why != Answer || err.Error() != "the summary is missing" || out != "no" || len(s.reqs) != 3 {
 		t.Fatalf("%q %v after %d steps", out, err, len(s.reqs))
 	}
 	if s, _, err = run(t, Loop{Valid: valid, Once: true}, says("no")); err == nil || len(s.reqs) != 1 {

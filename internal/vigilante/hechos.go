@@ -222,7 +222,7 @@ func (v *Vigilante) reusable(ctx context.Context, incs []*incident) string {
 	var at int64
 	var summary, body string
 	if v.DB.QueryRowContext(ctx, `SELECT d.at, d.summary, d.body FROM incident_diagnoses d JOIN incidents i ON i.id=d.incident_id
-		WHERE i.monitor_id=? AND i.id<>? AND d.kind=? AND d.state='done' AND d.action='' AND d.model<>? AND d.at>?
+		WHERE i.monitor_id=? AND i.id<>? AND d.kind=? AND d.state='done' AND d.action='' AND d.error='' AND d.model<>? AND d.at>?
 		ORDER BY d.at DESC LIMIT 1`, incs[0].MonitorID, incs[0].ID, kindFirst, perfiles.Reused, v.now().Add(-reuseFor).UnixMilli()).Scan(&at, &summary, &body) != nil {
 		return ""
 	}

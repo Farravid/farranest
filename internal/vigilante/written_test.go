@@ -51,19 +51,33 @@ func (m model) Stream(_ context.Context, r llm.Request, _ func(string)) (llm.Msg
 // writes is not lost behind a good diagnosis. Either it calls it in the end, or
 // the pilot's own rule decides.
 func TestRestartWrittenAsText(t *testing.T) {
-	const written = "<tool_call>\n{\"name\":\"run_runbook\",\"arguments\":{\"runbookId\":\"restart\",\"target\":\"1:gluetun\"}}\n</tool_call>"
+	const args = `{"runbookId":"restart","target":"1:gluetun"}`
+	formats := map[string]string{
+		"hermes":            "<tool_call>\n{\"name\":\"run_runbook\",\"arguments\":" + args + "}\n</tool_call>",
+		"bare JSON (llama)": `{"name": "run_runbook", "parameters": ` + args + `}`,
+		"JSON in a block":   "```json\n{\"name\": \"run_runbook\", \"arguments\": " + args + "}\n```",
+		"tag in a block":    "```\n<tool_call>\n{\"name\":\"run_runbook\",\"arguments\":" + args + "}\n</tool_call>\n```",
+		"mistral":           `[TOOL_CALLS][{"name": "run_runbook", "arguments": ` + args + `}]`,
+		"prose, same line":  `gluetun is down, I restart it. <tool_call>{"name":"run_runbook","arguments":` + args + `}</tool_call>`,
+		"GLM":               "<tool_call>run_runbook\n<arg_key>runbookId</arg_key>\n<arg_value>restart</arg_value>\n<arg_key>target</arg_key>\n<arg_value>1:gluetun</arg_value>\n</tool_call>",
+	}
+	written := formats["hermes"]
 	const diagnosis = `{"summary":"gluetun gives no network","cause":"gluetun","confidence":"high","evidence":["a"],"recommendation":"restart gluetun"}`
-	call := llm.Msg{Role: "assistant", Calls: []llm.ToolCall{{ID: "c", Name: "run_runbook", Args: json.RawMessage(`{"runbookId":"restart","target":"1:gluetun"}`)}}}
+	call := llm.Msg{Role: "assistant", Calls: []llm.ToolCall{{ID: "c", Name: "run_runbook", Args: json.RawMessage(args)}}}
 	say := func(text string) llm.Msg { return llm.Msg{Role: "assistant", Text: text} }
-	for name, c := range map[string]struct {
+	type story struct {
 		answers []llm.Msg
 		state   string
 		want    string
-	}{
-		"called when told": {[]llm.Msg{say(written), call, say(diagnosis)}, "done", "1:gluetun"},
-		"forgotten":        {[]llm.Msg{say(written), say(diagnosis)}, "failed", "1:sonarr"},
-		"written again":    {[]llm.Msg{say(written), say(written)}, "failed", "1:sonarr"},
-	} {
+	}
+	stories := map[string]story{
+		"forgotten":     {[]llm.Msg{say(written), say(diagnosis)}, "done", "1:sonarr"},
+		"written again": {[]llm.Msg{say(written)}, "failed", "1:sonarr"},
+	}
+	for name, text := range formats {
+		stories[name] = story{[]llm.Msg{say(text), call, say(diagnosis)}, "done", "1:gluetun"}
+	}
+	for name, c := range stories {
 		t.Run(name, func(t *testing.T) {
 			v, _, now := setup(t)
 			ctx := context.Background()

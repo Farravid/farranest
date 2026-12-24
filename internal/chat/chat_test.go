@@ -563,6 +563,15 @@ func TestChangeWrittenAsText(t *testing.T) {
 		if !c.done && (*end.Error != agentloop.ErrNotRun.Error() || len(rec.find("error")) != 1) {
 			t.Errorf("%s: the person reads %q", name, *end.Error)
 		}
+		if strings.Contains(end.Text, "restart_container") {
+			t.Errorf("%s: the call is shown: %q", name, end.Text)
+		}
+		// The next message does not take it as done.
+		e.send(t, sam, conv, "is it back?")
+		sent := e.prov.reqs[len(e.prov.reqs)-1].Messages
+		if last := sent[len(sent)-2]; last.Role != "assistant" || strings.Contains(last.Text, agentloop.ErrNotRun.Error()) == c.done {
+			t.Errorf("%s: the model reads %+v", name, last)
+		}
 	}
 }
 
@@ -588,6 +597,65 @@ func TestPaidTurnHasALimit(t *testing.T) {
 		if want := map[bool]int{true: 11, false: 41}[paid]; len(e.prov.reqs) != want {
 			t.Errorf("paid %v: %d requests, want %d", paid, len(e.prov.reqs), want)
 		}
+	}
+}
+
+// A paid provider that never says its tokens.
+func TestPaidWithoutUsage(t *testing.T) {
+	e := newEnv(t)
+	e.svc.Provider = func() (llm.Provider, Info) {
+		return e.prov, Info{Enabled: true, Provider: "openai", Model: "m", Paid: true}
+	}
+	conv := e.conv(t, sam)
+	n := 0
+	var step func(llm.Request) llm.Msg
+	step = func(r llm.Request) llm.Msg {
+		n++
+		if r.Tools == nil || n == 200 {
+			return llm.Msg{Role: "assistant", Text: "end"}
+		}
+		e.prov.steps = append(e.prov.steps, step)
+		return calls(tc(fmt.Sprint("c", n), "get_incident", fmt.Sprintf(`{"incidentId":%d}`, n)))(r)
+	}
+	e.prov.steps = []func(llm.Request) llm.Msg{step}
+	e.svc.Tools = &mcp.Server{Doer: bigDoer{e.doer}}
+	e.send(t, sam, conv, "look")
+	if n == 200 {
+		t.Error("nothing stopped it")
+	}
+}
+
+// A card in between does not start the limit again.
+func TestPaidLimitAfterACard(t *testing.T) {
+	e := newEnv(t)
+	e.svc.Provider = func() (llm.Provider, Info) {
+		return e.prov, Info{Enabled: true, Provider: "openai", Model: "m", Paid: true}
+	}
+	conv := e.conv(t, sam)
+	i := 0
+	look := func(r llm.Request) llm.Msg {
+		i++
+		m := calls(tc(fmt.Sprint("c", i), "get_incident", fmt.Sprintf(`{"incidentId":%d}`, i)))(r)
+		m.InTokens = 60000
+		return m
+	}
+	for range 7 {
+		e.prov.steps = append(e.prov.steps, look)
+	}
+	e.prov.steps = append(e.prov.steps, calls(tc("s", "stop_container", `{"container":"1:jellyfin"}`)))
+	id := actionID(t, e.send(t, sam, conv, "look and stop"))
+	for range 12 {
+		e.prov.steps = append(e.prov.steps, func(r llm.Request) llm.Msg {
+			if r.Tools == nil {
+				e.prov.steps = nil
+				return llm.Msg{Role: "assistant", Text: "end"}
+			}
+			return look(r)
+		})
+	}
+	e.decide(t, sam, id, true)
+	if i != 9 {
+		t.Errorf("%d reads of 60,000 tokens for one message, want 9", i)
 	}
 }
 

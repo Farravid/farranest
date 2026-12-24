@@ -79,7 +79,7 @@ func (o *openAI) send(ctx context.Context, r Request, onText func(string)) (Msg,
 		temp = *r.Temperature
 	}
 	body := map[string]any{"model": o.cfg.Model, "stream": true, "max_tokens": maxTokens(r), "temperature": temp, "messages": o.messages(r)}
-	if o.cfg.Usage {
+	if o.cfg.Usage && !r.noUsage {
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}
 	switch r.Reasoning {

@@ -1753,8 +1753,10 @@ kept 90 days.
 **Budget**: each version may set monthly tokens on paid models (Anthropic, or
 a server `outbound.IsLocal` does not consider home). Over budget, an agent
 falls back to the default connection if it is local, else the call is not
-made. Claude Code is not billed per token and is not budgeted; the chat is not
-budgeted.
+made. Calls of the same agent at the same time count what the others have spent
+so far (`Runner.underWay`); each still finishes with one answer, so together they
+may go over by one answer each. Claude Code is not billed per token and is not
+budgeted; the chat has a limit per message instead (`maxPaidTokens`).
 
 **Settings** (`agent_settings`, `perfiles.Settings`) are kept apart from the
 versions and read on every call or round, so a change needs no restart: how
@@ -1788,33 +1790,39 @@ the autopilot (`Do`). What may run without asking is decided there, never in the
 
 - **It goes on while it learns.** There is no fixed number of steps. The next request
   has no tools, and the model answers with what it has, when the turn makes the same call
-  with the same arguments three times and reads the same, three steps in a row bring no
-  value it had not read, or six in a row do nothing but fail. Values are compared one by
+  with the same arguments three times and reads the same, or ten times whatever it reads,
+  three steps in a row bring no value it had not read, or six in a row do nothing but fail.
+  Asking about something that is still running is waiting, and does not count. Values are compared one by
   one (each line of a text, each number with its key), without times or durations: asking
   how an update goes is not repeating itself while the update moves.
 - **It answers before its time or its tokens end.** The tools also go when what is left
   before the deadline would not do for another step like the slowest and the answer, or is
-  under two fifths of the whole; and when the call reaches the agent's monthly budget,
+  under two fifths of the whole (the first step does not count as the slowest: the server
+  may have been loading the model); and when the call reaches the agent's monthly budget,
   looked at before each step with what this call has spent. A turn of the chat has 15
-  minutes and, on a connection that costs money, 500,000 tokens (`maxPaidTokens`).
-- **A call written as text is not done.** Some models write a call in their answer. It
-  goes back once, with the tools to make it. If what was written would change something and
-  the model does not call it then, or it writes a call again, the turn fails
-  (`ErrNotRun`): the chat says that it was not done, and an incident goes back to the
-  autopilot's own rule. An answer that quotes a call, in a line, a JSON string or a code
-  block, is an answer.
+  minutes and, on a connection that costs money, 500,000 tokens (`maxPaidTokens`), which a
+  card in between does not start again unless Farranest restarts. Where there is a limit and
+  the server reports no tokens, they are estimated from the characters.
+- **It corrects in two steps.** An answer that is no good (empty, refused by the caller's
+  check, or a call written as text) goes back to the model with the reason and its tools: it
+  is told that nothing it wrote has been run. A second one in a row goes back without tools
+  and with the answer's JSON schema (`Mode.Schema`): imposed from the start, it would keep the
+  model from reasoning and from calling tools. A third ends the turn. A server that refuses
+  schemas is asked without it, and Claude Code never gets it. What Farranest tells the model
+  goes at the end of what it last read, after the data markers, when there is no answer in
+  between: many templates refuse two messages of a person in a row.
+- **A call written as text is not done.** An agent's answer that is not valid and names one
+  of its tools counts as such a call, however it is written; in the chat, where any text is an
+  answer, only the ways models write calls do. If it would have changed something and the
+  model answers without making it, the answer comes with `ErrNotRun`. The chat keeps the answer
+  and says that it was not done, also to the model in the next message, and never shows the
+  call itself. A valid diagnosis is kept and shown, but the autopilot's own rule decides about
+  the incident (`Reply.NotRun`, `Vigilante.Defer`), and it is not reused for another one.
 - **It fits in the model.** Over 120,000 characters, the oldest results are shortened
   to their first 600, down to half of that size. If the server says that the conversation does not fit
   (`llm.ErrTooLong`), it is shortened and sent once more. Skills and docs it has read go last, and
   earlier turns' ones stay whole until then. The message the turn starts
   with, what the person said and the results of actions (`llm.Msg.Kept`) stay whole.
-- **It corrects once.** An answer that is empty or that the caller's check refuses
-  goes back to the model with the reason. Only that second request carries the
-  answer's JSON schema (`Mode.Schema`), without tools: imposed from the start, it would keep
-  the model from reasoning and from calling tools. A server that refuses schemas
-  is asked without it, and Claude Code never gets it. What Farranest tells the model
-  goes at the end of what it last read, after the data markers, when there is no answer in
-  between: many templates refuse two messages of a person in a row.
 - **It tells the AI's failures apart.** `agentloop.Failure` says that the AI's server
   failed (`Server`), ran out of time (`Time`) or gave no valid answer (`Answer`): the
   same question may be answered later. A cancelled call or a conversation that does not

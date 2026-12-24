@@ -404,6 +404,9 @@ type Reply struct {
 	Action   string
 	ActionID int64 // the pilot's action (0: refused or not submitted)
 	Decision pilotgate.Mode
+	// NotRun: the model wrote an action in its answer and never asked for it, so
+	// nobody has it in hand.
+	NotRun bool
 }
 
 // Runner makes every call of every agent (internal/agentes) and keeps

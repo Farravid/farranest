@@ -93,6 +93,8 @@ type Request struct {
 	// Reasoning* levels, "" for the server's own. A server that refuses it is
 	// asked again without it; the Claude Code CLI never gets it.
 	Reasoning string
+
+	noUsage bool // the server refuses to be asked for its tokens
 }
 
 // Levels of Request.Reasoning. An OpenAI-compatible server gets them as
@@ -252,7 +254,7 @@ func (t *thinker) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 }
 
 // options remembers what this client's server refuses of a request.
-type options struct{ noSchema, noTemperature, noReasoning atomic.Bool }
+type options struct{ noSchema, noTemperature, noReasoning, noUsage atomic.Bool }
 
 // ask sends r, and again without the option the server's refusal names. A
 // refusal that names none may still be about the schema or the reasoning (servers
@@ -268,6 +270,7 @@ func (o *options) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 	if o.noReasoning.Load() {
 		r.Reasoning = ""
 	}
+	r.noUsage = o.noUsage.Load()
 	first := error(nil)
 	var dropped []*atomic.Bool
 	for {
@@ -288,6 +291,8 @@ func (o *options) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 		errors.As(err, &he)
 		body := strings.ToLower(he.body)
 		switch {
+		case !r.noUsage && strings.Contains(body, "stream_options"):
+			r.noUsage, dropped = true, append(dropped, &o.noUsage)
 		case r.Temperature != nil && strings.Contains(body, "temperature"):
 			r.Temperature, dropped = nil, append(dropped, &o.noTemperature)
 		case r.Reasoning != "" && (r.Schema == nil || strings.Contains(body, "effort") || strings.Contains(body, "reason") || strings.Contains(body, "thinking")):

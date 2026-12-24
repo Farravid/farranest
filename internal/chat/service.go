@@ -72,6 +72,8 @@ type Service struct {
 
 	mu   sync.Mutex
 	busy map[int64]bool
+	// spent is what the answer to a message had used when a card stopped it.
+	spent map[int64]int
 }
 
 func (s *Service) now() time.Time {
@@ -373,7 +375,7 @@ func (s *Service) hold(conv int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.busy == nil {
-		s.busy = map[int64]bool{}
+		s.busy, s.spent = map[int64]bool{}, map[int64]int{}
 	}
 	if s.busy[conv] {
 		return false
@@ -427,6 +429,9 @@ func (t *Turn) Send(ctx context.Context, text, page string, emit Emit) {
 	s := t.s
 	s.expire(ctx, t.conv)
 	s.rejectPending(ctx, t.conv, emit)
+	s.mu.Lock()
+	delete(s.spent, t.conv)
+	s.mu.Unlock()
 	var title string
 	s.DB.QueryRowContext(ctx, `SELECT title FROM chat_conversations WHERE id=?`, t.conv).Scan(&title)
 	if title == "" {
@@ -564,10 +569,12 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		s.Agents.Record(ctx, act)
 	}()
 	byName, tools := t.defs()
-	h := &host{t: t, emit: emit, byName: byName}
+	s.mu.Lock()
+	h := &host{t: t, emit: emit, byName: byName, tokens: s.spent[t.conv]}
+	delete(s.spent, t.conv)
+	s.mu.Unlock()
 	l := agentloop.Loop{Provider: t.prov, Host: h, Acts: func(tool string) bool {
-		d, ok := byName[tool]
-		return !ok || d.Effect
+		return byName[tool].Effect
 	}}
 	if t.info.Paid {
 		l.Spent = func() bool { return h.tokens >= maxPaidTokens }
@@ -579,6 +586,9 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 	switch {
 	case waits:
 		act.Verdict = "Proposes an action"
+		s.mu.Lock()
+		s.spent[t.conv] = h.tokens
+		s.mu.Unlock()
 	case h.acted:
 		act.Verdict = "Did an action"
 	}
@@ -608,7 +618,7 @@ type host struct {
 	byName   map[string]mcp.Def
 	msgID    int64 // the answer under way
 	streamed strings.Builder
-	empty    bool // the last answer said nothing (agentloop.NoAnswer), or is asked for again
+	empty    bool // the last answer said nothing, or is asked for again
 	tokens   int
 	acted    bool
 }
@@ -636,17 +646,17 @@ func (h *host) Begin(ctx context.Context) (func(string), error) {
 func (h *host) End(ctx context.Context, m llm.Msg, err error) {
 	h.tokens += m.InTokens + m.OutTokens
 	text := m.Text
-	if text == "" {
+	if err != nil && text == "" {
 		text = h.streamed.String()
-	} else if h.streamed.Len() == 0 {
+	} else if text != "" && h.streamed.Len() == 0 {
 		h.emit("delta", map[string]any{"messageId": h.msgID, "text": text})
 	}
-	h.empty = err == nil && agentloop.NoAnswer(text) && len(m.Calls) == 0 || errors.Is(err, llm.ErrTooLong)
+	h.empty = err == nil && strings.TrimSpace(text) == "" && len(m.Calls) == 0 || errors.Is(err, llm.ErrTooLong)
 	if h.empty {
 		text = ""
 	}
 	h.t.s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE chat_messages SET text=? WHERE id=?`, text, h.msgID)
-	if h.empty && h.streamed.Len() > 0 {
+	if text == "" && h.streamed.Len() > 0 {
 		// The page has shown what is not an answer.
 		if m, err := h.t.s.message(ctx, h.msgID); err == nil {
 			h.emit("message", map[string]any{"message": m})
@@ -920,13 +930,13 @@ func (s *Service) rejectPending(ctx context.Context, conv int64, emit Emit) {
 type row struct {
 	id                        int64
 	role, text, calls, callID string
-	name, page                string
+	name, page, err           string
 }
 
 // rows are the turn under way, however long it is, and the last messages before
 // it: what it has read and done decides what may still go without asking.
 func (s *Service) rows(ctx context.Context, conv int64) []row {
-	rs, err := s.DB.QueryContext(ctx, `SELECT id,role,text,calls,call_id,tool_name,page FROM chat_messages
+	rs, err := s.DB.QueryContext(ctx, `SELECT id,role,text,calls,call_id,tool_name,page,coalesce(error,'') FROM chat_messages
 		WHERE conversation_id=?1 AND id>=coalesce((
 			SELECT id FROM chat_messages WHERE conversation_id=?1
 				AND id<=(SELECT max(id) FROM chat_messages WHERE conversation_id=?1 AND role='user')
@@ -938,7 +948,7 @@ func (s *Service) rows(ctx context.Context, conv int64) []row {
 	var out []row
 	for rs.Next() {
 		var r row
-		if rs.Scan(&r.id, &r.role, &r.text, &r.calls, &r.callID, &r.name, &r.page) == nil {
+		if rs.Scan(&r.id, &r.role, &r.text, &r.calls, &r.callID, &r.name, &r.page, &r.err) == nil {
 			out = append(out, r)
 		}
 	}
@@ -1001,6 +1011,11 @@ func modelReads(rs []row) (msgs []llm.Msg, from int64) {
 				if answered[c.ID] {
 					m.Calls = append(m.Calls, llm.ToolCall{ID: c.ID, Name: c.Name, Args: c.Args})
 				}
+			}
+			if r.err != "" {
+				// It would read a claim of its own as true, or two messages of the
+				// person in a row.
+				m.Text = strings.TrimSpace(m.Text + "\n\n[Farranest] This turn failed: " + r.err)
 			}
 			if m.Text == "" && len(m.Calls) == 0 {
 				continue

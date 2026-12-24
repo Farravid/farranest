@@ -235,16 +235,16 @@ func TestLoopLastStepHasNoTools(t *testing.T) {
 // the shape it must have; the action asked for before still goes to the pilot.
 func TestLoopCorrectsTheAnswer(t *testing.T) {
 	act := step{calls: []call{{"run_runbook", `{"runbook":"restart","target":"gluetun"}`}}}
-	srv, reqs := fakeModel(t, "openai", []step{act, {text: "It was the VPN"}, {text: answer}})
+	srv, reqs := fakeModel(t, "openai", []step{act, {text: "It was the VPN"}, {text: "The VPN"}, {text: answer}})
 	r, _, pl, _ := loopRunner(t, "openai", srv.URL, pilotgate.Decision{})
 	rep, err := r.Run(context.Background(), diagnose())
-	if err != nil || rep.Text != answer || len(pl.got) != 1 || len(*reqs) != 3 {
+	if err != nil || rep.Text != answer || len(pl.got) != 1 || len(*reqs) != 4 {
 		t.Fatalf("%+v %v, %d actions, %d requests", rep, err, len(pl.got), len(*reqs))
 	}
 	if !strings.Contains(fmt.Sprint((*reqs)[2]["messages"]), "invalid answer") {
 		t.Errorf("the model is not told why: %v", (*reqs)[2]["messages"])
 	}
-	for i, want := range []bool{false, false, true} {
+	for i, want := range []bool{false, false, false, true} {
 		if _, ok := (*reqs)[i]["response_format"]; ok != want {
 			t.Errorf("request %d: schema %v", i, ok)
 		}
@@ -459,6 +459,42 @@ func TestBudgetWithinACall(t *testing.T) {
 	}
 }
 
+// Calls of one agent at the same time share its budget: each counts what the
+// others have spent.
+func TestBudgetAcrossCalls(t *testing.T) {
+	r, _, _, _ := loopRunner(t, "anthropic", "https://api.example.com", pilotgate.Decision{})
+	inside, goOn := make(chan bool), make(chan bool)
+	r.Tools = &newTools{}
+	r.Provider = func(llm.Conn, *http.Client) (llm.Provider, error) {
+		return &paused{inside: inside, goOn: goOn}, nil
+	}
+	r.Store.Save(context.Background(), "watchdog", "", nil, perfiles.AutonomyAsk, 1000, "alex", "")
+	done := make(chan error)
+	go func() { _, err := r.Run(context.Background(), diagnose()); done <- err }()
+	<-inside // the first has spent 1,100 and has not ended
+	if _, err := r.Run(context.Background(), diagnose()); err == nil {
+		t.Error("the second one runs over the budget")
+	}
+	close(goOn)
+	if err := <-done; err != nil || r.underWay("watchdog").Load() != 0 {
+		t.Errorf("%v, %d under way", err, r.underWay("watchdog").Load())
+	}
+}
+
+// paused reads something and stops before its answer.
+type paused struct {
+	eager
+	inside, goOn chan bool
+}
+
+func (p *paused) Stream(ctx context.Context, r llm.Request, f func(string)) (llm.Msg, error) {
+	if r.Tools == nil {
+		p.inside <- true
+		<-p.goOn
+	}
+	return p.eager.Stream(ctx, r, f)
+}
+
 // texts is a model that says each in turn.
 type texts struct {
 	say []string
@@ -474,18 +510,20 @@ func TestActionWrittenAsText(t *testing.T) {
 	written := "<tool_call>\n{\"name\":\"run_runbook\",\"arguments\":{\"runbook\":\"restart\",\"target\":\"gluetun\"}}\n</tool_call>"
 	quotes := `{"summary":"vllm fails to parse a reply","cause":"parser","confidence":"high","evidence":["no </tool_call> after <tool_call>","<tool_call>\n{\"name\":\"run_runbook\"}"],"recommendation":""}`
 	for name, c := range map[string]struct {
-		say []string
-		ok  bool
+		say        []string
+		ok, notRun bool
 	}{
-		"and then forgotten": {[]string{written, answer}, false},
-		"twice":              {[]string{written, written}, false},
-		"quoted from a log":  {[]string{quotes}, true},
+		"and then forgotten":  {[]string{written, answer}, true, true},
+		"three times":         {[]string{written, written, written}, false, false},
+		"quoted from a log":   {[]string{quotes}, true, false},
+		"one it has not got":  {[]string{strings.Replace(written, "run_runbook", "get_logs", 1), answer}, true, false},
+		"only something read": {[]string{strings.Replace(written, "run_runbook", "get_incident", 1), answer}, true, false},
 	} {
 		r, _, pl, _ := loopRunner(t, "openai", "http://ai.example.com", pilotgate.Decision{Mode: pilotgate.Auto, ID: 5})
 		m := &texts{say: c.say}
 		r.Provider = func(llm.Conn, *http.Client) (llm.Provider, error) { return m, nil }
-		_, err := r.Run(context.Background(), diagnose())
-		if (err == nil) != c.ok || err != nil && !errors.Is(err, agentloop.ErrNotRun) || len(pl.got) != 0 || m.n != len(c.say) {
+		rep, err := r.Run(context.Background(), diagnose())
+		if (err == nil) != c.ok || rep.NotRun != c.notRun || len(pl.got) != 0 || m.n != len(c.say) {
 			t.Errorf("%s: %v after %d requests, %d actions", name, err, m.n, len(pl.got))
 		}
 	}

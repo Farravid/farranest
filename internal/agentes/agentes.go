@@ -23,6 +23,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentloop"
@@ -62,6 +64,15 @@ type Runner struct {
 	Pilot Pilot
 	// Provider makes the model's client (nil: llm.New).
 	Provider func(c llm.Conn, hc *http.Client) (llm.Provider, error)
+
+	spending sync.Map // agent → *atomic.Int64
+}
+
+// underWay is what the agent's calls that have not ended have spent, which the
+// activity does not have yet.
+func (r *Runner) underWay(agent string) *atomic.Int64 {
+	n, _ := r.spending.LoadOrStore(agent, new(atomic.Int64))
+	return n.(*atomic.Int64)
 }
 
 func (r *Runner) now() time.Time {
@@ -117,7 +128,7 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	budgetNote := ""
 	b := r.Store.Current(c.Agent).Budget
 	if b > 0 && act.Paid {
-		if spent := r.Store.Spent(ctx, c.Agent); spent >= b {
+		if spent := r.Store.Spent(ctx, c.Agent) + int(r.underWay(c.Agent).Load()); spent >= b {
 			// Over the month's budget: the default connection when the
 			// agent chose another and the default is at home; else the rules.
 			base := perfiles.Resolve(r.AI(), nil)
@@ -149,7 +160,7 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	system := r.Store.System(c.Agent, c.Mode)
 	var out string
 	lp := r.newLoop(p, mode, c)
-	imagesNote := ""
+	imagesNote, notRun := "", false
 	cfg.Usage = act.Paid
 	prov, err := r.provider(cfg, timeout)
 	if err != nil {
@@ -161,9 +172,12 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 			MaxTokens: max, Temperature: llm.Zero(), Reasoning: reasoning}
 		l := agentloop.Loop{Provider: prov, Host: lp, Schema: mode.Schema, Once: c.Once,
 			// There is one action per call: once it is asked for, no other counts.
-			Acts: func(tool string) bool { return lp.pending == nil && !lp.reads[tool] }}
+			Acts: func(tool string) bool { return lp.pending == nil && lp.effects[tool] }}
 		if b > 0 && act.Paid {
-			l.Spent = func() bool { return r.Store.Spent(ctx, c.Agent)+lp.tokens >= b }
+			under := r.underWay(c.Agent)
+			lp.under = under
+			defer func() { under.Add(-int64(lp.tokens)) }() // the activity has them by then
+			l.Spent = func() bool { return r.Store.Spent(ctx, c.Agent)+int(under.Load()) >= b }
 		}
 		if c.Outcome != nil {
 			l.Valid = func(answer string) (err error) {
@@ -180,6 +194,10 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 			req.Messages[0].Images = nil
 			out, _, err = l.Run(cctx, req)
 		}
+		if c.Outcome != nil && errors.Is(err, agentloop.ErrNotRun) {
+			// The answer is valid, and whoever asked is told what it lacks.
+			notRun, err = lp.pending == nil, nil
+		}
 		act.Tools, act.Tokens = lp.uses, lp.tokens
 	}
 	act.Model, act.Duration = cfg.Model, r.now().Sub(act.At)
@@ -192,7 +210,7 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	} else if c.Outcome == nil {
 		act.Verdict = "Answered"
 	}
-	rep := perfiles.Reply{Text: out, Model: cfg.Model, Tokens: act.Tokens}
+	rep := perfiles.Reply{Text: out, NotRun: notRun, Model: cfg.Model, Tokens: act.Tokens}
 	if err != nil {
 		act.Error = err.Error()
 		if c.Fallback != nil {
@@ -212,6 +230,9 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 		act.Verdict = strings.TrimPrefix(act.Verdict+" · "+imagesNote, " · ")
 	}
 	act.Steps = lp.steps
+	if notRun {
+		act.Verdict += " · " + agentloop.ErrNotRun.Error()
+	}
 	if budgetNote != "" {
 		act.Verdict = strings.TrimPrefix(act.Verdict+" · "+budgetNote, " · ")
 	}
@@ -282,6 +303,7 @@ type loop struct {
 	steps   []perfiles.Step
 	pending *pilotgate.Request
 	tokens  int
+	under   *atomic.Int64 // counts them too, with a budget
 }
 
 func (r *Runner) newLoop(p perfiles.Profile, mode perfiles.Mode, c perfiles.Call) *loop {
@@ -339,7 +361,12 @@ func schema(in map[string]any) map[string]any {
 
 func (l *loop) Begin(context.Context) (func(string), error) { return nil, nil }
 
-func (l *loop) End(_ context.Context, m llm.Msg, _ error) { l.tokens += m.InTokens + m.OutTokens }
+func (l *loop) End(_ context.Context, m llm.Msg, _ error) {
+	l.tokens += m.InTokens + m.OutTokens
+	if l.under != nil {
+		l.under.Add(int64(m.InTokens + m.OutTokens))
+	}
+}
 
 func (l *loop) Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg, wait bool) {
 	for _, tc := range calls {
