@@ -242,7 +242,7 @@ func dockerStub(t *testing.T, inspect map[string]any, logs func(w http.ResponseW
 			json.NewEncoder(w).Encode(inspect)
 		case r.URL.Path == "/containers/app/logs" && logs != nil:
 			logs(w, r)
-		case r.URL.Path == "/events" && inspect["others"] != nil && r.URL.Query().Get("filters") == "{}":
+		case r.URL.Path == "/events" && inspect["others"] != nil && r.URL.Query().Get("filters") == "{}" && r.URL.Query().Get("since") == "1":
 			io.WriteString(w, inspect["others"].(string))
 		case r.URL.Path == "/events" && inspect["events"] != nil:
 			io.WriteString(w, inspect["events"].(string))

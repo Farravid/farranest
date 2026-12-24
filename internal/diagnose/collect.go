@@ -201,31 +201,47 @@ const (
 	own     = 8
 )
 
-// fit is match, and of two that match as much, the one that is wrong.
-func (r *run) fit(c fleet.ContainerView, m uptime.View) int {
-	sure := 2 * match(c, m)
-	if sure == 0 {
-		return 0
+// wrong: of the containers a monitor may watch, it is one that fails. One that
+// is stopped may be so since long ago, unless its own monitor says otherwise.
+func (r *run) wrong(c fleet.ContainerView, m uptime.View) bool {
+	var w *uptime.View
+	if c.MonitorID != nil && *c.MonitorID != m.ID {
+		w = r.monitorOf(*c.MonitorID)
 	}
-	if w := c.MonitorID; broken(c) || w != nil && *w != m.ID && slices.ContainsFunc(r.monitors, func(o uptime.View) bool { return o.ID == *w && o.Status.Bad() }) {
-		sure++
+	fails := w != nil && w.Status.Bad()
+	if c.State == "exited" || c.State == "dead" || c.State == "created" {
+		return fails && moment(w.StatusSince).Sub(moment(m.StatusSince)).Abs() < recent
 	}
-	return sure
+	return fails || broken(c)
 }
 
 // watched is the container a monitor watches, and others it may watch just as
-// well.
-func (r *run) watched(m uptime.View) (out *fleet.ContainerView, rivals []string) {
-	best := 1
+// well. Of those that match as much, the one that is wrong goes first.
+func (r *run) watched(m uptime.View) (*fleet.ContainerView, []string) {
+	best, pick := 0, 0
+	var ties []*fleet.ContainerView
 	for i, c := range r.containers {
-		switch sure := r.fit(c, m); {
-		case sure > best:
-			best, out, rivals = sure, &r.containers[i], nil
-		case sure == best:
+		sure := match(c, m)
+		if sure > best {
+			best, ties = sure, nil
+		}
+		if sure > 0 && sure == best {
+			ties = append(ties, &r.containers[i])
+		}
+	}
+	if ties == nil {
+		return nil, nil
+	}
+	if i := slices.IndexFunc(ties, func(c *fleet.ContainerView) bool { return r.wrong(*c, m) }); i > 0 {
+		pick = i
+	}
+	var rivals []string
+	for i, c := range ties {
+		if i != pick {
 			rivals = append(rivals, c.ID)
 		}
 	}
-	return out, rivals
+	return ties[pick], rivals
 }
 
 // relate finds the container a monitor watches, or the monitor that watches a
@@ -241,13 +257,14 @@ func (r *run) relate() {
 	}
 	best := -1
 	for i, m := range r.monitors {
-		// One that watches another container better is of that one.
-		sure := r.fit(*c, m)
+		// One that watches another container better is of that one, and so is one
+		// that depends on both when the other fails. All those of a card count.
+		sure := match(*c, m)
 		if sure == 0 {
 			continue
 		}
 		w, rivals := r.watched(m)
-		if w != nil && r.fit(*w, m) > sure {
+		if w != nil && (match(*w, m) > sure || w.ID != c.ID && !same(c.ServiceID, m.ServiceID) && r.wrong(*w, m) && !r.wrong(*c, m)) {
 			continue
 		}
 		// The one that fails; then one in use; then the one that sees it from outside.
@@ -328,7 +345,7 @@ func (r *run) broke(c fleet.ContainerView) time.Time {
 		return time.Time{}
 	}
 	if d.State != "running" {
-		return parse(d.FinishedAt)
+		return halted(&d)
 	}
 	// Docker keeps the last five checks: it may have failed since long before.
 	if h := d.Health; h != nil && len(h.Checks) > 0 && h.Failing <= len(h.Checks) {
@@ -764,7 +781,7 @@ func (r *run) topology() {
 			continue
 		}
 		around[i] = &seen{ContainerView: *o}
-		if r.offline() || !r.failing && !r.past && (l.how == sameProject || !broken(*o)) {
+		if r.offline() || !r.failing && !r.past && (r.monitor == nil || !r.monitor.Flapping) && (l.how == sameProject || !broken(*o)) {
 			continue
 		}
 		if len(reads) == maxLinked {
@@ -824,7 +841,7 @@ func (r *run) inside(c fleet.ContainerView) {
 				if !r.failing {
 					drop = aside
 				}
-				r.add(item{in: changes, drop: drop, at: a.last, source: "Docker, " + c.Name, text: a.String() + r.away(a.last)})
+				r.add(item{in: changes, drop: drop, at: a.at, source: "Docker, " + c.Name, text: a.String() + r.away(a.at)})
 			}
 			text := state(c.ContainerView) + ", started then"
 			if c.RestartCount > 0 {
@@ -954,16 +971,23 @@ func (r *run) host() {
 		})
 	if alone {
 		r.heaviest()
+		ill := slices.DeleteFunc(slices.Clone(r.containers), func(c fleet.ContainerView) bool { return c.MachineID != m.ID || !broken(c) })
+		// One that is stopped may be so since long ago: those go last.
+		slices.SortStableFunc(ill, func(a, b fleet.ContainerView) int {
+			return cmp.Compare(strings.Count(a.State, "exited"), strings.Count(b.State, "exited"))
+		})
 		var reads []func()
-		for _, c := range r.containers {
-			if c.MachineID != m.ID || !broken(c) {
+		for i, c := range ill {
+			switch {
+			case i < maxLinked:
+				reads = append(reads, func() { r.beside(onMachine, r.look(c)) })
 				continue
+			case c.State == "exited":
+				r.add(item{in: depends, drop: useful, source: source, text: "container " + c.Name + ": " + state(c) + ", as its machine last reported"})
+			default:
+				r.beside(onMachine, seen{ContainerView: c})
 			}
-			if len(reads) == maxLinked {
-				r.miss("container "+c.ID, errMany)
-				continue
-			}
-			reads = append(reads, func() { r.beside(onMachine, r.look(c)) })
+			r.miss("container "+c.ID, errMany)
 		}
 		together(reads...)
 	}

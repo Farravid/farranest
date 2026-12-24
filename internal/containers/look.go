@@ -247,7 +247,7 @@ func Detail(ctx context.Context, c *dockerapi.Client, ref string) (*agentproto.L
 		// The first one is enough: ending the read there is no error.
 		first, stop := context.WithCancel(ectx)
 		defer stop()
-		c.Events(first, "", now.Add(-24*time.Hour), now, func(e dockerapi.Event) {
+		c.Events(first, "", time.Unix(1, 0), now, func(e dockerapi.Event) {
 			if out.EventsSince == 0 {
 				out.EventsSince = e.Time * 1000
 			}

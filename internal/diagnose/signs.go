@@ -44,21 +44,136 @@ type sign struct {
 	asked  bool // someone asked for it
 }
 
-// act is what Docker did with a container around the failure.
+// act is what Docker did with a container around the failure, and the time that
+// is nearest to it.
 type act struct {
 	name  string
-	last  time.Time
+	at    time.Time
 	count int
 }
 
 func (a act) String() string {
 	if a.count > 1 {
-		return fmt.Sprintf("%s ×%d, the last at this time", a.name, a.count)
+		return fmt.Sprintf("%s ×%d, the nearest at this time", a.name, a.count)
 	}
 	return a.name
 }
 
 const onPurpose = "restarted on purpose"
+
+type why int
+
+const (
+	alone  why = iota
+	asked      // someone asked Docker for it
+	memory     // the kernel killed it for lack of memory
+)
+
+// deed is one of Docker's events. Of a death, why it was, and of an oom, memory
+// if it explains a death.
+type deed struct {
+	at         time.Time
+	name, code string
+	why        why
+}
+
+// story reads the events in order and gives each death its reason. The times
+// are in whole seconds, so it goes by the order: a request or an oom explains at
+// most the first death after it. What explains none is only a fact.
+func story(d *agentproto.LookContainer) []deed {
+	var ds []deed
+	// Where the request and the oom that explain nothing yet are, the death that
+	// it has not come back from, and the last start that was asked for.
+	ask, oom, down, back := -1, -1, -1, -1
+	for _, e := range d.Events {
+		name, _, _ := strings.Cut(e.Action, ":")
+		if strings.HasPrefix(name, "exec") || strings.HasPrefix(name, "health_status") {
+			continue
+		}
+		at, i := time.UnixMilli(e.At), len(ds)
+		within := func(j int, d time.Duration) bool { return j >= 0 && at.Sub(ds[j].at) <= d }
+		n := deed{at: at, name: name, code: e.ExitCode}
+		switch name {
+		case "kill":
+			ask = i
+		case "stop":
+			if down < 0 {
+				ask = i
+			} else if ds[down].why == alone && within(down, time.Second) {
+				ds[down].why = asked // Podman says it after the death, and has no kill
+			}
+		case "oom":
+			if down >= 0 && ds[down].why == alone && ds[down].code == "137" && within(down, time.Second) {
+				ds[down].why, n.why = memory, memory
+			} else {
+				oom = i
+			}
+		case "die", "died": // the second is Podman's word
+			n.name = "die"
+			if within(ask, 30*time.Second) {
+				n.why = asked
+			} else if within(oom, 30*time.Second) && n.code == "137" {
+				n.why, ds[oom].why = memory, memory
+				oom = -1
+			}
+			ask, down = -1, i
+		case "start":
+			if down >= 0 && ds[down].why == asked && within(down, 2*time.Minute) {
+				// The rest of the restart is told by its name.
+				for j := i - 1; j >= 0 && (j >= down || ds[j].name != "die" && ds[j].name != "start") && within(j, 3*time.Minute); j-- {
+					if ds[j].name == "kill" || ds[j].name == "stop" {
+						ds[j].name = ""
+					}
+				}
+				ds[down].name, n.name, back = onPurpose, "", i
+			}
+			ask, oom, down = -1, -1, -1
+		case "restart":
+			if within(back, 30*time.Second) {
+				n.name = ""
+			}
+		}
+		ds = append(ds, n)
+	}
+	return ds
+}
+
+// ending is why a container that is stopped did. Its last death may be older
+// than the events.
+func ending(d *agentproto.LookContainer, ds []deed) why {
+	finished := parse(d.FinishedAt)
+	for i := len(ds) - 1; i >= 0; i-- {
+		switch ds[i].name {
+		case "die", onPurpose:
+			if finished.IsZero() || !ds[i].at.Before(finished.Add(-2*time.Second)) {
+				return ds[i].why
+			}
+			return alone
+		case "kill":
+			if gap := finished.Sub(ds[i].at); gap > -2*time.Second && gap <= 30*time.Second {
+				return asked
+			}
+		}
+	}
+	return alone
+}
+
+// halted is since when a container does not run, or zero if it does or nobody
+// can say. Of one in pause Docker only keeps when it stopped the last time.
+func halted(d *agentproto.LookContainer) time.Time {
+	switch d.State {
+	case "running":
+		return time.Time{}
+	case "paused":
+		for _, e := range slices.Backward(d.Events) {
+			if e.Action == "pause" {
+				return time.UnixMilli(e.At)
+			}
+		}
+		return time.Time{}
+	}
+	return parse(d.FinishedAt)
+}
 
 // How a container has to do with the subject, when it is not one of the kinds
 // of the map.
@@ -78,8 +193,10 @@ func (r *run) suspect(how string, s sign) bool {
 	then := r.past && r.during(s.at)
 	needed := how != sameProject && how != onMachine
 	switch {
+	case s.weight == inner && how == itself:
+		return then || r.failing && (s.at.IsZero() || r.during(s.at))
 	case s.weight == inner:
-		return then || r.failing && (how == itself || r.close(s.at))
+		return then || r.failing && r.close(s.at)
 	case how == itself:
 		return true
 	case s.weight == ails:
@@ -100,26 +217,35 @@ func (r *run) beside(how string, c seen) bool {
 	if how == onMachine {
 		source, rank, now = "machine "+r.machine.Name, 2, "container "+c.Name+": "+state(c.ContainerView)
 	}
+	if c.d == nil {
+		now += ", as its machine last reported"
+	}
 	suspect, stopped := false, time.Time{}
 	if c.d != nil && c.State != "running" {
-		stopped = parse(c.d.FinishedAt)
+		stopped = halted(c.d)
 	}
+	var all []string
 	for _, s := range bad {
 		is := r.suspect(how, s)
 		suspect = suspect || is
 		switch {
 		case c.d == nil: // all it says is the state
+		case is && how == onMachine:
+			all = append(all, s.text)
 		case is:
 			r.bad(rank, s.at, "container "+c.ID, s.text)
 		case s.weight != over:
 			r.add(item{in: depends, drop: useful, at: s.at, source: "container " + c.ID, text: s.text})
 		}
 	}
+	if all != nil { // one line for each, so that they all fit
+		r.bad(rank, stopped, "container "+c.ID, strings.Join(all, "; "))
+	}
 	var did []string
 	last := time.Time{}
 	for _, a := range acts {
-		if r.close(a.last) {
-			did, last = append(did, a.String()), a.last
+		if r.close(a.at) {
+			did, last = append(did, a.String()), a.at
 		}
 	}
 	if at := parse(val(c.StartedAt)); did == nil && c.d != nil && r.close(at) {
@@ -134,9 +260,10 @@ func (r *run) beside(how string, c seen) bool {
 	}
 	running := c.State == "running" && !unhealthy(c.ContainerView)
 	switch {
+	case all != nil:
 	case suspect && !running:
 		r.bad(rank, stopped, source, now+r.away(stopped))
-	case running && len(bad) == 0 && did == nil:
+	case running && c.d != nil && len(bad) == 0 && did == nil:
 		r.add(item{in: working, drop: healthy, text: source + ": " + state(c.ContainerView)})
 	default:
 		r.add(item{in: depends, drop: useful, at: stopped, source: source, text: now})
@@ -145,11 +272,15 @@ func (r *run) beside(how string, c seen) bool {
 }
 
 // since is from when Docker's events of a container are known, or zero when
-// nobody can say: Docker keeps the last 256 of the whole machine.
+// nobody can say: Docker keeps the last 256 of the whole machine, and the agent
+// sends those of the last day.
 func (r *run) since(d *agentproto.LookContainer) time.Time {
 	var known time.Time
 	if d.EventsSince > 0 {
 		known = time.UnixMilli(d.EventsSince)
+		if day := r.now.Add(-24 * time.Hour); known.Before(day) {
+			known = day
+		}
 	}
 	if len(d.Events) >= 200 { // the most that the agent sends
 		known = time.UnixMilli(d.Events[0].At)
@@ -160,15 +291,13 @@ func (r *run) since(d *agentproto.LookContainer) time.Time {
 // missing says which events of the time of the failure are not known.
 func (r *run) missing(c seen) {
 	what := "events of container " + c.ID
-	day := r.now.Add(-24 * time.Hour)
-	known := r.since(c.d)
+	known, day := r.since(c.d), r.now.Add(-24*time.Hour)
 	switch {
 	case c.d.Note != "":
 		r.miss(what, errors.New(c.d.Note))
-	case !r.dated:
-	case r.t0.Before(day):
-		r.miss(what+" before "+day.Local().Format(stamp), errors.New("only those of the last day can be read"))
-	case known.IsZero():
+	case known.IsZero() && r.dated && r.t0.Before(day):
+		r.miss(what+" before "+day.Local().Format(stamp), errors.New("the agent reads only those of the last day, and some of them may be missing"))
+	case known.IsZero() && r.dated:
 		r.miss(what, errors.New("Docker keeps few, and it is not known since when: some may be missing"))
 	case known.After(r.t0.Add(-recent)):
 		r.miss(what+" before "+known.Local().Format(stamp), errors.New("only the latest ones can be read"))
@@ -176,7 +305,7 @@ func (r *run) missing(c seen) {
 }
 
 func restarted(n int) string {
-	return fmt.Sprintf("; Docker has restarted it %d times since it was last started by hand", n)
+	return fmt.Sprintf("; Docker has restarted it %d times since it was last started by hand or Docker started", n)
 }
 
 // signs are what is wrong with a container, and what Docker did with it, by its
@@ -195,121 +324,98 @@ func (r *run) signs(c seen) (bad []sign, acts []act) {
 	}
 	put := func(w weight, at time.Time, text string) { bad = append(bad, sign{weight: w, at: at, text: text}) }
 
-	times := map[string][]time.Time{}
-	for _, e := range d.Events {
-		name, _, _ := strings.Cut(e.Action, ":")
-		switch name {
-		case "stop":
-			name = "kill"
-		case "died": // Podman's word
-			name = "die"
-		}
-		times[name] = append(times[name], time.UnixMilli(e.At))
-	}
-	near := func(name string, at time.Time, before, after time.Duration) bool {
-		return slices.ContainsFunc(times[name], func(t time.Time) bool { return !t.Before(at.Add(-before)) && !t.After(at.Add(after)) })
-	}
-	asked := func(death time.Time) bool { return near("kill", death, 30*time.Second, 30*time.Second) }
-	for _, at := range times["die"] {
-		if asked(at) && near("start", at, 0, 2*time.Minute) {
-			times[onPurpose] = append(times[onPurpose], at)
-		}
-	}
-
+	ds := story(d)
 	did := map[string]*act{}
-	do := func(name string, at time.Time) {
-		if did[name] == nil {
-			did[name] = &act{name: name}
-		}
-		did[name].last = at
-		did[name].count++
-	}
 	deaths, codes := 0, map[string]bool{}
 	var first, died, killed, hurt time.Time
-	lack := false
-	for _, at := range times[onPurpose] {
-		if r.during(at) {
-			do(onPurpose, at)
+	for _, e := range ds {
+		if e.name == "oom" && e.why != memory {
+			hurt = e.at
 		}
-	}
-	for _, e := range d.Events {
-		at := time.UnixMilli(e.At)
-		name, _, _ := strings.Cut(e.Action, ":")
-		if !r.during(at) || strings.HasPrefix(name, "exec") || strings.HasPrefix(name, "health_status") {
+		if e.name == "" || !r.during(e.at) {
 			continue
 		}
-		part := near(onPurpose, at, 2*time.Minute, 30*time.Second)
-		switch name {
-		case "die", "died":
-			if part = part && asked(at); !asked(at) {
+		name := e.name
+		if name == "die" {
+			name += "d with exit code " + e.code
+			if e.why != asked {
 				if deaths++; deaths == 1 {
-					first = at
+					first = e.at
 				}
-				died, codes[e.ExitCode] = at, true
+				died, codes[e.code] = e.at, true
 			}
-			name = "died with exit code " + e.ExitCode
-		case "oom":
-			part = false
-			if near("die", at, time.Second, 30*time.Second) {
-				killed, lack = at, true
-			} else {
-				hurt = at
+			if e.why == memory {
+				killed = e.at
 			}
-		case "kill", "stop", "start", "restart":
-		default:
-			part = false
 		}
-		if !part {
-			do(name, at)
+		if did[name] == nil {
+			did[name] = &act{name: name, at: e.at}
+		}
+		a := did[name]
+		if a.count++; e.at.Sub(r.t0).Abs() <= a.at.Sub(r.t0).Abs() {
+			a.at = e.at
 		}
 	}
 	for _, a := range did {
 		acts = append(acts, *a)
 	}
-	slices.SortFunc(acts, func(a, b act) int { return cmp.Or(a.last.Compare(b.last), strings.Compare(a.name, b.name)) })
+	slices.SortFunc(acts, func(a, b act) int { return cmp.Or(a.at.Compare(b.at), strings.Compare(a.name, b.name)) })
 
 	limit := ""
 	if d.MemoryLimit > 0 {
 		limit = "; its memory limit is " + size(uint64(d.MemoryLimit))
 	}
-	finished := parse(d.FinishedAt)
+	finished := halted(d)
 	stopped := d.State == "exited" || d.State == "dead" || d.State == "created" || d.State == "stopped"
 	keeps := d.Restart == "always" || d.Restart == "unless-stopped"
 	loops := deaths >= 3 || r.failing && deaths >= 2
-	now := ails
+	now, end := ails, alone
 	if stopped {
-		now = over
+		now, end = over, ending(d, ds)
 	}
 	// Docker marks the container also when the kernel kills only a process
 	// inside it, and the mark stays until it starts again.
-	alive := d.State == "running" || d.ExitCode != 137
-	switch {
-	case lack:
-	case d.OOMKilled && !alive:
-		killed, lack = finished, true
-	case d.OOMKilled && codes["137"]:
-		killed, lack = died, true
-	case !hurt.IsZero():
-		put(inner, hurt, "the kernel killed a process inside it for lack of memory, and the container went on"+limit)
-	case d.OOMKilled:
-		put(inner, time.Time{}, "the kernel killed a process inside it for lack of memory, and it is not known when"+limit)
+	marked := d.OOMKilled
+	if marked && hurt.IsZero() && end == alone && d.ExitCode == 137 && (stopped || d.State == "restarting") {
+		end = memory
+	}
+	if end == memory {
+		killed = finished
 	}
 	switch {
-	case lack:
-		put(now, killed, "killed for lack of memory"+limit)
+	case hurt.After(killed):
+		put(inner, hurt, "the kernel killed a process inside it for lack of memory"+limit)
+	case marked && killed.IsZero():
+		put(inner, time.Time{}, "the kernel killed a process inside it for lack of memory, and it is not known when"+limit)
+	}
+	if !killed.IsZero() {
+		w := ails
+		if end == memory {
+			w = now
+		}
+		put(w, killed, "killed for lack of memory"+limit)
+	}
+	switch {
+	case end == memory || !killed.IsZero() && !stopped:
 	case loops && codes["137"] && len(codes) == 1:
 		put(now, died, "killed again and again (exit code 137) without anyone asking Docker for it: what a lack of memory looks like"+limit)
 	case d.State == "created" && d.ExitCode != 0:
 		put(now, finished, fmt.Sprintf("it was created and could not start, exit code %d", d.ExitCode))
 	case stopped && d.ExitCode == 137:
-		put(now, finished, "stopped, killed from outside (exit code 137); Docker records no lack of memory"+r.away(finished))
-	case stopped && (d.ExitCode != 0 || keeps || asked(finished)):
+		text := "stopped, killed from outside (exit code 137)"
+		if !marked && hurt.IsZero() {
+			text += "; Docker records no lack of memory"
+		}
+		put(now, finished, text+r.away(finished))
+	case stopped && (d.ExitCode != 0 || keeps || end == asked):
 		put(now, finished, fmt.Sprintf("%s with exit code %d%s", d.State, d.ExitCode, r.away(finished)))
-	case d.State == "restarting" || d.State == "paused":
+	case d.State == "restarting":
 		put(now, finished, fmt.Sprintf("%s, last exit code %d", d.State, d.ExitCode))
+	case d.State == "paused":
+		put(now, finished, "paused"+r.away(finished))
 	}
 	if stopped && len(bad) > 0 {
-		bad[len(bad)-1].asked = d.ExitCode == 143 || asked(finished)
+		bad[len(bad)-1].asked = d.ExitCode == 143 || end == asked
 	}
 	if loops {
 		from, more := r.t0.Add(-recent), ""

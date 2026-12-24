@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/caller"
 )
 
@@ -71,7 +72,7 @@ func TestKilledInside(t *testing.T) {
 	days := now.Add(-20 * 24 * time.Hour)
 	h := newHouse("HTTP 500")
 	h.routes["/containers/1:app/detail"] = detail("running", 0, m{"oomKilled": true, "finishedAt": days, "startedAt": days, "events": []m{event(broke, "oom", "")}})
-	if got := joined(ask(t, h, "incident", "9").Abnormal); !strings.Contains(got, broke.Local().Format(stamp)+" · container 1:app · the kernel killed a process inside it for lack of memory, and the container went on") || strings.Contains(got, "killed for lack") {
+	if got := joined(ask(t, h, "incident", "9").Abnormal); !strings.Contains(got, broke.Local().Format(stamp)+" · container 1:app · the kernel killed a process inside it for lack of memory;") || strings.Contains(got, "killed for lack") {
 		t.Error(got)
 	}
 	h.routes["/containers/1:app/detail"] = detail("running", 0, m{"oomKilled": true, "finishedAt": days, "startedAt": days})
@@ -150,7 +151,7 @@ func TestEventsThatRanOut(t *testing.T) {
 		unread string
 	}{
 		"more than the agent sends": {m{"restartCount": 980, "events": dies(first, 11*time.Second, 100)},
-			"it died 100 times since " + first.Local().Format(stamp) + ", and there may be more: Docker keeps few events; Docker has restarted it 980 times since it was last started by hand", "before " + first.Local().Format(stamp)},
+			"it died 100 times since " + first.Local().Format(stamp) + ", and there may be more: Docker keeps few events; Docker has restarted it 980 times since it was last started by hand or Docker started", "before " + first.Local().Format(stamp)},
 		"an agent that does not say": {m{"startedAt": now.Add(-2 * time.Minute), "restartCount": 40, "events": dies(now.Add(-2*time.Minute), 0, 1)},
 			"Docker has restarted it 40 times", "it is not known since when"},
 		"Docker kept them for a while": {m{"events": dies(first, time.Minute, 3), "eventsSince": first.Add(-time.Minute).UnixMilli()},
@@ -322,5 +323,116 @@ func TestSecretsInNotes(t *testing.T) {
 	h.routes["/machines/1/storage"] = m{"filesystems": []m{{"mount": "/x", "state": "error", "error": note}}}
 	if rep := ask(t, h, "incident", "9"); strings.Contains(text(rep), word) || len(rep.Unread) == 0 {
 		t.Error(text(rep))
+	}
+}
+
+// restart is what Docker says of one that someone asked for.
+func restart(at time.Time) []m {
+	return []m{event(at, "kill", ""), event(at, "die", "143"), event(at, "stop", ""), event(at, "start", ""), event(at, "restart", "")}
+}
+
+// Each request and each oom explain one death at most, even in the same second.
+func TestStory(t *testing.T) {
+	at := func(s int) time.Time { return broke.Add(time.Duration(s) * time.Second) }
+	for name, c := range map[string]struct {
+		events []m
+		want   string
+	}{
+		"a restart and then a loop":             {append(restart(at(0)), dies(at(0), 0, 2)...), "restarted on purpose, die, start, die, start"},
+		"podman stops it":                       {[]m{event(at(0), "died", "0"), event(at(0), "stop", "")}, "die asked, stop"},
+		"stopped while it waits to go back":     {[]m{event(at(0), "die", "1"), event(at(9), "stop", "")}, "die, stop"},
+		"killed for memory, two inside":         {[]m{event(at(0), "oom", ""), event(at(0), "oom", ""), event(at(1), "die", "137"), event(at(1), "start", ""), event(at(2), "die", "137")}, "oom, oom memory, die memory, start, die"},
+		"the oom is told after the death":       {[]m{event(at(0), "die", "137"), event(at(0), "oom", "")}, "die memory, oom memory"},
+		"an oom of the one before":              {[]m{event(at(0), "oom", ""), event(at(1), "die", "1"), event(at(1), "start", ""), event(at(2), "die", "137")}, "oom, die, start, die"},
+		"a signal that did not stop it":         {[]m{event(at(0), "kill", ""), event(at(60), "die", "1")}, "kill, die"},
+		"stopped by hand after an oom":          {[]m{event(at(0), "oom", ""), event(at(5), "kill", ""), event(at(9), "die", "137"), event(at(9), "stop", "")}, "oom, kill, die asked, stop"},
+		"stopped, and started an hour later":    {[]m{event(at(0), "kill", ""), event(at(0), "die", "0"), event(at(0), "stop", ""), event(at(3600), "start", "")}, "kill, die asked, stop, start"},
+		"an old signal, and a restart after it": {append([]m{event(at(-600), "kill", "")}, restart(at(0))...), "kill, restarted on purpose"},
+	} {
+		var d agentproto.LookContainer
+		for _, e := range c.events {
+			d.Events = append(d.Events, agentproto.LookEvent{At: e["at"].(int64), Action: e["action"].(string), ExitCode: e["exitCode"].(string)})
+		}
+		var got []string
+		for _, e := range story(&d) {
+			if e.name == "" {
+				continue
+			}
+			s := e.name
+			if s != onPurpose {
+				s += []string{"", " asked", " memory"}[e.why]
+			}
+			got = append(got, s)
+		}
+		if g := strings.Join(got, ", "); g != c.want {
+			t.Errorf("%s: %s", name, g)
+		}
+	}
+}
+
+// Someone restarts it, it dies in a loop, and the kernel kills a process inside.
+func TestRestartThenLoopThenOOMInside(t *testing.T) {
+	h := newHouse("HTTP 500")
+	es := append(restart(broke), dies(broke.Add(time.Second), 4*time.Second, 5)...)
+	es = append(es, event(broke.Add(20*time.Second), "oom", ""))
+	h.routes["/containers/1:app/detail"] = detail("running", 0, m{"oomKilled": true, "startedAt": broke.Add(18 * time.Second), "restartCount": 5, "events": es, "eventsSince": now.Add(-20 * time.Hour).UnixMilli()})
+	rep := ask(t, h, "incident", "9")
+	got := joined(rep.Abnormal)
+	if !strings.Contains(got, "it died 5 times") || !strings.Contains(got, "app · the kernel killed a process inside it") || strings.Contains(got, "· killed for lack") {
+		t.Error(text(rep))
+	}
+	if c := joined(rep.Changes); !strings.Contains(c, "restarted on purpose (0 s before") || !strings.Contains(c, "died with exit code 1 ×5") {
+		t.Error(text(rep))
+	}
+}
+
+// The database is paused a minute before the failure, and then comes back.
+func TestPausedAndBack(t *testing.T) {
+	month := now.Add(-30 * 24 * time.Hour)
+	pause, back := event(broke.Add(-time.Minute), "pause", ""), event(broke.Add(time.Minute), "unpause", "")
+	for name, c := range map[string]struct {
+		state  string
+		events []m
+		want   string
+	}{
+		"in pause":           {"paused", []m{pause}, broke.Add(-time.Minute).Local().Format(stamp) + " · container 1:app-db · depends on: paused (60 s before the failure)"},
+		"nobody knows since": {"paused", nil, "container 1:app-db · depends on: paused\n"},
+		"back":               {"running", []m{pause, back}, ""},
+	} {
+		h := newHouse("timeout")
+		h.container("app-db", c.state, 0, nil)
+		h.routes["/containers/1:app-db/detail"] = detail(c.state, 0, m{"startedAt": month, "finishedAt": month, "events": c.events})
+		rep := ask(t, h, "incident", "9")
+		abn := joined(rep.Abnormal) + "\n"
+		if !strings.Contains(abn, c.want) || c.want == "" && strings.Contains(abn, "app-db") || strings.Contains(rep.Working, "app-db") || strings.Contains(text(rep), "days before") {
+			t.Errorf("%s:\n%s", name, text(rep))
+		}
+		if len(c.events) > 0 && !strings.Contains(joined(rep.Changes), "Docker, app-db · pause") {
+			t.Errorf("%s, without the pause:\n%s", name, text(rep))
+		}
+	}
+}
+
+// A card with two containers, and one of them stopped: the monitor of the card
+// is never lost, and it goes to the other only if that one broke with it.
+func TestCardWithTwoContainers(t *testing.T) {
+	for name, c := range map[string]struct {
+		since time.Time
+		pick  string
+	}{"stopped a month ago": {now.Add(-30 * 24 * time.Hour), "photos-server"}, "stopped when it broke": {broke, "photos-old"}} {
+		h := newHouse("").works()
+		h.routes["/containers"] = []m{ct("photos-server", "running", 0, m{"monitorId": 20, "serviceId": 3}), ct("photos-old", "exited", 137, m{"monitorId": 21, "serviceId": 3})}
+		h.routes["/monitors"] = []m{
+			{"id": 20, "name": "photos-server", "type": "docker", "target": "photos-server", "status": "up", "serviceId": 3},
+			{"id": 21, "name": "photos-old", "type": "docker", "target": "photos-old", "status": "down", "statusSince": c.since, "serviceId": 3},
+			{"id": 22, "name": "Photos", "type": "http", "target": "http://atlas:2283/", "status": "down", "statusSince": broke, "lastMessage": "HTTP 500", "serviceId": 3}}
+		h.routes["/containers/1:photos-server/detail"] = detail("running", 0, nil)
+		h.routes["/containers/1:photos-old/detail"] = detail("exited", 137, m{"finishedAt": c.since})
+		if rep := ask(t, h, "container", "1:photos-server"); !strings.Contains(joined(rep.Abnormal), "monitor 22") || !strings.Contains(joined(rep.About), "or it is 1:photos-old") {
+			t.Errorf("%s, by the container:\n%s", name, text(rep))
+		}
+		if rep := ask(t, h, "monitor", "22"); !strings.Contains(joined(rep.About), "container 1:"+c.pick+" · Farranest can't tell") {
+			t.Errorf("%s, by the monitor:\n%s", name, text(rep))
+		}
 	}
 }
