@@ -2143,6 +2143,16 @@
         ],
         "description": "Whether Farranest can read inside it (logs, processes, disk, units, ports, files): disabled, allow.look is false in its agent.yml; old, the agent needs an update; offline, not connected"
       },
+      "edit": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "disabled",
+          "old",
+          "offline"
+        ],
+        "description": "Whether Farranest can change its apps' files: disabled, allow.edit is not true in its agent.yml, or it has no compose.roots; old, the agent needs an update; offline, not connected"
+      },
       "fingerprint": {
         "type": "string"
       },
@@ -9510,6 +9520,200 @@
       "name"
     ]
   },
+  "AppEditInput": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "as /containers/{id}/files gives it"
+      },
+      "old": {
+        "type": "string",
+        "description": "a text that is in the file exactly once, as /containers/{id}/files/content shows it"
+      },
+      "new": {
+        "type": "string",
+        "description": "what replaces it. A ‹hidden› stays where it is: it can't be moved, copied or changed"
+      },
+      "version": {
+        "type": "string",
+        "description": "LookFile.version: a file that has changed since is left alone"
+      },
+      "state": {
+        "type": "string",
+        "description": "state of the preview that was approved: if the change would do something else by now, it is not made. A change that is not free needs it"
+      }
+    },
+    "required": [
+      "path",
+      "old",
+      "new",
+      "version"
+    ]
+  },
+  "AppEditPreview": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "compose",
+          "env",
+          "config"
+        ]
+      },
+      "service": {
+        "type": "string",
+        "description": "of the compose project"
+      },
+      "version": {
+        "type": "string"
+      },
+      "diff": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                " ",
+                "-",
+                "+"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "text"
+          ]
+        },
+        "description": "with the secrets hidden"
+      },
+      "keys": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "settings whose value changes once Compose has read all its files, such as services.web.mem_limit"
+      },
+      "free": {
+        "type": "boolean",
+        "description": "it needs nobody's approval"
+      },
+      "why": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "what a person has to look at"
+      },
+      "repo": {
+        "type": "string",
+        "description": "the file is in this git repository: a pull request is opened"
+      },
+      "state": {
+        "type": "string",
+        "description": "sums up the change, what Compose makes of the project and the files it reads"
+      }
+    },
+    "required": [
+      "path",
+      "kind",
+      "service",
+      "version",
+      "diff",
+      "keys",
+      "free",
+      "why",
+      "state"
+    ]
+  },
+  "AppEdit": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "container": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "service": {
+        "type": "string"
+      },
+      "diff": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                " ",
+                "-",
+                "+"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "text"
+          ]
+        },
+        "description": "with the secrets hidden"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "writing",
+          "restarting",
+          "checking",
+          "done",
+          "reverting",
+          "reverted",
+          "revert_failed",
+          "failed",
+          "pr"
+        ]
+      },
+      "message": {
+        "type": "string"
+      },
+      "prUrl": {
+        "type": "string"
+      },
+      "at": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "auditId": {
+        "type": "integer",
+        "description": "entry of the audit log that undoes it"
+      }
+    },
+    "required": [
+      "id",
+      "container",
+      "path",
+      "service",
+      "diff",
+      "status",
+      "message",
+      "at"
+    ]
+  },
   "LookFile": {
     "type": "object",
     "properties": {
@@ -9526,6 +9730,10 @@
       "modified": {
         "type": "integer",
         "description": "unix ms"
+      },
+      "version": {
+        "type": "string",
+        "description": "of the file as it was read: a change of it carries it"
       },
       "content": {
         "type": "string",

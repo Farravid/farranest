@@ -150,7 +150,7 @@ function ActionDetail({ a, cols }: { a: PilotAction; cols: number }) {
     <tr className="ax-detail">
       <td colSpan={cols}>
         {a.reason && (
-          <p>
+          <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             <span className="faint">{t('pilot.why')}: </span>
             {a.reason}
           </p>

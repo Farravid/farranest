@@ -115,12 +115,11 @@ func (a *agent) look(name string, args any) (any, error) {
 		if len(q.Compose) == 0 || name == "look.file" && q.Path != q.Compose[0] {
 			return nil, errors.New(q.Path + " is not among the files this app declares")
 		}
-		content := "services:\n  " + q.Container + ":\n    restart: unless-stopped\n    environment:\n      TZ: Etc/UTC\n"
-		f := agentproto.LookFile{Path: q.Compose[0], Kind: "compose", Bytes: int64(len(content)), Modified: now.AddDate(0, -1, 0).UnixMilli()}
+		f := a.file(q.Compose[0], q.Container)
 		if name == "look.files" {
+			f.Content, f.Version = "", ""
 			return agentproto.LookFiles{Files: []agentproto.LookFile{f}}, nil
 		}
-		f.Content = content
 		return f, nil
 	}
 	return nil, errors.New("this machine does not report containers through the agent")

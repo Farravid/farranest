@@ -171,7 +171,7 @@ func (s *Server) targetIncident(r *http.Request, rt Route, actor string) int64 {
 	}
 	var mons []int64
 	switch rt.OperationID {
-	case "containerAction":
+	case "containerAction", "containerFileEdit":
 		if s.Fleet == nil {
 			return 0
 		}

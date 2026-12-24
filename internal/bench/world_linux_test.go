@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/bench/compose"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/store"
 )
@@ -67,7 +68,7 @@ var programs = sync.OnceValues(func() (string, error) {
 		errs <- err
 	}()
 	go func() {
-		c := exec.Command("go", "build", "-o", dir, "../../cmd/farranest", "../../cmd/farranest-agent", "./app")
+		c := exec.Command("go", "build", "-o", dir, "../../cmd/farranest", "../../cmd/farranest-agent", "./app", "./docker")
 		c.Env = append(os.Environ(), "CGO_ENABLED=0")
 		b, err := c.CombinedOutput()
 		if err != nil {
@@ -170,7 +171,7 @@ func newWorld(t *testing.T, s *Scene, conn llm.Conn, autopilot string) *world {
 	for name, text := range s.Files {
 		write(filepath.Join(home, name), text)
 	}
-	write(filepath.Join(share, "agent.yml"), "name: atlas\nstateDir: /tmp/agent\ndocker: {endpoint: 'unix:///run/podman/podman.sock', actions: 'unix:///run/podman/podman.sock'}\ninterval: 10\nchecks: {enabled: true}\ncompose: {roots: ["+stacks+"]}\n")
+	write(filepath.Join(share, "agent.yml"), "name: atlas\nstateDir: /tmp/agent\ndocker: {endpoint: 'unix:///run/podman/podman.sock', actions: 'unix:///run/podman/podman.sock'}\ninterval: 10\nchecks: {enabled: true}\ncompose: {roots: ["+stacks+"], docker: "+programsIn+"/docker}\nallow: {edit: true}\n")
 
 	args := []string{"run", "-d", "--name", w.house, "--privileged", "--memory", "1g", "--hostname", "atlas",
 		"-v", share + "/podman:/run/podman", "-v", bin + ":" + programsIn + ":ro", "-v", share + "/farranest:/run/farranest",
@@ -224,41 +225,16 @@ func (w *world) compose(bin string) {
 		}
 		w.pod(append(args, name)...)
 	}
-	order, err := w.scene.stack.order()
+	order, err := w.scene.stack.Order()
 	w.must(err)
 	for _, n := range order {
 		w.create(n, w.scene.stack)
 	}
 }
 
-// create is what "docker compose up" does with one service; extra are other
-// arguments for podman.
-func (w *world) create(name string, c compose, extra ...string) {
+func (w *world) create(name string, c compose.Compose, extra ...string) {
 	w.t.Helper()
-	s := c.Services[name]
-	var deps []string
-	for _, d := range s.DependsOn {
-		deps = append(deps, d+":service_started:false")
-	}
-	dir := stacks + "/" + stack
-	args := []string{"run", "-d", "--name", name, "--network", stack, "--memory", s.MemLimit, "--restart", s.Restart}
-	for k, v := range map[string]string{"project": stack, "service": name, "depends_on": strings.Join(deps, ","), "project.working_dir": dir,
-		"project.config_files": dir + "/compose.yaml", "container-number": "1", "oneoff": "False"} {
-		args = append(args, "--label", "com.docker.compose."+k+"="+v)
-	}
-	for _, k := range slices.Sorted(maps.Keys(s.Environment)) {
-		args = append(args, "-e", k+"="+s.Environment[k])
-	}
-	for _, v := range s.Volumes {
-		if rest, ok := strings.CutPrefix(v, "./"); ok {
-			v = dir + "/" + rest
-		}
-		args = append(args, "-v", v)
-	}
-	for _, p := range s.Ports {
-		args = append(args, "-p", p)
-	}
-	w.pod(append(append(args, extra...), s.Image)...)
+	w.pod(c.Create(stack, stacks+"/"+stack, name, extra...)...)
 }
 
 // hub starts Farranest and sets it up as a person would.
@@ -420,7 +396,7 @@ func (w *world) step(s Step) {
 			w.pod("restart", "-t", "0", s.Edit.Apply)
 			return
 		}
-		var c compose
+		var c compose.Compose
 		w.must(strict(text, &c))
 		w.pod("rm", "-f", "-t", "0", s.Edit.Apply)
 		w.create(s.Edit.Apply, c)

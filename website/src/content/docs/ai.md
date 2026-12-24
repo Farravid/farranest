@@ -43,8 +43,9 @@ The assistant opens from its button in the top bar, or from the command palette 
 
 - It uses the same tools as the [MCP server](../mcp/), with **your** permissions. If your user can only read, the chat can only look.
 - Reading is done without asking.
-- Changes that are easy to put right are done at once, and the conversation shows what was done: start or restart a container or a unit, open or close a maintenance window, go back from the last update of a container, check for updates, reread a backup repository, prepare a fix for you to decide on, create, edit, pause, archive or recover a monitor or a service, accept or dismiss a discovered one, stop ignoring something you removed, rename a machine or change its thresholds, mark a machine or a Proxmox guest as always on or not, and acknowledge or silence an incident. When the change can be undone and you are an administrator, it has an **Undo** button. A restart has none.
-- Everything else (stop, update, delete, mark a device as known, clean up Docker, tasks, jobs, backups, pull requests, network scans, skipping an update, going back to an earlier version of a task or an agent, undoing what the autopilot did) appears as a card that Farranest writes, not the model, and only happens when you press **Confirm**. So does anything that would stop Farranest itself, such as restarting its container or Docker on its machine. A script, backup plan or agent criteria on the card is shown in full with its line breaks. A skipped version and a discarded fix can be undone from the audit log; a fix comes back only while the update has no newer proposal.
+- Changes that are easy to put right are done at once, and the conversation shows what was done: start or restart a container or a unit, open or close a maintenance window, go back from the last update of a container, check for updates, reread a backup repository, prepare a fix for you to decide on, create, edit, pause, archive or recover a monitor or a service, accept or dismiss a discovered one, stop ignoring something you removed, rename a machine or change its thresholds, mark a machine or a Proxmox guest as always on or not, acknowledge or silence an incident, and change the memory, CPU, restart or healthcheck times of an app in its compose file, within [some ranges](#what-an-agent-changes-in-a-compose-file-by-itself). When the change can be undone and you are an administrator, it has an **Undo** button. A restart has none.
+- Everything else (stop, update, delete, mark a device as known, clean up Docker, tasks, jobs, backups, pull requests, network scans, skipping an update, going back to an earlier version of a task or an agent, undoing what the autopilot did, any other change of a compose file, and every change of an `.env` or of an app's own configuration) appears as a card that Farranest writes, not the model, and only happens when you press **Confirm**. So does anything that would stop Farranest itself, such as restarting its container or Docker on its machine. A script, backup plan or agent criteria on the card is shown in full with its line breaks. A skipped version and a discarded fix can be undone from the audit log; a fix comes back only while the update has no newer proposal.
+- It can [change an app's configuration](../security/#changing-an-apps-files) on the machines that allow it. The card shows the lines that go and the ones that come. Farranest then checks that the container stays up and its monitors pass, and puts the file back if they don't. It never sees or writes a password.
 - It finds things that are not in the lists: archived and paused monitors, archived services, and what Farranest stopped adding because you removed it. "The Library monitor is lost" is enough; you don't need its number, nor the exact spelling: accents, capitals and separators don't matter.
 - It reads the audit log and undoes a change for you, if you are an administrator. It asks first when undoing would delete something, change a setting, or go back past a later change of the same thing or of something tied to it: a service and its monitors, or a machine and its thresholds. The card says which change it undoes. If undoing an edit was the mistake, that can be undone too. API keys and the automatic agents can't undo.
 - Logs, names and release notes reach the model marked as data. After it has read any, it only acts without a card on what you are asking about: something you named, the page you have open, or a container that depends directly on it. Naming a service covers all its containers; naming a container covers only that one. An open incident covers the container it is about. A name that is on two machines needs the machine too, and an everyday word such as `web` or `server` does not count as a name. An address for a monitor or a service counts only if you wrote that same address. For anything else you get a card, which warns you. Naming something to say "do not touch it" also counts as naming it, so read what the chat says it did.
@@ -55,6 +56,28 @@ The assistant opens from its button in the top bar, or from the command palette 
 - It answers in the language of your last message.
 - Conversations are stored in your Farranest, and each person sees only their own.
 - Temperature is 0 for tool use and the agent loop, so decisions repeat.
+
+### What an agent changes in a compose file by itself
+
+On a machine that allows it, the assistant changes these settings of the app you are asking about without a card. A value outside the range asks you first, and so does taking one of them away. A value that comes from a variable, such as `${MEMORY}`, always asks you.
+
+| Setting | Values |
+|---|---|
+| `mem_limit`, `mem_reservation`, `memswap_limit`, `shm_size`, and the memory in `deploy.resources` | From 6 MB to the memory of the machine |
+| `cpus`, and the CPUs in `deploy.resources` | From 0.05 to the CPUs of the machine |
+| `cpu_shares` | 64 to 8192 |
+| `pids_limit`, and the one in `deploy.resources` | 10 to 32768 |
+| `restart` | `always` or `unless-stopped`. `on-failure`, only if the app was not on one of those two |
+| `stop_grace_period` | 1 second to 10 minutes |
+| `interval`, `start_interval` and `timeout` of the healthcheck | 1 second to 10 minutes |
+| `start_period` of the healthcheck | 0 to 30 minutes |
+| `retries` of the healthcheck | 1 to 30 |
+
+When the file uses variables or profiles, the preview of a change that needs you takes at least 5 seconds. It does not say whether Docker Compose accepts a value: if it does not, the change is refused after you approve it, and the file stays as it was.
+
+Farranest does not change a compose file that has a variable in the path of an `include` or an `extends`, such as `${FOLDER}/base.yaml`, or a change that opens more than 1,000 ports in ranges.
+
+A low limit inside the range can still leave an app short later. The change is in *Activity*, with its **Undo** button.
 
 ## Skills
 
@@ -102,7 +125,7 @@ Besides the assistant, four agents call the model at fixed moments. Each has edi
 |---|---|---|
 | **Updates agent** | Before and after an update, a day later, and after a failure | Judge the risk and decide on its own whether to wait before an update (it holds the version for you) and whether an update broke after it (which rolls it back). A fix after a failure is only proposed. |
 | **Inventory agent** | When there are unnamed services or devices: on each autopilot round or once a day, and when you start a round | Suggest names, icons and groups. The autopilot applies them according to its policy for those actions (automatic, ask or never). |
-| **Watchdog** | When an alert opens | Read the incident, what the [`diagnose`](../mcp/#mcp) tool finds about it, logs and metrics, and propose one reversible action (a restart or a remedy task). Whether that runs alone is the autopilot's policy, which starts at *ask*. |
+| **Watchdog** | When an alert opens | Read the incident, what the [`diagnose`](../mcp/#mcp) tool finds about it, logs and metrics, and propose one reversible action (a restart, a remedy task or a change of the app's configuration). Whether the first two run alone is the autopilot's policy, which starts at *ask*. A change of configuration always waits for you, with its differences. |
 | **Diagrams agent** | When the homelab's facts have changed: once a day (06:00) or as soon as they are stable. Also once a week, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
 
 The watchdog reads the [skills](#skills) and the documentation too. The agents read with their own narrow permissions and never delete anything. A remedy task is a task of the incident's machine whose name starts with `remedy-`, with a manual trigger, enabled and applied. Its script runs as root, and if the watchdog's autopilot policy is *automatic* it runs without asking: give that name only to narrow fixes that are safe to repeat. With AI off, or over budget with no model at home, Farranest's own rules decide instead.

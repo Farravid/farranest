@@ -20,10 +20,13 @@ type param struct {
 	Type     string // string | integer | boolean | integer[]
 	Desc     string
 	Required bool
+	Empty    bool // a required text may be ""
 	Enum     []string
 	Min, Max int // integers (and array length for integer[]); 0 = unbounded
 	// MaxLen: longest string (0 = 512); scripts and plans are longer.
 	MaxLen int
+	// Internal: Farranest fills it in (Verdict.Pins); not in the schema.
+	Internal bool
 }
 
 // call is the API request a tool makes through caller.Doer.
@@ -52,7 +55,9 @@ type tool struct {
 	// when it can be.
 	Refuses func(w *world, a args) string
 	// Says is what the card adds to the arguments (Verdict.Says).
-	Says        func(w *world, a args) string
+	Says func(w *world, a args) string
+	// Pins is Verdict.Pins.
+	Pins        func(w *world, a args) map[string]any
 	Destructive bool
 	Idempotent  bool
 	Params      []param
@@ -743,7 +748,7 @@ var baseTools = []tool{
 		Description: "The autopilot's journal, most recent first: what it did or proposed (action, target, title), why (reason; source=ai if the AI suggested it), how it ended (state: applying, verifying, done, failed, undone, awaiting, rejected, skipped) and the result of its verification.",
 		Params: []param{
 			{Name: "state", Type: "string", Desc: "Only those in this state.", Enum: []string{"applying", "verifying", "done", "failed", "undone", "awaiting", "rejected", "skipped"}},
-			{Name: "action", Type: "string", Desc: "Only those of this kind.", Enum: []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "monitors.archive"}},
+			{Name: "action", Type: "string", Desc: "Only those of this kind.", Enum: []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "config.edit", "monitors.archive"}},
 			{Name: "limit", Type: "integer", Desc: "How many (default 50).", Min: 1, Max: 500},
 		},
 		Untrusted: []string{"$[*].title", "$[*].reason", "$[*].result", "$[*].note"},
@@ -849,6 +854,9 @@ func (t *tool) schema() map[string]any {
 	props := map[string]any{}
 	req := []string{}
 	for _, p := range t.Params {
+		if p.Internal {
+			continue
+		}
 		var s map[string]any
 		switch p.Type {
 		case "integer[]":
@@ -919,7 +927,7 @@ func (t *tool) validate(raw map[string]any) (args, error) {
 			if len(p.Enum) > 0 && !contains(p.Enum, s) {
 				return nil, fmt.Errorf("%s is %q, and it must be one of: %s", p.Name, s, strings.Join(p.Enum, ", "))
 			}
-			if p.Required && s == "" {
+			if p.Required && !p.Empty && s == "" {
 				return nil, fmt.Errorf("%s cannot be empty: %s", p.Name, p.Desc)
 			}
 		case "boolean":

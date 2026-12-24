@@ -327,7 +327,7 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 	if h == nil {
 		return pilotgate.Decision{Mode: pilotgate.Never, Note: "action unknown to the pilot"}
 	}
-	if p.ReadOnly && (r.Action == pilotgate.UpdatesPatch || r.Action == pilotgate.RunbooksOnAlert) {
+	if p.ReadOnly && (r.Action == pilotgate.UpdatesPatch || r.Action == pilotgate.RunbooksOnAlert || r.Action == pilotgate.ConfigEdit) {
 		return pilotgate.Decision{Mode: pilotgate.Never, Note: "Farranest is in read-only mode"}
 	}
 	set := p.settings()
@@ -393,14 +393,21 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 	if r.Source == "" {
 		r.Source = "rule"
 	}
+	why := r.Reason
+	if r.Detail != "" {
+		r.Reason = strings.TrimSpace(why + "\n" + r.Detail)
+	}
 	id := p.insertLocked(ctx, r, string(mode), state, note)
 	if id == 0 {
 		return pilotgate.Decision{Mode: pilotgate.Never, Note: "could not record the action"}
 	}
 	if mode == pilotgate.Ask && p.Review != nil {
-		summary := r.Reason
+		summary := why
 		if note != "" {
 			summary = strings.TrimSpace(summary + " (" + note + ")")
+		}
+		if r.Detail != "" {
+			summary = strings.TrimSpace(summary + "\n" + r.Detail)
 		}
 		rid := p.Review.NeedsApproval(ctx, "pilot", id, r.Title, summary, review.NewAction("pilot.approve", map[string]int64{"id": id}))
 		if rid != 0 {
@@ -427,10 +434,17 @@ func (p *Pilot) askNotify(ctx context.Context, id int64, r pilotgate.Request, su
 	if summary != "" {
 		msg = fmt.Sprintf("Action: %s. According to the AI, check it before approving: %s", r.Title, summary)
 	}
+	whole := len(r.Detail) <= maxNotice
+	if !whole {
+		msg = fmt.Sprintf("Action: %s. What it changes does not fit in a notice: read all of it in Farranest before you decide.", r.Title)
+	}
 	n := notify.Notification{Kind: "pilot.ask", Title: fmt.Sprintf("Agent '%s' proposes: %s", agent, r.Title), Message: msg,
 		Severity: notify.SeverityWarning, Tags: []string{"raised_hand"}}
 	if p.PublicURL != nil {
-		if base := strings.TrimRight(p.PublicURL(), "/"); base != "" {
+		if base := strings.TrimRight(p.PublicURL(), "/"); base != "" && !whole {
+			n.Click = base + "/#/"
+			n.Actions = []notify.Action{{Action: "view", Label: "Open Farranest", URL: n.Click}}
+		} else if base != "" {
 			okTok, okHash := token()
 			noTok, noHash := token()
 			p.DB.ExecContext(ctx, `UPDATE pilot_actions SET approve_token=?, reject_token=? WHERE id=?`, okHash, noHash, id)
@@ -443,6 +457,10 @@ func (p *Pilot) askNotify(ctx context.Context, id int64, r pilotgate.Request, su
 	}
 	p.notify(n)
 }
+
+// maxNotice is what of an action's detail fits in a notice on a phone. Nobody
+// approves from one that does not show it all.
+const maxNotice = 1200
 
 // ApprovalTTL is how long the buttons of askNotify work.
 const ApprovalTTL = 24 * time.Hour
@@ -532,7 +550,7 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 	// The incident closed while the proposal waited for a person.
 	var in runbookParams
 	var ended sql.NullInt64
-	if a.Action == pilotgate.RunbooksOnAlert && a.param(&in) == nil && in.IncidentID != 0 &&
+	if (a.Action == pilotgate.RunbooksOnAlert || a.Action == pilotgate.ConfigEdit) && a.param(&in) == nil && in.IncidentID != 0 &&
 		p.DB.QueryRowContext(ctx, `SELECT ended_at FROM incidents WHERE id=?`, in.IncidentID).Scan(&ended) == nil && ended.Valid {
 		p.skipped(ctx, a, errors.New("the alert already closed"))
 		return nil

@@ -24,6 +24,7 @@ import (
 type doneCall struct {
 	method, path string
 	c            caller.Caller
+	body         any
 }
 
 type fakeDoer struct {
@@ -34,7 +35,7 @@ type fakeDoer struct {
 
 func (f *fakeDoer) Do(ctx context.Context, c caller.Caller, method, path string, body any, headers map[string]string) (int, json.RawMessage, error) {
 	f.mu.Lock()
-	f.calls = append(f.calls, doneCall{method, path, c})
+	f.calls = append(f.calls, doneCall{method, path, c, body})
 	f.mu.Unlock()
 	switch {
 	case strings.HasPrefix(path, "/api/v1/services"):
@@ -284,6 +285,79 @@ func TestReadToolRunsEffectToolWaits(t *testing.T) {
 	}
 	if _, err := e.svc.BeginDecision(ctx, sam, actionID(t, rec)); err != ErrDecided {
 		t.Fatalf("second decision: %v", err)
+	}
+}
+
+// What a person says yes to is tied to what the card showed them.
+func TestConfirmedIsWhatWasShown(t *testing.T) {
+	e := newEnv(t)
+	admin := sam
+	admin.Scopes = []string{"read", "logs", "admin"}
+	state := "s1"
+	e.doer.post = func(_ context.Context, path string) (int, string) {
+		if strings.HasSuffix(path, "/files/preview") {
+			return 200, `{"free":false,"keys":["services.jellyfin.ports"],"why":["it changes more"],"state":"` + state + `","diff":[{"op":"+","text":"8081:80"}]}`
+		}
+		return 200, `{"status":"done"}`
+	}
+	conv, _ := e.svc.Create(t.Context(), admin.UserID, "")
+	e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c1", "edit_app_config", `{"container":"1:jellyfin","path":"/srv/compose.yaml","old":"8080:80","new":"8081:80","version":"v"}`))}
+	rec := e.send(t, admin, conv.ID, "Move jellyfin to 8081")
+	if b := string(mustJSON(rec.find("confirm"))); !strings.Contains(b, "it changes services.jellyfin.ports") || !strings.Contains(b, "8081:80") {
+		t.Errorf("the card: %s", b)
+	}
+	state = "s2"
+	e.decide(t, admin, actionID(t, rec), true)
+	last := doneCall{}
+	for _, c := range e.doer.list() {
+		if strings.HasSuffix(c.path, "/files/content") {
+			last = c
+		}
+	}
+	if b := string(mustJSON(last.body)); !strings.Contains(b, `"state":"s1"`) {
+		t.Errorf("done with %s", b)
+	}
+}
+
+// Not even a limit goes without a card once an answer was sent back, and the
+// yes is still tied to what the card showed.
+func TestEditOnceSentBack(t *testing.T) {
+	edit := calls(tc("c1", "edit_app_config", `{"container":"1:jellyfin","path":"/srv/compose.yaml","old":"mem_limit: 24m","new":"mem_limit: 96m","version":"v"}`))
+	empty := func(llm.Request) llm.Msg { return llm.Msg{Role: "assistant"} }
+	admin := sam
+	admin.Scopes = []string{"read", "logs", "admin"}
+	for cards, steps := range [][]func(llm.Request) llm.Msg{{edit}, {empty, edit}} {
+		e := newEnv(t)
+		e.doer.post = func(_ context.Context, path string) (int, string) {
+			if strings.HasSuffix(path, "/files/preview") {
+				return 200, `{"free":true,"keys":["services.jellyfin.mem_limit"],"state":"s1","diff":[{"op":"+","text":"mem_limit: 96m"}]}`
+			}
+			return 200, `{"status":"done"}`
+		}
+		written := func() (n int, state string) {
+			for _, c := range e.doer.list() {
+				if strings.HasSuffix(c.path, "/files/content") {
+					n, state = n+1, string(mustJSON(c.body))
+				}
+			}
+			return n, state
+		}
+		conv, _ := e.svc.Create(t.Context(), admin.UserID, "")
+		e.prov.steps = steps
+		rec := e.send(t, admin, conv.ID, "Give jellyfin more memory")
+		if n, _ := written(); n != 1-cards || len(rec.find("confirm")) != cards {
+			t.Fatalf("%d cards, want %d; written %d times", len(rec.find("confirm")), cards, n)
+		}
+		if cards == 0 {
+			continue
+		}
+		if b := string(mustJSON(rec.find("confirm"))); !strings.Contains(b, "it changes services.jellyfin.mem_limit") || !strings.Contains(b, "mem_limit: 96m") {
+			t.Errorf("the card: %s", b)
+		}
+		e.decide(t, admin, actionID(t, rec), true)
+		if n, b := written(); n != 1 || !strings.Contains(b, `"state":"s1"`) {
+			t.Errorf("written %d times, with %s", n, b)
+		}
 	}
 }
 

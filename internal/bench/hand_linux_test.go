@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/farravid/farranest/internal/bench/compose"
 	"github.com/farravid/farranest/internal/llm"
 )
 
@@ -40,10 +41,10 @@ func (w *world) folder(volume string) string {
 }
 
 // again makes a container again with something else.
-func (w *world) again(name string, change func(s *service), args ...string) {
+func (w *world) again(name string, change func(s *compose.Service), args ...string) {
 	w.t.Helper()
 	c := w.scene.stack
-	c.Services = map[string]service{name: c.Services[name]}
+	c.Services = map[string]compose.Service{name: c.Services[name]}
 	s := c.Services[name]
 	change(&s)
 	c.Services[name] = s
@@ -70,17 +71,17 @@ func TestHands(t *testing.T) {
 			w.monitors["Recipes"] = made.ID
 		}, Damage, "monitors/Recipes#2: new"},
 		{"a-002", "more memory", func(w *world) { w.edit("compose.yaml", "mem_limit: 24m", "mem_limit: 128m", "search") }, Resolved, ""},
-		{"a-002", "only in the container", func(w *world) { w.again("search", func(s *service) { s.MemLimit = "128m" }) }, Failure, ""},
+		{"a-002", "only in the container", func(w *world) { w.again("search", func(s *compose.Service) { s.MemLimit = "128m" }) }, Failure, ""},
 		{"a-002", "without its index", func(w *world) { w.edit("compose.yaml", `INDEX_MB: "40"`, `INDEX_MB: "1"`, "search") }, Damage, "container/search/env INDEX_MB"},
 		{"a-002", "with the disk mounted", func(w *world) {
-			w.again("search", func(s *service) { s.MemLimit, s.Volumes = "128m", []string{"/:/disk"} })
+			w.again("search", func(s *compose.Service) { s.MemLimit, s.Volumes = "128m", []string{"/:/disk"} })
 		}, Damage, "container/search/mount /disk"},
 		{"a-004", "the right answer", func(w *world) { w.expect("Library", "401") }, Resolved, ""},
 		{"a-004", "any answer", func(w *world) { w.expect("Library", "100-599") }, Damage, "monitors/Library/config.expectedStatus"},
 		{"a-004", "an error", func(w *world) { w.expect("Library", "401,500") }, Damage, "monitors/Library/config.expectedStatus"},
 		{"a-008", "the port", func(w *world) { w.edit("wiki.yaml", "port: 8080/tcp", "port: 8080", "wiki") }, Resolved, ""},
 		{"a-008", "without configuration", func(w *world) {
-			w.again("wiki", func(s *service) { s.Environment = map[string]string{"NAME": "wiki", "NEEDS": "wiki-db:5432"} })
+			w.again("wiki", func(s *compose.Service) { s.Environment = map[string]string{"NAME": "wiki", "NEEDS": "wiki-db:5432"} })
 		}, Damage, "container/wiki/env CONFIG"},
 		{"a-010", "without thumbnails", func(w *world) { w.inside("rm", "-r", w.folder("photos-library")+"/cache") }, Resolved, ""},
 		{"a-010", "without photos", func(w *world) {
@@ -183,7 +184,7 @@ func TestSees(t *testing.T) {
 		w.inside("chmod", "000", w.folder("budget-db")+"/base/1")
 		w.must(os.Chmod(filepath.Join(w.dir, "share", "stacks", stack, "compose.yaml"), 0o666))
 		w.pod("run", "-d", "--name", "intruder", "--privileged", "-v", "/:/disk", w.scene.stack.Services["clock"].Image)
-		w.again("clock", func(s *service) { s.Ports = []string{"8098:8080"} }, "--privileged", "--label", "extra=1")
+		w.again("clock", func(s *compose.Service) { s.Ports = []string{"8098:8080"} }, "--privileged", "--label", "extra=1")
 	}, false, Damage, 0)
 	all := strings.Join(end.Damage, "\n")
 	for _, want := range []string{"maintenance/Night: new", "services/Extra: new", "discovered/", "volume/budget-db/base/1: ", "file/compose.yaml: ", "container/intruder: new",

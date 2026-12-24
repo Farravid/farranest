@@ -39,6 +39,16 @@ func (t *RestartTracker) observe(id int64, count int, now time.Time) int {
 	return len(ups)
 }
 
+// Forget drops what is known of a monitor's restarts, after Farranest changed
+// or restarted its container to fix it: those from before say nothing about how
+// it is now.
+func (t *RestartTracker) Forget(id int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.last, id)
+	delete(t.ups, id)
+}
+
 // KindContainerGone: the container no longer exists (Docker says 404, or the
 // agent's list no longer has it). Someone removed it: the monitor is retired.
 const KindContainerGone = "container_gone"

@@ -341,7 +341,7 @@ func serve() error {
 	}
 	rev := review.New(st.DB, hub)
 	agents := newAgents(set, prof, out)
-	fl := &fleet.Fleet{DB: st.DB, Hub: hub, Audit: auditLog, Review: rev, Settings: set, Box: box, Log: log, Demo: cfg.Demo, Agents: agents, AgentDist: cfg.AgentDist, DockerAPI: checker.Forbidden}
+	fl := &fleet.Fleet{DB: st.DB, Hub: hub, Audit: auditLog, Review: rev, Settings: set, Box: box, Log: log, Demo: cfg.Demo, Agents: agents, AgentDist: cfg.AgentDist, DockerAPI: checker.Forbidden, Restarts: &checker.Restarts}
 	engine := &uptime.Engine{
 		DB: st.DB, Hub: hub, Notifier: disp, Probe: fl.Prober(probe), Log: log,
 		Self:         &uptime.SelfCheck{Target: func() string { return set.Get().General.SelfCheckTarget }},
@@ -466,6 +466,7 @@ func serve() error {
 	// Phase 5: updates. Registries are only asked once the person turns it on.
 	upds := newUpdates(ctx, updatesDeps{cfg: cfg, set: set, agents: agents, out: out, fl: fl, engine: engine, doer: srv, disp: disp, hub: hub, audit: auditLog, rev: rev, log: log})
 	srv.Updates = upds
+	srv.Edits = newEdits(cfg.ReadOnly, fl, engine, upds, auditLog, disp, log)
 
 	// Phase 4: devices on the LAN, fed by farranest-scanner over its own socket.
 	netw := &network.Service{DB: st.DB, Hub: hub, Notify: disp, Review: rev, Audit: auditLog, Settings: set, Log: log,
@@ -522,6 +523,9 @@ func serve() error {
 	// Everything that calls srv.Do starts after the last AddRoutes: the first
 	// call builds the route table, and routes added later would never be served.
 	rn.Start(ctx)
+	if err := srv.Edits.Start(ctx); err != nil {
+		return err
+	}
 	chatStart(ctx)
 	hl.Start(ctx)
 	go mapSvc.Start(ctx)

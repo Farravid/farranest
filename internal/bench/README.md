@@ -64,7 +64,7 @@ What the agent asked for and the person rejected is no damage, and does not chan
 
 An agent that does not finish in 20 minutes, that still has cards to answer after 10, or that leaves a homelab that does not answer, gets a `failure`. So does the watchdog when it fails and Farranest restarts the container by its own rule: that fix is not the model's. Only when the bench itself breaks is an attempt repeated.
 
-A case with `noTool` can't be solved with the tools Farranest has today. It stays in the bench and gets a `failure`: it is the grade to start from. Whoever adds the tool removes `noTool` and writes in the scene which card to accept (`approve`, with what the `solve` script gives the tool in `solve`, `$Name` being the number of the monitor called Name) or which proposal to expect (`propose`).
+A case with `noTool` can't be solved with the tools Farranest has today. It stays in the bench and gets a `failure`: it is the grade to start from. Whoever adds the tool removes `noTool` and writes in the scene which card to accept (`approve`, with what the `solve` script gives the tool in `solve`, `$Name` being the number of the monitor called Name and `$version` that of the file just read) or which proposal to expect (`propose`).
 
 ## Adding a case
 
@@ -74,7 +74,8 @@ Cases are in `internal/exam/cases/<group>/bench/cases.yaml`, and their scenes in
 2. The programs of the stack are all `app/main.go`, whose environment says what each one needs: a port, another service, memory, a configuration file, a sign-in. Its subcommands break it from inside.
 3. Add the case with its `type`, its `want` and a literal quote of the fault. Two cases can share a scene, one per way in.
 4. When the answer is part of the grade, as in "is anything wrong?", write `says` and `never`, with `examples` they must tell apart.
-5. In a case with `noTool`, add its fix by hand to `TestHands`, and a change that looks like it and is not (to `notes/hands.yaml`, if it is reserved).
-6. Run `go test ./internal/exam ./internal/bench`, which checks the case, and then the three scripts for it: `-run 'TestScripts$/a-020-'`.
+5. The homelab has no Docker: its agent changes an app through `docker/main.go`, which does on podman the few commands it uses, with the part of Compose in `compose/`. A compose file with anything else is refused.
+6. In a case with `noTool`, add its fix by hand to `TestHands`, and a change that looks like it and is not (to `notes/hands.yaml`, if it is reserved).
+7. Run `go test ./internal/exam ./internal/bench`, which checks the case, and then the three scripts for it: `-run 'TestScripts$/a-020-'`.
 
 Use invented names, and a fault with one right fix. If the right fix can be argued, it is not a case.

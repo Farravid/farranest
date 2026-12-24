@@ -65,6 +65,19 @@ It only reads, and each read has a time and size limit. The agent replaces secre
 
 Reading logs, processes, folder sizes, unit definitions, container details and files needs the `logs` permission. The rest needs `read`. This is on by default. To refuse it on a machine, set `allow.look: false` in its `agent.yml` and restart the agent: Farranest cannot change that.
 
+## Changing an app's files
+
+An AI agent, or an API key with the `admin` permission, can change an app's compose file, its `.env` or its configuration files, for example to raise a memory limit that is too low. This is **off by default**. You turn it on for each machine, in the machine itself, with `allow.edit: true` and the folders of your apps in `compose.roots`: Farranest cannot turn it on. The agent needs Docker for it, so on that machine it is equivalent to root.
+
+- **What it does without asking**: limits of memory, CPU and processes, the restart policy, and the times of the healthcheck, in the compose file of the app the conversation is about, [within some ranges](../ai/#what-an-agent-changes-in-a-compose-file-by-itself). Farranest compares what Docker Compose understands before and after, so another change hidden in an anchor or in a second file is found.
+- **What waits for you**: everything else, with the settings and the lines that change on the card, and the services that restart. That includes ports, networks, volumes, images, users, commands, environment variables, any setting Farranest does not know, and every `.env` or file of the app itself. When nobody is there, any change waits. If it is too long for a notice on your phone, the notice has no button to approve and takes you to Farranest, which shows it whole. If the app's files change before you answer, the change is not made and has to be asked for again.
+- **What it refuses**: a change that has Docker Compose read a file outside `compose.roots`, an address, or a path with a variable; and one that also reaches another app of the same file, which has to be asked for from that app. A project that already includes something from git or a registry cannot be changed from Farranest.
+- **Secrets**: the AI sees them as `‹hidden›`, and a change that touches, moves or copies one is refused. So is one that writes a new password: you have to do that yourself.
+- **If it goes wrong**: the previous file is kept for 30 days. If the container does not stay up, or its healthcheck or monitors fail, the file goes back and the app is brought up with it again. If that is not possible, you get a notice. You can also undo a change from *Activity* or from the chat. If someone changed the file later, Farranest leaves it alone.
+- **Files in git**: when the file is in a repository Farranest knows, it opens a pull request instead.
+
+## Network checks from a machine
+
 A one-off network check from a machine needs the `admin` permission and `checks.enabled` on that machine. It never follows a redirect. In the chat, a check of a private IPv4 address or of the machine itself runs without asking: a port, a ping, or the front page of a web address. Any other shows you a card first, because an address outside could carry away what the AI has read, and opening a path such as `/reboot` does something on some devices.
 
 ## Known and accepted risks
