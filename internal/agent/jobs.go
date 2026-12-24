@@ -124,13 +124,14 @@ func (j *Jobs) Refresh(ctx context.Context) {
 // usual reading every JobsInterval reports its end.
 const followFor = time.Hour
 
-// Follow reads every `every` after jobs.run until neither the job nor a
-// Farranest task (a plan starts its copies) is running, so the hub does not
-// wait JobsInterval to show how it went.
+// Follow reads after jobs.run until neither the job nor a Farranest task (a
+// plan starts its copies) is running, so the hub does not wait JobsInterval to
+// show how it went. The longer it runs, the further apart: a reading asks the
+// journal about every timer.
 func (j *Jobs) Follow(ctx context.Context, id string, every time.Duration) {
 	ctx, cancel := context.WithTimeout(ctx, followFor)
 	defer cancel()
-	for {
+	for start := time.Now(); ; every = max(every, min(time.Since(start)/4, time.Minute)) {
 		select {
 		case <-ctx.Done():
 			return
