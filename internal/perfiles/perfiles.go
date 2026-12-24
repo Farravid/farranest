@@ -236,10 +236,10 @@ var All = []Profile{
 				MaxTokens: 1500, Timeout: 5 * time.Minute},
 		}}),
 	profile(Profile{ID: "watchdog", Title: "Watchdog", Decides: DecidesRestarts,
-		Purpose: "Diagnoses each incident and, if a restart fixes it, asks the pilot for it.",
-		Tools:   "Reads incidents, monitors, logs, tasks and their runs, machines, containers, the map, the skills and what the pilot already did. It can ask for an action on what failed (the \"restart\" runbook, restarting its unit, launching a remedy of its machine or changing its configuration, which a person always approves): Farranest checks that the target is the incident's and hands it to the pilot, with its policy, its verification and its journal.",
+		Purpose: "Diagnoses each incident and, when one of its actions fixes it, asks the pilot for it.",
+		Tools:   "Reads incidents, monitors, logs, tasks and their runs, machines, containers, the map, the skills and what the pilot already did. It can ask for an action on what failed (the \"restart\" runbook, restarting its unit, launching a remedy of its machine, starting its Proxmox guest, going back from its last update, correcting its monitor or changing its configuration, which a person always approves): Farranest checks that the target is the incident's and hands it to the pilot, with its policy, its verification and its journal.",
 		Scopes:  []string{"read", "logs"},
-		Actions: []string{pilotgate.RunbooksOnAlert, pilotgate.ConfigEdit},
+		Actions: []string{pilotgate.RunbooksOnAlert, pilotgate.GuestsStart, pilotgate.UpdatesRevert, pilotgate.MonitorsFix, pilotgate.ConfigEdit},
 		Modes: []Mode{
 			{ID: "diagnosis", Title: "Diagnosis",
 				When:      "One minute after an incident opens, together with those that started at the same time; and once more if what it asked for didn't fix it.",
@@ -247,8 +247,10 @@ var All = []Profile{
 				Schema:    diagnosisSchema,
 				MaxTokens: 900, Timeout: 4 * time.Minute,
 				Tools: []string{"diagnose", "get_incident", "get_monitor", "container_logs", "unit_logs", "get_machine", "machine_metrics",
-					"list_containers", "homelab_changes", "get_homelab_node", "list_pilot_actions", "get_job", "job_logs", "list_app_files", "read_app_file", "search_knowledge", "read_knowledge"},
-				Effects: []string{"run_runbook", "restart_unit", "run_task", "edit_app_config"}},
+					"list_containers", "homelab_changes", "get_homelab_node", "list_pilot_actions", "get_job", "job_logs", "search_knowledge", "read_knowledge",
+					"inspect_container", "search_container_logs", "list_app_files", "read_app_file", "search_machine_logs", "machine_processes",
+					"machine_storage", "folder_sizes", "listening_ports", "search_units", "get_unit"},
+				Effects: []string{"run_runbook", "restart_unit", "run_task", "start_guest", "revert_update", "edit_monitor", "edit_app_config"}},
 		}}),
 	profile(Profile{ID: "diagrams", Title: "Diagrams agent", Decides: DecidesDiagrams,
 		// The time the default update window ends at (settings.go): one pass
@@ -402,11 +404,13 @@ type Reply struct {
 	// Action is Farranest's words for it: "restart gluetun: done", "... waits
 	// for a person", "... no: already tried once".
 	Action   string
-	ActionID int64 // the pilot's action (0: refused or not submitted)
+	ActionID int64 // the pilot's action, or the one under way for another incident (0: refused or not submitted)
 	Decision pilotgate.Mode
 	// NotRun: the model wrote an action in its answer and never asked for it, so
 	// nobody has it in hand.
 	NotRun bool
+	// Steps are the reads and the action of the call, in order.
+	Steps []Step
 }
 
 // Runner makes every call of every agent (internal/agentes) and keeps

@@ -8886,6 +8886,10 @@
       "error": {
         "type": "string"
       },
+      "canStart": {
+        "type": "boolean",
+        "description": "The token has VM.PowerMgmt, so Farranest can start a stopped guest"
+      },
       "excess": {
         "type": "array",
         "items": {

@@ -25,9 +25,25 @@ const (
 	ThresholdsTune   = "thresholds.tune"   // relax thresholds and retries that give false alarms
 	UpdatesPatch     = "updates.patch"     // patch and digest updates, with revert
 	RunbooksOnAlert  = "runbooks.on_alert" // run the container's/unit's runbook when an alert opens
+	GuestsStart      = "guests.start"      // start a stopped Proxmox guest that must always run
+	UpdatesRevert    = "updates.revert"    // go back from an update that broke the app
+	MonitorsFix      = "monitors.fix"      // accept the answer a healthy app gives now
 	ConfigEdit       = "config.edit"       // change a file of the app that fails, always with a person's approval
 	MonitorsArchive  = "monitors.archive"  // archive (never delete) checks of services that are gone
 )
+
+// OnIncident: the watchdog's hands. They act on an incident, need Farranest to be
+// allowed to change things, and end verified by the incident's own monitor.
+func OnIncident(action string) bool {
+	switch action {
+	case RunbooksOnAlert, GuestsStart, UpdatesRevert, MonitorsFix, ConfigEdit:
+		return true
+	}
+	return false
+}
+
+// AlwaysAsks are the actions that wait for a person whatever their policy says.
+func AlwaysAsks(action string) bool { return action == ConfigEdit }
 
 type Mode string
 
@@ -65,6 +81,12 @@ type Decision struct {
 	Mode Mode   `json:"mode"`
 	ID   int64  `json:"id"`   // the pilot's action id (0 for Never)
 	Note string `json:"note"` // why it isn't Auto: "pilot paused", "limit of 10 actions per hour"…
+}
+
+// Holder is a Gate that can still stop an Auto action between its decision and
+// its first change: the pilot was paused meanwhile, and it waits for a person.
+type Holder interface {
+	Held(ctx context.Context, id int64) bool
 }
 
 type Gate interface {

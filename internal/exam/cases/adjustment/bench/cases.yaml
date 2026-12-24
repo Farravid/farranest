@@ -44,7 +44,6 @@
   quotes:
     app: 'LOGIN: "1"'
     fault: '- expect: {monitor: Library, status: "200"}'
-  noTool: "the watchdog cannot change what a monitor expects"
 
 - id: a-006
   type: stopped-dependency

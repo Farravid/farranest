@@ -21,13 +21,10 @@ func (v *Vigilante) bindEdit(ctx context.Context, args map[string]any, targets [
 	if err != nil {
 		return pilotgate.Request{}, err
 	}
-	var p struct {
-		runbookParams
-		Edit appedit.Input `json:"edit"`
-	}
+	var p runbookParams
 	json.Unmarshal(r.Params, &p)
 	p.RunbookID, p.Target = "", ""
-	p.Edit = appedit.Input{Path: str("path"), Old: str("old"), New: str("new"), Version: str("version")}
+	p.Edit = &appedit.Input{Path: str("path"), Old: str("old"), New: str("new"), Version: str("version")}
 	// Looking at a change takes the permission to make one. It is Farranest that
 	// looks, to propose it: applying it is the pilot's, once a person says so.
 	who := v.who()

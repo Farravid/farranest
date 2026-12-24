@@ -210,7 +210,7 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	} else if c.Outcome == nil {
 		act.Verdict = "Answered"
 	}
-	rep := perfiles.Reply{Text: out, NotRun: notRun, Model: cfg.Model, Tokens: act.Tokens}
+	rep := perfiles.Reply{Steps: lp.steps, Text: out, NotRun: notRun, Model: cfg.Model, Tokens: act.Tokens}
 	if err != nil {
 		act.Error = err.Error()
 		if c.Fallback != nil {
@@ -280,7 +280,8 @@ func (r *Runner) submit(ctx context.Context, c perfiles.Call, req pilotgate.Requ
 	if why == "" {
 		why = "the pilot does not do it"
 	}
-	return fmt.Sprintf("%s: not done (%s)", req.Title, why), 0, d.Mode
+	// An ID here is the action under way for another incident: this one waits for it.
+	return fmt.Sprintf("%s: not done (%s)", req.Title, why), d.ID, d.Mode
 }
 
 func clip(s string, n int) string {

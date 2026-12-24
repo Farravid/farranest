@@ -568,6 +568,7 @@ func TestRemedyRunsAndIsVerifiedByItsRun(t *testing.T) {
 	}
 	// The incident being still open says nothing about a remedy.
 	w.doer.resp["GET /api/v1/incidents?monitorId=5"] = `[{"id":3}]`
+	w.doer.resp["GET /api/v1/monitors/5"] = `{"type":"job"}`
 	run("ok", start.Add(time.Second))
 	if pending, res, err := verifyRunbook(ctx, w.p, a); pending || err != nil || !strings.Contains(res, "code 0") {
 		t.Fatalf("ok: %v %q %v", pending, res, err)
@@ -800,19 +801,21 @@ func TestDigestSkipsItemsBeingDecided(t *testing.T) {
 	}
 }
 
-// A proposal approved after its incident closed is not run.
+// A proposal approved after its incident closed is not run, and whoever
+// approved it hears it.
 func TestApproveSkipsAClosedIncident(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 	w.p.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(5,'{}',0)`)
-	w.p.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,ended_at,cause) VALUES(3,5,'down',0,1,'x')`)
+	w.p.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,ended_at,cause) VALUES(3,5,'down',0,NULL,'x')`)
 	w.set.Policies["runbooks.on_alert"] = "ask"
 	d := w.p.Decide(ctx, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: "incident:3", Title: "Restart x", Source: "agent:watchdog",
 		Params: json.RawMessage(`{"runbookId":"restart","target":"1:x","incidentId":3,"monitorId":5}`)})
 	var rid int64
 	w.p.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&rid)
-	if _, err := w.p.Review.Decide(ctx, rid, "approve", "sam"); err != nil {
-		t.Fatal(err)
+	w.p.DB.Exec(`UPDATE incidents SET ended_at=1 WHERE id=3`)
+	if _, err := w.p.Review.Decide(ctx, rid, "approve", "sam"); !errors.Is(err, review.ErrDecided) {
+		t.Fatalf("approved: %v", err)
 	}
 	a, _ := w.p.get(ctx, d.ID)
 	if a.State != "skipped" || a.Result == nil || !strings.Contains(*a.Result, "the alert already closed") || w.doer.called("POST /api/v1/runbooks/restart/run") {

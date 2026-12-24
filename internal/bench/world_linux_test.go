@@ -283,7 +283,7 @@ func (w *world) hub(bin string, conn llm.Conn, autopilot string) {
 	}
 	w.call("PUT", "pilot", map[string]any{"paused": false, "maxPerHour": 20, "useAI": false, "allowExternalAI": true,
 		"policies": map[string]string{"services.accept": "never", "services.classify": "never", "devices.name": "never", "thresholds.tune": "never",
-			"updates.patch": "never", "runbooks.on_alert": autopilot, "monitors.archive": "never"}, "digest": map[string]bool{}}, nil)
+			"updates.patch": "never", "runbooks.on_alert": autopilot, "guests.start": autopilot, "updates.revert": autopilot, "monitors.fix": autopilot, "monitors.archive": "never"}, "digest": map[string]bool{}}, nil)
 
 	parents := map[string]any{}
 	if !eventually(60*time.Second, func() bool {

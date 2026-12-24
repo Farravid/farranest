@@ -70,3 +70,9 @@ test('a change that was cut says what to look at, and where', () => {
     assert.ok(got.key in en && got.key in es, got.key)
   }
 })
+
+test('the actions an agent may do alone are told one by one', () => {
+  const [a] = cardArgs({ name: 'propose_agent_change', args: { actions: 'runbooks.on_alert, updates.revert' }, action: action({}) })
+  assert.deepEqual(a.list, [{ key: 'pilot.action.runbooks.on_alert', text: 'runbooks.on_alert' }, { key: 'pilot.action.updates.revert', text: 'updates.revert' }])
+  for (const x of a.list ?? []) assert.ok(x.key in en, x.key)
+})

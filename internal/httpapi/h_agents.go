@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/settings"
 )
 
@@ -74,10 +77,14 @@ type agentModeView struct {
 // pilot's policy of its actions, said once for rules and agents
 // (perfiles.AutonomyOf).
 type agentActsView struct {
-	// Actions are the pilot's action ids its effects become.
-	Actions []string `json:"actions"`
+	// Actions are the pilot's action ids its effects become, Policies the
+	// policy of each one, as an autonomy word, and Mixed says that they differ:
+	// then the autonomy alone doesn't tell what the agent does by itself.
+	Actions  []string          `json:"actions"`
+	Policies map[string]string `json:"policies"`
+	Mixed    bool              `json:"mixed"`
 	// Braked: its last automatic actions failed in a row, so it proposes
-	// until a person puts it back in "auto" (nil: it isn't).
+	// until a person releases its brake (nil: it isn't).
 	BrakedSince *time.Time `json:"brakedSince"`
 }
 
@@ -180,8 +187,9 @@ func sameModel(a, b *perfiles.Model) bool {
 }
 
 // strictestPolicy reads the pilot's policy of some actions as an autonomy
-// word ("": no actions). Actions share one policy; if a person set them apart
-// on the pilot's page, the strictest counts.
+// word ("": no actions). If they differ (a person set them apart, or some are
+// newer than that choice), the strictest counts. One that always asks counts
+// only when there is no other.
 func strictestPolicy(set settings.Pilot, actions []string) string {
 	if len(actions) == 0 {
 		return ""
@@ -189,11 +197,29 @@ func strictestPolicy(set settings.Pilot, actions []string) string {
 	rank := map[string]int{"auto": 0, "ask": 1, "never": 2}
 	pol := "auto"
 	for _, a := range actions {
+		if pilotgate.AlwaysAsks(a) && len(actions) > 1 {
+			continue
+		}
 		if m := set.Mode(a); rank[m] > rank[pol] {
 			pol = m
 		}
 	}
 	return perfiles.AutonomyOf(pol)
+}
+
+// policyFor is the policy an autonomy gives an action.
+func policyFor(autonomy, action string) string {
+	pol := perfiles.PolicyOf(autonomy)
+	if pol == "auto" && pilotgate.AlwaysAsks(action) {
+		return "ask"
+	}
+	return pol
+}
+
+// policyNow is an action's policy as it works: "auto" is "ask" for one that
+// always asks.
+func policyNow(set settings.Pilot, action string) string {
+	return policyFor(perfiles.AutonomyOf(set.Mode(action)), action)
 }
 
 // agentAutonomy is the pilot's policy of an agent's actions as a word ("":
@@ -281,7 +307,12 @@ func (s *Server) agentView(ctx context.Context, p perfiles.Profile, c *req) agen
 	v.Decides = s.agentDecides(p)
 	if au := s.agentAutonomy(p); au != "" {
 		v.Autonomy = &au
-		v.Acts = &agentActsView{Actions: p.Actions}
+		set := s.Settings.Get().Pilot
+		v.Acts = &agentActsView{Actions: p.Actions, Policies: map[string]string{}}
+		for _, a := range p.Actions {
+			v.Acts.Policies[a] = perfiles.AutonomyOf(policyNow(set, a))
+			v.Acts.Mixed = v.Acts.Mixed || policyNow(set, a) != policyFor(au, a)
+		}
 		if b, ok := s.Pilot.(pilotBrakes); ok {
 			v.Acts.BrakedSince = b.Braked(ctx, "agent:"+p.ID)
 		}
@@ -447,11 +478,16 @@ type agentInput struct {
 	Original bool `json:"original"`
 	// Model: null is the default connection; an object, a connection of
 	// Settings › AI and maybe another model on it.
-	Model json.RawMessage `json:"model"`
+	Model json.RawMessage `json:"model,omitempty"`
 	// Autonomy: auto | ask | never, only for an agent that acts.
 	// It is the pilot's policy of its actions: it changes that policy, not
 	// a version of the agent.
 	Autonomy *string `json:"autonomy"`
+	// Actions are the action ids the autonomy is for (left out: all of the
+	// agent's). "auto" has to name the ones it would let act alone.
+	Actions []string `json:"actions"`
+	// Release lifts the brake, and changes no policy.
+	Release bool `json:"release"`
 	// Budget: tokens a month on a paid model (0: no limit).
 	Budget *int `json:"budget"`
 	// DailyAt is the time of day ("06:00") an agent that can wait works at
@@ -475,8 +511,10 @@ type agentState struct {
 	model    *perfiles.Model
 	budget   int
 	autonomy string
-	// setAutonomy: the person chose it (so "auto" lifts a brake).
-	setAutonomy bool
+	// policies are the pilot's policies it changes, by action.
+	policies map[string]string
+	// release: the brake is lifted, by itself or with "auto".
+	release bool
 	// settings are kept apart from the version too.
 	settings perfiles.SettingsChange
 }
@@ -505,7 +543,34 @@ func (s *Server) agentNext(id string, in agentInput) (agentState, error) {
 		if st.autonomy == "" {
 			return st, perfiles.ErrInvalid{Msg: "This agent does not act, so it has no autonomy"}
 		}
-		st.autonomy, st.setAutonomy = *in.Autonomy, true
+		st.autonomy, st.policies = *in.Autonomy, map[string]string{}
+		set := s.Settings.Get().Pilot
+		for _, a := range in.Actions {
+			if !slices.Contains(p.Actions, a) {
+				return st, perfiles.ErrInvalid{Msg: fmt.Sprintf("%s is not an action of this agent: %s", a, strings.Join(p.Actions, ", "))}
+			}
+		}
+		for _, a := range p.Actions {
+			if pol := policyFor(*in.Autonomy, a); pol != policyNow(set, a) && (len(in.Actions) == 0 || slices.Contains(in.Actions, a)) {
+				st.policies[a] = pol
+			}
+		}
+		if *in.Autonomy == perfiles.AutonomyAuto {
+			// Whoever turns it on sees what they turn on: an install may have
+			// chosen "auto" when the agent could do less.
+			if len(in.Actions) == 0 && len(st.policies) > 0 {
+				return st, perfiles.ErrInvalid{Msg: fmt.Sprintf("Name in \"actions\" what it may do without asking: %s", strings.Join(slices.Sorted(maps.Keys(st.policies)), ", "))}
+			}
+			st.release = true
+		}
+	} else if len(in.Actions) > 0 {
+		return st, perfiles.ErrInvalid{Msg: "\"actions\" goes with an autonomy"}
+	}
+	if in.Release {
+		if st.autonomy == "" {
+			return st, perfiles.ErrInvalid{Msg: "This agent does not act, so it has no autonomy"}
+		}
+		st.release = true
 	}
 	if in.Budget != nil {
 		st.budget = *in.Budget
@@ -553,8 +618,6 @@ func (s *Server) agentNext(id string, in agentInput) (agentState, error) {
 	return st, nil
 }
 
-// agentChange says in a line what changes from cur (with autonomy curAu)
-// to next.
 // joinChanges chains the parts so the catalog can translate each in turn.
 func joinChanges(parts []string) string {
 	if len(parts) == 1 {
@@ -563,7 +626,8 @@ func joinChanges(parts []string) string {
 	return fmt.Sprintf("%s; also %s", parts[0], joinChanges(parts[1:]))
 }
 
-func agentChange(ai settings.AI, p perfiles.Profile, cur perfiles.Version, curAu string, curSet perfiles.Settings, next agentState) string {
+// agentChange says in a line what changes from cur to next.
+func agentChange(ai settings.AI, p perfiles.Profile, cur perfiles.Version, curSet perfiles.Settings, next agentState) string {
 	var parts []string
 	switch {
 	case next.criteria == cur.Criteria:
@@ -575,8 +639,11 @@ func agentChange(ai settings.AI, p perfiles.Profile, cur perfiles.Version, curAu
 	if !sameModel(cur.Model, next.model) {
 		parts = append(parts, fmt.Sprintf("AI connection %s", modelLabel(ai, next.model)))
 	}
-	if next.autonomy != curAu {
-		parts = append(parts, fmt.Sprintf("autonomy “%s” (pilot policy of %s)", next.autonomy, strings.Join(p.Actions, ", ")))
+	if len(next.policies) > 0 {
+		parts = append(parts, fmt.Sprintf("autonomy “%s” (pilot policy of %s)", next.autonomy, strings.Join(slices.Sorted(maps.Keys(next.policies)), ", ")))
+	}
+	if next.release {
+		parts = append(parts, "releases its brake")
 	}
 	if next.budget != cur.Budget {
 		parts = append(parts, fmt.Sprintf("budget %s", budgetLabel(next.budget)))
@@ -631,6 +698,15 @@ func (s *Server) agentsUpdate(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if needsPerson {
+		// The request keeps what its text says, and no more: a policy a person
+		// changes before approving is not in it.
+		if in.Autonomy != nil {
+			in.Actions = slices.Sorted(maps.Keys(next.policies))
+			if in.Release = next.release; len(in.Actions) == 0 {
+				in.Autonomy = nil
+			}
+			body, _ = json.Marshal(in)
+		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		s.requestApproval(w, r, c, s.routeByOp("agentsUpdate"))
 		return
@@ -680,12 +756,9 @@ func (s *Server) agentsRestore(w http.ResponseWriter, r *http.Request, c *req) {
 func (s *Server) agentSave(w http.ResponseWriter, r *http.Request, c *req, p perfiles.Profile, next agentState, note string) {
 	ctx := r.Context()
 	cur := s.Agents.Current(p.ID)
-	curAu := s.agentAutonomy(p)
-	if next.setAutonomy && next.autonomy != "" {
-		if err := s.setAgentAutonomy(ctx, c, p, curAu, next.autonomy); err != nil {
-			s.agentErr(w, err)
-			return
-		}
+	if err := s.setAgentPolicies(ctx, c, p, next); err != nil {
+		s.agentErr(w, err)
+		return
 	}
 	was, set, err := s.Agents.ChangeSettings(ctx, p.ID, next.settings)
 	if err != nil {
@@ -697,7 +770,7 @@ func (s *Server) agentSave(w http.ResponseWriter, r *http.Request, c *req, p per
 		s.Hub.Publish("agent", map[string]any{"id": p.ID})
 	}
 	if versionChanged(cur, next) {
-		change := agentChange(s.Settings.Get().AI, p, cur, curAu, set, agentState{criteria: next.criteria, model: next.model, budget: next.budget, autonomy: curAu})
+		change := agentChange(s.Settings.Get().AI, p, cur, set, agentState{criteria: next.criteria, model: next.model, budget: next.budget})
 		v, err := s.Agents.Save(ctx, p.ID, next.criteria, next.model, cur.Autonomy, next.budget, c.actor(), strings.TrimSpace(note))
 		if err != nil {
 			s.agentErr(w, err)
@@ -718,29 +791,26 @@ func (s *Server) agentSave(w http.ResponseWriter, r *http.Request, c *req, p per
 	writeJSON(w, 200, d)
 }
 
-// setAgentAutonomy writes an agent's autonomy where it lives: the pilot's
-// policy of its actions. "auto" also lifts its brake.
-func (s *Server) setAgentAutonomy(ctx context.Context, c *req, p perfiles.Profile, from, to string) error {
-	pol := perfiles.PolicyOf(to)
-	if to != from {
+// setAgentPolicies writes an agent's autonomy where it lives, the pilot's policy
+// of the actions that change, and lifts its brake if asked to.
+func (s *Server) setAgentPolicies(ctx context.Context, c *req, p perfiles.Profile, next agentState) error {
+	if len(next.policies) > 0 {
 		prev, err := s.Settings.Update(ctx, func(a *settings.All) error {
 			if a.Pilot.Policies == nil {
 				a.Pilot.Policies = map[string]string{}
 			}
-			for _, id := range p.Actions {
-				a.Pilot.Policies[id] = pol
-			}
+			maps.Copy(a.Pilot.Policies, next.policies)
 			return nil
 		})
 		if err != nil {
 			return err
 		}
 		s.Audit.Record(ctx, c.actor(), "settings.pilot", "settings:pilot",
-			fmt.Sprintf("Autonomy of agent “%s”: %s → %s (pilot policy of %s: %s)", p.Title, from, to, strings.Join(p.Actions, ", "), pol),
+			fmt.Sprintf("Autonomy of agent “%s”: “%s” for %s", p.Title, next.autonomy, strings.Join(slices.Sorted(maps.Keys(next.policies)), ", ")),
 			audit.NewUndo("settings.restore", prev))
 		s.Hub.Publish("pilot", map[string]any{"settings": true})
 	}
-	if b, ok := s.Pilot.(pilotBrakes); ok && to == perfiles.AutonomyAuto {
+	if b, ok := s.Pilot.(pilotBrakes); ok && next.release {
 		b.Release(ctx, "agent:"+p.ID, c.actor())
 	}
 	return nil
@@ -790,7 +860,7 @@ func (s *Server) describeAgent(ctx context.Context, op string, r *http.Request, 
 	if !ok {
 		return ""
 	}
-	change := agentChange(s.Settings.Get().AI, p, s.Agents.Current(p.ID), s.agentAutonomy(p), s.Agents.Settings(p.ID), next)
+	change := agentChange(s.Settings.Get().AI, p, s.Agents.Current(p.ID), s.Agents.Settings(p.ID), next)
 	if note != "" {
 		return fmt.Sprintf("change %s. Reason: %s", change, note)
 	}
@@ -811,12 +881,16 @@ func (s *Server) agentApprovalDetail(ctx context.Context, op string, r *http.Req
 	}
 	ai := s.Settings.Get().AI
 	fmt.Fprintf(&b, "AI: %s → %s\n", modelLabel(ai, cur.Model), modelLabel(ai, next.model))
-	if au := s.agentAutonomy(p); au != "" {
-		fmt.Fprintf(&b, "Autonomy: %s → %s (pilot policy of %s)\n", au, next.autonomy, strings.Join(p.Actions, ", "))
+	set := s.Settings.Get().Pilot
+	for _, a := range slices.Sorted(maps.Keys(next.policies)) {
+		fmt.Fprintf(&b, "Autonomy: %s: %s → %s\n", a, policyNow(set, a), next.policies[a])
+	}
+	if next.release {
+		b.WriteString("Brake: released\n")
 	}
 	fmt.Fprintf(&b, "Budget: %s → %s\n", budgetLabel(cur.Budget), budgetLabel(next.budget))
-	set := s.Agents.Settings(p.ID)
-	if parts := settingsChange(set, next.settings.Over(set)); len(parts) > 0 {
+	when := s.Agents.Settings(p.ID)
+	if parts := settingsChange(when, next.settings.Over(when)); len(parts) > 0 {
 		fmt.Fprintf(&b, "When and how much it reasons: %s\n", joinChanges(parts))
 	}
 	b.WriteString("Criterion:\n")

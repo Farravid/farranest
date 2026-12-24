@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/store"
@@ -166,7 +167,7 @@ func TestOneDiagnosisForTheGroup(t *testing.T) {
 }
 
 // Beyond its runs per hour the vigilante gives the incidents back to the
-// pilot's rule.
+// pilot's rule, and asks later if they are still open.
 func TestRateLimit(t *testing.T) {
 	v, a, now := setup(t)
 	ctx := context.Background()
@@ -175,7 +176,7 @@ func TestRateLimit(t *testing.T) {
 	v.Flush(ctx)
 	v.Opened(ctx, 3)
 	v.Flush(ctx)
-	if len(a.calls) != 1 || v.Defer(ctx, 3) || len(For(ctx, v.DB, 3)) != 0 {
+	if len(a.calls) != 1 || v.Defer(ctx, 3) || For(ctx, v.DB, 3)[0].RetryAt == nil {
 		t.Fatalf("%d calls", len(a.calls))
 	}
 	*now = now.Add(61 * time.Minute)
@@ -188,7 +189,7 @@ func TestRateLimit(t *testing.T) {
 }
 
 // With the AI off it holds nothing back; a diagnosis that fails gives the
-// incident back; a run that died with Farranest stops holding it after a while.
+// incident back, and so does one that died with Farranest.
 func TestReleases(t *testing.T) {
 	v, a, now := setup(t)
 	ctx := context.Background()
@@ -213,9 +214,14 @@ func TestReleases(t *testing.T) {
 	if !v.Defer(ctx, 3) {
 		t.Fatal("pending")
 	}
-	*now = now.Add(stale)
+	*now = now.Add(time.Hour)
+	if !v.Defer(ctx, 3) {
+		t.Fatal("it is still thinking: the rule must not act behind its back")
+	}
+	v.Subscribe = events.NewHub().Subscribe
+	v.Start(ctx)
 	if v.Defer(ctx, 3) {
-		t.Fatal("stale pending")
+		t.Fatal("it died with Farranest")
 	}
 }
 

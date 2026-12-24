@@ -79,6 +79,7 @@ type Service struct {
 	permsFor string
 	excess   []string
 	missing  []string
+	canStart bool // the token has StartPrivilege
 	// src is reused between reads while srcFor (the whole connection) holds.
 	src     Source
 	srcFor  string
@@ -108,6 +109,8 @@ type Inventory struct {
 	Missing  []string   `json:"missing"`
 	Version  string     `json:"version,omitempty"`
 	LastRead *time.Time `json:"lastRead"`
+	// CanStart: the token lets Farranest start guests (StartPrivilege).
+	CanStart bool `json:"canStart"`
 	// APIMonitorID: the monitor of the connection itself.
 	APIMonitorID int64     `json:"apiMonitorId,omitempty"`
 	Nodes        []Node    `json:"nodes"`
@@ -317,6 +320,7 @@ func (s *Service) Poll(ctx context.Context) {
 		v, _ := src.Version(rctx)
 		s.mu.Lock()
 		s.excess, s.missing, s.permsAt, s.permsFor, s.version = Excess(perms), Missing(perms), s.now(), creds, v.Version
+		s.canStart = mayStart(perms)
 		s.mu.Unlock()
 	}
 	s.mu.Lock()
@@ -418,6 +422,7 @@ func (s *Service) store(ctx context.Context, src Source, res []Resource) {
 	now := s.now()
 	s.mu.Lock()
 	inv.Excess, inv.Missing, inv.Version = nonNil(s.excess), nonNil(s.missing), s.version
+	inv.CanStart = s.canStart
 	inv.LastRead = &now
 	s.inv, s.resAt = inv, now
 	s.mu.Unlock()
@@ -724,7 +729,7 @@ func (s *Service) Destinations() []outbound.Destination {
 	if c.URL == "" {
 		return nil
 	}
-	return []outbound.Destination{{ID: DestinationID, Destination: outbound.Host(c.URL), Purpose: "Read nodes, VMs and containers from Proxmox VE (read-only)",
+	return []outbound.Destination{{ID: DestinationID, Destination: outbound.Host(c.URL), Purpose: "Read nodes, VMs and containers from Proxmox VE, and start the guests you allow",
 		Module: "infrastructure", Optional: Optional(c.URL), Enabled: c.Enabled, URL: c.URL}}
 }
 

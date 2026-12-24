@@ -236,7 +236,12 @@ export interface IncidentDiagnosis {
   cause: string
   confidence: string
   evidence: string[]
+  /** Causes it checked and dropped, and what it read (Farranest's record, not the model's). */
+  ruledOut?: string[]
+  looked?: string[]
   recommendation: string
+  /** The AI failed: when it is asked again if the incident is still open. */
+  retryAt?: string | null
   /** What became of the action it asked for, in Farranest's words ('' = none). */
   action: string
   actionId: number | null
@@ -528,6 +533,8 @@ export interface ProxmoxView {
   missing: string[] | null
   version?: string
   lastRead: string | null
+  /** The token lets Farranest start guests (VM.PowerMgmt). */
+  canStart: boolean
   apiMonitorId?: number
   nodes: ProxmoxNode[] | null
   guests: ProxmoxGuest[] | null
@@ -1252,7 +1259,7 @@ export interface UpdateFix {
 
 // ---------- Phase 8: autopilot ----------
 export type PilotMode = 'auto' | 'ask' | 'never'
-export const PILOT_ACTIONS = ['services.accept', 'services.classify', 'devices.name', 'thresholds.tune', 'updates.patch', 'runbooks.on_alert', 'config.edit', 'monitors.archive'] as const
+export const PILOT_ACTIONS = ['services.accept', 'services.classify', 'devices.name', 'thresholds.tune', 'updates.patch', 'runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit', 'monitors.archive'] as const
 export type PilotActionId = (typeof PILOT_ACTIONS)[number]
 
 export interface PilotPolicy {
@@ -1691,7 +1698,11 @@ export type AgentAutonomy = 'ask' | 'auto' | 'never'
 export interface AgentActs {
   /** The pilot's action ids its effects become (e.g. runbooks.on_alert). */
   actions: string[]
-  /** Its last automatic actions failed in a row: it proposes until a person puts it back in «auto». */
+  /** The policy of each action. */
+  policies: Record<string, AgentAutonomy>
+  /** The policies differ: the agent's autonomy is then only the most careful one. */
+  mixed: boolean
+  /** Its last automatic actions failed in a row: it proposes until a person releases the brake. */
   brakedSince: string | null
 }
 

@@ -198,7 +198,7 @@ function CardArgs({ call }: { call: ChatToolCall }) {
       {args.map((a) => (
         <Fragment key={a.arg}>
           <dt>{say(`chat.arg.${a.arg}`, a.arg)}</dt>
-          <dd className={a.block ? 'mono chat-args__block' : a.words || (a.key && a.key in en) ? undefined : 'mono'}>{say(a.key, a.text)}</dd>
+          <dd className={a.block ? 'mono chat-args__block' : a.words || (a.key && a.key in en) ? undefined : 'mono'}>{a.list ? a.list.map((x) => say(x.key, x.text)).join(', ') : say(a.key, a.text)}</dd>
         </Fragment>
       ))}
     </dl>

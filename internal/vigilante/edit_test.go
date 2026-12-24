@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/farravid/farranest/internal/appedit"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/pilotgate"
 )
@@ -51,5 +52,15 @@ func TestBindEdit(t *testing.T) {
 	args["container"], d.path = "2:other", ""
 	if _, err := v.bindEdit(context.Background(), args, ts, nil); err == nil || d.path != "" {
 		t.Errorf("a container that did not fail: %v %s", err, d.path)
+	}
+}
+
+// Another change of the same file is another attempt; the same one is not.
+func TestSameEdit(t *testing.T) {
+	edit := func(v string) runbookParams {
+		return runbookParams{ContainerID: "2:search", Edit: &appedit.Input{Path: "/srv/compose.yaml", Old: "24m", New: v}}
+	}
+	if !edit("96m").same(edit("96m")) || edit("96m").same(edit("128m")) || edit("96m").same(runbookParams{ContainerID: "2:search"}) {
+		t.Error("edits are told apart by what they change")
 	}
 }

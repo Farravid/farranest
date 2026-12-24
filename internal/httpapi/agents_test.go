@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -13,7 +14,10 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/pilot"
+	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 )
@@ -231,16 +235,17 @@ func TestAIConnections(t *testing.T) {
 	}
 }
 
-// The vigilante's autonomy is the pilot's policy of runbooks.on_alert:
-// said once, it changes that policy and no version of the agent.
+// The vigilante's autonomy is the pilot's policy of what it does on incidents:
+// said once, it changes those policies and no version of the agent. An install
+// that only let it restart shows the strictest one, and nothing new acts.
 func TestAgentAutonomyIsThePilotPolicy(t *testing.T) {
 	c := newAgentsServer(t)
 	_, d := c.do("GET", "/api/v1/agents/watchdog", nil, false)
-	if d["autonomy"] != "ask" || len(d["acts"].(map[string]any)["actions"].([]any)) != 2 {
+	if d["autonomy"] != "ask" || len(d["acts"].(map[string]any)["actions"].([]any)) != 5 {
 		t.Fatalf("ask by default, like the policy: %v %v", d["autonomy"], d["acts"])
 	}
 	modes := d["modes"].([]any)
-	if eff := modes[0].(map[string]any)["effects"].([]any); len(eff) != 4 {
+	if eff := modes[0].(map[string]any)["effects"].([]any); len(eff) != 7 {
 		t.Fatalf("effects: %v", eff)
 	}
 	resp, d := c.do("PUT", "/api/v1/agents/watchdog", map[string]any{"autonomy": "ask"}, true)
@@ -249,6 +254,19 @@ func TestAgentAutonomyIsThePilotPolicy(t *testing.T) {
 	}
 	if pol := c.srv.Settings.Get().Pilot.Mode("runbooks.on_alert"); pol != "ask" {
 		t.Fatalf("policy: %s", pol)
+	}
+	c.srv.Settings.Update(context.Background(), func(a *settings.All) error {
+		a.Pilot.Policies = map[string]string{"runbooks.on_alert": "auto"}
+		return nil
+	})
+	if _, d := c.do("GET", "/api/v1/agents/watchdog", nil, false); d["autonomy"] != "ask" || c.srv.Settings.Get().Pilot.Mode("guests.start") != "ask" {
+		t.Fatalf("only restarts were allowed: %v", d["autonomy"])
+	}
+	c.do("PUT", "/api/v1/agents/watchdog", map[string]any{"autonomy": "auto", "actions": []string{"runbooks.on_alert", "guests.start", "updates.revert", "monitors.fix"}}, true)
+	for _, a := range []string{"runbooks.on_alert", "guests.start", "updates.revert", "monitors.fix"} {
+		if pol := c.srv.Settings.Get().Pilot.Mode(a); pol != "auto" {
+			t.Fatalf("%s: %s", a, pol)
+		}
 	}
 	c.do("PUT", "/api/v1/agents/watchdog", map[string]any{"autonomy": "never"}, true)
 	if pol := c.srv.Settings.Get().Pilot.Mode("runbooks.on_alert"); pol != "never" {
@@ -260,8 +278,166 @@ func TestAgentAutonomyIsThePilotPolicy(t *testing.T) {
 	}
 	// A key waits for a person, as for any change of an agent.
 	tok := c.newKey("hermes", []string{"read", "admin"}, false)
-	if st, _ := c.bearer(tok, "PUT", "/api/v1/agents/watchdog", map[string]any{"autonomy": "auto"}); st != 202 || c.srv.Settings.Get().Pilot.Mode("runbooks.on_alert") != "never" {
+	if st, _ := c.bearer(tok, "PUT", "/api/v1/agents/watchdog", map[string]any{"autonomy": "auto", "actions": []string{"runbooks.on_alert"}}); st != 202 || c.srv.Settings.Get().Pilot.Mode("runbooks.on_alert") != "never" {
 		t.Fatalf("auto by key: %d", st)
+	}
+}
+
+// An install that only let it restart: the page says that its actions differ,
+// releasing the brake touches no policy, and "auto" is refused until the person
+// names what it turns on.
+func TestAutonomyGrantsOnlyWhatIsNamed(t *testing.T) {
+	p := &pilot.Pilot{Settings: runningPilot}
+	c := newAgentsServer(t, func(s *Server) { p.DB, p.Audit, p.Log, s.Pilot = s.Store.DB, s.Audit, s.Log, p })
+	ctx := context.Background()
+	const brake = `INSERT INTO pilot_state(key,value) VALUES('brake:agent:watchdog','2026-11-28T10:00:00Z')`
+	mode := func(a string) string { return c.srv.Settings.Get().Pilot.Mode(a) }
+	set := func(pol map[string]string) {
+		c.srv.Settings.Update(ctx, func(a *settings.All) error { a.Pilot.Policies = pol; return nil })
+	}
+	put := func(body map[string]any) (int, map[string]any, string) {
+		resp, out := c.do("PUT", "/api/v1/agents/watchdog", body, true)
+		acts, _ := out["acts"].(map[string]any)
+		return resp.StatusCode, acts, fmt.Sprint(out)
+	}
+	set(map[string]string{"runbooks.on_alert": "auto"})
+	if _, err := c.srv.Store.DB.Exec(brake); err != nil {
+		t.Fatal(err)
+	}
+	_, d := c.do("GET", "/api/v1/agents/watchdog", nil, false)
+	acts := d["acts"].(map[string]any)
+	if pols := acts["policies"].(map[string]any); acts["mixed"] != true || acts["brakedSince"] == nil || pols["runbooks.on_alert"] != "auto" || pols["guests.start"] != "ask" {
+		t.Fatalf("mixed: %v", acts)
+	}
+	if st, acts, out := put(map[string]any{"autonomy": "auto"}); st != 400 || acts != nil || !strings.Contains(out, "guests.start, monitors.fix, updates.revert") {
+		t.Fatalf("auto without saying what: %d %s", st, out)
+	}
+	if p.Braked(ctx, "agent:watchdog") == nil {
+		t.Fatal("a refused change releases nothing")
+	}
+	st, acts, out := put(map[string]any{"release": true})
+	if st != 200 || acts["brakedSince"] != nil || acts["mixed"] != true {
+		t.Fatalf("release: %d %s", st, out)
+	}
+	for a, want := range map[string]string{"runbooks.on_alert": "auto", "guests.start": "ask", "updates.revert": "ask", "monitors.fix": "ask"} {
+		if mode(a) != want {
+			t.Errorf("after releasing the brake, %s: %s", a, mode(a))
+		}
+	}
+	if st, _, out := put(map[string]any{"autonomy": "auto", "actions": []string{"guests.start"}}); st != 200 || mode("guests.start") != "auto" || mode("updates.revert") != "ask" {
+		t.Fatalf("only the one named: %d %s", st, out)
+	}
+	if st, _, _ := put(map[string]any{"autonomy": "auto", "actions": []string{"updates.patch"}}); st != 400 || mode("updates.patch") != "auto" {
+		t.Fatalf("not one of its actions: %d", st)
+	}
+	// Already the strictest, and still a change: the rest follow it.
+	if st, acts, out := put(map[string]any{"autonomy": "ask"}); st != 200 || acts["mixed"] != false || mode("runbooks.on_alert") != "ask" {
+		t.Fatalf("ask for all: %d %s", st, out)
+	}
+	// Changing its configuration always asks: with the rest on automatic, that
+	// alone is not a difference.
+	if st, acts, out := put(map[string]any{"autonomy": "auto", "actions": []string{"runbooks.on_alert", "guests.start", "updates.revert", "monitors.fix"}}); st != 200 || acts["mixed"] != false || acts["policies"].(map[string]any)["config.edit"] != "ask" {
+		t.Fatalf("auto for all: %d %s", st, out)
+	}
+	// With everything on automatic there is nothing left to name.
+	c.srv.Store.DB.Exec(brake)
+	if st, acts, out := put(map[string]any{"autonomy": "auto"}); st != 200 || acts["brakedSince"] != nil {
+		t.Fatalf("auto again: %d %s", st, out)
+	}
+	// By key, the person who approves reads the same names.
+	set(map[string]string{"runbooks.on_alert": "auto"})
+	tok := c.newKey("hermes", []string{"read", "admin"}, false)
+	stk, ap := c.bearer(tok, "PUT", "/api/v1/agents/watchdog", map[string]any{"autonomy": "auto", "actions": []string{"updates.revert"}, "note": "x"})
+	if stk != 202 || mode("updates.revert") != "ask" {
+		t.Fatalf("by key: %d %v", stk, ap)
+	}
+	_, det := c.do("GET", fmt.Sprintf("/api/v1/approvals/%d", int64(ap["approval"].(map[string]any)["id"].(float64))), nil, false)
+	if s := fmt.Sprint(det["detail"]); !strings.Contains(s, "Autonomy: updates.revert: ask → auto") || strings.Contains(s, "guests.start") {
+		t.Fatalf("detail: %s", s)
+	}
+}
+
+// An approval does what it said the day it was asked for: neither a policy that
+// a person tightened since, nor the model, which the request did not mention.
+func TestAnApprovalGrantsWhatItShowed(t *testing.T) {
+	c := newAgentsServer(t)
+	ctx := context.Background()
+	set := func(first string) {
+		c.srv.Settings.Update(ctx, func(a *settings.All) error {
+			a.Pilot.Policies = map[string]string{"runbooks.on_alert": first}
+			return nil
+		})
+	}
+	set("auto")
+	tok := c.newKey("hermes", []string{"read", "admin"}, false)
+	st, ap := c.bearer(tok, "PUT", "/api/v1/agents/watchdog", map[string]any{"autonomy": "auto", "actions": []string{"runbooks.on_alert", "updates.revert"}, "note": "x"})
+	if st != 202 {
+		t.Fatalf("%d %v", st, ap)
+	}
+	id := int64(ap["approval"].(map[string]any)["id"].(float64))
+	var body string
+	c.srv.Store.DB.QueryRow(`SELECT body FROM approvals WHERE id=?`, id).Scan(&body)
+	if body == "" || strings.Contains(body, "model") || strings.Contains(body, "runbooks.on_alert") {
+		t.Fatalf("kept: %s", body)
+	}
+	set("never")
+	c.do("POST", fmt.Sprintf("/api/v1/approvals/%d/approve", id), map[string]any{}, true)
+	if set := c.srv.Settings.Get().Pilot; set.Mode("runbooks.on_alert") != "never" || set.Mode("updates.revert") != "auto" {
+		t.Fatalf("applied: %v", set.Policies)
+	}
+}
+
+// The notice's button is pressed after the alert closed: the person hears that
+// nothing was done, though the phone does not show the button's answer.
+func TestTheButtonOfAClosedAlert(t *testing.T) {
+	var sent []notify.Notification
+	set := settings.DefaultPilot()
+	set.Paused = false
+	p := &pilot.Pilot{Settings: func() settings.Pilot { return set }, PublicURL: func() string { return "https://farranest.home.arpa" },
+		Notify: func(n notify.Notification) { sent = append(sent, n) }}
+	c := newAgentsServer(t, func(s *Server) {
+		s.Review = review.New(s.Store.DB, s.Hub)
+		p.DB, p.Doer, p.Audit, p.Log, p.Review, s.Pilot = s.Store.DB, s, s.Audit, s.Log, s.Review, p
+		p.Init()
+	})
+	ctx := context.Background()
+	press := func(n notify.Notification, i int) (int, string) {
+		resp, err := http.Post(c.base+strings.TrimPrefix(n.Actions[i].URL, "https://farranest.home.arpa"), "application/json", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	c.srv.Store.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(905,'{}',0)`)
+	for i, verb := range []string{"approve", "reject"} {
+		id := 900 + i
+		if _, err := c.srv.Store.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,cause) VALUES(?,905,'down',?,'x')`, id, time.Now().UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		sent = nil
+		d := p.Submit(ctx, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: fmt.Sprintf("incident:%d", id), Title: "Restart app", Source: "agent:watchdog",
+			Params: json.RawMessage(fmt.Sprintf(`{"runbookId":"restart","target":"1:app","containerId":"1:app","incidentId":%d,"monitorId":905}`, id))})
+		if d.Mode != pilotgate.Ask || len(sent) != 1 {
+			t.Fatalf("%+v %d", d, len(sent))
+		}
+		ask := sent[0]
+		c.srv.Store.DB.Exec(`UPDATE incidents SET ended_at=? WHERE id=?`, time.Now().UnixMilli(), id)
+		if verb == "reject" {
+			// Closed by the pilot's own pass, before anybody presses.
+			p.Submit(ctx, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: "incident:1", Title: "x", Params: json.RawMessage(`{"incidentId":900}`)})
+		}
+		st, body := press(ask, i)
+		if st != 409 || !strings.Contains(body, "already closed") {
+			t.Fatalf("%s: %d %s", verb, st, body)
+		}
+		if late := len(sent) == 2 && sent[1].Kind == "pilot.late"; late != (verb == "approve") {
+			t.Fatalf("%s: notices %+v", verb, sent[1:])
+		}
+		if st, _ := press(ask, i); st != 403 {
+			t.Fatalf("%s twice: %d", verb, st)
+		}
 	}
 }
 
@@ -505,7 +681,7 @@ func TestAgentsDecidesFollowPilotState(t *testing.T) {
 		t.Helper()
 		if _, err := c.srv.Settings.Update(context.Background(), func(a *settings.All) error {
 			a.Pilot.Paused, a.Pilot.UseAI = paused, useAI
-			a.Pilot.Policies = map[string]string{"runbooks.on_alert": "auto", "services.classify": "auto", "devices.name": "auto"}
+			a.Pilot.Policies = map[string]string{"runbooks.on_alert": "auto", "guests.start": "auto", "updates.revert": "auto", "monitors.fix": "auto", "services.classify": "auto", "devices.name": "auto"}
 			return nil
 		}); err != nil {
 			t.Fatal(err)

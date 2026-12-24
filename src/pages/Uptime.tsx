@@ -25,7 +25,7 @@ import { HeartbeatBar, LatencyChart } from '../components/charts'
 import { useCopy, useFeedback } from '../components/feedback'
 import { useAttention } from '../components/Shell'
 import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
-import { useI18n, type Key } from '../i18n'
+import { useI18n, type Key, type T } from '../i18n'
 import { actorName } from '../lib/actor'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
@@ -563,13 +563,15 @@ export function MonitorDetail({ id }: { id: number }) {
 }
 
 /** The vigilante's diagnosis of an incident: one line, opening to its cause, evidence and action. */
-function Diagnosis({ d }: { d: IncidentDiagnosis }) {
+function Diagnosis({ d, ended }: { d: IncidentDiagnosis; ended: boolean }) {
   const { t, fmt } = useI18n()
   const who = t(d.kind === 'follow_up' ? 'incidents.followUp' : 'incidents.diag')
   if (d.state !== 'done')
     return (
       <div className="diag faint">
-        <Bot size={14} aria-hidden="true" /> {who}: {d.state === 'pending' ? t('incidents.diagPending') : t('incidents.diagFailed', { error: d.error })}
+        <Bot size={14} aria-hidden="true" /> {who}:{' '}
+        {d.state === 'pending' ? t('incidents.diagPending') : t('incidents.diagFailed', { error: d.error })}
+        {d.retryAt && !ended && ` · ${t('incidents.diagRetry', { time: fmt.time(d.retryAt) })}`}
       </div>
     )
   return (
@@ -587,21 +589,12 @@ function Diagnosis({ d }: { d: IncidentDiagnosis }) {
         {d.confidence && (
           <>
             <dt>{t('incidents.diagConfidence')}</dt>
-            <dd>{d.confidence}</dd>
+            <dd>{t(`incidents.confidence.${d.confidence}` as Key)}</dd>
           </>
         )}
-        {d.evidence.length > 0 && (
-          <>
-            <dt>{t('incidents.diagEvidence')}</dt>
-            <dd>
-              <ul>
-                {d.evidence.map((x, k) => (
-                  <li key={k}>{x}</li>
-                ))}
-              </ul>
-            </dd>
-          </>
-        )}
+        <DiagList title={t('incidents.diagEvidence')} items={d.evidence} />
+        <DiagList title={t('incidents.diagRuledOut')} items={d.ruledOut} />
+        <DiagList title={t('incidents.diagLooked')} items={d.looked} />
         {d.recommendation && (
           <>
             <dt>{t('incidents.diagRecommendation')}</dt>
@@ -616,10 +609,51 @@ function Diagnosis({ d }: { d: IncidentDiagnosis }) {
         )}
       </dl>
       <div className="faint">
+        {d.error && `${d.error} · `}
         {d.model} · {fmt.rel(d.at)}
       </div>
     </details>
   )
+}
+
+function DiagList({ title, items }: { title: string; items?: string[] }) {
+  if (!items?.length) return null
+  return (
+    <>
+      <dt>{title}</dt>
+      <dd>
+        <ul>
+          {items.map((x, k) => (
+            <li key={k}>{x}</li>
+          ))}
+        </ul>
+      </dd>
+    </>
+  )
+}
+
+/** The case as text, to paste wherever the person asks for help. */
+function caseText(i: Incident, t: T, at: string) {
+  const line = (label: string, text: string) => (text ? [`${label}: ${text}`] : [])
+  const list = (label: string, items?: string[]) => (items?.length ? [`${label}:`, ...items.map((x) => `- ${x}`)] : [])
+  return [
+    ...line(t('incidents.caseMonitor'), `${i.monitorName} (${at})`),
+    ...line(t('incidents.caseMessage'), i.message),
+    ...(i.diagnoses ?? [])
+      .filter((d) => d.state === 'done')
+      .flatMap((d) => [
+        '',
+        d.summary,
+        ...line(t('incidents.diagCause'), d.cause),
+        ...line(t('incidents.diagConfidence'), d.confidence && t(`incidents.confidence.${d.confidence}` as Key)),
+        ...list(t('incidents.diagEvidence'), d.evidence),
+        ...list(t('incidents.diagRuledOut'), d.ruledOut),
+        ...list(t('incidents.diagLooked'), d.looked),
+        ...line(t('incidents.diagAction'), d.action),
+        ...line(t('incidents.diagRecommendation'), d.recommendation),
+      ]),
+    ...(i.remediations?.length ? ['', ...list(t('incidents.caseTried'), i.remediations.map((r) => `${r.action} · ${t(`remediation.${r.outcome}`)}`))] : []),
+  ].join('\n')
 }
 
 /** Incident kinds the server knows; an unknown one shows nothing rather than its key. */
@@ -630,11 +664,12 @@ function duration(i: Incident) {
 /** What the incident left behind: the vigilante's diagnosis and the fixes tried. */
 function IncidentTrail({ i }: { i: Incident }) {
   const { t, fmt } = useI18n()
+  const copy = useCopy()
   if (!i.diagnoses?.length && !i.remediations?.length) return null
   return (
     <>
       {i.diagnoses?.map((d) => (
-        <Diagnosis key={d.kind} d={d} />
+        <Diagnosis key={d.kind} d={d} ended={!!i.endedAt} />
       ))}
       {i.remediations && i.remediations.length > 0 && (
         <ul className="remediations">
@@ -660,6 +695,11 @@ function IncidentTrail({ i }: { i: Incident }) {
             </li>
           ))}
         </ul>
+      )}
+      {!i.endedAt && i.diagnoses?.some((d) => d.state === 'done') && (
+        <button type="button" className="btn btn--ghost btn--sm diag__copy" onClick={() => copy(caseText(i, t, fmt.dateTime(i.startedAt)))}>
+          <Copy size={14} aria-hidden="true" /> {t('incidents.copyCase')}
+        </button>
       )}
     </>
   )

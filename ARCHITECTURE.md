@@ -870,7 +870,8 @@ Proxmox VE, `settings.Proxmox`, secret sealed). No agent in the guests.
   Another connection empties the cache. `GET /nodes/<node>/<kind>/<vmid>/config` needs `VM.Audit`.
 - **Read-only token.** `GET /access/permissions` every 10 min and whenever
   URL, token ID or secret change (cached by those): any privilege that does not end in `.Audit` (PVEAuditor
-  has only those) makes the connection `refused`; nothing else is read.
+  has only those) except `VM.PowerMgmt` makes the connection `refused`; nothing else is read. With `VM.PowerMgmt` (opt-in), `canStart` is true and
+  `POST /proxmox/guests/{kind}/{vmid}/start` works: the client's only write.
 - **TLS.** A pinned SHA-256 of the leaf certificate (chain and name not
   checked, because Proxmox's own certificate is self-signed for the node
   name), or a PEM CA, or the system roots. `https://` only.
@@ -1785,7 +1786,7 @@ temperature). On Anthropic, `high` also asks for adaptive thinking.
 | `inventory` | `pilot` | `internal/pilot` | `list_services`, `list_devices`, `list_containers`, `get_homelab_node` | nothing (suggests names, icons, groups) |
 | `diagrams` | `regenerate`, `repair`, `review` | `internal/diagrams` | nothing (no tools: it receives the facts and the diagrams in force in the prompt) | nothing (writes IR, which is validated and checked before it is kept) |
 | `assistant` | `chat` | `internal/chat` | the person's tools | reversible changes at once; the others with a confirmation card |
-| `watchdog` | `diagnosis` | `internal/vigilante` | incidents, monitors, logs, machines, metrics, containers, homelab facts, pilot actions, jobs, skills and docs | `run_runbook` (`restart`), `restart_unit`, `run_task` (a `remedy-*` task), `edit_app_config` (always prepared for a person) |
+| `watchdog` | `diagnosis` | `internal/vigilante` | incidents, monitors, logs, machines, metrics, containers, homelab facts, pilot actions, jobs, skills and docs | `run_runbook` (`restart`), `restart_unit`, `run_task` (a `remedy-*` task), `start_guest`, `revert_update`, `edit_monitor` (`expectedStatus`), `edit_app_config` (always prepared for a person) |
 
 Agent and mode ids are stored data and stay as they are.
 
@@ -1835,11 +1836,13 @@ waits, the pilot's rules leave the devices it has not seen for it; a person's
 round (`POST /pilot/run`) asks right away.
 
 **Autonomy** exists only for agents that act (today the watchdog with
-`runbooks.on_alert`) and **is the autopilot's policy** for those actions
-(`auto`, `ask` or `never`). Always true: nothing
+`runbooks.on_alert`, `guests.start`, `updates.revert`, `monitors.fix` and `config.edit`, which is always *ask*) and **is the autopilot's policy** for those actions
+(`auto`, `ask` or `never`; when they differ, `acts.mixed` says so and the page lists each one; choosing
+one there sets them all, and `auto` has to name in `actions` the ones it turns on). Always true: nothing
 destructive is offered; one attempt per object (`Once`); after 3 failed
 automatic actions in a row (`pilot.BrakeAfter`) the agent is braked and its
-actions become proposals until a person sets it back to automatic.
+actions become proposals until a person releases it (`{"release": true}`, which
+touches no policy) or sets it to automatic.
 
 Changing criteria, connection, model, budget, settings or autonomy (`PUT
 /agents/{id}`, restore a version) needs `admin`; with an API key it waits for
@@ -1975,8 +1978,8 @@ user.
 
 ### Watchdog
 
-`internal/vigilante` diagnoses incidents and decides the autopilot's
-`runbooks.on_alert` while AI is on:
+`internal/vigilante` diagnoses incidents and decides the autopilot's actions on them
+(`pilotgate.OnIncident`) while AI is on:
 
 1. On a recent incident (under 15 min, not suppressed) it inserts a pending
    row in `incident_diagnoses` (one per incident). While the row exists, the
@@ -1992,14 +1995,23 @@ user.
    nothing changed on its machine since, the model is not called and the
    diagnosis is reused.
 4. Targets are the incidents' containers or units and their direct
-   dependencies; it may also run a **remedy** (`remedy-*` manual task of the
+   dependencies, without those that work; it may also run a **remedy** (`remedy-*` manual task of the
    incident's machine), judged by its own run's exit code. The action goes to
-   the autopilot as `runbooks.on_alert`, once per incident.
+   the autopilot as `runbooks.on_alert`, once per incident. `hands.go` adds the other
+   three, each only when Farranest's own data allow it: the incident's Proxmox guest, the
+   last update of its container (Farranest's own, a patch with its notes judged that moves no data), and its
+   monitor's accepted statuses (only the last edit changed them and the app gives an answer
+   accepted before).
 5. The diagnosis is stored on every incident of the group and shown in the
    API, MCP, escalated notices and the web.
-6. If the action fails verification and the incident is still open, one
-   follow-up call explains why and may ask for one different action. No
-   further rounds.
+6. If the action fails verification, the pilot undoes it when it can. If the monitor is still
+   down (in this incident or in the next one it opened), one follow-up call explains why
+   and may ask for one different action. At most 3 attempts per incident.
+7. If nothing fixed it, the incident keeps the written case: what it read (Farranest's own
+   record), what it ruled out and what it would try, with a button to copy it. Farranest sends it nowhere.
+8. A failure of the AI itself (`agentloop.Failure`) does not use up the diagnosis: `Retry` asks again
+   after 2, 5, 15, 30 and 60 min while the incident is open (`tries` and `retry_at` in
+   `incident_diagnoses`). Meanwhile the pilot's rule acts.
 
 With AI off, over the hourly cap or on error, the pilot's rule acts as before.
 `internal/exam/README.md` explains how to run cases against a real model.
@@ -2164,9 +2176,27 @@ approval) or `never`. A new install starts **paused with every action on
 | `devices.name` | name devices from mDNS/NetBIOS/DNS and vendor | clear the name |
 | `thresholds.tune` | relax thresholds and retries that gave false alarms | restore; undone if it happens again in 24 h |
 | `updates.patch` | patch and digest updates with the update pipeline | the update's own revert |
-| `runbooks.on_alert` | restart the container (with those using its network) or unit when an alert opens; verified by the incident closing in 5 min | restarting is reversible |
+| `runbooks.on_alert` | restart the container (with those using its network) or unit when an alert opens | restarting is reversible |
+| `guests.start` | start a stopped Proxmox guest that must always run (only the watchdog asks for it) | no |
+| `updates.revert` | go back from the update that broke the app (only the watchdog) | no; the run restores the container if going back fails |
+| `monitors.fix` | accept the login the app answers (only the watchdog) | restore the statuses; automatic if it does not pass |
 | `config.edit` | change a file of the container that fails (`internal/appedit`), prepared by the vigilante; `Locked`, a person always approves it | from the audit log |
 | `monitors.archive` | archive services and checks of what no longer exists (a removed container or a vanished proxy route, after 2 min, `GoneAfter`); a container whose service is still in its compose file is stopped, not gone, and stays. What the pilot archived is deleted after 30 days (`ArchivedKeep`; what a person archived, or nobody knows who, stays, and so does a service holding an active check or one someone else archived), only with this action on `auto` and the pilot running, at most 10 per hour apart from the main cap | unarchive; also automatic if it returns |
+
+The actions on an incident (`pilotgate.OnIncident`) are verified by `holds` (`hands.go`): it runs the
+incident's monitor and asks for 3 checks in a row passed over 2 min at least, with the
+incident closed. The app has 5 min to answer and 15 to keep answering. Two incidents never have an
+action running on the same resource, and the pause also stops an action between its decision and its
+application (it becomes a proposal).
+
+An action on an incident lives as long as it (`life.go`): `ready` looks once more before applying, whoever
+decided. With the incident closed it ends as `skipped`; inside a maintenance window an automatic one goes
+back to `awaiting` and `resume` takes it up at the end, if `weighLocked`, the checks of `Decide`, still lets it act
+alone. `settle` drops the proposals of closed incidents, at start too; one that several incidents cite passes to the
+next one still open. `Vigilante.sweep` runs every 30 seconds: an open incident it took always has a diagnosis under way
+or with a retry, a live action, or an end written for it, and is asked again three times at most. `pilotgate.Refused` keeps what a person undid or rejected from being offered or
+applied again: within the incident for a restart or a start, for that same change in any incident for
+`updates.revert`, `monitors.fix` and `config.edit`.
 
 Limits a person sets and the AI cannot change: nothing destructive or leaving
 home exists as a pilot action (the one deletion is the 30-day purge of its own

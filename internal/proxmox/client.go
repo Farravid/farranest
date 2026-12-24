@@ -149,7 +149,12 @@ func (e *APIError) Error() string {
 }
 
 func (c *Client) get(ctx context.Context, path string, v any) error {
-	req, err := http.NewRequest("GET", c.base+"/api2/json"+path, nil)
+	return c.do(ctx, "GET", path, v)
+}
+
+// do makes one request; v nil ignores what the answer carries.
+func (c *Client) do(ctx context.Context, method, path string, v any) error {
+	req, err := http.NewRequest(method, c.base+"/api2/json"+path, nil)
 	if err != nil {
 		return err
 	}
@@ -168,6 +173,9 @@ func (c *Client) get(ctx context.Context, path string, v any) error {
 		// Proxmox puts the reason in the status line ("401 invalid token value").
 		msg := strings.TrimSpace(strings.TrimPrefix(resp.Status, strconv.Itoa(resp.StatusCode)))
 		return &APIError{Status: resp.StatusCode, Msg: msg}
+	}
+	if v == nil {
+		return nil
 	}
 	var env struct {
 		Data json.RawMessage `json:"data"`
@@ -268,12 +276,13 @@ func Missing(perms map[string]map[string]Flag) []string {
 }
 
 // Excess lists the privileges that change something: every one Proxmox has
-// that is not an «.Audit» privilege. PVEAuditor holds only .Audit ones.
+// that is not an «.Audit» privilege, but for StartPrivilege, which a person
+// may add. PVEAuditor holds only .Audit ones.
 func Excess(perms map[string]map[string]Flag) []string {
 	seen := map[string]bool{}
 	for _, privs := range perms {
 		for p := range privs {
-			if !strings.HasSuffix(p, ".Audit") {
+			if !strings.HasSuffix(p, ".Audit") && p != StartPrivilege {
 				seen[p] = true
 			}
 		}

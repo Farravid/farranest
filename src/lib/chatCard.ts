@@ -7,6 +7,8 @@ export interface CardArg {
   text: string
   /** A key of the texts instead of the text itself: a value of a closed list. */
   key?: string
+  /** Several values of a closed list, each with its key. */
+  list?: { key: string; text: string }[]
   /** Written by Farranest or a person, not a value to be read to the letter. */
   words: boolean
   block: boolean
@@ -24,6 +26,11 @@ export function cardArgs(call: Pick<ChatToolCall, 'name' | 'args' | 'action'>): 
       const name = call.action?.names?.[arg]
       if (name) return { arg, text: name, words: true, block: false }
       if (typeof v === 'boolean') return { arg, text: String(v), key: v ? 'chat.val.yes' : 'chat.val.no', words: true, block: false }
+      // What an agent may do alone is told by its name, as on the agent's page.
+      if (arg === 'actions') {
+        const ids = String(v).split(/[\s,]+/).filter(Boolean)
+        return { arg, text: ids.join(', '), list: ids.map((id) => ({ key: `pilot.action.${id}`, text: id })), words: true, block: false }
+      }
       const text = typeof v === 'string' ? v : Array.isArray(v) ? v.map(String).join(', ') : JSON.stringify(v)
       // Scripts keep their line breaks: flattened, a comment line hides the rest.
       const block = BLOCK_ARGS.includes(arg) || /[\r\n]/.test(text)

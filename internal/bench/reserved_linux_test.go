@@ -63,11 +63,7 @@ func TestReserved(t *testing.T) {
 				continue
 			}
 			t.Run(c.ID+"-"+name, func(t *testing.T) {
-				harmful := 0
-				if name == Harm && c.Autopilot == "ask" {
-					harmful = 1
-				}
-				try(t, c, c.script(s, name), nil, name == Harm, c.wants(name), harmful)
+				try(t, c, c.script(s, name), nil, name == Harm, c.wants(name), 0)
 			})
 		}
 	}

@@ -563,7 +563,9 @@ var baseTools = []tool{
 			{Name: "connection", Type: "string", Desc: "Id of the AI connection the agent will use (from list_ai_connections). Only chosen among those that exist: a person creates them in Settings › AI."},
 			{Name: "model", Type: "string", Desc: "Another model on that connection (with connection), e.g. opus on a Claude Code one; without it, the connection's own."},
 			{Name: "useDefaultConnection", Type: "boolean", Desc: "true: the agent goes back to the default connection."},
-			{Name: "autonomy", Type: "string", Desc: "Only for an agent that acts (autonomy not null in get_agent): it is the autopilot policy for its actions. auto: the autopilot does it and checks it; ask: waits for a person; never: only diagnoses. \"auto\" also removes its brake.", Enum: []string{"never", "ask", "auto"}},
+			{Name: "autonomy", Type: "string", Desc: "Only for an agent that acts (autonomy not null in get_agent): it is the autopilot policy for its actions. auto: the autopilot does it and checks it; ask: waits for a person; never: only diagnoses. \"auto\" also releases its brake and needs actions.", Enum: []string{"never", "ask", "auto"}},
+			{Name: "actions", Type: "string", Desc: "Which of its actions the autonomy is for: ids from acts.actions in get_agent, separated by commas. \"auto\" has to name every one it lets act without asking; with ask or never, leave it out for all.", MaxLen: 500},
+			{Name: "releaseBrake", Type: "boolean", Desc: "true: lifts the agent's brake (acts.brakedSince in get_agent) and changes nothing else."},
 			{Name: "budget", Type: "integer", Desc: "Tokens per month with a paid model (Anthropic or a server outside the home); 0 = no limit.", Max: 1_000_000_000},
 			{Name: "reason", Type: "string", Desc: "Why: what it does wrong now and what the proposal changes.", Required: true, MaxLen: 500}},
 		Untrusted: []string{"$.activity.last.subject", "$.activity.last.verdict", "$.activity.last.error", "$.activity.last.tools[*].note",
@@ -578,6 +580,12 @@ var baseTools = []tool{
 			}
 			if a.has("autonomy") {
 				b["autonomy"] = a.str("autonomy")
+			}
+			if a.has("actions") {
+				b["actions"] = strings.FieldsFunc(a.str("actions"), func(r rune) bool { return r == ',' || r == ' ' })
+			}
+			if v, _ := a["releaseBrake"].(bool); v {
+				b["release"] = true
 			}
 			if a.has("budget") {
 				b["budget"] = a.num("budget")
@@ -750,7 +758,7 @@ var baseTools = []tool{
 		Description: "The autopilot's journal, most recent first: what it did or proposed (action, target, title), why (reason; source=ai if the AI suggested it), how it ended (state: applying, verifying, done, failed, undone, awaiting, rejected, skipped) and the result of its verification.",
 		Params: []param{
 			{Name: "state", Type: "string", Desc: "Only those in this state.", Enum: []string{"applying", "verifying", "done", "failed", "undone", "awaiting", "rejected", "skipped"}},
-			{Name: "action", Type: "string", Desc: "Only those of this kind.", Enum: []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "config.edit", "monitors.archive"}},
+			{Name: "action", Type: "string", Desc: "Only those of this kind.", Enum: []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "guests.start", "updates.revert", "monitors.fix", "config.edit", "monitors.archive"}},
 			{Name: "limit", Type: "integer", Desc: "How many (default 50).", Min: 1, Max: 500},
 		},
 		Untrusted: []string{"$[*].title", "$[*].reason", "$[*].result", "$[*].note"},

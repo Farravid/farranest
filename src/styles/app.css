@@ -1531,12 +1531,24 @@ mark {
 .diag svg {
   vertical-align: -2px;
 }
+.diag__copy {
+  margin-top: var(--s-1);
+  margin-left: calc(-1 * var(--s-2));
+}
 .diag .kv {
   margin: var(--s-2) 0 var(--s-1);
 }
 .diag ul {
   margin: 0;
   padding-left: var(--s-4);
+}
+@media (max-width: 639px) {
+  .diag .kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .diag .kv dd {
+    margin-bottom: var(--s-2);
+  }
 }
 
 /* ---------- network ---------- */

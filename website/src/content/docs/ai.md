@@ -131,12 +131,37 @@ Besides the assistant, four agents call the model at fixed moments. Each has edi
 |---|---|---|
 | **Updates agent** | Before and after an update, a day later, and after a failure | Judge the risk and decide on its own whether to wait before an update (it holds the version for you) and whether an update broke after it (which rolls it back). A fix after a failure is only proposed. |
 | **Inventory agent** | When there are unnamed services or devices: on each autopilot round or once a day, and when you start a round | Suggest names, icons and groups. The autopilot applies them according to its policy for those actions (automatic, ask or never). |
-| **Watchdog** | When an alert opens | Read the incident, what the [`diagnose`](../mcp/#mcp) tool finds about it, logs and metrics, and propose one reversible action (a restart, a remedy task or a change of the app's configuration). Whether the first two run alone is the autopilot's policy, which starts at *ask*. A change of configuration always waits for you, with its differences. |
+| **Watchdog** | When an alert opens | Read the incident, what the [`diagnose`](../mcp/#mcp) tool finds about it, logs and metrics, and ask for one action: a restart, a remedy task, starting a Proxmox guest, going back from an update, correcting a monitor or changing the app's configuration. Whether each one runs alone is the autopilot's policy, which starts at *ask*, except a change of configuration, which always waits for you, with its differences. See [What the watchdog can do](#what-the-watchdog-can-do). |
 | **Diagrams agent** | When the homelab's facts have changed: once a day (06:00) or as soon as they are stable. Also once a week, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
 
 The watchdog reads the [skills](#skills) and the documentation too. The agents read with their own narrow permissions and never delete anything. A remedy task is a task of the incident's machine whose name starts with `remedy-`, with a manual trigger, enabled and applied. Its script runs as root, and if the watchdog's autopilot policy is *automatic* it runs without asking: give that name only to narrow fixes that are safe to repeat. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
 
 An agent reads for as long as it finds something new and its time allows. If its answer is not in the shape Farranest needs, Farranest tells it what is wrong and asks once more. If the model's server is down, runs out of time or still gives no usable answer, the call fails with that reason in the log and Farranest's rules decide.
+
+### What the watchdog can do
+
+| Action | Only when |
+|---|---|
+| Restart the container or unit, or what it depends on | It is stopped, hung or has lost its network. A dependency that works is left alone. |
+| Run a remedy task | It is a `remedy-` task of the incident's machine. |
+| Start a Proxmox guest | It is stopped, its node is online your token [allows it](../proxmox/#let-farranest-start-guests), and it must always run. That is how every guest starts, until you mark it as stopped now and then. |
+| Go back from an update | Farranest did the update, it is the container's last one, it was a patch that moved no data, its release notes were read and judged, and the container still has that version. Otherwise it only recommends it. |
+| Correct a monitor | The app works, the last change to the monitor was to the statuses it accepts, and the app gives an answer it accepted before. The address never changes and server errors are never accepted. |
+| Prepare a change of the app's configuration | The machine [allows it](../security/#changing-an-apps-files). You always approve it. |
+
+Farranest, not the model, decides whether it worked: the incident's own monitor must pass three checks in a row, over two minutes at least. If it does not, Farranest undoes what can be undone and the watchdog may try something different, with three attempts at most per incident.
+
+When nothing fixes it, the incident keeps the case in writing: what the watchdog read, what it ruled out and what it would try next. *Copy the case* copies it so you can ask for help elsewhere. Farranest does not send it anywhere.
+
+An action lasts as long as its alert. If the alert closes first, what was waiting for you is dropped, and a late *Approve* tells you that nothing was done. An action that several alerts asked for stays while one of them is open. If the alert opens again, the watchdog looks at it again, three times at most, and then leaves it to you in writing. During a maintenance window nothing runs without you: an automatic action waits, and goes ahead at the end if the alert is still open.
+
+What you undo or reject is not proposed again. A restart, a remedy or a start is left out of that incident only. Going back from an update and correcting a monitor are left out for that same change, also in later incidents.
+
+After three automatic actions in a row that fix nothing, the watchdog is braked: it only proposes. *Release the brake* on its page lets it act again and changes no other setting.
+
+If the model fails, Farranest asks again after 2, 5, 15, 30 and 60 minutes while the incident is open, and its own rule acts meanwhile.
+
+Set each action to *automatic*, *ask* or *never* in *Automation → Pilot*, or all of them at once on the watchdog's page, which lists what each one does now. Before *automatic* is set there, you see which actions will stop asking. A change of configuration asks even on *automatic*. Pausing the autopilot stops them all, including one that was decided and had not started yet. An action that fails while paused is still undone.
 
 ### When an agent works and how much it reasons
 

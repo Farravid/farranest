@@ -17,7 +17,7 @@ import (
 )
 
 func builtins() []*Handler {
-	return []*Handler{
+	return append(incidentHandlers(), []*Handler{
 		{ID: pilotgate.ServicesAccept, Title: "Accept detected services",
 			Description: "Adds the services Farranest detects (Docker, the reverse proxy, systemd) to Overview, each with a monitor with sensible settings.",
 			Reversible:  true, Apply: applyAccept, AfterDone: afterAccept, Undo: undoAccept,
@@ -39,15 +39,15 @@ func builtins() []*Handler {
 		{ID: pilotgate.RunbooksOnAlert, Title: "Run runbooks on an alert",
 			Description: "When a container raises an alert and has a runbook (for example, restarting it), runs it once and checks that the alert closes. With the AI on, the Vigilante agent decides after its diagnosis (it may pick the usual cause, or leave things alone); if the AI fails, the rule decides.",
 			Reversible:  true, Once: true, Apply: applyRunbook,
-			VerifyAfter: 5 * time.Minute, Verify: verifyRunbook},
+			VerifyAfter: verifyFirst, Verify: verifyRunbook},
 		{ID: pilotgate.ConfigEdit, Title: "Change the configuration of an app",
 			Description: "When a wrong setting causes an alert, prepares the change of its compose file or configuration for a person to approve. If the app does not work with it, the file goes back as it was.",
 			Locked:      "a change of configuration waits for a person", Once: true, Reversible: true, Apply: applyEdit,
-			VerifyAfter: 5 * time.Minute, Verify: verifyRunbook},
+			VerifyAfter: verifyFirst, Verify: verifyRunbook},
 		{ID: pilotgate.MonitorsArchive, Title: "Archive checks of services that no longer exist",
 			Description: "When a container or a proxy route has been gone for 2 minutes, archives the service and its checks. While this action is on automatic, what the pilot archived is deleted 30 days later; what anyone else archived stays.",
 			Reversible:  true, Apply: applyArchive, Undo: undoArchive},
-	}
+	}...)
 }
 
 // --- services.accept ---
@@ -650,6 +650,14 @@ type runbookParams struct {
 	// over minutes, when the incident is looked at.
 	TaskID int64  `json:"taskId,omitempty"`
 	Task   string `json:"task,omitempty"`
+	// The other actions on an incident (hands.go): the Proxmox guest to start
+	// ("qemu/101"), the update run to go back from, what to correct in the
+	// incident's monitor.
+	Guest string `json:"guest,omitempty"`
+	RunID int64  `json:"runId,omitempty"`
+	// Back is what RunID changed, for pilotgate.Refused.
+	Back *pilotgate.Step `json:"back,omitempty"`
+	Fix  *Fix            `json:"fix,omitempty"`
 }
 
 func applyRunbook(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
@@ -711,19 +719,7 @@ func verifyRunbook(ctx context.Context, p *Pilot, a *Action) (bool, string, erro
 	if in.TaskID != 0 {
 		return verifyRemedy(ctx, p, a, in)
 	}
-	var list []Incident
-	if err := p.read(ctx, fmt.Sprintf("/api/v1/incidents?monitorId=%d", in.MonitorID), &list); err != nil {
-		return true, "", nil
-	}
-	for _, x := range list {
-		if x.ID == in.IncidentID {
-			if x.EndedAt != nil {
-				return false, "The alert closed", nil
-			}
-			return false, "", errors.New("the alert is still open 5 minutes later")
-		}
-	}
-	return false, "", nil
+	return p.holds(ctx, in, appliedAt(p, a), answerBy)
 }
 
 // remedyDeadline: a remedy that has not ended this long after it started
@@ -763,7 +759,11 @@ func verifyRemedy(ctx context.Context, p *Pilot, a *Action, in runbookParams) (b
 		}
 		switch r.Result {
 		case "ok":
-			return false, "The remedy ended fine (code 0). The task's alert closes on its next run", nil
+			if p.monitor(ctx, in.MonitorID).Type == "job" {
+				return false, "The remedy ended fine (code 0). The task's alert closes on its next run", nil
+			}
+			// What a remedy repairs is a metric averaged over minutes: it gets longer.
+			return p.holds(ctx, in, start, giveUp)
 		case "running":
 		default:
 			return false, "", fmt.Errorf("the remedy ended badly (%s): %s", r.Result, r.Message)

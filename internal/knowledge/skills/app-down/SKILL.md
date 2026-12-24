@@ -19,6 +19,7 @@ Find the lowest thing that is broken and act on that one. Restarting what depend
 | Restarting in a loop, log says a variable, file, permission or port is wrong | Configuration | A restart repeats the error. Name the setting, the file and the value it needs: read_app_file shows the file (list_app_files gives its path), listening_ports who holds a taken port |
 | "no space left on device" | Full disk | Make room first, then restart it: get_machine says which volume, folder_sizes what fills it |
 | It broke right after a new version | Update | Read the skill failed-update |
+| Its log is healthy and the monitor gets an answer the app gives on purpose, such as a login (401) | The monitor expects another answer | edit_monitor with the expectedStatus that includes it. A 404, a new 403 or a 5xx is a failure of the app |
 | Several apps of one machine at once | The machine or its network | get_machine; read the skill network-dns or proxmox |
 
 3. Act once, passing incidentId when there is an incident. Container: run_runbook with runbook "restart" and the container as target: it also starts a stopped one. Unit: restart_unit. When the evidence says hung or stopped, call the tool: a restart that you only recommend, or say you asked for, leaves the app down.

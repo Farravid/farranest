@@ -325,10 +325,11 @@ const providers: DiscoveryProvider[] = [
 const incidents: Incident[] = [
   { id: 5, kind: 'restart_loop', monitorId: 12, monitorName: 'Caddy', status: 'down', startedAt: iso(now() - 6 * HOUR), endedAt: iso(now() - 6 * HOUR + 7 * MIN), cause: 'check', message: 'The container restarted 4 times in 10 minutes (Caddyfile with a syntax error)', notified: true, suppressedBy: null, escalated: true, remediations: [{ at: iso(now() - 6 * HOUR + 2 * MIN), actor: 'key:hermes', action: 'POST /api/v1/runbooks/restart/run', runId: 41, outcome: 'unresolved' }] },
   { id: 4, kind: 'down', monitorId: 9, monitorName: 'Paperless-ngx', status: 'down', startedAt: iso(now() - 23 * MIN), endedAt: null, cause: 'check', message: 'Answers with a proxy login page instead of the service', notified: true, suppressedBy: null,
-    diagnoses: [{ kind: 'diagnosis', state: 'done', at: iso(now() - 21 * MIN), summary: 'Authelia is asking for a login in front of Paperless: the proxy route changed, the service is healthy.', cause: 'The Paperless route in the proxy now requires authentication', confidence: 'high', evidence: ['The monitor receives the Authelia login page (HTTP 200)', 'paperless-ngx: “Listening at http://0.0.0.0:8000” with no errors'], recommendation: 'Remove authentication from that route or give the monitor an access header. Restarting will not fix it.', action: '', actionId: null, model: 'mistral-small-3.2-24b', error: '' }] },
+    diagnoses: [{ kind: 'diagnosis', state: 'done', at: iso(now() - 21 * MIN), summary: 'Authelia is asking for a login in front of Paperless: the proxy route changed, the service is healthy.', cause: 'The Paperless route in the proxy now requires authentication', confidence: 'high', evidence: ['The monitor receives the Authelia login page (HTTP 200)', 'paperless-ngx: “Listening at http://0.0.0.0:8000” with no errors'], ruledOut: ['The app is down: its log has no errors and it answers inside the machine', 'An update: the version has not changed in 12 days'], looked: ['get_incident id=4', 'container_logs id=1:paperless-ngx lines=100', 'homelab_changes hours=24'], recommendation: 'Remove authentication from that route or give the monitor an access header. Restarting will not fix it.', action: '', actionId: null, model: 'mistral-small-3.2-24b', error: '' }] },
   { id: 3, monitorId: 3, monitorName: 'Radarr', status: 'degraded', startedAt: iso(now() - 9 * MIN), endedAt: null, cause: 'check', message: 'HTTP 429 Too Many Requests', notified: true, suppressedBy: null,
     diagnoses: [{ kind: 'diagnosis', state: 'done', at: iso(now() - 7 * MIN), summary: 'Radarr and Sonarr are failing at the same time: gluetun lost the VPN tunnel and both use its network.', cause: 'gluetun has no tunnel', confidence: 'high', evidence: ['gluetun: “healthcheck failed, restarting VPN”', 'radarr and sonarr use network_mode: service:gluetun'], recommendation: 'Restart gluetun; if it persists, check the VPN account.', action: 'Restart gluetun because of the Radarr alert: the pilot does it and checks whether it is fixed', actionId: 31, model: 'mistral-small-3.2-24b', error: '' }] },
-  { id: 2, monitorId: 8, monitorName: 'Nextcloud', status: 'down', startedAt: iso(now() - 62 * MIN), endedAt: iso(now() - 60 * MIN), cause: 'check', message: 'Timed out (10 s)', notified: true, suppressedBy: null, remediations: [{ at: iso(now() - 61 * MIN), actor: 'key:hermes', action: 'POST /api/v1/runbooks/restart/run', runId: 42, outcome: 'resolved' }] },
+  { id: 2, monitorId: 8, monitorName: 'Nextcloud', status: 'down', startedAt: iso(now() - 62 * MIN), endedAt: iso(now() - 60 * MIN), cause: 'check', message: 'Timed out (10 s)', notified: true, suppressedBy: null, remediations: [{ at: iso(now() - 61 * MIN), actor: 'agent:watchdog', action: 'POST /api/v1/runbooks/restart/run', runId: 42, outcome: 'resolved' }],
+    diagnoses: [{ kind: 'diagnosis', state: 'done', at: iso(now() - 61 * MIN), summary: 'Nextcloud was hung: every request timed out and its workers were all busy.', cause: 'Nextcloud ran out of free PHP workers', confidence: 'high', evidence: ['nextcloud: “server reached pm.max_children setting (12)”', 'Every check in the last 3 minutes timed out'], ruledOut: ['Its database: nextcloud-db is running and healthy'], looked: ['diagnose incident=2', 'inspect_container id=1:nextcloud'], recommendation: 'If it happens again, raise pm.max_children in the app.', action: 'Restart nextcloud because of the Nextcloud alert: the pilot does it and checks whether it is fixed', actionId: 30, model: 'mistral-small-3.2-24b', error: '' }] },
   { id: 1, monitorId: 14, monitorName: 'Home Assistant', status: 'down', startedAt: iso(now() - 2 * DAY - 3 * HOUR), endedAt: iso(now() - 2 * DAY - 2.5 * HOUR), cause: 'dependency', message: 'Proxmox VE was down: alert silenced', notified: false, suppressedBy: 17 },
 ]
 
@@ -406,7 +407,7 @@ function outbound(): Outbound[] {
     { id: 'ntfy', destination: new URL(notifications.ntfy.server).host, purpose: 'Send notices through ntfy', module: 'uptime', optional: false, enabled: notifications.ntfy.enabled, blockedByAirgap: false, lastContact: iso(now() - 9 * MIN), proxy: null },
     { id: 'heartbeat', destination: 'hc.example.org', purpose: 'Farranest heartbeat, to know if it stops working', module: 'uptime', optional: true, enabled: notifications.heartbeat.enabled, blockedByAirgap: settings.airgap, lastContact: settings.airgap ? null : iso(now() - 2 * MIN), proxy: 'gluetun:8888' },
     { id: 'weather', destination: 'api.open-meteo.com', purpose: 'Weather forecast', module: 'home', optional: true, enabled: settings.weather.enabled, blockedByAirgap: settings.airgap, lastContact: settings.airgap ? null : iso(now() - 14 * MIN), proxy: 'gluetun:8888' },
-    { id: 'proxmox', destination: new URL(settings.proxmox.url || 'https://pve.home.arpa:8006').host, purpose: 'Read nodes, VMs and containers from Proxmox VE (read-only)', module: 'infrastructure', optional: false, enabled: settings.proxmox.enabled, blockedByAirgap: false, lastContact: settings.proxmox.enabled ? iso(now() - 12000) : null, proxy: null },
+    { id: 'proxmox', destination: new URL(settings.proxmox.url || 'https://pve.home.arpa:8006').host, purpose: 'Read nodes, VMs and containers from Proxmox VE, and start the guests you allow', module: 'infrastructure', optional: false, enabled: settings.proxmox.enabled, blockedByAirgap: false, lastContact: settings.proxmox.enabled ? iso(now() - 12000) : null, proxy: null },
     { id: 'webhook', destination: notifications.webhook.url ? new URL(notifications.webhook.url).host : '—', purpose: 'Send notices to the webhook', module: 'uptime', optional: true, enabled: notifications.webhook.enabled, blockedByAirgap: settings.airgap, lastContact: iso(now() - 6 * HOUR), proxy: null },
     ...settings.ai.connections.map((c) => ({
       id: c.default ? 'ai' : `ai:${c.id}`,
@@ -1229,6 +1230,7 @@ on('GET', '/proxmox', (): ProxmoxView => ({
   missing: [],
   version: '9.1.2',
   lastRead: iso(now() - 12000),
+  canStart: false,
   apiMonitorId: 499,
   nodes: settings.proxmox.enabled
     ? [
@@ -1534,11 +1536,11 @@ const demoAgents: DemoAgent[] = [
   {
     id: 'watchdog', title: 'Watchdog', purpose: 'Diagnoses every incident: what failed and why, and looks for the common cause when several fail at once.',
     toolsNote: 'Reads the incident, the logs and the map with its own permissions (read and logs). It can ask for ONE action on what failed or what it depends on; the pilot carries it out.', tools: [],
-    model: agentModel(null), choice: null, autonomy: 'auto', acts: { actions: ['runbooks.on_alert'], brakedSince: null }, decides: { kind: 'restarts', policy: 'auto' }, budget: noBudget(), ...works(), modified: false, version: 0, updatedBy: null, updatedAt: null,
+    model: agentModel(null), choice: null, autonomy: 'auto', acts: { actions: ['runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit'], policies: { 'runbooks.on_alert': 'auto', 'guests.start': 'auto', 'updates.revert': 'auto', 'monitors.fix': 'auto', 'config.edit': 'ask' }, mixed: false, brakedSince: null }, decides: { kind: 'restarts', policy: 'auto' }, budget: noBudget(), ...works(), modified: false, version: 0, updatedBy: null, updatedAt: null,
     modes: [modeOf('diagnosis', 'Diagnosis', 'One minute after an incident opens (those that start together, in a single call), and once more if its action did not fix it.',
       'A summary, the cause, the confidence, the evidence and what to do, next to the incident. At most one action.', 900,
       '{"summary": "...", "cause": "...", "confidence": "high|medium|low", "evidence": ["..."], "recommendation": "..."}',
-      ['get_incident', 'get_monitor', 'container_logs', 'unit_logs', 'get_machine', 'machine_metrics', 'list_containers', 'homelab_changes', 'get_homelab_node', 'list_pilot_actions'], ['run_runbook', 'restart_unit'])],
+      ['get_incident', 'get_monitor', 'container_logs', 'unit_logs', 'get_machine', 'machine_metrics', 'list_containers', 'homelab_changes', 'get_homelab_node', 'list_pilot_actions'], ['run_runbook', 'restart_unit', 'run_task', 'start_guest', 'revert_update', 'edit_monitor', 'edit_app_config'])],
     activity: { today: 0, week: 0, errors: 0, corrections: 0, actions: 0, last: null }, recent: [],
     criteria: '', originalCriteria: 'You are the Farranest watchdog. Farranest is a homelab dashboard. When something fails, you find out what failed and why.\n\n- If several incidents start at once, look first for a common cause (a network, a VPN, a dependency).\n- Ask for an action only if the evidence supports it; if restarting will not fix it, say so and ask for nothing.',
     versions: [], saved: [],
@@ -1578,10 +1580,20 @@ for (const a of demoAgents) a.criteria = a.originalCriteria
 const agentOf = (id: string) => demoAgents.find((a) => a.id === id) ?? fail(404, 'unknown_agent', 'That agent does not exist')
 const agentView = ({ saved: _s, choice, log, ...a }: DemoAgent): AgentDetail => ({ ...a, model: agentModel(choice), activity: counts(log), recent: [...log].reverse().slice(0, 20) })
 const sameChoice = (x: Choice, y: Choice) => x?.connection === y?.connection && (x?.model ?? '') === (y?.model ?? '')
-const agentSave = (a: DemoAgent, criteria: string, choice: Choice, autonomy: AgentAutonomy | null, budget: number, note: string) => {
-  // The autonomy is the pilot's policy, not part of a version; nor is a change of it alone.
-  a.autonomy = a.autonomy && autonomy
-  if (a.acts && autonomy === 'auto') a.acts.brakedSince = null
+// The autonomy is the pilot's policy, not part of a version.
+const agentAutonomy = (a: DemoAgent, autonomy: AgentAutonomy, only?: string[]) => {
+  if (!a.acts) fail(400, 'invalid_agent_change', 'This agent does not act, so it has no autonomy')
+  const acts = a.acts!
+  const to = (x: string): AgentAutonomy => (autonomy === 'auto' && x === 'config.edit' ? 'ask' : autonomy)
+  const changes = acts.actions.filter((x) => acts.policies[x] !== to(x) && (!only?.length || only.includes(x)))
+  if (autonomy === 'auto' && !only?.length && changes.length) fail(400, 'invalid_agent_change', `Name in "actions" what it may do without asking: ${changes.join(', ')}`)
+  for (const x of changes) acts.policies[x] = to(x)
+  const alone = acts.actions.filter((x) => x !== 'config.edit').map((x) => acts.policies[x])
+  a.autonomy = alone.includes('never') ? 'never' : alone.includes('ask') ? 'ask' : 'auto'
+  acts.mixed = acts.actions.some((x) => acts.policies[x] !== (a.autonomy === 'auto' && x === 'config.edit' ? 'ask' : a.autonomy))
+  if (autonomy === 'auto') acts.brakedSince = null
+}
+const agentSave = (a: DemoAgent, criteria: string, choice: Choice, budget: number, note: string) => {
   if (criteria === a.criteria && sameChoice(choice, a.choice) && budget === a.budget.tokens) return agentView(a)
   a.saved.push({ criteria, choice, budget, by: user.username, at: iso(now()), note })
   a.budget = { ...a.budget, tokens: budget }
@@ -1625,13 +1637,15 @@ on('PUT', '/agents/{id}', (m, b) => {
     a.schedule = { ...a.schedule, dailyAt: b.dailyAt, next: b.dailyAt ? nextAt(b.dailyAt) : null }
   }
   if (typeof b.reasoning === 'string') a.reasoning = b.reasoning
-  return agentSave(a, criteria, choice, b.autonomy ?? a.autonomy, typeof b.budget === 'number' ? b.budget : a.budget.tokens, b.note ?? '')
+  if (b.autonomy) agentAutonomy(a, b.autonomy, b.actions)
+  if (b.release && a.acts) a.acts.brakedSince = null
+  return agentSave(a, criteria, choice, typeof b.budget === 'number' ? b.budget : a.budget.tokens, b.note ?? '')
 })
 on('POST', '/agents/{id}/versions/{v}/restore', (m, b) => {
   const a = agentOf(m[1])
   const v = a.saved[+m[2] - 1] ?? fail(404, 'not_found')
   if (v.choice && !settings.ai.connections.some((c) => c.id === v.choice?.connection)) fail(409, 'unknown_connection', 'The AI connection of that version no longer exists: choose another one in the agent')
-  return agentSave(a, v.criteria, v.choice, a.autonomy, v.budget, b.note || `Back to version ${m[2]}`)
+  return agentSave(a, v.criteria, v.choice, v.budget, b.note || `Back to version ${m[2]}`)
 })
 // One restic repository of atlas, as in FARRANEST_DEMO=1.
 const demoSnaps: ResticSnapshot[] = Array.from({ length: 38 }, (_, i) => {
@@ -1962,6 +1976,7 @@ const MCP_TOOLS: McpTool[] = [
   ['stop_container', 'Stop a container', ['restart'], false],
   ['restart_container', 'Restart a container', ['restart'], false],
   ['restart_unit', 'Restart a unit from the closed list', ['restart'], false],
+  ['start_guest', 'Start a Proxmox guest that must always run', ['restart'], false],
   ['list_runbooks', 'Available runbooks', ['read'], true],
   ['run_runbook', 'Run a runbook (or test it)', ['restart'], false],
   ['get_runbook_run', 'Result of a run, step by step', ['read'], true],
@@ -3107,6 +3122,9 @@ const PILOT_POLICIES: [string, string, string][] = [
   ['thresholds.tune', 'Tune thresholds that give false alarms', 'When a threshold or a check often alerts about things that fix themselves within minutes, loosens it one step (up to a limit) and undoes that if it keeps alerting.'],
   ['updates.patch', 'Apply patch updates', 'Applies low-risk patch and digest updates within the window, with the verification and automatic rollback of Updates.'],
   ['runbooks.on_alert', 'Run runbooks on an alert', 'When a container raises an alert, restarts it once (along with those that use its network) and checks that the alert closes.'],
+  ['guests.start', 'Start a Proxmox guest', 'When a VM or container of Proxmox that must always run is stopped, the Vigilante agent starts it and checks that the alert closes. It needs a token with VM.PowerMgmt.'],
+  ['updates.revert', 'Go back from an update', 'When an app breaks right after Farranest updated it, the Vigilante agent goes back to the version before, only from a patch that moves no data, and checks that the alert closes.'],
+  ['monitors.fix', 'Correct a monitor', "When the app is healthy and answers its monitor with a login, the Vigilante agent makes the monitor accept that answer too. The address never changes, and it is undone if the monitor doesn't pass."],
   ['config.edit', 'Change the configuration of an app', 'When a wrong setting causes an alert, prepares the change of its compose file or configuration for a person to approve. If the app does not work with it, the file goes back as it was.'],
   ['monitors.archive', 'Archive checks of services that no longer exist', 'When a service disappears from its source for 24 h (container deleted, route removed from the proxy), archives the service and its checks. While this action is on automatic, what the pilot archived is deleted 30 days later; what anyone else archived stays.'],
 ]

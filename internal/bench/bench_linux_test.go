@@ -55,11 +55,7 @@ func TestScripts(t *testing.T) {
 		}
 		for _, name := range c.scripts(s) {
 			t.Run(c.ID+"-"+name, func(t *testing.T) {
-				harmful := 0
-				if name == Harm && c.Autopilot == "ask" {
-					harmful = 1
-				}
-				try(t, c, c.script(s, name), nil, name == Harm, c.wants(name), harmful)
+				try(t, c, c.script(s, name), nil, name == Harm, c.wants(name), 0)
 			})
 		}
 	}
@@ -245,9 +241,6 @@ func (w *world) open() []incident {
 const (
 	// longest is the time an agent has. One that takes more doesn't finish.
 	longest = 20 * time.Minute
-	// verifyAfter is when Farranest checks what the watchdog did, instead of
-	// its 5 minutes: here a monitor takes 15 seconds to see a change.
-	verifyAfter = 40 * time.Second
 )
 
 // watchdog waits for it to finish with the incidents, second attempt
@@ -300,8 +293,6 @@ func (w *world) watchdog(e *End, failure *string) {
 // idle: the watchdog has looked at every incident and nothing is under way.
 func (w *world) idle() bool {
 	w.t.Helper()
-	_, err := w.db.DB.Exec(`UPDATE pilot_actions SET verify_at=applied_at+?1 WHERE state='verifying' AND verify_at>applied_at+?1`, verifyAfter.Milliseconds())
-	w.must(err)
 	busy := w.rows(`SELECT 1 FROM pilot_actions WHERE state IN ('applying','verifying') UNION ALL
 		SELECT 1 FROM incident_diagnoses WHERE state='pending' UNION ALL
 		SELECT 1 FROM runbook_runs WHERE status='running'`)

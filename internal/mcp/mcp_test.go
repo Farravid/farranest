@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -360,8 +361,16 @@ func TestProposeAgentChange(t *testing.T) {
 		t.Fatal("the old ids are gone")
 	}
 	a, _ = tl.validate(map[string]any{"agentId": "assistant", "autonomy": "auto", "reason": "x"})
-	if b := tl.Build(a).Body.(map[string]any); b["autonomy"] != "auto" {
+	if b := tl.Build(a).Body.(map[string]any); b["autonomy"] != "auto" || b["actions"] != nil || b["release"] != nil {
 		t.Fatalf("autonomy: %v", b)
+	}
+	a, _ = tl.validate(map[string]any{"agentId": "watchdog", "autonomy": "auto", "actions": "guests.start, monitors.fix", "reason": "x"})
+	if b := tl.Build(a).Body.(map[string]any); fmt.Sprint(b["actions"]) != "[guests.start monitors.fix]" {
+		t.Fatalf("actions: %v", b)
+	}
+	a, _ = tl.validate(map[string]any{"agentId": "watchdog", "releaseBrake": true, "reason": "x"})
+	if b := tl.Build(a).Body.(map[string]any); b["release"] != true || b["autonomy"] != nil {
+		t.Fatalf("release: %v", b)
 	}
 }
 
