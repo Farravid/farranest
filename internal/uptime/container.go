@@ -17,8 +17,8 @@ type RestartTracker struct {
 }
 
 const (
-	loopRestarts = 3
-	loopWindow   = 10 * time.Minute
+	LoopRestarts = 3
+	LoopWindow   = 10 * time.Minute
 )
 
 func (t *RestartTracker) observe(id int64, count int, now time.Time) int {
@@ -29,9 +29,9 @@ func (t *RestartTracker) observe(id int64, count int, now time.Time) int {
 	}
 	prev, seen := t.last[id]
 	t.last[id] = count
-	ups := prune(t.ups[id], now.Add(-loopWindow))
+	ups := prune(t.ups[id], now.Add(-LoopWindow))
 	if seen && count > prev {
-		for i := 0; i < count-prev && i < loopRestarts; i++ {
+		for i := 0; i < count-prev && i < LoopRestarts; i++ {
 			ups = append(ups, now)
 		}
 	}
@@ -89,7 +89,7 @@ func ContainerObservation(in *dockerapi.Inspect, tr *RestartTracker, id int64, n
 			status = "stopped"
 		}
 		o.Message = fmt.Sprintf("The container is %s (exit code %d)", status, st.ExitCode)
-	case restarts >= loopRestarts:
+	case restarts >= LoopRestarts:
 		o.Outcome, o.Kind = OutcomeFail, "restart_loop"
 		o.Message = restartedMsg(restarts)
 		if st.OOMKilled {

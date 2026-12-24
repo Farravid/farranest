@@ -32,6 +32,7 @@ import (
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilotgate"
+	"github.com/farravid/farranest/internal/uptime"
 )
 
 const (
@@ -459,6 +460,7 @@ type ctr struct {
 	// Resource use, for an incident of the machine's memory or CPU.
 	RestartCount int      `json:"restartCount"`
 	ExitCode     int      `json:"exitCode"`
+	StartedAt    string   `json:"startedAt"`
 	CPUPct       *float64 `json:"cpuPct"`
 	MemBytes     *uint64  `json:"memBytes"`
 	// deps: containers it needs (network_mode, VPN, depends_on). fine: those
@@ -738,10 +740,15 @@ func (v *Vigilante) targets(ctx context.Context, incs []*incident) ([]target, []
 	return out, cts
 }
 
-// works: a dependency that is running, healthy as far as it says, and whose
-// own monitor does not fail.
+// works: a dependency that is running, healthy as far as it says, not between
+// two falls of a loop, and whose own monitor does not fail.
 func (v *Vigilante) works(ctx context.Context, c *ctr) bool {
 	if c.State != "running" || c.Health != nil && *c.Health != "healthy" {
+		return false
+	}
+	// Docker forgets the count when a person restarts it, but never by itself:
+	// only a recent start says the loop goes on.
+	if at, err := time.Parse(time.RFC3339, c.StartedAt); err == nil && c.RestartCount >= uptime.LoopRestarts && v.now().Sub(at) < uptime.LoopWindow {
 		return false
 	}
 	if c.MonitorID == nil {
