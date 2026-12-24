@@ -403,6 +403,33 @@ func TestCardsNameWhatTheyActOn(t *testing.T) {
 	}
 }
 
+// A container named without its machine is the one the card shows, done at once or after
+// the card: by its name alone it would be looked for only on Farranest's machine.
+func TestAContainerIsCalledWithItsMachine(t *testing.T) {
+	e := newEnv(t)
+	conv := e.conv(t, admin)
+	e.turn(t, admin, conv, "restart radarr", "", tc("a", "restart_container", `{"container":"radarr"}`))
+	_, rec := e.turn(t, admin, conv, "stop sonarr", "", tc("s", "stop_container", `{"container":"sonarr"}`))
+	e.decide(t, admin, actionID(t, rec), true)
+	if got, want := e.doer.changes(), []string{"POST containers/1:radarr/restart", "POST containers/1:sonarr/stop"}; !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+// Only what has no way back says so.
+func TestCardSaysWhatCannotBeUndone(t *testing.T) {
+	e := newEnv(t)
+	for call, final := range map[string]bool{`delete_service {"serviceId":1}`: false, `delete_monitor {"monitorId":20}`: false, `delete_task {"taskId":1}`: false, `docker_prune {"machineId":1,"what":"images"}`: true} {
+		tool, raw, _ := strings.Cut(call, " ")
+		_, rec := e.turn(t, admin, e.conv(t, admin), "do it", "", tc("s", tool, raw))
+		v := rec.find("confirm")[0]["call"].(map[string]any)
+		desc := v["action"].(map[string]any)["description"].(string)
+		if (v["final"] == true) != final || strings.Contains(desc, "cannot be undone") != final {
+			t.Errorf("%s: final %v, %q", tool, v["final"], desc)
+		}
+	}
+}
+
 // In Spanish, what Farranest writes on a card is in Spanish, and what a person or a
 // file wrote stays as it is, even when it is a message of the catalog.
 func TestCardInTheLanguageOfThePerson(t *testing.T) {

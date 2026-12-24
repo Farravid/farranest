@@ -188,7 +188,6 @@ const STATE_KEY: Partial<Record<ChatToolCall['state'], Key>> = {
   interrupted: 'chat.card.interrupted',
 }
 
-/** How a change ended, or that it is under way. */
 function CardArgs({ call }: { call: ChatToolCall }) {
   const { t } = useI18n()
   const args = cardArgs(call)
@@ -206,6 +205,7 @@ function CardArgs({ call }: { call: ChatToolCall }) {
   )
 }
 
+/** How a change ended, or that it is under way. */
 function Outcome({ call }: { call: ChatToolCall }) {
   const { t } = useI18n()
   const key = STATE_KEY[call.state]
@@ -319,7 +319,7 @@ function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
       </div>
       <CardArgs call={call} />
       <Diff call={call} />
-      {call.destructive && pending && <p className="chat-confirm__desc">{t('chat.card.final')}</p>}
+      {call.final && pending && <p className="chat-confirm__desc">{t('chat.card.final')}</p>}
       {action?.tainted && pending && (
         <div className="chat-confirm__warn" role="note">
           <AlertTriangle aria-hidden="true" />

@@ -1138,6 +1138,8 @@ export interface ChatToolCall {
   args: Record<string, unknown>
   effect: boolean
   destructive: boolean
+  /** It deletes something and cannot be undone. */
+  final?: boolean
   state: ChatToolState
   /** Written by Farranest: «12 servicios», «Error 403: …». */
   summary: string

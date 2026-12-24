@@ -42,19 +42,27 @@ const BY_TARGET: Record<string, [string, (id: string) => string]> = {
   window: ['chat.look.maintenance', () => '/monitors/maintenance'],
   incident: ['chat.look.incident', () => '/monitors/incidents'],
   device: ['chat.look.device', page('/infrastructure/network/')],
-  repo: ['chat.look.repo', page('/automation/backups/repos/')],
 }
 
 /** What a person looks at to know whether a change that was cut was done. */
 export function whatToLookAt(call: Pick<ChatToolCall, 'name' | 'args' | 'targets'>): { key: string; to: string } {
   const [kind, id] = split(call.targets?.[0] ?? '')
-  const task = call.args?.taskId ?? call.args?.jobId
+  const arg = (k: string) => String(call.args?.[k] ?? '')
+  const job = page('/automation/tasks/')
+  // A task and the job it runs as have different numbers. The page of the task links to its job.
+  const task = (id: string) => `${job(id)}/edit`
   if (kind === 'container' && ['apply_update', 'revert_update', 'skip_update'].includes(call.name)) return { key: 'chat.look.update', to: `/containers/${encodeURIComponent(id)}/update` }
   if (call.name === 'edit_app_config') return { key: 'chat.look.file', to: page('/containers/')(id) }
   if (call.name === 'open_maintenance') return { key: 'chat.look.maintenance', to: '/monitors/maintenance' }
-  if (call.name === 'run_task' || call.name === 'run_job') return { key: 'chat.look.run', to: `/automation/tasks/${task}` }
+  // These leave no entry in the audit log.
+  if (call.name === 'check_updates') return { key: 'chat.look.checked', to: '/containers' }
+  if (call.name === 'scan_services') return { key: 'chat.look.scanned', to: '/settings/discovery' }
+  if (call.name === 'propose_update_fix') return { key: 'chat.look.fix', to: page('/containers/runs/')(arg('runId')) }
+  if (call.name === 'run_job') return { key: 'chat.look.run', to: job(arg('jobId')) }
+  if (call.name === 'run_task') return { key: 'chat.look.run', to: task(arg('taskId')) }
   if (call.name === 'create_task' || call.name === 'delete_task') return { key: 'chat.look.tasks', to: '/automation/tasks' }
-  if (task != null) return { key: 'chat.look.task', to: `/automation/tasks/${task}` }
+  if (arg('taskId')) return { key: 'chat.look.task', to: task(arg('taskId')) }
+  if (arg('repoId')) return { key: 'chat.look.repo', to: page('/automation/backups/repos/')(arg('repoId')) }
   if (typeof call.args?.agentId === 'string') return { key: 'chat.look.agent', to: page('/automation/pilot/')(call.args.agentId) }
   // A deleted monitor has no page.
   const known = call.name.startsWith('delete_') || call.name.startsWith('undo_') ? undefined : BY_TARGET[kind]

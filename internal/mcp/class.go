@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -77,6 +78,9 @@ type Verdict struct {
 	// Pins are arguments to add to the call when a person approves it, so that
 	// what is done is what they saw.
 	Pins map[string]any
+	// Exact are the arguments that name a container without its machine, with it. The
+	// call is made with them, with a card or without it.
+	Exact map[string]any
 }
 
 // Judge classifies one call and checks its targets against the case with
@@ -95,6 +99,8 @@ func (s *Server) Judge(ctx context.Context, c caller.Caller, name string, raw ma
 		return v
 	}
 	w := &world{ctx: ctx, c: c, doer: s.Doer, cs: cs}
+	v.Exact = w.exact(a)
+	maps.Copy(a, v.Exact)
 	if t.On == nil {
 		v.Names = w.argNames(a)
 		return v

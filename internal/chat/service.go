@@ -151,10 +151,12 @@ type ToolCallView struct {
 	Args        json.RawMessage `json:"args"`
 	Effect      bool            `json:"effect"`
 	Destructive bool            `json:"destructive"`
-	State       string          `json:"state"`
-	Summary     string          `json:"summary"`
-	Untrusted   bool            `json:"untrusted"`
-	Action      *Action         `json:"action"`
+	// Final: it deletes something and cannot be undone.
+	Final     bool    `json:"final,omitempty"`
+	State     string  `json:"state"`
+	Summary   string  `json:"summary"`
+	Untrusted bool    `json:"untrusted"`
+	Action    *Action `json:"action"`
 	// Targets are the things it acts on (mcp.Verdict), to notice a repeat.
 	Targets []string `json:"targets,omitempty"`
 }
@@ -853,7 +855,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		if ok {
 			title = d.Title
 		}
-		list[i] = ToolCallView{ID: c.ID, Name: c.Name, Title: title, Args: args, Effect: d.Effect, Destructive: d.Destructive, State: "running"}
+		list[i] = ToolCallView{ID: c.ID, Name: c.Name, Title: title, Args: args, Effect: d.Effect, Destructive: d.Destructive, Final: d.Destructive && !d.Restorable, State: "running"}
 	}
 	s.saveCalls(keep, msgID, list)
 	answer := func(c llm.ToolCall, v *ToolCallView, text string) {
@@ -872,6 +874,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			// With these arguments it only looks.
 			d.Effect = judged.Class != mcp.Look
 			v.Effect = d.Effect
+			maps.Copy(args, judged.Exact)
 		}
 		switch {
 		case !ok:
@@ -1422,7 +1425,7 @@ func describe(d mcp.Def, args map[string]any, names map[string]string) string {
 	if len(parts) > 0 {
 		desc += ": " + strings.Join(parts, ", ")
 	}
-	if d.Destructive {
+	if d.Destructive && !d.Restorable {
 		desc += ". This cannot be undone."
 	}
 	return desc

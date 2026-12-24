@@ -82,6 +82,33 @@ func TestUndoingKeepsAMonitorAnotherCardUses(t *testing.T) {
 	}
 }
 
+// A deleted monitor goes back to every service that had it and has no other by now.
+func TestUndoingADeletedMonitorGivesItBack(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	a := newAssistant(c)
+	mon := a.do("create_monitor", map[string]any{"name": "Shared", "type": "http", "target": "https://shared.example.com"})["id"]
+	other := a.do("create_monitor", map[string]any{"name": "Other", "type": "ping", "target": "192.0.2.1"})["id"]
+	ids := map[string]any{}
+	for _, name := range []string{"Films", "Notes", "Wiki"} {
+		ids[name] = a.do("create_service", map[string]any{"name": name, "url": "https://" + strings.ToLower(name) + ".example.com", "monitorId": mon})["id"]
+	}
+	if resp, _ := c.do("DELETE", fmt.Sprintf("/api/v1/monitors/%v", mon), nil, true); resp.StatusCode != 204 {
+		t.Fatal(resp.StatusCode)
+	}
+	a.do("edit_service", map[string]any{"serviceId": ids["Wiki"], "monitorId": other})
+	a.undo(fmt.Sprintf("monitor:%v", mon))
+	for _, s := range a.list("list_services", nil) {
+		want := mon
+		if s["name"] == "Wiki" {
+			want = other
+		}
+		if s["monitorId"] != want {
+			t.Errorf("%v has the monitor %v, want %v", s["name"], s["monitorId"], want)
+		}
+	}
+}
+
 // SQLite gives the number of a purged monitor to the next one.
 func TestRedoingLeavesAMonitorThatTookTheNumber(t *testing.T) {
 	c := newServer(t)

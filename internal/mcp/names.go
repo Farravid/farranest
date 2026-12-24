@@ -98,7 +98,7 @@ func (w *world) saidAddress(address string) bool {
 // incidentNumber is "incident 12", up to what follows. What may follow is short on
 // purpose: "the incident 12 minutes ago", "12:30" or "12 de marzo" are not incident 12.
 var incidentNumber = regexp.MustCompile(`(?:^|[^\p{L}\p{N}_-])(incident|incidencia)[ \t]+(?:(?:number|numero)[ \t]+|nº[ \t]*|#)?(\d+)` +
-	`(?:[.,;:!?)]*(?:[ \t]*(?:\n|$)|[.,;:!?)][ \t])|[ \t]+(?:for|until|because|please|is|durante|hasta|porque|por|esta)(?:[^\p{L}\p{N}]|$))`) // spanish:ok what a person writes
+	`(?:[.,;:!?)]*(?:[ \t]*(?:\n|$)|[.,;:!?)][ \t])|[ \t]+(?:for|until|because|please|is|durante|hasta|porque|por[ \t]+favor|esta)(?:[^\p{L}\p{N}]|$))`) // spanish:ok what a person writes
 
 // incidentSaid: the person named the incident by its number, and nothing else is
 // called that.
@@ -138,7 +138,10 @@ func (w *world) wrote() []message {
 	return w.messages
 }
 
-const months = `jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic`
+const (
+	months = `jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic`
+	levels = `trace|debug|info|notice|warn|warning|error|err|fatal|critical|panic`
+)
 
 var (
 	fenced = regexp.MustCompile("(?s)```.*?(?:```|$)|(?m:^[ \\t]*)~~~.*?(?:~~~|$)")
@@ -146,11 +149,15 @@ var (
 	// not, as without them.
 	quotes = regexp.MustCompile("`[^`]+`|\"[^\"]+\"|“[^”]+”|«[^»]+»|(?:^|[\\s(¿¡])'[^'\\n]+'") // spanish:ok the opening marks before a quote
 	// pasted are the lines that nobody writes in a chat: a quote of a message, a
-	// date and an hour or a level first, fields, JSON, compose's logs, a terminal.
+	// date and an hour or a level first, fields, JSON, compose's logs, a web server's, the list
+	// of containers, a terminal. "Error: grafana is down" may be either: a log.
 	pasted = regexp.MustCompile(`(?i)^[ \t]*(?:>|\$ |[{\[]*"[^"]*"[ \t]*:|[\w.@-]+[ \t]+\| ` +
 		`|[(\[<]*\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4},?[T \t]+\d{1,2}:\d\d|[(\[<]*\d\d:\d\d:\d\d` +
 		`|[(\[<]*(?:` + months + `)[a-z]*\.?[ \t]+\d{1,2},?[ \t]+(?:\d{4}[ \t]+)?\d\d:\d\d` +
-		`|[(\[<]*(?:trace|debug|info|notice|warn|warning|error|err|fatal|critical|panic)[ \t]*[\])>:|=]|traceback |[a-z_.]+=\S+[ \t]+[a-z_.]+=)`)
+		`|[(\[<]*(?:` + levels + `)[ \t]*[\[\])>:|=]|(?-i:TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|ERR|FATAL|CRITICAL|PANIC)[ \t]` +
+		`|traceback |[a-z_.]+=\S+[ \t]+[a-z_.]+=|\[?[\w.-]+@[\w.-]+(?::|[ \t][^\n#$%]*[#$%])|\d{1,3}(?:\.\d{1,3}){3}[ \t]+-[ \t]|container id[ \t]|[0-9a-f]{12}[ \t])`)
+	// The apostrophe of "isn't" does not close a quote.
+	apostrophe = regexp.MustCompile(`(?i)(\pL)'((?:t|s|re|ve|ll|d|m)\b)`)
 )
 
 // ownWords takes out of a message what the person pastes with a sign that it is
@@ -169,7 +176,7 @@ func ownWords(s string) (own string, quoted []string) {
 			below = false
 		}
 	}
-	own = quotes.ReplaceAllStringFunc(strings.Join(lines, "\n"), func(q string) string {
+	own = quotes.ReplaceAllStringFunc(apostrophe.ReplaceAllString(strings.Join(lines, "\n"), "$1’$2"), func(q string) string {
 		in := strings.TrimSpace(strings.Trim(strings.TrimLeft(q, " \t\n(¿¡"), "`\"“”«»'")) // spanish:ok the same marks
 		if !strings.ContainsFunc(in, unicode.IsSpace) {
 			return q
@@ -206,7 +213,11 @@ type text struct {
 func split(s string) (t text) {
 	defer func() {
 		for _, p := range t.words {
-			t.plain = append(t.plain, fold(p))
+			f := fold(p)
+			if f == "" {
+				f = p // the mark alone that goes behind some emoji: not the end of a phrase
+			}
+			t.plain = append(t.plain, f)
 		}
 	}()
 	inWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) }

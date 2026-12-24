@@ -1608,6 +1608,12 @@ else decides it (`internal/mcp/class.go`):
   between quotes; a name alone between quotes counts). Accents may be left out, but two names that
   differ only in them need a card, and a name does not go across a line break or a hyphen
   between spaces unless it is written so. It reads Farranest's data as the caller and never the model's text.
+- `Verdict.Names` names what the arguments point at (`argNamings`). Each argument only lists what it can
+  be; `labels.of` chooses the shortest text that nothing else in the list could show, comparing what is
+  shown, already clean and cut, without accents or signs: the name, then with its machine or type, then with its id.
+  What is read alone always has the id. A test fails for an argument without its twins.
+- `Verdict.Exact` gives a container named alone its machine, and the call is made with it: the API takes a
+  name alone as one of Farranest's own machine.
 - What has no name the person could have said is in the case by something else: a new monitor
   or card, or a new address in one, when a person's message contains the address whole;
   something discovered or ignored, when it was named and nothing else on its list has that name.

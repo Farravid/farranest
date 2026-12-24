@@ -3,6 +3,7 @@ package l10n
 // Titles of the assistant's tools (internal/mcp), as the chat shows them.
 func init() {
 	register(map[string]string{
+		"%s (number %s)":         "%s (número %s)",
 		"Home services":          "Servicios de casa",
 		"Monitors":               "Monitores",
 		"A monitor":              "Un monitor",
