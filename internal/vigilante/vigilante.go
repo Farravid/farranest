@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentloop"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/llm"
@@ -211,14 +212,15 @@ func (v *Vigilante) publish(id int64) {
 }
 
 // Defer: the vigilante has the incident in hand, so the pilot's rule waits.
-// A diagnosis that failed, or a run that died with Farranest, gives it back.
+// A diagnosis that failed, or that only wrote its action (its error says so), or
+// a run that died with Farranest, gives it back.
 func (v *Vigilante) Defer(ctx context.Context, id int64) bool {
-	var state string
+	var state, lost string
 	var at int64
-	if v.DB.QueryRowContext(ctx, `SELECT state, at FROM incident_diagnoses WHERE incident_id=? AND kind=?`, id, kindFirst).Scan(&state, &at) != nil {
+	if v.DB.QueryRowContext(ctx, `SELECT state, at, error FROM incident_diagnoses WHERE incident_id=? AND kind=?`, id, kindFirst).Scan(&state, &at, &lost) != nil {
 		return false
 	}
-	return state == "done" || state == "pending" && v.now().Sub(time.UnixMilli(at)) < stale
+	return state == "done" && lost == "" || state == "pending" && v.now().Sub(time.UnixMilli(at)) < stale
 }
 
 // FollowUp runs once more when the action the vigilante asked for failed
@@ -370,8 +372,12 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, failed *int64) {
 			if rep.ActionID != 0 {
 				action = rep.ActionID
 			}
-			v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='done', at=?, summary=?, body=?, action=?, action_id=?, model=? WHERE incident_id=? AND kind=?`,
-				v.now().UnixMilli(), clip(d.Summary, 200), string(body), rep.Action, action, rep.Model, in.ID, kind)
+			lost := ""
+			if rep.NotRun {
+				lost = agentloop.ErrNotRun.Error()
+			}
+			v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='done', at=?, summary=?, body=?, action=?, action_id=?, error=?, model=? WHERE incident_id=? AND kind=?`,
+				v.now().UnixMilli(), clip(d.Summary, 200), string(body), rep.Action, action, lost, rep.Model, in.ID, kind)
 		}
 		v.publish(in.ID)
 	}

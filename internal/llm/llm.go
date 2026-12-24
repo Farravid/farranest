@@ -38,6 +38,10 @@ type Msg struct {
 	// Tool results.
 	CallID string
 	Name   string
+	// Kept: the result of an action, never shortened to make room.
+	Kept bool
+	// Failed: the call could not be done, or was refused.
+	Failed bool
 	// Tokens the server says this answer took (0: it didn't say).
 	InTokens, OutTokens int
 	// CutShort: the answer stopped at the request's MaxTokens.
@@ -53,6 +57,10 @@ type Image struct {
 // ErrNoImages: the model or its server does not take images. The caller
 // can ask again without them.
 var ErrNoImages = errors.New("The AI model does not accept images")
+
+// ErrTooLong: the conversation does not fit in the model's context. The caller
+// can shorten it and ask again.
+var ErrTooLong = errors.New("The conversation does not fit in the AI model")
 
 func hasImages(msgs []Msg) bool {
 	for _, m := range msgs {
@@ -76,10 +84,17 @@ type Request struct {
 	// Temperature fixes the sampling (nil: the adapter's default). The
 	// Claude Code CLI has no way to set it.
 	Temperature *float64
+	// Schema is the JSON schema the answer must follow (nil: free text). A
+	// server that refuses it is asked again without it, and the Claude Code CLI
+	// never gets it: the prompt must describe the answer too, and the caller
+	// must check it.
+	Schema map[string]any
 	// Reasoning is how much the model may reason before it answers: one of the
 	// Reasoning* levels, "" for the server's own. A server that refuses it is
 	// asked again without it; the Claude Code CLI never gets it.
 	Reasoning string
+
+	noUsage bool // the server refuses to be asked for its tokens
 }
 
 // Levels of Request.Reasoning. An OpenAI-compatible server gets them as
@@ -161,9 +176,6 @@ func CompleteImages(ctx context.Context, p Provider, system, user string, images
 	return answer(ctx, p, Request{System: system, Messages: []Msg{{Role: "user", Text: user, Images: images}}, MaxTokens: maxTokens, Temperature: Zero()})
 }
 
-// Ask is Complete for a request with more to say (how much to reason).
-func Ask(ctx context.Context, p Provider, r Request) (string, Usage, error) { return answer(ctx, p, r) }
-
 func answer(ctx context.Context, p Provider, r Request) (string, Usage, error) {
 	m, err := p.Stream(ctx, r, nil)
 	u := Usage{m.InTokens, m.OutTokens}
@@ -242,19 +254,23 @@ func (t *thinker) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 }
 
 // options remembers what this client's server refuses of a request.
-type options struct{ noTemperature, noReasoning atomic.Bool }
+type options struct{ noSchema, noTemperature, noReasoning, noUsage atomic.Bool }
 
 // ask sends r, and again without the option the server's refusal names. A
-// refusal that names none may still be about the reasoning (servers word it in
-// many ways), so it goes too; a request that is wrong for another reason fails
-// again the same.
+// refusal that names none may still be about the schema or the reasoning (servers
+// word it in many ways), so they go too, one by one; a request that is wrong for
+// another reason fails again the same.
 func (o *options) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
+	if o.noSchema.Load() {
+		r.Schema = nil
+	}
 	if o.noTemperature.Load() {
 		r.Temperature = nil
 	}
 	if o.noReasoning.Load() {
 		r.Reasoning = ""
 	}
+	r.noUsage = o.noUsage.Load()
 	first := error(nil)
 	var dropped []*atomic.Bool
 	for {
@@ -275,10 +291,14 @@ func (o *options) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 		errors.As(err, &he)
 		body := strings.ToLower(he.body)
 		switch {
+		case !r.noUsage && strings.Contains(body, "stream_options"):
+			r.noUsage, dropped = true, append(dropped, &o.noUsage)
 		case r.Temperature != nil && strings.Contains(body, "temperature"):
 			r.Temperature, dropped = nil, append(dropped, &o.noTemperature)
-		case r.Reasoning != "":
+		case r.Reasoning != "" && (r.Schema == nil || strings.Contains(body, "effort") || strings.Contains(body, "reason") || strings.Contains(body, "thinking")):
 			r.Reasoning, dropped = "", append(dropped, &o.noReasoning)
+		case r.Schema != nil:
+			r.Schema, dropped = nil, append(dropped, &o.noSchema)
 		default:
 			return m, first
 		}
@@ -286,11 +306,11 @@ func (o *options) ask(r Request, send func(Request) (Msg, error)) (Msg, error) {
 }
 
 // refusesOption: err may be a server's refusal of an option of the request.
-// The images, a key or a limit of use are something else, which the caller has
-// to see.
+// The images, a conversation that does not fit, a key or a limit of use are
+// something else, which the caller has to see.
 func refusesOption(err error) bool {
 	var he *httpError
-	return !errors.Is(err, ErrNoImages) && errors.As(err, &he) && slices.Contains([]int{400, 404, 415, 422, 500, 501}, he.status)
+	return !errors.Is(err, ErrNoImages) && !errors.Is(err, ErrTooLong) && errors.As(err, &he) && slices.Contains([]int{400, 404, 415, 422, 500, 501}, he.status)
 }
 
 // silent: the answer was cut before it said anything or finished a tool call.
@@ -366,6 +386,37 @@ func imageRefusal(err error, r Request) error {
 		}
 	}
 	return err
+}
+
+// refusal says what a server's failure is about, when the caller can do something
+// about it.
+func refusal(err error, r Request) error {
+	var he *httpError
+	if errors.As(err, &he) && (he.status == http.StatusRequestEntityTooLarge || slices.Contains([]int{400, 422, 500}, he.status) && tooLong(he.body)) {
+		return fmt.Errorf("%w (%w)", ErrTooLong, err)
+	}
+	return imageRefusal(err, r)
+}
+
+// streamError is a failure the server tells in the middle of an answer.
+func streamError(message string) error {
+	if tooLong(message) {
+		return fmt.Errorf("%w (%s)", ErrTooLong, message)
+	}
+	return fmt.Errorf("The AI returned an error: %s", message)
+}
+
+// tooLong reads how servers say that a conversation does not fit: "maximum
+// context length is 8192 tokens", "exceeds the available context size", "prompt
+// is too long".
+func tooLong(message string) bool {
+	m := strings.ToLower(message)
+	if strings.Contains(m, "prompt is too long") || strings.Contains(m, "input is too long") {
+		return true
+	}
+	// "context deadline exceeded" is a Go server that ran out of time.
+	return strings.Contains(m, "context") && !strings.Contains(m, "deadline") && slices.ContainsFunc([]string{"exceed", "maximum", "too long", "too large", "longer than", "larger than", "overflow", "not enough"},
+		func(w string) bool { return strings.Contains(m, w) })
 }
 
 // sseData calls fn with the payload of every `data:` line.

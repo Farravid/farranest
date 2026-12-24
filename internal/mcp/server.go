@@ -422,7 +422,13 @@ func (s *Server) Invoke(ctx context.Context, c caller.Caller, name string, raw m
 	t := find(name)
 	// A tool the key can't use doesn't exist for it.
 	if t == nil || !visible(t, c) {
-		return Result{}, &ErrTool{"Unknown tool: " + name}
+		var names []string
+		for i := range Tools {
+			if visible(&Tools[i], c) {
+				names = append(names, Tools[i].Name)
+			}
+		}
+		return Result{}, &ErrTool{"Unknown tool: " + brief(name) + Closest(name, names)}
 	}
 	if raw == nil {
 		raw = map[string]any{}
@@ -495,6 +501,9 @@ func (s *Server) Invoke(ctx context.Context, c caller.Caller, name string, raw m
 			} else if s, _ := m["error"].(string); s != "" {
 				msg = s
 			}
+		}
+		if status == http.StatusNotFound {
+			msg += (&world{ctx: ctx, c: c, doer: s.Doer}).instead(name, a)
 		}
 		// An error may repeat what Docker, an agent or a forge answered.
 		return Result{Status: status, Text: fmt.Sprintf("Error %d: %s", status, msg), Structured: structured(v), IsError: true, Untrusted: []string{"$.message", "$.error"}}, nil

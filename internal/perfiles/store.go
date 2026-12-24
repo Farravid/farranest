@@ -239,7 +239,7 @@ func (s *Store) Current(id string) Version {
 // System is the prompt in use for a mode of an agent.
 func (s *Store) System(agent, mode string) string {
 	p := mustGet(agent).Prompt(s.Current(agent).Criteria, mode)
-	// The assistant answers in the language the person writes in.
+	// The assistant answers in the language the person writes in: its contract.
 	if s == nil || s.Lang == nil || agent == "assistant" {
 		return p
 	}

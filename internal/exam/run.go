@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/agentes"
+	"github.com/farravid/farranest/internal/agentloop"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
@@ -371,21 +372,20 @@ func (m *Model) failure(got string) (why string, counts bool) {
 
 // why is the reason of one call; "" is the connection.
 func (m *Model) why(a *asked) string {
+	var ai *agentloop.Failure
 	switch {
-	case a.replied:
+	case errors.Is(a.err, llm.ErrOnlyReasoned):
+		return "only reasoned"
+	case errors.As(a.err, &ai) && ai.Why == agentloop.Answer, a.err == nil && a.replied:
 		return "invalid answer"
 	case a.err == nil || !a.connected || refused.MatchString(a.err.Error()):
 		return ""
-	case errors.Is(a.err, llm.ErrOnlyReasoned):
-		return "only reasoned"
 	case errors.Is(a.err, context.DeadlineExceeded):
 		// A server that went away while it was answering looks the same.
 		if alive(m.conn) != nil {
 			return ""
 		}
 		return "timeout"
-	case strings.Contains(a.err.Error(), "never answered"):
-		return "never answered"
 	}
 	return ""
 }

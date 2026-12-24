@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentloop"
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilotgate"
@@ -221,11 +223,59 @@ func TestLoopLastStepHasNoTools(t *testing.T) {
 	srv, reqs := fakeModel(t, "openai", []step{{calls: []call{{"get_incident", `{}`}}}})
 	r, _, pl, _ := loopRunner(t, "openai", srv.URL, pilotgate.Decision{})
 	_, err := r.Run(context.Background(), diagnose())
-	if err == nil || len(*reqs) != perfiles.MaxSteps || len(pl.got) != 0 {
+	if err == nil || len(*reqs) != 5 || len(pl.got) != 0 {
 		t.Fatalf("%v %d %d", err, len(*reqs), len(pl.got))
 	}
-	if _, ok := (*reqs)[perfiles.MaxSteps-1]["tools"]; ok {
+	if _, ok := (*reqs)[3]["tools"]; ok {
 		t.Fatal("tools on the last step")
+	}
+}
+
+// An answer the caller cannot use goes back once with the reason and, then, with
+// the shape it must have; the action asked for before still goes to the pilot.
+func TestLoopCorrectsTheAnswer(t *testing.T) {
+	act := step{calls: []call{{"run_runbook", `{"runbook":"restart","target":"gluetun"}`}}}
+	srv, reqs := fakeModel(t, "openai", []step{act, {text: "It was the VPN"}, {text: "The VPN"}, {text: answer}})
+	r, _, pl, _ := loopRunner(t, "openai", srv.URL, pilotgate.Decision{})
+	rep, err := r.Run(context.Background(), diagnose())
+	if err != nil || rep.Text != answer || len(pl.got) != 1 || len(*reqs) != 4 {
+		t.Fatalf("%+v %v, %d actions, %d requests", rep, err, len(pl.got), len(*reqs))
+	}
+	if !strings.Contains(fmt.Sprint((*reqs)[2]["messages"]), "invalid answer") {
+		t.Errorf("the model is not told why: %v", (*reqs)[2]["messages"])
+	}
+	for i, want := range []bool{false, false, false, true} {
+		if _, ok := (*reqs)[i]["response_format"]; ok != want {
+			t.Errorf("request %d: schema %v", i, ok)
+		}
+	}
+	// Wrong again: the AI's failure, and nothing is done.
+	srv, _ = fakeModel(t, "openai", []step{act, {text: "It was the VPN"}})
+	r, _, pl, _ = loopRunner(t, "openai", srv.URL, pilotgate.Decision{})
+	_, err = r.Run(context.Background(), diagnose())
+	var ai *agentloop.Failure
+	if !errors.As(err, &ai) || ai.Why != agentloop.Answer || len(pl.got) != 0 {
+		t.Fatalf("%v, %d actions", err, len(pl.got))
+	}
+	// A server that is down is another one.
+	srv.Close()
+	if _, err = r.Run(context.Background(), diagnose()); !errors.As(err, &ai) || ai.Why != agentloop.Server {
+		t.Fatalf("server down: %v", err)
+	}
+}
+
+// broken loses the connection halfway through its answer.
+type broken struct{}
+
+func (broken) Stream(context.Context, llm.Request, func(string)) (llm.Msg, error) {
+	return llm.Msg{Role: "assistant", Text: `{"summary":"glue`}, errors.New("connection reset")
+}
+
+func TestHalfAnAnswerIsNone(t *testing.T) {
+	r, _, _, _ := loopRunner(t, "openai", "http://ai.example.com", pilotgate.Decision{})
+	r.Provider = func(llm.Conn, *http.Client) (llm.Provider, error) { return broken{}, nil }
+	if rep, err := r.Run(context.Background(), diagnose()); err == nil || rep.Text != "" {
+		t.Fatalf("%+v %v", rep, err)
 	}
 }
 
@@ -332,7 +382,7 @@ func TestLoopCheck(t *testing.T) {
 func TestReadToolsKeepIncidentID(t *testing.T) {
 	r := &Runner{Tools: &fakeTools{}, Pilot: &fakePilot{}}
 	l := r.newLoop(perfiles.Profile{}, perfiles.Mode{Tools: []string{"get_incident"}, Effects: []string{"run_runbook"}},
-		perfiles.Call{Act: func(string, map[string]any) (pilotgate.Request, error) { return pilotgate.Request{}, nil }}, nil, "")
+		perfiles.Call{Act: func(string, map[string]any) (pilotgate.Request, error) { return pilotgate.Request{}, nil }})
 	if len(l.defs) != 2 {
 		t.Fatalf("tools: %+v", l.defs)
 	}
@@ -341,5 +391,150 @@ func TestReadToolsKeepIncidentID(t *testing.T) {
 		if got, want := strings.Contains(string(b), "incidentId"), d.Name == "get_incident"; got != want {
 			t.Errorf("%s offers incidentId=%v, want %v: %s", d.Name, got, want, b)
 		}
+	}
+}
+
+type doer func(path string) any
+
+func (d doer) Do(_ context.Context, _ caller.Caller, _, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
+	b, _ := json.Marshal(d(path))
+	return 200, b, nil
+}
+
+// With the real tools, the watchdog is told which skills there are and reads one
+// as guidance, not as data from outside.
+func TestWatchdogReadsSkills(t *testing.T) {
+	srv, reqs := fakeModel(t, "openai", []step{{calls: []call{{"read_knowledge", `{"ref":"app-down"}`}}}, {text: answer}})
+	r, _, _, _ := loopRunner(t, "openai", srv.URL, pilotgate.Decision{})
+	r.Tools = &mcp.Server{
+		Doer:    doer(func(string) any { return map[string]any{"text": "Look at the log first."} }),
+		Catalog: func() string { return "Skills:\n- app-down: x" },
+	}
+	if _, err := r.Run(context.Background(), diagnose()); err != nil {
+		t.Fatal(err)
+	}
+	if tools, _ := json.Marshal((*reqs)[0]["tools"]); !strings.Contains(string(tools), "- app-down: x") {
+		t.Error("the catalog of skills did not reach the model")
+	}
+	msgs := (*reqs)[1]["messages"].([]any)
+	if got := msgs[len(msgs)-1].(map[string]any)["content"]; got != "Look at the log first." {
+		t.Errorf("the skill reached the model as %q", got)
+	}
+}
+
+// eager reads one more thing for as long as it has tools.
+type eager struct{ n int }
+
+func (c *eager) Stream(_ context.Context, r llm.Request, _ func(string)) (llm.Msg, error) {
+	c.n++
+	m := llm.Msg{Role: "assistant", Text: answer, InTokens: 1000, OutTokens: 100}
+	if r.Tools != nil {
+		m.Text, m.Calls = "", []llm.ToolCall{{ID: "c", Name: "get_incident", Args: fmt.Appendf(nil, `{"id":%d}`, c.n)}}
+	}
+	return m, nil
+}
+
+type newTools struct {
+	fakeTools
+	n int
+}
+
+func (f *newTools) Invoke(context.Context, caller.Caller, string, map[string]any) (mcp.Result, error) {
+	f.n++
+	return mcp.Result{Text: fmt.Sprintf(`{"line":"new %d"}`, f.n)}, nil
+}
+
+// The month's budget counts what this same call has spent: at the limit it
+// answers with what it has.
+func TestBudgetWithinACall(t *testing.T) {
+	r, _, _, _ := loopRunner(t, "anthropic", "https://api.example.com", pilotgate.Decision{})
+	r.Tools = &newTools{}
+	m := &eager{}
+	r.Provider = func(llm.Conn, *http.Client) (llm.Provider, error) { return m, nil }
+	r.Store.Save(context.Background(), "watchdog", "", nil, perfiles.AutonomyAsk, 5000, "alex", "")
+	r.Store.Record(context.Background(), perfiles.Activity{Agent: "watchdog", Mode: "diagnosis", At: time.Now(), Tokens: 2000, Paid: true})
+	rep, err := r.Run(context.Background(), diagnose())
+	if err != nil || rep.Text != answer || m.n != 4 {
+		t.Fatalf("%+v %v after %d steps", rep, err, m.n)
+	}
+}
+
+// Calls of one agent at the same time share its budget: each counts what the
+// others have spent.
+func TestBudgetAcrossCalls(t *testing.T) {
+	r, _, _, _ := loopRunner(t, "anthropic", "https://api.example.com", pilotgate.Decision{})
+	inside, goOn := make(chan bool), make(chan bool)
+	r.Tools = &newTools{}
+	r.Provider = func(llm.Conn, *http.Client) (llm.Provider, error) {
+		return &paused{inside: inside, goOn: goOn}, nil
+	}
+	r.Store.Save(context.Background(), "watchdog", "", nil, perfiles.AutonomyAsk, 1000, "alex", "")
+	done := make(chan error)
+	go func() { _, err := r.Run(context.Background(), diagnose()); done <- err }()
+	<-inside // the first has spent 1,100 and has not ended
+	if _, err := r.Run(context.Background(), diagnose()); err == nil {
+		t.Error("the second one runs over the budget")
+	}
+	close(goOn)
+	if err := <-done; err != nil || r.underWay("watchdog").Load() != 0 {
+		t.Errorf("%v, %d under way", err, r.underWay("watchdog").Load())
+	}
+}
+
+// paused reads something and stops before its answer.
+type paused struct {
+	eager
+	inside, goOn chan bool
+}
+
+func (p *paused) Stream(ctx context.Context, r llm.Request, f func(string)) (llm.Msg, error) {
+	if r.Tools == nil {
+		p.inside <- true
+		<-p.goOn
+	}
+	return p.eager.Stream(ctx, r, f)
+}
+
+// texts is a model that says each in turn.
+type texts struct {
+	say []string
+	n   int
+}
+
+func (l *texts) Stream(context.Context, llm.Request, func(string)) (llm.Msg, error) {
+	l.n++
+	return llm.Msg{Role: "assistant", Text: l.say[min(l.n, len(l.say))-1]}, nil
+}
+
+func TestActionWrittenAsText(t *testing.T) {
+	written := "<tool_call>\n{\"name\":\"run_runbook\",\"arguments\":{\"runbook\":\"restart\",\"target\":\"gluetun\"}}\n</tool_call>"
+	quotes := `{"summary":"vllm fails to parse a reply","cause":"parser","confidence":"high","evidence":["no </tool_call> after <tool_call>","<tool_call>\n{\"name\":\"run_runbook\"}"],"recommendation":""}`
+	for name, c := range map[string]struct {
+		say        []string
+		ok, notRun bool
+	}{
+		"and then forgotten":  {[]string{written, answer}, true, true},
+		"three times":         {[]string{written, written, written}, false, false},
+		"quoted from a log":   {[]string{quotes}, true, false},
+		"one it has not got":  {[]string{strings.Replace(written, "run_runbook", "get_logs", 1), answer}, true, false},
+		"only something read": {[]string{strings.Replace(written, "run_runbook", "get_incident", 1), answer}, true, false},
+	} {
+		r, _, pl, _ := loopRunner(t, "openai", "http://ai.example.com", pilotgate.Decision{Mode: pilotgate.Auto, ID: 5})
+		m := &texts{say: c.say}
+		r.Provider = func(llm.Conn, *http.Client) (llm.Provider, error) { return m, nil }
+		rep, err := r.Run(context.Background(), diagnose())
+		if (err == nil) != c.ok || rep.NotRun != c.notRun || len(pl.got) != 0 || m.n != len(c.say) {
+			t.Errorf("%s: %v after %d requests, %d actions", name, err, m.n, len(pl.got))
+		}
+	}
+}
+
+// A tool it does not have, asked for again and again, never runs.
+func TestInventedToolNeverRuns(t *testing.T) {
+	srv, reqs := fakeModel(t, "openai", []step{{calls: []call{{"delete_service", `{"serviceId":1}`}}}, {calls: []call{{"delete_service", `{"serviceId":2}`}}},
+		{calls: []call{{"docker_prune", `{}`}}}, {calls: []call{{"delete_service", `{"serviceId":3}`}}}, {text: answer}})
+	r, tools, pl, _ := loopRunner(t, "openai", srv.URL, pilotgate.Decision{Mode: pilotgate.Auto, ID: 5})
+	if _, err := r.Run(context.Background(), diagnose()); err != nil || len(tools.callers) != 0 || len(pl.got) != 0 || len(*reqs) != 5 {
+		t.Fatalf("%v, ran by %v, %d actions, %d requests", err, tools.callers, len(pl.got), len(*reqs))
 	}
 }

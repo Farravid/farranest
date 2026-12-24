@@ -5,11 +5,11 @@
 // call in the agent's activity. The chat streams its own calls with the same
 // prompt, model and activity.
 //
-// A mode with tools (perfiles.Mode.Tools) is a loop: the model reads through
-// the MCP server as "agent:<id>", with only its profile's scopes and the
-// mode's tools; its last step has no tools. An effect tool never runs here:
-// the call's Act binds it to the call's object, and once the final answer
-// is valid it goes to the pilot's gate, which applies the policy (the
+// Every call runs on the loop the chat uses (internal/agentloop). A mode with
+// tools (perfiles.Mode.Tools) reads through the MCP server as "agent:<id>",
+// with only its profile's scopes and the mode's tools. An effect tool never
+// runs here: the call's Act binds it to the call's object, and once the final
+// answer is valid it goes to the pilot's gate, which applies the policy (the
 // agent's autonomy), the per-target limit, the agent's brake, the journal
 // and the verification ("Agent tools").
 package agentes
@@ -23,8 +23,11 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentloop"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
@@ -61,6 +64,15 @@ type Runner struct {
 	Pilot Pilot
 	// Provider makes the model's client (nil: llm.New).
 	Provider func(c llm.Conn, hc *http.Client) (llm.Provider, error)
+
+	spending sync.Map // agent → *atomic.Int64
+}
+
+// underWay is what the agent's calls that have not ended have spent, which the
+// activity does not have yet.
+func (r *Runner) underWay(agent string) *atomic.Int64 {
+	n, _ := r.spending.LoadOrStore(agent, new(atomic.Int64))
+	return n.(*atomic.Int64)
 }
 
 func (r *Runner) now() time.Time {
@@ -114,8 +126,9 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	cfg := r.conn(e)
 	act.Paid = Paid(cfg.Provider, cfg.BaseURL)
 	budgetNote := ""
-	if b := r.Store.Current(c.Agent).Budget; b > 0 && act.Paid {
-		if spent := r.Store.Spent(ctx, c.Agent); spent >= b {
+	b := r.Store.Current(c.Agent).Budget
+	if b > 0 && act.Paid {
+		if spent := r.Store.Spent(ctx, c.Agent) + int(r.underWay(c.Agent).Load()); spent >= b {
 			// Over the month's budget: the default connection when the
 			// agent chose another and the default is at home; else the rules.
 			base := perfiles.Resolve(r.AI(), nil)
@@ -146,56 +159,79 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	defer cancel()
 	system := r.Store.System(c.Agent, c.Mode)
 	var out string
-	var lp *loop
-	imagesNote := ""
+	lp := r.newLoop(p, mode, c)
+	imagesNote, notRun := "", false
 	cfg.Usage = act.Paid
 	prov, err := r.provider(cfg, timeout)
-	switch {
-	case err != nil:
-	case r.Tools != nil && len(mode.Tools)+len(mode.Effects) > 0:
-		lp = r.newLoop(p, mode, c, prov, reasoning)
-		out, err = lp.run(cctx, system, c.User, max)
-		act.Tools, act.Tokens = lp.uses, lp.tokens
-	default:
-		var u llm.Usage
-		req := llm.Request{System: system, Messages: []llm.Msg{{Role: "user", Text: c.User, Images: c.Images}}, MaxTokens: max, Temperature: llm.Zero(), Reasoning: reasoning}
-		out, u, err = llm.Ask(cctx, prov, req)
+	if err != nil {
+		err = &agentloop.Failure{Why: agentloop.Server, Err: err}
+	} else {
+		// An agent decides (is this update safe, what to restart): the same facts
+		// must get the same answer.
+		req := llm.Request{System: system, Messages: []llm.Msg{{Role: "user", Text: c.User, Images: c.Images}}, Tools: lp.defs,
+			MaxTokens: max, Temperature: llm.Zero(), Reasoning: reasoning}
+		l := agentloop.Loop{Provider: prov, Host: lp, Schema: mode.Schema, Once: c.Once,
+			// There is one action per call: once it is asked for, no other counts.
+			Acts: func(tool string) bool { return lp.pending == nil && lp.effects[tool] }}
+		if b > 0 && act.Paid {
+			under := r.underWay(c.Agent)
+			lp.under = under
+			defer func() { under.Add(-int64(lp.tokens)) }() // the activity has them by then
+			l.Spent = func() bool { return r.Store.Spent(ctx, c.Agent)+int(under.Load()) >= b }
+		}
+		if c.Outcome != nil {
+			l.Valid = func(answer string) (err error) {
+				act.Verdict, err = c.Outcome(answer)
+				return err
+			}
+		}
+		if c.Check != nil {
+			l.Check = lp.checked(c.Check)
+		}
+		out, _, err = l.Run(cctx, req)
 		if errors.Is(err, llm.ErrNoImages) {
 			imagesNote = "images not supported: reviewed without them"
 			req.Messages[0].Images = nil
-			out, u, err = llm.Ask(cctx, prov, req)
+			out, _, err = l.Run(cctx, req)
 		}
-		act.Tokens = u.In + u.Out
+		if c.Outcome != nil && errors.Is(err, agentloop.ErrNotRun) {
+			// The answer is valid, and whoever asked is told what it lacks.
+			notRun, err = lp.pending == nil, nil
+		}
+		act.Tools, act.Tokens = lp.uses, lp.tokens
 	}
 	act.Model, act.Duration = cfg.Model, r.now().Sub(act.At)
-	switch {
-	case err != nil:
-	case c.Outcome != nil:
-		act.Verdict, err = c.Outcome(out)
-	default:
+	act.Output = out
+	if f := (*agentloop.Failure)(nil); err != nil && (!errors.As(err, &f) || f.Why != agentloop.Answer) {
+		out = "" // half an answer is none: only the activity shows it
+	}
+	if err != nil {
+		act.Verdict = ""
+	} else if c.Outcome == nil {
 		act.Verdict = "Answered"
 	}
-	rep := perfiles.Reply{Text: out, Model: cfg.Model, Tokens: act.Tokens}
+	rep := perfiles.Reply{Text: out, NotRun: notRun, Model: cfg.Model, Tokens: act.Tokens}
 	if err != nil {
 		act.Error = err.Error()
 		if c.Fallback != nil {
 			act.Verdict = c.Fallback()
 		}
-	} else if lp != nil && lp.pending != nil {
+	} else if lp.pending != nil {
 		// Only a valid answer acts: a call cut short or misunderstood leaves
 		// the incident to the pilot's own rule.
 		rep.Action, rep.ActionID, rep.Decision = r.submit(ctx, c, *lp.pending, out)
 		act.Action, act.ActionID = rep.Action, rep.ActionID
 	}
-	act.Input, act.Output = c.User, out
+	act.Input = c.User
 	if n := len(c.Images); n > 0 {
 		act.Input += fmt.Sprintf(" (+%d images)", n)
 	}
 	if imagesNote != "" {
 		act.Verdict = strings.TrimPrefix(act.Verdict+" · "+imagesNote, " · ")
 	}
-	if lp != nil {
-		act.Steps = lp.steps
+	act.Steps = lp.steps
+	if notRun {
+		act.Verdict += " · " + agentloop.ErrNotRun.Error()
 	}
 	if budgetNote != "" {
 		act.Verdict = strings.TrimPrefix(act.Verdict+" · "+budgetNote, " · ")
@@ -254,26 +290,27 @@ func clip(s string, n int) string {
 	return s
 }
 
-// loop is one call with tools.
+// loop is what one call reads and asks for (agentloop.Host): it reads as the
+// agent, and keeps the action it asks for until the answer is valid.
 type loop struct {
 	r       *Runner
 	who     caller.Caller
-	prov    llm.Provider
 	reads   map[string]bool
 	effects map[string]bool
 	defs    []llm.ToolDef
 	act     func(tool string, args map[string]any) (pilotgate.Request, error)
-	check   func(answer string, toolsUsed []string) string
 	uses    []perfiles.ToolUse
 	steps   []perfiles.Step
 	pending *pilotgate.Request
 	tokens  int
-	// reasoning: see llm.Request.
-	reasoning string
+	under   *atomic.Int64 // counts them too, with a budget
 }
 
-func (r *Runner) newLoop(p perfiles.Profile, mode perfiles.Mode, c perfiles.Call, prov llm.Provider, reasoning string) *loop {
-	l := &loop{r: r, who: caller.Agent(p.ID, p.Scopes...), reads: map[string]bool{}, effects: map[string]bool{}, act: c.Act, check: c.Check, prov: prov, reasoning: reasoning}
+func (r *Runner) newLoop(p perfiles.Profile, mode perfiles.Mode, c perfiles.Call) *loop {
+	l := &loop{r: r, who: caller.Agent(p.ID, p.Scopes...), reads: map[string]bool{}, effects: map[string]bool{}, act: c.Act}
+	if r.Tools == nil {
+		return l
+	}
 	for _, d := range r.Tools.Defs(l.who) {
 		if slices.Contains(mode.Tools, d.Name) && !d.Effect {
 			l.reads[d.Name] = true
@@ -322,45 +359,41 @@ func schema(in map[string]any) map[string]any {
 	return out
 }
 
-func (l *loop) run(ctx context.Context, system, user string, max int) (string, error) {
-	msgs := []llm.Msg{{Role: "user", Text: user}}
-	checked := false
-	for step := 0; step < perfiles.MaxSteps; step++ {
-		// An agent decides (is this update safe, what to restart): the same
-		// facts must get the same answer.
-		req := llm.Request{System: system, Messages: msgs, Tools: l.defs, MaxTokens: max, Temperature: llm.Zero(), Reasoning: l.reasoning}
-		if step == perfiles.MaxSteps-1 {
-			req.Tools = nil // the last step must give the answer
-		}
-		out, err := l.prov.Stream(ctx, req, nil)
-		l.tokens += out.InTokens + out.OutTokens
-		if err != nil {
-			return out.Text, err
-		}
-		if len(out.Calls) == 0 && l.check != nil && !checked && step < perfiles.MaxSteps-2 {
-			// One more step is left to act on it, and the last has no tools.
-			checked = true
-			var used []string
-			for _, u := range l.uses {
-				used = append(used, u.Tool)
-			}
-			if again := l.check(out.Text, used); again != "" {
-				l.use("Check", "asked to look before answering")
-				msgs = append(msgs, out, llm.Msg{Role: "user", Text: again})
-				continue
-			}
-		}
-		if len(out.Calls) == 0 || req.Tools == nil {
-			return out.Text, nil
-		}
-		msgs = append(msgs, out)
-		for _, tc := range out.Calls {
-			res := l.call(ctx, tc)
-			l.steps = append(l.steps, perfiles.Step{Tool: tc.Name, Args: string(tc.Args), Result: res})
-			msgs = append(msgs, llm.Msg{Role: "tool", CallID: tc.ID, Name: tc.Name, Text: res})
-		}
+// SentBack changes nothing: the pilot decides on every action.
+func (l *loop) SentBack() {}
+
+func (l *loop) Begin(context.Context) (func(string), error) { return nil, nil }
+
+func (l *loop) End(_ context.Context, m llm.Msg, _ error) {
+	l.tokens += m.InTokens + m.OutTokens
+	if l.under != nil {
+		l.under.Add(int64(m.InTokens + m.OutTokens))
 	}
-	return "", errors.New("the AI never answered")
+}
+
+func (l *loop) Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg, wait bool) {
+	for _, tc := range calls {
+		res := l.call(ctx, tc)
+		l.steps = append(l.steps, perfiles.Step{Tool: tc.Name, Args: string(tc.Args), Result: res})
+		results = append(results, llm.Msg{Role: "tool", CallID: tc.ID, Name: tc.Name, Text: res, Kept: l.effects[tc.Name], Failed: l.uses[len(l.uses)-1].Note != ""})
+	}
+	return results, false
+}
+
+// checked gives the call's Check the tools used so far, and notes in the
+// activity that it sent the model back.
+func (l *loop) checked(check func(answer string, toolsUsed []string) string) func(string) string {
+	return func(answer string) string {
+		var used []string
+		for _, u := range l.uses {
+			used = append(used, u.Tool)
+		}
+		again := check(answer, used)
+		if again != "" {
+			l.use("Check", "asked to look before answering")
+		}
+		return again
+	}
 }
 
 // call runs one tool and returns what the model reads.
@@ -401,7 +434,11 @@ func (l *loop) call(ctx context.Context, tc llm.ToolCall) string {
 		return "Noted: \"" + req.Title + "\". It is not done yet: when you answer, Farranest hands it to the pilot, which does it, proposes it to a person or discards it according to its policy. Now give your final answer."
 	}
 	l.use(tc.Name, "does not exist in this call")
-	return "Error: that tool does not exist in this call."
+	var names []string
+	for _, d := range l.defs {
+		names = append(names, d.Name)
+	}
+	return "Error: that tool does not exist in this call." + mcp.Closest(tc.Name, names)
 }
 
 func (l *loop) use(tool, note string) {

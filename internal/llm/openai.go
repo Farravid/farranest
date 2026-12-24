@@ -79,7 +79,7 @@ func (o *openAI) send(ctx context.Context, r Request, onText func(string)) (Msg,
 		temp = *r.Temperature
 	}
 	body := map[string]any{"model": o.cfg.Model, "stream": true, "max_tokens": maxTokens(r), "temperature": temp, "messages": o.messages(r)}
-	if o.cfg.Usage {
+	if o.cfg.Usage && !r.noUsage {
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}
 	switch r.Reasoning {
@@ -88,6 +88,9 @@ func (o *openAI) send(ctx context.Context, r Request, onText func(string)) (Msg,
 		body["reasoning_effort"], body["thinking_budget_tokens"] = "none", 0
 	default:
 		body["reasoning_effort"] = r.Reasoning
+	}
+	if r.Schema != nil {
+		body["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "answer", "strict": true, "schema": r.Schema}}
 	}
 	if len(r.Tools) > 0 {
 		var tools []map[string]any
@@ -102,7 +105,7 @@ func (o *openAI) send(ctx context.Context, r Request, onText func(string)) (Msg,
 	}
 	resp, err := postStream(ctx, o.c, base+"/chat/completions", h, body)
 	if err != nil {
-		return Msg{}, imageRefusal(err, r)
+		return Msg{}, refusal(err, r)
 	}
 	defer resp.Body.Close()
 	return parseOpenAI(resp.Body, onText)
@@ -148,7 +151,7 @@ func parseOpenAI(r io.Reader, onText func(string)) (Msg, error) {
 			return false, nil // a line we don't understand
 		}
 		if ev.Error != nil {
-			return true, fmt.Errorf("The AI returned an error: %s", ev.Error.Message)
+			return true, streamError(ev.Error.Message)
 		}
 		if ev.Usage != nil {
 			out.InTokens, out.OutTokens = ev.Usage.Prompt, ev.Usage.Completion

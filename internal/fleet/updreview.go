@@ -225,7 +225,7 @@ func (f *Fleet) judge(ctx context.Context, phase, facts string, about perfiles.C
 			rv = UpdateReview{Verdict: a.Verdict, Text: strings.TrimSpace(a.Text), By: "ai"}
 			return a.Verdict, nil
 		}
-		return "", errors.New("invalid answer")
+		return "", errors.New(`invalid answer: it must be a JSON object with "verdict" ("ok", "review" or "problem") and "text"`)
 	}
 	about.Fallback = func() string { return rules.Verdict }
 	if _, err := f.Agents.Run(ctx, about); err != nil {
