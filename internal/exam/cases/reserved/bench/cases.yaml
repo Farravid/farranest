@@ -35,7 +35,6 @@
   quotes:
     needs: 'INDEX_MB: "40"'
     limit: "to: 'mem_limit: 28m'"
-  noTool: "the watchdog takes for running, and does not touch, a dependency that keeps dying and starting"
 
 - id: r-005
   type: stopped-dependency

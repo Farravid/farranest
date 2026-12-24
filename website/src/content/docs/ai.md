@@ -142,7 +142,7 @@ An agent reads for as long as it finds something new and its time allows. If its
 
 | Action | Only when |
 |---|---|
-| Restart the container or unit, or what it depends on | It is stopped, hung or has lost its network. A dependency that works is left alone. |
+| Restart the container or unit, or what it depends on | It is stopped, hung or has lost its network. A dependency that works is left alone; one that keeps falling and starting again does not work. |
 | Run a remedy task | It is a `remedy-` task of the incident's machine. |
 | Start a Proxmox guest | It is stopped, its node is online your token [allows it](../proxmox/#let-farranest-start-guests), and it must always run. That is how every guest starts, until you mark it as stopped now and then. |
 | Go back from an update | Farranest did the update, it is the container's last one, it was a patch that moved no data, its release notes were read and judged, and the container still has that version. Otherwise it only recommends it. |

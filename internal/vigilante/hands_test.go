@@ -323,7 +323,7 @@ func TestRetriesDoNotBlockTheEvents(t *testing.T) {
 // An app that says its database fails, and the database works: restarting
 // the database is not on offer. What gives it the network always is.
 func TestADependencyThatWorksIsNotATarget(t *testing.T) {
-	v, _, _, paths := overSetup(t)
+	v, _, now, paths := overSetup(t)
 	ctx := context.Background()
 	const cts = `[{"id":"1:tickets","machineId":1,"name":"tickets","monitorId":10,"state":"running"},{"id":"1:tickets-db","machineId":1,"name":"tickets-db","monitorId":12,"state":"running","health":"healthy"}]`
 	offered := func(containers, kind string) (bool, string) {
@@ -341,6 +341,18 @@ func TestADependencyThatWorksIsNotATarget(t *testing.T) {
 		if yes, _ := offered(edit(cts, e...), "depends_on"); !yes {
 			t.Fatalf("%v is a target", e)
 		}
+	}
+	loop := func(restarts int, up time.Duration) string {
+		return edit(cts, `"state":"running","health"`, fmt.Sprintf(`"state":"running","restartCount":%d,"startedAt":%q,"health"`, restarts, now.Add(-up).Format(time.RFC3339Nano)))
+	}
+	if yes, facts := offered(loop(7, 20*time.Second), "depends_on"); !yes || strings.Contains(facts, "no failure of its own") {
+		t.Fatalf("running between two falls: %s", facts)
+	}
+	if yes, _ := offered(loop(7, 3*time.Hour), "depends_on"); yes {
+		t.Fatal("a loop that ended hours ago")
+	}
+	if yes, _ := offered(loop(1, 20*time.Second), "depends_on"); yes {
+		t.Fatal("one restart is no loop")
 	}
 	if yes, _ := offered(cts, "network_of"); !yes {
 		t.Fatal("the network's container")
