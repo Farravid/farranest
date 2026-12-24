@@ -17,9 +17,9 @@ compose() {
 # so that what is tested is what people copy.
 doc() {
   awk -v h="$2" -v n="$3" '
-    /^```/ { if (code) code = 0; else { code = 1; if (on) c++ } next }
+    /^ *```/ { if (code) code = 0; else { code = 1; indent = index($0, "`") - 1; if (on) c++ } next }
     !code && /^#/ { on = ($0 == h) }
-    code && on && c == n { print; found = 1 }
+    code && on && c == n { print substr($0, indent + 1); found = 1 }
     END { exit !found }
   ' "website/src/content/docs/$1.md" || {
     echo "docs: no code block $3 under «$2» in $1.md" >&2
@@ -84,20 +84,57 @@ CADDY
     caddy:2.11.4-alpine >/dev/null
 }
 
-# wait_agent: restarts the agent and waits until it is connected again.
-wait_agent() {
-  since=$(date +%s)
-  sudo systemctl restart farranest-agent
+# connected_since <epoch s> <msg>: the agent's journal says it connected.
+connected_since() {
   for _ in $(seq 45); do
-    if sudo journalctl -u farranest-agent --since "@$since" --no-pager | grep -q "connected to the hub"; then
-      echo "ok: the agent connects $1"
+    if sudo journalctl -u farranest-agent --since "@$1" --no-pager | grep -q "connected to the hub"; then
+      echo "ok: the agent connects $2"
       return 0
     fi
     sleep 2
   done
-  echo "FAILED: the agent does not connect $1" >&2
-  sudo journalctl -u farranest-agent --since "@$since" --no-pager | tail -20 >&2
+  echo "FAILED: the agent does not connect $2" >&2
+  sudo journalctl -u farranest-agent --since "@$1" --no-pager | tail -20 >&2
   return 1
+}
+
+# wait_agent: restarts the agent and waits until it is connected again.
+wait_agent() {
+  since=$(date +%s)
+  sudo systemctl restart farranest-agent
+  connected_since "$since" "$1"
+}
+
+# reinstall_agent <options>: install.sh again, to add what an option allows.
+# The agent keeps its agent.yml and identity, so no hub address is needed.
+# Env from install.sh: HUB, API, PINS.
+reinstall_agent() {
+  since=$(date +%s)
+  # shellcheck disable=SC2086 # two options in one variable
+  curl -fsS "$API/agent/install.sh" | sudo sh -s -- $PINS --hub "$HUB" "$@"
+  connected_since "$since" "after install.sh $*"
+}
+
+# agent_reads_docker: the agent reads this machine's containers through a
+# read-only socket proxy on loopback, as agent.example.yml sets it up.
+agent_reads_docker() {
+  docker inspect e2e-dsp >/dev/null 2>&1 && return 0
+  docker run -d --name e2e-dsp --read-only --tmpfs /run -p 127.0.0.1:2375:2375 \
+    -e CONTAINERS=1 -e NETWORKS=1 -e ALLOW_LOGS=1 -e EVENTS=1 -e POST=0 \
+    -v /var/run/docker.sock:/var/run/docker.sock:ro ghcr.io/linuxserver/socket-proxy:latest >/dev/null
+  printf '\ndocker:\n  endpoint: tcp://127.0.0.1:2375\n' | sudo tee -a /etc/farranest/agent.yml >/dev/null
+  wait_agent "reading Docker"
+}
+
+# e2e_machine: the id of the enrolled agent's machine.
+e2e_machine() {
+  curl -fsS -b "$JAR" "$API/machines" | jq -r '.[] | select(.name == "e2e") | .id'
+}
+
+# container_id <name>: the id Farranest gives a container of that machine.
+container_id() {
+  curl -fsS -b "$JAR" "$API/containers" |
+    jq -re --argjson m "$(e2e_machine)" --arg n "$1" '.[] | select(.machineId == $m and .name == $n) | .id'
 }
 
 # sign_in_as_alice: the admin's browser also passes the sign-in service. The

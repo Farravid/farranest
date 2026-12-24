@@ -526,7 +526,11 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		}
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		res(nil, a.Jobs.Start(c, args.ID))
+		err := a.Jobs.Start(c, args.ID)
+		if err == nil {
+			go a.Jobs.Follow(context.WithoutCancel(ctx), args.ID, 5*time.Second)
+		}
+		res(nil, err)
 	case "tasks.inspect":
 		// It reads, but root's scripts and what they hold: only where Farranest
 		// may take the task over, and only units this agent reported as tasks.
