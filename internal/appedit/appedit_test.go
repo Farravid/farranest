@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -528,5 +529,96 @@ func TestFileInGit(t *testing.T) {
 	g.status.Merged = true
 	if err := h.undo(context.Background(), raw); err != nil || !g.restored || h.row(t).Status != Reverted {
 		t.Errorf("%v %+v", err, h.row(t))
+	}
+}
+
+// deaf is a machine that is away when a change ends.
+type deaf struct {
+	*machine
+	calls atomic.Int32
+	hears atomic.Bool
+}
+
+func (d *deaf) EditEnd(ctx context.Context, machine int64, id string) error {
+	d.calls.Add(1)
+	if !d.hears.Load() {
+		return fleet.ErrNotConnected
+	}
+	return d.machine.EditEnd(ctx, machine, id)
+}
+
+func (d *deaf) told(n int) bool {
+	for range 1000 {
+		d.mu.Lock()
+		l := len(d.ended)
+		d.mu.Unlock()
+		if l >= n {
+			return true
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return false
+}
+
+// It is told that the change ended when it comes back, and after the hub stops.
+func TestTellsLaterThatItEnded(t *testing.T) {
+	h := newHouse(t)
+	d := &deaf{machine: h.app}
+	h.Fleet = d
+	if _, err := h.change(false); err != nil {
+		t.Fatal(err)
+	}
+	for d.calls.Load() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	d.hears.Store(true)
+	if !d.told(1) {
+		t.Fatal("not told when it came back")
+	}
+	h.stop()
+	h.start(t)
+	if !d.told(2) {
+		t.Error("not told when the hub started")
+	}
+}
+
+// slowLook is a machine that takes its time to look at a change.
+type slowLook struct {
+	*machine
+	looking chan agentproto.EditArgs
+	resume  chan struct{}
+}
+
+func (m *slowLook) EditPreview(ctx context.Context, id string, q agentproto.EditArgs) (agentproto.EditPreview, error) {
+	m.looking <- q
+	<-m.resume
+	return m.machine.EditPreview(ctx, id, q)
+}
+
+func TestLookingDoesNotKeepTheTurn(t *testing.T) {
+	h := newHouse(t)
+	s := &slowLook{h.app, make(chan agentproto.EditArgs, 1), make(chan struct{})}
+	h.Fleet = s
+	in := Input{Path: "/srv/web/compose.yaml", Old: "a", New: "b", Version: "a", State: "ab"}
+	for _, person := range []bool{false, true} {
+		h.app.file = "a"
+		end := make(chan error, 1)
+		go func() {
+			_, err := h.Apply(context.Background(), "1:web", in, "sam", person)
+			end <- err
+		}()
+		if q := <-s.looking; q.Approved != person || q.State != in.State {
+			t.Errorf("%+v", q)
+		}
+		release, ok := h.Turns.Hold("1:home")
+		if !ok {
+			t.Fatal("the turn is kept while looking")
+		}
+		// Taken meanwhile by another, it is busy.
+		s.resume <- struct{}{}
+		if err := <-end; err != ErrBusy {
+			t.Errorf("%v", err)
+		}
+		release()
 	}
 }

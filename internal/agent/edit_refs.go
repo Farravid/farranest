@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/farravid/farranest/internal/agentproto"
@@ -130,6 +131,47 @@ func refsOf(text string) ([]fileRef, error) {
 		}
 	}
 	return out, err
+}
+
+// variableRef: a file to read is named with a variable, which Compose does not
+// find when it reads the project without them.
+func variableRef(text string) bool {
+	refs, _ := refsOf(text)
+	return slices.ContainsFunc(refs, func(r fileRef) bool {
+		return r.reads && strings.Contains(strings.Join(slices.Concat(r.paths, r.envs, []string{r.dir}), " "), "$")
+	})
+}
+
+// maxRanged is for Compose, which writes out the ports of a range one by one
+// and can fill the memory of the machine with them.
+const maxRanged = 1000
+
+var portRange = regexp.MustCompile(`(\d+)\s*-\s*(\d+)`)
+
+// rangedPorts are how many ports a compose file has in ranges.
+func rangedPorts(docs []any) int {
+	n := 0
+	for _, d := range docs {
+		services, _ := child(plain(d), "services").(map[string]any)
+		for _, s := range services {
+			for _, k := range []string{"ports", "expose"} {
+				l, _ := child(s, k).([]any)
+				for _, p := range l {
+					if m, ok := p.(map[string]any); ok {
+						p = m["published"]
+					}
+					most := 0
+					for _, r := range portRange.FindAllStringSubmatch(fmt.Sprint(p), -1) {
+						from, _ := strconv.Atoi(r[1])
+						to, _ := strconv.Atoi(r[2])
+						most = max(most, min(to, 65535)-from+1)
+					}
+					n += most
+				}
+			}
+		}
+	}
+	return n
 }
 
 // plain gives every mapping text keys, as Compose reads them.

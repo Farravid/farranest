@@ -26,7 +26,8 @@ type EditArgs struct {
 	// edit.preview: the file as it is now.
 	Version string `json:"version,omitempty"`
 	// Approved: a person has seen the diff of this version. Without it,
-	// edit.apply only does what EditPreview.Free allows.
+	// edit.apply only does what EditPreview.Free allows. edit.preview, with the
+	// State of what they saw, answers as soon as it can and reads for longer.
 	Approved bool `json:"approved,omitempty"`
 	// State is the EditPreview.State of what that person saw. Another one now
 	// and nothing is written.

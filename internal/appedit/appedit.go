@@ -188,7 +188,25 @@ func (m *Manager) Start(ctx context.Context) error {
 			}
 		}()
 	}
+	// The machine may not have heard that these ended. It takes it once.
+	ended, err := m.query(ctx, `status IN (?,?,?) AND finished>?`, Done, Failed, Reverted, time.Now().AddDate(0, 0, -90).UnixMilli())
+	if err != nil {
+		return err
+	}
+	for _, e := range ended {
+		m.end(e)
+	}
 	return nil
+}
+
+// end tells the machine that its copy of a change can go in time, once it is
+// there to hear it.
+func (m *Manager) end(e *Edit) {
+	if e.data.Change != nil {
+		return
+	}
+	machine, id := e.machine, e.ID
+	go m.insist(m.ctx, func(ctx context.Context) error { return m.Fleet.EditEnd(ctx, machine, id) })
 }
 
 // Preview says what a change would do and whether a person has to see it.
@@ -197,15 +215,15 @@ func (m *Manager) Preview(ctx context.Context, ref string, in Input) (Preview, e
 	if err != nil {
 		return Preview{}, err
 	}
-	p, _, err := m.preview(ctx, v, in)
+	p, _, err := m.preview(ctx, v, in, false)
 	return p, err
 }
 
-func (m *Manager) preview(ctx context.Context, v fleet.ContainerView, in Input) (Preview, *upd.Location, error) {
+func (m *Manager) preview(ctx context.Context, v fleet.ContainerView, in Input, seen bool) (Preview, *upd.Location, error) {
 	if v.Self {
 		return Preview{}, nil, ErrOwn
 	}
-	p, err := m.Fleet.EditPreview(ctx, v.ID, agentproto.EditArgs{Path: in.Path, Old: in.Old, New: in.New, Version: in.Version})
+	p, err := m.Fleet.EditPreview(ctx, v.ID, agentproto.EditArgs{Path: in.Path, Old: in.Old, New: in.New, Version: in.Version, Approved: seen, State: in.State})
 	out := Preview{EditPreview: p}
 	if err != nil {
 		return out, nil, err
@@ -247,20 +265,25 @@ func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string,
 	if err != nil {
 		return Edit{}, err
 	}
-	release, ok := m.Turns.Hold(turn)
-	if !ok {
-		return Edit{}, ErrBusy
-	}
-	held := false
-	defer func() {
-		if !held {
-			release()
+	hold := func() (func(), error) {
+		release, ok := m.Turns.Hold(turn)
+		if !ok {
+			return nil, ErrBusy
 		}
-	}()
-	if m.Updating != nil && m.Updating(ctx, v.ID) {
-		return Edit{}, ErrBusy
+		if m.Updating != nil && m.Updating(ctx, v.ID) {
+			release()
+			return nil, ErrBusy
+		}
+		return release, nil
 	}
-	p, loc, err := m.preview(ctx, v, in)
+	release, err := hold()
+	if err != nil {
+		return Edit{}, err
+	}
+	// A preview takes its time, and the turn is not kept for it: what changes
+	// meanwhile, the machine refuses.
+	release()
+	p, loc, err := m.preview(ctx, v, in, person && in.State != "")
 	if err != nil {
 		return Edit{}, err
 	}
@@ -272,6 +295,15 @@ func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string,
 	case !p.Free && in.State == "":
 		return Edit{}, &ApprovalError{p} // approved, but nobody knows what
 	}
+	if release, err = hold(); err != nil {
+		return Edit{}, err
+	}
+	held := false
+	defer func() {
+		if !held {
+			release()
+		}
+	}()
 	e := &Edit{ID: newID(), Container: v.ID, Path: in.Path, Status: Writing, At: time.Now(), machine: v.MachineID,
 		data: data{Service: p.Service, Diff: p.Diff, Turn: turn}}
 	e.Service, e.Diff = p.Service, p.Diff
@@ -634,14 +666,9 @@ func (m *Manager) set(e *Edit, status, message string) {
 		m.Log.Error("app edit not saved", "id", e.ID, "status", status, "err", err)
 		return
 	}
-	// Not when it could not be undone: a person may need the copy. If this does
-	// not get there, the machine keeps it for longer.
-	if (status == Done || status == Failed || status == Reverted) && e.data.Change == nil {
-		go func() {
-			ctx, cancel := context.WithTimeout(m.ctx, time.Minute)
-			defer cancel()
-			m.Fleet.EditEnd(ctx, e.machine, e.ID)
-		}()
+	// Not when it could not be undone: a person may need the copy.
+	if status == Done || status == Failed || status == Reverted {
+		m.end(e)
 	}
 }
 

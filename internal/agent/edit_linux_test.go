@@ -764,3 +764,223 @@ func TestEditTagNeedsAPerson(t *testing.T) {
 		t.Errorf("%+v %v", p, err)
 	}
 }
+
+// filled replaces how Docker Compose reads the proposed text with the values of
+// its variables.
+func (e *editing) filled(fn func(ctx context.Context) error) {
+	run := e.a.runDocker
+	e.a.runDocker = func(ctx context.Context, stdin []byte, args ...string) ([]byte, []byte, error) {
+		if line := strings.Join(args, " "); strings.Contains(line, "-f - config --format") {
+			if err := fn(ctx); err != nil {
+				return nil, nil, err
+			}
+		}
+		return run(ctx, stdin, args...)
+	}
+}
+
+func lasts(d time.Duration, err error) func(context.Context) error {
+	return func(ctx context.Context) error {
+		select {
+		case <-time.After(d):
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// What a variable holds decides how long Compose takes and whether it fails:
+// neither is seen in the answer nor in when it comes.
+func TestEditAnswersAtTheSameTime(t *testing.T) {
+	for name, fn := range map[string]func(context.Context) error{
+		"valid":     lasts(0, nil),
+		"not valid": lasts(0, errors.New("exit status 1")),
+		"slow":      lasts(6*time.Second, nil),
+		"deaf":      func(context.Context) error { time.Sleep(6 * time.Second); return nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEditing(t)
+			e.filled(fn)
+			old, new := "    restart: \"no\"\n", "    restart: \"no\"\n    expose: [\"${PIN}-9\"]\n"
+			start := time.Now()
+			p, err := e.preview(e.file, old, new)
+			if d := time.Since(start); d < blindAnswer || d > blindAnswer+800*time.Millisecond {
+				t.Errorf("it took %v", d)
+			}
+			if err != nil || p.Free || !slices.Equal(p.Keys, []string{"services.app.expose"}) || p.State == "" {
+				t.Fatalf("%+v %v", p, err)
+			}
+			q := agentproto.EditArgs{ID: "e1", Container: "app", Path: e.file, Old: old, New: new, Version: p.Version, State: p.State}
+			start = time.Now()
+			if err := ask(t, e.a, "edit.apply", q, nil); err == nil || !strings.Contains(err.Error(), "needs_person") || time.Since(start) > time.Second {
+				t.Errorf("nobody approved it: %v in %v", err, time.Since(start))
+			}
+			// The hub looks again before it applies, and does not wait then.
+			q.Approved = true
+			var again agentproto.EditPreview
+			if err := ask(t, e.a, "edit.preview", q, &again); err != nil || again.State != p.State {
+				t.Errorf("what was approved is taken for something else: %v", err)
+			}
+			err = ask(t, e.a, "edit.apply", q, nil)
+			if bad := name == "not valid"; bad != (err != nil) || bad && !strings.Contains(err.Error(), "does not accept") {
+				t.Errorf("applied: %v", err)
+			}
+		})
+	}
+}
+
+// Which profiles are on is in a variable: that Compose fails is not told then.
+func TestEditProfilesAreAVariable(t *testing.T) {
+	t.Parallel()
+	e := newEditing(t)
+	e.filled(lasts(0, errors.New("exit status 1")))
+	if _, err := e.preview(e.file, "    restart: \"no\"\n", "    restart: \"no\"\n    profiles: [night]\n"); err != nil {
+		t.Error(err)
+	}
+	if _, err := e.preview(e.file, "24m", "96m"); err == nil || !strings.Contains(err.Error(), "does not accept") {
+		t.Errorf("without any: %v", err)
+	}
+}
+
+func TestEditExtensionWithAVariable(t *testing.T) {
+	t.Parallel()
+	e := newEditing(t)
+	old := "x-limits: &limits\n  mem_limit: 24m\n"
+	if p, err := e.preview(e.file, old, "x-a: ${HOME_NAME:?}\n"+strings.Replace(old, "24m", "96m", 1)); err != nil || p.Free {
+		t.Errorf("%+v %v", p, err)
+	}
+}
+
+func TestEditIncludeWithOtherVariables(t *testing.T) {
+	inc := "include:\n  - path: inc.yaml\n    env_file: a.env\n"
+	e := newEditing(t)
+	write(t, e.dir+"/inc.yaml", "services: {}\n")
+	write(t, e.dir+"/a.env", "A=1\n")
+	write(t, e.dir+"/b.env", "A=2\n")
+	write(t, e.file, inc+editCompose)
+	p, err := e.preview(e.file, "a.env", "b.env")
+	if err != nil || !strings.Contains(strings.Join(p.Why, "; "), "an include changes") {
+		t.Errorf("%q %v", p.Why, err)
+	}
+	if p, err = e.preview(e.file, "24m", "96m"); err != nil || !p.Free {
+		t.Errorf("with the include as it was: %q %v", p.Why, err)
+	}
+}
+
+// The image behind a tag is part of what is approved, also when there is
+// nothing to compare with and when the change is the image.
+func TestEditImageIsApproved(t *testing.T) {
+	for name, c := range map[string]struct{ file, old, new, tag string }{
+		"broken file": {strings.Replace(editCompose, "24m", "a lot", 1), "a lot", "96m", "example/app:1"},
+		"new image":   {editCompose, "example/app:1", "example/app:2", "example/app:2"},
+	} {
+		e := newEditing(t)
+		write(t, e.file, c.file)
+		id, run := "sha256:one", e.a.runDocker
+		e.a.runDocker = func(ctx context.Context, stdin []byte, args ...string) ([]byte, []byte, error) {
+			if args[0] == "image" && args[len(args)-1] == c.tag {
+				return []byte(id + "\n"), nil, nil
+			}
+			return run(ctx, stdin, args...)
+		}
+		p, err := e.preview(e.file, c.old, c.new)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		id = "sha256:two"
+		q := agentproto.EditArgs{ID: "e1", Container: "app", Path: e.file, Old: c.old, New: c.new, Version: p.Version, Approved: true, State: p.State}
+		if err := ask(t, e.a, "edit.apply", q, nil); err == nil || !strings.Contains(err.Error(), "no longer what was approved") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestEditVariableInThePathOfAnInclude(t *testing.T) {
+	for _, c := range []string{
+		"include: [\"${SUB}/inc.yaml\"]\n" + editCompose,
+		strings.Replace(editCompose, "    image: example/db:1\n", "    extends: {file: \"${SUB}/inc.yaml\", service: x}\n", 1),
+	} {
+		e := newEditing(t)
+		write(t, e.file, c)
+		run := e.a.runDocker
+		e.a.runDocker = func(ctx context.Context, stdin []byte, args ...string) ([]byte, []byte, error) {
+			if slices.Contains(args, "--no-interpolate") {
+				return nil, []byte("open ${SUB}/inc.yaml: no such file or directory"), errors.New("exit status 1")
+			}
+			return run(ctx, stdin, args...)
+		}
+		if _, err := e.preview(e.file, "24m", "96m"); err == nil || !strings.Contains(err.Error(), "a variable in the path") {
+			t.Errorf("%v", err)
+		}
+	}
+}
+
+func TestEditPortRanges(t *testing.T) {
+	service := "    ports: [\"8080:80\"]\n"
+	for new, ok := range map[string]bool{
+		"    ports: [\"8000-8999:8000-8999/udp\"]\n":                         true,
+		"    ports: [\"127.0.0.1::1-65535\"]\n":                              false,
+		"    expose: [\"1-1001\"]\n":                                         false,
+		"    ports: [{target: 80, published: \"2000-4000\"}]\n":              false,
+		"    ports: [\"1000-1600:1000-1600\", \"2000-2600:2000-2600\"]\n":    false,
+		"    ports: [\"8080:80\"]\n    labels: {a: \"192.0.2.1-1-65535\"}\n": true,
+	} {
+		e := newEditing(t)
+		ran := false
+		e.filled(func(context.Context) error { ran = true; return nil })
+		_, err := e.preview(e.file, service, new)
+		if ok != (err == nil) || !ok && (ran || !strings.Contains(err.Error(), "ports in ranges")) {
+			t.Errorf("%s: %v", new, err)
+		}
+	}
+	// One that was there does not stop another change.
+	e := newEditing(t)
+	write(t, e.file, strings.Replace(editCompose, "8080:80", "10000-20000:10000-20000/udp", 1))
+	if _, err := e.preview(e.file, "24m", "96m"); err != nil {
+		t.Error(err)
+	}
+}
+
+// Told again that a change ended, the time its copy is kept does not start over.
+func TestEditEndIsCountedOnce(t *testing.T) {
+	e := newEditing(t)
+	if err := e.apply("e1", e.file, "24m", "96m", true); err != nil {
+		t.Fatal(err)
+	}
+	end := func(id string) {
+		if err := ask(t, e.a, "edit.end", agentproto.EditIDArgs{ID: id}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end("e1")
+	end("e2") // not one of here
+	mark := filepath.Join(e.a.editDir("e1"), "ended")
+	was := time.Now().Add(-time.Hour).Truncate(time.Second)
+	os.Chtimes(mark, was, was)
+	end("e1")
+	if st, err := os.Stat(mark); err != nil || !st.ModTime().Equal(was) {
+		t.Errorf("%v", err)
+	}
+	if _, err := os.Stat(e.a.editDir("e2")); err == nil {
+		t.Error("a folder for a change that is not of here")
+	}
+}
+
+// docker runs Compose in another process, which ends with it.
+func TestDockerIsCutWhole(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "docker")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 20 &\nwait\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := &Agent{Cfg: &Config{}}
+	a.Cfg.Compose.Docker = bin
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	a.docker(ctx, nil)
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("it went on for %v", d)
+	}
+}

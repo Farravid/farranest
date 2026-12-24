@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"syscall"
@@ -22,6 +23,13 @@ func fileVersion(st fs.FileInfo) string {
 	}
 	h := sha256.Sum256(fmt.Appendf(nil, "%d %d %d %d.%d %d.%d", s.Dev, s.Ino, s.Size, s.Mtim.Sec, s.Mtim.Nsec, s.Ctim.Sec, s.Ctim.Nsec))
 	return fmt.Sprintf("%x", h[:12])
+}
+
+// killWhole has the end of its time reach what a command started too: docker
+// runs Compose in another process, which would go on with the output open.
+func killWhole(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 }
 
 const needsOwner = "the agent can't write %s keeping its owner and permissions, so it does not touch it (see “Changing the apps' files” in the installation page)"

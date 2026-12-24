@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os/exec"
 )
 
 var errEditLinux = errors.New("changing an app's files only works on Linux")
@@ -21,3 +22,6 @@ func dropTemp(string, string) {}
 func replaceFile(string, string, []byte, string) error { return errEditLinux }
 
 func (a *Agent) size() machineSize { return machineSize{} }
+
+// killWhole is only for Linux, where the agent has files to change.
+func killWhole(*exec.Cmd) {}

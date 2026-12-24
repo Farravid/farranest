@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -155,8 +156,23 @@ func TestComposeValuesOfVariablesAreNotTold(t *testing.T) {
 			}
 			return run(ctx, stdin, args...)
 		}
-		for _, c := range changes {
-			p, err := e.preview(e.file, c[0], c[1])
+		// Most of them take blindAnswer, so they go several at a time.
+		type answer struct {
+			p   agentproto.EditPreview
+			err error
+		}
+		answers, some := make([]answer, len(changes)), make(chan struct{}, 10)
+		var wg sync.WaitGroup
+		for n, c := range changes {
+			wg.Go(func() {
+				some <- struct{}{}
+				defer func() { <-some }()
+				answers[n].p, answers[n].err = e.preview(e.file, c[0], c[1])
+			})
+		}
+		wg.Wait()
+		for n, c := range changes {
+			p, err := answers[n].p, answers[n].err
 			got := fmt.Sprintf("%q %q %v %v", p.Keys, p.Why, p.Free, err)
 			if i == 0 {
 				first[c] = got
@@ -263,5 +279,27 @@ func TestComposeLocalFiles(t *testing.T) {
 	}
 	if err := os.Remove(outside); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Compose stops at once at a range that is the wrong way round, and writes out
+// the others when it is not: how long it takes says which.
+func TestComposeValuesNotToldByTheClock(t *testing.T) {
+	e := withCompose(t, composeApp, "PIN=48213\n")
+	var took [2]time.Duration
+	var wg sync.WaitGroup
+	for i, top := range []int{1, 65535} {
+		wg.Go(func() {
+			start := time.Now()
+			new := fmt.Sprintf("    mem_limit: 24m\n    ports: [\"${PIN}-%d\", \"127.0.0.1::1-${NONE:-60000}\", \"127.0.0.2::1-${NONE:-60000}\"]\n", top)
+			if p, err := e.preview(e.file, "    mem_limit: 24m\n", new); err != nil || p.Free {
+				t.Errorf("%+v %v", p, err)
+			}
+			took[i] = time.Since(start)
+		})
+	}
+	wg.Wait()
+	if d := (took[0] - took[1]).Abs(); d > 500*time.Millisecond || took[0] < blindAnswer {
+		t.Errorf("%v", took)
 	}
 }

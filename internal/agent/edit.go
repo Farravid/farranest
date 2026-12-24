@@ -45,6 +45,11 @@ const keepEdits = 30 * 24 * time.Hour
 const (
 	readTime    = 10 * time.Second // for Docker Compose to read a project
 	previewTime = 25 * time.Second
+	// With a variable about, whoever proposes a change must not learn from the
+	// clock what it holds: reading the values is cut at blindTime, and the
+	// answer comes at blindAnswer, whatever happened.
+	blindTime   = 4 * time.Second
+	blindAnswer = 5 * time.Second
 )
 
 func (a *Agent) editFor(ctx context.Context, name string, data json.RawMessage) (any, error) {
@@ -57,6 +62,7 @@ func (a *Agent) editFor(ctx context.Context, name string, data json.RawMessage) 
 		if json.Unmarshal(data, &q) != nil || !containerRef.MatchString(q.Container) {
 			return nil, errors.New("invalid arguments")
 		}
+		q.ID = ""
 		ctx, cancel := context.WithTimeout(ctx, previewTime)
 		defer cancel()
 		w, err := a.workOut(ctx, q)
@@ -120,6 +126,8 @@ type work struct {
 	before  any    // the project as it is; nil if it can't be read
 	model   any    // the project once changed; nil if it could not be told
 	image   string // the one the machine has now under the tag of the app
+	next    string // the same of the image it changes to, if it is another
+	slow    bool   // the values were not read in time, so model is not told
 	// bad is why Docker Compose does not take the change, kept out of the
 	// preview: with a variable about, it tells of its value.
 	bad     error
@@ -160,7 +168,9 @@ func (a *Agent) workOut(ctx context.Context, q agentproto.EditArgs) (*work, erro
 	if err := a.judge(ctx, w, q, decl, app, raw, st, kind); err != nil {
 		return nil, err
 	}
-	w.preview.State = a.stateOf(w)
+	if w.preview.State == "" {
+		w.preview.State = a.stateOf(w)
+	}
 	return w, nil
 }
 
@@ -212,7 +222,7 @@ func (a *Agent) judge(ctx context.Context, w *work, q agentproto.EditArgs, decl 
 		}
 		return nil
 	}
-	return a.compare(ctx, w, decl, app, string(raw), why)
+	return a.compare(ctx, w, q, decl, app, string(raw), why)
 }
 
 // newNames are the variables a change of an .env adds.
@@ -293,7 +303,7 @@ func (a *Agent) stackOf(d *containers.App, app *appFiles) (*stack, error) {
 // says comes from reading it with its variables as they are written, never
 // from what they hold: whoever proposes a change could otherwise ask, one
 // change after another, what a hidden value is.
-func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, app *appFiles, raw string, why func(string)) error {
+func (a *Agent) compare(ctx context.Context, w *work, q agentproto.EditArgs, d *containers.App, app *appFiles, raw string, why func(string)) error {
 	svc := w.stack.Service
 	files := slices.Clone(w.stack.Files)
 	i := slices.Index(files, w.real)
@@ -304,26 +314,27 @@ func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, app *ap
 		return err
 	}
 	files[i] = "-"
+	c, _ := maskedit.YAML(w.edit.Raw)
+	b, _ := maskedit.YAML(raw)
+	if n := rangedPorts(c); n > maxRanged && n > rangedPorts(b) {
+		return fmt.Errorf("the change opens %d ports in ranges, and Farranest opens %d at most", n, maxRanged)
+	}
 	after, err := a.literal(ctx, w.stack, files, w.edit.Raw)
 	if err != nil {
-		return fmt.Errorf("docker compose does not accept the change: %w", err)
-	}
-	c, _ := maskedit.YAML(w.edit.Raw)
-	if w.model, err = a.model(ctx, w.stack, files, w.edit.Raw); err != nil {
-		w.bad = fmt.Errorf("docker compose does not accept the change: %w", err)
-		if !variable(after) && !variable(plain(c)) {
-			return w.bad
+		if variableRef(w.edit.Raw) {
+			return errors.New("this file uses a variable in the path of an include or extends, and Farranest does not change it")
 		}
+		return fmt.Errorf("docker compose does not accept the change: %w", err)
 	}
 	keys := map[string]bool{}
 	free, other, odd, vars := true, "", map[string]bool{}, false
 	look := func(b, a any, written bool) {
 		changed(b, a, nil, func(p []string) {
+			vars = vars || variable(at(a, p))
 			if strings.HasPrefix(p[0], "x-") {
 				return
 			}
 			keys[setting(p)] = true
-			vars = vars || variable(at(a, p))
 			if p[0] == "services" && len(p) > 1 && p[1] != svc {
 				other = p[1]
 			}
@@ -342,12 +353,14 @@ func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, app *ap
 		w.before, err = a.model(ctx, w.stack, w.stack.Files, "")
 	}
 	if err != nil {
+		w.before = nil
 		why("docker compose can't read the file as it is now, so what changes can't be told")
+		a.retagged(ctx, w, d, why)
 	} else {
 		a.pending(ctx, w, d, why)
 	}
 	// What Compose leaves out, such as a setting that another file overrides.
-	if b, err := maskedit.YAML(raw); err == nil {
+	if b != nil {
 		free = free && len(b) == 1 && len(c) == 1
 		for i := range max(len(b), len(c)) {
 			var x, y any
@@ -375,7 +388,7 @@ func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, app *ap
 	}
 	now := w.before
 	if now == nil {
-		now = w.model
+		now = after
 	}
 	if w.stack.With = sharing(now, svc); len(w.stack.With) > 0 {
 		why("other services use its network and will be created again with it: " + strings.Join(w.stack.With, ", "))
@@ -386,6 +399,9 @@ func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, app *ap
 	} else if !free {
 		why("it changes more than limits, restarts and health check times")
 	}
+	if keys["include"] {
+		why("an include changes: the variables of what it brings in can hold something else, and any of its settings change with them")
+	}
 	if vars {
 		why("a setting takes its value from a variable, and what it holds is not told here")
 	}
@@ -393,7 +409,81 @@ func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, app *ap
 		why(s)
 	}
 	w.preview.Free = len(w.preview.Why) == 0
+	if q.ID != "" && !w.preview.Free && !q.Approved {
+		return errPerson
+	}
+	// Which profiles are on is in a variable too.
+	return a.fill(ctx, w, q, d, files, variable(after) || variable(plain(c)) || profiled(after))
+}
+
+// fill has Docker Compose read the project as it would be with the values of
+// its variables, for what is approved to be what is done. It goes last: all that
+// is told of a change has been worked out by then, without them. blind: there
+// is a variable somewhere, so not even how long this takes may be seen, unless a
+// person has approved it. A free change has none in what it touches.
+func (a *Agent) fill(ctx context.Context, w *work, q agentproto.EditArgs, d *containers.App, files []string, blind bool) error {
+	read := func(ctx context.Context, n work) *work {
+		var err error
+		n.model, err = a.model(ctx, n.stack, files, n.edit.Raw)
+		if n.slow = ctx.Err() != nil; err != nil {
+			n.model, n.bad = nil, fmt.Errorf("docker compose does not accept the change: %w", err)
+		}
+		if image, _ := at(n.model, []string{"services", n.stack.Service, "image"}).(string); image != d.Image {
+			n.next, _ = a.imageID(ctx, image)
+		}
+		if n.before == nil {
+			s := *n.stack
+			s.With = sharing(n.model, s.Service)
+			n.stack = &s
+		}
+		n.preview.State = a.stateOf(&n)
+		return &n
+	}
+	unread := func() *work {
+		n := *w
+		n.slow, n.preview.State = true, ""
+		n.preview.State = a.stateOf(&n)
+		return &n
+	}
+	if !blind || w.preview.Free || q.Approved {
+		n := read(ctx, *w)
+		if q.Approved && q.State != "" && q.State == unread().preview.State {
+			n.preview.State = q.State // approved from a preview that had no time to read them
+		}
+		if *w = *n; !blind {
+			return n.bad
+		}
+		return nil
+	}
+	answer := time.After(blindAnswer)
+	cut, cancel := context.WithTimeout(ctx, blindTime)
+	defer cancel()
+	n, done := unread(), make(chan *work, 1)
+	go func(n work) { done <- read(cut, n) }(*w)
+	select {
+	case r := <-done:
+		if !r.slow {
+			n = r
+		}
+	case <-cut.Done():
+	}
+	select {
+	case <-answer:
+	case <-ctx.Done():
+	}
+	*w = *n
 	return nil
+}
+
+// profiled: some service is in a profile.
+func profiled(model any) bool {
+	services, _ := child(model, "services").(map[string]any)
+	for _, s := range services {
+		if child(s, "profiles") != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // pending tells what else would go in with a change when the app is brought up.
@@ -405,11 +495,24 @@ func (a *Agent) pending(ctx context.Context, w *work, d *containers.App, why fun
 	if f := strings.Fields(string(hash)); err != nil || len(f) != 2 || f[1] != d.Labels["com.docker.compose.config-hash"] {
 		why("the app is not running with these files as they are now: bringing it up applies whatever else changed in them")
 	}
-	id, _, err := a.docker(ctx, nil, "image", "inspect", "--format", "{{.Id}}", d.Image)
-	w.image = strings.TrimPrefix(strings.TrimSpace(string(id)), "sha256:")
-	if err != nil || w.image != strings.TrimPrefix(d.ImageID, "sha256:") {
+	a.retagged(ctx, w, d, why)
+}
+
+// retagged tells whether the tag of the app points to another image by now.
+func (a *Agent) retagged(ctx context.Context, w *work, d *containers.App, why func(string)) {
+	var err error
+	if w.image, err = a.imageID(ctx, d.Image); err != nil || w.image != strings.TrimPrefix(d.ImageID, "sha256:") {
 		why("the machine has another image under the same tag: bringing the app up also updates it")
 	}
+}
+
+// imageID is the image the machine has under a name, "" if none.
+func (a *Agent) imageID(ctx context.Context, name string) (string, error) {
+	if name == "" || strings.HasPrefix(name, "-") {
+		return "", errors.New("no image")
+	}
+	id, _, err := a.docker(ctx, nil, "image", "inspect", "--format", "{{.Id}}", name)
+	return strings.TrimPrefix(strings.TrimSpace(string(id)), "sha256:"), err
 }
 
 // setting is the name of what is under a path. Past the settings of a service
@@ -473,7 +576,8 @@ func (a *Agent) model(ctx context.Context, s *stack, files []string, stdin strin
 }
 
 // literal is the project as it is written, whatever its variables and its
-// profiles: nothing of an .env is in it.
+// profiles. Not all of it can be shown: an «environment: [NAME]» of an included
+// file comes with what NAME holds in the .env.
 func (a *Agent) literal(ctx context.Context, s *stack, files []string, stdin string) (any, error) {
 	return a.config(ctx, s, files, stdin, "--profile", "*", "config", "--no-interpolate", "--format", "json")
 }
@@ -757,10 +861,14 @@ func (a *Agent) editUp(ctx context.Context, id string) error {
 
 // editEnd: the hub is done with a change, so its copy can go in time.
 func (a *Agent) editEnd(id string) error {
-	if _, err := os.Stat(a.editDir(id)); err != nil {
-		return nil
+	h, err := os.OpenFile(filepath.Join(a.editDir(id), "ended"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if errors.Is(err, fs.ErrExist) || errors.Is(err, fs.ErrNotExist) {
+		return nil // told before, with its time running, or not a change of here
 	}
-	return os.WriteFile(filepath.Join(a.editDir(id), "ended"), nil, 0o600)
+	if err != nil {
+		return err
+	}
+	return h.Close()
 }
 
 // pruneEdits never removes the copy of a change that the hub has not ended: it
@@ -789,6 +897,7 @@ func (a *Agent) docker(ctx context.Context, stdin []byte, args ...string) (out, 
 	cmd := exec.CommandContext(ctx, a.Cfg.Compose.Docker, args...)
 	cmd.Stdin = bytes.NewReader(stdin)
 	cmd.Env, cmd.WaitDelay = dockerEnv(os.Environ()), 2*time.Second
+	killWhole(cmd)
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
 	err = cmd.Run()
@@ -820,7 +929,7 @@ func (a *Agent) stateOf(w *work) string {
 	}
 	h := hmac.New(sha256.New, key)
 	e := json.NewEncoder(h)
-	e.Encode([]any{w.preview.Version, w.edit.Raw, w.preview.Keys, w.preview.Why, w.before, w.model, w.image})
+	e.Encode([]any{w.preview.Version, w.edit.Raw, w.preview.Keys, w.preview.Why, w.before, w.model, w.image, w.next, w.slow})
 	if s := w.stack; s != nil && w.preview.Kind != "config" {
 		for _, f := range slices.Concat(s.Files, s.Envs, []string{filepath.Join(s.Dir, ".env")}) {
 			b, _, err := readConf(f, f, "compose")

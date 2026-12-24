@@ -73,6 +73,10 @@ On a machine that allows it, the assistant changes these settings of the app you
 | `start_period` of the healthcheck | 0 to 30 minutes |
 | `retries` of the healthcheck | 1 to 30 |
 
+When the file uses variables or profiles, the preview of a change that needs you takes at least 5 seconds. It does not say whether Docker Compose accepts a value: if it does not, the change is refused after you approve it, and the file stays as it was.
+
+Farranest does not change a compose file that has a variable in the path of an `include` or an `extends`, such as `${FOLDER}/base.yaml`, or a change that opens more than 1,000 ports in ranges.
+
 A low limit inside the range can still leave an app short later. The change is in *Activity*, with its **Undo** button.
 
 ## Skills
