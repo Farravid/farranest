@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -318,6 +319,43 @@ func TestJobsIngestMonitorProbeAndHistory(t *testing.T) {
 	if left != 0 || len(f.jobMonitors(id)) != 0 {
 		t.Fatalf("forgotten: %d jobs, %d monitors", left, len(f.jobMonitors(id)))
 	}
+}
+
+// The only job of a machine, gone: a restart of Farranest does not judge it late.
+func TestOnlyJobGoneAcrossARestart(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "pve", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "o", LastSeen: c.now()})
+	f.AttachPeer(ctx, id, nil)
+	job := agentproto.Job{ID: "systemd:restic-atlas.service", Kind: "backup", Source: "systemd", Title: "Restic backup (atlas)", Runs: dailyRuns(c.now(), 5, time.Hour)}
+	f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli(), Jobs: []agentproto.Job{job}})
+	var mon uptime.View
+	for _, v := range f.jobMonitors(id) {
+		mon = v
+	}
+	c.add(5 * time.Minute)
+	f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli()})
+	c.add(3 * 24 * time.Hour)
+	g := &Fleet{DB: f.DB, Hub: f.Hub, Engine: f.Engine, Log: f.Log, ms: map[int64]*mstate{}, now: f.now}
+	if err := errors.Join(g.load(ctx), g.loadJobs(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	probe := func(want uptime.Outcome) {
+		t.Helper()
+		g.Ingest(ctx, id, metricsAt(c.now(), 10))
+		if o := g.probeJob(mon.Config); o.Outcome != want {
+			t.Fatalf("%s %s, want %s", o.Outcome, o.Message, want)
+		}
+	}
+	probe(uptime.OutcomeInconclusive)
+	// Back after a restart it is not late for the days it was away, and later it is.
+	job.Runs = nil
+	g.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli(), Jobs: []agentproto.Job{job}})
+	if g.Ingest(ctx, id, metricsAt(c.now(), 10)); g.probeJob(mon.Config).Kind == "job_overdue" {
+		t.Fatal("late as soon as it is back")
+	}
+	c.add(3 * 24 * time.Hour)
+	probe(uptime.OutcomeFail)
 }
 
 func TestPackagesIngest(t *testing.T) {

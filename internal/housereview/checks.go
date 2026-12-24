@@ -90,6 +90,7 @@ type Candidate struct {
 	Level         int // 2: a matter of days
 	Title, Detail string
 	Proof, Probe  string
+	Last          int64 // unix ms of the last line of a log's error
 	// Base is the figure it is compared with while it lasts.
 	Base int64
 	// Container, Unit and MonitorID are what an action could be asked on.

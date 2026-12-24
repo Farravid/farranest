@@ -801,6 +801,26 @@ func (b *builder) proxy() *cref {
 	return best
 }
 
+// nativeProxy is the machine whose proxy is a service and not a container; nil
+// when several could be.
+func (b *builder) nativeProxy(ms []*mfacts) (pm *mfacts) {
+	for _, mf := range ms {
+		if !slices.ContainsFunc(b.f.Units[mf.m.ID], func(u agentproto.Unit) bool {
+			return u.ActiveState == "active" && (u.Name == "caddy.service" || u.Name == "traefik.service")
+		}) {
+			continue
+		}
+		if mf.m.Local {
+			return mf
+		}
+		if pm != nil {
+			return nil
+		}
+		pm = mf
+	}
+	return pm
+}
+
 func (b *builder) routes(ms []*mfacts) {
 	px := b.proxy()
 	for _, rt := range b.f.Routes {
@@ -858,6 +878,8 @@ func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
 	var pm *mfacts
 	if px != nil {
 		pm = px.m
+	} else {
+		pm = b.nativeProxy(ms)
 	}
 	// The host itself: localhost, host.docker.internal, a machine's address or name.
 	var onMachine *mfacts
@@ -918,6 +940,11 @@ func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
 				return id, ""
 			}
 		}
+	}
+	// Only a name of Docker's has to be in the house: an address may be of a
+	// machine that nobody watches, and localhost is of the proxy's.
+	if host == "localhost" || strings.ContainsAny(host, ".:") {
+		return "", "Farranest doesn't know what is at '" + up + "'"
 	}
 	return "", "Can't find '" + up + "' among the containers, machines or devices"
 }

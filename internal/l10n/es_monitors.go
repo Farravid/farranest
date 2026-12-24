@@ -42,6 +42,7 @@ func init() {
 		"Answers with the %s login page instead of the service":                                       "Responde la página de inicio de sesión de %s en lugar del servicio",
 		"Back to normal: %s": "Vuelve a la normalidad: %s",
 		"Can't find '%s' among the containers, machines or devices":                      "No encuentro «%s» entre los contenedores, las máquinas ni los dispositivos",
+		"Farranest doesn't know what is at '%s'":                                         "Farranest no sabe qué hay en «%s»",
 		"Can't query Docker: %s":                                                         "No se puede consultar Docker: %s",
 		"Can't understand the destination '%s'":                                          "No entiendo el destino «%s»",
 		"Certificate expires in %d days":                                                 "El certificado caduca en %d días",
