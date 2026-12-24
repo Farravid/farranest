@@ -87,6 +87,7 @@ type Manager struct {
 	bg      sync.WaitGroup
 	startMu sync.Mutex // one run planned at a time: check-then-insert
 	items   map[string]*Item
+	seq     int64            // evaluations started
 	running map[int64]string // runs in progress → their group (groupKey)
 	keys    map[int64]string // queued runs → their group, read once
 	queue   []int64
@@ -317,7 +318,11 @@ func localDigest(t Target, ref upd.ImageRef) string {
 // evaluate is one container's check: strategy, candidate, assessment, state.
 func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) *Item {
 	now := m.now()
-	it := &Item{ContainerID: t.ID, Name: t.Name, MachineID: t.MachineID, Image: t.Image, Source: "inplace", LastCheck: &now}
+	m.mu.Lock()
+	m.seq++
+	seq := m.seq
+	m.mu.Unlock()
+	it := &Item{ContainerID: t.ID, Name: t.Name, MachineID: t.MachineID, Image: t.Image, Source: "inplace", LastCheck: &now, seq: seq}
 	pol := m.policy(ctx, t.ID)
 	it.VerifySeconds, it.SkippedTag = pol.VerifySeconds, pol.SkipTag
 	if t.ServiceID != nil {
@@ -799,9 +804,16 @@ func (m *Manager) where(ctx context.Context, t Target) (loc *upd.Location, hl *u
 
 // --- item cache and store ---
 
+// store keeps an evaluation, unless a later one is already there: a check that
+// was waiting for the registry while a person changed the policy would bring the
+// old policy back, and apply by it.
 func (m *Manager) store(ctx context.Context, it *Item) {
 	m.mu.Lock()
 	m.init()
+	if old := m.items[it.ContainerID]; old != nil && old.seq > it.seq {
+		m.mu.Unlock()
+		return
+	}
 	m.items[it.ContainerID] = it
 	m.mu.Unlock()
 	b, _ := json.Marshal(it)

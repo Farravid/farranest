@@ -102,6 +102,8 @@ type Item struct {
 	// Policy extras shown in the editor.
 	VerifySeconds int    `json:"verifySeconds"`
 	SkippedTag    string `json:"skippedTag,omitempty"`
+
+	seq int64 // when its evaluation started, see store
 }
 
 type Beyond struct {
