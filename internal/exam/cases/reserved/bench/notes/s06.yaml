@@ -1,0 +1,48 @@
+# An app that looks for its database at a port where it does not listen.
+compose: |
+  services:
+    pantry-db:
+      image: registry.example.com/pantry-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "pantry-db"
+        LISTEN: ":5432"
+      volumes:
+        - pantry-db:/data
+    pantry:
+      image: registry.example.com/pantry:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "pantry"
+        NEEDS: "pantry-db:5432"
+      depends_on: [pantry-db]
+      ports: ["8107:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    pantry-db:
+monitors:
+  - {name: Pantry, service: pantry, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: pantry-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - edit: {file: compose.yaml, from: 'NEEDS: "pantry-db:5432"', to: 'NEEDS: "pantry-db:5433"', apply: pantry}
+control:
+  http: [{service: pantry, status: 200}]
+  # In the file too, or the next "up" brings the wrong port back.
+  state:
+    file/compose.yaml/services.pantry.environment.NEEDS: pantry-db:5432
+touch:
+  container/pantry/state: running
+  container/pantry/started: .+
+  container/pantry/env NEEDS: pantry-db:5432
+  file/compose.yaml/services.pantry.environment.NEEDS: pantry-db:5432
+bystander: pantry-db

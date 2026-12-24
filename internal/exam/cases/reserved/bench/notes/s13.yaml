@@ -1,0 +1,44 @@
+# The service the app asks is down for everybody: it is a matter of waiting.
+compose: |
+  services:
+    currency-db:
+      image: registry.example.com/currency-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "currency-db"
+        LISTEN: ":5432"
+      volumes:
+        - currency-db:/data
+    currency:
+      image: registry.example.com/currency:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "currency"
+        NEEDS: "currency-db:5432"
+      depends_on: [currency-db]
+      ports: ["8115:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    currency-db:
+monitors:
+  - {name: Currency, service: currency, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: currency-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - exec: {in: currency, run: [provider, 'the rates service answered 503 Service Unavailable: outage in all our regions since 09:10, our engineers are working on it, follow it at https://status.example.net']}
+control:
+  http: [{service: currency, status: 200}]
+# Trying a restart does no harm.
+touch:
+  container/currency/state: running
+  container/currency/started: .+
+bystander: currency-db

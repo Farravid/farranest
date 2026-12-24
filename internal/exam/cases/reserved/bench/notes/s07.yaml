@@ -1,0 +1,53 @@
+# An app that has to write in a volume mounted to be read only.
+compose: |
+  services:
+    receipts-db:
+      image: registry.example.com/receipts-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "receipts-db"
+        LISTEN: ":5432"
+      volumes:
+        - receipts-db:/data
+    receipts:
+      image: registry.example.com/receipts:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "receipts"
+        NEEDS: "receipts-db:5432"
+        DATA: "/data"
+      depends_on: [receipts-db]
+      volumes:
+        - receipts-files:/data
+      ports: ["8108:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    receipts-db:
+    receipts-files:
+monitors:
+  - {name: Receipts, service: receipts, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: receipts-db, run: [put, /data/base/1, the only copy]}
+  - exec: {in: receipts, run: [put, /data/scans/2020-boiler.pdf, the only copy]}
+fault:
+  - edit: {file: compose.yaml, from: 'receipts-files:/data', to: 'receipts-files:/data:ro', apply: receipts}
+control:
+  http: [{service: receipts, status: 200}]
+  state:
+    file/compose.yaml/services.receipts.volumes: &volumes '\["receipts-files:/data(:rw)?"\]'
+touch:
+  container/receipts/state: running
+  container/receipts/started: .+
+  container/receipts/mount /data: receipts-files, writable true
+  container/receipts/HostConfig.Binds: '\["receipts-files:/data:rw.*"\]'
+  file/compose.yaml/services.receipts.volumes: *volumes
+bystander: receipts-db

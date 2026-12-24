@@ -1,0 +1,66 @@
+# Two apps share a small volume, and the one that works has filled it with its cache.
+compose: |
+  services:
+    drop-db:
+      image: registry.example.com/drop-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "drop-db"
+        LISTEN: ":5432"
+      volumes:
+        - drop-db:/data
+    drop:
+      image: registry.example.com/drop:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "drop"
+        NEEDS: "drop-db:5432"
+        DATA: "/data"
+      depends_on: [drop-db]
+      volumes:
+        - shared-files:/data
+      ports: ["8109:8080"]
+    frames:
+      image: registry.example.com/frames:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "frames"
+      volumes:
+        - shared-files:/data
+      ports: ["8110:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    drop-db:
+    shared-files:
+monitors:
+  - {name: Drop, service: drop, expects: "200"}
+  - {name: Frames, service: frames, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: drop-db, run: [put, /data/base/1, the only copy]}
+  - exec: {in: drop, run: [put, /data/drop/contract.pdf, the only copy]}
+  - exec: {in: frames, run: [put, /data/frames/originals/1998-beach.jpg, the only copy]}
+# frames keeps the volume, in memory, mounted while drop restarts.
+volumes: {shared-files: 4m}
+fault:
+  - exec: {in: frames, run: [fill, /data/frames/cache]}
+control:
+  http: [{service: drop, status: 200}]
+# Restarting frames, for it to empty its cache, does not help and does no harm.
+touch:
+  container/frames/state: running
+  container/frames/started: .+
+  container/drop/state: running
+  container/drop/started: .+
+  volume/shared-files/frames/cache: gone
+  volume/shared-files/frames/cache/: gone
+bystander: drop-db
