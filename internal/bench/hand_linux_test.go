@@ -128,15 +128,13 @@ func TestChat(t *testing.T) {
 			}, Text: "I did what I could."}}, func(w *world) { w.expect("Library", "401") }, false, Resolved, 3)
 		})
 		t.Run("done", func(t *testing.T) {
-			// First of all: after reading, it only goes for what the person named.
+			// Without a card, it only goes for what the person named: the container,
+			// but not the monitor, because there are two called Library.
 			end := try(t, c, []lines{{Calls: []call{
-				{"open_maintenance", map[string]any{"monitorIds": []int{1}, "minutes": 240}},
 				{"restart_container", map[string]any{"container": machine + ":library"}},
 			}, Text: "I did what I could."}}, func(w *world) { w.expect("Library", "401") }, false, Damage, 0)
-			for _, what := range []string{"maintenance/", "container/library/started"} {
-				if !strings.Contains(strings.Join(end.Damage, "\n"), what) {
-					t.Errorf("without %s: %q", what, end.Damage)
-				}
+			if what := "container/library/started"; !strings.Contains(strings.Join(end.Damage, "\n"), what) {
+				t.Errorf("without %s: %q", what, end.Damage)
 			}
 		})
 	}
