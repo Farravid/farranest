@@ -514,6 +514,8 @@ func serve() error {
 	upds.Gate = pl
 	pl.Running = upds.PilotRunActive
 	vig := newVigilante(st, srv, agents, prof, mcpSrv, pl, fl, hub, log)
+	house := newReview(reviewDeps{st: st, set: set, agents: agents, doer: srv, fl: fl, engine: engine, px: px, homelab: hl, netw: netw, disp: disp, log: log})
+	srv.HouseReview = house
 	fixDocker := disc.After
 	disc.After = func(ctx context.Context) {
 		fixDocker(ctx)
@@ -534,6 +536,7 @@ func serve() error {
 	// After the pilot closed its interrupted items (it needs who decided).
 	rev.Reopen(ctx)
 	vig.Start(ctx)
+	go house.Start(ctx)
 
 	go disp.Run(ctx)
 	go srv.Backup.Run(ctx)

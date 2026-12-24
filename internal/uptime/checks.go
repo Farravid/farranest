@@ -60,7 +60,7 @@ func (c Config) Spec() netcheck.Spec {
 }
 
 func observed(r netcheck.Result) Observation {
-	return Observation{Outcome: Outcome(r.Outcome), LatencyMs: r.LatencyMs, Message: r.Message, NetError: r.NetError, CertExpiresAt: r.CertExpiresAt, Kind: r.Kind}
+	return Observation{Outcome: Outcome(r.Outcome), LatencyMs: r.LatencyMs, Message: r.Message, NetError: r.NetError, CertExpiresAt: r.CertExpiresAt, CertIssuedAt: r.CertIssuedAt, Kind: r.Kind}
 }
 
 func ms(d time.Duration) *float64 {

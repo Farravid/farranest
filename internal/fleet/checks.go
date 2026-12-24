@@ -120,7 +120,7 @@ func (f *Fleet) probeFrom(ctx context.Context, cfg uptime.Config, base uptime.Pr
 		r.LatencyMs = nil
 	}
 	// NetError stays out: it makes the engine doubt the hub's own network.
-	return uptime.Observation{At: f.clock(), Outcome: uptime.Outcome(r.Outcome), LatencyMs: r.LatencyMs, Message: checkText(r.Message), CertExpiresAt: r.CertExpiresAt}
+	return uptime.Observation{At: f.clock(), Outcome: uptime.Outcome(r.Outcome), LatencyMs: r.LatencyMs, Message: checkText(r.Message), CertExpiresAt: r.CertExpiresAt, CertIssuedAt: r.CertIssuedAt}
 }
 
 // checkArgs opens the monitor's secrets: the agent has no key for them.

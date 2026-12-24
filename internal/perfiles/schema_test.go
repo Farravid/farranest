@@ -28,7 +28,7 @@ func TestSchemasFollowTheContract(t *testing.T) {
 	}
 	for _, p := range All {
 		for _, m := range p.Modes {
-			fixed := p.ID == "updates" || p.ID == "watchdog"
+			fixed := p.ID == "updates" || p.ID == "watchdog" || p.ID == "review"
 			if (m.Schema != nil) != fixed {
 				t.Errorf("%s/%s: schema %v", p.ID, m.ID, m.Schema != nil)
 			}

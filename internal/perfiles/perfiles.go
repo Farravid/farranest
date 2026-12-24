@@ -246,11 +246,25 @@ var All = []Profile{
 				Output:    "A short diagnosis on the incident (what fails, probable cause, evidence) and, at most, one action on what failed, which the pilot decides.",
 				Schema:    diagnosisSchema,
 				MaxTokens: 900, Timeout: 4 * time.Minute,
-				Tools: []string{"diagnose", "get_incident", "get_monitor", "container_logs", "unit_logs", "get_machine", "machine_metrics",
-					"list_containers", "homelab_changes", "get_homelab_node", "list_pilot_actions", "get_job", "job_logs", "search_knowledge", "read_knowledge",
-					"inspect_container", "search_container_logs", "list_app_files", "read_app_file", "search_machine_logs", "machine_processes",
-					"machine_storage", "folder_sizes", "listening_ports", "search_units", "get_unit"},
+				Tools:   investigateTools,
 				Effects: []string{"run_runbook", "restart_unit", "run_task", "start_guest", "revert_update", "edit_monitor", "edit_app_config"}},
+		}}),
+	profile(Profile{ID: "review", Title: "House review", Decides: DecidesRestarts,
+		// Before the default update window (settings.go): a night's updates are
+		// not taken for problems.
+		CanWait: true, DailyAt: "02:00",
+		Purpose: "Looks at the whole homelab once a day for what is not a failure yet, and tells only what is new.",
+		Tools:   "Farranest reads every machine, container, backup and connection and hands over what is odd, with its proof. It can also query with read-only tools, and ask for an action on the container or the unit of a finding (the \"restart\" runbook, restarting the unit, launching a remedy of its machine or changing its configuration, which a person always approves): Farranest hands it to the pilot, with its policy, its verification and its journal.",
+		Scopes:  []string{"read", "logs"},
+		Actions: []string{pilotgate.RunbooksOnAlert, pilotgate.ConfigEdit},
+		Modes: []Mode{
+			{ID: "house", Title: "House review",
+				When:      "Once a day at the time set here, over the whole homelab in parts, and when a person presses \"Review now\". Never on its own without a time.",
+				Output:    "Which findings deserve a person's time, why and what to do, and what else it read in a log, which counts only if Farranest reads the same line. At most one action per part, which the pilot decides.",
+				Schema:    reviewSchema,
+				MaxTokens: 4000, Timeout: 10 * time.Minute, Reasoning: "high",
+				Tools:   investigateTools,
+				Effects: []string{"run_runbook", "restart_unit", "run_task", "edit_app_config"}},
 		}}),
 	profile(Profile{ID: "diagrams", Title: "Diagrams agent", Decides: DecidesDiagrams,
 		// The time the default update window ends at (settings.go): one pass
@@ -280,6 +294,11 @@ var (
 	updateTools = []string{"get_update", "container_logs", "list_containers", "homelab_changes"}
 	afterTools  = []string{"get_update", "container_logs", "get_monitor", "list_containers", "homelab_changes"}
 	systemTools = []string{"get_machine", "machine_packages", "get_job", "job_logs"}
+	// What the watchdog and the house review look into a machine with.
+	investigateTools = []string{"diagnose", "get_incident", "get_monitor", "container_logs", "unit_logs", "get_machine", "machine_metrics",
+		"list_containers", "homelab_changes", "get_homelab_node", "list_pilot_actions", "get_job", "job_logs", "search_knowledge", "read_knowledge",
+		"inspect_container", "search_container_logs", "list_app_files", "read_app_file", "search_machine_logs", "machine_processes",
+		"machine_storage", "folder_sizes", "listening_ports", "search_units", "get_unit"}
 )
 
 // Get finds a profile by id.

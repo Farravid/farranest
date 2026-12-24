@@ -41,6 +41,7 @@ var noTool = map[string][]string{
 	"feeds the web with what a tool already gives": {"events", "containerLogStream", "containersGet", "monitorsHeartbeatsAll", "widgetDevices", "widgetMachines", "widgetUpdates",
 		"mapGet", "mapSummary", "mcpTools", "skillsList"},
 	"a drawing for people: the facts are in get_homelab_map": {"mapRegenerate"},
+	"what a person already knows is theirs to say":           {"houseReviewKnow", "houseReviewUnknow"},
 	"the weather": {"widgetWeather"},
 	"deletes the history of a device; mark_device_known is what puts one right": {"devicesDelete"},
 	"forgets a backup repository": {"reposDelete"},

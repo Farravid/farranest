@@ -277,6 +277,10 @@ func (s *Server) agentSchedule(ctx context.Context, p perfiles.Profile) agentSch
 		if s.Map != nil {
 			v.Next = s.Map.NextPass(ctx)
 		}
+	case "review":
+		if s.HouseReview != nil {
+			v.Next = s.HouseReview.Next(ctx)
+		}
 	case "inventory":
 		if d, ok := s.Pilot.(interface {
 			NextAI(context.Context) *time.Time
