@@ -187,3 +187,30 @@ func TestSameCallForEver(t *testing.T) {
 		}
 	}
 }
+
+// A call is noticed even if its tool can only be told by its name being there.
+func TestCallOfNamedTool(t *testing.T) {
+	for _, text := range []string{
+		`<|tool_call>call:restart{target:<|"|>a<|"|>}<tool_call|>`,
+		"<tool_call>\n{\"tool\":\"restart\",\"arguments\":{\"target\":\"a\"}}\n</tool_call>",
+		"<function name=\"restart\">\n<parameter name=\"target\">a</parameter>\n</function>",
+	} {
+		if _, out, err := run(t, Loop{Acts: func(n string) bool { return n != "look" }}, says(text), says("Done: a has been restarted.")); !errors.Is(err, ErrNotRun) {
+			t.Errorf("%s: %q %v", text, out, err)
+		}
+	}
+}
+
+// As mcp gives them, with their keys in order.
+func TestUnderWay(t *testing.T) {
+	for text, want := range map[string]bool{
+		`{"id":3,"operation":{"by":"sam","id":"k","started":"2026-12-24T10:00:00Z","state":"running"}}`: true,
+		`{"id":3,"operation":{"by":"sam","id":"k","started":"2026-12-24T10:00:00Z","state":"done"}}`:    false,
+		`{"runs":[{"id":"k","result":"running","start":1766570000000}]}`:                                true,
+		`[{"id":"1:app","startedAt":1766570000000,"state":"running"}]`:                                  false,
+	} {
+		if underWay(llm.Wrap("look", text)) != want {
+			t.Errorf("%s", text)
+		}
+	}
+}

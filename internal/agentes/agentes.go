@@ -359,6 +359,9 @@ func schema(in map[string]any) map[string]any {
 	return out
 }
 
+// SentBack changes nothing: the pilot decides on every action.
+func (l *loop) SentBack() {}
+
 func (l *loop) Begin(context.Context) (func(string), error) { return nil, nil }
 
 func (l *loop) End(_ context.Context, m llm.Msg, _ error) {

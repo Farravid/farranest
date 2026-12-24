@@ -49,6 +49,9 @@ type Host interface {
 	// returns what the model reads of each, in order. wait: a person has to
 	// decide before the model goes on.
 	Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg, wait bool)
+	// SentBack: the model is told to make the calls it meant to, so from here on
+	// one may be of something it only showed.
+	SentBack()
 }
 
 // Loop is one turn of a model.
@@ -77,7 +80,7 @@ type Loop struct {
 // ErrNotRun: the model wrote a call as the text of its answer, which nobody
 // runs, and did not make it when told. The answer that comes with it is valid
 // for Loop.Valid.
-var ErrNotRun = errors.New("That was not done: the AI only wrote the call in its answer")
+var ErrNotRun = errors.New("What the AI wrote as a call in its answer was not run: only what is shown as done was done")
 
 // Failures of the AI itself (Failure.Why).
 const (
@@ -163,6 +166,9 @@ func (l *Loop) Run(ctx context.Context, req llm.Request) (answer string, waits b
 			if wait {
 				return out.Text, true, nil
 			}
+			if note != "" {
+				l.Host.SentBack()
+			}
 			c.step(out, results)
 			p.step(out.Calls, results)
 			if refused = 0; closed {
@@ -173,6 +179,7 @@ func (l *Loop) Run(ctx context.Context, req llm.Request) (answer string, waits b
 
 		// It is a final answer.
 		again := func(text string) {
+			l.Host.SentBack()
 			if said := strings.TrimSpace(out.Text); said != "" {
 				c.msgs = append(c.msgs, llm.Msg{Role: "assistant", Text: said}, llm.Msg{Role: "user", Text: text})
 			} else {
@@ -228,16 +235,19 @@ func (l *Loop) judge(out llm.Msg, tools []llm.ToolDef) (wrong error, wrote []str
 	said := strings.TrimSpace(out.Text) != ""
 	wrote, raw := written(out.Text, tools)
 	if l.Valid != nil {
-		// A valid answer may quote a call, and one that is not may write it in any way.
+		// A valid answer may quote a call, but not beside its JSON; one that is not
+		// valid may write it in any way.
 		wrote, raw, wrong = nil, false, empty
 		if said {
 			wrong = l.Valid(out.Text)
 		}
-		for _, t := range tools {
-			if wrong != nil && strings.Contains(out.Text, t.Name) {
-				wrote = append(wrote, t.Name)
-			}
+		if i, j := strings.Index(out.Text, "{"), strings.LastIndex(out.Text, "}"); wrong == nil && i >= 0 && j > i {
+			wrote, _ = written(out.Text[:i]+"\n"+out.Text[j+1:], tools)
+		} else if wrong != nil && strings.ContainsAny(out.Text, "{<[") {
+			wrote = named(out.Text, tools)
 		}
+	} else if raw && len(wrote) == 0 {
+		wrote = named(out.Text, tools)
 	}
 	wrote = append(wrote, names(out.Calls)...)
 	switch {
@@ -251,6 +261,7 @@ func (l *Loop) judge(out llm.Msg, tools []llm.ToolDef) (wrong error, wrote []str
 }
 
 var (
+	fenced   = regexp.MustCompile("(?s)```.*?(?:```|\\z)")
 	quoted   = regexp.MustCompile("`[^`\n]*`")
 	callName = regexp.MustCompile(`(?:"name"\s*:\s*"|<function=|<invoke name="|functions\.|<tool_call>\s*|\[TOOL_CALLS\]\s*)([\w.-]+)`)
 	callOnly = regexp.MustCompile(`^\s*(?:</think>\s*)?(?:<tool_call>|<function|\[TOOL_CALLS\]|<\|)|(?:</tool_call>|</function>|</function_calls>)\s*$`)
@@ -258,9 +269,12 @@ var (
 
 // written are the tools of the calls a model wrote as text, as some do when their
 // server does not read them. raw: the text is a call, whether or not its tool
-// can be told. One that is quoted inside a line is not a call, and
-// neither is a JSON with the name of anything else.
+// can be told. One that is quoted inside a line, or in a block with text around it,
+// is not a call, and neither is a JSON with the name of anything else.
 func written(text string, tools []llm.ToolDef) (names []string, raw bool) {
+	if around := fenced.ReplaceAllString(text, ""); strings.TrimSpace(around) != "" {
+		text = around
+	}
 	text = quoted.ReplaceAllString(text, "")
 	for _, m := range callName.FindAllStringSubmatch(text, -1) {
 		if slices.ContainsFunc(tools, func(t llm.ToolDef) bool { return t.Name == m[1] }) {
@@ -268,6 +282,16 @@ func written(text string, tools []llm.ToolDef) (names []string, raw bool) {
 		}
 	}
 	return names, len(names) > 0 || callOnly.MatchString(text)
+}
+
+// named are the tools a text names, for when it is a call in some other way.
+func named(text string, tools []llm.ToolDef) (names []string) {
+	for _, t := range tools {
+		if strings.Contains(text, t.Name) {
+			names = append(names, t.Name)
+		}
+	}
+	return names
 }
 
 func correction(out llm.Msg, wrong error, tools bool) string {
@@ -409,7 +433,7 @@ func (p *progress) step(calls []llm.ToolCall, results []llm.Msg) {
 
 // operation is a check or a restore of a backup, or the last run of a job, that
 // goes on. A container that is running says neither.
-var operation = regexp.MustCompile(`"state"\s*:\s*"running"\s*,\s*"started"\s*:|"result"\s*:\s*"running"`)
+var operation = regexp.MustCompile(`"started"\s*:\s*"[^"]*"\s*,\s*"state"\s*:\s*"running"|"result"\s*:\s*"running"`)
 
 // underWay: what was asked about has not ended, so asking again is waiting.
 func underWay(text string) bool {

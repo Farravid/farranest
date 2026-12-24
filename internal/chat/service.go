@@ -70,10 +70,15 @@ type Service struct {
 	// (nil: the original, nothing kept). Provider is the asistente's model.
 	Agents *perfiles.Store
 
-	mu   sync.Mutex
-	busy map[int64]bool
-	// spent is what the answer to a message had used when a card stopped it.
-	spent map[int64]int
+	mu    sync.Mutex
+	busy  map[int64]bool
+	turns map[int64]turnSoFar // by conversation, while a message is answered
+}
+
+// turnSoFar is what is kept of a turn that a card stops.
+type turnSoFar struct {
+	tokens   int
+	sentBack bool // an answer went back to the model: no change goes without a card
 }
 
 func (s *Service) now() time.Time {
@@ -375,7 +380,7 @@ func (s *Service) hold(conv int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.busy == nil {
-		s.busy, s.spent = map[int64]bool{}, map[int64]int{}
+		s.busy, s.turns = map[int64]bool{}, map[int64]turnSoFar{}
 	}
 	if s.busy[conv] {
 		return false
@@ -430,7 +435,7 @@ func (t *Turn) Send(ctx context.Context, text, page string, emit Emit) {
 	s.expire(ctx, t.conv)
 	s.rejectPending(ctx, t.conv, emit)
 	s.mu.Lock()
-	delete(s.spent, t.conv)
+	s.turns[t.conv] = turnSoFar{}
 	s.mu.Unlock()
 	var title string
 	s.DB.QueryRowContext(ctx, `SELECT title FROM chat_conversations WHERE id=?`, t.conv).Scan(&title)
@@ -570,9 +575,11 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 	}()
 	byName, tools := t.defs()
 	s.mu.Lock()
-	h := &host{t: t, emit: emit, byName: byName, tokens: s.spent[t.conv]}
-	delete(s.spent, t.conv)
+	so, known := s.turns[t.conv]
 	s.mu.Unlock()
+	// Farranest has restarted with the card open: it cannot tell, so it asks.
+	so.sentBack = so.sentBack || !known
+	h := &host{t: t, emit: emit, byName: byName, turnSoFar: so}
 	l := agentloop.Loop{Provider: t.prov, Host: h, Acts: func(tool string) bool {
 		return byName[tool].Effect
 	}}
@@ -583,12 +590,14 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 	defer cancel()
 	_, waits, err := l.Run(tctx, llm.Request{System: s.Agents.System("assistant", "chat"), Messages: s.history(ctx, t.conv), Tools: tools,
 		MaxTokens: perfiles.MaxTokens("assistant", "chat"), Reasoning: s.Agents.Reasoning("assistant", "chat")})
+	s.mu.Lock()
+	if s.turns[t.conv] = h.turnSoFar; !waits {
+		delete(s.turns, t.conv)
+	}
+	s.mu.Unlock()
 	switch {
 	case waits:
 		act.Verdict = "Proposes an action"
-		s.mu.Lock()
-		s.spent[t.conv] = h.tokens
-		s.mu.Unlock()
 	case h.acted:
 		act.Verdict = "Did an action"
 	}
@@ -619,9 +628,11 @@ type host struct {
 	msgID    int64 // the answer under way
 	streamed strings.Builder
 	empty    bool // the last answer said nothing, or is asked for again
-	tokens   int
 	acted    bool
+	turnSoFar
 }
+
+func (h *host) SentBack() { h.sentBack = true }
 
 func (h *host) Begin(ctx context.Context) (func(string), error) {
 	s := h.t.s
@@ -665,7 +676,7 @@ func (h *host) End(ctx context.Context, m llm.Msg, err error) {
 }
 
 func (h *host) Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg, wait bool) {
-	results, wait, acted := h.t.runCalls(ctx, h.msgID, calls, h.byName, h.emit)
+	results, wait, acted := h.t.runCalls(ctx, h.msgID, calls, h.byName, h.sentBack, h.emit)
 	h.acted = h.acted || acted
 	return results, wait
 }
@@ -674,7 +685,7 @@ func (h *host) Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg,
 // asking, and turns the other changes into cards. It returns what the model reads
 // of the calls that ran, whether a card waits for the person and whether something
 // was done.
-func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, byName map[string]mcp.Def, emit Emit) (results []llm.Msg, pending, acted bool) {
+func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, byName map[string]mcp.Def, sentBack bool, emit Emit) (results []llm.Msg, pending, acted bool) {
 	s := t.s
 	rs := s.rows(ctx, t.conv)
 	tainted, about := t.outside || readOutside(rs), theCase(rs, msgID)
@@ -736,9 +747,9 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 				v.Targets = []string{"tool:" + c.Name}
 			}
 			// One change per answer goes alone, and only so many per message; after
-			// reading outside text, only on what the case is about; and never twice on
-			// the same thing in a turn.
-			if judged.Class == mcp.Reversible && changes == 1 && unasked < maxUnasked && (!tainted || judged.InCase) && !repeats(rs, v.Targets) &&
+			// reading outside text, only on what the case is about; never twice on the
+			// same thing in a turn; and never after it was told to make its calls.
+			if !sentBack && judged.Class == mcp.Reversible && changes == 1 && unasked < maxUnasked && (!tainted || judged.InCase) && !repeats(rs, v.Targets) &&
 				ctx.Err() == nil {
 				if did, ok := t.act(ctx, msgID, list, v, args, emit); ok {
 					acted = true

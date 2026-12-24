@@ -555,6 +555,13 @@ func TestChangeWrittenAsText(t *testing.T) {
 		conv := e.conv(t, sam)
 		e.prov.steps = []func(llm.Request) llm.Msg{written, c.then}
 		rec := e.send(t, sam, conv, "restart jellyfin")
+		if c.done {
+			// It may have been only an example: the person decides.
+			if len(e.doer.changes()) != 0 {
+				t.Errorf("%s: done without a card", name)
+			}
+			e.decide(t, sam, actionID(t, rec), true)
+		}
 		_, ms, _ := e.svc.Get(context.Background(), sam.UserID, conv)
 		end := ms[len(ms)-1]
 		if done := len(e.doer.changes()) == 1; done != c.done || (end.Error == nil) != c.done {
@@ -572,6 +579,48 @@ func TestChangeWrittenAsText(t *testing.T) {
 		if last := sent[len(sent)-2]; last.Role != "assistant" || strings.Contains(last.Text, agentloop.ErrNotRun.Error()) == c.done {
 			t.Errorf("%s: the model reads %+v", name, last)
 		}
+	}
+}
+
+// An answer sent back never leads to a change without a card in that message: not
+// after reading something else, nor after another card, nor if Farranest restarts
+// with a card open.
+func TestNoChangeWithoutACardOnceSentBack(t *testing.T) {
+	look := calls(tc("l", "get_incident", `{"incidentId":7}`))
+	stop := calls(tc("s", "stop_container", `{"container":"1:sonarr"}`))
+	empty := func(llm.Request) llm.Msg { return llm.Msg{Role: "assistant"} }
+	for name, steps := range map[string][]func(llm.Request) llm.Msg{
+		"after reading": {empty, look, calls(restart)},
+		"after a card":  {empty, stop, calls(restart)},
+		"restarted":     {stop, calls(restart)},
+	} {
+		e := newEnv(t)
+		conv := e.conv(t, sam)
+		e.prov.steps = steps
+		rec := e.send(t, sam, conv, "restart jellyfin")
+		want := 0
+		if name != "after reading" {
+			if name == "restarted" {
+				e.svc.turns = map[int64]turnSoFar{}
+			}
+			rec, want = e.decide(t, sam, actionID(t, rec), true), 1
+		}
+		if got := e.doer.changes(); len(got) != want || len(rec.find("confirm")) != 1 {
+			t.Errorf("%s: changes %v, %d cards", name, got, len(rec.find("confirm")))
+		}
+	}
+}
+
+// Showing a call in a block, as an example or from a log, is an answer.
+func TestCallShownInABlock(t *testing.T) {
+	e := newEnv(t)
+	conv := e.conv(t, sam)
+	const example = "Send this to /mcp:\n```json\n{\"method\":\"tools/call\",\"params\":{\"name\":\"restart_container\",\"arguments\":{\"container\":\"1:jellyfin\"}}}\n```"
+	e.prov.steps = []func(llm.Request) llm.Msg{func(llm.Request) llm.Msg { return llm.Msg{Role: "assistant", Text: example} }, calls(restart)}
+	rec := e.send(t, sam, conv, "what do I send to your MCP server to restart jellyfin?")
+	_, ms, _ := e.svc.Get(context.Background(), sam.UserID, conv)
+	if len(e.prov.reqs) != 1 || len(rec.find("error")) != 0 || ms[len(ms)-1].Text != example {
+		t.Errorf("%d requests, %+v", len(e.prov.reqs), ms[len(ms)-1])
 	}
 }
 

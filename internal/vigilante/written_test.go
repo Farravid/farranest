@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,6 +61,7 @@ func TestRestartWrittenAsText(t *testing.T) {
 		"prose, same line":  `gluetun is down, I restart it. <tool_call>{"name":"run_runbook","arguments":` + args + `}</tool_call>`,
 		"GLM":               "<tool_call>run_runbook\n<arg_key>runbookId</arg_key>\n<arg_value>restart</arg_value>\n<arg_key>target</arg_key>\n<arg_value>1:gluetun</arg_value>\n</tool_call>",
 	}
+	const qwen = "<tool_call>\n<function=run_runbook>\n<parameter=runbookId>\nrestart\n</parameter>\n<parameter=target>\n1:gluetun\n</parameter>\n</function>\n</tool_call>"
 	written := formats["hermes"]
 	const diagnosis = `{"summary":"gluetun gives no network","cause":"gluetun","confidence":"high","evidence":["a"],"recommendation":"restart gluetun"}`
 	call := llm.Msg{Role: "assistant", Calls: []llm.ToolCall{{ID: "c", Name: "run_runbook", Args: json.RawMessage(args)}}}
@@ -71,8 +72,13 @@ func TestRestartWrittenAsText(t *testing.T) {
 		want    string
 	}
 	stories := map[string]story{
-		"forgotten":     {[]llm.Msg{say(written), say(diagnosis)}, "done", "1:sonarr"},
+		"forgotten": {[]llm.Msg{say(written), say(diagnosis)}, "done", "1:sonarr"},
+		// Naming it to say no is not asking for it: the rule stays held back.
+		"declined":      {[]llm.Msg{say("The disk is full: I do not ask for run_runbook."), say(diagnosis)}, "done", ""},
 		"written again": {[]llm.Msg{say(written)}, "failed", "1:sonarr"},
+	}
+	for name, text := range map[string]string{"before": qwen + "\n" + diagnosis, "after": diagnosis + "\n" + qwen} {
+		stories["beside a valid diagnosis, "+name] = story{[]llm.Msg{say(text), call, say(diagnosis)}, "done", "1:gluetun"}
 	}
 	for name, text := range formats {
 		stories[name] = story{[]llm.Msg{say(text), call, say(diagnosis)}, "done", "1:gluetun"}
@@ -108,7 +114,7 @@ func TestRestartWrittenAsText(t *testing.T) {
 			if vs := For(ctx, v.DB, 1); len(vs) != 1 || vs[0].State != c.state {
 				t.Errorf("diagnosis: %+v", vs)
 			}
-			if !slices.Equal(h.restarted, []string{c.want}) {
+			if strings.Join(h.restarted, " ") != c.want {
 				t.Errorf("restarted %v, want %s", h.restarted, c.want)
 			}
 		})

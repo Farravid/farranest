@@ -1812,8 +1812,11 @@ the autopilot (`Do`). What may run without asking is decided there, never in the
   goes at the end of what it last read, after the data markers, when there is no answer in
   between: many templates refuse two messages of a person in a row.
 - **A call written as text is not done.** An agent's answer that is not valid and names one
-  of its tools counts as such a call, however it is written; in the chat, where any text is an
-  answer, only the ways models write calls do. If it would have changed something and the
+  of its tools beside some markup counts as such a call, however it is written, and so does one
+  beside a valid answer; in the chat, where any text is an answer, only the ways models write
+  calls do, and one in a code block with text around it is an example. Once an answer has gone
+  back (`Host.SentBack`), every change of that message of the chat needs a card: the model was
+  told to call what it wrote, which may have been a quote. If it would have changed something and the
   model answers without making it, the answer comes with `ErrNotRun`. The chat keeps the answer
   and says that it was not done, also to the model in the next message, and never shows the
   call itself. A valid diagnosis is kept and shown, but the autopilot's own rule decides about

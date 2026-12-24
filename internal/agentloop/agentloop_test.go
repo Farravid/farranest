@@ -48,6 +48,7 @@ type memory struct {
 }
 
 func (m *memory) Begin(context.Context) (func(string), error) { m.begun++; return nil, nil }
+func (m *memory) SentBack()                                   {}
 func (m *memory) End(context.Context, llm.Msg, error)         { m.ended++ }
 func (m *memory) Do(_ context.Context, cs []llm.ToolCall) (out []llm.Msg, wait bool) {
 	for _, c := range cs {
@@ -309,6 +310,7 @@ func TestCallWithNoToolsLeft(t *testing.T) {
 func TestAnswerAboutACall(t *testing.T) {
 	for _, text := range []string{
 		"Your llama.cpp log prints <tool_call> because the server runs without --jinja. Add it.",
+		"Send this to /mcp:\n```json\n{\"method\":\"tools/call\",\"params\":{\"name\":\"restart\",\"arguments\":{}}}\n```\nIt needs a token.",
 		"The template writes this:\n```\n<tool_call>\n{\"name\":\"get_weather\"}\n</tool_call>\n```\nso it needs --jinja.",
 	} {
 		if s, out, err := run(t, Loop{Acts: func(string) bool { return true }}, says(text)); err != nil || out != text || len(s.reqs) != 1 {
