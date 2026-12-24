@@ -1566,7 +1566,9 @@ else decides it (`internal/mcp/class.go`):
   which inherits the marks. When it can't tell, it asks: a deleted monitor no longer says
   whose it was, so any later deletion counts.
 - `scan_network` asks because it sends traffic to every address of the network and has no undo;
-  `skip_update`, `discard_update_fix` and `undo_pilot_action` because the audit log cannot undo them;
+  `undo_pilot_action` because the audit log cannot undo it; `skip_update` and `discard_update_fix`
+  because they turn down a version or a proposal, which the person decides (the audit log undoes
+  both, and `undo_change` of either asks too);
   `restore_task_version` because the script runs on a machine; `restore_agent_version` because it
   applies at once.
 - `mark_device_known` asks because the device chooses its own name. `check_repo` asks because it locks the repository, and `propose_agent_change` because

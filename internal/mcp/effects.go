@@ -123,7 +123,7 @@ var effectTools = []tool{
 			return call{Method: "POST", Path: "/api/v1/updates/" + url.PathEscape(a.str("container")) + "/skip", Body: map[string]any{"tag": a.str("tag")}}
 		}},
 	{Name: "discard_update_fix", Title: "Discard a proposed fix", Scopes: update, Class: Ask,
-		Description: "Discards a fix proposal (from propose_update_fix) that no one is going to open. It cannot be brought back, only proposed again.",
+		Description: "Discards a fix proposal (from propose_update_fix) that no one is going to open. A person can bring it back from the audit log while the update has no newer proposal.",
 		Params:      []param{{Name: "fixId", Type: "integer", Desc: "Proposal id.", Required: true, Min: 1}},
 		Untrusted:   []string{"$.files[*].diff[*].text", "$.error"},
 		Build: func(a args) call {

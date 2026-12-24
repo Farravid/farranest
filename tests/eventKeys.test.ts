@@ -13,3 +13,8 @@ test('a decision in Review refreshes all of REVIEW_KEYS', () => {
   const page = readFileSync(new URL('../src/pages/OverviewSections.tsx', import.meta.url), 'utf8')
   assert.match(page, /api\.post\(`\/review\/\$\{r\.id\}\/\$\{verb\}`\)\s+REVIEW_KEYS\.forEach\(\(k\) => invalidate\(k\)\)/)
 })
+
+// Removing a threshold on the machine's page adds it to the ignored list.
+test('saving a machine refreshes what is ignored', () => {
+  assert.ok(EVENT_KEYS.machine.includes('/ignored'))
+})

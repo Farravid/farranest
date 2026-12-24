@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/gitops"
 	"github.com/farravid/farranest/internal/notify"
@@ -49,7 +50,7 @@ type Manager struct {
 	MonitorStatus func(id int64) (string, bool)
 	Notify        func(n notify.Notification)
 	Publish       func(event string, data any)
-	Audit         func(ctx context.Context, actor, action, target, summary string)
+	Audit         func(ctx context.Context, actor, action, target, summary string, undo *audit.Undo)
 	Review        *review.Store
 	Log           *slog.Logger
 	PublicURL     func() string
@@ -141,8 +142,12 @@ func (m *Manager) publish(ev string, data any) {
 }
 
 func (m *Manager) audit(ctx context.Context, actor, action, target, summary string) {
+	m.auditUndo(ctx, actor, action, target, summary, nil)
+}
+
+func (m *Manager) auditUndo(ctx context.Context, actor, action, target, summary string, undo *audit.Undo) {
 	if m.Audit != nil {
-		m.Audit(ctx, actor, action, target, summary)
+		m.Audit(ctx, actor, action, target, summary, undo)
 	}
 }
 
@@ -1065,12 +1070,15 @@ func (m *Manager) Skip(ctx context.Context, id, tag, actor string) (Item, error)
 	if it == nil {
 		return Item{}, ErrNotFound
 	}
-	m.DB.ExecContext(ctx, `INSERT INTO update_policies(container_id,skip_tag) VALUES(?,?) ON CONFLICT(container_id) DO UPDATE SET skip_tag=excluded.skip_tag`, id, tag)
+	was := skipUndo{id, m.policy(ctx, id).SkipTag}
+	if err := m.saveSkip(ctx, id, tag); err != nil {
+		return Item{}, err
+	}
 	what := fmt.Sprintf("Skips version %s of “%s”", tag, it.Name)
 	if tag == "" {
 		what = fmt.Sprintf("Offers the skipped version of “%s” again", it.Name)
 	}
-	m.audit(ctx, actor, "update.skip", "container:"+id, what)
+	m.auditUndo(ctx, actor, "update.skip", "container:"+id, what, audit.NewUndo("update.skip", was))
 	m.recheck(ctx, id)
 	out, _, err := m.Item(ctx, id)
 	return out, err

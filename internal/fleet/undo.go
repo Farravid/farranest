@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/farravid/farranest/internal/audit"
@@ -79,6 +80,7 @@ func (f *Fleet) restoreMachine(ctx context.Context, data json.RawMessage) error 
 		f.mu.Unlock()
 		return err
 	}
+	f.switchedOffLocked(m)
 	name := m.name
 	f.mu.Unlock()
 	f.renameMonitors(ctx, d.ID, before.name, name)
@@ -121,10 +123,30 @@ func changed(a, b uptime.Config) (out []string) {
 	return out
 }
 
-// follow is the threshold to with the name its limit gives it, if from had one like that.
+// follow is the threshold to with the name its limit gives it, if from had one
+// like that: whatever machine and number it says, since a rename or an edit of
+// the monitor can have left either behind.
 func follow(machine string, from, to uptime.Config) uptime.Config {
-	if from.Name == thresholdName(machine, from) {
+	mark := " · " + label(from.Metric, thresholdTarget(from)) + " > "
+	i := strings.LastIndex(from.Name, mark)
+	if i < 0 {
+		return to
+	}
+	limit, ok := strings.CutSuffix(from.Name[i+len(mark):], unit(from.Metric))
+	if _, err := strconv.ParseFloat(limit, 64); ok && err == nil {
 		to.Name = thresholdName(machine, to)
+	}
+	return to
+}
+
+// FollowName is follow for an edit of the monitor itself.
+func (f *Fleet) FollowName(from, to uptime.Config) uptime.Config {
+	id := to.MachineID
+	if id == 0 {
+		id = f.LocalID()
+	}
+	if m, ok := f.Machine(id); ok {
+		return follow(m.Name, from, to)
 	}
 	return to
 }
@@ -191,6 +213,14 @@ func (f *Fleet) restoreThresholds(ctx context.Context, data json.RawMessage) err
 			return err
 		}
 	}
+	for _, ref := range d.Unignore {
+		if _, err := f.DB.ExecContext(ctx, `DELETE FROM ignored WHERE resource='threshold' AND ref=?`, ref); err != nil {
+			return err
+		}
+		// Were it no longer ignored since, Farranest would have made one like it.
+		// It goes before the old one is back, or the two can't be told apart.
+		f.ForgetReturned(ctx, "threshold", ref, at)
+	}
 	for _, p := range d.Put {
 		was := p.Config
 		if rest, ok := strings.CutPrefix(was.Name, d.Name+" · "); ok {
@@ -232,13 +262,6 @@ func (f *Fleet) restoreThresholds(ctx context.Context, data json.RawMessage) err
 	}
 	for _, ref := range d.Ignore {
 		review.Ignore(ctx, f.DB, "threshold", ref)
-	}
-	for _, ref := range d.Unignore {
-		if _, err := f.DB.ExecContext(ctx, `DELETE FROM ignored WHERE resource='threshold' AND ref=?`, ref); err != nil {
-			return err
-		}
-		// Were it no longer ignored since, Farranest would have made one like it.
-		f.ForgetReturned(ctx, "threshold", ref, at)
 	}
 	for _, id := range d.Drop {
 		if _, ok := f.thresholdNow(id, d.Machine); !ok || f.Engine.NewerThan(ctx, id, at) != nil {
