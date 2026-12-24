@@ -159,6 +159,25 @@ if [ "$(printf "%s\n" "$hb" | jq -r .status)" != up ]; then
 fi
 echo "prune proxy prunes and refuses the rest"
 
+# What the agent does as root under systemd, one script each. Once is enough:
+# the proxy does not change any of it.
+if [ "$PROXY" = none ]; then
+  export API CSRF="$csrf" PINS="$pins"
+  # Every step runs even if another fails: one run then shows all of it.
+  failed=
+  # shellcheck disable=SC2043 # one step for now
+  for step in backups; do
+    echo "== agent: $step"
+    ".github/e2e/$step.sh" || failed="$failed $step"
+  done
+  if [ -n "$failed" ]; then
+    compose logs farranest | tail -50 >&2
+    sudo journalctl -u farranest-agent -u 'farranest-task-*' --no-pager | tail -100 >&2
+    echo "failed:$failed" >&2
+    exit 1
+  fi
+fi
+
 if [ "$PROXY" != none ]; then
   export API CSRF="$csrf"
   .github/e2e/https.sh "$mon"

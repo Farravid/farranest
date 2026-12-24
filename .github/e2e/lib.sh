@@ -84,20 +84,35 @@ CADDY
     caddy:2.11.4-alpine >/dev/null
 }
 
-# wait_agent: restarts the agent and waits until it is connected again.
-wait_agent() {
-  since=$(date +%s)
-  sudo systemctl restart farranest-agent
+# connected_since <epoch s> <msg>: the agent's journal says it connected.
+connected_since() {
   for _ in $(seq 45); do
-    if sudo journalctl -u farranest-agent --since "@$since" --no-pager | grep -q "connected to the hub"; then
-      echo "ok: the agent connects $1"
+    if sudo journalctl -u farranest-agent --since "@$1" --no-pager | grep -q "connected to the hub"; then
+      echo "ok: the agent connects $2"
       return 0
     fi
     sleep 2
   done
-  echo "FAILED: the agent does not connect $1" >&2
-  sudo journalctl -u farranest-agent --since "@$since" --no-pager | tail -20 >&2
+  echo "FAILED: the agent does not connect $2" >&2
+  sudo journalctl -u farranest-agent --since "@$1" --no-pager | tail -20 >&2
   return 1
+}
+
+# wait_agent: restarts the agent and waits until it is connected again.
+wait_agent() {
+  since=$(date +%s)
+  sudo systemctl restart farranest-agent
+  connected_since "$since" "$1"
+}
+
+# reinstall_agent <options>: install.sh again, to add what an option allows.
+# The agent keeps its agent.yml and identity, so no hub address is needed.
+# Env from install.sh: HUB, API, PINS.
+reinstall_agent() {
+  since=$(date +%s)
+  # shellcheck disable=SC2086 # two options in one variable
+  curl -fsS "$API/agent/install.sh" | sudo sh -s -- $PINS --hub "$HUB" "$@"
+  connected_since "$since" "after install.sh $*"
 }
 
 # sign_in_as_alice: the admin's browser also passes the sign-in service. The
