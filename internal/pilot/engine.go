@@ -434,10 +434,17 @@ func (p *Pilot) askNotify(ctx context.Context, id int64, r pilotgate.Request, su
 	if summary != "" {
 		msg = fmt.Sprintf("Action: %s. According to the AI, check it before approving: %s", r.Title, summary)
 	}
+	whole := len(r.Detail) <= maxNotice
+	if !whole {
+		msg = fmt.Sprintf("Action: %s. What it changes does not fit in a notice: read all of it in Farranest before you decide.", r.Title)
+	}
 	n := notify.Notification{Kind: "pilot.ask", Title: fmt.Sprintf("Agent '%s' proposes: %s", agent, r.Title), Message: msg,
 		Severity: notify.SeverityWarning, Tags: []string{"raised_hand"}}
 	if p.PublicURL != nil {
-		if base := strings.TrimRight(p.PublicURL(), "/"); base != "" {
+		if base := strings.TrimRight(p.PublicURL(), "/"); base != "" && !whole {
+			n.Click = base + "/#/"
+			n.Actions = []notify.Action{{Action: "view", Label: "Open Farranest", URL: n.Click}}
+		} else if base != "" {
 			okTok, okHash := token()
 			noTok, noHash := token()
 			p.DB.ExecContext(ctx, `UPDATE pilot_actions SET approve_token=?, reject_token=? WHERE id=?`, okHash, noHash, id)
@@ -450,6 +457,10 @@ func (p *Pilot) askNotify(ctx context.Context, id int64, r pilotgate.Request, su
 	}
 	p.notify(n)
 }
+
+// maxNotice is what of an action's detail fits in a notice on a phone. Nobody
+// approves from one that does not show it all.
+const maxNotice = 1200
 
 // ApprovalTTL is how long the buttons of askNotify work.
 const ApprovalTTL = 24 * time.Hour

@@ -25,6 +25,8 @@ type param struct {
 	Min, Max int // integers (and array length for integer[]); 0 = unbounded
 	// MaxLen: longest string (0 = 512); scripts and plans are longer.
 	MaxLen int
+	// Internal: Farranest fills it in (Verdict.Pins); not in the schema.
+	Internal bool
 }
 
 // call is the API request a tool makes through caller.Doer.
@@ -53,7 +55,9 @@ type tool struct {
 	// when it can be.
 	Refuses func(w *world, a args) string
 	// Says is what the card adds to the arguments (Verdict.Says).
-	Says        func(w *world, a args) string
+	Says func(w *world, a args) string
+	// Pins is Verdict.Pins.
+	Pins        func(w *world, a args) map[string]any
 	Destructive bool
 	Idempotent  bool
 	Params      []param
@@ -850,6 +854,9 @@ func (t *tool) schema() map[string]any {
 	props := map[string]any{}
 	req := []string{}
 	for _, p := range t.Params {
+		if p.Internal {
+			continue
+		}
 		var s map[string]any
 		switch p.Type {
 		case "integer[]":

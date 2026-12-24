@@ -3,6 +3,7 @@ package vigilante
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,13 +17,16 @@ type previewer struct {
 	body   string
 }
 
-func (p *previewer) Do(_ context.Context, _ caller.Caller, method, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
+func (p *previewer) Do(_ context.Context, c caller.Caller, method, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
+	if !slices.Contains(c.Scopes, "admin") {
+		return 403, json.RawMessage(`{"message":"the route asks for admin"}`), nil
+	}
 	p.path = method + " " + path
 	return p.status, json.RawMessage(p.body), nil
 }
 
 func TestBindEdit(t *testing.T) {
-	d := &previewer{status: 200, body: `{"free":true,"diff":[{"op":"-","text":"mem_limit: 24m"},{"op":"+","text":"mem_limit: 96m"}]}`}
+	d := &previewer{status: 200, body: `{"free":true,"state":"s1","keys":["services.search.mem_limit"],"why":["bringing the app up also updates it"],"diff":[{"op":"-","text":"mem_limit: 24m"},{"op":"+","text":"mem_limit: 96m"}]}`}
 	v := &Vigilante{Doer: d}
 	inc := &incident{ID: 4, MonitorID: 20, MonitorName: "search"}
 	ts := []target{{container: "2:search", name: "search", machineID: 2, incident: inc}, {unit: "a.service", machineID: 2, incident: inc}}
@@ -31,8 +35,14 @@ func TestBindEdit(t *testing.T) {
 	if err != nil || r.Action != pilotgate.ConfigEdit || r.Target != "incident:4" || !strings.Contains(r.Detail, "+ mem_limit: 96m") || !strings.Contains(r.Title, "/srv/compose.yaml of search") {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if !strings.Contains(string(r.Params), `"containerId":"2:search"`) || !strings.Contains(string(r.Params), `"version":"v"`) || !strings.Contains(string(r.Params), `"incidentId":4`) {
+	if !strings.Contains(string(r.Params), `"containerId":"2:search"`) || !strings.Contains(string(r.Params), `"version":"v"`) || !strings.Contains(string(r.Params), `"incidentId":4`) || !strings.Contains(string(r.Params), `"state":"s1"`) {
 		t.Errorf("%s", r.Params)
+	}
+	// All of it, however long: the engine decides where it can be approved.
+	long := strings.Repeat(`{"op":"+","text":"# a line of explanation, nothing else"},`, 60)
+	d.body = strings.Replace(d.body, `"diff":[`, `"diff":[`+long, 1)
+	if r, err = v.bindEdit(context.Background(), args, ts, nil); err != nil || !strings.HasPrefix(r.Detail, "it changes services.search.mem_limit; bringing the app up also updates it\n") || !strings.Contains(r.Detail, "+ mem_limit: 96m") {
+		t.Errorf("%q %v", r.Detail, err)
 	}
 	d.status, d.body = 409, `{"message":"read it again"}`
 	if _, err := v.bindEdit(context.Background(), args, ts, nil); err == nil || !strings.Contains(err.Error(), "read it again") {

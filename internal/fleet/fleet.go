@@ -76,6 +76,8 @@ type Fleet struct {
 	ms  map[int64]*mstate
 	// restarts tracks crash loops of remote containers between snapshots.
 	restarts uptime.RestartTracker
+	// Restarts is the one of the Docker checks (uptime.Checker).
+	Restarts *uptime.RestartTracker
 	now      func() time.Time
 	// hostSearches counts the log searches running on the hub's own Docker.
 	hostSearches atomic.Int32

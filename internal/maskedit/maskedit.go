@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -72,6 +73,9 @@ func Apply(kind, path, raw, old, new string) (Edit, error) {
 	}
 	pos := strings.Index(before, old)
 	after := before[:pos] + new + before[pos+len(old):]
+	if rest := before[pos+len(old):]; unseen(new, rest) || strings.HasSuffix(before[:pos], "\r") && !strings.HasPrefix(new+rest, "\n") {
+		return none, errors.New("new has a character that is not seen as it is, or that some programs take for the end of a line: only spaces, tabs and normal line ends")
+	}
 	first := strings.Count(before[:pos], "\n")
 	last := first + strings.Count(old, "\n")
 	zone := strings.Split(after, "\n")
@@ -119,6 +123,20 @@ func Apply(kind, path, raw, old, new string) (Edit, error) {
 		}
 	}
 	return e, valid(path, raw, e.Raw)
+}
+
+// unseen: what a person reads in the diff has to be what the program that reads
+// the file will see. rest is what comes after s.
+func unseen(s, rest string) bool {
+	all := s + rest
+	for i, c := range s {
+		switch {
+		case c == '\n', c == '\t', c == '\r' && strings.HasPrefix(all[i+1:], "\n"):
+		case unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp):
+			return true
+		}
+	}
+	return false
 }
 
 // newVars: a second assignment of a name wins over the first, whose value is
@@ -321,30 +339,6 @@ func YAML(text string) ([]any, error) {
 		}
 		out = append(out, v)
 	}
-}
-
-// Hidden are the pieces of a file its masked text does not show, to take them
-// out of what another program says about it.
-func Hidden(kind, raw string) []string {
-	m, r := strings.Split(Mask(kind, raw), "\n"), strings.Split(raw, "\n")
-	if len(m) != len(r) {
-		return r
-	}
-	var out []string
-	for i := range r {
-		if m[i] == r[i] {
-			continue
-		}
-		head, _, _ := strings.Cut(m[i], redact.Masked)
-		tail := m[i][strings.LastIndex(m[i], redact.Masked)+len(redact.Masked):]
-		s := r[i]
-		if strings.HasPrefix(s, head) && strings.HasSuffix(s, tail) && len(s) >= len(head)+len(tail) {
-			s = s[len(head) : len(s)-len(tail)]
-		}
-		s = strings.TrimSpace(s)
-		out = append(out, s, strings.Trim(s, `"'`))
-	}
-	return out
 }
 
 const around = 3

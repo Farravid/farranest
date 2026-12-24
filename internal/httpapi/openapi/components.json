@@ -9538,6 +9538,10 @@
       "version": {
         "type": "string",
         "description": "LookFile.version: a file that has changed since is left alone"
+      },
+      "state": {
+        "type": "string",
+        "description": "state of the preview that was approved: if the change would do something else by now, it is not made. A change that is not free needs it"
       }
     },
     "required": [
@@ -9613,6 +9617,10 @@
       "repo": {
         "type": "string",
         "description": "the file is in this git repository: a pull request is opened"
+      },
+      "state": {
+        "type": "string",
+        "description": "sums up the change, what Compose makes of the project and the files it reads"
       }
     },
     "required": [
@@ -9623,7 +9631,8 @@
       "diff",
       "keys",
       "free",
-      "why"
+      "why",
+      "state"
     ]
   },
   "AppEdit": {

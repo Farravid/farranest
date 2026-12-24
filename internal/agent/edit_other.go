@@ -19,3 +19,5 @@ func writable(string) error { return errEditLinux }
 func dropTemp(string, string) {}
 
 func replaceFile(string, string, []byte, string) error { return errEditLinux }
+
+func (a *Agent) size() machineSize { return machineSize{} }

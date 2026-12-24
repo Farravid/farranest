@@ -64,3 +64,25 @@ func TestEditMayDelete(t *testing.T) {
 		t.Error("an empty old text was taken")
 	}
 }
+
+// The person's yes goes with the state of what they saw, whatever the model wrote.
+func TestEditTiedToWhatWasSeen(t *testing.T) {
+	admin := caller.Caller{Kind: "user", Name: "sam", Scopes: []string{"read", "logs", "admin"}}
+	d := &editDoer{labDoer: labDoer{t}, status: 200, preview: `{"free":false,"keys":["services.jellyfin.ports"],"why":["it changes more"],"state":"s1","diff":[]}`}
+	raw := map[string]any{"container": "1:jellyfin", "path": "/srv/compose.yaml", "old": "24m", "new": "96m", "version": "v", "state": "of the model"}
+	v := (&Server{Doer: d}).Judge(context.Background(), admin, "edit_app_config", raw, Case{})
+	if v.Pins["state"] != "s1" || !strings.Contains(v.Says, "it changes services.jellyfin.ports") {
+		t.Errorf("%+v", v)
+	}
+	raw["state"] = v.Pins["state"]
+	a, err := editTool.validate(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := editBody(a); b["state"] != "s1" {
+		t.Errorf("%v", b)
+	}
+	if props := editTool.schema()["properties"].(map[string]any); props["state"] != nil {
+		t.Error("the model is told about it")
+	}
+}

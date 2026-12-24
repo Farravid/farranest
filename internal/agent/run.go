@@ -82,7 +82,16 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	if a.Compose != nil {
 		a.Compose.Prune(time.Now())
-		a.pruneEdits(time.Now())
+		go func() {
+			for { // the copies have secrets
+				a.pruneEdits(time.Now())
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(24 * time.Hour):
+				}
+			}
+		}()
 		go a.Compose.PruneSnapshots(ctx, time.Now())
 	}
 	if a.Smart != nil {

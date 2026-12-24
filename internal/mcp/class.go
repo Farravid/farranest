@@ -70,6 +70,9 @@ type Verdict struct {
 	Refused string
 	// Says is what the arguments do not tell a person about it.
 	Says string
+	// Pins are arguments to add to the call when a person approves it, so that
+	// what is done is what they saw.
+	Pins map[string]any
 }
 
 // Judge classifies one call and checks its targets against the case with
@@ -96,6 +99,9 @@ func (s *Server) Judge(ctx context.Context, c caller.Caller, name string, raw ma
 	v.Targets = t.On(w, a)
 	if t.Says != nil {
 		v.Says = t.Says(w, a)
+	}
+	if t.Pins != nil {
+		v.Pins = t.Pins(w, a)
 	}
 	if v.Class == Reversible && (t.Asks != nil && t.Asks(w, a) || slices.ContainsFunc(v.Targets, w.mayStopFarranest)) {
 		v.Class = Ask

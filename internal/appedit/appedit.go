@@ -17,7 +17,6 @@ import (
 	"log/slog"
 	"path"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
@@ -63,7 +62,9 @@ type data struct {
 	Service string                `json:"service"`
 	Diff    []agentproto.DiffLine `json:"diff"`
 	// Worked: the app was running before the change.
-	Worked bool              `json:"worked"`
+	Worked bool `json:"worked"`
+	// Turn is what nothing else may change meanwhile (Turns).
+	Turn   string            `json:"turn"`
 	Change *upd.Change       `json:"change,omitempty"`
 	Expect map[string]string `json:"expect,omitempty"`
 }
@@ -74,6 +75,9 @@ type Input struct {
 	Old     string `json:"old"`
 	New     string `json:"new"`
 	Version string `json:"version"`
+	// State is that of the preview someone approved: if it is another one now,
+	// nothing is changed.
+	State string `json:"state,omitempty"`
 }
 
 // Preview is what it would do.
@@ -85,15 +89,17 @@ type Preview struct {
 
 var (
 	ErrOwn  = errors.New("Farranest does not change its own files")
-	ErrBusy = errors.New("Another change of this app is under way: wait for it to end")
-	ErrOnly = errors.New("read_only")
+	ErrBusy = errors.New("Another change or update of this app is under way: wait for it to end")
+	// ErrMoved: what was approved is not what would be done now.
+	ErrMoved = errors.New("What the change does is no longer what was approved: something it depends on has changed since. Ask for it again")
+	ErrOnly  = errors.New("read_only")
 )
 
 // ApprovalError: a person has to see the change first.
 type ApprovalError struct{ Preview Preview }
 
 func (e *ApprovalError) Error() string {
-	return "This change needs a person's approval: " + strings.Join(e.Preview.Why, "; ")
+	return "This change needs a person's approval: " + strings.Join(e.Preview.Says(), "; ")
 }
 
 type Fleet interface {
@@ -103,6 +109,14 @@ type Fleet interface {
 	EditApply(ctx context.Context, id string, q agentproto.EditArgs) (agentproto.EditPreview, error)
 	EditUp(ctx context.Context, machine int64, id string) error
 	EditRestore(ctx context.Context, machine int64, id string) error
+}
+
+// Turns has one thing at a time change a compose project: internal/updates
+// keeps them, so that updates and changes take turns.
+type Turns interface {
+	// Turn names what a container shares its turn with.
+	Turn(ctx context.Context, container string) (string, error)
+	Hold(turn string) (release func(), ok bool)
 }
 
 type Git interface {
@@ -132,31 +146,37 @@ type Manager struct {
 	Monitors func(container string) []int64
 	// Probe checks one of them now. ok is also true when it can't be told.
 	Probe func(ctx context.Context, id int64) (ok bool, what string)
-	// Updating: an update of the container is under way.
+	Turns Turns
+	// Updating: an update of the container is under way, maybe waiting for its
+	// pull request.
 	Updating func(ctx context.Context, container string) bool
-	Notify   func(notify.Notification)
-	Log      *slog.Logger
-	Times    Times
+	// Forget is told that a container starts afresh: its restarts from before
+	// no longer say anything.
+	Forget func(container string)
+	Notify func(notify.Notification)
+	Log    *slog.Logger
+	Times  Times
 
-	ctx  context.Context
-	mu   sync.Mutex
-	busy map[string]bool // by container
+	ctx context.Context
 }
 
 // Start finishes what was halfway when the hub stopped. ctx is the hub's.
 func (m *Manager) Start(ctx context.Context) error {
-	m.ctx, m.busy = ctx, map[string]bool{}
+	m.ctx = ctx
 	m.Audit.Handle("app.edit", m.undo)
 	list, err := m.query(ctx, `status IN (?,?,?,?)`, Writing, Restarting, Checking, Reverting)
 	if err != nil {
 		return err
 	}
 	for _, e := range list {
-		if !m.claim(e.Container) {
-			continue // one at a time: there are never two
-		}
+		release, ok := m.Turns.Hold(e.data.Turn)
 		go func() {
-			defer m.release(e.Container)
+			for ; !ok; release, ok = m.Turns.Hold(e.data.Turn) {
+				if !sleep(ctx, m.Times.Poll) {
+					return
+				}
+			}
+			defer release()
 			switch e.Status {
 			case Writing:
 				m.unwrite(e)
@@ -168,22 +188,6 @@ func (m *Manager) Start(ctx context.Context) error {
 		}()
 	}
 	return nil
-}
-
-func (m *Manager) claim(container string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.busy[container] {
-		return false
-	}
-	m.busy[container] = true
-	return true
-}
-
-func (m *Manager) release(container string) {
-	m.mu.Lock()
-	delete(m.busy, container)
-	m.mu.Unlock()
 }
 
 // Preview says what a change would do and whether a person has to see it.
@@ -238,13 +242,18 @@ func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string,
 	if err != nil {
 		return Edit{}, err
 	}
-	if !m.claim(v.ID) {
+	turn, err := m.Turns.Turn(ctx, v.ID)
+	if err != nil {
+		return Edit{}, err
+	}
+	release, ok := m.Turns.Hold(turn)
+	if !ok {
 		return Edit{}, ErrBusy
 	}
 	held := false
 	defer func() {
 		if !held {
-			m.release(v.ID)
+			release()
 		}
 	}()
 	if m.Updating != nil && m.Updating(ctx, v.ID) {
@@ -254,11 +263,16 @@ func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string,
 	if err != nil {
 		return Edit{}, err
 	}
-	if !p.Free && !person {
+	switch {
+	case !p.Free && !person:
 		return Edit{}, &ApprovalError{p}
+	case in.State != "" && in.State != p.State:
+		return Edit{}, ErrMoved
+	case !p.Free && in.State == "":
+		return Edit{}, &ApprovalError{p} // approved, but nobody knows what
 	}
 	e := &Edit{ID: newID(), Container: v.ID, Path: in.Path, Status: Writing, At: time.Now(), machine: v.MachineID,
-		data: data{Service: p.Service, Diff: p.Diff}}
+		data: data{Service: p.Service, Diff: p.Diff, Turn: turn}}
 	e.Service, e.Diff = p.Service, p.Diff
 	if loc != nil {
 		err := m.propose(ctx, e, p, *loc, in, actor)
@@ -272,8 +286,13 @@ func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string,
 	}
 	// From here on, whoever asked may leave.
 	_, err = m.Fleet.EditApply(context.WithoutCancel(ctx), v.ID, agentproto.EditArgs{
-		ID: e.ID, Path: in.Path, Old: in.Old, New: in.New, Version: p.Version, Approved: person})
+		ID: e.ID, Path: in.Path, Old: in.Old, New: in.New, Version: p.Version, Approved: person, State: p.State})
 	if err != nil {
+		if refused(err) && strings.Contains(err.Error(), agentproto.NotBack) {
+			m.record(ctx, e, v.Name, actor)
+			m.lost(e, "The change failed once written", err)
+			return *e, errors.New(e.Message)
+		}
 		if refused(err) {
 			m.set(e, Failed, err.Error())
 			return *e, err
@@ -281,12 +300,12 @@ func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string,
 		held = true
 		now := *e
 		go func() {
-			defer m.release(e.Container)
+			defer release()
 			m.unwrite(e)
 		}()
 		return now, fmt.Errorf("The machine stopped answering while the file was being written. Farranest leaves it as it was as soon as it answers: %w", err)
 	}
-	e.AuditID = m.Audit.Record(ctx, actor, "app.edit", "container:"+e.Container, fmt.Sprintf("Changed %s of %s", e.Path, v.Name), audit.NewUndo("app.edit", undoData{e.ID}))
+	m.record(ctx, e, v.Name, actor)
 	m.set(e, Restarting, "")
 	held = true
 	end := make(chan Edit, 1)
@@ -294,7 +313,7 @@ func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string,
 	go func() {
 		m.finish(e)
 		out := *e
-		m.release(e.Container)
+		release()
 		end <- out
 	}()
 	select {
@@ -306,6 +325,11 @@ func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string,
 	case <-ctx.Done():
 		return now, nil
 	}
+}
+
+// record puts a written change in the audit log, from where it is undone.
+func (m *Manager) record(ctx context.Context, e *Edit, name, actor string) {
+	e.AuditID = m.Audit.Record(context.WithoutCancel(ctx), actor, "app.edit", "container:"+e.Container, fmt.Sprintf("Changed %s of %s", e.Path, name), audit.NewUndo("app.edit", undoData{e.ID}))
 }
 
 // propose opens the pull request of a file that is in git. What is deployed
@@ -402,6 +426,9 @@ func (m *Manager) up(e *Edit) string {
 	if err := m.insist(ctx, func(ctx context.Context) error { return m.Fleet.EditUp(ctx, e.machine, e.ID) }); err != nil {
 		return "The app did not start: " + err.Error()
 	}
+	if m.Forget != nil {
+		m.Forget(e.Container)
+	}
 	return ""
 }
 
@@ -488,6 +515,10 @@ func (m *Manager) revert(e *Edit, why string) {
 		m.lost(e, why, errors.New("the file is as it was, but the app is not: "+bad))
 		return
 	}
+	if !e.data.Worked {
+		m.set(e, Reverted, why+". The file is back as it was. The app was already failing before the change")
+		return
+	}
 	m.set(e, Reverted, why+". The file is back as it was and the app runs with it")
 }
 
@@ -521,10 +552,11 @@ func (m *Manager) undo(ctx context.Context, raw json.RawMessage) error {
 		return errors.Join(errors.New("This change is no longer known"), err)
 	}
 	e := list[0]
-	if !m.claim(e.Container) {
+	release, ok := m.Turns.Hold(e.data.Turn)
+	if !ok {
 		return ErrBusy
 	}
-	defer m.release(e.Container)
+	defer release()
 	// It may have ended meanwhile.
 	if list, err = m.query(ctx, `id=?`, d.ID); err != nil || len(list) != 1 {
 		return errors.Join(errors.New("This change is no longer known"), err)

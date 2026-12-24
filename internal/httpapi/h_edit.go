@@ -29,6 +29,8 @@ func (s *Server) editErr(w http.ResponseWriter, err error) {
 		writeErr(w, 403, "own_file", err.Error())
 	case errors.Is(err, appedit.ErrBusy):
 		writeErr(w, 409, "busy", err.Error())
+	case errors.Is(err, appedit.ErrMoved):
+		writeErr(w, 409, "moved", err.Error())
 	case errors.Is(err, appedit.ErrOnly):
 		writeErr(w, 403, "read_only", "Farranest is in read-only mode (FARRANEST_READ_ONLY)")
 	case errors.As(err, &refused):
@@ -60,7 +62,6 @@ func (s *Server) containerFilePreview(w http.ResponseWriter, r *http.Request, c 
 }
 
 func (s *Server) containerFileEdit(w http.ResponseWriter, r *http.Request, c *req) {
-	body := readBody(r)
 	in, ok := s.editInput(w, r)
 	if !ok {
 		return
@@ -75,6 +76,9 @@ func (s *Server) containerFileEdit(w http.ResponseWriter, r *http.Request, c *re
 	var ask *appedit.ApprovalError
 	switch {
 	case errors.As(err, &ask) && c.Key != nil:
+		// Approved is this preview, whatever happens to the files meanwhile.
+		in.State = ask.Preview.State
+		body, _ := json.Marshal(in)
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		s.requestApproval(w, r, c, s.routeByOp("containerFileEdit"))
 	case errors.As(err, &ask):
@@ -113,5 +117,8 @@ func (s *Server) editApprovalDetail(ctx context.Context, r *http.Request, body [
 	if err != nil {
 		return err.Error()
 	}
-	return strings.Join(p.Why, "\n") + "\n" + agentproto.DiffText(p.Diff)
+	if p.State != in.State {
+		return appedit.ErrMoved.Error()
+	}
+	return strings.Join(p.Says(), "\n") + "\n" + agentproto.DiffText(p.Diff)
 }

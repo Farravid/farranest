@@ -762,6 +762,11 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 				}
 			}
 			v.State = "pending"
+			if len(judged.Pins) > 0 {
+				pinned := maps.Clone(args)
+				maps.Copy(pinned, judged.Pins)
+				b, _ = json.Marshal(pinned)
+			}
 			res, err := s.DB.ExecContext(ctx, `INSERT INTO chat_actions(conversation_id,message_id,call_id,tool,args,created_at) VALUES(?,?,?,?,?,?)`,
 				t.conv, msgID, c.ID, c.Name, string(b), s.now().UnixMilli())
 			if err != nil {

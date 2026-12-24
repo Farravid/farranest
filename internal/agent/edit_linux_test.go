@@ -167,7 +167,7 @@ func (e *editing) apply(id, path, old, new string, approved bool) error {
 	if err != nil {
 		e.Fatal(err)
 	}
-	return ask(e.T, e.a, "edit.apply", agentproto.EditArgs{ID: id, Container: "app", Path: path, Old: old, New: new, Version: p.Version, Approved: approved}, nil)
+	return ask(e.T, e.a, "edit.apply", agentproto.EditArgs{ID: id, Container: "app", Path: path, Old: old, New: new, Version: p.Version, Approved: approved, State: p.State}, nil)
 }
 
 func (e *editing) content(p string) string {
@@ -224,6 +224,7 @@ func TestEditWhatNeedsAPerson(t *testing.T) {
 	for _, l := range danger {
 		t.Run(l, func(t *testing.T) {
 			e := newEditing(t)
+			write(t, e.dir+"/x.env", "A=1\n")
 			old, new := service(l)
 			if strings.HasPrefix(l, "<<") {
 				old, new = "<<: *limits", "<<: [*limits, *open]"
@@ -257,7 +258,6 @@ func TestEditWhatNeedsAPerson(t *testing.T) {
 		{"health check that runs something", `"true"`, `"rm"`, "services.app.healthcheck.test"},
 		{"through an anchor", "x-limits: &limits\n  mem_limit: 24m", "x-limits: &limits\n  mem_limit: 24m\n  privileged: true", "services.app.privileged"},
 		{"a block swapped", "<<: *limits", "<<: *open", "services.app.privileged"},
-		{"another service", "mem_limit: 50m", "mem_limit: 60m", "services.db.mem_limit"},
 		{"another service's as well", "services:\n  app:", "networks:\n  lan: {}\nservices:\n  app:", "networks.lan"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -278,6 +278,7 @@ func TestEditWhatNeedsAPerson(t *testing.T) {
 	for _, c := range []struct{ name, old, new string }{
 		{"memory", "mem_limit: 24m", "mem_limit: 96m"},
 		{"restart", `restart: "no"`, "restart: unless-stopped"},
+		{"a limit where there was none", `    restart: "no"`, "    restart: \"no\"\n    pids_limit: 100"},
 		{"health check times", "interval: 5s", "interval: 30s\n      retries: 5"},
 		{"deploy limits", `restart: "no"`, "restart: \"no\"\n    deploy: {resources: {limits: {memory: 96m, cpus: \"1\"}}}"},
 	} {
@@ -286,6 +287,140 @@ func TestEditWhatNeedsAPerson(t *testing.T) {
 				t.Errorf("%+v %v", p, err)
 			}
 		})
+	}
+}
+
+// Written in a compose file, some values take away what the short list is for.
+func TestEditValuesOutOfRange(t *testing.T) {
+	e := newEditing(t)
+	base := strings.Replace(editCompose, `    restart: "no"
+`, `    restart: always
+    pids_limit: 100
+    stop_grace_period: 10s
+`, 1)
+	write(t, e.file, base)
+	for _, c := range [][3]string{
+		{"mem_limit: 24m", "mem_limit: 0", "out of the range"},
+		{"mem_limit: 24m", "mem_limit: 900g", "out of the range"},
+		{"mem_limit: 24m", "mem_limit: 1m", "out of the range"},
+		{"pids_limit: 100", "pids_limit: -1", "out of the range"},
+		{"    pids_limit: 100\n", "", "takes services.app.pids_limit away"},
+		{"stop_grace_period: 10s", "stop_grace_period: 0s", "out of the range"},
+		{"stop_grace_period: 10s", "stop_grace_period: 9999h", "out of the range"},
+		{"interval: 5s", "interval: 1ms", "out of the range"},
+		{"restart: always", `restart: "no"`, "no longer starts by itself"},
+	} {
+		if p, err := e.with(c[0], c[1]); err != nil || p.Free || !strings.Contains(strings.Join(p.Why, "; "), c[2]) {
+			t.Errorf("%s -> %s: %+v %v", c[0], c[1], p, err)
+		}
+	}
+}
+
+// Only the app of this container is brought up: the other one's change would be
+// written and never applied.
+func TestEditOfAnotherService(t *testing.T) {
+	e := newEditing(t)
+	if _, err := e.with("mem_limit: 50m", "mem_limit: 60m"); err == nil || !strings.Contains(err.Error(), "service db") {
+		t.Errorf("%v", err)
+	}
+}
+
+// What was approved had to do with another file, and that one changed.
+func TestEditApprovedIsWhatIsApplied(t *testing.T) {
+	e := newEditing(t)
+	base := write(t, e.dir+"/base.yaml", "services:\n  base:\n    image: example/app:1\n")
+	compose := "services:\n  app:\n    extends: {file: base.yaml, service: base}\n    ports: [\"8080:80\"]\n"
+	write(t, e.file, compose)
+	p, err := e.with("8080:80", "8081:80")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, base, "services:\n  base:\n    image: example/app:1\n    privileged: true\n")
+	for _, state := range []string{p.State, ""} {
+		err = ask(t, e.a, "edit.apply", agentproto.EditArgs{ID: "e1", Container: "app", Path: e.file, Old: "8080:80", New: "8081:80", Version: p.Version, Approved: true, State: state}, nil)
+		if err == nil || e.content(e.file) != compose {
+			t.Errorf("%q: %v", state, err)
+		}
+	}
+}
+
+// The app was created with .env.prod alone.
+func TestEditUsesItsEnvFile(t *testing.T) {
+	e := newEditing(t)
+	prod := write(t, e.dir+"/.env.prod", "TZ=Europe/Paris\n")
+	e.d.inspect["Config"].(map[string]any)["Labels"].(map[string]string)["com.docker.compose.project.environment_file"] = prod
+	if err := e.apply("e1", e.file, "24m", "96m", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := ask(t, e.a, "edit.up", agentproto.EditIDArgs{ID: "e1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if ran := e.d.ran[0]; !strings.Contains(ran, "--env-file "+prod) || strings.Contains(ran, "--env-file "+e.dir+"/.env ") {
+		t.Error(ran)
+	}
+}
+
+// The hub gave the change up before the machine got to it.
+func TestEditRestoredBeforeWritten(t *testing.T) {
+	e := newEditing(t)
+	if err := ask(t, e.a, "edit.restore", agentproto.EditIDArgs{ID: "e1"}, nil); err == nil || !strings.HasPrefix(err.Error(), agentproto.NoEdit) {
+		t.Fatal(err)
+	}
+	if err := e.apply("e1", e.file, "24m", "96m", false); err == nil || e.content(e.file) != editCompose {
+		t.Errorf("written: %v", err)
+	}
+}
+
+// The files a compose file names: only local ones, inside compose.roots.
+func TestEditNamesFiles(t *testing.T) {
+	e := newEditing(t)
+	outside := write(t, filepath.Dir(filepath.Dir(e.dir))+"/other/conf.yaml", "services: {}\n")
+	write(t, e.dir+"/in.yaml", "services: {}\n")
+	write(t, e.dir+"/nested.yaml", "include: ["+outside+"]\n")
+	write(t, e.dir+"/ok.env", "A=1\n")
+	os.Symlink(outside, e.dir+"/link.yaml")
+	if err := unix.Mkfifo(e.dir+"/pipe", 0o600); err != nil {
+		t.Fatal(err)
+	}
+	top := func(s string) (string, string) { return "services:\n  app:", s + "\nservices:\n  app:" }
+	app := func(s string) (string, string) { return "    ports:", "    " + s + "\n    ports:" }
+	for _, c := range []struct {
+		where func(string) (string, string)
+		line  string
+		ok    bool
+	}{
+		{top, "include: [in.yaml]", true},
+		{app, "env_file: ok.env", true},
+		{app, "env_file: [{path: ./ok.env, required: false}]", true},
+		{top, "include: [https://example.com/x.git]", false},
+		{top, "include: [git@example.com:x/y.git]", false},
+		{top, "include: [oci://example.com/x]", false},
+		{top, "include: [{path: [in.yaml, 'https://example.com/${DB}.git']}]", false},
+		{top, "include: [{path: in.yaml, env_file: " + outside + "}]", false},
+		{top, "include: [nested.yaml]", false},
+		{top, "include: [link.yaml]", false},
+		{top, "include: [" + outside + "]", false},
+		{top, "configs: {a: {file: " + outside + "}}", false},
+		{app, "env_file: " + outside, false},
+		{app, "env_file: ../../other/conf.yaml", false},
+		{app, "env_file: pipe", false},
+		{app, "env_file: /dev/zero", false},
+		{app, "env_file: ${DB}", false},
+		{app, "env_file: ~/x", false},
+		{app, "env_file: missing.env", false},
+		{app, "label_file: " + outside, false},
+		{app, "extends: {file: " + outside + ", service: a}", false},
+	} {
+		old, new := c.where(c.line)
+		p, err := e.with(old, new)
+		if (err == nil) != c.ok || c.ok && p.Free {
+			t.Errorf("%s: %+v %v", c.line, p, err)
+		}
+	}
+	// What the file already named stays.
+	write(t, e.file, strings.Replace(editCompose, "    ports:", "    env_file: "+outside+"\n    ports:", 1))
+	if _, err := e.with("24m", "96m"); err != nil {
+		t.Error(err)
 	}
 }
 

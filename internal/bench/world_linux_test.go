@@ -397,7 +397,7 @@ func (w *world) step(s Step) {
 			return
 		}
 		var c compose.Compose
-		w.must(compose.Strict(text, &c))
+		w.must(strict(text, &c))
 		w.pod("rm", "-f", "-t", "0", s.Edit.Apply)
 		w.create(s.Edit.Apply, c)
 	case s.Archive != "":

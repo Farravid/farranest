@@ -554,12 +554,14 @@ func groupKey(t Target) string {
 // Runs of a busy group wait while later ones of other groups go ahead, except
 // behind a waiting exclusive one, which would otherwise never get its turn.
 func pickRunnable(queue []int64, keys map[int64]string, running map[int64]string) (int64, int) {
-	if len(running) >= maxParallel {
-		return 0, -1
+	busy, updates := map[string]bool{}, 0
+	for id, k := range running {
+		if busy[k] = true; id > 0 {
+			updates++
+		}
 	}
-	busy := map[string]bool{}
-	for _, k := range running {
-		busy[k] = true
+	if updates >= maxParallel {
+		return 0, -1
 	}
 	if busy[exclusiveKey] {
 		return 0, -1
@@ -676,6 +678,38 @@ func (m *Manager) ended(id int64) {
 		delete(m.rerun, id)
 		m.queue = append(m.queue, id)
 	}
+}
+
+// Turn is the group of a container: what else may not change while it does.
+func (m *Manager) Turn(ctx context.Context, container string) (string, error) {
+	t, err := m.target(ctx, container)
+	if err != nil {
+		return "", err
+	}
+	return groupKey(t), nil
+}
+
+// Hold takes a group for something that is not an update (a change of an app's
+// files), so that no update of it runs meanwhile. ok is false while someone
+// else has it; release gives it back.
+func (m *Manager) Hold(group string) (release func(), ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	for _, k := range m.running {
+		if k == group || k == exclusiveKey || group == exclusiveKey {
+			return nil, false
+		}
+	}
+	m.holds--
+	id := m.holds // below zero: runs are above
+	m.running[id] = group
+	return func() {
+		m.mu.Lock()
+		delete(m.running, id)
+		m.mu.Unlock()
+		m.drain()
+	}, true
 }
 
 // Idle reports whether nothing is running or queued (tests).
@@ -1490,10 +1524,12 @@ func (m *Manager) autoApply(ctx context.Context, targets []Target) {
 	}
 	m.mu.Lock()
 	m.init()
-	free := maxParallel - len(m.running) - len(m.queue)
+	free := maxParallel - len(m.queue)
 	busy := map[string]bool{}
-	for _, k := range m.running {
-		busy[k] = true
+	for id, k := range m.running {
+		if busy[k] = true; id > 0 {
+			free--
+		}
 	}
 	m.mu.Unlock()
 	for _, t := range targets {

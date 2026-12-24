@@ -118,3 +118,44 @@ func TestEnqueueWhileRunningRunsAgain(t *testing.T) {
 		t.Fatalf("queued again without being asked: %v", m.queue)
 	}
 }
+
+// A change of an app's files and the updates of its project take turns.
+func TestHoldTakesTurnsWithUpdates(t *testing.T) {
+	m := &Manager{}
+	release, ok := m.Hold("1:home")
+	if !ok {
+		t.Fatal("nobody has it")
+	}
+	for _, k := range []string{"1:home", exclusiveKey} {
+		if _, ok := m.Hold(k); ok {
+			t.Errorf("%s: two at once", k)
+		}
+	}
+	keys := map[int64]string{1: "1:home", 2: exclusiveKey, 3: "1:other"}
+	for id, want := range map[int64]int64{1: 0, 2: 0, 3: 3} {
+		if got, _ := pickRunnable([]int64{id}, keys, m.running); got != want {
+			t.Errorf("an update of %s: %d", keys[id], got)
+		}
+	}
+	other, ok := m.Hold("1:other")
+	if !ok {
+		t.Fatal("another project waits")
+	}
+	other()
+	release()
+	m.running[7] = "1:home"
+	if _, ok := m.Hold("1:home"); ok {
+		t.Error("during an update")
+	}
+	delete(m.running, 7)
+	if release, ok = m.Hold(exclusiveKey); !ok {
+		t.Fatal("not given back")
+	}
+	if _, ok := m.Hold("1:other"); ok {
+		t.Error("while a network is made again")
+	}
+	release()
+	if !m.Idle() {
+		t.Error("something is left")
+	}
+}

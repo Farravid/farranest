@@ -32,6 +32,30 @@ type machine struct {
 	cut      bool            // the answer to the write is lost
 	breaks   map[string]bool // files the app does not run with
 	restored int
+	state    string // of what the app is made of besides this file
+	notBack  bool   // the write fails and so does putting the file back
+}
+
+// turns has web and db in one compose project.
+type turns struct {
+	mu   sync.Mutex
+	held map[string]bool
+}
+
+func (s *turns) Turn(context.Context, string) (string, error) { return "1:home", nil }
+
+func (s *turns) Hold(k string) (func(), bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held[k] {
+		return nil, false
+	}
+	s.held[k] = true
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.held, k)
+	}, true
 }
 
 func (m *machine) Container(id string) (fleet.ContainerView, error) {
@@ -54,10 +78,10 @@ func (m *machine) LookContainer(context.Context, string) (agentproto.LookContain
 func (m *machine) EditPreview(_ context.Context, _ string, q agentproto.EditArgs) (agentproto.EditPreview, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	p := agentproto.EditPreview{Path: q.Path, Kind: "compose", Service: "web", Version: m.file, Free: m.free,
+	p := agentproto.EditPreview{Path: q.Path, Kind: "compose", Service: "web", Version: m.file, Free: m.free, Keys: []string{"services.web.ports"}, State: m.file + q.New + m.state,
 		Diff: []agentproto.DiffLine{{Op: "-", Text: q.Old}, {Op: "+", Text: q.New}}}
 	if !m.free {
-		p.Why = []string{"it changes services.web.ports"}
+		p.Why = []string{"it changes more than limits, restarts and health check times"}
 	}
 	if q.Version != m.file {
 		return p, &fleet.LookError{Msg: "the file has changed since it was read: read it again"}
@@ -72,12 +96,18 @@ func (m *machine) EditApply(ctx context.Context, id string, q agentproto.EditArg
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if q.State != p.State {
+		return p, &fleet.LookError{Msg: "not what was approved"}
+	}
 	if !m.free && !q.Approved {
 		return p, &fleet.LookError{Msg: "needs_person: ports"}
 	}
 	m.kept[q.ID], m.file = m.file, strings.Replace(m.file, q.Old, q.New, 1)
 	if m.cut {
 		return p, fleet.ErrNotConnected
+	}
+	if m.notBack {
+		return p, &fleet.LookError{Msg: agentproto.NotBack + ": no space left on device"}
 	}
 	return p, nil
 }
@@ -130,7 +160,7 @@ func newHouse(t *testing.T) *house {
 	}
 	t.Cleanup(func() { st.Close() })
 	h := &house{app: &machine{file: "a", running: "a", kept: map[string]string{}, breaks: map[string]bool{}, free: true}}
-	h.Manager = &Manager{DB: st.DB, Fleet: h.app, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	h.Manager = &Manager{DB: st.DB, Fleet: h.app, Turns: &turns{held: map[string]bool{}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Monitors: func(string) []int64 { return []int64{7} },
 		Probe:    func(context.Context, int64) (bool, string) { return !h.failing, "connection refused" },
 		Notify:   func(n notify.Notification) { h.notified = append(h.notified, n) },
@@ -152,7 +182,18 @@ func (h *house) start(t *testing.T) {
 }
 
 func (h *house) change(person bool) (Edit, error) {
-	return h.Apply(context.Background(), "1:web", Input{Path: "/srv/web/compose.yaml", Old: "a", New: "b", Version: "a"}, "sam", person)
+	in := Input{Path: "/srv/web/compose.yaml", Old: "a", New: "b", Version: "a"}
+	if person {
+		in = h.seen(in)
+	}
+	return h.Apply(context.Background(), "1:web", in, "sam", person)
+}
+
+// seen is a change whose preview a person has read.
+func (h *house) seen(in Input) Input {
+	p, _ := h.Preview(context.Background(), "1:web", in)
+	in.State = p.State
+	return in
 }
 
 func (h *house) row(t *testing.T) *Edit {
@@ -199,7 +240,7 @@ func TestWhatDoesNotGetWritten(t *testing.T) {
 	h := newHouse(t)
 	h.app.free = false
 	var ask *ApprovalError
-	if _, err := h.change(false); !errors.As(err, &ask) || len(ask.Preview.Why) != 1 {
+	if _, err := h.change(false); !errors.As(err, &ask) || !strings.Contains(err.Error(), "services.web.ports") {
 		t.Errorf("without a person: %v", err)
 	}
 	if _, err := h.Apply(context.Background(), "1:web", Input{Path: "/x", Old: "a", New: "b", Version: "older"}, "sam", true); err == nil || !strings.Contains(err.Error(), "has changed") {
@@ -221,6 +262,60 @@ func TestWhatDoesNotGetWritten(t *testing.T) {
 	if e, err := h.change(true); err != nil || e.Status != Done {
 		t.Errorf("with a person: %+v %v", e, err)
 	}
+}
+
+// Between the yes and the change, a file it extends has become another.
+func TestWhatWasApprovedIsWhatIsDone(t *testing.T) {
+	h := newHouse(t)
+	h.app.free = false
+	in := h.seen(Input{Path: "/srv/web/compose.yaml", Old: "a", New: "b", Version: "a"})
+	h.app.state = "privileged"
+	if _, err := h.Apply(context.Background(), "1:web", in, "sam", true); err != ErrMoved {
+		t.Errorf("%v", err)
+	}
+	in.State = ""
+	var ask *ApprovalError
+	if _, err := h.Apply(context.Background(), "1:web", in, "sam", true); !errors.As(err, &ask) {
+		t.Errorf("approved without having seen it: %v", err)
+	}
+	h.app.is(t, "a", "a")
+}
+
+func TestOneChangeAtATimeInAProject(t *testing.T) {
+	h := newHouse(t)
+	h.Times.Settle, h.Times.Start = 100*time.Millisecond, time.Second
+	first := make(chan Edit, 1)
+	go func() {
+		e, _ := h.change(false)
+		first <- e
+	}()
+	for l := []*Edit(nil); len(l) == 0; time.Sleep(time.Millisecond) {
+		l, _ = h.query(context.Background(), "status=?", Checking)
+	}
+	db := Input{Path: "/srv/web/compose.yaml", Old: "b", New: "c", Version: "b"}
+	if _, err := h.Apply(context.Background(), "1:db", db, "kim", false); err != ErrBusy {
+		t.Errorf("the same file while the other is checked: %v", err)
+	}
+	e := <-first
+	if err := h.Audit.Undo(context.Background(), e.AuditID, "sam"); e.Status != Done || err != nil {
+		t.Errorf("%+v %v", e, err)
+	}
+	h.app.is(t, "a", "a")
+}
+
+// Written, wrong and not put back: a person hears of it, and can try again.
+func TestNotPutBackIsNotNothing(t *testing.T) {
+	h := newHouse(t)
+	h.app.notBack = true
+	e, err := h.change(false)
+	if err == nil || e.Status != RevertFailed || e.AuditID == 0 || len(h.notified) != 1 {
+		t.Fatalf("%+v %v %v", e, err, h.notified)
+	}
+	h.app.is(t, "b", "a")
+	if err := h.Audit.Undo(context.Background(), e.AuditID, "sam"); err != nil {
+		t.Fatal(err)
+	}
+	h.app.is(t, "a", "a")
 }
 
 func TestGoesBackWhenItDoesNotWork(t *testing.T) {
@@ -261,7 +356,7 @@ func TestSaysWhenItCanNotGoBack(t *testing.T) {
 func TestAppThatWasDown(t *testing.T) {
 	h := newHouse(t)
 	h.app.breaks["a"], h.app.breaks["b"] = true, true
-	if e, err := h.change(false); err == nil || e.Status != Reverted || len(h.notified) != 0 {
+	if e, err := h.change(false); err == nil || e.Status != Reverted || len(h.notified) != 0 || strings.Contains(e.Message, "runs with it") {
 		t.Fatalf("%+v %v %v", e, err, h.notified)
 	}
 	h.app.is(t, "a", "a")
@@ -327,7 +422,7 @@ func TestAskerLeaves(t *testing.T) {
 	h.app.breaks["b"] = true
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
 	defer cancel()
-	e, err := h.Apply(ctx, "1:web", Input{Path: "/x", Old: "a", New: "b", Version: "a"}, "sam", true)
+	e, err := h.Apply(ctx, "1:web", Input{Path: "/x", Old: "a", New: "b", Version: "a"}, "sam", false)
 	if err != nil || e.Status != Restarting {
 		t.Fatalf("%+v %v", e, err)
 	}
@@ -368,7 +463,7 @@ func TestFileInGit(t *testing.T) {
 	if _, err := h.Apply(context.Background(), "1:web", in, "sam", false); !errors.As(err, &ask) || ask.Preview.Repo != "alex/homelab" {
 		t.Fatalf("a pull request without a person: %v", err)
 	}
-	e, err := h.Apply(context.Background(), "1:web", in, "sam", true)
+	e, err := h.Apply(context.Background(), "1:web", h.seen(in), "sam", true)
 	if err != nil || e.Status != Proposed || e.PRURL == "" || len(g.proposed) != 1 || !strings.Contains(string(g.proposed[0].Content), "96m") {
 		t.Fatalf("%+v %v %+v", e, err, g.proposed)
 	}

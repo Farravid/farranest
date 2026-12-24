@@ -3,14 +3,19 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -18,7 +23,6 @@ import (
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/containers"
 	"github.com/farravid/farranest/internal/maskedit"
-	"github.com/farravid/farranest/internal/redact"
 )
 
 // Changing an app's compose, .env or configuration file. The hub names a
@@ -31,14 +35,34 @@ var (
 	errEditOff = errors.New("edit_off: this machine does not allow changing its apps' files (allow.edit in agent.yml, with their folders in compose.roots)")
 	errEdited  = errors.New("the file has changed since it was read: read it again")
 	errPerson  = errors.New("needs_person: this change has to be approved by a person")
+	errMoved   = errors.New("what this change does is no longer what was approved: something it depends on has changed. Look at it again")
 )
 
 // keepEdits is how long a change can be undone.
 const keepEdits = 30 * 24 * time.Hour
 
+const (
+	readTime    = 10 * time.Second // for Docker Compose to read a project
+	previewTime = 25 * time.Second
+)
+
 func (a *Agent) editFor(ctx context.Context, name string, data json.RawMessage) (any, error) {
 	if !a.Cfg.CanEdit() {
 		return nil, errEditOff
+	}
+	if name == "edit.preview" {
+		// It writes nothing, so it waits for no change and holds none up.
+		var q agentproto.EditArgs
+		if json.Unmarshal(data, &q) != nil || !containerRef.MatchString(q.Container) {
+			return nil, errors.New("invalid arguments")
+		}
+		ctx, cancel := context.WithTimeout(ctx, previewTime)
+		defer cancel()
+		w, err := a.workOut(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		return w.preview, nil
 	}
 	a.editMu.Lock()
 	defer a.editMu.Unlock()
@@ -55,13 +79,6 @@ func (a *Agent) editFor(ctx context.Context, name string, data json.RawMessage) 
 	var q agentproto.EditArgs
 	if json.Unmarshal(data, &q) != nil || !containerRef.MatchString(q.Container) {
 		return nil, errors.New("invalid arguments")
-	}
-	if name == "edit.preview" {
-		w, err := a.workOut(ctx, q)
-		if err != nil {
-			return nil, err
-		}
-		return w.preview, nil
 	}
 	return a.editApply(ctx, q)
 }
@@ -95,7 +112,9 @@ type work struct {
 	real    string
 	edit    maskedit.Edit
 	stack   *stack // nil: the container is not from a compose project
+	before  any    // the project as it is; nil if it can't be read
 	model   any    // the project once changed; nil if it could not be told
+	machine machineSize
 }
 
 func (a *Agent) workOut(ctx context.Context, q agentproto.EditArgs) (*work, error) {
@@ -128,19 +147,29 @@ func (a *Agent) workOut(ctx context.Context, q agentproto.EditArgs) (*work, erro
 	if err != nil {
 		return nil, err
 	}
-	w := &work{real: real}
+	w := &work{real: real, machine: a.size()}
+	if err := a.judge(ctx, w, q, decl, app, raw, st, kind); err != nil {
+		return nil, err
+	}
+	w.preview.State = a.stateOf(w)
+	return w, nil
+}
+
+// judge fills in what the change does and whether a person has to see it.
+func (a *Agent) judge(ctx context.Context, w *work, q agentproto.EditArgs, decl *containers.App, app *appFiles, raw []byte, st fs.FileInfo, kind string) (err error) {
+	real := w.real
 	w.preview = agentproto.EditPreview{Path: q.Path, Kind: kind, Version: fileVersion(st), Keys: []string{}, Why: []string{}, Diff: []agentproto.DiffLine{}}
 	if q.Version != "" && q.Version != w.preview.Version {
-		return nil, errEdited
+		return errEdited
 	}
 	if w.edit, err = maskedit.Apply(kind, real, string(raw), q.Old, q.New); err != nil {
-		return nil, err
+		return err
 	}
 	if len(w.edit.Raw) > agentproto.MaxLookFile {
-		return nil, errors.New("the file would be too large")
+		return errors.New("the file would be too large")
 	}
 	if err := writable(real); err != nil {
-		return nil, err
+		return err
 	}
 	w.preview.Diff = maskedit.Diff(w.edit.Before, w.edit.After)
 	why := func(s string) { w.preview.Why = append(w.preview.Why, s) }
@@ -155,18 +184,18 @@ func (a *Agent) workOut(ctx context.Context, q agentproto.EditArgs) (*work, erro
 			w.preview.Service = w.stack.Service
 			a.sharers(ctx, w.stack)
 		}
-		return w, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w.preview.Service = w.stack.Service
 	if kind == "env" {
 		why("a new variable can reach any setting of the app")
-		a.sharers(ctx, w.stack)
-		return w, nil
+		w.before = a.sharers(ctx, w.stack)
+		return nil
 	}
-	return w, a.compare(ctx, w, decl, string(raw), why)
+	return a.compare(ctx, w, decl, app, string(raw), why)
 }
 
 // stackOf takes from the container's labels, which its image can set too,
@@ -181,7 +210,13 @@ func (a *Agent) stackOf(d *containers.App, app *appFiles) (*stack, error) {
 	if s.Dir, err = a.Compose.resolve(d.Dir, true); err != nil {
 		return nil, err
 	}
-	envs := d.Labels[label+"project.environment_file"]
+	var envs []string
+	for p := range strings.SplitSeq(d.Labels[label+"project.environment_file"], ",") {
+		if p = strings.TrimSpace(p); p != "" && !filepath.IsAbs(p) {
+			p = filepath.Join(d.Dir, p)
+		}
+		envs = append(envs, filepath.Clean(p))
+	}
 	for _, x := range app.compose {
 		if x.why != "" {
 			return nil, fmt.Errorf("%s: %s", x.name, x.why)
@@ -191,7 +226,7 @@ func (a *Agent) stackOf(d *containers.App, app *appFiles) (*stack, error) {
 		}
 		if composeKind(x.real) == "compose" {
 			s.Files = append(s.Files, x.real)
-		} else if strings.Contains(envs, x.name) && !slices.Contains(s.Envs, x.real) {
+		} else if slices.Contains(envs, x.name) && !slices.Contains(s.Envs, x.real) {
 			s.Envs = append(s.Envs, x.real)
 		}
 	}
@@ -203,12 +238,15 @@ func (a *Agent) stackOf(d *containers.App, app *appFiles) (*stack, error) {
 
 // compare has Docker Compose read the project as it is and as it would be, so
 // that an anchor, an extends or another file hide nothing.
-func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, raw string, why func(string)) error {
+func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, app *appFiles, raw string, why func(string)) error {
 	svc := w.stack.Service
 	files := slices.Clone(w.stack.Files)
 	i := slices.Index(files, w.real)
 	if i < 0 {
 		return fmt.Errorf("%s is not one of the compose files of this app", w.preview.Path)
+	}
+	if err := a.checkRefs(app, w.stack.Dir, raw, w.edit.Raw); err != nil {
+		return err
 	}
 	files[i] = "-"
 	after, err := a.model(ctx, w.stack, files, w.edit.Raw)
@@ -216,21 +254,42 @@ func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, raw str
 		return fmt.Errorf("docker compose does not accept the change: %w", err)
 	}
 	w.model = after
+	text := w.edit.Before + "\n" + w.edit.After
 	keys := map[string]bool{}
-	free := true
-	look := func(b, a any, ignoreX bool) {
+	free, other, odd := true, "", map[string]bool{}
+	look := func(b, a any, resolved bool) {
 		changed(b, a, nil, func(p []string) {
-			if ignoreX && strings.HasPrefix(p[0], "x-") {
+			if strings.HasPrefix(p[0], "x-") {
 				return
 			}
-			keys[strings.Join(p, ".")] = true
-			free = free && freeKey(p, svc)
+			// Past the setting of a service, a name can come from a variable,
+			// whose value may be hidden.
+			show := p
+			for i := 3; i < len(p); i++ {
+				if !strings.Contains(text, p[i]) {
+					show = p[:i]
+					break
+				}
+			}
+			key := strings.Join(show, ".")
+			keys[key] = true
+			if p[0] == "services" && len(p) > 1 && p[1] != svc {
+				other = p[1]
+			}
+			if !freeKey(p, svc) {
+				free = false
+			} else if resolved {
+				if s := oddValue(p[2:], at(b, p), at(a, p), w.machine); s != "" {
+					odd[fmt.Sprintf(s, key)] = true
+				}
+			}
 		})
 	}
 	before, err := a.model(ctx, w.stack, w.stack.Files, "")
 	if err != nil {
 		why("docker compose can't read the file as it is now, so what changes can't be told")
 	} else {
+		w.before = before
 		look(before, after, true)
 		// A pending change of a person would go in with this one.
 		hash, _, err := a.docker(ctx, nil, w.stack.args(w.stack.Files, "config", "--hash", svc)...)
@@ -249,8 +308,12 @@ func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, raw str
 		if len(b) != 1 || len(c) != 1 {
 			free = false
 		} else {
-			look(b[0], c[0], true)
+			look(b[0], c[0], false)
 		}
+	}
+	// Only the service of this container is brought up and checked.
+	if other != "" {
+		return fmt.Errorf("the change also reaches the service %s of the same file, which is not this container's: make it from the container of %s, or on lines that only this one uses", other, other)
 	}
 	services, _ := child(after, "services").(map[string]any)
 	if services[svc] == nil {
@@ -268,8 +331,19 @@ func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, raw str
 	} else if !free {
 		why("it changes more than limits, restarts and health check times")
 	}
+	for _, s := range slices.Sorted(maps.Keys(odd)) {
+		why(s)
+	}
 	w.preview.Free = len(w.preview.Why) == 0
 	return nil
+}
+
+// at is the value under a path of keys, nil if there is none.
+func at(v any, path []string) any {
+	for _, k := range path {
+		v = child(v, k)
+	}
+	return v
 }
 
 // sharing are the services that use the network of another.
@@ -285,16 +359,23 @@ func sharing(model any, svc string) []string {
 	return out
 }
 
-func (a *Agent) sharers(ctx context.Context, s *stack) {
-	if m, err := a.model(ctx, s, s.Files, ""); err == nil {
+func (a *Agent) sharers(ctx context.Context, s *stack) any {
+	m, err := a.model(ctx, s, s.Files, "")
+	if err == nil {
 		s.With = sharing(m, s.Service)
 	}
+	return m
 }
 
 func (a *Agent) model(ctx context.Context, s *stack, files []string, stdin string) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTime)
+	defer cancel()
 	out, msg, err := a.docker(ctx, []byte(stdin), s.args(files, "config", "--format", "json")...)
-	if err != nil {
-		return nil, errors.New(a.clean(s, stdin, msg))
+	switch {
+	case ctx.Err() != nil:
+		return nil, errors.New("docker compose took too long to read it")
+	case err != nil:
+		return nil, errors.New(where(string(msg), stdin))
 	}
 	var v any
 	if err := json.Unmarshal(out, &v); err != nil {
@@ -303,23 +384,52 @@ func (a *Agent) model(ctx context.Context, s *stack, files []string, stdin strin
 	return v, nil
 }
 
-// clean takes what is hidden in the project's files out of what docker says.
-func (a *Agent) clean(s *stack, more string, msg []byte) string {
-	text := string(msg)
-	hide := maskedit.Hidden("compose", more)
-	for _, f := range append(slices.Clone(s.Files), append(s.Envs, filepath.Join(s.Dir, ".env"))...) {
-		if b, _, err := readConf(f, f, composeKind(f)); err == nil {
-			hide = append(hide, maskedit.Hidden(composeKind(f), string(b))...)
+var (
+	errLine = regexp.MustCompile(`\bline \d+`)
+	errKey  = regexp.MustCompile(`\bservices\.([A-Za-z0-9_-]+)\.([a-z_]+)`)
+)
+
+// where says what part of a file Docker Compose complains about, and nothing
+// else: its message has pieces of values and of the files it reads.
+func where(msg, text string) string {
+	masked := maskedit.Mask("compose", text)
+	if m := errKey.FindStringSubmatch(msg); m != nil && strings.Contains(masked, m[1]+":") && strings.Contains(masked, m[2]+":") {
+		return "look at services." + m[1] + "." + m[2]
+	}
+	if l := errLine.FindString(msg); l != "" {
+		return "look at " + l
+	}
+	return "it does not say where"
+}
+
+// upErrors are the failures of «docker compose up» that a person can do
+// something about, in words of Farranest's.
+var upErrors = []struct {
+	says *regexp.Regexp
+	why  string
+}{
+	{regexp.MustCompile(`(?i)port is already allocated|address already in use`), "a port it publishes is already taken"},
+	{regexp.MustCompile(`(?i)no such image|pull access denied|image .*not found|manifest unknown`), "the machine does not have its image, and a change of configuration downloads none"},
+	{regexp.MustCompile(`(?i)minimum memory limit`), "Docker does not take a memory limit that low"},
+	{regexp.MustCompile(`(?i)memory ?swap|memory reservation|memory limit`), "its memory limits do not fit together"},
+	{regexp.MustCompile(`(?i)range of cpus`), "the machine does not have that many CPUs"},
+	{regexp.MustCompile(`(?i)executable file not found|exec format error`), "its command is not in the image"},
+	{regexp.MustCompile(`(?i)network .*(not found|could not be found|not exist)`), "one of its networks does not exist"},
+	{regexp.MustCompile(`(?i)volume .*(not found|could not be found|not exist)`), "one of its volumes does not exist"},
+	{regexp.MustCompile(`(?i)container name .* already in use`), "another container has its name"},
+	{regexp.MustCompile(`(?i)bind source path does not exist|error mounting|not a directory`), "something it mounts does not exist, or is a folder where a file is expected"},
+	{regexp.MustCompile(`(?i)no such device|gathering device information|could not select device`), "one of its devices is not in the machine"},
+	{regexp.MustCompile(`(?i)permission denied`), "it lacks permission for something"},
+	{regexp.MustCompile(`(?i)cannot connect to the docker daemon|is the docker daemon running`), "Docker does not answer"},
+}
+
+func upError(msg string) string {
+	for _, e := range upErrors {
+		if e.says.MatchString(msg) {
+			return e.why
 		}
 	}
-	// The longest first: one can be part of another.
-	slices.SortFunc(hide, func(a, b string) int { return len(b) - len(a) })
-	for _, h := range hide {
-		if len(h) >= 4 {
-			text = strings.ReplaceAll(text, h, redact.Masked)
-		}
-	}
-	return tail([]byte(redact.Text(text)), 1000)
+	return "its message may hold secrets, so it is not repeated here; docker compose up on the machine shows it"
 }
 
 func child(v any, k string) any {
@@ -364,23 +474,6 @@ func both(x, y map[string]any) map[string]any {
 	return out
 }
 
-// freeKeys are the settings of a service that change without a person: how
-// much it may use, whether it starts again by itself and how patiently its
-// health is checked. None of them opens, exposes, mounts, runs or loses
-// anything. A key that is not here needs a person.
-var freeKeys = []string{
-	"mem_limit", "mem_reservation", "memswap_limit", "mem_swappiness",
-	"cpus", "cpu_shares", "cpu_quota", "cpu_period", "cpu_count", "cpu_percent",
-	"pids_limit", "shm_size", "restart", "stop_grace_period",
-	"deploy.resources.limits.cpus", "deploy.resources.limits.memory", "deploy.resources.limits.pids",
-	"deploy.resources.reservations.cpus", "deploy.resources.reservations.memory",
-	"healthcheck.interval", "healthcheck.timeout", "healthcheck.retries", "healthcheck.start_period", "healthcheck.start_interval",
-}
-
-func freeKey(p []string, service string) bool {
-	return len(p) > 2 && p[0] == "services" && p[1] == service && slices.Contains(freeKeys, strings.Join(p[2:], "."))
-}
-
 // edited is what is kept of a change, next to the file as it was ("old") and
 // as it was written ("new").
 type edited struct {
@@ -415,6 +508,9 @@ func (a *Agent) editApply(ctx context.Context, q agentproto.EditArgs) (*agentpro
 	if fileVersion(st) != q.Version {
 		return nil, errEdited
 	}
+	if q.State != w.preview.State && (q.Approved || q.State != "") {
+		return nil, errMoved
+	}
 	m := edited{Container: q.Container, Kind: w.preview.Kind, Path: q.Path, Real: w.real, Stack: w.stack}
 	if err := keepEdit(dir, m, raw, []byte(w.edit.Raw)); err != nil {
 		os.RemoveAll(dir)
@@ -429,12 +525,12 @@ func (a *Agent) editApply(ctx context.Context, q agentproto.EditArgs) (*agentpro
 	}
 	// Now with the real files: an extends or an include may read this one.
 	now, err := a.model(ctx, m.Stack, m.Stack.Files, "")
-	if err == nil && !q.Approved && !reflect.DeepEqual(now, w.model) {
+	if err == nil && w.model != nil && !reflect.DeepEqual(now, w.model) {
 		err = errors.New("once written, docker compose reads something else than expected")
 	}
 	if err != nil {
 		if _, back := a.editRestore(q.ID); back != nil {
-			return nil, fmt.Errorf("%w. The file could not be put back: %v", err, back)
+			return nil, fmt.Errorf("%s: %w (%v)", agentproto.NotBack, back, err)
 		}
 		return nil, fmt.Errorf("%w. The file is as it was", err)
 	}
@@ -507,6 +603,13 @@ func (a *Agent) loadEdit(id string) (m edited, old, cur []byte, version string, 
 func (a *Agent) editRestore(id string) (agentproto.EditRestored, error) {
 	m, old, cur, version, err := a.loadEdit(id)
 	if err != nil {
+		// The hub takes it for not written: should the order to write it still
+		// arrive, the folder has it refused.
+		if _, e := os.Stat(a.editDir(id)); os.IsNotExist(e) {
+			if e := os.MkdirAll(a.editDir(id), 0o700); e != nil {
+				return agentproto.EditRestored{}, e
+			}
+		}
 		return agentproto.EditRestored{}, err
 	}
 	if bytes.Equal(cur, old) {
@@ -535,11 +638,7 @@ func (a *Agent) editUp(ctx context.Context, id string) error {
 	if err == nil {
 		return nil
 	}
-	s := m.Stack
-	if s == nil {
-		s = &stack{}
-	}
-	return fmt.Errorf("docker could not bring the app up: %s", a.clean(s, "", append(out, msg...)))
+	return fmt.Errorf("docker could not bring the app up: %s", upError(string(out)+string(msg)))
 }
 
 func (a *Agent) pruneEdits(now time.Time) {
@@ -560,8 +659,44 @@ func (a *Agent) docker(ctx context.Context, stdin []byte, args ...string) (out, 
 	}
 	cmd := exec.CommandContext(ctx, a.Cfg.Compose.Docker, args...)
 	cmd.Stdin = bytes.NewReader(stdin)
+	cmd.Env, cmd.WaitDelay = dockerEnv(os.Environ()), 2*time.Second
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
 	err = cmd.Run()
 	return o.Bytes(), e.Bytes(), err
+}
+
+// dockerEnv is what the docker CLI needs to find Docker and its own settings.
+// Nothing else of the agent's reaches a compose file, and Compose reads no
+// remote file, not even one the project had.
+func dockerEnv(all []string) []string {
+	out := []string{"COMPOSE_EXPERIMENTAL_GIT_REMOTE=false", "COMPOSE_EXPERIMENTAL_OCI_REMOTE=false"}
+	for _, v := range all {
+		name, _, _ := strings.Cut(v, "=")
+		switch name {
+		case "PATH", "HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH":
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// stateOf sums up what a person approves: the change, what Docker Compose
+// makes of the project with and without it, and the files that says it from.
+// It is keyed, since it is made of secrets too.
+func (a *Agent) stateOf(w *work) string {
+	key := []byte("edit")
+	if a.State != nil {
+		key = append(key, a.State.Seed...)
+	}
+	h := hmac.New(sha256.New, key)
+	e := json.NewEncoder(h)
+	e.Encode([]any{w.preview.Version, w.edit.Raw, w.preview.Keys, w.preview.Why, w.before, w.model})
+	if s := w.stack; s != nil && w.preview.Kind != "config" {
+		for _, f := range slices.Concat(s.Files, s.Envs, []string{filepath.Join(s.Dir, ".env")}) {
+			b, _, err := readConf(f, f, "compose")
+			e.Encode([]any{f, b, err != nil})
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }

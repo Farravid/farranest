@@ -73,12 +73,29 @@ func TestRestartsBeforeAFixDoNotCount(t *testing.T) {
 	if got := look(4, time.Minute); got != OutcomeFail {
 		t.Fatalf("looping: %s", got)
 	}
+	if got := look(0, 2*time.Minute); got != OutcomeFail {
+		t.Errorf("restarted by someone else: %s", got)
+	}
+	tr.Forget(7)
 	if got := look(0, 2*time.Minute); got != OutcomeOK {
-		t.Errorf("just made anew: %s", got)
+		t.Errorf("just fixed: %s", got)
 	}
 	if got := look(3, 3*time.Minute); got != OutcomeFail {
 		t.Errorf("looping again: %s", got)
 	}
+}
+
+// Something else restarts the app now and then, and Docker counts from zero.
+func TestRestartLoopWithAnOutsideRestarter(t *testing.T) {
+	var tr RestartTracker
+	now := time.Now()
+	for i := range 60 {
+		o := ContainerObservation(inspect("running", true, func(in *dockerapi.Inspect) { in.RestartCount = i % 3 }), &tr, 7, now.Add(time.Duration(i)*time.Minute))
+		if o.Kind == "restart_loop" {
+			return
+		}
+	}
+	t.Error("40 crashes in an hour and no alert")
 }
 
 func TestContainerHealthOnTop(t *testing.T) {

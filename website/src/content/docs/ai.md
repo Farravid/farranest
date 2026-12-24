@@ -43,7 +43,7 @@ The assistant opens from its button in the top bar, or from the command palette 
 
 - It uses the same tools as the [MCP server](../mcp/), with **your** permissions. If your user can only read, the chat can only look.
 - Reading is done without asking.
-- Changes that are easy to put right are done at once, and the conversation shows what was done: start or restart a container or a unit, open or close a maintenance window, go back from the last update of a container, check for updates, reread a backup repository, prepare a fix for you to decide on, create, edit, pause, archive or recover a monitor or a service, accept or dismiss a discovered one, stop ignoring something you removed, rename a machine or change its thresholds, mark a machine or a Proxmox guest as always on or not, acknowledge or silence an incident, and change the memory, CPU, restart or healthcheck times of an app in its compose file. When the change can be undone and you are an administrator, it has an **Undo** button. A restart has none.
+- Changes that are easy to put right are done at once, and the conversation shows what was done: start or restart a container or a unit, open or close a maintenance window, go back from the last update of a container, check for updates, reread a backup repository, prepare a fix for you to decide on, create, edit, pause, archive or recover a monitor or a service, accept or dismiss a discovered one, stop ignoring something you removed, rename a machine or change its thresholds, mark a machine or a Proxmox guest as always on or not, acknowledge or silence an incident, and change the memory, CPU, restart or healthcheck times of an app in its compose file, within [some ranges](#what-an-agent-changes-in-a-compose-file-by-itself). When the change can be undone and you are an administrator, it has an **Undo** button. A restart has none.
 - Everything else (stop, update, delete, mark a device as known, clean up Docker, tasks, jobs, backups, pull requests, network scans, skipping an update, going back to an earlier version of a task or an agent, undoing what the autopilot did, any other change of a compose file, and every change of an `.env` or of an app's own configuration) appears as a card that Farranest writes, not the model, and only happens when you press **Confirm**. So does anything that would stop Farranest itself, such as restarting its container or Docker on its machine. A script, backup plan or agent criteria on the card is shown in full with its line breaks. A skipped version and a discarded fix can be undone from the audit log; a fix comes back only while the update has no newer proposal.
 - It can [change an app's configuration](../security/#changing-an-apps-files) on the machines that allow it. The card shows the lines that go and the ones that come. Farranest then checks that the container stays up and its monitors pass, and puts the file back if they don't. It never sees or writes a password.
 - It finds things that are not in the lists: archived and paused monitors, archived services, and what Farranest stopped adding because you removed it. "The Library monitor is lost" is enough; you don't need its number, nor the exact spelling: accents, capitals and separators don't matter.
@@ -56,6 +56,24 @@ The assistant opens from its button in the top bar, or from the command palette 
 - It answers in the language of your last message.
 - Conversations are stored in your Farranest, and each person sees only their own.
 - Temperature is 0 for tool use and the agent loop, so decisions repeat.
+
+### What an agent changes in a compose file by itself
+
+On a machine that allows it, the assistant changes these settings of the app you are asking about without a card. A value outside the range asks you first, and so does taking one of them away.
+
+| Setting | Values |
+|---|---|
+| `mem_limit`, `mem_reservation`, `memswap_limit`, `shm_size`, and the memory in `deploy.resources` | From 6 MB to the memory of the machine |
+| `cpus`, and the CPUs in `deploy.resources` | From 0.05 to the CPUs of the machine |
+| `cpu_shares` | 64 to 8192 |
+| `pids_limit`, and the one in `deploy.resources` | 10 to 32768 |
+| `restart` | `always` or `unless-stopped`. `on-failure`, only if the app was not on one of those two |
+| `stop_grace_period` | 1 second to 10 minutes |
+| `interval`, `start_interval` and `timeout` of the healthcheck | 1 second to 10 minutes |
+| `start_period` of the healthcheck | 0 to 30 minutes |
+| `retries` of the healthcheck | 1 to 30 |
+
+A low limit inside the range can still leave an app short later. The change is in *Activity*, with its **Undo** button.
 
 ## Skills
 

@@ -16,7 +16,7 @@ import (
 // newEdits wires the changes of the apps' files (internal/appedit).
 func newEdits(readOnly bool, fl *fleet.Fleet, engine *uptime.Engine, upds *updates.Manager, auditLog *audit.Log, disp *notify.Dispatcher, log *slog.Logger) *appedit.Manager {
 	return &appedit.Manager{
-		DB: fl.DB, Fleet: fl, Audit: auditLog, ReadOnly: readOnly, Updating: upds.Busy, Notify: disp.Send, Log: log, Times: appedit.DefaultTimes,
+		DB: fl.DB, Fleet: fl, Audit: auditLog, ReadOnly: readOnly, Turns: upds, Updating: upds.Busy, Forget: fl.ForgetRestarts, Notify: disp.Send, Log: log, Times: appedit.DefaultTimes,
 		Git: func() appedit.Git {
 			g, _ := upds.GitOps().(appedit.Git)
 			return g

@@ -30,11 +30,6 @@ func (t *RestartTracker) observe(id int64, count int, now time.Time) int {
 	prev, seen := t.last[id]
 	t.last[id] = count
 	ups := prune(t.ups[id], now.Add(-loopWindow))
-	// The count starts again when someone starts the container or makes it
-	// anew: what it did before says nothing about how it is now.
-	if count < prev {
-		ups, prev = nil, 0
-	}
 	if seen && count > prev {
 		for i := 0; i < count-prev && i < loopRestarts; i++ {
 			ups = append(ups, now)
@@ -42,6 +37,16 @@ func (t *RestartTracker) observe(id int64, count int, now time.Time) int {
 	}
 	t.ups[id] = ups
 	return len(ups)
+}
+
+// Forget drops what is known of a monitor's restarts, after Farranest changed
+// or restarted its container to fix it: those from before say nothing about how
+// it is now.
+func (t *RestartTracker) Forget(id int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.last, id)
+	delete(t.ups, id)
 }
 
 // KindContainerGone: the container no longer exists (Docker says 404, or the

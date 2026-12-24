@@ -165,6 +165,19 @@ func (l *Look) closed(p string) string {
 
 // veto says why nothing at real is read, whoever declares it.
 func (f *appFiles) veto(real string) string {
+	if why := f.vetoMachine(real); why != "" {
+		return why
+	}
+	for part := range strings.SplitSeq(real, "/") {
+		if skipDirs[part] {
+			return "it is inside " + part
+		}
+	}
+	return ""
+}
+
+// vetoMachine: what belongs to the machine and not to any app.
+func (f *appFiles) vetoMachine(real string) string {
 	if f.onNetwork(real) {
 		return onNetwork
 	}
@@ -184,11 +197,6 @@ func (f *appFiles) veto(real string) string {
 	// The same with another data-root.
 	if b := filepath.Base(real); containerStore.MatchString(real) || b == "config.v2.json" || b == "hostconfig.json" {
 		return config
-	}
-	for part := range strings.SplitSeq(real, "/") {
-		if skipDirs[part] {
-			return "it is inside " + part
-		}
 	}
 	return ""
 }

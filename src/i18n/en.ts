@@ -1526,7 +1526,7 @@ export const en: Record<keyof typeof es, string> = {
   'chat.askUpdate': "How risky is updating {name} from {from} to {to}? Read the release notes and tell me what I should check first.",
   'chat.paletteAsk': "Ask the AI: “{q}”",
   'chat.placeholder': "Type your question…",
-  'chat.placeholderPending': "Confirm or cancel, or type something else…",
+  'chat.placeholderPending': "Confirm, cancel or type…",
   'chat.send': "Send",
   'chat.stop': "Stop",
   'chat.hint': "Enter to send · Shift+Enter for a new line. The AI can be wrong: Farranest asks you before any change that is not easy to put right.",

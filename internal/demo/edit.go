@@ -58,9 +58,10 @@ func (a *agent) edit(name string, args any) (any, error) {
 		}
 		p.Keys = append(p.Keys, "services."+q.Container+"."+key)
 		if !slices.Contains(demoFree, key) {
-			p.Free, p.Why = false, append(p.Why, "it changes services."+q.Container+"."+key)
+			p.Free, p.Why = false, []string{"it changes more than limits, restarts and health check times"}
 		}
 	}
+	p.State = version(q.Path + raw + c.Raw)
 	if name == "edit.apply" {
 		if !p.Free && !q.Approved {
 			return nil, errors.New("needs_person: " + strings.Join(p.Why, "; "))

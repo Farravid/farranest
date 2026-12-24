@@ -108,9 +108,15 @@ func TestDiff(t *testing.T) {
 	}
 }
 
-func TestHidden(t *testing.T) {
-	got := Hidden("env", "A=\"some value\"\n# x\n")
-	if !slices.Contains(got, "some value") || !slices.Contains(got, `"some value"`) {
-		t.Errorf("%q", got)
+// YAML ends a line where a card does not, and some characters are not seen.
+func TestWhatIsNotSeen(t *testing.T) {
+	const raw = "services:\n  app:\n    mem_limit: 24m\n"
+	for _, c := range []string{"\u0085", "\u2028", "\u2029", "\r", "\u202e", "\u200b", "\ufeff", "\x1b"} {
+		if _, err := Apply("compose", "/srv/compose.yaml", raw, "    mem_limit: 24m", "    mem_limit: 24m # more memory"+c+"    privileged: true"); err == nil || !strings.Contains(err.Error(), "not seen as it is") {
+			t.Errorf("%q: %v", c, err)
+		}
+	}
+	if _, err := Apply("compose", "/srv/compose.yaml", strings.ReplaceAll(raw, "\n", "\r\n"), "    mem_limit: 24m\r\n", "    mem_limit: 48m\r\n    cpus: 1\r\n"); err != nil {
+		t.Errorf("normal line ends of Windows: %v", err)
 	}
 }

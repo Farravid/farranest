@@ -21,8 +21,13 @@ type editor struct {
 	approved []bool
 }
 
+type noTurns struct{}
+
+func (noTurns) Turn(context.Context, string) (string, error) { return "x", nil }
+func (noTurns) Hold(string) (func(), bool)                   { return func() {}, true }
+
 func (e *editor) EditPreview(_ context.Context, _ string, q agentproto.EditArgs) (agentproto.EditPreview, error) {
-	p := agentproto.EditPreview{Path: q.Path, Kind: "compose", Version: "v", Free: e.free, Diff: []agentproto.DiffLine{{Op: "+", Text: q.New}}}
+	p := agentproto.EditPreview{Path: q.Path, Kind: "compose", Version: "v", State: "s1", Free: e.free, Diff: []agentproto.DiffLine{{Op: "+", Text: q.New}}}
 	if !e.free {
 		p.Why = []string{"it changes services.web.ports"}
 	}
@@ -41,7 +46,7 @@ func (e *editor) EditApply(_ context.Context, _ string, q agentproto.EditArgs) (
 func TestEditRoute(t *testing.T) {
 	c, _, local := newFleetServer(t)
 	e := &editor{Fleet: c.srv.Fleet}
-	c.srv.Edits = &appedit.Manager{DB: c.srv.Store.DB, Fleet: e, Audit: c.srv.Audit, Log: c.srv.Log, Times: appedit.DefaultTimes}
+	c.srv.Edits = &appedit.Manager{DB: c.srv.Store.DB, Fleet: e, Turns: noTurns{}, Audit: c.srv.Audit, Log: c.srv.Log, Times: appedit.DefaultTimes}
 	if err := c.srv.Edits.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +56,12 @@ func TestEditRoute(t *testing.T) {
 	web := "/api/v1/containers/" + strconv.FormatInt(local, 10) + "%3Aweb/files/"
 	in := map[string]any{"path": "/srv/web/compose.yaml", "old": "a", "new": "80:80", "version": "v"}
 
-	if st, out := c.bearer(looker, "POST", web+"preview", in); st != 200 || out["free"] != false {
+	// Docker Compose reads the text to tell what it does, so looking takes the
+	// permission to change it.
+	if st, out := c.bearer(looker, "POST", web+"preview", in); st != 403 {
+		t.Errorf("preview with a key that only reads: %d %v", st, out)
+	}
+	if st, out := c.bearer(admin, "POST", web+"preview", in); st != 200 || out["free"] != false {
 		t.Errorf("preview: %d %v", st, out)
 	}
 	if st, out := c.bearer(looker, "POST", web+"content", in); st != 403 {
@@ -67,8 +77,11 @@ func TestEditRoute(t *testing.T) {
 	if st, out := c.bearer(admin, "POST", web+"content", in); st != 202 {
 		t.Errorf("a key: %d %v", st, out)
 	}
-	var detail string
-	c.srv.Store.DB.QueryRow(`SELECT detail FROM approvals`).Scan(&detail)
+	var detail, body string
+	c.srv.Store.DB.QueryRow(`SELECT detail, body FROM approvals`).Scan(&detail, &body)
+	if !strings.Contains(body, `"state":"s1"`) {
+		t.Errorf("the approval is not tied to what was seen: %s", body)
+	}
 	if len(e.approved) != 0 {
 		t.Fatalf("written without a person: %v", e.approved)
 	}
@@ -101,6 +114,11 @@ func TestEditRoute(t *testing.T) {
 		}
 	}
 	db.Exec(`UPDATE pilot_actions SET state='applying' WHERE id=1`)
+	// Without the state of what the person saw, nothing says it is still that.
+	if st, b := do(pilot, map[string]string{"X-Farranest-Pilot-Action": "1"}); st != 409 || !strings.Contains(b, "approval_required") || len(e.approved) != 0 {
+		t.Errorf("approved, but not this: %d %s", st, b)
+	}
+	in["state"] = "s1"
 	do(pilot, map[string]string{"X-Farranest-Pilot-Action": "1"})
 	sam.Unasked = false
 	do(sam, nil)

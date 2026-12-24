@@ -24,6 +24,9 @@ type EditArgs struct {
 	// Approved: a person has seen the diff of this version. Without it,
 	// edit.apply only does what EditPreview.Free allows.
 	Approved bool `json:"approved,omitempty"`
+	// State is the EditPreview.State of what that person saw. Another one now
+	// and nothing is written.
+	State string `json:"state,omitempty"`
 }
 
 // EditPreview is what a change would do. Nothing is written.
@@ -41,6 +44,18 @@ type EditPreview struct {
 	// lose anything. Else Why says what a person has to look at.
 	Free bool     `json:"free"`
 	Why  []string `json:"why"`
+	// State sums up the change, what Docker Compose makes of the project with
+	// and without it and the files it reads: if any of it changes, so does
+	// this. It tells nothing by itself.
+	State string `json:"state"`
+}
+
+// Says is what a person who decides has to read before the diff.
+func (p EditPreview) Says() []string {
+	if len(p.Keys) == 0 {
+		return p.Why
+	}
+	return append([]string{"it changes " + strings.Join(p.Keys, ", ")}, p.Why...)
 }
 
 // DiffLine is one line of a file diff: " " context, "-" removed, "+" added.
@@ -61,6 +76,10 @@ type EditRestored struct {
 
 // NoEdit starts the error for an id the agent keeps nothing of: it never wrote it.
 const NoEdit = "there is no change with id"
+
+// NotBack starts the error of a change that failed once written and whose file
+// could not be put back.
+const NotBack = "the file is changed and could not be put back"
 
 // DiffText is a diff as text: "- " removed, "+ " added, "  " kept.
 func DiffText(d []DiffLine) string {

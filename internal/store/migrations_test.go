@@ -228,3 +228,32 @@ func TestGuestPowerChoicesSurviveTheUpgrade(t *testing.T) {
 		t.Fatalf("chosen %q, %v", chosen, err)
 	}
 }
+
+// The table of the changes of apps comes to a database that is in use.
+func TestAppEditsOverData(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`DROP TABLE app_edits`,
+		`DELETE FROM schema_migrations WHERE name='0013_app_edits.sql'`,
+		`INSERT INTO monitors(id,config,created_at) VALUES(1,'{}',0)`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	s.Close()
+	for range 2 {
+		if s, err = Open(dir); err != nil {
+			t.Fatal(err)
+		}
+		var monitors, edits int
+		if err := s.DB.QueryRow(`SELECT (SELECT count(*) FROM monitors),(SELECT count(*) FROM app_edits)`).Scan(&monitors, &edits); err != nil || monitors != 1 || edits != 0 {
+			t.Fatal(monitors, edits, err)
+		}
+		s.Close()
+	}
+}

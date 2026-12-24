@@ -156,12 +156,14 @@ type Card struct {
 	Solve map[string]any `yaml:"solve"`
 }
 
+var strict = compose.Strict
+
 func parseScene(text string) (*Scene, error) {
 	s := &Scene{}
-	if err := compose.Strict(text, s); err != nil {
+	if err := strict(text, s); err != nil {
 		return nil, err
 	}
-	return s, compose.Strict(s.Compose, &s.stack)
+	return s, strict(s.Compose, &s.stack)
 }
 
 // port is where the homelab's machine publishes a service.

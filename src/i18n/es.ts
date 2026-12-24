@@ -1524,7 +1524,7 @@ export const es = {
   'chat.askUpdate': "¿Qué riesgo tiene actualizar {name} de {from} a {to}? Lee las notas de la versión y dime qué debería revisar antes.",
   'chat.paletteAsk': "Preguntar a la IA: «{q}»",
   'chat.placeholder': "Escribe tu pregunta…",
-  'chat.placeholderPending': "Confirma o cancela, o escribe otra cosa…",
+  'chat.placeholderPending': "Confirma, cancela o escribe…",
   'chat.send': "Enviar",
   'chat.stop': "Parar",
   'chat.hint': "Intro para enviar · Mayús+Intro para otra línea. La IA puede equivocarse: Farranest te pide confirmación antes de cualquier cambio que no tenga fácil arreglo.",

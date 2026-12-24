@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -192,4 +193,8 @@ func attributes(fd int) (map[string][]byte, error) {
 		out[string(name)] = v[:n]
 	}
 	return out, nil
+}
+
+func (a *Agent) size() machineSize {
+	return machineSize{float64(memTotal(a.look.proc())), float64(runtime.NumCPU())}
 }
