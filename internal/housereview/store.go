@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/farravid/farranest/internal/store"
@@ -29,7 +28,9 @@ type Finding struct {
 	Title      string     `json:"title"`
 	Detail     string     `json:"detail"`
 	Proof      string     `json:"proof,omitempty"`
+	Pattern    string     `json:"-"`
 	Probe      string     `json:"-"`
+	Base       int64      `json:"-"`
 	Verdict    string     `json:"verdict"`
 	Why        string     `json:"why,omitempty"`
 	Todo       string     `json:"todo,omitempty"`
@@ -41,28 +42,17 @@ type Finding struct {
 	KnownAt    *time.Time `json:"knownAt,omitempty"`
 	KnownBy    string     `json:"knownBy,omitempty"`
 	EndedAt    *time.Time `json:"endedAt,omitempty"`
+	// NeedsScope is the permission that whoever asked lacks to read the rest.
+	NeedsScope string `json:"needsScope,omitempty"`
 
 	notifiedLevel int
 }
 
-func (f Finding) id() string { return f.Kind + " " + f.Resource }
+func (f Finding) id() string { return identity(f.Kind, f.Resource, f.Pattern) }
 
-// container is the finding's container, "" when it is about something else.
-func (f Finding) container() string {
-	id, ok := strings.CutPrefix(f.Resource, "container:")
-	if !ok {
-		return ""
-	}
-	return id
-}
-
-func (f Finding) unit() string {
-	if rest, ok := strings.CutPrefix(f.Resource, "unit:"); ok {
-		_, u, _ := strings.Cut(rest, ":")
-		return u
-	}
-	return ""
-}
+// FromLog says whether it was read in a log, so that its proof and the agent's
+// words may repeat what the log says.
+func (f Finding) FromLog() bool { return f.Pattern != "" || f.Proof != "" }
 
 // news: the person has not been told of it as it is now.
 func (f Finding) news() bool {
@@ -78,8 +68,8 @@ type Run struct {
 	By         string    `json:"by"` // schedule | person
 	Machines   int       `json:"machines"`
 	Containers int       `json:"containers"`
-	// Unread are the machines that could not be read.
-	Unread []string `json:"unread"`
+	// Unread is what could not be looked at, and why.
+	Unread []Unread `json:"unread"`
 	// Parts are the calls to the model, and Failed those with no valid answer.
 	Parts  int `json:"parts"`
 	Failed int `json:"failed"`
@@ -100,8 +90,15 @@ type state struct {
 	Fails int  `json:"fails"`
 	Last  *Run `json:"last"`
 	// Restarts are the containers' counts at RestartsAt.
-	Restarts   map[string]int `json:"restarts"`
-	RestartsAt time.Time      `json:"restartsAt"`
+	Restarts   map[string]restarts `json:"restarts"`
+	RestartsAt time.Time           `json:"restartsAt"`
+}
+
+// restarts is a container's count, and when Docker created it: another one with
+// its name counts from zero.
+type restarts struct {
+	Count   int    `json:"count"`
+	Created string `json:"created,omitempty"`
 }
 
 // Store keeps the findings and how the last review went.
@@ -114,7 +111,7 @@ func (s Store) state(ctx context.Context) (st state) {
 
 func (s Store) setState(ctx context.Context, st state) error { return s.S.PutJSON(ctx, stateKey, st) }
 
-const columns = `id,kind,resource,machine_id,name,link,level,title,detail,proof,probe,verdict,why,todo,action,coalesce(action_id,0),first_seen,last_seen,notified_at,notified_level,known_at,known_by,ended_at`
+const columns = `id,kind,resource,pattern,base,machine_id,name,link,level,title,detail,proof,probe,verdict,why,todo,action,coalesce(action_id,0),first_seen,last_seen,notified_at,notified_level,known_at,known_by,ended_at`
 
 func (s Store) list(ctx context.Context, where string, args ...any) ([]Finding, error) {
 	rows, err := s.S.DB.QueryContext(ctx, `SELECT `+columns+` FROM house_findings WHERE `+where, args...)
@@ -127,7 +124,7 @@ func (s Store) list(ctx context.Context, where string, args ...any) ([]Finding, 
 		var f Finding
 		var first, last int64
 		var told, known, ended sql.NullInt64
-		if err := rows.Scan(&f.ID, &f.Kind, &f.Resource, &f.MachineID, &f.Name, &f.Link, &f.Level, &f.Title, &f.Detail, &f.Proof, &f.Probe, &f.Verdict, &f.Why, &f.Todo,
+		if err := rows.Scan(&f.ID, &f.Kind, &f.Resource, &f.Pattern, &f.Base, &f.MachineID, &f.Name, &f.Link, &f.Level, &f.Title, &f.Detail, &f.Proof, &f.Probe, &f.Verdict, &f.Why, &f.Todo,
 			&f.Action, &f.ActionID, &first, &last, &told, &f.notifiedLevel, &known, &f.KnownBy, &ended); err != nil {
 			return nil, err
 		}
@@ -157,19 +154,29 @@ func (s Store) Ended(ctx context.Context, since time.Time) ([]Finding, error) {
 }
 
 // put writes down a candidate and returns its row. The agent's words stay
-// until it says others.
+// until it says others, but what it thought of something that is now more serious
+// no longer counts.
 func (s Store) put(ctx context.Context, c Candidate, now time.Time) (int64, error) {
 	var id int64
-	err := s.S.DB.QueryRowContext(ctx, `INSERT INTO house_findings(kind,resource,machine_id,name,link,level,title,detail,proof,probe,first_seen,last_seen)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(kind,resource) WHERE ended_at IS NULL DO UPDATE SET machine_id=excluded.machine_id,name=excluded.name,link=excluded.link,level=excluded.level,
-			title=excluded.title,detail=excluded.detail,proof=excluded.proof,probe=excluded.probe,last_seen=excluded.last_seen
-		RETURNING id`, c.Kind, c.Resource, c.MachineID, c.Name, c.Link, c.Level, c.Title, c.Detail, c.Proof, c.Probe, now.UnixMilli(), now.UnixMilli()).Scan(&id)
+	err := s.S.DB.QueryRowContext(ctx, `INSERT INTO house_findings(kind,resource,pattern,base,machine_id,name,link,level,title,detail,proof,probe,first_seen,last_seen)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(kind,resource,pattern) WHERE ended_at IS NULL DO UPDATE SET base=excluded.base,machine_id=excluded.machine_id,name=excluded.name,link=excluded.link,level=excluded.level,
+			title=excluded.title,detail=excluded.detail,proof=excluded.proof,probe=excluded.probe,last_seen=excluded.last_seen,
+			verdict=iif(excluded.level>level,'',verdict),why=iif(excluded.level>level,'',why),todo=iif(excluded.level>level,'',todo)
+		RETURNING id`, c.Kind, c.Resource, c.Pattern, c.Base, c.MachineID, c.Name, c.Link, c.Level, c.Title, c.Detail, c.Proof, c.Probe, now.UnixMilli(), now.UnixMilli()).Scan(&id)
 	return id, err
 }
 
 func (s Store) end(ctx context.Context, id int64, now time.Time) error {
 	_, err := s.S.DB.ExecContext(ctx, `UPDATE house_findings SET ended_at=? WHERE id=? AND ended_at IS NULL`, now.UnixMilli(), id)
+	return err
+}
+
+// keepEnded is how long a finding that ended is kept.
+const keepEnded = 90 * day
+
+func (s Store) prune(ctx context.Context, now time.Time) error {
+	_, err := s.S.DB.ExecContext(ctx, `DELETE FROM house_findings WHERE ended_at<?`, now.Add(-keepEnded).UnixMilli())
 	return err
 }
 

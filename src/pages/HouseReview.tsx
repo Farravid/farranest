@@ -73,6 +73,7 @@ export function HouseReviewPage() {
   const aside = s.findings.filter((f) => !f.knownAt && f.verdict === 'aside')
   const known = s.findings.filter((f) => f.knownAt)
   const last = s.last
+  const unread = last?.unread ?? []
   const know = (f: HouseFinding, on: boolean) => act(() => (on ? api.post(`/house-review/findings/${f.id}/known`) : api.del(`/house-review/findings/${f.id}/known`)))
 
   return (
@@ -97,7 +98,6 @@ export function HouseReviewPage() {
       </p>
       {last?.error && <Warn tone="error">{t('hr.error', { error: last.error })}</Warn>}
       {!!last && !last.error && last.failed > 0 && <Warn tone="warn">{t('hr.failed', { n: last.failed, total: last.parts })}</Warn>}
-      {!!last?.unread?.length && <Warn tone="warn">{t('hr.unread', { names: last.unread.join(', ') })}</Warn>}
 
       <section className="panel">
         <div className="panel__header">
@@ -110,12 +110,44 @@ export function HouseReviewPage() {
               <Finding key={f.id} f={f} button={isAdmin && <KnowButton on={() => know(f, true)} busy={busy} />} />
             ))}
           </ul>
-        ) : last && !last.error ? (
+        ) : last && (last.error || last.failed > 0 || unread.length > 0) ? (
+          <EmptyState icon={<SearchCheck />} title={t('hr.partial')} body={t('hr.partialBody')} />
+        ) : last ? (
           <EmptyState icon={<Check />} title={t('hr.fine')} body={t('hr.fineBody')} />
         ) : (
           <EmptyState icon={<SearchCheck />} title={t('hr.nothing')} body={t('hr.nothingBody')} />
         )}
       </section>
+
+      {unread.length > 0 && (
+        <section className="panel">
+          <div className="panel__header">
+            <h2 className="panel__title">{t('hr.unread')}</h2>
+          </div>
+          <p className="hr-foldsub">{t('hr.unreadSub')}</p>
+          <ul className="hr-list">
+            {unread.map((u, i) => (
+              <li key={i} className="hr-item">
+                <div className="hr-item__main">
+                  <div className="hr-item__head">
+                    {(u.machine || u.names.length > 0) && <strong>{[u.machine, u.names.join(', ')].filter(Boolean).join(' · ')}</strong>}
+                    {u.kinds.length ? (
+                      u.kinds.map((k) => (
+                        <span key={k} className="badge">
+                          {t(`hr.kind.${k}` as Key)}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="badge">{t('hr.unreadAll')}</span>
+                    )}
+                  </div>
+                  <p>{u.why}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <Fold title={t('hr.aside')} sub={t('hr.asideSub')} items={aside}>
         {(f) => <Finding key={f.id} f={f} button={isAdmin && <KnowButton on={() => know(f, true)} busy={busy} />} />}
@@ -198,6 +230,7 @@ function Finding({ f, button }: { f: HouseFinding; button?: ReactNode }) {
             <b>{t('hr.todo')}</b> {f.todo}
           </p>
         )}
+        {f.needsScope && <p className="muted">{t('hr.needsLogs')}</p>}
         {f.proof && <pre className="code-block code-block--wrap">{f.proof}</pre>}
         {f.action && (
           <p>

@@ -2024,18 +2024,22 @@ With AI off, over the hourly cap or on error, the pilot's rule acts as before.
 `internal/housereview` looks once a day (`schedule.Daily`, 02:00 by default) for what is not an incident yet, and only
 with a model for the agent `review`:
 
-1. **Checks in code** (`checks.go`, `logs.go`) over what Farranest holds, four machines at a time. What has an open
-   incident is skipped. New log errors are lines of the last day that were not in the week before.
-2. A finding is **kind + resource**. `house_findings` has one open row for each, whatever its text says. It is stored
-   before the model is asked, so nothing is lost when the model fails. A row nobody sees any more ends, except those of
-   a machine or a log that could not be read (`hold`).
+1. **Checks in code** (`checks.go`, `logs.go`) over what Farranest holds, four machines at a time. Each check returns
+   a `reading` for everything it looked at: found, gone, or unknown with its reason. The zero value is unknown, and so is
+   an open finding no check answered about (`absent`). `settle` ends only what is gone, and everything unknown goes to
+   `Run.Unread`, which the page shows and the model gets. New log errors are lines of the last day whose whole pattern was
+   not in the week before; a search cut short that finds nothing is unknown.
+2. A finding is **kind + resource + pattern**; the pattern tells apart the errors of one log and is empty for the rest.
+   `house_findings` has one open row for each, whatever its text says. It is stored before the model is asked, so nothing
+   is lost when the model fails. A log has at most 3 open rows nobody knows about. Ended rows are deleted after 90 days.
 3. **The agent judges in parts** of at most 12,000 characters: `tell` or aside, with the reason. A part that fails leaves its
    findings unjudged and the rest go on. What it adds of its own (`also`) needs a quote from a container's log, which
    Farranest looks for again; without it, it is discarded and counted.
 4. **One notice** (`review.house`) with what is new. A row is told once, and again only if its level rises. A known row is
    neither told nor sent to the model.
 5. Its actions go to the pilot as the watchdog's, with `findingId` instead of `incidentId`: a proposal ends with its
-   finding, and the check is that the app's monitor keeps passing.
+   finding, and the check is that the app's monitor keeps passing. `own.MayStop`, which the MCP tools use too, refuses what
+   Farranest runs on.
 
 ### Diagnose
 

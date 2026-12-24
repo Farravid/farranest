@@ -136,10 +136,10 @@ var readTools = []tool{
 			return call{Method: "GET", Path: withQuery(path+"/activity", q)}
 		}},
 	{Name: "get_house_review", Title: "House review", Scopes: read, Class: Look, Idempotent: true,
-		Description: "What the daily review of the whole homelab found that is not a failure yet (disks that fill, backups that shrank or were never tried, certificates, restarts, new errors, memory, broken connections, what has no backup or monitor), with its proof, why it matters and what to do; what went away in the last week; and how the last review went.",
+		Description: "What the daily review of the whole homelab found that is not a failure yet (disks that fill, backups that shrank or were never tried, certificates, restarts, new errors, memory, broken connections, what has no backup or monitor), with its proof, why it matters and what to do; what went away in the last week; and how the last review went, with what it could not look at and why (unread): that is not known to be fine. What was found in a log comes without its proof, why and what to do, and with needsScope, unless the key has the logs permission.",
 		Untrusted: []string{"$.findings[*].name", "$.findings[*].title", "$.findings[*].detail", "$.findings[*].proof", "$.findings[*].why", "$.findings[*].todo",
 			"$.findings[*].resource", "$.findings[*].link", "$.findings[*].action", "$.ended[*].name", "$.ended[*].title", "$.ended[*].detail", "$.ended[*].proof", "$.ended[*].why", "$.ended[*].todo",
-			"$.ended[*].resource", "$.ended[*].link", "$.ended[*].action", "$.last.unread", "$.last.error"},
+			"$.ended[*].resource", "$.ended[*].link", "$.ended[*].action", "$.last.unread[*].machine", "$.last.unread[*].names", "$.last.unread[*].why", "$.last.error"},
 		Build: func(a args) call { return call{Method: "GET", Path: "/api/v1/house-review"} }},
 	{Name: "get_pilot_digest", Title: "Autopilot summary", Scopes: read, Class: Look, Idempotent: true,
 		Description: "The autopilot's summary of a day or a week: what changed, what it did, what waits for approval and the incidents.",

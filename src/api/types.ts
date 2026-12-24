@@ -952,6 +952,8 @@ export interface HouseFinding {
   knownAt?: string
   knownBy?: string
   endedAt?: string
+  /** The permission this session lacks to see proof, why and todo. */
+  needsScope?: string
 }
 
 export interface HouseReviewState {
@@ -965,7 +967,8 @@ export interface HouseReviewState {
     by: 'schedule' | 'person'
     machines: number
     containers: number
-    unread: string[]
+    /** What could not be looked at. No kinds = everything; no machine = the whole house; no names = the machine itself. */
+    unread: { kinds: string[]; machine: string; names: string[]; why: string }[]
     parts: number
     failed: number
     found: number

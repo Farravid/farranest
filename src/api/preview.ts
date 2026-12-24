@@ -2289,7 +2289,7 @@ on('GET', '/house-review', (): HouseReviewState => ({
   ai: true,
   running: houseRunning,
   next: nextAt('02:00'),
-  last: { at: houseLast, durationMs: 194_000, by: 'schedule', machines: 2, containers: containers.length, unread: [], parts: 1, failed: 0, found: 4, new: 3, discarded: 0, tokens: 18_240, model: 'local-model' },
+  last: { at: houseLast, durationMs: 194_000, by: 'schedule', machines: 2, containers: containers.length, unread: [{ kinds: ['log_errors'], machine: 'tower', names: [], why: 'Reading logs is turned off in its agent' }], parts: 1, failed: 0, found: 4, new: 3, discarded: 0, tokens: 18_240, model: 'local-model' },
   findings: houseFindings,
   ended: [],
 }))

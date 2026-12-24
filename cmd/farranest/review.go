@@ -56,12 +56,12 @@ func newReview(d reviewDeps) *housereview.Service {
 			}
 			return d.fl.LookLogs(ctx, machine, q)
 		},
-		Diagnose: func(ctx context.Context, machine int64) ([]string, error) {
+		Diagnose: func(ctx context.Context, machine int64) (abnormal, unread []string, err error) {
 			rep, err := diag.Diagnose(ctx, who, diagnose.Subject{Kind: "machine", ID: fmt.Sprint(machine)})
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			return rep.Abnormal, nil
+			return rep.Abnormal, rep.Unread, nil
 		},
 		Remedies: func(ctx context.Context, machine int64) (out []housereview.Remedy) {
 			for _, r := range vigilante.Remedies(ctx, d.doer, who, machine) {
@@ -85,30 +85,33 @@ func newReview(d reviewDeps) *housereview.Service {
 }
 
 func gatherHouse(ctx context.Context, d reviewDeps) housereview.House {
+	backups, px := d.fl.Backups(), d.px.View(ctx)
 	h := housereview.House{Machines: d.fl.Machines(), Containers: d.fl.Containers(0), Monitors: d.engine.Views(),
-		Jobs: d.fl.Jobs("backup"), Stores: d.fl.Backups().Stores, Guests: d.px.View(ctx).Guests}
-	repos, err := d.fl.Repos(ctx)
-	if err != nil {
-		h.Unread = append(h.Unread, housereview.BackupUntested)
+		Jobs: backups.Jobs, Stores: backups.Stores, BackupErrors: backups.Errors, Proxmox: px.State, Guests: px.Guests}
+	for _, a := range px.Ambiguous {
+		h.Unlinked = append(h.Unlinked, a.MachineID)
 	}
-	h.Repos = repos
-	// A proxy or a network that was not read leaves names that lead nowhere.
-	all := true
-	for _, m := range h.Machines {
-		all = all && (housereview.Answers(m, time.Now()) || m.Status == "pending")
+	var err error
+	if h.Repos, err = d.fl.Repos(ctx); err != nil {
+		h.ReposUnread = "The backup repositories could not be read"
 	}
 	devs, err := d.netw.Devices(ctx, "", "")
-	if err != nil || !all {
-		h.Unread = append(h.Unread, housereview.BrokenConnection)
+	if err != nil {
+		h.NamesUnread = "The devices of the network could not be read"
 	}
 	for _, x := range devs {
 		h.Names = append(h.Names, x.Hostname, x.Name)
 	}
-	if all && err == nil {
-		for _, n := range d.homelab.Graph().Nodes {
-			if n.Kind == "route" && n.StatusText != nil && strings.HasPrefix(*n.StatusText, "Can't find ") {
-				h.Routes = append(h.Routes, housereview.Route{Host: n.Label, Text: *n.StatusText})
-			}
+	// What a route leads to may be on a machine that does not answer.
+	h.RoutesUnread = h.NamesUnread
+	for _, m := range h.Machines {
+		if !housereview.Answers(m, time.Now()) && m.Status != "pending" {
+			h.RoutesUnread = "The routes of the proxy may lead to a machine that does not answer"
+		}
+	}
+	for _, n := range d.homelab.Graph().Nodes {
+		if n.Kind == "route" && n.StatusText != nil && strings.HasPrefix(*n.StatusText, "Can't find ") {
+			h.Routes = append(h.Routes, housereview.Route{Host: n.Label, Text: *n.StatusText})
 		}
 	}
 	return h

@@ -78,6 +78,7 @@ func TestResolveNetworkMode(t *testing.T) {
 func TestApplyFacts(t *testing.T) {
 	in := &dockerapi.Inspect{}
 	in.HostConfig.NetworkMode = "photos_default"
+	in.HostConfig.ExtraHosts, in.Created = []string{"nas:192.0.2.5", "db=2001:db8::5", "odd"}, "2026-11-01T10:00:00.5Z"
 	in.Config.ExposedPorts = map[string]struct{}{"3001/tcp": {}, "2283/tcp": {}}
 	in.Config.Env = []string{"DB_HOSTNAME=immich-postgres", "DB_PASSWORD=x"}
 	in.NetworkSettings.Networks = map[string]dockerapi.EndpointSettings{
@@ -99,6 +100,9 @@ func TestApplyFacts(t *testing.T) {
 	want := []agentproto.ContainerNet{
 		{Name: "photos_default", Driver: "bridge", IP: "172.21.0.3", Subnet: "172.21.0.0/16", Gateway: "172.21.0.1", Aliases: []string{"server"}},
 		{Name: "proxy", IP: "172.20.0.9", Subnet: "172.20.0.0/16"},
+	}
+	if !reflect.DeepEqual(ct.ExtraHosts, []string{"nas", "db"}) || ct.Created != in.Created {
+		t.Fatalf("extra hosts %v, created %q", ct.ExtraHosts, ct.Created)
 	}
 	if !reflect.DeepEqual(ct.Networks, want) {
 		t.Fatalf("networks %+v", ct.Networks)

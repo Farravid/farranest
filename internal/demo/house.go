@@ -66,5 +66,8 @@ func SeedHouseReview(ctx context.Context, st *store.Store, now time.Time) {
 			f.kind, f.resource, f.machine, f.name, f.link, f.level, f.title, f.detail, f.proof, f.verdict, f.why, f.todo, at(f.first), seen.UnixMilli(), at(f.notified), f.level, at(f.known), by, at(f.end))
 	}
 	st.PutJSON(ctx, "house-review", map[string]any{"lastDaily": now, "last": housereview.Run{At: last, DurationMs: 194_000, By: "schedule", Machines: 2, Containers: 25,
-		Unread: []string{}, Parts: 1, Found: 5, New: 3, Tokens: 18_240, Model: "local-model"}})
+		Unread: []housereview.Unread{
+			{Kinds: []string{housereview.LogErrors}, Machine: "tower", Names: []string{}, Why: "Reading logs is turned off in its agent"},
+			{Kinds: []string{housereview.MemoryLimit}, Machine: "atlas", Names: []string{"grafana", "vaultwarden"}, Why: "Docker did not give its details"}},
+		Parts: 1, Found: 5, New: 3, Tokens: 18_240, Model: "local-model"}})
 }

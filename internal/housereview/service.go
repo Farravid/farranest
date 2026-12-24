@@ -42,8 +42,9 @@ type Service struct {
 	// Series are a machine's metrics of the last weeks.
 	Series func(ctx context.Context, machine int64, keys []string) ([]fleet.Point, error)
 	Logs   LogReader
-	// Diagnose is what the diagnosis of a machine finds abnormal.
-	Diagnose func(ctx context.Context, machine int64) ([]string, error)
+	// Diagnose is what the diagnosis of a machine finds abnormal, and what it
+	// could not read.
+	Diagnose func(ctx context.Context, machine int64) (abnormal, unread []string, err error)
 	Remedies func(ctx context.Context, machine int64) []Remedy
 	// PrepareEdit works out what a change of configuration does, for the
 	// person who approves it.
@@ -200,7 +201,7 @@ func (s *Service) Review(ctx context.Context, by string) error {
 	}
 	defer s.release()
 	start := s.now()
-	run := &Run{At: start, By: by, Unread: []string{}}
+	run := &Run{At: start, By: by, Unread: []Unread{}}
 	answered, err := s.review(ctx, run)
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return ctx.Err() // the hub stops: the review is still owed
@@ -217,7 +218,10 @@ func (s *Service) Review(ctx context.Context, by string) error {
 	if answered {
 		st.LastDaily, st.RetryAt, st.Fails = s.now(), time.Time{}, 0
 	} else {
-		st.RetryAt = s.now().Add(max(5*time.Minute, schedule.Retry(took, 6*time.Hour)))
+		// Each try reads the whole house: a model that stays off is asked less
+		// and less.
+		wait := 5 * time.Minute << min(st.Fails, 7)
+		st.RetryAt = s.now().Add(min(6*time.Hour, max(wait, schedule.Retry(took, 6*time.Hour))))
 		st.Fails++
 	}
 	// A model that is off for a moment is asked again soon, and says what
@@ -239,42 +243,39 @@ func (s *Service) review(ctx context.Context, run *Run) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	was := map[string]Finding{}
-	for _, f := range open {
-		was[f.id()] = f
-	}
 	st := s.Store.state(ctx)
-	cs := check(h, func(kind, res string) bool { _, ok := was[kind+" "+res]; return ok }, st.Restarts)
-	odd := s.machines(ctx, h, open, cs)
+	v := newView(h, open, st.Restarts)
+	var rs []reading
+	for _, c := range checks {
+		rs = append(rs, c(v)...)
+	}
+	more, odd := s.machines(ctx, v)
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
+	res := v.settle(append(rs, more...))
+	run.Unread = v.unreadList(res.unread)
 	for _, m := range h.Machines {
 		if m.Status != "pending" {
 			run.Machines++
-			if !Answers(m, h.Now) {
-				run.Unread = append(run.Unread, m.Name)
-			}
 		}
 	}
 	if run.At.Sub(st.RestartsAt) > 20*time.Hour {
-		st.Restarts, st.RestartsAt = map[string]int{}, run.At
+		st.Restarts, st.RestartsAt = map[string]restarts{}, run.At
 		for _, c := range h.Containers {
 			if c.RestartCount > 0 {
-				st.Restarts[c.ID] = c.RestartCount
+				st.Restarts[c.ID] = restarts{c.RestartCount, c.Created}
 			}
 		}
 		s.Store.setState(ctx, st)
 	}
 	var asks []ask
-	seen := map[string]bool{}
-	for _, c := range cs.list {
+	for _, c := range res.found {
 		id, err := s.Store.put(ctx, c, run.At)
 		if err != nil {
 			return false, err
 		}
-		seen[c.id()] = true
-		f, before := was[c.id()]
+		f, before := v.open[c.id()]
 		if !before {
 			run.New++
 		}
@@ -283,11 +284,14 @@ func (s *Service) review(ctx context.Context, run *Run) (bool, error) {
 		}
 	}
 	for _, f := range open {
-		if !seen[f.id()] && !cs.holds(f.Kind, f.Resource, f.MachineID) {
+		if res.gone[f.id()] {
 			if err := s.Store.end(ctx, f.ID, run.At); err != nil {
 				return false, err
 			}
 		}
+	}
+	if err := s.Store.prune(ctx, run.At); err != nil {
+		return false, err
 	}
 	answered, err := s.judge(ctx, h, asks, odd, run)
 	now, lerr := s.Store.Open(ctx)
@@ -296,32 +300,16 @@ func (s *Service) review(ctx context.Context, run *Run) (bool, error) {
 }
 
 // machines reads what takes a question to each machine: its metrics, its logs
-// and its diagnosis, several machines at once. It returns what each diagnosis
-// found abnormal.
-func (s *Service) machines(ctx context.Context, h House, open []Finding, cs *candidates) map[int64][]string {
-	odd := map[int64][]string{}
+// and its diagnosis, several machines at once. odd is what each diagnosis found
+// abnormal.
+func (s *Service) machines(ctx context.Context, v *view) (out []reading, odd map[int64][]string) {
+	odd = map[int64][]string{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	turn := make(chan struct{}, 4)
-	for _, m := range h.Machines {
-		if !Answers(m, h.Now) {
+	for _, m := range v.Machines {
+		if _, ok := v.up[m.ID]; !ok {
 			continue
-		}
-		var cts []fleet.ContainerView
-		for _, c := range h.Containers {
-			if c.MachineID == m.ID {
-				cts = append(cts, c)
-			}
-		}
-		var was []Finding
-		for _, f := range open {
-			if f.MachineID == m.ID {
-				was = append(was, f)
-			}
-		}
-		own := &candidates{held: map[string]bool{}}
-		for k := range cs.held {
-			own.held[k] = true
 		}
 		wg.Go(func() {
 			turn <- struct{}{}
@@ -330,32 +318,25 @@ func (s *Service) machines(ctx context.Context, h House, open []Finding, cs *can
 			for _, d := range m.Disks {
 				keys = append(keys, "disk:"+d.Mount)
 			}
-			if pts, err := s.Series(ctx, m.ID, keys); err == nil {
-				disks(m, pts, h.Now, own)
-			} else {
-				own.hold(DiskFills)
+			pts, err := s.Series(ctx, m.ID, keys)
+			own := v.disks(m, pts, err)
+			own = append(own, s.logs(ctx, v, m)...)
+			diag := Candidate{Kind: diagnosis, MachineID: m.ID, Name: m.Name}
+			abnormal, unread, err := s.Diagnose(ctx, m.ID)
+			if err != nil {
+				own = append(own, unknown(diag, fmt.Sprintf("Its diagnosis failed: %s", clip(err.Error(), 200))))
 			}
-			s.logs(ctx, m, cts, was, h.Now, own)
-			abnormal, _ := s.Diagnose(ctx, m.ID)
+			for _, x := range unread {
+				own = append(own, unknown(diag, fmt.Sprintf("Its diagnosis could not read: %s", clip(x, 200))))
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			odd[m.ID] = abnormal
-			for _, c := range own.list {
-				cs.add(c)
-			}
-			for k := range own.held {
-				cs.hold(k)
-			}
+			out = append(out, own...)
 		})
 	}
 	wg.Wait()
-	slices.SortFunc(cs.list, func(a, b Candidate) int {
-		if a.MachineID != b.MachineID {
-			return int(a.MachineID - b.MachineID)
-		}
-		return strings.Compare(a.id(), b.id())
-	})
-	return odd
+	return out, odd
 }
 
 const maxTold = 6 // findings with their own line in a notice

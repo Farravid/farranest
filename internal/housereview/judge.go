@@ -36,6 +36,7 @@ type part struct {
 	asks       []ask
 	containers map[string]fleet.ContainerView
 	remedies   map[int64]remedyOn
+	house      []fleet.ContainerView
 }
 
 type remedyOn struct {
@@ -53,7 +54,7 @@ type piece struct {
 
 // parts lays the house out, machine by machine. A machine goes whole in a part
 // when it fits; one that doesn't is repeated by name in the next.
-func (s *Service) parts(ctx context.Context, h House, asks []ask, odd map[int64][]string) []*part {
+func (s *Service) parts(ctx context.Context, h House, asks []ask, odd map[int64][]string, missed []Unread) []*part {
 	of := map[int64][]ask{}
 	for i, a := range asks {
 		a.key = fmt.Sprintf("F%d", i+1)
@@ -68,7 +69,7 @@ func (s *Service) parts(ctx context.Context, h House, asks []ask, odd map[int64]
 		if cur.text.Len() > 0 {
 			out = append(out, cur)
 		}
-		cur = &part{containers: map[string]fleet.ContainerView{}, remedies: map[int64]remedyOn{}}
+		cur = &part{containers: map[string]fleet.ContainerView{}, remedies: map[int64]remedyOn{}, house: h.Containers}
 	}
 	flush()
 	block := func(head string, ps []piece) {
@@ -96,11 +97,19 @@ func (s *Service) parts(ctx context.Context, h House, asks []ask, odd map[int64]
 			}
 		}
 	}
+	unread := func(machine string) (ps []piece) {
+		for _, u := range missed {
+			if u.Machine == machine {
+				ps = append(ps, piece{text: u.line()})
+			}
+		}
+		return ps
+	}
 	for _, m := range h.Machines {
 		if m.Status == "pending" {
 			continue
 		}
-		var ps []piece
+		ps := unread(m.Name)
 		for _, l := range odd[m.ID] {
 			ps = append(ps, piece{text: "- its diagnosis: " + clip(l, 400)})
 		}
@@ -121,15 +130,26 @@ func (s *Service) parts(ctx context.Context, h House, asks []ask, odd map[int64]
 		}
 		block(machineLine(m, h.Now), ps)
 	}
-	if rest := of[0]; len(rest) > 0 {
-		var ps []piece
-		for _, a := range rest {
-			ps = append(ps, piece{text: a.line(), ask: &a})
-		}
+	ps := unread("")
+	for _, a := range of[0] {
+		ps = append(ps, piece{text: a.line(), ask: &a})
+	}
+	if len(ps) > 0 {
 		block("# The house", ps)
 	}
 	flush()
 	return out
+}
+
+func (u Unread) line() string {
+	l := "- could not be read"
+	if len(u.Kinds) > 0 {
+		l += " (" + strings.Join(u.Kinds, ", ") + ")"
+	}
+	if len(u.Names) > 0 {
+		l += " of " + clip(strings.Join(u.Names, ", "), 300)
+	}
+	return l + ": " + clip(u.Why, 300)
 }
 
 func (a ask) line() string {
@@ -227,7 +247,7 @@ func parse(text string) (a answer, err error) {
 // judge asks the agent about every part. A part that fails leaves its findings
 // as the code wrote them.
 func (s *Service) judge(ctx context.Context, h House, asks []ask, odd map[int64][]string, run *Run) (answered bool, err error) {
-	parts := s.parts(ctx, h, asks, odd)
+	parts := s.parts(ctx, h, asks, odd, run.Unread)
 	run.Parts = len(parts)
 	var last error
 	for i, p := range parts {
@@ -353,21 +373,25 @@ func (p *part) missing(text string) string {
 // it there too.
 func (s *Service) prove(ctx context.Context, p *part, f also, run *Run) bool {
 	c, ok := p.containers[f.Container]
-	if !ok || c.Self || f.Kind != LogErrors && f.Kind != BrokenConnection {
+	if !ok || f.Kind != LogErrors && f.Kind != BrokenConnection {
 		return false
 	}
-	quote, probe := pattern(strings.TrimSpace(f.Quote))
-	if len(probe) < 10 {
+	quote, piece := pattern(strings.TrimSpace(f.Quote))
+	if len(piece) < minProbe {
 		return false
 	}
-	l, err := s.Logs(ctx, c.MachineID, c.ID, agentproto.LookLogsArgs{Since: run.At.Add(-day).UnixMilli(), Text: probe, Lines: readLines})
+	l, err := s.Logs(ctx, c.MachineID, c.ID, agentproto.LookLogsArgs{Since: run.At.Add(-day).UnixMilli(), Text: piece, Lines: readLines})
 	if err != nil {
 		return false
 	}
-	n, line := 0, ""
-	for _, x := range l.Lines {
-		if pat, _ := pattern(x.Line); strings.Contains(pat, quote) {
-			n, line = n+1, x.Line
+	n, line, pat, probe := 0, "", "", ""
+	for _, x := range slices.Backward(l.Lines) {
+		p, pr := pattern(x.Line)
+		if line == "" && len(pr) >= minProbe && strings.Contains(p, quote) && !(f.Kind == LogErrors && notError.MatchString(x.Line)) {
+			line, pat, probe = x.Line, p, pr
+		}
+		if line != "" && p == pat {
+			n++
 		}
 	}
 	if n == 0 {
@@ -377,13 +401,25 @@ func (s *Service) prove(ctx context.Context, p *part, f also, run *Run) bool {
 	if err != nil {
 		return false
 	}
-	cand := Candidate{Kind: f.Kind, Resource: containerKey(c.ID), MachineID: c.MachineID, Name: c.Name, Link: containerLink(c.ID), Level: 1,
+	cand := Candidate{Kind: f.Kind, Resource: containerKey(c.ID), Pattern: pat, MachineID: c.MachineID, Name: c.Name, Link: containerLink(c.ID), Level: 1,
 		Title: fmt.Sprintf("Something is wrong in the log of %s", c.Name), Detail: times(n), Proof: clip(line, maxProof), Probe: probe}
 	if f.Kind == BrokenConnection {
 		cand.Title = fmt.Sprintf("%s can't reach something it needs", c.Name)
 	}
-	if slices.ContainsFunc(open, func(o Finding) bool { return o.id() == cand.id() }) {
-		return true // already there, with its own words
+	rows := 0
+	for _, o := range open {
+		if o.Resource != cand.Resource || o.Pattern == "" {
+			continue
+		}
+		if o.Pattern == pat {
+			return true // already there, with its own words
+		}
+		if o.KnownAt == nil {
+			rows++
+		}
+	}
+	if rows >= maxErrors {
+		return false
 	}
 	id, err := s.Store.put(ctx, cand, run.At)
 	if err != nil {
@@ -481,6 +517,9 @@ func (s *Service) bind(ctx context.Context, p *part, tool string, args map[strin
 		r.Title = fmt.Sprintf("Change %s of %s", in.Edit.Path, a.Name)
 	default:
 		return r, "", fmt.Errorf("%s is not an action of the house review", tool)
+	}
+	if fleet.MayStopFarranest(p.house, a.Container, a.MachineID, a.Unit) {
+		return r, "", fmt.Errorf("%s is part of what Farranest runs on: tell the person, and ask for nothing", a.Name)
 	}
 	in.FindingID, in.MonitorID, in.MachineID = a.row, a.MonitorID, a.MachineID
 	r.Target = fmt.Sprintf("finding:%d", a.row)

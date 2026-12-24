@@ -153,7 +153,7 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	if max <= 0 {
 		max = mode.MaxTokens
 	}
-	reasoning := r.Store.Reasoning(c.Agent, c.Mode)
+	reasoning := r.Store.Reasoning(c.Agent)
 	timeout = perfiles.TimeToReason(timeout, reasoning)
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

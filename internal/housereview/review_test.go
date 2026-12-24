@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -72,7 +73,8 @@ type fixture struct {
 
 func p[T any](v T) *T { return &v }
 
-// newFixture is a healthy house: a machine with a container, watched and backed up.
+// newFixture is a healthy house where everything can be read: a machine with a
+// container, watched and backed up.
 func newFixture(t *testing.T) *fixture {
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -81,11 +83,13 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { st.Close() })
 	f := &fixture{t: t, now: time.Date(2026, 12, 1, 2, 0, 0, 0, time.UTC), model: &model{}, series: map[int64][]fleet.Point{}, logs: map[string][]agentproto.LookLine{}}
 	f.house = House{
-		Machines:   []fleet.Machine{{ID: 1, Name: "atlas", Hostname: "atlas", Status: "up", Look: "ready", MonitorID: 1}},
+		Machines:   []fleet.Machine{{ID: 1, Name: "atlas", Hostname: "atlas", Status: "up", Look: "ready", MonitorID: 1, Disks: []agentproto.Disk{{Mount: "/", Pct: 40, TotalBytes: 100e9, UsedBytes: 40e9}}}},
 		Containers: []fleet.ContainerView{ctr(1, "web")},
 		Monitors:   []uptime.View{{ID: 1, Name: "atlas", Status: "up", MachineID: 1}},
-		Jobs:       []fleet.JobView{{ID: 5, MachineID: 1, Title: "nightly", Status: "up", Tool: "restic"}},
+		Jobs:       []fleet.JobView{{ID: 5, MachineID: 1, Title: "nightly", Status: "up", Tool: "restic", Runs: copies(50e9, 50e9, 51e9, 51e9)}},
+		Proxmox:    "off",
 	}
+	f.grows("/", 40, 0)
 	f.Service = &Service{Store: Store{S: st}, Agents: f.model, AIOn: func() bool { return true },
 		Gather:   func(context.Context) House { return f.house },
 		Daily:    func() schedule.Daily { return schedule.Daily{At: "02:00", Loc: time.UTC} },
@@ -93,7 +97,7 @@ func newFixture(t *testing.T) *fixture {
 		Lang:     func() string { return "en" },
 		PageURL:  func(p string) string { return "http://farranest.home.arpa" + p },
 		Notify:   func(n notify.Notification) { f.sent = append(f.sent, n) },
-		Diagnose: func(context.Context, int64) ([]string, error) { return nil, nil },
+		Diagnose: func(context.Context, int64) ([]string, []string, error) { return nil, nil, nil },
 		Series:   func(_ context.Context, m int64, _ []string) ([]fleet.Point, error) { return f.series[m], nil },
 		Logs: func(_ context.Context, m int64, c string, q agentproto.LookLogsArgs) (out agentproto.LookLogs, err error) {
 			if f.noLogs {
@@ -115,7 +119,26 @@ func newFixture(t *testing.T) *fixture {
 func ctr(m int64, name string) fleet.ContainerView {
 	c := fleet.ContainerView{MachineID: m}
 	c.ID, c.Name, c.State, c.Image = fmt.Sprintf("%d:%s", m, name), name, "running", "registry.example.com/"+name+":1"
+	c.Created, c.StartedAt, c.MemBytes = "2026-11-01T00:00:00Z", p("2026-11-01T00:00:00Z"), p(uint64(50))
 	return c
+}
+
+// copies are the runs of a restic job that read those bytes.
+func copies(read ...int64) (out []agentproto.JobRun) {
+	for i, n := range read {
+		r := agentproto.JobRun{}
+		r.End, r.Result, r.Restic = int64(i+1), "ok", &agentproto.ResticStats{ProcessedBytes: n}
+		out = append(out, r)
+	}
+	return out
+}
+
+// grows gives a disk of atlas 13 days of history up to now, at a pace.
+func (f *fixture) grows(mount string, now, perDay float64) {
+	f.series[1] = slices.DeleteFunc(f.series[1], func(x fleet.Point) bool { return x.V["disk:"+mount] != nil })
+	for d := range 13 {
+		f.series[1] = append(f.series[1], fleet.Point{T: f.now.Add(-time.Duration(d)*day - time.Hour).UnixMilli(), V: map[string]*float64{"disk:" + mount: p(now - perDay*float64(d))}})
+	}
 }
 
 func (f *fixture) lines(where, unit, line string, ago ...time.Duration) {
@@ -132,6 +155,7 @@ func (f *fixture) review() *Run {
 	return f.Last(context.Background())
 }
 
+// open are the open findings, by kind and resource. A log may have several.
 func (f *fixture) open() map[string]Finding {
 	f.t.Helper()
 	l, err := f.Store.Open(context.Background())
@@ -140,7 +164,7 @@ func (f *fixture) open() map[string]Finding {
 	}
 	out := map[string]Finding{}
 	for _, x := range l {
-		out[x.id()] = x
+		out[x.Kind+" "+x.Resource] = x
 	}
 	return out
 }
@@ -149,7 +173,7 @@ func TestHealthyHouseSaysNothing(t *testing.T) {
 	f := newFixture(t)
 	f.lines("1:web", "", "GET / 200, 0 errors", time.Hour, 2*time.Hour, 3*time.Hour)
 	run := f.review()
-	if len(f.sent) != 0 || run.Found != 0 || len(f.model.calls) != 1 || run.Machines != 1 || run.Containers != 1 || run.Error != "" {
+	if len(f.sent) != 0 || run.Found != 0 || len(f.model.calls) != 1 || run.Machines != 1 || run.Containers != 1 || run.Error != "" || len(run.Unread) != 0 {
 		t.Fatalf("%d notices, %+v, open %v", len(f.sent), run, f.open())
 	}
 }
@@ -158,18 +182,11 @@ func TestHealthyHouseSaysNothing(t *testing.T) {
 func broken(f *fixture) []string {
 	h := &f.house
 	atlas := &h.Machines[0]
-	atlas.Disks = []agentproto.Disk{{Mount: "/data", Pct: 86, TotalBytes: 100e9, UsedBytes: 86e9}}
-	for d := range 13 {
-		f.series[1] = append(f.series[1], fleet.Point{T: f.now.Add(-time.Duration(d)*day - time.Hour).UnixMilli(), V: map[string]*float64{"disk:/data": p(86 - 2*float64(d))}})
-	}
+	atlas.Disks = append(atlas.Disks, agentproto.Disk{Mount: "/data", Pct: 86, TotalBytes: 100e9, UsedBytes: 86e9})
+	f.grows("/data", 86, 2)
 	h.Machines = append(h.Machines, fleet.Machine{ID: 2, Name: "borealis", Status: "up", Look: "ready"})
 	h.Repos = []fleet.Repo{{ID: 3, MachineID: 1, Name: "offsite", ReadAt: &f.now, Snapshots: 12}}
-	small := fleet.JobView{ID: 6, MachineID: 1, Title: "photos", Status: "up", Tool: "restic"}
-	for i, n := range []int64{90e9, 91e9, 92e9, 4e9} {
-		r := agentproto.JobRun{}
-		r.End, r.Result, r.Restic = int64(i+1), "ok", &agentproto.ResticStats{ProcessedBytes: n}
-		small.Runs = append(small.Runs, r)
-	}
+	small := fleet.JobView{ID: 6, MachineID: 1, Title: "photos", Status: "up", Tool: "restic", Runs: copies(90e9, 91e9, 92e9, 4e9)}
 	h.Jobs = append(h.Jobs, small)
 	h.Monitors = append(h.Monitors,
 		uptime.View{ID: 20, Name: "shop.example.com", Status: "up", CertExpiresAt: p(f.now.Add(6 * day)), CertIssuedAt: p(f.now.Add(-84 * day))},
@@ -184,6 +201,7 @@ func broken(f *fixture) []string {
 	h.Routes = []Route{{Host: "wiki.example.com", Text: "Can't find 'wiki:80' among the containers, machines or devices"}}
 	f.lines("1:web", "", "started", 5*day)
 	f.lines("1:web", "", "ERROR could not write the session 41 to the database", time.Hour, 2*time.Hour, 3*time.Hour)
+	f.lines("journal:1", "", "started", 5*day)
 	f.lines("journal:1", "nfs.service", "mount of the share failed: timed out", time.Hour, 2*time.Hour, 3*time.Hour)
 	return []string{"disk_fills disk:1:/data", "backup_untested repo:3", "backup_shrunk job:6", "cert_expiring monitor:20", "monitor_orphan monitor:21",
 		"restarts container:1:worker", "memory_limit container:1:cache", "broken_connection container:1:blog", "broken_connection route:wiki.example.com",
@@ -468,8 +486,8 @@ func TestDiskTrend(t *testing.T) {
 		"two days known":      {days(70, 88), false},
 	} {
 		last := *c.pts[len(c.pts)-1].V["d"]
-		if _, got := fillsIn(c.pts, "d", last, now); got != c.want {
-			t.Errorf("%s: %v", name, got)
+		if left, why := fillsIn(c.pts, "d", last, now); (why == "" && left < 14) != c.want {
+			t.Errorf("%s: %v %s", name, left, why)
 		}
 	}
 }

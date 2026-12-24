@@ -47,9 +47,6 @@ type Mode struct {
 	Output    string
 	MaxTokens int
 	Timeout   time.Duration
-	// Reasoning is how much a model that reasons may do it here (llm.Reasoning*);
-	// "": as much as its server says.
-	Reasoning string
 	Contract  string
 	// Schema is the shape of the contract's answer, for the server to impose when
 	// the first one was not valid (nil: only the contract says it).
@@ -88,10 +85,13 @@ type Profile struct {
 	// CanWait: its work may wait for a time of day (Settings.DailyAt); the
 	// others answer something that has just happened. DailyAt is the time it
 	// starts with ("": right away).
-	CanWait  bool
-	DailyAt  string
-	Modes    []Mode
-	Criteria string // the original
+	CanWait bool
+	DailyAt string
+	// Reasoning is how much its model reasons until a person says
+	// (llm.Reasoning*; "": as much as its server says).
+	Reasoning string
+	Modes     []Mode
+	Criteria  string // the original
 }
 
 // What an agent decides on its own, said for a person on the Agents page.
@@ -252,7 +252,7 @@ var All = []Profile{
 	profile(Profile{ID: "review", Title: "House review", Decides: DecidesRestarts,
 		// Before the default update window (settings.go): a night's updates are
 		// not taken for problems.
-		CanWait: true, DailyAt: "02:00",
+		CanWait: true, DailyAt: "02:00", Reasoning: llm.ReasoningHigh,
 		Purpose: "Looks at the whole homelab once a day for what is not a failure yet, and tells only what is new.",
 		Tools:   "Farranest reads every machine, container, backup and connection and hands over what is odd, with its proof. It can also query with read-only tools, and ask for an action on the container or the unit of a finding (the \"restart\" runbook, restarting the unit, launching a remedy of its machine or changing its configuration, which a person always approves): Farranest hands it to the pilot, with its policy, its verification and its journal.",
 		Scopes:  []string{"read", "logs"},
@@ -262,7 +262,7 @@ var All = []Profile{
 				When:      "Once a day at the time set here, over the whole homelab in parts, and when a person presses \"Review now\". Never on its own without a time.",
 				Output:    "Which findings deserve a person's time, why and what to do, and what else it read in a log, which counts only if Farranest reads the same line. At most one action per part, which the pilot decides.",
 				Schema:    reviewSchema,
-				MaxTokens: 4000, Timeout: 10 * time.Minute, Reasoning: "high",
+				MaxTokens: 4000, Timeout: 10 * time.Minute,
 				Tools:   investigateTools,
 				Effects: []string{"run_runbook", "restart_unit", "run_task", "edit_app_config"}},
 		}}),

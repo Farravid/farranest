@@ -98,6 +98,7 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 
 type Inspect struct {
 	Name         string `json:"Name"`
+	Created      string `json:"Created"`
 	RestartCount int    `json:"RestartCount"`
 	State        struct {
 		Status     string `json:"Status"` // created, running, paused, restarting, removing, exited, dead
@@ -114,7 +115,8 @@ type Inspect struct {
 	} `json:"State"`
 	// Phase 7 (homelab map).
 	HostConfig struct {
-		NetworkMode string `json:"NetworkMode"`
+		NetworkMode string   `json:"NetworkMode"`
+		ExtraHosts  []string `json:"ExtraHosts"` // "name:address" or "name=address"
 	} `json:"HostConfig"`
 	Config struct {
 		Image        string              `json:"Image"`

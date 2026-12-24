@@ -179,11 +179,22 @@ Farranest gathers the facts first, without the model. It looks for:
 
 The agent then reads what is odd, looks further with read-only tools, and decides what deserves a notice, why, and what to do. A large homelab goes to the model in parts, and if one part fails the others go on. What the model did not judge is shown as Farranest read it. The agent can also report something else it read in a container's log, but only with the exact line: Farranest looks for that line again, and discards the finding if it is not there.
 
-You get one notice, and only when there is something new. What you were already told stays on the page without another notice, unless it gets more serious. *I know* keeps a finding on the page and out of the notices for as long as it lasts. *Set aside* lists what the agent thought was not worth a notice, with its reason. A finding ends when a review no longer sees it. If a machine could not be read, what was known about it stays. While any machine is off or silent, Farranest does not look for proxy routes that lead nowhere, because their app may be on that machine: press *Review now* when all of them are on.
+You get one notice, and only when there is something new. What you were already told stays on the page without another notice, unless it gets more serious. *I know* keeps a finding on the page and out of the notices for as long as it lasts. *Set aside* lists what the agent thought was not worth a notice, with its reason. Two different errors of the same container are two findings, so knowing about one does not hide the other. A log shows at most three that you have not marked as known, and says how many more there are.
 
-What already has an open alert is left to the watchdog. The [monthly report](../notifications/#monthly-report) counts what happened, and does not repeat these findings.
+A finding ends only when a review has checked that it is gone. For each thing it looks at, a review answers that the problem is there, that it is gone, or that it could not tell and why. Everything it could not tell is listed under *Could not be read* and given to the agent, and the page does not say *Nothing to look at* while that list has something. Some examples:
 
-An action goes through the autopilot, with the limits and the brake the watchdog has. There is no alert to close here, so when the app has a monitor Farranest checks that it still answers, and the next review says whether the finding is gone.
+- A machine that is off, or an agent with log reading turned off. While any machine is off, Farranest also can't tell whether a proxy route leads nowhere, because the app may be on that machine.
+- A disk with less than four days of history, or a log too long to look through whole.
+- Whether the name in a variable such as `DB_HOST` exists, when the agent of that machine is from an earlier version: it does not send the names in `extra_hosts`. Reinstall it.
+- Whether a machine has a backup, when the answer depends on Proxmox and Proxmox does not answer.
+
+Farranest only follows variables that are surely the address of a connection, such as `DB_HOST` or `REDIS_URL`. Of the backup tools, only restic says how much each copy read, so only its jobs are checked for shrinking.
+
+The line of a log, and the agent's words about it, need the *logs* permission. Without it, the finding is shown and says that the permission is missing.
+
+What already has an open alert is left to the watchdog, and is listed as not reviewed. The [monthly report](../notifications/#monthly-report) counts what happened, and does not repeat these findings.
+
+An action goes through the autopilot, with the limits and the brake the watchdog has. There is no alert to close here, so when the app has a monitor Farranest checks that it still answers, and the next review says whether the finding is gone. The agent never acts on Farranest's own containers, on those whose network they use, or on the Docker they run in: it tells you instead.
 
 ### When an agent works and how much it reasons
 
@@ -201,7 +212,7 @@ Once a day means:
 
 The page says when the next pass is due.
 
-**How much it reasons.** *The server decides*, *A little* or *A lot*. The house review comes set to *A lot*. *A lot* suits an agent that works at night: it gets 16,000 tokens to reason instead of 4,000, and at least 6 more minutes for each call. A server that does not support this option is asked again without it. Claude Code decides on its own, so there the setting has no effect.
+**How much it reasons.** *The server decides*, *A little* or *A lot*. The house review comes set to *A lot*, and you can change it to any of the three. *A lot* suits an agent that works at night: it gets 16,000 tokens to reason instead of 4,000, and at least 6 more minutes for each call. A server that does not support this option is asked again without it. Claude Code decides on its own, so there the setting has no effect.
 
 An API key that changes either setting waits for your approval, like any other change to an agent.
 

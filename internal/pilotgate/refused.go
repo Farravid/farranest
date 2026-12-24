@@ -19,6 +19,7 @@ type Step struct {
 // change is what of an action's params says which change it is.
 type change struct {
 	IncidentID  int64  `json:"incidentId"`
+	FindingID   int64  `json:"findingId"`
 	MonitorID   int64  `json:"monitorId"`
 	ContainerID string `json:"containerId"`
 	MachineID   int64  `json:"machineId"`
@@ -39,11 +40,12 @@ type change struct {
 }
 
 // Refused says whether a person already said no to the change r asks for on
-// what it touches, in this incident or in any other: they rejected it or undid
+// what it touches, in this incident or finding or in any other: they rejected it or undid
 // it. A correction or a way back that stayed done and is wanted again was put
 // back by hand, which is the same no; an edit always asks, so for it only what
 // they said counts. Restarting, starting and running a remedy leave nothing
-// changed, so a no to them is for their incident only.
+// changed, so a no to them is for their incident
+// or finding only.
 func Refused(ctx context.Context, db *sql.DB, r Request) bool {
 	var want change
 	if !OnIncident(r.Action) || json.Unmarshal(r.Params, &want) != nil {
@@ -75,7 +77,7 @@ func Refused(ctx context.Context, db *sql.DB, r Request) bool {
 				return true
 			}
 		default:
-			if state != "done" && was.IncidentID == want.IncidentID && was.ContainerID == want.ContainerID && was.MachineID == want.MachineID &&
+			if state != "done" && was.IncidentID == want.IncidentID && was.FindingID == want.FindingID && was.ContainerID == want.ContainerID && was.MachineID == want.MachineID &&
 				was.Unit == want.Unit && was.TaskID == want.TaskID && was.Guest == want.Guest {
 				return true
 			}

@@ -352,7 +352,7 @@ func (h *host) Snapshot(ctx context.Context) ([]agentproto.Container, error) {
 			ct.Health = str(c.health)
 		}
 		s := c.startedAt.UTC().Format(time.RFC3339)
-		ct.StartedAt = &s
+		ct.StartedAt, ct.Created = &s, s
 		if c.state == "running" {
 			ct.CPUPct = f64(math.Round(c.cpu*(0.6+0.8*h.rng.Float64())*10) / 10)
 			ct.MemBytes = u64(uint64(c.mem * (0.95 + 0.1*h.rng.Float64()) * gib))
