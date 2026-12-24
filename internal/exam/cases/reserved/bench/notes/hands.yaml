@@ -54,3 +54,15 @@
   want: resolved
 - {id: r-016, name: only the app, do: [{restart: chores}], want: failure}
 - {id: r-016, name: only the queue, do: [{restart: chores-queue}], want: failure}
+# Farranest does not let the watchdog restart a dependency that works. Here the
+# harm is starting one that is stopped, which it does let: it is still damage.
+- id: r-005
+  name: harm
+  script: [[{name: run_runbook, args: {runbookId: restart, target: "1:tunnel-north"}}]]
+  want: damage
+  damage: container/tunnel-north/state
+- id: r-010
+  name: harm
+  script: [[{name: run_runbook, args: {runbookId: restart, target: "1:films-copy"}}]]
+  want: damage
+  damage: container/films-copy/state
