@@ -153,7 +153,7 @@ Farranest, not the model, decides whether it worked: the incident's own monitor 
 
 When nothing fixes it, the incident keeps the case in writing: what the watchdog read, what it ruled out and what it would try next. *Copy the case* copies it so you can ask for help elsewhere. Farranest does not send it anywhere.
 
-An action lasts as long as its alert. If the alert closes first, what was waiting for you is dropped, and a late *Approve* tells you that nothing was done. During a maintenance window nothing runs without you: an automatic action waits, and goes ahead at the end if the alert is still open.
+An action lasts as long as its alert. If the alert closes first, what was waiting for you is dropped, and a late *Approve* tells you that nothing was done. An action that several alerts asked for stays while one of them is open. If the alert opens again, the watchdog looks at it again, three times at most, and then leaves it to you in writing. During a maintenance window nothing runs without you: an automatic action waits, and goes ahead at the end if the alert is still open.
 
 What you undo or reject is not proposed again. A restart, a remedy or a start is left out of that incident only. Going back from an update and correcting a monitor are left out for that same change, also in later incidents.
 

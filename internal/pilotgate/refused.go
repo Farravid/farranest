@@ -27,8 +27,11 @@ type change struct {
 	Guest       string `json:"guest"`
 	RunID       int64  `json:"runId"`
 	Back        *Step  `json:"back"`
-	Fix         *Step  `json:"fix"`
-	Edit        *struct {
+	Fix         *struct {
+		Target string `json:"target"`
+		Step
+	} `json:"fix"`
+	Edit *struct {
 		Path string `json:"path"`
 		Old  string `json:"old"`
 		New  string `json:"new"`
@@ -37,9 +40,10 @@ type change struct {
 
 // Refused says whether a person already said no to the change r asks for on
 // what it touches, in this incident or in any other: they rejected it or undid
-// it. A correction, a way back or an edit that stayed done and is wanted again
-// was put back by hand, which is the same no. Restarting, starting and running
-// a remedy leave nothing changed, so a no to them is for their incident only.
+// it. A correction or a way back that stayed done and is wanted again was put
+// back by hand, which is the same no; an edit always asks, so for it only what
+// they said counts. Restarting, starting and running a remedy leave nothing
+// changed, so a no to them is for their incident only.
 func Refused(ctx context.Context, db *sql.DB, r Request) bool {
 	var want change
 	if !OnIncident(r.Action) || json.Unmarshal(r.Params, &want) != nil {
@@ -67,7 +71,7 @@ func Refused(ctx context.Context, db *sql.DB, r Request) bool {
 				return true
 			}
 		case ConfigEdit:
-			if want.Edit != nil && was.Edit != nil && was.ContainerID == want.ContainerID && *was.Edit == *want.Edit {
+			if state != "done" && want.Edit != nil && was.Edit != nil && was.ContainerID == want.ContainerID && *was.Edit == *want.Edit {
 				return true
 			}
 		default:

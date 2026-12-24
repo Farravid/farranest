@@ -404,7 +404,7 @@ type Reply struct {
 	// Action is Farranest's words for it: "restart gluetun: done", "... waits
 	// for a person", "... no: already tried once".
 	Action   string
-	ActionID int64 // the pilot's action (0: refused or not submitted)
+	ActionID int64 // the pilot's action, or the one under way for another incident (0: refused or not submitted)
 	Decision pilotgate.Mode
 	// NotRun: the model wrote an action in its answer and never asked for it, so
 	// nobody has it in hand.

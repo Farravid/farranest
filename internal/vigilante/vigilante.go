@@ -75,6 +75,8 @@ type Vigilante struct {
 	queue   []int64
 	waiting bool
 	runs    []time.Time
+	// hand counts, by incident, the diagnoses queued or under way.
+	hand map[int64]int
 	// retrying: a pass of Retry is under way.
 	retrying atomic.Bool
 }
@@ -185,6 +187,7 @@ func (v *Vigilante) Opened(ctx context.Context, id int64) bool {
 	v.mu.Lock()
 	v.queue = append(v.queue, id)
 	v.mu.Unlock()
+	v.hold([]int64{id}, 1)
 	return true
 }
 
@@ -197,9 +200,10 @@ func (v *Vigilante) Flush(ctx context.Context) {
 	if len(group) == 0 {
 		return
 	}
+	defer v.hold(group, -1)
 	if !v.allow() {
 		v.log().Info("vigilante: hourly diagnosis limit reached; the pilot's rule decides", "incidents", group)
-		v.release(ctx, group, kindFirst)
+		v.later(ctx, group, kindFirst, errLimit)
 		return
 	}
 	v.run(ctx, group, kindFirst, nil)
@@ -231,9 +235,9 @@ func (v *Vigilante) refund() {
 	}
 }
 
-// Retry asks again for the diagnoses the AI failed to make, once their time
-// comes and while their incident is open. Meanwhile the pilot's rule acts: what
-// it did is waited for, and told to the model.
+// Retry asks again for the diagnoses the AI failed to make and for those sweep
+// finds, once their time comes and while their incident is open. Meanwhile the
+// pilot's rule acts: what it did is waited for, and told to the model.
 func (v *Vigilante) Retry(ctx context.Context) {
 	if !v.retrying.CompareAndSwap(false, true) {
 		return
@@ -242,6 +246,7 @@ func (v *Vigilante) Retry(ctx context.Context) {
 	if v.On != nil && !v.On() {
 		return
 	}
+	v.sweep(ctx)
 	for _, kind := range []string{kindFirst, kindFollow} {
 		rows, err := v.DB.QueryContext(ctx, `SELECT d.incident_id FROM incident_diagnoses d JOIN incidents i ON i.id=d.incident_id
 			WHERE d.kind=? AND d.state='failed' AND d.retry_at<=? AND i.ended_at IS NULL AND i.suppressed_by IS NULL
@@ -272,6 +277,107 @@ func (v *Vigilante) Retry(ctx context.Context) {
 			}
 		}
 		v.run(ctx, ids, kind, failed)
+	}
+}
+
+// maxReopened is how many times a diagnosis is asked again because its
+// incident opened again.
+const maxReopened = 3
+
+// settled is what an incident has to close by itself after an action that ended,
+// when another incident's monitor said that it worked.
+const settled = 5 * time.Minute
+
+const (
+	errLimit  = "the hourly limit of diagnoses was reached"
+	errLost   = "Farranest could not read the incident or keep the diagnosis"
+	errClosed = "the alert closed before the diagnosis"
+	errAgain  = "the alert opened again"
+	errOver   = "The alert is still open after what was tried: a person has to look at it"
+)
+
+// sweep keeps the rule of the open incidents the vigilante took: each has a
+// diagnosis under way or with a retry, or an action that lives, or an end
+// written for it. What it finds loose, whatever the reason, goes back to Retry:
+//   - a pending diagnosis nobody is making;
+//   - one whose incident closed before its action was applied, and opened again;
+//   - an action that ended with the incident open: its follow-up. A job's
+//     alert is the exception: it stays open until its next run.
+//
+// Each is asked again maxReopened times at most; then its end is written.
+func (v *Vigilante) sweep(ctx context.Context) {
+	now := v.now()
+	rows, err := v.DB.QueryContext(ctx, `SELECT d.incident_id, d.kind, d.reopened, CASE
+			WHEN d.state='pending' THEN iif(d.at<?,'lost','')
+			WHEN d.state='failed' AND d.retry_at IS NOT NULL OR d.reopened>? THEN ''
+			WHEN a.state='skipped' OR a.id IS NULL AND d.state='done' AND d.retry_at IS NOT NULL THEN 'again'
+			WHEN coalesce(a.verified_at,0)>? OR json_extract(m.config,'$.type')='job' AND json_extract(a.params,'$.taskId')>0 THEN ''
+			WHEN a.state='done' OR d.kind=? AND (a.state='failed' OR a.`+undoneByPilot+`) THEN 'tried'
+			ELSE '' END AS loose
+		FROM incident_diagnoses d JOIN incidents i ON i.id=d.incident_id JOIN monitors m ON m.id=i.monitor_id LEFT JOIN pilot_actions a ON a.id=d.action_id
+		WHERE i.ended_at IS NULL AND i.suppressed_by IS NULL AND loose<>''
+		AND (d.kind=? OR NOT EXISTS (SELECT 1 FROM incident_diagnoses f WHERE f.incident_id=d.incident_id AND f.kind=?))`,
+		now.Add(-time.Minute).UnixMilli(), maxReopened, now.Add(-settled).UnixMilli(), kindFirst, kindFollow, kindFollow)
+	if err != nil {
+		return
+	}
+	type row struct {
+		id          int64
+		kind, loose string
+		reopened    int
+	}
+	var found []row
+	for rows.Next() {
+		var r row
+		if rows.Scan(&r.id, &r.kind, &r.reopened, &r.loose) == nil {
+			found = append(found, r)
+		}
+	}
+	rows.Close()
+	for _, r := range found {
+		switch {
+		case r.loose == "lost":
+			v.mu.Lock()
+			held := v.hand[r.id] > 0
+			v.mu.Unlock()
+			if held {
+				continue
+			}
+			v.later(ctx, []int64{r.id}, r.kind, errLost)
+		case r.loose == "tried" && r.kind == kindFirst:
+			v.DB.ExecContext(ctx, `INSERT OR IGNORE INTO incident_diagnoses(incident_id,kind,state,at,error,retry_at) VALUES(?,?,'failed',?,?,?)`,
+				r.id, kindFollow, now.UnixMilli(), errAgain, now.UnixMilli())
+		case r.loose == "tried" || r.reopened == maxReopened:
+			v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET error=?, retry_at=NULL, reopened=? WHERE incident_id=? AND kind=?`, errOver, maxReopened+1, r.id, r.kind)
+			v.publish(r.id)
+		default:
+			v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='failed', error=?, retry_at=?, reopened=reopened+1 WHERE incident_id=? AND kind=?`, errAgain, now.UnixMilli(), r.id, r.kind)
+		}
+	}
+}
+
+// later leaves pending diagnoses to Retry; meanwhile the pilot's rule acts.
+func (v *Vigilante) later(ctx context.Context, ids []int64, kind, why string) {
+	for _, id := range ids {
+		var tries int
+		v.DB.QueryRowContext(ctx, `SELECT tries FROM incident_diagnoses WHERE incident_id=? AND kind=?`, id, kind).Scan(&tries)
+		v.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE incident_diagnoses SET state='failed', at=?, error=?, tries=tries+1, retry_at=? WHERE incident_id=? AND kind=? AND state='pending'`,
+			v.now().UnixMilli(), why, v.now().Add(retryAfter[min(tries, len(retryAfter)-1)]).UnixMilli(), id, kind)
+		v.publish(id)
+	}
+}
+
+// hold notes that the diagnoses of ids are in hand (1) or no longer (-1).
+func (v *Vigilante) hold(ids []int64, n int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.hand == nil {
+		v.hand = map[int64]int{}
+	}
+	for _, id := range ids {
+		if v.hand[id] += n; v.hand[id] == 0 {
+			delete(v.hand, id)
+		}
 	}
 }
 
@@ -321,7 +427,7 @@ func (v *Vigilante) FollowUp(ctx context.Context, actionID int64) {
 		return
 	}
 	if !v.allow() {
-		v.release(ctx, []int64{inc}, kindFollow)
+		v.later(ctx, []int64{inc}, kindFollow, errLimit)
 		return
 	}
 	v.run(ctx, []int64{inc}, kindFollow, &actionID)
@@ -398,16 +504,18 @@ func (v *Vigilante) get(ctx context.Context, path string, out any) error {
 }
 
 func (v *Vigilante) run(ctx context.Context, ids []int64, kind string, failed *int64) {
+	v.hold(ids, 1)
+	defer v.hold(ids, -1)
 	var incs []*incident
 	for _, id := range ids {
 		var raw json.RawMessage
 		in := &incident{}
 		if v.get(ctx, fmt.Sprintf("/api/v1/incidents/%d?lines=%d", id, max(20, 100/len(ids))), &raw) != nil || json.Unmarshal(raw, in) != nil {
-			continue
+			continue // sweep finds it
 		}
 		if in.EndedAt != nil {
-			// It closed while waiting: nothing to diagnose.
-			v.DB.ExecContext(ctx, `DELETE FROM incident_diagnoses WHERE incident_id=? AND kind=? AND state='pending'`, id, kind)
+			// Nothing to diagnose, unless it opens again.
+			v.later(ctx, []int64{id}, kind, errClosed)
 			continue
 		}
 		in.raw = raw
@@ -451,6 +559,15 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, kind string, failed *i
 	if errors.As(err, &down) {
 		v.refund()
 	}
+	// An action asked for an incident that had closed was not even written down:
+	// with one of them open, now or later, sweep asks again.
+	var again any
+	for _, in := range incs {
+		var closed bool
+		if v.DB.QueryRowContext(ctx, `SELECT ended_at IS NOT NULL FROM incidents WHERE id=?`, in.ID).Scan(&closed); closed && rep.ActionID == 0 {
+			again = v.now().UnixMilli()
+		}
+	}
 	for _, in := range incs {
 		switch {
 		case errors.Is(err, perfiles.ErrOff):
@@ -481,8 +598,8 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, kind string, failed *i
 			if rep.NotRun {
 				lost = agentloop.ErrNotRun.Error()
 			}
-			v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='done', at=?, summary=?, body=?, action=?, action_id=?, error=?, model=? WHERE incident_id=? AND kind=?`,
-				v.now().UnixMilli(), clip(d.Summary, 200), string(body), rep.Action, action, lost, rep.Model, in.ID, kind)
+			v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='done', at=?, summary=?, body=?, action=?, action_id=?, error=?, model=?, retry_at=? WHERE incident_id=? AND kind=?`,
+				v.now().UnixMilli(), clip(d.Summary, 200), string(body), rep.Action, action, lost, rep.Model, again, in.ID, kind)
 		}
 		v.publish(in.ID)
 	}

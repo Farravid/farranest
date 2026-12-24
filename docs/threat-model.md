@@ -668,7 +668,8 @@ without an account, so its port is treated as reachable by anyone
   pause is the general stop: it also holds an action already decided and not yet
   applied. It does not hold the undoing of an action that failed. An action follows its
   incident: when the incident closes, what was waiting is dropped, and during a
-  maintenance window nothing runs alone. What a person undid or rejected is not offered
+  maintenance window nothing runs alone (a window over the incident's monitor, the container's, the
+  Proxmox guest's or its node's, or the machine it runs in). What a person undid or rejected is not offered
   again. Choosing *auto* for the watchdog names the actions it turns on, and releasing
   its brake changes no policy.
 - **A Proxmox token that can start guests (opt-in).** Farranest refuses a token with

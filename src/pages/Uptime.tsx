@@ -609,6 +609,7 @@ function Diagnosis({ d, ended }: { d: IncidentDiagnosis; ended: boolean }) {
         )}
       </dl>
       <div className="faint">
+        {d.error && `${d.error} · `}
         {d.model} · {fmt.rel(d.at)}
       </div>
     </details>

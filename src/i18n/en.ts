@@ -2172,6 +2172,7 @@ export const en: Record<keyof typeof es, string> = {
   "ag.mixed": "Its actions have different policies. Choosing one here gives it to all of them.",
   "ag.autoTitle": "Let it act without asking?",
   "ag.autoBody": "From now on it will do this on its own: {actions}. To allow only some, set each one in Automation › Pilot.",
+  "ag.autoEdits": "It will also propose this, now set to never, and wait for you each time: {action}.",
   "ag.autoAction": "Let it act",
   "ag.work": "When it works and how much it reasons",
   "ag.workWhen": "When it works",

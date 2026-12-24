@@ -3,6 +3,7 @@ package pilot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -128,12 +129,16 @@ func TestAnActionWaitsForTheMaintenanceWindow(t *testing.T) {
 	}{
 		{"the monitor", pilotgate.GuestsStart, guest, "GET /api/v1/monitors/5", `{"type":"pve","target":"qemu/101","status":"maintenance"}`, started},
 		{"the guest", pilotgate.GuestsStart, guest, "GET /api/v1/monitors", `[{"id":8,"type":"pve","target":"qemu/101","status":"maintenance"}]`, started},
+		{"the guest's machine", pilotgate.GuestsStart, guest, "GET /api/v1/monitors", `[{"id":8,"type":"machine","machineId":4,"status":"maintenance"}]`, started},
+		{"the guest's node", pilotgate.GuestsStart, guest, "GET /api/v1/monitors", `[{"id":8,"type":"pve","target":"node/pve1","status":"maintenance"}]`, started},
+		{"the container's machine", pilotgate.RunbooksOnAlert, db, "GET /api/v1/monitors", `[{"id":8,"type":"machine","machineId":1,"status":"maintenance"}]`, restarted},
 		{"the container", pilotgate.RunbooksOnAlert, db, "GET /api/v1/monitors/6", `{"type":"docker","status":"maintenance"}`, restarted},
 	} {
 		for _, then := range []string{"goes on", "closed", "paused", "ask", "braked", "approved", "still on"} {
 			w := incidentWorld(t)
 			ctx := context.Background()
-			w.doer.resp["GET /api/v1/containers"] = `[{"id":"1:db","monitorId":6}]`
+			w.doer.resp["GET /api/v1/containers"] = `[{"id":"1:db","machineId":1,"monitorId":6}]`
+			w.doer.resp["GET /api/v1/proxmox"] = `{"guests":[{"ref":"qemu/101","node":"pve1","machineId":4}]}`
 			w.doer.resp["GET /api/v1/monitors"] = `[]`
 			w.doer.resp[c.path] = c.body
 			w.open(t, 3)
@@ -236,6 +241,106 @@ func TestGoesBackOnlyFromWhatTheUpdateLeft(t *testing.T) {
 		w.p.Submit(context.Background(), onIncident(pilotgate.UpdatesRevert, 3, "incident:3", runbookParams{RunID: 7, ContainerID: "1:app"}))
 		if w.doer.called("POST /api/v1/updates/runs/7/revert") != ok {
 			t.Errorf("%s: went back %v", now, !ok)
+		}
+	}
+}
+
+// What waited for a window goes on under the rules of any other: the hourly
+// limit, by when it was done, and one action at a time on each thing.
+func TestTheEndOfAWindowKeepsTheRules(t *testing.T) {
+	const closed, ended = `{"type":"http","status":"maintenance"}`, `{"type":"http","status":"down"}`
+	w := incidentWorld(t)
+	ctx := context.Background()
+	w.set.MaxPerHour = 2
+	w.doer.resp["GET /api/v1/monitors/5"] = closed
+	for id := int64(3); id < 8; id++ {
+		w.open(t, id)
+		c := fmt.Sprintf("1:app%d", id)
+		w.p.Submit(ctx, onIncident(pilotgate.RunbooksOnAlert, id, fmt.Sprintf("incident:%d", id), runbookParams{RunbookID: "restart", Target: c, ContainerID: c}))
+	}
+	w.now = w.now.Add(2 * time.Hour)
+	w.doer.resp["GET /api/v1/monitors/5"] = ended
+	for hour, want := range []int{2, 4, 5} {
+		w.p.resume(ctx)
+		w.p.resume(ctx)
+		done := 0
+		for _, c := range w.doer.calls {
+			if c == restarted {
+				done++
+			}
+		}
+		if done != want {
+			t.Fatalf("hour %d: %d restarts, want %d", hour, done, want)
+		}
+		w.now = w.now.Add(61 * time.Minute)
+	}
+
+	w = incidentWorld(t)
+	const back = "POST /api/v1/updates/runs/7/revert"
+	w.doer.resp["GET /api/v1/updates/1:app"] = `{"history":[{"id":7}]}`
+	w.doer.resp[back] = `{"id":9}`
+	w.doer.resp["GET /api/v1/monitors/5"] = closed
+	w.open(t, 3)
+	w.open(t, 4)
+	first := w.p.Submit(ctx, onIncident(pilotgate.RunbooksOnAlert, 3, "incident:3", restartApp))
+	w.p.Submit(ctx, onIncident(pilotgate.UpdatesRevert, 4, "incident:4", runbookParams{RunID: 7, ContainerID: "1:app"}))
+	w.doer.resp["GET /api/v1/monitors/5"] = ended
+	w.p.resume(ctx)
+	if !w.doer.called(restarted) || w.doer.called(back) {
+		t.Fatal("both at once on one container")
+	}
+	w.p.DB.Exec(`UPDATE pilot_actions SET state='failed' WHERE id=?`, first.ID)
+	if w.p.resume(ctx); !w.doer.called(back) {
+		t.Fatal("the second one never went on")
+	}
+}
+
+// A proposal two incidents asked for outlives the first that closes, and is
+// about the other from then on; a correction is only of its own monitor.
+func TestASharedProposalPassesOn(t *testing.T) {
+	for _, c := range []struct {
+		action string
+		in     runbookParams
+		state  string
+	}{
+		{pilotgate.RunbooksOnAlert, restartApp, "awaiting"},
+		{pilotgate.MonitorsFix, runbookParams{Fix: &Fix{Target: "http://app.home.arpa", From: "200", To: "200,401"}}, "skipped"},
+	} {
+		w := incidentWorld(t)
+		ctx := context.Background()
+		w.set.Policies[c.action] = "ask"
+		w.open(t, 3)
+		w.p.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(6,'{}',0)`)
+		w.p.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,cause) VALUES(4,6,'down',0,'x')`)
+		d := w.p.Submit(ctx, onIncident(c.action, 3, "incident:3", c.in))
+		w.p.DB.Exec(`INSERT INTO incident_diagnoses(incident_id,kind,state,at,action_id) VALUES(3,'diagnosis','done',0,?),(4,'diagnosis','done',0,?)`, d.ID, d.ID)
+		w.close(3)
+		w.p.settle(ctx)
+		a := w.action(t, d.ID)
+		var in runbookParams
+		if a.param(&in); a.State != c.state || c.state == "awaiting" && (in.IncidentID != 4 || in.MonitorID != 6 || in.ContainerID != "1:app") {
+			t.Fatalf("%s: %s %+v", c.action, a.State, in)
+		}
+		w.close(4)
+		w.p.settle(ctx)
+		if a := w.action(t, d.ID); a.State != "skipped" {
+			t.Fatalf("%s: both closed, and it is %s", c.action, a.State)
+		}
+	}
+}
+
+// A monitor that can't be run by hand has its time to answer after the window
+// too.
+func TestAPushMonitorAnswersAfterTheWindow(t *testing.T) {
+	w := incidentWorld(t)
+	ctx := context.Background()
+	w.doer.resp["GET /api/v1/monitors/5"] = `{"type":"push","status":"down"}`
+	d := w.p.Submit(ctx, onIncident(pilotgate.RunbooksOnAlert, 3, "incident:3", restartApp))
+	for _, c := range []struct{ after, state string }{{"dd", "verifying"}, {"dddddddddddd", "failed"}} {
+		w.beat(w.action(t, d.ID).CreatedAt, strings.Repeat("m", 40)+c.after)
+		w.p.verifyDue(ctx)
+		if a := w.action(t, d.ID); a.State != c.state {
+			t.Fatalf("%s: %s", c.after, a.State)
 		}
 	}
 }

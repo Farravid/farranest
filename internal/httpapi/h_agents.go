@@ -478,7 +478,7 @@ type agentInput struct {
 	Original bool `json:"original"`
 	// Model: null is the default connection; an object, a connection of
 	// Settings › AI and maybe another model on it.
-	Model json.RawMessage `json:"model"`
+	Model json.RawMessage `json:"model,omitempty"`
 	// Autonomy: auto | ask | never, only for an agent that acts.
 	// It is the pilot's policy of its actions: it changes that policy, not
 	// a version of the agent.
@@ -698,6 +698,15 @@ func (s *Server) agentsUpdate(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	if needsPerson {
+		// The request keeps what its text says, and no more: a policy a person
+		// changes before approving is not in it.
+		if in.Autonomy != nil {
+			in.Actions = slices.Sorted(maps.Keys(next.policies))
+			if in.Release = next.release; len(in.Actions) == 0 {
+				in.Autonomy = nil
+			}
+			body, _ = json.Marshal(in)
+		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		s.requestApproval(w, r, c, s.routeByOp("agentsUpdate"))
 		return

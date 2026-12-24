@@ -3,6 +3,7 @@ package pilot
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -29,12 +30,34 @@ func (p *Pilot) over(ctx context.Context, incidentID int64) bool {
 	return p.DB.QueryRowContext(ctx, `SELECT ended_at FROM incidents WHERE id=?`, incidentID).Scan(&ended) == nil && ended.Valid
 }
 
+// overFor says whether a's incident closed with no other to act for: an action
+// that several incidents cite passes to the next one still open. A correction
+// changes its own monitor, so it stays with that monitor's incidents.
+func (p *Pilot) overFor(ctx context.Context, a *Action, in *runbookParams) bool {
+	if !p.over(ctx, in.IncidentID) {
+		return false
+	}
+	var incident, monitor int64
+	if p.DB.QueryRowContext(ctx, `SELECT i.id, i.monitor_id FROM incident_diagnoses d JOIN incidents i ON i.id=d.incident_id
+		WHERE d.action_id=? AND i.ended_at IS NULL AND i.suppressed_by IS NULL AND (? OR i.monitor_id=?) ORDER BY i.id LIMIT 1`,
+		a.ID, a.Action != pilotgate.MonitorsFix, in.MonitorID).Scan(&incident, &monitor) != nil {
+		return true
+	}
+	var params string
+	if p.DB.QueryRowContext(ctx, `UPDATE pilot_actions SET params=json_set(params,'$.incidentId',?,'$.monitorId',?) WHERE id=? RETURNING params`,
+		incident, monitor, a.ID).Scan(&params) != nil {
+		return true
+	}
+	in.IncidentID, in.MonitorID, a.Params = incident, monitor, json.RawMessage(params)
+	return false
+}
+
 // ready says whether a recorded action may be applied now. One that may not is
 // left as it has to be: skipped, or waiting for a person.
 func (p *Pilot) ready(ctx context.Context, a *Action) bool {
 	var in runbookParams
 	onIncident := pilotgate.OnIncident(a.Action) && a.param(&in) == nil
-	if onIncident && p.over(ctx, in.IncidentID) {
+	if onIncident && p.overFor(ctx, a, &in) {
 		p.skipped(ctx, a, errClosed)
 		return false
 	}
@@ -78,34 +101,51 @@ func (p *Pilot) wait(ctx context.Context, a *Action, note string) {
 
 // inMaintenance says whether somebody opened a window over the incident's
 // monitor or over the monitor of what the action touches (the container the app
-// depends on, the machine it runs in).
+// depends on, the guest) or of the machine that runs in.
 func (p *Pilot) inMaintenance(ctx context.Context, in runbookParams) bool {
 	if p.monitor(ctx, in.MonitorID).Status == "maintenance" {
 		return true
 	}
+	machines, node := []int64{in.MachineID}, ""
 	if in.ContainerID != "" {
 		var cts []ctrRow
 		p.read(ctx, "/api/v1/containers", &cts)
 		for _, c := range cts {
+			if c.ID == in.ContainerID {
+				machines = append(machines, c.MachineID)
+			}
 			if c.ID == in.ContainerID && c.MonitorID != nil && *c.MonitorID != in.MonitorID && p.monitor(ctx, *c.MonitorID).Status == "maintenance" {
 				return true
 			}
 		}
 	}
 	if in.Guest != "" {
-		var mons []monitorView
-		p.read(ctx, "/api/v1/monitors", &mons)
-		return slices.ContainsFunc(mons, func(m monitorView) bool {
-			return m.Type == "pve" && m.Target == in.Guest && m.Status == "maintenance"
-		})
+		var pve struct {
+			Guests []struct {
+				Ref, Node string
+				MachineID int64
+			}
+		}
+		p.read(ctx, "/api/v1/proxmox", &pve)
+		for _, g := range pve.Guests {
+			if g.Ref == in.Guest {
+				machines, node = append(machines, g.MachineID), "node/"+g.Node
+			}
+		}
 	}
-	return false
+	var mons []monitorView
+	p.read(ctx, "/api/v1/monitors", &mons)
+	return slices.ContainsFunc(mons, func(m monitorView) bool {
+		return m.Status == "maintenance" && (m.Type == "machine" && m.MachineID != 0 && slices.Contains(machines, m.MachineID) ||
+			m.Type == "pve" && m.Target != "" && (m.Target == in.Guest || m.Target == node))
+	})
 }
 
 type monitorView struct {
-	Type   string `json:"type"`
-	Target string `json:"target"`
-	Status string `json:"status"`
+	Type      string `json:"type"`
+	Target    string `json:"target"`
+	Status    string `json:"status"`
+	MachineID int64  `json:"machineId"`
 }
 
 func (p *Pilot) monitor(ctx context.Context, id int64) (m monitorView) {
@@ -120,7 +160,8 @@ func (p *Pilot) settle(ctx context.Context) {
 	for _, id := range p.ids(ctx, `SELECT a.id FROM pilot_actions a JOIN incidents i ON i.id=json_extract(iif(json_valid(a.params),a.params,'{}'),'$.incidentId')
 		WHERE a.state='awaiting' AND i.ended_at IS NOT NULL`) {
 		a, ok := p.get(ctx, id)
-		if !ok || !pilotgate.OnIncident(a.Action) {
+		var in runbookParams
+		if !ok || !pilotgate.OnIncident(a.Action) || a.param(&in) != nil || !p.overFor(ctx, a, &in) {
 			continue
 		}
 		// A person may be approving it right now: only one of the two gets it.
@@ -141,7 +182,7 @@ func (p *Pilot) resume(ctx context.Context) {
 	for _, id := range p.ids(ctx, `SELECT id FROM pilot_actions WHERE state='awaiting' AND note=? ORDER BY id`, maintenanceNote) {
 		a, ok := p.get(ctx, id)
 		var in runbookParams
-		if !ok || a.param(&in) != nil || p.over(ctx, in.IncidentID) || p.inMaintenance(ctx, in) || !p.claim(ctx, a) {
+		if !ok || a.param(&in) != nil || p.overFor(ctx, a, &in) || p.inMaintenance(ctx, in) || !p.claim(ctx, a) {
 			continue
 		}
 		p.withdraw(ctx, a)
@@ -149,18 +190,12 @@ func (p *Pilot) resume(ctx context.Context) {
 	}
 }
 
-// claim takes a waiting action back as automatic, under the rules Decide
-// applies to one.
+// claim takes a waiting action back as automatic, if Decide would still let it
+// act alone.
 func (p *Pilot) claim(ctx context.Context, a *Action) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	set, h := p.settings(), p.handlers[a.Action]
-	max := set.MaxPerHour
-	if max <= 0 {
-		max = 10
-	}
-	if h == nil || h.Locked != "" || p.ReadOnly || set.Paused || pilotgate.Mode(set.Mode(a.Action)) != pilotgate.Auto ||
-		p.labelledOff(pilotgate.Request{Target: a.Target, Params: a.Params}) || p.brakedLocked(ctx, a.Source) != nil || p.usedLocked(ctx) >= max {
+	if p.weighLocked(ctx, pilotgate.Request{Action: a.Action, Target: a.Target, Source: a.Source, Params: a.Params}, a.ID).Mode != pilotgate.Auto {
 		return false
 	}
 	res, err := p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='applying', mode='auto', note=NULL WHERE id=? AND state='awaiting'`, a.ID)

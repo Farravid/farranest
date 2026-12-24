@@ -2180,8 +2180,10 @@ application (it becomes a proposal).
 
 An action on an incident lives as long as it (`life.go`): `ready` looks once more before applying, whoever
 decided. With the incident closed it ends as `skipped`; inside a maintenance window an automatic one goes
-back to `awaiting` and `resume` takes it up at the end. `settle` drops the proposals of closed
-incidents, at start too. `pilotgate.Refused` keeps what a person undid or rejected from being offered or
+back to `awaiting` and `resume` takes it up at the end, if `weighLocked`, the checks of `Decide`, still lets it act
+alone. `settle` drops the proposals of closed incidents, at start too; one that several incidents cite passes to the
+next one still open. `Vigilante.sweep` runs every 30 seconds: an open incident it took always has a diagnosis under way
+or with a retry, a live action, or an end written for it, and is asked again three times at most. `pilotgate.Refused` keeps what a person undid or rejected from being offered or
 applied again: within the incident for a restart or a start, for that same change in any incident for
 `updates.revert`, `monitors.fix` and `config.edit`.
 

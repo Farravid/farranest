@@ -2170,6 +2170,7 @@ export const es = {
   "ag.mixed": "Sus acciones tienen políticas distintas. Si eliges una aquí, se aplica a todas.",
   "ag.autoTitle": "¿Dejar que actúe sin preguntar?",
   "ag.autoBody": "Desde ahora hará esto por su cuenta: {actions}. Para permitir solo algunas, pon cada una en Automatización › Piloto.",
+  "ag.autoEdits": "También propondrá esto, que ahora está en nunca, y esperará a que tú lo apruebes cada vez: {action}.",
   "ag.autoAction": "Dejar que actúe",
   "ag.work": "Cuándo trabaja y cuánto razona",
   "ag.workWhen": "Cuándo trabaja",

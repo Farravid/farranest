@@ -65,6 +65,17 @@ func (p *Pilot) holds(ctx context.Context, in runbookParams, start time.Time, an
 	if p.read(ctx, fmt.Sprintf("/api/v1/incidents?monitorId=%d", in.MonitorID), &list) != nil {
 		return true, "", nil
 	}
+	var beats []beat
+	unread := p.read(ctx, path+"/heartbeats?limit=100", &beats) != nil
+	hidden := int64(0)
+	for _, b := range beats {
+		if b.Status == "maintenance" && b.T >= start.UnixMilli() {
+			hidden = max(hidden, b.T)
+		}
+	}
+	if hidden != 0 {
+		since = min(since, p.now().Sub(time.UnixMilli(hidden)))
+	}
 	known, open := false, false
 	for _, x := range list {
 		known = known || x.ID == in.IncidentID
@@ -77,24 +88,19 @@ func (p *Pilot) holds(ctx context.Context, in runbookParams, start time.Time, an
 		switch {
 		case !open:
 			return false, "The alert closed", nil
-		case since < answerBy:
+		case unread || since < answerBy:
 			return true, "", nil
 		}
 		return false, "", stillOpen(answerBy)
 	}
-	var beats []beat
-	if p.read(ctx, path+"/heartbeats?limit=100", &beats) != nil {
+	if unread {
 		return since < giveUp, "", stillOpen(giveUp)
 	}
 	slices.SortFunc(beats, func(a, b beat) int { return cmp.Compare(a.T, b.T) })
 	good, first, was := 0, int64(0), false
-	seen, hidden := false, int64(0)
+	seen := false
 	for _, b := range beats {
-		if b.T < start.UnixMilli() {
-			continue
-		}
-		if b.Status == "maintenance" {
-			hidden = b.T
+		if b.T < start.UnixMilli() || b.Status == "maintenance" {
 			continue
 		}
 		seen = true
@@ -113,9 +119,6 @@ func (p *Pilot) holds(ctx context.Context, in runbookParams, start time.Time, an
 	}
 	if hidden != 0 && !seen && !open && p.now().Sub(start) >= holdFor {
 		return false, "The alert closed", nil
-	}
-	if hidden != 0 {
-		since = min(since, p.now().Sub(time.UnixMilli(hidden)))
 	}
 	switch {
 	case good == 0 && was && since >= answerBy:
@@ -327,12 +330,12 @@ func resources(params json.RawMessage) []string {
 }
 
 // sharedLocked is the open action another incident has on what r touches.
-func (p *Pilot) sharedLocked(ctx context.Context, r pilotgate.Request) (int64, string) {
+func (p *Pilot) sharedLocked(ctx context.Context, r pilotgate.Request, self int64) (int64, string) {
 	mine := resources(r.Params)
 	if !pilotgate.OnIncident(r.Action) || len(mine) == 0 {
 		return 0, ""
 	}
-	rows, err := p.DB.QueryContext(ctx, `SELECT id, action, state, coalesce(params,'{}') FROM pilot_actions WHERE state IN ('applying','verifying','awaiting') ORDER BY id`)
+	rows, err := p.DB.QueryContext(ctx, `SELECT id, action, state, coalesce(params,'{}') FROM pilot_actions WHERE state IN ('applying','verifying','awaiting') AND id<>? ORDER BY id`, self)
 	if err != nil {
 		return 0, ""
 	}

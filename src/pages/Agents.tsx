@@ -412,10 +412,14 @@ export function AgentDetailPage({ id }: { id: string }) {
       body.autonomy = au
       if (au === 'auto') {
         // A change of configuration always asks, whatever its policy says.
-        const gains = acts.actions.filter((x) => x !== 'config.edit' && acts.policies[x] !== 'auto')
-        const names = gains.map(actionName).join(', ')
-        if (names && !(await confirm({ title: t('ag.autoTitle'), body: t('ag.autoBody', { actions: names }), action: t('ag.autoAction') }))) return
-        body.actions = [...gains, 'config.edit']
+        const alone = acts.actions.filter((x) => x !== 'config.edit' && acts.policies[x] !== 'auto')
+        const edits = acts.policies['config.edit'] === 'never'
+        const says = [
+          alone.length > 0 && t('ag.autoBody', { actions: alone.map(actionName).join(', ') }),
+          edits && t('ag.autoEdits', { action: actionName('config.edit') }),
+        ].filter(Boolean)
+        if (says.length && !(await confirm({ title: t('ag.autoTitle'), body: says.join(' '), action: t('ag.autoAction') }))) return
+        body.actions = edits ? [...alone, 'config.edit'] : alone
       }
     }
     setBusy(true)

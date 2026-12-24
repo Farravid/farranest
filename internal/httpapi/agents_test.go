@@ -357,6 +357,36 @@ func TestAutonomyGrantsOnlyWhatIsNamed(t *testing.T) {
 	}
 }
 
+// An approval does what it said the day it was asked for: neither a policy that
+// a person tightened since, nor the model, which the request did not mention.
+func TestAnApprovalGrantsWhatItShowed(t *testing.T) {
+	c := newAgentsServer(t)
+	ctx := context.Background()
+	set := func(first string) {
+		c.srv.Settings.Update(ctx, func(a *settings.All) error {
+			a.Pilot.Policies = map[string]string{"runbooks.on_alert": first}
+			return nil
+		})
+	}
+	set("auto")
+	tok := c.newKey("hermes", []string{"read", "admin"}, false)
+	st, ap := c.bearer(tok, "PUT", "/api/v1/agents/watchdog", map[string]any{"autonomy": "auto", "actions": []string{"runbooks.on_alert", "updates.revert"}, "note": "x"})
+	if st != 202 {
+		t.Fatalf("%d %v", st, ap)
+	}
+	id := int64(ap["approval"].(map[string]any)["id"].(float64))
+	var body string
+	c.srv.Store.DB.QueryRow(`SELECT body FROM approvals WHERE id=?`, id).Scan(&body)
+	if body == "" || strings.Contains(body, "model") || strings.Contains(body, "runbooks.on_alert") {
+		t.Fatalf("kept: %s", body)
+	}
+	set("never")
+	c.do("POST", fmt.Sprintf("/api/v1/approvals/%d/approve", id), map[string]any{}, true)
+	if set := c.srv.Settings.Get().Pilot; set.Mode("runbooks.on_alert") != "never" || set.Mode("updates.revert") != "auto" {
+		t.Fatalf("applied: %v", set.Policies)
+	}
+}
+
 // The notice's button is pressed after the alert closed: the person hears that
 // nothing was done, though the phone does not show the button's answer.
 func TestTheButtonOfAClosedAlert(t *testing.T) {

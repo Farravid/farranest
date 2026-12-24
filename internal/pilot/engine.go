@@ -320,18 +320,10 @@ func sys(scopes ...string) caller.Caller { return caller.System(scopes...) }
 
 // --- the gate ---
 
-// Decide applies the policy, the pause switch, the hourly limit and the
-// farranest.pilot=off label to an action a flow wants to take.
-func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decision {
-	if pilotgate.OnIncident(r.Action) {
-		p.settle(ctx)
-		var in runbookParams
-		if json.Unmarshal(r.Params, &in) == nil && p.over(ctx, in.IncidentID) {
-			return pilotgate.Decision{Mode: pilotgate.Never, Note: errClosed.Error()}
-		}
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+// weighLocked is what may be done with r now, before it is written down: an ID
+// in the answer is the action that already stands for it. self is r's own
+// action when it already has one (0: none).
+func (p *Pilot) weighLocked(ctx context.Context, r pilotgate.Request, self int64) pilotgate.Decision {
 	h := p.handlers[r.Action]
 	if h == nil {
 		return pilotgate.Decision{Mode: pilotgate.Never, Note: "action unknown to the pilot"}
@@ -348,19 +340,19 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 		return pilotgate.Decision{Mode: pilotgate.Never, Note: "this action's policy is 'never'"}
 	}
 	escalated := ""
-	if blocked, byPerson, note := p.blockedLocked(ctx, h, r); blocked {
+	if blocked, byPerson, note := p.blockedLocked(ctx, h, r, self); blocked {
 		if byPerson || !r.Escalate {
 			return pilotgate.Decision{Mode: pilotgate.Never, Note: note}
 		}
 		escalated = note + ": a person decides"
 	}
-	if id, state := p.openLocked(ctx, r.Action, r.Target); id != 0 {
+	if id, state := p.openLocked(ctx, r.Action, r.Target, self); id != 0 {
 		if state == "awaiting" {
 			return pilotgate.Decision{Mode: pilotgate.Ask, ID: id, Note: "already awaiting approval"}
 		}
 		return pilotgate.Decision{Mode: pilotgate.Never, ID: id, Note: "already in progress"}
 	}
-	if id, state := p.sharedLocked(ctx, r); id != 0 {
+	if id, state := p.sharedLocked(ctx, r, self); id != 0 {
 		if state == "awaiting" {
 			return pilotgate.Decision{Mode: pilotgate.Ask, ID: id, Note: "another incident already asks for it: awaiting approval"}
 		}
@@ -399,6 +391,26 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 			mode, note = pilotgate.Ask, fmt.Sprintf("limit of %d actions per hour: waiting for a person", max)
 		}
 	}
+	return pilotgate.Decision{Mode: mode, Note: note}
+}
+
+// Decide applies the policy, the pause switch, the hourly limit and the
+// farranest.pilot=off label to an action a flow wants to take.
+func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decision {
+	if pilotgate.OnIncident(r.Action) {
+		p.settle(ctx)
+		var in runbookParams
+		if json.Unmarshal(r.Params, &in) == nil && p.over(ctx, in.IncidentID) {
+			return pilotgate.Decision{Mode: pilotgate.Never, Note: errClosed.Error()}
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	d := p.weighLocked(ctx, r, 0)
+	if d.Mode == pilotgate.Never || d.ID != 0 {
+		return d
+	}
+	mode, note := d.Mode, d.Note
 	state := "applying"
 	if mode == pilotgate.Ask {
 		state = "awaiting"
@@ -876,16 +888,16 @@ func (p *Pilot) insertLocked(ctx context.Context, r pilotgate.Request, mode, sta
 }
 
 // openLocked finds an action on the same target still waiting or running.
-func (p *Pilot) openLocked(ctx context.Context, action, target string) (int64, string) {
+func (p *Pilot) openLocked(ctx context.Context, action, target string, self int64) (int64, string) {
 	var id int64
 	var state string
-	p.DB.QueryRowContext(ctx, `SELECT id, state FROM pilot_actions WHERE action=? AND target=? AND state IN ('awaiting','applying','verifying') ORDER BY id DESC LIMIT 1`, action, target).Scan(&id, &state)
+	p.DB.QueryRowContext(ctx, `SELECT id, state FROM pilot_actions WHERE action=? AND target=? AND id<>? AND state IN ('awaiting','applying','verifying') ORDER BY id DESC LIMIT 1`, action, target, self).Scan(&id, &state)
 	return id, state
 }
 
 // blockedLocked: a person rejected or undid this before (byPerson), or it
 // already ran once and the action only runs once per target.
-func (p *Pilot) blockedLocked(ctx context.Context, h *Handler, r pilotgate.Request) (blocked, byPerson bool, note string) {
+func (p *Pilot) blockedLocked(ctx context.Context, h *Handler, r pilotgate.Request, self int64) (blocked, byPerson bool, note string) {
 	var state string
 	err := p.DB.QueryRowContext(ctx, `SELECT state FROM pilot_actions WHERE action=? AND target=? AND state IN ('rejected','undone') ORDER BY id DESC LIMIT 1`, r.Action, r.Target).Scan(&state)
 	if err == nil {
@@ -899,7 +911,7 @@ func (p *Pilot) blockedLocked(ctx context.Context, h *Handler, r pilotgate.Reque
 	}
 	if h.Once {
 		var n int
-		p.DB.QueryRowContext(ctx, `SELECT count(*) FROM pilot_actions WHERE action=? AND target=? AND state<>'skipped'`, r.Action, r.Target).Scan(&n)
+		p.DB.QueryRowContext(ctx, `SELECT count(*) FROM pilot_actions WHERE action=? AND target=? AND id<>? AND state<>'skipped'`, r.Action, r.Target, self).Scan(&n)
 		if n > 0 {
 			return true, false, "already tried once"
 		}
@@ -907,11 +919,12 @@ func (p *Pilot) blockedLocked(ctx context.Context, h *Handler, r pilotgate.Reque
 	return false, false, ""
 }
 
-// usedLocked counts the automatic actions of the last hour. Purges of old
+// usedLocked counts the automatic actions of the last hour, by when they were
+// applied: one may have waited for longer than that. Purges of old
 // archives (archive rows without params) have their own budget, purgePerHour.
 func (p *Pilot) usedLocked(ctx context.Context) int {
 	var n int
-	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM pilot_actions WHERE mode='auto' AND created_at>? AND state NOT IN ('skipped','awaiting','rejected')
+	p.DB.QueryRowContext(ctx, `SELECT count(*) FROM pilot_actions WHERE mode='auto' AND (state='applying' OR coalesce(applied_at,created_at)>?) AND state NOT IN ('skipped','awaiting','rejected')
 		AND NOT (action=? AND params IS NULL)`, p.now().Add(-time.Hour).UnixMilli(), pilotgate.MonitorsArchive).Scan(&n)
 	return n
 }

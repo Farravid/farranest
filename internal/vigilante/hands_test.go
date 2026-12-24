@@ -392,6 +392,7 @@ func TestAFailureOfTheAISpendsNothing(t *testing.T) {
 
 	// An incident that ended is left alone.
 	*now = now.Add(2 * time.Hour)
+	v.DB.Exec(`UPDATE incidents SET ended_at=? WHERE id=1`, now.UnixMilli())
 	v.DB.Exec(`UPDATE incidents SET started_at=? WHERE id=2`, now.UnixMilli())
 	a.err = &agentloop.Failure{Why: "unreachable", Err: errors.New("connection refused")}
 	v.Opened(ctx, 2)
