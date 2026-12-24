@@ -18,6 +18,7 @@ func TestEveryToolDeclaresItsClass(t *testing.T) {
 		"create_service": Reversible, "edit_service": Reversible, "set_service_state": Reversible,
 		"decide_discovered": Reversible, "scan_services": Reversible, "stop_ignoring": Reversible, "undo_change": Reversible,
 		"edit_machine": Reversible, "set_thresholds": Reversible, "mark_guest_power": Reversible, "mute_incident": Reversible,
+		"edit_app_config": Reversible,
 
 		"stop_container": Ask, "run_job": Ask, "create_task": Ask, "update_task": Ask, "set_task_script": Ask, "set_backup_plan": Ask,
 		"run_task": Ask, "delete_task": Ask, "propose_agent_change": Ask, "check_repo": Ask, "restore_from_repo": Ask, "apply_update": Ask,

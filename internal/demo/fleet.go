@@ -450,8 +450,10 @@ func (h *host) Follow(ctx context.Context, name string, tail int, since int64, f
 
 // agent answers atlas's systemd commands as farranest-agent would.
 type agent struct {
-	mu    sync.Mutex
-	units []agentproto.Unit
+	mu      sync.Mutex
+	units   []agentproto.Unit
+	files   map[string]string    // compose files changed, by app
+	changes map[string][2]string // app and what its file was, by change
 }
 
 func since(t time.Time) *string { s := t.UTC().Format(time.RFC3339); return &s }
@@ -478,8 +480,12 @@ func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessag
 	if b, err := json.Marshal(args); err == nil {
 		json.Unmarshal(b, &u)
 	}
-	if strings.HasPrefix(name, "look.") {
-		v, err := a.look(name, args)
+	if look := strings.HasPrefix(name, "look."); look || strings.HasPrefix(name, "edit.") {
+		answer := a.edit
+		if look {
+			answer = a.look
+		}
+		v, err := answer(name, args)
 		if err != nil {
 			return nil, &fleet.RemoteError{Msg: err.Error()}
 		}

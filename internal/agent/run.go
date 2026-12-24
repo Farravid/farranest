@@ -47,6 +47,9 @@ type Agent struct {
 	checks checkSlots // of checks.run
 	look   Look
 
+	editMu    sync.Mutex // one change of an app's files at a time
+	runDocker func(ctx context.Context, stdin []byte, args ...string) (out, msg []byte, err error)
+
 	mu       sync.Mutex
 	sess     *agentproto.Session
 	streams  map[string]context.CancelFunc
@@ -79,6 +82,16 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	if a.Compose != nil {
 		a.Compose.Prune(time.Now())
+		go func() {
+			for { // the copies have secrets
+				a.pruneEdits(time.Now())
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(24 * time.Hour):
+				}
+			}
+		}()
 		go a.Compose.PruneSnapshots(ctx, time.Now())
 	}
 	if a.Smart != nil {
@@ -367,6 +380,11 @@ func (a *Agent) inventory() agentproto.Inventory {
 	} else {
 		inv.Features = append(inv.Features, agentproto.FeatureLookOff)
 	}
+	if a.Cfg.CanEdit() {
+		inv.Features = append(inv.Features, agentproto.FeatureEdit)
+	} else {
+		inv.Features = append(inv.Features, agentproto.FeatureEditOff)
+	}
 	if a.Cfg.Name != "" {
 		inv.Name = a.Cfg.Name
 	}
@@ -495,6 +513,10 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		var args agentproto.ComposeForgetArgs
 		json.Unmarshal(m.Data, &args)
 		res(nil, a.Compose.ForgetSnapshot(ctx, args.ID))
+	case "edit.preview", "edit.apply", "edit.up", "edit.restore", "edit.end":
+		c, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		res(a.editFor(c, m.Name, m.Data))
 	case "jobs.run":
 		var args agentproto.JobArgs
 		json.Unmarshal(m.Data, &args)

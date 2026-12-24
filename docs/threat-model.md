@@ -372,11 +372,13 @@ without an account, so its port is treated as reachable by anyone
     `restic.restore`, `restic.init` (only with `tasks.enabled`),
   - `look.logs`, `look.processes`, `look.disk`, `look.usage`, `look.units`,
     `look.unit`, `look.ports`, `look.container`, `look.files`, `look.file`
-    (unless `allow.look` is false).
+    (unless `allow.look` is false),
+  - `edit.preview`, `edit.apply`, `edit.up`, `edit.restore` (only with
+    `allow.edit` and folders in `compose.roots`).
 
   The agent rejects any other name. Without `tasks.enabled` it runs no
   program chosen by the hub: only `journalctl` and
-  `docker compose`/`docker image tag`, with fixed arguments and validated names
+  `docker compose`, `docker image tag`, `docker inspect` and `docker restart`, with fixed arguments and validated names
   (container, unit, compose project and service). **With `tasks.enabled` the
   hub is root on that machine**: `tasks.apply` writes bash scripts that
   systemd runs as root, `jobs.run` starts them, and `compose.snapshot*` and
@@ -507,6 +509,68 @@ without an account, so its port is treated as reachable by anyone
   could carry what the AI has read out of the house. Of a web address, only its root: on a badly made device, opening
   another path (`/reboot`) does something, so a path asks too. A device that
   does something when its front page is opened is an accepted risk.
+- **Changing an app's files** (`edit.*`, `allow.edit` in `agent.yml`, **off by
+  default** and separate from `allow.look`; the hub cannot change it, and it
+  does nothing without folders in `compose.roots`). **With it on, a compromised hub is root on
+  that machine**, as with `compose.roots` alone: a compose file can mount the disk.
+  What the agent guarantees to an honest hub whose AI model has been misled:
+  - the file is one that the container's app declares, inside `compose.roots` after
+    resolving links. A link put in the path meanwhile is not followed, and a file with
+    another hard link is left alone;
+  - what a person approves is what is done. The preview gives a keyed summary of the change, of
+    what Docker Compose makes of the project with and without it, and of the compose and environment files of the project,
+    with the identifier of the image that the tag points to, now and after the change.
+    It is kept with the approval, and nothing is written if it is another one by then, or
+    if the file is not the version that was read;
+  - Docker Compose reads the proposed text before anybody has seen it, and it follows what a file names.
+    So the agent first looks at every `include`, `extends`, `env_file`, `label_file`, `configs` and `secrets` file that the text
+    adds or changes: a local path, without variables, to a normal file inside `compose.roots`, and the same in each file that one includes.
+    Compose runs with only the variables that Docker needs, with git and OCI resources off, and for 25 seconds at most. A text
+    that adds port ranges with more than 1,000 ports in all is refused, because Compose writes them out one by one;
+    its own error is never passed on, only a key or a line, because it has pieces of values. Looking
+    needs `admin`, like changing;
+  - nothing that whoever proposes a change gets back depends on what a variable holds: not the settings,
+    the reasons, whether it needs a person, an error, or how long it takes. With a variable or a profile about, unless the change is free,
+    reading the values is cut after 4 seconds and the answer comes 5 seconds after it began. The settings come from what Docker Compose reads
+    without filling in the variables, and a new value with a variable needs a person, always with the same reason. That
+    Compose does not take the value of a variable is said only once a person has approved the change. So with a `$` or a
+    profile in the project, a value that Compose never takes is not told in the preview either: it is refused, with nothing written, once approved;
+  - the text the model works on has its secrets hidden, and a change that writes, changes, moves or copies a hidden value is
+    refused, also through a variable however YAML writes it, as is a new variable of an `.env` that takes its value from another. A secret that
+    `internal/redact` does not recognise is not protected, as when reading;
+  - it says that a change needs a person unless every setting that changes, once Docker
+    Compose has read both versions, is in a short list (limits, restart and
+    healthcheck times of that service) and its new value is in the range that `ai.md` gives. Taking a limit away needs a person, and so
+    does an unknown key. `.env` files and an app's own
+    files always do. The hub asks again when it applies, so nothing the model says
+    avoids the card;
+  - every card says which settings change (for an `.env`, those that use a variable it adds; when an `include` changes, that any of what it brings in can) and which services restart, and shows the differences whole. Text with characters
+    that are not seen, or that YAML takes for the end of a line and a screen does not, is refused. A
+    notice on a phone that has no room for all of it has no button to approve: it leads to the page that shows it;
+  - the file is replaced whole, with a copy kept first, the same owner, mode and ACL, or not at all.
+    A change that leaves the app without working is put back, and if that fails there is a notice. An order to write that arrives after the one to put
+    back is refused. The copies have secrets: they are in a folder only the agent opens, until 30 days after
+    the hub says that the change has ended (`edit.end`), which it repeats until the machine answers, and when the hub starts, for changes of the last 90 days. One that the hub never ends, that could not be
+    undone, or whose machine has `allow.edit` turned off by then, is kept, and if the machine does not
+    know a change that was cut short, the notice says to look at the file, not that it is as it was.
+
+  One change or update at a time touches a compose project: `internal/appedit` and `internal/updates` share the turn. An
+  API key needs `admin`, and what needs a person becomes a pending approval.
+
+  **Accepted**:
+  - a change of the free list can still
+    make an app worse, such as a limit too low that only fails later. It is in the audit log with its undo;
+  - what a file already named, and stays as it was, is the owner's word, inside `compose.roots` or not. If it has a variable, a
+    change of the `.env`, which a person approves, can make it point to another file;
+  - a file that is already there with a variable in a setting that has to be a number or a yes or no, such as `privileged: ${X}`, tells whoever
+    proposes to extend it whether `X` is one. That is one bit for each variable already written like that: they choose neither the question nor the file;
+  - a preview that had no time to read the values (4 seconds) does not have them in its summary. What is approved is then the text, the files of the project and the
+    settings named, and a change in the `.env` of an included file before the approval is not noticed;
+  - a port range that comes out of a variable is not counted: Compose can use a lot of memory with it, for those 4 seconds;
+  - what is inside the files of `configs` and `secrets` is not part of what is approved: if one of them changes between the card and
+    the approval, the change is still made;
+  - between looking at a file and Compose opening it, someone who can already write in the app's folder could swap it;
+  - a project that includes something remote cannot be changed from here, because Compose reads nothing remote.
 - **Composes of third-party apps (phase 5)**: only in the folders of
   `compose.roots` in `agent.yml` (empty by default: rejected). Inside
   them, only compose files (`compose*.yml`, `docker-compose*.yml`) and
@@ -577,7 +641,9 @@ without an account, so its port is treated as reachable by anyone
   rewrite a raw script that runs `restic forget`. Mitigation:
   each save is a restorable version and is in the audit log, and
   Farranest's AI agents cannot create or edit tasks. Their only effects are
-  the watchdog's `run_runbook`, `restart_unit` and `run_task`. `run_task`
+  the watchdog's `run_runbook`, `restart_unit`, `run_task` and `edit_app_config`.
+  The last one only leaves a change of an app's file waiting for a person, whatever
+  the autopilot's policy. `run_task`
   launches only a **remedy**: a task of the incident's machine named
   `remedy-*`, with a manual trigger, enabled and applied (checked by
   Farranest, not by the model). A remedy runs as root, and with the

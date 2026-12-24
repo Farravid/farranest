@@ -353,6 +353,9 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, failed *int64) {
 		call.Reused = v.reusable(ctx, incs)
 	}
 	call.Act = func(tool string, args map[string]any) (pilotgate.Request, error) {
+		if tool == "edit_app_config" {
+			return v.bindEdit(ctx, args, targets, prev)
+		}
 		return bind(tool, args, targets, prev)
 	}
 	rep, err := v.Agents.Run(ctx, call)
@@ -519,7 +522,7 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 	for _, t := range targets {
 		switch {
 		case t.container != "":
-			can = append(can, "the container "+t.container+" (run_runbook \"restart\" with target)")
+			can = append(can, "the container "+t.container+" (run_runbook \"restart\" with target; edit_app_config, that a person approves)")
 		case t.task != "":
 			can = append(can, fmt.Sprintf("the remedy \"%s\" of machine %d, taskId %d: %s (run_task; it is a script made for this, and repairs nothing else)", t.task, t.machineID, t.taskID, llm.Wrap("remedy title", t.name)))
 		default:

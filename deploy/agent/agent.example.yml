@@ -44,6 +44,12 @@ allow:
   # leaves this machine, but a secret with an ordinary name and shape gets
   # through. On by default; false refuses all of it.
   look: true
+  # Farranest may change the compose files, .env and configuration files that
+  # apps declare, inside compose.roots, and bring the app up again. It keeps a copy
+  # and puts it back if the app does not work. Whoever controls Farranest could
+  # then become root here, so it is off. The agent also needs Docker and permission to
+  # write there: see "Changing the apps' files" in the installation page.
+  edit: false
 
 docker:
   # Reading Docker on THIS machine (not on Farranest's own host, where Farranest already

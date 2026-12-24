@@ -1638,6 +1638,7 @@ export const en: Record<keyof typeof es, string> = {
   "pilot.action.services.classify": "Set icon and group",
   "pilot.action.devices.name": "Name devices",
   "pilot.action.updates.patch": "Apply patch updates",
+  "pilot.action.config.edit": "Change an app's configuration",
   "pilot.action.monitors.archive": "Archive what is gone",
   "pilot.ai.use": "AI suggestions for the rules",
   "pilot.ai.useHint": "The inventory agent suggests names, icons and groups; the rule decides what gets done",

@@ -592,6 +592,8 @@ export interface Machine {
   checks: MachineChecks
   /** Whether Farranest can read inside it; disabled: allow.look is false in its agent.yml. */
   look: MachineChecks
+  /** Whether Farranest can change its apps' files (allow.edit in its agent.yml). */
+  edit: MachineChecks
   fingerprint: string
   /** A pending machine calls itself like this approved one. */
   sameNameAs?: string
@@ -1242,7 +1244,7 @@ export interface UpdateFix {
 
 // ---------- Phase 8: autopilot ----------
 export type PilotMode = 'auto' | 'ask' | 'never'
-export const PILOT_ACTIONS = ['services.accept', 'services.classify', 'devices.name', 'thresholds.tune', 'updates.patch', 'runbooks.on_alert', 'monitors.archive'] as const
+export const PILOT_ACTIONS = ['services.accept', 'services.classify', 'devices.name', 'thresholds.tune', 'updates.patch', 'runbooks.on_alert', 'config.edit', 'monitors.archive'] as const
 export type PilotActionId = (typeof PILOT_ACTIONS)[number]
 
 export interface PilotPolicy {

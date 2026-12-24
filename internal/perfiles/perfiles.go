@@ -237,9 +237,9 @@ var All = []Profile{
 		}}),
 	profile(Profile{ID: "watchdog", Title: "Watchdog", Decides: DecidesRestarts,
 		Purpose: "Diagnoses each incident and, if a restart fixes it, asks the pilot for it.",
-		Tools:   "Reads incidents, monitors, logs, tasks and their runs, machines, containers, the map, the skills and what the pilot already did. It can ask for an action on what failed (the \"restart\" runbook, restarting its unit or launching a remedy of its machine): Farranest checks that the target is the incident's and hands it to the pilot, with its policy, its verification and its journal.",
+		Tools:   "Reads incidents, monitors, logs, tasks and their runs, machines, containers, the map, the skills and what the pilot already did. It can ask for an action on what failed (the \"restart\" runbook, restarting its unit, launching a remedy of its machine or changing its configuration, which a person always approves): Farranest checks that the target is the incident's and hands it to the pilot, with its policy, its verification and its journal.",
 		Scopes:  []string{"read", "logs"},
-		Actions: []string{pilotgate.RunbooksOnAlert},
+		Actions: []string{pilotgate.RunbooksOnAlert, pilotgate.ConfigEdit},
 		Modes: []Mode{
 			{ID: "diagnosis", Title: "Diagnosis",
 				When:      "One minute after an incident opens, together with those that started at the same time; and once more if what it asked for didn't fix it.",
@@ -247,8 +247,8 @@ var All = []Profile{
 				Schema:    diagnosisSchema,
 				MaxTokens: 900, Timeout: 4 * time.Minute,
 				Tools: []string{"diagnose", "get_incident", "get_monitor", "container_logs", "unit_logs", "get_machine", "machine_metrics",
-					"list_containers", "homelab_changes", "get_homelab_node", "list_pilot_actions", "get_job", "job_logs", "search_knowledge", "read_knowledge"},
-				Effects: []string{"run_runbook", "restart_unit", "run_task"}},
+					"list_containers", "homelab_changes", "get_homelab_node", "list_pilot_actions", "get_job", "job_logs", "list_app_files", "read_app_file", "search_knowledge", "read_knowledge"},
+				Effects: []string{"run_runbook", "restart_unit", "run_task", "edit_app_config"}},
 		}}),
 	profile(Profile{ID: "diagrams", Title: "Diagrams agent", Decides: DecidesDiagrams,
 		// The time the default update window ends at (settings.go): one pass

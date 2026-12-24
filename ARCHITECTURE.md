@@ -396,7 +396,10 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
 
 The `docker` monitor reads the container state on every check: failure if
 `exited`/`dead` (with exit code), `restarting`, `OOMKilled`, or `RestartCount`
-rose three times in 10 minutes (crash loop). With a healthcheck, `unhealthy` is
+rose three times in 10 minutes (crash loop; what Farranest starts again, by a
+person's order, a remedy or a change of its files, forgets the earlier ones. A
+count that starts again for another reason does not, or a tool that restarts the container
+from outside would hide the loop). With a healthcheck, `unhealthy` is
 a failure and `starting` is degraded. Accepting a detected Docker service makes
 its container monitor the parent of its HTTP monitor, so a stopped container
 sends one notice.
@@ -770,7 +773,8 @@ confirming, because its services stop before the silence makes it off.
   `restic.{snapshots,stats,ls,check,restore,init}` and
   `look.{logs,processes,disk,usage,units,unit,ports,container,files,file}`,
   which only read (`internal/agent/look*.go`; `fleet.Look*` on the hub, one
-  function per read; `allow.look` in `agent.yml`).
+  function per read; `allow.look` in `agent.yml`), and `edit.{preview,apply,
+  up,restore,end}`, which change an app's file (`allow.edit`, off by default).
   There is no command to run an arbitrary program; the agent has no such code,
   and a test checks that `shell.exec`, `containers.exec` and similar are
   refused.
@@ -1097,6 +1101,51 @@ older than 7 days.
 (`network_mode: service:…`) never update alone. Farranest's own containers
 (`farranest.self: "true"`) are `pinned` and never recreated in place, not even
 on request (409 `self`): the updater proxy would receive its own stop order.
+
+### Changing an app's files
+
+`edit_app_config` changes a compose file, an `.env` or a configuration file of a
+container's app. The hub sends the container, the path, the old text and the new one;
+the agent does everything that needs the real file (`internal/agent/edit.go`) and the
+hub keeps where each change stands (`internal/appedit`, table `app_edits`).
+
+1. **Work out** (`edit.preview`). The agent finds the app's files from Docker's own answer,
+   as for reading them, and only takes one inside `compose.roots`. `internal/maskedit` applies the change to the
+   text **with its secrets hidden** and then to the real one. A line with a hidden value has to stay
+   as it is, in its place and under the same name, and what results may not show, copy or write a
+   secret: otherwise the change is refused. The version of the file it was read with has to be the current one.
+2. **Decide.** For a compose file, `docker compose config` reads the project as it is and as it
+   would be, with the new text on its standard input, and both results are compared key by key, so
+   an anchor, an `extends`, an `include` or a second file hides nothing. The raw YAML is compared too,
+   for what Compose leaves out. Before that, `edit_refs.go` checks every file that the text newly names,
+   since Compose follows them, addresses included. `freeKeys` lists what needs nobody, each with its usual values: limits,
+   restart and healthcheck times of that service. Any other key or value needs a person, and so does an
+   unknown one, a new value with a variable, a change already waiting in the files, another image under the same tag, and every
+   change of an `.env` or of the app's own files. The hub asks again when it applies: the
+   model's word is not used. A change that reaches another service of the file is refused, since only this one is brought up. The preview has a `state`, a keyed summary of all it was worked out from:
+   it is kept with the card or the approval, and the change is refused if it is another one when applied.
+   The settings that it names come from `docker compose config --no-interpolate`: whoever proposes a change learns nothing of
+   what a variable holds. The values are read last (`fill`), only for the summary. If there is a variable or a profile, and the change
+   needs a person, that is cut after 4 seconds and the answer comes at 5, so that its time says nothing either. The hub does not keep the turn meanwhile.
+   Once approved, the agent takes its normal time, and also accepts the summary of a preview that was cut.
+3. **Apply.** In git, a pull request (always with a card). If not, `edit.apply` keeps a copy
+   under the agent's state directory and replaces the file with `rename`, so that there is a whole file at any
+   moment. The new one has the owner, mode, ACL and attributes of the old one, or it is not put. Then
+   `edit.up` runs `docker compose up -d --no-deps --no-build --pull never` for that service and those that use its
+   network, or restarts the container when the file is the app's own.
+4. **Check.** The container runs without restarting, its healthcheck passes and so do its monitors.
+   If not, `edit.restore` puts the file back, the
+   app is brought up again and that is checked too.
+5. **Undo** from the audit log or the chat, unless someone changed the file later. `edit.end`, repeated until
+   the machine answers and when the hub starts, tells the agent that a change has ended, and it keeps the copy for 30 days more.
+
+Changes and updates of one compose project take turns: `updates.Manager.Hold` gives `appedit` the same turn that a run takes.
+A container that lends its network takes the turn of its whole machine, and of no other.
+
+The status is saved before each step. A hub that stops halfway goes on from there when it starts: what was
+being written is put back, what was being checked is checked. If the machine doesn't answer, it keeps trying.
+
+With nobody there, the vigilante's proposal is a `config.edit` action of the pilot, always waiting for a person.
 
 ### Strategies
 
@@ -1537,7 +1586,7 @@ else decides it (`internal/mcp/class.go`):
 | Class | In the chat | Tools |
 |---|---|---|
 | `look` | runs | everything that only reads, `check_monitor`, and `check_from_machine` to a literal private IPv4 or loopback address (tcp, ping, or the root of a web address) |
-| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `edit_machine`, `set_thresholds`, `mark_guest_power`, `mute_incident`, `undo_change` when nothing changed later in the target or in what moves with it (below), and it loses nothing and is no setting |
+| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `edit_machine`, `set_thresholds`, `mark_guest_power`, `mute_incident`, `edit_app_config` when the agent says it needs nobody ([below](#changing-an-apps-files)), `undo_change` when nothing changed later in the target or in what moves with it (below), and it loses nothing and is no setting |
 | `ask` | a card the person confirms | everything else |
 
 - The class may depend on the arguments (`ClassOf`) or on what Farranest knows of the
@@ -1726,7 +1775,7 @@ temperature). On Anthropic, `high` also asks for adaptive thinking.
 | `inventory` | `pilot` | `internal/pilot` | `list_services`, `list_devices`, `list_containers`, `get_homelab_node` | nothing (suggests names, icons, groups) |
 | `diagrams` | `regenerate`, `repair`, `review` | `internal/diagrams` | nothing (no tools: it receives the facts and the diagrams in force in the prompt) | nothing (writes IR, which is validated and checked before it is kept) |
 | `assistant` | `chat` | `internal/chat` | the person's tools | reversible changes at once; the others with a confirmation card |
-| `watchdog` | `diagnosis` | `internal/vigilante` | incidents, monitors, logs, machines, metrics, containers, homelab facts, pilot actions, jobs, skills and docs | `run_runbook` (`restart`), `restart_unit`, `run_task` (a `remedy-*` task) |
+| `watchdog` | `diagnosis` | `internal/vigilante` | incidents, monitors, logs, machines, metrics, containers, homelab facts, pilot actions, jobs, skills and docs | `run_runbook` (`restart`), `restart_unit`, `run_task` (a `remedy-*` task), `edit_app_config` (always prepared for a person) |
 
 Agent and mode ids are stored data and stay as they are.
 
@@ -2102,6 +2151,7 @@ approval) or `never`. A new install starts **paused with every action on
 | `thresholds.tune` | relax thresholds and retries that gave false alarms | restore; undone if it happens again in 24 h |
 | `updates.patch` | patch and digest updates with the update pipeline | the update's own revert |
 | `runbooks.on_alert` | restart the container (with those using its network) or unit when an alert opens; verified by the incident closing in 5 min | restarting is reversible |
+| `config.edit` | change a file of the container that fails (`internal/appedit`), prepared by the vigilante; `Locked`, a person always approves it | from the audit log |
 | `monitors.archive` | archive services and checks of what no longer exists (a removed container or a vanished proxy route, after 2 min, `GoneAfter`); a container whose service is still in its compose file is stopped, not gone, and stays. What the pilot archived is deleted after 30 days (`ArchivedKeep`; what a person archived, or nobody knows who, stays, and so does a service holding an active check or one someone else archived), only with this action on `auto` and the pilot running, at most 10 per hour apart from the main cap | unarchive; also automatic if it returns |
 
 Limits a person sets and the AI cannot change: nothing destructive or leaving
@@ -2254,7 +2304,7 @@ network and must not be exposed to the internet.
   scanner has only `NET_RAW`; the agent has no root by default and a closed
   command set with no program execution.
 - **Trust that only the machine owner grants**: `units.restartable`,
-  `jobs.runnable`, `checks.enabled` and `compose.roots` live in each machine's `agent.yml`; the
+  `jobs.runnable`, `checks.enabled`, `allow.edit` and `compose.roots` live in each machine's `agent.yml`; the
   hub cannot extend them. `tasks.enabled` makes Farranest root on that machine,
   and says so.
 - **Agent channel**: pinned ed25519 keys both ways, signed ephemeral key

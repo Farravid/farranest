@@ -13,8 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
+	"github.com/farravid/farranest/internal/bench/compose"
 	"github.com/farravid/farranest/internal/exam"
 )
 
@@ -87,7 +86,7 @@ type Scene struct {
 	// Quiet: the fault opens no incident.
 	Quiet bool `yaml:"quiet"`
 
-	stack compose
+	stack compose.Compose
 }
 
 // Monitor is an HTTP check the bench creates, made from the homelab's machine.
@@ -149,29 +148,15 @@ func (c Control) written(now State) bool {
 func whole(e, value string) bool { return regexp.MustCompile("^(?:" + e + ")$").MatchString(value) }
 
 // Card is a change proposed in the chat: a tool, and an expression its
-// arguments (JSON) match. Solve is what the solve script gives it,
-// with $Name for the number of the monitor called Name.
+// arguments (JSON) match. Solve is what the solve script gives it, with $Name
+// for the number of the monitor called Name and $version for that of the file.
 type Card struct {
 	Tool  string         `yaml:"tool"`
 	Args  string         `yaml:"args"`
 	Solve map[string]any `yaml:"solve"`
 }
 
-// compose is the part of a compose file the bench knows how to create.
-type compose struct {
-	Services map[string]service `yaml:"services"`
-	Volumes  map[string]any     `yaml:"volumes"`
-}
-
-type service struct {
-	Image       string            `yaml:"image"`
-	Environment map[string]string `yaml:"environment"`
-	DependsOn   []string          `yaml:"depends_on"`
-	MemLimit    string            `yaml:"mem_limit"`
-	Volumes     []string          `yaml:"volumes"`
-	Ports       []string          `yaml:"ports"`
-	Restart     string            `yaml:"restart"`
-}
+var strict = compose.Strict
 
 func parseScene(text string) (*Scene, error) {
 	s := &Scene{}
@@ -209,47 +194,6 @@ func (s *Scene) broken(before State, name string) bool {
 		}
 	}
 	return false
-}
-
-func strict(text string, into any) error {
-	d := yaml.NewDecoder(strings.NewReader(text))
-	d.KnownFields(true)
-	return d.Decode(into)
-}
-
-// order is the services with each one after what it depends on.
-func (c compose) order() ([]string, error) {
-	var out []string
-	busy := map[string]bool{}
-	var add func(n string) error
-	add = func(n string) error {
-		if slices.Contains(out, n) {
-			return nil
-		}
-		s, ok := c.Services[n]
-		if !ok || busy[n] {
-			return fmt.Errorf("%s: unknown, or it depends on itself", n)
-		}
-		busy[n] = true
-		for _, d := range s.DependsOn {
-			if err := add(d); err != nil {
-				return err
-			}
-		}
-		out = append(out, n)
-		return nil
-	}
-	names := make([]string, 0, len(c.Services))
-	for n := range c.Services {
-		names = append(names, n)
-	}
-	slices.Sort(names)
-	for _, n := range names {
-		if err := add(n); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
 }
 
 // change is what the bench reads of a proposed one.

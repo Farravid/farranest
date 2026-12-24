@@ -13,7 +13,7 @@ import (
 // maxParallel); the same project waits its turn, and so does anything while a
 // container that lends its network to others is being updated.
 func TestPickRunnable(t *testing.T) {
-	keys := map[int64]string{1: "1:ha", 2: "1:jellyfin", 3: "1:ha", 4: "*", 5: "1:immich", 6: "1:nextcloud"}
+	keys := map[int64]string{1: "1:ha", 2: "1:jellyfin", 3: "1:ha", 4: "1:*", 7: "2:music", 5: "1:immich", 6: "1:nextcloud"}
 	for _, tc := range []struct {
 		name    string
 		queue   []int64
@@ -28,7 +28,9 @@ func TestPickRunnable(t *testing.T) {
 		{"exclusive waits for the rest", []int64{4}, map[int64]string{1: "1:ha"}, 0},
 		{"nothing overtakes a waiting exclusive", []int64{4, 2}, map[int64]string{1: "1:ha"}, 0},
 		{"exclusive alone", []int64{4, 2}, nil, 4},
-		{"nothing alongside an exclusive", []int64{2}, map[int64]string{4: "*"}, 0},
+		{"nothing alongside an exclusive", []int64{2}, map[int64]string{4: "1:*"}, 0},
+		{"another machine does not wait for an exclusive", []int64{4, 2, 7}, map[int64]string{1: "1:ha"}, 7},
+		{"nor does an exclusive wait for another machine", []int64{4}, map[int64]string{7: "2:music"}, 4},
 	} {
 		if got, _ := pickRunnable(tc.queue, keys, tc.running); got != tc.want {
 			t.Errorf("%s: got %d, want %d", tc.name, got, tc.want)
@@ -45,7 +47,7 @@ func TestGroupKey(t *testing.T) {
 		{Target{ID: "1:immich-server", MachineID: 1, Labels: map[string]string{"com.docker.compose.project": "immich"}}, "1:immich"},
 		{Target{ID: "4:immich-server", MachineID: 4, Labels: map[string]string{"com.docker.compose.project": "immich"}}, "4:immich"},
 		{Target{ID: "1:suelto", MachineID: 1}, "1:suelto"},
-		{Target{ID: "1:gluetun", MachineID: 1, Labels: map[string]string{"com.docker.compose.project": "media"}, NetworkFor: []string{"qbittorrent"}}, "*"},
+		{Target{ID: "1:gluetun", MachineID: 1, Labels: map[string]string{"com.docker.compose.project": "media"}, NetworkFor: []string{"qbittorrent"}}, "1:*"},
 	} {
 		if got := groupKey(tc.t); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.t.ID, got, tc.want)
@@ -116,5 +118,46 @@ func TestEnqueueWhileRunningRunsAgain(t *testing.T) {
 	m.ended(7)
 	if len(m.queue) != 0 {
 		t.Fatalf("queued again without being asked: %v", m.queue)
+	}
+}
+
+// A change of an app's files and the updates of its project take turns.
+func TestHoldTakesTurnsWithUpdates(t *testing.T) {
+	m := &Manager{}
+	release, ok := m.Hold("1:home")
+	if !ok {
+		t.Fatal("nobody has it")
+	}
+	for _, k := range []string{"1:home", "1:*"} {
+		if _, ok := m.Hold(k); ok {
+			t.Errorf("%s: two at once", k)
+		}
+	}
+	keys := map[int64]string{1: "1:home", 2: "1:*", 3: "1:other"}
+	for id, want := range map[int64]int64{1: 0, 2: 0, 3: 3} {
+		if got, _ := pickRunnable([]int64{id}, keys, m.running); got != want {
+			t.Errorf("an update of %s: %d", keys[id], got)
+		}
+	}
+	other, ok := m.Hold("1:other")
+	if !ok {
+		t.Fatal("another project waits")
+	}
+	other()
+	release()
+	m.running[7] = "1:home"
+	if _, ok := m.Hold("1:home"); ok {
+		t.Error("during an update")
+	}
+	delete(m.running, 7)
+	if release, ok = m.Hold("1:*"); !ok {
+		t.Fatal("not given back")
+	}
+	if _, ok := m.Hold("1:other"); ok {
+		t.Error("while a network is made again")
+	}
+	release()
+	if !m.Idle() {
+		t.Error("something is left")
 	}
 }

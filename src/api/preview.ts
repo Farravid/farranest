@@ -1040,7 +1040,7 @@ const atlasCpu = Array.from({ length: 30 }, (_, k) => Math.round(wave(22, 10, k,
 const machines: Machine[] = [
   {
     id: 1, name: 'atlas', hostname: 'atlas.home.arpa', os: 'linux', osVersion: 'Ubuntu 24.04.3 LTS', chassis: 'desktop', arch: 'amd64', agentVersion: '0.2.0',
-    power: 'always', status: 'up', statusSince: iso(now() - 12 * DAY), lastSeen: iso(now() - 8000), uptimeSeconds: 12 * 86400 + 3 * 3600, local: true, checks: 'ready', look: 'ready', fingerprint: 'SHA256:q3Vt…F8a1',
+    power: 'always', status: 'up', statusSince: iso(now() - 12 * DAY), lastSeen: iso(now() - 8000), uptimeSeconds: 12 * 86400 + 3 * 3600, local: true, checks: 'ready', look: 'ready', edit: 'ready', fingerprint: 'SHA256:q3Vt…F8a1',
     cpu: { pct: 23, load1: 1.71, cores: 16, tempC: 64 },
     mem: { usedBytes: 35 * GB, totalBytes: 64 * GB, pct: 54.7 },
     swap: { usedBytes: 0.3 * GB, totalBytes: 8 * GB, pct: 3.8 },
@@ -1055,7 +1055,7 @@ const machines: Machine[] = [
   },
   {
     id: 2, name: 'torre', hostname: 'TORRE', os: 'linux', osVersion: 'Ubuntu 24.04 LTS', chassis: 'desktop', arch: 'amd64', agentVersion: '0.2.0',
-    power: 'intermittent', status: 'off', statusSince: iso(now() - 7 * HOUR), lastSeen: iso(now() - 7 * HOUR), uptimeSeconds: null, local: false, checks: 'offline', look: 'offline', fingerprint: 'SHA256:Lm0p…7Qe2',
+    power: 'intermittent', status: 'off', statusSince: iso(now() - 7 * HOUR), lastSeen: iso(now() - 7 * HOUR), uptimeSeconds: null, local: false, checks: 'offline', look: 'offline', edit: 'offline', fingerprint: 'SHA256:Lm0p…7Qe2',
     cpu: { pct: null, load1: null, cores: 24, tempC: null },
     mem: { usedBytes: 0, totalBytes: 64 * GB, pct: null },
     swap: { usedBytes: 0, totalBytes: 16 * GB, pct: null },
@@ -1067,7 +1067,7 @@ const machines: Machine[] = [
   },
   {
     id: 3, name: 'portatil-sam', hostname: 'portatil-sam', os: 'linux', osVersion: 'Fedora 43', chassis: 'laptop', arch: 'amd64', agentVersion: '0.2.0',
-    power: 'intermittent', status: 'pending', statusSince: iso(now() - 25 * MIN), lastSeen: iso(now() - 30000), uptimeSeconds: 5400, local: false, checks: 'disabled', look: 'ready', fingerprint: 'SHA256:9cRz…kT40',
+    power: 'intermittent', status: 'pending', statusSince: iso(now() - 25 * MIN), lastSeen: iso(now() - 30000), uptimeSeconds: 5400, local: false, checks: 'disabled', look: 'ready', edit: 'disabled', fingerprint: 'SHA256:9cRz…kT40',
     cpu: { pct: 8, load1: 0.4, cores: 16, tempC: 48 }, mem: { usedBytes: 9 * GB, totalBytes: 32 * GB, pct: 28 }, swap: { usedBytes: 0, totalBytes: 0, pct: 0 },
     disks: [], net: { rxBps: 0, txBps: 0 }, gpus: [], series: { cpu: [], mem: [] }, alerts: 0,
   },
@@ -1949,6 +1949,7 @@ const MCP_TOOLS: McpTool[] = [
   ['inspect_container', 'Mounts, command, health checks and events of a container', ['logs'], true],
   ['list_app_files', 'Configuration files an app declares', ['logs'], true],
   ['read_app_file', 'One of those files, with its secrets hidden', ['logs'], true],
+  ['edit_app_config', 'Change a configuration file', ['admin'], false],
   ['check_from_machine', 'One network check from a machine', ['admin'], false],
   ['list_containers', 'Containers of a machine', ['read'], true],
   ['container_logs', 'Latest log lines of a container', ['logs'], true],
@@ -2824,6 +2825,31 @@ async function* answer(c: MockConv, text: string): AsyncGenerator<ChatEv> {
     return yield finish(c, true)
   }
 
+  if (/limite?\b|\bpuerto|\bport\b/.test(q) && ctr) {
+    const port = /port|puerto/.test(q)
+    const path = `/opt/appdata/${ctr.name}/compose.yaml`
+    const diff = port
+      ? ['      TZ: Etc/UTC', `      SECRET_KEY: ${HIDDEN}`, '-     ports: ["8080:8080"]', '+     ports: ["8090:8080"]', '      restart: unless-stopped']
+      : ['      restart: unless-stopped', '-     mem_limit: 256m', '+     mem_limit: 512m', '      environment:', '        TZ: Etc/UTC']
+    const what = `Change a configuration file: ${path} of “${ctr.name}”`
+    const args = { container: ctr.id, path, old: diff.find((l) => l[0] === '-')!.slice(2), new: diff.find((l) => l[0] === '+')!.slice(2), version: '5e1f0c' }
+    yield* tool(msg, mkCall('read_app_file', { container: ctr.id, path }, path, { untrusted: true }))
+    if (port) {
+      const card = mkCall('edit_app_config', args, '', {
+        state: 'pending',
+        action: { ...doneAction([`${what}: it changes services.jellyfin.ports; it changes more than limits, restarts and health check times`, ...diff].join('\n'), null), id: ++chatActionSeq, decidedAt: null },
+      })
+      yield* say(msg, `This moves **${ctr.name}** to another port, so I need you to confirm it:`)
+      msg.tools.push(card)
+      yield { event: 'confirm', data: { messageId: msg.id, call: clone(card) } }
+      return yield finish(c, true)
+    }
+    const auditId = record('app.edit', ctr.name, `Changed ${path} of ${ctr.name}`, () => {})
+    yield* tool(msg, mkCall('edit_app_config', args, 'The app is running with the change', { action: { ...doneAction([what, ...diff].join('\n'), 'The app is running with the change'), undo: { auditId, undoneAt: null } } }), 1400)
+    yield* say(msg, `**${ctr.name}** has twice the memory now, and its monitors pass.`)
+    return yield finish(c, false)
+  }
+
   if (/riesgo|risk|deberia actualizar|should i update/.test(q) && ctr) {
     const it = updItems.find((i) => i.containerId === ctr.id || i.name === ctr.name)
     yield* tool(msg, mkCall('get_update', { container: ctr.id }, it?.available ? `${it.currentTag} → ${it.available.tag} · ${it.available.change}` : 'No new version', { untrusted: true }))
@@ -2942,12 +2968,22 @@ async function* decision(c: MockConv, id: number, confirm: boolean): AsyncGenera
     yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
     const [reply, start] = startAssistant(c)
     yield start
-    yield* say(reply, 'Alright, I will not stop it. If you like, I can go through its logs in more detail.')
+    yield* say(reply, call.name === 'edit_app_config' ? 'Alright, the file stays as it is.' : 'Alright, I will not stop it. If you like, I can go through its logs in more detail.')
     return yield finish(c, false)
   }
   call.state = 'running'
   yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
   await sleep(1400)
+  if (call.name === 'edit_app_config') {
+    record('app.edit', ctr?.name ?? '', `Changed ${call.args.path} of ${ctr?.name}`, () => {})
+    call.state = 'confirmed'
+    call.summary = call.action!.result = 'The app is running with the change'
+    yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
+    const [reply, start] = startAssistant(c)
+    yield start
+    yield* say(reply, 'Done: the app is running with the change. You can undo it from the audit log.')
+    return yield finish(c, false)
+  }
   if (ctr) Object.assign(ctr, { state: 'exited' })
   record('container.stop', ctr?.name ?? String(call.args.container), `Stopped ${ctr?.name ?? call.args.container} from the assistant`)
   emit('container', { id: call.args.container })
@@ -3070,6 +3106,7 @@ const PILOT_POLICIES: [string, string, string][] = [
   ['thresholds.tune', 'Tune thresholds that give false alarms', 'When a threshold or a check often alerts about things that fix themselves within minutes, loosens it one step (up to a limit) and undoes that if it keeps alerting.'],
   ['updates.patch', 'Apply patch updates', 'Applies low-risk patch and digest updates within the window, with the verification and automatic rollback of Updates.'],
   ['runbooks.on_alert', 'Run runbooks on an alert', 'When a container raises an alert, restarts it once (along with those that use its network) and checks that the alert closes.'],
+  ['config.edit', 'Change the configuration of an app', 'When a wrong setting causes an alert, prepares the change of its compose file or configuration for a person to approve. If the app does not work with it, the file goes back as it was.'],
   ['monitors.archive', 'Archive checks of services that no longer exist', 'When a service disappears from its source for 24 h (container deleted, route removed from the proxy), archives the service and its checks. While this action is on automatic, what the pilot archived is deleted 30 days later; what anyone else archived stays.'],
 ]
 let pilotSet = {

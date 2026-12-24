@@ -207,6 +207,28 @@ function Outcome({ call }: { call: ChatToolCall }) {
   )
 }
 
+/** What an action does. A change of a file brings its differences, a line each. */
+function Description({ call }: { call: ChatToolCall }) {
+  const { t } = useI18n()
+  const text = call.action?.description || call.title
+  const [head, ...diff] = call.name === 'edit_app_config' ? text.split('\n') : [text]
+  return (
+    <>
+      <p className="chat-confirm__desc">{head}</p>
+      {diff.length > 0 && (
+        <div className="diff chat-confirm__diff" role="figure" aria-label={t('upd.diffLabel')} tabIndex={0}>
+          {diff.map((l, i) => (
+            <div key={i} className="diff__line mono" data-kind={l[0] === '-' ? 'del' : l[0] === '+' ? 'add' : l.trim() === '⋯' ? 'gap' : undefined}>
+              <span aria-label={l[0] === '-' ? t('fix.removed') : l[0] === '+' ? t('fix.added') : undefined}>{l[0]}</span>
+              <span>{l.slice(2)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 /** A change done without asking: what it was, how it went and, if there is one, its undo. */
 function DoneCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
   const { t } = useI18n()
@@ -226,7 +248,7 @@ function DoneCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
   }
   return (
     <section className="chat-confirm chat-done" data-state={call.state} aria-label={t('chat.done.label', { title: call.title })}>
-      <p className="chat-confirm__desc">{call.action?.description || call.title}</p>
+      <Description call={call} />
       <div className="chat-done__foot">
         <Outcome call={call} />
         {undo &&
@@ -263,8 +285,8 @@ function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
           <div className="chat-confirm__title">{call.title}</div>
         </div>
       </div>
-      {action?.description && <p className="chat-confirm__desc">{action.description}</p>}
-      <Args args={call.args} />
+      {action?.description && <Description call={call} />}
+      {call.name !== 'edit_app_config' && <Args args={call.args} />}
       {action?.tainted && pending && (
         <div className="chat-confirm__warn" role="note">
           <AlertTriangle aria-hidden="true" />

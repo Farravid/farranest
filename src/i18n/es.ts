@@ -1636,6 +1636,7 @@ export const es = {
   "pilot.action.services.classify": "Poner icono y grupo",
   "pilot.action.devices.name": "Nombrar dispositivos",
   "pilot.action.updates.patch": "Actualizar parches",
+  "pilot.action.config.edit": "Cambiar la configuración de una app",
   "pilot.action.monitors.archive": "Archivar lo que desaparece",
   "pilot.ai.use": "Sugerencias de la IA para las reglas",
   "pilot.ai.useHint": "El agente de inventario propone nombres, iconos y grupos; qué se hace lo decide la regla",

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/farravid/farranest/internal/appedit"
 	"net/http"
 	"slices"
 	"strconv"
@@ -124,6 +125,11 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 				who = fmt.Sprintf("forget the device “%s” and its IP history", name)
 			}
 		}
+	case "containerFileEdit":
+		var in appedit.Input
+		json.Unmarshal(body, &in)
+		_, name := s.Fleet.ParseContainerID(r.PathValue("id"))
+		who = fmt.Sprintf("change %s of “%s”", in.Path, name)
 	case "updatesApply":
 		var in struct {
 			Tag string `json:"tag"`

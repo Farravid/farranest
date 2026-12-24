@@ -558,3 +558,128 @@ func TestUnknownEndAsks(t *testing.T) {
 		t.Fatalf("%v", act)
 	}
 }
+
+const limit = `{"container":"1:jellyfin","path":"/srv/compose.yaml","old":"mem_limit: 24m","new":"mem_limit: 96m","version":"v"}`
+
+// edits answers for the machine: what a change would do, until preview is empty, and
+// each one written, with how the chat asked for it.
+func (e *env) edits(preview func() string, write func()) (written func() []string) {
+	e.doer.post = func(_ context.Context, path string) (int, string) {
+		if strings.HasSuffix(path, "/files/preview") {
+			if p := preview(); p != "" {
+				return 200, p
+			}
+			return 409, `{"error":{"code":"refused","message":"The text is not in the file"}}`
+		}
+		if strings.HasSuffix(path, "/files/content") {
+			write()
+		}
+		return 200, `{"status":"done"}`
+	}
+	return func() (out []string) {
+		for _, c := range e.doer.list() {
+			if strings.HasSuffix(c.path, "/files/content") {
+				out = append(out, string(mustJSON(c.body)))
+			}
+		}
+		return out
+	}
+}
+
+// The card of a file change, asked for in the background and confirmed after a
+// restart, does what it showed and not what it would do by then.
+func TestEditCardAfterARestart(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	admin := sam
+	admin.Scopes = []string{"read", "logs", "admin"}
+	state := "s1"
+	written := e.edits(func() string {
+		return `{"free":false,"keys":["services.jellyfin.ports"],"state":"` + state + `","diff":[{"op":"+","text":"8081:80"}]}`
+	}, func() {})
+	conv, _ := e.svc.Create(ctx, admin.UserID, "")
+	e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c1", "edit_app_config", strings.ReplaceAll(limit, "mem_limit", "ports")))}
+	turn, err := e.svc.Begin(ctx, admin, conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn.Go(func(ctx context.Context, emit Emit) { turn.Send(ctx, "move jellyfin to 8081", "", emit) })
+	e.ended(t, conv.ID)
+
+	e.svc = e.restarted()
+	state = "s2"
+	var card *ToolCallView
+	for _, m := range e.ended(t, conv.ID) {
+		for _, v := range m.Tools {
+			if v.State == "pending" {
+				card = &v
+			}
+		}
+	}
+	if card == nil || !strings.Contains(card.Action.Description, "8081:80") {
+		t.Fatalf("the card after the restart: %+v", card)
+	}
+	turn, err = e.svc.BeginDecision(ctx, admin, card.Action.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn.Go(func(ctx context.Context, emit Emit) { turn.Decide(ctx, true, emit) })
+	e.ended(t, conv.ID)
+	if w := written(); len(w) != 1 || !strings.Contains(w[0], `"state":"s1"`) {
+		t.Errorf("written: %v", w)
+	}
+}
+
+// A limit goes without a card, but not after a change of the same app that was cut:
+// it may be done. The card shows the change, or there is none to say yes to.
+func TestEditAfterAnUnknownOne(t *testing.T) {
+	for _, seen := range []bool{true, false} {
+		t.Run(fmt.Sprint("seen=", seen), func(t *testing.T) {
+			e := newEnv(t)
+			ctx := context.Background()
+			admin := sam
+			admin.Scopes = []string{"read", "logs", "admin"}
+			began, die := make(chan bool, 9), make(chan bool)
+			var cut atomic.Bool
+			written := e.edits(func() string {
+				if cut.Load() && !seen {
+					return ""
+				}
+				return `{"free":true,"keys":["services.jellyfin.mem_limit"],"state":"s1","diff":[{"op":"+","text":"mem_limit: 96m"}]}`
+			}, func() { began <- true; <-die })
+			conv, _ := e.svc.Create(ctx, admin.UserID, "")
+			e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c1", "edit_app_config", limit))}
+			turn, err := e.svc.Begin(ctx, admin, conv.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			turn.Go(func(ctx context.Context, emit Emit) { turn.Send(ctx, "give jellyfin more memory", "", emit) })
+			<-began
+			hub := e.restarted()
+			close(die)
+			e.ended(t, conv.ID)
+			e.svc = hub
+			cut.Store(true)
+
+			e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c2", "edit_app_config", limit))}
+			rec := e.send(t, admin, conv.ID, "give jellyfin more memory")
+			if w := written(); len(w) != 1 {
+				t.Fatalf("written again without a card: %v", w)
+			}
+			cards := rec.find("confirm")
+			if !seen {
+				if len(cards) != 0 {
+					t.Errorf("a card that does not show the change: %v", cards)
+				}
+				return
+			}
+			if b := string(mustJSON(cards)); len(cards) != 1 || !strings.Contains(b, `"unsure":true`) || !strings.Contains(b, "mem_limit: 96m") {
+				t.Fatalf("the card: %s", b)
+			}
+			e.decide(t, admin, actionID(t, rec), true)
+			if w := written(); len(w) != 2 || !strings.Contains(w[1], `"state":"s1"`) {
+				t.Errorf("written: %v", w)
+			}
+		})
+	}
+}

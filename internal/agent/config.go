@@ -83,6 +83,10 @@ type Config struct {
 		// fails: logs, processes, disk, units, ports and the apps' configuration,
 		// with secrets hidden. On unless it says false.
 		Look *bool `yaml:"look"`
+		// Edit lets the hub change the compose, .env and configuration files
+		// apps declare, inside compose.roots, and bring the app up again. Off
+		// by default. It needs look too.
+		Edit bool `yaml:"edit"`
 	} `yaml:"allow"`
 	Interval int `yaml:"interval"` // seconds between reports; default 30
 }
@@ -165,6 +169,9 @@ func (c *Config) validate() error {
 
 // CanLook says whether the hub may use the look.* commands.
 func (c *Config) CanLook() bool { return c.Allow.Look == nil || *c.Allow.Look }
+
+// CanEdit says whether the hub may use the edit.* commands.
+func (c *Config) CanEdit() bool { return c.CanLook() && c.Allow.Edit && len(c.Compose.Roots) > 0 }
 
 // CanRun: only exact names from jobs.runnable.
 func (c *Config) CanRun(unit string) bool {

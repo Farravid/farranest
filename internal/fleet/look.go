@@ -73,7 +73,12 @@ func look[T any](ctx context.Context, f *Fleet, id int64, name string, args any)
 	case p == nil:
 		return out, ErrNotConnected
 	}
-	ctx, cancel := context.WithTimeout(ctx, lookWait)
+	return ask[T](ctx, p, lookWait, name, args)
+}
+
+func ask[T any](ctx context.Context, p Peer, wait time.Duration, name string, args any) (T, error) {
+	var out T
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	data, err := p.Call(ctx, name, args)
 	var refused *RemoteError

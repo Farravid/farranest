@@ -88,7 +88,8 @@ type Manager struct {
 	startMu sync.Mutex // one run planned at a time: check-then-insert
 	items   map[string]*Item
 	seq     int64            // evaluations started
-	running map[int64]string // runs in progress → their group (groupKey)
+	running map[int64]string // runs in progress → their group (groupKey), and what Hold gave, below zero
+	holds   int64            // last id of Hold
 	keys    map[int64]string // queued runs → their group, read once
 	queue   []int64
 	rerun   map[int64]bool // asked for again while running: queued again when it ends

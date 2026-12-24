@@ -431,6 +431,8 @@ func (s *Server) approvalDetail(ctx context.Context, rt Route, r *http.Request, 
 	switch rt.OperationID {
 	case "agentsUpdate", "agentsRestore":
 		return s.agentApprovalDetail(ctx, rt.OperationID, r, body)
+	case "containerFileEdit":
+		return s.editApprovalDetail(ctx, r, body)
 	case "updateFixPR":
 		return s.fixApprovalDetail(ctx, r)
 	case "tasksCreate", "tasksScript", "tasksRestore":
