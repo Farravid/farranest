@@ -63,7 +63,8 @@ func TestDiagnose(t *testing.T) {
 			}
 			asks := []string{fmt.Sprintf("monitor=%d", w.monitors[s.Monitors[0].Name]), "container=" + machine + ":" + s.Monitors[0].Service}
 			if !s.Quiet {
-				if !eventually(90*time.Second, func() bool { return len(w.open()) > 0 }) {
+				// An incident can take up to 105 seconds to open.
+				if !eventually(2*time.Minute, func() bool { return len(w.open()) > 0 }) {
 					t.Fatal("the fault opens no incident")
 				}
 				asks = append(asks, fmt.Sprintf("incident=%d", w.open()[0].ID))
