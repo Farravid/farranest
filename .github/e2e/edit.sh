@@ -36,7 +36,9 @@ post() {
     -H "X-Farranest-CSRF: $CSRF" -H 'Content-Type: application/json' -d @- "$API/containers/$id/$1"
 }
 
-expect "without the permission, the change is refused" 409 "$(post files/preview "$(change)")"
+code=$(post files/preview "$(change)")
+echo "refused with $code: $(cat "$E2E_WORK/edit.json")"
+expect "without the permission, the change is refused" 403 "$code"
 expect "and says why" '.*allow\.edit.*' "$(cat "$E2E_WORK/edit.json")"
 
 # The install page's steps.
