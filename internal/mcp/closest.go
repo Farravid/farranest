@@ -12,8 +12,22 @@ func Closest(name string, names []string) string {
 	return closestBy(name, names, func(n string) string { return n })
 }
 
+// longName is longer than any name there is.
+const longName = 100
+
+// brief is a name as an error repeats it: the caller may have sent a megabyte.
+func brief(name string) string {
+	if len(name) > longName {
+		return strings.ToValidUTF8(name[:longName], "") + "…"
+	}
+	return name
+}
+
 // closestBy compares name with the part of each one that part gives.
 func closestBy(name string, names []string, part func(string) string) string {
+	if len(name) > longName { // comparing costs its length for each of them
+		return ""
+	}
 	type match struct {
 		name string
 		far  int

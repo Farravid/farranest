@@ -11,15 +11,17 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/farravid/farranest/internal/llm"
 )
 
 const (
 	// sameCall is how many times a turn may make one call with the same
-	// arguments.
+	// arguments and read the same.
 	sameCall = 3
 	// idleSteps is how many steps in a row may bring nothing not read already.
 	idleSteps = 3
@@ -62,7 +64,16 @@ type Loop struct {
 	// Check reads a final answer while there are tools left; text back is sent
 	// to the model, once, instead of taking it.
 	Check func(answer string) string
+	// Acts: a call of this tool would change something, so no answer is good
+	// while the model has only written it (nil: none would).
+	Acts func(tool string) bool
+	// Spent: the turn has used up its tokens and has to answer (nil: no limit).
+	Spent func() bool
 }
+
+// ErrNotRun: the model wrote a call as the text of its answer, and nobody runs
+// that.
+var ErrNotRun = errors.New("That was not done: the AI only wrote the call in its answer")
 
 // Failures of the AI itself (Failure.Why).
 const (
@@ -96,7 +107,10 @@ func failure(ctx context.Context, err error) error {
 	return &Failure{Server, err}
 }
 
-const noToolsLeft = "[Farranest] You have repeated calls, or several steps in a row brought nothing new or only errors, so there are no tools left in this turn: give your final answer now with what you have, and say what you could not find out."
+const (
+	noToolsLeft = "[Farranest] There are no tools left in this turn: calls were repeated, or brought nothing new or only errors, or its time or its tokens are running out. Give your final answer now with what you have, and say what you could not find out."
+	notRun      = "[Farranest] That call has not been run: you only wrote it in your answer. Make it as a tool call if you still want it, and never say that it was done otherwise."
+)
 
 // Run asks the model until it answers. req.Messages may already hold steps of
 // this turn, after its last user message: they count. waits: a person has to
@@ -109,26 +123,35 @@ func (l *Loop) Run(ctx context.Context, req llm.Request) (answer string, waits b
 		}
 	}
 	p := begun(c.msgs)
-	told, checked, corrected := false, false, false
+	t := timer{began: time.Now()}
+	var (
+		note      string // for the next request only
+		closed    bool   // no more tools
+		checked   bool
+		corrected bool
+		retried   bool // a call written as text was sent back
+		reopen    bool // the next request has tools, for that call
+		owed      bool // that call would change something, and is not made yet
+	)
 	for {
+		closed = closed || p.stuck || t.late(ctx) || l.Spent != nil && l.Spent()
 		step := req
-		if p.stuck {
-			step.Tools = nil
-			if !told {
-				// Last, where a model heeds it, and where what the server has already
-				// read of the conversation stays the same.
-				told = true
-				c.msgs = append(c.msgs, llm.Msg{Role: "user", Text: noToolsLeft})
-			}
-		}
-		if corrected {
+		switch {
+		case reopen:
+			reopen = false
+		case corrected:
 			step.Tools, step.Schema = nil, l.Schema
+		case closed:
+			step.Tools = nil
+			note = strings.TrimSpace(note + "\n" + noToolsLeft)
 		}
-		out, err := l.ask(ctx, step, &c)
+		out, err := l.ask(ctx, step, &c, note)
+		note = ""
 		if err != nil {
 			return out.Text, false, err
 		}
 		if len(step.Tools) > 0 && len(out.Calls) > 0 {
+			owed = owed && !l.acts(names(out.Calls))
 			results, wait := l.Host.Do(ctx, out.Calls)
 			if wait {
 				return out.Text, true, nil
@@ -137,14 +160,36 @@ func (l *Loop) Run(ctx context.Context, req llm.Request) (answer string, waits b
 			p.step(out.Calls, results)
 			continue
 		}
-		if len(step.Tools) > 0 && l.Check != nil && !checked {
-			checked = true
-			if again := l.Check(out.Text); again != "" {
-				c.msgs = append(c.msgs, said(out), llm.Msg{Role: "user", Text: again})
-				continue
+
+		// It is a final answer.
+		again := func(text string) {
+			if said := strings.TrimSpace(out.Text); said != "" {
+				c.msgs = append(c.msgs, llm.Msg{Role: "assistant", Text: said}, llm.Msg{Role: "user", Text: text})
+			} else {
+				note = text
 			}
 		}
 		wrong := l.valid(out.Text)
+		missed := append(written(out.Text), names(out.Calls)...) // calls made with no tools to make them
+		act := l.acts(missed)
+		if len(req.Tools) > 0 && (act || len(missed) > 0 && wrong != nil && len(step.Tools) > 0) {
+			if retried {
+				return out.Text, false, &Failure{Answer, ErrNotRun}
+			}
+			retried, reopen, owed = true, true, act
+			again(notRun)
+			continue
+		}
+		if owed {
+			return out.Text, false, &Failure{Answer, ErrNotRun}
+		}
+		if len(step.Tools) > 0 && l.Check != nil && !checked {
+			checked = true
+			if text := l.Check(out.Text); text != "" {
+				again(text)
+				continue
+			}
+		}
 		if wrong == nil {
 			return out.Text, false, nil
 		}
@@ -152,24 +197,57 @@ func (l *Loop) Run(ctx context.Context, req llm.Request) (answer string, waits b
 			return out.Text, false, &Failure{Answer, wrong}
 		}
 		corrected = true
-		c.msgs = append(c.msgs, said(out), llm.Msg{Role: "user", Text: correction(out, wrong)})
+		again(correction(out, wrong))
 	}
 }
 
-func (l *Loop) valid(text string) error {
-	if NoAnswer(text) {
-		return errors.New("The AI answer has no content")
+func (l *Loop) acts(tools []string) bool { return l.Acts != nil && slices.ContainsFunc(tools, l.Acts) }
+
+func names(calls []llm.ToolCall) (out []string) {
+	for _, c := range calls {
+		out = append(out, c.Name)
 	}
-	if l.Valid != nil {
+	return out
+}
+
+func (l *Loop) valid(text string) error {
+	switch {
+	case strings.TrimSpace(text) == "":
+		return errors.New("The AI answer has no content")
+	case l.Valid != nil:
 		return l.Valid(text)
+	case len(written(text)) > 0:
+		return ErrNotRun
 	}
 	return nil
 }
 
 // NoAnswer: a final answer that says nothing, or that is a call written out as
-// text, as some models do when they have no tools left.
-func NoAnswer(text string) bool {
-	return strings.TrimSpace(text) == "" || strings.Contains(text, "<tool_call>") || strings.Contains(text, "<function=")
+// text.
+func NoAnswer(text string) bool { return strings.TrimSpace(text) == "" || len(written(text)) > 0 }
+
+var (
+	fenced   = regexp.MustCompile("(?s)```.*?(?:```|\\z)")
+	callText = regexp.MustCompile(`(?m)^[ \t]*(?:<tool_call>\s*(?:\{|<function=|\z)|<function=[\w.-]+>)`)
+	callName = regexp.MustCompile(`<function=([\w.-]+)|"name"\s*:\s*"([\w.-]+)"`)
+)
+
+// written are the tools of the calls a model wrote as text, as some do, above
+// all with no tools left. An answer that talks about such a call quotes it inside
+// a line, a JSON string or a code block.
+func written(text string) (tools []string) {
+	text = fenced.ReplaceAllString(text, "")
+	at := callText.FindStringIndex(text)
+	if at == nil {
+		return nil
+	}
+	for _, m := range callName.FindAllStringSubmatch(text[at[0]:], -1) {
+		tools = append(tools, m[1]+m[2])
+	}
+	if tools == nil {
+		return []string{"?"}
+	}
+	return tools
 }
 
 func correction(out llm.Msg, wrong error) string {
@@ -182,34 +260,58 @@ func correction(out llm.Msg, wrong error) string {
 
 // ask makes one step. A conversation the server says does not fit is shortened
 // and sent once more.
-func (l *Loop) ask(ctx context.Context, step llm.Request, c *conversation) (llm.Msg, error) {
-	onText, err := l.Host.Begin(ctx)
-	if err != nil {
-		return llm.Msg{}, err
-	}
+func (l *Loop) ask(ctx context.Context, step llm.Request, c *conversation, note string) (llm.Msg, error) {
 	c.fit()
-	step.Messages = c.msgs
-	out, err := l.Provider.Stream(ctx, step, onText)
-	if errors.Is(err, llm.ErrTooLong) && c.shorten() {
-		step.Messages = c.msgs
-		out, err = l.Provider.Stream(ctx, step, onText)
+	for shortened := false; ; shortened = true {
+		onText, err := l.Host.Begin(ctx)
+		if err != nil {
+			return llm.Msg{}, err
+		}
+		step.Messages = c.with(note)
+		out, err := l.Provider.Stream(ctx, step, onText)
+		told := out
+		if len(step.Tools) == 0 {
+			told.Calls = nil // nobody will run them
+		}
+		l.Host.End(ctx, told, err)
+		if errors.Is(err, llm.ErrTooLong) && !shortened && c.shorten() {
+			continue
+		}
+		if err != nil {
+			return out, failure(ctx, err)
+		}
+		return out, nil
 	}
-	l.Host.End(ctx, out, err)
-	if err != nil {
-		return out, failure(ctx, err)
-	}
-	return out, nil
 }
 
-// said is an answer without calls nobody will answer.
-func said(m llm.Msg) llm.Msg { return llm.Msg{Role: "assistant", Text: strings.TrimSpace(m.Text)} }
+// --- time ---
+
+// timer is the time of a turn.
+type timer struct {
+	began, step time.Time
+	slowest     time.Duration
+}
+
+// late opens a step and says whether the model has to answer already: what is
+// left would not do for another step like the slowest and the answer, or is
+// under two fifths of the turn's time, since an answer may take longer than a call.
+func (t *timer) late(ctx context.Context) bool {
+	now := time.Now()
+	if !t.step.IsZero() {
+		t.slowest = max(t.slowest, now.Sub(t.step))
+	}
+	t.step = now
+	end, ok := ctx.Deadline()
+	left := end.Sub(now)
+	return ok && (left < 2*t.slowest || left < end.Sub(t.began)*2/5)
+}
 
 // --- progress ---
 
 // progress is what the turn has already done and read.
 type progress struct {
-	calls  map[string]int
-	read   map[string]bool // lines
+	calls  map[string]int  // with what they read
+	read   map[string]bool // facts
 	idle   int
 	failed int
 	stuck  bool
@@ -244,42 +346,81 @@ func (p *progress) step(calls []llm.ToolCall, results []llm.Msg) {
 		if !r.Failed {
 			p.failed = 0
 		}
-		if p.news(r, calls) {
+		i := slices.IndexFunc(calls, func(c llm.ToolCall) bool { return c.ID == r.CallID })
+		if i < 0 {
+			continue
+		}
+		found := facts(r.Text)
+		if p.news(found, calls[i].Args) {
 			p.idle = 0
 		}
-	}
-	for _, c := range calls {
-		k := c.Name + " " + canonical(c.Args)
+		k := calls[i].Name + " " + canonical(calls[i].Args) + "\n" + strings.Join(found, "\n")
 		p.calls[k]++
 		p.stuck = p.stuck || p.calls[k] >= sameCall
 	}
 	p.stuck = p.stuck || p.idle >= idleSteps || p.failed >= failedSteps
 }
 
-// news: a result has some line not read before in this turn. What was asked for
+// news: a result has some fact not read before in this turn. What was asked for
 // does not count, because many results repeat it: a log searched for one word
 // after another says nothing new when its lines were already read.
-func (p *progress) news(r llm.Msg, calls []llm.ToolCall) bool {
+func (p *progress) news(found []string, args json.RawMessage) bool {
 	var asked []string
-	for _, c := range calls {
-		var args map[string]any
-		if c.ID == r.CallID && json.Unmarshal(c.Args, &args) == nil {
-			for _, v := range args {
-				if s, ok := v.(string); ok && s != "" {
-					asked = append(asked, s, "")
-				}
-			}
+	var given map[string]any
+	json.Unmarshal(args, &given)
+	for _, v := range given {
+		if s, ok := v.(string); ok && s != "" {
+			asked = append(asked, s, "")
 		}
 	}
 	without := strings.NewReplacer(asked...)
-	found := false
-	for line := range strings.Lines(r.Text) {
-		line = strings.TrimRight(strings.TrimSpace(line), ",")
-		bare := without.Replace(line)
-		found = found || !p.read[line] && !p.read[bare]
-		p.read[line], p.read[bare] = true, true
+	news := false
+	for _, f := range found {
+		bare := strings.TrimSpace(without.Replace(f))
+		news = news || bare != "" && !p.read[f] && !p.read[bare]
+		p.read[f], p.read[bare] = true, true
 	}
-	return found
+	return news
+}
+
+var (
+	// jsonValue is a value of a JSON text with its key, if it has one. The text
+	// may be cut anywhere.
+	jsonValue = regexp.MustCompile(`(?:"((?:[^"\\]|\\.)*)"\s*:\s*)?("(?:[^"\\]|\\.)*"?|-?\d[\d.eE+-]*|true|false|null)`)
+	// clock is a moment or a duration inside a text; clockKey, the key of a
+	// number that is one.
+	clock    = regexp.MustCompile(`\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d)?(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?|\b\d\d:\d\d:\d\d(?:[.,]\d+)?|\b1[5-9]\d{8}(?:\d{3})?\b|\b(?:\d+(?:\.\d+)?\s?(?:ns|µs|ms|s|m|h|d|secs?|seconds?|mins?|minutes?|hours?|days?|weeks?|months?))+\b`)
+	clockKey = regexp.MustCompile(`(?:Ms|Secs?|Seconds|Minutes|At|Ago|Age|Uptime|Latency|Duration)$|^(?:at|ts|t|time|since|age|uptime|took|elapsed|latency|duration)$`)
+)
+
+// facts are the values of a result, one by one: each line of a text and, with
+// its key, each number. Without times or durations, which change every time
+// something is looked at.
+func facts(text string) []string {
+	_, body, _ := unwrap(text)
+	var out []string
+	add := func(key, value string) {
+		if value = strings.TrimSpace(clock.ReplaceAllString(value, "")); value != "" {
+			out = append(out, key+value)
+		}
+	}
+	if b := strings.TrimSpace(body); !strings.HasPrefix(b, "{") && !strings.HasPrefix(b, "[") {
+		for line := range strings.Lines(body) {
+			add("", line)
+		}
+		return out
+	}
+	for _, m := range jsonValue.FindAllStringSubmatch(body, -1) {
+		key, value := m[1], m[2]
+		if s, ok := strings.CutPrefix(value, `"`); ok {
+			for _, line := range strings.Split(strings.TrimSuffix(s, `"`), `\n`) {
+				add("", line)
+			}
+		} else if !clockKey.MatchString(key) {
+			add(key+"=", value)
+		}
+	}
+	return out
 }
 
 // canonical: the same arguments in another order or with other spaces are the
@@ -314,6 +455,19 @@ func (c *conversation) step(out llm.Msg, results []llm.Msg) {
 	c.msgs = append(c.msgs, out)
 	c.last = len(c.msgs)
 	c.msgs = append(c.msgs, results...)
+}
+
+// with is the conversation with a note of Farranest at its end, after the data
+// markers of what the model last read. Not as one more message: many templates
+// refuse two of a person in a row, and calls and results do not count between
+// them.
+func (c *conversation) with(note string) []llm.Msg {
+	if note == "" {
+		return c.msgs
+	}
+	msgs := slices.Clone(c.msgs)
+	msgs[len(msgs)-1].Text += "\n\n" + note
+	return msgs
 }
 
 func (c *conversation) size() int {
@@ -375,25 +529,32 @@ func (c *conversation) cut(i, limit int) int {
 
 const dataStart, dataEnd = ">>>\n", "\n<<<end>>>"
 
-// guidance: what a skill or the docs say comes without data markers
-// (mcp.Result.ForModel).
-func guidance(text string) bool {
-	return !strings.HasPrefix(text, "<<<") || !strings.Contains(text, dataStart) || !strings.HasSuffix(text, dataEnd)
+// unwrap parts a result into its data markers and what they hold. What a skill
+// or the docs say comes without them (mcp.Result.ForModel).
+func unwrap(text string) (head, body, end string) {
+	i := strings.Index(text, dataStart) + len(dataStart)
+	if !strings.HasPrefix(text, "<<<") || i < len(dataStart) || !strings.HasSuffix(text, dataEnd) || i > len(text)-len(dataEnd) {
+		return "", text, ""
+	}
+	return text[:i], text[i : len(text)-len(dataEnd)], dataEnd
 }
 
-// Shorten leaves the beginning of a tool result, inside its data markers when
-// it has them.
-func Shorten(text string) string { return shortenTo(text, oldResult) }
+func guidance(text string) bool {
+	head, _, _ := unwrap(text)
+	return head == ""
+}
+
+// Shorten leaves the beginning of an earlier turn's result, inside its data
+// markers. A skill stays whole: it may still be following it.
+func Shorten(text string) string {
+	if guidance(text) {
+		return text
+	}
+	return shortenTo(text, oldResult)
+}
 
 func shortenTo(text string, limit int) string {
-	head, body, end := "", text, ""
-	if !guidance(text) {
-		i := strings.Index(text, dataStart) + len(dataStart)
-		if i > len(text)-len(dataEnd) {
-			return text
-		}
-		head, body, end = text[:i], text[i:len(text)-len(dataEnd)], dataEnd
-	}
+	head, body, end := unwrap(text)
 	r := []rune(body)
 	// The note takes some room too.
 	if len(r) <= limit+200 {

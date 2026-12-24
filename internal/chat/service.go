@@ -30,6 +30,12 @@ const (
 	turnTime       = 15 * time.Minute // a person is waiting for it
 	maxConvPerUser = 200
 	titleLen       = 60
+	// maxUnasked is how many changes one message may bring without a card.
+	maxUnasked = 3
+	// maxPaidTokens is what the answer to one message may spend on a connection
+	// that costs money, before the model has to answer with what it has: some 20
+	// steps.
+	maxPaidTokens = 500_000
 )
 
 // Tools is the MCP server seen from the chat.
@@ -47,6 +53,7 @@ type Info struct {
 	Endpoint string
 	Source   string
 	Reason   string // disabled | not_configured | airgap | no_binary
+	Paid     bool   // it costs money per token
 }
 
 type Service struct {
@@ -558,7 +565,13 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 	}()
 	byName, tools := t.defs()
 	h := &host{t: t, emit: emit, byName: byName}
-	l := agentloop.Loop{Provider: t.prov, Host: h}
+	l := agentloop.Loop{Provider: t.prov, Host: h, Acts: func(tool string) bool {
+		d, ok := byName[tool]
+		return !ok || d.Effect
+	}}
+	if t.info.Paid {
+		l.Spent = func() bool { return h.tokens >= maxPaidTokens }
+	}
 	tctx, cancel := context.WithTimeout(ctx, turnTime)
 	defer cancel()
 	_, waits, err := l.Run(tctx, llm.Request{System: s.Agents.System("assistant", "chat"), Messages: s.history(ctx, t.conv), Tools: tools,
@@ -575,7 +588,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		switch {
 		case tctx.Err() != nil:
 			msg = "Answer interrupted"
-		case errors.Is(err, errNotSaved):
+		case errors.Is(err, errNotSaved), errors.Is(err, agentloop.ErrNotRun):
 			msg = err.Error()
 		}
 		s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE chat_messages SET error=? WHERE id=?`, msg, h.msgID)
@@ -595,7 +608,8 @@ type host struct {
 	byName   map[string]mcp.Def
 	msgID    int64 // the answer under way
 	streamed strings.Builder
-	empty    bool // the last answer said nothing (agentloop.NoAnswer)
+	empty    bool // the last answer said nothing (agentloop.NoAnswer), or is asked for again
+	tokens   int
 	acted    bool
 }
 
@@ -620,13 +634,14 @@ func (h *host) Begin(ctx context.Context) (func(string), error) {
 
 // End keeps what arrived, also of an answer that failed halfway.
 func (h *host) End(ctx context.Context, m llm.Msg, err error) {
+	h.tokens += m.InTokens + m.OutTokens
 	text := m.Text
 	if text == "" {
 		text = h.streamed.String()
 	} else if h.streamed.Len() == 0 {
 		h.emit("delta", map[string]any{"messageId": h.msgID, "text": text})
 	}
-	h.empty = err == nil && agentloop.NoAnswer(text) && len(m.Calls) == 0
+	h.empty = err == nil && agentloop.NoAnswer(text) && len(m.Calls) == 0 || errors.Is(err, llm.ErrTooLong)
 	if h.empty {
 		text = ""
 	}
@@ -653,7 +668,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 	s := t.s
 	rs := s.rows(ctx, t.conv)
 	tainted, about := t.outside || readOutside(rs), theCase(rs, msgID)
-	changes := 0
+	changes, unasked := 0, unasked(rs)
 	list := make([]ToolCallView, len(calls))
 	for i, c := range calls {
 		args := c.Args
@@ -710,9 +725,10 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			if len(v.Targets) == 0 {
 				v.Targets = []string{"tool:" + c.Name}
 			}
-			// One change per answer goes alone; after reading outside text, only on
-			// what the case is about; and never twice on the same thing in a turn.
-			if judged.Class == mcp.Reversible && changes == 1 && (!tainted || judged.InCase) && !repeats(rs, v.Targets) &&
+			// One change per answer goes alone, and only so many per message; after
+			// reading outside text, only on what the case is about; and never twice on
+			// the same thing in a turn.
+			if judged.Class == mcp.Reversible && changes == 1 && unasked < maxUnasked && (!tainted || judged.InCase) && !repeats(rs, v.Targets) &&
 				ctx.Err() == nil {
 				if did, ok := t.act(ctx, msgID, list, v, args, emit); ok {
 					acted = true
@@ -818,6 +834,16 @@ func repeats(rs []row, targets []string) bool {
 		}
 	}
 	return false
+}
+
+// unasked is how many changes this turn has made without a card.
+func unasked(rs []row) (n int) {
+	for _, v := range views(rs[lastUser(rs)+1:]) {
+		if v.Action != nil && v.Action.ID == 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // resolve records a card's outcome and the tool result the model will read.

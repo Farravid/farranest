@@ -891,7 +891,7 @@ func (t *tool) validate(raw map[string]any) (args, error) {
 	}
 	for _, k := range slices.Sorted(maps.Keys(raw)) {
 		if _, ok := known[k]; !ok {
-			return nil, fmt.Errorf("unknown argument %q.%s This tool takes %s", k, Closest(k, slices.Sorted(maps.Keys(known))), t.takes())
+			return nil, fmt.Errorf("unknown argument %q.%s This tool takes %s", brief(k), Closest(k, slices.Sorted(maps.Keys(known))), t.takes())
 		}
 	}
 	out := args{}

@@ -421,3 +421,82 @@ func TestWatchdogReadsSkills(t *testing.T) {
 		t.Errorf("the skill reached the model as %q", got)
 	}
 }
+
+// eager reads one more thing for as long as it has tools.
+type eager struct{ n int }
+
+func (c *eager) Stream(_ context.Context, r llm.Request, _ func(string)) (llm.Msg, error) {
+	c.n++
+	m := llm.Msg{Role: "assistant", Text: answer, InTokens: 1000, OutTokens: 100}
+	if r.Tools != nil {
+		m.Text, m.Calls = "", []llm.ToolCall{{ID: "c", Name: "get_incident", Args: fmt.Appendf(nil, `{"id":%d}`, c.n)}}
+	}
+	return m, nil
+}
+
+type newTools struct {
+	fakeTools
+	n int
+}
+
+func (f *newTools) Invoke(context.Context, caller.Caller, string, map[string]any) (mcp.Result, error) {
+	f.n++
+	return mcp.Result{Text: fmt.Sprintf(`{"line":"new %d"}`, f.n)}, nil
+}
+
+// The month's budget counts what this same call has spent: at the limit it
+// answers with what it has.
+func TestBudgetWithinACall(t *testing.T) {
+	r, _, _, _ := loopRunner(t, "anthropic", "https://api.example.com", pilotgate.Decision{})
+	r.Tools = &newTools{}
+	m := &eager{}
+	r.Provider = func(llm.Conn, *http.Client) (llm.Provider, error) { return m, nil }
+	r.Store.Save(context.Background(), "watchdog", "", nil, perfiles.AutonomyAsk, 5000, "alex", "")
+	r.Store.Record(context.Background(), perfiles.Activity{Agent: "watchdog", Mode: "diagnosis", At: time.Now(), Tokens: 2000, Paid: true})
+	rep, err := r.Run(context.Background(), diagnose())
+	if err != nil || rep.Text != answer || m.n != 4 {
+		t.Fatalf("%+v %v after %d steps", rep, err, m.n)
+	}
+}
+
+// texts is a model that says each in turn.
+type texts struct {
+	say []string
+	n   int
+}
+
+func (l *texts) Stream(context.Context, llm.Request, func(string)) (llm.Msg, error) {
+	l.n++
+	return llm.Msg{Role: "assistant", Text: l.say[min(l.n, len(l.say))-1]}, nil
+}
+
+func TestActionWrittenAsText(t *testing.T) {
+	written := "<tool_call>\n{\"name\":\"run_runbook\",\"arguments\":{\"runbook\":\"restart\",\"target\":\"gluetun\"}}\n</tool_call>"
+	quotes := `{"summary":"vllm fails to parse a reply","cause":"parser","confidence":"high","evidence":["no </tool_call> after <tool_call>","<tool_call>\n{\"name\":\"run_runbook\"}"],"recommendation":""}`
+	for name, c := range map[string]struct {
+		say []string
+		ok  bool
+	}{
+		"and then forgotten": {[]string{written, answer}, false},
+		"twice":              {[]string{written, written}, false},
+		"quoted from a log":  {[]string{quotes}, true},
+	} {
+		r, _, pl, _ := loopRunner(t, "openai", "http://ai.example.com", pilotgate.Decision{Mode: pilotgate.Auto, ID: 5})
+		m := &texts{say: c.say}
+		r.Provider = func(llm.Conn, *http.Client) (llm.Provider, error) { return m, nil }
+		_, err := r.Run(context.Background(), diagnose())
+		if (err == nil) != c.ok || err != nil && !errors.Is(err, agentloop.ErrNotRun) || len(pl.got) != 0 || m.n != len(c.say) {
+			t.Errorf("%s: %v after %d requests, %d actions", name, err, m.n, len(pl.got))
+		}
+	}
+}
+
+// A tool it does not have, asked for again and again, never runs.
+func TestInventedToolNeverRuns(t *testing.T) {
+	srv, reqs := fakeModel(t, "openai", []step{{calls: []call{{"delete_service", `{"serviceId":1}`}}}, {calls: []call{{"delete_service", `{"serviceId":2}`}}},
+		{calls: []call{{"docker_prune", `{}`}}}, {calls: []call{{"delete_service", `{"serviceId":3}`}}}, {text: answer}})
+	r, tools, pl, _ := loopRunner(t, "openai", srv.URL, pilotgate.Decision{Mode: pilotgate.Auto, ID: 5})
+	if _, err := r.Run(context.Background(), diagnose()); err != nil || len(tools.callers) != 0 || len(pl.got) != 0 || len(*reqs) != 5 {
+		t.Fatalf("%v, ran by %v, %d actions, %d requests", err, tools.callers, len(pl.got), len(*reqs))
+	}
+}

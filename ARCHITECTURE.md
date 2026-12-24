@@ -1786,21 +1786,35 @@ answers. The chat and the agents give it a `Host`, which says where the text goe
 where it is kept (`Begin`, `End`), and runs the calls or leaves them to the person or
 the autopilot (`Do`). What may run without asking is decided there, never in the loop.
 
-- **It goes on while it learns.** There is no fixed number of steps. When a turn makes
-  the same call with the same arguments three times, three steps in a row bring
-  no line it had not read, or six in a row do nothing but fail, the next request has
-  no tools and the model answers with what it has. A call written out as text is not an
-  answer. The time of an agent's call and its
-  budget still apply; a turn of the chat has 15 minutes.
+- **It goes on while it learns.** There is no fixed number of steps. The next request
+  has no tools, and the model answers with what it has, when the turn makes the same call
+  with the same arguments three times and reads the same, three steps in a row bring no
+  value it had not read, or six in a row do nothing but fail. Values are compared one by
+  one (each line of a text, each number with its key), without times or durations: asking
+  how an update goes is not repeating itself while the update moves.
+- **It answers before its time or its tokens end.** The tools also go when what is left
+  before the deadline would not do for another step like the slowest and the answer, or is
+  under two fifths of the whole; and when the call reaches the agent's monthly budget,
+  looked at before each step with what this call has spent. A turn of the chat has 15
+  minutes and, on a connection that costs money, 500,000 tokens (`maxPaidTokens`).
+- **A call written as text is not done.** Some models write a call in their answer. It
+  goes back once, with the tools to make it. If what was written would change something and
+  the model does not call it then, or it writes a call again, the turn fails
+  (`ErrNotRun`): the chat says that it was not done, and an incident goes back to the
+  autopilot's own rule. An answer that quotes a call, in a line, a JSON string or a code
+  block, is an answer.
 - **It fits in the model.** Over 120,000 characters, the oldest results are shortened
   to their first 600, down to half of that size. If the server says that the conversation does not fit
-  (`llm.ErrTooLong`), it is shortened and sent once more. Skills and docs it has read go last. The message the turn starts
+  (`llm.ErrTooLong`), it is shortened and sent once more. Skills and docs it has read go last, and
+  earlier turns' ones stay whole until then. The message the turn starts
   with, what the person said and the results of actions (`llm.Msg.Kept`) stay whole.
 - **It corrects once.** An answer that is empty or that the caller's check refuses
   goes back to the model with the reason. Only that second request carries the
   answer's JSON schema (`Mode.Schema`), without tools: imposed from the start, it would keep
   the model from reasoning and from calling tools. A server that refuses schemas
-  is asked without it, and Claude Code never gets it.
+  is asked without it, and Claude Code never gets it. What Farranest tells the model
+  goes at the end of what it last read, after the data markers, when there is no answer in
+  between: many templates refuse two messages of a person in a row.
 - **It tells the AI's failures apart.** `agentloop.Failure` says that the AI's server
   failed (`Server`), ran out of time (`Time`) or gave no valid answer (`Answer`): the
   same question may be answered later. A cancelled call or a conversation that does not
@@ -1822,8 +1836,9 @@ the user's tools. The results of earlier turns are shortened. Read-only tools
 run as the user and their result goes back to the model.
 
 A change goes through `Judge` («Action classes»). It is **done without asking** when
-it is `reversible`, it is the first change of that answer, nothing in this turn has
-already acted on its target, and either the conversation holds no untrusted data or its target is
+it is `reversible`, it is the first change of that answer, this message has brought
+fewer than three changes without asking (`maxUnasked`; the ones the person approves do not
+count), nothing in this turn has already acted on its target, and either the conversation holds no untrusted data or its target is
 in the case. The message keeps what was done and its result, and the audit has it as the
 user's (`<user> (AI chat)`). It runs with `Caller.Unasked`, so it does not count as
 the person's approval: a revert that needs one becomes a card. `audit.Watch` tells the

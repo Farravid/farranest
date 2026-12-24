@@ -115,7 +115,8 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 	cfg := r.conn(e)
 	act.Paid = Paid(cfg.Provider, cfg.BaseURL)
 	budgetNote := ""
-	if b := r.Store.Current(c.Agent).Budget; b > 0 && act.Paid {
+	b := r.Store.Current(c.Agent).Budget
+	if b > 0 && act.Paid {
 		if spent := r.Store.Spent(ctx, c.Agent); spent >= b {
 			// Over the month's budget: the default connection when the
 			// agent chose another and the default is at home; else the rules.
@@ -158,7 +159,12 @@ func (r *Runner) Run(ctx context.Context, c perfiles.Call) (perfiles.Reply, erro
 		// must get the same answer.
 		req := llm.Request{System: system, Messages: []llm.Msg{{Role: "user", Text: c.User, Images: c.Images}}, Tools: lp.defs,
 			MaxTokens: max, Temperature: llm.Zero(), Reasoning: reasoning}
-		l := agentloop.Loop{Provider: prov, Host: lp, Schema: mode.Schema, Once: c.Once}
+		l := agentloop.Loop{Provider: prov, Host: lp, Schema: mode.Schema, Once: c.Once,
+			// There is one action per call: once it is asked for, no other counts.
+			Acts: func(tool string) bool { return lp.pending == nil && !lp.reads[tool] }}
+		if b > 0 && act.Paid {
+			l.Spent = func() bool { return r.Store.Spent(ctx, c.Agent)+lp.tokens >= b }
+		}
 		if c.Outcome != nil {
 			l.Valid = func(answer string) (err error) {
 				act.Verdict, err = c.Outcome(answer)

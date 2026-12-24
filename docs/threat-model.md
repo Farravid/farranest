@@ -739,12 +739,14 @@ without an account, so its port is treated as reachable by anyone
   them apart; there only the AI's reading of the message holds it back.
   What the person pastes counts as said by them: a pasted log that names a container
   lets the AI restart that container.
-- **A stuck AI cannot loop**: one change per answer goes without a card, and a second one on
+- **A stuck AI cannot loop**: one change per answer and three per message go without a
+  card, and from the fourth on it asks; what the person approves does not count. A second one on
   the same thing in the same turn asks, whichever tool it uses and also after a
   rejection. What is left is that a hostile log can get the thing the person asked about
   restarted, silenced for up to 4 hours, or taken back to the version before its last
-  update (with its commit, when the compose is in Git), once per message; the conversation
-  and the audit log show it.
+  update (with its commit, when the compose is in Git), once per message; and that an
+  AI that is wrong, having read nothing from outside, can change three things nobody named.
+  The conversation and the audit log show it.
 - **Doing is not approving**: a change done without a card does not count as the
   person's approval. Going back from an update that
   an API key would need approval for (a pinned image, a database, a major version) becomes a card.

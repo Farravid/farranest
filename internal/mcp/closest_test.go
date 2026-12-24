@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/farravid/farranest/internal/caller"
 )
@@ -59,5 +60,17 @@ func TestErrorsTeach(t *testing.T) {
 	// A tool this caller cannot use is not suggested.
 	if _, err := s.Invoke(context.Background(), caller.System("read"), "restart_containers", nil); err == nil || strings.Contains(err.Error(), "restart_container,") || strings.Contains(err.Error(), "restart_container?") {
 		t.Errorf("%v", err)
+	}
+}
+
+// The MCP endpoint takes a megabyte of name.
+func TestHugeName(t *testing.T) {
+	s, huge := &Server{Doer: fixed{}}, strings.Repeat("x", 1_000_000)
+	for name, args := range map[string]map[string]any{huge: nil, "list_services": {huge: 1}} {
+		at := time.Now()
+		_, err := s.Invoke(context.Background(), caller.System("read"), name, args)
+		if err == nil || len(err.Error()) > 1000 || time.Since(at) > time.Second {
+			t.Errorf("%.20s: an error of %d bytes in %s", name, len(err.Error()), time.Since(at))
+		}
 	}
 }

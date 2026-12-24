@@ -109,6 +109,8 @@ func TestTooLong(t *testing.T) {
 		"Anthropic":  {400, `{"error":{"message":"prompt is too long: 210000 tokens > 200000 maximum"}}`, true},
 		"by size":    {413, "too big", true},
 		"on failure": {500, "context size has been exceeded", true},
+		"LM Studio":  {400, `{"error":"Trying to keep the first 15857 tokens when context the overflows. However, the model is loaded with context length of only 4096 tokens, which is not enough."}`, true},
+		"no time":    {500, `{"error":{"message":"rpc error: code = DeadlineExceeded desc = context deadline exceeded"}}`, false},
 		"max tokens": {400, "max_tokens is too large", false},
 		"key":        {401, "maximum context", false},
 	} {

@@ -409,7 +409,8 @@ func tooLong(message string) bool {
 	if strings.Contains(m, "prompt is too long") || strings.Contains(m, "input is too long") {
 		return true
 	}
-	return strings.Contains(m, "context") && slices.ContainsFunc([]string{"exceed", "maximum", "too long", "too large", "longer than", "larger than"},
+	// "context deadline exceeded" is a Go server that ran out of time.
+	return strings.Contains(m, "context") && !strings.Contains(m, "deadline") && slices.ContainsFunc([]string{"exceed", "maximum", "too long", "too large", "longer than", "larger than", "overflow", "not enough"},
 		func(w string) bool { return strings.Contains(m, w) })
 }
 

@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/llm"
+	"github.com/farravid/farranest/internal/mcp"
 )
 
 var admin = caller.Caller{Kind: "user", Name: "admin", Actor: "admin", UserID: 3, Scopes: []string{"read", "logs", "restart", "update", "destructive", "admin"}}
@@ -225,6 +227,61 @@ func TestOneChangePerAnswer(t *testing.T) {
 	e.send(t, sam, conv, "restart jellyfin and grafana")
 	if got := e.states(t, sam, conv); !slices.Equal(got, []string{"restart_container:ran", "restart_container:pending"}) || len(e.doer.changes()) != 1 {
 		t.Fatalf("%v, changes %v", got, e.doer.changes())
+	}
+}
+
+// However many the model chains, a message brings three changes without a card.
+// Those the person approves do not count.
+func TestOnlySoManyWithoutACard(t *testing.T) {
+	e := newEnv(t)
+	e.svc.Tools = &mcp.Server{Doer: bigDoer{e.doer}}
+	conv := e.conv(t, sam)
+	ran := 0
+	e.doer.post = func(context.Context, string) (int, string) {
+		ran++
+		return 200, fmt.Sprintf(`{"ok":true,"verified":true,"attempt":%d}`, ran)
+	}
+	app := func(i int) llm.ToolCall {
+		return tc(fmt.Sprint("c", i), "restart_container", fmt.Sprintf(`{"container":"1:app%d"}`, i))
+	}
+	stop := tc("s", "stop_container", `{"container":"1:app20"}`)
+	e.prov.steps = append(e.prov.steps, calls(app(0)), calls(stop))
+	card := func(rec *recorder) int64 {
+		t.Helper()
+		if len(rec.find("confirm")) != 1 {
+			t.Fatalf("%d cards after %v", len(rec.find("confirm")), e.doer.changes())
+		}
+		return int64(rec.find("confirm")[0]["call"].(map[string]any)["action"].(map[string]any)["id"].(float64))
+	}
+	id := card(e.send(t, sam, conv, "it is slow"))
+	e.prov.steps = append(e.prov.steps, calls(app(1)), calls(app(2)), calls(app(3)))
+	rec := e.decide(t, sam, id, true)
+	if card(rec); len(e.doer.changes()) != 4 { // three alone and the approved one
+		t.Fatalf("changes %v", e.doer.changes())
+	}
+	// Another message starts again.
+	e.prov.steps = append(e.prov.steps, calls(app(4)))
+	if rec = e.send(t, sam, conv, "go on"); len(rec.find("confirm")) != 0 || len(e.doer.changes()) != 5 {
+		t.Fatalf("changes %v", e.doer.changes())
+	}
+}
+
+// A log read at the beginning of a long turn still makes it ask when its text
+// has been shortened.
+func TestOutsideTextSurvivesShortening(t *testing.T) {
+	e := newEnv(t)
+	e.svc.Tools = &mcp.Server{Doer: bigDoer{e.doer}}
+	conv := e.conv(t, sam)
+	for i := range 30 {
+		e.prov.steps = append(e.prov.steps, calls(tc(fmt.Sprint("l", i), "container_logs", fmt.Sprintf(`{"container":"1:app%d"}`, i))))
+	}
+	e.prov.steps = append(e.prov.steps, calls(tc("z", "restart_container", `{"container":"1:app39"}`)))
+	rec := e.send(t, sam, conv, "why is app1 slow?")
+	if !strings.Contains(fmt.Sprint(e.prov.reqs[len(e.prov.reqs)-1].Messages), "earlier result:") {
+		t.Error("nothing was shortened")
+	}
+	if len(e.doer.changes()) != 0 || len(rec.find("confirm")) != 1 {
+		t.Errorf("changes %v, %d cards", e.doer.changes(), len(rec.find("confirm")))
 	}
 }
 

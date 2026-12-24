@@ -428,7 +428,7 @@ func (s *Server) Invoke(ctx context.Context, c caller.Caller, name string, raw m
 				names = append(names, Tools[i].Name)
 			}
 		}
-		return Result{}, &ErrTool{"Unknown tool: " + name + Closest(name, names)}
+		return Result{}, &ErrTool{"Unknown tool: " + brief(name) + Closest(name, names)}
 	}
 	if raw == nil {
 		raw = map[string]any{}

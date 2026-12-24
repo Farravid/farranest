@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/farravid/farranest/internal/llm"
@@ -88,13 +89,118 @@ func TestGoesOnWhileItLearns(t *testing.T) {
 
 func TestSameCallThreeTimes(t *testing.T) {
 	n := 0
-	h := &memory{do: func(llm.ToolCall) llm.Msg { n++; return llm.Msg{Text: fmt.Sprint("always new ", n)} }}
+	// The time in it is not another result.
+	h := &memory{do: func(c llm.ToolCall) llm.Msg {
+		n++
+		return llm.Msg{Text: llm.Wrap(c.Name, fmt.Sprintf(`{"state":"down","at":"2026-12-24T10:00:%02dZ","tookMs":%d}`, n, 40+n))}
+	}}
 	s, out, err := run(t, Loop{Host: h}, calls("look", `{"a":1,"b":2}`), calls("look", `{"b":2, "a":1}`), calls("look", `{"a":1,"b":2}`), says("I could not"))
 	if err != nil || out != "I could not" || len(s.reqs) != 4 {
 		t.Fatalf("%q %v after %d steps", out, err, len(s.reqs))
 	}
-	if last(s).Tools != nil || !strings.Contains(last(s).Messages[len(last(s).Messages)-1].Text, "no tools left") || s.reqs[2].Tools == nil {
-		t.Fatal("the tools must go on the step after the third call, and the model be told")
+	ms := last(s).Messages
+	if end := ms[len(ms)-1]; last(s).Tools != nil || end.Role != "tool" || !strings.HasPrefix(end.Text, s.reqs[3].Messages[2].Text[:20]) ||
+		!strings.Contains(end.Text, "<<<end>>>\n\n[Farranest] There are no tools left") || s.reqs[2].Tools == nil {
+		t.Fatalf("the tools must go on the step after the third call, and the model be told: %+v", ms)
+	}
+}
+
+// Asking again how something goes is not repeating itself while it moves.
+func TestSameCallThatChanges(t *testing.T) {
+	states := []string{"pulling", "stopping", "recreating", "checking", "succeeded"}
+	i := 0
+	h := &memory{do: func(c llm.ToolCall) llm.Msg {
+		i++
+		return llm.Msg{Text: llm.Wrap(c.Name, `{"id":1,"state":"`+states[i-1]+`"}`)}
+	}}
+	poll := calls("get_update", `{"id":1}`)
+	if s, _, _ := run(t, Loop{Host: h}, poll, poll, poll, poll, poll, says("updated")); len(s.reqs) != 6 || last(s).Tools == nil {
+		t.Fatalf("cut after %d steps", len(s.reqs))
+	}
+}
+
+// A log read whole and then in ever smaller pieces, as tools return it.
+func TestNothingNewInSmallerPieces(t *testing.T) {
+	var log []map[string]any
+	for i := range 40 {
+		log = append(log, map[string]any{"time": fmt.Sprintf("2026-12-24T10:00:%02dZ", i), "line": fmt.Sprintf("step %d", i)})
+	}
+	h := &memory{do: func(c llm.ToolCall) llm.Msg {
+		var a struct{ Lines int }
+		json.Unmarshal(c.Args, &a)
+		b, _ := json.MarshalIndent(map[string]any{"lines": log[len(log)-a.Lines:]}, "", "  ")
+		return llm.Msg{Text: llm.Wrap(c.Name, string(b))}
+	}}
+	n := 41
+	s, _, err := run(t, Loop{Host: h}, func(r llm.Request) (llm.Msg, error) {
+		if n--; r.Tools == nil {
+			return says("ok")(r)
+		}
+		return calls("look", fmt.Sprintf(`{"lines":%d}`, n))(r)
+	})
+	if err != nil || len(s.reqs) != 5 {
+		t.Fatalf("%v after %d steps", err, len(s.reqs))
+	}
+}
+
+func TestFacts(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"state":"up","cpu":12.5,"ok":true,"none":null}`:                                           "up|cpu=12.5|ok=true|none=null",
+		`{"at":"2026-12-24T10:00:00.5+01:00","tookMs":40,"startedAt":1798106400000,"up":"3 hours"}`: "",
+		`{"text":"10:00:01 one\ntwo took 1m2.5s\nsaid \"no\""}`:                                     `one|two took|said \"no\"`,
+		`["a","a <b>",3]`:               `a|a <b>|=3`,
+		`{"text":"cut in the mid`:       "cut in the mid",
+		"plain\n  text 2 of 3 \n":       "plain|text 2 of 3",
+		`{"tag":"2026-12-24","n":"5m"}`: "2026-12-24",
+	} {
+		if got := strings.Join(facts(llm.Wrap("look", in)), "|"); got != want {
+			t.Errorf("%s: %s", in, got)
+		}
+	}
+}
+
+// A model that is slow, or slower at each step, keeps time for its answer.
+func TestAnswersInTime(t *testing.T) {
+	for name, slow := range map[string]func(step int) time.Duration{
+		"steady":        func(int) time.Duration { return 20 * time.Second },
+		"very slow":     func(int) time.Duration { return 55 * time.Second },
+		"slower":        func(i int) time.Duration { return time.Duration(10+5*i) * time.Second },
+		"slow to start": func(i int) time.Duration { return max(80*time.Second-time.Duration(i)*70*time.Second, 5*time.Second) },
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+			defer cancel()
+			n := 0
+			s := &script{steps: []func(llm.Request) (llm.Msg, error){func(r llm.Request) (llm.Msg, error) {
+				select {
+				case <-ctx.Done():
+					return llm.Msg{}, ctx.Err()
+				case <-time.After(slow(n)):
+				}
+				if n++; r.Tools == nil {
+					return says("the disk")(r)
+				}
+				return calls("look", fmt.Sprintf(`{"n":%d}`, n))(r)
+			}}}
+			out, _, err := (&Loop{Provider: s, Host: &memory{}}).Run(ctx, ask)
+			if err != nil || out != "the disk" || len(s.reqs) < 2 {
+				t.Errorf("%s: %q %v after %d steps", name, out, err, len(s.reqs))
+			}
+		})
+	}
+}
+
+func TestSpentAnswers(t *testing.T) {
+	n := 0
+	l := Loop{Spent: func() bool { return n >= 4 }}
+	s, out, err := run(t, l, func(r llm.Request) (llm.Msg, error) {
+		if n++; r.Tools == nil {
+			return says("the disk")(r)
+		}
+		return calls("look", fmt.Sprintf(`{"n":%d}`, n))(r)
+	})
+	if err != nil || out != "the disk" || len(s.reqs) != 5 {
+		t.Fatalf("%q %v after %d steps", out, err, len(s.reqs))
 	}
 }
 
@@ -138,18 +244,97 @@ func TestSearchingInCircles(t *testing.T) {
 		}
 		return calls("look", fmt.Sprintf(`{"query":%q}`, words[i-1]))(r)
 	}
-	// Only two bring something: the log itself and the first search that finds
-	// nothing.
-	if s, out, err := run(t, Loop{Host: h}, search); err != nil || out != "it runs out of memory" || len(s.reqs) != 8 {
+	// Only the log itself brings something.
+	if s, out, err := run(t, Loop{Host: h}, search); err != nil || out != "it runs out of memory" || len(s.reqs) != 5 {
 		t.Fatalf("%q %v after %d steps", out, err, len(s.reqs))
 	}
 }
 
-// Without tools, some models write the call as text: that is no answer.
+const (
+	hermes = "I will restart it.\n<tool_call>\n{\"name\":\"restart\",\"arguments\":{}}\n</tool_call>"
+	qwen   = "<tool_call>\n<function=look>\n</function>\n</tool_call>"
+)
+
+// Some models write a call as text: nobody has run it, and they are told, with
+// the tools to make it.
 func TestCallWrittenAsText(t *testing.T) {
-	s, out, err := run(t, Loop{}, says("<tool_call>\n<function=look>\n</function>\n</tool_call>"), says("the disk"))
-	if err != nil || out != "the disk" || len(s.reqs) != 2 {
+	acts := Loop{Acts: func(tool string) bool { return tool == "restart" }}
+	s, out, err := run(t, acts, says(hermes), calls("restart", `{}`), says("restarted"))
+	if err != nil || out != "restarted" || len(s.reqs) != 3 || s.reqs[1].Tools == nil {
 		t.Fatalf("%q %v after %d steps", out, err, len(s.reqs))
+	}
+	if ms := s.reqs[1].Messages; ms[len(ms)-1].Role != "user" || !strings.Contains(ms[len(ms)-1].Text, "has not been run") {
+		t.Errorf("%+v", ms)
+	}
+	// An action that is written again, or that it stops talking about, was not done.
+	for name, end := range map[string]string{"again": hermes, "forgotten": "I have restarted it"} {
+		s, _, err = run(t, acts, says(hermes), calls("look", `{}`), says(end))
+		var f *Failure
+		if !errors.As(err, &f) || f.Why != Answer || !errors.Is(err, ErrNotRun) || len(s.reqs) != 3 {
+			t.Errorf("%s: %v after %d steps", name, err, len(s.reqs))
+		}
+	}
+	// It can do without something it only wanted to read.
+	if s, out, err = run(t, acts, says(qwen), says("the disk")); err != nil || out != "the disk" || s.reqs[1].Tools == nil {
+		t.Errorf("%q %v", out, err)
+	}
+}
+
+// With the tools gone, an action still gets its one chance, whether it is
+// written or called; something to read does not.
+func TestCallWithNoToolsLeft(t *testing.T) {
+	same := calls("look", `{}`)
+	acts := Loop{Acts: func(tool string) bool { return tool == "restart" }}
+	for name, act := range map[string]func(llm.Request) (llm.Msg, error){"written": says(hermes), "called": calls("restart", `{}`)} {
+		s, out, err := run(t, acts, same, same, same, act, calls("restart", `{}`), says("restarted"))
+		if err != nil || out != "restarted" || len(s.reqs) != 6 || s.reqs[3].Tools != nil || s.reqs[4].Tools == nil || last(s).Tools != nil {
+			t.Errorf("%s: %q %v after %d steps", name, out, err, len(s.reqs))
+		}
+	}
+	for name, read := range map[string]func(llm.Request) (llm.Msg, error){"written": says(qwen), "called": same} {
+		s, out, err := run(t, acts, same, same, same, read, says("the disk"))
+		if err != nil || out != "the disk" || len(s.reqs) != 5 || last(s).Tools != nil {
+			t.Errorf("%s: %q %v after %d steps", name, out, err, len(s.reqs))
+		}
+	}
+}
+
+// Talking about a call is not writing one.
+func TestAnswerAboutACall(t *testing.T) {
+	for _, text := range []string{
+		"Your llama.cpp log prints <tool_call> because the server runs without --jinja. Add it.",
+		"The template writes this:\n```\n<tool_call>\n{\"name\":\"restart\"}\n</tool_call>\n```\nso it needs --jinja.",
+	} {
+		if s, out, err := run(t, Loop{Acts: func(string) bool { return true }}, says(text)); err != nil || out != text || len(s.reqs) != 1 {
+			t.Errorf("%q %v after %d steps", out, err, len(s.reqs))
+		}
+	}
+}
+
+// Many templates refuse two messages of a person with no answer between them.
+func TestRolesAlternate(t *testing.T) {
+	same := calls("look", `{}`)
+	for name, steps := range map[string][]func(llm.Request) (llm.Msg, error){
+		"no tools left": {same, same, same, says("ok")},
+		"empty":         {says(""), says("ok")},
+		"empty at last": {same, same, same, says(""), says("ok")},
+		"wrong":         {says(qwen), same, says("ok")},
+	} {
+		s, _, err := run(t, Loop{}, steps...)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		for _, r := range s.reqs {
+			person := false
+			for _, m := range r.Messages {
+				if m.Role == "user" && person {
+					t.Errorf("%s: %+v", name, r.Messages)
+				}
+				if m.Role == "user" || m.Role == "assistant" && len(m.Calls) == 0 {
+					person = m.Role == "user"
+				}
+			}
+		}
 	}
 }
 
@@ -256,7 +441,7 @@ func TestTooLongIsShortenedOnce(t *testing.T) {
 	if again[6].Text != refused[6].Text {
 		t.Error("the last result was shortened with room to spare")
 	}
-	if h.ended != 4 {
+	if h.ended != 5 { // the refused one too
 		t.Errorf("%d steps told", h.ended)
 	}
 

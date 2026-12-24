@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentloop"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
@@ -507,11 +509,161 @@ func TestEmptyAnswerIsAskedAgain(t *testing.T) {
 		t.Fatalf("%+v after %d requests", msgs, len(e.prov.reqs))
 	}
 	// Neither is a call written as text, which leaves the page too.
-	e.prov.steps = []func(llm.Request) llm.Msg{func(llm.Request) llm.Msg { return llm.Msg{Role: "assistant", Text: "<tool_call>…"} }}
+	e.prov.steps = []func(llm.Request) llm.Msg{func(llm.Request) llm.Msg {
+		return llm.Msg{Role: "assistant", Text: "<tool_call>\n<function=list_services>"}
+	}}
 	rec = e.send(t, sam, conv.ID, "and now?")
 	_, msgs, _ = e.svc.Get(context.Background(), sam.UserID, conv.ID)
 	if len(msgs) != 4 || msgs[3].Text != "fin" || len(rec.find("message")) != 3 {
 		t.Fatalf("%+v, %d messages", msgs, len(rec.find("message")))
+	}
+}
+
+// With no tools left, a call without a word leaves no empty message.
+func TestNoEmptyMessage(t *testing.T) {
+	e := newEnv(t)
+	conv, _ := e.svc.Create(context.Background(), sam.UserID, "")
+	bare := func(llm.Request) llm.Msg {
+		return llm.Msg{Role: "assistant", Calls: []llm.ToolCall{tc("x", "list_services", `{}`)}}
+	}
+	e.prov.steps = []func(llm.Request) llm.Msg{bare, bare, bare, bare}
+	e.send(t, sam, conv.ID, "look")
+	_, ms, _ := e.svc.Get(context.Background(), sam.UserID, conv.ID)
+	for i, m := range ms {
+		if m.Role == "assistant" && m.Text == "" && len(m.Tools) == 0 {
+			t.Errorf("message %d is empty", i)
+		}
+	}
+	if len(ms) != 5 || ms[4].Text != "fin" {
+		t.Errorf("%+v", ms)
+	}
+}
+
+// A change the model only writes is never told as done.
+func TestChangeWrittenAsText(t *testing.T) {
+	written := func(llm.Request) llm.Msg {
+		return llm.Msg{Role: "assistant", Text: "<tool_call>\n{\"name\":\"restart_container\",\"arguments\":{\"container\":\"1:jellyfin\"}}\n</tool_call>"}
+	}
+	claims := func(llm.Request) llm.Msg {
+		return llm.Msg{Role: "assistant", Text: "Done: jellyfin has been restarted."}
+	}
+	for name, c := range map[string]struct {
+		then func(llm.Request) llm.Msg
+		done bool
+	}{"called": {calls(restart), true}, "written again": {written, false}, "claimed": {claims, false}} {
+		e := newEnv(t)
+		conv := e.conv(t, sam)
+		e.prov.steps = []func(llm.Request) llm.Msg{written, c.then}
+		rec := e.send(t, sam, conv, "restart jellyfin")
+		_, ms, _ := e.svc.Get(context.Background(), sam.UserID, conv)
+		end := ms[len(ms)-1]
+		if done := len(e.doer.changes()) == 1; done != c.done || (end.Error == nil) != c.done {
+			t.Errorf("%s: changes %v, %+v", name, e.doer.changes(), end)
+		}
+		if !c.done && (*end.Error != agentloop.ErrNotRun.Error() || len(rec.find("error")) != 1) {
+			t.Errorf("%s: the person reads %q", name, *end.Error)
+		}
+	}
+}
+
+// On a connection that costs money, one message has a limit.
+func TestPaidTurnHasALimit(t *testing.T) {
+	for _, paid := range []bool{true, false} {
+		e := newEnv(t)
+		e.svc.Provider = func() (llm.Provider, Info) {
+			return e.prov, Info{Enabled: true, Provider: "openai", Model: "m", Paid: paid}
+		}
+		conv, _ := e.svc.Create(context.Background(), sam.UserID, "")
+		for i := range 40 {
+			e.prov.steps = append(e.prov.steps, func(r llm.Request) llm.Msg {
+				m := llm.Msg{Role: "assistant", Text: "fin"}
+				if r.Tools != nil {
+					m = calls(tc(fmt.Sprint("c", i), "get_incident", fmt.Sprintf(`{"incidentId":%d}`, i+1)))(r)
+				}
+				m.InTokens, m.OutTokens = maxPaidTokens/10-100, 100
+				return m
+			})
+		}
+		e.send(t, sam, conv.ID, "look at every incident")
+		if want := map[bool]int{true: 11, false: 41}[paid]; len(e.prov.reqs) != want {
+			t.Errorf("paid %v: %d requests, want %d", paid, len(e.prov.reqs), want)
+		}
+	}
+}
+
+// cutOff loses its answer when it does not fit, and then gives it whole.
+type cutOff struct{ n int }
+
+func (h *cutOff) Stream(_ context.Context, _ llm.Request, onText func(string)) (llm.Msg, error) {
+	h.n++
+	switch h.n {
+	case 1, 2:
+		return llm.Msg{Role: "assistant", Calls: []llm.ToolCall{tc(fmt.Sprint("k", h.n), "container_logs", fmt.Sprintf(`{"container":"1:app%d"}`, h.n))}}, nil
+	case 3:
+		onText("The cause is the di")
+		return llm.Msg{Role: "assistant"}, fmt.Errorf("%w (Context size has been exceeded.)", llm.ErrTooLong)
+	}
+	onText("The cause is the disk.")
+	return llm.Msg{Role: "assistant", Text: "The cause is the disk."}, nil
+}
+
+func TestPageAfterTooLongHalfway(t *testing.T) {
+	e := newEnv(t)
+	e.svc.Tools = &mcp.Server{Doer: bigDoer{e.doer}}
+	p := &cutOff{}
+	e.svc.Provider = func() (llm.Provider, Info) { return p, Info{Enabled: true, Provider: "openai", Model: "m"} }
+	conv, _ := e.svc.Create(context.Background(), sam.UserID, "")
+	rec := e.send(t, sam, conv.ID, "why?")
+	page := map[float64]string{} // as src/lib/chat.ts puts it together
+	var last float64
+	for _, ev := range rec.events {
+		switch ev.name {
+		case "message":
+			m := ev.data["message"].(map[string]any)
+			last = m["id"].(float64)
+			page[last] = m["text"].(string)
+		case "delta":
+			page[ev.data["messageId"].(float64)] += ev.data["text"].(string)
+		}
+	}
+	if page[last] != "The cause is the disk." || p.n != 4 {
+		t.Errorf("the page shows %q after %d requests", page[last], p.n)
+	}
+}
+
+// bigDoer has long logs, forty containers and a long skill.
+type bigDoer struct{ *fakeDoer }
+
+func (d bigDoer) Do(ctx context.Context, c caller.Caller, method, path string, body any, h map[string]string) (int, json.RawMessage, error) {
+	var v any
+	switch {
+	case strings.HasPrefix(path, "/api/v1/knowledge/read"):
+		v = map[string]any{"ref": "tidy", "origin": "own", "title": "tidy", "text": path + strings.Repeat(" Step: look at the log.", 200) + "LAST STEP"}
+	case strings.HasSuffix(strings.Split(path, "?")[0], "/logs"):
+		v = map[string]any{"container": path, "lines": []map[string]any{{"line": fmt.Sprintf("%x", sha256.Sum256([]byte(path))) + strings.Repeat(" x", 3000)}}}
+	case path == "/api/v1/containers":
+		var l []map[string]any
+		for i := range 40 {
+			l = append(l, map[string]any{"id": fmt.Sprintf("1:app%d", i), "name": fmt.Sprintf("app%d", i)})
+		}
+		v = l
+	default:
+		return d.fakeDoer.Do(ctx, c, method, path, body, h)
+	}
+	b, _ := json.Marshal(v)
+	return 200, b, nil
+}
+
+// A skill read in one message may be followed in the next.
+func TestSkillInTheNextMessage(t *testing.T) {
+	e := newEnv(t)
+	e.svc.Tools = &mcp.Server{Doer: bigDoer{e.doer}}
+	conv, _ := e.svc.Create(context.Background(), sam.UserID, "")
+	e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("a", "read_knowledge", `{"ref":"tidy"}`))}
+	e.send(t, sam, conv.ID, "follow the skill tidy")
+	e.send(t, sam, conv.ID, "yes, go on")
+	if ms := e.prov.reqs[len(e.prov.reqs)-1].Messages; !strings.Contains(ms[2].Text, "LAST STEP") {
+		t.Errorf("the skill was cut to %d characters", len(ms[2].Text))
 	}
 }
 
