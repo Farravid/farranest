@@ -33,6 +33,13 @@ sudo sh -eu -c '
   chmod 750 "$1/sub"
 ' sh "$DATA"
 
+# What Farranest says of the backups, for the log of a failed run.
+dump_jobs() {
+  echo "GET /jobs:" >&2
+  curl -sS -b "$JAR" "$API/jobs?kind=backup" | jq -c '.[] | {jobId, taskId, status, message, runs}' >&2
+}
+trap '[ "$?" = 0 ] || dump_jobs' EXIT
+
 # manifest <folder>: type, owner, mode and link target of everything, and the
 # content of every file.
 manifest() {
