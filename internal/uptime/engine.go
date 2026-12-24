@@ -1037,7 +1037,23 @@ func (e *Engine) Restore(ctx context.Context, cfg Config, token string, created 
 		}
 		st.LastMessage = "Paused: the machine it was checked from is no longer in Farranest"
 	}
-	if _, err = e.insert(ctx, cfg, token, st); err == nil && created != 0 {
+	// Over one that is checked, what it stops watching ends its incident, as
+	// pausing, archiving or a new target do.
+	e.mu.Lock()
+	reason := ""
+	if r := e.mons[cfg.ID]; r != nil {
+		if cfg.ArchivedAt != nil && r.cfg.ArchivedAt == nil {
+			reason = reasonArchived
+			if st.Status.Bad() {
+				st = NewState()
+			}
+		} else {
+			st, reason = configTransition(r.cfg, cfg, st)
+		}
+	}
+	_, err = e.insertLocked(ctx, cfg, token, st, reason)
+	e.mu.Unlock()
+	if err == nil && created != 0 {
 		_, err = e.DB.ExecContext(ctx, `UPDATE monitors SET created_at=? WHERE id=? AND created_at>?`, created, cfg.ID, created)
 	}
 	return kept, cleared, err

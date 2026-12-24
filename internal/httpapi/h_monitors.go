@@ -150,6 +150,10 @@ func (s *Server) monitorsPatch(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	next.ID = id
+	// A threshold's own name says its limit: it follows an edit that leaves the name alone.
+	if next.Type == "threshold" && next.Name == prev.Name && s.Fleet != nil {
+		next = s.Fleet.FollowName(prev, next)
+	}
 	v, err := s.Engine.Update(r.Context(), next)
 	if err != nil {
 		monitorErr(w, err)

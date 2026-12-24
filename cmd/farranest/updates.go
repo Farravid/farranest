@@ -150,8 +150,8 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 		Review:    d.rev,
 		Log:       d.log,
 		PublicURL: func() string { return set.Get().General.PublicURL },
-		Audit: func(ctx context.Context, actor, action, target, summary string) {
-			d.audit.Record(ctx, actor, action, target, summary, nil)
+		Audit: func(ctx context.Context, actor, action, target, summary string, undo *audit.Undo) {
+			d.audit.Record(ctx, actor, action, target, summary, undo)
 		},
 		Enable: func(ctx context.Context, actor string) error {
 			prev, err := set.Update(ctx, func(a *settings.All) error { a.Updates.Enabled = true; return nil })
