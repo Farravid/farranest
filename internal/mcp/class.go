@@ -200,8 +200,9 @@ type world struct {
 	archived   []serviceRef
 	haveArch   bool
 	known      map[string]bool
-	texts      []text // what the person wrote
-	names      [][]string
+	messages   []message // what the person wrote
+	names      []text    // of the containers and services
+	monNames   []string
 	edits      *editPreview // of the call judged
 }
 
@@ -353,7 +354,7 @@ func (w *world) inCase(k string) bool {
 	case "monitor", "service":
 		return w.theCase()[k]
 	case "address":
-		return w.wrote(id)
+		return w.saidAddress(id)
 	case "machine":
 		return w.page("/machines/") == id || w.onlyOneSaid(w.machs(), id)
 	case "guest":
@@ -384,7 +385,7 @@ func (w *world) inCase(k string) bool {
 		}
 		var list []named
 		w.get("backups/repos", &list)
-		return slices.ContainsFunc(list, func(r named) bool { return strconv.FormatInt(r.ID, 10) == id && w.said(r.Name) })
+		return w.onlyOneSaid(list, id)
 	case "unit":
 		machine, unit, _ := strings.Cut(id, ":")
 		return w.unitSaid(machine, unit)
@@ -430,14 +431,19 @@ func (w *world) unitSaid(machine, unit string) bool {
 	}
 	for _, m := range w.machs() {
 		mid := strconv.FormatInt(m.ID, 10)
+		var units []struct{ Name string }
+		read := w.get("machines/"+mid+"/units", &units)
 		if mid == machine {
+			// Without accents two of them may be the same.
+			if slices.ContainsFunc(units, func(u struct{ Name string }) bool { return u.Name != unit && sameName(u.Name, unit) }) {
+				return false
+			}
 			if w.said(m.Name) {
 				return true
 			}
 			continue
 		}
-		var units []struct{ Name string }
-		if !w.get("machines/"+mid+"/units", &units) || slices.ContainsFunc(units, func(u struct{ Name string }) bool { return u.Name == unit }) {
+		if !read || slices.ContainsFunc(units, func(u struct{ Name string }) bool { return u.Name == unit }) {
 			return false
 		}
 	}
@@ -491,6 +497,7 @@ func (w *world) theCase() map[string]bool {
 			on = machinesOf(ofSvc[svc])
 		}
 		monOn[m.ID] = on
+		w.monNames = append(w.monNames, m.Name)
 		things = append(things, thing{"monitor", strconv.FormatInt(m.ID, 10), m.Name, on, svc})
 	}
 	for _, s := range w.svcs() {

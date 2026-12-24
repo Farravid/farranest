@@ -33,10 +33,10 @@ func (w *world) guestSaid(ref string) bool {
 	return said
 }
 
-// incidentInCase: an incident is its monitor's.
+// incidentInCase: an incident is its monitor's, or the one with the number they gave.
 func (w *world) incidentInCase(id string) bool {
 	var in struct{ MonitorID int64 }
-	return w.get("incidents/"+url.PathEscape(id), &in) && w.theCase()[key("monitor", in.MonitorID)]
+	return w.get("incidents/"+url.PathEscape(id), &in) && (w.theCase()[key("monitor", in.MonitorID)] || w.incidentSaid(id))
 }
 
 func onPilotAction(_ *world, a args) []string { return []string{key("pilot", a.num("actionId"))} }
