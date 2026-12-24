@@ -49,9 +49,10 @@ doc install "$PAGE" 1 | sudo tee /etc/systemd/system/farranest-agent.service.d/o
 doc install "$PAGE" 2 | sudo tee -a /etc/farranest/agent.yml >/dev/null
 sudo systemctl daemon-reload
 wait_agent "allowed to change apps"
-until_ok "the agent says it can change apps" sh -c \
-  'test "$(curl -sS -o /dev/null -w "%{http_code}" -b "$JAR" -H "X-Farranest-CSRF: $CSRF" -H "Content-Type: application/json" -d "$1" "$2")" = 200' \
-  sh "$(change)" "$API/containers/$id/files/preview"
+can_change() {
+  [ "$(post files/preview "$(change)")" = 200 ]
+}
+until_ok "the agent says it can change apps" can_change
 
 expect "the preview" 200 "$(post files/preview "$(change)")"
 expect "a memory limit needs no approval" true "$(jq -r .free "$E2E_WORK/edit.json")"
@@ -74,6 +75,8 @@ req -X POST "$API/audit/$audit/undo" >/dev/null
 until_ok "the undo puts the file back byte for byte" sudo cmp "$E2E_WORK/compose.before" "$FILE"
 echo "ok: the file is back byte for byte"
 expect "with its owner and mode" 'nobody:nogroup 640' "$(sudo stat -c '%U:%G %a' "$FILE")"
-until_ok "the container runs without the limit" sh -c \
-  'test "$(docker inspect -f "{{.HostConfig.Memory}}" e2e-app-sleeper-1)" = 0'
+unlimited() {
+  [ "$(memory)" = 0 ]
+}
+until_ok "the container runs without the limit" unlimited
 echo "ok: the container runs without the limit"

@@ -35,8 +35,10 @@ expect "it makes no check" inconclusive "$(printf '%s\n' "$refused" | jq -r .out
 expect "and says why" '.*does not allow checks.*' "$(printf '%s\n' "$refused" | jq -r .message)"
 
 reinstall_agent --checks
-until_ok "the agent says it checks" sh -c \
-  'curl -fsS -b "$JAR" "$API/machines/$1" | jq -e ".checks == \"ready\""' sh "$machine"
+ready() {
+  [ "$(checks_of_machine)" = ready ]
+}
+until_ok "the agent says it checks" ready
 
 # monitor <type> <target>: prints the id of a monitor checked by the agent.
 monitor() {
