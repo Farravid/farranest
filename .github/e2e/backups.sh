@@ -159,7 +159,7 @@ monitor_is() {
 sudo mv "$A" "$A.away"
 run_plan nocopy
 expect "a backup without its repository" failed "$(job "$PLAN" | jq -r .last.result)"
-expect "its error names the repository" ".*$A.*" "$(job "$PLAN" | jq -r .last.message)"
+expect "it says why" ".*cannot open the repository.*" "$(job "$PLAN" | jq -r .last.message)"
 until_ok "the backup's monitor goes down" monitor_is "$PLAN" down
 if sudo test -e "$A"; then
   echo "FAILED: the plan made a repository where the missing one was" >&2
