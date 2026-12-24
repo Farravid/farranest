@@ -66,6 +66,9 @@ if sudo test -e "$A"; then
 fi
 
 reinstall_agent --tasks
+# Report every 5 s instead of 30: each result below is waited for.
+echo 'interval: 5' | sudo tee -a /etc/farranest/agent.yml >/dev/null
+wait_agent "reporting every 5 s"
 
 # add_repo <name> <folder>: prints its id.
 add_repo() {
@@ -149,9 +152,11 @@ restored() {
 restored "$repo_a" "$snap_a" "the first repository"
 restored "$repo_b" "$snap_b" "the second repository"
 
-# monitor_is <jq condition> <status>: the monitor of that job.
+# monitor_is <jq condition> <status>: checks the monitor of that job now, as
+# the button does (on its own it looks every 5 minutes), and compares.
 monitor_is() {
   id=$(job "$1" | jq -r .monitorId)
+  req -X POST "$API/monitors/$id/check" >/dev/null
   [ "$(curl -fsS -b "$JAR" "$API/monitors/$id" | jq -r .status)" = "$2" ]
 }
 
