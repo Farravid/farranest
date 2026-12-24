@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -32,7 +33,7 @@ func (w *world) argNames(a args) map[string]string {
 			var names []string
 			known := false
 			for _, id := range ids {
-				n := nameIn(w.everyMonitor(), id)
+				n := w.monitorName(id)
 				known = known || n != ""
 				if n == "" {
 					n = strconv.FormatInt(id, 10)
@@ -127,13 +128,30 @@ func (w *world) nameOf(path string, id int64) string {
 	return nameIn(l, id)
 }
 
-// everyMonitor: the archived ones too.
-func (w *world) everyMonitor() []named {
+// monitorName tells apart those called the same by their type when it is enough: the
+// web check of a service and its container are often both "jellyfin". The archived
+// ones count too.
+func (w *world) monitorName(id int64) string {
 	if w.monitors == nil {
-		w.monitors = []named{}
+		w.monitors = []monitorRef{}
 		w.get("monitors?all=1&state=any", &w.monitors)
 	}
-	return w.monitors
+	var list []named
+	types := map[int64]string{}
+	for _, m := range w.monitors {
+		list = append(list, named{m.ID, m.Name})
+		types[m.ID] = m.Type
+	}
+	name := nameIn(list, id)
+	for _, m := range w.monitors {
+		if m.ID != id || oneLine(m.Name) == name {
+			continue
+		}
+		if !slices.ContainsFunc(list, func(o named) bool { return o.ID != id && types[o.ID] == m.Type && sameName(o.Name, m.Name) }) {
+			return on(m.Name, m.Type)
+		}
+	}
+	return name
 }
 
 // containerName is "jellyfin · atlas", as the call will find it: "" for one that is

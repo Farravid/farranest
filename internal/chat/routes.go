@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/l10n"
 )
 
 // Route is one chat operation; cmd/farranest registers them as person-only API
@@ -89,7 +90,13 @@ func fail(w http.ResponseWriter, err error) {
 	}
 }
 
+// CallKeys are the keys of a call whose strings Farranest writes, for l10n.Keys. The
+// names among them are of its own things: the others stay as a person wrote them.
+var CallKeys = []string{"tools.title", "call.title", "action.result", "action.why",
+	"names.runbookId", "names.agentId", "names.auditId", "names.actionId"}
+
 func (s *Service) hStatus(w http.ResponseWriter, r *http.Request, c caller.Caller) {
+	l10n.Keys(r, "tools.title")
 	writeJSON(w, 200, s.Status(c))
 }
 
@@ -126,6 +133,7 @@ func (s *Service) hGet(w http.ResponseWriter, r *http.Request, c caller.Caller) 
 	if !ok {
 		return
 	}
+	l10n.Keys(r, CallKeys...)
 	conv, msgs, turn, err := s.Open(r.Context(), c.UserID, id)
 	if err != nil {
 		fail(w, err)

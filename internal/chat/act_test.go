@@ -4,13 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
 )
@@ -396,6 +400,48 @@ func TestCardsNameWhatTheyActOn(t *testing.T) {
 	act := rec.find("confirm")[0]["call"].(map[string]any)["action"].(map[string]any)
 	if names, _ := act["names"].(map[string]any); names["serviceId"] != "Jellyfin" || !strings.Contains(act["description"].(string), `service "Jellyfin"`) {
 		t.Errorf("%v", act)
+	}
+}
+
+// In Spanish, what Farranest writes on a card is in Spanish, and what a person or a
+// file wrote stays as it is, even when it is a message of the catalog.
+func TestCardInTheLanguageOfThePerson(t *testing.T) {
+	e := newEnv(t)
+	conv := e.conv(t, admin)
+	_, rec := e.turn(t, admin, conv, "stop jellyfin", "", tc("s", "delete_service", `{"serviceId":1}`))
+	id := rec.find("confirm")[0]["messageId"]
+	if _, err := e.svc.DB.Exec(`UPDATE chat_messages SET calls=json_set(calls,'$[0].action.names',json(?),'$[0].action.why',?,'$[0].action.description',?,'$[0].action.result','Done') WHERE id=?`,
+		`{"serviceId":"Monitors","agentId":"Updates agent","runbookId":"Restart a service"}`, "it changes services.web.ports; no setting that Farranest recognises changes", "Change a configuration file\n+ Monitors", id); err != nil {
+		t.Fatal(err)
+	}
+	read := func(lang string) (string, *Action) {
+		r := httptest.NewRequest("GET", "/x", nil)
+		r.SetPathValue("id", strconv.FormatInt(conv, 10))
+		r.Header.Set("Accept-Language", lang)
+		w := httptest.NewRecorder()
+		l10n.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.svc.hGet(w, r, admin) })).ServeHTTP(w, r)
+		var d struct{ Messages []Message }
+		if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil {
+			t.Fatal(err)
+		}
+		v := d.Messages[1].Tools[0]
+		return v.Title, v.Action
+	}
+	if title, act := read("es"); title != "Borrar un servicio" || *act.Result != "Hecho" || act.Names["serviceId"] != "Monitors" || act.Names["agentId"] != "Agente de actualizaciones" ||
+		act.Names["runbookId"] != "Reiniciar un servicio" || act.Why != "cambia services.web.ports; no cambia ningún ajuste que Farranest reconozca" || !strings.HasSuffix(act.Description, "\n+ Monitors") {
+		t.Errorf("%s: %+v", title, act)
+	}
+	if title, act := read("en"); title != "Delete service" || !strings.HasPrefix(act.Why, "it changes") {
+		t.Errorf("%s: %+v", title, act)
+	}
+}
+
+// Every tool the assistant can use has its title in Spanish.
+func TestToolTitlesInSpanish(t *testing.T) {
+	for _, tl := range mcp.Tools {
+		if es := l10n.Translate("es", tl.Title); es == tl.Title && tl.Title != "Proxmox" && tl.Title != "Runbooks" && tl.Title != "systemd units" {
+			t.Errorf("%s: %q has no Spanish", tl.Name, tl.Title)
+		}
 	}
 }
 

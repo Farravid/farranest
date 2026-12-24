@@ -209,7 +209,7 @@ type world struct {
 	messages   []message // what the person wrote
 	names      []text    // of the containers and services
 	monNames   []string
-	monitors   []named      // archived ones too
+	monitors   []monitorRef // archived ones too
 	edits      *editPreview // of the call judged
 }
 

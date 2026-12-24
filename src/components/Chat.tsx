@@ -21,7 +21,9 @@ import { api, ApiError } from '../api/client'
 import { useQuery } from '../api/store'
 import type { AiServerStats, ChatConversation, ChatMessage, ChatStatus, ChatToolCall } from '../api/types'
 import { useI18n, type Key } from '../i18n'
+import { en } from '../i18n/en'
 import { closeChat, setDrawerConversation, useChat, useChatDrawer, type Chat } from '../lib/chat'
+import { BLOCK_ARGS, cardArgs, whatToLookAt } from '../lib/chatCard'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
 import { useFeedback } from './feedback'
@@ -108,8 +110,6 @@ function mainArg(call: ChatToolCall) {
   return ''
 }
 
-const BLOCK_ARGS = ['script', 'plan', 'criteria', 'thresholds']
-
 function argText(v: unknown) {
   return typeof v === 'string' ? v : JSON.stringify(v)
 }
@@ -189,32 +189,55 @@ const STATE_KEY: Partial<Record<ChatToolCall['state'], Key>> = {
 }
 
 /** How a change ended, or that it is under way. */
+function CardArgs({ call }: { call: ChatToolCall }) {
+  const { t } = useI18n()
+  const args = cardArgs(call)
+  if (!args.length) return null
+  const say = (key: string | undefined, text: string) => (key && key in en ? t(key as Key) : text)
+  return (
+    <dl className="chat-args">
+      {args.map((a) => (
+        <Fragment key={a.arg}>
+          <dt>{say(`chat.arg.${a.arg}`, a.arg)}</dt>
+          <dd className={a.block ? 'mono chat-args__block' : a.words || (a.key && a.key in en) ? undefined : 'mono'}>{say(a.key, a.text)}</dd>
+        </Fragment>
+      ))}
+    </dl>
+  )
+}
+
 function Outcome({ call }: { call: ChatToolCall }) {
   const { t } = useI18n()
   const key = STATE_KEY[call.state]
   if (!key) return null
   const text = t(key)
   const said = call.action?.result || call.summary
-  const result = said === 'Done' ? '' : said // the hub's plain result, in English, repeats the state
+  const result = said === 'Done' || said === text ? '' : said // the plain result repeats the state
+  const look = call.state === 'interrupted' ? whatToLookAt(call) : null
   return (
     <div className="chat-confirm__result" data-state={call.state}>
       {call.state === 'running' ? <Loader2 className="spin" /> : FINAL_ICON[call.state]}
       <span>
         {text}
-        {result && <span className="muted"> · {result}</span>}
+        {look ? (
+          <span className="chat-confirm__look">
+            {t(look.key as Key)}. <Link to={look.to}>{t('chat.look.open')}</Link>
+          </span>
+        ) : (
+          result && <span className="muted"> · {result}</span>
+        )}
       </span>
     </div>
   )
 }
 
-/** What an action does. A change of a file brings its differences, a line each. */
-function Description({ call }: { call: ChatToolCall }) {
+function Diff({ call }: { call: ChatToolCall }) {
   const { t } = useI18n()
-  const text = call.action?.description || call.title
-  const [head, ...diff] = call.name === 'edit_app_config' ? text.split('\n') : [text]
+  const [, ...diff] = call.name === 'edit_app_config' ? (call.action?.description ?? '').split('\n') : []
+  const why = call.action?.why
   return (
     <>
-      <p className="chat-confirm__desc">{head}</p>
+      {why && <p className="chat-confirm__desc">{why[0].toUpperCase() + why.slice(1)}.</p>}
       {diff.length > 0 && (
         <div className="diff chat-confirm__diff" role="figure" aria-label={t('upd.diffLabel')} tabIndex={0}>
           {diff.map((l, i) => (
@@ -229,8 +252,8 @@ function Description({ call }: { call: ChatToolCall }) {
   )
 }
 
-/** A change done without asking: what it was, how it went and, if there is one, its undo. */
-function DoneCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
+/** How a change ended and, when the audit log can, how to undo it. */
+function CardFoot({ call, chat }: { call: ChatToolCall; chat: Chat }) {
   const { t } = useI18n()
   const { toast } = useFeedback()
   const [busy, setBusy] = useState(false)
@@ -247,21 +270,30 @@ function DoneCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
     }
   }
   return (
+    <div className="chat-confirm__foot">
+      <Outcome call={call} />
+      {undo &&
+        (undo.undoneAt ? (
+          <span className="chat-confirm__undone" role="status">
+            <Undo2 aria-hidden="true" /> {t('toast.undone')}
+          </span>
+        ) : (
+          <button className="btn btn--sm" disabled={busy || chat.streaming} aria-label={t('chat.done.undo', { title: call.title })} onClick={() => void run()}>
+            {busy ? <Loader2 className="spin" /> : <Undo2 />} {t('action.undo')}
+          </button>
+        ))}
+    </div>
+  )
+}
+
+function DoneCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
+  const { t } = useI18n()
+  return (
     <section className="chat-confirm chat-done" data-state={call.state} aria-label={t('chat.done.label', { title: call.title })}>
-      <Description call={call} />
-      <div className="chat-done__foot">
-        <Outcome call={call} />
-        {undo &&
-          (undo.undoneAt ? (
-            <span className="chat-done__undone" role="status">
-              <Undo2 aria-hidden="true" /> {t('toast.undone')}
-            </span>
-          ) : (
-            <button className="btn btn--sm" disabled={busy || chat.streaming} aria-label={t('chat.done.undo', { title: call.title })} onClick={() => void run()}>
-              {busy ? <Loader2 className="spin" /> : <Undo2 />} {t('action.undo')}
-            </button>
-          ))}
-      </div>
+      <div className="chat-confirm__title">{call.title}</div>
+      <CardArgs call={call} />
+      <Diff call={call} />
+      <CardFoot call={call} chat={chat} />
     </section>
   )
 }
@@ -281,12 +313,13 @@ function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
       <div className="chat-confirm__head">
         <ShieldAlert aria-hidden="true" />
         <div style={{ minWidth: 0 }}>
-          <div className="chat-confirm__kicker">{call.destructive ? t('chat.card.destructive') : t('chat.card.kicker')}</div>
+          {pending && <div className="chat-confirm__kicker">{call.destructive ? t('chat.card.destructive') : t('chat.card.kicker')}</div>}
           <div className="chat-confirm__title">{call.title}</div>
         </div>
       </div>
-      {action?.description && <Description call={call} />}
-      {call.name !== 'edit_app_config' && <Args args={call.args} />}
+      <CardArgs call={call} />
+      <Diff call={call} />
+      {call.destructive && pending && <p className="chat-confirm__desc">{t('chat.card.final')}</p>}
       {action?.tainted && pending && (
         <div className="chat-confirm__warn" role="note">
           <AlertTriangle aria-hidden="true" />
@@ -313,7 +346,7 @@ function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
           </button>
         </div>
       ) : (
-        <Outcome call={call} />
+        <CardFoot call={call} chat={chat} />
       )}
     </section>
   )

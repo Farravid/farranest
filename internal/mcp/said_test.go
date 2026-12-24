@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ var studio = map[string]string{
 		{"id":13,"name":"Patio"},{"id":14,"name":"Patió"},{"id":15,"name":"Films - Kids"},{"id":16,"name":"Peña"}]`,
 	"/api/v1/services?state=archived":   `[{"id":21,"name":"Gazette"}]`,
 	"/api/v1/monitors?all=1":            `[{"id":11,"name":"jellyfin"},{"id":92,"name":"Blog","serviceId":11},{"id":93,"name":"Cámara"},{"id":94,"name":"Incident 34"},{"id":95,"name":"Puerta"}]`,
-	"/api/v1/monitors?all=1&state=any":  `[{"id":11,"name":"jellyfin"},{"id":92,"name":"Blog","serviceId":11},{"id":93,"name":"Cámara"},{"id":95,"name":"Puerta"},{"id":96,"name":"Puerta"}]`,
+	"/api/v1/monitors?all=1&state=any":  `[{"id":11,"name":"jellyfin"},{"id":92,"name":"Blog","serviceId":11},{"id":93,"name":"Cámara"},{"id":95,"name":"Puerta"},{"id":96,"name":"Puerta"},{"id":97,"name":"Attic","type":"http"},{"id":98,"name":"attic","type":"container"}]`,
 	"/api/v1/machines":                  `[{"id":1,"name":"atlas"},{"id":2,"name":"tower"}]`,
 	"/api/v1/machines/1/units":          `[{"name":"café.service"},{"name":"cafe.service"},{"name":"smbd.service"}]`,
 	"/api/v1/machines/2/units":          `[]`,
@@ -213,6 +214,7 @@ func TestNamesOfTheArguments(t *testing.T) {
 		{`open_maintenance {"monitorIds":[93,95,999],"minutes":10}`, "monitorIds", "Cámara, Puerta (95), 999"},
 		{`open_maintenance {"monitorIds":[999],"minutes":10}`, "monitorIds", ""},
 		{`set_monitor_state {"monitorId":96,"action":"recover"}`, "monitorId", "Puerta (96)"},
+		{`set_monitor_state {"monitorId":97,"action":"recover"}`, "monitorId", "Attic · http"},
 		{`set_service_state {"serviceId":21,"action":"recover"}`, "serviceId", "Gazette"},
 		{`delete_service {"serviceId":14}`, "serviceId", "Patió (14)"},
 		{mute12, "incident", "Cámara (12)"},
@@ -272,5 +274,35 @@ func TestEveryIDHasAName(t *testing.T) {
 func TestLongName(t *testing.T) {
 	if n := oneLine(strings.Repeat("a", 300) + "\u202e"); len([]rune(n)) != maxName+1 {
 		t.Errorf("%d: %s", len(n), n)
+	}
+}
+
+// The card says each argument, and each value of a closed list, in words of the web.
+func TestCardArgumentsHaveWords(t *testing.T) {
+	for _, lang := range []string{"en", "es"} {
+		b, err := os.ReadFile("../../src/i18n/" + lang + ".ts")
+		if err != nil {
+			t.Skip("no web sources here")
+		}
+		has := func(key string) bool { return strings.Contains(string(b), "'"+key+"':") }
+		for _, tl := range Tools {
+			if !tl.effect() {
+				continue
+			}
+			for _, p := range tl.Params {
+				if p.Internal || p.Name == "idempotencyKey" || tl.Name == "edit_app_config" && (p.Name == "old" || p.Name == "new" || p.Name == "version") {
+					continue // the diff shows them
+				}
+				if !has("chat.arg." + p.Name) {
+					t.Errorf("%s: chat.arg.%s is missing in %s", tl.Name, p.Name, lang)
+				}
+				for _, v := range p.Enum {
+					// Protocols and the kinds of Proxmox are called the same everywhere.
+					if p.Name != "type" && p.Name != "agentId" && v != "qemu" && v != "lxc" && !has("chat.val."+p.Name+"."+v) {
+						t.Errorf("%s: chat.val.%s.%s is missing in %s", tl.Name, p.Name, v, lang)
+					}
+				}
+			}
+		}
 	}
 }
