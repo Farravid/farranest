@@ -47,6 +47,8 @@ func (s *Server) fleetErr(w http.ResponseWriter, err error) {
 		writeErr(w, 403, "not_runnable", "This task's unit is not in the jobs.runnable list of that machine's agent")
 	case errors.Is(err, fleet.ErrMachineChanged):
 		writeErr(w, 409, "machine_changed", machineChanged)
+	case fleet.NoAnswer(err):
+		writeErr(w, 504, "no_answer", "The machine did not answer in time or its connection was lost: this may have been done")
 	case errors.Is(err, fleet.ErrNotConnected):
 		writeErr(w, 409, "not_connected", "The machine is not connected right now")
 	case errors.Is(err, fleet.ErrLookOff):

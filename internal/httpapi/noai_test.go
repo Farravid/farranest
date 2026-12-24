@@ -81,7 +81,7 @@ func TestAppWithoutAI(t *testing.T) {
 			}}
 		for _, r := range svc.Routes() {
 			s.AddRoutes(Route{Method: r.Method, Path: r.Path, Tag: "Chat", Summary: r.Summary, OperationID: r.OperationID,
-				PersonOnly: true, Stream: r.Stream, Handle: r.Handler})
+				PersonOnly: true, Handle: r.Handler})
 		}
 	})
 	c.setup()

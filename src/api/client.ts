@@ -1,4 +1,4 @@
-import type { ApiErrorBody, Bootstrap, ChatEvent } from './types'
+import type { ApiErrorBody, Bootstrap } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -14,59 +14,10 @@ export class ApiError extends Error {
 
 export interface Transport {
   request(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; body: unknown }>
+  /** Live events. «open» is the client's own: connected, so what happened before was missed. */
   subscribe(onEvent: (type: string, data: unknown) => void): () => void
   /** One SSE stream (e.g. live container logs); returns a closer. */
   stream(path: string, onData: (data: unknown) => void, onError: () => void): () => void
-  /** POST that answers with an event stream (the chat). Throws ApiError when the server refuses. */
-  post(path: string, body: unknown, signal: AbortSignal): AsyncIterable<SseFrame>
-}
-
-export interface SseFrame {
-  event: string
-  data: unknown
-}
-
-/** Splits a text/event-stream body into frames («event:» and «data:» lines; a blank line ends a frame). */
-async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<SseFrame> {
-  const reader = body.getReader()
-  const dec = new TextDecoder()
-  let buf = ''
-  const frame = (raw: string): SseFrame | null => {
-    let event = 'message'
-    const data: string[] = []
-    for (const line of raw.split('\n')) {
-      if (line.startsWith(':')) continue
-      const i = line.indexOf(':')
-      const field = i < 0 ? line : line.slice(0, i)
-      const value = i < 0 ? '' : line.slice(i + 1).replace(/^ /, '')
-      if (field === 'event') event = value
-      else if (field === 'data') data.push(value)
-    }
-    if (!data.length) return null
-    const text = data.join('\n')
-    try {
-      return { event, data: JSON.parse(text) }
-    } catch {
-      return { event, data: text }
-    }
-  }
-  try {
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      buf += dec.decode(value, { stream: true }).replace(/\r\n?/g, '\n')
-      let cut: number
-      while ((cut = buf.indexOf('\n\n')) >= 0) {
-        const f = frame(buf.slice(0, cut))
-        buf = buf.slice(cut + 2)
-        if (f) yield f
-      }
-    }
-    const f = frame(buf.trim())
-    if (f) yield f
-  } finally {
-    reader.releaseLock()
-  }
 }
 
 const BASE = 'api/v1'
@@ -98,10 +49,13 @@ const fetchTransport: Transport = {
     let retry = 1000
     let closed = false
     let timer: number | undefined
-    const types = ['monitor', 'heartbeat', 'incident', 'discovered', 'services', 'audit', 'settings', 'machine', 'container', 'unit', 'review', 'runbook', 'approval', 'device', 'scanner', 'update', 'chat', 'homelab', 'pilot', 'proxmox', 'config-file']
+    const types = ['monitor', 'heartbeat', 'incident', 'discovered', 'services', 'audit', 'settings', 'machine', 'container', 'unit', 'review', 'runbook', 'approval', 'device', 'scanner', 'update', 'chat', 'chat-turn', 'homelab', 'pilot', 'proxmox', 'config-file']
     const open = () => {
       es = new EventSource(`${BASE}/events`, { withCredentials: true })
-      es.onopen = () => (retry = 1000)
+      es.onopen = () => {
+        retry = 1000
+        onEvent('open', null)
+      }
       for (const t of types) {
         es.addEventListener(t, (e) => {
           try {
@@ -136,17 +90,6 @@ const fetchTransport: Transport = {
     }
     es.onerror = onError
     return () => es.close()
-  },
-  async *post(path, body, signal) {
-    const headers: Record<string, string> = { Accept: 'text/event-stream', 'Content-Type': 'application/json' }
-    if (csrf) headers['X-Farranest-CSRF'] = csrf
-    const res = await fetch(`${BASE}${path}`, { method: 'POST', headers, credentials: 'same-origin', body: JSON.stringify(body), signal })
-    const type = res.headers.get('content-type') ?? ''
-    if (!res.ok || !type.includes('text/event-stream') || !res.body) {
-      const b = type.includes('application/json') ? await res.json().catch(() => null) : null
-      throw new ApiError(res.ok ? 502 : res.status, (b as ApiErrorBody | null) ?? { error: `http_${res.status}` })
-    }
-    yield* readSse(res.body)
   },
 }
 
@@ -203,23 +146,6 @@ export function subscribe(onEvent: (type: string, data: unknown) => void) {
 
 export function stream(path: string, onData: (data: unknown) => void, onError: () => void = () => {}) {
   return transport.stream(path, onData, onError)
-}
-
-/**
- * Runs one chat turn (or its continuation after a confirmation card), calling
- * onEvent for each frame. Resolves when the stream ends; an abort rejects with
- * an AbortError, a refusal with ApiError.
- */
-export async function chatStream(path: string, body: unknown, onEvent: (e: ChatEvent) => void, signal: AbortSignal) {
-  try {
-    for await (const f of transport.post(path, body, signal)) {
-      if (signal.aborted) break
-      onEvent(f as ChatEvent)
-    }
-  } catch (err) {
-    if (err instanceof ApiError || (err instanceof DOMException && err.name === 'AbortError')) throw err
-    throw new ApiError(0, { error: 'network', message: 'network' })
-  }
 }
 
 /** Effectful actions send an Idempotency-Key so a retried click never acts twice. */

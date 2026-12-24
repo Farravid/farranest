@@ -16,6 +16,8 @@ type Caller struct {
 	Scopes []string // read, logs, restart, update, destructive, admin
 	UserID int64
 	KeyID  int64
+	// SessionID is the web session a person acts from (0: none, or a proxy signs them in).
+	SessionID int64
 	// Via is how a person acts when it isn't the web directly: "chat" for the
 	// in-panel AI chat (the audit shows «sam (chat IA)»).
 	Via string

@@ -20,6 +20,7 @@ import (
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
+	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/settings"
 )
@@ -27,7 +28,7 @@ import (
 const (
 	historySize    = 30
 	actionTTL      = time.Hour
-	turnTime       = 15 * time.Minute // a person is waiting for it
+	turnTime       = 15 * time.Minute
 	maxConvPerUser = 200
 	titleLen       = 60
 	// maxUnasked is how many changes one message may bring without a card.
@@ -62,8 +63,17 @@ type Service struct {
 	// Provider returns the configured model client, or nil with Info.Reason.
 	Provider func() (llm.Provider, Info)
 	Publish  func(typ string, data any)
-	Now      func() time.Time
-	Log      *slog.Logger
+	// PublishTo sends an event only to the pages of one person.
+	PublishTo func(userID int64, typ string, data any)
+	// Ctx ends with Farranest and ends its turns; nil: never.
+	Ctx context.Context
+	// Notify sends a notice (Click is a page of the web); nil: none.
+	Notify   func(notify.Notification)
+	SeenTime time.Duration // 0: seenTime
+	// House says what Farranest knows at this moment, for the model to start from.
+	House func(ctx context.Context, c caller.Caller, page string) string
+	Now   func() time.Time
+	Log   *slog.Logger
 	// Stats reads what the AI server is doing; nil when unknown.
 	Stats func(ctx context.Context) *ServerStats
 	// Agents gives the asistente's current prompt and keeps its activity
@@ -71,14 +81,17 @@ type Service struct {
 	Agents *perfiles.Store
 
 	mu    sync.Mutex
-	busy  map[int64]bool
+	live  map[int64]*live     // by conversation, the turn under way
 	turns map[int64]turnSoFar // by conversation, while a message is answered
+	// notices are the ones waiting for a page to say that the person saw it.
+	notices map[int64]*time.Timer
 }
 
 // turnSoFar is what is kept of a turn that a card stops.
 type turnSoFar struct {
 	tokens   int
 	sentBack bool // an answer went back to the model: no change goes without a card
+	house    string
 }
 
 func (s *Service) now() time.Time {
@@ -102,6 +115,7 @@ type Conversation struct {
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	Pending   int       `json:"pending"`
+	Running   bool      `json:"running"`
 }
 
 // Action is a change: a card the person decides, or, with no id, one that was
@@ -114,6 +128,9 @@ type Action struct {
 	Result      *string    `json:"result"`
 	// Undo is there only when what was done can really be undone.
 	Undo *ActionUndo `json:"undo,omitempty"`
+	// Unsure: this conversation already began something on the same thing and
+	// nobody knows whether it was done.
+	Unsure bool `json:"unsure,omitempty"`
 }
 
 // ActionUndo is the audit entry that undoes an action.
@@ -144,6 +161,7 @@ type Message struct {
 	CreatedAt time.Time      `json:"createdAt"`
 	Tools     []ToolCallView `json:"tools"`
 	Error     *string        `json:"error"`
+	Stopped   bool           `json:"stopped"` // the person stopped it: not a failure
 }
 
 // Emit sends one stream event (message, delta, tool, confirm, error, done).
@@ -154,6 +172,7 @@ var (
 	ErrBusy     = errors.New("busy")
 	ErrDecided  = errors.New("decided")
 	ErrExpired  = errors.New("expired")
+	ErrNothing  = errors.New("nothing_to_continue")
 )
 
 // --- conversations ---
@@ -170,7 +189,7 @@ func (s *Service) conv(ctx context.Context, userID, id int64) (Conversation, err
 		return c, err
 	}
 	c.CreatedAt, c.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
-	s.DB.QueryRowContext(ctx, `SELECT count(*) FROM chat_actions WHERE conversation_id=? AND state='pending'`, id).Scan(&c.Pending)
+	c.Pending = s.cards(ctx, id)
 	return c, nil
 }
 
@@ -181,8 +200,8 @@ func (s *Service) List(ctx context.Context, userID int64) ([]Conversation, error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []Conversation{}
+	defer rows.Close()
 	for rows.Next() {
 		var c Conversation
 		var created, updated int64
@@ -192,7 +211,15 @@ func (s *Service) List(ctx context.Context, userID int64) ([]Conversation, error
 		c.CreatedAt, c.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// The connection goes back first: s.mu is not waited for with one in hand.
+	rows.Close()
+	for i := range out {
+		out[i].Running = s.running(out[i].ID) != nil
+	}
+	return out, nil
 }
 
 func cleanTitle(t string) string {
@@ -227,10 +254,15 @@ func (s *Service) Rename(ctx context.Context, userID, id int64, title string) (C
 		return Conversation{}, ErrNotFound
 	}
 	s.publish(userID)
-	return s.conv(ctx, userID, id)
+	c, err := s.conv(ctx, userID, id)
+	c.Running = s.running(id) != nil
+	return c, err
 }
 
 func (s *Service) Delete(ctx context.Context, userID, id int64) error {
+	if err := s.Stop(ctx, userID, id); err != nil {
+		return err
+	}
 	res, err := s.DB.ExecContext(ctx, `DELETE FROM chat_conversations WHERE id=? AND user_id=?`, id, userID)
 	if err != nil {
 		return err
@@ -243,6 +275,11 @@ func (s *Service) Delete(ctx context.Context, userID, id int64) error {
 }
 
 func (s *Service) DeleteAll(ctx context.Context, userID int64) (int64, error) {
+	if list, err := s.List(ctx, userID); err == nil {
+		for _, c := range list {
+			s.Stop(ctx, userID, c.ID)
+		}
+	}
 	res, err := s.DB.ExecContext(ctx, `DELETE FROM chat_conversations WHERE user_id=?`, userID)
 	if err != nil {
 		return 0, err
@@ -250,6 +287,33 @@ func (s *Service) DeleteAll(ctx context.Context, userID int64) (int64, error) {
 	n, _ := res.RowsAffected()
 	s.publish(userID)
 	return n, nil
+}
+
+// Open is Get with the turn under way, as it stands: what a page needs to follow it.
+func (s *Service) Open(ctx context.Context, userID, id int64) (Conversation, []Message, *TurnState, error) {
+	l := s.running(id)
+	if l == nil {
+		c, msgs, err := s.Get(ctx, userID, id)
+		return c, msgs, nil, err
+	}
+	// First where the turn is and then what is kept, which may be later: the
+	// events after seq say the same again, and the text goes with seq.
+	st := &TurnState{ID: l.began.UnixMilli(), Stopping: l.wasStopped()}
+	l.mu.Lock()
+	seq, msgID, text, ended := l.seq, l.msgID, l.text.String(), l.ended
+	l.mu.Unlock()
+	c, msgs, err := s.Get(ctx, userID, id)
+	if err != nil || ended {
+		return c, msgs, nil, err
+	}
+	c.Running = true
+	for i := range msgs {
+		if msgs[i].ID == msgID {
+			msgs[i].Text = text
+		}
+	}
+	st.Seq, st.ElapsedMs = seq, s.now().Sub(l.began).Milliseconds()
+	return c, msgs, st, nil
 }
 
 // Get returns a conversation with its messages (tool results stay internal).
@@ -262,7 +326,7 @@ func (s *Service) Get(ctx context.Context, userID, id int64) (Conversation, []Me
 	if err != nil {
 		return c, nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,role,text,calls,error,created_at FROM chat_messages WHERE conversation_id=? AND role IN ('user','assistant') ORDER BY id`, id)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id,role,text,calls,error,created_at FROM chat_messages WHERE conversation_id=? AND role IN ('user','assistant','queued') ORDER BY id`, id)
 	if err != nil {
 		return c, nil, err
 	}
@@ -316,7 +380,7 @@ func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	json.Unmarshal([]byte(calls), &m.Tools)
 	if errText.Valid {
 		e := errText.String
-		m.Error = &e
+		m.Error, m.Stopped = &e, e == errStopped
 	}
 	return m, nil
 }
@@ -357,36 +421,20 @@ func (s *Service) saveResult(ctx context.Context, conv, msgID int64, calls []Too
 
 // --- the turn ---
 
-// Turn is one conversation held for a stream; Release frees it.
+// Turn is one conversation held for an answer; Release frees it.
 type Turn struct {
 	s      *Service
 	c      caller.Caller
 	conv   int64
+	l      *live
 	prov   llm.Provider
 	info   Info
 	action int64 // Decide: the card being decided
 	// outside: the model has read outside data in this turn, whether or not the
 	// database could keep the result that says so.
 	outside bool
-}
-
-func (t *Turn) Release() {
-	t.s.mu.Lock()
-	delete(t.s.busy, t.conv)
-	t.s.mu.Unlock()
-}
-
-func (s *Service) hold(conv int64) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.busy == nil {
-		s.busy, s.turns = map[int64]bool{}, map[int64]turnSoFar{}
-	}
-	if s.busy[conv] {
-		return false
-	}
-	s.busy[conv] = true
-	return true
+	// house: the model starts from a summary with names from outside.
+	house bool
 }
 
 func (s *Service) provider() (llm.Provider, Info) {
@@ -406,11 +454,12 @@ func (s *Service) Begin(ctx context.Context, c caller.Caller, conv int64) (*Turn
 	if p == nil {
 		return nil, &UnavailableError{info.Reason}
 	}
-	if !s.hold(conv) {
-		return nil, ErrBusy
+	l, err := s.hold(ctx, conv, c.UserID)
+	if err != nil {
+		return nil, err
 	}
 	c.Via = "chat"
-	return &Turn{s: s, c: c, conv: conv, prov: p, info: info}, nil
+	return &Turn{s: s, c: c, conv: conv, l: l, prov: p, info: info}, nil
 }
 
 // UnavailableError: the AI is off, not configured or cut by airgap mode.
@@ -442,11 +491,7 @@ func (t *Turn) Send(ctx context.Context, text, page string, emit Emit) {
 	if title == "" {
 		s.DB.ExecContext(ctx, `UPDATE chat_conversations SET title=? WHERE id=?`, cleanTitle(text), t.conv)
 	}
-	page, _, _ = strings.Cut(page, "?") // the query may hold what they searched for
-	if len(page) > 500 {
-		page = ""
-	}
-	id, err := s.insert(ctx, t.conv, "user", text, page)
+	id, err := s.insert(ctx, t.conv, "user", text, cleanPage(page))
 	if err != nil {
 		emit("error", map[string]any{"message": "Could not save the message"})
 		t.done(ctx, false, emit)
@@ -474,19 +519,24 @@ func (s *Service) BeginDecision(ctx context.Context, c caller.Caller, actionID i
 	if state != "pending" {
 		return nil, ErrDecided
 	}
-	if !s.hold(conv) {
-		return nil, ErrBusy
+	l, err := s.hold(ctx, conv, c.UserID)
+	if err != nil {
+		return nil, err
+	}
+	t := &Turn{s: s, c: c, conv: conv, l: l, action: actionID}
+	// Another page may have decided it since.
+	if s.DB.QueryRowContext(ctx, `SELECT state FROM chat_actions WHERE id=?`, actionID).Scan(&state); state != "pending" {
+		t.Release()
+		return nil, ErrDecided
 	}
 	if s.now().Sub(time.UnixMilli(created)) > actionTTL {
 		s.expire(ctx, conv)
-		s.mu.Lock()
-		delete(s.busy, conv)
-		s.mu.Unlock()
+		t.Release()
 		return nil, ErrExpired
 	}
-	p, info := s.provider()
-	c.Via = "chat"
-	return &Turn{s: s, c: c, conv: conv, prov: p, info: info, action: actionID}, nil
+	t.prov, t.info = s.provider()
+	t.c.Via = "chat"
+	return t, nil
 }
 
 // Decide runs (or refuses) the card and, once every card of that answer is
@@ -499,24 +549,37 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 	if !confirm {
 		s.resolve(ctx, t.action, "rejected", "Cancelled", "The person rejected it: it was not done. Do not propose it again unless they ask.", false, emit)
 	} else {
+		keep := context.WithoutCancel(ctx)
+		// Written down before it begins, so that neither another page nor a
+		// restart does it again.
+		stopped := ctx.Err() != nil
+		if stopped || !s.claim(keep, t.action, msgID, emit) {
+			if !stopped { // else the card still waits
+				emit("error", map[string]any{"message": "This card is already decided"})
+			}
+			t.done(ctx, s.cards(keep, t.conv) > 0, emit)
+			return
+		}
 		var a map[string]any
 		json.Unmarshal([]byte(args), &a)
-		// The person said yes: finish the action even if the page goes away.
-		actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
-		res, err := s.Tools.Invoke(actx, t.c, tool, a)
-		cancel()
-		state, summary, text := outcome(tool, res, err)
-		if state == "ran" {
+		res, state, summary, text, done := t.change(ctx, t.c, tool, a)
+		if !done {
+			state, summary, text = "rejected", notConfirmed, notConfirmedText
+		} else if state == "ran" {
 			state = "confirmed"
 		}
 		t.outside = len(res.Untrusted) > 0
 		s.resolve(ctx, t.action, state, summary, text, t.outside, emit)
 	}
 	var pending int
-	s.DB.QueryRowContext(ctx, `SELECT count(*) FROM chat_actions WHERE message_id=? AND state='pending'`, msgID).Scan(&pending)
+	s.DB.QueryRowContext(context.WithoutCancel(ctx), `SELECT count(*) FROM chat_actions WHERE message_id=? AND state='pending'`, msgID).Scan(&pending)
 	if pending > 0 {
-		t.done(ctx, true, emit)
-		return
+		if !t.take(context.WithoutCancel(ctx), false, emit) {
+			t.done(ctx, true, emit)
+			return
+		}
+		// They wrote instead of deciding the others.
+		s.rejectPending(ctx, t.conv, emit)
 	}
 	if t.prov == nil {
 		emit("error", map[string]any{"message": (&UnavailableError{t.info.Reason}).Error()})
@@ -524,6 +587,50 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 		return
 	}
 	t.loop(ctx, emit)
+}
+
+// change is the only way in which the chat changes something. False: the person has
+// written what the model has not read yet, so nothing was done.
+func (t *Turn) change(ctx context.Context, who caller.Caller, tool string, args map[string]any) (res mcp.Result, state, summary, text string, done bool) {
+	if t.l.waiting() {
+		return res, "", "", "", false
+	}
+	// Begun, it finishes even if the page goes away.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	defer cancel()
+	res, err := t.s.Tools.Invoke(ctx, who, tool, args)
+	state, summary, text = outcome(tool, res, err)
+	// Sent and without an answer, whoever's time ran out.
+	if code, _ := res.Structured["error"].(string); state == "failed" && (ctx.Err() != nil || code == "no_answer") {
+		state, summary, text = "interrupted", cutSummary, cutText
+	}
+	return res, state, summary, text, true
+}
+
+// claim marks a card as being done; false when it no longer waited for an answer.
+func (s *Service) claim(ctx context.Context, action, msgID int64, emit Emit) bool {
+	res, err := s.DB.ExecContext(ctx, `UPDATE chat_actions SET state='running' WHERE id=? AND state='pending'`, action)
+	if err != nil {
+		return false
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false
+	}
+	m, err := s.message(ctx, msgID)
+	if err == nil {
+		for i := range m.Tools {
+			if v := &m.Tools[i]; v.Action != nil && v.Action.ID == action {
+				v.State, v.Summary = "running", ""
+				if err = s.saveCalls(ctx, msgID, m.Tools); err == nil {
+					emit("tool", map[string]any{"messageId": msgID, "call": *v})
+				}
+			}
+		}
+	}
+	if err != nil {
+		s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE chat_actions SET state='pending' WHERE id=?`, action)
+	}
+	return err == nil
 }
 
 // outcome is how a change ended and what the model reads of it. Errors and
@@ -543,8 +650,11 @@ func outcome(tool string, res mcp.Result, err error) (state, summary, text strin
 	return state, summarize(tool, res), llm.Wrap(tool, res.Text)
 }
 
+// done tells the pages that the turn is over. No message stays behind.
 func (t *Turn) done(ctx context.Context, awaiting bool, emit Emit) {
-	c, _ := t.s.conv(ctx, t.c.UserID, t.conv)
+	t.take(context.WithoutCancel(ctx), true, emit)
+	c, _ := t.s.conv(context.WithoutCancel(ctx), t.c.UserID, t.conv)
+	t.notice(awaiting)
 	emit("done", map[string]any{"conversation": c, "awaiting": awaiting})
 	t.s.publish(t.c.UserID)
 }
@@ -588,8 +698,31 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 	}
 	tctx, cancel := context.WithTimeout(ctx, turnTime)
 	defer cancel()
-	_, waits, err := l.Run(tctx, llm.Request{System: s.Agents.System("assistant", "chat"), Messages: s.history(ctx, t.conv), Tools: tools,
-		MaxTokens: perfiles.MaxTokens("assistant", "chat"), Reasoning: s.Agents.Reasoning("assistant", "chat")})
+	keep := context.WithoutCancel(ctx)
+	if h.house == "" && s.House != nil {
+		h.house = s.House(tctx, t.c, s.page(keep, t.conv))
+	}
+	t.house = h.house != ""
+	var waits bool
+	var err error
+	for {
+		if t.l.waiting() { // since the card that was confirmed began
+			t.take(keep, false, emit)
+		}
+		msgs, start := s.history(keep, t.conv)
+		_, _, err = l.Run(tctx, llm.Request{System: s.Agents.System("assistant", "chat"), Messages: withHouse(msgs, start, h.house), Tools: tools,
+			MaxTokens: perfiles.MaxTokens("assistant", "chat"), Reasoning: s.Agents.Reasoning("assistant", "chat")})
+		waits = err == nil && h.card
+		if err != nil || !t.take(keep, false, emit) {
+			break
+		}
+		// What they wrote goes before the next step. An open card is one they did
+		// not confirm, as when they write with the turn ended.
+		if h.card {
+			s.rejectPending(keep, t.conv, emit)
+			h.card = false
+		}
+	}
 	s.mu.Lock()
 	if s.turns[t.conv] = h.turnSoFar; !waits {
 		delete(s.turns, t.conv)
@@ -605,13 +738,22 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		// A cancelled page is not the AI's fault.
 		msg := "The AI did not answer: " + err.Error()
 		switch {
+		case t.l.wasStopped():
+			msg = errStopped
+		case s.Ctx != nil && s.Ctx.Err() != nil:
+			msg = errRestart
 		case tctx.Err() != nil:
-			msg = "Answer interrupted"
+			msg = errBroken
 		case errors.Is(err, errNotSaved), errors.Is(err, agentloop.ErrNotRun):
 			msg = err.Error()
 		}
-		s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE chat_messages SET error=? WHERE id=?`, msg, h.msgID)
-		emit("error", map[string]any{"message": msg})
+		id := s.fail(keep, t.conv, h.msgID, msg)
+		if msg != errStopped {
+			emit("error", map[string]any{"message": msg})
+		}
+		if m, err := s.message(keep, id); err == nil {
+			emit("message", map[string]any{"message": m})
+		}
 		act.Verdict, act.Error = "", msg
 	}
 	t.done(ctx, waits, emit)
@@ -629,6 +771,7 @@ type host struct {
 	streamed strings.Builder
 	empty    bool // the last answer said nothing, or is asked for again
 	acted    bool
+	card     bool // a change of the last answer waits for the person
 	turnSoFar
 }
 
@@ -677,8 +820,10 @@ func (h *host) End(ctx context.Context, m llm.Msg, err error) {
 
 func (h *host) Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg, wait bool) {
 	results, wait, acted := h.t.runCalls(ctx, h.msgID, calls, h.byName, h.sentBack, h.emit)
-	h.acted = h.acted || acted
-	return results, wait
+	h.acted, h.card = h.acted || acted, wait
+	// The loop also stops here when the person has written: their message goes
+	// after these results.
+	return results, wait || h.t.l.waiting()
 }
 
 // runCalls runs the calls that only read and the changes that don't need
@@ -687,7 +832,8 @@ func (h *host) Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg,
 // was done.
 func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, byName map[string]mcp.Def, sentBack bool, emit Emit) (results []llm.Msg, pending, acted bool) {
 	s := t.s
-	rs := s.rows(ctx, t.conv)
+	keep := context.WithoutCancel(ctx) // stopped or not, what was done is kept
+	rs := s.rows(keep, t.conv)
 	tainted, about := t.outside || readOutside(rs), theCase(rs, msgID)
 	changes, unasked := 0, unasked(rs)
 	list := make([]ToolCallView, len(calls))
@@ -703,7 +849,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		}
 		list[i] = ToolCallView{ID: c.ID, Name: c.Name, Title: title, Args: args, Effect: d.Effect, Destructive: d.Destructive, State: "running"}
 	}
-	s.saveCalls(ctx, msgID, list)
+	s.saveCalls(keep, msgID, list)
 	answer := func(c llm.ToolCall, v *ToolCallView, text string) {
 		results = append(results, llm.Msg{Role: "tool", CallID: c.ID, Name: c.Name, Text: text, Kept: v.Effect, Failed: v.State == "failed"})
 	}
@@ -714,7 +860,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		var args map[string]any
 		argsOK := len(c.Args) == 0 || json.Unmarshal(c.Args, &args) == nil
 		var judged mcp.Verdict
-		if d.Effect && argsOK {
+		if d.Effect && argsOK && ctx.Err() == nil {
 			delete(args, "idempotencyKey")
 			judged = s.Tools.Judge(ctx, t.c, c.Name, args, about)
 			// With these arguments it only looks.
@@ -725,6 +871,9 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		case !ok:
 			v.State, v.Summary = "failed", "Tool not available to your user"
 			text = "Error: that tool does not exist or this person has no permission to use it." + mcp.Closest(c.Name, slices.Sorted(maps.Keys(byName)))
+		case ctx.Err() != nil:
+			v.State, v.Summary = "failed", "Not done: the answer was cut"
+			text = "Error: the turn was cut before this began: it was not done."
 		case !argsOK:
 			v.State, v.Summary = "failed", "Invalid arguments"
 			text = "Error: the arguments are not valid JSON."
@@ -749,10 +898,12 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			if len(v.Targets) == 0 {
 				v.Targets = []string{"tool:" + c.Name}
 			}
+			unsure := s.unsure(keep, t.conv, v.Targets)
 			// One change per answer goes alone, and only so many per message; after
 			// reading outside text, only on what the case is about; never twice on the
-			// same thing in a turn; and never after it was told to make its calls.
-			if !sentBack && judged.Class == mcp.Reversible && changes == 1 && unasked < maxUnasked && (!tainted || judged.InCase) && !repeats(rs, v.Targets) &&
+			// same thing in a turn, nor where an earlier one may have been done; and
+			// never after it was told to make its calls.
+			if !sentBack && !unsure && judged.Class == mcp.Reversible && changes == 1 && unasked < maxUnasked && (!tainted && !t.house || judged.InCase) && !repeats(rs, v.Targets) &&
 				ctx.Err() == nil {
 				if did, ok := t.act(ctx, msgID, list, v, args, emit); ok {
 					acted = true
@@ -761,13 +912,19 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 					continue
 				}
 			}
+			if c.Name == "edit_app_config" && judged.Pins == nil {
+				// The person would say yes without seeing the change.
+				v.State, v.Summary, v.Action = "failed", "Not done: what it would change could not be seen", nil
+				text = "Error: this needs the person's confirmation, and what it would change could not be worked out to show it to them. It was not done. Read the file again: it may have changed, or already have this change."
+				break
+			}
 			v.State = "pending"
 			if len(judged.Pins) > 0 {
 				pinned := maps.Clone(args)
 				maps.Copy(pinned, judged.Pins)
 				b, _ = json.Marshal(pinned)
 			}
-			res, err := s.DB.ExecContext(ctx, `INSERT INTO chat_actions(conversation_id,message_id,call_id,tool,args,created_at) VALUES(?,?,?,?,?,?)`,
+			res, err := s.DB.ExecContext(keep, `INSERT INTO chat_actions(conversation_id,message_id,call_id,tool,args,created_at) VALUES(?,?,?,?,?,?)`,
 				t.conv, msgID, c.ID, c.Name, string(b), s.now().UnixMilli())
 			if err != nil {
 				v.State, v.Summary, v.Action = "failed", "Could not prepare the confirmation", nil
@@ -776,9 +933,9 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			}
 			id, _ := res.LastInsertId()
 			v.Summary = "Waiting for your confirmation"
-			v.Action.ID, v.Action.Tainted = id, tainted
+			v.Action.ID, v.Action.Tainted, v.Action.Unsure = id, tainted || t.house && len(judged.Targets) > 0 && !judged.Named, unsure
 			pending = true
-			s.saveCalls(ctx, msgID, list)
+			s.saveCalls(keep, msgID, list)
 			emit("confirm", map[string]any{"messageId": msgID, "call": *v})
 			continue
 		default:
@@ -800,7 +957,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 				text = res.ForModel(c.Name)
 			}
 		}
-		s.saveResult(ctx, t.conv, msgID, list, v, text)
+		s.saveResult(keep, t.conv, msgID, list, v, text)
 		emit("tool", map[string]any{"messageId": msgID, "call": *v})
 		answer(c, v, text)
 	}
@@ -812,19 +969,26 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 // it after all, and nothing was done.
 func (t *Turn) act(ctx context.Context, msgID int64, list []ToolCallView, v *ToolCallView, args map[string]any, emit Emit) (text string, done bool) {
 	s := t.s
-	s.saveCalls(context.WithoutCancel(ctx), msgID, list)
+	// Written down before it begins: a restart has to know that it may be done.
+	if s.saveCalls(context.WithoutCancel(ctx), msgID, list) != nil {
+		return "", false
+	}
 	emit("tool", map[string]any{"messageId": msgID, "call": *v})
 	who := t.c
 	who.Unasked = true
 	var undo []int64
-	// Begun, it finishes even if the page goes away, and what was done is kept.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
-	defer cancel()
-	res, err := s.Tools.Invoke(audit.Watch(ctx, func(id int64) { undo = append(undo, id) }), who, v.Name, args)
-	if code, _ := res.Structured["error"].(string); res.IsError && code == "approval_required" {
+	ctx = context.WithoutCancel(ctx) // what was done is kept
+	res, state, summary, text, done := t.change(audit.Watch(ctx, func(id int64) { undo = append(undo, id) }), who, v.Name, args)
+	if code, _ := res.Structured["error"].(string); !done || res.IsError && code == "approval_required" {
 		return "", false
 	}
-	v.State, v.Summary, text = outcome(v.Name, res, err)
+	v.State, v.Summary = state, summary
+	// A hub that started meanwhile has closed it as not known, and may have told so.
+	kept, _ := s.message(context.WithoutCancel(ctx), msgID)
+	closed := slices.ContainsFunc(kept.Tools, func(k ToolCallView) bool { return k.ID == v.ID && k.State == "interrupted" })
+	if closed {
+		v.State, v.Summary, text = "interrupted", cutSummary, cutText
+	}
 	v.Untrusted = len(res.Untrusted) > 0
 	now, result := s.now(), v.Summary
 	v.Action.DecidedAt, v.Action.Result = &now, &result
@@ -832,7 +996,9 @@ func (t *Turn) act(ctx context.Context, msgID int64, list []ToolCallView, v *Too
 	if v.State == "ran" && len(undo) == 1 && who.Has("admin") {
 		v.Action.Undo = &ActionUndo{AuditID: undo[0]}
 	}
-	s.saveResult(context.WithoutCancel(ctx), t.conv, msgID, list, v, text)
+	if !closed {
+		s.saveResult(context.WithoutCancel(ctx), t.conv, msgID, list, v, text)
+	}
 	emit("tool", map[string]any{"messageId": msgID, "call": *v})
 	return text, true
 }
@@ -844,7 +1010,7 @@ func theCase(rs []row, answer int64) mcp.Case {
 	if i := slices.IndexFunc(rs, func(r row) bool { return r.id == answer }); i >= 0 {
 		rs = rs[:i]
 	}
-	_, from := modelReads(rs)
+	_, _, from := modelReads(rs)
 	var cs mcp.Case
 	for _, r := range rs {
 		if r.role == "user" && r.id >= from {
@@ -863,6 +1029,27 @@ func repeats(rs []row, targets []string) bool {
 		}
 	}
 	return false
+}
+
+// unsure: a change on one of these was cut in this conversation, in this turn or in
+// any before, and may have been done.
+func (s *Service) unsure(ctx context.Context, conv int64, targets []string) bool {
+	rows, err := s.DB.QueryContext(ctx, `SELECT 'assistant',calls FROM chat_messages WHERE conversation_id=? AND role='assistant' AND calls LIKE '%"state":"interrupted"%'`, conv)
+	if err != nil {
+		return true
+	}
+	defer rows.Close()
+	var rs []row
+	for rows.Next() {
+		var r row
+		if rows.Scan(&r.role, &r.calls) != nil {
+			return true
+		}
+		rs = append(rs, r)
+	}
+	return rows.Err() != nil || slices.ContainsFunc(views(rs), func(v ToolCallView) bool {
+		return v.State == "interrupted" && slices.ContainsFunc(v.Targets, func(k string) bool { return slices.Contains(targets, k) })
+	})
 }
 
 // unasked is how many changes this turn has made without a card.
@@ -884,7 +1071,7 @@ func (s *Service) resolve(ctx context.Context, actionID int64, state, summary, t
 		return
 	}
 	now := s.now()
-	res, _ := s.DB.ExecContext(ctx, `UPDATE chat_actions SET state=?, decided_at=? WHERE id=? AND state='pending'`, state, now.UnixMilli(), actionID)
+	res, _ := s.DB.ExecContext(ctx, `UPDATE chat_actions SET state=?, decided_at=? WHERE id=? AND state IN ('pending','running')`, state, now.UnixMilli(), actionID)
 	if n, _ := res.RowsAffected(); n == 0 {
 		return
 	}
@@ -928,6 +1115,11 @@ func (s *Service) expire(ctx context.Context, conv int64) {
 	}
 }
 
+const (
+	notConfirmed     = "Not confirmed"
+	notConfirmedText = "The person did not confirm it (they kept writing): it was not done."
+)
+
 // rejectPending: writing something else means «no» to the open cards.
 func (s *Service) rejectPending(ctx context.Context, conv int64, emit Emit) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM chat_actions WHERE conversation_id=? AND state='pending'`, conv)
@@ -942,7 +1134,7 @@ func (s *Service) rejectPending(ctx context.Context, conv int64, emit Emit) {
 	}
 	rows.Close()
 	for _, id := range ids {
-		s.resolve(ctx, id, "rejected", "Not confirmed", "The person did not confirm it (they kept writing): it was not done.", false, emit)
+		s.resolve(ctx, id, "rejected", notConfirmed, notConfirmedText, false, emit)
 	}
 }
 
@@ -950,15 +1142,16 @@ type row struct {
 	id                        int64
 	role, text, calls, callID string
 	name, page, err           string
+	during                    bool // written while the turn ran: it does not start one
 }
 
 // rows are the turn under way, however long it is, and the last messages before
 // it: what it has read and done decides what may still go without asking.
 func (s *Service) rows(ctx context.Context, conv int64) []row {
-	rs, err := s.DB.QueryContext(ctx, `SELECT id,role,text,calls,call_id,tool_name,page,coalesce(error,'') FROM chat_messages
+	rs, err := s.DB.QueryContext(ctx, `SELECT id,role,text,calls,call_id,tool_name,page,coalesce(error,''),during FROM chat_messages
 		WHERE conversation_id=?1 AND id>=coalesce((
 			SELECT id FROM chat_messages WHERE conversation_id=?1
-				AND id<=(SELECT max(id) FROM chat_messages WHERE conversation_id=?1 AND role='user')
+				AND id<=(SELECT max(id) FROM chat_messages WHERE conversation_id=?1 AND role='user' AND during=0)
 			ORDER BY id DESC LIMIT 1 OFFSET 399),0) ORDER BY id`, conv)
 	if err != nil {
 		return nil
@@ -967,16 +1160,17 @@ func (s *Service) rows(ctx context.Context, conv int64) []row {
 	var out []row
 	for rs.Next() {
 		var r row
-		if rs.Scan(&r.id, &r.role, &r.text, &r.calls, &r.callID, &r.name, &r.page, &r.err) == nil {
+		if rs.Scan(&r.id, &r.role, &r.text, &r.calls, &r.callID, &r.name, &r.page, &r.err, &r.during) == nil {
 			out = append(out, r)
 		}
 	}
 	return out
 }
 
+// lastUser is the message the turn started with.
 func lastUser(rs []row) int {
 	for i := len(rs) - 1; i >= 0; i-- {
-		if rs[i].role == "user" {
+		if rs[i].role == "user" && !rs[i].during {
 			return i
 		}
 	}
@@ -1001,57 +1195,94 @@ func views(rs []row) []ToolCallView {
 	return out
 }
 
-func (s *Service) history(ctx context.Context, conv int64) []llm.Msg {
-	msgs, _ := modelReads(s.rows(ctx, conv))
-	return msgs
+// history is what the model reads and where in it the turn starts.
+func (s *Service) history(ctx context.Context, conv int64) (msgs []llm.Msg, start int) {
+	msgs, start, _ = modelReads(s.rows(ctx, conv))
+	return msgs, start
 }
+
+// page is the one the person had open when they last wrote.
+func (s *Service) page(ctx context.Context, conv int64) (p string) {
+	s.DB.QueryRowContext(ctx, `SELECT page FROM chat_messages WHERE conversation_id=? AND role='user' ORDER BY id DESC LIMIT 1`, conv).Scan(&p)
+	return p
+}
+
+// GoOn stands for the person after a turn that was cut: they pressed Continue.
+const GoOn = "[Farranest] The person asks you to continue from where you were. What is done is done: do not repeat it."
 
 // modelReads is what the model reads: the last question and all that came after
 // it, and before it the last messages, starting at a question too, with every
-// tool call paired with its result. from is the id of the first.
-func modelReads(rs []row) (msgs []llm.Msg, from int64) {
-	answered, done := map[string]bool{}, map[string]bool{}
+// tool call followed by its result and what the person wrote in between after them,
+// whatever the order they were kept in. turn is where the last question is in msgs and
+// from the id of the first.
+func modelReads(rs []row) (msgs []llm.Msg, turn int, from int64) {
+	// The results of each answer: some servers use the same call ids again.
+	results, waits := map[int64]map[string]row{}, map[string]int64{}
 	for _, r := range rs {
-		if r.role == "tool" {
-			answered[r.callID] = true
+		switch r.role {
+		case "assistant":
+			for _, c := range views([]row{r}) {
+				waits[c.ID] = r.id
+			}
+		case "tool":
+			if id, ok := waits[r.callID]; ok {
+				if results[id] == nil {
+					results[id] = map[string]row{}
+				}
+				results[id][r.callID] = r
+				delete(waits, r.callID)
+			}
 		}
 	}
 	var ids []int64
+	last := 0
+	cut := false // the last answer failed and nobody has written since
 	for _, r := range rs {
+		if cut && r.role == "assistant" {
+			msgs, ids = append(msgs, llm.Msg{Role: "user", Text: GoOn}), append(ids, r.id)
+			cut = false
+		}
 		switch r.role {
 		case "user":
+			cut = false
+			if n := len(msgs) - 1; n >= 0 && msgs[n].Role == "user" {
+				// Two messages of a person in a row: many templates refuse them.
+				msgs[n].Text += "\n\n" + r.text
+				if !r.during {
+					last = n
+				}
+				continue
+			}
+			if !r.during {
+				last = len(msgs)
+			}
 			msgs = append(msgs, llm.Msg{Role: "user", Text: r.text})
 		case "assistant":
-			var calls []ToolCallView
-			json.Unmarshal([]byte(r.calls), &calls)
 			m := llm.Msg{Role: "assistant", Text: r.text}
-			for _, c := range calls {
-				done[c.ID] = c.Effect
-				if answered[c.ID] {
+			var answers []llm.Msg
+			for _, c := range views([]row{r}) {
+				if a, ok := results[r.id][c.ID]; ok {
 					m.Calls = append(m.Calls, llm.ToolCall{ID: c.ID, Name: c.Name, Args: c.Args})
+					answers = append(answers, llm.Msg{Role: "tool", CallID: c.ID, Name: a.name, Text: a.text, Kept: c.Effect})
 				}
 			}
 			if r.err != "" {
 				// It would read a claim of its own as true, or two messages of the
 				// person in a row.
 				m.Text = strings.TrimSpace(m.Text + "\n\n[Farranest] This turn failed: " + r.err)
+				cut = true
 			}
 			if m.Text == "" && len(m.Calls) == 0 {
 				continue
 			}
-			msgs = append(msgs, m)
-		case "tool":
-			msgs = append(msgs, llm.Msg{Role: "tool", CallID: r.callID, Name: r.name, Text: r.text, Kept: done[r.callID]})
+			msgs = append(append(msgs, m), answers...)
 		}
-		if len(msgs) > len(ids) {
+		for len(msgs) > len(ids) {
 			ids = append(ids, r.id)
 		}
 	}
-	last := 0
-	for i, m := range msgs {
-		if m.Role == "user" {
-			last = i
-		}
+	if cut {
+		msgs, ids = append(msgs, llm.Msg{Role: "user", Text: GoOn}), append(ids, rs[len(rs)-1].id)
 	}
 	// From a question on: a tool result cannot come without its call.
 	start := max(last-historySize, 0)
@@ -1069,7 +1300,7 @@ func modelReads(rs []row) (msgs []llm.Msg, from int64) {
 			msgs[i].Text = agentloop.Shorten(msgs[i].Text)
 		}
 	}
-	return msgs[start:], from
+	return msgs[start:], last - start, from
 }
 
 // --- texts Farranest writes (never the model) ---

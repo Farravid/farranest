@@ -22,6 +22,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/review"
 )
 
@@ -52,6 +53,25 @@ type RemoteError struct{ Msg string }
 
 func (e *RemoteError) Error() string { return e.Msg }
 
+// noAnswer is why the answer to a command already sent will not come.
+type noAnswer struct{ error }
+
+func (e noAnswer) Unwrap() error { return e.error }
+
+// Unanswered says of err that it came after the command was sent.
+func Unanswered(err error) error { return noAnswer{err} }
+
+// NoAnswer: the order went out and nobody knows how it ended, because some time
+// ran out or the connection was lost. The time may be the agent's own, which is
+// told in the text of its answer. A refusal, or a machine that was not connected,
+// is not this.
+func NoAnswer(err error) bool {
+	var sent noAnswer
+	return errors.As(err, &sent) || err != nil && slices.ContainsFunc(
+		[]string{context.DeadlineExceeded.Error(), "Client.Timeout exceeded", dockerapi.ErrNoAnswer.Error()},
+		func(s string) bool { return strings.Contains(err.Error(), s) })
+}
+
 // Call sends one command from the closed set and waits for its result.
 func (c *conn) Call(ctx context.Context, name string, args any) (json.RawMessage, error) {
 	if !agentproto.Commands[name] {
@@ -74,9 +94,9 @@ func (c *conn) Call(ctx context.Context, name string, args any) (json.RawMessage
 	}
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, Unanswered(ctx.Err())
 	case <-c.gone:
-		return nil, ErrNotConnected
+		return nil, Unanswered(ErrNotConnected)
 	case r := <-ch:
 		if r.Error != "" {
 			return nil, &RemoteError{Msg: r.Error}

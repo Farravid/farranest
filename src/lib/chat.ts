@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { api, ApiError, chatStream } from '../api/client'
-import { invalidate } from '../api/store'
+import { api, ApiError } from '../api/client'
+import { invalidate, onLiveEvent } from '../api/store'
+import type { ChatConversation, ChatConversationDetail, ChatMessage, ChatTurnEvent } from '../api/types'
 import { current } from './router'
-import type { ChatConversation, ChatConversationDetail, ChatEvent, ChatMessage, ChatToolCall } from '../api/types'
+import { applyEvent, missed, step, type Place } from './chatTurn'
 
 // ---------- the drawer: one per app, opened from Home, Updates or the palette ----------
 
@@ -57,159 +58,238 @@ export function useChatDrawer() {
 
 // ---------- one conversation ----------
 
-function upsertCall(tools: ChatToolCall[], call: ChatToolCall) {
-  const i = tools.findIndex((c) => c.id === call.id)
-  if (i < 0) return [...tools, call]
-  const next = tools.slice()
-  next[i] = call
-  return next
-}
-
-function applyEvent(list: ChatMessage[], e: ChatEvent): ChatMessage[] {
-  switch (e.event) {
-    case 'message': {
-      const m = e.data.message
-      if (list.some((x) => x.id === m.id)) return list.map((x) => (x.id === m.id ? m : x))
-      // The server's copy of what the person typed replaces the optimistic one.
-      if (m.role === 'user') {
-        const tmp = list.findIndex((x) => x.id < 0 && x.role === 'user')
-        if (tmp >= 0) return list.map((x, i) => (i === tmp ? m : x))
-      }
-      return [...list, m]
-    }
-    case 'delta':
-      return list.map((x) => (x.id === e.data.messageId ? { ...x, text: x.text + e.data.text } : x))
-    case 'tool':
-    case 'confirm':
-      return list.map((x) => (x.id === e.data.messageId ? { ...x, tools: upsertCall(x.tools, e.data.call) } : x))
-    default:
-      return list
-  }
-}
-
 export interface ChatErr {
   message: string
   network: boolean
 }
 
-export function useChat(initialId: number | null, onCreated?: (id: number) => void) {
+const toErr = (err: unknown): ChatErr => {
+  const e = err instanceof ApiError ? err : new ApiError(0, { error: 'network' })
+  return { message: e.message && e.message !== e.code ? e.message : '', network: e.status === 0 }
+}
+
+/** The turn under way; since is on this browser's clock. */
+interface Turn extends Place {
+  since: number
+  stopping: boolean
+}
+
+/**
+ * One conversation. The answer goes on in the hub whether or not anybody looks:
+ * this reads how it stands and follows its events. open: the person has it in view.
+ */
+export function useChat(initialId: number | null, open: boolean, onCreated?: (id: number) => void) {
   const [convId, setConvId] = useState<number | null>(initialId)
   const idRef = useRef<number | null>(initialId)
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const shown = useRef(messages)
+  shown.current = messages
   const [loading, setLoading] = useState(initialId != null)
   const [loadError, setLoadError] = useState<ApiError | null>(null)
-  const [streaming, setStreaming] = useState(false)
+  const [turn, setTurnState] = useState<Turn | null>(null)
+  const turnRef = useRef<Turn | null>(null)
+  const ended = useRef(0)
+  /** Events that arrive while the conversation is being read; null when it isn't. */
+  const buffer = useRef<ChatTurnEvent[] | null>(null)
+  /** The conversation being created: a second message sent meanwhile goes to it too. */
+  const creating = useRef<Promise<number> | null>(null)
+  const mounted = useRef(false)
+  const [posting, setPosting] = useState(false)
   const [error, setError] = useState<ChatErr | null>(null)
   const [deciding, setDeciding] = useState<number | null>(null)
   /** Text of the last finished assistant turn, for the screen-reader announcement. */
   const [finished, setFinished] = useState<{ text: string; n: number }>({ text: '', n: 0 })
-  const ctrl = useRef<AbortController | null>(null)
   const created = useRef(onCreated)
   created.current = onCreated
+  const openRef = useRef(open)
+  openRef.current = open
+  const streaming = turn != null || posting
 
-  const load = useCallback(async (id: number) => {
-    setLoading(true)
-    setLoadError(null)
-    try {
-      const d = await api.get<ChatConversationDetail>(`/chat/conversations/${id}`)
-      if (idRef.current === id) setMessages(d.messages)
-    } catch (err) {
-      if (idRef.current === id) setLoadError(err instanceof ApiError ? err : new ApiError(0, { error: 'unknown' }))
-    } finally {
-      if (idRef.current === id) setLoading(false)
-    }
+  const setTurn = useCallback((next: Turn | null) => {
+    turnRef.current = next
+    setTurnState(next)
   }, [])
+
+  /** The answer ended, whether its last event arrived or the hub says so when asked. */
+  const finish = useCallback(
+    (id: number, turn: number) => {
+      ended.current = Math.max(ended.current, turn)
+      setTurn(null)
+      invalidate('/chat/conversations')
+      setFinished((f) => ({ ...f, n: f.n + 1 }))
+      if (openRef.current && document.visibilityState === 'visible') void api.post(`/chat/conversations/${id}/seen`).catch(() => {})
+    },
+    [setTurn],
+  )
+
+  const load = useCallback(
+    async (id: number, quiet = false) => {
+      if (!quiet) setLoading(true)
+      setLoadError(null)
+      const mine: ChatTurnEvent[] = (buffer.current = [])
+      const current = () => idRef.current === id && buffer.current === mine
+      try {
+        const d = await api.get<ChatConversationDetail>(`/chat/conversations/${id}`)
+        if (!current()) return
+        buffer.current = null
+        setMessages((old) => [...d.messages, ...old.filter((m) => m.id < 0 && !d.messages.some((x) => x.text === m.text))])
+        setLoading(false)
+        const had = turnRef.current
+        setTurn(d.turn && { id: d.turn.id, seq: d.turn.seq, since: Date.now() - d.turn.elapsedMs, stopping: d.turn.stopping })
+        const last = mine[mine.length - 1]
+        if (d.turn) mine.forEach((e) => follow.current(e))
+        else {
+          // What was read has no turn: those events are in it, unless a new one has begun since.
+          const over = last?.event === 'done' ? last.turn : had?.id
+          if (over || (quiet && missed(shown.current, d.messages))) finish(id, over ?? 0)
+          if (last && last.event !== 'done') void load(id, true)
+        }
+      } catch (err) {
+        if (!current()) return
+        buffer.current = null
+        const e = err instanceof ApiError ? err : new ApiError(0, { error: 'unknown' })
+        if (quiet && e.status !== 401 && e.status !== 404) {
+          // What is on screen may be old: ask until the hub answers.
+          window.setTimeout(() => {
+            if (mounted.current && idRef.current === id && !buffer.current) void load(id, true)
+          }, 3000)
+          return
+        }
+        setLoadError(e)
+        setLoading(false)
+      }
+    },
+    [setTurn, finish],
+  )
+
+  const follow = useRef((_: ChatTurnEvent) => {})
+  follow.current = (e) => {
+    if (e.conversationId !== idRef.current) return
+    if (buffer.current) {
+      buffer.current.push(e)
+      return
+    }
+    const todo = step(turnRef.current, ended.current, e)
+    if (todo === 'reload') void load(e.conversationId, true)
+    if (todo !== 'apply') return
+    setMessages((list) => applyEvent(list, e))
+    const at = turnRef.current?.id === e.turn ? turnRef.current : { id: e.turn, since: Date.now(), stopping: false }
+    if (e.event === 'error') setError({ message: e.data.message, network: false })
+    if (e.event !== 'done') {
+      setTurn({ ...at, seq: e.seq, stopping: at.stopping || e.event === 'stopping' })
+      return
+    }
+    finish(e.conversationId, e.turn)
+  }
+
+  useEffect(() => {
+    mounted.current = true
+    const off = onLiveEvent((type, data) => {
+      if (type === 'chat-turn' && data) follow.current(data as ChatTurnEvent)
+      if (type === 'open' && idRef.current != null) void load(idRef.current, true)
+    })
+    return () => {
+      mounted.current = false
+      off()
+    }
+  }, [load])
+
+  useEffect(() => {
+    if (!finished.n) return
+    const last = [...messages].reverse().find((m) => m.role === 'assistant')
+    if (last) setFinished((f) => ({ ...f, text: last.text }))
+  }, [finished.n]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const show = useCallback(
+    (id: number | null) => {
+      idRef.current = id
+      ended.current = 0
+      creating.current = null
+      buffer.current = null
+      setConvId(id)
+      setMessages([])
+      setTurn(null)
+      setError(null)
+      setLoadError(null)
+      setLoading(false)
+      if (id != null) void load(id)
+    },
+    [load, setTurn],
+  )
 
   useEffect(() => {
     // Our own conversation, just created and given its address: keep the live state.
     if (initialId === idRef.current && (initialId == null || messages.length || streaming)) return
-    ctrl.current?.abort()
-    idRef.current = initialId
-    setConvId(initialId)
-    setMessages([])
-    setError(null)
-    if (initialId != null) void load(initialId)
-    else setLoading(false)
+    show(initialId)
   }, [initialId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => () => ctrl.current?.abort(), [])
-
-  const wasStreaming = useRef(false)
-  useEffect(() => {
-    if (wasStreaming.current && !streaming) {
-      const last = [...messages].reverse().find((m) => m.role === 'assistant')
-      if (last) setFinished((f) => ({ text: last.text, n: f.n + 1 }))
-    }
-    wasStreaming.current = streaming
-  }, [streaming]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const run = useCallback(async (path: string, body: unknown) => {
-    ctrl.current?.abort()
-    const c = new AbortController()
-    ctrl.current = c
-    setStreaming(true)
-    setError(null)
-    try {
-      await chatStream(
-        path,
-        body,
-        (e) => {
-          if (e.event === 'error') setError({ message: e.data.message, network: false })
-          if (e.event === 'done') invalidate('/chat/conversations')
-          setMessages((list) => applyEvent(list, e))
-        },
-        c.signal,
-      )
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return
-      const e = err instanceof ApiError ? err : new ApiError(0, { error: 'network' })
-      setError({ message: e.message && e.message !== e.code ? e.message : '', network: e.status === 0 })
-    } finally {
-      if (ctrl.current === c) {
-        ctrl.current = null
-        setStreaming(false)
+  /** Asks the hub for something and lets the events tell the rest; false when it refused. */
+  const ask = useCallback(
+    async (path: string, body: unknown = {}) => {
+      const id = idRef.current
+      const before = turnRef.current
+      setPosting(true)
+      setError(null)
+      try {
+        await api.post(path, body)
+        // Without events (the connection is down) what happened is read.
+        window.setTimeout(() => {
+          if (id != null && idRef.current === id && turnRef.current === before) void load(id, true)
+        }, 1500)
+        return true
+      } catch (err) {
+        setError(toErr(err))
+        return false
+      } finally {
+        setPosting(false)
       }
-    }
-  }, [])
+    },
+    [load],
+  )
 
+  /** With an answer under way the message joins it: the AI reads it before its next step. */
   const send = useCallback(
     async (raw: string) => {
       const text = raw.trim()
-      if (!text || ctrl.current) return false
-      const tmp: ChatMessage = { id: -Date.now(), role: 'user', text, createdAt: new Date().toISOString(), tools: [], error: null }
+      if (!text) return false
+      const tmp: ChatMessage = { id: -Date.now(), role: turnRef.current ? 'queued' : 'user', text, createdAt: new Date().toISOString(), tools: [], error: null, stopped: false }
       setMessages((l) => [...l, tmp])
       let id = idRef.current
-      if (id == null) {
-        try {
-          const conv = await api.post<ChatConversation>('/chat/conversations', {})
-          id = conv.id
-          idRef.current = id
-          setConvId(id)
-          created.current?.(id)
-        } catch (err) {
-          setMessages((l) => l.filter((m) => m.id !== tmp.id))
-          const e = err instanceof ApiError ? err : new ApiError(0, { error: 'network' })
-          setError({ message: e.message && e.message !== e.code ? e.message : '', network: e.status === 0 })
-          return false
+      try {
+        if (id == null) {
+          setPosting(true)
+          const mine = (creating.current ??= api.post<ChatConversation>('/chat/conversations', {}).then((c) => c.id))
+          id = await mine
+          if (creating.current === mine) {
+            creating.current = null
+            idRef.current = id
+            setConvId(id)
+            created.current?.(id)
+          }
         }
+      } catch (err) {
+        creating.current = null
+        setMessages((l) => l.filter((m) => m.id !== tmp.id))
+        setError(toErr(err))
+        setPosting(false)
+        return false
       }
-      await run(`/chat/conversations/${id}/messages`, { text, page: current() })
-      return true
+      const ok = await ask(`/chat/conversations/${id}/messages`, { text, page: current() })
+      if (!ok) setMessages((l) => l.filter((m) => m.id !== tmp.id))
+      return ok
     },
-    [run],
+    [ask],
   )
 
   const decide = useCallback(
     async (actionId: number, confirm: boolean) => {
-      if (ctrl.current) return
+      if (turnRef.current) return
       setDeciding(actionId)
-      try {
-        await run(`/chat/actions/${actionId}`, { confirm })
-      } finally {
-        setDeciding(null)
-      }
+      // Refused: another page decided it before this one heard of it.
+      if (!(await ask(`/chat/actions/${actionId}`, { confirm })) && idRef.current != null) void load(idRef.current, true)
+      setDeciding(null)
     },
-    [run],
+    [ask, load],
   )
 
   /** Undoes something the assistant did; throws when Farranest can't. */
@@ -222,27 +302,19 @@ export function useChat(initialId: number | null, onCreated?: (id: number) => vo
     )
   }, [])
 
-  /** Stops reading the answer; the saved state is reloaded from the server. */
-  const stop = useCallback(() => {
-    ctrl.current?.abort()
-    ctrl.current = null
-    setStreaming(false)
-    const id = idRef.current
-    if (id != null) window.setTimeout(() => void load(id), 400)
-  }, [load])
-
-  const reset = useCallback(() => {
-    ctrl.current?.abort()
-    ctrl.current = null
-    idRef.current = null
-    setConvId(null)
-    setMessages([])
-    setError(null)
-    setStreaming(false)
-    setLoading(false)
+  /** Stops the answer, not only reading it; a change already begun finishes. */
+  const stop = useCallback(async () => {
+    try {
+      await api.post(`/chat/conversations/${idRef.current}/stop`)
+    } catch (err) {
+      setError(toErr(err))
+    }
   }, [])
 
-  return { convId, messages, loading, loadError, streaming, error, deciding, finished, send, decide, undo, stop, reset, reload: () => convId != null && load(convId) }
+  const resume = useCallback(() => ask(`/chat/conversations/${idRef.current}/continue`), [ask])
+  const reset = useCallback(() => show(null), [show])
+
+  return { convId, messages, loading, loadError, turn, streaming, error, deciding, finished, send, decide, undo, stop, resume, reset, reload: () => convId != null && load(convId) }
 }
 
 export type Chat = ReturnType<typeof useChat>

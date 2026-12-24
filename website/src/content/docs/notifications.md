@@ -37,7 +37,7 @@ The title and body of ntfy and shoutrrr messages can be rewritten per channel, u
 | `{{.Message}}` | The default body |
 | `{{.Title}}` | The default title |
 | `{{.URL}}` | The link to the monitor or approval in Farranest |
-| `{{.Kind}}` | What happened: `down`, `degraded`, `recovered`, `flapping`, `approval`, `update.failed`... |
+| `{{.Kind}}` | What happened: `down`, `degraded`, `recovered`, `flapping`, `approval`, `update.failed`, `chat.confirm`, `chat.done`... |
 
 A template can use `if`, `else`, `with`, comparisons (`eq`, `ne`, `lt`...), `and`, `or`, `not`, `len` and these functions: `upper`, `lower`, `trunc 40 .Message`, `default "none" .URL`, `md` (escapes Markdown and breaks `@` mentions, for Telegram, Discord, Slack or Matrix) and `html` (escapes HTML). Loops, variables, `printf`, `call` and nested templates are refused, so a template cannot run for long or produce huge text. Titles are cut at 250 characters and bodies at 4000.
 

@@ -66,6 +66,8 @@ type Verdict struct {
 	// InCase: every target was named by the person, is the page they have open,
 	// or depends directly on one of those.
 	InCase bool
+	// Named is the same for a change that asks anyway: its card warns when it is false.
+	Named bool
 	// Refused is why Farranest won't do it, with no card either.
 	Refused string
 	// Says is what the arguments do not tell a person about it.
@@ -106,8 +108,9 @@ func (s *Server) Judge(ctx context.Context, c caller.Caller, name string, raw ma
 	if v.Class == Reversible && (t.Asks != nil && t.Asks(w, a) || slices.ContainsFunc(v.Targets, w.mayStopFarranest)) {
 		v.Class = Ask
 	}
-	if v.Class == Reversible && len(v.Targets) > 0 {
-		v.InCase = !slices.ContainsFunc(v.Targets, func(k string) bool { return !w.inCase(k) })
+	if len(v.Targets) > 0 {
+		v.Named = !slices.ContainsFunc(v.Targets, func(k string) bool { return !w.inCase(k) })
+		v.InCase = v.Named && v.Class == Reversible
 	}
 	return v
 }

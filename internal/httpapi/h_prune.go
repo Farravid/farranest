@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/farravid/farranest/internal/dockerapi"
+	"github.com/farravid/farranest/internal/fleet"
 )
 
 // dockerPrune frees space on the hub's own host: dangling images or the build
@@ -40,6 +41,10 @@ func (s *Server) dockerPrune(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	default:
 		res, err = s.Prune.Prune(r.Context(), in.What)
+		if fleet.NoAnswer(err) {
+			s.fleetErr(w, err)
+			return
+		}
 		if err != nil {
 			writeErr(w, 502, "docker", err.Error())
 			return

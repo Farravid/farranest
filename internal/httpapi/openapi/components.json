@@ -4780,6 +4780,10 @@
       "pending": {
         "type": "integer",
         "description": "Confirmation cards not yet decided"
+      },
+      "running": {
+        "type": "boolean",
+        "description": "An answer is under way"
       }
     },
     "required": [
@@ -4787,7 +4791,8 @@
       "title",
       "createdAt",
       "updatedAt",
-      "pending"
+      "pending",
+      "running"
     ]
   },
   "ChatAction": {
@@ -4803,6 +4808,10 @@
       "tainted": {
         "type": "boolean",
         "description": "The turn had already read untrusted data"
+      },
+      "unsure": {
+        "type": "boolean",
+        "description": "An earlier change on the same thing was cut and may have been done"
       },
       "decidedAt": {
         "anyOf": [
@@ -4865,7 +4874,8 @@
           "confirmed",
           "rejected",
           "expired",
-          "approval"
+          "approval",
+          "interrupted"
         ]
       },
       "summary": {
@@ -4908,8 +4918,10 @@
         "type": "string",
         "enum": [
           "user",
-          "assistant"
-        ]
+          "assistant",
+          "queued"
+        ],
+        "description": "queued: written with an answer under way, which has not read it yet"
       },
       "text": {
         "type": "string"
@@ -4933,6 +4945,10 @@
             "type": "null"
           }
         ]
+      },
+      "stopped": {
+        "type": "boolean",
+        "description": "error says that the person stopped it: nothing failed"
       }
     },
     "required": [
@@ -4941,7 +4957,8 @@
       "text",
       "createdAt",
       "tools",
-      "error"
+      "error",
+      "stopped"
     ]
   },
   "ChatConversationDetail": {
@@ -4965,11 +4982,46 @@
         "type": "integer",
         "description": "Confirmation cards not yet decided"
       },
+      "running": {
+        "type": "boolean",
+        "description": "An answer is under way"
+      },
       "messages": {
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/ChatMessage"
         }
+      },
+      "turn": {
+        "description": "The answer under way, null when there is none. Its later chat-turn events in /events have a higher seq",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "seq": {
+                "type": "integer"
+              },
+              "elapsedMs": {
+                "type": "integer"
+              },
+              "stopping": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "seq",
+              "elapsedMs",
+              "stopping"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -4978,7 +5030,9 @@
       "createdAt",
       "updatedAt",
       "pending",
-      "messages"
+      "running",
+      "messages",
+      "turn"
     ]
   },
   "ChatConversationInput": {

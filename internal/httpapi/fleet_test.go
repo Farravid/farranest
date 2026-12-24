@@ -2,7 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"sync"
 	"testing"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/secrets"
@@ -21,6 +25,7 @@ type fakeHost struct {
 	actions []string
 	state   string
 	looked  agentproto.LookLogsArgs
+	fail    error
 }
 
 func (h *fakeHost) Snapshot(context.Context) ([]agentproto.Container, error) {
@@ -32,6 +37,9 @@ func (h *fakeHost) Action(_ context.Context, id, action string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.actions = append(h.actions, action+":"+id)
+	if h.fail != nil {
+		return h.fail
+	}
 	h.state = map[string]string{"stop": "exited", "start": "running", "restart": "running"}[action]
 	return nil
 }
@@ -299,5 +307,64 @@ func TestMachineDecisionNeedsTheFingerprint(t *testing.T) {
 	c.srv.Store.DB.Exec(`UPDATE review_items SET undo=replace(undo,'nas-fp','gone-fp') WHERE id=?`, rid)
 	if r, out := c.do("POST", "/api/v1/review/"+strconv.FormatInt(rid, 10)+"/approve", nil, true); r.StatusCode != 409 || out["error"] != "machine_changed" {
 		t.Fatalf("review approval of a machine that changed: %d %v", r.StatusCode, out)
+	}
+}
+
+// stubPeer is an agent that answers every order the same.
+type stubPeer struct{ err error }
+
+func (p stubPeer) Call(context.Context, string, any) (json.RawMessage, error) { return nil, p.err }
+func (p stubPeer) Stream(context.Context, string, any, func(agentproto.LogLine)) error {
+	return p.err
+}
+
+// An order that was sent and got no answer is told apart from one that was refused
+// or never sent, whoever's time ran out.
+func TestNoAnswerIsNotAFailure(t *testing.T) {
+	c, host, local := newFleetServer(t)
+	c.setup()
+	ctx := context.Background()
+	broken := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	defer broken.Close()
+	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no such container", 404) }))
+	defer refuses.Close()
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "", 504) }))
+	defer slow.Close()
+	docker := func(url string) error { return dockerapi.New(url).Action(ctx, "web", "restart") }
+	off := httptest.NewServer(nil)
+	off.Close()
+	for name, x := range map[string]struct {
+		err  error
+		want string
+	}{
+		"hub's time":            {context.DeadlineExceeded, "no_answer"},
+		"Docker's lost":         {docker(broken.URL), "no_answer"},
+		"Docker's proxy":        {docker(slow.URL), "no_answer"},
+		"Docker refuses":        {docker(refuses.URL), "agent"},
+		"Docker is not running": {docker(off.URL), "agent"},
+	} {
+		host.mu.Lock()
+		host.fail = x.err
+		host.mu.Unlock()
+		if _, out := c.do("POST", fmt.Sprintf("/api/v1/containers/%d%%3Aweb/restart", local), nil, true); out["error"] != x.want {
+			t.Errorf("container, %s (%v): %v", name, x.err, out)
+		}
+	}
+	f := c.srv.Fleet
+	f.SetUnits(ctx, local, []agentproto.Unit{{Name: "copy.service", ActiveState: "active", Restartable: true}})
+	for name, x := range map[string]struct {
+		err  error
+		want string
+	}{
+		"hub's time":   {fleet.Unanswered(context.DeadlineExceeded), "no_answer"},
+		"agent's time": {&fleet.RemoteError{Msg: "context deadline exceeded"}, "no_answer"},
+		"agent lost":   {fleet.Unanswered(fleet.ErrNotConnected), "no_answer"},
+		"not there":    {fleet.ErrNotConnected, "not_connected"},
+		"refused":      {&fleet.RemoteError{Msg: "Unit copy.service is masked"}, "agent"},
+	} {
+		f.AttachPeer(ctx, local, stubPeer{x.err})
+		if _, out := c.do("POST", fmt.Sprintf("/api/v1/machines/%d/units/copy.service/restart", local), nil, true); out["error"] != x.want {
+			t.Errorf("unit, %s: %v", name, out)
+		}
 	}
 }

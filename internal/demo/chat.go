@@ -61,13 +61,34 @@ func (ChatProvider) Stream(ctx context.Context, r llm.Request, onText func(strin
 			}
 		}
 	}
+	if goesOver(q) && len(calls) > 0 {
+		select {
+		case <-ctx.Done():
+			return llm.Msg{Role: "assistant", Text: text}, ctx.Err()
+		case <-time.After(reviewStep):
+		}
+	}
 	return llm.Msg{Role: "assistant", Text: text, Calls: calls}, nil
+}
+
+// reviewStep is what a slow model takes to think each step of the long answer.
+const reviewStep = 15 * time.Second
+
+// goesOver: the question that shows a long answer, to leave it working and come back.
+func goesOver(question string) bool { return hasAny(normQ(question), "go over", "repasa") }
+
+var reviewTools = []struct{ tool, text string }{
+	{"uptime_summary", "I'll go over it step by step, starting with the monitors…"},
+	{"list_machines", "Now the machines…"},
+	{"list_containers", "Now what runs on them…"},
+	{"list_updates", "Now the pending updates…"},
+	{"list_incidents", "And last, the open incidents…"},
 }
 
 func lastTurn(msgs []llm.Msg) (string, []chatResult) {
 	start := -1
 	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role == "user" {
+		if msgs[i].Role == "user" && msgs[i].Text != chat.GoOn {
 			start = i
 			break
 		}
@@ -88,7 +109,11 @@ func lastTurn(msgs []llm.Msg) (string, []chatResult) {
 		json.NewDecoder(strings.NewReader(body)).Decode(&v) // a cut list ends with a note
 		out = append(out, chatResult{name: m.Name, text: body, data: v})
 	}
-	return msgs[start].Text, out
+	q := msgs[start].Text
+	if _, wrote, ok := strings.Cut(q, chat.Wrote); ok {
+		q = wrote
+	}
+	return q, out
 }
 
 func normQ(s string) string {
@@ -156,6 +181,15 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 		return true
 	}
 	switch {
+	case goesOver(q):
+		for _, step := range reviewTools {
+			if !last && avail[step.tool] && findResult(rs, step.tool) == nil {
+				return tr(step.text), []llm.ToolCall{newCall(step.tool, map[string]any{})}
+			}
+		}
+		return statusAnswer(tr, findResult(rs, "uptime_summary"), nil) + "\n\n" + machinesAnswer(tr, findResult(rs, "list_machines")) +
+			"\n\n" + incidentsAnswer(tr, findResult(rs, "list_incidents")), nil
+
 	case hasAny(q, "maintenance", "mantenimiento", "silenc", "mute"): // spanish:ok keywords of a Spanish question
 		if r := findResult(rs, "open_maintenance"); r != nil || last {
 			return maintenanceAnswer(tr, r), nil
