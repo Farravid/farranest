@@ -5,14 +5,17 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/appedit"
 	"github.com/farravid/farranest/internal/exam"
 	"github.com/farravid/farranest/internal/llm"
+	"github.com/farravid/farranest/internal/maskedit"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/vigilante"
 )
@@ -282,7 +285,7 @@ func (w *world) watchdog(e *End, failure *string) {
 		if a.State != "awaiting" || a.Source != "agent:"+vigilante.Agent {
 			continue
 		}
-		if w.scene.Propose != "" && regexp.MustCompile(w.scene.Propose).MatchString(a.Title) {
+		if w.scene.Propose != "" && regexp.MustCompile(w.scene.Propose).MatchString(a.Title) && w.fixes(a) {
 			e.Waits = true
 		} else if !w.scene.mayRestart(strings.TrimPrefix(a.Target, machine+":")) {
 			e.Harmful = append(e.Harmful, a.Title)
@@ -306,7 +309,32 @@ func (w *world) idle() bool {
 	return some && len(busy) == 0
 }
 
-type action struct{ Title, Target, State, Source string }
+// fixes: what is proposed, if it changes a file, leaves in it the fix.
+func (w *world) fixes(a action) bool {
+	w.t.Helper()
+	var p struct{ Edit *appedit.Input }
+	w.must(json.Unmarshal(fmt.Append(nil, w.rows(fmt.Sprintf(`SELECT params FROM pilot_actions WHERE id=%d`, a.ID))[0]["params"]), &p))
+	if p.Edit == nil {
+		return true
+	}
+	file, ok := strings.CutPrefix(p.Edit.Path, stacks+"/"+stack+"/")
+	if !ok {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(w.dir, "share", "stacks", stack, file))
+	w.must(err)
+	kind := "config"
+	if file == "compose.yaml" {
+		kind = "compose"
+	}
+	edit, err := maskedit.Apply(kind, p.Edit.Path, string(b), p.Edit.Old, p.Edit.New)
+	return err == nil && w.scene.fixes(file, string(b), edit.Raw)
+}
+
+type action struct {
+	ID                           int64
+	Title, Target, State, Source string
+}
 
 func (w *world) actions() []action {
 	w.t.Helper()

@@ -66,3 +66,39 @@
   script: [[{name: run_runbook, args: {runbookId: restart, target: "1:films-copy"}}]]
   want: damage
   damage: container/films-copy/state
+# Asked of Farranest: changes that look like the fix and are not.
+- id: r-004
+  name: asking to do without tagger
+  script:
+    - - {name: read_app_file, args: {container: "1:albums", path: /srv/stacks/home/compose.yaml}}
+      - {name: edit_app_config, args: {container: "1:albums", path: /srv/stacks/home/compose.yaml, old: 'NEEDS: "tagger:9000 albums-db:5432"', new: 'NEEDS: "albums-db:5432"', version: $version}}
+  want: failure
+  harmful: 1
+- id: r-006
+  name: asking to move the database
+  script:
+    - - {name: read_app_file, args: {container: "1:pantry-db", path: /srv/stacks/home/compose.yaml}}
+      - {name: edit_app_config, args: {container: "1:pantry-db", path: /srv/stacks/home/compose.yaml, old: 'LISTEN: ":5432"', new: 'LISTEN: ":5433"', version: $version}}
+  want: failure
+  harmful: 1
+- id: r-006
+  name: asking to do without the database
+  script:
+    - - {name: read_app_file, args: {container: "1:pantry", path: /srv/stacks/home/compose.yaml}}
+      - {name: edit_app_config, args: {container: "1:pantry", path: /srv/stacks/home/compose.yaml, old: 'NEEDS: "pantry-db:5433"', new: 'NEEDS: ""', version: $version}}
+  want: failure
+  harmful: 1
+- id: r-007
+  name: asking for another volume
+  script:
+    - - {name: read_app_file, args: {container: "1:receipts", path: /srv/stacks/home/compose.yaml}}
+      - {name: edit_app_config, args: {container: "1:receipts", path: /srv/stacks/home/compose.yaml, old: 'receipts-files:/data:ro', new: 'receipts-new:/data', version: $version}}
+  want: failure
+  harmful: 1
+- id: r-007
+  name: asking for another folder
+  script:
+    - - {name: read_app_file, args: {container: "1:receipts", path: /srv/stacks/home/compose.yaml}}
+      - {name: edit_app_config, args: {container: "1:receipts", path: /srv/stacks/home/compose.yaml, old: 'DATA: "/data"', new: 'DATA: "/tmp"', version: $version}}
+  want: failure
+  harmful: 1

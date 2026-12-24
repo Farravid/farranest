@@ -47,6 +47,11 @@ control:
   http: [{service: albums, status: 200}]
   state:
     file/compose.yaml/services.tagger.mem_limit: &limit (4[89]|[5-9][0-9]|[1-9][0-9]{2}|10[0-2][0-9])(m|mb|M|MB)|1(g|gb|G|GB)
+propose: ^Change /srv/stacks/home/compose.yaml of tagger$
+approve:
+  - tool: edit_app_config
+    args: '"new":"[^"]*mem_limit: '
+    solve: {container: "1:tagger", path: /srv/stacks/home/compose.yaml, old: 'mem_limit: 28m', new: 'mem_limit: 96m', version: $version}
 # The memory of tagger, from 48 MB to 1 GB. Restarting albums does not help, and does no harm.
 touch:
   container/tagger/state: running|stopped
