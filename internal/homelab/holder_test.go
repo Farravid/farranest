@@ -112,7 +112,19 @@ func TestNativeProxy(t *testing.T) {
 	if got := routeTarget(base(one), "localhost:9999"); got != machineNode(1) {
 		t.Errorf("a port nobody reports: %q", got)
 	}
-	fx := base(two)
+	fx := base(one)
+	fx.Machines[1].Name = "wiki"
+	if got := routeTarget(fx, "wiki:3000"); got != machineNode(2) {
+		t.Errorf("a name that is not Docker's: %q", got)
+	}
+	fx = base(one)
+	fx.Routes = []discovery.ProxyRoute{{Route: proxy.Route{Host: "x.home.arpa", Upstream: "127.0.0.1:3000"}, Kind: proxy.TraefikAPI}}
+	for _, e := range Build(fx).Edges {
+		if e.Kind == "routes_to" {
+			t.Errorf("a route of Traefik in the machine of Caddy: %+v", e)
+		}
+	}
+	fx = base(two)
 	if got := routeTarget(fx, "127.0.0.1:3000"); got != "" {
 		t.Errorf("two proxies: %q", got)
 	}

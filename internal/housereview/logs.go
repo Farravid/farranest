@@ -35,7 +35,7 @@ var (
 	varying   = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f-]{27}\b|\b(0x)?[0-9a-f]*[0-9][0-9a-f]{7,}\b|[0-9]+`)
 	saysError = regexp.MustCompile(`(?i)error|fatal|panic|fail|critical`)
 	// notError are lines that say the word and are fine.
-	notError = regexp.MustCompile(`(?i)\b(0|no|without) errors?\b|errors?["']?\s*[:=]\s*(\[\]|["']?(0\b|null|nil|<nil>|none|false|["',}]|$))|level["']?\s*[:=]\s*["']?(info|debug|trace)|(^|[\[| ])(info|debug|trace)[\]| :]`)
+	notError = regexp.MustCompile(`(?i)\b(0|no|without) errors?\b|errors?["']?\s*[:=]\s*(\[\]|["']?(0\b|null|nil|<nil>|none|false|["',}]|$))|level["']?\s*[:=]\s*["']?(info|debug|trace)|[\[| ](info|debug|trace)[\]| :]|^info: .*" [1-4][0-9][0-9]\b`)
 	// loginSession is the unit of whoever ran the command, another one each time.
 	loginSession = regexp.MustCompile(`^session-\w+\.scope$`)
 )

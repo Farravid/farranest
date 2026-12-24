@@ -542,4 +542,32 @@ func TestInfoLineIsNotAnError(t *testing.T) {
 	if run := f.review(); run.Discarded != 1 || len(f.open()) != 0 {
 		t.Fatalf("%+v %v", run, f.open())
 	}
+	for _, l := range []string{`INFO:     192.0.2.4:33256 - "POST /api HTTP/1.1" 500 Internal Server Error`, "Trace: Error: connect ECONNREFUSED", "debug server failed: fatal error"} {
+		if notError.MatchString(l) {
+			t.Errorf("not an error: %s", l)
+		}
+	}
+}
+
+// What was asked for in the first answer is not asked for again, nor forgotten.
+func TestActionOfALeftOutFinding(t *testing.T) {
+	f := newFixture(t)
+	f.lines("1:web", "", "started", 3*day)
+	f.lines("1:web", "", "fatal: the database connection hangs", time.Hour, time.Hour, time.Hour)
+	f.model.skip, f.model.skips = LogErrors, 1
+	f.model.act = func(c perfiles.Call) (pilotgate.Request, error) {
+		if len(f.model.calls) > 1 {
+			f.model.act = nil
+			if _, err := c.Act("run_runbook", map[string]any{"runbookId": "restart", "target": "1:web"}); err == nil {
+				t.Error("asked for twice")
+			}
+			return pilotgate.Request{}, errors.New("no")
+		}
+		return c.Act("run_runbook", map[string]any{"runbookId": "restart", "target": "1:web"})
+	}
+	f.review()
+	x := f.open()["log_errors container:1:web"]
+	if len(f.model.calls) != 2 || !strings.Contains(f.model.calls[1].User, "You already asked for") || x.ActionID != 7 {
+		t.Fatalf("%d calls, %+v", len(f.model.calls), x)
+	}
 }

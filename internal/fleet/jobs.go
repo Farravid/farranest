@@ -164,13 +164,10 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 			return
 		}
 	}
-	// Said and not left to seen_at: with no job left, nothing newer tells. A
-	// report that could not read them all does not say that any is gone.
-	if len(r.Errors) == 0 {
-		if _, err := tx.ExecContext(ctx, `UPDATE jobs SET data=json_set(data,'$.gone',json('true')) WHERE machine_id=? AND seen_at<? AND json_extract(data,'$.gone') IS NULL`, id, now.UnixMilli()); err != nil {
-			f.Log.Warn("saving the jobs that are gone", "machine", id, "err", err)
-			return
-		}
+	// Said and not left to seen_at: with no job left, nothing newer tells.
+	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET data=json_set(data,'$.gone',json('true')) WHERE machine_id=? AND seen_at<? AND json_extract(data,'$.gone') IS NULL`, id, now.UnixMilli()); err != nil {
+		f.Log.Warn("saving the jobs that are gone", "machine", id, "err", err)
+		return
 	}
 	names := make([]any, 0, len(r.Stores)+1)
 	names = append(names, id)

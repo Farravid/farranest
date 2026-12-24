@@ -266,7 +266,7 @@ func (s *Service) judge(ctx context.Context, h House, asks []ask, odd map[int64]
 			run.Failed++
 			last = err
 			if errors.Is(err, perfiles.ErrOff) {
-				run.Failed = len(parts) - i
+				run.Failed += len(parts) - i - 1
 				break // no model, or its budget is spent: the rest would be the same
 			}
 			s.log().Warn("house review: a part got no answer", "part", i+1, "err", err)
@@ -367,7 +367,13 @@ func (s *Service) part(ctx context.Context, p *part, i, of int, run *Run) (left 
 			run.Discarded++
 		}
 	}
-	return p.without(a), nil
+	left = p.without(a)
+	for j := range left {
+		if left[j].key == acted && rep.Action != "" {
+			left[j].action = rep.Action
+		}
+	}
+	return left, nil
 }
 
 // without are the findings that a has nothing about.
