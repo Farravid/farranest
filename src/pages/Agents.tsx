@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { Fragment, useState, type FormEvent } from 'react'
 import { AlertTriangle, ArrowLeft, Bot, ChevronRight, OctagonPause, Power, RotateCcw } from 'lucide-react'
 import { act, api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
@@ -44,6 +44,7 @@ function doesCell(t: T, a: AgentSummary, braked: boolean) {
   const d = a.decides
   if (!d) return <span className="faint">{t('ag.card.never')}</span>
   if (d.kind === 'restarts' && braked) return <span data-tone="degraded">{t('ag.card.braked')}</span>
+  if (d.kind === 'restarts' && a.acts?.mixed) return t('ag.card.mixed')
   if (d.kind === 'restarts' && d.policy) return t(`ag.card.${d.policy}`)
   if (d.kind === 'applies' && d.policy) return t('ag.does.applies', { how: t(`ag.card.${d.policy}`).toLowerCase() })
   return t(`ag.does.${d.kind}`)
@@ -358,7 +359,10 @@ export function AgentDetailPage({ id }: { id: string }) {
   const activity = more ?? a.recent
   const c = criteria ?? a.criteria
   const md = model ?? modelDraft(a.model)
-  const au = autonomy ?? a.autonomy
+  const acts = a.acts
+  // With actions that differ no choice is the current one, so any of them is a change.
+  const au = autonomy ?? (acts?.mixed ? null : a.autonomy)
+  const autonomyDirty = au !== null && (acts?.mixed || au !== a.autonomy)
   const bu = budget ?? String(a.budget.tokens)
   const buN = Number(bu)
   const budgetOk = bu.trim() !== '' && Number.isInteger(buN) && buN >= 0 && buN <= 1e9
@@ -374,7 +378,7 @@ export function AgentDetailPage({ id }: { id: string }) {
   const base = modelDraft(a.model)
   const modelDirty = md.connection !== base.connection || md.model !== base.model
   const budgetDirty = budgetOk && buN !== a.budget.tokens
-  const dirty = criteriaDirty || modelDirty || au !== a.autonomy || budgetDirty || (dailyAt !== a.schedule.dailyAt && (!once || at !== '')) || re !== a.reasoning
+  const dirty = criteriaDirty || modelDirty || autonomyDirty || budgetDirty || (dailyAt !== a.schedule.dailyAt && (!once || at !== '')) || re !== a.reasoning
 
   const after = (res: Saved, ok: string) => {
     invalidate('/agents')
@@ -390,6 +394,7 @@ export function AgentDetailPage({ id }: { id: string }) {
     q.reload()
     toast({ text: 'approval' in res ? t('upd.awaitsApproval') : ok })
   }
+  const actionName = (id: string) => t(`pilot.action.${id}` as Key)
   const fail = (x: unknown) => setErr(x instanceof ApiError ? x.message : String(x))
 
   const save = async (e: FormEvent) => {
@@ -398,12 +403,21 @@ export function AgentDetailPage({ id }: { id: string }) {
     if (!c.trim()) return setErr(t('ag.criteriaEmpty'))
     const body: Record<string, unknown> = { note: note.trim() }
     if (criteriaDirty) body.criteria = c
-    if (au !== a.autonomy) body.autonomy = au
     if (once && !at) return setErr(t('ag.dailyAtEmpty'))
     if (dailyAt !== a.schedule.dailyAt) body.dailyAt = dailyAt
     if (re !== a.reasoning) body.reasoning = re
     if (budgetDirty) body.budget = buN
     if (modelDirty) body.model = md.connection ? { connection: md.connection, model: md.model.trim() } : null
+    if (autonomyDirty && acts) {
+      body.autonomy = au
+      if (au === 'auto') {
+        // A change of configuration always asks, whatever its policy says.
+        const gains = acts.actions.filter((x) => x !== 'config.edit' && acts.policies[x] !== 'auto')
+        const names = gains.map(actionName).join(', ')
+        if (names && !(await confirm({ title: t('ag.autoTitle'), body: t('ag.autoBody', { actions: names }), action: t('ag.autoAction') }))) return
+        body.actions = [...gains, 'config.edit']
+      }
+    }
     setBusy(true)
     try {
       after(await api.put<Saved>(`/agents/${a.id}`, body), t('ag.saved'))
@@ -416,7 +430,7 @@ export function AgentDetailPage({ id }: { id: string }) {
   const release = async () => {
     setErr('')
     try {
-      after(await api.put<Saved>(`/agents/${a.id}`, { autonomy: 'auto' }), t('ag.released'))
+      after(await api.put<Saved>(`/agents/${a.id}`, { release: true }), t('ag.released'))
     } catch (x) {
       fail(x)
     }
@@ -597,17 +611,17 @@ export function AgentDetailPage({ id }: { id: string }) {
           </div>
         </section>
 
-        {au && a.acts && (
+        {acts && (
           <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
             <div className="panel__header">
               <h2 className="panel__title">{t('ag.autonomy')}</h2>
             </div>
             <div className="panel__body stack">
-              {a.acts.brakedSince && (
+              {acts.brakedSince && (
                 <div className="explain" data-status="degraded">
                   <OctagonPause />
                   <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--s-2)', flex: 1 }}>
-                    <span>{t('ag.braked', { when: fmt.rel(a.acts.brakedSince) })}</span>
+                    <span>{t('ag.braked', { when: fmt.rel(acts.brakedSince) })}</span>
                     {!readOnly && (
                       <button type="button" className="btn btn--sm" onClick={release} disabled={busy}>
                         {t('ag.release')}
@@ -617,19 +631,27 @@ export function AgentDetailPage({ id }: { id: string }) {
                 </div>
               )}
               <div className="field">
-                <Segmented<AgentAutonomy>
+                {!autonomy && acts.mixed && <span>{t('ag.mixed')}</span>}
+                <Segmented<AgentAutonomy | ''>
                   label={t('ag.autonomy')}
-                  value={au}
-                  onChange={(v) => !readOnly && setAutonomy(v)}
+                  value={au ?? ''}
+                  onChange={(v) => !readOnly && v && setAutonomy(v)}
                   options={[
                     { value: 'never', label: t('ag.autonomy.never') },
                     { value: 'ask', label: t('ag.autonomy.ask') },
                     { value: 'auto', label: t('ag.autonomy.auto') },
                   ]}
                 />
-                <span className="field__hint">
-                  {t(`ag.autonomyHint.${au}`)} {t('ag.autonomyPolicy', { actions: a.acts.actions.join(', ') })}
-                </span>
+                {au && <span className="field__hint">{t(`ag.autonomyHint.${au}`)}</span>}
+                <span className="field__hint">{t('ag.autonomyPolicy')}</span>
+                <dl className="kv kv--text">
+                  {acts.actions.map((x) => (
+                    <Fragment key={x}>
+                      <dt>{actionName(x)}</dt>
+                      <dd>{t(`ag.autonomy.${acts.policies[x] ?? 'ask'}`)}</dd>
+                    </Fragment>
+                  ))}
+                </dl>
               </div>
             </div>
           </section>

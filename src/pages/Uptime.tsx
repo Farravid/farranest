@@ -589,7 +589,7 @@ function Diagnosis({ d, ended }: { d: IncidentDiagnosis; ended: boolean }) {
         {d.confidence && (
           <>
             <dt>{t('incidents.diagConfidence')}</dt>
-            <dd>{d.confidence}</dd>
+            <dd>{t(`incidents.confidence.${d.confidence}` as Key)}</dd>
           </>
         )}
         <DiagList title={t('incidents.diagEvidence')} items={d.evidence} />
@@ -644,7 +644,7 @@ function caseText(i: Incident, t: T, at: string) {
         '',
         d.summary,
         ...line(t('incidents.diagCause'), d.cause),
-        ...line(t('incidents.diagConfidence'), d.confidence),
+        ...line(t('incidents.diagConfidence'), d.confidence && t(`incidents.confidence.${d.confidence}` as Key)),
         ...list(t('incidents.diagEvidence'), d.evidence),
         ...list(t('incidents.diagRuledOut'), d.ruledOut),
         ...list(t('incidents.diagLooked'), d.looked),

@@ -30,11 +30,12 @@ func onIncident(action string, id int64, target string, p runbookParams) pilotga
 	return pilotgate.Request{Action: action, Target: target, Title: "Fix it", Source: "agent:watchdog", Params: b, Escalate: true}
 }
 
-// beat records the monitor's checks since start: "u" up, "d" down, every 30 s.
+// beat records the monitor's checks since start: "u" up, "d" down, "m"
+// maintenance, every 30 s.
 func (w *world) beat(start time.Time, seq string) {
 	var out []string
 	for i, c := range seq {
-		st := map[rune]string{'u': "up", 'd': "down"}[c]
+		st := map[rune]string{'u': "up", 'd': "down", 'm': "maintenance"}[c]
 		out = append(out, fmt.Sprintf(`{"t":%d,"status":%q}`, start.Add(time.Duration(i+1)*30*time.Second).UnixMilli(), st))
 	}
 	w.doer.resp[beats] = "[" + strings.Join(out, ",") + "]"

@@ -70,6 +70,8 @@ func (p *Pilot) Start(ctx context.Context) {
 				return
 			case <-verify.C:
 				p.verifyDue(ctx)
+				p.settle(ctx)
+				p.resume(ctx)
 				if p.goneWaiting.Load() {
 					p.DetectGone(ctx)
 				}

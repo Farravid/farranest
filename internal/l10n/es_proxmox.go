@@ -7,7 +7,7 @@ func init() {
 		"Proxmox %s: must always run":          "Proxmox %s: debe estar siempre encendida",
 		"Proxmox %s (%s): stopped now and then, like the machine “%s”, which reports its MAC address": "Proxmox %s (%s): se apaga a ratos, como la máquina «%s», que da su dirección MAC",
 		"Proxmox %s: stopped now and then":                                                          "Proxmox %s: se apaga a ratos",
-		"Read nodes, VMs and containers from Proxmox VE (read-only)":                                "Leer nodos, VMs y contenedores de Proxmox VE (solo lectura)",
+		"Read nodes, VMs and containers from Proxmox VE, and start the guests you allow":            "Leer nodos, VMs y contenedores de Proxmox VE, y encender las máquinas que permitas",
 		"The address must start with https:// (Proxmox listens on https://host:8006)":               "La dirección debe empezar por https:// (Proxmox escucha en https://host:8006)",
 		"The token ID looks like user@realm!name, for example farranest@pve!monitor":                "El ID del token tiene la forma usuario@reino!nombre, por ejemplo farranest@pve!monitor",
 		"The fingerprint is the certificate's SHA-256: 32 pairs of hex digits, as Proxmox shows it": "La huella es el SHA-256 del certificado: 32 pares de dígitos hexadecimales, como la muestra Proxmox",

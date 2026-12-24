@@ -655,16 +655,22 @@ without an account, so its port is treated as reachable by anyone
   written by third parties and can tilt it, so the model only picks among the targets
   that Farranest worked out for the incident, and Farranest checks each one again
   when it is asked and when it is applied. `start_guest` starts only the incident's own
-  guest, stopped, unlocked, marked as always on, with its node online.
+  guest, stopped, unlocked, with its node online, and only while it must always run:
+  that is the default for every guest until a person marks it as stopped now and then.
   `revert_update` goes back only from an update that Farranest itself did, still the last
-  one of that container, and only when it was a patch that moved no data. `edit_monitor` changes only
+  one of that container, and only when it was a patch whose release notes were read and judged and that moved no
+  data; the container must still have the version that update left. `edit_monitor` changes only
   the accepted statuses, only when the last edit of the monitor was to them and the
   app gives an answer that was accepted before (2xx or a 401); the address, a 5xx, pausing and
   deleting are out of reach. A dependency that works is not a target. Each action has its
   own autopilot policy and starts at *ask*; one at a time per resource, three attempts at most
   per incident, and the incident's monitor, not the model, says whether it worked. The autopilot's
   pause is the general stop: it also holds an action already decided and not yet
-  applied. It does not hold the undoing of an action that failed.
+  applied. It does not hold the undoing of an action that failed. An action follows its
+  incident: when the incident closes, what was waiting is dropped, and during a
+  maintenance window nothing runs alone. What a person undid or rejected is not offered
+  again. Choosing *auto* for the watchdog names the actions it turns on, and releasing
+  its brake changes no policy.
 - **A Proxmox token that can start guests (opt-in).** Farranest refuses a token with
   any privilege that is not `.Audit`, except `VM.PowerMgmt`. Proxmox has no
   privilege only for starting: whoever takes the token from the hub could also stop guests.

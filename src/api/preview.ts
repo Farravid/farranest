@@ -407,7 +407,7 @@ function outbound(): Outbound[] {
     { id: 'ntfy', destination: new URL(notifications.ntfy.server).host, purpose: 'Send notices through ntfy', module: 'uptime', optional: false, enabled: notifications.ntfy.enabled, blockedByAirgap: false, lastContact: iso(now() - 9 * MIN), proxy: null },
     { id: 'heartbeat', destination: 'hc.example.org', purpose: 'Farranest heartbeat, to know if it stops working', module: 'uptime', optional: true, enabled: notifications.heartbeat.enabled, blockedByAirgap: settings.airgap, lastContact: settings.airgap ? null : iso(now() - 2 * MIN), proxy: 'gluetun:8888' },
     { id: 'weather', destination: 'api.open-meteo.com', purpose: 'Weather forecast', module: 'home', optional: true, enabled: settings.weather.enabled, blockedByAirgap: settings.airgap, lastContact: settings.airgap ? null : iso(now() - 14 * MIN), proxy: 'gluetun:8888' },
-    { id: 'proxmox', destination: new URL(settings.proxmox.url || 'https://pve.home.arpa:8006').host, purpose: 'Read nodes, VMs and containers from Proxmox VE (read-only)', module: 'infrastructure', optional: false, enabled: settings.proxmox.enabled, blockedByAirgap: false, lastContact: settings.proxmox.enabled ? iso(now() - 12000) : null, proxy: null },
+    { id: 'proxmox', destination: new URL(settings.proxmox.url || 'https://pve.home.arpa:8006').host, purpose: 'Read nodes, VMs and containers from Proxmox VE, and start the guests you allow', module: 'infrastructure', optional: false, enabled: settings.proxmox.enabled, blockedByAirgap: false, lastContact: settings.proxmox.enabled ? iso(now() - 12000) : null, proxy: null },
     { id: 'webhook', destination: notifications.webhook.url ? new URL(notifications.webhook.url).host : '—', purpose: 'Send notices to the webhook', module: 'uptime', optional: true, enabled: notifications.webhook.enabled, blockedByAirgap: settings.airgap, lastContact: iso(now() - 6 * HOUR), proxy: null },
     ...settings.ai.connections.map((c) => ({
       id: c.default ? 'ai' : `ai:${c.id}`,
@@ -1536,7 +1536,7 @@ const demoAgents: DemoAgent[] = [
   {
     id: 'watchdog', title: 'Watchdog', purpose: 'Diagnoses every incident: what failed and why, and looks for the common cause when several fail at once.',
     toolsNote: 'Reads the incident, the logs and the map with its own permissions (read and logs). It can ask for ONE action on what failed or what it depends on; the pilot carries it out.', tools: [],
-    model: agentModel(null), choice: null, autonomy: 'auto', acts: { actions: ['runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit'], brakedSince: null }, decides: { kind: 'restarts', policy: 'auto' }, budget: noBudget(), ...works(), modified: false, version: 0, updatedBy: null, updatedAt: null,
+    model: agentModel(null), choice: null, autonomy: 'auto', acts: { actions: ['runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit'], policies: { 'runbooks.on_alert': 'auto', 'guests.start': 'auto', 'updates.revert': 'auto', 'monitors.fix': 'auto', 'config.edit': 'ask' }, mixed: false, brakedSince: null }, decides: { kind: 'restarts', policy: 'auto' }, budget: noBudget(), ...works(), modified: false, version: 0, updatedBy: null, updatedAt: null,
     modes: [modeOf('diagnosis', 'Diagnosis', 'One minute after an incident opens (those that start together, in a single call), and once more if its action did not fix it.',
       'A summary, the cause, the confidence, the evidence and what to do, next to the incident. At most one action.', 900,
       '{"summary": "...", "cause": "...", "confidence": "high|medium|low", "evidence": ["..."], "recommendation": "..."}',
@@ -1580,10 +1580,20 @@ for (const a of demoAgents) a.criteria = a.originalCriteria
 const agentOf = (id: string) => demoAgents.find((a) => a.id === id) ?? fail(404, 'unknown_agent', 'That agent does not exist')
 const agentView = ({ saved: _s, choice, log, ...a }: DemoAgent): AgentDetail => ({ ...a, model: agentModel(choice), activity: counts(log), recent: [...log].reverse().slice(0, 20) })
 const sameChoice = (x: Choice, y: Choice) => x?.connection === y?.connection && (x?.model ?? '') === (y?.model ?? '')
-const agentSave = (a: DemoAgent, criteria: string, choice: Choice, autonomy: AgentAutonomy | null, budget: number, note: string) => {
-  // The autonomy is the pilot's policy, not part of a version; nor is a change of it alone.
-  a.autonomy = a.autonomy && autonomy
-  if (a.acts && autonomy === 'auto') a.acts.brakedSince = null
+// The autonomy is the pilot's policy, not part of a version.
+const agentAutonomy = (a: DemoAgent, autonomy: AgentAutonomy, only?: string[]) => {
+  if (!a.acts) fail(400, 'invalid_agent_change', 'This agent does not act, so it has no autonomy')
+  const acts = a.acts!
+  const to = (x: string): AgentAutonomy => (autonomy === 'auto' && x === 'config.edit' ? 'ask' : autonomy)
+  const changes = acts.actions.filter((x) => acts.policies[x] !== to(x) && (!only?.length || only.includes(x)))
+  if (autonomy === 'auto' && !only?.length && changes.length) fail(400, 'invalid_agent_change', `Name in "actions" what it may do without asking: ${changes.join(', ')}`)
+  for (const x of changes) acts.policies[x] = to(x)
+  const alone = acts.actions.filter((x) => x !== 'config.edit').map((x) => acts.policies[x])
+  a.autonomy = alone.includes('never') ? 'never' : alone.includes('ask') ? 'ask' : 'auto'
+  acts.mixed = acts.actions.some((x) => acts.policies[x] !== (a.autonomy === 'auto' && x === 'config.edit' ? 'ask' : a.autonomy))
+  if (autonomy === 'auto') acts.brakedSince = null
+}
+const agentSave = (a: DemoAgent, criteria: string, choice: Choice, budget: number, note: string) => {
   if (criteria === a.criteria && sameChoice(choice, a.choice) && budget === a.budget.tokens) return agentView(a)
   a.saved.push({ criteria, choice, budget, by: user.username, at: iso(now()), note })
   a.budget = { ...a.budget, tokens: budget }
@@ -1627,13 +1637,15 @@ on('PUT', '/agents/{id}', (m, b) => {
     a.schedule = { ...a.schedule, dailyAt: b.dailyAt, next: b.dailyAt ? nextAt(b.dailyAt) : null }
   }
   if (typeof b.reasoning === 'string') a.reasoning = b.reasoning
-  return agentSave(a, criteria, choice, b.autonomy ?? a.autonomy, typeof b.budget === 'number' ? b.budget : a.budget.tokens, b.note ?? '')
+  if (b.autonomy) agentAutonomy(a, b.autonomy, b.actions)
+  if (b.release && a.acts) a.acts.brakedSince = null
+  return agentSave(a, criteria, choice, typeof b.budget === 'number' ? b.budget : a.budget.tokens, b.note ?? '')
 })
 on('POST', '/agents/{id}/versions/{v}/restore', (m, b) => {
   const a = agentOf(m[1])
   const v = a.saved[+m[2] - 1] ?? fail(404, 'not_found')
   if (v.choice && !settings.ai.connections.some((c) => c.id === v.choice?.connection)) fail(409, 'unknown_connection', 'The AI connection of that version no longer exists: choose another one in the agent')
-  return agentSave(a, v.criteria, v.choice, a.autonomy, v.budget, b.note || `Back to version ${m[2]}`)
+  return agentSave(a, v.criteria, v.choice, v.budget, b.note || `Back to version ${m[2]}`)
 })
 // One restic repository of atlas, as in FARRANEST_DEMO=1.
 const demoSnaps: ResticSnapshot[] = Array.from({ length: 38 }, (_, i) => {

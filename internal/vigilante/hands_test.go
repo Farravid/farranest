@@ -12,6 +12,7 @@ import (
 
 	"github.com/farravid/farranest/internal/agentloop"
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilotgate"
 )
@@ -86,7 +87,7 @@ func TestGuestToStart(t *testing.T) {
 }
 
 func TestUpdateToGoBackFrom(t *testing.T) {
-	const patch = `{"currentTag":"1.4.3","image":"example/app:1.4.3","strategy":{"kind":"semver"},"history":[{"id":7,"from":{"tag":"1.4.2"},"to":{"tag":"1.4.3"},"state":"succeeded","mode":"compose","endedAt":"ENDED","assessment":{"risk":"low","breaking":[],"migrations":[]}},{"id":3}]}`
+	const patch = `{"currentTag":"1.4.3","image":"example/app:1.4.3","strategy":{"kind":"semver"},"history":[{"id":7,"from":{"tag":"1.4.2"},"to":{"tag":"1.4.3"},"state":"succeeded","mode":"compose","endedAt":"ENDED","notesUrl":"https://example.com/notes","assessment":{"risk":"low","breaking":[],"migrations":[]}},{"id":3}]}`
 	for _, c := range []struct {
 		name string
 		edit []string
@@ -103,6 +104,10 @@ func TestUpdateToGoBackFrom(t *testing.T) {
 		{"it was a way back", []string{`"id":7`, `"id":7,"revertOf":6`}, false},
 		{"it runs another version", []string{`"currentTag":"1.4.3"`, `"currentTag":"1.4.4"`}, false},
 		{"by hand", []string{"compose", "manual"}, false},
+		{"nobody read its notes", []string{`"https://example.com/notes"`, `null`}, false},
+		{"not assessed", []string{`{"risk":"low","breaking":[],"migrations":[]}`, `null`}, false},
+		{"the same tag", []string{`{"tag":"1.4.2"}`, `{"tag":"1.4.3","digest":"sha256:a"}`, `{"tag":"1.4.3"}`, `{"tag":"1.4.3","digest":"sha256:b"}`}, false},
+		{"it went back from it before", []string{`{"id":3}`, `{"id":3,"revertOf":2,"state":"succeeded","from":{"tag":"1.4.3"},"to":{"tag":"1.4.2"}}`}, false},
 		{"long ago", []string{"ENDED", "2020-01-01T00:00:00Z"}, false},
 	} {
 		v, _, now, paths := overSetup(t)
@@ -190,6 +195,128 @@ func TestMonitorToCorrect(t *testing.T) {
 		if _, ok := v.correctable(ctx, in); ok {
 			t.Fatal("the app is down")
 		}
+	}
+}
+
+// A person undid the correction, which is one more edit of what the monitor
+// accepts: the next incident does not offer it again, nor the pilot take it.
+func TestACorrectionAPersonUndidIsNotOffered(t *testing.T) {
+	const loose = `{"type":"http","target":"http://app.home.arpa","expectedStatus":"200,401"}`
+	const tight = `{"type":"http","target":"http://app.home.arpa","expectedStatus":"200"}`
+	for note, ok := range map[string]bool{"Undone by alex": false, pilotgate.UndoneByPilot: true} {
+		v, _, now, paths := overSetup(t)
+		ctx := context.Background()
+		edited := now.Add(-10 * time.Minute)
+		v.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(50,?,0)`, tight)
+		v.DB.Exec(`INSERT INTO audit(at,actor,action,target,undo) VALUES(?,'system','monitor.update','monitor:50',?)`, edited.UnixMilli(), `{"data":{"config":`+loose+`}}`)
+		v.DB.Exec(`INSERT INTO heartbeats(monitor_id,t,status) VALUES(50,?,'up'),(50,?,'down')`, edited.Add(-time.Minute).UnixMilli(), edited.Add(time.Minute).UnixMilli())
+		paths["/api/v1/monitors/50/check"] = `{"status":"down","message":"Answers 401 (expected 200)"}`
+		in := &incident{ID: 9, MonitorID: 50, MonitorName: "app", StartedAt: *now, container: &ctr{ID: "1:app", State: "running"}, mon: monitor{typ: "http", target: "http://app.home.arpa"}}
+		got, offered := v.correctable(ctx, in)
+		if !offered {
+			t.Fatal("offered while nobody has said no")
+		}
+		r, err := bind("edit_monitor", map[string]any{"monitorId": 50.0, "expectedStatus": "200,401"}, []target{got}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.DB.Exec(`INSERT INTO pilot_actions(id,action,target,title,source,mode,state,note,created_at,params) VALUES(9,?,'incident:1','x','agent:watchdog','auto','undone',?,?,
+			'{"incidentId":1,"monitorId":50,"fix":{"target":"http://app.home.arpa","from":"200","to":"200,401"}}')`, pilotgate.MonitorsFix, note, edited.UnixMilli())
+		if _, offered := v.correctable(ctx, in); offered != ok {
+			t.Errorf("%s: offered %v", note, offered)
+		}
+		if _, err := v.place(ctx, r); !ok && !errors.Is(err, errRefused) {
+			t.Errorf("%s: %v", note, err)
+		}
+		// A check inside a window says nothing of whether it passed.
+		v.DB.Exec(`INSERT INTO heartbeats(monitor_id,t,status) VALUES(50,?,'maintenance')`, edited.Add(2*time.Minute).UnixMilli())
+		if _, offered := v.correctable(ctx, in); offered {
+			t.Error("it may have passed inside the window")
+		}
+	}
+}
+
+// A person said no to going back from an update: neither from it nor, if the
+// same version comes again, from that.
+func TestGoingBackAPersonRefusedIsNotOffered(t *testing.T) {
+	const upd = `{"currentTag":"1.4.3","image":"example/app:1.4.3","strategy":{"kind":"semver"},"history":[{"id":ID,"from":{"tag":"1.4.2"},"to":{"tag":"1.4.3"},"state":"succeeded","mode":"compose","endedAt":"ENDED","notesUrl":"https://example.com/notes","assessment":{"risk":"low","breaking":[],"migrations":[]}}]}`
+	v, _, now, paths := overSetup(t)
+	ctx := context.Background()
+	in := &incident{ID: 1, MonitorID: 10, MonitorName: "app", StartedAt: *now, container: &ctr{ID: "1:app", Name: "app"}}
+	offered := func(id string) (target, bool) {
+		paths["/api/v1/updates/1:app"] = strings.NewReplacer("ID", id, "ENDED", now.Add(-time.Hour).Format(time.RFC3339)).Replace(upd)
+		return v.revertible(ctx, in)
+	}
+	got, ok := offered("7")
+	if !ok {
+		t.Fatal("offered while nobody has said no")
+	}
+	r, err := bind("revert_update", map[string]any{"runId": 7.0}, []target{got}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.DB.Exec(`INSERT INTO pilot_actions(action,target,title,source,mode,state,created_at,params) VALUES(?,'incident:1','x','agent:watchdog','ask','rejected',0,?)`, r.Action, string(r.Params))
+	for _, id := range []string{"7", "12"} {
+		if _, ok := offered(id); ok {
+			t.Errorf("offered from run %s", id)
+		}
+	}
+}
+
+// A follow-up leaves alone an incident that is silent because its parent is down.
+func TestFollowUpOfASuppressedIncident(t *testing.T) {
+	v, a, now, paths := overSetup(t)
+	ctx := context.Background()
+	v.Opened(ctx, 1)
+	v.Flush(ctx)
+	paths["/api/v1/incidents/34?lines=100"] = `{"id":34,"monitorId":10,"monitorName":"sonarr","startedAt":"` + now.Format(time.RFC3339) + `"}`
+	v.DB.Exec(`INSERT INTO pilot_actions(id,action,target,title,source,mode,state,created_at,params) VALUES(9,?,'incident:1','Restart','agent:watchdog','auto','failed',?,'{"incidentId":1,"monitorId":10,"runbookId":"restart","target":"1:gluetun"}')`,
+		pilotgate.RunbooksOnAlert, now.UnixMilli())
+	v.DB.Exec(`UPDATE incident_diagnoses SET action_id=9`)
+	v.DB.Exec(`UPDATE incidents SET ended_at=? WHERE id=1`, now.UnixMilli())
+	v.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,cause,suppressed_by) VALUES(34,10,'down',?,'dependency',11)`, now.UnixMilli())
+	if v.FollowUp(ctx, 9); len(a.calls) != 1 {
+		t.Fatalf("%d calls", len(a.calls))
+	}
+	v.DB.Exec(`UPDATE incidents SET suppressed_by=NULL WHERE id=34`)
+	if v.FollowUp(ctx, 9); len(a.calls) != 2 {
+		t.Fatalf("its own failure: %d calls", len(a.calls))
+	}
+}
+
+// Retries wait for the model for minutes: they run one at a time, and the
+// incidents that open meanwhile are still heard.
+func TestRetriesDoNotBlockTheEvents(t *testing.T) {
+	v, _, now := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	v.Every = 5 * time.Millisecond
+	hold, asked := make(chan struct{}), make(chan struct{}, 100)
+	defer close(hold)
+	v.Agents = fnAgent(func(perfiles.Call) perfiles.Reply {
+		asked <- struct{}{}
+		<-hold
+		return perfiles.Reply{Text: `{"summary":"s","cause":"c","confidence":"low","recommendation":"r"}`}
+	})
+	hub := events.NewHub()
+	v.Subscribe = hub.Subscribe
+	v.Start(ctx)
+	v.DB.Exec(`INSERT INTO incident_diagnoses(incident_id,kind,state,at,tries,retry_at) VALUES(1,?,'failed',?,1,?)`, kindFirst, now.UnixMilli(), now.Add(-time.Second).UnixMilli())
+	<-asked
+	v.DB.Exec(`INSERT INTO incident_diagnoses(incident_id,kind,state,at,tries,retry_at) VALUES(3,?,'failed',?,1,?)`, kindFirst, now.UnixMilli(), now.Add(-time.Second).UnixMilli())
+	for range 200 {
+		hub.Publish("machine", map[string]any{"id": 0})
+		time.Sleep(time.Millisecond / 4)
+	}
+	hub.Publish("incident", map[string]any{"id": 2})
+	for i := 0; len(For(ctx, v.DB, 2)) == 0; i++ {
+		if i > 400 {
+			t.Fatal("incident 2 opened during the retry and nobody has taken it")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(asked) != 0 {
+		t.Fatal("two retries at once")
 	}
 }
 

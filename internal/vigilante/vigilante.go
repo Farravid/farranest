@@ -10,6 +10,7 @@
 package vigilante
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -21,6 +22,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentloop"
@@ -42,9 +44,6 @@ const (
 	// fresh: older incidents (Farranest was down when they opened) are not
 	// diagnosed late.
 	fresh = 15 * time.Minute
-	// stale: a "pending" row older than this is a run that died with Farranest;
-	// it no longer holds the pilot's rule back.
-	stale = 10 * time.Minute
 )
 
 // retryAfter is how long after each failure of the AI its diagnosis is asked
@@ -67,6 +66,8 @@ type Vigilante struct {
 	Log          *slog.Logger
 	// Delay gathers the incidents that start together (default 1 min).
 	Delay time.Duration
+	// Every is how often a failed diagnosis is looked for (default 30 s).
+	Every time.Duration
 	// MaxPerHour runs (default 6); beyond, the pilot's rule decides.
 	MaxPerHour int
 
@@ -74,6 +75,8 @@ type Vigilante struct {
 	queue   []int64
 	waiting bool
 	runs    []time.Time
+	// retrying: a pass of Retry is under way.
+	retrying atomic.Bool
 }
 
 func (v *Vigilante) now() time.Time {
@@ -109,14 +112,15 @@ func (v *Vigilante) Start(ctx context.Context) {
 		v.now().Add(retryAfter[0]).UnixMilli())
 	go func() {
 		defer cancel()
-		tick := time.NewTicker(30 * time.Second)
+		tick := time.NewTicker(cmp.Or(v.Every, 30*time.Second))
 		defer tick.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				v.Retry(ctx)
+				// Not here: the model takes minutes, and an event nobody reads is lost.
+				go v.Retry(ctx)
 			case e, ok := <-ch:
 				if !ok {
 					return
@@ -231,6 +235,10 @@ func (v *Vigilante) refund() {
 // comes and while their incident is open. Meanwhile the pilot's rule acts: what
 // it did is waited for, and told to the model.
 func (v *Vigilante) Retry(ctx context.Context) {
+	if !v.retrying.CompareAndSwap(false, true) {
+		return
+	}
+	defer v.retrying.Store(false)
 	if v.On != nil && !v.On() {
 		return
 	}
@@ -283,11 +291,11 @@ func (v *Vigilante) publish(id int64) {
 
 // Defer: the vigilante has the incident in hand, so the pilot's rule waits.
 // A diagnosis that failed, or that only wrote its action (its error says so), or
-// a run that died with Farranest, gives it back.
+// a run that died with Farranest (Start fails it), gives it back; one still
+// thinking doesn't, however long it takes.
 func (v *Vigilante) Defer(ctx context.Context, id int64) bool {
 	var n int
-	v.DB.QueryRowContext(ctx, `SELECT count(*) FROM incident_diagnoses WHERE incident_id=? AND (state='done' AND error='' OR state='pending' AND at>?)`,
-		id, v.now().Add(-stale).UnixMilli()).Scan(&n)
+	v.DB.QueryRowContext(ctx, `SELECT count(*) FROM incident_diagnoses WHERE incident_id=? AND (state='done' AND error='' OR state='pending')`, id).Scan(&n)
 	return n > 0
 }
 
@@ -298,7 +306,7 @@ func (v *Vigilante) Defer(ctx context.Context, id int64) bool {
 func (v *Vigilante) FollowUp(ctx context.Context, actionID int64) {
 	var inc int64
 	if v.DB.QueryRowContext(ctx, `SELECT n.id FROM pilot_actions a JOIN incident_diagnoses d ON d.action_id=a.id AND d.kind=?
-		JOIN incidents i ON i.id=d.incident_id JOIN incidents n ON n.monitor_id=i.monitor_id AND n.id>=i.id AND n.ended_at IS NULL
+		JOIN incidents i ON i.id=d.incident_id JOIN incidents n ON n.monitor_id=i.monitor_id AND n.id>=i.id AND n.ended_at IS NULL AND n.suppressed_by IS NULL
 		WHERE a.id=? AND a.source=? AND (a.state='failed' OR a.`+undoneByPilot+`) ORDER BY n.id LIMIT 1`, kindFirst, actionID, "agent:"+Agent).Scan(&inc) != nil {
 		return
 	}
@@ -366,6 +374,7 @@ type target struct {
 	guest    string // "qemu/101"
 	revert   int64  // the update run to go back from, on
 	to       string // what it goes back to
+	back     *pilotgate.Step
 	fix      *fix
 	code     int    // what the app answers its monitor
 	revertOf string // the container of revert or fix, for its pilot label
@@ -713,19 +722,20 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 
 // runbookParams is the pilot's runbooks.on_alert params (internal/pilot).
 type runbookParams struct {
-	RunbookID   string         `json:"runbookId,omitempty"`
-	Target      string         `json:"target,omitempty"`
-	ContainerID string         `json:"containerId,omitempty"`
-	IncidentID  int64          `json:"incidentId"`
-	MonitorID   int64          `json:"monitorId"`
-	MachineID   int64          `json:"machineId,omitempty"`
-	Unit        string         `json:"unit,omitempty"`
-	TaskID      int64          `json:"taskId,omitempty"`
-	Task        string         `json:"task,omitempty"`
-	Guest       string         `json:"guest,omitempty"`
-	RunID       int64          `json:"runId,omitempty"`
-	Fix         *fix           `json:"fix,omitempty"`
-	Edit        *appedit.Input `json:"edit,omitempty"`
+	RunbookID   string          `json:"runbookId,omitempty"`
+	Target      string          `json:"target,omitempty"`
+	ContainerID string          `json:"containerId,omitempty"`
+	IncidentID  int64           `json:"incidentId"`
+	MonitorID   int64           `json:"monitorId"`
+	MachineID   int64           `json:"machineId,omitempty"`
+	Unit        string          `json:"unit,omitempty"`
+	TaskID      int64           `json:"taskId,omitempty"`
+	Task        string          `json:"task,omitempty"`
+	Guest       string          `json:"guest,omitempty"`
+	RunID       int64           `json:"runId,omitempty"`
+	Back        *pilotgate.Step `json:"back,omitempty"`
+	Fix         *fix            `json:"fix,omitempty"`
+	Edit        *appedit.Input  `json:"edit,omitempty"`
 }
 
 // actionTargets are the pilot targets of the actions on an incident: the

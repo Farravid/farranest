@@ -88,9 +88,11 @@ func (v *Vigilante) guest(ctx context.Context, in *incident) (target, bool) {
 const revertWithin = 24 * time.Hour
 
 // revertible is the last update of the incident's container, when Farranest made
-// it, it ended before the failure and going back moves no data: a patch, or
-// the same tag with notes read and clean. Anything else is written as a
-// proposal.
+// it, it ended before the failure and going back moves no data: a patch whose
+// notes were read, and announce nothing that does. The same tag with another
+// image may be any jump, and has no notes. Nor does it go back twice from the
+// same version: whoever put it there again wants it. Anything else is written
+// as a proposal.
 func (v *Vigilante) revertible(ctx context.Context, in *incident) (target, bool) {
 	type version struct{ Tag, Digest string }
 	var d struct {
@@ -103,6 +105,7 @@ func (v *Vigilante) revertible(ctx context.Context, in *incident) (target, bool)
 			Mode       string
 			EndedAt    *time.Time
 			RevertOf   *int64
+			NotesURL   *string
 			Assessment *struct {
 				Risk                 string
 				Breaking, Migrations []string
@@ -122,19 +125,28 @@ func (v *Vigilante) revertible(ctx context.Context, in *incident) (target, bool)
 		return target{}, false
 	}
 	a := r.Assessment
-	if a != nil && (a.Risk == "high" || len(a.Breaking) > 0 || len(a.Migrations) > 0) {
+	if a == nil || r.NotesURL == nil || *r.NotesURL == "" || a.Risk == "high" || len(a.Breaking) > 0 || len(a.Migrations) > 0 {
 		return target{}, false
 	}
-	to := r.From.Tag
-	if r.From.Tag == r.To.Tag {
-		if a == nil || r.From.Digest == "" {
+	if r.From.Tag == r.To.Tag || versions.Classify(r.To.Tag, r.From.Tag) != "patch" {
+		return target{}, false
+	}
+	for _, h := range d.History {
+		if h.RevertOf != nil && h.State == "succeeded" && h.From.Tag == r.To.Tag && h.To.Tag == r.From.Tag {
 			return target{}, false
 		}
-		to += " (the image before)"
-	} else if versions.Classify(r.To.Tag, r.From.Tag) != "patch" {
+	}
+	back := &pilotgate.Step{From: r.To.Tag + "@" + r.To.Digest, To: r.From.Tag + "@" + r.From.Digest}
+	if v.refused(ctx, pilotgate.UpdatesRevert, runbookParams{ContainerID: in.container.ID, RunID: r.ID, Back: back}) {
 		return target{}, false
 	}
-	return target{revert: r.ID, to: to, revertOf: in.container.ID, name: in.container.Name, incident: in}, true
+	return target{revert: r.ID, to: r.From.Tag, back: back, revertOf: in.container.ID, name: in.container.Name, incident: in}, true
+}
+
+// refused: a person already said no to this change (pilotgate.Refused).
+func (v *Vigilante) refused(ctx context.Context, action string, p runbookParams) bool {
+	b, _ := json.Marshal(p)
+	return pilotgate.Refused(ctx, v.DB, pilotgate.Request{Action: action, Params: b})
 }
 
 // repository is an image without its tag and digest.
@@ -152,7 +164,9 @@ var answers = regexp.MustCompile(`^Answers (\d{3}) `)
 // changed only the answers it accepts, the monitor passed until then and never
 // since, and what the app answers now is what the monitor used to accept. The
 // same request to the same address, so the same service. Only an answer of the
-// app itself counts: a 2xx or a login.
+// app itself counts: a 2xx or a login. In a maintenance window a check says
+// nothing of whether it passed, and the pilot's own correction undone by a
+// person is an edit too, which is not what broke it.
 func (v *Vigilante) correctable(ctx context.Context, in *incident) (target, bool) {
 	c := in.container
 	if in.mon.typ != "http" || c.State != "running" || c.Health != nil && *c.Health == "unhealthy" {
@@ -184,7 +198,7 @@ func (v *Vigilante) correctable(ctx context.Context, in *incident) (target, bool
 	var last string
 	var since int
 	if v.DB.QueryRowContext(ctx, `SELECT status FROM heartbeats WHERE monitor_id=? AND t<=? ORDER BY t DESC LIMIT 1`, in.MonitorID, edited).Scan(&last) != nil || last != "up" ||
-		v.DB.QueryRowContext(ctx, `SELECT count(*) FROM heartbeats WHERE monitor_id=? AND t>? AND status='up'`, in.MonitorID, edited).Scan(&since) != nil || since > 0 {
+		v.DB.QueryRowContext(ctx, `SELECT count(*) FROM heartbeats WHERE monitor_id=? AND t>? AND status IN ('up','maintenance')`, in.MonitorID, edited).Scan(&since) != nil || since > 0 {
 		return target{}, false
 	}
 	// What it answers now, not when the incident opened.
@@ -201,7 +215,11 @@ func (v *Vigilante) correctable(ctx context.Context, in *incident) (target, bool
 	if code/100 != 2 && code != 401 || !netcheck.Accepts(old, code) || netcheck.Accepts(from, code) {
 		return target{}, false
 	}
-	return target{fix: &fix{Target: in.mon.target, From: from, To: from + "," + m[1]}, code: code, revertOf: c.ID, name: in.MonitorName, incident: in}, true
+	f := &fix{Target: in.mon.target, From: from, To: from + "," + m[1]}
+	if v.refused(ctx, pilotgate.MonitorsFix, runbookParams{MonitorID: in.MonitorID, Fix: f}) {
+		return target{}, false
+	}
+	return target{fix: f, code: code, revertOf: c.ID, name: in.MonitorName, incident: in}, true
 }
 
 // can describes a hand for the model.
@@ -228,7 +246,7 @@ func bindHand(tool string, args map[string]any, targets []target) (*target, runb
 		case tool == "start_guest" && t.guest != "" && t.guest == fmt.Sprintf("%s/%d", str("kind"), num("vmid")):
 			return t, runbookParams{Guest: t.guest}, pilotgate.GuestsStart, nil
 		case tool == "revert_update" && t.revert != 0 && t.revert == num("runId"):
-			return t, runbookParams{RunID: t.revert, ContainerID: t.revertOf}, pilotgate.UpdatesRevert, nil
+			return t, runbookParams{RunID: t.revert, Back: t.back, ContainerID: t.revertOf}, pilotgate.UpdatesRevert, nil
 		case tool == "edit_monitor" && t.fix != nil && t.incident.MonitorID == num("monitorId"):
 			for k := range args {
 				if k != "monitorId" && k != "expectedStatus" {
@@ -273,7 +291,7 @@ func (v *Vigilante) tried(ctx context.Context, in *incident) (ids []int64, done 
 
 // undoneByPilot: the pilot undid it itself because it did not work, which is
 // not a person's no.
-const undoneByPilot = `state='undone' AND note='Undone by the pilot, because the verification failed'`
+const undoneByPilot = `state='undone' AND note='` + pilotgate.UndoneByPilot + `'`
 
 func (p runbookParams) same(q runbookParams) bool {
 	return p.RunbookID == q.RunbookID && p.Target == q.Target && p.Unit == q.Unit && p.TaskID == q.TaskID && p.Guest == q.Guest &&
@@ -291,10 +309,14 @@ func sameEdit(a, b *appedit.Input) bool {
 const maxAttempts = 3
 
 // place gives an action its own target in the journal, where the pilot runs
-// one action per target, and refuses a repeated one or a fourth.
+// one action per target, and refuses a repeated one, one a person said no to,
+// or a fourth.
 func (v *Vigilante) place(ctx context.Context, r pilotgate.Request) (pilotgate.Request, error) {
 	var p runbookParams
 	json.Unmarshal(r.Params, &p)
+	if pilotgate.Refused(ctx, v.DB, r) {
+		return r, errRefused
+	}
 	_, done := v.tried(ctx, &incident{ID: p.IncidentID, MonitorID: p.MonitorID, StartedAt: v.now()})
 	for _, d := range done {
 		if p.same(d) {
@@ -317,5 +339,7 @@ func (v *Vigilante) place(ctx context.Context, r pilotgate.Request) (pilotgate.R
 	}
 	return r, nil
 }
+
+var errRefused = errors.New("a person already said no to this same change: leave the case written for them")
 
 var errSame = errors.New("that is the same action that already failed: ask for a different one or ask for nothing")

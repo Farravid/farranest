@@ -8,9 +8,10 @@ import { Field, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { useSession } from '../session'
 
-/** The pilot's actions that stay as plain rules on the page. runbooks.on_alert is the vigilante's
- * autonomy and thresholds.tune goes to the self-improvement, so neither shows here. */
-const RULES = ['services.accept', 'services.classify', 'devices.name', 'updates.patch', 'config.edit', 'monitors.archive']
+/** The pilot's actions on the page: the plain rules, and the watchdog's, whose own page sets them all at
+ * once. thresholds.tune goes to the self-improvement, so it doesn't show. */
+const RULES = ['services.accept', 'services.classify', 'devices.name', 'updates.patch', 'monitors.archive']
+const WATCHDOG = ['runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit']
 
 export function useSavePilot() {
   const { t } = useI18n()
@@ -72,17 +73,27 @@ export function PausedNote() {
 
 export function Rules({ st }: { st: PilotStatus }) {
   const { t } = useI18n()
+  return (
+    <>
+      <RuleTable st={st} id="pilot-rules" ids={RULES} title={t('pilot.rules')} sub={t('pilot.rulesSub')} />
+      <RuleTable st={st} id="pilot-watchdog" ids={WATCHDOG} title={t('pilot.watchdog')} sub={t('pilot.watchdogSub')} />
+    </>
+  )
+}
+
+function RuleTable({ st, id, ids, title: heading, sub }: { st: PilotStatus; id: string; ids: string[]; title: string; sub: string }) {
+  const { t } = useI18n()
   const { isAdmin } = useSession()
   const { save, busy } = useSavePilot()
   const modes: PilotMode[] = ['auto', 'ask', 'never']
-  const rules = RULES.map((id) => st.policies.find((p) => p.id === id)).filter((p): p is PilotPolicy => !!p)
+  const rules = ids.map((x) => st.policies.find((p) => p.id === x)).filter((p): p is PilotPolicy => !!p)
   return (
-    <section className="ax-section" aria-labelledby="pilot-rules">
+    <section className="ax-section" aria-labelledby={id}>
       <div className="ax-section__head">
-        <h2 className="ax-section__title" id="pilot-rules">
-          {t('pilot.rules')}
+        <h2 className="ax-section__title" id={id}>
+          {heading}
         </h2>
-        <span className="faint">{t('pilot.rulesSub')}</span>
+        <span className="faint">{sub}</span>
       </div>
       <div className="table-wrap">
         <table className="table ax-table ax-rules">

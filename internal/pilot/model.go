@@ -79,7 +79,7 @@ func (p *Pilot) scan(row interface{ Scan(...any) error }) (*Action, error) {
 	}
 	a.auditID = auditID.Int64
 	h := p.handler(a.Action)
-	a.Undoable = h != nil && h.Undo != nil && len(a.undo) > 0 && (a.State == "done" || a.State == "verifying")
+	a.Undoable = h != nil && h.Undo != nil && len(a.undo) > 0 && (a.State == "done" || a.State == "verifying" || a.State == "failed")
 	return &a, nil
 }
 

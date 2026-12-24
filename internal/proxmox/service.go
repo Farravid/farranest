@@ -729,7 +729,7 @@ func (s *Service) Destinations() []outbound.Destination {
 	if c.URL == "" {
 		return nil
 	}
-	return []outbound.Destination{{ID: DestinationID, Destination: outbound.Host(c.URL), Purpose: "Read nodes, VMs and containers from Proxmox VE (read-only)",
+	return []outbound.Destination{{ID: DestinationID, Destination: outbound.Host(c.URL), Purpose: "Read nodes, VMs and containers from Proxmox VE, and start the guests you allow",
 		Module: "infrastructure", Optional: Optional(c.URL), Enabled: c.Enabled, URL: c.URL}}
 }
 

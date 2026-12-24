@@ -282,6 +282,18 @@ func (s *Store) Decide(ctx context.Context, id int64, verb, actor string) (Item,
 	return it, nil
 }
 
+// Withdraw closes an open item nobody has to decide any more. One a Decide is
+// working on is left to it.
+func (s *Store) Withdraw(ctx context.Context, id int64) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE review_items SET state='acked', decided_at=?, decided_by='system' WHERE id=? AND state='open' AND NOT `+Claimed, time.Now().UnixMilli(), id)
+	if err != nil {
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		s.Hub.Publish("review", map[string]any{"id": id, "state": "acked"})
+	}
+}
+
 // Claimed is the SQL condition for an open item a Decide is working on:
 // other code that closes open items must skip it (AND NOT …).
 const Claimed = `decided_at IS NOT NULL`

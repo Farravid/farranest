@@ -42,6 +42,9 @@ func OnIncident(action string) bool {
 	return false
 }
 
+// AlwaysAsks are the actions that wait for a person whatever their policy says.
+func AlwaysAsks(action string) bool { return action == ConfigEdit }
+
 type Mode string
 
 const (

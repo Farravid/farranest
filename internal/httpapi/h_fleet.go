@@ -570,7 +570,8 @@ func (s *Server) reviewDecide(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 404, "not_found", "")
 		return
 	case errors.Is(err, review.ErrDecided):
-		writeErr(w, 409, "already_decided", err.Error())
+		msg, _ := s.decided(r.Context(), id)
+		writeErr(w, 409, "already_decided", msg)
 		return
 	case errors.Is(err, fleet.ErrMachineChanged):
 		s.fleetErr(w, err)

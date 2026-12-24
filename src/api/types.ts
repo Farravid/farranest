@@ -1690,7 +1690,11 @@ export type AgentAutonomy = 'ask' | 'auto' | 'never'
 export interface AgentActs {
   /** The pilot's action ids its effects become (e.g. runbooks.on_alert). */
   actions: string[]
-  /** Its last automatic actions failed in a row: it proposes until a person puts it back in «auto». */
+  /** The policy of each action. */
+  policies: Record<string, AgentAutonomy>
+  /** The policies differ: the agent's autonomy is then only the most careful one. */
+  mixed: boolean
+  /** Its last automatic actions failed in a row: it proposes until a person releases the brake. */
   brakedSince: string | null
 }
 

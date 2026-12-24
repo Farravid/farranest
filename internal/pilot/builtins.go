@@ -655,7 +655,9 @@ type runbookParams struct {
 	// incident's monitor.
 	Guest string `json:"guest,omitempty"`
 	RunID int64  `json:"runId,omitempty"`
-	Fix   *Fix   `json:"fix,omitempty"`
+	// Back is what RunID changed, for pilotgate.Refused.
+	Back *pilotgate.Step `json:"back,omitempty"`
+	Fix  *Fix            `json:"fix,omitempty"`
 }
 
 func applyRunbook(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
@@ -757,7 +759,7 @@ func verifyRemedy(ctx context.Context, p *Pilot, a *Action, in runbookParams) (b
 		}
 		switch r.Result {
 		case "ok":
-			if p.monitorType(ctx, in.MonitorID) == "job" {
+			if p.monitor(ctx, in.MonitorID).Type == "job" {
 				return false, "The remedy ended fine (code 0). The task's alert closes on its next run", nil
 			}
 			// What a remedy repairs is a metric averaged over minutes: it gets longer.

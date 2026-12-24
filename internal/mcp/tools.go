@@ -561,7 +561,9 @@ var baseTools = []tool{
 			{Name: "connection", Type: "string", Desc: "Id of the AI connection the agent will use (from list_ai_connections). Only chosen among those that exist: a person creates them in Settings › AI."},
 			{Name: "model", Type: "string", Desc: "Another model on that connection (with connection), e.g. opus on a Claude Code one; without it, the connection's own."},
 			{Name: "useDefaultConnection", Type: "boolean", Desc: "true: the agent goes back to the default connection."},
-			{Name: "autonomy", Type: "string", Desc: "Only for an agent that acts (autonomy not null in get_agent): it is the autopilot policy for its actions. auto: the autopilot does it and checks it; ask: waits for a person; never: only diagnoses. \"auto\" also removes its brake.", Enum: []string{"never", "ask", "auto"}},
+			{Name: "autonomy", Type: "string", Desc: "Only for an agent that acts (autonomy not null in get_agent): it is the autopilot policy for its actions. auto: the autopilot does it and checks it; ask: waits for a person; never: only diagnoses. \"auto\" also releases its brake and needs actions.", Enum: []string{"never", "ask", "auto"}},
+			{Name: "actions", Type: "string", Desc: "Which of its actions the autonomy is for: ids from acts.actions in get_agent, separated by commas. \"auto\" has to name every one it lets act without asking; with ask or never, leave it out for all.", MaxLen: 500},
+			{Name: "releaseBrake", Type: "boolean", Desc: "true: lifts the agent's brake (acts.brakedSince in get_agent) and changes nothing else."},
 			{Name: "budget", Type: "integer", Desc: "Tokens per month with a paid model (Anthropic or a server outside the home); 0 = no limit.", Max: 1_000_000_000},
 			{Name: "reason", Type: "string", Desc: "Why: what it does wrong now and what the proposal changes.", Required: true, MaxLen: 500}},
 		Untrusted: []string{"$.activity.last.subject", "$.activity.last.verdict", "$.activity.last.error", "$.activity.last.tools[*].note",
@@ -576,6 +578,12 @@ var baseTools = []tool{
 			}
 			if a.has("autonomy") {
 				b["autonomy"] = a.str("autonomy")
+			}
+			if a.has("actions") {
+				b["actions"] = strings.FieldsFunc(a.str("actions"), func(r rune) bool { return r == ',' || r == ' ' })
+			}
+			if v, _ := a["releaseBrake"].(bool); v {
+				b["release"] = true
 			}
 			if a.has("budget") {
 				b["budget"] = a.num("budget")

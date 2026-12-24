@@ -144,8 +144,8 @@ An agent reads for as long as it finds something new and its time allows. If its
 |---|---|
 | Restart the container or unit, or what it depends on | It is stopped, hung or has lost its network. A dependency that works is left alone. |
 | Run a remedy task | It is a `remedy-` task of the incident's machine. |
-| Start a Proxmox guest | It is stopped, must always run, its node is online and your token [allows it](../proxmox/#let-farranest-start-guests). |
-| Go back from an update | Farranest did the update, it is the container's last one, and it was a patch that moved no data. Otherwise it only recommends it. |
+| Start a Proxmox guest | It is stopped, its node is online your token [allows it](../proxmox/#let-farranest-start-guests), and it must always run. That is how every guest starts, until you mark it as stopped now and then. |
+| Go back from an update | Farranest did the update, it is the container's last one, it was a patch that moved no data, its release notes were read and judged, and the container still has that version. Otherwise it only recommends it. |
 | Correct a monitor | The app works, the last change to the monitor was to the statuses it accepts, and the app gives an answer it accepted before. The address never changes and server errors are never accepted. |
 | Prepare a change of the app's configuration | The machine [allows it](../security/#changing-an-apps-files). You always approve it. |
 
@@ -153,9 +153,15 @@ Farranest, not the model, decides whether it worked: the incident's own monitor 
 
 When nothing fixes it, the incident keeps the case in writing: what the watchdog read, what it ruled out and what it would try next. *Copy the case* copies it so you can ask for help elsewhere. Farranest does not send it anywhere.
 
+An action lasts as long as its alert. If the alert closes first, what was waiting for you is dropped, and a late *Approve* tells you that nothing was done. During a maintenance window nothing runs without you: an automatic action waits, and goes ahead at the end if the alert is still open.
+
+What you undo or reject is not proposed again. A restart, a remedy or a start is left out of that incident only. Going back from an update and correcting a monitor are left out for that same change, also in later incidents.
+
+After three automatic actions in a row that fix nothing, the watchdog is braked: it only proposes. *Release the brake* on its page lets it act again and changes no other setting.
+
 If the model fails, Farranest asks again after 2, 5, 15, 30 and 60 minutes while the incident is open, and its own rule acts meanwhile.
 
-Set each action to *automatic*, *ask* or *never* in *Automation → Pilot*, or all of them at once on the watchdog's page. A change of configuration asks even on *automatic*. Pausing the autopilot stops them all, including one that was decided and had not started yet. An action that fails while paused is still undone.
+Set each action to *automatic*, *ask* or *never* in *Automation → Pilot*, or all of them at once on the watchdog's page, which lists what each one does now. Before *automatic* is set there, you see which actions will stop asking. A change of configuration asks even on *automatic*. Pausing the autopilot stops them all, including one that was decided and had not started yet. An action that fails while paused is still undone.
 
 ### When an agent works and how much it reasons
 

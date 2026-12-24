@@ -1827,11 +1827,12 @@ round (`POST /pilot/run`) asks right away.
 
 **Autonomy** exists only for agents that act (today the watchdog with
 `runbooks.on_alert`, `guests.start`, `updates.revert`, `monitors.fix` and `config.edit`, which is always *ask*) and **is the autopilot's policy** for those actions
-(`auto`, `ask` or `never`; when they differ, the agent's page shows the most careful one, and choosing
-one there sets them all). Always true: nothing
+(`auto`, `ask` or `never`; when they differ, `acts.mixed` says so and the page lists each one; choosing
+one there sets them all, and `auto` has to name in `actions` the ones it turns on). Always true: nothing
 destructive is offered; one attempt per object (`Once`); after 3 failed
 automatic actions in a row (`pilot.BrakeAfter`) the agent is braked and its
-actions become proposals until a person sets it back to automatic.
+actions become proposals until a person releases it (`{"release": true}`, which
+touches no policy) or sets it to automatic.
 
 Changing criteria, connection, model, budget, settings or autonomy (`PUT
 /agents/{id}`, restore a version) needs `admin`; with an API key it waits for
@@ -1987,7 +1988,7 @@ user.
    incident's machine), judged by its own run's exit code. The action goes to
    the autopilot as `runbooks.on_alert`, once per incident. `hands.go` adds the other
    three, each only when Farranest's own data allow it: the incident's Proxmox guest, the
-   last update of its container (Farranest's own, a patch that moves no data), and its
+   last update of its container (Farranest's own, a patch with its notes judged that moves no data), and its
    monitor's accepted statuses (only the last edit changed them and the app gives an answer
    accepted before).
 5. The diagnosis is stored on every incident of the group and shown in the
@@ -2176,6 +2177,13 @@ incident's monitor and asks for 3 checks in a row passed over 2 min at least, wi
 incident closed. The app has 5 min to answer and 15 to keep answering. Two incidents never have an
 action running on the same resource, and the pause also stops an action between its decision and its
 application (it becomes a proposal).
+
+An action on an incident lives as long as it (`life.go`): `ready` looks once more before applying, whoever
+decided. With the incident closed it ends as `skipped`; inside a maintenance window an automatic one goes
+back to `awaiting` and `resume` takes it up at the end. `settle` drops the proposals of closed
+incidents, at start too. `pilotgate.Refused` keeps what a person undid or rejected from being offered or
+applied again: within the incident for a restart or a start, for that same change in any incident for
+`updates.revert`, `monitors.fix` and `config.edit`.
 
 Limits a person sets and the AI cannot change: nothing destructive or leaving
 home exists as a pilot action (the one deletion is the 30-day purge of its own
