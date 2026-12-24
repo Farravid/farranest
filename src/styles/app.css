@@ -2043,25 +2043,29 @@ mark {
 .chat-confirm__result[data-state='failed'] {
   color: var(--down);
 }
+.chat-confirm__look {
+  display: block;
+  color: var(--text-2);
+}
 .chat-done {
   padding: var(--s-2) var(--s-3);
   gap: var(--s-1);
 }
-.chat-done__foot {
+.chat-confirm__foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--s-2);
 }
-.chat-done__undone {
+.chat-confirm__undone {
   display: inline-flex;
   align-items: center;
   gap: var(--s-1);
   color: var(--text-2);
   font-size: var(--text-sm);
 }
-.chat-done__undone svg {
+.chat-confirm__undone svg {
   width: 14px;
   height: 14px;
 }

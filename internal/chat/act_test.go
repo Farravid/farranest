@@ -4,13 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/mcp"
 )
@@ -346,6 +350,125 @@ func TestUndoOnlyWhenThereIsOne(t *testing.T) {
 	op.Scopes = []string{"read", "logs", "restart"}
 	if _, _, act = run(op); act.Undo != nil {
 		t.Fatalf("an undo they can't use: %+v", act.Undo)
+	}
+}
+
+// What a person confirms on a card can be undone as what is done without one.
+func TestConfirmedCanBeUndone(t *testing.T) {
+	run := func(c caller.Caller, entries int, confirm bool, status int) *Action {
+		e := newEnv(t)
+		log := audit.New(e.svc.DB, events.NewHub())
+		e.doer.post = func(ctx context.Context, _ string) (int, string) {
+			for range entries {
+				log.Record(ctx, "admin (chat IA)", "container.stop", "container:1:jellyfin", "Stopped", audit.NewUndo("test", map[string]int64{"id": 1}))
+			}
+			return status, `{"id":1}`
+		}
+		conv := e.conv(t, c)
+		_, rec := e.turn(t, c, conv, "stop jellyfin", "", tc("a", "stop_container", `{"container":"1:jellyfin"}`))
+		e.decide(t, c, actionID(t, rec), confirm)
+		_, msgs, _ := e.svc.Get(context.Background(), c.UserID, conv)
+		for _, m := range msgs {
+			for _, v := range m.Tools {
+				if v.Action != nil {
+					return v.Action
+				}
+			}
+		}
+		t.Fatal("no card")
+		return nil
+	}
+	if act := run(admin, 1, true, 201); act.Undo == nil || act.Undo.AuditID == 0 || act.Undo.UndoneAt != nil {
+		t.Errorf("no undo: %+v", act)
+	}
+	op := admin
+	op.Scopes = []string{"read", "logs", "restart"}
+	for what, act := range map[string]*Action{
+		"nothing to undo": run(admin, 0, true, 201), "more than one thing": run(admin, 2, true, 201), "rejected": run(admin, 1, false, 201),
+		"failed": run(admin, 1, true, 500), "not an administrator": run(op, 1, true, 201),
+	} {
+		if act.Undo != nil {
+			t.Errorf("%s: %+v", what, act.Undo)
+		}
+	}
+}
+
+// The card carries the names of what it acts on, also for who reads only its text.
+func TestCardsNameWhatTheyActOn(t *testing.T) {
+	e := newEnv(t)
+	_, rec := e.turn(t, admin, e.conv(t, admin), "what about jellyfin?", "", readLogs, tc("s", "delete_service", `{"serviceId":1}`))
+	act := rec.find("confirm")[0]["call"].(map[string]any)["action"].(map[string]any)
+	if names, _ := act["names"].(map[string]any); names["serviceId"] != "Jellyfin" || !strings.Contains(act["description"].(string), `service "Jellyfin"`) {
+		t.Errorf("%v", act)
+	}
+}
+
+// A container named without its machine is the one the card shows, done at once or after
+// the card: by its name alone it would be looked for only on Farranest's machine.
+func TestAContainerIsCalledWithItsMachine(t *testing.T) {
+	e := newEnv(t)
+	conv := e.conv(t, admin)
+	e.turn(t, admin, conv, "restart radarr", "", tc("a", "restart_container", `{"container":"radarr"}`))
+	_, rec := e.turn(t, admin, conv, "stop sonarr", "", tc("s", "stop_container", `{"container":"sonarr"}`))
+	e.decide(t, admin, actionID(t, rec), true)
+	if got, want := e.doer.changes(), []string{"POST containers/1:radarr/restart", "POST containers/1:sonarr/stop"}; !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+// Only what has no way back says so.
+func TestCardSaysWhatCannotBeUndone(t *testing.T) {
+	e := newEnv(t)
+	for call, final := range map[string]bool{`delete_service {"serviceId":1}`: false, `delete_monitor {"monitorId":20}`: false, `delete_task {"taskId":1}`: false, `docker_prune {"machineId":1,"what":"images"}`: true} {
+		tool, raw, _ := strings.Cut(call, " ")
+		_, rec := e.turn(t, admin, e.conv(t, admin), "do it", "", tc("s", tool, raw))
+		v := rec.find("confirm")[0]["call"].(map[string]any)
+		desc := v["action"].(map[string]any)["description"].(string)
+		if (v["final"] == true) != final || strings.Contains(desc, "cannot be undone") != final {
+			t.Errorf("%s: final %v, %q", tool, v["final"], desc)
+		}
+	}
+}
+
+// In Spanish, what Farranest writes on a card is in Spanish, and what a person or a
+// file wrote stays as it is, even when it is a message of the catalog.
+func TestCardInTheLanguageOfThePerson(t *testing.T) {
+	e := newEnv(t)
+	conv := e.conv(t, admin)
+	_, rec := e.turn(t, admin, conv, "stop jellyfin", "", tc("s", "delete_service", `{"serviceId":1}`))
+	id := rec.find("confirm")[0]["messageId"]
+	if _, err := e.svc.DB.Exec(`UPDATE chat_messages SET calls=json_set(calls,'$[0].action.names',json(?),'$[0].action.why',?,'$[0].action.description',?,'$[0].action.result','Done') WHERE id=?`,
+		`{"serviceId":"Monitors","agentId":"Updates agent","runbookId":"Restart a service"}`, "it changes services.web.ports; no setting that Farranest recognises changes", "Change a configuration file\n+ Monitors", id); err != nil {
+		t.Fatal(err)
+	}
+	read := func(lang string) (string, *Action) {
+		r := httptest.NewRequest("GET", "/x", nil)
+		r.SetPathValue("id", strconv.FormatInt(conv, 10))
+		r.Header.Set("Accept-Language", lang)
+		w := httptest.NewRecorder()
+		l10n.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.svc.hGet(w, r, admin) })).ServeHTTP(w, r)
+		var d struct{ Messages []Message }
+		if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil {
+			t.Fatal(err)
+		}
+		v := d.Messages[1].Tools[0]
+		return v.Title, v.Action
+	}
+	if title, act := read("es"); title != "Borrar un servicio" || *act.Result != "Hecho" || act.Names["serviceId"] != "Monitors" || act.Names["agentId"] != "Agente de actualizaciones" || // spanish:ok the card in Spanish
+		act.Names["runbookId"] != "Reiniciar un servicio" || act.Why != "cambia services.web.ports; no cambia ningún ajuste que Farranest reconozca" || !strings.HasSuffix(act.Description, "\n+ Monitors") { // spanish:ok the card in Spanish
+		t.Errorf("%s: %+v", title, act)
+	}
+	if title, act := read("en"); title != "Delete service" || !strings.HasPrefix(act.Why, "it changes") {
+		t.Errorf("%s: %+v", title, act)
+	}
+}
+
+// Every tool the assistant can use has its title in Spanish.
+func TestToolTitlesInSpanish(t *testing.T) {
+	for _, tl := range mcp.Tools {
+		if es := l10n.Translate("es", tl.Title); es == tl.Title && tl.Title != "Proxmox" && tl.Title != "Runbooks" && tl.Title != "systemd units" {
+			t.Errorf("%s: %q has no Spanish", tl.Name, tl.Title)
+		}
 	}
 }
 

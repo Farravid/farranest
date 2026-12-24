@@ -379,6 +379,7 @@ type Def struct {
 	// Effect: the tool changes something.
 	Effect      bool
 	Destructive bool
+	Restorable  bool // from the audit log
 	// Untrusted: its result carries data from outside Farranest (logs, names, notes).
 	Untrusted bool
 }
@@ -393,7 +394,7 @@ func (s *Server) Defs(c caller.Caller) []Def {
 			schema := t.schema()
 			delete(schema["properties"].(map[string]any), "idempotencyKey")
 			out = append(out, Def{Name: t.Name, Title: t.Title, Description: s.describe(t), Schema: schema,
-				Class: t.class(nil), Effect: t.effect(), Destructive: t.Destructive, Untrusted: len(t.Untrusted) > 0})
+				Class: t.class(nil), Effect: t.effect(), Destructive: t.Destructive, Restorable: t.Restorable, Untrusted: len(t.Untrusted) > 0})
 		}
 	}
 	return out

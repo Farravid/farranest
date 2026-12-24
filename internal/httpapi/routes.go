@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/chat"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/uptime"
 )
 
@@ -39,6 +41,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, c *req) {
 	if c.SessionID != 0 {
 		live = func() bool { return s.Auth.SessionLive(r.Context(), c.SessionID) }
 	}
+	l10n.Keys(r, chat.CallKeys...) // chat-turn
 	s.Hub.Serve(w, r, user, live)
 }
 

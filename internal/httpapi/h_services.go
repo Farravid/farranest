@@ -383,6 +383,42 @@ type monitorSnap struct {
 	Card   *cardMove     `json:"card,omitempty"`
 	// Created is when, for one that was deleted (Engine.Restore).
 	Created int64 `json:"created,omitempty"`
+	// UsedBy are the services that had it when it was deleted.
+	UsedBy []usedBy `json:"usedBy,omitempty"`
+}
+
+type usedBy struct {
+	ID        int64 `json:"id"`
+	CreatedAt int64 `json:"createdAt"` // SQLite gives the number of a deleted service to the next one
+}
+
+// deletedMonitor is how a monitor is, taken before deleting it, to put it back.
+func (s *Server) deletedMonitor(ctx context.Context, id int64) (*monitorSnap, bool) {
+	cfg, token, ok := s.Engine.Snapshot(id)
+	if !ok {
+		return nil, false
+	}
+	snap := &monitorSnap{Config: cfg, Token: token, Created: s.Engine.CreatedAt(ctx, id)}
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT id, created_at FROM services WHERE monitor_id=?`, id)
+	if err != nil {
+		s.Log.Warn("reading the services of a monitor that is deleted", "err", err)
+		return snap, true
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var u usedBy
+		if rows.Scan(&u.ID, &u.CreatedAt) == nil {
+			snap.UsedBy = append(snap.UsedBy, u)
+		}
+	}
+	return snap, true
+}
+
+// giveBack gives a restored monitor to the services that had it and have no other now.
+func (s *Server) giveBack(ctx context.Context, d monitorSnap) {
+	for _, u := range d.UsedBy {
+		s.Store.DB.ExecContext(ctx, `UPDATE services SET monitor_id=? WHERE id=? AND created_at=? AND monitor_id IS NULL`, d.Config.ID, u.ID, u.CreatedAt)
+	}
 }
 
 // cardMove: the change also took the monitor's card from one main monitor to another.
@@ -415,9 +451,9 @@ func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) 
 	// The check created for this service goes with it, unless the
 	// configuration file asks for it.
 	if prev.MonitorID != nil && !s.Engine.Managed(*prev.MonitorID) {
-		if cfg, tok, ok := s.Engine.Snapshot(*prev.MonitorID); ok && cfg.ServiceID != nil && *cfg.ServiceID == id {
-			undo.Monitor = &monitorSnap{Config: cfg, Token: tok, Created: s.Engine.CreatedAt(ctx, cfg.ID)}
-			s.Engine.Delete(ctx, cfg.ID)
+		if snap, ok := s.deletedMonitor(ctx, *prev.MonitorID); ok && snap.Config.ServiceID != nil && *snap.Config.ServiceID == id {
+			undo.Monitor = snap
+			s.Engine.Delete(ctx, snap.Config.ID)
 		}
 	}
 	s.Store.DB.ExecContext(ctx, `DELETE FROM services WHERE id=?`, id)

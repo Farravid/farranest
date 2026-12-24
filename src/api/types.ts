@@ -1119,6 +1119,10 @@ export interface ChatAction {
   tainted: boolean
   /** An earlier change on the same thing was cut: nobody knows whether it was done. */
   unsure?: boolean
+  /** Names of what the arguments point at with an id, by argument. */
+  names?: Record<string, string>
+  /** What to know of the change of a file, whose diff is in the description. */
+  why?: string
   decidedAt: string | null
   result: string | null
   /** Only when what was done can be undone. */
@@ -1134,11 +1138,15 @@ export interface ChatToolCall {
   args: Record<string, unknown>
   effect: boolean
   destructive: boolean
+  /** It deletes something and cannot be undone. */
+  final?: boolean
   state: ChatToolState
   /** Written by Farranest: «12 servicios», «Error 403: …». */
   summary: string
   untrusted: boolean
   action: ChatAction | null
+  /** What a change acts on: «container:1:jellyfin», «monitor:12». */
+  targets?: string[]
 }
 
 export interface ChatMessage {
