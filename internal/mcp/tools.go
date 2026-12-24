@@ -844,7 +844,7 @@ var baseTools = []tool{
 // fixNothing change what Farranest watches, not what fails: no incident ends with them.
 var fixNothing = []string{"create_monitor", "edit_monitor", "set_monitor_state", "create_service", "edit_service", "set_service_state",
 	"decide_discovered", "scan_services", "stop_ignoring", "undo_change",
-	"edit_machine", "set_thresholds", "mark_guest_power", "mute_incident", "scan_network", "skip_update", "discard_update_fix",
+	"edit_machine", "set_thresholds", "mark_guest_power", "mute_incident", "scan_network", "review_house", "skip_update", "discard_update_fix",
 	"restore_agent_version", "undo_pilot_action"}
 
 func init() {

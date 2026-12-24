@@ -254,6 +254,10 @@ type Container struct {
 	NetworkMode  string         `json:"networkMode,omitempty"`
 	ExposedPorts []string       `json:"exposedPorts,omitempty"` // private ports, "2283/tcp"
 	EnvHints     []EnvHint      `json:"envHints,omitempty"`
+	// Created is when Docker made it; an agent that does not say it does not
+	// say ExtraHosts either, the names its extra_hosts give it.
+	Created    string   `json:"created,omitempty"`
+	ExtraHosts []string `json:"extraHosts,omitempty"`
 }
 
 // ContainerNet is one Docker network a container is attached to.

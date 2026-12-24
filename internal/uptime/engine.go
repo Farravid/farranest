@@ -40,6 +40,9 @@ type View struct {
 	Flapping      bool       `json:"flapping"`
 	SuppressedBy  *int64     `json:"suppressedBy"`
 	CertExpiresAt *time.Time `json:"certExpiresAt,omitempty"`
+	// CertIssuedAt: when the certificate began, so its age can be compared
+	// with its lifetime. Nil from an agent that doesn't say it.
+	CertIssuedAt *time.Time `json:"certIssuedAt,omitempty"`
 	// DomainExpiresAt: when the domain's registration ends (domain monitors).
 	DomainExpiresAt *time.Time `json:"domainExpiresAt,omitempty"`
 	// HasAuthSecret: a password or token is saved (the value itself is never sent).
@@ -1503,7 +1506,7 @@ func (e *Engine) pushURL(token string) string {
 type uptimes struct{ d1, d30 *float64 }
 
 func (e *Engine) viewLocked(r *runner, u map[int64]uptimes) View {
-	v := View{Config: r.cfg.redacted(), HasAuthSecret: r.cfg.AuthSecret != "", Status: r.state.Visible(r.cfg.Inactive()), LastMessage: r.state.LastMessage, LatencyMs: r.state.LatencyMs, Flapping: r.state.Flapping, CertExpiresAt: r.state.CertExpiresAt, DomainExpiresAt: r.state.DomainExpires}
+	v := View{Config: r.cfg.redacted(), HasAuthSecret: r.cfg.AuthSecret != "", Status: r.state.Visible(r.cfg.Inactive()), LastMessage: r.state.LastMessage, LatencyMs: r.state.LatencyMs, Flapping: r.state.Flapping, CertExpiresAt: r.state.CertExpiresAt, CertIssuedAt: r.state.CertIssuedAt, DomainExpiresAt: r.state.DomainExpires}
 	v.ConfigKey = r.configKey
 	if r.pushToken != "" {
 		v.PushURL = e.pushURL(r.pushToken)

@@ -52,6 +52,12 @@ func ApplyFacts(ct *agentproto.Container, in *dockerapi.Inspect, nets map[string
 	}
 	sort.Strings(ct.ExposedPorts)
 	ct.EnvHints = EnvHints(in.Config.Env)
+	ct.Created = in.Created
+	for _, h := range in.HostConfig.ExtraHosts {
+		if i := strings.IndexAny(h, ":="); i > 0 {
+			ct.ExtraHosts = append(ct.ExtraHosts, h[:i])
+		}
+	}
 	var list []agentproto.ContainerNet
 	for name, ep := range in.NetworkSettings.Networks {
 		if name == "host" || name == "none" || strings.HasPrefix(ct.NetworkMode, "container:") {

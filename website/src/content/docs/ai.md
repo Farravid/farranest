@@ -125,7 +125,7 @@ The assistant also searches this documentation, which comes inside Farranest and
 
 ## Agents
 
-Besides the assistant, four agents call the model at fixed moments. Each has editable criteria (the instructions it follows, with versions you can roll back), an optional monthly token budget for paid models, and a log of every call. They are under *Automation → Pilot*, where the *What it does on its own* column says what each one settles without asking you, and under which policy.
+Besides the assistant, five agents call the model at fixed moments. Each has editable criteria (the instructions it follows, with versions you can roll back), an optional monthly token budget for paid models, and a log of every call. They are under *Automation → Pilot*, where the *What it does on its own* column says what each one settles without asking you, and under which policy.
 
 | Agent | When it runs | What it may do |
 |---|---|---|
@@ -133,6 +133,7 @@ Besides the assistant, four agents call the model at fixed moments. Each has edi
 | **Inventory agent** | When there are unnamed services or devices: on each autopilot round or once a day, and when you start a round | Suggest names, icons and groups. The autopilot applies them according to its policy for those actions (automatic, ask or never). |
 | **Watchdog** | When an alert opens | Read the incident, what the [`diagnose`](../mcp/#mcp) tool finds about it, logs and metrics, and ask for one action: a restart, a remedy task, starting a Proxmox guest, going back from an update, correcting a monitor or changing the app's configuration. Whether each one runs alone is the autopilot's policy, which starts at *ask*, except a change of configuration, which always waits for you, with its differences. See [What the watchdog can do](#what-the-watchdog-can-do). |
 | **Diagrams agent** | When the homelab's facts have changed: once a day (06:00) or as soon as they are stable. Also once a week, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
+| **House review** | Once a day (02:00), and on *Review now* | Look over the whole homelab for what is not a failure yet, decide what deserves your time, and ask for the same restarts, remedies and configuration changes as the watchdog, under the same policies. See [The house review](#the-house-review). |
 
 The watchdog reads the [skills](#skills) and the documentation too. The agents read with their own narrow permissions and never delete anything. A remedy task is a task of the incident's machine whose name starts with `remedy-`, with a manual trigger, enabled and applied. Its script runs as root, and if the watchdog's autopilot policy is *automatic* it runs without asking: give that name only to narrow fixes that are safe to repeat. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
 
@@ -163,11 +164,43 @@ If the model fails, Farranest asks again after 2, 5, 15, 30 and 60 minutes while
 
 Set each action to *automatic*, *ask* or *never* in *Automation → Pilot*, or all of them at once on the watchdog's page, which lists what each one does now. Before *automatic* is set there, you see which actions will stop asking. A change of configuration asks even on *automatic*. Pausing the autopilot stops them all, including one that was decided and had not started yet. An action that fails while paused is still undone.
 
+### The house review
+
+*Automation → House review* shows what is not an alert yet. Once a model is chosen for its agent, Farranest reviews the whole house every night at 02:00. Without a model it does not run. *Review now* starts one at once.
+
+Farranest gathers the facts first, without the model. It looks for:
+
+- disks that will be full within two weeks if they keep growing as they do;
+- backups that nobody has restored, or that save much less than before;
+- certificates that are about to expire and should have been renewed;
+- containers that restart by themselves, or use nearly all the memory they may;
+- errors that are new in the logs of the containers and the machines;
+- connections to something that is gone, monitors that watch nothing, and machines without a backup or a monitor.
+
+The agent then reads what is odd, looks further with read-only tools, and decides what deserves a notice, why, and what to do. A large homelab goes to the model in parts, and if one part fails the others go on. What the model did not judge is shown as Farranest read it. The agent can also report something else it read in a container's log, but only with the exact line: Farranest looks for that line again, and discards the finding if it is not there.
+
+You get one notice, and only when there is something new. What you were already told stays on the page without another notice, unless it gets more serious. *I know* keeps a finding on the page and out of the notices for as long as it lasts. *Set aside* lists what the agent thought was not worth a notice, with its reason. Two different errors of the same container are two findings, so knowing about one does not hide the other. A log shows at most three that you have not marked as known, and says how many more there are.
+
+A finding ends only when a review has checked that it is gone. For each thing it looks at, a review answers that the problem is there, that it is gone, or that it could not tell and why. Everything it could not tell is listed under *Could not be read* and given to the agent, and the page does not say *Nothing to look at* while that list has something. Some examples:
+
+- A machine that is off, or an agent with log reading turned off. While any machine is off, Farranest also can't tell whether a proxy route leads nowhere, because the app may be on that machine.
+- A disk with less than four days of history, or a log too long to look through whole.
+- Whether the name in a variable such as `DB_HOST` exists, when the agent of that machine is from an earlier version: it does not send the names in `extra_hosts`. Reinstall it.
+- Whether a machine has a backup, when the answer depends on Proxmox and Proxmox does not answer.
+
+Farranest only follows variables that are surely the address of a connection, such as `DB_HOST` or `REDIS_URL`. Of the backup tools, only restic says how much each copy read, so only its jobs are checked for shrinking.
+
+The line of a log, and the agent's words about it, need the *logs* permission. Without it, the finding is shown and says that the permission is missing.
+
+What already has an open alert is left to the watchdog, and is listed as not reviewed. The [monthly report](../notifications/#monthly-report) counts what happened, and does not repeat these findings.
+
+An action goes through the autopilot, with the limits and the brake the watchdog has. There is no alert to close here, so when the app has a monitor Farranest checks that it still answers, and the next review says whether the finding is gone. The agent never acts on Farranest's own containers, on those whose network they use, or on the Docker they run in: it tells you instead.
+
 ### When an agent works and how much it reasons
 
 Both are settings of each agent's page (*Automation → Pilot*, then the agent). They apply from its next call, without a restart, and are not part of its versions: going back to an earlier version leaves them as they are.
 
-**When it works.** The diagrams and inventory agents can wait, so you can choose between *Right away* and *Once a day* at a time of day. The diagrams agent comes set to once a day at 06:00, and the inventory agent to right away. The other agents answer something that has just happened (an alert, an update, your message), so they always work right away.
+**When it works.** The diagrams, inventory and house review agents can wait, so you can choose between *Right away* and *Once a day* at a time of day. The diagrams agent comes set to once a day at 06:00, the house review to once a day at 02:00, and the inventory agent to right away. The house review has *Only when I ask* instead of *Right away*. The other agents answer something that has just happened (an alert, an update, your message), so they always work right away.
 
 Once a day means:
 
@@ -175,11 +208,11 @@ Once a day means:
 - The time is in the time zone of *Settings → General*, also when the clocks change. If that is left at UTC, the server's own time zone counts.
 - If Farranest was off at that time, the pass goes out when it is back on, once, that same day.
 - If the model does not answer, Farranest tries again the same day. It waits longer the longer the failed try took, up to 6 hours. An answer that Farranest could not use counts as the day's pass.
-- What you ask for goes right away: *Regenerate now* on the map, or a round of the autopilot.
+- What you ask for goes right away: *Regenerate now* on the map, *Review now* on the house review, or a round of the autopilot.
 
 The page says when the next pass is due.
 
-**How much it reasons.** *The server decides*, *A little* or *A lot*. *A lot* suits an agent that works at night: it gets 16,000 tokens to reason instead of 4,000, and at least 6 more minutes for each call. A server that does not support this option is asked again without it. Claude Code decides on its own, so there the setting has no effect.
+**How much it reasons.** *The server decides*, *A little* or *A lot*. The house review comes set to *A lot*, and you can change it to any of the three. *A lot* suits an agent that works at night: it gets 16,000 tokens to reason instead of 4,000, and at least 6 more minutes for each call. A server that does not support this option is asked again without it. Claude Code decides on its own, so there the setting has no effect.
 
 An API key that changes either setting waits for your approval, like any other change to an agent.
 

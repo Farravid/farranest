@@ -400,8 +400,8 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 	if pilotgate.OnIncident(r.Action) {
 		p.settle(ctx)
 		var in runbookParams
-		if json.Unmarshal(r.Params, &in) == nil && p.over(ctx, in.IncidentID) {
-			return pilotgate.Decision{Mode: pilotgate.Never, Note: errClosed.Error()}
+		if json.Unmarshal(r.Params, &in) == nil && (p.over(ctx, in.IncidentID) || in.FindingID != 0 && p.gone(ctx, in.FindingID)) {
+			return pilotgate.Decision{Mode: pilotgate.Never, Note: in.closed().Error()}
 		}
 	}
 	p.mu.Lock()

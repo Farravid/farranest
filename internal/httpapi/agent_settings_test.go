@@ -95,8 +95,16 @@ func TestAgentScheduleAndReasoning(t *testing.T) {
 	if ai.n.Load() == 0 {
 		t.Fatal("the next pass did not follow the new time")
 	}
-	if c.srv.Agents.Reasoning("diagrams", "regenerate") != "high" {
+	if c.srv.Agents.Reasoning("diagrams") != "high" {
 		t.Fatal("reasoning")
+	}
+
+	// An agent that reasons a lot says so, and the server can be left to decide.
+	if d := get("review"); d["reasoning"] != "high" {
+		t.Fatalf("review: %v", d["reasoning"])
+	}
+	if st, d := put("review", map[string]any{"reasoning": ""}); st != 200 || d["reasoning"] != "" || get("review")["reasoning"] != "" || c.srv.Agents.Reasoning("review") != "" {
+		t.Fatalf("the server decides: %d %v", st, d["reasoning"])
 	}
 
 	// A new version, and going back to one, leave them alone.

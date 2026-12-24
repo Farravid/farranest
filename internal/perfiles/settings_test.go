@@ -93,20 +93,23 @@ func TestSettingsChangedAtOnce(t *testing.T) {
 	}
 }
 
-// The person's level beats the mode's, and reasoning a lot gets more time.
+// An agent reasons as its profile says until a person chooses, also when what
+// they choose is that the server decides; and reasoning a lot gets more time.
 func TestReasoningOfTheAgent(t *testing.T) {
-	s := openStore(t)
-	mode := &mustGet("updates").Modes[0]
-	was := mode.Reasoning
-	mode.Reasoning = llm.ReasoningLow
-	t.Cleanup(func() { mode.Reasoning = was })
-	if got := s.Reasoning("updates", mode.ID); got != llm.ReasoningLow {
-		t.Fatalf("nobody chose: %q, expected the mode's", got)
+	s, ctx := openStore(t), context.Background()
+	server, high := "", llm.ReasoningHigh
+	if s.Settings("review").Reasoning != high || s.Reasoning("review") != high || s.Reasoning("watchdog") != "" {
+		t.Fatalf("nobody chose: %q and %q", s.Reasoning("review"), s.Reasoning("watchdog"))
 	}
-	high := llm.ReasoningHigh
-	s.ChangeSettings(context.Background(), "updates", SettingsChange{Reasoning: &high})
-	if s.Reasoning("updates", mode.ID) != high || s.Reasoning("watchdog", "diagnosis") != mustMode("watchdog", "diagnosis").Reasoning {
-		t.Fatal("the person's, for that agent only")
+	at := "03:00"
+	s.ChangeSettings(ctx, "review", SettingsChange{DailyAt: &at})
+	if s.Reasoning("review") != high {
+		t.Fatal("another setting changed it")
+	}
+	s.ChangeSettings(ctx, "review", SettingsChange{Reasoning: &server})
+	s.ChangeSettings(ctx, "updates", SettingsChange{Reasoning: &high})
+	if s.Reasoning("review") != "" || s.Reasoning("updates") != high || s.Reasoning("watchdog") != "" {
+		t.Fatal("what the person chose, for that agent only")
 	}
 	if TimeToReason(time.Minute, high) != 7*time.Minute || TimeToReason(20*time.Minute, high) != 40*time.Minute || TimeToReason(time.Minute, llm.ReasoningLow) != time.Minute {
 		t.Fatal("time")

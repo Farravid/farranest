@@ -50,6 +50,9 @@ const (
 // neither that it answers nor that it fails: the time to answer counts from the
 // end of the window, and with nothing else to go by the incident decides.
 func (p *Pilot) holds(ctx context.Context, in runbookParams, start time.Time, answerBy time.Duration) (bool, string, error) {
+	if in.FindingID != 0 {
+		return p.answers(ctx, in, start)
+	}
 	path := fmt.Sprintf("/api/v1/monitors/%d", in.MonitorID)
 	m := p.monitor(ctx, in.MonitorID)
 	manual := m.Type != "push" && m.Type != "job"
@@ -131,6 +134,47 @@ func (p *Pilot) holds(ctx context.Context, in runbookParams, start time.Time, an
 	return true, "", nil
 }
 
+// answers is holds for what the house review asked for, where no alert says
+// whether it is fixed: the action must not have broken the app, and the next
+// review says whether the finding is gone.
+func (p *Pilot) answers(ctx context.Context, in runbookParams, start time.Time) (bool, string, error) {
+	const next = "Done. The next house review says whether it was enough"
+	m := p.monitor(ctx, in.MonitorID)
+	if in.MonitorID == 0 || m.Type == "" || m.Type == "push" || m.Type == "job" || m.Status == "paused" {
+		return false, next, nil
+	}
+	path := fmt.Sprintf("/api/v1/monitors/%d", in.MonitorID)
+	p.call(ctx, []string{"read"}, "POST", path+"/check", nil, nil, nil)
+	since := p.now().Sub(start)
+	var beats []beat
+	if p.read(ctx, path+"/heartbeats?limit=100", &beats) != nil {
+		return since < giveUp, next, nil
+	}
+	slices.SortFunc(beats, func(a, b beat) int { return cmp.Compare(a.T, b.T) })
+	good, first := 0, int64(0)
+	for _, b := range beats {
+		switch {
+		case b.T < start.UnixMilli() || b.Status == "maintenance":
+		case b.Status != "up":
+			good = 0
+		default:
+			if good == 0 {
+				first = b.T
+			}
+			good++
+		}
+	}
+	switch {
+	case good >= holdChecks && p.now().Sub(time.UnixMilli(first)) >= holdFor:
+		return false, "The app keeps answering. The next house review says whether it was enough", nil
+	case m.Status == "maintenance" && since >= giveUp:
+		return false, next, nil
+	case since >= giveUp || good == 0 && since >= answerBy && m.Status != "maintenance":
+		return false, "", errors.New("its monitor does not pass since")
+	}
+	return true, "", nil
+}
+
 type beat struct {
 	T      int64  `json:"t"`
 	Status string `json:"status"`
@@ -148,7 +192,11 @@ func appliedAt(p *Pilot, a *Action) time.Time {
 }
 
 func (in runbookParams) headers(a *Action) map[string]string {
-	return map[string]string{"X-Farranest-Incident": strconv.FormatInt(in.IncidentID, 10), "Idempotency-Key": fmt.Sprintf("pilot-%d", a.ID)}
+	h := map[string]string{"Idempotency-Key": fmt.Sprintf("pilot-%d", a.ID)}
+	if in.IncidentID != 0 {
+		h["X-Farranest-Incident"] = strconv.FormatInt(in.IncidentID, 10)
+	}
+	return h
 }
 
 func applyGuest(ctx context.Context, p *Pilot, a *Action) (any, string, error) {

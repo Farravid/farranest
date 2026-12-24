@@ -131,6 +131,11 @@ var effectTools = []tool{
 	{Name: "scan_network", Title: "Scan the network", Scopes: admin, Class: Ask, Idempotent: true,
 		Description: "Sweeps the configured subnets for devices now. What it finds is in list_devices a moment later.",
 		Build:       func(a args) call { return call{Method: "POST", Path: "/api/v1/network/scan", Body: map[string]any{}} }},
+	{Name: "review_house", Title: "Review the house now", Scopes: admin, Class: Ask, Idempotent: true,
+		Description: "Starts the review of the whole homelab now instead of waiting for its time. It takes minutes: what it finds is in get_house_review when it ends.",
+		Build: func(a args) call {
+			return call{Method: "POST", Path: "/api/v1/house-review/run", Body: map[string]any{}}
+		}},
 	{Name: "skip_update", Title: "Skip a version", Scopes: admin, Class: Ask, On: onContainer, Idempotent: true,
 		Description: "Stops offering one version of a container until a newer one comes out. Without tag, offers again the one that was skipped.",
 		Params:      []param{pContainer(), {Name: "tag", Type: "string", MaxLen: 128, Desc: "Version to skip; empty: stop skipping."}},

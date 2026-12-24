@@ -84,6 +84,18 @@ func TestHTTPStatusAndDegraded(t *testing.T) {
 	}
 }
 
+// The certificate's own dates: the house review compares its age with its life.
+func TestHTTPCertificateDates(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	defer srv.Close()
+	cfg := httpCfg(srv.URL)
+	cfg.IgnoreTLS = true
+	o, cert := probe(t, cfg), srv.Certificate()
+	if o.CertIssuedAt == nil || o.CertExpiresAt == nil || !o.CertIssuedAt.Equal(cert.NotBefore) || !o.CertExpiresAt.Equal(cert.NotAfter) {
+		t.Fatalf("%v %v", o.CertIssuedAt, o.CertExpiresAt)
+	}
+}
+
 func TestHTTPJSONPath(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"data":{"checks":[{"status":"pass"},{"status":"fail"}]}}`))

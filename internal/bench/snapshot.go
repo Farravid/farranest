@@ -173,7 +173,7 @@ func (s State) files(text string, folders map[string]string) error {
 // Farranest's tables that are a record of what happened, or what it finds by
 // itself. Everything in the others is a setting: one that is new is too.
 var records = regexp.MustCompile(`^(agent_(activity|calls|corrections)|approvals|app_edits|apt_runs|audit|backup_stores|chat_.*|device_(events|ips)|egress_.*|` +
-	`heartbeats|homelab_(changes|state)|idempotency|incident_.*|job_(reviews|runs)|jobs|machine_(metrics|rollups)|map_diagrams|packages|pilot_(actions|state)|` +
+	`heartbeats|homelab_(changes|state)|house_findings|idempotency|incident_.*|job_(reviews|runs)|jobs|machine_(metrics|rollups)|map_diagrams|packages|pilot_(actions|state)|` +
 	`repo_cache|review_items|rollups|runbook_runs|sessions|smart_.*|sqlite_.*|task_versions|update_(assessments|fixes|items|reviews|runs))$`)
 
 // noise are the columns of a setting that Farranest fills in by itself.
@@ -194,8 +194,9 @@ func kept(table string, r map[string]any) bool {
 	case "discovered":
 		return r["state"] != "pending"
 	case "kv":
-		// Farranest notes the month of its last report 10 minutes after it starts.
-		return r["key"] != "report.monthly"
+		// Farranest notes the month of its last report 10 minutes after it starts,
+		// and since when it reviews the house after 5.
+		return r["key"] != "report.monthly" && r["key"] != "house-review"
 	case "incidents":
 		return r["acked_at"] != nil || r["silenced_until"] != nil
 	case "maintenance":

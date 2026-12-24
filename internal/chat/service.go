@@ -719,7 +719,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		}
 		msgs, start := s.history(keep, t.conv)
 		_, _, err = l.Run(tctx, llm.Request{System: s.Agents.System("assistant", "chat"), Messages: withHouse(msgs, start, h.house), Tools: tools,
-			MaxTokens: perfiles.MaxTokens("assistant", "chat"), Reasoning: s.Agents.Reasoning("assistant", "chat")})
+			MaxTokens: perfiles.MaxTokens("assistant", "chat"), Reasoning: s.Agents.Reasoning("assistant")})
 		waits = err == nil && h.card
 		if err != nil || !t.take(keep, false, emit) {
 			break

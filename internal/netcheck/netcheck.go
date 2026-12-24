@@ -83,6 +83,7 @@ type Result struct {
 	Message       string     `json:"message"`
 	NetError      bool       `json:"netError,omitempty"` // connection, DNS or timeout
 	CertExpiresAt *time.Time `json:"certExpiresAt,omitempty"`
+	CertIssuedAt  *time.Time `json:"certIssuedAt,omitempty"`
 	Kind          string     `json:"kind,omitempty"` // see uptime.Result.Kind
 }
 
@@ -286,7 +287,7 @@ func (c *Checker) HTTP(ctx context.Context, cfg Spec) Result {
 	var warnBefore time.Duration
 	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
 		cert := resp.TLS.PeerCertificates[0]
-		o.CertExpiresAt = &cert.NotAfter
+		o.CertExpiresAt, o.CertIssuedAt = &cert.NotAfter, &cert.NotBefore
 		warnBefore = certWarnBefore(cert, cfg.TLSWarnDays)
 	}
 	code := resp.StatusCode
@@ -653,7 +654,7 @@ func (c *Checker) TLS(ctx context.Context, cfg Spec) Result {
 		return Result{Outcome: Fail, Message: "The server presents no certificate"}
 	}
 	exp := certs[0].NotAfter
-	o := Result{LatencyMs: ms(time.Since(start)), CertExpiresAt: &exp}
+	o := Result{LatencyMs: ms(time.Since(start)), CertExpiresAt: &exp, CertIssuedAt: &certs[0].NotBefore}
 	left := time.Until(exp)
 	days := int(left.Hours() / 24)
 	warn := cfg.TLSWarnDays

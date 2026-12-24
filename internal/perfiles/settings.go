@@ -10,6 +10,9 @@ import (
 	"github.com/farravid/farranest/internal/schedule"
 )
 
+// settings are those of an agent nobody has set.
+func (p Profile) settings() Settings { return Settings{DailyAt: p.DailyAt, Reasoning: p.Reasoning} }
+
 // Settings are when an agent works and how much its model reasons
 // (agent_settings). They are not part of a version.
 type Settings struct {
@@ -68,14 +71,14 @@ func scanSettings(row interface{ Scan(...any) error }, id *string) (Settings, er
 func (s *Store) Settings(id string) Settings {
 	p, _ := Get(id)
 	if s == nil {
-		return Settings{DailyAt: p.DailyAt}
+		return p.settings()
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if v, ok := s.set[id]; ok {
 		return v
 	}
-	return Settings{DailyAt: p.DailyAt}
+	return p.settings()
 }
 
 // SettingsChange is what a request changes of an agent's settings (nil: it
@@ -111,7 +114,7 @@ func (s *Store) ChangeSettings(ctx context.Context, id string, c SettingsChange)
 	defer tx.Rollback()
 	was, err = scanSettings(tx.QueryRowContext(ctx, `SELECT agent,daily_at,daily_set,reasoning FROM agent_settings WHERE agent=?`, id), new(string))
 	if errors.Is(err, sql.ErrNoRows) {
-		was, err = Settings{DailyAt: p.DailyAt}, nil
+		was, err = p.settings(), nil
 	}
 	if err != nil {
 		return was, now, err
@@ -148,14 +151,9 @@ func (s *Store) Daily(id string, loc *time.Location) schedule.Daily {
 	return schedule.Daily{At: v.DailyAt, Loc: loc, Since: v.DailySet}
 }
 
-// Reasoning is how much the model may reason in a mode: what the person chose
-// for the agent, else the mode's.
-func (s *Store) Reasoning(agent, mode string) string {
-	if r := s.Settings(agent).Reasoning; r != "" {
-		return r
-	}
-	return mustMode(agent, mode).Reasoning
-}
+// Reasoning is how much the model of an agent may reason; "" is as much as its
+// server says.
+func (s *Store) Reasoning(agent string) string { return s.Settings(agent).Reasoning }
 
 // TimeToReason is how long a call that may take t gets at a reasoning level:
 // when the model reasons a lot, twice as long and never less than 6 minutes more.

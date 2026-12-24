@@ -26,6 +26,7 @@ import { MonitorList } from './pages/MonitorList'
 import { ContainerDetail, MachineDetail, Machines } from './pages/Machines'
 import { RunDetail } from './pages/Runbooks'
 import { ActivityPage } from './pages/Activity'
+import { HouseReviewPage } from './pages/HouseReview'
 import { MapPage } from './pages/Map'
 import { SessionCtx, type Session } from './session'
 
@@ -95,6 +96,7 @@ function Routes({ path }: { path: string }) {
   if ((m = match('/automation/backups/:id', p)) && /^\d+$/.test(m.id)) return <JobDetailPage key={m.id} id={Number(m.id)} />
   if (p === '/automation/pilot') return <AgentsPage />
   if ((m = match('/automation/pilot/:id', p))) return <AgentDetailPage key={m.id} id={m.id} />
+  if (p === '/automation/review') return <HouseReviewPage />
   if (p === '/automation/activity') return <ActivityPage />
   if ((m = match('/automation/activity/runs/:id', p))) return <RunDetail key={m.id} id={Number(m.id)} />
 

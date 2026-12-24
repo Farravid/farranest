@@ -9,6 +9,7 @@ import (
 	"errors"
 	"github.com/farravid/farranest/internal/appedit"
 	"github.com/farravid/farranest/internal/diagrams"
+	"github.com/farravid/farranest/internal/housereview"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"io"
 	"io/fs"
@@ -94,6 +95,8 @@ type Server struct {
 	Report *report.Monthly
 	// Map is the homelab map's diagrams; nil hides its routes.
 	Map *diagrams.Service
+	// HouseReview nil hides its routes.
+	HouseReview *housereview.Service
 	// Pilot is the autopilot's gate (phase 8): flows that act on their own
 	// ask it first. Nil: they act as before.
 	Pilot pilotgate.Gate

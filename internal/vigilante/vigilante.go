@@ -719,7 +719,7 @@ func (v *Vigilante) targets(ctx context.Context, incs []*incident) ([]target, []
 		}
 	}
 	// The remedies of the machine each incident is on.
-	byMachine := map[int64][]remedy{}
+	byMachine := map[int64][]Remedy{}
 	for _, in := range incs {
 		m := in.machineID(v.LocalMachine)
 		if _, ok := byMachine[m]; !ok {

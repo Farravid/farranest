@@ -581,7 +581,7 @@ export function AgentDetailPage({ id }: { id: string }) {
                       value={once ? 'daily' : 'now'}
                       onChange={(v) => !readOnly && setDaily(v === 'daily')}
                       options={[
-                        { value: 'now', label: t('ag.rightAway') },
+                        { value: 'now', label: t(a.id === 'review' ? 'ag.onlyAsked' : 'ag.rightAway') },
                         { value: 'daily', label: t('ag.onceADay') },
                       ]}
                     />
@@ -590,7 +590,7 @@ export function AgentDetailPage({ id }: { id: string }) {
                     )}
                   </div>
                   <span className="field__hint">
-                    {t(once ? 'ag.onceADayHint' : 'ag.rightAwayHint')}
+                    {t(once ? 'ag.onceADayHint' : a.id === 'review' ? 'ag.onlyAskedHint' : 'ag.rightAwayHint')}
                     {once && dailyAt === a.schedule.dailyAt && a.schedule.next && ` ${t('ag.nextPass', { when: fmt.dateTime(a.schedule.next) })}`}
                   </span>
                 </>

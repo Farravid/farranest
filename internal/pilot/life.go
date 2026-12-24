@@ -17,7 +17,10 @@ import (
 // incident closes, it is not applied and nobody is asked about it any more;
 // while somebody works on what it touches, it waits.
 
-var errClosed = errors.New("the alert already closed")
+var (
+	errClosed = errors.New("the alert already closed")
+	errGone   = errors.New("the house review no longer has it as pending")
+)
 
 const (
 	pausedNote      = "pilot paused"
@@ -30,10 +33,28 @@ func (p *Pilot) over(ctx context.Context, incidentID int64) bool {
 	return p.DB.QueryRowContext(ctx, `SELECT ended_at FROM incidents WHERE id=?`, incidentID).Scan(&ended) == nil && ended.Valid
 }
 
+// gone says whether a finding of the house review ended, or a person said they
+// know about it: nobody needs its action any more.
+func (p *Pilot) gone(ctx context.Context, finding int64) bool {
+	var over bool
+	return p.DB.QueryRowContext(ctx, `SELECT ended_at IS NOT NULL OR known_at IS NOT NULL FROM house_findings WHERE id=?`, finding).Scan(&over) == nil && over
+}
+
+// closed is why an action whose reason is over is skipped.
+func (in runbookParams) closed() error {
+	if in.FindingID != 0 {
+		return errGone
+	}
+	return errClosed
+}
+
 // overFor says whether a's incident closed with no other to act for: an action
 // that several incidents cite passes to the next one still open. A correction
 // changes its own monitor, so it stays with that monitor's incidents.
 func (p *Pilot) overFor(ctx context.Context, a *Action, in *runbookParams) bool {
+	if in.FindingID != 0 {
+		return p.gone(ctx, in.FindingID)
+	}
 	if !p.over(ctx, in.IncidentID) {
 		return false
 	}
@@ -58,7 +79,7 @@ func (p *Pilot) ready(ctx context.Context, a *Action) bool {
 	var in runbookParams
 	onIncident := pilotgate.OnIncident(a.Action) && a.param(&in) == nil
 	if onIncident && p.overFor(ctx, a, &in) {
-		p.skipped(ctx, a, errClosed)
+		p.skipped(ctx, a, in.closed())
 		return false
 	}
 	if p.held(ctx, a) {
@@ -158,7 +179,9 @@ func (p *Pilot) monitor(ctx context.Context, id int64) (m monitorView) {
 // away, and their buttons answer that the alert closed.
 func (p *Pilot) settle(ctx context.Context) {
 	for _, id := range p.ids(ctx, `SELECT a.id FROM pilot_actions a JOIN incidents i ON i.id=json_extract(iif(json_valid(a.params),a.params,'{}'),'$.incidentId')
-		WHERE a.state='awaiting' AND i.ended_at IS NOT NULL`) {
+		WHERE a.state='awaiting' AND i.ended_at IS NOT NULL
+		UNION SELECT a.id FROM pilot_actions a JOIN house_findings f ON f.id=json_extract(iif(json_valid(a.params),a.params,'{}'),'$.findingId')
+		WHERE a.state='awaiting' AND (f.ended_at IS NOT NULL OR f.known_at IS NOT NULL)`) {
 		a, ok := p.get(ctx, id)
 		var in runbookParams
 		if !ok || !pilotgate.OnIncident(a.Action) || a.param(&in) != nil || !p.overFor(ctx, a, &in) {
@@ -170,7 +193,7 @@ func (p *Pilot) settle(ctx context.Context) {
 			continue
 		}
 		if n, _ := res.RowsAffected(); n == 1 {
-			p.skipped(ctx, a, errClosed)
+			p.skipped(ctx, a, in.closed())
 			p.withdraw(ctx, a)
 		}
 	}

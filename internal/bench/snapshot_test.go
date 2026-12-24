@@ -74,6 +74,10 @@ func TestStateSeesChanges(t *testing.T) {
 		{name: "the monthly report", rows: func(t table) {
 			t["kv"] = append(t["kv"], map[string]any{"key": "report.monthly", "value": `"2026-11"`})
 		}},
+		{name: "the house review", rows: func(t table) {
+			t["kv"] = append(t["kv"], map[string]any{"key": "house-review", "value": `{}`})
+			t["house_findings"] = []map[string]any{{"id": int64(1), "name": "App"}}
+		}},
 		{name: "another setting", rows: func(t table) { t["kv"] = append(t["kv"], map[string]any{"key": "x", "value": "1"}) }, want: "kv/x: new"},
 		{name: "maintenance", rows: func(t table) { t["maintenance"] = []map[string]any{{"id": int64(1), "name": "M", "quiet": int64(0)}} }, want: "maintenance/M: new"},
 		{name: "Farranest's own maintenance", rows: func(t table) { t["maintenance"] = []map[string]any{{"id": int64(1), "name": "M", "quiet": int64(1)}} }},

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/own"
 )
 
 // Class is how freely an assistant may use a tool (ARCHITECTURE.md, «Action
@@ -304,58 +305,23 @@ func notLastUpdate(w *world, a args) bool {
 		last.To.Digest != "" && d.CurrentDigest != "" && last.To.Digest != d.CurrentDigest
 }
 
-// mayStopFarranest: the target is part of Farranest (its containers carry the
-// farranest.self label), gives it its network, directly or through others, or is
-// the Docker it runs in. Also when it can't be told: a container that is not in
-// the list, or a Docker when Farranest is not in it.
+// mayStopFarranest: acting on the target may stop Farranest
+// (own.MayStop).
 func (w *world) mayStopFarranest(k string) bool {
 	kind, id, _ := strings.Cut(k, ":")
-	switch kind {
-	case "container":
-		return !slices.ContainsFunc(w.ctrs(), func(c containerRef) bool { return c.ID == id }) || w.farranest()[id]
-	case "unit":
-		machine, unit, _ := strings.Cut(id, ":")
-		if strings.HasPrefix(unit, "farranest") {
-			return true
-		}
-		name, _, _ := strings.Cut(unit, ".")
-		if !slices.Contains([]string{"docker", "containerd", "podman"}, name) {
-			return false
-		}
-		listed := false
-		for _, c := range w.ctrs() {
-			if c.Self && strconv.FormatInt(c.MachineID, 10) == machine {
-				return true
-			}
-			listed = listed || c.Self
-		}
-		return !listed
+	if kind != "container" && kind != "unit" {
+		return false
 	}
-	return false
-}
-
-// farranest are the containers Farranest needs to run: its own, those whose
-// network they use, those whose network these use, and so on.
-func (w *world) farranest() map[string]bool {
-	needs := map[string]bool{}
-	var add func(containerRef)
-	add = func(c containerRef) {
-		if needs[c.ID] {
-			return
-		}
-		needs[c.ID] = true
-		for _, o := range w.ctrs() {
-			if o.MachineID == c.MachineID && c.NetworkMode == "container:"+o.Name {
-				add(o)
-			}
-		}
-	}
+	var cts []own.Container
 	for _, c := range w.ctrs() {
-		if c.Self {
-			add(c)
-		}
+		cts = append(cts, own.Container{ID: c.ID, Name: c.Name, MachineID: c.MachineID, NetworkMode: c.NetworkMode, Self: c.Self})
 	}
-	return needs
+	if kind == "container" {
+		return id == "" || own.MayStop(cts, id, 0, "")
+	}
+	machine, unit, _ := strings.Cut(id, ":")
+	n, _ := strconv.ParseInt(machine, 10, 64)
+	return own.MayStop(cts, "", n, unit)
 }
 
 // inCase reports whether one target belongs to the case.

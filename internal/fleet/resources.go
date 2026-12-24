@@ -312,6 +312,8 @@ type ContainerView struct {
 	Labels       map[string]string    `json:"-"`
 	ImageDigests []string             `json:"-"`
 	EnvHints     []agentproto.EnvHint `json:"-"`
+	Created      string               `json:"-"`
+	ExtraHosts   []string             `json:"-"`
 }
 
 func (f *Fleet) containerView(views []uptime.View, mid int64, local bool, c agentproto.Container) ContainerView {
@@ -319,7 +321,7 @@ func (f *Fleet) containerView(views []uptime.View, mid int64, local bool, c agen
 		RestartCount: c.RestartCount, ExitCode: c.ExitCode, StartedAt: c.StartedAt, Ports: c.Ports, ComposeProject: c.ComposeProject, ComposeService: c.ComposeService,
 		CPUPct: c.CPUPct, MemBytes: c.MemBytes, MemLimitBytes: c.MemLimitBytes, NetRxBps: c.NetRxBps, NetTxBps: c.NetTxBps,
 		Local: local, Labels: c.Labels, ImageDigests: c.ImageDigests,
-		Networks: c.Networks, NetworkMode: c.NetworkMode, ExposedPorts: c.ExposedPorts, EnvHints: c.EnvHints,
+		Networks: c.Networks, NetworkMode: c.NetworkMode, ExposedPorts: c.ExposedPorts, EnvHints: c.EnvHints, Created: c.Created, ExtraHosts: c.ExtraHosts,
 		Self: c.Labels["farranest.self"] == "true"}
 	if v.Ports == nil {
 		v.Ports = []string{}

@@ -643,14 +643,14 @@ func TestStrictestPolicy(t *testing.T) {
 // pilot's policy of its actions, the others don't carry one.
 func TestAgentsSayWhatTheyDecide(t *testing.T) {
 	c := newAgentsServer(t)
-	want := map[string]string{"watchdog": "restarts", "updates": "verdicts", "inventory": "applies", "diagrams": "diagrams", "assistant": "confirm"}
+	want := map[string]string{"watchdog": "restarts", "updates": "verdicts", "inventory": "applies", "diagrams": "diagrams", "assistant": "confirm", "review": "restarts"}
 	for id, kind := range want {
 		_, d := c.do("GET", "/api/v1/agents/"+id, nil, false)
 		dec, _ := d["decides"].(map[string]any)
 		if dec["kind"] != kind {
 			t.Fatalf("%s decides: %v", id, d["decides"])
 		}
-		if (id == "watchdog" || id == "inventory") != (dec["policy"] != nil) {
+		if (id == "watchdog" || id == "inventory" || id == "review") != (dec["policy"] != nil) {
 			t.Fatalf("%s policy: %v", id, dec["policy"])
 		}
 	}

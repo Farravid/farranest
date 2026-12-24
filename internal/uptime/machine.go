@@ -45,6 +45,7 @@ type Observation struct {
 	Message         string
 	NetError        bool // connection, DNS or timeout: check Farranest's own network before counting it
 	CertExpiresAt   *time.Time
+	CertIssuedAt    *time.Time
 	DomainExpiresAt *time.Time
 	// Stage marks a step inside one bad state that deserves its own notice
 	// (a domain 7 days from expiry after the first warning at 30).
@@ -127,6 +128,7 @@ type State struct {
 	LastMessage   string      `json:"lastMessage"`
 	LatencyMs     *float64    `json:"latencyMs"`
 	CertExpiresAt *time.Time  `json:"certExpiresAt,omitempty"`
+	CertIssuedAt  *time.Time  `json:"certIssuedAt,omitempty"`
 	DomainExpires *time.Time  `json:"domainExpiresAt,omitempty"`
 	Stage         string      `json:"stage,omitempty"` // Observation.Stage of the last counted check
 }
@@ -208,7 +210,7 @@ func Step(s State, o Observation, p Policy, env Env) (State, []Effect, time.Dura
 	s.LastMessage = o.Message
 	s.LatencyMs = o.LatencyMs
 	if o.CertExpiresAt != nil {
-		s.CertExpiresAt = o.CertExpiresAt
+		s.CertExpiresAt, s.CertIssuedAt = o.CertExpiresAt, o.CertIssuedAt
 	}
 	if o.DomainExpiresAt != nil {
 		s.DomainExpires = o.DomainExpiresAt

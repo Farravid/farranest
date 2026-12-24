@@ -639,7 +639,10 @@ type runbookParams struct {
 	// farranest.pilot=off label.
 	ContainerID string `json:"containerId,omitempty"`
 	IncidentID  int64  `json:"incidentId"`
-	MonitorID   int64  `json:"monitorId"`
+	// FindingID is what the house review found, when no incident is behind the
+	// action.
+	FindingID int64 `json:"findingId,omitempty"`
+	MonitorID int64 `json:"monitorId"`
 	// Unit on MachineID instead of a runbook: a systemd unit the vigilante
 	// asked to restart (its incident's own service).
 	MachineID int64  `json:"machineId,omitempty"`
@@ -668,7 +671,7 @@ func applyRunbook(ctx context.Context, p *Pilot, a *Action) (any, string, error)
 	var run struct {
 		ID int64 `json:"id"`
 	}
-	h := map[string]string{"X-Farranest-Incident": strconv.FormatInt(in.IncidentID, 10), "Idempotency-Key": fmt.Sprintf("pilot-%d", a.ID)}
+	h := in.headers(a)
 	if in.TaskID != 0 {
 		// Not a runbook route: no X-Farranest-Incident, the journal has it.
 		if err := p.call(ctx, []string{"read", "restart"}, "POST", fmt.Sprintf("/api/v1/tasks/%d/run", in.TaskID), map[string]any{}, map[string]string{"Idempotency-Key": h["Idempotency-Key"]}, nil); err != nil {
@@ -704,7 +707,9 @@ func applyEdit(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
 	if err := a.param(&in); err != nil || in.ContainerID == "" {
 		return nil, "", errors.New("the change is missing")
 	}
-	h := map[string]string{"X-Farranest-Incident": strconv.FormatInt(in.IncidentID, 10), "X-Farranest-Pilot-Action": strconv.FormatInt(a.ID, 10)}
+	h := in.headers(a)
+	delete(h, "Idempotency-Key")
+	h["X-Farranest-Pilot-Action"] = strconv.FormatInt(a.ID, 10)
 	if err := p.call(ctx, []string{"admin"}, "POST", "/api/v1/containers/"+esc(in.ContainerID)+"/files/content", in.Edit, h, nil); err != nil {
 		return nil, "", err
 	}

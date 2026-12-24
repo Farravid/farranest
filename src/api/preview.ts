@@ -40,6 +40,8 @@ import type {
   DeviceTimeline,
   NetworkSettings,
   ScannerStatus,
+  HouseFinding,
+  HouseReviewState,
   MapState,
   Approval,
   AuditEntry,
@@ -1555,6 +1557,17 @@ const demoAgents: DemoAgent[] = [
         action: 'Restart gluetun because of the Radarr alert: the pilot does it and checks whether it is fixed', actionId: 31 }),
     ],
   },
+  {
+    id: 'review', title: 'House review', purpose: 'Looks at the whole homelab once a day for what is not a failure yet, and tells only what is new.',
+    toolsNote: 'Farranest reads every machine, container, backup and connection and hands over what is odd, with its proof. It can also query with read-only tools, and ask for an action on what it finds; the pilot decides.', tools: [],
+    model: agentModel(null), choice: null, autonomy: 'auto', acts: { actions: ['runbooks.on_alert', 'config.edit'], policies: { 'runbooks.on_alert': 'auto', 'config.edit': 'ask' }, mixed: false, brakedSince: null }, decides: { kind: 'restarts', policy: 'auto' }, budget: noBudget(), ...works('02:00'), reasoning: 'high', modified: false, version: 0, updatedBy: null, updatedAt: null,
+    modes: [modeOf('house', 'House', 'Once a day at the time set here, over the whole homelab in parts, and when a person presses "Review now".', 'Which findings deserve a person’s time, why and what to do.', 4000,
+      '{"findings": [{"id": 1, "tell": true, "why": "...", "todo": "..."}], "also": []}', ['container_logs', 'unit_logs', 'get_machine', 'machine_metrics', 'homelab_changes'], ['run_runbook', 'restart_unit', 'run_task', 'edit_app_config'])],
+    activity: { today: 0, week: 0, errors: 0, corrections: 0, actions: 0, last: null }, recent: [],
+    criteria: '', originalCriteria: 'You are the Farranest house review. Farranest is a homelab dashboard. Once a day you look at what is odd in the whole house and decide what deserves a person’s time.',
+    versions: [], saved: [],
+    log: [call(1, 7 * HOUR, 'house', 'House review, part 1 of 1', '/automation/review', '5 findings', { tools: [{ tool: 'container_logs' }, { tool: 'machine_metrics' }] })],
+  },
 ]
 const nextAt = (hhmm: string) => {
   const d = new Date(now())
@@ -1843,6 +1856,10 @@ PATCH /api/v1/devices/{mac}|network|admin|Name, group, notes, known, muted
 DELETE /api/v1/devices/{mac}|network|destructive|Forget a device (with a key: approval)
 GET /api/v1/network/scanner|network|read|State of farranest-scanner
 POST /api/v1/network/scan|network|admin|Scan now
+GET /api/v1/house-review|automation|read|What the house review found, how the last one went and when the next one is
+POST /api/v1/house-review/run|automation|admin|Review the whole house now, in the background
+POST /api/v1/house-review/findings/{id}/known|automation|admin|Mark a finding as known
+DELETE /api/v1/house-review/findings/{id}/known|automation|admin|Count a known finding again
 GET /api/v1/map|map|read|The map diagrams, whether the archify container and AI are available, and the last generation
 POST /api/v1/map/regenerate|map|admin|Redraw the map: what changed, one diagram or all of them
 POST /api/v1/map/token|map|read|Short token to load the diagram pages
@@ -1949,6 +1966,8 @@ const MCP_TOOLS: McpTool[] = [
   ['get_incident', 'An incident with its context (and logs if allowed)', ['read'], true],
   ['list_machines', 'Machines and their status', ['read'], true],
   ['get_machine', 'A machine with CPU, RAM, disks and GPU', ['read'], true],
+  ['get_house_review', 'What the house review found', ['read'], true],
+  ['review_house', 'Review the whole house now', ['admin'], false],
   ['machine_metrics', 'Metric series of a machine', ['read'], true],
   ['machine_disks', 'Disk health (SMART) of a machine', ['read'], true],
   ['machine_storage', 'Mounts of a machine, with space and inodes', ['read'], true],
@@ -2241,6 +2260,50 @@ const mapState = (): MapState => ({
   last: { at: iso(now() - 3 * HOUR), scope: 'auto', by: 'rules', tokens: 0, durationMs: 1840, affected: ['overview', 'machine-atlas'], redone: ['overview', 'machine-atlas'] },
   maxInstructions: 1500,
 })
+let houseRunning = false
+let houseLast = iso(now() - 7 * HOUR)
+const seen = iso(now() - 7 * HOUR)
+const houseFindings: HouseFinding[] = [
+  {
+    id: 1, kind: 'disk_fills', resource: 'disk:1:/srv', machineId: 1, name: '/srv', link: '/infrastructure/machines/1', level: 2, title: 'The disk /srv of atlas will be full in 9 days',
+    detail: 'It is at 91% (737 GB free) and has kept growing for the last two weeks', verdict: 'tell', why: 'The photos, the documents and the media library live on it. When it fills up, the nightly backup and the uploads fail together.',
+    todo: 'See what grew with the folders view of atlas. The downloads folder is the first place to look.', firstSeen: seen, lastSeen: seen, notifiedAt: seen,
+  },
+  {
+    id: 2, kind: 'log_errors', resource: 'container:1:paperless', machineId: 1, name: 'paperless', link: '/containers/1:paperless', level: 1, title: 'New errors in the log of paperless',
+    detail: 'The same line, 14 times in the last day', proof: '[ERROR] [celery] Mail account scans@example.com: authentication failed', verdict: 'tell',
+    why: 'Since yesterday it can’t sign in to the mailbox it takes scans from, so what you send by mail is not filed.', todo: 'Renew the mailbox password in Paperless, under Mail.', firstSeen: seen, lastSeen: seen, notifiedAt: seen,
+  },
+  {
+    id: 3, kind: 'restarts', resource: 'container:1:vaultwarden', machineId: 1, name: 'vaultwarden', link: '/containers/1:vaultwarden', level: 1, title: 'vaultwarden restarts by itself',
+    detail: 'Docker has restarted it 4 times. It last started 6 h ago', verdict: 'aside', why: 'The four restarts came together while the machine was starting, and it has been steady since.', firstSeen: seen, lastSeen: seen,
+  },
+  {
+    id: 4, kind: 'no_backup', resource: 'machine:2', machineId: 2, name: 'tower', link: '/infrastructure/machines/2', level: 1, title: 'tower has no backup',
+    detail: 'It has no scheduled backup, and no backup store has a copy of it', verdict: 'tell', why: 'It is a desktop that is often off, and nothing copies its files.', firstSeen: iso(now() - 12 * DAY), lastSeen: seen,
+    notifiedAt: iso(now() - 12 * DAY), knownAt: iso(now() - 11 * DAY), knownBy: 'admin',
+  },
+]
+const houseFinding = (id: string) => houseFindings.find((f) => f.id === +id) ?? fail(404, 'not_found', 'That finding is no longer there')
+on('GET', '/house-review', (): HouseReviewState => ({
+  ai: true,
+  running: houseRunning,
+  next: nextAt('02:00'),
+  last: { at: houseLast, durationMs: 194_000, by: 'schedule', machines: 2, containers: containers.length, unread: [{ kinds: ['log_errors'], machine: 'tower', names: [], why: 'Reading logs is turned off in its agent' }], parts: 1, failed: 0, found: 4, new: 3, discarded: 0, tokens: 18_240, model: 'local-model' },
+  findings: houseFindings,
+  ended: [],
+}))
+on('POST', '/house-review/run', () => {
+  if (houseRunning) fail(409, 'conflict', 'The house is already being reviewed')
+  houseRunning = true
+  setTimeout(() => {
+    houseRunning = false
+    houseLast = iso(now())
+  }, 6000)
+  return { started: true }
+})
+on('POST', '/house-review/findings/{id}/known', (m) => Object.assign(houseFinding(m[1]), { knownAt: iso(now()), knownBy: user.username }))
+on('DELETE', '/house-review/findings/{id}/known', (m) => Object.assign(houseFinding(m[1]), { knownAt: undefined, knownBy: undefined }))
 on('GET', '/map', () => mapState())
 on('GET', '/map/summary', (): MapSummary => ({
   machines: machines
