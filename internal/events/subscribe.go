@@ -4,5 +4,5 @@ package events
 // homelab map rebuilds on them). Call the returned func to stop; like web
 // clients, a slow subscriber misses events rather than blocking Publish.
 func (h *Hub) Subscribe() (<-chan Event, func()) {
-	return h.subscribe()
+	return h.subscribe(0)
 }

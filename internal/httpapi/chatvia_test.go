@@ -63,3 +63,26 @@ func TestChatCannotApplyHostFix(t *testing.T) {
 		t.Fatalf("chat applying a host fix: %d %s %v", st, body, err)
 	}
 }
+
+// A chat turn goes on without its page, but not past the session it was asked from.
+func TestChatEndsWithItsSession(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	ctx := context.Background()
+	var session, user int64
+	if err := c.srv.Store.DB.QueryRow(`SELECT id,user_id FROM sessions ORDER BY id DESC LIMIT 1`).Scan(&session, &user); err != nil {
+		t.Fatal(err)
+	}
+	sam := caller.Caller{Kind: "user", UserID: user, SessionID: session, Via: "chat"}
+	if st, _, err := c.srv.Do(ctx, sam, "GET", "/api/v1/monitors", nil, nil); err != nil || st != 200 {
+		t.Fatalf("signed in: %d %v", st, err)
+	}
+	c.srv.Store.DB.Exec(`DELETE FROM sessions WHERE id=?`, session)
+	if _, _, err := c.srv.Do(ctx, sam, "GET", "/api/v1/monitors", nil, nil); err != errSessionGone {
+		t.Fatalf("signed out: %v", err)
+	}
+	sam.SessionID = 0 // a proxy signs them in: there is no session to look at
+	if st, _, err := c.srv.Do(ctx, sam, "GET", "/api/v1/monitors", nil, nil); err != nil || st != 200 {
+		t.Fatalf("by proxy: %d %v", st, err)
+	}
+}

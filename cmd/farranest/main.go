@@ -500,7 +500,7 @@ func serve() error {
 		return names
 	}
 	// Phase 6: the in-panel chat uses the same MCP tools as the person chatting.
-	cd := chatDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, doer: srv, mcp: mcpSrv, hub: hub, audit: auditLog, rev: rev, log: log}
+	cd := chatDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, doer: srv, mcp: mcpSrv, hub: hub, disp: disp, audit: auditLog, rev: rev, log: log}
 	chatSvc, chatStart := newChat(ctx, cd)
 	srv.TestAI = aiTester(cd)
 	// Phase 7: the homelab map.
@@ -522,6 +522,7 @@ func serve() error {
 	// Everything that calls srv.Do starts after the last AddRoutes: the first
 	// call builds the route table, and routes added later would never be served.
 	rn.Start(ctx)
+	chatSvc.Recover(ctx)
 	chatStart(ctx)
 	hl.Start(ctx)
 	go mapSvc.Start(ctx)
@@ -575,6 +576,7 @@ func serve() error {
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	hs.Shutdown(sctx)
+	chatSvc.Wait(sctx)
 	return nil
 }
 
