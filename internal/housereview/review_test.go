@@ -365,6 +365,19 @@ func TestUnreadKeepsWhatWasThere(t *testing.T) {
 	}
 }
 
+// A machine with an alert of its own is degraded, and the rest of it is still
+// reviewed; one that went silent is not.
+func TestMachineWithAnAlertIsReviewed(t *testing.T) {
+	for silent, unread := range map[time.Duration]int{time.Minute: 0, time.Hour: 1} {
+		f := newFixture(t)
+		f.house.Machines[0].Status, f.house.Machines[0].LastSeen = "degraded", p(f.now.Add(-silent))
+		f.house.Containers[0].RestartCount, f.house.Containers[0].StartedAt = 5, p(f.now.Add(-time.Hour).Format(time.RFC3339))
+		if run := f.review(); len(run.Unread) != unread || run.Found != 1-unread {
+			t.Fatalf("silent for %s: %+v", silent, run)
+		}
+	}
+}
+
 func TestActsOnlyOnItsFindings(t *testing.T) {
 	f := newFixture(t)
 	f.house.Containers[0].MemBytes, f.house.Containers[0].MemLimitBytes, f.house.Containers[0].MonitorID = p(uint64(97)), p(uint64(100)), p(int64(1))

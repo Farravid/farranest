@@ -252,7 +252,7 @@ func (s *Service) review(ctx context.Context, run *Run) (bool, error) {
 	for _, m := range h.Machines {
 		if m.Status != "pending" {
 			run.Machines++
-			if m.Status != "up" {
+			if !Answers(m, h.Now) {
 				run.Unread = append(run.Unread, m.Name)
 			}
 		}
@@ -304,7 +304,7 @@ func (s *Service) machines(ctx context.Context, h House, open []Finding, cs *can
 	var wg sync.WaitGroup
 	turn := make(chan struct{}, 4)
 	for _, m := range h.Machines {
-		if m.Status != "up" {
+		if !Answers(m, h.Now) {
 			continue
 		}
 		var cts []fleet.ContainerView

@@ -516,6 +516,9 @@ func serve() error {
 	vig := newVigilante(st, srv, agents, prof, mcpSrv, pl, fl, hub, log)
 	house := newReview(reviewDeps{st: st, set: set, agents: agents, doer: srv, fl: fl, engine: engine, px: px, homelab: hl, netw: netw, disp: disp, log: log})
 	srv.HouseReview = house
+	if cfg.Demo {
+		demo.SeedHouseReview(ctx, st, time.Now())
+	}
 	fixDocker := disc.After
 	disc.After = func(ctx context.Context) {
 		fixDocker(ctx)

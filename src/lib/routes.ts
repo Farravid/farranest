@@ -56,6 +56,7 @@ export const SECTIONS: Section[] = [
       { to: '/automation/tasks', key: 'sub.automation.tasks' },
       { to: '/automation/backups', key: 'sub.automation.backups' },
       { to: '/automation/pilot', key: 'sub.automation.pilot' },
+      { to: '/automation/review', key: 'sub.automation.review' },
       { to: '/automation/activity', key: 'sub.automation.activity' },
     ],
   },

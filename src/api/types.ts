@@ -913,6 +913,73 @@ export interface MapState {
   maxInstructions: number
 }
 
+export type HouseFindingKind =
+  | 'disk_fills'
+  | 'backup_untested'
+  | 'backup_shrunk'
+  | 'cert_expiring'
+  | 'restarts'
+  | 'log_errors'
+  | 'memory_limit'
+  | 'broken_connection'
+  | 'monitor_orphan'
+  | 'no_backup'
+  | 'no_monitor'
+
+/** Something the house review found: one row per kind and resource while it lasts. */
+export interface HouseFinding {
+  id: number
+  kind: HouseFindingKind
+  resource: string
+  machineId?: number
+  name: string
+  link: string
+  /** 2 = a matter of days. */
+  level: number
+  title: string
+  detail: string
+  /** The line of a log it was read in. */
+  proof?: string
+  /** Empty = the agent has not judged it. */
+  verdict: '' | 'tell' | 'aside'
+  why?: string
+  todo?: string
+  action?: string
+  actionId?: number
+  firstSeen: string
+  lastSeen: string
+  notifiedAt?: string
+  knownAt?: string
+  knownBy?: string
+  endedAt?: string
+}
+
+export interface HouseReviewState {
+  ai: boolean
+  running: boolean
+  /** null = without a model, or only on request. */
+  next: string | null
+  last: {
+    at: string
+    durationMs: number
+    by: 'schedule' | 'person'
+    machines: number
+    containers: number
+    unread: string[]
+    parts: number
+    failed: number
+    found: number
+    new: number
+    discarded: number
+    tokens: number
+    model?: string
+    error?: string
+  } | null
+  findings: HouseFinding[]
+  /** Those that went away in the last week. */
+  ended: HouseFinding[]
+}
+
 export interface NetworkSettings {
   subnets: string[]
   interval: number

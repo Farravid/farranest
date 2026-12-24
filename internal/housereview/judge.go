@@ -119,7 +119,7 @@ func (s *Service) parts(ctx context.Context, h House, asks []ask, odd map[int64]
 				ps = append(ps, piece{text: containerLine(c), container: &c})
 			}
 		}
-		block(machineLine(m), ps)
+		block(machineLine(m, h.Now), ps)
 	}
 	if rest := of[0]; len(rest) > 0 {
 		var ps []piece
@@ -150,9 +150,9 @@ func (a ask) line() string {
 	return l
 }
 
-func machineLine(m fleet.Machine) string {
+func machineLine(m fleet.Machine, now time.Time) string {
 	l := fmt.Sprintf("# Machine %s (machineId %d): %s", clip(m.Name, 60), m.ID, m.Status)
-	if m.Status != "up" {
+	if !Answers(m, now) {
 		return l
 	}
 	l += fmt.Sprintf(", %s %s, memory %s of %s", clip(m.OS, 30), clip(m.OSVersion, 30), size(m.Mem.UsedBytes), size(m.Mem.TotalBytes))

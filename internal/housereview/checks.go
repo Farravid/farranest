@@ -107,6 +107,13 @@ func containerLink(id string) string { return "/containers/" + url.PathEscape(id
 
 func failing(s uptime.Status) bool { return s == uptime.StatusDown || s == uptime.StatusDegraded }
 
+// Answers says whether a machine reports: one with an alert of its own (a full
+// disk, a failing one) is degraded, and everything else on it still counts.
+// One that has just gone silent is degraded too, until that is confirmed.
+func Answers(m fleet.Machine, now time.Time) bool {
+	return m.Status == "up" || m.Status == "degraded" && m.LastSeen != nil && now.Sub(*m.LastSeen) < 10*time.Minute
+}
+
 // check runs the checks that need nothing but h. open says whether a finding
 // is already open; restarts are the counts of an earlier review.
 func check(h House, open func(kind, resource string) bool, restarts map[string]int) *candidates {
@@ -121,7 +128,7 @@ func check(h House, open func(kind, resource string) bool, restarts map[string]i
 	up := map[int64]fleet.Machine{}
 	for _, m := range h.Machines {
 		switch {
-		case m.Status == "up":
+		case Answers(m, h.Now):
 			up[m.ID] = m
 		case m.Status != "pending":
 			cs.hold(machineKey(m.ID))

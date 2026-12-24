@@ -174,6 +174,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/events` | SSE fan-out with a buffer per client; a slow client is dropped. |
 | `internal/fleet` | Hub side of machines: agents, metrics, thresholds, containers, units, SMART, jobs, packages, tasks, restic repos, update reviews. |
 | `internal/gitops` | Updates compose files in a git forge (commit, PR, PR merged by Farranest); `Forge` with GitHub and Gitea-compatible implementations. |
+| `internal/housereview` | The daily house review: checks in code, the `review` agent's judgement, findings and their notice. |
 | `internal/homelab` | Fact model of the homelab (internet → networks → machines → workloads → routes → devices) behind the MCP map tools. |
 | `internal/diagrams`, `internal/archify` | The homelab map's diagrams, built from the facts by rules or by the `diagrams` agent, and the client for the `farranest-archify` renderer container. |
 | `internal/hostcompose` | Updates third-party apps through the compose file on their machine, via its agent. |
@@ -1787,6 +1788,7 @@ temperature). On Anthropic, `high` also asks for adaptive thinking.
 | `diagrams` | `regenerate`, `repair`, `review` | `internal/diagrams` | nothing (no tools: it receives the facts and the diagrams in force in the prompt) | nothing (writes IR, which is validated and checked before it is kept) |
 | `assistant` | `chat` | `internal/chat` | the person's tools | reversible changes at once; the others with a confirmation card |
 | `watchdog` | `diagnosis` | `internal/vigilante` | incidents, monitors, logs, machines, metrics, containers, homelab facts, pilot actions, jobs, skills and docs | `run_runbook` (`restart`), `restart_unit`, `run_task` (a `remedy-*` task), `start_guest`, `revert_update`, `edit_monitor` (`expectedStatus`), `edit_app_config` (always prepared for a person) |
+| `review` | `house` | `internal/housereview` | the watchdog's reading tools | `run_runbook` (`restart`), `restart_unit`, `run_task`, `edit_app_config`, only on a finding of its part |
 
 Agent and mode ids are stored data and stay as they are.
 
@@ -1836,7 +1838,8 @@ waits, the pilot's rules leave the devices it has not seen for it; a person's
 round (`POST /pilot/run`) asks right away.
 
 **Autonomy** exists only for agents that act (today the watchdog with
-`runbooks.on_alert`, `guests.start`, `updates.revert`, `monitors.fix` and `config.edit`, which is always *ask*) and **is the autopilot's policy** for those actions
+`runbooks.on_alert`, `guests.start`, `updates.revert`, `monitors.fix` and `config.edit`, which is always *ask*, and the house review with
+`runbooks.on_alert` and `config.edit`) and **is the autopilot's policy** for those actions
 (`auto`, `ask` or `never`; when they differ, `acts.mixed` says so and the page lists each one; choosing
 one there sets them all, and `auto` has to name in `actions` the ones it turns on). Always true: nothing
 destructive is offered; one attempt per object (`Once`); after 3 failed
@@ -2015,6 +2018,24 @@ user.
 
 With AI off, over the hourly cap or on error, the pilot's rule acts as before.
 `internal/exam/README.md` explains how to run cases against a real model.
+
+### House review
+
+`internal/housereview` looks once a day (`schedule.Daily`, 02:00 by default) for what is not an incident yet, and only
+with a model for the agent `review`:
+
+1. **Checks in code** (`checks.go`, `logs.go`) over what Farranest holds, four machines at a time. What has an open
+   incident is skipped. New log errors are lines of the last day that were not in the week before.
+2. A finding is **kind + resource**. `house_findings` has one open row for each, whatever its text says. It is stored
+   before the model is asked, so nothing is lost when the model fails. A row nobody sees any more ends, except those of
+   a machine or a log that could not be read (`hold`).
+3. **The agent judges in parts** of at most 12,000 characters: `tell` or aside, with the reason. A part that fails leaves its
+   findings unjudged and the rest go on. What it adds of its own (`also`) needs a quote from a container's log, which
+   Farranest looks for again; without it, it is discarded and counted.
+4. **One notice** (`review.house`) with what is new. A row is told once, and again only if its level rises. A known row is
+   neither told nor sent to the model.
+5. Its actions go to the pilot as the watchdog's, with `findingId` instead of `incidentId`: a proposal ends with its
+   finding, and the check is that the app's monitor keeps passing.
 
 ### Diagnose
 

@@ -4525,3 +4525,66 @@ a.set-note {
   width: 14px;
   height: 14px;
 }
+
+/* ---------- house review ---------- */
+.hr-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-5);
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+.hr-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.hr-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-4);
+  padding: var(--s-4);
+  border-top: 1px solid var(--line);
+}
+.hr-item__main {
+  display: grid;
+  gap: var(--s-2);
+  flex: 1;
+  min-width: 0;
+  max-width: 80ch;
+  overflow-wrap: anywhere;
+}
+.hr-item__main p,
+.hr-item__main pre {
+  margin: 0;
+}
+.hr-item > .btn {
+  margin-left: auto;
+}
+.hr-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.hr-item__when,
+.hr-foldsub {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+.fold > .panel__header > .num {
+  align-self: center;
+}
+.hr-foldsub {
+  margin: 0;
+  padding: 0 var(--s-4) var(--s-3);
+}
+@media (max-width: 640px) {
+  .hr-item {
+    flex-direction: column;
+    gap: var(--s-3);
+  }
+  .hr-item > .btn {
+    margin-left: 0;
+  }
+}

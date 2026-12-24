@@ -100,7 +100,7 @@ Six sections; `SECTIONS` in `src/lib/routes.ts` is the single list. A section wi
 | Monitors | `/monitors` | Monitors, Incidents (`/monitors/incidents`), Maintenance (`/monitors/maintenance`) |
 | Infrastructure | `/infrastructure` → `/infrastructure/machines` | Machines, Network (`/infrastructure/network`), Map (`/infrastructure/map`) |
 | Containers & Updates | `/containers` | Containers, System packages (`/containers/system`) |
-| Automation | `/automation` → `/automation/tasks` | Tasks, Backups (`/automation/backups`), Pilot (`/automation/pilot`), Activity (`/automation/activity`) |
+| Automation | `/automation` → `/automation/tasks` | Tasks, Backups (`/automation/backups`), Pilot (`/automation/pilot`), House review (`/automation/review`), Activity (`/automation/activity`) |
 | Settings | `/settings/:section` | Own side nav in four groups: Personal, Monitoring, Security, Developers |
 
 - Legacy paths (`/uptime`, `/machines/:id`, `/updates`, `/tasks`, `/agents`, `/settings/general`…) are rewritten by

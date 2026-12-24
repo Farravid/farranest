@@ -95,7 +95,7 @@ func gatherHouse(ctx context.Context, d reviewDeps) housereview.House {
 	// A proxy or a network that was not read leaves names that lead nowhere.
 	all := true
 	for _, m := range h.Machines {
-		all = all && (m.Status == "up" || m.Status == "pending")
+		all = all && (housereview.Answers(m, time.Now()) || m.Status == "pending")
 	}
 	devs, err := d.netw.Devices(ctx, "", "")
 	if err != nil || !all {
