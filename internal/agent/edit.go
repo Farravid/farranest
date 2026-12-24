@@ -23,6 +23,7 @@ import (
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/containers"
 	"github.com/farravid/farranest/internal/maskedit"
+	"github.com/farravid/farranest/internal/redact"
 )
 
 // Changing an app's compose, .env or configuration file. The hub names a
@@ -38,7 +39,7 @@ var (
 	errMoved   = errors.New("what this change does is no longer what was approved: something it depends on has changed. Look at it again")
 )
 
-// keepEdits is how long a change can be undone.
+// keepEdits is how long a change that has ended can be undone.
 const keepEdits = 30 * 24 * time.Hour
 
 const (
@@ -66,11 +67,15 @@ func (a *Agent) editFor(ctx context.Context, name string, data json.RawMessage) 
 	}
 	a.editMu.Lock()
 	defer a.editMu.Unlock()
-	if name == "edit.up" || name == "edit.restore" {
+	if name == "edit.up" || name == "edit.restore" || name == "edit.end" {
 		var q agentproto.EditIDArgs
 		if json.Unmarshal(data, &q) != nil || !composeID.MatchString(q.ID) {
 			return nil, errors.New("invalid arguments")
 		}
+		if name == "edit.end" {
+			return struct{}{}, a.editEnd(q.ID)
+		}
+		os.Remove(filepath.Join(a.editDir(q.ID), "ended"))
 		if name == "edit.up" {
 			return struct{}{}, a.editUp(ctx, q.ID)
 		}
@@ -114,6 +119,10 @@ type work struct {
 	stack   *stack // nil: the container is not from a compose project
 	before  any    // the project as it is; nil if it can't be read
 	model   any    // the project once changed; nil if it could not be told
+	image   string // the one the machine has now under the tag of the app
+	// bad is why Docker Compose does not take the change, kept out of the
+	// preview: with a variable about, it tells of its value.
+	bad     error
 	machine machineSize
 }
 
@@ -182,7 +191,9 @@ func (a *Agent) judge(ctx context.Context, w *work, q agentproto.EditArgs, decl 
 		}
 		if w.stack != nil {
 			w.preview.Service = w.stack.Service
-			a.sharers(ctx, w.stack)
+			if a.sharers(ctx, w.stack); len(w.stack.With) > 0 {
+				why("other services use its network and will be restarted with it: " + strings.Join(w.stack.With, ", "))
+			}
 		}
 		return nil
 	}
@@ -192,10 +203,51 @@ func (a *Agent) judge(ctx context.Context, w *work, q agentproto.EditArgs, decl 
 	w.preview.Service = w.stack.Service
 	if kind == "env" {
 		why("a new variable can reach any setting of the app")
-		w.before = a.sharers(ctx, w.stack)
+		if w.before = a.sharers(ctx, w.stack); len(w.stack.With) > 0 {
+			why("other services use its network and will be created again with it: " + strings.Join(w.stack.With, ", "))
+		}
+		a.pending(ctx, w, decl, why)
+		if m, err := a.literal(ctx, w.stack, w.stack.Files, ""); err == nil {
+			w.preview.Keys = settingsWith(m, newNames(w.edit), real, q.Path)
+		}
 		return nil
 	}
 	return a.compare(ctx, w, decl, app, string(raw), why)
+}
+
+// newNames are the variables a change of an .env adds.
+func newNames(e maskedit.Edit) []string {
+	names := func(text string) (out []string) {
+		for l := range strings.SplitSeq(text, "\n") {
+			if m := redact.EnvLine.FindStringSubmatch(l); m != nil {
+				out = append(out, m[2])
+			}
+		}
+		return out
+	}
+	had := names(e.Before)
+	return slices.DeleteFunc(names(e.After), func(n string) bool { return slices.Contains(had, n) })
+}
+
+// settingsWith are the settings of a project, read without its variables, that
+// name one of these, and the environments that take the whole file.
+func settingsWith(m any, names []string, file ...string) []string {
+	keys := map[string]bool{}
+	maskedit.Uses(m, func(path []string, name string) {
+		if slices.Contains(names, name) {
+			keys[setting(path)] = true
+		}
+	})
+	services, _ := child(m, "services").(map[string]any)
+	for name, s := range services {
+		files, _ := child(s, "env_file").([]any)
+		for _, f := range files {
+			if p, _ := child(f, "path").(string); len(names) > 0 && slices.Contains(file, p) {
+				keys["services."+name+".environment"] = true
+			}
+		}
+	}
+	return slices.AppendSeq([]string{}, slices.Values(slices.Sorted(maps.Keys(keys))))
 }
 
 // stackOf takes from the container's labels, which its image can set too,
@@ -237,7 +289,10 @@ func (a *Agent) stackOf(d *containers.App, app *appFiles) (*stack, error) {
 }
 
 // compare has Docker Compose read the project as it is and as it would be, so
-// that an anchor, an extends or another file hide nothing.
+// that an anchor, an extends or another file hide nothing. All that the preview
+// says comes from reading it with its variables as they are written, never
+// from what they hold: whoever proposes a change could otherwise ask, one
+// change after another, what a hidden value is.
 func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, app *appFiles, raw string, why func(string)) error {
 	svc := w.stack.Service
 	files := slices.Clone(w.stack.Files)
@@ -249,93 +304,138 @@ func (a *Agent) compare(ctx context.Context, w *work, d *containers.App, app *ap
 		return err
 	}
 	files[i] = "-"
-	after, err := a.model(ctx, w.stack, files, w.edit.Raw)
+	after, err := a.literal(ctx, w.stack, files, w.edit.Raw)
 	if err != nil {
 		return fmt.Errorf("docker compose does not accept the change: %w", err)
 	}
-	w.model = after
-	text := w.edit.Before + "\n" + w.edit.After
+	c, _ := maskedit.YAML(w.edit.Raw)
+	if w.model, err = a.model(ctx, w.stack, files, w.edit.Raw); err != nil {
+		w.bad = fmt.Errorf("docker compose does not accept the change: %w", err)
+		if !variable(after) && !variable(plain(c)) {
+			return w.bad
+		}
+	}
 	keys := map[string]bool{}
-	free, other, odd := true, "", map[string]bool{}
-	look := func(b, a any, resolved bool) {
+	free, other, odd, vars := true, "", map[string]bool{}, false
+	look := func(b, a any, written bool) {
 		changed(b, a, nil, func(p []string) {
 			if strings.HasPrefix(p[0], "x-") {
 				return
 			}
-			// Past the setting of a service, a name can come from a variable,
-			// whose value may be hidden.
-			show := p
-			for i := 3; i < len(p); i++ {
-				if !strings.Contains(text, p[i]) {
-					show = p[:i]
-					break
-				}
-			}
-			key := strings.Join(show, ".")
-			keys[key] = true
+			keys[setting(p)] = true
+			vars = vars || variable(at(a, p))
 			if p[0] == "services" && len(p) > 1 && p[1] != svc {
 				other = p[1]
 			}
 			if !freeKey(p, svc) {
 				free = false
-			} else if resolved {
+			} else if !written && !variable(at(a, p)) {
 				if s := oddValue(p[2:], at(b, p), at(a, p), w.machine); s != "" {
-					odd[fmt.Sprintf(s, key)] = true
+					odd[fmt.Sprintf(s, setting(p))] = true
 				}
 			}
 		})
 	}
-	before, err := a.model(ctx, w.stack, w.stack.Files, "")
+	before, err := a.literal(ctx, w.stack, w.stack.Files, "")
+	if err == nil {
+		look(before, after, false)
+		w.before, err = a.model(ctx, w.stack, w.stack.Files, "")
+	}
 	if err != nil {
 		why("docker compose can't read the file as it is now, so what changes can't be told")
 	} else {
-		w.before = before
-		look(before, after, true)
-		// A pending change of a person would go in with this one.
-		hash, _, err := a.docker(ctx, nil, w.stack.args(w.stack.Files, "config", "--hash", svc)...)
-		if f := strings.Fields(string(hash)); err != nil || len(f) != 2 || f[1] != d.Labels["com.docker.compose.config-hash"] {
-			why("the app is not running with these files as they are now: bringing it up applies whatever else changed in them")
-		}
-		id, _, err := a.docker(ctx, nil, "image", "inspect", "--format", "{{.Id}}", d.Image)
-		if err != nil || strings.TrimPrefix(strings.TrimSpace(string(id)), "sha256:") != strings.TrimPrefix(d.ImageID, "sha256:") {
-			why("the machine has another image under the same tag: bringing the app up also updates it")
+		a.pending(ctx, w, d, why)
+	}
+	// What Compose leaves out, such as a setting that another file overrides.
+	if b, err := maskedit.YAML(raw); err == nil {
+		free = free && len(b) == 1 && len(c) == 1
+		for i := range max(len(b), len(c)) {
+			var x, y any
+			if i < len(b) {
+				x = plain(b[i])
+			}
+			if i < len(c) {
+				y = plain(c[i])
+			}
+			look(x, y, true)
 		}
 	}
-	// What Compose leaves out, such as a service of a profile that is off.
-	b, berr := maskedit.YAML(raw)
-	c, _ := maskedit.YAML(w.edit.Raw)
-	if berr == nil {
-		if len(b) != 1 || len(c) != 1 {
-			free = false
-		} else {
-			look(b[0], c[0], false)
-		}
+	// A tag such as !reset is not in what is read.
+	for _, l := range w.preview.Diff {
+		free = free && (l.Op == " " || !strings.Contains(l.Text, "!"))
 	}
 	// Only the service of this container is brought up and checked.
 	if other != "" {
-		return fmt.Errorf("the change also reaches the service %s of the same file, which is not this container's: make it from the container of %s, or on lines that only this one uses", other, other)
+		name := agentproto.KeyText(other)
+		return fmt.Errorf("the change also reaches the service %s of the same file, which is not this container's: make it from the container of %s, or on lines that only this one uses", name, name)
 	}
-	services, _ := child(after, "services").(map[string]any)
-	if services[svc] == nil {
-		why("docker compose does not show this service: it may be in a profile that is off")
+	// A limit that is there and one that comes have to fit together.
+	for k := range freeKeys {
+		vars = vars || variable(at(after, append([]string{"services", svc}, strings.Split(k, ".")...)))
 	}
-	if w.stack.With = sharing(after, svc); len(w.stack.With) > 0 {
+	now := w.before
+	if now == nil {
+		now = w.model
+	}
+	if w.stack.With = sharing(now, svc); len(w.stack.With) > 0 {
 		why("other services use its network and will be created again with it: " + strings.Join(w.stack.With, ", "))
 	}
-	for k := range keys {
-		w.preview.Keys = append(w.preview.Keys, k)
-	}
-	slices.Sort(w.preview.Keys)
+	w.preview.Keys = append(w.preview.Keys, slices.Sorted(maps.Keys(keys))...)
 	if len(keys) == 0 {
 		why("no setting that Farranest recognises changes")
 	} else if !free {
 		why("it changes more than limits, restarts and health check times")
+	}
+	if vars {
+		why("a setting takes its value from a variable, and what it holds is not told here")
 	}
 	for _, s := range slices.Sorted(maps.Keys(odd)) {
 		why(s)
 	}
 	w.preview.Free = len(w.preview.Why) == 0
 	return nil
+}
+
+// pending tells what else would go in with a change when the app is brought up.
+func (a *Agent) pending(ctx context.Context, w *work, d *containers.App, why func(string)) {
+	if w.before != nil && at(w.before, []string{"services", w.stack.Service}) == nil {
+		why("docker compose does not show this service: it may be in a profile that is off")
+	}
+	hash, _, err := a.docker(ctx, nil, w.stack.args(w.stack.Files, "config", "--hash", w.stack.Service)...)
+	if f := strings.Fields(string(hash)); err != nil || len(f) != 2 || f[1] != d.Labels["com.docker.compose.config-hash"] {
+		why("the app is not running with these files as they are now: bringing it up applies whatever else changed in them")
+	}
+	id, _, err := a.docker(ctx, nil, "image", "inspect", "--format", "{{.Id}}", d.Image)
+	w.image = strings.TrimPrefix(strings.TrimSpace(string(id)), "sha256:")
+	if err != nil || w.image != strings.TrimPrefix(d.ImageID, "sha256:") {
+		why("the machine has another image under the same tag: bringing the app up also updates it")
+	}
+}
+
+// setting is the name of what is under a path. Past the settings of a service
+// a name can be anything, a secret too: only those of freeKeys are told.
+func setting(p []string) string {
+	if len(p) > 3 && (p[0] != "services" || !freeKey(p, p[1])) {
+		p = p[:3]
+	}
+	return strings.Join(p, ".")
+}
+
+// variable: there is one somewhere in v.
+func variable(v any) bool {
+	switch v := v.(type) {
+	case string:
+		return strings.Contains(v, "$")
+	case []any:
+		return slices.ContainsFunc(v, variable)
+	case map[string]any:
+		for k, x := range v {
+			if strings.Contains(k, "$") || variable(x) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // at is the value under a path of keys, nil if there is none.
@@ -367,10 +467,21 @@ func (a *Agent) sharers(ctx context.Context, s *stack) any {
 	return m
 }
 
+// model is the project as Docker Compose would bring it up.
 func (a *Agent) model(ctx context.Context, s *stack, files []string, stdin string) (any, error) {
+	return a.config(ctx, s, files, stdin, "config", "--format", "json")
+}
+
+// literal is the project as it is written, whatever its variables and its
+// profiles: nothing of an .env is in it.
+func (a *Agent) literal(ctx context.Context, s *stack, files []string, stdin string) (any, error) {
+	return a.config(ctx, s, files, stdin, "--profile", "*", "config", "--no-interpolate", "--format", "json")
+}
+
+func (a *Agent) config(ctx context.Context, s *stack, files []string, stdin string, args ...string) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTime)
 	defer cancel()
-	out, msg, err := a.docker(ctx, []byte(stdin), s.args(files, "config", "--format", "json")...)
+	out, msg, err := a.docker(ctx, []byte(stdin), s.args(files, args...)...)
 	switch {
 	case ctx.Err() != nil:
 		return nil, errors.New("docker compose took too long to read it")
@@ -511,6 +622,9 @@ func (a *Agent) editApply(ctx context.Context, q agentproto.EditArgs) (*agentpro
 	if q.State != w.preview.State && (q.Approved || q.State != "") {
 		return nil, errMoved
 	}
+	if w.bad != nil {
+		return nil, w.bad
+	}
 	m := edited{Container: q.Container, Kind: w.preview.Kind, Path: q.Path, Real: w.real, Stack: w.stack}
 	if err := keepEdit(dir, m, raw, []byte(w.edit.Raw)); err != nil {
 		os.RemoveAll(dir)
@@ -641,13 +755,28 @@ func (a *Agent) editUp(ctx context.Context, id string) error {
 	return fmt.Errorf("docker could not bring the app up: %s", upError(string(out)+string(msg)))
 }
 
+// editEnd: the hub is done with a change, so its copy can go in time.
+func (a *Agent) editEnd(id string) error {
+	if _, err := os.Stat(a.editDir(id)); err != nil {
+		return nil
+	}
+	return os.WriteFile(filepath.Join(a.editDir(id), "ended"), nil, 0o600)
+}
+
+// pruneEdits never removes the copy of a change that the hub has not ended: it
+// may be the only one there is of a file left halfway.
 func (a *Agent) pruneEdits(now time.Time) {
 	a.editMu.Lock()
 	defer a.editMu.Unlock()
 	ents, _ := os.ReadDir(a.editDir(""))
 	for _, e := range ents {
-		if st, err := e.Info(); err == nil && composeID.MatchString(e.Name()) && now.Sub(st.ModTime()) > keepEdits {
-			os.RemoveAll(a.editDir(e.Name()))
+		dir := a.editDir(e.Name())
+		st, err := os.Stat(filepath.Join(dir, "ended"))
+		if _, e := os.Stat(filepath.Join(dir, "manifest.json")); err != nil && os.IsNotExist(e) {
+			st, err = os.Stat(dir) // nothing was written
+		}
+		if err == nil && composeID.MatchString(e.Name()) && now.Sub(st.ModTime()) > keepEdits {
+			os.RemoveAll(dir)
 		}
 	}
 }
@@ -691,7 +820,7 @@ func (a *Agent) stateOf(w *work) string {
 	}
 	h := hmac.New(sha256.New, key)
 	e := json.NewEncoder(h)
-	e.Encode([]any{w.preview.Version, w.edit.Raw, w.preview.Keys, w.preview.Why, w.before, w.model})
+	e.Encode([]any{w.preview.Version, w.edit.Raw, w.preview.Keys, w.preview.Why, w.before, w.model, w.image})
 	if s := w.stack; s != nil && w.preview.Kind != "config" {
 		for _, f := range slices.Concat(s.Files, s.Envs, []string{filepath.Join(s.Dir, ".env")}) {
 			b, _, err := readConf(f, f, "compose")

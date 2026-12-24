@@ -1,6 +1,10 @@
 package agentproto
 
-import "strings"
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
 
 // FeatureEdit: the agent answers the edit.* commands. FeatureEditOff: it
 // could, but allow.edit is not true in its agent.yml.
@@ -37,8 +41,9 @@ type EditPreview struct {
 	Version string `json:"version"`
 	// Diff is made of the file with its secrets hidden.
 	Diff []DiffLine `json:"diff"`
-	// Keys are the settings whose value changes once Compose has read all its
-	// files: "services.web.mem_limit". Never the values.
+	// Keys are the settings that change once Compose has read all its files,
+	// "services.web.mem_limit", or those that name a new variable of an .env.
+	// Neither they nor Why depend on what a variable holds.
 	Keys []string `json:"keys"`
 	// Free: every change is in the short list of what cannot open, expose or
 	// lose anything. Else Why says what a person has to look at.
@@ -55,7 +60,27 @@ func (p EditPreview) Says() []string {
 	if len(p.Keys) == 0 {
 		return p.Why
 	}
-	return append([]string{"it changes " + strings.Join(p.Keys, ", ")}, p.Why...)
+	var keys []string
+	for _, k := range p.Keys {
+		keys = append(keys, KeyText(k))
+	}
+	return append([]string{"it changes " + strings.Join(keys, ", ")}, p.Why...)
+}
+
+var plainKey = regexp.MustCompile(`^[A-Za-z0-9._-]{1,120}$`)
+
+// KeyText is the name of a setting as a person reads it. Whoever writes the
+// file chooses it: one that is not plain goes quoted, escaped and short, so
+// that it does not pass for words of Farranest's.
+func KeyText(k string) string {
+	if plainKey.MatchString(k) {
+		return k
+	}
+	q, cut := []rune(k), ""
+	if len(q) > 60 {
+		q, cut = q[:60], "…"
+	}
+	return strconv.QuoteToASCII(string(q)) + cut
 }
 
 // DiffLine is one line of a file diff: " " context, "-" removed, "+" added.

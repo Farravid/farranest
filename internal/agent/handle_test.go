@@ -158,7 +158,7 @@ func TestCommandsSetIsClosed(t *testing.T) {
 		"checks.run": true,
 		"look.logs":  true, "look.processes": true, "look.disk": true, "look.usage": true, "look.units": true, "look.unit": true,
 		"look.ports": true, "look.container": true, "look.files": true, "look.file": true,
-		"edit.preview": true, "edit.apply": true, "edit.up": true, "edit.restore": true}
+		"edit.preview": true, "edit.apply": true, "edit.up": true, "edit.restore": true, "edit.end": true}
 	if len(agentproto.Commands) != len(want) {
 		t.Fatalf("command set changed: %v", agentproto.Commands)
 	}

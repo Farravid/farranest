@@ -88,11 +88,12 @@ var Commands = map[string]bool{
 	// edit.* change one text of one file an app declares, inside compose.roots
 	// (edit.go): only with allow.edit in agent.yml. preview writes nothing;
 	// apply keeps a copy and writes; up recreates or restarts the app's
-	// container; restore puts the copy back.
+	// container; restore puts the copy back; end lets the copy go in 30 days.
 	"edit.preview": true,
 	"edit.apply":   true,
 	"edit.up":      true,
 	"edit.restore": true,
+	"edit.end":     true,
 }
 
 // Status is the hub's verdict after the handshake.

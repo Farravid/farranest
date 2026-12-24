@@ -111,12 +111,40 @@ func TestDiff(t *testing.T) {
 // YAML ends a line where a card does not, and some characters are not seen.
 func TestWhatIsNotSeen(t *testing.T) {
 	const raw = "services:\n  app:\n    mem_limit: 24m\n"
-	for _, c := range []string{"\u0085", "\u2028", "\u2029", "\r", "\u202e", "\u200b", "\ufeff", "\x1b"} {
+	for _, c := range []string{"\u0085", "\u2028", "\u2029", "\r", "\u202e", "\u200b", "\ufeff", "\x1b", "\u00a0", "\u3000", "\u2800", "\u115f", "\u3164", "\ufe0f", "\U000e0101"} {
 		if _, err := Apply("compose", "/srv/compose.yaml", raw, "    mem_limit: 24m", "    mem_limit: 24m # more memory"+c+"    privileged: true"); err == nil || !strings.Contains(err.Error(), "not seen as it is") {
 			t.Errorf("%q: %v", c, err)
 		}
 	}
 	if _, err := Apply("compose", "/srv/compose.yaml", strings.ReplaceAll(raw, "\n", "\r\n"), "    mem_limit: 24m\r\n", "    mem_limit: 48m\r\n    cpus: 1\r\n"); err != nil {
 		t.Errorf("normal line ends of Windows: %v", err)
+	}
+}
+
+// A reference counts as YAML reads it, however it is written.
+func TestReferencesInYAML(t *testing.T) {
+	const raw = "services:\n  app:\n    build:\n      context: .\n    environment:\n      TITLE: Wiki\n      LINK: ${DB_PASSWORD}\n    labels:\n      a: b\n"
+	const title, label = "      TITLE: Wiki\n", "      a: b\n"
+	for _, c := range []struct{ name, old, new string }{
+		{"plain", title, "      TITLE: ${DB_PASSWORD}\n"},
+		{"a \\x24", title, `      TITLE: "\x24{DB_PASSWORD}"` + "\n"},
+		{"a \\u0024", title, `      TITLE: "\u0024{DB_PASSWORD}"` + "\n"},
+		{"a letter of the name", title, `      TITLE: "${DB_\x50ASSWORD}"` + "\n"},
+		{"a bracket", title, `      TITLE: "$\x7bDB_PASSWORD}"` + "\n"},
+		{"a cut line", title, "      TITLE: \"$\\\n        {DB_PASSWORD}\"\n"},
+		{"in a label", label, `      a: "\x24{DB_PASSWORD}"` + "\n"},
+		{"a name alone", title, title + "      DB_PASSWORD:\n"},
+		{"an argument of the build", "      context: .\n", "      context: .\n      args: [DB_PASSWORD]\n"},
+		{"a config", "services:\n", "configs:\n  c:\n    environment: DB_PASSWORD\nservices:\n"},
+		{"moved to another key", "      LINK: ${DB_PASSWORD}\n    labels:\n      a: b\n", "      OTHER: x\n    labels:\n      a: ${DB_PASSWORD}\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := Apply("compose", "/srv/compose.yaml", raw, c.old, c.new); err == nil || !strings.Contains(err.Error(), "secret") {
+				t.Errorf("%v", err)
+			}
+		})
+	}
+	if _, err := Apply("compose", "/srv/compose.yaml", raw, title, `      TITLE: "\x24{TITLE}"`+"\n"); err != nil {
+		t.Errorf("not of a secret: %v", err)
 	}
 }

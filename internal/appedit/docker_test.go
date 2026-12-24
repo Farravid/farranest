@@ -65,6 +65,11 @@ func (m real) EditUp(ctx context.Context, _ int64, id string) error {
 	return err
 }
 
+func (m real) EditEnd(ctx context.Context, _ int64, id string) error {
+	_, err := call[struct{}](ctx, m, "edit.end", agentproto.EditIDArgs{ID: id})
+	return err
+}
+
 func (m real) EditRestore(ctx context.Context, _ int64, id string) error {
 	_, err := call[agentproto.EditRestored](ctx, m, "edit.restore", agentproto.EditIDArgs{ID: id})
 	return err

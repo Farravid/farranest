@@ -774,7 +774,7 @@ confirming, because its services stop before the silence makes it off.
   `look.{logs,processes,disk,usage,units,unit,ports,container,files,file}`,
   which only read (`internal/agent/look*.go`; `fleet.Look*` on the hub, one
   function per read; `allow.look` in `agent.yml`), and `edit.{preview,apply,
-  up,restore}`, which change an app's file (`allow.edit`, off by default).
+  up,restore,end}`, which change an app's file (`allow.edit`, off by default).
   There is no command to run an arbitrary program; the agent has no such code,
   and a test checks that `shell.exec`, `containers.exec` and similar are
   refused.
@@ -1120,10 +1120,12 @@ hub keeps where each change stands (`internal/appedit`, table `app_edits`).
    for what Compose leaves out. Before that, `edit_refs.go` checks every file that the text newly names,
    since Compose follows them, addresses included. `freeKeys` lists what needs nobody, each with its usual values: limits,
    restart and healthcheck times of that service. Any other key or value needs a person, and so does an
-   unknown one, a change already waiting in the files, another image under the same tag, and every
+   unknown one, a new value with a variable, a change already waiting in the files, another image under the same tag, and every
    change of an `.env` or of the app's own files. The hub asks again when it applies: the
    model's word is not used. A change that reaches another service of the file is refused, since only this one is brought up. The preview has a `state`, a keyed summary of all it was worked out from:
    it is kept with the card or the approval, and the change is refused if it is another one when applied.
+   The settings that it names come from `docker compose config --no-interpolate`: whoever proposes a change learns nothing of
+   what a variable holds.
 3. **Apply.** In git, a pull request (always with a card). If not, `edit.apply` keeps a copy
    under the agent's state directory and replaces the file with `rename`, so that there is a whole file at any
    moment. The new one has the owner, mode, ACL and attributes of the old one, or it is not put. Then
@@ -1132,9 +1134,11 @@ hub keeps where each change stands (`internal/appedit`, table `app_edits`).
 4. **Check.** The container runs without restarting, its healthcheck passes and so do its monitors.
    If not, `edit.restore` puts the file back, the
    app is brought up again and that is checked too.
-5. **Undo** from the audit log or the chat, for 30 days, unless someone changed the file later.
+5. **Undo** from the audit log or the chat, unless someone changed the file later. `edit.end` tells the
+   agent that a change has ended, and it keeps the copy for 30 days more.
 
 Changes and updates of one compose project take turns: `updates.Manager.Hold` gives `appedit` the same turn that a run takes.
+A container that lends its network takes the turn of its whole machine, and of no other.
 
 The status is saved before each step. A hub that stops halfway goes on from there when it starts: what was
 being written is put back, what was being checked is checked. If the machine doesn't answer, it keeps trying.

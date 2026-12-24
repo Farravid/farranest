@@ -534,15 +534,15 @@ func (m *Manager) target(ctx context.Context, id string) (Target, error) {
 const maxParallel = 3
 
 // exclusiveKey: a container that lends its network to others (gluetun) is
-// updated alone, because recreating it cuts them off whatever project they're in.
+// updated alone on its machine, because recreating it cuts them off whatever project they're in.
 const exclusiveKey = "*"
 
 // groupKey says which updates must not overlap: the same compose project on
 // the same machine (an app and its database are verified together), or
-// everything while a network is being recreated.
+// everything on that machine while a network is being recreated.
 func groupKey(t Target) string {
 	if len(t.NetworkFor) > 0 {
-		return exclusiveKey
+		return fmt.Sprintf("%d:%s", t.MachineID, exclusiveKey)
 	}
 	if p := t.Labels["com.docker.compose.project"]; p != "" {
 		return fmt.Sprintf("%d:%s", t.MachineID, p)
@@ -550,32 +550,35 @@ func groupKey(t Target) string {
 	return t.ID
 }
 
+// overlap: the two groups can't run at once. Other machines never count: one
+// that goes off halfway would hold them all.
+func overlap(a, b string) bool {
+	m, x, _ := strings.Cut(a, ":")
+	n, y, _ := strings.Cut(b, ":")
+	return m == n && (x == y || x == exclusiveKey || y == exclusiveKey)
+}
+
 // pickRunnable returns the first queued run that may start now, and its index.
 // Runs of a busy group wait while later ones of other groups go ahead, except
 // behind a waiting exclusive one, which would otherwise never get its turn.
 func pickRunnable(queue []int64, keys map[int64]string, running map[int64]string) (int64, int) {
-	busy, updates := map[string]bool{}, 0
+	var busy []string
+	updates := 0
 	for id, k := range running {
-		if busy[k] = true; id > 0 {
+		if busy = append(busy, k); id > 0 {
 			updates++
 		}
 	}
 	if updates >= maxParallel {
 		return 0, -1
 	}
-	if busy[exclusiveKey] {
-		return 0, -1
-	}
 	for i, id := range queue {
 		k := keys[id]
-		if k == exclusiveKey {
-			if len(running) == 0 {
-				return id, i
-			}
-			return 0, -1
-		}
-		if !busy[k] {
+		if !slices.ContainsFunc(busy, func(b string) bool { return overlap(b, k) }) {
 			return id, i
+		}
+		if strings.HasSuffix(k, ":"+exclusiveKey) {
+			busy = append(busy, k)
 		}
 	}
 	return 0, -1
@@ -697,7 +700,7 @@ func (m *Manager) Hold(group string) (release func(), ok bool) {
 	defer m.mu.Unlock()
 	m.init()
 	for _, k := range m.running {
-		if k == group || k == exclusiveKey || group == exclusiveKey {
+		if overlap(k, group) {
 			return nil, false
 		}
 	}
@@ -1525,9 +1528,9 @@ func (m *Manager) autoApply(ctx context.Context, targets []Target) {
 	m.mu.Lock()
 	m.init()
 	free := maxParallel - len(m.queue)
-	busy := map[string]bool{}
+	var busy []string
 	for id, k := range m.running {
-		if busy[k] = true; id > 0 {
+		if busy = append(busy, k); id > 0 {
 			free--
 		}
 	}
@@ -1544,7 +1547,7 @@ func (m *Manager) autoApply(ctx context.Context, targets []Target) {
 			continue
 		}
 		k := groupKey(t)
-		if busy[k] || busy[exclusiveKey] || k == exclusiveKey && len(busy) > 0 {
+		if slices.ContainsFunc(busy, func(b string) bool { return overlap(b, k) }) {
 			continue
 		}
 		if it.Source == "inplace" && it.Available.Change != "digest" {
@@ -1587,7 +1590,7 @@ func (m *Manager) autoApply(ctx context.Context, targets []Target) {
 			continue
 		}
 		free--
-		busy[k] = true
+		busy = append(busy, k)
 	}
 }
 

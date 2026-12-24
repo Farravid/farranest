@@ -40,7 +40,7 @@ func (d *fakeDocker) run(_ context.Context, stdin []byte, args ...string) ([]byt
 		return []byte(d.image + "\n"), nil, nil
 	case strings.Contains(line, " config --hash "):
 		return []byte(args[len(args)-1] + " " + d.hash + "\n"), nil, nil
-	case strings.HasSuffix(line, " config --format json"):
+	case strings.Contains(line, " config ") && strings.HasSuffix(line, " --format json"):
 		var files []string
 		for i, a := range args {
 			if a == "-f" {
@@ -254,8 +254,8 @@ func TestEditWhatNeedsAPerson(t *testing.T) {
 	for _, c := range []struct{ name, old, new, key string }{
 		{"port", "8080:80", "0.0.0.0:80:80", "services.app.ports"},
 		{"image", "example/app:1", "example/app:2", "services.app.image"},
-		{"environment", "TITLE: App", "TITLE: Other", "services.app.environment.TITLE"},
-		{"health check that runs something", `"true"`, `"rm"`, "services.app.healthcheck.test"},
+		{"environment", "TITLE: App", "TITLE: Other", "services.app.environment"},
+		{"health check that runs something", `"true"`, `"rm"`, "services.app.healthcheck"},
 		{"through an anchor", "x-limits: &limits\n  mem_limit: 24m", "x-limits: &limits\n  mem_limit: 24m\n  privileged: true", "services.app.privileged"},
 		{"a block swapped", "<<: *limits", "<<: *open", "services.app.privileged"},
 		{"another service's as well", "services:\n  app:", "networks:\n  lan: {}\nservices:\n  app:", "networks.lan"},
@@ -701,8 +701,66 @@ func TestPruneEdits(t *testing.T) {
 	if _, err := os.Stat(e.a.editDir("e1")); err != nil {
 		t.Fatal(err)
 	}
-	e.a.pruneEdits(time.Now().Add(keepEdits + time.Hour))
+	late := time.Now().Add(keepEdits + time.Hour)
+	e.a.pruneEdits(late)
+	if err := ask(t, e.a, "edit.end", agentproto.EditIDArgs{ID: "e1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Someone undoes it, and the machine goes off meanwhile.
+	if err := ask(t, e.a, "edit.restore", agentproto.EditIDArgs{ID: "e1"}, nil); err != nil {
+		t.Fatalf("gone before the hub was done with it: %v", err)
+	}
+	e.a.pruneEdits(late)
+	if _, err := os.Stat(e.a.editDir("e1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ask(t, e.a, "edit.end", agentproto.EditIDArgs{ID: "e1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.a.pruneEdits(late)
 	if _, err := os.Stat(e.a.editDir("e1")); err == nil {
 		t.Error("kept for ever")
+	}
+}
+
+// The image that a person agreed to is the one that goes in.
+func TestEditImageMovesAgain(t *testing.T) {
+	e := newEditing(t)
+	for id, path := range map[string]string{"e1": e.file, "e2": e.dir + "/.env"} {
+		old, new := "TITLE: App", "TITLE: Other"
+		if path != e.file {
+			old, new = "TZ=", "NEW=1\nTZ="
+		}
+		e.d.image = "sha256:bbb"
+		p, err := e.preview(path, old, new)
+		if err != nil || !strings.Contains(strings.Join(p.Why, "\n"), "also updates it") {
+			t.Fatalf("%v %v", p.Why, err)
+		}
+		e.d.image = "sha256:ccc"
+		if err := ask(t, e.a, "edit.apply", agentproto.EditArgs{ID: id, Container: "app", Path: path, Old: old, New: new, Version: p.Version, Approved: true, State: p.State}, nil); err == nil {
+			t.Errorf("%s: another image", path)
+		}
+	}
+}
+
+// Whatever file changes, the card names all that restarts.
+func TestEditSaysWhoElse(t *testing.T) {
+	e := newEditing(t)
+	write(t, e.file, editCompose+"  side:\n    image: x\n    network_mode: service:app\n")
+	for path, c := range map[string][2]string{"/.env": {"TZ=", "NEW=1\nTZ="}, "/data/app.yaml": {"port: 8o80", "port: 8080"}} {
+		if p, err := e.preview(e.dir+path, c[0], c[1]); err != nil || !strings.Contains(strings.Join(p.Says(), "\n"), "side") {
+			t.Errorf("%s: %v %v", path, p.Says(), err)
+		}
+	}
+}
+
+// Tags change what a setting is without being in what is read.
+func TestEditTagNeedsAPerson(t *testing.T) {
+	e := newEditing(t)
+	if p, err := e.with("ports: [", "ports: !reset ["); err != nil || p.Free {
+		t.Errorf("%+v %v", p, err)
+	}
+	if p, err := e.with("    restart: \"no\"\n    ports: [", "    restart: always\n    ports: !reset ["); err != nil || p.Free {
+		t.Errorf("%+v %v", p, err)
 	}
 }

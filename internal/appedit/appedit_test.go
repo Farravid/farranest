@@ -32,6 +32,7 @@ type machine struct {
 	cut      bool            // the answer to the write is lost
 	breaks   map[string]bool // files the app does not run with
 	restored int
+	ended    []string
 	state    string // of what the app is made of besides this file
 	notBack  bool   // the write fails and so does putting the file back
 }
@@ -133,6 +134,13 @@ func (m *machine) EditRestore(_ context.Context, _ int64, id string) error {
 		return &fleet.LookError{Msg: agentproto.NoEdit + " " + id}
 	}
 	m.file, m.restored = old, m.restored+1
+	return nil
+}
+
+func (m *machine) EditEnd(_ context.Context, _ int64, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ended = append(m.ended, id)
 	return nil
 }
 
@@ -360,6 +368,51 @@ func TestAppThatWasDown(t *testing.T) {
 		t.Fatalf("%+v %v %v", e, err, h.notified)
 	}
 	h.app.is(t, "a", "a")
+}
+
+// The machine is told when a change has ended, and not while its copy is needed.
+func TestTellsWhenItEnds(t *testing.T) {
+	ended := func(h *house) int {
+		h.app.mu.Lock()
+		defer h.app.mu.Unlock()
+		return len(h.app.ended)
+	}
+	h := newHouse(t)
+	if _, err := h.change(false); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; ended(h) == 0; i++ {
+		if i > 200 {
+			t.Fatal("not told")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	h = newHouse(t)
+	h.app.breaks["a"], h.app.breaks["b"] = true, true
+	h.app.running = ""
+	if e, _ := h.change(false); e.Status != RevertFailed {
+		t.Fatalf("%+v", e)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if ended(h) != 0 {
+		t.Error("told that a change ended that could not be put back")
+	}
+}
+
+// A machine that does not know the change says nothing of how the file is.
+func TestUnknownChangeIsNotAsItWas(t *testing.T) {
+	h := newHouse(t)
+	h.app.cut, h.app.offline = true, true
+	if _, err := h.change(false); err == nil {
+		t.Fatal("no error")
+	}
+	h.app.mu.Lock()
+	clear(h.app.kept)
+	h.app.offline = false
+	h.app.mu.Unlock()
+	if e := h.wait(t, Failed); strings.Contains(e.Message, "as it was") || !strings.Contains(e.Message, "look at the file") {
+		t.Errorf("%q", e.Message)
+	}
 }
 
 func TestMachineLostWhileWriting(t *testing.T) {

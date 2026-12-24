@@ -513,7 +513,7 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		var args agentproto.ComposeForgetArgs
 		json.Unmarshal(m.Data, &args)
 		res(nil, a.Compose.ForgetSnapshot(ctx, args.ID))
-	case "edit.preview", "edit.apply", "edit.up", "edit.restore":
+	case "edit.preview", "edit.apply", "edit.up", "edit.restore", "edit.end":
 		c, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
 		res(a.editFor(c, m.Name, m.Data))

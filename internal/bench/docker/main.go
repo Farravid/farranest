@@ -78,6 +78,7 @@ func run(args []string) error {
 
 func project(args []string) error {
 	fs := flag.NewFlagSet("compose", flag.ContinueOnError)
+	fs.String("profile", "", "") // the bench has none, nor variables
 	name, dir, file := fs.String("p", "", ""), fs.String("project-directory", "", ""), fs.String("f", "", "")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -105,7 +106,7 @@ func project(args []string) error {
 	rest := fs.Args()[1:]
 	up := []string{"-d", "--no-deps", "--no-build", "--pull", "never"}
 	switch cmd := fs.Arg(0); {
-	case cmd == "config" && slices.Equal(rest, []string{"--format", "json"}):
+	case cmd == "config" && (slices.Equal(rest, []string{"--format", "json"}) || slices.Equal(rest, []string{"--no-interpolate", "--format", "json"})):
 		m := map[string]any{}
 		if err := yaml.Unmarshal(b, &m); err != nil {
 			return err

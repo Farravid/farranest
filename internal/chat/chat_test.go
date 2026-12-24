@@ -319,6 +319,48 @@ func TestConfirmedIsWhatWasShown(t *testing.T) {
 	}
 }
 
+// Not even a limit goes without a card once an answer was sent back, and the
+// yes is still tied to what the card showed.
+func TestEditOnceSentBack(t *testing.T) {
+	edit := calls(tc("c1", "edit_app_config", `{"container":"1:jellyfin","path":"/srv/compose.yaml","old":"mem_limit: 24m","new":"mem_limit: 96m","version":"v"}`))
+	empty := func(llm.Request) llm.Msg { return llm.Msg{Role: "assistant"} }
+	admin := sam
+	admin.Scopes = []string{"read", "logs", "admin"}
+	for cards, steps := range [][]func(llm.Request) llm.Msg{{edit}, {empty, edit}} {
+		e := newEnv(t)
+		e.doer.post = func(_ context.Context, path string) (int, string) {
+			if strings.HasSuffix(path, "/files/preview") {
+				return 200, `{"free":true,"keys":["services.jellyfin.mem_limit"],"state":"s1","diff":[{"op":"+","text":"mem_limit: 96m"}]}`
+			}
+			return 200, `{"status":"done"}`
+		}
+		written := func() (n int, state string) {
+			for _, c := range e.doer.list() {
+				if strings.HasSuffix(c.path, "/files/content") {
+					n, state = n+1, string(mustJSON(c.body))
+				}
+			}
+			return n, state
+		}
+		conv, _ := e.svc.Create(t.Context(), admin.UserID, "")
+		e.prov.steps = steps
+		rec := e.send(t, admin, conv.ID, "Give jellyfin more memory")
+		if n, _ := written(); n != 1-cards || len(rec.find("confirm")) != cards {
+			t.Fatalf("%d cards, want %d; written %d times", len(rec.find("confirm")), cards, n)
+		}
+		if cards == 0 {
+			continue
+		}
+		if b := string(mustJSON(rec.find("confirm"))); !strings.Contains(b, "it changes services.jellyfin.mem_limit") || !strings.Contains(b, "mem_limit: 96m") {
+			t.Errorf("the card: %s", b)
+		}
+		e.decide(t, admin, actionID(t, rec), true)
+		if n, b := written(); n != 1 || !strings.Contains(b, `"state":"s1"`) {
+			t.Errorf("written %d times, with %s", n, b)
+		}
+	}
+}
+
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 
 func TestDescribeOmitsScript(t *testing.T) {

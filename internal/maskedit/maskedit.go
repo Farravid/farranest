@@ -117,7 +117,7 @@ func Apply(kind, path, raw, old, new string) (Edit, error) {
 	if !slices.Equal(places(before), places(after)) || !slices.Equal(aliases(before), aliases(after)) {
 		return none, errHidden
 	}
-	for _, name := range newRefs(before, after) {
+	for _, name := range append(newRefs(before, after), newUses(path, raw, e.Raw)...) {
 		if redact.SecretName(name) {
 			return none, fmt.Errorf("the change would copy the secret %s to another place: %w", name, errHidden)
 		}
@@ -132,7 +132,7 @@ func unseen(s, rest string) bool {
 	for i, c := range s {
 		switch {
 		case c == '\n', c == '\t', c == '\r' && strings.HasPrefix(all[i+1:], "\n"):
-		case unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp):
+		case c != ' ' && unicode.In(c, unicode.Cc, unicode.Cf, unicode.Z, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector), c == '\u2800':
 			return true
 		}
 	}
@@ -296,6 +296,93 @@ func newRefs(before, after string) []string {
 		}
 	}
 	return out
+}
+
+// Uses calls fn for each variable that the values of a YAML file, already read,
+// take: path is the setting that has it. A list has no places, only the names
+// of its «NAME=value».
+func Uses(v any, fn func(path []string, name string)) { uses(v, nil, fn) }
+
+func uses(v any, path []string, fn func([]string, string)) {
+	under := func(name string) []string { return append(slices.Clone(path), name) }
+	// Here a name with nothing else takes the value of the variable.
+	byName := len(path) > 0 && slices.Contains([]string{"environment", "args"}, path[len(path)-1])
+	switch v := v.(type) {
+	case map[string]any:
+		for k, x := range v {
+			if x == nil && byName {
+				fn(under(k), k)
+			}
+			uses(x, under(k), fn)
+		}
+	case map[any]any:
+		for k, x := range v {
+			uses(map[string]any{fmt.Sprint(k): x}, path, fn)
+		}
+	case []any:
+		for _, x := range v {
+			at := path
+			if s, ok := x.(string); ok {
+				name, _, has := strings.Cut(s, "=")
+				if has && !strings.Contains(name, "$") {
+					at = under(name)
+				} else if byName && !has {
+					fn(under(s), s)
+				}
+			}
+			uses(x, at, fn)
+		}
+	case string:
+		for _, m := range ref.FindAllStringSubmatch(v, -1) {
+			fn(path, m[1])
+		}
+		if len(path) == 3 && (path[0] == "configs" || path[0] == "secrets") && path[2] == "environment" {
+			fn(path, v)
+		}
+	}
+}
+
+// newUses are the variables that a YAML file takes where it did not, however
+// they are written: Compose reads "\x24{NAME}" as it reads "${NAME}".
+func newUses(path, before, after string) []string {
+	if !yamlFile(path) {
+		return nil
+	}
+	count := func(text string, whole bool) (map[string]int, map[string]string) {
+		n, names := map[string]int{}, map[string]string{}
+		docs, _ := YAML(text)
+		for _, d := range docs {
+			Uses(d, func(p []string, name string) {
+				k := name
+				if whole {
+					k = strings.Join(append(slices.Clone(p), name), "\x00")
+				}
+				n[k]++
+				names[k] = name
+			})
+		}
+		return n, names
+	}
+	_, err := YAML(before)
+	was, _ := count(before, true)
+	if err != nil { // a file being repaired: at least as many as it had
+		for _, m := range ref.FindAllStringSubmatch(before, -1) {
+			was[m[1]]++
+		}
+	}
+	now, names := count(after, err == nil)
+	var out []string
+	for k, n := range now {
+		if n > was[k] {
+			out = append(out, names[k])
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func yamlFile(path string) bool {
+	return slices.Contains([]string{".yml", ".yaml"}, strings.ToLower(filepath.Ext(path)))
 }
 
 // valid: a file whose format is known must be readable once changed.

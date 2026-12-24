@@ -59,7 +59,7 @@ The assistant opens from its button in the top bar, or from the command palette 
 
 ### What an agent changes in a compose file by itself
 
-On a machine that allows it, the assistant changes these settings of the app you are asking about without a card. A value outside the range asks you first, and so does taking one of them away.
+On a machine that allows it, the assistant changes these settings of the app you are asking about without a card. A value outside the range asks you first, and so does taking one of them away. A value that comes from a variable, such as `${MEMORY}`, always asks you.
 
 | Setting | Values |
 |---|---|

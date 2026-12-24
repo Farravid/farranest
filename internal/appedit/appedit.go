@@ -109,6 +109,7 @@ type Fleet interface {
 	EditApply(ctx context.Context, id string, q agentproto.EditArgs) (agentproto.EditPreview, error)
 	EditUp(ctx context.Context, machine int64, id string) error
 	EditRestore(ctx context.Context, machine int64, id string) error
+	EditEnd(ctx context.Context, machine int64, id string) error
 }
 
 // Turns has one thing at a time change a compose project: internal/updates
@@ -396,7 +397,10 @@ func (m *Manager) unwrite(e *Edit) {
 	err := m.insist(m.ctx, func(ctx context.Context) error { return m.Fleet.EditRestore(ctx, e.machine, e.ID) })
 	switch {
 	case m.ctx.Err() != nil:
-	case err == nil || strings.Contains(err.Error(), agentproto.NoEdit):
+	case err != nil && strings.Contains(err.Error(), agentproto.NoEdit):
+		// The machine keeps the copy of all it writes, unless someone took it.
+		m.set(e, Failed, "It was cut short, and the machine keeps nothing of this change: look at the file before asking for it again")
+	case err == nil:
 		m.set(e, Failed, "It was cut short while writing: the file is as it was")
 	default:
 		m.lost(e, "It was cut short while writing", err)
@@ -628,6 +632,16 @@ func (m *Manager) set(e *Edit, status, message string) {
 	}
 	if _, err := m.DB.Exec(`UPDATE app_edits SET status=?, message=?, audit_id=?, finished=? WHERE id=?`, status, message, e.AuditID, finished, e.ID); err != nil {
 		m.Log.Error("app edit not saved", "id", e.ID, "status", status, "err", err)
+		return
+	}
+	// Not when it could not be undone: a person may need the copy. If this does
+	// not get there, the machine keeps it for longer.
+	if (status == Done || status == Failed || status == Reverted) && e.data.Change == nil {
+		go func() {
+			ctx, cancel := context.WithTimeout(m.ctx, time.Minute)
+			defer cancel()
+			m.Fleet.EditEnd(ctx, e.machine, e.ID)
+		}()
 	}
 }
 

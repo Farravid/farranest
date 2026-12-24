@@ -100,3 +100,9 @@ func (f *Fleet) EditRestore(ctx context.Context, machine int64, id string) error
 	_, err := edit[agentproto.EditRestored](ctx, f, machine, editWait, "edit.restore", agentproto.EditIDArgs{ID: id})
 	return err
 }
+
+// EditEnd tells the machine that the change needs no more looking after.
+func (f *Fleet) EditEnd(ctx context.Context, machine int64, id string) error {
+	_, err := edit[struct{}](ctx, f, machine, editWait, "edit.end", agentproto.EditIDArgs{ID: id})
+	return err
+}

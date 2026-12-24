@@ -29,7 +29,7 @@ func (a *agent) edit(name string, args any) (any, error) {
 	var q agentproto.EditArgs
 	json.Unmarshal(b, &q)
 	switch name {
-	case "edit.up":
+	case "edit.up", "edit.end":
 		return struct{}{}, nil
 	case "edit.restore":
 		c, ok := a.changes[q.ID]

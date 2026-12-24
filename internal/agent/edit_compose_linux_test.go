@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -108,6 +109,76 @@ func TestComposeValuesWithoutAPerson(t *testing.T) {
 	}
 }
 
+// Whoever proposes a change reads the preview, and can ask for as many as they
+// like: two machines whose variables hold different things have to give the
+// same one, or the values can be found out.
+func TestComposeValuesOfVariablesAreNotTold(t *testing.T) {
+	compose := strings.Replace(composeApp, "    environment:\n", "    hostname: ${NAME}\n    cpus: ${CPUS:-1}\n    environment:\n      DB_PASSWORD: ${DB_PASSWORD}\n", 1)
+	envs := []string{
+		"NAME=web\nPIN=48213\nDB=hunter22xyz\nCPUS=0.5\nDB_PASSWORD=summer2024\nCOMPOSE_PROFILES=night\n",
+		"NAME=other\nPIN=7\nDB=nothing\nCPUS=2\nDB_PASSWORD=winter1999\nCOMPOSE_PROFILES=day\n",
+		"",
+	}
+	after := func(s string) [2]string {
+		return [2]string{"    mem_limit: 24m\n", "    mem_limit: 24m\n    " + s + "\n"}
+	}
+	changes := [][2]string{
+		after("labels: [\"${DB}\"]\n    # letmein hunter22xyz nothing"),
+		after(`labels: ["\x24{DB}"]`),
+		after("tmpfs: [\"${DB}\"]"),
+		after("ports: [\"${PIN}-48213:80\"]"),
+		after("ports: [\"${PIN}:80\"]"),
+		after("ports: [\"1${PIN}:80\"]"),
+		after("x-any: ${PIN:?}"),
+		after("privileged: ${PIN}"),
+		after("profiles: [night]"),
+		after("profiles: [\"${NAME}\"]"),
+		after("network_mode: ${DB}"),
+		after("deploy: {resources: {limits: {cpus: \"0.5\"}}}"), // has to be the same as cpus
+		{"stop_grace_period: 10s", "stop_grace_period: 551787ms${PIN}ms"},
+		{"mem_limit: 24m", "mem_limit: ${PIN}k"},
+		{"pids_limit: 100", "pids_limit: ${PIN}"},
+		{"restart: always", "restart: ${NAME}"},
+		{"cpus: ${CPUS:-1}", "cpus: 0.5"},
+		{"hostname: ${NAME}", "hostname: web"},
+		{"TITLE: App", "TITLE: ${DB}"},
+		{"mem_limit: 24m", "mem_limit: 96m"},
+	}
+	first := map[[2]string]string{}
+	for i, env := range envs {
+		e := withCompose(t, compose, env)
+		// Whether it runs with its files as they are is not of the change.
+		run := e.a.runDocker
+		e.a.runDocker = func(ctx context.Context, stdin []byte, args ...string) ([]byte, []byte, error) {
+			if slices.Contains(args, "--hash") {
+				return e.d.run(ctx, stdin, args...)
+			}
+			return run(ctx, stdin, args...)
+		}
+		for _, c := range changes {
+			p, err := e.preview(e.file, c[0], c[1])
+			got := fmt.Sprintf("%q %q %v %v", p.Keys, p.Why, p.Free, err)
+			if i == 0 {
+				first[c] = got
+			} else if got != first[c] {
+				t.Errorf("%s:\n%s\n%s", c[1], first[c], got)
+			}
+			if strings.Contains(c[1], "$") && p.Free {
+				t.Errorf("%s: without a person", c[1])
+			}
+		}
+	}
+}
+
+// A new variable names the settings that take it, whatever they had.
+func TestComposeValuesOfANewVariable(t *testing.T) {
+	e := withCompose(t, strings.Replace(composeApp, "    environment:\n", "    privileged: ${PRIV:-false}\n    env_file: .env\n    environment:\n", 1), "TZ=UTC\n")
+	p, err := e.preview(e.dir+"/.env", "TZ=", "PRIV=true\nTZ=")
+	if err != nil || !slices.Equal(p.Keys, []string{"services.app.environment", "services.app.privileged"}) {
+		t.Errorf("%v %v", p.Keys, err)
+	}
+}
+
 // What the model proposes is read before a person sees it: reading must not
 // take anything out.
 func TestComposeReadsNothingFromOutside(t *testing.T) {
@@ -158,8 +229,14 @@ func TestComposeReadsNothingFromOutside(t *testing.T) {
 
 func TestComposeErrorWithoutValues(t *testing.T) {
 	e := withCompose(t, composeApp, "DB=7kQzTwLm9pXrVv\n")
-	_, err := e.preview(e.file, "stop_grace_period: 10s", "stop_grace_period: ${DB}")
-	if err == nil || strings.Contains(err.Error(), "kQz") {
+	// That it does not take it says something of the value, so only whoever
+	// has a person's approval is told.
+	p := e.allows("stop_grace_period: 10s", "stop_grace_period: ${DB}")
+	if p.Free {
+		t.Error("a variable does not ask")
+	}
+	err := e.apply("e1", e.file, "stop_grace_period: 10s", "stop_grace_period: ${DB}", true)
+	if err == nil || !strings.Contains(err.Error(), "docker compose does not accept the change") || strings.Contains(err.Error(), "kQz") || e.content(e.file) != composeApp {
 		t.Errorf("%v", err)
 	}
 	if _, err := e.preview(e.file, "mem_limit: 24m", "mem_limit: a lot"); err == nil || !strings.Contains(err.Error(), "docker compose does not accept the change") {
