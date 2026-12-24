@@ -20,8 +20,10 @@ ARG VERSION=0.1.0
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY web.go agentdist.go ./
+COPY web.go agentdist.go docs.go ./
 COPY deploy/agent ./deploy/agent
+# The assistants search the docs (docs.go).
+COPY website/src/content/docs ./website/src/content/docs
 # The public status page reuses the web's colors, fonts and icon (web.go).
 COPY public/icon.svg ./public/
 COPY src/styles/tokens.css ./src/styles/

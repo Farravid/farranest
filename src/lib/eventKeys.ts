@@ -5,7 +5,7 @@ export const EVENT_KEYS: Record<string, string[]> = {
   discovered: ['/discovered', '/ignored', '/discovery/providers'],
   services: ['/services', '/services?*', '/ignored'],
   audit: ['/audit'],
-  settings: ['/settings', '/outbound', '/widgets', '/chat/status', '/proxmox', '/status-page'],
+  settings: ['/settings', '/skills', '/outbound', '/widgets', '/chat/status', '/proxmox', '/status-page'],
   machine: ['/machines'],
   container: ['/containers'],
   unit: [],

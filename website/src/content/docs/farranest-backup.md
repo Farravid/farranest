@@ -13,6 +13,8 @@ A copy is a single SQLite file made with `VACUUM INTO`. SQLite writes it from on
 
 The copy includes the settings. Secrets in it (notification tokens, Git and registry tokens, AI keys, the OIDC client secret, the proxy secret) stay encrypted with `FARRANEST_SECRET_KEY`, and that key is **not** in the file. Keep the key with the copy, but not in the same place: a restore needs the same key, and refuses to run without it.
 
+The [skills](../ai/#skills) you wrote are files, in the `skills` folder of the data directory. They are not in the copy: copy that folder too.
+
 ## Download a copy
 
 In *Settings → Backup and restore*, choose **Download a copy**. The file is named `farranest-<date>-<time>.db`, with the time in UTC. Each download is recorded in the audit log.

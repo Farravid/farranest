@@ -35,6 +35,8 @@ var putAway = attic{
 	"audit?id=2":                      `[{"id":2,"action":"monitor.create","target":"monitor:20"}]`,
 	"audit?id=3":                      `[{"id":3,"action":"monitor.update","target":"monitor:11"}]`,
 	"audit?id=4":                      `[{"id":4,"action":"settings.general","target":"settings:general"}]`,
+	"audit?id=6":                      `[{"id":6,"action":"audit.undo","target":"skill:boiler"}]`,
+	"audit?id=7":                      `[{"id":7,"action":"skill.save","target":"skill:boiler"}]`,
 	"audit?limit=1&target=monitor:20": `[{"id":1}]`,
 	"audit?limit=1&target=monitor:11": `[{"id":9}]`,
 }
@@ -145,5 +147,23 @@ func TestCatalogLeavesOutWhatNobodyUses(t *testing.T) {
 	}
 	if _, ok := find("restart_container").schema()["properties"].(map[string]any)["idempotencyKey"]; !ok {
 		t.Error("MCP clients retry with an idempotencyKey")
+	}
+}
+
+// Undoing a skill's change would write one, and what a skill says is followed.
+func TestNoToolUndoesASkill(t *testing.T) {
+	s := &Server{Doer: putAway}
+	for _, id := range []float64{6, 7} {
+		a := map[string]any{"auditId": id}
+		if v := s.Judge(context.Background(), person, "undo_change", a, Case{Said: []string{"undo boiler"}}); v.Refused == "" {
+			t.Errorf("%v: %+v", id, v)
+		}
+		// attic answers 404 to any change: another status is that it was not tried.
+		if res, err := s.Invoke(context.Background(), person, "undo_change", a); err != nil || !res.IsError || res.Status != 403 {
+			t.Errorf("%v: %+v %v", id, res, err)
+		}
+	}
+	if v := s.Judge(context.Background(), person, "undo_change", map[string]any{"auditId": float64(1)}, Case{}); v.Refused != "" {
+		t.Errorf("a monitor: %+v", v)
 	}
 }

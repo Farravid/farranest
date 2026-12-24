@@ -284,6 +284,30 @@ func TestNothingWrong(t *testing.T) {
 	}
 }
 
+// Whatever the order of the list, a container goes with the monitor that sees
+// it from outside, unless that one is archived or only the other fails.
+func TestMonitorOfAContainer(t *testing.T) {
+	for _, c := range []struct {
+		change map[int]m
+		want   string
+	}{
+		{nil, "monitor 5 “App”"},
+		{map[int]m{5: {"archivedAt": now, "status": "unknown"}}, "monitor 2 “app”"},
+		{map[int]m{2: {"status": "down"}}, "monitor 2 “app”"},
+	} {
+		h := newHouse("").works()
+		for id, change := range c.change {
+			h.monitor(id, change)
+		}
+		for range 2 {
+			slices.Reverse(h.routes["/monitors"].([]m))
+			if all := text(ask(t, h, "container", "1:app")); !strings.Contains(all, c.want) {
+				t.Errorf("without %s:\n%s", c.want, all)
+			}
+		}
+	}
+}
+
 // The list of containers is from the last report of the machine: one that has
 // stopped since then still runs in it.
 func TestDependencyThatHasJustStopped(t *testing.T) {

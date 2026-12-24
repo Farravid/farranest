@@ -31,6 +31,7 @@ import (
 	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/knowledge"
 	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/network"
 	"github.com/farravid/farranest/internal/newversion"
@@ -95,6 +96,8 @@ type Server struct {
 	Pilot pilotgate.Gate
 	// Proxmox reads a Proxmox VE cluster; nil hides its routes.
 	Proxmox *proxmox.Service
+	// Knowledge is the docs and skills the assistants look up; nil hides its routes.
+	Knowledge *knowledge.Store
 	// StatusPage is the public status page and its own port; nil hides its settings.
 	StatusPage *statuspage.Server
 	// ConfigFile applies the YAML configuration file; nil hides its routes.

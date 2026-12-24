@@ -67,6 +67,9 @@ func (s *Server) Routes() []Route {
 	rs = append(rs, s.phase3Routes()...)
 	rs = append(rs, s.aiConnRoutes()...)
 	rs = append(rs, s.importRoutes()...)
+	if s.Knowledge != nil {
+		rs = append(rs, s.knowledgeRoutes()...)
+	}
 	if s.Network != nil {
 		rs = append(rs, s.networkRoutes()...)
 	}

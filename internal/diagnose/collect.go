@@ -173,11 +173,25 @@ func (r *run) relate() {
 		}
 	}
 	if c := r.container; c != nil && r.monitor == nil {
+		best := -1
 		for i, m := range r.monitors {
 			own := c.MonitorID != nil && (m.ID == *c.MonitorID || slices.Contains(m.ParentIDs, *c.MonitorID))
-			// The one that fails; of two, the one that sees it from outside.
-			if (own || same(c.ServiceID, m.ServiceID)) && (r.monitor == nil || !r.monitor.Status.Bad() || m.Status.Bad() && !same(c.MonitorID, &m.ID)) {
-				r.monitor = &r.monitors[i]
+			if !own && !same(c.ServiceID, m.ServiceID) {
+				continue
+			}
+			// The one that fails; then one in use; then the one that sees it from outside.
+			rank := 0
+			if m.Status.Bad() {
+				rank += 4
+			}
+			if m.ArchivedAt == nil {
+				rank += 2
+			}
+			if !same(c.MonitorID, &m.ID) {
+				rank++
+			}
+			if rank > best {
+				best, r.monitor = rank, &r.monitors[i]
 			}
 		}
 	}
