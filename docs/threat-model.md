@@ -756,6 +756,9 @@ without an account, so its port is treated as reachable by anyone
   door as the API (permissions, audit, idempotency). A read-only user
   has no tools that change anything. The chat routes are only
   for person sessions with CSRF; an API key uses the MCP.
+- **An open page outlives a sign-out at the proxy**: with proxy sign-in there is no session of
+  Farranest to check, so signing out at the proxy does not cut a page that was already open, which keeps
+  receiving that person's chat until it is closed or reloaded.
 - **Skills are guidance, not data**: a skill's text reaches the model unmarked, like the person's
   words, and so do Farranest's docs. Whoever can write one steers the assistants, so only an
   administrator's session (or whoever can write in the data directory) does: no tool, no API key

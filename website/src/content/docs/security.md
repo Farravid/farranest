@@ -85,6 +85,7 @@ A one-off network check from a machine needs the `admin` permission and `checks.
 - Whoever reads the public status page learns when the services you chose fail and when you plan maintenance. Farranest cannot tell whether a public name you wrote gives something away.
 - Plain HTTP (`FARRANEST_COOKIE_SECURE=false`) sends the session cookie in clear text. Use it only to try Farranest on a LAN.
 - The demo mode has a publicly known password and API key. Never expose it.
+- If people sign in through your reverse proxy, signing out there does not cut a page that was already open: it keeps receiving that person's chat until it is closed or reloaded.
 - Push check URLs carry their token. Treat them as passwords.
 - ntfy approval buttons approve without a login. Use a private topic with a token.
 - Anyone in the `farranest-agent` group on the hub's host can present itself as "this host" over the local socket. Keep the group empty.

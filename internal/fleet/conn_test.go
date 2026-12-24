@@ -225,6 +225,9 @@ func TestAgentDisconnectEndsStreamAndCall(t *testing.T) {
 			if !errors.Is(err, ErrNotConnected) {
 				t.Fatalf("%s: %v", name, err)
 			}
+			if name == "call" && !NoAnswer(err) {
+				t.Errorf("sent and lost, taken as never sent: %v", err)
+			}
 		case <-time.After(2 * time.Second):
 			t.Fatalf("%s still waiting after the agent disconnected", name)
 		}

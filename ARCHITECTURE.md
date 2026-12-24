@@ -1917,7 +1917,9 @@ rows open: with four connections for the whole hub, either one stops it.
 - **Writing meanwhile.** The message is kept as `queued`, and goes in as the person's after the
   results of the calls under way, before the next request to the model (`Turn.take`). It is part of
   the same turn (`chat_messages.during`): it counts for what the person has named, and does not start
-  the count of changes again. An open card is rejected, as when they write after the turn.
+  the count of changes again. An open card is rejected, as when they write after the turn. Every
+  change of the chat, with a card or without, goes through `Turn.change`, which does nothing while
+  a message waits to be read.
 - **Order.** Messages are kept as they come; `history` alone puts them in the order the APIs ask for:
   each call with its result right behind, and then what the person wrote, joined.
 - **Stopping** cancels the request to the model and what had not begun. A change already begun
@@ -1927,7 +1929,8 @@ rows open: with four connections for the whole hub, either one stops it.
   starts, `Service.Recover` closes the turns it finds marked: a change that had begun becomes
   `interrupted`, because nobody knows whether it was done, and nothing runs again. A person
   presses Continue; after a restart every change of that turn needs a card. A change with no known end
-  (`interrupted`: a restart, a turn that broke or the three minutes it has) makes any other on the same
+  (`interrupted`: a restart, a turn that broke, the three minutes it has, or `no_answer`, which is what
+  the API says of an order that was sent and got no answer, `fleet.NoAnswer`) makes any other on the same
   target need one in the whole conversation (`Service.unsure`), and that card says so.
 - **Notices.** A turn that waits for a card, or that ends after a minute or more, sends an info
   notice (`chat.confirm`, `chat.done`) unless a page with the chat in view says within 10 seconds

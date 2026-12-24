@@ -330,6 +330,9 @@ func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string,
 			m.set(e, Failed, err.Error())
 			return *e, err
 		}
+		if errors.Is(err, fleet.ErrLookSlow) {
+			err = fleet.Unanswered(err)
+		}
 		held = true
 		now := *e
 		go func() {

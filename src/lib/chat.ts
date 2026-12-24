@@ -3,7 +3,7 @@ import { api, ApiError } from '../api/client'
 import { invalidate, onLiveEvent } from '../api/store'
 import type { ChatConversation, ChatConversationDetail, ChatMessage, ChatTurnEvent } from '../api/types'
 import { current } from './router'
-import { applyEvent, step, type Place } from './chatTurn'
+import { applyEvent, missed, step, type Place } from './chatTurn'
 
 // ---------- the drawer: one per app, opened from Home, Updates or the palette ----------
 
@@ -82,6 +82,8 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
   const [convId, setConvId] = useState<number | null>(initialId)
   const idRef = useRef<number | null>(initialId)
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const shown = useRef(messages)
+  shown.current = messages
   const [loading, setLoading] = useState(initialId != null)
   const [loadError, setLoadError] = useState<ApiError | null>(null)
   const [turn, setTurnState] = useState<Turn | null>(null)
@@ -139,7 +141,7 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
         else {
           // What was read has no turn: those events are in it, unless a new one has begun since.
           const over = last?.event === 'done' ? last.turn : had?.id
-          if (over) finish(id, over)
+          if (over || (quiet && missed(shown.current, d.messages))) finish(id, over ?? 0)
           if (last && last.event !== 'done') void load(id, true)
         }
       } catch (err) {
@@ -201,6 +203,7 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
   const show = useCallback(
     (id: number | null) => {
       idRef.current = id
+      ended.current = 0
       creating.current = null
       buffer.current = null
       setConvId(id)

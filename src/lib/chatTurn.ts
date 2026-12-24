@@ -5,9 +5,15 @@ export type Place = Pick<ChatTurnState, 'id' | 'seq'>
 
 /** What to do with a turn's event: a jump in seq means that one was lost, so the page asks for the state again. */
 export function step(at: Place | null, ended: number, e: ChatTurnEvent): 'apply' | 'skip' | 'reload' {
-  if (e.turn <= ended) return 'skip'
   if (at?.id === e.turn) return e.seq <= at.seq ? 'skip' : e.seq === at.seq + 1 ? 'apply' : 'reload'
+  if (e.turn <= ended) return 'skip'
   return e.seq === 1 ? 'apply' : 'reload'
+}
+
+/** A turn began and ended while the page heard nothing: the last answer is one it did not have. */
+export function missed(had: ChatMessage[], now: ChatMessage[]): boolean {
+  const last = now[now.length - 1]
+  return last?.role === 'assistant' && !had.some((m) => m.id === last.id)
 }
 
 function upsertCall(tools: ChatToolCall[], call: ChatToolCall) {

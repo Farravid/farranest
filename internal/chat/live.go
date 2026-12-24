@@ -123,6 +123,9 @@ func (t *Turn) Go(run func(ctx context.Context, emit Emit)) {
 				}
 				keep := context.WithoutCancel(t.l.ctx)
 				t.s.cutShort(keep, t.conv, errBroken, t.l.emit)
+				t.s.mu.Lock()
+				delete(t.s.turns, t.conv) // not known any more: Continue asks before every change
+				t.s.mu.Unlock()
 				t.l.emit("error", map[string]any{"message": errBroken})
 				t.done(keep, t.s.cards(keep, t.conv) > 0, t.l.emit)
 			}
@@ -196,9 +199,13 @@ func (s *Service) Say(ctx context.Context, conv int64, text, page string) error 
 	return nil
 }
 
+// waiting: the person has written something that the model has not read.
 func (l *live) waiting() bool {
 	l.s.mu.Lock()
 	defer l.s.mu.Unlock()
+	for l.saying > 0 {
+		l.moved.Wait()
+	}
 	return l.queued > 0
 }
 

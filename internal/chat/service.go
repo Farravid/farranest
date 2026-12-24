@@ -549,25 +549,24 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 	if !confirm {
 		s.resolve(ctx, t.action, "rejected", "Cancelled", "The person rejected it: it was not done. Do not propose it again unless they ask.", false, emit)
 	} else {
+		keep := context.WithoutCancel(ctx)
 		// Written down before it begins, so that neither another page nor a
 		// restart does it again.
-		if !s.claim(ctx, t.action, msgID, emit) {
-			emit("error", map[string]any{"message": "This card is already decided"})
-			t.done(ctx, false, emit)
+		stopped := ctx.Err() != nil
+		if stopped || !s.claim(keep, t.action, msgID, emit) {
+			if !stopped { // else the card still waits
+				emit("error", map[string]any{"message": "This card is already decided"})
+			}
+			t.done(ctx, s.cards(keep, t.conv) > 0, emit)
 			return
 		}
 		var a map[string]any
 		json.Unmarshal([]byte(args), &a)
-		// The person said yes: finish the action even if the page goes away.
-		actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
-		res, err := s.Tools.Invoke(actx, t.c, tool, a)
-		late := actx.Err() != nil
-		cancel()
-		state, summary, text := outcome(tool, res, err)
-		if state == "ran" {
+		res, state, summary, text, done := t.change(ctx, t.c, tool, a)
+		if !done {
+			state, summary, text = "rejected", notConfirmed, notConfirmedText
+		} else if state == "ran" {
 			state = "confirmed"
-		} else if state == "failed" && late {
-			state, summary, text = "interrupted", cutSummary, cutText
 		}
 		t.outside = len(res.Untrusted) > 0
 		s.resolve(ctx, t.action, state, summary, text, t.outside, emit)
@@ -588,6 +587,24 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 		return
 	}
 	t.loop(ctx, emit)
+}
+
+// change is the only way in which the chat changes something. False: the person has
+// written what the model has not read yet, so nothing was done.
+func (t *Turn) change(ctx context.Context, who caller.Caller, tool string, args map[string]any) (res mcp.Result, state, summary, text string, done bool) {
+	if t.l.waiting() {
+		return res, "", "", "", false
+	}
+	// Begun, it finishes even if the page goes away.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	defer cancel()
+	res, err := t.s.Tools.Invoke(ctx, who, tool, args)
+	state, summary, text = outcome(tool, res, err)
+	// Sent and without an answer, whoever's time ran out.
+	if code, _ := res.Structured["error"].(string); state == "failed" && (ctx.Err() != nil || code == "no_answer") {
+		state, summary, text = "interrupted", cutSummary, cutText
+	}
+	return res, state, summary, text, true
 }
 
 // claim marks a card as being done; false when it no longer waited for an answer.
@@ -689,6 +706,9 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 	var waits bool
 	var err error
 	for {
+		if t.l.waiting() { // since the card that was confirmed began
+			t.take(keep, false, emit)
+		}
 		msgs, start := s.history(keep, t.conv)
 		_, _, err = l.Run(tctx, llm.Request{System: s.Agents.System("assistant", "chat"), Messages: withHouse(msgs, start, h.house), Tools: tools,
 			MaxTokens: perfiles.MaxTokens("assistant", "chat"), Reasoning: s.Agents.Reasoning("assistant", "chat")})
@@ -913,7 +933,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			}
 			id, _ := res.LastInsertId()
 			v.Summary = "Waiting for your confirmation"
-			v.Action.ID, v.Action.Tainted, v.Action.Unsure = id, tainted || t.house && !judged.Named, unsure
+			v.Action.ID, v.Action.Tainted, v.Action.Unsure = id, tainted || t.house && len(judged.Targets) > 0 && !judged.Named, unsure
 			pending = true
 			s.saveCalls(keep, msgID, list)
 			emit("confirm", map[string]any{"messageId": msgID, "call": *v})
@@ -957,18 +977,16 @@ func (t *Turn) act(ctx context.Context, msgID int64, list []ToolCallView, v *Too
 	who := t.c
 	who.Unasked = true
 	var undo []int64
-	// Begun, it finishes even if the page goes away, and what was done is kept.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
-	defer cancel()
-	res, err := s.Tools.Invoke(audit.Watch(ctx, func(id int64) { undo = append(undo, id) }), who, v.Name, args)
-	if code, _ := res.Structured["error"].(string); res.IsError && code == "approval_required" {
+	ctx = context.WithoutCancel(ctx) // what was done is kept
+	res, state, summary, text, done := t.change(audit.Watch(ctx, func(id int64) { undo = append(undo, id) }), who, v.Name, args)
+	if code, _ := res.Structured["error"].(string); !done || res.IsError && code == "approval_required" {
 		return "", false
 	}
-	v.State, v.Summary, text = outcome(v.Name, res, err)
+	v.State, v.Summary = state, summary
 	// A hub that started meanwhile has closed it as not known, and may have told so.
 	kept, _ := s.message(context.WithoutCancel(ctx), msgID)
 	closed := slices.ContainsFunc(kept.Tools, func(k ToolCallView) bool { return k.ID == v.ID && k.State == "interrupted" })
-	if closed || v.State == "failed" && ctx.Err() != nil {
+	if closed {
 		v.State, v.Summary, text = "interrupted", cutSummary, cutText
 	}
 	v.Untrusted = len(res.Untrusted) > 0
@@ -1097,6 +1115,11 @@ func (s *Service) expire(ctx context.Context, conv int64) {
 	}
 }
 
+const (
+	notConfirmed     = "Not confirmed"
+	notConfirmedText = "The person did not confirm it (they kept writing): it was not done."
+)
+
 // rejectPending: writing something else means «no» to the open cards.
 func (s *Service) rejectPending(ctx context.Context, conv int64, emit Emit) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM chat_actions WHERE conversation_id=? AND state='pending'`, conv)
@@ -1111,7 +1134,7 @@ func (s *Service) rejectPending(ctx context.Context, conv int64, emit Emit) {
 	}
 	rows.Close()
 	for _, id := range ids {
-		s.resolve(ctx, id, "rejected", "Not confirmed", "The person did not confirm it (they kept writing): it was not done.", false, emit)
+		s.resolve(ctx, id, "rejected", notConfirmed, notConfirmedText, false, emit)
 	}
 }
 
