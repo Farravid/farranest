@@ -10,8 +10,8 @@ import (
 )
 
 func TestStatusRanges(t *testing.T) {
-	if !statusMatches("200-299,301", 301) || statusMatches("200-299", 302) || !statusMatches("bogus", 204) {
-		t.Fatal("statusMatches")
+	if !Accepts("200-299,301", 301) || Accepts("200-299", 302) || !Accepts("bogus", 204) {
+		t.Fatal("Accepts")
 	}
 }
 

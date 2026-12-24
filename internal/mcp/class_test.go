@@ -23,7 +23,7 @@ func TestEveryToolDeclaresItsClass(t *testing.T) {
 		"run_task": Ask, "delete_task": Ask, "propose_agent_change": Ask, "check_repo": Ask, "restore_from_repo": Ask, "apply_update": Ask,
 		"open_fix_pr": Ask, "delete_service": Ask, "delete_monitor": Ask, "docker_prune": Ask, "run_runbook": Ask, "mark_device_known": Ask,
 		"scan_network": Ask, "skip_update": Ask, "discard_update_fix": Ask, "restore_task_version": Ask, "restore_agent_version": Ask, "undo_pilot_action": Ask,
-		"check_from_machine": Ask,
+		"check_from_machine": Ask, "start_guest": Ask,
 	}
 	for i := range Tools {
 		tl := &Tools[i]

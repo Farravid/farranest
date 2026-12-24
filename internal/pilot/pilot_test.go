@@ -568,6 +568,7 @@ func TestRemedyRunsAndIsVerifiedByItsRun(t *testing.T) {
 	}
 	// The incident being still open says nothing about a remedy.
 	w.doer.resp["GET /api/v1/incidents?monitorId=5"] = `[{"id":3}]`
+	w.doer.resp["GET /api/v1/monitors/5"] = `{"type":"job"}`
 	run("ok", start.Add(time.Second))
 	if pending, res, err := verifyRunbook(ctx, w.p, a); pending || err != nil || !strings.Contains(res, "code 0") {
 		t.Fatalf("ok: %v %q %v", pending, res, err)

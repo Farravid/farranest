@@ -327,7 +327,7 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 	if h == nil {
 		return pilotgate.Decision{Mode: pilotgate.Never, Note: "action unknown to the pilot"}
 	}
-	if p.ReadOnly && (r.Action == pilotgate.UpdatesPatch || r.Action == pilotgate.RunbooksOnAlert) {
+	if p.ReadOnly && (r.Action == pilotgate.UpdatesPatch || pilotgate.OnIncident(r.Action)) {
 		return pilotgate.Decision{Mode: pilotgate.Never, Note: "Farranest is in read-only mode"}
 	}
 	set := p.settings()
@@ -351,6 +351,12 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 		}
 		return pilotgate.Decision{Mode: pilotgate.Never, ID: id, Note: "already in progress"}
 	}
+	if id, state := p.sharedLocked(ctx, r); id != 0 {
+		if state == "awaiting" {
+			return pilotgate.Decision{Mode: pilotgate.Ask, ID: id, Note: "another incident already asks for it: awaiting approval"}
+		}
+		return pilotgate.Decision{Mode: pilotgate.Never, ID: id, Note: "already in progress for another incident"}
+	}
 	if c := containerOf(r); c != "" && p.Labels != nil {
 		if strings.EqualFold(p.Labels(c)["farranest.pilot"], "off") {
 			return pilotgate.Decision{Mode: pilotgate.Never, Note: "the container has farranest.pilot=off"}
@@ -367,7 +373,7 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 		mode, note = pilotgate.Ask, brakeNote
 	}
 	if mode == pilotgate.Auto && set.Paused {
-		mode, note = pilotgate.Ask, "pilot paused"
+		mode, note = pilotgate.Ask, pausedNote
 	}
 	if mode == pilotgate.Auto {
 		max := set.MaxPerHour
@@ -397,16 +403,8 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 	if id == 0 {
 		return pilotgate.Decision{Mode: pilotgate.Never, Note: "could not record the action"}
 	}
-	if mode == pilotgate.Ask && p.Review != nil {
-		summary := r.Reason
-		if note != "" {
-			summary = strings.TrimSpace(summary + " (" + note + ")")
-		}
-		rid := p.Review.NeedsApproval(ctx, "pilot", id, r.Title, summary, review.NewAction("pilot.approve", map[string]int64{"id": id}))
-		if rid != 0 {
-			p.DB.ExecContext(ctx, `UPDATE pilot_actions SET review_id=? WHERE id=?`, rid, id)
-		}
-		p.askNotify(ctx, id, r, summary)
+	if mode == pilotgate.Ask {
+		p.ask(ctx, id, r, note)
 	}
 	p.publish(map[string]any{"id": id})
 	return pilotgate.Decision{Mode: mode, ID: id, Note: note}
@@ -509,6 +507,9 @@ func (p *Pilot) Submit(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 	d := p.Decide(ctx, r)
 	if d.Mode == pilotgate.Auto && d.ID != 0 {
 		p.run(ctx, d.ID)
+		if a, ok := p.get(ctx, d.ID); ok && a.State == "awaiting" {
+			return pilotgate.Decision{Mode: pilotgate.Ask, ID: d.ID, Note: pausedNote}
+		}
 	}
 	return d
 }
@@ -532,7 +533,7 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 	// The incident closed while the proposal waited for a person.
 	var in runbookParams
 	var ended sql.NullInt64
-	if a.Action == pilotgate.RunbooksOnAlert && a.param(&in) == nil && in.IncidentID != 0 &&
+	if pilotgate.OnIncident(a.Action) && a.param(&in) == nil && in.IncidentID != 0 &&
 		p.DB.QueryRowContext(ctx, `SELECT ended_at FROM incidents WHERE id=?`, in.IncidentID).Scan(&ended) == nil && ended.Valid {
 		p.skipped(ctx, a, errors.New("the alert already closed"))
 		return nil
@@ -558,6 +559,9 @@ func (p *Pilot) run(ctx context.Context, id int64) error {
 	if h == nil || h.Apply == nil {
 		p.setState(ctx, id, "skipped", "The pilot does not apply this action", nil)
 		return errors.New("no handler applies it")
+	}
+	if p.held(ctx, a) {
+		return nil
 	}
 	undo, link, err := h.Apply(ctx, p, a)
 	if err != nil {
@@ -704,11 +708,14 @@ func (p *Pilot) verifyOne(ctx context.Context, id int64) {
 	p.DB.ExecContext(ctx, `UPDATE pilot_actions SET verified_at=?, result=? WHERE id=?`, now.UnixMilli(), res, id)
 	a.Result = &res
 	if h.Undo != nil && len(a.undo) > 0 {
-		if uerr := p.undo(ctx, id, "the pilot, because the verification failed", true); uerr == nil {
+		uerr := p.undo(ctx, id, autoUndo, true)
+		if uerr == nil {
 			p.notify(notify.Notification{Kind: "pilot.undone", Title: "The pilot undid a change",
 				Message: fmt.Sprintf("%s. The verification failed: %s. I undid it.", a.Title, res), Severity: notify.SeverityWarning, Tags: []string{"leftwards_arrow_with_hook"}})
+			p.checkBrake(ctx, a)
 			return
 		}
+		res = fmt.Sprintf("%s. It could not be undone, so the change is still there: %v", res, uerr)
 	}
 	p.setState(ctx, id, "failed", "", &res)
 	p.auditReason(ctx, a, "the verification failed: "+res, false)
@@ -737,6 +744,9 @@ func (p *Pilot) UndoAction(ctx context.Context, id int64, actor string) error {
 	}
 	return p.undo(ctx, id, actor, false)
 }
+
+// autoUndo is who undoes an action that did not work.
+const autoUndo = "the pilot, because the verification failed"
 
 var ErrNotUndoable = errors.New("not_undoable")
 
@@ -904,7 +914,7 @@ func (p *Pilot) checkBrake(ctx context.Context, a *Action) {
 		return
 	}
 	p.mu.Lock()
-	rows, err := p.DB.QueryContext(ctx, `SELECT state FROM pilot_actions WHERE source=? AND mode='auto' AND state IN ('done','failed','undone') ORDER BY id DESC LIMIT ?`, a.Source, BrakeAfter)
+	rows, err := p.DB.QueryContext(ctx, `SELECT CASE WHEN state='undone' AND note=? THEN 'failed' ELSE state END FROM pilot_actions WHERE source=? AND mode='auto' AND state IN ('done','failed','undone') ORDER BY id DESC LIMIT ?`, "Undone by "+autoUndo, a.Source, BrakeAfter)
 	failed := 0
 	if err == nil {
 		for rows.Next() {

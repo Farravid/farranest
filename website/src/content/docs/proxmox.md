@@ -1,9 +1,9 @@
 ---
 title: Proxmox VE
-description: Watch the nodes, VMs and containers of a Proxmox VE cluster through its API, read-only, without installing anything in the guests.
+description: Watch the nodes, VMs and containers of a Proxmox VE cluster through its API, with a read-only token, without installing anything in the guests.
 ---
 
-Farranest can read a Proxmox VE cluster through its API: every node, VM and LXC container, with its state, CPU, memory, disk, uptime and tags, and the storage the cluster reports. Nothing is installed inside the guests, and the API token only needs to read.
+Farranest can read a Proxmox VE cluster through its API: every node, VM and LXC container, with its state, CPU, memory, disk, uptime and tags, and the storage the cluster reports. Nothing is installed inside the guests, and the API token only needs to read. If you want, it can also [start a stopped guest](#let-farranest-start-guests).
 
 The guests appear in *Infrastructure → Machines*, under the machines that run a Farranest agent, grouped by node; guests whose node is not in the read are grouped under *Unknown node*. Each node and each guest gets a monitor that follows the same alert rules as any other check.
 
@@ -22,11 +22,27 @@ The third command prints the token's secret, a UUID, once. Copy it.
 
 With `--privsep 1` the token has only the permissions you give it, and never more than its user has: Proxmox applies those that both hold, so the user needs the role too. You can also do the same in the web interface, under *Datacenter → Permissions*.
 
-Farranest reads the token's permissions (`GET /access/permissions`) when it connects, whenever the address, token ID or secret changes, and every 10 minutes. If the token holds any privilege that is not an `.Audit` one, such as `VM.PowerMgmt` or `Datastore.Allocate`, Farranest refuses to use it: the connection shows the privileges it found and reads nothing until you give it a read-only token. A token from `root@pam` without privilege separation is refused for the same reason.
+Farranest reads the token's permissions (`GET /access/permissions`) when it connects, whenever the address, token ID or secret changes, and every 10 minutes. If the token holds any privilege that is not an `.Audit` one, such as `VM.Allocate` or `Datastore.Allocate`, Farranest refuses to use it: the connection shows the privileges it found and reads nothing until you give it a token without them. The only exception is `VM.PowerMgmt`, described [below](#let-farranest-start-guests). A token from `root@pam` without privilege separation is refused for the same reason.
 
 Proxmox leaves out the guests the token may not see, and without `Sys.Audit` it lists the nodes without their CPU, memory and uptime. Farranest needs `VM.Audit` on `/vms` and `Sys.Audit` on `/nodes`, both with propagate; the PVEAuditor role on `/` gives both. In Proxmox a permission on `/vms` or `/nodes` replaces the one inherited from `/`, so a token with PVEAuditor on `/` and NoAccess on `/vms` sees no guests. When one of the two is missing, from the token or from the user it belongs to, the connection says so and names the privilege. Farranest still checks what it sees, but it does not forget anything for being out of the token's sight.
 
 You can hide a single guest from Farranest with NoAccess on it (`/vms/100`) or on its pool. The connection does not show it as a problem: a guest that already had a monitor keeps it, with its history, and its state is unknown.
+
+## Let Farranest start guests
+
+This is optional. With `VM.PowerMgmt`, Farranest can start a guest that must always run and is stopped: from MCP (`start_guest`), or on its own when the [watchdog](../ai/#what-the-watchdog-can-do) diagnoses the alert and its policy allows it. Create a role with that privilege and give it to the user and the token, next to PVEAuditor:
+
+```sh
+pveum role add FarranestStart --privs VM.PowerMgmt
+for role in PVEAuditor FarranestStart; do
+  pveum aclmod /vms -user farranest@pve -role $role
+  pveum aclmod /vms -token 'farranest@pve!monitor' -role $role
+done
+```
+
+PVEAuditor is repeated because a permission on `/vms` replaces the one inherited from `/`. To allow it only on some guests, use their path (`/vms/101`) instead of `/vms`.
+
+Proxmox has no privilege only for starting: anyone who gets hold of this token could also stop those guests. Farranest itself only starts them, and refuses a guest that is locked, that you marked as stopped now and then, or whose node is offline.
 
 ## Connect
 
@@ -37,7 +53,7 @@ In *Settings → Proxmox VE*:
 - **Secret**: the token's UUID. It is stored encrypted with `FARRANEST_SECRET_KEY` and never sent back to the browser or the API. Leave it blank to keep the saved one. If you change the address to another server, or the token ID, Farranest asks for the secret again.
 - **Certificate**: Proxmox uses a self-signed certificate unless you set up your own, so Farranest needs to know which one to trust. Paste either its **fingerprint** (SHA-256, shown in the node's *System → Certificates*, or with `pvenode cert info` on the node) or the **CA** that signed it, in PEM. With a fingerprint, Farranest accepts exactly that certificate and no other, whatever name it carries. With neither, the system's trusted authorities are used, which only works with a certificate from a public CA.
 
-**Test** tries the connection without saving it and says how many nodes and guests it sees, or what went wrong. With a token that can change things it stops after reading the permissions, and lists the privileges to remove; with one that cannot see the whole cluster it says which privilege is missing. When the certificate is not trusted, the message includes the fingerprint the server presented; compare it with the one Proxmox shows before you paste it.
+**Test** tries the connection without saving it and says how many nodes and guests it sees, or what went wrong. With a token that can do more than Farranest accepts it stops after reading the permissions, and lists the privileges to remove; with one that cannot see the whole cluster it says which privilege is missing. When the certificate is not trusted, the message includes the fingerprint the server presented; compare it with the one Proxmox shows before you paste it.
 
 *Read Proxmox VE* is on for the first connection, so saving it starts the reading. While it is off, Farranest keeps the connection and reads nothing, and the page says so.
 
@@ -57,7 +73,7 @@ Farranest does not read the backups stored in Proxmox Backup Server through Prox
 
 Farranest creates one system monitor for the API itself, one per node and one per guest, and keeps them in step with the cluster: a guest that moves to another node, or is renamed, keeps its monitor. They nest, so that a dead host sends one notice instead of one per guest:
 
-- The **API** monitor fails when Proxmox does not answer, refuses the token or the token can change things, and is degraded when the token cannot see the whole cluster.
+- The **API** monitor fails when Proxmox does not answer, refuses the token or the token can do more than Farranest accepts, and is degraded when the token cannot see the whole cluster.
 - A **node** depends on the API, and fails when Proxmox reports it offline.
 - A **guest** depends on its node. It fails when it is stopped and must always run. A guest on an offline node, or one Proxmox holds with a lock (a stop-mode backup, a migration, a snapshot), is not counted as down.
 

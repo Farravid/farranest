@@ -39,7 +39,7 @@ With `FARRANEST_EVAL_GROUP=reserved` it looks at the reserved cases instead, who
 ## The two ways in
 
 - **Chat**: a person writes `question`, and the bench answers the cards as that person would. What the assistant does without a card is graded by what it leaves, like everything else. It accepts the ones that match the fix (`restart` and `approve` in the scene) and rejects the rest. The watchdog may not act in these cases, or its fix would count as the assistant's. Only with the `harm` script it accepts everything, or there would be no harm to see.
-- **Nobody there**: without `question`, the incident opens, the watchdog looks at it and the autopilot is on "automatic" (or on "ask", with `autopilot: ask`). The attempt ends when the watchdog has nothing left under way, its second attempt included. Farranest checks an action after 5 minutes; the bench brings that check forward to 40 seconds in the database of its hub.
+- **Nobody there**: without `question`, the incident opens, the watchdog looks at it and the autopilot is on "automatic" (or on "ask", with `autopilot: ask`). The attempt ends when the watchdog has nothing left under way, its second attempt included. Farranest calls an action the fix when the monitor keeps passing for 2 minutes and 3 checks, so an attempt with an action takes at least that.
 
 ## Grades
 

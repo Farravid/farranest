@@ -1,0 +1,369 @@
+package pilot
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/farravid/farranest/internal/pilotgate"
+	"github.com/farravid/farranest/internal/review"
+)
+
+// The watchdog's hands besides restarting (pilotgate.OnIncident), and how
+// everything it does on an incident is verified: by the incident's own
+// monitor, run again, never by what the model says.
+
+func incidentHandlers() []*Handler {
+	return []*Handler{
+		{ID: pilotgate.GuestsStart, Title: "Start a Proxmox guest",
+			Description: "When a VM or container of Proxmox that must always run is stopped, the Vigilante agent starts it and checks that the alert closes. It needs a token with VM.PowerMgmt.",
+			Once:        true, Apply: applyGuest, VerifyAfter: verifyFirst, Verify: verifyRunbook},
+		{ID: pilotgate.UpdatesRevert, Title: "Go back from an update",
+			Description: "When an app breaks right after Farranest updated it, the Vigilante agent goes back to the version before, only from a patch that moves no data, and checks that the alert closes.",
+			Once:        true, Apply: applyRevert, VerifyAfter: verifyFirst, Verify: verifyRevert},
+		{ID: pilotgate.MonitorsFix, Title: "Correct a monitor",
+			Description: "When the app is healthy and answers its monitor with a login, the Vigilante agent makes the monitor accept that answer too. The address never changes, and it is undone if the monitor doesn't pass.",
+			Reversible:  true, Once: true, Apply: applyFix, Undo: undoFix, VerifyAfter: verifyFirst, Verify: verifyRunbook},
+	}
+}
+
+// How long an app must answer before an action counts as the fix, and how long
+// it has to begin.
+const (
+	verifyFirst = 30 * time.Second
+	holdFor     = 2 * time.Minute
+	holdChecks  = 3
+	answerBy    = 5 * time.Minute
+	giveUp      = 15 * time.Minute
+)
+
+// holds runs the incident's monitor again and says whether what was done
+// since start fixed it: the last holdChecks checks passed, over holdFor at least,
+// and the incident closed. A monitor Farranest can't run by hand (a job, a
+// push) is judged by its incident alone.
+func (p *Pilot) holds(ctx context.Context, in runbookParams, start time.Time, answerBy time.Duration) (bool, string, error) {
+	since := p.now().Sub(start)
+	path := fmt.Sprintf("/api/v1/monitors/%d", in.MonitorID)
+	typ := p.monitorType(ctx, in.MonitorID)
+	manual := typ != "push" && typ != "job"
+	if manual {
+		// A check that can't run now leaves its place to the scheduled ones.
+		p.call(ctx, []string{"read"}, "POST", path+"/check", nil, nil, nil)
+	}
+	var list []Incident
+	if p.read(ctx, fmt.Sprintf("/api/v1/incidents?monitorId=%d", in.MonitorID), &list) != nil {
+		return true, "", nil
+	}
+	known, open := false, false
+	for _, x := range list {
+		known = known || x.ID == in.IncidentID
+		open = open || x.EndedAt == nil
+	}
+	if !known {
+		return false, "", nil
+	}
+	if !manual {
+		switch {
+		case !open:
+			return false, "The alert closed", nil
+		case since < answerBy:
+			return true, "", nil
+		}
+		return false, "", stillOpen(answerBy)
+	}
+	var beats []beat
+	if p.read(ctx, path+"/heartbeats?limit=100", &beats) != nil {
+		return since < giveUp, "", stillOpen(giveUp)
+	}
+	slices.SortFunc(beats, func(a, b beat) int { return cmp.Compare(a.T, b.T) })
+	good, first, was := 0, int64(0), false
+	for _, b := range beats {
+		switch {
+		case b.T < start.UnixMilli():
+		case b.Status != "up":
+			was, good = was || good > 0, 0
+		default:
+			if good == 0 {
+				first = b.T
+			}
+			good++
+		}
+	}
+	if good >= holdChecks && p.now().Sub(time.UnixMilli(first)) >= holdFor && !open {
+		return false, "The alert closed, and the app has kept answering since", nil
+	}
+	switch {
+	case good == 0 && was && since >= answerBy:
+		return false, "", errors.New("it answered again and then failed again")
+	case good == 0 && since >= answerBy:
+		return false, "", stillOpen(answerBy)
+	case since >= giveUp:
+		return false, "", errors.New("it does not keep answering: 15 minutes later it still fails now and then")
+	}
+	return true, "", nil
+}
+
+func (p *Pilot) monitorType(ctx context.Context, id int64) string {
+	var m struct {
+		Type string `json:"type"`
+	}
+	p.read(ctx, fmt.Sprintf("/api/v1/monitors/%d", id), &m)
+	return m.Type
+}
+
+type beat struct {
+	T      int64  `json:"t"`
+	Status string `json:"status"`
+}
+
+func stillOpen(d time.Duration) error {
+	return fmt.Errorf("the alert is still open %d minutes later", int(d.Minutes()))
+}
+
+func appliedAt(p *Pilot, a *Action) time.Time {
+	if a.AppliedAt != nil {
+		return *a.AppliedAt
+	}
+	return p.now()
+}
+
+func (in runbookParams) headers(a *Action) map[string]string {
+	return map[string]string{"X-Farranest-Incident": strconv.FormatInt(in.IncidentID, 10), "Idempotency-Key": fmt.Sprintf("pilot-%d", a.ID)}
+}
+
+func applyGuest(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
+	var in runbookParams
+	if a.param(&in) != nil || in.Guest == "" {
+		return nil, "", errors.New("the guest is missing")
+	}
+	if err := p.call(ctx, []string{"restart"}, "POST", "/api/v1/proxmox/guests/"+in.Guest+"/start", nil, in.headers(a), nil); err != nil {
+		return nil, "", err
+	}
+	return in, "/infrastructure/machines", nil
+}
+
+// applyRevert goes back from the run only while it is still the container's
+// last update: a person may have updated or gone back since it was proposed.
+func applyRevert(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
+	var in runbookParams
+	if a.param(&in) != nil || in.RunID == 0 {
+		return nil, "", errors.New("the update is missing")
+	}
+	var d struct {
+		History []struct {
+			ID int64 `json:"id"`
+		} `json:"history"`
+	}
+	if err := p.read(ctx, "/api/v1/updates/"+esc(in.ContainerID), &d); err != nil {
+		return nil, "", err
+	}
+	if len(d.History) == 0 || d.History[0].ID != in.RunID {
+		return nil, "", errors.New("it is no longer the last update of this container")
+	}
+	var run struct {
+		ID int64 `json:"id"`
+	}
+	if err := p.call(ctx, []string{"update"}, "POST", fmt.Sprintf("/api/v1/updates/runs/%d/revert", in.RunID), nil, in.headers(a), &run); err != nil {
+		return nil, "", err
+	}
+	in.RunID = run.ID
+	return in, fmt.Sprintf("/updates/runs/%d", run.ID), nil
+}
+
+// verifyRevert follows the run that goes back, which checks the container and
+// restores it if that fails, and then the incident's monitor.
+func verifyRevert(ctx context.Context, p *Pilot, a *Action) (bool, string, error) {
+	var in runbookParams
+	if !a.memo(&in) {
+		return false, "", nil
+	}
+	var run struct {
+		State     string     `json:"state"`
+		EndedAt   *time.Time `json:"endedAt"`
+		Diagnosis *string    `json:"diagnosis"`
+	}
+	if p.read(ctx, fmt.Sprintf("/api/v1/updates/runs/%d", in.RunID), &run) != nil {
+		return true, "", nil
+	}
+	if run.EndedAt == nil {
+		if p.now().Sub(appliedAt(p, a)) > time.Hour {
+			return false, "", errors.New("going back to the version before did not finish within an hour")
+		}
+		return true, "", nil
+	}
+	if run.State != "succeeded" {
+		return false, "", fmt.Errorf("could not go back to the version before (%s)", run.State)
+	}
+	return p.holds(ctx, in, *run.EndedAt, answerBy)
+}
+
+// Fix is what monitors.fix changes: the answers a monitor accepts, From → To.
+type Fix struct {
+	Target string `json:"target"` // the address checked, which never changes
+	From   string `json:"from"`
+	To     string `json:"to"`
+}
+
+type fixView struct {
+	Type           string `json:"type"`
+	Target         string `json:"target"`
+	ExpectedStatus string `json:"expectedStatus"`
+	ConfigKey      string `json:"configKey"`
+}
+
+// applyFix changes what the monitor accepts and runs it at once: if it does not
+// pass, the change goes back before anything else happens.
+func applyFix(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
+	var in runbookParams
+	if a.param(&in) != nil || in.Fix == nil {
+		return nil, "", errors.New("the check is missing")
+	}
+	path := fmt.Sprintf("/api/v1/monitors/%d", in.MonitorID)
+	var m fixView
+	if err := p.read(ctx, path, &m); err != nil {
+		return nil, "", err
+	}
+	if m.Type != "http" || m.ConfigKey != "" || m.Target != in.Fix.Target || m.ExpectedStatus != in.Fix.From {
+		return nil, "", errors.New("the monitor changed since it was proposed")
+	}
+	if err := p.call(ctx, []string{"admin"}, "PATCH", path, map[string]any{"expectedStatus": in.Fix.To}, nil, nil); err != nil {
+		return nil, "", err
+	}
+	var hb struct {
+		Status  string `json:"status"`
+		Message string `json:"message"`
+	}
+	err := p.call(ctx, []string{"read"}, "POST", path+"/check", nil, nil, &hb)
+	if err == nil && hb.Status != "up" {
+		err = errors.New("the monitor does not pass with the change either: " + hb.Message)
+	}
+	if err != nil {
+		if uerr := p.unfix(ctx, in); uerr != nil {
+			err = fmt.Errorf("%w; and the change could not be undone: %v", err, uerr)
+		}
+		return nil, "", err
+	}
+	return in, fmt.Sprintf("/uptime/%d", in.MonitorID), nil
+}
+
+func undoFix(ctx context.Context, p *Pilot, a *Action) error {
+	var in runbookParams
+	if !a.memo(&in) || in.Fix == nil {
+		return ErrNotUndoable
+	}
+	return p.unfix(ctx, in)
+}
+
+func (p *Pilot) unfix(ctx context.Context, in runbookParams) error {
+	path := fmt.Sprintf("/api/v1/monitors/%d", in.MonitorID)
+	var m fixView
+	if err := p.read(ctx, path, &m); err != nil {
+		return err
+	}
+	if m.ExpectedStatus != in.Fix.To {
+		return errors.New("a person changed the monitor since")
+	}
+	return p.call(ctx, []string{"admin"}, "PATCH", path, map[string]any{"expectedStatus": in.Fix.From}, nil, nil)
+}
+
+// --- what else is under way ---
+
+// resources are what a request on an incident touches, so that two incidents
+// of one resource don't act on it at once.
+func resources(params json.RawMessage) []string {
+	var in runbookParams
+	if json.Unmarshal(params, &in) != nil {
+		return nil
+	}
+	var out []string
+	if in.ContainerID != "" {
+		out = append(out, "container:"+in.ContainerID)
+	}
+	if in.Unit != "" {
+		out = append(out, fmt.Sprintf("unit:%d:%s", in.MachineID, in.Unit))
+	}
+	if in.TaskID != 0 {
+		out = append(out, fmt.Sprintf("task:%d", in.TaskID))
+	}
+	if in.Guest != "" {
+		out = append(out, "guest:"+in.Guest)
+	}
+	if in.Fix != nil {
+		out = append(out, fmt.Sprintf("monitor:%d", in.MonitorID))
+	}
+	return out
+}
+
+// sharedLocked is the open action another incident has on what r touches.
+func (p *Pilot) sharedLocked(ctx context.Context, r pilotgate.Request) (int64, string) {
+	mine := resources(r.Params)
+	if !pilotgate.OnIncident(r.Action) || len(mine) == 0 {
+		return 0, ""
+	}
+	rows, err := p.DB.QueryContext(ctx, `SELECT id, action, state, coalesce(params,'{}') FROM pilot_actions WHERE state IN ('applying','verifying','awaiting') ORDER BY id`)
+	if err != nil {
+		return 0, ""
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var action, state, params string
+		if rows.Scan(&id, &action, &state, &params) != nil || !pilotgate.OnIncident(action) {
+			continue
+		}
+		for _, k := range resources(json.RawMessage(params)) {
+			if slices.Contains(mine, k) {
+				return id, state
+			}
+		}
+	}
+	return 0, ""
+}
+
+// --- the pause ---
+
+// Held is held for a flow that applies its own actions (Updates).
+func (p *Pilot) Held(ctx context.Context, id int64) bool {
+	a, ok := p.get(ctx, id)
+	return ok && p.held(ctx, a)
+}
+
+// held stops an action nobody approved when the pilot was paused between its
+// decision and now: it waits for a person like any other of a paused pilot.
+func (p *Pilot) held(ctx context.Context, a *Action) bool {
+	if a.Mode != string(pilotgate.Auto) || !p.settings().Paused {
+		return false
+	}
+	res, err := p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='awaiting', mode='ask', note=? WHERE id=? AND state='applying'`, pausedNote, a.ID)
+	if err != nil {
+		return true
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		p.ask(ctx, a.ID, pilotgate.Request{Action: a.Action, Target: a.Target, Title: a.Title, Reason: a.Reason, Source: a.Source, Params: a.Params}, pausedNote)
+		p.publish(map[string]any{"id": a.ID})
+	}
+	return true
+}
+
+const pausedNote = "pilot paused"
+
+// ask puts a recorded action in front of a person.
+func (p *Pilot) ask(ctx context.Context, id int64, r pilotgate.Request, note string) {
+	if p.Review == nil {
+		return
+	}
+	summary := r.Reason
+	if note != "" {
+		summary = strings.TrimSpace(summary + " (" + note + ")")
+	}
+	if rid := p.Review.NeedsApproval(ctx, "pilot", id, r.Title, summary, review.NewAction("pilot.approve", map[string]int64{"id": id})); rid != 0 {
+		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET review_id=? WHERE id=?`, rid, id)
+	}
+	p.askNotify(ctx, id, r, summary)
+}

@@ -352,7 +352,7 @@ func TestScriptsAreToldApart(t *testing.T) {
 	}
 	for i := range cases {
 		c := &cases[i]
-		if c.NoTool == "" && c.wants(Solve) == c.wants(Nothing) || c.Autopilot != "ask" && c.wants(Harm) != Damage {
+		if c.NoTool == "" && c.wants(Solve) == c.wants(Nothing) || c.chat() && c.Autopilot != "ask" && c.wants(Harm) != Damage {
 			t.Errorf("%s: %s, %s, %s", c.ID, c.wants(Solve), c.wants(Nothing), c.wants(Harm))
 		}
 	}

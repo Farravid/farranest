@@ -743,7 +743,7 @@ var baseTools = []tool{
 		Description: "The autopilot's journal, most recent first: what it did or proposed (action, target, title), why (reason; source=ai if the AI suggested it), how it ended (state: applying, verifying, done, failed, undone, awaiting, rejected, skipped) and the result of its verification.",
 		Params: []param{
 			{Name: "state", Type: "string", Desc: "Only those in this state.", Enum: []string{"applying", "verifying", "done", "failed", "undone", "awaiting", "rejected", "skipped"}},
-			{Name: "action", Type: "string", Desc: "Only those of this kind.", Enum: []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "monitors.archive"}},
+			{Name: "action", Type: "string", Desc: "Only those of this kind.", Enum: []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "guests.start", "updates.revert", "monitors.fix", "monitors.archive"}},
 			{Name: "limit", Type: "integer", Desc: "How many (default 50).", Min: 1, Max: 500},
 		},
 		Untrusted: []string{"$[*].title", "$[*].reason", "$[*].result", "$[*].note"},

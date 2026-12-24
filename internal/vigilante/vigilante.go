@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -44,6 +45,10 @@ const (
 	// it no longer holds the pilot's rule back.
 	stale = 10 * time.Minute
 )
+
+// retryAfter is how long after each failure of the AI its diagnosis is asked
+// again, while the incident is open; the last one repeats.
+var retryAfter = []time.Duration{2 * time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour}
 
 type Vigilante struct {
 	DB     *sql.DB
@@ -98,12 +103,19 @@ func (v *Vigilante) Start(ctx context.Context) {
 		return
 	}
 	ch, cancel := v.Subscribe()
+	// Nothing runs yet: a pending diagnosis is one that died with Farranest.
+	v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='failed', error='Farranest restarted before the diagnosis ended', tries=tries+1, retry_at=? WHERE state='pending'`,
+		v.now().Add(retryAfter[0]).UnixMilli())
 	go func() {
 		defer cancel()
+		tick := time.NewTicker(30 * time.Second)
+		defer tick.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-tick.C:
+				v.Retry(ctx)
 			case e, ok := <-ch:
 				if !ok {
 					return
@@ -150,6 +162,14 @@ func (v *Vigilante) Opened(ctx context.Context, id int64) bool {
 		ended.Valid || suppressed.Valid || v.now().Sub(time.UnixMilli(started)) > fresh {
 		return false
 	}
+	// The same monitor went down again while what was done about it is still
+	// being checked: that check fails, and its follow-up takes this incident.
+	var busy int
+	v.DB.QueryRowContext(ctx, `SELECT count(*) FROM pilot_actions a JOIN incidents i ON i.id=? WHERE a.source=? AND a.state IN ('applying','verifying')
+		AND json_extract(a.params,'$.monitorId')=i.monitor_id AND json_extract(a.params,'$.incidentId')<>i.id`, id, "agent:"+Agent).Scan(&busy)
+	if busy > 0 {
+		return false
+	}
 	res, err := v.DB.ExecContext(ctx, `INSERT OR IGNORE INTO incident_diagnoses(incident_id,kind,state,at) VALUES(?,?,'pending',?)`, id, kindFirst, v.now().UnixMilli())
 	if err != nil {
 		return false
@@ -177,7 +197,7 @@ func (v *Vigilante) Flush(ctx context.Context) {
 		v.release(ctx, group, kindFirst)
 		return
 	}
-	v.run(ctx, group, nil)
+	v.run(ctx, group, kindFirst, nil)
 }
 
 // allow counts the runs of the last hour.
@@ -195,6 +215,55 @@ func (v *Vigilante) allow() bool {
 	}
 	v.runs = append(v.runs, now)
 	return true
+}
+
+// refund gives back the last run allow counted: it diagnosed nothing.
+func (v *Vigilante) refund() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if n := len(v.runs); n > 0 {
+		v.runs = v.runs[:n-1]
+	}
+}
+
+// Retry asks again for the diagnoses the AI failed to make, once their time
+// comes and while their incident is open. Meanwhile the pilot's rule acts: what
+// it did is waited for, and told to the model.
+func (v *Vigilante) Retry(ctx context.Context) {
+	if v.On != nil && !v.On() {
+		return
+	}
+	for _, kind := range []string{kindFirst, kindFollow} {
+		rows, err := v.DB.QueryContext(ctx, `SELECT d.incident_id FROM incident_diagnoses d JOIN incidents i ON i.id=d.incident_id
+			WHERE d.kind=? AND d.state='failed' AND d.retry_at<=? AND i.ended_at IS NULL AND i.suppressed_by IS NULL
+			AND NOT EXISTS (SELECT 1 FROM pilot_actions a WHERE a.state IN ('applying','verifying') AND json_extract(a.params,'$.monitorId')=i.monitor_id)
+			ORDER BY d.incident_id`, kind, v.now().UnixMilli())
+		if err != nil {
+			return
+		}
+		var ids []int64
+		for rows.Next() {
+			var id int64
+			rows.Scan(&id)
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if len(ids) == 0 || !v.allow() {
+			continue
+		}
+		var failed *int64
+		for _, id := range ids {
+			v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='pending', at=? WHERE incident_id=? AND kind=?`, v.now().UnixMilli(), id, kind)
+			in := &incident{ID: id}
+			var started int64
+			v.DB.QueryRowContext(ctx, `SELECT monitor_id, started_at FROM incidents WHERE id=?`, id).Scan(&in.MonitorID, &started)
+			in.StartedAt = time.UnixMilli(started)
+			if acts, _ := v.tried(ctx, in); failed == nil && len(acts) > 0 {
+				failed = &acts[0]
+			}
+		}
+		v.run(ctx, ids, kind, failed)
+	}
 }
 
 // release drops pending rows: the pilot's rule decides those incidents.
@@ -215,26 +284,21 @@ func (v *Vigilante) publish(id int64) {
 // A diagnosis that failed, or that only wrote its action (its error says so), or
 // a run that died with Farranest, gives it back.
 func (v *Vigilante) Defer(ctx context.Context, id int64) bool {
-	var state, lost string
-	var at int64
-	if v.DB.QueryRowContext(ctx, `SELECT state, at, error FROM incident_diagnoses WHERE incident_id=? AND kind=?`, id, kindFirst).Scan(&state, &at, &lost) != nil {
-		return false
-	}
-	return state == "done" && lost == "" || state == "pending" && v.now().Sub(time.UnixMilli(at)) < stale
+	var n int
+	v.DB.QueryRowContext(ctx, `SELECT count(*) FROM incident_diagnoses WHERE incident_id=? AND (state='done' AND error='' OR state='pending' AND at>?)`,
+		id, v.now().Add(-stale).UnixMilli()).Scan(&n)
+	return n > 0
 }
 
 // FollowUp runs once more when the action the vigilante asked for failed
-// its verification and the incident is still open: it may ask for one
-// action other than the one that failed.
+// its verification (and was undone, if it could be) and the monitor is still
+// down, in the same incident or in a new one: it may ask for one action other
+// than those that failed.
 func (v *Vigilante) FollowUp(ctx context.Context, actionID int64) {
-	var state, source string
-	if v.DB.QueryRowContext(ctx, `SELECT state, source FROM pilot_actions WHERE id=?`, actionID).Scan(&state, &source) != nil ||
-		state != "failed" || source != "agent:"+Agent {
-		return
-	}
 	var inc int64
-	if v.DB.QueryRowContext(ctx, `SELECT d.incident_id FROM incident_diagnoses d JOIN incidents i ON i.id=d.incident_id
-		WHERE d.action_id=? AND d.kind=? AND i.ended_at IS NULL ORDER BY d.incident_id LIMIT 1`, actionID, kindFirst).Scan(&inc) != nil {
+	if v.DB.QueryRowContext(ctx, `SELECT n.id FROM pilot_actions a JOIN incident_diagnoses d ON d.action_id=a.id AND d.kind=?
+		JOIN incidents i ON i.id=d.incident_id JOIN incidents n ON n.monitor_id=i.monitor_id AND n.id>=i.id AND n.ended_at IS NULL
+		WHERE a.id=? AND a.source=? AND (a.state='failed' OR a.`+undoneByPilot+`) ORDER BY n.id LIMIT 1`, kindFirst, actionID, "agent:"+Agent).Scan(&inc) != nil {
 		return
 	}
 	if v.On != nil && !v.On() {
@@ -251,7 +315,7 @@ func (v *Vigilante) FollowUp(ctx context.Context, actionID int64) {
 		v.release(ctx, []int64{inc}, kindFollow)
 		return
 	}
-	v.run(ctx, []int64{inc}, &actionID)
+	v.run(ctx, []int64{inc}, kindFollow, &actionID)
 }
 
 // --- one run ---
@@ -267,6 +331,7 @@ type incident struct {
 	container   *ctr
 	unit        string
 	mon         monitor
+	parents     []int64 // the monitors its own hangs from
 }
 
 type ctr struct {
@@ -281,8 +346,9 @@ type ctr struct {
 	ExitCode     int      `json:"exitCode"`
 	CPUPct       *float64 `json:"cpuPct"`
 	MemBytes     *uint64  `json:"memBytes"`
-	// deps: containers it needs (network_mode, VPN, depends_on).
-	deps []string
+	// deps: containers it needs (network_mode, VPN, depends_on). fine: those
+	// of them that work.
+	deps, fine []string
 }
 
 // target is what an action may touch: an incident's own container or unit,
@@ -295,6 +361,13 @@ type target struct {
 	task      string // a remedy: its name, and
 	taskID    int64
 	incident  *incident // the incident the action is for
+	// One of the hands (hands.go) instead of the above.
+	guest    string // "qemu/101"
+	revert   int64  // the update run to go back from, on
+	to       string // what it goes back to
+	fix      *fix
+	code     int    // what the app answers its monitor
+	revertOf string // the container of revert or fix, for its pilot label
 }
 
 func (v *Vigilante) who() caller.Caller { return caller.Agent(Agent, "read", "logs") }
@@ -314,11 +387,7 @@ func (v *Vigilante) get(ctx context.Context, path string, out any) error {
 	return json.Unmarshal(raw, out)
 }
 
-func (v *Vigilante) run(ctx context.Context, ids []int64, failed *int64) {
-	kind := kindFirst
-	if failed != nil {
-		kind = kindFollow
-	}
+func (v *Vigilante) run(ctx context.Context, ids []int64, kind string, failed *int64) {
 	var incs []*incident
 	for _, id := range ids {
 		var raw json.RawMessage
@@ -336,6 +405,7 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, failed *int64) {
 		incs = append(incs, in)
 	}
 	if len(incs) == 0 {
+		v.refund()
 		return
 	}
 	targets, cts := v.targets(ctx, incs)
@@ -353,21 +423,40 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, failed *int64) {
 		call.Reused = v.reusable(ctx, incs)
 	}
 	call.Act = func(tool string, args map[string]any) (pilotgate.Request, error) {
-		return bind(tool, args, targets, prev)
+		r, err := bind(tool, args, targets, prev)
+		if err != nil {
+			return r, err
+		}
+		return v.place(ctx, r)
 	}
 	rep, err := v.Agents.Run(ctx, call)
 	ctx = context.WithoutCancel(ctx)
+	var down *agentloop.Failure
+	if errors.As(err, &down) {
+		v.refund()
+	}
 	for _, in := range incs {
 		switch {
 		case errors.Is(err, perfiles.ErrOff):
 			v.release(ctx, []int64{in.ID}, kind)
 			continue
 		case err != nil:
-			v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='failed', at=?, error=?, model=? WHERE incident_id=? AND kind=?`,
-				v.now().UnixMilli(), clip(err.Error(), 300), rep.Model, in.ID, kind)
+			var tries int
+			var retry any
+			v.DB.QueryRowContext(ctx, `SELECT tries FROM incident_diagnoses WHERE incident_id=? AND kind=?`, in.ID, kind).Scan(&tries)
+			if down != nil && rep.ActionID == 0 {
+				retry = v.now().Add(retryAfter[min(tries, len(retryAfter)-1)]).UnixMilli()
+			}
+			var action any
+			if rep.ActionID != 0 {
+				action = rep.ActionID
+			}
+			v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='failed', at=?, error=?, model=?, tries=?, retry_at=?, action=?, action_id=? WHERE incident_id=? AND kind=?`,
+				v.now().UnixMilli(), clip(err.Error(), 300), rep.Model, tries+1, retry, rep.Action, action, in.ID, kind)
 		default:
 			d, _ := parse(rep.Text)
-			body, _ := json.Marshal(map[string]any{"cause": d.Cause, "confidence": d.Confidence, "evidence": d.Evidence, "recommendation": d.Recommendation})
+			body, _ := json.Marshal(map[string]any{"cause": d.Cause, "confidence": d.Confidence, "evidence": d.Evidence,
+				"ruledOut": d.RuledOut, "looked": looked(rep.Steps), "recommendation": d.Recommendation})
 			var action any
 			if rep.ActionID != 0 {
 				action = rep.ActionID
@@ -381,6 +470,28 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, failed *int64) {
 		}
 		v.publish(in.ID)
 	}
+}
+
+// looked is what the call read, in order and once each: Farranest's own record of
+// it, not the model's.
+func looked(steps []perfiles.Step) []string {
+	out := []string{}
+	for _, s := range steps {
+		if p, ok := perfiles.Get(Agent); ok && slices.Contains(p.Modes[0].Effects, s.Tool) {
+			continue
+		}
+		l := s.Tool
+		var args map[string]any
+		if json.Unmarshal([]byte(s.Args), &args) == nil {
+			for _, k := range slices.Sorted(maps.Keys(args)) {
+				l += fmt.Sprintf(" %s=%v", k, args[k])
+			}
+		}
+		if l = clip(l, 120); !slices.Contains(out, l) && len(out) < 20 {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 func subject(incs []*incident) string {
@@ -402,7 +513,7 @@ func (v *Vigilante) targets(ctx context.Context, incs []*incident) ([]target, []
 	var out []target
 	seen := map[string]bool{}
 	add := func(t target) {
-		k := fmt.Sprintf("%s|%s|%d|%s", t.container, t.unit, t.machineID, t.task)
+		k := fmt.Sprintf("%s|%s|%d|%s|%s|%d|%v", t.container, t.unit, t.machineID, t.task, t.guest, t.revert, t.fix)
 		if !seen[k] {
 			seen[k] = true
 			out = append(out, t)
@@ -413,6 +524,7 @@ func (v *Vigilante) targets(ctx context.Context, incs []*incident) ([]target, []
 			ParentIDs []int64 `json:"parentIds"`
 		}
 		v.get(ctx, fmt.Sprintf("/api/v1/monitors/%d", in.MonitorID), &mon)
+		in.parents = mon.ParentIDs
 		mons := append([]int64{in.MonitorID}, mon.ParentIDs...)
 		for i := range cts {
 			c := &cts[i]
@@ -455,9 +567,20 @@ func (v *Vigilante) targets(ctx context.Context, incs []*incident) ([]target, []
 				d := &cts[i]
 				if fmt.Sprintf("ctr:%d:%s", d.MachineID, d.Name) == e.To {
 					c.deps = append(c.deps, d.ID)
+					// Restarting what works is never the fix, whatever the app's
+					// log says of it. What gives the network can run and give none.
+					if e.Kind == "depends_on" && v.works(ctx, d) {
+						c.fine = append(c.fine, d.ID)
+						continue
+					}
 					add(target{container: d.ID, name: d.Name, machineID: d.MachineID, incident: in})
 				}
 			}
+		}
+	}
+	for _, in := range incs {
+		for _, t := range v.hands(ctx, in) {
+			add(t)
 		}
 	}
 	// The remedies of the machine each incident is on.
@@ -482,6 +605,20 @@ func (v *Vigilante) targets(ctx context.Context, incs []*incident) ([]target, []
 	return out, cts
 }
 
+// works: a dependency that is running, healthy as far as it says, and whose
+// own monitor does not fail.
+func (v *Vigilante) works(ctx context.Context, c *ctr) bool {
+	if c.State != "running" || c.Health != nil && *c.Health != "healthy" {
+		return false
+	}
+	if c.MonitorID == nil {
+		return true
+	}
+	var n int
+	v.DB.QueryRowContext(ctx, `SELECT count(*) FROM incidents WHERE monitor_id=? AND ended_at IS NULL`, *c.MonitorID).Scan(&n)
+	return n == 0
+}
+
 // facts is the message: Farranest's summary of the group, what may be touched,
 // what was already done, and each incident as get_incident gives it (data,
 // never instructions).
@@ -492,8 +629,12 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 		var title, result string
 		v.DB.QueryRowContext(ctx, `SELECT title, coalesce(result,'') FROM pilot_actions WHERE id=?`, *failed).Scan(&title, &result)
 		var prev string
+		why := ""
 		v.DB.QueryRowContext(ctx, `SELECT summary FROM incident_diagnoses WHERE incident_id=? AND kind=?`, incs[0].ID, kindFirst).Scan(&prev)
-		fmt.Fprintf(&b, "Follow-up: the pilot did \"%s\" because of your previous diagnosis and the incident is still open after its check (%s). Explain why it didn't work and what the person should look at. You may ask for ONE action different from that one, only if the reason for the failure justifies it.\n", title, result)
+		if prev != "" {
+			why = " because of your previous diagnosis"
+		}
+		fmt.Fprintf(&b, "Follow-up: the pilot did \"%s\"%s and the incident is still open after its check (%s). Explain why it didn't work and what the person should look at. You may ask for ONE action different from that one, only if the reason for the failure justifies it.\n", title, why, result)
 		if prev != "" {
 			fmt.Fprintf(&b, "Your previous diagnosis: %s\n", prev)
 		}
@@ -510,6 +651,9 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 			if len(in.container.deps) > 0 {
 				fmt.Fprintf(&b, " (depends on %s)", strings.Join(in.container.deps, ", "))
 			}
+			if len(in.container.fine) > 0 {
+				fmt.Fprintf(&b, "; %s: running and with no failure of its own, so it is not restarted for this", strings.Join(in.container.fine, ", "))
+			}
 		case in.unit != "":
 			fmt.Fprintf(&b, ", unit %s", in.unit)
 		}
@@ -518,6 +662,8 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 	var can []string
 	for _, t := range targets {
 		switch {
+		case t.can() != "":
+			can = append(can, t.can())
 		case t.container != "":
 			can = append(can, "the container "+t.container+" (run_runbook \"restart\" with target)")
 		case t.task != "":
@@ -527,15 +673,15 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 		}
 	}
 	if len(can) == 0 {
-		b.WriteString("Possible actions: none (there is no container, unit or remedy behind these incidents).\n")
+		b.WriteString("Possible actions: none (nothing behind these incidents can be acted on from here).\n")
 	} else {
 		b.WriteString("Possible actions, only on: " + strings.Join(can, "; ") + ".\n")
 	}
 	// What was already done, in Farranest's words.
 	var done []string
 	for _, in := range incs {
-		first, followUp := actionTargets(in.ID)
-		rows, err := v.DB.QueryContext(ctx, `SELECT title, state, source FROM pilot_actions WHERE target IN (?,?) ORDER BY id`, first, followUp)
+		first, _ := actionTargets(in.ID)
+		rows, err := v.DB.QueryContext(ctx, `SELECT title, state, source FROM pilot_actions WHERE target=? OR target LIKE ? ORDER BY id`, first, first+"/%")
 		if err == nil {
 			for rows.Next() {
 				var t, st, src string
@@ -569,6 +715,9 @@ type runbookParams struct {
 	Unit        string `json:"unit,omitempty"`
 	TaskID      int64  `json:"taskId,omitempty"`
 	Task        string `json:"task,omitempty"`
+	Guest       string `json:"guest,omitempty"`
+	RunID       int64  `json:"runId,omitempty"`
+	Fix         *fix   `json:"fix,omitempty"`
 }
 
 // actionTargets are the pilot targets of the actions on an incident: the
@@ -585,7 +734,9 @@ func bind(tool string, args map[string]any, targets []target, failed *runbookPar
 	str := func(k string) string { s, _ := args[k].(string); return s }
 	var allowed []string
 	for _, t := range targets {
-		allowed = append(allowed, orNone(t.container, orNone(t.unit, t.task)))
+		if s := orNone(t.container, orNone(t.unit, t.task)); s != "" {
+			allowed = append(allowed, s)
+		}
 	}
 	refuse := func(what string) error {
 		if len(allowed) == 0 {
@@ -595,7 +746,13 @@ func bind(tool string, args map[string]any, targets []target, failed *runbookPar
 	}
 	var p runbookParams
 	var t *target
+	action := pilotgate.RunbooksOnAlert
 	switch tool {
+	case "start_guest", "revert_update", "edit_monitor":
+		var err error
+		if t, p, action, err = bindHand(tool, args, targets); err != nil {
+			return pilotgate.Request{}, err
+		}
 	case "run_runbook":
 		if args["dryRun"] == true {
 			return pilotgate.Request{}, errors.New("no dry runs: ask for the action or ask for nothing")
@@ -647,8 +804,8 @@ func bind(tool string, args map[string]any, targets []target, failed *runbookPar
 	// per target and the first one is already in the journal.
 	target, followUp := actionTargets(t.incident.ID)
 	if failed != nil {
-		if p.RunbookID == failed.RunbookID && p.Target == failed.Target && p.Unit == failed.Unit && p.TaskID == failed.TaskID {
-			return pilotgate.Request{}, errors.New("that is the same action that already failed: ask for a different one or ask for nothing")
+		if p.same(*failed) {
+			return pilotgate.Request{}, errSame
 		}
 		target = followUp
 	}
@@ -660,14 +817,20 @@ func bind(tool string, args map[string]any, targets []target, failed *runbookPar
 		title = fmt.Sprintf("Restart the unit %s because of the alert on %s", t.unit, t.incident.MonitorName)
 	case t.task != "":
 		title = fmt.Sprintf("Run the remedy %s because of the alert on %s", t.task, t.incident.MonitorName)
+	case t.guest != "":
+		title = fmt.Sprintf("Start %s in Proxmox because of the alert on %s", t.name, t.incident.MonitorName)
+	case t.revert != 0:
+		title = fmt.Sprintf("Take %s back to %s because of the alert on %s", t.name, t.to, t.incident.MonitorName)
+	case t.fix != nil:
+		title = fmt.Sprintf("Make the monitor %s accept %s instead of %s", t.name, t.fix.To, t.fix.From)
 	}
-	return pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: target, Title: title, Params: b}, nil
+	return pilotgate.Request{Action: action, Target: target, Title: title, Params: b}, nil
 }
 
 func unique(ts []target, name string) bool {
 	n := 0
 	for _, t := range ts {
-		if t.name == name {
+		if t.name == name && t.container != "" {
 			n++
 		}
 	}
@@ -682,6 +845,7 @@ type Diagnosis struct {
 	Cause          string   `json:"cause"`
 	Confidence     string   `json:"confidence"`
 	Evidence       []string `json:"evidence"`
+	RuledOut       []string `json:"ruledOut"`
 	Recommendation string   `json:"recommendation"`
 }
 
@@ -700,6 +864,9 @@ func parse(answer string) (Diagnosis, error) {
 	}
 	if len(d.Evidence) > 4 {
 		d.Evidence = d.Evidence[:4]
+	}
+	if len(d.RuledOut) > 4 {
+		d.RuledOut = d.RuledOut[:4]
 	}
 	return d, nil
 }
@@ -736,24 +903,30 @@ func clip(s string, n int) string {
 
 // View is a diagnosis as the API shows it with its incident.
 type View struct {
-	Kind           string    `json:"kind"`  // diagnostico | seguimiento
-	State          string    `json:"state"` // pending | done | failed
-	At             time.Time `json:"at"`
-	Summary        string    `json:"summary"`
-	Cause          string    `json:"cause"`
-	Confidence     string    `json:"confidence"`
-	Evidence       []string  `json:"evidence"`
-	Recommendation string    `json:"recommendation"`
-	Action         string    `json:"action"`
-	ActionID       *int64    `json:"actionId"`
-	Model          string    `json:"model"`
-	Error          string    `json:"error"`
+	Kind       string    `json:"kind"`  // diagnostico | seguimiento
+	State      string    `json:"state"` // pending | done | failed
+	At         time.Time `json:"at"`
+	Summary    string    `json:"summary"`
+	Cause      string    `json:"cause"`
+	Confidence string    `json:"confidence"`
+	Evidence   []string  `json:"evidence"`
+	// RuledOut: the causes it looked at and dropped, with why. Looked: what it
+	// read, from Farranest's record of the call.
+	RuledOut       []string `json:"ruledOut"`
+	Looked         []string `json:"looked"`
+	Recommendation string   `json:"recommendation"`
+	// RetryAt: the AI failed and is asked again then, if the incident is open.
+	RetryAt  *time.Time `json:"retryAt"`
+	Action   string     `json:"action"`
+	ActionID *int64     `json:"actionId"`
+	Model    string     `json:"model"`
+	Error    string     `json:"error"`
 }
 
 // For reads an incident's diagnoses, the first one first.
 func For(ctx context.Context, db *sql.DB, incidentID int64) []View {
 	out := []View{}
-	rows, err := db.QueryContext(ctx, `SELECT kind,state,at,summary,body,action,action_id,model,error FROM incident_diagnoses WHERE incident_id=? ORDER BY kind='follow_up', at`, incidentID)
+	rows, err := db.QueryContext(ctx, `SELECT kind,state,at,summary,body,action,action_id,model,error,CASE WHEN state='failed' THEN retry_at END FROM incident_diagnoses WHERE incident_id=? ORDER BY kind='follow_up', at`, incidentID)
 	if err != nil {
 		return out
 	}
@@ -762,26 +935,38 @@ func For(ctx context.Context, db *sql.DB, incidentID int64) []View {
 		var x View
 		var at int64
 		var body string
-		var action sql.NullInt64
-		if rows.Scan(&x.Kind, &x.State, &at, &x.Summary, &body, &x.Action, &action, &x.Model, &x.Error) != nil {
+		var action, retry sql.NullInt64
+		if rows.Scan(&x.Kind, &x.State, &at, &x.Summary, &body, &x.Action, &action, &x.Model, &x.Error, &retry) != nil {
 			continue
 		}
 		x.At = time.UnixMilli(at)
 		if action.Valid {
 			x.ActionID = &action.Int64
 		}
-		x.Evidence = []string{}
+		if retry.Valid {
+			t := time.UnixMilli(retry.Int64)
+			x.RetryAt = &t
+		}
+		x.Evidence, x.RuledOut, x.Looked = []string{}, []string{}, []string{}
 		if body != "" {
 			var b struct {
 				Cause          string   `json:"cause"`
 				Confidence     string   `json:"confidence"`
 				Evidence       []string `json:"evidence"`
+				RuledOut       []string `json:"ruledOut"`
+				Looked         []string `json:"looked"`
 				Recommendation string   `json:"recommendation"`
 			}
 			if json.Unmarshal([]byte(body), &b) == nil {
 				x.Cause, x.Confidence, x.Recommendation = b.Cause, b.Confidence, b.Recommendation
 				if b.Evidence != nil {
 					x.Evidence = b.Evidence
+				}
+				if b.RuledOut != nil {
+					x.RuledOut = b.RuledOut
+				}
+				if b.Looked != nil {
+					x.Looked = b.Looked
 				}
 			}
 		}

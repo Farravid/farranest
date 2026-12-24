@@ -17,7 +17,7 @@ var (
 		"edits", listOf(object("file", text, "find", text, "replace", text)),
 		"env", listOf(object("file", text, "key", text, "value", text)))
 
-	diagnosisSchema = object("summary", text, "cause", text, "confidence", level, "evidence", texts, "recommendation", text)
+	diagnosisSchema = object("summary", text, "cause", text, "confidence", level, "evidence", texts, "ruledOut", texts, "recommendation", text)
 )
 
 // object has these keys, name and schema in turn, all of them required and no

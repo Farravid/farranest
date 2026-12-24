@@ -188,7 +188,7 @@ func (v *Vigilante) history(ctx context.Context, in *incident) string {
 			switch state {
 			case "done":
 				l += " (fixed the incident)"
-			case "failed":
+			case "failed", "undone":
 				l += " (did not fix it: " + result + ")"
 			case "":
 			default:
@@ -242,10 +242,11 @@ func (v *Vigilante) reusable(ctx context.Context, incs []*incident) string {
 		Cause          string   `json:"cause"`
 		Confidence     string   `json:"confidence"`
 		Evidence       []string `json:"evidence"`
+		RuledOut       []string `json:"ruledOut"`
 		Recommendation string   `json:"recommendation"`
 	}
 	json.Unmarshal([]byte(body), &b)
 	out, _ := json.Marshal(Diagnosis{Summary: fmt.Sprintf("Same as at %s: %s", time.UnixMilli(at).In(time.Local).Format("15:04"), summary),
-		Cause: b.Cause, Confidence: b.Confidence, Evidence: b.Evidence, Recommendation: b.Recommendation})
+		Cause: b.Cause, Confidence: b.Confidence, Evidence: b.Evidence, RuledOut: b.RuledOut, Recommendation: b.Recommendation})
 	return string(out)
 }

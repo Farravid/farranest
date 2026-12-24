@@ -49,6 +49,7 @@ type fakePVE struct {
 	configs map[string]string
 	// configStatus: when set, what it answers for every configuration.
 	configStatus int
+	started      []string // the paths it was asked to start
 }
 
 func newFakePVE(t *testing.T) *fakePVE {
@@ -85,6 +86,11 @@ func newFakePVE(t *testing.T) *fakePVE {
 				return
 			}
 			fmt.Fprintf(w, `{"data":%s}`, conf)
+			return
+		}
+		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/status/start") {
+			f.set(func(f *fakePVE) { f.started = append(f.started, r.URL.Path) })
+			w.Write([]byte(`{"data":"UPID:pve1:0:0:0:qmstart:100:x:"}`))
 			return
 		}
 		if file == "" {
@@ -296,7 +302,7 @@ func TestRefusesTokenThatCanChangeThings(t *testing.T) {
 	if inv.State != "refused" || !strings.Contains(inv.Error, "PVEAuditor") {
 		t.Fatalf("state %s: %s", inv.State, inv.Error)
 	}
-	if strings.Join(inv.Excess, ",") != "Datastore.Allocate,VM.Config.Disk,VM.PowerMgmt" {
+	if strings.Join(inv.Excess, ",") != "Datastore.Allocate,VM.Config.Disk" {
 		t.Fatalf("excess %v", inv.Excess)
 	}
 	if pve.count("/cluster/resources") != 0 {
@@ -306,7 +312,7 @@ func TestRefusesTokenThatCanChangeThings(t *testing.T) {
 	if o := e.svc.Observe(api.Config); o.Outcome != uptime.OutcomeFail || o.Kind != "proxmox_token" {
 		t.Fatalf("API monitor: %+v", o)
 	}
-	if r := e.svc.Test(context.Background(), e.svc.Settings.Get().Proxmox, testSecret); r.OK || len(r.Excess) != 3 || !strings.Contains(r.Error, "PVEAuditor") {
+	if r := e.svc.Test(context.Background(), e.svc.Settings.Get().Proxmox, testSecret); r.OK || len(r.Excess) != 2 || !strings.Contains(r.Error, "PVEAuditor") {
 		t.Fatalf("test: %+v", r)
 	}
 	if pve.count("/cluster/resources") != 0 {

@@ -102,12 +102,30 @@ Besides the assistant, four agents call the model at fixed moments. Each has edi
 |---|---|---|
 | **Updates agent** | Before and after an update, a day later, and after a failure | Judge the risk and decide on its own whether to wait before an update (it holds the version for you) and whether an update broke after it (which rolls it back). A fix after a failure is only proposed. |
 | **Inventory agent** | When there are unnamed services or devices: on each autopilot round or once a day, and when you start a round | Suggest names, icons and groups. The autopilot applies them according to its policy for those actions (automatic, ask or never). |
-| **Watchdog** | When an alert opens | Read the incident, what the [`diagnose`](../mcp/#mcp) tool finds about it, logs and metrics, and propose one reversible action (a restart or a remedy task). Whether that runs alone is the autopilot's policy, which starts at *ask*. |
+| **Watchdog** | When an alert opens | Read the incident, what the [`diagnose`](../mcp/#mcp) tool finds about it, logs and metrics, and ask for one action: a restart, a remedy task, starting a Proxmox guest, going back from an update or correcting a monitor. Whether each one runs alone is the autopilot's policy, which starts at *ask*. See [What the watchdog can do](#what-the-watchdog-can-do). |
 | **Diagrams agent** | When the homelab's facts have changed: once a day (06:00) or as soon as they are stable. Also once a week, and on *Regenerate now* | Improve the homelab map's diagrams. Farranest keeps them only if archify validates them and every app is visible. See [Homelab map](../homelab-map/). |
 
 The watchdog reads the [skills](#skills) and the documentation too. The agents read with their own narrow permissions and never delete anything. A remedy task is a task of the incident's machine whose name starts with `remedy-`, with a manual trigger, enabled and applied. Its script runs as root, and if the watchdog's autopilot policy is *automatic* it runs without asking: give that name only to narrow fixes that are safe to repeat. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
 
 An agent reads for as long as it finds something new and its time allows. If its answer is not in the shape Farranest needs, Farranest tells it what is wrong and asks once more. If the model's server is down, runs out of time or still gives no usable answer, the call fails with that reason in the log and Farranest's rules decide.
+
+### What the watchdog can do
+
+| Action | Only when |
+|---|---|
+| Restart the container or unit, or what it depends on | It is stopped, hung or has lost its network. A dependency that works is left alone. |
+| Run a remedy task | It is a `remedy-` task of the incident's machine. |
+| Start a Proxmox guest | It is stopped, must always run, its node is online and your token [allows it](../proxmox/#let-farranest-start-guests). |
+| Go back from an update | Farranest did the update, it is the container's last one, and it was a patch that moved no data. Otherwise it only recommends it. |
+| Correct a monitor | The app works, the last change to the monitor was to the statuses it accepts, and the app gives an answer it accepted before. The address never changes and server errors are never accepted. |
+
+Farranest, not the model, decides whether it worked: the incident's own monitor must pass three checks in a row, over two minutes at least. If it does not, Farranest undoes what can be undone and the watchdog may try something different, with three attempts at most per incident.
+
+When nothing fixes it, the incident keeps the case in writing: what the watchdog read, what it ruled out and what it would try next. *Copy the case* copies it so you can ask for help elsewhere. Farranest does not send it anywhere.
+
+If the model fails, Farranest asks again after 2, 5, 15, 30 and 60 minutes while the incident is open, and its own rule acts meanwhile.
+
+Set each action to *automatic*, *ask* or *never* in *Automation → Pilot*, or all of them at once on the watchdog's page. Pausing the autopilot stops them all, including one that was decided and had not started yet. An action that fails while paused is still undone.
 
 ### When an agent works and how much it reasons
 

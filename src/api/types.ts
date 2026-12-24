@@ -236,7 +236,12 @@ export interface IncidentDiagnosis {
   cause: string
   confidence: string
   evidence: string[]
+  /** Causes it checked and dropped, and what it read (Farranest's record, not the model's). */
+  ruledOut?: string[]
+  looked?: string[]
   recommendation: string
+  /** The AI failed: when it is asked again if the incident is still open. */
+  retryAt?: string | null
   /** What became of the action it asked for, in Farranest's words ('' = none). */
   action: string
   actionId: number | null
@@ -528,6 +533,8 @@ export interface ProxmoxView {
   missing: string[] | null
   version?: string
   lastRead: string | null
+  /** The token lets Farranest start guests (VM.PowerMgmt). */
+  canStart: boolean
   apiMonitorId?: number
   nodes: ProxmoxNode[] | null
   guests: ProxmoxGuest[] | null
@@ -1221,7 +1228,7 @@ export interface UpdateFix {
 
 // ---------- Phase 8: autopilot ----------
 export type PilotMode = 'auto' | 'ask' | 'never'
-export const PILOT_ACTIONS = ['services.accept', 'services.classify', 'devices.name', 'thresholds.tune', 'updates.patch', 'runbooks.on_alert', 'monitors.archive'] as const
+export const PILOT_ACTIONS = ['services.accept', 'services.classify', 'devices.name', 'thresholds.tune', 'updates.patch', 'runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'monitors.archive'] as const
 export type PilotActionId = (typeof PILOT_ACTIONS)[number]
 
 export interface PilotPolicy {

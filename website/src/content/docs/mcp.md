@@ -64,7 +64,7 @@ A monitor with a `configKey` comes from the [configuration file](../configuratio
 
 Besides services, monitors, containers and backups, the tools read what the web shows elsewhere: Proxmox, thresholds, settings (without secrets), update history and proposed fixes, maintenance windows, a device's presence, runbook runs, Review, saved versions of tasks and agents, and the autopilot summary. The status page and Farranest's own copies need `admin`, and the latter a signed-in person, not a key.
 
-They also change what the web changes there: a machine's name, whether it is always on, and its thresholds; whether a Proxmox guest should be always on (this never starts or stops it); acknowledging or silencing an incident; a network scan; skipping an update or discarding a proposed fix; going back to an earlier version of a task or an agent; and undoing something the autopilot did. Each one needs the same permission as in the web.
+They also change what the web changes there: a machine's name, whether it is always on, and its thresholds; whether a Proxmox guest should be always on (this never starts or stops it); starting one that must always run, with `start_guest`, if the Proxmox token [allows it](../proxmox/#let-farranest-start-guests); acknowledging or silencing an incident; a network scan; skipping an update or discarding a proposed fix; going back to an earlier version of a task or an agent; and undoing something the autopilot did. Each one needs the same permission as in the web.
 
 `search_knowledge` searches Farranest's documentation and the [skills](../ai/#skills), and `read_knowledge` gives a whole skill, page or section. The description of `read_knowledge` lists the skills in use. No tool and no key can write a skill.
 

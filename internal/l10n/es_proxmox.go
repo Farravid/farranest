@@ -41,6 +41,14 @@ func init() {
 		"Not in the last read from Proxmox":         "No está en la última lectura de Proxmox",
 		"The token cannot see the whole cluster (it lacks %s): give the PVEAuditor role on /, with propagate, to the token and to the user it belongs to, and remove any other permission they have on /nodes or /vms": "El token no ve todo el clúster (le falta %s): da el rol PVEAuditor sobre /, con propagación, al token y al usuario al que pertenece, y quita cualquier otro permiso que tengan sobre /nodes o /vms",
 		"Stopped or offline: %s": "Parada o desconectada: %s",
-		"Running again: %s":      "De nuevo en marcha: %s",
+		"the Proxmox token only reads: add VM.PowerMgmt to it to let Farranest start guests": "el token de Proxmox solo lee: añádele VM.PowerMgmt para que Farranest pueda encender máquinas",
+		"The Proxmox connection does not work":                                               "La conexión con Proxmox no funciona",
+		"Proxmox has no such guest":                                                          "Proxmox no tiene esa máquina",
+		"%s is not stopped: Proxmox says %s":                                                 "%s no está parada: Proxmox dice %s",
+		"Proxmox holds %s (lock: %s)":                                                        "Proxmox tiene bloqueada %s (lock: %s)",
+		"%s is managed by Proxmox's high availability, which decides whether it runs":        "%s la gestiona la alta disponibilidad de Proxmox, que decide si está encendida",
+		"%s is marked as stopped now and then":                                               "%s está marcada como que se apaga a ratos",
+		"Proxmox guest “%s” started":                                                         "Máquina de Proxmox «%s» encendida",
+		"Running again: %s":                                                                  "De nuevo en marcha: %s",
 	})
 }

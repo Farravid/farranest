@@ -231,16 +231,17 @@ func TestAIConnections(t *testing.T) {
 	}
 }
 
-// The vigilante's autonomy is the pilot's policy of runbooks.on_alert:
-// said once, it changes that policy and no version of the agent.
+// The vigilante's autonomy is the pilot's policy of what it does on incidents:
+// said once, it changes those policies and no version of the agent. An install
+// that only let it restart shows the strictest one, and nothing new acts.
 func TestAgentAutonomyIsThePilotPolicy(t *testing.T) {
 	c := newAgentsServer(t)
 	_, d := c.do("GET", "/api/v1/agents/watchdog", nil, false)
-	if d["autonomy"] != "ask" || len(d["acts"].(map[string]any)["actions"].([]any)) != 1 {
+	if d["autonomy"] != "ask" || len(d["acts"].(map[string]any)["actions"].([]any)) != 4 {
 		t.Fatalf("ask by default, like the policy: %v %v", d["autonomy"], d["acts"])
 	}
 	modes := d["modes"].([]any)
-	if eff := modes[0].(map[string]any)["effects"].([]any); len(eff) != 3 {
+	if eff := modes[0].(map[string]any)["effects"].([]any); len(eff) != 6 {
 		t.Fatalf("effects: %v", eff)
 	}
 	resp, d := c.do("PUT", "/api/v1/agents/watchdog", map[string]any{"autonomy": "ask"}, true)
@@ -249,6 +250,19 @@ func TestAgentAutonomyIsThePilotPolicy(t *testing.T) {
 	}
 	if pol := c.srv.Settings.Get().Pilot.Mode("runbooks.on_alert"); pol != "ask" {
 		t.Fatalf("policy: %s", pol)
+	}
+	c.srv.Settings.Update(context.Background(), func(a *settings.All) error {
+		a.Pilot.Policies = map[string]string{"runbooks.on_alert": "auto"}
+		return nil
+	})
+	if _, d := c.do("GET", "/api/v1/agents/watchdog", nil, false); d["autonomy"] != "ask" || c.srv.Settings.Get().Pilot.Mode("guests.start") != "ask" {
+		t.Fatalf("only restarts were allowed: %v", d["autonomy"])
+	}
+	c.do("PUT", "/api/v1/agents/watchdog", map[string]any{"autonomy": "auto"}, true)
+	for _, a := range []string{"runbooks.on_alert", "guests.start", "updates.revert", "monitors.fix"} {
+		if pol := c.srv.Settings.Get().Pilot.Mode(a); pol != "auto" {
+			t.Fatalf("%s: %s", a, pol)
+		}
 	}
 	c.do("PUT", "/api/v1/agents/watchdog", map[string]any{"autonomy": "never"}, true)
 	if pol := c.srv.Settings.Get().Pilot.Mode("runbooks.on_alert"); pol != "never" {
@@ -505,7 +519,7 @@ func TestAgentsDecidesFollowPilotState(t *testing.T) {
 		t.Helper()
 		if _, err := c.srv.Settings.Update(context.Background(), func(a *settings.All) error {
 			a.Pilot.Paused, a.Pilot.UseAI = paused, useAI
-			a.Pilot.Policies = map[string]string{"runbooks.on_alert": "auto", "services.classify": "auto", "devices.name": "auto"}
+			a.Pilot.Policies = map[string]string{"runbooks.on_alert": "auto", "guests.start": "auto", "updates.revert": "auto", "monitors.fix": "auto", "services.classify": "auto", "devices.name": "auto"}
 			return nil
 		}); err != nil {
 			t.Fatal(err)

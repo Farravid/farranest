@@ -82,12 +82,21 @@ var effectTools = []tool{
 			return call{Method: "PUT", Path: "/api/v1/machines/" + id(a, "machineId") + "/thresholds", Body: planArg(a.str("thresholds"))}
 		}},
 	{Name: "mark_guest_power", Title: "Mark whether a Proxmox guest must always run", Scopes: admin, Class: Reversible, On: onGuest, Idempotent: true,
-		Description: "Tells Farranest whether a Proxmox VM or container must always run or is stopped now and then. It only changes when Farranest alerts: it neither starts nor stops the guest, and no tool can.",
+		Description: "Tells Farranest whether a Proxmox VM or container must always run or is stopped now and then. It only changes when Farranest alerts: it neither starts nor stops the guest (start_guest starts one).",
 		Params: []param{
 			{Name: "kind", Type: "string", Required: true, Enum: []string{"qemu", "lxc"}, Desc: "qemu for a VM, lxc for a container (from get_proxmox)."},
 			{Name: "vmid", Type: "integer", Required: true, Min: 1, Desc: "Its number in Proxmox."}, required(pPower)},
 		Build: func(a args) call {
 			return call{Method: "PUT", Path: "/api/v1/proxmox/guests/" + a.str("kind") + "/" + id(a, "vmid") + "/power", Body: bodyOf(a, []param{pPower})}
+		}},
+	{Name: "start_guest", Title: "Start a Proxmox guest", Scopes: restart, Class: Ask, On: onGuest, Idempotent: true,
+		Description: "Starts a Proxmox VM or container that is stopped and must always run. It refuses one that is locked, marked as stopped now and then, or on a node that is offline, and every one when the Proxmox token only reads (canStart is false in get_proxmox).",
+		Params: []param{
+			{Name: "kind", Type: "string", Required: true, Enum: []string{"qemu", "lxc"}, Desc: "qemu for a VM, lxc for a container (from get_proxmox)."},
+			{Name: "vmid", Type: "integer", Required: true, Min: 1, Desc: "Its number in Proxmox."}},
+		Untrusted: []string{"$.name"},
+		Build: func(a args) call {
+			return call{Method: "POST", Path: "/api/v1/proxmox/guests/" + a.str("kind") + "/" + id(a, "vmid") + "/start"}
 		}},
 	{Name: "mute_incident", Title: "Acknowledge or silence an incident", Scopes: maint, Class: Reversible, On: onIncident, Idempotent: true,
 		Description: "Stops the notices of an open incident, not its checks; the recovery is still announced. acknowledge: a person knows about it, no more notices until it ends. silence: no notices for some minutes. unacknowledge and unsilence bring them back. It fixes nothing.",

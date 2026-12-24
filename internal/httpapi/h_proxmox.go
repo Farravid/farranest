@@ -25,6 +25,7 @@ func (s *Server) proxmoxRoutes() []Route {
 		r("PUT", "/proxmox/settings", "Proxmox", "proxmoxSettingsPut", "Saves the Proxmox VE connection (a read-only API token)", "admin").person().with(s.proxmoxSettingsPut).io("ProxmoxSettings", "Settings"),
 		r("POST", "/proxmox/test", "Proxmox", "proxmoxTest", "Tries a Proxmox VE connection without saving it", "admin").person().with(s.proxmoxTest).io("ProxmoxSettings", "ProxmoxTest"),
 		r("PUT", "/proxmox/guests/{kind}/{vmid}/power", "Proxmox", "proxmoxGuestPower", "Marks a VM or container as always on, or as stopped now and then (stopped is off, not down)", "admin").with(s.proxmoxPower).io("Object", "Object"),
+		r("POST", "/proxmox/guests/{kind}/{vmid}/start", "Proxmox", "proxmoxGuestStart", "Starts a stopped VM or container that must always run, if the token was given VM.PowerMgmt", "restart").acts().with(s.proxmoxStart).remediation().io("", "Object"),
 	}
 }
 
@@ -149,6 +150,31 @@ func (s *Server) proxmoxTest(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	writeJSON(w, 200, s.Proxmox.Test(r.Context(), conf, secret))
+}
+
+func (s *Server) proxmoxStart(w http.ResponseWriter, r *http.Request, c *req) {
+	kind := r.PathValue("kind")
+	vmid, err := strconv.Atoi(r.PathValue("vmid"))
+	if (kind != "qemu" && kind != "lxc") || err != nil || vmid < 1 {
+		writeErr(w, 404, "not_found", "No such guest")
+		return
+	}
+	ref := kind + "/" + strconv.Itoa(vmid)
+	name, err := s.Proxmox.StartGuest(r.Context(), ref)
+	var no *proxmox.StartRefused
+	switch {
+	case errors.Is(err, proxmox.ErrCannotStart):
+		writeErr(w, 409, "read_only_token", err.Error())
+		return
+	case errors.As(err, &no):
+		writeErr(w, 409, "not_startable", no.Msg)
+		return
+	case err != nil:
+		writeErr(w, 502, "proxmox", proxmox.Explain(err))
+		return
+	}
+	s.Audit.Record(r.Context(), c.actor(), "proxmox.start", "proxmox:"+ref, fmt.Sprintf("Proxmox guest “%s” started", name), nil)
+	writeJSON(w, 200, map[string]string{"ref": ref, "name": name})
 }
 
 func (s *Server) proxmoxPower(w http.ResponseWriter, r *http.Request, c *req) {

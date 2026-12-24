@@ -9,4 +9,5 @@ included, plus the paths named in an ACL or a pool, and leaves out those where
 the token has no privilege (`get_effective_permissions` in pve-access-control).
 `permissions_auditor.json` is PVEAuditor on `/`; `permissions_vms_noaccess.json`
 is the same with NoAccess on `/vms`; `permissions_vms_only.json` has VM.Audit
-on `/vms` and no Sys.Audit.
+on `/vms` and no Sys.Audit; `permissions_start.json`
+is the auditor's with VM.PowerMgmt on `/vms`.

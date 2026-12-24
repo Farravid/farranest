@@ -447,7 +447,7 @@ type PilotDigest struct {
 }
 
 // PilotActions are the autopilot's action ids, in the order the web lists them.
-var PilotActions = []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "monitors.archive"}
+var PilotActions = []string{"services.accept", "services.classify", "devices.name", "thresholds.tune", "updates.patch", "runbooks.on_alert", "guests.start", "updates.revert", "monitors.fix", "monitors.archive"}
 
 func DefaultPilot() Pilot {
 	// A new install does nothing on its own: paused, and every rule asks
@@ -469,10 +469,16 @@ func (p Pilot) Clone() Pilot {
 	return c
 }
 
-// Mode is the policy for one action; a missing entry is the default (auto).
+// Mode is the policy for one action. A missing entry is auto, except for what
+// the watchdog learned to do after people had set its autonomy: nobody has
+// said yes to that, so it asks.
 func (p Pilot) Mode(action string) string {
 	if m := p.Policies[action]; m != "" {
 		return m
+	}
+	switch action {
+	case "guests.start", "updates.revert", "monitors.fix":
+		return "ask"
 	}
 	return "auto"
 }

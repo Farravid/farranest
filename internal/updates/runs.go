@@ -788,6 +788,15 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 
 	switch run.State {
 	case RPlanned:
+		if h, ok := m.Gate.(pilotgate.Holder); ok && run.PilotID != 0 && h.Held(ctx, run.PilotID) {
+			run.State = RFailed
+			msg := "The pilot was paused before the update started"
+			run.Diagnosis = &msg
+			end := m.now()
+			run.EndedAt = &end
+			m.saveRun(ctx, &run)
+			return
+		}
 		x.baseline, _ = m.errorRate(ctx, run.ContainerID, m.now().Add(-m.verifyWindow(x.pol, x.set)), m.now())
 		run.ErrorBaseline = x.baseline
 		if !x.maintenance(ctx) || !x.apply(ctx) {

@@ -307,7 +307,7 @@ func (c *Checker) HTTP(ctx context.Context, cfg Spec) Result {
 			return o
 		}
 	}
-	if !statusMatches(cfg.ExpectedStatus, code) {
+	if !Accepts(cfg.ExpectedStatus, code) {
 		o.Outcome = Fail
 		o.Message = fmt.Sprintf("Answers %d (%s); expected %s", code, http.StatusText(code), cfg.ExpectedStatus)
 		return o
@@ -714,7 +714,8 @@ func ParseRanges(s string) ([]statusRange, error) {
 	return out, nil
 }
 
-func statusMatches(expected string, code int) bool {
+// Accepts: a monitor that expects these codes passes with this one.
+func Accepts(expected string, code int) bool {
 	rs, err := ParseRanges(expected)
 	if err != nil {
 		rs = []statusRange{{200, 299}}
