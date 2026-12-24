@@ -163,10 +163,12 @@ echo "prune proxy prunes and refuses the rest"
 # the proxy does not change any of it.
 if [ "$PROXY" = none ]; then
   export API CSRF="$csrf" PINS="$pins"
+  # The steps wait for what the agent reports: every 5 s instead of 30.
+  echo 'interval: 5' | sudo tee -a /etc/farranest/agent.yml >/dev/null
+  wait_agent "reporting every 5 s"
   # Every step runs even if another fails: one run then shows all of it.
   failed=
-  # shellcheck disable=SC2043 # one step for now
-  for step in backups; do
+  for step in backups checks edit diagnose; do
     echo "== agent: $step"
     ".github/e2e/$step.sh" || failed="$failed $step"
   done

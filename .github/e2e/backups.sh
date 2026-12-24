@@ -47,7 +47,7 @@ manifest() {
 }
 manifest "$DATA" >"$E2E_WORK/original"
 
-machine=$(curl -fsS -b "$JAR" "$API/machines" | jq -r '.[] | select(.name == "e2e") | .id')
+machine=$(e2e_machine)
 
 # init_repo <name> <folder>: prints the HTTP status; the answer is in init.json.
 init_repo() {
@@ -66,9 +66,6 @@ if sudo test -e "$A"; then
 fi
 
 reinstall_agent --tasks
-# Report every 5 s instead of 30: each result below is waited for.
-echo 'interval: 5' | sudo tee -a /etc/farranest/agent.yml >/dev/null
-wait_agent "reporting every 5 s"
 
 # add_repo <name> <folder>: prints its id.
 add_repo() {
@@ -152,9 +149,9 @@ restored() {
 restored "$repo_a" "$snap_a" "the first repository"
 restored "$repo_b" "$snap_b" "the second repository"
 
-# monitor_is <jq condition> <status>: checks the monitor of that job now, as
-# the button does (on its own it looks every 5 minutes), and compares.
-monitor_is() {
+# job_monitor_is <jq condition> <status>: checks the monitor of that job now,
+# as the button does (on its own it looks every 5 minutes), and compares.
+job_monitor_is() {
   id=$(job "$1" | jq -r .monitorId)
   req -X POST "$API/monitors/$id/check" >/dev/null
   [ "$(curl -fsS -b "$JAR" "$API/monitors/$id" | jq -r .status)" = "$2" ]
@@ -165,7 +162,7 @@ sudo mv "$A" "$A.away"
 run_plan nocopy
 expect "a backup without its repository" failed "$(job "$PLAN" | jq -r .last.result)"
 expect "it says why" ".*cannot open the repository.*" "$(job "$PLAN" | jq -r .last.message)"
-until_ok "the backup's monitor goes down" monitor_is "$PLAN" down
+until_ok "the backup's monitor goes down" job_monitor_is "$PLAN" down
 if sudo test -e "$A"; then
   echo "FAILED: the plan made a repository where the missing one was" >&2
   exit 1
@@ -179,5 +176,5 @@ run_plan
 expect "the backup, without the second repository" ok "$(job "$PLAN" | jq -r .last.result)"
 expect "the copy" failed "$(job "$COPY" | jq -r .last.result)"
 expect "its error names the repository" ".*$B.*" "$(job "$COPY" | jq -r .last.message)"
-until_ok "the copy's monitor goes down" monitor_is "$COPY" down
+until_ok "the copy's monitor goes down" job_monitor_is "$COPY" down
 sudo mv "$B.away" "$B"
