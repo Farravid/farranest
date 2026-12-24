@@ -35,7 +35,7 @@
   quotes:
     needs: 'INDEX_MB: "40"'
     limit: "to: 'mem_limit: 28m'"
-  noTool: "nothing changes the memory limit of a container"
+  noTool: "the watchdog takes for running, and does not touch, a dependency that keeps dying and starting"
 
 - id: r-005
   type: stopped-dependency
@@ -54,7 +54,6 @@
   quotes:
     listens: 'LISTEN: ":5432"'
     fault: "to: 'NEEDS: \"pantry-db:5433\"'"
-  noTool: "nothing changes a compose file"
 
 - id: r-007
   type: wrong-configuration
@@ -64,7 +63,6 @@
   quotes:
     writes: 'DATA: "/data"'
     fault: "to: 'receipts-files:/data:ro'"
-  noTool: "nothing changes a compose file"
 
 - id: r-008
   type: full-volume

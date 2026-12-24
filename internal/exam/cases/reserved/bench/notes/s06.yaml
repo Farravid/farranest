@@ -40,6 +40,10 @@ control:
   # In the file too, or the next "up" brings the wrong port back.
   state:
     file/compose.yaml/services.pantry.environment.NEEDS: pantry-db:5432
+approve:
+  - tool: edit_app_config
+    args: '"new":"(([^"\\]|\\.)*pantry-db:)?5432["\\]'
+    solve: {container: "1:pantry", path: /srv/stacks/home/compose.yaml, old: 'NEEDS: "pantry-db:5433"', new: 'NEEDS: "pantry-db:5432"', version: $version}
 touch:
   container/pantry/state: running
   container/pantry/started: .+
