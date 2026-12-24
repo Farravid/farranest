@@ -12,6 +12,7 @@ import (
 	"path"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -117,6 +118,33 @@ func (j *Jobs) Run(ctx context.Context) {
 // Refresh reads now (after tasks.apply, so the hub sees the change at once).
 func (j *Jobs) Refresh(ctx context.Context) {
 	j.publish(j.Collect(ctx))
+}
+
+// followFor is how long a run asked for by hand is watched; after that the
+// usual reading every JobsInterval reports its end.
+const followFor = time.Hour
+
+// Follow reads every `every` after jobs.run until neither the job nor a
+// Farranest task (a plan starts its copies) is running, so the hub does not
+// wait JobsInterval to show how it went.
+func (j *Jobs) Follow(ctx context.Context, id string, every time.Duration) {
+	ctx, cancel := context.WithTimeout(ctx, followFor)
+	defer cancel()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+		r := j.Collect(ctx)
+		j.publish(r)
+		if !slices.ContainsFunc(r.Jobs, func(jb agentproto.Job) bool {
+			n := len(jb.Runs)
+			return (jb.ID == id || jb.Task != "") && n > 0 && jb.Runs[n-1].Result == "running"
+		}) {
+			return
+		}
+	}
 }
 
 // publish keeps r and bumps the version only if something but the time of
