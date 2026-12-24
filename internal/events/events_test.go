@@ -18,7 +18,7 @@ func TestPublishToOnePerson(t *testing.T) {
 	for name, user := range map[string]int64{"sam's laptop": 1, "sam's phone": 1, "robin": 2, "a key": 0} {
 		w := httptest.NewRecorder()
 		got[name] = w
-		go func() { h.Serve(w, httptest.NewRequestWithContext(ctx, "GET", "/", nil), user); done <- true }()
+		go func() { h.Serve(w, httptest.NewRequestWithContext(ctx, "GET", "/", nil), user, nil); done <- true }()
 	}
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 		h.mu.Lock()
@@ -44,5 +44,27 @@ func TestPublishToOnePerson(t *testing.T) {
 		if strings.Contains(body, "private") != strings.HasPrefix(name, "sam") || !strings.Contains(body, "for all") || strings.Contains(body, "nobody") {
 			t.Errorf("%s got %q", name, body)
 		}
+	}
+}
+
+// A page that falls behind is cut, so that it connects again and reads how things
+// are; a part of Farranest only misses the event.
+func TestPageThatFallsBehindIsCut(t *testing.T) {
+	h := NewHub()
+	page, _ := h.subscribe(sub{user: 1, page: true})
+	inside, _ := h.Subscribe()
+	for range cap(page) + 1 {
+		h.Publish("monitor", 1)
+	}
+	for range cap(page) {
+		<-page
+		<-inside
+	}
+	if _, ok := <-page; ok {
+		t.Fatal("the page goes on after a missed event")
+	}
+	h.Publish("monitor", 2)
+	if ev := <-inside; string(ev.Data) != "2" {
+		t.Fatalf("%s", ev.Data)
 	}
 }

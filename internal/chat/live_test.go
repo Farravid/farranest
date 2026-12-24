@@ -338,10 +338,12 @@ func TestRestartElsewhere(t *testing.T) {
 	ctx := context.Background()
 	conv, _ := e.svc.Create(ctx, sam.UserID, "")
 	turn, _ := e.svc.Begin(ctx, sam, conv.ID)
+	die := make(chan bool)
+	turn.Go(func(context.Context, Emit) { <-die })
 	e.svc.insert(ctx, conv.ID, "user", "hello", "")
 	e.svc.Say(ctx, conv.ID, "and the disks", "")
 	hub := e.restarted()
-	turn.Release()
+	close(die)
 	_, msgs, _ := hub.Get(ctx, sam.UserID, conv.ID)
 	if len(msgs) != 3 || msgs[1].Error == nil || msgs[2].Role != "user" {
 		t.Fatalf("%+v", msgs)

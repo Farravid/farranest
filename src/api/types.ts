@@ -1115,6 +1115,8 @@ export interface ChatAction {
   description: string
   /** The turn had already read untrusted data (logs, names…). */
   tainted: boolean
+  /** An earlier change on the same thing was cut: nobody knows whether it was done. */
+  unsure?: boolean
   decidedAt: string | null
   result: string | null
   /** Only when what was done can be undone. */
@@ -1145,6 +1147,8 @@ export interface ChatMessage {
   createdAt: string
   tools: ChatToolCall[]
   error: string | null
+  /** error says the person stopped it: nothing failed. */
+  stopped: boolean
 }
 
 /** The answer under way, as it was when the conversation was read. */

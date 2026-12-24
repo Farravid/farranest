@@ -1388,7 +1388,9 @@ is Farranest acting on its own; `caller.Agent(id, …)` is an AI agent (actor
   `services`, `discovered`, `audit`, `settings`, `machine`, `container`, `unit`,
   `review`, `approval`, `runbook`, `device`, `scanner`, `update`, `chat`,
   `homelab`, `pilot`, `jobs`, `packages`, `tasks`, `repos`, `agent`). `chat-turn` is
-  the exception: it carries the step itself, and only to its person («Chat»).
+  the exception: it carries the step itself, and only to its person («Chat»). A page whose
+  buffer is full is cut, so that it connects again and reads how things are. The session is looked
+  at before each private event and every 25 s, and a closed one ends the connection.
 - `GET /api/v1/push/{token}` (and `POST`) is public, for push monitors.
 
 ### Prometheus
@@ -1853,26 +1855,31 @@ run as the user and their result goes back to the model.
 **The turn belongs to the hub** (`live.go`), not to the request: `POST …/messages`,
 `POST /chat/actions/{id}` and `POST …/continue` answer 202 and the turn goes on by itself.
 There is one at a time per conversation, held in memory (`Service.live`) and marked in
-`chat_conversations.turn_at`.
+`chat_conversations.turn_at`. No query runs with a lock of the chat held, and no lock is taken with
+rows open: with four connections for the whole hub, either one stops it.
 
 - **Following it.** `GET /chat/conversations/{id}` gives the messages, the text so far included,
   and `turn` (`id`, `seq`, `elapsedMs`, `stopping`). Each step then arrives as a `chat-turn` event of
   `/events`, sent only to the pages of its person (`Hub.PublishTo`): `event` is `message`, `delta`,
   `tool`, `confirm`, `error`, `stopping` or `done`. A page applies those with a higher `seq` and reads
-  the conversation again when one is missing or its connection was cut (`src/lib/chatTurn.ts`).
+  the conversation again when one is missing and each time it connects (`src/lib/chatTurn.ts`).
 - **Permissions.** Every tool runs with the scopes of whoever started the turn, looked up again
   at each call. When that person's session has ended (`caller.Caller.SessionID`), the next tool fails.
 - **Writing meanwhile.** The message is kept as `queued`, and goes in as the person's after the
   results of the calls under way, before the next request to the model (`Turn.take`). It is part of
   the same turn (`chat_messages.during`): it counts for what the person has named, and does not start
   the count of changes again. An open card is rejected, as when they write after the turn.
+- **Order.** Messages are kept as they come; `history` alone puts them in the order the APIs ask for:
+  each call with its result right behind, and then what the person wrote, joined.
 - **Stopping** cancels the request to the model and what had not begun. A change already begun
   finishes and its result is kept.
 - **A change is written down before it begins** (`Turn.act`), and a card is taken with one
   `UPDATE … WHERE state='pending'` (`Service.claim`), so two pages cannot do it twice. When Farranest
   starts, `Service.Recover` closes the turns it finds marked: a change that had begun becomes
   `interrupted`, because nobody knows whether it was done, and nothing runs again. A person
-  presses Continue; after a restart every change of that turn needs a card.
+  presses Continue; after a restart every change of that turn needs a card. A change with no known end
+  (`interrupted`: a restart, a turn that broke or the three minutes it has) makes any other on the same
+  target need one in the whole conversation (`Service.unsure`), and that card says so.
 - **Notices.** A turn that waits for a card, or that ends after a minute or more, sends an info
   notice (`chat.confirm`, `chat.done`) unless a page with the chat in view says within 10 seconds
   that it was seen (`POST …/seen`). The text does not say what the conversation is about, because

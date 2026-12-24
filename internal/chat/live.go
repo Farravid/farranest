@@ -22,6 +22,11 @@ const (
 
 	errStopped = "You stopped it"
 	errRestart = "Farranest restarted before finishing"
+	errBroken  = "Answer interrupted"
+
+	// What is kept of a change whose end nobody saw.
+	cutSummary = "Cut while under way: check whether it was done"
+	cutText    = "This was cut while under way, so it is not known whether it was done. It has not been done again. Check how things are now before you propose it again."
 )
 
 // live is the turn under way of a conversation. The hub owns it: pages come and
@@ -34,10 +39,14 @@ type live struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	// Guarded by Service.mu.
-	stopped bool // the person pressed stop
-	closed  bool // it takes no more messages
-	queued  int  // messages written meanwhile
+	// Guarded by Service.mu, which nobody holds while the database works: with a
+	// few connections for everybody, that stops the whole hub.
+	stopped bool       // the person pressed stop
+	opening bool       // it has not begun; a message waits to know if it will
+	closed  bool       // it takes no more messages
+	saying  int        // messages being written down
+	queued  int        // messages written down and not taken yet
+	moved   *sync.Cond // opening or saying has changed
 
 	mu    sync.Mutex // one event at a time, in the order of seq
 	seq   int
@@ -55,39 +64,56 @@ type TurnState struct {
 	Stopping  bool  `json:"stopping"`
 }
 
-// hold takes the conversation for a turn; false when one is running.
-func (s *Service) hold(ctx context.Context, conv, user int64) (*live, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.live == nil {
-		s.live, s.turns = map[int64]*live{}, map[int64]turnSoFar{}
-	}
-	if s.live[conv] != nil {
-		return nil, false
-	}
+// hold takes the conversation for a turn; ErrBusy when one is running.
+func (s *Service) hold(ctx context.Context, conv, user int64) (*live, error) {
 	base := s.Ctx
 	if base == nil {
 		base = context.Background()
 	}
-	l := &live{s: s, conv: conv, user: user, began: s.now()}
+	l := &live{s: s, conv: conv, user: user, began: s.now(), opening: true, moved: sync.NewCond(&s.mu)}
+	s.mu.Lock()
+	if s.live == nil {
+		s.live, s.turns = map[int64]*live{}, map[int64]turnSoFar{}
+	}
+	if s.live[conv] != nil {
+		s.mu.Unlock()
+		return nil, ErrBusy
+	}
 	l.ctx, l.cancel = context.WithCancel(base)
 	s.live[conv] = l
-	s.DB.ExecContext(ctx, `UPDATE chat_conversations SET turn_at=? WHERE id=?`, l.began.UnixMilli(), conv)
-	return l, true
+	s.mu.Unlock()
+	// Without the mark a restart would not know of this turn.
+	if _, err := s.DB.ExecContext(ctx, `UPDATE chat_conversations SET turn_at=? WHERE id=?`, l.began.UnixMilli(), conv); err != nil {
+		l.free()
+		return nil, err
+	}
+	// Those the database could not place when their turn ended.
+	s.unqueue(ctx, conv)
+	return l, nil
+}
+
+// free lets another turn begin.
+func (l *live) free() {
+	l.cancel()
+	l.s.mu.Lock()
+	defer l.s.mu.Unlock()
+	l.opening, l.closed = false, true
+	l.moved.Broadcast()
+	delete(l.s.live, l.conv)
 }
 
 // Release ends the turn and frees the conversation.
 func (t *Turn) Release() {
-	s := t.s
-	t.l.cancel()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.DB.Exec(`UPDATE chat_conversations SET turn_at=0 WHERE id=?`, t.conv)
-	delete(s.live, t.conv)
+	t.s.DB.Exec(`UPDATE chat_conversations SET turn_at=0 WHERE id=?`, t.conv)
+	t.l.free()
 }
 
 // Go runs the turn apart from the request that asked for it.
 func (t *Turn) Go(run func(ctx context.Context, emit Emit)) {
+	t.s.mu.Lock()
+	t.l.opening = false
+	t.l.moved.Broadcast()
+	t.s.mu.Unlock()
 	go func() {
 		defer t.Release()
 		defer func() {
@@ -95,8 +121,10 @@ func (t *Turn) Go(run func(ctx context.Context, emit Emit)) {
 				if t.s.Log != nil {
 					t.s.Log.Error("chat turn", "panic", p, "stack", string(debug.Stack()))
 				}
-				t.l.emit("error", map[string]any{"message": "Answer interrupted"})
-				t.done(t.l.ctx, false, t.l.emit)
+				keep := context.WithoutCancel(t.l.ctx)
+				t.s.cutShort(keep, t.conv, errBroken, t.l.emit)
+				t.l.emit("error", map[string]any{"message": errBroken})
+				t.done(keep, t.s.cards(keep, t.conv) > 0, t.l.emit)
 			}
 		}()
 		run(t.l.ctx, t.l.emit)
@@ -139,16 +167,29 @@ func (s *Service) running(conv int64) *live {
 // step. ErrBusy: it is ending, or being stopped, and takes no more.
 func (s *Service) Say(ctx context.Context, conv int64, text, page string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	l := s.live[conv]
+	for l != nil && l.opening {
+		l.moved.Wait()
+	}
 	if l == nil || l.closed || l.ctx.Err() != nil {
+		s.mu.Unlock()
 		return ErrBusy
 	}
+	l.saying++ // the turn waits for it before it takes the messages or ends
+	s.mu.Unlock()
+	kept := 0
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		l.saying--
+		l.queued += kept
+		l.moved.Broadcast()
+	}()
 	id, err := s.insert(ctx, conv, "queued", text, cleanPage(page))
 	if err != nil {
 		return err
 	}
-	l.queued++
+	kept = 1
 	if m, err := s.message(ctx, id); err == nil {
 		l.emit("message", map[string]any{"message": m})
 	}
@@ -167,25 +208,27 @@ func (l *live) wasStopped() bool {
 	return l.stopped
 }
 
-// take puts what the person wrote meanwhile where the model reads it: after the
-// results of the last calls. With none, or when the turn is over, it takes no more.
+// take gives the model what the person wrote meanwhile. With nothing, or when the
+// turn is over, it takes no more.
 func (t *Turn) take(ctx context.Context, over bool, emit Emit) (some bool) {
 	s := t.s
 	s.mu.Lock()
-	took := t.l.queued
-	t.l.queued = 0
-	t.l.closed = over || took == 0
-	var said [][2]int64
-	if took > 0 {
-		said = s.unqueue(ctx, t.conv)
+	for t.l.saying > 0 {
+		t.l.moved.Wait()
 	}
+	some = t.l.queued > 0
+	t.l.queued = 0
+	t.l.closed = over || !some
 	s.mu.Unlock()
-	for _, ids := range said {
+	if !some {
+		return false
+	}
+	for _, ids := range s.unqueue(ctx, t.conv) {
 		if m, err := s.message(ctx, ids[1]); err == nil {
 			emit("message", map[string]any{"message": m, "replaces": ids[0]})
 		}
 	}
-	return took > 0
+	return true
 }
 
 // unqueue gives the queued messages of a conversation a new id, after all that is
@@ -290,28 +333,43 @@ func (s *Service) Recover(ctx context.Context) {
 	}
 	rows.Close()
 	for _, conv := range convs {
-		var id int64
-		var role string
-		s.DB.QueryRowContext(ctx, `SELECT id,role FROM chat_messages WHERE conversation_id=? AND role IN ('user','assistant') ORDER BY id DESC LIMIT 1`, conv).Scan(&id, &role)
-		if role == "assistant" {
-			if !s.closeCalls(ctx, conv, id) {
-				continue // the next start tries again; until then its card can't be used
-			}
-		}
-		// A card taken whose change was never written down as begun waits again.
-		s.DB.ExecContext(ctx, `UPDATE chat_actions SET state='pending' WHERE conversation_id=? AND state='running'`, conv)
-		if s.cards(ctx, conv) == 0 {
-			if role != "assistant" {
-				id = 0
-			}
-			s.fail(ctx, conv, id, errRestart)
+		if !s.cutShort(ctx, conv, errRestart, func(string, any) {}) {
+			continue // the next start tries again; until then its card can't be used
 		}
 		s.unqueue(ctx, conv)
 		s.DB.ExecContext(ctx, `UPDATE chat_conversations SET turn_at=0 WHERE id=?`, conv)
 	}
 }
 
-// closeCalls gives an outcome to the calls of an answer that a restart cut.
+// cutShort leaves a turn that will not go on as the person has to find it: every
+// call with an outcome, and why it ended unless a card still waits for them.
+func (s *Service) cutShort(ctx context.Context, conv int64, why string, emit Emit) bool {
+	var id int64
+	var role string
+	s.DB.QueryRowContext(ctx, `SELECT id,role FROM chat_messages WHERE conversation_id=? AND role IN ('user','assistant') ORDER BY id DESC LIMIT 1`, conv).Scan(&id, &role)
+	if role != "assistant" {
+		id = 0
+	} else if !s.closeCalls(ctx, conv, id) {
+		return false
+	}
+	// A card taken whose change was never written down as begun waits again, unless
+	// they wrote after it.
+	s.DB.ExecContext(ctx, `UPDATE chat_actions SET state='pending' WHERE conversation_id=? AND state='running'`, conv)
+	var queued int
+	s.DB.QueryRowContext(ctx, `SELECT count(*) FROM chat_messages WHERE conversation_id=? AND role='queued'`, conv).Scan(&queued)
+	if queued > 0 {
+		s.rejectPending(ctx, conv, emit)
+	}
+	if s.cards(ctx, conv) == 0 {
+		id = s.fail(ctx, conv, id, why)
+	}
+	if m, err := s.message(ctx, id); err == nil {
+		emit("message", map[string]any{"message": m})
+	}
+	return true
+}
+
+// closeCalls gives an outcome to the calls of an answer that was cut.
 func (s *Service) closeCalls(ctx context.Context, conv, msgID int64) bool {
 	m, err := s.message(ctx, msgID)
 	if err != nil {
@@ -322,11 +380,11 @@ func (s *Service) closeCalls(ctx context.Context, conv, msgID int64) bool {
 		if v.State != "running" {
 			continue
 		}
-		text := "Error: Farranest restarted before this finished."
-		v.State, v.Summary = "failed", "Not finished: Farranest restarted"
+		text := "Error: this was cut before it finished."
+		v.State, v.Summary = "failed", "Not finished: the answer was cut"
 		if v.Action != nil { // set before a change begins, never after
-			text = "Farranest restarted while this was under way, so it is not known whether it was done. It has not been done again. Check how things are now before you propose it again."
-			v.State, v.Summary = "interrupted", "Farranest restarted meanwhile: check whether it was done"
+			text = cutText
+			v.State, v.Summary = "interrupted", cutSummary
 			now, result := s.now(), v.Summary
 			v.Action.DecidedAt, v.Action.Result = &now, &result
 			if _, err := s.DB.ExecContext(ctx, `UPDATE chat_actions SET state='interrupted', decided_at=? WHERE id=? AND state='running'`, now.UnixMilli(), v.Action.ID); err != nil {

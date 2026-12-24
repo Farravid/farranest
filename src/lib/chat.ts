@@ -89,6 +89,9 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
   const ended = useRef(0)
   /** Events that arrive while the conversation is being read; null when it isn't. */
   const buffer = useRef<ChatTurnEvent[] | null>(null)
+  /** The conversation being created: a second message sent meanwhile goes to it too. */
+  const creating = useRef<Promise<number> | null>(null)
+  const mounted = useRef(false)
   const [posting, setPosting] = useState(false)
   const [error, setError] = useState<ChatErr | null>(null)
   const [deciding, setDeciding] = useState<number | null>(null)
@@ -105,6 +108,18 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
     setTurnState(next)
   }, [])
 
+  /** The answer ended, whether its last event arrived or the hub says so when asked. */
+  const finish = useCallback(
+    (id: number, turn: number) => {
+      ended.current = Math.max(ended.current, turn)
+      setTurn(null)
+      invalidate('/chat/conversations')
+      setFinished((f) => ({ ...f, n: f.n + 1 }))
+      if (openRef.current && document.visibilityState === 'visible') void api.post(`/chat/conversations/${id}/seen`).catch(() => {})
+    },
+    [setTurn],
+  )
+
   const load = useCallback(
     async (id: number, quiet = false) => {
       if (!quiet) setLoading(true)
@@ -116,21 +131,33 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
         if (!current()) return
         buffer.current = null
         setMessages((old) => [...d.messages, ...old.filter((m) => m.id < 0 && !d.messages.some((x) => x.text === m.text))])
+        setLoading(false)
+        const had = turnRef.current
         setTurn(d.turn && { id: d.turn.id, seq: d.turn.seq, since: Date.now() - d.turn.elapsedMs, stopping: d.turn.stopping })
         const last = mine[mine.length - 1]
         if (d.turn) mine.forEach((e) => follow.current(e))
-        // What was read has no turn: those events are in it, unless a new one has begun since.
-        else if (last?.event === 'done') ended.current = last.turn
-        else if (last) void load(id, true)
+        else {
+          // What was read has no turn: those events are in it, unless a new one has begun since.
+          const over = last?.event === 'done' ? last.turn : had?.id
+          if (over) finish(id, over)
+          if (last && last.event !== 'done') void load(id, true)
+        }
       } catch (err) {
         if (!current()) return
         buffer.current = null
-        if (!quiet) setLoadError(err instanceof ApiError ? err : new ApiError(0, { error: 'unknown' }))
-      } finally {
-        if (idRef.current === id) setLoading(false)
+        const e = err instanceof ApiError ? err : new ApiError(0, { error: 'unknown' })
+        if (quiet && e.status !== 401 && e.status !== 404) {
+          // What is on screen may be old: ask until the hub answers.
+          window.setTimeout(() => {
+            if (mounted.current && idRef.current === id && !buffer.current) void load(id, true)
+          }, 3000)
+          return
+        }
+        setLoadError(e)
+        setLoading(false)
       }
     },
-    [setTurn],
+    [setTurn, finish],
   )
 
   const follow = useRef((_: ChatTurnEvent) => {})
@@ -150,21 +177,19 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
       setTurn({ ...at, seq: e.seq, stopping: at.stopping || e.event === 'stopping' })
       return
     }
-    ended.current = e.turn
-    setTurn(null)
-    invalidate('/chat/conversations')
-    setFinished((f) => ({ ...f, n: f.n + 1 }))
-    if (openRef.current && document.visibilityState === 'visible') void api.post(`/chat/conversations/${e.conversationId}/seen`).catch(() => {})
+    finish(e.conversationId, e.turn)
   }
 
   useEffect(() => {
-    let first = true // the connection the page begins with misses nothing
-    return onLiveEvent((type, data) => {
+    mounted.current = true
+    const off = onLiveEvent((type, data) => {
       if (type === 'chat-turn' && data) follow.current(data as ChatTurnEvent)
-      if (type !== 'open') return
-      if (!first && idRef.current != null) void load(idRef.current, true)
-      first = false
+      if (type === 'open' && idRef.current != null) void load(idRef.current, true)
     })
+    return () => {
+      mounted.current = false
+      off()
+    }
   }, [load])
 
   useEffect(() => {
@@ -176,6 +201,7 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
   const show = useCallback(
     (id: number | null) => {
       idRef.current = id
+      creating.current = null
       buffer.current = null
       setConvId(id)
       setMessages([])
@@ -223,23 +249,29 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
     async (raw: string) => {
       const text = raw.trim()
       if (!text) return false
-      const tmp: ChatMessage = { id: -Date.now(), role: turnRef.current ? 'queued' : 'user', text, createdAt: new Date().toISOString(), tools: [], error: null }
+      const tmp: ChatMessage = { id: -Date.now(), role: turnRef.current ? 'queued' : 'user', text, createdAt: new Date().toISOString(), tools: [], error: null, stopped: false }
       setMessages((l) => [...l, tmp])
+      let id = idRef.current
       try {
-        if (idRef.current == null) {
+        if (id == null) {
           setPosting(true)
-          const conv = await api.post<ChatConversation>('/chat/conversations', {})
-          idRef.current = conv.id
-          setConvId(conv.id)
-          created.current?.(conv.id)
+          const mine = (creating.current ??= api.post<ChatConversation>('/chat/conversations', {}).then((c) => c.id))
+          id = await mine
+          if (creating.current === mine) {
+            creating.current = null
+            idRef.current = id
+            setConvId(id)
+            created.current?.(id)
+          }
         }
       } catch (err) {
+        creating.current = null
         setMessages((l) => l.filter((m) => m.id !== tmp.id))
         setError(toErr(err))
         setPosting(false)
         return false
       }
-      const ok = await ask(`/chat/conversations/${idRef.current}/messages`, { text, page: current() })
+      const ok = await ask(`/chat/conversations/${id}/messages`, { text, page: current() })
       if (!ok) setMessages((l) => l.filter((m) => m.id !== tmp.id))
       return ok
     },

@@ -16,7 +16,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type Dispatch, type FormEvent, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import { api, ApiError } from '../api/client'
 import { useQuery } from '../api/store'
 import type { AiServerStats, ChatConversation, ChatMessage, ChatStatus, ChatToolCall } from '../api/types'
@@ -271,6 +271,12 @@ function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
           <span>{t('chat.card.tainted')}</span>
         </div>
       )}
+      {action?.unsure && pending && (
+        <div className="chat-confirm__warn" role="note">
+          <AlertTriangle aria-hidden="true" />
+          <span>{t('chat.card.unsure')}</span>
+        </div>
+      )}
       {pending && action ? (
         <div className="chat-confirm__actions">
           <button className="btn btn--sm" disabled={chat.streaming || busy} onClick={() => void chat.decide(action.id, false)}>
@@ -319,11 +325,16 @@ function Message({ m, chat, live }: { m: ChatMessage; chat: Chat; live: boolean 
         {m.text && <ChatText text={m.text} />}
         {live && m.text && <span className="chat-caret" aria-hidden="true" />}
         {effects.map((c) => (c.action?.id ? <ConfirmCard key={c.id} call={c} chat={chat} /> : <DoneCard key={c.id} call={c} chat={chat} />))}
-        {m.error && (
-          <div className="chat-error" role="note">
-            <AlertTriangle /> {m.error}
-          </div>
-        )}
+        {m.error &&
+          (m.stopped ? (
+            <p className="chat-note">
+              <Square aria-hidden="true" /> {m.error}
+            </p>
+          ) : (
+            <div className="chat-error" role="note">
+              <AlertTriangle /> {m.error}
+            </div>
+          ))}
       </div>
     </div>
   )
@@ -460,7 +471,7 @@ function NowLine({ chat }: { chat: Chat }) {
   )
 }
 
-export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; compact?: boolean; draft: string; setDraft: (s: string) => void }) {
+export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; compact?: boolean; draft: string; setDraft: Dispatch<SetStateAction<string>> }) {
   const { t } = useI18n()
   const status = useChatStatus()
   const box = useRef<HTMLTextAreaElement>(null)
@@ -494,7 +505,7 @@ export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; com
     setDraft('')
     stick.current = true
     const ok = await chat.send(text)
-    if (!ok) setDraft(text)
+    if (!ok) setDraft((since) => (since.trim() ? `${text}\n${since}` : text))
   }
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

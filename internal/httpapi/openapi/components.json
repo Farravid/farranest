@@ -4799,6 +4799,10 @@
         "type": "boolean",
         "description": "The turn had already read untrusted data"
       },
+      "unsure": {
+        "type": "boolean",
+        "description": "An earlier change on the same thing was cut and may have been done"
+      },
       "decidedAt": {
         "anyOf": [
           {
@@ -4931,6 +4935,10 @@
             "type": "null"
           }
         ]
+      },
+      "stopped": {
+        "type": "boolean",
+        "description": "error says that the person stopped it: nothing failed"
       }
     },
     "required": [
@@ -4939,7 +4947,8 @@
       "text",
       "createdAt",
       "tools",
-      "error"
+      "error",
+      "stopped"
     ]
   },
   "ChatConversationDetail": {

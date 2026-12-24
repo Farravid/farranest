@@ -2072,6 +2072,17 @@ mark {
   background: var(--down-soft);
   font-size: var(--text-sm);
 }
+.chat-note {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.chat-note svg {
+  width: 12px;
+  height: 12px;
+}
 .chat-error svg {
   width: 16px;
   height: 16px;

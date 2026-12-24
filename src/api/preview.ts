@@ -2598,7 +2598,7 @@ const mkCall = (name: string, args: Record<string, unknown>, summary: string, op
     ...opts,
   }
 }
-const mkMsg = (role: ChatMessage['role'], text: string, at: number, tools: ChatToolCall[] = []): ChatMessage => ({ id: ++chatMsgSeq, role, text, createdAt: iso(at), tools, error: null })
+const mkMsg = (role: ChatMessage['role'], text: string, at: number, tools: ChatToolCall[] = []): ChatMessage => ({ id: ++chatMsgSeq, role, text, createdAt: iso(at), tools, error: null, stopped: false })
 
 const doneAction = (description: string, result: string | null) => ({ id: 0, description, tainted: false, decidedAt: iso(now()) as string | null, result })
 
@@ -2724,6 +2724,7 @@ async function runChat(c: MockConv, turn: AsyncGenerator<ChatEv>) {
   const last = [...c.messages].reverse().find((m) => m.role === 'assistant')
   if (l.stopping && last) {
     last.error = 'You stopped it'
+    last.stopped = true
     for (const call of last.tools) if (call.state === 'running') Object.assign(call, { state: 'failed', summary: 'Not done: the answer was cut' })
     send({ event: 'message', data: { message: last } })
   }

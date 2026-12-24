@@ -128,6 +128,9 @@ type Action struct {
 	Result      *string    `json:"result"`
 	// Undo is there only when what was done can really be undone.
 	Undo *ActionUndo `json:"undo,omitempty"`
+	// Unsure: this conversation already began something on the same thing and
+	// nobody knows whether it was done.
+	Unsure bool `json:"unsure,omitempty"`
 }
 
 // ActionUndo is the audit entry that undoes an action.
@@ -158,6 +161,7 @@ type Message struct {
 	CreatedAt time.Time      `json:"createdAt"`
 	Tools     []ToolCallView `json:"tools"`
 	Error     *string        `json:"error"`
+	Stopped   bool           `json:"stopped"` // the person stopped it: not a failure
 }
 
 // Emit sends one stream event (message, delta, tool, confirm, error, done).
@@ -196,8 +200,8 @@ func (s *Service) List(ctx context.Context, userID int64) ([]Conversation, error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []Conversation{}
+	defer rows.Close()
 	for rows.Next() {
 		var c Conversation
 		var created, updated int64
@@ -205,10 +209,17 @@ func (s *Service) List(ctx context.Context, userID int64) ([]Conversation, error
 			return nil, err
 		}
 		c.CreatedAt, c.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
-		c.Running = s.running(c.ID) != nil
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// The connection goes back first: s.mu is not waited for with one in hand.
+	rows.Close()
+	for i := range out {
+		out[i].Running = s.running(out[i].ID) != nil
+	}
+	return out, nil
 }
 
 func cleanTitle(t string) string {
@@ -285,21 +296,24 @@ func (s *Service) Open(ctx context.Context, userID, id int64) (Conversation, []M
 		c, msgs, err := s.Get(ctx, userID, id)
 		return c, msgs, nil, err
 	}
-	stopping := l.wasStopped()
-	// No event goes out meanwhile: what is read here is up to seq.
+	// First where the turn is and then what is kept, which may be later: the
+	// events after seq say the same again, and the text goes with seq.
+	st := &TurnState{ID: l.began.UnixMilli(), Stopping: l.wasStopped()}
 	l.mu.Lock()
-	defer l.mu.Unlock()
+	seq, msgID, text, ended := l.seq, l.msgID, l.text.String(), l.ended
+	l.mu.Unlock()
 	c, msgs, err := s.Get(ctx, userID, id)
-	if err != nil || l.ended {
+	if err != nil || ended {
 		return c, msgs, nil, err
 	}
 	c.Running = true
 	for i := range msgs {
-		if msgs[i].ID == l.msgID && msgs[i].Text == "" {
-			msgs[i].Text = l.text.String()
+		if msgs[i].ID == msgID {
+			msgs[i].Text = text
 		}
 	}
-	return c, msgs, &TurnState{ID: l.began.UnixMilli(), Seq: l.seq, ElapsedMs: s.now().Sub(l.began).Milliseconds(), Stopping: stopping}, nil
+	st.Seq, st.ElapsedMs = seq, s.now().Sub(l.began).Milliseconds()
+	return c, msgs, st, nil
 }
 
 // Get returns a conversation with its messages (tool results stay internal).
@@ -366,7 +380,7 @@ func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	json.Unmarshal([]byte(calls), &m.Tools)
 	if errText.Valid {
 		e := errText.String
-		m.Error = &e
+		m.Error, m.Stopped = &e, e == errStopped
 	}
 	return m, nil
 }
@@ -440,9 +454,9 @@ func (s *Service) Begin(ctx context.Context, c caller.Caller, conv int64) (*Turn
 	if p == nil {
 		return nil, &UnavailableError{info.Reason}
 	}
-	l, ok := s.hold(ctx, conv, c.UserID)
-	if !ok {
-		return nil, ErrBusy
+	l, err := s.hold(ctx, conv, c.UserID)
+	if err != nil {
+		return nil, err
 	}
 	c.Via = "chat"
 	return &Turn{s: s, c: c, conv: conv, l: l, prov: p, info: info}, nil
@@ -505,9 +519,9 @@ func (s *Service) BeginDecision(ctx context.Context, c caller.Caller, actionID i
 	if state != "pending" {
 		return nil, ErrDecided
 	}
-	l, ok := s.hold(ctx, conv, c.UserID)
-	if !ok {
-		return nil, ErrBusy
+	l, err := s.hold(ctx, conv, c.UserID)
+	if err != nil {
+		return nil, err
 	}
 	t := &Turn{s: s, c: c, conv: conv, l: l, action: actionID}
 	// Another page may have decided it since.
@@ -547,10 +561,13 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 		// The person said yes: finish the action even if the page goes away.
 		actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 		res, err := s.Tools.Invoke(actx, t.c, tool, a)
+		late := actx.Err() != nil
 		cancel()
 		state, summary, text := outcome(tool, res, err)
 		if state == "ran" {
 			state = "confirmed"
+		} else if state == "failed" && late {
+			state, summary, text = "interrupted", cutSummary, cutText
 		}
 		t.outside = len(res.Untrusted) > 0
 		s.resolve(ctx, t.action, state, summary, text, t.outside, emit)
@@ -558,8 +575,12 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 	var pending int
 	s.DB.QueryRowContext(context.WithoutCancel(ctx), `SELECT count(*) FROM chat_actions WHERE message_id=? AND state='pending'`, msgID).Scan(&pending)
 	if pending > 0 {
-		t.done(ctx, true, emit)
-		return
+		if !t.take(context.WithoutCancel(ctx), false, emit) {
+			t.done(ctx, true, emit)
+			return
+		}
+		// They wrote instead of deciding the others.
+		s.rejectPending(ctx, t.conv, emit)
 	}
 	if t.prov == nil {
 		emit("error", map[string]any{"message": (&UnavailableError{t.info.Reason}).Error()})
@@ -612,7 +633,9 @@ func outcome(tool string, res mcp.Result, err error) (state, summary, text strin
 	return state, summarize(tool, res), llm.Wrap(tool, res.Text)
 }
 
+// done tells the pages that the turn is over. No message stays behind.
 func (t *Turn) done(ctx context.Context, awaiting bool, emit Emit) {
+	t.take(context.WithoutCancel(ctx), true, emit)
 	c, _ := t.s.conv(context.WithoutCancel(ctx), t.c.UserID, t.conv)
 	t.notice(awaiting)
 	emit("done", map[string]any{"conversation": c, "awaiting": awaiting})
@@ -670,7 +693,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		_, _, err = l.Run(tctx, llm.Request{System: s.Agents.System("assistant", "chat"), Messages: withHouse(msgs, start, h.house), Tools: tools,
 			MaxTokens: perfiles.MaxTokens("assistant", "chat"), Reasoning: s.Agents.Reasoning("assistant", "chat")})
 		waits = err == nil && h.card
-		if some := t.take(keep, err != nil, emit); !some || err != nil {
+		if err != nil || !t.take(keep, false, emit) {
 			break
 		}
 		// What they wrote goes before the next step. An open card is one they did
@@ -700,12 +723,14 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 		case s.Ctx != nil && s.Ctx.Err() != nil:
 			msg = errRestart
 		case tctx.Err() != nil:
-			msg = "Answer interrupted"
+			msg = errBroken
 		case errors.Is(err, errNotSaved), errors.Is(err, agentloop.ErrNotRun):
 			msg = err.Error()
 		}
 		id := s.fail(keep, t.conv, h.msgID, msg)
-		emit("error", map[string]any{"message": msg})
+		if msg != errStopped {
+			emit("error", map[string]any{"message": msg})
+		}
 		if m, err := s.message(keep, id); err == nil {
 			emit("message", map[string]any{"message": m})
 		}
@@ -850,10 +875,12 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			if len(v.Targets) == 0 {
 				v.Targets = []string{"tool:" + c.Name}
 			}
+			unsure := s.unsure(keep, t.conv, v.Targets)
 			// One change per answer goes alone, and only so many per message; after
 			// reading outside text, only on what the case is about; never twice on the
-			// same thing in a turn; and never after it was told to make its calls.
-			if !sentBack && judged.Class == mcp.Reversible && changes == 1 && unasked < maxUnasked && (!tainted && !t.house || judged.InCase) && !repeats(rs, v.Targets) &&
+			// same thing in a turn, nor where an earlier one may have been done; and
+			// never after it was told to make its calls.
+			if !sentBack && !unsure && judged.Class == mcp.Reversible && changes == 1 && unasked < maxUnasked && (!tainted && !t.house || judged.InCase) && !repeats(rs, v.Targets) &&
 				ctx.Err() == nil {
 				if did, ok := t.act(ctx, msgID, list, v, args, emit); ok {
 					acted = true
@@ -872,7 +899,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			}
 			id, _ := res.LastInsertId()
 			v.Summary = "Waiting for your confirmation"
-			v.Action.ID, v.Action.Tainted = id, tainted
+			v.Action.ID, v.Action.Tainted, v.Action.Unsure = id, tainted || t.house && !judged.Named, unsure
 			pending = true
 			s.saveCalls(keep, msgID, list)
 			emit("confirm", map[string]any{"messageId": msgID, "call": *v})
@@ -924,6 +951,12 @@ func (t *Turn) act(ctx context.Context, msgID int64, list []ToolCallView, v *Too
 		return "", false
 	}
 	v.State, v.Summary, text = outcome(v.Name, res, err)
+	// A hub that started meanwhile has closed it as not known, and may have told so.
+	kept, _ := s.message(context.WithoutCancel(ctx), msgID)
+	closed := slices.ContainsFunc(kept.Tools, func(k ToolCallView) bool { return k.ID == v.ID && k.State == "interrupted" })
+	if closed || v.State == "failed" && ctx.Err() != nil {
+		v.State, v.Summary, text = "interrupted", cutSummary, cutText
+	}
 	v.Untrusted = len(res.Untrusted) > 0
 	now, result := s.now(), v.Summary
 	v.Action.DecidedAt, v.Action.Result = &now, &result
@@ -931,7 +964,9 @@ func (t *Turn) act(ctx context.Context, msgID int64, list []ToolCallView, v *Too
 	if v.State == "ran" && len(undo) == 1 && who.Has("admin") {
 		v.Action.Undo = &ActionUndo{AuditID: undo[0]}
 	}
-	s.saveResult(context.WithoutCancel(ctx), t.conv, msgID, list, v, text)
+	if !closed {
+		s.saveResult(context.WithoutCancel(ctx), t.conv, msgID, list, v, text)
+	}
 	emit("tool", map[string]any{"messageId": msgID, "call": *v})
 	return text, true
 }
@@ -962,6 +997,27 @@ func repeats(rs []row, targets []string) bool {
 		}
 	}
 	return false
+}
+
+// unsure: a change on one of these was cut in this conversation, in this turn or in
+// any before, and may have been done.
+func (s *Service) unsure(ctx context.Context, conv int64, targets []string) bool {
+	rows, err := s.DB.QueryContext(ctx, `SELECT 'assistant',calls FROM chat_messages WHERE conversation_id=? AND role='assistant' AND calls LIKE '%"state":"interrupted"%'`, conv)
+	if err != nil {
+		return true
+	}
+	defer rows.Close()
+	var rs []row
+	for rows.Next() {
+		var r row
+		if rows.Scan(&r.role, &r.calls) != nil {
+			return true
+		}
+		rs = append(rs, r)
+	}
+	return rows.Err() != nil || slices.ContainsFunc(views(rs), func(v ToolCallView) bool {
+		return v.State == "interrupted" && slices.ContainsFunc(v.Targets, func(k string) bool { return slices.Contains(targets, k) })
+	})
 }
 
 // unasked is how many changes this turn has made without a card.
@@ -1119,13 +1175,26 @@ const GoOn = "[Farranest] The person asks you to continue from where you were. W
 
 // modelReads is what the model reads: the last question and all that came after
 // it, and before it the last messages, starting at a question too, with every
-// tool call paired with its result. turn is where the last question is in msgs and
+// tool call followed by its result and what the person wrote in between after them,
+// whatever the order they were kept in. turn is where the last question is in msgs and
 // from the id of the first.
 func modelReads(rs []row) (msgs []llm.Msg, turn int, from int64) {
-	answered, done := map[string]bool{}, map[string]bool{}
+	// The results of each answer: some servers use the same call ids again.
+	results, waits := map[int64]map[string]row{}, map[string]int64{}
 	for _, r := range rs {
-		if r.role == "tool" {
-			answered[r.callID] = true
+		switch r.role {
+		case "assistant":
+			for _, c := range views([]row{r}) {
+				waits[c.ID] = r.id
+			}
+		case "tool":
+			if id, ok := waits[r.callID]; ok {
+				if results[id] == nil {
+					results[id] = map[string]row{}
+				}
+				results[id][r.callID] = r
+				delete(waits, r.callID)
+			}
 		}
 	}
 	var ids []int64
@@ -1139,23 +1208,25 @@ func modelReads(rs []row) (msgs []llm.Msg, turn int, from int64) {
 		switch r.role {
 		case "user":
 			cut = false
+			if n := len(msgs) - 1; n >= 0 && msgs[n].Role == "user" {
+				// Two messages of a person in a row: many templates refuse them.
+				msgs[n].Text += "\n\n" + r.text
+				if !r.during {
+					last = n
+				}
+				continue
+			}
 			if !r.during {
 				last = len(msgs)
 			}
-			if n := len(msgs) - 1; r.during && n >= 0 && msgs[n].Role == "user" {
-				// Two messages of a person in a row: many templates refuse them.
-				msgs[n].Text += "\n\n" + r.text
-				continue
-			}
 			msgs = append(msgs, llm.Msg{Role: "user", Text: r.text})
 		case "assistant":
-			var calls []ToolCallView
-			json.Unmarshal([]byte(r.calls), &calls)
 			m := llm.Msg{Role: "assistant", Text: r.text}
-			for _, c := range calls {
-				done[c.ID] = c.Effect
-				if answered[c.ID] {
+			var answers []llm.Msg
+			for _, c := range views([]row{r}) {
+				if a, ok := results[r.id][c.ID]; ok {
 					m.Calls = append(m.Calls, llm.ToolCall{ID: c.ID, Name: c.Name, Args: c.Args})
+					answers = append(answers, llm.Msg{Role: "tool", CallID: c.ID, Name: a.name, Text: a.text, Kept: c.Effect})
 				}
 			}
 			if r.err != "" {
@@ -1167,11 +1238,9 @@ func modelReads(rs []row) (msgs []llm.Msg, turn int, from int64) {
 			if m.Text == "" && len(m.Calls) == 0 {
 				continue
 			}
-			msgs = append(msgs, m)
-		case "tool":
-			msgs = append(msgs, llm.Msg{Role: "tool", CallID: r.callID, Name: r.name, Text: r.text, Kept: done[r.callID]})
+			msgs = append(append(msgs, m), answers...)
 		}
-		if len(msgs) > len(ids) {
+		for len(msgs) > len(ids) {
 			ids = append(ids, r.id)
 		}
 	}

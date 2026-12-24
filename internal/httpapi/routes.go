@@ -35,7 +35,11 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, c *req) {
 	if c.User != nil {
 		user = c.User.ID
 	}
-	s.Hub.Serve(w, r, user)
+	var live func() bool
+	if c.SessionID != 0 {
+		live = func() bool { return s.Auth.SessionLive(r.Context(), c.SessionID) }
+	}
+	s.Hub.Serve(w, r, user, live)
 }
 
 // doKey marks a request made in-process by Do: the caller is already known.

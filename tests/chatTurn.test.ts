@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { ChatEvent, ChatMessage, ChatTurnEvent } from '../src/api/types.ts'
 import { applyEvent, step } from '../src/lib/chatTurn.ts'
 
-const msg = (id: number, role: ChatMessage['role'], text: string): ChatMessage => ({ id, role, text, createdAt: '', tools: [], error: null })
+const msg = (id: number, role: ChatMessage['role'], text: string): ChatMessage => ({ id, role, text, createdAt: '', tools: [], error: null, stopped: false })
 const ev = (turn: number, seq: number) => ({ conversationId: 1, turn, seq, event: 'delta', data: { messageId: 2, text: 'x' } }) as ChatTurnEvent
 
 test('a page follows a turn from where it read it and asks again when it lost an event', () => {
