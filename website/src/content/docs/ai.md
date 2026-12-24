@@ -179,7 +179,7 @@ Farranest gathers the facts first, without the model. It looks for:
 
 The agent then reads what is odd, looks further with read-only tools, and decides what deserves a notice, why, and what to do. A large homelab goes to the model in parts, and if one part fails the others go on. What the model did not judge is shown as Farranest read it. The agent can also report something else it read in a container's log, but only with the exact line: Farranest looks for that line again, and discards the finding if it is not there.
 
-You get one notice, and only when there is something new. What you were already told stays on the page without another notice, unless it gets more serious. *I know* keeps a finding on the page and out of the notices for as long as it lasts. *Set aside* lists what the agent thought was not worth a notice, with its reason. A finding ends when a review no longer sees it. If a machine could not be read, what was known about it stays.
+You get one notice, and only when there is something new. What you were already told stays on the page without another notice, unless it gets more serious. *I know* keeps a finding on the page and out of the notices for as long as it lasts. *Set aside* lists what the agent thought was not worth a notice, with its reason. A finding ends when a review no longer sees it. If a machine could not be read, what was known about it stays. While any machine is off or silent, Farranest does not look for proxy routes that lead nowhere, because their app may be on that machine: press *Review now* when all of them are on.
 
 What already has an open alert is left to the watchdog. The [monthly report](../notifications/#monthly-report) counts what happened, and does not repeat these findings.
 
