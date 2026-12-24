@@ -144,8 +144,9 @@ func TestWithDocker(t *testing.T) {
 	}
 	defer st.Close()
 	m := &Manager{DB: st.DB, Fleet: real{agent.New(cfg, id, log, "test")}, Turns: &turns{held: map[string]bool{}}, Log: log,
-		Audit: audit.New(st.DB, events.NewHub()),
-		Times: Times{Poll: 200 * time.Millisecond, Settle: 2 * time.Second, Start: 15 * time.Second, Health: 15 * time.Second, Monitor: time.Second, Up: time.Minute}}
+		Audit:    audit.New(st.DB, events.NewHub()),
+		Monitors: func(string) []int64 { return nil },
+		Times:    Times{Poll: 200 * time.Millisecond, Settle: 2 * time.Second, Start: 15 * time.Second, Health: 15 * time.Second, Monitor: time.Second, Up: time.Minute}}
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	if err := m.Start(ctx); err != nil {

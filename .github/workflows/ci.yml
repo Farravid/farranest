@@ -39,7 +39,7 @@ jobs:
       - run: go test ./...
       # A change of an app's compose file, from the hub's side to the containers.
       - name: Test changing an app's files with Docker
-        run: FARRANEST_TEST_DOCKER=1 go test -count=1 -v -timeout 3m -run '^TestWithDocker$' ./internal/appedit
+        run: FARRANEST_TEST_DOCKER=1 go test -count=1 -v -timeout 3m -run '^TestWithDocker$|^TestCompose(Values|Reads|Error|Local)' ./internal/appedit ./internal/agent
       # Owners and mount points need root. In the run above these tests skip
       # themselves, because the runner allows no user namespaces.
       - name: Test the copies of the apps' data as root

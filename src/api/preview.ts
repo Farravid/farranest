@@ -2781,7 +2781,7 @@ async function* answer(c: MockConv, text: string): AsyncGenerator<ChatEv> {
     if (port) {
       const card = mkCall('edit_app_config', args, '', {
         state: 'pending',
-        action: { ...doneAction([`${what}: it changes more than limits, restarts and health check times`, ...diff].join('\n'), null), id: ++chatActionSeq, decidedAt: null },
+        action: { ...doneAction([`${what}: it changes services.jellyfin.ports; it changes more than limits, restarts and health check times`, ...diff].join('\n'), null), id: ++chatActionSeq, decidedAt: null },
       })
       yield* say(msg, `This moves **${ctr.name}** to another port, so I need you to confirm it:`)
       msg.tools.push(card)
