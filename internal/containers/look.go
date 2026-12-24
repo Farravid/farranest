@@ -2,6 +2,7 @@ package containers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -151,6 +152,7 @@ func Cut(s string, n int) string {
 type lookInspect struct {
 	ID           string `json:"Id"`
 	Name         string `json:"Name"`
+	Image        string `json:"Image"`
 	RestartCount int    `json:"RestartCount"`
 	State        struct {
 		Status, Error, StartedAt, FinishedAt string
@@ -274,33 +276,56 @@ func realTime(s string) string {
 	return s
 }
 
-// Declared is what a container says about the files of its app: its compose
+// App is what a container says about the files of its app: its compose
 // project's folder and files (and .env files), and what it mounts from the machine.
-func Declared(ctx context.Context, c *dockerapi.Client, ref string) (dir string, compose, mounts []string, err error) {
+type App struct {
+	Dir     string
+	Compose []string
+	Mounts  []string
+	Labels  map[string]string
+	// Image is as its configuration names it; ImageID, the one it runs.
+	Image, ImageID string
+}
+
+// Declared asks Docker for it.
+func Declared(ctx context.Context, c *dockerapi.Client, ref string) (*App, error) {
 	in, err := inspect(ctx, c, ref)
 	if err != nil {
-		return "", nil, nil, err
+		return nil, err
 	}
+	return in.app(), nil
+}
+
+// ParseApp reads it from what «docker container inspect» prints.
+func ParseApp(b []byte) (*App, error) {
+	var in []lookInspect
+	if err := json.Unmarshal(b, &in); err != nil || len(in) != 1 {
+		return nil, errors.New("docker did not describe the container")
+	}
+	return in[0].app(), nil
+}
+
+func (in *lookInspect) app() *App {
 	const label = "com.docker.compose.project."
-	dir = in.Config.Labels[label+"working_dir"]
+	a := &App{Dir: in.Config.Labels[label+"working_dir"], Labels: in.Config.Labels, Image: in.Config.Image, ImageID: in.Image}
 	for _, l := range []string{"config_files", "environment_file"} {
 		for _, p := range strings.Split(in.Config.Labels[label+l], ",") {
 			if p = strings.TrimSpace(p); p == "" {
 				continue
 			}
 			if !filepath.IsAbs(p) {
-				p = filepath.Join(dir, p)
+				p = filepath.Join(a.Dir, p)
 			}
-			compose = append(compose, filepath.Clean(p))
+			a.Compose = append(a.Compose, filepath.Clean(p))
 		}
 	}
-	if filepath.IsAbs(dir) && len(compose) > 0 {
-		compose = append(compose, filepath.Join(dir, ".env"))
+	if filepath.IsAbs(a.Dir) && len(a.Compose) > 0 {
+		a.Compose = append(a.Compose, filepath.Join(a.Dir, ".env"))
 	}
 	for _, m := range in.Mounts {
 		if (m.Type == "bind" || m.Type == "volume") && filepath.IsAbs(m.Source) {
-			mounts = append(mounts, filepath.Clean(m.Source))
+			a.Mounts = append(a.Mounts, filepath.Clean(m.Source))
 		}
 	}
-	return dir, compose, mounts, nil
+	return a
 }

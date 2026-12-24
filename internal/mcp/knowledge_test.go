@@ -54,7 +54,7 @@ func TestSkillsSendToWhatCanAnswer(t *testing.T) {
 	if !strings.Contains(fmt.Sprint(find("search_units").Params), "timer") {
 		t.Error("search_units has no type timer")
 	}
-	if s := text["app-down"]; !strings.Contains(s, "except for the fix of a failed update") || !strings.Contains(text["failed-update"], "propose_update_fix") {
+	if s := text["app-down"]; !strings.Contains(s, "edit_app_config changes") || !strings.Contains(text["failed-update"], "propose_update_fix") {
 		t.Error("app-down and failed-update disagree on who edits a compose file")
 	}
 }

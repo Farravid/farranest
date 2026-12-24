@@ -15,6 +15,7 @@ import (
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/containers"
+	"github.com/farravid/farranest/internal/maskedit"
 	"github.com/farravid/farranest/internal/redact"
 )
 
@@ -60,26 +61,29 @@ func under(p, dir string) bool {
 }
 
 func (a *Agent) appFiles(ctx context.Context, q agentproto.LookFilesArgs) (*appFiles, error) {
+	if a.Docker != nil {
+		d, err := containers.Declared(ctx, a.Docker.Client, q.Container)
+		if err != nil {
+			return nil, err
+		}
+		return a.declaredFiles(d.Dir, d.Compose, d.Mounts, nil), nil
+	}
+	// The hub's word is no declaration: only what the owner opened to it.
+	if len(a.Cfg.Compose.Roots) == 0 {
+		return nil, errors.New("this agent cannot tell what files the app declares: it needs docker.endpoint, or the app's folder in compose.roots, in agent.yml")
+	}
+	return a.declaredFiles("", q.Compose, q.Mounts, &Compose{Roots: a.Cfg.Compose.Roots}), nil
+}
+
+// declaredFiles follows and vetoes what a container declares. With roots,
+// nothing outside them counts.
+func (a *Agent) declaredFiles(dir string, compose, mounts []string, roots *Compose) *appFiles {
 	app := &appFiles{network: a.look.networkMounts()}
 	if d := a.Cfg.StateDir; d != "" {
 		app.own = append(app.own, filepath.Clean(d))
 		if real, err := filepath.EvalSymlinks(d); err == nil {
 			app.own = append(app.own, real)
 		}
-	}
-	dir, compose, mounts := "", q.Compose, q.Mounts
-	var roots *Compose
-	if a.Docker != nil {
-		var err error
-		if dir, compose, mounts, err = containers.Declared(ctx, a.Docker.Client, q.Container); err != nil {
-			return nil, err
-		}
-	} else {
-		// The hub's word is no declaration: only what the owner opened to it.
-		if len(a.Cfg.Compose.Roots) == 0 {
-			return nil, errors.New("this agent cannot tell what files the app declares: it needs docker.endpoint, or the app's folder in compose.roots, in agent.yml")
-		}
-		roots = &Compose{Roots: a.Cfg.Compose.Roots}
 	}
 	resolve := func(p string) appPath {
 		x := appPath{name: p}
@@ -129,7 +133,7 @@ func (a *Agent) appFiles(ctx context.Context, q agentproto.LookFilesArgs) (*appF
 			app.skip(x.name, x.why)
 		}
 	}
-	return app, nil
+	return app
 }
 
 const (
@@ -161,6 +165,19 @@ func (l *Look) closed(p string) string {
 
 // veto says why nothing at real is read, whoever declares it.
 func (f *appFiles) veto(real string) string {
+	if why := f.vetoMachine(real); why != "" {
+		return why
+	}
+	for part := range strings.SplitSeq(real, "/") {
+		if skipDirs[part] {
+			return "it is inside " + part
+		}
+	}
+	return ""
+}
+
+// vetoMachine: what belongs to the machine and not to any app.
+func (f *appFiles) vetoMachine(real string) string {
 	if f.onNetwork(real) {
 		return onNetwork
 	}
@@ -180,11 +197,6 @@ func (f *appFiles) veto(real string) string {
 	// The same with another data-root.
 	if b := filepath.Base(real); containerStore.MatchString(real) || b == "config.v2.json" || b == "hostconfig.json" {
 		return config
-	}
-	for part := range strings.SplitSeq(real, "/") {
-		if skipDirs[part] {
-			return "it is inside " + part
-		}
 	}
 	return ""
 }
@@ -349,21 +361,29 @@ func configFile(p string, st fs.FileInfo) error {
 
 // read gives one of the app's files with its secrets hidden.
 func (f *appFiles) read(p string) (agentproto.LookFile, error) {
-	none := agentproto.LookFile{}
+	real, kind, err := f.find(p)
+	if err != nil {
+		return agentproto.LookFile{}, err
+	}
+	return readMasked(real, p, kind)
+}
+
+// find gives the real path of one of the app's files, and what it is.
+func (f *appFiles) find(p string) (real, kind string, err error) {
 	if !filepath.IsAbs(p) || filepath.Clean(p) != p {
-		return none, fmt.Errorf("invalid path: %q", p)
+		return "", "", fmt.Errorf("invalid path: %q", p)
 	}
 	refused := func(why string) error { return fmt.Errorf("%s is not read: %s", p, why) }
 	for _, x := range f.compose {
 		switch {
 		case x.name != p:
 		case x.why != "":
-			return none, refused(x.why)
+			return "", "", refused(x.why)
 		default:
-			return readMasked(x.real, p, composeKind(x.real))
+			return x.real, composeKind(x.real), nil
 		}
 	}
-	err := fmt.Errorf("%s is not among the files this app declares", p)
+	err = fmt.Errorf("%s is not among the files this app declares", p)
 	for _, m := range f.mounts {
 		if m.why != "" {
 			if under(p, m.name) || m.real != "" && under(p, m.real) {
@@ -375,56 +395,60 @@ func (f *appFiles) read(p string) (agentproto.LookFile, error) {
 			continue
 		}
 		if why := f.veto(p); why != "" {
-			return none, refused(why)
+			return "", "", refused(why)
 		}
 		if rel, _ := filepath.Rel(m.real, p); strings.Count(rel, "/") >= maxAppDepth {
 			err = refused("it is too deep inside what the app mounts")
 			continue
 		}
-		return readMasked(p, p, configKind(p))
+		return p, configKind(p), nil
 	}
-	return none, err
+	return "", "", err
 }
 
 // readMasked reads the file at real, which must have no link in its path.
 func readMasked(real, name, kind string) (agentproto.LookFile, error) {
-	none := agentproto.LookFile{}
+	b, st, err := readConf(real, name, kind)
+	if err != nil {
+		return agentproto.LookFile{}, err
+	}
+	out := agentproto.LookFile{Path: name, Kind: kind, Bytes: st.Size(), Modified: st.ModTime().UnixMilli(), Version: fileVersion(st)}
+	text := strings.ToValidUTF8(string(b), "�")
+	if kind == "unit" {
+		out.Content = redact.Unit(text)
+	} else {
+		out.Content = maskedit.Mask(kind, text)
+	}
+	return out, nil
+}
+
+func readConf(real, name, kind string) ([]byte, fs.FileInfo, error) {
 	h, err := openReal("/", real)
 	if err != nil {
-		return none, fmt.Errorf("%s cannot be opened, or there is a link in its path", name)
+		return nil, nil, fmt.Errorf("%s cannot be opened, or there is a link in its path", name)
 	}
 	defer h.Close()
 	// Looked at before opening it to read: that alone does something to a FIFO
 	// or a device.
 	st, err := h.Stat()
 	if err != nil {
-		return none, fmt.Errorf("%s cannot be opened", name)
+		return nil, nil, fmt.Errorf("%s cannot be opened", name)
 	}
 	if kind == "compose" || kind == "unit" {
 		if !st.Mode().IsRegular() || st.Size() > agentproto.MaxLookFile {
-			return none, fmt.Errorf("%s is not a regular file, or is too large", name)
+			return nil, nil, fmt.Errorf("%s is not a regular file, or is too large", name)
 		}
 	} else if err := configFile(filepath.Join(filepath.Dir(name), filepath.Base(real)), st); err != nil {
-		return none, err
+		return nil, nil, err
 	}
 	f, err := reopen(h)
 	if err != nil {
-		return none, fmt.Errorf("%s cannot be opened", name)
+		return nil, nil, fmt.Errorf("%s cannot be opened", name)
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, agentproto.MaxLookFile))
 	if err != nil {
-		return none, fmt.Errorf("%s cannot be read", name)
+		return nil, nil, fmt.Errorf("%s cannot be read", name)
 	}
-	out := agentproto.LookFile{Path: name, Kind: kind, Bytes: st.Size(), Modified: st.ModTime().UnixMilli()}
-	text := strings.ToValidUTF8(string(b), "�")
-	switch kind {
-	case "env":
-		out.Content = redact.Env(text)
-	case "unit":
-		out.Content = redact.Unit(text)
-	default:
-		out.Content = redact.Config(text)
-	}
-	return out, nil
+	return b, st, nil
 }

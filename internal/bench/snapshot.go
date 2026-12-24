@@ -53,8 +53,9 @@ func (r Raw) State() (State, error) {
 }
 
 var (
-	// These come from the container's id or from the command that made it.
-	containerNoise = regexp.MustCompile(`^(Config\.(Hostname|CreateCommand|Env)|HostConfig\.(LogConfig\.Path|ContainerIDFile))$`)
+	// These come from the container's id or from the command that made it, or
+	// repeat its other settings.
+	containerNoise = regexp.MustCompile(`^(Config\.(Hostname|CreateCommand|Env|Labels\.com\.docker\.compose\.config-hash)|HostConfig\.(LogConfig\.Path|ContainerIDFile))$`)
 	volumeNoise    = regexp.MustCompile(`^(Name|Mountpoint|CreatedAt|MountCount|NeedsCopyUp|NeedsChown|LockNumber|Status\b.*)$`)
 	networkNoise   = regexp.MustCompile(`^(name|created|containers\b.*)$`)
 )
@@ -171,7 +172,7 @@ func (s State) files(text string, folders map[string]string) error {
 
 // Farranest's tables that are a record of what happened, or what it finds by
 // itself. Everything in the others is a setting: one that is new is too.
-var records = regexp.MustCompile(`^(agent_(activity|calls|corrections)|approvals|apt_runs|audit|backup_stores|chat_.*|device_(events|ips)|egress_.*|` +
+var records = regexp.MustCompile(`^(agent_(activity|calls|corrections)|approvals|app_edits|apt_runs|audit|backup_stores|chat_.*|device_(events|ips)|egress_.*|` +
 	`heartbeats|homelab_(changes|state)|idempotency|incident_.*|job_(reviews|runs)|jobs|machine_(metrics|rollups)|map_diagrams|packages|pilot_(actions|state)|` +
 	`repo_cache|review_items|rollups|runbook_runs|sessions|smart_.*|sqlite_.*|task_versions|update_(assessments|fixes|items|reviews|runs))$`)
 

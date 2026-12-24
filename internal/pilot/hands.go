@@ -314,7 +314,8 @@ func (p *Pilot) sharedLocked(ctx context.Context, r pilotgate.Request) (int64, s
 	for rows.Next() {
 		var id int64
 		var action, state, params string
-		if rows.Scan(&id, &action, &state, &params) != nil || !pilotgate.OnIncident(action) {
+		if rows.Scan(&id, &action, &state, &params) != nil || !pilotgate.OnIncident(action) ||
+			state == "awaiting" && action != r.Action { // a proposal nobody answered holds nothing else back
 			continue
 		}
 		for _, k := range resources(json.RawMessage(params)) {
@@ -361,6 +362,9 @@ func (p *Pilot) ask(ctx context.Context, id int64, r pilotgate.Request, note str
 	summary := r.Reason
 	if note != "" {
 		summary = strings.TrimSpace(summary + " (" + note + ")")
+	}
+	if r.Detail != "" {
+		summary = strings.TrimSpace(summary + "\n" + r.Detail)
 	}
 	if rid := p.Review.NeedsApproval(ctx, "pilot", id, r.Title, summary, review.NewAction("pilot.approve", map[string]int64{"id": id})); rid != 0 {
 		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET review_id=? WHERE id=?`, rid, id)

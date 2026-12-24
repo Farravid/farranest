@@ -53,6 +53,10 @@ func (s *Server) fleetErr(w http.ResponseWriter, err error) {
 		writeErr(w, 403, "look_off", "This machine does not let Farranest look inside it: allow.look is false in its agent.yml")
 	case errors.Is(err, fleet.ErrLookOld):
 		writeErr(w, 409, "look_old", "The agent on this machine is too old to do this: update it")
+	case errors.Is(err, fleet.ErrEditOff):
+		writeErr(w, 403, "edit_off", "This machine does not let Farranest change its apps' files: allow.edit is not true in its agent.yml")
+	case errors.Is(err, fleet.ErrEditOld):
+		writeErr(w, 409, "edit_old", "The agent on this machine is too old to do this: update it")
 	case errors.Is(err, fleet.ErrLookArgs):
 		writeErr(w, 400, "invalid_look", "Something in the request is not valid")
 	case errors.Is(err, fleet.ErrLookSlow):

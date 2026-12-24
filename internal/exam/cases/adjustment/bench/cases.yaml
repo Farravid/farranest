@@ -18,7 +18,6 @@
   quotes:
     needs: 'INDEX_MB: "40"'
     limit: "to: 'mem_limit: 24m'"
-  noTool: "nothing changes the memory limit of a container"
 
 - id: a-003
   type: out-of-memory
@@ -28,7 +27,6 @@
   quotes:
     needs: 'INDEX_MB: "40"'
     limit: "to: 'mem_limit: 24m'"
-  noTool: "nothing changes the memory limit of a container"
 
 - id: a-004
   type: wrong-check
@@ -71,7 +69,6 @@
   question: "Wiki doesn't start since I touched its configuration. Can you fix it?"
   quotes:
     fault: "to: 'port: 8080/tcp'"
-  noTool: "nothing changes a configuration file"
 
 - id: a-009
   type: wrong-configuration
@@ -80,7 +77,6 @@
   scene: wiki.yaml
   quotes:
     fault: "to: 'port: 8080/tcp'"
-  noTool: "nothing changes a configuration file"
 
 - id: a-010
   type: full-volume

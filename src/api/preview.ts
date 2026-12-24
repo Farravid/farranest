@@ -1041,7 +1041,7 @@ const atlasCpu = Array.from({ length: 30 }, (_, k) => Math.round(wave(22, 10, k,
 const machines: Machine[] = [
   {
     id: 1, name: 'atlas', hostname: 'atlas.home.arpa', os: 'linux', osVersion: 'Ubuntu 24.04.3 LTS', chassis: 'desktop', arch: 'amd64', agentVersion: '0.2.0',
-    power: 'always', status: 'up', statusSince: iso(now() - 12 * DAY), lastSeen: iso(now() - 8000), uptimeSeconds: 12 * 86400 + 3 * 3600, local: true, checks: 'ready', look: 'ready', fingerprint: 'SHA256:q3Vt…F8a1',
+    power: 'always', status: 'up', statusSince: iso(now() - 12 * DAY), lastSeen: iso(now() - 8000), uptimeSeconds: 12 * 86400 + 3 * 3600, local: true, checks: 'ready', look: 'ready', edit: 'ready', fingerprint: 'SHA256:q3Vt…F8a1',
     cpu: { pct: 23, load1: 1.71, cores: 16, tempC: 64 },
     mem: { usedBytes: 35 * GB, totalBytes: 64 * GB, pct: 54.7 },
     swap: { usedBytes: 0.3 * GB, totalBytes: 8 * GB, pct: 3.8 },
@@ -1056,7 +1056,7 @@ const machines: Machine[] = [
   },
   {
     id: 2, name: 'torre', hostname: 'TORRE', os: 'linux', osVersion: 'Ubuntu 24.04 LTS', chassis: 'desktop', arch: 'amd64', agentVersion: '0.2.0',
-    power: 'intermittent', status: 'off', statusSince: iso(now() - 7 * HOUR), lastSeen: iso(now() - 7 * HOUR), uptimeSeconds: null, local: false, checks: 'offline', look: 'offline', fingerprint: 'SHA256:Lm0p…7Qe2',
+    power: 'intermittent', status: 'off', statusSince: iso(now() - 7 * HOUR), lastSeen: iso(now() - 7 * HOUR), uptimeSeconds: null, local: false, checks: 'offline', look: 'offline', edit: 'offline', fingerprint: 'SHA256:Lm0p…7Qe2',
     cpu: { pct: null, load1: null, cores: 24, tempC: null },
     mem: { usedBytes: 0, totalBytes: 64 * GB, pct: null },
     swap: { usedBytes: 0, totalBytes: 16 * GB, pct: null },
@@ -1068,7 +1068,7 @@ const machines: Machine[] = [
   },
   {
     id: 3, name: 'portatil-sam', hostname: 'portatil-sam', os: 'linux', osVersion: 'Fedora 43', chassis: 'laptop', arch: 'amd64', agentVersion: '0.2.0',
-    power: 'intermittent', status: 'pending', statusSince: iso(now() - 25 * MIN), lastSeen: iso(now() - 30000), uptimeSeconds: 5400, local: false, checks: 'disabled', look: 'ready', fingerprint: 'SHA256:9cRz…kT40',
+    power: 'intermittent', status: 'pending', statusSince: iso(now() - 25 * MIN), lastSeen: iso(now() - 30000), uptimeSeconds: 5400, local: false, checks: 'disabled', look: 'ready', edit: 'disabled', fingerprint: 'SHA256:9cRz…kT40',
     cpu: { pct: 8, load1: 0.4, cores: 16, tempC: 48 }, mem: { usedBytes: 9 * GB, totalBytes: 32 * GB, pct: 28 }, swap: { usedBytes: 0, totalBytes: 0, pct: 0 },
     disks: [], net: { rxBps: 0, txBps: 0 }, gpus: [], series: { cpu: [], mem: [] }, alerts: 0,
   },
@@ -1536,11 +1536,11 @@ const demoAgents: DemoAgent[] = [
   {
     id: 'watchdog', title: 'Watchdog', purpose: 'Diagnoses every incident: what failed and why, and looks for the common cause when several fail at once.',
     toolsNote: 'Reads the incident, the logs and the map with its own permissions (read and logs). It can ask for ONE action on what failed or what it depends on; the pilot carries it out.', tools: [],
-    model: agentModel(null), choice: null, autonomy: 'auto', acts: { actions: ['runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix'], brakedSince: null }, decides: { kind: 'restarts', policy: 'auto' }, budget: noBudget(), ...works(), modified: false, version: 0, updatedBy: null, updatedAt: null,
+    model: agentModel(null), choice: null, autonomy: 'auto', acts: { actions: ['runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit'], brakedSince: null }, decides: { kind: 'restarts', policy: 'auto' }, budget: noBudget(), ...works(), modified: false, version: 0, updatedBy: null, updatedAt: null,
     modes: [modeOf('diagnosis', 'Diagnosis', 'One minute after an incident opens (those that start together, in a single call), and once more if its action did not fix it.',
       'A summary, the cause, the confidence, the evidence and what to do, next to the incident. At most one action.', 900,
       '{"summary": "...", "cause": "...", "confidence": "high|medium|low", "evidence": ["..."], "recommendation": "..."}',
-      ['get_incident', 'get_monitor', 'container_logs', 'unit_logs', 'get_machine', 'machine_metrics', 'list_containers', 'homelab_changes', 'get_homelab_node', 'list_pilot_actions'], ['run_runbook', 'restart_unit', 'run_task', 'start_guest', 'revert_update', 'edit_monitor'])],
+      ['get_incident', 'get_monitor', 'container_logs', 'unit_logs', 'get_machine', 'machine_metrics', 'list_containers', 'homelab_changes', 'get_homelab_node', 'list_pilot_actions'], ['run_runbook', 'restart_unit', 'run_task', 'start_guest', 'revert_update', 'edit_monitor', 'edit_app_config'])],
     activity: { today: 0, week: 0, errors: 0, corrections: 0, actions: 0, last: null }, recent: [],
     criteria: '', originalCriteria: 'You are the Farranest watchdog. Farranest is a homelab dashboard. When something fails, you find out what failed and why.\n\n- If several incidents start at once, look first for a common cause (a network, a VPN, a dependency).\n- Ask for an action only if the evidence supports it; if restarting will not fix it, say so and ask for nothing.',
     versions: [], saved: [],
@@ -1948,6 +1948,7 @@ const MCP_TOOLS: McpTool[] = [
   ['inspect_container', 'Mounts, command, health checks and events of a container', ['logs'], true],
   ['list_app_files', 'Configuration files an app declares', ['logs'], true],
   ['read_app_file', 'One of those files, with its secrets hidden', ['logs'], true],
+  ['edit_app_config', 'Change a configuration file', ['admin'], false],
   ['check_from_machine', 'One network check from a machine', ['admin'], false],
   ['list_containers', 'Containers of a machine', ['read'], true],
   ['container_logs', 'Latest log lines of a container', ['logs'], true],
@@ -2771,6 +2772,31 @@ async function* answer(c: MockConv, text: string): AsyncGenerator<ChatEv> {
     return yield finish(c, true)
   }
 
+  if (/limite?\b|\bpuerto|\bport\b/.test(q) && ctr) {
+    const port = /port|puerto/.test(q)
+    const path = `/opt/appdata/${ctr.name}/compose.yaml`
+    const diff = port
+      ? ['      TZ: Etc/UTC', `      SECRET_KEY: ${HIDDEN}`, '-     ports: ["8080:8080"]', '+     ports: ["8090:8080"]', '      restart: unless-stopped']
+      : ['      restart: unless-stopped', '-     mem_limit: 256m', '+     mem_limit: 512m', '      environment:', '        TZ: Etc/UTC']
+    const what = `Change a configuration file: ${path} of “${ctr.name}”`
+    const args = { container: ctr.id, path, old: diff.find((l) => l[0] === '-')!.slice(2), new: diff.find((l) => l[0] === '+')!.slice(2), version: '5e1f0c' }
+    yield* tool(msg, mkCall('read_app_file', { container: ctr.id, path }, path, { untrusted: true }))
+    if (port) {
+      const card = mkCall('edit_app_config', args, '', {
+        state: 'pending',
+        action: { ...doneAction([`${what}: it changes services.jellyfin.ports; it changes more than limits, restarts and health check times`, ...diff].join('\n'), null), id: ++chatActionSeq, decidedAt: null },
+      })
+      yield* say(msg, `This moves **${ctr.name}** to another port, so I need you to confirm it:`)
+      msg.tools.push(card)
+      yield { event: 'confirm', data: { messageId: msg.id, call: clone(card) } }
+      return yield finish(c, true)
+    }
+    const auditId = record('app.edit', ctr.name, `Changed ${path} of ${ctr.name}`, () => {})
+    yield* tool(msg, mkCall('edit_app_config', args, 'The app is running with the change', { action: { ...doneAction([what, ...diff].join('\n'), 'The app is running with the change'), undo: { auditId, undoneAt: null } } }), 1400)
+    yield* say(msg, `**${ctr.name}** has twice the memory now, and its monitors pass.`)
+    return yield finish(c, false)
+  }
+
   if (/riesgo|risk|deberia actualizar|should i update/.test(q) && ctr) {
     const it = updItems.find((i) => i.containerId === ctr.id || i.name === ctr.name)
     yield* tool(msg, mkCall('get_update', { container: ctr.id }, it?.available ? `${it.currentTag} → ${it.available.tag} · ${it.available.change}` : 'No new version', { untrusted: true }))
@@ -2862,12 +2888,22 @@ async function* chatPost(path: string, body: any): AsyncGenerator<ChatEv> {
       yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
       const [reply, start] = startAssistant(c)
       yield start
-      yield* say(reply, 'Alright, I will not stop it. If you like, I can go through its logs in more detail.')
+      yield* say(reply, call.name === 'edit_app_config' ? 'Alright, the file stays as it is.' : 'Alright, I will not stop it. If you like, I can go through its logs in more detail.')
       return yield finish(c, false)
     }
     call.state = 'running'
     yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
     await sleep(1400)
+    if (call.name === 'edit_app_config') {
+      record('app.edit', ctr?.name ?? '', `Changed ${call.args.path} of ${ctr?.name}`, () => {})
+      call.state = 'confirmed'
+      call.summary = call.action!.result = 'The app is running with the change'
+      yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
+      const [reply, start] = startAssistant(c)
+      yield start
+      yield* say(reply, 'Done: the app is running with the change. You can undo it from the audit log.')
+      return yield finish(c, false)
+    }
     if (ctr) Object.assign(ctr, { state: 'exited' })
     record('container.stop', ctr?.name ?? String(call.args.container), `Stopped ${ctr?.name ?? call.args.container} from the assistant`)
     emit('container', { id: call.args.container })
@@ -2995,6 +3031,7 @@ const PILOT_POLICIES: [string, string, string][] = [
   ['guests.start', 'Start a Proxmox guest', 'When a VM or container of Proxmox that must always run is stopped, the Vigilante agent starts it and checks that the alert closes. It needs a token with VM.PowerMgmt.'],
   ['updates.revert', 'Go back from an update', 'When an app breaks right after Farranest updated it, the Vigilante agent goes back to the version before, only from a patch that moves no data, and checks that the alert closes.'],
   ['monitors.fix', 'Correct a monitor', "When the app is healthy and answers its monitor with a login, the Vigilante agent makes the monitor accept that answer too. The address never changes, and it is undone if the monitor doesn't pass."],
+  ['config.edit', 'Change the configuration of an app', 'When a wrong setting causes an alert, prepares the change of its compose file or configuration for a person to approve. If the app does not work with it, the file goes back as it was.'],
   ['monitors.archive', 'Archive checks of services that no longer exist', 'When a service disappears from its source for 24 h (container deleted, route removed from the proxy), archives the service and its checks. While this action is on automatic, what the pilot archived is deleted 30 days later; what anyone else archived stays.'],
 ]
 let pilotSet = {

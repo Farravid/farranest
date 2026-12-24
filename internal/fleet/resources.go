@@ -71,8 +71,11 @@ func (h *hostDocker) Detail(ctx context.Context, name string) (*agentproto.LookC
 	return containers.Detail(ctx, h.read, name)
 }
 func (h *hostDocker) Declared(ctx context.Context, name string) (compose, mounts []string, err error) {
-	_, compose, mounts, err = containers.Declared(ctx, h.read, name)
-	return
+	d, err := containers.Declared(ctx, h.read, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	return d.Compose, d.Mounts, nil
 }
 
 // --- snapshots ---
@@ -497,6 +500,23 @@ func (f *Fleet) linkedMonitors(t target) []int64 {
 	return ids
 }
 
+// ForgetRestarts has the crash loop checks count again from here: Farranest has
+// just started this container.
+func (f *Fleet) ForgetRestarts(id string) {
+	t, err := f.resolve(id)
+	if err != nil {
+		return
+	}
+	mv, ok := f.containerMonitor(f.Engine.Views(), t.mid, t.local, t.name)
+	if !ok {
+		return
+	}
+	f.restarts.Forget(mv.ID)
+	if f.Restarts != nil {
+		f.Restarts.Forget(mv.ID)
+	}
+}
+
 // ContainerAction starts, stops or restarts a container, inside a short
 // maintenance window for its monitors, and checks the result afterwards.
 // Stopping opens a long window (until it is started again) so a deliberate
@@ -540,6 +560,9 @@ func (f *Fleet) ContainerAction(ctx context.Context, id, action, actor string) (
 		}
 		f.Audit.Record(ctx, actor, "container."+action, "container:"+containerRef(t.mid, t.name), failedAction(action, t.name, err), nil)
 		return ActionResult{}, err
+	}
+	if action != "stop" {
+		f.ForgetRestarts(containerRef(t.mid, t.name))
 	}
 	res := f.verify(ctx, t, action)
 	if window != 0 && action != "stop" {

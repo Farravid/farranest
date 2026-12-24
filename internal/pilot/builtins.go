@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/farravid/farranest/internal/appedit"
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/pilotgate"
 )
@@ -38,6 +39,10 @@ func builtins() []*Handler {
 		{ID: pilotgate.RunbooksOnAlert, Title: "Run runbooks on an alert",
 			Description: "When a container raises an alert and has a runbook (for example, restarting it), runs it once and checks that the alert closes. With the AI on, the Vigilante agent decides after its diagnosis (it may pick the usual cause, or leave things alone); if the AI fails, the rule decides.",
 			Reversible:  true, Once: true, Apply: applyRunbook,
+			VerifyAfter: verifyFirst, Verify: verifyRunbook},
+		{ID: pilotgate.ConfigEdit, Title: "Change the configuration of an app",
+			Description: "When a wrong setting causes an alert, prepares the change of its compose file or configuration for a person to approve. If the app does not work with it, the file goes back as it was.",
+			Locked:      "a change of configuration waits for a person", Once: true, Reversible: true, Apply: applyEdit,
 			VerifyAfter: verifyFirst, Verify: verifyRunbook},
 		{ID: pilotgate.MonitorsArchive, Title: "Archive checks of services that no longer exist",
 			Description: "When a container or a proxy route has been gone for 2 minutes, archives the service and its checks. While this action is on automatic, what the pilot archived is deleted 30 days later; what anyone else archived stays.",
@@ -684,6 +689,24 @@ func applyRunbook(ctx context.Context, p *Pilot, a *Action) (any, string, error)
 		return nil, "", err
 	}
 	return in, fmt.Sprintf("/runbooks/runs/%d", run.ID), nil
+}
+
+// editParams is a change the vigilante prepared. The audit log undoes it.
+type editParams struct {
+	runbookParams
+	Edit appedit.Input `json:"edit"`
+}
+
+func applyEdit(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
+	var in editParams
+	if err := a.param(&in); err != nil || in.ContainerID == "" {
+		return nil, "", errors.New("the change is missing")
+	}
+	h := map[string]string{"X-Farranest-Incident": strconv.FormatInt(in.IncidentID, 10), "X-Farranest-Pilot-Action": strconv.FormatInt(a.ID, 10)}
+	if err := p.call(ctx, []string{"admin"}, "POST", "/api/v1/containers/"+esc(in.ContainerID)+"/files/content", in.Edit, h, nil); err != nil {
+		return nil, "", err
+	}
+	return in.runbookParams, "", nil
 }
 
 func verifyRunbook(ctx context.Context, p *Pilot, a *Action) (bool, string, error) {

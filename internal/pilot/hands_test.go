@@ -229,3 +229,22 @@ func TestPausedBetweenDecidingAndActing(t *testing.T) {
 		t.Fatal("an update does not start with the pilot paused")
 	}
 }
+
+// Nobody watching: a change of configuration waits for a person whatever the
+// policy, and while it waits it holds nothing else back.
+func TestConfigurationAlwaysAsks(t *testing.T) {
+	w := incidentWorld(t)
+	ctx := context.Background()
+	w.set.Policies = map[string]string{pilotgate.ConfigEdit: "auto", pilotgate.RunbooksOnAlert: "auto"}
+	r := onIncident(pilotgate.ConfigEdit, 3, "incident:3", runbookParams{ContainerID: "1:app"})
+	r.Source = "agent:watchdog"
+	d := w.p.Submit(ctx, r)
+	w.p.verifyDue(ctx)
+	if a := w.action(t, d.ID); d.Mode != pilotgate.Ask || a.State != "awaiting" || w.doer.called("POST /api/v1/containers/1:app/files/content") {
+		t.Fatalf("%+v %+v", d, a)
+	}
+	restart := onIncident(pilotgate.RunbooksOnAlert, 4, "incident:4", runbookParams{RunbookID: "restart", ContainerID: "1:app", Target: "1:app"})
+	if d := w.p.Submit(ctx, restart); d.Mode != pilotgate.Auto {
+		t.Fatalf("a proposal holds the restart back: %+v", d)
+	}
+}

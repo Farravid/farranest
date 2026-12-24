@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/agentloop"
+	"github.com/farravid/farranest/internal/appedit"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/llm"
@@ -423,7 +424,13 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, kind string, failed *i
 		call.Reused = v.reusable(ctx, incs)
 	}
 	call.Act = func(tool string, args map[string]any) (pilotgate.Request, error) {
-		r, err := bind(tool, args, targets, prev)
+		var r pilotgate.Request
+		var err error
+		if tool == "edit_app_config" {
+			r, err = v.bindEdit(ctx, args, targets, prev)
+		} else {
+			r, err = bind(tool, args, targets, prev)
+		}
 		if err != nil {
 			return r, err
 		}
@@ -665,7 +672,7 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 		case t.can() != "":
 			can = append(can, t.can())
 		case t.container != "":
-			can = append(can, "the container "+t.container+" (run_runbook \"restart\" with target)")
+			can = append(can, "the container "+t.container+" (run_runbook \"restart\" with target; edit_app_config, that a person approves)")
 		case t.task != "":
 			can = append(can, fmt.Sprintf("the remedy \"%s\" of machine %d, taskId %d: %s (run_task; it is a script made for this, and repairs nothing else)", t.task, t.machineID, t.taskID, llm.Wrap("remedy title", t.name)))
 		default:
@@ -706,18 +713,19 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 
 // runbookParams is the pilot's runbooks.on_alert params (internal/pilot).
 type runbookParams struct {
-	RunbookID   string `json:"runbookId,omitempty"`
-	Target      string `json:"target,omitempty"`
-	ContainerID string `json:"containerId,omitempty"`
-	IncidentID  int64  `json:"incidentId"`
-	MonitorID   int64  `json:"monitorId"`
-	MachineID   int64  `json:"machineId,omitempty"`
-	Unit        string `json:"unit,omitempty"`
-	TaskID      int64  `json:"taskId,omitempty"`
-	Task        string `json:"task,omitempty"`
-	Guest       string `json:"guest,omitempty"`
-	RunID       int64  `json:"runId,omitempty"`
-	Fix         *fix   `json:"fix,omitempty"`
+	RunbookID   string         `json:"runbookId,omitempty"`
+	Target      string         `json:"target,omitempty"`
+	ContainerID string         `json:"containerId,omitempty"`
+	IncidentID  int64          `json:"incidentId"`
+	MonitorID   int64          `json:"monitorId"`
+	MachineID   int64          `json:"machineId,omitempty"`
+	Unit        string         `json:"unit,omitempty"`
+	TaskID      int64          `json:"taskId,omitempty"`
+	Task        string         `json:"task,omitempty"`
+	Guest       string         `json:"guest,omitempty"`
+	RunID       int64          `json:"runId,omitempty"`
+	Fix         *fix           `json:"fix,omitempty"`
+	Edit        *appedit.Input `json:"edit,omitempty"`
 }
 
 // actionTargets are the pilot targets of the actions on an incident: the

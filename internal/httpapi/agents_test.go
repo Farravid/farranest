@@ -237,11 +237,11 @@ func TestAIConnections(t *testing.T) {
 func TestAgentAutonomyIsThePilotPolicy(t *testing.T) {
 	c := newAgentsServer(t)
 	_, d := c.do("GET", "/api/v1/agents/watchdog", nil, false)
-	if d["autonomy"] != "ask" || len(d["acts"].(map[string]any)["actions"].([]any)) != 4 {
+	if d["autonomy"] != "ask" || len(d["acts"].(map[string]any)["actions"].([]any)) != 5 {
 		t.Fatalf("ask by default, like the policy: %v %v", d["autonomy"], d["acts"])
 	}
 	modes := d["modes"].([]any)
-	if eff := modes[0].(map[string]any)["effects"].([]any); len(eff) != 6 {
+	if eff := modes[0].(map[string]any)["effects"].([]any); len(eff) != 7 {
 		t.Fatalf("effects: %v", eff)
 	}
 	resp, d := c.do("PUT", "/api/v1/agents/watchdog", map[string]any{"autonomy": "ask"}, true)

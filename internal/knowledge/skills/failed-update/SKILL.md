@@ -9,7 +9,7 @@ description: An app that broke after updating, an update that failed, was revert
 | Evidence | Cause | Fix |
 |---|---|---|
 | Farranest already went back to the old version | The check after the update failed | The app is fine: explain the error, and what the new version asks for |
-| The log asks for a renamed or missing variable, or a new path | A breaking change in the release | propose_update_fix; or the change in the compose file, which read_app_file shows as it is now |
+| The log asks for a renamed or missing variable, or a new path | A breaking change in the release | propose_update_fix; or edit_app_config on the compose file, which read_app_file shows as it is now |
 | "migration failed", "database version is newer" | The data was already converted | The old version may not read it: restore the data from before, with the old version |
 | It broke and nothing else changed | A bug of the new version | revert_update |
 | The image could not be downloaded | Registry, network or rate limit | Try again later with apply_update; nothing changed in the app |

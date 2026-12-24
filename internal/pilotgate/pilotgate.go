@@ -28,6 +28,7 @@ const (
 	GuestsStart      = "guests.start"      // start a stopped Proxmox guest that must always run
 	UpdatesRevert    = "updates.revert"    // go back from an update that broke the app
 	MonitorsFix      = "monitors.fix"      // accept the answer a healthy app gives now
+	ConfigEdit       = "config.edit"       // change a file of the app that fails, always with a person's approval
 	MonitorsArchive  = "monitors.archive"  // archive (never delete) checks of services that are gone
 )
 
@@ -35,7 +36,7 @@ const (
 // allowed to change things, and end verified by the incident's own monitor.
 func OnIncident(action string) bool {
 	switch action {
-	case RunbooksOnAlert, GuestsStart, UpdatesRevert, MonitorsFix:
+	case RunbooksOnAlert, GuestsStart, UpdatesRevert, MonitorsFix, ConfigEdit:
 		return true
 	}
 	return false
@@ -55,6 +56,8 @@ type Request struct {
 	Target string `json:"target"` // "discovered:12", "update:1:sonarr", "monitor:40"…
 	Title  string `json:"title"`  // what will happen, in plain words
 	Reason string `json:"reason"` // why: the rule or the AI's reasoning
+	// Detail is what the person who decides has to see, as lines of text.
+	Detail string `json:"detail,omitempty"`
 	Source string `json:"source"` // rule | ai | agent:<id>
 	// Params let the pilot apply it later when a person approves (Ask).
 	Params json.RawMessage `json:"params,omitempty"`

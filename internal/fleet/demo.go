@@ -23,7 +23,7 @@ type DemoMachine struct {
 	Gateway                                                                     string
 }
 
-var demoFeatures = []string{agentproto.FeatureTaskTriggers, agentproto.FeatureResticInit, agentproto.FeatureChecks, agentproto.FeatureLook}
+var demoFeatures = []string{agentproto.FeatureTaskTriggers, agentproto.FeatureResticInit, agentproto.FeatureChecks, agentproto.FeatureLook, agentproto.FeatureEdit}
 
 // PutDemoMachine stores a machine with the state given.
 func (f *Fleet) PutDemoMachine(ctx context.Context, d DemoMachine) (int64, error) {

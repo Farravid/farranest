@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/farravid/farranest/internal/appedit"
 	"github.com/farravid/farranest/internal/netcheck"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/versions"
@@ -276,7 +277,14 @@ const undoneByPilot = `state='undone' AND note='Undone by the pilot, because the
 
 func (p runbookParams) same(q runbookParams) bool {
 	return p.RunbookID == q.RunbookID && p.Target == q.Target && p.Unit == q.Unit && p.TaskID == q.TaskID && p.Guest == q.Guest &&
-		(p.Fix != nil) == (q.Fix != nil) && (p.RunID != 0) == (q.RunID != 0)
+		(p.Fix != nil) == (q.Fix != nil) && (p.RunID != 0) == (q.RunID != 0) && sameEdit(p.Edit, q.Edit)
+}
+
+func sameEdit(a, b *appedit.Input) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Path == b.Path && a.Old == b.Old && a.New == b.New
 }
 
 // maxAttempts are the actions on one incident, whoever asked for them.

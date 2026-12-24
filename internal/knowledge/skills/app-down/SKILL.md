@@ -13,7 +13,7 @@ Find the lowest thing that is broken and act on that one. Restarting what depend
 |---|---|---|
 | Its log names another container: "no such host", "connection refused" to a database or cache | That dependency is stopped | Start the dependency, then check the app |
 | Stopped, exit 0 or 137 or 143, no error of its own in the log | Something stopped or killed it once | Start it, even if you don't know what stopped it: nothing says that it will fail again. Exit 137 means killed, not out of memory |
-| The log, the monitor or inspect_container says out of memory | It needs more memory than its limit | A restart repeats it. Name the limit in the compose file and a higher value |
+| The log, the monitor or inspect_container says out of memory | It needs more memory than its limit | A restart repeats it. Raise the limit in the compose file with edit_app_config, or name it and a higher value |
 | Running, but every request times out; workers, pool or queue exhausted in the log | Hung | Restart it |
 | It lost the network of the container it shares (network_mode) | The network container restarted | Restart the network container: its dependants go with it |
 | Restarting in a loop, log says a variable, file, permission or port is wrong | Configuration | A restart repeats the error. Name the setting, the file and the value it needs: read_app_file shows the file (list_app_files gives its path), listening_ports who holds a taken port |
@@ -25,4 +25,4 @@ Find the lowest thing that is broken and act on that one. Restarting what depend
 3. Act once, passing incidentId when there is an incident. Container: run_runbook with runbook "restart" and the container as target: it also starts a stopped one. Unit: restart_unit. When the evidence says hung or stopped, call the tool: a restart that you only recommend, or say you asked for, leaves the app down.
 4. Check: check_monitor on the app, not only on what you restarted. Done when it answers again. If it fails with the same error, go back to step 2 with the new log instead of restarting again.
 
-Farranest does not edit an app's compose file or its configuration, except for the fix of a failed update (the skill failed-update). Those are changed on the app's machine, in the compose project's folder, and applied with `docker compose up -d`.
+edit_app_config changes one text of an app's compose file, `.env` or configuration, on a machine whose agent has `allow.edit`: read the file with read_app_file, give the smallest change, and Farranest checks the container and puts the old file back if it does not come up. A value shown as `‹hidden›` is a secret: it can't be changed from here. Without that tool or that permission, a person changes the file on the app's machine, in the compose project's folder, and applies it with `docker compose up -d`.

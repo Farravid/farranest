@@ -255,6 +255,7 @@ a.ov-strong:hover {
   color: var(--text-3);
 }
 .ov-dec__sum {
+  white-space: pre-wrap;
   font-size: var(--text-sm);
   color: var(--text-2);
 }
@@ -1980,6 +1981,12 @@ mark {
 .chat-confirm__desc {
   color: var(--text-2);
   font-size: var(--text-sm);
+}
+.chat-confirm__diff {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  white-space: normal;
 }
 .chat-confirm__warn {
   display: flex;

@@ -10,7 +10,7 @@ import { useSession } from '../session'
 
 /** The pilot's actions that stay as plain rules on the page. runbooks.on_alert is the vigilante's
  * autonomy and thresholds.tune goes to the self-improvement, so neither shows here. */
-const RULES = ['services.accept', 'services.classify', 'devices.name', 'updates.patch', 'monitors.archive']
+const RULES = ['services.accept', 'services.classify', 'devices.name', 'updates.patch', 'config.edit', 'monitors.archive']
 
 export function useSavePilot() {
   const { t } = useI18n()

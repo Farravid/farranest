@@ -613,6 +613,29 @@ func TestAskFromAnAgentNotifiesWithButtons(t *testing.T) {
 	}
 }
 
+// What does not fit in the notice can't be approved from it.
+func TestAskTooLongForANotice(t *testing.T) {
+	w := newWorld(t)
+	w.p.PublicURL = func() string { return "https://farranest.home.arpa/" }
+	w.set.Policies = map[string]string{"test.act": "ask"}
+	r := req("agent1")
+	r.Source, r.Detail = "agent:watchdog", strings.Repeat("+ # a comment\n", 100)+"+ privileged: true"
+	d := w.p.Submit(context.Background(), r)
+	if d.Mode != pilotgate.Ask || len(w.notified) != 1 {
+		t.Fatalf("%+v %d", d, len(w.notified))
+	}
+	n := w.notified[0]
+	if len(n.Actions) != 1 || n.Actions[0].Action != "view" || !strings.Contains(n.Message, "does not fit") {
+		t.Errorf("%+v", n)
+	}
+	var tokens int
+	var reason string
+	w.p.DB.QueryRow(`SELECT (approve_token IS NOT NULL) + (reject_token IS NOT NULL), reason FROM pilot_actions WHERE id=?`, d.ID).Scan(&tokens, &reason)
+	if tokens != 0 || !strings.HasSuffix(reason, "privileged: true") {
+		t.Errorf("%d %q", tokens, reason)
+	}
+}
+
 // The hub died while applying an approved action: at start the review item
 // is reopened (decided_at cleared) and the pilot ends the action failed and
 // closes the item, instead of an item no one can approve and whose «reject»
