@@ -3,7 +3,7 @@ name: overdue-backup
 description: A backup that failed, is late, hangs, ends too soon, or has a locked or unreachable repository.
 ---
 
-1. Look: get_job for its last good run and its next one, job_logs for the last run's first error, get_machine for whether the machine was on at that time. Done when you know when the newest good copy is from.
+1. Look: diagnose with the monitor or the incident of the backup gives its last run, that run's log and whether its machine is on; get_job, its last good run and its next one. If the first error is missing, job_logs. Done when you know when the newest good copy is from.
 2. Match the evidence:
 
 | Evidence | Cause | Fix |

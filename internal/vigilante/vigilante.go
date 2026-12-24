@@ -550,6 +550,7 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 	} else {
 		b.WriteString("The pilot has not done anything about these incidents yet.\n")
 	}
+	b.WriteString(v.diagnosed(ctx, incs))
 	b.WriteString("\nEach incident as get_incident gives it (with the last log lines):\n")
 	for _, in := range incs {
 		b.WriteString(llm.Wrap(fmt.Sprintf("incident %d", in.ID), string(in.raw)) + "\n")

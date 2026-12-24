@@ -5,8 +5,8 @@ description: An app, container or systemd unit that is down, killed (exit 137), 
 
 Find the lowest thing that is broken and act on that one. Restarting what depends on it fixes nothing.
 
-1. Read the failure: get_incident for the monitor, its error and earlier attempts; list_containers for the state of the app and of its neighbours (same compose project); container_logs or unit_logs for the last error before it stopped. Done when you can quote the line that explains the failure. If a neighbour is stopped, it is the cause: start that one and leave the app alone.
-   If you have the tools that read inside a machine, use them for what the log does not say: inspect_container (exit code, out of memory, Docker's own error when it could not start, output of the last health checks, network_mode), get_unit for a unit, search_container_logs or search_machine_logs for the moment it failed.
+1. Read the failure: diagnose with the incident, the monitor or the container gives its error, the state of the app and of what it depends on, the log of the moment it failed, what changed before and earlier attempts. Only for what it says it could not read, or does not show: get_incident, list_containers, container_logs, unit_logs. Done when you can quote the line that explains the failure. If a neighbour is stopped, it is the cause: start that one and leave the app alone.
+   If you have the tools that read inside a machine, use them for what is still missing: inspect_container (exit code, out of memory, Docker's own error when it could not start, output of the last health checks, network_mode), get_unit for a unit, search_container_logs or search_machine_logs for the moment it failed.
 2. Match the evidence:
 
 | Evidence | Cause | Fix |

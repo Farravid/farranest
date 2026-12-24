@@ -168,6 +168,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/containers` | Builds the container list (state, health, restarts, stats) from the Docker API; used by hub and agent. |
 | `internal/configfile` | The optional YAML file with monitors and notification settings: parse, apply, watch, export. |
 | `internal/demo` | Demo dataset and probe simulator for `FARRANEST_DEMO=1`. |
+| `internal/diagnose` | What a person would look at first when something fails, in one report: state, logs of the failure, changes, dependencies, signs, attempts. |
 | `internal/discovery` | Service discovery providers (Docker, systemd, reverse proxies) and the detected-services tray. |
 | `internal/dockerapi` | Minimal read-only Docker Engine API client (socket proxy or Unix socket). |
 | `internal/events` | SSE fan-out with a buffer per client; a slow client is dropped. |
@@ -1884,7 +1885,8 @@ The stream (`text/event-stream`) emits `message`, `delta`, `tool`, `confirm`,
 3. It gathers facts as `agent:watchdog`: each incident with log lines, its
    container or unit and what it depends on, and per kind the extra facts
    (container state and exit code; a job's last runs; a metric's 24 h summary
-   and top memory users). Recent diagnoses of the same monitor go along. If the
+   and top memory users). For the first three it adds the report of `diagnose`
+   (below). Recent diagnoses of the same monitor go along. If the
    same monitor had a real diagnosis under 6 h ago that asked for nothing and
    nothing changed on its machine since, the model is not called and the
    diagnosis is reused.
@@ -1900,6 +1902,51 @@ The stream (`text/event-stream`) emits `message`, `delta`, `tool`, `confirm`,
 
 With AI off, over the hourly cap or on error, the pilot's rule acts as before.
 `internal/exam/README.md` explains how to run cases against a real model.
+
+### Diagnose
+
+`internal/diagnose` answers `GET /diagnose` and the MCP tool `diagnose`, for the
+chat, the watchdog and outside agents. It calls no model.
+
+- It reads Farranest's own API through `caller.Doer` **as whoever asks**, so it
+  shows nothing that caller could not read route by route. What they may not
+  read is said in `unread`.
+- The moment of the failure is the incident's start, or when the container
+  stopped. Logs are read around it, and the changes before it.
+- The list of containers can be a minute old, so when something fails the state
+  of what it depends on is read again from its machine.
+- It never says what it did not check. What could not be read, a stretch of the
+  log included, goes in `unread` with its reason, so an empty `abnormal` with
+  something in `unread` does not mean healthy. Without a known moment of the
+  failure, nothing is called "before" it.
+- `match` in `collect.go` says which container and monitor go together, both
+  ways: its own monitor, then the same service, then one that depends on it. Of
+  several that match as much, `watched` takes the one that is wrong, and `about`
+  names the others.
+- Every container, the subject or not, goes through `signs` in `signs.go`, which
+  says what is wrong with it. `suspect` then decides if that goes in `abnormal`,
+  by what it has to do with the subject and how close to the failure it was.
+- `story` reads Docker's events once, in order, and gives each death its reason:
+  someone asked for it, the kernel killed it for lack of memory, or it died on
+  its own. A request or an `oom` explains one death at most. What explains none
+  is told as a fact with its time, without calling it a cause.
+- `bad` is the only way into `abnormal`. In the diagnosis of an incident that is
+  over, it marks what is so today.
+- Docker keeps 256 events of the whole machine. The agent sends the time of the
+  oldest one (`eventsSince`), and the report says from when it knows them. With
+  an older agent it says that it does not know.
+- Limits: 10 s per read and 25 s in all; 12 reads at once, 2 per machine, for
+  all the diagnoses together, and 2 diagnoses at once per caller. The state and
+  the log of the subject are read first. A machine that is offline is not asked.
+- A report fits in 6,000 characters. Each line has a priority: what is healthy
+  is dropped first and what is abnormal last. It keeps at most 12 abnormal
+  lines, those of the subject first, and counts in `omitted` all it dropped.
+- Every text goes through `internal/redact` again and is marked untrusted, in
+  `_meta.untrusted` for MCP and with `llm.Wrap` for the watchdog.
+
+`TestDiagnose` in `internal/bench` breaks each homelab of the bench and checks
+that the report has the proof of the cause where it belongs, and that a healthy
+one gives nothing abnormal.
 
 ## Homelab facts
 

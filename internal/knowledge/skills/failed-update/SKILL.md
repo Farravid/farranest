@@ -3,7 +3,7 @@ name: failed-update
 description: An app that broke after updating, an update that failed, was reverted or does not appear.
 ---
 
-1. Look: list_update_runs and get_update_run for the versions and the step it stopped in; get_update for the release notes; homelab_changes to see that the failure started with it; container_logs since the new version started, or search_container_logs from that moment if they no longer reach it. Done when you have both versions and the first error of the new one.
+1. Look: diagnose with the container shows whether the failure started with the update, and the log of that moment; list_update_runs and get_update_run the versions and the step it stopped in; get_update the release notes. If the first error of the new version is missing, search_container_logs from the moment it started. Done when you have both versions and the first error of the new one.
 2. Match the evidence:
 
 | Evidence | Cause | Fix |

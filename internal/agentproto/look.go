@@ -227,7 +227,10 @@ type LookContainer struct {
 	Mounts   []LookMount `json:"mounts"`
 	Health   *LookHealth `json:"health"`
 	Events   []LookEvent `json:"events"` // of the last day, oldest first
-	Note     string      `json:"note,omitempty"`
+	// The oldest event Docker still has of the whole machine in the last day, in
+	// ms: of before it, Events knows nothing. Older agents do not send it.
+	EventsSince int64  `json:"eventsSince,omitempty"`
+	Note        string `json:"note,omitempty"`
 }
 
 type LookMount struct {

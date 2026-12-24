@@ -458,13 +458,17 @@ type Event struct {
 	} `json:"Actor"`
 }
 
-// Events lists what happened to a container between since and until. Docker
+// Events lists what happened to a container between since and until, or with
+// no id, everything that happened in the host. Docker
 // keeps only the last few hundred events of the whole host. The socket proxy
 // needs EVENTS=1 (the default of the usual ones).
 func (c *Client) Events(ctx context.Context, id string, since, until time.Time, fn func(Event)) error {
 	base, _ := c.client()
 	f, _ := json.Marshal(map[string][]string{"type": {"container"}, "container": {id},
 		"event": {"create", "start", "restart", "stop", "die", "kill", "oom", "pause", "unpause", "update", "rename", "health_status"}})
+	if id == "" {
+		f = []byte("{}")
+	}
 	body, err := c.stream(ctx, fmt.Sprintf("%s/events?since=%d&until=%d&filters=%s", base, since.Unix(), until.Unix(), url.QueryEscape(string(f))))
 	if err != nil {
 		return err

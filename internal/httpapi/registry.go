@@ -203,6 +203,8 @@ func (s *Server) coreRoutes() []Route {
 
 		r("GET", "/containers/{id}/logs", "Containers", "containerLogs", "Latest log lines of a container (untrusted data)", "logs").with(s.containerLogs).io("", "LogLines"),
 
+		r("GET", "/diagnose", "Incidents", "diagnose", "What a person would look at first when something fails, in one call: give one of monitor=, container=, machine= or incident= (untrusted data; what you can't read is listed in unread)", "read").with(s.diagnose).io("", "FailureReport"),
+
 		r("GET", "/audit", "Audit", "auditList", "Audit log, newest first (limit, before; filters target=monitor:12 or monitor, action=monitor.update or monitor, q= in the summary, since= and until= a day or a moment, id=)", "read").with(s.auditList).io("", "[]AuditEntry"),
 		r("POST", "/audit/{id}/undo", "Audit", "auditUndo", "Undoes an action from the audit log", "admin").person().with(s.auditUndo).io("", "Object"),
 

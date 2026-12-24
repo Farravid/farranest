@@ -1,14 +1,18 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/review"
 )
 
 func TestLookTime(t *testing.T) {
@@ -90,5 +94,56 @@ func TestLookErrors(t *testing.T) {
 		if w.Code != want.status || out["error"] != want.code {
 			t.Errorf("%v: %d %v", err, w.Code, out)
 		}
+	}
+}
+
+func TestDiagnoseRoute(t *testing.T) {
+	c, _, local := newFleetServer(t)
+	c.setup()
+	web := "/api/v1/diagnose?container=" + strconv.FormatInt(local, 10) + "%3Aweb"
+	unread := func(out map[string]any) string { b, _ := json.Marshal(out["unread"]); return string(b) }
+	st, out := c.bearer(c.newKey("reader", []string{"read"}, false), "GET", web, nil)
+	if st != 200 || out["logs"] != nil || !strings.Contains(unread(out), "“logs” permission") {
+		t.Errorf("without the logs permission: %d %v", st, out)
+	}
+	looker := c.newKey("looker", []string{"read", "logs"}, false)
+	if st, out := c.bearer(looker, "GET", web, nil); st != 200 || out["abnormal"] == nil || strings.Contains(unread(out), "permission") {
+		t.Errorf("%d %v", st, out)
+	}
+	if st, _ := c.bearer(c.newKey("mover", []string{"restart"}, false), "GET", web, nil); st != 403 {
+		t.Errorf("without reading: %d", st)
+	}
+	for q, want := range map[string]int{"": 400, "?monitor=1&machine=1": 400, "?monitor=9999": 404, "?container=1%3Anothing": 404, "?machine=9999": 404, "?incident=9999": 404} {
+		if st, out := c.bearer(looker, "GET", "/api/v1/diagnose"+q, nil); st != want {
+			t.Errorf("%q: %d %v", q, st, out)
+		}
+	}
+}
+
+type stoppedWeb struct{ *fakeHost }
+
+func (stoppedWeb) Snapshot(context.Context) ([]agentproto.Container, error) {
+	return []agentproto.Container{{Name: "web", Image: "nginx", State: "exited", ExitCode: 137}}, nil
+}
+
+// A key that may only read is told that the container is down, although it may
+// not know why.
+func TestDiagnoseStoppedContainerWithoutLogs(t *testing.T) {
+	var local int64
+	c := newServerWith(t, func(ctx context.Context, s *Server) {
+		s.Review = review.New(s.Store.DB, s.Hub)
+		f := &fleet.Fleet{DB: s.Store.DB, Hub: s.Hub, Audit: s.Audit, Review: s.Review, Engine: s.Engine, Box: mustBox(), Log: s.Log, Host: stoppedWeb{&fakeHost{}}}
+		if err := f.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 100 && len(f.Containers(0)) == 0; i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+		local, s.Fleet = f.LocalID(), f
+	})
+	c.setup()
+	st, out := c.bearer(c.newKey("reader", []string{"read"}, false), "GET", "/api/v1/diagnose?container="+strconv.FormatInt(local, 10)+"%3Aweb", nil)
+	if b, _ := json.Marshal(out["abnormal"]); st != 200 || !strings.Contains(string(b), "exited, exit code 137") {
+		t.Errorf("%d %v", st, out)
 	}
 }

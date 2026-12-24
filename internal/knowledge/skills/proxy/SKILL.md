@@ -5,7 +5,7 @@ description: An address that fails through the reverse proxy (502, 503, 504), a 
 
 The proxy answers for the app, so its error code says which side is wrong.
 
-1. Compare both sides: get_monitor for the public address and its error, get_homelab_node for the route and the container behind it, container_logs of the proxy filtered by the host name. Done when you know whether the app answers without the proxy.
+1. Compare both sides: diagnose with the monitor of the public address gives its error, the certificate, and the app with its log; get_homelab_node, the route and the container behind it; container_logs of the proxy filtered by the host name. Done when you know whether the app answers without the proxy.
 2. Match the evidence:
 
 | Evidence | Cause | Fix |

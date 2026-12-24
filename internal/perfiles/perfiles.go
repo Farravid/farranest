@@ -246,7 +246,7 @@ var All = []Profile{
 				Output:    "A short diagnosis on the incident (what fails, probable cause, evidence) and, at most, one action on what failed, which the pilot decides.",
 				Schema:    diagnosisSchema,
 				MaxTokens: 900, Timeout: 4 * time.Minute,
-				Tools: []string{"get_incident", "get_monitor", "container_logs", "unit_logs", "get_machine", "machine_metrics",
+				Tools: []string{"diagnose", "get_incident", "get_monitor", "container_logs", "unit_logs", "get_machine", "machine_metrics",
 					"list_containers", "homelab_changes", "get_homelab_node", "list_pilot_actions", "get_job", "job_logs", "search_knowledge", "read_knowledge"},
 				Effects: []string{"run_runbook", "restart_unit", "run_task"}},
 		}}),

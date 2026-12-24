@@ -5,7 +5,7 @@ description: Names that don't resolve, timeouts, no route, or several apps or ma
 
 Find how far the traffic gets. What fails at the same time tells more than each error.
 
-1. Scope it: list_incidents for everything failing and since when, homelab_changes for what changed just before. Done when you can say which of these it is: one app, one machine, one network, or everything.
+1. Scope it: diagnose with one of the incidents gives what else failed at the same time, what changed just before and what it depends on; list_incidents, everything that is failing now. Done when you can say which of these it is: one app, one machine, one network, or everything.
    If you have the tools that read inside a machine, check_from_machine tries the same address, port or name from another machine (dns with dnsServer asks one DNS server): what answers from one and not from the other says where it is cut. Checking a name may wait for a person's yes.
 2. Match the evidence:
 

@@ -177,7 +177,7 @@ func containerAction(class Class, action, verb, title string) tool {
 }
 
 // Tools is the table of ARCHITECTURE.md "MCP". Every tool is one API route.
-var Tools = slices.Concat(baseTools, monitorTools, serviceTools, auditTools, readTools, effectTools, machineTools, knowledgeTools)
+var Tools = slices.Concat(baseTools, monitorTools, serviceTools, auditTools, readTools, effectTools, machineTools, diagnoseTools, knowledgeTools)
 
 var baseTools = []tool{
 	{Name: "list_services", Title: "Home services", Scopes: read, Class: Look, Idempotent: true,

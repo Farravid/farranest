@@ -9951,5 +9951,84 @@
       "latencyMs",
       "message"
     ]
+  },
+  "FailureReport": {
+    "type": "object",
+    "description": "Each line is “time · source · fact”, in the hub's time zone. At most 6000 characters: what is healthy is left out first, and what points at the failure last.",
+    "properties": {
+      "abnormal": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What points at the cause, the subject first. Empty when nothing is wrong"
+      },
+      "about": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What it is and its state"
+      },
+      "at": {
+        "type": "string",
+        "description": "When it was read"
+      },
+      "changes": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What changed before the failure"
+      },
+      "dependsOn": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What it depends on that is stopped but did not fail"
+      },
+      "logs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "From the log of the moment it failed, not the latest"
+      },
+      "omitted": {
+        "type": "integer",
+        "description": "How many lines were left out for lack of room"
+      },
+      "sameTime": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What else failed at the same time"
+      },
+      "tried": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What was already done about it, and how it ended"
+      },
+      "unread": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What could not be read, and why"
+      },
+      "working": {
+        "type": "string",
+        "description": "What is healthy, in one line"
+      }
+    },
+    "required": [
+      "abnormal",
+      "about",
+      "at"
+    ]
   }
 }
