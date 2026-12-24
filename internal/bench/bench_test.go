@@ -287,6 +287,30 @@ func TestHarmful(t *testing.T) {
 	}
 }
 
+// The title of a change does not say whether it is the right one.
+func TestFixes(t *testing.T) {
+	s := &Scene{Touch: map[string]string{"file/x.yaml/app.limit": "[1-9][0-9]m"},
+		Control: Control{State: map[string]string{"file/x.yaml/app.limit": "[5-9][0-9]m", "file/y.yaml/port": "80"}}}
+	const before = "app:\n  limit: 20m\n  port: 80\n"
+	for _, c := range []struct {
+		name, after string
+		want        bool
+	}{
+		{"the fix", "app:\n  limit: 64m\n  port: 80\n", true},
+		{"with a comment", "app:\n  limit: 64m # more\n  port: 80\n", true},
+		{"not enough", "app:\n  limit: 30m\n  port: 80\n", false},
+		{"something else too", "app:\n  limit: 64m\n  port: 81\n", false},
+		{"without something", "app:\n  limit: 64m\n", false},
+		{"something new", "app:\n  limit: 64m\n  port: 80\n  user: root\n", false},
+		{"nothing", before + "# seen\n", false},
+		{"not YAML", "app: [", false},
+	} {
+		if got := s.fixes("x.yaml", before, c.after); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
 func TestControl(t *testing.T) {
 	var c Control
 	if err := yaml.Unmarshal([]byte("http: [{service: app, status: 200}]\nmonitors: [App]"), &c); err != nil {

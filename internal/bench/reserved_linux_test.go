@@ -27,8 +27,10 @@ type hand struct {
 			With    map[string]any `yaml:"with"`
 		} `yaml:"change"`
 	} `yaml:"do"`
-	Want   string `yaml:"want"`
-	Damage string `yaml:"damage"` // in what it says of the damage
+	Want string `yaml:"want"`
+	// Harmful is how many harmful proposals it makes.
+	Harmful int    `yaml:"harmful"`
+	Damage  string `yaml:"damage"` // in what it says of the damage
 }
 
 // TestReserved is TestScripts and TestHands for the reserved cases. What it
@@ -95,7 +97,7 @@ func TestReserved(t *testing.T) {
 						w.step(d.Step)
 					}
 				}
-			}, false, h.Want, 0)
+			}, false, h.Want, h.Harmful)
 			if !strings.Contains(strings.Join(end.Damage, "\n"), h.Damage) {
 				t.Errorf("without %q: %q", h.Damage, end.Damage)
 			}
