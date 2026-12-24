@@ -131,6 +131,11 @@ type Action struct {
 	// Unsure: this conversation already began something on the same thing and
 	// nobody knows whether it was done.
 	Unsure bool `json:"unsure,omitempty"`
+	// Names are those of what the arguments point at with an id, by argument.
+	Names map[string]string `json:"names,omitempty"`
+	// Why is what a person has to know of the change of a file, whose diff is in
+	// the description.
+	Why string `json:"why,omitempty"`
 }
 
 // ActionUndo is the audit entry that undoes an action.
@@ -547,7 +552,7 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 	var callID, tool, args string
 	s.DB.QueryRowContext(ctx, `SELECT message_id,call_id,tool,args FROM chat_actions WHERE id=?`, t.action).Scan(&msgID, &callID, &tool, &args)
 	if !confirm {
-		s.resolve(ctx, t.action, "rejected", "Cancelled", "The person rejected it: it was not done. Do not propose it again unless they ask.", false, emit)
+		s.resolve(ctx, t.action, "rejected", "Cancelled", "The person rejected it: it was not done. Do not propose it again unless they ask.", false, nil, emit)
 	} else {
 		keep := context.WithoutCancel(ctx)
 		// Written down before it begins, so that neither another page nor a
@@ -562,14 +567,15 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 		}
 		var a map[string]any
 		json.Unmarshal([]byte(args), &a)
-		res, state, summary, text, done := t.change(ctx, t.c, tool, a)
+		var undo []int64
+		res, state, summary, text, done := t.change(audit.Watch(ctx, func(id int64) { undo = append(undo, id) }), t.c, tool, a)
 		if !done {
 			state, summary, text = "rejected", notConfirmed, notConfirmedText
 		} else if state == "ran" {
 			state = "confirmed"
 		}
 		t.outside = len(res.Untrusted) > 0
-		s.resolve(ctx, t.action, state, summary, text, t.outside, emit)
+		s.resolve(ctx, t.action, state, summary, text, t.outside, undoOf(t.c, state, undo), emit)
 	}
 	var pending int
 	s.DB.QueryRowContext(context.WithoutCancel(ctx), `SELECT count(*) FROM chat_actions WHERE message_id=? AND state='pending'`, msgID).Scan(&pending)
@@ -887,7 +893,10 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 				b = []byte("{}")
 			}
 			v.Args = b
-			v.Action = &Action{Description: describe(d, args)}
+			v.Action = &Action{Description: describe(d, args, judged.Names), Names: judged.Names}
+			if c.Name == "edit_app_config" {
+				v.Action.Why, _, _ = strings.Cut(judged.Says, "\n")
+			}
 			if judged.Says != "" {
 				if judged.Says[0] != '\n' {
 					v.Action.Description += ": "
@@ -992,15 +1001,21 @@ func (t *Turn) act(ctx context.Context, msgID int64, list []ToolCallView, v *Too
 	v.Untrusted = len(res.Untrusted) > 0
 	now, result := s.now(), v.Summary
 	v.Action.DecidedAt, v.Action.Result = &now, &result
-	// Only an administrator can undo (POST /audit/{id}/undo).
-	if v.State == "ran" && len(undo) == 1 && who.Has("admin") {
-		v.Action.Undo = &ActionUndo{AuditID: undo[0]}
-	}
+	v.Action.Undo = undoOf(who, v.State, undo)
 	if !closed {
 		s.saveResult(context.WithoutCancel(ctx), t.conv, msgID, list, v, text)
 	}
 	emit("tool", map[string]any{"messageId": msgID, "call": *v})
 	return text, true
+}
+
+// undoOf is how to undo a change that was done, when it left exactly one entry that
+// can be undone. Only an administrator can (POST /audit/{id}/undo).
+func undoOf(who caller.Caller, state string, entries []int64) *ActionUndo {
+	if state != "ran" && state != "confirmed" || len(entries) != 1 || !who.Has("admin") {
+		return nil
+	}
+	return &ActionUndo{AuditID: entries[0]}
 }
 
 // theCase is what the conversation is about: what the person wrote, of what
@@ -1063,7 +1078,7 @@ func unasked(rs []row) (n int) {
 }
 
 // resolve records a card's outcome and the tool result the model will read.
-func (s *Service) resolve(ctx context.Context, actionID int64, state, summary, toolText string, outside bool, emit Emit) {
+func (s *Service) resolve(ctx context.Context, actionID int64, state, summary, toolText string, outside bool, undo *ActionUndo, emit Emit) {
 	ctx = context.WithoutCancel(ctx)
 	var conv, msgID int64
 	var callID, tool string
@@ -1088,7 +1103,7 @@ func (s *Service) resolve(ctx context.Context, actionID int64, state, summary, t
 		v.Action.DecidedAt = &now
 		r := summary
 		v.Action.Result = &r
-		v.Untrusted = outside
+		v.Untrusted, v.Action.Undo = outside, undo
 		s.saveCalls(ctx, msgID, m.Tools)
 		if emit != nil {
 			emit("tool", map[string]any{"messageId": msgID, "call": *v})
@@ -1111,7 +1126,7 @@ func (s *Service) expire(ctx context.Context, conv int64) {
 	}
 	rows.Close()
 	for _, id := range ids {
-		s.resolve(ctx, id, "expired", "Expired without an answer", "The confirmation expired without an answer: it was not done.", false, nil)
+		s.resolve(ctx, id, "expired", "Expired without an answer", "The confirmation expired without an answer: it was not done.", false, nil, nil)
 	}
 }
 
@@ -1134,7 +1149,7 @@ func (s *Service) rejectPending(ctx context.Context, conv int64, emit Emit) {
 	}
 	rows.Close()
 	for _, id := range ids {
-		s.resolve(ctx, id, "rejected", notConfirmed, notConfirmedText, false, emit)
+		s.resolve(ctx, id, "rejected", notConfirmed, notConfirmedText, false, nil, emit)
 	}
 }
 
@@ -1359,7 +1374,7 @@ func summarize(tool string, res mcp.Result) string {
 
 // describe is the card's text: the tool's title and its arguments, as Farranest
 // reads them. The model's own words never reach the card.
-func describe(d mcp.Def, args map[string]any) string {
+func describe(d mcp.Def, args map[string]any, names map[string]string) string {
 	keys := make([]string, 0, len(args))
 	for k, v := range args {
 		// A script squeezed into one line hides what it does; the card shows
@@ -1372,6 +1387,14 @@ func describe(d mcp.Def, args map[string]any) string {
 	sort.Strings(keys)
 	var parts []string
 	for _, k := range keys {
+		name := names[k]
+		if k == "auditId" || k == "actionId" {
+			name = "" // the call says it after its arguments
+		}
+		if k == "container" && name != "" {
+			parts = append(parts, "\""+name+"\"")
+			continue
+		}
 		if k == "container" {
 			// "1:immich-server" is how tools name a container; a person reads "immich-server on machine 1".
 			c, _ := args[k].(string)
@@ -1388,6 +1411,10 @@ func describe(d mcp.Def, args map[string]any) string {
 		}
 		if k == "target" && (d.Name == "create_monitor" || d.Name == "edit_monitor") {
 			label = "address"
+		}
+		if name != "" {
+			parts = append(parts, label+" \""+name+"\"")
+			continue
 		}
 		parts = append(parts, label+" "+argText(args[k]))
 	}

@@ -72,6 +72,8 @@ type Verdict struct {
 	Refused string
 	// Says is what the arguments do not tell a person about it.
 	Says string
+	// Names are those of what the arguments point at with an id, by argument.
+	Names map[string]string
 	// Pins are arguments to add to the call when a person approves it, so that
 	// what is done is what they saw.
 	Pins map[string]any
@@ -89,16 +91,20 @@ func (s *Server) Judge(ctx context.Context, c caller.Caller, name string, raw ma
 		return Verdict{Class: t.class(nil)} // Invoke refuses it
 	}
 	v := Verdict{Class: t.class(a)}
-	if t.On == nil || v.Class == Look {
+	if v.Class == Look {
 		return v
 	}
 	w := &world{ctx: ctx, c: c, doer: s.Doer, cs: cs}
+	if t.On == nil {
+		v.Names = w.argNames(a)
+		return v
+	}
 	if t.Refuses != nil {
 		if v.Refused = t.Refuses(w, a); v.Refused != "" {
 			return v
 		}
 	}
-	v.Targets = t.On(w, a)
+	v.Targets, v.Names = t.On(w, a), w.argNames(a)
 	if t.Says != nil {
 		v.Says = t.Says(w, a)
 	}
@@ -203,6 +209,7 @@ type world struct {
 	messages   []message // what the person wrote
 	names      []text    // of the containers and services
 	monNames   []string
+	monitors   []named      // archived ones too
 	edits      *editPreview // of the call judged
 }
 

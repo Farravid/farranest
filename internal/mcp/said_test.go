@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,9 +33,10 @@ var studio = map[string]string{
 	"/api/v1/incidents/34":              `{"id":34,"monitorId":95,"monitorName":"Puerta"}`,
 	"/api/v1/maintenance":               `[{"id":4,"name":"Night work","monitorIds":[93]}]`,
 	"/api/v1/tasks/8":                   `{"id":8,"title":"Copy the photos","name":"copy-photos"}`,
-	"/api/v1/jobs/9":                    `{"id":9,"name":"nightly.service"}`,
-	"/api/v1/updates/runs/7":            `{"id":7,"containerId":"1:jellyfin","from":{"tag":"2"},"to":{"tag":"3"}}`,
+	"/api/v1/jobs/9":                    `{"id":9,"title":"Nightly copy"}`,
+	"/api/v1/updates/runs/7":            `{"id":7,"name":"jellyfin","containerId":"1:jellyfin","from":{"tag":"2"},"to":{"tag":"3"}}`,
 	"/api/v1/devices/aa:bb:cc:dd:ee:ff": `{"mac":"aa:bb:cc:dd:ee:ff","name":"","hostname":"sams-phone"}`,
+	"/api/v1/agents/updates":            `{"id":"updates","title":"Updates agent"}`,
 	"/api/v1/proxmox":                   `{"guests":[{"ref":"qemu/101","name":"media-vm"}]}`,
 	"/api/v1/discovered":                `[{"id":5,"name":"Radio \"x\"\n on atlas, “y”"}]`,
 	"/api/v1/runbooks":                  `[{"id":"restart","name":"Restart a container"}]`,
@@ -200,5 +202,75 @@ func TestEachMessageOnItsOwn(t *testing.T) {
 	}
 	if v := judgeSaid(t, "restart_container", `{"container":"1:grafana"}`, "```\ngrafana exited\n```", "restart grafana"); !v.InCase {
 		t.Errorf("%+v", v)
+	}
+}
+
+// The card tells a person what it is about by its name, without anything that could
+// pass for more of the card; what has no name keeps its id.
+func TestNamesOfTheArguments(t *testing.T) {
+	for _, c := range []struct{ call, arg, name string }{
+		{silence, "monitorIds", "Cámara"},
+		{`open_maintenance {"monitorIds":[93,95,999],"minutes":10}`, "monitorIds", "Cámara, Puerta (95), 999"},
+		{`open_maintenance {"monitorIds":[999],"minutes":10}`, "monitorIds", ""},
+		{`set_monitor_state {"monitorId":96,"action":"recover"}`, "monitorId", "Puerta (96)"},
+		{`set_service_state {"serviceId":21,"action":"recover"}`, "serviceId", "Gazette"},
+		{`delete_service {"serviceId":14}`, "serviceId", "Patió (14)"},
+		{mute12, "incident", "Cámara (12)"},
+		{`restart_container {"container":"1:grafana","incidentId":12}`, "incidentId", "Cámara (12)"},
+		{grafana, "container", "grafana · atlas"},
+		{`restart_container {"container":"grafana"}`, "container", "grafana · atlas"},
+		{`restart_container {"container":"2:gone"}`, "container", ""},
+		{`run_runbook {"runbookId":"restart","target":"1:grafana"}`, "target", "grafana · atlas"},
+		{`run_runbook {"runbookId":"restart","target":"1:grafana"}`, "runbookId", "Restart a container"},
+		{`create_monitor {"name":"x","type":"http","target":"https://x.example.com","checkFrom":2}`, "target", ""},
+		{`create_monitor {"name":"x","type":"http","target":"https://x.example.com","checkFrom":2}`, "checkFrom", "tower"},
+		{`restart_unit {"machineId":1,"unit":"smbd.service"}`, "machineId", "atlas"},
+		{`close_maintenance {"maintenanceId":4}`, "maintenanceId", "Night work"},
+		{`check_repo {"repoId":3}`, "repoId", "Sótano"},
+		{`refresh_repo {"repoId":2}`, "repoId", "Boveda (2)"},
+		{`delete_task {"taskId":8}`, "taskId", "Copy the photos"},
+		{`run_job {"jobId":9}`, "jobId", "Nightly copy"},
+		{`restore_agent_version {"agentId":"updates","version":1}`, "agentId", "Updates agent"},
+		{`revert_update {"runId":7}`, "runId", "jellyfin · 2 → 3"},
+		{`mark_guest_power {"kind":"qemu","vmid":101,"power":"always"}`, "vmid", "media-vm (101)"},
+		{`mark_device_known {"mac":"aa:bb:cc:dd:ee:ff","known":true}`, "mac", "sams-phone (aa:bb:cc:dd:ee:ff)"},
+		{`decide_discovered {"discoveredId":5,"action":"accept"}`, "discoveredId", "Radio x on atlas, y"},
+		{`stop_ignoring {"kind":"container","ref":"2:radio"}`, "ref", "radio · tower"},
+		{`undo_change {"auditId":77}`, "auditId", "Edited Cámara"},
+		{`undo_pilot_action {"actionId":6}`, "actionId", "Restart grafana"},
+	} {
+		tool, args, _ := strings.Cut(c.call, " ")
+		if v := judgeSaid(t, tool, args); v.Names[c.arg] != c.name {
+			t.Errorf("%s: %q, want %q", c.call, v.Names[c.arg], c.name)
+		}
+	}
+}
+
+// Whose id does not end in a name must be able to be told by the tests, not by a
+// person in front of a card.
+func TestEveryIDHasAName(t *testing.T) {
+	// A proposal and a copy are told by their number only.
+	numbers := []string{"fixId", "idempotencyKey"}
+	w := &world{ctx: context.Background(), c: everything, doer: studioDoer{}}
+	has := map[string]any{"machineId": 1, "checkFrom": 1, "monitorId": 93, "monitorIds": []any{93}, "serviceId": 11, "repoId": 3, "discoveredId": 5, "maintenanceId": 4,
+		"incidentId": 12, "taskId": 8, "jobId": 9, "agentId": "updates", "runId": 7, "runbookId": "restart", "auditId": 77, "actionId": 6}
+	b, _ := json.Marshal(has)
+	json.Unmarshal(b, &has)
+	names := w.argNames(has)
+	for _, tl := range Tools {
+		if !tl.effect() {
+			continue
+		}
+		for _, p := range tl.Params {
+			if (strings.HasSuffix(p.Name, "Id") || strings.HasSuffix(p.Name, "Ids")) && !slices.Contains(numbers, p.Name) && names[p.Name] == "" {
+				t.Errorf("%s: the card shows %s as an id", tl.Name, p.Name)
+			}
+		}
+	}
+}
+
+func TestLongName(t *testing.T) {
+	if n := oneLine(strings.Repeat("a", 300) + "\u202e"); len([]rune(n)) != maxName+1 {
+		t.Errorf("%d: %s", len(n), n)
 	}
 }

@@ -349,6 +349,56 @@ func TestUndoOnlyWhenThereIsOne(t *testing.T) {
 	}
 }
 
+// What a person confirms on a card can be undone as what is done without one.
+func TestConfirmedCanBeUndone(t *testing.T) {
+	run := func(c caller.Caller, entries int, confirm bool, status int) *Action {
+		e := newEnv(t)
+		log := audit.New(e.svc.DB, events.NewHub())
+		e.doer.post = func(ctx context.Context, _ string) (int, string) {
+			for range entries {
+				log.Record(ctx, "admin (chat IA)", "container.stop", "container:1:jellyfin", "Stopped", audit.NewUndo("test", map[string]int64{"id": 1}))
+			}
+			return status, `{"id":1}`
+		}
+		conv := e.conv(t, c)
+		_, rec := e.turn(t, c, conv, "stop jellyfin", "", tc("a", "stop_container", `{"container":"1:jellyfin"}`))
+		e.decide(t, c, actionID(t, rec), confirm)
+		_, msgs, _ := e.svc.Get(context.Background(), c.UserID, conv)
+		for _, m := range msgs {
+			for _, v := range m.Tools {
+				if v.Action != nil {
+					return v.Action
+				}
+			}
+		}
+		t.Fatal("no card")
+		return nil
+	}
+	if act := run(admin, 1, true, 201); act.Undo == nil || act.Undo.AuditID == 0 || act.Undo.UndoneAt != nil {
+		t.Errorf("no undo: %+v", act)
+	}
+	op := admin
+	op.Scopes = []string{"read", "logs", "restart"}
+	for what, act := range map[string]*Action{
+		"nothing to undo": run(admin, 0, true, 201), "more than one thing": run(admin, 2, true, 201), "rejected": run(admin, 1, false, 201),
+		"failed": run(admin, 1, true, 500), "not an administrator": run(op, 1, true, 201),
+	} {
+		if act.Undo != nil {
+			t.Errorf("%s: %+v", what, act.Undo)
+		}
+	}
+}
+
+// The card carries the names of what it acts on, also for who reads only its text.
+func TestCardsNameWhatTheyActOn(t *testing.T) {
+	e := newEnv(t)
+	_, rec := e.turn(t, admin, e.conv(t, admin), "what about jellyfin?", "", readLogs, tc("s", "delete_service", `{"serviceId":1}`))
+	act := rec.find("confirm")[0]["call"].(map[string]any)["action"].(map[string]any)
+	if names, _ := act["names"].(map[string]any); names["serviceId"] != "Jellyfin" || !strings.Contains(act["description"].(string), `service "Jellyfin"`) {
+		t.Errorf("%v", act)
+	}
+}
+
 func TestInvalidArgumentsDoNothing(t *testing.T) {
 	e := newEnv(t)
 	got, rec := e.turn(t, sam, e.conv(t, sam), "restart", "", tc("a", "restart_container", `{}`))
