@@ -83,7 +83,7 @@ task=$(jq -nc --argjson m "$machine" --argjson a "$repo_a" --argjson b "$repo_b"
   '{machineId: $m, name: "e2e-backup", title: "E2E backup", kind: "backup", schedule: "manual", enabled: true,
     plan: {repo: $a, tag: "e2e", paths: [$d], keep: {daily: 7}, copyTo: [{repo: $b}]}}' |
   req -d @- "$API/tasks" | jq -r .id)
-PLAN=".taskId == $task"
+PLAN='.machineName == "e2e" and .task == "e2e-backup"'
 COPY='.machineName == "e2e" and ((.task // "") | startswith("copy-"))'
 
 # job <jq condition>: the backup job it matches, as GET /jobs gives it.
