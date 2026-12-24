@@ -153,7 +153,7 @@ func TestRunFailures(t *testing.T) {
 			t.Parallel()
 			var srv *httptest.Server
 			var asked atomic.Int32
-			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/models" {
 					c.answer(w, r)
 					return
@@ -166,6 +166,7 @@ func TestRunFailures(t *testing.T) {
 					srv.Listener.Close()
 				}
 			}))
+			srv.Start() // after srv is set: the handler reads it
 			defer srv.Close()
 			ok, rs, out := runExam(t, srv.URL, t.TempDir(), "a-003")
 			if c.want == "" {

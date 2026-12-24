@@ -714,12 +714,25 @@ func (f *Fleet) Patch(ctx context.Context, id int64, name *string, power *string
 		f.mu.Unlock()
 		return Machine{}, nil, err
 	}
+	f.switchedOffLocked(m)
 	newName := m.name
 	f.mu.Unlock()
 	f.renameMonitors(ctx, id, before.name, newName)
 	f.Hub.Publish("machine", map[string]any{"id": id})
 	v, _ := f.Machine(id)
 	return v, audit.NewUndo("machine.restore", was), nil
+}
+
+// switchedOffLocked tells the machine's monitor that a machine now off now and
+// then is off. Left to its next check, a monitor that was down would read the
+// same silence as a recovery and send "Responding again".
+func (f *Fleet) switchedOffLocked(m *mstate) {
+	cfg, _, ok := f.Engine.Snapshot(m.monitorID)
+	now := f.clock()
+	if !ok || cfg.Paused || m.power != "intermittent" || f.rawLocked(m, now) != "off" {
+		return
+	}
+	f.Engine.Apply(m.monitorID, uptime.Observation{At: now, Outcome: uptime.OutcomeHostOff, Message: "Off: normal for this machine"})
 }
 
 // renameMonitors carries a machine's new name to its own monitor, to its

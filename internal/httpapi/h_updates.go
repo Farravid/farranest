@@ -525,4 +525,5 @@ func (s *Server) wireUpdates() {
 		return
 	}
 	s.Updates.RegisterReview()
+	s.Updates.RegisterUndo(s.Audit)
 }

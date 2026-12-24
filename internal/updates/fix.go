@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/upd"
 )
@@ -502,12 +503,14 @@ func (m *Manager) DiscardFix(ctx context.Context, fixID int64, actor Actor) (Fix
 	if d.State != FixProposed && d.State != FixFailed {
 		return Fix{}, &ApplyError{"fix_state", "This proposal is already being applied or has a PR"}
 	}
-	proposed := d.State == FixProposed
+	was := d.State
+	proposed := was == FixProposed
 	d.State = FixDiscarded
 	if err := m.saveFix(ctx, d); err != nil {
 		return Fix{}, err
 	}
-	m.audit(ctx, actor.Name, "update.fix.discard", fmt.Sprintf("update_fix:%d", d.ID), "Discards the fix proposal")
+	m.auditUndo(ctx, actor.Name, "update.fix.discard", fmt.Sprintf("update_fix:%d", d.ID), "Discards the fix proposal",
+		audit.NewUndo("update.fix.state", fixUndo{d.ID, was}))
 	// A person turning down what the agent proposed is a correction; dropping
 	// a proposal that failed is not.
 	if m.Agents != nil && actor.Kind != "system" && proposed {

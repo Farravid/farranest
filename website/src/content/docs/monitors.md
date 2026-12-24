@@ -70,4 +70,8 @@ An **archived** monitor stops checking and alerting and keeps its history. The *
 
 When you remove something Farranest had added on its own (with **Remove** where Overview tells what it added, or a threshold you delete from its machine), Farranest remembers it and does not add it again. *Show ignored*, next to the archived services, lists what it is ignoring. **Stop ignoring** lets Farranest add it again: a container or a threshold comes back with the machine's next report, and a service with the search that starts at that moment, if it is still there. The history of the removed monitor does not come back. Only an administrator can stop ignoring something, and it can be undone.
 
+A threshold that Farranest named says its machine and limit, and the name follows them when you change them. One you named keeps your name.
+
+When you mark a machine that is not responding as on now and then, its alert ends without a “Responding again” notice.
+
 You can also ask [the assistant](../ai/#the-assistant): "why does grafana have no monitor?" finds it in either place.
