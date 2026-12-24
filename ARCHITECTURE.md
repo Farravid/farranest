@@ -1605,12 +1605,22 @@ else decides it (`internal/mcp/class.go`):
   monitor, named or open, covers the containers it watches (`watches`: its own or, for the web
   check of a service, the ones in its `parentIds`, or the service's only one). A name on several machines needs the machine too, and everyday words
   (`web`, `docker.service`) never count as a name. Only the person's messages that the model still
-  receives count. It reads Farranest's data as the caller and never the model's text.
+  receives count, without what they quote (`ownWords`: code blocks, `>` lines, log lines, phrases
+  between quotes; a name alone between quotes counts). Accents may be left out, but two names that
+  differ only in them need a card, and a name does not go across a line break or a hyphen
+  between spaces unless it is written so. It reads Farranest's data as the caller and never the model's text.
+- `Verdict.Names` names what the arguments point at (`argNamings`). Each argument only lists what it can
+  be; `labels.of` chooses the shortest text that nothing else in the list could show, comparing what is
+  shown, already clean and cut, without accents or signs: the name, then with its machine or type, then with its id.
+  What is read alone always has the id. A test fails for an argument without its twins.
+- `Verdict.Exact` gives a container named alone its machine, and the call is made with it: the API takes a
+  name alone as one of Farranest's own machine.
 - What has no name the person could have said is in the case by something else: a new monitor
   or card, or a new address in one, when a person's message contains the address whole;
   something discovered or ignored, when it was named and nothing else on its list has that name.
   Between an archived one and one in use with the same name, the name means the one in use.
-- An open incident is in the case when its monitor is, and a Proxmox guest when a message has its
+- An open incident is in the case when its monitor is, or when a message says its number
+  ("incident 12") and nothing is called that, and a Proxmox guest when a message has its
   name and no other guest shares it.
 - `mark_guest_power` never starts or stops a guest: it only says whether it should always be on.
 - `undo_change` asks when the audit log has a later entry of something the change also writes to, or
@@ -1934,7 +1944,8 @@ rows open: with four connections for the whole hub, either one stops it.
   presses Continue; after a restart every change of that turn needs a card. A change with no known end
   (`interrupted`: a restart, a turn that broke, the three minutes it has, or `no_answer`, which is what
   the API says of an order that was sent and got no answer, `fleet.NoAnswer`) makes any other on the same
-  target need one in the whole conversation (`Service.unsure`), and that card says so.
+  target need one in the whole conversation (`Service.unsure`), and that card says so. The web says what to look at to find out
+  (`whatToLookAt`, `src/lib/chatCard.ts`).
 - **Notices.** A turn that waits for a card, or that ends after a minute or more, sends an info
   notice (`chat.confirm`, `chat.done`) unless a page with the chat in view says within 10 seconds
   that it was seen (`POST …/seen`). The text does not say what the conversation is about, because
@@ -1956,8 +1967,8 @@ chat which entry it recorded; if that entry has an undo and the user is an
 administrator, the message offers it (`action.undo`, `POST /audit/{id}/undo`).
 
 Any other change **does not run**: Farranest writes a confirmation card from the
-tool and its arguments (never model text) and the turn stops; confirming runs it as the
-user and the turn continues; cancelling tells the
+tool, its arguments and the names of what their ids stand for (`Verdict.Names`; never model text) and the turn stops; confirming runs it as the
+user, offers its undo as above, and the turn continues; cancelling tells the
 model the person rejected it. A pending card
 expires in 1 h. If the conversation already holds untrusted data, the card says so
 (`tainted`). The web sends the open page with each message

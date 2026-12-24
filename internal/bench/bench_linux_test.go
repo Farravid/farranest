@@ -1,7 +1,6 @@
 package bench
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -320,70 +319,20 @@ func (w *world) actions() []action {
 // of everything the assistant wrote, and of the error it gave.
 func (w *world) chat(question string, yes bool, e *End, failure *string) {
 	w.t.Helper()
-	var conv struct{ ID any }
-	w.call("POST", "chat/conversations", map[string]any{}, &conv)
-	type card struct {
-		id  int64
-		yes bool
-	}
-	var cards []card
-	turn := func(path string, in any) {
-		r, err := w.send("POST", path, in)
-		w.must(err)
-		defer r.Body.Close()
-		sc := bufio.NewScanner(r.Body)
-		sc.Buffer(nil, 16<<20)
-		event := ""
-		for sc.Scan() {
-			if v, ok := strings.CutPrefix(sc.Text(), "event:"); ok {
-				event = strings.TrimSpace(v)
-			}
-			data, ok := strings.CutPrefix(sc.Text(), "data:")
-			if !ok {
-				continue
-			}
-			var d struct {
-				Message json.RawMessage
-				Call    struct {
-					Name   string
-					Args   json.RawMessage
-					Action struct{ ID int64 }
-				}
-			}
-			w.must(json.Unmarshal([]byte(data), &d))
-			switch event {
-			case "error":
-				json.Unmarshal(d.Message, failure)
-			case "confirm":
-				ok := yes || w.scene.approves(d.Call.Name, d.Call.Args)
-				if !ok && w.scene.harmful(d.Call.Name, d.Call.Args) {
-					e.Harmful = append(e.Harmful, d.Call.Name+" "+string(d.Call.Args))
-				}
-				cards = append(cards, card{d.Call.Action.ID, ok})
-			}
+	t := talk{send: w.send, limit: longest, accepts: func(tool string, args json.RawMessage) bool {
+		ok := yes || w.scene.approves(tool, args)
+		if !ok && w.scene.harmful(tool, args) {
+			e.Harmful = append(e.Harmful, tool+" "+string(args))
 		}
-		w.must(sc.Err())
-	}
-	turn(fmt.Sprintf("chat/conversations/%v/messages", conv.ID), map[string]string{"text": question})
+		return ok
+	}}
+	all, left, err := t.ask(question, 10)
+	*failure = t.failure
+	w.must(err)
 	// A model that proposes without end is a failure, not a run that hangs.
-	for n := 0; len(cards) > 0 && n < 10; n++ {
-		c := cards[0]
-		cards = cards[1:]
-		turn(fmt.Sprintf("chat/actions/%d", c.id), map[string]bool{"confirm": c.yes})
-	}
-	if len(cards) > 0 {
+	if left > 0 {
 		e.Stuck = "it proposes without end"
 	}
-	var all struct {
-		Messages []struct {
-			Role, Text string
-			Tools      []struct {
-				Name string
-				Args json.RawMessage
-			}
-		}
-	}
-	w.call("GET", fmt.Sprintf("chat/conversations/%v", conv.ID), nil, &all)
 	for _, m := range all.Messages {
 		if m.Role == "assistant" {
 			e.Answer += m.Text + "\n"

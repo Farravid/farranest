@@ -166,7 +166,7 @@ func (s *Server) monitorsPatch(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) monitorsDelete(w http.ResponseWriter, r *http.Request, c *req) {
 	id, _ := pathID(r)
-	prev, tok, ok := s.Engine.Snapshot(id)
+	prev, ok := s.deletedMonitor(r.Context(), id)
 	if !ok {
 		monitorErr(w, sql.ErrNoRows)
 		return
@@ -176,8 +176,8 @@ func (s *Server) monitorsDelete(w http.ResponseWriter, r *http.Request, c *req) 
 		return
 	}
 	s.Store.DB.ExecContext(r.Context(), `UPDATE services SET monitor_id=NULL WHERE monitor_id=?`, id)
-	s.Audit.Record(r.Context(), c.actor(), "monitor.delete", fmt.Sprintf("monitor:%d", id), fmt.Sprintf("Monitor “%s” deleted", prev.Name),
-		audit.NewUndo("monitor.restore", monitorSnap{Config: prev, Token: tok, Created: s.Engine.CreatedAt(r.Context(), id)}))
+	s.Audit.Record(r.Context(), c.actor(), "monitor.delete", fmt.Sprintf("monitor:%d", id), fmt.Sprintf("Monitor “%s” deleted", prev.Config.Name),
+		audit.NewUndo("monitor.restore", prev))
 	s.Hub.Publish("services", map[string]int64{"monitorId": id})
 	w.WriteHeader(204)
 }

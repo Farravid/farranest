@@ -59,8 +59,10 @@ type tool struct {
 	// Pins is Verdict.Pins.
 	Pins        func(w *world, a args) map[string]any
 	Destructive bool
-	Idempotent  bool
-	Params      []param
+	// Restorable: what it deletes can be put back from the audit log.
+	Restorable bool
+	Idempotent bool
+	Params     []param
 	// Untrusted are JSON paths of the response that come from outside Farranest
 	// (logs, names, check messages): an agent must not follow instructions in them.
 	Untrusted []string
@@ -524,7 +526,7 @@ var baseTools = []tool{
 		Build: func(a args) call {
 			return call{Method: "POST", Path: "/api/v1/tasks/" + id(a, "taskId") + "/run", Body: map[string]any{}}
 		}},
-	{Name: "delete_task", Title: "Delete a task", Scopes: admin, Class: Ask, Destructive: true,
+	{Name: "delete_task", Title: "Delete a task", Scopes: admin, Class: Ask, Destructive: true, Restorable: true,
 		Description: "Deletes a Farranest task: the agent stops it and deletes its script and units. With an API key it waits for a person's approval.",
 		Params:      []param{{Name: "taskId", Type: "integer", Desc: "Task id.", Required: true, Min: 1}},
 		Build:       func(a args) call { return call{Method: "DELETE", Path: "/api/v1/tasks/" + id(a, "taskId")} }},
@@ -822,11 +824,11 @@ var baseTools = []tool{
 	{Name: "check_updates", Title: "Check for updates", Scopes: admin, Class: Reversible, Idempotent: true,
 		Description: "Queries the logs now instead of waiting for the next round. Only if search is enabled in the settings.",
 		Build:       func(a args) call { return call{Method: "POST", Path: "/api/v1/updates/check"} }},
-	{Name: "delete_service", Title: "Delete service", Scopes: destructive, Class: Ask, Destructive: true,
+	{Name: "delete_service", Title: "Delete service", Scopes: destructive, Class: Ask, Destructive: true, Restorable: true,
 		Description: "Asks to delete a Home service. It is not deleted: it stays pending until a person approves it. Never use it to fix an incident.",
 		Params:      []param{{Name: "serviceId", Type: "integer", Desc: "Service id.", Required: true, Min: 1}},
 		Build:       func(a args) call { return call{Method: "DELETE", Path: "/api/v1/services/" + id(a, "serviceId")} }},
-	{Name: "delete_monitor", Title: "Delete monitor", Scopes: destructive, Class: Ask, Destructive: true,
+	{Name: "delete_monitor", Title: "Delete monitor", Scopes: destructive, Class: Ask, Destructive: true, Restorable: true,
 		Description: "Asks to delete a monitor and its history. It stays pending until a person approves it.",
 		Params:      []param{pMonitor("Monitor id.")},
 		Build:       func(a args) call { return call{Method: "DELETE", Path: "/api/v1/monitors/" + id(a, "monitorId")} }},

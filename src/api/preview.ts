@@ -2616,7 +2616,8 @@ const mkCall = (name: string, args: Record<string, unknown>, summary: string, op
 }
 const mkMsg = (role: ChatMessage['role'], text: string, at: number, tools: ChatToolCall[] = []): ChatMessage => ({ id: ++chatMsgSeq, role, text, createdAt: iso(at), tools, error: null, stopped: false })
 
-const doneAction = (description: string, result: string | null) => ({ id: 0, description, tainted: false, decidedAt: iso(now()) as string | null, result })
+const doneAction = (description: string, result: string | null, names: Record<string, string> = {}, why?: string) => ({ id: 0, description, tainted: false, decidedAt: iso(now()) as string | null, result, names, why })
+const containerName = (c: Container) => `${c.name} · ${machines.find((m) => m.id === c.machineId)?.name}`
 
 const chatConvs: MockConv[] = [
   {
@@ -2811,7 +2812,7 @@ async function* answer(c: MockConv, text: string): AsyncGenerator<ChatEv> {
     Object.assign(ctr, { state: 'running', startedAt: iso(now()) })
     record('container.restart', ctr.name, `Restarted ${ctr.name} from the assistant`)
     emit('container', { id: ctr.id })
-    yield* tool(msg, mkCall('restart_container', { container: ctr.id }, 'Restarted; healthy after 8 s', { action: doneAction(`Restart container: “${ctr.name}” on machine ${ctr.id.split(':')[0]}`, 'Restarted; healthy after 8 s') }), 1400)
+    yield* tool(msg, mkCall('restart_container', { container: ctr.id }, 'Restarted; healthy after 8 s', { action: doneAction(`Restart container: “${ctr.name}” on machine ${ctr.id.split(':')[0]}`, 'Restarted; healthy after 8 s', { container: containerName(ctr) }), targets: [`container:${ctr.id}`] }), 1400)
     return yield finish(c, false)
   }
 
@@ -2825,7 +2826,7 @@ async function* answer(c: MockConv, text: string): AsyncGenerator<ChatEv> {
     maintenance = [...maintenance, w]
     const auditId = record('maintenance.create', mon.name, 'Opened a 60 min maintenance window', () => (maintenance = maintenance.filter((x) => x !== w)))
     yield* say(msg, `I'm silencing the alerts of **${mon.name}** for an hour.`)
-    yield* tool(msg, mkCall('open_maintenance', { monitorIds: [mon.id], minutes: 60 }, 'Done', { action: { ...doneAction(`Open maintenance: “${mon.name}”, 60 minutes`, 'Done'), undo: { auditId, undoneAt: null } } }))
+    yield* tool(msg, mkCall('open_maintenance', { monitorIds: [mon.id], minutes: 60 }, 'Done', { action: { ...doneAction(`Open maintenance: “${mon.name}”, 60 minutes`, 'Done', { monitorIds: mon.name }), undo: { auditId, undoneAt: null } } }))
     return yield finish(c, false)
   }
 
@@ -2833,7 +2834,7 @@ async function* answer(c: MockConv, text: string): AsyncGenerator<ChatEv> {
     yield* say(msg, `Stopping **${ctr.name}** leaves its service down until you start it again. I need you to confirm it:`)
     const card = mkCall('stop_container', { container: ctr.id }, '', {
       state: 'pending',
-      action: { ...doneAction(`Stop container: “${ctr.name}” on machine ${ctr.id.split(':')[0]}`, null), id: ++chatActionSeq, decidedAt: null },
+      action: { ...doneAction(`Stop container: “${ctr.name}” on machine ${ctr.id.split(':')[0]}`, null, { container: containerName(ctr) }), id: ++chatActionSeq, decidedAt: null },
     })
     msg.tools.push(card)
     yield { event: 'confirm', data: { messageId: msg.id, call: clone(card) } }
@@ -2852,7 +2853,7 @@ async function* answer(c: MockConv, text: string): AsyncGenerator<ChatEv> {
     if (port) {
       const card = mkCall('edit_app_config', args, '', {
         state: 'pending',
-        action: { ...doneAction([`${what}: it changes services.jellyfin.ports; it changes more than limits, restarts and health check times`, ...diff].join('\n'), null), id: ++chatActionSeq, decidedAt: null },
+        action: { ...doneAction([`${what}: it changes services.jellyfin.ports; it changes more than limits, restarts and health check times`, ...diff].join('\n'), null, { container: containerName(ctr) }, 'it changes services.jellyfin.ports; it changes more than limits, restarts and health check times'), id: ++chatActionSeq, decidedAt: null },
       })
       yield* say(msg, `This moves **${ctr.name}** to another port, so I need you to confirm it:`)
       msg.tools.push(card)
@@ -2860,7 +2861,7 @@ async function* answer(c: MockConv, text: string): AsyncGenerator<ChatEv> {
       return yield finish(c, true)
     }
     const auditId = record('app.edit', ctr.name, `Changed ${path} of ${ctr.name}`, () => {})
-    yield* tool(msg, mkCall('edit_app_config', args, 'The app is running with the change', { action: { ...doneAction([what, ...diff].join('\n'), 'The app is running with the change'), undo: { auditId, undoneAt: null } } }), 1400)
+    yield* tool(msg, mkCall('edit_app_config', args, 'The app is running with the change', { action: { ...doneAction([what, ...diff].join('\n'), 'The app is running with the change', { container: containerName(ctr) }), undo: { auditId, undoneAt: null } } }), 1400)
     yield* say(msg, `**${ctr.name}** has twice the memory now, and its monitors pass.`)
     return yield finish(c, false)
   }
@@ -2990,13 +2991,13 @@ async function* decision(c: MockConv, id: number, confirm: boolean): AsyncGenera
   yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
   await sleep(1400)
   if (call.name === 'edit_app_config') {
-    record('app.edit', ctr?.name ?? '', `Changed ${call.args.path} of ${ctr?.name}`, () => {})
+    call.action!.undo = { auditId: record('app.edit', ctr?.name ?? '', `Changed ${call.args.path} of ${ctr?.name}`, () => {}), undoneAt: null }
     call.state = 'confirmed'
     call.summary = call.action!.result = 'The app is running with the change'
     yield { event: 'tool', data: { messageId: msg.id, call: clone(call) } }
     const [reply, start] = startAssistant(c)
     yield start
-    yield* say(reply, 'Done: the app is running with the change. You can undo it from the audit log.')
+    yield* say(reply, 'Done: the app is running with the change. You can undo it here.')
     return yield finish(c, false)
   }
   if (ctr) Object.assign(ctr, { state: 'exited' })

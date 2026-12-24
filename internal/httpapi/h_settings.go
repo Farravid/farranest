@@ -769,9 +769,7 @@ func (s *Server) registerUndo() {
 			return nil
 		}
 		if d.Created != nil && s.onlyOf(ctx, *d.Created, d.Service.ID) {
-			if cfg, tok, ok := s.Engine.Snapshot(*d.Created); ok {
-				now.Monitor = &monitorSnap{Config: cfg, Token: tok, Created: s.Engine.CreatedAt(ctx, cfg.ID)}
-			}
+			now.Monitor, _ = s.deletedMonitor(ctx, *d.Created)
 		}
 		if d.Monitor != nil {
 			now.Created = &d.Monitor.Config.ID
@@ -801,6 +799,9 @@ func (s *Server) registerUndo() {
 			s.warnKept(ctx, fmt.Sprintf("monitor:%d", d.Monitor.Config.ID), kept, cleared)
 		}
 		_, err := s.saveService(ctx, &d.Service)
+		if d.Monitor != nil {
+			s.giveBack(ctx, *d.Monitor)
+		}
 		if d.Service.Source != "manual" {
 			db.ExecContext(ctx, `UPDATE discovered SET state='accepted' WHERE source=? AND source_ref=?`, d.Service.Source, d.Service.SourceRef)
 		}
@@ -907,6 +908,7 @@ func (s *Server) registerUndo() {
 		default:
 			db.ExecContext(ctx, `UPDATE services SET monitor_id=? WHERE id=? AND monitor_id IS NULL`, d.Config.ID, *d.Config.ServiceID)
 		}
+		s.giveBack(ctx, d)
 		return nil
 	})
 	s.Audit.Handle("ignored.restore", s.restoreIgnored)

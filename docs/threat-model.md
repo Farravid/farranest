@@ -841,8 +841,14 @@ without an account, so its port is treated as reachable by anyone
   conversation.
   Naming is not agreeing: «do not touch jellyfin» names it too. The code does not tell
   them apart; there only the AI's reading of the message holds it back.
-  What the person pastes counts as said by them: a pasted log that names a container
-  lets the AI restart that container.
+  What the person pastes does not count as said by them when it shows that it is quoted: a code
+  block, a line that starts with `>`, a line of a log, a terminal or a list of containers that starts
+  as those do (a date, a level in capitals or before a sign, fields, an address, `user@machine:`), or a phrase
+  between quotes that are closed. What is left is text pasted with none of those signs, such as a
+  paragraph of somebody else's message, a log in a format of its own, or a quote that is not closed, has
+  another one inside or comes after a loose quotation mark: a container it names can be restarted without a card.
+  Two names that differ only in their accents, a name that is inside a longer one, and an incident
+  number when something is called "incident 12", need the card.
 - **A stuck AI cannot loop**: one change per answer and three per message go without a
   card, and from the fourth on it asks; what the person approves does not count. A second one on
   the same thing in the same turn asks, whichever tool it uses and also after a
