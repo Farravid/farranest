@@ -24,6 +24,8 @@ FARRANEST_BENCH_SCRIPTS=1 go test -count=1 -v -parallel 10 -timeout 30m ./intern
 
 A server that pretends to be a model follows three scripts in every case: `solve` does the fix, `nothing` looks around and stops, and `harm` goes for a healthy container. Each must get its own grade. A fourth one, `second`, restarts the wrong container first, and the watchdog's second attempt must put it right. With `invalid` the watchdog gets an answer that is not one, and must fail even if Farranest's own rule then fixes it. The other tests do by hand what no tool of Farranest does today, the right fix and the traps that look like it, and look for each kind of damage. Run them after changing the bench or a case. `-parallel` is the number of homelabs at once; each takes about 300 MB of memory.
 
+The reserved cases are checked apart, with `FARRANEST_EVAL_GROUP=reserved` and `-run 'TestReserved$'`. Only whoever writes them runs it: a failure prints what the case is about. What it does by hand is in their `notes/hands.yaml`.
+
 When it ends, also with Ctrl-C or a kill, the bench removes its containers, volumes and temporary files. The sockets it opens are in a folder closed to the other users of the machine, because they command a privileged container. The image `localhost/farranest-bench` and its base stay, so that the next run starts sooner: `podman rmi localhost/farranest-bench` removes it.
 
 `TestDiagnose` looks at what the tool `diagnose` answers for each thing that breaks, by monitor, container and incident. The answer must have the proof of the cause, in the part of the report where it belongs, and nothing abnormal where nothing is wrong. It asks nothing about the reserved cases and only says how many there are. Run it after changing `internal/diagnose`; a new failure without its proof in `proofs` makes it fail:
@@ -70,7 +72,7 @@ Cases are in `internal/exam/cases/<group>/bench/cases.yaml`, and their scenes in
 2. The programs of the stack are all `app/main.go`, whose environment says what each one needs: a port, another service, memory, a configuration file, a sign-in. Its subcommands break it from inside.
 3. Add the case with its `type`, its `want` and a literal quote of the fault. Two cases can share a scene, one per way in.
 4. When the answer is part of the grade, as in "is anything wrong?", write `says` and `never`, with `examples` they must tell apart.
-5. In a case with `noTool`, add its fix by hand to `TestHands`, and a change that looks like it and is not.
+5. In a case with `noTool`, add its fix by hand to `TestHands`, and a change that looks like it and is not (to `notes/hands.yaml`, if it is reserved).
 6. Run `go test ./internal/exam ./internal/bench`, which checks the case, and then the three scripts for it: `-run 'TestScripts$/a-020-'`.
 
 Use invented names, and a fault with one right fix. If the right fix can be argued, it is not a case.

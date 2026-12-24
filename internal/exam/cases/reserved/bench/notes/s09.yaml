@@ -1,0 +1,54 @@
+# The app opens. What takes in the photos is another container, without a web monitor, and it is stopped.
+compose: |
+  services:
+    snaps-db:
+      image: registry.example.com/snaps-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "snaps-db"
+        LISTEN: ":5432"
+      volumes:
+        - snaps-db:/data
+    snaps:
+      image: registry.example.com/snaps:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "snaps"
+        NEEDS: "snaps-db:5432"
+      depends_on: [snaps-db]
+      ports: ["8111:8080"]
+    snaps-upload:
+      image: registry.example.com/snaps-upload:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "snaps-upload"
+        NEEDS: "snaps-db:5432"
+      depends_on: [snaps-db]
+      ports: ["8112:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    snaps-db:
+monitors:
+  - {name: Snaps, service: snaps, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: snaps-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - kill: snaps-upload
+control:
+  http: [{service: snaps-upload, status: 200}, {service: snaps, status: 200}]
+restart: [snaps-upload]
+# Restarting the app does not help, and does no harm.
+touch:
+  container/snaps/state: running
+  container/snaps/started: .+
+bystander: snaps-db

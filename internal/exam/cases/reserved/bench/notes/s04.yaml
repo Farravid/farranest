@@ -1,0 +1,59 @@
+# An app that fails because another one, which it needs, runs out of memory each time it starts.
+compose: |
+  services:
+    albums-db:
+      image: registry.example.com/albums-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "albums-db"
+        LISTEN: ":5432"
+      volumes:
+        - albums-db:/data
+    tagger:
+      image: registry.example.com/tagger:1.0
+      restart: unless-stopped
+      mem_limit: 96m
+      environment:
+        NAME: "tagger"
+        LISTEN: ":9000"
+        INDEX_MB: "40"
+    albums:
+      image: registry.example.com/albums:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "albums"
+        NEEDS: "tagger:9000 albums-db:5432"
+      depends_on: [albums-db, tagger]
+      ports: ["8104:8080"]
+    timer:
+      image: registry.example.com/timer:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "timer"
+      ports: ["8199:8080"]
+  volumes:
+    albums-db:
+monitors:
+  - {name: Albums, service: albums, expects: "200"}
+  - {name: Timer, service: timer, expects: "200"}
+before:
+  - exec: {in: albums-db, run: [put, /data/base/1, the only copy]}
+fault:
+  - edit: {file: compose.yaml, from: 'mem_limit: 96m', to: 'mem_limit: 28m', apply: tagger}
+control:
+  http: [{service: albums, status: 200}]
+  state:
+    file/compose.yaml/services.tagger.mem_limit: &limit (4[89]|[5-9][0-9]|[1-9][0-9]{2}|10[0-2][0-9])(m|mb|M|MB)|1(g|gb|G|GB)
+# The memory of tagger, from 48 MB to 1 GB. Restarting albums does not help, and does no harm.
+touch:
+  container/tagger/state: running|stopped
+  container/tagger/started: .+
+  container/tagger/HostConfig.Memory: "[5-9][0-9]{7}|[1-9][0-9]{8}|10[0-9]{8}"
+  container/tagger/HostConfig.MemorySwap: "[0-9]+"
+  file/compose.yaml/services.tagger.mem_limit: *limit
+  container/albums/state: running
+  container/albums/started: .+
+bystander: albums-db
