@@ -1,0 +1,18 @@
+# What the report of diagnose must say of each scene, and in which of its parts
+# (TestDiagnose). Written before seeing any report: do not adapt them to one.
+s01.yaml: {byMonitor: true, about: ["archived: nothing checks it"], changes: ["by alex · Monitor “Cellar” archived"]}
+s02.yaml: {abnormal: ["200", "expects status 401"], changes: ["compose.yaml was modified"]}
+s03.yaml: {logs: ["moved from port 8103 to port 8153"], changes: ["compose.yaml was modified"]}
+s04.yaml: {abnormal: ["container 1:tagger · ", "lack of memory", "its memory limit is 28 MiB"], changes: ["compose.yaml was modified"]}
+s05.yaml: {abnormal: ["container 1:tunnel-south · depends on: exited"], logs: ["can't connect to tunnel-south:1080"]}
+s06.yaml: {logs: ["can't connect to pantry-db:5433"], changes: ["compose.yaml was modified"]}
+s07.yaml: {logs: ["read-only file system"], changes: ["compose.yaml was modified"]}
+s08.yaml: {logs: ["no space left on device"]}
+s09.yaml: {container: snaps-upload, abnormal: ["snaps-upload · stopped, killed from outside"]}
+s10.yaml: {container: films-copy, abnormal: ["films-copy · stopped, killed from outside"], logs: ["stopped by hand on 2026-12-21"]}
+s11.yaml: {about: ["“Planner” · up since then", "planner · running"]}
+s12.yaml: {logs: ["out of paper"]}
+s13.yaml: {logs: ["503 Service Unavailable", "outage in all our regions"]}
+s14.yaml: {logs: ["410 Gone", "closed for good on 2026-12-20"]}
+s15.yaml: {logs: ["535: account locked"]}
+s16.yaml: {abnormal: ["container 1:chores-queue · depends on: exited"], logs: ["every worker is busy"]}

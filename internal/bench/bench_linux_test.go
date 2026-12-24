@@ -217,6 +217,7 @@ const patience = 40 * time.Second
 
 type incident struct {
 	ID           int64
+	MonitorID    int64
 	EndedAt      *time.Time
 	SuppressedBy *int64
 	Diagnoses    []struct {
