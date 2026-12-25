@@ -34,13 +34,13 @@ type delivery struct {
 }
 
 // jsonObject finds the JSON object in a model's answer (some wrap it in a
-// code fence or say a word first).
+// code fence or say a word first), with a misplaced bracket mended.
 func jsonObject(s string) string {
 	i, j := strings.IndexByte(s, '{'), strings.LastIndexByte(s, '}')
 	if i < 0 || j < i {
 		return ""
 	}
-	return s[i : j+1]
+	return fixBrackets(s[i : j+1])
 }
 
 // errAnswer: the model answered, but not with the JSON its mode's contract
