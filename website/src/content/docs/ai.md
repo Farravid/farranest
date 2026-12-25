@@ -137,7 +137,7 @@ Besides the assistant, five agents call the model at fixed moments. Each has edi
 
 The watchdog reads the [skills](#skills) and the documentation too. The agents read with their own narrow permissions and never delete anything. A remedy task is a task of the incident's machine whose name starts with `remedy-`, with a manual trigger, enabled and applied. Its script runs as root, and if the watchdog's autopilot policy is *automatic* it runs without asking: give that name only to narrow fixes that are safe to repeat. With AI off, or over budget with no model at home, Farranest's own rules decide instead.
 
-An agent reads for as long as it finds something new and its time allows. If its answer is not in the shape Farranest needs, Farranest tells it what is wrong and asks once more. If the model's server is down, runs out of time or still gives no usable answer, the call fails with that reason in the log and Farranest's rules decide.
+An agent reads for as long as it finds something new and its time allows. If its answer is not in the shape Farranest needs, Farranest tells it what is wrong and asks once more. A map diagram whose only fault is a bracket too many or too few is mended without asking. If the model's server is down, runs out of time or still gives no usable answer, the call fails with that reason in the log and Farranest's rules decide.
 
 ### What the watchdog can do
 
