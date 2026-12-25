@@ -27,6 +27,8 @@ type model struct {
 	calls []perfiles.Call
 	err   func(n int) error
 	aside string // kind it sets aside
+	skip  string // kind it leaves out while skips lasts
+	skips int
 	also  []also
 	act   func(c perfiles.Call) (pilotgate.Request, error)
 	req   *pilotgate.Request
@@ -42,7 +44,11 @@ func (m *model) Run(_ context.Context, c perfiles.Call) (perfiles.Reply, error) 
 		}
 	}
 	a := answer{Findings: []verdict{}, Also: m.also}
+	m.skips--
 	for _, k := range keyLine.FindAllStringSubmatch(c.User, -1) {
+		if k[2] == m.skip && m.skips >= 0 {
+			continue
+		}
 		a.Findings = append(a.Findings, verdict{Key: k[1], Tell: k[2] != m.aside, Why: "why " + k[2]})
 	}
 	rep := perfiles.Reply{Model: "scripted"}
@@ -489,5 +495,79 @@ func TestDiskTrend(t *testing.T) {
 		if left, why := fillsIn(c.pts, "d", last, now); (why == "" && left < 14) != c.want {
 			t.Errorf("%s: %v %s", name, left, why)
 		}
+	}
+}
+
+// What the answer leaves out is asked once more, on its own, before anyone is told.
+func TestLeftOutIsAskedAgain(t *testing.T) {
+	for skips, failed := range map[int]int{1: 0, 2: 1} {
+		f := newFixture(t)
+		f.house.Machines = append(f.house.Machines, fleet.Machine{ID: 2, Name: "spare", Status: "up", Look: "ready"})
+		f.house.Routes = []Route{{Host: "wiki.example.com", Text: "Can't find 'wiki:80' among the containers, machines or devices"}}
+		f.model.skip, f.model.skips, f.model.aside = BrokenConnection, skips, BrokenConnection
+		run := f.review()
+		x := f.open()["broken_connection route:wiki.example.com"]
+		if len(f.model.calls) != 2 || run.Parts != 2 || run.Failed != failed {
+			t.Fatalf("%d calls, %+v", len(f.model.calls), run)
+		}
+		if again := f.model.calls[1].User; strings.Contains(again, "# Machine") || !strings.Contains(again, "wiki.example.com") {
+			t.Errorf("asked again with:\n%s", again)
+		}
+		// Not judged after two times is told: silence would hide it.
+		if (x.Verdict == Aside) != (failed == 0) || (x.NotifiedAt == nil) != (failed == 0) {
+			t.Errorf("%d times left out: %+v", skips, x)
+		}
+	}
+}
+
+func TestLogOfLoginSessionsAndWhenItWas(t *testing.T) {
+	f := newFixture(t)
+	f.lines("journal:1", "cron.service", "started", 3*day)
+	f.lines("journal:1", "session-71.scope", "VM 100 command failed: timeout", 5*time.Hour, 5*time.Hour)
+	f.lines("journal:1", "session-72.scope", "VM 100 command failed: timeout", 3*time.Hour, 3*time.Hour)
+	f.review()
+	if x := f.open(); len(x) != 1 || !strings.Contains(x["log_errors unit:1:"].Detail, "4 times") {
+		t.Fatalf("%+v", x)
+	}
+	if u := f.model.calls[0].User; !strings.Contains(u, "Last seen 3h0m0s before this review") {
+		t.Errorf("%s", u)
+	}
+}
+
+func TestInfoLineIsNotAnError(t *testing.T) {
+	f := newFixture(t)
+	line := `INFO:     127.0.0.1:33256 - "GET /mcp HTTP/1.1" 406 Not Acceptable`
+	f.lines("1:web", "", line, time.Hour, 2*time.Hour)
+	f.model.also = []also{{Kind: LogErrors, Container: "1:web", Quote: line, Why: "x"}}
+	if run := f.review(); run.Discarded != 1 || len(f.open()) != 0 {
+		t.Fatalf("%+v %v", run, f.open())
+	}
+	for _, l := range []string{`INFO:     192.0.2.4:33256 - "POST /api HTTP/1.1" 500 Internal Server Error`, "Trace: Error: connect ECONNREFUSED", "debug server failed: fatal error"} {
+		if notError.MatchString(l) {
+			t.Errorf("not an error: %s", l)
+		}
+	}
+}
+
+// What was asked for in the first answer is not asked for again, nor forgotten.
+func TestActionOfALeftOutFinding(t *testing.T) {
+	f := newFixture(t)
+	f.lines("1:web", "", "started", 3*day)
+	f.lines("1:web", "", "fatal: the database connection hangs", time.Hour, time.Hour, time.Hour)
+	f.model.skip, f.model.skips = LogErrors, 1
+	f.model.act = func(c perfiles.Call) (pilotgate.Request, error) {
+		if len(f.model.calls) > 1 {
+			f.model.act = nil
+			if _, err := c.Act("run_runbook", map[string]any{"runbookId": "restart", "target": "1:web"}); err == nil {
+				t.Error("asked for twice")
+			}
+			return pilotgate.Request{}, errors.New("no")
+		}
+		return c.Act("run_runbook", map[string]any{"runbookId": "restart", "target": "1:web"})
+	}
+	f.review()
+	x := f.open()["log_errors container:1:web"]
+	if len(f.model.calls) != 2 || !strings.Contains(f.model.calls[1].User, "You already asked for") || x.ActionID != 7 {
+		t.Fatalf("%d calls, %+v", len(f.model.calls), x)
 	}
 }

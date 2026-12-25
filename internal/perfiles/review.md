@@ -14,6 +14,7 @@ A part of the house, machine by machine: its state, what its diagnosis finds abn
 
 - Tell it when a person can do something about it and leaving it has a cost: lost data, an app that stops, a full disk.
 - Set it aside when you know why it is harmless: something a person did on purpose, a test container, a backup that shrank because its app was cleaned up, an error that the app retries and solves. Say what makes it harmless.
+- "Last seen" is when an error last showed in its log. Minutes ago, it goes on; hours ago, it is something that happened: say when, and look at what was going on then before you advise anything.
 - When in doubt, tell it, and say what would clear the doubt.
 - A finding the person was already told is judged again with today's data.
 

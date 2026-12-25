@@ -35,7 +35,9 @@ var (
 	varying   = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f-]{27}\b|\b(0x)?[0-9a-f]*[0-9][0-9a-f]{7,}\b|[0-9]+`)
 	saysError = regexp.MustCompile(`(?i)error|fatal|panic|fail|critical`)
 	// notError are lines that say the word and are fine.
-	notError = regexp.MustCompile(`(?i)\b(0|no|without) errors?\b|errors?["']?\s*[:=]\s*(\[\]|["']?(0\b|null|nil|<nil>|none|false|["',}]|$))|level["']?\s*[:=]\s*["']?(info|debug|trace)|[\[| ](info|debug|trace)[\]| :]`)
+	notError = regexp.MustCompile(`(?i)\b(0|no|without) errors?\b|errors?["']?\s*[:=]\s*(\[\]|["']?(0\b|null|nil|<nil>|none|false|["',}]|$))|level["']?\s*[:=]\s*["']?(info|debug|trace)|[\[| ](info|debug|trace)[\]| :]|^info: .*" [1-4][0-9][0-9]\b`)
+	// loginSession is the unit of whoever ran the command, another one each time.
+	loginSession = regexp.MustCompile(`^session-\w+\.scope$`)
 )
 
 // pattern is an error without what varies, which tells it from the others, and
@@ -69,6 +71,7 @@ func pattern(line string) (pat, probe string) {
 type repeated struct {
 	line, pattern, probe string
 	n                    int
+	last                 int64
 }
 
 // repeats are the errors that show many times, the most frequent first.
@@ -82,7 +85,7 @@ func repeats(lines []agentproto.LookLine) []repeated {
 		if seen[pat] == nil {
 			seen[pat] = &repeated{pattern: pat, probe: probe}
 		}
-		seen[pat].line = l.Line
+		seen[pat].line, seen[pat].last = l.Line, l.T
 		seen[pat].n++
 	}
 	var out []repeated
@@ -225,7 +228,11 @@ func (s *Service) journal(ctx context.Context, m fleet.Machine, was map[string][
 	units := map[string][]agentproto.LookLine{}
 	for _, x := range l.Lines {
 		if !notError.MatchString(x.Line) {
-			units[x.Unit] = append(units[x.Unit], x)
+			u := x.Unit
+			if loginSession.MatchString(u) {
+				u = "" // the machine's
+			}
+			units[u] = append(units[u], x)
 		}
 	}
 	for res := range was {
@@ -278,7 +285,7 @@ func (l source) look(lines []agentproto.LookLine) (out []reading) {
 		case err != nil:
 			out = append(out, unknown(c, fmt.Sprintf(logUnread, clip(err.Error(), 200))))
 		case n > 0:
-			c.Detail, c.Proof = times(n), clip(got[n-1].Line, maxProof)
+			c.Detail, c.Proof, c.Last = times(n), clip(got[n-1].Line, maxProof), got[n-1].T
 			if f.KnownAt == nil {
 				free--
 			}
@@ -305,7 +312,7 @@ func (l source) look(lines []agentproto.LookLine) (out []reading) {
 	for _, r := range many[:len(many)-more] {
 		before, cut, err := same(l.read, week, LogErrors, r.pattern, r.probe)
 		c := l.base
-		c.Pattern, c.Probe, c.Proof, c.Detail = r.pattern, r.probe, clip(r.line, maxProof), times(r.n)
+		c.Pattern, c.Probe, c.Proof, c.Detail, c.Last = r.pattern, r.probe, clip(r.line, maxProof), times(r.n), r.last
 		switch {
 		case err != nil:
 			return append(out, unknown(l.base, fmt.Sprintf(logUnread, clip(err.Error(), 200))))

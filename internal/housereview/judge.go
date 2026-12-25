@@ -115,7 +115,7 @@ func (s *Service) parts(ctx context.Context, h House, asks []ask, odd map[int64]
 		}
 		acts := false
 		for _, a := range of[m.ID] {
-			ps = append(ps, piece{text: a.line(), ask: &a})
+			ps = append(ps, piece{text: a.line(h.Now), ask: &a})
 			acts = acts || a.Container != "" || a.Unit != ""
 		}
 		if acts && s.Remedies != nil {
@@ -132,7 +132,7 @@ func (s *Service) parts(ctx context.Context, h House, asks []ask, odd map[int64]
 	}
 	ps := unread("")
 	for _, a := range of[0] {
-		ps = append(ps, piece{text: a.line(), ask: &a})
+		ps = append(ps, piece{text: a.line(h.Now), ask: &a})
 	}
 	if len(ps) > 0 {
 		block("# The house", ps)
@@ -152,10 +152,13 @@ func (u Unread) line() string {
 	return l + ": " + clip(u.Why, 300)
 }
 
-func (a ask) line() string {
+func (a ask) line(now time.Time) string {
 	l := fmt.Sprintf("- %s [%s] %s. %s", a.key, a.Kind, clip(a.Title, 200), clip(a.Detail, 400))
 	if a.Proof != "" {
 		l += ". Line: " + a.Proof
+	}
+	if a.Last > 0 {
+		l += fmt.Sprintf(". Last seen %s before this review", max(0, now.Sub(time.UnixMilli(a.Last))).Round(time.Minute))
 	}
 	if a.told != nil {
 		l += ". The person was told on " + a.told.Format("2006-01-02")
@@ -245,27 +248,42 @@ func parse(text string) (a answer, err error) {
 }
 
 // judge asks the agent about every part. A part that fails leaves its findings
-// as the code wrote them.
+// as the code wrote them, and so does one that leaves them out twice.
 func (s *Service) judge(ctx context.Context, h House, asks []ask, odd map[int64][]string, run *Run) (answered bool, err error) {
 	parts := s.parts(ctx, h, asks, odd, run.Unread)
-	run.Parts = len(parts)
+	first := len(parts)
 	var last error
-	for i, p := range parts {
+	var left []ask
+	for i := 0; i < len(parts); i++ {
+		p := parts[i]
+		run.Parts = len(parts)
 		if ctx.Err() != nil {
 			run.Failed += len(parts) - i
 			return answered, ctx.Err()
 		}
-		if err := s.part(ctx, p, i, len(parts), run); err != nil {
+		out, err := s.part(ctx, p, i, len(parts), run)
+		if err != nil {
 			run.Failed++
 			last = err
 			if errors.Is(err, perfiles.ErrOff) {
-				run.Failed = len(parts) - i
+				run.Failed += len(parts) - i - 1
 				break // no model, or its budget is spent: the rest would be the same
 			}
 			s.log().Warn("house review: a part got no answer", "part", i+1, "err", err)
-			continue
+		} else {
+			answered = true
+			if i >= first && len(out) > 0 {
+				run.Failed++
+			}
+			left = append(left, out...)
 		}
-		answered = true
+		// Once more for what was left out, with only its machines.
+		if i == first-1 && len(left) > 0 {
+			h.Machines = slices.DeleteFunc(slices.Clone(h.Machines), func(m fleet.Machine) bool {
+				return !slices.ContainsFunc(left, func(a ask) bool { return a.MachineID == m.ID })
+			})
+			parts = append(parts, s.parts(ctx, h, left, nil, nil)...)
+		}
 	}
 	if !answered && last != nil {
 		return false, fmt.Errorf("%w: %w", errNoAnswer, last)
@@ -273,7 +291,8 @@ func (s *Service) judge(ctx context.Context, h House, asks []ask, odd map[int64]
 	return answered || len(parts) == 0, nil
 }
 
-func (s *Service) part(ctx context.Context, p *part, i, of int, run *Run) error {
+// part asks about one part, and gives the findings that the answer leaves out.
+func (s *Service) part(ctx context.Context, p *part, i, of int, run *Run) (left []ask, err error) {
 	user := fmt.Sprintf("House review of %s: %d machines and %d containers. This is part %d of %d.\n\n%s", run.At.Format("2006-01-02 15:04"), run.Machines, run.Containers, i+1, of,
 		llm.WrapWhole("house", p.text.String()))
 	acted := "" // the key of the finding the action is for
@@ -314,11 +333,11 @@ func (s *Service) part(ctx context.Context, p *part, i, of int, run *Run) error 
 		run.Model = rep.Model
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	a, err := parse(rep.Text)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	byKey := map[string]ask{}
 	for _, x := range p.asks {
@@ -335,12 +354,12 @@ func (s *Service) part(ctx context.Context, p *part, i, of int, run *Run) error 
 			say = Tell
 		}
 		if err := s.Store.judge(ctx, x.row, say, clip(strings.TrimSpace(f.Why), 600), clip(strings.TrimSpace(f.Todo), 400)); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if x, ok := byKey[acted]; ok && rep.Action != "" {
 		if err := s.Store.acted(ctx, x.row, rep.Action, rep.ActionID); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	for n, f := range a.Also {
@@ -348,7 +367,23 @@ func (s *Service) part(ctx context.Context, p *part, i, of int, run *Run) error 
 			run.Discarded++
 		}
 	}
-	return nil
+	left = p.without(a)
+	for j := range left {
+		if left[j].key == acted && rep.Action != "" {
+			left[j].action = rep.Action
+		}
+	}
+	return left, nil
+}
+
+// without are the findings that a has nothing about.
+func (p *part) without(a answer) (left []ask) {
+	for _, x := range p.asks {
+		if !slices.ContainsFunc(a.Findings, func(f verdict) bool { return strings.TrimSpace(f.Key) == x.key }) {
+			left = append(left, x)
+		}
+	}
+	return left
 }
 
 // missing asks again for the findings the answer leaves out.
@@ -358,10 +393,8 @@ func (p *part) missing(text string) string {
 		return ""
 	}
 	var left []string
-	for _, x := range p.asks {
-		if !slices.ContainsFunc(a.Findings, func(f verdict) bool { return strings.TrimSpace(f.Key) == x.key }) {
-			left = append(left, x.key)
-		}
+	for _, x := range p.without(a) {
+		left = append(left, x.key)
 	}
 	if len(left) == 0 {
 		return ""

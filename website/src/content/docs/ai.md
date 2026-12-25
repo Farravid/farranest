@@ -177,7 +177,7 @@ Farranest gathers the facts first, without the model. It looks for:
 - errors that are new in the logs of the containers and the machines;
 - connections to something that is gone, monitors that watch nothing, and machines without a backup or a monitor.
 
-The agent then reads what is odd, looks further with read-only tools, and decides what deserves a notice, why, and what to do. A large homelab goes to the model in parts, and if one part fails the others go on. What the model did not judge is shown as Farranest read it. The agent can also report something else it read in a container's log, but only with the exact line: Farranest looks for that line again, and discards the finding if it is not there.
+The agent then reads what is odd, looks further with read-only tools, and decides what deserves a notice, why, and what to do. A large homelab goes to the model in parts, and if one part fails the others go on. What an answer leaves out is asked once more. What the model still did not judge is shown as Farranest read it, and you are told. The agent can also report something else it read in a container's log, but only with the exact line: Farranest looks for that line again, and discards the finding if it is not there.
 
 You get one notice, and only when there is something new. What you were already told stays on the page without another notice, unless it gets more serious. *I know* keeps a finding on the page and out of the notices for as long as it lasts. *Set aside* lists what the agent thought was not worth a notice, with its reason. Two different errors of the same container are two findings, so knowing about one does not hide the other. A log shows at most three that you have not marked as known, and says how many more there are.
 
@@ -188,7 +188,7 @@ A finding ends only when a review has checked that it is gone. For each thing it
 - Whether the name in a variable such as `DB_HOST` exists, when the agent of that machine is from an earlier version: it does not send the names in `extra_hosts`. Reinstall it.
 - Whether a machine has a backup, when the answer depends on Proxmox and Proxmox does not answer.
 
-Farranest only follows variables that are surely the address of a connection, such as `DB_HOST` or `REDIS_URL`. Of the backup tools, only restic says how much each copy read, so only its jobs are checked for shrinking.
+Farranest only follows variables that are surely the address of a connection, such as `DB_HOST` or `REDIS_URL`. A proxy route is a finding when it leads to a container name that does not exist. An address Farranest does not know may be of something it does not watch, so the map says so and the review leaves it out. Of the backup tools, only restic says how much each copy read, so only its jobs are checked for shrinking.
 
 The line of a log, and the agent's words about it, need the *logs* permission. Without it, the finding is shown and says that the permission is missing.
 

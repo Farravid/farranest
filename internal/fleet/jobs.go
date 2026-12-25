@@ -72,6 +72,7 @@ type storedJob struct {
 	agentproto.Job
 	Back    int64 `json:"back,omitempty"`    // jobState.back, unix ms
 	PastCut bool  `json:"pastCut,omitempty"` // jobState.pastCut
+	Gone    bool  `json:"gone,omitempty"`    // jobState.gone
 }
 
 // gone: the machine's last report didn't mention the job (its timer was
@@ -162,6 +163,11 @@ func (f *Fleet) IngestJobs(ctx context.Context, id int64, r agentproto.JobsRepor
 			f.Log.Warn("saving job past the cut", "job", dbID, "err", err)
 			return
 		}
+	}
+	// Said and not left to seen_at: with no job left, nothing newer tells.
+	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET data=json_set(data,'$.gone',json('true')) WHERE machine_id=? AND seen_at<? AND json_extract(data,'$.gone') IS NULL`, id, now.UnixMilli()); err != nil {
+		f.Log.Warn("saving the jobs that are gone", "machine", id, "err", err)
+		return
 	}
 	names := make([]any, 0, len(r.Stores)+1)
 	names = append(names, id)
@@ -997,6 +1003,9 @@ func (f *Fleet) loadJobs(ctx context.Context) error {
 			s := &jobState{Job: j.Job, dbID: id, seen: time.UnixMilli(seen), pastCut: j.PastCut}
 			if j.Back > 0 {
 				s.back = time.UnixMilli(j.Back)
+			}
+			if j.Gone {
+				s.gen = -1
 			}
 			m.jobs = append(m.jobs, s)
 			byID[id] = s

@@ -14,6 +14,7 @@ import (
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/proxy"
 )
 
 // Facts is everything the map is built from. Build reads nothing else.
@@ -801,6 +802,27 @@ func (b *builder) proxy() *cref {
 	return best
 }
 
+// nativeProxy is the machine whose proxy is a service and not a container; nil
+// when several could be.
+func (b *builder) nativeProxy(kind proxy.Kind, ms []*mfacts) (pm *mfacts) {
+	unit := map[proxy.Kind]string{proxy.Caddyfile: "caddy.service", proxy.TraefikAPI: "traefik.service"}[kind]
+	for _, mf := range ms {
+		if !slices.ContainsFunc(b.f.Units[mf.m.ID], func(u agentproto.Unit) bool {
+			return u.ActiveState == "active" && u.Name == unit
+		}) {
+			continue
+		}
+		if mf.m.Local {
+			return mf
+		}
+		if pm != nil {
+			return nil
+		}
+		pm = mf
+	}
+	return pm
+}
+
 func (b *builder) routes(ms []*mfacts) {
 	px := b.proxy()
 	for _, rt := range b.f.Routes {
@@ -811,7 +833,7 @@ func (b *builder) routes(ms []*mfacts) {
 		if px != nil {
 			b.edge("proxies", px.id, id, "", b.src(discovery.ProxySource, rt.Host))
 		}
-		target, why := b.resolve(rt.Upstream, px, ms)
+		target, why := b.resolve(rt.Upstream, rt.Kind, px, ms)
 		if target != "" {
 			b.edge("routes_to", id, target, upstreamPort(rt.Upstream), b.src(discovery.ProxySource, rt.Host+" → "+rt.Upstream))
 			n.Status, n.StatusText = b.nodes[target].Status, nil
@@ -835,7 +857,7 @@ func upstreamPort(up string) string {
 }
 
 // resolve finds what a reverse_proxy upstream points at.
-func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
+func (b *builder) resolve(up string, kind proxy.Kind, px *cref, ms []*mfacts) (string, string) {
 	if strings.TrimSpace(up) == "" {
 		return "", "The route does not forward to any service (it has no reverse_proxy)"
 	}
@@ -858,6 +880,8 @@ func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
 	var pm *mfacts
 	if px != nil {
 		pm = px.m
+	} else {
+		pm = b.nativeProxy(kind, ms)
 	}
 	// The host itself: localhost, host.docker.internal, a machine's address or name.
 	var onMachine *mfacts
@@ -867,7 +891,7 @@ func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
 	default:
 		if ip, err := netip.ParseAddr(host); err == nil {
 			onMachine = holder(ms, ip, "")
-		} else if pm == nil || b.findCtr(pm, host, nil) == nil { // Docker resolves its containers first
+		} else if px == nil || b.findCtr(pm, host, nil) == nil { // Docker resolves its containers first
 			onMachine = named(ms, host)
 		}
 	}
@@ -901,7 +925,7 @@ func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
 		return onMachine.id, ""
 	}
 	// A container name, compose service or alias: the proxy's machine first.
-	if pm != nil {
+	if px != nil {
 		if r := b.findCtr(pm, host, nil); r != nil {
 			return r.id, ""
 		}
@@ -918,6 +942,11 @@ func (b *builder) resolve(up string, px *cref, ms []*mfacts) (string, string) {
 				return id, ""
 			}
 		}
+	}
+	// Only a name of Docker's has to be in the house: an address may be of a
+	// machine that nobody watches, and localhost is of the proxy's.
+	if host == "localhost" || strings.ContainsAny(host, ".:") {
+		return "", "Farranest doesn't know what is at '" + up + "'"
 	}
 	return "", "Can't find '" + up + "' among the containers, machines or devices"
 }
