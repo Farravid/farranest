@@ -16,4 +16,12 @@ test('image names lead to the logo of the app', () => {
   assert.equal(resolveLogo('paseo', 'Paseo')?.src, 'paseo.svg')
   assert.equal(resolveLogo('aurral', 'Aurral')?.src, 'aurral.svg')
   assert.equal(resolveLogo('slskd', 'slskd')?.src, 'slskd.svg')
+  assert.equal(resolveLogo('clamav', 'ClamAV')?.src, 'clamav.png')
+  assert.equal(resolveLogo('holyarrs', 'HolyArrs')?.src, 'holyarrs.svg')
+  assert.equal(resolveLogo('tunet', 'Tunet')?.src, 'tunet.svg')
+  assert.equal(resolveLogo('immich-places', 'Immich Places')?.src, 'immich-places.svg')
+  assert.equal(resolveLogo('immich-server', 'Immich')?.src, 'immich.svg')
+  for (const image of ['matter-server', 'python-matter-server', 'matterjs-server']) {
+    assert.equal(resolveLogo(image, image)?.src, 'matter.svg')
+  }
 })
