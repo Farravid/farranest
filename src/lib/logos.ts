@@ -14,6 +14,7 @@ const svg = (slug: string, extra: Omit<Logo, 'src'> = {}): Logo => ({ src: `${sl
 export const LOGOS: Record<string, Logo> = {
   'adguard-home': svg('adguard-home'),
   audiobookshelf: svg('audiobookshelf'),
+  aurral: svg('aurral'),
   authelia: svg('authelia'),
   authentik: svg('authentik'),
   bazarr: svg('bazarr'),
@@ -82,6 +83,7 @@ export const LOGOS: Record<string, Logo> = {
   searxng: svg('searxng'),
   'sharp-search': svg('sharp-search', { dark: 'sharp-search-dark.svg' }),
   silverbullet: { src: 'silverbullet.png' },
+  slskd: svg('slskd'),
   sonarr: svg('sonarr'),
   'stirling-pdf': svg('stirling-pdf'),
   sure: svg('sure'),

@@ -14,4 +14,6 @@ test('image names lead to the logo of the app', () => {
   assert.equal(resolveLogo('silverbullet', 'Silverbullet')?.src, 'silverbullet.png')
   assert.equal(resolveLogo('mcphub', 'MCPHub')?.src, 'mcphub.png')
   assert.equal(resolveLogo('paseo', 'Paseo')?.src, 'paseo.svg')
+  assert.equal(resolveLogo('aurral', 'Aurral')?.src, 'aurral.svg')
+  assert.equal(resolveLogo('slskd', 'slskd')?.src, 'slskd.svg')
 })
