@@ -90,7 +90,10 @@ exit 0
 `), 0o755)
 	os.WriteFile(filepath.Join(bin, "rclone"), []byte(`#!/bin/bash
 echo "rclone $*" >>"$LOG"
-[ "$1" = about ] && echo "{\"free\": $((FREE * 1073741824))}"
+if [ "$1" = about ]; then
+  [ "$FREE" -ge 0 ] || { echo "doesn't support about" >&2; exit 1; }
+  echo "{\"free\": $((FREE * 1073741824))}"
+fi
 [ "$1" = listremotes ] && printf 'remote: s3\n'
 exit 0
 `), 0o755)
@@ -128,6 +131,10 @@ exit 0
 	}
 	if n := strings.Count(got, " backup --tag "); n != 2 {
 		t.Errorf("backups: %d, want 2 (the second after the repair)", n)
+	}
+	// An S3 remote cannot say how much is free: the backup still ends well.
+	if got, err := run(-1); err != nil || !strings.Contains(got, "] done") {
+		t.Fatalf("a remote without about: %v\n%s", err, got)
 	}
 	// Under the limit it fails, but after forget and prune, which free space.
 	if got, err := run(10); err == nil || !strings.Contains(got, "forget") {
