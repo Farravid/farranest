@@ -14,6 +14,8 @@ interface Feed<T> {
   /** The time of the last (oldest) row loaded, 0 when none. */
   edge: number
   loadMore: () => Promise<void>
+  /** Changes a row on screen: the older pages are not asked for again. */
+  change: (id: number, patch: Partial<T>) => void
 }
 
 /**
@@ -34,5 +36,6 @@ export function useFeed<T extends { id: number }>(path: string, atOf: (row: T) =
     setOlder(withPage(rows, page))
     setLastFull(page.length >= PAGE)
   }
-  return { rows, error: first.error, reload: first.reload, more, edge: last ? atOf(last) : 0, loadMore }
+  const change = (id: number, patch: Partial<T>) => setOlder((o) => o.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+  return { rows, error: first.error, reload: first.reload, more, edge: last ? atOf(last) : 0, loadMore, change }
 }

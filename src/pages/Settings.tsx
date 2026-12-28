@@ -58,6 +58,7 @@ import { actorName } from '../lib/actor'
 import { subnetOf } from '../lib/cidr'
 import { Link } from '../lib/router'
 import { applyTheme, getThemePref, type ThemePref } from '../lib/theme'
+import { useFeed } from '../lib/useFeed'
 import { useSession } from '../session'
 import { UpdatesSettingsSection } from './SettingsUpdatePolicy'
 import { ApiAndMcp, McpSnippets } from './SettingsApi'
@@ -1661,21 +1662,23 @@ function Audit() {
   const { t, fmt } = useI18n()
   const { isAdmin } = useSession()
   const { confirm, toast } = useFeedback()
-  const q = useQuery<AuditEntry[]>('/audit?limit=100')
+  const q = useFeed<AuditEntry>('/audit', (e) => new Date(e.at).getTime())
+  const [loading, setLoading] = useState(false)
   const [who, setWho] = useState<Who>('all')
   const counts = useMemo(() => {
     const c = { all: 0, user: 0, apikey: 0, system: 0 }
-    for (const e of q.data ?? []) {
+    for (const e of q.rows ?? []) {
       c.all++
       c[whoOf(e)]++
     }
     return c
-  }, [q.data])
+  }, [q.rows])
   const undo = async (e: AuditEntry) => {
     const ok = await confirm({ title: t('audit.undoTitle'), body: t('audit.undoBody', { what: e.summary }), action: t('action.undo') })
     if (!ok) return
     try {
       await api.post(`/audit/${e.id}/undo`)
+      q.change(e.id, { undoneAt: new Date().toISOString() })
       ;['/audit', '/services', '/monitors', '/discovered', '/maintenance', '/settings', '/uptime'].forEach((k) => invalidate(k))
       toast({ text: t('toast.undone') })
     } catch (err) {
@@ -1683,11 +1686,21 @@ function Audit() {
       toast({ text: err instanceof ApiError && ['superseded', 'undo_failed'].includes(err.code) ? err.message : t('toast.undoFailed'), tone: 'error' })
     }
   }
+  const loadMore = async () => {
+    setLoading(true)
+    try {
+      await q.loadMore()
+    } catch (err) {
+      toast({ text: errText(err, t), tone: 'error' })
+    } finally {
+      setLoading(false)
+    }
+  }
   // Day bands, and a run of identical non-undoable entries (a login every few
   // minutes) folds into one row with a count.
   const rows = useMemo(() => {
     const out: { e: AuditEntry; n: number; day: string }[] = []
-    for (const e of q.data ?? []) {
+    for (const e of q.rows ?? []) {
       if (who !== 'all' && whoOf(e) !== who) continue
       const day = new Date(e.at).toDateString()
       const last = out[out.length - 1]
@@ -1695,12 +1708,12 @@ function Audit() {
       else out.push({ e, n: 1, day })
     }
     return out
-  }, [q.data, who])
+  }, [q.rows, who])
   const whoLabel: Record<Who, string> = { all: t('set.whoAll'), user: t('set.whoPeople'), apikey: t('set.whoKeys'), system: t('set.whoFarranest') }
   return (
     <>
       <SectionHead title={t('settings.audit')} intro={t('set.auditIntro')} />
-      {q.data && q.data.length > 0 && (
+      {q.rows && q.rows.length > 0 && (
         <div className="filter-tabs set-gap" role="group" aria-label={t('set.filterWho')}>
           {(['all', 'user', 'apikey', 'system'] as Who[])
             .filter((w) => w === 'all' || counts[w] > 0)
@@ -1714,7 +1727,7 @@ function Audit() {
       <Block>
         {q.error ? (
           <ErrorState error={q.error} onRetry={q.reload} />
-        ) : q.data?.length === 0 ? (
+        ) : q.rows?.length === 0 ? (
           <EmptyState icon={<History />} title={t('audit.emptyTitle')} body={t('audit.emptyBody')} />
         ) : (
           <div className="table-wrap set-table">
@@ -1758,7 +1771,7 @@ function Audit() {
                   </tr>
                   </Fragment>
                 ))}
-                {!q.data &&
+                {!q.rows &&
                   [0, 1, 2, 3].map((i) => (
                     <tr key={i}>
                       <td colSpan={4}>
@@ -1768,6 +1781,13 @@ function Audit() {
                   ))}
               </tbody>
             </table>
+            {q.more && (
+              <div className="ax-more">
+                <button className="btn btn--sm btn--ghost" disabled={loading} aria-busy={loading} onClick={loadMore}>
+                  {t('ax.loadMore')}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </Block>
