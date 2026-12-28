@@ -6,7 +6,7 @@ import type { Maintenance as Window, Monitor } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot } from '../components/ui'
 import { MonitorPicker } from './MonitorEditor'
-import { notEnded } from '../lib/dates'
+import { notEnded, sameDay, windowErrors } from '../lib/dates'
 import { useI18n } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
@@ -115,7 +115,7 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
                       {w.reason && <span className="cell-reason">{w.reason}</span>}
                     </td>
                     <td className="mono cell-when">
-                      {fmt.dateTime(w.nextStartsAt ?? w.startsAt)} → {fmt.time(w.nextEndsAt ?? w.endsAt)}
+                      {fmt.dateTime(w.nextStartsAt ?? w.startsAt)} → {(sameDay(w.nextStartsAt ?? w.startsAt, w.nextEndsAt ?? w.endsAt) ? fmt.time : fmt.dateTime)(w.nextEndsAt ?? w.endsAt)}
                       {w.recurrence !== 'none' && <span className="faint"> · {t(`maint.rec.${w.recurrence}`)}</span>}
                     </td>
                     <td className="hide-sm">
@@ -167,7 +167,9 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
     const errors: Record<string, string> = {}
     if (!form.name.trim()) errors.name = t('form.required')
     if (!form.monitorIds.length) errors.monitors = t('maint.err.monitors')
-    if (new Date(form.endsAt) <= new Date(form.startsAt)) errors.endsAt = t('maint.err.end')
+    const dates = windowErrors(form.startsAt, form.endsAt)
+    if (dates.startsAt) errors.startsAt = t('form.required')
+    if (dates.endsAt) errors.endsAt = t(dates.endsAt === 'end' ? 'maint.err.end' : 'form.required')
     setErr(errors)
     if (Object.keys(errors).length) return
     setBusy(true)
@@ -230,10 +232,12 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
               </select>
             )}
           </Field>
-          <Field label={t('maint.start')}>
-            {(id) => (
+          <Field label={t('maint.start')} error={err.startsAt}>
+            {(id, d) => (
               <input
                 id={id}
+                aria-describedby={d}
+                aria-invalid={!!err.startsAt}
                 type="datetime-local"
                 className="input num"
                 value={form.startsAt}

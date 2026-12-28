@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { endOfDay, notEnded, sameDay } from '../src/lib/dates.ts'
+import { endOfDay, notEnded, sameDay, windowErrors } from '../src/lib/dates.ts'
 
 test('a key that expires on a day lasts until that day ends here', () => {
   const d = endOfDay('2026-07-10')
@@ -18,4 +18,11 @@ test('only a finished one-off window is dropped', () => {
   assert.equal(notEnded({ recurrence: 'none', endsAt: at(-1) }, now), false)
   assert.equal(notEnded({ recurrence: 'none', endsAt: at(1) }, now), true)
   assert.equal(notEnded({ recurrence: 'weekly', endsAt: at(-100), nextEndsAt: at(5) }, now), true)
+})
+
+test('an emptied date is reported on its field', () => {
+  assert.deepEqual(windowErrors('', '2026-07-10T10:00'), { startsAt: 'required' })
+  assert.deepEqual(windowErrors('2026-07-10T10:00', ''), { endsAt: 'required' })
+  assert.deepEqual(windowErrors('2026-07-10T10:00', '2026-07-10T09:00'), { endsAt: 'end' })
+  assert.deepEqual(windowErrors('2026-07-10T10:00', '2026-07-10T11:00'), {})
 })
