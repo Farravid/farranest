@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/uptime"
 	"github.com/farravid/farranest/internal/vigilante"
@@ -34,6 +35,17 @@ type Remediation struct {
 	Action  string    `json:"action"`
 	RunID   *int64    `json:"runId"`
 	Outcome string    `json:"outcome"`
+	// Command is set when what was tried is a command a person approved.
+	Command *RemediationCommand `json:"command,omitempty"`
+}
+
+// RemediationCommand is that command and how it ended. The notices and the
+// webhooks carry it without its text, which only an administrator reads.
+type RemediationCommand struct {
+	Machine  string `json:"machine"`
+	Text     string `json:"text,omitempty"`
+	State    string `json:"state"`
+	ExitCode *int   `json:"exitCode"`
 }
 
 func (s *Server) clock() time.Time {
@@ -313,8 +325,15 @@ func (s *Server) incidentByID(ctx context.Context, id int64) (*uptime.Incident, 
 }
 
 func (s *Server) remediations(ctx context.Context, incID int64) []Remediation {
+	return s.remediationsFor(ctx, incID, nil)
+}
+
+// remediationsFor also gives the text of the commands to an administrator.
+func (s *Server) remediationsFor(ctx context.Context, incID int64, c *req) []Remediation {
+	whole := c != nil && c.User != nil && c.User.Role == "admin"
 	out := []Remediation{}
-	rows, err := s.Store.DB.QueryContext(ctx, `SELECT at,actor,action,run_id,outcome FROM incident_remediations WHERE incident_id=? ORDER BY id`, incID)
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT r.at,r.actor,r.action,r.run_id,r.outcome,c.machine,c.command,c.state,c.exit_code
+		FROM incident_remediations r LEFT JOIN commands c ON c.id=r.command_id WHERE r.incident_id=? ORDER BY r.id`, incID)
 	if err != nil {
 		return out
 	}
@@ -323,7 +342,15 @@ func (s *Server) remediations(ctx context.Context, incID int64) []Remediation {
 		var x Remediation
 		var at int64
 		var run sql.NullInt64
-		rows.Scan(&at, &x.Actor, &x.Action, &run, &x.Outcome)
+		var machine, text, state sql.NullString
+		var exit *int
+		rows.Scan(&at, &x.Actor, &x.Action, &run, &x.Outcome, &machine, &text, &state, &exit)
+		if state.Valid {
+			x.Command = &RemediationCommand{Machine: machine.String, State: state.String, ExitCode: exit}
+			if whole {
+				x.Command.Text = text.String
+			}
+		}
 		x.At = time.UnixMilli(at)
 		if run.Valid {
 			v := run.Int64
@@ -337,6 +364,41 @@ func (s *Server) remediations(ctx context.Context, incID int64) []Remediation {
 func (s *Server) escalated(ctx context.Context, incID int64) bool {
 	var one int
 	return s.Store.DB.QueryRowContext(ctx, `SELECT 1 FROM incident_escalations WHERE incident_id=?`, incID).Scan(&one) == nil
+}
+
+// commandTried writes down, in the open incident a proposal is about, the
+// command that a person approved for it. It is that person's attempt: the
+// agent's own limit neither stops it nor counts it.
+func (s *Server) commandTried(ctx context.Context, incID, command int64, by, machine string) (id int64) {
+	now := s.clock()
+	res, err := s.Store.DB.ExecContext(ctx, `INSERT INTO incident_remediations(incident_id,actor,action,at,check_at,command_id)
+		SELECT id,?,?,?,?,? FROM incidents WHERE id=? AND ended_at IS NULL`,
+		by, "run an approved command on "+machine, now.UnixMilli(), now.Add(agentproto.CommandTime+defaultVerify).UnixMilli(), command, incID)
+	if err != nil {
+		s.Log.Error("command of an incident", "incident", incID, "err", err)
+		return 0
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return 0
+	}
+	id, _ = res.LastInsertId()
+	s.Hub.Publish("incident", map[string]any{"id": incID})
+	return id
+}
+
+// commandTriedEnded starts the wait to see whether the incident closes. A
+// command that did not run is not an attempt.
+func (s *Server) commandTriedEnded(ctx context.Context, incID, id int64, ran bool) {
+	if id == 0 {
+		return
+	}
+	if ran {
+		s.Store.DB.ExecContext(ctx, `UPDATE incident_remediations SET check_at=? WHERE id=?`, s.clock().Add(defaultVerify).UnixMilli(), id)
+		s.schedule(defaultVerify, func() { s.verifyRemediation(context.Background(), id) })
+	} else {
+		s.Store.DB.ExecContext(ctx, `DELETE FROM incident_remediations WHERE id=?`, id)
+	}
+	s.Hub.Publish("incident", map[string]any{"id": incID})
 }
 
 // resumeRemediations reschedules checks that were pending when Farranest stopped.

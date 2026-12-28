@@ -34,6 +34,8 @@ const Actor = "pilot"
 
 // Pilot is the engine. It implements pilotgate.Gate.
 type Pilot struct {
+	ends commandEnds
+
 	DB       *sql.DB
 	Doer     caller.Doer
 	Settings func() settings.Pilot
@@ -554,7 +556,7 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 		return sql.ErrNoRows
 	}
 	if a.Action == pilotgate.CommandRun && a.State == "awaiting" && !sawCard(ctx, a) {
-		return NotNow{"A command is approved from its card, with the whole command in view. Reload the page and read it there"}
+		return NotNow{Msg: "A command is approved from its card, with the whole command in view. Reload the page and read it there"}
 	}
 	// Claim it first: two approvals at once must not apply it twice.
 	res, err := p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='applying', note=? WHERE id=? AND state='awaiting'`, "Approved by "+orSomeone(by), id)
@@ -568,11 +570,14 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 		return decidedElsewhere(a)
 	}
 	same, err := p.unchanged(ctx, a)
+	changed := ErrChanged
 	if a.Action == pilotgate.CommandRun {
 		p.checkAgain(ctx, a)
 		var in runbookParams
 		if a.param(&in) == nil && !p.overFor(ctx, a, &in) { // run says that it is over
-			_, same, err = p.commandCard(ctx, a)
+			if _, changed, err = p.commandCard(ctx, a); changed != nil {
+				same = false
+			}
 		}
 	}
 	if err != nil {
@@ -581,7 +586,7 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 		return err
 	}
 	if !same {
-		p.skipped(ctx, a, ErrChanged)
+		p.skipped(ctx, a, changed)
 		return decidedElsewhere(a)
 	}
 	// Claimed and attempted: a failure is already in the action and the

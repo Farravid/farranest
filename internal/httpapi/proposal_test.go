@@ -139,6 +139,7 @@ func newPilotHouse(t *testing.T) *pilotHouse {
 	})
 	h.exec(`INSERT INTO monitors(id,config,created_at) VALUES(70,'{}',0)`)
 	h.exec(`INSERT INTO incidents(id,monitor_id,status,started_at,cause) VALUES(8,70,'down',0,'x')`)
+	p.HandsOff = h.srv.HandsOff
 	return &pilotHouse{h, p}
 }
 

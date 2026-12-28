@@ -65,6 +65,9 @@ type commandRun struct {
 	ExitCode *int   `json:"exitCode"`
 	Output   string `json:"output"`
 	Dropped  int64  `json:"dropped"`
+	// Ended says it in words: a model that reads "stopped" takes it for the limit.
+	Ended   string `json:"ended"`
+	Seconds int    `json:"seconds"`
 }
 
 // commandStale: the machine has stopped it long ago, and nobody wrote how it
@@ -160,6 +163,7 @@ type commandApproval struct {
 	ref            string
 	asked, by, why string
 	until          time.Time
+	incident       int64 // the one it was proposed for, or 0
 }
 
 // approvedCommand finds in the records the approval this request comes from.
@@ -193,10 +197,10 @@ func (s *Server) approvedProposal(r *http.Request, machine int64, in commandInpu
 		return a, false
 	}
 	var at int64
-	if s.Store.DB.QueryRowContext(r.Context(), `SELECT a.source, i.decided_at, i.decided_by, COALESCE(json_extract(a.params,'$.why'),'') FROM pilot_actions a JOIN review_items i ON i.id=a.review_id
+	if s.Store.DB.QueryRowContext(r.Context(), `SELECT a.source, i.decided_at, i.decided_by, COALESCE(json_extract(a.params,'$.why'),''), COALESCE(json_extract(a.params,'$.incidentId'),0) FROM pilot_actions a JOIN review_items i ON i.id=a.review_id
 			WHERE a.id=? AND a.action=? AND a.mode='ask' AND a.state='applying' AND i.kind='approval' AND i.state='open' AND i.decided_by<>'' AND i.decided_at>?
 			AND json_extract(a.params,'$.machineId')=? AND json_extract(a.params,'$.command')=? AND json_extract(a.params,'$.sha256')=? AND json_extract(a.params,'$.seen')=?`,
-		id, pilotgate.CommandRun, time.Now().Add(-agentproto.CommandLife).UnixMilli(), machine, in.Command, in.SHA256, in.Seen).Scan(&a.asked, &at, &a.by, &a.why) != nil {
+		id, pilotgate.CommandRun, time.Now().Add(-agentproto.CommandLife).UnixMilli(), machine, in.Command, in.SHA256, in.Seen).Scan(&a.asked, &at, &a.by, &a.why, &a.incident) != nil {
 		return a, false
 	}
 	a.ref, a.until = fmt.Sprintf("pilot:%d", id), time.UnixMilli(at).Add(agentproto.CommandLife)
@@ -255,12 +259,14 @@ func (s *Server) machineCommand(w http.ResponseWriter, r *http.Request, c *req) 
 	}
 	run := commandRun{Machine: name}
 	run.ID, _ = res.LastInsertId()
+	tried := s.commandTried(ctx, a.incident, run.ID, a.by, name)
 	target := "machine:" + strconv.FormatInt(id, 10)
 	shown, _ := agentproto.ShownCommand(in.Command)
 	s.Audit.Record(ctx, a.by, "command.run", target, fmt.Sprintf("Approved a command on %s, asked by %s: %s", name, a.asked, shown), nil)
 
 	out, err := s.Fleet.RunCommand(ctx, id, agentproto.CommandArgs{ID: ref, Command: in.Command, Machine: m.Fingerprint, SHA256: in.SHA256, Expires: a.until})
 	how := ""
+	run.Seconds = int(time.Since(now).Round(time.Second) / time.Second)
 	switch {
 	case err == nil:
 		run.State, run.Dropped, run.Output = "done", out.Dropped, redact.Output(out.Printed)
@@ -273,10 +279,13 @@ func (s *Server) machineCommand(w http.ResponseWriter, r *http.Request, c *req) 
 		switch run.State {
 		case "timeout":
 			how = fmt.Sprintf("stopped after %d minutes", int(agentproto.CommandTime/time.Minute))
+			run.Ended = fmt.Sprintf("Farranest stopped it at the limit of %d minutes, before it finished. Nobody stopped it by hand.", int(agentproto.CommandTime/time.Minute))
 		case "stopped":
 			how = "stopped by a person"
+			run.Ended = fmt.Sprintf("A person stopped it by hand after %d seconds, before it finished. It did not reach the time limit.", run.Seconds)
 		default:
 			how = fmt.Sprintf("exit code %d", out.Exit)
+			run.Ended = fmt.Sprintf("It ended by itself after %d seconds, with exit code %d.", run.Seconds, out.Exit)
 		}
 	case fleet.NoAnswer(err), errors.Is(err, fleet.ErrLookSlow), errors.Is(err, fleet.ErrLookAnswer),
 		errors.As(err, new(*fleet.LookError)) && strings.HasPrefix(err.Error(), agentproto.CommandLost):
@@ -285,6 +294,7 @@ func (s *Server) machineCommand(w http.ResponseWriter, r *http.Request, c *req) 
 		run.State, run.Output, how = "failed", err.Error(), "it did not run: "+err.Error()
 	}
 	db.ExecContext(ctx, `UPDATE commands SET state=?, exit_code=?, ended_at=? WHERE id=?`, run.State, run.ExitCode, time.Now().UnixMilli(), run.ID)
+	s.commandTriedEnded(ctx, a.incident, tried, run.State != "failed")
 	s.Audit.Record(ctx, a.by, "command.ended", target, fmt.Sprintf("Command on %s: %s", name, how), nil)
 	var refused *fleet.LookError
 	switch {
@@ -312,12 +322,33 @@ func (s *Server) machineCommandStop(w http.ResponseWriter, r *http.Request, c *r
 		return
 	}
 	if err == nil {
-		err = s.Fleet.StopCommand(r.Context(), id, ref)
+		err = s.stopCommand(r.Context(), c.actor(), id, ref, name)
 	}
 	if err != nil {
 		s.editErr(w, err)
 		return
 	}
-	s.Audit.Record(r.Context(), c.actor(), "command.stop", "machine:"+strconv.FormatInt(id, 10), "Stopped the command that was running on "+name, nil)
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) stopCommand(ctx context.Context, by string, machine int64, ref, name string) error {
+	if err := s.Fleet.StopCommand(ctx, machine, ref); err != nil {
+		return err
+	}
+	s.Audit.Record(ctx, by, "command.stop", "machine:"+strconv.FormatInt(machine, 10), "Stopped the command that was running on "+name, nil)
+	return nil
+}
+
+// StopChatCommand stops the command of a card of the chat. False: it is not running.
+func (s *Server) StopChatCommand(ctx context.Context, by string, action int64) (bool, error) {
+	var id int64
+	var ref, name string
+	err := s.Store.DB.QueryRowContext(ctx, `SELECT machine_id, ref, machine FROM commands WHERE approval=? AND state='running'`, fmt.Sprintf("chat:%d", action)).Scan(&id, &ref, &name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, s.stopCommand(ctx, by, id, ref, name)
 }

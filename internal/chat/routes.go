@@ -36,7 +36,7 @@ func (s *Service) Routes() []Route {
 		{Method: "DELETE", Path: "/api/v1/chat/conversations/{id}", Summary: "Deletes a conversation", OperationID: "chatDelete", Response: "Object", Handler: s.hDelete},
 		{Method: "POST", Path: "/api/v1/chat/conversations/{id}/messages", Summary: "Sends a message. The answer goes on by itself and arrives as chat-turn events in /events; with a turn under way, the message joins it", OperationID: "chatSend", Request: "ChatSend", Response: "Object", Handler: s.hSend},
 		{Method: "POST", Path: "/api/v1/chat/actions/{id}", Summary: "Confirms or cancels a chat card; the turn goes on by itself", OperationID: "chatDecide", Request: "ChatDecision", Response: "Object", Handler: s.hDecide},
-		{Method: "POST", Path: "/api/v1/chat/conversations/{id}/stop", Summary: "Stops the answer under way; a change already begun finishes", OperationID: "chatStop", Response: "Object", Handler: s.hStop},
+		{Method: "POST", Path: "/api/v1/chat/conversations/{id}/stop", Summary: "Stops the answer under way, and the approved command it waits for; any other change already begun finishes", OperationID: "chatStop", Response: "Object", Handler: s.hStop},
 		{Method: "POST", Path: "/api/v1/chat/conversations/{id}/continue", Summary: "Continues an answer that was stopped, failed or was cut by a restart", OperationID: "chatContinue", Response: "Object", Handler: s.hContinue},
 		{Method: "POST", Path: "/api/v1/chat/conversations/{id}/seen", Summary: "Says that the person saw the answer end, so no notice is sent", OperationID: "chatSeen", Response: "Object", Handler: s.hSeen},
 	}
@@ -269,7 +269,7 @@ func (s *Service) hContinue(w http.ResponseWriter, r *http.Request, c caller.Cal
 }
 
 func (s *Service) hStop(w http.ResponseWriter, r *http.Request, c caller.Caller) {
-	s.told(w, r, c, s.Stop)
+	s.told(w, r, c, func(ctx context.Context, _, conv int64) error { return s.stopAll(ctx, c, conv) })
 }
 func (s *Service) hSeen(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 	s.told(w, r, c, s.Seen)

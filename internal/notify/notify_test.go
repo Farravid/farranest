@@ -62,11 +62,17 @@ func TestChannelDownDoesNotDelayTheOthers(t *testing.T) {
 func TestSendUsesNoticeLanguage(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	titles := make(chan string, 1)
+	titles, buttons := make(chan string, 1), make(chan string, 1)
 	ntfy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var m struct{ Title string }
+		var m struct {
+			Title   string
+			Actions []Action
+		}
 		json.NewDecoder(r.Body).Decode(&m)
 		titles <- m.Title
+		for _, a := range m.Actions {
+			buttons <- a.Label
+		}
 	}))
 	defer ntfy.Close()
 	st, err := store.Open(t.TempDir())
@@ -87,7 +93,8 @@ func TestSendUsesNoticeLanguage(t *testing.T) {
 	})
 	d := NewDispatcher(set, outbound.New(), false, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	go d.Run(ctx)
-	d.Send(Notification{Kind: "down", Title: "Down: web", Severity: SeverityCritical})
+	d.Send(Notification{Kind: "down", Title: "Down: web", Severity: SeverityCritical,
+		Actions: []Action{{Action: "view", Label: "Review it", URL: "https://farranest.example.com/"}}})
 	select {
 	case got := <-titles:
 		if !strings.Contains(got, "web") || strings.HasPrefix(got, "Down") {
@@ -95,5 +102,8 @@ func TestSendUsesNoticeLanguage(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("ntfy got nothing")
+	}
+	if got := <-buttons; got != "Revisarlo" {
+		t.Errorf("button = %q, want it in Spanish", got)
 	}
 }

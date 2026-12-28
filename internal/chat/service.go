@@ -69,6 +69,8 @@ type Service struct {
 	Publish  func(typ string, data any)
 	// PublishTo sends an event only to the pages of one person.
 	PublishTo func(userID int64, typ string, data any)
+	// StopCommand stops the approved command of a card; false: it is not running.
+	StopCommand func(ctx context.Context, by string, action int64) (bool, error)
 	// Ctx ends with Farranest and ends its turns; nil: never.
 	Ctx context.Context
 	// Notify sends a notice (Click is a page of the web); nil: none.

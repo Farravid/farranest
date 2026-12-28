@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"sync"
 
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/handsoff"
@@ -42,7 +43,7 @@ type ranMemo struct {
 }
 
 // NotNow is why an approval could not be carried out and goes on waiting.
-type NotNow struct{ Msg string }
+type NotNow struct{ Msg, Code string }
 
 func (e NotNow) Error() string { return e.Msg }
 
@@ -70,18 +71,16 @@ func applyCommand(ctx context.Context, p *Pilot, a *Action) (any, string, error)
 	h := in.headers(a)
 	delete(h, "Idempotency-Key")
 	h["X-Farranest-Pilot-Action"] = strconv.FormatInt(a.ID, 10)
-	var ran struct {
-		State    string `json:"state"`
-		ExitCode *int   `json:"exitCode"`
-	}
+	var ran CommandEnd
 	if err := p.call(ctx, []string{"admin"}, "POST", in.path(), in.body(), h, &ran); err != nil {
 		// These answers come before anything is sent to the machine.
 		var refused *apiError
 		if errors.As(err, &refused) && (refused.Code == "busy" || refused.Code == "read_only" || refused.Code == "commands_off") {
-			return nil, "", NotNow{refused.Msg}
+			return nil, "", NotNow{refused.Msg, refused.Code}
 		}
 		return nil, "", err
 	}
+	p.ends.keep(a.ID, ran)
 	switch ran.State {
 	case "timeout":
 		return nil, "", errors.New("the command took too long and was stopped: what it had already done stays done")
@@ -89,6 +88,54 @@ func applyCommand(ctx context.Context, p *Pilot, a *Action) (any, string, error)
 		return nil, "", errors.New("a person stopped the command: what it had already done stays done")
 	}
 	return ranMemo{runbookParams: in.runbookParams, Exit: ran.ExitCode}, "", nil
+}
+
+// CommandEnd is how an approved command ended, for the person who approved it.
+type CommandEnd struct {
+	State    string `json:"state"`
+	ExitCode *int   `json:"exitCode"`
+	Seconds  int    `json:"seconds"`
+	// Output is nil when it is no longer in memory: it is written nowhere.
+	Output  *string `json:"output"`
+	Dropped int64   `json:"dropped"`
+}
+
+// commandEnds are the outputs of the last commands approved.
+type commandEnds struct {
+	mu   sync.Mutex
+	ids  []int64
+	byID map[int64]CommandEnd
+}
+
+const keptEnds = 20
+
+func (e *commandEnds) keep(id int64, end CommandEnd) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.byID == nil {
+		e.byID = map[int64]CommandEnd{}
+	}
+	e.byID[id] = end
+	if e.ids = append(e.ids, id); len(e.ids) > keptEnds {
+		delete(e.byID, e.ids[0])
+		e.ids = e.ids[1:]
+	}
+}
+
+func (p *Pilot) commandEnd(ctx context.Context, id int64) *CommandEnd {
+	p.ends.mu.Lock()
+	end, ok := p.ends.byID[id]
+	p.ends.mu.Unlock()
+	if ok {
+		return &end
+	}
+	var from, to int64
+	if p.DB.QueryRowContext(ctx, `SELECT state, exit_code, started_at, ended_at FROM commands WHERE approval=? AND state<>'running' AND ended_at IS NOT NULL`,
+		fmt.Sprintf("pilot:%d", id)).Scan(&end.State, &end.ExitCode, &from, &to) != nil {
+		return nil
+	}
+	end.Seconds = int((to - from + 500) / 1000)
+	return &end
 }
 
 // verifyCommand looks at the problem, not at the exit code, and says both.
@@ -117,35 +164,52 @@ func (p *Pilot) checkAgain(ctx context.Context, a *Action) {
 	}
 }
 
-// commandCard is what Farranest knows of a proposed command now, and whether it
-// is still what was proposed.
-func (p *Pilot) commandCard(ctx context.Context, a *Action) (card json.RawMessage, same bool, err error) {
+// commandCard is what Farranest knows of a proposed command now, and what
+// changed since it was proposed: nil if nothing did.
+func (p *Pilot) commandCard(ctx context.Context, a *Action) (card json.RawMessage, changed, err error) {
 	var in commandParams
 	if a.param(&in) != nil || in.Command == "" {
-		return nil, false, errors.New("the command is missing")
+		return nil, nil, errors.New("the command is missing")
 	}
 	if err := p.call(ctx, []string{"admin"}, "POST", in.path()+"/preview", in.body(), nil, &card); err != nil {
 		var refused *apiError
 		if errors.As(err, &refused) {
-			return nil, false, NotNow{refused.Msg}
+			return nil, nil, NotNow{refused.Msg, refused.Code}
 		}
-		return nil, false, err
+		return nil, nil, err
 	}
 	var now struct{ SHA256, Seen string }
 	if err := json.Unmarshal(card, &now); err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
-	return card, now.SHA256 == in.SHA256 && now.Seen == in.Seen, nil
+	switch {
+	case now.SHA256 != in.SHA256:
+		return card, errors.New("This is no longer the machine the command was proposed for, so it was not run"), nil
+	case now.Seen != in.Seen:
+		return card, p.cardChange(ctx, a, in.MachineID), nil
+	}
+	return card, nil, nil
+}
+
+// cardChange says which part of the card is not as it was.
+func (p *Pilot) cardChange(ctx context.Context, a *Action, machine int64) error {
+	marks, _ := p.HandsOff.OnMachine(ctx, machine)
+	for _, m := range marks {
+		if m.At.After(a.CreatedAt) {
+			return fmt.Errorf("%s was marked as hands off after the command was proposed, so it was not run", m.Name)
+		}
+	}
+	return errors.New("The machine's name, its hostname or what is marked as hands off on it changed after the command was proposed, so it was not run")
 }
 
 // expire ends a waiting proposal whose resource is no longer as it was told.
-func (p *Pilot) expire(ctx context.Context, a *Action) {
+func (p *Pilot) expire(ctx context.Context, a *Action, why error) {
 	res, err := p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='skipped' WHERE id=? AND state='awaiting'`, a.ID)
 	if err != nil {
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 1 {
-		p.skipped(ctx, a, ErrChanged)
+		p.skipped(ctx, a, why)
 		p.withdraw(ctx, a)
 	}
 }
@@ -162,6 +226,10 @@ type CommandProposal struct {
 	// Card is the CommandPreview of now. Nil when it can't be run: Refused says why.
 	Card    json.RawMessage `json:"card"`
 	Refused string          `json:"refused"`
+	// RefusedCode is the error code of that answer.
+	RefusedCode string `json:"refusedCode"`
+	// End is set once it ran.
+	End *CommandEnd `json:"end"`
 }
 
 // hCommand is a POST because opening a proposal looks at the problem again, and
@@ -185,12 +253,15 @@ func (p *Pilot) hCommand(w http.ResponseWriter, r *http.Request, c caller.Caller
 	if a.State == "awaiting" {
 		p.checkAgain(ctx, a)
 		p.settle(ctx)
-		card, same, err := p.commandCard(ctx, a)
+		card, changed, err := p.commandCard(ctx, a)
 		switch {
 		case err != nil:
 			out.Refused = err.Error()
-		case !same:
-			p.expire(ctx, a)
+			if n := new(NotNow); errors.As(err, n) {
+				out.RefusedCode = n.Code
+			}
+		case changed != nil:
+			p.expire(ctx, a, changed)
 		default:
 			out.Card = card
 		}
@@ -201,7 +272,8 @@ func (p *Pilot) hCommand(w http.ResponseWriter, r *http.Request, c caller.Caller
 	}
 	out.State, out.Result = a.State, a.Result
 	if a.State != "awaiting" {
-		out.Card, out.Refused = nil, ""
+		out.Card, out.Refused, out.RefusedCode = nil, "", ""
+		out.End = p.commandEnd(ctx, id)
 	}
 	writeJSON(w, 200, out)
 }

@@ -234,7 +234,7 @@ func (s *Server) incidentGet(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	out["untrusted"] = untrustedFields
 	out["links"] = s.links(d.Incident.ID, d.Incident.MonitorID, d.container)
-	out["remediations"] = s.remediations(r.Context(), id)
+	out["remediations"] = s.remediationsFor(r.Context(), id, c)
 	out["escalated"] = s.escalated(r.Context(), id)
 	out["diagnoses"] = vigilante.For(r.Context(), s.Store.DB, id)
 	writeJSON(w, 200, out)
