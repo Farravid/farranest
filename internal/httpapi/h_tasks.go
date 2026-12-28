@@ -58,6 +58,15 @@ func (s *Server) taskErr(w http.ResponseWriter, err error) {
 	}
 }
 
+// answer ends a handler: v with that status, or the error's own.
+func (s *Server) answer(w http.ResponseWriter, status int, v any, err error) {
+	if err != nil {
+		s.taskErr(w, err)
+		return
+	}
+	writeJSON(w, status, v)
+}
+
 func taskID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, ok := pathID(r)
 	if !ok {
@@ -89,11 +98,7 @@ func (s *Server) tasksGet(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	t, vs, err := s.Fleet.Task(r.Context(), id)
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"task": s.taskFor(r.Context(), c, t), "versions": vs})
+	s.answer(w, 200, map[string]any{"task": s.taskFor(r.Context(), c, t), "versions": vs}, err)
 }
 
 func (s *Server) tasksVersion(w http.ResponseWriter, r *http.Request, c *req) {
@@ -160,11 +165,7 @@ func (s *Server) tasksCreate(w http.ResponseWriter, r *http.Request, c *req) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 	t, err := s.Fleet.CreateTask(ctx, in.MachineID, in.TaskDef, c.actor())
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 201, s.taskFor(ctx, c, t))
+	s.answer(w, 201, s.taskFor(ctx, c, t), err)
 }
 
 func (s *Server) tasksUpdate(w http.ResponseWriter, r *http.Request, c *req) {
@@ -195,11 +196,7 @@ func (s *Server) taskSave(w http.ResponseWriter, r *http.Request, c *req, keepSc
 	// in was merged over cur: a save made since must not be overwritten
 	// with cur's fields.
 	t, err := s.Fleet.UpdateTask(ctx, id, cur.Version, in.TaskDef, keepScript, c.actor())
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 200, s.taskFor(ctx, c, t))
+	s.answer(w, 200, s.taskFor(ctx, c, t), err)
 }
 
 func (s *Server) tasksRestore(w http.ResponseWriter, r *http.Request, c *req) {
@@ -220,11 +217,7 @@ func (s *Server) tasksRestore(w http.ResponseWriter, r *http.Request, c *req) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 	t, err := s.Fleet.UpdateTask(ctx, id, 0, *v.Def, false, c.actor())
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 200, s.taskFor(ctx, c, t))
+	s.answer(w, 200, s.taskFor(ctx, c, t), err)
 }
 
 func (s *Server) tasksDelete(w http.ResponseWriter, r *http.Request, c *req) {

@@ -55,14 +55,10 @@ func lookLogsArgs(w http.ResponseWriter, r *http.Request) (agentproto.LookLogsAr
 }
 
 func (s *Server) lookAnswer(w http.ResponseWriter, v any, err error) {
-	if err != nil {
-		if strings.Contains(err.Error(), ": 404") { // Docker's
-			err = fleet.ErrNotFound
-		}
-		s.fleetErr(w, err)
-		return
+	if err != nil && strings.Contains(err.Error(), ": 404") { // Docker's
+		err = fleet.ErrNotFound
 	}
-	writeJSON(w, 200, v)
+	s.answer(w, 200, v, err)
 }
 
 func (s *Server) machineLogs(w http.ResponseWriter, r *http.Request, c *req) {

@@ -54,11 +54,7 @@ func (s *Server) jobsGet(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	out, err := s.Fleet.Job(r.Context(), id, d)
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }
 
 func (s *Server) jobLogs(w http.ResponseWriter, r *http.Request, c *req) {
@@ -69,11 +65,7 @@ func (s *Server) jobLogs(w http.ResponseWriter, r *http.Request, c *req) {
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	lines, err := s.Fleet.JobLogs(ctx, id, linesParam(r, 300))
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"lines": shapeLines(lines, r.URL.Query().Get("q")), "untrusted": true})
+	s.answer(w, 200, map[string]any{"lines": shapeLines(lines, r.URL.Query().Get("q")), "untrusted": true}, err)
 }
 
 func (s *Server) jobRun(w http.ResponseWriter, r *http.Request, c *req) {
@@ -101,9 +93,5 @@ func (s *Server) machinePackages(w http.ResponseWriter, r *http.Request, c *req)
 		return
 	}
 	out, err := s.Fleet.MachinePackages(r.Context(), id)
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }

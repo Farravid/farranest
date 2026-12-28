@@ -38,11 +38,7 @@ func repoID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 
 func (s *Server) reposList(w http.ResponseWriter, r *http.Request, c *req) {
 	out, err := s.Fleet.Repos(r.Context())
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }
 
 func (s *Server) reposCreate(w http.ResponseWriter, r *http.Request, c *req) {
@@ -51,11 +47,7 @@ func (s *Server) reposCreate(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	out, err := s.Fleet.CreateRepo(r.Context(), in, c.actor())
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 201, out)
+	s.answer(w, 201, out, err)
 }
 
 func (s *Server) reposInit(w http.ResponseWriter, r *http.Request, c *req) {
@@ -64,11 +56,7 @@ func (s *Server) reposInit(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	out, err := s.Fleet.InitRepo(r.Context(), in, c.actor())
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 201, out)
+	s.answer(w, 201, out, err)
 }
 
 func (s *Server) reposGet(w http.ResponseWriter, r *http.Request, c *req) {
@@ -77,11 +65,7 @@ func (s *Server) reposGet(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	out, err := s.Fleet.Repo(r.Context(), id)
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }
 
 func (s *Server) reposDelete(w http.ResponseWriter, r *http.Request, c *req) {
@@ -115,11 +99,7 @@ func (s *Server) reposSnapshots(w http.ResponseWriter, r *http.Request, c *req) 
 		return
 	}
 	out, err := s.Fleet.RepoSnapshots(r.Context(), id)
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }
 
 func (s *Server) reposLs(w http.ResponseWriter, r *http.Request, c *req) {
@@ -130,11 +110,7 @@ func (s *Server) reposLs(w http.ResponseWriter, r *http.Request, c *req) {
 	ctx, cancel := context.WithTimeout(r.Context(), 11*time.Minute)
 	defer cancel()
 	out, err := s.Fleet.RepoLs(ctx, id, r.URL.Query().Get("snapshot"), r.URL.Query().Get("path"))
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"nodes": out, "untrusted": true})
+	s.answer(w, 200, map[string]any{"nodes": out, "untrusted": true}, err)
 }
 
 func (s *Server) reposCheck(w http.ResponseWriter, r *http.Request, c *req) {
@@ -149,11 +125,7 @@ func (s *Server) reposCheck(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	op, err := s.Fleet.StartRepoOp(r.Context(), id, "check", agentproto.ResticArgs{Unlock: in.Unlock}, c.actor())
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 202, op)
+	s.answer(w, 202, op, err)
 }
 
 func (s *Server) reposRestore(w http.ResponseWriter, r *http.Request, c *req) {
@@ -169,9 +141,5 @@ func (s *Server) reposRestore(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	op, err := s.Fleet.StartRepoOp(r.Context(), id, "restore", agentproto.ResticArgs{Snapshot: in.Snapshot, Include: in.Include}, c.actor())
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 202, op)
+	s.answer(w, 202, op, err)
 }

@@ -135,11 +135,7 @@ func (s *Server) machinesMetrics(w http.ResponseWriter, r *http.Request, c *req)
 		return
 	}
 	out, err := s.Fleet.Series(r.Context(), id, r.URL.Query().Get("range"), fleet.ParseKeys(r.URL.Query().Get("metrics")))
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }
 
 func (s *Server) machinesSmart(w http.ResponseWriter, r *http.Request, c *req) {
@@ -154,11 +150,7 @@ func (s *Server) machinesSmart(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	out, err := s.Fleet.Smart(r.Context(), id, d)
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }
 
 func (s *Server) thresholdsGet(w http.ResponseWriter, r *http.Request, c *req) {
@@ -191,11 +183,7 @@ func (s *Server) thresholdsPut(w http.ResponseWriter, r *http.Request, c *req) {
 		m, _ := s.Fleet.Machine(id)
 		s.Audit.Record(r.Context(), c.actor(), "thresholds.update", fmt.Sprintf("machine:%d", id), fmt.Sprintf("Thresholds of “%s” changed", m.Name), undo)
 	}
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }
 
 // decided is the answer to a decision on an item somebody or something else
@@ -229,11 +217,7 @@ func (s *Server) unitsList(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	list, err := s.Fleet.Units(id)
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, list)
+	s.answer(w, 200, list, err)
 }
 
 func linesParam(r *http.Request, def int) int {
@@ -285,11 +269,7 @@ func (s *Server) unitLogs(w http.ResponseWriter, r *http.Request, c *req) {
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	lines, err := s.Fleet.UnitLogs(ctx, id, r.PathValue("unit"), linesParam(r, 200))
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"unit": r.PathValue("unit"), "lines": shapeLines(lines, r.URL.Query().Get("q")), "untrusted": true})
+	s.answer(w, 200, map[string]any{"unit": r.PathValue("unit"), "lines": shapeLines(lines, r.URL.Query().Get("q")), "untrusted": true}, err)
 }
 
 func (s *Server) unitRestart(w http.ResponseWriter, r *http.Request, c *req) {
@@ -379,11 +359,7 @@ func (s *Server) containersList(w http.ResponseWriter, r *http.Request, c *req) 
 
 func (s *Server) containersGet(w http.ResponseWriter, r *http.Request, c *req) {
 	v, err := s.Fleet.Container(r.PathValue("id"))
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, v)
+	s.answer(w, 200, v, err)
 }
 
 // containerLogs serves GET /containers/{id}/logs, where id is "<machine>:<name>"
