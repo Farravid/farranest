@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -159,10 +161,11 @@ func TestInspectWrapsWhatTheTaskCantHold(t *testing.T) {
 # the timer also had: Sat 12:00 (the task uses only 'daily')
 export MODE='fast and good'
 export LEVEL=2
-if [ -r /etc/backup.env ]; then set -a; . /etc/backup.env; set +a; fi
+` + envFunc + `
+if [ -r /etc/backup.env ]; then farranest_env /etc/backup.env || exit 1; fi
 cd /srv/backups || exit 1
 renice -n 10 -p $$ >/dev/null
-runuser -u alex -- /bin/bash -s <<'FARRANEST_TASK_END'
+runuser -u alex -- /bin/bash -c '` + readBody + `' 3<<'FARRANEST_TASK_END'
 exec /usr/bin/rsync -a '/srv/with spaces' /mnt/usb
 FARRANEST_TASK_END
 `
@@ -200,6 +203,9 @@ func TestInspectRefuses(t *testing.T) {
 		"etc/systemd/system/cond.service":    "[Unit]\nConditionACPower=true\n[Service]\nExecStart=/bin/true\n",
 		"etc/systemd/system/cond.timer":      "[Timer]\nOnCalendar=daily\n",
 		"usr/lib/systemd/system/pkg.service": "[Service]\nExecStart=/bin/true\n",
+		"etc/systemd/system/two.service":     "[Service]\nType=oneshot\nExecStart=/bin/a ; /bin/b\n",
+		"etc/systemd/system/hex.service":     "[Service]\nType=oneshot\nExecStart=/bin/a /mnt/my\\x20disk\n",
+		"etc/systemd/system/envs.service":    "[Service]\nType=oneshot\nEnvironmentFile=/etc/conf.d/*.env\nExecStart=/bin/true\n",
 	})
 	for unit, why := range map[string]string{
 		"quota.service":            "CPUQuota",
@@ -207,6 +213,9 @@ func TestInspectRefuses(t *testing.T) {
 		"esp.service":              "specifiers",
 		"cond.service":             "ConditionACPower",
 		"pkg.service":              "hand-written",
+		"two.service":              "several commands",
+		"hex.service":              "escapes",
+		"envs.service":             "one file",
 		"upgrade@201.service":      "non-template",
 		"farranest-task-x.service": "already belongs to Farranest",
 	} {
@@ -295,5 +304,143 @@ func TestInspectDoesNotQuoteABrokenEnvironment(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "x.service"), []byte("[Service]\nType=oneshot\nEnvironment=PASS=two words\nExecStart=/bin/true\n"), 0o644)
 	if _, err := Inspect(&Config{}, root, "x.service"); err == nil || strings.Contains(err.Error(), "words") {
 		t.Errorf("%v", err)
+	}
+}
+
+// runTask adopts x.service and runs the script it proposes, with a runuser
+// that only drops its own arguments.
+func runTask(t *testing.T, files map[string]string) (string, error) {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	d, err := Inspect(&Config{}, writeUnits(t, files), "x.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "runuser"), []byte("#!"+bash+"\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n"), 0o755)
+	os.WriteFile(filepath.Join(dir, "x.sh"), []byte(d.Script), 0o644)
+	cmd := exec.Command(bash, filepath.Join(dir, "x.sh"))
+	cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH")}
+	cmd.Stdin = strings.NewReader("the unit's own input\n")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// A command that reads its input does not eat the rest of the script, and the
+// script ends as the original would.
+func TestAdoptedScriptRunsWhole(t *testing.T) {
+	long := strings.Repeat("# padding\n", 20000) // over what fits in one argument
+	out, err := runTask(t, map[string]string{
+		"etc/systemd/system/x.service": "[Service]\nType=oneshot\nUser=alex\nExecStart=/opt/x.sh \"two words\"\n",
+		"opt/x.sh": "#!/bin/bash\n" + long + "echo \"one $1\"\ncat\necho \"it's (two) $(echo ok) \\$x\"\n" +
+			"{ : <&3; } 2>/dev/null && echo leaked\nexit 7\n",
+	})
+	if want := "one two words\nthe unit's own input\nit's (two) ok $x\n"; out != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+	if ee := (*exec.ExitError)(nil); !errors.As(err, &ee) || ee.ExitCode() != 7 {
+		t.Errorf("exit: %v", err)
+	}
+}
+
+func TestAdoptedEnvironmentFileIsData(t *testing.T) {
+	dir := t.TempDir()
+	env := filepath.Join(dir, "x.env")
+	unit := map[string]string{
+		"etc/systemd/system/x.service": "[Service]\nType=oneshot\nEnvironmentFile=" + env + "\nExecStart=/usr/bin/env\n",
+	}
+	write := func(s string) {
+		if err := os.WriteFile(env, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("# a comment; $(touch " + dir + "/ran)\n\n  ; another\nA=foo bar  \nB=a$b\nC=`touch " + dir + "/ran`$(touch " + dir + "/ran)\n" +
+		"D=\"in quotes \"\r\nE='$x'\nF=\n l = spaces\nG=a=b;c#d&e\nH=last")
+	out, err := runTask(t, unit)
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, want := range []string{"A=foo bar", "B=a$b", "C=`touch " + dir + "/ran`$(touch " + dir + "/ran)", "D=in quotes ", "E=$x", "F=", "l=spaces", "G=a=b;c#d&e", "H=last"} {
+		if !strings.Contains("\n"+out, "\n"+want+"\n") {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
+		t.Error("the file was executed")
+	}
+
+	// What it would read differently is refused, and stops a task adopted
+	// before the file changed; neither shows the value.
+	for _, bad := range []string{`P=hidden\n`, `P=hid"den`, `P='hid'den`, `P="hidden`, `export P=hidden`, `hidden`, `# hidden \`} {
+		write("OK=1\n" + bad + "\n")
+		if out, err := runTask(t, unit); err == nil || !strings.Contains(out, "line 2") || strings.Contains(out, "hid") {
+			t.Errorf("run %q: %v %q", bad, err, out)
+		}
+		in := map[string]string{"etc/x.env": "OK=1\n" + bad + "\n",
+			"etc/systemd/system/x.service": "[Service]\nType=oneshot\nEnvironmentFile=/etc/x.env\nExecStart=/bin/true\n"}
+		if _, err := Inspect(&Config{}, writeUnits(t, in), "x.service"); err == nil || !strings.Contains(err.Error(), "line 2 of /etc/x.env") || strings.Contains(err.Error(), "hid") {
+			t.Errorf("adopt %q: %v", bad, err)
+		}
+	}
+	os.Remove(env)
+	if out, err := runTask(t, unit); err == nil || strings.Contains(out, "PATH=") {
+		t.Errorf("systemd does not start a unit whose file is missing: %q", out)
+	}
+	unit["etc/systemd/system/x.service"] = strings.Replace(unit["etc/systemd/system/x.service"], "File=", "File=-", 1)
+	if out, err := runTask(t, unit); err != nil || !strings.Contains(out, "PATH=") {
+		t.Errorf("an optional file may be missing: %v %q", err, out)
+	}
+}
+
+// A copy of the script in the task would lose its path or the options of its
+// first line: the task calls the original.
+func TestInspectCallsScriptsThatNeedTheirFile(t *testing.T) {
+	for _, script := range []string{
+		"#!/bin/bash -e\nfalse\n", "#!/bin/sh -eu\nfalse\n",
+		"#!/bin/bash\ncd \"$(dirname \"$0\")\"\n", "#!/bin/bash\ncd \"${0%/*}\"\n", "#!/bin/bash\n. \"$(dirname \"${BASH_SOURCE[0]}\")/lib.sh\"\n",
+	} {
+		d, err := Inspect(&Config{}, writeUnits(t, map[string]string{
+			"etc/systemd/system/x.service": "[Service]\nType=oneshot\nExecStart=/opt/x.sh 7\n",
+			"opt/x.sh":                     script,
+		}), "x.service")
+		if err != nil || !strings.HasSuffix(d.Script, "\nexec /opt/x.sh 7\n") {
+			t.Errorf("%q: %v\n%s", script, err, d.Script)
+		}
+	}
+}
+
+func TestInspectStartLimitIsNotARunLimit(t *testing.T) {
+	for typ, want := range map[string]string{"": "infinity", "Type=simple\n": "infinity", "Type=oneshot\n": "1min"} {
+		d, err := Inspect(&Config{}, writeUnits(t, map[string]string{
+			"etc/systemd/system/x.service": "[Service]\n" + typ + "TimeoutStartSec=60\nExecStart=/bin/true\n",
+			"etc/systemd/system/x.timer":   "[Timer]\nOnCalendar=daily\n",
+		}), "x.service")
+		if err != nil || d.Timeout != want {
+			t.Errorf("%q: %q %v, want %q", typ, d.Timeout, err, want)
+		}
+	}
+}
+
+func TestParseUnitContinuedLines(t *testing.T) {
+	for in, want := range map[string]map[string][]string{
+		"[Service]\nExecStart=/bin/rsync -a \\\n# no delete\n  ; nor this \\\n  /a /b\nUser=alex\n": {"ExecStart": {"/bin/rsync -a    /a /b"}, "User": {"alex"}},
+		"[Service]\n# old: \\\nUser=alex\n": {"User": {"alex"}},
+		"[Service]\nUser=alex \\":           {"User": {"alex"}},
+	} {
+		u := unitFile{}
+		parseUnit(in, u)
+		if !reflect.DeepEqual(u["Service"], want) {
+			t.Errorf("%q: %q", in, u["Service"])
+		}
+	}
+}
+
+func TestSplitExecPercentAndSemicolon(t *testing.T) {
+	_, argv, err := splitExec(`/bin/date "+%%F" ";" a;b`)
+	if want := []string{"/bin/date", "+%F", ";", "a;b"}; err != nil || !reflect.DeepEqual(argv, want) {
+		t.Errorf("%q %v", argv, err)
 	}
 }

@@ -324,9 +324,29 @@ func (t *Tasks) path(name, ext string) string {
 	return filepath.Join(t.Dir, name+ext)
 }
 
-// apply writes one task and brings what starts it (its timer, its .path,
-// or the service's own enablement at boot) to the wanted state.
+// apply brings one task to the wanted state. The .pending file outlives an
+// attempt cut short: its files may be written already without systemd having
+// read them, and the next attempt can't tell by comparing them.
 func (t *Tasks) apply(ctx context.Context, d agentproto.TaskDef) error {
+	pending := t.path(d.Name, ".pending")
+	_, err := os.Stat(pending)
+	unfinished := err == nil
+	if !unfinished {
+		if err := os.WriteFile(pending, nil, 0o640); err != nil {
+			return err
+		}
+	}
+	if err := t.write(ctx, d, unfinished); err != nil {
+		return err
+	}
+	return os.Remove(pending)
+}
+
+// write writes one task and brings what starts it (its timer, its .path, or
+// the service's own enablement at boot) to the wanted state. With changed,
+// systemd reads it all again even if the files are already right.
+func (t *Tasks) write(ctx context.Context, d agentproto.TaskDef, changed bool) error {
+	unfinished := changed
 	service, trigger, ext := unitText(d)
 	boot := strings.TrimSpace(d.Schedule) == schedBoot
 	script := d.Script
@@ -336,7 +356,6 @@ func (t *Tasks) apply(ctx context.Context, d agentproto.TaskDef) error {
 	def, _ := json.MarshalIndent(d, "", "  ")
 	svcUnit := TaskUnit(d.Name) + ".service"
 
-	changed := false
 	for _, f := range []struct {
 		ext  string
 		data string
@@ -395,6 +414,7 @@ func (t *Tasks) apply(ctx context.Context, d agentproto.TaskDef) error {
 	if err != nil {
 		return err
 	}
+	trigChanged = trigChanged || unfinished
 	changed = changed || trigChanged
 	trigUnit := TaskUnit(d.Name) + ext
 	active, file, _ := t.SD.State(ctx, trigUnit)
@@ -510,7 +530,7 @@ func (t *Tasks) remove(ctx context.Context, name string) error {
 		// Keep the files: they are what is still linked.
 		return errors.New(strings.Join(errs, "; "))
 	}
-	for _, ext := range []string{".timer", ".path", ".service", ".sh", ".json"} {
+	for _, ext := range []string{".timer", ".path", ".service", ".sh", ".json", ".pending"} {
 		if err := os.Remove(t.path(name, ext)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

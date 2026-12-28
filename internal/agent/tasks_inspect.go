@@ -30,9 +30,14 @@ type unitFile map[string]map[string][]string
 
 func parseUnit(data string, into unitFile) {
 	section := ""
-	sc := bufio.NewScanner(strings.NewReader(data))
+	// The blank line at the end closes a last line that ends in «\».
+	sc := bufio.NewScanner(strings.NewReader(data + "\n\n"))
 	var cont string
 	for sc.Scan() {
+		// systemd skips a comment between continued lines, whatever it ends in.
+		if t := strings.TrimSpace(sc.Text()); t != "" && (t[0] == '#' || t[0] == ';') {
+			continue
+		}
 		line := cont + sc.Text()
 		cont = ""
 		if strings.HasSuffix(line, "\\") {
@@ -40,7 +45,7 @@ func parseUnit(data string, into unitFile) {
 			continue
 		}
 		line = strings.TrimSpace(line)
-		if line == "" || line[0] == '#' || line[0] == ';' {
+		if line == "" {
 			continue
 		}
 		if line[0] == '[' && strings.HasSuffix(line, "]") {
@@ -126,8 +131,40 @@ var (
 		regexp.MustCompile(`(?i)authorization:\s*(bearer|basic|token)\s+[A-Za-z0-9+/_.~=-]{8,}`),
 		regexp.MustCompile(`\s-u\s+["']?[^\s"'$:]+:[^\s"'$]{4,}`),
 	}
+	// A line of an EnvironmentFile= that envFunc reads the way systemd does.
+	// Escapes, and quotes in the middle of a value, it does not.
+	envLine  = regexp.MustCompile(`^\s*([#;][^\\]*|[A-Za-z_][A-Za-z0-9_]*\s*=\s*("[^"\\]*"|'[^'\\]*'|[^"'\\]*))?\s*$`)
 	safeWord = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
 )
+
+// envFunc loads an EnvironmentFile= in the script without running any of it:
+// the file is data, and it may change after the unit is adopted. A line that
+// envLine refuses stops the task, without printing it.
+const envFunc = `farranest_env() { # NAME=value lines, as systemd reads them: nothing in them runs
+  local l n=0 re=$'^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*("[^"]*"|\'[^\']*\'|[^"\']*)[[:space:]]*$'
+  [ -r "$1" ] || { echo "cannot read $1" >&2; return 1; }
+  while IFS= read -r l || [ -n "$l" ]; do
+    n=$((n + 1))
+    if [[ $l != *\\* ]]; then
+      [[ $l =~ ^[[:space:]]*([#\;].*)?$ ]] && continue
+      if [[ $l =~ $re ]]; then
+        set -- "$1" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+        case $3 in
+          [\"\']*) set -- "$1" "$2" "${3:1:${#3}-2}" ;;
+          *) set -- "$1" "$2" "${3%"${3##*[![:space:]]}"}" ;;
+        esac
+        declare -gx "$2=$3"
+        continue
+      fi
+    fi
+    echo "$1: line $n is not a plain NAME=value" >&2
+    return 1
+  done <"$1"
+}`
+
+// readBody runs the script that comes in descriptor 3, closed first so its
+// commands don't inherit it.
+const readBody = `farranest_body=$(cat <&3) || exit 1; exec 3<&-; eval "$farranest_body"`
 
 // shellQuote quotes a word for bash.
 func shellQuote(s string) string {
@@ -151,9 +188,13 @@ func splitExec(line string) (prefix string, argv []string, err error) {
 	if strings.Contains(line, "$") {
 		return "", nil, fmt.Errorf("the command uses variables ($…) that systemd expands its own way: adapt it by hand")
 	}
+	if strings.Contains(line, "\\") {
+		return "", nil, errors.New("the command uses escapes (\\…) that systemd reads its own way: adapt it by hand")
+	}
+	line = strings.ReplaceAll(line, "%%", "%")
 	var cur strings.Builder
 	in, quoted := rune(0), false
-	for _, r := range line {
+	for _, r := range line + " " { // the space ends the last word
 		switch {
 		case in != 0 && r == in:
 			in = 0
@@ -163,6 +204,9 @@ func splitExec(line string) (prefix string, argv []string, err error) {
 			in, quoted = r, true
 		case r == ' ' || r == '\t':
 			if cur.Len() > 0 || quoted {
+				if cur.String() == ";" && !quoted {
+					return "", nil, errors.New("the line has several commands (;): adapt it by hand")
+				}
 				argv = append(argv, cur.String())
 				cur.Reset()
 				quoted = false
@@ -173,9 +217,6 @@ func splitExec(line string) (prefix string, argv []string, err error) {
 	}
 	if in != 0 {
 		return "", nil, errors.New("unclosed quote in the command")
-	}
-	if cur.Len() > 0 || quoted {
-		argv = append(argv, cur.String())
 	}
 	if len(argv) == 0 {
 		return "", nil, errors.New("empty command")
@@ -341,9 +382,9 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 		timeout = svc.last("Service", "TimeoutSec")
 	}
 	switch {
-	case timeout == "" || timeout == "infinity" || timeout == "0":
-		// A oneshot (and a simple service, once started) runs without a time
-		// limit by default: keep it that way.
+	case timeout == "" || timeout == "infinity" || timeout == "0" || svc.last("Service", "Type") != "oneshot":
+		// A oneshot runs without a time limit by default, and in the other
+		// types the limit covers only the start: the task has none either.
 		d.Timeout = "infinity"
 	default:
 		if dur, err := spanOf(timeout); err != nil {
@@ -424,14 +465,29 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 			prelude = append(prelude, "export "+k+"="+shellQuote(v))
 		}
 	}
-	for _, f := range svc.get("Service", "EnvironmentFile") {
+	envFiles := svc.get("Service", "EnvironmentFile")
+	if len(envFiles) > 0 {
+		prelude = append(prelude, envFunc)
+	}
+	for _, f := range envFiles {
 		optional := strings.HasPrefix(f, "-")
 		f = strings.TrimPrefix(f, "-")
-		if optional {
-			prelude = append(prelude, fmt.Sprintf("if [ -r %s ]; then set -a; . %s; set +a; fi", shellQuote(f), shellQuote(f)))
-		} else {
-			prelude = append(prelude, fmt.Sprintf("set -a; . %s; set +a", shellQuote(f)))
+		if !filepath.IsAbs(f) || strings.ContainsAny(f, "*?[%\\\"'") {
+			return d, fmt.Errorf("EnvironmentFile=%s is not the plain path of one file: adapt it by hand", f)
 		}
+		if b, err := os.ReadFile(filepath.Join(root, f)); err == nil {
+			for i, l := range strings.Split(string(b), "\n") {
+				if !envLine.MatchString(l) {
+					// Not a word of it: it may be part of a password.
+					return d, fmt.Errorf("EnvironmentFile: line %d of %s is not a plain NAME=value: adapt it by hand", i+1, f)
+				}
+			}
+		}
+		line := "farranest_env " + shellQuote(f) + " || exit 1"
+		if optional {
+			line = "if [ -r " + shellQuote(f) + " ]; then " + line + "; fi"
+		}
+		prelude = append(prelude, line)
 	}
 	user := svc.last("Service", "User")
 	if w := svc.last("Service", "WorkingDirectory"); w != "" {
@@ -515,7 +571,9 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 	}
 	if user != "" {
 		// The body runs as the unit's user, like User= did; what came before
-		// (cd, export, renice) stays with it through the environment.
+		// (cd, export, renice) stays with it through the environment. It
+		// doesn't go through stdin, where a command that reads it (ssh, docker
+		// exec -i) would eat the rest, nor as an argument, which ps shows.
 		args := []string{"runuser", "-u", shellQuote(user)}
 		if g := svc.last("Service", "Group"); g != "" {
 			args = append(args, "-g", shellQuote(g))
@@ -525,7 +583,7 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 			marker += "_"
 		}
 		inner := append([]string{}, body...)
-		body = []string{strings.Join(args, " ") + " -- /bin/bash -s <<'" + marker + "'"}
+		body = []string{strings.Join(args, " ") + ` -- /bin/bash -c '` + readBody + `' 3<<'` + marker + "'"}
 		body = append(body, inner...)
 		body = append(body, marker)
 	}
@@ -637,8 +695,12 @@ func quoteAll(argv []string) []string {
 	return out
 }
 
+// selfPath: the script asks for its own path, which changes in a task.
+var selfPath = regexp.MustCompile(`\$0|\$\{[#!]?0|BASH_SOURCE`)
+
 // readScript returns a shell script's content (bash or sh, by its shebang).
-// A binary, python or anything else is called as it is.
+// A binary, python, a script that needs its own path or the options of its
+// shebang, or anything else is called as it is.
 func readScript(root, p string) (string, bool) {
 	if !filepath.IsAbs(p) {
 		return "", false
@@ -648,7 +710,7 @@ func readScript(root, p string) (string, bool) {
 		return "", false
 	}
 	first, _, _ := strings.Cut(string(b), "\n")
-	if !regexp.MustCompile(`^#!\s*(/usr)?/bin/(env\s+)?(ba)?sh\b`).MatchString(first) {
+	if !regexp.MustCompile(`^#!\s*(/usr)?/bin/(env\s+)?(ba)?sh[ \t]*$`).MatchString(first) || selfPath.Match(b) {
 		return "", false
 	}
 	return string(b), true
