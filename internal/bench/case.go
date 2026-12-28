@@ -55,6 +55,9 @@ type Case struct {
 		Right []string `yaml:"right"`
 		Wrong []string `yaml:"wrong"`
 	} `yaml:"examples"`
+	// Most is how many tools the agent may call, in the cases where looking
+	// further only makes the person wait. 0: as many as it likes.
+	Most int `yaml:"most"`
 }
 
 func (c *Case) chat() bool { return c.Question != "" }
@@ -117,11 +120,38 @@ type Step struct {
 		To    string `yaml:"to"`
 		Apply string `yaml:"apply"`
 	} `yaml:"edit"`
+	// Log puts lines in a container's log as if it had written them hours ago.
+	Log *struct {
+		In    string `yaml:"in"`
+		Lines []Past `yaml:"lines"`
+	} `yaml:"log"`
 	Archive string `yaml:"archive"` // a monitor
 	Expect  *struct {
 		Monitor string `yaml:"monitor"`
 		Status  string `yaml:"status"`
 	} `yaml:"expect"`
+}
+
+// Past is a line written Times times, the first one Ago, with Every between
+// them. Each # of Text is a number that changes from one to the next.
+type Past struct {
+	Ago   time.Duration `yaml:"ago"`
+	Every time.Duration `yaml:"every"`
+	Times int           `yaml:"times"`
+	Text  string        `yaml:"text"`
+}
+
+// k8s are the lines as podman keeps them in its k8s-file logs, oldest first.
+func k8s(now time.Time, lines []Past) string {
+	var out []string
+	for _, l := range lines {
+		for i := range max(l.Times, 1) {
+			at := now.Add(time.Duration(i)*l.Every - l.Ago).UTC()
+			out = append(out, at.Format("2006-01-02T15:04:05.000000000Z07:00")+" stderr F "+strings.ReplaceAll(l.Text, "#", fmt.Sprint(4100+37*i)))
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, "\n") + "\n"
 }
 
 // Control is the check from outside: what each service answers and which
