@@ -23,6 +23,8 @@ type ctr struct {
 	Networks        map[string]map[string]any
 	Volumes         bool
 	Mounts          []map[string]any // what docker inspect says is mounted
+	Created         time.Time
+	Finished        time.Time // when it last stopped
 }
 
 // fakeDocker is the slice of the Engine API in-place updates use.
@@ -34,7 +36,15 @@ type fakeDocker struct {
 	failStart string // image that won't start
 	pullError string
 	images    map[string]map[string]any // image → its Config (ENV, CMD… it sets)
+	clock     int                       // seconds since fakeStart: one per call
+	onStop    func()                    // runs when a stop arrives, before it ends
+	lives     int                       // with dies: how many changes go through before the caller is cut off
+	dies      bool
 }
+
+var fakeStart = time.Date(2026, 11, 27, 3, 0, 0, 0, time.UTC)
+
+func (f *fakeDocker) time() time.Time { return fakeStart.Add(time.Duration(f.clock) * time.Second) }
 
 func (f *fakeDocker) find(idOrName string) *ctr {
 	if c, ok := f.ctrs[idOrName]; ok {
@@ -53,6 +63,13 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	p := r.URL.Path
 	q := r.URL.Query()
+	f.clock++
+	if f.dies && r.Method != "GET" {
+		if f.lives == 0 {
+			panic(http.ErrAbortHandler) // the hub is gone: nothing else gets here
+		}
+		f.lives--
+	}
 	call := r.Method + " " + p
 	if n := q.Get("name"); n != "" {
 		call += " " + n
@@ -88,7 +105,7 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
 		f.seq++
-		c := &ctr{ID: fmt.Sprintf("new%02d%s", f.seq, strings.Repeat("0", 20)), Name: q.Get("name"), Image: body["Image"].(string), Config: body, Networks: map[string]map[string]any{}}
+		c := &ctr{ID: fmt.Sprintf("new%02d%s", f.seq, strings.Repeat("0", 20)), Name: q.Get("name"), Image: body["Image"].(string), Config: body, Networks: map[string]map[string]any{}, Created: f.time()}
 		c.HostConfig, _ = body["HostConfig"].(map[string]any)
 		if nc, ok := body["NetworkingConfig"].(map[string]any); ok {
 			for n, ep := range nc["EndpointsConfig"].(map[string]any) {
@@ -126,13 +143,17 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				nets[n] = full
 			}
 			js(200, map[string]any{"Id": c.ID, "Name": "/" + c.Name, "Image": "sha256:img-" + c.Image, "Config": c.Config, "HostConfig": c.HostConfig,
+				"Created": c.Created, "State": map[string]any{"Running": c.Running, "FinishedAt": c.Finished},
 				"Mounts": c.Mounts, "NetworkSettings": map[string]any{"Networks": nets}})
 		case parts[2] == "stop":
+			if f.onStop != nil {
+				f.onStop()
+			}
 			if !c.Running {
 				w.WriteHeader(304)
 				return
 			}
-			c.Running = false
+			c.Running, c.Finished = false, f.time()
 			w.WriteHeader(204)
 		case parts[2] == "start":
 			if f.failStart != "" && strings.HasPrefix(c.Image, f.failStart) {
@@ -156,7 +177,7 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func setup(t *testing.T) (*fakeDocker, *Client) {
 	f := &fakeDocker{ctrs: map[string]*ctr{}}
-	f.ctrs["old0123456789abcdef"] = &ctr{ID: "old0123456789abcdef", Name: "jellyfin", Image: "jellyfin/jellyfin:10.11.2", Running: true,
+	f.ctrs["old0123456789abcdef"] = &ctr{ID: "old0123456789abcdef", Name: "jellyfin", Image: "jellyfin/jellyfin:10.11.2", Running: true, Created: fakeStart.Add(-240 * time.Hour),
 		Config: map[string]any{"Image": "jellyfin/jellyfin:10.11.2", "Hostname": "old012345678", "StopTimeout": 30.0,
 			"Labels": map[string]any{"com.docker.compose.project": "media", "com.docker.compose.service": "jellyfin"}, "Env": []any{"TZ=Europe/Berlin"}},
 		HostConfig: map[string]any{"NetworkMode": "media_default", "Binds": []any{"/srv/media:/media"}},
@@ -167,7 +188,7 @@ func setup(t *testing.T) (*fakeDocker, *Client) {
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	c := New("tcp://"+strings.TrimPrefix(srv.URL, "http://"), nil)
-	c.now = func() time.Time { return time.Date(2026, 11, 27, 3, 0, 0, 0, time.UTC) }
+	c.now = func() time.Time { return fakeStart }
 	return f, c
 }
 
@@ -398,5 +419,132 @@ func TestRecreateUndoFailureIsReported(t *testing.T) {
 	var uf *upd.UndoFailedError
 	if !errors.As(err, &uf) || strings.Contains(err.Error(), "started again") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// Farranest stops while Docker stops the app: Docker goes on, so the app has
+// to be started again.
+func TestRecreateCancelledDuringTheStopStartsTheOldOne(t *testing.T) {
+	f, c := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.onStop = func() {
+		if ctx.Err() == nil {
+			cancel()
+			time.Sleep(20 * time.Millisecond) // the caller gives up before the app has stopped
+		}
+	}
+	if _, _, err := c.Recreate(ctx, "jellyfin", ref(t, "jellyfin/jellyfin:10.11.3")); err == nil {
+		t.Fatal("no error")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if old := f.ctrs["old0123456789abcdef"]; len(f.ctrs) != 1 || !old.Running || old.Name != "jellyfin" {
+		t.Fatalf("%d containers, old: %+v", len(f.ctrs), old)
+	}
+}
+
+// Farranest dies (power, SIGKILL) after each change a swap makes, whether the
+// new container works or its failure is being undone. Whatever is left, the
+// next start leaves the app up under its name, with one version or the other.
+func TestRecoverFromEveryPointOfASwap(t *testing.T) {
+	for _, bad := range []bool{false, true} {
+		for lives := 0; ; lives++ {
+			f, c := setup(t)
+			if bad {
+				f.failStart = "jellyfin/jellyfin:10.11.3"
+			}
+			since := fakeStart
+			// A copy that an older update could not delete.
+			f.ctrs["stale"] = &ctr{ID: "stale", Name: "jellyfin-farranest-old-20261001030000", Image: "jellyfin/jellyfin:10.10.0", Created: fakeStart.Add(-900 * time.Hour), Finished: fakeStart.Add(-800 * time.Hour)}
+			f.dies, f.lives = true, lives
+			c.Recreate(context.Background(), "jellyfin", ref(t, "jellyfin/jellyfin:10.11.3"))
+			if f.lives > 0 {
+				break // it got to the end
+			}
+			f.dies = false
+			left := map[string]bool{}
+			for _, x := range f.ctrs {
+				left[x.Name] = x.Running
+			}
+			c.second = time.Millisecond
+			rec, err := c.Recover(context.Background(), "jellyfin", since)
+			app := f.find("jellyfin")
+			if err != nil || app == nil || !app.Running {
+				t.Fatalf("bad %v, dead after %d changes, left %v: %+v %v, app %+v", bad, lives, left, rec, err, app)
+			}
+			if f.ctrs["stale"] == nil || f.ctrs["stale"].Running {
+				t.Fatalf("dead after %d changes: the older copy was touched", lives)
+			}
+			if rec.NewID != "" {
+				if app.ID != rec.NewID || rec.OldImageID != "sha256:img-jellyfin/jellyfin:10.11.2" || f.find("jellyfin-farranest-old-20261127030000") == nil {
+					t.Fatalf("dead after %d changes: %+v", lives, rec)
+				}
+			} else if app.ID != "old0123456789abcdef" || len(f.ctrs) != 2 {
+				t.Fatalf("dead after %d changes, left %v: app %+v, %d containers", lives, left, app, len(f.ctrs))
+			}
+			if down := !left["jellyfin"]; down && !rec.Restored {
+				t.Fatalf("dead after %d changes, left %v: not said that it was down", lives, left)
+			}
+		}
+	}
+}
+
+// The stop was asked for, Farranest died, and Docker stops the app later.
+func TestRecoverWaitsForAStopUnderWay(t *testing.T) {
+	f, c := setup(t)
+	f.dies, f.lives = true, 2 // create, connect
+	c.Recreate(context.Background(), "jellyfin", ref(t, "jellyfin/jellyfin:10.11.3"))
+	f.dies = false
+	c.second = 5 * time.Millisecond
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.ctrs["old0123456789abcdef"].Running, f.ctrs["old0123456789abcdef"].Finished = false, f.time()
+	}()
+	rec, err := c.Recover(context.Background(), "jellyfin", fakeStart)
+	if err != nil || !rec.Restored || !f.find("jellyfin").Running || len(f.ctrs) != 1 {
+		t.Fatalf("%+v %v", rec, err)
+	}
+}
+
+// Someone was here first, or it can't be told: nothing is touched.
+func TestRecoverInDoubtTouchesNothing(t *testing.T) {
+	const old, fresh = "jellyfin-farranest-old-20261127030000", "jellyfin-farranest-new-20261127030000"
+	at := func(s int) time.Time { return fakeStart.Add(time.Duration(s) * time.Second) }
+	for name, ctrs := range map[string][]*ctr{
+		"stopped, with no trace of a swap":   {{Name: "jellyfin", Finished: at(5)}},
+		"gone, with no trace of a swap":      {},
+		"gone, with an older update's copy":  {{Name: "jellyfin-farranest-old-20261001030000"}},
+		"stopped before the update":          {{Name: "jellyfin", Finished: at(-60)}, {Name: fresh, Created: at(1)}},
+		"recreated by hand and running":      {{Name: "jellyfin", Created: at(90), Running: true}, {Name: old, Finished: at(3)}},
+		"recreated by hand and stopped":      {{Name: "jellyfin", Created: at(90), Finished: at(95)}, {Name: old, Finished: at(3)}},
+		"recreated by hand, new one waiting": {{Name: "jellyfin", Created: at(90), Finished: at(95)}, {Name: fresh, Created: at(1)}},
+		"the copy was started by hand":       {{Name: old, Finished: at(3), Running: true}},
+		"two copies":                         {{Name: old, Finished: at(3)}, {Name: "jellyfin-farranest-old-20261127040000", Finished: at(3600)}},
+		"a name that only looks like a mark": {{Name: "jellyfin-farranest-old-photos", Finished: at(3)}},
+		"a mark of another app":              {{Name: "my-" + old, Finished: at(3)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, c := setup(t)
+			c.second = time.Microsecond
+			f.ctrs = map[string]*ctr{}
+			for i, x := range ctrs {
+				x.ID = fmt.Sprintf("id%d", i)
+				if x.Created.IsZero() {
+					x.Created = at(-3600)
+				}
+				f.ctrs[x.ID] = x
+			}
+			if rec, err := c.Recover(context.Background(), "jellyfin", fakeStart); err == nil {
+				t.Errorf("no error: %+v", rec)
+			}
+			for _, call := range f.calls {
+				if !strings.HasPrefix(call, "GET ") {
+					t.Errorf("touched: %s", call)
+				}
+			}
+		})
 	}
 }

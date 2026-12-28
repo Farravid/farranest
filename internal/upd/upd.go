@@ -301,6 +301,16 @@ type InPlace interface {
 	Pull(ctx context.Context, ref ImageRef) (imageID string, err error)
 	Recreate(ctx context.Context, containerID string, image ImageRef) (newContainerID, oldImageID string, err error)
 	Rollback(ctx context.Context, containerID, oldImageID string) (newContainerID string, err error)
+	// Recover ends a Recreate of the container called name, begun after
+	// since, that Farranest did not live to see end. An error: the app may be
+	// down and a person has to look.
+	Recover(ctx context.Context, name string, since time.Time) (Recovery, error)
+}
+
+// Recovery is how Recover left the app. Neither field: nothing had changed.
+type Recovery struct {
+	NewID, OldImageID string // the new container is up, and what to go back to
+	Restored          bool   // the previous container is back
 }
 
 // HostLocation is where a container's compose file lives on its machine,

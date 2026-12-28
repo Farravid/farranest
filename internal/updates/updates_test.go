@@ -53,6 +53,7 @@ type world struct {
 	logsErr     error                        // the logs can't be read (the socket proxy says 403)
 	changeErr   error                        // the git host fails the commit
 	recreateErr error                        // Recreate fails with this
+	recover     func() (upd.Recovery, error) // what Recover finds
 	env         map[string]map[string]string // repository:tag or digest → the image's variables
 }
 
@@ -261,6 +262,16 @@ func (w *world) Rollback(_ context.Context, name, old string) (string, error) {
 	defer w.mu.Unlock()
 	w.inplace = append(w.inplace, "rollback "+name)
 	return "old-id", nil
+}
+
+func (w *world) Recover(_ context.Context, name string, _ time.Time) (upd.Recovery, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.inplace = append(w.inplace, "recover "+name)
+	if w.recover == nil {
+		return upd.Recovery{}, nil
+	}
+	return w.recover()
 }
 
 type fakeDoer struct {

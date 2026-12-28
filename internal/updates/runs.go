@@ -924,6 +924,14 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 	}
 	it := m.cached(run.ContainerID)
 	t, terr := m.target(ctx, run.ContainerID)
+	// A swap in place cut halfway can leave no container by its name.
+	cut := run.Mode == "inplace" && run.State == RApplying && run.NewID == "" && !(&exec{run: &run}).pending("recreate")
+	if cut && it == nil {
+		it = &Item{ContainerID: run.ContainerID, Name: run.Name}
+	}
+	if cut && terr != nil {
+		t, terr = Target{ID: run.ContainerID, Name: it.Name, Image: it.Image}, nil
+	}
 	if it == nil || terr != nil {
 		run.State = RFailed
 		msg := "The container no longer exists"
@@ -950,6 +958,11 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 			x.end(ctx)
 			return
 		}
+	}
+
+	if cut && x.resumeInPlace(ctx) {
+		x.end(ctx)
+		return
 	}
 
 	switch run.State {

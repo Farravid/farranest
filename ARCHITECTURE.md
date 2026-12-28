@@ -1222,6 +1222,17 @@ not restore: the app stays on the new version and the snapshot is kept, because
 the app has been writing since. A hub that is stopping (its context ended)
 decides nothing: the next start does.
 
+**Interrupted swap in place** (`inplace.Recover`, `resumeInPlace`). `swap`
+renames containers to `<app>-farranest-<new|old|failed>-<time>`, and the hub
+can die between any two steps. The next start looks for the marks of that run
+(none older than it: a leftover copy of another update never counts) and either
+goes on verifying the new container, if it is up, or puts the old one back. The
+container called `<app>` has no mark, so Docker's times tell whether it is the
+one `swap` created (made while the old one ran) or stopped (down after the new
+one was made). If they do not fit, nothing is touched and the run ends as
+`revert_failed`. `main` waits up to 8 s
+for running updates, and then stores the notices still queued.
+
 **Special containers.** Containers that lend their network to others
 (`network_mode: service:…`) never update alone. Farranest's own containers
 (`farranest.self: "true"`) are `pinned` and never recreated in place, not even
