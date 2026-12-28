@@ -52,6 +52,8 @@ type Available struct {
 	Created time.Time `json:"created"`
 	AgeDays float64   `json:"ageDays"`
 	Change  string    `json:"change"`
+	// Database: it changes the major version of a database.
+	Database *Database `json:"database,omitempty"`
 }
 
 type Ref struct {
@@ -90,7 +92,11 @@ type Item struct {
 	Available     *Available   `json:"available"`
 	// Beyond: the newest version in the registry when the strategy keeps it
 	// out (a 0.x minor, a major). Shown, never applied alone; a person can.
-	Beyond     *Beyond         `json:"beyond"`
+	Beyond *Beyond `json:"beyond"`
+	// Stop: the mandatory version that goes before the newest one. StopRule is
+	// the rule its image is born with (a person's own is in Strategy.OneMajor).
+	Stop       *upd.Stop       `json:"stop,omitempty"`
+	StopRule   *upd.StopRule   `json:"stopRule,omitempty"`
 	EligibleAt *time.Time      `json:"eligibleAt"`
 	Assessment *upd.Assessment `json:"assessment"`
 	NotesURL   *string         `json:"notesUrl"`
@@ -114,6 +120,7 @@ type Beyond struct {
 	Held       string          `json:"held,omitempty"`
 	Digest     string          `json:"digest,omitempty"`
 	Assessment *upd.Assessment `json:"assessment,omitempty"`
+	Database   *Database       `json:"database,omitempty"`
 }
 
 // Item states.
@@ -195,6 +202,9 @@ type Run struct {
 	// Superseded: the tag moved to another image before anything changed.
 	// Not a failure of that version: no alert, and it may be tried again.
 	Superseded bool `json:"superseded,omitempty"`
+	// Database: the major version of a database it changes. Without a copy of
+	// the data it stops before touching anything.
+	Database *Database `json:"database,omitempty"`
 	// Transient: the image pull failed for a reason that has nothing to do
 	// with the version (registry rate limit, network). lastFailedFor lets the
 	// next window try again, up to maxTransientTries times, and the AI fix
@@ -251,6 +261,7 @@ type PolicyInput struct {
 	Pattern       string `json:"pattern"`
 	Auto          string `json:"auto"`
 	MinAgeDays    *int   `json:"minAgeDays"`
+	OneMajor      bool   `json:"oneMajor"`
 	VerifySeconds int    `json:"verifySeconds"`
 	// Reset drops the person's strategy and goes back to the inferred one.
 	Reset bool `json:"reset"`

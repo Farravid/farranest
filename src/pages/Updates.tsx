@@ -31,6 +31,7 @@ import type {
   UpdateChange,
   UpdateDetail,
   UpdateFix,
+  UpdateDatabase,
   UpdateItem,
   UpdateRun,
   UpdateRunState,
@@ -198,6 +199,30 @@ function useBaseStateLine() {
 }
 
 /** Apply an update: confirm with what will happen, then follow the run (or say it awaits approval). */
+function OfficialDocs({ href }: { href: string }) {
+  const { t } = useI18n()
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      {t('upd.officialDocs')}
+    </a>
+  )
+}
+
+function DatabaseNotice({ db }: { db: UpdateDatabase }) {
+  const { t } = useI18n()
+  return (
+    <div className="callout" data-tone="warn">
+      <AlertTriangle />
+      <div className="stack" style={{ gap: 8 }}>
+        <strong>{db.why}</strong>
+        <span>{db.text}</span>
+        {db.noCopy && <span>{t('upd.dbNoCopy')}</span>}
+        <OfficialDocs href={db.doc} />
+      </div>
+    </div>
+  )
+}
+
 function useApply() {
   const { t, fmt } = useI18n()
   const { confirm, toast } = useFeedback()
@@ -205,8 +230,10 @@ function useApply() {
   return async (it: UpdateItem, tag?: string) => {
     const to = tag ?? it.available?.tag ?? it.currentTag
     const verify = fmt.dur((it.verifySeconds || verifyDefault) * 1000)
+    const db = it.available?.tag === to ? it.available.database : it.beyond?.tag === to ? it.beyond.database : undefined
     const body: ReactNode = (
       <div className="stack" style={{ gap: 8 }}>
+        {db && <DatabaseNotice db={db} />}
         <span>
           {it.source === 'inplace'
             ? t('upd.confirm.inplace', { name: it.name, tag: to })
@@ -744,9 +771,11 @@ export function UpdateDetailPage({ id }: { id: string }) {
                   <SkipForward /> {t('upd.skip')}
                 </button>
               )}
-              <button className="btn btn--primary" onClick={() => apply(it)} {...lock}>
-                <ArrowUpCircle /> {it.state === 'awaiting_approval' ? t('upd.approveApply') : t('upd.applyNow')}
-              </button>
+              {!it.available?.database?.noCopy && (
+                <button className="btn btn--primary" onClick={() => apply(it)} {...lock}>
+                  <ArrowUpCircle /> {it.state === 'awaiting_approval' ? t('upd.approveApply') : t('upd.applyNow')}
+                </button>
+              )}
             </>
           )}
           </>
@@ -769,6 +798,7 @@ export function UpdateDetailPage({ id }: { id: string }) {
                 </span>
               </div>
               <div className="panel__body stack">
+                {it.available.database && <DatabaseNotice db={it.available.database} />}
                 {it.assessment ? <AssessmentView a={it.assessment} notesUrl={it.notesUrl} /> : <p className="muted">{t('upd.noAssessment')}</p>}
                 <ChangePreview it={it} />
               </div>
@@ -780,6 +810,21 @@ export function UpdateDetailPage({ id }: { id: string }) {
                 title={it.state === 'pinned' ? t('upd.pinnedTitle') : t('upd.upToDateTitle')}
                 body={it.state === 'pinned' ? it.strategy.reason ?? t('upd.line.pinned') : t('upd.upToDateBody', { tag: it.currentTag })}
               />
+            </section>
+          )}
+          {it.stop && (
+            <section className="panel" aria-labelledby="stop-title">
+              <div className="panel__header">
+                <h2 className="panel__title" id="stop-title">
+                  {t('upd.stopTitle', { tag: it.stop.tag || it.stop.missing || '' })}
+                </h2>
+              </div>
+              <div className="panel__body stack">
+                <p className="muted" style={{ margin: 0 }}>
+                  {it.stop.text}
+                </p>
+                {it.stopRule ? <OfficialDocs href={it.stopRule.doc} /> : <p className="muted" style={{ margin: 0 }}>{t('upd.stopAsked')}</p>}
+              </div>
             </section>
           )}
           {it.beyond && (
@@ -796,7 +841,8 @@ export function UpdateDetailPage({ id }: { id: string }) {
                     ? `${t('upd.heldBody', { tag: it.beyond.tag })} ${it.beyond.held}`
                     : `${t('upd.beyondBody', { tag: it.beyond.tag })}${it.strategy.reason ? ` ${it.strategy.reason}` : ''}`}
                 </p>
-                {can('update') && it.state !== 'in_progress' && (
+                {it.beyond.database && <DatabaseNotice db={it.beyond.database} />}
+                {can('update') && it.state !== 'in_progress' && !it.beyond.database?.noCopy && (
                   <div className="row">
                     <button className="btn" onClick={() => apply(it, it.beyond!.tag)} {...lock}>
                       <ArrowUpCircle /> {t('upd.beyondApply', { tag: it.beyond.tag })}
@@ -1021,6 +1067,7 @@ function StrategyCard({ it, onSaved }: { it: UpdateDetail; onSaved: () => void }
     pattern: it.strategy.pattern ?? '',
     auto: it.strategy.auto,
     minAgeDays: it.strategy.minAgeDays,
+    oneMajor: !!it.strategy.oneMajor,
     verifySeconds: it.verifySeconds || verifyDefault,
   })
   const [err, setErr] = useState('')
@@ -1050,6 +1097,7 @@ function StrategyCard({ it, onSaved }: { it: UpdateDetail; onSaved: () => void }
         pattern: d.kind === 'pattern' ? d.pattern : '',
         auto: d.auto,
         minAgeDays: d.minAgeDays,
+        oneMajor: d.oneMajor,
         verifySeconds: !it.verifySeconds && d.verifySeconds === verifyDefault ? 0 : d.verifySeconds,
       })
       setEditing(false)
@@ -1087,6 +1135,20 @@ function StrategyCard({ it, onSaved }: { it: UpdateDetail; onSaved: () => void }
             </dd>
             <dt>{t('upd.auto')}</dt>
             <dd>{t(`upd.auto.${s.auto}` as Key)}</dd>
+            {(it.stopRule || s.oneMajor) && (
+              <>
+                <dt>{t('upd.stops')}</dt>
+                <dd>
+                  {t(it.stopRule?.kind === 'versions' ? 'upd.stops.versions' : 'upd.oneMajor')}
+                  {it.stopRule && (
+                    <>
+                      {' · '}
+                      <OfficialDocs href={it.stopRule.doc} />
+                    </>
+                  )}
+                </dd>
+              </>
+            )}
             <dt>{t('upd.minAge')}</dt>
             <dd>{t('upd.days', { n: s.minAgeDays })}</dd>
             <dt>{t('upd.verify')}</dt>
@@ -1141,6 +1203,12 @@ function StrategyCard({ it, onSaved }: { it: UpdateDetail; onSaved: () => void }
                   </select>
                 )}
               </Field>
+              {it.stopRule?.kind !== 'versions' && (
+                <label className="row" style={{ gap: 8 }}>
+                  <input type="checkbox" checked={d.oneMajor || !!it.stopRule} disabled={!!it.stopRule} onChange={(e) => setD({ ...d, oneMajor: e.target.checked })} />
+                  {t('upd.oneMajor')}
+                </label>
+              )}
               <Field label={t('upd.minAge')} hint={t('upd.minAgeHint')}>
                 {(fid, h) => <input id={fid} aria-describedby={h} type="number" min={0} max={60} className="input num" value={d.minAgeDays} onChange={(e) => setD({ ...d, minAgeDays: Number(e.target.value) })} />}
               </Field>

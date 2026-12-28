@@ -247,9 +247,9 @@ func TestInferWUD(t *testing.T) {
 		{"lscr.io/linuxserver/qbittorrent:5.3.0_v2.1.2-ls488", map[string]string{"wud.tag.include": `^5\.\d+\.\d+_v2\.\d+\.\d+-ls\d+$`}, "pattern", `\d+\.\d+\.\d+_v2\.\d+\.\d+-ls\d+`, "none"},
 		{"ghcr.io/example/dns-sync:v0.9.2", map[string]string{"wud.tag.include": `^v0\.9\.\d+$`}, "pattern", `v\d+\.\d+\.\d+`, "none"},
 		{"collabora/code:26.04.2.1.1", map[string]string{"wud.tag.include": `^26\.04\.\d+\.\d+\.\d+$`}, "pattern", `\d+\.\d+\.\d+\.\d+\.\d+`, "none"},
-		// A database keeps its range; Nextcloud reaches the next major only.
+		// A database keeps its range; what Nextcloud can jump is for its stops.
 		{"mariadb:11.4.5", map[string]string{"wud.tag.include": `^11\.\d+\.\d+$`}, "pattern", `11\.\d+\.\d+`, "none"},
-		{"docker.io/library/nextcloud:35.0.1-apache", map[string]string{"wud.tag.include": `^35\.\d+\.\d+-apache$`}, "pattern", `(?:35|36)\.\d+\.\d+-apache`, "none"},
+		{"docker.io/library/nextcloud:35.0.1-apache", map[string]string{"wud.tag.include": `^35\.\d+\.\d+-apache$`}, "pattern", `\d+\.\d+\.\d+-apache`, "none"},
 	}
 	for _, c := range cases {
 		s := Infer(ref(t, c.image), c.labels)
@@ -360,7 +360,7 @@ func TestSelectOpenedWUDRange(t *testing.T) {
 		want           string
 	}{
 		{"nextcloud:35.0.1-apache", `^35\.\d+\.\d+-apache$`,
-			[]string{"35.0.2-apache", "36.0.1-apache", "37.0.0-apache", "36.0.2-fpm", "36.0.2"}, "36.0.1-apache,35.0.2-apache"},
+			[]string{"35.0.2-apache", "36.0.1-apache", "37.0.0-apache", "36.0.2-fpm", "36.0.2"}, "37.0.0-apache,36.0.1-apache,35.0.2-apache"},
 		{"n8nio/n8n:2.41.6", `^2\.\d+\.\d+$`, []string{"2.50.6", "3.5.1", "3.6.0-beta.1", "next"}, "3.5.1,2.50.6"},
 		{"getmeili/meilisearch:v1.41.0", `^v1\.\d+\.\d+$`, []string{"v1.59.0", "v2.0.0"}, "v1.59.0"},
 	}

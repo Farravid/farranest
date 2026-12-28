@@ -87,7 +87,7 @@ func (x *exec) ran(ctx context.Context) int {
 // changesImage: false for a fix of the version that already runs. Its digests
 // don't tell: From's comes from the machine and To's from the registry.
 func (x *exec) changesImage() bool {
-	return x.run.From.Tag != x.run.To.Tag || x.run.ChangeKind == "digest"
+	return x.run.From.Tag != x.run.To.Tag || newDigest(x.run.ChangeKind)
 }
 
 // resumeCompose finishes a compose run a restart interrupted; false: it was

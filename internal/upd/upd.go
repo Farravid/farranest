@@ -96,6 +96,8 @@ type Strategy struct {
 	// patch, minor or major.
 	Auto       string `json:"auto"`
 	MinAgeDays int    `json:"minAgeDays"`
+	// OneMajor: a person asked never to skip a major version of this image.
+	OneMajor bool `json:"oneMajor,omitempty"`
 	// Source says where the strategy came from: inferred, label or person.
 	Source string `json:"source"`
 	Reason string `json:"reason,omitempty"` // plain words: why this strategy
@@ -117,6 +119,22 @@ type Manifest struct {
 	Digest  string            // manifest (or index) digest
 	Created time.Time         // image config "created"; zero if unknown
 	Labels  map[string]string // image config labels (org.opencontainers.image.source, …)
+	Env     map[string]string // image config environment (PG_MAJOR, NEXTCLOUD_VERSION…)
+}
+
+// StopRule says which versions an update of an image can't jump over.
+type StopRule struct {
+	Kind string `json:"kind"` // major (one at a time) or versions (the ones the app names)
+	Doc  string `json:"doc"`  // the page of the official documentation that says it
+}
+
+// Stop is the version that has to go before Target.
+type Stop struct {
+	Tag     string `json:"tag,omitempty"`
+	Target  string `json:"target"`
+	Left    int    `json:"left"`              // stops after this one, before Target
+	Missing string `json:"missing,omitempty"` // the stop the registry doesn't have
+	Text    string `json:"text"`
 }
 
 // RateLimitedError is a registry asking to wait. It is never an alert.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/demo"
+	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
@@ -282,4 +284,48 @@ func TestGitSettingsGitHubDefaultURL(t *testing.T) {
 	if code, out := put(map[string]any{"provider": "gitea", "url": "https://api.github.com", "repos": repos}); code != 400 || out["error"] != "secret_needed" {
 		t.Fatalf("provider switch, same url: %d %v", code, out)
 	}
+}
+
+// What a person reads about a stop and a database major arrives in Spanish.
+func TestSpanishUpdateStops(t *testing.T) {
+	c, m, host := newUpdatesServer(t)
+	m.DefaultAuto, m.Newest = "none", versions.Newest
+	c.raw("PUT", "/api/v1/settings/updates", map[string]any{"enabled": true, "checkEveryMinutes": 360, "windows": []any{}, "minAgeDays": 0,
+		"verifySeconds": 60, "deployTimeoutSeconds": 60, "defaultMode": "commit", "inPlace": true,
+		"git": map[string]any{"url": "", "repos": []any{}}, "registries": []any{}, "releaseNotes": map[string]any{"github": false}})
+	read := func(image, constraint string) (en, es map[string]any) {
+		host.mu.Lock()
+		host.image = image
+		host.mu.Unlock()
+		m.Check(context.Background())
+		if resp, out := c.do("PUT", "/api/v1/updates/1:paperless/policy", map[string]any{"kind": "semver", "constraint": constraint, "auto": "none", "minAgeDays": 0}, true); resp.StatusCode != 200 {
+			t.Fatalf("policy: %d %v", resp.StatusCode, out)
+		}
+		m.Check(context.Background())
+		u, _ := url.Parse(c.base)
+		for _, lang := range []string{l10n.EN, l10n.ES} {
+			c.hc.Jar.SetCookies(u, []*http.Cookie{{Name: l10n.CookieName, Value: lang}})
+			_, out := c.do("GET", "/api/v1/updates/1:paperless", nil, false)
+			en, es = es, out
+		}
+		return en, es
+	}
+	spanish := func(en, es map[string]any, path ...string) {
+		t.Helper()
+		var a, b any = en, es
+		for _, k := range path {
+			x, _ := a.(map[string]any)
+			y, _ := b.(map[string]any)
+			a, b = x[k], y[k]
+		}
+		s, _ := a.(string)
+		if s == "" || b != l10n.Translate(l10n.ES, s) || b == s {
+			t.Errorf("%v: %q in English, %q in Spanish", path, a, b)
+		}
+	}
+	en, es := read("nextcloud:32.0.1-apache", "^32.0.1")
+	spanish(en, es, "stop", "text")
+	en, es = read("postgres:16.4", "~16")
+	spanish(en, es, "beyond", "database", "why")
+	spanish(en, es, "beyond", "database", "text")
 }

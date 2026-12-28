@@ -787,14 +787,14 @@ var baseTools = []tool{
 			return call{Method: "GET", Path: withQuery("/api/v1/updates", q)}
 		}},
 	{Name: "get_update", Title: "An update", Scopes: read, Class: Look, Idempotent: true,
-		Description: "A container with its strategy (and why), the new version, the newest version outside its rule (beyond), the risk assessment (breaking changes, migrations, new variables), where its compose comes from (git repo or the host) and its update history.",
+		Description: "A container with its strategy (and why), the new version, the newest version outside its rule (beyond), the mandatory stop that goes before the newest version (stop), whether it changes the major version of a database (database), the risk assessment (breaking changes, migrations, new variables), where its compose comes from (git repo or the host) and its update history.",
 		Params:      []param{pContainer()},
 		Untrusted:   []string{"$.assessment", "$.beyond.assessment", "$.error", "$.history[*].assessment", "$.history[*].diagnosis"},
 		Build: func(a args) call {
 			return call{Method: "GET", Path: "/api/v1/updates/" + url.PathEscape(a.str("container"))}
 		}},
 	{Name: "apply_update", Title: "Apply update", Scopes: update, Class: Ask, On: onContainer,
-		Description: "Applies a container's new version: if its compose is in a git repository, with a commit (or PR) that changes the tag; otherwise, in place. Farranest takes the prior backup if there is a runbook, verifies and rolls back by itself if something fails. A major change that the AI does not consider safe is not applied: it returns 202 with an approval pending from a person. Farranest applies up to 3 at a time, one per compose project.",
+		Description: "Applies a container's new version: if its compose is in a git repository, with a commit (or PR) that changes the tag; otherwise, in place. Farranest takes the prior backup if there is a runbook, verifies and rolls back by itself if something fails. A major change that the AI does not consider safe is not applied: it returns 202 with an approval pending from a person, and so does any change of a database's major version. A version that skips a mandatory stop is refused with the stop to apply first. Farranest applies up to 3 at a time, one per compose project.",
 		Params:      []param{pContainer(), {Name: "tag", Type: "string", Desc: "Specific version; empty: the available one."}},
 		Untrusted:   []string{"$.assessment", "$.diagnosis"},
 		Build: func(a args) call {

@@ -1024,6 +1024,25 @@ done in place instead (the file would still say the old version and the next
 forge or the agent does not answer, the location is unknown and the update is
 not scheduled in that pass.
 
+### Mandatory stops and database majors
+
+`versions/stops.go` holds the declarative list of images with mandatory stops
+and the page of their documentation that says so; `Strategy.OneMajor` is the
+same rule asked by a person. `versions.NextStop` gives the first stop between
+two versions. The check offers it instead of the newest version (`Item.Stop`),
+and `Manager.Apply`, which every path goes through, refuses a tag that skips
+it (`skips_stop`).
+
+`versions/database.go` reads the engine and its major from the tag, or from
+the image config when the tag does not tell. `Manager.dbMajor` compares both
+images, also when only the digest changes. A different or unknown major makes
+the change a `major` with a `Database` in the item: never scheduled, an
+approval for anyone but a person, and applied only in host compose, the one
+mode with a data copy (`no_copy` otherwise). The run fails before touching
+anything if the copy does. When only the image config tells and the check had
+not looked at that tag, the first `Apply` of a person returns
+`database_major` with the text to read.
+
 ### Forges
 
 The git host sits behind `gitops.Forge`. Two implementations:

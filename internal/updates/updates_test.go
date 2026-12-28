@@ -48,11 +48,12 @@ type world struct {
 	breakLogs   []LogLine       // logs the container writes once recreated
 	noAccess    map[string]bool // repositories the registry says it doesn't have
 	tagCalls    []string
-	onTags      func() // runs while a check waits for the registry
-	tagsErr     error  // the tag list fails while manifests still resolve
-	logsErr     error  // the logs can't be read (the socket proxy says 403)
-	changeErr   error  // the git host fails the commit
-	recreateErr error  // Recreate fails with this
+	onTags      func()                       // runs while a check waits for the registry
+	tagsErr     error                        // the tag list fails while manifests still resolve
+	logsErr     error                        // the logs can't be read (the socket proxy says 403)
+	changeErr   error                        // the git host fails the commit
+	recreateErr error                        // Recreate fails with this
+	env         map[string]map[string]string // repository:tag or digest → the image's variables
 }
 
 func newWorld() *world {
@@ -131,7 +132,21 @@ func (w *world) Resolve(_ context.Context, ref upd.ImageRef) (upd.Manifest, erro
 		return upd.Manifest{}, &upd.NoAccessError{Registry: "docker.io", What: "manifest " + ref.Tag, Status: 401}
 	}
 	k := ref.Repository + ":" + ref.Tag
-	return upd.Manifest{Digest: w.digests[k], Created: w.created[k]}, nil
+	if ref.Digest != "" && ref.Digest != w.digests[k] {
+		return upd.Manifest{Digest: ref.Digest, Env: w.env[ref.Digest]}, nil
+	}
+	return upd.Manifest{Digest: w.digests[k], Created: w.created[k], Env: w.env[k]}, nil
+}
+
+// publish adds a repository's tags, all of them a month old.
+func (w *world) publish(repo string, tags ...string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.tags[repo] = tags
+	for _, t := range tags {
+		w.created[repo+":"+t] = time.Now().Add(-30 * 24 * time.Hour)
+		w.digests[repo+":"+t] = "sha256:" + repo + t
+	}
 }
 
 // setImage is what a deploy does: the container now runs ref.

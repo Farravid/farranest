@@ -32,8 +32,12 @@ const keepSnapshot = 7 * 24 * time.Hour
 // wantsSnapshot: another image comes, forwards. from == to without a digest
 // change is a fix of the version that already runs.
 func wantsSnapshot(mode, change, from, to string, revertOf *int64) bool {
-	return mode == "compose" && revertOf == nil && (from != to || change == "digest")
+	return mode == "compose" && revertOf == nil && (from != to || newDigest(change))
 }
+
+// newDigest: with the same tag, another image comes. A major is one too: the
+// tag moved to another major of its database.
+func newDigest(change string) bool { return change == "digest" || change == "major" }
 
 // copyFacts tells the agent whether the update to come will have a copy of
 // the app's data, as far as it is known before trying, and what a failure
@@ -111,6 +115,11 @@ func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocati
 		}
 		x.step(stepBackup, "failed", fmt.Sprintf("No backup (%s): it goes on as before there were backups", err))
 		return true
+	}
+	if len(s.Paths) == 0 && x.run.Database != nil {
+		x.step(stepBackup, "failed", noDataFolders)
+		x.fail(ctx, "It mounts no data folders that Farranest can copy, and the major version of a database is not changed without a copy. Nothing was touched")
+		return false
 	}
 	if len(s.Paths) == 0 {
 		x.step(stepBackup, "skipped", noDataFolders)

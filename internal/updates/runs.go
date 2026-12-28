@@ -16,6 +16,7 @@ import (
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/upd"
+	"github.com/farravid/farranest/internal/versions"
 
 	"github.com/farravid/farranest/internal/pilotgate"
 )
@@ -261,32 +262,82 @@ func (m *Manager) Apply(ctx context.Context, id, tag string, actor Actor, person
 	var a *upd.Assessment
 	var notes *string
 	change := ""
+	var db *Database
+	ref, err := upd.ParseImageRef(it.Image)
+	if err != nil {
+		return Run{}, &ApplyError{"bad_image", err.Error()}
+	}
+	var mf *upd.Manifest
 	switch {
 	case it.Available != nil && (tag == "" || tag == it.Available.Tag):
 		to = Version{Tag: it.Available.Tag, Digest: it.Available.Digest}
 		a, notes, change = it.Assessment, it.NotesURL, it.Available.Change
+		db = it.Available.Database
 	case tag != "":
-		ref, err := upd.ParseImageRef(it.Image)
-		if err != nil {
-			return Run{}, &ApplyError{"bad_image", err.Error()}
-		}
 		r := ref
 		r.Tag, r.Digest = tag, ""
-		mf, err := m.Registry.Resolve(ctx, r)
+		got, err := m.Registry.Resolve(ctx, r)
 		if err != nil {
 			return Run{}, &ApplyError{"registry", fmt.Sprintf("Could not read that version from the registry: %s", err)}
 		}
+		mf = &got
 		to = Version{Tag: tag, Digest: mf.Digest}
 		change = m.Classify(ref.Tag, tag)
+		if db, err = m.dbMajor(ctx, ref, it.CurrentDigest, tag, mf); err != nil {
+			return Run{}, &ApplyError{"registry", fmt.Sprintf("Could not read that version from the registry: %s", err)}
+		}
 	default:
 		return Run{}, &ApplyError{"nothing_to_apply", "There is no new version to apply"}
+	}
+	stop, known := (*upd.Stop)(nil), true
+	if to.Tag != ref.Tag || !versions.IsVersion(ref.Tag) { // 30-apache never leaves its major
+		if mf == nil && hasStops(ref, it.Strategy) {
+			r := ref
+			r.Tag, r.Digest = to.Tag, to.Digest
+			got, err := m.Registry.Resolve(ctx, r)
+			if err != nil {
+				return Run{}, &ApplyError{"registry", fmt.Sprintf("Could not read that version from the registry: %s", err)}
+			}
+			mf = &got
+		}
+		if stop, known, err = m.checkJump(ctx, ref, it.Strategy, it.CurrentDigest, to.Tag, mf); err != nil {
+			return Run{}, &ApplyError{"registry", fmt.Sprintf("Could not read that version from the registry: %s", err)}
+		}
+	}
+	switch {
+	case stop != nil:
+		return Run{}, jumpError(stop)
+	case !known && !person:
+		return Run{}, &ApplyError{"approval_required", "Farranest cannot tell whether this version skips a mandatory stop: it needs a person's approval"}
+	}
+	if db != nil {
+		change = "major"
+		db.NoCopy = it.Source != "compose"
+		if db.NoCopy {
+			return Run{}, &ApplyError{"no_copy", fmt.Sprintf("%s Farranest cannot copy this container's data first, because it does not manage its compose file on the machine: do it by hand. %s", db.Why, db.Text)}
+		}
+		shown := it.Available != nil && it.Available.Tag == to.Tag || it.Beyond != nil && it.Beyond.Tag == to.Tag && it.Beyond.Database != nil
+		if !shown {
+			// The check didn't see it (only the image config tells). Whoever
+			// decides reads it first.
+			c := *it
+			c.Beyond = &Beyond{Tag: to.Tag, Change: change, Digest: to.Digest, Database: db}
+			m.store(ctx, &c)
+			m.publish("update", map[string]any{"containerId": id})
+		}
+		if !person {
+			return Run{}, &ApplyError{"approval_required", fmt.Sprintf("%s It needs a person's approval", db.Why)}
+		}
+		if !shown {
+			return Run{}, &ApplyError{"database_major", fmt.Sprintf("%s Nothing was changed: read this and apply it again. %s", db.Why, db.Text)}
+		}
 	}
 	if !person && actor.Kind != "system" {
 		if err := m.keyGate(it, change, a); err != nil {
 			return Run{}, err
 		}
 	}
-	run, err := m.start(ctx, it, to, a, notes, change, actor, nil, 0)
+	run, err := m.start(ctx, it, to, a, notes, change, actor, nil, 0, db)
 	if err == nil && actor.Kind != "system" {
 		m.correctHeld(ctx, it, to.Tag, actor, run.ID)
 	}
@@ -368,12 +419,13 @@ func (m *Manager) Revert(ctx context.Context, runID int64, actor Actor, person b
 		// Going back on purpose: don't bring the version left behind again by itself.
 		m.DB.ExecContext(ctx, `INSERT INTO update_policies(container_id,skip_tag) VALUES(?,?) ON CONFLICT(container_id) DO UPDATE SET skip_tag=excluded.skip_tag`, it.ContainerID, it.CurrentTag)
 	}
-	return m.start(ctx, it, old.From, nil, nil, change, actor, &old.ID, 0)
+	return m.start(ctx, it, old.From, nil, nil, change, actor, &old.ID, 0, nil)
 }
 
 // start plans a run. fixID: the run opens a PR with that fix proposal
-// (always «pr», whatever the default mode).
-func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assessment, notes *string, change string, actor Actor, revertOf *int64, fixID int64) (Run, error) {
+// (always «pr», whatever the default mode). db: the major version of a
+// database it changes, which only goes with a copy of the data.
+func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assessment, notes *string, change string, actor Actor, revertOf *int64, fixID int64, db *Database) (Run, error) {
 	if m.ReadOnly {
 		return Run{}, errReadOnly
 	}
@@ -390,7 +442,7 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 		mode = "compose"
 	case fixID != 0:
 		mode = "pr"
-	case change == "digest":
+	case to.Tag == it.CurrentTag:
 		mode = "inplace"
 	case it.Repo != nil:
 		mode = set.DefaultMode
@@ -400,6 +452,9 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 	default:
 		mode = "inplace"
 	}
+	if db != nil && mode != "compose" {
+		return Run{}, &ApplyError{"no_copy", "Farranest does not change the major version of a database without a copy of its data, and here it cannot make one"}
+	}
 	if mode == "compose" && m.host() == nil {
 		return Run{}, &ApplyError{"compose_off", "Farranest cannot change compose files on this machine"}
 	}
@@ -407,7 +462,7 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 		if isSelf(t) {
 			return Run{}, &ApplyError{"self", "It is part of Farranest: recreating it in place would leave it stopped halfway; it is updated with the Farranest deployment"}
 		}
-		if change != "digest" {
+		if to.Tag != it.CurrentTag {
 			loc, hl, why, unsure := m.where(ctx, t)
 			switch {
 			case why != "":
@@ -431,7 +486,7 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 	now := m.now()
 	run := &Run{ContainerID: it.ContainerID, Name: it.Name, From: Version{Tag: it.CurrentTag, Digest: it.CurrentDigest}, To: to, Mode: mode,
 		Actor: actor.Name, ActorKind: actor.Kind, State: RPlanned, StartedAt: now, Assessment: a, NotesURL: notes, RevertOf: revertOf, FixID: fixID,
-		PilotID: actor.PilotID, ChangeKind: change}
+		PilotID: actor.PilotID, ChangeKind: change, Database: db}
 	pol := m.policy(ctx, it.ContainerID)
 	run.VerifySeconds = int(m.verifyWindow(pol, set) / m.unit())
 	agent := revertOf == nil && fixID == 0 && m.Agents != nil
@@ -1562,7 +1617,7 @@ func (m *Manager) autoApply(ctx context.Context, targets []Target) {
 		if slices.ContainsFunc(busy, func(b string) bool { return overlap(b, k) }) {
 			continue
 		}
-		if it.Source == "inplace" && it.Available.Change != "digest" {
+		if it.Source == "inplace" && it.Available.Tag != it.CurrentTag {
 			// What start will check: asked before the pilot, so a refusal
 			// doesn't spend one of its actions.
 			loc, hl, why, unsure := m.where(ctx, t)

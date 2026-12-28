@@ -276,7 +276,7 @@ func (c *Client) fetch(ctx context.Context, ref upd.ImageRef, ident string) (upd
 	if err != nil {
 		return upd.Manifest{}, err
 	}
-	m := upd.Manifest{Digest: digest, Labels: map[string]string{}}
+	m := upd.Manifest{Digest: digest, Labels: map[string]string{}, Env: map[string]string{}}
 	if len(doc.Manifests) > 0 {
 		os, arch := c.o.Platform()
 		var pick string
@@ -318,6 +318,7 @@ func (c *Client) fetch(ctx context.Context, ref upd.ImageRef, ident string) (upd
 		Created time.Time `json:"created"`
 		Config  struct {
 			Labels map[string]string `json:"Labels"`
+			Env    []string          `json:"Env"`
 		} `json:"config"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&cfg); err != nil {
@@ -326,6 +327,11 @@ func (c *Client) fetch(ctx context.Context, ref upd.ImageRef, ident string) (upd
 	m.Created = cfg.Created
 	for k, v := range cfg.Config.Labels {
 		m.Labels[k] = v
+	}
+	for _, e := range cfg.Config.Env {
+		if k, v, ok := strings.Cut(e, "="); ok {
+			m.Env[k] = v
+		}
 	}
 	return m, nil
 }

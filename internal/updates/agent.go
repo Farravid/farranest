@@ -185,6 +185,14 @@ func (m *Manager) factsBefore(ctx context.Context, it *Item, t Target) string {
 	av := it.Available
 	fmt.Fprintf(&b, "Container: %s\nImage: %s\nCurrent version: %s\nNew version: %s (%s change, published %.1f days ago)\n",
 		it.Name, it.Image, it.CurrentTag, av.Tag, av.Change, av.AgeDays)
+	if s := it.Stop; s != nil {
+		fmt.Fprintf(&b, "Mandatory stop: %s\n", s.Text)
+		if it.StopRule != nil {
+			fmt.Fprintf(&b, "Its documentation says it: %s\n", it.StopRule.Doc)
+		} else {
+			b.WriteString("The user asked for one major version at a time for this container.\n")
+		}
+	}
 	b.WriteString(m.copyFacts(ctx, it))
 	if a := it.Assessment; a != nil {
 		fmt.Fprintf(&b, "Earlier assessment (%s): %s. %s\n", a.By, riskWord(a), a.Summary)

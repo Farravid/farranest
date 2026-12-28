@@ -207,6 +207,40 @@ When such a version appears, an info notice says so once: which container, the v
 
 A version is not applied on its own until it is 3 days old (*Minimum age*), and only inside a time window (03:00 to 06:00 every day by default). Majors apply on their own only when the AI has read the release notes and judged them safe; without AI they wait for you. Databases never go above a patch on their own. After each update Farranest watches the container, its monitors and its logs for 10 minutes and reverts if it does not come back. All of this is set under *Settings → Update policy*; updates themselves are under *Containers & Updates*.
 
+### Mandatory stops
+
+Some apps do not support jumping to their newest version. Farranest knows two of them, from their official documentation:
+
+| Image | Rule |
+|---|---|
+| `nextcloud` | [One major version at a time](https://docs.nextcloud.com/server/latest/admin_manual/maintenance/upgrade.html), starting from the last release of the current one. |
+| `gitlab-ce`, `gitlab-ee` | [The versions of its upgrade path](https://docs.gitlab.com/update/upgrade_paths/). |
+
+For any other image you can tick *one major version at a time* when you edit how the container is updated.
+
+When the newest version is past a stop, Farranest offers the stop instead: the last published release of that major, or the listed version. The container's page says why and how many stops are left. Once a stop is applied, the next check offers the following one, under the usual rules for age, window and approval. Take your time between stops: some apps finish their migrations in the background, and Farranest does not check that they are done.
+
+Nobody can skip a stop: the automatic updates, the AI, an API key and a person get an error that names the version to install first. If the registry does not have the stop, Farranest proposes nothing and says which version is missing.
+
+A tag such as `nextcloud:latest` can also move past a stop. Farranest reads the version from the image and, if it skips one, asks you to write the stop's tag in the compose file. If the image does not say its version, as with `gitlab/gitlab-ce:latest`, the update waits for a person.
+
+### Major versions of a database
+
+A new major version of PostgreSQL, MySQL or MariaDB is never applied without a person, not even with `farranest.update.auto: major`. Farranest compares the major version of both images, so it also notices:
+
+- a tag that moves to another major version, such as `postgres:latest` or `mariadb:lts`;
+- images built on a database, such as `pgvector/pgvector:pg17`, `postgis/postgis:17-3.5`, TimescaleDB's or Immich's, whose tag says the database version in another way or not at all.
+
+If neither the tag nor the image says the version, the update waits for a person too.
+
+Before you confirm, Farranest says what happens with that database:
+
+- [PostgreSQL](https://www.postgresql.org/docs/current/upgrading.html) does not start on the data of another major version. Dump the databases first, start the new version on an empty volume and restore the dump there.
+- [MySQL](https://dev.mysql.com/doc/refman/8.4/en/upgrade-paths.html) converts its data when the new version starts, and the previous version cannot open them afterwards.
+- [MariaDB](https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/downgrading-between-major-versions-of-mariadb) does not support going back to the previous major version.
+
+If you go on, Farranest copies the data first and stops without touching anything if the copy fails or there is no data folder to copy. It can only make that copy when it [updates through the agent](#the-data-copy-before-an-update), so for a database updated through git or in place it shows the new version and leaves the change to you. Farranest does not migrate the data.
+
 ### Where an update is applied
 
 | The container's compose file… | How Farranest updates it |
@@ -235,7 +269,7 @@ Farranest cannot make the copy, and leaves the app running and untouched, when:
 - the volume is mounted by Docker from elsewhere, such as an NFS volume;
 - the data takes more than 20 GB, or there is not enough free space.
 
-Without a copy, a major version is not installed. A minor, a patch or a new image under the same tag is installed, with a note in its steps saying why there is no copy. When the service mounts no data there is nothing to copy, and any update is installed. If the version changed without a copy and the new one fails, the app stays on the new version, because the old one may not be able to read data the new one has changed. A new image under the same tag goes back to the previous image, on the data as the new one left it. If putting the data back fails, the app stays stopped and the copy stays on the machine until 7 days after it was made. Take what you need from it before then. Farranest does not put the data back, and deletes nothing, if a disk was mounted or unmounted between the copy and the restore: the copy may hold the empty folder under a disk that was away. The same goes for an empty copy made by an older agent, if the folder has data now.
+Without a copy, a major version is not installed. A minor, a patch or a new image under the same tag is installed, with a note in its steps saying why there is no copy. When the service mounts no data there is nothing to copy, and any update is installed, except a [major version of a database](#major-versions-of-a-database). If the version changed without a copy and the new one fails, the app stays on the new version, because the old one may not be able to read data the new one has changed. A new image under the same tag goes back to the previous image, on the data as the new one left it. If putting the data back fails, the app stays stopped and the copy stays on the machine until 7 days after it was made. Take what you need from it before then. Farranest does not put the data back, and deletes nothing, if a disk was mounted or unmounted between the copy and the restore: the copy may hold the empty folder under a disk that was away. The same goes for an empty copy made by an older agent, if the folder has data now.
 
 This check has two limits:
 
