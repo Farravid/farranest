@@ -70,19 +70,19 @@ export function isPreview() {
   return previewMode
 }
 
-/** Probe the real API; fall back to the in-browser preview backend when dist/ is served as static files. */
+/**
+ * Probe the real API; fall back to the in-browser preview backend when dist/ is served as static files: they answer
+ * /bootstrap with a page or a 404. Anything else is a hub that isn't answering, and throws.
+ */
 export async function connect(): Promise<Bootstrap> {
-  try {
-    const res = await fetchTransport.request('GET', '/bootstrap')
-    if (res.body && typeof res.body === 'object' && 'setupRequired' in res.body) {
-      return res.body as Bootstrap
-    }
-  } catch {
-    // network error: no backend behind this origin
+  const res = await fetchTransport.request('GET', '/bootstrap')
+  if (res.body && typeof res.body === 'object' && 'setupRequired' in res.body) {
+    return res.body as Bootstrap
   }
   const { previewTransport } = await import('./preview')
   transport = previewTransport
   previewMode = true
+  if (res.body !== null || (res.status !== 200 && res.status !== 404)) throw new ApiError(res.status, { error: `http_${res.status}` })
   return request<Bootstrap>('GET', '/bootstrap')
 }
 
