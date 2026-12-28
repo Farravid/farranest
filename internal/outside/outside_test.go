@@ -472,3 +472,25 @@ func TestAStreamWithOtherMessages(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 }
+
+// A call that works again takes the old failure off the server.
+func TestAnAnswerClearsTheError(t *testing.T) {
+	h := newHostile(t, tool("search", "Searches", true))
+	s, srv := with(t, h)
+	h.does("initialize", func(w http.ResponseWriter, _ *http.Request) bool {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return true
+	})
+	ask(t, s, person, "web__search", "too many clients")
+	if v, err := s.Get(t.Context(), srv.ID); err != nil || v.Error == "" {
+		t.Fatalf("the failure was not kept: %+v %v", v, err)
+	}
+	h.does("initialize", nil)
+	s.wake(srv.ID)
+	if res := ask(t, s, person, "web__search", "too many clients"); res.IsError {
+		t.Fatal(res.Text)
+	}
+	if v, err := s.Get(t.Context(), srv.ID); err != nil || v.Error != "" {
+		t.Fatalf("%q %v", v.Error, err)
+	}
+}
