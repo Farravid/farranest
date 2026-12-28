@@ -175,7 +175,7 @@ func (c *req) actor() string {
 	case c.Agent != "":
 		return "agent:" + c.Agent
 	case c.User != nil && c.Via == "chat":
-		return c.User.Username + " (chat IA)"
+		return c.User.Username + " (AI chat)"
 	case c.User != nil:
 		return c.User.Username
 	}

@@ -326,7 +326,7 @@ func TestLongScriptAndPlan(t *testing.T) {
 // propose_agent_change only proposes: it is an effect (a card in the chat,
 // an approval with a key) and builds the PUT the API validates.
 func TestProposeAgentChange(t *testing.T) {
-	admin := caller.Caller{Kind: "user", Name: "sam", Actor: "sam (chat IA)", Scopes: []string{"read", "admin"}, Via: "chat"}
+	admin := caller.Caller{Kind: "user", Name: "sam", Actor: "sam (AI chat)", Scopes: []string{"read", "admin"}, Via: "chat"}
 	byName := map[string]Def{}
 	for _, d := range (&Server{}).Defs(admin) {
 		byName[d.Name] = d

@@ -11,7 +11,7 @@ import (
 // warnAmbiguousActors names the API keys and users made before their names
 // were restricted whose actor could pass for another one: a key "a, approved
 // by b" for an approved run of key "a", a user "key:a" for key "a", a user
-// "sam (chat IA)" for sam in the chat. They keep working, external sign-in
+// "sam (AI chat)" for sam in the chat. They keep working, external sign-in
 // included; replacing them with a new key or user removes the doubt.
 func warnAmbiguousActors(ctx context.Context, db *sql.DB, log *slog.Logger) error {
 	var keys, users []string

@@ -161,7 +161,7 @@ func (s *Server) saveConns(ctx context.Context, c *req, fn func(a *settings.AI) 
 	if err != nil {
 		return err
 	}
-	s.Audit.Record(ctx, c.actor(), "settings.ai", "settings:ai", "IA: "+summary, audit.NewUndo("settings.restore", prev))
+	s.Audit.Record(ctx, c.actor(), "settings.ai", "settings:ai", "AI: "+summary, audit.NewUndo("settings.restore", prev))
 	s.Hub.Publish("settings", map[string]string{"section": "ai"})
 	return nil
 }

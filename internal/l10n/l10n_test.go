@@ -333,6 +333,10 @@ func TestAIDestinations(t *testing.T) {
 	for in, want := range map[string]string{
 		`AI: connection “Local” (the default one)`: "IA: conexión «Local» (la predeterminada)",
 		`AI: connection “Cloud”`:                   "IA: conexión «Cloud»",
+		// What the audit says of a change to them (httpapi/h_aiconns.go).
+		`AI: new connection “Local” (ollama · qwen3)`:     "IA: conexión nueva «Local» (ollama · qwen3)",
+		`AI: connection “Local” changed (ollama · qwen3)`: "IA: conexión «Local» cambiada (ollama · qwen3)",
+		`AI: connection “Local” deleted`:                  "IA: conexión «Local» borrada",
 		// The AI that Farranest found (cmd/farranest/chat.go).
 		"Ollama running on atlas":                "Ollama que corre en atlas",
 		"Use Ollama running on atlas as the AI?": "¿Usar Ollama que corre en atlas como IA?",

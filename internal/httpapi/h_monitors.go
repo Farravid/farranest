@@ -355,7 +355,7 @@ func (s *Server) maintenanceCreate(w http.ResponseWriter, r *http.Request, c *re
 	win.ID = 0
 	win.CreatedBy = c.actor()
 	if win.Name == "" {
-		win.Name = "Mantenimiento"
+		win.Name = "Maintenance"
 	}
 	if win.Recurrence == "" {
 		win.Recurrence = "none"

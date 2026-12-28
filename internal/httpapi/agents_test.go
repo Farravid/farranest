@@ -179,6 +179,9 @@ func TestAIConnections(t *testing.T) {
 	if resp.StatusCode != 201 || out["id"] != "c4" || out["hasKey"] != true || out["default"] != false || out["baseUrl"] != "https://openrouter.ai/api/v1" {
 		t.Fatalf("create: %d %v", resp.StatusCode, out)
 	}
+	if e := lastAudit(t, c, "settings.ai"); e["summary"] != "AI: new connection “OpenRouter” (openai · qwen3)" {
+		t.Fatalf("audit: %v", e["summary"])
+	}
 	if resp, out := c.do("POST", "/api/v1/settings/ai/connections", map[string]any{"name": "openrouter", "provider": "openai", "baseUrl": "https://x/v1", "model": "m"}, true); resp.StatusCode != 400 {
 		t.Fatalf("same name: %d %v", resp.StatusCode, out)
 	}

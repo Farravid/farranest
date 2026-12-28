@@ -324,7 +324,7 @@ func TestUndoOnlyWhenThereIsOne(t *testing.T) {
 		e := newEnv(t)
 		log := audit.New(e.svc.DB, events.NewHub())
 		e.doer.post = func(ctx context.Context, _ string) (int, string) {
-			log.Record(ctx, "admin (chat IA)", "maintenance.create", "maintenance:1", "Window", audit.NewUndo("maintenance.remove", map[string]int64{"id": 1}))
+			log.Record(ctx, "admin (AI chat)", "maintenance.create", "maintenance:1", "Window", audit.NewUndo("maintenance.remove", map[string]int64{"id": 1}))
 			return 201, `{"id":1}`
 		}
 		conv := e.conv(t, c)
@@ -360,7 +360,7 @@ func TestConfirmedCanBeUndone(t *testing.T) {
 		log := audit.New(e.svc.DB, events.NewHub())
 		e.doer.post = func(ctx context.Context, _ string) (int, string) {
 			for range entries {
-				log.Record(ctx, "admin (chat IA)", "container.stop", "container:1:jellyfin", "Stopped", audit.NewUndo("test", map[string]int64{"id": 1}))
+				log.Record(ctx, "admin (AI chat)", "container.stop", "container:1:jellyfin", "Stopped", audit.NewUndo("test", map[string]int64{"id": 1}))
 			}
 			return status, `{"id":1}`
 		}

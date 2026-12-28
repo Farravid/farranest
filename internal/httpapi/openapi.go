@@ -48,7 +48,7 @@ func (s *Server) OpenAPI() map[string]any {
 			params = append(params, map[string]any{"name": m[1], "in": "path", "required": true, "schema": map[string]string{"type": "string"}})
 		}
 		responses := map[string]any{}
-		ok := map[string]any{"description": "Correcto"}
+		ok := map[string]any{"description": "OK"}
 		switch {
 		case rt.ContentType != "":
 			ok["content"] = map[string]any{rt.ContentType: map[string]any{"schema": map[string]string{"type": "string"}}}
