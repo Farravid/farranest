@@ -362,15 +362,45 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 			run.Redone = append(run.Redone, d.Name)
 		}
 		sort.Strings(run.Redone)
+		st.Failed, st.Missing = leftOut(p, st.Failed, run.failed, put, deleted)
 		// A diagram for one name does not bring the rest up to date: the
-		// baseline moves only when the scope covered every change.
-		if o.Scope != "one" {
+		// baseline moves only when the scope covered every change, and the AI
+		// still owes those of a diagram that failed.
+		if o.Scope != "one" && len(run.failed) == 0 {
 			st.Facts, st.Fingerprint, st.Lang, st.Changed = &p.facts, p.facts.Fingerprint(), p.lang, time.Time{}
 		}
 	}
 	st.Last = &run
 	s.Store.SetState(ctx, st)
 	return err
+}
+
+// leftOut is what stays untold after a saved run: the failures of this one,
+// the earlier ones it did not go over, and, while there are any, what no
+// diagram in force shows.
+func leftOut(p *plan, before, now []Failure, put []Diagram, deleted []string) ([]Failure, []string) {
+	final := finalSet(p.current, put, deleted)
+	redone := map[string]bool{}
+	for _, d := range put {
+		redone[d.Name] = true
+	}
+	var failed []Failure
+	for _, f := range before {
+		_, shown := final[f.Name]
+		if _, asked := p.affected[f.Name]; shown && !asked && !redone[f.Name] {
+			failed = append(failed, f)
+		}
+	}
+	failed = append(failed, now...)
+	if len(failed) == 0 {
+		return nil, nil
+	}
+	apps, routes := uncovered(p.facts, Visible(irFiles(final)))
+	var missing []string
+	for _, a := range apps {
+		missing = append(missing, a.Key)
+	}
+	return failed, append(missing, routes...)
 }
 
 // aiWait is how long after a run the next automatic AI pass may come. Asking

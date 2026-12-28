@@ -15,7 +15,7 @@ export function orderDiagrams(ds: MapDiagram[]): MapDiagram[] {
  * language, so the machine name is what comes before the last ": "; without one
  * the slug stands in.
  */
-export function diagramLabel(d: MapDiagram, overview: string): string {
+export function diagramLabel(d: Pick<MapDiagram, 'name' | 'title'>, overview: string): string {
   if (d.name === OVERVIEW) return overview
   if (d.name.startsWith(MACHINE)) {
     const cut = d.title.lastIndexOf(': ')

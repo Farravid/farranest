@@ -4371,6 +4371,9 @@ a.set-note {
 .map-notice {
   margin-bottom: var(--s-4);
 }
+.map-notice p + p {
+  margin-top: var(--s-2);
+}
 .map-bar {
   display: flex;
   align-items: flex-end;

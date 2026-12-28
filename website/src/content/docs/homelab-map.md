@@ -67,6 +67,12 @@ The agent analyzes on its daily pass, when you choose **Regenerate now** with sc
 
 The prompts are large. Small local models may fail to produce valid diagrams, and the visual review needs a model that accepts images. When the AI fails, the diagrams in force stay; on a new install, the rules draw the first ones. The agent has a monthly token budget like the others. Once it is spent, the diagrams the AI drew stay as they are and the changes wait until it can be asked again; Farranest tries every 6 hours.
 
+## When a diagram fails
+
+archify may still reject a diagram after the agent's two corrections. The others that passed are kept. The failed one stays as it was, or is not added if it is new (a new overview or machine diagram is drawn by the rules instead). The map says which diagram failed and why, the date of the version you see, and which apps or routes no diagram shows meanwhile. Links to a diagram that was not added are removed. The changes stay pending, so the next pass tries again.
+
+If no diagram passes, nothing changes: the diagrams in force stay and the map shows the error.
+
 ## When it redraws
 
 The first map is drawn right away. After that, it depends on who draws:

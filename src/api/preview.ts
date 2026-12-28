@@ -2274,6 +2274,8 @@ const mapState = (): MapState => ({
   next: null,
   lang: 'en',
   last: { at: iso(now() - 3 * HOUR), scope: 'auto', by: 'rules', tokens: 0, durationMs: 1840, affected: ['overview', 'machine-atlas'], redone: ['overview', 'machine-atlas'] },
+  failed: null,
+  missing: null,
   maxInstructions: 1500,
 })
 let houseRunning = false
