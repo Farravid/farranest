@@ -31,7 +31,7 @@ The hub never mounts the Docker socket. It talks to Docker through proxies that 
 
 ## What it is not
 
-Farranest covers the core of several tools. It does not replace all of their features, and these pages say where each one stops. See [Compare](../compare/). If you need something that is missing, such as monitor types for databases and message queues or Kubernetes support, keep using the tool built for it.
+Farranest replaces some tools and works alongside others, and each [comparison](../compare/) lists what is missing. If you need something on that list, such as monitor types for databases and message queues or Kubernetes support, keep using the tool built for it.
 
 It is also not a service for the internet, except for the optional [public status page](../status-page/), which has its own port. Run it on your LAN, reach it from outside only over a VPN, and put an HTTPS proxy in front. Its login and approval flow assume a trusted network. See [Security](../security/).
 

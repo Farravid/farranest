@@ -1,9 +1,12 @@
 ---
 title: Farranest and Backrest
-description: Farranest covers the core of Backrest. What matches, and what does not.
+description: Farranest replaces Backrest. What matches, and what does not.
 ---
 
-**Covers the core of [Backrest](https://github.com/garethgeorge/backrest).** Farranest schedules, monitors and restores restic backups across your machines.
+**Replaces [Backrest](https://github.com/garethgeorge/backrest).** Farranest schedules, monitors and restores restic backups across your machines. Keep Backrest if you back up from Windows, macOS or FreeBSD, use restic backends directly or back up Docker volumes with it.
+
+This page compares against Backrest 1.15.1 (2026-12-11), from its [README](https://github.com/garethgeorge/backrest/tree/v1.15.1#readme) and [release notes](https://github.com/garethgeorge/backrest/releases).
+
 
 | Backrest feature | Farranest | Notes |
 |---|---|---|
@@ -15,6 +18,9 @@ description: Farranest covers the core of Backrest. What matches, and what does 
 | Notifications (Discord, Slack, shoutrrr, Gotify, Healthchecks) | Partial | Through a monitor on each task: ntfy, webhook and shoutrrr services. |
 | Pre and post backup hooks | Partial | A hook before. None after. |
 | Backends: S3, B2, Azure, GCS, SFTP, rclone | Partial | Local folders, SFTP and rclone. S3, B2, Azure and GCS through rclone. |
+| Built-in login | Yes | |
+| Several machines from one UI (experimental in Backrest) | Yes | An agent on each. |
+| Docker volume backups (1.15.0) | No | |
 | Linux, macOS, Windows, FreeBSD, Docker | Partial | Backups need the Linux agent. The Windows agent only measures. |
 
 ## What Farranest adds

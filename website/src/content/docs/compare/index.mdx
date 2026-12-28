@@ -1,0 +1,51 @@
+---
+title: Compare
+description: Which tools Farranest replaces, which it works alongside, and how it compares with similar panels.
+---
+
+import replaces from '../../../data/replaces.json';
+
+These pages compare feature by feature, from each project's own documentation or code and from what Farranest's code does, as of December 2026. Each page names the version it compares against.
+
+## Replaces
+
+Farranest does the job people install the tool for, and most rows of its table are a "Yes". The rows that are not stay in the table: check them before you switch.
+
+<table>
+  <thead>
+    <tr><th>Tool</th><th>What it does</th><th>In Farranest</th></tr>
+  </thead>
+  <tbody>
+    {replaces.map((r) => (
+      <tr>
+        <td><a href={`${r.page}/`}>{r.name}</a></td>
+        <td>{r.does}</td>
+        <td>{r.feature}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+## Works alongside
+
+Running both makes sense, for what the last column names.
+
+| Tool | What it does | What it adds to Farranest |
+|---|---|---|
+| [Beszel](beszel/) | Server and container metrics | Container history, disk I/O, ZFS, fans and batteries |
+| [Scrutiny](scrutiny/) | Disk health | Failure thresholds based on real-world failure rates |
+| [Dozzle](dozzle/) | Container log viewer | Searching and alerting on logs |
+| [Healthchecks](healthchecks/) | Cron job monitoring | Cron schedules for pings, and watching Farranest from outside |
+| [NetAlertX](netalertx/) | Network presence and alerts | More ways to discover devices and react to them |
+| [Portainer and Dockge](docker-managers/) | Docker management | Creating and editing stacks |
+| [Homepage, Homarr, Dashy and Heimdall](dashboards/) | Start pages | Widgets for other apps |
+
+## Other comparisons
+
+- [Watchtower](watchtower/), archived: Farranest updates containers too, without several of its features.
+- [Cronicle](cronicle/), at end of life: Farranest runs scheduled scripts, without most of Cronicle's features.
+- [Similar panels](similar/): other all-in-one homelab dashboards, and when to pick each.
+
+The guide to [scheduled tasks](../tasks/) says which systemd timer options Farranest writes.
+
+Found a mistake, or a feature Farranest has gained since? Please [open an issue](https://github.com/Farravid/farranest/issues) or a pull request against the page.
