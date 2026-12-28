@@ -8,8 +8,9 @@ import { useDecisions } from '../components/Shell'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
 import { actorName } from '../lib/actor'
-import { cutAtLoadedEdge, mergeRows } from '../lib/feed'
+import { cutAtLoadedEdge } from '../lib/feed'
 import { Link } from '../lib/router'
+import { PAGE, useFeed } from '../lib/useFeed'
 import { useSession } from '../session'
 import { STATE_TONE } from './Pilot'
 import { RUN_STATUS, runBy } from './Runbooks'
@@ -49,7 +50,6 @@ const UPDATE_STATUS: Record<UpdateRunState, Status> = {
   revert_failed: 'down',
 }
 
-const PAGE = 100
 const DAY = 86_400_000
 
 function startOfDay(t: number) {
@@ -215,38 +215,6 @@ function Row({ it, open, toggle }: { it: Item; open: boolean; toggle: () => void
       </td>
     </tr>
   )
-}
-
-interface Feed<T> {
-  rows: T[] | undefined
-  error: ReturnType<typeof useQuery>['error']
-  reload: () => void
-  /** The last page came back full, so there may be older rows. */
-  more: boolean
-  /** The time of the last (oldest) row loaded, 0 when none. */
-  edge: number
-  loadMore: () => Promise<void>
-}
-
-/**
- * One source of the feed: its newest page live, and older pages added with the
- * `before` cursor (the id of the last row seen), which stays put while new rows arrive.
- * `atOf` is the time the server orders that source by.
- */
-function useFeed<T extends { id: number }>(path: string, atOf: (row: T) => number): Feed<T> {
-  const first = useQuery<T[]>(`${path}?limit=${PAGE}`, 60_000)
-  const [older, setOlder] = useState<T[]>([])
-  const [lastFull, setLastFull] = useState<boolean | null>(null)
-  const rows = useMemo(() => first.data && mergeRows(first.data, older), [first.data, older])
-  const last = rows?.[rows.length - 1]
-  const more = lastFull ?? (first.data?.length ?? 0) >= PAGE
-  const loadMore = async () => {
-    if (!last) return
-    const page = await api.get<T[]>(`${path}?limit=${PAGE}&before=${last.id}`)
-    setOlder((o) => [...o, ...page])
-    setLastFull(page.length >= PAGE)
-  }
-  return { rows, error: first.error, reload: first.reload, more, edge: last ? atOf(last) : 0, loadMore }
 }
 
 export function ActivityPage() {
