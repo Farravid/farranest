@@ -45,41 +45,21 @@ const lookWait = 32 * time.Second
 // the same as an agent.
 const maxHostSearches = 2
 
-func (m *mstate) look() string {
-	switch {
-	case m.measuresOnly():
-		return checksUnsupported
-	case slices.Contains(m.features, agentproto.FeatureLookOff):
-		return checksDisabled
-	case m.peer == nil && (len(m.features) == 0 || slices.Contains(m.features, agentproto.FeatureLook)):
-		return checksOffline
-	case !slices.Contains(m.features, agentproto.FeatureLook):
-		return checksOld
-	}
-	return checksReady
+func look[T any](ctx context.Context, f *Fleet, id int64, name string, args any) (T, error) {
+	return askMachine[T](ctx, f, id, canLook, lookWait, name, args)
 }
 
-func look[T any](ctx context.Context, f *Fleet, id int64, name string, args any) (T, error) {
-	var out T
+func askMachine[T any](ctx context.Context, f *Fleet, id int64, a ability, wait time.Duration, name string, args any) (T, error) {
 	f.mu.Lock()
-	m := f.ms[id]
-	if m == nil || m.approval != "approved" {
+	m, err := f.ableLocked(id, a)
+	if err != nil {
 		f.mu.Unlock()
-		return out, ErrNotFound
+		var none T
+		return none, err
 	}
-	p, state := m.peer, m.look()
+	p := m.peer
 	f.mu.Unlock()
-	switch {
-	case state == checksUnsupported:
-		return out, ErrMeasureOnly
-	case state == checksDisabled:
-		return out, ErrLookOff
-	case state == checksOld:
-		return out, ErrLookOld
-	case p == nil:
-		return out, ErrNotConnected
-	}
-	return ask[T](ctx, p, lookWait, name, args)
+	return ask[T](ctx, p, wait, name, args)
 }
 
 func ask[T any](ctx context.Context, p Peer, wait time.Duration, name string, args any) (T, error) {
@@ -113,7 +93,7 @@ func (f *Fleet) lookHost(t target) (bool, error) {
 	defer f.mu.Unlock()
 	if m := f.ms[t.mid]; m != nil {
 		switch {
-		case m.look() == checksDisabled:
+		case m.can(canLook) == checksDisabled:
 			return true, ErrLookOff
 		case m.version != "" && m.peer == nil && len(m.features) == 0:
 			return true, ErrNotConnected
@@ -418,7 +398,7 @@ func (f *Fleet) CheckFrom(ctx context.Context, id int64, q CheckOnce) (CheckOnce
 		// An agent from before the look.* commands follows redirects whatever it is told.
 		f.mu.Lock()
 		m := f.ms[id]
-		old := m != nil && m.look() == checksOld
+		old := m != nil && m.can(canLook) == checksOld
 		f.mu.Unlock()
 		if old {
 			return CheckOnceResult{}, ErrLookOld

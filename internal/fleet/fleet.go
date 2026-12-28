@@ -583,7 +583,7 @@ func (f *Fleet) view(m *mstate, status string, alerts int, smartMons map[string]
 	v := Machine{ID: m.id, Name: m.name, Hostname: m.hostname, OS: m.os, OSVersion: m.osVersion, Chassis: m.chassis, Arch: m.arch, AgentVersion: m.version,
 		Power: m.power, Status: status, StatusSince: m.statusSince, Local: m.local, Fingerprint: m.fingerprint, SameNameAs: f.sameNameLocked(m), Alerts: alerts, MonitorID: m.monitorID,
 		Disks: []agentproto.Disk{}, GPUs: []agentproto.GPU{}, Series: Series{CPU: []float64{}, Mem: []float64{}},
-		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons), Checks: m.checks(), Look: m.look(), Edit: m.edit(), Commands: m.commands(), Truncated: m.truncatedLocked()}
+		Addrs: nonNilA(m.addrs), Gateway: m.gateway, Smart: smartSummaries(m.smart, smartMons), Checks: m.can(canCheck), Look: m.can(canLook), Edit: m.can(canEdit), Commands: m.can(canCommand), Truncated: m.truncatedLocked()}
 	if !m.lastSeen.IsZero() {
 		t := m.lastSeen
 		v.LastSeen = &t

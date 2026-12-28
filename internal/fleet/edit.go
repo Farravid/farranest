@@ -3,7 +3,6 @@ package fleet
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
@@ -26,41 +25,9 @@ const (
 
 // Machine.Edit has the values of Machine.Checks. disabled: allow.edit is not
 // true in its agent.yml, or it has no compose.roots.
-func (m *mstate) edit() string {
-	switch {
-	case m.measuresOnly():
-		return checksUnsupported
-	case slices.Contains(m.features, agentproto.FeatureEditOff):
-		return checksDisabled
-	case m.peer == nil && (len(m.features) == 0 || slices.Contains(m.features, agentproto.FeatureEdit)):
-		return checksOffline
-	case !slices.Contains(m.features, agentproto.FeatureEdit):
-		return checksOld
-	}
-	return checksReady
-}
 
 func edit[T any](ctx context.Context, f *Fleet, id int64, wait time.Duration, name string, args any) (T, error) {
-	var out T
-	f.mu.Lock()
-	m := f.ms[id]
-	if m == nil || m.approval != "approved" {
-		f.mu.Unlock()
-		return out, ErrNotFound
-	}
-	p, state := m.peer, m.edit()
-	f.mu.Unlock()
-	switch {
-	case state == checksUnsupported:
-		return out, ErrMeasureOnly
-	case state == checksDisabled:
-		return out, ErrEditOff
-	case state == checksOld:
-		return out, ErrEditOld
-	case p == nil:
-		return out, ErrNotConnected
-	}
-	return ask[T](ctx, p, wait, name, args)
+	return askMachine[T](ctx, f, id, canEdit, wait, name, args)
 }
 
 func (f *Fleet) editFile(ctx context.Context, name, ref string, q agentproto.EditArgs) (agentproto.EditPreview, error) {
