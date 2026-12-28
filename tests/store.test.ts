@@ -1,6 +1,6 @@
 import { test, mock, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { clearCache, entry, invalidate, load, startLiveUpdates, watch } from '../src/api/store.ts'
+import { clearCache, due, entry, invalidate, load, startLiveUpdates, watch } from '../src/api/store.ts'
 
 // The real cache and client on a pretend hub: each request waits until the test answers it.
 interface Asked {
@@ -184,4 +184,15 @@ test('the files of a snapshot are not read again: they never change', async () =
   await shown('/backups/repos/1/snapshots', [])
   invalidate('/')
   assert.deepEqual(paths(), ['/backups/repos/1/snapshots'])
+})
+
+test('a hidden tab fetches nothing on its own', () => {
+  const doc = document as unknown as { hidden: boolean }
+  assert.equal(due('/machines', 30_000), true)
+  doc.hidden = true
+  try {
+    assert.equal(due('/machines', 30_000), false)
+  } finally {
+    doc.hidden = false
+  }
 })
