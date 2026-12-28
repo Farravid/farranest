@@ -194,7 +194,7 @@ func (s *Server) registerImageUndo() {
 			return err
 		}
 		if now, err := s.loadService(ctx, d.ID); err != nil || now.CreatedAt != d.CreatedAt {
-			return errors.New("that service no longer exists")
+			return errors.New("That service no longer exists") // capital: the catalogue translates it by this text
 		}
 		return s.putServiceImage(ctx, d.ID, d.Image)
 	})

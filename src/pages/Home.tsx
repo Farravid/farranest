@@ -555,10 +555,12 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
     const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== before[k as keyof typeof before]))
     const newImage = picked !== undefined && (!!picked || !!service?.image)
     const edited = Object.keys(changed).length > 0 || !newImage
+    let fieldsSaved = false
     try {
       let id = saved.current?.id
       if (id === undefined) id = (await api.post<Service>('/services', values)).id
       else if (edited) await api.patch(`/services/${id}`, changed)
+      fieldsSaved = !saved.current || edited
       saved.current = { id, values }
       invalidate('/services')
       invalidate('/monitors')
@@ -582,8 +584,9 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
       onClose()
     } catch (e) {
       const code = e instanceof ApiError ? e.code : ''
-      if (code === 'too_large') setErr({ image: t('form.imageTooLarge') })
-      else if (code === 'bad_image') setErr({ image: t('form.imageBad') })
+      const reason = code === 'too_large' ? t('form.imageTooLarge') : code === 'bad_image' ? t('form.imageBad') : ''
+      if (fieldsSaved) setErr({ image: [t('form.imageNotSaved'), reason].filter(Boolean).join(' ') })
+      else if (reason) setErr({ image: reason })
       else setErr({ form: t('error.generic.title') })
     } finally {
       setBusy(false)

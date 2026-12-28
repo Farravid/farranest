@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { test } from 'node:test'
-import { LOGOS, resolveLogo } from '../src/lib/logos.ts'
+import { LOGOS, resolveLogo, withFailed } from '../src/lib/logos.ts'
 
 test('every logo in the list has its file', () => {
   for (const logo of Object.values(LOGOS))
@@ -24,4 +24,16 @@ test('image names lead to the logo of the app', () => {
   for (const image of ['matter-server', 'python-matter-server', 'matterjs-server']) {
     assert.equal(resolveLogo(image, image)?.src, 'matter.svg')
   }
+})
+
+test('a card whose image and logo both fail asks for each once', () => {
+  const asked: string[] = []
+  let failed: string[] = []
+  for (let i = 0; i < 10; i++) {
+    const next = ['image', 'logo'].find((a) => !failed.includes(a))
+    if (!next) break
+    asked.push(next)
+    failed = withFailed(failed, next)
+  }
+  assert.deepEqual(asked, ['image', 'logo'])
 })

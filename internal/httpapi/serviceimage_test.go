@@ -154,8 +154,22 @@ func TestImageUndo(t *testing.T) {
 	c.do("DELETE", path, nil, true)
 	c.do("DELETE", "/api/v1/services/"+id, nil, true)
 	c.do("POST", "/api/v1/services", map[string]any{"name": "Wiki", "url": "https://wiki.example.com"}, true)
-	if code := undoLast(c, "service.image"); code != 400 || shown() != nil {
-		t.Fatalf("another card: %d %v", code, shown())
+	var entry int64
+	c.srv.Store.DB.QueryRow(`SELECT max(id) FROM audit WHERE action='service.image'`).Scan(&entry)
+	req, _ := http.NewRequest("POST", fmt.Sprintf("%s/api/v1/audit/%d/undo", c.base, entry), nil)
+	req.Header.Set("X-Farranest-CSRF", c.csrf)
+	req.Header.Set("Accept-Language", "es")
+	res, err := c.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	msg, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 400 || shown() != nil {
+		t.Fatalf("another card: %d %v", res.StatusCode, shown())
+	}
+	if !strings.Contains(string(msg), "Ese servicio ya no existe") { // spanish:ok
+		t.Fatalf("the reason is not translated: %s", msg)
 	}
 }
 

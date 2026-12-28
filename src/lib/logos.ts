@@ -150,6 +150,11 @@ function lookup(c: string): string | undefined {
   return best ? (LOGOS[best] ? best : ALIASES[best]) : undefined
 }
 
+/** All the addresses that failed, not the last one: two that fail would clear each other and be asked for without end. */
+export function withFailed(failed: string[], address: string): string[] {
+  return failed.includes(address) ? failed : [...failed, address]
+}
+
 export function resolveLogo(icon: string, name: string): Logo | undefined {
   const ic = slug(icon)
   const nm = slug(name)

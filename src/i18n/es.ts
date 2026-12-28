@@ -116,6 +116,7 @@ export const es = {
   'form.imageChange': 'Cambiar imagen',
   'form.imageRemove': 'Quitar',
   'form.imageTooLarge': 'La imagen pasa de 256 KB. Elige una más pequeña.',
+  'form.imageNotSaved': 'No se ha podido cambiar la imagen. Lo demás sí se ha guardado.',
   'form.imageBad': 'Este fichero no se puede mostrar. Elige una imagen SVG, PNG, JPEG o WebP.',
   'form.description': 'Descripción',
   'form.login': 'Inicio de sesión',

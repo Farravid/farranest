@@ -118,6 +118,7 @@ export const en: Record<keyof typeof es, string> = {
   'form.imageChange': 'Change image',
   'form.imageRemove': 'Remove',
   'form.imageTooLarge': 'The image is larger than 256 KB. Choose a smaller one.',
+  'form.imageNotSaved': 'The image could not be changed. Everything else was saved.',
   'form.imageBad': 'This file can’t be shown. Choose an SVG, PNG, JPEG or WebP image.',
   'form.description': 'Description',
   'form.login': 'Sign-in',
