@@ -1582,8 +1582,9 @@ is Farranest acting on its own; `caller.Agent(id, …)` is an AI agent (actor
 - SSE events are hints to refetch (`monitor`, `heartbeat`, `incident`,
   `services`, `discovered`, `audit`, `settings`, `machine`, `container`, `unit`,
   `review`, `approval`, `runbook`, `device`, `scanner`, `update`, `chat`,
-  `homelab`, `pilot`, `jobs`, `packages`, `tasks`, `repos`, `agent`). `chat-turn` is
-  the exception: it carries the step itself, and only to its person («Chat»). A page whose
+  `homelab`, `pilot`, `jobs`, `packages`, `tasks`, `repos`, `agent`). Two carry
+  the data itself: `chat-turn`, the step, and only to its person («Chat»); and a
+  `monitor` marked `same`, the monitor after a check that changed nothing («Real time»). A page whose
   buffer is full is cut, so that it connects again and reads how things are. The session is looked
   at before each private event and every 25 s, and a closed one ends the connection.
 - `GET /api/v1/push/{token}` (and `POST`) is public, for push monitors.
