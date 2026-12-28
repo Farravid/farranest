@@ -78,6 +78,59 @@ func TestPruneSmartThinsOldHistory(t *testing.T) {
 	}
 }
 
+// A disk is forgotten when the machine reads the others for 30 days without
+// it, not because the machine was switched off that long.
+func TestSilentMachineKeepsItsDisks(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "pve", OS: "linux", Power: "intermittent", Approval: "approved", Fingerprint: "d", LastSeen: c.now()})
+	f.AttachPeer(ctx, id, nil)
+	read := func(disks ...agentproto.SmartDisk) {
+		f.Ingest(ctx, id, metricsAt(c.now(), 10))
+		f.IngestSmart(ctx, id, agentproto.SmartReport{At: c.now().UnixMilli(), Disks: disks})
+	}
+	read(ataDisk(3), nvmeDisk(0, 100))
+	c.add(31 * 24 * time.Hour)
+	f.pruneSmart(ctx)
+	if n := rowCount(t, f, `SELECT count(*) FROM smart_disks`); n != 2 {
+		t.Fatalf("switched off: %d disks, want 2", n)
+	}
+	for range 2 {
+		c.add(16 * 24 * time.Hour)
+		read(ataDisk(3))
+	}
+	f.pruneSmart(ctx)
+	if n := rowCount(t, f, `SELECT count(*) FROM smart_disks`); n != 1 {
+		t.Fatalf("taken out: %d disks, want 1", n)
+	}
+}
+
+// Thinning reads the whole history, so it runs once a day.
+func TestPruneSmartThinsOnceADay(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	at := c.now().Add(-10 * 24 * time.Hour).Truncate(time.Hour)
+	add := func(from int) {
+		for i := range 3 {
+			f.DB.ExecContext(ctx, `INSERT INTO smart_history (machine_id, disk_id, t, temp, counters) VALUES (1, 'a', ?, 30, '{}')`,
+				at.Add(time.Duration(from+i)*time.Minute).UnixMilli())
+		}
+	}
+	add(0)
+	f.pruneSmart(ctx)
+	add(10)
+	c.add(5 * time.Minute)
+	f.pruneSmart(ctx)
+	if n := rowCount(t, f, `SELECT count(*) FROM smart_history`); n != 4 {
+		t.Fatalf("5 minutes later: %d readings, want 4", n)
+	}
+	c.add(24 * time.Hour)
+	f.pruneSmart(ctx)
+	if n := rowCount(t, f, `SELECT count(*) FROM smart_history`); n != 1 {
+		t.Fatalf("a day later: %d readings, want 1", n)
+	}
+}
+
 func TestSmartIngestMonitorAndProbe(t *testing.T) {
 	f, c := newFleet(t)
 	ctx := context.Background()

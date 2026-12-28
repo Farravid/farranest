@@ -311,13 +311,30 @@ func TestJobsIngestMonitorProbeAndHistory(t *testing.T) {
 		t.Fatalf("off: %s", o.Outcome)
 	}
 
-	// Not reported for 30 days: forgotten with its runs and monitor.
+	// Left out of the reports for 30 days: forgotten with its runs and monitor.
 	c.add(31 * 24 * time.Hour)
+	f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli()})
 	f.pruneJobs(ctx)
 	var left int
 	f.DB.QueryRow(`SELECT count(*) FROM jobs`).Scan(&left)
 	if left != 0 || len(f.jobMonitors(id)) != 0 {
 		t.Fatalf("forgotten: %d jobs, %d monitors", left, len(f.jobMonitors(id)))
+	}
+}
+
+// An agent reports only when something changes: a monthly job, or a machine
+// switched off, says nothing for more than 30 days and keeps its jobs.
+func TestSilentMachineKeepsItsJobs(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "pve", OS: "linux", Power: "intermittent", Approval: "approved", Fingerprint: "q", LastSeen: c.now()})
+	f.AttachPeer(ctx, id, nil)
+	job := agentproto.Job{ID: "systemd:restic-atlas.service", Kind: "backup", Source: "systemd", Title: "Restic backup (atlas)", Runs: dailyRuns(c.now(), 3, time.Hour)}
+	f.IngestJobs(ctx, id, agentproto.JobsReport{At: c.now().UnixMilli(), Jobs: []agentproto.Job{job}})
+	c.add(31 * 24 * time.Hour)
+	f.pruneJobs(ctx)
+	if n := rowCount(t, f, `SELECT count(*) FROM jobs`); n != 1 || len(f.jobMonitors(id)) != 1 || rowCount(t, f, `SELECT count(*) FROM job_runs`) == 0 {
+		t.Fatalf("forgot a job that was never removed: %d jobs, %d monitors", n, len(f.jobMonitors(id)))
 	}
 }
 
