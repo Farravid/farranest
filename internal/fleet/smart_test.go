@@ -78,6 +78,33 @@ func TestPruneSmartThinsOldHistory(t *testing.T) {
 	}
 }
 
+// A disk is forgotten when the machine reads the others for 30 days without
+// it, not because the machine was switched off that long.
+func TestSilentMachineKeepsItsDisks(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "pve", OS: "linux", Power: "intermittent", Approval: "approved", Fingerprint: "d", LastSeen: c.now()})
+	f.AttachPeer(ctx, id, nil)
+	read := func(disks ...agentproto.SmartDisk) {
+		f.Ingest(ctx, id, metricsAt(c.now(), 10))
+		f.IngestSmart(ctx, id, agentproto.SmartReport{At: c.now().UnixMilli(), Disks: disks})
+	}
+	read(ataDisk(3), nvmeDisk(0, 100))
+	c.add(31 * 24 * time.Hour)
+	f.pruneSmart(ctx)
+	if n := rowCount(t, f, `SELECT count(*) FROM smart_disks`); n != 2 {
+		t.Fatalf("switched off: %d disks, want 2", n)
+	}
+	for range 2 {
+		c.add(16 * 24 * time.Hour)
+		read(ataDisk(3))
+	}
+	f.pruneSmart(ctx)
+	if n := rowCount(t, f, `SELECT count(*) FROM smart_disks`); n != 1 {
+		t.Fatalf("taken out: %d disks, want 1", n)
+	}
+}
+
 func TestSmartIngestMonitorAndProbe(t *testing.T) {
 	f, c := newFleet(t)
 	ctx := context.Background()

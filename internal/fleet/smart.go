@@ -471,14 +471,14 @@ func (f *Fleet) loadSmart(ctx context.Context) error {
 }
 
 // pruneSmart drops history older than a year, and forgets a disk (and its
-// monitor) not read for 30 days: it was taken out.
+// monitor) not read for 30 days while the machine read others: it was taken
+// out.
 func (f *Fleet) pruneSmart(ctx context.Context) {
 	now := f.clock()
 	f.DB.ExecContext(ctx, `DELETE FROM smart_history WHERE t<?`, now.Add(-smartKeep).UnixMilli())
 	full, thin := now.Add(-smartFull).UnixMilli(), smartThin.Milliseconds()
 	f.DB.ExecContext(ctx, `DELETE FROM smart_history WHERE t<? AND rowid NOT IN (
 		SELECT min(rowid) FROM smart_history WHERE t<? GROUP BY machine_id, disk_id, t/?)`, full, full, thin)
-	cut := now.Add(-smartForget)
 	type gone struct {
 		machine int64
 		disk    string
@@ -486,9 +486,15 @@ func (f *Fleet) pruneSmart(ctx context.Context) {
 	var old []gone
 	f.mu.Lock()
 	for id, m := range f.ms {
+		var last time.Time
+		for _, d := range m.smart {
+			if d.updated.After(last) {
+				last = d.updated
+			}
+		}
 		keep := m.smart[:0]
 		for _, d := range m.smart {
-			if d.updated.Before(cut) {
+			if d.updated.Before(last.Add(-smartForget)) {
 				old = append(old, gone{id, d.ID})
 			} else {
 				keep = append(keep, d)
