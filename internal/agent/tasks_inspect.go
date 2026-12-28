@@ -30,9 +30,14 @@ type unitFile map[string]map[string][]string
 
 func parseUnit(data string, into unitFile) {
 	section := ""
-	sc := bufio.NewScanner(strings.NewReader(data))
+	// The blank line at the end closes a last line that ends in «\».
+	sc := bufio.NewScanner(strings.NewReader(data + "\n\n"))
 	var cont string
 	for sc.Scan() {
+		// systemd skips a comment between continued lines, whatever it ends in.
+		if t := strings.TrimSpace(sc.Text()); t != "" && (t[0] == '#' || t[0] == ';') {
+			continue
+		}
 		line := cont + sc.Text()
 		cont = ""
 		if strings.HasSuffix(line, "\\") {
@@ -40,7 +45,7 @@ func parseUnit(data string, into unitFile) {
 			continue
 		}
 		line = strings.TrimSpace(line)
-		if line == "" || line[0] == '#' || line[0] == ';' {
+		if line == "" {
 			continue
 		}
 		if line[0] == '[' && strings.HasSuffix(line, "]") {

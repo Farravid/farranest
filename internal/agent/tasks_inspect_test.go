@@ -419,3 +419,17 @@ func TestInspectStartLimitIsNotARunLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestParseUnitContinuedLines(t *testing.T) {
+	for in, want := range map[string]map[string][]string{
+		"[Service]\nExecStart=/bin/rsync -a \\\n# no delete\n  ; nor this \\\n  /a /b\nUser=alex\n": {"ExecStart": {"/bin/rsync -a    /a /b"}, "User": {"alex"}},
+		"[Service]\n# old: \\\nUser=alex\n": {"User": {"alex"}},
+		"[Service]\nUser=alex \\":           {"User": {"alex"}},
+	} {
+		u := unitFile{}
+		parseUnit(in, u)
+		if !reflect.DeepEqual(u["Service"], want) {
+			t.Errorf("%q: %q", in, u["Service"])
+		}
+	}
+}
