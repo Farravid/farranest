@@ -225,9 +225,12 @@ type Metrics struct {
 	CPU           CPU    `json:"cpu"`
 	Mem           Mem    `json:"mem"`
 	Swap          Mem    `json:"swap"`
-	Disks         []Disk `json:"disks"`
-	Net           Net    `json:"net"`
-	GPUs          []GPU  `json:"gpus"`
+	// MemPressurePct is how much of the time since the last report some task
+	// waited for memory. Nil from an agent or a kernel that doesn't measure it.
+	MemPressurePct *float64 `json:"memPressurePct,omitempty"`
+	Disks          []Disk   `json:"disks"`
+	Net            Net      `json:"net"`
+	GPUs           []GPU    `json:"gpus"`
 }
 
 type Container struct {

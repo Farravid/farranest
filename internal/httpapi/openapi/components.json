@@ -2311,6 +2311,28 @@
       "swap": {
         "$ref": "#/components/schemas/Object"
       },
+      "memPressurePct": {
+        "description": "Percent of the time since the last report in which some task waited for memory; null when the machine doesn't measure it",
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "memPressureHour": {
+        "description": "Memory pressure over the last hour, in percent, and how many minutes of it were measured; null when memPressurePct is",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Object"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "disks": {
         "type": "array",
         "items": {
@@ -2495,6 +2517,7 @@
           "cpu",
           "mem",
           "swap",
+          "memPressure",
           "disk",
           "cpuTemp",
           "gpuTemp",

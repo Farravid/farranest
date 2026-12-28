@@ -40,7 +40,7 @@ func TestLocalMachineTakesTheAgentsHostname(t *testing.T) {
 	ctx := context.Background()
 	f.ensureLocal(ctx)
 	id := f.LocalID()
-	f.ensureThresholds(ctx, id, nil, nil, false)
+	f.ensureThresholds(ctx, id, nil, nil, false, false)
 	if m, _ := f.Machine(id); m.Name != "63edecb62933" {
 		t.Fatalf("setup: %q", m.Name)
 	}

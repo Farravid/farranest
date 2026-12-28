@@ -69,7 +69,7 @@ type Config struct {
 	// CheckFrom is the machine whose agent makes the check (http, tcp, ping and
 	// dns); 0 is Farranest itself.
 	CheckFrom int64   `json:"checkFrom,omitempty"`
-	Metric    string  `json:"metric,omitempty"`   // threshold: cpu, mem, swap, disk, cpuTemp, gpuTemp, gpuMem
+	Metric    string  `json:"metric,omitempty"`   // threshold: cpu, mem, swap, memPressure, disk, cpuTemp, gpuTemp, gpuMem
 	Above     float64 `json:"above,omitempty"`    // threshold: alert when the window average is above this
 	Window    int     `json:"window,omitempty"`   // threshold: minutes averaged
 	Severity  string  `json:"severity,omitempty"` // threshold: warning (degraded) | critical (down)
@@ -220,14 +220,14 @@ const (
 	loadReopenIn = 30 * time.Minute
 )
 
-// loadMetric: a threshold on a machine's CPU, RAM, swap or temperature (not
+// loadMetric: a threshold on a machine's CPU, RAM, swap, memory pressure or temperature (not
 // disks, whose fill level only grows, nor GPU memory).
 func (c Config) loadMetric() bool {
 	if c.Type != "threshold" {
 		return false
 	}
 	switch c.Metric {
-	case "cpu", "mem", "swap", "cpuTemp", "gpuTemp":
+	case "cpu", "mem", "swap", "memPressure", "cpuTemp", "gpuTemp":
 		return true
 	}
 	return false

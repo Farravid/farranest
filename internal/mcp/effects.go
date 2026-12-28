@@ -85,7 +85,7 @@ var effectTools = []tool{
 	{Name: "set_thresholds", Title: "Change a machine's thresholds", Scopes: admin, Class: Reversible, On: onMachine, Idempotent: true,
 		Description: "Replaces the whole list of a machine's alert thresholds. Read get_thresholds first and send that list back with your change: a threshold you leave out is deleted.",
 		Params: []param{pMachine(true),
-			{Name: "thresholds", Type: "string", Required: true, MaxLen: 32 << 10, Desc: `The whole list, as JSON: [{"id": 12 (leave it out to add one), "metric": "cpu" | "mem" | "swap" | "disk" | "cpuTemp" | "gpuTemp" | "gpuMem" | "gpuBusy", "target": "/srv" (mount or GPU; null when the metric has only one), "above": 90, "window": 5 (minutes, 1-240), "severity": "warning" | "critical", "enabled": true}]. The metric and target of one that exists do not change.`}},
+			{Name: "thresholds", Type: "string", Required: true, MaxLen: 32 << 10, Desc: `The whole list, as JSON: [{"id": 12 (leave it out to add one), "metric": "cpu" | "mem" | "swap" | "memPressure" | "disk" | "cpuTemp" | "gpuTemp" | "gpuMem" | "gpuBusy", "target": "/srv" (mount or GPU; null when the metric has only one), "above": 90, "window": 5 (minutes, 1-240), "severity": "warning" | "critical", "enabled": true}]. The metric and target of one that exists do not change.`}},
 		Untrusted: []string{"$[*].target", "$[*].name", "$[*].message"},
 		Build: func(a args) call {
 			return call{Method: "PUT", Path: "/api/v1/machines/" + id(a, "machineId") + "/thresholds", Body: planArg(a.str("thresholds"))}

@@ -1077,8 +1077,11 @@ func (r *run) heaviest() {
 		return
 	}
 	cpu := strings.HasPrefix(r.monitor.Metric, "cpu") || r.monitor.Metric == "load"
-	if !cpu && r.monitor.Metric != "mem" && r.monitor.Metric != "swap" {
+	if !cpu && !slices.Contains([]string{"mem", "swap", "memPressure"}, r.monitor.Metric) {
 		return
+	}
+	if facts := r.machine.MemoryFacts(r.monitor.Metric); !cpu && facts != "" {
+		r.add(item{in: about, drop: useful, source: "machine " + r.machine.Name, text: "memory now: " + facts})
 	}
 	use := func(c fleet.ContainerView) float64 {
 		switch {

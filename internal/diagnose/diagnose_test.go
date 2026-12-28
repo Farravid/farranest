@@ -320,6 +320,39 @@ func TestDependencyThatHasJustStopped(t *testing.T) {
 	}
 }
 
+// Swap in use is a lack of memory only when something waits for it, now or in
+// the last hour. An incident on any of the three brings the same facts.
+func TestSwapWithMemoryToSpare(t *testing.T) {
+	for _, c := range []struct {
+		name, metric string
+		used         int
+		pressure     any
+		hour         any
+		want         string
+		spare        bool
+	}{
+		{"set aside", "swap", 4, 0, m{"mean": 0, "max": 0, "minutes": 60}, "memory pressure 0.0 %", true},
+		{"short of memory", "swap", 15, 34, m{"mean": 30, "max": 60, "minutes": 60}, "memory pressure 34.0 %", false},
+		{"between two bursts", "swap", 4, 0.4, m{"mean": 38, "max": 70, "minutes": 60}, "mean 38.0 % and max 70.0 %", false},
+		{"no pressure measured", "swap", 4, nil, nil, "its memory pressure is not measured", false},
+		{"on the RAM", "mem", 15, 0, m{"mean": 0, "max": 0, "minutes": 60}, "memory pressure 0.0 %", false},
+		{"on the pressure", "memPressure", 4, 0, m{"mean": 0, "max": 0, "minutes": 60}, "memory pressure 0.0 %", false},
+	} {
+		h := newHouse("").works()
+		h.routes["/machines/1"] = m{"id": 1, "name": "atlas", "status": "up", "monitorId": 1, "uptimeSeconds": 900000, "memPressurePct": c.pressure, "memPressureHour": c.hour,
+			"mem": m{"usedBytes": c.used << 30, "totalBytes": 16 << 30}, "swap": m{"usedBytes": 3 << 30, "totalBytes": 4 << 30}}
+		h.monitor(1, m{"type": "threshold", "metric": c.metric, "machineId": 1})
+		b, _ := json.Marshal(ask(t, h, "machine", "1"))
+		all := string(b)
+		if !strings.Contains(all, fmt.Sprintf("%d.0 GiB of 16.0 GiB of RAM available", 16-c.used)) || !strings.Contains(all, c.want) {
+			t.Errorf("%s: without the RAM available or %q:\n%s", c.name, c.want, all)
+		}
+		if strings.Contains(all, "not a lack of memory") != c.spare {
+			t.Errorf("%s: spare must be %v:\n%s", c.name, c.spare, all)
+		}
+	}
+}
+
 func TestMachine(t *testing.T) {
 	h := newHouse("").works()
 	h.routes["/machines/1/systemd"] = m{"units": []m{{"name": "nfs.service", "description": "Files", "active": "failed"}}}

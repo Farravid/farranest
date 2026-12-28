@@ -388,7 +388,7 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
 - **Off.** A failure of something running on a machine that is switched off
   (`power: intermittent`) is `off`: no notice, no incident, not counted. When
   the machine returns it is checked normally.
-- **Load metrics.** CPU, RAM, swap and temperatures must fail for 15 min in a
+- **Load metrics.** CPU, RAM, swap, memory pressure and temperatures must fail for 15 min in a
   row before opening an incident, and an incident of the same monitor that
   closed less than 30 min before is reopened instead of a new one (no new
   notice, no recovery notice, no new diagnosis) (`loadConfirm`,
@@ -691,6 +691,7 @@ The agent samples every 10 s and sends aggregates every 30 s; the hub keeps
 | Metric | Linux | Windows |
 |---|---|---|
 | CPU, load, RAM, swap, uptime | `/proc` | `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetTickCount64`; no load |
+| Memory pressure | `/proc/pressure/memory`: growth of `some total` between samples | no |
 | Disk usage and I/O per mount | `/proc/mounts`, `statfs`, `/proc/diskstats` | `GetDiskFreeSpaceEx` per fixed drive; no I/O |
 | Network per interface | `/proc/net/dev` | `GetIfTable2`, physical interfaces that are up |
 | Temperatures | hwmon | not measured: Windows has no API for them without a separate driver |
@@ -834,10 +835,20 @@ Same state machine as Uptime, observing the average over a window:
 |---|---|
 | CPU | > 90 % over 5 min |
 | RAM | > 92 % over 10 min |
-| Swap | > 50 % over 15 min |
+| Memory pressure | > 10 % over 10 min |
+| Swap, only without memory pressure | > 50 % over 15 min |
 | Disk per mount | > 90 % warning, > 97 % critical, 15 min |
 | CPU / GPU temperature | > 90 °C over 3 min |
 | GPU memory (VRAM + GTT) | > 95 % over 10 min |
+
+The first report with memory pressure creates its threshold and removes the
+swap one if it is still as Farranest made it (`replaceSwap`). The key
+`fleet.memPressure:<machine>` in `kv` is written in the same transaction, so it
+happens once. After an hour of reports without pressure (`pressureLost`; time
+without reports does not count), an untouched pressure threshold is replaced by
+the swap one and the key is deleted (`restoreSwap`), so pressure replaces swap
+again if it returns. `Engine.Replace` moves dependents and maintenance windows
+to the new threshold in that transaction.
 
 ### SMART
 

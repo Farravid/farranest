@@ -42,7 +42,8 @@ func TestPrometheusMetrics(t *testing.T) {
 	c, _, local := newFleetServer(t)
 	c.setup()
 	cpu := 12.5
-	c.srv.Fleet.Ingest(context.Background(), local, agentproto.Metrics{At: time.Now().UnixMilli(), CPU: agentproto.CPU{Pct: &cpu},
+	pressure := 6.25
+	c.srv.Fleet.Ingest(context.Background(), local, agentproto.Metrics{MemPressurePct: &pressure, At: time.Now().UnixMilli(), CPU: agentproto.CPU{Pct: &cpu},
 		Mem: agentproto.Mem{UsedBytes: 1 << 30, TotalBytes: 4 << 30}, Disks: []agentproto.Disk{{Mount: "/", UsedBytes: 10, TotalBytes: 100}}})
 	read := c.newKey("prometheus", []string{"read"}, false)
 	logs := c.newKey("logs-only", []string{"logs"}, false)
@@ -93,6 +94,8 @@ func TestPrometheusMetrics(t *testing.T) {
 		`farranest_machine_cpu_usage_ratio{machine_id="` + itoa(int(local)) + `",machine="`,
 		`"} 0.125`,
 		`farranest_machine_memory_total_bytes{`,
+		`farranest_machine_memory_pressure_ratio{`,
+		`"} 0.0625`,
 		`,mount="/"} 100`,
 		`state="running"} 1`,
 		`state="other"} 0`,

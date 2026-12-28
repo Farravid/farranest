@@ -10,7 +10,7 @@ This page compares against Beszel 0.21.2, from its [README](https://github.com/h
 | Beszel feature | Farranest | Notes |
 |---|---|---|
 | Hub plus one agent per system | Yes | |
-| CPU, memory, swap, disk, disk I/O, network, load, temperature | Yes | The temperature is the CPU's, each GPU's and each disk's, not every sensor on the board. |
+| CPU, memory, swap, disk, disk I/O, network, load, temperature | Yes | The temperature is the CPU's, each GPU's and each disk's, not every sensor on the board. On Linux, memory pressure too. |
 | Per-container CPU, memory and network with history | Yes | |
 | Docker **and Podman** | Partial | Docker only. |
 | NVIDIA and AMD GPU (usage, power) | Yes | NVML for NVIDIA, sysfs for AMD, including APUs with shared memory. |
@@ -25,7 +25,7 @@ This page compares against Beszel 0.21.2, from its [README](https://github.com/h
 | Container health alerts with a log excerpt (0.19) | Yes | A failing healthcheck, a stopped container, a restart loop and an out-of-memory kill each open an alert with the last log lines. |
 | Container image update flag (0.20) | Yes | Farranest also shows release notes and applies the update. See [What's Up Docker](../wud/). |
 | List of pending package updates (0.21) | Partial | apt only. It also shows whether a reboot is pending and what the automatic updates installed. Beszel reads more package managers. |
-| Alerts per metric | Partial | Thresholds on a windowed average, with severity, for CPU, memory, swap, disk, CPU and GPU temperature and GPU memory. Beszel also alerts on load, bandwidth, I/O wait and steal time. |
+| Alerts per metric | Partial | Thresholds on a windowed average, with severity, for CPU, memory, memory pressure, swap, disk, CPU and GPU temperature and GPU memory. Beszel also alerts on load, bandwidth, I/O wait and steal time. |
 | Quiet hours for alerts (0.17) | Yes | A daily span when only critical notices reach people; the rest arrive as one summary when it ends. |
 | Notifications to many services | Partial | ntfy, a signed webhook and the services supported by shoutrrr. |
 | Network monitors that run from each agent, compared across systems (0.20, 0.21) | Partial | HTTP, TCP, ping and DNS checks, with TLS certificate expiry alerts and a DNS server of your choice, but they all run from the hub. |

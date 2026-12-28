@@ -358,3 +358,16 @@ func TestUpdatesTexts(t *testing.T) {
 		}
 	}
 }
+
+func TestMemoryPressureTexts(t *testing.T) {
+	for in, want := range map[string]string{
+		"Memory pressure":              "Presión de memoria",
+		"nas · memory pressure > 10 %": "nas · presión de memoria > 10 %",
+		"“nas” now reports its memory pressure: a threshold on it replaces the one on swap":       "«nas» ya informa de su presión de memoria: un umbral sobre ella sustituye al de swap",
+		"“nas” no longer reports its memory pressure: the threshold on swap is back in its place": "«nas» ya no informa de su presión de memoria: vuelve en su lugar el umbral de swap",
+	} {
+		if got := Translate("es", in); got != want {
+			t.Errorf("Translate(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

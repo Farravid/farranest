@@ -622,6 +622,9 @@ export interface Machine {
   cpu: { pct: number | null; load1: number | null; cores: number; tempC: number | null }
   mem: { usedBytes: number; totalBytes: number; pct: number | null }
   swap: { usedBytes: number; totalBytes: number; pct: number | null }
+  /** Percent of the time some task waited for memory; null where it isn't measured. */
+  memPressurePct: number | null
+  memPressureHour: { mean: number; max: number; minutes: number } | null
   disks: { mount: string; usedBytes: number; totalBytes: number; pct: number; readBps: number | null; writeBps: number | null }[]
   net: { rxBps: number | null; txBps: number | null }
   gpus: Gpu[]

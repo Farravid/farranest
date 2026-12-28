@@ -28,6 +28,7 @@ func Flatten(m agentproto.Metrics) map[string]float64 {
 	put("cpuTemp", m.CPU.TempC)
 	put("mem", m.Mem.Pct)
 	put("swap", m.Swap.Pct)
+	put("memPressure", m.MemPressurePct)
 	put("netRx", m.Net.RxBps)
 	put("netTx", m.Net.TxBps)
 	for _, d := range m.Disks {
@@ -123,9 +124,17 @@ func (f *Fleet) Ingest(ctx context.Context, id int64, m agentproto.Metrics) {
 		}
 	}
 	ms.samples = ms.samples[cut:]
+	if m.MemPressurePct != nil {
+		ms.unmeasured, ms.unmeasuredAt = 0, time.Time{}
+	} else {
+		if !ms.unmeasuredAt.IsZero() { // capped: the time a machine is off doesn't count
+			ms.unmeasured += min(now.Sub(ms.unmeasuredAt), 2*max(f.interval(), ms.interval))
+		}
+		ms.unmeasuredAt = now
+	}
 	flush, at := ms.minute.add(t, flat)
 	disks, gpus := ms.latest.Disks, ms.latest.GPUs
-	tempOK := m.CPU.TempC != nil
+	tempOK, pressureOK := m.CPU.TempC != nil, m.MemPressurePct != nil
 	f.mu.Unlock()
 	if flush != nil {
 		b, _ := json.Marshal(flush)
@@ -136,7 +145,7 @@ func (f *Fleet) Ingest(ctx context.Context, id int64, m agentproto.Metrics) {
 		}
 		f.mu.Unlock()
 	}
-	f.ensureThresholds(ctx, id, disks, gpus, tempOK)
+	f.ensureThresholds(ctx, id, disks, gpus, tempOK, pressureOK)
 	f.Hub.Publish("machine", map[string]any{"id": id})
 }
 
