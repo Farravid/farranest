@@ -181,3 +181,11 @@ func TestCaddyfileHostInTwoMatchers(t *testing.T) {
 		}
 	}
 }
+
+// Caddy also takes the destination inside the block.
+func TestCaddyUpstreamInTo(t *testing.T) {
+	got := ParseCaddyfile("app.example.com {\n\treverse_proxy {\n\t\tto app:80\n\t}\n}\n")
+	if len(got) != 1 || got[0].Upstream != "app:80" {
+		t.Fatalf("%+v", got)
+	}
+}

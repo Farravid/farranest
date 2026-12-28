@@ -155,8 +155,16 @@ func caddyLogin(n *cfNode) string {
 	return catalog.Login(target)
 }
 
-func firstUpstream(toks []string) string {
-	for _, t := range toks[1:] {
+// firstUpstream is the first destination of a reverse_proxy, on its line or in
+// its block's `to`.
+func firstUpstream(n *cfNode) string {
+	args := n.tokens[1:]
+	for _, c := range n.children {
+		if len(c.tokens) > 0 && c.tokens[0] == "to" {
+			args = append(slices.Clip(args), c.tokens[1:]...)
+		}
+	}
+	for _, t := range args {
 		if strings.HasPrefix(t, "@") || strings.HasPrefix(t, "/") || t == "*" || strings.HasPrefix(t, "{") {
 			continue
 		}
@@ -379,7 +387,7 @@ func (s *cfSite) serve(nodes []*cfNode, host string, asWritten bool) cfFront {
 			out.protected = out.protected || b.protected && !open
 			out.login = cmp.Or(out.login, b.login)
 		case d == "reverse_proxy":
-			up := firstUpstream(n.tokens)
+			up := firstUpstream(n)
 			if out.elsewhere == "" {
 				out.elsewhere, out.path = up, hit == no
 			}
