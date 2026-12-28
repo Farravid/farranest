@@ -183,6 +183,13 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 	if s.Discovery != nil {
 		login = s.Discovery.Logins()
 	}
+	var monitored []int64
+	for _, r := range list {
+		if r.MonitorID != nil {
+			monitored = append(monitored, *r.MonitorID)
+		}
+	}
+	latencies := s.Engine.Latencies(ctx, monitored, 30)
 	out := make([]serviceView, 0, len(list))
 	for _, r := range list {
 		v := serviceView{serviceRow: r, GroupKey: r.Group, Status: uptime.StatusUnknown, Latency: []float64{}, Update: pending[r.ID], Usage: usage[r.ID]}
@@ -197,7 +204,9 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 		if r.MonitorID != nil {
 			if m, ok := mons[*r.MonitorID]; ok {
 				v.Status, v.Uptime24h = m.Status, m.Uptime24h
-				v.Latency = s.Engine.Latencies(ctx, m.ID, 30)
+				if l := latencies[m.ID]; l != nil {
+					v.Latency = l
+				}
 			} else {
 				v.MonitorID = nil
 			}
