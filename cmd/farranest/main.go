@@ -468,7 +468,9 @@ func serve() error {
 	}
 
 	// Phase 5: updates. Registries are only asked once the person turns it on.
-	upds := newUpdates(ctx, updatesDeps{cfg: cfg, set: set, agents: agents, out: out, fl: fl, engine: engine, doer: srv, disp: disp, hub: hub, audit: auditLog, rev: rev, log: log})
+	d := deps{cfg: cfg, st: st, set: set, agents: agents, prof: prof, mem: mem, out: out, fl: fl, disc: disc, engine: engine, px: px,
+		doer: srv, hub: hub, disp: disp, audit: auditLog, rev: rev, marks: marks, log: log}
+	upds := newUpdates(ctx, d)
 	srv.Updates = upds
 	srv.Edits = newEdits(cfg.ReadOnly, fl, engine, upds, auditLog, disp, log)
 
@@ -486,6 +488,7 @@ func serve() error {
 			func() error { return netw.ListenUnix(ctx, cfg.ScannerSocket) }, time.Second, 30*time.Second)
 	}
 	srv.Network = netw
+	d.netw = netw
 
 	// Phase 3: runbooks and MCP act only through srv.Do (ARCHITECTURE.md, "One door").
 	rn := &runbooks.Runner{DB: st.DB, Doer: srv, Log: log,
@@ -512,21 +515,23 @@ func serve() error {
 		return names
 	}
 	// Phase 6: the in-panel chat uses the same MCP tools as the person chatting.
-	cd := chatDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, doer: srv, tools: outsideSvc, hub: hub, disp: disp, audit: auditLog, rev: rev, log: log}
-	chatSvc, chatStart := newChat(ctx, cd)
+	d.tools = outsideSvc
+	chatSvc, chatStart := newChat(ctx, d)
 	chatSvc.StopCommand = srv.StopChatCommand
-	srv.TestAI = aiTester(cd)
+	srv.TestAI = aiTester(d)
 	// Phase 7: the homelab map.
-	hl := newHomelab(homelabDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, marks: marks, log: log})
-	mapSvc := newMap(cfg, st, set, agents, hl, fl, log)
+	hl := newHomelab(d)
+	d.homelab = hl
+	mapSvc := newMap(d)
 	srv.Map = mapSvc
 	// Phase 8: the autopilot. Flows that act on their own ask it first.
-	pl := newPilot(ctx, pilotDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, marks: marks, disp: disp, homelab: hl, log: log})
+	pl := newPilot(ctx, d)
+	d.pl = pl
 	srv.Pilot = pl
 	upds.Gate = pl
 	pl.Running = upds.PilotRunActive
-	vig := newVigilante(st, srv, agents, prof, outsideSvc, pl, mem, fl, hub, log)
-	house := newReview(reviewDeps{st: st, set: set, agents: agents, doer: srv, fl: fl, engine: engine, px: px, homelab: hl, netw: netw, disp: disp, log: log})
+	vig := newVigilante(d)
+	house := newReview(d)
 	srv.HouseReview = house
 	if cfg.Demo {
 		demo.SeedHouseReview(ctx, st, time.Now())

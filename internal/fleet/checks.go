@@ -32,18 +32,51 @@ const (
 // measuresOnly: updating its agent would not give it what it lacks.
 func (m *mstate) measuresOnly() bool { return m.os == "windows" }
 
-func (m *mstate) checks() string {
+// ability is something an agent does only if its agent.yml allows it.
+type ability struct {
+	on, off        string // the features that announce it
+	errOff, errOld error
+}
+
+var (
+	canCheck   = ability{on: agentproto.FeatureChecks, off: agentproto.FeatureChecksOff}
+	canLook    = ability{agentproto.FeatureLook, agentproto.FeatureLookOff, ErrLookOff, ErrLookOld}
+	canEdit    = ability{agentproto.FeatureEdit, agentproto.FeatureEditOff, ErrEditOff, ErrEditOld}
+	canCommand = ability{agentproto.FeatureCommands, agentproto.FeatureCommandsOff, ErrCommandsOff, ErrCommandsOld}
+)
+
+func (m *mstate) can(a ability) string {
 	switch {
 	case m.measuresOnly():
 		return checksUnsupported
-	case slices.Contains(m.features, agentproto.FeatureChecksOff):
+	case slices.Contains(m.features, a.off):
 		return checksDisabled
-	case m.peer == nil && (len(m.features) == 0 || slices.Contains(m.features, agentproto.FeatureChecks)):
+	case m.peer == nil && (len(m.features) == 0 || slices.Contains(m.features, a.on)):
 		return checksOffline // without features nobody has said yet
-	case !slices.Contains(m.features, agentproto.FeatureChecks):
+	case !slices.Contains(m.features, a.on):
 		return checksOld
 	}
 	return checksReady
+}
+
+// ableLocked is the approved machine, connected, or why it can't do a now.
+func (f *Fleet) ableLocked(id int64, a ability) (*mstate, error) {
+	m := f.ms[id]
+	if m == nil || m.approval != "approved" {
+		return nil, ErrNotFound
+	}
+	switch m.can(a) {
+	case checksUnsupported:
+		return nil, ErrMeasureOnly
+	case checksDisabled:
+		return nil, a.errOff
+	case checksOld:
+		return nil, a.errOld
+	}
+	if m.peer == nil {
+		return nil, ErrNotConnected
+	}
+	return m, nil
 }
 
 // CanCheckFrom: only an approved machine, whatever its state right now.
@@ -78,7 +111,7 @@ func (f *Fleet) probeFrom(ctx context.Context, cfg uptime.Config, base uptime.Pr
 	var name, state string
 	var p Peer
 	if m != nil && m.approval == "approved" {
-		name, state, p = m.name, m.checks(), m.peer
+		name, state, p = m.name, m.can(canCheck), m.peer
 	}
 	f.mu.Unlock()
 	switch {

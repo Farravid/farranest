@@ -3,33 +3,25 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/farravid/farranest/internal/agentes"
 	"github.com/farravid/farranest/internal/ai"
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
-	"github.com/farravid/farranest/internal/config"
 	"github.com/farravid/farranest/internal/demo"
-	"github.com/farravid/farranest/internal/events"
-	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/gitops"
 	"github.com/farravid/farranest/internal/hostcompose"
 	"github.com/farravid/farranest/internal/inplace"
-	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/registry"
 	"github.com/farravid/farranest/internal/releasenotes"
-	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/upd"
 	"github.com/farravid/farranest/internal/updates"
-	"github.com/farravid/farranest/internal/uptime"
 	"github.com/farravid/farranest/internal/versions"
 )
 
@@ -100,23 +92,8 @@ func (n notesGate) Notes(ctx context.Context, src, tag string) (*upd.ReleaseNote
 	return n.f.Notes(ctx, src, tag)
 }
 
-type updatesDeps struct {
-	cfg    *config.Config
-	set    *settings.Service
-	agents *agentes.Runner
-	out    *outbound.Registry
-	fl     *fleet.Fleet
-	engine *uptime.Engine
-	doer   caller.Doer
-	disp   *notify.Dispatcher
-	hub    *events.Hub
-	audit  *audit.Log
-	rev    *review.Store
-	log    *slog.Logger
-}
-
 // newUpdates wires phase 5 (ARCHITECTURE.md, "Phase 5: Updates").
-func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
+func newUpdates(ctx context.Context, d deps) *updates.Manager {
 	set := d.set
 	m := &updates.Manager{
 		DB:          d.fl.DB,

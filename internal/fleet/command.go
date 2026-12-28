@@ -3,7 +3,6 @@ package fleet
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
@@ -23,20 +22,6 @@ const (
 	commandStopWait = 20 * time.Second
 )
 
-func (m *mstate) commands() string {
-	switch {
-	case m.measuresOnly():
-		return checksUnsupported
-	case slices.Contains(m.features, agentproto.FeatureCommandsOff):
-		return checksDisabled
-	case m.peer == nil && (len(m.features) == 0 || slices.Contains(m.features, agentproto.FeatureCommands)):
-		return checksOffline
-	case !slices.Contains(m.features, agentproto.FeatureCommands):
-		return checksOld
-	}
-	return checksReady
-}
-
 // CommandMachine is the machine a command would run on.
 type CommandMachine struct {
 	Name, Hostname, Fingerprint string
@@ -47,20 +32,9 @@ type CommandMachine struct {
 func (f *Fleet) CommandMachine(id int64) (CommandMachine, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	m := f.ms[id]
-	if m == nil || m.approval != "approved" {
-		return CommandMachine{}, ErrNotFound
-	}
-	switch m.commands() {
-	case checksUnsupported:
-		return CommandMachine{}, ErrMeasureOnly
-	case checksDisabled:
-		return CommandMachine{}, ErrCommandsOff
-	case checksOld:
-		return CommandMachine{}, ErrCommandsOld
-	}
-	if m.peer == nil {
-		return CommandMachine{}, ErrNotConnected
+	m, err := f.ableLocked(id, canCommand)
+	if err != nil {
+		return CommandMachine{}, err
 	}
 	return CommandMachine{Name: m.name, Hostname: m.hostname, Fingerprint: m.fingerprint, peer: m.peer}, nil
 }

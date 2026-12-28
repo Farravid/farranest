@@ -3,21 +3,15 @@ package main
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentes"
-	"github.com/farravid/farranest/internal/caller"
-	"github.com/farravid/farranest/internal/events"
-	"github.com/farravid/farranest/internal/fleet"
-	"github.com/farravid/farranest/internal/memory"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilot"
 	"github.com/farravid/farranest/internal/settings"
-	"github.com/farravid/farranest/internal/store"
 	"github.com/farravid/farranest/internal/vigilante"
 )
 
@@ -62,29 +56,28 @@ func aiDestinations(set *settings.Service) []outbound.Destination {
 // "Agents and profiles" and "Watchdog"): while it has an incident
 // in hand the pilot's rule waits; a person's "no" to an action an agent
 // asked for is a correction of that agent; the brake goes to its activity.
-func newVigilante(st *store.Store, doer caller.Doer, agents *agentes.Runner, prof *perfiles.Store, tools agentes.Tools, pl *pilot.Pilot, mem *memory.Memory,
-	fl *fleet.Fleet, hub *events.Hub, log *slog.Logger) *vigilante.Vigilante {
-	agents.Tools, agents.Pilot = tools, pl
-	v := &vigilante.Vigilante{DB: st.DB, Doer: doer, Agents: agents, Subscribe: hub.Subscribe, Publish: hub.Publish,
-		LocalMachine: fl.LocalID, Log: log,
-		On: func() bool { e := agents.Endpoint(vigilante.Agent); return e.Enabled && e.Model != "" }}
-	pl.Defer = v.Defer
-	pl.Verified = func(ctx context.Context, id int64) { go mem.Learn(context.WithoutCancel(ctx), id) }
-	pl.Unfixed = mem.Failed
-	pl.Overridden = func(ctx context.Context, a *pilot.Action, kind, by string) {
+func newVigilante(d deps) *vigilante.Vigilante {
+	d.agents.Tools, d.agents.Pilot = d.tools, d.pl
+	v := &vigilante.Vigilante{DB: d.st.DB, Doer: d.doer, Agents: d.agents, Subscribe: d.hub.Subscribe, Publish: d.hub.Publish,
+		LocalMachine: d.fl.LocalID, Log: d.log,
+		On: func() bool { e := d.agents.Endpoint(vigilante.Agent); return e.Enabled && e.Model != "" }}
+	d.pl.Defer = v.Defer
+	d.pl.Verified = func(ctx context.Context, id int64) { go d.mem.Learn(context.WithoutCancel(ctx), id) }
+	d.pl.Unfixed = d.mem.Failed
+	d.pl.Overridden = func(ctx context.Context, a *pilot.Action, kind, by string) {
 		summary := fmt.Sprintf("Undid “%s”", a.Title)
 		if kind == "rejected" {
 			summary = fmt.Sprintf("Rejected “%s”", a.Title)
 		}
-		prof.CorrectAction(ctx, a.ID, "action_"+kind, by, summary, "/agents")
+		d.prof.CorrectAction(ctx, a.ID, "action_"+kind, by, summary, "/agents")
 	}
-	pl.OnBrake = func(ctx context.Context, source, _ string) {
+	d.pl.OnBrake = func(ctx context.Context, source, _ string) {
 		id := strings.TrimPrefix(source, "agent:")
 		p, ok := perfiles.Get(id)
 		if !ok {
 			return
 		}
-		prof.Record(ctx, perfiles.Activity{Agent: id, Mode: p.Modes[0].ID, Link: "/agents/" + id, Model: perfiles.ByRules, Verdict: "braked",
+		d.prof.Record(ctx, perfiles.Activity{Agent: id, Mode: p.Modes[0].ID, Link: "/agents/" + id, Model: perfiles.ByRules, Verdict: "braked",
 			Subject: fmt.Sprintf("Brake: its last %d automatic actions fixed nothing", pilot.BrakeAfter)})
 	}
 	return v

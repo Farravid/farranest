@@ -179,23 +179,13 @@ func (c *Client) Inspect(ctx context.Context, name string) (*Inspect, error) {
 // Logs returns the last n lines of stdout and stderr. The linuxserver proxy
 // needs ALLOW_LOGS=1 for GET /containers/{id}/logs (CONTAINERS=1 is not enough).
 func (c *Client) Logs(ctx context.Context, name string, n int) ([]string, error) {
-	c.mu.RLock()
-	base, hc := c.base, c.hc
-	c.mu.RUnlock()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/containers/%s/logs?stdout=1&stderr=1&timestamps=0&tail=%d", base, url.PathEscape(name), n), nil)
+	base, hc := c.client()
+	body, err := stream(ctx, hc, fmt.Sprintf("%s/containers/%s/logs?stdout=1&stderr=1&timestamps=0&tail=%d", base, url.PathEscape(name), n))
 	if err != nil {
 		return nil, err
 	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("docker logs: %d %s", resp.StatusCode, strings.TrimSpace(string(b)))
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	defer body.Close()
+	raw, err := io.ReadAll(io.LimitReader(body, 4<<20))
 	if err != nil {
 		return nil, err
 	}
@@ -326,21 +316,12 @@ func (c *Client) Follow(ctx context.Context, id string, tail int, since int64, f
 	if since > 0 {
 		u += fmt.Sprintf("&since=%d", since)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	body, err := stream(ctx, c.untimed(), u)
 	if err != nil {
 		return err
 	}
-	hc := &http.Client{Transport: c.transport()} // no timeout: the stream stays open
-	resp, err := hc.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("docker logs: %d %s", resp.StatusCode, strings.TrimSpace(string(b)))
-	}
-	return ReadLogStream(resp.Body, fn)
+	defer body.Close()
+	return ReadLogStream(body, fn)
 }
 
 // ReadLogStream decodes a followed log stream: multiplexed 8-byte frames
@@ -403,20 +384,12 @@ func ReadLogStream(r io.Reader, fn func(t time.Time, stream, line string)) error
 func (c *Client) Tail(ctx context.Context, id string, n int, fn func(t time.Time, stream, line string)) error {
 	base, hc := c.client()
 	u := fmt.Sprintf("%s/containers/%s/logs?stdout=1&stderr=1&timestamps=1&tail=%d", base, url.PathEscape(id), n)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	body, err := stream(ctx, hc, u)
 	if err != nil {
 		return err
 	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("docker logs: %d %s", resp.StatusCode, strings.TrimSpace(string(b)))
-	}
-	return ReadLogStream(io.LimitReader(resp.Body, 8<<20), fn)
+	defer body.Close()
+	return ReadLogStream(io.LimitReader(body, 8<<20), fn)
 }
 
 // Search passes the log lines between since and until (zero: no limit), oldest
@@ -431,7 +404,7 @@ func (c *Client) Search(ctx context.Context, id string, since, until time.Time, 
 	if !until.IsZero() {
 		u += fmt.Sprintf("&until=%d", until.Unix()+1)
 	}
-	resp, err := c.stream(ctx, u)
+	resp, err := stream(ctx, c.untimed(), u)
 	if err != nil {
 		return false, err
 	}
@@ -444,13 +417,16 @@ func (c *Client) Search(ctx context.Context, id string, since, until time.Time, 
 	return false, err
 }
 
-// stream opens a GET whose answer may take longer than the client's timeout: ctx ends it.
-func (c *Client) stream(ctx context.Context, u string) (io.ReadCloser, error) {
+// untimed is for answers that may take longer than the client's timeout: ctx ends them.
+func (c *Client) untimed() *http.Client { return &http.Client{Transport: c.transport()} }
+
+// stream opens a GET.
+func stream(ctx context.Context, hc *http.Client, u string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := (&http.Client{Transport: c.transport()}).Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -490,7 +466,7 @@ func (c *Client) Events(ctx context.Context, id string, since, until time.Time, 
 	if id == "" {
 		f = []byte("{}")
 	}
-	body, err := c.stream(ctx, fmt.Sprintf("%s/events?since=%d&until=%d&filters=%s", base, since.Unix(), until.Unix(), url.QueryEscape(string(f))))
+	body, err := stream(ctx, c.untimed(), fmt.Sprintf("%s/events?since=%d&until=%d&filters=%s", base, since.Unix(), until.Unix(), url.QueryEscape(string(f))))
 	if err != nil {
 		return err
 	}
