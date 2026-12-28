@@ -201,6 +201,7 @@ func (w *world) machine(id int64, name string) fleet.Machine {
 		m.Swap.TotalBytes, m.Swap.UsedBytes = uint64(x.Swap*gib), uint64(x.SwapUsed*gib)
 		memPct := 100 * (x.Total - x.Available) / x.Total
 		m.Mem.Pct, m.MemPressurePct = &memPct, &x.Pressure
+		m.MemPressureHour = &fleet.PressureHour{Mean: x.Pressure, Max: x.Pressure, Minutes: 60}
 	}
 	return m
 }

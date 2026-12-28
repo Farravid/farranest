@@ -1080,7 +1080,7 @@ func (r *run) heaviest() {
 	if !cpu && !slices.Contains([]string{"mem", "swap", "memPressure"}, r.monitor.Metric) {
 		return
 	}
-	if facts := r.machine.MemoryFacts(); !cpu && facts != "" {
+	if facts := r.machine.MemoryFacts(r.monitor.Metric); !cpu && facts != "" {
 		r.add(item{in: about, drop: useful, source: "machine " + r.machine.Name, text: "memory now: " + facts})
 	}
 	use := func(c fleet.ContainerView) float64 {

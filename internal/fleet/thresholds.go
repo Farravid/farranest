@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -101,7 +102,7 @@ func (f *Fleet) ensureThresholds(ctx context.Context, id int64, disks []agentpro
 		f.mu.Unlock()
 		return
 	}
-	name := m.name
+	name, unmeasured := m.name, m.unmeasured
 	f.mu.Unlock()
 	parent := f.ensureMonitor(ctx, id)
 	if parent == 0 {
@@ -135,45 +136,63 @@ func (f *Fleet) ensureThresholds(ctx context.Context, id int64, disks []agentpro
 			ws = append(ws, want{t, strconv.Itoa(g.Index)})
 		}
 	}
-	have := map[string]bool{}
+	have := map[string]int64{}
 	views := f.Engine.Views()
-	var swap int64
-	if pressure && !replaced && !review.Ignored(ctx, f.DB, "threshold", thresholdRef(id, swapTemplate.Metric, "", swapTemplate.Severity)) {
-		// Out of the count too: a machine with all the monitors it can have
-		// changes one for the other.
+	// takeOut finds the threshold to change for another one, 0 if there is none.
+	// Out of the count too: a machine with all the monitors it can have changes
+	// one for the other.
+	takeOut := func(t Template) (old int64) {
 		views = slices.DeleteFunc(views, func(v uptime.View) bool {
-			if !defaultSwap(v.Config, id, parent) {
+			if v.ConfigKey != "" || !untouchedThreshold(v.Config, id, parent, t) {
 				return false
 			}
-			swap = v.ID
+			old = v.ID
 			return true
 		})
+		return old
+	}
+	var old int64
+	switch {
+	case pressure && !replaced && !review.Ignored(ctx, f.DB, "threshold", thresholdRef(id, swapTemplate.Metric, "", swapTemplate.Severity)):
+		old = takeOut(swapTemplate)
+	case !pressure && replaced && unmeasured >= pressureLost:
+		old = takeOut(pressureTemplate)
 	}
 	create := f.monitorCreator(ctx, id, views)
+	var anySwap int64
 	for _, v := range views {
 		if v.Type == "threshold" && v.MachineID == id {
-			have[thresholdRef(id, v.Metric, thresholdTarget(v.Config), v.Severity)] = true
+			have[thresholdRef(id, v.Metric, thresholdTarget(v.Config), v.Severity)] = v.ID
+			if v.Metric == swapTemplate.Metric {
+				anySwap = v.ID
+			}
 		}
 	}
-	ensure := func(w want) error {
+	// ensure gives the threshold's monitor, 0 when a person removed it.
+	ensure := func(w want) (int64, error) {
 		ref := thresholdRef(id, w.Metric, w.target, w.Severity)
-		if have[ref] || review.Ignored(ctx, f.DB, "threshold", ref) {
-			return nil
+		if have[ref] != 0 || review.Ignored(ctx, f.DB, "threshold", ref) {
+			return have[ref], nil
 		}
-		_, err := create(thresholdConfig(id, name, parent, w.Template, w.target))
-		return err
+		v, err := create(thresholdConfig(id, name, parent, w.Template, w.target))
+		return v.ID, err
 	}
 	if pressure {
-		err := ensure(want{pressureTemplate, ""})
+		heir, err := ensure(want{pressureTemplate, ""})
 		if errors.Is(err, errMonitorCap) {
 			return
 		}
 		if err == nil && !replaced {
-			f.replaceSwap(ctx, id, parent, swap, name)
+			f.replaceSwap(ctx, id, parent, old, heir, name)
+		}
+	} else if old != 0 {
+		heir, err := ensure(want{swapTemplate, ""})
+		if err == nil {
+			f.restoreSwap(ctx, id, parent, old, cmp.Or(heir, anySwap), name)
 		}
 	}
 	for _, w := range ws {
-		if errors.Is(ensure(w), errMonitorCap) {
+		if _, err := ensure(w); errors.Is(err, errMonitorCap) {
 			return
 		}
 	}
@@ -181,7 +200,7 @@ func (f *Fleet) ensureThresholds(ctx context.Context, id int64, disks []agentpro
 
 // pressureKey, in kv, says that machine id already changed its swap threshold
 // for the one on memory pressure, or had none to change. It happens once: from
-// then on what a person does with either stays.
+// then on what a person does with either stays. Only restoreSwap removes it.
 func pressureKey(id int64) string { return fmt.Sprintf("fleet.memPressure:%d", id) }
 
 func (f *Fleet) pressureReplacedSwap(ctx context.Context, id int64) bool {
@@ -195,26 +214,30 @@ func (f *Fleet) pressureReplacedSwap(ctx context.Context, id int64) bool {
 	var n int
 	f.DB.QueryRowContext(ctx, `SELECT count(*) FROM kv WHERE key=?`, pressureKey(id)).Scan(&n)
 	if n > 0 {
-		f.setPressureReplacedSwap(id)
+		f.setPressureReplacedSwap(id, true)
 	}
 	return n > 0
 }
 
-func (f *Fleet) setPressureReplacedSwap(id int64) {
+func (f *Fleet) setPressureReplacedSwap(id int64, done bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if m := f.ms[id]; m != nil {
-		m.pressureSet = true
+		m.pressureSet = done
 	}
 }
 
-// defaultSwap: c is the swap threshold Farranest created for machine id, and
-// nobody has changed anything of it.
-func defaultSwap(c uptime.Config, id, parent int64) bool {
-	if c.Type != "threshold" || c.MachineID != id || c.Metric != swapTemplate.Metric || !autoNamed(c) {
+// pressureLost is how long a machine must report without its memory pressure
+// for Farranest to watch its swap again.
+const pressureLost = time.Hour
+
+// untouchedThreshold: c is the threshold Farranest created from t for machine
+// id, and nobody has changed anything of it.
+func untouchedThreshold(c uptime.Config, id, parent int64, t Template) bool {
+	if c.Type != "threshold" || c.MachineID != id || c.Metric != t.Metric || !autoNamed(c) {
 		return false
 	}
-	was := thresholdConfig(id, "", parent, swapTemplate, "")
+	was := thresholdConfig(id, "", parent, t, "")
 	was.ID, was.Name = c.ID, c.Name // the name follows the machine's
 	was.ApplyDefaults()
 	c.ApplyDefaults()
@@ -225,27 +248,34 @@ func defaultSwap(c uptime.Config, id, parent int64) bool {
 
 var errThresholdChanged = errors.New("someone has just changed this threshold")
 
-// replaceSwap removes the swap threshold, 0 if there is none to remove, and
-// notes that it is done. On an error it is tried again with the next report.
-func (f *Fleet) replaceSwap(ctx context.Context, id, parent, swap int64, name string) {
+// replaceThreshold puts monitor heir in the place of old, still as Farranest
+// created it from t, and runs note, about pressureKey, in the same transaction.
+func (f *Fleet) replaceThreshold(ctx context.Context, id, parent, old, heir int64, t Template, note string) error {
+	return f.Engine.Replace(ctx, old, heir, func(tx *sql.Tx) error {
+		var raw string
+		var now uptime.Config
+		if err := tx.QueryRowContext(ctx, `SELECT config FROM monitors WHERE id=?`, old).Scan(&raw); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(raw), &now); err != nil {
+			return err
+		}
+		if !untouchedThreshold(now, id, parent, t) {
+			return errThresholdChanged
+		}
+		_, err := tx.ExecContext(ctx, note, pressureKey(id))
+		return err
+	})
+}
+
+// replaceSwap changes the swap threshold, 0 if there is none to change, for the
+// one on memory pressure, and notes that it is done. On an error it is tried
+// again with the next report.
+func (f *Fleet) replaceSwap(ctx context.Context, id, parent, swap, pressure int64, name string) {
 	note := `INSERT OR IGNORE INTO kv(key,value) VALUES(?,'1')`
 	err := errThresholdChanged
 	if swap != 0 {
-		err = f.Engine.DeleteWith(ctx, swap, func(tx *sql.Tx) error {
-			var raw string
-			var now uptime.Config
-			if err := tx.QueryRowContext(ctx, `SELECT config FROM monitors WHERE id=?`, swap).Scan(&raw); err != nil {
-				return err
-			}
-			if err := json.Unmarshal([]byte(raw), &now); err != nil {
-				return err
-			}
-			if !defaultSwap(now, id, parent) {
-				return errThresholdChanged
-			}
-			_, err := tx.ExecContext(ctx, note, pressureKey(id))
-			return err
-		})
+		err = f.replaceThreshold(ctx, id, parent, swap, pressure, swapTemplate, note)
 	}
 	if err == nil {
 		f.Audit.Record(ctx, "system", "thresholds.pressure", fmt.Sprintf("machine:%d", id),
@@ -257,7 +287,23 @@ func (f *Fleet) replaceSwap(ctx context.Context, id, parent, swap int64, name st
 		f.Log.Warn("could not replace the swap threshold", "machine", id, "err", err)
 		return
 	}
-	f.setPressureReplacedSwap(id)
+	f.setPressureReplacedSwap(id, true)
+}
+
+// restoreSwap is the way back, for a machine that stopped sending its memory
+// pressure: that threshold has no data, and an incident of it would never
+// close. It forgets that swap was replaced, so pressure can replace it again.
+func (f *Fleet) restoreSwap(ctx context.Context, id, parent, pressure, swap int64, name string) {
+	err := f.replaceThreshold(ctx, id, parent, pressure, swap, pressureTemplate, `DELETE FROM kv WHERE key=?`)
+	if err != nil {
+		if !errors.Is(err, errThresholdChanged) {
+			f.Log.Warn("could not replace the memory pressure threshold", "machine", id, "err", err)
+		}
+		return
+	}
+	f.setPressureReplacedSwap(id, false)
+	f.Audit.Record(ctx, "system", "thresholds.pressure", fmt.Sprintf("machine:%d", id),
+		fmt.Sprintf("“%s” no longer reports its memory pressure: the threshold on swap is back in its place", name), nil)
 }
 
 func thresholdTarget(c uptime.Config) string {

@@ -156,3 +156,12 @@ func TestOpenIncidentFollowsTheLatestReason(t *testing.T) {
 		t.Fatalf("open=%d message=%q, want one open incident saying 98 °C", open, msg)
 	}
 }
+
+// The metrics whose spells are confirmed slowly and reopen the last incident.
+func TestLoadMetrics(t *testing.T) {
+	for metric, want := range map[string]bool{"cpu": true, "mem": true, "swap": true, "memPressure": true, "cpuTemp": true, "gpuTemp": true, "disk": false, "gpuMem": false} {
+		if got := (Config{Type: "threshold", Metric: metric}).loadMetric(); got != want {
+			t.Errorf("%s: %v", metric, got)
+		}
+	}
+}

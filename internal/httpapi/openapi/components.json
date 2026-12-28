@@ -2322,6 +2322,17 @@
           }
         ]
       },
+      "memPressureHour": {
+        "description": "Memory pressure over the last hour, in percent, and how many minutes of it were measured; null when memPressurePct is",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Object"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "disks": {
         "type": "array",
         "items": {

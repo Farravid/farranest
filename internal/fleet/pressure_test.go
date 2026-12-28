@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/uptime"
@@ -164,5 +166,255 @@ func TestPressureReplacesSwapWhenRenamedOrFull(t *testing.T) {
 	expect(t, f, id, "full", 1, 0)
 	if p, _ := watched(f, id); !strings.HasPrefix(p[0].Name, "attic · ") {
 		t.Errorf("name %q", p[0].Name)
+	}
+}
+
+// silence reports without pressure, every half minute.
+func silence(f *Fleet, c *clock, id int64, d time.Duration) {
+	for end := c.now().Add(d); c.now().Before(end); {
+		c.add(30 * time.Second)
+		report(f, id, nil)
+	}
+}
+
+// A machine that stops sending its pressure goes back to swap after an hour of
+// reports, and pressure replaces it again if it returns.
+func TestSwapReturnsWhenPressureIsLost(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	zero := 0.0
+	id := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "SHA256:a"})
+	report(f, id, &zero)
+	pressure, _ := watched(f, id)
+	if _, err := f.DB.ExecContext(ctx, `INSERT INTO incidents(monitor_id,status,started_at,cause) VALUES(?,'down',?,'x')`, pressure[0].ID, c.now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	before := countMonitors(f, id)
+
+	silence(f, c, id, 50*time.Minute)
+	report(f, id, &zero)
+	silence(f, c, id, 50*time.Minute)
+	expect(t, f, id, "50 minutes twice", 1, 0)
+	c.add(5 * time.Hour) // off: that time has no reports
+	report(f, id, nil)
+	expect(t, f, id, "back from being off", 1, 0)
+	silence(f, c, id, 11*time.Minute)
+	expect(t, f, id, "an hour", 0, 1)
+	silence(f, c, id, 2*time.Hour)
+	expect(t, f, id, "for good", 0, 1)
+	if n := countMonitors(f, id); n != before {
+		t.Errorf("%d monitors, before %d", n, before)
+	}
+	var open, noted int
+	f.DB.QueryRow(`SELECT count(*) FROM incidents WHERE ended_at IS NULL`).Scan(&open)
+	f.DB.QueryRow(`SELECT count(*) FROM audit WHERE action='thresholds.pressure'`).Scan(&noted)
+	if open != 0 || noted != 1 {
+		t.Errorf("%d incidents open, %d entries in the audit log", open, noted)
+	}
+
+	report(f, id, &zero)
+	expect(t, f, id, "pressure again", 1, 0)
+	silence(f, c, id, 30*time.Minute)
+	expect(t, f, id, "no hour yet", 1, 0)
+	silence(f, c, id, 31*time.Minute)
+	expect(t, f, id, "lost again", 0, 1)
+}
+
+func TestSwapDoesNotReturnOverAPersonsDecision(t *testing.T) {
+	zero := 0.0
+	t.Run("pressure changed", func(t *testing.T) {
+		f, c := newFleet(t)
+		id := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "SHA256:a"})
+		report(f, id, &zero)
+		p, _ := watched(f, id)
+		cfg, _, _ := f.Engine.Snapshot(p[0].ID)
+		cfg.Above = 20
+		if _, err := f.Engine.Update(context.Background(), cfg); err != nil {
+			t.Fatal(err)
+		}
+		silence(f, c, id, 2*time.Hour)
+		expect(t, f, id, "changed", 1, 0)
+	})
+	t.Run("pressure removed", func(t *testing.T) {
+		f, c := newFleet(t)
+		id := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "SHA256:a"})
+		report(f, id, &zero)
+		if _, _, err := f.PutThresholds(context.Background(), id, nil); err != nil {
+			t.Fatal(err)
+		}
+		silence(f, c, id, 2*time.Hour)
+		expect(t, f, id, "removed", 0, 0)
+	})
+	t.Run("swap removed before", func(t *testing.T) {
+		f, c := newFleet(t)
+		id := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "SHA256:a"})
+		report(f, id, nil)
+		if _, _, err := f.PutThresholds(context.Background(), id, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := f.PutThresholds(context.Background(), id, []Threshold{{Metric: "memPressure", Above: 10, Window: 10, Severity: "warning", Enabled: true}}); err != nil {
+			t.Fatal(err)
+		}
+		report(f, id, &zero)
+		silence(f, c, id, 2*time.Hour)
+		if _, s := watched(f, id); len(s) != 0 {
+			t.Error("the swap threshold a person removed is back")
+		}
+	})
+}
+
+// What named the swap threshold names the one on pressure, and back.
+func TestReplacedThresholdHandsOverItsPlace(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	zero := 0.0
+	id := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "SHA256:a"})
+	report(f, id, nil)
+	_, s := watched(f, id)
+	kid, err := f.Engine.Create(ctx, uptime.Config{Name: "shop", Type: "push", Interval: 3600, ParentIDs: []int64{s[0].ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Engine.OpenWindow(ctx, uptime.Window{Name: "w", MonitorIDs: []int64{s[0].ID}, StartsAt: time.Now(), EndsAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	named := func(when string, want int64) {
+		t.Helper()
+		cfg, _, _ := f.Engine.Snapshot(kid.ID)
+		ws, _ := uptime.ListWindows(ctx, f.DB, time.Now())
+		if !slices.Equal(cfg.ParentIDs, []int64{want}) || len(ws) != 1 || !slices.Equal(ws[0].MonitorIDs, []int64{want}) {
+			t.Errorf("%s: parents %v and windows %+v, want %d", when, cfg.ParentIDs, ws, want)
+		}
+	}
+	report(f, id, &zero)
+	p, _ := watched(f, id)
+	named("on pressure", p[0].ID)
+	silence(f, c, id, 61*time.Minute)
+	_, s = watched(f, id)
+	named("on swap again", s[0].ID)
+}
+
+// A person changes the threshold between the look at it and its removal.
+func TestReplaceSwapReadsTheThresholdAgain(t *testing.T) {
+	f, _ := newFleet(t)
+	ctx := context.Background()
+	id := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "SHA256:a"})
+	report(f, id, nil)
+	_, s := watched(f, id)
+	cfg, _, _ := f.Engine.Snapshot(s[0].ID)
+	parent := cfg.ParentIDs[0]
+	cfg.Above = 85
+	if _, err := f.Engine.Update(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	f.replaceSwap(ctx, id, parent, s[0].ID, 0, "nas")
+	expect(t, f, id, "changed meanwhile", 0, 1)
+	if !f.pressureReplacedSwap(ctx, id) {
+		t.Error("it must not be tried again")
+	}
+}
+
+func TestPutThresholdsTakesPressure(t *testing.T) {
+	f, _ := newFleet(t)
+	id := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "SHA256:a"})
+	if _, _, err := f.PutThresholds(context.Background(), id, []Threshold{{Metric: "memPressure", Above: 20, Window: 5, Severity: "warning", Enabled: true}}); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, f, id, "by hand", 1, 0)
+}
+
+func TestForgetForgetsThatPressureReplacedSwap(t *testing.T) {
+	f, _ := newFleet(t)
+	zero := 0.0
+	id := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "SHA256:a"})
+	report(f, id, &zero)
+	left := func() (n int) {
+		f.DB.QueryRow(`SELECT count(*) FROM kv WHERE key=?`, pressureKey(id)).Scan(&n)
+		return
+	}
+	if left() != 1 {
+		t.Fatal("not noted")
+	}
+	if err := f.Forget(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if left() != 0 {
+		t.Error("another machine with this number would never change its swap threshold")
+	}
+}
+
+func TestPressureOfTheLastHour(t *testing.T) {
+	f, c := newFleet(t)
+	id := approved(t, f, DemoMachine{Name: "nas", Fingerprint: "SHA256:a"})
+	send := func(pct float64, d time.Duration) {
+		for end := c.now().Add(d); c.now().Before(end); {
+			c.add(30 * time.Second)
+			report(f, id, &pct)
+		}
+	}
+	view := func(status string) Machine {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.view(f.ms[id], status, 0, nil)
+	}
+	send(90, 20*time.Minute) // over an hour ago in the end
+	send(0, 30*time.Minute)
+	if h := view("up").MemPressureHour; h == nil || h.Minutes < 49 || h.Minutes > 51 || h.Max != 90 {
+		t.Errorf("50 minutes: %+v", h)
+	}
+	send(0, 31*time.Minute)
+	send(40, 10*time.Minute)
+	send(0.4, 30*time.Second)
+	m := view("up")
+	if h := m.MemPressureHour; *m.MemPressurePct != 0.4 || h == nil || h.Max != 40 || h.Mean < 6 || h.Mean > 7 || h.Minutes < 59 || h.Minutes > 60 {
+		t.Errorf("a burst that ended: %v, %+v", *m.MemPressurePct, h)
+	}
+	for _, status := range []string{"off", "down"} {
+		if m := view(status); m.MemPressurePct != nil || m.MemPressureHour != nil {
+			t.Errorf("%s: a pressure that is not of now", status)
+		}
+	}
+	report(f, id, nil)
+	if m := view("up"); m.MemPressureHour != nil {
+		t.Error("the hour of a machine that no longer measures it")
+	}
+}
+
+func TestMemoryFacts(t *testing.T) {
+	const gib = 1 << 30
+	const spare, limit = "not a lack of memory", "a container at its own memory limit"
+	for _, c := range []struct {
+		name, status, metric string
+		free                 uint64 // of 100
+		now                  float64
+		hour                 PressureHour
+		want, not            []string
+	}{
+		{"a low hour", "up", "swap", 19, 0.4, PressureHour{0.1, 0.8, 60}, []string{"19.0 GiB of 100.0 GiB", "memory pressure 0.4 %", "mean 0.1 % and max 0.8 %", spare}, []string{limit, "only"}},
+		{"after a burst", "up", "swap", 19, 0.4, PressureHour{6, 38, 60}, []string{"mean 6.0 % and max 38.0 %", limit}, []string{spare}},
+		{"after a small one", "up", "swap", 19, 0.4, PressureHour{0.2, 3, 60}, []string{"max 3.0 %"}, []string{spare, limit}},
+		{"half an hour", "up", "swap", 19, 0, PressureHour{0, 0, 30}, []string{"only 30 min measured"}, []string{spare}},
+		{"an incident of pressure", "degraded", "memPressure", 19, 0, PressureHour{0, 0, 60}, []string{"memory pressure 0.0 %"}, []string{spare}},
+		{"without RAM", "up", "mem", 5, 40, PressureHour{30, 60, 60}, []string{"memory pressure 40.0 %"}, []string{spare, limit}},
+	} {
+		m := Machine{Status: c.status, Mem: agentproto.Mem{UsedBytes: (100 - c.free) * gib, TotalBytes: 100 * gib},
+			Swap: agentproto.Mem{UsedBytes: gib, TotalBytes: 2 * gib}, MemPressurePct: &c.now, MemPressureHour: &c.hour}
+		got := m.MemoryFacts(c.metric)
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: without %q: %s", c.name, w, got)
+			}
+		}
+		for _, w := range c.not {
+			if strings.Contains(got, w) {
+				t.Errorf("%s: with %q: %s", c.name, w, got)
+			}
+		}
+	}
+	for _, status := range []string{"off", "down"} {
+		m := Machine{Status: status, Mem: agentproto.Mem{UsedBytes: gib, TotalBytes: 2 * gib}}
+		if got := m.MemoryFacts("swap"); got != "" {
+			t.Errorf("%s: what it said before is not of now: %s", status, got)
+		}
 	}
 }

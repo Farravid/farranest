@@ -124,6 +124,14 @@ func (f *Fleet) Ingest(ctx context.Context, id int64, m agentproto.Metrics) {
 		}
 	}
 	ms.samples = ms.samples[cut:]
+	if m.MemPressurePct != nil {
+		ms.unmeasured, ms.unmeasuredAt = 0, time.Time{}
+	} else {
+		if !ms.unmeasuredAt.IsZero() { // capped: the time a machine is off doesn't count
+			ms.unmeasured += min(now.Sub(ms.unmeasuredAt), 2*max(f.interval(), ms.interval))
+		}
+		ms.unmeasuredAt = now
+	}
 	flush, at := ms.minute.add(t, flat)
 	disks, gpus := ms.latest.Disks, ms.latest.GPUs
 	tempOK, pressureOK := m.CPU.TempC != nil, m.MemPressurePct != nil

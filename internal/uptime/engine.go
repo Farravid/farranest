@@ -849,6 +849,40 @@ func (e *Engine) OpenWindow(ctx context.Context, w Window) (int64, error) {
 	return id, e.ReloadWindows(ctx)
 }
 
+// moveWindows puts heir where the maintenance windows name id.
+func moveWindows(ctx context.Context, tx *sql.Tx, id, heir int64) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id,monitor_ids FROM maintenance WHERE EXISTS (SELECT 1 FROM json_each(monitor_ids) WHERE value=?)`, id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	moved := map[int64]string{}
+	for rows.Next() {
+		var win int64
+		var raw string
+		var ids []int64
+		if err := rows.Scan(&win, &raw); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(raw), &ids); err != nil {
+			return err
+		}
+		at := slices.Index(ids, id)
+		ids = slices.DeleteFunc(ids, func(x int64) bool { return x == id || x == heir })
+		b, _ := json.Marshal(slices.Insert(ids, min(at, len(ids)), heir))
+		moved[win] = string(b)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for win, ids := range moved {
+		if _, err := tx.ExecContext(ctx, `UPDATE maintenance SET monitor_ids=? WHERE id=?`, ids, win); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (e *Engine) CloseWindow(ctx context.Context, id int64) (Window, error) {
 	ws, err := ListWindows(ctx, e.DB, time.Now())
 	if err != nil {
@@ -1348,8 +1382,21 @@ func (e *Engine) Delete(ctx context.Context, id int64) error {
 // DeleteWith deletes a monitor and runs also in the same transaction, for an
 // owner that records the deletion: both are written or neither is.
 func (e *Engine) DeleteWith(ctx context.Context, id int64, also func(*sql.Tx) error) error {
-	_, err := e.delete(ctx, id, also, false)
+	_, err := e.delete(ctx, id, also, false, 0)
 	return err
+}
+
+// Replace is DeleteWith, and gives heir the place id had: in the parents of
+// those that depend on it, except the ones the configuration file manages, and
+// in the maintenance windows. With heir 0 there is nobody to give it to.
+func (e *Engine) Replace(ctx context.Context, id, heir int64, also func(*sql.Tx) error) error {
+	if _, err := e.delete(ctx, id, also, false, heir); err != nil {
+		return err
+	}
+	if err := e.ReloadWindows(ctx); err != nil {
+		e.Log.Error("reload maintenance windows", "err", err)
+	}
+	return nil
 }
 
 // Dependent is a monitor that depended on a deleted one, and where in its
@@ -1363,7 +1410,7 @@ type Dependent struct {
 // that depend on it. The ones the configuration file manages keep theirs: the
 // file says what they are.
 func (e *Engine) DeleteDetaching(ctx context.Context, id int64) ([]Dependent, error) {
-	return e.delete(ctx, id, nil, true)
+	return e.delete(ctx, id, nil, true, 0)
 }
 
 // Dependents names the monitors that DeleteDetaching would take id away from.
@@ -1403,7 +1450,7 @@ func (e *Engine) Reattach(ctx context.Context, id int64, deps []Dependent, at ti
 	return nil
 }
 
-func (e *Engine) delete(ctx context.Context, id int64, also func(*sql.Tx) error, detach bool) ([]Dependent, error) {
+func (e *Engine) delete(ctx context.Context, id int64, also func(*sql.Tx) error, detach bool, heir int64) ([]Dependent, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.mons[id] == nil {
@@ -1426,7 +1473,7 @@ func (e *Engine) delete(ctx context.Context, id int64, also func(*sql.Tx) error,
 	}
 	var deps []Dependent
 	next := map[int64]*runner{}
-	if detach {
+	if detach || heir != 0 {
 		for _, k := range e.childrenLocked(id) {
 			if k.configKey != "" {
 				continue
@@ -1436,12 +1483,20 @@ func (e *Engine) delete(ctx context.Context, id int64, also func(*sql.Tx) error,
 			n.cancel, n.wake = nil, nil
 			at := slices.Index(k.cfg.ParentIDs, id)
 			n.cfg.ParentIDs = slices.DeleteFunc(slices.Clone(k.cfg.ParentIDs), func(p int64) bool { return p == id })
+			if heir != 0 && !slices.Contains(n.cfg.ParentIDs, heir) && e.cycleCheckLocked(n.cfg.ID, []int64{heir}) == nil {
+				n.cfg.ParentIDs = slices.Insert(n.cfg.ParentIDs, at, heir)
+			}
 			cfgJSON, _ := json.Marshal(n.cfg)
 			if _, err := tx.ExecContext(ctx, `UPDATE monitors SET config=? WHERE id=?`, string(cfgJSON), n.cfg.ID); err != nil {
 				return nil, err
 			}
 			deps = append(deps, Dependent{ID: n.cfg.ID, At: at})
 			next[n.cfg.ID] = &n
+		}
+	}
+	if heir != 0 {
+		if err := moveWindows(ctx, tx, id, heir); err != nil {
+			return nil, err
 		}
 	}
 	if also != nil {

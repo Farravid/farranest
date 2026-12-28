@@ -141,7 +141,7 @@ func (v *Vigilante) machineDetail(ctx context.Context, m monitor, cts []ctr) str
 	if slices.Contains([]string{"mem", "swap", "memPressure"}, m.metric) {
 		var now fleet.Machine
 		if v.get(ctx, fmt.Sprintf("/api/v1/machines/%d", m.machineID), &now) == nil {
-			if facts := now.MemoryFacts(); facts != "" {
+			if facts := now.MemoryFacts(m.metric); facts != "" {
 				b.WriteString("  Memory now: " + facts + ".\n")
 			}
 		}

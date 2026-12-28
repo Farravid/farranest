@@ -844,7 +844,11 @@ Same state machine as Uptime, observing the average over a window:
 The first report with memory pressure creates its threshold and removes the
 swap one if it is still as Farranest made it (`replaceSwap`). The key
 `fleet.memPressure:<machine>` in `kv` is written in the same transaction, so it
-happens once per machine.
+happens once. After an hour of reports without pressure (`pressureLost`; time
+without reports does not count), an untouched pressure threshold is replaced by
+the swap one and the key is deleted (`restoreSwap`), so pressure replaces swap
+again if it returns. `Engine.Replace` moves dependents and maintenance windows
+to the new threshold in that transaction.
 
 ### SMART
 

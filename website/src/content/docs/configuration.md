@@ -140,7 +140,14 @@ Machine thresholds alert on the average over a window, not on a spike, and go th
 
 Memory pressure is the share of the time in which some task is stopped waiting for memory. Linux measures it (kernel 4.20 or later, with [PSI](https://docs.kernel.org/accounting/psi.html) enabled). It tells a machine that is short of memory from one that only has swap in use: the kernel moves pages nobody asks for to swap and leaves them there, so swap can stay full with RAM to spare.
 
-A machine that sends its memory pressure gets that threshold and not the one on swap. On Windows, on a kernel without PSI and with an older agent, Farranest watches swap instead. When a machine starts sending it, for example after its agent is updated, the swap threshold Farranest had created is replaced once, and the change is noted in the audit log. If you had changed that swap threshold in any way, it stays. You can add either of them by hand on the same page.
+A machine that sends its memory pressure gets that threshold and not the one on swap. On Windows, on a kernel without PSI and with an older agent, Farranest watches swap instead. When a machine starts sending it, for example after its agent is updated, the swap threshold Farranest had created is replaced once, and the change is noted in the audit log. If you had changed that swap threshold in any way, it stays. The opposite also happens: after an hour of reports without memory pressure, for example because an older agent was installed again, a pressure threshold nobody has changed gives way to the one on swap. In both directions, the maintenance windows and dependent monitors that named the old threshold name the new one.
+
+The page edits thresholds and turns them on and off; it doesn't add them. To add one, such as swap on a machine that measures memory pressure, use `PUT /api/v1/machines/{id}/thresholds` as an administrator or the MCP tool `set_thresholds`. Both replace the whole list, so read it first and send it back with the new one included.
+
+Two cases where the pressure doesn't mean that the machine is short of RAM:
+
+- **A container at its own memory limit.** When a container reaches its `mem_limit`, its waits count in the pressure of the whole machine, even with RAM free. What solves it is raising that limit or reducing what the container uses, not adding RAM.
+- **An LXC container with lxcfs older than 7.0.** Its `/proc/pressure/memory` is the host's, so it reports the pressure of the whole host.
 
 ## Docker labels
 

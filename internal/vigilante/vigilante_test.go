@@ -56,10 +56,12 @@ func (d *doer) Do(ctx context.Context, c caller.Caller, method, path string, bod
 			"lastOk": nil}
 	case path == "/api/v1/jobs/7/logs?lines=60":
 		v = map[string]any{"lines": []map[string]any{{"line": "E: dpkg was interrupted"}}}
+	case strings.HasPrefix(path, "/api/v1/machines/9/metrics") && strings.HasSuffix(path, "=memPressure"):
+		v = map[string]any{"points": []map[string]any{{"v": map[string]any{"memPressure": 2.0}}, {"v": map[string]any{"memPressure": 14.0}}}}
 	case strings.HasPrefix(path, "/api/v1/machines/9/metrics"):
 		v = map[string]any{"points": []map[string]any{{"v": map[string]any{"swap": 90.0}}, {"v": map[string]any{"swap": 95.0}}, {"v": map[string]any{"swap": 70.0}}}}
 	case path == "/api/v1/machines/9":
-		v = map[string]any{"id": 9, "mem": map[string]any{"usedBytes": 4 << 30, "totalBytes": 16 << 30}, "swap": map[string]any{"usedBytes": 3 << 30, "totalBytes": 4 << 30}, "memPressurePct": 0}
+		v = map[string]any{"id": 9, "mem": map[string]any{"usedBytes": 4 << 30, "totalBytes": 16 << 30}, "swap": map[string]any{"usedBytes": 3 << 30, "totalBytes": 4 << 30}, "memPressurePct": 0, "memPressureHour": map[string]any{"mean": 0, "max": 0, "minutes": 60}}
 	case strings.HasPrefix(path, "/api/v1/monitors/"):
 		v = map[string]any{"parentIds": []int64{}}
 	case strings.HasPrefix(path, "/api/v1/homelab/nodes/"):
@@ -297,7 +299,9 @@ func TestFactsByKind(t *testing.T) {
 	ctx := context.Background()
 	v.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(20,'{"type":"job","target":"7"}',0)`)
 	v.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(21,'{"type":"threshold","metric":"swap","above":80,"machineId":9}',0)`)
-	for id, mon := range map[int64]int64{4: 20, 5: 21} {
+	v.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(22,'{"type":"threshold","metric":"memPressure","above":10,"machineId":9}',0)`)
+	v.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(23,'{"type":"threshold","metric":"mem","above":92,"machineId":9}',0)`)
+	for id, mon := range map[int64]int64{4: 20, 5: 21, 6: 22, 7: 23} {
 		v.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,cause) VALUES(?,?,'down',?,'x')`, id, mon, time.Now().UnixMilli())
 		v.Opened(ctx, id)
 	}
@@ -309,6 +313,8 @@ func TestFactsByKind(t *testing.T) {
 		{[]int64{4}, []string{"Job \"Update mini\"", "Farranest task \"upgrade-nas\"", "result failed", "exit-code: dpkg half-configured", "No good run", "E: dpkg was interrupted"}},
 		{[]int64{5}, []string{"swap of machine 9", "min 70, mean 85, max 95, now 70", "above 80 for 66 %", "Farranest cannot see what consumes",
 			"12.0 GiB of 16.0 GiB of RAM available (75 %)", "memory pressure 0.0 %", "not a lack of memory"}},
+		{[]int64{6}, []string{"memPressure of machine 9", "min 2, mean 8, max 14, now 14", "12.0 GiB of 16.0 GiB of RAM available (75 %)"}},
+		{[]int64{7}, []string{"12.0 GiB of 16.0 GiB of RAM available (75 %)"}},
 	} {
 		var incs []*incident
 		for _, id := range c.ids {
@@ -325,6 +331,9 @@ func TestFactsByKind(t *testing.T) {
 			if !strings.Contains(got, w) {
 				t.Errorf("incidents %v: missing %q in\n%s", c.ids, w, got)
 			}
+		}
+		if c.ids[0] == 6 && strings.Contains(got, "not a lack of memory") {
+			t.Errorf("an incident of memory pressure is told that it lacks no memory:\n%s", got)
 		}
 	}
 }
