@@ -188,9 +188,13 @@ func splitExec(line string) (prefix string, argv []string, err error) {
 	if strings.Contains(line, "$") {
 		return "", nil, fmt.Errorf("the command uses variables ($…) that systemd expands its own way: adapt it by hand")
 	}
+	if strings.Contains(line, "\\") {
+		return "", nil, errors.New("the command uses escapes (\\…) that systemd reads its own way: adapt it by hand")
+	}
+	line = strings.ReplaceAll(line, "%%", "%")
 	var cur strings.Builder
 	in, quoted := rune(0), false
-	for _, r := range line {
+	for _, r := range line + " " { // the space ends the last word
 		switch {
 		case in != 0 && r == in:
 			in = 0
@@ -200,6 +204,9 @@ func splitExec(line string) (prefix string, argv []string, err error) {
 			in, quoted = r, true
 		case r == ' ' || r == '\t':
 			if cur.Len() > 0 || quoted {
+				if cur.String() == ";" && !quoted {
+					return "", nil, errors.New("the line has several commands (;): adapt it by hand")
+				}
 				argv = append(argv, cur.String())
 				cur.Reset()
 				quoted = false
@@ -210,9 +217,6 @@ func splitExec(line string) (prefix string, argv []string, err error) {
 	}
 	if in != 0 {
 		return "", nil, errors.New("unclosed quote in the command")
-	}
-	if cur.Len() > 0 || quoted {
-		argv = append(argv, cur.String())
 	}
 	if len(argv) == 0 {
 		return "", nil, errors.New("empty command")

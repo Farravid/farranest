@@ -203,6 +203,8 @@ func TestInspectRefuses(t *testing.T) {
 		"etc/systemd/system/cond.service":    "[Unit]\nConditionACPower=true\n[Service]\nExecStart=/bin/true\n",
 		"etc/systemd/system/cond.timer":      "[Timer]\nOnCalendar=daily\n",
 		"usr/lib/systemd/system/pkg.service": "[Service]\nExecStart=/bin/true\n",
+		"etc/systemd/system/two.service":     "[Service]\nType=oneshot\nExecStart=/bin/a ; /bin/b\n",
+		"etc/systemd/system/hex.service":     "[Service]\nType=oneshot\nExecStart=/bin/a /mnt/my\\x20disk\n",
 		"etc/systemd/system/envs.service":    "[Service]\nType=oneshot\nEnvironmentFile=/etc/conf.d/*.env\nExecStart=/bin/true\n",
 	})
 	for unit, why := range map[string]string{
@@ -211,6 +213,8 @@ func TestInspectRefuses(t *testing.T) {
 		"esp.service":              "specifiers",
 		"cond.service":             "ConditionACPower",
 		"pkg.service":              "hand-written",
+		"two.service":              "several commands",
+		"hex.service":              "escapes",
 		"envs.service":             "one file",
 		"upgrade@201.service":      "non-template",
 		"farranest-task-x.service": "already belongs to Farranest",
@@ -431,5 +435,12 @@ func TestParseUnitContinuedLines(t *testing.T) {
 		if !reflect.DeepEqual(u["Service"], want) {
 			t.Errorf("%q: %q", in, u["Service"])
 		}
+	}
+}
+
+func TestSplitExecPercentAndSemicolon(t *testing.T) {
+	_, argv, err := splitExec(`/bin/date "+%%F" ";" a;b`)
+	if want := []string{"/bin/date", "+%F", ";", "a;b"}; err != nil || !reflect.DeepEqual(argv, want) {
+		t.Errorf("%q %v", argv, err)
 	}
 }
