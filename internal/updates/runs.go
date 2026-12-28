@@ -471,12 +471,23 @@ func (m *Manager) Revert(ctx context.Context, runID int64, actor Actor, person b
 			return Run{}, err
 		}
 	}
-	if change != "digest" {
-		// Going back on purpose: don't bring the version left behind again by itself.
-		m.DB.ExecContext(ctx, `INSERT INTO update_policies(container_id,skip_tag) VALUES(?,?) ON CONFLICT(container_id) DO UPDATE SET skip_tag=excluded.skip_tag`, it.ContainerID, it.CurrentTag)
+	// Going back on purpose: don't bring the version left behind again by itself.
+	left := it.CurrentTag
+	if change == "digest" {
+		digest := it.CurrentDigest
+		if last := m.lastRunFor(ctx, it.ContainerID); last != nil && last.ID == old.ID && old.To.Digest != "" {
+			digest = old.To.Digest // from the registry, as the next check sees it
+		}
+		left = skippedImage(it.CurrentTag, digest)
+	}
+	if change != "digest" || it.Strategy.Kind == "digest" {
+		m.DB.ExecContext(ctx, `INSERT INTO update_policies(container_id,skip_tag) VALUES(?,?) ON CONFLICT(container_id) DO UPDATE SET skip_tag=excluded.skip_tag`, it.ContainerID, left)
 	}
 	return m.start(ctx, it, old.From, nil, nil, change, actor, &old.ID, 0, nil)
 }
+
+// skippedImage is how a policy's SkipTag names one image of a tag that moves.
+func skippedImage(tag, digest string) string { return tag + "@" + digest }
 
 // start plans a run. fixID: the run opens a PR with that fix proposal
 // (always «pr», whatever the default mode). db: the major version of a

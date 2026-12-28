@@ -1451,3 +1451,49 @@ func TestPilotRunActiveWhilePROpen(t *testing.T) {
 		t.Fatal("a finished run is not")
 	}
 }
+
+// Going back from an image under the same tag lasts: that image does not come
+// again by itself, and a later one does.
+func TestRevertOfADigestLasts(t *testing.T) {
+	w := newWorld()
+	ctx := context.Background()
+	runs := func(digest string) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.targets["1:web"].Digests = []string{"docker.io/acme/web@" + digest}
+	}
+	w.digests["acme/web:latest"] = "sha256:bbb"
+	w.add(Target{ID: "1:web", Name: "web", Local: true, Image: "acme/web:latest", Digests: []string{"docker.io/acme/web@sha256:aaa"}})
+	m, _ := setup(t, w, func(s *settings.Updates) { s.MinAgeDays = 0 })
+	m.Check(ctx)
+	first := waitRun(t, m, mustRuns(t, m)[0].ID)
+	waitIdle(t, m)
+	runs("sha256:bbb")
+	m.Check(ctx)
+	back, err := m.Revert(ctx, first.ID, Actor{Name: "sam", Kind: "user"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRun(t, m, back.ID)
+	waitIdle(t, m)
+	runs("sha256:aaa")
+	m.Check(ctx)
+	waitIdle(t, m)
+	if it := m.cached("1:web"); it.State != StSkipped || len(mustRuns(t, m)) != 2 {
+		t.Fatalf("the image left behind came again: %s, %d runs", it.State, len(mustRuns(t, m)))
+	}
+	if it, err := m.Skip(ctx, "1:web", "", "sam"); err != nil || it.State != StScheduled {
+		t.Fatalf("offering it again: %s %v", it.State, err)
+	}
+	if _, err := m.Skip(ctx, "1:web", "latest@sha256:bbb", "sam"); err != nil {
+		t.Fatal(err)
+	}
+	w.mu.Lock()
+	w.digests["acme/web:latest"] = "sha256:ccc"
+	w.mu.Unlock()
+	m.Check(ctx)
+	waitIdle(t, m)
+	if rs := mustRuns(t, m); len(rs) != 3 || rs[0].To.Digest != "sha256:ccc" {
+		t.Fatalf("a later image must come: %d runs", len(rs))
+	}
+}
