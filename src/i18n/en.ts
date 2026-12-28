@@ -35,6 +35,7 @@ export const en: Record<keyof typeof es, string> = {
   'theme.light': 'Light',
 
   'action.retry': 'Try again',
+  'action.reload': 'Reload',
   'action.cancel': 'Cancel',
   'action.save': 'Save',
   'action.edit': 'Edit',
@@ -53,6 +54,7 @@ export const en: Record<keyof typeof es, string> = {
 
   'error.network.title': 'Can’t reach Farranest',
   'error.network.body': 'Check that the server is running and that you are online. We’ll keep trying.',
+  'error.part': 'This part couldn’t be loaded. Reload the page to get it.',
   'error.generic.title': 'Something went wrong',
   'error.generic.body': 'This couldn’t be loaded. If it keeps happening, check the farranest container logs.',
   'error.details': 'Technical details',

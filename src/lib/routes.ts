@@ -145,3 +145,6 @@ export function canonical(path: string): string {
       return path
   }
 }
+
+/** A backup opens under the Backups tab, every other job under Tasks. */
+export const jobPath = (j: { id: number; kind: string }) => `/automation/${j.kind === 'backup' ? 'backups' : 'tasks'}/${j.id}`

@@ -6,6 +6,7 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY index.html vite.config.ts tsconfig*.json ./
+COPY scripts/gzip-dist.mjs ./scripts/
 COPY public ./public
 COPY src ./src
 RUN npm run build

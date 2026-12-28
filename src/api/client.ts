@@ -1,4 +1,6 @@
 import type { ApiErrorBody, Bootstrap } from './types'
+import { EVENT_KEYS } from '../lib/eventKeys.ts'
+import { liveSource } from '../lib/liveSource.ts'
 
 export class ApiError extends Error {
   status: number
@@ -14,8 +16,8 @@ export class ApiError extends Error {
 
 export interface Transport {
   request(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; body: unknown }>
-  /** Live events. «open» is the client's own: connected, so what happened before was missed. */
-  subscribe(onEvent: (type: string, data: unknown) => void): () => void
+  /** Live events. «open» is the client's own: connected; `missed` in it says that something may have happened before. */
+  subscribe(onEvent: (type: string, data: unknown) => void, missed: boolean): () => void
   /** One SSE stream (e.g. live container logs); returns a closer. */
   stream(path: string, onData: (data: unknown) => void, onError: () => void): () => void
 }
@@ -44,40 +46,8 @@ const fetchTransport: Transport = {
     const parsed = type.includes('application/json') ? await res.json() : null
     return { status: res.status, body: parsed }
   },
-  subscribe(onEvent) {
-    let es: EventSource | null = null
-    let retry = 1000
-    let closed = false
-    let timer: number | undefined
-    const types = ['monitor', 'heartbeat', 'incident', 'discovered', 'services', 'audit', 'settings', 'machine', 'container', 'unit', 'review', 'runbook', 'approval', 'device', 'scanner', 'update', 'chat', 'chat-turn', 'homelab', 'pilot', 'proxmox', 'config-file']
-    const open = () => {
-      es = new EventSource(`${BASE}/events`, { withCredentials: true })
-      es.onopen = () => {
-        retry = 1000
-        onEvent('open', null)
-      }
-      for (const t of types) {
-        es.addEventListener(t, (e) => {
-          try {
-            onEvent(t, JSON.parse((e as MessageEvent).data))
-          } catch {
-            onEvent(t, null)
-          }
-        })
-      }
-      es.onerror = () => {
-        es?.close()
-        if (closed) return
-        timer = window.setTimeout(open, retry)
-        retry = Math.min(retry * 2, 30000)
-      }
-    }
-    open()
-    return () => {
-      closed = true
-      window.clearTimeout(timer)
-      es?.close()
-    }
+  subscribe(onEvent, missed) {
+    return liveSource(`${BASE}/events`, [...Object.keys(EVENT_KEYS), 'heartbeat', 'chat-turn'], onEvent, missed)
   },
   stream(path, onData, onError) {
     const es = new EventSource(`${BASE}${path}`, { withCredentials: true })
@@ -140,8 +110,8 @@ export const api = {
   upload: <T>(p: string, form: FormData) => request<T>('POST', p, form),
 }
 
-export function subscribe(onEvent: (type: string, data: unknown) => void) {
-  return transport.subscribe(onEvent)
+export function subscribe(onEvent: (type: string, data: unknown) => void, missed = false) {
+  return transport.subscribe(onEvent, missed)
 }
 
 export function stream(path: string, onData: (data: unknown) => void, onError: () => void = () => {}) {

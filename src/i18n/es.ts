@@ -33,6 +33,7 @@ export const es = {
   'theme.light': 'Claro',
 
   'action.retry': 'Reintentar',
+  'action.reload': 'Recargar',
   'action.cancel': 'Cancelar',
   'action.save': 'Guardar',
   'action.edit': 'Editar',
@@ -51,6 +52,7 @@ export const es = {
 
   'error.network.title': 'No se puede contactar con Farranest',
   'error.network.body': 'Comprueba que el servidor está en marcha y que tienes conexión. Lo volveremos a intentar.',
+  'error.part': 'No se ha podido cargar esta parte. Recarga la página para tenerla.',
   'error.generic.title': 'Algo ha fallado',
   'error.generic.body': 'No se ha podido cargar esta información. Si se repite, revisa los registros del contenedor farranest.',
   'error.details': 'Detalle técnico',

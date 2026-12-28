@@ -1,10 +1,20 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
-import { es } from './es'
-import { en } from './en'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ChunkError, importChunk } from '../lib/chunk'
+import type { es } from './es'
 
 export type Lang = 'es' | 'en'
 export type Key = keyof typeof es
-const dicts: Record<Lang, Record<Key, string>> = { es, en }
+type Dict = Record<Key, string>
+// Only the language in use is downloaded.
+const dicts: Record<Lang, () => Promise<Dict>> = {
+  es: () => import('./es').then((m) => m.es),
+  en: () => import('./en').then((m) => m.en),
+}
+// Here and not in the dictionaries, which are what failed to load.
+const broken: Record<Lang, [string, string]> = {
+  es: ['No se han podido cargar los textos de Farranest.', 'Recargar'],
+  en: ['Farranest’s texts couldn’t be loaded.', 'Reload'],
+}
 
 function initialLang(): Lang {
   const v = localStorage.getItem('farranest.lang') ?? navigator.language.slice(0, 2)
@@ -106,24 +116,49 @@ interface Ctx {
   setLang: (l: Lang) => void
   t: T
   fmt: Fmt
+  /** The language last asked for didn't load, so the page stays in the one it was in. */
+  failure?: ChunkError
 }
 const I18nCtx = createContext<Ctx | null>(null)
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(initialLang)
+  const [loaded, setLoaded] = useState<{ lang: Lang; dict: Dict }>()
+  const [failure, setFailure] = useState<ChunkError>()
+  const wanted = useRef<Lang>(undefined)
+  const started = useRef(false)
+  const show = useCallback((lang: Lang) => {
+    wanted.current = lang
+    return importChunk(`lang.${lang}`, dicts[lang], started.current).then(
+      (dict) => {
+        if (wanted.current !== lang) return
+        started.current = true
+        setLoaded({ lang, dict })
+      },
+      (err) => {
+        if (wanted.current === lang) throw err
+      },
+    )
+  }, [])
+  useEffect(() => {
+    const lang = initialLang()
+    show(lang)
+      .catch(() => new Promise((r) => setTimeout(r, 1000)).then(() => show(lang)))
+      .catch(setFailure)
+  }, [show])
   const setLang = useCallback((l: Lang) => {
     localStorage.setItem('farranest.lang', l)
     setLangCookie(l)
     document.documentElement.lang = l
-    setLangState(l)
-  }, [])
-  const value = useMemo<Ctx>(() => {
-    const d = dicts[lang]
+    show(l).catch(setFailure)
+  }, [show])
+  const value = useMemo<Ctx | null>(() => {
+    if (!loaded) return null
+    const { lang, dict: d } = loaded
     const plural = new Intl.PluralRules(lang === 'es' ? 'es-ES' : 'en-GB')
     // A count in vars.n picks the `<key>_one` form when the language has one.
     const t: T = (key, vars) => {
       const form = typeof vars?.n === 'number' ? d[`${key}_${plural.select(vars.n)}` as Key] : undefined
-      let s = form ?? d[key] ?? en[key]
+      let s = form ?? d[key]
       // Keys built at run time (`bk.source.${x}`) can miss; show nothing rather than the raw key.
       if (s == null) {
         if (import.meta.env.DEV) console.warn('missing i18n key', key)
@@ -132,8 +167,24 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v))
       return s
     }
-    return { lang, setLang, t, fmt: makeFmt(lang) }
-  }, [lang, setLang])
+    return { lang, setLang, t, fmt: makeFmt(lang), failure }
+  }, [loaded, setLang, failure])
+  if (!value && failure) {
+    const [text, reload] = broken[wanted.current ?? 'en']
+    return (
+      <div className="auth">
+        <div className="auth__card">
+          <div className="state" role="alert">
+            <h3>{text}</h3>
+            <button className="btn" onClick={() => location.reload()}>
+              {reload}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+  if (!value) return null
   return <I18nCtx.Provider value={value}>{children}</I18nCtx.Provider>
 }
 

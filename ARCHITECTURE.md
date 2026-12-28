@@ -123,10 +123,24 @@ message, never "down".
   `go:embed` (`web.go`). No external router or state library: a small hash
   router (`src/lib/router.tsx`) and an own query cache invalidated by SSE
   (`src/api/store.ts`). Fonts, Lucide icons and SVG charts are bundled. UI
-  strings live in `src/i18n/en.ts` and `src/i18n/es.ts`.
+  strings live in `src/i18n/en.ts` and `src/i18n/es.ts`. The first download is
+  the home page and the language in use; the other pages, the chat and the
+  command palette are fetched when they open (`src/components/Lazy.tsx`). A tab
+  open since before an update asks for files that are gone: the hub answers 404
+  and the page reloads itself once when that happens on going to another page.
+  The chat, the palette and a change of language open over what may be half
+  written, so they only offer a "Reload" button (`src/lib/chunk.ts`). The
+  build leaves a `.gz` next to each text file and the hub serves that one to a
+  browser that accepts it.
 - **Real time**: Server-Sent Events (`/api/v1/events`). The flow is
   server→client only; actions are normal requests with CSRF. SSE needs no
-  protocol upgrade and crosses reverse proxies without configuration.
+  protocol upgrade and crosses reverse proxies without configuration. Only the
+  visible tab keeps the stream open, because a browser allows six connections
+  per host without HTTPS; on coming back it connects and refetches, and so it
+  does on a change of language, which the hub reads when the stream opens. A
+  `heartbeat` or `monitor` event with `same: true` (the check changed nothing)
+  updates that monitor in place, and the lists are refetched every 15 s at most;
+  any other event refetches at once (`src/lib/live.ts`).
 
 Rejected alternatives:
 
@@ -1571,8 +1585,9 @@ is Farranest acting on its own; `caller.Agent(id, …)` is an AI agent (actor
 - SSE events are hints to refetch (`monitor`, `heartbeat`, `incident`,
   `services`, `discovered`, `audit`, `settings`, `machine`, `container`, `unit`,
   `review`, `approval`, `runbook`, `device`, `scanner`, `update`, `chat`,
-  `homelab`, `pilot`, `jobs`, `packages`, `tasks`, `repos`, `agent`). `chat-turn` is
-  the exception: it carries the step itself, and only to its person («Chat»). A page whose
+  `homelab`, `pilot`, `jobs`, `packages`, `tasks`, `repos`, `agent`). Two carry
+  the data itself: `chat-turn`, the step, and only to its person («Chat»); and a
+  `monitor` marked `same`, the monitor after a check that changed nothing («Real time»). A page whose
   buffer is full is cut, so that it connects again and reads how things are. The session is looked
   at before each private event and every 25 s, and a closed one ends the connection.
 - `GET /api/v1/push/{token}` (and `POST`) is public, for push monitors.

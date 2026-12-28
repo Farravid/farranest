@@ -21,8 +21,7 @@ import { api, ApiError } from '../api/client'
 import { useQuery } from '../api/store'
 import type { AiServerStats, ChatConversation, ChatMessage, ChatStatus, ChatToolCall } from '../api/types'
 import { useI18n, type Key } from '../i18n'
-import { en } from '../i18n/en'
-import { closeChat, setDrawerConversation, useChat, useChatDrawer, type Chat } from '../lib/chat'
+import { closeChat, setDrawerConversation, useChat, useChatDrawer, useChatStatus, type Chat } from '../lib/chat'
 import { BLOCK_ARGS, cardArgs, stoppable, whatToLookAt } from '../lib/chatCard'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
@@ -194,13 +193,13 @@ function CardArgs({ call }: { call: ChatToolCall }) {
   const { t } = useI18n()
   const args = cardArgs(call)
   if (!args.length) return null
-  const say = (key: string | undefined, text: string) => (key && key in en ? t(key as Key) : text)
+  const say = (key: string | undefined, text: string) => (key && t(key as Key)) || text
   return (
     <dl className="chat-args">
       {args.map((a) => (
         <Fragment key={a.arg}>
           <dt>{say(`chat.arg.${a.arg}`, a.arg)}</dt>
-          <dd className={a.block ? 'mono chat-args__block' : a.words || (a.key && a.key in en) ? undefined : 'mono'}>{a.list ? a.list.map((x) => say(x.key, x.text)).join(', ') : say(a.key, a.text)}</dd>
+          <dd className={a.block ? 'mono chat-args__block' : a.words || (a.key && t(a.key as Key)) ? undefined : 'mono'}>{a.list ? a.list.map((x) => say(x.key, x.text)).join(', ') : say(a.key, a.text)}</dd>
         </Fragment>
       ))}
     </dl>
@@ -422,10 +421,6 @@ const CAN: [Key, string[]][] = [
   ['chat.can.runbook', ['run_runbook']],
   ['chat.can.maintenance', ['open_maintenance']],
 ]
-
-export function useChatStatus() {
-  return useQuery<ChatStatus>('/chat/status')
-}
 
 /** One line on what the AI server is doing, so a slow answer has a reason. */
 export function AiServerLine({ fallback }: { fallback?: string }) {

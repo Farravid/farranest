@@ -1,5 +1,5 @@
 import { ArrowLeft, BellOff, Eye, Info, Network as NetworkIcon, RefreshCw, Search, Trash2, Wifi } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Fragment, useMemo, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
 import type { Device, DeviceTimeline, NetworkSettings, ScannerStatus } from '../api/types'
@@ -234,13 +234,12 @@ export function DeviceDetail({ id }: { id: string }) {
   const q = useQuery<Device>(`/devices/${mac(id)}`)
   const all = useQuery<Device[]>('/devices')
   const netSet = useQuery<NetworkSettings>('/settings/network')
-  const [form, setForm] = useState<{ name: string; group: string; notes: string; known: boolean; muted: boolean; watch: boolean } | null>(null)
+  // Only what is being edited: the rest follows the server, which is asked again on coming back to the tab.
+  const [edited, setForm] = useState<{ name: string; group: string; notes: string; known: boolean; muted: boolean; watch: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const d = q.data
 
-  useEffect(() => {
-    if (d) setForm({ name: d.name, group: d.group, notes: d.notes, known: d.known, muted: d.muted, watch: d.watch })
-  }, [d])
+  const form = edited ?? (d && { name: d.name, group: d.group, notes: d.notes, known: d.known, muted: d.muted, watch: d.watch })
 
   const groups = useMemo(() => [...new Set((all.data ?? []).map((x) => x.group).filter(Boolean))].sort(), [all.data])
 
@@ -267,6 +266,7 @@ export function DeviceDetail({ id }: { id: string }) {
     try {
       const next = await api.patch<Device>(`/devices/${mac(d.mac)}`, form)
       setQueryData(`/devices/${mac(d.mac)}`, next)
+      setForm(null)
       invalidate('/devices')
       invalidate('/widgets/devices')
       invalidate('/review')
@@ -282,6 +282,7 @@ export function DeviceDetail({ id }: { id: string }) {
     try {
       const next = await api.patch<Device>(`/devices/${mac(d.mac)}`, { ...form, known: true })
       setQueryData(`/devices/${mac(d.mac)}`, next)
+      setForm(null)
       invalidate('/devices')
       invalidate('/widgets/devices')
       invalidate('/review')

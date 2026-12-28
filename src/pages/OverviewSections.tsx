@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Approval, BackupsView, Container, Incident, Job, Machine, MapMachine, MapSummary as MapSummaryData, Monitor, PilotAction, PilotCommand, PilotStatus, ReviewItem, Service, Status, UpdatesWidget, UptimeSummary, WeatherWidget } from '../api/types'
+import { ChangeBadge, shortDigest } from '../components/ChangeBadge'
 import { ProposedCommand } from '../components/CommandCard'
 import { useAttention } from '../components/Shell'
 import { useFeedback } from '../components/feedback'
@@ -14,10 +15,9 @@ import { Link, navigate } from '../lib/router'
 import { REVIEW_KEYS } from '../lib/eventKeys'
 import { removedLink } from '../lib/ignored'
 import { approvalBody, type CardProof } from '../lib/reviewApproval'
+import { jobPath } from '../lib/routes'
+import { useSavePilot } from '../lib/savePilot'
 import { useSession } from '../session'
-import { ChangeBadge, shortDigest } from './Updates'
-import { useSavePilot } from './Pilot'
-import { jobPath } from './Backups'
 
 export type SectionId = 'status' | 'attention' | 'waiting' | 'machines' | 'services' | 'map' | 'jobs' | 'updates' | 'weather'
 export interface LayoutSection {
@@ -114,7 +114,7 @@ export function StatusStrip() {
   const summary = useQuery<UptimeSummary>('/uptime/summary', 30000)
   const machines = useQuery<Machine[]>('/machines', 30000)
   const containers = useQuery<Container[]>('/containers', 30000)
-  const services = useQuery<Service[]>('/services', 30000)
+  const services = useQuery<Service[]>('/services?archived=1', 30000) // the tiles' list, so that Home asks for one
   const hours = useMemo(() => (incidents.data ? hourlyWorst(incidents.data) : null), [incidents.data])
   const [hover, setHover] = useState<number | null>(null)
   if (incidents.error) return <ErrorState error={incidents.error} onRetry={incidents.reload} />
@@ -122,7 +122,7 @@ export function StatusStrip() {
   const figures: [number | undefined, Key][] = [
     [machines.data?.filter((m) => m.status !== 'pending').length, 'ov.fig.machines'],
     [containers.data?.length, 'ov.fig.containers'],
-    [services.data?.length, 'ov.fig.services'],
+    [services.data?.filter((s) => !s.archived).length, 'ov.fig.services'],
   ]
   const bad = hours?.filter((h) => h.tone !== 'ok') ?? []
   const span = (h: { start: number }) => `${fmt.time(h.start)}–${fmt.time(h.start + 3_600_000)}`

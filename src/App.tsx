@@ -2,33 +2,46 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, connect, isPreview, setCsrf } from './api/client'
 import { clearCache, startLiveUpdates } from './api/store'
 import { SCOPES, type Bootstrap, type Scope, type User } from './api/types'
+import { Lazy, lazyNamed } from './components/Lazy'
 import { Shell } from './components/Shell'
-import { ErrorState, Skeleton } from './components/ui'
+import { ErrorState, Skeleton, SkeletonRows } from './components/ui'
 import { useI18n } from './i18n'
 import { FarranestMark } from './lib/icons'
 import { match, navigate, usePath } from './lib/router'
-import { Login, Setup } from './pages/Auth'
 import { openChat, setDrawerConversation } from './lib/chat'
-import { AgentDetailPage, AgentsPage } from './pages/Agents'
 import { Home } from './pages/Home'
-import { Maintenance } from './pages/Maintenance'
-import { NotFound } from './pages/Misc'
-import { UpdateDetailPage, UpdateRunPage, Updates } from './pages/Updates'
-import { JobDetailPage } from './pages/Backups'
-import { TaskEditorPage, TasksPage } from './pages/Tasks'
-import { RepoNewPage, RepoPage } from './pages/Repos'
-import { MachinePackagesPage } from './pages/SystemUpdates'
-import { DeviceDetail, NetworkPage } from './pages/Network'
-import { MonitorEditor } from './pages/MonitorEditor'
-import { Settings } from './pages/Settings'
-import { Incidents, MonitorDetail } from './pages/Uptime'
-import { MonitorList } from './pages/MonitorList'
-import { ContainerDetail, MachineDetail, Machines } from './pages/Machines'
-import { RunDetail } from './pages/Runbooks'
-import { ActivityPage } from './pages/Activity'
-import { HouseReviewPage } from './pages/HouseReview'
-import { MapPage } from './pages/Map'
 import { SessionCtx, type Session } from './session'
+
+// Home's code is in the first download; every other page brings its own when it opens.
+const Login = lazyNamed(() => import('./pages/Auth'), 'Login')
+const Setup = lazyNamed(() => import('./pages/Auth'), 'Setup')
+const AgentDetailPage = lazyNamed(() => import('./pages/Agents'), 'AgentDetailPage')
+const AgentsPage = lazyNamed(() => import('./pages/Agents'), 'AgentsPage')
+const Maintenance = lazyNamed(() => import('./pages/Maintenance'), 'Maintenance')
+const NotFound = lazyNamed(() => import('./pages/Misc'), 'NotFound')
+const UpdateDetailPage = lazyNamed(() => import('./pages/Updates'), 'UpdateDetailPage')
+const UpdateRunPage = lazyNamed(() => import('./pages/Updates'), 'UpdateRunPage')
+const Updates = lazyNamed(() => import('./pages/Updates'), 'Updates')
+const JobDetailPage = lazyNamed(() => import('./pages/Backups'), 'JobDetailPage')
+const TaskEditorPage = lazyNamed(() => import('./pages/Tasks'), 'TaskEditorPage')
+const TasksPage = lazyNamed(() => import('./pages/Tasks'), 'TasksPage')
+const RepoNewPage = lazyNamed(() => import('./pages/Repos'), 'RepoNewPage')
+const RepoPage = lazyNamed(() => import('./pages/Repos'), 'RepoPage')
+const MachinePackagesPage = lazyNamed(() => import('./pages/SystemUpdates'), 'MachinePackagesPage')
+const DeviceDetail = lazyNamed(() => import('./pages/Network'), 'DeviceDetail')
+const NetworkPage = lazyNamed(() => import('./pages/Network'), 'NetworkPage')
+const MonitorEditor = lazyNamed(() => import('./pages/MonitorEditor'), 'MonitorEditor')
+const Settings = lazyNamed(() => import('./pages/Settings'), 'Settings')
+const Incidents = lazyNamed(() => import('./pages/Uptime'), 'Incidents')
+const MonitorDetail = lazyNamed(() => import('./pages/Uptime'), 'MonitorDetail')
+const MonitorList = lazyNamed(() => import('./pages/MonitorList'), 'MonitorList')
+const ContainerDetail = lazyNamed(() => import('./pages/Machines'), 'ContainerDetail')
+const MachineDetail = lazyNamed(() => import('./pages/Machines'), 'MachineDetail')
+const Machines = lazyNamed(() => import('./pages/Machines'), 'Machines')
+const RunDetail = lazyNamed(() => import('./pages/Runbooks'), 'RunDetail')
+const ActivityPage = lazyNamed(() => import('./pages/Activity'), 'ActivityPage')
+const HouseReviewPage = lazyNamed(() => import('./pages/HouseReview'), 'HouseReviewPage')
+const MapPage = lazyNamed(() => import('./pages/Map'), 'MapPage')
 
 // Older servers send only a role; derive the scopes the same way the server's presets do.
 function scopesOf(u: User): Scope[] {
@@ -109,7 +122,7 @@ function Routes({ path }: { path: string }) {
 const SYSTEM_VIEW = new URLSearchParams('v=system')
 
 export function App() {
-  const { setLang } = useI18n()
+  const { lang, setLang } = useI18n()
   const path = usePath()
   const [boot, setBoot] = useState<Bootstrap | null>(null)
   const [failed, setFailed] = useState(false)
@@ -131,8 +144,8 @@ export function App() {
 
   const authed = !!boot?.authenticated && !!boot.user
   useEffect(() => {
-    if (authed) return startLiveUpdates()
-  }, [authed])
+    if (authed) return startLiveUpdates(lang)
+  }, [authed, lang])
 
   const onLogin = useCallback(
     (user: User) => {
@@ -177,25 +190,34 @@ export function App() {
   const resumeSetup = authed && boot.setupCompleted === false && !isPreview()
   if (boot.setupRequired || resumeSetup || (path === '/setup' && (authed || isPreview())))
     return (
-      <Setup
-        startAt={boot.setupRequired || isPreview() ? 'admin' : 'docker'}
-        // Ask the server again: "boot" is from before the account existed and
-        // still says the wizard is not completed. Not through load(), which
-        // would take a failed request for a page without a server.
-        onFinish={async () => {
-          const b = await api.get<Bootstrap>('/bootstrap')
-          setCsrf(b.csrf)
-          setBoot(b)
-          navigate('/', true)
-        }}
-      />
+      <Lazy wait={<Splash />}>
+        <Setup
+          startAt={boot.setupRequired || isPreview() ? 'admin' : 'docker'}
+          // Ask the server again: "boot" is from before the account existed and
+          // still says the wizard is not completed. Not through load(), which
+          // would take a failed request for a page without a server.
+          onFinish={async () => {
+            const b = await api.get<Bootstrap>('/bootstrap')
+            setCsrf(b.csrf)
+            setBoot(b)
+            navigate('/', true)
+          }}
+        />
+      </Lazy>
     )
-  if (!authed || !session) return <Login boot={boot} onLogin={onLogin} />
+  if (!authed || !session)
+    return (
+      <Lazy wait={<Splash />}>
+        <Login boot={boot} onLogin={onLogin} />
+      </Lazy>
+    )
 
   return (
     <SessionCtx.Provider value={session}>
       <Shell path={path}>
-        <Routes path={path} />
+        <Lazy at={path} wait={<SkeletonRows />}>
+          <Routes path={path} />
+        </Lazy>
       </Shell>
     </SessionCtx.Provider>
   )

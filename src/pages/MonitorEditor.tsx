@@ -1,5 +1,5 @@
 import { AlertTriangle, ArrowLeft, Info, Plus, Search, X } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Machine, Monitor, MonitorInput, MonitorType, Service } from '../api/types'
@@ -62,10 +62,13 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
     if (existing.data && !form) setForm({ ...blank, ...existing.data })
   }, [existing.data, form])
 
+  const filled = useRef<number>(undefined)
   useEffect(() => {
     const sid = query.get('service')
     const svc = services.data?.find((s) => s.id === Number(sid))
-    if (!id && svc) setForm((f) => f && { ...f, name: svc.name, target: svc.url, serviceId: svc.id })
+    if (id || !svc || filled.current === svc.id) return
+    filled.current = svc.id
+    setForm((f) => f && { ...f, name: svc.name, target: svc.url, serviceId: svc.id })
   }, [services.data, query, id])
 
   if (!isAdmin) return <div className="page"><Forbidden /></div>

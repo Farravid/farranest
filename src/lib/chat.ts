@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, ApiError } from '../api/client'
-import { invalidate, onLiveEvent } from '../api/store'
-import type { ChatConversation, ChatConversationDetail, ChatMessage, ChatTurnEvent } from '../api/types'
+import { invalidate, onLiveEvent, useQuery } from '../api/store'
+import type { ChatConversation, ChatConversationDetail, ChatMessage, ChatStatus, ChatTurnEvent } from '../api/types'
 import { current } from './router'
 import { applyEvent, missed, step, type Place } from './chatTurn'
 
 // ---------- the drawer: one per app, opened from Home, Updates or the palette ----------
+
+export function useChatStatus() {
+  return useQuery<ChatStatus>('/chat/status')
+}
 
 export interface ChatRequest {
   text: string

@@ -1,7 +1,6 @@
 import { Stethoscope } from 'lucide-react'
 import { useI18n } from '../i18n'
-import { openChat } from '../lib/chat'
-import { useChatStatus } from './Chat'
+import { openChat, useChatStatus } from '../lib/chat'
 
 /** Opens a new chat with this resource as the case. */
 export function DiagnoseButton({ kind, id, name, small }: { kind: 'incident' | 'monitor' | 'container' | 'machine'; id: string | number; name: string; small?: boolean }) {

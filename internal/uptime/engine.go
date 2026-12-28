@@ -464,8 +464,25 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 		e.wakeContainersLocked(r)
 	}
 	e.Hub.Publish("heartbeat", hb)
-	e.Hub.Publish("monitor", e.viewLocked(r, e.lastUptimes(id)))
+	e.Hub.Publish("monitor", checkedView{e.viewLocked(r, e.lastUptimes(id)), r.cfg.Type != "push" && sameState(prev, st)})
 	return hb, next
+}
+
+// checkedView is a monitor after a check. Same tells the web UI that the event
+// brings everything the check changed, so it doesn't fetch the lists again. A
+// push monitor never says so: its event is also how a job's run gets noticed.
+type checkedView struct {
+	View
+	Same bool `json:"same,omitempty"`
+}
+
+// sameState tells whether a check left what a person sees as it was, except
+// for the time, message and latency of the latest check.
+func sameState(a, b State) bool {
+	eq := func(x, y *time.Time) bool { return x == y || x != nil && y != nil && x.Equal(*y) }
+	return a.Status == b.Status && a.Since.Equal(b.Since) && (a.FailCount > 0) == (b.FailCount > 0) &&
+		a.Flapping == b.Flapping && a.SuppressedBy == b.SuppressedBy && a.InMaintenance == b.InMaintenance &&
+		eq(a.CertExpiresAt, b.CertExpiresAt) && eq(a.CertIssuedAt, b.CertIssuedAt) && eq(a.DomainExpires, b.DomainExpires)
 }
 
 // containerGoneSinceLocked is when a container monitor first saw its
