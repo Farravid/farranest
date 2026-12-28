@@ -2245,6 +2245,7 @@ mark {
 }
 .chat-confirm__result[data-state='rejected'],
 .chat-confirm__result[data-state='expired'],
+.chat-confirm__result[data-state='stopped'],
 .chat-confirm__result[data-state='approval'],
 .chat-confirm__result[data-state='running'] {
   color: var(--text-2);

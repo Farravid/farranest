@@ -1224,6 +1224,7 @@ export const es = {
   'remediation.pending': "comprobando",
   'remediation.resolved': "resuelto",
   'remediation.unresolved': "no se resolvió",
+  'remediation.command.what': "ejecutar un comando aprobado en {machine}",
   'remediation.command.done': "código {code}",
   'remediation.command.stopped': "lo paró una persona",
   'remediation.command.timeout': "parado al llegar a su límite de tiempo",

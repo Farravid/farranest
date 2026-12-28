@@ -112,7 +112,7 @@ export function FollowedCommand({ id, title, onClose }: { id: number; title: str
           {p!.command}
         </pre>
         {p!.end && <CommandResult end={p!.end} />}
-        {over ? p.result && <p className="ov-dec__sum">{p.result}</p> : <p className="ov-dec__sum">{t('pcmd.ran')}</p>}
+        {over ? !p.end?.state.match(/stopped|timeout/) && p.result && <p className="ov-dec__sum">{p.result}</p> : <p className="ov-dec__sum">{t('pcmd.ran')}</p>}
       </div>
       <div className="ov-dec__act">
         <button className="btn btn--sm btn--ghost" onClick={() => onClose(id)}>

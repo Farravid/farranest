@@ -188,7 +188,11 @@ func TestStopTheAnswerStopsItsCommand(t *testing.T) {
 	if err := e.svc.stopAll(t.Context(), admin, conv); err != nil {
 		t.Fatal(err)
 	}
-	<-done
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the command was left running")
+	}
 	if len(stopped) != 1 || stopped[0] != id {
 		t.Errorf("stopped %v, want %d", stopped, id)
 	}

@@ -669,13 +669,17 @@ function caseText(i: Incident, t: T, at: string) {
         ...line(t('incidents.diagAction'), d.action),
         ...line(t('incidents.diagRecommendation'), d.recommendation),
       ]),
-    ...(i.remediations?.length ? ['', ...list(t('incidents.caseTried'), i.remediations.map((r) => `${r.action} · ${r.command ? `${r.command.text ? `${r.command.text} · ` : ''}${commandEnd(r.command, t)} · ` : ''}${t(`remediation.${r.outcome}`)}`))] : []),
+    ...(i.remediations?.length ? ['', ...list(t('incidents.caseTried'), i.remediations.map((r) => `${triedWhat(r, t)} · ${r.command ? `${r.command.text ? `${r.command.text} · ` : ''}${commandEnd(r.command, t)} · ` : ''}${t(`remediation.${r.outcome}`)}`))] : []),
   ].join('\n')
 }
 
 /** Incident kinds the server knows; an unknown one shows nothing rather than its key. */
 function duration(i: Incident) {
   return (i.endedAt ? new Date(i.endedAt).getTime() : Date.now()) - new Date(i.startedAt).getTime()
+}
+
+function triedWhat(r: Remediation, t: T): string {
+  return r.command ? t('remediation.command.what', { machine: r.command.machine }) : r.action
 }
 
 function commandEnd(c: NonNullable<Remediation['command']>, t: T) {
@@ -701,7 +705,7 @@ function IncidentTrail({ i }: { i: Incident }) {
               <span>
                 {t('remediation.line', {
                   who: actorName(r, t),
-                  what: r.action,
+                  what: triedWhat(r, t),
                 })}
                 {r.runId != null && (
                   <>

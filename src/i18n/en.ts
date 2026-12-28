@@ -1226,6 +1226,7 @@ export const en: Record<keyof typeof es, string> = {
   'remediation.pending': "checking",
   'remediation.resolved': "resolved",
   'remediation.unresolved': "didn’t resolve it",
+  'remediation.command.what': "run an approved command on {machine}",
   'remediation.command.done': "exit code {code}",
   'remediation.command.stopped': "stopped by a person",
   'remediation.command.timeout': "stopped at its time limit",
