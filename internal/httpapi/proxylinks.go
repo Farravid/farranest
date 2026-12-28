@@ -305,8 +305,14 @@ func (s *Server) dependOnMachine(ctx context.Context, rt discovery.ProxyRoute) {
 	if mid != 0 {
 		parents = []int64{mid}
 	}
-	for _, v := range s.Engine.Views() {
-		if v.Type != "http" || v.ServiceID == nil || *v.ServiceID != sid || v.ArchivedAt != nil || v.ConfigKey != "" || slices.Equal(v.ParentIDs, parents) || s.editedByPerson(ctx, v.ID) {
+	ids, err := s.monitorsOf(ctx, sid)
+	if err != nil {
+		s.Log.Warn("looking for the monitors of a route's card", "err", err)
+		return
+	}
+	for _, id := range ids {
+		v, ok := s.Engine.View(id)
+		if !ok || v.Type != "http" || v.ArchivedAt != nil || v.ConfigKey != "" || slices.Equal(v.ParentIDs, parents) || s.editedByPerson(ctx, v.ID) {
 			continue
 		}
 		var old uptime.View
@@ -496,23 +502,33 @@ func (s *Server) cardGone(ctx context.Context, id int64) bool {
 	return s.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM services WHERE id=?`, id).Scan(&n) == nil && n == 0
 }
 
+// monitorsOf gives the ids of a card's monitors. Not Engine.Views, which reads
+// the state of every monitor: this runs for every route and every card created.
+func (s *Server) monitorsOf(ctx context.Context, service int64) ([]int64, error) {
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT id FROM monitors WHERE json_valid(config) AND json_extract(config,'$.serviceId')=?`, service)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // untie frees the monitors left by a card that was deleted. SQLite gives its id
 // to the next card, which would take them for its own.
 func (s *Server) untie(ctx context.Context, service int64) {
-	// Not Engine.Views: this runs for every card created.
-	rows, err := s.Store.DB.QueryContext(ctx, `SELECT id FROM monitors WHERE json_valid(config) AND json_extract(config,'$.serviceId')=?`, service)
+	ids, err := s.monitorsOf(ctx, service)
 	if err != nil {
 		s.Log.Warn("looking for the monitors of a deleted card", "err", err)
 		return
 	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if rows.Scan(&id) == nil {
-			ids = append(ids, id)
-		}
-	}
-	rows.Close()
 	for _, id := range ids {
 		cfg, _, ok := s.Engine.Snapshot(id)
 		if !ok || s.Engine.Managed(id) {
