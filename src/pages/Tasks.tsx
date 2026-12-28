@@ -4,8 +4,9 @@ import { act, api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { BackupPlan, BackupsView, Job, Machine, Repo, Task, TaskDef, TaskDetail, TaskKind, TaskVersion } from '../api/types'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusDot, Switch } from '../components/ui'
+import { DraftInput, EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
+import { parseList } from '../lib/lists'
 import { Link, navigate } from '../lib/router'
 import { jobPath } from '../lib/routes'
 import { useReadOnly, useSession } from '../session'
@@ -826,26 +827,26 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
           </Field>
           <Field label={t('tk.requires')} hint={t('tk.requiresHint')}>
             {(fid, d) => (
-              <input
+              <DraftInput
                 id={fid}
                 aria-describedby={d}
                 className="input mono"
                 value={(f.requires ?? []).join(', ')}
                 placeholder="docker.service"
-                onChange={(e) => set({ requires: e.target.value.split(',').map((x) => x.trim()) })}
+                onText={(v) => set({ requires: parseList(v) })}
                 readOnly={readOnly}
               />
             )}
           </Field>
           <Field label={t('tk.mounts')} hint={t('tk.mountsHint')}>
             {(fid, d) => (
-              <input
+              <DraftInput
                 id={fid}
                 aria-describedby={d}
                 className="input mono"
                 value={(f.requiresMounts ?? []).join(', ')}
                 placeholder="/mnt/storage"
-                onChange={(e) => set({ requiresMounts: e.target.value.split(',').map((x) => x.trim()) })}
+                onText={(v) => set({ requiresMounts: parseList(v) })}
                 readOnly={readOnly}
               />
             )}
