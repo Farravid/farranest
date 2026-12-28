@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { fill } from './fill'
 import { ChunkError, importChunk } from '../lib/chunk'
 import type { es } from './es'
 
@@ -166,8 +167,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         if (import.meta.env.DEV) console.warn('missing i18n key', key)
         return ''
       }
-      if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v))
-      return s
+      return vars ? fill(s, vars) : s
     }
     return { lang, setLang, t, fmt: makeFmt(lang), failure }
   }, [loaded, setLang, failure])
