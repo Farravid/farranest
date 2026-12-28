@@ -131,13 +131,13 @@ func (a *Agent) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		if a.untilResume(ctx) {
-			continue
+		if a.untilResume(ctx) || err == nil {
+			continue // suspended, and maybe resumed already
 		}
 		var p pendingErr
 		if errors.As(err, &p) {
 			a.Log.Warn("the hub has not approved this machine yet; approve it in Farranest (Review)", "fingerprint", a.State.Fingerprint())
-		} else if err != nil {
+		} else {
 			a.Log.Warn("no connection to the hub", "err", err)
 		}
 		var wait time.Duration
@@ -213,6 +213,11 @@ const goodbyeTime = 1500 * time.Millisecond
 func (a *Agent) once(stop context.Context) (accepted bool, err error) {
 	ctx, leave := context.WithCancel(stop)
 	defer leave()
+	defer func() {
+		if ctx.Err() != nil && stop.Err() == nil {
+			err = nil // Suspend ended it: nothing failed
+		}
+	}()
 	left := make(chan struct{})
 	defer close(left)
 	a.mu.Lock()
