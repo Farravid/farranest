@@ -224,6 +224,7 @@ export const en: Record<keyof typeof es, string> = {
   'incidents.noneOpenBody': "Every incident is resolved; the history is under Resolved",
   'incidents.fig.total': "{n} recorded",
   'incidents.fig.total_one': "{n} recorded",
+  'incidents.fig.latest': 'Last {n}',
   'kind.smart_warning': "disk warning",
   'kind.smart_failed': "disk failing",
   'kind.threshold': "threshold crossed",

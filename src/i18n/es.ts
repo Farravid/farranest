@@ -222,6 +222,7 @@ export const es = {
   'incidents.noneOpenBody': "Todas las incidencias están resueltas; el historial está en Resueltas",
   'incidents.fig.total': "{n} registradas",
   'incidents.fig.total_one': "{n} registrada",
+  'incidents.fig.latest': 'Últimas {n}',
   'kind.smart_warning': "aviso de disco",
   'kind.smart_failed': "disco fallando",
   'kind.threshold': "umbral superado",

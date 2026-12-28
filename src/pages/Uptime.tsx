@@ -910,7 +910,8 @@ export function Incidents() {
                   {attention.total > 0 ? t('monitors.fig.attention', { n: attention.total }) : t('incidents.noneOpen')}
                 </span>
               )}
-              <span>{t('incidents.fig.total', { n: data.length })}</span>
+              {/* The hub sends at most 200, so a full list may not be all of them. */}
+              <span>{t(data.length >= 200 ? 'incidents.fig.latest' : 'incidents.fig.total', { n: data.length })}</span>
             </span>
           )
         }
