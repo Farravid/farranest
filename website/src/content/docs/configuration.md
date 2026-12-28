@@ -160,7 +160,7 @@ Without labels, Farranest uses the compose service name, the project as the grou
 |---|---|
 | `farranest.name` | The name on the card. |
 | `farranest.group` | The group the card appears under on Overview. Several apps can share one. It does not join containers into one app: Farranest takes the app of a container from its compose project, or from the container's name without one. |
-| `farranest.icon` | The icon on the card. |
+| `farranest.icon` | The icon on the card: the name of an app whose logo Farranest includes. For any other picture, [upload your own](#your-own-image-on-a-card). |
 | `farranest.url` | The link on the card, and what Farranest checks. |
 | `farranest.check` | What Farranest checks instead of the link. |
 | `farranest.port` | Which published port is the web interface. |
@@ -177,6 +177,14 @@ The HTTP checks Farranest creates count any answer from 200 to 499 as up, except
 Farranest lists itself as a service too, with the first address it has: its route in your [reverse proxy](../install/#let-farranest-read-your-proxy), the `farranest.url` label of its container, or the public address in *Settings → General*. It has no check, because it could not tell you that it is down itself: use another tool for that. Its helper containers (the socket proxies, the scanner) stay out. To leave Farranest out as well, dismiss it under *Detected*, archive its card, or set `farranest.enable: "false"` on its container; that hides its proxy route as well.
 
 Farranest finds its own container by the host name Docker gives it, or by the `farranest.self` label. If you set a `hostname` for it and run two Farranests on the same Docker, it cannot tell which one it is and lists neither.
+
+### Your own image on a card
+
+If Farranest has no logo for an app, or you prefer another one, give its card your own image. On Overview, open the menu of the service, choose **Edit**, and under *Your own image* choose **Upload image**. It takes the place of the icon on Overview and in the command palette. **Remove** goes back to the icon. Both can be undone from the audit log, and both need the `admin` permission.
+
+The image can be an SVG, PNG, JPEG or WebP file of up to 256 KB. Farranest recognizes the format by the content of the file, not by its name. It keeps the image in its database, so it is part of [every copy](../farranest-backup/), and deletes it with the service. When you change or remove an image, the previous one stays in the audit log, and so in the copies too, so that the change can be undone.
+
+An SVG file can carry scripts and links to other sites. Farranest does not change the file: the card shows it as a picture, which runs and loads nothing, and opening the image at its own address downloads it instead of showing it. The downloaded file is the original, so open it only if you trust where it came from.
 
 ### Update labels
 

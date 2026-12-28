@@ -62,6 +62,8 @@ type serviceView struct {
 	Usage *serviceUsage `json:"usage"`
 	// Login is the sign-in the proxy or the app asks for, or null.
 	Login *discovery.Login `json:"login"`
+	// Image is the address of the image a person gave it, if any.
+	Image string `json:"image,omitempty"`
 }
 
 // serviceUsage adds up a card's containers: its own and the helpers of its
@@ -149,6 +151,10 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 		list = append(list, r)
 	}
 	rows.Close()
+	images, err := s.imageHashes(ctx)
+	if err != nil {
+		return nil, err
+	}
 	mons := map[int64]uptime.View{}
 	for _, v := range s.Engine.Views() {
 		mons[v.ID] = v
@@ -180,6 +186,9 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 	out := make([]serviceView, 0, len(list))
 	for _, r := range list {
 		v := serviceView{serviceRow: r, GroupKey: r.Group, Status: uptime.StatusUnknown, Latency: []float64{}, Update: pending[r.ID], Usage: usage[r.ID]}
+		if h := images[r.ID]; h != "" {
+			v.Image = imageAddress(r.ID, h)
+		}
 		label := labels[r.ID]
 		if s.hubCard(r.Source, r.SourceRef) {
 			label = cmp.Or(label, hubLabel)
@@ -427,12 +436,13 @@ type cardMove struct {
 	To   *int64 `json:"to"`   // the one it goes back to
 }
 
-// serviceSnap is how a card was: its monitor when it was deleted with it, and the one
-// the change created, which goes when the card is put back.
+// serviceSnap is how a card was: its monitor and its image when they were deleted with
+// it, and the monitor the change created, which goes when the card is put back.
 type serviceSnap struct {
-	Service serviceRow   `json:"service"`
-	Monitor *monitorSnap `json:"monitor,omitempty"`
-	Created *int64       `json:"created,omitempty"`
+	Service serviceRow    `json:"service"`
+	Monitor *monitorSnap  `json:"monitor,omitempty"`
+	Created *int64        `json:"created,omitempty"`
+	Image   *serviceImage `json:"image,omitempty"`
 }
 
 func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) {
@@ -447,7 +457,7 @@ func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) 
 		writeErr(w, 404, "not_found", "That service no longer exists")
 		return
 	}
-	undo := serviceSnap{Service: prev}
+	undo := serviceSnap{Service: prev, Image: s.serviceImageOf(ctx, id)}
 	// The check created for this service goes with it, unless the
 	// configuration file asks for it.
 	if prev.MonitorID != nil && !s.Engine.Managed(*prev.MonitorID) {

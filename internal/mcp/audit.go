@@ -47,7 +47,7 @@ func onUndone(w *world, a args) []string {
 // Undoing the rest deletes what it added or touches settings and access. An undo is
 // one of them: only those that put an edit back can be undone.
 var undoneFreely = []string{"audit.undo", "monitor.update", "monitor.pause", "monitor.archive", "monitor.unarchive",
-	"service.update", "service.login", "service.archive", "service.unarchive", "service.delete", "discovered.dismiss",
+	"service.update", "service.login", "service.image", "service.archive", "service.unarchive", "service.delete", "discovered.dismiss",
 	"machine.update", "thresholds.update", "proxmox.power", "incident.ack", "incident.unack", "incident.silence", "app.edit"}
 
 // undoAsks: also when something else happened later to it or to what moves with it,

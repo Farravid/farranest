@@ -192,6 +192,14 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`,
   HSTS when cookies are secure.
 
+- **Uploaded service images** (`h_serviceimage.go`): SVG, PNG, JPEG or WebP by
+  content, 256 KB at most, uploaded with `admin`. An SVG is stored as it came
+  and served with its own CSP (`default-src 'none'; style-src 'unsafe-inline';
+  img-src data:; sandbox`), its exact type and `nosniff`; the web draws it only
+  with `<img>`. No CSP stops `preconnect` or `dns-prefetch`, so it also goes
+  with `Content-Disposition: attachment`: its address downloads the file
+  instead of opening it. The downloaded file is the original, scripts included.
+
 ### Public status page
 The panel stays off the internet. This page is the exception, made for people
 without an account, so its port is treated as reachable by anyone

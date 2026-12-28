@@ -42,6 +42,7 @@ type Service struct {
 		Containers []string `json:"containers"`
 	} `json:"usage"`
 	Login *discovery.Login `json:"login"`
+	Image string           `json:"image,omitempty"`
 }
 
 // Incident is one of the list.

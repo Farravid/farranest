@@ -628,6 +628,12 @@ Rules worth knowing:
   never touches `Protected` or a check, and a change of `loginSet` alone is
   audited as `service.login`, which `serviceEditedByPerson` does not count and
   whose undo puts back only `loginSet`.
+- **A card's own image** (`h_serviceimage.go`) lives in `service_images`, apart
+  from `services`: the list reads only its hash, which goes in its address
+  (`image`), so the browser keeps it for good. It goes with its service by
+  cascade; undoing the deletion brings it back from the audit entry. A change
+  is audited as `service.image` and, like `service.login`, does not count as an
+  edit of the card. It has no MCP tool.
 - **Failed reads.** A proxy that does not answer keeps its last routes, also
   when Docker was down and the label adapters could not look for labels. They
   stay until the proxy is switched off, because the pilot archives the card of
