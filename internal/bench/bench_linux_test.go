@@ -50,18 +50,34 @@ func TestBench(t *testing.T) {
 
 // TestScripts checks the bench itself: every case with each script of the
 // pretend model must get the grade that goes with it.
+// FARRANEST_BENCH_SHARD=i/n runs one of every n of them, to share them out
+// among machines (.github/workflows/bench.yml).
 func TestScripts(t *testing.T) {
-	for _, c := range checked(t) {
+	cases := checked(t)
+	shard, shards := 0, 1
+	if v := os.Getenv("FARRANEST_BENCH_SHARD"); v != "" {
+		if _, err := fmt.Sscanf(v, "%d/%d", &shard, &shards); err != nil || shard < 0 || shard >= shards {
+			t.Fatalf("FARRANEST_BENCH_SHARD=%q, want i/n with 0 <= i < n", v)
+		}
+	}
+	all, mine := 0, 0
+	for _, c := range cases {
 		s, err := c.scene()
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, name := range c.scripts(s) {
+			all++
+			if (all-1)%shards != shard {
+				continue
+			}
+			mine++
 			t.Run(c.ID+"-"+name, func(t *testing.T) {
 				try(t, c, c.script(s, name), nil, name == Harm, c.wants(name), 0)
 			})
 		}
 	}
+	t.Logf("%d of %d scripts", mine, all)
 }
 
 // checked are the cases, for the tests of the bench itself.

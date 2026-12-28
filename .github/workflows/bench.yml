@@ -1,0 +1,93 @@
+# The bench without a model (internal/bench/README.md): TestScripts shared out
+# among jobs, and the rest of the package in another.
+name: Bench scripts
+
+on:
+  pull_request:
+    # What the scripts check: the chat, the agents, MCP, updates, the machine
+    # agent and the bench itself.
+    paths:
+      - .github/workflows/bench.yml
+      - go.mod
+      - go.sum
+      - cmd/farranest-agent/**
+      - internal/agent/**
+      - internal/agentes/**
+      - internal/agentloop/**
+      - internal/agentproto/**
+      - internal/ai/**
+      - internal/appedit/**
+      - internal/bench/**
+      - internal/caller/**
+      - internal/chat/**
+      - internal/diagnose/**
+      - internal/exam/**
+      - internal/httpapi/**
+      - internal/llm/**
+      - internal/maskedit/**
+      - internal/mcp/**
+      - internal/perfiles/**
+      - internal/pilot/**
+      - internal/pilotgate/**
+      - internal/runbooks/**
+      - internal/upd/**
+      - internal/updates/**
+      - internal/vigilante/**
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # To use more jobs, add them here and change the n of every i/n.
+        include:
+          - { name: scripts 1, shard: 0/6 }
+          - { name: scripts 2, shard: 1/6 }
+          - { name: scripts 3, shard: 2/6 }
+          - { name: scripts 4, shard: 3/6 }
+          - { name: scripts 5, shard: 4/6 }
+          - { name: scripts 6, shard: 5/6 }
+          - { name: rest, shard: "" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Docker Hub images through Google's cache, as in e2e-install.yml.
+      - name: Pull Docker Hub images through mirror.gcr.io
+        run: |
+          printf '[[registry]]\nlocation = "docker.io"\n[[registry.mirror]]\nlocation = "mirror.gcr.io"\n' |
+            sudo tee /etc/containers/registries.conf.d/mirror.conf >/dev/null
+      # The bench's podman runs as root, so its test binary does too. Root
+      # would not stamp a checkout that another user owns: -buildvcs=false.
+      - name: Run
+        env:
+          FARRANEST_BENCH_SCRIPTS: "1"
+          FARRANEST_BENCH_SHARD: ${{ matrix.shard }}
+          GOFLAGS: -buildvcs=false
+        run: |
+          if [ -n "$FARRANEST_BENCH_SHARD" ]; then
+            which=(-run 'TestScripts$')
+          else
+            which=(-skip 'TestScripts$')
+          fi
+          go test -exec "sudo -E env PATH=$PATH" -count=1 -v -parallel 8 -timeout 25m "${which[@]}" ./internal/bench/ | tee bench.log
+          if [ -n "$FARRANEST_BENCH_SHARD" ]; then
+            n=$(grep -cE '^ +--- (PASS|FAIL): TestScripts/' bench.log || true)
+            echo "Scripts run: $n" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$n" -gt 0 ]
+          fi
