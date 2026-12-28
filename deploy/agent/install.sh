@@ -30,6 +30,13 @@
 #                    DNS requests to this machine's loopback and networks. It sets
 #                    checks.enabled in agent.yml, which stays even if you run
 #                    the script again without --checks.
+#   --yes            ask nothing. It does not turn anything on: what the questions
+#                    below offer stays off.
+#
+# A new install at a terminal asks whether Farranest may change the apps'
+# configuration (allow.edit) and run commands a person approves
+# (allow.commands). Both are off unless you answer yes, and only agent.yml, on
+# this machine, changes them later. An agent.yml that exists is left as it is.
 #
 # Without --binary it downloads farranest-agent and checksums.txt from the
 # GitHub release and checks the SHA-256 (with --from-hub, from --hub instead,
@@ -38,7 +45,7 @@
 # /var/lib/farranest-agent and the agent's systemd/polkit files.
 set -eu
 
-HUB="" TOKEN="" HUBKEY="" NAME="" BINARY="" VERSION=latest SHA256="" FROM_HUB=0 LOCAL=0 SMART=0 TASKS=0 CHECKS=0
+HUB="" TOKEN="" HUBKEY="" NAME="" BINARY="" VERSION=latest SHA256="" FROM_HUB=0 LOCAL=0 SMART=0 TASKS=0 CHECKS=0 YES=0 EDIT=false COMMANDS=false
 REPO=farravid/farranest
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -56,6 +63,7 @@ while [ $# -gt 0 ]; do
     --smart) SMART=1; shift ;;
     --tasks) TASKS=1; shift ;;
     --checks) CHECKS=1; shift ;;
+    --yes) YES=1; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -144,6 +152,29 @@ EOF
   systemd-tmpfiles --create /etc/tmpfiles.d/farranest-agent.conf
 fi
 
+# The script itself comes through stdin (curl | sh), so the answers are read from
+# the terminal. Anything but a yes is a no.
+ask() {
+  printf '%s [y/N] ' "$1" > /dev/tty
+  ANSWER=""
+  read -r ANSWER < /dev/tty || true
+  case "$ANSWER" in y|Y|yes|Yes|YES) return 0 ;; *) return 1 ;; esac
+}
+if [ "$YES" -eq 0 ] && [ ! -f /etc/farranest/agent.yml ] && (: < /dev/tty > /dev/tty) 2>/dev/null; then
+  cat > /dev/tty <<'EOF'
+
+Farranest looks and measures. It can also change this machine, if you let it.
+Whoever controls Farranest could then become root here. You can change both
+answers later, in /etc/farranest/agent.yml.
+
+EOF
+  if ask "Let Farranest change the configuration files of your apps?"; then EDIT=true; fi
+  if ask "Let Farranest run, as root, commands that an administrator approves one by one?"; then COMMANDS=true; fi
+  if [ "$COMMANDS" = true ] && [ ! -d /etc/polkit-1/rules.d ]; then
+    echo "farranest-agent: WARNING: commands need polkit: install polkitd (apt install polkitd) and run again" >&2
+  fi
+fi
+
 # YAML value in single quotes: a name like "PC: living room" or "#1" does
 # not break agent.yml (the agent would not start).
 yq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
@@ -163,6 +194,12 @@ if [ ! -f /etc/farranest/agent.yml ]; then
     echo "  # Units Farranest may restart (closed list). After changing it:"
     echo "  #   farranest-agent polkit > /etc/polkit-1/rules.d/50-farranest-agent.rules"
     echo "  restartable: []"
+    echo "allow:"
+    echo "  # Farranest may change the files apps declare, inside compose.roots."
+    echo "  edit: $EDIT"
+    echo "  # Farranest may run, as root, commands that an administrator approves one by one."
+    echo "  # After changing it, write the polkit rule again (above) and restart the agent."
+    echo "  commands: $COMMANDS"
   } > /etc/farranest/agent.yml
   chown root:farranest-agent /etc/farranest/agent.yml
   chmod 0640 /etc/farranest/agent.yml

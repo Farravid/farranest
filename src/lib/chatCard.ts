@@ -16,6 +16,7 @@ export interface CardArg {
 
 /** What a call does, as a card tells it: names instead of ids where there is one. */
 export function cardArgs(call: Pick<ChatToolCall, 'name' | 'args' | 'action'>): CardArg[] {
+  if (call.name === 'run_command') return [] // its own block tells it all
   const edit = call.name === 'edit_app_config'
   // What it acts on goes first and the incident it is for last, whatever order they come in.
   const place = (k: string) => (k === 'incidentId' ? 2 : call.action?.names?.[k] ? 0 : 1)

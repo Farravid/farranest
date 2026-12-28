@@ -400,9 +400,11 @@ without an account, so its port is treated as reachable by anyone
     `look.unit`, `look.ports`, `look.container`, `look.files`, `look.file`
     (unless `allow.look` is false),
   - `edit.preview`, `edit.apply`, `edit.up`, `edit.restore` (only with
-    `allow.edit` and folders in `compose.roots`).
+    `allow.edit` and folders in `compose.roots`),
+  - `command.run`, `command.stop` (only with `allow.commands`; root, see
+    "Commands a person approves" below).
 
-  The agent rejects any other name. Without `tasks.enabled` it runs no
+  The agent rejects any other name. Without `tasks.enabled` or `allow.commands` it runs no
   program chosen by the hub: only `journalctl` and
   `docker compose`, `docker image tag`, `docker inspect` and `docker restart`, with fixed arguments and validated names
   (container, unit, compose project and service). **With `tasks.enabled` the
@@ -597,6 +599,37 @@ without an account, so its port is treated as reachable by anyone
     the approval, the change is still made;
   - between looking at a file and Compose opening it, someone who can already write in the app's folder could swap it;
   - a project that includes something remote cannot be changed from here, because Compose reads nothing remote.
+- **Commands a person approves** (`command.run`, `allow.commands` in
+  `agent.yml`, **off by default** and separate from the rest; the hub cannot
+  change it). The command runs as root. **With it on, a compromised hub is root on
+  that machine**: the hub is who says that a person approved, and it can make up
+  the approval and its SHA-256. This is why only the machine's owner turns it on, and why
+  `install.sh --yes` does not. What it guarantees with an honest hub whose AI model has been misled:
+  - no command runs without a card confirmed by an administrator with a session,
+    even one that only reads. The endpoint looks for that confirmation in the
+    database, from that same person, instead of believing its caller. API keys, the
+    AI agents, the MCP server and the assistant by itself have none;
+  - the approval is for a text and a machine: the SHA-256 covers the machine's
+    fingerprint and the command. The hub compares it, and so does the agent with its own
+    fingerprint, which finds a hub that mixes up two commands or two machines;
+  - it is used once and for 15 minutes. The hub has a unique row per approval, and the agent
+    writes the identifier to disk before running. If it cannot, it does not run. The
+    agent allows 2 minutes of difference between the clocks;
+  - the card shows the text whole. Invisible, control and direction characters are written out with
+    their code, and the card warns of them. What the model says the command is for is
+    shown apart, as its words. **Nobody checks that the explanation is true**, nor
+    whether the command is dangerous: Farranest does not judge it, and a person who
+    approves without reading is not protected;
+  - it counts as touching every hands-off mark of the machine, and the card names them;
+  - it has 5 minutes, 64 KiB of output and one slot per machine. Its whole cgroup ends with it.
+    A command that asks systemd, cron or Docker to start something else leaves that running,
+    as any root command can;
+  - a command that seems to carry a secret is refused. The output is redacted on the machine, and again
+    on the hub, and reaches the model as untrusted text. A secret that `internal/redact` does not
+    recognise gets through, as when reading.
+
+  With `allow.commands` the polkit rule lets the agent's user manage every unit, as with
+  `tasks.enabled`: whoever takes over the agent's process is root there.
 - **Composes of third-party apps (phase 5)**: only in the folders of
   `compose.roots` in `agent.yml` (empty by default: rejected). Inside
   them, only compose files (`compose*.yml`, `docker-compose*.yml`) and
@@ -644,8 +677,10 @@ without an account, so its port is treated as reachable by anyone
   is redacted again and marked as untrusted text. One call reads from several
   machines, so its time and the reads at once are limited, for all callers
   together, and each caller has at most two diagnoses in progress.
-- **No shell, except tasks.** No MCP tool, runbook step or agent command
-  takes a command line. Scripts exist only as Farranest tasks, which a
+- **No shell, except tasks and approved commands.** No runbook step takes a
+  command line, and of the MCP tools and agent commands only `run_command` and
+  `command.run` do, each time with a person's approval ("Commands a person
+  approves" above). No API key sees that tool. The other scripts exist only as Farranest tasks, which a
   person or an `admin` key writes and which run as root on machines with
   `tasks.enabled` (see "Tasks without approval" below). Running an existing
   task needs `restart`, but a key without `admin` may only run tasks with a

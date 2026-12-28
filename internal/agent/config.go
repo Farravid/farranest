@@ -88,6 +88,9 @@ type Config struct {
 		// apps declare, inside compose.roots, and bring the app up again. Off
 		// by default. It needs look too.
 		Edit bool `yaml:"edit"`
+		// Commands lets the hub run, as root, a command a person approved for
+		// this machine. Off by default.
+		Commands bool `yaml:"commands"`
 	} `yaml:"allow"`
 	Interval int `yaml:"interval"` // seconds between reports; default 30
 }

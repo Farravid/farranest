@@ -13,7 +13,7 @@ import (
 func TestWindowsAgentOnlyMeasures(t *testing.T) {
 	cfg := &Config{StateDir: t.TempDir(), Interval: 30, Power: "auto"}
 	yes := true
-	cfg.Tasks.Enabled, cfg.Checks.Enabled, cfg.Allow.Look, cfg.Allow.Edit = true, true, &yes, true
+	cfg.Tasks.Enabled, cfg.Checks.Enabled, cfg.Allow.Look, cfg.Allow.Edit, cfg.Allow.Commands = true, true, &yes, true, true
 	cfg.Units.Restartable = []string{"plex.service"}
 	cfg.Docker.Endpoint, cfg.Docker.Actions = "tcp://127.0.0.1:1", "tcp://127.0.0.1:1"
 	st, err := LoadState(cfg.StateDir)

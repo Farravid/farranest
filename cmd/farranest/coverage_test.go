@@ -36,6 +36,8 @@ var noTool = map[string][]string{
 	"a picture on a card, for a person to look at and choose":                                                {"servicesImage", "servicesImageSet", "servicesImageDelete"},
 	"writes what the assistants are told: only a person does":                                                {"skillsCreate", "skillsUpdate", "skillsDelete", "skillsEnable", "notesCreate", "notesUpdate", "notesAccept", "notesDelete", "learnedSkillDecide"},
 	"shows a change before making it: edit_app_config asks it by itself, and gives what it says in its card": {"containerFilePreview"},
+	"shows a command before a person approves it: run_command asks it by itself":                             {"machineCommandPreview"},
+	"stops a command a person approved: only a person does":                                                  {"machineCommandStop"},
 	"a file for the person to keep: list_monitors and get_monitor give what it holds":                        {"configFileExport"},
 	"takes a file from the person's computer":                                                                {"kumaImportPreview", "kumaImport"},
 	"the assistant's own conversations":                                                                      {"chatStatus", "chatServer", "chatList", "chatCreate", "chatDeleteAll", "chatGet", "chatRename", "chatDelete", "chatSend", "chatDecide", "chatStop", "chatContinue", "chatSeen"},
@@ -158,6 +160,9 @@ func (r *recorder) Do(_ context.Context, _ caller.Caller, method, path string, b
 	r.body = body
 	p, _, _ := strings.Cut(path, "?")
 	r.calls = append(r.calls, method+" "+p)
+	if strings.HasSuffix(p, "/command/preview") { // without it, run_command asks nothing
+		return 200, json.RawMessage(`{"shown":"x","sha256":"x"}`), nil
+	}
 	return 200, json.RawMessage(`{}`), nil
 }
 

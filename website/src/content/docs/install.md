@@ -57,7 +57,7 @@ Sign in with `admin` and `farranest-demo`. Every screen is filled with simulated
 
 There is an agent for Linux, described here, and one for Windows that [only measures](#on-a-windows-machine).
 
-On Linux, `farranest-agent` is a single binary (amd64, arm64) for systems with systemd and glibc: Debian, Ubuntu, Fedora and similar, not Alpine. It measures its machine and answers a closed list of commands. It cannot run arbitrary commands on request because it has no code for that; the only scripts it runs for Farranest are the scheduled tasks you allow with `--tasks` (below).
+On Linux, `farranest-agent` is a single binary (amd64, arm64) for systems with systemd and glibc: Debian, Ubuntu, Fedora and similar, not Alpine. It measures its machine and answers a closed list of commands. It runs scripts for Farranest only if you allow it on the machine: scheduled tasks with `--tasks` (below), and [commands that you approve one by one](#running-commands-you-approve).
 
 `deploy/agent/install.sh` installs it as the `farranest-agent` systemd service, running as its own user, with its configuration in `/etc/farranest/agent.yml`. It never overwrites an existing `agent.yml`, so running it again updates the binary and keeps your settings.
 
@@ -111,6 +111,9 @@ Other options:
 | `--smart` | Read disk health (SMART). Needs `smartmontools`. The agent gets `CAP_SYS_ADMIN`, `CAP_SYS_RAWIO` and access to the raw disks, so anyone who took over its process would be practically root there. Off by default. Disks behind a RAID controller need [one more line](#disks-behind-a-raid-controller). |
 | `--tasks` | Let Farranest create scheduled tasks and backup plans on this machine. They run as root, so this is root for Farranest on that machine. Off by default. |
 | `--checks` | Let Farranest check monitors [from this machine](../monitors/#check-from-another-machine), for what only it reaches. Off by default. |
+| `--yes` | Ask nothing. It allows nothing either: what the script would ask stays off. |
+
+The first time, in a terminal, the script asks two questions: whether Farranest may [change the apps' files](#changing-the-apps-files) and whether it may [run commands you approve](#running-commands-you-approve). The default answer is no. With `--yes`, without a terminal, or on a machine that already has an `agent.yml`, it does not ask and both stay as they were, which is off unless you turned them on. Only `agent.yml`, on the machine, changes them later: Farranest cannot.
 
 `checksums.txt` is signed with cosign. To check it by hand:
 
@@ -150,7 +153,7 @@ Farranest can [change an app's compose file, `.env` or configuration](../securit
    AmbientCapabilities=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE
    ```
 
-3. In `/etc/farranest/agent.yml`, set the same folders and allow it:
+3. In `/etc/farranest/agent.yml`, set the same folders and allow it. If the file already has an `allow` or a `compose` section, change it there instead of adding another one:
 
    ```yaml
    allow:
@@ -164,6 +167,29 @@ Farranest can [change an app's compose file, `.env` or configuration](../securit
 Without the write permission the agent refuses the change and says which file it could not write. It needs Docker Compose version 2.
 
 To run the agent in a container instead, use the *Docker Compose* tab of *Add machine*, which gives a compose block with the hub address, key and token already filled in. A containerized agent cannot see or restart systemd units or read the journal.
+
+#### Running commands you approve
+
+Farranest can [run a command that you approve](../security/#commands-you-approve) on this machine, but not until you allow it here. The command runs as root, so whoever controls Farranest could then become root on this machine.
+
+1. In `/etc/farranest/agent.yml`, allow it. If the file already has an `allow` section, change it there instead of adding another one:
+
+   ```yaml
+   allow:
+     commands: true
+   ```
+
+2. Write the polkit rule again, which lets the agent start the command, and restart the agent:
+
+   ```sh
+   sudo farranest-agent polkit -config /etc/farranest/agent.yml \
+     | sudo tee /etc/polkit-1/rules.d/50-farranest-agent.rules >/dev/null
+   sudo systemctl restart farranest-agent
+   ```
+
+   With `allow.commands`, that rule lets the agent's user manage every systemd unit of the machine, as `--tasks` does.
+
+To turn it off, set `commands: false` and repeat step 2. The machine's page in Farranest shows whether it is allowed, and cannot change it.
 
 #### Disks behind a RAID controller
 

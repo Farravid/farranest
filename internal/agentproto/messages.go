@@ -27,8 +27,9 @@ func Msg(typ string, data any) Message {
 	return m
 }
 
-// Commands is the closed set the hub may ask for. There is no command that
-// runs arbitrary programs, and the agent rejects any name not listed here.
+// Commands is the closed set the hub may ask for, and the agent rejects any
+// name not listed here. Only command.run runs a text of the hub's choosing, and
+// only with allow.commands in agent.yml.
 var Commands = map[string]bool{
 	"containers.start":   true,
 	"containers.stop":    true,
@@ -94,6 +95,10 @@ var Commands = map[string]bool{
 	"edit.up":      true,
 	"edit.restore": true,
 	"edit.end":     true,
+	// command.run runs one command a person approved (CommandArgs), once, as
+	// root; command.stop stops the one with that ID. Only with allow.commands.
+	"command.run":  true,
+	"command.stop": true,
 }
 
 // Status is the hub's verdict after the handshake.

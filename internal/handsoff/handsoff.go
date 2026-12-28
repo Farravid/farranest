@@ -165,6 +165,20 @@ func (m *Marks) Touched(ctx context.Context, keys []string) *Mark {
 	return nil
 }
 
+// OnMachine are the marks on a machine and on what it runs.
+func (m *Marks) OnMachine(ctx context.Context, id int64) ([]Mark, error) {
+	if m == nil {
+		return nil, nil
+	}
+	list, err := m.List(ctx)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	w := &walk{m: m, ctx: ctx, seen: map[string]bool{}}
+	w.machine(strconv.FormatInt(id, 10))
+	return slices.DeleteFunc(list, func(k Mark) bool { return !w.all && !w.seen[k.key()] }), nil
+}
+
 // walk goes from what a change acts on to everything it reaches.
 type walk struct {
 	m      *Marks

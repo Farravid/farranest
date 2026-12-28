@@ -235,7 +235,7 @@ function Outcome({ call }: { call: ChatToolCall }) {
 function Diff({ call }: { call: ChatToolCall }) {
   const { t } = useI18n()
   const [, ...diff] = call.name === 'edit_app_config' ? (call.action?.description ?? '').split('\n') : []
-  const why = call.action?.why
+  const why = call.action?.command?.handsOff?.length ? '' : call.action?.why // a command names every mark in its own block
   return (
     <>
       {why && <p className="chat-confirm__desc">{why[0].toUpperCase() + why.slice(1)}.</p>}
@@ -249,6 +249,48 @@ function Diff({ call }: { call: ChatToolCall }) {
           ))}
         </div>
       )}
+    </>
+  )
+}
+
+/** A command: what the assistant says of it, apart from what Farranest has checked. */
+function Command({ call }: { call: ChatToolCall }) {
+  const { t } = useI18n()
+  const c = call.action?.command
+  if (!c) return null
+  return (
+    <>
+      <div className="chat-command__says">
+        <div className="chat-command__label">{t('chat.command.says')}</div>
+        <p>{String(call.args?.why ?? '')}</p>
+      </div>
+      <div className="chat-command__checked">
+        <div className="chat-command__label">{t('chat.command.checked')}</div>
+        <pre className="chat-command__text mono" aria-label={t('chat.command.text')}>
+          {c.shown}
+        </pre>
+        <dl className="chat-args">
+          <dt>{t('chat.command.machine')}</dt>
+          <dd>{c.machine}</dd>
+          <dt>{t('chat.command.user')}</dt>
+          <dd>{t('chat.command.admin', { user: c.user })}</dd>
+          <dt>SHA-256</dt>
+          <dd className="mono">{c.sha256}</dd>
+        </dl>
+        {c.odd && (
+          <div className="chat-confirm__warn" role="note">
+            <AlertTriangle aria-hidden="true" />
+            <span>{t('chat.command.odd')}</span>
+          </div>
+        )}
+        {c.handsOff?.length > 0 && (
+          <div className="chat-confirm__warn" role="note">
+            <AlertTriangle aria-hidden="true" />
+            <span>{t('chat.command.handsOff', { names: c.handsOff.join(', ') })}</span>
+          </div>
+        )}
+        {call.state === 'pending' && <p className="chat-confirm__desc">{t('chat.command.once', { minutes: c.minutes })}</p>}
+      </div>
     </>
   )
 }
@@ -294,6 +336,7 @@ function DoneCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
       <div className="chat-confirm__title">{call.title}</div>
       <CardArgs call={call} />
       <Diff call={call} />
+      <Command call={call} />
       <CardFoot call={call} chat={chat} />
     </section>
   )
@@ -320,6 +363,7 @@ function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
       </div>
       <CardArgs call={call} />
       <Diff call={call} />
+      <Command call={call} />
       {call.final && pending && <p className="chat-confirm__desc">{t('chat.card.final')}</p>}
       {action?.tainted && pending && (
         <div className="chat-confirm__warn" role="note">
@@ -343,7 +387,7 @@ function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
             disabled={chat.streaming || busy}
             onClick={() => void chat.decide(action.id, true)}
           >
-            {busy ? <Loader2 className="spin" /> : <Check />} {t('chat.card.confirm')}
+            {busy ? <Loader2 className="spin" /> : <Check />} {t(action.command ? 'chat.command.run' : 'chat.card.confirm')}
           </button>
         </div>
       ) : (

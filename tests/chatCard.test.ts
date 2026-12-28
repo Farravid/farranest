@@ -76,3 +76,7 @@ test('the actions an agent may do alone are told one by one', () => {
   assert.deepEqual(a.list, [{ key: 'pilot.action.runbooks.on_alert', text: 'runbooks.on_alert' }, { key: 'pilot.action.updates.revert', text: 'updates.revert' }])
   for (const x of a.list ?? []) assert.ok(x.key in en, x.key)
 })
+
+test('a command is told by its own block, not among the arguments', () => {
+  assert.deepEqual(cardArgs({ name: 'run_command', args: { machineId: 1, command: 'true\u202e', why: 'to test' }, action: action({ machineId: 'atlas' }) }), [])
+})

@@ -529,6 +529,8 @@ func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessag
 			}
 		}
 		return nil, errors.New("unknown unit")
+	case "command.run":
+		return json.Marshal(agentproto.CommandResult{Output: "Vacuuming done, freed 1.6G of archived journals from /var/log/journal.\n"})
 	case "jobs.run", "tasks.apply":
 		return json.Marshal(agentproto.TasksApplyResult{})
 	case "restic.snapshots":

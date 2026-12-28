@@ -10,6 +10,7 @@ import (
 func TestIsTransient(t *testing.T) {
 	for name, want := range map[string]bool{
 		"farranest-restic-3f712555338c.service":       true,
+		"farranest-command-0123456789ab.service":      true,
 		"farranest-copy-delete-0123456789ab.service":  true,
 		"farranest-task-photos-to-nas.service":        false,
 		"farranest-task-x-0123456789ab.service":       false, // a task named like a transient
@@ -45,16 +46,16 @@ func TestFailureError(t *testing.T) {
 	}
 }
 
-// Only a cut copy is stopped: a delete or a restore must end.
-func TestOrphanCopy(t *testing.T) {
+// Only a cut copy or an approved command is stopped: a delete or a restore must end.
+func TestOrphan(t *testing.T) {
 	for name, want := range map[string]bool{
 		"farranest-copy-0123456789ab.service":        true,
 		"farranest-copy-delete-0123456789ab.service": false,
 		"farranest-restore-0123456789ab.service":     false,
 		"farranest-restic-0123456789ab.service":      false,
 	} {
-		if got := orphanCopy.MatchString(name); got != want {
-			t.Errorf("orphanCopy(%q) = %v, want %v", name, got, want)
+		if got := orphan.MatchString(name); got != want {
+			t.Errorf("orphan(%q) = %v, want %v", name, got, want)
 		}
 	}
 }

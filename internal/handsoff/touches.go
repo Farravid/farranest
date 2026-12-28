@@ -21,7 +21,7 @@ var free = []string{
 	"hands-off/**", "homelab/**", "house-review/**", "ignored/stop", "import/**", "map/**", "mcp", "monitors/*/check",
 	"learned-skills/**", "network/scan", "notes", "notes/**", "notifications/**", "proxmox/settings", "proxmox/test", "push/**", "setup", "setup/**", "skills/**",
 	"status-page", "users/**", "discovered/**", "settings", "settings/**",
-	"backups/repos/*/refresh", "backups/repos/*/check", "containers/*/files/preview", "machines/*/check", "updates/check",
+	"backups/repos/*/refresh", "backups/repos/*/check", "containers/*/files/preview", "machines/*/check", "machines/*/command/preview", "machines/*/command/stop", "updates/check",
 	"pilot", "pilot/run", "pilot/digest/send", "review/*/ack",
 }
 
@@ -98,6 +98,10 @@ func Touches(method, path string, body []byte) (keys []string, known bool) {
 	case "containers":
 		return one("container")
 	case "machines":
+		// A command can reach anything, on this machine or from it.
+		if len(seg) == 3 && seg[2] == "command" {
+			return []string{Unknown}, true
+		}
 		return one("machine")
 	case "tasks":
 		if id != "" {

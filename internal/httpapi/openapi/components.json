@@ -2253,6 +2253,17 @@
         ],
         "description": "Whether Farranest can change its apps' files: disabled, allow.edit is not true in its agent.yml, or it has no compose.roots; old, the agent needs an update; offline, not connected"
       },
+      "commands": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "disabled",
+          "old",
+          "unsupported",
+          "offline"
+        ],
+        "description": "Whether it runs commands that a person approves one by one: disabled, allow.commands is not true in its agent.yml; old, the agent needs an update; unsupported, Windows; offline, not connected"
+      },
       "fingerprint": {
         "type": "string"
       },
@@ -9769,6 +9780,102 @@
       "relation",
       "name"
     ]
+  },
+  "CommandInput": {
+    "type": "object",
+    "required": [
+      "command"
+    ],
+    "properties": {
+      "command": {
+        "type": "string",
+        "description": "up to 4000 bytes, run with bash or sh. One that seems to carry a password is refused"
+      },
+      "sha256": {
+        "type": "string",
+        "description": "the one of the preview that was approved"
+      },
+      "why": {
+        "type": "string",
+        "description": "what it is for, in the words of whoever asks"
+      }
+    }
+  },
+  "CommandPreview": {
+    "type": "object",
+    "properties": {
+      "machineId": {
+        "type": "integer"
+      },
+      "machine": {
+        "type": "string"
+      },
+      "user": {
+        "type": "string",
+        "description": "system user that runs it"
+      },
+      "shown": {
+        "type": "string",
+        "description": "the command with what can't be seen (invisible, control and direction characters, letters of other alphabets) written out"
+      },
+      "odd": {
+        "type": "boolean",
+        "description": "shown is not the same as the command"
+      },
+      "sha256": {
+        "type": "string",
+        "description": "of the machine's fingerprint and the exact text: what the machine checks before running it"
+      },
+      "handsOff": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "what is marked as hands off on that machine: a command may touch it"
+      },
+      "minutes": {
+        "type": "integer",
+        "description": "time it has before it is stopped"
+      }
+    }
+  },
+  "CommandRun": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "machine": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "done",
+          "timeout",
+          "stopped"
+        ],
+        "description": "done: it ended, well or badly (exitCode); timeout: it was stopped for taking too long; stopped: a person stopped it"
+      },
+      "exitCode": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "output": {
+        "type": "string",
+        "description": "what it wrote, with the secrets hidden and cut to 64 KiB"
+      },
+      "dropped": {
+        "type": "integer",
+        "description": "bytes of output left out"
+      }
+    }
   },
   "AppEditInput": {
     "type": "object",

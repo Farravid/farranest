@@ -2161,6 +2161,33 @@ mark {
   margin-top: 2px;
   color: var(--warn);
 }
+.chat-command__says,
+.chat-command__checked {
+  display: grid;
+  gap: var(--s-2);
+  font-size: var(--text-sm);
+}
+.chat-command__says p {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.chat-command__checked {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s-2);
+}
+.chat-command__label {
+  font-weight: 500;
+}
+/* Whole and wrapped: a person approves this text, so nothing of it is left to scroll to. */
+.chat-command__text {
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .chat-confirm__actions {
   display: flex;
   justify-content: flex-end;

@@ -148,6 +148,7 @@ var machineTools = []tool{
 		Untrusted:   []string{"$.path", "$.kind", "$.content", "$.version", "$.error"},
 		Build:       getWith(ofContainer("/files/content"), "path")},
 	editTool,
+	commandTool,
 	{Name: "check_from_machine", Title: "Check from a machine", Scopes: admin, ClassOf: checkClass, On: onCheck, Idempotent: true,
 		Description: "One network check made from a machine, without creating a monitor: does this address, port or name answer from there? The machine must allow checks (its field checks is ready). It returns the outcome, never the response. A web address can't carry parameters or a password, and a redirect is told, not followed. To a private IPv4 address or localhost, tcp, ping and the front page of a web address (no path) only look; anything else, such as a path, a name or another IPv6 address, may wait for a person.",
 		Params: []param{pMachine(true),
