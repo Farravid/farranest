@@ -143,7 +143,7 @@ func (p *Packages) Collect(ctx context.Context) agentproto.PackagesReport {
 		r.Errors = append(r.Errors, "apt-get -s: "+clip(msg, 300))
 	}
 	r.Kernel.Running = p.runningKernel()
-	r.Kernel.Newest = p.newestKernel()
+	r.Kernel.Newest = p.newestKernel(r.Kernel.Running)
 	if r.Kernel.Running != "" && r.Kernel.Newest != "" && compareVersions(r.Kernel.Newest, r.Kernel.Running) > 0 {
 		r.RebootRequired = true
 	}
@@ -207,8 +207,14 @@ func (p *Packages) runningKernel() string {
 	return strings.TrimSpace(string(b))
 }
 
-// newestKernel: the highest version in /boot/vmlinuz-*, or /lib/modules.
-func (p *Packages) newestKernel() string {
+// kernelVersion is what comes before a kernel's flavour (rpi-2712, cloud-amd64,
+// pve): the upstream version and, after the first dash, its build number.
+var kernelVersion = regexp.MustCompile(`^[^-]*(-\d+\b)?-?`)
+
+// newestKernel: the highest version in /boot/vmlinuz-*, or /lib/modules, of
+// the running kernel's flavour. Another flavour installed beside it is for
+// other hardware and is not an update of this one.
+func (p *Packages) newestKernel(running string) string {
 	var vs []string
 	files, _ := filepath.Glob(filepath.Join(p.Root, "/boot/vmlinuz-*"))
 	for _, f := range files {
@@ -222,8 +228,12 @@ func (p *Packages) newestKernel() string {
 			}
 		}
 	}
+	flavour := kernelVersion.ReplaceAllString(running, "")
 	newest := ""
 	for _, v := range vs {
+		if running != "" && kernelVersion.ReplaceAllString(v, "") != flavour {
+			continue
+		}
 		if newest == "" || compareVersions(v, newest) > 0 {
 			newest = v
 		}

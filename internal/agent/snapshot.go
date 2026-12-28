@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -551,19 +550,6 @@ func (c *Compose) root(ctx context.Context, id, kind string, args []string) erro
 		return fmt.Errorf("%s failed: %s", kind, tail(b, 1500))
 	}
 	return nil
-}
-
-func pathBytes(p string) int64 {
-	var n int64
-	filepath.WalkDir(p, func(_ string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() {
-			if i, err := d.Info(); err == nil {
-				n += i.Size()
-			}
-		}
-		return nil
-	})
-	return n
 }
 
 func gib(b int64) string {

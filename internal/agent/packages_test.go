@@ -67,6 +67,33 @@ func TestParseAptHistory(t *testing.T) {
 	}
 }
 
+// Two kernels installed side by side for two machines are not newer than each other.
+func TestRebootComparesOneKernelFlavour(t *testing.T) {
+	for _, c := range []struct {
+		running   string
+		installed []string
+		reboot    bool
+	}{
+		{"6.12.25+rpt-rpi-2712", []string{"6.12.25+rpt-rpi-2712", "6.12.25+rpt-rpi-v8"}, false},
+		{"6.12.25+rpt-rpi-2712", []string{"6.12.25+rpt-rpi-2712", "6.12.34+rpt-rpi-2712", "6.12.25+rpt-rpi-v8"}, true},
+		{"6.1.0-25-amd64", []string{"6.1.0-25-amd64", "6.1.0-25-cloud-amd64"}, false},
+		{"6.1.0-25-cloud-amd64", []string{"6.1.0-25-cloud-amd64", "6.1.0-27-cloud-amd64"}, true},
+		{"7.0.14-20-pve", []string{"6.8.0-49-generic"}, false},
+	} {
+		root := t.TempDir()
+		os.MkdirAll(filepath.Join(root, "proc/sys/kernel"), 0o755)
+		os.MkdirAll(filepath.Join(root, "boot"), 0o755)
+		os.WriteFile(filepath.Join(root, "proc/sys/kernel/osrelease"), []byte(c.running+"\n"), 0o644)
+		for _, k := range c.installed {
+			os.WriteFile(filepath.Join(root, "boot/vmlinuz-"+k), nil, 0o644)
+		}
+		p := &Packages{Root: root, Now: time.Now, Exec: func(context.Context, ...string) ([]byte, error) { return nil, nil }}
+		if r := p.Collect(context.Background()); r.RebootRequired != c.reboot {
+			t.Errorf("%s with %v: reboot %v, newest %q", c.running, c.installed, r.RebootRequired, r.Kernel.Newest)
+		}
+	}
+}
+
 func TestPackagesCollect(t *testing.T) {
 	root := t.TempDir()
 	put := func(p string, b []byte) {

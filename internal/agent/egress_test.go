@@ -55,8 +55,31 @@ func TestOwnerOf(t *testing.T) {
 	if c, u := ownerOf("0::/system.slice/tailscaled.service\n"); c != "" || u != "tailscaled.service" {
 		t.Fatalf("unit: %q %q", c, u)
 	}
+	if _, u := ownerOf("0::/system.slice/system-postgresql.slice/postgresql@15-main.service\n"); u != "postgresql@15-main.service" {
+		t.Fatalf("template unit: %q", u)
+	}
 	if c, u := ownerOf("0::/user.slice/user-1000.slice/session-3.scope\n"); c != "" || u != "" {
 		t.Fatalf("session: %q %q", c, u)
+	}
+}
+
+func TestEgressIsBounded(t *testing.T) {
+	var a egressAcc
+	socks := make([]sock, egressMax+1)
+	for i := range socks {
+		socks[i] = sock{proto: "tcp", remote: netip.AddrPortFrom(netip.AddrFrom4([4]byte{142, 70, byte(i >> 8), byte(i)}), 443)}
+	}
+	o := owner{process: "torrent"}
+	a.add(time.UnixMilli(1000), map[owner][]sock{o: socks})
+	a.add(time.UnixMilli(2000), map[owner][]sock{o: socks})
+	e := a.take()
+	seen := 0
+	for _, f := range e.Flows {
+		seen += f.Seen
+	}
+	// What is already there keeps being counted.
+	if len(e.Flows) != egressMax || seen != 2*egressMax {
+		t.Fatalf("%d flows, %d sightings", len(e.Flows), seen)
 	}
 }
 

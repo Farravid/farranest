@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,6 +96,8 @@ type fakeRun struct {
 	runs   []resticRun
 	out    map[string][]byte // by restic subcommand
 	failOn string
+	fail   error    // how failOn ends
+	create []string // what a restore writes under its --target
 }
 
 func (f *fakeRun) run(ctx context.Context, r resticRun) (bool, error) {
@@ -103,7 +106,14 @@ func (f *fakeRun) run(ctx context.Context, r resticRun) (bool, error) {
 	os.WriteFile(r.Out, f.out[sub], 0o600)
 	if sub == f.failOn {
 		os.WriteFile(r.Err, []byte("Fatal: repository contains errors\n"), 0o600)
-		return false, nil
+		return false, f.fail
+	}
+	if i := slices.Index(r.Args, "--target"); i >= 0 {
+		for _, p := range f.create {
+			dst := filepath.Join(r.Args[i+1], p)
+			os.MkdirAll(filepath.Dir(dst), 0o755)
+			os.WriteFile(dst, []byte("x"), 0o600)
+		}
 	}
 	return true, nil
 }
@@ -127,6 +137,9 @@ func TestResticCommands(t *testing.T) {
 	repo := agentproto.ResticRepo{URL: "rclone:remote:backups/host", PasswordFile: "/root/.restic/pass",
 		Options: []string{"rclone.connections=2"}, Lock: "/run/lock/restic-cloud.lock"}
 	ctx := context.Background()
+	old := RestoreDir
+	RestoreDir = t.TempDir()
+	t.Cleanup(func() { RestoreDir = old })
 
 	snaps, err := rs.Snapshots(ctx, agentproto.ResticArgs{Repo: repo})
 	if err != nil || len(snaps) != 2 {
@@ -134,7 +147,7 @@ func TestResticCommands(t *testing.T) {
 	}
 	r := f.runs[0]
 	argv := strings.Join(unitArgv(r), " ")
-	if argv != "/usr/bin/flock -w 900 /run/lock/restic-cloud.lock /usr/bin/restic -o rclone.connections=2 snapshots --json --no-lock" {
+	if argv != "/usr/bin/flock -w 900 -E 75 /run/lock/restic-cloud.lock /usr/bin/restic -o rclone.connections=2 snapshots --json --no-lock" {
 		t.Fatalf("argv: %s", argv)
 	}
 	env := strings.Join(r.Env, " ")
@@ -146,7 +159,7 @@ func TestResticCommands(t *testing.T) {
 	}
 
 	// A check that finds problems answers OK=false; with Unlock, unlock goes first.
-	f.failOn = "check"
+	f.failOn, f.fail = "check", &unitError{Err: errors.New("restic failed: Fatal: repository contains errors"), Exit: 1}
 	c, err := rs.Check(ctx, agentproto.ResticArgs{Repo: repo, Unlock: true})
 	if err != nil || c.OK || !c.Unlocked || !strings.Contains(c.Output, "repository contains errors") {
 		t.Fatalf("check: %+v %v", c, err)
@@ -155,10 +168,25 @@ func TestResticCommands(t *testing.T) {
 		t.Fatalf("unlock before check, only stale locks: %v", f.runs[n-2].Args)
 	}
 
+	// A check that could not look is an error, not a damaged repository.
+	for _, fail := range []error{
+		&unitError{Err: errors.New("repository is already locked"), Exit: 11},
+		&unitError{Err: errors.New("wrong password"), Exit: exitWrongKey},
+		&unitError{Err: errors.New("no output"), Exit: exitLockBusy},
+		&unitError{Err: errors.New("killed"), Exit: -1},
+		errors.New("could not start restic as root"),
+	} {
+		f.fail = fail
+		if _, err := rs.Check(ctx, agentproto.ResticArgs{Repo: repo}); err == nil {
+			t.Errorf("check that ended with %v: no error", fail)
+		}
+	}
+
 	// Restore: only what is asked for, only into a new folder under RestoreDir.
 	if _, err := rs.Restore(ctx, agentproto.ResticArgs{Repo: repo, Snapshot: "a1ef2d3c"}); err == nil {
 		t.Fatal("a restore without include must be refused")
 	}
+	f.create = []string{"/etc/hostname"}
 	res, err := rs.Restore(ctx, agentproto.ResticArgs{Repo: repo, Snapshot: "a1ef2d3c", Include: []string{"/etc/hostname"}})
 	if err != nil || !strings.HasPrefix(res.Target, RestoreDir+"/") || !strings.HasSuffix(res.Target, "-a1ef2d3c") {
 		t.Fatalf("restore: %+v %v", res, err)
@@ -169,6 +197,21 @@ func TestResticCommands(t *testing.T) {
 	}
 	if _, err := rs.Restore(ctx, agentproto.ResticArgs{Repo: repo, Snapshot: "a1ef2d3c", Include: []string{"etc"}}); err == nil {
 		t.Fatal("relative include must be refused")
+	}
+
+	// --include takes a pattern: a name is not one.
+	f.create = []string{`/media/Film [1999]`, `/media/a*b?c\d`}
+	res, err = rs.Restore(ctx, agentproto.ResticArgs{Repo: repo, Snapshot: "a1ef2d3c", Include: f.create})
+	if err != nil {
+		t.Fatalf("restore of odd names: %+v %v", res, err)
+	}
+	last = strings.Join(f.runs[len(f.runs)-1].Args, " ")
+	if !strings.Contains(last, `--include /media/Film \[1999] --include /media/a\*b\?c\\d`) {
+		t.Fatalf("restore args: %s", last)
+	}
+	f.create = []string{"/etc/hostname"}
+	if _, err := rs.Restore(ctx, agentproto.ResticArgs{Repo: repo, Snapshot: "a1ef2d3c", Include: []string{"/etc/hostname", "/etc/gone"}}); err == nil || !strings.Contains(err.Error(), "/etc/gone") {
+		t.Fatalf("a restore that brought nothing back for a path: %v", err)
 	}
 
 	// Without tasks.enabled nothing runs.

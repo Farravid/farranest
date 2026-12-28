@@ -99,7 +99,7 @@ If a creation is cut short, the next attempt says that the folder has the keys o
 On *Automation → Backups*, **Add repository** → **It already exists** takes the repository URL and the path to its password file on that machine. The password never leaves the machine. Restic runs as root there, so this also needs the agent's `--tasks` option. From there you can:
 
 - list the snapshots and see how much space the repository uses;
-- check it (**Check repository**, which also removes locks a dead backup left behind);
+- check it (**Check repository**, which also removes locks a dead backup left behind). If it cannot look, because a backup holds the repository or the password is wrong, it says that instead of reporting errors in the repository;
 - restore files into a new folder on that machine (`/var/restores`). Restores never overwrite what is already there.
 
 ## Backing up Farranest itself

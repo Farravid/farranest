@@ -63,7 +63,7 @@ func (e *unitError) Error() string { return e.Err.Error() }
 func (e *unitError) Unwrap() error { return e.Err }
 
 // Where restores go: always a new folder here, never over the originals.
-const RestoreDir = "/var/restores"
+var RestoreDir = "/var/restores" // tests point it elsewhere
 
 const resticBin = "/usr/bin/restic"
 
@@ -331,12 +331,16 @@ func (rs *Restic) Check(ctx context.Context, a agentproto.ResticArgs) (agentprot
 	}
 	out, ok, err := rs.run(ctx, a.Repo, 2*time.Hour, "check")
 	res.OK, res.Output = ok, lastLines(string(out), 20)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-			return res, err
-		}
-		// A check that finds problems is an answer, not a failure of the command.
+	// A check that finds problems is an answer, not a failure of the command:
+	// restic says it with 1. Anything else means it could not look.
+	var ue *unitError
+	switch {
+	case errors.As(err, &ue) && ue.Exit == 1:
 		res.Output = err.Error()
+	case errors.As(err, &ue) && ue.Exit == exitLockBusy:
+		return res, errors.New("another job kept the repository's lock for 15 minutes, so it was not checked")
+	case err != nil:
+		return res, err
 	}
 	return res, nil
 }
@@ -365,7 +369,7 @@ func (rs *Restic) Restore(ctx context.Context, a agentproto.ResticArgs) (agentpr
 		if !cleanAbs(p) {
 			return agentproto.ResticRestore{}, fmt.Errorf("invalid path: %q", p)
 		}
-		args = append(args, "--include", p)
+		args = append(args, "--include", literalPattern.Replace(p))
 	}
 	if _, _, err := rs.run(ctx, a.Repo, 6*time.Hour, args...); err != nil {
 		return res, err
@@ -379,8 +383,17 @@ func (rs *Restic) Restore(ctx context.Context, a agentproto.ResticArgs) (agentpr
 		}
 		return nil
 	})
+	// restic ends well when a pattern matches nothing.
+	for _, p := range a.Include {
+		if _, err := os.Lstat(filepath.Join(res.Target, p)); errors.Is(err, fs.ErrNotExist) {
+			return agentproto.ResticRestore{}, fmt.Errorf("restic restored nothing for %s: it is not in that snapshot", p)
+		}
+	}
 	return res, nil
 }
+
+// --include takes a pattern, and a file's name may have its signs.
+var literalPattern = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
 
 // --- init ---
 
@@ -389,6 +402,10 @@ const (
 	exitNoRepo   = 10
 	exitWrongKey = 12
 )
+
+// exitLockBusy is what flock answers when another job kept the lock: restic
+// itself never exits with it, and 1 means what a check found.
+const exitLockBusy = 75
 
 // exitNoExec is systemd's status for a program it could not run (EXIT_EXEC).
 const exitNoExec = 203
@@ -498,7 +515,7 @@ func unitArgv(r resticRun) []string {
 	if len(argv) == 0 {
 		argv = append([]string{resticBin}, r.Args...)
 		if r.Lock != "" {
-			argv = append([]string{"/usr/bin/flock", "-w", "900", r.Lock}, argv...)
+			argv = append([]string{"/usr/bin/flock", "-w", "900", "-E", strconv.Itoa(exitLockBusy), r.Lock}, argv...)
 		}
 	}
 	for i := range argv {

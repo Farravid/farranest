@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/binary"
 	"encoding/hex"
+	"log/slog"
 	"net/netip"
 	"regexp"
 	"strconv"
@@ -114,7 +115,7 @@ func decodeAddrPort(s string) (netip.AddrPort, bool) {
 var (
 	reDockerScope = regexp.MustCompile(`(?:docker|libpod(?:-payload)?)-([0-9a-f]{64})\.scope`)
 	reDockerPath  = regexp.MustCompile(`/docker/([0-9a-f]{64})`)
-	reUnit        = regexp.MustCompile(`/system\.slice/([^/]+\.service)`)
+	reUnit        = regexp.MustCompile(`/system\.slice/(?:[^/]+\.slice/)*([^/]+\.service)`)
 )
 
 // ownerOf names who a process belongs to from /proc/<pid>/cgroup: a Docker
@@ -139,7 +140,12 @@ type egressAcc struct {
 	to      int64
 	samples int
 	flows   map[string]*agentproto.EgressFlow
+	full    bool // egressMax was reached and logged
 }
+
+// egressMax bounds what piles up while there is no hub to report to: far
+// more than a machine talks to, and well within one message.
+const egressMax = 10_000
 
 type owner struct{ container, unit, process string }
 
@@ -165,6 +171,13 @@ func (a *egressAcc) add(at time.Time, seen map[owner][]sock) {
 			done[k] = true
 			f := a.flows[k]
 			if f == nil {
+				if len(a.flows) >= egressMax {
+					if !a.full {
+						a.full = true
+						slog.Warn("too many outbound connections since the last report; new ones are not recorded", "max", egressMax)
+					}
+					continue
+				}
 				f = &agentproto.EgressFlow{Container: o.container, Unit: o.unit, Process: o.process, Proto: s.proto, Remote: s.remote.String(), First: ms}
 				a.flows[k] = f
 			}
