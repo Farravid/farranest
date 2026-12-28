@@ -705,7 +705,10 @@ sent as `null` with `stale: true`, never 0.
 
 **Off is not down.** Each machine has `power: always | intermittent`, chosen at
 enrollment from the SMBIOS chassis (desktop or laptop → intermittent). An
-agent that says goodbye (shutdown, suspend) puts the machine `off` silently. One
+agent that says goodbye (its service stops, the machine shuts down, or Windows
+suspends it) puts the machine `off` silently. The agent gives the goodbye and the
+end of the connection 1.5 s, because Windows suspends about two seconds after its
+warning; with a hub that does not answer it leaves anyway. One
 that goes quiet: `intermittent` is `off` after 3 intervals; `always` is a
 failure through normal confirmation (`machine_offline`). While an intermittent
 machine has been silent more than 1.5 intervals, its children wait before
