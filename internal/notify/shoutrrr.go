@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -36,7 +37,11 @@ func (s *Shoutrrr) Send(ctx context.Context, n Notification) error {
 	}
 	if err := send(ctx, s.URL, msg, map[string]string{"title": n.Title}); err != nil {
 		// Library errors can quote the URL or the token inside a request URL.
-		return errors.New(redact(err.Error(), s.URL))
+		msg := redact(err.Error(), s.URL)
+		if unreached(err) {
+			return fmt.Errorf("%w: %s", errUnreached, msg)
+		}
+		return errors.New(msg)
 	}
 	s.Out.Touch(s.Name())
 	return nil

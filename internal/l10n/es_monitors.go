@@ -92,6 +92,8 @@ func init() {
 		"Its monitors alert again.":                                                      "Sus comprobaciones vuelven a avisar.",
 		"Quiet hours are over: %d notices":                                               "Fin de las horas de silencio: %d avisos",
 		"Quiet hours are over: 1 notice":                                                 "Fin de las horas de silencio: 1 aviso",
+		"Delayed notice, from %s":                                                        "Aviso con retraso, de las %s",
+		"Delayed notice, from yesterday at %s":                                           "Aviso con retraso, de ayer a las %s",
 		"And %d more.":                                                                   "Y %d más.",
 		"Down: %s":                                                                       "Caído: %s",
 		"FARRANEST_UPDATES_AUTO: %q is not valid (none, digest, patch, minor or major)":        "FARRANEST_UPDATES_AUTO: %q no vale (none, digest, patch, minor o major)",

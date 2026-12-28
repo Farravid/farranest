@@ -608,6 +608,9 @@ func serve() error {
 	defer cancel()
 	hs.Shutdown(sctx)
 	chatSvc.Wait(sctx)
+	nctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
+	defer stop()
+	disp.Stop(nctx)
 	return nil
 }
 
