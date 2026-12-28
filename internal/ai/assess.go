@@ -52,7 +52,7 @@ func matchingLines(text string, re *regexp.Regexp, n int) []string {
 			continue
 		}
 		if len(l) > 160 {
-			l = l[:160] + "…"
+			l = strings.ToValidUTF8(l[:160], "") + "…"
 		}
 		if !slices.Contains(out, l) {
 			out = append(out, l)
@@ -173,7 +173,7 @@ func parseAnswer(s string) (aiAnswer, error) {
 		return aiAnswer{}, fmt.Errorf("the AI gave no summary")
 	}
 	if len(a.Summary) > 800 {
-		a.Summary = a.Summary[:800] + "…"
+		a.Summary = strings.ToValidUTF8(a.Summary[:800], "") + "…"
 	}
 	clip := func(l []string) []string {
 		out := []string{}
@@ -183,7 +183,7 @@ func parseAnswer(s string) (aiAnswer, error) {
 				continue
 			}
 			if len(x) > 200 {
-				x = x[:200] + "…"
+				x = strings.ToValidUTF8(x[:200], "") + "…"
 			}
 			out = append(out, x)
 			if len(out) == 10 {
