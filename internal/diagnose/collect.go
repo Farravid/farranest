@@ -456,16 +456,22 @@ func (r *run) describeMonitor(m uptime.View) {
 	if m.Flapping {
 		r.bad(0, time.Time{}, source, "it keeps going down and coming back")
 	}
+	soon := map[string]time.Duration{"certificate": 3 * 24 * time.Hour, "domain": 3 * 24 * time.Hour}
+	// As the monitor does: a certificate of hours (Caddy's internal CA) renews by
+	// itself, and only its last sixth says that the renewal is late.
+	if m.CertExpiresAt != nil && m.CertIssuedAt != nil {
+		soon["certificate"] = min(soon["certificate"], m.CertExpiresAt.Sub(*m.CertIssuedAt)/6)
+	}
 	for what, at := range map[string]*time.Time{"certificate": m.CertExpiresAt, "domain": m.DomainExpiresAt} {
 		if at == nil {
 			continue
 		}
 		if left := at.Sub(r.now); left < 0 {
 			r.bad(0, *at, source, "its "+what+" expired "+span(-left)+" ago")
-		} else if left < 3*24*time.Hour {
+		} else if left < soon[what] {
 			r.bad(0, *at, source, "its "+what+" expires in "+span(left))
 		} else {
-			r.add(item{in: working, drop: healthy, text: what + " valid until " + at.Local().Format("2006-01-02")})
+			r.add(item{in: working, drop: healthy, text: what + " valid until " + at.Local().Format("2006-01-02 15:04")})
 		}
 	}
 	for _, id := range m.ParentIDs {

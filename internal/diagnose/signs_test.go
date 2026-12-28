@@ -184,6 +184,27 @@ func TestEdgeOfTheWindow(t *testing.T) {
 	}
 }
 
+// A certificate of hours is always about to expire: it is wrong only when its
+// renewal is late.
+func TestShortLivedCertificate(t *testing.T) {
+	const day = 24 * time.Hour
+	for name, c := range map[string]struct {
+		life, left time.Duration
+		bad        bool
+	}{
+		"12 h, renewal not due": {12 * time.Hour, 5 * time.Hour, false},
+		"12 h, renewal late":    {12 * time.Hour, time.Hour, true},
+		"90 days, a week left":  {90 * day, 7 * day, false},
+		"90 days, 2 days left":  {90 * day, 2 * day, true},
+	} {
+		h := newHouse("HTTP 500").works()
+		h.monitor(5, m{"certIssuedAt": now.Add(c.left - c.life), "certExpiresAt": now.Add(c.left)})
+		if got := strings.Contains(joined(ask(t, h, "incident", "9").Abnormal), "its certificate expires in"); got != c.bad {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
 // Of an incident that is over, all that is so today says so.
 func TestTodaysSignsOfAnOldIncident(t *testing.T) {
 	old := now.Add(-5 * 24 * time.Hour)
