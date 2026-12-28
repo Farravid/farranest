@@ -1089,6 +1089,7 @@ export const es = {
   'review.ackAll': "Entendido",
   'review.remove': "Quitar",
   'review.removed': "«{name}» quitado; no volverá a añadirse",
+  'review.seeIgnored': "Ver ignorados",
   'review.approved': "«{name}» aprobado",
   'review.alreadyDecided': '«{name}» ya se decidió en otro sitio',
   'review.deciding': 'En curso: lo decidió {who}',

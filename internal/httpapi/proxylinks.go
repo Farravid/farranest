@@ -836,6 +836,102 @@ func cardOf(cs []fleet.ContainerView) func(fleet.ContainerView) int64 {
 	}
 }
 
+// tieCards gives each card that no container monitor names its container, from
+// what the card already says: Farranest's own, the container Docker discovery
+// made it from, else the one the proxy sends its address to. Only containers of
+// the hub's Docker, and none when two fit, or two cards claim one.
+func (s *Server) tieCards(cs []fleet.ContainerView, cards []serviceRow) []fleet.ContainerView {
+	cs = slices.Clone(cs)
+	var local []fleet.ContainerView
+	tied := map[int64]bool{}
+	for _, c := range cs {
+		if c.Local {
+			local = append(local, c)
+		}
+		if c.ServiceID != nil {
+			tied[*c.ServiceID] = true
+		}
+	}
+	reversed := slices.Clone(local)
+	slices.Reverse(reversed)
+	var routes []discovery.ProxyRoute
+	hub, public := "", ""
+	if s.Discovery != nil {
+		routes, hub = s.Discovery.Routes(), s.Discovery.HubContainer().Name
+		public = discovery.LinkHost(s.Settings.Get().General.PublicURL)
+	}
+	only := func(fits func(fleet.ContainerView) bool) string {
+		id := ""
+		for _, c := range local {
+			if !fits(c) {
+				continue
+			}
+			if id != "" {
+				return ""
+			}
+			id = c.ID
+		}
+		return id
+	}
+	bySource := func(card serviceRow) string {
+		isHub := s.hubCard(card.Source, card.SourceRef) || public != "" && discovery.LinkHost(card.URL) == public
+		switch {
+		case isHub:
+			return only(func(c fleet.ContainerView) bool { return c.Name == hub })
+		case card.Source != "docker":
+			return ""
+		}
+		project, svc, compose := strings.Cut(card.SourceRef, "/")
+		return only(func(c fleet.ContainerView) bool {
+			if !compose {
+				return c.Name == card.SourceRef
+			}
+			return c.ComposeProject != nil && *c.ComposeProject == project && c.ComposeService != nil && *c.ComposeService == svc
+		})
+	}
+	byRoute := func(card serviceRow) string {
+		id := ""
+		for _, rt := range routes {
+			own := card.Source == discovery.ProxySource && card.SourceRef == rt.Host
+			if rt.PathOnly || !own && discovery.LinkHost(card.URL) != discovery.LinkHost("https://"+rt.Host) {
+				continue
+			}
+			// linkedContainer takes the first that fits: read both ways, a
+			// different answer says there are two.
+			label, _, _ := strings.Cut(strings.ToLower(rt.Host), ".")
+			c, d := linkedContainer(rt, label, local), linkedContainer(rt, label, reversed)
+			if c == nil {
+				c, d = labelledContainer(card.URL, local), labelledContainer(card.URL, local)
+			}
+			if c == nil {
+				continue
+			}
+			if c.ID != d.ID || id != "" && id != c.ID {
+				return ""
+			}
+			id = c.ID
+		}
+		return id
+	}
+	for _, match := range []func(serviceRow) string{bySource, byRoute} {
+		claims := map[string][]int64{}
+		for _, card := range cards {
+			if !tied[card.ID] && !card.Archived {
+				if id := match(card); id != "" {
+					claims[id] = append(claims[id], card.ID)
+				}
+			}
+		}
+		for i := range cs {
+			if ids := claims[cs[i].ID]; len(ids) == 1 && cs[i].ServiceID == nil {
+				cs[i].ServiceID = &ids[0]
+				tied[ids[0]] = true
+			}
+		}
+	}
+	return cs
+}
+
 // usageByService adds up the CPU and memory of each card's containers (cardOf).
 func usageByService(cs []fleet.ContainerView) map[int64]*serviceUsage {
 	card := cardOf(cs)

@@ -36,7 +36,7 @@ export function Home({ query }: { query: URLSearchParams }) {
     attention: () => <NeedsAttention />,
     waiting: () => <WaitingForYou />,
     machines: () => <Machines />,
-    services: () => <Services onEdit={setEditing} />,
+    services: () => <Services onEdit={setEditing} showIgnored={!!query.get('ignored')} />,
     map: () => <MapSummary />,
     jobs: () => <Jobs />,
     updates: () => <Updates />,
@@ -197,7 +197,7 @@ function Arrange({ layout, onClose }: { layout: OverviewLayout; onClose: () => v
 
 // ---------- services ----------
 
-function Services({ onEdit }: { onEdit: (s: Service) => void }) {
+function Services({ onEdit, showIgnored }: { onEdit: (s: Service) => void; showIgnored: boolean }) {
   const { t, fmt } = useI18n()
   const { isAdmin, can } = useSession()
   const { confirm, toast } = useFeedback()
@@ -370,7 +370,7 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
         </div>
       )}
       <ArchivedServices onError={fail} />
-      <IgnoredItems onError={fail} />
+      <IgnoredItems onError={fail} show={showIgnored} />
     </Sec>
   )
 }
@@ -434,14 +434,23 @@ function ArchivedServices({ onError }: { onError: (e: unknown) => void }) {
 }
 
 /** What Farranest would add on its own and does not, because someone removed it. */
-function IgnoredItems({ onError }: { onError: (e: unknown) => void }) {
+function IgnoredItems({ onError, show }: { onError: (e: unknown) => void; show: boolean }) {
   const { t } = useI18n()
   const { isAdmin } = useSession()
   const { toast } = useFeedback()
   const { data } = useQuery<IgnoredItem[]>('/ignored')
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(show)
   const [busy, setBusy] = useState('')
+  const section = useRef<HTMLElement>(null)
   const list = data ?? []
+  const listed = list.length > 0
+  useEffect(() => {
+    if (show && listed) setOpen(true)
+  }, [show, listed])
+  // After the list is drawn: scrolling before leaves it below the screen.
+  useEffect(() => {
+    if (show && listed && open) section.current?.scrollIntoView()
+  }, [show, listed, open])
   if (list.length === 0) return null
   const stop = async (it: IgnoredItem) => {
     setBusy(it.kind + it.ref)
@@ -456,7 +465,7 @@ function IgnoredItems({ onError }: { onError: (e: unknown) => void }) {
     }
   }
   return (
-    <section className="archived" aria-labelledby="ignored-title">
+    <section ref={section} className="archived" aria-labelledby="ignored-title">
       <button className="btn btn--ghost btn--sm archived__toggle" aria-expanded={open} aria-controls="ignored-list" onClick={() => setOpen((o) => !o)}>
         <EyeOff /> <span id="ignored-title">{open ? t('ignored.hide') : t('ignored.show', { n: list.length })}</span>
       </button>

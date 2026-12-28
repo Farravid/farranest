@@ -2309,6 +2309,7 @@ mark {
 }
 .archived {
   margin-bottom: var(--s-6);
+  scroll-margin-top: calc(var(--topbar-h) + var(--s-3));
 }
 .archived__toggle {
   color: var(--text-2);
