@@ -199,6 +199,25 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 		}
 		return tr("Searching the web…"), []llm.ToolCall{newCall(outsideSearch, map[string]any{"query": searchQuery(question)})}
 
+	case hasAny(q, "command", "comando"):
+		if r := findResult(rs, "run_command"); r != nil || last {
+			return commandAnswer(tr, r), nil
+		}
+		if r := findResult(rs, "list_machines"); r != nil {
+			if !need("run_command") {
+				return tr("Only an administrator can have me run commands."), nil
+			}
+			for _, m := range jitems(r.data) {
+				if id, ok := jnum(m, "id"); ok && jstr(m, "name") == "atlas" {
+					return tr("The journal of atlas takes 1.8 GB. This command leaves the last 200 MB, but it needs you to approve it:"),
+						[]llm.ToolCall{newCall("run_command", map[string]any{"machineId": int64(id), "command": "journalctl --vacuum-size=200M",
+							"why": tr("To free disk space: it deletes the oldest journal files and keeps the last 200 MB.")})}
+				}
+			}
+			return tr("I couldn't find the machine."), nil
+		}
+		return tr("Looking at your machines…"), []llm.ToolCall{newCall("list_machines", map[string]any{})}
+
 	case hasAny(q, "maintenance", "mantenimiento", "silenc", "mute"): // spanish:ok keywords of a Spanish question
 		if r := findResult(rs, "open_maintenance"); r != nil || last {
 			return maintenanceAnswer(tr, r), nil
@@ -297,6 +316,7 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 		"- read a container's logs;",
 		"- explain the risk of an update;",
 		"- restart a container or silence its alerts while you work on it;",
+		"- run a command on a machine, once you approve it;",
 		"- propose anything bigger, which waits for your confirmation.",
 		"Try \"How is everything?\" or \"Restart immich-server\"."), nil
 }
@@ -382,6 +402,18 @@ func firstUnhealthy(data any) (string, string) {
 		}
 	}
 	return "", ""
+}
+
+func commandAnswer(tr teller, r *chatResult) string {
+	switch {
+	case r == nil || strings.HasPrefix(r.text, "Error"):
+		return tr("The command was not run.")
+	case strings.Contains(r.text, "rejected") || strings.Contains(r.text, "did not confirm"):
+		return tr("All right, I won't run it.")
+	case strings.Contains(r.text, `"stopped"`):
+		return tr("The command was stopped before it ended.")
+	}
+	return tr("Done: the journal gave back 1.6 GB.")
 }
 
 func restartAnswer(tr teller, r *chatResult) string {

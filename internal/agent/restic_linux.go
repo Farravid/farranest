@@ -36,9 +36,10 @@ type execCmd struct {
 // stay visible, so they are excluded even if a task name ends in 12 hex.
 var transientName = regexp.MustCompile(`^farranest-[a-z0-9-]+-[0-9a-f]{12}\.service$`)
 
-// orphanCopy: the unit of a data copy (snapshot.go), not the ones that delete a
-// copy or put it back, which must end.
-var orphanCopy = regexp.MustCompile(`^farranest-copy-[0-9a-f]{12}\.service$`)
+// orphan: the unit of a data copy (snapshot.go), not the ones that delete a
+// copy or put it back, which must end; or an approved command, which nobody
+// could stop any more.
+var orphan = regexp.MustCompile(`^farranest-(copy|command)-[0-9a-f]{12}\.service$`)
 
 func isTransient(name string) bool {
 	return transientName.MatchString(name) && !strings.HasPrefix(name, taskPrefix)
@@ -92,10 +93,10 @@ func sweepTransient(ctx context.Context, log *slog.Logger) {
 		return
 	}
 	for _, u := range all {
-		if u.Active == "activating" && orphanCopy.MatchString(u.Name) {
-			// Nobody waits for this copy any more, and its app starts now.
+		if u.Active == "activating" && orphan.MatchString(u.Name) {
+			// Nobody waits for it any more, and a copied app starts now.
 			if err := stopTransient(ctx, sdUnits{conn}, u.Name); err != nil {
-				log.Warn("a copy from a previous run was not stopped", "unit", u.Name, "err", err)
+				log.Warn("a unit from a previous run was not stopped", "unit", u.Name, "err", err)
 			}
 		}
 		if u.Active == "failed" && isTransient(u.Name) {

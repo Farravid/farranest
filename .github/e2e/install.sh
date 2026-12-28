@@ -23,7 +23,7 @@ mkdir "$E2E_WORK/compose.d"
 #   status  the status page is public and the panel is not
 PROXY=${E2E_PROXY:-none}
 # Without a proxy, the scripts to run once the agent is up.
-STEPS=${E2E_STEPS:-backups checks edit diagnose}
+STEPS=${E2E_STEPS:-backups checks commands edit diagnose}
 if [ "$PROXY" = none ]; then
   cp .github/e2e/compose.http.yml "$E2E_WORK/compose.d/10-http.yml"
   if [ "$STEPS" = update ]; then

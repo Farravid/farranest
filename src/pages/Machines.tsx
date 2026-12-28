@@ -802,6 +802,11 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
           <div>{t('machine.truncated', { list: m.truncated.map((k) => t(`machine.truncated.${k}`)).join(', ') })}</div>
         </div>
       )}
+      {m.os !== 'windows' && (m.commands === 'ready' || m.commands === 'disabled' || m.commands === 'old') && (
+        <p className="faint" style={{ fontSize: 'var(--text-xs)', marginBottom: 'var(--s-4)' }}>
+          {t('machine.commands')}: {t(`machine.commands.${m.commands}`)}
+        </p>
+      )}
       {m.os === 'windows' && (
         <div className="explain">
           <Info />

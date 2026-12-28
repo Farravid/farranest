@@ -54,6 +54,8 @@ type Agent struct {
 	editMu    sync.Mutex // one change of an app's files at a time
 	runDocker func(ctx context.Context, stdin []byte, args ...string) (out, msg []byte, err error)
 
+	command commandSlot
+
 	mu       sync.Mutex
 	sess     *agentproto.Session
 	leave    context.CancelFunc // ends the last connection, goodbye first; nil before the first one
@@ -105,7 +107,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	if a.Egress != nil {
 		go a.Egress.Run(ctx)
 	}
-	if a.Compose != nil || a.Restic != nil {
+	if a.Compose != nil || a.Restic != nil || a.Cfg.Allow.Commands {
 		sweepTransient(ctx, a.Log)
 	}
 	if a.Compose != nil {
@@ -512,6 +514,11 @@ func (a *Agent) features() (out []string) {
 	} else {
 		out = append(out, agentproto.FeatureEditOff)
 	}
+	if a.Cfg.Allow.Commands {
+		out = append(out, agentproto.FeatureCommands)
+	} else {
+		out = append(out, agentproto.FeatureCommandsOff)
+	}
 	return out
 }
 
@@ -642,6 +649,16 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 		c, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
 		res(a.editFor(c, m.Name, m.Data))
+	case "command.run":
+		var args agentproto.CommandArgs
+		json.Unmarshal(m.Data, &args)
+		// Not tied to the connection: a command may cut it (a network restart),
+		// and half of one is worse than all of it. Its own time ends it.
+		res(a.runCommand(context.WithoutCancel(ctx), args))
+	case "command.stop":
+		var args agentproto.CommandArgs
+		json.Unmarshal(m.Data, &args)
+		res(nil, a.command.stop(args.ID))
 	case "jobs.run":
 		var args agentproto.JobArgs
 		json.Unmarshal(m.Data, &args)

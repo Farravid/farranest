@@ -83,6 +83,8 @@ type Verdict struct {
 	// Exact are the arguments that name a container without its machine, with it. The
 	// call is made with them, with a card or without it.
 	Exact map[string]any
+	// Command is what the card of a command shows.
+	Command *CommandCard
 }
 
 // Judge classifies one call and checks its targets against the case with
@@ -122,6 +124,9 @@ func (s *Server) Judge(ctx context.Context, c caller.Caller, name string, raw ma
 	}
 	if t.Pins != nil {
 		v.Pins = t.Pins(w, a)
+	}
+	if w.commands != nil {
+		v.Command = w.commands.card
 	}
 	if v.Class == Reversible && (t.Asks != nil && t.Asks(w, a) || slices.ContainsFunc(v.Targets, w.mayStopFarranest)) {
 		v.Class = Ask
@@ -229,8 +234,9 @@ type world struct {
 	messages   []message // what the person wrote
 	names      []text    // of the containers and services
 	monNames   []string
-	monitors   []monitorRef // archived ones too
-	edits      *editPreview // of the call judged
+	monitors   []monitorRef    // archived ones too
+	edits      *editPreview    // of the call judged
+	commands   *commandPreview // the same
 }
 
 func (w *world) get(path string, v any) bool {

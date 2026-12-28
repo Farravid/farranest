@@ -612,6 +612,8 @@ export interface Machine {
   look: MachineChecks
   /** Whether Farranest can change its apps' files (allow.edit in its agent.yml). */
   edit: MachineChecks
+  /** Whether it runs commands a person approves (allow.commands in its agent.yml). */
+  commands: MachineChecks
   fingerprint: string
   /** A pending machine calls itself like this approved one. */
   sameNameAs?: string
@@ -1228,6 +1230,23 @@ export interface ChatConversation {
   running: boolean
 }
 
+export interface ChatCommand {
+  machine: string
+  /** What the machine says it is called: nobody changes it from Farranest. */
+  hostname: string
+  /** Beginning of the fingerprint of its agent's key. */
+  fingerprint: string
+  user: string
+  /** The command, with what can't be seen written out. */
+  shown: string
+  odd: boolean
+  sha256: string
+  /** Names of what is marked as hands off on that machine. */
+  handsOff: string[]
+  /** How long it may take. */
+  minutes: number
+}
+
 export interface ChatAction {
   /** 0 when it was done without a card. */
   id: number
@@ -1241,6 +1260,8 @@ export interface ChatAction {
   names?: Record<string, string>
   /** What to know of the change of a file, whose diff is in the description. */
   why?: string
+  /** What Farranest itself knows of a command that waits for a person. */
+  command?: ChatCommand
   decidedAt: string | null
   result: string | null
   /** Only when what was done can be undone. */

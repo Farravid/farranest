@@ -207,6 +207,8 @@ var touchesNothing = set(
 	"notesCreate notesUpdate notesAccept notesDelete learnedSkillDecide",
 	// A person's decision: what it decides on said what it touches when it was asked for.
 	"approvalsApprove approvalsReject",
+	// Shows a command or ends one: running it is what touches.
+	"machineCommandPreview machineCommandStop",
 	// Something new, or something nobody can mark.
 	"kumaImport discoveredAccept discoveredDismiss ignoredStop agentsEnroll devicesPatch devicesDelete",
 	// Only reads or checks.

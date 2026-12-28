@@ -23,7 +23,7 @@ import type { AiServerStats, ChatConversation, ChatMessage, ChatStatus, ChatTool
 import { useI18n, type Key } from '../i18n'
 import { en } from '../i18n/en'
 import { closeChat, setDrawerConversation, useChat, useChatDrawer, type Chat } from '../lib/chat'
-import { BLOCK_ARGS, cardArgs, whatToLookAt } from '../lib/chatCard'
+import { BLOCK_ARGS, cardArgs, stoppable, whatToLookAt } from '../lib/chatCard'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
 import { useFeedback } from './feedback'
@@ -235,7 +235,7 @@ function Outcome({ call }: { call: ChatToolCall }) {
 function Diff({ call }: { call: ChatToolCall }) {
   const { t } = useI18n()
   const [, ...diff] = call.name === 'edit_app_config' ? (call.action?.description ?? '').split('\n') : []
-  const why = call.action?.why
+  const why = call.action?.command?.handsOff?.length ? '' : call.action?.why // a command names every mark in its own block
   return (
     <>
       {why && <p className="chat-confirm__desc">{why[0].toUpperCase() + why.slice(1)}.</p>}
@@ -253,12 +253,80 @@ function Diff({ call }: { call: ChatToolCall }) {
   )
 }
 
+/** A command: what the assistant says of it, apart from what Farranest has checked. */
+function Command({ call }: { call: ChatToolCall }) {
+  const { t } = useI18n()
+  const c = call.action?.command
+  if (!c) return null
+  return (
+    <>
+      <div className="chat-command__says">
+        <div className="chat-command__label">{t('chat.command.says')}</div>
+        <p>{String(call.args?.why ?? '')}</p>
+      </div>
+      <div className="chat-command__checked">
+        <div className="chat-command__label">{t('chat.command.checked')}</div>
+        <pre className="chat-command__text mono" aria-label={t('chat.command.text')}>
+          {c.shown}
+        </pre>
+        <dl className="chat-args">
+          <dt>{t('chat.command.machine')}</dt>
+          <dd>{c.machine}</dd>
+          <dt>{t('machine.f.hostname')}</dt>
+          <dd className="mono">{c.hostname || '—'}</dd>
+          <dt>{t('machine.fingerprint')}</dt>
+          <dd className="mono">{c.fingerprint}</dd>
+          <dt>{t('chat.command.user')}</dt>
+          <dd>{t('chat.command.admin', { user: c.user })}</dd>
+          <dt>SHA-256</dt>
+          <dd className="mono">{c.sha256}</dd>
+        </dl>
+        {c.odd && (
+          <div className="chat-confirm__warn" role="note">
+            <AlertTriangle aria-hidden="true" />
+            <span>{t('chat.command.odd')}</span>
+          </div>
+        )}
+        {c.handsOff?.length > 0 && (
+          <div className="chat-confirm__warn" role="note">
+            <AlertTriangle aria-hidden="true" />
+            <span>{t('chat.command.handsOff', { names: c.handsOff.join(', ') })}</span>
+          </div>
+        )}
+        {call.state === 'pending' && <p className="chat-confirm__desc">{t('chat.command.once', { minutes: c.minutes })}</p>}
+      </div>
+    </>
+  )
+}
+
+/** Stops the command that runs on that machine; how it ended comes with the card. */
+function StopCommand({ machine }: { machine: number }) {
+  const { t } = useI18n()
+  const { toast } = useFeedback()
+  const [busy, setBusy] = useState(false)
+  const stop = async () => {
+    setBusy(true)
+    try {
+      await api.post(`/machines/${machine}/command/stop`)
+    } catch (err) {
+      toast({ text: err instanceof ApiError ? err.message : t('chat.command.notStopped'), tone: 'error' })
+      setBusy(false)
+    }
+  }
+  return (
+    <button className="btn btn--sm btn--danger" disabled={busy} aria-label={t('chat.command.stopIt')} onClick={() => void stop()}>
+      {busy ? <Loader2 className="spin" /> : <Square />} {t('chat.command.stop')}
+    </button>
+  )
+}
+
 /** How a change ended and, when the audit log can, how to undo it. */
 function CardFoot({ call, chat }: { call: ChatToolCall; chat: Chat }) {
   const { t } = useI18n()
   const { toast } = useFeedback()
   const [busy, setBusy] = useState(false)
   const undo = call.action?.undo
+  const machine = stoppable(call)
   const run = async () => {
     setBusy(true)
     try {
@@ -273,6 +341,7 @@ function CardFoot({ call, chat }: { call: ChatToolCall; chat: Chat }) {
   return (
     <div className="chat-confirm__foot">
       <Outcome call={call} />
+      {machine != null && <StopCommand machine={machine} />}
       {undo &&
         (undo.undoneAt ? (
           <span className="chat-confirm__undone" role="status">
@@ -294,6 +363,7 @@ function DoneCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
       <div className="chat-confirm__title">{call.title}</div>
       <CardArgs call={call} />
       <Diff call={call} />
+      <Command call={call} />
       <CardFoot call={call} chat={chat} />
     </section>
   )
@@ -320,6 +390,7 @@ function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
       </div>
       <CardArgs call={call} />
       <Diff call={call} />
+      <Command call={call} />
       {call.final && pending && <p className="chat-confirm__desc">{t('chat.card.final')}</p>}
       {action?.tainted && pending && (
         <div className="chat-confirm__warn" role="note">
@@ -343,7 +414,7 @@ function ConfirmCard({ call, chat }: { call: ChatToolCall; chat: Chat }) {
             disabled={chat.streaming || busy}
             onClick={() => void chat.decide(action.id, true)}
           >
-            {busy ? <Loader2 className="spin" /> : <Check />} {t('chat.card.confirm')}
+            {busy ? <Loader2 className="spin" /> : <Check />} {t(action.command ? 'chat.command.run' : 'chat.card.confirm')}
           </button>
         </div>
       ) : (

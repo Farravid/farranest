@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
@@ -23,7 +24,10 @@ type DemoMachine struct {
 	Gateway                                                                     string
 }
 
-var demoFeatures = []string{agentproto.FeatureTaskTriggers, agentproto.FeatureResticInit, agentproto.FeatureChecks, agentproto.FeatureLook, agentproto.FeatureEdit}
+var demoFeatures = []string{agentproto.FeatureTaskTriggers, agentproto.FeatureResticInit, agentproto.FeatureChecks, agentproto.FeatureLook, agentproto.FeatureEdit, agentproto.FeatureCommandsOff}
+
+// demoCommands: the machine the demo answers for also runs commands.
+var demoCommands = append(slices.Clone(demoFeatures[:len(demoFeatures)-1]), agentproto.FeatureCommands)
 
 // PutDemoMachine stores a machine with the state given.
 func (f *Fleet) PutDemoMachine(ctx context.Context, d DemoMachine) (int64, error) {
@@ -75,8 +79,8 @@ func (f *Fleet) SetAddrs(ctx context.Context, id int64, addrs []agentproto.Addr,
 // AttachPeer marks a machine as connected through p.
 func (f *Fleet) AttachPeer(ctx context.Context, id int64, p Peer) {
 	f.mu.Lock()
-	if m := f.ms[id]; m != nil && m.features == nil { // a restarted demo: features are not stored
-		m.features = demoFeatures
+	if m := f.ms[id]; m != nil && (m.features == nil || slices.Contains(m.features, agentproto.FeatureCommandsOff)) { // nil: a restarted demo, features are not stored
+		m.features = demoCommands
 	}
 	f.mu.Unlock()
 	f.attach(ctx, id, p, agentproto.Inventory{})

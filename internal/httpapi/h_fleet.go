@@ -60,6 +60,10 @@ func (s *Server) fleetErr(w http.ResponseWriter, err error) {
 		writeErr(w, 403, "edit_off", "This machine does not let Farranest change its apps' files: allow.edit is not true in its agent.yml")
 	case errors.Is(err, fleet.ErrEditOld):
 		writeErr(w, 409, "edit_old", "The agent on this machine is too old to do this: update it")
+	case errors.Is(err, fleet.ErrCommandsOff):
+		writeErr(w, 403, "commands_off", "This machine does not run commands: allow.commands is not true in its agent.yml")
+	case errors.Is(err, fleet.ErrCommandsOld):
+		writeErr(w, 409, "commands_old", "The agent on this machine is too old to do this: update it")
 	case errors.Is(err, fleet.ErrMeasureOnly):
 		writeErr(w, 409, "measure_only", "This machine runs Windows, where the agent only measures")
 	case errors.Is(err, fleet.ErrLookArgs):

@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/farravid/farranest/internal/agentloop"
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/llm"
@@ -26,8 +27,11 @@ import (
 )
 
 const (
-	historySize    = 30
-	actionTTL      = time.Hour
+	historySize = 30
+	actionTTL   = time.Hour
+	changeTime  = 3 * time.Minute
+	// Over what the hub waits for the machine, which has its own limit.
+	commandTime    = agentproto.CommandTime + 2*time.Minute
 	turnTime       = 15 * time.Minute
 	maxConvPerUser = 200
 	titleLen       = 60
@@ -136,6 +140,9 @@ type Action struct {
 	// Why is what a person has to know of the change of a file, whose diff is in
 	// the description.
 	Why string `json:"why,omitempty"`
+	// Command is what Farranest checked of a command. What the model says of it
+	// stays in the arguments.
+	Command *mcp.CommandCard `json:"command,omitempty"`
 }
 
 // ActionUndo is the audit entry that undoes an action.
@@ -515,10 +522,10 @@ func (t *Turn) Send(ctx context.Context, text, page string, emit Emit) {
 // BeginDecision checks the card belongs to the caller and is still pending.
 func (s *Service) BeginDecision(ctx context.Context, c caller.Caller, actionID int64) (*Turn, error) {
 	var conv int64
-	var state string
+	var state, tool string
 	var created int64
-	err := s.DB.QueryRowContext(ctx, `SELECT a.conversation_id,a.state,a.created_at FROM chat_actions a
-		JOIN chat_conversations c ON c.id=a.conversation_id WHERE a.id=? AND c.user_id=?`, actionID, c.UserID).Scan(&conv, &state, &created)
+	err := s.DB.QueryRowContext(ctx, `SELECT a.conversation_id,a.state,a.tool,a.created_at FROM chat_actions a
+		JOIN chat_conversations c ON c.id=a.conversation_id WHERE a.id=? AND c.user_id=?`, actionID, c.UserID).Scan(&conv, &state, &tool, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -538,7 +545,7 @@ func (s *Service) BeginDecision(ctx context.Context, c caller.Caller, actionID i
 		t.Release()
 		return nil, ErrDecided
 	}
-	if s.now().Sub(time.UnixMilli(created)) > actionTTL {
+	if s.now().Sub(time.UnixMilli(created)) >= ttl(tool) {
 		s.expire(ctx, conv)
 		t.Release()
 		return nil, ErrExpired
@@ -605,8 +612,12 @@ func (t *Turn) change(ctx context.Context, who caller.Caller, tool string, args 
 	if t.l.waiting() {
 		return res, "", "", "", false
 	}
+	limit := changeTime
+	if tool == "run_command" {
+		limit = commandTime
+	}
 	// Begun, it finishes even if the page goes away.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
 	res, err := t.s.Tools.Invoke(ctx, who, tool, args)
 	state, summary, text = outcome(tool, res, err)
@@ -898,6 +909,16 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			text = "Error: " + judged.Refused
 		case d.Effect:
 			changes++
+			if c.Name == "run_command" {
+				// The card shows what the approval keeps, not what the model wrote.
+				if why, ok := judged.Pins["why"]; ok {
+					args["why"] = why
+				}
+				for k, n := range judged.Names {
+					judged.Names[k] = agentproto.ShownName(n)
+				}
+				judged.Says, _ = agentproto.ShownCommand(judged.Says)
+			}
 			b, _ := json.Marshal(args)
 			if args == nil {
 				b = []byte("{}")
@@ -907,6 +928,7 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			if c.Name == "edit_app_config" {
 				v.Action.Why, _, _ = strings.Cut(judged.Says, "\n")
 			}
+			v.Action.Command = judged.Command
 			if judged.Says != "" {
 				if judged.Says[0] != '\n' {
 					v.Action.Description += ": "
@@ -935,6 +957,11 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 				// The person would say yes without seeing the change.
 				v.State, v.Summary, v.Action = "failed", "Not done: what it would change could not be seen", nil
 				text = "Error: this needs the person's confirmation, and what it would change could not be worked out to show it to them. It was not done. Read the file again: it may have changed, or already have this change."
+				break
+			}
+			if c.Name == "run_command" && (judged.Command == nil || judged.Pins == nil) {
+				v.State, v.Summary, v.Action = "failed", "Not done: the command could not be shown whole", nil
+				text = "Error: this needs a person's confirmation, and the command could not be prepared to show it to them. It was not run."
 				break
 			}
 			v.State = "pending"
@@ -1125,9 +1152,18 @@ func (s *Service) resolve(ctx context.Context, actionID int64, state, summary, t
 	s.insertTool(ctx, conv, callID, tool, toolText)
 }
 
-// expire closes cards nobody answered within an hour.
+// ttl is how long a card waits for an answer.
+func ttl(tool string) time.Duration {
+	if tool == "run_command" {
+		return agentproto.CommandLife
+	}
+	return actionTTL
+}
+
+// expire closes cards nobody answered in time.
 func (s *Service) expire(ctx context.Context, conv int64) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM chat_actions WHERE conversation_id=? AND state='pending' AND created_at<?`, conv, s.now().Add(-actionTTL).UnixMilli())
+	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM chat_actions WHERE conversation_id=? AND state='pending' AND created_at<=CASE tool WHEN 'run_command' THEN ? ELSE ? END`, conv,
+		s.now().Add(-ttl("run_command")).UnixMilli(), s.now().Add(-actionTTL).UnixMilli())
 	if err != nil {
 		return
 	}
@@ -1367,6 +1403,9 @@ func summarize(tool string, res mcp.Result) string {
 		return t
 	}
 	sc := res.Structured
+	if tool == "run_command" {
+		return commandEnd(sc)
+	}
 	if items, ok := sc["items"].([]any); ok && (len(sc) == 1 || sc["note"] != nil) {
 		if n, ok := nouns[tool]; ok {
 			return count(len(items), n[0], n[1])
@@ -1385,6 +1424,19 @@ func summarize(tool string, res mcp.Result) string {
 	return "Done"
 }
 
+func commandEnd(sc map[string]any) string {
+	switch state, _ := sc["state"].(string); state {
+	case "timeout":
+		return "Stopped: it took too long"
+	case "stopped":
+		return "Stopped by a person"
+	case "done":
+		// The exit code is a number in the answer, whichever type it was read into.
+		return fmt.Sprintf("Exit code %v", sc["exitCode"])
+	}
+	return "Nobody knows how it ended"
+}
+
 // describe is the card's text: the tool's title and its arguments, as Farranest
 // reads them. The model's own words never reach the card.
 func describe(d mcp.Def, args map[string]any, names map[string]string) string {
@@ -1392,7 +1444,7 @@ func describe(d mcp.Def, args map[string]any, names map[string]string) string {
 	for k, v := range args {
 		// A script squeezed into one line hides what it does; the card shows
 		// these whole, with their line breaks, under the description.
-		if s, _ := v.(string); k == "idempotencyKey" || blockArgs[k] || d.Name == "edit_app_config" && k != "container" && k != "path" || strings.ContainsAny(s, "\r\n") {
+		if s, _ := v.(string); k == "idempotencyKey" || blockArgs[k] || d.Name == "edit_app_config" && k != "container" && k != "path" || d.Name == "run_command" && k != "machineId" || strings.ContainsAny(s, "\r\n") {
 			continue
 		}
 		keys = append(keys, k)

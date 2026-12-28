@@ -44,11 +44,12 @@ func onUndone(w *world, a args) []string {
 }
 
 // undoneFreely are the actions whose undoing only puts something back as it was.
-// Undoing the rest deletes what it added or touches settings and access. An undo is
+// Undoing the rest deletes what it added, touches settings and access, or changes a
+// machine's name. An undo is
 // one of them: only those that put an edit back can be undone.
 var undoneFreely = []string{"audit.undo", "monitor.update", "monitor.pause", "monitor.archive", "monitor.unarchive",
 	"service.update", "service.login", "service.image", "service.archive", "service.unarchive", "service.delete", "discovered.dismiss",
-	"machine.update", "thresholds.update", "proxmox.power", "incident.ack", "incident.unack", "incident.silence", "app.edit"}
+	"thresholds.update", "proxmox.power", "incident.ack", "incident.unack", "incident.silence", "app.edit"}
 
 // undoAsks: also when something else happened later to it or to what moves with it,
 // because undoing puts back how all of it was before.

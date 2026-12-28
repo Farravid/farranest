@@ -24,7 +24,7 @@ func TestEveryToolDeclaresItsClass(t *testing.T) {
 		"run_task": Ask, "delete_task": Ask, "propose_agent_change": Ask, "check_repo": Ask, "restore_from_repo": Ask, "apply_update": Ask,
 		"open_fix_pr": Ask, "delete_service": Ask, "delete_monitor": Ask, "docker_prune": Ask, "run_runbook": Ask, "mark_device_known": Ask,
 		"scan_network": Ask, "skip_update": Ask, "discard_update_fix": Ask, "restore_task_version": Ask, "restore_agent_version": Ask, "undo_pilot_action": Ask,
-		"check_from_machine": Ask, "start_guest": Ask, "review_house": Ask,
+		"check_from_machine": Ask, "start_guest": Ask, "review_house": Ask, "run_command": Ask,
 	}
 	for i := range Tools {
 		tl := &Tools[i]
@@ -183,7 +183,7 @@ func TestJudgeCase(t *testing.T) {
 		{"a unit on two machines", "restart cron", "", "restart_unit", `{"machineId":1,"unit":"cron.service"}`, false},
 		{"a unit and its machine", "restart cron on atlas", "", "restart_unit", `{"machineId":1,"unit":"cron.service"}`, true},
 
-		{"a machine", "call atlas Atlas 2", "", "edit_machine", `{"machineId":1,"name":"Atlas 2"}`, true},
+		{"a machine", "atlas is not always on", "", "edit_machine", `{"machineId":1,"power":"intermittent"}`, true},
 		{"another machine", "call atlas Atlas 2", "", "set_thresholds", `{"machineId":2,"thresholds":"[]"}`, false},
 		{"the open machine", "raise its CPU threshold", "/machines/2", "set_thresholds", `{"machineId":2,"thresholds":"[]"}`, true},
 		{"a guest", "the media-vm guest is off at night", "", "mark_guest_power", `{"kind":"qemu","vmid":101,"power":"intermittent"}`, true},
@@ -293,6 +293,8 @@ func TestJudgeAsks(t *testing.T) {
 		{"it does not exist", "restart_container", `{"container":"1:ghost"}`},
 		{"Farranest's id, with a zero", "restart_container", `{"container":"01:farranest"}`},
 		{"Farranest's id, with a sign", "restart_container", `{"container":"+1:farranest"}`},
+		{"a machine's name", "edit_machine", `{"machineId":1,"name":"Atlas 2"}`},
+		{"its name and its power", "edit_machine", `{"machineId":1,"name":"Atlas 2","power":"intermittent"}`},
 		{"its agent", "restart_unit", `{"machineId":1,"unit":"farranest-agent.service"}`},
 		{"the Docker it runs in", "restart_unit", `{"machineId":1,"unit":"docker.service"}`},
 	} {

@@ -38,9 +38,9 @@ var listCaps = map[string]int{
 	"Lines":    agentproto.MaxLookLines,
 }
 
-// textCaps are the texts whose cap is not maxReportText: a file, whose hidden
-// secrets may take more than what they replace.
-var textCaps = map[string]int{"Content": 2 * agentproto.MaxLookFile}
+// textCaps are the texts whose cap is not maxReportText: a file and what a
+// command printed, whose hidden secrets may take more than what they replace.
+var textCaps = map[string]int{"Content": 2 * agentproto.MaxLookFile, "Printed": 2 * agentproto.CommandOutput}
 
 // nameFields are the texts capped at maxReportName, which also lose their
 // line breaks. They end up in titles, monitor names and database keys.

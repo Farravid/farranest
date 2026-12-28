@@ -140,8 +140,8 @@ func TestEditMachineAndUndo(t *testing.T) {
 		t.Fatalf("edited: %s %v", now, names())
 	}
 	entry := a.lastChange(target)["id"]
-	if !a.inCase("the Atlas lab machine was fine before", "undo_change", map[string]any{"auditId": entry}) {
-		t.Error("undoing the last change of a machine the person named needs no card")
+	if a.inCase("the Atlas lab machine was fine before", "undo_change", map[string]any{"auditId": entry}) {
+		t.Error("undoing gives a machine another name without a card")
 	}
 	a.undo(target)
 	if now := state(); now != was || !reflect.DeepEqual(names(), wereNamed) {

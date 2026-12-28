@@ -102,6 +102,7 @@ On Windows only `hub`, `hubKey`, `token`, `name`, `power`, `stateDir` and `inter
 | `interval` | `30` | Seconds between reports. |
 | `allow.look` | `true` | Lets Farranest [look inside this machine](../security/#what-farranest-reads-inside-a-machine) to find out why something fails: logs, processes, disks, units, ports and the configuration files of apps. It only reads, and the agent hides the secrets it recognises. `false` refuses all of it. |
 | `allow.edit` | `false` | Lets Farranest [change the compose file, `.env` and configuration files of apps](../security/#changing-an-apps-files) in the folders of `compose.roots`, and bring the app up again. It needs `allow.look`, and [some setup on the machine](../install/#changing-the-apps-files). |
+| `allow.commands` | `false` | Lets Farranest [run, as root, the commands that an administrator approves](../security/#commands-you-approve) one by one. After changing it, [write the polkit rule again](../install/#running-commands-you-approve). |
 | `docker.endpoint` | none | Read-only Docker proxy on this machine. |
 | `docker.actions` | none | Proxy that allows start, stop and restart. Empty: those commands are refused here. |
 | `units.match` | `[auto]` | systemd units to watch, as globs. `auto` means units listening on a port plus failed ones. |

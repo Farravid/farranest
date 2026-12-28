@@ -74,7 +74,9 @@ func required(p param) param { p.Required = true; return p }
 // effectTools change what is neither a monitor nor a service.
 var effectTools = []tool{
 	{Name: "edit_machine", Title: "Edit a machine", Scopes: admin, Class: Reversible, On: onMachine, Idempotent: true,
-		Description: "Changes a machine's name in Farranest, or whether it must always be on. It neither turns the machine on or off nor touches its hostname. Only what you give changes.",
+		// People tell a machine by its name when they approve something on it.
+		Asks:        func(_ *world, a args) bool { return a.has("name") },
+		Description: "Changes a machine's name in Farranest, which a person has to approve, or whether it must always be on. It neither turns the machine on or off nor touches its hostname. Only what you give changes.",
 		Params:      []param{pMachine(true), {Name: "name", Type: "string", Desc: "New name."}, pPower},
 		Untrusted:   []string{"$.name", "$.hostname", "$.sameNameAs", "$.osVersion", "$.disks[*].mount", "$.gpus[*].name", "$.smart[*].model", "$.smart[*].warnings"},
 		Build: func(a args) call {

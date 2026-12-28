@@ -52,6 +52,14 @@ allow:
   # then become root here, so it is off. The agent also needs Docker and permission to
   # write there: see "Changing the apps' files" in the installation page.
   edit: false
+  # Farranest may run a command here, as root, once an administrator has
+  # approved its exact text in the chat. The agent refuses a command that is not
+  # the approved one, that was approved for another machine, that already ran, or
+  # whose 15 minutes are over. Whoever controls Farranest itself could still run
+  # anything as root here, so it is off. It needs polkit; after changing it, run
+  #   farranest-agent polkit > /etc/polkit-1/rules.d/50-farranest-agent.rules
+  # and restart the agent.
+  commands: false
 
 docker:
   # Reading Docker on THIS machine (not on Farranest's own host, where Farranest already

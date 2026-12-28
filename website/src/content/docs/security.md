@@ -76,6 +76,21 @@ An AI agent, or an API key with the `admin` permission, can change an app's comp
 - **If it goes wrong**: the previous file is kept for 30 days. If the container does not stay up, or its healthcheck or monitors fail, the file goes back and the app is brought up with it again. If that is not possible, you get a notice. You can also undo a change from *Activity* or from the chat. If someone changed the file later, Farranest leaves it alone.
 - **Files in git**: when the file is in a repository Farranest knows, it opens a pull request instead.
 
+## Commands you approve
+
+When no other tool can do what is needed, the assistant can propose a command for one of your Linux machines. It never runs without you, not even a command that only reads. It is **off by default**: you turn it on for each machine, [on the machine itself](../install/#running-commands-you-approve), and Farranest cannot turn it on. **An approved command runs as root.**
+
+- **What the card shows**: the whole command, the user that runs it, the machine and what is [marked as hands off](../ai/#hands-off) there, since a command can touch anything. Of the machine you see its name in Farranest, the hostname it reports itself and the beginning of its fingerprint, which nobody can change by giving it another name. What the assistant says the command is for appears apart, because Farranest cannot check it. Characters that cannot be seen that change the direction of the text or that look like a sign of the shell are written out, as `⟨U+202E⟩`, with a warning. Read the command, not the explanation.
+- **What you approve**: that exact text, on that machine, once, within 15 minutes. Farranest keeps a SHA-256 of the machine and the text, and the agent on the machine checks it again. It refuses a command that was changed, meant for another machine, expired or already used. If the machine gets another name or hostname, or a hands off mark there changes, after the card appeared, nothing runs and you need a new card.
+- **Who approves**: an administrator with a session, in the chat. An API key, an AI agent or the MCP server cannot approve a command, propose one or run one.
+- **How it runs**: with `/bin/sh`, for 5 minutes at most, one at a time on each machine. While it runs, the card has a **Stop** button. When its time ends or you stop it, everything it started stops too, except what it asked systemd, cron or Docker to run. On a machine without systemd, where the agent runs as root in a container, a process that leaves its group with `setsid` also goes on, even past the 5 minutes. Farranest keeps the start and the end of a long output, 64 KiB in all.
+- **What comes back**: the agent hides the secrets it recognises in the output before sending it, and the AI gets it marked as data. The AI provider you chose receives that output.
+- **Secrets**: a command that seems to carry a password or a token is refused, since it would stay in the conversation and the audit log. Farranest does not recognise every secret, so never write one in a command: while it runs, the other users of that machine can also read it in the list of processes.
+- **What is recorded**: who asked for it, who approved it, the command, and the code it ended with, in the audit log. The output stays only in the conversation.
+- **There is no undo.** If the connection with the machine is lost halfway, the command goes on until it ends or its time runs out, and Farranest says that it does not know how it went. It is never sent again.
+
+The agent's checks protect you from a mistaken or misled AI. They do not protect that machine from someone who has taken control of Farranest itself. That is why only the machine can allow it.
+
 ## Network checks from a machine
 
 A one-off network check from a machine needs the `admin` permission and `checks.enabled` on that machine. It never follows a redirect. In the chat, a check of a private IPv4 address or of the machine itself runs without asking: a port, a ping, or the front page of a web address. Any other shows you a card first, because an address outside could carry away what the AI has read, and opening a path such as `/reboot` does something on some devices.
@@ -90,6 +105,7 @@ A one-off network check from a machine needs the `admin` permission and `checks.
 - The ntfy buttons on an API key's request approve without a login. Use a private topic with a token.
 - Anyone in the `farranest-agent` group on the hub's host can present itself as "this host" over the local socket. Keep the group empty.
 - `--tasks` lets Farranest run scripts as root on that machine. Enable it only where you want that.
+- `allow.commands` lets Farranest run as root the commands that you approve. Whoever controls Farranest could run others. It is off by default.
 - `checks.enabled` in a machine's `agent.yml` (`--checks`) lets Farranest send HTTP, TCP, ping and DNS checks from that machine. Whoever controls Farranest could use it to find out what listens on its loopback and networks, and to send requests to it. It is off by default.
 - The agent records which processes and containers on its machine connect to public internet addresses (address, port, protocol and owner, never content), so you can see what talks to the outside. The hub keeps this for 7 days and sends it nowhere.
 - The native agent has `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH` to see which process listens on each port; the `ptrace` call itself is blocked by a system call filter. Together they let the agent read any file on its machine, so anyone who took over its process could too. The unit hides `/etc/shadow`, SSH keys and home folders only from a read by their usual path. Remove both capabilities from the unit if you prefer to lose that link.

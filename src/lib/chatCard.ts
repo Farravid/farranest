@@ -16,6 +16,7 @@ export interface CardArg {
 
 /** What a call does, as a card tells it: names instead of ids where there is one. */
 export function cardArgs(call: Pick<ChatToolCall, 'name' | 'args' | 'action'>): CardArg[] {
+  if (call.name === 'run_command') return [] // its own block tells it all
   const edit = call.name === 'edit_app_config'
   // What it acts on goes first and the incident it is for last, whatever order they come in.
   const place = (k: string) => (k === 'incidentId' ? 2 : call.action?.names?.[k] ? 0 : 1)
@@ -36,6 +37,12 @@ export function cardArgs(call: Pick<ChatToolCall, 'name' | 'args' | 'action'>): 
       const block = BLOCK_ARGS.includes(arg) || /[\r\n]/.test(text)
       return { arg, text, key: `chat.val.${arg}.${text}`, words: false, block }
     })
+}
+
+/** The machine whose command can be stopped from the card, while it runs. */
+export function stoppable(call: Pick<ChatToolCall, 'name' | 'args' | 'state'>): number | null {
+  const id = call.args?.machineId
+  return call.name === 'run_command' && call.state === 'running' && typeof id === 'number' ? id : null
 }
 
 const page = (route: string) => (id: string) => route + encodeURIComponent(id)

@@ -133,6 +133,8 @@ allow_edit() {
   sudo usermod -aG docker farranest-agent
   sudo mkdir -p /etc/systemd/system/farranest-agent.service.d
   doc install "$page" 1 | sudo tee /etc/systemd/system/farranest-agent.service.d/override.conf >/dev/null
+  # The page says to change the section that install.sh writes; two would not load.
+  sudo sed -i '/^allow:/,/^  commands:/d' /etc/farranest/agent.yml
   doc install "$page" 2 | sudo tee -a /etc/farranest/agent.yml >/dev/null
   sudo systemctl daemon-reload
   wait_agent "allowed to change apps"
