@@ -75,7 +75,10 @@ func (s *Server) keysDelete(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 404, "not_found", "That key does not exist")
 		return
 	}
-	s.Auth.DeleteKey(r.Context(), id)
+	if err := s.Auth.DeleteKey(r.Context(), id); err != nil {
+		writeErr(w, 500, "internal", err.Error())
+		return
+	}
 	s.Audit.Record(r.Context(), c.actor(), "apikey.delete", "apikey:"+k.Name, fmt.Sprintf("API key “%s” revoked", k.Name), nil)
 	w.WriteHeader(204)
 }

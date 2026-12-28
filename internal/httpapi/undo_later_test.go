@@ -601,3 +601,30 @@ func TestUndoLeavesTheOneWithItsNumber(t *testing.T) {
 		t.Errorf("windows left: %v", left)
 	}
 }
+
+func TestDeletionsTheDatabaseRefuses(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	a := newAssistant(c)
+	c.do("POST", "/api/v1/apikeys", map[string]any{"name": "probe", "scopes": []string{"read"}}, true)
+	svc := a.do("create_service", map[string]any{"name": "Films", "url": "https://films.example.com", "createMonitor": true})
+	for _, table := range []string{"api_keys", "services"} {
+		a.exec(`CREATE TRIGGER full_` + table + ` BEFORE DELETE ON ` + table + ` BEGIN SELECT RAISE(ABORT,'disk full'); END`)
+	}
+	var key int
+	c.srv.Store.DB.QueryRow(`SELECT max(id) FROM api_keys WHERE name='probe'`).Scan(&key)
+	for _, path := range []string{fmt.Sprintf("/api/v1/apikeys/%d", key), fmt.Sprintf("/api/v1/services/%v", svc["id"])} {
+		if resp, _ := c.do("DELETE", path, nil, true); resp.StatusCode != 500 {
+			t.Errorf("%s: %d", path, resp.StatusCode)
+		}
+	}
+	if !a.exists(svc["monitorId"]) {
+		t.Error("the service stays and lost its monitor")
+	}
+	_, list := c.doList("GET", "/api/v1/audit?limit=50")
+	for _, e := range list {
+		if e["action"] == "apikey.delete" || e["action"] == "service.delete" {
+			t.Errorf("in the log and not done: %v", e)
+		}
+	}
+}

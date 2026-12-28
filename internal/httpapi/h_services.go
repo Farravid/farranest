@@ -462,15 +462,25 @@ func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) 
 		return
 	}
 	undo := serviceSnap{Service: prev, Image: s.serviceImageOf(ctx, id)}
+	var own *monitorSnap
 	// The check created for this service goes with it, unless the
 	// configuration file asks for it.
 	if prev.MonitorID != nil && !s.Engine.Managed(*prev.MonitorID) {
 		if snap, ok := s.deletedMonitor(ctx, *prev.MonitorID); ok && snap.Config.ServiceID != nil && *snap.Config.ServiceID == id {
-			undo.Monitor = snap
-			s.Engine.Delete(ctx, snap.Config.ID)
+			own = snap
 		}
 	}
-	s.Store.DB.ExecContext(ctx, `DELETE FROM services WHERE id=?`, id)
+	if _, err := s.Store.DB.ExecContext(ctx, `DELETE FROM services WHERE id=?`, id); err != nil {
+		writeErr(w, 500, "internal", err.Error())
+		return
+	}
+	if own != nil {
+		if err := s.Engine.Delete(ctx, own.Config.ID); err != nil {
+			s.Log.Error("deleting the monitor of a removed service", "monitor", own.Config.ID, "err", err)
+		} else {
+			undo.Monitor = own
+		}
+	}
 	if prev.Source != "manual" {
 		s.Store.DB.ExecContext(ctx, `UPDATE discovered SET state='dismissed' WHERE source=? AND source_ref=?`, prev.Source, prev.SourceRef)
 	}
