@@ -1434,6 +1434,15 @@ export function LogViewer({ path, live }: { path: string; live?: boolean }) {
   const stick = useRef(true)
   const pausedRef = useRef(paused)
   pausedRef.current = paused
+  // Lines that arrive while paused, shown on resume.
+  const held = useRef<LogLine[]>([])
+  const togglePause = () => {
+    if (paused) {
+      const late = held.current.splice(0)
+      setLines((ls) => [...ls, ...late].slice(-2000))
+    }
+    setPaused(!paused)
+  }
 
   useEffect(() => {
     const id = window.setTimeout(() => setApplied(q), 300)
@@ -1444,6 +1453,7 @@ export function LogViewer({ path, live }: { path: string; live?: boolean }) {
     let closed = false
     let close = () => {}
     setState('loading')
+    held.current = []
     api
       .get<{ lines: unknown[] }>(`${path}?lines=300${applied ? `&q=${encodeURIComponent(applied)}` : ''}`)
       .then((r) => {
@@ -1452,8 +1462,8 @@ export function LogViewer({ path, live }: { path: string; live?: boolean }) {
         setState('ok')
         if (!live) return
         close = stream(`${path}/stream${applied ? `?q=${encodeURIComponent(applied)}` : ''}`, (d) => {
-          if (pausedRef.current) return
-          setLines((ls) => [...ls.slice(-1999), asLine(d)])
+          if (pausedRef.current) held.current = [...held.current.slice(-1999), asLine(d)]
+          else setLines((ls) => [...ls.slice(-1999), asLine(d)])
         })
       })
       .catch(() => !closed && setState('error'))
@@ -1507,7 +1517,7 @@ export function LogViewer({ path, live }: { path: string; live?: boolean }) {
           />
         </div>
         {live && (
-          <button className="btn" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
+          <button className="btn" onClick={togglePause} aria-pressed={paused}>
             {paused ? <Play /> : <Pause />} {paused ? t('logs.resume') : t('logs.pause')}
           </button>
         )}
