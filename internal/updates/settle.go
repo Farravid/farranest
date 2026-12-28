@@ -84,6 +84,12 @@ func (x *exec) ran(ctx context.Context) int {
 	return ranUnknown
 }
 
+// changesImage: false for a fix of the version that already runs. Its digests
+// don't tell: From's comes from the machine and To's from the registry.
+func (x *exec) changesImage() bool {
+	return x.run.From.Tag != x.run.To.Tag || x.run.ChangeKind == "digest"
+}
+
 // resumeCompose finishes a compose run a restart interrupted; false: it was
 // verifying the new version, and that goes on.
 func (x *exec) resumeCompose(ctx context.Context, fresh bool) bool {
@@ -103,7 +109,7 @@ func (x *exec) resumeCompose(ctx context.Context, fresh bool) bool {
 		x.resumeRevert(ctx, "Farranest restarted while it was going back")
 	case x.run.State != RVerifying:
 		x.settle(ctx, why, fresh)
-	case x.ran(ctx) != ranNew:
+	case x.changesImage() && x.ran(ctx) != ranNew:
 		x.unsure(ctx, why)
 	default:
 		return false

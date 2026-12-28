@@ -313,6 +313,9 @@ func (x *exec) reviewAfter(ctx context.Context) bool {
 	about := runAbout(*x.run)
 	about.Fallback = func() string { return "ok (the usual verification)" }
 	verdict, text, _, err := x.m.ask(ctx, "after", x.factsAfter(ctx, x.deployed, "during verification"), about)
+	if ctx.Err() != nil {
+		return false // Farranest is stopping: the next start verifies and asks again
+	}
 	switch {
 	case err != nil:
 		x.step(stepReviewAfter, "skipped", "Without the agent: the usual verification applies")

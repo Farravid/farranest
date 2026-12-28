@@ -237,3 +237,65 @@ func TestReviewDayKeepsTheCopyOfAnUndoneUpdate(t *testing.T) {
 		t.Errorf("copies %s: %+v", snapsOf(h), got)
 	}
 }
+
+// A fix of the version that already runs changes no image: a restart while it
+// is verified goes on verifying.
+func TestResumeVerifyingAFixGoesOn(t *testing.T) {
+	for _, to := range []string{"sha256:new", "sha256:moved", ""} {
+		t.Run(to, func(t *testing.T) {
+			m, h := backupSetup(t)
+			run := interrupted(t, m, h, Version{Tag: "1.2.4", Digest: "sha256:new"}, Version{Tag: "1.2.4", Digest: to}, RVerifying, "ok", time.Now())
+			run.FixID, run.Snapshot = 1, nil
+			m.saveRun(context.Background(), run)
+			h.mu.Lock()
+			ref, _ := upd.ParseImageRef("acme/app:1.2.4")
+			h.setImage("app", ref)
+			h.targets["1:app"].Digests = []string{"docker.io/acme/app@sha256:new"}
+			h.mu.Unlock()
+			m.enqueue(run.ID)
+			if got := waitRun(t, m, run.ID); got.State != RSucceeded {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+}
+
+// Farranest stops while the agent looks at the app: the update does not end
+// well without that look.
+func TestStoppingDuringTheLookAfterAsksAgain(t *testing.T) {
+	m, _ := backupSetup(t)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	m.mu.Lock()
+	base := m.base
+	m.base = ctx
+	m.mu.Unlock()
+	a := &fakeAgent{answers: map[string]string{
+		"before": `{"verdict":"proceed","text":"Nothing odd.","checks":[]}`,
+		"after":  `{"verdict":"ok","text":"Fine."}`,
+	}}
+	m.Agents = perfiles.Func(func(c context.Context, system, user string) (string, error) {
+		if strings.HasPrefix(user, "Phase: after") && ctx.Err() == nil {
+			stop()
+			return "", context.Canceled
+		}
+		return a.ask(c, system, user)
+	})
+	m.Check(base)
+	run, err := m.Apply(base, "1:app", "1.2.4", Actor{Name: "alex", Kind: "user"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, m)
+	if parked, _ := m.Run(base, run.ID); finished(parked.State) {
+		t.Fatalf("ended while stopping: %+v", parked)
+	}
+	m.mu.Lock()
+	m.base = base
+	m.mu.Unlock()
+	m.enqueue(run.ID)
+	got := waitRun(t, m, run.ID)
+	if got.State != RSucceeded || stepOf(got, stepReviewAfter).Status != "ok" || a.n("after") != 1 {
+		t.Fatalf("%+v", got)
+	}
+}
