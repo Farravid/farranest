@@ -62,6 +62,7 @@ type Fleet struct {
 	DockerAPI func() []string
 	// dockerUnresolved are those that did not resolve at the last check.
 	dockerUnresolved []string
+	smartThinned     time.Time // last thinning of the SMART history
 	// AgentDist holds the agent binaries the hub offers; the enrollment
 	// command carries their hashes.
 	AgentDist string

@@ -105,6 +105,32 @@ func TestSilentMachineKeepsItsDisks(t *testing.T) {
 	}
 }
 
+// Thinning reads the whole history, so it runs once a day.
+func TestPruneSmartThinsOnceADay(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	at := c.now().Add(-10 * 24 * time.Hour).Truncate(time.Hour)
+	add := func(from int) {
+		for i := range 3 {
+			f.DB.ExecContext(ctx, `INSERT INTO smart_history (machine_id, disk_id, t, temp, counters) VALUES (1, 'a', ?, 30, '{}')`,
+				at.Add(time.Duration(from+i)*time.Minute).UnixMilli())
+		}
+	}
+	add(0)
+	f.pruneSmart(ctx)
+	add(10)
+	c.add(5 * time.Minute)
+	f.pruneSmart(ctx)
+	if n := rowCount(t, f, `SELECT count(*) FROM smart_history`); n != 4 {
+		t.Fatalf("5 minutes later: %d readings, want 4", n)
+	}
+	c.add(24 * time.Hour)
+	f.pruneSmart(ctx)
+	if n := rowCount(t, f, `SELECT count(*) FROM smart_history`); n != 1 {
+		t.Fatalf("a day later: %d readings, want 1", n)
+	}
+}
+
 func TestSmartIngestMonitorAndProbe(t *testing.T) {
 	f, c := newFleet(t)
 	ctx := context.Background()

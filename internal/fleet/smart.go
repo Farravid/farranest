@@ -476,9 +476,12 @@ func (f *Fleet) loadSmart(ctx context.Context) error {
 func (f *Fleet) pruneSmart(ctx context.Context) {
 	now := f.clock()
 	f.DB.ExecContext(ctx, `DELETE FROM smart_history WHERE t<?`, now.Add(-smartKeep).UnixMilli())
-	full, thin := now.Add(-smartFull).UnixMilli(), smartThin.Milliseconds()
-	f.DB.ExecContext(ctx, `DELETE FROM smart_history WHERE t<? AND rowid NOT IN (
-		SELECT min(rowid) FROM smart_history WHERE t<? GROUP BY machine_id, disk_id, t/?)`, full, full, thin)
+	if now.Sub(f.smartThinned) >= 24*time.Hour { // it reads the whole history
+		f.smartThinned = now
+		full, thin := now.Add(-smartFull).UnixMilli(), smartThin.Milliseconds()
+		f.DB.ExecContext(ctx, `DELETE FROM smart_history WHERE t<? AND rowid NOT IN (
+			SELECT min(rowid) FROM smart_history WHERE t<? GROUP BY machine_id, disk_id, t/?)`, full, full, thin)
+	}
 	type gone struct {
 		machine int64
 		disk    string
