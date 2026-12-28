@@ -161,19 +161,24 @@ func spendCommand(dir, id string, now time.Time) error {
 	}
 	spent[id] = now.Unix()
 	b, _ = json.Marshal(spent)
-	if err := writeSynced(path, b); err != nil {
+	if err := writeSynced(path, b, 0o600); err != nil {
 		return fmt.Errorf("the command can't be written down as used, so it does not run: %w", err)
 	}
 	return nil
 }
 
-func writeSynced(path string, b []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".commands-*")
+// writeSynced replaces path in one step, and a power cut does not undo it or
+// leave it empty.
+func writeSynced(path string, b []byte, mode os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(b)
+	if err == nil {
+		err = f.Chmod(mode)
+	}
 	if err == nil {
 		err = f.Sync()
 	}

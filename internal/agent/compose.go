@@ -287,17 +287,17 @@ func (c *Compose) Write(args agentproto.ComposeWriteArgs) (map[string]string, er
 	}
 	for i, t := range list {
 		// The new content too: Restore needs it to recognise a write cut short.
-		if err := writeSynced(filepath.Join(dir, strconv.Itoa(i)), t.old); err != nil {
+		if err := writeSynced(filepath.Join(dir, strconv.Itoa(i)), t.old, 0o600); err != nil {
 			os.RemoveAll(dir)
 			return nil, err
 		}
-		if err := writeSynced(filepath.Join(dir, strconv.Itoa(i)+".new"), t.new); err != nil {
+		if err := writeSynced(filepath.Join(dir, strconv.Itoa(i)+".new"), t.new, 0o600); err != nil {
 			os.RemoveAll(dir)
 			return nil, err
 		}
 	}
 	man, _ := json.Marshal(saved)
-	if err := writeSynced(filepath.Join(dir, "manifest.json"), man); err != nil {
+	if err := writeSynced(filepath.Join(dir, "manifest.json"), man, 0o600); err != nil {
 		os.RemoveAll(dir)
 		return nil, err
 	}
