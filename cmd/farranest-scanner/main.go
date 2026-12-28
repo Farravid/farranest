@@ -70,7 +70,7 @@ func once(ctx context.Context, args []string) int {
 		e.Encode(res)
 		return 0
 	}
-	fmt.Printf("Subredes: %s · %d dispositivos · %.1f s\n", strings.Join(res.Subnets, ", "), len(res.Devices), float64(res.EndedAt-res.StartedAt)/1000)
+	fmt.Printf("Subnets: %s · %d devices · %.1f s\n", strings.Join(res.Subnets, ", "), len(res.Devices), float64(res.EndedAt-res.StartedAt)/1000)
 	for _, d := range res.Devices {
 		name := d.Names.MDNS
 		if name == "" {
@@ -81,7 +81,7 @@ func once(ctx context.Context, args []string) int {
 		}
 		vendor := d.Vendor
 		if d.Random {
-			vendor = "MAC aleatoria"
+			vendor = "random MAC"
 		}
 		fmt.Printf("  %-15s  %s  %-28.28s  %-24.24s  %s\n", d.IP, d.MAC, vendor, name, strings.Join(d.Via, ","))
 	}

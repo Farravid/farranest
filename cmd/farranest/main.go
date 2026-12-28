@@ -267,7 +267,7 @@ func serve() error {
 	// The AI agents' profiles: their prompts and connections (page "Agentes").
 	prof := &perfiles.Store{DB: st.DB, Lang: func() string { return set.Get().General.Lang() }}
 	if err := prof.Load(ctx); err != nil {
-		return fmt.Errorf("perfiles de agentes: %w", err)
+		return fmt.Errorf("agent profiles: %w", err)
 	}
 	hub := events.NewHub()
 	out := outbound.New()
@@ -659,6 +659,6 @@ func ensureProxyMonitor(ctx context.Context, engine *uptime.Engine, log *slog.Lo
 		Interval: 1800, Retries: 2, RetryInterval: 60,
 	})
 	if err != nil {
-		log.Warn("monitor de proxies de Docker", "err", err)
+		log.Warn("Docker proxies monitor", "err", err)
 	}
 }

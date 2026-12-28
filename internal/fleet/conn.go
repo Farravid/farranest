@@ -75,7 +75,7 @@ func NoAnswer(err error) bool {
 // Call sends one command from the closed set and waits for its result.
 func (c *conn) Call(ctx context.Context, name string, args any) (json.RawMessage, error) {
 	if !agentproto.Commands[name] {
-		return nil, fmt.Errorf("orden desconocida %q", name)
+		return nil, fmt.Errorf("unknown command %q", name)
 	}
 	id := c.nextID()
 	ch := make(chan agentproto.Message, 1)
@@ -233,7 +233,7 @@ func (f *Fleet) serveTransport(ctx context.Context, t agentproto.Transport, loca
 	select {
 	case r := <-ch:
 		if r.err != nil {
-			f.Log.Debug("agente: saludo fallido", "err", r.err)
+			f.Log.Debug("agent: handshake failed", "err", r.err)
 			return
 		}
 		sess = r.s
