@@ -18,6 +18,7 @@ import (
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/handsoff"
+	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/redact"
 )
 
@@ -158,6 +159,9 @@ type commandApproval struct {
 
 // approvedCommand finds in the records the approval this request comes from.
 func (s *Server) approvedCommand(r *http.Request, c *req, machine int64, in commandInput) (a commandApproval, ok bool) {
+	if c.User == nil && c.Key == nil && c.Agent == "" {
+		return s.approvedProposal(r, machine, in)
+	}
 	if c.User == nil || c.Via != "chat" || c.Unasked {
 		return a, false
 	}
@@ -171,6 +175,27 @@ func (s *Server) approvedCommand(r *http.Request, c *req, machine int64, in comm
 		return a, false
 	}
 	return commandApproval{ref: fmt.Sprintf("chat:%d", id), asked: "chat", by: c.actor(), why: why, until: time.UnixMilli(at).Add(agentproto.CommandLife)}, true
+}
+
+// approvedProposal is the approval of a command that an agent proposed with
+// nobody there. The pilot asks, and says only which proposal: who approved it,
+// when, and what, is in the review item they decided on and in the action as it
+// was proposed. While its approval is carried out, the item is still open with
+// its decider written down, which is the only moment this holds.
+func (s *Server) approvedProposal(r *http.Request, machine int64, in commandInput) (a commandApproval, ok bool) {
+	id, err := strconv.ParseInt(r.Header.Get("X-Farranest-Pilot-Action"), 10, 64)
+	if err != nil {
+		return a, false
+	}
+	var at int64
+	if s.Store.DB.QueryRowContext(r.Context(), `SELECT a.source, i.decided_at, i.decided_by, COALESCE(json_extract(a.params,'$.why'),'') FROM pilot_actions a JOIN review_items i ON i.id=a.review_id
+			WHERE a.id=? AND a.action=? AND a.mode='ask' AND a.state='applying' AND i.kind='approval' AND i.state='open' AND i.decided_by<>'' AND i.decided_at>?
+			AND json_extract(a.params,'$.machineId')=? AND json_extract(a.params,'$.command')=? AND json_extract(a.params,'$.sha256')=? AND json_extract(a.params,'$.seen')=?`,
+		id, pilotgate.CommandRun, time.Now().Add(-agentproto.CommandLife).UnixMilli(), machine, in.Command, in.SHA256, in.Seen).Scan(&a.asked, &at, &a.by, &a.why) != nil {
+		return a, false
+	}
+	a.ref, a.until = fmt.Sprintf("pilot:%d", id), time.UnixMilli(at).Add(agentproto.CommandLife)
+	return a, true
 }
 
 func (s *Server) machineCommand(w http.ResponseWriter, r *http.Request, c *req) {

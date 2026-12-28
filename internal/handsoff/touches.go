@@ -181,6 +181,7 @@ func Action(target string, params json.RawMessage) []string {
 		Guest       string `json:"guest"`
 		RunID       int64  `json:"runId"`
 		MonitorID   int64  `json:"monitorId"`
+		Command     string `json:"command"`
 	}
 	json.Unmarshal(params, &in)
 	var out []string
@@ -201,6 +202,10 @@ func Action(target string, params json.RawMessage) []string {
 	}
 	if in.RunID != 0 {
 		out = append(out, fmt.Sprintf("run:%d", in.RunID))
+	}
+	// A command can change anything on its machine.
+	if in.Command != "" {
+		out = append(out, fmt.Sprintf("machine:%d", in.MachineID))
 	}
 	// Whatever fixes what a monitor watches acts on what sustains it.
 	if in.MonitorID != 0 {

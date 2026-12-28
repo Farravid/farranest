@@ -1,7 +1,8 @@
 #!/bin/sh
 # Commands a person approves: off after a new install and after updating an old
 # one, and with the permission the install page documents, not without an
-# approval. Env from install.sh: HUB, API, JAR, CSRF, E2E_WORK, PINS.
+# approval, nor one an agent left proposed without a person's. Env from
+# install.sh: HUB, API, JAR, CSRF, E2E_WORK, PINS.
 set -eu
 . .github/e2e/lib.sh
 
@@ -56,6 +57,41 @@ if sudo test -e "$MARK"; then
   exit 1
 fi
 echo "ok: nothing ran"
+
+# A command that an agent left proposed with nobody there. There is no model
+# here, so its proposal is written as the watchdog would.
+proposed=$(jq -nc --arg c "echo ran >>$MARK" '{command: $c}')
+expect "the card of a proposal" 200 "$(post command/preview "$proposed")"
+params=$(printf '%s\n' "$proposed" | jq -c --argjson m "$id" --slurpfile p "$E2E_WORK/command.json" \
+  '. + {machineId: $m, sha256: $p[0].sha256, seen: $p[0].seen, why: "A test."}')
+data=$(docker volume ls -q | grep 'farranest-data$')
+review=$(sudo sqlite3 -bail -cmd '.timeout 10000' "$(docker volume inspect -f '{{.Mountpoint}}' "$data")/farranest.db" <<SQL
+BEGIN IMMEDIATE;
+INSERT INTO review_items(kind,resource,resource_id,title,created_at)
+  VALUES('approval','pilot','e2e','Run a command on e2e',unixepoch()*1000);
+INSERT INTO pilot_actions(action,target,title,source,mode,state,params,created_at,review_id)
+  VALUES('command.run','incident:e2e','Run a command on e2e','agent:watchdog','ask','awaiting','$params',unixepoch()*1000,last_insert_rowid());
+UPDATE review_items SET undo=json_object('kind','pilot.approve','data',json_object('id',last_insert_rowid())),
+  resource_id=last_insert_rowid() WHERE resource_id='e2e';
+SELECT review_id FROM pilot_actions WHERE id=last_insert_rowid();
+COMMIT;
+SQL
+)
+key=$(req -d '{"name":"e2e approver","scopes":["read","admin"]}' "$API/apikeys" | jq -r .token)
+expect "an API key does not approve it" 403 "$(curl -sS -o "$E2E_WORK/approve.json" -w '%{http_code}' \
+  -X POST -H "Authorization: Bearer $key" "$API/review/$review/approve")"
+if sudo test -e "$MARK"; then
+  echo "FAILED: the proposal ran without a person" >&2
+  exit 1
+fi
+approve() {
+  curl -sS -o "$E2E_WORK/approve.json" -w '%{http_code}' -X POST -b "$JAR" -H "X-Farranest-CSRF: $CSRF" "$API/review/$review/approve"
+}
+expect "an administrator approves it" '20[04]' "$(approve)" || { cat "$E2E_WORK/approve.json" >&2; exit 1; }
+expect "it ran on the machine" ran "$(sudo cat "$MARK")"
+expect "it is not approved twice" '4[0-9][0-9]' "$(approve)"
+expect "it ran once" 1 "$(sudo cat "$MARK" | wc -l)"
+sudo rm "$MARK"
 
 # The agent's own code on real systemd, as its user and through that polkit rule.
 go test -c -o "$E2E_WORK/agent.test" ./internal/agent

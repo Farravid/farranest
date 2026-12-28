@@ -37,6 +37,7 @@ var noTool = map[string][]string{
 	"writes what the assistants are told: only a person does":                                                {"skillsCreate", "skillsUpdate", "skillsDelete", "skillsEnable", "notesCreate", "notesUpdate", "notesAccept", "notesDelete", "learnedSkillDecide"},
 	"shows a change before making it: edit_app_config asks it by itself, and gives what it says in its card": {"containerFilePreview"},
 	"shows a command before a person approves it: run_command asks it by itself":                             {"machineCommandPreview"},
+	"shows a proposed command to the person who decides on it":                                               {"pilotCommand"},
 	"stops a command a person approved: only a person does":                                                  {"machineCommandStop"},
 	"a file for the person to keep: list_monitors and get_monitor give what it holds":                        {"configFileExport"},
 	"takes a file from the person's computer":                                                                {"kumaImportPreview", "kumaImport"},

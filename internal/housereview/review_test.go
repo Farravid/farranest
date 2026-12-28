@@ -431,6 +431,35 @@ func TestActsOnlyOnItsFindings(t *testing.T) {
 	}
 }
 
+func TestProposesACommandOnlyOnTheMachineOfAFinding(t *testing.T) {
+	f := newFixture(t)
+	f.house.Containers[0].MemBytes, f.house.Containers[0].MemLimitBytes = p(uint64(97)), p(uint64(100))
+	asked := int64(0)
+	f.PrepareCommand = func(_ context.Context, machine int64, command, why string) (string, string, string, string, error) {
+		asked = machine
+		return "atlas", "ab", "s1", why, nil
+	}
+	f.model.act = func(c perfiles.Call) (pilotgate.Request, error) {
+		if _, err := c.Act("run_command", map[string]any{"machineId": 2.0, "command": "id", "why": "x"}); err == nil || asked != 0 {
+			t.Error("on a machine without a finding")
+		}
+		return c.Act("run_command", map[string]any{"machineId": 1.0, "command": "docker image prune -f", "why": "the disk is full"})
+	}
+	f.review()
+	r := f.model.req
+	if r == nil || r.Action != pilotgate.CommandRun || !strings.HasPrefix(r.Target, "finding:") || r.Title != "Run a command on atlas" || strings.Contains(r.Detail+r.Reason, "prune") {
+		t.Fatalf("%+v", r)
+	}
+	var in params
+	json.Unmarshal(r.Params, &in)
+	if in.Command != "docker image prune -f" || in.SHA256 != "ab" || in.Seen != "s1" || in.MachineID != 1 || in.FindingID == 0 {
+		t.Fatalf("%s", r.Params)
+	}
+	if strings.Contains(f.sent[0].Message, "prune") {
+		t.Fatalf("the notice carries the command: %s", f.sent[0].Message)
+	}
+}
+
 func TestSchedule(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

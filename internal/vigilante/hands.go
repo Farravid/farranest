@@ -295,7 +295,7 @@ const undoneByPilot = `state='undone' AND note='` + pilotgate.UndoneByPilot + `'
 
 func (p runbookParams) same(q runbookParams) bool {
 	return p.RunbookID == q.RunbookID && p.Target == q.Target && p.Unit == q.Unit && p.TaskID == q.TaskID && p.Guest == q.Guest &&
-		(p.Fix != nil) == (q.Fix != nil) && (p.RunID != 0) == (q.RunID != 0) && sameEdit(p.Edit, q.Edit)
+		(p.Fix != nil) == (q.Fix != nil) && (p.RunID != 0) == (q.RunID != 0) && sameEdit(p.Edit, q.Edit) && p.Command == q.Command
 }
 
 func sameEdit(a, b *appedit.Input) bool {

@@ -609,6 +609,16 @@ without an account, so its port is treated as reachable by anyone
     even one that only reads. The endpoint looks for that confirmation in the
     database, from that same person, instead of believing its caller. API keys, the
     AI agents, the MCP server and the assistant by itself have none;
+  - **the watchdog and the house review can leave one proposed with nobody there**, on the machine of the
+    incident or finding they look at, and one for each. The pilot carries it and cannot approve it: the action
+    is locked to *ask* whatever the policy, and the endpoint looks in the database for the
+    proposal, still being applied, whose approval a person gave in the last 15 minutes, for the same machine, text, digest
+    and card. Approving takes an administrator's session, never a key, a tool or the button of a notice;
+  - **who writes in a log can try to make an agent propose a command.** The log reaches the model as
+    untrusted text, which lowers the risk and does not remove it. So the proposal runs nothing, the card shows
+    it whole with the model's words apart, and the notice says only the machine. What protects the machine is
+    that a person reads the command. A proposal waits for as long as its problem lasts, and opening or approving
+    it checks the problem, the machine, its name and its marks again;
   - the approval is for a text and a machine: the SHA-256 covers the machine's
     fingerprint and the command. The hub compares it, and so does the agent with its own
     fingerprint, which finds a hub that mixes up two commands or two machines;

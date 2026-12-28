@@ -321,7 +321,9 @@ func (r *Runner) newLoop(p perfiles.Profile, mode perfiles.Mode, c perfiles.Call
 	if c.Act != nil && r.Pilot != nil && len(mode.Effects) > 0 {
 		// Effect tools are only described to the model: the agent's own
 		// identity can't run them, the pilot does.
-		for _, d := range r.Tools.Defs(caller.System("read", "restart", "update", "admin")) {
+		who := caller.System("read", "restart", "update", "admin")
+		who.Kind = "user" // run_command is only in a person's list: here it is a proposal for one
+		for _, d := range r.Tools.Defs(who) {
 			if slices.Contains(mode.Effects, d.Name) && d.Effect && !d.Destructive {
 				l.effects[d.Name] = true
 				l.defs = append(l.defs, llm.ToolDef{Name: d.Name, Description: d.Description, Schema: schema(d.Schema)})

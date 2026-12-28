@@ -6555,6 +6555,44 @@
       "link"
     ]
   },
+  "PilotCommand": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "state": {
+        "type": "string"
+      },
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "machineId": {
+        "type": "integer"
+      },
+      "why": {
+        "type": "string",
+        "description": "What the agent says the command is for"
+      },
+      "command": {
+        "type": "string"
+      },
+      "card": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "description": "The CommandPreview of now. Null when the command can't be run"
+      },
+      "refused": {
+        "type": "string",
+        "description": "Why it can't be run now"
+      }
+    }
+  },
   "PilotDigest": {
     "type": "object",
     "properties": {

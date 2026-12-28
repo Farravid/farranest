@@ -4,7 +4,8 @@ import { Check, ChevronDown, Loader2, Cloud, CloudDrizzle, CloudFog, CloudLightn
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
-import type { Approval, BackupsView, Container, Incident, Job, Machine, MapMachine, MapSummary as MapSummaryData, Monitor, PilotAction, PilotStatus, ReviewItem, Service, Status, UpdatesWidget, UptimeSummary, WeatherWidget } from '../api/types'
+import type { Approval, BackupsView, Container, Incident, Job, Machine, MapMachine, MapSummary as MapSummaryData, Monitor, PilotAction, PilotCommand, PilotStatus, ReviewItem, Service, Status, UpdatesWidget, UptimeSummary, WeatherWidget } from '../api/types'
+import { ProposedCommand } from '../components/CommandCard'
 import { useAttention } from '../components/Shell'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Skeleton, StatusDot } from '../components/ui'
@@ -273,6 +274,12 @@ export function WaitingForYou({ focus }: { focus?: number }) {
   const [all, setAll] = useState(false)
   // The pilot's name for a device goes inside that device's «Is this yours?» card, not in a card of its own.
   const naming = useQuery<PilotAction[]>(decisions.some((r) => r.resource === 'pilot') ? '/pilot/actions?state=awaiting&action=devices.name' : null)
+  // Without knowing which ones are commands, none of the pilot's can be approved.
+  const hasPilot = decisions.some((r) => r.resource === 'pilot')
+  const waiting = useQuery<PilotAction[]>(hasPilot ? '/pilot/actions?state=awaiting&action=command.run' : null)
+  const running = useQuery<PilotAction[]>(hasPilot ? '/pilot/actions?state=applying&action=command.run' : null)
+  const known = !!waiting.data && !!running.data
+  const isCommand = (r: ReviewItem) => r.resource === 'pilot' && [...(waiting.data ?? []), ...(running.data ?? [])].some((a) => a.id === Number(r.resourceId))
   const nameFor = new Map<string, ReviewItem>()
   for (const a of naming.data ?? []) {
     const r = decisions.find((d) => d.resource === 'pilot' && Number(d.resourceId) === a.id)
@@ -287,7 +294,23 @@ export function WaitingForYou({ focus }: { focus?: number }) {
   const askedId = asked?.id
   const gone = focus !== undefined && !!review.data && !decisions.some((r) => r.id === focus)
   useEffect(() => {
-    ;(card.current ?? goneNote.current)?.scrollIntoView({ block: 'center' })
+    const el = card.current ?? goneNote.current
+    if (!el) return
+    // What is above and the card itself still load and move it: follow it until
+    // the person takes over.
+    const show = () => el.scrollIntoView({ block: el.offsetHeight > window.innerHeight * 0.7 ? 'start' : 'center' })
+    const follow = new ResizeObserver(show)
+    follow.observe(document.body)
+    const stop = () => follow.disconnect()
+    const acts = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+    acts.forEach((a) => window.addEventListener(a, stop, { once: true, passive: true }))
+    const timer = window.setTimeout(stop, 5000)
+    show()
+    return () => {
+      stop()
+      window.clearTimeout(timer)
+      acts.forEach((a) => window.removeEventListener(a, stop))
+    }
   }, [askedId, gone])
   const shown = all ? cards : cards.slice(0, 3)
 
@@ -296,8 +319,10 @@ export function WaitingForYou({ focus }: { focus?: number }) {
       const ok = await confirm({ title: t('approvals.approveTitle'), body: t('approvals.approveBodyShort', { action: r.summary }), action: t('approvals.approveAction'), danger: true })
       if (!ok) return
     }
+    const command = isCommand(r)
     setBusy(true)
     try {
+      if (command && verb === 'approve') window.setTimeout(() => invalidate('/review'), 1500) // shows the button that stops it
       await api.post(`/review/${r.id}/${verb}`)
       REVIEW_KEYS.forEach((k) => invalidate(k))
       if (focus !== undefined) navigate('/', true)
@@ -305,8 +330,13 @@ export function WaitingForYou({ focus }: { focus?: number }) {
         const to = removedLink(r.resource)
         toast({ text: t('review.removed', { name: r.title }), link: to ? { to, label: t('review.seeIgnored') } : undefined })
       }
-      if (verb === 'approve') toast({ text: t('review.approved', { name: r.title }) })
+      if (verb === 'approve' && command) {
+        const p = await api.post<PilotCommand>(`/pilot/actions/${r.resourceId}/command`).catch(() => null)
+        toast(p?.state === 'failed' ? { text: p.result ?? t('error.generic.title'), tone: 'error' } : { text: t('pcmd.ran') })
+      } else if (verb === 'approve') toast({ text: t('review.approved', { name: r.title }) })
     } catch (e) {
+      // It takes minutes, and a proxy may give up before: the list says how it goes.
+      if (command && !(e instanceof ApiError && e.status >= 400 && e.status < 500)) return REVIEW_KEYS.forEach((k) => invalidate(k))
       if ((e as ApiError).status === 409) {
         invalidate('/review')
         const changed = (e as ApiError).code === 'machine_changed'
@@ -344,6 +374,7 @@ export function WaitingForYou({ focus }: { focus?: number }) {
                 {shown.map((r) => {
                   const approval = r.resource === 'action' ? approvals.data?.find((a) => a.id === Number(r.resourceId)) : undefined
                   const name = r.resource === 'device' ? nameFor.get(String(r.resourceId)) : undefined
+                  const command = isCommand(r)
                   return (
                     <li key={r.id} className="well" ref={r === asked ? card : undefined} data-asked={r === asked || undefined}>
                       <p className="ov-dec__meta">
@@ -357,10 +388,10 @@ export function WaitingForYou({ focus }: { focus?: number }) {
                         )}
                       </p>
                       <p className="ov-strong">{r.resource === 'device' ? <Link to={`/infrastructure/network/${encodeURIComponent(String(r.resourceId))}`}>{r.title}</Link> : r.title}</p>
-                      <p className="ov-dec__sum">
+                      {!command && <p className="ov-dec__sum">
                         {r.resource === 'action' && <span style={{ color: 'var(--down)' }}>{t('review.destructive')} · </span>}
                         {r.summary}
-                      </p>
+                      </p>}
                       {approval?.detail && (
                         <details className="adetail">
                           <summary>{t('approvals.detail')}</summary>
@@ -374,7 +405,13 @@ export function WaitingForYou({ focus }: { focus?: number }) {
                           </pre>
                         </details>
                       )}
-                      {r.deciding ? (
+                      {command ? (
+                        isAdmin ? (
+                          <ProposedCommand id={Number(r.resourceId)} deciding={r.deciding ? (r.decidedBy ?? '') : undefined} busy={busy} decide={(verb) => void decide(r, verb)} />
+                        ) : (
+                          <p className="ov-dec__sum">{t('pcmd.admin')}</p>
+                        )
+                      ) : r.resource === 'pilot' && !known ? null : r.deciding ? (
                         <p className="ov-dec__busy" role="status">
                           <Loader2 className="spin" size={14} aria-hidden="true" /> {t('review.deciding', { who: r.decidedBy ?? '' })}
                         </p>

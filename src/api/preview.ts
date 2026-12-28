@@ -33,7 +33,7 @@ import type {
   ChatConversation,
   ChatMessage,
   ChatToolCall,
-  PilotAction,
+  PilotAction, PilotCommand,
   PilotDigest,
   PilotMode,
   PilotStatus,
@@ -1154,7 +1154,7 @@ const atlasCpu = Array.from({ length: 30 }, (_, k) => Math.round(wave(22, 10, k,
 const machines: Machine[] = [
   {
     id: 1, name: 'atlas', hostname: 'atlas.home.arpa', os: 'linux', osVersion: 'Ubuntu 24.04.3 LTS', chassis: 'desktop', arch: 'amd64', agentVersion: '0.2.0',
-    power: 'always', status: 'up', statusSince: iso(now() - 12 * DAY), lastSeen: iso(now() - 8000), uptimeSeconds: 12 * 86400 + 3 * 3600, local: true, checks: 'ready', look: 'ready', edit: 'ready', commands: 'disabled', fingerprint: 'SHA256:q3Vt…F8a1',
+    power: 'always', status: 'up', statusSince: iso(now() - 12 * DAY), lastSeen: iso(now() - 8000), uptimeSeconds: 12 * 86400 + 3 * 3600, local: true, checks: 'ready', look: 'ready', edit: 'ready', commands: 'ready', fingerprint: 'SHA256:q3Vt…F8a1',
     cpu: { pct: 23, load1: 1.71, cores: 16, tempC: 64 },
     mem: { usedBytes: 35 * GB, totalBytes: 64 * GB, pct: 54.7 },
     swap: { usedBytes: 0.3 * GB, totalBytes: 8 * GB, pct: 3.8 },
@@ -1649,11 +1649,11 @@ const demoAgents: DemoAgent[] = [
   {
     id: 'watchdog', title: 'Watchdog', purpose: 'Diagnoses every incident: what failed and why, and looks for the common cause when several fail at once.',
     toolsNote: 'Reads the incident, the logs and the map with its own permissions (read and logs). It can ask for ONE action on what failed or what it depends on; the pilot carries it out.', tools: [],
-    model: agentModel(null), choice: null, autonomy: 'auto', acts: { actions: ['runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit'], policies: { 'runbooks.on_alert': 'auto', 'guests.start': 'auto', 'updates.revert': 'auto', 'monitors.fix': 'auto', 'config.edit': 'ask' }, mixed: false, brakedSince: null }, decides: { kind: 'restarts', policy: 'auto' }, budget: noBudget(), ...works(), modified: false, version: 0, updatedBy: null, updatedAt: null,
+    model: agentModel(null), choice: null, autonomy: 'auto', acts: { actions: ['runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit', 'command.run'], policies: { 'runbooks.on_alert': 'auto', 'guests.start': 'auto', 'updates.revert': 'auto', 'monitors.fix': 'auto', 'config.edit': 'ask', 'command.run': 'ask' }, mixed: false, brakedSince: null }, decides: { kind: 'restarts', policy: 'auto' }, budget: noBudget(), ...works(), modified: false, version: 0, updatedBy: null, updatedAt: null,
     modes: [modeOf('diagnosis', 'Diagnosis', 'One minute after an incident opens (those that start together, in a single call), and once more if its action did not fix it.',
       'A summary, the cause, the confidence, the evidence and what to do, next to the incident. At most one action.', 900,
       '{"summary": "...", "cause": "...", "confidence": "high|medium|low", "evidence": ["..."], "recommendation": "..."}',
-      ['get_incident', 'get_monitor', 'container_logs', 'unit_logs', 'get_machine', 'machine_metrics', 'list_containers', 'homelab_changes', 'get_homelab_node', 'list_pilot_actions'], ['run_runbook', 'restart_unit', 'run_task', 'start_guest', 'revert_update', 'edit_monitor', 'edit_app_config'])],
+      ['get_incident', 'get_monitor', 'container_logs', 'unit_logs', 'get_machine', 'machine_metrics', 'list_containers', 'homelab_changes', 'get_homelab_node', 'list_pilot_actions'], ['run_runbook', 'restart_unit', 'run_task', 'start_guest', 'revert_update', 'edit_monitor', 'edit_app_config', 'run_command'])],
     activity: { today: 0, week: 0, errors: 0, corrections: 0, actions: 0, last: null }, recent: [],
     criteria: '', originalCriteria: 'You are the Farranest watchdog. Farranest is a homelab dashboard. When something fails, you find out what failed and why.\n\n- If several incidents start at once, look first for a common cause (a network, a VPN, a dependency).\n- Ask for an action only if the evidence supports it; if restarting will not fix it, say so and ask for nothing.',
     versions: [], saved: [],
@@ -1671,9 +1671,9 @@ const demoAgents: DemoAgent[] = [
   {
     id: 'review', title: 'House review', purpose: 'Looks at the whole homelab once a day for what is not a failure yet, and tells only what is new.',
     toolsNote: 'Farranest reads every machine, container, backup and connection and hands over what is odd, with its proof. It can also query with read-only tools, and ask for an action on what it finds; the pilot decides.', tools: [],
-    model: agentModel(null), choice: null, autonomy: 'auto', acts: { actions: ['runbooks.on_alert', 'config.edit'], policies: { 'runbooks.on_alert': 'auto', 'config.edit': 'ask' }, mixed: false, brakedSince: null }, decides: { kind: 'restarts', policy: 'auto' }, budget: noBudget(), ...works('02:00'), reasoning: 'high', modified: false, version: 0, updatedBy: null, updatedAt: null,
+    model: agentModel(null), choice: null, autonomy: 'auto', acts: { actions: ['runbooks.on_alert', 'config.edit', 'command.run'], policies: { 'runbooks.on_alert': 'auto', 'config.edit': 'ask', 'command.run': 'ask' }, mixed: false, brakedSince: null }, decides: { kind: 'restarts', policy: 'auto' }, budget: noBudget(), ...works('02:00'), reasoning: 'high', modified: false, version: 0, updatedBy: null, updatedAt: null,
     modes: [modeOf('house', 'House', 'Once a day at the time set here, over the whole homelab in parts, and when a person presses "Review now".', 'Which findings deserve a person’s time, why and what to do.', 4000,
-      '{"findings": [{"id": 1, "tell": true, "why": "...", "todo": "..."}], "also": []}', ['container_logs', 'unit_logs', 'get_machine', 'machine_metrics', 'homelab_changes'], ['run_runbook', 'restart_unit', 'run_task', 'edit_app_config'])],
+      '{"findings": [{"id": 1, "tell": true, "why": "...", "todo": "..."}], "also": []}', ['container_logs', 'unit_logs', 'get_machine', 'machine_metrics', 'homelab_changes'], ['run_runbook', 'restart_unit', 'run_task', 'edit_app_config', 'run_command'])],
     activity: { today: 0, week: 0, errors: 0, corrections: 0, actions: 0, last: null }, recent: [],
     criteria: '', originalCriteria: 'You are the Farranest house review. Farranest is a homelab dashboard. Once a day you look at what is odd in the whole house and decide what deserves a person’s time.',
     versions: [], saved: [],
@@ -1704,17 +1704,18 @@ for (const a of demoAgents) a.criteria = a.originalCriteria
 const agentOf = (id: string) => demoAgents.find((a) => a.id === id) ?? fail(404, 'unknown_agent', 'That agent does not exist')
 const agentView = ({ saved: _s, choice, log, ...a }: DemoAgent): AgentDetail => ({ ...a, model: agentModel(choice), activity: counts(log), recent: [...log].reverse().slice(0, 20) })
 const sameChoice = (x: Choice, y: Choice) => x?.connection === y?.connection && (x?.model ?? '') === (y?.model ?? '')
+const ALWAYS_ASKS = ['config.edit', 'command.run']
 // The autonomy is the pilot's policy, not part of a version.
 const agentAutonomy = (a: DemoAgent, autonomy: AgentAutonomy, only?: string[]) => {
   if (!a.acts) fail(400, 'invalid_agent_change', 'This agent does not act, so it has no autonomy')
   const acts = a.acts!
-  const to = (x: string): AgentAutonomy => (autonomy === 'auto' && x === 'config.edit' ? 'ask' : autonomy)
+  const to = (x: string): AgentAutonomy => (autonomy === 'auto' && ALWAYS_ASKS.includes(x) ? 'ask' : autonomy)
   const changes = acts.actions.filter((x) => acts.policies[x] !== to(x) && (!only?.length || only.includes(x)))
   if (autonomy === 'auto' && !only?.length && changes.length) fail(400, 'invalid_agent_change', `Name in "actions" what it may do without asking: ${changes.join(', ')}`)
   for (const x of changes) acts.policies[x] = to(x)
-  const alone = acts.actions.filter((x) => x !== 'config.edit').map((x) => acts.policies[x])
+  const alone = acts.actions.filter((x) => !ALWAYS_ASKS.includes(x)).map((x) => acts.policies[x])
   a.autonomy = alone.includes('never') ? 'never' : alone.includes('ask') ? 'ask' : 'auto'
-  acts.mixed = acts.actions.some((x) => acts.policies[x] !== (a.autonomy === 'auto' && x === 'config.edit' ? 'ask' : a.autonomy))
+  acts.mixed = acts.actions.some((x) => acts.policies[x] !== (a.autonomy === 'auto' && ALWAYS_ASKS.includes(x) ? 'ask' : a.autonomy))
   if (autonomy === 'auto') acts.brakedSince = null
 }
 const agentSave = (a: DemoAgent, criteria: string, choice: Choice, budget: number, note: string) => {
@@ -2011,6 +2012,7 @@ GET /api/v1/pilot|pilot|read|Pilot state and policy
 PUT /api/v1/pilot|pilot|admin|Change the pilot: pause, cap, policies, digest and AI (people only)
 GET /api/v1/pilot/actions|pilot|read|What the pilot has done (filter by state and action)
 POST /api/v1/pilot/actions/{id}/undo|pilot|admin|Undo a pilot action
+POST /api/v1/pilot/actions/{id}/command|pilot|admin|Look again at a proposed command before deciding (people only)
 POST /api/v1/pilot/run|pilot|admin|Review now
 GET /api/v1/pilot/digest|pilot|read|Preview of the daily or weekly digest
 POST /api/v1/pilot/digest/send|pilot|admin|Send the digest now
@@ -3321,6 +3323,7 @@ const PILOT_POLICIES: [string, string, string][] = [
   ['updates.revert', 'Go back from an update', 'When an app breaks right after Farranest updated it, the Vigilante agent goes back to the version before, only from a patch that moves no data, and checks that the alert closes.'],
   ['monitors.fix', 'Correct a monitor', "When the app is healthy and answers its monitor with a login, the Vigilante agent makes the monitor accept that answer too. The address never changes, and it is undone if the monitor doesn't pass."],
   ['config.edit', 'Change the configuration of an app', 'When a wrong setting causes an alert, prepares the change of its compose file or configuration for a person to approve. If the app does not work with it, the file goes back as it was.'],
+  ['command.run', 'Run a command on a machine', "When only a command fixes an alert, leaves it prepared for an administrator to read and approve in Farranest. It runs once, on a machine whose agent allows commands, and it can't be undone."],
   ['monitors.archive', 'Archive checks of services that no longer exist', 'When a service disappears from its source for 24 h (container deleted, route removed from the proxy), archives the service and its checks. While this action is on automatic, what the pilot archived is deleted 30 days later; what anyone else archived stays.'],
 ]
 let pilotSet = {
@@ -3364,6 +3367,14 @@ pilotAdd(6 * MIN, 'runbooks.on_alert', 'incident:21', 'Restart gluetun because o
   a.reviewId = rid
   review.unshift({ id: rid, kind: 'approval', resource: 'pilot', resourceId: a.id, title: a.title, summary: 'Low-risk Redis patch, released 4 days ago. The pilot proposes it and waits for your go-ahead.', createdAt: a.createdAt, actorKind: 'system', undoable: false })
 }
+// The house review's, for its finding of the /srv disk.
+const DEMO_COMMAND = 'docker image prune --all --force --filter until=720h'
+const DEMO_WHY = 'The disk /srv fills up with old images: this deletes those no container uses and that are over 30 days old. Farranest has no tool that does it.'
+{
+  const a = pilotAdd(7 * HOUR, 'command.run', 'finding:1', 'Run a command on atlas', 'The disk /srv of atlas will be full in 9 days', 'awaiting', { source: 'agent:review', mode: 'ask', note: 'Awaiting your approval', link: '/automation/review' })
+  a.reviewId = 71
+  review.unshift({ id: 71, kind: 'approval', resource: 'pilot', resourceId: a.id, title: a.title, summary: a.reason, createdAt: a.createdAt, actorKind: 'system', undoable: false })
+}
 
 function pilotStatus(): PilotStatus {
   const dayStart = new Date(new Date(now()).setHours(0, 0, 0, 0)).getTime()
@@ -3391,7 +3402,7 @@ function pilotDecide(id: number, approve: boolean) {
   if (approve) {
     a.appliedAt = iso(now())
     a.verifiedAt = iso(now())
-    a.result = 'Updated and verified'
+    a.result = a.action === 'command.run' ? 'The command ended with exit code 0. The house review no longer finds it' : 'Updated and verified'
   }
   emit('pilot', { id })
 }
@@ -3448,6 +3459,14 @@ on('GET', '/pilot/actions', (_m, _b, q) => {
   const byOrigin = (a: PilotAction) => (or === 'rules' ? a.source === 'rule' : or === 'agents' ? a.source !== 'rule' : true)
   const when = (a: PilotAction) => a.verifiedAt ?? a.appliedAt ?? a.createdAt
   return pageOf([...pilotActions].sort((x, y) => when(y).localeCompare(when(x)) || y.id - x.id).filter((a) => (!st || a.state === st) && (!ac || a.action === ac) && byOrigin(a)), q, 50)
+})
+on('POST', '/pilot/actions/{id}/command', (m): PilotCommand => {
+  const a = pilotActions.find((x) => x.id === +m[1] && x.action === 'command.run') ?? fail(404, 'not_found', 'That action does not exist')
+  const mc = machines[0]
+  return {
+    id: a.id, state: a.state, result: a.result, machineId: mc.id, why: DEMO_WHY, command: DEMO_COMMAND, refused: '',
+    card: a.state !== 'awaiting' ? null : { machine: mc.name, hostname: 'atlas', fingerprint: mc.fingerprint ?? '', user: 'root', shown: DEMO_COMMAND, odd: false, sha256: sha('command').slice(7), handsOff: [], minutes: 5 },
+  }
 })
 on('POST', '/pilot/actions/{id}/undo', (m) => {
   const a = pilotActions.find((x) => x.id === +m[1]) ?? fail(404, 'not_found', 'That action does not exist')

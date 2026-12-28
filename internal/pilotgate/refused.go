@@ -37,6 +37,7 @@ type change struct {
 		Old  string `json:"old"`
 		New  string `json:"new"`
 	} `json:"edit"`
+	Command string `json:"command"`
 }
 
 // Refused says whether a person already said no to the change r asks for on
@@ -74,6 +75,10 @@ func Refused(ctx context.Context, db *sql.DB, r Request) bool {
 			}
 		case ConfigEdit:
 			if state != "done" && want.Edit != nil && was.Edit != nil && was.ContainerID == want.ContainerID && *was.Edit == *want.Edit {
+				return true
+			}
+		case CommandRun:
+			if state != "done" && want.Command != "" && was.MachineID == want.MachineID && was.Command == want.Command {
 				return true
 			}
 		default:

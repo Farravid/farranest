@@ -76,6 +76,10 @@ func newReview(d reviewDeps) *housereview.Service {
 		PrepareEdit: func(ctx context.Context, container string, in *appedit.Input) (string, error) {
 			return vigilante.PrepareEdit(ctx, d.doer, who, container, in)
 		},
+		PrepareCommand: func(ctx context.Context, machine int64, command, why string) (string, string, string, string, error) {
+			p, err := vigilante.PrepareCommand(ctx, d.doer, who, machine, command, why)
+			return p.Machine, p.SHA256, p.Seen, p.Why, err
+		},
 		Agents: d.agents,
 		AIOn:   func() bool { e := d.agents.Endpoint(housereview.Agent); return e.Enabled && e.Model != "" },
 		Daily: func() schedule.Daily {

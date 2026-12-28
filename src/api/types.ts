@@ -1464,7 +1464,7 @@ export interface UpdateFix {
 
 // ---------- Phase 8: autopilot ----------
 export type PilotMode = 'auto' | 'ask' | 'never'
-export const PILOT_ACTIONS = ['services.accept', 'services.classify', 'devices.name', 'thresholds.tune', 'updates.patch', 'runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit', 'monitors.archive'] as const
+export const PILOT_ACTIONS = ['services.accept', 'services.classify', 'devices.name', 'thresholds.tune', 'updates.patch', 'runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit', 'command.run', 'monitors.archive'] as const
 export type PilotActionId = (typeof PILOT_ACTIONS)[number]
 
 export interface PilotPolicy {
@@ -1529,6 +1529,20 @@ export interface PilotAction {
   reviewId: number | null
   /** Path inside the web app ("/uptime/12"). */
   link: string | null
+}
+
+/** A command an agent proposed with nobody there, looked at again now. */
+export interface PilotCommand {
+  id: number
+  state: PilotActionState
+  /** Why it no longer waits. */
+  result: string | null
+  machineId: number
+  why: string
+  command: string
+  /** null when it can't be run now: refused says why. */
+  card: ChatCommand | null
+  refused: string
 }
 
 export interface PilotDigest {

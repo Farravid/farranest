@@ -11,7 +11,7 @@ import { useSession } from '../session'
 /** The pilot's actions on the page: the plain rules, and the watchdog's, whose own page sets them all at
  * once. thresholds.tune goes to the self-improvement, so it doesn't show. */
 const RULES = ['services.accept', 'services.classify', 'devices.name', 'updates.patch', 'monitors.archive']
-const WATCHDOG = ['runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit']
+const WATCHDOG = ['runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit', 'command.run']
 
 export function useSavePilot() {
   const { t } = useI18n()

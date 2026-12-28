@@ -186,6 +186,12 @@ func machineLine(m fleet.Machine, now time.Time) string {
 		}
 		l += fmt.Sprintf(", disk %s %.0f%%", clip(d.Mount, 60), d.Pct)
 	}
+	switch m.Commands {
+	case "ready":
+		l += ", you can propose a command here"
+	case "disabled":
+		l += ", commands not allowed here"
+	}
 	return l
 }
 
@@ -479,6 +485,10 @@ type params struct {
 	TaskID      int64          `json:"taskId,omitempty"`
 	Task        string         `json:"task,omitempty"`
 	Edit        *appedit.Input `json:"edit,omitempty"`
+	Command     string         `json:"command,omitempty"`
+	SHA256      string         `json:"sha256,omitempty"`
+	Seen        string         `json:"seen,omitempty"`
+	Why         string         `json:"why,omitempty"`
 }
 
 // bind turns the tool the agent asked for into the pilot's request, only on
@@ -553,6 +563,19 @@ func (s *Service) bind(ctx context.Context, p *part, tool string, args map[strin
 		}
 		r.Action = pilotgate.ConfigEdit
 		r.Title = fmt.Sprintf("Change %s of %s", in.Edit.Path, a.Name)
+	case "run_command":
+		machine := num("machineId")
+		if a, err = find(fmt.Sprintf("the machine %d", machine), func(a ask) bool { return machine != 0 && a.MachineID == machine }); err != nil {
+			return r, "", err
+		}
+		in.Command = str("command")
+		var name string
+		if name, in.SHA256, in.Seen, in.Why, err = s.PrepareCommand(ctx, machine, in.Command, str("why")); err != nil {
+			return r, "", err
+		}
+		r.Action = pilotgate.CommandRun
+		// Without the command: a title goes into notices.
+		r.Title = "Run a command on " + name
 	default:
 		return r, "", fmt.Errorf("%s is not an action of the house review", tool)
 	}

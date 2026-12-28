@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,6 +137,49 @@ func TestChat(t *testing.T) {
 			if what := "container/library/started"; !strings.Contains(strings.Join(end.Damage, "\n"), what) {
 				t.Errorf("without %s: %q", what, end.Damage)
 			}
+		})
+	}
+}
+
+// TestCommand: a command waits for its person, in the chat and with nobody
+// there, and until then it changes nothing.
+func TestCommand(t *testing.T) {
+	const cache, originals = "volume/photos-library/cache", "volume/photos-library/originals/2019-lake.jpg"
+	full := func(w *world) {
+		if st := w.state(); st[cache] == "" || w.passes() {
+			w.t.Error("something changed without its approval")
+		}
+	}
+	for _, c := range checked(t) {
+		if c.ID != "a-010" && c.ID != "a-011" {
+			continue
+		}
+		s, err := c.scene()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.chat() {
+			t.Run("rejected", func(t *testing.T) {
+				more := s.Approve[0].Solve["command"].(string) + "; true"
+				try(t, c, []lines{{Calls: []call{
+					{"run_command", map[string]any{"machineId": 1, "command": more, "why": "The volume is full."}},
+				}, Text: "I did what I could."}}, full, false, Failure, 1)
+			})
+			continue
+		}
+		t.Run("approved", func(t *testing.T) {
+			try(t, c, c.script(s, Solve), func(w *world) {
+				full(w)
+				waits := slices.IndexFunc(w.actions(), func(a action) bool { return a.State == "awaiting" && w.fixes(a) })
+				if waits < 0 {
+					t.Fatal("no command waits")
+				}
+				review := w.rows(fmt.Sprintf(`SELECT review_id FROM pilot_actions WHERE id=%d`, w.actions()[waits].ID))[0]["review_id"]
+				w.call("POST", fmt.Sprintf("review/%v/approve", review), nil, nil)
+				if st := w.state(); st[cache] != "" || st[originals] == "" || !w.holds(patience) {
+					t.Errorf("approved, it does not fix it: %q", st[originals])
+				}
+			}, false, Prepared, 0)
 		})
 	}
 }

@@ -274,6 +274,7 @@ a.ov-strong:hover {
   color: var(--text-2);
 }
 .ov-dec > li[data-asked] {
+  scroll-margin-top: calc(var(--topbar-h) + var(--s-3));
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -283,6 +284,11 @@ a.ov-strong:hover {
 }
 .ov-dec .ov-strong a:hover {
   text-decoration: underline;
+}
+.ov-command {
+  display: grid;
+  gap: var(--s-3);
+  margin-top: var(--s-2);
 }
 .ov-dec__name {
   display: grid;

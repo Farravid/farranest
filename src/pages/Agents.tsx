@@ -13,6 +13,9 @@ import { PausedNote, PauseButton, PilotSettings, Rules } from './Pilot'
 import { Figs } from './Tasks'
 import { claudeModels } from './AiConnections'
 
+/** What waits for a person each time, whatever its policy says. */
+const ALWAYS_ASKS = ['config.edit', 'command.run']
+
 /** What a call ended in, in a word or two: the verdict, or «error». */
 function outcome(t: T, e: AgentActivity) {
   const verdict = e.verdict && ['ok', 'review', 'problem', 'proceed', 'wait', 'broken', 'braked'].includes(e.verdict) ? t(`rv.verdict.${e.verdict}` as Key) : e.verdict
@@ -411,15 +414,15 @@ export function AgentDetailPage({ id }: { id: string }) {
     if (autonomyDirty && acts) {
       body.autonomy = au
       if (au === 'auto') {
-        // A change of configuration always asks, whatever its policy says.
-        const alone = acts.actions.filter((x) => x !== 'config.edit' && acts.policies[x] !== 'auto')
-        const edits = acts.policies['config.edit'] === 'never'
+        // A change of configuration and a command always ask, whatever their policy says.
+        const alone = acts.actions.filter((x) => !ALWAYS_ASKS.includes(x) && acts.policies[x] !== 'auto')
+        const asks = acts.actions.filter((x) => ALWAYS_ASKS.includes(x) && acts.policies[x] === 'never')
         const says = [
           alone.length > 0 && t('ag.autoBody', { actions: alone.map(actionName).join(', ') }),
-          edits && t('ag.autoEdits', { action: actionName('config.edit') }),
+          asks.length > 0 && t('ag.autoEdits', { action: asks.map(actionName).join(', ') }),
         ].filter(Boolean)
         if (says.length && !(await confirm({ title: t('ag.autoTitle'), body: says.join(' '), action: t('ag.autoAction') }))) return
-        body.actions = edits ? [...alone, 'config.edit'] : alone
+        body.actions = [...alone, ...asks]
       }
     }
     setBusy(true)

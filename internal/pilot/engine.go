@@ -460,6 +460,11 @@ func (p *Pilot) askNotify(ctx context.Context, reviewID int64, r pilotgate.Reque
 	if summary != "" {
 		msg = fmt.Sprintf("Action: %s. According to the AI, check it before approving: %s", r.Title, summary)
 	}
+	if r.Action == pilotgate.CommandRun {
+		// Not even the agent's reason, which may quote the command: a notice
+		// goes through other servers and stays on a locked screen.
+		msg = fmt.Sprintf("Action: %s. Read the whole command in Farranest before you decide.", r.Title)
+	}
 	if len(r.Detail) > maxNotice {
 		msg = fmt.Sprintf("Action: %s. What it changes does not fit in a notice: read all of it in Farranest before you decide.", r.Title)
 	}
@@ -560,6 +565,13 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 		return decidedElsewhere(a)
 	}
 	same, err := p.unchanged(ctx, a)
+	if a.Action == pilotgate.CommandRun {
+		p.checkAgain(ctx, a)
+		var in runbookParams
+		if a.param(&in) == nil && !p.overFor(ctx, a, &in) { // run says that it is over
+			_, same, err = p.commandCard(ctx, a)
+		}
+	}
 	if err != nil {
 		// Nothing was tried: it goes on waiting, and whoever approved hears why.
 		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='awaiting', note=? WHERE id=?`, a.Note, id)

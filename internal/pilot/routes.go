@@ -38,6 +38,8 @@ func (p *Pilot) Routes() []Route {
 			Summary: "What the pilot did and proposed, newest first (state, action, limit)", Handler: p.hActions},
 		{Method: "POST", Path: "/api/v1/pilot/actions/{id}/undo", Scope: "admin", OperationID: "pilotUndo", Response: "PilotAction",
 			Summary: "Undoes a pilot action", Handler: p.hUndo},
+		{Method: "POST", Path: "/api/v1/pilot/actions/{id}/command", Scope: "admin", PersonOnly: true, OperationID: "pilotCommand", Response: "PilotCommand",
+			Summary: "What a person has to know to decide on a command an agent proposed. Looks at the problem again and ends the proposal if it is no longer needed. Runs nothing", Handler: p.hCommand},
 		{Method: "POST", Path: "/api/v1/pilot/run", Scope: "admin", OperationID: "pilotRun", Response: "Object",
 			Summary: "Looks now for what needs doing", Handler: p.hRun},
 		{Method: "GET", Path: "/api/v1/pilot/digest", Scope: "read", OperationID: "pilotDigest", Response: "PilotDigest",

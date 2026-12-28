@@ -69,8 +69,8 @@ type shellHouse struct {
 	seen     string
 }
 
-func newShellHouse(t *testing.T) *shellHouse {
-	c, _, _ := newFleetServer(t)
+func newShellHouse(t *testing.T, extra ...func(*Server)) *shellHouse {
+	c, _, _ := newFleetServer(t, extra...)
 	c.setup()
 	c.srv.HandsOff = &handsoff.Marks{DB: c.srv.Store.DB}
 	h := &shellHouse{client: c, pa: &shellPeer{}, pb: &shellPeer{}, cmd: "systemctl reset-failed web.service"}

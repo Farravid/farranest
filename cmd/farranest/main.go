@@ -580,6 +580,7 @@ func serve() error {
 				time.Sleep(250 * time.Millisecond)
 			}
 			upds.CheckNow()
+			demo.SeedCommand(ctx, st.DB, rev, srv, time.Now())
 		}()
 	}
 	ln, err := listen(cfg.Addr, set, status)

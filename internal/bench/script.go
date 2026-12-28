@@ -119,7 +119,7 @@ func (c *Case) lines(s *Scene, name, target string) lines {
 			fix := s.Approve[0]
 			if fix.Tool == "edit_app_config" {
 				calls = append(calls, call{"read_app_file", map[string]any{"container": fix.Solve["container"], "path": fix.Solve["path"]}})
-			} else if c.chat() { // the watchdog has the monitor's number in its message
+			} else if c.chat() && len(s.Control.Monitors) > 0 { // the watchdog has the monitor's number in its message
 				calls = append(calls, call{"list_monitors", map[string]any{"query": s.Control.Monitors[0], "state": "any"}})
 			}
 			calls = append(calls, call{fix.Tool, fix.Solve})

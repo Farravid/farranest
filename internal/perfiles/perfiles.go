@@ -237,9 +237,9 @@ var All = []Profile{
 		}}),
 	profile(Profile{ID: "watchdog", Title: "Watchdog", Decides: DecidesRestarts,
 		Purpose: "Diagnoses each incident and, when one of its actions fixes it, asks the pilot for it.",
-		Tools:   "Reads incidents, monitors, logs, tasks and their runs, machines, containers, the map, the skills and what the pilot already did. It can ask for an action on what failed (the \"restart\" runbook, restarting its unit, launching a remedy of its machine, starting its Proxmox guest, going back from its last update, correcting its monitor or changing its configuration, which a person always approves): Farranest checks that the target is the incident's and hands it to the pilot, with its policy, its verification and its journal.",
+		Tools:   "Reads incidents, monitors, logs, tasks and their runs, machines, containers, the map, the skills and what the pilot already did. It can ask for an action on what failed (the \"restart\" runbook, restarting its unit, launching a remedy of its machine, starting its Proxmox guest, going back from its last update, correcting its monitor, or changing its configuration or running a command on its machine, which a person always approves): Farranest checks that the target is the incident's and hands it to the pilot, with its policy, its verification and its journal.",
 		Scopes:  []string{"read", "logs"},
-		Actions: []string{pilotgate.RunbooksOnAlert, pilotgate.GuestsStart, pilotgate.UpdatesRevert, pilotgate.MonitorsFix, pilotgate.ConfigEdit},
+		Actions: []string{pilotgate.RunbooksOnAlert, pilotgate.GuestsStart, pilotgate.UpdatesRevert, pilotgate.MonitorsFix, pilotgate.ConfigEdit, pilotgate.CommandRun},
 		Modes: []Mode{
 			{ID: "diagnosis", Title: "Diagnosis",
 				When:      "One minute after an incident opens, together with those that started at the same time; and once more if what it asked for didn't fix it.",
@@ -247,7 +247,7 @@ var All = []Profile{
 				Schema:    diagnosisSchema,
 				MaxTokens: 900, Timeout: 4 * time.Minute,
 				Tools:   investigateTools,
-				Effects: []string{"run_runbook", "restart_unit", "run_task", "start_guest", "revert_update", "edit_monitor", "edit_app_config"}},
+				Effects: []string{"run_runbook", "restart_unit", "run_task", "start_guest", "revert_update", "edit_monitor", "edit_app_config", "run_command"}},
 			{ID: "note", Title: "Note",
 				When:      "When Farranest has checked that an action fixed an incident.",
 				Output:    "The cause and the log line that proves it, for the note that the next diagnosis will carry. Farranest writes the rest of the note and drops a quote it can't find in what was read.",
@@ -259,9 +259,9 @@ var All = []Profile{
 		// not taken for problems.
 		CanWait: true, DailyAt: "02:00", Reasoning: llm.ReasoningHigh,
 		Purpose: "Looks at the whole homelab once a day for what is not a failure yet, and tells only what is new.",
-		Tools:   "Farranest reads every machine, container, backup and connection and hands over what is odd, with its proof. It can also query with read-only tools, and ask for an action on the container or the unit of a finding (the \"restart\" runbook, restarting the unit, launching a remedy of its machine or changing its configuration, which a person always approves): Farranest hands it to the pilot, with its policy, its verification and its journal.",
+		Tools:   "Farranest reads every machine, container, backup and connection and hands over what is odd, with its proof. It can also query with read-only tools, and ask for an action on the container or the unit of a finding (the \"restart\" runbook, restarting the unit, launching a remedy of its machine, or changing its configuration or running a command on its machine, which a person always approves): Farranest hands it to the pilot, with its policy, its verification and its journal.",
 		Scopes:  []string{"read", "logs"},
-		Actions: []string{pilotgate.RunbooksOnAlert, pilotgate.ConfigEdit},
+		Actions: []string{pilotgate.RunbooksOnAlert, pilotgate.ConfigEdit, pilotgate.CommandRun},
 		Modes: []Mode{
 			{ID: "house", Title: "House review",
 				When:      "Once a day at the time set here, over the whole homelab in parts, and when a person presses \"Review now\". Never on its own without a time.",
@@ -269,7 +269,7 @@ var All = []Profile{
 				Schema:    reviewSchema,
 				MaxTokens: 4000, Timeout: 10 * time.Minute,
 				Tools:   investigateTools,
-				Effects: []string{"run_runbook", "restart_unit", "run_task", "edit_app_config"}},
+				Effects: []string{"run_runbook", "restart_unit", "run_task", "edit_app_config", "run_command"}},
 		}}),
 	profile(Profile{ID: "diagrams", Title: "Diagrams agent", Decides: DecidesDiagrams,
 		// The time the default update window ends at (settings.go): one pass

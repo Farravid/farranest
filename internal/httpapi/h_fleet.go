@@ -20,6 +20,7 @@ import (
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/pilot"
+	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/review"
 )
 
@@ -207,6 +208,15 @@ func (s *Server) decided(ctx context.Context, reviewID int64) string {
 		return "It changed since this was prepared, so the approval expired and nothing was done"
 	}
 	return "The alert had already closed, so nothing was done"
+}
+
+// isCommand: the item asks for a command, by the action that points at it or by
+// what approving it does.
+func (s *Server) isCommand(ctx context.Context, reviewID int64) bool {
+	var one int
+	err := s.Store.DB.QueryRowContext(ctx, `SELECT 1 FROM pilot_actions a JOIN review_items i ON i.id=? WHERE a.action=? AND (a.review_id=i.id OR i.resource='pilot' AND i.resource_id=a.id)`,
+		reviewID, pilotgate.CommandRun).Scan(&one)
+	return !errors.Is(err, sql.ErrNoRows) // unknown is treated as one
 }
 
 func (s *Server) unitsList(w http.ResponseWriter, r *http.Request, c *req) {
@@ -584,8 +594,21 @@ func (s *Server) reviewDecide(w http.ResponseWriter, r *http.Request, c *req) {
 		}
 	}
 	ctx := context.WithValue(r.Context(), deciderKey{}, c.actor())
+	if verb == "approve" && s.isCommand(ctx, id) {
+		// The chat decides on its own cards, never on this.
+		if !c.person() {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "session", "message": "Only an administrator signed in on the web can approve a command"})
+			return
+		}
+		// It takes minutes: closing the phone doesn't cut it halfway.
+		ctx = context.WithoutCancel(ctx)
+	}
 	it, err := s.Review.Decide(ctx, id, verb, c.actor())
+	var notNow pilot.NotNow
 	switch {
+	case errors.As(err, &notNow):
+		writeErr(w, 409, "not_now", notNow.Msg)
+		return
 	case errors.Is(err, sql.ErrNoRows):
 		writeErr(w, 404, "not_found", "")
 		return

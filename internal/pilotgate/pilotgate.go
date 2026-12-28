@@ -29,6 +29,7 @@ const (
 	UpdatesRevert    = "updates.revert"    // go back from an update that broke the app
 	MonitorsFix      = "monitors.fix"      // accept the answer a healthy app gives now
 	ConfigEdit       = "config.edit"       // change a file of the app that fails, always with a person's approval
+	CommandRun       = "command.run"       // run a command on the machine that fails, always with a person's approval
 	MonitorsArchive  = "monitors.archive"  // archive (never delete) checks of services that are gone
 )
 
@@ -36,14 +37,14 @@ const (
 // allowed to change things, and end verified by the incident's own monitor.
 func OnIncident(action string) bool {
 	switch action {
-	case RunbooksOnAlert, GuestsStart, UpdatesRevert, MonitorsFix, ConfigEdit:
+	case RunbooksOnAlert, GuestsStart, UpdatesRevert, MonitorsFix, ConfigEdit, CommandRun:
 		return true
 	}
 	return false
 }
 
 // AlwaysAsks are the actions that wait for a person whatever their policy says.
-func AlwaysAsks(action string) bool { return action == ConfigEdit }
+func AlwaysAsks(action string) bool { return action == ConfigEdit || action == CommandRun }
 
 type Mode string
 

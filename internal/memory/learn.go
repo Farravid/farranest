@@ -91,7 +91,7 @@ func (m *Memory) load(ctx context.Context, actionID int64) (f fixed, ok bool) {
 	var applied, verified sql.NullInt64
 	err := m.DB.QueryRowContext(ctx, `SELECT a.title, a.applied_at, a.verified_at, i.id, i.monitor_id, coalesce(nullif(i.message,''),i.cause,''),
 			i.ended_at IS NOT NULL, a.params, coalesce((SELECT config FROM monitors WHERE id=i.monitor_id),'{}')
-		FROM pilot_actions a JOIN incidents i ON i.id=json_extract(a.params,'$.incidentId') WHERE a.id=?`, actionID).
+		FROM pilot_actions a JOIN incidents i ON i.id=json_extract(a.params,'$.incidentId') WHERE a.id=? AND a.action<>'command.run'`, actionID).
 		Scan(&title, &applied, &verified, &f.incident, &f.monitor, &message, &f.ended, &params, &config)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {

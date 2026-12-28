@@ -1,0 +1,244 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/pilot"
+	"github.com/farravid/farranest/internal/pilotgate"
+)
+
+// proposal leaves a command as the pilot has it while its approval runs, and
+// returns the header the pilot sends.
+func (h *shellHouse) proposal(mode, state, by string, age time.Duration) map[string]string {
+	params, _ := json.Marshal(map[string]any{"machineId": h.a, "command": h.cmd, "sha256": h.sha, "why": "it is stuck", "seen": h.seen})
+	at := time.Now().Add(-age).UnixMilli()
+	item := h.exec(`INSERT INTO review_items(kind,resource,resource_id,title,created_at,state,decided_at,decided_by) VALUES('approval','pilot','x','Run a command on nas-0',0,'open',?,?)`, at, by)
+	id := h.exec(`INSERT INTO pilot_actions(action,target,title,source,mode,state,params,created_at,review_id) VALUES('command.run','incident:1','Run a command on nas-0','agent:watchdog',?,?,?,0,?)`, mode, state, string(params), item)
+	return map[string]string{"X-Farranest-Pilot-Action": fmt.Sprint(id)}
+}
+
+func (h *shellHouse) rename() {
+	h.t.Helper()
+	if r, out := h.do("PATCH", fmt.Sprintf("/api/v1/machines/%d", h.a), map[string]any{"name": "nas-9"}, true); r.StatusCode != 200 {
+		h.t.Fatal(out)
+	}
+}
+
+var pilotCaller = caller.System("read", "logs", "admin")
+
+func TestProposedCommandNeedsAPersonsApproval(t *testing.T) {
+	h := newShellHouse(t)
+	refused := func(what string, st int, body string) {
+		t.Helper()
+		if st != 403 || !strings.Contains(body, "approval_required") {
+			t.Errorf("%s: %d %s", what, st, body)
+		}
+		h.nothingRan()
+	}
+	for what, hd := range map[string]map[string]string{
+		"nobody decided":              h.proposal("ask", "awaiting", "", 0),
+		"applying, but nobody signed": h.proposal("ask", "applying", "", 0),
+		"approved 16 minutes ago":     h.proposal("ask", "applying", "sam", 16*time.Minute),
+		"the pilot on its own":        h.proposal("auto", "applying", "sam", 0),
+		"already done":                h.proposal("ask", "done", "sam", 0),
+		"rejected":                    h.proposal("ask", "rejected", "sam", 0),
+		"one that does not exist":     {"X-Farranest-Pilot-Action": "999"},
+		"not a number":                {"X-Farranest-Pilot-Action": "1 OR 1=1"},
+	} {
+		st, b := h.as(pilotCaller, h.path, h.in(), hd)
+		refused(what, st, b)
+	}
+
+	good := h.proposal("ask", "applying", "sam", 0)
+	st, b := h.as(pilotCaller, h.of(h.b), h.in(), good)
+	refused("another machine", st, b)
+	for k, v := range map[string]string{"command": "id", "sha256": strings.Repeat("0", 64), "seen": "other"} {
+		in := h.in()
+		in[k] = v
+		st, b := h.as(pilotCaller, h.path, in, good)
+		refused("another "+k, st, b)
+	}
+	// The header is worth nothing in other hands.
+	for what, who := range map[string]caller.Caller{
+		"the assistant":  h.sam,
+		"an agent":       caller.Agent("watchdog", "read", "logs", "admin"),
+		"a person's web": {Kind: "user", Name: "sam", Actor: "sam", UserID: 1, Scopes: []string{"read", "logs", "admin"}},
+	} {
+		st, b := h.as(who, h.path, h.in(), good)
+		refused(what, st, b)
+	}
+
+	req, _ := http.NewRequest("POST", h.base+h.path, nil)
+	body, _ := json.Marshal(h.in())
+	req.Body = io.NopCloser(strings.NewReader(string(body)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+h.newKey("root", []string{"read", "logs", "admin"}, false))
+	req.Header.Set("X-Farranest-Pilot-Action", good["X-Farranest-Pilot-Action"])
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	refused("a key with the header", resp.StatusCode, string(raw))
+
+	if st, b := h.as(pilotCaller, h.path, h.in(), good); st != 200 || h.pa.count() != 1 {
+		t.Fatalf("approved: %d %s", st, b)
+	}
+	if st, b := h.as(pilotCaller, h.path, h.in(), good); st != 409 || !strings.Contains(b, "used") || h.pa.count() != 1 {
+		t.Errorf("twice: %d %s, ran %d times", st, b, h.pa.count())
+	}
+}
+
+func TestProposedCommandOnAChangedMachine(t *testing.T) {
+	for name, change := range map[string]func(*shellHouse){
+		"another name": func(h *shellHouse) { h.rename() },
+		"hands off": func(h *shellHouse) {
+			if err := h.srv.HandsOff.Set(t.Context(), "machine", fmt.Sprint(h.a), "sam"); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"another machine behind it": func(*shellHouse) {},
+	} {
+		h := newShellHouse(t)
+		if name == "another machine behind it" {
+			h.sha = agentproto.CommandDigest("fp-9", h.cmd)
+		}
+		hd := h.proposal("ask", "applying", "sam", 0)
+		change(h)
+		if st, b := h.as(pilotCaller, h.path, h.in(), hd); st != 409 || !strings.Contains(b, "machine_changed") {
+			t.Errorf("%s: %d %s", name, st, b)
+		}
+		h.nothingRan()
+	}
+}
+
+// pilotHouse is a house whose pilot has every policy on automatic.
+type pilotHouse struct {
+	*shellHouse
+	p *pilot.Pilot
+}
+
+func newPilotHouse(t *testing.T) *pilotHouse {
+	var p *pilot.Pilot
+	h := newShellHouse(t, func(s *Server) {
+		p = &pilot.Pilot{DB: s.Store.DB, Doer: s, Review: s.Review, Audit: s.Audit, Log: s.Log, Settings: runningPilot}
+		p.Init()
+		for _, r := range p.Routes() {
+			s.AddRoutes(Route{Method: r.Method, Path: r.Path, Scopes: []string{r.Scope}, PersonOnly: r.PersonOnly, OperationID: r.OperationID, Handle: r.Handler})
+		}
+	})
+	h.exec(`INSERT INTO monitors(id,config,created_at) VALUES(70,'{}',0)`)
+	h.exec(`INSERT INTO incidents(id,monitor_id,status,started_at,cause) VALUES(8,70,'down',0,'x')`)
+	return &pilotHouse{h, p}
+}
+
+// propose leaves the command as an agent does, and returns the paths to
+// approve it and to open it.
+func (h *pilotHouse) propose(machine int64) (id int64, approve, open string) {
+	h.t.Helper()
+	params, _ := json.Marshal(map[string]any{"incidentId": 8, "machineId": machine, "command": h.cmd, "sha256": h.sha, "why": "it is stuck", "seen": h.seen})
+	d := h.p.Submit(h.t.Context(), pilotgate.Request{Action: pilotgate.CommandRun, Target: "incident:8", Title: "Run a command on nas-0", Source: "agent:watchdog", Params: params, Escalate: true})
+	var item int64
+	if err := h.srv.Store.DB.QueryRow(`SELECT review_id FROM pilot_actions WHERE id=?`, d.ID).Scan(&item); err != nil || d.Mode != pilotgate.Ask {
+		h.t.Fatalf("%+v %v", d, err)
+	}
+	return d.ID, fmt.Sprintf("/api/v1/review/%d/approve", item), fmt.Sprintf("/api/v1/pilot/actions/%d/command", d.ID)
+}
+
+func (h *pilotHouse) state(id int64) (s string) {
+	h.t.Helper()
+	if err := h.srv.Store.DB.QueryRow(`SELECT state FROM pilot_actions WHERE id=?`, id).Scan(&s); err != nil {
+		h.t.Fatal(err)
+	}
+	return s
+}
+
+func TestOnlyAPersonApprovesAProposedCommand(t *testing.T) {
+	h := newPilotHouse(t)
+	id, approve, open := h.propose(h.a)
+	admin := h.newKey("root", []string{"read", "logs", "admin"}, false)
+	reader := h.newKey("reader", []string{"read"}, false)
+	for name, k := range map[string]string{"admin key": admin, "reader": reader} {
+		for _, path := range []string{approve, open} {
+			if st, out := h.bearer(k, "POST", path, nil); st != 403 {
+				t.Errorf("%s on %s: %d %v", name, path, st, out)
+			}
+		}
+	}
+	for name, who := range map[string]caller.Caller{"the system": pilotCaller, "an agent": caller.Agent("watchdog", "read", "admin"), "the assistant": h.sam} {
+		if st, b := h.as(who, approve, nil, nil); st != 403 {
+			t.Errorf("%s: %d %s", name, st, b)
+		}
+	}
+	h.nothingRan()
+	if s := h.state(id); s != "awaiting" {
+		t.Fatalf("after the refusals: %s", s)
+	}
+
+	r, out := h.do("POST", open, nil, true)
+	if r.StatusCode != 200 || out["command"] != h.cmd || out["state"] != "awaiting" || out["card"] == nil {
+		t.Fatalf("%d %v", r.StatusCode, out)
+	}
+	if r, out := h.do("POST", approve, nil, true); r.StatusCode != 200 || h.pa.count() != 1 {
+		t.Fatalf("%d %v, ran %d times", r.StatusCode, out, h.pa.count())
+	}
+	if r, _ := h.do("POST", approve, nil, true); r.StatusCode < 400 || h.pa.count() != 1 {
+		t.Errorf("twice: %d, ran %d times", r.StatusCode, h.pa.count())
+	}
+}
+
+// Turned off on the machine after it was proposed, it does not run, says why
+// and goes on waiting: the person may turn it on again.
+func TestProposedCommandWithThePermissionOff(t *testing.T) {
+	h := newPilotHouse(t)
+	off, err := h.srv.Fleet.PutDemoMachine(t.Context(), fleet.DemoMachine{Name: "nas-off", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "fp-off", LastSeen: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, approve, open := h.propose(off)
+	if _, out := h.do("POST", open, nil, true); out["card"] != nil || out["refused"] == "" || out["state"] != "awaiting" {
+		t.Errorf("%v", out)
+	}
+	if r, out := h.do("POST", approve, nil, true); r.StatusCode != 409 || out["error"] != "not_now" {
+		t.Errorf("%d %v", r.StatusCode, out)
+	}
+	if s := h.state(id); s != "awaiting" {
+		t.Error(s)
+	}
+	h.nothingRan()
+}
+
+func TestProposedCommandNoLongerNeeded(t *testing.T) {
+	for name, change := range map[string]func(*pilotHouse){
+		"it ended by itself": func(h *pilotHouse) { h.exec(`UPDATE incidents SET ended_at=1 WHERE id=8`) },
+		"another name":       func(h *pilotHouse) { h.rename() },
+	} {
+		for _, opened := range []bool{true, false} {
+			h := newPilotHouse(t)
+			id, approve, open := h.propose(h.a)
+			change(h)
+			if opened {
+				if _, out := h.do("POST", open, nil, true); out["state"] != "skipped" || out["result"] == nil {
+					t.Errorf("%s: opened, %v", name, out)
+				}
+			}
+			if r, _ := h.do("POST", approve, nil, true); r.StatusCode < 400 {
+				t.Errorf("%s: approved", name)
+			}
+			if s := h.state(id); s != "skipped" {
+				t.Errorf("%s: %s", name, s)
+			}
+			h.nothingRan()
+		}
+	}
+}
