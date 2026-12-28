@@ -383,8 +383,12 @@ export function AgentDetailPage({ id }: { id: string }) {
   const budgetDirty = budgetOk && buN !== a.budget.tokens
   const dirty = criteriaDirty || modelDirty || autonomyDirty || budgetDirty || (dailyAt !== a.schedule.dailyAt && (!once || at !== '')) || re !== a.reasoning
 
-  const after = (res: Saved, ok: string) => {
+  const refresh = (res: Saved, ok: string) => {
     invalidate('/agents')
+    q.reload()
+    toast({ text: 'approval' in res ? t('upd.awaitsApproval') : ok })
+  }
+  const after = (res: Saved, ok: string) => {
     setCriteria(null)
     setModel(null)
     setAutonomy(null)
@@ -394,8 +398,7 @@ export function AgentDetailPage({ id }: { id: string }) {
     setReasoning(null)
     setNote('')
     setShown(null)
-    q.reload()
-    toast({ text: 'approval' in res ? t('upd.awaitsApproval') : ok })
+    refresh(res, ok)
   }
   const actionName = (id: string) => t(`pilot.action.${id}` as Key)
   const fail = (x: unknown) => setErr(x instanceof ApiError ? x.message : String(x))
@@ -437,7 +440,8 @@ export function AgentDetailPage({ id }: { id: string }) {
   const release = async () => {
     setErr('')
     try {
-      after(await api.put<Saved>(`/agents/${a.id}`, { release: true }), t('ag.released'))
+      // What is written in the other fields stays: releasing does not save it.
+      refresh(await api.put<Saved>(`/agents/${a.id}`, { release: true }), t('ag.released'))
     } catch (x) {
       fail(x)
     }
