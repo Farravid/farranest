@@ -56,6 +56,10 @@ func newReview(d reviewDeps) *housereview.Service {
 			}
 			return d.fl.LookLogs(ctx, machine, q)
 		},
+		Health: func(ctx context.Context, container string) (*agentproto.LookHealth, error) {
+			l, err := d.fl.LookContainer(ctx, container)
+			return l.Health, err
+		},
 		Diagnose: func(ctx context.Context, machine int64) (abnormal, unread []string, err error) {
 			rep, err := diag.Diagnose(ctx, who, diagnose.Subject{Kind: "machine", ID: fmt.Sprint(machine)})
 			if err != nil {

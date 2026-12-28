@@ -106,14 +106,14 @@ type reader func(agentproto.LookLogsArgs) (agentproto.LookLogs, error)
 // same are the lines of one error: those with its whole pattern, because its
 // probe may be in many others. cut says that the search did not reach the whole
 // log, so that no line does not mean that there is none.
-func same(read reader, q agentproto.LookLogsArgs, kind, pat, probe string) (lines []agentproto.LookLine, cut bool, err error) {
+func same(read reader, own ownLine, q agentproto.LookLogsArgs, kind, pat, probe string) (lines []agentproto.LookLine, cut bool, err error) {
 	q.Text, q.Lines = probe, readLines
 	l, err := read(q)
 	if err != nil {
 		return nil, false, err
 	}
 	for _, x := range l.Lines {
-		if p, _ := pattern(x.Line); p == pat && !(kind == LogErrors && notError.MatchString(x.Line)) {
+		if p, _ := pattern(x.Line); p == pat && !(kind == LogErrors && notError.MatchString(x.Line)) && !own(x.Line) {
 			lines = append(lines, x)
 		}
 	}
@@ -180,7 +180,8 @@ func (s *Service) logs(ctx context.Context, v *view, m fleet.Machine) (out []rea
 			continue
 		}
 		read := func(q agentproto.LookLogsArgs) (agentproto.LookLogs, error) { return s.Logs(ctx, m.ID, c.ID, q) }
-		lines, cut, err := errorLines(read, since)
+		own := s.ownLines(ctx, c, read)
+		lines, cut, err := errorLines(read, own, since)
 		if err != nil {
 			failed++
 			why := fmt.Sprintf(logUnread, clip(err.Error(), 200))
@@ -194,7 +195,7 @@ func (s *Service) logs(ctx context.Context, v *view, m fleet.Machine) (out []rea
 		if cut {
 			out = append(out, unknown(base, logCut))
 		}
-		log := source{base: base, read: read, was: was[base.Resource], since: since, begun: func() (bool, error) {
+		log := source{base: base, read: read, own: own, was: was[base.Resource], since: since, begun: func() (bool, error) {
 			l, err := read(agentproto.LookLogsArgs{Since: since.Add(-7 * day).UnixMilli(), Until: since.UnixMilli(), Lines: 1})
 			return len(l.Lines) > 0, err
 		}}
@@ -251,7 +252,7 @@ func (s *Service) journal(ctx context.Context, m fleet.Machine, was map[string][
 		if u == "" {
 			base.Name, base.Title = m.Name, fmt.Sprintf("New errors in the journal of %s", m.Name)
 		}
-		log := source{base: base, read: unit(u), was: was[base.Resource], since: since, begun: begun}
+		log := source{base: base, read: unit(u), own: notOwn, was: was[base.Resource], since: since, begun: begun}
 		out = append(out, log.look(units[u])...)
 	}
 	return out
@@ -269,6 +270,7 @@ func again(base Candidate, f Finding) Candidate {
 type source struct {
 	base  Candidate
 	read  reader
+	own   ownLine
 	was   []Finding
 	since time.Time
 	begun func() (bool, error)
@@ -280,7 +282,7 @@ func (l source) look(lines []agentproto.LookLine) (out []reading) {
 	for _, f := range l.was {
 		known[f.Pattern] = true
 		c := again(l.base, f)
-		got, cut, err := same(l.read, agentproto.LookLogsArgs{Since: l.since.UnixMilli()}, f.Kind, f.Pattern, f.Probe)
+		got, cut, err := same(l.read, l.own, agentproto.LookLogsArgs{Since: l.since.UnixMilli()}, f.Kind, f.Pattern, f.Probe)
 		switch n := len(got); {
 		case err != nil:
 			out = append(out, unknown(c, fmt.Sprintf(logUnread, clip(err.Error(), 200))))
@@ -310,7 +312,7 @@ func (l source) look(lines []agentproto.LookLine) (out []reading) {
 	more := max(0, len(many)-maxCompared)
 	week := agentproto.LookLogsArgs{Since: l.since.Add(-7 * day).UnixMilli(), Until: l.since.UnixMilli()}
 	for _, r := range many[:len(many)-more] {
-		before, cut, err := same(l.read, week, LogErrors, r.pattern, r.probe)
+		before, cut, err := same(l.read, l.own, week, LogErrors, r.pattern, r.probe)
 		c := l.base
 		c.Pattern, c.Probe, c.Proof, c.Detail, c.Last = r.pattern, r.probe, clip(r.line, maxProof), times(r.n), r.last
 		switch {
@@ -337,7 +339,7 @@ func (l source) look(lines []agentproto.LookLine) (out []reading) {
 	return out
 }
 
-func errorLines(read reader, since time.Time) (out []agentproto.LookLine, cut bool, err error) {
+func errorLines(read reader, own ownLine, since time.Time) (out []agentproto.LookLine, cut bool, err error) {
 	for _, word := range []string{"error", "fatal"} {
 		l, err := read(agentproto.LookLogsArgs{Since: since.UnixMilli(), Text: word, Lines: readLines})
 		if err != nil {
@@ -345,7 +347,7 @@ func errorLines(read reader, since time.Time) (out []agentproto.LookLine, cut bo
 		}
 		cut = cut || l.Truncated
 		for _, x := range l.Lines {
-			if notError.MatchString(x.Line) || word == "fatal" && strings.Contains(strings.ToLower(x.Line), "error") {
+			if notError.MatchString(x.Line) || word == "fatal" && strings.Contains(strings.ToLower(x.Line), "error") || own(x.Line) {
 				continue
 			}
 			out = append(out, x)

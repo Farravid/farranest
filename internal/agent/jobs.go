@@ -46,9 +46,9 @@ type Jobs struct {
 	Journal func(ctx context.Context, args ...string) ([]byte, error)
 	// StartUnit starts a service now (jobs.run).
 	StartUnit func(ctx context.Context, unit string) error
-	// UnitState reads a service's ActiveState and InvocationID: a Farranest task
-	// with its timer off is still reported, and may be running.
-	UnitState func(ctx context.Context, unit string) (active, invocation string)
+	// UnitState fills in the state of t.Service: a Farranest task with its timer
+	// off is still reported, and may be running.
+	UnitState func(ctx context.Context, t *timerInfo)
 	// Tasks maps each Farranest task's service to its definition (nil: none).
 	Tasks func() map[string]agentproto.TaskDef
 	// Statfs returns the size and use of the filesystem holding path.
@@ -75,6 +75,7 @@ type timerInfo struct {
 	Next                        int64  // unix ms; 0 when not scheduled
 	ActiveState                 string // of the service
 	Invocation                  string // of the service, 32 hex
+	Oneshot                     bool   // the service is Type=oneshot
 }
 
 // NewJobs returns nil where there is nothing to read (not Linux).
@@ -299,6 +300,7 @@ func guessTool(kind, service, desc string) string {
 // Message ids systemd (PID 1) logs for a unit; checked on the host.
 const (
 	msgStarting    = "7d4958e842da4a758f6c1cdc7b36dcc5" // Starting …
+	msgStarted     = "39f53479d3a045ac8e11786248231fbf" // Started …; for a oneshot, Finished …
 	msgDeactivated = "7ad2d189f7e94e70a38c781354912448" // …: Deactivated successfully.
 	msgUnitFailed  = "d9b373ed55a64feb8242e02dbe79a49c" // …: Failed with result 'exit-code'. (UNIT_RESULT)
 	msgJobFailed   = "be02cf6855d2428ba40df7e9d022f03d" // Failed to start … (JOB_RESULT)
@@ -313,6 +315,7 @@ type unitJournal struct {
 // invocation accumulates one run of a service.
 type invocation struct {
 	start, end time.Time
+	started    time.Time // for a oneshot, when its commands ended well
 	ok, failed bool
 	result     string // UNIT_RESULT or JOB_RESULT
 	lastLine   string
@@ -378,7 +381,7 @@ func (j *Jobs) systemdJobs(ctx context.Context, now time.Time) ([]agentproto.Job
 		seen[svc] = true
 		t := timerInfo{Service: svc, Description: def.Title}
 		if j.UnitState != nil {
-			t.ActiveState, t.Invocation = j.UnitState(ctx, svc)
+			j.UnitState(ctx, &t)
 		}
 		job, err := j.unitJob(ctx, now, t, def.Kind)
 		if err != "" {
@@ -475,6 +478,9 @@ func (u *unitJournal) read(data []byte) {
 				in.start = t
 			}
 			continue
+		case msgStarted:
+			in.started = t
+			continue
 		case msgDeactivated:
 			in.ok, in.end = true, t
 			continue
@@ -528,7 +534,9 @@ func (u *unitJournal) prune(before time.Time) {
 
 // runs turns the invocations into runs, oldest first. One without an end is
 // running if it is the service's current invocation and the service is
-// active; otherwise it never finished (the machine went down mid-run).
+// active; otherwise it never finished (the machine went down mid-run). A oneshot
+// with RemainAfterExit=yes stays active once finished, and is deactivated when
+// someone stops it: its run ended when it was started.
 func (u *unitJournal) runs(t timerInfo) []agentproto.JobRun {
 	out := []agentproto.JobRun{}
 	for id, in := range u.inv {
@@ -540,6 +548,8 @@ func (u *unitJournal) runs(t timerInfo) []agentproto.JobRun {
 			r.End = in.end.UnixMilli()
 		}
 		switch {
+		case !in.failed && t.Oneshot && !in.started.IsZero():
+			r.Result, r.End = "ok", in.started.UnixMilli()
 		case in.failed:
 			r.Result = "failed"
 			r.Message = joinMsg(in.result, in.reason())

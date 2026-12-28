@@ -170,7 +170,7 @@ Set each action to *automatic*, *ask* or *never* in *Automation → Pilot*, or a
 
 Farranest gathers the facts first, without the model. It looks for:
 
-- disks that will be full within two weeks if they keep growing as they do;
+- disks that will be full within two weeks if they keep growing as they do (one night when a lot was written is not growth);
 - backups that nobody has restored, or that save much less than before;
 - certificates that are about to expire and should have been renewed;
 - containers that restart by themselves, or use nearly all the memory they may;
@@ -180,6 +180,8 @@ Farranest gathers the facts first, without the model. It looks for:
 The agent then reads what is odd, looks further with read-only tools, and decides what deserves a notice, why, and what to do. A large homelab goes to the model in parts, and if one part fails the others go on. What an answer leaves out is asked once more. What the model still did not judge is shown as Farranest read it, and you are told. The agent can also report something else it read in a container's log, but only with the exact line: Farranest looks for that line again, and discards the finding if it is not there.
 
 You get one notice, and only when there is something new. What you were already told stays on the page without another notice, unless it gets more serious. *I know* keeps a finding on the page and out of the notices for as long as it lasts. *Set aside* lists what the agent thought was not worth a notice, with its reason. Two different errors of the same container are two findings, so knowing about one does not hide the other. A log shows at most three that you have not marked as known, and says how many more there are.
+
+Some healthchecks get an HTTP error on purpose, for example a 406 from an app that does not accept a plain request. Farranest does not count those lines when the container is healthy, its last checks passed, and each of them left a 4xx line in the log for the address the healthcheck asks for, from the container itself. A 5xx, a 4xx to someone else, or a line that does not say who asked still counts.
 
 A finding ends only when a review has checked that it is gone. For each thing it looks at, a review answers that the problem is there, that it is gone, or that it could not tell and why. Everything it could not tell is listed under *Could not be read* and given to the agent, and the page does not say *Nothing to look at* while that list has something. Some examples:
 

@@ -23,6 +23,9 @@ func (s *Server) houseReviewRoutes() []Route {
 
 func (s *Server) houseReviewGet(w http.ResponseWriter, r *http.Request, c *req) {
 	ctx := r.Context()
+	// Read before the findings: a review that ends in between would give the
+	// findings without its judgement as final, and the page stops asking.
+	running := s.HouseReview.Running()
 	open, err := s.HouseReview.Store.Open(ctx)
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
@@ -39,7 +42,7 @@ func (s *Server) houseReviewGet(w http.ResponseWriter, r *http.Request, c *req) 
 		}
 	}
 	l10n.Keys(r, "title", "detail", "action", "last.error", "last.unread.why")
-	writeJSON(w, 200, map[string]any{"ai": s.HouseReview.On(), "running": s.HouseReview.Running(), "next": s.HouseReview.Next(ctx), "last": s.HouseReview.Last(ctx),
+	writeJSON(w, 200, map[string]any{"ai": s.HouseReview.On(), "running": running, "next": s.HouseReview.Next(ctx), "last": s.HouseReview.Last(ctx),
 		"findings": open, "ended": ended})
 }
 

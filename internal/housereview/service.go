@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/appedit"
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/l10n"
@@ -42,6 +43,8 @@ type Service struct {
 	// Series are a machine's metrics of the last weeks.
 	Series func(ctx context.Context, machine int64, keys []string) ([]fleet.Point, error)
 	Logs   LogReader
+	// Health is a container's healthcheck with its last checks (nil: it has none).
+	Health func(ctx context.Context, container string) (*agentproto.LookHealth, error)
 	// Diagnose is what the diagnosis of a machine finds abnormal, and what it
 	// could not read.
 	Diagnose func(ctx context.Context, machine int64) (abnormal, unread []string, err error)
@@ -180,13 +183,14 @@ func (s *Service) ReviewNow() error {
 	if !s.On() {
 		return ErrNoModel
 	}
-	if s.Running() {
-		return ErrBusy
+	if err := s.acquire(); err != nil {
+		return err
 	}
 	go func() {
+		defer s.release()
 		ctx, cancel := context.WithTimeout(context.Background(), s.limit())
 		defer cancel()
-		if err := s.Review(ctx, "person"); err != nil && !errors.Is(err, ErrBusy) {
+		if err := s.whole(ctx, "person"); err != nil {
 			s.log().Warn("house review failed", "err", err)
 		}
 	}()
@@ -200,6 +204,10 @@ func (s *Service) Review(ctx context.Context, by string) error {
 		return err
 	}
 	defer s.release()
+	return s.whole(ctx, by)
+}
+
+func (s *Service) whole(ctx context.Context, by string) error {
 	start := s.now()
 	run := &Run{At: start, By: by, Unread: []Unread{}}
 	answered, err := s.review(ctx, run)

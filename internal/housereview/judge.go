@@ -413,12 +413,17 @@ func (s *Service) prove(ctx context.Context, p *part, f also, run *Run) bool {
 	if len(piece) < minProbe {
 		return false
 	}
-	l, err := s.Logs(ctx, c.MachineID, c.ID, agentproto.LookLogsArgs{Since: run.At.Add(-day).UnixMilli(), Text: piece, Lines: readLines})
+	read := func(q agentproto.LookLogsArgs) (agentproto.LookLogs, error) { return s.Logs(ctx, c.MachineID, c.ID, q) }
+	l, err := read(agentproto.LookLogsArgs{Since: run.At.Add(-day).UnixMilli(), Text: piece, Lines: readLines})
 	if err != nil {
 		return false
 	}
 	n, line, pat, probe := 0, "", "", ""
+	own := s.ownLines(ctx, c, read)
 	for _, x := range slices.Backward(l.Lines) {
+		if own(x.Line) {
+			continue
+		}
 		p, pr := pattern(x.Line)
 		if line == "" && len(pr) >= minProbe && strings.Contains(p, quote) && !(f.Kind == LogErrors && notError.MatchString(x.Line)) {
 			line, pat, probe = x.Line, p, pr

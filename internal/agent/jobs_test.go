@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,6 +129,37 @@ func TestJournalRunningAndUnfinished(t *testing.T) {
 	}
 	if runs[0].Result != "failed" || !strings.Contains(runs[0].Message, "It did not finish") {
 		t.Errorf("a run with no end that is not the current one did not finish: %+v", runs[0])
+	}
+}
+
+// A oneshot with RemainAfterExit=yes stays active once it has finished.
+func TestJournalRemainAfterExit(t *testing.T) {
+	entry := func(sec int, msg, id string) string {
+		return fmt.Sprintf(`{"__REALTIME_TIMESTAMP":"%d000000","MESSAGE_ID":"%s","INVOCATION_ID":"%s","_PID":"1"}`+"\n", 1796000000+sec, msg, id)
+	}
+	runs := func(info timerInfo, entries ...string) []agentproto.JobRun {
+		u := &unitJournal{inv: map[string]*invocation{}}
+		u.read([]byte(strings.Join(entries, "")))
+		return u.runs(info)
+	}
+	const end = int64(1796000130) * 1000
+	failed := []string{entry(0, msgStarting, "aaa"), entry(5, msgUnitFailed, "aaa"), entry(5, msgJobFailed, "aaa")}
+	done := append(failed, entry(100, msgStarting, "bbb"), entry(130, msgStarted, "bbb"))
+
+	if r := runs(timerInfo{ActiveState: "active", Invocation: "bbb", Oneshot: true}, done...); len(r) != 2 || r[0].Result != "failed" || r[1].Result != "ok" || r[1].End != end {
+		t.Errorf("finished and still active: %+v", r)
+	}
+	if r := runs(timerInfo{ActiveState: "inactive", Oneshot: true}, append(done, entry(9000, msgDeactivated, "bbb"))...); r[1].Result != "ok" || r[1].End != end {
+		t.Errorf("stopped hours later, it still ended when it finished: %+v", r[1])
+	}
+	if r := runs(timerInfo{ActiveState: "activating", Invocation: "bbb", Oneshot: true}, done[:4]...); r[1].Result != "running" || r[1].End != 0 {
+		t.Errorf("a oneshot at work: %+v", r[1])
+	}
+	if r := runs(timerInfo{ActiveState: "active", Invocation: "bbb"}, done...); r[1].Result != "running" || r[1].End != 0 {
+		t.Errorf("a service that has started is running: %+v", r[1])
+	}
+	if r := runs(timerInfo{ActiveState: "failed", Invocation: "aaa", Oneshot: true}, failed...); len(r) != 1 || r[0].Result != "failed" {
+		t.Errorf("a oneshot that failed: %+v", r)
 	}
 }
 

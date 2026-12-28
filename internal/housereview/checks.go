@@ -903,7 +903,7 @@ func (v *view) disks(m fleet.Machine, points []fleet.Point, err error) (out []re
 			out = append(out, unknown(c, noMetrics))
 			continue
 		}
-		left, why := fillsIn(points, "disk:"+d.Mount, d.Pct, v.Now)
+		left, days, why := fillsIn(points, "disk:"+d.Mount, d.Pct, v.Now)
 		switch {
 		case why != "":
 			out = append(out, unknown(c, why))
@@ -913,7 +913,7 @@ func (v *view) disks(m fleet.Machine, points []fleet.Point, err error) (out []re
 			continue
 		}
 		c.Title = fmt.Sprintf("The disk %s of %s will be full in %d days", d.Mount, m.Name, int(left))
-		c.Detail = fmt.Sprintf("It is at %.0f%% (%s free) and has kept growing for the last two weeks", d.Pct, size(d.TotalBytes-min(d.UsedBytes, d.TotalBytes)))
+		c.Detail = fmt.Sprintf("It is at %.0f%% (%s free) and has kept growing for the last %d days", d.Pct, size(d.TotalBytes-min(d.UsedBytes, d.TotalBytes)), days)
 		if left < 3 {
 			c.Level = 2
 		}
@@ -923,10 +923,12 @@ func (v *view) disks(m fleet.Machine, points []fleet.Point, err error) (out []re
 }
 
 // fillsIn is in how many days a series gets to 100 (never: infinite), or why it
-// is not known. The pace is the median of those between every two days, so that
-// one odd day doesn't make it; and the last days must grow too: a big file
-// copied a week ago is not a trend.
-func fillsIn(points []fleet.Point, key string, current float64, now time.Time) (left float64, why string) {
+// is not known; days are those its history covers. The pace is the median of
+// those between every two days, so that one odd day doesn't make it; and the
+// last days must grow too: a big file copied a week ago is not a trend. With a
+// short history one jump is in most pairs, so it must also grow without its
+// biggest rise, taken over two steps because a night's jump can fall in two days.
+func fillsIn(points []fleet.Point, key string, current float64, now time.Time) (left float64, days int, why string) {
 	byDay := map[int][]float64{}
 	newest := horizon
 	for _, p := range points {
@@ -939,25 +941,33 @@ func fillsIn(points []fleet.Point, key string, current float64, now time.Time) (
 	}
 	xs := slices.Sorted(maps.Keys(byDay))
 	if len(xs) < 4 {
-		return 0, fewDays
+		return 0, 0, fewDays
 	}
 	if newest > 2*day {
-		return 0, oldMetrics
+		return 0, 0, oldMetrics
 	}
+	rise := func(a, b int) float64 { return median(byDay[b]) - median(byDay[a]) }
 	pace := func(xs []int) float64 {
 		var s []float64
 		for i, a := range xs {
 			for _, b := range xs[i+1:] {
-				s = append(s, (median(byDay[b])-median(byDay[a]))/float64(b-a))
+				s = append(s, rise(a, b)/float64(b-a))
 			}
 		}
 		return median(s)
 	}
-	slope := min(pace(xs), pace(xs[len(xs)-4:]))
-	if slope <= 0 {
-		return math.Inf(1), ""
+	first, last := xs[0], xs[len(xs)-1]
+	rest := math.Inf(1)
+	for i := range xs[2:] {
+		a, b := xs[i], xs[i+2]
+		rest = min(rest, (rise(first, last)-rise(a, b))/float64(last-first-(b-a)))
 	}
-	return (100 - current) / slope, ""
+	days = last - first + 1
+	slope := min(pace(xs), pace(xs[len(xs)-4:]), rest)
+	if slope <= 0 {
+		return math.Inf(1), days, ""
+	}
+	return (100 - current) / slope, days, ""
 }
 
 func median[T int64 | float64](v []T) T {

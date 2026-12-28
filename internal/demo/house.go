@@ -27,7 +27,7 @@ func SeedHouseReview(ctx context.Context, st *store.Store, now time.Time) {
 		first, notified, known, end time.Duration // ago; 0 = never
 	}{
 		{housereview.DiskFills, "disk:1:/srv", "/srv", "/infrastructure/machines/1", 1, 2,
-			"The disk /srv of atlas will be full in 9 days", "It is at 91% (737 GB free) and has kept growing for the last two weeks", "",
+			"The disk /srv of atlas will be full in 9 days", "It is at 91% (737 GB free) and has kept growing for the last 14 days", "",
 			housereview.Tell, "The photos, the documents and the media library live on it. When it fills up, the nightly backup and the uploads fail together.",
 			"See what grew with the folders view of atlas. The downloads folder is the first place to look.", 7 * time.Hour, 7 * time.Hour, 0, 0},
 		{housereview.LogErrors, "container:1:paperless", "paperless", "/containers/1:paperless", 1, 1,
