@@ -8,6 +8,7 @@ import {
   CalendarClock,
   Copy,
   Eye,
+  Hand,
   History as HistoryIcon,
   Info,
   MoreHorizontal,
@@ -22,7 +23,9 @@ import { ApiError, api } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Heartbeat, History, Incident, IncidentDiagnosis, Machine, Monitor, Range, Service } from '../api/types'
 import { HeartbeatBar, LatencyChart } from '../components/charts'
+import { DiagnoseButton } from '../components/Diagnose'
 import { useCopy, useFeedback } from '../components/feedback'
+import { HandsOffNote, useHandsOff } from '../components/HandsOff'
 import { useAttention } from '../components/Shell'
 import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key, type T } from '../i18n'
@@ -141,6 +144,7 @@ export function MonitorDetail({ id }: { id: number }) {
   const machines = useQuery<Machine[]>('/machines')
   const m = mon.data
   const actions = useMonitorActions(m ?? ({ id } as Monitor))
+  const handsOff = useHandsOff('monitor', id)
   const nameOf = (mid: number) => all.data?.find((x) => x.id === mid)?.name ?? `#${mid}`
   // The containers folded into this check's row in the list, or the check this container folds into.
   const rows = useMemo(() => foldMonitors(all.data ?? [], services.data ?? []), [all.data, services.data])
@@ -236,6 +240,7 @@ export function MonitorDetail({ id }: { id: number }) {
             </button>
           ) : (
             <>
+              <DiagnoseButton kind="monitor" id={m.id} name={m.name} />
               {m.type !== 'push' && (
                 <button className="btn" onClick={actions.check}>
                   <RefreshCw /> {t('monitor.checkNow')}
@@ -261,6 +266,11 @@ export function MonitorDetail({ id }: { id: number }) {
                     label: t('maint.new'),
                     icon: <CalendarClock />,
                     href: `#/monitors/maintenance?new=1&monitor=${m.id}`,
+                  },
+                  {
+                    label: t(handsOff.mark ? 'handsoff.remove' : 'handsoff.action'),
+                    icon: <Hand />,
+                    onSelect: handsOff.toggle,
                   },
                   ...(m.configKey
                     ? []
@@ -290,6 +300,7 @@ export function MonitorDetail({ id }: { id: number }) {
       />
 
       {m.configKey && <ManagedNote configKey={m.configKey} />}
+      <HandsOffNote kind="monitor" id={m.id} />
       {m.archivedAt ? (
         <div className="explain archived-banner" role="status">
           <Archive />
@@ -779,6 +790,7 @@ export function IncidentList({ items, monitors }: { items?: Incident[]; monitors
                       </>
                     )}
                     {!i.endedAt && <IncidentMute i={i} />}
+                    {!i.endedAt && <DiagnoseButton kind="incident" id={i.id} name={i.monitorName} small />}
                   </span>
                   <IncidentTrail i={i} />
                 </td>

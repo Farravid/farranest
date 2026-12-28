@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/own"
 )
 
@@ -102,6 +103,10 @@ func (s *Server) Judge(ctx context.Context, c caller.Caller, name string, raw ma
 	w := &world{ctx: ctx, c: c, doer: s.Doer, cs: cs}
 	v.Exact = w.exact(a)
 	maps.Copy(a, v.Exact)
+	mark := s.handsOff(ctx, t, a)
+	if mark != nil {
+		v.Class, v.Says = Ask, mark.Note()
+	}
 	if t.On == nil {
 		v.Names = w.argNames(a)
 		return v
@@ -113,7 +118,7 @@ func (s *Server) Judge(ctx context.Context, c caller.Caller, name string, raw ma
 	}
 	v.Targets, v.Names = t.On(w, a), w.argNames(a)
 	if t.Says != nil {
-		v.Says = t.Says(w, a)
+		v.Says = strings.TrimSpace(v.Says + "\n" + t.Says(w, a))
 	}
 	if t.Pins != nil {
 		v.Pins = t.Pins(w, a)
@@ -126,6 +131,14 @@ func (s *Server) Judge(ctx context.Context, c caller.Caller, name string, raw ma
 		v.InCase = v.Named && v.Class == Reversible
 	}
 	return v
+}
+
+// handsOff is the mark the call would touch.
+func (s *Server) handsOff(ctx context.Context, t *tool, a args) *handsoff.Mark {
+	c := t.Build(a)
+	body, _ := json.Marshal(c.Body)
+	keys, _ := handsoff.Touches(c.Method, c.Path, body)
+	return s.HandsOff.Touched(ctx, keys)
 }
 
 // --- targets ---

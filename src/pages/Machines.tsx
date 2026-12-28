@@ -4,7 +4,9 @@ import { act, api, ApiError, stream } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Container, Enrollment, Gpu, Incident, Machine, MetricSeries, Power, ProxmoxGuest, ProxmoxView, Range, SmartDisk, SmartView, Status, Threshold, Unit, UpdateItem } from '../api/types'
 import { SeriesChart } from '../components/charts'
+import { DiagnoseButton } from '../components/Diagnose'
 import { useCopy, useFeedback } from '../components/feedback'
+import { HandsOffButton, HandsOffNote } from '../components/HandsOff'
 import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Rich, Segmented, Skeleton, StatusBadge, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Key, type T } from '../i18n'
 import { plainRich } from '../lib/rich'
@@ -726,6 +728,9 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
         actions={
           isAdmin &&
           m.status !== 'pending' && (
+            <>
+            <DiagnoseButton kind="machine" id={m.id} name={m.name} />
+            <HandsOffButton kind="machine" id={m.id} />
             <div className="power-control">
               <div className="row">
                 <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
@@ -748,9 +753,11 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
                 {t(m.power === 'always' ? 'machine.power.alwaysHint' : 'machine.power.intermittentHint')}
               </span>
             </div>
+            </>
           )
         }
       />
+      <HandsOffNote kind="machine" id={m.id} />
       <dl className="kv-strip">
         <div>
           <dt>{t('machine.f.hostname')}</dt>
@@ -1286,9 +1293,11 @@ export function ContainerDetail({ id }: { id: string }) {
           </span>
         }
         actions={
-          can('restart') && (
-            <>
-              {c.state === 'running' ? (
+          <>
+            <DiagnoseButton kind="container" id={c.id} name={c.name} />
+            <HandsOffButton kind="container" id={c.id} />
+            {can('restart') &&
+              (c.state === 'running' ? (
                 <>
                   <button className="btn" onClick={() => run(c, 'restart')} {...lock}>
                     <RotateCw /> {t('container.restart')}
@@ -1301,11 +1310,11 @@ export function ContainerDetail({ id }: { id: string }) {
                 <button className="btn btn--primary" onClick={() => run(c, 'start')} {...lock}>
                   <Play /> {t('container.start')}
                 </button>
-              )}
-            </>
-          )
+              ))}
+          </>
         }
       />
+      <HandsOffNote kind="container" id={c.id} />
       <dl className="figure-row">
         <div>
           <dt>CPU</dt>

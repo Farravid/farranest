@@ -418,8 +418,10 @@ func (p *Pilot) ask(ctx context.Context, id int64, r pilotgate.Request, note str
 	if r.Detail != "" {
 		summary = strings.TrimSpace(summary + "\n" + r.Detail)
 	}
-	if rid := p.Review.NeedsApproval(ctx, "pilot", id, r.Title, summary, review.NewAction("pilot.approve", map[string]int64{"id": id})); rid != 0 {
-		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET review_id=? WHERE id=?`, rid, id)
+	rid := p.Review.NeedsApproval(ctx, "pilot", id, r.Title, summary, review.NewAction("pilot.approve", map[string]int64{"id": id}))
+	if rid == 0 {
+		return
 	}
-	p.askNotify(ctx, id, r, summary)
+	p.DB.ExecContext(ctx, `UPDATE pilot_actions SET review_id=? WHERE id=?`, rid, id)
+	p.askNotify(ctx, rid, r, summary)
 }

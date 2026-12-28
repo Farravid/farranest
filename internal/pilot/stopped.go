@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/discovery"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/pilotgate"
 )
 
@@ -319,6 +320,9 @@ const purgePerHour = 10
 // tries to unarchive what is deleted. A deletion that failed waits a day
 // before it is tried again, so it doesn't use up the limit every pass.
 func (p *Pilot) purgeStart(ctx context.Context, target, title string) (id int64, stop bool) {
+	if p.HandsOff.Touched(ctx, handsoff.Action(target, nil)) != nil {
+		return 0, false
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var failed int

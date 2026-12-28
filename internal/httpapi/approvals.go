@@ -84,6 +84,9 @@ func (s *Server) requestApproval(w http.ResponseWriter, r *http.Request, c *req,
 	now := timeNow()
 	summary := s.describe(ctx, rt, r, body)
 	detail := s.approvalDetail(ctx, rt, r, body)
+	if m := s.touched(r, body); m != nil {
+		detail = strings.TrimSpace(m.Note() + "\n" + detail)
+	}
 	okTok, okHash := newToken()
 	noTok, noHash := newToken()
 	res, err := s.Store.DB.ExecContext(ctx, `INSERT INTO approvals(key_id,key_name,method,path,body,headers,summary,detail,requested_at,expires_at,approve_token,reject_token) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,

@@ -679,6 +679,35 @@
       }
     }
   },
+  "HandsOff": {
+    "type": "object",
+    "description": "A resource a person marked as hands off: nothing changes it, or what it runs on, without asking.",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "service",
+          "container",
+          "machine",
+          "monitor"
+        ]
+      },
+      "ref": {
+        "type": "string",
+        "description": "its id"
+      },
+      "name": {
+        "type": "string"
+      },
+      "at": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "by": {
+        "type": "string"
+      }
+    }
+  },
   "Ignored": {
     "type": "object",
     "description": "Something Farranest would add on its own and does not, because a person removed it.",

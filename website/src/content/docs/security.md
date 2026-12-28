@@ -87,7 +87,7 @@ A one-off network check from a machine needs the `admin` permission and `checks.
 - The demo mode has a publicly known password and API key. Never expose it.
 - If people sign in through your reverse proxy, signing out there does not cut a page that was already open: it keeps receiving that person's chat until it is closed or reloaded.
 - Push check URLs carry their token. Treat them as passwords.
-- ntfy approval buttons approve without a login. Use a private topic with a token.
+- The ntfy buttons on an API key's request approve without a login. Use a private topic with a token.
 - Anyone in the `farranest-agent` group on the hub's host can present itself as "this host" over the local socket. Keep the group empty.
 - `--tasks` lets Farranest run scripts as root on that machine. Enable it only where you want that.
 - `checks.enabled` in a machine's `agent.yml` (`--checks`) lets Farranest send HTTP, TCP, ping and DNS checks from that machine. Whoever controls Farranest could use it to find out what listens on its loopback and networks, and to send requests to it. It is off by default.

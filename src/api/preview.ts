@@ -77,6 +77,7 @@ import type {
   Range,
   SmartView,
   Service,
+  HandsOff,
   IgnoredItem,
   Settings,
   Status,
@@ -1006,6 +1007,26 @@ on('POST', '/ignored/stop', (_m, b) => {
   ignored = ignored.filter((x) => x !== it)
   record('ignored.stop', it.name, `“${it.name}” is no longer ignored: Farranest adds it again when it finds it`, () => (ignored = before))
   return it
+})
+let handsOff: HandsOff[] = [
+  { kind: 'container', ref: '1:vaultwarden', name: 'vaultwarden', at: iso(now() - 12 * DAY), by: 'sam' },
+]
+on('GET', '/hands-off', () => handsOff)
+on('PUT', '/hands-off/{kind}/{id}', (m) => {
+  const kind = m[1] as HandsOff['kind']
+  const ref = decodeURIComponent(m[2])
+  const list: { id: number | string; name: string }[] = { service: services, container: containers, machine: machines, monitor: monitors }[kind] ?? fail(404, 'not_found')
+  const name = (list.find((x) => String(x.id) === ref) ?? fail(404, 'not_found')).name
+  handsOff = [...handsOff.filter((x) => x.kind !== kind || x.ref !== ref), { kind, ref, name, at: iso(now()), by: 'sam' }]
+  record('handsoff.set', name, `Marked ${name} as hands off`)
+  emit('handsoff', {})
+})
+on('DELETE', '/hands-off/{kind}/{id}', (m) => {
+  const it = handsOff.find((x) => x.kind === m[1] && x.ref === decodeURIComponent(m[2]))
+  if (!it) return
+  handsOff = handsOff.filter((x) => x !== it)
+  record('handsoff.remove', it.name, `Removed the hands off mark of ${it.name}`)
+  emit('handsoff', {})
 })
 on('GET', '/audit', (_m, _b, q) => pageOf(audit, q, 100))
 on('POST', '/audit/{id}/undo', (m) => {
@@ -1943,6 +1964,9 @@ DELETE /api/v1/apikeys/{id}|settings|admin|Revoke a key
 GET /api/v1/users|settings|admin|Users
 GET /api/v1/audit|settings|read|Audit
 POST /api/v1/audit/{id}/undo|settings|admin|Undo an action
+GET /api/v1/hands-off|services|read|What a person marked as hands off: nothing changes it without asking
+PUT /api/v1/hands-off/{kind}/{ref}|services|admin|Marks a service, container, machine or monitor as hands off
+DELETE /api/v1/hands-off/{kind}/{ref}|services|admin|Removes a hands off mark
 GET /api/v1/ignored|settings|read|What Farranest does not add again
 POST /api/v1/ignored/stop|settings|admin|Stop ignoring something
 GET /api/v1/events|settings|read|Live events (SSE)

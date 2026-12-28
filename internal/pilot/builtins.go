@@ -13,6 +13,7 @@ import (
 
 	"github.com/farravid/farranest/internal/appedit"
 	"github.com/farravid/farranest/internal/discovery"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/pilotgate"
 )
 
@@ -1053,7 +1054,8 @@ func (p *Pilot) RestoreReturned(ctx context.Context) {
 	names := p.containerRefs(ctx)
 	hosts := p.proxyHosts()
 	for _, a := range list {
-		if !names[a.in.Ref] && !hosts[strings.ToLower(a.in.Ref)] || !p.lastArchivedByFarranest(ctx, a.target) {
+		if !names[a.in.Ref] && !hosts[strings.ToLower(a.in.Ref)] || !p.lastArchivedByFarranest(ctx, a.target) ||
+			p.HandsOff.Touched(ctx, handsoff.Action(a.target, nil)) != nil {
 			continue
 		}
 		if err := p.call(ctx, []string{"admin"}, "POST", a.in.path("unarchive"), nil, nil, nil); err != nil {

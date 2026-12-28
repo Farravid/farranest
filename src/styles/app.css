@@ -273,6 +273,10 @@ a.ov-strong:hover {
   font-size: var(--text-sm);
   color: var(--text-2);
 }
+.ov-dec > li[data-asked] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .ov-dec .ov-strong a {
   color: inherit;
   text-decoration: none;
@@ -1085,6 +1089,21 @@ a.ov-map__name:hover {
   height: 18px;
   flex: none;
   margin-top: 1px;
+}
+.handsoff {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.handsoff > div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.handsoff-mark {
+  flex: none;
+  align-self: center;
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
 }
 .explain[data-status='down'] svg {
   color: var(--down);

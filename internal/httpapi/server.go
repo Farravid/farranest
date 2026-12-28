@@ -9,6 +9,7 @@ import (
 	"errors"
 	"github.com/farravid/farranest/internal/appedit"
 	"github.com/farravid/farranest/internal/diagrams"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/housereview"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"io"
@@ -66,6 +67,8 @@ type Server struct {
 	Hub       *events.Hub
 	Engine    *uptime.Engine
 	Discovery *discovery.Runner
+	// HandsOff is what a person marked for nothing to change without asking.
+	HandsOff  *handsoff.Marks
 	Notify    *notify.Dispatcher
 	Out       *outbound.Registry
 	Weather   *widgets.Weather
@@ -148,6 +151,8 @@ type req struct {
 	Via string
 	// Unasked: caller.Caller.Unasked.
 	Unasked bool
+	// handsOn: caller.Caller.Approved.
+	handsOn bool
 }
 
 func (c *req) actor() string {

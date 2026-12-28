@@ -2,22 +2,15 @@ package httpapi
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/farravid/farranest/internal/caller"
-	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilot"
-	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 )
@@ -387,56 +380,27 @@ func TestAnApprovalGrantsWhatItShowed(t *testing.T) {
 	}
 }
 
-// The notice's button is pressed after the alert closed: the person hears that
-// nothing was done, though the phone does not show the button's answer.
-func TestTheButtonOfAClosedAlert(t *testing.T) {
-	var sent []notify.Notification
-	set := settings.DefaultPilot()
-	set.Paused = false
-	p := &pilot.Pilot{Settings: func() settings.Pilot { return set }, PublicURL: func() string { return "https://farranest.home.arpa" },
-		Notify: func(n notify.Notification) { sent = append(sent, n) }}
-	c := newAgentsServer(t, func(s *Server) {
-		s.Review = review.New(s.Store.DB, s.Hub)
-		p.DB, p.Doer, p.Audit, p.Log, p.Review, s.Pilot = s.Store.DB, s, s.Audit, s.Log, s.Review, p
-		p.Init()
-	})
+// Whoever approves too late hears why nothing was done.
+func TestApprovingTooLate(t *testing.T) {
+	c, _, _ := newFleetServer(t)
+	c.setup()
 	ctx := context.Background()
-	press := func(n notify.Notification, i int) (int, string) {
-		resp, err := http.Post(c.base+strings.TrimPrefix(n.Actions[i].URL, "https://farranest.home.arpa"), "application/json", nil)
-		if err != nil {
+	for result, want := range map[string]string{
+		pilot.ErrChanged.Error():   "It changed since",
+		"the alert already closed": "already closed",
+	} {
+		c.srv.Review.HandleApprove("pilot.approve", func(context.Context, json.RawMessage) error {
+			c.srv.Store.DB.Exec(`UPDATE pilot_actions SET state='skipped', result=?`, result)
+			return review.AlreadyDecided{State: "acked", By: "system"}
+		})
+		rid := c.srv.Review.NeedsApproval(ctx, "pilot", 1, "Restart x", "", review.NewAction("pilot.approve", map[string]int64{"id": 1}))
+		c.srv.Store.DB.Exec(`DELETE FROM pilot_actions`)
+		if _, err := c.srv.Store.DB.Exec(`INSERT INTO pilot_actions(action,target,title,source,mode,state,created_at,review_id) VALUES('runbooks.on_alert','incident:1','Restart x','agent:watchdog','ask','awaiting',0,?)`, rid); err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, string(b)
-	}
-	c.srv.Store.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(905,'{}',0)`)
-	for i, verb := range []string{"approve", "reject"} {
-		id := 900 + i
-		if _, err := c.srv.Store.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,cause) VALUES(?,905,'down',?,'x')`, id, time.Now().UnixMilli()); err != nil {
-			t.Fatal(err)
-		}
-		sent = nil
-		d := p.Submit(ctx, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: fmt.Sprintf("incident:%d", id), Title: "Restart app", Source: "agent:watchdog",
-			Params: json.RawMessage(fmt.Sprintf(`{"runbookId":"restart","target":"1:app","containerId":"1:app","incidentId":%d,"monitorId":905}`, id))})
-		if d.Mode != pilotgate.Ask || len(sent) != 1 {
-			t.Fatalf("%+v %d", d, len(sent))
-		}
-		ask := sent[0]
-		c.srv.Store.DB.Exec(`UPDATE incidents SET ended_at=? WHERE id=?`, time.Now().UnixMilli(), id)
-		if verb == "reject" {
-			// Closed by the pilot's own pass, before anybody presses.
-			p.Submit(ctx, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: "incident:1", Title: "x", Params: json.RawMessage(`{"incidentId":900}`)})
-		}
-		st, body := press(ask, i)
-		if st != 409 || !strings.Contains(body, "already closed") {
-			t.Fatalf("%s: %d %s", verb, st, body)
-		}
-		if late := len(sent) == 2 && sent[1].Kind == "pilot.late"; late != (verb == "approve") {
-			t.Fatalf("%s: notices %+v", verb, sent[1:])
-		}
-		if st, _ := press(ask, i); st != 403 {
-			t.Fatalf("%s twice: %d", verb, st)
+		resp, out := c.do("POST", fmt.Sprintf("/api/v1/review/%d/approve", rid), map[string]any{}, true)
+		if msg, _ := out["message"].(string); resp.StatusCode != 409 || !strings.Contains(msg, want) {
+			t.Errorf("%s: %d %v", result, resp.StatusCode, out)
 		}
 	}
 }
@@ -550,71 +514,6 @@ func TestIncidentCarriesTheDiagnosis(t *testing.T) {
 	resp, d := c.do("PUT", "/api/v1/agents/watchdog", map[string]any{"budget": 50000}, true)
 	if b := d["budget"].(map[string]any); resp.StatusCode != 200 || b["tokens"] != float64(50000) {
 		t.Fatalf("budget: %d %v", resp.StatusCode, d)
-	}
-}
-
-// The ntfy buttons of an agent's proposal (pilot.askNotify): a one-time token
-// decides through the review item, and only the right one, once.
-func TestPilotButtons(t *testing.T) {
-	c := newAgentsServer(t)
-	ctx := context.Background()
-	var decided []string
-	c.srv.Review = review.New(c.srv.Store.DB, c.srv.Hub)
-	c.srv.Review.HandleApprove("pilot.approve", func(context.Context, json.RawMessage) error { decided = append(decided, "approve"); return nil })
-	c.srv.Review.HandleReject("pilot.approve", func(context.Context, json.RawMessage) error { decided = append(decided, "reject"); return nil })
-	hash := func(s string) []byte { h := sha256.Sum256([]byte(s)); return h[:] }
-	add := func(created time.Time) int64 {
-		res, err := c.srv.Store.DB.Exec(`INSERT INTO pilot_actions(action,target,title,source,mode,state,created_at,approve_token,reject_token) VALUES('runbooks.on_alert','incident:1','Restart x','agent:watchdog','ask','awaiting',?,?,?)`,
-			created.UnixMilli(), hash("si"), hash("no"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		id, _ := res.LastInsertId()
-		rid := c.srv.Review.NeedsApproval(ctx, "pilot", id, "Restart x", "", review.NewAction("pilot.approve", map[string]int64{"id": id}))
-		c.srv.Store.DB.Exec(`UPDATE pilot_actions SET review_id=? WHERE id=?`, rid, id)
-		return id
-	}
-	post := func(id int64, verb, tok string) int {
-		r, err := http.Post(fmt.Sprintf("%s/api/v1/approvals/pilot/%d/%s?t=%s", c.base, id, verb, tok), "application/json", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.Body.Close()
-		return r.StatusCode
-	}
-	id := add(time.Now())
-	if post(id, "approve", "no") != 403 || post(id, "reject", "si") != 403 || len(decided) != 0 {
-		t.Fatal("the other button's token must not decide")
-	}
-	if st := post(id, "approve", "si"); st != 200 || len(decided) != 1 || decided[0] != "approve" {
-		t.Fatalf("approve: %d %v", st, decided)
-	}
-	if post(id, "approve", "si") != 403 {
-		t.Fatal("one use only")
-	}
-	id = add(time.Now())
-	if st := post(id, "reject", "no"); st != 200 || decided[1] != "reject" {
-		t.Fatalf("reject: %d %v", st, decided)
-	}
-	// Two taps at once: one decides.
-	id = add(time.Now())
-	var wg sync.WaitGroup
-	var oks atomic.Int32
-	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if post(id, "approve", "si") == 200 {
-				oks.Add(1)
-			}
-		}()
-	}
-	wg.Wait()
-	if oks.Load() != 1 {
-		t.Fatalf("%d decisions", oks.Load())
-	}
-	if post(add(time.Now().Add(-25*time.Hour)), "approve", "si") != 403 {
-		t.Fatal("expired")
 	}
 }
 

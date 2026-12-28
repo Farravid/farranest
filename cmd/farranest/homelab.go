@@ -15,6 +15,7 @@ import (
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/homelab"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/proxmox"
@@ -35,6 +36,7 @@ type homelabDeps struct {
 	hub    *events.Hub
 	audit  *audit.Log
 	rev    *review.Store
+	marks  *handsoff.Marks
 	log    *slog.Logger
 }
 
@@ -44,7 +46,7 @@ func newHomelab(d homelabDeps) *homelab.Service {
 	if d.cfg.Demo {
 		demo.SeedRoutes(d.disc)
 	}
-	svc := &homelab.Service{DB: d.st.DB, Publish: d.hub.Publish, Subscribe: d.hub.Subscribe, Doer: d.doer, Review: d.rev, Log: d.log,
+	svc := &homelab.Service{DB: d.st.DB, Publish: d.hub.Publish, Subscribe: d.hub.Subscribe, Doer: d.doer, Review: d.rev, HandsOff: d.marks, Log: d.log,
 		Audit: func(ctx context.Context, actor, action, target, summary string) {
 			d.audit.Record(ctx, actor, action, target, summary, nil)
 		},

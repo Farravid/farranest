@@ -28,7 +28,7 @@ var noTool = map[string][]string{
 		"overviewLayoutGet", "overviewLayoutPut", "overviewLayoutReset"},
 	"gives access to Farranest: only a person does": {"usersList", "usersCreate", "usersDelete", "keysList", "keysCreate", "keysDelete",
 		"machineApprove", "machineReject", "agentsEnroll", "mapToken", "mapPage"},
-	"an approval is a person's yes, so no assistant gives it": {"approvalsApprove", "approvalsReject", "pilotActionApprove", "pilotActionReject", "reviewDecide"},
+	"an approval is a person's yes, so no assistant gives it": {"approvalsApprove", "approvalsReject", "reviewDecide"},
 	"carries or decides where credentials go": {"providersPut", "aiConnsCreate", "aiConnsUpdate", "aiConnsDelete", "aiConnsTest", "proxmoxSettingsPut", "proxmoxTest",
 		"reposCreate", "reposInit", "selfBackupDownload"},
 	"sets what Farranest does without asking, or whom it tells": {"settingsPut", "notificationsGet", "notificationsPut", "notificationsPreview", "notificationsTest",
@@ -44,8 +44,9 @@ var noTool = map[string][]string{
 	"a drawing for people: the facts are in get_homelab_map": {"mapRegenerate"},
 	"what a person already knows is theirs to say":           {"houseReviewKnow", "houseReviewUnknow"},
 	"the weather": {"widgetWeather"},
+	"marks what no assistant changes without asking: only a person does":        {"handsOffList", "handsOffSet", "handsOffRemove"},
 	"deletes the history of a device; mark_device_known is what puts one right": {"devicesDelete"},
-	"forgets a backup repository": {"reposDelete"},
+	"forgets a backup repository":                                               {"reposDelete"},
 }
 
 // Whatever a person can do in Farranest, an assistant can too, or it is written
@@ -148,9 +149,13 @@ func allRoutes() []httpapi.Route {
 	return append(srv.Routes(), partRoutes(&runbooks.Runner{}, &mcp.Server{}, &chat.Service{}, &homelab.Service{}, &pilot.Pilot{})...)
 }
 
-type recorder struct{ calls []string }
+type recorder struct {
+	calls []string
+	body  any // of the last one
+}
 
-func (r *recorder) Do(_ context.Context, _ caller.Caller, method, path string, _ any, _ map[string]string) (int, json.RawMessage, error) {
+func (r *recorder) Do(_ context.Context, _ caller.Caller, method, path string, body any, _ map[string]string) (int, json.RawMessage, error) {
+	r.body = body
 	p, _, _ := strings.Cut(path, "?")
 	r.calls = append(r.calls, method+" "+p)
 	return 200, json.RawMessage(`{}`), nil
@@ -160,6 +165,22 @@ func (r *recorder) Do(_ context.Context, _ caller.Caller, method, path string, _
 // requests each one makes.
 func toolRoutes(t *testing.T) map[string][]string {
 	out := map[string][]string{}
+	for tool, calls := range toolCalls(t) {
+		for _, c := range calls {
+			out[tool] = append(out[tool], c.request)
+		}
+	}
+	return out
+}
+
+type toolCall struct {
+	args    map[string]any
+	request string // "METHOD path"
+	body    []byte
+}
+
+func toolCalls(t *testing.T) map[string][]toolCall {
+	out := map[string][]toolCall{}
 	person := caller.Caller{Kind: "user", Scopes: []string{"read", "logs", "restart", "update", "destructive", "admin"}}
 	for _, d := range (&mcp.Server{}).Defs(person) {
 		rec := &recorder{}
@@ -183,6 +204,11 @@ func toolRoutes(t *testing.T) map[string][]string {
 			}
 		}
 		calls := []map[string]any{full}
+		if _, ok := full["dryRun"]; ok {
+			a := maps.Clone(full)
+			delete(a, "dryRun")
+			calls = append(calls, a)
+		}
 		for name, values := range enums {
 			for _, v := range values {
 				a := maps.Clone(full)
@@ -195,7 +221,8 @@ func toolRoutes(t *testing.T) map[string][]string {
 				t.Fatalf("%s %v: %v", d.Name, a, err)
 			}
 			// Its own request is the last one: it may have read something before.
-			out[d.Name] = append(out[d.Name], rec.calls[len(rec.calls)-1])
+			body, _ := json.Marshal(rec.body)
+			out[d.Name] = append(out[d.Name], toolCall{a, rec.calls[len(rec.calls)-1], body})
 		}
 	}
 	return out

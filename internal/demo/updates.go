@@ -359,6 +359,7 @@ func SeedUpdates(ctx context.Context, db *sql.DB, atlas int64, now time.Time) er
 	id := func(name string) string { return fmt.Sprintf("%d:%s", atlas, name) }
 	strat, _ := json.Marshal(upd.Strategy{Kind: "semver", Constraint: ">=2.19", Auto: "patch", MinAgeDays: 3, Source: "person"})
 	db.ExecContext(ctx, `INSERT OR IGNORE INTO update_policies(container_id,strategy) VALUES(?,?)`, id("paperless"), string(strat))
+	db.ExecContext(ctx, `INSERT OR IGNORE INTO hands_off(kind,ref,at,by) VALUES('container',?,?,'sam')`, id("vaultwarden"), now.Add(-12*24*time.Hour).UnixMilli())
 
 	at := func(d time.Duration) string { return now.Add(-d).UTC().Format(time.RFC3339) }
 	ncSHA, ncRev, vwSHA := "a3f9c1e2b7d04f6a9c1e2b7d04f6a9c1e2b7d04f", "e81d0b4c9a2f37e18d0b4c9a2f37e18d0b4c9a2f", "5c27e90d1a8b46c35e90d1a8b46c35e90d1a8b46"

@@ -388,6 +388,15 @@ export interface MachinesWidget {
   machines: MachineSummary[]
 }
 
+/** What a person marked so that nothing changes it, or what it runs on, without asking. */
+export interface HandsOff {
+  kind: 'service' | 'container' | 'machine' | 'monitor'
+  ref: string
+  name: string
+  at: string
+  by: string
+}
+
 /** Something Farranest would add on its own and does not, because a person removed it. */
 export interface IgnoredItem {
   kind: 'service' | 'container' | 'threshold'

@@ -58,6 +58,9 @@ func (s *Server) AddRoutes(rs ...Route) {
 // Routes is every operation this server serves, in documentation order.
 func (s *Server) Routes() []Route {
 	rs := s.coreRoutes()
+	if s.HandsOff != nil {
+		rs = append(rs, s.handsOffRoutes()...)
+	}
 	if s.Fleet != nil {
 		rs = append(rs, s.fleetRoutes()...)
 		rs = append(rs, s.backupRoutes()...)
@@ -268,8 +271,6 @@ func (s *Server) phase3Routes() []Route {
 		// Public route: a session with admin, or the ntfy button's one-time token (?t=).
 		r("POST", "/approvals/{id}/approve", "Approvals", "approvalsApprove", "Approves and runs (session with \"admin\", or ?t= from the ntfy button)").public(s.approvalDecide).io("", "Approval"),
 		// Public route: the one-time token (?t=) of the ntfy button of an agent's proposal.
-		r("POST", "/approvals/pilot/{id}/approve", "Pilot", "pilotActionApprove", "Approves the action an agent proposed (?t= from the ntfy button)").public(s.pilotButton).io("", "Object"),
-		r("POST", "/approvals/pilot/{id}/reject", "Pilot", "pilotActionReject", "Rejects the action an agent proposed (?t= from the ntfy button)").public(s.pilotButton).io("", "Object"),
 		r("POST", "/approvals/{id}/reject", "Approvals", "approvalsReject", "Rejects (session with \"admin\", or ?t= from the ntfy button)").public(s.approvalDecide).io("", "Approval"),
 	}
 }
