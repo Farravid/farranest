@@ -1093,21 +1093,20 @@ func (p *Pilot) containerGone(ctx context.Context, m monRow, names map[string]bo
 	if m.ArchivedAt != nil {
 		return since, false, false
 	}
+	missingKey := fmt.Sprintf("paused-missing:%d", m.ID)
 	switch {
 	case len(names) > 0 && names[m.Target]:
+		if m.Paused {
+			p.DB.ExecContext(ctx, `DELETE FROM pilot_state WHERE key=?`, missingKey)
+		}
 		// Docker has it again; its monitor says so at its next check.
 		return since, false, false
 	case m.Status == "retired" && m.StatusSince != nil:
 		since = *m.StatusSince
 	case m.Paused && len(names) > 0:
-		key := fmt.Sprintf("paused-missing:%d", m.ID)
-		if names[m.Target] {
-			p.DB.ExecContext(ctx, `DELETE FROM pilot_state WHERE key=?`, key)
-			return since, false, false
-		}
-		first := p.stateTime(ctx, key)
+		first := p.stateTime(ctx, missingKey)
 		if first == nil {
-			p.putState(ctx, key, now.Format(time.RFC3339))
+			p.putState(ctx, missingKey, now.Format(time.RFC3339))
 			return since, false, true
 		}
 		since = *first
