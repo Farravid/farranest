@@ -1,0 +1,142 @@
+// Laid over internal/store with `go build -overlay` by measure.mjs --profile:
+// it never reaches the repository's own build nor the published image. It
+// serves pprof and what each SQL statement cost, on 127.0.0.1:6060 only.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
+	"net/http"
+	_ "net/http/pprof"
+	"sort"
+	"sync"
+	"time"
+
+	"modernc.org/sqlite"
+)
+
+type stat struct {
+	SQL   string
+	N     int
+	Ms    float64
+	MaxMs float64
+	Rows  int
+}
+
+var (
+	statsMu sync.Mutex
+	stats   = map[string]*stat{}
+)
+
+func note(q string, t time.Time, rows int) {
+	ms := float64(time.Since(t).Microseconds()) / 1000
+	statsMu.Lock()
+	defer statsMu.Unlock()
+	s := stats[q]
+	if s == nil {
+		s = &stat{SQL: q}
+		stats[q] = s
+	}
+	s.N++
+	s.Ms += ms
+	s.MaxMs = max(s.MaxMs, ms)
+	s.Rows += rows
+}
+
+func init() {
+	sql.Register("sqlite-traced", tracedDriver{})
+	http.HandleFunc("/queries", func(w http.ResponseWriter, r *http.Request) {
+		statsMu.Lock()
+		defer statsMu.Unlock()
+		out := []*stat{}
+		for _, s := range stats {
+			out = append(out, s)
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].Ms > out[j].Ms })
+		if r.FormValue("reset") != "" {
+			stats = map[string]*stat{}
+		}
+		json.NewEncoder(w).Encode(out)
+	})
+	go http.ListenAndServe("127.0.0.1:6060", nil)
+}
+
+type tracedDriver struct{}
+
+func (tracedDriver) Open(dsn string) (driver.Conn, error) {
+	c, err := (&sqlite.Driver{}).Open(dsn)
+	if err != nil {
+		return nil, err
+	}
+	return &tracedConn{c}, nil
+}
+
+type tracedConn struct{ driver.Conn }
+
+func (c *tracedConn) BeginTx(ctx context.Context, o driver.TxOptions) (driver.Tx, error) {
+	return c.Conn.(driver.ConnBeginTx).BeginTx(ctx, o)
+}
+
+func (c *tracedConn) PrepareContext(ctx context.Context, q string) (driver.Stmt, error) {
+	s, err := c.Conn.(driver.ConnPrepareContext).PrepareContext(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return &tracedStmt{s, q}, nil
+}
+
+func (c *tracedConn) ExecContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
+	defer note(q, time.Now(), 0)
+	return c.Conn.(driver.ExecerContext).ExecContext(ctx, q, args)
+}
+
+func (c *tracedConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
+	t := time.Now()
+	r, err := c.Conn.(driver.QueryerContext).QueryContext(ctx, q, args)
+	if err != nil {
+		return nil, err
+	}
+	return &tracedRows{Rows: r, q: q, t: t}, nil
+}
+
+type tracedStmt struct {
+	driver.Stmt
+	q string
+}
+
+func (s *tracedStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
+	defer note(s.q, time.Now(), 0)
+	return s.Stmt.(driver.StmtExecContext).ExecContext(ctx, args)
+}
+
+func (s *tracedStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
+	t := time.Now()
+	r, err := s.Stmt.(driver.StmtQueryContext).QueryContext(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	return &tracedRows{Rows: r, q: s.q, t: t}, nil
+}
+
+// SQLite finds the rows as they are read, so a query lasts until it is closed.
+type tracedRows struct {
+	driver.Rows
+	q string
+	t time.Time
+	n int
+}
+
+func (r *tracedRows) Next(dest []driver.Value) error {
+	err := r.Rows.Next(dest)
+	if err == nil {
+		r.n++
+	}
+	return err
+}
+
+func (r *tracedRows) Close() error {
+	note(r.q, r.t, r.n)
+	return r.Rows.Close()
+}
