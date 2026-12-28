@@ -371,3 +371,25 @@ func TestNoAnswerIsNotAFailure(t *testing.T) {
 		}
 	}
 }
+
+// A client that leaves while its order runs finds the answer when it retries;
+// an error that may come from its leaving is tried again.
+func TestIdempotentClientThatLeft(t *testing.T) {
+	c := newServer(t)
+	for status, runs := range map[int]int{200: 1, 502: 2} {
+		n := 0
+		call := func(ctx context.Context, during func()) *httptest.ResponseRecorder {
+			r := httptest.NewRequestWithContext(ctx, "POST", "/api/v1/jobs/1/run", nil)
+			r.Header.Set("Idempotency-Key", fmt.Sprint("left-", status))
+			w := httptest.NewRecorder()
+			c.srv.idempotent(w, r, &req{}, func() (int, any) { n++; during(); return status, map[string]int{"n": n} })
+			return w
+		}
+		ctx, leave := context.WithCancel(context.Background())
+		call(ctx, leave)
+		w := call(context.Background(), func() {})
+		if n != runs || (w.Header().Get("Idempotent-Replayed") == "true") != (runs == 1) {
+			t.Errorf("%d: ran %d times, want %d", status, n, runs)
+		}
+	}
+}
