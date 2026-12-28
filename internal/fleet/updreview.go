@@ -93,17 +93,22 @@ func (f *Fleet) reviewUpdates(ctx context.Context) {
 			continue
 		}
 		var facts string
+		var quiet bool
 		if w.phase == "before" {
 			facts = f.factsBefore(w)
 		} else {
-			facts = f.factsAfter(ctx, w)
+			facts, quiet = f.factsAfter(ctx, w)
 		}
 		about := perfiles.Call{Subject: fmt.Sprintf("%s on machine %s", jobLabel(w.job), w.machineName), Link: fmt.Sprintf("/jobs/%d", w.dbID),
 			Ref: fmt.Sprintf("job:%d:%s", w.dbID, w.run)}
 		if w.runRef != nil {
 			about.Subject = fmt.Sprintf("%s on machine %s, run of %s", jobLabel(w.job), w.machineName, time.UnixMilli(w.runRef.Start).Format("02/01 15:04"))
 		}
-		rv := f.judge(ctx, w.phase, facts, about)
+		// A quiet run has nothing to judge.
+		rv := UpdateReview{Verdict: "ok", By: "rules", Text: "It finished well, no package changed and no monitor went down."}
+		if !quiet {
+			rv = f.judge(ctx, w.phase, facts, about)
+		}
 		rv.RunID, rv.Phase, rv.At = w.run, w.phase, now
 		f.DB.ExecContext(ctx, `INSERT OR IGNORE INTO job_reviews(job,run_id,phase,verdict,text,by,at) VALUES(?,?,?,?,?,?,?)`,
 			w.dbID, rv.RunID, rv.Phase, rv.Verdict, rv.Text, rv.By, now.UnixMilli())
@@ -143,7 +148,10 @@ func (f *Fleet) factsBefore(w reviewWork) string {
 	return b.String()
 }
 
-func (f *Fleet) factsAfter(ctx context.Context, w reviewWork) string {
+// factsAfter describes a finished run. quiet: it ended well without a message
+// (a run that skipped something says so there), apt changed no package and
+// logged no error on any machine, and no monitor fell.
+func (f *Fleet) factsAfter(ctx context.Context, w reviewWork) (facts string, quiet bool) {
 	r := w.runRef
 	var b strings.Builder
 	fmt.Fprintf(&b, "Job: %s on machine %s.\n", jobLabel(w.job), w.machineName)
@@ -154,6 +162,7 @@ func (f *Fleet) factsAfter(ctx context.Context, w reviewWork) string {
 	// apt in any machine during the run: the update of a VM runs on the host.
 	rows, err := f.DB.QueryContext(ctx, `SELECT a.machine_id, a.data, m.name FROM apt_runs a JOIN machines m ON m.id=a.machine_id WHERE a.start BETWEEN ? AND ? ORDER BY a.start`,
 		r.Start-2*60_000, r.End+2*60_000)
+	unchanged := err == nil
 	if err == nil {
 		defer rows.Close()
 		n := 0
@@ -165,6 +174,7 @@ func (f *Fleet) factsAfter(ctx context.Context, w reviewWork) string {
 				continue
 			}
 			n++
+			unchanged = unchanged && a.Upgraded+a.Installed+a.Removed == 0 && a.Error == ""
 			fmt.Fprintf(&b, "apt on %s: %d upgraded, %d installed, %d removed (%s).", name, a.Upgraded, a.Installed, a.Removed, a.Command)
 			if a.Error != "" {
 				fmt.Fprintf(&b, " Error: %q.", a.Error)
@@ -203,7 +213,7 @@ func (f *Fleet) factsAfter(ctx context.Context, w reviewWork) string {
 		fmt.Fprintf(&b, "- %s\n", s)
 	}
 	fmt.Fprintf(&b, "Monitors that were already down before: %d.\n", len(already))
-	return b.String()
+	return b.String(), r.Result == "ok" && r.Message == "" && unchanged && len(fell) == 0
 }
 
 var jsonObject = regexp.MustCompile(`(?s)\{.*\}`)

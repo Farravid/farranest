@@ -913,7 +913,7 @@ func (s *Server) registerUndo() {
 			db.ExecContext(ctx, `UPDATE services SET monitor_id=? WHERE id=? AND monitor_id IS NULL`, d.Config.ID, *d.Config.ServiceID)
 		}
 		s.giveBack(ctx, d)
-		return nil
+		return s.Engine.Reattach(ctx, d.Config.ID, d.Dependents, audit.RecordedAt(ctx))
 	})
 	s.Audit.Handle("ignored.restore", s.restoreIgnored)
 	if s.Knowledge != nil {

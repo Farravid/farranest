@@ -42,7 +42,7 @@ func TestReviewUpdatesWithAIAndMonitor(t *testing.T) {
 	pk.Kernel.Running, pk.Kernel.Newest = "7.0.14-29-pve", "7.0.14-29-pve"
 	f.IngestPackages(ctx, id, pk)
 	start := c.now().Add(-time.Hour)
-	run := agentproto.JobRun{ID: "inv1", Start: start.UnixMilli(), End: start.Add(10 * time.Minute).UnixMilli(), Result: "ok"}
+	run := agentproto.JobRun{ID: "inv1", Start: start.UnixMilli(), End: start.Add(10 * time.Minute).UnixMilli(), Result: "ok", Message: "1 package kept back"}
 	next := c.now().Add(time.Hour).UnixMilli()
 	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "systemd:upgrade-host.service", Kind: "update", Source: "systemd", Title: "Update the host",
 		Unit: "upgrade-host.service", Next: next, Runs: []agentproto.JobRun{run}}}})
@@ -95,5 +95,55 @@ func TestReviewUpdatesWithAIAndMonitor(t *testing.T) {
 	f.Agents = perfiles.Func(func(context.Context, string, string) (string, error) { return "", errors.New("AI is off") })
 	if r := f.judge(ctx, "before", "nothing", perfiles.Call{}); r.By != "rules" {
 		t.Fatalf("no AI: %+v", r)
+	}
+}
+
+func TestReviewOfAQuietRun(t *testing.T) {
+	for name, tc := range map[string]struct {
+		result  string
+		fall    bool
+		pending bool
+		message string
+		verdict string
+	}{
+		"ok":                       {"ok", false, false, "", "ok"},
+		"failed":                   {"failed", false, false, "", "review"},
+		"a monitor fell too":       {"ok", true, false, "", "review"},
+		"packages still pending":   {"ok", false, true, "", "ok"},
+		"pending, and it says why": {"ok", false, true, "Skipped: dpkg lock held", "review"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, c := newFleet(t)
+			ctx := context.Background()
+			id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "pve", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "r", LastSeen: c.now()})
+			f.AttachPeer(ctx, id, nil)
+			f.Ingest(ctx, id, metricsAt(c.now(), 10))
+			start := time.Now().Add(-10 * time.Minute)
+			pk := agentproto.PackagesReport{Manager: "apt"}
+			if tc.pending {
+				pk.Pending = []agentproto.PendingPkg{{Name: "curl", From: "8.14.1-2", To: "8.14.1-3", Origin: "Debian"}}
+			}
+			f.IngestPackages(ctx, id, pk)
+			f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "systemd:upgrade-host.service", Kind: "update", Source: "systemd", Title: "Update the host",
+				Unit: "upgrade-host.service", Runs: []agentproto.JobRun{{ID: "inv1", Start: start.UnixMilli(), End: start.Add(time.Minute).UnixMilli(), Result: tc.result, Message: tc.message}}}}})
+			if tc.fall {
+				m, err := f.Engine.Create(ctx, uptime.Config{Name: "web", Type: "ping", Target: "192.0.2.1", Retries: 0})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for range 5 {
+					f.Engine.Apply(m.ID, uptime.Observation{At: time.Now(), Outcome: uptime.OutcomeFail})
+				}
+			}
+			// Whenever the AI is asked, it says "review".
+			f.Agents = perfiles.Func(func(context.Context, string, string) (string, error) {
+				return `{"verdict":"review","text":"Look at it."}`, nil
+			})
+			f.reviewUpdates(ctx)
+			jv, _ := f.Job(ctx, f.Jobs("update")[0].ID, 30*24*time.Hour)
+			if len(jv.Reviews) != 1 || jv.Reviews[0].Verdict != tc.verdict {
+				t.Fatalf("want %s: %+v", tc.verdict, jv.Reviews)
+			}
+		})
 	}
 }

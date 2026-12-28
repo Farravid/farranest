@@ -251,5 +251,6 @@ func init() {
 		"apt logged an error during the update: see its history in Updates › System.": "apt registró un error durante la actualización: mira su historial en Actualizaciones › Sistema.",
 		"Monitors went down during or after the update.":                              "Cayeron monitores durante o después de la actualización.",
 		"It finished well and no monitor went down.":                                  "Terminó bien y no cayó ningún monitor.",
+		"It finished well, no package changed and no monitor went down.":              "Terminó bien, no cambió ningún paquete y no cayó ningún monitor.",
 	})
 }

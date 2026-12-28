@@ -829,7 +829,7 @@ var baseTools = []tool{
 		Params:      []param{{Name: "serviceId", Type: "integer", Desc: "Service id.", Required: true, Min: 1}},
 		Build:       func(a args) call { return call{Method: "DELETE", Path: "/api/v1/services/" + id(a, "serviceId")} }},
 	{Name: "delete_monitor", Title: "Delete monitor", Scopes: destructive, Class: Ask, Destructive: true, Restorable: true,
-		Description: "Asks to delete a monitor and its history. It stays pending until a person approves it.",
+		Description: "Asks to delete a monitor and its history. Monitors that depend on it stop depending on it, and the approval names them. It stays pending until a person approves it.",
 		Params:      []param{pMonitor("Monitor id.")},
 		Build:       func(a args) call { return call{Method: "DELETE", Path: "/api/v1/monitors/" + id(a, "monitorId")} }},
 	{Name: "docker_prune", Title: "Clean up Docker", Scopes: destructive, Class: Ask, Destructive: true,

@@ -97,9 +97,15 @@ export function useMonitorActions(m: Monitor) {
       })
     },
     async remove() {
+      // Those the configuration file manages keep their parent.
+      const dependents = (await api.get<Monitor[]>('/monitors?all=1&archived=1'))
+        .filter((d) => d.parentIds?.includes(m.id) && !d.configKey)
+        .map((d) => d.name)
       const ok = await confirm({
         title: t('monitor.deleteTitle', { name: m.name }),
-        body: t('monitor.deleteBody'),
+        body: dependents.length
+          ? `${t('monitor.deleteBody')} ${t('monitor.deleteDependents', { names: dependents.join(', ') })}`
+          : t('monitor.deleteBody'),
         action: t('monitor.delete'),
         danger: true,
       })

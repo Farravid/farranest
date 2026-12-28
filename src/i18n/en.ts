@@ -331,6 +331,7 @@ export const en: Record<keyof typeof es, string> = {
   'monitor.delete': 'Delete monitor',
   'monitor.deleteTitle': 'Delete the {name} monitor?',
   'monitor.deleteBody': "Its check history is deleted. The service stays on Overview. You can undo this from the audit log.",
+  'monitor.deleteDependents': 'These monitors will stop depending on it: {names}.',
   'monitor.deleted': '{name} monitor deleted',
   'monitor.lastCheck': 'Last checked {when}',
   'monitor.kpi.current': 'Response now',

@@ -337,6 +337,7 @@ func init() {
 		"create the task “%s” on %s, which runs a script as root (%s)":                                  "crear en %[2]s la tarea «%[1]s», que ejecuta un script como root (%[3]s)",
 		"default connection":                                                                            "conexión predeterminada",
 		"delete the monitor “%s” and its history":                                                       "borrar el monitor «%s» y su historial",
+		"delete the monitor “%s” and its history (these stop depending on it: %s)":                      "borrar el monitor «%s» y su historial (dejan de depender de él: %s)",
 		"delete the task “%s” from %s":                                                                  "borrar la tarea «%s» de %s",
 		"farranest-scanner is not connected: start the farranest-scanner service from the compose file": "farranest-scanner no está conectado: arranca el servicio farranest-scanner del compose",
 		"filter: all, unknown, new, online or random":                                                   "filter: all, unknown, new, online o random",
