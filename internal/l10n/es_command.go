@@ -4,13 +4,13 @@ package l10n
 // card of the chat.
 func init() {
 	register(map[string]string{
-		"Run a command":                                  "Ejecutar un comando",
-		"Exit code %s":                                   "Código de salida %s",
-		"Stopped: it took too long":                      "Parado: tardaba demasiado",
-		"Stopped by a person":                            "Parado por una persona",
-		"Nobody knows how it ended":                      "No se sabe cómo ha terminado",
-		"Not done: the command could not be shown whole": "No se ha hecho: no se podía enseñar el comando entero",
-		"The machine that would run the command could not be checked":                                                                      "No se ha podido comprobar la máquina que ejecutaría el comando",
+		"Run a command":                                               "Ejecutar un comando",
+		"Exit code %s":                                                "Código de salida %s",
+		"Stopped: it took too long":                                   "Parado: tardaba demasiado",
+		"A person stopped it after %s seconds":                        "Una persona lo paró a los %s segundos",
+		"Nobody knows how it ended":                                   "No se sabe cómo ha terminado",
+		"Not done: the command could not be shown whole":              "No se ha hecho: no se podía enseñar el comando entero",
+		"The machine that would run the command could not be checked": "No se ha podido comprobar la máquina que ejecutaría el comando",
 		"The command seems to carry a password or another secret: write it so that it reads the secret from a file on the machine":         "El comando parece llevar una contraseña u otro secreto: cámbialo para que lea el secreto de un fichero de la máquina",
 		"A command runs only when a person approves that same text for that machine, from the web and in the last 15 minutes":              "Un comando solo se ejecuta cuando una persona aprueba ese mismo texto para esa máquina, desde la web y en los últimos 15 minutos",
 		"The machine's name, its hostname or what is marked as hands off on it changed after the card: it was not run. Ask for a new card": "El nombre de la máquina, su hostname o lo marcado como «no tocar» en ella ha cambiado después de la tarjeta: no se ha ejecutado. Pide otra tarjeta",

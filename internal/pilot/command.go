@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/l10n"
@@ -71,7 +72,7 @@ func applyCommand(ctx context.Context, p *Pilot, a *Action) (any, string, error)
 	h := in.headers(a)
 	delete(h, "Idempotency-Key")
 	h["X-Farranest-Pilot-Action"] = strconv.FormatInt(a.ID, 10)
-	var ran CommandEnd
+	var ran agentproto.CommandEnd
 	if err := p.call(ctx, []string{"admin"}, "POST", in.path(), in.body(), h, &ran); err != nil {
 		// These answers come before anything is sent to the machine.
 		var refused *apiError
@@ -90,30 +91,20 @@ func applyCommand(ctx context.Context, p *Pilot, a *Action) (any, string, error)
 	return ranMemo{runbookParams: in.runbookParams, Exit: ran.ExitCode}, "", nil
 }
 
-// CommandEnd is how an approved command ended, for the person who approved it.
-type CommandEnd struct {
-	State    string `json:"state"`
-	ExitCode *int   `json:"exitCode"`
-	Seconds  int    `json:"seconds"`
-	// Output is nil when it is no longer in memory: it is written nowhere.
-	Output  *string `json:"output"`
-	Dropped int64   `json:"dropped"`
-}
-
 // commandEnds are the outputs of the last commands approved.
 type commandEnds struct {
 	mu   sync.Mutex
 	ids  []int64
-	byID map[int64]CommandEnd
+	byID map[int64]agentproto.CommandEnd
 }
 
 const keptEnds = 20
 
-func (e *commandEnds) keep(id int64, end CommandEnd) {
+func (e *commandEnds) keep(id int64, end agentproto.CommandEnd) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.byID == nil {
-		e.byID = map[int64]CommandEnd{}
+		e.byID = map[int64]agentproto.CommandEnd{}
 	}
 	e.byID[id] = end
 	if e.ids = append(e.ids, id); len(e.ids) > keptEnds {
@@ -122,7 +113,7 @@ func (e *commandEnds) keep(id int64, end CommandEnd) {
 	}
 }
 
-func (p *Pilot) commandEnd(ctx context.Context, id int64) *CommandEnd {
+func (p *Pilot) commandEnd(ctx context.Context, id int64) *agentproto.CommandEnd {
 	p.ends.mu.Lock()
 	end, ok := p.ends.byID[id]
 	p.ends.mu.Unlock()
@@ -229,7 +220,7 @@ type CommandProposal struct {
 	// RefusedCode is the error code of that answer.
 	RefusedCode string `json:"refusedCode"`
 	// End is set once it ran.
-	End *CommandEnd `json:"end"`
+	End *agentproto.CommandEnd `json:"end"`
 }
 
 // hCommand is a POST because opening a proposal looks at the problem again, and
@@ -249,7 +240,8 @@ func (p *Pilot) hCommand(w http.ResponseWriter, r *http.Request, c caller.Caller
 	}
 	var in commandParams
 	a.param(&in)
-	out := CommandProposal{ID: id, MachineID: in.MachineID, Why: in.Why, Command: in.Command}
+	shown, _ := agentproto.ShownCommand(in.Command)
+	out := CommandProposal{ID: id, MachineID: in.MachineID, Why: in.Why, Command: shown}
 	if a.State == "awaiting" {
 		p.checkAgain(ctx, a)
 		p.settle(ctx)

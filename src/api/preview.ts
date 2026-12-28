@@ -3468,7 +3468,8 @@ on('POST', '/pilot/actions/{id}/command', (m): PilotCommand => {
   const a = pilotActions.find((x) => x.id === +m[1] && x.action === 'command.run') ?? fail(404, 'not_found', 'That action does not exist')
   const mc = machines[0]
   return {
-    id: a.id, state: a.state, result: a.result, machineId: mc.id, why: DEMO_WHY, command: DEMO_COMMAND, refused: '',
+    id: a.id, state: a.state, result: a.result, machineId: mc.id, why: DEMO_WHY, command: DEMO_COMMAND, refused: '', refusedCode: '',
+    end: a.state === 'done' ? { state: 'done', exitCode: 0, seconds: 6, output: 'Total reclaimed space: 41.2GB\n', dropped: 0 } : null,
     card: a.state !== 'awaiting' ? null : { machine: mc.name, hostname: 'atlas', fingerprint: mc.fingerprint ?? '', user: 'root', shown: DEMO_COMMAND, odd: false, sha256: DEMO_SHA, handsOff: [], minutes: 5, seen: DEMO_SEEN },
   }
 })

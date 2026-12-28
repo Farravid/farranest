@@ -141,3 +141,13 @@ func ShownCommand(s string) (shown string, odd bool) {
 // CommandLost is the start of the agent's error when it started a command and
 // lost it: it may have done something.
 const CommandLost = "the command was started, but how it ended is not known"
+
+// CommandEnd is how an approved command ended, for the person who approved it.
+type CommandEnd struct {
+	State    string `json:"state"`
+	ExitCode *int   `json:"exitCode"`
+	Seconds  int    `json:"seconds"`
+	// Output is nil when it is no longer in memory: it is written nowhere.
+	Output  *string `json:"output"`
+	Dropped int64   `json:"dropped"`
+}

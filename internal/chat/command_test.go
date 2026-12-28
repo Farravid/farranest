@@ -116,3 +116,80 @@ func TestCommandThatCannotBeShown(t *testing.T) {
 		}
 	}
 }
+
+// The card tells how it ended, now and when the page is opened again, and one
+// that was stopped is not «done».
+func TestCommandCardTellsTheEnd(t *testing.T) {
+	for _, x := range []struct{ answer, state, summary string }{
+		{`{"id":1,"state":"done","exitCode":3,"output":"what it printed","seconds":2}`, "confirmed", "Exit code 3"},
+		{`{"id":1,"state":"stopped","exitCode":null,"output":"what it printed","seconds":9}`, "stopped", "A person stopped it after 9 seconds"},
+		{`{"id":1,"state":"timeout","exitCode":null,"output":"what it printed","seconds":300}`, "stopped", "Stopped: it took too long"},
+	} {
+		e, id, _, _ := commandEnv(t)
+		preview := e.doer.post
+		e.doer.post = func(ctx context.Context, path string) (int, string) {
+			if strings.HasSuffix(path, "/command") {
+				return 200, x.answer
+			}
+			return preview(ctx, path)
+		}
+		admin := sam
+		admin.Scopes = []string{"read", "logs", "admin"}
+		rec := e.decide(t, admin, id, true)
+		check := func(when string, call any) {
+			b := string(mustJSON(call))
+			if !strings.Contains(b, `"state":"`+x.state+`"`) || !strings.Contains(b, x.summary) || !strings.Contains(b, `"output":"what it printed"`) {
+				t.Errorf("%s: %s", when, b)
+			}
+		}
+		tools := rec.find("tool")
+		check("live", tools[len(tools)-1]["call"])
+		var conv int64
+		e.svc.DB.QueryRow(`SELECT conversation_id FROM chat_actions WHERE id=?`, id).Scan(&conv)
+		_, msgs, err := e.svc.Get(t.Context(), admin.UserID, conv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check("opened again", msgs[1].Tools[0])
+		var twice int
+		e.svc.DB.QueryRow(`SELECT count(*) FROM chat_messages WHERE calls LIKE '%what it printed%'`).Scan(&twice)
+		if twice != 0 {
+			t.Error("the output is written a second time")
+		}
+	}
+}
+
+// The Stop of the answer also stops the command it waits for.
+func TestStopTheAnswerStopsItsCommand(t *testing.T) {
+	e, id, _, ran := commandEnv(t)
+	preview, hold := e.doer.post, make(chan struct{})
+	e.doer.post = func(ctx context.Context, path string) (int, string) {
+		if strings.HasSuffix(path, "/command") {
+			<-hold
+			return 200, `{"id":1,"state":"stopped","exitCode":null,"output":"","seconds":1}`
+		}
+		return preview(ctx, path)
+	}
+	var stopped []int64
+	e.svc.StopCommand = func(_ context.Context, by string, action int64) (bool, error) {
+		stopped = append(stopped, action)
+		close(hold)
+		return true, nil
+	}
+	admin := sam
+	admin.Scopes = []string{"read", "logs", "admin"}
+	done := make(chan struct{})
+	go func() { e.decide(t, admin, id, true); close(done) }()
+	for len(ran()) == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	var conv int64
+	e.svc.DB.QueryRow(`SELECT conversation_id FROM chat_actions WHERE id=?`, id).Scan(&conv)
+	if err := e.svc.stopAll(t.Context(), admin, conv); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if len(stopped) != 1 || stopped[0] != id {
+		t.Errorf("stopped %v, want %d", stopped, id)
+	}
+}

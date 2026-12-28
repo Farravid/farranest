@@ -3,8 +3,9 @@ import { AlertTriangle, Check, Loader2, Square, X } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api/client'
 import { invalidate } from '../api/store'
-import type { ChatCommand, PilotCommand } from '../api/types'
-import { useI18n } from '../i18n'
+import type { ChatCommand, CommandEnd, PilotCommand } from '../api/types'
+import { useI18n, type Key } from '../i18n'
+import { howItEnded, keepsRefusing, longOutput } from '../lib/chatCard'
 import type { CardProof } from '../lib/reviewApproval'
 import { useFeedback } from './feedback'
 
@@ -49,6 +50,76 @@ export function CommandText({ card, label, why, children }: { card: ChatCommand;
         {children}
       </div>
     </>
+  )
+}
+
+/** How a command ended and what it printed. */
+export function CommandResult({ end }: { end: CommandEnd }) {
+  const { t } = useI18n()
+  const how = howItEnded(end)
+  const text = end.output?.trimEnd()
+  const out = text && (
+    <pre className="chat-command__text chat-command__out mono" tabIndex={0} aria-label={t('cmd.out')}>
+      {text}
+    </pre>
+  )
+  return (
+    <div className="chat-command__end">
+      <p className="chat-command__how" data-ok={how.ok}>
+        {how.ok ? <Check aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />} {t(how.key as Key, how.vars)}
+      </p>
+      {!text ? (
+        <p className="muted">{t(end.output == null ? 'cmd.out.gone' : 'cmd.out.none')}</p>
+      ) : longOutput(text) ? (
+        <details>
+          <summary>{t('cmd.out.long', { n: text.split('\n').length })}</summary>
+          {out}
+        </details>
+      ) : (
+        <>
+          <div className="chat-command__label">{t('cmd.out')}</div>
+          {out}
+        </>
+      )}
+      {end.dropped > 0 && <p className="muted">{t('cmd.out.dropped', { n: end.dropped })}</p>}
+    </div>
+  )
+}
+
+/** Follows a command that was approved here, whoever approved it, until the person closes how it ended. */
+export function FollowedCommand({ id, title, onClose }: { id: number; title: string; onClose: (id: number) => void }) {
+  const { t } = useI18n()
+  const [p, setP] = useState<PilotCommand | null>(null)
+  const over = p && p.state !== 'applying'
+  useEffect(() => {
+    if (over) return
+    const look = async () => {
+      const now = await api.post<PilotCommand>(`/pilot/actions/${id}/command`).catch(() => null)
+      if (now?.state === 'awaiting') onClose(id)
+      else if (now) setP(now)
+    }
+    void look()
+    const timer = window.setInterval(() => void look(), 2000)
+    return () => window.clearInterval(timer)
+  }, [id, over, onClose])
+  if (!over && !p?.end) return null
+  return (
+    <li className="well" role="status">
+      <p className="ov-dec__meta">{t('pcmd.end.title')}</p>
+      <strong className="ov-strong">{title}</strong>
+      <div className="ov-command">
+        <pre className="chat-command__text mono" aria-label={t('chat.command.text')}>
+          {p!.command}
+        </pre>
+        {p!.end && <CommandResult end={p!.end} />}
+        {over ? p.result && <p className="ov-dec__sum">{p.result}</p> : <p className="ov-dec__sum">{t('pcmd.ran')}</p>}
+      </div>
+      <div className="ov-dec__act">
+        <button className="btn btn--sm btn--ghost" onClick={() => onClose(id)}>
+          <X /> {t('pcmd.end.dismiss')}
+        </button>
+      </div>
+    </li>
   )
 }
 
@@ -121,13 +192,24 @@ export function ProposedCommand({ id, deciding, busy, decide }: { id: number; de
           {p?.refused || t('pcmd.failed')}
         </p>
       )}
+      {p?.refused && (
+        <>
+          <div className="chat-command__says">
+            <div className="chat-command__label">{t('pcmd.says')}</div>
+            <p>{p.why}</p>
+          </div>
+          <pre className="chat-command__text mono" aria-label={t('chat.command.text')}>
+            {p.command}
+          </pre>
+        </>
+      )}
       <div className="ov-dec__act">
         {p?.card ? (
           <button className="btn btn--sm btn--danger" disabled={busy} onClick={() => decide('approve', p.card ?? undefined)}>
             {busy ? <Loader2 className="spin" /> : <Check />} {t('chat.command.run')}
           </button>
         ) : (
-          (failed || p?.refused) && (
+          (failed || (p?.refused && !keepsRefusing(p.refusedCode))) && (
             <button className="btn btn--sm" disabled={busy} onClick={() => void load()}>
               {t('action.retry')}
             </button>

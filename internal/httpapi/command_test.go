@@ -423,7 +423,44 @@ func TestCommandStop(t *testing.T) {
 		t.Errorf("stop: %d %v %v", r.StatusCode, out, h.pa.stops)
 	}
 	close(h.pa.hold)
-	if b := <-ended; !strings.Contains(b, `"state":"stopped"`) || !strings.Contains(b, `"exitCode":null`) {
+	if b := <-ended; !strings.Contains(b, `"state":"stopped"`) || !strings.Contains(b, `"exitCode":null`) || !strings.Contains(b, `"ended":"A person stopped it by hand after `) || !strings.Contains(b, "did not reach the time limit") {
 		t.Errorf("stopped: %s", b)
 	}
+}
+
+func TestCommandSaysWhyItEnded(t *testing.T) {
+	for want, answer := range map[string]agentproto.CommandResult{
+		"Farranest stopped it at the limit of 5 minutes, before it finished. Nobody stopped it by hand.": {Exit: -1, Ended: "timeout"},
+		"It ended by itself after 0 seconds, with exit code 3.":                                          {Exit: 3},
+	} {
+		h := newShellHouse(t)
+		h.pa.answer = answer
+		h.card(1, "running", 0)
+		if st, b := h.as(h.sam, h.path, h.in(), nil); st != 200 || !strings.Contains(b, want) {
+			t.Errorf("%d %s, want %q", st, b, want)
+		}
+	}
+}
+
+// The button of the chat stops the command of its own card, not another one that runs on the machine.
+func TestStopChatCommand(t *testing.T) {
+	h := newShellHouse(t)
+	h.pa.hold = make(chan struct{})
+	mine := h.card(1, "running", 0)
+	ended := make(chan struct{})
+	go func() {
+		h.srv.Do(context.Background(), h.sam, "POST", h.path, h.in(), nil)
+		close(ended)
+	}()
+	for h.pa.count() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if ok, err := h.srv.StopChatCommand(t.Context(), "sam", mine+1); ok || len(h.pa.stops) != 0 {
+		t.Errorf("another card: %v %v %v", ok, err, h.pa.stops)
+	}
+	if ok, err := h.srv.StopChatCommand(t.Context(), "sam", mine); !ok || err != nil || len(h.pa.stops) != 1 || h.pa.stops[0] != h.pa.ran[0].ID {
+		t.Errorf("its card: %v %v %v", ok, err, h.pa.stops)
+	}
+	close(h.pa.hold)
+	<-ended
 }

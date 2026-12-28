@@ -1428,6 +1428,33 @@
           "resolved",
           "unresolved"
         ]
+      },
+      "command": {
+        "type": "object",
+        "description": "Set when what was tried is a command a person approved",
+        "properties": {
+          "machine": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "The command. Only for administrators"
+          },
+          "state": {
+            "type": "string",
+            "description": "running, done, timeout, stopped or unknown"
+          },
+          "exitCode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       }
     }
   },
@@ -4996,6 +5023,9 @@
             "type": "null"
           }
         ]
+      },
+      "end": {
+        "$ref": "#/components/schemas/CommandEnd"
       }
     },
     "required": [
@@ -5035,6 +5065,7 @@
           "failed",
           "pending",
           "confirmed",
+          "stopped",
           "rejected",
           "expired",
           "approval",
@@ -6631,6 +6662,21 @@
       "refused": {
         "type": "string",
         "description": "Why it can't be run now"
+      },
+      "refusedCode": {
+        "type": "string",
+        "description": "Error code of refused"
+      },
+      "end": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/CommandEnd"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "How it ended, once it ran"
       }
     }
   },
@@ -9940,6 +9986,43 @@
       }
     }
   },
+  "CommandEnd": {
+    "type": "object",
+    "description": "How an approved command ended",
+    "properties": {
+      "state": {
+        "type": "string"
+      },
+      "exitCode": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "seconds": {
+        "type": "integer"
+      },
+      "output": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What it printed, with the secrets hidden. Null when it is no longer kept"
+      },
+      "dropped": {
+        "type": "integer",
+        "description": "Bytes of output left out"
+      }
+    }
+  },
   "CommandRun": {
     "type": "object",
     "properties": {
@@ -9975,6 +10058,14 @@
       "dropped": {
         "type": "integer",
         "description": "bytes of output left out"
+      },
+      "ended": {
+        "type": "string",
+        "description": "why it ended, in words: by itself, stopped by a person or stopped at its time limit"
+      },
+      "seconds": {
+        "type": "integer",
+        "description": "how long it ran"
       }
     }
   },

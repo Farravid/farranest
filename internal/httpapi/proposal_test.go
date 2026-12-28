@@ -137,7 +137,7 @@ func newPilotHouse(t *testing.T) *pilotHouse {
 			s.AddRoutes(Route{Method: r.Method, Path: r.Path, Scopes: []string{r.Scope}, PersonOnly: r.PersonOnly, OperationID: r.OperationID, Handle: r.Handler})
 		}
 	})
-	h.exec(`INSERT INTO monitors(id,config,created_at) VALUES(70,'{}',0)`)
+	h.exec(`INSERT INTO monitors(id,config,created_at) VALUES(70,'{"name":"Notes"}',0)`)
 	h.exec(`INSERT INTO incidents(id,monitor_id,status,started_at,cause) VALUES(8,70,'down',0,'x')`)
 	p.HandsOff = h.srv.HandsOff
 	return &pilotHouse{h, p}
@@ -212,7 +212,7 @@ func TestProposedCommandWithThePermissionOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, approve, open := h.propose(off)
-	if _, out := h.do("POST", open, nil, true); out["card"] != nil || out["refused"] == "" || out["state"] != "awaiting" {
+	if _, out := h.do("POST", open, nil, true); out["card"] != nil || out["refused"] == "" || out["refusedCode"] != "commands_off" || out["command"] != h.cmd || out["state"] != "awaiting" {
 		t.Errorf("%v", out)
 	}
 	if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 409 || out["error"] != "not_now" {
@@ -220,6 +220,74 @@ func TestProposedCommandWithThePermissionOff(t *testing.T) {
 	}
 	if s := h.state(id); s != "awaiting" {
 		t.Error(s)
+	}
+	h.nothingRan()
+}
+
+// What was run for an incident is told in it: who approved it, how it ended and
+// whether the problem went away. Only an administrator reads the command.
+func TestApprovedCommandIsToldInTheIncident(t *testing.T) {
+	h := newPilotHouse(t)
+	h.pa.answer = agentproto.CommandResult{Exit: 3, Printed: "only for whoever approved it"}
+	_, approve, open := h.propose(h.a)
+	reader := h.newKey("reader", []string{"read"}, false)
+	if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 200 {
+		t.Fatalf("%d %v", r.StatusCode, out)
+	}
+	tried := func(raw any) map[string]any {
+		t.Helper()
+		b, _ := json.Marshal(raw)
+		var in struct{ Remediations []map[string]any }
+		json.Unmarshal(b, &in)
+		if len(in.Remediations) != 1 {
+			t.Fatalf("remediations: %s", b)
+		}
+		return in.Remediations[0]
+	}
+	_, out := h.do("GET", "/api/v1/incidents/8", nil, true)
+	r := tried(out)
+	c, _ := r["command"].(map[string]any)
+	if r["actor"] != "sam" || r["outcome"] != "pending" || c["text"] != h.cmd || c["machine"] != "nas-0" || c["state"] != "done" || c["exitCode"] != 3.0 {
+		t.Errorf("to an administrator: %v", r)
+	}
+	_, out = h.bearer(reader, "GET", "/api/v1/incidents/8", nil)
+	if b, _ := json.Marshal(tried(out)); strings.Contains(string(b), h.cmd) || !strings.Contains(string(b), `"exitCode":3`) {
+		t.Errorf("to a reader: %s", b)
+	}
+	if b, _ := json.Marshal(h.srv.remediations(t.Context(), 8)); strings.Contains(string(b), h.cmd) {
+		t.Errorf("in a notice: %s", b)
+	}
+
+	// Whoever approved it reads the output, which is written nowhere.
+	_, out = h.do("POST", open, nil, true)
+	end, _ := out["end"].(map[string]any)
+	if end["output"] != "only for whoever approved it" || end["exitCode"] != 3.0 || end["state"] != "done" {
+		t.Errorf("how it ended: %v", out)
+	}
+	var n int
+	h.srv.Store.DB.QueryRow(`SELECT (SELECT count(*) FROM pilot_actions WHERE coalesce(result,'')||coalesce(note,'')||params LIKE '%only for whoever%')
+		+ (SELECT count(*) FROM audit WHERE summary LIKE '%only for whoever%')`).Scan(&n)
+	if n != 0 {
+		t.Error("the output is kept")
+	}
+}
+
+func TestProposedCommandAfterHandsOff(t *testing.T) {
+	h := newPilotHouse(t)
+	_, approve, open := h.propose(h.a)
+	time.Sleep(2 * time.Millisecond) // the mark is later than the proposal
+	if err := h.srv.HandsOff.Set(t.Context(), "machine", fmt.Sprint(h.a), "alex"); err != nil {
+		t.Fatal(err)
+	}
+	want := "nas-0 was marked as hands off after the command was proposed, so it was not run"
+	if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 409 || out["message"] != want {
+		t.Errorf("%d %v", r.StatusCode, out)
+	}
+	if _, out := h.do("POST", open, nil, true); out["state"] != "skipped" || out["result"] != want {
+		t.Errorf("opened: %v", out)
+	}
+	if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 409 || out["message"] != want {
+		t.Errorf("again: %d %v", r.StatusCode, out)
 	}
 	h.nothingRan()
 }

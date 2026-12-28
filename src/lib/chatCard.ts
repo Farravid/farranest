@@ -1,4 +1,4 @@
-import type { ChatToolCall } from '../api/types'
+import type { ChatToolCall, CommandEnd } from '../api/types'
 
 export const BLOCK_ARGS = ['script', 'plan', 'criteria', 'thresholds']
 
@@ -46,6 +46,21 @@ export function stoppable(call: Pick<ChatToolCall, 'name' | 'args' | 'state'>): 
 }
 
 const page = (route: string) => (id: string) => route + encodeURIComponent(id)
+
+/** How a command ended, in words: by itself, stopped by a person or stopped at its limit. */
+export function howItEnded(end: Pick<CommandEnd, 'state' | 'exitCode' | 'seconds'>): { key: string; vars: Record<string, number>; ok: boolean } {
+  const vars = { seconds: end.seconds, code: end.exitCode ?? 0 }
+  if (end.state === 'stopped') return { key: 'cmd.end.stopped', vars, ok: false }
+  if (end.state === 'timeout') return { key: 'cmd.end.timeout', vars, ok: false }
+  if (end.state === 'done' && end.exitCode != null) return { key: 'cmd.end.done', vars, ok: end.exitCode === 0 }
+  return { key: 'cmd.end.unknown', vars, ok: false }
+}
+
+/** Longer than this, what a command printed starts folded. */
+export const longOutput = (text: string) => text.length > 800 || text.split('\n').length > 12
+
+/** Why a proposed command can't be run, when trying again won't change it. */
+export const keepsRefusing = (code: string) => code === 'commands_off' || code === 'read_only'
 
 /** Where the state of each thing is seen, by the kind of the target. */
 const BY_TARGET: Record<string, [string, (id: string) => string]> = {
