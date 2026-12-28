@@ -120,7 +120,7 @@ function busy() {
 }
 
 // The most CPU others may use while something is measured, in cores.
-const NOISE = 1
+const NOISE = 2
 
 async function whenQuiet() {
   let said = false
@@ -198,10 +198,12 @@ async function latencies(s) {
 
 // --- browser
 
+// Without the back-forward cache off, each page left behind keeps its event
+// stream, and the sixth finds Chromium's six connections to the hub taken.
 async function browser(s) {
   podman('run', '-d', '--name', `${P}-chrome`, '--network', 'host', '--user', '65532', '--shm-size', '256m',
     '--tmpfs', '/tmp:mode=1777', '-e', 'HOME=/tmp', '--entrypoint', '/usr/bin/chromium', `localhost/${P}-archify`,
-    '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-first-run',
+    '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-first-run', '--disable-features=BackForwardCache',
     '--user-data-dir=/tmp/profile', `--remote-debugging-port=${CDP}`, '--window-size=1440,900', 'about:blank')
   const pages = await until('Chromium', () => fetch(`http://127.0.0.1:${CDP}/json/list`).then((r) => r.json()).catch(() => null))
   const ws = new WebSocket(pages.find((p) => p.type === 'page').webSocketDebuggerUrl)
@@ -247,7 +249,9 @@ async function firstScreen(b) {
     b.handlers['Network.loadingFinished'] = (p) => { if (scripts.has(p.requestId)) bytes += p.encodedDataLength }
     await b.send('Page.navigate', { url: `${HUB}/` })
     await sleep(300) // the old document's __seen goes with it
-    ms.push(await until('Home', () => b.evaluate('window.__seen'), 30e3, 100))
+    ms.push(await until('Home', () => b.evaluate('window.__seen'), 30e3, 100).catch(async (e) => {
+      throw new Error(`${e.message}; on screen: ${await b.evaluate('document.body?.innerText.slice(0, 1500)')}`)
+    }))
     js.push(bytes / 1024)
     await b.send('Page.navigate', { url: 'about:blank' })
     await sleep(700)
@@ -365,13 +369,15 @@ async function measure() {
   const hub = cgroup('hub')
   log('settling', JSON.stringify(r.house))
   await sleep(SETTLE)
+  let b = await browser(s)
+  r.screen = await clean('first screen', () => firstScreen(b), [hub, cgroup('chrome')])
+  b.close()
+  await sleep(MINUTE)
   r.closed = await clean('at rest, web closed', () => rest(hub), [hub])
-  const b = await browser(s)
-  const chrome = cgroup('chrome')
-  r.screen = await clean('first screen', () => firstScreen(b), [hub, chrome])
+  b = await browser(s)
   await b.send('Page.navigate', { url: `${HUB}/` })
   await sleep(MINUTE)
-  r.open = await clean('at rest, Home open', () => rest(hub), [hub, chrome])
+  r.open = await clean('at rest, Home open', () => rest(hub), [hub, cgroup('chrome')])
   b.close()
   r.api = await clean('API', () => latencies(s), [hub])
   r.map = await clean('map', () => drawing(s), [hub])
@@ -408,6 +414,7 @@ async function profile(dir) {
     await save(`queries-${name}.json`, '/queries')
     await save(`heap-${name}.pprof`, '/debug/pprof/heap?gc=1')
     await save(`allocs-${name}.pprof`, '/debug/pprof/allocs')
+    await save(`runtime-${name}.txt`, '/debug/pprof/heap?debug=1') // what Go holds and the peak of the process
   }
   await startAgents()
   await sleep(SETTLE)
