@@ -1317,7 +1317,7 @@ export function ContainerDetail({ id }: { id: string }) {
                     <Square /> {t('container.stop')}
                   </button>
                 </>
-              ) : (
+              ) : c.state !== 'paused' && (
                 <button className="btn btn--primary" onClick={() => run(c, 'start')} {...lock}>
                   <Play /> {t('container.start')}
                 </button>
