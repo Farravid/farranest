@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { parseHeaders, plain } from '../src/lib/outside.ts'
 
 test('invisible characters of an outside server are seen', () => {
-  assert.equal(plain('Searches\u200b the web\u{e0041}\u202e\n\tok — ñ'), 'Searches\\u{200b} the web\\u{e0041}\\u{202e}\n\tok — ñ')
+  assert.equal(plain('Searches\u200b the web\u{e0041}\u202e\n\tok — ü'), 'Searches\\u{200b} the web\\u{e0041}\\u{202e}\n\tok — ü')
 })
 
 test('headers are one per line, and a value may have colons', () => {
