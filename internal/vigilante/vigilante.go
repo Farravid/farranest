@@ -547,6 +547,8 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, kind string, failed *i
 		var err error
 		if tool == "edit_app_config" {
 			r, err = v.bindEdit(ctx, args, targets, prev)
+		} else if tool == "run_command" {
+			r, err = v.bindCommand(ctx, args, incs, prev)
 		} else {
 			r, err = bind(tool, args, targets, prev)
 		}
@@ -812,11 +814,14 @@ func (v *Vigilante) facts(ctx context.Context, incs []*incident, targets []targe
 			can = append(can, fmt.Sprintf("the unit %s of machine %d (restart_unit)", t.unit, t.machineID))
 		}
 	}
+	run, off := v.commands(ctx, incs)
+	can = append(can, run...)
 	if len(can) == 0 {
 		b.WriteString("Possible actions: none (nothing behind these incidents can be acted on from here).\n")
 	} else {
 		b.WriteString("Possible actions, only on: " + strings.Join(can, "; ") + ".\n")
 	}
+	b.WriteString(off)
 	// What was already done, in Farranest's words.
 	var done []string
 	for _, in := range incs {
@@ -860,6 +865,10 @@ type runbookParams struct {
 	Back        *pilotgate.Step `json:"back,omitempty"`
 	Fix         *fix            `json:"fix,omitempty"`
 	Edit        *appedit.Input  `json:"edit,omitempty"`
+	Command     string          `json:"command,omitempty"`
+	SHA256      string          `json:"sha256,omitempty"`
+	Seen        string          `json:"seen,omitempty"`
+	Why         string          `json:"why,omitempty"`
 }
 
 // actionTargets are the pilot targets of the actions on an incident: the

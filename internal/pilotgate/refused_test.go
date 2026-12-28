@@ -17,6 +17,7 @@ func TestRefused(t *testing.T) {
 	const edit = `{"incidentId":1,"monitorId":5,"containerId":"1:app","edit":{"path":"/srv/app/.env","old":"A=1","new":"A=2"}}`
 	const restart = `{"incidentId":1,"monitorId":5,"containerId":"1:app","runbookId":"restart","target":"1:app"}`
 	const guest = `{"incidentId":1,"monitorId":5,"guest":"qemu/101"}`
+	const command = `{"incidentId":1,"monitorId":5,"machineId":2,"command":"systemctl reset-failed web"}`
 	for _, c := range []struct {
 		name, action, was, state, note, want string
 		refused                              bool
@@ -39,6 +40,10 @@ func TestRefused(t *testing.T) {
 		{"a restart in another", pilotgate.RunbooksOnAlert, restart, "rejected", "", `{"incidentId":9,"containerId":"1:app"}`, false},
 		{"a restart that worked", pilotgate.RunbooksOnAlert, restart, "done", "", restart, false},
 		{"a start in its incident", pilotgate.GuestsStart, guest, "rejected", "", guest, true},
+		{"the same command", pilotgate.CommandRun, command, "rejected", "", `{"incidentId":9,"monitorId":5,"machineId":2,"command":"systemctl reset-failed web"}`, true},
+		{"that command elsewhere", pilotgate.CommandRun, command, "rejected", "", `{"incidentId":9,"monitorId":5,"machineId":3,"command":"systemctl reset-failed web"}`, false},
+		{"another command", pilotgate.CommandRun, command, "rejected", "", `{"incidentId":9,"monitorId":5,"machineId":2,"command":"id"}`, false},
+		{"a command that worked", pilotgate.CommandRun, command, "done", "", command, false},
 		{"a start in another", pilotgate.GuestsStart, guest, "rejected", "", `{"incidentId":9,"guest":"qemu/101"}`, false},
 	} {
 		st, err := store.Open(t.TempDir())

@@ -873,6 +873,9 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		if ok {
 			title = d.Title
 		}
+		if c.Name == "run_command" {
+			args = mcp.HideCommand(args) // until there is a card
+		}
 		list[i] = ToolCallView{ID: c.ID, Name: c.Name, Title: title, Args: args, Effect: d.Effect, Destructive: d.Destructive, Final: d.Destructive && !d.Restorable, State: "running"}
 	}
 	s.saveCalls(keep, msgID, list)
@@ -1005,6 +1008,9 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 				}
 				text = res.ForModel(c.Name)
 			}
+		}
+		if c.Name == "run_command" && v.State == "failed" {
+			v.Args = mcp.HideCommand(v.Args)
 		}
 		s.saveResult(keep, t.conv, msgID, list, v, text)
 		emit("tool", map[string]any{"messageId": msgID, "call": *v})

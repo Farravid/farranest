@@ -38,6 +38,7 @@ func (f *fakeTools) Defs(c caller.Caller) []mcp.Def {
 		{Name: "list_tasks", Schema: obj}, // not in the mode
 		{Name: "run_runbook", Schema: obj, Effect: true},
 		{Name: "restart_unit", Schema: obj, Effect: true},
+		{Name: "run_command", Schema: obj, Effect: true},
 		{Name: "docker_prune", Schema: obj, Effect: true, Destructive: true},
 	}
 }
@@ -536,5 +537,27 @@ func TestInventedToolNeverRuns(t *testing.T) {
 	r, tools, pl, _ := loopRunner(t, "openai", srv.URL, pilotgate.Decision{Mode: pilotgate.Auto, ID: 5})
 	if _, err := r.Run(context.Background(), diagnose()); err != nil || len(tools.callers) != 0 || len(pl.got) != 0 || len(*reqs) != 5 {
 		t.Fatalf("%v, ran by %v, %d actions, %d requests", err, tools.callers, len(pl.got), len(*reqs))
+	}
+}
+
+// Whoever reads logs reads the activity: neither a command nor a password in
+// another tool's arguments stays there.
+func TestActivityKeepsNoCommandNorSecret(t *testing.T) {
+	secret := "hunter" + "2secret"
+	srv, _ := fakeModel(t, "openai", []step{
+		{calls: []call{{"run_command", `{"machineId":4,"command":"login ` + secret + `","why":"to login ` + secret + `"}`}}},
+		{calls: []call{{"get_incident", `{"id":7,"q":"pass` + `word=` + secret + `"}`}}},
+		{calls: []call{{"get_incident", `{"id":7}`}}},
+		{text: answer}})
+	r, _, _, _ := loopRunner(t, "openai", srv.URL, pilotgate.Decision{})
+	if _, err := r.Run(context.Background(), diagnose()); err != nil {
+		t.Fatal(err)
+	}
+	var steps string
+	if err := r.Store.DB.QueryRow(`SELECT steps FROM agent_calls`).Scan(&steps); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(steps, secret) || !strings.Contains(steps, `\"machineId\":4`) || !strings.Contains(steps, `{\"id\":7}`) {
+		t.Errorf("%s", steps)
 	}
 }

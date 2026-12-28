@@ -64,7 +64,7 @@ func (h *fakeHost) Declared(context.Context, string) (compose, mounts []string, 
 	return []string{"/srv/web/compose.yml"}, nil, nil
 }
 
-func newFleetServer(t *testing.T) (*client, *fakeHost, int64) {
+func newFleetServer(t *testing.T, extra ...func(*Server)) (*client, *fakeHost, int64) {
 	host := &fakeHost{state: "running"}
 	var local int64
 	c := newServerWith(t, func(ctx context.Context, s *Server) {
@@ -79,6 +79,9 @@ func newFleetServer(t *testing.T) (*client, *fakeHost, int64) {
 		}
 		local = f.LocalID()
 		s.Fleet = f
+		for _, e := range extra {
+			e(s)
+		}
 	})
 	if local == 0 || len(c.srv.Fleet.Containers(0)) == 0 {
 		t.Fatal("the hub's own host and its container should exist")

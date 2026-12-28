@@ -68,7 +68,7 @@ var programs = sync.OnceValues(func() (string, error) {
 		errs <- err
 	}()
 	go func() {
-		c := exec.Command("go", "build", "-o", dir, "../../cmd/farranest", "../../cmd/farranest-agent", "./app", "./docker")
+		c := exec.Command("go", "build", "-o", dir, "../../cmd/farranest", "../../cmd/farranest-agent", "./app", "./docker", "./systemd")
 		c.Env = append(os.Environ(), "CGO_ENABLED=0")
 		b, err := c.CombinedOutput()
 		if err != nil {
@@ -171,7 +171,7 @@ func newWorld(t *testing.T, s *Scene, conn llm.Conn, autopilot string) *world {
 	for name, text := range s.Files {
 		write(filepath.Join(home, name), text)
 	}
-	write(filepath.Join(share, "agent.yml"), "name: atlas\nstateDir: /tmp/agent\ndocker: {endpoint: 'unix:///run/podman/podman.sock', actions: 'unix:///run/podman/podman.sock'}\ninterval: 10\nchecks: {enabled: true}\ncompose: {roots: ["+stacks+"], docker: "+programsIn+"/docker}\nallow: {edit: true}\n")
+	write(filepath.Join(share, "agent.yml"), "name: atlas\nstateDir: /tmp/agent\ndocker: {endpoint: 'unix:///run/podman/podman.sock', actions: 'unix:///run/podman/podman.sock'}\ninterval: 10\nchecks: {enabled: true}\ncompose: {roots: ["+stacks+"], docker: "+programsIn+"/docker}\nallow: {edit: true, commands: true}\n")
 
 	args := []string{"run", "-d", "--name", w.house, "--privileged", "--memory", "1g", "--hostname", "atlas",
 		"-v", share + "/podman:/run/podman", "-v", bin + ":" + programsIn + ":ro", "-v", share + "/farranest:/run/farranest",

@@ -144,6 +144,14 @@ func TestLearn(t *testing.T) {
 	if len(w.notes()) != 3 {
 		t.Fatal("a note without an incident")
 	}
+	// Neither does a command: the next time, a person has to read it again.
+	w.ai.answer = `{"cause":"A stale lock","quote":"","same":0}`
+	in := w.incident(4, stopped, "")
+	w.Learn(t.Context(), w.exec(`INSERT INTO pilot_actions(action,target,title,mode,state,params,created_at,applied_at,verified_at) VALUES('command.run','incident:1','Run a command on nas','ask','done',?,?,?,?)`,
+		fmt.Sprintf(`{"incidentId":%d,"command":"rm /srv/app.lock"}`, in), w.now.UnixMilli(), w.now.UnixMilli(), w.now.UnixMilli()))
+	if len(w.notes()) != 3 {
+		t.Fatal("it learned a command")
+	}
 }
 
 func TestLongestNoteFits(t *testing.T) {

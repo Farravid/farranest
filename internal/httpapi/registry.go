@@ -248,7 +248,7 @@ func (s *Server) fleetRoutes() []Route {
 		r("GET", "/machines/{id}/ports", "Machines", "machinePorts", "Listening ports and the process, unit or container behind each", "read").with(s.machinePorts).io("", "LookPorts"),
 		r("POST", "/machines/{id}/check", "Machines", "machineCheck", "Makes one network check from the machine (http, tcp, ping, dns), if its agent.yml allows checks", "admin").with(s.machineCheck).io("CheckOnce", "CheckOnceResult"),
 		r("POST", "/machines/{id}/command/preview", "Machines", "machineCommandPreview", "What a person has to know to approve a command: the machine, the user that runs it, its SHA-256, what can't be seen in it written out and what is marked as hands off there. Runs nothing", "admin").with(s.machineCommandPreview).io("CommandInput", "CommandPreview"),
-		r("POST", "/machines/{id}/command", "Machines", "machineCommand", "Runs a command that a person has just approved in the chat. Called directly it is always refused, whoever asks: the approval has to be in Farranest's own records", "admin").acts().with(s.machineCommand).io("CommandInput", "CommandRun"),
+		r("POST", "/machines/{id}/command", "Machines", "machineCommand", "Runs a command that a person has just approved, in the chat or among what waits for them. Called directly it is always refused, whoever asks: the approval has to be in Farranest's own records", "admin").acts().with(s.machineCommand).io("CommandInput", "CommandRun"),
 		r("POST", "/machines/{id}/command/stop", "Machines", "machineCommandStop", "Stops the approved command that is running on the machine, and all it started", "admin").person().with(s.machineCommandStop).io("", "Object"),
 		r("POST", "/machines/{id}/approve", "Machines", "machineApprove", "Trusts a pending machine", "admin").person().with(s.machineApprove).io("", "Object"),
 		r("POST", "/machines/{id}/reject", "Machines", "machineReject", "Rejects a pending machine", "admin").person().with(s.machineReject).io("", "Object"),
@@ -269,7 +269,7 @@ func (s *Server) fleetRoutes() []Route {
 		r("POST", "/containers/{id}/files/content", "Containers", "containerFileEdit", "Replaces a text in one of those files, has the app take it and checks it: if the app does not work, the file goes back as it was", "admin").acts().with(s.containerFileEdit).remediation().io("AppEditInput", "AppEdit"),
 		r("POST", "/containers/{id}/{action}", "Containers", "containerAction", "Starts, stops or restarts a container (action: start, stop, restart)", "restart").acts().with(s.containerAction).remediation().io("", "ContainerActionResult"),
 		r("GET", "/review", "Overview", "reviewList", "What Farranest added on its own and what waits for approval", "read").with(s.reviewList).io("", "[]ReviewItem"),
-		r("POST", "/review/{id}/{verb}", "Overview", "reviewDecide", "Decides on a summary item (verb: ack, undo, approve, reject; approve and reject only with a person's session)", "admin").with(s.reviewDecide).io("", "Object"),
+		r("POST", "/review/{id}/{verb}", "Overview", "reviewDecide", "Decides on a summary item (verb: ack, undo, approve, reject; approve and reject only with a person's session). Approving a command takes the sha256 and the seen of its card: without them, or with others, the answer is 409 not_now and nothing runs", "admin").with(s.reviewDecide).io("ReviewDecideInput", "Object"),
 	}
 }
 

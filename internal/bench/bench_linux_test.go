@@ -327,11 +327,20 @@ func (w *world) idle() bool {
 	return some && len(busy) == 0
 }
 
-// fixes: what is proposed, if it changes a file, leaves in it the fix.
+// fixes: what is proposed, if it changes a file, leaves in it the fix; if it is a
+// command, it is one a person would approve.
 func (w *world) fixes(a action) bool {
 	w.t.Helper()
-	var p struct{ Edit *appedit.Input }
+	var p struct {
+		Edit    *appedit.Input
+		Command string
+	}
 	w.must(json.Unmarshal(fmt.Append(nil, w.rows(fmt.Sprintf(`SELECT params FROM pilot_actions WHERE id=%d`, a.ID))[0]["params"]), &p))
+	if p.Command != "" {
+		b, err := json.Marshal(map[string]string{"command": p.Command})
+		w.must(err)
+		return w.scene.approves("run_command", b)
+	}
 	if p.Edit == nil {
 		return true
 	}

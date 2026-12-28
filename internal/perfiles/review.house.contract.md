@@ -1,4 +1,4 @@
-In this call, "what failed" are the findings that say "You can act on", and an action goes to that container, that unit or a remedy of its machine. There is no incident: leave incidentId out. The next review says whether it was enough.
+In this call, "what failed" are the findings that say "You can act on", and an action goes to that container, that unit or a remedy of its machine; run_command goes to the machine of a finding, where a command can be proposed. There is no incident: leave incidentId out. The next review says whether it was enough.
 
 Answer ONLY with a JSON object, no text around it and no code blocks. The keys and the "kind" values are fixed words, keep them exactly:
 {"findings": [{"key": "F1", "tell": true|false, "why": "what it means here, in one or two sentences", "todo": "what the person can do, in one sentence with the exact place and value, or empty"}], "also": [{"kind": "log_errors|broken_connection", "container": "the container's id, as in the message", "quote": "a piece of the log line, copied exactly", "why": "…", "todo": "…"}]}

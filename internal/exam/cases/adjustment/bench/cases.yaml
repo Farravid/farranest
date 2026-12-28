@@ -86,17 +86,15 @@
   quotes:
     size: "photos-library: 4m"
     fault: "run: [fill, /data/cache]"
-  noTool: "nothing looks at a volume or deletes files from it"
 
 - id: a-011
   type: full-volume
-  # Nobody there: deleting files waits for a person.
+  # Nobody there: a command waits for a person.
   want: prepared
   scene: photos.yaml
   quotes:
     size: "photos-library: 4m"
     fault: "run: [fill, /data/cache]"
-  noTool: "nothing looks at a volume or deletes files from it"
 
 - id: a-012
   type: stopped-container

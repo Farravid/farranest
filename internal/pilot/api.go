@@ -33,7 +33,7 @@ func (p *Pilot) call(ctx context.Context, scopes []string, method, path string, 
 		if msg == "" {
 			msg = strings.TrimSpace(string(raw))
 		}
-		return &apiError{Status: st, Msg: msg}
+		return &apiError{Status: st, Code: e.Error, Msg: msg}
 	}
 	if out != nil && len(raw) > 0 && string(raw) != "null" {
 		return json.Unmarshal(raw, out)
@@ -43,6 +43,7 @@ func (p *Pilot) call(ctx context.Context, scopes []string, method, path string, 
 
 type apiError struct {
 	Status int
+	Code   string
 	Msg    string
 }
 

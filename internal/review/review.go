@@ -32,6 +32,8 @@ type Item struct {
 	// Deciding: open, but a decision's handler is running (approving an
 	// update, a machine): no buttons, not counted as waiting.
 	Deciding bool `json:"deciding,omitempty"`
+	// Command: approving it runs a command, which is only done from its card.
+	Command bool `json:"command,omitempty"`
 }
 
 // Action is how to undo an addition, or what approving / rejecting does.
@@ -115,7 +117,7 @@ func scan(row interface{ Scan(...any) error }) (Item, error) {
 	var undo sql.NullString
 	var decided sql.NullInt64
 	var by sql.NullString
-	if err := row.Scan(&it.ID, &it.Kind, &it.Resource, &rid, &it.Title, &it.Summary, &created, &it.State, &undo, &decided, &by); err != nil {
+	if err := row.Scan(&it.ID, &it.Kind, &it.Resource, &rid, &it.Title, &it.Summary, &created, &it.State, &undo, &decided, &by, &it.Command); err != nil {
 		return it, err
 	}
 	it.CreatedAt = time.UnixMilli(created)
@@ -135,7 +137,8 @@ func scan(row interface{ Scan(...any) error }) (Item, error) {
 	return it, nil
 }
 
-const cols = `id,kind,resource,resource_id,title,summary,created_at,state,undo,decided_at,decided_by`
+const cols = `id,kind,resource,resource_id,title,summary,created_at,state,undo,decided_at,decided_by,
+	resource='pilot' AND EXISTS(SELECT 1 FROM pilot_actions a WHERE a.id=CAST(resource_id AS INTEGER) AND a.action='command.run')`
 
 // List returns open items (approvals first, then newest), or every item of
 // the last 30 days with all.

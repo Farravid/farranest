@@ -69,8 +69,8 @@ type shellHouse struct {
 	seen     string
 }
 
-func newShellHouse(t *testing.T) *shellHouse {
-	c, _, _ := newFleetServer(t)
+func newShellHouse(t *testing.T, extra ...func(*Server)) *shellHouse {
+	c, _, _ := newFleetServer(t, extra...)
 	c.setup()
 	c.srv.HandsOff = &handsoff.Marks{DB: c.srv.Store.DB}
 	h := &shellHouse{client: c, pa: &shellPeer{}, pb: &shellPeer{}, cmd: "systemctl reset-failed web.service"}
@@ -257,13 +257,13 @@ func TestCommandAsksAgainWhenTheMachineChanged(t *testing.T) {
 				t.Errorf("%d %s", st, b)
 			}
 			in := h.in()
-			in["seen"] = h.preview("").Seen
+			in["seen"] = h.preview("why").Seen
 			if st, b := h.as(h.sam, h.path, in, nil); st != 403 {
 				t.Errorf("with what is seen now, which nobody approved: %d %s", st, b)
 			}
 			h.nothingRan()
 			h.exec(`DELETE FROM chat_actions`)
-			h.seen = h.preview("").Seen
+			h.seen = h.preview("why").Seen
 			h.card(1, "running", 0)
 			if st, b := h.as(h.sam, h.path, h.in(), nil); st != 200 {
 				t.Errorf("a new card: %d %s", st, b)
@@ -355,22 +355,22 @@ func TestCommandThatDoesNotEndWell(t *testing.T) {
 
 func TestCommandPreview(t *testing.T) {
 	h := newShellHouse(t)
-	st, b := h.as(h.sam, h.path+"/preview", map[string]any{"command": "echo a\u202eb"}, nil)
+	st, b := h.as(h.sam, h.path+"/preview", map[string]any{"command": "echo a\u202eb", "why": "a test"}, nil)
 	var p commandPreview
 	json.Unmarshal([]byte(b), &p)
 	if st != 200 || !p.Odd || strings.Contains(p.Shown, "\u202e") || !strings.Contains(p.Shown, "U+202E") || p.User != "root" || p.Machine != "nas-0" {
 		t.Errorf("invisible characters: %d %+v", st, p)
 	}
 	withSecret := "mysql --pass" + "word=" + "hunter" + "2secret -e 'select 1'"
-	if st, b = h.as(h.sam, h.path+"/preview", map[string]any{"command": withSecret}, nil); st != 400 || !strings.Contains(b, "secret") {
+	if st, b = h.as(h.sam, h.path+"/preview", map[string]any{"command": withSecret, "why": "a test"}, nil); st != 400 || !strings.Contains(b, "secret") {
 		t.Errorf("a password: %d %s", st, b)
 	}
 	split := "mysql --pass\u200b" + "word=" + "hunter" + "2secret -e 'select 1'"
-	if st, b = h.as(h.sam, h.path+"/preview", map[string]any{"command": split}, nil); st != 400 || !strings.Contains(b, "secret") {
+	if st, b = h.as(h.sam, h.path+"/preview", map[string]any{"command": split, "why": "a test"}, nil); st != 400 || !strings.Contains(b, "secret") {
 		t.Errorf("one split by a character that does not show: %d %s", st, b)
 	}
 	for _, bad := range []string{"", strings.Repeat("a", agentproto.CommandMax+1), "a\x00b"} {
-		if st, _ = h.as(h.sam, h.path+"/preview", map[string]any{"command": bad}, nil); st != 400 {
+		if st, _ = h.as(h.sam, h.path+"/preview", map[string]any{"command": bad, "why": "a test"}, nil); st != 400 {
 			t.Errorf("%.10q: %d", bad, st)
 		}
 	}
@@ -385,10 +385,10 @@ func TestCommandOnAMachineThatDoesNotAllowIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	win, _ := h.srv.Fleet.PutDemoMachine(t.Context(), fleet.DemoMachine{Name: "desk", OS: "windows", Power: "always", Approval: "approved", Fingerprint: "fp-win", LastSeen: time.Now()})
-	if st, b := h.as(h.sam, h.of(off)+"/preview", map[string]any{"command": "id"}, nil); st != 403 || !strings.Contains(b, "commands_off") {
+	if st, b := h.as(h.sam, h.of(off)+"/preview", map[string]any{"command": "id", "why": "a test"}, nil); st != 403 || !strings.Contains(b, "commands_off") {
 		t.Errorf("not allowed: %d %s", st, b)
 	}
-	if st, b := h.as(h.sam, h.of(win)+"/preview", map[string]any{"command": "id"}, nil); st < 400 {
+	if st, b := h.as(h.sam, h.of(win)+"/preview", map[string]any{"command": "id", "why": "a test"}, nil); st < 400 {
 		t.Errorf("Windows: %d %s", st, b)
 	}
 }

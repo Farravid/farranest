@@ -52,7 +52,10 @@ type Service struct {
 	// PrepareEdit works out what a change of configuration does, for the
 	// person who approves it.
 	PrepareEdit func(ctx context.Context, container string, in *appedit.Input) (string, error)
-	Agents      perfiles.Runner
+	// PrepareCommand checks a command, and gives the name of its machine and
+	// what the approval is tied to.
+	PrepareCommand func(ctx context.Context, machine int64, command, why string) (name, sha256, seen, reason string, err error)
+	Agents         perfiles.Runner
 	// AIOn says whether the agent has a model: without one there is no review.
 	AIOn  func() bool
 	Daily func() schedule.Daily
@@ -378,7 +381,7 @@ func (s *Service) tell(ctx context.Context, now time.Time) {
 		switch {
 		case i < maxTold:
 			line := "• " + tr("%s", f.Title)
-			if f.Why != "" {
+			if f.Why != "" && !f.command { // the agent's words may repeat the command
 				line += ". " + clip(f.Why, 200)
 			}
 			if f.Action != "" {

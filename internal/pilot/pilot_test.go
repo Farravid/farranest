@@ -27,6 +27,7 @@ type fakeDoer struct {
 	mu    sync.Mutex
 	calls []string
 	fail  map[string]int      // "METHOD path" → status
+	code  string              // of those failures
 	resp  map[string]string   // "METHOD path" → JSON body (default {})
 	scope map[string][]string // "METHOD path" → scopes of the last call
 }
@@ -40,7 +41,7 @@ func (d *fakeDoer) Do(_ context.Context, c caller.Caller, method, path string, _
 	}
 	d.scope[method+" "+path] = c.Scopes
 	if st := d.fail[method+" "+path]; st != 0 {
-		return st, json.RawMessage(`{"message":"no"}`), nil
+		return st, json.RawMessage(`{"error":"` + d.code + `","message":"no"}`), nil
 	}
 	if b, ok := d.resp[method+" "+path]; ok {
 		return 200, json.RawMessage(b), nil

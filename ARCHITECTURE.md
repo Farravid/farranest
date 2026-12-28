@@ -1247,6 +1247,14 @@ commands that look harmless.
    request from the web have none, so they get `approval_required`. The table `commands` has one row
    per approval (`UNIQUE`), so a second use fails, and allows one running command per
    machine.
+
+   With nobody there, the watchdog or the house review leaves it as a `command.run` action of the pilot
+   (`internal/pilot/command.go`), `Locked` to *ask*, with the command only in its params. When a person approves it, the pilot
+   calls the same endpoint with the header `X-Farranest-Pilot-Action`. The endpoint believes only the database
+   (`approvedProposal`): that action in state `applying`, decided by a person in the last 15 minutes, with
+   the same machine, command, digest and `seen`. The proposal ends with its incident or finding, or when `seen`
+   changes; with the permission off it goes on waiting (`not_now`). Afterwards the pilot checks the problem, not
+   the exit code. There is no undo, and `internal/memory` does not keep a command as a fix to repeat.
 3. **The agent decides again** (`internal/agent/command.go`): its own `allow.commands`, its own
    fingerprint, the digest, the expiry, and that the identifier was not used before. It writes the
    identifier to disk before running, so a restart does not make it valid again; if it cannot write, nothing runs.
@@ -2027,8 +2035,8 @@ waits, the pilot's rules leave the devices it has not seen for it; a person's
 round (`POST /pilot/run`) asks right away.
 
 **Autonomy** exists only for agents that act (today the watchdog with
-`runbooks.on_alert`, `guests.start`, `updates.revert`, `monitors.fix` and `config.edit`, which is always *ask*, and the house review with
-`runbooks.on_alert` and `config.edit`) and **is the autopilot's policy** for those actions
+`runbooks.on_alert`, `guests.start`, `updates.revert`, `monitors.fix`, `config.edit` and `command.run`, the last two always *ask*, and the house review with
+`runbooks.on_alert`, `config.edit` and `command.run`) and **is the autopilot's policy** for those actions
 (`auto`, `ask` or `never`; when they differ, `acts.mixed` says so and the page lists each one; choosing
 one there sets them all, and `auto` has to name in `actions` the ones it turns on). Always true: nothing
 destructive is offered; one attempt per object (`Once`); after 3 failed
@@ -2408,6 +2416,7 @@ approval) or `never`. A new install starts **paused with every action on
 | `updates.revert` | go back from the update that broke the app (only the watchdog) | no; the run restores the container if going back fails |
 | `monitors.fix` | accept the login the app answers (only the watchdog) | restore the statuses; automatic if it does not pass |
 | `config.edit` | change a file of the container that fails (`internal/appedit`), prepared by the vigilante; `Locked`, a person always approves it | from the audit log |
+| `command.run` | run a command on the machine that fails, proposed by the vigilante or the house review; `Locked`, a person always approves it | none |
 | `monitors.archive` | archive services and checks of what no longer exists (a removed container or a vanished proxy route, after 2 min, `GoneAfter`); a container whose service is still in its compose file is stopped, not gone, and stays. What the pilot archived is deleted after 30 days (`ArchivedKeep`; what a person archived, or nobody knows who, stays, and so does a service holding an active check or one someone else archived), only with this action on `auto` and the pilot running, at most 10 per hour apart from the main cap | unarchive; also automatic if it returns |
 
 The actions on an incident (`pilotgate.OnIncident`) are verified by `holds` (`hands.go`): it runs the

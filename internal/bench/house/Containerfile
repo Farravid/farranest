@@ -2,9 +2,11 @@
 # farranest-agent.
 FROM docker.io/library/debian:trixie-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends podman crun netavark aardvark-dns nftables ca-certificates \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get install -y --no-install-recommends podman crun netavark aardvark-dns nftables ca-certificates dbus-daemon \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --uid 1000 agent
 COPY containers.conf /etc/containers/containers.conf
+COPY bus.conf /etc/bus.conf
 COPY start.sh /start.sh
 VOLUME /var/lib/containers
 CMD ["/bin/sh", "/start.sh"]

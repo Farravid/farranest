@@ -494,10 +494,14 @@ func newAgent(now time.Time) *agent {
 }
 
 // command takes long enough to be stopped from its card.
-func (a *agent) command(ctx context.Context) (json.RawMessage, error) {
+func (a *agent) command(ctx context.Context, args any) (json.RawMessage, error) {
+	printed := "Vacuuming done, freed 1.6G of archived journals from /var/log/journal.\n"
+	if b, _ := json.Marshal(args); strings.Contains(string(b), pruneImages) {
+		printed = "Total reclaimed space: 41.2GB\n"
+	}
 	select {
 	case <-time.After(6 * time.Second):
-		return json.Marshal(agentproto.CommandResult{Printed: "Vacuuming done, freed 1.6G of archived journals from /var/log/journal.\n"})
+		return json.Marshal(agentproto.CommandResult{Printed: printed})
 	case <-a.stop:
 		return json.Marshal(agentproto.CommandResult{Exit: -1, Ended: "stopped"})
 	case <-ctx.Done():
@@ -511,7 +515,7 @@ func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessag
 	}
 	switch name {
 	case "command.run":
-		return a.command(ctx)
+		return a.command(ctx, args)
 	case "command.stop":
 		select {
 		case a.stop <- struct{}{}:

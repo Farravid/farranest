@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/farravid/farranest/internal/caller"
@@ -370,5 +371,17 @@ func TestJudgeTargets(t *testing.T) {
 	reader := caller.Caller{Kind: "user", Scopes: []string{"read"}}
 	if v := s.Judge(context.Background(), reader, "restart_container", map[string]any{"container": "jellyfin"}, Case{Said: []string{"jellyfin"}}); v.Class != Ask || v.InCase {
 		t.Errorf("without the permission: %+v", v)
+	}
+}
+
+// What waits for a person is not approved from the MCP nor by the assistant.
+func TestNoToolApproves(t *testing.T) {
+	for _, tl := range Tools {
+		for _, word := range []string{"approve", "ack", "undo"} {
+			cl := tl.Build(args{"decision": word, "action": word, "state": word, "verb": word})
+			if cl.Method != "GET" && (strings.Contains(cl.Path, "approve") || strings.HasPrefix(cl.Path, "/api/v1/pilot/actions/") && strings.HasSuffix(cl.Path, "/command")) {
+				t.Errorf("%s: %s %s", tl.Name, cl.Method, cl.Path)
+			}
+		}
 	}
 }

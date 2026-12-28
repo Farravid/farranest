@@ -58,6 +58,10 @@ func (p *Pilot) overFor(ctx context.Context, a *Action, in *runbookParams) bool 
 	if !p.over(ctx, in.IncidentID) {
 		return false
 	}
+	// A command was written, and is approved, for one problem.
+	if a.Action == pilotgate.CommandRun {
+		return true
+	}
 	var incident, monitor int64
 	if p.DB.QueryRowContext(ctx, `SELECT i.id, i.monitor_id FROM incident_diagnoses d JOIN incidents i ON i.id=d.incident_id
 		WHERE d.action_id=? AND i.ended_at IS NULL AND i.suppressed_by IS NULL AND (? OR i.monitor_id=?) ORDER BY i.id LIMIT 1`,

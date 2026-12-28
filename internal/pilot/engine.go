@@ -460,6 +460,11 @@ func (p *Pilot) askNotify(ctx context.Context, reviewID int64, r pilotgate.Reque
 	if summary != "" {
 		msg = fmt.Sprintf("Action: %s. According to the AI, check it before approving: %s", r.Title, summary)
 	}
+	if r.Action == pilotgate.CommandRun {
+		// Not even the agent's reason, which may quote the command: a notice
+		// goes through other servers and stays on a locked screen.
+		msg = fmt.Sprintf("Action: %s. Read the whole command in Farranest before you decide.", r.Title)
+	}
 	if len(r.Detail) > maxNotice {
 		msg = fmt.Sprintf("Action: %s. What it changes does not fit in a notice: read all of it in Farranest before you decide.", r.Title)
 	}
@@ -548,6 +553,9 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 	if !ok {
 		return sql.ErrNoRows
 	}
+	if a.Action == pilotgate.CommandRun && a.State == "awaiting" && !sawCard(ctx, a) {
+		return NotNow{"A command is approved from its card, with the whole command in view. Reload the page and read it there"}
+	}
 	// Claim it first: two approvals at once must not apply it twice.
 	res, err := p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='applying', note=? WHERE id=? AND state='awaiting'`, "Approved by "+orSomeone(by), id)
 	if err != nil {
@@ -560,6 +568,13 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 		return decidedElsewhere(a)
 	}
 	same, err := p.unchanged(ctx, a)
+	if a.Action == pilotgate.CommandRun {
+		p.checkAgain(ctx, a)
+		var in runbookParams
+		if a.param(&in) == nil && !p.overFor(ctx, a, &in) { // run says that it is over
+			_, same, err = p.commandCard(ctx, a)
+		}
+	}
 	if err != nil {
 		// Nothing was tried: it goes on waiting, and whoever approved hears why.
 		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='awaiting', note=? WHERE id=?`, a.Note, id)
@@ -572,7 +587,10 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 	// Claimed and attempted: a failure is already in the action and the
 	// audit log. Returned, it would reopen the review item, which then could
 	// only be rejected, on an action that was tried.
-	if err := p.run(ctx, id); err != nil {
+	if err := p.run(ctx, id); errors.As(err, new(NotNow)) {
+		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='awaiting', note=? WHERE id=?`, a.Note, id)
+		return err
+	} else if err != nil {
 		// Whoever approved got «approved»: the failure reaches them here.
 		p.notify(notify.Notification{Kind: "pilot.failed", Title: "The pilot could not apply it",
 			Message: fmt.Sprintf("%s. Approved by %s, but it failed: %s", a.Title, orSomeone(by), err), Severity: notify.SeverityWarning, Tags: []string{"warning"}})
@@ -598,6 +616,9 @@ func (p *Pilot) run(ctx context.Context, id int64) error {
 		return nil
 	}
 	undo, link, err := h.Apply(ctx, p, a)
+	if errors.As(err, new(NotNow)) {
+		return err // nothing was tried: approve leaves it waiting
+	}
 	if err != nil {
 		res := err.Error()
 		now := p.now()

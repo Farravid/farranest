@@ -26,6 +26,7 @@ import { closeChat, setDrawerConversation, useChat, useChatDrawer, type Chat } f
 import { BLOCK_ARGS, cardArgs, stoppable, whatToLookAt } from '../lib/chatCard'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
+import { CommandText, StopCommand } from './CommandCard'
 import { useFeedback } from './feedback'
 import { EmptyState, ErrorState, Skeleton } from './ui'
 
@@ -253,70 +254,15 @@ function Diff({ call }: { call: ChatToolCall }) {
   )
 }
 
-/** A command: what the assistant says of it, apart from what Farranest has checked. */
+/** A command, whole: what the assistant says of it apart from what Farranest has checked. */
 function Command({ call }: { call: ChatToolCall }) {
   const { t } = useI18n()
   const c = call.action?.command
   if (!c) return null
   return (
-    <>
-      <div className="chat-command__says">
-        <div className="chat-command__label">{t('chat.command.says')}</div>
-        <p>{String(call.args?.why ?? '')}</p>
-      </div>
-      <div className="chat-command__checked">
-        <div className="chat-command__label">{t('chat.command.checked')}</div>
-        <pre className="chat-command__text mono" aria-label={t('chat.command.text')}>
-          {c.shown}
-        </pre>
-        <dl className="chat-args">
-          <dt>{t('chat.command.machine')}</dt>
-          <dd>{c.machine}</dd>
-          <dt>{t('machine.f.hostname')}</dt>
-          <dd className="mono">{c.hostname || '—'}</dd>
-          <dt>{t('machine.fingerprint')}</dt>
-          <dd className="mono">{c.fingerprint}</dd>
-          <dt>{t('chat.command.user')}</dt>
-          <dd>{t('chat.command.admin', { user: c.user })}</dd>
-          <dt>SHA-256</dt>
-          <dd className="mono">{c.sha256}</dd>
-        </dl>
-        {c.odd && (
-          <div className="chat-confirm__warn" role="note">
-            <AlertTriangle aria-hidden="true" />
-            <span>{t('chat.command.odd')}</span>
-          </div>
-        )}
-        {c.handsOff?.length > 0 && (
-          <div className="chat-confirm__warn" role="note">
-            <AlertTriangle aria-hidden="true" />
-            <span>{t('chat.command.handsOff', { names: c.handsOff.join(', ') })}</span>
-          </div>
-        )}
-        {call.state === 'pending' && <p className="chat-confirm__desc">{t('chat.command.once', { minutes: c.minutes })}</p>}
-      </div>
-    </>
-  )
-}
-
-/** Stops the command that runs on that machine; how it ended comes with the card. */
-function StopCommand({ machine }: { machine: number }) {
-  const { t } = useI18n()
-  const { toast } = useFeedback()
-  const [busy, setBusy] = useState(false)
-  const stop = async () => {
-    setBusy(true)
-    try {
-      await api.post(`/machines/${machine}/command/stop`)
-    } catch (err) {
-      toast({ text: err instanceof ApiError ? err.message : t('chat.command.notStopped'), tone: 'error' })
-      setBusy(false)
-    }
-  }
-  return (
-    <button className="btn btn--sm btn--danger" disabled={busy} aria-label={t('chat.command.stopIt')} onClick={() => void stop()}>
-      {busy ? <Loader2 className="spin" /> : <Square />} {t('chat.command.stop')}
-    </button>
+    <CommandText card={c} label={t('chat.command.says')} why={String(call.args?.why ?? '')}>
+      {call.state === 'pending' && <p className="chat-confirm__desc">{t('chat.command.once', { minutes: c.minutes })}</p>}
+    </CommandText>
   )
 }
 

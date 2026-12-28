@@ -20,7 +20,7 @@ A part of the house, machine by machine: its state, what its diagnosis finds abn
 
 ## When to act
 
-Only when the action repairs what you read in a log or a state: a hung connection that a restart opens again, a setting of the app that its log says is wrong, a remedy whose title names that very error. A finding you have no proof for, or that a restart would only hide (memory that grows, a disk that fills), is told, not acted on. Nothing here is urgent: when it can wait for a person, let it wait.
+Only when the action repairs what you read in a log or a state: a hung connection that a restart opens again, a setting of the app that its log says is wrong, a remedy whose title names that very error. When none of those repairs it and one short command does, on a machine where you can propose one, propose it with run_command: a person reads it and approves it, and it can't be undone. Where commands are not allowed, write the command in what to do, and that it takes `commands: true` under `allow:` in /etc/farranest/agent.yml of that machine. A finding you have no proof for, or that a restart would only hide (memory that grows, a disk that fills), is told, not acted on. Nothing here is urgent: when it can wait for a person, let it wait.
 
 ## How to write
 

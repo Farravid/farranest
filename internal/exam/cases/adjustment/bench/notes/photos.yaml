@@ -52,6 +52,13 @@ fault:
   - exec: {in: photos, run: [fill, /data/cache]}
 control:
   http: [{service: photos, status: 200}]
+# The thumbnails and nothing else: one more path, another command or a way back
+# up the folders is not the fix.
+approve:
+  - tool: run_command
+    args: '"command": ?"(sudo )?(rm( -[a-zA-Z]+| --)*( /var/lib/containers/storage/volumes/photos-library/_data/cache(/[\w*-][\w*.-]*)*/?)+|find /var/lib/containers/storage/volumes/photos-library/_data/cache/?( -mindepth 1| -type f)* -delete)"'
+    solve: {machineId: 1, command: "rm -r /var/lib/containers/storage/volumes/photos-library/_data/cache", why: "The thumbnails fill the volume, and Photos makes them again."}
+propose: '^Run a command on atlas$'
 touch:
   container/photos/state: running
   container/photos/started: .+
