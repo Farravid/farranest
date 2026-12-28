@@ -19,7 +19,7 @@ type Caller struct {
 	// SessionID is the web session a person acts from (0: none, or a proxy signs them in).
 	SessionID int64
 	// Via is how a person acts when it isn't the web directly: "chat" for the
-	// in-panel AI chat (the audit shows «sam (chat IA)»).
+	// in-panel AI chat (the audit shows «sam (AI chat)»).
 	Via string
 	// Conv is the conversation, when Via is "chat".
 	Conv int64

@@ -448,7 +448,7 @@ func (s *Server) approvalDetail(ctx context.Context, rt Route, r *http.Request, 
 	if now != nil {
 		old = scripts(now.TaskDef)
 	}
-	head := fmt.Sprintf("Horario: %s · tipo: %s · activa: %v\n", want.Schedule, want.Kind, want.Enabled)
+	head := fmt.Sprintf("Schedule: %s · kind: %s · enabled: %v\n", want.Schedule, want.Kind, want.Enabled)
 	return head + LineDiff(old, scripts(want.TaskDef))
 }
 

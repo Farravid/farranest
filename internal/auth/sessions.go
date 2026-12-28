@@ -526,7 +526,7 @@ var ErrUsername = errors.New("invalid_username")
 
 // ActorSafeName says whether a user name cannot be read as another actor:
 // no comma, not "system", no "key:" or "agent:" prefix, and no ending ")",
-// which would read as the " (chat IA)" of a person acting through the chat.
+// which would read as the " (AI chat)" of a person acting through the chat.
 func ActorSafeName(name string) bool {
 	l := strings.ToLower(name)
 	if strings.HasSuffix(name, ")") {

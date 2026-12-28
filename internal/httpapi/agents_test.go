@@ -179,6 +179,9 @@ func TestAIConnections(t *testing.T) {
 	if resp.StatusCode != 201 || out["id"] != "c4" || out["hasKey"] != true || out["default"] != false || out["baseUrl"] != "https://openrouter.ai/api/v1" {
 		t.Fatalf("create: %d %v", resp.StatusCode, out)
 	}
+	if e := lastAudit(t, c, "settings.ai"); e["summary"] != "AI: new connection “OpenRouter” (openai · qwen3)" {
+		t.Fatalf("audit: %v", e["summary"])
+	}
 	if resp, out := c.do("POST", "/api/v1/settings/ai/connections", map[string]any{"name": "openrouter", "provider": "openai", "baseUrl": "https://x/v1", "model": "m"}, true); resp.StatusCode != 400 {
 		t.Fatalf("same name: %d %v", resp.StatusCode, out)
 	}
@@ -616,5 +619,50 @@ func TestShownPolicy(t *testing.T) {
 		if got := shownPolicy(settings.Pilot{Paused: c.paused}, c.in); got != c.want {
 			t.Errorf("paused=%v %s: got %s, want %s", c.paused, c.in, got, c.want)
 		}
+	}
+}
+
+// Every incident of the list has its own fixes, diagnoses and escalation, and
+// one without any says so with an empty list.
+func TestIncidentListKeepsEachOnesOwn(t *testing.T) {
+	c := newAgentsServer(t)
+	first := openIncident(t, c)
+	add := func() int64 {
+		res, err := c.srv.Store.DB.Exec(`INSERT INTO incidents(monitor_id,status,started_at,cause,message) SELECT monitor_id,status,started_at,cause,message FROM incidents WHERE id=?`, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		return id
+	}
+	second, bare := add(), add()
+	for id, what := range map[int64]string{first: "one", second: "two"} {
+		for _, q := range []string{
+			`INSERT INTO incident_remediations(incident_id,actor,action,at,check_at) VALUES(?,'sam',?,1,1)`,
+			`INSERT INTO incident_diagnoses(incident_id,kind,state,at,summary) VALUES(?,'diagnosis','done',1,?)`,
+		} {
+			if _, err := c.srv.Store.DB.Exec(q, id, what); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := c.srv.Store.DB.Exec(`INSERT INTO incident_escalations(incident_id,at,reason) VALUES(?,1,'x')`, second); err != nil {
+		t.Fatal(err)
+	}
+	_, list := c.doList("GET", "/api/v1/incidents")
+	got := map[int64]string{}
+	for _, in := range list {
+		var texts []any
+		fixes, diagnoses := in["remediations"].([]any), in["diagnoses"].([]any)
+		for _, f := range fixes {
+			texts = append(texts, f.(map[string]any)["action"])
+		}
+		for _, d := range diagnoses {
+			texts = append(texts, d.(map[string]any)["summary"])
+		}
+		got[int64(in["id"].(float64))] = fmt.Sprint(texts, in["escalated"])
+	}
+	if got[first] != "[one one] false" || got[second] != "[two two] true" || got[bare] != "[] false" {
+		t.Fatalf("%v", got)
 	}
 }

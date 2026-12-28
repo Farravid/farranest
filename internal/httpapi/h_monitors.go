@@ -326,10 +326,14 @@ func (s *Server) incidentsList(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
+	ids := make([]int64, len(list))
+	for i, in := range list {
+		ids[i] = in.ID
+	}
+	fixes, escalated, diagnoses := s.remediationsOf(r.Context(), ids, c), s.escalatedOf(r.Context(), ids), vigilante.ForAll(r.Context(), s.Store.DB, ids)
 	out := make([]incidentView, len(list))
 	for i, in := range list {
-		out[i] = incidentView{Incident: in, Remediations: s.remediationsFor(r.Context(), in.ID, c), Escalated: s.escalated(r.Context(), in.ID),
-			Diagnoses: vigilante.For(r.Context(), s.Store.DB, in.ID)}
+		out[i] = incidentView{Incident: in, Remediations: fixes[in.ID], Escalated: escalated[in.ID], Diagnoses: diagnoses[in.ID]}
 	}
 	writeJSON(w, 200, out)
 }
@@ -351,7 +355,7 @@ func (s *Server) maintenanceCreate(w http.ResponseWriter, r *http.Request, c *re
 	win.ID = 0
 	win.CreatedBy = c.actor()
 	if win.Name == "" {
-		win.Name = "Mantenimiento"
+		win.Name = "Maintenance"
 	}
 	if win.Recurrence == "" {
 		win.Recurrence = "none"

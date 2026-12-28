@@ -226,12 +226,12 @@ func TestCommandRunsOnce(t *testing.T) {
 	}
 	var approval, by, state string
 	h.srv.Store.DB.QueryRow(`SELECT approval, approved_by, state FROM commands`).Scan(&approval, &by, &state)
-	if approval != fmt.Sprintf("chat:%d", id) || by != "sam (chat IA)" || state != "done" {
+	if approval != fmt.Sprintf("chat:%d", id) || by != "sam (AI chat)" || state != "done" {
 		t.Errorf("kept: %q %q %q", approval, by, state)
 	}
 	var audited string
 	h.srv.Store.DB.QueryRow(`SELECT group_concat(actor||' '||action||' '||summary, char(10)) FROM audit WHERE action LIKE 'command.%'`).Scan(&audited)
-	for _, want := range []string{"sam (chat IA) command.run", h.cmd, "asked by chat", "sam (chat IA) command.ended", "exit code 3"} {
+	for _, want := range []string{"sam (AI chat) command.run", h.cmd, "asked by chat", "sam (AI chat) command.ended", "exit code 3"} {
 		if !strings.Contains(audited, want) {
 			t.Errorf("audit without %q:\n%s", want, audited)
 		}

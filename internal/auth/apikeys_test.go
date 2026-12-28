@@ -39,7 +39,7 @@ func TestKeyNameWithoutComma(t *testing.T) {
 func TestUsernameCannotPassForAnotherActor(t *testing.T) {
 	m := newTestManager(t)
 	ctx := context.Background()
-	for _, n := range []string{"key:hermes", "KEY:hermes", "agent:vm", "system", "a, approved by admin", "sam (chat IA)"} {
+	for _, n := range []string{"key:hermes", "KEY:hermes", "agent:vm", "system", "a, approved by admin", "sam (AI chat)"} {
 		if _, err := m.CreateUser(ctx, n, "", "viewer", nil, false); err != ErrUsername {
 			t.Errorf("%q: %v", n, err)
 		}
