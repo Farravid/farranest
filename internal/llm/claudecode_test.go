@@ -292,6 +292,9 @@ func TestClaudeCodeErrors(t *testing.T) {
 		if _, err := claudeProvider("tok", nil).Stream(ctx, req, nil); !errors.Is(err, errBadToken) || time.Since(start) > 3*time.Second {
 			t.Fatal(err)
 		}
+		if isAuthError("certificate has expired") {
+			t.Fatal("a certificate is not the token")
+		}
 		if !isAuthError("Failed to authenticate. API Error: 401 Invalid bearer token") {
 			t.Fatal("the CLI's own words")
 		}
