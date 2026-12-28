@@ -179,7 +179,14 @@ func newWorld(t *testing.T, s *Scene, conn llm.Conn, autopilot string) *world {
 	for _, n := range s.outside() {
 		args = append(args, "-p", "127.0.0.1::"+s.port(n))
 	}
-	_, err = out("podman", append(args, image)...)
+	// Podman picks a free port and binds it later: another test's can take it in
+	// between.
+	for try := 0; ; try++ {
+		if _, err = out("podman", append(args, image)...); err == nil || try == 2 {
+			break
+		}
+		out("podman", "rm", "-f", "-v", "-t", "0", w.house)
+	}
 	w.must(err)
 	for _, n := range s.outside() {
 		w.ports[n], err = out("podman", "port", w.house, s.port(n))
