@@ -204,7 +204,8 @@ function Services({ onEdit, showIgnored }: { onEdit: (s: Service) => void; showI
   const { t, fmt } = useI18n()
   const { isAdmin, can } = useSession()
   const { confirm, toast } = useFeedback()
-  const services = useQuery<Service[]>('/services', 30000)
+  const services = useQuery<Service[]>('/services?archived=1', 30000)
+  const active = useMemo(() => services.data?.filter((s) => !s.archived), [services.data])
   const monitors = useQuery<Monitor[]>('/monitors', 30000)
   const marks = useQuery<HandsOff[]>('/hands-off').data
   const marked = new Set(marks?.filter((m) => m.kind === 'service').map((m) => m.ref))
@@ -214,14 +215,14 @@ function Services({ onEdit, showIgnored }: { onEdit: (s: Service) => void; showI
 
   const groups = useMemo(() => {
     const m = new Map<string, Service[]>()
-    for (const s of [...(services.data ?? [])].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))) {
+    for (const s of [...(active ?? [])].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))) {
       const g = s.group || t('home.ungrouped')
       m.set(g, [...(m.get(g) ?? []), s])
     }
     // Farranest's own groups (internal/catalog) in a fixed order, then a person's, then the ungrouped.
     const rank = (g: string) => (g === t('home.ungrouped') ? Infinity : groupRank(g))
     return [...m.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
-  }, [services.data, t])
+  }, [active, t])
 
   const fail = (e: unknown) => toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
   const archive = async (s: Service) => {
@@ -250,10 +251,10 @@ function Services({ onEdit, showIgnored }: { onEdit: (s: Service) => void; showI
   }
 
   return (
-    <Sec id="services" title={t('ov.sec.services')} count={services.data?.length} link={{ to: '/monitors', label: t('ov.allMonitors') }}>
+    <Sec id="services" title={t('ov.sec.services')} count={active?.length} link={{ to: '/monitors', label: t('ov.allMonitors') }}>
       {services.error ? (
         <ErrorState error={services.error} onRetry={services.reload} />
-      ) : !services.data ? (
+      ) : !active ? (
         <div className="ov-svc" aria-busy="true">
           {[0, 1].map((g) => (
             <div className="ov-svc__group" key={g}>
@@ -270,7 +271,7 @@ function Services({ onEdit, showIgnored }: { onEdit: (s: Service) => void; showI
             </div>
           ))}
         </div>
-      ) : services.data.length === 0 ? (
+      ) : active.length === 0 ? (
         <EmptyState
           icon={<LayoutGrid />}
           title={t('home.emptyTitle')}
@@ -505,7 +506,7 @@ function IgnoredItems({ onError, show }: { onError: (e: unknown) => void; show: 
 
 function ServiceDialog({ service, onClose }: { service: Service | null; onClose: () => void }) {
   const { t } = useI18n()
-  const groups = [...new Set((useQuery<Service[]>('/services').data ?? []).map((s) => s.group).filter(Boolean))]
+  const groups = [...new Set((useQuery<Service[]>('/services?archived=1').data ?? []).filter((s) => !s.archived).map((s) => s.group).filter(Boolean))]
   const { toast } = useFeedback()
   const ref = useRef<HTMLDialogElement>(null)
   const initial = {

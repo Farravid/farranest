@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { api, ApiError, subscribe } from './client'
+import type { Monitor, Service } from './types'
 import { appendBeats, type BeatEvent, type BeatsByMonitor } from '../lib/beats'
 import { EVENT_KEYS } from '../lib/eventKeys'
+import { batcher, mergeMonitor, mergeServices, type MonitorEvent } from '../lib/live'
 
 // A small query cache keyed by API path. SSE events invalidate by path prefix.
 interface Entry {
@@ -10,6 +12,10 @@ interface Entry {
   loading: boolean
   stale: boolean
   version: number
+  /** When it was last fetched. */
+  at?: number
+  /** Something changed while it was being fetched, so the answer may be from before. */
+  again?: boolean
 }
 
 const cache = new Map<string, Entry>()
@@ -31,38 +37,46 @@ function entry(key: string): Entry {
 async function load(key: string) {
   const e = entry(key)
   if (e.loading) return
-  cache.set(key, { ...e, loading: true })
+  cache.set(key, { ...e, loading: true, stale: false, again: false })
   emit(key)
   try {
     const data = await api.get(key)
-    cache.set(key, { data, loading: false, stale: false, version: e.version + 1 })
+    const { stale, again } = entry(key)
+    cache.set(key, { data, loading: false, stale, again, version: e.version + 1, at: Date.now() })
   } catch (err) {
     const error = err instanceof ApiError ? err : new ApiError(0, { error: 'unknown' })
-    cache.set(key, { ...entry(key), error, loading: false, stale: false })
+    cache.set(key, { ...entry(key), error, loading: false, at: Date.now() })
   }
   emit(key)
+  if (entry(key).again && listeners.get(key)?.size) void load(key)
+}
+
+/** Whoever shows it next fetches it again. */
+function markStale(prefix: string, exact: boolean, again = false) {
+  const keys = [...cache.keys()].filter((key) => key === prefix || (!exact && key.startsWith(prefix)))
+  for (const key of keys) {
+    const e = entry(key)
+    cache.set(key, { ...e, stale: true, again: e.again || (again && e.loading) })
+  }
+  return keys
 }
 
 export function invalidate(prefix: string, exact = false) {
-  for (const key of cache.keys()) {
-    if (key === prefix || (!exact && key.startsWith(prefix))) {
-      const e = entry(key)
-      cache.set(key, { ...e, stale: true })
-      if (listeners.get(key)?.size) void load(key)
-    }
-  }
+  for (const key of markStale(prefix, exact, true)) if (listeners.get(key)?.size) void load(key)
 }
 
 export function setQueryData<T>(key: string, data: T) {
   const e = entry(key)
-  cache.set(key, { ...e, data, stale: false, error: undefined })
+  cache.set(key, { ...e, data, stale: false, error: undefined, again: e.loading })
   emit(key)
 }
 
 /** Replaces the cached value of every key that starts with prefix; keys not loaded yet are left alone. */
 export function updateQueries<T>(prefix: string, fn: (data: T, key: string) => T) {
   for (const [key, e] of [...cache]) {
-    if (key.startsWith(prefix) && e.data !== undefined) setQueryData(key, fn(e.data as T, key))
+    if (!key.startsWith(prefix) || e.data === undefined) continue
+    cache.set(key, { ...e, data: fn(e.data as T, key) })
+    emit(key)
   }
 }
 
@@ -94,7 +108,8 @@ export function useQuery<T>(key: string | null, refetchMs?: number): QueryResult
     if (!key) return
     if (entry(key).stale) void load(key)
     if (!refetchMs) return
-    const id = window.setInterval(() => void load(key), refetchMs)
+    // An event or another component may have fetched it a moment ago.
+    const id = window.setInterval(() => Date.now() - (entry(key).at ?? 0) >= refetchMs / 2 && void load(key), refetchMs)
     return () => window.clearInterval(id)
   }, [key, refetchMs])
 
@@ -128,7 +143,6 @@ export function useMutation<A, R>(fn: (arg: A) => Promise<R>) {
   return { run, busy, error, reset: () => setError(undefined) }
 }
 
-// Live updates: batch invalidations so a burst of heartbeats causes one refetch.
 type StatusListener = (type: string, data: unknown) => void
 const eventListeners = new Set<StatusListener>()
 
@@ -139,28 +153,42 @@ export function onLiveEvent(l: StatusListener) {
   }
 }
 
+// Keys ending in "/" or "*" are prefixes ("*" is dropped); the rest are exact.
+const parse = (k: string): [string, boolean] => (k.endsWith('*') ? [k.slice(0, -1), false] : [k, !k.endsWith('/')])
+
+// What a check that changes nothing patches in place. The pages that show these also fetch them every 30 s.
+const PATCHED = ['/monitors', '/monitors?*', '/services', '/services?*']
+const DERIVED = EVENT_KEYS.monitor.filter((k) => !PATCHED.includes(k))
+
 export function startLiveUpdates() {
-  const pending = new Set<string>()
-  const beats: BeatEvent[] = []
-  let timer: number | undefined
-  return subscribe((type, data) => {
+  const batch = batcher((k) => invalidate(...parse(k)))
+  const stop = subscribe((type, data) => {
     eventListeners.forEach((l) => l(type, data))
-    for (const k of EVENT_KEYS[type] ?? []) pending.add(k)
-    const d = data as { monitorId?: number; id?: number } | null
-    // The list's checks are patched with the event, not fetched again for every monitor.
-    if (type === 'heartbeat' && d?.monitorId) beats.push(data as BeatEvent)
-    if (type === 'heartbeat' && d?.monitorId) pending.add(`/monitors/${d.monitorId}/`)
-    if (type === 'monitor' && d?.id) pending.add(`/monitors/${d.id}`)
-    const mid = (data as { machineId?: number } | null)?.machineId
-    if (type === 'packages' && mid) pending.add(`/machines/${mid}/packages`)
-    window.clearTimeout(timer)
-    timer = window.setTimeout(() => {
-      // Keys ending in "/" or "*" are prefixes ("*" is dropped); the rest are exact.
-      pending.forEach((k) => (k.endsWith('*') ? invalidate(k.slice(0, -1)) : invalidate(k, !k.endsWith('/'))))
-      pending.clear()
-      const batch = beats.splice(0)
-      if (batch.length)
-        updateQueries<BeatsByMonitor>('/monitors/heartbeats?', (m, key) => appendBeats(m, batch, Number(new URL(key, 'http://x').searchParams.get('limit')) || 90))
-    }, 400)
+    if (type === 'open') {
+      if ((data as { missed?: boolean } | null)?.missed) batch.soon(['/*'])
+      return
+    }
+    const d = data as { monitorId?: number; id?: number; machineId?: number } | null
+    if (type === 'heartbeat' && d?.monitorId) {
+      updateQueries<BeatsByMonitor>('/monitors/heartbeats?', (m, key) => appendBeats(m, [data as BeatEvent], Number(new URL(key, 'http://x').searchParams.get('limit')) || 90))
+      batch.soon([`/monitors/${d.monitorId}/`])
+    }
+    if (type === 'monitor' && d?.id) {
+      const ev = data as MonitorEvent
+      batch.soon([`/monitors/${ev.id}`])
+      if (ev.same) {
+        updateQueries<Monitor[]>('/monitors', (l, key) => (/^\/monitors($|\?)/.test(key) ? mergeMonitor(l, ev) : l))
+        updateQueries<Service[]>('/services', (l) => mergeServices(l, ev))
+        EVENT_KEYS.monitor.forEach((k) => markStale(...parse(k)))
+        batch.later(DERIVED)
+        return
+      }
+    }
+    if (type === 'packages' && d?.machineId) batch.soon([`/machines/${d.machineId}/packages`])
+    batch.soon(EVENT_KEYS[type] ?? [])
   })
+  return () => {
+    stop()
+    batch.stop()
+  }
 }

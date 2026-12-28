@@ -114,7 +114,7 @@ export function StatusStrip() {
   const summary = useQuery<UptimeSummary>('/uptime/summary', 30000)
   const machines = useQuery<Machine[]>('/machines', 30000)
   const containers = useQuery<Container[]>('/containers', 30000)
-  const services = useQuery<Service[]>('/services', 30000)
+  const services = useQuery<Service[]>('/services?archived=1', 30000) // the tiles' list, so that Home asks for one
   const hours = useMemo(() => (incidents.data ? hourlyWorst(incidents.data) : null), [incidents.data])
   const [hover, setHover] = useState<number | null>(null)
   if (incidents.error) return <ErrorState error={incidents.error} onRetry={incidents.reload} />
@@ -122,7 +122,7 @@ export function StatusStrip() {
   const figures: [number | undefined, Key][] = [
     [machines.data?.filter((m) => m.status !== 'pending').length, 'ov.fig.machines'],
     [containers.data?.length, 'ov.fig.containers'],
-    [services.data?.length, 'ov.fig.services'],
+    [services.data?.filter((s) => !s.archived).length, 'ov.fig.services'],
   ]
   const bad = hours?.filter((h) => h.tone !== 'ok') ?? []
   const span = (h: { start: number }) => `${fmt.time(h.start)}–${fmt.time(h.start + 3_600_000)}`

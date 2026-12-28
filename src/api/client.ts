@@ -1,4 +1,6 @@
 import type { ApiErrorBody, Bootstrap } from './types'
+import { EVENT_KEYS } from '../lib/eventKeys'
+import { liveSource } from '../lib/liveSource'
 
 export class ApiError extends Error {
   status: number
@@ -45,39 +47,7 @@ const fetchTransport: Transport = {
     return { status: res.status, body: parsed }
   },
   subscribe(onEvent) {
-    let es: EventSource | null = null
-    let retry = 1000
-    let closed = false
-    let timer: number | undefined
-    const types = ['monitor', 'heartbeat', 'incident', 'discovered', 'services', 'audit', 'settings', 'machine', 'container', 'unit', 'review', 'runbook', 'approval', 'device', 'scanner', 'update', 'chat', 'chat-turn', 'homelab', 'pilot', 'proxmox', 'config-file']
-    const open = () => {
-      es = new EventSource(`${BASE}/events`, { withCredentials: true })
-      es.onopen = () => {
-        retry = 1000
-        onEvent('open', null)
-      }
-      for (const t of types) {
-        es.addEventListener(t, (e) => {
-          try {
-            onEvent(t, JSON.parse((e as MessageEvent).data))
-          } catch {
-            onEvent(t, null)
-          }
-        })
-      }
-      es.onerror = () => {
-        es?.close()
-        if (closed) return
-        timer = window.setTimeout(open, retry)
-        retry = Math.min(retry * 2, 30000)
-      }
-    }
-    open()
-    return () => {
-      closed = true
-      window.clearTimeout(timer)
-      es?.close()
-    }
+    return liveSource(`${BASE}/events`, [...Object.keys(EVENT_KEYS), 'heartbeat', 'chat-turn'], onEvent)
   },
   stream(path, onData, onError) {
     const es = new EventSource(`${BASE}${path}`, { withCredentials: true })
