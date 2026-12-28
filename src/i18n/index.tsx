@@ -141,6 +141,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [])
   useEffect(() => {
     const lang = initialLang()
+    // theme-init.js guesses Spanish for any language but English; initialLang() picks English.
+    document.documentElement.lang = lang
     show(lang)
       .catch(() => new Promise((r) => setTimeout(r, 1000)).then(() => show(lang)))
       .catch(setFailure)
