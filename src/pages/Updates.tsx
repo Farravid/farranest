@@ -375,6 +375,7 @@ function SystemUpdatesView() {
 }
 
 function ContainerUpdates({ query }: { query: URLSearchParams }) {
+  const { failed } = useFeedback()
   const { t, fmt } = useI18n()
   const { can } = useSession()
   const { lock } = useReadOnly()
@@ -453,7 +454,7 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
 
   const check = async () => {
     setChecking(true)
-    await api.post('/updates/check').catch(() => {})
+    await api.post('/updates/check').catch(failed)
     invalidate('/updates')
     setChecking(false)
   }

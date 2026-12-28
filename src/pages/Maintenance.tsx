@@ -21,7 +21,7 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
   const { isAdmin, can } = useSession()
   // Opening a window is how an agent with `restart` silences a service it is about to restart.
   const canManage = isAdmin || can('restart')
-  const { confirm, toast } = useFeedback()
+  const { confirm, toast, failed } = useFeedback()
   const windows = useQuery<Window[]>('/maintenance')
   const monitors = useQuery<Monitor[]>('/monitors')
   const creating = query.get('new') === '1'
@@ -36,7 +36,11 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
       danger: true,
     })
     if (!ok) return
-    await api.del(`/maintenance/${w.id}`)
+    try {
+      await api.del(`/maintenance/${w.id}`)
+    } catch (err) {
+      return failed(err)
+    }
     invalidate('/maintenance')
     invalidate('/monitors')
     toast({

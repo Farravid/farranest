@@ -166,7 +166,7 @@ export function RepoPage({ id }: { id: number }) {
   const { t, fmt } = useI18n()
   const { can } = useSession()
   const { lock } = useReadOnly()
-  const { confirm, toast } = useFeedback()
+  const { confirm, toast, failed } = useFeedback()
   const q = useQuery<Repo>(`/backups/repos/${id}`)
   const snaps = useQuery<ResticSnapshot[]>(`/backups/repos/${id}/snapshots`)
   const [open, setOpen] = useState<ResticSnapshot | null>(null)
@@ -197,7 +197,11 @@ export function RepoPage({ id }: { id: number }) {
   }
   const remove = async () => {
     if (!(await confirm({ title: t('rp.removeTitle', { name: r.name }), body: t('rp.removeBody'), action: t('rp.remove'), danger: true }))) return
-    await api.del(`/backups/repos/${r.id}`)
+    try {
+      await api.del(`/backups/repos/${r.id}`)
+    } catch (err) {
+      return failed(err)
+    }
     invalidate('/backups/repos')
     navigate('/automation/backups')
   }

@@ -538,7 +538,7 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
   const { t, fmt } = useI18n()
   const { can } = useSession()
   const { lock } = useReadOnly()
-  const { confirm, toast } = useFeedback()
+  const { confirm, toast, failed } = useFeedback()
   const q = useQuery<TaskDetail>(id ? `/tasks/${id}` : null)
   const machines = useQuery<Machine[]>(id ? null : '/machines')
   const repos = useQuery<Repo[]>('/backups/repos')
@@ -644,7 +644,11 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
   }
   const show = async (v: number) => {
     if (!loaded) return
-    setShown(shown?.version === v ? null : await api.get<TaskVersion>(`/tasks/${loaded.id}/versions/${v}`))
+    try {
+      setShown(shown?.version === v ? null : await api.get<TaskVersion>(`/tasks/${loaded.id}/versions/${v}`))
+    } catch (err) {
+      failed(err)
+    }
   }
 
   return (

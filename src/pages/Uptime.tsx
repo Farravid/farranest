@@ -91,7 +91,11 @@ export function useMonitorActions(m: Monitor) {
         })
         if (!ok) return
       }
-      await api.post(`/monitors/${m.id}/pause`, { paused })
+      try {
+        await api.post(`/monitors/${m.id}/pause`, { paused })
+      } catch (e) {
+        return fail(e)
+      }
       invalidate('/monitors')
       invalidate('/uptime')
       toast({
@@ -100,10 +104,14 @@ export function useMonitorActions(m: Monitor) {
       })
     },
     async remove() {
+      let all: Monitor[]
+      try {
+        all = await api.get<Monitor[]>('/monitors?all=1&archived=1')
+      } catch (e) {
+        return fail(e)
+      }
       // Those the configuration file manages keep their parent.
-      const dependents = (await api.get<Monitor[]>('/monitors?all=1&archived=1'))
-        .filter((d) => d.parentIds?.includes(m.id) && !d.configKey)
-        .map((d) => d.name)
+      const dependents = all.filter((d) => d.parentIds?.includes(m.id) && !d.configKey).map((d) => d.name)
       const ok = await confirm({
         title: t('monitor.deleteTitle', { name: m.name }),
         body: dependents.length
@@ -113,7 +121,11 @@ export function useMonitorActions(m: Monitor) {
         danger: true,
       })
       if (!ok) return
-      await api.del(`/monitors/${m.id}`)
+      try {
+        await api.del(`/monitors/${m.id}`)
+      } catch (e) {
+        return fail(e)
+      }
       invalidate('/monitors')
       invalidate('/services')
       navigate('/monitors')
@@ -123,7 +135,11 @@ export function useMonitorActions(m: Monitor) {
       })
     },
     async check() {
-      await api.post(`/monitors/${m.id}/check`)
+      try {
+        await api.post(`/monitors/${m.id}/check`)
+      } catch (e) {
+        return fail(e)
+      }
       invalidate(`/monitors/${m.id}`)
       invalidate('/monitors')
       toast({ text: t('monitor.checked', { name: m.name }) })

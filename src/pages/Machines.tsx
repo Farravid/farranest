@@ -655,7 +655,7 @@ type Tab = 'overview' | 'units' | 'disks' | 'thresholds'
 export function MachineDetail({ id, query }: { id: number; query: URLSearchParams }) {
   const { t, fmt } = useI18n()
   const { isAdmin } = useSession()
-  const { toast } = useFeedback()
+  const { toast, failed } = useFeedback()
   const q = useQuery<Machine>(`/machines/${id}`)
   const containers = useQuery<Container[]>(`/containers?machine=${id}`)
   const asked = query.get('tab') as Tab | null
@@ -687,7 +687,11 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
     )
 
   const setPower = async (power: Power) => {
-    await api.patch(`/machines/${m.id}`, { power })
+    try {
+      await api.patch(`/machines/${m.id}`, { power })
+    } catch (err) {
+      return failed(err)
+    }
     q.reload()
     toast({
       text: t('settings.saved'),
