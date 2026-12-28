@@ -315,8 +315,8 @@ func TestCommandSaysWhatItIsFor(t *testing.T) {
 		why  string
 		want int
 	}{
-		"none": {"", 400}, "blank": {" \n\t", 400}, "too long": {strings.Repeat("ñ", agentproto.CommandWhyMax+1), 400},
-		"the longest": {strings.Repeat("ñ", agentproto.CommandWhyMax), 200},
+		"none": {"", 400}, "blank": {" \n\t", 400}, "too long": {strings.Repeat("ß", agentproto.CommandWhyMax+1), 400},
+		"the longest": {strings.Repeat("ß", agentproto.CommandWhyMax), 200},
 	} {
 		if st, b := h.as(h.sam, h.path+"/preview", map[string]any{"command": h.cmd, "why": c.why}, nil); st != c.want {
 			t.Errorf("%s: %d %.200s", name, st, b)
