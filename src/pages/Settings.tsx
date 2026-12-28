@@ -888,7 +888,7 @@ function Discovery() {
           </thead>
           <tbody>
             {q.data
-              ? q.data.filter(pick).map((p) => <ProviderRow key={`${p.kind}:${p.endpoint}:${p.enabled}`} p={p} onSave={(patch) => update(p, patch)} fmtRel={fmt.rel} />)
+              ? q.data.filter(pick).map((p) => <ProviderRow key={p.kind} p={p} onSave={(patch) => update(p, patch)} fmtRel={fmt.rel} />)
               : [0, 1].map((i) => (
                   <tr key={i}>
                     <td colSpan={3}>
@@ -943,8 +943,13 @@ const PROVIDER_STATUS = { ok: 'up', error: 'down', off: 'unknown' } as const
 
 function ProviderRow({ p, onSave, fmtRel }: { p: DiscoveryProvider; onSave: (patch: ProviderPatch) => void; fmtRel: (s: string | null) => string }) {
   const { t } = useI18n()
-  const [endpoint, setEndpoint] = useState(p.endpoint)
-  const [user, setUser] = useState(p.user ?? '')
+  const [typedEndpoint, setEndpoint] = useState<string | null>(null)
+  const [typedUser, setUser] = useState<string | null>(null)
+  const endpoint = typedEndpoint ?? p.endpoint
+  const user = typedUser ?? p.user ?? ''
+  // Once saved, the field follows the server again; what was typed meanwhile stays.
+  useEffect(() => setEndpoint((v) => (v === p.endpoint ? null : v)), [p.endpoint])
+  useEffect(() => setUser((v) => (v === p.user ? null : v)), [p.user])
   const [cred, setCred] = useState('')
   const fixed: Record<string, string> = { docker: 'Docker', systemd: 'systemd', caddyfile: 'Caddyfile', npm: 'Nginx Proxy Manager' }
   const name = fixed[p.kind] ?? t(`discovery.kind.${p.kind}` as Key)
