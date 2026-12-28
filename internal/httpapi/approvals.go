@@ -111,7 +111,7 @@ func (s *Server) requestApproval(w http.ResponseWriter, r *http.Request, c *req,
 // describe says in a sentence what the stored request would do.
 func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body []byte) string {
 	who := ""
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, _ := pathID(r)
 	switch rt.OperationID {
 	case "servicesDelete":
 		var name string

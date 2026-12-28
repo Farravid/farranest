@@ -132,6 +132,10 @@ func (p *Pilot) unchanged(ctx context.Context, a *Action) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("could not check that it is still as it was: %w", err)
 	}
+	// An update replaces the container: that it started again meanwhile is no reason to ask twice.
+	if a.Action == pilotgate.UpdatesPatch {
+		was.Since, now.Since = "", ""
+	}
 	return !was.changed(*now), nil
 }
 

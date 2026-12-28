@@ -46,6 +46,8 @@ func TestPreparedApproval(t *testing.T) {
 		"stopped":              {restart, cts, app, `[{"id":"1:app","image":"app:1","state":"exited","startedAt":"T1","restartCount":2}]`, doRestart, false},
 		"gone":                 {restart, cts, app, `[]`, doRestart, false},
 		"update":               {update, cts, app, app, doUpdate, true},
+		"update, restarted":    {update, cts, app, `[{"id":"1:app","image":"app:1","state":"running","startedAt":"T2","restartCount":0}]`, doUpdate, true},
+		"update, stopped":      {update, cts, app, `[{"id":"1:app","image":"app:1","state":"exited","startedAt":"T1","restartCount":2}]`, doUpdate, false},
 		"updated by hand":      {update, cts, app, `[{"id":"1:app","image":"app:3","state":"running","startedAt":"T1","restartCount":2}]`, doUpdate, false},
 		"unit":                 {unit, units, `[{"name":"app.service","activeState":"failed","since":"T1"}]`, `[{"name":"app.service","activeState":"failed","since":"T1"}]`, doUnit, true},
 		"unit started":         {unit, units, `[{"name":"app.service","activeState":"failed","since":"T1"}]`, `[{"name":"app.service","activeState":"active","since":"T2"}]`, doUnit, false},

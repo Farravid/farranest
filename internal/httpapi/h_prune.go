@@ -3,7 +3,6 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/fleet"
@@ -13,8 +12,8 @@ import (
 // cache. Asked with an API key it never reaches here without a person's
 // approval (the route is Destructive).
 func (s *Server) dockerPrune(w http.ResponseWriter, r *http.Request, c *req) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	id, ok := pathID(r)
+	if !ok {
 		writeErr(w, 400, "bad_id", "")
 		return
 	}
@@ -33,6 +32,7 @@ func (s *Server) dockerPrune(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	var res *dockerapi.PruneResult
+	var err error
 	switch {
 	case s.Cfg.Demo:
 		res = &dockerapi.PruneResult{What: in.What, Deleted: []string{"sha256:3f1c…", "sha256:9ab0…"}, SpaceReclaimed: 3_221_225_472}

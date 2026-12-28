@@ -96,6 +96,8 @@ Mark a service, a container, a machine or a monitor as **Hands off** and nothing
 - Units, tasks, jobs and backup repositories count as their whole machine.
 - Reading, checking and notices go on as usual, and so does what you do yourself in Farranest.
 - A task you scheduled goes on running: Farranest does not know what its script touches.
+- The mark of a container goes by its machine and its name. If you rename the container outside Farranest, or enroll its machine again, the mark no longer has any effect: set it again.
+- If you set the mark while an update is running and the update fails, Farranest still finishes its automatic rollback.
 
 ## Skills
 

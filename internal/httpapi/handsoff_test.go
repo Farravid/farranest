@@ -93,3 +93,82 @@ func TestHandsOffEveryPath(t *testing.T) {
 		t.Fatalf("without the mark: %d", st)
 	}
 }
+
+// Who runs the change reads the id as the mark does, so none of its spellings
+// gets past it.
+func TestHandsOffEverySpelling(t *testing.T) {
+	c, host, local := newFleetServer(t)
+	c.srv.HandsOff = &handsoff.Marks{DB: c.srv.Store.DB, Containers: func() []handsoff.Container {
+		return []handsoff.Container{{ID: fmt.Sprintf("%d:web", local), MachineID: local, Name: "web", Local: true}}
+	}}
+	c.setup()
+	key := c.newKey("hermes", []string{"read", "restart", "admin"}, false)
+	if st, out := c.bearer(key, "POST", "/api/v1/containers/web/restart", nil); st != 200 || len(host.actions) != 1 {
+		t.Fatalf("without the mark: %d %v", st, out)
+	}
+	mark := func(kind, ref string) {
+		t.Helper()
+		if err := c.srv.HandsOff.Set(context.Background(), kind, ref, "sam"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark("container", fmt.Sprintf("%d:web", local))
+	for _, id := range []string{"%d:web", "0%d:web", "+%d:web", "%d%%3Aweb", "web", "0:web", "%%77eb"} {
+		if strings.Contains(id, "%d") {
+			id = fmt.Sprintf(id, local)
+		} else {
+			id = strings.ReplaceAll(id, "%%", "%")
+		}
+		if st, out := c.bearer(key, "POST", "/api/v1/containers/"+id+"/restart", nil); st != 202 {
+			t.Errorf("restarting %s: %d %v", id, st, out)
+		}
+	}
+	if len(host.actions) != 1 {
+		t.Fatalf("it was restarted: %v", host.actions)
+	}
+
+	_, svc := c.do("POST", "/api/v1/services", map[string]any{"name": "Photos", "url": "https://photos.example.com"}, true)
+	mark("service", fmt.Sprintf("%.0f", svc["id"]))
+	for _, id := range []string{"%.0f", "0%.0f", "+%.0f"} {
+		if st, out := c.bearer(key, "PATCH", "/api/v1/services/"+fmt.Sprintf(id, svc["id"]), map[string]any{"name": "By key"}); st != 202 {
+			t.Errorf("editing %s: %d %v", id, st, out)
+		}
+	}
+}
+
+// Linking something else to what is marked changes it too.
+func TestHandsOffLinks(t *testing.T) {
+	c := newServerWith(t, func(_ context.Context, s *Server) { s.HandsOff = &handsoff.Marks{DB: s.Store.DB} })
+	c.setup()
+	service := func(name string) float64 {
+		_, v := c.do("POST", "/api/v1/services", map[string]any{"name": name, "url": "https://" + name + ".example.com"}, true)
+		return v["id"].(float64)
+	}
+	monitor := func(name string) float64 {
+		_, v := c.do("POST", "/api/v1/monitors", map[string]any{"name": name, "type": "push", "intervalSeconds": 60}, true)
+		return v["id"].(float64)
+	}
+	kept, free := service("kept"), service("free")
+	keptMon, freeMon := monitor("kept"), monitor("free")
+	c.do("PUT", fmt.Sprintf("/api/v1/hands-off/service/%.0f", kept), nil, true)
+	c.do("PUT", fmt.Sprintf("/api/v1/hands-off/monitor/%.0f", keptMon), nil, true)
+	key := c.newKey("hermes", []string{"read", "admin"}, false)
+	for _, r := range []struct {
+		method, path string
+		body         map[string]any
+		held         bool
+	}{
+		{"PATCH", fmt.Sprintf("/api/v1/monitors/%.0f", freeMon), map[string]any{"serviceId": kept}, true},
+		{"PATCH", fmt.Sprintf("/api/v1/services/%.0f", free), map[string]any{"monitorId": keptMon}, true},
+		{"POST", "/api/v1/monitors", map[string]any{"name": "new", "type": "push", "intervalSeconds": 60, "serviceId": kept}, true},
+		{"POST", "/api/v1/services", map[string]any{"name": "new", "url": "https://new.example.com", "monitorId": keptMon}, true},
+		{"PATCH", fmt.Sprintf("/api/v1/monitors/%.0f", freeMon), map[string]any{"serviceId": free}, false},
+		{"PATCH", fmt.Sprintf("/api/v1/services/%.0f", free), map[string]any{"monitorId": freeMon}, false},
+		{"PATCH", fmt.Sprintf("/api/v1/services/%.0f", free), map[string]any{"monitorId": 0}, false},
+	} {
+		st, out := c.bearer(key, r.method, r.path, r.body)
+		if r.held != (st == 202) || !r.held && st != 200 {
+			t.Errorf("%s %s %v: %d %v", r.method, r.path, r.body, st, out)
+		}
+	}
+}

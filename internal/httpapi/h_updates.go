@@ -236,7 +236,7 @@ func (s *Server) updateRunsList(w http.ResponseWriter, r *http.Request, c *req) 
 
 func (s *Server) updateRunsGet(w http.ResponseWriter, r *http.Request, c *req) {
 	l10n.Keys(r, updateKeys...)
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, _ := pathID(r)
 	run, err := s.Updates.Run(r.Context(), id)
 	if err != nil {
 		s.updatesErr(w, err)
@@ -247,7 +247,7 @@ func (s *Server) updateRunsGet(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) updateRunsRevert(w http.ResponseWriter, r *http.Request, c *req) {
 	l10n.Keys(r, updateKeys...)
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, _ := pathID(r)
 	run, err := s.Updates.Revert(r.Context(), id, updActor(c), c.User != nil && !c.Unasked || c.approved)
 	var ae *updates.ApplyError
 	if errors.As(err, &ae) && ae.Code == "approval_required" && c.Key != nil {
@@ -262,7 +262,7 @@ func (s *Server) updateRunsRevert(w http.ResponseWriter, r *http.Request, c *req
 }
 
 func fixPathID(r *http.Request) int64 {
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, _ := pathID(r)
 	return id
 }
 

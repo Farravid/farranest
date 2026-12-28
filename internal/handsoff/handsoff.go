@@ -245,8 +245,15 @@ func (w *walk) owner(kind, q string, args ...any) {
 	}
 }
 
+// change reads the id as the routes do (refs.go). One that can't be read
+// reaches everything.
 func (w *walk) change(key string) {
 	kind, ref, _ := strings.Cut(key, ":")
+	ref, ok := w.canonical(kind, ref)
+	if !ok {
+		w.all = true
+		return
+	}
 	switch kind {
 	case "monitor":
 		w.monitor(ref)
@@ -258,13 +265,12 @@ func (w *walk) change(key string) {
 		w.machine(ref)
 	case "named": // a container by its name alone: any of that name
 		for _, c := range w.m.containers() {
-			if c.Name == ref || c.ID == ref {
+			if Named(c.ID, c.Name, ref) {
 				w.container(c.ID)
 			}
 		}
 	case "unit":
-		id, _, _ := strings.Cut(ref, ":")
-		w.machine(id)
+		w.machine(ref)
 	case "task":
 		w.owner("machine", `SELECT machine_id FROM tasks WHERE id=?`, ref)
 	case "job":
@@ -296,6 +302,38 @@ func (w *walk) change(key string) {
 	default:
 		w.all = true
 	}
+}
+
+// canonical is the id as the database and the marks have it.
+func (w *walk) canonical(kind, ref string) (string, bool) {
+	number := func(s string) (string, bool) {
+		id, ok := ID(s)
+		return strconv.FormatInt(id, 10), ok
+	}
+	switch kind {
+	case "monitor", "service", "machine", "task", "job", "repo", "incident", "run", "fix", "action", "window":
+		return number(ref)
+	case "unit": // only its machine counts
+		machine, _, _ := strings.Cut(ref, ":")
+		return number(machine)
+	case "guest":
+		typ, vmid, _ := strings.Cut(ref, "/")
+		n, ok := number(vmid)
+		return typ + "/" + n, ok
+	case "container":
+		w.load()
+		var local int64
+		for _, c := range w.ctrs {
+			if c.Local {
+				local = c.MachineID
+			}
+		}
+		machine, name := ParseContainer(ref, local)
+		id := fmt.Sprintf("%d:%s", machine, name)
+		// Docker also takes a container by its hash, which is nobody's name here.
+		return id, slices.ContainsFunc(w.ctrs, func(c Container) bool { return c.ID == id })
+	}
+	return ref, true
 }
 
 // monitor: what watches a marked service, container or machine is part of it.

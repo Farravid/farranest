@@ -1,8 +1,11 @@
 package handsoff
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -57,30 +60,41 @@ func Touches(method, path string, body []byte) (keys []string, known bool) {
 	var in struct {
 		MachineID  int64           `json:"machineId"`
 		ServiceID  int64           `json:"serviceId"`
+		MonitorID  int64           `json:"monitorId"`
 		Target     string          `json:"target"`
 		DryRun     bool            `json:"dryRun"`
 		MonitorIDs json.RawMessage `json:"monitorIds"`
 	}
-	json.Unmarshal(body, &in)
+	// Read as the routes do: they take a body with something after its object.
+	err := json.NewDecoder(bytes.NewReader(body)).Decode(&in)
+	unread := err != nil && !errors.Is(err, io.EOF)
 	id := ""
 	if len(seg) > 1 {
 		id = seg[1]
 	}
 	one := func(kind string) ([]string, bool) { return []string{kind + ":" + id}, true }
+	// linked is the resource itself, if it is there already, and the one its
+	// body links it to.
+	linked := func(kind, to string, toID int64) ([]string, bool) {
+		if len(seg) > 2 {
+			return one(kind)
+		}
+		if unread {
+			return []string{Unknown}, true
+		}
+		if id != "" {
+			keys = append(keys, kind+":"+id)
+		}
+		if toID != 0 {
+			keys = append(keys, fmt.Sprintf("%s:%d", to, toID))
+		}
+		return keys, true
+	}
 	switch seg[0] {
 	case "services":
-		if id == "" {
-			return nil, true
-		}
-		return one("service")
+		return linked("service", "monitor", in.MonitorID)
 	case "monitors":
-		if id == "" { // a new one: it joins the service it names
-			if in.ServiceID != 0 {
-				return []string{fmt.Sprintf("service:%d", in.ServiceID)}, true
-			}
-			return nil, true
-		}
-		return one("monitor")
+		return linked("monitor", "service", in.ServiceID)
 	case "containers":
 		return one("container")
 	case "machines":
@@ -109,6 +123,9 @@ func Touches(method, path string, body []byte) (keys []string, known bool) {
 			return []string{"guest:" + seg[2] + "/" + seg[3]}, true
 		}
 	case "runbooks":
+		if unread {
+			return []string{Unknown}, true
+		}
 		if in.DryRun {
 			return nil, true
 		}

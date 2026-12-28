@@ -14,6 +14,7 @@ import (
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/settings"
 )
@@ -241,8 +242,8 @@ func (p *Pilot) hActions(w http.ResponseWriter, r *http.Request, c caller.Caller
 }
 
 func (p *Pilot) hUndo(w http.ResponseWriter, r *http.Request, c caller.Caller) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	id, ok := handsoff.ID(r.PathValue("id"))
+	if !ok {
 		writeErr(w, 400, "bad_id", "")
 		return
 	}

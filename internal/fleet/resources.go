@@ -9,13 +9,13 @@ import (
 	"os"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/containers"
 	"github.com/farravid/farranest/internal/dockerapi"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/uptime"
 )
@@ -373,12 +373,7 @@ func (f *Fleet) ContainersAt(machine int64) time.Time {
 
 // ParseContainerID accepts "<machineId>:<name>" or a bare name (the hub's own host).
 func (f *Fleet) ParseContainerID(id string) (int64, string) {
-	if a, b, ok := strings.Cut(id, ":"); ok {
-		if n, err := strconv.ParseInt(a, 10, 64); err == nil {
-			return n, b
-		}
-	}
-	return f.LocalID(), id
+	return handsoff.ParseContainer(id, f.LocalID())
 }
 
 type target struct {

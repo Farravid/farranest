@@ -26,8 +26,8 @@ import (
 // Phase 2 routes (ARCHITECTURE.md).
 
 func machineID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
+	id, ok := pathID(r)
+	if !ok {
 		writeErr(w, 400, "bad_id", "")
 		return 0, false
 	}

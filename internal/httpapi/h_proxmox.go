@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/proxmox"
 	"github.com/farravid/farranest/internal/settings"
@@ -154,12 +155,12 @@ func (s *Server) proxmoxTest(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) proxmoxStart(w http.ResponseWriter, r *http.Request, c *req) {
 	kind := r.PathValue("kind")
-	vmid, err := strconv.Atoi(r.PathValue("vmid"))
-	if (kind != "qemu" && kind != "lxc") || err != nil || vmid < 1 {
+	vmid, ok := handsoff.ID(r.PathValue("vmid"))
+	if (kind != "qemu" && kind != "lxc") || !ok {
 		writeErr(w, 404, "not_found", "No such guest")
 		return
 	}
-	ref := kind + "/" + strconv.Itoa(vmid)
+	ref := kind + "/" + strconv.FormatInt(vmid, 10)
 	name, err := s.Proxmox.StartGuest(r.Context(), ref)
 	var no *proxmox.StartRefused
 	switch {
@@ -179,8 +180,8 @@ func (s *Server) proxmoxStart(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) proxmoxPower(w http.ResponseWriter, r *http.Request, c *req) {
 	kind := r.PathValue("kind")
-	vmid, err := strconv.Atoi(r.PathValue("vmid"))
-	if (kind != "qemu" && kind != "lxc") || err != nil || vmid < 1 {
+	vmid, ok := handsoff.ID(r.PathValue("vmid"))
+	if (kind != "qemu" && kind != "lxc") || !ok {
 		writeErr(w, 404, "not_found", "No such guest")
 		return
 	}
@@ -190,7 +191,7 @@ func (s *Server) proxmoxPower(w http.ResponseWriter, r *http.Request, c *req) {
 	if !decode(w, r, &in) {
 		return
 	}
-	ref := kind + "/" + strconv.Itoa(vmid)
+	ref := kind + "/" + strconv.FormatInt(vmid, 10)
 	was, _ := s.Proxmox.SavedPower(r.Context(), ref)
 	prev, err := s.Proxmox.SetPower(r.Context(), ref, in.Power)
 	switch {
