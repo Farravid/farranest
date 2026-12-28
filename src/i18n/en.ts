@@ -390,6 +390,7 @@ export const en: Record<keyof typeof es, string> = {
   'monitor.sec.depsHint': 'If one of these goes down, Farranest sends a single alert for it and silences this monitor’s',
   'monitor.noOthers': 'No other monitors yet',
   'monitor.confirmSummary': 'With these settings Farranest alerts after {n} failures in a row: first retry after {s} s and the alert after at least {total} s',
+  'monitor.confirmFirst': 'With these settings Farranest alerts at the first failure',
   'monitor.pushCreateHint': 'When you save, Farranest gives you a unique address. Your job should call it every time it succeeds.',
   'monitor.f.type': 'Type',
   'monitor.f.checkFrom': 'Check from',

@@ -388,6 +388,7 @@ export const es = {
   'monitor.sec.depsHint': 'Si una de estas cae, Farranest envía un solo aviso por ella y silencia el de este monitor',
   'monitor.noOthers': 'No hay otros monitores todavía',
   'monitor.confirmSummary': 'Con esta configuración, Farranest avisa tras {n} fallos seguidos: el primer reintento a los {s} s y el aviso tras unos {total} s como mínimo',
+  'monitor.confirmFirst': 'Con esta configuración, Farranest avisa al primer fallo',
   'monitor.pushCreateHint': 'Al guardar, Farranest te dará una dirección única. Tu tarea debe llamarla cada vez que termine bien.',
   'monitor.f.type': 'Tipo',
   'monitor.f.checkFrom': 'Comprobar desde',
