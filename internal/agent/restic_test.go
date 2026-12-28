@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,6 +96,8 @@ type fakeRun struct {
 	runs   []resticRun
 	out    map[string][]byte // by restic subcommand
 	failOn string
+	fail   error    // how failOn ends
+	create []string // what a restore writes under its --target
 }
 
 func (f *fakeRun) run(ctx context.Context, r resticRun) (bool, error) {
@@ -103,7 +106,14 @@ func (f *fakeRun) run(ctx context.Context, r resticRun) (bool, error) {
 	os.WriteFile(r.Out, f.out[sub], 0o600)
 	if sub == f.failOn {
 		os.WriteFile(r.Err, []byte("Fatal: repository contains errors\n"), 0o600)
-		return false, nil
+		return false, f.fail
+	}
+	if i := slices.Index(r.Args, "--target"); i >= 0 {
+		for _, p := range f.create {
+			dst := filepath.Join(r.Args[i+1], p)
+			os.MkdirAll(filepath.Dir(dst), 0o755)
+			os.WriteFile(dst, []byte("x"), 0o600)
+		}
 	}
 	return true, nil
 }
@@ -127,6 +137,9 @@ func TestResticCommands(t *testing.T) {
 	repo := agentproto.ResticRepo{URL: "rclone:remote:backups/host", PasswordFile: "/root/.restic/pass",
 		Options: []string{"rclone.connections=2"}, Lock: "/run/lock/restic-cloud.lock"}
 	ctx := context.Background()
+	old := RestoreDir
+	RestoreDir = t.TempDir()
+	t.Cleanup(func() { RestoreDir = old })
 
 	snaps, err := rs.Snapshots(ctx, agentproto.ResticArgs{Repo: repo})
 	if err != nil || len(snaps) != 2 {
@@ -159,6 +172,7 @@ func TestResticCommands(t *testing.T) {
 	if _, err := rs.Restore(ctx, agentproto.ResticArgs{Repo: repo, Snapshot: "a1ef2d3c"}); err == nil {
 		t.Fatal("a restore without include must be refused")
 	}
+	f.create = []string{"/etc/hostname"}
 	res, err := rs.Restore(ctx, agentproto.ResticArgs{Repo: repo, Snapshot: "a1ef2d3c", Include: []string{"/etc/hostname"}})
 	if err != nil || !strings.HasPrefix(res.Target, RestoreDir+"/") || !strings.HasSuffix(res.Target, "-a1ef2d3c") {
 		t.Fatalf("restore: %+v %v", res, err)
@@ -169,6 +183,21 @@ func TestResticCommands(t *testing.T) {
 	}
 	if _, err := rs.Restore(ctx, agentproto.ResticArgs{Repo: repo, Snapshot: "a1ef2d3c", Include: []string{"etc"}}); err == nil {
 		t.Fatal("relative include must be refused")
+	}
+
+	// --include takes a pattern: a name is not one.
+	f.create = []string{`/media/Film [1999]`, `/media/a*b?c\d`}
+	res, err = rs.Restore(ctx, agentproto.ResticArgs{Repo: repo, Snapshot: "a1ef2d3c", Include: f.create})
+	if err != nil {
+		t.Fatalf("restore of odd names: %+v %v", res, err)
+	}
+	last = strings.Join(f.runs[len(f.runs)-1].Args, " ")
+	if !strings.Contains(last, `--include /media/Film \[1999] --include /media/a\*b\?c\\d`) {
+		t.Fatalf("restore args: %s", last)
+	}
+	f.create = []string{"/etc/hostname"}
+	if _, err := rs.Restore(ctx, agentproto.ResticArgs{Repo: repo, Snapshot: "a1ef2d3c", Include: []string{"/etc/hostname", "/etc/gone"}}); err == nil || !strings.Contains(err.Error(), "/etc/gone") {
+		t.Fatalf("a restore that brought nothing back for a path: %v", err)
 	}
 
 	// Without tasks.enabled nothing runs.

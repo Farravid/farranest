@@ -63,7 +63,7 @@ func (e *unitError) Error() string { return e.Err.Error() }
 func (e *unitError) Unwrap() error { return e.Err }
 
 // Where restores go: always a new folder here, never over the originals.
-const RestoreDir = "/var/restores"
+var RestoreDir = "/var/restores" // tests point it elsewhere
 
 const resticBin = "/usr/bin/restic"
 
@@ -365,7 +365,7 @@ func (rs *Restic) Restore(ctx context.Context, a agentproto.ResticArgs) (agentpr
 		if !cleanAbs(p) {
 			return agentproto.ResticRestore{}, fmt.Errorf("invalid path: %q", p)
 		}
-		args = append(args, "--include", p)
+		args = append(args, "--include", literalPattern.Replace(p))
 	}
 	if _, _, err := rs.run(ctx, a.Repo, 6*time.Hour, args...); err != nil {
 		return res, err
@@ -379,8 +379,17 @@ func (rs *Restic) Restore(ctx context.Context, a agentproto.ResticArgs) (agentpr
 		}
 		return nil
 	})
+	// restic ends well when a pattern matches nothing.
+	for _, p := range a.Include {
+		if _, err := os.Lstat(filepath.Join(res.Target, p)); errors.Is(err, fs.ErrNotExist) {
+			return agentproto.ResticRestore{}, fmt.Errorf("restic restored nothing for %s: it is not in that snapshot", p)
+		}
+	}
 	return res, nil
 }
+
+// --include takes a pattern, and a file's name may have its signs.
+var literalPattern = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
 
 // --- init ---
 
